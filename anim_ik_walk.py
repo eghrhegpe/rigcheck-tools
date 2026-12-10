@@ -29,6 +29,7 @@ LIFT = 0.05
 STANCE = 0.6
 BOB = 0.006
 ARM = 16.0
+PITCH_MAX = 20.0     # 脚踝滚筒角上限：40° 会把脚压成「踮脚」、比几毫米悬空更难看
 ARM_DOWN = 45.0
 
 
@@ -161,6 +162,26 @@ def main():
         b = ao.pose.bones["DEF-foot." + s].bone
         rest_rel[s] = b.parent.matrix_local.inverted() @ b.matrix_local
 
+    def roll_foot(s, p, pitch=None):
+        """脚踝滚筒：支撑相让脚绕踝做「脚跟落地→放平→脚尖离地」，不强行每帧全脚掌平贴。
+        只改 foot 的局部朝向，不动髋/骨盆——L2 的 69 对腰口嵌合与 k=0 定义不受影响。"""
+        if pitch is None:
+            if p < 0.12:
+                pitch = 8.0 * (1.0 - p / 0.12)          # 脚跟着地，脚尖翘起
+            elif p < 0.42:
+                pitch = 0.0
+            else:
+                pitch = -16.0 * (p - 0.42) / 0.18       # 脚尖下压离地
+        pb = ao.pose.bones["DEF-foot." + s]
+        bpy.context.view_layer.update()
+        parent_pb = pb.parent
+        base = (ao.matrix_world @ parent_pb.matrix) @ rest_rel[s]
+        R = Matrix.Rotation(math.radians(-pitch), 4, Vector((0, 1, 0)))   # 绕世界 Y（矢状）
+        target = Matrix.Translation(base.to_translation()) @ (R.to_3x3() @ rest_rot[s].to_matrix()).to_4x4()
+        basis = base.inverted() @ target
+        pb.rotation_quaternion = basis.to_quaternion()
+        bpy.context.view_layer.update()
+
     def flat_foot(s):
         """把 foot 世界朝向写回静息朝向，用「basis 旋转」表达，不带 location。"""
         pb = ao.pose.bones["DEF-foot." + s]
@@ -186,6 +207,10 @@ def main():
         return len(bS.overlap(bL)), len(bS.overlap(bT))
 
     foot_ids = [i for i in range(len(dom)) if dom[i].startswith("DEF-foot")]
+    # 左右在 y 的哪一侧是量出来的，不是默认 L=负（本件 L 在 y=+0.075，之前写反了 → 量错脚）
+    SIDESIGN = {"L": 1.0 if H0["L"].y > 0 else -1.0}
+    SIDESIGN["R"] = -SIDESIGN["L"]
+    print("SIDESIGN", SIDESIGN)
     skirt_ids_f = [i for i in range(len(dom)) if dom[i].startswith(SKIRT)]
 
     def target(s, t):
@@ -236,35 +261,45 @@ def main():
         bpy.context.view_layer.update()
 
         # 2) CCD 两骨 IK（解析解在近伸直位会丢目标，改成迭代到收敛）
+        def ccd_leg(s, iters=12, dz=0.0):
+            A, planted, p = target(s, t)
+            A = A + Vector((0, 0, dz))
+            for _ in range(iters):
+                K = wmat(ao, "DEF-shin." + s).to_translation()
+                aim(ao, "DEF-shin." + s, (A - K))
+                H = wmat(ao, "DEF-thigh." + s).to_translation()
+                F = wmat(ao, "DEF-foot." + s).to_translation()
+                aim(ao, "DEF-thigh." + s, (F - H))
+                K2 = wmat(ao, "DEF-shin." + s).to_translation()
+                aim(ao, "DEF-shin." + s, (A - K2))
+            if planted:
+                roll_foot(s, p)
+
         def ccd(passes=2, iters=12):
             for _ in range(passes):
                 for s in "LR":
-                    A, planted, p = target(s, t)
-                    for _ in range(iters):
-                        K = wmat(ao, "DEF-shin." + s).to_translation()
-                        aim(ao, "DEF-shin." + s, (A - K))
-                        H = wmat(ao, "DEF-thigh." + s).to_translation()
-                        F = wmat(ao, "DEF-foot." + s).to_translation()
-                        aim(ao, "DEF-thigh." + s, (F - H))
-                        K2 = wmat(ao, "DEF-shin." + s).to_translation()
-                        aim(ao, "DEF-shin." + s, (A - K2))
-                    if planted:
-                        flat_foot(s)
+                    ccd_leg(s, iters)
 
         ccd()
 
-        # 3) 地面锁定：把骨盆整体挪到「支撑脚脚掌 = 0」，再解一遍
-        def sole_of(s_, sign):
+        # 3) 接触分配：髋按「没有脚穿地」抬高；悬空那只脚用脚踝滚筒角找补。
+        #    方向由解剖定：后脚可抬脚跟（正 pitch），前脚只能翘脚尖（负 pitch），
+        #    不给前脚压脚尖——那会做出踮脚的接触帧，比几毫米悬空更假。
+        def sole_of(s_):
             vs_now = evald(o)
-            pts = [vs_now[i] for i in foot_ids if (vs_now[i].y < 0) == (sign < 0)]
+            sg = SIDESIGN[s_]
+            pts = [vs_now[i] for i in foot_ids if (vs_now[i].y * sg) > 0]
             return min(v.z for v in pts)
+
+        def set_pitch(s, deg):
+            roll_foot(s, target(s, t)[2], deg)
+
         planted_s = [s for s in "LR" if target(s, t)[1]]
-        for _ in range(6):
+        for _ in range(8):
             if not planted_s:
                 break
-            zs = [sole_of(s, -1 if s == "L" else 1) for s in planted_s]
-            dz = min(zs)
-            if abs(dz) < 0.0005:
+            dz = min(sole_of(s) for s in planted_s)
+            if abs(dz) < 0.0004:
                 break
             pb = ao.pose.bones["DEF-pelvis"]
             M = ao.matrix_world @ pb.matrix
@@ -272,6 +307,58 @@ def main():
             pb.matrix = ao.matrix_world.inverted() @ M
             bpy.context.view_layer.update()
             ccd(passes=2, iters=18)
+
+        if planted_s:
+            ax = {s: wmat(ao, "DEF-foot." + s).to_translation().x for s in "LR"}
+            front = max(planted_s, key=lambda s: ax[s])
+            rear_s = [s for s in planted_s if s != front]
+
+            def rear_pitch_to_zero(s):
+                lo, hi = 0.0, PITCH_MAX
+                set_pitch(s, hi)
+                if sole_of(s) <= 0.0:
+                    for _ in range(9):
+                        mid = 0.5 * (lo + hi)
+                        set_pitch(s, mid)
+                        if sole_of(s) > 0:
+                            lo = mid
+                        else:
+                            hi = mid
+                    set_pitch(s, 0.5 * (lo + hi))
+                else:
+                    set_pitch(s, hi)
+
+            # 耦合解：前脚悬空 → 髋下沉（骨盆越过支撑脚尖），后脚靠抬脚跟把穿地量吃掉
+            for it in range(4):
+                for s in rear_s:
+                    if sole_of(s) != 0.0:
+                        rear_pitch_to_zero(s)
+                e = sole_of(front)
+                if abs(e) <= 0.0006 or not rear_s:
+                    break
+                pb = ao.pose.bones["DEF-pelvis"]
+                M = ao.matrix_world @ pb.matrix
+                M.translation.z -= e * 0.7
+                pb.matrix = ao.matrix_world.inverted() @ M
+                bpy.context.view_layer.update()
+                ccd(passes=2, iters=18)
+            # 定完 pitch 再锁一次髋：抬脚跟在 pitch 里，落地误差仍归髋，别让 pitch 抬高整只脚
+            set_pitch(front, -6.0 if sole_of(front) > 0.002 else 0.0)
+            for _ in range(6):
+                dz = min(sole_of(x) for x in planted_s)
+                if abs(dz) < 0.0003:
+                    break
+                pb = ao.pose.bones["DEF-pelvis"]
+                M = ao.matrix_world @ pb.matrix
+                M.translation.z -= dz
+                pb.matrix = ao.matrix_world.inverted() @ M
+                bpy.context.view_layer.update()
+                ccd(passes=2, iters=18)
+                for s_ in rear_s:
+                    rear_pitch_to_zero(s_)
+            for s in planted_s:
+                print("  CONTACT f=%02d %s %s sole=%.1fmm" % (
+                    f, s, "front" if s == front else "rear", sole_of(s) * 1000))
 
         # 4) 手臂反相（左腿前 → 左臂后）
         for s, sgn in (("L", -1.0), ("R", 1.0)):
@@ -298,10 +385,14 @@ def main():
         vs = evald(o)
         sole = {}
         cen = {}
-        for s, cond in (("L", lambda v: v.y < 0), ("R", lambda v: v.y >= 0)):
-            pts = [vs[i] for i in foot_ids if cond(vs[i])]
+        for s in "LR":
+            sg = SIDESIGN[s]
+            pts = [vs[i] for i in foot_ids if vs[i].y * sg > 0]
             sole[s] = min(v.z for v in pts)
             cen[s] = sum((v for v in pts), Vector()) / len(pts)
+            # 支撑滑移看「踝骨」而不是「脚掌质心」：脚踝滚筒会让质心随 pitch 前后跑，
+            # 那是脚在滚，不是脚在打滑（旧读数 36.3mm/f 有一部分是这条量具错）
+            cen[s].x = wmat(ao, "DEF-foot." + s).to_translation().x
         n_planted = sum(1 for s in "LR" if target(s, t)[1])
         for s in "LR":
             A, planted, p = target(s, t)
@@ -337,33 +428,44 @@ def main():
           (mx_ground * 1000, mx_dual * 1000, mx_slide * 1000, frames))
     print("SAMPLE " + json.dumps(log[::4], ensure_ascii=False))
 
-    # 5b) idle：零抬腿负控（呼吸 + 髋 2mm，脚必须原地不动）
+    # 5b) idle：零抬腿负控。2.4–3.2s 是成人呼吸的常规区间（联网核查：chest 0.8–2°、体表 1–1.5%），
+    #     这里 72f@24fps = 3s；各通道异相，避免整块同步（同步会读成"机械"）。
     idle = bpy.data.actions.new("idle")
     idle.use_fake_user = True
     ad.action = idle
-    iframes = 48
+    iframes = 72
+    CHEST, HEAD, PELV, ARMS = 1.2, 1.4, 0.002, 1.6
+
+    def spin(name, axis, deg):
+        pbb = ao.pose.bones.get(name)
+        if pbb is None:
+            return
+        Mi = wmat(ao, name)
+        h = Mi.to_translation()
+        q = Quaternion(Vector(axis), math.radians(deg))
+        pbb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(h) @ q.to_matrix().to_4x4() @ Matrix.Translation(-h) @ Mi)
+        bpy.context.view_layer.update()
+
     for f in range(iframes + 1):
         bpy.context.scene.frame_set(f)
         t = f / iframes
+        ph = lambda off: 2 * math.pi * (t + off)
         clear(ao)
         pb = ao.pose.bones["DEF-pelvis"]
         M = ao.matrix_world @ pb.matrix
-        M.translation.z += 0.002 * math.sin(2 * math.pi * t)
+        M.translation.z += PELV * math.sin(ph(0.15))
         pb.matrix = ao.matrix_world.inverted() @ M
         bpy.context.view_layer.update()
-        for s_, down in (("L", -ARM_DOWN), ("R", ARM_DOWN)):
+        for s_, down, off in (("L", -ARM_DOWN, 0.5), ("R", ARM_DOWN, 0.9)):
             pbb = ao.pose.bones["DEF-upper_arm." + s_]
             Mq = wmat(ao, "DEF-upper_arm." + s_)
             hq = Mq.to_translation()
-            q = Quaternion(Vector((1, 0, 0)), math.radians(down))
+            q = (Quaternion(Vector((1, 0, 0)), math.radians(down))
+                 @ Quaternion(Vector((0, 1, 0)), math.radians(ARMS * math.sin(ph(off)))))
             pbb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(hq) @ q.to_matrix().to_4x4() @ Matrix.Translation(-hq) @ Mq)
-        bpy.context.view_layer.update()
-        pbc = ao.pose.bones["DEF-chest"]
-        Mc = wmat(ao, "DEF-chest")
-        hc = Mc.to_translation()
-        qc = Quaternion(Vector((1, 0, 0)), math.radians(-1.2 * math.sin(2 * math.pi * t)))
-        pbc.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(hc) @ qc.to_matrix().to_4x4() @ Matrix.Translation(-hc) @ Mc)
-        bpy.context.view_layer.update()
+            bpy.context.view_layer.update()
+        spin("DEF-chest", (1, 0, 0), -CHEST * math.sin(ph(0.0)))
+        spin("DEF-head", (1, 0, 0), HEAD * math.sin(ph(0.35)))
         for pbb in ao.pose.bones:
             if pbb.name.startswith(SKIRT):
                 continue
@@ -372,7 +474,8 @@ def main():
                 pbb.keyframe_insert("location", frame=f)
     idle.use_fake_user = True
     ad.action = None
-    print("IDLE_BUILT frames=%d" % iframes)
+    print("IDLE_BUILT frames=%d chest=%.1f head=%.1f pelvis=%.1fmm arms=%.1f" % (
+        iframes, CHEST, HEAD, PELV * 1000, ARMS))
 
     # 6) 导出 + 重载
     for ob in bpy.context.scene.objects:
