@@ -109,6 +109,7 @@ for spec in (os.environ.get("HAIR_CHAINS") or "hairB:hairB_01,hairB_02,hairB_03;
         k,v=spec.split(":",1); CHAINS[k]=[x for x in v.split(",") if x]
 for cname,joints in CHAINS.items():
     sp=sb.springs.add(); sp.name=cname
+    if hasattr(sp,"vrm_name"): sp.vrm_name=cname
     for i,bn in enumerate(joints):
         j=sp.joints.add(); j.name=bn
         j.node.bone_name=bn          # 导出读的是 joint.node.bone_name，不是 joint.name
@@ -116,6 +117,30 @@ for cname,joints in CHAINS.items():
         st,dr,gr = [float(x) for x in (_o.environ.get("HAIR_SPRING") or "1.4,0.45,0.18").split(",")]
         j.stiffness=st; j.drag_force=dr; j.gravity_power=gr
         j.gravity_dir=(0.0,0.0,-1.0); j.hit_radius=0.012
+if os.environ.get("COLLIDERS","0")=="1":
+    # 身体碰撞体：头一个球 + 脊柱两段胶囊（骨本地 Y 沿骨向上，故向下 = -Y）。
+    # 只防骨链扎进躯干；网格级穿模还得看实测（collider 推的是骨，不是顶点）。
+    sb.colliders.clear(); sb.collider_groups.clear()
+    import uuid as _uuid
+    def _coll(name, bone, rad, tail=None):
+        c=sb.colliders.add(); c.name=name; c.node.bone_name=bone
+        c.uuid=str(_uuid.uuid4())     # 空 uuid 会被导出器 `if not collider.uuid: continue` 直接丢
+        if tail is None:
+            c.shape_type="Sphere"; c.shape.sphere.radius=rad; c.shape.sphere.offset=(0.0,0.0,0.0)
+        else:
+            c.shape_type="Capsule"; c.shape.capsule.radius=rad
+            c.shape.capsule.offset=(0.0,0.0,0.0); c.shape.capsule.tail=tail
+        return c
+    rh,rc,rw = [float(x) for x in (os.environ.get("COL_R") or "0.085,0.075,0.070").split(",")]
+    head_c=_coll("coll_head","Head",rh)
+    chest_c=_coll("coll_chest","Spine02",rc,(0.0,-0.16,0.0))
+    waist_c=_coll("coll_waist","Spine01",rw,(0.0,-0.12,0.0))
+    grp=sb.collider_groups.add(); grp.name="body"; grp.uuid=str(_uuid.uuid4())
+    for c in (head_c,chest_c,waist_c):
+        ref=grp.colliders.add(); ref.collider_uuid=c.uuid; ref.name=c.name
+    for sp in sb.springs:
+        cg=sp.collider_groups.add(); cg.collider_group_uuid=grp.uuid; cg.name=grp.name
+    print("COLLIDERS %d in group %s；springs 已挂 %d" % (len(sb.colliders), grp.name, len(sb.springs)))
 print("SPRINGS", [(s.name,[j.name for j in s.joints]) for s in sb.springs])
 bpy.ops.object.select_all(action='SELECT')
 bpy.context.view_layer.objects.active=arm
