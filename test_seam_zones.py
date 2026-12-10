@@ -56,11 +56,63 @@ def t_anchor_picks_frontmost():
     assert lab[mv].min() >= 0, "主壳顶点存在未分区（-1）"
 
 
+def tube(rings=11, seg=24, h=550.0, r=90.0, lean=260.0):
+    """躯干近似：一圈圈环，整体沿 y 倾斜（z 中心随高度漂移）——用来验「前后按本段 z 中位分」"""
+    P, F = [], []
+    for j in range(rings):
+        y = j * h / (rings - 1)
+        cz = lean * (1.0 - y / h)          # 底段靠前、顶段靠后
+        for i in range(seg):
+            a = 2 * np.pi * i / seg
+            P.append([r * np.cos(a), y, cz + r * np.sin(a)])
+    for j in range(rings - 1):
+        for i in range(seg):
+            a = j * seg + i
+            b = j * seg + (i + 1) % seg
+            F.append([a, b, a + seg])
+            F.append([b, b + seg, a + seg])
+    return np.array(P, float), np.array(F, int)
+
+
+def t_body_bands_use_own_z_median():
+    P, F = tube()
+    mv = np.arange(len(P))
+    lab, geo = Z.label_body(P, mv)
+    assert lab.min() >= 0, "躯干存在未分区顶点（-1）"
+    assert geo["height_mm"] == 550.0, "量到高度 %.1f" % geo["height_mm"]
+    names = Z.BODY_ZONES
+    # 领口只占顶段，且必须是单区（不分前后）
+    top = P[:, 1] > 550 * 0.88
+    assert set(lab[top]) <= {0}, "领口段混进了前后区：%s" % sorted(set(lab[top]))
+    assert (lab[P[:, 1] < 550 * 0.15] >= 7).all(), "下缘段没落到下缘两区"
+    # 逐段核：本段 z 大于本段中位的顶点必须判「前」。
+    # band 0..4 = 下缘|髋|腹|胸|领口，对应前区 7|5|3|1|0（顺序与 label_body 里的一致）
+    edges = [0.20, 0.45, 0.62, 0.87]
+    t = (P[:, 1] - 0.0) / 550.0
+    band = np.digitize(t, edges)
+    front_of = {0: 7, 1: 5, 2: 3, 3: 1}
+    for b, front in front_of.items():
+        m = band == b
+        if not m.any():
+            continue
+        zmed = np.median(P[m, 2])
+        up = m & (P[:, 2] > zmed)
+        assert (lab[up] == front).all(), "band %d 前排（z>本段中位）没判成前区 %d" % (b, front)
+    # 反证：换成全身 z 中位，同一个 tube 上会判反一批顶点（倾斜躯干，顶段整体在 z 小侧）
+    zm_all = np.median(P[:, 2])
+    global_front = P[:, 2] > zm_all
+    band_front = np.isin(lab, [1, 3, 5, 7])
+    wrong = int((global_front != band_front).sum())
+    assert wrong > 0, "反证失败：全身中位与逐段中位没分歧，这根桩没测到东西"
+    print("   全身中位会判反 %d/%d 顶点（%.0f%%），逐段中位判对"
+          % (wrong, len(P), 100.0 * wrong / len(P)))
+
+
 def main():
-    for fn in (t_main_component_drops_shard, t_anchor_picks_frontmost):
+    for fn in (t_main_component_drops_shard, t_anchor_picks_frontmost, t_body_bands_use_own_z_median):
         fn()
         print("PASS %s" % fn.__name__)
-    print("2/2 PASS")
+    print("3/3 PASS")
 
 
 if __name__ == "__main__":

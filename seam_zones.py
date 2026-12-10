@@ -36,6 +36,11 @@ ZONES = ["眼周L", "眼周R", "眉骨", "鼻", "嘴", "发际", "耳侧L", "耳
 # 膝前、肘前这种位置就是真正会糊的地方，所以前后必须分开。
 BAND_ZONES = ["近端前", "近端后", "中段前", "中段后", "远端前", "远端后"]
 
+# 躯干按服装结构切：领口 / 胸 / 腹 / 髋摆 / 下缘，除领口外都分前后。
+# 分界不按等高，是按这件「连衣裙」的实测轮廓定的：y 轴 480(下缘)~1030(领口)，
+# 收腰在 865~920、肩线在 960 左右，所以 0.87/0.62/0.45/0.20 这几刀正好落在结构缝上。
+BODY_ZONES = ["领口", "胸前", "胸后", "腹前", "腹后", "髋前", "髋后", "下缘前", "下缘后"]
+
 
 def _main_component(P, F):
     """head 里挂着两片发饰（±380mm），分区只在主壳上做"""
@@ -151,6 +156,30 @@ def label_bands(P, mv):
                      z_median=round(zmed, 1))
 
 
+def label_body(P, mv):
+    """躯干五段（领口/胸/腹/髋摆/下缘）× 前后；领口整段不分前后（它是绕颈一圈）"""
+    ys = P[:, 1]
+    lo, hi = ys[mv].min(), ys[mv].max()
+    t = (ys - lo) / max(hi - lo, 1e-9)
+    lab = np.full(len(P), -1, int)
+    edges = [0.20, 0.45, 0.62, 0.87]          # 下缘 | 髋 | 腹 | 胸 | 领口
+    band = np.digitize(t, edges)               # 0..4
+    zmed = float(np.median(P[mv, 2]))
+    for b, (front, back) in zip(range(5), [(7, 8), (5, 6), (3, 4), (1, 2), (0, 0)]):
+        m = mv[band[mv] == b]
+        if not len(m):
+            continue
+        if b == 4:
+            lab[m] = 0
+            continue
+        zmed_b = float(np.median(P[m, 2])) if len(m) > 4 else zmed
+        lab[m[np.flatnonzero(P[m, 2] > zmed_b)]] = front
+        lab[m[np.flatnonzero(P[m, 2] <= zmed_b)]] = back
+    return lab, dict(axis="y", height_mm=float(hi - lo),
+                     edges=[round(e, 2) for e in edges],
+                     z_median=round(zmed, 1))
+
+
 def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
     V, F, UV, UVp = M.load_obj(path)
     s = 1000.0 if np.abs(V).max() < 10 else 1.0
@@ -160,6 +189,9 @@ def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
     if profile == "limb":
         lab, geo = label_bands(P, mv)
         znames = BAND_ZONES
+    elif profile == "body":
+        lab, geo = label_body(P, mv)
+        znames = BODY_ZONES
     else:
         lab, geo = label_vertices(P, Fmain, mv, eye, brow, hair)
         znames = ZONES
@@ -181,10 +213,24 @@ def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
         fs = e2f.get((min(a, b), max(a, b)), [])
         if len(fs) == 2 and vis[fs[0]] and vis[fs[1]]:
             out[znames[k]]["vis"] += L
+    # 面级面积占比（只算可见面）：浓缩比 = 可见缝占比 ÷ 可见面积占比，>1 = 缝往看得见的一面堆
+    A3 = M.face_areas3(P, F)
+    area = {z: 0.0 for z in znames}
+    for fi in np.flatnonzero(vis):
+        f = F[fi]
+        ks = [lab[int(v)] for v in f if lab[int(v)] >= 0]
+        if not ks:
+            continue
+        k = max(set(ks), key=ks.count)
+        area[znames[k]] += float(A3[fi])
+    tot_area = sum(area.values()) or 1.0
+
     tot = sum(v["all"] for v in out.values()) or 1.0
     totv = sum(v["vis"] for v in out.values()) or 1.0
-    rows = [{ "zone": z, "all_mm": round(v["all"], 1), "all_pct": round(v["all"] / tot * 100, 1),
-              "vis_mm": round(v["vis"], 1), "vis_pct": round(v["vis"] / totv * 100, 1)}
+    rows = [{"zone": z, "all_mm": round(v["all"], 1), "all_pct": round(v["all"] / tot * 100, 1),
+             "vis_mm": round(v["vis"], 1), "vis_pct": round(v["vis"] / totv * 100, 1),
+             "vis_area_pct": round(area[z] / tot_area * 100, 1),
+             "enrich": round((v["vis"] / totv) / (area[z] / tot_area + 1e-9), 2)}
             for z, v in out.items()]
     rows.sort(key=lambda r: -r["all_mm"])
     return {"obj": os.path.basename(path), "profile": profile, "charts": res["charts"],
@@ -193,8 +239,9 @@ def report(path, eye=0.46, brow=0.55, hair=0.74, profile="head"):
             "geo": ({k: (round(v, 1) if isinstance(v, float) else v) for k, v in geo.items()
                      if k != "seeds"}),
             "zones": rows,
-            "note": ("眼/嘴/鼻无独立几何（皮肤为贴图），锚点按人像比例估算" if profile == "head"
-                     else "长轴三段×前后六带；近端=长轴坐标最大端")}
+            "note": {"head": "眼/嘴/鼻无独立几何（皮肤为贴图），锚点按人像比例估算",
+                     "limb": "长轴三段×前后六带；近端=长轴坐标最大端",
+                     "body": "领口/胸/腹/髋摆/下缘五段×前后；领口整段不分前后"}[profile]}
 
 
 def render_png(path, out, profile="head"):
@@ -211,6 +258,9 @@ def render_png(path, out, profile="head"):
     if profile == "limb":
         lab, _g = label_bands(P, mv)
         znames = BAND_ZONES
+    elif profile == "body":
+        lab, _g = label_body(P, mv)
+        znames = BODY_ZONES
     else:
         lab, _g = label_vertices(P, Fmain, mv)
         znames = ZONES
@@ -241,7 +291,7 @@ def render_png(path, out, profile="head"):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("obj")
-    ap.add_argument("--profile", choices=("head", "limb"), default="head")
+    ap.add_argument("--profile", choices=("head", "limb", "body"), default="head")
     ap.add_argument("--png", default="")
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
@@ -251,12 +301,14 @@ def main(argv=None):
     print("SEAMZONES %s｜%s｜%d 片｜缝 %.0fmm，可见 %.0fmm｜主壳 %d/%d 面"
           % (rep["obj"], rep["profile"], rep["charts"], rep["seam_mm"], rep["vis_mm"],
              rep["main_faces"], rep["unit_faces"]))
-    print("%-10s %10s %8s %10s %8s" % ("分区", "全缝mm", "占比", "可见mm", "可见占比"))
+    print("%-10s %9s %7s %9s %7s %8s %7s"
+          % ("分区", "全缝mm", "占比", "可见mm", "可见%", "可见面积%", "浓缩"))
     for r in rep["zones"]:
         if r["all_mm"] <= 0.5:
             continue
-        print("%-10s %10.1f %7.1f%% %10.1f %7.1f%%"
-              % (r["zone"], r["all_mm"], r["all_pct"], r["vis_mm"], r["vis_pct"]))
+        print("%-10s %9.1f %6.1f%% %9.1f %6.1f%% %7.1f%% %7.2f"
+              % (r["zone"], r["all_mm"], r["all_pct"], r["vis_mm"], r["vis_pct"],
+                 r["vis_area_pct"], r["enrich"]))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump(rep, fh, ensure_ascii=False, indent=1)
