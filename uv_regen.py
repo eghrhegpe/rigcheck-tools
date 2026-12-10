@@ -101,7 +101,34 @@ def tidy(V, VT, F):
 
 
 # ---------------------------------------------------------------- 引擎
-def run_optcuts(src, dst, upper_bound, uvgami, log=None):
+def write_seam_weights(src, protect, seam_weight=8, workdir=None):
+    """按「y 带 [± 可只前侧]」写 OptCuts 的 `_weights` sidecar，返回 (临时网格路径, -s 值)。
+
+    protect 形如 "748:870" 或 "748:870:front"（front = 只保护 z 大于本带中位的半边）。
+    引擎侧：field = 1 + w×(s−1)，再做一环邻域平滑；s 由 CLI `-s` 传入。
+    """
+    V, F, UV, UVp = uv_seam_metrics.load_obj(src)
+    s = 1000.0 if abs(V).max() < 10 else 1.0
+    P = V * s
+    parts = str(protect).split(":")
+    y0, y1 = float(parts[0]), float(parts[1])
+    front_only = len(parts) > 2 and parts[2].lower() == "front"
+    band = (P[:, 1] >= y0) & (P[:, 1] <= y1)
+    if front_only:
+        band &= P[:, 2] > float(np.median(P[band, 2])) if band.any() else band
+    w = np.zeros(len(P))
+    w[band] = 1.0
+    tmpdir = workdir or tempfile.mkdtemp(prefix="optprot_")
+    os.makedirs(tmpdir, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(src))[0]
+    tmp = os.path.join(tmpdir, stem + ".obj")
+    shutil.copyfile(src, tmp)
+    with open(os.path.join(tmpdir, stem + "_weights"), "w", encoding="utf-8") as fh:
+        fh.write(" ".join("%d %.3f" % (i, w[i]) for i in np.flatnonzero(w)) + "\n")
+    return tmp, int(seam_weight)
+
+
+def run_optcuts(src, dst, upper_bound, uvgami, log=None, protect=None, seam_weight=8):
     """OptCuts 的 -o 是「前缀」不是「路径」：真文件名 = 前缀 + 输入 stem + .obj。"""
     src_dir = os.path.join(uvgami, "ext", "src")
     site = os.path.join(uvgami, "site")
@@ -113,8 +140,14 @@ def run_optcuts(src, dst, upper_bound, uvgami, log=None):
     # 前缀后缀要拼成一个自洽路径：先去掉输入 stem，再由它自己拼回来
     if prefix.endswith(stem):
         prefix = prefix[:-len(stem)]
-    cmd = [BLENDER_PY, "-c", boot, "-i", os.path.abspath(src),
-           "-o", prefix, "-u", str(upper_bound), "-g"]
+    if protect:
+        src, sw = write_seam_weights(src, protect, seam_weight)
+        stem = os.path.splitext(os.path.basename(src))[0]
+        cmd = [BLENDER_PY, "-c", boot, "-i", os.path.abspath(src),
+               "-o", prefix, "-u", str(upper_bound), "-g", "-s", str(sw)]
+    else:
+        cmd = [BLENDER_PY, "-c", boot, "-i", os.path.abspath(src),
+               "-o", prefix, "-u", str(upper_bound), "-g"]
     env = dict(os.environ, PYTHONPATH=site, OPENBLAS_NUM_THREADS="1")
     proc = subprocess.run(cmd, cwd=src_dir, env=env, capture_output=True, text=True)
     if log:
@@ -193,6 +226,7 @@ def blender_script(script, args, blender):
 
 # ---------------------------------------------------------------- 主流程
 def regen(src, dst, engine="optcuts", upper_bound=2.5, pack=True, pack_margin=0.002,
+          protect=None, seam_weight=8,
           uvgami=DEFAULT_UVGAMI, blender=DEFAULT_BLENDER, do_tidy=True, log=None):
     steps = []
     tmpdir = tempfile.mkdtemp(prefix="uvregen_")
@@ -207,7 +241,8 @@ def regen(src, dst, engine="optcuts", upper_bound=2.5, pack=True, pack_margin=0.
             steps.append({"step": "tidy", **rep})
         out = os.path.join(tmpdir, "engine.obj")
         if engine == "optcuts":
-            run_optcuts(cur, out, upper_bound, uvgami, log=log)
+            run_optcuts(cur, out, upper_bound, uvgami, log=log,
+                        protect=protect, seam_weight=seam_weight)
         elif engine == "xatlas":
             run_xatlas(cur, out)
         elif engine == "smart":
@@ -239,6 +274,10 @@ def main(argv=None):
     ap.add_argument("-o", "--out", default=None)
     ap.add_argument("--engine", default="optcuts", choices=["optcuts", "xatlas", "smart", "none"])
     ap.add_argument("--u", dest="upper_bound", type=float, default=2.5, help="OptCuts 畸变上界，默认 2.5")
+    ap.add_argument("--protect", default=None,
+                    help="缝规避带（只对 optcuts）：\"y0:y1\" 或 \"y0:y1:front\"（mm，front=只前侧 z>本带中位）")
+    ap.add_argument("--seam-weight", dest="seam_weight", type=int, default=8,
+                    help="--protect 的权重上限（引擎 -s），默认 8")
     ap.add_argument("--no-pack", action="store_true")
     ap.add_argument("--pack-margin", type=float, default=0.002)
     ap.add_argument("--no-tidy", action="store_true")
@@ -249,6 +288,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     dst = args.out or (os.path.splitext(args.obj)[0] + "_%s.obj" % args.engine)
     rep = regen(args.obj, dst, engine=args.engine, upper_bound=args.upper_bound,
+                protect=args.protect, seam_weight=args.seam_weight,
                 pack=not args.no_pack, pack_margin=args.pack_margin, uvgami=args.uvgami,
                 blender=args.blender, do_tidy=not args.no_tidy, log=args.log)
     m = rep["metrics"]

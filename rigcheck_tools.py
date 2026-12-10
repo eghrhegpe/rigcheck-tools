@@ -399,7 +399,7 @@ TOOLS = {
     },
     "uv_regen": {
         "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出"),
-        "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数（ADR 二十.109）",
+        "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数；--protect \"y0:y1[:front]\" 写 OptCuts 的 _weights sidecar（-s 权重上限）做缝规避带（ADR 二十.109/118）",
     },
     "uv_chart_shape": {
         "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状"),
