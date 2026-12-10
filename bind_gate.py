@@ -181,6 +181,10 @@ def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
     if mode == "off" or not rows:
         return "SKIP"
     bad = [r for r in rows if int(r.get("digits", 0)) != int(expect)]
+    # 多报太多（> expect+3）说明不是「多指」，是蹼口凸起/低模噪声被数成指管
+    # （koharu_dessert 实测 L10 / R14，截图里手就是一片薄刃）——这种读数记「低置信」，
+    # 不再假装它是精确计数。
+    wild = [r for r in rows if int(r.get("digits", 0)) > int(expect) + 3]
     # 连蹼单列一条：指管数可以对（5 根都在），但指缝没通到底——koharu R 侧就是这样
     # （5 处指管、最近一对指尖 29mm 只绕出 40.6mm 表面距离，蹼比 0.71）。
     web_bad = [r for r in rows
@@ -188,6 +192,10 @@ def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
     if not bad and not web_bad:
         return "OK %d" % int(expect)
     bits = []
+    if wild:
+        bits.append("低置信 " + "，".join("%s=%d（疑似蹼口/噪声）"
+                                          % (r.get("side"), int(r.get("digits", 0)))
+                                          for r in wild))
     if bad:
         bits.append("指管 " + "，".join("%s=%d" % (r.get("side"), int(r.get("digits", 0)))
                                        for r in bad) + "（期望 %d）" % int(expect))

@@ -112,10 +112,36 @@ def web_verdict(max_ratio, web_max=0.85):
         else "OK %.2f" % max_ratio
 
 
+def pick_part(bone, prefer=None):
+    """批次口径：`arm_L` 这类件名是 koharu 专属，其他资产会把手并在 body/arm 里。
+
+    规则：显式 `prefer` 存在就用它；否则挑「该手骨权重顶点最多」的网格件。
+    """
+    if prefer:
+        o = bpy.data.objects.get(prefer)
+        if o is not None and o.type == "MESH":
+            return prefer
+    best, name = 0, None
+    for o in bpy.data.objects:
+        if o.type != "MESH":
+            continue
+        gi = next((g.index for g in o.vertex_groups if g.name == bone), None)
+        if gi is None:
+            continue
+        n = sum(1 for v in o.data.vertices if any(g.group == gi and g.weight > 0.2 for g in v.groups))
+        if n > best:
+            best, name = n, o.name
+    if name is None:
+        raise RuntimeError("无手部权重网格（%s 没人吃）" % bone)
+    return name
+
+
 def count_side(side, part=None, bone=None, merge=0.018, expect=5):
-    part = part or ("arm_" + side)
     bone = bone or ("DEF-hand." + side)
-    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones)
+    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and bone in o.data.bones), None)
+    if arm is None:
+        raise RuntimeError("无 %s（该资产没有手骨）" % bone)
+    part = pick_part(bone, part or ("arm_" + side))
     m = bpy.data.objects[part]
     # 手部顶点 = 手骨 + 任何指骨（Rigify 的 DEF-f_index.01.L 一类）：
     # 只按 hand 权重圈，正确绑定的手会把手指全漏掉（茉子实测只剩 1 个凸起）。
@@ -178,6 +204,10 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5):
                     heapq.heappush(h, (nd, w))
     hand = [i for i in handset if d[i] < 1e8]
     dmax = max([d[i] for i in hand] + [1e-9])
+    # 突出度下限随网格尺度走：固定 4mm 在细分网格上会把每一个三角脊都算成指尖
+    # （koharu_dessert 实测 1091 顶点的手数出 11–14 根）。取 1.5×中位边长与 4mm 的较大者。
+    med = float(np.median([l for _u, lst in adj.items() for _w, l in lst])) if adj else 0.0
+    prom_min = max(0.004, 1.5 * med)
     tips, dd = [], []
     for g in hand:
         nb = {x[0] for x in adj.get(g, ())}
@@ -189,7 +219,7 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5):
         for j in list(nb):
             nb3 |= {x[0] for x in adj.get(j, ())}
         prom = d[g] - min([d[x] for x in nb3] + [d[g]])
-        if prom > 0.004 and d[g] > 0.35 * dmax:   # 腕环侧也有浅凸起，按测地深度滤掉
+        if prom > prom_min and d[g] > 0.35 * dmax:   # 腕环侧也有浅凸起，按测地深度滤掉
             tips.append(g)
             dd.append(d[g])
     kept = dedupe_tips([V[i] for i in tips], dd, merge)

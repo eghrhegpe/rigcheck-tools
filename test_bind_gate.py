@@ -289,5 +289,7 @@ check("G10 5/5 但蹼 0.71 → OK（未过 0.85）", bg.finger_gate_verdict(_w(5
 check("G10 5/5 但蹼 0.92 → WARN 连蹼", "连蹼" in bg.finger_gate_verdict(_w(5, 5, 0.38, 0.92)))
 check("G10 蹼阈值可调 0.6", "连蹼" in bg.finger_gate_verdict(_w(5, 5, 0.38, 0.71), 5, "warn", 0.6))
 check("G10 fail 模式连蹼也 FAIL", bg.finger_gate_verdict(_w(5, 5, 0.38, 0.92), 5, "fail").startswith("FAIL"))
+check("G10 14 根记低置信而不是多指 9 根", "低置信" in bg.finger_gate_verdict(_i(10, 14)))
+check("G10 8 根仍按多指报（不触发低置信）", "低置信" not in bg.finger_gate_verdict(_i(8, 8)))
 
 print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
