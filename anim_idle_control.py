@@ -15,6 +15,8 @@
 用法：
     $RIGCHECK_BLENDER -b -P anim_idle_control.py -- <glb> [--action idle] [--out DIR]
 """
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
 import bpy
 import sys
 import json
@@ -37,16 +39,6 @@ def load(path):
     return o, ao
 
 
-def dominants(o):
-    gi = {g.index: g.name for g in o.vertex_groups}
-    dom = []
-    for v in o.data.vertices:
-        b, w = "", -1.0
-        for g in v.groups:
-            if g.weight > w:
-                w, b = g.weight, gi.get(g.group, "")
-        dom.append(b)
-    return dom
 
 
 def geo(o):

@@ -23,8 +23,6 @@ import math
 from mathutils import Vector, Matrix, Quaternion
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.geom import sole_z          # 支撑脚掌最低点，唯一实现
-from core.skirt import skirt_pairs as _skirt_pairs   # 裙穿模计数，唯一实现
 
 SKIRT = "DEF-skirt"
 GROUND_TOL = 0.002
@@ -39,37 +37,18 @@ ARM_DOWN = 45.0
 
 
 def load(path):
-    for o in list(bpy.data.objects):
-        if o.type in ("MESH", "ARMATURE"):
-            bpy.data.objects.remove(o, do_unlink=True)
-    for a in list(bpy.data.actions):
-        bpy.data.actions.remove(a)
-    bpy.ops.import_scene.gltf(filepath=path)
-    o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
-    ao = [x for x in bpy.context.scene.objects if x.type == "ARMATURE"][0]
-    for ob in bpy.context.selected_objects:
-        ob.select_set(False)
-    return o, ao
+    return load_rig(path, reset_actions=True, deselect=True)   # 唯一实现：core/io.py
 
 
-def dominants(o):
-    gi = {g.index: g.name for g in o.vertex_groups}
-    dom = []
-    for v in o.data.vertices:
-        b, w = "", -1.0
-        for g in v.groups:
-            if g.weight > w:
-                w, b = g.weight, gi.get(g.group, "")
-        dom.append(b)
-    return dom
+from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py；原本地副本已删）
+from core.io import load_rig  # noqa: E402  （唯一实现：core/io.py）
+from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
+from core.geom import sole_z          # 支撑脚掌最低点，唯一实现
+from core.skirt import skirt_pairs as _skirt_pairs   # 裙穿模计数，唯一实现
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald_full  # noqa: E402  （唯一实现：core/eval.py；原本地副本已删）
 
 
 def clear(ao):

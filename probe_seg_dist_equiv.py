@@ -39,11 +39,19 @@ VARIANTS = [
     ("tripo_stageb.py", "seg_dist"),
     ("weight_inventory.py", "seg_dist"),
     ("rigcheck_util.py", "seg_dist"),
+    ("parts_rewight.py", "dseg"),
+    ("skirt_batch_recheck.py", "dseg"),
+    ("skirt_collide_isl.py", "dseg"),
+    ("skirt_hit_audit.py", "dseg"),
+    ("skirt_hit_log.py", "dseg"),
 ]
 
 
+BASE = "1142926~1"   # 收敛前最后一个提交：本地副本都还在，core/geom 也已存在
+
+
 def old_source(path):
-    return subprocess.run(["git", "show", "HEAD:" + path], cwd=HERE,
+    return subprocess.run(["git", "show", BASE + ":" + path], cwd=HERE,
                           capture_output=True, text=True, check=True).stdout
 
 

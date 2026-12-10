@@ -39,9 +39,10 @@ def norm_body(node):
         if isinstance(n, ast.Name):
             return "ID"
         if isinstance(n, ast.Constant):
-            return "C" if not isinstance(n.value, str) else "S"
+            # 常量必须保留：否则所有「阈值分类器」都被判成同一段代码
+            return "C:%r" % (n.value,)
         if isinstance(n, ast.Attribute):
-            return dump(n.value) + ".A"
+            return dump(n.value) + "." + n.attr      # 属性名保留：o.scale 与 o.rotation 不是一回事
         if isinstance(n, ast.Call):
             return "CALL(" + dump(n.func) + "," + ",".join(dump(a) for a in n.args) + ")"
         if isinstance(n, ast.BinOp):
@@ -126,9 +127,33 @@ def main():
     ap.add_argument("--top", type=int, default=15)
     a = ap.parse_args()
 
+    # 收敛期最容易犯的错：删了本地副本、忘了补 import（NameError 只在跑到那行才炸）
+    CORE_API = ("seg_dist", "dseg", "sole_z", "skirt_pairs", "_skirt_pairs",
+                "evald", "evald_full", "_evald", "load_rig", "load_rig_dom", "dominants")
+    import_guard = []
     infos, fhash = [], defaultdict(list)
     for p in sorted(walk(ROOT)):
         info, funcs = analyse(p)
+        try:
+            _src = open(p, encoding="utf-8", errors="replace").read()
+        except OSError:
+            _src = ""
+        if _src:
+            _defined = set(re.findall(r"^\s*(?:def|class)\s+(\w+)", _src, re.M))
+            _defined |= set(re.findall(r"^\s*(\w+)\s*=", _src, re.M))
+            _imported = set()
+            try:
+                for _n in ast.walk(ast.parse(_src)):      # 用 AST，多行括号 import 才认得出
+                    if isinstance(_n, ast.ImportFrom):
+                        _imported.update(a.asname or a.name for a in _n.names)
+                    elif isinstance(_n, ast.Import):
+                        _imported.update((a.asname or a.name).split(".")[0] for a in _n.names)
+            except SyntaxError:
+                pass
+            for name in CORE_API:
+                if re.search(r"(?<![\w.])%s\s*\(" % re.escape(name), _src) \
+                        and name not in _defined and name not in _imported:
+                    import_guard.append(dict(file=info["file"], name=name))
         infos.append(info)
         for name, h, n in funcs:
             fhash[h].append((info["file"], name, n))
@@ -207,6 +232,7 @@ def main():
         by_category=dict(bycat), loc_by_category=dict(loc_cat),
         prefix_top=dict(prefix.most_common(18)),
         core_dup={k: sorted(v) for k, v in core_dup.items()},
+        import_guard=import_guard,
     )
     print("SCALE files=%d loc=%d need_bpy=%d pure_python=%d no_doc=%d parse_fail=%d" % (
         rep["files"], rep["loc"], rep["need_bpy"], rep["pure_python"], rep["no_doc"], rep["parse_fail"]))
@@ -217,6 +243,8 @@ def main():
         rep["dup_func_groups"], rep["dup_files"], rep["dup_loc"], rep["dup_ratio"] * 100))
     print("LEDGER 台账 %d 条，盘上 %d 个脚本：未登记 %d，登记了但文件不在 %d" % (
         len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
+    print("IMPORT_GUARD 用了 core API 但没 import 的：%d %s" % (
+        len(import_guard), import_guard[:6]))
     print("CATEGORY %s（行数 %s）" % (rep["by_category"], rep["loc_by_category"]))
     print("PREFIX %s" % rep["prefix_top"])
     print("CORE_DUP " + ", ".join("%s×%d" % (k, len(v)) for k, v in sorted(core_dup.items(), key=lambda x: -len(x[1]))[:10]))

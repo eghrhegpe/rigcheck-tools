@@ -69,11 +69,8 @@ for nm in ("DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-foot.L
     if b:
         AX.append((mw @ b.head_local, mw @ b.tail_local))
 
-def dseg(p, h, t):
-    d = t - h
-    L = d.length_squared or 1e-9
-    u = max(0.0, min(1.0, (p - h).dot(d) / L))
-    return (p - (h + d * u)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 
 RL = arg("RL", 0.09)
 legv_ok = {}

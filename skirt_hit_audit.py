@@ -119,9 +119,8 @@ for b in arm.data.bones:
     if b.name.startswith("DEF-hand") or b.name.startswith("DEF-palm"):
         hh = mw @ b.head_local; print("ARMBONE %-16s head(%+.3f,%+.3f,%.3f)" % (b.name, hh.x, hh.y, hh.z))
 print("ARMBONE forearm.R head(%+.3f,%+.3f,%.3f) len=%.3f" % (fa[0].x, fa[0].y, fa[0].z, (fa[1]-fa[0]).length))
-def dseg(p, h, t):
-    d = t - h; L = d.length_squared or 1e-9
-    u = max(0.0, min(1.0, (p - h).dot(d) / L)); return (p - (h + d * u)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 
 print("\n=== 目标岛清单（按命中数）===")
 rows = []

@@ -156,13 +156,7 @@ def allow(pn, sub):
 seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in rig.data.bones}
 
 
-def dseg(p, h, t):
-    v = t - h
-    L2 = v.length_squared
-    if L2 < 1e-12:
-        return (p - h).length
-    u = max(0.0, min(1.0, (p - h).dot(v) / L2))
-    return (p - (h + v * u)).length
+from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 
 
 G = {}

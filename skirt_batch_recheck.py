@@ -86,11 +86,8 @@ for nm in ("DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-foot.L
     b = arm.data.bones.get(nm)
     if b:
         AX.append((mw @ b.head_local, mw @ b.tail_local))
-def dseg(p, h, t):
-    d = t - h
-    L = d.length_squared or 1e-9
-    u = max(0.0, min(1.0, (p - h).dot(d) / L))
-    return (p - (h + d * u)).length
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 legV = {i for i in range(n) if i not in skirtV and min(dseg(co[i], h, t) for h, t in AX) < RL}
 legF = [p.index for p in me.polygons if all(i in legV for i in p.vertices)]
 fs_idx = []

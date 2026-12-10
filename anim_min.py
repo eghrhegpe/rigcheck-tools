@@ -30,33 +30,15 @@ FINGER_HINT = ("finger", "thumb", "index", "middle", "ring", "pinky", "指")
 
 
 def load(path):
-    for o in list(bpy.data.objects):
-        if o.type in ("MESH", "ARMATURE"):
-            bpy.data.objects.remove(o, do_unlink=True)
-    for a in list(bpy.data.actions):
-        bpy.data.actions.remove(a)
-    bpy.ops.import_scene.gltf(filepath=path)
-    o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
-    ao = [x for x in bpy.context.scene.objects if x.type == "ARMATURE"][0]
-    for ob in bpy.context.selected_objects:
-        ob.select_set(False)
-    return o, ao
+    return load_rig(path, reset_actions=True, deselect=True)   # 唯一实现：core/io.py
 
 
-def dominants(o):
-    gi = {g.index: g.name for g in o.vertex_groups}
-    dom = []
-    for v in o.data.vertices:
-        b, w = "", -1.0
-        for g in v.groups:
-            if g.weight > w:
-                w, b = g.weight, gi.get(g.group, "")
-        dom.append(b)
-    return dom
 
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py；原本地副本已删）
+from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
+from core.io import load_rig  # noqa: E402  （唯一实现：core/io.py）
+from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/eval.py）
 
 
 def clear(ao):
@@ -154,8 +136,6 @@ def pose_check(o, faces, leg_ids):
     return len(bS.overlap(bL)), len(bS.overlap(bT)), max(vs[i].z for i in leg_ids)
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald_full  # noqa: E402  （唯一实现：core/eval.py；原本地副本已删）
 
 
 def build(ao, o, leg_ids, name, nframes, fn, faces, **kw):

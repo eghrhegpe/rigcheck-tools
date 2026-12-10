@@ -39,25 +39,12 @@ TEAR_TOL = 0.05
 
 
 def load(path):
-    for o in list(bpy.data.objects):
-        if o.type == "MESH":
-            bpy.data.objects.remove(o, do_unlink=True)
-    bpy.ops.import_scene.gltf(filepath=path)
-    o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
-    ao = [x for x in bpy.context.scene.objects if x.type == "ARMATURE"][0]
-    gi = {g.index: g.name for g in o.vertex_groups}
-    dom = []
-    for v in o.data.vertices:
-        best, bw = "", -1.0
-        for g in v.groups:
-            if g.weight > bw:
-                bw, best = g.weight, gi.get(g.group, "")
-        dom.append(best)
-    return o, ao, dom
+    return load_rig_dom(path)   # 唯一实现：core/io.py
 
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py；原本地副本已删）
+from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
+from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 
 
 def rot_bone(ao, name, deg, axis):
