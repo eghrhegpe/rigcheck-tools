@@ -4,6 +4,9 @@ class Part:
     prefix = None          # 认领后写进 part 字典的标签前缀（默认 name）
     def bones(self, ctx):  # [(bone, head, tail, parent)]
         return []
+    def prep(self, bm, light):
+        """几何预处理（加环/切缝），在认领之前执行；默认不动。"""
+        return False
     def claim(self, ctx, taken):
         return {}
     def weight(self, ctx, i, sub, W):

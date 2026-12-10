@@ -28,9 +28,17 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 if src.lower().endswith(".obj"): bpy.ops.wm.obj_import(filepath=src)
 else: bpy.ops.import_scene.gltf(filepath=src)
 o = max([x for x in bpy.data.objects if x.type == "MESH"], key=lambda x: len(x.data.vertices))
+for ob in bpy.context.selected_objects: ob.select_set(False)
+o.select_set(True); bpy.context.view_layer.objects.active = o
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 me = o.data; MW = o.matrix_world
 bm = bmesh.new(); bm.from_mesh(me)
 bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+# ---- 部位预处理（加环/切缝），在认领前跑 ----
+for P in parts.PARTS:
+    if P().prep(bm, {"n": len(bm.verts)}):
+        print("PREP %-10s verts=%d" % (P().name, len(bm.verts)))
+        bm.verts.ensure_lookup_table()
 bm.to_mesh(me); bm.free(); me.update()
 co = [MW @ v.co for v in me.vertices]; n = len(co)
 cx = sum(c.x for c in co)/n; cy = sum(c.y for c in co)/n
@@ -120,6 +128,45 @@ for P in parts.PARTS:
            sum(v for (b, _), v in leak.items() if b == nm)))
 print("LEAK_TOTAL", sum(leak.values()))
 for k, v in list(leak.items())[:6]: print("  LEAK", k, v)
+
+if RENDER:
+    import mathutils
+    sc = bpy.context.scene
+    cd = bpy.data.cameras.new("C"); cam = bpy.data.objects.new("C", cd); sc.collection.objects.link(cam)
+    cd.type = "ORTHO"; cd.ortho_scale = 1.05; sc.camera = cam
+    cam.location = mathutils.Vector((2.4, 0, 0.52)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sh = sc.display.shading; sh.light = "STUDIO"; sh.color_type = "SINGLE"
+    sh.single_color = (0.72, 0.74, 0.78); sh.show_shadows = False
+    sh.show_cavity = True; sh.cavity_type = "BOTH"
+    sc.render.resolution_x = 640; sc.render.resolution_y = 900
+    sc.world = bpy.data.worlds.new("W"); sc.world.color = (0.95, 0.95, 0.97)
+    def rot(nm, deg, axis):
+        pb = ao.pose.bones.get(nm)
+        if not pb: return
+        Mw = ao.matrix_world @ pb.matrix; hw = Mw.to_translation()
+        R4 = mathutils.Matrix.Rotation(math.radians(deg), 4, mathutils.Vector(axis))
+        pb.matrix = ao.matrix_world.inverted() @ (mathutils.Matrix.Translation(hw) @ R4 @ mathutils.Matrix.Translation(-hw) @ Mw)
+    EDG = [(e.vertices[0], e.vertices[1]) for e in me.edges]
+    def evl():
+        dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); m2 = ev.to_mesh(); w = ev.matrix_world
+        vs = [w @ v.co.copy() for v in m2.vertices]; ev.to_mesh_clear(); return vs
+    for pb in ao.pose.bones: pb.matrix_basis = mathutils.Matrix.Identity(4)
+    bpy.context.view_layer.update(); V0 = evl()
+    L0 = [(V0[i]-V0[j]).length for i, j in EDG]
+    for tag, fn in (("T", lambda: None),
+                    ("A45", lambda: (rot("DEF-upper_arm.L", -45, (1,0,0)), rot("DEF-upper_arm.R", 45, (1,0,0)))),
+                    ("ELB90", lambda: (rot("DEF-forearm.L", -90, (1,0,0)), rot("DEF-forearm.R", 90, (1,0,0))))):
+        for pb in ao.pose.bones: pb.matrix_basis = mathutils.Matrix.Identity(4)
+        fn(); bpy.context.view_layer.update()
+        sc.render.filepath = "%s/%s.png" % (RENDER, tag)
+        bpy.ops.render.render(write_still=True); print("R", tag)
+        V = evl()
+        arm = sorted(abs((V[i]-V[j]).length/L0[t]-1) for t,(i,j) in enumerate(EDG)
+                     if L0[t] > 1e-6 and abs(co[i].y) > 0.18)
+        rs = sorted(abs((V[i]-V[j]).length/L0[t]-1) for t,(i,j) in enumerate(EDG) if L0[t] > 1e-6)
+        print("STRETCH %-6s max=%.2f p99=%.3f | arm n=%d max=%.2f p99=%.3f" % (
+            tag, rs[-1], rs[int(len(rs)*0.99)], len(arm), arm[-1], arm[int(len(arm)*0.99)]))
 
 bpy.ops.export_scene.gltf(filepath=outg, export_format="GLB", use_selection=False, export_animations=False)
 print("OUT", outg)
