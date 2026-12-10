@@ -1,0 +1,45 @@
+# -*- coding: utf-8 -*-
+"""hand_accept 纯函数单测：总判语义 + 覆盖小样本过滤。"""
+import os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import hand_accept as ha
+
+
+def t_overall_fail_wins():
+    assert ha.overall([{"state": "WARN"}, {"state": "FAIL"}]) == "FAIL"
+
+
+def t_overall_warn():
+    assert ha.overall([{"state": "PASS"}, {"state": "WARN"}]) == "PASS-WARN"
+
+
+def t_overall_skip_only():
+    assert ha.overall([{"state": "SKIP"}, {"state": "PASS"}]) == "PASS"
+
+
+def t_min_cover_drops_small_region():
+    cov = {"a": {"region": 40, "cover": 0.92}, "b": {"region": 11, "cover": 0.50}}
+    v, n = ha.min_cover(cov)
+    assert abs(v - 0.92) < 1e-9 and n == 1.0, "11 点的小区不该判红"
+
+
+def t_min_cover_empty():
+    assert ha.min_cover({}) == (0.0, 0.0)
+
+
+def main():
+    names = [k for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
+    fails = 0
+    for n in names:
+        try:
+            globals()[n](); print("PASS " + n)
+        except AssertionError as e:
+            fails += 1; print("FAIL " + n + " -> " + repr(e))
+    print("%d/%d PASS" % (len(names) - fails, len(names)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -116,6 +116,11 @@ def main(argv=None):
     L1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
     r = np.maximum(L1 / np.maximum(L0[:len(L1)], 1e-9),
                    L0[:len(L1)] / np.maximum(L1, 1e-9))
+    # 口径与 hand_pose/mesh_guard 对齐：只算动过的边。全边（含几千条静止边）会把 p95 压低
+    # （本件实测 1.10 vs 1.25），和历史的 1.09 是同一个坑。
+    mv = mg.moved_indices(V1, P)
+    ro = np.array([r[k] for k, (a, b) in enumerate(E) if int(a) in mv or int(b) in mv]) \
+        if len(mv) else r
     ch = {i: chains[i] for i in range(len(chains))}
     out = {}
     for kind in ("same", "web", "palm"):
@@ -125,8 +130,7 @@ def main(argv=None):
             out[kind] = {"n": int(len(t)), "p95": round(float(np.percentile(t, 95)), 2),
                          "max": round(float(t.max()), 2)}
     out.pop("web", None)                       # 切完理论应为空
-    mv = mg.moved_indices(V1, P)
-    out["all_p95"] = round(float(np.percentile(r, 95)), 2)
+    out["all_p95"] = round(float(np.percentile(ro, 95)), 2)
     out["self_int"] = int(mg.near_nonadjacent(P, E, mv, 0.002))
     out["curl"] = segs
     out["verdict"] = "PASS" if out["all_p95"] <= 1.30 else "FAIL"

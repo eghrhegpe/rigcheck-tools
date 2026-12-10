@@ -83,6 +83,10 @@ TOOLS = {
         "file": "hand_finger_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从测地中轴自动放指骨（每管 3 节，父 DEF-hand），自验骨中点入管与摆骨零串扰",
     },
+    "hand_accept": {
+        "file": "hand_accept.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "手部验收一条命令：指数量/蹼比/跨链串/指骨覆盖/20°动作档，五判据一表一总判（见 ADR 二十.96）",
+    },
     "hand_web_cut": {
         "file": "hand_web_cut.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "分离蹼实验：删掉顶点跨 ≥2 指链的面，让手指成独立筒，量屈曲 p95/自交（切口开洞，见 ADR 二十.95）",
