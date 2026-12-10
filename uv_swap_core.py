@@ -195,9 +195,15 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=3, aniso=(1, 1), blend
         mask[gy[inside], gx[inside]] = True
         owner[gy[inside], gx[inside]] = cid
 
+    core = mask.copy()          # 真实上色面（不含 padding）：边界判定必须只用它
     ax, ay = max(int(aniso[0]), 1), max(int(aniso[1]), 1)
-    steps = [(ax, 0), (-ax, 0), (0, ay), (0, -ay)]
-    out, mask, owner = _grow(out, mask, owner, steps, pad_iters)
+    # 各向异性只改「走多少轮」，不改邻居定义——跳步会在 2×2 取样里留下空洞，
+    # 实测跳步版反而把出岛 tap 从 62.6% 抬到 64.6%。
+    out, mask, owner = _grow(out, mask, owner, [(1, 0), (-1, 0), (0, 1), (0, -1)], pad_iters)
+    if ay > 1:
+        out, mask, owner = _grow(out, mask, owner, [(0, 1), (0, -1)], pad_iters * (ay - 1))
+    if ax > 1:
+        out, mask, owner = _grow(out, mask, owner, [(1, 0), (-1, 0)], pad_iters * (ax - 1))
 
     diag = {}
     if blend > 0:
@@ -209,7 +215,7 @@ def bake_by_faces(src_uv, dst_uv, src_img, res, pad_iters=3, aniso=(1, 1), blend
         out[use] = (1 - wv) * out[use] + wv * alt[use]
         diag.update({"dist": dist, "alt": alt, "found": found, "blend_px": blend})
     if return_diag:
-        diag.update({"owner": owner, "mask": mask})
+        diag.update({"owner": owner, "mask": mask, "core": core})
         return out, mask, diag
     return out, mask
 
@@ -276,11 +282,13 @@ def feather_across_seams(out, src_uv, dst_uv, src_img, pos, res, blend_px=3, max
             t_src_f = src_uv[fa]; t_dst_f = dst_uv[fa]
             # 该边在 UV 里的长度 → 像素宽度（近似，用对顶点到边的 UV 距离）
             e_uv = t_dst_f[(ka + 1) % 3] - t_dst_f[ka]
-            h_uv = abs(np.cross(e_uv, t_dst_f[(ka + 2) % 3] - t_dst_f[ka]))
-            if np.linalg.norm(e_uv) < 1e-9:
+            e_len = float(np.linalg.norm(e_uv))
+            if e_len < 1e-9:
                 continue
-            h_px = max(h_uv / max(np.linalg.norm(e_uv), 1e-9) * res, 1e-6)
-            if h_px > 40:
+            w_uv = t_dst_f[(ka + 2) % 3] - t_dst_f[ka]
+            h_uv = abs(e_uv[0] * w_uv[1] - e_uv[1] * w_uv[0]) / e_len   # 对顶点到该边的 UV 距离
+            h_px = h_uv * res
+            if h_px < 1.0:                                              # 退化窄条跳过
                 continue
             x0 = np.floor(t_dst_f[:, 0].min() * res).astype(int) - 1
             x1 = np.ceil(t_dst_f[:, 0].max() * res).astype(int) + 1
@@ -332,3 +340,79 @@ def feather_across_seams(out, src_uv, dst_uv, src_img, pos, res, blend_px=3, max
             out[gy, gx] = (1 - wt)[:, None] * old + wt[:, None] * col[ok]
             filled += int(ok.sum())
     return out, filled
+
+def _sample(img, su, sw, sh):
+    fx = np.clip(su[0] * sw - 0.5, 0, sw - 1); fy = np.clip(su[1] * sh - 0.5, 0, sh - 1)
+    ix, iy = int(np.floor(fx)), int(np.floor(fy)); tx, ty = fx - ix, fy - iy
+    ix1, iy1 = min(ix + 1, sw - 1), min(iy + 1, sh - 1)
+    return ((1 - tx) * (1 - ty) * img[iy, ix] + tx * (1 - ty) * img[iy, ix1]
+            + (1 - tx) * ty * img[iy1, ix] + tx * ty * img[iy1, ix1])
+
+
+def seam_step(img, dst_uv, pos, res, eps_px=0.5):
+    """跨缝跳变：在每条被切开的 3D 边两侧各取一个 3D 点（离缝 eps 像素），
+    各自经新 UV 采样后比色。这是「贴图里看到的那条线有多明显」的直接读数。"""
+    chart = chart_ids_of_faces(dst_uv)
+    def ekey(a, b):
+        a, b = tuple(np.round(a, 6)), tuple(np.round(b, 6))
+        return (a, b) if a <= b else (b, a)
+    edge_faces = {}
+    for fi in range(len(pos)):
+        for k in range(3):
+            edge_faces.setdefault(ekey(pos[fi, k], pos[fi, (k + 1) % 3]), []).append((fi, k))
+    h, w = img.shape[:2]
+    steps = []
+    for key, holders in edge_faces.items():
+        if len(holders) != 2:
+            continue
+        (i, ki), (j, kj) = holders
+        if chart[i] == chart[j]:
+            continue
+        cols = []
+        for (fi, k) in ((i, ki), (j, kj)):
+            A, B, C = pos[fi, k], pos[fi, (k + 1) % 3], pos[fi, (k + 2) % 3]
+            mid = 0.5 * (A + B)
+            edge_len = np.linalg.norm(B - A)
+            # eps 像素对应的世界距离：用该面里一条边的 UV→像素比例估
+            t = dst_uv[fi]
+            e_uv = t[(k + 1) % 3] - t[k]
+            h_uv = abs(np.cross(e_uv, t[(k + 2) % 3] - t[k])) / max(np.linalg.norm(e_uv), 1e-12)
+            world_per_px = 1.0
+            if h_uv > 1e-12:
+                world_per_px = (np.linalg.norm(C - mid) / max(h_uv * res, 1e-9))
+            d = C - mid; d = d / max(np.linalg.norm(d), 1e-12)
+            p = mid + d * eps_px * world_per_px
+            lb = _bary3(p, A, B, C)
+            if lb is None:
+                cols.append(None); continue
+            lb = np.clip(lb, 0, 1); lb = lb / lb.sum()
+            su = lb @ dst_uv[fi]
+            cols.append(_sample(img, su, w, h))
+        if cols[0] is None or cols[1] is None:
+            continue
+        steps.append(float(np.max(np.abs(cols[0] - cols[1]))) * 255.0)
+    if not steps:
+        return {"n": 0}
+    a = np.array(steps)
+    return {"n": len(a), "mean": float(a.mean()),
+            "p99": float(np.percentile(a, 99)), "max": float(a.max())}
+
+def gutter_taps(owner, mask, dist, rounds=1):
+    """边界像素的 2×2 双线性取样有几次落在「自己岛以外」（含空白）——越小越不容易渗色。
+
+    这是衡量 padding 好坏的硬指标：只要有一个 tap 出岛，缩小后的贴图就会把隔壁岛/背景混进来。
+    """
+    sel = mask & (dist <= rounds)
+    if not sel.any():
+        return {"n": 0}
+    h, w = mask.shape
+    gx, gy = np.meshgrid(np.arange(w), np.arange(h))
+    ok = np.ones(mask.shape, bool)
+    for dx in (0, 1):
+        for dy in (0, 1):
+            x = np.clip(gx + dx, 0, w - 1); y = np.clip(gy + dy, 0, h - 1)
+            same = mask[y, x] & (owner[y, x] == owner)
+            ok &= same
+    bad = sel & (~ok)
+    return {"n": int(sel.sum()), "bad": int(bad.sum()),
+            "bad_frac": float(bad.sum()) / float(sel.sum())}

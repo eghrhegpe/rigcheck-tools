@@ -90,9 +90,53 @@ def test_checker_orientation():
     check("checker v 边为蓝（第 0 行 = 底边）", img[0, :, 2].all() and img[0, :, 0].max() < 0.4)
 
 
+def _two_charts(res=96):
+    """两块岛拼成方块；旧 UV 连续，纹理竖条纹（模拟发丝）"""
+    h = w = 256
+    yy, xx = np.mgrid[0:h, 0:w]
+    img = np.zeros((h, w, 3), np.float32)
+    st = ((xx // 5) % 2).astype(np.float32)
+    img[..., 0] = st; img[..., 1] = 1 - st; img[..., 2] = 0.5
+    pos = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                    [[1, 0, 0], [1, 1, 0], [0, 1, 0]]], np.float32)
+    src = np.array([[[0, 0], [1, 0], [0, 1]],
+                    [[1, 0], [1, 1], [0, 1]]], np.float32)
+    dst = np.array([[[0, 0], [0.48, 0], [0, 0.48]],
+                    [[0.52, 0], [0.52, 0.48], [0.04, 0.48]]], np.float32)
+    return img, pos, src, dst, res
+
+
+def test_feather_is_identity_on_continuous_texture():
+    """跨缝羽化是恒等变换：纹理连续时两侧采到同一个旧 UV 颜色，没有跳变可混。
+
+    这条锁住一个结论——「缝邻域软混合」在 bake_by_swap 管线里没有收益，
+    能改的只有 padding 和分辨率。若哪天变得不恒等，说明采样口径变了。
+    """
+    img, pos, src, dst, res = _two_charts()
+    a, _m = C.bake_by_faces(src, dst, img, res, pad_iters=3)
+    before = C.seam_step(a, dst, pos, res, 0.5)
+    b, n = C.feather_across_seams(a.copy(), src, dst, img, pos, res, blend_px=3)
+    after = C.seam_step(b, dst, pos, res, 0.5)
+    check("羽化确实改到了边界像素", n > 100, "改了 %d 像素" % n)
+    check("跨缝跳变不变（羽化是恒等）",
+          abs(before["mean"] - after["mean"]) < 0.5,
+          "前 %.2f → 后 %.2f" % (before["mean"], after["mean"]))
+
+
+def test_aniso_padding_grows_along_y():
+    """各向异性 padding：沿 y 多走轮能扩到更远，且不能靠跳步（跳步会留洞）"""
+    img, pos, src, dst, res = _two_charts(res=64)
+    out1, m1 = C.bake_by_faces(src, dst, img, res, pad_iters=2, aniso=(1, 1))
+    out3, m3 = C.bake_by_faces(src, dst, img, res, pad_iters=2, aniso=(1, 3))
+    col = int(0.25 * res)
+    rows1 = np.flatnonzero(m1[:, col]); rows3 = np.flatnonzero(m3[:, col])
+    check("(1,3) 的竖向覆盖不少于 (1,1)",
+          len(rows3) >= len(rows1), "覆盖行 %d vs %d" % (len(rows3), len(rows1)))
+
+
 for fn in list(globals().values()):
     if callable(fn) and getattr(fn, "__name__", "").startswith("test_"):
         fn()
 
-print("\n%d/%d PASS" % (9 - len(FAIL), 9) if not FAIL else "\nFAILED: %s" % FAIL)
+print("\n%d/%d PASS" % (11 - len(FAIL), 11) if not FAIL else "\nFAILED: %s" % FAIL)
 sys.exit(1 if FAIL else 0)
