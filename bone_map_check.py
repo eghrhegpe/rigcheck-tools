@@ -35,25 +35,25 @@ CORE = {
                   ["DEF-spine.002", "DEF-spine.003"]),
     "neck":      (["DEF-neck", "neck", "J_Bip_C_Neck", "mixamorig:Neck", "Neck", "首"], ["DEF-spine.004"]),
     "head":      (["DEF-head", "head", "J_Bip_C_Head", "mixamorig:Head", "Head", "頭"], ["DEF-spine.005"]),
-    "leftUpperArm":  (["DEF-upper_arm.L", "mixamorig:LeftArm", "J_Bip_L_UpperArm", "LeftArm", "腕.L"], []),
-    "leftLowerArm":  (["DEF-forearm.L", "mixamorig:LeftForeArm", "J_Bip_L_LowerArm", "LeftForeArm", "ひじ.L"], []),
-    "leftHand":      (["DEF-hand.L", "mixamorig:LeftHand", "J_Bip_L_Hand", "LeftHand", "手首.L"], []),
-    "rightUpperArm": (["DEF-upper_arm.R", "mixamorig:RightArm", "J_Bip_R_UpperArm", "RightArm", "腕.R"], []),
-    "rightLowerArm": (["DEF-forearm.R", "mixamorig:RightForeArm", "J_Bip_R_LowerArm", "RightForeArm", "ひじ.R"], []),
-    "rightHand":     (["DEF-hand.R", "mixamorig:RightHand", "J_Bip_R_Hand", "RightHand", "手首.R"], []),
-    "leftUpperLeg":  (["DEF-thigh.L", "mixamorig:LeftUpLeg", "J_Bip_L_UpperLeg", "LeftUpLeg", "足.L"], []),
-    "leftLowerLeg":  (["DEF-shin.L", "mixamorig:LeftLeg", "J_Bip_L_LowerLeg", "LeftLeg", "ひざ.L"], []),
-    "leftFoot":      (["DEF-foot.L", "mixamorig:LeftFoot", "J_Bip_L_Foot", "LeftFoot", "足首.L"], []),
-    "rightUpperLeg": (["DEF-thigh.R", "mixamorig:RightUpLeg", "J_Bip_R_UpperLeg", "RightUpLeg", "足.R"], []),
-    "rightLowerLeg": (["DEF-shin.R", "mixamorig:RightLeg", "J_Bip_R_LowerLeg", "RightLeg", "ひざ.R"], []),
-    "rightFoot":     (["DEF-foot.R", "mixamorig:RightFoot", "J_Bip_R_Foot", "RightFoot", "足首.R"], []),
+    "leftUpperArm":  (["DEF-upper_arm.L", "mixamorig:LeftArm", "J_Bip_L_UpperArm", "LeftArm", "腕.L", "左腕"], []),
+    "leftLowerArm":  (["DEF-forearm.L", "mixamorig:LeftForeArm", "J_Bip_L_LowerArm", "LeftForeArm", "ひじ.L", "左ひじ"], []),
+    "leftHand":      (["DEF-hand.L", "mixamorig:LeftHand", "J_Bip_L_Hand", "LeftHand", "手首.L", "左手首"], []),
+    "rightUpperArm": (["DEF-upper_arm.R", "mixamorig:RightArm", "J_Bip_R_UpperArm", "RightArm", "腕.R", "右腕"], []),
+    "rightLowerArm": (["DEF-forearm.R", "mixamorig:RightForeArm", "J_Bip_R_LowerArm", "RightForeArm", "ひじ.R", "右ひじ"], []),
+    "rightHand":     (["DEF-hand.R", "mixamorig:RightHand", "J_Bip_R_Hand", "RightHand", "手首.R", "右手首"], []),
+    "leftUpperLeg":  (["DEF-thigh.L", "mixamorig:LeftUpLeg", "J_Bip_L_UpperLeg", "LeftUpLeg", "足.L", "左足"], []),
+    "leftLowerLeg":  (["DEF-shin.L", "mixamorig:LeftLeg", "J_Bip_L_LowerLeg", "LeftLeg", "ひざ.L", "左ひざ"], []),
+    "leftFoot":      (["DEF-foot.L", "mixamorig:LeftFoot", "J_Bip_L_Foot", "LeftFoot", "足首.L", "左足首"], []),
+    "rightUpperLeg": (["DEF-thigh.R", "mixamorig:RightUpLeg", "J_Bip_R_UpperLeg", "RightUpLeg", "足.R", "右足"], []),
+    "rightLowerLeg": (["DEF-shin.R", "mixamorig:RightLeg", "J_Bip_R_LowerLeg", "RightLeg", "ひざ.R", "右ひざ"], []),
+    "rightFoot":     (["DEF-foot.R", "mixamorig:RightFoot", "J_Bip_R_Foot", "RightFoot", "足首.R", "右足首"], []),
 }
 REQ_EXCLUDE = ("chest", "neck")
 OPT = {
-    "leftShoulder": ["DEF-shoulder.L", "mixamorig:LeftShoulder", "J_Bip_L_Shoulder", "肩.L"],
-    "rightShoulder": ["DEF-shoulder.R", "mixamorig:RightShoulder", "J_Bip_R_Shoulder", "肩.R"],
-    "leftToe": ["DEF-toe.L", "mixamorig:LeftToeBase", "J_Bip_L_ToeBase", "つま先.L"],
-    "rightToe": ["DEF-toe.R", "mixamorig:RightToeBase", "J_Bip_R_ToeBase", "つま先.R"],
+    "leftShoulder": ["DEF-shoulder.L", "mixamorig:LeftShoulder", "J_Bip_L_Shoulder", "肩.L", "左肩"],
+    "rightShoulder": ["DEF-shoulder.R", "mixamorig:RightShoulder", "J_Bip_R_Shoulder", "肩.R", "右肩"],
+    "leftToe": ["DEF-toe.L", "mixamorig:LeftToeBase", "J_Bip_L_ToeBase", "つま先.L", "左つま先"],
+    "rightToe": ["DEF-toe.R", "mixamorig:RightToeBase", "J_Bip_R_ToeBase", "つま先.R", "右つま先"],
 }
 
 # L2 每根必需骨的"期望父"，用于判父链顺序。
@@ -119,15 +119,24 @@ def resolve_all(arm):
     return out
 
 
+WRAP_ROOT = ("操作中心", "全ての親", "センター", "Reference", "root", "Root")
+
+
 def check_tree(arm):
     """L0：骨架必须是一棵树。多根 = Unity/VRM 的 Humanoid 直接不成立，
     骨名全中也没用——骨与骨之间没有父子关系，bind pose 无从对齐。
     """
     roots = [b.name for b in arm.data.bones if b.parent is None]
+    # 容器骨不算并联根：MMD 的「操作中心」是 Y 轴上转身用的枢纽、「全ての親」是包一层，
+    # 两者都 parent=None 但语义上只是 wrap（第二个样本 空「夏卉」516 骨实测踩到）。
+    wrap = [r for r in roots if r in WRAP_ROOT]
+    core = [r for r in roots if r not in WRAP_ROOT]
     probs = []
-    if len(roots) > 1:
-        probs.append(f"根骨 {len(roots)} 个（应 1 个）：{roots[:10]}"
-                     f"{' …' if len(roots) > 10 else ''}")
+    if len(core) > 1:
+        probs.append(f"根骨 {len(core)} 个（应 1 个）：{core[:10]}"
+                     f"{' …' if len(core) > 10 else ''}")
+    if wrap:
+        info = {"wrap_root": wrap}
     return roots, probs
 
 
