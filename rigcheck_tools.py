@@ -441,6 +441,10 @@ TOOLS = {
         "file": "body_meter_page.py", "runner": "python", "digest": ("体量", "PAGE"),
         "purpose": "把 body_meter 的 JSON 渲成单文件 HTML（轮廓 SVG + 逐带表 + 壳归属 + 权重域），页内数字全取自 JSON，不许手抄",
     },
+    "head_split": {
+        "file": "head_split.py", "runner": "blender", "digest": ("头", "HEADSPLIT"),
+        "purpose": "头壳分件：按面连通块拆壳，到其它对象表面 p50 < --foreign-mm 的壳判外件（本件 216 面贴在腕端）；主壳再按「沿折角区域生长」--face-split 度从正中最前一片长出前壳（刘海+脸，宽 195.6/深 101.1/z 976.8–1151.6）/后壳（侧发+后发+下颌）；--face-patch 扫参看面积平台定阈值；贴图冷暖/亮度分类均已证伪（发丝高光是暖色，与皮肤同侧），仅保留 --tex 作反例。可 --render 出材质色正/侧视图、--report 出 JSON",
+    },
     "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     },
