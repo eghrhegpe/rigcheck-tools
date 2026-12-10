@@ -415,7 +415,7 @@ TOOLS = {
     },
     "seam_zones": {
         "file": "seam_zones.py", "runner": "python", "digest": ("UV", "分区", "SEAMZONES"),
-        "purpose": "把缝按头部语义分区记账（眼周/眉/鼻/嘴/发际/耳侧/头顶/后脑）：测地最近锚点，锚点按人像比例估（皮肤无独立几何）；回答「这条缝糊在脸上哪儿」（ADR 二十.116）",
+        "purpose": "把缝按分区记账并出图：head 档走器官语义（眼/眉/鼻/嘴/发际/耳侧，测地最近锚点，锚点按人像比例估）；limb 档走长轴三段×前后六带；回答「这条缝糊在哪儿」（ADR 二十.118）",
     },
     "uv_area_budget": {
         "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
