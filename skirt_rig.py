@@ -87,6 +87,9 @@ def white_vertices(ob, thresh: float = 0.72, sat_max: float = 0.18):
     if img is None or not mesh.uv_layers:
         return np.zeros(len(mesh.vertices), dtype=bool)
     w, h = img.size
+    if w < 1 or h < 1:
+        # 无贴图/空图（白模、纯色材质）：判不出白色顶点，退化为「全部跟随」而不是崩。
+        return np.zeros(len(mesh.vertices), dtype=bool)
     px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
     uv = mesh.uv_layers.active.data
     white = np.zeros(len(mesh.vertices), dtype=np.float32)
@@ -223,7 +226,10 @@ def main() -> int:
     follow = float(o.get("follow", 0.18))   # 18% 轻跟随：必须配空间平滑，否则两层错开
     part_name = o.get("part", "cloth_long")
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
-    parts = [x for x in bpy.data.objects if x.type == "MESH" and x.name.split(".")[0] == part_name]
+    # 件名既有 `cloth_long.001`（点分）也有 `cloth_long_L_01`（本仓 part_split 的 zone_侧_序号），
+    # 两种都要认，否则本仓 428 件产物的裙件一个都匹配不上（2026-12-10 实测芭芭拉 SKIP）。
+    parts = [x for x in bpy.data.objects if x.type == "MESH"
+             and (x.name.split(".")[0] == part_name or x.name.startswith(part_name + "_"))]
     if not parts:
         # 缺件不是错误：没有裙件的资产（unicorn）不该整条链 FAIL。
         # 行为变更：FAIL → SKIP（权重原样透传），需在 ADR 记账。
@@ -234,8 +240,9 @@ def main() -> int:
                                      if x.type == "MESH" for v in x.data.vertices])])
     z0, z1 = allv[:, 2].min(), allv[:, 2].max()
     H = z1 - z0
-    ob = parts[0]
-    V = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
+    # 多件：半径/高度用所有裙件顶点合并算（两片裙共享同一套裙骨环）
+    V = np.concatenate([np.array([(x.matrix_world @ v.co)[:] for v in x.data.vertices])
+                        for x in parts])
     z_hi, z_lo = V[:, 2].max(), V[:, 2].min()
     span = max(1e-6, z_hi - z_lo)
     pelvis = next((b for b in arm.data.bones if b.name.startswith("DEF-pelvis")), None)
@@ -275,66 +282,68 @@ def main() -> int:
             b.use_connect = s > 0
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    ob.vertex_groups.clear()
-    groups = {f"SKIRT-{i}-{s}": ob.vertex_groups.new(name=f"SKIRT-{i}-{s}")
-              for i in range(chains_n) for s in range(segs_n)}
-    WHITE = white_vertices(ob) if follow > 0.0 else None
-    g_root = ob.vertex_groups.new(name="SKIRT-ROOT")
-    g_thigh = {}
-    for side, sg in (("L", 1.0), ("R", -1.0)):
-        g_thigh[side] = ob.vertex_groups.new(name=f"DEF-thigh.{side}")
-    inv = ob.matrix_world.inverted()
-    for v in ob.data.vertices:
-        w = ob.matrix_world @ v.co
-        ang = math.degrees(math.atan2(w.y, w.x))
-        t = (z_hi - w.z) / span
-        lk = top_lock((z_hi - w.z) / span, lock)
-        acc = {}
-        for ci, cw in sector_weights(ang, chains_n).items():
-            for si, sw in vertical_weights(t, segs_n).items():
-                acc[f"SKIRT-{ci}-{si}"] = cw * sw * (1.0 - lk)
-        if lk > 1e-6:
-            acc["SKIRT-ROOT"] = lk
-        # 轻跟随：裙前摆按侧向高斯 × 竖向门限取大腿旋转的一小部分（默认 18%）
-        if follow > 0.0 and not WHITE[v.index]:
-            gate = min(1.0, max(0.0, t / 0.60)) ** 1.5   # 从腰 0 连续长到下摆，避免硬台阶
-            for side, sx in (("L", 0.031), ("R", -0.031)):
-                dl = (w.x - sx) / (0.16 * H)
-                fw = follow * gate * math.exp(-(dl * dl))
-                if fw > 1e-4:
-                    acc[f"DEF-thigh.{side}"] = acc.get(f"DEF-thigh.{side}", 0.0) + fw
-            fsum = sum(v for k, v in acc.items() if k.startswith("DEF-thigh"))
-            if fsum > 0:
-                scale = max(0.40, 1.0 - min(0.5, fsum))   # 裙骨最多让出 50%
-                for k in list(acc):
-                    if not k.startswith("DEF-thigh"):
-                        acc[k] *= scale
-        tot = sum(acc.values())
-        if tot <= 0:
-            continue
-        kept = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
-        # 硬上限：大腿总权重 ≤ follow（跟随不能反客为主，否则等于回到「裙跟腿」）
-        tsum = sum(wt for n, wt in kept if n.startswith("DEF-thigh"))
-        if tsum > follow and tsum > 0:
-            cap = follow / tsum
-            kept = [(n, wt * cap if n.startswith("DEF-thigh") else wt) for n, wt in kept]
-        norm = sum(wt for _, wt in kept)          # 截断后重新归一，别把 12% 权重丢掉
-        for name, wt in kept:
-            g = (g_root if name == "SKIRT-ROOT"
-                 else g_thigh[name.split(".")[-1]] if name.startswith("DEF-thigh")
-                 else groups[name])
-            g.add([v.index], wt / norm, "REPLACE")
+    for ob in parts:
+        ob.vertex_groups.clear()
+        groups = {f"SKIRT-{i}-{s}": ob.vertex_groups.new(name=f"SKIRT-{i}-{s}")
+                  for i in range(chains_n) for s in range(segs_n)}
+        WHITE = white_vertices(ob) if follow > 0.0 else None
+        g_root = ob.vertex_groups.new(name="SKIRT-ROOT")
+        g_thigh = {}
+        for side, sg in (("L", 1.0), ("R", -1.0)):
+            g_thigh[side] = ob.vertex_groups.new(name=f"DEF-thigh.{side}")
+        inv = ob.matrix_world.inverted()
+        for v in ob.data.vertices:
+            w = ob.matrix_world @ v.co
+            ang = math.degrees(math.atan2(w.y, w.x))
+            t = (z_hi - w.z) / span
+            lk = top_lock((z_hi - w.z) / span, lock)
+            acc = {}
+            for ci, cw in sector_weights(ang, chains_n).items():
+                for si, sw in vertical_weights(t, segs_n).items():
+                    acc[f"SKIRT-{ci}-{si}"] = cw * sw * (1.0 - lk)
+            if lk > 1e-6:
+                acc["SKIRT-ROOT"] = lk
+            # 轻跟随：裙前摆按侧向高斯 × 竖向门限取大腿旋转的一小部分（默认 18%）
+            if follow > 0.0 and not WHITE[v.index]:
+                gate = min(1.0, max(0.0, t / 0.60)) ** 1.5   # 从腰 0 连续长到下摆，避免硬台阶
+                for side, sx in (("L", 0.031), ("R", -0.031)):
+                    dl = (w.x - sx) / (0.16 * H)
+                    fw = follow * gate * math.exp(-(dl * dl))
+                    if fw > 1e-4:
+                        acc[f"DEF-thigh.{side}"] = acc.get(f"DEF-thigh.{side}", 0.0) + fw
+                fsum = sum(v for k, v in acc.items() if k.startswith("DEF-thigh"))
+                if fsum > 0:
+                    scale = max(0.40, 1.0 - min(0.5, fsum))   # 裙骨最多让出 50%
+                    for k in list(acc):
+                        if not k.startswith("DEF-thigh"):
+                            acc[k] *= scale
+            tot = sum(acc.values())
+            if tot <= 0:
+                continue
+            kept = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
+            # 硬上限：大腿总权重 ≤ follow（跟随不能反客为主，否则等于回到「裙跟腿」）
+            tsum = sum(wt for n, wt in kept if n.startswith("DEF-thigh"))
+            if tsum > follow and tsum > 0:
+                cap = follow / tsum
+                kept = [(n, wt * cap if n.startswith("DEF-thigh") else wt) for n, wt in kept]
+            norm = sum(wt for _, wt in kept)          # 截断后重新归一，别把 12% 权重丢掉
+            for name, wt in kept:
+                g = (g_root if name == "SKIRT-ROOT"
+                     else g_thigh[name.split(".")[-1]] if name.startswith("DEF-thigh")
+                     else groups[name])
+                g.add([v.index], wt / norm, "REPLACE")
 
-    smooth_n = int(o.get("smooth", 2))
-    spatial = float(o.get("spatial", 0.035))   # 3.5% 身高半径跨层平滑（红裙/白内衬同值）
-    if follow > 0.0 and smooth_n > 0:
-        if spatial > 0:
-            smooth_thigh_spatial(ob, ("DEF-thigh.L", "DEF-thigh.R"),
-                                 spatial * H, iters=smooth_n)
-        else:
-            smooth_thigh(ob, ("DEF-thigh.L", "DEF-thigh.R"), iters=smooth_n)
+        smooth_n = int(o.get("smooth", 2))
+        spatial = float(o.get("spatial", 0.035))   # 3.5% 身高半径跨层平滑（红裙/白内衬同值）
+        if follow > 0.0 and smooth_n > 0:
+            if spatial > 0:
+                smooth_thigh_spatial(ob, ("DEF-thigh.L", "DEF-thigh.R"),
+                                     spatial * H, iters=smooth_n)
+            else:
+                smooth_thigh(ob, ("DEF-thigh.L", "DEF-thigh.R"), iters=smooth_n)
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
-    print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} verts={len(ob.data.vertices)} "
+    print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} "
+          f"parts={len(parts)} verts={sum(len(x.data.vertices) for x in parts)} "
           f"z=[{z_lo:.3f},{z_hi:.3f}] radii={[round(r, 3) for r in radii]}")
     return 0
 
