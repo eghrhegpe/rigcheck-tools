@@ -20,6 +20,7 @@
 
 退出码：0 合规；1 有硬错（漏条目/指纹不符/缺血缘/比对检出 stale 或 changed_geometry）。
 """
+import riglib
 from __future__ import annotations
 
 import hashlib
@@ -153,11 +154,7 @@ def compare(old: Path, new: Path):
 
 
 def _load(p):
-    """结构体检用的宽容 JSON 读取；坏文件返回 {}，由调用方报缺。"""
-    try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    return riglib.read_json_or(p, {})
 
 
 def audit_root(reports: Path, root: Path | None = None):

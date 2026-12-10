@@ -18,6 +18,7 @@
     python repo_hygiene.py D:\\GameDev                 # 人读
     python repo_hygiene.py D:\\GameDev --json out.json # 机读
 """
+import riglib
 from __future__ import annotations
 
 import argparse
@@ -40,17 +41,8 @@ BIN = {".blend", ".blend1", ".glb", ".gltf", ".fbx", ".obj", ".mtl", ".vrm",
 SKIP_DIR = {".git", "node_modules", "__pycache__", ".work"}
 
 
-def _git(repo: Path, *args) -> str:
-    """跑 git。`-z` 是关键：不带它时 `ls-files` 会把非 ASCII 名字引号化成
-    "\\344\\270\\255.json"，后缀就变成 `.json"`，500 多条会被记成「未分类」（实测 490 条假象）。
-    `-z` 输出本身不转义，`core.quotepath=false` 只是双保险（对 -z 无效，但换个调用方式时仍安全）。"""
-    try:
-        r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
-                           capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=120)
-        return r.stdout if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
+def _git(repo, *args, **kw):
+    return riglib.git_out(repo, *args, **kw)
 
 
 def remote_of(repo: Path) -> str:

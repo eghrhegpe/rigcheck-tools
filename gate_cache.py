@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+import riglib
+
 import hashlib
 import io
 import contextlib
@@ -74,13 +76,8 @@ def _dirsig(p: Path) -> str:
     return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()[:12]
 
 
-def _git(repo: Path, *args: str) -> str:
-    try:
-        cp = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                            text=True, timeout=25, encoding="utf-8", errors="replace")
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return cp.stdout if cp.returncode == 0 else ""
+def _git(repo, *args, **kw):
+    return riglib.git_out(repo, *args, **kw)
 
 
 def _dirty_sig(base: Path, raw: str) -> str:

@@ -808,3 +808,44 @@ def write_weights_full(m, w):
             if wt <= 1e-5 or bone not in idx:
                 continue
             m.vertex_groups[idx[bone]].add([vi], float(wt), "REPLACE")
+
+
+def git_out(repo, *args, timeout=30):
+    """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
+
+    读文件名必须由调用方加 -z：不带 -z 时非 ASCII 名会被引号化成
+    "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
+    """
+    import subprocess as _sp
+    try:
+        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
+                     capture_output=True, text=True, encoding="utf-8",
+                     errors="replace", timeout=timeout)
+    except (OSError, _sp.SubprocessError):
+        return ""
+    return cp.stdout if cp.returncode == 0 else ""
+
+
+def read_json_or(p, default=None):
+    """宽容读 JSON：读不了 / 解析失败一律给 default，不抛。"""
+    import json as _json
+    from pathlib import Path as _P
+    try:
+        return _json.loads(_P(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def clear_pose(arm, flush=None):
+    """清姿势：逐骨 matrix_basis 归位，再刷一次依赖图。
+
+    flush 传 None 时做一次 view_layer.update()；调用方需要更强刷新时自传。
+    pose_sweep 那种「先 unmute_all 再清」的顺序约束留在调用方，不进这里。
+    """
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    if flush is not None:
+        flush()
+    else:
+        import bpy
+        bpy.context.view_layer.update()

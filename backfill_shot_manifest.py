@@ -3,6 +3,7 @@
 
 只做“搬运+标注”，不伪造判词：没有 selfcheck 的目录标 status=legacy，不写 pass/fail。
 """
+import riglib
 import argparse, json
 from datetime import datetime
 from pathlib import Path
@@ -13,11 +14,8 @@ import view_contract as VC
 REPORTS = paths.REPORTS
 
 
-def _load(p: Path):
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+def _load(p):
+    return riglib.read_json_or(p, {})
 
 
 def _discover(d: Path):

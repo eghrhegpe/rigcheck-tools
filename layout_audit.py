@@ -34,6 +34,7 @@ code 稳定、可 `--json` 落地，供 skill 或脚本推导改名 / 搬迁计�
     python _rigcheck\\layout_audit.py <根> --json out.json
 退出码：0 无硬问题（可能有提醒）；1 有 A/B/C/E 级结构硬问题。
 """
+import riglib
 from __future__ import annotations
 
 import json
@@ -95,11 +96,8 @@ def _ascii_tokens(stem: str) -> set:
     return {t.lower() for t in _RE_TOKEN.findall(stem)}
 
 
-def _read_json(p: Path) -> dict:
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+def _read_json(p):
+    return riglib.read_json_or(p, {})
 
 
 def outfit_tokens(d: Path, outfits) -> dict:

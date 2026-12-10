@@ -20,6 +20,7 @@
 口径边界：structural **不等于可以放过**——真结构被拉长 10mm 一样是缺陷，只是它的修法
 （加骨/改拓扑）和噪声（补权重/焊边）不同。判词只报账，不替人做决定。
 """
+import riglib
 import json
 import os
 import sys
@@ -49,9 +50,7 @@ def _co(ob):
 
 
 def _clear(arm):
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
-    bpy.context.view_layer.update()
+    riglib.clear_pose(arm)
 
 
 def _base(arm):

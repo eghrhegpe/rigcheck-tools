@@ -38,7 +38,7 @@ SRC_MESH_OBJ = "Body"
 
 def _argv():
     """Blender 把自己吞掉 `--` 之前的参数，脚本参数在 `--` 之后。"""
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = riglib.argv_after_dashdash()
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", required=True, help="资产目录名，如 千恋万花-丛雨")
     ap.add_argument("--out-glb", default=None)

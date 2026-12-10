@@ -18,6 +18,7 @@ entry/docs/tools 的口径直接读 `reports/checks/guard.json`（最后一次�
 判据边界：快照是**读数**，不进红项。它的用途是归因（谁的域变了），
 不是「变了就红」——并行线正常产出也应当让计数变化。
 """
+import riglib
 from __future__ import annotations
 
 import argparse
@@ -68,11 +69,8 @@ DOMAIN = {
 }
 
 
-def _read_json(p: Path) -> dict:
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+def _read_json(p):
+    return riglib.read_json_or(p, {})
 
 
 def _int(pattern: str, text: str) -> int | None:

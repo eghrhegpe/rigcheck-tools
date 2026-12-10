@@ -96,9 +96,7 @@ def resolve_pose_bone(arm, bone):
 
 
 def _clear(arm):
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
-    _flush()
+    riglib.clear_pose(arm, flush=_flush)
 
 
 def _pose(arm, bone, axis, deg):

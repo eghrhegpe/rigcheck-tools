@@ -8,6 +8,7 @@
 
     python3 _rigcheck/dual_evidence_audit.py [资产名...] [--json out.json]
 """
+import riglib
 from __future__ import annotations
 import argparse
 import json
@@ -22,10 +23,7 @@ DEFAULT_ASSETS = ["pose_std_base", "bound_c4_1024px", "bound_c5_p1"]
 
 
 def _load(p):
-    try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return riglib.read_json_or(p, {})
 
 
 def _checks(sc):

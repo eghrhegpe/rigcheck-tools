@@ -32,7 +32,7 @@ CYC = {"idle": 120, "walk_cycle": 60, "afraid_retarget": 63, "angry_01_retarget"
 
 
 def _argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = riglib.argv_after_dashdash()
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", required=True)
     ap.add_argument("--out-glb", default=None)

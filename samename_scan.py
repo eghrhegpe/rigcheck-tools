@@ -19,6 +19,7 @@
 """
 import argparse
 import ast
+import copy
 import difflib
 import hashlib
 import json
@@ -31,6 +32,45 @@ HERE = Path(__file__).resolve().parent
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 ENTRY = {"main", "parse_argv", "parse_args", "parse_opt", "argparse", "__init__", "opt", "arg"}
 FIX_RE = re.compile(r"R\d+-F\d+|§[一二三四五六七八九十]+\.\d+|病根|修复|修过|已修")
+
+
+class _Rename(ast.NodeTransformer):
+    """把局部变量与形参统一成 v0/v1…（按首次出现），用来判「只改了名字」。"""
+
+    def __init__(self):
+        self.map = {}
+
+    def _name(self, n):
+        if n not in self.map:
+            self.map[n] = "v%d" % len(self.map)
+        return self.map[n]
+
+    def visit_arg(self, node):
+        node.arg = self._name(node.arg)
+        node.annotation = None
+        return node
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Store):
+            node.id = self._name(node.id)
+        elif isinstance(node.ctx, ast.Load) and node.id in self.map:
+            node.id = self.map[node.id]
+        return node
+
+
+def sem_body(fn):
+    """语义化函数体：去 docstring、去注解、局部名归一，再 unparse。"""
+    fn2 = copy.deepcopy(fn)
+    fn2.returns = None
+    b = fn2.body
+    if b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant) \
+            and isinstance(b[0].value.value, str):
+        b = b[1:]
+    mod = ast.Module(body=b, type_ignores=[])
+    r = _Rename()
+    r.visit(fn2.args)   # 形参不在 body 里，须先注册，否则 body 里的参数名不会被归一
+    mod = r.visit(mod)
+    return "\n".join(ast.unparse(n) for n in mod.body if ast.unparse(n).strip())
 
 
 def body_of(fn):
@@ -62,17 +102,28 @@ def main():
                 b = body_of(n)
                 if len(b.splitlines()) < 3:
                     continue
-                by_name[n.name].append((str(rel), b, hashlib.sha1(b.encode()).hexdigest()[:12]))
+                by_name[n.name].append((str(rel), b, hashlib.sha1(b.encode()).hexdigest()[:12],
+                                        hashlib.sha1(sem_body(n).encode()).hexdigest()[:12]))
 
     rows = []
     for name, items in by_name.items():
-        hashes = {h for _, _, h in items}
+        hashes = {x[2] for x in items}
+        semhashes = {x[3] for x in items}
+        if len(semhashes) == 1 and len(items) > 1:
+            # 语义归一后只剩一种体：纯改名 / 去注解 / 去 docstring
+            rows.append(dict(func=name, n=len(items), variants=len(hashes), sim=1.0, changed=0,
+                             status="RENAME_ONLY", kind="RENAME_ONLY",
+                             a=items[0][0], b=items[-1][0],
+                             a_fixed=False, b_fixed=False,
+                             a_lines=len(items[0][1].splitlines()),
+                             b_lines=len(items[-1][1].splitlines())))
+            continue
         if len(items) < 2 or len(hashes) < 2:
             continue
         # 先按体哈希去重、最多留 10 个变体，再两两比
         uniq = {}
         for it in items:
-            uniq.setdefault(it[2], it)
+            uniq.setdefault(it[3], it)
         cand = list(uniq.values())[:10]
         if len(cand) < 2:
             continue
@@ -107,11 +158,12 @@ def main():
 
     rows.sort(key=lambda r: (r["status"] != "SPLIT", -r["sim"]))
     split = [r for r in rows if r["status"] == "SPLIT"]
+    rename = [r for r in rows if r["status"] == "RENAME_ONLY"]
     entry = [r for r in rows if r["status"] == "ENTRY"]
     logic = [r for r in split if r["kind"] == "LOGIC"]
     print(f"SAMENAME names={len(rows)} entry={len(entry)} split={len(split)} "
           f"distinct={len(rows)-len(split)-len(entry)} "
-          f"| split_logic={len(logic)} split_cosmetic={len(split)-len(logic)}")
+          f"| split_logic={len(logic)} split_cosmetic={len(split)-len(logic)} rename_only={len(rename)}")
     show = split if a.only_split else rows
     for r in show[:30]:
         flag = ""

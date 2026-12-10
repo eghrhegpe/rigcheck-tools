@@ -18,6 +18,7 @@
     python _rigcheck/ledger.py [--check] [--json] [--list-missing] [根]
     python _rigcheck/run.py ledger [--check]
 """
+import riglib
 from __future__ import annotations
 
 import argparse
@@ -34,13 +35,8 @@ YELLOW_DIRTY = 150
 RED_DIRTY = 400
 
 
-def _git(repo: Path, *args: str) -> str:
-    try:
-        cp = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                            text=True, encoding="utf-8", errors="replace", timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return cp.stdout if cp.returncode == 0 else ""
+def _git(repo, *args, **kw):
+    return riglib.git_out(repo, *args, **kw)
 
 
 def ledger_root(root: Path | None = None) -> Path:

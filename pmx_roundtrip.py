@@ -19,8 +19,7 @@ import bpy
 
 
 def _argv():
-    argv = sys.argv
-    return argv[argv.index("--") + 1:] if "--" in argv else []
+    return riglib.argv_after_dashdash()
 
 
 def mesh_stats():
