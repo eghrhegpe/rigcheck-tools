@@ -65,6 +65,10 @@ TOOLS = {
         "file": "hand_views.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部取景+分指构造：PCA法线环拍 8 方位，四通道剪影/线框/测地/分区，出 sheet 与分区计数 JSON",
     },
+    "hand_stub_mound": {
+        "file": "hand_stub_mound.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "多指临时处置：把最瘦那根指管按局部轴仿射压成肉垫，自带触边边长比/自交判据与指尖重数",
+    },
     "eye_island_probe": {
         "file": "eye_island_probe.py", "runner": "py", "digest": None, "entry": "eyeprobe",
         "purpose": "眼部 UV 岛准入探针：眼睛是独立件/独立岛，还是画在脸贴图的像素（docs/778）",
@@ -292,6 +296,11 @@ TOOLS = {
         "file": "geo_rig.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
         "entry": None,
         "purpose": "确定性比例骨架：包围盒 + 宽度带 → DEF-* 关节，无 joints.json/ARP/Tripo 依赖（ADR-009 L0）",
+    },
+    "rig_from_joints": {
+        "file": "rig_from_joints.py", "runner": "blender_file", "digest": ("RIGU",),
+        "entry": None,
+        "purpose": "按外部关节坐标（参照件/扫描件）建 DEF-* 骨架并挂网格，不猜比例",
     },
     "part_split": {
         "file": "part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
