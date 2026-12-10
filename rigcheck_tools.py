@@ -740,6 +740,21 @@ TOOLS["peak_band"] = {"file": "peak_band.py", "runner": "blender_script", "diges
     "purpose": "40mm 抬脚的峰值边打「分带 + 左右」标签，定位拉伸落点（先验，零成本）"}
 TOOLS["pose_pair_delta"] = {"file": "pose_pair_delta.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "两个 blend 同姿态逐顶点位移差；--deg 0 是正对照，不为 0 说明拓扑不同读数无效"}
+TOOLS["ik_edge_field"] = {"file": "ik_edge_field.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "IK抬脚40mm后全边排序：--band 复刻 ik_mode_probe 踝带，定位 abs_max 落在哪条边及两端权重"}
+TOOLS["ankle_endpoints"] = {"file": "ankle_endpoints.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "踝带内 d>3.69 边的两端顶点坐标与权重（判「错绑」还是「缺过渡带」）"}
+TOOLS["ankle_reclaim"] = {"file": "ankle_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "踝区错绑纠正：z<zmax 且 shin 占优的顶点改判同侧 DEF-foot（只改权重）"}
+TOOLS["ankle_blend"] = {"file": "ankle_blend.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "踝区 foot/shin 权重按 z 渐变（扩 N 环；副作用是 foot_verts 下降，仅作对照）"}
+TOOLS["ik_cross_audit"] = {"file": "ik_cross_audit.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "跨侧/胯混合边全量审计：z带、|x|、d 分布，反推所需 pelvis 权重下界"}
+TOOLS["thigh_release"] = {"file": "thigh_release.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "按 z 渐变把 thigh 权重让给 pelvis（cz/hw 扫描；已验证对 abs_max 无效，留作对照）"}
+TOOLS["lbs_field"] = {"file": "lbs_field.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "手工 LBS 位移场（不依赖 pose 求值），定位 pose.bones.matrix 被约束覆盖时的替代量具"}
+
 TOOLS["topo_gate"] = {"file": "topo_gate.py", "runner": "blender_script", "digest": None, "entry": None,
     "purpose": "白模拓扑准入：臂-裙同壳边密度阈值（全库 14 件分布定阈，不搬单件）"}
 TOOLS["topo_probe"] = {"file": "topo_probe.py", "runner": "blender_script", "digest": None, "entry": None,
