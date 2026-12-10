@@ -11,6 +11,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import parts
+from parts.reframe import fit
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, tag, od = a[0], a[1], a[2]
@@ -49,6 +50,9 @@ for vs in isl:
                      ay=sum(abs(y) for y in yy)/len(yy)))
 ramp = lambda v, lo, hi: max(0.0, min(1.0, (v-lo)/(hi-lo))) if hi != lo else 1.0
 ctx = dict(co=co, n=n, cx=cx, cy=cy, H=H, isl=INFO, ramp=ramp)
+REF = fit(co, n)
+ctx["ref"] = REF
+print("REF hip=%.3f hem=%.3f rshin=%.4f yL=%.3f yR=%.3f arm=%.3f" % (REF.z_hip, REF.z_hem, REF.r_shin, REF.yL, REF.yR, REF.y_arm_max))
 
 taken=set(); part={}; owner={}
 for P in parts.PARTS:
@@ -71,15 +75,15 @@ for nm in cnt:
     frag[nm] = dict(islands=len(sizes), top_share=round(sizes[0]/cnt[nm], 3) if sizes else 0)
 # 高危带一：头发垂进腿/髋区间（z<0.60）
 hair = [i for i in part if owner[i]=="hair"]
-hair_low = [i for i in hair if co[i].z < 0.60]
+hair_low = [i for i in hair if co[i].z < REF.z_hip - 0.02 * H]
 # 高危带二：裙顶点落进腿柱（离腿轴 < 0.11）
 skirt = [i for i in part if owner[i]=="skirt"]
 def legdist(i):
-    p = co[i]; return min(math.hypot(p.y-0.05, p.x-0.01), math.hypot(p.y+0.05, p.x-0.01))
-skirt_in_leg = [i for i in skirt if legdist(i) < 0.11]
+    p = co[i]; return min(REF.dleg(p))
+skirt_in_leg = [i for i in skirt if legdist(i) < REF.r_leg(co[i].z)]
 arm = {s: [i for i in part if owner[i]=="arm" and part[i]=="arm"+s] for s in "LR"}
 leg = {s: [i for i in part if owner[i]=="leg" and part[i]=="leg"+s] for s in "LR"}
-res = dict(tag=tag, n=n, H=round(H,3), islands=len(isl),
+res = dict(tag=tag, n=n, hip=round(REF.z_hip,3), hem=round(REF.z_hem,3), H=round(H,3), islands=len(isl),
            span_y=round(max(c.y for c in co)-min(c.y for c in co),3),
            counts=dict(cnt),
            mixed_islands=mixed, mixed_verts=mixed_n,

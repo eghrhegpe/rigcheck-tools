@@ -2,5 +2,5 @@
 from . import core, skirt, hair, arm, leg, headneck, torso
 
 # 认领顺序即优先级：先到先得，前者不会被后者抢走
-ORDER = [core.Skeleton, skirt.Skirt, hair.Hair, arm.Arm, leg.Leg, headneck.HeadNeck, torso.Torso]
+ORDER = [core.Skeleton, leg.Leg, skirt.Skirt, hair.Hair, arm.Arm, headneck.HeadNeck, torso.Torso]
 PARTS = ORDER

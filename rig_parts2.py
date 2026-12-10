@@ -10,6 +10,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import parts
+from parts.reframe import fit
 from parts.base import Part
 
 a = sys.argv[sys.argv.index("--") + 1:]
@@ -65,6 +66,8 @@ for vs in isl:
                      ay=sum(abs(y) for y in ys)/len(ys)))
 def ramp(v, lo, hi): return max(0.0, min(1.0, (v-lo)/(hi-lo))) if hi != lo else 1.0
 ctx = dict(co=co, n=n, cx=cx, cy=cy, H=H, isl=INFO, ramp=ramp)
+ctx["ref"] = fit(co, n)
+ctx["isl_of"] = {v: k for k, it in enumerate(INFO) for v in it["vs"]}
 print("MESH n=%d islands=%d H=%.3f" % (n, len(isl), H))
 
 # ---- 认领 ----
