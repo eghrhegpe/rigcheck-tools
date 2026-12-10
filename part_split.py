@@ -44,7 +44,8 @@ from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
 from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
-from rigcheck_util import side_or_x as _side_or_x, ensure_utf8_stdio, parse_kv_argv, write_json
+from rigcheck_util import (side_or_x as _side_or_x, lr_sign_from_rig,
+                           ensure_utf8_stdio, parse_kv_argv, write_json)
 from weight_util import dominant as _wu_dominant  # noqa: E402
 
 ensure_utf8_stdio()
@@ -187,9 +188,12 @@ def head_gap_of(co_a, co_head) -> float:
     return float(np.sqrt(d2.min()))
 
 
+_LR_SIGN = -1   # 由 main() 按骨架覆盖（.L 在 +x 还是 −x）
+
+
 def side_of(bone: str, x_mean: float) -> str:
     """左右：优先认名字（`.L`/`_L_`），没有才用重心 x 符号（唯一口径见 rigcheck_util）。"""
-    return _side_or_x(bone, x_mean)
+    return _side_or_x(bone, x_mean, l_sign=_LR_SIGN)
 
 
 def _dominant(ob):
@@ -917,6 +921,10 @@ def main(argv=None) -> int:
         print("ARMATURE|MISSING|scene has no armature; 无骨架件请加 --no-rig（ADR-009 L0）",
               file=sys.stderr)
         return 2
+    global _LR_SIGN
+    if arm is not None:
+        _LR_SIGN = lr_sign_from_rig(arm)
+        print(f"SPLIT side-convention .L在{'+x' if _LR_SIGN > 0 else '-x'}")
     if arm is None:
         meshes = [ob for ob in bpy.context.scene.objects if ob.type == "MESH" and ob.data]
     else:
