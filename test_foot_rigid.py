@@ -65,7 +65,7 @@ def main():
 
     rh.force_ik(rig)
     rh.settle()
-    bones = [ik] + ([toe] if toe else [])
+    bones = [ik] if os.environ.get("SINGLE") == "1" else ([ik] + ([toe] if toe else []))
     base = {n: rig.pose.bones[n].location[:] for n in bones}
     r0 = snap(mesh)
     for n in bones:
