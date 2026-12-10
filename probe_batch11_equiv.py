@@ -16,6 +16,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+from core.verdict import emit  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 fails = []
@@ -93,5 +94,5 @@ if __name__ == "__main__":
     rig = next((a for a in ARGV if a.endswith((".glb", ".blend"))), None)
     probe_static()
     probe_real(rig)
-    print("VERDICT", "PASS" if not fails else "FAIL", fails)
-    sys.exit(0 if not fails else 1)
+    print("VERDICT", "PASS" if not fails else "FAIL", fails)          # 人读（老文本不动）
+    raise SystemExit(emit("pass" if not fails else "fail", failed=fails))   # 机器读：末行 RESULT

@@ -16,10 +16,11 @@ import textwrap
 
 import numpy as np
 
-BASE = os.environ.get("BASE", "HEAD")
+BASE = os.environ.get("BASE", "e1a8794~1")   # 第九批前（HEAD 已含新实现，基线必须钉住）
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 from core import cli, weight  # noqa: E402
+from core.verdict import emit  # noqa: E402  （唯一出口：core/verdict.py）
 
 fails = []
 # 命令行在模块导入时抓一次：probe_kv 会临时改写 sys.argv 做对照，之后还会用到真参数
@@ -230,5 +231,5 @@ if __name__ == "__main__":
     probe_weight_matrix()
     probe_kv()
     probe_real()
-    print("VERDICT", "PASS" if not fails else "FAIL", fails)
-    sys.exit(0 if not fails else 1)
+    print("VERDICT", "PASS" if not fails else "FAIL", fails)          # 人读（老文本不动）
+    raise SystemExit(emit("pass" if not fails else "fail", failed=fails))   # 机器读：末行 RESULT

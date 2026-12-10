@@ -20,7 +20,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-BASE = os.environ.get("BASE", "HEAD")
+from core.verdict import emit  # noqa: E402
+BASE = os.environ.get("BASE", "baee4f7~1")   # 第十批前（HEAD 已含新实现，基线必须钉住）
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 fails = []
 
@@ -150,5 +151,5 @@ if __name__ == "__main__":
     probe_static()
     probe_matrix(rig)
     probe_e2e(rig)
-    print("VERDICT", "PASS" if not fails else "FAIL", fails)
-    sys.exit(0 if not fails else 1)
+    print("VERDICT", "PASS" if not fails else "FAIL", fails)          # 人读（老文本不动）
+    raise SystemExit(emit("pass" if not fails else "fail", failed=fails))   # 机器读：末行 RESULT

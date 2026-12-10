@@ -28,7 +28,8 @@ import os
 import re
 from typing import Any, Mapping, Sequence
 
-VERDICTS = ("pass", "conditional pass", "untested", "na", "fail", "input_error")
+# 六档词表只有一份定义：core/verdict.py（发射侧）。这里 re-export，保持老 import 面不变。
+from core.verdict import VERDICTS  # noqa: E402
 
 # 来源别名：工具名 / 报告名 / 简写都收在这里，避免调用方各写一套。
 _ALIASES = {
