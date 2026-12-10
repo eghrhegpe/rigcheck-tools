@@ -747,3 +747,19 @@ def pick_arm_by_meshes():
     arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
     return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
                                        if m.type == "MESH" and m.parent == a)) if arms else None
+
+
+def poses_of(spec):
+    """把 "骨名:角度[,角度][;骨名:角度...]" 解析成 [(骨名, 角度)]。
+
+    原先 glb_ruler / long_edge_cut / procedural_weight_probe / weight_bind_probe /
+    weight_fix_probe 各一份逐字相同实现。缺冒号的 chunk 跳过，角度为 float。
+    """
+    out = []
+    for chunk in spec.split(";"):
+        if ":" not in chunk:
+            continue
+        bone, degs = chunk.split(":", 1)
+        for d in [x for x in degs.split(",") if x.strip()]:
+            out.append((bone.strip(), float(d)))
+    return out

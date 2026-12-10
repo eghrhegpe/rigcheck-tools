@@ -20,7 +20,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from riglib import pose_by_world  # noqa: E402  （唯一实现在 riglib.py）
+from riglib import pose_by_world, poses_of  # noqa: E402  （唯一实现在 riglib.py）
 
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
@@ -44,17 +44,6 @@ def parse_argv():
         else:
             i += 1
     return o
-
-
-def poses_of(spec):
-    out = []
-    for chunk in spec.split(";"):
-        if ":" not in chunk:
-            continue
-        bone, degs = chunk.split(":", 1)
-        for d in [x for x in degs.split(",") if x.strip()]:
-            out.append((bone.strip(), float(d)))
-    return out
 
 
 def pick_arm():
