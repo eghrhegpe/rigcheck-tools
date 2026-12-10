@@ -33,6 +33,11 @@ def family(path):
     return "UNKNOWN", "unknown"
 
 
+sys_path = os.path.join(os.path.dirname(os.path.abspath(__file__)))
+if sys_path not in __import__("sys").path:
+    __import__("sys").path.insert(0, sys_path)
+
+
 def geom(path):
     xs = []; ys = []
     n = 0
@@ -72,8 +77,15 @@ for p in sorted(glob.glob(ASSETS + "/**/*.obj", recursive=True)):
         continue
     fam, risk = family(p)
     rel = os.path.relpath(p, ROOT)
+    # 姿态以形态判据为准（§二十.152）；xy 只作旁证，不再单独定判
+    from pose_shape import measure as shape_measure
+    sh = shape_measure(p) or {}
     rows.append(dict(path=rel, kind="obj", family=fam, sleeve_risk=risk,
-                     pose=pose_class(g["xy"]), **g))
+                     pose_old_xy=pose_class(g["xy"]),
+                     pose=sh.get("shape", "UNKNOWN"),
+                     umax=sh.get("umax"), band_frac=sh.get("band_frac"),
+                     span_v=sh.get("span_v"), up_axis=sh.get("up_axis"),
+                     lat_axis=sh.get("lat_axis"), **g))
 
 fbx = []
 for p in sorted(glob.glob(ASSETS + "/**/*.fbx", recursive=True)):

@@ -9,44 +9,56 @@
   真正的水平手臂 —— 最外侧顶点落在肩高水平带（v∈[0.62,0.90]）且竖直厚度小
   垂下的手袖/裙摆 —— 最外侧顶点落在低位（v<0.60），或者竖直跨度极大
 
-坐标约定：obj 是 Y-up，取 a[1]=x(横向) a[2]=y(向上) a[3]=z(前后)。
+坐标约定【已修正】：**不再假定横向是 x**。实测同一批 obj 的轴向不一致
+（`茉子-制服-全身-v8` 横轴是 z、竖轴是 y；`丛雨-校服` 横轴也是 z），
+按固定索引取会量到"厚度"而不是"臂展"，把 T-pose 读成垂臂（umax 0.12）。
+现在自动判定：竖轴 = 三轴跨度最大者；横轴 = 剩余两轴中跨度较大者。
+若横轴跨度 < 厚度跨度，标 AXIS_AMBIGUOUS 交人工复核。
 """
 import os, sys, glob, json
 
 def measure(path):
-    xs = []; ys = []
+    pts = []
     with open(path, "r", errors="ignore") as f:
         for line in f:
             if line.startswith("v "):
                 a = line.split()
-                xs.append(float(a[1])); ys.append(float(a[2]))
-            elif line.startswith("f ") and len(xs) > 1000:
+                pts.append((float(a[1]), float(a[2]), float(a[3])))
+            elif line.startswith("f ") and len(pts) > 1000:
                 break
-    if len(xs) < 500:
+    if len(pts) < 500:
         return None
-    y0, y1 = min(ys), max(ys)
-    H = (y1 - y0) or 1e-9
-    xc = (max(xs) + min(xs)) / 2.0
-    us = [(x - xc) / H for x in xs]
-    vs = [(y - y0) / H for y in ys]
+    spans = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
+    up = max(range(3), key=lambda i: spans[i])
+    rest = [i for i in range(3) if i != up]
+    lat = max(rest, key=lambda i: spans[i])
+    dep = [i for i in rest if i != lat][0]
+    ambiguous = spans[lat] < spans[dep]
+    H = spans[up] or 1e-9
+    lo = min(p[up] for p in pts)
+    c = (max(p[lat] for p in pts) + min(p[lat] for p in pts)) / 2.0
+    us = [(p[lat] - c) / H for p in pts]
+    vs = [(p[up] - lo) / H for p in pts]
+    xs = us; ys = vs
     au = sorted(abs(u) for u in us)
     p90 = au[int(0.90 * (len(au) - 1))]
     umax = au[-1]
     # 最外侧 10% 顶点
-    sel = [v for u, v in zip(us, vs) if abs(u) >= p90]
-    sel.sort()
+    sel = sorted(v for u, v in zip(us, vs) if abs(u) >= p90)
     med_v = sel[len(sel) // 2]
     span_v = sel[-1] - sel[0]
-    if umax > 0.30 and 0.62 <= med_v <= 0.90 and span_v < 0.18:
+    # 肩带占比：最外侧 10% 里有多少落在肩高水平带 [0.60,0.90]
+    band = sum(1 for v in sel if 0.60 <= v <= 0.90) / len(sel)
+    if umax >= 0.32 and band >= 0.5:
         cls = "ARMS_OUT"
-    elif umax > 0.28 and med_v < 0.60:
-        cls = "HANGING_SLEEVE_OR_SKIRT"
-    elif umax > 0.22 and span_v > 0.30:
+    elif umax >= 0.28 and band < 0.35:
         cls = "HANGING_SLEEVE_OR_SKIRT"
     else:
         cls = "ARMS_DOWN"
     return dict(verts=len(xs), H=round(H, 3), umax=round(umax, 3),
-                med_v=round(med_v, 3), span_v=round(span_v, 3), shape=cls)
+                med_v=round(med_v, 3), span_v=round(span_v, 3), shape=cls,
+                band_frac=round(band, 3), up_axis="xyz"[up], lat_axis="xyz"[lat],
+                spans=[round(s, 3) for s in spans], axis_ambiguous=ambiguous)
 
 
 if __name__ == "__main__":
