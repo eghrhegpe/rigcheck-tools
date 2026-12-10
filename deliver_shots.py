@@ -16,6 +16,7 @@
    `<outdir>/deliver_shots.json`，manifest 再把它冻结成 `checks.shots`；没有它，
    这张图就是无血缘图，view_signature 无从认领。
 """
+import riglib
 from __future__ import annotations
 
 import hashlib
@@ -32,12 +33,8 @@ ROOT = HERE.parent
 OUT_NAME = "交付现状"
 
 
-def _sha(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def _sha(path):
+    return riglib.sha256_file(path)
 
 
 def _epoch() -> str:

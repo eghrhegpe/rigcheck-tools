@@ -381,7 +381,7 @@ def main():
 
     if a.op == "shells":
         V, _, F = parse_obj(a.obj)
-        sid, clusters = shells(V, F, a.eps)
+        sid, n_vert_keys = shells(V, F, a.eps)
         cen = np.array([V[vi].mean(0) for vi, _ in F])
         info = []
         for s in sorted(set(sid.tolist())):
@@ -389,7 +389,7 @@ def main():
             info.append(dict(shell=int(s), faces=int(m.sum()), z=round(float(cen[m, 2].mean()), 4),
                              y=round(float(cen[m, 1].mean()), 4), x=round(float(cen[m, 0].mean()), 4)))
         info.sort(key=lambda d: -d["faces"])
-        print(f"SHELLS clusters={clusters} shells={len(info)} faces={len(F)}")
+        print(f"SHELLS vert_keys={n_vert_keys} shells={len(info)} faces={len(F)}")
         for d in info[:12]:
             print("  ", d)
         if a.json:

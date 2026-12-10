@@ -8,6 +8,7 @@
 取景公式唯一来自 `shotlib.frame_span`，相机对象唯一来自 `render_common.create_ortho_cam`，
 出图唯一经过 `render_common.render_to`（含空图/裁边守门）。
 """
+import riglib
 from __future__ import annotations
 
 import argparse
@@ -30,12 +31,8 @@ ENGINE = "shot-engine/0.1"
 _AXIS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
 
 
-def _sha(path: Path, n=16) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:n]
+def _sha(path, n=16):
+    return riglib.sha256_file(path, n)
 
 
 def _load(spec: dict) -> list:

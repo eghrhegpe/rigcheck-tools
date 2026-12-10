@@ -18,6 +18,7 @@
 
 退出码：0 全 PASS/WARN；1 有 FAIL（缺图/被改/血缘不符）。
 """
+import riglib
 from __future__ import annotations
 
 import argparse
@@ -31,12 +32,8 @@ ROOT = HERE.parent
 SUB = "体检图/交付现状"
 
 
-def _sha(p: Path) -> str:
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def _sha(path):
+    return riglib.sha256_file(path)
 
 
 def _asset_json_for(dir_path: Path) -> Path | None:

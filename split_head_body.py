@@ -8,6 +8,7 @@
 切面 = 高度分数 cut（up 轴自动判）；切面上方 = 头件；下方 = 身体件；切面补洞封口。
 产出 head_part.obj / body_part.obj / cut_stats.json。
 """
+import riglib
 import sys, os, json, math
 
 argv = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
@@ -63,11 +64,8 @@ def build(name, keep_above):
 
 
 def to_y_up(o):
-    """网格绕 X 转 -90°：Blender 的 +Z(高度) → 导出 OBJ 里 +Y(高度)，保持仓库 Y-up 约定。"""
-    bm = bmesh.new(); bm.from_mesh(o.data)
-    mat = mathutils.Matrix.Rotation(math.radians(-90), 4, 'X')
-    bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=mat)
-    bm.to_mesh(o.data); bm.free()
+    """Blender +Z（高度）→ 导出 OBJ 的 +Y，保持仓库 Y-up 约定。"""
+    riglib.mesh_to_y_up(o)
 
 
 def export(o, path):

@@ -849,3 +849,27 @@ def clear_pose(arm, flush=None):
     else:
         import bpy
         bpy.context.view_layer.update()
+
+
+def sha256_file(path, n=None):
+    """文件 SHA-256（1MB 分块，大文件不吃内存）；n 给前 n 位。"""
+    import hashlib as _h
+    h = _h.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    d = h.hexdigest()
+    return d[:n] if n else d
+
+
+def mesh_to_y_up(ob):
+    """网格绕 X 转 -90°：Blender +Z（高度）→ 导出 OBJ 的 +Y，保持仓库 Y-up 约定。"""
+    import math as _m
+    import bmesh as _bm
+    import mathutils as _mu
+    bm = _bm.new()
+    bm.from_mesh(ob.data)
+    _bm.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0),
+                   matrix=_mu.Matrix.Rotation(_m.radians(-90), 4, "X"))
+    bm.to_mesh(ob.data)
+    bm.free()

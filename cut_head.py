@@ -13,6 +13,7 @@
 **用途上限要说清**：它切的是几何，不解决比例。把头件单独拿去 Tripo 重生成，能换头形/发量，
 但头身比 = 头高 / 身高；只动头不改身高时，头越长头身比越小。改之前先量（`head_ratio.py`）。
 """
+import riglib
 import argparse
 import json
 import os
@@ -73,14 +74,8 @@ def build(obj, z_cut, name, keep_above):
 
 
 def to_y_up(o):
-    """把网格绕 X 转 -90°：Blender 的 +Z(高度) → 导出的 OBJ 里 +Y(高度)，
-    保持仓库 Y-up OBJ 约定（面朝 +X 不变）。"""
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    mat = mathutils.Matrix.Rotation(-1.5707963267948966, 4, "X")
-    bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=mat)
-    bm.to_mesh(o.data)
-    bm.free()
+    """Blender +Z（高度）→ 导出 OBJ 的 +Y，保持仓库 Y-up 约定（面朝 +X 不变）。"""
+    riglib.mesh_to_y_up(o)
 
 
 def export(o, path):

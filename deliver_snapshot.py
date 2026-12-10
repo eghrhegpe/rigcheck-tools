@@ -14,6 +14,7 @@ asset.json + reports/legacy 全部交付读数）按 sha 钉住，改完再跑 `
 口径：**只认字节哈希**，不解析内容。读数 JSON 的字段语义归 manifest / 探针，这里只回答
 「和基线是否同一份」。`mtime` 不入账（重跑 deliver 时 mtime 必变，会把快照变成假红）。
 """
+import riglib
 from __future__ import annotations
 
 import argparse
@@ -28,12 +29,8 @@ ROOT = HERE.parent
 SCHEMA = 1
 
 
-def _sha(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def _sha(path):
+    return riglib.sha256_file(path)
 
 
 def _asset_row(asset_json: Path) -> dict:
