@@ -213,17 +213,19 @@ async function runInstance(glbPath, tipName, mode) {
 
   // 阶跃：driveBone 绕 Z +STEP_DEG。autoUpdateHumanBones 默认 true，raw 骨每帧被
   // normalized rig 回写，故走 setNormalizedPose 通道；no-update 参考轨直接写 raw 四元数。
-  const bone = vrm.humanoid.getRawBoneNode(DRIVE_BONE);
+  // 2026-12-11：VRM 导出件里 humanoid 常是**代理骨架**（head / hips / leftUpperArm …），
+  // 与蒙皮骨（Head / Hip / L_Upperarm）不是同一批节点 —— 驱动代理，网格纹丝不动，
+  // 阶跃读数恒 0.00mm（莲实测，JSON 里 humanBones.head→node 6 'head'，真骨 'Head'→node 47）。
+  // 先按真节点名取，取不到再退回 humanoid 通道。
+  const bone = vrm.scene.getObjectByName(DRIVE_BONE) || vrm.humanoid.getRawBoneNode(DRIVE_BONE);
   if (!bone) throw new Error(`找不到驱动骨 ${DRIVE_BONE}`);
   const q = new THREE.Quaternion().setFromAxisAngle(
     new THREE.Vector3(0, 0, 1),
     THREE.MathUtils.degToRad(STEP_DEG),
   );
-  if (mode === 'update') {
-    vrm.humanoid.setNormalizedPose({ [DRIVE_BONE]: { rotation: q.toArray() } });
-  } else {
-    bone.quaternion.copy(q);
-  }
+  // 关掉 humanoid 回写，否则每帧 update() 会用 normalized 覆盖我们写进 raw 的旋转
+  if (vrm.humanoid) vrm.humanoid.autoUpdateHumanBones = false;
+  bone.quaternion.copy(q);
 
   for (let f = STATIC_FRAMES + 1; f <= TOTAL; f += 1) {
     stepOnce();

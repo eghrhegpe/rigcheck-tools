@@ -18,12 +18,74 @@
 import bpy, addon_utils, sys
 a=sys.argv[sys.argv.index("--")+1:]
 src,out=a[0],a[1]
+
+# ── 人形骨映射（2026-12-11）─────────────────────────────────────────────────
+# 为什么必须显式建：`assign_vrm1_humanoid_human_bones_automatically` 在 Tripo 骨架上
+# 会挑到扭骨/锁骨 —— 实测 head→NeckTwist01、left_upper_arm→L_Clavicle、
+# left_foot→L_CalfTwist01。映射错了，导出件里 humanoid 是**悬空的代理节点**
+# （名字全小写 head/spine），蒙皮骨一根都没接上，驱动 bone 时网格纹丝不动。
+_SEMANTIC = [
+    ("hips",            [r"^Hip$", r"^Hips$", r"^Pelvis$"]),
+    ("spine",           [r"^Spine0*1$", r"^Spine$", r"^Waist$"]),
+    ("chest",           [r"^Spine0*2$", r"^Chest$"]),
+    ("neck",            [r"^Neck(?!Twist)"]),
+    ("head",            [r"^Head$", r"^head$"]),
+    ("left_upper_arm",  [r"^L_Upperarm$", r"^L_UpperArm$"]),
+    ("left_lower_arm",  [r"^L_Forearm$", r"^L_LowerArm$"]),
+    ("left_hand",       [r"^L_Hand$"]),
+    ("right_upper_arm", [r"^R_Upperarm$", r"^R_UpperArm$"]),
+    ("right_lower_arm", [r"^R_Forearm$", r"^R_LowerArm$"]),
+    ("right_hand",      [r"^R_Hand$"]),
+    ("left_upper_leg",  [r"^L_Thigh$", r"^L_UpperLeg$"]),
+    ("left_lower_leg",  [r"^L_Calf$", r"^L_LowerLeg$"]),
+    ("left_foot",       [r"^L_Foot$"]),
+    ("right_upper_leg", [r"^R_Thigh$", r"^R_UpperLeg$"]),
+    ("right_lower_leg", [r"^R_Calf$", r"^R_LowerLeg$"]),
+    ("right_foot",      [r"^R_Foot$"]),
+]
+
+
+def map_humanoid(arm):
+    """按语义名把 humanoid 骨指向真实骨；扭骨一律不作候选（TWIST_RE 判据单源）。"""
+    import os as _os
+    import re as _re
+    import sys as _sys
+    _d = _os.path.dirname(_os.path.abspath(__file__))
+    if _d not in _sys.path:
+        _sys.path.insert(0, _d)
+    from rigcheck_util import is_twist_bone
+    hb = arm.data.vrm_addon_extension.vrm1.humanoid.human_bones
+    bones = [b.name for b in arm.data.bones if not is_twist_bone(b.name)
+             and b.name not in ("neutral_bone", "Root")]
+    rows = []
+    for sem, pats in _SEMANTIC:
+        prop = getattr(hb, sem, None)
+        if prop is None:
+            continue
+        hit = ""
+        for pat in pats:
+            for bn in bones:
+                if _re.match(pat, bn):
+                    hit = bn
+                    break
+            if hit:
+                break
+        prop.node.bone_name = hit
+        rows.append((sem, hit or "—"))
+    print("HUMANOID " + "  ".join("%s=%s" % (k, v) for k, v in rows))
+    missing = [k for k, v in rows if v == "—"]
+    if missing:
+        print("HUMANOID_MISSING %s（这些骨导出后仍会是悬空代理节点）" % ", ".join(missing))
+    return rows
+
+
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
 arm=bpy.data.objects['Armature']
 v1=arm.data.vrm_addon_extension.vrm1
 hb=v1.humanoid.human_bones
 hb.allow_non_humanoid_rig=True
+map_humanoid(arm)
 sb=arm.data.vrm_addon_extension.spring_bone1
 sb.springs.clear()
 import os
@@ -36,7 +98,9 @@ for cname,joints in CHAINS.items():
     for i,bn in enumerate(joints):
         j=sp.joints.add(); j.name=bn
         j.node.bone_name=bn          # 导出读的是 joint.node.bone_name，不是 joint.name
-        j.stiffness=1.4; j.drag_force=0.45; j.gravity_power=0.18
+        import os as _o
+        st,dr,gr = [float(x) for x in (_o.environ.get("HAIR_SPRING") or "1.4,0.45,0.18").split(",")]
+        j.stiffness=st; j.drag_force=dr; j.gravity_power=gr
         j.gravity_dir=(0.0,0.0,-1.0); j.hit_radius=0.012
 print("SPRINGS", [(s.name,[j.name for j in s.joints]) for s in sb.springs])
 bpy.ops.object.select_all(action='SELECT')
