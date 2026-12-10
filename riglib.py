@@ -678,3 +678,55 @@ def pose_by_world(arm, bone, rot):
     pb.rotation_quaternion = (m.inverted() @ rot @ m).to_quaternion()
     ps._flush()
     return True
+
+
+def measure_poses(arm, meshes, poses):
+    """逐个摆骨并返回每档边长形变读数（p999 / ELS / 绝对毫米 / 最大位移）。
+
+    原先 long_edge_cut / procedural_weight_probe / weight_fix_probe 各有一份逐字相同的
+    实现（约 30 行）。判据全部来自 measure_metrics（MIN_EDGE、report），本函数只做编排，
+    不定义任何阈值——所以放 riglib 不违反「不放判据」的约束。
+
+    poses: [(骨名, 角度)] 或 [(骨名, mathutils.Matrix)]；Matrix 走世界旋转复现（glb 侧）。
+    返回 [{bone, deg, p999, els, abs_p999_mm, abs_max_mm, max_disp_mm, n}]，
+    骨不存在或摆不动时给 {"missing": True}。
+    """
+    import measure_metrics as mm
+    import pose_sweep as ps
+    from mathutils import Matrix
+
+    rest = {m.name: ps._co(m) for m in meshes}
+    edges = ps._edges(meshes)
+    base = {n: edge_lengths(rest[n], e) for n, e in edges.items()}
+    rows = []
+    for bone, deg in poses:
+        if isinstance(deg, Matrix):
+            ok = pose_by_world(arm, bone, deg)
+            shown = 0.0
+        else:
+            ok = ps._pose2(arm, bone, deg, 0.0)
+            shown = deg
+        if not ok:
+            rows.append({"bone": bone, "deg": deg, "missing": True})
+            continue
+        cur = {m.name: ps._co(m) for m in meshes}
+        l0s, l1s, disp = [], [], 0.0
+        for n, e in edges.items():
+            if not len(e):
+                continue
+            k = base[n] >= mm.MIN_EDGE
+            if not k.any():
+                continue
+            l0s.append(base[n][k])
+            l1s.append(edge_lengths(cur[n], e[k]))
+            disp = max(disp, float(np.linalg.norm(cur[n] - rest[n], axis=1).max()))
+        l0 = np.concatenate(l0s)
+        l1 = np.concatenate(l1s)
+        r = mm.report(l0, l1, min_edge=mm.MIN_EDGE)
+        rows.append({"bone": bone, "deg": shown,
+                     "p999": round(float(r["p999"]), 3), "els": round(float(r["els"]), 4),
+                     "abs_p999_mm": round(float(r["abs_p999_mm"]), 1),
+                     "abs_max_mm": round(float(r["abs_max_mm"]), 1),
+                     "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"])})
+        ps._clear(arm)
+    return rows

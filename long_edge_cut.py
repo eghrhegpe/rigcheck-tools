@@ -20,7 +20,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from riglib import pose_by_world  # noqa: E402  （唯一实现在 riglib.py）
+from riglib import pose_by_world, measure_poses  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
@@ -88,41 +88,6 @@ def cut_long(meshes, thresh_mm, cuts):
     return n_cut, n_new
 
 
-def measure(arm, meshes, poses):
-    rest = {m.name: ps._co(m) for m in meshes}
-    edges = ps._edges(meshes)
-    base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1)
-            for n, e in edges.items()}
-    rows = []
-    for bone, deg in poses:
-        if isinstance(deg, mathutils.Matrix):
-            ok = pose_by_world(arm, bone, deg); shown = 0.0
-        else:
-            ok = ps._pose2(arm, bone, deg, 0.0); shown = deg
-        if not ok:
-            rows.append({"bone": bone, "deg": deg, "missing": True}); continue
-        cur = {m.name: ps._co(m) for m in meshes}
-        l0s, l1s, disp = [], [], 0.0
-        for n, e in edges.items():
-            if not len(e):
-                continue
-            k = base[n] >= mm.MIN_EDGE
-            if not k.any():
-                continue
-            l0s.append(base[n][k])
-            l1s.append(np.linalg.norm(cur[n][e[k][:, 0]] - cur[n][e[k][:, 1]], axis=1))
-            disp = max(disp, float(np.linalg.norm(cur[n] - rest[n], axis=1).max()))
-        l0 = np.concatenate(l0s); l1 = np.concatenate(l1s)
-        r = mm.report(l0, l1, min_edge=mm.MIN_EDGE)
-        rows.append({"bone": bone, "deg": shown,
-                     "p999": round(float(r["p999"]), 3), "els": round(float(r["els"]), 4),
-                     "abs_p999_mm": round(float(r["abs_p999_mm"]), 1),
-                     "abs_max_mm": round(float(r["abs_max_mm"]), 1),
-                     "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"])})
-        ps._clear(arm)
-    return rows
-
-
 def main():
     o = parse_argv()
     poses = poses_of(o["poses"])
@@ -153,7 +118,7 @@ def main():
     arm2 = pick_arm(); meshes2 = skin_meshes(arm2)
     gposes = [(b, (world_R[i] if world_R[i] is not None else d))
               for i, (b, d) in enumerate(poses)]
-    rows = measure(arm2, meshes2, gposes)
+    rows = measure_poses(arm2, meshes2, gposes)
 
     data = {"asset": o["asset"], "thresh_mm": o["thresh"], "cuts": o["cuts"],
             "cut_edges": n_cut,
