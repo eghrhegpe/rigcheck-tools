@@ -4,7 +4,7 @@ import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusLabel, stemOf,
-  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, flagLevel, sevHex,
+  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, flagLevel, groupFlags, sevHex,
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
@@ -2049,11 +2049,12 @@ if (apiOK) {
       const dsum = ds ? `<div class="dsum">形变 <b>${ds.poses_run}</b> 跑${peakTag}${edgeTag}${overTag}${olpTag}${gateTag}${pk && a.gate_mm ? `（${pk.mm > a.gate_mm ? '⌈' : '✓'}${(pk.mm / a.gate_mm).toFixed(1)}× gate）` : ''}</div>` : '';
       const aflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
       const flagTags = aflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">`
-        + aflags.map(f => {
-          const lvl = flagLevel(f);
-          const icon = lvl === 'red' ? '■' : lvl === 'info' ? '○' : '▲';
-          return `<span role="listitem" class="flag ${lvl}" title="${esc(f.msg)}">`
-            + `${icon} ${esc(f.code)}<span class="fl-dim">${esc((f.msg || '').slice(0, 42))}…</span></span>`;
+        + groupFlags(aflags).map(g => {
+          const icon = g.level === 'red' ? '■' : g.level === 'info' ? '○' : '▲';
+          const tip = g.n > 1 ? g.msgs.map((m, i) => `${i + 1}. ${m}`).join('\n') : (g.msgs[0] || '');
+          const snip = esc((g.msgs[0] || '').slice(0, 42));
+          return `<span role="listitem" class="flag ${g.level}" title="${esc(tip)}">`
+            + `${icon} ${esc(g.code)}${g.n > 1 ? ` <b>×${g.n}</b>` : ''}<span class="fl-dim">${snip}…</span></span>`;
         }).join('')
         + `</div>` : '';
       const anim = a.anim_summary || {};

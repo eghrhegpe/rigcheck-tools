@@ -62,6 +62,24 @@ const INFO_LEVEL_CODES = new Set([
 ]);
 export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.has(f.code) ? 'info' : f.level);
 
+/* 同代码警告分组：N 个相同 code 收成一张芯片（×N），明细进 tooltip。
+   单资产 6 个相同 STALE_FREEZE 平铺是「满屏警报」；分组后芯片数 ≈ 代码种数。
+   保持首现顺序（入参已按 red→yellow 排），level 取组内首条。 */
+export const groupFlags = (flags) => {
+  const out = [];
+  const byCode = new Map();
+  for (const f of (flags || [])) {
+    const key = f.code;
+    if (byCode.has(key)) {
+      const g = byCode.get(key); g.n++; g.msgs.push(f.msg || '');
+    } else {
+      const g = { code: key, level: flagLevel(f), n: 1, msgs: [f.msg || ''] };
+      byCode.set(key, g); out.push(g);
+    }
+  }
+  return out;
+};
+
 export function renderOf(a, role) {
   return ((a?.renders) || []).find(r => r.role === role && r.available) || null;
 }

@@ -227,6 +227,14 @@ export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.ha
 
 **遗留说明**：contract_check 非夹具模式仍报 3 个条件渲染 testid（`vw-defect-warn`/`vw-refimg-tab-new`/`vw-refimg-tab-refs`）——这是检查的既有设计（夹具豁免），非本次引入，不在此轮范围。
 
+### 7b. 同代码警告分组 ×N（2026-12-10 第四轮补充）
+
+**问题**：单资产内重复警告芯片平铺——丛雨有 6 个相同 STALE_FREEZE + 3 个相同 RULE_REV_UNKNOWN，12 芯片挤一行，是「满屏警报」在单资产内的体现。三档分层解决了跨档对比，但没解决同代码重复。
+
+**修法**：`util.js` 新增 `groupFlags()`——同 code 收成一张芯片显 `×N`，编号明细进 tooltip（`1. …\n2. …`）。概览页（home.js）与台账/抽屉（app.js）共用。丛雨警告行 12→5 芯片。
+
+**验证**：概览页 `STALE_FREEZE ×6`/`RULE_REV_UNKNOWN ×3` 分组正确、tooltip 编号明细；a11y 全通过、contract 无新增缺失、`viewer_types` tsc 0 错。
+
 ## 回滚方案
 
 如需回滚，删除以下改动：

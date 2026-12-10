@@ -220,6 +220,8 @@
   .aflags .flag.info { color:var(--dim); border-color:#2a3441; background:rgba(100,116,139,.06); font-size:9px; opacity:.7; }
   .aflags .flag.info:hover { opacity:1; }
   .aflags .fl-dim { color:var(--dim); margin-left:4px; }
+  /* 同代码分组计数 ×N：加粗但不刺眼 */
+  .aflags .flag b { font-weight:700; margin-left:3px; opacity:.9; }
   /* KPI 卡：降低视觉权重，避免与警告争抢注意力 */
   .home-metric { padding:13px; border:1px solid #1a2332; border-radius:12px; background:#0d1419; opacity:.85; }
   .home-metric:hover { opacity:1; }

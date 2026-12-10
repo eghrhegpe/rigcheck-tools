@@ -1,6 +1,6 @@
 /* 概览页：当前资产的状态、关键读数、预算、已知限制与下一步。 */
 import { esc, RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel,
-  deformOver, deformPeak, overLinePoses, flagsBy, flagLevel } from './util.js';
+  deformOver, deformPeak, overLinePoses, flagsBy, flagLevel, groupFlags } from './util.js';
 import { matchNote } from './configs.js';
 import { stageLanes, stageLabel } from './stage_lanes.js';
 
@@ -92,10 +92,10 @@ export function createHomePane(ctx) {
           <div class="home-metric"><span>超线姿态</span><strong>${olp ? olp.n + '<small style="font-size:10px;color:var(--dim)"> /' + olp.m + '（' + olp.pct + '%）</small>' : '—'}</strong></div>
           <div class="home-metric"><span>动作最坏</span><strong>${worstAnim != null ? worstAnim.toFixed(1) + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
         </div>
-        ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + hflags.map(f => {
-          const lvl = flagLevel(f);
-          const icon = lvl === 'red' ? '■' : lvl === 'info' ? '○' : '▲';
-          return `<span role="listitem" class="flag ${lvl}" title="${esc(f.msg)}">${icon} ${esc(f.code)}</span>`;
+        ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + groupFlags(hflags).map(g => {
+          const icon = g.level === 'red' ? '■' : g.level === 'info' ? '○' : '▲';
+          const tip = g.n > 1 ? g.msgs.map((m, i) => `${i + 1}. ${m}`).join('\n') : (g.msgs[0] || '');
+          return `<span role="listitem" class="flag ${g.level}" title="${esc(tip)}">${icon} ${esc(g.code)}${g.n > 1 ? ` <b>×${g.n}</b>` : ''}</span>`;
         }).join('') + `</div>` : ''}
         <div class="home-actions">
           <button id="homeRef">查看素材</button>
