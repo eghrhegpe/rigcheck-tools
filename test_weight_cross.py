@@ -29,6 +29,24 @@ def t_classify():
     assert wc.classify(None, "DEF-f7.03.R", 0.0, 0.0) == "none"
 
 
+def t_judgeable():
+    assert wc.judgeable("DEF-f6.02.R") and wc.judgeable("DEF-f6.03.R")
+    assert not wc.judgeable("DEF-f6.01.R"), "指基段退出判定（几何代理不可靠）"
+    assert not wc.judgeable("DEF-hand.R")
+    assert not wc.judgeable(None)
+
+
+def t_geo_dijkstra():
+    import numpy as np
+    # 三点直线：0-1 长 1，1-2 长 1，种子在 0 → 距离应分别是 0/1/2（走边而不是直线穿模）
+    co = np.array([[0.0, 0, 0], [1.0, 0, 0], [2.0, 0, 0]])
+    d = wc.geo_dijkstra(3, [(0, 1), (1, 2)], [0], co)
+    assert abs(d[0]) < 1e-9 and abs(d[1] - 1.0) < 1e-9 and abs(d[2] - 2.0) < 1e-9
+    # 断开处必须不可达（不能顺着欧氏距离瞎连）
+    d2 = wc.geo_dijkstra(3, [(0, 1)], [0], co)
+    assert np.isinf(d2[2]), "没有边走不到，必须 inf"
+
+
 def t_verdict():
     assert wc.verdict(0, 0.40) == "PASS"
     assert wc.verdict(1, 0.40) == "FAIL"
