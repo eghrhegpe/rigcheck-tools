@@ -221,7 +221,14 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
     # 连通壳：小壳（眼片、纽扣、扣带这类细节）本来就常常整片挂不上，
     # 全量算未加权率会让「件是好的」被判红。门禁只在大壳（>=1% 顶点且 >=200）上算，
     # 小壳单独计数留档，不算通过也不算失败。
-    par = np.arange(n_all, dtype=np.int32)
+    # 必须先按位置焊接再算壳：glb 在 UV 缝上复制顶点，原始边连通会得到上千个碎壳，
+    # 于是所有壳都小于 big_min、counted 趋近 0，未加权率恒等于 0 —— 假绿（§二十.163）。
+    co = np.array([[*(mesh.matrix_world @ v.co)][:3] for v in mesh.data.vertices], dtype=np.float64)
+    _q = np.round(co / 1e-5).astype(np.int64)
+    _u, _i, inv_p = np.unique(_q, axis=0, return_index=True, return_inverse=True)
+    inv_p = inv_p.reshape(-1)
+    n_u = int(inv_p.max() + 1) if n_all else 0
+    par = np.arange(max(n_u, 1), dtype=np.int32)
 
     def _find(x):
         while par[x] != x:
@@ -230,12 +237,14 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
         return x
 
     for e in mesh.data.edges:
-        a, b = e.vertices
+        a, b = int(inv_p[e.vertices[0]]), int(inv_p[e.vertices[1]])
         ra, rb = _find(a), _find(b)
         if ra != rb:
             par[ra] = rb
-    roots = np.array([_find(i) for i in range(n_all)], dtype=np.int32)
-    sizes = np.bincount(roots, minlength=n_all)
+    roots_u = np.array([_find(i) for i in range(n_u)], dtype=np.int32) if n_u else np.zeros(0, np.int32)
+    sizes_u = np.bincount(roots_u, minlength=max(n_u, 1))
+    roots = roots_u[inv_p] if n_u else np.zeros(n_all, np.int32)
+    sizes = sizes_u[roots] if n_u else np.zeros(n_all, np.int32)
     big_min = max(200, int(0.01 * n_all))
     in_big = sizes[roots] >= big_min
     counted = max(int(in_big.sum()), 1)
