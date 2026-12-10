@@ -147,7 +147,8 @@ def geodesic_partition(V, E, hand, tips):
     return np.argmin(D, axis=0), D
 
 
-def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(1100, 800)):
+def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(1100, 800),
+                merge=0.018):
     import finger_count as fc
     import saliency as sl
     bone = "DEF-hand." + side
@@ -161,7 +162,7 @@ def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(
     hand = _hand_verts(m, bone)
     if not hand:
         return {"side": side, "skip": "%s 无手部权重" % pn}
-    r = fc.count_side(side, pn, bone)
+    r = fc.count_side(side, pn, bone, merge)
     tips = [int(np.argmin(np.linalg.norm(V - np.array(p), axis=1))) for _d, p in r["points"]]
     own, D = geodesic_partition(V, E, hand, tips)
     c, n = part_matrix(V[hand])
@@ -224,7 +225,8 @@ def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(
             sh.color_type = {"sil": "SINGLE", "wire": "MATERIAL", "geo": "VERTEX", "part": "VERTEX"}[mode]
             sh.single_color = (0.74, 0.74, 0.74)
             me.color_attributes.active_color = geo if mode == "geo" else prt
-            wf.hide_render = (mode != "wire")
+            if wf is not None:
+                wf.hide_render = (mode != "wire")
             loc = c + np.asarray(dv) * 0.32
             from mathutils import Vector
             cam.location = Vector(loc)
@@ -237,8 +239,9 @@ def render_side(side, part=None, modes=MODES, az=8, out_dir="", ortho=0.13, px=(
     if wf is not None:
         bpy.data.objects.remove(wf, do_unlink=True)
 
+    reach = D.min(axis=0) < 1e8          # 测地不可达的顶点不能被算进任何分区（否则会虚增首个指尖）
     res = {"side": side, "part": pn, "bone": bone,
-           "tips": len(tips), "part_verts": counts_from_partition(own, np.isin(np.arange(len(V)), hand), tips),
+           "tips": len(tips), "part_verts": counts_from_partition(own, np.isin(np.arange(len(V)), hand) & reach, tips),
            "normal": [round(float(x), 3) for x in n],
            "shots": paths}
     res["sheets"] = {k: contact_sheet(v, os.path.join(out_dir, "hand_%s_%s_sheet.png" % (side, k),))
@@ -256,7 +259,8 @@ def main(argv=None):
     az = int(o.get("azimuths", 8))
     out = str(o.get("out", "/tmp/hand_views"))
     ortho = float(o.get("ortho", 0.13))
-    res = [render_side(s, o.get("part") if s == "L" else o.get("part-r"), modes, az, out, ortho)
+    res = [render_side(s, o.get("part") if s == "L" else o.get("part-r"), modes, az, out, ortho,
+                       merge=float(o.get("merge", 0.018)))
            for s in sides]
     for r in res:
         if r.get("skip"):

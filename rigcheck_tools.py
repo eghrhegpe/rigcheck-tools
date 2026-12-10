@@ -63,7 +63,7 @@ TOOLS = {
     },
     "hand_views": {
         "file": "hand_views.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "手部取景+分指构造：PCA法线环拍 8 方位，四通道剪影/线框/测地/分区，出 sheet 与分区计数 JSON",
+        "purpose": "手部取景+分指构造：PCA法线环拍 8 方位，四通道剪影/线框/测地/分区，出 sheet 与分区计数 JSON（不可达顶点不计入分区）",
     },
     "hand_stub_mound": {
         "file": "hand_stub_mound.py", "runner": "blender_script", "digest": None, "entry": "raw",
