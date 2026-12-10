@@ -23,6 +23,8 @@ COLOR = arg("COLOR", 0)
 ARMS = arg("ARMS", "A")
 ACT = arg("ACT", "")      # 播放指定 action（如 idle / walk_cycle）
 ACTF = arg("ACTF", 1)   # A=资产原姿态(垂手) T=抬到水平做对照
+RMIN = arg("RMIN", 0.115)
+ZLOW = arg("ZLOW", 0.25)
 RL = arg("RL", 0.0)   # 0=全身体面（推荐）；>0 会按骨距裁掉臀部外皮，产生假深度
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -58,16 +60,26 @@ for f in bm.faces:
     isl.append(sorted({vi for fi in fs for vi in me.polygons[fi].vertices}))
 bm.free()
 ACC = ("DEF-pelvis", "DEF-thigh", "DEF-spine")
+GROUP = arg("GROUP", 0)
+SR = arg("SR", 0.12)
 cand = []
 for vs in isl:
     if len(vs) < 200: continue
     zs = [co[i].z for i in vs]
-    if min(zs) < 0.25 or max(zs) > zcap or (max(zs) - min(zs)) < 0.10: continue
-    if max(math.hypot(co[i].x - cx, co[i].y - cy) for i in vs) < 0.115: continue
+    if min(zs) < ZLOW or max(zs) > zcap or (max(zs) - min(zs)) < 0.10: continue
+    if max(math.hypot(co[i].x - cx, co[i].y - cy) for i in vs) < RMIN: continue
     bins = len({int((math.atan2(co[i].y - cy, co[i].x - cx) + math.pi) / (2 * math.pi) * 36) % 36 for i in vs})
     if bins < 18: continue
     if Counter((top1[i] or "-").split(".")[0] for i in vs).most_common(1)[0][0] not in ACC: continue
     cand.append((len(vs), vs, bins))
+if GROUP:
+    grp = [vs for vs in isl if len(vs) >= 300
+           and min(co[i].z for i in vs) > 0.38 and max(co[i].z for i in vs) <= zcap
+           and max(math.hypot(co[i].x - cx, co[i].y - cy) for i in vs) >= SR]
+    skirtV = {i for vs in grp for i in vs}
+    SB = len({int((math.atan2(co[i].y - cy, co[i].x - cx) + math.pi) / (2 * math.pi) * 36) % 36 for i in skirtV})
+    print("SKIRTGROUP islands=%d verts=%d" % (len(grp), len(skirtV)))
+    cand = [(len(skirtV), list(skirtV), SB)]
 cand.sort(key=lambda t: -t[0])
 skirtV, SB = set(cand[0][1]), cand[0][2]
 print("SKIRT %s n=%d bins=%d z %.2f-%.2f H=%.3f" %
