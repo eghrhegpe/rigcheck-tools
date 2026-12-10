@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_ref_mmd：给「人工作者」参照件（MMD/PMX，mmd_tools 导入）量同一组 IK 读数。
 
 为什么单独一支：MMD 的腿是 ひざ(chain 2 IK→足ＩＫ) + 足首(DAMPED_TRACK→ひざ) + 足首(chain 1 IK→つま先ＩＫ)，
@@ -40,14 +44,9 @@ if not arm.pose.bones.get("足ＩＫ.L"):
 
 
 def snap():
-    d = bpy.context.evaluated_depsgraph_get()
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(d)
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 def side_mesh(side):

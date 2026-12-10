@@ -81,3 +81,43 @@ def require_tpose(rig, tag=""):
     r["tag"] = tag
     r["ok"] = r["pose"] == "T_POSE"
     return r
+
+
+# ---------------------------------------------------------------- 摆姿原语（唯一实现）
+# 这些是"探针/QA 摆一个已知角度"的最小动作：曾被 skirt_* 5 份 `setpose` 与 2 份 `hinge` 各写一遍。
+# 语义刻意保持"笨"——重置到静息、只动一根骨；不要在这里加自动 IK、不要顺手 mute 别的骨。
+
+def reset_pose(arm):
+    """所有 pose bone 回到静息，并静音所有约束（探针要的是纯 FK 输入）。"""
+    import bpy
+    from mathutils import Matrix
+    for pb in arm.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+        for c in pb.constraints:
+            c.mute = True
+    bpy.context.view_layer.update()
+
+
+def set_bone_euler(arm, name, x_deg=0.0, y_deg=0.0, z_deg=0.0):
+    """把一根骨设成 XYZ 欧拉（度）并更新视图。骨名不存在时静默跳过（老实现就是这样）。"""
+    import bpy
+    pb = arm.pose.bones.get(name)
+    if not pb:
+        return
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = (math.radians(x_deg), math.radians(y_deg), math.radians(z_deg))
+    bpy.context.view_layer.update()
+
+
+def pose_hinge(arm, name, deg, axis):
+    """绕骨头自身 head、绕世界轴 `axis` 转 `deg` 度（世界系铰链，保持 head 不动）。"""
+    import bpy
+    from mathutils import Matrix
+    pb = arm.pose.bones.get(name)
+    if not pb:
+        return
+    mw = arm.matrix_world @ pb.matrix
+    hw = mw.to_translation()
+    rot = Matrix.Rotation(math.radians(deg), 4, Vector(tuple(axis)))
+    pb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(hw) @ rot @ Matrix.Translation(-hw) @ mw)
+    bpy.context.view_layer.update()

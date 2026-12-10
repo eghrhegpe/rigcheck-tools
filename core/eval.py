@@ -34,3 +34,27 @@ def evald_full(o):
     tris = [tuple(t.vertices) for t in m.loop_triangles]
     ev.to_mesh_clear()
     return vs, tris
+
+
+def vert_array(o, world=True):
+    """顶点快照 → float64 ndarray (N,3)。
+
+    `world=True` 用世界坐标（多数脚本要的是这个）；`world=False` 用物体局部坐标
+    （只比较同一件自身形变时才该用，混进来会静默换单位）。
+    精度：float64，与 `evald` 的 Vector 逐位一致（Vector 内部 float32，转 float64 不引入误差）。
+    """
+    import numpy as np
+    if world:
+        return np.array([tuple(v) for v in evald(o)], dtype=np.float64)
+    # 局部坐标直接读 evaluated mesh，不做「世界坐标再乘逆矩阵」——那会多一次 float32 舍入
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    arr = np.array([tuple(v.co) for v in me.vertices], dtype=np.float64)
+    ev.to_mesh_clear()
+    return arr
+
+
+def vert_map(objs, world=True):
+    """多件快照：{物体名: ndarray}。顺序按传入顺序，不排序——`snap` 老实现也是这个语义。"""
+    return {m.name: vert_array(m, world=world) for m in objs}

@@ -21,6 +21,7 @@
     $RIGCHECK_BLENDER -b -P anim_diag_suite.py -- <rigged.glb> [--out DIR] [--render DIR]
 """
 import bpy
+from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
 import sys
 import json
 import math
@@ -46,14 +47,7 @@ from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 
 
 def hinge(ao, name, deg, axis):
-    pb = ao.pose.bones.get(name)
-    if not pb:
-        return
-    Mw = ao.matrix_world @ pb.matrix
-    hw = Mw.to_translation()
-    R = Matrix.Rotation(math.radians(deg), 4, Vector(axis))
-    pb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(hw) @ R @ Matrix.Translation(-hw) @ Mw)
-    bpy.context.view_layer.update()
+    pose_hinge(ao, name, deg, axis)   # 唯一实现：core/pose.py
 
 
 Y = (0, 1, 0)      # 矢状：前后摆

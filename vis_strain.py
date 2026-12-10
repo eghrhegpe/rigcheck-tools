@@ -1,4 +1,5 @@
 import bpy, sys, json, numpy as np
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector
 a=sys.argv[sys.argv.index("--")+1:]
 SRC,MODE,TAG=a[0],a[1],a[2]
@@ -64,9 +65,7 @@ for pb in arm.pose.bones: pb.matrix_basis=Matrix.Identity(4)
 for n in ("thigh_parent.L","thigh_parent.R"):
     if arm.pose.bones.get(n): arm.pose.bones[n]["IK_FK"]=0.0
 def snap():
-    bpy.context.view_layer.update()
-    dg=bpy.context.evaluated_depsgraph_get(); ev=ob.evaluated_get(dg); me=ev.to_mesh()
-    r=np.array([(ev.matrix_world@v.co)[:] for v in me.vertices]); ev.to_mesh_clear(); return r
+    return vert_array(ob)   # 唯一实现：core/eval.py
 R=snap(); l0=np.linalg.norm(R[e[:,0]]-R[e[:,1]],axis=1)*1000; ok=l0>=2.5
 # 可见性：六向遮挡
 dg=bpy.context.evaluated_depsgraph_get(); evob=ob.evaluated_get(dg)

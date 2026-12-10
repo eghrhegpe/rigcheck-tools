@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 # Blender 侧同一姿态的形变读数（按三角形边长，规避 GLB 顶点分裂导致的边集差异）
 import bpy, sys, math, numpy as np
 a = sys.argv[sys.argv.index("--") + 1:]
@@ -21,8 +25,9 @@ for pb in arm.pose.bones: pb.matrix_basis.identity()
 bpy.context.view_layer.update()
 
 def snap():
-    dg = bpy.context.evaluated_depsgraph_get(); e = ob.evaluated_get(dg); me = e.to_mesh()
-    r = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices]); e.to_mesh_clear(); return r
+
+    return vert_array(ob)   # 唯一实现：core/eval.py
+
 
 R = snap()
 from mathutils import Matrix

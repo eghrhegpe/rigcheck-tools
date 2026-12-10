@@ -5,6 +5,7 @@
 用法：blender -b -P _rigcheck/verify_delivery.py -- <glb> <sel.txt> <outdir> [TAG=name]
 """
 import bpy, sys, os, math
+from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
@@ -51,15 +52,8 @@ print("FACES skirt=%d leg=%d" % (len(fs), len(ft)))
 
 
 def setpose(deg):
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-        for c in pb.constraints:
-            c.mute = True
-    t = arm.pose.bones.get("DEF-thigh.L")
-    if t:
-        t.rotation_mode = "XYZ"
-        t.rotation_euler = (math.radians(deg), 0, 0)
-    bpy.context.view_layer.update()
+    reset_pose(arm)   # 唯一实现：core/pose.py
+    set_bone_euler(arm, "DEF-thigh.L", deg)
 
 
 def pairs(deg):

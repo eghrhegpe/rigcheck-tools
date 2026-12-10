@@ -15,6 +15,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 import bmesh
 import numpy as np
 from mathutils import Matrix
@@ -52,14 +53,9 @@ bpy.context.view_layer.update()
 
 
 def snap():
-    dg = bpy.context.evaluated_depsgraph_get()
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(dg)
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 REST = snap()

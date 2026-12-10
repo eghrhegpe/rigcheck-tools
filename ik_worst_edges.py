@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_worst_edges：找出 IK 抬脚时绝对增量最大的边，并打出两端权重与坐标。
 
 为什么单独一支：`ik_mode_probe` 只给 p99/max 数字，看不出那些毫米落在哪。接缝单点要判
@@ -37,14 +41,9 @@ for n in PARENTS:
 
 
 def snap():
-    d = bpy.context.evaluated_depsgraph_get()
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(d)
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 for side in SIDES:

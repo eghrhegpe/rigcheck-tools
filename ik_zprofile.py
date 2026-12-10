@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_zprofile：把接缝应变按 z 分箱拆开看——峰值落在哪、那里的权重斜率有多陡。
 
 ik_mode_probe 只给一个标量 abs max，看不出「峰值在 z 的哪里、那一带权重梯度多陡」。
@@ -46,13 +50,9 @@ dg = bpy.context.evaluated_depsgraph_get()
 
 
 def snap():
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 rest = snap()

@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 # -*- coding: utf-8 -*-
 """ik_cross_audit.py — 抬脚时「跨侧边」全量审计：左右骨各占一端的边有多少、落在哪
 
@@ -36,14 +40,9 @@ for n in [x for x in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(
 
 
 def snap():
-    d = bpy.context.evaluated_depsgraph_get()
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(d)
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 for pb in arm.pose.bones:

@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 """xside_scan：全库「对侧串权」普查。
 侧判定用脚质心中点定中轴（该批资产身体不在 x=0），不用坐标正负拍脑袋。
 输出：强串权边（两端主导侧相反且权重≥0.30）的数量、其 inc 峰值、全件峰值是否落在串权边上。
@@ -44,12 +48,9 @@ bpy.context.view_layer.update()
 
 
 def snap():
-    dg = bpy.context.evaluated_depsgraph_get()
-    e = ob.evaluated_get(dg)
-    me = e.to_mesh()
-    r = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices])
-    e.to_mesh_clear()
-    return r
+
+    return vert_array(ob)   # 唯一实现：core/eval.py
+
 
 
 P = snap()

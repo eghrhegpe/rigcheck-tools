@@ -18,6 +18,7 @@ import numpy as np
 from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 o = parse_kv_argv()
@@ -63,12 +64,9 @@ def band_of(z):
 
 
 def snap():
-    bpy.context.view_layer.update()
-    ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    me = ev.to_mesh()
-    arr = np.array([(ev.matrix_world @ v.co)[:] for v in me.vertices])
-    ev.to_mesh_clear()
-    return arr
+
+    return vert_array(mesh)   # 唯一实现：core/eval.py
+
 
 
 def reset():

@@ -8,6 +8,7 @@ z_end 是 f=0.5 的位置（mm，从地面量），bw 是过渡半宽，k 是 ta
 输出：PROFSWEEP 一行（每参数一组 R/L 的 abs max、p99、短边单列）
 """
 import itertools
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 import json
 import sys
 
@@ -57,13 +58,7 @@ bpy.context.view_layer.update()
 
 
 def snap():
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+    return vert_map(ms)   # 唯一实现：core/eval.py
 
 
 rest = snap()

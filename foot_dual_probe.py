@@ -6,14 +6,14 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 import rig_health as rh
 
 
 def snap(mesh):
-    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
-    ev = mesh.evaluated_get(dg); me = ev.to_mesh()
-    pts = np.array([tuple(v.co) for v in me.vertices], dtype=float)
-    ev.to_mesh_clear(); return pts
+
+    return vert_array(mesh, world=False)   # 唯一实现：core/eval.py
+
 
 
 def pick(names, cands, sd):

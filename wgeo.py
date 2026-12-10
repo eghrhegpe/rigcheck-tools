@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
 三处与 wprofile 不同：
@@ -47,13 +51,9 @@ bpy.context.view_layer.update()
 
 
 def snap():
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 rest = snap()

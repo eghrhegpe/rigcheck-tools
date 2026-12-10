@@ -12,6 +12,7 @@
     $RIGCHECK_BLENDER -b -P hip_anchor_probe.py -- <rigged.glb> [--out DIR] [--render DIR]
 """
 import bpy
+from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
 import sys
 import json
 import math
@@ -49,15 +50,8 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 
 
-def hinge(ao, name, deg, axis=(0, 1, 0)):
-    pb = ao.pose.bones.get(name)
-    if not pb:
-        return
-    M = ao.matrix_world @ pb.matrix
-    h = M.to_translation()
-    R = Matrix.Rotation(math.radians(deg), 4, Vector(axis))
-    pb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(h) @ R @ Matrix.Translation(-h) @ M)
-    bpy.context.view_layer.update()
+def hinge(ao, name, deg, axis):
+    pose_hinge(ao, name, deg, axis)   # 唯一实现：core/pose.py
 
 
 def main():

@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_mode_probe：在 .blend 上按「口径A 控制层」量 IK，并先把 IK/FK 开关钉到 IK 侧。
 
 为什么要有这支：2026-12-10 曾把 6 件「存盘停在 FK」误判成「缺 IK 骨」——根因是探针
@@ -85,14 +89,9 @@ rec["mode_ok"] = bool(infl) and min(infl) >= 0.95
 
 
 def snap():
-    d = bpy.context.evaluated_depsgraph_get()
-    out = {}
-    for m in ms:
-        e = m.evaluated_get(d)
-        me = e.to_mesh()
-        out[m.name] = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        e.to_mesh_clear()
-    return out
+
+    return vert_map(ms)   # 唯一实现：core/eval.py
+
 
 
 rest = snap()

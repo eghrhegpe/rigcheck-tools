@@ -6,6 +6,7 @@
 用法：blender -b -P _rigcheck/skirt_mode_qa.py -- <glb> <zcap> <outdir> [MODES=orig,blend,pelvis] [TAG=x]
 """
 import bpy, sys, math, os, bmesh
+from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
 from mathutils import Matrix, Vector
 
@@ -115,14 +116,8 @@ def apply(mode):
                 tl.add([i], f * t, "ADD"); tg.add([i], f * (1 - t), "ADD")
 
 def setpose(deg):
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-        for c in pb.constraints:
-            c.mute = True
-    t = arm.pose.bones.get("DEF-thigh.L")
-    if t:
-        t.rotation_mode = "XYZ"; t.rotation_euler = (math.radians(deg), 0, 0)
-    bpy.context.view_layer.update()
+    reset_pose(arm)   # 唯一实现：core/pose.py
+    set_bone_euler(arm, "DEF-thigh.L", deg)
 
 scn = bpy.context.scene
 scn.render.engine = "BLENDER_WORKBENCH"

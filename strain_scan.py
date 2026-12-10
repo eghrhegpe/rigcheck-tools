@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 # 全网格撕裂扫描：不设 band、不设门槛，直接用抬脚 40mm 的形变找最差边
 # 目的：暴露探针口径（DEF-shin.{side}+DEF-foot.{side}>0.5）看不到的硬切阶梯
 import bpy, sys, json, numpy as np
@@ -20,8 +24,9 @@ for pb in arm.pose.bones: pb.matrix_basis = Matrix.Identity(4)
 bpy.context.view_layer.update()
 
 def snap(m):
-    dg = bpy.context.evaluated_depsgraph_get(); e = m.evaluated_get(dg); me = e.to_mesh()
-    r = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices]); e.to_mesh_clear(); return r
+
+    return vert_array(ob)   # 唯一实现：core/eval.py
+
 
 R = snap(ob)
 pbik = arm.pose.bones.get("foot_ik.%s" % SIDE)

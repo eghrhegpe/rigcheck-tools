@@ -1,3 +1,7 @@
+import os
+import sys
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 # -*- coding: utf-8 -*-
 """ankle_endpoints.py — 打出踝带内最差边两端的精确坐标与权重（判断「脚背错绑」还是「真过渡缺」）"""
 import bpy, sys, json
@@ -13,9 +17,9 @@ ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARM
 for n in [x for x in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(x)]:
     arm.pose.bones[n]["IK_FK"] = 0.0
 def snap():
-    d = bpy.context.evaluated_depsgraph_get()
-    e = ob.evaluated_get(d); me = e.to_mesh()
-    a = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices]); e.to_mesh_clear(); return a
+
+    return vert_array(ob)   # 唯一实现：core/eval.py
+
 for pb in arm.pose.bones: pb.matrix_basis = Matrix.Identity(4)
 bpy.context.view_layer.update(); rest = snap()
 arm.pose.bones[f"foot_ik.{SIDE}"].matrix = Matrix.Translation((0, 0, MM/1000)) @ arm.pose.bones[f"foot_ik.{SIDE}"].matrix
