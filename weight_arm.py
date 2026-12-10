@@ -42,6 +42,9 @@ cb = "--clavicle-band" in A
 # 且左右头发不是镜像件，会直接造成肩带左右不对称。
 bp = A[A.index("--band-parts") + 1] if "--band-parts" in A else None
 bp = set(int(x) for x in bp.split(",")) if bp else None
+# 肩带增益：原 0.85 是把布料肩"半开"，实测 part_4 上均值只到 0.13/顶点，等于没跟。
+# 直接给 1.0 并把窗口衰减改线性，让肩带真正吃到力；污染用 lat 分箱复测。
+bg = float(A[A.index("--band-gain") + 1]) if "--band-gain" in A else 0.85
 scope_mode = A[A.index("--scope") + 1] if "--scope" in A else "auto"  # auto|shell|island
 rdir = A[A.index("--render") + 1] if "--render" in A else None
 save = A[A.index("--save") + 1] if "--save" in A else None
@@ -329,7 +332,7 @@ if margin > 0:
             # 三个窗口都用连续衰减，硬切会在窗口边界撕出 50× 拉伸（姿态测试实测）
             m_v = np.clip(1.0 - (np.abs(vcoord[sel] - vsh) / 0.07) ** 2, 0, 1)
             m_d = np.clip(np.minimum((dlat[sel] - 0.040) / 0.02, (0.21 - dlat[sel]) / 0.02), 0, 1)
-            w = (np.clip(1.0 - dax[sel] / margin, 0.0, 1.0) ** 2) * 0.85 * m_v * m_d
+            w = np.clip(1.0 - dax[sel] / margin, 0.0, 1.0) * bg * m_v * m_d
             W[sel, :] = 0.0
             W[sel, j] = w
             if anchor and anchor in names:
