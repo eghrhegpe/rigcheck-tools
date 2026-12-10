@@ -83,6 +83,10 @@ TOOLS = {
         "file": "hand_finger_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从测地中轴自动放指骨（每管 3 节，父 DEF-hand），自验骨中点入管与摆骨零串扰",
     },
+    "hand_follow": {
+        "file": "hand_follow.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "中节跟随率三路对照（只转.03/只转.01/只转.02）+ 抓握口径中节/末端比（ADR 二十.97）",
+    },
     "hand_accept": {
         "file": "hand_accept.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部验收一条命令：指数量/蹼比/跨链串/指骨覆盖/20°动作档，五判据一表一总判（见 ADR 二十.96）",
@@ -932,3 +936,11 @@ TOOLS["stress_shot"] = {"file": "stress_shot.py", "runner": "blender_file", "dig
                        "purpose": "极限姿态特写：把 walk 循环换不出来的破绽用深折姿态逼出来"}
 TOOLS["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "可疑件定位渲染：把拓扑缺陷投影成图，供人目检/圈选局部重试"}
+TOOLS["skirt_collide"] = {"file": "skirt_collide.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                          "purpose": "裙-腿 BVH 穿模探针：island 裙面 + legs= 腿面缓存 + rest/pose 双测出 delta"}
+TOOLS["skirt_weight_clip"] = {"file": "skirt_weight_clip.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                              "purpose": "把自动裙骨权重裁回裙片岛；--takeover 清旧硬绑（PROTECT 腿部链不动）"}
+TOOLS["skirt_autobone"] = {"file": "skirt_autobone.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                           "purpose": "无头跑 ColeHu 裙骨插件：岛筛裙片→8 链×4 节，导出带 AutoSkirt 的 GLB"}
+TOOLS["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+                                "purpose": "岛级语义体检：裙摆绑手骨（SKIRT_ON_ARM）/头绑腿（HEAD_ON_LEG），一次扫全库"}
