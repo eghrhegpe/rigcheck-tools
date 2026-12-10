@@ -471,6 +471,7 @@ def main():
     ref, target = argv[0], argv[1]
     js = None
     ej = None
+    fmt = "joints"          # joints | riguj（rig_from_joints 的 {bones:[{name,head,tail,parent}]} 米制规范系）
     search = True
     explicit_yaw = False
     yaws = [0, 90, 180, 270]
@@ -478,6 +479,8 @@ def main():
     while i < len(argv):
         if argv[i] == "--json":
             js = argv[i + 1]; i += 2; continue
+        if argv[i] == "--format":
+            fmt = argv[i + 1]; i += 2; continue
         if argv[i] == "--emit-joints":
             ej = argv[i + 1]; i += 2; continue
         if argv[i] == "--no-search":
@@ -681,8 +684,62 @@ def main():
                 d.normalize()
                 j["tail_mm"] = [round(c, 2) for c in (h + d * 0.05 * Hm)]
                 j["tail_src"] = "extend_leaf"
-        open(ej, "w").write(json.dumps(out, ensure_ascii=False, indent=1))
-        print("PMXFIT emit-joints -> %s (%d joints)" % (ej, len(out["joints"])))
+        # 轴与左右符号必须写进产物：只给坐标不给轴声明，跨工具落地会整体错 90°
+        # （本轮实测：L 落到 -x，对方的 bindlab 报 97.33% 未加权、bone_cover 报 8 根 EXPOSED）
+        t_ang = arm_axis(tverts, st["z"][0], st["z"][1])
+        lat_ax = "y" if 45.0 < t_ang < 135.0 else "x"
+        dep_ax = "x" if lat_ax == "y" else "y"
+        hL = out["joints"].get("shoulder.L", {}).get("head_mm")
+        hR = out["joints"].get("shoulder.R", {}).get("head_mm")
+        li = 1 if lat_ax == "y" else 0
+        lsign = "+" if (hL and hR and hL[li] >= hR[li]) else "-"
+        out["axes"] = {"up": "z", "lat": lat_ax, "dep": dep_ax,
+                       "l_axis_sign": lsign + lat_ax,
+                       "note": "本件世界系（未旋转）；riguj 格式会自动转到规范系（lat=+X、L=+X）"}
+        out["H_mm"] = round(Ht * 1000, 2)
+        if fmt == "riguj":
+            DEF = {"hips": "DEF-spine", "spine": "DEF-spine.001", "chest": "DEF-spine.002",
+                   "neck": "DEF-spine.003", "head": "DEF-spine.004",
+                   "shoulder.L": "DEF-shoulder.L", "shoulder.R": "DEF-shoulder.R",
+                   "upper_arm.L": "DEF-upper_arm.L", "upper_arm.R": "DEF-upper_arm.R",
+                   "forearm.L": "DEF-forearm.L", "forearm.R": "DEF-forearm.R",
+                   "hand.L": "DEF-hand.L", "hand.R": "DEF-hand.R",
+                   "thigh.L": "DEF-thigh.L", "thigh.R": "DEF-thigh.R",
+                   "shin.L": "DEF-shin.L", "shin.R": "DEF-shin.R",
+                   "foot.L": "DEF-foot.L", "foot.R": "DEF-foot.R"}
+            base = 0.0 if lat_ax == "x" else 90.0
+            th0 = -base if lsign == "+" else -base + 180.0
+            cc, ss = math.cos(math.radians(th0)), math.sin(math.radians(th0))
+
+            def to_canon(p):
+                x, y, z = p[0] / 1000.0, p[1] / 1000.0, p[2] / 1000.0
+                return [round(x * cc - y * ss, 6), round(x * ss + y * cc, 6), round(z, 6)]
+
+            order, seen = [], set()
+
+            def walk(r):
+                if r in seen or r not in out["joints"]:
+                    return
+                par = out["joints"][r].get("parent")
+                if par:
+                    walk(par)
+                seen.add(r)
+                order.append(r)
+            for r in out["joints"]:
+                walk(r)
+            bones = [{"name": DEF[r], "head": to_canon(out["joints"][r]["head_mm"]),
+                      "tail": to_canon(out["joints"][r]["tail_mm"]),
+                      "parent": DEF[out["joints"][r]["parent"]] if out["joints"][r].get("parent") else None}
+                     for r in order]
+            payload = {"rev": 1, "src": os.path.basename(ref),
+                       "note": "规范系 up=+Z lat=+X 朝前=-Y，单位米，父先于子（rig_from_joints 契约）",
+                       "axes": {"up": "z", "lat": "x", "dep": "y", "l_axis_sign": "+x"},
+                       "bones": bones}
+            open(ej, "w").write(json.dumps(payload, ensure_ascii=False, indent=1))
+            print("PMXFIT emit-joints(riguj) -> %s (%d bones, 规范系)" % (ej, len(bones)))
+        else:
+            open(ej, "w").write(json.dumps(out, ensure_ascii=False, indent=1))
+            print("PMXFIT emit-joints -> %s (%d joints, 本件世界系)" % (ej, len(out["joints"])))
     return 0
 
 

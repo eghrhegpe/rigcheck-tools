@@ -3,6 +3,7 @@
 用法: blender -b -P _rigcheck/rig_min_full.py -- <v8.obj> <outdir>
 """
 import bpy, sys, math, bmesh
+from core.rig import new_bone  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Vector, Matrix
@@ -70,23 +71,22 @@ ad = bpy.data.armatures.new("FULL"); ao = bpy.data.objects.new("FULL", ad)
 bpy.context.scene.collection.objects.link(ao); bpy.context.view_layer.objects.active = ao
 bpy.ops.object.mode_set(mode="EDIT")
 eb = ad.edit_bones
-def mk(nm, h, t, par=None):
-    b = eb.new(nm); b.head = Vector(h); b.tail = Vector(t); b.parent = par; return b
+
 Z = lambda z: (0, 0, z)
-pel = mk("DEF-pelvis", Z(0.42), Z(0.52))
-sp  = mk("DEF-spine",  Z(0.52), Z(0.63), pel)
-ch  = mk("DEF-chest",  Z(0.63), Z(0.74), sp)
-nk  = mk("DEF-neck",   Z(0.74), Z(0.79), ch)
-hd  = mk("DEF-head",   Z(0.79), Z(0.95), nk)
+pel = new_bone(eb, "DEF-pelvis", Z(0.42), Z(0.52))
+sp  = new_bone(eb, "DEF-spine",  Z(0.52), Z(0.63), pel)
+ch  = new_bone(eb, "DEF-chest",  Z(0.63), Z(0.74), sp)
+nk  = new_bone(eb, "DEF-neck",   Z(0.74), Z(0.79), ch)
+hd  = new_bone(eb, "DEF-head",   Z(0.79), Z(0.95), nk)
 for s, sg in (("L", 1), ("R", -1)):
-    sh = mk("DEF-shoulder."+s, (0, sg*0.030, 0.77), (0, sg*0.155, 0.77), ch)
-    ua = mk("DEF-upper_arm."+s, (0, sg*0.155, 0.77), (0, sg*0.280, 0.77), sh)
-    fa = mk("DEF-forearm."+s, (0, sg*0.280, 0.77), (0, sg*0.355, 0.77), ua)
-    mk("DEF-hand."+s, (0, sg*0.355, 0.77), (0, sg*0.420, 0.77), fa)
-    th = mk("DEF-thigh."+s, (0.01, sg*0.050, 0.42), (0.01, sg*0.050, 0.24), pel)
-    sn = mk("DEF-shin."+s, (0.01, sg*0.050, 0.24), (0.01, sg*0.050, 0.07), th)
-    mk("DEF-foot."+s, (0.01, sg*0.050, 0.07), (0.11, sg*0.050, 0.02), sn)
-mk("DEF-skirt", Z(0.63), Z(0.45), pel)
+    sh = new_bone(eb, "DEF-shoulder."+s, (0, sg*0.030, 0.77), (0, sg*0.155, 0.77), ch)
+    ua = new_bone(eb, "DEF-upper_arm."+s, (0, sg*0.155, 0.77), (0, sg*0.280, 0.77), sh)
+    fa = new_bone(eb, "DEF-forearm."+s, (0, sg*0.280, 0.77), (0, sg*0.355, 0.77), ua)
+    new_bone(eb, "DEF-hand."+s, (0, sg*0.355, 0.77), (0, sg*0.420, 0.77), fa)
+    th = new_bone(eb, "DEF-thigh."+s, (0.01, sg*0.050, 0.42), (0.01, sg*0.050, 0.24), pel)
+    sn = new_bone(eb, "DEF-shin."+s, (0.01, sg*0.050, 0.24), (0.01, sg*0.050, 0.07), th)
+    new_bone(eb, "DEF-foot."+s, (0.01, sg*0.050, 0.07), (0.11, sg*0.050, 0.02), sn)
+new_bone(eb, "DEF-skirt", Z(0.63), Z(0.45), pel)
 bpy.ops.object.mode_set(mode="OBJECT")
 print("BONES", len(ad.bones))
 

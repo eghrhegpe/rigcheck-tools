@@ -72,8 +72,10 @@ def load_joints_table(path, ob, H):
     """读 pmx_fit --emit-joints 的表，并当场验证"骨是不是真在角色身上"。
 
     表是从参照骨架刚性变换来的，最怕的事故是：变换错了/网格换了件，骨头整体飘在体外，
-    但后面照样能建骨、照样能刷权重，跑完一整轮才发现。这里用最近表面距离做准入，
-    超过 5%H 直接判 JOINTS-OFF-BODY。
+    但后面照样能建骨、照样能刷权重，跑完一整轮才发现。两道准入：
+      1. 最近表面距离 > 5%H → JOINTS-OFF-BODY（骨整体飘出体外）
+      2. 方位覆盖 < 0.60（bone_cover 同口径，半径 clamp(len×0.6, 12, 110)）→ BONES-BARE
+         只给一道距离闸会漏开口壳：一片开口布贴在骨旁，最近面距离 1mm，但那一圈没皮。
     """
     from mathutils.bvhtree import BVHTree
     tab = json.loads(open(path).read())
@@ -93,13 +95,51 @@ def load_joints_table(path, ob, H):
         if par and par not in roles:
             print("STUB JOINTS-BAD-PARENT %s -> %s（表里没有这个父骨）" % (role, par))
             joints[role] = (joints[role][0], joints[role][1], None)
+    # 方位覆盖（复用 bone_cover 的判据）：距离法会漏开口壳——一片开口布贴在骨旁，
+    # 最近面距离很小，但那一圈根本没皮。两种判据都报，别只报一个。
+    cov_rows = []
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import bone_cover as BC
+        pts = [(v.x, v.y, v.z) for v in verts]
+        for role, j in joints.items():
+            h, t = j[0], j[1]
+            ln_mm = (Vector(t) - Vector(h)).length * 1000.0
+            if ln_mm < BC.MIN_LEN_MM:
+                cov_rows.append((role, None, None, 0, "SKIP_SHORT"))
+                continue
+            r_mm = BC.auto_radius(ln_mm)
+            cov, med, n = BC.azimuth_profile(pts, h, t, r_mm)
+            cov_rows.append((role, cov, med, n, BC.cover_verdict(cov, med)))
+    except Exception as e:
+        print("STUB COVER_FAIL %s" % e)
+    bare = [(r, c or 0.0) for r, c, _m, _n, v in cov_rows if v == "EXPOSED"]
+    partial = [(r, c or 0.0) for r, c, _m, _n, v in cov_rows if v == "PARTIAL"]
+    for role, c, m, n, v in cov_rows:
+        if v in ("EXPOSED", "PARTIAL", "FAR"):
+            ln_mm = (Vector(joints[role][1]) - Vector(joints[role][0])).length * 1000.0
+            print("STUB cover %-16s cover=%.2f med_r=%s n=%-5d R=%.0fmm → %s" % (
+                role, c, ("%.1fmm" % m) if m is not None else "  None", n,
+                min(110.0, max(12.0, ln_mm * 0.6)), v))
+    if cov_rows:
+        judged = sum(1 for r in cov_rows if r[4] in ("COVERED", "PARTIAL", "EXPOSED", "FAR"))
+        print("STUB cover judge=%d EXPOSED=%d PARTIAL=%d → %s" % (
+            judged, len(bare), len(partial),
+            "BONES-BARE " + ",".join("%s=%.2f" % x for x in bare) if bare else "OK"))
+    fl = []
+    if bare:
+        fl.append("BONES-BARE")
+    if partial:
+        fl.append("BONES-PARTIAL %d" % len(partial))
     bad = [(r, d) for r, d in off if d > 0.05]
     worst = max(off, key=lambda x: x[1]) if off else ("-", 0.0)
     print("STUB joints 表 %s：%d 骨，最大离面 %.2f%%H（%s）" % (
         os.path.basename(path), len(joints), 100 * worst[1], worst[0]))
     if bad:
         print("STUB JOINTS-OFF-BODY %s" % ",".join("%s=%.1f%%H" % (r, 100 * d) for r, d in bad))
-    return joints, tab, ([] if not bad else ["JOINTS-OFF-BODY"])
+    if bad:
+        fl.append("JOINTS-OFF-BODY")
+    return joints, tab, fl
 
 
 def build_armature(name, joints, parent_of):

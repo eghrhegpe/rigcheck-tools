@@ -104,23 +104,18 @@ def test_hints_match_gate_semantics():
         here = _fake(root, {"test_hint_case.py": "print(1)\n"})
         tool_stems, refs = tr._stems(here)
         assert toollint.has_entry("test_hint_case", refs, tool_stems), "test_* 路径与闸门口径不一致"
+import testkit  # noqa: E402
 
 
 def _run() -> int:
-    from rigcheck_util import ensure_utf8_stdio
-    ensure_utf8_stdio()
-    bad = 0
-    for fn in (test_refuses_without_entry_and_lists_paths, test_accepts_when_referenced,
-               test_freeze_requires_why, test_freeze_writes_list_and_log_idempotent,
-               test_missing_file_is_rejected, test_hints_match_gate_semantics):
-        try:
-            fn()
-            print(f"✓ {fn.__name__}")
-        except AssertionError as e:
-            bad += 1
-            print(f"× {fn.__name__}: {e}")
-    print(f"结果：{'全绿' if not bad else f'{bad} 项红'}")
-    return 1 if bad else 0
+    return testkit.sweep_fixed((
+        test_refuses_without_entry_and_lists_paths,
+        test_accepts_when_referenced,
+        test_freeze_requires_why,
+        test_freeze_writes_list_and_log_idempotent,
+        test_missing_file_is_rejected,
+        test_hints_match_gate_semantics,
+    ))
 
 
 if __name__ == "__main__":

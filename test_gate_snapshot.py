@@ -93,24 +93,19 @@ def test_stale_fence_refuses_write():
             assert not (Path(t) / "snap.json").exists(), "跨树了还把快照写进了盘"
     finally:
         gs._fence = orig
+import testkit  # noqa: E402
 
 
 def _run() -> int:
-    from rigcheck_util import ensure_utf8_stdio
-    ensure_utf8_stdio()
-    bad = 0
-    for fn in (test_diff_marks_change_with_domain, test_diff_identical_is_empty,
-               test_diff_first_run_is_empty, test_collect_keys_are_registered,
-               test_roundtrip_and_history, test_fence_verdict_is_pure,
-               test_stale_fence_refuses_write):
-        try:
-            fn()
-            print(f"✓ {fn.__name__}")
-        except AssertionError as e:
-            bad += 1
-            print(f"× {fn.__name__}: {e}")
-    print(f"结果：{'全绿' if not bad else f'{bad} 项红'}")
-    return 1 if bad else 0
+    return testkit.sweep_fixed((
+        test_diff_marks_change_with_domain,
+        test_diff_identical_is_empty,
+        test_diff_first_run_is_empty,
+        test_collect_keys_are_registered,
+        test_roundtrip_and_history,
+        test_fence_verdict_is_pure,
+        test_stale_fence_refuses_write,
+    ))
 
 
 if __name__ == "__main__":

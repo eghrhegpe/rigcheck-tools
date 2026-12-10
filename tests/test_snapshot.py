@@ -25,10 +25,9 @@ if body["unweighted"] != 0: fails.append("未加权顶点 %s" % body["unweighted
 if len(snap["armatures"]) != 2: fails.append("骨架数漂移 %s" % snap["armatures"])
 
 # seg_dist 与参考实现比对
-def ref(p, a, b):
-    d = b - a; l2 = d.length_squared
-    s = 0.0 if l2 < 1e-12 else max(0.0, min(1.0, (p - a).dot(d) / l2))
-    return (p - (a + d * s)).length
+
+from core.geom import seg_dist as ref  # noqa: E402
+
 
 random.seed(7)
 from mathutils import Vector

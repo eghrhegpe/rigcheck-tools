@@ -142,3 +142,17 @@ def dominants(o):
                 w, b = g.weight, gi.get(g.group, "")
         out.append(b)
     return out
+
+
+def new_bone(eb, name, head, tail, parent=None):
+    """建骨骼：head/tail 接受 Vector 或三元组（赋值给 bpy 属性时统一转 tuple）。
+
+    全仓三份 `mk(nm, h, t, par)` 的骨架（rig_parts / rig_min_full / skirt_rig_min）原本逐字相同，
+    `b = eb.new(); b.head = Vector(h); b.tail = Vector(t); b.parent = par`——
+    差别只有一处：要不要 Vector 包一层。bpy 的 Vector 属性接受任何序列，包不包结果一致。
+    """
+    b = eb.new(name)
+    b.head = tuple(head)
+    b.tail = tuple(tail)
+    b.parent = parent
+    return b

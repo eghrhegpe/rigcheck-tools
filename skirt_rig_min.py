@@ -10,6 +10,7 @@
 用法：blender -b -P _rigcheck/skirt_rig_min.py -- <mesh.glb> <out.glb> [ZCAP=0.68] [BAND=0.10]
 """
 import bpy, sys, math, bmesh
+from core.rig import new_bone  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix
 
@@ -98,15 +99,14 @@ bpy.context.scene.collection.objects.link(ao)
 bpy.context.view_layer.objects.active = ao
 bpy.ops.object.mode_set(mode="EDIT")
 eb = ad.edit_bones
-def mk(nm, h, t, par=None):
-    b = eb.new(nm); b.head = Vector(h); b.tail = Vector(t); b.parent = par; return b
-pel = mk("DEF-pelvis", (pc.x, pc.y, pc.z), (pc.x, pc.y, pc.z + 0.05))
+
+pel = new_bone(eb, "DEF-pelvis", (pc.x, pc.y, pc.z), (pc.x, pc.y, pc.z + 0.05))
 for i, side in enumerate("LR"):
     h = Vector(hip[i])
-    mk("DEF-pelvis." + side, (pc.x, pc.y, pc.z), h, pel)
-    mk("DEF-thigh." + side, h, Vector((h.x, h.y, h.z - 0.20)), pel)
+    new_bone(eb, "DEF-pelvis." + side, (pc.x, pc.y, pc.z), h, pel)
+    new_bone(eb, "DEF-thigh." + side, h, Vector((h.x, h.y, h.z - 0.20)), pel)
     if SKB:
-        mk("DEF-skirt." + side, h, Vector((h.x, h.y, h.z - 0.20)), pel)
+        new_bone(eb, "DEF-skirt." + side, h, Vector((h.x, h.y, h.z - 0.20)), pel)
 bpy.ops.object.mode_set(mode="OBJECT")
 print("BONES", [b.name for b in ad.bones])
 

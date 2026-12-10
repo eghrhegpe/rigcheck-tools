@@ -56,18 +56,7 @@ def _apply(ob, plan, wl):
                 groups[n] = ob.vertex_groups.new(name=n)
             groups[n].add([vi], float(w), "REPLACE")
 
-
-def _read_w(ob, names):
-    idx = {g.name: g.index for g in ob.vertex_groups}
-    n = len(ob.data.vertices)
-    out = {nm: np.zeros(n) for nm in names if nm in idx}
-    for v in ob.data.vertices:
-        for gr in v.groups:
-            for nm, arr in out.items():
-                if gr.group == idx[nm]:
-                    arr[v.index] = gr.weight
-    return out
-
+from core.weight import read_weights as _read_w  # noqa: E402
 
 def _smooth(ob, names, radius, iters):
     """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""

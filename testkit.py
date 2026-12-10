@@ -28,7 +28,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-__all__ = ["sweep", "sweep_collect", "sweep_or_raise", "run_cases", "collect"]
+__all__ = ["sweep", "sweep_collect", "sweep_or_raise", "sweep_fixed", "run_cases", "collect"]
 
 
 def collect(scope, prefix="t_"):
@@ -86,6 +86,29 @@ def sweep_or_raise(scope, label, prefix="test_", *, utf8=True,
         print(ok.format(name=getattr(fn, "__name__", name)))
     print(summary.format(label=label, total=len(fns), n=len(fns)))
     return 0
+
+
+def sweep_fixed(fns, *, utf8=True, ok="✓ {name}", bad="× {name}: {err}",
+                summary="结果：{tail}", red="{n} 项红", green="全绿"):
+    """显式用例表（不扫 globals），✓/× 逐条打，末行"结果：全绿 / N 项红"。
+
+    与 `sweep()` 的差别是"跑哪些"由调用方写死：这几件测试的用例顺序与集合本身是契约，
+    扫 globals 会把同文件里的辅助函数也扫进去。
+    """
+    if utf8:
+        from rigcheck_util import ensure_utf8_stdio
+        ensure_utf8_stdio()
+    badn = 0
+    for fn in fns:
+        try:
+            fn()
+        except AssertionError as e:
+            badn += 1
+            print(bad.format(name=fn.__name__, err=e))
+            continue
+        print(ok.format(name=fn.__name__))
+    print(summary.format(tail=red.format(n=badn) if badn else green, n=badn, total=len(fns)))
+    return 1 if badn else 0
 
 
 def run_cases(cases, *, ok="  PASS {name}", bad_line="  FAIL {name}: {err}",

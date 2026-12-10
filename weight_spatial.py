@@ -34,17 +34,7 @@ def part_objects(part: str):
     return [o for o in bpy.data.objects
             if o.type == "MESH" and (o.name == part or o.name.startswith(part + "_"))]
 
-
-def read_w(ob, names):
-    idx = {g.name: g.index for g in ob.vertex_groups}
-    n = len(ob.data.vertices)
-    w = {nm: np.zeros(n) for nm in names if nm in idx}
-    for v in ob.data.vertices:
-        for gr in v.groups:
-            for nm, arr in w.items():
-                if gr.group == idx[nm]:
-                    arr[v.index] = gr.weight
-    return w
+from core.weight import read_weights as read_w  # noqa: E402
 
 
 def main() -> int:

@@ -47,11 +47,8 @@ def co(o):
     mw = np.array(o.matrix_world, dtype=np.float32)
     return a.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
 
-def seg(p, a, b):
-    ab = b - a
-    L2 = ab.length_squared
-    t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, (p - a).dot(ab) / L2))
-    return (p - (a + ab * t)).length
+from core.geom import seg_dist as seg  # noqa: E402
+
 
 bones = [(b.name, arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local)
          for b in arm.data.bones if b.use_deform]

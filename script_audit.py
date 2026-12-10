@@ -130,8 +130,48 @@ def analyse(path):
     funcs = []
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 4:
-            funcs.append((n.name, hash(norm_body(n)), len(n.body)))
+            funcs.append((n.name, hash(norm_body(n)), len(n.body), n.lineno))
+    info["nested"] = nested_closure(tree)
     return info, funcs
+
+
+def _bound_names(fn):
+    """函数绑定的名字：参数 + 体内赋值/for/with/except 目标（用于判自由变量）。"""
+    b = {a.arg for a in list(getattr(fn.args, "posonlyargs", [])) + fn.args.args + fn.args.kwonlyargs}
+    for a in (fn.args.vararg, fn.args.kwarg):
+        if a is not None:
+            b.add(a.arg)
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            b.add(n.id)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n is not fn:
+            b.add(n.name)
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            b.add(n.name)
+    return b
+
+
+def nested_closure(tree):
+    """{(name, lineno): [被闭包捕获的外层名]} —— 只记嵌在别的函数里、且真的读外层局部量的函数。
+
+    为什么要分这一档：嵌套函数若读外层变量，它就不是"可以搬走的一份副本"——
+    搬到 core 里要么加参数（改调用约定），要么失败。不做这个区分，台账会把
+    "闭包里的临时工具"和"真副本"混成一个数字，收敛方向就变模糊了。
+    """
+    out = {}
+    def visit(node, stack):
+        for ch in ast.iter_child_nodes(node):
+            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                own = _bound_names(ch)
+                loads = {n.id for n in ast.walk(ch) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+                outer = set().union(*stack) if stack else set()
+                cap = sorted((loads - own) & outer)
+                out[(ch.name, ch.lineno)] = cap
+                visit(ch, stack + [own])
+            else:
+                visit(ch, stack)
+    visit(tree, [])
+    return out
 
 
 def main():
@@ -168,12 +208,17 @@ def main():
                         and name not in _defined and name not in _imported:
                     import_guard.append(dict(file=info["file"], name=name))
         infos.append(info)
-        for name, h, n in funcs:
-            fhash[h].append((info["file"], name, n))
+        for name, h, n, ln in funcs:
+            cap = info["nested"].get((name, ln))
+            fhash[h].append((info["file"], name, n, bool(cap)))   # 末位 = 闭包（读外层局部量）
 
     files = [i for i in infos if i["ok"]]
     total_loc = sum(i["loc"] for i in files)
-    dup_groups = {h: v for h, v in fhash.items() if len({x[0] for x in v}) >= 2}
+    all_groups = {h: v for h, v in fhash.items() if len({x[0] for x in v}) >= 2}
+    # 闭包档：组内每一处都读外层局部量 ⇒ 不是"能搬走的一份副本"，搬走就得改调用约定。
+    # 单列出来，不混进"可收敛"的数字里（2026-12-11 口径 v4）。
+    closure_groups = {h: v for h, v in all_groups.items() if all(x[3] for x in v)}
+    dup_groups = {h: v for h, v in all_groups.items() if h not in closure_groups}
     dup_files = {x[0] for v in dup_groups.values() for x in v}
     dup_loc = sum(i["loc"] for i in files if i["file"] in dup_files)
 
@@ -191,7 +236,7 @@ def main():
     # 同名函数跨文件出现（能力重复的直接证据）
     same_name = defaultdict(set)
     for h, v in fhash.items():
-        for f, n, _ in v:
+        for f, n, *_ in v:
             same_name[n].add(f)
     # 类别划分：测试 / 渲染 / probe / 动画 / 文档台账 / 核心库(无 main)
     def cat(f):
@@ -236,6 +281,8 @@ def main():
         has_main=sum(1 for i in files if i["main"]),
         verdict_vocab=dict(Counter(w for i in files for w in i["verdict_words"]).most_common()),
         dup_func_groups=len(dup_groups),
+        dup_closure_groups=len(closure_groups),
+        dup_closure_names=sorted(Counter(x[1] for v in closure_groups.values() for x in v).items(), key=lambda kv: -kv[1])[:10],
         dup_files=len(dup_files),
         dup_loc=dup_loc,
         dup_ratio=round(dup_loc / max(1, total_loc), 3),
@@ -252,8 +299,9 @@ def main():
     print("ENTRY dashdash=%d argparse=%d has_main=%d（口径互不覆盖，说明至少有 %d 种入口写法）" % (
         rep["dashdash"], rep["argparse"], rep["has_main"],
         len({(i["dashdash"], i["argparse"], i["main"]) for i in files})))
-    print("DUP 函数级真副本组=%d 涉及文件=%d 这些文件共 %d 行（占 %.0f%%）" % (
-        rep["dup_func_groups"], rep["dup_files"], rep["dup_loc"], rep["dup_ratio"] * 100))
+    print("DUP 函数级真副本组=%d 涉及文件=%d 这些文件共 %d 行（占 %.0f%%）；另有闭包档 %d 组（读外层局部量，搬不走）" % (
+        rep["dup_func_groups"], rep["dup_files"], rep["dup_loc"], rep["dup_ratio"] * 100,
+        rep.get("dup_closure_groups", 0)))
     print("LEDGER 台账 %d 条，盘上 %d 个脚本：未登记 %d，登记了但文件不在 %d" % (
         len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
     print("IMPORT_GUARD 用了 core API 但没 import 的：%d %s" % (

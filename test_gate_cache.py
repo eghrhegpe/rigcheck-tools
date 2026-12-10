@@ -112,23 +112,17 @@ def test_dirty_content_edit_is_visible():
         assert sig1 != sig2, "脏文件内容改了，_dirty_sig 没变——旧判词会被复用"
     finally:
         probe.unlink()
+import testkit  # noqa: E402
 
 
 def _run() -> int:
-    from rigcheck_util import ensure_utf8_stdio   # 本件打印 ✓/×，直跑要自带编码兜底（docs/143）
-    ensure_utf8_stdio()
-    bad = 0
-    for fn in (test_audit_has_no_gap, test_gate_code_change_is_visible_to_every_scope,
-               test_empty_dir_is_visible, test_ignored_reading_in_reports_is_visible,
-               test_dirty_content_edit_is_visible):
-        try:
-            fn()
-            print(f"✓ {fn.__name__}")
-        except AssertionError as e:
-            bad += 1
-            print(f"× {fn.__name__}: {e}")
-    print(f"结果：{'全绿' if not bad else f'{bad} 项红'}")
-    return 1 if bad else 0
+    return testkit.sweep_fixed((
+        test_audit_has_no_gap,
+        test_gate_code_change_is_visible_to_every_scope,
+        test_empty_dir_is_visible,
+        test_ignored_reading_in_reports_is_visible,
+        test_dirty_content_edit_is_visible,
+    ))
 
 
 if __name__ == "__main__":

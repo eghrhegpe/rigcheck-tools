@@ -28,13 +28,22 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BASE = "HEAD"
 TMPDIR_RE = re.compile(r"/tmp/tmp[A-Za-z0-9_]+")
+# 时间戳天生随运行时刻变（test_gate_snapshot 会打"盘上一条 <mtime>"），比之前先归一
+TS_RE = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}")
+# test_gate_snapshot 是**状态相关**的测试（读当前树）；同版本连跑两次输出就不同（已实测），
+# 所以只比它的 runner 语义（✓/× 行、末行结论、退出码），数量类行先归一。
+STATE_RE = re.compile(r"(变化|快照) \d+ 项")
 
 CASES = """test_hand_accept test_hand_pose test_hand_web_blend test_hand_web_cut test_weight_cross
 test_bone_views test_hand_finger_bones test_mesh_guard test_run_hand test_hand_views
 test_uv_hot_view test_body_meter test_split_gate test_metrics_pure test_shot_pixgate
 test_eye_island test_glb_morph test_bind_audit test_bind_flow test_defrig_build
-test_head_follow test_part_split test_shell_slice test_weight_rebind test_probe_policy""".split()
+test_head_follow test_part_split test_shell_slice test_weight_rebind test_probe_policy
+test_gate_cache test_gate_snapshot test_tool_registry""".split()
 
+# 状态相关件：输出本身随树状态变（同版本连跑两次就不同），只能比"跑表语义"——
+# 用例名集合、每条 ✓/×、末行结论、退出码。比正文等于比两次不同的树。
+STRUCT_ONLY = {"test_gate_snapshot"}
 TIMEOUT = 300
 
 
@@ -45,7 +54,16 @@ def _run(path: Path):
         out, code = p.stdout + p.stderr, p.returncode
     except subprocess.TimeoutExpired:
         out, code = "<timeout>", -9
-    return TMPDIR_RE.sub("/tmp/TMP", out), code
+    out = STATE_RE.sub(r"\1 <N> 项", TS_RE.sub("<TS>", TMPDIR_RE.sub("/tmp/TMP", out)))
+    return out, code
+
+
+def _fold(name, res):
+    out, code = res
+    if name in STRUCT_ONLY:
+        keep = [ln for ln in out.splitlines() if ln[:1] in ("✓", "×") or ln.startswith("结果：")]
+        return "\n".join(keep), code
+    return out, code
 
 
 def _head_text(name: str):
@@ -66,7 +84,8 @@ def check(name: str):
         a = _run(tmp)
     finally:
         tmp.unlink(missing_ok=True)
-    b = _run(HERE / (name + ".py"))
+    a = _fold(name, a)
+    b = _fold(name, _run(HERE / (name + ".py")))
     if a == b:
         return "SAME", "exit=%d 行=%d" % (a[1], len(a[0].splitlines()))
     la, lb = a[0].splitlines(), b[0].splitlines()
