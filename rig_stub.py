@@ -68,6 +68,40 @@ def lateral_split(co, z, H, band=0.01):
     return [(sum(right) / len(right), len(right)), (sum(left) / len(left), len(left))]
 
 
+def load_joints_table(path, ob, H):
+    """读 pmx_fit --emit-joints 的表，并当场验证"骨是不是真在角色身上"。
+
+    表是从参照骨架刚性变换来的，最怕的事故是：变换错了/网格换了件，骨头整体飘在体外，
+    但后面照样能建骨、照样能刷权重，跑完一整轮才发现。这里用最近表面距离做准入，
+    超过 5%H 直接判 JOINTS-OFF-BODY。
+    """
+    from mathutils.bvhtree import BVHTree
+    tab = json.loads(open(path).read())
+    verts = [ob.matrix_world @ v.co for v in ob.data.vertices]
+    faces = [tuple(pp.vertices) for pp in ob.data.polygons]
+    bvh = BVHTree.FromPolygons(verts, faces, all_triangles=False)
+    joints, off = {}, []
+    for role, j in tab["joints"].items():
+        head = Vector(j["head_mm"]) / 1000.0
+        tail = Vector(j["tail_mm"]) / 1000.0
+        loc, nrm, idx, dist = bvh.find_nearest(head)
+        d = (dist or 9.9) / H
+        off.append((role, d))
+        joints[role] = (head, tail, j.get("parent"))
+    roles = set(joints)
+    for role, (_h, _t, par) in list(joints.items()):
+        if par and par not in roles:
+            print("STUB JOINTS-BAD-PARENT %s -> %s（表里没有这个父骨）" % (role, par))
+            joints[role] = (joints[role][0], joints[role][1], None)
+    bad = [(r, d) for r, d in off if d > 0.05]
+    worst = max(off, key=lambda x: x[1]) if off else ("-", 0.0)
+    print("STUB joints 表 %s：%d 骨，最大离面 %.2f%%H（%s）" % (
+        os.path.basename(path), len(joints), 100 * worst[1], worst[0]))
+    if bad:
+        print("STUB JOINTS-OFF-BODY %s" % ",".join("%s=%.1f%%H" % (r, 100 * d) for r, d in bad))
+    return joints, tab, ([] if not bad else ["JOINTS-OFF-BODY"])
+
+
 def build_armature(name, joints, parent_of):
     arm = bpy.data.armatures.new(name)
     ob = bpy.data.objects.new(name, arm)
@@ -420,7 +454,7 @@ def chain_joints(co, H, z0, n):
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
-def weight_nearest(ob, arm, H, max_infl=4):
+def weight_nearest(ob, arm, H, max_infl=4, hard=False):
     """距离权重（open shell 的兜底）：顶多 4 根骨、按到骨段距离的平方反比、归一。
 
     为什么不用 bone heat 兜底：bone heat 在**不闭合壳**上会整件失败，而且只回一条
@@ -441,7 +475,9 @@ def weight_nearest(ob, arm, H, max_infl=4):
         cand = []
         for name, a, bb, L in bones:
             d = seg_dist(p, a, bb)
-            r = max(L * 0.6, 0.02 * H)
+            # 影响半径下限 10%H：head/foot 这类"骨很短、包住的体积很大"的骨（head 49mm
+            # 却要带动整个头与长发），0.6L=29mm 会让整块头骨只动 22mm —— 骨转了、网格没动。
+            r = max(L * 0.6, 0.10 * H)
             cand.append((d, name, r))
         if not cand:
             d0, n0, _r = min((seg_dist(p, a, bb), n, L) for n, a, bb, L in bones)
@@ -449,12 +485,23 @@ def weight_nearest(ob, arm, H, max_infl=4):
             forced += 1
             continue
         cand.sort()
-        cand = cand[:max_infl]
+        cand = cand[:1] if hard else cand[:max_infl]
         ws = [(1.0 / (d / r + 1e-3) ** 2, n) for d, n, r in cand]
         tot = sum(w for w, _ in ws)
         for w, n in ws:
             groups[n].add([v.index], w / tot, 'REPLACE')
     return groups, forced
+
+
+def covered_verts(ob):
+    """有至少一个非零权重的**顶点**数（coverage 数的是赋值次数，不能拿它当分母）。"""
+    n = 0
+    for v in ob.data.vertices:
+        for g in v.groups:
+            if g.weight > 1e-6:
+                n += 1
+                break
+    return n
 
 
 def coverage(ob):
@@ -474,7 +521,18 @@ def do_weight(ob, arm, mode, H):
         o.select_set(o.type == 'MESH')
     bpy.context.view_layer.objects.active = arm
     arm.select_set(True)
-    if mode == "auto":
+    if mode == "hard":
+        groups, forced = weight_nearest(ob, arm, H, hard=True)
+        if not any(m.type == 'ARMATURE' for m in ob.modifiers):
+            m = ob.modifiers.new("Armature", 'ARMATURE')
+            m.object = arm
+        if ob.parent is None:
+            ob.parent = arm
+        cov = coverage(ob)
+        if forced:
+            flags.append("FORCED_NEAREST %d" % forced)
+        flags.append("WEIGHT_HARD")
+    elif mode == "auto":
         try:
             bpy.ops.object.parent_set(type='ARMATURE_AUTO')
         except Exception as e:
@@ -508,8 +566,9 @@ def do_weight(ob, arm, mode, H):
         cov = coverage(ob)
         flags.append("WEIGHT_NONE")
     zero = [b.name for b in arm.data.bones if cov.get(b.name, 0) == 0]
-    print("STUB weight=%s covered_verts=%d/%d zero_weight_bones=%d %s" % (
-        mode, sum(cov.values()), len(ob.data.vertices), len(zero), ",".join(zero) or "-"))
+    print("STUB weight=%s covered_verts=%d/%d assigns=%d zero_weight_bones=%d %s" % (
+        mode, covered_verts(ob), len(ob.data.vertices), sum(cov.values()),
+        len(zero), ",".join(zero) or "-"))
     for nm in sorted(cov, key=lambda k: -cov[k])[:6]:
         print("STUB wtop %-20s %d verts" % (nm, cov[nm]))
     if zero:
@@ -524,7 +583,7 @@ def main():
         return 0
     src = argv[0]
     opt = dict(preset="auto", chain_n="6", weight="none", out=None, json=None,
-               allow_empty=False)
+               allow_empty=False, joints=None)
     i = 1
     while i < len(argv):
         a = argv[i]
@@ -538,6 +597,8 @@ def main():
             opt["out"] = argv[i + 1]; i += 2; continue
         if a == "--json":
             opt["json"] = argv[i + 1]; i += 2; continue
+        if a == "--joints":
+            opt["joints"] = argv[i + 1]; i += 2; continue
         if a == "--allow-empty-bones":
             opt["allow_empty"] = True; i += 1; continue
         i += 1
@@ -561,6 +622,36 @@ def main():
     if outlier:
         print("STUB 飞点 %d 个（%.2f%%）已剔出尺度计算：z 稳健区间 [%.1f, %.1f]mm" % (
             outlier, 100.0 * outlier / max(1, len(co_all)), z0 * 1000, z1 * 1000))
+    if opt["joints"]:
+        joints, tab, jflags = load_joints_table(opt["joints"], ob, H)
+        preset = "pmx"
+        arm = build_armature("STUB-rig", joints, None)
+        print("STUB preset=pmx bones=%d H=%.1fmm source=%s" % (
+            len(joints), H * 1000, os.path.basename(tab.get("source", "?"))[:40]))
+        for bname, (h, t, pp) in joints.items():
+            print("STUB joint %-22s head=(%7.1f,%7.1f,%7.1f)mm len=%5.1fmm parent=%s" % (
+                bname, h[0] * 1000, h[1] * 1000, h[2] * 1000,
+                (Vector(t) - Vector(h)).length * 1000, pp or "-"))
+        zero, cov, wflags = [], {}, []
+        if opt["weight"] != "none":
+            zero, cov, wflags = do_weight(ob, arm, opt["weight"], H)
+        out = opt["out"] or os.path.splitext(src)[0] + "_pmxrig.blend"
+        bpy.ops.wm.save_as_mainfile(filepath=out)
+        print("STUB saved -> %s" % out)
+        rec = dict(source=src, preset="pmx", bones=len(joints), H_mm=round(H * 1000, 2),
+                   joints={k: dict(head=[round(x * 1000, 2) for x in v[0]],
+                                   tail=[round(x * 1000, 2) for x in v[1]], parent=v[2])
+                           for k, v in joints.items()},
+                   zero_weight=zero, flags=jflags + wflags, out=out,
+                   joints_table=opt["joints"], outlier_verts=outlier,
+                   z_range_mm=[round(z0 * 1000, 2), round(z1 * 1000, 2)],
+                   stub=True, note="参照骨架（PMX 刚性变换）落地，非解剖学推导")
+        if opt["json"]:
+            open(opt["json"], "w").write(json.dumps(rec, ensure_ascii=False, indent=1))
+            print("STUB json -> %s" % opt["json"])
+        print("STUB flags " + (",".join(jflags + wflags) or "OK"))
+        return 0 if "JOINTS-OFF-BODY" not in jflags else 1
+
     lat, dep, span, frame_flags = detect_frame(co, H, z0)
     print("STUB frame lat=%s dep=%s span_lat=%.1fmm span_dep=%.1fmm %s" % (
         "XY"[lat], "XY"[dep], span[lat] * 1000, span[dep] * 1000, ",".join(frame_flags)))
