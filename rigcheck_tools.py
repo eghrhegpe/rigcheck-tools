@@ -603,6 +603,9 @@ for _stem, _purpose in _BUCKET_CLI_12_05.items():
 # 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
 TOOLS["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": "-",
     "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
+TOOLS["pose_transfer"] = {"file": "pose_transfer.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "姿态传递：dump 参照解算后的骨姿态增量 -> apply 到 DEF 骨，解决「转某根骨量不到形变」（IK/约束/平行链驱动）"}
 TOOLS["rig_snapshot"] = {"file": "rig_snapshot.py", "runner": "blender_script",
     "digest": None, "entry": "raw",
     "purpose": "骨架/权重快照与差分：按(骨名→权重)字典比、骨表只增不改，加骨前钉住非目标件逐位不变"}

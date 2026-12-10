@@ -31,7 +31,7 @@ from weight_ops import (objects_by_prefix, vertex_weights, apply_weights,  # noq
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, out = a[0], a[1]
-o = {"y0": 0.10, "sit": 0, "to": "DEF-spine.002", "prefix": "cloth_top_", "per_vert": False, "dom_min": 0.5,
+o = {"y0": 0.10, "sit": 0, "to": "DEF-spine.002", "prefix": "cloth_top_", "per_vert": False, "dom_min": 0.5, "limb_any": False,
      "limb": ("DEF-shoulder", "DEF-upper_arm", "DEF-forearm", "DEF-hand")}
 i = 2
 while i < len(a):
@@ -42,6 +42,9 @@ while i < len(a):
         o["y0"] = float(a[i + 1])
     elif k == "--TO":
         o["to"] = a[i + 1]
+    elif k == "--LIMB-ANY":
+        o["limb_any"] = True
+        i -= 1
     elif k == "--DOM-MIN":
         o["dom_min"] = float(a[i + 1])
     elif k == "--PER-VERT":
@@ -83,7 +86,9 @@ for p in parts:
             if not live:
                 continue
             b0 = max(live.items(), key=lambda kv: kv[1])
-            if not b0[0].startswith(o["limb"]) or b0[1] < o["dom_min"]:
+            if not o["limb_any"] and not b0[0].startswith(o["limb"]):
+                continue
+            if b0[1] < o["dom_min"]:
                 continue
             W[i3] = {_sided(o["to"], pts[i3].x): 1.0}
             fixed.append((1, b0[0], round(pts[i3].y, 2)))
