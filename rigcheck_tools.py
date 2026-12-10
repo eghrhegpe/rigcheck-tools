@@ -603,6 +603,9 @@ for _stem, _purpose in _BUCKET_CLI_12_05.items():
 # 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
 TOOLS["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": "-",
     "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
+TOOLS["ref_static_check"] = {"file": "ref_static_check.py", "runner": "py",
+    "digest": None, "entry": "main",
+    "purpose": "参照快照静态区自检：量「该姿态下不该动的部位」在参照快照里的位移，POLLUTED 时先修参照再归因"}
 TOOLS["back_panel_fix"] = {"file": "back_panel_fix.py", "runner": "blender_script",
     "digest": None, "entry": "raw",
     "purpose": "背板错主骨修复：整岛单骨+主骨属臂链+岛心在背面 -> 改绑躯干骨（G01-G05 挂件链缺口的窄口径补法）"}
