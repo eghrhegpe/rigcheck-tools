@@ -40,11 +40,18 @@ for v in bm.verts:
     comps.append(ids)
 
 keep = set()
+ZONE = ("zone" in argv[5:])
+if ZONE:
+    for v in me.vertices:
+        w = body.matrix_world @ v.co
+        if zfloor <= w.z <= zcap_hi and math.hypot(w.x-cx, w.y-cy) >= rmin:
+            keep.add(v.index)
 for ids in comps:
     zs, rs = [], []
     for i in ids:
         w = body.matrix_world @ me.vertices[i].co
         zs.append(w.z); rs.append(math.hypot(w.x - cx, w.y - cy))
+    if ZONE: continue
     if min(zs) <= zcap_lo and min(zs) >= zfloor and max(zs) <= zcap_hi and (max(zs) - min(zs)) >= HMIN and max(rs) >= rmin:
         keep.update(ids)
 
