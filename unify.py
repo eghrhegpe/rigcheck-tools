@@ -33,10 +33,18 @@ def audit(path):
         bpy.ops.wm.open_mainfile(filepath=path)
     except Exception:
         return None
-    rig, mesh = pick()
-    if not rig or not mesh:
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    parts = [o for o in bpy.data.objects if o.type == "MESH" and len(o.vertex_groups) > 0 and len(o.data.vertices) > 0]
+    if not arms or not parts:
         return None
-    co = world_co(mesh)
+    rig = max(arms, key=lambda r: len(r.data.bones))
+    mesh = max(parts, key=lambda m: len(m.data.vertices))
+    co, src = [], []
+    for o in parts:
+        for vi, v in enumerate(o.data.vertices):
+            co.append(o.matrix_world @ v.co)
+            src.append((o, vi))
+
     segs = bone_segs(rig)
     if "DEF-hand.L" not in segs:
         return dict(file=os.path.basename(path), skip="no_DEF_hand")
@@ -45,7 +53,10 @@ def audit(path):
     own, cand = ownership(co, segs, center)
     sides = {s: side_verdict(rig, co, s, own, segs) for s in "LR"}
     gname = {g.index: g.name for g in mesh.vertex_groups}
-    res = dict(file=os.path.basename(path), mesh=mesh.name, verts=len(co), rig_bones=len(rig.data.bones),
+    def wdict(i):
+        o, vi = src[i]
+        return {o.vertex_groups[ge.group].name: ge.weight for ge in o.data.vertices[vi].groups}
+    res = dict(file=os.path.basename(path), mesh=mesh.name, parts=len(parts), verts=len(co), rig_bones=len(rig.data.bones),
                sides=sides, gates={})
     names, ncan = nearest_names(co, segs, center)
     for s in "LR":
@@ -57,7 +68,7 @@ def audit(path):
         def stat(idx):
             ws, t1 = [], 0
             for vi in idx:
-                d = {gname[ge.group]: ge.weight for ge in mesh.data.vertices[vi].groups}
+                d = wdict(vi)
                 ws.append(d.get(hn, 0.0))
                 if d and max(d, key=d.get) in chain:
                     t1 += 1
