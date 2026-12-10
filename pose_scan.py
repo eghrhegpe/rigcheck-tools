@@ -1,0 +1,55 @@
+"""全库姿态扫描 + A-pose 隔离清单（§二十.149）。
+
+输出：
+  reports/pose_ledger.json       逐件 pose 判定
+  _quarantine_apose/MANIFEST.json  非 T-pose 件清单（不移动文件，只登记 + 写 sidecar）
+每个非 T-pose 件旁边写 <name>.pose_blocked.json，管线入口据此拒绝。
+
+用法: blender -b -P pose_scan.py -- --all | <files...>
+"""
+import bpy, sys, os, json, glob
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from core.pose import classify
+
+ROOT = "/home/user/dev/AI-3d-model-library/rigcheck-dist"
+QDIR = os.path.join(ROOT, "_quarantine_apose")
+A = sys.argv[sys.argv.index("--") + 1:]
+FILES = [x for x in A if x.endswith(".blend")] if "--all" not in A else sorted(
+    f for f in glob.glob(ROOT + "/**/*.blend", recursive=True)
+    if "/.work/" not in f and "_quarantine_apose" not in f)
+
+os.makedirs(QDIR, exist_ok=True)
+rows = []
+print("PS file|pose|angleL|angleR|src")
+for f in FILES:
+    try:
+        bpy.ops.wm.open_mainfile(filepath=f)
+    except Exception:
+        continue
+    rigs = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if not rigs:
+        continue
+    rig = max(rigs, key=lambda r: len(r.data.bones))
+    r = classify(rig)
+    r["file"] = os.path.relpath(f, ROOT)
+    rows.append(r)
+    print("PS %-58s %-12s %-6s %-6s %s" % (r["file"][:58], r["pose"],
+          r["angle_L"], r["angle_R"], r["src"]))
+    if r["pose"] != "T_POSE":
+        side = os.path.join(os.path.dirname(f), os.path.basename(f) + ".pose_blocked.json")
+        json.dump(dict(pose=r["pose"], angle_L=r["angle_L"], angle_R=r["angle_R"],
+                       reason="§二十.149 非 T-pose 禁止进入骨架/权重管线"),
+                  open(side, "w"), ensure_ascii=False, indent=1)
+
+from collections import Counter
+c = Counter(r["pose"] for r in rows)
+print("PS TOTAL=%d  %s" % (len(rows), "  ".join("%s=%d" % kv for kv in sorted(c.items()))))
+
+blocked = [r for r in rows if r["pose"] != "T_POSE"]
+json.dump(dict(generated_from="pose_scan.py", tol_T=15, tol_A=60,
+               blocked=blocked, allowed=[r for r in rows if r["pose"] == "T_POSE"]),
+          open(os.path.join(QDIR, "MANIFEST.json"), "w"), ensure_ascii=False, indent=1)
+os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
+json.dump(rows, open(os.path.join(HERE, "reports", "pose_ledger.json"), "w"), ensure_ascii=False, indent=1)
+print("PS WROTE %s" % os.path.join(QDIR, "MANIFEST.json"))

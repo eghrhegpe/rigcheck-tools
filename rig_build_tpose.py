@@ -44,6 +44,12 @@ def main():
     rdir = A[A.index("--render") + 1] if "--render" in A else None
     bpy.ops.wm.open_mainfile(filepath=src)
     rig = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda r: len(r.data.bones))
+    from core.pose import require_tpose
+    pz = require_tpose(rig, tag=src)
+    print("POSE %s %s L=%s R=%s src=%s" % (pz["pose"], pz["note"], pz["angle_L"], pz["angle_R"], pz["src"]))
+    if not pz["ok"]:
+        print("POSE_BLOCKED: 输入非 T-pose，拒绝生产骨架（§二十.149）")
+        sys.exit(4)
     mw = rig.matrix_world
 
     zs = []

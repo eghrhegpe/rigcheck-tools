@@ -78,6 +78,15 @@ def audit(path):
         return None
     res = dict(file=os.path.basename(path), verts=len(co), rig_bones=len(rig.data.bones))
 
+    # §二十.149 姿态闸门：非 T-pose 不给任何分数，直接 POSE_BLOCKED
+    from core.pose import classify as _pose_cls
+    pz = _pose_cls(rig)
+    res["pose"] = pz
+    if pz["pose"] != "T_POSE":
+        res["verdict"] = "POSE_BLOCKED"
+        res["reason"] = "非 T-pose（%s, %s）禁止进入骨架/权重管线" % (pz["pose"], pz["note"])
+        return res
+
     mL, mR = chain_metrics(rig, "L"), chain_metrics(rig, "R")
     pf, pfd = pf_verdict(mL, mR)
     res.update(prefilter=pf, pf_detail=pfd,
@@ -165,6 +174,9 @@ for f in FILES:
     if not r:
         continue
     out.append(r)
+    if r.get("verdict") == "POSE_BLOCKED":
+        print("UF %-34s %-18s POSE_BLOCKED  %s" % (r["file"][:34], r["pose"]["pose"], r["pose"]["note"]))
+        continue
     m, d = r.get("metrics", {}), r.get("diag_a1", {})
     dm, dv = r.get("dom", {}), r.get("dom", {})
     def g(side, k):

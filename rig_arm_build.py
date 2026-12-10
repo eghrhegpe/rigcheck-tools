@@ -1,4 +1,9 @@
-"""把手臂链吸附到真实皮肤块上（§二十.146/147 修法第一版）。
+"""【已停用 §二十.149】A-pose 基座禁止使用。
+
+本脚本只在 A-pose 网格上工作，而 A-pose 的手臂/躯干归属本身有二义，已判定不许再做基准。
+保留文件仅为审计历史；入口直接 exit 4。T-pose 请用 rig_build_tpose.py。
+
+原说明：把手臂链吸附到真实皮肤块上（§二十.146/147 修法第一版）。
 
 不改变骨长口径之外的任何设定：只把 upper_arm / forearm / hand / f_middle.01 的
 head 移到"手部连通块"的最近顶点，并把 tail 指向下一关节，使
@@ -9,6 +14,9 @@ head 移到"手部连通块"的最近顶点，并把 tail 指向下一关节，�
 """
 import bpy, sys, os, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if os.environ.get("ALLOW_APOSE") != "1":
+    print("POSE_BLOCKED: rig_arm_build.py 属 A-pose 专用，已按 §二十.149 停用；T-pose 用 rig_build_tpose.py")
+    sys.exit(4)
 from core.domain import components, pick_hand_component, reach_mm
 from core.prefilter import chain_metrics
 from mathutils import Vector
