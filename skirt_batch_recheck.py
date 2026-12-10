@@ -114,13 +114,51 @@ def restore():
             body.vertex_groups[g.group].remove([i])
         for gi, w in gs:
             body.vertex_groups[gi].add([i], w, "REPLACE")
-def apply_blend():
-    half = 0.10
+import os as _os
+MODES = _os.environ.get("MODES") or arg("MODES", "orig,blend")
+gp = body.vertex_groups.get("DEF-pelvis.L") or body.vertex_groups.get("DEF-pelvis")
+zs_sk = [co[i].z for i in skirtV]
+Z0, Z1 = min(zs_sk), max(zs_sk)
+
+def clean():
     for i in skirtV:
         for g in list(me.vertices[i].groups):
             body.vertex_groups[g.group].remove([i])
-        t = max(0.0, min(1.0, ((mw @ me.vertices[i].co).x - cx + half) / (2 * half)))
-        tl.add([i], t, "ADD"); tg.add([i], 1.0 - t, "ADD")
+
+def wxy(i):
+    half = 0.10
+    return max(0.0, min(1.0, ((mw @ me.vertices[i].co).x - cx + half) / (2 * half)))
+
+def smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+def apply_weights(mode):
+    clean()
+    if mode == "blend":
+        for i in skirtV:
+            t = wxy(i); tl.add([i], t, "ADD"); tg.add([i], 1.0 - t, "ADD")
+    elif mode == "pelvis":
+        for i in skirtV:
+            gp.add([i], 1.0, "REPLACE")
+    elif mode == "grad":
+        for i in skirtV:
+            f = smooth((Z1 - co[i].z) / max(1e-6, Z1 - Z0))   # 越低越跟腿
+            t = wxy(i)
+            gp.add([i], 1.0 - f, "ADD")
+            if f > 1e-4:
+                tl.add([i], f * t, "ADD"); tg.add([i], f * (1 - t), "ADD")
+    elif mode == "lower":
+        zc = Z0 + 0.62 * (Z1 - Z0); band = 0.22 * (Z1 - Z0)
+        for i in skirtV:
+            f = smooth((zc + band - co[i].z) / (2 * band))    # 下摆跟腿、腰段保留原件
+            if f <= 1e-4:
+                for gi, w in snap[i]:
+                    body.vertex_groups[gi].add([i], w, "REPLACE")
+                continue
+            t = wxy(i)
+            gp.add([i], 1.0 - f, "ADD")
+            tl.add([i], f * t, "ADD"); tg.add([i], f * (1 - t), "ADD")
 
 def setpose(deg):
     for pb in arm.pose.bones:
@@ -162,9 +200,9 @@ def measure(deg):
     mx = dep[-1] * 1000 if dep else 0.0
     return pairs, len(dep), mx, p95
 
-for mode in ("orig", "blend"):
-    if mode == "blend":
-        apply_blend()
+for mode in MODES.split(","):
+    if mode != "orig":
+        apply_weights(mode)
     r = measure(0)
     p = measure(DEG)
     print("ROW %s %-5s pairs rest=%d pose=%d delta=%d | inside rest=%d pose=%d max=%.1f p95=%.1f" %
