@@ -306,6 +306,34 @@ def force_fk(rig):
     return tokens
 
 
+def settle():
+    """两次 frame_set + 更新视图层：改完约束/开关后必须这么求值，否则拿到旧 pose。
+
+    §二十.72（静音事故）、§二十.77（113.78mm 伪影）、本轮（force_ik 后 r0 仍是 FK pose）
+    是同一个病：改状态后只调一次 view_layer.update()。
+    """
+    import bpy
+    sc = bpy.context.scene
+    sc.frame_set(sc.frame_current)
+    sc.frame_set(sc.frame_current)
+    bpy.context.view_layer.update()
+
+
+def force_ik(rig):
+    """把全部 IK/FK 开关置 0（IK），返回可回滚的 [(owner_name, prop, old)]。
+
+    跟手探针必须在 IK 模式下测：`IK_FK=1` 时 `foot_ik.L` 只摆控制器不动蒙皮，
+    实测会读到「骨移 40.0 / 蒙皮 0.0 / ratio 0.0」，被误判成脚部死绑（26 件里 6 件）。
+    """
+    tokens = []
+    owners = dict(_fk_owners(rig))
+    for owner_name, prop, val in find_fk_switches(rig):
+        if abs(val - 0.0) > 1e-6:
+            tokens.append((owner_name, prop, val))
+            owners[owner_name][prop] = 0.0
+    return tokens
+
+
 def restore_fk(rig, tokens):
     owners = dict(_fk_owners(rig))
     for owner_name, prop, old in tokens:
@@ -455,7 +483,8 @@ def ik_reach_check(rig, frames=None, step=IK_SAMPLE_STEP, warn_ratio=1.05):
     return out
 
 
-def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_weight=0.2):
+def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_weight=0.2,
+                 ensure_ik=True):
     """「跟手」探针：挪目标骨 delta 后，量蒙皮实际走了多少，并按**目标骨自身位移**折算。
 
     旧口径假定目标骨位移恒等于 40mm（局部轴 +delta），对 rigify 的 foot_ik 成立，
@@ -465,6 +494,8 @@ def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_w
     """
     import bpy, math
 
+    tokens = force_ik(rig) if ensure_ik else []
+    settle()
     pb = rig.pose.bones[target_bone]
     base = pb.location[:]
     rest = pb.head.copy()
@@ -486,11 +517,13 @@ def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_w
     loc = list(base)
     loc[axis] += delta
     pb.location = loc
-    bpy.context.view_layer.update()
+    settle()
     bone_move = (pb.head - rest).length * 1000.0
     p0 = snap()
     pb.location = base
-    bpy.context.view_layer.update()
+    if tokens:
+        restore_fk(rig, tokens)
+    settle()
 
     dz = sorted(math.dist(r0[i], p0[i]) * 1000 for i in pidx) or [0.0]
     rr = []
@@ -507,4 +540,4 @@ def follow_probe(rig, mesh, target_bone, region_names, delta=0.04, axis=2, min_w
             "ratio": round(p50 / bone_move, 3) if bone_move > 1e-6 else 0.0,
             "stretch_p99": round(rr[int(len(rr) * 0.99)], 3) if rr else 0.0,
             "stretch_max": round(rr[-1], 3) if rr else 0.0,
-            "verts": len(pidx), "edges": len(rr)}
+            "verts": len(pidx), "edges": len(rr), "forced_ik": len(tokens)}
