@@ -18,6 +18,9 @@ class Arm(Part):
     SPAN = float(_os.environ.get("SPAN", "0.060"))   # 肘环分布跨度 = 肘部权重渐变宽度
     LOOPN = int(_os.environ.get("LOOPN", "4"))        # 每侧环数
     ARMPIT = float(_os.environ.get("ARMPIT", "1"))    # 腋下 chest 承接强度（0=关）
+    # 腋下支撑环：实测无效（见 docs §11.36），默认 0；留参数供后续再验
+    ARMPITN = int(_os.environ.get("ARMPITN", "0"))    # 腋下支撑环圈数（每侧）
+    AY0, AY1 = 0.100, 0.142                           # 腋下环的 |y| 起止（t<0.34）
     FLAPZ = 0.795                                   # 肩顶翘边起点 z
 
     def _y(self, ctx, k):
@@ -50,15 +53,12 @@ class Arm(Part):
                     out[i] = "arm" + s
         return out
 
-    def prep(self, bm, light):
-        """肘部支撑环：把一条硬折摊成圆弧（bisect 必须同时给 verts+edges+faces）。"""
-        zc = [self.ELB - self.SPAN / 2 + (k + 1) * self.SPAN / (self.LOOPN + 1)
-              for k in range(self.LOOPN)]
+    def _rings(self, bm, ys, zlo, ylo):
         cnt = 0
         for sgn in (1, -1):
-            for y in zc:
+            for y in ys:
                 def inreg(v, sgn=sgn):
-                    return (v.co.y * sgn) > 0.15 and v.co.z > 0.68
+                    return (v.co.y * sgn) > ylo and v.co.z > zlo
                 geo = [v for v in bm.verts if inreg(v)]
                 geo += [e for e in bm.edges if inreg(e.verts[0]) and inreg(e.verts[1])]
                 geo += [f for f in bm.faces if all(inreg(v) for v in f.verts)]
@@ -70,6 +70,17 @@ class Arm(Part):
                 bm.edges.ensure_lookup_table()
                 bm.faces.ensure_lookup_table()
                 cnt += 1
+        return cnt
+
+    def prep(self, bm, light):
+        """肘部支撑环：把一条硬折摊成圆弧（bisect 必须同时给 verts+edges+faces）。"""
+        zc = [self.ELB - self.SPAN / 2 + (k + 1) * self.SPAN / (self.LOOPN + 1)
+              for k in range(self.LOOPN)]
+        cnt = self._rings(bm, zc, 0.68, 0.15)          # 肘环：|y|>0.15
+        if self.ARMPITN > 0:                            # 腋下环：只切袖底靠躯干那段（t<0.34）
+            ay = [self.AY0 + k * (self.AY1 - self.AY0) / max(1, self.ARMPITN - 1)
+                  for k in range(self.ARMPITN)]
+            cnt += self._rings(bm, ay, 0.68, 0.088)
         return cnt > 0
 
     def weight(self, ctx, i, sub, W):
