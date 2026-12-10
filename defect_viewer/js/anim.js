@@ -16,7 +16,7 @@ export function createAnimPane(ctx) {
     const animOutfit = hit.meta?.outfit || null;
     const curOutfit = getOutfit();
     if (curOutfit && animOutfit && animOutfit !== curOutfit) {
-      body.innerHTML = `<div class="guide" data-testid="vw-anim-scope">当前服装「${esc(curOutfit)}」没有动作读数；
+      body.innerHTML = `<div class="guide info" data-testid="vw-anim-scope">当前服装「${esc(curOutfit)}」没有动作读数；
         已隐藏归属「${esc(animOutfit)}」的指针动作表与逐帧读数。切顶栏到那套查看，别把两套的撕裂数字混读。</div>`;
       return;
     }
@@ -32,7 +32,9 @@ export function createAnimPane(ctx) {
         <div style="color:var(--dim); font-size:11px; margin-top:4px">gate = ${agate}mm（${a?.gate_mm ? '本资产指针件 身高×0.9%，status_scan 从探针带出' : '缺省——本件无 deform 探针读数'}）；段数按指针 asset.json 现读——003 §S4 同规则</div>`
         : `<div class="guide">该资产 ${a?.files?.glb?.exists ? '尚无 anim_probe 读数' : '还没有指针 GLB'}。
            ${a?.files?.glb?.exists ? '' : '先走 S2 绑定出库：'}<code>python _rigcheck\\run.py deliver --asset … --poses</code><br>
-           出库后动画验收：<code>blender -b --python _rigcheck\\anim_probe.py</code>（打 FK 键前先设 IK_FK=1.0，死路表）</div>`) +
+           出库后动画验收：<code>blender -b --python _rigcheck\\anim_probe.py</code>（打 FK 键前先设 IK_FK=1.0，死路表）
+           <div class="anim-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+           <div class="anim-skeleton-cap">读数到位后，这里按动作段出卡（帧数 · 最坏 mm · 点开 3D 逐帧）</div></div>`) +
       (ads.length ? `<div style="margin-top:10px">${ads.map(m =>
         `<button class="adb chipbtn" data-f="${esc(m.file)}" data-testid="vw-anim-card" data-file="${esc(m.file)}">
           ◇ ${esc(m.name)}（${m.poses || '?'}帧 · 最坏 <b style="color:${sevCss(m.sev_max, m.gate_mm || agate)}">${m.sev_max ?? '?'}</b>mm · ${m.kb}KB）</button>`).join('')}

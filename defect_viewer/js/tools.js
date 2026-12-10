@@ -81,7 +81,7 @@ export function renderTools() {
     body.innerHTML = `
       ${state.error ? `<div class="empty">清单块有毛病：${esc(state.error)}</div>` : ''}
       <div class="tools-kpis" data-testid="vw-tools-kpis">${kpi}</div>
-      <div class="guide" data-testid="vw-tools-caliber"><b>口径</b>：这张表是 <b>docs 提及热度榜</b>，不是工具台账。
+      <div class="guide info" data-testid="vw-tools-caliber"><b>口径</b>：这张表是 <b>docs 提及热度榜</b>，不是工具台账。
         「在用/备用/新件」只按被 docs 提到的篇数分档——新工具刚推广时通常还是「新件」，老工具也可能靠历史文档长期「在用」。
         「台账」列来自 <code>rigcheck_tools.py</code> 的 TOOLS：有 entry 的才可能被 <code>run.py</code> 直接调度；
         想知道某个工具今天该不该跑，以台账 + <code>run.py toollint</code> 为准。</div>

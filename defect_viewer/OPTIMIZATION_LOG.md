@@ -235,6 +235,20 @@ export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.ha
 
 **验证**：概览页 `STALE_FREEZE ×6`/`RULE_REV_UNKNOWN ×3` 分组正确、tooltip 编号明细；a11y 全通过、contract 无新增缺失、`viewer_types` tsc 0 错。
 
+## 8. 美工设计锐评落地 R48（2026-12-11）
+
+**触发**：R48-2026-12-11-viewer-visual-design 轮锐评（浏览器逐页截图 + node 复算 WCAG + grep 统计 CSS），5 条发现全采纳。只动呈现层，不碰数据/契约。
+
+- **F1 token 收敛**：`:root` 加 `--radius-xs/md/pill`（连同原 sm/lg 成 5 档），148 处裸 `border-radius:Npx` 按档归一（原 12 档散值）；`#ffb347` 18 处 → `var(--amber)`。残留：3 处多值简写（`0 5px 5px` 之类半胶囊）与 `50%`/`0` 保留原样——简写不吃单 token。
+- **F2 对比度**：`--dim #607086 → #7a8ba3`（面板上 3.13→4.56:1，全档 ≥4.5）；`.nav-stage` 9px `#526178`(2.72:1) → 10px `var(--dim)`；stepper 未命中格 `#4d5c70`(2.46:1)、`.tg-group`、`.ref-empty #8a7442` 同批提亮。node 复算每条替换色对四个底色都过 AA。
+- **F3 主按钮统一**：加 `--grad-primary` token，三处配方（`.top-button.primary`/`.home-actions .primary`/死样式 `.primary-button`）归一；顶栏「资产库」`primary` 类去掉降为描边。概览页现只剩「查看形变定位」一个渐变 primary。
+- **F4 缩略图后弹**：`js/refimg.js` 卡片 img 去 `loading=lazy`（缩略图 ~10KB×≤9，直载更划算；lazy 在刚显示的 pane 里不触发才是塌因）+ `.ref-figure img` 加 `aspect-ratio:3/4` 占位。实测切素材页 5 图全出、卡片不塌。
+- **F5 黄色分级**：`.guide.info` + `.dstep-note` 改中性信息样式（深底 + 左侧 `--accent-2` 竖线），工具页/首页指针件/动作页服装归属三处口径框换 info 变体；缺数据可操作类（anim 空态、uv 三问）保留琥珀。动作页空态补 `.anim-skeleton` 三格骨架 + 出卡说明，治「一屏 90% 留白」。
+
+**验证**：`viewer_types` tsc 0 错；contract `--fixture` 全通过；a11y 全通过；`js/*.test.mjs` 全绿；浏览器逐页截图复核（概览/素材/形变/动作）。台账 R48 五条挂起→采纳写 landed。
+
+**没做的（留口）**：F1 的 ~590 处裸 hex 未全量 token 化——多数是一次性背景/边框散值，收益低于改动风险，本轮只收高频语义色（amber）与圆角刻度；`#ffb347` 在 JS 内联 style（app.js/multipart_join.js）不动——FLAG_COLOR 喂 THREE.Color，字面量是硬要求。
+
 ## 回滚方案
 
 如需回滚，删除以下改动：
@@ -244,3 +258,4 @@ export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.ha
 4. `js/tools.js` 中「运行」列与 `.tool-cmd-btn` 委托；`contract.json` 的 `vw-tool-cmd`；`viewer_contract_check.py` deferred 中的 `vw-tool-cmd`
 5. 顶栏 `#btnCmd`、`.top-button.kbd` 样式、`app.js` 的 `btnCmd` 绑定、`contract.json` 的 `vw-cmd-open`
 6. `viewer_a11y_check.py` 的 746 清理守卫（如需恢复原「置灰理由条」检查须先复活死面板，不建议）
+7. R48（2026-12-11 美工轮）：`viewer.css` 还原 `--dim:#607086`、删 `--grad-primary`/`--radius-xs|md|pill` 并把 var 换回字面量、`.dstep-note`/`.guide.info`/`.anim-skeleton*`/`.ref-figure img` 的 `aspect-ratio` 删除；`index.html` btnDrawer 加回 `primary`；`js/refimg.js` img 加回 `loading="lazy"`；`js/tools.js`/`js/home.js`/`js/anim.js` 的 `guide info` 类与 anim 骨架块还原
