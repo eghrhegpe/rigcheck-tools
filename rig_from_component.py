@@ -158,6 +158,18 @@ for rec, vs in arm_comps:
 bpy.ops.object.mode_set(mode="OBJECT")
 print("CMP " + json.dumps(report, ensure_ascii=False))
 
+# 静默失败探针：连通块把袖焊在躯干上时，shoulder_d 会跳到臂展以内却没任何报错。
+# 这类结果"看起来及格"，必须主动喊出来，否则会忘了 UV 这条路（§二十.156）。
+_probe = []
+for _s, _d in (report.get("sides") or {}).items():
+    if isinstance(_d, dict) and _d.get("shoulder_d", 0) > 0.30 and _d.get("tip_d", 0) > 0.38:
+        _probe.append("%s shoulder_d=%.3f tip_d=%.3f" % (_s, _d["shoulder_d"], _d["tip_d"]))
+if _probe:
+    print("CMP PROBE ARM_WELDED_TO_BODY " + " | ".join(_probe))
+    print("CMP PROBE  袖与躯干在同一连通块 -> island_pick.py 看 UV 岛，再 rig_from_uvisland.py --sleeve/--hand")
+    report["probe"] = "ARM_WELDED_TO_BODY"
+
+
 if save:
     bpy.ops.wm.save_as_mainfile(filepath=save)
 

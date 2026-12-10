@@ -27,66 +27,34 @@ me = o.data
 M = o.matrix_world
 uv = me.uv_layers[0].data
 
-key = {}
-def kof(vi, u, v):
-    k = (vi, round(u, 4), round(v, 4))
-    if k not in key:
-        key[k] = len(key)
-    return key[k]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.uv_island import islands as uv_islands, auto_select, pick  # noqa
 
-parent = []
-def find(a):
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]; a = parent[a]
-    return a
-def union(a, b):
-    ra, rb = find(a), find(b)
-    if ra != rb:
-        parent[rb] = ra
-
-for poly in me.polygons:
-    ks = []
-    for li in poly.loop_indices:
-        ks.append(kof(me.loops[li].vertex_index, uv[li].uv[0], uv[li].uv[1]))
-    if len(parent) < len(key):
-        parent.extend(range(len(parent), len(key)))
-    for i in range(1, len(ks)):
-        union(ks[0], ks[i])
-if len(parent) < len(key):
-    parent.extend(range(len(parent), len(key)))
-
-isl = defaultdict(set)
-for k, i in key.items():
-    isl[find(i)].add(k[0])
-
+info, fr = uv_islands(me, M)
+# 轴/尺度统一从 core 取，禁止在脚本内再推一遍（§二十.152 的轴 bug 就是这么来的）
 pts = [M @ v.co for v in me.vertices]
-spans = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
-up = max(range(3), key=lambda i: spans[i])
-rest = [i for i in range(3) if i != up]
-lat = max(rest, key=lambda i: spans[i])
-H = spans[up]
-lo = min(p[up] for p in pts)
-clat = (max(p[lat] for p in pts) + min(p[lat] for p in pts)) / 2
+spans, up, lat, dep = fr["spans"], fr["up"], fr["lat"], fr["dep"]
+H, lo, clat = fr["H"], fr["lo"], fr["clat"]
+sel_sleeve = A[A.index("--sleeve") + 1] if "--sleeve" in A else None
+sel_hand = A[A.index("--hand") + 1] if "--hand" in A else None
 
-info = []
-for root, vs in isl.items():
-    ps = [pts[i] for i in vs]
-    dmin = min(abs((q[lat] - clat) / H) for q in ps)
-    dmax = max(abs((q[lat] - clat) / H) for q in ps)
-    vmin = min((q[up] - lo) / H for q in ps); vmax = max((q[up] - lo) / H for q in ps)
-    side = "L" if (sum((q[lat] - clat) for q in ps) / len(ps)) > 0 else "R"
-    info.append(dict(root=root, n=len(vs), dmin=round(dmin, 4), dmax=round(dmax, 4),
-                     vmin=round(vmin, 4), vmax=round(vmax, 4),
-                     vthick=round(vmax - vmin, 4), side=side))
-
-sleeve = [r for r in info if r["dmin"] < 0.13 and 0.22 < r["dmax"] < 0.36
-          and r["vthick"] < 0.12 and 0.68 <= (r["vmin"] + r["vmax"]) / 2 <= 0.88]
-hand = [r for r in info if r["dmin"] > 0.28 and r["dmax"] > 0.40 and r["vthick"] < 0.06]
-print("UVI islands=%d sleeve=%d hand=%d" % (len(info), len(sleeve), len(hand)))
+if sel_sleeve and sel_hand:
+    sleeve, m1 = pick(info, sel_sleeve)
+    hand, m2 = pick(info, sel_hand)
+    if m1 or m2:
+        print("UVI ERROR UNKNOWN_ISLAND %s" % ",".join(m1 + m2)); sys.exit(3)
+    sel_src = "explicit"
+    print("UVI SEL explicit sleeve=%s hand=%s" % (sel_sleeve, sel_hand))
+else:
+    sleeve, hand, warn = auto_select(info)
+    sel_src = "threshold"
+    if warn:
+        print("UVI WARN threshold_guess " + " ".join(warn))
+print("UVI islands=%d sleeve=%d hand=%d sel=%s" % (len(info), len(sleeve), len(hand), sel_src))
 for r in sleeve:
-    print("UVI  SLEEVE %s n=%d d=[%.3f,%.3f] v=[%.3f,%.3f]" % (r["side"], r["n"], r["dmin"], r["dmax"], r["vmin"], r["vmax"]))
+    print("UVI  SLEEVE %s %s n=%d d=[%.3f,%.3f] v=[%.3f,%.3f]" % (r["side"], r["id"], r["n"], r["dmin"], r["dmax"], r["vmin"], r["vmax"]))
 for r in hand:
-    print("UVI  HAND   %s n=%d d=[%.3f,%.3f] v=[%.3f,%.3f]" % (r["side"], r["n"], r["dmin"], r["dmax"], r["vmin"], r["vmax"]))
+    print("UVI  HAND   %s %s n=%d d=[%.3f,%.3f] v=[%.3f,%.3f]" % (r["side"], r["id"], r["n"], r["dmin"], r["dmax"], r["vmin"], r["vmax"]))
 
 rig_arm = bpy.data.armatures.new("DEF_Rig")
 rig = bpy.data.objects.new("DEF_Rig", rig_arm)
@@ -108,13 +76,13 @@ for side in ("L", "R"):
     wrist = sleeve_end
     # 指尖内收 1% 臂展，避免端点正好压在网格面上
     tip = max(r["dmax"] for r in hd) - 0.01
-    vsw = sorted(((pts[i][up] - lo) / H for r in sl for i in isl[r["root"]]))
+    vsw = sorted(((pts[i][up] - lo) / H for r in sl for i in r["verts"]))
     vc = vsw[len(vsw) // 2]
     # 臂轴回归（袖件顶点）
     sx = sy = sxx = sxy = 0.0; n = 0
     sgn = 1.0 if side == "L" else -1.0
     for r in sl:
-        for i in isl[r["root"]]:
+        for i in r["verts"]:
             p = pts[i]
             ad = (p[lat] - clat) / H * sgn
             vv = (p[up] - lo) / H
@@ -129,7 +97,7 @@ for side in ("L", "R"):
     cb = defaultdict(lambda: [0, 0.0, 0.0, 0.0])
     dep = [i for i in range(3) if i not in (up, lat)][0]
     for r in sl + hd:
-        for i in isl[r["root"]]:
+        for i in r["verts"]:
             q = pts[i]
             ad = (q[lat] - clat) / H * sgn
             b = round(ad / 0.01)
@@ -175,8 +143,8 @@ for side in ("L", "R"):
             return (p - h).length
         u = max(0.0, min(1.0, (p - h).dot(ht) / L2))
         return (p - (h + ht * u)).length
-    dsl = sorted(min(sd(pts[i], h, t) for h, t in segs) for r in sl for i in isl[r["root"]])
-    dhd = sorted(min(sd(pts[i], h, t) for h, t in segs) for r in hd for i in isl[r["root"]])
+    dsl = sorted(min(sd(pts[i], h, t) for h, t in segs) for r in sl for i in r["verts"])
+    dhd = sorted(min(sd(pts[i], h, t) for h, t in segs) for r in hd for i in r["verts"])
     def pct(a, q):
         return a[min(len(a) - 1, int(q * (len(a) - 1)))] * 1000
     dsel = sorted(dsl + dhd)
@@ -191,7 +159,7 @@ for side in ("L", "R"):
         reach_max=round(dsel[-1] * 1000, 1),
         sleeve_p90=round(pct(dsl, 0.90), 1),
         hand_p90=round(pct(dhd, 0.90), 1),
-        elbow_source="inject:17.5:15.2", centerline_bins=len(ks),
+        elbow_source="inject:17.5:15.2", select=sel_src, centerline_bins=len(ks),
         axis_fit=dict(a=round(afit, 4), b=round(bfit, 4), n=n))
 bpy.ops.object.mode_set(mode="OBJECT")
 print("UVI " + json.dumps(rep, ensure_ascii=False))
@@ -203,12 +171,12 @@ if rdir:
     if not me.color_attributes:
         me.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="POINT")
     col = me.color_attributes["Col"]
-    sl_roots = {r["root"] for r in sleeve}
-    hd_roots = {r["root"] for r in hand}
+    sl_roots = {r["id"] for r in sleeve}
+    hd_roots = {r["id"] for r in hand}
     owner = {}
     for r in info:
-        for i in isl[r["root"]]:
-            owner[i] = r["root"]
+        for i in r["verts"]:
+            owner[i] = r["id"]
     for i in range(len(me.vertices)):
         rt = owner.get(i)
         if rt in sl_roots:
