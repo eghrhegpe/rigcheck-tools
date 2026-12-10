@@ -4117,6 +4117,9 @@ def cmd_skelbuild(a) -> int:
         if a.json:
             args += ["--json", a.json]
         return run_blender(meta["file"], args, label=tpl, verbose=a.verbose).returncode
+    if tpl == "rig_from_obj":
+        args = [a.inp] + (["--save", a.out] if a.out else []) + (["--render", a.render] if a.render else [])
+        return run_blender(meta["file"], args, label=tpl, verbose=a.verbose).returncode
     if tpl == "rig_build_lian":
         args = [a.inp, a.out, a.render or str(Path(a.out).parent / "skel_shots")]
     else:
@@ -5774,8 +5777,9 @@ def main(argv=None) -> int:
     ps.add_argument("--in", dest="inp", required=True, help="T-pose 源件（obj/blend）")
     ps.add_argument("--out", required=True, help="输出 blend")
     ps.add_argument("--builder", default="rig_stub",
-                    choices=["rig_stub", "rig_build_tpose", "rig_build_lian"],
-                    help="rig_stub=整副基线骨（biped/chain）；两个 rig_build_* 是部位级细建")
+                    choices=["rig_stub", "rig_from_obj"],
+                    help="rig_stub=整副基线骨（biped/chain）；rig_from_obj=单件手臂链（网格侧兜底）。"
+                         "有同源带骨件时先走 joints_from_skeleton，本命令只在没有真值源时用")
     ps.add_argument("--preset", default="auto", choices=["auto", "biped", "chain"], help="rig_stub 专用")
     ps.add_argument("--weight", default="auto", choices=["none", "auto"], help="rig_stub 专用")
     ps.add_argument("--chain-n", dest="chain_n", type=int, default=0, help="rig_stub chain 段数")

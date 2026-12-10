@@ -1221,7 +1221,10 @@ TOOLS["rig_build_tpose"] = {"file": "rig_build_tpose.py", "runner": "blender_scr
     "purpose": "T-pose 分件基座 → 手臂骨位（分件跨度认件，医学比例只取段间比例不取绝对长度）"}
 TOOLS["rig_build_lian"] = {"file": "rig_build_lian.py", "runner": "blender_script",
     "digest": None, "entry": "raw",
-    "purpose": "未分件单件 → 手臂链：端点实测 + 关节按 joint_prior 比例 + 截面/宽厚比互证腕位"}
+    "purpose": "[DEPRECATED 2026-12-11] 与 rig_from_obj + joints_from_skeleton 重复；仅留作对照，不得作为建骨入口"}
+TOOLS["rig_from_obj"] = {"file": "rig_from_obj.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "单件手臂链兜底（网格侧）：剖面定肩/腕（厚度≤0.085H、段内最薄）+ 回归臂轴；肘按比例注入并标注"}
 TOOLS["joint_prior"] = {"file": "joint_prior.py", "runner": "lib",
     "digest": None, "entry": "none",
     "purpose": "关节落点口径模块：肘 0.560 / 膝 0.499（按肢体内部比例，不按 z 高度），容差 ±0.10"}
@@ -1235,3 +1238,7 @@ TOOLS["rig_stub"] = {"file": "rig_stub.py", "runner": "blender_script",
 
 TOOLS["importability_audit"] = {"file": "importability_audit.py", "runner": "python", "digest": None, "entry": "main",
     "purpose": "全仓脚本可 import 性审计：GUARDED/BARE_MAIN/RUNNER/LIBRARY/NOMAIN + 顶层裸取 argv 标记，只读"}
+
+TOOLS["glb_rig_probe"] = {"file": "glb_rig_probe.py", "runner": "py",
+    "digest": None, "entry": "raw",
+    "purpose": "同源带骨件关节实测（只解析 glb JSON，不起 Blender）：肩/肘/腕的 d 与上下臂占比，网格侧兜底的真值源"}
