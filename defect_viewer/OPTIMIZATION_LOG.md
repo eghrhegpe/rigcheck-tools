@@ -179,9 +179,37 @@ export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.ha
 - ⚠️ 浏览器可视化验证受阻（服务端缓存/旧进程问题，资产列表未加载）
 - 代码逻辑正确，待服务端稳定后可视化确认
 
+## 6. 工具更新收编 + 工具页「复制运行命令」（2026-12-10 第三轮）
+
+**背景**：用户问"各种新工具能否在 GUI 使用，可能需要先拉取工具更新"。实测两仓都落后：主仓 behind 54、工具仓 behind 36。
+
+**拉取与收编**：
+- 主仓 `git pull --ff-only`（f43f7fd）；工具仓 `git pull`（merge 8ea57bf，无冲突——上游 36 提交没碰 defect_viewer）
+- `table --write` 刷新 docs/016：841→864 行，收编上游新工具（skirt_hit_audit/skirt_hit_log/boundary_step/mesh_health/mesh_si/uv_regen/uv_swap/skirt_ring_bind/foot_cross_repair 等）
+- `/api/tools` 验证：860 行，8/8 代表新工具都在
+
+**GUI 可用性结论**：
+- **显示/搜索**：可以。工具页 860 行带能力域/文档热度/台账过滤；搜 `skirt_hit` 出 2 行带用途描述
+- **调用/执行**：原来不行——工具页只读，11 个 POST 路由全是硬编码动作，没有通用工具执行入口
+- **本轮补的轻量层**：工具页每行加「复制运行命令」按钮——有 run.py entry 的生成 `python _rigcheck/run.py <entry>`，否则 `python _rigcheck/<file>`；点击复制 + 按钮变「✓ 已复制」反馈。**界面只复制不执行**（不承任意命令执行的安全风险，长任务/Blender 依赖仍走终端）
+
+**实现**：
+- `js/tools.js`：paintTable 加「运行」列 + `.tool-cmd-btn` 复制委托（自包含反馈，不依赖 app.js toast）
+- `viewer.css`：`.tool-cmd-btn` 样式（hover 提亮、copied 绿反馈）
+- `contract.json`：登记 `vw-tool-cmd`（生成式：每行一个）
+- `viewer_contract_check.py`：deferred 加 `vw-tool-cmd`（进工具页才渲染，其他页查不到不算缺失）
+
+**验证**：GUI 搜 skirt_hit → 2 行 + 复制按钮点击变「✓ 已复制」；命令面板搜 mesh_health → 工具组命中；`viewer_types` tsc 0 错；contract/a11y 无新红；pre-commit 钩子不拦（48 个未收编脚本是上游存量债，钩子增量口径只认本次 + 行）。
+
+**踩坑**：
+- `querySelectorAll().forEach(b => b.onclick)` 的 b 是 `Element` 类型，tsc 报 TS2339；用 `/** @type {HTMLElement} */` 断言（同文件 103 行既有模式）
+- 块箭头函数改造后闭合括号要数清：`forEach(el => { ... b.onclick = async () => { ... }; });` 两层闭合
+- 手动 `toollint --fast`（全树/HEAD 口径）报 48 个未收编脚本是上游存量债；pre-commit 钩子（增量口径）不拦——两条口径不同，别把全树读数当钩子行为
+
 ## 回滚方案
 
 如需回滚，删除以下改动：
 1. `viewer.css` 中 `.flag.info` 相关样式
 2. `js/util.js` 中 `INFO_LEVEL_CODES` 和 `flagLevel` 函数
 3. `js/home.js` 和 `app.js` 中对 `flagLevel` 的调用，恢复为 `f.level`
+4. `js/tools.js` 中「运行」列与 `.tool-cmd-btn` 委托；`contract.json` 的 `vw-tool-cmd`；`viewer_contract_check.py` deferred 中的 `vw-tool-cmd`
