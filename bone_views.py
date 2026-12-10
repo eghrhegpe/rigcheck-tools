@@ -61,6 +61,48 @@ def heat_rgba(w):
     return (0.5 + 0.45 * k, 0.86 - 0.55 * k, 0.44 - 0.36 * k, 1.0)        # 青→红
 
 
+PALETTE = [(0.90, 0.22, 0.22), (0.24, 0.44, 0.90), (0.20, 0.72, 0.28),
+           (0.96, 0.72, 0.12), (0.62, 0.28, 0.86), (0.12, 0.68, 0.70),
+           (0.95, 0.42, 0.70), (0.55, 0.55, 0.18), (0.42, 0.76, 0.95),
+           (0.72, 0.38, 0.12), (0.60, 0.92, 0.62), (0.50, 0.50, 0.50)]
+
+
+def srgb_lin(c):
+    """sRGB→线性：顶点色属性按线性存，不转会整体发白发粉（单测）。"""
+    c = float(c)
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def lin(rgba):
+    """把 sRGB 颜色转成顶点色属性要的线性值。"""
+    return (srgb_lin(rgba[0]), srgb_lin(rgba[1]), srgb_lin(rgba[2]), 1.0)
+
+
+def palette_rgba(i):
+    """第 i 根骨的调色板色：12 色轮转，第二轮起整体压暗 30%（避免同名色混淆）。"""
+    i = int(i)
+    k = i // len(PALETTE)
+    r, g, b = PALETTE[i % len(PALETTE)]
+    f = 0.70 ** k
+    return (r * f, g * f, b * f, 1.0)
+
+
+def seg_rgba(k):
+    """链内分段色：远端红 / 近端蓝；越界返回中性灰（纯函数）。"""
+    return [(0.90, 0.35, 0.30, 1.0), (0.35, 0.80, 0.45, 1.0),
+            (0.35, 0.60, 0.90, 1.0)][k] if 0 <= k < 3 else (0.86, 0.86, 0.86, 1.0)
+
+
+def dist_to_seg(P, a, b):
+    """点集 P (n,3) 到线段 a→b 的最短距离（n,）。"""
+    P = np.asarray(P, float)
+    a = np.asarray(a, float); b = np.asarray(b, float)
+    ab = b - a
+    L2 = float(np.dot(ab, ab)) or 1e-12
+    t = np.clip(((P - a) @ ab) / L2, 0.0, 1.0)
+    return np.linalg.norm(P - (a + t[:, None] * ab), axis=1)
+
+
 def _cyl(name, p0, p1, r0, r1, mat):
     """沿 p0→p1 建一个锥柱（骨轴代理）。"""
     p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
@@ -88,6 +130,9 @@ def main(argv=None):
     import finger_count as fc
     import pose_sweep as ps
 
+    mode = str(o.get("mode", "heat"))          # heat | seg | dom
+    stray_tol = float(o.get("stray-tol", 0.012))
+    cross_margin = float(o.get("cross-margin", 0.003))   # 输给最近指骨超过 3mm 才算串
     bone = str(o.get("bone", ""))
     if not bone:
         print("BONE_VIEWS SKIP 需要 --bone")
@@ -138,15 +183,83 @@ def main(argv=None):
         s.data.materials.append(bmat)
         proxies.append(s)
 
-    # 权重热图：该链全部骨的权重和
-    gi = [m.vertex_groups[b.name].index for b in chain if b.name in m.vertex_groups]
+    # 着色：heat＝链权重和（顶点平滑）；seg＝链内三节；dom＝整件主导骨（面块均匀，查串权重）
     me = m.data
-    ca = me.color_attributes.get("bv_heat") or me.color_attributes.new(
-        name="bv_heat", type="FLOAT_COLOR", domain="POINT")
-    for v in me.vertices:
-        w = float(sum(g.weight for g in v.groups if g.group in gi))
-        ca.data[v.index].color = heat_rgba(w)
+    flat = mode in ("seg", "dom")
+    ca = me.color_attributes.get("bv_heat")
+    want = "CORNER" if flat else "POINT"
+    if ca is None or ca.domain != want:
+        if ca is not None:
+            me.color_attributes.remove(ca)
+        ca = me.color_attributes.new(name="bv_heat", type="FLOAT_COLOR", domain=want)
+    stray = {}
+    fam = [b for b in arm.data.bones
+           if b.name.endswith("." + side) and (b.name.startswith("DEF-f")
+                                              or b.name.startswith("DEF-thumb")
+                                              or b.name.startswith("DEF-hand"))]
+    gname = {m.vertex_groups[b.name].index: b.name for b in fam if b.name in m.vertex_groups}
+    Vall = ps._co(m).astype(float)
+    seg_of = {b.name: (np.array(b.head_local, float), np.array(b.tail_local, float)) for b in fam}
 
+    if mode == "heat":
+        gi = [m.vertex_groups[b.name].index for b in chain if b.name in m.vertex_groups]
+        for v in me.vertices:
+            w = float(sum(g.weight for g in v.groups if g.group in gi))
+            ca.data[v.index].color = lin(heat_rgba(w))
+    else:
+        order = [b.name for b in (chain if mode == "seg" else fam) if b.name in m.vertex_groups]
+        colmap = {m.vertex_groups[nm].index:
+                  (lin(seg_rgba(i)) if mode == "seg" else lin((0.72, 0.72, 0.72)))
+                  for i, nm in enumerate(order)}
+        names = [b.name for b in (chain if mode == "seg" else fam) if b.name in m.vertex_groups]
+        # 顶点→主导骨（两次扫描 seek 代价 O(n·g)，属可接受的一次性）
+        label = {}
+        for v in me.vertices:
+            g, best = None, -1.0
+            for gg in v.groups:
+                if gg.group in colmap and gg.weight > best:
+                    g, best = gg.group, gg.weight
+            label[v.index] = g
+        bad = set()
+        pair = {}
+        if mode == "dom":
+            # 串权重判据：只看「主导骨是指骨」的顶点，比较它到各指骨的几何距离——
+            # 若最近的指骨不是它，说明被更远的指骨抢走（红块）。掌/腕不计，避免全手通红。
+            fingers = [nm for nm in names
+                       if (nm.startswith("DEF-thumb")
+                           or (nm.startswith("DEF-f") and nm[5:6].isdigit()))]
+            dmat = np.stack([dist_to_seg(Vall, *seg_of[nm]) for nm in fingers], axis=1)
+            near = np.argmin(dmat, axis=1)
+            for i, g in label.items():
+                if g is None:
+                    continue
+                bn = gname[g]
+                if bn not in fingers:
+                    continue                      # 掌/腕不参与，先只看指骨互抢
+                own = fingers.index(bn)
+                marg = float(dmat[i, own] - dmat[i, near[i]])
+                if near[i] != own and marg > cross_margin:
+                    bad.add(i)
+                    k = (bn, fingers[int(near[i])])
+                    pair[k] = pair.get(k, 0) + 1
+            stray = {k: v for k, v in pair.items()}
+        # 面内取众数 → 整面同色，避免长三角形把色块拉成条纹
+        for p in me.polygons:
+            cnt, hit = {}, 0
+            for vi in p.vertices:
+                if vi in bad:
+                    hit += 1
+                g = label.get(vi)
+                if g is not None:
+                    cnt[g] = cnt.get(g, 0) + 1
+            if hit > len(p.vertices) / 2:          # 过半才算这块面被抢走
+                c = lin((0.95, 0.10, 0.10))
+            elif cnt:
+                c = colmap[max(cnt, key=cnt.get)]
+            else:
+                c = lin((0.86, 0.86, 0.86))
+            for li in p.loop_indices:
+                ca.data[li].color = c
     sc = bpy.context.scene
     cd = bpy.data.cameras.new("bv_cam")
     cam = bpy.data.objects.new("bv_cam", cd)
@@ -158,14 +271,25 @@ def main(argv=None):
     px = int(o.get("px", 1100))
     sc.render.resolution_x, sc.render.resolution_y = px, int(px * 0.8)
     sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.render_aa = "8"
+    # 色彩管理会摊平饱和度，顶点色必须走 Standard（look 在 5.x 无 "None"，失败只丢 look）
+    sc.view_settings.view_transform = "Standard"
+    try:
+        sc.view_settings.look = "None"
+    except TypeError:
+        pass
     sh = sc.display.shading
     sh.show_cavity = False
     sh.show_shadows = False
+    others = [x for x in bpy.data.objects
+              if x.type == "MESH" and x not in (m, wire)]
+    for x in others:
+        x.hide_render = True
     out = str(o.get("out", "/tmp/bone_views"))
     os.makedirs(out, exist_ok=True)
     center = 0.5 * (p0 + p1)
-    shots = {"cage": [], "heat": []}
-    for ch, dirs in (("cage", (N, T, AX)), ("heat", (N, T, AX))):
+    shots = {"cage": [], mode: []}
+    for ch, dirs in (("cage", (N, T, AX)), (mode, (N, T, AX))):
         for i, d in enumerate(dirs):
             if ch == "cage":
                 sh.light = "STUDIO"
@@ -200,7 +324,12 @@ def main(argv=None):
                                                   % (pre.replace(".", "_"), k)))
               for k, v in shots.items()}
     res = {"bone": bone, "chain": [b.name for b in chain], "part": part,
-           "shots": shots, "sheets": sheets}
+           "mode": mode, "stray_tol_mm": stray_tol * 1000.0, "shots": shots,
+           "sheets": sheets}
+    if stray:
+        res["cross"] = {"%s->%s" % k: v for k, v in stray.items()}
+        res["cross_margin_mm"] = cross_margin * 1000.0
+        res["cross_total"] = sum(stray.values())
     print("BONE_VIEWS " + bone + "｜链 " + "/".join(res["chain"]) + "｜sheet "
           + ", ".join(os.path.basename(v) for v in sheets.values() if v))
     jp = o.get("json")

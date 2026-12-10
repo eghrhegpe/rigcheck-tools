@@ -13,6 +13,8 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, dst = argv[0], argv[1]
 zcap_lo, zcap_hi, rmin = float(argv[2]), float(argv[3]), float(argv[4])
 zfloor = float(argv[5]) if len(argv) > 5 else 0.0
+takeover = (len(argv) > 6 and argv[6] == "takeover")
+ALLOW = ("AutoSkirt_", "DEF-spine", "DEF-pelvis", "DEF-thigh")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -61,6 +63,36 @@ for v in me.vertices:
         if tot > 0:
             for gg in v.groups:
                 gg.weight = gg.weight / tot
+
+if takeover:
+    fixed = 0
+    for v in me.vertices:
+        if v.index not in keep:
+            continue
+        gs = [(g.group, g.weight) for g in v.groups]
+        names = {gi: body.vertex_groups[gi].name for gi, _w in gs}
+        for gi, w in gs:
+            n = names[gi]
+            if n.startswith(ALLOW):
+                continue
+            body.vertex_groups[gi].remove([v.index])
+            fixed += 1
+        # 白名单里的旧骨权重压到 <=0.25，裙骨优先
+        for gi, w in gs:
+            n = names[gi]
+            if n.startswith("AutoSkirt_"):
+                continue
+            if body.vertex_groups[gi].name.startswith(ALLOW):
+                try:
+                    body.vertex_groups[gi].add([v.index], min(w, 0.25), "REPLACE")
+                except RuntimeError:
+                    pass
+        tot = sum(gg.weight for gg in v.groups)
+        if tot > 0:
+            for gg in v.groups:
+                gg.weight = gg.weight / tot
+        fixed += 1
+    print("TAKEOVER edges %d" % fixed)
 
 print("KEEP %d  CLEARED %d  groups %d" % (len(keep), cleared, len(sk)))
 bpy.ops.object.select_all(action="DESELECT")
