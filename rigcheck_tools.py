@@ -406,7 +406,7 @@ TOOLS = {
         "purpose": "量岛的胖瘦：紧凑度 4πA/P²、包围盒填充率、PCA 细长比、图集利用率——片少不等于好打包",
     },
     "uv_seam_metrics": {
-        "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝"),
+        "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝", "UVSEAM", "PNG"),
         "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例、可见缝（正交 z-buffer，只算两侧都露的）；--xatlas 可现场对照一轮（ADR 二十.107/114）",
     },
     "uv_swap": {

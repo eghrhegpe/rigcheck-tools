@@ -84,6 +84,7 @@ print("SKIRT %s n=%d z %.2f-%.2f" % (TAG, len(skirtV), min(co[i].z for i in skir
 
 # ---- 姿态 ----
 SK = float(os.environ.get("SK", "0"))
+SKZ = float(os.environ.get("SKZ", "0"))
 
 def setkick(deg):
     if arm is None: return
@@ -104,6 +105,7 @@ def setkick(deg):
                 if not sb: continue
                 Mw = arm.matrix_world @ sb.matrix
                 hw = Mw.to_translation()
+                if SKZ: hw = Vector((hw.x, hw.y, SKZ))
                 R = Matrix.Rotation(math.radians(deg) * fsign * SK, 4, ax)
                 nw = Matrix.Translation(hw) @ R @ Matrix.Translation(-hw) @ Mw
                 sb.matrix = arm.matrix_world.inverted() @ nw
