@@ -2598,6 +2598,12 @@ def cmd_dedup(a) -> int:
     return 0
 
 
+def cmd_health(a) -> int:
+    args = [a.src] + (["--json", a.json_out] if a.json_out else []) + (["--dup", str(a.dup)] if a.dup else [])
+    p = run_blender("mesh_health.py", args, label="health")
+    return 0 if p.returncode == 0 else 2
+
+
 def cmd_table(a) -> int:
     if getattr(a, "write", False):
         return _table_body(a)         # --write 重写文档，不缓存
@@ -5917,6 +5923,13 @@ def main(argv=None) -> int:
     tb.add_argument("--allow-shrink", action="store_true",
                     help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
     tb.set_defaults(func=cmd_table)
+
+    hl = sub.add_parser("health", help="入口网格健康检查（只读）：3F/V、重复顶点率、连通岛中位；只建议 weld 不执行（docs/1071）",
+                        parents=[common])
+    hl.add_argument("src", help="blend 或 glb 路径")
+    hl.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    hl.add_argument("--dup", type=float, default=None, help="重复顶点判定距离（默认 1e-4）")
+    hl.set_defaults(func=cmd_health)
 
     mg = sub.add_parser("magnitude",
                         help="形变量级报告项：峰值mm / 超线边 / 每千面 + 同资产回归（docs/738 方案 B；只报不改判）",
