@@ -57,8 +57,8 @@ def _tex(g, max_side: int = 0) -> np.ndarray | None:
         if max_side and isinstance(img, _Im.Image) and max(img.size) > max_side:
             try:
                 img.draft("RGB", (max_side, max_side))
-            except Exception:
-                pass
+            except (ValueError, AttributeError, RuntimeError):
+                pass  # draft 不支持时靠下一行的 resize 兜底
             if max(img.size) > max_side:
                 img = img.resize((max_side, max_side), _Im.BILINEAR)
         return np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0

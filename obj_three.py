@@ -33,6 +33,7 @@ schema 对齐（与 defect_export.py 一致，前端零改动即可渲）：
 缓存：--out 已存在且比源 obj 新 → 跳过（同 viewer_serve._want 判据）。
 """
 import json
+import math
 import os
 import sys
 
@@ -46,6 +47,9 @@ rigcheck_util.ensure_utf8_stdio()
 # 白模 three 几何的顶点上限护栏（见 build() 说明）。400k 顶点 ≈ 30 万面级，已能看出件形态；
 # 再大前端 positions.flat() 会明显卡死，回生成端出低面数网格更合算。
 MAX_VERTS = 400000
+# 尺度带（mm）：ADR-009 §二十.57。全量 162 件实测 bbox 939–1178（p5–p95，中位 1000），
+# 只有两件 100000（小春高精度 h3.1 的 glb，单位差 100×）。带外不静默：标 unit-suspect 让人看到。
+SCALE_BAND = (500.0, 2500.0)
 
 
 def load_raw_mesh(path):
@@ -57,6 +61,120 @@ def load_raw_mesh(path):
     _nv, coords, faces = load_mesh(path)
     return coords, faces
 
+
+
+def scale_kind(bbox_mm):
+    """尺度是否在角色身高带内（ADR-009 §二十.57）。只管「读出来的世界尺寸对不对」，不管缺陷。"""
+    lo, hi = SCALE_BAND
+    if not bbox_mm:
+        return "unknown"
+    if lo <= bbox_mm <= hi:
+        return "ok"
+    return "unit-suspect" if bbox_mm > hi else "tiny"
+
+
+def resolution_stats(xs, ys, zs, tris, band=(57000, 62000), coarse_rel=0.0075):
+    """分辨率档位判据（ADR-009 §二十.53–55）：面数带 + 尺度无关的「细节/身高」比。
+
+    全量 162 件（含 GLB）实测：
+      - 混元 remesh：面数 59518–60006，细节 0.67–1.36% 身高，边长均匀（p90/p10 中位 6.5）
+      - tripo-p2：40606–54809，0.30–0.86%，自适应（12.1）
+      - tripo-h3.1：1.43M–1.49M，0.13–0.15%，均匀（3.1）
+      - tripo-高精度h3.1：90213–90245，0.55–0.56%，均匀（4.1）
+    只看「≥57k」会把两个 h3.1 高精度源（90k / 1.4M）也判成封顶 —— 方向反了。
+    改成面数**带** [57k, 62k] 且细节占比 ≥0.75%：混元 11/11 命中，tripo-p2 / h3.1 0 误判。
+    边长一律用「中位边长 / bbox 最长边」的百分比，避免 GLB 以 mm/cm 为单位时毫米数失真。
+    纯 stdlib（本模块不引 numpy）；tris 为扁平索引表，按 3 个一组读。
+    """
+    nt = len(tris) // 3
+    if not nt:
+        return {"tris": 0, "edge_med_mm": 0.0, "edge_med_rel_pct": 0.0, "edge_ratio": 0.0,
+                "bbox_mm": 0.0, "scale": "unknown",
+                "capped": False, "gen": "unknown", "detail_mm": 0.0, "detail_rel_pct": 0.0,
+                "rule": "空网格", "note": "只判分辨率档位，不判缺陷"}
+    L = []
+    for k in range(0, nt * 3, 3):
+        a, b, c = tris[k], tris[k + 1], tris[k + 2]
+        for u, v in ((a, b), (b, c), (c, a)):
+            L.append(math.dist((xs[u], ys[u], zs[u]), (xs[v], ys[v], zs[v])) * 1000.0)
+    L.sort(); n = len(L)
+    med, p10, p90 = L[n // 2], L[int(n * 0.10)], L[min(n - 1, int(n * 0.90))]
+    bb = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)) * 1000.0
+    rel = (med / bb) if bb > 0 else 0.0
+    scale = scale_kind(bb)
+    lo, hi = band
+    in_band = lo <= nt <= hi
+    capped = bool(in_band)   # 顶带即判：rel 只描述不判——混元 0.67–1.36 与 tripo 0.30–0.86 有重叠，分不开（ADR §二十.55）
+    if nt > hi:
+        gen = "high-density"
+    elif capped:
+        gen = "remesh-capped"
+    else:
+        gen = "adaptive"
+    rules = [f"面数 {nt}（顶带 {lo}–{hi}）" if in_band else f"面数 {nt} 不在顶带 {lo}–{hi}",
+             f"细节 {rel * 100:.2f}% 身高" + ("（偏粗，提示线 0.75%）" if rel >= coarse_rel else "")]
+    if gen == "high-density":
+        rules.insert(0, f"高密度源：{nt} 面，不在 remesh 顶带内")
+    if scale != "ok":
+        rules.insert(0, f"尺度 {bb:.0f}mm 出 {SCALE_BAND[0]:.0f}–{SCALE_BAND[1]:.0f}mm 带"
+                        + ("（疑似 100× 单位错乱）" if scale == "unit-suspect" else "（疑似过小/贴片件）"))
+    return {"tris": int(nt), "edge_med_mm": round(med, 2), "edge_p10_mm": round(p10, 2),
+            "edge_p90_mm": round(p90, 2), "edge_med_rel_pct": round(rel * 100, 2),
+            "edge_ratio": round(p90 / p10 if p10 > 0 else 0.0, 2),
+            "bbox_mm": round(bb, 1), "scale": scale, "capped": capped, "gen": gen,
+            "detail_mm": round(med, 1), "detail_rel_pct": round(rel * 100, 2),
+            "rule": "；".join(rules),
+            "note": "只判分辨率档位，不判缺陷；mm 只在 obj_native（米）尺度可信，跨单位看 rel%"}
+
+
+def contact_stats(xs, ys, zs, comp, radius_mm=1.5, top_k=10):
+    """件级接触图（纯 stdlib）：跨连通块、距离 ≤ radius_mm 的顶点对统计。
+
+    只登记不判红：≥8 对=层叠接触（正常），1 对=点接触（正常），2–7 对=待查。
+    这是 2026-12-09 白模检测收口时新立的登记项，不参与任何闸门（ADR-009 §二十.46）。
+    """
+    r = radius_mm / 1000.0
+    r2 = r * r
+    cell = r
+    grid = {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs)):
+        k = (int(math.floor(x / cell)), int(math.floor(y / cell)), int(math.floor(z / cell)))
+        grid.setdefault(k, []).append(i)
+    pairs = {}
+    for i, (x, y, z) in enumerate(zip(xs, ys, zs)):
+        ci = comp[i] if i < len(comp) else -1
+        cx, cy, cz = int(math.floor(x / cell)), int(math.floor(y / cell)), int(math.floor(z / cell))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in grid.get((cx + dx, cy + dy, cz + dz), ()):
+                        if j <= i:
+                            continue
+                        cj = comp[j] if j < len(comp) else -1
+                        if cj == ci:
+                            continue
+                        ddx, ddy, ddz = x - xs[j], y - ys[j], z - zs[j]
+                        if ddx * ddx + ddy * ddy + ddz * ddz <= r2:
+                            key = (ci, cj) if ci < cj else (cj, ci)
+                            pairs[key] = pairs.get(key, 0) + 1
+    b_one = b_mid = b_big = 0
+    for n in pairs.values():
+        if n == 1:
+            b_one += 1
+        elif n < 8:
+            b_mid += 1
+        else:
+            b_big += 1
+    top = sorted(pairs.items(), key=lambda kv: -kv[1])[:top_k]
+    return {
+        "radius_mm": radius_mm,
+        "shells": len(set(comp)),
+        "pairs": len(pairs),
+        "pair_vert_pairs": {"1": b_one, "2-7": b_mid, "8+": b_big},
+        "max_pairs_one_pair": top[0][1] if top else 0,
+        "top": [{"a": int(a), "b": int(b), "verts": int(n)} for (a, b), n in top],
+        "note": "跨连通块 1.5mm 内重合顶点对；只登记不判红（ADR-009 §二十.46）",
+    }
 
 def defect_edges(xs, ys, zs, polys, min_m=0.0005):
     """焊 0.1mm 后按边分类，返回 (nm, flip) 边端点（0-based 原始代表顶点号）。
@@ -326,6 +444,8 @@ def build(path, parts_override=None):
         "seam_pairs_total": 0,          # renderStats 对 null 直接 .toLocaleString() 炸（实测）→ 补 0 兜底
         "poses": [], "uvs": uvs, "uv_density": uv_density, "uv_meta": uv_meta, "textures": [],
         "parts": r["parts"],
+        "contact": contact_stats(xs, ys, zs, vertex_comp),
+        "resolution": resolution_stats(xs, ys, zs, tris),
         "defect_edges": {"nm": de_nm, "flip": de_flip,
                          "min_mm": 0.5, "note": "焊0.1mm边级；短边<0.5mm丢弃；与服务端边级图同口径"},
         "facing": facing,                # obj_facing 结论（纯展示：前端显示面朝哪 + 正/背视按钮）

@@ -111,6 +111,7 @@ window.addEventListener("error", function (ev) {
           <div id="v3dHost" class="v3d-host" data-testid="vw-variant-3d-host" hidden>
             <div id="vPanel" class="vpanel" data-testid="vw-variant-3d-panel">
               <div id="v3dSummary" class="vsummary">—</div>
+              <div id="vResTag" data-testid="vw-variant-res" style="display:none;margin:-2px 0 7px;font-size:12px;line-height:1.5"></div>
               <button id="vCompareBtn" data-testid="vw-variant-compare" class="vmode" style="width:100%;margin:7px 0"
                       title="现跑单版白模三视角与参考图 views 并排（对照闸）；多版横评在下方 .work 拼图">🖼 单版实渲对照</button>
               <div id="vCompareBox" data-testid="vw-variant-compare-box" hidden
@@ -224,6 +225,7 @@ window.addEventListener("error", function (ev) {
                 <label><input type="checkbox" id="tPosed" data-testid="vw-layer-posed"> 变形形态</label>
                 <div class="tg-group">高级修饰（罕用）</div>
                 <label><input type="checkbox" id="tXray" data-testid="vw-layer-xray"> X 光</label>
+                <label title="开＝背面按翻转法线打光（薄片背面不再发黑）；关＝露出背面暗块。改的是显示口径，不动几何；暗块判据已改用深度跳变（见 ADR-009 §二十.48）"><input type="checkbox" id="tTwoSided" data-testid="vw-layer-twoside" checked> 双面法线打光</label>
                 <label><input type="checkbox" id="tAll" data-testid="vw-layer-all"> 全部姿态（并集）</label>
               </div></details>
 <!-- 图例跟着着色和叠层重画。 -->

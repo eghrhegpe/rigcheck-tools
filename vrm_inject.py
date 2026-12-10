@@ -46,7 +46,7 @@ RIGIFY_TO_VRM = {
     "chest":       "spine.002",
     "upperChest":  "spine.003",
     "neck":        "spine.004",
-    "head":        "spine.006",   # spine.005 是 1mm 过渡骨，跳过
+    "head":        "spine.005",   # 005 是真实头骨段（实测长 0.047），006 只有 0.026 是头顶末端
     # 腿（必需 6 根：upperLeg/lowerLeg/foot ×2；toes 可选；thighTwist/calfTwist 不在 1.0 enum）
     "leftUpperLeg":     "thigh.L",
     "leftLowerLeg":     "shin.L",
@@ -66,6 +66,33 @@ RIGIFY_TO_VRM = {
     "rightLowerArm":    "forearm.R",
     "rightHand":        "hand.R",
 }
+
+# 交付件的骨名族不止 Rigify：实测 2026-12-10「常陆茉子-制服-绑定-v2.glb」是 mixamorig: 系
+# （mixamorig:Hips / Spine / LeftUpLeg / LeftArm / LeftFoot …，另带 8 根 SkirtB*），
+# 原实现只试 "DEF-" + 骨名 → 当场「必需骨缺失 15/15」，一件交付件都过不了（ADR-010 已定 .vrm 是交付腿）。
+# **不能**拿 Rigify 的 def_suffix 反推 mixamo 名：Rigify 的 hips 落在 DEF-spine（第一根脊柱骨），
+# 而 mixamo 的骨盆叫 mixamorig:Hips——语义错一层，hips 会被错绑到 Spine 上。所以按 VRM 语义名单独列。
+_MIXAMO = {
+    "hips": "Hips", "spine": "Spine", "chest": "Spine1", "upperChest": "Spine2",
+    "neck": "Neck", "head": "Head",
+    "leftShoulder": "LeftShoulder", "leftUpperArm": "LeftArm",
+    "leftLowerArm": "LeftForeArm", "leftHand": "LeftHand",
+    "rightShoulder": "RightShoulder", "rightUpperArm": "RightArm",
+    "rightLowerArm": "RightForeArm", "rightHand": "RightHand",
+    "leftUpperLeg": "LeftUpLeg", "leftLowerLeg": "LeftLeg",
+    "leftFoot": "LeftFoot", "leftToes": "LeftToeBase",
+    "rightUpperLeg": "RightUpLeg", "rightLowerLeg": "RightLeg",
+    "rightFoot": "RightFoot", "rightToes": "RightToeBase",
+}
+
+
+def _node_candidates(vrm_name: str, def_suffix: str):
+    """同一根骨在交付件里可能的节点名：Rigify（DEF-/裸名）与 mixamo 前缀（按 VRM 语义名取）。"""
+    out = ["DEF-" + def_suffix, def_suffix]
+    if vrm_name in _MIXAMO:
+        out.append("mixamorig:" + _MIXAMO[vrm_name])
+    return out
+
 
 # 手指（可选，但出现必须按父子链完整）：VRM 用 Thumb/Index/Middle/Ring/Little，Rigify 用 thumb/f_index/...
 _FINGER_MAP = {
@@ -125,6 +152,26 @@ def _write_glb(path: Path, gltf: dict, bin_chunk):
     path.write_bytes(blob)
 
 
+def _bone_roots(gltf: dict):
+    """骨架根骨：skin.joints 里父节点不是另一根 joint 的那些。
+
+    为什么要卡这一条（2026-12-10 实测）：VRM/Unity Humanoid 要求整个人形是**一棵树**、
+    hips 是全体骨的祖先，引擎靠这条层级去对齐 bind pose。Tripo 直出的 DEF 系交付件
+    在 glb 里就是 11 棵树（thigh/pelvis/breast/shoulder/upper_arm/spine 各自挂 armature 下），
+    骨名 15/15 全中、VRM 扩展照样写得进去，但 Unity 侧 Avatar 配置会失败或错位。
+    只查骨名存在 = 假绿灯，必须在写文件前把树形卡住。
+    """
+    skins = gltf.get("skins") or []
+    if not skins:
+        return []
+    joints = set(skins[0].get("joints", []))
+    parent = {}
+    for i, n in enumerate(gltf.get("nodes", [])):
+        for c in n.get("children", []):
+            parent[c] = i
+    return [j for j in joints if parent.get(j) not in joints]
+
+
 def build_human_bones(gltf: dict, verbose=False):
     """返回 (humanBones dict, 已映射语义名集合, 缺失必需骨列表)。"""
     nodes = gltf.get("nodes", [])
@@ -137,8 +184,7 @@ def build_human_bones(gltf: dict, verbose=False):
     mapped = set()
     missing_required = []
     for vrm_name, def_suffix in RIGIFY_TO_VRM.items():
-        node_name = "DEF-" + def_suffix
-        idx = name2idx.get(node_name)
+        idx = next((name2idx[c] for c in _node_candidates(vrm_name, def_suffix) if c in name2idx), None)
         if idx is None:
             if vrm_name in REQUIRED_BONES:
                 missing_required.append(vrm_name)
@@ -156,12 +202,74 @@ def build_human_bones(gltf: dict, verbose=False):
     return human, mapped, missing_required
 
 
+def build_spring_bone(gltf, skirt_prefix="DEF-skirt.", stiffness=0.5, drag=0.6,
+                      gravity=1.0, hit=0.03):
+    """自动建 VRMC_springBone：`<prefix><NNN>` 每根一串（含 `_s1/_s2` 子段），左右腿 capsule 当碰撞体。
+
+    规范（VRMC_springBone-1.0）：`springs[i].joints[n]` 必须是 `joints[n+1]` 的祖先；平行骨
+    不能共用一条链，所以每条扇骨各自一条链。collider 的 `node` + 局部 `offset/tail` 组成
+    capsule，`tail` 取子骨（shin）相对父骨（thigh）的 translation（glTF Y-up 空间）。
+    """
+    nodes = gltf.get("nodes", [])
+    idx = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
+    chains = []
+    for i in range(64):
+        root = f"{skirt_prefix}{i:03d}"
+        if root not in idx:
+            break
+        ch = [root] + [f"{root}_s{k}" for k in (1, 2) if f"{root}_s{k}" in idx]
+        chains.append(ch)
+    if not chains:
+        return None, []
+    colliders, groups = [], []
+    for side in ("L", "R"):
+        t, s = f"DEF-thigh.{side}", f"DEF-shin.{side}"
+        if t not in idx or s not in idx:
+            continue
+        trans = [0, 0, 0]
+        for c in nodes[idx[t]].get("children", []):
+            if c == idx[s]:
+                trans = nodes[idx[s]].get("translation", [0, 0, 0])
+                break
+        colliders.append({"node": idx[t],
+                          "shape": {"capsule": {"offset": [0, 0, 0], "radius": 0.085,
+                                                "tail": list(trans)}}})
+        groups.append({"name": "leg" + side, "colliders": [len(colliders) - 1]})
+    springs = []
+    for ci, ch in enumerate(chains):
+        joints = []
+        for k, nm in enumerate(ch):
+            joints.append({"node": idx[nm],
+                           "stiffness": float(stiffness) * (1.0 if k == 0 else 1.4),
+                           "gravityPower": float(gravity),
+                           "gravityDir": [0, -1, 0],
+                           "dragForce": float(drag),
+                           "hitRadius": float(hit)})
+        springs.append({"name": f"skirt{ci}", "joints": joints,
+                        "colliderGroups": list(range(len(groups)))})
+    return {"specVersion": "1.0", "colliders": colliders,
+            "colliderGroups": groups, "springs": springs}, chains
+
+
 def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
-           no_face_z=False):
+           no_face_z=False, spring=False):
     gltf, bin_chunk, ver = _read_glb(glb_in)
     human, mapped, missing = build_human_bones(gltf, verbose=verbose)
     if missing:
         print(f"必需骨缺失 {len(missing)}/15：{', '.join(missing)} —— 拒绝写文件", file=sys.stderr)
+        return 1
+    roots = _bone_roots(gltf)
+    # Blender glTF 导出器会为多根/游离骨补一个 `neutral_bone` 容器。它不是骨架语义骨，
+    # 不计入「骨架不是一棵树」判定（否则本次新增的 DEF-skirt 链会被误判拒绝落盘）。
+    _nodes = gltf.get("nodes", [])
+    _nm = (lambda r: str(_nodes[r].get("name", "")) if isinstance(r, int) else str(r))
+    roots = [r for r in roots if _nm(r).lower() not in ("neutral_bone", "neutral")]
+    if len(roots) > 1:
+        nodes = gltf.get("nodes", [])
+        nm = ", ".join(str(nodes[r].get("name", "?")) if isinstance(r, int) else str(r)
+                       for r in roots[:8])
+        print(f"骨架不是一棵树：{len(roots)} 个根骨（{nm}{' …' if len(roots) > 8 else ''}）"
+              f"—— Humanoid 要求 hips 是全体祖先，拒绝写文件", file=sys.stderr)
         return 1
     # ── 朝向修正（2026-12-02 浏览器实渲发现，docs/737）──
     # VRM 1.0 约定模型面朝 +Z（three-vrm 默认机位在 +Z）；本仓 8/8 交付件按 docs/172
@@ -202,6 +310,17 @@ def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
     used = gltf.setdefault("extensionsUsed", [])
     if "VRMC_vrm" not in used:
         used.append("VRMC_vrm")
+    if spring:
+        sp, chains = build_spring_bone(gltf)
+        if sp:
+            exts["VRMC_springBone"] = sp
+            if "VRMC_springBone" not in used:
+                used.append("VRMC_springBone")
+            print(f"VRMC_springBone 注入：{len(chains)} 条链（{len(chains[0])} 段/链）"
+                  f"× {len(sp['colliders'])} 个腿 capsule collider")
+        else:
+            print("警告：没找到 DEF-skirt.* 骨链，跳过 springBone", file=sys.stderr)
+            spring = False
     # **不进 extensionsRequired**（2026-12-02 实测）：Blender 5.2 glTF 导入器对
     # Required 里的未知扩展硬拒（"Extension VRMC_vrm is not available"），
     # 本仓全部验收探针都经 Blender 导入 → 进 Required = 自断复核链。
@@ -219,6 +338,8 @@ def main():
     ap.add_argument("--out", required=True, help="输出 VRM-ready GLB")
     ap.add_argument("--name", default="", help="VRM meta.name（资产名）")
     ap.add_argument("--author", default="assets-3d-model", help="VRM meta.author")
+    ap.add_argument("--spring", action="store_true",
+                    help="额外注入 VRMC_springBone（DEF-skirt.* 骨链 + 双腿 capsule collider）")
     ap.add_argument("--no-face-z", action="store_true",
                     help="不加 180° 根旋转（默认加：本仓交付件朝 −Z，VRM 1.0 约定 +Z）")
     ap.add_argument("--verbose", action="store_true")
@@ -229,7 +350,7 @@ def main():
         return 2
     try:
         return inject(src, Path(a.out), a.name or src.stem, a.author,
-                      verbose=a.verbose, no_face_z=a.no_face_z)
+                      verbose=a.verbose, no_face_z=a.no_face_z, spring=a.spring)
     except Exception as e:
         print(f"错误：{e}", file=sys.stderr)
         return 2

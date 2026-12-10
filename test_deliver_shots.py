@@ -4,7 +4,7 @@
 覆盖四条不能静默漂的约束：
 1. 默认关：`deliver --shots` 缺省是 ""，不传就不该有任何副作用；
 2. 不拦交付：渲染失败只返回 ok=False + error，绝不抛异常/改退出码；
-3. 不吃生产台账：渲染走临时 `RIGCHECK_SPEC_HITS`，生产 shot_spec_hits.jsonl 不涨；
+3. 不吃生产台账：渲染走临时 `RIGCHECK_SPEC_HITS`，生产台账不涨；
 4. 血缘入账：manifest 的 checks.shots 必须带 dir / 双 sha / epoch，缺文件时 ok=False。
 """
 import json
@@ -33,6 +33,25 @@ class Defaults(unittest.TestCase):
         self.assertIn("--shots-front-axis", out)
         self.assertNotIn("--shots {auto}  ", out)   # 不能变成必填 auto
 
+class NewAssetDefault(unittest.TestCase):
+    """留空 `--shots` 时：新件（asset.json 不存在）默认 auto，老件默认关。"""
+
+    def test_resolver(self):
+        from types import SimpleNamespace as N
+        with tempfile.TemporaryDirectory() as td:
+            old = Path(td) / "old.json"
+            old.write_text("{}", encoding="utf-8")
+            new = Path(td) / "new.json"
+            self.assertEqual(R._resolve_shots_mode(N(shots="", out=str(new))), "auto")
+            self.assertEqual(R._resolve_shots_mode(N(shots="", out=str(old))), "")
+            self.assertEqual(R._resolve_shots_mode(N(shots="auto", out=str(old))), "auto")
+            self.assertEqual(R._resolve_shots_mode(N(shots="", out="")), "")
+
+    def test_help_mentions_new_asset(self):
+        import subprocess
+        out = subprocess.run([sys.executable, str(HERE / "run.py"), "deliver", "--help"],
+                             capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("新件", out)
 
 class Outdir(unittest.TestCase):
     def test_under_asset_dir(self):

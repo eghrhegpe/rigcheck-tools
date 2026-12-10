@@ -6,6 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import content_energy_probe as ce  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio
 
 ROOT = os.path.join(os.path.dirname(HERE), "rigcheck-dist")
 
@@ -40,4 +41,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     raise SystemExit(main())

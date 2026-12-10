@@ -128,7 +128,56 @@ def test_contact_and_palette_panels():
         assert make_palette_panel(shots, Path(td), []).exists()
 
 
-if __name__ == "__main__":
+def test_five_view_contact_uses_three_columns_one_page():
+    """四正交 + q34：必须 3 列（3+2）单页；走 2 列会切出 contact_sheet_p2，交付只认首张。"""
+    import tempfile
+    import shutil
+    src = paths.fixture_root("pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td) / "shots"
+        work.mkdir()
+        for v in ("front", "left", "right", "back"):
+            shutil.copy(src / f"pose_std_base_{v}.png", work / f"x_{v}.png")
+        shutil.copy(src / "pose_std_base_front.png", work / "x_q34.png")
+        out = Path(td) / "out"
+        sheet_path = make_contact_sheet(work, out, [])
+        idx = json.loads((out / "contact_index.json").read_text())
+        cols = len(idx["columns"])
+        assert cols == 3, cols
+        assert len(idx["rows"]) == 2, len(idx["rows"])
+        assert len(idx["rows"][1]["tiles"]) == 2
+        assert idx["info"]["view_order"][-1] == "q34"
+        assert sheet_path.exists()
+        assert not list(out.glob("contact_sheet_p*.png"))
+        assert "5 views" in idx["info"]["subtitle"]
+
+
+
+def test_rig_facts_surface_into_contact_info():
+    """网格图之外的骨骼信息不能缺位：sidecar 有 rig，contact_index.info 必须带着它。"""
+    import tempfile
+    import shutil
+    src = paths.fixture_root("pose_std_base")
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td) / "shots"
+        work.mkdir()
+        for v in ("front", "left", "right", "back"):
+            shutil.copy(src / f"pose_std_base_{v}.png", work / f"x_{v}.png")
+        (work / "pose_sidecar.json").write_text(json.dumps({
+            "pose_hash": "abc123", "pose_mode": "as-saved",
+            "rig": {"armatures": 1, "bones": 168, "bones_deform": 90,
+                    "bones_def_named": 87, "meshes": 58,
+                    "meshes_weighted": 58, "meshes_armature_mod": 12}}), encoding="utf-8")
+        out = Path(td) / "out"
+        assert make_contact_sheet(work, out, []).exists()
+        idx = json.loads((out / "contact_index.json").read_text())
+        rig = idx["info"]["rig"]
+        assert rig["bones"] == 168 and rig["bones_def_named"] == 87
+        assert rig["meshes_weighted"] == 58
+        assert idx["info"]["pose"]["hash"] == "abc123"
+
+
+def main() -> int:
     test_contact_order_front_first()
     test_three_view_uses_three_by_one()
     test_contact_and_palette_panels()
@@ -139,4 +188,11 @@ if __name__ == "__main__":
     test_run_counts_contiguous_block()
     test_run_ignores_below_floor()
     test_self_compare_is_pass_and_zero()
-    print("test_vrt_report 10/10 ok")
+    test_five_view_contact_uses_three_columns_one_page()
+    test_rig_facts_surface_into_contact_info()
+    print("test_vrt_report 12/12 ok")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

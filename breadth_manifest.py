@@ -4,6 +4,7 @@
 suspect_rigid 一律回退角色表窄基底，判定权仍在闸门。
 """
 import json
+import sys
 from pathlib import Path
 
 SIZE_TOL = 0.05      # 每轴 5% 或 1mm（取大）
@@ -22,7 +23,8 @@ def load(paths) -> list:
         for f in files:
             try:
                 d = json.loads(f.read_text())
-            except Exception:
+            except (OSError, ValueError) as e:
+                print(f"跳过不可读 {f.name}: {e}", file=sys.stderr)
                 continue
             for r in d.get("rows", []):
                 r["_src"] = f.name

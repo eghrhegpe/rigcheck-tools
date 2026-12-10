@@ -537,7 +537,12 @@ def main():
                            "failed": sum(1 for r in part_rows if r["verdict"] == "FAIL")})
 
     # ---- 出图选择：每部位最坏一条 + 所有 FAIL ----
+    import shot_meta as _SM   # 抬头只要 sha/time，别让图册自己猜
+    _src = bpy.data.filepath or ""
     json.dump({"gate_mm": round(gate, 2), "height_m": round(h, 4), "parts": parts_meta,
+               "asset": os.path.splitext(os.path.basename(_src))[0],
+               "source_sha8": _SM.sha8(_src) if _src else "",
+               "generated": _SM.when_string(),
                "failed_total": sum(p["failed"] for p in parts_meta),
                "rows_total": len(rows)}, open(os.path.join(out, "part_suite.json"), "w"), ensure_ascii=False, indent=1)
 

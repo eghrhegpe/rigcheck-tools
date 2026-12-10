@@ -161,6 +161,22 @@ def tile_top_label(row, column_key):
 
 # ---------------------------------------------------------------- index 模式
 
+def _meta_lines(d, meta, font, inner):
+    """抬头行装不下就按「·」折两行——宁可占两行，也别把时间截掉。"""
+    if d.textlength(meta, font=font) <= inner:
+        return [meta]
+    parts = [p.strip() for p in meta.split(" · ")]
+    if len(parts) < 3:
+        return [fit_text(d, meta, font, inner)]
+    best, cut = None, 1
+    for i in range(1, len(parts)):
+        w = max(d.textlength(" · ".join(parts[:i]), font=font),
+                d.textlength(" · ".join(parts[i:]), font=font))
+        if best is None or w < best:
+            best, cut = w, i
+    return [" · ".join(parts[:cut]), " · ".join(parts[cut:])]
+
+
 def draw_info(d, info, box, fonts):
     """右栏信息卡：几何表 + 纵坐标分布 + 判据摘要。"""
     x0, y0, w, h = box
@@ -176,10 +192,20 @@ def draw_info(d, info, box, fonts):
     sub = info.get("subtitle") or ""
     d.text((x, y), fit_text(d, sub, f_s, inner), fill=SUB, font=f_s)
     y += 22
+    meta = str(info.get("meta") or "")
+    if meta:
+        for ln in _meta_lines(d, meta, f_x, inner):
+            d.text((x, y), fit_text(d, ln, f_x, inner), fill=SUB, font=f_x)
+            y += 17
+    extra = str(info.get("extra") or "")
+    if extra:
+        d.text((x, y), fit_text(d, extra, f_x, inner), fill=SUB, font=f_x)
+        y += 17
     verdict = str(info.get("verdict") or "")
-    vcol = FAILC if verdict.upper().startswith("FAIL") else OKC
-    d.text((x, y), f"判词 {verdict}", fill=vcol, font=f_cap)
-    y += 26
+    if verdict:
+        vcol = FAILC if verdict.upper().startswith("FAIL") else OKC
+        d.text((x, y), f"判词 {verdict}", fill=vcol, font=f_cap)
+        y += 26
     page = info.get("page") or {}
     show_page = bool(page) and not (compact and h < 700)
     if show_page:
@@ -190,8 +216,6 @@ def draw_info(d, info, box, fonts):
     d.line([x, y, x + inner, y], fill=INFO_LINE)
     y += 12
 
-    d.text((x, y), "VIEW GEOMETRY", fill=INFO_TITLE, font=f_cap)
-    y += 22
     views = info.get("views") or {}
     if not views:
         ref = info.get("selfcheck")
@@ -201,9 +225,15 @@ def draw_info(d, info, box, fonts):
                     views = json.load(f).get("views") or {}
             except (OSError, ValueError):
                 views = {}
-    order = list(info.get("view_order") or []) or (
-        [v for v in VIEW_PAIRS if v in views] +
-        [v for v in views if v not in VIEW_PAIRS])
+    # 没有几何读数（如 bind_views：单格标题自带 max mm）就不画空表头，省掉一行误导
+    if not views:
+        order = []
+    else:
+        d.text((x, y), "VIEW GEOMETRY", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        order = list(info.get("view_order") or []) or (
+            [v for v in VIEW_PAIRS if v in views] +
+            [v for v in views if v not in VIEW_PAIRS])
     for v in order:
         meta = views[v]
         d.text((x, y), v, fill=INFO_TITLE, font=f_cap)
@@ -223,94 +253,121 @@ def draw_info(d, info, box, fonts):
     d.line([x, y - 2, x + inner, y - 2], fill=INFO_LINE)
     y += 10
 
-    d.text((x, y), "Y-PROFILE / 纵坐标分布", fill=INFO_TITLE, font=f_cap)
-    y += 22
-    size = float(info.get("size") or 1024)
-    plot_x = x + 34
-    plot_w = inner - 34
-    plot_y = y
-    plot_h = 120 if compact else 276
-    d.rectangle([plot_x, plot_y, plot_x + plot_w, plot_y + plot_h],
-                outline=(232, 233, 238), fill=(255, 255, 255))
-    for k in range(5):
-        gy = plot_y + int(plot_h * k / 4)
-        dashed(d, [plot_x, gy, plot_x + plot_w, gy], (238, 239, 243), dash=4, gap=4)
-        d.text((x + 1, gy - 6), str(int(size * (4 - k) / 4)), fill=SUB, font=f_x)
-    for k in range(5):
-        gx = plot_x + int(plot_w * k / 4)
-        dashed(d, [gx, plot_y, gx, plot_y + plot_h], (238, 239, 243), dash=4, gap=4)
-    profiles = info.get("profiles") or {}
-    for v in order:
-        vals = profiles.get(v) or []
-        if not vals:
-            continue
-        n = len(vals)
-        pts = [(plot_x + min(1.0, float(val)) * plot_w,
-                plot_y + (1.0 - (i + 0.5) / n) * plot_h) for i, val in enumerate(vals)]
-        base = CURVE.get(v, (90, 90, 100))
-        # 4 条线只做“整体外轮廓”参考：细线 + 向白底混合，避免抢单视图细节。
-        soft = tuple(int(255 - (255 - c) * 0.55) for c in base)
-        d.line(pts, fill=soft, width=1)
-    ly = plot_y + plot_h + 10
-    for i, v in enumerate(order):
-        lx = x + (i % 2) * (inner // 2)
-        yy = ly + (i // 2) * 17
-        base = CURVE.get(v, (90, 90, 100))
-        soft = tuple(int(255 - (255 - c) * 0.55) for c in base)
-        d.line([lx, yy + 7, lx + 14, yy + 7], fill=soft, width=1)
-        d.text((lx + 19, yy), v, fill=SUB, font=f_x)
-    y = ly + 2 * 17 + 12
+    rig = info.get("rig") or {}
+    pose = info.get("pose") or {}
+    if rig or pose.get("hash"):
+        d.text((x, y), "RIG / 骨骼", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        if rig.get("error"):
+            d.text((x, y), fit_text(d, "读数失败：" + str(rig["error"])[:60], f_x, inner), fill=FAILC, font=f_x)
+            y += 18
+        elif rig:
+            d.text((x, y), f"armatures {rig.get('armatures', 0)} · bones {rig.get('bones', 0)}"
+                            f"（DEF {rig.get('bones_def_named', 0)} / deform {rig.get('bones_deform', 0)}）",
+                   fill=SUB, font=f_x)
+            y += 17
+            d.text((x, y), f"meshes {rig.get('meshes', 0)} · 带权重 {rig.get('meshes_weighted', 0)}"
+                            f" · 骨骼修改器 {rig.get('meshes_armature_mod', 0)}",
+                   fill=SUB, font=f_x)
+            y += 17
+        if pose.get("hash"):
+            d.text((x, y), f"pose {pose['hash']}（{pose.get('mode') or '-'}）", fill=SUB, font=f_x)
+            y += 17
+        d.line([x, y - 2, x + inner, y - 2], fill=INFO_LINE)
+        y += 10
 
-    d.text((x, y), "CHECK DIGEST", fill=INFO_TITLE, font=f_cap)
-    y += 22
-    for c in info.get("checks") or []:
-        lv = str(c.get("level") or "")
-        col = FAILC if lv == "fail" else (176, 120, 30) if lv == "warn" else OKC
-        msg = f"{c.get('id', '')} {lv} {c.get('summary') or c.get('cause') or ''}".strip()
-        d.text((x, y), fit_text(d, msg, f_x, inner), fill=col, font=f_x)
-        y += 15 if compact else 18
-    edge = info.get("edge") or {}
-    if edge:
-        flagged = ", ".join(str(v) for v in (edge.get("flagged") or [])) or "none"
-        d.text((x, y), fit_text(d, f"MAX EDGE {edge.get('max_px', '?')}px · "
-                                     f"run {edge.get('max_run', '?')} · flagged {flagged}",
-                                f_x, inner), fill=SUB, font=f_x)
-        y += 16
-    y += 4
-    d.line([x, y, x + inner, y], fill=INFO_LINE)
+    profiles = info.get("profiles") or {}
+    if profiles:
+        d.text((x, y), "Y-PROFILE / 纵坐标分布", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        size = float(info.get("size") or 1024)
+        plot_x = x + 34
+        plot_w = inner - 34
+        plot_y = y
+        plot_h = 120 if compact else 276
+        d.rectangle([plot_x, plot_y, plot_x + plot_w, plot_y + plot_h],
+                    outline=(232, 233, 238), fill=(255, 255, 255))
+        for k in range(5):
+            gy = plot_y + int(plot_h * k / 4)
+            dashed(d, [plot_x, gy, plot_x + plot_w, gy], (238, 239, 243), dash=4, gap=4)
+            d.text((x + 1, gy - 6), str(int(size * (4 - k) / 4)), fill=SUB, font=f_x)
+        for k in range(5):
+            gx = plot_x + int(plot_w * k / 4)
+            dashed(d, [gx, plot_y, gx, plot_y + plot_h], (238, 239, 243), dash=4, gap=4)
+        profiles = info.get("profiles") or {}
+        for v in order:
+            vals = profiles.get(v) or []
+            if not vals:
+                continue
+            n = len(vals)
+            pts = [(plot_x + min(1.0, float(val)) * plot_w,
+                    plot_y + (1.0 - (i + 0.5) / n) * plot_h) for i, val in enumerate(vals)]
+            base = CURVE.get(v, (90, 90, 100))
+            # 4 条线只做“整体外轮廓”参考：细线 + 向白底混合，避免抢单视图细节。
+            soft = tuple(int(255 - (255 - c) * 0.55) for c in base)
+            d.line(pts, fill=soft, width=1)
+        ly = plot_y + plot_h + 10
+        for i, v in enumerate(order):
+            lx = x + (i % 2) * (inner // 2)
+            yy = ly + (i // 2) * 17
+            base = CURVE.get(v, (90, 90, 100))
+            soft = tuple(int(255 - (255 - c) * 0.55) for c in base)
+            d.line([lx, yy + 7, lx + 14, yy + 7], fill=soft, width=1)
+            d.text((lx + 19, yy), v, fill=SUB, font=f_x)
+        y = ly + 2 * 17 + 12
+
+    if info.get("checks") or info.get("edge"):
+        d.text((x, y), "CHECK DIGEST", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        for c in info.get("checks") or []:
+            lv = str(c.get("level") or "")
+            col = FAILC if lv == "fail" else (176, 120, 30) if lv == "warn" else OKC
+            msg = f"{c.get('id', '')} {lv} {c.get('summary') or c.get('cause') or ''}".strip()
+            d.text((x, y), fit_text(d, msg, f_x, inner), fill=col, font=f_x)
+            y += 15 if compact else 18
+        edge = info.get("edge") or {}
+        if edge:
+            flagged = ", ".join(str(v) for v in (edge.get("flagged") or [])) or "none"
+            d.text((x, y), fit_text(d, f"MAX EDGE {edge.get('max_px', '?')}px · "
+                                         f"run {edge.get('max_run', '?')} · flagged {flagged}",
+                                    f_x, inner), fill=SUB, font=f_x)
+            y += 16
+        y += 4
+        d.line([x, y, x + inner, y], fill=INFO_LINE)
     y += 10
     a = info.get("anchors") or {}
-    d.text((x, y), "ANCHOR / 等比", fill=INFO_TITLE, font=f_cap)
-    y += 22
-    c4 = a.get("c4") or {}
-    c4s = " / ".join(f"{k} {c4[k]}" for k in VIEW_PAIRS if k in c4) or "?"
-    c1 = a.get("c1") or {}
-    c3 = a.get("c3") or {}
-    c6 = a.get("c6") or {}
-    head = c3.get("head_frac")
-    heads = f"{float(head) * 100:.0f}%" if isinstance(head, (int, float)) else "?"
-    lines = [
-        f"top {a.get('top', '?')} / bottom {a.get('bottom', '?')} · height {a.get('height', '?')} px",
-        f"canvas {a.get('canvas', '?')}² · C1 tol {c1.get('tol', '?')} px",
-        f"C1 dtop {c1.get('dtop', '?')} / dbot {c1.get('dbot', '?')}",
-        (f"C3 body {c3.get('iou')} / full {c3.get('iou_full')}"
-         f" · head-crop {heads}") if c3.get('iou') is not None
-        else "C3 n/a（需要 left+right）",
-        f"C4 comps {c4s}",
-        f"C6 ΔE max {c6.get('deltae_max', '?')}"
-        f" / mean {c6.get('mean_color_deltae_max', '?')}",
-    ]
-    if compact:
+    if a:
+        d.text((x, y), "ANCHOR / 等比", fill=INFO_TITLE, font=f_cap)
+        y += 22
+        c4 = a.get("c4") or {}
+        c4s = " / ".join(f"{k} {c4[k]}" for k in VIEW_PAIRS if k in c4) or "?"
+        c1 = a.get("c1") or {}
+        c3 = a.get("c3") or {}
+        c6 = a.get("c6") or {}
+        head = c3.get("head_frac")
+        heads = f"{float(head) * 100:.0f}%" if isinstance(head, (int, float)) else "?"
         lines = [
-            lines[0],
-            f"{lines[1]} · C1 dtop {c1.get('dtop', '?')} / dbot {c1.get('dbot', '?')}",
-            lines[3], lines[4], lines[5],
+            f"top {a.get('top', '?')} / bottom {a.get('bottom', '?')} · height {a.get('height', '?')} px",
+            f"canvas {a.get('canvas', '?')}² · C1 tol {c1.get('tol', '?')} px",
+            f"C1 dtop {c1.get('dtop', '?')} / dbot {c1.get('dbot', '?')}",
+            (f"C3 body {c3.get('iou')} / full {c3.get('iou_full')}"
+             f" · head-crop {heads}") if c3.get('iou') is not None
+            else "C3 n/a（需要 left+right）",
+            f"C4 comps {c4s}",
+            f"C6 ΔE max {c6.get('deltae_max', '?')}"
+            f" / mean {c6.get('mean_color_deltae_max', '?')}",
         ]
-    for line in lines:
-        d.text((x, y), fit_text(d, line, f_x, inner), fill=SUB, font=f_x)
-        y += 15 if compact else 18
-    y += 4
-    d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
+        if compact:
+            lines = [
+                lines[0],
+                f"{lines[1]} · C1 dtop {c1.get('dtop', '?')} / dbot {c1.get('dbot', '?')}",
+                lines[3], lines[4], lines[5],
+            ]
+        for line in lines:
+            d.text((x, y), fit_text(d, line, f_x, inner), fill=SUB, font=f_x)
+            y += 15 if compact else 18
+        y += 4
+        d.text((x, y), "GUIDE 线 = 顶/底 + 25/50/75% + 中轴；曲线 = 每行前景宽度", fill=SUB, font=f_x)
     page_members = page.get("members") or [] if show_page else []
     if page_members:
         y += 18
@@ -451,14 +508,21 @@ def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
             for j, v in enumerate(cols):
                 x, y = pos[i * len(cols) + j]
                 src = (r.get("tiles") or {}).get(v)
+                blank_ok = bool(r.get("allow_blank"))
                 if src and os.path.exists(src):
                     im.paste(Image.open(src).convert("RGB").resize((tile_w, tile_h), Image.LANCZOS), (x, y))
+                    d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
+                elif blank_ok:
+                    # 版式空位（如 5 视图的 3+2 末格）：留白，不当缺证
+                    d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=CAP_BG)
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
                 else:
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], fill=MISS)
                     d.text((x + 10, y + tile_h // 2 - 8), "MISSING %s" % v, fill=FG, font=f_s)
                     d.rectangle([x, y, x + tile_w - 1, y + tile_h - 1], outline=(222, 223, 228))
                     missing.append((r.get("state"), v))
+                if blank_ok and not (src and os.path.exists(src)):
+                    continue        # 版式空位：不画视图名/状态，免得读成一张失败的 C2
                 if top_labels:
                     name, status = tile_top_label(r, v)
                     d.rectangle([x, y - tile_label_h, x + tile_w - 1, y - 1],

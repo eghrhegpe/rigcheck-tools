@@ -36,9 +36,11 @@ def parse_args():
         elif k == "--rotate":
             a["rotate"] = argv[i + 1] not in ("0", "false", "False"); i += 2
         else:
-            raise SystemExit("unknown arg: %s" % k)
+            print("unknown arg: %s" % k, file=sys.stderr)
+            raise SystemExit(2)
     if not a["dir"] or not a["outdir"]:
-        raise SystemExit("need --dir and --outdir")
+        print("need --dir and --outdir", file=sys.stderr)
+        raise SystemExit(2)
     return a
 
 

@@ -571,7 +571,10 @@ def import_model(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     path = _os.path.abspath(path)
     ext = _os.path.splitext(path)[1].lower()
-    if ext in (".glb", ".gltf"):
+    if ext == ".blend":
+        # 人工作者/上游参照件多为 .blend（mmd_tools 导入），open_mainfile 自带清场景
+        bpy.ops.wm.open_mainfile(filepath=path)
+    elif ext in (".glb", ".gltf"):
         bpy.ops.import_scene.gltf(filepath=path)
     elif ext == ".obj":
         bpy.ops.wm.obj_import(filepath=path)

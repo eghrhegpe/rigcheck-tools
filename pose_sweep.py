@@ -204,6 +204,32 @@ def _pose2(arm, bone, ax_deg, az_deg):
     return True
 
 
+def _pose2_xyz(arm, bone, ax_deg, ay_deg, az_deg):
+    """同 _pose2，但允许三轴（沿用 _pose2 的底姿与约束静音口径）。"""
+    _clear(arm)
+    for b, q in BASE.items():
+        ob = arm.pose.bones.get(b)
+        if ob is not None:
+            pose_util.mute(ob)
+            ob.rotation_mode = "QUATERNION"
+            ob.rotation_quaternion = q
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return False
+    pose_util.mute(pb)
+    base = BASE.get(bone)
+    if base is None:
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (math.radians(ax_deg), math.radians(ay_deg), math.radians(az_deg))
+    else:
+        pb.rotation_mode = "QUATERNION"
+        qd = mathutils.Euler((math.radians(ax_deg), math.radians(ay_deg),
+                              math.radians(az_deg)), "XYZ").to_quaternion()
+        pb.rotation_quaternion = base @ qd
+    _flush()
+    return True
+
+
 def _edges(meshes):
     out = {}
     for o in meshes:
@@ -295,6 +321,7 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                                  "abs_p999_mm": round(float(np.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
                                  "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
                                  "spikes": sp,
+                                 "n": int(len(r)),
                                  "spike_rate": round(float(sp) / max(len(r), 1), 5),
                                  "at": [round(float(v), 3) for v in mid]})
     _clear(arm)
@@ -371,6 +398,7 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                                  "abs_p999_mm": round(u.get("abs_p999_mm", 0.0), 2),
                                  "abs_max_mm": round(u.get("abs_max_mm", 0.0), 2),
                                  "spikes": u["spikes"],
+                                 "n": int(u.get("n", 0)),
                                  "spike_rate": round(u["spike_rate"], 5),
                                  "at": [round(float(v), 3) for v in mid]})
     _clear(arm)

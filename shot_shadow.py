@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 from PIL import Image
+from rigcheck_util import ensure_utf8_stdio
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -151,4 +152,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     sys.exit(main())

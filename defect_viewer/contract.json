@@ -212,7 +212,9 @@
     "vw-pane-tools": "工具页 pane 容器",
     "vw-tools-body": "工具页渲染根节点（/api/tools 行 → KPI/筛选/表）",
     "vw-src-warn": "台账数据源页的读数归属警告容器",
-    "vw-vmode-edge": "变体 3D 诊断模式单选：缺陷边"
+    "vw-vmode-edge": "变体 3D 诊断模式单选：缺陷边",
+    "vw-layer-twoside": "白模 3D 图层：双面法线打光开关（薄片背面不按翻转法线发黑）",
+    "vw-variant-res": "变体页分辨率封顶提示条（tris≥57k / 边长中位≥8.5mm）"
   },
   "dynamic": {
     "vw-anim-card": "动作卡（配 data-file）",

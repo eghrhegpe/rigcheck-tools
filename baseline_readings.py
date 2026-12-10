@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import view_selfcheck as V  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio
 
 
 def row(shots: Path) -> dict:
@@ -52,4 +53,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     sys.exit(main())

@@ -4,7 +4,7 @@
   1) blender -b --python pmx_roundtrip.py -- --pmx <p> --blend <b> --out <g> --scale 0.08
      （不带 --factory-startup：mmd_tools 是扩展，会被一起卸掉，docs/001 实测坑）
   2) blender -b --factory-startup --python glb_probe.py -- --glb <g> --out <r.json> --poses --deg 45
-     （口径对齐 docs/1099 deepseek_baseline：单骨 ±45°×6 全骨 + named 复合姿态，rev3）
+     （口径对齐 docs/2026-12-07-deepseek_skin_baseline：单骨 ±45°×6 全骨 + named 复合姿态，rev3）
 
 断点续跑：探针 JSON 已存在且能解析 → 跳过该件。失败记 manifest 不中断。
 中间件（blend/glb）落 _rigcheck/_tmp_pmx_band/（两仓都忽略）；读数落 reports/pmx_baseline_band/。

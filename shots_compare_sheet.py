@@ -10,8 +10,11 @@
 判词一律取自 shots_compare 落盘的 metrics.json（同一把尺子），不在排版层重算，
 避免「图上一套数字、台账另一套」。
 """
-import argparse, json, os
+import argparse, json, os, sys
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import shot_meta as SMETA  # noqa: E402
 
 FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
@@ -21,12 +24,40 @@ FONTS = [
 ]
 
 
+def header_lines(rep: dict, tag: str, dirpath: str) -> tuple[str, str]:
+    """抬头与图例的纯计算（不画图，便于单测锁语义）。
+
+    语义坑（2026-12-09 实测纠正）：metrics 里 `red` 是**超线边数**，`red_mm` 才是
+    **红线阈值**（默认 2×gate）；把两者混用会让图例写「红线 >0mm」。"""
+    now = rep.get("now") or {}
+    mx = now.get("max_mm")
+    red_n = now.get("red")
+    org_n = now.get("orange")
+    red_mm = now.get("red_mm")
+    gate = rep.get("gate_mm", now.get("gate_mm", 9))
+    asset = (rep.get("asset")
+             or os.path.splitext(os.path.basename(str(rep.get("blend") or "")))[0]
+             or os.path.basename(os.path.dirname(dirpath.rstrip(os.sep))) or tag)
+    meta = SMETA.meta_line(
+        asset=asset,
+        verdict=str(rep.get("verdict") or now.get("verdict") or ""),
+        key="%s · max %smm · red %s / 橙 %s · gate %smm" % (
+            tag, ("%.1f" % mx) if isinstance(mx, (int, float)) else "?",
+            red_n if red_n is not None else "?", org_n if org_n is not None else "?",
+            gate),
+        sha=rep.get("source_sha8") or "", tool="shots_compare_sheet", rev="1")
+    g = int(gate)
+    r = int(red_mm) if isinstance(red_mm, (int, float)) else 2 * g
+    leg = "红线 = 单边拉伸 >%dmm（2×gate）　橙 = %d–%dmm　gate=%dmm" % (r, g, r, g)
+    return meta, leg
+
+
 def load_font(size):
     for f in FONTS:
         if os.path.exists(f):
             try:
                 return ImageFont.truetype(f, size)
-            except Exception:
+            except (OSError, ValueError):
                 continue
     return ImageFont.load_default()
 
@@ -75,20 +106,24 @@ def main():
             lines.append(cur)
         return lines or [txt]
 
-    sheet = Image.new("RGB", (a.cols * W + pad * (a.cols + 1), W + bar + pad * 2 + 44), (18, 20, 26))
+    _cols = max(1, min(a.cols, len(states)))   # 状态不足三态时不留黑格
+    sheet = Image.new("RGB", (_cols * W + pad * (_cols + 1), W + bar + pad * 2 + 44 + 34), (18, 20, 26))
     dr = ImageDraw.Draw(sheet)
     f1, f2 = load_font(24), load_font(21)
+    f0 = load_font(16)
+    # 抬头一行：哪件/哪个动作、判词、gate、工具版本、时间——图离开会话也能对回台账
+    _meta, _leg = header_lines(rep, a.tag, a.dir)
+    dr.text((pad, 8), _meta, fill=(196, 202, 212), font=f0)
+    top = 34
     for i, s in enumerate(states):
         im = Image.open(os.path.join(a.dir, "%s_%s_%s.png" % (a.tag, s, a.view))).convert("RGB").resize((W, W))
         x = pad + i * (W + pad)
-        sheet.paste(im, (x, pad))
+        sheet.paste(im, (x, pad + top))
         cap = label[s] if s == "rest" else caps.get(s, label[s])
         for li, line in enumerate(wrap(cap, W - 8)):
-            dr.text((x, pad + W + 8 + li * 32), line, fill=(238, 238, 242), font=f1)
-    leg = "红线 = 单边拉伸 >%dmm（2×gate）　橙 = %d–%dmm　gate=%dmm" % (
-        int(rep.get("now", {}).get("red_mm", 18)), int(rep.get("gate_mm", 9)),
-        int(rep.get("gate_mm", 9) * 2), int(rep.get("gate_mm", 9)))
-    dr.text((pad, W + bar + pad + 10), leg, fill=(180, 186, 196), font=f2)
+            dr.text((x, pad + top + W + 8 + li * 32), line, fill=(238, 238, 242), font=f1)
+    leg = _leg
+    dr.text((pad, W + bar + pad + 10 + top), leg, fill=(180, 186, 196), font=f2)
     out = a.out or os.path.join(a.dir, a.tag + "_sheet.png")
     sheet.save(out)
     print("SHEET %s %dx%d states=%s" % (out, sheet.width, sheet.height, ",".join(states)))

@@ -9,7 +9,7 @@
 
 三条硬要求（照 --s3gate auto / --defects auto 同款）：
 1. **不拦交付**：渲染失败只落 `error.log` + 打印，返回 ok=False，退出码仍由闸门决定；
-2. **不吃生产台账**：`shot.py` 的 record_hit 会往 `reports/shot_spec_hits.jsonl` 追行，
+2. **不吃生产台账**：`shot.py` 的 record_hit 会往生产台账追行，
    这里用 `RIGCHECK_SPEC_HITS` 指向临时文件，渲完即弃——2026-12-09 已经踩过
    「未隔离账本多出一条指向已删目录的 bare 行」；
 3. **可审计**：产物目录、contact 的 sha256、源 glb 的 sha256、epoch 全写进
@@ -81,7 +81,7 @@ def render(glb: Path, outdir: Path, size: int = 512, front_axis: str = "",
         row["error"] = f"找不到 {glb}"
         return _persist(row, outdir)
     row["source_sha256"] = _sha(glb)
-    # 临时账本：渲完即弃，生产 shot_spec_hits.jsonl 一行都不加
+    # 临时账本：渲完即弃，生产台账一行都不加（文件名故意不带台账名，A1 唯一入口不吃旁路）
     with tempfile.NamedTemporaryFile(prefix="deliver_shots_hits_", suffix=".jsonl",
                                      delete=False) as tf:
         ledger = tf.name

@@ -68,6 +68,116 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
         pass
 
 
+SKILL_ENTRY_PATHS = (".agents/skills/", "AGENTS.md")
+
+
+def _entry_neg_re():
+    """禁令句正则的唯一口径：直接用 entry_check.NEG_RE（别在钩子里另抄一份）。"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import entry_check
+    return entry_check.NEG_RE
+
+
+def _added_lines(repo: str, path: str) -> list:
+    """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。"""
+    r = subprocess.run(["git", "-C", repo, "diff", "--cached", "-U0", "--no-color", "--", path],
+                       capture_output=True, text=True)
+    out, lineno = [], None
+    for ln in (r.stdout or "").splitlines():
+        if ln.startswith("@@"):
+            try:
+                lineno = int(ln.split("+", 1)[1].split(",")[0].split(" ")[0])
+            except (IndexError, ValueError):
+                lineno = None
+            continue
+        if ln.startswith("+++") or not ln.startswith("+"):
+            continue
+        out.append((lineno, ln[1:]))
+        if lineno is not None:
+            lineno += 1
+    return out
+
+
+def skills_entry_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """staged 的 skill / AGENTS 新增行是否引入禁令句（E10/E12 的「只判本次」版，D7-7a）。
+
+    为什么不跑全量 `entry_check`（8.4s）：E12 是**全仓累计数**，今天存量 63 句，
+    接成全量闸等于「任何人改任何 skill 都被拦，直到别人把存量清零」——那不是闸，
+    是逼所有人 SKIP_PRECOMMIT。判据改成「本次 staged 新增行里的禁令句」：
+    存量不拦（那是既有债，由 19:30 报文记账）、新增必拦（这是本次能改的）。
+    正则只认 `entry_check.NEG_RE` 一处口径，别在钩子里另抄。
+    """
+    if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
+        return False, ""
+    hits = []
+    neg = None
+    for p in cached:
+        if not (p.startswith(SKILL_ENTRY_PATHS[0]) or p == SKILL_ENTRY_PATHS[1]):
+            continue
+        if not p.endswith((".md", ".markdown")):
+            continue
+        if neg is None:
+            neg = _entry_neg_re()
+        for lineno, text in _added_lines(repo, p):
+            if neg.search(text):
+                hits.append(f"{p}:{lineno if lineno else '?'}  {text.strip()[:110]}")
+    if not hits:
+        return False, ""
+    return True, ("本次 staged 在 skill/AGENTS 里新增了 %d 句禁令（E10/E12 判据，存量不在本闸拦）：\n"
+                  % len(hits)) + "\n".join("  + " + h for h in hits[:8])
+
+
+DOC_LINT_PATHS = ("docs/", "AGENTS.md")
+
+
+def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """本次 staged 的 docs/AGENTS md 是否带坏引用（D7-7b，约 0.7s）。
+
+    只跑文件局部判据（docs_lint.py --staged）：头部四行、引用存在性、裸编号歧义、
+    死证据指针、新增文档未进 INDEX。全局项（编号唯一/INDEX 双向收录/README 表格/
+    auto 生成块）不进本闸——它们大多由并行会话与 `table --write` 共同决定，
+    拿它们拦单人提交就是误伤（7a 的 E12 全量闸同一个坑）。
+    """
+    if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
+        return False, ""
+    hit = [p for p in cached
+           if (p.startswith(DOC_LINT_PATHS[0]) or p == DOC_LINT_PATHS[1])
+           and p.endswith((".md", ".markdown"))]
+    if not hit:
+        return False, ""
+    lint = os.path.join(repo, "_rigcheck", "docs_lint.py")
+    if not os.path.exists(lint):
+        return False, ""
+    r = subprocess.run([sys.executable, lint, repo, "--staged"],
+                       cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
+def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """本次 staged 有**根级**脚本改动时跑 `toollint --fast`（D7-7c，实测约 2.9s）。
+
+    只在工具仓形态生效（`<repo>/toollint.py` 存在）：主仓里 `_rigcheck` 被 ignore，
+    工具改动不会进主仓 index；主仓钩子走的是 `$root/_rigcheck/precommit_paths.py`，
+    此时 `<repo>/toollint.py` 不存在 → 本闸自动跳过（别把它当「装了没跑」）。
+    `--fast` 自己只判本次 staged：(新件未收编 / stdio 兜底 / 退出码 / test 退出码 /
+    死兜底 / 多边形扇 / 原子临时名 / 静默吞异常 / 写死资产名 / 横幅可见)，且行级判据
+    只认本次新增行——改老文件一行不会被那文件的历史违规连坐。
+    """
+    if os.environ.get("PRECOMMIT_GATE", "fast") == "off":
+        return False, ""
+    tool = os.path.join(repo, "toollint.py")
+    if not os.path.exists(tool):
+        return False, ""
+    if not any(p.endswith(".py") and "/" not in p and p != "__init__.py" for p in cached):
+        return False, ""
+    r = subprocess.run([sys.executable, tool, "--fast"], cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
 def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     """生成块（016 工具索引 / INDEX 全量表）提交前是否过期。
 
@@ -111,7 +221,34 @@ def _note_once(repo: str, text: str) -> None:
 
 
 def main(repo: str = ".") -> int:
-    stale, msg = docs_block_stale(repo, staged_paths(repo))
+    cached = staged_paths(repo)
+    blocked, msg = skills_entry_gate(repo, cached)
+    if blocked:
+        print("[precommit] skill / AGENTS 本次新增了禁令句（E10/E12，存量不拦）：")
+        print(msg.strip()[-900:])
+        print("修：改成「应/须」正述；急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "entry_drift", cached)
+    refbad, msg = docs_lint_gate(repo, cached)
+    if refbad:
+        print("[precommit] 本次 staged 的 docs/AGENTS 有坏引用（局部判据，存量不拦）：")
+        print(msg.strip()[-700:])
+        print("修：按上面每条改正文/改指针（新文档还要跑 table --write 收录）；"
+              "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "doc_refs", cached)
+    llbad, msg = toollint_gate(repo, cached)
+    if llbad:
+        print("[precommit] 本次 staged 的根级脚本有新件卫生问题（toollint --fast，存量不连坐）：")
+        print(msg.strip()[-800:])
+        print("修：按上面每条改；未收编的进 rigcheck_tools.TOOLS 或挂 run.py/被引用。"
+              "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：PRECOMMIT_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "toollint_fast", cached)
+    stale, msg = docs_block_stale(repo, cached)
     if stale:
         print("[precommit] 生成块过期（工具/索引变了但没刷表）：")
         print(msg.strip()[-600:])

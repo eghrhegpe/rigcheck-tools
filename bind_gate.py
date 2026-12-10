@@ -3,6 +3,7 @@
 
     blender -b asset.blend -P bind_gate.py -- [--json g.json] [--max-share 0.40]
         [--min-cov 0.99] [--min-move-mm 2.0] [--probe-bones ...] [--quiet]
+        [--engine 1] [--chain-mode warn|fail|off]
 
 为什么要有：2026-12-07 一天里连撞三次「工具跑通了、判词 OK、其实是死的」——
   1. 整模 bone heat 全 0 权重 → `bind_audit` 只报 stretch 0.0x（皮肤不动就 0 倍拉伸），静默；
@@ -26,6 +27,18 @@
   G8 clip_motion 真实 clip 逐件参与度（2026-12-07 加）：每件位移 vs 它主导骨末端弧长，
                 一件跟不上就 FAIL；全部骨都没动就 SKIP（NO_MOTION，别静默通过）。
 
+  G9 skeleton_chain 骨架摊派（2026-12-09 加，ADR §二十.65）：带权重的骨若挂在非带权重骨
+                （ORG/MCH 控制骨）下，引擎转 DEF 脊柱链时这根骨**不会跟着走**——koharu 的
+                肩缝 65–81mm 就是这么来的，权重怎么调都补不上。默认 `--chain-mode warn`
+                （存量 Rigify 件普遍如此，翻判词要有意为之）；`--chain-mode fail` 用于出口。
+
+  G10 finger_count 数手指（2026-12-10 加，ADR §二十.65）：手部测地指尖 + 18mm 去重，
+                每侧指管数 ≠ --finger-expect（默认 5）就报——白模阶段连蹼/多指肉眼数不清，
+                同类缺陷等到贴图或特写才发现。默认 `--finger-mode warn`，出口用 fail/off。
+
+`--engine 1`：先把当前件导出 glb 再重导入，所有闸改在**无约束骨链**上跑（与
+`chain_gate` / `SKCHK --glb 1` 同源）；顶点被按 UV/法线拆分，件内绝对数不可与 blend 直接比。
+
 G1/G2/G3/G6/G8 FAIL → 退出码 1（上游 `bind_flow` 直接落 FAIL 判词）；G4/G5 只 WARN。
 
 为什么加 G6（2026-12-06）：体素权重 A/B 的三个变体 G2 全部 100%、G3/G4 全 OK，
@@ -44,6 +57,11 @@ except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 import numpy as np
 
+try:
+    import mathutils
+except ModuleNotFoundError:      # 纯判据单测（系统 python）
+    mathutils = None
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
@@ -54,6 +72,27 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
                   "DEF-thigh.L", "DEF-thigh.R",
                   "DEF-shin.L", "DEF-shin.R",
                   "DEF-spine.006")
+
+# G6 探针预设（ADR §二十.65 十三）：G6 历史默认只扫两根上臂骨，腿/腰的格子从来没进过
+# 判词——茉子那套手绑 rig 腰 5.27×/42mm 仍被判 OK 就是这么来的。预设不改变默认值
+# （历史判词可复现），要覆盖腿/腰时显式 `--deform-bones core|wide`。
+PROBE_PRESETS = {
+    "arm": ("DEF-upper_arm.L", "DEF-upper_arm.R"),                 # 历史默认（2 骨）
+    "core": ("DEF-upper_arm.L", "DEF-upper_arm.R",
+             "DEF-thigh.L", "DEF-thigh.R", "DEF-spine.005"),       # 臂 + 髋 + 腰（5 骨）
+    "wide": DEFAULT_PROBES + ("DEF-spine.005",),                   # 四肢 + 腰（10 骨）
+}
+
+
+def expand_probes(spec):
+    """探针规格 → 骨名表（纯函数）：`core`/`arm`/`wide` 走预设，其余按逗号表原样。
+
+    预设只展开，不校验骨是否存在；缺失骨由 sweep 那边报缺骨行，闸门不至于默默少扫。
+    """
+    key = str(spec).strip()
+    if key in PROBE_PRESETS:
+        return list(PROBE_PRESETS[key])
+    return [b.strip() for b in key.split(",") if b.strip()]
 
 
 # ── 纯判据（无 bpy，单测钉住） ───────────────────────────────────────────────
@@ -93,6 +132,93 @@ def fail_codes(pairs):
     芦花的 coat 被刚性挂到头骨、G6 打印 `FAIL SKIN+CLOTH`，最终判词却是 `OK`。
     """
     return [g for g, v in pairs if str(v).startswith("FAIL")]
+
+
+def abs_floor_verdict(verdict, worst, floor_mm, classes=("skin", "hair", "cloth")):
+    """G6 的绝对下限（纯函数）：只有「比例超线」但该格绝对拉伸 < floor_mm 时降为 WARN。
+
+    为什么要（ADR §二十.65 十一）：p99.9 不看绝对值，21 条 2.1–2.6mm 的短边就能把 skin
+    拉到 2.4×，绝对只 +5mm；这种账和「11.5mm 的腋窝折痕」混在同一个 FAIL 里，
+    验收时没法区分。判词里的类名（"FAIL SKIN+CLOTH"）与 worst 一一对应。
+    """
+    v = str(verdict)
+    if not v.startswith("FAIL") or floor_mm <= 0:
+        return v
+    parts = v.split()
+    if len(parts) < 2:
+        return v
+    bad = [c for c in parts[1].split("+") if c.lower() in classes]
+    if not bad:
+        return v
+    for c in bad:
+        w = (worst or {}).get(c.lower())
+        if w is None or float(w.get("abs_p999_mm", 1e9)) >= floor_mm:
+            return v
+    return "WARN " + parts[1]
+
+
+def chain_verdict(n_bad, mode="warn"):
+    """G9 判词（纯函数）：0 断链 OK；有断链按 --chain-mode 给 WARN/FAIL；off 记 SKIP。
+
+    默认 warn 是为了不翻存量件的判词——Rigify 件的 DEF 骨普遍挂在 ORG 下，
+    这条要被当成硬门槛得显式 `--chain-mode fail`（出口/新件用）。
+    """
+    mode = str(mode or "warn").lower()
+    if mode == "off":
+        return "SKIP"
+    if not n_bad:
+        return "OK"
+    return "FAIL" if mode == "fail" else "WARN"
+
+
+def finger_gate_verdict(rows, expect=5, mode="warn", web_max=0.85):
+    """G10 判词（纯函数）：每侧指管数 vs 期望；无手件 SKIP；异常见 WARN/FAIL。
+
+    rows: [{"side": "L", "digits": 6}, ...]。默认 warn 与 G9 同口径——存量件别被翻判词，
+    出口/新件显式 `--finger-mode fail`。
+    """
+    mode = str(mode or "warn").lower()
+    if mode == "off" or not rows:
+        return "SKIP"
+    bad = [r for r in rows if int(r.get("digits", 0)) != int(expect)]
+    # 反向判据（ADR 十九补八）：把指头「做少」的处置必须同时不让几何变脏，否则等于骗闸门。
+    # rows[].geo 由 `--finger-geo-ref <基线 blend>` 算出（hand_geo_guard.compare）。
+    geo_bad = [r for r in rows if (r.get("geo") or {}).get("verdict") == "FAIL"]
+    # 多报太多（> expect+3）说明不是「多指」，是蹼口凸起/低模噪声被数成指管
+    # （koharu_dessert 实测 L10 / R14，截图里手就是一片薄刃）——这种读数记「低置信」，
+    # 不再假装它是精确计数。
+    wild = [r for r in rows if int(r.get("digits", 0)) > int(expect) + 3]
+    # 连蹼单列一条：指管数可以对（5 根都在），但指缝没通到底——koharu R 侧就是这样
+    # （5 处指管、最近一对指尖 29mm 只绕出 40.6mm 表面距离，蹼比 0.71）。
+    web_bad = [r for r in rows
+               if float((r.get("web") or {}).get("max_ratio", 0.0)) > float(web_max)]
+    if not bad and not web_bad and not geo_bad:
+        return "OK %d" % int(expect)
+    bits = []
+    if wild:
+        bits.append("低置信 " + "，".join("%s=%d（疑似蹼口/噪声）"
+                                          % (r.get("side"), int(r.get("digits", 0)))
+                                          for r in wild))
+    if bad:
+        bits.append("指管 " + "，".join("%s=%d" % (r.get("side"), int(r.get("digits", 0)))
+                                       for r in bad) + "（期望 %d）" % int(expect))
+    if geo_bad:
+        def _gnum(r, path, default):
+            g = r.get("geo") or {}
+            for k in path:
+                g = (g or {}).get(k)
+                if g is None:
+                    return default
+            return g
+        bits.append("改件脏 " + "，".join(
+            "%s p95=%.2f×/自交%d" % (r.get("side"), float(_gnum(r, ("edge", "p95"), 1.0)),
+                                     int(_gnum(r, ("self_intersect",), 0)))
+            for r in geo_bad))
+    if web_bad:
+        bits.append("连蹼 " + "，".join("%s=%.2f>%.2f" % (r.get("side"),
+                                                          float((r.get("web") or {}).get("max_ratio", 0.0)),
+                                                          float(web_max)) for r in web_bad))
+    return ("FAIL" if mode == "fail" else "WARN") + " " + "；".join(bits)
 
 
 def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
@@ -365,6 +491,46 @@ def apply_hair_arm_exempt(rows, w_arm, thresh=0.5):
     return rows, n_ex
 
 
+def _g6_closeup(arm, row, out_png, scale=0.14):
+    """在最坏边位置拍一张 140mm 特写（Workbench + cavity），返回路径或空串。"""
+    part, bone, x, z = row.get("part"), row.get("bone"), float(row.get("x", 0)), float(row.get("z", 0))
+    at = row.get("at")
+    if not (part and bone and at):
+        return ""
+    import pose_sweep as ps
+    sc = bpy.context.scene
+    _eng = sc.render.engine
+    try:
+        ps._pose2(arm, bone, x, z)
+        for ob in bpy.data.objects:
+            if ob.type == "MESH" and ob.name.startswith("WGT-"):
+                ob.hide_render = True
+        sc.render.engine = "BLENDER_WORKBENCH"
+        sh = sc.display.shading
+        sh.light = "STUDIO"; sh.color_type = "SINGLE"
+        sh.single_color = (0.82, 0.70, 0.66)
+        sh.show_cavity = True; sh.cavity_type = "BOTH"
+        sc.render.resolution_x = sc.render.resolution_y = 900
+        cam_d = bpy.data.cameras.new("g6cam"); cam_d.type = "ORTHO"; cam_d.ortho_scale = scale
+        cam = bpy.data.objects.new("g6cam", cam_d); sc.collection.objects.link(cam)
+        ctr = mathutils.Vector(at)
+        cam.location = ctr + mathutils.Vector((0, -1, 0.10))
+        cam.rotation_mode = "QUATERNION"
+        cam.rotation_quaternion = (ctr - cam.location).to_track_quat("-Z", "Y")
+        os.makedirs(os.path.dirname(out_png), exist_ok=True)
+        sc.render.filepath = out_png
+        old_cam = sc.camera
+        sc.camera = cam
+        bpy.ops.render.render(write_still=True)
+        sc.camera = old_cam
+        bpy.data.objects.remove(cam, do_unlink=True)
+        print("GATE G6 closeup -> %s（%s @ %s %+.0f°/%+.0f°）" % (out_png, part, bone, x, z))
+        return out_png
+    finally:
+        sc.render.engine = _eng
+        ps._clear(arm)
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     max_share = float(o.get("max-share", 0.40))
@@ -372,12 +538,89 @@ def main(argv=None) -> int:
     min_move = float(o.get("min-move-mm", 2.0))
     max_owner = float(o.get("max-owner", 0.30))
     probe_deg = float(o.get("probe-deg", 20.0))
+    chain_mode = str(o.get("chain-mode", "warn")).lower()
+    g6_abs = float(o.get("g6-abs-mm", 8.0))
     probes = [b.strip() for b in str(o.get("probe-bones", "")).split(",") if b.strip()] \
         or list(DEFAULT_PROBES)
     # 资产级「本来就没有这个部位」的探针（如半身像无手臂）：显式登记，G3 记 SKIP 不判死，
     # 但 JSON 里留 expected_empty，避免下次换个资产又当死骨（ADR §二十.29）。
     probe_empty = {b.strip() for b in str(o.get("probe-empty", "")).split(",") if b.strip()}
     quiet = "quiet" in o
+    engine = str(o.get("engine", "")).lower() not in ("", "0", "false")
+
+    # G10 手指计数（2026-12-10 加）：白模阶段最容易漏的一类——多指/连蹼。只认手部顶点
+    # （hand/finger/thumb 组）+ 测地指尖，不看视角。**必须在 engine 复导之前算**：glb 会把
+    # 网格按 UV/法线拆成三点小岛（koharu 实测 arm_L 拆成 1192 个分量、指管数成 17），
+    # 拓扑口径只能是 blend 原网格；没有 hand 骨的件 SKIP。
+    finger_mode = str(o.get("finger-mode", "warn"))
+    finger_rows = []
+    if finger_mode.lower() != "off":
+        try:
+            import finger_count as fc
+        except Exception as e:
+            fc = None
+            print("GATE G10 finger SKIP（finger_count 不可用：%s）" % e)
+        if fc is not None:
+            expect = int(o.get("finger-expect", 5))
+            _arm = next((x for x in bpy.data.objects
+                         if x.type == "ARMATURE" and "DEF-hand.L" in x.data.bones), None)
+            for side in ("L", "R"):
+                bn = "DEF-hand." + side
+                if _arm is None or bn not in _arm.data.bones:
+                    continue
+                part = str(o.get("finger-part-" + side.lower(), "arm_" + side))
+                if part not in bpy.data.objects:
+                    continue
+                try:
+                    r = fc.count_side(side, part, bn, float(o.get("finger-merge", 0.018)), expect)
+                except Exception as e:
+                    print("GATE G10 finger %s SKIP（%s）" % (side, e))
+                    continue
+                finger_rows.append(r)
+    # --finger-geo-ref <基线 blend>：反向判据。把指头做少的处置必须同时保持几何卫生
+    # （触边边长比 p95 ≤ 1.30、自交 0），否则判 G10「改件脏」。基线须同拓扑。
+    geo_ref = str(o.get("finger-geo-ref", "") or "")
+    if geo_ref and finger_rows:
+        try:
+            import hand_geo_guard as hgg
+            import numpy as _np
+            for r in finger_rows:
+                part = str(r.get("part") or "")
+                m = bpy.data.objects.get(part)
+                if m is None:
+                    continue
+                P1 = _np.array([v.co[:] for v in m.data.vertices], dtype=float)
+                E = _np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
+                with bpy.data.libraries.load(geo_ref, link=False) as (src, dst):
+                    dst.objects = [n for n in src.objects if n == part]
+                ref = dst.objects[0] if dst.objects else None
+                if ref is None:
+                    print("GATE G10 geo SKIP %s（基线里没有 %s）" % (r.get("side"), part))
+                    continue
+                P0 = _np.array([v.co[:] for v in ref.data.vertices], dtype=float)
+                if P0.shape != P1.shape:
+                    r["geo"] = {"verdict": "SKIP", "why": "拓扑已变（%d→%d 顶点）"
+                                % (len(P0), len(P1))}
+                    continue
+                r["geo"] = hgg.compare(P0, P1, E, tol=float(o.get("finger-geo-tol", 2.0)) / 1000.0)
+        except Exception as e:
+            print("GATE G10 geo SKIP（%s）" % e)
+    g10 = finger_gate_verdict(finger_rows, int(o.get("finger-expect", 5)), finger_mode)
+
+
+    # --engine：把当前件导出成 glb 再重导入，后面所有闸都在**无约束骨链**上跑。
+    # 为什么（ADR §二十.65）：blend 里的 DEF 骨被 COPY_TRANSFORMS/Stretch To 钉住，
+    # 直接掰 DEF 得到的是「局部动、链路不动」的读数（G6 skin 2.58× 就是这么来的）；
+    # 引擎看到的是烘进层级后的骨架，和 chain_gate / seam_audit / SKCHK --glb 1 同源。
+    if engine:
+        tmp = "/tmp/bind_gate_engine.glb"
+        bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", export_skins=True,
+                                  export_all_influences=False, export_materials="NONE",
+                                  use_selection=False)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=tmp)
+        print("GATE ENGINE glb 复导（约束烘进层级，B-Bone 折单段）｜顶点会按 UV/法线拆分，"
+              "件内绝对数不可与 blend 口径直接对比")
 
     # 骨架选择：Rigify 件里 Metarig（控制骨、无网格）常排在真骨架前面，
     # 直接取第一根会误报「骨架下没有网格」（芦花 2026-12-07 实测）。
@@ -454,6 +697,35 @@ def main(argv=None) -> int:
           % (g2, 100 * cov, good, total,
              "" if not worst else "｜最差 %s %d/%d 顶点" % worst))
 
+    # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
+    wcnt = {}
+    for m in meshes:
+        gname = {g.index: g.name for g in m.vertex_groups}
+        for v in m.data.vertices:
+            for gr in v.groups:
+                if gr.weight > 0:
+                    nm = gname.get(gr.group)
+                    wcnt[nm] = wcnt.get(nm, 0) + 1
+    bones_all = {b.name for b in arm.data.bones}
+    parent_of = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
+    weighted = {n for n in wcnt if n in bones_all}
+    chain_bad = [[b, parent_of.get(b), wcnt.get(b, 0)] for b in sorted(weighted)
+                 if parent_of.get(b) not in weighted and parent_of.get(b) not in ("root", None)]
+    g9 = chain_verdict(len(chain_bad), chain_mode)
+    print("GATE G9 skeleton_chain %s｜带权重骨 %d｜断链 %d%s%s"
+          % (g9, len(weighted), len(chain_bad),
+             "（mode=%s）" % chain_mode if chain_mode != "warn" else "",
+             "" if not chain_bad else "：" + "，".join(
+                 "%s←%s %d" % (b, p, n) for b, p, n in chain_bad[:6])
+             + (" 等" if len(chain_bad) > 6 else "")))
+
+    print("GATE G10 finger_count %s｜%s%s"
+          % (g10,
+             "，".join("%s %d 指（%d 顶点、候选 %d、蹼 %.2f）"
+                       % (r["side"], r["digits"], r["hand_verts"], r["tip_candidates"],
+                          (r.get("web") or {}).get("max_ratio", 0.0))
+                       for r in finger_rows) or "无手件",
+             "｜blend 拓扑口径（引擎复导会按 UV/法线拆点，指管不可数）"))
     # G2b 件级零权重（2026-12-09 加）：G2 是**整模**口径，一个整件全零权重会被别的件的
     # 好权重平均进 100%（unicorn 的 hair_long_L 7136 顶点就是这么被漏掉的，还是单壳守卫
     # 顺带撞见的）。方向与 fit_probe 的骨→件 `EMPTY(nw=0)` 对称：这里是 件→骨。
@@ -548,7 +820,11 @@ def main(argv=None) -> int:
     # G5 骨长合理性（跨半身废骨）：只 WARN
     zs = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
     height = max(zs) - min(zs) if zs else 0.0
-    g5 = suspect_bones([(b.name, b.length) for b in arm.data.bones if b.use_deform], height)
+    # engine 口径下导入器会把所有骨标成 use_deform（含 IK target / MCH），
+    # 那不是「这块皮会被谁拖走」，只拿真正吃到权重的骨来判（否则 15 根控制骨全是假 WARN）。
+    _g5_bones = [(b.name, b.length) for b in arm.data.bones
+                 if (b.name in weighted if engine else b.use_deform)]
+    g5 = suspect_bones(_g5_bones, height)
     print("GATE G5 bone_extent %s 可疑骨 %d 根%s｜阈值 长>%.2fH（身高 %.0fmm）"
           % ("WARN" if g5 else "OK", len(g5),
              "" if not g5 else "：" + ", ".join("%s %.2fH" % (n, r) for n, r in g5),
@@ -565,7 +841,7 @@ def main(argv=None) -> int:
     # 边集不变时，只有这一档判词不动（ADR §二十.24）。
     union_all = str(o.get("union", "0")).lower() == "all"
     union_class = str(o.get("union-class", "cloth"))
-    g6, worst6, rows6 = "SKIP", {}, []
+    g6, g6_raw, g6_shot, worst6, rows6 = "SKIP", "SKIP", "", {}, []
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
     # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
     # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
@@ -585,10 +861,12 @@ def main(argv=None) -> int:
         return p, z
 
     g6t, worst_t, rows_t = "SKIP", {}, []
+    # --torso-check 0 时下面这块不跑，json 仍要读这四个名（2026-12-09 实测的 UnboundLocal）
+    sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
     if do_deform:
         import pose_sweep as ps
         import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
-        pbones = [b.strip() for b in str(o.get("deform-bones", "DEF-upper_arm.L,DEF-upper_arm.R")).split(",") if b.strip()]
+        pbones = expand_probes(o.get("deform-bones", "arm"))
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
         rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,
@@ -599,6 +877,27 @@ def main(argv=None) -> int:
                 "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
                 "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
         worst6, g6 = ps.verdict(rows6, lim6)
+        g6_raw = g6
+        g6 = abs_floor_verdict(g6, worst6, g6_abs)
+        if g6 != g6_raw:
+            print("GATE G6 abs_floor 降级 %s → %s（绝对 p99.9 < %.1fmm）" % (g6_raw, g6, g6_abs))
+        # 判红自动出特写：坏点位置 rows 里就有（`at`），140mm 视野钉在那一圈，
+        # 不然整身图上 11mm 的折痕根本看不见（ADR §二十.65 十一）。
+        if str(g6_raw).startswith("FAIL"):
+            _cl = [c for c in ("skin", "hair", "cloth")
+                   if worst6.get(c) and str(g6_raw).find(c.upper()) >= 0]
+            _c = _cl[0] if _cl else "skin"
+            _w = worst6.get(_c) or {}
+            if _w.get("at"):
+                try:
+                    _shot = _g6_closeup(arm, _w, os.path.join(
+                        os.path.dirname(os.path.abspath(__file__)), "reports",
+                        "g6_%s_%s_%+.0f.png" % (_w.get("part", "x"), _w.get("bone", "b").replace("DEF-", ""),
+                                                float(_w.get("x", 0)))))
+                    g6_shot = _shot
+                except Exception as e:
+                    print("GATE G6 closeup 失败：%s" % e)
+                    g6_shot = ""
         desc = "，".join("%s p99.9 %.2fx（%s）" % (
             c, worst6[c]["p999"], worst6[c]["part"]) for c in ("skin", "hair", "cloth") if worst6[c])
         print("GATE G6 deform_live %s %d 格 × %d 件｜%s｜阈值 skin≤%.2f hair≤%.2f cloth≤%.2f"
@@ -614,6 +913,8 @@ def main(argv=None) -> int:
     # 也纳入判定；单开跑某资产，别直接改默认（ADR §二十.26）。
     tclasses = {x.strip() for x in str(o.get("torso-classes", "cloth")).split(",") if x.strip()}
     pb_all, arm_b = _part_probes(meshes), []
+    arm_parts, rows_arm = [], []
+    tb, degs = [], []
     if do_deform and do_torso:
         tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
         rows_t = ([r for r in ps.sweep_union(arm, meshes, tb, degs, (0,),
@@ -812,8 +1113,10 @@ def main(argv=None) -> int:
         bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
     fail = fail_codes((("G1", g1), ("G2", g2), ("G2b", g2b), ("G3", g3),
-                       ("G6", g6), ("G7", g7), ("G8", g8)))
-    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK")) if v != "OK"]
+                       ("G6", g6), ("G7", g7), ("G8", g8), ("G9", g9), ("G10", g10)))
+    warns = [w for w, v in (("G4", g4), ("G5", "WARN" if g5 else "OK"),
+                            ("G6", g6), ("G9", g9), ("G10", g10)) if v != "OK"]
+    warns = sorted({w.split()[0] for w in warns})
     # 权重来源（ADR §二十.29）：artist/source 说明「没被 rebuild 换过」，rebuild 说明
     # 「这份读数是重建产物的」，判词旁边必须看得见，避免又把重绑读数当资产属性。
     wsrc = ""
@@ -855,11 +1158,24 @@ def main(argv=None) -> int:
                                        "bone_mm": round(r["bone_mm"], 1), "dom": r.get("dom")}
                                       for r in clip_info.get("big_suspect", [])],
                       "reason": clip_info.get("reason")},
+               "g10": {"verdict": g10, "mode": finger_mode,
+                       "expect": int(o.get("finger-expect", 5)),
+                       "sides": [{"side": r["side"], "digits": r["digits"],
+                                  "hand_verts": r["hand_verts"],
+                                  "tips": r["tip_candidates"],
+                                  "web": r.get("web"),
+                                  "points": [p for _, p in r["points"]]} for r in finger_rows]},
+               "g9": {"verdict": g9, "mode": chain_mode,
+                      "weighted": len(weighted),
+                      "broken": [{"bone": b, "parent": p, "verts": n}
+                                 for b, p, n in chain_bad]},
+               "engine": bool(engine),
                "deform_model": dm,
                "union": ("all" if union_all else bool(union)),
                "union_class": union_class if union_all else None,
                "bbone_multi": len(bb_multi),
-               "g6": {"verdict": g6,
+               "g6": {"verdict": g6, "verdict_raw": g6_raw,
+                      "auto_shot": g6_shot,
                       "worst": {c: (None if not worst6.get(c) else
                                     {"p999": round(worst6[c]["p999"], 3),
                                      "max": round(worst6[c]["ratio"], 3),

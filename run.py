@@ -50,6 +50,7 @@ HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
 ROOT = HERE.parent
 _UNSET = object()  # R8-F5：区分「调用方没传」与「显式传 None」
+_LAST_STATUS_DOC = None  # 同进程内 status 刚现算的 doc；doctor/status_schema 复用它（D8，2026-12-09）
 
 # 每个脚本默认回显哪些行（不写就是全吞，-v 才全打印）。
 # R15-F1/F8：不再手写——从 rigcheck_tools.TOOLS 的 digest 字段派生，脚本名与摘要同源。
@@ -169,6 +170,8 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         print(f"× --binding-root 不是目录：{bind_root}")
         return 2
     doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
+    global _LAST_STATUS_DOC
+    _LAST_STATUS_DOC = doc      # doctor 的 status_schema 校验这份现算 doc，不读盘上旧快照（D8）
     # 缝判据豁免登记（2026-12-08）：重采样贴图的跨岛不连续是构造性质，判据对它们必然恒红。
     # 单列成 unjudgeable：不记红、也不记合格——免得红条被学会忽略。登记册见 texture_sources.py。
     try:
@@ -348,23 +351,27 @@ def run_py(script: str, args=(), label=None, verbose=False):
     return run(cmd, label or script, verbose=verbose)
 
 
-_IN_GATE = False
-
-
 def _gate(name: str, a, fn) -> int:
     """读类闸门的统一入口：六仓工作树没动就复用上次判词（--no-cache 强制重跑）。
 
-    嵌套调用（doctor 里各分项）不再套一层缓存，否则同一份判词会被缓存两次、
-    命中顺序也乱。
+    2026-12-09（D9）：**允许嵌套命中**。原实现用 `_IN_GATE` 把 doctor 内部分项
+    （docslint/toollint/table）一律挡在缓存外，理由是「同一份判词被缓存两次、命中顺序会乱」——
+    实测代价是同一个人提交前 `guard` 再 `doctor` 会把 docslint(~31s)/toollint(~43s)/table(~31s)
+    再全跑一遍（D9 的 35s 重叠就是这么来的）。缓存键是「闸门名 + 该闸门读的那几个仓的指纹」
+    （`gate_cache.GATE_SCOPE`），同名同树 → 判词必然相同；内层写一份、外层整段再写一份，
+    只是多占几个 KB，换来的是第二次命令直接命中。深度只用于「同名自嵌套」防死循环。
     """
-    global _IN_GATE
-    if _IN_GATE or getattr(a, "no_cache", False):
-        return fn()
-    _IN_GATE = True
-    try:
-        return gate_cache.cached(name, fn)
-    finally:
-        _IN_GATE = False
+    if getattr(a, "no_cache", False) or getattr(a, "fix", False):
+        return fn()          # --fix 会改盘：判词是「改完的」，缓存它等于缓存状态变化
+    p = getattr(a, "path", None)
+    if p:
+        # 缓存键只有「闸门名 + 仓指纹」，不含 --path：非默认根直跑，免得两个根串味
+        try:
+            if Path(p).resolve() != HERE.parent:
+                return fn()
+        except OSError:
+            return fn()
+    return gate_cache.cached(name, fn)
 
 
 def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbose=False):
@@ -909,6 +916,22 @@ def deform_needs_glb(pd: dict) -> tuple[bool, str]:
     return (bool(why), "；".join(why))
 
 
+def _resolve_shots_mode(a) -> str:
+    """--shots 的生效值：显式给的优先；留空时**新件默认 auto**、老件关。
+
+    新件的判据是 `--out` 指向的 asset.json 不存在——这件第一次交付，恰恰是最该有
+    「长什么样」留痕的时刻。老件重交付默认关（四视图 30–50s，不该拖慢每次维护）。
+    """
+    mode = getattr(a, "shots", "") or ""
+    if mode:
+        return mode
+    out = getattr(a, "out", "") or ""
+    try:
+        return "auto" if out and not Path(out).exists() else ""
+    except OSError:
+        return ""
+
+
 def _deliver_shots(a, glb: Path, out_path: str) -> str:
     """deliver --shots auto 的共用段：渲一张交付现状图 → 返回 deliver_shots.json 路径。
 
@@ -1052,6 +1075,10 @@ def cmd_deliver(a) -> int:
 
     # 1/5 拆件闸（docs/793 权威）：`skillxref` ④ 点过名——deliver 链不含拆件闸，
     # 拆件 FAIL 也照交。这里前移到交付第一步，FAIL 直接拒绝交付（不产新读数、不洗台账）。
+    _shots_mode = _resolve_shots_mode(a)
+    if not getattr(a, "shots", "") and _shots_mode == "auto":
+        print("新件默认留现状图（--shots auto；老件重交付要显式开）")
+
     print("1/5 拆件闸")
     _fresh(split_rep)
     p = in_blender(blend, _script("split_gate"), ["--out", str(split_rep)], verbose=a.verbose)
@@ -1088,7 +1115,7 @@ def cmd_deliver(a) -> int:
         print("4/5 形变：跳过（静态件无骨架可摆）")
         print("5/5 动作：跳过（静态件不带动作）")
         _shots_json = ""
-        if getattr(a, "shots", "") == "auto":
+        if _shots_mode == "auto":
             _shots_json = _deliver_shots(a, glb, a.out)
         print("固化 asset.json（bind=na）")
         margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
@@ -1170,7 +1197,7 @@ def cmd_deliver(a) -> int:
         return 2
 
     _shots_json = ""
-    if getattr(a, "shots", "") == "auto":
+    if _shots_mode == "auto":
         _shots_json = _deliver_shots(a, glb, a.out)
     print("固化 asset.json")
     margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
@@ -1430,6 +1457,23 @@ def cmd_walkgen(a) -> int:
         argv += ["--out", a.out]
     p = run_blender(_script("anim_walkgen"), argv, blend=a.blend,
                     keep=("KNEE_SIGN", "GEN ", "DROP_STILLS", "WROTE "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
+def cmd_fkwalk(a) -> int:
+    """非 Rigify 骨架的 FK 走循环（2026-12-09）：骨名族自动映射 + 逐骨实测摆动轴。
+
+    与 `walkgen` 的分工：`walkgen` 写死 Rigify（`DEF-foot.L` / `thigh_fk.*`），mixamo 类骨架会
+    `KeyError` 退出；本命令按骨名族找腿/髋/臂、实测「前后摆是哪个本地轴」，再生成 24 帧 cycle
+    并报落地读数。没有 IK，支撑相必然有浮空/轻穿与滑移，读数只报不改。
+    """
+    argv = ["--frames", str(a.frames), "--leg", str(a.leg), "--knee", str(a.knee), "--arm", str(a.arm)]
+    if a.write:
+        argv += ["--write", a.write]
+    if a.out:
+        argv += ["--out", a.out]
+    p = run_blender(_script("anim_fkwalk"), argv, blend=a.blend,
+                    keep=("FKWALK ",), verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
@@ -1839,8 +1883,13 @@ def cmd_shots(a) -> int:
         try:
             import vrt_report as _VR
             sheet_dir = outdir
+            try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
+                _side = json.loads((outdir / "pose_sidecar.json").read_text(encoding="utf-8"))
+                _title = _side.get("source_name") or outdir.name
+            except (OSError, ValueError):
+                _title = outdir.name
             rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
-                outdir, sheet_dir, rep["checks"], outdir.name,
+                outdir, sheet_dir, rep["checks"], _title,
                 view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
             c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
             if c6 and c6.get("level") in ("fail", "warn"):
@@ -3285,28 +3334,37 @@ def cmd_check(a) -> int:
 
 
 def _run_status_schema() -> int:
-    """校验盘上 `reports/status.json` 的字段契约（docs/773 P0、docs/778）。
+    """校验 status 文档的字段契约（docs/773 P0、docs/778）。
 
-    只读：不重算 status，只查快照形状。改过生成器就先 `run.py status .` 再体检，
-    否则查的是旧快照（报「未知键」时先确认这一点，别急着改 schema）。
+    数据源优先级（2026-12-09, D8）：**同一进程里 status 刚现算的 doc** > 盘上
+    `reports/status.json`。原先只读盘上文件，而 doctor 的 status 只算不落盘——于是
+    「schema 校验」其实在查一本没人刷新的旧账：本机重写后转绿，换台机器照样红，
+    红绿取决于上次谁跑过 `status --write`，不取决于代码。盘上文件只在没有现算 doc
+    （单跑 `status_schema` 子命令、或 status 提前 rc=2 退出）时兜底。
     """
+    global _LAST_STATUS_DOC
     import status_schema
-    path = os.path.join(HERE, "reports", "status.json")
-    if not os.path.exists(path):
-        print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
-        return 0
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc, src = _LAST_STATUS_DOC, "现算"
+    if doc is None:
+        path = os.path.join(HERE, "reports", "status.json")
+        if not os.path.exists(path):
+            print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
+            return 0
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        src = "盘上快照（未现算）"
     errs = status_schema.validate(doc)
     n = len(doc.get("assets") or [])
     if errs:
-        print(f"  × status schema 违规 {len(errs)} 处（{n} 件资产）：")
+        print(f"  × status schema 违规 {len(errs)} 处（{n} 件资产，源={src}）：")
         for e in errs[:20]:
             print("     " + e)
         if len(errs) > 20:
             print(f"     … 还有 {len(errs) - 20} 处；全量看 python _rigcheck/status_schema.py")
         return 1
-    print(f"  ✅ status schema 通过：{n} 件资产 × {len(status_schema.ASSET)} 个键")
+    print(f"  ✅ status schema 通过：{n} 件资产 × {len(status_schema.ASSET)} 个键（源={src}）")
+    if src != "现算":
+        print("     ⚠ 校验的是盘上快照；要查当前代码产出的形状，先跑 run.py doctor 或 status --write")
     return 0
 
 
@@ -3777,6 +3835,36 @@ def cmd_guard(a) -> int:
     if getattr(a, "only", None):
         argv += ["--only", a.only]
     return guard.main(argv)
+
+
+def cmd_freeze(a) -> int:
+    """三份冻结名单的体检与裁剪（D12）：缺项率 = 名单在豁免旧账的比例。"""
+    import freeze_prune
+    argv = []
+    if getattr(a, "check", False):
+        argv.append("--check")
+    if getattr(a, "prune", False):
+        argv.append("--prune")
+    if getattr(a, "write", False):
+        argv.append("--write")
+    if getattr(a, "json_out", None):
+        argv += ["--json-out", a.json_out]
+    return freeze_prune.main(argv)
+
+
+def cmd_ledger(a) -> int:
+    """账仓健康读数（D11）：只读判词，不替人提交；--check 供钩子/doctor 取 rc。"""
+    import ledger
+    argv = []
+    if getattr(a, "check", False):
+        argv.append("--check")
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    if getattr(a, "list_missing", False):
+        argv.append("--list-missing")
+    if getattr(a, "growth", False):
+        argv += ["--growth", "--days", str(a.days), "--top", str(a.top)]
+    return ledger.main(argv)
 
 
 def cmd_snapshot(a) -> int:
@@ -5153,7 +5241,7 @@ def main(argv=None) -> int:
     d.add_argument("--shots", choices=("", "auto"), default="",
                    help="复检现状图：auto=固化前渲一份四视图 contact 到 <件目录>/体检图/交付现状/，"
                         "manifest 冻结 checks.shots（图/数分工的图那一半）。失败只落 error.log 不拦交付。"
-                        "默认关：四视图是分钟级，不该拖慢每次交付")
+                        "留空 = 新件（asset.json 尚不存在）默认 auto，老件默认关——老件重交付显式 --shots auto")
     d.add_argument("--shots-size", type=int, default=512,
                    help="--shots auto 的分辨率（默认 512，与截图栈验收档同口径）")
     d.add_argument("--shots-front-axis", default="",
@@ -5239,6 +5327,17 @@ def main(argv=None) -> int:
                     help="有 OUT/THIN ⇒ 退出码 3（R46-F20：help 早已承诺但 parser 没注册、cmd 不下传，"
                          "同族 six 件 inside/weights 都有，补上）")
     bc.set_defaults(func=cmd_cover)
+
+    fk = sub.add_parser("fkwalk", help="非 Rigify 骨架的 FK 走循环：骨名族映射 + 实测摆动轴（2026-12-09）",
+                        parents=[common])
+    fk.add_argument("--blend", required=True)
+    fk.add_argument("--write", default=None, help="另存路径")
+    fk.add_argument("--out", default=None, help="JSON 落盘")
+    fk.add_argument("--frames", type=int, default=24)
+    fk.add_argument("--leg", type=float, default=24.0)
+    fk.add_argument("--knee", type=float, default=38.0)
+    fk.add_argument("--arm", type=float, default=16.0)
+    fk.set_defaults(func=cmd_fkwalk)
 
     tk = sub.add_parser("task", help="任务卡：现在哪个阶段、卡在哪、下一步跑什么（docs/792）",
                         parents=[common])
@@ -5821,6 +5920,26 @@ def main(argv=None) -> int:
     sn.add_argument("--json-out", default=None,
                     help="快照落点（默认 reports/checks/snapshot.json）")
     sn.set_defaults(func=cmd_snapshot)
+
+    lg = sub.add_parser("ledger",
+                       help="账仓健康读数：脏件分类 / 已跟踪却不在盘的件 / 判词（D11）",
+                       parents=[common])
+    lg.add_argument("--check", action="store_true", help="只判词：RED 退出 1（pre-commit/doctor 用）")
+    lg.add_argument("--json-out", default=None, help="落盘 json（默认不写）")
+    lg.add_argument("--list-missing", action="store_true", help="逐件列出已跟踪却不在盘的件")
+    lg.add_argument("--growth", action="store_true", help="近 N 天新增件按二级目录聚类（D13）")
+    lg.add_argument("--days", type=int, default=7, help="growth 窗口天数（默认 7）")
+    lg.add_argument("--top", type=int, default=12, help="growth 只列前 N 个目录")
+    lg.set_defaults(func=cmd_ledger)
+
+    fz = sub.add_parser("freeze",
+                        help="冻结名单体检：缺项率判失真 / --prune 删已失效条目（D12）",
+                        parents=[common])
+    fz.add_argument("--check", action="store_true", help="只报数与失真判词（缺项率 >80% 红、>50% 黄）")
+    fz.add_argument("--prune", action="store_true", help="删失效条目（默认 dry-run）")
+    fz.add_argument("--write", action="store_true", help="配合 --prune：真改 baseline 文件")
+    fz.add_argument("--json-out", default=None, help="三份名单读数落盘 json")
+    fz.set_defaults(func=cmd_freeze)
 
     tl2 = sub.add_parser("tools",
                          help="脚本登记（规则 17 执行端）：增量未收编清单 / --register 先验入口再写名单",

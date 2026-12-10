@@ -11,6 +11,7 @@
 import json
 import sys
 from pathlib import Path
+from rigcheck_util import ensure_utf8_stdio
 
 REQ = ("p999", "spike_rate", "worst", "rigid_share")
 FOLLOW_RATIO_MAX = 0.60   # 与 breadth_ab 同值；分布见 ADR §十八.5.5
@@ -92,4 +93,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     raise SystemExit(main(sys.argv[1:]))

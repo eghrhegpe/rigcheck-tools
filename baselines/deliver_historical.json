@@ -1,0 +1,79 @@
+{
+ "date": "2026-12-09",
+ "root": "rigcheck-dist",
+ "note": "标历史=不再追现状图；重出/重拆后应删掉本行再交付",
+ "rows": [
+  {
+   "dir": "千恋万花-丛雨",
+   "asset": "congyu_tripo",
+   "level": "REGEN_NEEDED",
+   "why": "源 blend 也只有 1 件（整模），拆不开（件数 1 < 8：这不是部件拆分形态）"
+  },
+  {
+   "dir": "千恋万花-常陆茉子",
+   "asset": "matsuri_tripo",
+   "level": "REGEN_NEEDED",
+   "why": "源 blend 也只有 1 件（整模），拆不开（件数 1 < 8：这不是部件拆分形态）"
+  },
+  {
+   "dir": "千恋万花-朝武芳乃",
+   "asset": "千恋万花-朝武芳乃",
+   "level": "REGEN_NEEDED",
+   "why": "源 blend 也只有 1 件（整模），拆不开（件数 1 < 8：这不是部件拆分形态）"
+  },
+  {
+   "dir": "千恋万花-蕾娜",
+   "asset": "千恋万花-蕾娜",
+   "level": "HISTORICAL",
+   "why": "交付 GLB 缺失/读不出"
+  },
+  {
+   "dir": "千恋万花-鞍马小春",
+   "asset": "千恋万花-鞍马小春",
+   "level": "REGEN_NEEDED",
+   "why": "源 blend 也只有 1 件（整模），拆不开（件数 1 < 8：这不是部件拆分形态）"
+  },
+  {
+   "dir": "千恋万花-马庭芦花",
+   "asset": "luhua_tripo",
+   "level": "REGEN_NEEDED",
+   "why": "源 blend 也只有 1 件（整模），拆不开（件数 1 < 8：这不是部件拆分形态）"
+  },
+  {
+   "dir": "战舰少女-独角兽",
+   "asset": "战舰少女-独角兽",
+   "level": "HISTORICAL",
+   "why": "交付 GLB 缺失/读不出"
+  },
+  {
+   "dir": "樱花云-所长",
+   "asset": "樱花云-所长",
+   "level": "HISTORICAL",
+   "why": "交付 GLB 缺失/读不出"
+  },
+  {
+   "dir": "永不枯萎的世界与终焉之花-莲",
+   "asset": "ch_lian",
+   "level": "REWORK_NEEDED",
+   "why": "源 blend 105 件但门禁不过（UV 有 13624 格被 ≥2 件共用（118 对；Icosphere↔LianBody 7239 格，Icosphere↔tripo_p）"
+  },
+  {
+   "dir": "碧蓝航线-独角兽",
+   "asset": "碧蓝航线-独角兽",
+   "level": "HISTORICAL",
+   "why": "交付 GLB 缺失/读不出"
+  },
+  {
+   "dir": "闪耀星骑士-百可花",
+   "asset": "闪耀星骑士-百可花",
+   "level": "HISTORICAL",
+   "why": "交付 GLB 缺失/读不出"
+  },
+  {
+   "dir": "闪耀星骑士-静羽-心愿",
+   "asset": "闪耀星骑士-静羽-心愿",
+   "level": "HISTORICAL",
+   "why": "交付 GLB 缺失/读不出"
+  }
+ ]
+}

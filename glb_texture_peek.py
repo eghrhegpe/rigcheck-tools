@@ -19,6 +19,7 @@
 
 REV 变更史：
 - 2026-12-01a 首版：PBR 槽位普查 + 外链闭合 + 尺寸/POT/材质数/显存。
+- 2026-12-09a 读数补 `src_sha`（源 GLB 指纹，短 12）：契约 `src_sha* + *rev*` 双键，此前只有 rev。
 """
 import sys, os, json, struct
 
@@ -30,7 +31,7 @@ from glb_uv_peek import image_size  # noqa: E402  （贴图字节→尺寸，别
 rigcheck_util.ensure_utf8_stdio()
 
 # 读数指纹：改解析/改判据必须 +1（同 glb_uv_peek 口径）
-REV = "2026-12-01a"
+REV = "2026-12-09a"
 
 # PBR 槽位清单：glTF 2.0 材质可挂的贴图槽位（按引擎语义分组）
 PBR_SLOTS = [
@@ -149,6 +150,8 @@ def probe_texture(path):
 
     return {
         "rev": REV,
+        "tool_rev": REV,   # 具名判据版本（R38-F8：裸 rev 不可归属）
+        "src_sha": rigcheck_util.sha256_of(path, short=12),
         "file": os.path.basename(path),
         "n_materials": len(materials),
         "n_textures": len(textures),

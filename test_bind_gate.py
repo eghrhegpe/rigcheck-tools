@@ -247,5 +247,56 @@ if BAD:
     for n, d in BAD:
         print("  -", n, d)
     sys.exit(1)
-print("OK %d 项（G1/G2/G2b/G3/G4 边界 + 位移读数 + T1 烟测同件指纹）" % OK)
+# G9 骨架摊派（ADR §二十.65）
+check("G9 0 断链判 OK", bg.chain_verdict(0) == "OK")
+check("G9 默认模式：10 断链只 WARN", bg.chain_verdict(10) == "WARN")
+check("G9 fail 模式：10 断链判 FAIL", bg.chain_verdict(10, "fail") == "FAIL")
+check("G9 off 模式：记 SKIP", bg.chain_verdict(10, "off") == "SKIP")
 
+# G6 绝对下限（ADR §二十.65 十一）
+_w = lambda mm: {"skin": {"abs_p999_mm": mm}, "hair": None, "cloth": None}
+check("G6abs 2.40x/5mm 降 WARN", bg.abs_floor_verdict("FAIL SKIN", _w(5.0), 8.0) == "WARN SKIN")
+check("G6abs 2.40x/9mm 仍 FAIL", bg.abs_floor_verdict("FAIL SKIN", _w(9.0), 8.0) == "FAIL SKIN")
+check("G6abs 2.40x/11.5mm 仍 FAIL", bg.abs_floor_verdict("FAIL SKIN", _w(11.52), 8.0) == "FAIL SKIN")
+check("G6abs floor=0 不降级", bg.abs_floor_verdict("FAIL SKIN", _w(1.0), 0.0) == "FAIL SKIN")
+check("G6abs 混合类有一类超线就 FAIL",
+      bg.abs_floor_verdict("FAIL SKIN+CLOTH",
+                           {"skin": {"abs_p999_mm": 4.0}, "cloth": {"abs_p999_mm": 9.0}}, 8.0)
+      == "FAIL SKIN+CLOTH")
+check("G6abs OK 不动", bg.abs_floor_verdict("OK", _w(1.0), 8.0) == "OK")
+
+# G6 探针预设（ADR §二十.65 十三）：默认两骨不变，core/wide 才覆盖腿与腰
+check("探针预设 arm 两骨", bg.expand_probes("arm") == ["DEF-upper_arm.L", "DEF-upper_arm.R"])
+check("探针预设 core 含髋与腰",
+      bg.expand_probes("core") == ["DEF-upper_arm.L", "DEF-upper_arm.R",
+                                   "DEF-thigh.L", "DEF-thigh.R", "DEF-spine.005"])
+check("探针预设 wide 十骨含腰",
+      len(bg.expand_probes("wide")) == 10 and "DEF-spine.005" in bg.expand_probes("wide"))
+check("探针逗号表原样解析", bg.expand_probes("DEF-thigh.L, DEF-spine.005")
+      == ["DEF-thigh.L", "DEF-spine.005"])
+
+# G10 手指计数（ADR §二十.65 十九）
+_i = lambda l, r: [{"side": "L", "digits": l}, {"side": "R", "digits": r}]
+check("G10 5/5 判 OK", bg.finger_gate_verdict(_i(5, 5)) == "OK 5")
+check("G10 6/6 默认只有 WARN", bg.finger_gate_verdict(_i(6, 6)).startswith("WARN"))
+check("G10 6/6 fail 模式判 FAIL", bg.finger_gate_verdict(_i(6, 6), 5, "fail").startswith("FAIL"))
+check("G10 少指也报", bg.finger_gate_verdict(_i(4, 5)).startswith("WARN"))
+check("G10 off 记 SKIP", bg.finger_gate_verdict(_i(6, 6), 5, "off") == "SKIP")
+check("G10 无手件 SKIP", bg.finger_gate_verdict([]) == "SKIP")
+_w = lambda l, r, wl, wr: [{"side": "L", "digits": l, "web": {"max_ratio": wl}},
+                          {"side": "R", "digits": r, "web": {"max_ratio": wr}}]
+check("G10 5/5 但蹼 0.71 → OK（未过 0.85）", bg.finger_gate_verdict(_w(5, 5, 0.38, 0.71)) == "OK 5")
+check("G10 5/5 但蹼 0.92 → WARN 连蹼", "连蹼" in bg.finger_gate_verdict(_w(5, 5, 0.38, 0.92)))
+check("G10 蹼阈值可调 0.6", "连蹼" in bg.finger_gate_verdict(_w(5, 5, 0.38, 0.71), 5, "warn", 0.6))
+check("G10 fail 模式连蹼也 FAIL", bg.finger_gate_verdict(_w(5, 5, 0.38, 0.92), 5, "fail").startswith("FAIL"))
+check("G10 14 根记低置信而不是多指 9 根", "低置信" in bg.finger_gate_verdict(_i(10, 14)))
+# 反向判据（ADR 十九补八）：指尖数做对但几何弄脏 → 必须 FAIL，不能靠「变 5 了」过关
+_g = lambda verdict, p95, sx: [{"side": "L", "digits": 5, "geo": {"verdict": verdict}},
+                               {"side": "R", "digits": 5,
+                                "geo": {"verdict": verdict, "edge": {"p95": p95},
+                                        "self_intersect": sx}}]
+check("G10 5/5 且几何 FAIL → FAIL 改件脏", bg.finger_gate_verdict(_g("FAIL", 2.6, 2)).startswith("FAIL"))
+check("G10 5/5 且几何 PASS → OK 5", bg.finger_gate_verdict(_g("PASS", 1.0, 0)) == "OK 5")
+check("G10 8 根仍按多指报（不触发低置信）", "低置信" not in bg.finger_gate_verdict(_i(8, 8)))
+
+print("OK %d 项（G1/G2/G2b/G3/G4/G6abs/G9 边界 + 位移读数 + T1 烟测同件指纹）" % OK)

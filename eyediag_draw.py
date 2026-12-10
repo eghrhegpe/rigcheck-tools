@@ -26,6 +26,7 @@ import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 from eyediag_core import hull2d  # noqa: E402  单源：凸包不与工具各写一份
+import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/判词/sha/rev/时间）
 
 FONT_CANDIDATES = (
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
@@ -99,6 +100,20 @@ def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str
         y += gap
 
     line("眼部闭合件 · 深度/骨通道诊断", fb, gap=24)
+    _src = str(data.get("file") or "")
+    _meta = SMETA.meta_line(asset=os.path.basename(_src) or "eyediag",
+                            verdict=str(data.get("verdict") or ""),
+                            sha=SMETA.sha8(_src) if os.path.exists(_src) else "",
+                            tool="eyediag")   # rev 已在下一行「正交 … rev」里，不重复占宽
+    _parts = [t.strip() for t in _meta.split(" · ")]
+    _lines = [_meta]
+    if d.textlength(_meta, font=fs) > panel - 28 and len(_parts) >= 3:
+        cut = min(range(1, len(_parts)), key=lambda i: max(
+            d.textlength(" · ".join(_parts[:i]), font=fs),
+            d.textlength(" · ".join(_parts[i:]), font=fs)))
+        _lines = [" · ".join(_parts[:cut]), " · ".join(_parts[cut:])]
+    for _ln in _lines:
+        line(_ln, fs, col=(110, 110, 110), gap=17)
     cam = data["stats"]["cam"]
     line(f"正交 {cam['ortho']} / {cam['res'][0]}×{cam['res'][1]} / front(+Y) / rev {data['rev']}",
          fs, gap=21)

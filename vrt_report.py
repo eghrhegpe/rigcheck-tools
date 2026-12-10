@@ -106,7 +106,9 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
-    cols = 3 if len(views) == 3 else 2
+    # 3 视图 3×1；5 视图（四正交 + q34）按 3+2 一页；其余 2×N。
+    # max_rows=2 下若 5 张走 2 列会切出第二页（contact_sheet_p2），而交付只认 contact_sheet.png。
+    cols = 3 if len(views) in (3, 5) else 2
     masks = {v: V.load_mask(paths[v]) for v in views}
     stats = {v: (view_stats or {}).get(v) or V.view_stats(masks[v]) for v in views}
     profiles = {}
@@ -123,8 +125,29 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     top = int(np.median(tops)) if tops else 0
     bot = int(np.median(bots)) if bots else 0
     c1v, c2v, c3v, c4v, c6v = _cv("C1"), _cv("C2"), _cv("C3"), _cv("C4"), _cv("C6")
+    side = {}
+    try:
+        sp = shots / "pose_sidecar.json"
+        if sp.exists():
+            side = json.loads(sp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        side = {}
+    import shot_meta as SMETA
+    _verdict = ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
+                "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
+    _when = side.get("rendered_at") or SMETA.when_string()
+    _mf = SMETA.meta_fields(asset=side.get("source_name") or shots.name, verdict=_verdict,
+                            key="%d images" % len(views), sha=side.get("source_sha8") or "",
+                            tool="shot_turnaround", rev=str(side.get("tool_rev") or 6),
+                            when=_when)
     info = {
         "view_order": list(views),
+        "meta": SMETA.meta_line(asset=_mf["asset"], verdict=_mf["verdict"], key=_mf["key"],
+                                sha=_mf["sha8"], tool=_mf["tool"], rev=_mf["rev"],
+                                when=_mf["when"]),
+        "meta_parts": _mf,
+        "rig": side.get("rig") or {},
+        "pose": {"hash": side.get("pose_hash"), "mode": side.get("pose_mode")},
         "subtitle": f"{stats[views[0]]['size'][0]}² · {len(views)} views · {len(checks or [])} checks",
         "verdict": ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
                     "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS"),
@@ -162,7 +185,8 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
                 status.setdefault(v, []).append(f"{c['id']} {d['verdict']} edge_dev")
     for i in range(0, len(views), cols):
         chunk = views[i:i + cols]
-        row = {"state": "", "tiles": {}, "labels": {}}
+        row = {"state": "", "tiles": {}, "labels": {},
+               "allow_blank": len(chunk) < cols}   # 末行不满列 = 版式空位，不是缺证
         for j, v in enumerate(chunk):
             key = f"c{j}"
             row["tiles"][key] = str(paths[v])
@@ -301,7 +325,8 @@ def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
     for mp in sorted(out.glob("metrics_*.json")):
         try:
             m = json.loads(mp.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception as e:      # 半截 metrics 不该让整份索引消失，但要留痕
+            print("VRT_INDEX_SKIP metrics %s: %s" % (mp.name, e))
             continue
         view = m.get("view") or mp.stem.removeprefix("metrics_")
         entries.append({
@@ -315,7 +340,8 @@ def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
     for ep in sorted(out.glob("*_evidence.json")):
         try:
             e = json.loads(ep.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception as e2:     # 同上：跳过要留痕
+            print("VRT_INDEX_SKIP evidence %s: %s" % (ep.name, e2))
             continue
         evidence.append({"view": e.get("view"), "panel": e.get("panel"),
                          "title": e.get("title"), "boxes": e.get("boxes"),

@@ -101,7 +101,8 @@ def main(argv):
         elif a == "--json" and i + 1 < len(argv):
             json_out = argv[i + 1]
     if not sheet:
-        raise SystemExit("需要 --sheet")
+        print("需要 --sheet", file=sys.stderr)
+        raise SystemExit(2)
 
     obj = read_obj(src)
     obj["path"] = src
