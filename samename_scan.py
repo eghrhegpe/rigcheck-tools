@@ -55,7 +55,7 @@ def main():
             continue
         try:
             t = ast.parse(p.read_text(encoding="utf-8"))
-        except Exception:
+        except (SyntaxError, UnicodeDecodeError, ValueError):
             continue
         for n in t.body:
             if isinstance(n, ast.FunctionDef):

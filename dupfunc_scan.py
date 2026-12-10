@@ -47,7 +47,7 @@ def main():
             continue
         try:
             t = ast.parse(p.read_text(encoding="utf-8"))
-        except Exception:
+        except (SyntaxError, UnicodeDecodeError, ValueError):
             bad += 1
             continue
         for n in t.body:
@@ -65,14 +65,14 @@ def main():
             try:
                 t = ast.parse(q.read_text(encoding="utf-8"))
                 hoisted |= {n.name for n in ast.walk(t) if isinstance(n, ast.FunctionDef)}
-            except Exception:
+            except (SyntaxError, UnicodeDecodeError, ValueError):
                 pass
         elif q.is_dir():
             for f in q.glob("*.py"):
                 try:
                     t = ast.parse(f.read_text(encoding="utf-8"))
                     hoisted |= {n.name for n in ast.walk(t) if isinstance(n, ast.FunctionDef)}
-                except Exception:
+                except (SyntaxError, UnicodeDecodeError, ValueError):
                     pass
 
     rows = []
