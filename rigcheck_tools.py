@@ -225,6 +225,12 @@ TOOLS = {
         "entry": None,
         "purpose": "按束建发骨链：连通块分束(前垂发/后马尾) + 脊线弧长参数分权重，替代按 z 平面横切（505 边 → 10 边）",
     },
+    "hair_pen_shot": {
+        "file": "hair_pen_shot.py", "runner": "blender_file",
+        "digest": ("PENSHOT", "PENSHOT_FAIL", "SHOT", "SHEET_RC"),
+        "entry": None,
+        "purpose": "穿插取证图：穿透顶点放红球（越大越深）+ 最深点标尺，实体图与标记图两遍渲染后 X 光叠加；拼表交 make_pen_sheet.py（系统 python3，Blender 无 PIL）",
+    },
     "hair_cross": {
         "file": "hair_cross.py", "runner": "blender_file", "digest": ("CROSS", "CROSS_POSE", "CROSS_BANDS", "CROSS_FAIL"),
         "entry": None,
