@@ -120,10 +120,10 @@ def main():
         import numpy as np
     except Exception:
         np = None
-    # 只取「足骨主导」的顶点：权重≥0.5。含 足首.L 的低权重顶点会混进小腿段，
-    # 它们本来就不该跟脚刚性平移（参照实测 p99 79mm 的假失败即此）。
+    # 残差区域取足骨权重≥0.2（不是「主导≥0.5」）：跨侧缺陷顶点恰恰是「本侧低权重、
+    # 异侧高权重」，用主导门槛会正好把它们排除在区域外（实测 matsuri 修前 96.52 被漏成 12.64）。
     region_rigid = {i for i, v in enumerate(mesh.data.vertices)
-                    if any(mesh.vertex_groups[g.group].name == "足.L" and g.weight >= 0.5
+                    if any(mesh.vertex_groups[g.group].name == "足.L" and g.weight >= 0.2
                            for g in v.groups)}
     if np is not None and region_rigid:
         idx = sorted(region_rigid)
