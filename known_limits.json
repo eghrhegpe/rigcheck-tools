@@ -1,0 +1,12 @@
+{
+  "matsuri_tripo_animated.blend": {
+    "band": "red",
+    "dens": 29.2,
+    "armskirt": 755,
+    "verdict": "KNOWN_LIMIT",
+    "reason": "臂-裙同壳边 755 条、密度 29.2，网格把手与裙焊成一体；峰值 33.48（可见 29.13）/ 28.46（可见 24.64）判为结构上限",
+    "evidence": "§48 拓扑根因 / §49 全库分布（次高 7.1）",
+    "second_md5": {"blend": "32696bb1e8", "glb": "705dbb37d0"},
+    "date": "2026-12-10"
+  }
+}

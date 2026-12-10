@@ -674,6 +674,57 @@ TOOLS["anim_diag_suite"] = {"file": "anim_diag_suite.py", "runner": "blender_scr
                "逐档读裙×腿/腰口/袖自交/腋下/发丝/腿顶，AXIS_CHECK 自校准，自动 DIFF 归因，可渲染姿态"}
 TOOLS["proportion_rings"] = {"file": "proportion_rings.py", "runner": "blender_script", "digest": None, "entry": "main",
     "purpose": "三围光环：按主导骨剔裙/发后量腰围/臀围/腿长，画光环标量点，--apply 按目标围长做径向平滑缩放并复量"}
+# ── 12-10：绑定区（石山）清空前抽入的通用件（逐条留源路径）────────────
+TOOLS["probe_glb"] = {"file": "probe_glb.py", "runner": "python", "digest": None, "entry": None,
+    "purpose": "纯 Python 解析 GLB：不经 Blender 直接查动画轨道/节点真相（轨道数、逐帧是否真动）"}
+TOOLS["measure_joints"] = {"file": "measure_joints.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "焊接导入后从顶点分布反推关节位置（髋/膝/踝/肩/肘/腕），只打印读数不写文件"}
+TOOLS["side_audit"] = {"file": "side_audit.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "左右标注审计：每根 DEF 骨的命名侧 vs 顶点实际所在侧，抓 L/R 写反"}
+TOOLS["isl_report"] = {"file": "isl_report.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "连通块画像：每岛顶点数/bbox/优势骨分布，判断哪些岛是没有骨链的裸壳"}
+TOOLS["edge_weights"] = {"file": "edge_weights.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "超线边两端权重构成：区分硬跳变与梯度（拉伸边缘是哪种）"}
+TOOLS["anim_probe_nonla"] = {"file": "anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "按文件里真实动作逐帧量形变（不走 NLA/合成姿态），比合成姿态更接近交付现实"}
+TOOLS["shell_render_blender"] = {"file": "shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "按连通壳染色渲染并出逐壳高度/面积表——无 UV 白模也能看结构，专治不封闭壳资产"}
+TOOLS["tex_render_blender"] = {"file": "tex_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "贴图正交全身 + 头部特写渲染，目视判定贴图挂载与 UV 对齐"}
+TOOLS["export_obj_solid"] = {"file": "export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "开放壳实心化：补洞 → 统一法线 → 体素重网格，导出可做布尔/体素流程的实心件"}
+TOOLS["fix_obj_yup"] = {"file": "fix_obj_yup.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "OBJ 轴向归一：Blender Z-up ↔ 仓库约定 Y-up（height 在 ±Y）"}
+TOOLS["measure_arm"] = {"file": "measure_arm.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "手臂剖面测量：沿 +X 看 y 厚度剖面，定位肩/肘/腕的 x —— 关节位置的几何依据"}
+TOOLS["decimate_mobile"] = {"file": "decimate_mobile.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "移动档减面：quad decimate 到目标三角数，交付前的档位换算"}
+TOOLS["bone_liveness"] = {"file": "bone_liveness.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "骨活性检验：转一根 DEF 骨，统计被驱动顶点的位置——骨在不在肢体里，一眼看穿"}
+# ── 12-10：绑定区清空前的抽入（他人石山里的通用件 + 三围量具三件）───────────
+TOOLS["detach_hand"] = {"file": "detach_hand.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "把手掌/手指骨权重从裙摆·胯区摘下来，改判给最近的腿/髋骨（--apply 落盘）"}
+TOOLS["handskirt"] = {"file": "handskirt.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "量手掌/手指骨权重落在裙摆·胯区的顶点数与占比（判据是「谁带动它」不是几何重叠）"}
+TOOLS["leg_halo"] = {"file": "leg_halo.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "腿链关节高度光环渲染，出 3/4 正背两视图，作台账视觉凭证（只读）"}
+TOOLS["peak_band"] = {"file": "peak_band.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "40mm 抬脚的峰值边打「分带 + 左右」标签，定位拉伸落点（先验，零成本）"}
+TOOLS["pose_pair_delta"] = {"file": "pose_pair_delta.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "两个 blend 同姿态逐顶点位移差；--deg 0 是正对照，不为 0 说明拓扑不同读数无效"}
+TOOLS["topo_gate"] = {"file": "topo_gate.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "白模拓扑准入：臂-裙同壳边密度阈值（全库 14 件分布定阈，不搬单件）"}
+TOOLS["topo_probe"] = {"file": "topo_probe.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "拓扑探针：臂-裙同壳边计数与分布原始读数（供 topo_gate 定阈）"}
+TOOLS["vis_strain"] = {"file": "vis_strain.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "形变拉伸取证：给指定姿态/模式的顶点应变量打标签出图"}
+TOOLS["xside_legs"] = {"file": "xside_legs.py", "runner": "blender_script", "digest": None, "entry": None,
+    "purpose": "跨侧对打修正：站在左侧却带右腿骨权重的顶点改判回同侧同名骨（--apply 落盘）"}
+TOOLS["body_sheet"] = {"file": "body_sheet.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "三围量具出处六格图（穿衣/剥衣 × 正/侧/45°）：橙=参与计算顶点、环=周长多边形"}
+TOOLS["ref_proportions"] = {"file": "ref_proportions.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "同类参考件「可见比例」对照：未绑定源网格的臀/腰周长比，不涉及权重与动作"}
+
 TOOLS["body_metrics"] = {"file": "body_metrics.py", "runner": "blender_script",
                           "digest": None, "entry": "main",
     "purpose": "三围/腿长唯一量具：本体掩码+该 z 切片 XY 凸包周长+五点中位；--selftest 合成椭圆与 0.937/1.05 缩放负控（误差 0.00%）；无权重时拒量并 WARN"}
