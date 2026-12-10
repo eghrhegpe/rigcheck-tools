@@ -185,6 +185,16 @@ TOOLS = {
         "entry": "glb_export",
         "purpose": "blend→glb 轻导出（12-04 新政策）：云端拿到 blend 后重建 glb 跑探针，不重跑 deliver、不洗 known_limits",
     },
+    "tree_join": {
+        "file": "tree_join.py", "runner": "blender_file", "digest": ("TREE main=", "TREE-DEFORM", "TREE-MULTIROOT"),
+        "entry": "tree_join",
+        "purpose": "多根骨架并成一棵（VRM 前置）：只动非承重根骨，承重形变根拒绝自动改父子（Koharu 10→1、芭芭拉 2→1）",
+    },
+    "skin_follow_check": {
+        "file": "skin_follow_check.mjs", "runner": "node", "digest": ("LOAD ", "SKIN "),
+        "entry": "skin_follow_check",
+        "purpose": "顶点世界位移验收（「骨转了」≠「网格动了」）：按子树采样，0 承重 SKIP rc=3",
+    },
     "anim_probe": {
         "file": "anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
         "entry": "deliver", "purpose": "自带动作逐帧形变探针（deliver 第 4 步）",

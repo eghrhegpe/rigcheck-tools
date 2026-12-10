@@ -62,7 +62,7 @@ def audit_humanoid_weights(path):
     import vrm_inject as vi
     g, bn = load_glb_full(path)
     counts = vi._dominant_counts(g, bn)
-    hb = ((g.get("extensions") or {}).get("VRMC_vrm") or {}).get("humanoid", {}).get("humanBones", {})
+    hb = (((g.get("extensions") or {}).get("VRMC_vrm") or {}).get("humanoid") or {}).get("humanBones") or {}
     names = [n.get("name", "") for n in g.get("nodes", [])]
     rows, bad = [], []
     for sem, slot in hb.items():
@@ -97,7 +97,8 @@ def main(argv):
     verts = 0
     for m in g.get("meshes") or []:
         for pr in m.get("primitives") or []:
-            acc = (g.get("accessors") or [])[pr.get("attributes", {}).get("POSITION", -1)] if pr.get("attributes") else None
+            attrs = pr.get("attributes") or {}
+            acc = (g.get("accessors") or [])[attrs["POSITION"]] if "POSITION" in attrs else None
             if acc:
                 verts += int(acc.get("count") or 0)
     rep = {"file": a.file, "nodes": len(names), "meshes": n_meshes, "verts": verts,
@@ -107,7 +108,7 @@ def main(argv):
         bad.append("MESH-MISSING %d/%d" % (n_meshes, a.min_meshes))
     if miss:
         bad.append("NODE-MISSING %d %s" % (len(miss), miss[:8]))
-    sb = g.get("extensions", {}).get("VRMC_springBone", {})
+    sb = (g.get("extensions") or {}).get("VRMC_springBone") or {}
     springs = sb.get("springs", [])
     parent_of = {}
     for i, n in enumerate(g.get("nodes", [])):

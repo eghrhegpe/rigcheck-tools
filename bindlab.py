@@ -218,16 +218,31 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
     unw = 0
     wsum_total = 0.0
     n_all = len(mesh.data.vertices)
-    deg = np.zeros(n_all, dtype=np.int32)
+    # 连通壳：小壳（眼片、纽扣、扣带这类细节）本来就常常整片挂不上，
+    # 全量算未加权率会让「件是好的」被判红。门禁只在大壳（>=1% 顶点且 >=200）上算，
+    # 小壳单独计数留档，不算通过也不算失败。
+    par = np.arange(n_all, dtype=np.int32)
+
+    def _find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
     for e in mesh.data.edges:
         a, b = e.vertices
-        deg[a] += 1
-        deg[b] += 1
-    isolated = int((deg == 0).sum())
-    counted = max(n_all - isolated, 1)
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            par[ra] = rb
+    roots = np.array([_find(i) for i in range(n_all)], dtype=np.int32)
+    sizes = np.bincount(roots, minlength=n_all)
+    big_min = max(200, int(0.01 * n_all))
+    in_big = sizes[roots] >= big_min
+    counted = max(int(in_big.sum()), 1)
+    detail_verts = int(n_all - counted)
+    detail_shells = int(len(np.unique(roots[~in_big])))
+
     for v in mesh.data.vertices:
-        if deg[v.index] == 0:          # 孤立顶点没有骨可挂，不算未加权
-            continue
         s = 0.0
         for g in v.groups:
             s += g.weight
@@ -239,13 +254,13 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
             d["wsum"] += g.weight
             d["wmax"] = max(d["wmax"], g.weight)
         wsum_total += s
-        if s < 1e-6:
+        if s < 1e-6 and in_big[v.index]:
             unw += 1
     empty = [b for b in bones if b not in stat and not _ignored(b)]
     thin = [b for b, d in stat.items() if d["wsum"] < min_wsum and not _ignored(b)]
     weak = [b for b, d in stat.items() if d["wmax"] < min_wmax and not _ignored(b)]
-    return dict(verts=len(mesh.data.vertices), unweighted=unw, isolated=isolated,
-                counted=counted,
+    return dict(verts=len(mesh.data.vertices), unweighted=unw,
+                counted=counted, detail_verts=detail_verts, detail_shells=detail_shells,
                 unweighted_pct=round(unw / max(counted, 1) * 100, 2),
                 bones=len(bones), n_empty=len(empty), empty_bones=sorted(empty)[:12], thin_bones=sorted(thin)[:12],
                 weak_bones=sorted(weak)[:12], per_bone={k: dict(n=v["n"], wsum=round(v["wsum"], 1),

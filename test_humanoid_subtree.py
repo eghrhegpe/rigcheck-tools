@@ -91,4 +91,5 @@ class HumanoidWeight(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    res = unittest.main(exit=False, verbosity=2).result
+    raise SystemExit(0 if res.wasSuccessful() else 1)

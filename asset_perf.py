@@ -12,7 +12,7 @@
   6) 结构前提：IK 开关求值、脚骨主导权重、膝角增量——任一不成立，毫米读数就是假的。
 
 六档 Verdict + 退出码：0 PASS_STRICT / 1 PASS / 2 CONDITIONAL_OVER / 3 SKIP_NO_SWITCH /
-4 FAIL_SEAM / 5 FAIL_STRUCT。警告位（不进 verdict）：STRETCH_COUPLED、PEAK_AT_BOUNDARY、
+4 FAIL_SEAM / 5 FAIL_STRUCT / 8 REJECT_TOPO。警告位（不进 verdict）：STRETCH_COUPLED、PEAK_AT_BOUNDARY、
 ASYM、FOOT_THIN、KNEE_STIFF。
 
 用法：python3 _rigcheck/asset_perf.py --blend <x.blend> [--outdir .work/perf] [--fast] [--json out.json]
@@ -58,6 +58,15 @@ def probe(blend, tmpdir, tag, extra=()):
     return {"verdict": "ERROR", "why": "probe 未产出 IKM 行"}
 
 
+def topo_gate(blend):
+    """拓扑准入（第 49 块校准 + 第 50 块接闸）：臂-裙同壳边密度分档。"""
+    txt = sh("topo_gate.py", blend)
+    for line in txt.splitlines():
+        if line.startswith("TOPOGATE "):
+            return json.loads(line[len("TOPOGATE "):])
+    return {"err": "TOPO_GATE 未产出"}
+
+
 def chain_gate(blend):
     """CHAIN 前置门：先判骨链覆盖，烂链不再进探针循环（第 39 块）。"""
     txt = sh("chain_scan.py", blend)
@@ -76,6 +85,15 @@ def chain_gate(blend):
                     warn.append("thigh/%s=%s(%s)" % (side, res["thigh"]["verdict"], res["thigh"]["why"]))
             return {"hard": hard, "soft": soft, "warn": warn, "raw": d}
     return {"hard": ["CHAINSCAN 未产出"], "soft": [], "raw": {}}
+
+
+def hand_skirt(blend):
+    """手掌/手指骨权重落在裙摆·胯区的顶点数（摘手掌动作的效果读数，见第 46 块）。"""
+    txt = sh("handskirt.py", blend)
+    for line in txt.splitlines():
+        if line.startswith("HANDSKIRT "):
+            return json.loads(line[len("HANDSKIRT "):])
+    return {"n": None}
 
 
 def worst_edges(blend, side, top=24):
@@ -135,6 +153,7 @@ def perf(blend, outdir, fast=False):
         code = 6 if gate["hard"] else 7
         verdict = "REJECT_CHAIN" if gate["hard"] else "REJECT_UNBALANCED"
         why = (gate["hard"] or gate["soft"])
+        rec["topo"] = topo_gate(blend)
         rec.update({"verdict": verdict, "exit_code": code, "warnings": [], "struct_why": why,
                     "seam40_worst": None,
                     "note": "骨链前置门拦截，未进探针循环；修链或拆件后重跑"})
@@ -142,6 +161,8 @@ def perf(blend, outdir, fast=False):
                                   "chain": rec["chain"], "struct_why": why}, ensure_ascii=False))
         (Path(outdir) / f"{stem}.perf.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
         return rec
+    rec["hand_skirt"] = hand_skirt(blend)
+    rec["topo"] = topo_gate(blend)
     for tag, r in runs.items():
         rec["scales"][tag] = {"mm": r.get("mm"), "verdict": r.get("verdict"),
                               "sides": {s: {k: (v.get(k) if isinstance(v, dict) else None)
@@ -213,6 +234,18 @@ def decide(rec, fast=False):
             struct_why.append(f"{s} 膝角增量 {v['knee_deg']}° < {KNEE_MIN_DEG}°")
 
     warn = []
+    tp = rec.get("topo") or {}
+    tband = tp.get("band")
+    if tband == "red":
+        if tp.get("known_limit"):
+            warn.append("TOPO_KNOWN_LIMIT:dens=%.1f" % (tp.get("dens") or 0))
+        else:
+            warn.append("TOPO_ARMSKIRT_RED:dens=%.1f,edges=%s" % (tp.get("dens") or 0, tp.get("armskirt")))
+    elif tband == "yellow":
+        warn.append("TOPO_ARMSKIRT_YELLOW:dens=%.1f,edges=%s" % (tp.get("dens") or 0, tp.get("armskirt")))
+    hs = (rec.get("hand_skirt") or {}).get("n")
+    if hs and hs > 50:
+        warn.append(f"HAND_ON_SKIRT:{hs}")
     for s in ("L", "R"):
         fw = (s40.get(s) or {}).get("foot_max_w")
         if fw is not None and fw < FOOT_MIN_W:
@@ -271,6 +304,8 @@ def decide(rec, fast=False):
         verdict, code = "SKIP_NO_SWITCH", 3
     elif struct_why or seam_worst is None:
         verdict, code = "FAIL_STRUCT", 5
+    elif (rec.get("topo") or {}).get("band") == "red" and not (rec.get("topo") or {}).get("known_limit"):
+        verdict, code = "REJECT_TOPO", 8
     elif (seam_worst > BASELINE and not _all_sparse(rec)) or any(w.startswith("NORM_HARD") for w in warn):
         verdict, code = "FAIL_SEAM", 4
     elif reach:
