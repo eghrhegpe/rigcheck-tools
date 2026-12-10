@@ -24,7 +24,10 @@ import wnorm
 DEF_PREFIXES = ("DEF-",)
 # 这些骨在 Tripo 件上「本来就没有几何」或只是末端细节：手指、掌、
 # 全库固定 12 根零权重。不排掉它们，任何阈值都会 6/6 全红，闸等于没有。
-IGNORE_BONES = ("toe", "f_index", "f_middle", "f_ring", "f_pinky", "f_thumb", "palm", "hand")
+IGNORE_BONES = ("toe", "f_index", "f_middle", "f_ring", "f_pinky", "f_thumb",
+                "thumb", "palm", "hand")
+# 扭转骨（*.001）只有部分件带权；forearm 的两根在这批件上恒空，属于骨架自带而非绑定缺陷。
+IGNORE_SUFFIX_PAIRS = ("forearm",)
 
 
 def load_skeleton(src_blend):
@@ -145,13 +148,32 @@ def normalize_to(mesh, ref):
     return dict(scale=round(s, 4), **orient)
 
 
-def bind_heat(mesh, arm):
-    bpy.ops.object.select_all(action="DESELECT")
-    mesh.select_set(True)
-    arm.select_set(True)
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-    return dict(method="heat", op="parent_set(ARMATURE_AUTO)")
+def _weighted_frac(mesh):
+    n = len(mesh.data.vertices)
+    if n == 0:
+        return 0.0
+    hit = sum(1 for v in mesh.data.vertices if any(g.weight > 1e-6 for g in v.groups))
+    return hit / n
+
+
+def bind_heat(mesh, arm, retries=1):
+    """heat 绑定 + 结果校验：静默失败（Bone Heat Weighting failed）会留下全零权重。
+    这种情况必须当场失败，不许交给下游当读数用——否则「100% 未加权」会被误当成件的问题。"""
+    info = dict(method="heat", op="parent_set(ARMATURE_AUTO)")
+    for attempt in range(retries + 1):
+        bpy.ops.object.select_all(action="DESELECT")
+        mesh.select_set(True)
+        arm.select_set(True)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        frac = _weighted_frac(mesh)
+        info["weighted_frac"] = round(frac, 4)
+        if frac > 0.05:
+            return info
+        for m in [x for x in mesh.modifiers if x.type == "ARMATURE"]:
+            mesh.modifiers.remove(m)
+        info["retry"] = attempt + 1
+    raise RuntimeError("HEAT_EMPTY 权重全零（weighted_frac=%.3f）" % info.get("weighted_frac", 0))
 
 
 def bind_transfer(mesh, arm, src_mesh):
@@ -186,11 +208,26 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
     """
     gi = {g.name: g.index for g in mesh.vertex_groups}
     inv = {i: n for n, i in gi.items()}
+    def _ignored(name):
+        if any(k in name for k in IGNORE_BONES):
+            return True
+        return name.endswith(".001") and any(p in name for p in IGNORE_SUFFIX_PAIRS)
+
     bones = [b.name for b in arm.data.bones if b.use_deform and b.name.startswith(DEF_PREFIXES)]
     stat = {}
     unw = 0
     wsum_total = 0.0
+    n_all = len(mesh.data.vertices)
+    deg = np.zeros(n_all, dtype=np.int32)
+    for e in mesh.data.edges:
+        a, b = e.vertices
+        deg[a] += 1
+        deg[b] += 1
+    isolated = int((deg == 0).sum())
+    counted = max(n_all - isolated, 1)
     for v in mesh.data.vertices:
+        if deg[v.index] == 0:          # 孤立顶点没有骨可挂，不算未加权
+            continue
         s = 0.0
         for g in v.groups:
             s += g.weight
@@ -204,11 +241,12 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
         wsum_total += s
         if s < 1e-6:
             unw += 1
-    empty = [b for b in bones if b not in stat and not any(k in b for k in minor_bones)]
-    thin = [b for b, d in stat.items() if d["wsum"] < min_wsum and not any(k in b for k in minor_bones)]
-    weak = [b for b, d in stat.items() if d["wmax"] < min_wmax and not any(k in b for k in minor_bones)]
-    return dict(verts=len(mesh.data.vertices), unweighted=unw,
-                unweighted_pct=round(unw / max(len(mesh.data.vertices), 1) * 100, 2),
+    empty = [b for b in bones if b not in stat and not _ignored(b)]
+    thin = [b for b, d in stat.items() if d["wsum"] < min_wsum and not _ignored(b)]
+    weak = [b for b, d in stat.items() if d["wmax"] < min_wmax and not _ignored(b)]
+    return dict(verts=len(mesh.data.vertices), unweighted=unw, isolated=isolated,
+                counted=counted,
+                unweighted_pct=round(unw / max(counted, 1) * 100, 2),
                 bones=len(bones), n_empty=len(empty), empty_bones=sorted(empty)[:12], thin_bones=sorted(thin)[:12],
                 weak_bones=sorted(weak)[:12], per_bone={k: dict(n=v["n"], wsum=round(v["wsum"], 1),
                                                                wmax=round(v["wmax"], 2)) for k, v in sorted(stat.items())})

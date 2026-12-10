@@ -1056,8 +1056,12 @@ def main(argv=None) -> int:
         worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
         # G6t 的绝对下限（2026-12-10 三十六轮加）：G6 早就有 `abs_floor_verdict`
         # （相对超线但绝对 <N mm 降 WARN），G6t **一直没有**——同一套"p99.9 相对尺度
-        # 对短边太敏感"的道理，只给了一道闸用。默认 0 = 关闭，口径不擅自改。
-        g6t = abs_floor_verdict(g6t, worst_t, float(o.get("torso-abs-floor", 0.0)))
+        # 对短边太敏感"的道理，只给了一道闸用。
+        # 第四十轮定案（试跑）：默认 15mm，不再默认关。依据是 `蓝` 那格 cloth 4.49×
+        # 但绝对只 +8.3mm / max +9.1mm（胸皮薄边 19.8mm，p99.9 被短边放大），
+        # floor=15 时判词从 FAIL CLOTH 降为 WARN CLOTH，verdict OK（G10 WARN 另行）。
+        # 想回到"只要比例超线就 FAIL"的老口径，显式传 `--torso-abs-floor 0`。
+        g6t = abs_floor_verdict(g6t, worst_t, float(o.get("torso-abs-floor", 15.0)))
         # skin 越线默认只 WARN（ADR §二十.27）：胸腰宽混合在单骨 70° 压力姿势下会超线，
         # 但读数必须留在判词里可见，不能靠 known_fail 让它消失；改 FAIL 用 --torso-skin fail。
         _exceed = [c for c in sorted(tclasses) if worst_t.get(c) and

@@ -146,19 +146,21 @@ if RENDER:
     _crop = _os.environ.get("CROP", "")
     if _crop == "arm":
         cd.type = "ORTHO"; cd.ortho_scale = 0.62; sc.camera = cam
-        cam.location = mathutils.Vector((2.4, 0.23, 0.80)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
-        sc.render.resolution_x = 900; sc.render.resolution_y = 520
+        cam.location = mathutils.Vector((2.4, 0.21, 0.84)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+        RES = (700, 700)
     elif _crop == "shoulder":
         cd.type = "ORTHO"; cd.ortho_scale = 0.30; sc.camera = cam
         cam.location = mathutils.Vector((2.4, 0.135, 0.775)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+        RES = (700, 700)
     else:
         cd.type = "ORTHO"; cd.ortho_scale = 1.05; sc.camera = cam
         cam.location = mathutils.Vector((2.4, 0, 0.52)); cam.rotation_euler = (math.radians(90), 0, math.radians(90))
+        RES = (640, 900)
     sc.render.engine = "BLENDER_WORKBENCH"
     sh = sc.display.shading; sh.light = "STUDIO"; sh.color_type = "SINGLE"
     sh.single_color = (0.72, 0.74, 0.78); sh.show_shadows = False
     sh.show_cavity = True; sh.cavity_type = "BOTH"
-    sc.render.resolution_x = 640; sc.render.resolution_y = 900
+    sc.render.resolution_x, sc.render.resolution_y = RES
     sc.world = bpy.data.worlds.new("W"); sc.world.color = (0.95, 0.95, 0.97)
     def rot(nm, deg, axis):
         pb = ao.pose.bones.get(nm)
