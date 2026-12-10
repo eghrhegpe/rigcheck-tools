@@ -16,6 +16,7 @@
   支撑相脚掌离地 |min z| ≤ 2mm；支撑相水平滑移 ≤ 3mm/帧；左右相位差 = 半周期。
 """
 import bpy
+from core.ik import aim, set_orientation  # noqa: E402  （唯一实现在 core/ik.py）
 import os
 import sys
 import json
@@ -66,25 +67,6 @@ def wmat(ao, name):
     return ao.matrix_world @ pb.matrix
 
 
-def aim(ao, name, target_dir, pivot=None):
-    """把骨头当前朝向旋到 target_dir（世界系），绕自身 head 转。"""
-    pb = ao.pose.bones[name]
-    bpy.context.view_layer.update()
-    M = ao.matrix_world @ pb.matrix
-    h = M.to_translation()
-    cur = (ao.matrix_world @ pb.tail) - h
-    if cur.length < 1e-9:
-        return
-    q = cur.normalized().rotation_difference(Vector(target_dir).normalized())
-    R = Matrix.Translation(h) @ q.to_matrix().to_4x4() @ Matrix.Translation(-h)
-    pb.matrix = ao.matrix_world.inverted() @ (R @ M)
-    bpy.context.view_layer.update()
-
-
-def set_orientation(ao, name, rest_q):
-    """把骨头世界朝向写成 rest_q（四元数），位置不动——用于脚掌压平。"""
-    pb = ao.pose.bones[name]
-    bpy.context.view_layer.update()
     M = ao.matrix_world @ pb.matrix
     h = M.to_translation()
     R = rest_q.to_matrix().to_4x4()
