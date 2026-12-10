@@ -33,16 +33,9 @@ import body_metrics as BM
 
 
 def landmark(o, z, idx, w=0.03):
-    """同一 z 上下 ±w 取 5 个切片，中位数。单切片会被稀疏尖点带偏（811 vs 569 就是这么来的）"""
-    vals = []
-    for t in (-1.0, -0.5, 0.0, 0.5, 1.0):
-        c = BM.circ(o, idx, z + t * w)
-        if c:
-            vals.append(c)
-    if not vals:
-        return None
-    vals.sort()
-    return vals[len(vals) // 2]
+    """角分箱围长（±50mm 切片、5° 分箱）。薄切片凸包在同一件上会 390..515 地跳，
+    而调整器与验收必须是同一把尺子——这里就是唯一入口。"""
+    return BM.girth(o, idx, z, half=0.05)
 
 
 def gauge(o, z, idx):
@@ -191,7 +184,7 @@ def main():
     hip_z0 = float(g("hip-z", 0.520))
     w0 = landmark(o, waist_z0, bi)
     h0 = landmark(o, hip_z0, bi)
-    print("BEFORE 腰=%.0fmm(%.3f) 臀=%.0fmm(%.3f) [本体+凸包+5切片中位]" % (
+    print("BEFORE 腰=%.0fmm(%.3f) 臀=%.0fmm(%.3f) [本体+角分箱围长 ±50mm]" % (
         w0 * 1000, waist_z0, h0 * 1000, hip_z0))
 
     # ① z-warp：腿长 L→L'，躯干反向压缩，H 不变
