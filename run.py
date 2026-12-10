@@ -5233,7 +5233,8 @@ def cmd_views(a) -> int:
     argv = ["--outdir", a.outdir, "--tag", a.tag, "--preset", a.preset,
             "--views", a.views, "--res", a.res]
     if a.heat:
-        argv += ["--heat", "--heat-max", str(a.heat_max)]
+        argv += ["--heat", "--heat-max", str(a.heat_max),
+                 "--heat-mode", a.heat_mode, "--gate-mm", str(a.gate_mm)]
     if a.no_sheet:
         argv.append("--no-sheet")
     if getattr(a, "isolate", None):
@@ -5762,9 +5763,15 @@ def main(argv=None) -> int:
     pv.add_argument("--preset", default="arms", choices=["arms", "probe", "parts"])
     pv.add_argument("--views", default="front,side", help="逗号分隔：front/side/back/left/right/q34")
     pv.add_argument("--res", default="1024x1024", help="单格画布；12-07 统一单帧 1024²")
-    pv.add_argument("--heat", action="store_true", help="位移热力（相对 rest，mm）")
+    pv.add_argument("--heat", action="store_true", help="热力着色（口径由 --heat-mode 定）")
     pv.add_argument("--heat-max", dest="heat_max", type=float, default=0.0,
-                    help="0=自动（p99 向上取整到 25mm）；给数=固定量程 mm")
+                    help="0=自动（按跨状态峰值向上取整）；给数=固定量程 mm")
+    pv.add_argument("--heat-mode", dest="heat_mode", default="stretch",
+                    choices=["stretch", "disp"],
+                    help="stretch=边长伸长（对刚体免疫，与 glb_probe 的 gt_edge 同口径，默认）；"
+                         "disp=旧的相对 rest 位移（恒等于 2L·sin(θ/2)，只作对照）")
+    pv.add_argument("--gate-mm", dest="gate_mm", type=float, default=0.0,
+                    help="超线阈值；0=按 9mm/1m 身高自动（与 glb_probe 同源）")
     pv.add_argument("--no-sheet", dest="no_sheet", action="store_true")
     pv.add_argument("--isolate", default=None, help="按件名前缀隔离（隐藏其余件）")
     pv.add_argument("--isolate-bone", dest="isolate_bone", default=None,

@@ -110,6 +110,83 @@ def _paint_heat(objs, posed, rest, vmax_mm):
         me.color_attributes.active_color = attr
 
 
+def _paint_vals(objs, vals, vmax_mm):
+    """按「每顶点标量 → 色阶」上色。`vals` 与 `objs` 等长，None 跳过。"""
+    import numpy as np
+    for o, v in zip(objs, vals):
+        me = o.data
+        if v is None or len(v) != len(me.vertices):
+            continue
+        attr = me.color_attributes.get("heat")
+        if attr is None:
+            attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
+        t = np.clip(np.asarray(v) / max(1e-6, vmax_mm), 0, 1)
+        col = np.zeros((len(t), 4), dtype=np.float32)
+        col[:, 3] = 1.0
+        col[:, 0] = np.clip(t * 2, 0, 1)
+        col[:, 1] = np.clip(1 - np.abs(t - 0.45) * 2.2, 0, 1)
+        col[:, 2] = np.clip(1 - t * 2, 0, 1)
+        attr.data.foreach_set("color", col.ravel())
+        me.color_attributes.active_color = attr
+
+
+def _edge_topo(objs, rest):
+    """每件的边索引 + rest 边长（缓存一次，静息拓扑是不变量）。
+
+    evaluated 顶点数与 rest 不一致（有加面修改器）的件跳过——拿错位的索引算边长
+    会比不量更糟，宁可少一件。
+    """
+    import numpy as np
+    out, skipped = [], 0
+    for o, p0 in zip(objs, rest):
+        me = o.data
+        ne = len(me.edges)
+        p0 = np.asarray(p0, dtype=np.float64)
+        if ne == 0 or len(p0) != len(me.vertices):
+            out.append(None)
+            skipped += 1
+            continue
+        E = np.empty(ne * 2, dtype=np.int32)
+        me.edges.foreach_get("vertices", E)
+        E = E.reshape(-1, 2)
+        L0 = np.linalg.norm(p0[E[:, 0]] - p0[E[:, 1]], axis=1)
+        out.append((E, L0, len(p0)))
+    if skipped:
+        print("WARN 边度量跳过 %d 件（零边或顶点数不一致）" % skipped, file=sys.stderr)
+    return out
+
+
+def _stretch(topo, posed, gate_mm):
+    """→ (每件每顶点最大伸长 mm 数组, 峰值 mm, 超线边数)。
+
+    为什么不用位移当读数：单骨旋转 θ 时，任何顶点位移恒为 2·L·sin(θ/2)（L=该点到骨
+    的刚性半径），抬臂 90° 必然报 ~379mm——那是**杠杆臂**，不是缺陷。实测 7 个姿态
+    与 2L·sin(θ/2) 吻合到 0.6% 以内（2026-12-11）。伸长量只看相邻顶点是否被拆开，
+    对刚体运动免疫，与 glb_probe 的 gt_edge 同口径。
+    """
+    import numpy as np
+    per_vert, peak, over = [], 0.0, 0
+    for t, p1 in zip(topo, posed):
+        if t is None:
+            per_vert.append(None)
+            continue
+        E, L0, n = t
+        p1 = np.asarray(p1, dtype=np.float64)
+        if len(p1) != n:
+            per_vert.append(None)
+            continue
+        L1 = np.linalg.norm(p1[E[:, 0]] - p1[E[:, 1]], axis=1)
+        d = (L1 - L0) * 1000.0
+        v = np.zeros(n, dtype=np.float32)
+        np.maximum.at(v, E[:, 0], d)
+        np.maximum.at(v, E[:, 1], d)
+        per_vert.append(v)
+        if len(d):
+            peak = max(peak, float(d.max()))
+        over += int((d >= gate_mm).sum())
+    return per_vert, peak, over
+
+
 
 
 
@@ -411,6 +488,12 @@ def main(argv=None) -> int:
     margin = float(o.get("margin", 1.18))
     cam_data.ortho_scale = float(max(hi - lo)) * margin
     dist = float(max(hi - lo)) * 3.0
+    # 判据口径（12-11）：stretch = 边长伸长（对刚体免疫）；disp = 旧位移读数（杠杆臂，只留对照）
+    hmode = str(o.get("heat-mode", "stretch") or "stretch")
+    H_m = float(hi[2] - lo[2])                      # 身高 = z 跨度，与 glb_probe 的 height_m 同义
+    gate_mm = float(o.get("gate-mm", 0) or 0) or 9.0 * max(1e-6, H_m)   # 9mm/1m，与 glb_probe 同源
+    topo = _edge_topo(meshes, rest) if hmode == "stretch" else None
+    print("VIEWS  METRIC %s gate=%.2fmm H=%.3fm" % (hmode, gate_mm, H_m))
 
     def aim(view):
         # yaw=0 → 相机在 +Y 侧（模型面朝 +Y，看到的是正脸）；-90 → −X 侧（= pose_shot 的 side）
@@ -455,7 +538,9 @@ def main(argv=None) -> int:
         return bpy.context.evaluated_depsgraph_get()
 
     # 12-07：热力量程改为自动（--heat-max 0）。固定 60mm 在抬臂 90° 时整片截顶、
-    # 固定 200mm 时小位移全糊成蓝；先扫一遍所有状态，取 p99 向上取整到 25mm。
+    # 固定 200mm 时小位移全糊成蓝；先扫一遍所有状态取峰值向上取整。
+    # 12-11：量程跟着口径走——stretch 模式下峰值是伸长量（几 mm~几十 mm），
+    # 不再是 379mm 的杠杆位移，所以粒度降到 5mm。
     if heat and vmax <= 0:
         peaks = []
         for state, bones, ax, az in preset_states(preset):
@@ -463,33 +548,52 @@ def main(argv=None) -> int:
                 continue
             dg2 = apply_state(bones, ax, az)
             now2 = _pts(meshes, dg2)
-            peaks.append(max(float(np.linalg.norm(a - b, axis=1).max() * 1000.0)
-                             for a, b in zip(rest, now2)))
+            if hmode == "stretch":
+                _, pk, _ = _stretch(topo, now2, gate_mm)
+                peaks.append(pk)
+            else:
+                peaks.append(max(float(np.linalg.norm(a - b, axis=1).max() * 1000.0)
+                                 for a, b in zip(rest, now2)))
         peak = max(peaks) if peaks else 0.0
-        # 按各状态峰值取量程，保证图上的红点与 caption 的 max 同一数量级，不截顶
-        vmax = max(25.0, math.ceil(peak / 25.0) * 25.0)
-        print("VIEWS  HEAT_MAX auto %.0fmm（跨状态峰值 %.1f）" % (vmax, peak))
+        step = 5.0 if hmode == "stretch" else 25.0
+        floor = 10.0 if hmode == "stretch" else 25.0
+        vmax = max(floor, math.ceil(peak / step) * step)
+        print("VIEWS  HEAT_MAX auto %.0fmm（跨状态峰值 %.1f，口径 %s）" % (vmax, peak, hmode))
     # 扫完回到基线，避免热区图从上一姿态起渲
     apply_state(None, 0, 0)
     if heat:
-        doc["subtitle"] = "heat 0–%.0f mm · 蓝→红（超量程截顶）" % vmax
+        doc["subtitle"] = ("伸长 0–%.0f mm · 蓝→红（超量程截顶，gate %.1fmm）" % (vmax, gate_mm)
+                           if hmode == "stretch" else
+                           "位移 0–%.0f mm · 蓝→红（杠杆臂，非缺陷读数）" % vmax)
 
     for state, bones, ax, az in preset_states(preset):
         moved = 0
         if bones:
             dg = apply_state(bones, ax, az)
             now = _pts(meshes, dg)
-            dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
-            moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
-                            for a, b in zip(rest, now)))
-            maxmm = max(dm) if dm else 0.0
-            if heat:
-                _paint_heat(meshes, now, rest, vmax)
+            if hmode == "stretch":
+                pv, maxmm, over = _stretch(topo, now, gate_mm)
+                moved = over
+                if heat:
+                    _paint_vals(meshes, pv, vmax)
+            else:
+                dm = [float(np.linalg.norm(a - b, axis=1).max() * 1000.0) for a, b in zip(rest, now)]
+                moved = int(sum((np.linalg.norm(a - b, axis=1) * 1000.0 >= 2.0).sum()
+                                for a, b in zip(rest, now)))
+                maxmm = max(dm) if dm else 0.0
+                if heat:
+                    _paint_heat(meshes, now, rest, vmax)
         else:
             maxmm = 0.0
             if heat:
-                _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
-        read = None if not bones else "max %.1f mm · %s v" % (maxmm, format(moved, ","))
+                if hmode == "stretch":
+                    _paint_vals(meshes, [np.zeros(len(m.data.vertices), dtype=np.float32)
+                                         for m in meshes], vmax)
+                else:
+                    _paint_heat(meshes, rest, rest, vmax)   # rest 恒 0mm（全是蓝），用来比色阶
+        read = None if not bones else (
+            "+%.1f mm · %s 边超线" % (maxmm, format(moved, ",")) if hmode == "stretch"
+            else "max %.1f mm · %s v" % (maxmm, format(moved, ",")))
         tiles = {}
         for v in views:
             aim(v)
@@ -542,6 +646,7 @@ def main(argv=None) -> int:
     # 抬头信息（关掉会话后仍要能看懂）：哪件、哪一版、最坏一格多少 mm、骨架规模
     rows_mm = [(r.get("max_mm") or 0.0, r.get("state")) for r in doc["rows"] if r.get("bone")]
     worst_mm, worst_state = max(rows_mm) if rows_mm else (0.0, "")
+    _unit = "伸长" if hmode == "stretch" else "位移"
     try:
         bones_all = list(arm.data.bones)
         rig = {"armatures": 1, "bones": len(bones_all),
@@ -560,14 +665,17 @@ def main(argv=None) -> int:
             len(doc["rows"]), len(views), len(meshes)),
         "meta": SMETA.meta_line(
             asset=os.path.basename(bpy.data.filepath or "blend"),
-            key=("worst %.1fmm @ %s" % (worst_mm, worst_state)) if worst_state else "",
+            key=(("worst %s %.1fmm @ %s" % (_unit, worst_mm, worst_state))
+                 + (("  gate %.1fmm" % gate_mm) if hmode == "stretch" else ""))
+                if worst_state else "",
             sha=SMETA.sha8(bpy.data.filepath) if bpy.data.filepath else "",
             tool="bind_views", rev=BV_REV),
         "rig": rig,
-        "extra": "heat 量程 %s mm" % (("%.0f" % vmax) if heat else "关"),
+        "extra": "heat 量程 %s mm · 口径 %s" % ((("%.0f" % vmax) if heat else "关"),
+                                              hmode if heat else "-"),
     }
-    print("VIEWS  META worst=%.1fmm@%s bones=%s" % (worst_mm, worst_state or "-",
-                                                    rig.get("bones", "-")))
+    print("VIEWS  META worst%s=%.1fmm@%s gate=%.1fmm bones=%s"
+          % (_unit, worst_mm, worst_state or "-", gate_mm, rig.get("bones", "-")))
 
     idx = os.path.join(outdir, "%s_index.json" % tag)
     with open(idx, "w", encoding="utf-8") as f:

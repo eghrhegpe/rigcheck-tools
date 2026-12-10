@@ -53,7 +53,7 @@ check("q34 有偏航", bv.view_angle("q34")[0] == 35)
 check("未知视角退回 front", bv.view_angle("nope") == (0, 0))
 
 # 3 图/表布局
-W, H, pos = cs.layout(3, 2, 420, 600, 40, 12, 74)
+W, H, pos = cs.layout_grid(3, 2, 420, 600, 40, 12, 74)
 check("布局给出 6 格", len(pos) == 6)
 check("布局宽高合理", W == 12 + 2 * (420 + 12) and H == 74 + 12 + 3 * (600 + 40 + 12),
       "%dx%d" % (W, H))
