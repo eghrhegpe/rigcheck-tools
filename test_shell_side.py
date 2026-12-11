@@ -14,8 +14,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from core.side import (bilateral_share, geo_side, judge_side, mid_from_bones,  # noqa: E402
-                       side_of_english, side_of_name)
+from core.side import (bilateral_share, geo_side, geo_side_2d, judge_side,  # noqa: E402
+                       mid_from_bones, side_axis, side_of_english, side_of_name)
 from core.verdict import emit_rc  # noqa: E402
 
 CORPUS = [n for n in json.load(open(HERE / "fixtures" / "side_corpus.json"))]
@@ -125,6 +125,23 @@ def test_english_side_only_when_asked_and_never_conflicts():
     both = [(n, side_of_name(n), side_of_english(n)) for n in CORPUS
             if side_of_name(n) and side_of_english(n)]
     assert all(a == b for _, a, b in both), both[:3]
+
+
+@case
+def test_side_axis_finds_y_axis_on_real_bones():
+    """制服 v2 真读数：LeftUpLeg 与 RightUpLeg 的 x 完全相同，左右在 y 上。"""
+    heads = {"mixamorig:LeftUpLeg": (21.5, 44.9), "mixamorig:RightUpLeg": (21.5, -41.0),
+             "mixamorig:LeftLeg": (13.7, 52.7), "mixamorig:RightLeg": (13.7, -48.8),
+             "mixamorig:LeftArm": (17.6, 56.6), "mixamorig:RightArm": (17.6, -52.7)}
+    axis, mid, pairs = side_axis(heads, english=True)
+    assert pairs == 3
+    assert abs(axis[0]) < 1e-6 and abs(axis[1] - 1.0) < 1e-6, axis      # 轴 = +y
+    assert abs(mid[0] - 19.0) < 2 and abs(mid[1]) < 2, mid
+    # 按 x 判会把这件读成"两侧混权"，按轴判才对
+    pts = np.array([[20.0, 60.0], [20.0, -60.0], [20.0, 0.0]])
+    assert list(geo_side_2d(pts, mid, axis)) == [-1, 1, 0]
+    # 没有镜像骨对 → 明确给 None，不许猜
+    assert side_axis({"DEF-spine": (0.0, 0.0)}) == (None, None, 0)
 
 
 @case

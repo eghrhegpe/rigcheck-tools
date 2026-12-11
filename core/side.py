@@ -61,7 +61,7 @@ def dom_strength(W, colL, colR):
 
 
 def geo_side(xs_mm, mid_mm, l_on_plus, eps=5.0):
-    """按顶点 x 分侧：−1 = L 侧几何，+1 = R 侧几何，0 = 中轴 ±eps。
+    """【旧口径，仅 x 轴】按顶点 x 分侧：−1 = L 侧几何，+1 = R 侧几何，0 = 中轴 ±eps。
 
     `l_on_plus` 说明 `.L` 在 +x 侧（+1）还是 −x 侧（−1）——由骨架自己定
     （`lr_sign_from_rig`），不能写死：Tripo/MMD 输出两边都见过，整体镜像也有。
@@ -100,13 +100,17 @@ def mid_from_feet(xs_mm, W, names, english=False):
 
 
 def mid_from_bones(heads_mm, english=False):
-    """中轴 x（mm）从骨架自身算：两脚骨头位置的中点，取不到脚退到 thigh。
+    """【旧口径，仅 x 轴】中轴 x（mm）从骨架自身算：两脚骨头位置的中点，取不到脚退到 thigh。
 
     `heads_mm` 是 {骨名: 头位置 x(mm)}。**这是首选口径**：不依赖权重，
     单壳件里每个 piece 网格都能共用同一条中轴（批30 首版按网格自己算，
     189/216 个网格取不到脚权重 → 静默退到 x=0，读数全废）。
 
     返回 (mid, l_on_plus, src)；src ∈ {"foot","thigh","none"}。
+
+    **不要在新代码里用它**：左右不一定沿 x。`常陆茉子-制服-绑定-v2` 的
+    `LeftUpLeg` 与 `RightUpLeg` x 完全相同、差在 y，按 x 判会把整件读成 21% 对侧顶点（批31）。
+    用 `side_axis` + `geo_side_2d`。保留它只为让旧调用方的读数可复现。
     """
     for fam in ("foot", "thigh"):
         cs = {}
@@ -170,3 +174,51 @@ def bilateral_share(geo):
         return 0.0, 0.0
     n = int(nz.sum())
     return float((geo[nz] == -1).sum()) / n, float((geo[nz] == 1).sum()) / n
+
+
+def _family(n):
+    """骨族名：抹掉侧别写法再聚族（`.L`/`_L`/`Left`/`Right` 都抹掉）。"""
+    s = re.sub(r"[._](L|R)(?=([._]|$))", "", n)
+    return re.sub(r"[:_ ](left|right)(?=[A-Z_]|$)", "", s, flags=re.I)
+
+
+def side_axis(heads_xy, english=False):
+    """从骨架自己定「左右轴」：取所有镜像骨对 (L − R) 的均值方向。
+
+    返回 (axis(2,), mid(2,), pairs)。**不能假设左右就是 x**：`常陆茉子-制服-绑定-v2`
+    的 `LeftUpLeg` 与 `RightUpLeg` 的 x 完全相同（21.5 mm），差在 y（+44.9 / −41.0）——
+    角色朝 +x，左右在 y 轴上。批30 按 x 判，于是这件被读成 21% 对侧顶点，全是假的。
+    """
+    fam = {}
+    for n, xy in heads_xy.items():
+        s = side_of_name(n) or (side_of_english(n) if english else None)
+        if s:
+            fam.setdefault(_family(n), {})[s] = np.asarray(xy, dtype=float)
+    vecs, mids = [], []
+    for k, d in fam.items():
+        if "L" in d and "R" in d:
+            v = d["L"] - d["R"]
+            if np.linalg.norm(v) > 1e-6:
+                vecs.append(v)
+                mids.append(0.5 * (d["L"] + d["R"]))
+    if not vecs:
+        return None, None, 0
+    v = np.mean(vecs, axis=0)
+    axis = v / np.linalg.norm(v)
+    # 同族里若有一半朝反方向，均值会缩短；用投影对齐再平均一次
+    al = np.array([np.dot(x, axis) for x in vecs])
+    fix = np.where(al < 0, -1.0, 1.0)[:, None]
+    axis = np.mean(np.array(vecs) * fix, axis=0)
+    axis = axis / np.linalg.norm(axis)
+    return axis, np.mean(mids, axis=0), len(vecs)
+
+
+def geo_side_2d(pts_xy, mid_xy, axis, eps=5.0):
+    """按「左右轴投影」分侧：−1 = L 侧，+1 = R 侧，0 = 中轴 ±eps。
+
+    `axis` 指向 L 侧（`side_axis` 的返回），`pts_xy`/`mid_xy` 单位 mm。
+    """
+    pts = np.asarray(pts_xy, dtype=float)
+    s = (pts - np.asarray(mid_xy, dtype=float)) @ np.asarray(axis, dtype=float)
+    geo = np.where(s > eps, -1, np.where(s < -eps, 1, 0)).astype(np.int8)
+    return geo

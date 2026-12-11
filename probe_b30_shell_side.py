@@ -16,7 +16,7 @@ import sys
 import bpy
 import numpy as np
 
-from core.side import (bilateral_share, geo_side, judge_side, mid_from_bones,
+from core.side import (bilateral_share, geo_side_2d, judge_side, side_axis,
                        side_of_english, side_of_name, wrong_side)
 
 STRONG = 0.5
@@ -49,9 +49,15 @@ def census(path):
     if tier == "C":
         rec["skip"] = "NO_SIDED_BONE"
         return rec
-    heads = {b.name: float(b.head_local.x) * 1000.0 for b in arm.data.bones}
-    mid, l_plus, src = mid_from_bones(heads, eng)
-    rec.update(mid_mm=round(mid, 1), l_on_plus=bool(l_plus), axis_src=src)
+    heads = {b.name: (float(b.head_local.x) * 1000.0, float(b.head_local.y) * 1000.0)
+             for b in arm.data.bones}
+    axis, mid_xy, pairs = side_axis(heads, eng)
+    if axis is None:
+        rec.update(skip="NO_AXIS")
+        return rec
+    src = "pairs%d" % pairs
+    rec.update(axis=[round(float(v), 3) for v in axis],
+               mid_xy=[round(float(v), 1) for v in mid_xy], axis_src=src)
     for ob in [o for o in bpy.data.objects if o.type == "MESH"
                and any(m.type == "ARMATURE" for m in o.modifiers)]:
         names = [g.name for g in ob.vertex_groups]
@@ -62,15 +68,16 @@ def census(path):
             for g in v.groups:
                 W[i, g.group] = g.weight
         mw = ob.matrix_world
-        xs = np.array([(mw @ v.co).x for v in ob.data.vertices]) * 1000.0
-        geo = geo_side(xs, mid, l_plus, EPS_MM)
+        pts = np.array([[(mw @ v.co).x * 1000.0, (mw @ v.co).y * 1000.0]
+                        for v in ob.data.vertices])
+        geo = geo_side_2d(pts, mid_xy, axis, EPS_MM)
         shL, shR = bilateral_share(geo)
         dom, strength, judged = judge_side(W, names, STRONG, eng)
         bad = wrong_side(dom, geo)
         one = max(shL, shR) >= ONE_SIDED
         cls = "BILATERAL" if not one else ("ONE_SIDED" if judged.any() else "NO_SIDE_W")
         rec["meshes"].append({
-            "mesh": ob.name, "verts": int(len(xs)), "cls": cls,
+            "mesh": ob.name, "verts": int(len(pts)), "cls": cls,
             "shareL": round(shL, 3), "shareR": round(shR, 3),
             "judged": int(judged.sum()),
             "wrong_v": int(bad.sum()),          # 逐顶点口径（不设单侧件门槛）
