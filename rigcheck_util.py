@@ -1576,7 +1576,7 @@ def basename(name: str) -> str:
 
 
 LOCAL = {
-    "foot": ("shin", "foot", "toe", "calf", "足", "足首", "つま先", "かかと"),
+    "foot": ("shin", "foot", "toe", "calf", "足", "足首", "足先EX", "つま先", "かかと"),
     "hand": ("hand", "palm", "forearm", "手首", "手捩", "掌", "人指", "中指",
              "薬指", "小指", "親指", "f_index", "f_middle", "f_ring", "f_pinky",
              "thumb", "index", "middle", "ring", "pinky"),
@@ -1592,7 +1592,14 @@ def is_local(name: str, side, region: str) -> bool:
     if s is not None and s != side:
         return False
     b = basename(name)
-    return any(b == f or b.startswith(f + ".") for f in LOCAL[region])
+    for f in LOCAL[region]:
+        if b == f or b.startswith(f + "."):
+            return True
+        # MMD 的指/扭转骨是「家族名 + 数字」没有点：人指１ / 親指０ / 手捩3。
+        # 只认纯数字尾巴，避免「足先EX」这类靠词缀命名的骨被 足 前缀顺带吞掉。
+        if b.startswith(f) and b[len(f):].strip("0123456789０１２３４５６７８９") == "":
+            return True
+    return False
 
 
 def pct(vals, p):

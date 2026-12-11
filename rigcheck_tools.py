@@ -463,17 +463,17 @@ TOOLS = {
     },
     "axis_guard": {
         "file": "axis_guard.py", "runner": "blender+python", "digest": ("轴", "AXIS", "跨度"),
-        "entry": "main",
+        "entry": "raw",
         "purpose": "轴只有一个来源（facing）：左右轴由正面向量生成，断言 T-pose 左右跨度 > 前后×1.3；用错轴必红（2026-12-11 审计脚本 abs(co.x) 把手臂判成不存在）",
     },
     "test_axis_guard": {
         "file": "test_axis_guard.py", "runner": "py", "digest": ("轴", "回归"),
-        "entry": "main",
+        "entry": "raw",
         "purpose": "轴回归：四向/斜向轴定义 + 合成点云错轴必红 + 真件手臂区 1641 顶点在肩高、排除 glTF_not_exported 的 r=1.0 球",
     },
     "coverage_lian": {
         "file": "coverage_lian.py", "runner": "py", "digest": ("覆盖", "COVERAGE", "GAP"),
-        "entry": "main",
+        "entry": "coverage-lian",
         "purpose": "交付声明→判据→状态覆盖表：实测/构建记录/无判据 三分，GAP 与 KNOWN 显式列出，防「闸 PASS 就全绿」的错觉",
     },
     "postbuild_gate": {
@@ -741,6 +741,10 @@ TOOLS = {
     "test_weight_util": {
         "file": "test_weight_util.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "权重读法判据：并列取先出现 / 0 权不算主导 / allow 排除选区组",
+    },
+    "test_bone_name_scope": {
+        "file": "test_bone_name_scope.py", "runner": "python", "digest": ("判词",),
+        "what": "骨名归属判据：MMD 数字后缀指骨（人指１/親指０/手捩3）算本链、跨侧不算、足先EX 归脚",
     },
     "dupe_audit": {
         "file": "dupe_audit.py", "runner": "python", "digest": (),
