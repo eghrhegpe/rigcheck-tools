@@ -1,0 +1,80 @@
+"""并查集：UnionFind 与仓内手写版必须逐位同根（含 quad_seam 的「重赋 parent」场景）。"""
+import random
+import unittest
+
+from core.topo import UnionFind
+
+
+def _legacy(n, edges):
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for a, b in edges:
+        union(a, b)
+    return [find(i) for i in range(n)]
+
+
+def _new(n, edges):
+    uf = UnionFind(n)
+    for a, b in edges:
+        uf.union(a, b)
+    return [uf.find(i) for i in range(n)]
+
+
+class UnionFindTest(unittest.TestCase):
+    def test_single_point(self):
+        self.assertEqual(_new(1, []), [0])
+
+    def test_two_shells(self):
+        e = [(0, 1), (1, 2), (3, 4), (4, 5)]
+        self.assertEqual(_new(6, e), _legacy(6, e))
+        r = _new(6, e)
+        self.assertNotEqual(r[0], r[3])
+
+    def test_three_shells_plus_self_loop(self):
+        e = [(0, 1), (2, 2), (3, 4), (5, 6), (6, 3)]
+        self.assertEqual(_new(7, e), _legacy(7, e))
+        self.assertEqual(len(set(_new(7, e))), 3)
+
+    def test_chain_1000(self):
+        e = [(i, i + 1) for i in range(999)]
+        self.assertEqual(_new(1000, e), _legacy(1000, e))
+        self.assertEqual(len(set(_new(1000, e))), 1)
+
+    def test_random_graphs(self):
+        rnd = random.Random(20261211)
+        for _ in range(200):
+            n = rnd.randint(1, 60)
+            e = [(rnd.randrange(n), rnd.randrange(n)) for _ in range(rnd.randint(0, n * 2))]
+            self.assertEqual(_new(n, e), _legacy(n, e), f"n={n} edges={e[:6]}")
+
+    def test_two_scopes_are_independent(self):
+        """旧版两段重赋 parent 会互相污染；实例化后互不可见。"""
+        a = UnionFind(4)
+        b = UnionFind(4)
+        a.union(0, 1)
+        b.union(2, 3)
+        self.assertEqual(a.find(0), a.find(1))
+        self.assertNotEqual(a.find(0), a.find(2))
+        self.assertNotEqual(b.find(0), b.find(2))
+
+    def test_groups_helper(self):
+        uf = UnionFind(5)
+        uf.union(0, 2)
+        g = uf.groups([0, 2])
+        self.assertEqual(len(g), 1)
+        self.assertEqual(sorted(next(iter(g.values()))), [0, 2])
+
+
+if __name__ == "__main__":
+    unittest.main()
