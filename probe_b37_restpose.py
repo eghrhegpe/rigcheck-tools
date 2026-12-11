@@ -21,6 +21,9 @@ from core.geom import seg_dist
 from core.side import side_of_english, side_of_name
 
 
+CAP = 4000
+
+
 def ang_deg(v):
     h = np.hypot(v[0], v[1])
     return float(np.degrees(np.arctan2(-v[2], h)))   # 向下为负 → 取反成正值=下垂角
@@ -38,11 +41,12 @@ def analyse(path):
     sf = (lambda n: side_of_english(n)) if eng else (lambda n: side_of_name(n))
 
     def pick(*keys, side=None):
-        for n, b in B.items():
-            low = n.lower()
-            if any(k in low for k in keys) and (side is None or sf(n) == side) and n.startswith("DEF-"):
-                return b
-        return None
+        cand = [(n, b) for n, b in B.items()
+                if any(k in n.lower() for k in keys) and (side is None or sf(n) == side)]
+        if not cand:
+            return None
+        cand.sort(key=lambda kv: (not kv[0].startswith("DEF-"), len(kv[0])))
+        return cand[0][1]
 
     rec = {"asset": os.path.basename(path)}
     ua = pick("upper_arm", "upperarm", "arm") or pick("upperarm", "arm")
@@ -96,6 +100,10 @@ def analyse(path):
         return dict(rec, skip="NO_HAND_OR_LEG_VERTS")
     H = np.array(hp)
     L = np.array(lp)
+    if CAP and len(H) > CAP:
+        H = H[np.linspace(0, len(H) - 1, CAP).astype(int)]
+    if len(L) > 30000:
+        L = L[np.linspace(0, len(L) - 1, 30000).astype(int)]
     # 分块算最小距离，避免 20k×20k 爆内存
     best, near15, near30 = np.inf, 0, 0
     step = 2000
@@ -122,6 +130,8 @@ def main(argv):
         t = a.pop(0)
         if t == "--json":
             out = a.pop(0)
+        elif t == "--list":
+            paths += [l.strip() for l in open(a.pop(0)) if l.strip()]
         else:
             paths.append(t)
     here = os.path.dirname(os.path.abspath(__file__))
