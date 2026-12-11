@@ -20,6 +20,7 @@ import sys
 import time
 
 import bpy
+import mathutils
 
 import numpy as np
 
@@ -143,6 +144,7 @@ def main():
         # 找出最大连通块当身体，其顶点已有测地标签；对每个孤立片，取「离身体最近的那个顶点」，
         # 用身体上那个点的标签当整片的骨。飘带挂在腰上就跟着腰走，挂在头上就跟着头走。
         islands = []
+        pre_island = label.copy()          # 孤岛改判前的标签，供 --island-keep 回填
         if True:
             import mathutils
 
@@ -187,6 +189,61 @@ def main():
                                 "gap_mm": round(float(best_d) * 1000, 1)})
                 print(f"    孤岛 n={len(idx):>6} → {names[src_lab]:<12} "
                       f"（离身体最近的连接点 {best_d * 1000:.1f}mm）")
+
+        # 多壳件反例（本轮实测）：腿/袖在三角面模型里常是独立壳，孤岛规则会把整片
+        # 改判成「离身体最近那个顶点」的躯干骨，于是全件被 spine/shoulder/breast 吃掉，
+        # 覆盖检查报 PASS（未加权 0%）、形变检查报 0.00mm。壳里本来就有自己种子标签的，
+        # 应当保留，只补那些确实没有标签的顶点。
+        if "--island-keep" in sys.argv:
+            kept = 0
+            for ci in range(len(uniq)):
+                if ci == body_id:
+                    continue
+                idx = np.nonzero(inv == ci)[0]
+                old = pre_island[idx]
+                ok = old >= 0
+                if ok.sum() >= max(10, 0.3 * len(idx)):
+                    label[idx[ok]] = old[ok]
+                    kept += int(ok.sum())
+            print(f"  壳内保留自有标签 {kept} 顶点")
+
+        # 腿部区域锁定：三角面件的腿在裙/裤壳里面，靠「最近骨轴」经常最近的是躯干。
+        # 按骨架自身的高度分档（髋/膝/踝）把腿段顶点限定在同侧腿骨内选择。
+        if "--leg-lock" in sys.argv:
+            def _bz(prefix, which="head"):
+                for name in names:
+                    if name.startswith(prefix):
+                        seg = segs.get(name)
+                        if seg is None:
+                            continue
+                        return float((seg[0] if which == "head" else seg[1])[2])
+                return None
+
+            def _pick(side, cands, mask):
+                chosen = [names.index(c) for c in cands if c in names]
+                if not chosen or not mask.any():
+                    return 0
+                pick = np.array(chosen)[D[chosen][:, mask].argmin(0)]
+                cur = label[mask]
+                diff = pick != cur
+                label[mask] = pick
+                return int(diff.sum())
+
+            hip = [v for v in (_bz("DEF-thigh.L"), _bz("DEF-thigh.R")) if v is not None]
+            knee = [v for v in (_bz("DEF-shin.L"), _bz("DEF-shin.R")) if v is not None]
+            if hip and knee:
+                z_hip, z_knee = min(hip), min(knee)
+                x_mid = 0.0
+                moved = 0
+                for side, sgn in (("L", 1.0), ("R", -1.0)):
+                    side_m = (co[:, 0] * sgn) > 0.01
+                    lower = side_m & (co[:, 2] <= z_knee + 0.01)
+                    upper = side_m & (co[:, 2] > z_knee + 0.01) & (co[:, 2] <= z_hip + 0.02)
+                    moved += _pick(side, [f"DEF-shin.{side}", f"DEF-shin.{side}.001",
+                                          f"DEF-foot.{side}", f"DEF-toe.{side}"], lower)
+                    moved += _pick(side, [f"DEF-thigh.{side}", f"DEF-shin.{side}",
+                                          f"DEF-shin.{side}.001"], upper)
+                print(f"  腿部区域锁定 改判 {moved} 顶点（髋 z={z_hip:.3f} 膝 z={z_knee:.3f}）")
 
         still = label < 0                      # 兜底：万一还有没标上的，回空间最近骨
         if still.any():
@@ -326,6 +383,31 @@ def main():
                             vgs[other].remove(sel.tolist())
                     vgs[name].add(sel.tolist(), 1.0, "REPLACE")
             print("  权重已写入")
+
+        # 形变自检：覆盖 PASS 不等于能动。转一根形变骨，读整件最大位移；
+        # 位移为 0 说明顶点权重没落在参与求值的骨上，这份权重不能用来出判词。
+        selftest = {}
+        if "--selftest" in sys.argv and not dry:
+            def _snap():
+                bpy.context.view_layer.update()
+                ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+                m2 = ev.to_mesh()
+                arr = np.array([(ev.matrix_world @ v.co)[:] for v in m2.vertices])
+                ev.to_mesh_clear()
+                return arr
+
+            base = _snap()
+            for bname, ang in (("foot_ik.L", 0.04), ("foot_ik.R", 0.04)):
+                pb = arm.pose.bones.get(bname)
+                if pb is None:
+                    continue
+                # 形变骨被 IK/约束锁着，直接转它读数为 0；必须像 strain_scan 一样推 IK 目标。
+                pb.matrix = mathutils.Matrix.Translation((0, 0, ang)) @ pb.matrix
+                selftest[bname] = round(float(np.abs(_snap() - base).max()) * 1000, 2)
+            _snap()
+            bad = [k for k, v in selftest.items() if v < 1.0]
+            print("  SELFTEST " + json.dumps(selftest, ensure_ascii=False)
+                  + ("  FAIL " + ",".join(bad) if bad else "  OK"))
 
         report["meshes"].append({"mesh": ob.name, "verts": n, "seeds": int(len(seeds)),
                                  "unreached": int(unreached.sum()), "changed": int(changed.sum()),

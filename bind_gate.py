@@ -106,14 +106,22 @@ def _part_probes(meshes):
 
 
 def _by_part(rows, probes=None, breadth=None):
-    """把 sweep 的行按件聚合（cache_drift 的逐件基线；只留 p99.9 与尖刺的最大值）。"""
+    """把 sweep 的行按件聚合（cache_drift 的逐件基线；p99.9 与尖刺**各自取最大值**）。
+
+    2026-12-10 三十六轮修：原来按 `(p999, spike)` 元组挑单行，落选行的 spike_rate
+    直接丢——某件 p99.9 不是最坏、但尖刺 2% 时，这道读数看不见。现在两个维度分开聚合。
+    """
     agg = {}
     for r in rows:
         k = (r["part"], r["class"])
         cur = agg.get(k)
         v = (r["p999"], r.get("spike_rate", 0.0), r["bone"], r["x"])
-        if cur is None or v[0] > cur[0] or (v[0] == cur[0] and v[1] > cur[1]):
+        if cur is None:
             agg[k] = v
+            continue
+        agg[k] = (max(cur[0], v[0]), max(cur[1], v[1]),
+                  v[2] if v[0] > cur[0] else cur[2],
+                  v[3] if v[0] > cur[0] else cur[3])
     return [{"part": p, "class": c, "p999": round(v[0], 3),
              "spike_rate": round(v[1], 5), "worst_bone": v[2], "deg": v[3],
              "probes": sorted((probes or {}).get(p, [])),
@@ -230,12 +238,16 @@ def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
     会被别的件的好权重平均进 100%——unicorn 的 hair_long_L 7136 顶点一直是 0，
     整模仍报 100%，直到单壳守卫顺带撞见。方向与 fit_probe 的骨→件 `EMPTY(nw=0)`
     对称：那边问「这根骨有没有顶点」，这边问「这件有没有骨」。
+
+    2026-12-10 三十六轮修：全零件原来要求 `nz >= min_verts`，于是 **150 顶点的件
+    整件零权重**既不进 zero_parts（不够 200）也不进 partial（nz < max(200, 0.3n)），
+    静默 OK。整件零权重与大小无关，一律算全零；`min_verts` 只管「部分零权重」这条。
     """
     zero_parts, partial = [], []
     for name, nz, n in rows:
         if n <= 0 or nz <= 0:
             continue
-        if nz >= min_verts and nz == n:
+        if nz == n:
             zero_parts.append((name, nz, n))
         elif nz >= max(min_verts, int(partial_share * n)):
             partial.append((name, nz, n))
@@ -243,28 +255,38 @@ def part_weight_verdict(rows, min_verts=200, partial_share=0.3):
 
 
 
-def rigid_part_verdict(rows, warn=0.03, fail=0.10, single=0.95):
-    """G6r 刚体件占比（2026-12-10 加）。纯函数，单测钉。
+def rigid_part_verdict(rows, warn=0.03, fail=0.10, single=0.95, min_part_verts=8,
+                       part_warn=0.10, part_fail=0.30):
+    """G6r 刚体件占比（2026-12-10 加，同轮修口径）。
 
-    rows: [(件名, 单骨顶点数, 顶点数)] → (判词, 占比, 全刚体件)
+    rows: [(件名, 单骨顶点数, 顶点数)] → (判词, 顶点占比, 全刚体件)
 
     为什么要单独一道：G6 量的是**边长拉伸比**，刚体的边长比恒等于 1.00，于是
     「把件绑死在一根骨上」会成为 G6 里最绿的那一档。凌波实测 124/257 件单骨、
     8,800v/29.3%，G6 skin 直接报 1.00× 判 OK——这是假绿，不是好绑定。
-    口径按「件」而不是按「顶点」：长骨中段的顶点本来就该是单骨，整件都单骨才可疑。
+
+    2026-12-10 三十六轮修两处（都是静默放行）：
+    1. **判据从「顶点占比」学会「按件」**：文档一直写"口径按件"，代码只算顶点。
+       20 个 10 顶点小件全刚体 = 0.7% 顶点 → OK，而按件是 20/20。现在两个口径都判，
+       取严的那个（顶点 >fail、或刚体件占 ≥min_part_verts 的件数 >part_fail）。
+    2. **去掉 `int(single*n)` 截断**：3 顶点件里 2 个单骨（67%）原来算刚体，
+       因为 `int(0.95*3)==2`；现在按 `nb/n >= single` 浮点比较。
     """
     tot = sum(n for _nm, _nz, n in rows) or 1
     rigid_v, rigid = 0, []
     for nm, nb, n in rows:
         if n <= 0:
             continue
-        if nb >= max(1, int(single * n)):
+        if nb / n >= single:
             rigid_v += n
-            rigid.append((nm, n))
+            if n >= min_part_verts:
+                rigid.append((nm, n))
     share = rigid_v / tot
-    if share > fail:
+    n_parts = sum(1 for _nm, _nz, n in rows if n >= min_part_verts) or 1
+    pshare = len(rigid) / n_parts
+    if share > fail or pshare > part_fail:
         return "FAIL", share, rigid
-    if share > warn:
+    if share > warn or pshare > part_warn:
         return "WARN", share, rigid
     return "OK", share, rigid
 
@@ -1032,6 +1054,14 @@ def main(argv=None) -> int:
                  "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR))}
         sp_lim_t = {c: float(o.get("torso-spike-rate", 0.005)) for c in tclasses}
         worst_t, g6t = ps.verdict(rows_t, lim_t, sp_lim_t) if rows_t else ({}, "SKIP")
+        # G6t 的绝对下限（2026-12-10 三十六轮加）：G6 早就有 `abs_floor_verdict`
+        # （相对超线但绝对 <N mm 降 WARN），G6t **一直没有**——同一套"p99.9 相对尺度
+        # 对短边太敏感"的道理，只给了一道闸用。
+        # 第四十轮定案（试跑）：默认 15mm，不再默认关。依据是 `蓝` 那格 cloth 4.49×
+        # 但绝对只 +8.3mm / max +9.1mm（胸皮薄边 19.8mm，p99.9 被短边放大），
+        # floor=15 时判词从 FAIL CLOTH 降为 WARN CLOTH，verdict OK（G10 WARN 另行）。
+        # 想回到"只要比例超线就 FAIL"的老口径，显式传 `--torso-abs-floor 0`。
+        g6t = abs_floor_verdict(g6t, worst_t, float(o.get("torso-abs-floor", 15.0)))
         # skin 越线默认只 WARN（ADR §二十.27）：胸腰宽混合在单骨 70° 压力姿势下会超线，
         # 但读数必须留在判词里可见，不能靠 known_fail 让它消失；改 FAIL 用 --torso-skin fail。
         _exceed = [c for c in sorted(tclasses) if worst_t.get(c) and

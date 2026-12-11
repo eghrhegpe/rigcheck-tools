@@ -87,20 +87,39 @@ if MM:
 
 # 取景：本侧腿在 [ankle-down, ankle+win] 窗口里的顶点
 lo_z, hi_z = ankle - DOWN / 1000.0, ankle + WIN / 1000.0
-pts = []
+# 腿骨权重阈值自适应（R-51）：写死 0.3 会把「权重摊薄但仍有效」的绑件判成没有腿顶点
+LEG_BONES = tuple(f"DEF-{b}.{SIDE}" for b in ("foot", "shin", "thigh", "thigh.001"))
+wmax_side = 0.0
+per_mesh = []
 for m in ms:
     gi = {g.name: g.index for g in m.vertex_groups}
-    idx = {gi[n] for n in (f"DEF-{b}.{SIDE}" for b in ("foot", "shin", "thigh", "thigh.001")) if n in gi}
+    idx = {gi[n] for n in LEG_BONES if n in gi}
+    per_mesh.append((m, idx))
+    for v in m.data.vertices:
+        for g in v.groups:
+            if g.group in idx:
+                wmax_side = max(wmax_side, g.weight)
+THR = max(0.05, 0.35 * wmax_side)      # 相对该侧腿骨自身峰值取 1/3，最少 0.05
+pts = []
+for m, idx in per_mesh:
     if not idx:
         continue
     for v in m.data.vertices:
-        if not any(g.group in idx and g.weight > 0.3 for g in v.groups):
+        if not any(g.group in idx and g.weight > THR for g in v.groups):
             continue
         co = m.matrix_world @ v.co
         if lo_z - 0.01 <= co.z <= hi_z + 0.01:
             pts.append(co)
+fallback = False
+if not pts:                            # 兜底：几何窗口内的全部顶点（并打标，便于事后区分口径）
+    fallback = True
+    for m, _ in per_mesh:
+        for v in m.data.vertices:
+            co = m.matrix_world @ v.co
+            if lo_z - 0.01 <= co.z <= hi_z + 0.01:
+                pts.append(co)
 if not pts:
-    raise SystemExit("NO_LEG_VERTS")
+    raise SystemExit("NO_LEG_VERTS leg_wmax=%.2f thr=%.2f" % (wmax_side, THR))
 lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
 hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
 center = (lo + hi) / 2

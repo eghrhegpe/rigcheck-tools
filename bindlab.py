@@ -1,0 +1,270 @@
+# -*- coding: utf-8 -*-
+"""bindlab.py — 受控绑定实验的共享层（唯一实现处，ctrl_bind / ik_shot / 门禁都从这里取）
+
+八个函数就是全部能力：
+  load_skeleton        从已绑定 blend 取「真骨架 + 源网格」（按网格的 Armature 修改器认，不按骨数猜）
+  import_candidate     导入 fbx/glb/obj，合并、焊点
+  normalize_to         按参考包围盒等比归一并对齐脚底/横向中心
+  bind_heat            ARMATURE_AUTO（heat）
+  bind_transfer        从源网格按最近表面点迁移权重（heat 局部失败时的替代口径）
+  normalize_weights    4 影响裁剪 + 归一（wnorm）
+  bone_coverage        每根形变骨的覆盖报告 + 判词（本轮新加的闸，专治「未加权率低但整条腿没绑上」）
+  gate                 coverage → PASS / BIND_RISK 判词
+
+口径纪律：任何一条读数都要能回答「这个件是怎么绑出来的」。所以 bind_* 一律返回
+dict(method=..., params=...)，由调用方写进 json；不许有匿名读数。
+"""
+import bmesh
+import numpy as np
+import bpy
+from mathutils import Vector
+
+import wnorm
+
+DEF_PREFIXES = ("DEF-",)
+# 这些骨在 Tripo 件上「本来就没有几何」或只是末端细节：手指、掌、
+# 全库固定 12 根零权重。不排掉它们，任何阈值都会 6/6 全红，闸等于没有。
+IGNORE_BONES = ("toe", "f_index", "f_middle", "f_ring", "f_pinky", "f_thumb",
+                "thumb", "palm", "hand")
+# 扭转骨（*.001）只有部分件带权；forearm 的两根在这批件上恒空，属于骨架自带而非绑定缺陷。
+IGNORE_SUFFIX_PAIRS = ("forearm",)
+
+
+def load_skeleton(src_blend):
+    """返回 (arm, src_mesh, rig_name)。以源网格的 Armature 修改器所指对象为准。"""
+    bpy.ops.wm.open_mainfile(filepath=src_blend)
+    src_mesh, arm = None, None
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        for m in ob.modifiers:
+            if m.type == "ARMATURE" and m.object is not None:
+                src_mesh, arm = ob, m.object
+                break
+        if src_mesh is not None:
+            break
+    if arm is None:
+        arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda x: len(x.data.bones))
+    return arm, src_mesh, arm.name
+
+
+def import_candidate(path, min_verts=200):
+    """只认本次导入新增的网格——不能把 --src 里原有的源网格一起并进来（会绑成一坨）。"""
+    before = {o.name for o in bpy.data.objects}
+    low = path.lower()
+    if low.endswith(".fbx"):
+        bpy.ops.import_scene.fbx(filepath=path)
+    elif low.endswith(".glb") or low.endswith(".gltf"):
+        bpy.ops.import_scene.gltf(filepath=path)
+    elif low.endswith(".obj"):
+        bpy.ops.wm.obj_import(filepath=path)
+    else:
+        raise SystemExit("unsupported: " + path)
+    cand = [o for o in bpy.data.objects
+            if o.type == "MESH" and o.name not in before and len(o.data.vertices) >= min_verts]
+    if not cand:
+        raise SystemExit("no mesh in " + path)
+    bpy.ops.object.select_all(action="DESELECT")
+    for m in cand:
+        m.select_set(True)
+    bpy.context.view_layer.objects.active = cand[0]
+    if len(cand) > 1:
+        bpy.ops.object.join()
+    mesh = bpy.context.view_layer.objects.active
+    # glb/obj 常带父空物体或自带位移：不先清父级并应用变换，normalize_to 的横向居中会失效，
+    # 件会整体偏在一侧，heat 就把「离骨最远的那条腿」绑成空权重——看起来像 heat 的锅。
+    if mesh.parent is not None:
+        bpy.ops.object.select_all(action="DESELECT")
+        mesh.select_set(True)
+        bpy.context.view_layer.objects.active = mesh
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    n0 = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bm.to_mesh(mesh.data)
+    bm.free()
+    mesh.data.update()
+    return mesh, dict(verts_before=n0, verts_after=len(mesh.data.vertices))
+
+
+def _bbox(ob):
+    pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    return (Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts))),
+            Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts))))
+
+
+def _dims(ob):
+    lo, hi = _bbox(ob)
+    return np.array([hi.x - lo.x, hi.y - lo.y, hi.z - lo.z])
+
+
+def align_orientation(mesh, ref, step_deg=90):
+    """绕 Z 试四个朝向，取与参考件「正/侧向包围盒」最接近的那个并应用。
+
+    FBX/OBJ 导出常带 ±90° 朝向差：件会以 Y 为左右轴（宽 0.98m）、X 为前后轴，
+    而骨架以 X 为左右轴。朝向不对时 heat 会把左右腿的权重全绑到错的一侧，
+    表现为「一条腿 wmax 0.14、另一条 1.00」——错在导入，不在算法。
+    """
+    import math
+
+    target = _dims(ref)[:2]
+    best, best_err = 0, 1e9
+    for k in range(0, 360, step_deg):
+        mesh.rotation_euler = (0, 0, math.radians(k))
+        bpy.context.view_layer.update()
+        d = _dims(mesh)[:2]
+        err = float(abs(d[0] - target[0]) + abs(d[1] - target[1]))
+        if err < best_err - 1e-6:
+            best, best_err = k, err
+    mesh.rotation_euler = (0, 0, math.radians(best))
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return dict(rot_deg=best, bbox_err=round(best_err, 3))
+
+
+def normalize_to(mesh, ref):
+    """按参考（源网格或骨架）包围盒归一：朝向对齐 → 等比缩放 → 脚底对齐 → 横向居中。"""
+    orient = align_orientation(mesh, ref)
+    rlo, rhi = _bbox(ref)
+    mlo, mhi = _bbox(mesh)
+    rh = max(rhi.z - rlo.z, 1e-6)
+    mh = max(mhi.z - mlo.z, 1e-6)
+    s = rh / mh
+    rcx = (rlo.x + rhi.x) / 2
+    mcx = (mlo.x + mhi.x) / 2
+    mesh.scale = (s, s, s)
+    bpy.context.view_layer.update()
+    mesh.location = (mesh.location.x - (mcx * s - rcx), mesh.location.y, mesh.location.z - mlo.z * s + rlo.z)
+    bpy.context.view_layer.update()
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return dict(scale=round(s, 4), **orient)
+
+
+def _weighted_frac(mesh):
+    n = len(mesh.data.vertices)
+    if n == 0:
+        return 0.0
+    hit = sum(1 for v in mesh.data.vertices if any(g.weight > 1e-6 for g in v.groups))
+    return hit / n
+
+
+def bind_heat(mesh, arm, retries=1):
+    """heat 绑定 + 结果校验：静默失败（Bone Heat Weighting failed）会留下全零权重。
+    这种情况必须当场失败，不许交给下游当读数用——否则「100% 未加权」会被误当成件的问题。"""
+    info = dict(method="heat", op="parent_set(ARMATURE_AUTO)")
+    for attempt in range(retries + 1):
+        bpy.ops.object.select_all(action="DESELECT")
+        mesh.select_set(True)
+        arm.select_set(True)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+        frac = _weighted_frac(mesh)
+        info["weighted_frac"] = round(frac, 4)
+        if frac > 0.05:
+            return info
+        for m in [x for x in mesh.modifiers if x.type == "ARMATURE"]:
+            mesh.modifiers.remove(m)
+        info["retry"] = attempt + 1
+    raise RuntimeError("HEAT_EMPTY 权重全零（weighted_frac=%.3f）" % info.get("weighted_frac", 0))
+
+
+def bind_transfer(mesh, arm, src_mesh):
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    src_mesh.select_set(True)
+    bpy.context.view_layer.objects.active = src_mesh
+    bpy.ops.object.data_transfer(use_reverse_transfer=False, data_type="VGROUP_WEIGHTS",
+                                 vert_mapping="POLYINTERP_NEAREST",
+                                 layers_select_src="ALL", layers_select_dst="NAME")
+    bpy.context.view_layer.objects.active = mesh
+    for m in list(mesh.modifiers):
+        if m.type == "DATA_TRANSFER":
+            bpy.ops.object.modifier_apply(modifier=m.name)
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type="ARMATURE")
+    return dict(method="transfer", src=src_mesh.name, mapping="POLYINTERP_NEAREST")
+
+
+def normalize_weights(mesh, limit=4):
+    return wnorm.normalize(mesh, limit=limit)
+
+
+def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BONES):
+    """每根形变骨的覆盖报告。判词专治：未加权率低、但某条链整段没绑上。
+
+    wsum  = 该骨在所有顶点上的权重和（≈ 它实际带动的顶点量）
+    wmax  = 该骨在单点上的最大权重（<0.5 说明它只是被别骨顺带捎上的尾巴）
+    """
+    gi = {g.name: g.index for g in mesh.vertex_groups}
+    inv = {i: n for n, i in gi.items()}
+    def _ignored(name):
+        if any(k in name for k in IGNORE_BONES):
+            return True
+        return name.endswith(".001") and any(p in name for p in IGNORE_SUFFIX_PAIRS)
+
+    bones = [b.name for b in arm.data.bones if b.use_deform and b.name.startswith(DEF_PREFIXES)]
+    stat = {}
+    unw = 0
+    wsum_total = 0.0
+    n_all = len(mesh.data.vertices)
+    deg = np.zeros(n_all, dtype=np.int32)
+    for e in mesh.data.edges:
+        a, b = e.vertices
+        deg[a] += 1
+        deg[b] += 1
+    isolated = int((deg == 0).sum())
+    counted = max(n_all - isolated, 1)
+    for v in mesh.data.vertices:
+        if deg[v.index] == 0:          # 孤立顶点没有骨可挂，不算未加权
+            continue
+        s = 0.0
+        for g in v.groups:
+            s += g.weight
+            n = inv.get(g.group)
+            if n is None:
+                continue
+            d = stat.setdefault(n, dict(n=0, wsum=0.0, wmax=0.0))
+            d["n"] += 1
+            d["wsum"] += g.weight
+            d["wmax"] = max(d["wmax"], g.weight)
+        wsum_total += s
+        if s < 1e-6:
+            unw += 1
+    empty = [b for b in bones if b not in stat and not _ignored(b)]
+    thin = [b for b, d in stat.items() if d["wsum"] < min_wsum and not _ignored(b)]
+    weak = [b for b, d in stat.items() if d["wmax"] < min_wmax and not _ignored(b)]
+    return dict(verts=len(mesh.data.vertices), unweighted=unw, isolated=isolated,
+                counted=counted,
+                unweighted_pct=round(unw / max(counted, 1) * 100, 2),
+                bones=len(bones), n_empty=len(empty), empty_bones=sorted(empty)[:12], thin_bones=sorted(thin)[:12],
+                weak_bones=sorted(weak)[:12], per_bone={k: dict(n=v["n"], wsum=round(v["wsum"], 1),
+                                                               wmax=round(v["wmax"], 2)) for k, v in sorted(stat.items())})
+
+
+def gate(cov, max_unweighted_pct=2.0, max_thin=1, max_weak=2, max_empty=2):
+    """白模阶段就能跑的绑定风险闸。三条任一触发即 BIND_RISK。"""
+    hits = []
+    if cov["unweighted_pct"] > max_unweighted_pct:
+        hits.append("未加权 %.1f%% > %.1f%%" % (cov["unweighted_pct"], max_unweighted_pct))
+    if len(cov["thin_bones"]) > max_thin:
+        hits.append("瘦骨 %d 根（%s）" % (len(cov["thin_bones"]), ",".join(cov["thin_bones"][:4])))
+    if len(cov["weak_bones"]) > max_weak:
+        hits.append("弱骨 %d 根（%s）" % (len(cov["weak_bones"]), ",".join(cov["weak_bones"][:4])))
+    # 零权重骨最狠：它连瘦骨/弱骨都进不了（stat 里根本没这条记录），
+    # 光看未加权率会直接放行——「整条腿没绑上」的一半就是这么漏出去的。
+    n_empty = cov.get("n_empty", len(cov.get("empty_bones", [])))
+    if n_empty > max_empty:
+        hits.append("零权重骨 %d 根（%s）" % (n_empty,
+                                         ",".join(cov["empty_bones"][:4])))
+    return dict(verdict="BIND_RISK" if hits else "PASS", hits=hits)

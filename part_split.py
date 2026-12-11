@@ -319,20 +319,27 @@ def rebind_part(ob, bone: str) -> int:
 
 
 
-def weld_material_aware(ob, dist, quiet=False):
-    """只焊「材质集相同」的顶点，不跨材质缝合并。
+def weld_material_aware(ob, dist, quiet=False, thin_dot=-0.5):
+    """只焊「材质集相同」且「法线不相反」的顶点。
 
     PMX/MMD 的材质边界就是作者的件边界（发/肌/脸/服/袖/裙…）。跨材质焊会把独立件
     熔成一个混合块：凌波焊 1e-4 后最大岛 6,254v = 发21%/肌18%/脸17%/服15%，
     而作者原始件是 肌1229×2（两条手臂）/ 裙1032 / 发1002,884 / 袖682。
+
+    2026-12-10 补（三十四轮）：**薄壳保护**。金属环/袜子这类双面薄片正反面顶点的位置
+    几乎重合（<1e-4），不判法线就会被焊成一层：法线信息合并后整片往外膨胀，实测
+    Metal 静止偏离原件 p95 25.6mm / max 45.2mm，抬臂时变成 472 顶点的飞片（432mm）。
+    判据：两顶点法线点积 < thin_dot（默认 -0.5，即夹角 >120°）→ 不焊，保留双层几何。
     """
     import bmesh
+    from mathutils import kdtree as _kd
     from collections import defaultdict
 
     me = ob.data
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.verts.ensure_lookup_table()
+    bm.normal_update()
     tmp = [set() for _ in range(len(bm.verts))]
     for f in bm.faces:
         mi = f.material_index
@@ -342,18 +349,57 @@ def weld_material_aware(ob, dist, quiet=False):
     for v in bm.verts:
         groups[tuple(sorted(tmp[v.index]))].append(v)
     v0 = len(bm.verts)
-    merged_groups = 0
-    for _k, vs in groups.items():
-        if len(vs) > 1:
-            before = len(bm.verts)
-            bmesh.ops.remove_doubles(bm, verts=vs, dist=dist)
-            if len(bm.verts) < before:
-                merged_groups += 1
+
+    nverts = len(bm.verts)
+    parent = list(range(nverts))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    cos = [v.co.copy() for v in bm.verts]
+    nor = [v.normal.copy() for v in bm.verts]
+    gkey = [None] * nverts
+    for k, vs in groups.items():
+        for v in vs:
+            gkey[v.index] = k
+
+    kd = _kd.KDTree(nverts)
+    for i, c in enumerate(cos):
+        kd.insert(c, i)
+    kd.balance()
+
+    pair_total = 0
+    blocked = 0
+    for i, c in enumerate(cos):
+        for _co, j, d in kd.find_range(c, dist):
+            if j <= i or d > dist:
+                continue
+            if gkey[i] != gkey[j]:
+                continue
+            pair_total += 1
+            if nor[i].dot(nor[j]) < thin_dot:
+                blocked += 1
+                continue
+            ri, rj = find(i), find(j)
+            if ri != rj:
+                parent[ri] = rj
+
+    targetmap = {}
+    for v in bm.verts:
+        r = find(v.index)
+        if r != v.index:
+            targetmap[v] = bm.verts[r]
+    if targetmap:
+        bmesh.ops.weld_verts(bm, targetmap=targetmap)
     bm.to_mesh(me)
     bm.free()
     me.update()
     if not quiet:
-        print(f"WELD-MAT groups={len(groups)} touched={merged_groups} {v0}→{len(me.vertices)}")
+        print(f"WELD-MAT thin-protect pairs={pair_total} blocked={blocked} "
+              f"merges={len(targetmap)} {v0}→{len(me.vertices)}")
     return v0, len(me.vertices)
 
 
@@ -887,23 +933,35 @@ def _z_split(items):
 
 
 def verify(body, made):
-    """拆分无损：顶点数守恒 + 每件逐点对回原坐标。返回 json 片段。"""
+    """拆分无损：顶点数守恒 + 每件逐点对回原坐标。返回 json 片段。
+
+    2026-12-10 三十六轮补：原来只比 `source_verts` 的前 N 个点，件里**多出来的顶点**
+    （重算法线/加修改器/二次拆分留下的）根本不在检查范围，`verts_match` 仍会是 True。
+    现在逐件记 `extra`，任何一件多顶点即 `verts_match=False`。
+    """
     me = body.data
     total = sum(m["verts"] for _, m in made)
     maxd = 0.0
     covered = set()
+    extra = []
     for ob, m in made:
         src = list(ob["source_verts"])
         covered.update(src)
+        n_ob = len(ob.data.vertices)
+        if n_ob != len(src):
+            extra.append((ob.name, n_ob, len(src)))
         for i, gi in enumerate(src):
+            if i >= n_ob:
+                break
             a = ob.data.vertices[i].co
             b = me.vertices[gi].co
             maxd = max(maxd, max(abs(a[k] - b[k]) for k in range(3)))
     all_src = set(range(len(me.vertices)))
-    match = covered == all_src          # 去重守恒：允许块界顶点两侧各留一份
+    match = (covered == all_src) and not extra   # 去重守恒：允许块界顶点两侧各留一份
     return {"verts_src": len(me.vertices), "verts_parts": total,
             "dup_verts": total - len(covered),
             "verts_match": match,
+            "part_vert_mismatch": extra[:8],
             "max_delta_mm": round(maxd * 1000.0, 6)}
 
 

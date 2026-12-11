@@ -232,6 +232,34 @@ def file_scope(path: str, date: str | None = None, sha256: str | None = None) ->
     }
 
 
+# 旧词表（bind_contract / 各 gate 的历史出口）到新六档的映射：不映射的话
+# `FAIL_NO_BIND` 这类值会直接 ValueError 打断整条 bind_flow（2026-12-10 实测）。
+_LEGACY_VERDICT = {
+    "PASS": "pass",
+    "OK": "pass",
+    "WARN": "conditional pass",
+    "OBSERVE": "conditional pass",
+    "SKIP": "na",
+    "FAIL": "fail",
+    "FAIL_NO_BIND": "fail",
+    "FAIL_CONTRACT": "fail",
+    "FAIL_XTALK": "fail",
+    "FAIL_STRETCH": "fail",
+    "FAIL_WEIGHT_SUM": "fail",
+    "INPUT_ERROR": "input_error",
+}
+
+
+def canonical_verdict(verdict: str) -> str:
+    """旧词/大小写/空格差异一律折到六档；未知值原样返回（由调用方报错）。"""
+    if not isinstance(verdict, str):
+        return verdict
+    v = verdict.strip()
+    if v in VERDICTS:
+        return v
+    return _LEGACY_VERDICT.get(v) or _LEGACY_VERDICT.get(v.upper()) or v
+
+
 def projected_rc(verdict: str, old_rc: int = 0) -> int:
     """影子模式：如果启用新策略，这条结论对应的 rc 应该是多少。
 
@@ -240,6 +268,7 @@ def projected_rc(verdict: str, old_rc: int = 0) -> int:
     - input_error -> 2（输入/工具无效，必须中止）
     这是**预测值**，调用方在阶段一只打印、不返回它。
     """
+    verdict = canonical_verdict(verdict)
     if verdict not in VERDICTS:
         raise ValueError("未知 verdict %r（合法：%s）" % (verdict, ", ".join(VERDICTS)))
     if verdict in ("pass", "conditional pass", "untested", "na"):
@@ -251,6 +280,7 @@ def projected_rc(verdict: str, old_rc: int = 0) -> int:
 
 def shadow_line(source: str, old_rc: int, verdict: str) -> str:
     """阶段一的影子日志：只打印，不改变调用方返回的 rc。"""
+    verdict = canonical_verdict(verdict)
     new_rc = projected_rc(verdict, old_rc)
     strict = "严格开关=开" if strict_verdict_enabled() else "严格开关=关（影子）"
     return ("[影子拦截] %s old_rc=%d qa=%s → 新策略 rc=%d（%s）"

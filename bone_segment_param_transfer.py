@@ -1,0 +1,248 @@
+"""骨段参数坐标继承：把源骨架（41 骨 UniRig）的权重投到目标交付件，抗绑定姿态差。
+顶点先投到「最近骨段 + 沿链 t + 骨局部径向 (v,w)」，在该参数空间做最近邻；T-pose/A-pose 差异被骨坐标系吸收。
+当前只接管手区 mask（最近链骨 == hand），验证通过后再扩到肘/膝。
+
+用法: blender -b -P _rigcheck/bone_segment_param_transfer.py -- <交付件.blend> <出.blend> --fk <41骨.fbx> [--mask hand]
+"""
+import bpy, sys, os, math
+from mathutils import Vector, kdtree
+
+A = sys.argv[sys.argv.index("--") + 1:]
+IN, OUT = A[0], A[1]
+FKP = A[A.index("--fk") + 1]
+MASK = A[A.index("--mask") + 1] if "--mask" in A else "hand"
+TMIN = float(A[A.index("--tmin") + 1]) if "--tmin" in A else 0.0
+RTOL = float(A[A.index("--rtol") + 1]) if "--rtol" in A else 0.55  # 径向容差，单位=骨长
+
+CHAIN = ["hand", "forearm", "upper_arm"]
+def dname(kind, s):
+    return "DEF-%s.%s" % (kind, s)
+MAP = {}
+for s in "LR":
+    MAP["%s_Hand" % s] = dname("hand", s)
+    MAP["%s_ForearmTwist01" % s] = dname("forearm", s)
+    MAP["%s_ForearmTwist02" % s] = dname("forearm", s)
+    MAP["%s_UpperarmTwist01" % s] = dname("upper_arm", s)
+    MAP["%s_UpperarmTwist02" % s] = dname("upper_arm", s)
+
+
+def frame(head, tail):
+    u = (tail - head)
+    L = u.length or 1e-9
+    u = u / L
+    ref = Vector((0, 0, 1)) if abs(u.z) < 0.9 else Vector((1, 0, 0))
+    v = u.cross(ref).normalized()
+    w = u.cross(v).normalized()
+    return head, u, v, w, L
+
+
+def pca_dir(pts):
+    """主方向（幂迭代，免引 numpy）：给一团顶点，求最大方差方向。"""
+    n = len(pts)
+    if n < 8:
+        return None
+    c = sum(pts, Vector((0, 0, 0))) / n
+    M = [[0.0] * 3 for _ in range(3)]
+    for q in pts:
+        d = q - c
+        for a in range(3):
+            for b in range(3):
+                M[a][b] += d[a] * d[b]
+    u = Vector((0.0, 0.0, 1.0))
+    for _ in range(40):
+        v = Vector((M[0][0] * u.x + M[0][1] * u.y + M[0][2] * u.z,
+                    M[1][0] * u.x + M[1][1] * u.y + M[1][2] * u.z,
+                    M[2][0] * u.x + M[2][1] * u.y + M[2][2] * u.z))
+        if v.length < 1e-12:
+            return None
+        u = v.normalized()
+    return u, c
+
+
+def frame_from(origin, u, L):
+    ref = Vector((0, 0, 1)) if abs(u.z) < 0.9 else Vector((1, 0, 0))
+    v = u.cross(ref).normalized()
+    w = u.cross(v).normalized()
+    return origin, u, v, w, L
+
+
+def feat(p, fr):
+    """(沿链 t 归一, 骨局部 v/w 归一, 到骨段真实距离)——t 必须夹到 [0,L]，
+    否则骨段尾部之外的顶点会被算成"贴着这根骨"，手区 mask 会膨胀十倍。"""
+    h, u, v, w, L = fr
+    d = p - h
+    tc = min(max(d.dot(u), 0.0), L)
+    dd = d - u * tc
+    return (tc / L, dd.dot(v) / L, dd.dot(w) / L, tc / L, dd.length)
+
+
+bpy.ops.wm.open_mainfile(filepath=IN)
+o = bpy.data.objects["Body"]
+rig = o.find_armature()
+MW, RW = o.matrix_world, rig.matrix_world
+n = len(o.data.vertices)
+gi = {g.index: g.name for g in o.vertex_groups}
+cur = [{gi.get(ge.group, ""): ge.weight for ge in v.groups if ge.weight > 0} for v in o.data.vertices]
+co = [MW @ v.co for v in o.data.vertices]
+
+TFR = {}
+for s in "LR":
+    for k in CHAIN:
+        b = rig.data.bones.get(dname(k, s))
+        if b:
+            TFR[(k, s)] = frame(RW @ b.head_local, RW @ b.tail_local)
+
+AXIS = A[A.index("--axis") + 1] if "--axis" in A else "bone"
+if AXIS == "pca":
+    for s_ in "LR":
+        fr0 = TFR.get(("hand", s_))
+        if not fr0:
+            continue
+        h0, u0, v0, w0, L0 = fr0
+        pts = []
+        for c in co:
+            d = c - h0
+            tc = min(max(d.dot(u0), 0.0), L0)
+            if (d - u0 * tc).length <= 0.75 * L0:
+                pts.append(c)
+        r = pca_dir(pts)
+        if r:
+            u1, _c = r
+            if u1.dot(u0) < 0:
+                u1 = -u1
+            TFR[("hand", s_)] = frame_from(h0, u1, L0)
+            print("PT pca %s 顶点=%d 轴偏角=%.1f°" % (s_, len(pts), math.degrees(math.acos(max(-1, min(1, u1.dot(u0)))))))
+
+before = set(bpy.data.objects.keys())
+bpy.ops.import_scene.fbx(filepath=FKP)
+cand = [x for x in bpy.data.objects if x.type == "MESH" and x.name not in before and len(x.data.vertices) > 1000]
+sm = sorted(cand, key=lambda x: -len(x.data.vertices))[0]
+fkarm = sm.find_armature()
+if fkarm:
+    fkarm.data.pose_position = "REST"
+    if fkarm.animation_data:
+        fkarm.animation_data.action = None
+bpy.context.view_layer.update()
+dg = bpy.context.evaluated_depsgraph_get()
+sme = sm.evaluated_get(dg)
+SMW = sm.matrix_world
+sc = [SMW @ v.co for v in sme.data.vertices]
+sg = {g.index: g.name for g in sm.vertex_groups}
+sw = []
+for v in sm.data.vertices:
+    d = {}
+    for ge in v.groups:
+        nm = MAP.get(sg.get(ge.group, ""))
+        if nm and ge.weight > 1e-3:
+            d[nm] = d.get(nm, 0.0) + ge.weight
+    sw.append(d)
+
+SFR = {}
+for s in "LR":
+    for k in CHAIN:
+        fk = {"hand": "%s_Hand", "forearm": "%s_Forearm", "upper_arm": "%s_Upperarm"}[k] % s
+        b = fkarm.data.bones.get(fk)
+        if b:
+            SFR[(k, s)] = frame(fkarm.matrix_world @ b.head_local, fkarm.matrix_world @ b.tail_local)
+
+# 源顶点落桶：最近链骨
+for x in (sm, fkarm):
+    if x is not None:
+        bpy.data.objects.remove(x, do_unlink=True)
+
+buckets = {}
+for i, c in enumerate(sc):
+    best = None
+    for key, fr in SFR.items():
+        f = feat(c, fr)
+        if best is None or f[4] < best[0][4]:
+            best = (f, key)
+    if best:
+        buckets.setdefault(best[1], []).append((best[0][:3], i))
+KDS = {}
+for k, lst in buckets.items():
+    kd = kdtree.KDTree(len(lst))
+    for j, (f3, i) in enumerate(lst):
+        kd.insert(f3, j)
+    kd.balance()
+    KDS[k] = (kd, lst)
+print("PT 源顶点=%d 桶=%s" % (len(sc), {k: len(v[1]) for k, v in KDS.items()}))
+
+# 目标 mask：最近链骨 == hand
+mask = []
+BLEED = {}
+for i, c in enumerate(co):
+    best = None
+    for key, fr in TFR.items():
+        f = feat(c, fr)
+        if best is None or f[4] < best[0][4]:
+            best = (f, key)
+    # 双门：最近链骨是 hand + 交付件本身在手臂链上已有权重（挡住裙/躯干被手骨"吸走"）
+    chain_mass = sum(v for k, v in cur[i].items() if k.startswith(("DEF-hand", "DEF-forearm", "DEF-upper_arm", "DEF-palm")))
+    if best and best[1][0] == "hand" and best[0][0] >= TMIN and chain_mass >= 0.08:
+        rad = math.hypot(best[0][1], best[0][2])
+        if rad <= RTOL:                      # 局部性门：径向容差，单位=骨长
+            mask.append((i, best[1][1], best[0][:3], rad))
+        else:
+            BLEED[best[1]] = BLEED.get(best[1], 0) + 1
+print("PT mask=%s 手区顶点=%d" % (MASK, len(mask)))
+
+G = {}
+for b in rig.data.bones:
+    G[b.name] = o.vertex_groups.get(b.name) or o.vertex_groups.new(name=b.name)
+changed = 0
+DIAG = collections.defaultdict(lambda: dict(t=[], r=[], sw=[], pd=[])) if False else {}
+import collections as _c
+DIAG = _c.defaultdict(lambda: dict(t=[], r=[], sw=[], pd=[]))
+for i, side, f3, _rad in mask:
+    kd, lst = KDS.get(("hand", side), (None, None))
+    if kd is None:
+        continue
+    p, j, dist = kd.find(f3)
+    src = sw[lst[j][1]]
+    _d = DIAG[side]
+    _d["t"].append(f3[0]); _d["r"].append(math.hypot(f3[1], f3[2]))
+    _d["sw"].append(src.get(dname("hand", side), 0.0)); _d["pd"].append(dist)
+    if not src:
+        continue
+    keep = {k: v for k, v in cur[i].items() if not k.startswith("DEF-hand") and not k.startswith("DEF-forearm") and not k.startswith("DEF-upper_arm")}
+    tot = sum(src.values())
+    if tot <= 0:
+        continue
+    new = {k: v / tot * max(0.0, 1.0 - min(tot, 1.0)) for k, v in keep.items()}
+    for k, v in src.items():
+        new[k] = new.get(k, 0.0) + v / tot
+    # 参数空间最近邻会把腕部权重带进来；用沿手骨 t 的几何先验兜住掌/指段（t<0.15 交给前臂）
+    t = f3[0]
+    prior = 0.0 if t < 0.15 else min(1.0, (t - 0.15) / 0.45)
+    hk = dname("hand", side)
+    if prior > new.get(hk, 0.0):
+        rest = {k: v for k, v in new.items() if k != hk}
+        sr = sum(rest.values())
+        new = {k: v / sr * (1.0 - prior) for k, v in rest.items()} if sr > 0 else {}
+        new[hk] = prior
+    cur[i] = new
+    changed += 1
+
+for g in G.values():
+    g.remove(list(range(n)))
+for i in range(n):
+    items = sorted(cur[i].items(), key=lambda kv: -kv[1])[:4]
+    s = sum(v for _, v in items) or 1.0
+    for k, v in items:
+        if v / s > 1e-4:
+            G[k].add([i], v / s, "REPLACE")
+print("PT 改写=%d 径向容差=%.2fL 非局部被挡=%s" % (changed, RTOL, BLEED))
+def _q(a, p_):
+    a = sorted(a)
+    return a[min(len(a) - 1, int(p_ * len(a)))] if a else 0.0
+for _s, _d in DIAG.items():
+    print("PT diag %s n=%d t[p10/50/90]=%.2f/%.2f/%.2f r/L=%.2f/%.2f/%.2f srcHandW=%.2f/%.2f/%.2f pd=%.3f/%.3f/%.3f" % (
+        _s, len(_d["t"]), _q(_d["t"], .1), _q(_d["t"], .5), _q(_d["t"], .9),
+        _q(_d["r"], .1), _q(_d["r"], .5), _q(_d["r"], .9),
+        _q(_d["sw"], .1), _q(_d["sw"], .5), _q(_d["sw"], .9),
+        _q(_d["pd"], .1), _q(_d["pd"], .5), _q(_d["pd"], .9)))
+for nm in ("DEF-hand.L", "DEF-hand.R", "DEF-forearm.L"):
+    a = sorted(cur[i].get(nm, 0) for i in range(n) if cur[i].get(nm, 0) > 0)
+    print("PT %-13s n=%5d max=%.2f p50=%.2f >0.5=%4d" % (nm, len(a), a[-1] if a else 0, a[len(a) // 2] if a else 0, sum(1 for x in a if x > 0.5)))
+bpy.ops.wm.save_as_mainfile(filepath=OUT); print("OUT", OUT)

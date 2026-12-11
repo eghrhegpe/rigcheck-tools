@@ -399,19 +399,23 @@ TOOLS = {
     },
     "uv_regen": {
         "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出"),
-        "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数（ADR 二十.109）",
+        "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数；--protect \"y0:y1[:front]\" 写 OptCuts 的 _weights sidecar（-s 权重上限）做缝规避带（ADR 二十.109/118）",
     },
     "uv_chart_shape": {
         "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状"),
         "purpose": "量岛的胖瘦：紧凑度 4πA/P²、包围盒填充率、PCA 细长比、图集利用率——片少不等于好打包",
     },
     "uv_seam_metrics": {
-        "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝"),
-        "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例；--xatlas 可现场对照一轮（ADR 二十.107）",
+        "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝", "UVSEAM", "PNG"),
+        "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例、可见缝（正交 z-buffer，只算两侧都露的）；--xatlas 可现场对照一轮（ADR 二十.107/114）",
     },
     "uv_swap": {
         "file": "uv_swap.py", "runner": "python", "digest": ("UV", "装回"),
-        "purpose": "把重出的 UV 装回原 .blend（只改 UV 层，权重/形态键零改动），并按面把旧贴图重采样到新 UV；--verify 装完复核岛数缝长（ADR 二十.110）",
+        "purpose": "把重出的 UV 装回原 .blend（只改 UV 层，权重/形态键零改动），并按面把旧贴图重采样到新 UV；--verify 装完复核岛数缝长（ADR 二十.113，茉子八件全 0 失配）",
+    },
+    "seam_zones": {
+        "file": "seam_zones.py", "runner": "python", "digest": ("UV", "分区", "SEAMZONES"),
+        "purpose": "把缝按分区记账并出图（含浓缩比＝可见缝占比÷可见面积占比）：head 档走器官语义（眼/眉/鼻/嘴/发际/耳侧，测地最近锚点，锚点按人像比例估）；limb 档走长轴三段×前后六带；body 档走领口/胸/腹/髋摆/下缘五段×前后；回答「这条缝糊在哪儿」（ADR 二十.118）",
     },
     "uv_area_budget": {
         "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
@@ -597,6 +601,15 @@ for _stem, _purpose in _BUCKET_CLI_12_05.items():
                             "digest": None, "entry": None, "purpose": _purpose})
 # gen3d_drive 有 def main，但 import bpy（条件 import，不在行首）——它只能进 Blender：
 # 登记成 py 的话，进程内 import 当场炸，toollint 的 blender-dep 也会判红（分桶按「碰不碰 bpy」优先）。
+TOOLS["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": "-",
+    "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
+TOOLS["back_panel_fix"] = {"file": "back_panel_fix.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "背板错主骨修复：整岛单骨+主骨属臂链+岛心在背面 -> 改绑躯干骨（G01-G05 挂件链缺口的窄口径补法）"}
+TOOLS["arm_sweep"] = {"file": "arm_sweep.py", "runner": "py", "digest": None, "entry": "main",
+    "purpose": "肩/肘参数扫掠：逐档跑 rig_parts2（SH_T/SPAN/LOOPN/ARMPIT/SHW），收 DISP/STRETCH，自动拼对比图 + summary.json"}
+TOOLS["body_proportion"] = {"file": "body_proportion.py", "runner": "blender_script", "digest": None, "entry": "main",
+    "purpose": "体型比例标尺：头宽(全宽/颅骨带)/身体肩宽/臂切片，全部折成头宽倍数；--render 出头三视图"}
 TOOLS["gen3d_drive"] = {"file": "gen3d_drive.py", "runner": "blender_script",
                         "digest": None, "entry": None,
                         "purpose": "通用 3D 生成驱动：本地参考图 -> WorkBuddy 内置 3D 接口（混元）"}
