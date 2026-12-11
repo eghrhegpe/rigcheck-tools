@@ -55,15 +55,12 @@ STOCK = {
         "run.py": 1,
         "smart_fingers.py": 1,
         "status_scan.py": 3,
-        "test_archived_refs.py": 1,
-        "test_binding_root.py": 1,
-        "test_layout_audit.py": 1,
         "toollint.py": 1,
         "turntable_render.py": 1,
         "uv_conncomp_probe.py": 1,
         "uvmap_backfill.py": 1,
         "variant_select.py": 1,
-        "viewer_serve.py": 14,
+        "viewer_serve.py": 11,
     },
     # 规则 25（2026-12-09，R44）：判词横幅首字面量不在台账 digest 里 —— `run.py` 的 keep
     # 摘要只放行 DIGEST 关键词，这些行打出来也看不到（实测 `AUTOSEC` 白查半小时）。

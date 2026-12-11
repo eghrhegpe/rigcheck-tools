@@ -2426,6 +2426,152 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
     return rc
 
 
+def _prune_text(src: str, block, key: str, value):
+    """在基线 .py 源码里删/改一条字面量，返回 (新源码, 是否改到)。
+
+    `block is None` → 平铺集合（`scripts_root_baseline` 的 `    "stem",`，一行一条）；
+    `block == "x.py"` → 只动那个文件块里的 `"literal": N`。
+
+    **必须支持单行内联块**：`name_lint_baseline` 里就有
+    `"repack_scale_probe.py": {"千恋万花-鞍马小春": 1, "常服": 1, ...},`
+    ——第一版按「一行一条」写，对这类块**静默 no-op**（剪了 6 条却一条没落地），
+    正是本项目反复出现的「工具说做了、其实没做」。所以这里返回 `hit`，调用方必须核对。
+    """
+    if block is None:
+        pat = re.compile(r'^    "%s",\n' % re.escape(key), re.M)
+        new, n = pat.subn("", src)
+        return new, n > 0
+
+    # 定位文件块：`    "x.py": {` … 配对的 `},`
+    m = re.search(r'^    "%s": \{' % re.escape(block), src, re.M)
+    if not m:
+        return src, False
+    i, depth = m.end(), 1
+    while i < len(src) and depth:
+        c = src[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        i += 1
+    body = src[m.end():i]
+    lit = re.escape('"%s"' % key)
+    if value is None:
+        # 三种形态都要认：后面带逗号 / 它是最后一项（前面带逗号）/ 块里**只有它这一项**
+        # （`{"lit": 1}` 既无前逗号也无后逗号——第一版漏了这种，prune 报「计划了没剪到」）。
+        nb, n = re.subn(lit + r": \d+,\s*", "", body)
+        if not n:
+            nb, n = re.subn(r",\s*" + lit + r": \d+", "", body)
+        if not n:
+            nb, n = re.subn(lit + r": \d+", "", body)
+            if n:
+                if not nb.strip(" ,\n\t"):
+                    # 块空了：整块删掉（缺键等价于 0 额度，比留 `{}` 干净）
+                    end = i + 1
+                    if src[end:end + 1] == ",":
+                        end += 1
+                    if src[end:end + 1] == "\n":
+                        end += 1
+                    return src[:m.start()] + src[end:], True
+                nb = re.sub(r",\s*,", ",", nb)
+                nb = re.sub(r"\{\s*,", "{", nb)
+                nb = re.sub(r",\s*\}", "}", nb)
+    else:
+        nb, n = re.subn(lit + r": \d+", '"%s": %d' % (key, value), body)
+    if not n:
+        return src, False
+    return src[:m.end()] + nb + src[i:], True
+
+
+def prune_baselines(here: Path, write: bool = False) -> int:
+    """把三份基线里「已经不再成立」的条目剪掉（对标 `eslint --prune-suppressions`）。
+
+    为什么要有：三条规则（17 增量收编 / 25 写死名字 / 24 静默吞）都只罚新增、存量冻结，
+    存量一旦被修掉，基线里就留下**永远为 0 的额度**——它不报错，只是把「允许再犯」留着。
+    人肉维护的结果是本轮实测：名单缺项 25 条、可收紧 6 条，攒成一条只告警的噪声。
+
+    只剪「文件已不在盘 / 字面量次数已变少」，**不新增任何额度**（这是 prune，不是放宽）。
+    """
+    import json as _json
+    edits = []   # (path, block, key, value|None, 说明)
+    here = Path(here).resolve()
+
+    # ① 根级脚本冻结名单：文件已不在盘
+    try:
+        import scripts_root_baseline as srb
+        scripts = set(_scripts(here))
+        gone = sorted(set(srb.FROZEN) - scripts)
+        for stem in gone:
+            edits.append((here / "scripts_root_baseline.py", None, stem, None,
+                          f"根级脚本已不在盘：{stem}"))
+    except Exception as e:  # noqa: BLE001
+        print(f"· scripts_root_baseline 跳过：{e}")
+
+    # ② 写死资产名：字面量已消失 / 次数变少
+    try:
+        import name_lint_baseline as nlbase
+        import toollint_rules as _tr
+        hits = _tr.check_hardcoded_asset_name(here)
+        _, gone_h = _tr.name_lint_verdict(hits, nlbase.FROZEN)
+        from collections import Counter
+        actual = Counter((f, lit) for f, _no, _n, lit in hits)
+        for f, lit in gone_h:
+            n = actual.get((f, lit), 0)
+            edits.append((here / "name_lint_baseline.py", f, lit, n or None,
+                          f"{f} 「{lit[:40]}」→ {'删除' if not n else n}"))
+    except Exception as e:  # noqa: BLE001
+        print(f"· name_lint_baseline 跳过：{e}")
+
+    # ③ 静默吞异常：名单值可下调
+    try:
+        import toollint_rules_baseline as trb
+        import toollint_rules as _tr
+        hit2 = _tr.check_silent_broad_except(here)
+        from collections import Counter
+        per = Counter(h[0] for h in hit2)
+        for fname, cap in list((trb.STOCK.get("silent-broad-except") or {}).items()):
+            if per.get(fname, 0) < cap:
+                edits.append((here / "toollint_rules_baseline.py", "silent-broad-except",
+                              fname, per.get(fname, 0) or None,
+                              f"{fname}: {cap} → {per.get(fname, 0)}"))
+    except Exception as e:  # noqa: BLE001
+        print(f"· toollint_rules_baseline 跳过：{e}")
+
+    if not edits:
+        print("prune：三份基线都已是当前形状，没有可剪条目")
+        return 0
+    print(f"prune：可剪 {len(edits)} 条")
+    for path, _b, _k, _v, note in edits:
+        print(f"   - {path.name}: {note}")
+    if not write:
+        print("   （干跑。确认后加 --write 落盘；`--write` 会按文件原子写）")
+        return 0
+
+    import rigcheck_util as _u
+    touched, missed = {}, []
+    for path, block, key, value, note in edits:
+        src = touched.get(path) or path.read_text(encoding="utf-8")
+        new, ok = _prune_text(src, block, key, value)
+        touched[path] = new
+        if not ok:
+            missed.append(note)          # 计划了却没剪到 ⇒ 必须出声，不许静默 no-op
+    for path, src in touched.items():
+        if src == path.read_text(encoding="utf-8"):
+            continue
+        compile(src, str(path), "exec")      # 剪坏了立刻炸，不写盘
+        _u.atomic_write_text(path, src)
+        print(f"   写回 {path.name}")
+    if missed:
+        print(f"× prune：{len(missed)} 条**计划了但没剪到**（格式不认识 ⇒ 改这里的解析，别当成功）：")
+        for m_ in missed:
+            print("   - " + m_)
+        return 2
+    print("prune：完成（重跑 toollint 复核）")
+    return 0
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -2437,6 +2583,8 @@ if __name__ == "__main__":
     if "--write-viewer-contract" in _sys.argv:
         print(f"written {write_viewer_contract(_here)}")
         sys.exit(0)
+    if "--prune" in _sys.argv:
+        sys.exit(prune_baselines(_here, write="--write" in _sys.argv))
     if "--fast" in _sys.argv:
         sys.exit(run_fast(_here.parent, _here))
     if "--since" in _sys.argv:

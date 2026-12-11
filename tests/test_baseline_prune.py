@@ -1,0 +1,61 @@
+"""`toollint._prune_text`：三份基线的剪枝器（2026-12-11，census §十七 校准后落地）。
+
+这条工具的坑很具体：`name_lint_baseline` 里既有「一行一条」的多行块，也有
+`"repack_scale_probe.py": {"莲·常服": 1},` 这种**单行内联块**，还有「块里只有一条、
+前后都没有逗号」的形态。第一版只认一行一条 ⇒ 计划剪 6 条、实际一条没落地，
+靠人眼看 lint 读数才发现——所以现在剪不到必须返回 False，由调用方报「计划了但没剪到」。
+
+用法: python3 tests/test_baseline_prune.py
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+
+import toollint as T
+
+fails = []
+
+
+def check(cond, msg):
+    if not cond:
+        fails.append(msg)
+
+
+# ① 平铺集合：整行删除
+src = 'FROZEN = frozenset(\n[\n    "a",\n    "gone",\n    "b",\n])\n'
+new, ok = T._prune_text(src, None, "gone", None)
+check(ok and '"gone"' not in new and '"a"' in new and '"b"' in new, "平铺集合没剪对：%r" % (new,))
+
+# ② 多行块里的一项（带后逗号）
+src = 'X = {\n    "f.py": {"k1": 1,\n             "k2": 2},\n}\n'
+new, ok = T._prune_text(src, "f.py", "k1", None)
+check(ok and '"k1"' not in new and '"k2": 2' in new, "多行块没剪对：%r" % (new,))
+
+# ③ 块里只剩这一项（前后都没逗号）⇒ 整块删掉
+src = 'X = {\n    "f.py": {"only": 1},\n    "g.py": {"keep": 1},\n}\n'
+new, ok = T._prune_text(src, "f.py", "only", None)
+check(ok and "f.py" not in new and "g.py" in new, "单条目块没整块删：%r" % (new,))
+
+# ④ 计数下调（不是删）
+src = 'X = {\n    "f.py": {"k": 14, "j": 2},\n}\n'
+new, ok = T._prune_text(src, "f.py", "k", 3)
+check(ok and '"k": 3' in new and '"j": 2' in new, "计数没下调：%r" % (new,))
+
+# ⑤ 没这条 ⇒ 必须返回 False（否则就是静默 no-op）
+_, ok = T._prune_text('X = {\n    "f.py": {"k": 1},\n}\n', "f.py", "absent", None)
+check(ok is False, "找不到的条目被报成成功——又回到静默 no-op")
+
+# ⑥ 剪完仍是合法 Python
+src = 'X = {\n    "f.py": {"k": 1},\n}\n'
+new, ok = T._prune_text(src, "f.py", "k", None)
+try:
+    compile(new, "<prune>", "exec")
+except SyntaxError as e:
+    fails.append("剪出语法错误：%s\n%r" % (e, new))
+
+print("tests/test_baseline_prune.py: %s" % ("FAIL %d" % len(fails) if fails else "OK"))
+for f in fails:
+    print("  - " + f)
+raise SystemExit(1 if fails else 0)
