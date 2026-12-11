@@ -344,7 +344,7 @@ _DOC_HINTS = [
 ]
 
 
-def _doc_text(path: Path, limit: int = 1200) -> str:
+def _doc_text(path: Path, limit: int = 240) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")[:limit]
     except Exception:
