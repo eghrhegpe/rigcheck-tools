@@ -104,11 +104,7 @@ def contact_sheet(paths, out_png, cols=4):
 
 
 # —— 以下需要 bpy ——
-def _co(ob):
-    import pose_sweep as ps
-    P = ps._co(ob).astype(float)
-    M = np.array(ob.matrix_world)
-    return P @ M[:3, :3].T + M[:3, 3]
+from core.eval import world_co32 as _co
 
 
 def _hand_verts(m, bone):

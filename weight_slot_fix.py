@@ -13,6 +13,7 @@
 
 工具只改 **已存在的顶点组**；缺失的组不新建（避免给件凭空加骨）。
 """
+import riglib
 import json
 import sys
 from collections import deque
@@ -30,10 +31,7 @@ from rigcheck_util import parse_kv_argv  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 
 
-def main_arm():
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
+main_arm = riglib.main_arm
 
 
 def mesh_np(ob):

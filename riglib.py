@@ -1010,3 +1010,37 @@ def load_glb_or_exit(path):
     except (OSError, ValueError) as e:
         print(f"不是 GLB: {path}（{e}）", file=_s.stderr)
         raise SystemExit(2)
+
+
+def apply_chain(arm, bones, deg_each):
+    """绕世界 X 轴给链上每一节各加 deg_each：R=Mpose·Mrest⁻¹，再以 M⁻¹RM 落到 basis。
+
+    与 `pose2` 不同：不 mute 单根，整链每节都自己动，链末累积 = N×deg。
+    """
+    import math as _m
+    from mathutils import Matrix as _M
+    R = _M.Rotation(_m.radians(deg_each), 3, "X")
+    for b in bones:
+        pb = arm.pose.bones.get(b)
+        if pb is None:
+            continue
+        m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (m.inverted() @ R @ m).to_quaternion()
+    flush_view(1)
+
+
+def main_arm():
+    """按「挂了多少 mesh」选主骨架（与 pick_arm / pick_armature 判据不同，不合并）。"""
+    import bpy as _b
+    arms = [o for o in _b.data.objects if o.type == "ARMATURE"]
+    if not arms:
+        return None
+    return max(arms, key=lambda a: sum(1 for m in _b.data.objects
+                                       if m.type == "MESH" and m.parent == a))
+
+
+def blender_bin():
+    """Blender 可执行文件路径（唯一来源 blender_path.find，不在 PATH 里）。"""
+    import blender_path
+    return blender_path.find()

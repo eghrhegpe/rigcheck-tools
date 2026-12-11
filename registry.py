@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""registry.py — 「盘上有什么脚本 / 台账登记了谁」的唯一派生视图。
+
+**为什么单独一个模块**：`rigcheck_tools` 立的约是「纯数据、不 import 任何东西」，
+它只管 *登记了什么*；「盘上有什么」需要走文件系统，放进去就把那条约破了。
+于是派生视图都在这儿，消费方（toollint 的孤儿规则、archive 的退役候选、refgraph、code_index）
+一律读这里，别再各写一遍 `glob("*.py")`。
+
+**这不是"表"**：本模块不存任何名单，每次现算。手写台账（TOOLS）仍是唯一的人工输入。
+
+口径（三条都要记牢，以前四份实现各差一点）：
+  1. 根目录 `*.py`，排除 `__init__.py`；子目录（core/probe/gate/pipeline/legacy/tests）**不算**
+     「根级脚本」——它们在子目录里有自己的清单（tests 由 testrun 收）。
+  2. `tmp_` / `.tmp` 前缀是临时件，调用方自己滤（这里不替它决定，免得把「临时件」误当「不存在」）。
+  3. 台账的 `file` 字段可能带子目录（如 `spring_node/penetrate.mjs`），所以 `registered_files()`
+     返回的是**相对路径集合**，比对时按 basename 与 stem 各出一份。
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _tracked_stems(here):
+    """git 里提交过的根级脚本；拿不到 git 时返回 None（调用方退回 glob）。"""
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
+                            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp is None or cp.returncode != 0:
+        return None
+    return sorted(n[:-3] for n in cp.stdout.splitlines()
+                  if n.endswith(".py") and "/" not in n and n != "__init__.py")
+
+
+def script_paths(root=None):
+    """根级脚本（Path 列表，已排序，排除 __init__.py）。**盘上有的都算**，含未提交新件。"""
+    here = Path(root) if root else HERE
+    return sorted(p for p in here.glob("*.py") if p.name != "__init__.py")
+
+
+def script_stems(root=None, tracked_only=False):
+    """根级脚名词干。
+
+    `tracked_only=True` 只认 git 提交过的（含未提交新件会把「还没登记」判成「必须登记」，
+    孤儿清单当场变噪音）；拿不到 git 时退回 glob —— 与 toollint 的老口径逐字一致。
+    """
+    here = Path(root) if root else HERE
+    if tracked_only:
+        got = _tracked_stems(here)
+        if got is not None:
+            return got
+    return [p.stem for p in script_paths(here)]
+
+
+def tools():
+    """台账本体（导入失败时返回空 dict，方便单独 checkout 工具仓时跑体检）。"""
+    from rigcheck_tools import TOOLS
+    try:
+        return TOOLS
+    except Exception:                                    # noqa: BLE001
+        return {}
+
+
+def registered_files():
+    """台账登记的相对路径（`file` 字段原样）。"""
+    return {m["file"] for m in tools().values() if m.get("file")}
+
+
+def registered_stems():
+    """登记过的脚本词干（`file` 去掉后缀）。"""
+    return {p.rsplit(".", 1)[0].rsplit("/", 1)[-1] for p in registered_files()}
+
+
+def unregistered(root=None):
+    """盘上有、台账没有（按词干比）。这是"台账覆盖率"的分母减分子。"""
+    return [s for s in script_stems(root) if s not in registered_stems()]

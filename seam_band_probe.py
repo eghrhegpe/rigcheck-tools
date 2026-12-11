@@ -12,6 +12,7 @@
    - `spine_only_R{mm}`：带内**只重分 spine.* 的份额**，臂↔胸份额原样（本轮想验证的方案）。
    对每个候选报 spine.003 ±70 与 upper_arm.R −60 两档的 max / p99.9 / 尖刺占比。
 """
+import riglib
 import json
 import sys
 from collections import deque
@@ -29,10 +30,7 @@ from rigcheck_util import parse_kv_argv  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 
 
-def main_arm():
-    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    return max(arms, key=lambda a: sum(1 for m in bpy.data.objects
-                                       if m.type == "MESH" and m.parent == a)) if arms else None
+main_arm = riglib.main_arm
 
 
 def verts_world(ob):

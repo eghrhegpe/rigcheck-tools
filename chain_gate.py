@@ -15,6 +15,7 @@
     `all` 才带 5–9 骨（Blender 自见口径，引擎不认）。
   - `--parts` 同时出逐件读数，用于定位白牙/切缝落在哪件。
 """
+import riglib
 import json
 import sys
 from pathlib import Path
@@ -68,20 +69,7 @@ def meshes_of(arm, classes=("skin",)):
             and ps.klass(m.name) in classes]
 
 
-def apply_chain(arm, bones, deg_each):
-    """绕骨的世界 X 轴各转 deg_each：R=Mpose·Mrest⁻¹ 再以 M⁻¹RM 落到 basis。
-
-    与 ps._pose2 的区别是不 mute 单根——整链一起转，链上每节都自己动。
-    """
-    R = mathutils.Matrix.Rotation(np.radians(deg_each), 3, "X")
-    for b in bones:
-        pb = arm.pose.bones.get(b)
-        if pb is None:
-            continue
-        m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = (m.inverted() @ R @ m).to_quaternion()
-    ps._flush()
+apply_chain = riglib.apply_chain
 
 
 def _rows(rest, edges, base, cur, part):

@@ -173,21 +173,10 @@ def _json_files(root: Path) -> list[Path]:
 
 
 def _scripts(here: Path):
-    """根级脚本 stem 名单。**按工具仓 HEAD 取**，盘上未跟踪的 WIP 不算。
-
-    2026-12-06 实测假红：并发会话正在写的 `bind_gate.py` / `test_bind_gate.py` / `legend_render.py`
-    让 toollint 报「未挂 1 / 新增未收编 1 / 016 未覆盖 1」，而主仓文档按 HEAD 计数（docgen 的口径）
-    永远追不上——同一件事两处口径。这里对齐 docgen：git 拿不到时退回 glob。
-    """
-    try:
-        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
-                            capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        cp = None
-    if cp is not None and cp.returncode == 0:
-        return sorted(n[:-3] for n in cp.stdout.splitlines()
-                      if n.endswith(".py") and "/" not in n and n != "__init__.py")
-    return sorted(p.stem for p in here.glob("*.py") if p.name != "__init__.py")
+    """根级脚本词干（git 提交过的优先）。口径在 registry：tracked_only 的取舍与回退都在那儿，
+    这里只声明"我要的是提交过的"。"""
+    import registry
+    return registry.script_stems(here, tracked_only=True)
 
 
 def _script_refs(here: Path):
@@ -688,7 +677,8 @@ def check_tools_registry(root: Path, here: Path):
 
 
 # ------------------------------------------------------------------ 规则 15
-BLENDER_RUNNERS = ("blender_file", "blender_script")
+# 词表归一在 rigcheck_tools：以前这里写死两个字符串，runner="blender" 的 5 个件就这样漏检了
+BLENDER_KINDS = ("blender_file", "blender_script")
 
 
 def _imports_bpy(path: Path) -> bool:
@@ -740,10 +730,12 @@ def check_blender_dep(here: Path):
     for name, m in rigcheck_tools.TOOLS.items():
         f = here / m["file"]
         runner = m.get("runner")
-        if runner is None or not f.is_file():
+        if rigcheck_tools.runner_kind(m) == "none" and runner is None:
+            continue                                   # 明确「run.py 不直接调」的遗留摘要
+        if not f.is_file():
             continue
         declared.add(m["file"])
-        want_blender = runner in BLENDER_RUNNERS
+        want_blender = rigcheck_tools.is_blender(m)
         if _imports_bpy(f) != want_blender:
             mismatch.append((name, runner, _imports_bpy(f)))
     undeclared = [n for n in bpy_files if n not in declared]

@@ -40,13 +40,7 @@ import measure_metrics as mm                      # noqa: E402
 import saliency as sl                             # noqa: E402
 
 
-def _co(ob):
-    """求值后的世界坐标（必须走 depsgraph：直接读 v.co 拿到的是 rest 数据，
-    实测摆 60° 位移仍 0.0mm——这条坑在 §二十.72 的静音事故里踩过一次）。"""
-    import pose_sweep as ps
-    P = ps._co(ob).astype(float)
-    M = np.array(ob.matrix_world)
-    return P @ M[:3, :3].T + M[:3, 3]
+from core.eval import world_co32 as _co
 
 
 def _clear(arm):

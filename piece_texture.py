@@ -37,17 +37,7 @@ BPY = os.path.join(ROOT, "_rigcheck", "_bpy_piece.py")
 
 
 # ---------------- 几何 ----------------
-def parse_obj(path):
-    V, VT, F = [], [], []
-    for ln in open(path):
-        if ln.startswith("v "):
-            V.append([float(x) for x in ln.split()[1:4]])
-        elif ln.startswith("vt "):
-            VT.append([float(x) for x in ln.split()[1:3]])
-        elif ln.startswith("f "):
-            e = [s.split("/") for s in ln.split()[1:]]
-            F.append(([int(x[0]) - 1 for x in e], [int(x[1]) - 1 for x in e]))
-    return np.array(V), np.array(VT), F
+from core.objfile import parse_obj
 
 
 def write_obj(path, V, VT, F, sel=None):

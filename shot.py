@@ -11,6 +11,7 @@
 spec 按资产自动发现，人不需要记 spec 文件名。
 """
 from __future__ import annotations
+import riglib
 
 import argparse
 import json
@@ -42,9 +43,7 @@ def match(asset: str) -> list[dict]:
     return [s for s in specs() if asset in str(s.get("asset", "")) or asset in str(s.get("name", ""))]
 
 
-def blender() -> str:
-    import blender_path
-    return blender_path.find()
+blender = riglib.blender_bin
 
 
 def engine_sha() -> str:

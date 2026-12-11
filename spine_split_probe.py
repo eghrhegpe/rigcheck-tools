@@ -8,6 +8,7 @@
 真实前屈 70° 会分到 3–7 节；闸门现行「单骨 70°」是协议造出来的极端档。
 只读：导出 glb → 导入（无约束）→ 每节各转 total/N → 量 skin 并集。
 """
+import riglib
 import json
 import sys
 from pathlib import Path
@@ -51,17 +52,7 @@ def skin_meshes(arm):
             and ps.klass(m.name) == "skin"]
 
 
-def apply_chain(arm, bones, deg_each):
-    """每节加一份 world-X 旋转增量（局部 basis 换算），链上累积 = N×deg。"""
-    R = mathutils.Matrix.Rotation(np.radians(deg_each), 3, "X")
-    for b in bones:
-        pb = arm.pose.bones.get(b)
-        if pb is None:
-            continue
-        m = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = (m.inverted() @ R @ m).to_quaternion()
-    ps._flush()
+apply_chain = riglib.apply_chain
 
 
 def measure(arm, meshes, rest, edges, base):

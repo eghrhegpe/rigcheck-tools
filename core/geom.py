@@ -73,3 +73,9 @@ def sole_z(vs, foot_ids, sign):
     （本件 L 在 y=+0.075，写死 L=负会量到另一只脚）。空集仍抛 ValueError，与旧实现同口径。
     """
     return min(vs[i].z for i in foot_ids if vs[i].y * sign > 0)
+
+
+def smoothstep(x):
+    """三次 Hermite 平滑：x 先夹到 [0,1]，返回 3x²−2x³（S 曲线，两端导数为 0）。"""
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)

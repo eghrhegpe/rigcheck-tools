@@ -44,7 +44,7 @@ from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进
 from rigcheck_util import is_reports_under  # 证据落点闸：只认 _rigcheck/reports/bindgate/
 from rigcheck_util import BUDGET_TIERS, BONES_MIN, _ratio_band, rule_rev  # 预算分档/档位口径（R15-F4：下沉到 util，断开 rigfit→run 反向依赖）
 from rigcheck_util import RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
-from rigcheck_tools import TOOLS, DELIVER_CHAIN  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
+from rigcheck_tools import TOOLS, DELIVER_CHAIN, BLENDER_KINDS, runner_kind  # 编排脚本名集中台账（R15-F1/F8）+ deliver 三向映射（R15-F2/F9）
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
@@ -4178,13 +4178,14 @@ def cmd_raw(a) -> int:
         print(f"× 未知工具 {a.tool}：只有 TOOLS 登记过的才走 raw（清单见 run.py toollint）")
         return 2
     rest = [x for x in (a.rest or []) if x != "--"]
-    runner = (meta.get("runner") or "").lower()
-    if runner in ("python", "py"):
+    kind = runner_kind(meta)          # 词表归一在 rigcheck_tools（九个别名→七个 kind）
+    if kind == "python":
         p = run_py(a.tool, rest, label=a.tool, verbose=a.verbose)   # run_py 自己按 TOOLS 名解析文件
-    elif runner in ("blender_file", "blender_script"):
+    elif kind in BLENDER_KINDS:
         p = run_blender(meta["file"], rest, blend=a.blend, label=a.tool, verbose=a.verbose)
     else:
-        print(f"× {a.tool} 的 runner={runner!r} 不支持 raw（只认 python / blender_file / blender_script）")
+        print(f"× {a.tool} 的 runner={meta.get('runner')!r}（kind={kind}）不是可直跑的命令行工具"
+              f"（raw 只认 python / blender_file / blender_script）")
         return 2
     return p.returncode
 

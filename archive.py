@@ -33,15 +33,13 @@ LEGACY = HERE / "legacy"
 
 
 def _files():
-    return [p for p in HERE.glob("*.py") if p.name != "__init__.py"]
+    import registry
+    return registry.script_paths(HERE)
 
 
 def _tools():
-    try:
-        from rigcheck_tools import TOOLS
-        return {m["file"][:-3] for m in TOOLS.values()}
-    except Exception:
-        return set()
+    import registry
+    return registry.registered_stems()
 
 
 def _entry_keys():

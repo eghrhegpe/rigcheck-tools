@@ -19,6 +19,8 @@ rigfit、obj_diff、docs_lint、toollint、docdup、docgen、critique_log、flow
               blender_script —— `blender -b --python <file>`（脚本自己 import 资产，如 glb_probe 读 GLB）
               module      —— 进程内 `import`
               None        —— run.py 不直接调用（遗留摘要/被别的脚本用）
+              （历史上还混着 blender / lib / node / none 等写法，语义由 runner_kind() 归一：
+               九个写法 → 七个 kind；消费方不要再自己 in ("blender_file","blender_script")）
   digest    子进程 stdout 摘要回显关键词（run() 用）；None=全打印
   entry     run.py 子命令名（None=非子命令入口：内部/遗留）
   purpose   一句话职责（人读）
@@ -27,6 +29,46 @@ toollint 规则 6 会校验三方一致：文件在盘上存在 / entry 是真�
 要么被别的 `_rigcheck/*.py` 引用（否则报「孤儿候选」）。
 """
 from __future__ import annotations
+
+# ── runner 词表（唯一出处）────────────────────────────────────────────────────
+# 历史上同一个意思写成了九种：py / python / blender_file / blender_script / blender /
+# module / lib / node / none（还有真 None）。两份消费者各自写 if 判断，于是
+#   · toollint 的 BLENDER_RUNNERS 只认 blender_file/blender_script → 5 个 runner="blender"
+#     的件（body_meter / head_split / cut_head …）从来没被 bpy 一致性检查过；
+#   · run.py raw 同样不认 "blender"，`run.py raw body_meter` 直接报「不支持」。
+# 这里给一份别名表，消费者一律走 runner_kind()，数据一个都不改（改数据要 365 处，改读法一处）。
+KINDS = ("python", "blender_file", "blender_script", "module", "lib", "node", "none")
+
+ALIASES = {
+    "py": "python",
+    "python": "python",
+    "blender": "blender_script",       # 未注明要不要传 .blend 的旧写法，按"脚本自己 import 资产"解释
+    "blender_file": "blender_file",
+    "blender_script": "blender_script",
+    "module": "module",
+    "lib": "lib",
+    "node": "node",
+    "none": "none",
+    "": "none",
+}
+
+BLENDER_KINDS = ("blender_file", "blender_script")
+
+
+def runner_kind(meta):
+    """台账条目 → KINDS 里的一个。未知值直接报错，不静默当归类（旧代码默认当"不是 blender"）。"""
+    raw = (meta or {}).get("runner")
+    if raw is None:
+        return "none"
+    key = str(raw).strip().lower()
+    if key not in ALIASES:
+        raise ValueError("未知 runner %r（合法：%s）" % (raw, ", ".join(KINDS)))
+    return ALIASES[key]
+
+
+def is_blender(meta):
+    return runner_kind(meta) in BLENDER_KINDS
+
 
 TOOLS = {
     "shot_report": {"file": "shot_report.py", "runner": "py", "digest": None, "entry": "main",
@@ -761,7 +803,7 @@ TOOLS["tex_render_blender"] = {"file": "tex_render_blender.py", "runner": "blend
     "purpose": "贴图正交全身 + 头部特写渲染，目视判定贴图挂载与 UV 对齐"}
 TOOLS["export_obj_solid"] = {"file": "export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,
     "purpose": "开放壳实心化：补洞 → 统一法线 → 体素重网格，导出可做布尔/体素流程的实心件"}
-TOOLS["fix_obj_yup"] = {"file": "fix_obj_yup.py", "runner": "blender_script", "digest": None, "entry": None,
+TOOLS["fix_obj_yup"] = {"file": "fix_obj_yup.py", "runner": "python", "digest": None, "entry": None,
     "purpose": "OBJ 轴向归一：Blender Z-up ↔ 仓库约定 Y-up（height 在 ±Y）"}
 TOOLS["measure_arm"] = {"file": "measure_arm.py", "runner": "blender_script", "digest": None, "entry": None,
     "purpose": "手臂剖面测量：沿 +X 看 y 厚度剖面，定位肩/肘/腕的 x —— 关节位置的几何依据"}

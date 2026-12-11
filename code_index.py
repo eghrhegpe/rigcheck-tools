@@ -131,12 +131,15 @@ def _run_subcommands(run_py: Path) -> set:
 
 
 def _tools_entry() -> dict:
-    """`rigcheck_tools.TOOLS`：{脚本词干: entry}；导入失败返回空（单独 checkout 工具仓时正常）。"""
-    try:
-        import rigcheck_tools
-        return {m["file"][:-3]: m.get("entry") for m in rigcheck_tools.TOOLS.values()}
-    except Exception:  # noqa: BLE001 —— 台账是纯数据，读不到只影响登记一栏
-        return {}
+    """`{脚本词干: entry}` —— 走 registry（词干口径唯一；`file` 带子目录或非 .py 后缀时
+    老写法 `[:-3]` 会截出 "spring_node/penetrate." 这种永远匹配不上的键）。"""
+    import registry
+    out = {}
+    for m in registry.tools().values():
+        f = m.get("file") or ""
+        if f:
+            out[f.rsplit("/", 1)[-1].rsplit(".", 1)[0]] = m.get("entry")
+    return out
 
 
 def references(target: str, mods: dict, root: Path = ROOT) -> dict:

@@ -76,6 +76,20 @@ def vert_array32(o):
     return a.reshape(-1, 3)
 
 
+def world_co32(o):
+    """世界坐标 **float32 起点** 的 float64 副本（N,3）。
+
+    与 `vert_array(world=True)` 数学等价但舍入路径不同：这里先在局部 float32 上取值，
+    再手工乘 matrix_world；`vert_array` 走的是 Blender 内部已算好的世界 Vector。
+    下游全是 float32 阈值判定，换路径会把读数挪一点点（§二十.136 前的 `_co` 就是这个语义），
+    故两路并存，不可互相替代。
+    """
+    import numpy as _np
+    P = vert_array32(o).astype(_np.float64)
+    M = _np.array(o.matrix_world)
+    return P @ M[:3, :3].T + M[:3, 3]
+
+
 def sample_world(o, n=120):
     """抽稀采样：世界坐标下等步长取 ~n 个顶点（(N',3) float64）。
 

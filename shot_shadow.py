@@ -13,6 +13,7 @@
   FAIL  = 引擎自己裁（fixture 抓到了引擎的 bug）。
 """
 from __future__ import annotations
+import riglib
 
 import argparse
 import json
@@ -32,9 +33,7 @@ OUT = Path("/tmp/shot_shadow")
 MULT = 1.15
 
 
-def blender() -> str:
-    import blender_path
-    return blender_path.find()
+blender = riglib.blender_bin
 
 
 def find_source(asset: str) -> Path:
