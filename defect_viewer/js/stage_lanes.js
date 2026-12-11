@@ -1,6 +1,5 @@
-/* 阶段双车道（ADR-007 / docs/003）：生成侧 G0–G4 走 files.stage_gen，
-   绑定/阶段台账走 files.stage（新号 U1–U5，旧件仍可能是 S4–S6）。
-   纯函数，不碰 DOM；单测 stage_lanes.test.mjs 锁住「不再压成单条 S0–S6」。 */
+/* 阶段双车道：生成侧 G0–G4 走 files.stage_gen，绑定台账走 files.stage（U1–U5，旧件 S4–S6）。
+   纯函数不碰 DOM；单测锁住「不压回单条进度条」。 */
 
 export function stageLanes(asset) {
   if (!asset) return { gen: '—', led: '—' };

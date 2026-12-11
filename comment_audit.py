@@ -73,7 +73,8 @@ def comments_of(path: Path):
 def prose_of(block: str) -> str:
     """单块预算只量「散文」：JSDoc 的 @param/@returns 是类型签名，不是给人读的论证。
     整块长度会把一个带 3 个参数的标注算成 140 字长句，逼人删类型（2026-12-07 实测）。"""
-    b = JSDOC_TAG.sub("", block).replace("/*", "").replace("*/", "")
+    b = block.replace("/*", "").replace("*/", "")   # 先剥定界符，单行 `/** @type {...} */` 才认得出是标签
+    b = JSDOC_TAG.sub("", b)
     b = re.sub(r"^\s*\*\s?", "", b, flags=re.M)
     return re.sub(r"\s+", "", b)
 

@@ -1,9 +1,5 @@
-/* 变体池的唯一筛选入口：卡片、chip、3D 首版、四模同看共用同一份口径。
-
-之前 7 个调用点各写一遍 `(pm.variants||[]).filter(registered && !broken)` + gen/outfit
-过滤；任何一处改判据，其余不跟，就会出现「chip 有、舞台没有」或「四模选了另一版」。
-这里只做纯筛选，不碰 DOM、不读 curGen。
-*/
+/* 变体池唯一筛选入口：卡片、chip、3D 首版、四模共用。
+   以前 7 处各写一遍过滤，改一处其余不跟，就出现「chip 有、舞台没有」。只筛不画。 */
 export function variantPool(pm, genDir = null, opts = {}) {
   const all = Array.isArray(pm?.variants) ? pm.variants : [];
   const genScoped = genDir ? all.filter(v => v.dir === genDir) : all;

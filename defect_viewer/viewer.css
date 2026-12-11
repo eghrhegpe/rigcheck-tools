@@ -1054,7 +1054,7 @@
 .job-row button { font:inherit; font-size:11px; padding:2px 8px; border-radius:4px;
   border:1px solid #3b5266; background:#1b2a38; color:#cfe1f0; cursor:pointer; }
 
-/* 工具页（docs/1110 第 4 步）：清单只读展示，不占 3D 视口。 */
+/* 工具页：清单只读展示，不占 3D 视口。 */
 .tools-kpis { display:flex; gap:10px; flex-wrap:wrap; margin:4px 0 10px; }
 .tools-kpi { background:#161e29; border:1px solid var(--line); border-radius:10px; padding:8px 14px; min-width:86px; display:flex; flex-direction:column; gap:2px; }
 .tools-kpi b { font-size:17px; font-variant-numeric:tabular-nums; }
@@ -1078,7 +1078,7 @@ table.pt.tools-table th, table.pt.tools-table td { text-align:left; }
 table.pt.tools-table td { text-align:left; vertical-align:top; }
 .tools-table .tools-purpose { word-break:break-word; }
 
-/* 路径预警（docs/1110 补记三）：徽标 + 数据源页顶部清单。 */
+/* 路径预警：徽标 + 数据源页顶部清单。 */
 .pw-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:10px;
   color:#fbbf24; border:1px solid #5c4a1d; background:#2a2112; cursor:help; }
 .pw-ok { color:#7bd88f; font-size:12px; padding:8px 2px; }

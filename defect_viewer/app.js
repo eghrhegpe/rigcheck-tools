@@ -916,11 +916,11 @@ function assetVisual(a) {
   if (cover) return imgTag(cover, a.dir + ' 3D 分色正面');
   if (a.art) return `<img src="${a.art}" alt="${esc(a.dir)}" onerror="this.style.display='none'">`;
   // 缩略图 URL 由 /api/status 的 a.thumb 给出（服务端只认真存在的那张）；
-  // 以前这里硬拼 shots/<stem>_grid.png，文件不在就 404 再被 onerror 藏掉（docs/1110 遗留）。
+  // 以前这里硬拼 shots/<stem>_grid.png，文件不在就 404 再被 onerror 藏掉。
   return a.thumb ? `<img src="${a.thumb}" alt="${esc(a.dir)}" onerror="this.style.display='none'">` : '';
 }
 /* 路径预警：引用路径找不到 / 缩略图多个候选 / 文档路径失效——清单在「台账 → 数据源」顶部。
-   只显示事实（哪条路径、哪个候选），修法留给人（docs/1110 补记三）。 */
+   只显示事实（哪条路径、哪个候选），修法留给人。 */
 async function renderPathWarn() {
   const box = $('srcWarn');
   if (!box) return;
@@ -1524,9 +1524,8 @@ if (noWebGL) {
 
 /* 换读数只重建这一层；渲染器、相机、灯光一直留着。 */
 let matClay = null, matHeat = null;
-/* 双面法线打光（产品显示口径，ADR-009 §二十.48）：DoubleSide 让背面可见，但背面按原法线打光会近似纯黑，
-   薄壳翻面处就成片「暗块」，与真缺陷在视觉上无法区分。这里在片段着色器里按 gl_FrontFacing 翻转法线，
-   等价于两面都当正面照。只改显示，不动几何；「暗块」验收已换深度跳变判据，不吃光照。 */
+/* 双面法线打光：DoubleSide 让背面可见，按原法线打光却是黑块、与真缺陷难分；
+   片段着色器按 gl_FrontFacing 翻法线，两面同照。只改显示，不动几何。 */
 let twoSidedLight = true;
 function twoSidedNormals(mat) { mat.userData.twosidedHook = true; return mat; }
 function wireTwoSided(m) {
@@ -3059,7 +3058,7 @@ function applyData() {
     drawUV();
     return;
   }
-  // 分辨率封顶（ADR-009 §二十.53）：只判分辨率、不判缺陷；告诉接手的人「这版细节到毫米级就没了」。
+  // 分辨率封顶：只判分辨率、不判缺陷；告诉接手的人「这版细节到毫米级就没了」。
   const resTag = $('vResTag');
   if (resTag) {
     const rb = resBadge(D.resolution);
