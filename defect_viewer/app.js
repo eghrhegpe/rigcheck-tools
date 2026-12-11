@@ -26,7 +26,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
-  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed, SEV_COLOR } from './js/configs.js';
+  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed, SEV_COLOR, FRESH_MARK } from './js/configs.js';
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 import { pickUvPreviewVariant } from './js/uv_preview.js';
@@ -1224,7 +1224,16 @@ async function renderVariant() {
     `<div class="guide">该资产没有登记到白模目录（<code>obj原始模型*/</code> 或 <code>生成源*/</code>）。生成件进门后跑：<br>
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（119 §五：全保留全登记）</div>`;
   const noBlender = !(stat?.env?.blender);
+  // R51-F5：概览卡选版角标——决策链起点一眼答「先看哪版」；只读 pm.selection（与数据表同源，不新算）。
+  // 排序保持落盘序（chips/件号同序锚点不动），让 #1 靠角标现形而不是靠挪卡位。
+  const selByStem = Object.fromEntries(((pm.selection?.variants) || []).map(s => [stemOf(s.name), s]));
   grid.innerHTML = genNote + vs.map(v => {
+    const sv = selByStem[stemOf(v.name)];
+    const selChip = sv ? `<div class="vsel-chip">
+      ${sv.is_baseline ? `<span class="base" title="候选基准版（红线⑦：候选≠定版，依据见数据表）">🧭候选</span>` : ''}
+      <span class="rank" title="同批选版线索 #名次（基准版候选序，非单项排名）">#${sv.rank}</span>
+      ${sv.freshness && sv.freshness !== 'fresh' ? `<span class="untrust" title="读数新鲜度：${esc(FRESH_MARK[sv.freshness] || sv.freshness)}，名次不可信——重跑见数据表底部">⏳${esc(FRESH_MARK[sv.freshness] || sv.freshness)}</span>` : ''}
+    </div>` : '';
     const png = (pm.pngs || []).find(p => stemOf(p.in) === stemOf(v.name));
     const cmd = `blender -b -P _rigcheck/part_color.py -- --in "${v.dir}/${v.name}" --outdir _rigcheck/reports/${dir}_parts --tag ${stemOf(v.name)}_p --meta`;
     const isGlb = /\.glb$/i.test(v.name);
@@ -1252,7 +1261,7 @@ async function renderVariant() {
     return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}"
       data-testid="vw-variant-card" data-name="${esc(v.name)}" data-obj="${esc(v.name)}"
       title="${esc(v.dir)}/${esc(v.name)}${v.registered && !v.broken ? ' · 点开看白模 3D' : '（未登记/损坏，不能开 3D）'}">
-      ${img}<div class="vnow" aria-hidden="true">▶ 正在查看</div><div class="nm">${esc(stemOf(v.name))}</div>${bg}
+      ${img}<div class="vnow" aria-hidden="true">▶ 正在查看</div>${selChip}<div class="nm">${esc(stemOf(v.name))}</div>${bg}
     </div>`;
   }).join('') + (noBlender ? `<div class="guide" style="grid-column:1/-1">
     ⚠ <b>Blender 未找到 → 分色图渲不了</b>（数字读数不受影响）。配置三选一：

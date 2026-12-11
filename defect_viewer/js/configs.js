@@ -223,6 +223,7 @@ export const partActionWeight = act => {
   if (act.rank <= maxRank) return maxRank + 1 - act.rank;
   return act.rank === PART_ACTION_OK.rank ? 0 : 1;
 };
+export const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数', rev_retyped: '判据换义·不可比' };
 export const PART_TERMS = {
   component: { short: '连通块', full: '连通块（焊 0.1mm 拓扑壳）' },
   semantic:  { short: '语义部件', full: '语义部件（S4b 拆件节点序）' },
