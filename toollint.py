@@ -464,6 +464,59 @@ def check_shim_copies(root: Path, here: Path):
     return hits
 
 
+# ------------------------------------------------------------------ 规则 27
+def _def_sig(node):
+    """取 def 的参数表文本（Python 3.12 有 ast.unparse，能保住 posonly/默认值/vararg 全形态）。"""
+    try:
+        return ast.unparse(node.args)
+    except Exception:  # noqa: BLE001
+        return repr(node.args)
+
+
+def check_def_drift(here: Path):
+    """同一模块里「同名、不同签名」的顶层定义 —— 后者静默覆盖前者（R21 事故升级为常驻判据）。
+
+    现场（2026-12-11，`riglib.py`）：`clear_pose` 有 `(arm, keep_mode=False)` 与 `(arm, flush=None)`
+    两份，`render_still` 有 4 参与 2 参两份；Python **不报错**，保留后一份 —— 46 处调用全部 TypeError，
+    而当时 Blender 侧还没加 `--python-exit-code`，异常退 0，整套 anim 家族"一直绿"。
+
+    判据只认**模块级直接子节点**（`Module.body` 里的 def/class）：写进 `if/else`、`try/except`
+    分支里的重定义是**有意为之**（平台分流、可选依赖），不在本判据射程内。
+    「同名、同签名」顺序重定义也不算（`hair_bind.find(x)` 那种按脚本顺序覆盖是合法的）。
+
+    返回 `(hits, unparsed)`：`unparsed` 非空表示**有文件没法判**，调用方必须按 rc=2 处理，
+    不能因为「没找到命中」就读成合格。
+    """
+    hits, unparsed = [], []
+    files = sorted(here.glob("*.py"))
+    # 共享库与探针一起判：`riglib` 那次事故就在根级，但 `core/` 是成组共用的，
+    # 同名覆盖一旦发生，受害面比单脚本大得多（2026-12-11 实测两处都干净，先扫上）。
+    for sub in ("core", "probes"):
+        if (here / sub).is_dir():
+            files += sorted((here / sub).glob("*.py"))
+    for f in files:
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError as e:
+            unparsed.append(f"{f.relative_to(here)}:{e.lineno} {e.msg}")
+            continue
+        seen = {}
+        for node in tree.body:                    # 只扫模块级直接子节点
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                kind, sig = "def", _def_sig(node)
+            elif isinstance(node, ast.ClassDef):
+                kind, sig = "class", ""
+            else:
+                continue
+            prev = seen.get(node.name)
+            if prev and (prev[3] != kind or prev[2] != sig):
+                hits.append({"file": str(f.relative_to(here)), "name": node.name,
+                             "first": prev[1], "second": node.lineno,
+                             "sig_first": prev[2] or prev[3], "sig_second": sig or kind})
+            seen[node.name] = (kind, node.lineno, sig, kind)
+    return hits, unparsed
+
+
 # ------------------------------------------------------------------ 规则 4
 def check_entry_convention(here: Path):
     """`def main():` 且紧后函数体（2KB 窗口）内摸 sys.argv → 无法脱离进程测试。"""
@@ -1707,6 +1760,30 @@ def check_accounts_missing(here: Path):
     return sorted(s["missing"])
 
 
+def main_rc(root: Path, here: Path, runner=None) -> int:
+    """全闸唯一出口：把「判不了」与「有违规」彻底分开（§10.6 第 3 条）。
+
+    历史坑：判据内部抛异常 → 进程 traceback 退出，rc=1；而 rc=1 的语义是「有违规」。
+    于是"检查器自己没跑成"被读成"代码有问题"，人去改的是被检查的代码（`run_fast` 的
+    3 元组解包崩过一次正是这种脸）。这里把两条路钉死：
+
+    - `CheckUnavailable` / 任何未捕获异常 → **rc=2**，并明说「不是『有违规』」；
+    - 正常跑完 → 由 `run()` 给 0 或 1。
+    """
+    import traceback
+    _run = runner or run
+    try:
+        return _run(root, here)
+    except CheckUnavailable as e:
+        print(f"× 判据无法执行（rc=2 —— 这是「没判」，不是「有违规」）：{e}")
+        return 2
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        print(f"× 判据内部异常，无法判合格（rc=2 —— 不是「有违规」）：{type(e).__name__}: {e}")
+        return 2
+
+
+
 def run(root: Path, here: Path) -> int:
     rc = 0
     refused = False   # rc=2「没法判」优先于任何「有违规」：后面分项再把 rc 拍成 1 不能盖掉拒跑
@@ -1756,6 +1833,21 @@ def run(root: Path, here: Path) -> int:
         if len(shims) > 20:
             print(f"   …… 其余 {len(shims) - 20} 个略")
     print(f"toollint/shim-copies：{len(shims)}")
+
+    drift, unparsed = check_def_drift(here)
+    if drift:
+        rc = 1
+        print(f"× 同模块「同名不同签名」顶层定义 {len(drift)} 处（后者静默覆盖前者，Python 不报错）：")
+        for h in drift:
+            print(f"   - {h['file']}:{h['first']} 与 :{h['second']} 都定义 {h['name']}"
+                  f"（{h['sig_first']} / {h['sig_second']}）")
+    if unparsed:
+        rc = 2
+        refused = True
+        print(f"× 有 {len(unparsed)} 个文件解析不了，本条无法判（rc=2，不是「合格」）：")
+        for u in unparsed[:10]:
+            print("   - " + u)
+    print(f"toollint/def-drift：同名重定义 {len(drift)} 处" + ("" if not unparsed else f" / 未判 {len(unparsed)}"))
 
     entries = check_entry_convention(here)
     if entries:
@@ -2284,7 +2376,9 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
                 print(f"   …… 其余 {len(keep) - 10} 处略")
         print(f"toollint(fast)/{key}：{len(keep)}")
 
-    print(f"toollint(fast)：{'OK' if rc == 0 else 'FAIL'}  （判了 {len(files)} 个文件："
+    # rc=2 与 rc=1 分开说：前者是「没判成」，后者才是「有违规」，别让人拿着 2 去改代码
+    verdict = {0: "OK", 1: "FAIL", 2: "拒判"}.get(rc, f"rc={rc}")
+    print(f"toollint(fast)：{verdict}  （判了 {len(files)} 个文件："
           f"{', '.join(files[:6])}{' …' if len(files) > 6 else ''}）")
     return rc
 
@@ -2308,4 +2402,4 @@ if __name__ == "__main__":
         if not rev:
             sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
         sys.exit(run_fast(_here.parent, _here, since=rev))
-    sys.exit(run(_here.parent, _here))
+    sys.exit(main_rc(_here.parent, _here))
