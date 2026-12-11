@@ -531,6 +531,11 @@ TOOLS = {
         "entry": "main",
         "purpose": "合成髋屈循环（余弦抬/放）逐帧量裙穿透：给静态给不出的滞留长度与物理加重量",
     },
+    "pmx_skirt_probe": {
+        "file": "pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体"),
+        "entry": "main",
+        "purpose": "读 PMX 裙刚体/关节参数（形状半径、质量、阻尼、限位、碰撞组）与他人裙物理做对照",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",

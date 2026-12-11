@@ -45,6 +45,11 @@ PEAK = arg("peak", 55.0)       # 峰值前抬角（度）
 LOW = arg("low", 20.0)         # 谷值
 NF = arg("frames", 48)         # 一个来回的帧数
 CYC = arg("cycles", 2)
+PRESET = arg("preset", "cycle")
+LIFT = arg("lift", 14)
+HOLD = arg("hold", 10)
+DROPF = arg("dropf", 6)
+REST = arg("rest", 10)
 WARM = arg("warm", 24)
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
@@ -136,6 +141,24 @@ def curve(t):
     return PEAK - (PEAK - LOW) * s
 
 
+def schedule():
+    """一帧一个角度。cycle=余弦来回；impact=缓抬→停→快落→停（落段越短角速度越大）。"""
+    if PRESET == "cycle":
+        return [curve(i / NF) for i in range(NF)]
+    out = []
+    for i in range(LIFT):
+        t = i / max(1, LIFT - 1)
+        out.append(LOW + (PEAK - LOW) * (0.5 - 0.5 * math.cos(math.pi * t)))
+    out += [PEAK] * HOLD
+    for i in range(1, DROPF + 1):
+        out.append(PEAK - (PEAK - LOW) * i / DROPF)
+    out += [LOW] * REST
+    return out
+
+
+SCHED = schedule()
+
+
 def run(mode):
     if mode == "spring":
         arm.data.vrm_addon_extension.spring_bone1.enable_animation = True
@@ -150,9 +173,10 @@ def run(mode):
         sc.frame_set(f)
     frames = []
     f = 1
+    prev = None
     for c in range(CYC):
-        for i in range(NF):
-            deg = curve(i / NF)
+        for i in range(len(SCHED)):
+            deg = SCHED[i]
             ths["L_Thigh"].rotation_euler[0] = math.radians(deg)
             ths["R_Thigh"].rotation_euler[0] = math.radians(-deg * 0.45)
             sc.frame_set(f)
@@ -166,13 +190,16 @@ def run(mode):
                 pen = np.maximum(pen, SM.pen_of(SM.to_local(V, Mh), LEG[s]))
             P = pen[pen > 0.002]
             p99, _smax, _amax, _ap99, _nbig = SM.stretch_stats(V, rest_v, E)
+            spd = 0.0 if prev is None else abs(deg - prev)
+            prev = deg
             frames.append({"i": len(frames), "deg": round(deg, 2), "n": int(len(P)),
                            "pen_max": round(float(P.max() * 1000) if len(P) else 0.0, 2),
-                           "stretch_p99": round(p99, 2)})
+                           "spd": round(spd, 2), "stretch_p99": round(p99, 2)})
     return frames
 
 
-out = {"src": os.path.basename(src), "low": LOW, "peak": PEAK, "nf": NF, "cycles": CYC}
+out = {"src": os.path.basename(src), "low": LOW, "peak": PEAK, "nf": NF, "cycles": CYC,
+       "preset": PRESET, "lift": LIFT, "hold": HOLD, "dropf": DROPF, "rest": REST}
 for mode in ("rigid", "spring"):
     fr = run(mode)
     ns = [x["n"] for x in fr]
