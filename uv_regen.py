@@ -32,9 +32,10 @@ if HERE not in sys.path:
 
 import uv_seam_metrics
 
-DEFAULT_BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+import blender_path
+DEFAULT_BLENDER = blender_path.find()
 DEFAULT_UVGAMI = "/home/user/dev/_tools/uvgami"
-BLENDER_PY = "/home/user/dev/_tools/blender-5.2.5-linux-x64/5.2/python/bin/python3.13"
+BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER)
 
 
 # ---------------------------------------------------------------- obj 读写

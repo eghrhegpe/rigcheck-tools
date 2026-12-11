@@ -30,7 +30,9 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BLENDER = os.environ.get("RIG_BLENDER", "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender")
+sys.path.insert(0, str(HERE))
+import blender_path
+BLENDER = blender_path.find()
 P99_GATE = 1.6
 MAX_TRIES = 6          # 每侧每轮最多起 6 次 Blender（3 候选带 × 2 符号），防止无解时死跑
 

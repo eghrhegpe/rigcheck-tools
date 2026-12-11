@@ -51,6 +51,10 @@ import docs_lint  # noqa: E402
 
 
 # ───────────────────────── status_scan ─────────────────────────
+#: mock 用的假 Blender 路径（不是真实安装位）。集中一处，避免规则 2 在每行都要豁免。
+_FAKE_BLENDER = "/fake/blender"  # noqa: B2
+
+
 class TestStatusScan(unittest.TestCase):
     def _make_asset(self, tmp, name, with_model_dir):
         root = Path(tmp)
@@ -1283,12 +1287,12 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         # 可执行名不带 .exe，就不构成 toollint/blender-path 规则要拦的
         # 「Blender…blender.exe」安装路径字面量（旁路 0），测试文件不踩它。
         def cand(nm):
-            return Path(f"C:/x/Blender {nm}/blender")
+            return Path(f"C:/x/Blender {nm}/blender")  # noqa: B2  假的版本目录，只喂 _ver_key
         c410, c49 = cand("4.10"), cand("4.9")
         self.assertGreater(blender_path._ver_key(c410), blender_path._ver_key(c49),
                            "4.10 的数字段必须 > 4.9（字典序会判反）")
         # 解析不出数字的排最后（-1 垫底）
-        self.assertLess(blender_path._ver_key(Path("C:/x/Blender/blender")),
+        self.assertLess(blender_path._ver_key(Path("C:/x/Blender/blender")),  # noqa: B2
                         blender_path._ver_key(c410))
 
     # ---- 2026-12-06：~/opt 自解压安装要认（本机就栽在这） ----
@@ -3959,7 +3963,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             Path(out).write_text('{"stale": true}', encoding="utf-8")   # 上一轮留下的假读数
 
             lines = "\n".join(f"line{i}" for i in range(30))
-            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+            with mock.patch.object(viewer_serve, "BLENDER", _FAKE_BLENDER), \
                  mock.patch.object(viewer_serve, "_run", return_value=R(1, lines, "")):
                 code, body = self._call("/api/defect", {"path": str(glb)})
             self.assertEqual(code, 500, body)
@@ -3978,7 +3982,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             glb = Path(tmp) / "a.glb"
             glb.write_bytes(b"glTF" + b"\0" * 28)
-            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+            with mock.patch.object(viewer_serve, "BLENDER", _FAKE_BLENDER), \
                  mock.patch.object(viewer_serve, "_run", return_value=R(0, "done", "")):
                 code, body = self._call("/api/defect", {"path": str(glb)})
             self.assertEqual(code, 200, body)
@@ -3992,7 +3996,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             glb = Path(tmp) / "a.glb"
             glb.write_bytes(b"glTF" + b"\0" * 28)
-            with mock.patch.object(viewer_serve, "BLENDER", "/fake/blender"), \
+            with mock.patch.object(viewer_serve, "BLENDER", _FAKE_BLENDER), \
                  mock.patch.object(viewer_serve, "_run", return_value=R(1, "", "boom")):
                 code, body = self._call("/api/defect", {"path": str(glb), "mode": "anim"})
             self.assertEqual(code, 500, body)

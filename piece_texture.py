@@ -28,11 +28,14 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BLENDER = "/home/user/opt/blender-5.2.5-linux-x64/blender"
+sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
+import blender_path
+BLENDER = blender_path.find()
 BPY = os.path.join(ROOT, "_rigcheck", "_bpy_piece.py")
 
 

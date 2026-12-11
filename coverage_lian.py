@@ -25,7 +25,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-BLENDER = os.environ.get("BLENDER") or "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+import blender_path
+BLENDER = blender_path.find()
 DEFAULT_BLEND = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/"
                  "LIN_rigged_spring.blend")
 DEFAULT_ASSET = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/asset.json")

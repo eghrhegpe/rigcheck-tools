@@ -1,7 +1,7 @@
 """参照模型回归测试：干净的人工作者模型上，体检必须全绿。
 
-用法（无头 Blender）：
-    /home/user/dev/_tools/blender-5.2.5-linux-x64/blender -b --factory-startup \
+用法（无头 Blender，安装位走 blender_path.py 探测，别照抄机器路径）：
+    "$(python3 _rigcheck/blender_path.py)" -b --factory-startup \
         --python _rigcheck/test_reference_green.py
 
 存在意义（ADR §二十.79）：本轮在参照模型上抓到 3 个脚本缺陷（辅助组算影响骨、

@@ -12,8 +12,10 @@
 """
 import sys, os, json, subprocess, shutil
 
-BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+import blender_path
+BLENDER = blender_path.find()
 
 A = sys.argv[1:]
 out = A[A.index("--out") + 1]

@@ -98,8 +98,16 @@ from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨�
 import rigcheck_util  # 规则 16 指纹判定单源（R38-F8：judge_readout_fingerprint）
 from rigcheck_util import reports_root, effective_tool_root  # 规则 13/14 扫工具仓，不随 --path 资产根漂（docs/753）
 
-# `Blender */blender.exe` / `Blender 5.2\blender.exe` 都算路径硬编码。
-RE_BLENDER_PATH = re.compile(r"Blender[^\"'\n]{0,20}blender\.exe")
+# Blender 安装路径硬编码。三条形态都要认——2026-12-11 实测：旧版只有 Windows 那条
+# (`Blender 5.2\blender.exe`)；本机 7 处 Linux 硬编码（`…/blender-5.2.5-linux-x64/blender`）
+# 在云主机上**全数漏判**，规则 2 命中 0，规则形同虚设。凡「字面量里出现安装目录」即红，
+# 运行时取值一律走 blender_path.try_find()（唯一实现）。
+RE_BLENDER_PATH = re.compile(
+    r"Blender[^\"'\n]{0,20}blender\.exe"                          # Windows 安装位
+    r"|[\w~./\-]*blender-\d[^\"'\s]*/(?:blender|python[0-9.]*)"   # blender-5.2.5-linux-x64/blender
+    r"|[\w~./\-]*blender\*/blender"                               # 通配 blender*/blender
+    r"|[\"'][^\"'\n]*/blender[\"']"                                # 引号内绝对/相对安装路径
+)
 SHIM_MARK = "runpy.run_path"
 SKIP_DIRS = {".git", "upstream", "node_modules", "__pycache__", "legacy", "papers", "reference", "vendor"}
 SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work 影子副本扫描别把它当第二份（149）
@@ -389,16 +397,30 @@ def check_index(root: Path, here: Path):
 
 
 # ------------------------------------------------------------------ 规则 2
+#: 行内豁免标记（与 `# noqa: E402` 同一习惯）。只给「字面量是测试桩、不是真实安装位」用，
+#: 例如测 `_ver_key` 排序时喂的 `C:/x/Blender 5.2/blender`、mock 用的 `/fake/blender`。
+#: 真实安装位一律走 blender_path.try_find()，不给豁免。
+RE_BLENDER_OK = re.compile(r"#\s*noqa:\s*B2\b")
+
+
 def check_blender_bypass(here: Path):
+    """扫根目录 + `tests/` + `probes/`：2026-12-11 前只 glob 根一层，`tests/test_piece_snapshot.py`
+    的硬编码在子目录里，规则从没看见它。"""
     hits = []
-    for p in sorted(here.glob("*.py")):
+    files = sorted(here.glob("*.py"))
+    for sub in ("tests", "probes"):
+        d = here / sub
+        if d.is_dir():
+            files += sorted(d.glob("*.py"))
+    for p in files:
         if p.name in ("blender_path.py", "toollint.py"):
             continue
         for no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            if line.lstrip().startswith("#"):
+            if line.lstrip().startswith("#") or RE_BLENDER_OK.search(line):
                 continue
             if RE_BLENDER_PATH.search(line):
-                hits.append((p.name, no, line.strip()[:100]))
+                rel = p.relative_to(here).as_posix()
+                hits.append((rel, no, line.strip()[:100]))
     return hits
 
 

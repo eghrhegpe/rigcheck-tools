@@ -18,7 +18,10 @@ import re
 import shutil
 from pathlib import Path
 
-_ENV = ("RIGCHECK_BLENDER", "BLENDER_EXE")
+#: 用户可指定的环境变量，按优先级。2026-12-11 补全后两个：此前各脚本自己
+#: `os.environ.get("BLENDER")` / `("RIG_BLENDER")` 再兜一个硬编码字面量，
+#: 等于「唯一实现之外还有三套变量名 + 一份默认值」，换机器就崩。
+_ENV = ("RIGCHECK_BLENDER", "BLENDER_EXE", "RIG_BLENDER", "BLENDER")
 _WIN_ROOTS = (Path(r"C:\Program Files\Blender Foundation"),
               Path(r"C:\Program Files\Blender"))
 # 用户自解压位（2026-12-06 加）：云主机/无 root 的机器常把 Blender 解到 ~/opt，
@@ -91,6 +94,22 @@ def try_find():
                             key=_ver_key, reverse=True)
     cands += [p for p in _OTHER if p.exists()]
     return str(cands[0]) if cands else None
+
+
+def bundled_python(blender: str | None = None) -> str:
+    """Blender 自带的 python 解释器（`<安装目录>/<ver>/python/bin/python3.x`）。
+
+    2026-12-11 加：`uv_regen.py` 原先把它写成安装路径字面量，换机器/换版本即失效。
+    找不到就回落 `sys.executable` 并让调用方自己判断——不抛异常，因为这个解释器
+    只用于「在 Blender 之外 import bpy 相关的纯 py 模块」这类可选路径。
+    """
+    import sys as _sys
+    exe = blender or try_find()
+    if not exe:
+        return _sys.executable
+    base = Path(exe).resolve().parent
+    cands = sorted(base.glob("*/python/bin/python3.*"))
+    return str(cands[-1]) if cands else _sys.executable
 
 
 def find_blender():

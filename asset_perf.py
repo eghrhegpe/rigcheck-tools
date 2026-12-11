@@ -25,8 +25,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import blender_path
+BLENDER = blender_path.find()
 BASELINE = 3.69          # 人工作者参照件 abs max
 GATE = {"seam40": 3.69, "rot40": 5.00}
 NORM_TOL = 1.05          # 尺度归一容差

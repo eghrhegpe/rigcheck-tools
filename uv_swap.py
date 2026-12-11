@@ -25,7 +25,8 @@ if HERE not in sys.path:
 
 import uv_seam_metrics
 
-DEFAULT_BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+import blender_path
+DEFAULT_BLENDER = blender_path.find()
 BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")
 
 

@@ -26,7 +26,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER = os.environ.get("BLENDER") or "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+sys.path.insert(0, HERE)
+import blender_path
+BLENDER = blender_path.find()
 CANON = os.path.join(HERE, "pose_canonical.py")
 DEFAULT_GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")
 

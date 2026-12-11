@@ -11,7 +11,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 
 class _Skip(Exception):
     """「验不了」≠「过了」≠「坏了」：第三种结果必须单独喊出来，并计入汇总。"""
-BLENDER = os.environ.get("BLENDER", "/home/user/opt/blender-5.2.5-linux-x64/blender")
+import blender_path
+BLENDER = blender_path.find()
 RAW = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_tpose_p2_bind.blend")
 WORK = os.path.join(ROOT, "rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/.work")
 CLEAN_FIX = os.environ.get("CONTRACT_CLEAN_BLEND") or os.path.join(WORK, "fixtures/01_parts_clean.blend")

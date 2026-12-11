@@ -30,7 +30,9 @@ from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.join(HERE, "run.py")
-BLENDER = os.environ.get("RIG_BLENDER", "/home/user/opt/blender-5.2.5-linux-x64/blender")
+sys.path.insert(0, HERE)
+import blender_path
+BLENDER = blender_path.find()
 
 # (id, 级别, 说明)——顺序即执行顺序，便宜在前
 CORE = [

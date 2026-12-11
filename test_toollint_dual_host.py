@@ -23,7 +23,7 @@ def collect(blend):
     import bpy
     return {}
 def main():
-    p = subprocess.run(["/opt/blender", "-b", "--python-exit-code", "1", "-P", os.path.abspath(__file__),
+    p = subprocess.run(["/opt/blender", "-b", "--python-exit-code", "1", "-P", os.path.abspath(__file__),  # noqa: B2  夹具内容
                         "--", "x.blend", "--facts"], capture_output=True, text=True)
     return p
 '''

@@ -16,7 +16,9 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_path
+BLENDER = blender_path.find()
 BLENDS = [
     "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend",
     "/home/user/Doubao/chats/38459753770237186/v5/lian_v19_skirt.blend",
