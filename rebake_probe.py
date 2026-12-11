@@ -24,7 +24,7 @@ from xatlas_pack import atlas_generate  # noqa: E402
 
 # 2026-12-11：原图集版（lian_tri_atlas_animated.glb）已随绑定工作室清空删除（§二十.151），
 # 默认改指 v21（单材质 + 2Kpbr 四分图）；忠实度探针照样吃 baseColor。
-DEFAULT = "rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v21.glb"
+DEFAULT = "rigcheck-dist/永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo3d-p2）/莲-常服-绑定基线v21.glb"  # name-ok: 探针默认件，改名随 ADR §二十.227 一并改
 RES = 2048
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 def bake(src, src_uv, dst_uv, res):
