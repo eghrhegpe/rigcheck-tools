@@ -680,6 +680,15 @@ def main():
         if "needs bpy" in by_why:
             print("  ↑ 这批在本机 testrun 里不被覆盖（要 bpy）。验法：")
             print("    blender -b --factory-startup --python-exit-code 1 --python <该文件>")
+    # ENV 也必须点名（12-12 补）：`ENV=2` 只说明「两个文件没跑」，不说是谁、缺什么。
+    # ENV 是覆盖缺口，不是绿——不点名就等于把「没测」藏进数字里。
+    envs = [r for r in report if r.get("status") == "ENV"]
+    if envs:
+        by_why = {}
+        for r in envs:
+            by_why.setdefault((r.get("why") or "?").split("；")[0][:60], []).append(r["file"])
+        for why, files in sorted(by_why.items()):
+            print(f"ENV({why}) {len(files)} 个：{' '.join(sorted(files))}")
     budgeted = [r for r in report if r.get("why") == "budget"]
     if budgeted:
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")
