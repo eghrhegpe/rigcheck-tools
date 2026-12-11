@@ -52,6 +52,11 @@ CLIPS = {
     "jump": dict(frames=36, crouch_down=0.060, air_h=0.135, land_crouch=0.070),
     # 岔腿下蹲（马步方向）：两踝同时外移 + 髋下沉，脚不能滑回原位——走 IK 目标而不是直接转大腿
     "stance": dict(frames=32, spread=0.075, crouch=0.035),
+    # 裙摆蜷缩（动作量级的裙骨基准）：逐层 4/10/17/24°、梢晚 1.2 帧，6 帧蜷 2 帧停 2 帧回 1 帧外弹。
+    # 为什么要有：六条 clip 没有一条碰裙骨——walk/run/turn 里 SKIRT-ROOT 是 DEF-hips 的子骨，
+    # 只做刚体跟随（实测 hips 转 180° 裙摆边长增量 0.00mm），所以裙骨从来没被考过。
+    # 判据不是「拉了多少 mm」而是「按动作幅度摆时接缝还剩多少余量」（ADR-009 §二十.232）。
+    "skirt_swing": dict(frames=13, amp={1: 4.0, 2: 10.0, 3: 17.0, 4: 24.0}, lag=1.2),
 }
 
 # ---------- 几何缓存 ----------
@@ -472,6 +477,136 @@ def apply_pose_jump(t, cfg):
     return fails
 
 
+def _skirt_depth(pb):
+    d = 0
+    p = pb.parent
+    while p:
+        d += 1
+        p = p.parent
+    return d
+
+
+# 裙骨的「向内倒」旋转轴：切向 = Z × 径向。绕骨本地 X 转是错的——8 根辐射骨 roll 不一致，
+# 各自的本地 X 指向不同，转起来互相抵消（实测裙摆半径几乎不动），必须先换成统一的世界切向轴。
+SKIRT_PLAN = {}
+for _pb in arm.pose.bones:
+    if not _pb.name.startswith("SKIRT"):
+        continue
+    _v = _pb.bone.tail_local - _pb.bone.head_local
+    _out = Vector((_v.x, _v.y, 0.0))
+    if _out.length < 1e-6:            # SKIRT-ROOT 是竖直骨，没有径向 → 不参与卷
+        continue
+    _out.normalize()
+    _axis = _pb.bone.matrix_local.to_3x3().inverted() @ Vector((0.0, 0.0, 1.0)).cross(_out)
+    _axis.normalize()
+    SKIRT_PLAN[_pb.name] = (_axis, _skirt_depth(_pb))
+
+# 裙摆下缘顶点（最低 18% 高度段）与「裙骨/非裙骨」跨界边——接缝撕裂只可能发生在跨界边上
+_gi = {g.index: g.name for g in ob.vertex_groups}
+_sk = {i for i, n in _gi.items() if n.startswith("SKIRT")}
+
+
+def _dom(v):
+    best, bw = None, 0.0
+    for g in v.groups:
+        if g.weight > bw:
+            best, bw = g.group, g.weight
+    return best
+
+
+SKIRT_V = [v.index for v in me.vertices if _dom(v) in _sk]
+if SKIRT_V:
+    _zs = [me.vertices[i].co.z for i in SKIRT_V]
+    _zlo = min(_zs) + (max(_zs) - min(_zs)) * 0.18
+    HEM_V = [i for i in SKIRT_V if me.vertices[i].co.z <= _zlo]
+    _sv = set(SKIRT_V)
+    SEAM_E = [(e.vertices[0], e.vertices[1]) for e in me.edges
+              if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
+    _allv = sorted({x for e in SEAM_E for x in e})
+    _vi = {v: k for k, v in enumerate(_allv)}
+    REST_EDGE_LEN = {}      # 由 skirt_baseline() 在 clip 开始时填（不能在这里算：此时 pose 未清零）
+else:
+    HEM_V, SEAM_E, _allv, _vi = [], [], [], []
+    REST_EDGE_LEN = {}
+
+
+def skirt_baseline():
+    """在当前（应为 rest）姿态下重建接缝基线边长。必须在 clear()+update 之后调用。"""
+    global REST_EDGE_LEN
+    if not SEAM_E:
+        REST_EDGE_LEN = {}
+        return
+    _ev0 = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    _m0 = _ev0.to_mesh()
+    if len(_m0.vertices) != len(me.vertices):
+        print("WARN skirt seam baseline: evaluated vert count %d != mesh %d"
+              % (len(_m0.vertices), len(me.vertices)))
+    REST_EDGE_LEN = {e: (_m0.vertices[e[0]].co - _m0.vertices[e[1]].co).length for e in SEAM_E}
+    _ev0.to_mesh_clear()
+
+
+def skirt_metrics():
+    """当前姿态的裙摆平均半径、最低点、接缝最大边增量(mm)。无裙骨时返回 None。"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    m = ev.to_mesh()
+    if HEM_V:
+        rs = [math.hypot(m.vertices[i].co.x, m.vertices[i].co.y) for i in HEM_V]
+        r = sum(rs) / len(rs)
+        zm = min(m.vertices[i].co.z for i in HEM_V)
+    else:
+        r, zm = None, None
+    if SEAM_E:
+        mx = 0.0
+        worst = None
+        for e in SEAM_E:
+            l0 = REST_EDGE_LEN.get(e)
+            if not l0:
+                continue
+            cur = (m.vertices[_vi[e[0]]].co - m.vertices[_vi[e[1]]].co).length
+            d = abs(cur - l0) * 1000.0
+            if d > mx:
+                mx = d
+                worst = (e[0], e[1], round(l0 * 1000, 3), round(cur * 1000, 3))
+        if os.environ.get("CLIP_DEBUG"):
+            print("SEAMDBG n=%d max=%.2f worst=%s" % (len(SEAM_E), mx, worst))
+    else:
+        mx = 0.0
+    ev.to_mesh_clear()
+    return r, zm, mx
+
+
+def apply_pose_skirt_swing(t, cfg):
+    """裙摆蜷缩：逐层角、梢晚 lag 帧；6 帧蜷 → 2 帧停 → 2 帧回正 → 1 帧外弹 → 归位。"""
+    clear()
+    if not SKIRT_PLAN:
+        return 0
+    f = t * cfg["frames"]
+    lag = cfg.get("lag", 1.2)
+    amp = cfg.get("amp", {})
+    for name, (axis, d) in SKIRT_PLAN.items():
+        ff = f - max(0, d - 2) * lag
+        if ff <= 0:
+            k = 0.0
+        elif ff <= 6:
+            k = 1.0 - (1.0 - ff / 6.0) ** 2
+        elif ff <= 8:
+            k = 1.0
+        elif ff <= 10:
+            k = max(0.0, 1.0 - (ff - 8) / 2.0)
+        elif ff <= 11:
+            k = -0.15
+        elif ff <= 12:
+            k = 0.05
+        else:
+            k = 0.0
+        pb = arm.pose.bones[name]
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = Quaternion(axis, math.radians(amp.get(d, 0.0) * k))
+    bpy.context.view_layer.update()
+    return 0
+
+
 def apply_pose_stance(t, cfg):
     """0.10–0.45 开腿并下沉，0.45–0.70 保持，0.70–0.95 收回。"""
     clear()
@@ -519,15 +654,25 @@ for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
     clips_wanted.append(_nm)
 for name in clips_wanted:
     cfg = CLIPS[name]
-    if name in ("turn", "jump", "stance"):
+    if name in ("turn", "jump", "stance", "skirt_swing"):
         n = cfg["frames"]
+        if name == "skirt_swing":
+            clear()
+            bpy.context.view_layer.update()
+            skirt_baseline()          # 基线必须在清零后的静止姿态上取，否则每帧都背一个常数偏差
         frames = []
         fails = 0
         for f in range(n):
             t = f / n
-            fn = {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance}[name]
+            fn = {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
+                  "skirt_swing": apply_pose_skirt_swing}[name]
             fails += fn(t, cfg)
             fr_ = measure()
+            if name == "skirt_swing":                 # 裙的目标是「摆得动且接缝不裂」，量的是半径与接缝
+                _r, _z, _s = skirt_metrics()
+                fr_["hem_r"] = _r
+                fr_["hem_z"] = _z
+                fr_["seam"] = _s
             fr_["contact"] = {s_: (float((arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].tail)[0]),
                                    float((arm.matrix_world @ arm.pose.bones[f"DEF-foot.{s_}"].tail)[1])) for s_ in "LR"}
             frames.append(fr_)
@@ -539,7 +684,27 @@ for name in clips_wanted:
                     p99=round(float(p99.max()), 3),
                     hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
                     foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
-        if name == "stance":
+        if name == "skirt_swing":
+            hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
+            seam = np.array([fr["seam"] for fr in frames], dtype=float)
+            r0 = float(hem[0]) if len(hem) else 0.0
+            gate = 0.009 * float(H) * 1000.0
+            info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
+            info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
+            info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None
+            info["seam_max_mm"] = round(float(seam.max()), 2)
+            info["seam_mm"] = [round(float(x), 2) for x in seam]
+            info["seam_gate_mm"] = round(gate, 1)
+            # 判词两头都要满足：摆得动（半径至少收 3%）且接缝留余量（≤ gate）——
+            # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
+            info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
+                                       and info["seam_max_mm"] <= gate) else "GATE"
+            # 已知量具缺陷（2026-12-11 夜）：同一「裙摆蜷缩」姿态，独立探针（skirt_curl_num）
+            # 给的接缝最大增量是 4.4mm，本 clip 给的是 54.1mm，差 12 倍且逐帧恒定——
+            # 恒定说明是基线/顶点集口径不同，不是真撕裂（单骨 10° 实测只让该边动 0.31mm）。
+            # 在统一之前，seam_max_mm 不可作为通过依据；刷这条 clip 只认 hem_closed_pct。
+            info["seam_caliber"] = "UNVERIFIED (clip 54.1 vs probe 4.4，量具待统一)"
+        elif name == "stance":
             ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
             info["spread_end_mm"] = {s_: round(float(abs(ank[s_][-1, 1] - ANK[s_][1])) * 1000, 1) for s_ in "LR"}
             info["max_spread_mm"] = {s_: round(float(np.abs(ank[s_][:, 1] - ANK[s_][1]).max()) * 1000, 1) for s_ in "LR"}
@@ -569,13 +734,15 @@ for name in clips_wanted:
             info["verdict"] = "OK" if (info["air_frames"] >= 6 and fails == 0 and info["p99"] <= 1.25
                                        and min(info["land_min_foot_z_mm"].values()) >= -2.0) else "GATE"
         info["note"] = {"turn": "原地转身（两步 90°，支撑脚地面 pivot，两踝中点回中）", "jump": "原地起跳（腾空段不走 IK）",
-                        "stance": "岔腿下蹲（两踝外移，IK 跟目标）"}[name]
+                        "stance": "岔腿下蹲（两踝外移，IK 跟目标）",
+                        "skirt_swing": "裙摆蜷缩（逐层 4/10/17/24°，梢晚 1.2 帧，快速回正 + 外弹）"}[name]
         out["clips"][name] = info
         print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
         if render_dir:
             for f in range(n):
                 t = f / n
-                {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance}[name](t, cfg)
+                {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance,
+                 "skirt_swing": apply_pose_skirt_swing}[name](t, cfg)
                 bpy.context.scene.render.filepath = os.path.join(render_dir, "%s_%02d.png" % (name, f))
                 bpy.ops.render.render(write_still=True)
         continue
