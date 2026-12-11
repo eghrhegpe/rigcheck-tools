@@ -14,7 +14,9 @@
 
 
 def pick_blame(wa, wb, disp_mm):
-    keys = set(wa) | set(wb)
+    # 排序：set 的迭代顺序随 PYTHONHASHSEED 变，两个骨分数打平（位移同、Δw 同）时
+    # 责任骨会在 A/B 之间随机翻（2026-12-11 实测：同一输入 import 三次，第三次换骨）。
+    keys = sorted(set(wa) | set(wb))
     best = None
     for k in keys:
         dw = abs(float(wa.get(k, 0.0)) - float(wb.get(k, 0.0)))

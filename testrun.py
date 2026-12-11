@@ -156,6 +156,8 @@ def _env_missing(blob):
             return p
     if "零覆盖" in (blob or "") and "GLB" in blob:      # 一件 GLB 侧报告都没读到（本机没有 dist 产物）
         return "缺 GLB 侧报告（rigcheck-dist 产物）"
+    if "跳过（不算通过）" in (blob or ""):              # 仓里 fail-closed 的自报口径：宁可不绿
+        return "自报跳过（本机缺输入，拒绝算通过）"
     return ""
 
 

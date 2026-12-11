@@ -793,12 +793,7 @@ def _asset_dir_names():
 
 _DIRS_CACHE = []
 def tools_index_data(root=None):
-    """解析 `docs/016` 的 `auto:tool-index` 生成块 → 工具清单 JSON（/api/tools 的取数）。
-
-    为什么要这条通道（docs/1110）：清单的真相在 016 生成块里，但人得翻 400 行表格。
-    控制台已有 viewer_serve，加一条只读接口即可——不新建 UI 技术栈。
-    只读、不落盘；块缺失返回 {"rows": [], "error": ...}。
-    """
+    """把「工具索引」生成块解析成清单 JSON；只读不落盘，块缺失回 {"rows": [], "error": ...}。"""
     import glob as _glob
     import re as _re
     root = root or ROOT

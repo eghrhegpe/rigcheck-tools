@@ -136,6 +136,9 @@ class EnvAndLoops(unittest.TestCase):
     def test_zero_coverage_glb_is_env(self):
         self.assertIn("GLB", T._env_missing("一件 GLB 侧报告都没读到 —— 本测试零覆盖（R38-F64）"))
 
+    def test_self_declared_skip_is_env(self):
+        self.assertIn("跳过", T._env_missing("· 本机无生成源 OBJ，真读数层跳过（不算通过）"))
+
     def test_env_missing_ignores_unrelated_missing_file(self):
         self.assertEqual(T._env_missing("FileNotFoundError: No such file or directory: '/tmp/x'"), "")
         self.assertIn("/.work/", T._env_missing("No such file or directory: '/a/.work/b.json'"))
