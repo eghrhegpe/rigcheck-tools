@@ -245,9 +245,22 @@ def main() -> int:
                         for x in parts])
     z_hi, z_lo = V[:, 2].max(), V[:, 2].min()
     span = max(1e-6, z_hi - z_lo)
-    pelvis = next((b for b in arm.data.bones if b.name.startswith("DEF-pelvis")), None)
+    # 骨名解析（2026-12-11）：本仓既跑 Rigify 口径（DEF-pelvis/DEF-thigh.L），也跑 Tripo 口径
+    # （Hip/Pelvis + L_Thigh/R_Thigh）。写死名字会让 Tripo 资产直接 SKIRT FAIL。
+    _pel = [b.name for b in arm.data.bones
+            if b.name.startswith("DEF-pelvis") or b.name in ("Hip", "Pelvis", "DEF-hips")]
+    PELVIS_NAME = _pel[0] if _pel else None
+
+    def _thigh_name(side):
+        for cand in (f"DEF-thigh.{side}", f"{side}_Thigh", f"Thigh.{side}", f"thigh.{side}"):
+            if cand in arm.data.bones:
+                return cand
+        return f"DEF-thigh.{side}"
+    THIGH = {"L": _thigh_name("L"), "R": _thigh_name("R")}
+    thigh_names = set(THIGH.values())
+    pelvis = arm.data.bones.get(PELVIS_NAME) if PELVIS_NAME else None
     if pelvis is None:
-        print("SKIRT FAIL 骨架里没有 DEF-pelvis")
+        print("SKIRT FAIL 骨架里没有 pelvis（试过 DEF-pelvis/Hip/Pelvis）")
         return 2
 
     # 每层（chains_n 个角度）每节（segs_n）三节点高度；半径取该高度上裙顶点 r 的 p90
@@ -290,7 +303,7 @@ def main() -> int:
         g_root = ob.vertex_groups.new(name="SKIRT-ROOT")
         g_thigh = {}
         for side, sg in (("L", 1.0), ("R", -1.0)):
-            g_thigh[side] = ob.vertex_groups.new(name=f"DEF-thigh.{side}")
+            g_thigh[side] = ob.vertex_groups.new(name=THIGH[side])
         inv = ob.matrix_world.inverted()
         for v in ob.data.vertices:
             w = ob.matrix_world @ v.co
@@ -310,26 +323,26 @@ def main() -> int:
                     dl = (w.x - sx) / (0.16 * H)
                     fw = follow * gate * math.exp(-(dl * dl))
                     if fw > 1e-4:
-                        acc[f"DEF-thigh.{side}"] = acc.get(f"DEF-thigh.{side}", 0.0) + fw
-                fsum = sum(v for k, v in acc.items() if k.startswith("DEF-thigh"))
+                        acc[THIGH[side]] = acc.get(THIGH[side], 0.0) + fw
+                fsum = sum(v for k, v in acc.items() if k in thigh_names)
                 if fsum > 0:
                     scale = max(0.40, 1.0 - min(0.5, fsum))   # 裙骨最多让出 50%
                     for k in list(acc):
-                        if not k.startswith("DEF-thigh"):
+                        if k not in thigh_names:
                             acc[k] *= scale
             tot = sum(acc.values())
             if tot <= 0:
                 continue
             kept = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
             # 硬上限：大腿总权重 ≤ follow（跟随不能反客为主，否则等于回到「裙跟腿」）
-            tsum = sum(wt for n, wt in kept if n.startswith("DEF-thigh"))
+            tsum = sum(wt for n, wt in kept if n in thigh_names)
             if tsum > follow and tsum > 0:
                 cap = follow / tsum
-                kept = [(n, wt * cap if n.startswith("DEF-thigh") else wt) for n, wt in kept]
+                kept = [(n, wt * cap if n in thigh_names else wt) for n, wt in kept]
             norm = sum(wt for _, wt in kept)          # 截断后重新归一，别把 12% 权重丢掉
             for name, wt in kept:
                 g = (g_root if name == "SKIRT-ROOT"
-                     else g_thigh[name.split(".")[-1]] if name.startswith("DEF-thigh")
+                     else g_thigh["L" if name == THIGH["L"] else "R"] if name in thigh_names
                      else groups[name])
                 g.add([v.index], wt / norm, "REPLACE")
 
@@ -337,10 +350,10 @@ def main() -> int:
         spatial = float(o.get("spatial", 0.035))   # 3.5% 身高半径跨层平滑（红裙/白内衬同值）
         if follow > 0.0 and smooth_n > 0:
             if spatial > 0:
-                smooth_thigh_spatial(ob, ("DEF-thigh.L", "DEF-thigh.R"),
+                smooth_thigh_spatial(ob, (THIGH["L"], THIGH["R"]),
                                      spatial * H, iters=smooth_n)
             else:
-                smooth_thigh(ob, ("DEF-thigh.L", "DEF-thigh.R"), iters=smooth_n)
+                smooth_thigh(ob, (THIGH["L"], THIGH["R"]), iters=smooth_n)
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} "
           f"parts={len(parts)} verts={sum(len(x.data.vertices) for x in parts)} "
