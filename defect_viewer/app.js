@@ -154,7 +154,7 @@ function showPane(k) {
   if (k === 'defect') setDefectTab(dTab);
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
   emitStateHook();
-  // R53-F7：用户切页后把 tab 写回 URL；初始化阶段的 showPane 不写，避免覆盖深链恢复。
+  // 用户切页后把 tab 写回 URL；初始化阶段的 showPane 不写，避免覆盖深链恢复。
   if (window.__viewerReady) syncUrl();
 }
 
@@ -338,7 +338,7 @@ async function openVariant3D(obj, dir) {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
-  // R53-F10：未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
+  // 未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
   // 不能把「没跑探针」显示成绿色 0 可疑；用现算 parts 兜底并标注未登记。
   const calcParts = !vv.registered && Array.isArray(D.parts) ? D.parts : null;
   const sus = vv.registered ? (vv.n_suspect ?? 0)
@@ -1005,7 +1005,7 @@ function renderStepper() {
   const lane = (k, v, title) =>
     `<span class="slane" title="${esc(title)}"><em>${k}</em><i class="${v === '—' ? '' : 'now'}">${esc(v)}</i></span>`;
   $('stepper').innerHTML =
-    lane('生成', gen, '生成侧 G0–G4：asset.json files.stage_gen（ADR-007）')
+    lane('生成', gen, '生成侧 G0–G4：asset.json files.stage_gen（）')
     + lane('台账', led, '绑定侧阶段：asset.json files.stage（新号 U1–U5；旧件仍可能是 S4–S6）');
 }
 const TABFN = { overview: () => renderHome(), refimg: () => renderRefImg(), variant: () => renderVariant(),
@@ -1148,9 +1148,9 @@ function syncVariantFocus(name) {
   document.querySelectorAll('#v3dPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
   document.querySelectorAll('#partPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
   document.querySelectorAll('#variantSelectionChart .sel-row').forEach(x => x.classList.toggle('cur', x.dataset.name === name));
-  document.querySelectorAll('#variantDiff .mx-vh').forEach(x => x.classList.toggle('cur', x.dataset.v === name));   // R51-F3：矩阵列头跟当前版
+  document.querySelectorAll('#variantDiff .mx-vh').forEach(x => x.classList.toggle('cur', x.dataset.v === name));   // 矩阵列头跟当前版
 }
-/* R49-F5：数据表点行 → 切到那一版进 3D，选版线索与当前查看对象接上。 */
+/* 数据表点行 → 切到那一版进 3D，选版线索与当前查看对象接上。 */
 function pickVariantFromData(name) {
   const dir = curAsset?.dir;
   if (!dir || !name) return;
@@ -1231,7 +1231,7 @@ async function renderVariant() {
     `<div class="guide">该资产没有登记到白模目录（<code>obj原始模型*/</code> 或 <code>生成源*/</code>）。生成件进门后跑：<br>
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（119 §五：全保留全登记）</div>`;
   const noBlender = !(stat?.env?.blender);
-  // R51-F5：概览卡选版角标——决策链起点一眼答「先看哪版」；只读 pm.selection（与数据表同源，不新算）。
+  // 概览卡选版角标——决策链起点一眼答「先看哪版」；只读 pm.selection（与数据表同源，不新算）。
   // 排序保持落盘序（chips/件号同序锚点不动），让 #1 靠角标现形而不是靠挪卡位。
   const selByStem = Object.fromEntries(((pm.selection?.variants) || []).map(s => [stemOf(s.name), s]));
   grid.innerHTML = genNote + vs.map(v => {
@@ -2323,7 +2323,7 @@ if (apiOK) {
       setTimeout(() => setVariantTab(target), 0);
     }
   }
-  window.__viewerReady = true;   // R53-F7：初始化恢复完成后再允许 showPane 回写 URL
+  window.__viewerReady = true;   // 初始化恢复完成后再允许 showPane 回写 URL
   gotoDefect = (f, dir) => {
     if (dir && findAsset(dir)) setAsset(dir, null);
     return switchData(f, { tab: 'defect' });
@@ -2959,7 +2959,7 @@ function updateCanvasLabel() {
   if (!cv) return;
   const a = curAsset ? curAsset.dir : '未选资产';
   const src = (DATA || '').split(/[\\/]/).pop() || '无读数';
-  // R53-F8：#c 由白模/UV/动作/形变四页共用，视图名必须跟当前页走，形变专属提示只在形变页追加。
+  // #c 由白模/UV/动作/形变四页共用，视图名必须跟当前页走，形变专属提示只在形变页追加。
   const viewName = curTab === 'variant' ? '白模 3D 视图'
     : curTab === 'uv' ? 'UV 3D 视图'
     : curTab === 'anim' ? '动作逐帧 3D 视图'
@@ -3646,9 +3646,9 @@ function exitQuad() {
   if (!quadOn) return;
   quadOn = false;
   $('viewport').classList.remove('quad-on');
-  $('v3dHost').classList.remove('quad-dock');   // R49-F4：dock 回右上角
+  $('v3dHost').classList.remove('quad-dock');   // dock 回右上角
   $('v3dSummary').innerHTML = quadMeta.length ? '已退出对比。点「3D」tab 看单版。' : '—';
-  const rb = resBadge(D?.resolution);            // R49-F4：单版分辨率行随单版视图回来
+  const rb = resBadge(D?.resolution);            // 单版分辨率行随单版视图回来
   $('vResTag').style.display = rb.hidden ? 'none' : '';
   $('vResTag').innerHTML = rb.html;
   disposeQuad();
@@ -3663,7 +3663,7 @@ async function toggleQuad() {
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { playable } = variantPool(pm, gen?.dir);
   const vs = playable.slice(0, 4);
-  if (playable.length > 4) toast(`登记 ${playable.length} 版，同框取前 4 版；其余在「概览」逐版看`);   // R49-F4：静默丢第 5 版→明说
+  if (playable.length > 4) toast(`登记 ${playable.length} 版，同框取前 4 版；其余在「概览」逐版看`);   // 静默丢第 5 版→明说
   // 门控失败时如果当前还停在「多模同框」，不能把用户干留在空 2×2：
   // 落到单版 3D（再由 setVariantTab 的门控决定是否能进），并保留 toast 说明原因。
   const leaveQuadTo3D = () => { if (vTab === 'quad') setVariantTab('3d'); };
@@ -3692,8 +3692,8 @@ async function toggleQuad() {
     quadOn = true;
     borrow3DToVariant();
     $('viewport').classList.add('quad-on');
-    $('v3dHost').classList.add('quad-dock');     // R49-F4：dock 挪到底部，别压右上象限（720p 实测挡 38%）
-    $('vResTag').style.display = 'none';         // R49-F4：单版分辨率行不属于四版对比，退出时恢复
+    $('v3dHost').classList.add('quad-dock');     // dock 挪到底部，别压右上象限（720p 实测挡 38%）
+    $('vResTag').style.display = 'none';         // 单版分辨率行不属于四版对比，退出时恢复
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">四版对比</b><br>${vs.length} 版并排 · 同步转/缩<br>
       <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}；分辨率/面数判词只随单版看，点「3D」回单版。</span>`;
     requestAnimationFrame(resize);

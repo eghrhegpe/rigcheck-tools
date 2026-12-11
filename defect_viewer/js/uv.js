@@ -21,7 +21,7 @@ export function createUvPane(ctx) {
   let _uv3d = null, _uv3dCanvas = null, _uv3dCtx = null;
   let _uv2dCanvas = null, _uv2dData = null, _uvIslandTri = null, _uvIslandCount = 0,
       _uvIslandCounts = [], _uvIslandSel = -1, _uv2dRO = null;
-  let _uvReadoutIslands = null, _uvReadoutVt = null, _uvMeshTruncated = false;   // R53-F1：读数真值与 /api/uvmesh 截断标记
+  let _uvReadoutIslands = null, _uvReadoutVt = null, _uvMeshTruncated = false;   // 读数真值与 /api/uvmesh 截断标记
   let _uv2dMode = 'uv', _uv2dTex = null, _uv2dTexUrl = '';
   let _uvRenderSeq = 0;
   const UV_REV_EXPECT = UV_REV;
@@ -237,7 +237,7 @@ export function createUvPane(ctx) {
     const byId = new Map(list.map(c => [String(c.id || ''), c]));
     const fvRows = list.filter(c => /^fv_/.test(String(c.id || '')));
     const fvPassed = fvRows.filter(c => c.status === 'pass').length;
-    // R53-F11：目视进度只看 fv_*；decision/产物项另计，不能混成一个「已确认」。
+    // 目视进度只看 fv_*；decision/产物项另计，不能混成一个「已确认」。
     const s35Label = fvRows.length
       ? `目视 ${fvPassed}/${fvRows.length} · 全项 ${passed}/${list.length}`
       : `${passed}/${list.length} 检查项`;
@@ -624,7 +624,7 @@ export function createUvPane(ctx) {
       const truth = _uvReadoutIslands != null && (truncated || _uvReadoutIslands !== _uvIslandCount)
         ? (truncated ? ` · 整件读数 ${_uvReadoutIslands} 岛` : ` · 读数岛 ${_uvReadoutIslands}`)
         : '';
-      note.title = 'UV 岛口径（ADR-011）：UV 顶点 =（世界位置, UV）量化后相同；三角形经共享 UV 顶点连通。'
+      note.title = 'UV 岛口径（）：UV 顶点 =（世界位置, UV）量化后相同；三角形经共享 UV 顶点连通。'
         + ' 整件数只认 glb_uv_peek 的 uv_islands；2D 在截断/节点变换时只作可见子集近似。';
       note.textContent = _uvIslandSel >= 0
         ? `已选岛 #${_uvIslandSel + 1} / ${_uvIslandCount}${truncated ? '（2D 可见子集）' : ''} · ${_uvIslandCounts[_uvIslandSel] || 0} 面${truth}`
@@ -796,7 +796,7 @@ export function createUvPane(ctx) {
       && (!x.outfit || !r.outfit || x.outfit === r.outfit));
     const densityR = (isl.median == null && pbrTwin?.island_density?.median != null) ? pbrTwin : r;
     const disl = densityR.island_density || {}, dtd = densityR.texel_density_px_per_m || {};
-    // R53-F12：PASS 只覆盖 UV 布局/方法时，别把「密度未测」也染成绿色通过。
+    // PASS 只覆盖 UV 布局/方法时，别把「密度未测」也染成绿色通过。
     const noDensityPass = !r.textures && !pbrTwin && r.verdict_code === 'PASS' && disl.median == null;
     const pbrRes = resOf(pbrTwin);
     const costR = (r.total_texels == null && pbrTwin?.total_texels != null) ? pbrTwin : r;
@@ -977,7 +977,7 @@ export function createUvPane(ctx) {
            <span class="uv-2d-hint right">3D · 点角色</span>
          </div>
        </div>
-       <div class="uv-3d-foot">左：UV 线框；右：同源模型。黄色为当前岛；点岛/点角色互选。UV 岛口径见 ADR-011（共享 UV 顶点并查集，整件只认 glb_uv_peek.uv_islands）。</div>
+       <div class="uv-3d-foot">左：UV 线框；右：同源模型。黄色为当前岛；点岛/点角色互选。UV 岛口径见 （共享 UV 顶点并查集，整件只认 glb_uv_peek.uv_islands）。</div>
      </section>
      <div class="uv-read-data">${blocks}</div>
      </div>

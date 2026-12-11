@@ -1,6 +1,5 @@
-/* 2D UV 选岛的纯计算：岛键带位置，否则重复 UV 会被并成一个岛。
-   R53-F2 / ADR-011：连通规则与 glb_uv_peek 一致——共享 UV 顶点即并岛（点连通），不是只认共享边。
-   uvmesh 给的是局部顶点；无节点变换时与后端世界位置口径一致，有变换时 2D 只作近似并标注。 */
+/* 2D UV 选岛（纯计算）：岛键带位置，否则重复 UV 会并成一个岛。
+   点连通（共享 UV 顶点即并岛），与 glb_uv_peek 同口径；有节点变换时 2D 只作近似。 */
 const Q = v => Math.round((Number(v) || 0) * 1e5);
 
 export function computeUvIslands(d = {}) {

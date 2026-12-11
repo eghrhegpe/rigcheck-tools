@@ -1,7 +1,7 @@
 // 双面法线打光（产品显示口径）。
 // DoubleSide 让背面可见，但背面仍按原法线打光 → 薄壳翻面处成片纯黑，与真缺陷同为「暗块」。
 // 这里按 gl_FrontFacing 翻转片段法线，等价于两面都当正面照。
-export const TWOSIDE_TAG = '// twoside-normal: 背面按翻转法线打光（ADR-009 §二十.48）';
+export const TWOSIDE_TAG = '// twoside-normal: 背面按翻转法线打光（ §二十.48）';
 const ANCHOR = '#include <normal_fragment_begin>';
 export const TWOSIDE_GLSL = 'normal *= ( gl_FrontFacing ? 1.0 : -1.0 );';
 

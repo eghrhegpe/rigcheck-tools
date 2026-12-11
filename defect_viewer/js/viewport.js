@@ -3,7 +3,7 @@ export function createViewportController({ $, getTab, getVtab }) {
   let borrower = null;   // null | 'variant' | 'uv' | 'anim'；null = 视口在形变页 #dViewStage（默认家）
   let hostId = null;
 
-  // R49-F3：画布操作提示随借用方走——写死形变文案会让白模页左上说「点姿态」、左下说「点连通块」。
+  // 画布操作提示随借用方走——写死形变文案会让白模页左上说「点姿态」、左下说「点连通块」。
   const STAGE_HINT = {
     variant: '拖动旋转 · 滚轮缩放 · 点连通块看判据',
     uv: '拖动旋转 · 滚轮缩放 · 顶点色 = UV 密度',

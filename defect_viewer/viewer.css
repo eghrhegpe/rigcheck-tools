@@ -4,12 +4,12 @@
     --bg:#0d1117; --bg-soft:#111722; --panel:#151c26; --panel-2:#1a2330; --panel-3:#202b3a;
     --line:#273244; --line-soft:#1e2836; --tx:#e6edf3; --muted:#8b9aad; --dim:#7a8ba3;
     --accent:#67e8f9; --accent-2:#818cf8; --accent-soft:#15313b;
-    --grad-primary:linear-gradient(135deg,#155e75,#4f46e5);   /* 全站唯一主按钮配方（R48-F3） */
+    --grad-primary:linear-gradient(135deg,#155e75,#4f46e5);   /* 全站唯一主按钮配方 */
     --green:#4ade80; --amber:#fbbf24; --red:#fb7185; --violet:#c4b5fd;
-    /* R52-F5：同语义多套方言收口——警告/行悬停/焦点环各一值（R48 主按钮归一同款做法） */
+    /* 同语义多套方言收口——警告/行悬停/焦点环各一值（R48 主按钮归一同款做法） */
     --warn-tx:#ffb347; --warn-bg:#3a2b12; --warn-line:#6b4d1a;
     --row-hover:#1a2431; --focus-ring:#7dd3fc;
-    /* R52-F3：过渡显式化——all 会让未来加的布局属性也动画化 */
+    /* 过渡显式化——all 会让未来加的布局属性也动画化 */
     --t-int:.15s; --ease-ui:color var(--t-int),background-color var(--t-int),border-color var(--t-int),transform var(--t-int),box-shadow var(--t-int),opacity var(--t-int);
     --radius:14px; --radius-xs:6px; --radius-sm:9px; --radius-md:12px; --radius-pill:999px; --shadow:0 18px 50px #0006;
     --topbar-h:60px; --rail-w:190px; --bottom-h:44px;
@@ -305,11 +305,11 @@
   .vcard { position:relative; background:linear-gradient(180deg,#18212d,#141b25); border:1px solid var(--line); border-radius:var(--radius); padding:11px; cursor:pointer; transition:var(--ease-ui); }
   .vcard:hover { border-color:#3b4b61; transform:translateY(-1px); }
   .vcard.sel { border-color:#0e7490; box-shadow:0 0 0 1px #0e7490,0 12px 28px #0003; }
-  /* R51-F3：当前版不只靠描边色——补文字锚（R50-F6 同族：状态要有非色彩语义） */
+  /* 当前版不只靠描边色——补文字锚（状态要有非色彩语义） */
   .vcard .vnow { display:none; position:absolute; top:18px; left:18px; background:#0e7490cc; color:#e8fbff;
     font-size:10px; font-weight:600; padding:2px 7px; border-radius:var(--radius-xs); pointer-events:none; z-index:1; }
   .vcard.sel .vnow { display:block; }
-  /* R51-F5：概览卡选版角标——决策链起点一眼看「先看哪版」；名次/基准/新鲜度读 pm.selection，不新算 */
+  /* 概览卡选版角标——决策链起点一眼看「先看哪版」；名次/基准/新鲜度读 pm.selection，不新算 */
   .vcard .vsel-chip { position:absolute; top:18px; right:18px; display:flex; gap:4px; z-index:1; }
   .vcard .vsel-chip span { font-size:10px; font-weight:700; padding:2px 7px; border-radius:var(--radius-xs);
     background:#101720dd; color:var(--muted); border:1px solid var(--line); }
@@ -330,7 +330,7 @@
   .sel-baseline { margin:6px 0 9px; padding:7px 10px; border-radius:var(--radius-sm); border:1px solid #1d5033;
     background:#12301f; color:#9ff0b8; font-size:12px; }
   .sel-baseline.warn { border-color:var(--warn-line); background:var(--warn-bg); color:var(--warn-tx); }
-  /* R51-F2：选版线索改「每版一行、指标为列」表——旧 6 块×5 行（26 行 ≈910px）版名重复六遍。 */
+  /* 选版线索改「每版一行、指标为列」表——旧 6 块×5 行（26 行 ≈910px）版名重复六遍。 */
   .sel-mx { width:100%; border-collapse:collapse; font-size:11px; }
   .sel-mx th, .sel-mx td { padding:3px 6px; border-bottom:1px solid var(--line-soft); text-align:left; }
   .sel-mx thead th { color:var(--muted); font-weight:400; font-size:10px; white-space:nowrap; }
@@ -342,11 +342,11 @@
     border-radius:var(--radius-xs); background:#101720; border:1px solid var(--line-soft); overflow:hidden; }
   .sel-bar { display:block; height:100%; border-radius:var(--radius-xs); background:linear-gradient(90deg,#155e75,#67e8f9); }
   .sel-row.top .sel-bar, .sel-bar.base { background:linear-gradient(90deg,#166534,#4ade80); }
-  .sel-row .sel-bar.dim, .sel-row.top .sel-bar.dim { opacity:.4; }   /* R49-F1：全批无 fresh 读数时柱子降灰，不冒充可信 */
+  .sel-row .sel-bar.dim, .sel-row.top .sel-bar.dim { opacity:.4; }   /* 全批无 fresh 读数时柱子降灰，不冒充可信 */
   .sel-mc .sel-val { color:var(--muted); font-variant-numeric:tabular-nums; }
   .sel-row.cur { background:#12222b; box-shadow:inset 2px 0 0 #245466; }
   .sel-row.cur .sel-name { color:#a5f3fc; }
-  /* R51-F3：体检矩阵列头与当前版联动，点列头切版 */
+  /* 体检矩阵列头与当前版联动，点列头切版 */
   .mx-vh { cursor:pointer; }
   .mx-vh:hover { color:#a5f3fc; }
   .mx-vh.cur { color:#a5f3fc; background:#12222b; box-shadow:inset 0 -2px 0 #245466; }
@@ -381,7 +381,7 @@
   .guide { padding:12px 14px; background:#241f10; border:1px solid #4a3a1d; border-radius:var(--radius-md); color:#e7c979; font-size:12px; margin:10px 0; }
   .guide.info { background:#0f1620; border-color:var(--line); border-left:3px solid var(--accent-2); color:var(--muted); }
   .guide.info code { color:var(--accent); }
-  /* 动作页空态骨架：示意读数到位后的出卡区（R48-F5） */
+  /* 动作页空态骨架：示意读数到位后的出卡区 */
   .anim-skeleton { display:flex; gap:8px; margin-top:10px; }
   .anim-skeleton i { flex:1; height:34px; border-radius:var(--radius-sm); border:1px dashed var(--line);
     background:linear-gradient(90deg,#141b25 25%,#1a2330 50%,#141b25 75%); background-size:200% 100%;
@@ -389,9 +389,8 @@
   .anim-skeleton-cap { margin-top:7px; color:var(--dim); font-size:10px; }
   @keyframes skel { from { background-position:200% 0; } to { background-position:-200% 0; } }
   .guide code { color:#fff0b3; }
-  /* R50-F1：数据区空态公共 chrome——盒式 padding/圆角/字号/行高 + code 命令样式。
-     只收「壳」不收「内容」：骨架屏/槽位布局/表格上下文/桥卡状态各页保留特异类叠加。
-     颜色暂用现有 --dim/--line 占位；待 R52-F5 落地 --empty-tx/--empty-bg/--empty-line 后一步替换（不抢定 token 值）。 */
+  /* 数据区空态公共 chrome：盒式 padding/圆角/字号 + code 命令样式。
+   只收「壳」不收「内容」；颜色先用 --dim/--line 占位，token 落地后一步替换。 */
   .empty-state { padding:12px 14px; background:var(--bg-soft); border:1px solid var(--line);
     border-radius:var(--radius-md); color:var(--dim); font-size:12px; line-height:1.55; margin:10px 0; }
   .empty-state code { color:var(--accent); background:#101a24; padding:1px 5px; border-radius:var(--radius-xs); }
@@ -401,7 +400,7 @@
   .empty-state.err code { color:#fff0b3; }
   /* 表格内空态（形变读数表 .dempty）：继承空态文字规范，但去掉整卡 chrome 贴合表格列宽 */
   .empty-state.in-table { padding:14px 2px; background:transparent; border:0; font-size:11px; }
-  .warn { color:var(--warn-tx) !important; }   /* R52-F5：通用警告文字与组件 warn 统一走 --warn-tx；!important 保留（多组件依赖其压过 .bg） */
+  .warn { color:var(--warn-tx) !important; }   /* 通用警告文字与组件 warn 统一走 --warn-tx；!important 保留（多组件依赖其压过 .bg） */
   .taskcard { width:100%; margin-top:8px; background:#17263b; color:#bfdbfe; border:1px solid #2563eb55; border-radius:var(--radius-md); padding:9px; font-size:12px; }
 
   .ltabs { display:flex; gap:7px; padding:12px 22px; border-bottom:1px solid var(--line-soft); flex-wrap:wrap; background:#111822; }
@@ -514,7 +513,7 @@
   .dstage #viewport { flex:1; min-width:0; }
   .d3d-dock { position:absolute; top:12px; right:12px; z-index:4; width:250px;
     display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none; }
-  /* R49-F4：多模同框时 dock 改底部横条（单行模式 pill + 按钮，图例向上弹）——
+  /* 多模同框时 dock 改底部横条（单行模式 pill + 按钮，图例向上弹）——
      右上角 250×144 浮层实测压掉 720p 下右上象限 38%，底部只压各格脚部。 */
   .v3d-host.quad-dock .d3d-dock { top:auto; bottom:8px; left:8px; right:8px; width:auto;
     flex-direction:row; align-items:center; justify-content:center; }
@@ -553,7 +552,7 @@
   .dmetric .k { color:var(--dim); font-size:10px; }
   .dmetric .v { color:var(--tx); font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.25; }
   .dmetric .v small { font-size:10px; color:var(--dim); font-weight:400; margin-left:3px; }
-  .dmetric .s { color:var(--dim); font-size:10px; margin-top:4px; white-space:normal; overflow-wrap:anywhere; }   /* R52-F2：nowrap+ellipsis 拦腰砍「合计 9,975」类决策数，改自然换行 */
+  .dmetric .s { color:var(--dim); font-size:10px; margin-top:4px; white-space:normal; overflow-wrap:anywhere; }   /* nowrap+ellipsis 拦腰砍「合计 9,975」类决策数，改自然换行 */
   .dguide { margin-bottom:8px; }
   .dstep-quick { background:#0d131b; border:1px solid var(--line-soft); border-radius:var(--radius-md); padding:8px 12px;
     color:var(--muted); font-size:11px; line-height:1.6; }
@@ -1171,7 +1170,7 @@ table.pt.tools-table th, table.pt.tools-table td { text-align:left; }
 table.pt.tools-table td { text-align:left; vertical-align:top; }
 .tools-table .tools-purpose { word-break:break-word; }
 
-/* 路径预警（docs/1110 补记三）：徽标 + 数据源页顶部清单。 */
+/* 路径预警：徽标 + 数据源页顶部清单。 */
 .pw-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:var(--radius-pill); font-size:10px;
   color:#fbbf24; border:1px solid #5c4a1d; background:#2a2112; cursor:help; }
 .pw-ok { color:#7bd88f; font-size:12px; padding:8px 2px; }
@@ -1202,6 +1201,6 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
 .cmd-hint { display:flex; gap:14px; padding:8px 16px; border-top:1px solid var(--line-soft); color:var(--dim); font-size:10px; }
 .cmd-hint span { display:inline-flex; align-items:center; }
 
-/* R52-F7：语义色工具类——JS 模板里 style="color:#…" 一律改走 class（改主题/调对比一处收口）。 */
+/* 语义色工具类——JS 模板里 style="color:#…" 一律改走 class（改主题/调对比一处收口）。 */
   .warn-tx { color:var(--warn-tx); }
   .ok-tx { color:#7bd88f; }

@@ -32,7 +32,7 @@ export function createVariantReads(ctx) {
       return;
     }
     const base = vs.find(v => v.is_baseline) || vs[0];
-    // R49-F1：候选基准版非 fresh（源件丢失/旧件读数）时不许画绿——假绿比没数更坏（docs/119 §五.2 红线⑦）。
+    // 候选基准版非 fresh（源件丢失/旧件读数）时不许画绿——假绿比没数更坏。
     const baseUntrusted = base.freshness && base.freshness !== 'fresh';
     const noFresh = vs.every(v => v.freshness && v.freshness !== 'fresh');
     const note = base.registered_baseline
@@ -41,7 +41,7 @@ export function createVariantReads(ctx) {
           : `⚠ 已登记基准版 ${esc(base.registered_baseline)}，与读数候选分叉——未改指针（docs/717）`)
       : '尚无 asset.json 基准版指针';
     title.innerHTML = `📊 同批选版线索<span class="sel-note">${esc(sel.level || 'topology')} · 同批互比 · #名次=基准版候选序（非单项排名） · 展示映射非判据 · ⏳=读数新鲜度存疑、✱=同批内读数全等的派生件（docs/720）</span>`;
-    // R51-F2：同批 5 版不再 ×6 指标块重复六遍（旧结构 26 行 ≈910px，版名/名次/⏳ 标记全列重复）。
+    // 同批 5 版不再 ×6 指标块重复六遍（旧结构 26 行 ≈910px，版名/名次/⏳ 标记全列重复）。
     // 改「每版一行、指标为列」一张表：条长按本批最大值归一画细条，值仍逐格可见，版名只占首列一次。
     const metrics = sel.metrics || [];
     const maxOf = {};
@@ -75,7 +75,7 @@ export function createVariantReads(ctx) {
       <div class="sel-foot">${esc(sel.caveat || '')}<br>
         可复核：<code>python _rigcheck\\variant_select.py --asset "${esc(sel.asset || '')}"</code>
         · 重算逐件：<code>python _rigcheck\\variant_scan.py --asset "${esc(sel.asset || '')}" --force</code></div>`;
-    // R49-F5：点行 = 切到那一版进 3D（选版线索与当前查看对象接上，不再靠人肉对名字）。
+    // 点行 = 切到那一版进 3D（选版线索与当前查看对象接上，不再靠人肉对名字）。
     chart.querySelectorAll('.sel-row[data-name]').forEach(row => {
       const go = () => pickVariant?.(row.dataset.name);
       row.onclick = go;
@@ -91,7 +91,7 @@ export function createVariantReads(ctx) {
       return { v, j };
     }));
     if (!isCurrent()) return;
-    // R51-F3：列头挂 data-v，syncVariantFocus 依此标 .cur；点列头=第四切版入口。
+    // 列头挂 data-v，syncVariantFocus 依此标 .cur；点列头=第四切版入口。
     const head = loaded.map(({ v }) => `<th scope="col" class="mx-vh" data-v="${esc(v.name)}" title="${esc(v.name)} · 点：切到这一版看 3D">${esc(stemOf(v.name))}</th>`).join('');
     const rows = MX_BANDS.map(([lo, hi, band]) => {
       const cells = loaded.map(({ v, j }) => {
@@ -122,7 +122,7 @@ export function createVariantReads(ctx) {
         <div style="color:var(--dim);font-size:10px">${dd.mode === 'variant' ? '变体对照只列差异，不判恶化。' : 'Δ 仅呈现；判优看 docs/119 §五。'}</div></details>`;
     }));
     if (!isCurrent()) return;
-    // R51-F1：信息流按「结论在前、过程在后」重排——旧结构把建议拼在矩阵之后（实测 y≈1505），
+    // 信息流按「结论在前、过程在后」重排——旧结构把建议拼在矩阵之后（实测 y≈1505），
     // 首屏 1804px 全是过程读数，行动结论要滚两屏半才见到。现在建议紧跟选版卡，矩阵/Δ 退作依据。
     const adviceHtml = await renderRedrawCandidates(pm, vs.map(v => v.name), isCurrent)
       + await renderVariantAdvice(pm, vs.map(v => v.name), null);
@@ -139,7 +139,7 @@ export function createVariantReads(ctx) {
         ${diffs.join('') || '<div style="color:var(--dim);font-size:10px">无现成 Δ 读数。</div>'}</details>`;
     const toParts = $('btnAdviceToParts');
     if (toParts) toParts.onclick = () => setVariantTab('parts');
-    // R51-F3：矩阵列头点击切版，与选版表 .sel-row 同语义；当前列高亮由 syncVariantFocus 统一刷。
+    // 矩阵列头点击切版，与选版表 .sel-row 同语义；当前列高亮由 syncVariantFocus 统一刷。
     dbox.querySelectorAll('.mx-vh[data-v]').forEach(th => {
       th.onclick = () => pickVariant?.(th.dataset.v);
     });
@@ -148,8 +148,8 @@ export function createVariantReads(ctx) {
   async function renderRedrawCandidates(pm, picks, isCurrent = () => true) {
     const dir = ctx.curAsset()?.dir;
     if (!dir || !isCurrent()) return '';
-    // R51-F4：这是数据侧格式问题不是资产判据，不该常驻橙色告警抢结论注意力——降 info 灰档，
-    // 并给修复指向（redraw_candidates.py 校验登记规范，docs/119 §五.3）。
+    // 这是数据侧格式问题不是资产判据，不该常驻橙色告警抢结论注意力——降 info 灰档，
+    // 并给修复指向（redraw_candidates.py 校验登记规范）。
     const diag = msg => `<div data-testid="vw-redraw-diag" style="border:1px dashed #3a4656;background:#141b25;color:var(--muted);border-radius:8px;padding:7px 10px;font-size:11px;margin-bottom:8px">局部重绘候选：${esc(msg)}<br><span style="color:var(--dim)">属登记数据问题，不是资产判据，不影响选版读数。体检/修好后重跑 <code style="color:var(--accent)">python _rigcheck\\redraw_candidates.py --asset "${esc(ctx.curAsset()?.dir || '')}"</code></span></div>`;
     let cj = null;
     try {

@@ -18,7 +18,7 @@ export function createAnimPane(ctx) {
     const agate = a?.gate_mm || getGate();
     const summaryOutfit = animOutfit || a?.primary_outfit || null;
     if (curOutfit && animOutfit && animOutfit !== curOutfit) {
-      // R53-F4：头部必须先写再 early-return，否则会保留上一件的 gate/归属。
+      // 头部必须先写再 early-return，否则会保留上一件的 gate/归属。
       $('animAsset').textContent = `gate ${agate ?? '—'}mm（${a?.gate_mm ? '指针件 身高×0.9%' : '缺省'}）｜ `
         + `归属 ${animOutfit}${hit.meta?.outfit_inferred ? '（推定）' : ''} ｜ 当前服装「${curOutfit}」无动作读数（已隐藏该归属的逐帧表）`;
       body.innerHTML = `<div class="guide info" data-testid="vw-anim-scope">当前服装「${esc(curOutfit)}」没有动作读数；

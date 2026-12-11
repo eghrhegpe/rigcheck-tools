@@ -95,7 +95,7 @@ export function createHomePane(ctx) {
     const ov = deformOver(ds);
     const pk = deformPeak(ds), olp = overLinePoses(ds);
     const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
-    // R53-F6：归属按实际解析到的 path 算（rigcheck-dist/<asset>/<outfit>/…），不能按 raw 声明路径算。
+    // 归属按实际解析到的 path 算（rigcheck-dist/<asset>/<outfit>/…），不能按 raw 声明路径算。
     const outfitOfGlbRef = ref => {
       const ps = String(ref || '').replace(/\\/g, '/').split('/');
       return (ps[0] === 'rigcheck-dist' ? ps[2] : ps[1]) || '';
