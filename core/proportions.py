@@ -74,3 +74,85 @@ def severity(bad):
         a = abs(dev)
         out[b] = "CRIT" if a >= 1.0 else ("HIGH" if a >= 0.5 else "MED")
     return out
+
+
+# ── 截面周长（三围量具的唯一实现，§二十.150 口径）───────────────────────────
+# 从 body_metrics 搬进来：它是"三围/腿长"的唯一量具，之前住在根级脚本里，
+# 于是 proportion_rings 这类脚本继续用被废掉的 2π·max(r)，两套尺并行。
+# 数学本体不动（逐位搬），body_metrics 只留薄包装。
+DEFAULT_BAND = 0.05
+DEFAULT_BINS = 72
+
+
+def hull2d(pts):
+    """凸包点序列（单调链）；与 hull_perim 同一套判定。pts 先按 1e-6 去重。"""
+    pts = sorted(set((round(p[0], 6), round(p[1], 6)) for p in pts))
+    if len(pts) < 3:
+        return []
+
+    def cr(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lo = []
+    for p in pts:
+        while len(lo) >= 2 and cr(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    up = []
+    for p in reversed(pts):
+        while len(up) >= 2 and cr(up[-2], up[-1], p) <= 0:
+            up.pop()
+        up.append(p)
+    return lo[:-1] + up[:-1]
+
+
+def hull_perim(pts):
+    h = hull2d(pts)
+    if len(h) < 3:
+        return 0.0
+    return sum(((h[i][0] - h[(i + 1) % len(h)][0]) ** 2
+                + (h[i][1] - h[(i + 1) % len(h)][1]) ** 2) ** 0.5 for i in range(len(h)))
+
+
+def section_bins(pts, z, center=(0.01, 0.0), half=DEFAULT_BAND, nb=DEFAULT_BINS):
+    """角分箱：±half 内的点按 5° 分箱取最大半径。返回 {bin: r}。
+
+    为什么必须分箱：单薄切片在多壳件上会在 390..515 之间跳（同一件、相邻 20mm），
+    因为某些角度没有顶点、凸包退化成一根弦。分箱要求每箱都有样本，读数随 z 单调。
+    """
+    import math
+    bins = {}
+    for p in pts:
+        if abs(p[2] - z) > half:
+            continue
+        dx, dy = p[0] - center[0], p[1] - center[1]
+        a = int((math.atan2(dy, dx) + math.pi) / (2 * math.pi) * nb) % nb
+        r = math.hypot(dx, dy)
+        if r > 0 and (a not in bins or r > bins[a]):
+            bins[a] = r
+    return bins
+
+
+def section_poly(pts, z, **kw):
+    """(x,y,z) 角分箱轮廓点，供画线用 —— 线画在哪，周长就是哪里的。"""
+    import math
+    center = kw.get("center", (0.01, 0.0))
+    nb = kw.get("nb", DEFAULT_BINS)
+    bins = section_bins(pts, z, **kw)
+    if len(bins) < nb * 0.6:
+        return []
+    return [(bins[a] * math.cos(a * 2 * math.pi / nb) + center[0],
+             bins[a] * math.sin(a * 2 * math.pi / nb), z) for a in sorted(bins)]
+
+
+def section_girth(pts, z, **kw):
+    """该高度的围长（凸包周长，mm 由调用方换）。点数不足 60% 箱 → None（不猜）。"""
+    nb = kw.get("nb", DEFAULT_BINS)
+    bins = section_bins(pts, z, **kw)
+    if len(bins) < nb * 0.6:
+        return None
+    import math
+    # 极坐标复原时不加回 centre：hull_perim 只看相对位置，平移不改变周长（旧实现亦如此）
+    poly = [(bins[a] * math.cos(a * 2 * math.pi / nb),
+             bins[a] * math.sin(a * 2 * math.pi / nb)) for a in bins]
+    return hull_perim(poly)

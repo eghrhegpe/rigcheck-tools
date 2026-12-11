@@ -20,78 +20,44 @@ z=0.580 → 477mm，z=0.599 → 704mm，z=0.620 → 545mm（真实躯干不可�
         [--leg 0.50] [--out NEW.glb] [--selftest]
 """
 import bpy
+import os
 import sys
 import json
 import math
+
+# Blender 的 -P 不把脚本目录放进 sys.path（§28.4）：从 `/` 起跑时 `from core...` 必炸。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from mathutils import Vector
+from core.proportions import (hull2d as _hull2d, hull_perim as _hull_perim,
+                              section_girth as _section_girth, section_poly as _section_poly)
 
 CENTER = Vector((0.01, 0.0))
 
 
 def hull2d(pts):
-    """凸包点序列（单调链），供画线用；与 hull_perim 同一套判定"""
-    pts = sorted(set((round(p[0], 6), round(p[1], 6)) for p in pts))
-    if len(pts) < 3:
-        return []
-    def cr(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-    lo = []
-    for p in pts:
-        while len(lo) >= 2 and cr(lo[-2], lo[-1], p) <= 0:
-            lo.pop()
-        lo.append(p)
-    up = []
-    for p in reversed(pts):
-        while len(up) >= 2 and cr(up[-2], up[-1], p) <= 0:
-            up.pop()
-        up.append(p)
-    return lo[:-1] + up[:-1]
+    """凸包（唯一实现：core.proportions.hull2d）。"""
+    return _hull2d(pts)
 
 
 def girth(o, idx, z, half=0.05, nb=72):
-    """角分箱围长：把 ±half 内顶点按 5° 分箱，每箱取最大半径，连成闭合多边形求周长。
-    单薄切片（±12mm）在多壳件上会在 390..515 之间跳（同一件、相邻 20mm），
-    因为某些角度没有顶点、凸包退化成一根弦。角分箱要求每箱都有样本，读数随 z 单调。"""
-    bins = {}
-    for i in idx:
-        c = o.matrix_world @ o.data.vertices[i].co
-        if abs(c.z - z) > half:
-            continue
-        dx, dy = c.x - CENTER.x, c.y - CENTER.y
-        a = int((math.atan2(dy, dx) + math.pi) / (2 * math.pi) * nb) % nb
-        r = math.hypot(dx, dy)
-        if r > 0 and (a not in bins or r > bins[a]):
-            bins[a] = r
-    if len(bins) < nb * 0.6:
-        return None
-    pts = [(r * math.cos(a * 2 * math.pi / nb), r * math.sin(a * 2 * math.pi / nb))
-           for a, r in bins.items()]
-    return hull_perim(pts)
+    """角分箱围长（唯一实现：core.proportions.section_girth，见其 docstring）。
+
+    这里只剩"从 bpy 对象取世界坐标"这一层；数学、缺箱判据、凸包都在 core。
+    """
+    pts = [o.matrix_world @ o.data.vertices[i].co for i in idx]
+    return _section_girth(pts, z, center=(CENTER.x, CENTER.y), half=half, nb=nb)
 
 
 def girth_poly(o, idx, z, half=0.05, nb=72):
-    """girth 的几何本体：(x,y,z) 角分箱轮廓点，供画线用 —— 线画在哪，周长就是哪里的"""
-    bins = {}
-    for i in idx:
-        c = o.matrix_world @ o.data.vertices[i].co
-        if abs(c.z - z) > half:
-            continue
-        dx, dy = c.x - CENTER.x, c.y - CENTER.y
-        a = int((math.atan2(dy, dx) + math.pi) / (2 * math.pi) * nb) % nb
-        r = math.hypot(dx, dy)
-        if r > 0 and (a not in bins or r > bins[a]):
-            bins[a] = r
-    if len(bins) < nb * 0.6:
-        return []
-    return [(bins[a] * math.cos(a * 2 * math.pi / nb) + CENTER.x,
-             bins[a] * math.sin(a * 2 * math.pi / nb), z) for a in sorted(bins)]
+    """角分箱轮廓点（唯一实现：core.proportions.section_poly）。"""
+    pts = [o.matrix_world @ o.data.vertices[i].co for i in idx]
+    return _section_poly(pts, z, center=(CENTER.x, CENTER.y), half=half, nb=nb)
 
 
 def hull_perim(pts):
-    h = hull2d(pts)
-    if len(h) < 3:
-        return 0.0
-    return sum(math.dist(h[i], h[(i + 1) % len(h)]) for i in range(len(h)))
+    """凸包周长（唯一实现：core.proportions.hull_perim）。"""
+    return _hull_perim(pts)
 
 def load(path, drop_rig=True):
     for ob in list(bpy.data.objects):
