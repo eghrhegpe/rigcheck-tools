@@ -18,7 +18,6 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import kv_opts  # noqa: E402  （唯一实现：core/cli.py）
-sys.path.insert(0, r"D:/GameDev/assets-3d-model/_rigcheck")
 from riglib import (bind_action, clear_pose, mesh_children, neutralize_double_deform,  # noqa: E402
                     pick_armature, rest_arrays, xform)
 

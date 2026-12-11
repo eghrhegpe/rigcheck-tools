@@ -21,6 +21,8 @@ import math
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+
 T_PITCH = 10.0
 A_PITCH = (35.0, 60.0)
 ELBOW_TOL = {"T": 12.0, "A": 15.0}

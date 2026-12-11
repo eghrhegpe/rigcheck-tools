@@ -30,13 +30,20 @@ fi
 # 规则 26 是静态判据（看 import 位置），冒烟是动态兜底：传递依赖要 bpy、
 # 运行期才算的 sys.path、docstring 之外的各种起不来都只有真跑才看得见。
 # 只跑 staged 的 _rigcheck/*.py，timeout 6 / jobs 4（本机 4 核），通常 10~15s。
-if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '^_rigcheck/.*\.py$'; then
+# 以 smoke_start.py 所在目录为基准取 staged 文件：主仓里路径带 `_rigcheck/` 前缀，
+# _rigcheck 独立仓库里没有，硬编码任一种都会在另一种布局下静默失效（实测踩过）。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '\.py$'; then
   ss="$root/_rigcheck/smoke_start.py"
   [ -f "$ss" ] || ss="$root/smoke_start.py"
   if [ -f "$ss" ]; then
-    files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^_rigcheck/.*\.py$' | sed 's|^_rigcheck/||' | grep -v '^test_' | tr '\n' ',' | sed 's/,$//')
+    ss_dir=$(cd "$(dirname "$ss")" && pwd)
+    files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.py$' | grep -v '^test_' \
+      | while IFS= read -r f; do
+          abs="$root/$f"
+          case "$abs" in "$ss_dir"/*) printf '%s,' "${abs#$ss_dir/}" ;; esac
+        done | sed 's/,$//')
     if [ -n "$files" ]; then
-      sout=$(cd "$root/_rigcheck" && python3 "$ss" --files "$files" --blender --jobs 4 --timeout 6 2>&1)
+      sout=$(cd "$ss_dir" && python3 "$ss" --files "$files" --blender --jobs 4 --timeout 6 2>&1)
       src=$?
       printf '%s\n' "$sout" | grep -E "IMPORT_FAIL|SYNTAX_FAIL|SMOKESTART"
       if [ "$src" -ne 0 ] && [ "${SMOKE_GATE:-0}" = "1" ]; then

@@ -34,13 +34,34 @@ RELATIVE = re.compile(r"^\s*from\s+\.", re.M)
 HAS_MAIN = re.compile(r"^if\s+__name__\s*==", re.M)
 
 
+def imported_modules(skip_dirs):
+    """被别的文件 import 过的模块名 —— 用来区分「库」和「脚本」。
+
+    riglib.py 这种被 138 个文件 import、自己没有 __main__ 的，直跑必然
+    No module named 'limb_geom'（blender 的 sys.path 不含脚本目录），
+    但它根本不是脚本，不该进启动门。
+    """
+    mods = set()
+    pat = re.compile(r"^\s*(?:import|from)\s+([A-Za-z_][\w.]*)", re.M)
+    for p in HERE.rglob("*.py"):
+        rel = p.relative_to(HERE).as_posix()
+        if any(k in rel.split("/") for k in skip_dirs):
+            continue
+        try:
+            t = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        mods.update(m.group(1).split(".")[0] for m in pat.finditer(t))
+    return mods
+
+
 def runner_of(src):
     """按源码猜 runner；返回 None 表示不该进冒烟（包内模块）。"""
     if RELATIVE.search(src):
         return None
     return "blender_script" if NEED_BPY.search(src) else "py"
 # 业务层的「没找到」不算启动失败，单独排掉避免误判
-BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usage:|Usage:")
+BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usage:|Usage:|Add-on not loaded")
 
 
 def run_py(path, timeout):
@@ -61,12 +82,30 @@ def run_blender(path, timeout):
         return "TIMEOUT", "", ""
 
 
+EXT_MOD = re.compile(r"No module named '([\w.]+)'")
+
+
+def external_missing(err, out):
+    """报缺的模块在仓库里根本不存在 → 是外部 addon/site-packages，不是脚本缺陷。
+
+    skirt_autobone / skirt_topo_pipeline 都 `import skirt_bone_generator`（Tripo 裙骨
+    插件，从不入库），在干净环境里必然缺；这类不该让启动门变红。
+    """
+    m = EXT_MOD.search((err or "") + (out or ""))
+    if not m:
+        return False
+    name = m.group(1).split(".")[0]
+    return not ((HERE / f"{name}.py").exists() or (HERE / name).is_dir())
+
+
 def classify(rc, out, err):
     blob = (err or "") + "\n" + (out or "")
     if rc == "TIMEOUT":
         return "SLOW"
     m = IMPORT_ERR.search(blob)
     if m and not BENIGN.search(blob.split(m.group(0))[0][-200:]):
+        if external_missing(err, out):
+            return "EXTERNAL"
         return "IMPORT_FAIL"
     return "OK"
 
@@ -96,8 +135,10 @@ def main():
     if a.all:
         # 全仓模式：TOOLS 只是登记表，不等于全集。规则 26 扫出的 44 个文件里
         # foot_claim 就不在 TOOLS，smoke 一直报 0 异常。--all 补这个盲区。
-        SKIP_DIR = ("_archive", "archive", "baselines", "__pycache__", ".git",
-                    "node_modules", ".venv", "venv")
+        # legacy/ 旧副本、papers/ 论文实验代码：都不是产线脚本，不进启动门
+        SKIP_DIR = ("_archive", "archive", "baselines", "legacy", "papers", "__pycache__",
+                    ".git", "node_modules", ".venv", "venv")
+        libs = imported_modules(SKIP_DIR)
         for p in sorted(HERE.rglob("*.py")):
             rel = p.relative_to(HERE).as_posix()
             if any(k in rel.split("/") for k in SKIP_DIR):
@@ -108,8 +149,8 @@ def main():
             kind = runner_of(src)
             if kind is None:
                 continue                      # 包内模块，直跑必炸，不算脚本
-            if kind == "py" and not HAS_MAIN.search(src):
-                continue                      # 纯库模块（没有 __main__），不是可启动脚本
+            if not HAS_MAIN.search(src) and p.stem in libs:
+                continue                      # 无 __main__ 且被 import → 库，不是脚本
             specs[f"__all__{rel}"] = {"file": rel, "runner": kind}
     for f in sorted(wanted - {v.get("file") for v in TOOLS.values()}):
         p0 = HERE / f
@@ -156,14 +197,16 @@ def main():
     with ThreadPoolExecutor(max_workers=a.jobs) as ex:
         rows = list(ex.map(one, jobs))
 
-    bad = [r for r in rows if r["status"] not in ("OK", "SLOW")]
+    bad = [r for r in rows if r["status"] not in ("OK", "SLOW", "EXTERNAL")]
     if a.json:
         Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     for r in bad:
         print(f"{r['status']:11} {r['file']:38} {r.get('detail','')}")
     n_ok = len(rows) - len(bad)
     slow = sum(1 for r in rows if r["status"] == "SLOW")
-    print(f"SMOKESTART {len(rows)} 个 | OK {n_ok - slow} | 空参也在跑(SLOW) {slow} | 异常 {len(bad)}")
+    ext = sum(1 for r in rows if r["status"] == "EXTERNAL")
+    print(f"SMOKESTART {len(rows)} 个 | OK {n_ok - slow - ext} | 空参也在跑(SLOW) {slow}"
+          f" | 外部依赖缺失(EXTERNAL) {ext} | 异常 {len(bad)}")
     return 1 if bad else 0
 
 

@@ -7,7 +7,7 @@ import bpy
 import sys
 import numpy as np
 
-sys.path.insert(0, r"D:/GameDev/assets-3d-model/_rigcheck")
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import riglib
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
