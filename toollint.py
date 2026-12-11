@@ -80,6 +80,7 @@
 """
 from __future__ import annotations
 
+import ast
 import fastast
 
 import os
@@ -655,14 +656,14 @@ def check_tools_registry(root: Path, here: Path):
             res["missing"].append(f"{name} → {m['file']}")
 
     run_py = here / "run.py"
-    subcmds = set()
-    if run_py.is_file():
-        subcmds = set(re.findall(r'add_parser\(\s*"([A-Za-z0-9_]+)"',
-                                 run_py.read_text(encoding="utf-8", errors="replace")))
+    # 子命令表的唯一实现在 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
+    # 不认连字符 → `rebuild-lian` 这种真子命令被判成「不是子命令」，而 run.py 里另一份
+    # 正则的写法还不一样。两份判据互相打脸时，红绿都不再是信息。
+    import subcommands
     for name, m in tools.items():
-        e = m.get("entry")
-        if e and e not in subcmds:
-            res["bad_entry"].append(f"{name} → {e}")
+        ok, why = subcommands.check(m.get("entry"), run_py)
+        if not ok:
+            res["bad_entry"].append(f"{name} → {m.get('entry')!r}：{why}")
 
     scripts = _scripts(here)
     res["n_scripts"] = len(scripts)
@@ -708,6 +709,42 @@ def _imports_bpy(path: Path) -> bool:
     return fastast.uses_bpy(s, str(path))
 
 
+def _self_spawns_blender(path: Path) -> bool:
+    """双模脚本：py 宿主，但自己把**同一个文件**交给 `blender -b … -P <本文件>` 跑内部模式（2026-12-11）。
+
+    为什么需要这条：`coverage_lian` 型脚本外层是普通 python（编排、读 asset.json、出表），
+    内层用 `subprocess` 起 `blender -b --factory-startup -P __file__ -- --facts` 采集事实。
+    它的 `import bpy` 只在内部模式里执行，`runner="py"` 是**对的**；按「碰 bpy 就必须
+    runner=blender_*」硬比，会把正确声明判成分叉（实测就是这么被误报的）。
+    反过来，判据不能退化成白名单——**缺了这处 spawn 就照样落回分叉**，所以只认结构。
+
+    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：命中一处调用，其 func 链以
+    `subprocess.` 起头，且实参里同时出现字符串常量 `-P` 与对 `__file__` 的引用。
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError):
+        return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn, chain = node.func, []
+        while isinstance(fn, ast.Attribute):
+            chain.insert(0, fn.attr)
+            fn = fn.value
+        if not (isinstance(fn, ast.Name) and fn.id == "subprocess"):
+            continue
+        has_p = has_file = False
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and sub.value == "-P":
+                has_p = True
+            elif isinstance(sub, ast.Name) and sub.id == "__file__":
+                has_file = True
+        if has_p and has_file:
+            return True
+    return False
+
+
 def check_index_coverage(root: Path, here: Path):
     """规则 18：`docs/016` 必须覆盖盘上每个根级脚本（2026-12-06）。
 
@@ -747,14 +784,28 @@ def check_blender_dep(here: Path):
     for name, m in rigcheck_tools.TOOLS.items():
         f = here / m["file"]
         runner = m.get("runner")
-        if rigcheck_tools.runner_kind(m) == "none" and runner is None:
+        try:
+            kind = rigcheck_tools.runner_kind(m)
+        except ValueError as e:
+            # 未知 runner = 这一条「碰不碰 bpy」根本比不了。按仓库铁律不能让异常裸奔成 traceback
+            # （退出码会变成 1，读起来像「有违规」，实际是「没跑成」）：转 CheckUnavailable → rc=2。
+            # 2026-12-11 实测：data 那条就让本规则在最后一步崩掉，前面二十几条白跑。
+            raise CheckUnavailable(
+                f"台账 {name} 的 runner={runner!r} 无法识别：{e}"
+                "（要么在 rigcheck_tools.ALIASES 补别名，要么把值改对）") from e
+        if kind == "none" and runner is None:
             continue                                   # 明确「run.py 不直接调」的遗留摘要
         if not f.is_file():
             continue
         declared.add(m["file"])
         want_blender = rigcheck_tools.is_blender(m)
-        if _imports_bpy(f) != want_blender:
-            mismatch.append((name, runner, _imports_bpy(f)))
+        host_bpy = _imports_bpy(f)
+        if host_bpy != want_blender:
+            # 双模例外（2026-12-11）：py/module 宿主但自己 spawn blender 跑同一文件 ——
+            # 声明「不开 Blender」说的是外层进程，内层那台由脚本自己起，不算分叉。
+            if host_bpy and kind in ("python", "module") and _self_spawns_blender(f):
+                continue
+            mismatch.append((name, runner, host_bpy))
     undeclared = [n for n in bpy_files if n not in declared]
     return mismatch, undeclared, len(bpy_files)
 
