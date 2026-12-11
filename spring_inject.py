@@ -61,6 +61,58 @@ def write_glb(path, js, bin_):
     return len(out)
 
 
+def node_world_matrices(nodes):
+    """从 glTF TRS 算每个节点的世界矩阵（4x4，列主序行向量约定：先缩放旋转平移）。"""
+    import math
+
+    def mat_mul(a, b):
+        return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+    def trs(n):
+        t = n.get("translation") or [0, 0, 0]
+        q = n.get("rotation") or [0, 0, 0, 1]
+        s = n.get("scale") or [1, 1, 1]
+        if "matrix" in n:
+            m = n["matrix"]
+            return [[m[0], m[4], m[8], m[12]], [m[1], m[5], m[9], m[13]],
+                    [m[2], m[6], m[10], m[14]], [m[3], m[7], m[11], m[15]]]
+        x, y, z, w = q
+        r = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 0],
+             [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 0],
+             [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), 0],
+             [0, 0, 0, 1]]
+        for i in range(3):
+            for j in range(3):
+                r[i][j] *= s[j]
+            r[i][3] = t[i]
+        return r
+
+    parent = {}
+    for i, n in enumerate(nodes):
+        for c in n.get("children") or []:
+            parent[c] = i
+    cache = {}
+
+    def world(i):
+        if i in cache:
+            return cache[i]
+        m = trs(nodes[i])
+        if i in parent:
+            m = mat_mul(world(parent[i]), m)
+        cache[i] = m
+        return m
+
+    return world
+
+
+def world_to_local(world_fn, idx, p):
+    m = world_fn(idx)
+    # 只做刚体逆（骨节点不缩放）：R^T * (p - t)
+    t = [m[0][3], m[1][3], m[2][3]]
+    d = [p[0] - t[0], p[1] - t[1], p[2] - t[2]]
+    return [sum(m[k][i] * d[k] for k in range(3)) for i in range(3)]
+
+
 def build_chains(nodes):
     """返回 [[node_index,...], ...]，从根到梢。"""
     parent = {}
@@ -85,6 +137,41 @@ def build_chains(nodes):
     return chains, warn
 
 
+def build_colliders(nodes, name2i, spec):
+    """把世界坐标的碰撞体规格转成 VRM 的节点局部坐标。spec 里的 unit=blender_zup 时
+    先做 Z-up→Y-up（(x,y,z)→(x,z,-y)）。返回 (colliders, colliderGroups, groupIndex)。"""
+    world = node_world_matrices(nodes)
+    conv = (lambda p: [p[0], p[2], -p[1]]) if spec.get("unit") == "blender_zup" \
+        else (lambda p: list(p))
+    colliders, groups = [], []
+    for c in spec.get("colliders") or []:
+        node = c["node"]
+        if node not in name2i:
+            raise SystemExit("× 碰撞体节点不存在：%s" % node)
+        idx = name2i[node]
+        if c["type"] == "sphere":
+            ctr = conv(c["center"])
+            r = c["radius"]
+            colliders.append({"node": idx, "shape": {
+                "sphere": {"offset": [round(x, 5) for x in world_to_local(world, idx, ctr)],
+                           "radius": round(r, 5)}}})
+        elif c["type"] == "capsule":
+            a, b = conv(c["a"]), conv(c["b"])
+            r = c["radius"]
+            off = world_to_local(world, idx, a)
+            tail = world_to_local(world, idx, b)
+            colliders.append({"node": idx, "shape": {
+                "capsule": {"offset": [round(x, 5) for x in off],
+                            "tail": [round(x, 5) for x in tail],
+                            "radius": round(r, 5)}}})
+        else:
+            raise SystemExit("× 未支持的碰撞体类型：%s" % c["type"])
+        groups.append({"name": "cg_%s" % node, "colliders": [len(colliders) - 1]})
+    for i, g in enumerate(groups):
+        g["name"] = "cg_%d" % i
+    return colliders, groups
+
+
 def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()  # 管道/GBK 控制台下 print ⚠ 不抛 UnicodeEncodeError
@@ -92,6 +179,8 @@ def main(argv=None):
     ap.add_argument("src")
     ap.add_argument("dst")
     ap.add_argument("--preset", default="mid", choices=sorted(PRESETS))
+    ap.add_argument("--colliders", default="",
+                    help="碰撞体规格 JSON（世界坐标；unit=blender_zup 时自动转 Y-up）")
     a = ap.parse_args(argv)
 
     js, bin_ = read_glb(a.src)
@@ -105,6 +194,10 @@ def main(argv=None):
     ext.pop("VRMC_springBone", None)          # 幂等：重跑不叠加
 
     chains, warn = build_chains(nodes)
+    name2i = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
+    colliders, collider_groups = [], []
+    if a.colliders:
+        colliders, collider_groups = build_colliders(nodes, name2i, json.load(open(a.colliders)))
     s_root, s_tip, drag, gpow, hrad = PRESETS[a.preset]
     springs = []
     for ch in chains:
@@ -123,14 +216,14 @@ def main(argv=None):
         springs.append({
             "name": "hair_%s" % (nodes[ch[0]].get("name") or ch[0]),
             "joints": joints,
-            "colliderGroups": [],
+            "colliderGroups": list(range(len(collider_groups))),
         })
     ext["VRMC_springBone"] = {
         # VRM 1.0 的扩展版本字段叫 specVersion（与 VRMC_vrm 一致）；
         # three-vrm 只认这个键，写成 specificationVersion 会静默不建 joint（2026-12-11 实测）。
         "specVersion": "1.0",
-        "colliders": [],
-        "colliderGroups": [],
+        "colliders": colliders,
+        "colliderGroups": collider_groups,
         "springs": springs,
     }
     used = list(js.get("extensionsUsed") or [])
@@ -153,8 +246,9 @@ def main(argv=None):
         for want, j in zip(src_ch, sp["joints"]):
             assert js2["nodes"][j["node"]]["name"] == nodes[want]["name"], "链序不吻合"
             joint_total += 1
-    print("SI preset=%s chains=%d joints=%d size=%dB check=OK"
-          % (a.preset, len(springs), joint_total, size))
+    assert len(sb["colliders"]) == len(colliders), "collider 数不符"
+    print("SI preset=%s chains=%d joints=%d colliders=%d groups=%d size=%dB check=OK"
+          % (a.preset, len(springs), joint_total, len(colliders), len(collider_groups), size))
     if warn:
         print("⚠ " + "；".join(warn))
     return 0
