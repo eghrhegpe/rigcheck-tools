@@ -2070,135 +2070,142 @@ def cmd_shots(a) -> int:
 
     # N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过（rim/硬色阶会打 C6 配色），
     # 不做「部分降级」——降级阈值混进来，迭代图就会开始被当验收图读。
-    gate_rc = 0
-    if r.returncode == 0 and mode != "cel":
-        import view_selfcheck as VS
-        baseline_edges = None
-        bs = getattr(a, "baseline_store", None)
-        side_path = outdir / "pose_sidecar.json"
-        if not side_path.exists():
-            print("SIDECAR_MISS 缺 pose_sidecar.json（渲染脚本未落姿势/相机指纹）")
+    def _view_gate() -> int:
+        """N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过。返回 gate_rc。"""
+        gate_rc = 0
+        if r.returncode == 0 and mode != "cel":
+            import view_selfcheck as VS
+            baseline_edges = None
+            bs = getattr(a, "baseline_store", None)
+            side_path = outdir / "pose_sidecar.json"
+            if not side_path.exists():
+                print("SIDECAR_MISS 缺 pose_sidecar.json（渲染脚本未落姿势/相机指纹）")
+                if bs:
+                    _die("--baseline-store 需要 pose_sidecar.json；拒绝猜 env_hash")
+            else:
+                side = json.loads(side_path.read_text(encoding="utf-8"))
+                if not side.get("pose_hash"):
+                    _noarm = side.get("pose_state") == "no_armature"
+                    print(("SIDECAR_NOARM 该件无骨架，pose 不适用（env 用 no_armature 占位）"
+                           if _noarm else
+                           "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
+                    if bs and not _noarm:
+                        _die("pose_hash 为空，拒绝登记/比对基线")
+                import baseline_store as _B
+                env = _B.env_from_sidecar(side)
+                ver = _B.major_blender(side.get("blender_version") or "")
+                if getattr(a, "env_hash", None) and a.env_hash != env:
+                    _die(f"--env-hash 与 sidecar 推导不一致：手传 {a.env_hash} / 推导 {env}")
+                a.env_hash = env
+                view_sig = _B.view_signature_from_sidecar(side)
+                a.view_signature = view_sig
+                print(f"ENV_HASH {env} pose={side['pose_hash']} view_sig={view_sig or '-'} res={side['resolution']} "
+                      f"engine={side.get('engine')} blender={ver}")
             if bs:
-                _die("--baseline-store 需要 pose_sidecar.json；拒绝猜 env_hash")
-        else:
-            side = json.loads(side_path.read_text(encoding="utf-8"))
-            if not side.get("pose_hash"):
-                _noarm = side.get("pose_state") == "no_armature"
-                print(("SIDECAR_NOARM 该件无骨架，pose 不适用（env 用 no_armature 占位）"
-                       if _noarm else
-                       "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
-                if bs and not _noarm:
-                    _die("pose_hash 为空，拒绝登记/比对基线")
-            import baseline_store as _B
-            env = _B.env_from_sidecar(side)
-            ver = _B.major_blender(side.get("blender_version") or "")
-            if getattr(a, "env_hash", None) and a.env_hash != env:
-                _die(f"--env-hash 与 sidecar 推导不一致：手传 {a.env_hash} / 推导 {env}")
-            a.env_hash = env
-            view_sig = _B.view_signature_from_sidecar(side)
-            a.view_signature = view_sig
-            print(f"ENV_HASH {env} pose={side['pose_hash']} view_sig={view_sig or '-'} res={side['resolution']} "
-                  f"engine={side.get('engine')} blender={ver}")
-        if bs:
-            asset = getattr(a, "asset_id", None) or outdir.name
-            doc = _B.load_store(bs)
-            baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash,
-                                              getattr(a, "view_signature", None))
-                              for v in VS.auto_views(outdir)}
-            baseline_edges = {k: v for k, v in baseline_edges.items() if v}
-            if not baseline_edges:
-                print(f"BASELINE_MISS asset={asset} env={a.env_hash}（不猜其他 env）")
-        gate_rc, rep = VS.run_dir(outdir, baseline_edges=baseline_edges)
-        soft = any(c["level"] == "warn" for c in rep["checks"])
-        rep["overall"] = "fail" if rep["n_fail"] else ("warn" if soft else "pass")
-        rep["gate"] = "hard" if rep["n_fail"] else ("soft" if soft else "pass")
-        from datetime import datetime
-        rep["generated"] = datetime.now().isoformat(timespec="seconds")
-        rep["tool_rev"] = "view_selfcheck"
-        # contact 的几何卡只读这份 selfcheck；先落盘，避免 contact_index 再抄一份 views。
-        (outdir / "selfcheck.json").write_text(
-            json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
-        # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
-        try:
-            import vrt_report as _VR
-            sheet_dir = outdir
-            try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
-                _side = json.loads((outdir / "pose_sidecar.json").read_text(encoding="utf-8"))
-                _title = _side.get("source_name") or outdir.name
-            except (OSError, ValueError):
-                _title = outdir.name
-            rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
-                outdir, sheet_dir, rep["checks"], _title,
-                view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
-            c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
-            if c6 and c6.get("level") in ("fail", "warn"):
-                rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
-        except Exception as e:
-            print(f"CONTACT_ERROR {e}")
-        # VRT 归档：有基线就把四宫格落到 reports/vrt/<asset>/<env_hash>/，并写回 selfcheck
-        try:
-            c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
-            detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
-            if detail and baseline_edges and getattr(a, "env_hash", None):
+                asset = getattr(a, "asset_id", None) or outdir.name
+                doc = _B.load_store(bs)
+                baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash,
+                                                  getattr(a, "view_signature", None))
+                                  for v in VS.auto_views(outdir)}
+                baseline_edges = {k: v for k, v in baseline_edges.items() if v}
+                if not baseline_edges:
+                    print(f"BASELINE_MISS asset={asset} env={a.env_hash}（不猜其他 env）")
+            gate_rc, rep = VS.run_dir(outdir, baseline_edges=baseline_edges)
+            soft = any(c["level"] == "warn" for c in rep["checks"])
+            rep["overall"] = "fail" if rep["n_fail"] else ("warn" if soft else "pass")
+            rep["gate"] = "hard" if rep["n_fail"] else ("soft" if soft else "pass")
+            from datetime import datetime
+            rep["generated"] = datetime.now().isoformat(timespec="seconds")
+            rep["tool_rev"] = "view_selfcheck"
+            # contact 的几何卡只读这份 selfcheck；先落盘，避免 contact_index 再抄一份 views。
+            (outdir / "selfcheck.json").write_text(
+                json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+            # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
+            try:
                 import vrt_report as _VR
-                vrt_dir = outdir / "vrt" / a.env_hash
-                for view, ent in baseline_edges.items():
-                    sd = (ent or {}).get("shots_dir")
-                    if sd and Path(sd).is_dir() and view in detail:
-                        _VR.make_panel(Path(sd), outdir, vrt_dir, view)
-                rep["vrt_report_path"] = str(vrt_dir)
-                print(f"VRT_REPORT {vrt_dir}")
-            c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)
-            c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
-            if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
-                import vrt_report as _VR
-                vrt_dir = outdir / "vrt" / "no_baseline"
-                for view, bs in c4_boxes.items():
-                    _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
-                                            c4.get("summary") or c4.get("msg", ""))
-                rep["vrt_report_path"] = str(vrt_dir)
-                print(f"VRT_REPORT {vrt_dir}")
-        except Exception as e:
-            print(f"VRT_ERROR {e}")
-        print(VS.text(rep))
-        (outdir / "selfcheck.json").write_text(
-            json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
-        # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
-        try:
-            import shot_manifest as _SM
-            sidecar = {}
-            sp = outdir / "pose_sidecar.json"
-            if sp.exists():
-                sidecar = json.loads(sp.read_text(encoding="utf-8"))
-            if getattr(a, "view_signature", None):
-                sidecar["view_signature"] = a.view_signature
-            sm_stem = (_one.get("name") if _one else p.stem)
-            sm_views = None
-            if _one:
-                sm_views = {v: str(outdir / f"{_one['name']}_{v}.png")
-                            for v in (_one.get("views") or [])
-                            if (outdir / f"{_one['name']}_{v}.png").exists()}
-            sm = _SM.build(outdir, sm_stem, a.size, rep, sidecar, views=sm_views,
-                           contact_sheet=rep.get("contact_sheet_path"),
-                           color_report=rep.get("color_report_path"),
-                           vrt=rep.get("vrt_report_path"))
-            _SM.write(outdir / "shot_manifest.json", sm)
-            print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
-            # contact 已消费 selfcheck.views；这里做写入时硬断言，audit 只留兜底。
-            ci_path = outdir / "contact_index.json"
-            if ci_path.exists():
-                ci = json.loads(ci_path.read_text(encoding="utf-8"))
-                for v, info in ((ci.get("info") or {}).get("views") or {}).items():
-                    ev = (sm.get("view_evidence") or {}).get(v) or {}
-                    for k in ("bbox", "fg_frac", "ncomp"):
-                        if k in info and ev.get(k) is not None and info[k] != ev[k]:
-                            print(f"CONTACT_EVIDENCE_MISMATCH {v}.{k}: {info[k]!r} != {ev[k]!r}")
-                            gate_rc = 2
-        except Exception as e:
-            print(f"SHOT_MANIFEST_ERROR {e}")
-        print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
-        if gate_rc == 2:
-            return 2
+                sheet_dir = outdir
+                try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
+                    _side = json.loads((outdir / "pose_sidecar.json").read_text(encoding="utf-8"))
+                    _title = _side.get("source_name") or outdir.name
+                except (OSError, ValueError):
+                    _title = outdir.name
+                rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
+                    outdir, sheet_dir, rep["checks"], _title,
+                    view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
+                c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
+                if c6 and c6.get("level") in ("fail", "warn"):
+                    rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
+            except Exception as e:
+                print(f"CONTACT_ERROR {e}")
+            # VRT 归档：有基线就把四宫格落到 reports/vrt/<asset>/<env_hash>/，并写回 selfcheck
+            try:
+                c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
+                detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
+                if detail and baseline_edges and getattr(a, "env_hash", None):
+                    import vrt_report as _VR
+                    vrt_dir = outdir / "vrt" / a.env_hash
+                    for view, ent in baseline_edges.items():
+                        sd = (ent or {}).get("shots_dir")
+                        if sd and Path(sd).is_dir() and view in detail:
+                            _VR.make_panel(Path(sd), outdir, vrt_dir, view)
+                    rep["vrt_report_path"] = str(vrt_dir)
+                    print(f"VRT_REPORT {vrt_dir}")
+                c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)
+                c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
+                if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
+                    import vrt_report as _VR
+                    vrt_dir = outdir / "vrt" / "no_baseline"
+                    for view, bs in c4_boxes.items():
+                        _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
+                                                c4.get("summary") or c4.get("msg", ""))
+                    rep["vrt_report_path"] = str(vrt_dir)
+                    print(f"VRT_REPORT {vrt_dir}")
+            except Exception as e:
+                print(f"VRT_ERROR {e}")
+            print(VS.text(rep))
+            (outdir / "selfcheck.json").write_text(
+                json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+            # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
+            try:
+                import shot_manifest as _SM
+                sidecar = {}
+                sp = outdir / "pose_sidecar.json"
+                if sp.exists():
+                    sidecar = json.loads(sp.read_text(encoding="utf-8"))
+                if getattr(a, "view_signature", None):
+                    sidecar["view_signature"] = a.view_signature
+                sm_stem = (_one.get("name") if _one else p.stem)
+                sm_views = None
+                if _one:
+                    sm_views = {v: str(outdir / f"{_one['name']}_{v}.png")
+                                for v in (_one.get("views") or [])
+                                if (outdir / f"{_one['name']}_{v}.png").exists()}
+                sm = _SM.build(outdir, sm_stem, a.size, rep, sidecar, views=sm_views,
+                               contact_sheet=rep.get("contact_sheet_path"),
+                               color_report=rep.get("color_report_path"),
+                               vrt=rep.get("vrt_report_path"))
+                _SM.write(outdir / "shot_manifest.json", sm)
+                print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
+                # contact 已消费 selfcheck.views；这里做写入时硬断言，audit 只留兜底。
+                ci_path = outdir / "contact_index.json"
+                if ci_path.exists():
+                    ci = json.loads(ci_path.read_text(encoding="utf-8"))
+                    for v, info in ((ci.get("info") or {}).get("views") or {}).items():
+                        ev = (sm.get("view_evidence") or {}).get(v) or {}
+                        for k in ("bbox", "fg_frac", "ncomp"):
+                            if k in info and ev.get(k) is not None and info[k] != ev[k]:
+                                print(f"CONTACT_EVIDENCE_MISMATCH {v}.{k}: {info[k]!r} != {ev[k]!r}")
+                                gate_rc = 2
+            except Exception as e:
+                print(f"SHOT_MANIFEST_ERROR {e}")
+            print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
+            if gate_rc == 2:
+                return 2
+        return gate_rc
+
+    gate_rc = _view_gate()
+    if gate_rc == 2:
+        return 2
     prev = getattr(a, "diff_prev", "")
     if prev and r.returncode == 0:
         if not Path(prev).is_dir():
