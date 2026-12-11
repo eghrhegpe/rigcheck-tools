@@ -13,26 +13,48 @@
   blender -b --factory-startup in.blend -P hair_weld.py -- <obj> [阈值mm] [out.blend]
 默认阈值 0.10mm；只焊指定件，其余件原样保存。
 """
+import os
 import sys
 
 import bpy
 import bmesh
+from collections import defaultdict
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 name = argv[0] if argv else "tripo_part_0"
 th = (float(argv[1]) if len(argv) > 1 else 0.10) / 1000.0
 out = argv[2] if len(argv) > 2 else None
-import os
 sharp_deg = float(os.environ.get("SHARP_DEG", "0"))   # >0 = 焊后按二面角恢复硬边（不设就全平滑，会糊）
 
 ob = bpy.data.objects[name]
 me = ob.data
+
+# 焊前先按位置把权重平均出来（2026-12-11）：`remove_doubles` 只保留其中一个顶点的数据，
+# 而莲实测 39.5% 的焊点两侧主导骨不同 → 硬台阶变剪切，看起来「顶点跑位」。
+AVG_W = os.environ.get("AVG_WEIGHTS", "1") not in ("0", "false", "off")
+gnames = [g.name for g in ob.vertex_groups]
+avg_w = {}
+if AVG_W:
+    keyed = defaultdict(list)
+    for v in me.vertices:
+        keyed[(round(v.co.x / th), round(v.co.y / th), round(v.co.z / th))].append(v.index)
+    for k, idxs in keyed.items():
+        if len(idxs) < 2:
+            continue
+        acc = defaultdict(float)
+        for i in idxs:
+            for g in me.vertices[i].groups:
+                if g.weight > 0:
+                    acc[gnames[g.group]] += g.weight
+        # 平均：两侧各占一半，等价于在切口上做一次线性插值
+        avg_w[k] = {n: w / len(idxs) for n, w in acc.items()}
 bm = bmesh.new()
 bm.from_mesh(me)
 bm.verts.ensure_lookup_table()
 n0 = len(bm.verts)
-bb0 = [ob.matrix_world @ v.co for v in bm.verts]
-bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=th)
+MERGE = os.environ.get("MERGE", "1") not in ("0", "false", "off")
+if MERGE:
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=th)
 if sharp_deg > 0:
     # 焊接把切口两侧的分裂法线并成一个顶点：不补硬边，发绺会「化掉」（2026-12-11 实测）
     import math
@@ -53,10 +75,22 @@ bm.to_mesh(me)
 bm.free()
 me.update()
 
-bb1 = [ob.matrix_world @ v.co for v in me.vertices]
-dx = max(max(abs(a[i] - b[i]) for i in range(3)) for a, b in zip(bb0[:len(bb1)], bb1)) if bb1 else 0
-print("HAIRWELD %s verts %d -> %d  max_shift %.4fmm  groups %d"
-      % (name, n0, len(me.vertices), dx * 1000, len(ob.vertex_groups)))
+if AVG_W and avg_w:
+    n_fix = 0
+    for v in me.vertices:
+        k = (round(v.co.x / th), round(v.co.y / th), round(v.co.z / th))
+        w = avg_w.get(k)
+        if not w:
+            continue
+        n_fix += 1
+        for nm, val in w.items():
+            vg = ob.vertex_groups.get(nm)
+            if vg:
+                vg.add([v.index], val, 'REPLACE')
+    print("HAIRWELD_WEIGHTS averaged_on %d verts" % n_fix)
+
+print("HAIRWELD %s verts %d -> %d  merged=%s  groups %d"
+      % (name, n0, len(me.vertices), MERGE, len(ob.vertex_groups)))
 if out:
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("HAIRWELD_SAVED %s" % out)
