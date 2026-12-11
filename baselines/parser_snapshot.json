@@ -1061,6 +1061,31 @@
    "type": "float"
   },
   {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "dry_run",
+   "flags": [
+    "--dry-run"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "",
+    "split",
+    "gate",
+    "bind",
+    "deform",
+    "anim"
+   ],
+   "default": "",
+   "dest": "from_step",
+   "flags": [
+    "--from"
+   ]
+  },
+  {
    "action": "_AppendAction",
    "dest": "gen",
    "flags": [
@@ -1205,6 +1230,22 @@
     "--step"
    ],
    "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "",
+    "split",
+    "gate",
+    "bind",
+    "deform",
+    "anim"
+   ],
+   "default": "",
+   "dest": "to_step",
+   "flags": [
+    "--to"
+   ]
   },
   {
    "action": "_StoreTrueAction",

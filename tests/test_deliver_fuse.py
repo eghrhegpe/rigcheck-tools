@@ -107,7 +107,9 @@ def test_state_is_atomic_and_readable():
     p = r / ".rigcheck" / "deliver_fuse.json"
     assert p.is_file()
     d = json.loads(p.read_text(encoding="utf-8"))
-    assert d["ch_a"]["count"] == 1 and d["ch_a"]["chash"] == "h1", d
+    # 两层结构：asset → scope → {chash, rc, count}。范围进键是为了让 `--to gate` 的半程成功
+    # 不能清掉全链的失败计数（见 test_deliver_scope.py）。
+    assert d["ch_a"]["full"]["count"] == 1 and d["ch_a"]["full"]["chash"] == "h1", d
     assert not list(p.parent.glob("*.tmp")), "临时文件没被 replace 掉"
 
 

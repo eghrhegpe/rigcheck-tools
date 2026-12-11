@@ -1208,15 +1208,80 @@ def _deliver_defects(a, asset, tag, rep_dir, glb):
             print(f"  defects 失败（{type(e).__name__}: {e}）→ {err_log.name}")
 
 
+DELIVER_STEPS = ("split", "gate", "bind", "deform", "anim")
+
+
+def _deliver_scope(a) -> tuple[int, int]:
+    """`--from/--to` → 步骤下标闭区间。**只认名字不认序号**：`1/5` 是打印布局，
+    `--from 3` 到底指 bind 还是 deform 有 0/1-based 歧义，名字不会错。
+    """
+    def _idx(v, flag, default: int) -> int:
+        if not v:
+            return default
+        s = str(v).strip().lower()
+        if s not in DELIVER_STEPS:
+            _die(f"{flag} {v!r} 不认识：可选 {', '.join(DELIVER_STEPS)}")
+        return DELIVER_STEPS.index(s)
+
+    lo = _idx(getattr(a, "from_step", ""), "--from", 0)
+    hi = _idx(getattr(a, "to_step", ""), "--to", len(DELIVER_STEPS) - 1)
+    if lo > hi:
+        _die(f"--from {DELIVER_STEPS[lo]} 在 --to {DELIVER_STEPS[hi]} 之后：范围为空")
+    return lo, hi
+
+
+def _reuse_note(rep: Path, label: str) -> str:
+    """复用旧读数必须带上写盘时间——人一眼能看出这个数有多旧（R21-F4 的教训：
+    旧报告冒充本轮读数的唯一防线，是让复用这件事在日志里刺眼）。"""
+    import datetime as _dt
+    try:
+        m = _dt.datetime.fromtimestamp(rep.stat().st_mtime).strftime("%m-%d %H:%M")
+    except OSError:
+        m = "?"
+    return f"复用 {label}：{rep.name}（写于 {m}）"
+
+
+def _scope_plan(asset: str, lo: int, hi: int, reps: dict, rep_dir: Path, tag: str) -> list:
+    """`--dry-run` 的计划表：每步「会跑 / 会复用哪份旧文件 / 不需要」。
+
+    三段要分开讲：`< lo` 是**前置依赖**（复用盘上读数，文件缺了就当场失败）；
+    `> hi` 是**停在半路之后**（压根不需要，不算复用）。混成一句会让人
+    在 `--to deform` 时以为还差一份 anim 报告才跑得动。
+    """
+    out = []
+    for i, name in enumerate(DELIVER_STEPS):
+        if lo <= i <= hi:
+            out.append(f"  {i + 1}/5 {name:<7} 跑")
+            continue
+        if i > hi:
+            out.append(f"  {i + 1}/5 {name:<7} 不需要（停在 {DELIVER_STEPS[hi]}）")
+            continue
+        rep = reps.get(name)
+        if rep is None:
+            out.append(f"  {i + 1}/5 {name:<7} 复用（内存/无报告文件）")
+        elif rep.is_file():
+            out.append(f"  {i + 1}/5 {name:<7} " + _reuse_note(rep, name))
+        else:
+            out.append(f"  {i + 1}/5 {name:<7} 复用**但文件不存在**：{rep.name} ← 会当场失败")
+    tail = ("固化 asset.json" if hi == len(DELIVER_STEPS) - 1
+            else f"停在 {DELIVER_STEPS[hi]}，不固化 asset.json")
+    out.append(f"  末步：{tail}")
+    return out
+
+
 def cmd_deliver(a) -> int:
     asset = a.asset
     if getattr(a, "primary_outfit", ""):
         _die("deliver 不支持 --primary-outfit（metadata-only）：先跑 deliver，"
                          "再用 manifest.py --primary-outfit 单独声明顶层归属")
     blend, glb = Path(a.blend).resolve(), Path(a.glb).resolve()
+    _dry = getattr(a, "dry_run", False)
     for f in (blend, glb):
         if not f.exists():
-            _die(f"找不到 {f}")
+            if _dry:      # dry-run 的本职就是把「跑之前该发现的问题」提前说出来
+                print(f"  注意： 输入件不存在：{f}")
+            else:
+                _die(f"找不到 {f}")
     REPORTS.mkdir(exist_ok=True)
     # R15-F2/F9：报告文件名后缀从 DELIVER_CHAIN 取（与 manifest 参数同表定义，改一处即三处同步）
     # 多服饰：报告按服装分文件，否则第二套 deliver 会覆盖第一套的 gate/deform/anim 读数。
@@ -1230,19 +1295,39 @@ def cmd_deliver(a) -> int:
     bind_rep = _rep_dir / f"{asset}{_tag}_bind.json"  # check_bind 的报告（裁决字符串型，非文件，单列）
     split_rep = _rep_dir / f"{asset}{_tag}_split.json"
 
-    # `--s3gate auto`：deliver 自己跑 s3gate，不再要求先手工跑一遍再把 JSON 传进来。
-    # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：s3gate 崩了也照常交付，
-    # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
-    _deliver_s3gate(a, asset, _tag, _rep_dir, glb)
+    # `--from/--to/--dry-run`：范围重跑（借参考仓 hello-3dneko `run_stage_range` 的形制）。
+    # 省的不是「成功路径的 5 分钟」而是**失败后的第 2–5 次**：改完 bind 只需要从 bind 起重跑，
+    # 拆件闸与结构闸（约 40% 时间）不动。代价是——跳过的步读的是**盘上的旧文件**，
+    # 所以每一步复用都要打印文件名与写盘时间，`--dry-run` 更是先把整张计划表铺出来。
+    _reps = {"split": split_rep, "gate": gate_rep, "bind": bind_rep,
+             "deform": deform_rep, "anim": anim_rep}
+    _lo, _hi = _deliver_scope(a)
+    _run = {DELIVER_STEPS[i] for i in range(_lo, _hi + 1)}
+    if getattr(a, "dry_run", False):
+        print(f"\n== {asset} ==  dry-run：一行脚本都不跑")
+        for _line in _scope_plan(asset, _lo, _hi, _reps, _rep_dir, _tag):
+            print(_line)
+        return 0
+    if not (_lo == 0 and _hi == len(DELIVER_STEPS) - 1):
+        print(f"  范围 {DELIVER_STEPS[_lo]} → {DELIVER_STEPS[_hi]}：跑 {len(_run)}/5 步，"
+              f"其余复用盘上读数（各步会打印文件名与写盘时间）")
 
-    # `--hand`：五栏手部验收并联进交付（指数量/蹼比/跨链串/覆盖/20°动作档）。
-    # 只记账默认不拦：手部红格多半是「几何多指」这类改不动的资产缺陷，让它拦住交付等于逼人
-    # 跳过闸门（先例：defects 由 strict 降 auto）。出口件显式 `--hand fail`。
-    _deliver_hand(a, asset, _tag, _rep_dir, blend)
+    # 三条并联读数（s3gate / hand / defects）挂在链首：`--from gate` 及之后一律不动它们，
+    # 否则「只想重跑 bind」也要先烧掉 s3gate 的 GLB 扫描。
+    if _lo == 0:
+        # `--s3gate auto`：deliver 自己跑 s3gate，不再要求先手工跑一遍再把 JSON 传进来。
+        # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：s3gate 崩了也照常交付，
+        # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
+        _deliver_s3gate(a, asset, _tag, _rep_dir, glb)
 
-    # `--defects`：判词来自「印得出/看得见」两轴（defect_inv），不是内部百分位。
-    # auto 只记账不拦；strict 用 render 硬线（同件 ≥2mm 自交 0、翻转 0）拦交付。
-    _deliver_defects(a, asset, _tag, _rep_dir, glb)
+        # `--hand`：五栏手部验收并联进交付（指数量/蹼比/跨链串/覆盖/20°动作档）。
+        # 只记账默认不拦：手部红格多半是「几何多指」这类改不动的资产缺陷，让它拦住交付等于逼人
+        # 跳过闸门（先例：defects 由 strict 降 auto）。出口件显式 `--hand fail`。
+        _deliver_hand(a, asset, _tag, _rep_dir, blend)
+
+        # `--defects`：判词来自「印得出/看得见」两轴（defect_inv），不是内部百分位。
+        # auto 只记账不拦；strict 用 render 硬线（同件 ≥2mm 自交 0、翻转 0）拦交付。
+        _deliver_defects(a, asset, _tag, _rep_dir, glb)
 
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
@@ -1288,22 +1373,43 @@ def cmd_deliver(a) -> int:
         except FileNotFoundError:
             pass
 
+    def _stop_after(step: str, rc: int):
+        """`--to` 正好停在这一步：报续跑命令并返回退出码；否则 None（继续往下）。
+
+        必须**每步各自判**，不能只在链尾判一次——`--to gate` 若靠链尾那处统一返回，
+        中间的 bind/deform/anim 三步已经先跑过了（而且会拿盘上没有的报告去判，直接 rc=2）。
+        """
+        if DELIVER_STEPS.index(step) != _hi or _hi == len(DELIVER_STEPS) - 1:
+            return None
+        print(f"\n  停在 {step}：不固化 asset.json（--to 只跑到这一步）")
+        print(f"  接着跑：python _rigcheck/run.py deliver --from {DELIVER_STEPS[_hi + 1]} "
+              f"--asset {asset} --blend <blend> --glb <glb> --out <out>")
+        return rc
+
     # 1/5 拆件闸（docs/793 权威）：`skillxref` ④ 点过名——deliver 链不含拆件闸，
     # 拆件 FAIL 也照交。这里前移到交付第一步，FAIL 直接拒绝交付（不产新读数、不洗台账）。
     _shots_mode = _resolve_shots_mode(a)
     if not getattr(a, "shots", "") and _shots_mode == "auto":
         print("新件默认留现状图（--shots auto；老件重交付要显式开）")
 
-    print("1/5 拆件闸")
-    _fresh(split_rep)
-    p = in_blender(blend, _script("split_gate"), ["--out", str(split_rep)], verbose=a.verbose)
-    if _crash("拆件闸", p, split_rep):
-        return 2
-    try:
-        sgd = json.loads(split_rep.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        print("  注意： 拆件闸报告读取失败——本轮无读数，不固化，退出码 2")
-        return 2
+    if "split" in _run:
+        print("1/5 拆件闸")
+        _fresh(split_rep)
+        p = in_blender(blend, _script("split_gate"), ["--out", str(split_rep)], verbose=a.verbose)
+        if _crash("拆件闸", p, split_rep):
+            return 2
+        try:
+            sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print("  注意： 拆件闸报告读取失败——本轮无读数，不固化，退出码 2")
+            return 2
+    else:
+        print("1/5 拆件闸：" + _reuse_note(split_rep, "拆件闸"))
+        try:
+            sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _die(f"--from {DELIVER_STEPS[_lo]} 要复用拆件闸读数，但 {split_rep.name} "
+                 f"读不到——先跑一次 `--to split` 或全链")
     s_verdict = sgd.get("verdict")
     s_stats = sgd.get("stats") or {}
     _uv = s_stats.get("uv") or {}
@@ -1314,14 +1420,26 @@ def cmd_deliver(a) -> int:
         print("  拒绝交付：拆件形态未过门（docs/793）。没拆件的件先拆件，"
               "交付口不设豁免（2026-12-06 定：豁免等于把闸门作废）。")
         return 1
+    _r = _stop_after("split", 0)
+    if _r is not None:
+        return _r
 
-    print("2/5 结构闸门")
-    _fresh(gate_rep)
-    p = run_py("glb_gate", [str(glb), "--out", str(gate_rep), "--quiet"], verbose=a.verbose)
-    if _crash("结构闸门", p, gate_rep):
-        return 2
+    if "gate" in _run:
+        print("2/5 结构闸门")
+        _fresh(gate_rep)
+        p = run_py("glb_gate", [str(glb), "--out", str(gate_rep), "--quiet"], verbose=a.verbose)
+        if _crash("结构闸门", p, gate_rep):
+            return 2
+    else:
+        print("2/5 结构闸门：" + _reuse_note(gate_rep, "结构闸"))
+        if not gate_rep.is_file():
+            _die(f"--from {DELIVER_STEPS[_lo]} 要复用结构闸读数，但 {gate_rep.name} 不存在——"
+                 f"先跑一次 `--to gate` 或全链")
     verdict, ok, bad = summarise_gate(gate_rep)
     print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
+    _r = _stop_after("gate", 1 if bad else 0)
+    if _r is not None:
+        return _r
 
     if getattr(a, "bind_intent", "bind") == "static":
         # 静态展示件（bind=na）：2–4 步不跑。没有骨架可摆、没有动作可逐帧，
@@ -1329,6 +1447,11 @@ def cmd_deliver(a) -> int:
         print("3/5 绑定：跳过（--bind-intent static → bind=na）")
         print("4/5 形变：跳过（静态件无骨架可摆）")
         print("5/5 动作：跳过（静态件不带动作）")
+        if _hi < len(DELIVER_STEPS) - 1:
+            # `--to gate` 停在半路：读数有了，但不固化 asset.json——
+            # 固化是「全链跑过」的凭证，半程固化等于把 uploaded 指针指到没量全的件上。
+            print(f"  停在 {DELIVER_STEPS[_hi]}：不固化 asset.json（--to 只跑到这一步）")
+            return 1 if bad else 0
         _shots_json = ""
         if _shots_mode == "auto":
             _shots_json = _deliver_shots(a, glb, a.out)
@@ -1346,15 +1469,22 @@ def cmd_deliver(a) -> int:
             return 2
         return 1 if bad else 0
 
-    print("3/5 绑定")
-    _fresh(bind_rep)
-    p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
-    if _crash("绑定步", p, bind_rep):
-        return 2
-    try:
-        recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
-    except (OSError, ValueError):
-        recs = None
+    if "bind" in _run:
+        print("3/5 绑定")
+        _fresh(bind_rep)
+        p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
+        if _crash("绑定步", p, bind_rep):
+            return 2
+        try:
+            recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+        except (OSError, ValueError):
+            recs = None
+    else:
+        print("3/5 绑定：" + _reuse_note(bind_rep, "绑定步"))
+        try:
+            recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+        except (OSError, ValueError):
+            recs = None
     if not recs:
         # R31-F1：绑定判据只留 JSON 一条通道。旧的文本正则回退与 parse_bind_records
         # 是同构的两份判据，探针改文案就静默漂移——宁可不出数，不出第二份数。
@@ -1368,48 +1498,67 @@ def cmd_deliver(a) -> int:
         print(f"    {n}")
     if extra:
         print(f"    注意： 非骨架修改器 {extra}：glTF 不导出修改器栈，导出后形变可能和 .blend 不一致")
+    _r = _stop_after("bind", 1 if (bind != "ok" or bad) else 0)
+    if _r is not None:
+        return _r
 
-    print(f"4/5 合成形变（每骨单轴 ±{a.deg:g}°）")
-    deform_args = ["--out", str(deform_rep), "--deg", a.deg]
-    if a.poses:
-        deform_args.append("--poses")
-    _fresh(deform_rep)
-    p = in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
-    if _crash("形变步", p, deform_rep):
-        return 2
+    if "deform" in _run:
+        print(f"4/5 合成形变（每骨单轴 ±{a.deg:g}°）")
+        deform_args = ["--out", str(deform_rep), "--deg", a.deg]
+        if a.poses:
+            deform_args.append("--poses")
+        _fresh(deform_rep)
+        p = in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
+        if _crash("形变步", p, deform_rep):
+            return 2
 
-    # 交付数字只认 GLB（AGENTS 硬规矩）。两条触发走同一段补跑（判据在 deform_needs_glb）：
-    # 空跑 = 约束把旋转接管；非骨架修改器 = glTF 不带修改器栈、引擎几何与 .blend 不同。
-    # 不改变无约束且无修改器资产的历史口径（它们 .blend 读数逐位不变）。
-    try:
-        pd = json.loads(deform_rep.read_text(encoding="utf-8"))
-        need_glb, why = deform_needs_glb(pd)
-        if need_glb:
-            print(f"  注意： .blend 形变读数不作交付数（{why}），改用 GLB 重跑")
-            # glb_probe 自己 import GLB，不能走 in_blender(glb,...) —— Blender 打不开 GLB。
-            # 它要求 --glb/--out，其余参数原样透传给 probe_deform。
-            glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
-            if a.poses:
-                glb_args.append("--poses")
-            _fresh(deform_rep)   # 补跑前删 blend 侧读数：补跑崩溃时它不得冒充最终读数
-            p2 = run_blender(_script("glb_probe"), glb_args,
-                             keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
-            if _crash("GLB 形变补跑", p2, deform_rep):
-                return 2
-    except (OSError, ValueError) as e:
-        print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
+        # 交付数字只认 GLB（AGENTS 硬规矩）。两条触发走同一段补跑（判据在 deform_needs_glb）：
+        # 空跑 = 约束把旋转接管；非骨架修改器 = glTF 不带修改器栈，引擎几何与 .blend 不同。
+        # 不改变无约束且无修改器资产的历史口径（它们 .blend 读数逐位不变）。
+        try:
+            pd = json.loads(deform_rep.read_text(encoding="utf-8"))
+            need_glb, why = deform_needs_glb(pd)
+            if need_glb:
+                print(f"  注意： .blend 形变读数不作交付数（{why}），改用 GLB 重跑")
+                # glb_probe 自己 import GLB，不能走 in_blender(glb,...) —— Blender 打不开 GLB。
+                # 它要求 --glb/--out，其余参数原样透传给 probe_deform。
+                glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
+                if a.poses:
+                    glb_args.append("--poses")
+                _fresh(deform_rep)   # 补跑前删 blend 侧读数：补跑崩溃时它不得冒充最终读数
+                p2 = run_blender(_script("glb_probe"), glb_args,
+                                 keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
+                if _crash("GLB 形变补跑", p2, deform_rep):
+                    return 2
+        except (OSError, ValueError) as e:
+            print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
+    else:
+        print("4/5 合成形变：" + _reuse_note(deform_rep, "形变步"))
+        if not deform_rep.is_file():
+            _die(f"--from {DELIVER_STEPS[_lo]} 要复用形变读数，但 {deform_rep.name} 不存在——"
+                 f"先跑一次 `--to deform` 或全链")
 
-    print("5/5 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
-    # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
-    # 旧路径（in_blender(blend, anim_probe, ...)）在 8 件交付件上实测 14/40 覆盖 + 4 幻影名
-    # （test_anim_side.py）：blend 侧动作集与 GLB 导出后不重合，读数无法对应交付件。
-    # glb_probe 要求 --glb/--out，其余参数原样透传给 anim_probe（--step）。
-    glb_anim_args = ["--glb", str(glb), "--out", str(anim_rep), "--probe", "anim", "--step", str(a.step)]
-    _fresh(anim_rep)
-    p = run_blender(_script("glb_probe"), glb_anim_args,
-                    keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]))
-    if _crash("动作步", p, anim_rep):
-        return 2
+    _r = _stop_after("deform", 1 if (bind != "ok" or bad) else 0)
+    if _r is not None:
+        return _r
+
+    if "anim" in _run:
+        print("5/5 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
+        # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
+        # 旧路径（in_blender(blend, anim_probe, ...)）在 8 件交付件上实测 14/40 覆盖 + 4 幻影名
+        # （test_anim_side.py）：blend 侧动作集与 GLB 导出后不重合，读数无法对应交付件。
+        # glb_probe 要求 --glb/--out，其余参数原样透传给 anim_probe（--step）。
+        glb_anim_args = ["--glb", str(glb), "--out", str(anim_rep), "--probe", "anim", "--step", str(a.step)]
+        _fresh(anim_rep)
+        p = run_blender(_script("glb_probe"), glb_anim_args,
+                        keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]))
+        if _crash("动作步", p, anim_rep):
+            return 2
+    else:
+        print("5/5 自带动作：" + _reuse_note(anim_rep, "动作步"))
+        if not anim_rep.is_file():
+            _die(f"--from {DELIVER_STEPS[_lo]} 要复用动作读数，但 {anim_rep.name} 不存在——"
+                 f"先跑一次 `--to anim` 或全链")
 
     _shots_json = ""
     if _shots_mode == "auto":
@@ -5862,6 +6011,17 @@ def build_parser():
                         "不给则按骨架自动判，方向判反的件要显式给")
     d.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                    help="static=静态展示件：跳过绑定/形变/动作三步，asset.json 写 bind=na")
+    d.add_argument("--from", dest="from_step", default="", metavar="STEP",
+                   choices=("",) + DELIVER_STEPS,
+                   help="范围重跑：从这一步起（split/gate/bind/deform/anim）。"
+                        "之前的步不跑，读盘上那份旧报告并打印文件名+写盘时间。"
+                        "改完 bind 只想重跑 bind 时用 `--from bind`")
+    d.add_argument("--to", dest="to_step", default="", metavar="STEP",
+                   choices=("",) + DELIVER_STEPS,
+                   help="范围重跑：跑到这一步为止，**不固化 asset.json**（半程固化=把没量全的件"
+                        "写成已交付）。配合 --from 只跑中间一段")
+    d.add_argument("--dry-run", dest="dry_run", action="store_true",
+                   help="只打印计划表：哪几步会跑、哪几步复用哪份旧文件（带写盘时间），一行脚本都不跑")
     d.set_defaults(func=cmd_deliver)
 
     u = sub.add_parser("audit", help="权重硬分段/错绑体检", parents=[common])
@@ -6766,24 +6926,40 @@ def main(argv=None) -> int:
         if _bad:
             print(f"[hooks] 这些仓的版本化 hook 没生效：{'、'.join(_bad)} → "
                   f"python3 {Path(__file__).name} hooks --fix", file=sys.stderr)
-    # 交付熔断：同一资产 + 同一份 run.py + 连续 3 次同退出码 → 第 4 次启动前就拒绝。
+    # 交付熔断：同一资产 + 同一范围 + 同一份 run.py + 连续 3 次同退出码 → 第 4 次启动前就拒绝。
     # deliver 一次约 5 分钟，红了顺手「再跑一次看看」是最大的时间黑洞；代码没变，结果不会变。
     # 拒绝本身不计数（否则熔断会自我续期，永远解不开）。RIGCHECK_NO_FUSE=1 整条关掉。
+    # **范围必须进键**：`--to gate`（rc=0）若与全链共用计数，一次半程成功就把全链的失败清了。
     if getattr(a, "cmd", "") == "deliver" and getattr(a, "asset", ""):
         import deliver_fuse as _fuse
         _chash = _fuse.code_hash(Path(__file__).resolve())
-        _ok, _n = _fuse.check(ROOT, a.asset, _chash)
+        _scope = _fuse_scope(a)
+        _ok, _n = _fuse.check(ROOT, a.asset, _chash, _scope)
         if not _ok:
-            _die(_fuse.explain(a.asset, _n, _chash))
+            _die(_fuse.explain(a.asset, _n, _chash, _scope))
         try:
             _rc = a.func(a)
         except SystemExit as _e:
             _fuse.record(ROOT, a.asset, _chash,
-                         _e.code if isinstance(_e.code, int) else 2)
+                         _e.code if isinstance(_e.code, int) else 2, _scope)
             raise
-        _fuse.record(ROOT, a.asset, _chash, _rc)
+        _fuse.record(ROOT, a.asset, _chash, _rc, _scope)
         return _rc
     return a.func(a)
+
+
+def _fuse_scope(a) -> str:
+    """熔断的键里那个「范围」分量。静默解析（非法值由 argparse choices 早已拦下，
+    这里给默认值只为不重复打印同一条错误）。"""
+    def _i(v, d: int) -> int:
+        s = str(v or "").strip().lower()
+        return DELIVER_STEPS.index(s) if s in DELIVER_STEPS else d
+
+    lo = _i(getattr(a, "from_step", ""), 0)
+    hi = _i(getattr(a, "to_step", ""), len(DELIVER_STEPS) - 1)
+    if lo == 0 and hi == len(DELIVER_STEPS) - 1:
+        return "full"
+    return f"{DELIVER_STEPS[lo]}..{DELIVER_STEPS[hi]}"
 
 
 if __name__ == "__main__":

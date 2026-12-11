@@ -6,12 +6,16 @@
 参考仓 hello-3dneko 的 CircuitBreaker 防的是付费 API 烧钱，这里防的是同一件事
 换成时间维度——反复重跑同一失败。
 
-键 = asset + run.py 内容哈希 + 退出码。
+键 = asset + 范围 + run.py 内容哈希 + 退出码。
   · 代码改了 → 哈希变 → 计数从零，正常流程完全不受影响
   · 换资产   → 新键，互不牵连
   · 同一件连续 3 次同 rc → 第 4 次启动前就拒绝，并指出「先改再跑」
   · 任一次成功 → 该资产全部计数清零
   · RIGCHECK_NO_FUSE=1 → 整条关掉（CI 与调试需要）
+
+`--from/--to` 加进来以后**范围也是键的一部分**。没有它，`deliver --to gate`（rc=0）
+会把全链 5 次失败攒下的计数一次清零——半程成功冒充整链成功，熔断被旁路。
+成功清零也分两档：全链（`scope="full"`）通了清该资产全部范围，半程通了只清那一段。
 
 状态落在 .rigcheck/deliver_fuse.json，原子写（tmp + replace）。
 """
@@ -61,34 +65,51 @@ def disabled() -> bool:
     return os.environ.get("RIGCHECK_NO_FUSE") == "1"
 
 
-def check(root, asset: str, chash: str, limit: int = LIMIT) -> tuple[bool, int]:
+def check(root, asset: str, chash: str, scope: str = "full",
+          limit: int = LIMIT) -> tuple[bool, int]:
     """(能不能跑, 已连续失败次数)。同键计数 ≥ 上限就返回 False。"""
     if disabled():
         return True, 0
-    ent = _load(root).get(asset) or {}
+    ent = (_load(root).get(asset) or {}).get(scope) or {}
     n = int(ent.get("count") or 0)
     if ent.get("chash") != chash:
         return True, 0                     # 代码换过了，旧的失败不算数
     return n < limit, n
 
 
-def record(root, asset: str, chash: str, rc: int, limit: int = LIMIT) -> int:
-    """记一次结果，返回记完之后的计数。rc==0 清零；rc!=0 且 chash 相同则累加。"""
+def record(root, asset: str, chash: str, rc: int, scope: str = "full",
+           limit: int = LIMIT) -> int:
+    """记一次结果，返回记完之后的计数。rc==0 清零；rc!=0 且 chash 相同则累加。
+
+    清零分两档：`scope="full"` 通了说明这份代码在这个资产上没问题，清掉全部范围；
+    半程（`--to gate` 之类）通了只清那一段——别的范围的失败还没被证明是误会。
+    """
     if disabled():
         return 0
     st = _load(root)
+    per = dict(st.get(asset) or {})
     if rc == 0:
-        st.pop(asset, None)
+        if scope == "full":
+            st.pop(asset, None)
+        else:
+            per.pop(scope, None)
+            if per:
+                st[asset] = per
+            else:
+                st.pop(asset, None)
         _save(root, st)
         return 0
-    ent = st.get(asset) or {}
+    ent = per.get(scope) or {}
     n = (int(ent.get("count") or 0) + 1) if ent.get("chash") == chash else 1
-    st[asset] = {"chash": chash, "rc": rc, "count": n}
+    per[scope] = {"chash": chash, "rc": rc, "count": n}
+    st[asset] = per
     _save(root, st)
     return n
 
 
-def explain(asset: str, n: int, chash: str, limit: int = LIMIT) -> str:
-    return (f"{asset} 已经连续 {n} 次以同一个退出码失败，run.py 的哈希仍是 {chash}——"
+def explain(asset: str, n: int, chash: str, scope: str = "full",
+            limit: int = LIMIT) -> str:
+    where = "" if scope == "full" else f"（范围 {scope}；全链计数另算，别混）"
+    return (f"{asset} 已经连续 {n} 次以同一个退出码失败{where}，run.py 的哈希仍是 {chash}——"
             f"代码没变，结果不会变。先改，或者 RIGCHECK_NO_FUSE=1 强制再跑"
             f"（上限 {limit}，状态在 .rigcheck/deliver_fuse.json）")
