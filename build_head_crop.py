@@ -6,6 +6,7 @@ tight = face + 头部发帽（hair 壳 bbox_min.y >= 0.83）+ 12 features（面�
 不做高度切分：face/hair 已是同源 9 组拆件；保留四边形与 UV。
 """
 from __future__ import annotations
+import riglib
 import argparse, hashlib, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
@@ -16,9 +17,7 @@ FEAT = os.path.join(os.path.dirname(__file__), '.work/trials/t3_features/b1_v2_f
 OUTDIR = os.path.join(os.path.dirname(__file__), '.work/trials/t3_w0b/head_crop')
 
 def sha(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f: h.update(f.read())
-    return h.hexdigest()
+    return riglib.sha256_file(path)
 
 def cap_hair(V, F, y_min=0.70):
     G = []

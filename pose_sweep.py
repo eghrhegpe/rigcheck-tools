@@ -1,3 +1,4 @@
+import riglib
 from core.eval import vert_array32 as _co  # noqa: E402
 # -*- coding: utf-8 -*-
 """pose_sweep.py — 摇摆扫描：把一条手臂绕肩「上下 × 前后」扫一遍，找最坏的那一格。
@@ -89,12 +90,6 @@ def klass(name):
     if n == "head" or n.startswith(SKIN):
         return "skin"
     return "cloth"
-
-
-def worst_rows(rows, key="ratio", k=5, klass_filter=None):
-    """按读数取最坏的 k 行（同分时按件名稳定排序）。"""
-    pool = [r for r in rows if klass_filter is None or r["class"] == klass_filter]
-    return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
 
 
 def worst_rows(rows, key="ratio", k=5, klass_filter=None):

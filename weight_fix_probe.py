@@ -71,11 +71,7 @@ def write_weights(m, w):
 
 
 def normalize(w):
-    out = []
-    for d in w:
-        s = sum(d.values())
-        out.append({k: v / s for k, v in d.items()} if s > 1e-9 else {})
-    return out
+    return riglib.normalize_weights(w)
 
 
 def smooth(m, w, alpha, iters, max_inf=4, floor=0.004):

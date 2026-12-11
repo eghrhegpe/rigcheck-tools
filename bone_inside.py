@@ -33,6 +33,7 @@
   判词 `CHAIN inside 7% → OUTSIDE`（<80% 算 OUTSIDE），rc=3，附红管叠加出图（X-Ray 灰模）。
 **「在皮内」是必要条件不是充分条件**，这两档必须分开报，否则「全绿」会骗人。
 """
+import riglib
 import json
 import sys
 from pathlib import Path
@@ -53,8 +54,7 @@ SAMPLE_T = (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92)
 
 
 def sample_points(head, tail, ts=SAMPLE_T):
-    h, t = np.asarray(head, dtype=float), np.asarray(tail, dtype=float)
-    return np.array([h + (t - h) * u for u in ts])
+    return riglib.sample_bone_points(head, tail, ts)
 
 
 def bone_verdict(bare_mm, skin_mm=SKIN_MM):

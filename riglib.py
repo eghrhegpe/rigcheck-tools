@@ -892,3 +892,71 @@ def swing_upper_arms(rig, deg, dep=1):
         pb.rotation_quaternion = (Mr.inverted() @ R.to_3x3() @ Mr).to_quaternion()
     import bpy as _b
     _b.context.view_layer.update()
+
+
+def normalize_weights(w):
+    """逐顶点权重归一化；总和≈0 的顶点给空字典（不是均分——没有权重就是没有）。"""
+    out = []
+    for d in w:
+        tot = sum(d.values())
+        out.append({k: v / tot for k, v in d.items()} if tot > 1e-9 else {})
+    return out
+
+
+def sample_bone_points(head, tail, ts):
+    """骨段上的等参采样点：head + (tail-head)*u，u 取自 ts。"""
+    import numpy as _np
+    h = _np.asarray(head, dtype=float)
+    t = _np.asarray(tail, dtype=float)
+    return _np.array([h + (t - h) * u for u in ts])
+
+
+def uv_area(me):
+    """当前 UV 层三角形面积和（0–1 图集口径；重叠按重复计）。"""
+    uv = me.uv_layers.active.data
+    total = 0.0
+    for poly in me.polygons:
+        idx = list(poly.loop_indices)
+        if len(idx) < 3:
+            continue
+        p0 = uv[idx[0]].uv
+        for j in range(1, len(idx) - 1):
+            p1 = uv[idx[j]].uv
+            p2 = uv[idx[j + 1]].uv
+            total += abs((p1.x - p0.x) * (p2.y - p0.y)
+                         - (p2.x - p0.x) * (p1.y - p0.y)) / 2.0
+    return total
+
+
+def mesh_stats(path):
+    """OBJ 导入后的网格读数：壳数 / 总面积 / 顶点 / 面。需要 bpy + bmesh。"""
+    import bpy as _b
+    import bmesh as _bm
+    _b.ops.wm.read_factory_settings(use_empty=True)
+    _b.ops.wm.obj_import(filepath=path)
+    o = [x for x in _b.context.scene.objects if x.type == "MESH"][0]
+    _b.context.view_layer.objects.active = o
+    for x in _b.context.scene.objects:
+        x.select_set(False)
+    o.select_set(True)
+    _b.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bm = _bm.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    seen, comps, area = set(), 0, 0.0
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        comps += 1
+        stack, seen = [f], seen | {f.index}
+        while stack:
+            cur = stack.pop()
+            area += cur.calc_area()
+            for e in cur.edges:
+                for nf in e.link_faces:
+                    if nf.index not in seen:
+                        seen.add(nf.index)
+                        stack.append(nf)
+    bm.free()
+    return {"shells": comps, "area": round(area, 6),
+            "verts": len(o.data.vertices), "faces": len(o.data.polygons)}

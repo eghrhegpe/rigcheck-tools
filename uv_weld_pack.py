@@ -15,6 +15,7 @@ body 119 个真 UV 岛被切成 902 个图块。先按 0.1mm 量化焊顶点能�
 
 注意：焊点会改拓扑，只对**未绑权重**的生成源/切片组使用；已绑资产禁止。
 """
+import riglib
 import json
 import os
 import sys
@@ -58,18 +59,8 @@ def parse_args():
 
 
 def uv_area(me):
-    uv = me.uv_layers.active.data
-    total = 0.0
-    for poly in me.polygons:
-        idx = list(poly.loop_indices)
-        if len(idx) < 3:
-            continue
-        p0 = uv[idx[0]].uv
-        for j in range(1, len(idx) - 1):
-            p1 = uv[idx[j]].uv
-            p2 = uv[idx[j + 1]].uv
-            total += abs((p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y)) / 2.0
-    return total
+    """0–1 图集口径的 UV 面积和（重叠按重复计）。"""
+    return riglib.uv_area(me)
 
 
 def one(path, outdir, margin, rotate, mode):

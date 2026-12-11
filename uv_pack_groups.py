@@ -12,6 +12,7 @@
 输出每组 `<outdir>/<group>.obj` + `pack_manifest.json`（UV 面积前/后、岛数、面数）。
 岛数由外部 `uv_peek` 复核，不在 Blender 里另立一套口径。
 """
+import riglib
 import json
 import os
 import sys
@@ -45,19 +46,8 @@ def parse_args():
 
 
 def uv_area(me):
-    """当前 UV 层三角形面积和（0–1 图集口径；重叠按重复计，和 uv_peek 的占地区别）。"""
-    uv = me.uv_layers.active.data
-    total = 0.0
-    for poly in me.polygons:
-        idx = list(poly.loop_indices)
-        if len(idx) < 3:
-            continue
-        p0 = uv[idx[0]].uv
-        for j in range(1, len(idx) - 1):
-            p1 = uv[idx[j]].uv
-            p2 = uv[idx[j + 1]].uv
-            total += abs((p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y)) / 2.0
-    return total
+    """0–1 图集口径的 UV 面积和（重叠按重复计）。"""
+    return riglib.uv_area(me)
 
 
 def uv_bbox(me):

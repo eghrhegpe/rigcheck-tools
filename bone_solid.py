@@ -25,6 +25,7 @@
 已知局限（论文里写明的，必须跟着报）：GWN 对**薄到接近二维**的构件会退化
 ——正是「衣服贴在身上」这种情形，所以 `THIN` 这一档是**设计出来的**，不是 bug。
 """
+import riglib
 import json
 import sys
 from pathlib import Path
@@ -45,8 +46,7 @@ THIN_MIN = 0.1
 
 
 def sample_points(head, tail, ts=SAMPLE_T):
-    h, t = np.asarray(head, dtype=float), np.asarray(tail, dtype=float)
-    return np.array([h + (t - h) * u for u in ts])
+    return riglib.sample_bone_points(head, tail, ts)
 
 
 def solid_angle(a, b, c):

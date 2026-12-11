@@ -86,37 +86,7 @@ def export(o, path):
 
 
 def stats(path):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.wm.obj_import(filepath=path)
-    o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
-    bpy.context.view_layer.objects.active = o
-    for x in bpy.context.scene.objects:
-        x.select_set(False)
-    o.select_set(True)
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bm.faces.ensure_lookup_table()
-    seen = set()
-    comps = 0
-    area = 0.0
-    for f in bm.faces:
-        if f.index in seen:
-            continue
-        comps += 1
-        stack = [f]
-        seen.add(f.index)
-        while stack:
-            cur = stack.pop()
-            area += cur.calc_area()
-            for e in cur.edges:
-                for nf in e.link_faces:
-                    if nf.index not in seen:
-                        seen.add(nf.index)
-                        stack.append(nf)
-    bm.free()
-    return {"shells": comps, "area": round(area, 6),
-            "verts": len(o.data.vertices), "faces": len(o.data.polygons)}
+    return riglib.mesh_stats(path)
 
 
 def main():

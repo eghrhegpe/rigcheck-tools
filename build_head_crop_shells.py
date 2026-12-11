@@ -6,6 +6,7 @@ body.obj 是单个全身壳，用 split_head_body 切出上半；再把切件从
 所以 12 个 feature 壳保持原面数，shell_key 可复算。
 """
 from __future__ import annotations
+import riglib
 import argparse, hashlib, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
@@ -18,9 +19,7 @@ FEAT = os.path.join(ROOT, '.work/trials/t3_features/b1_v2_features.obj')
 OUTDIR = os.path.join(ROOT, '.work/trials/t3_w0b/head_crop')
 
 def sha(path):
-    h = hashlib.sha256()
-    with open(path,'rb') as f: h.update(f.read())
-    return h.hexdigest()
+    return riglib.sha256_file(path)
 
 def hair_cap(V, F, y_min=0.70):
     G=[]
