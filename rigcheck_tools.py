@@ -550,6 +550,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "读 PMX 裙刚体/关节参数（形状半径、质量、阻尼、限位、碰撞组）与他人裙物理做对照",
     },
+    "skirt_ray_pen": {
+        "file": "skirt_ray_pen.py", "runner": "blender", "digest": ("RAYPEN", "面-面", "射线"),
+        "entry": "main",
+        "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
