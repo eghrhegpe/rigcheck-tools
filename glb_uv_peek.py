@@ -20,6 +20,9 @@
 REV 变更史：2026-12-01a 修 JPEG SOF 偏移（旧读法把「分量数<<8|首分量id」当宽，RGB 恒 769）；
 2026-12-01b 密度阈值/判词在新尺子上重定。旧 rev 的读数不可与新读数横比。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import sys, os, json, struct, math
 

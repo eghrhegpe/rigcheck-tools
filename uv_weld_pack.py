@@ -15,6 +15,9 @@ body 119 个真 UV 岛被切成 902 个图块。先按 0.1mm 量化焊顶点能�
 
 注意：焊点会改拓扑，只对**未绑权重**的生成源/切片组使用；已绑资产禁止。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import os

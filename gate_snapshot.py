@@ -19,6 +19,9 @@ entry/docs/tools 的口径直接读 `reports/checks/guard.json`（最后一次�
 不是「变了就红」——并行线正常产出也应当让计数变化。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 
 import argparse

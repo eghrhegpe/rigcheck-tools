@@ -33,6 +33,9 @@
   判词 `CHAIN inside 7% → OUTSIDE`（<80% 算 OUTSIDE），rc=3，附红管叠加出图（X-Ray 灰模）。
 **「在皮内」是必要条件不是充分条件**，这两档必须分开报，否则「全绿」会骗人。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import sys

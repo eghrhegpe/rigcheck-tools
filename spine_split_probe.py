@@ -8,6 +8,9 @@
 真实前屈 70° 会分到 3–7 节；闸门现行「单骨 70°」是协议造出来的极端档。
 只读：导出 glb → 导入（无约束）→ 每节各转 total/N → 量 skin 并集。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import sys

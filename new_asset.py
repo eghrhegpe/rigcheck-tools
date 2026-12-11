@@ -32,6 +32,9 @@ docgen/doctor 不解析它），定位同 known_limits：声明性意图，与�
 红线（docs/141 §三）：结构可写（本脚本=结构）、测量不可写（不碰任何读数）。
 已存在则整链拒绝（幂等交给跑过的目录，不在这里覆盖）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import slots as SLOTS
 

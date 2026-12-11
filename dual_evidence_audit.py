@@ -9,6 +9,9 @@
     python3 _rigcheck/dual_evidence_audit.py [资产名...] [--json out.json]
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import argparse
 import json

@@ -25,6 +25,9 @@
 已知局限（论文里写明的，必须跟着报）：GWN 对**薄到接近二维**的构件会退化
 ——正是「衣服贴在身上」这种情形，所以 `THIN` 这一档是**设计出来的**，不是 bug。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import sys

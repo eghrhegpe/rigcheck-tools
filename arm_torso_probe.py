@@ -11,6 +11,9 @@ z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，�
 用法：blender -b --factory-startup -P arm_torso_probe.py -- <blend>
       [--zlo 0.78] [--zhi 0.88] [--json out] [--npz out]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy
 import json

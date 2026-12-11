@@ -7,6 +7,9 @@ A 覆盖率：几何定义的臂包络（肩点外侧 + 肩带高度）里，位
 B 刚体残差：臂区各件相对"绕自己主骨 head 整体旋转"的偏差 p95/max（mm）。
            抓到"动了但被剪坏"（实测莲中袖 p95 17.9 / max 33.6；DQ 无改善 18.5）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy, sys, os, json, math
 import numpy as np

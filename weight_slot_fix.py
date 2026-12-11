@@ -13,6 +13,9 @@
 
 工具只改 **已存在的顶点组**；缺失的组不新建（避免给件凭空加骨）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import sys

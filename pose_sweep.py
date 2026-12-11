@@ -1,3 +1,6 @@
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 from core.eval import vert_array32 as _co  # noqa: E402
 # -*- coding: utf-8 -*-

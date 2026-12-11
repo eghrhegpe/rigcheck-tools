@@ -23,6 +23,9 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 `--zip` 吃 `.fbx`（单文件/目录/zip 成员均可）：FBX 原样归档，同 stem 的原始 OBJ 不再入库，
 改为当场调 `fbx_to_obj.py`（Blender 5.2 headless）生成焊后 OBJ 再体检。人手不碰 OBJ。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import os

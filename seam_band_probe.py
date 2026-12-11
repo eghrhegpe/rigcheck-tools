@@ -12,6 +12,9 @@
    - `spine_only_R{mm}`：带内**只重分 spine.* 的份额**，臂↔胸份额原样（本轮想验证的方案）。
    对每个候选报 spine.003 ±70 与 upper_arm.R −60 两档的 max / p99.9 / 尖刺占比。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import sys

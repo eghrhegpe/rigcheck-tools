@@ -13,6 +13,9 @@
       [--bands 10] [--disp 40] [--target 3.69]
 输出：STRUCT {json}；逐带一行打印 BAND 便于肉眼比。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy
 import json

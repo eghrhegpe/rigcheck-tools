@@ -6,6 +6,9 @@
 判词口径：推同侧 foot_ik，同侧顶点位移 >0.5mm 的占比。
 用途是给 bind_sweep 当对照——生产件若也读不出高跟脚率，说明是尺子坏了，不是件坏了。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import os

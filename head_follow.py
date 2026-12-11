@@ -25,6 +25,9 @@
 判据（本工具每次跑都实测，不看属性值）：`neck` x+30 → `DEF-spine.006` 转角 ≥ 25°，
 且 `torso` y+30、`head` y+30 两条不许退化。`--set` 只写属性，`--out` 才存盘。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import os
 import sys

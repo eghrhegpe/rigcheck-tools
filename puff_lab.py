@@ -3,6 +3,9 @@
 用法：blender -b --factory-startup -P puff_lab.py -- <w.blend> <outdir>
 逐变体：抬上臂 ±60°，输出 front 渲染 + 中袖"刚体残差"（相对绕肩点整体旋转的偏差）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy, sys, os, json, math
 import numpy as np

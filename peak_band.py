@@ -9,6 +9,9 @@
 
 口径与 strain_scan 完全一致：推同侧 foot_ik +40mm、l0>=minl0 才计、焊点后坐标、权重取自文件现状。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import os

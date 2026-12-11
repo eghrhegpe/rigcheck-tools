@@ -5,6 +5,9 @@
 对每个锁骨角 θ（0/10/20/30°），用一维搜索找上臂角 ua*，使**手尖高度与 θ=0,ua=60 相同**，
 再在同手高条件下比较：中袖刚体残差、袖根-躯干缝宽、躯干位移、最大边拉伸。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy, sys, os, json, math
 import numpy as np

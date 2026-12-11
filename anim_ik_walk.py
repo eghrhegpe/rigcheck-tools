@@ -15,6 +15,9 @@
 断言（不通过就不落盘）：
   支撑相脚掌离地 |min z| ≤ 2mm；支撑相水平滑移 ≤ 3mm/帧；左右相位差 = 半周期。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy
 from core.ik import aim, set_orientation  # noqa: E402  （唯一实现在 core/ik.py）

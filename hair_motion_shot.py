@@ -74,8 +74,34 @@ def main():
         if nm in bpy.data.objects:
             bpy.data.objects[nm].color = (*col, 1)
 
-    sc.render.engine = "BLENDER_WORKBENCH"
-    sc.display.shading.light = "STUDIO"
+    MAT = os.environ.get("MAT", "0") not in ("0", "false", "off")
+    if MAT:
+        # 带材质/贴图渲染：workbench 的背面色会把「开放边界的轮廓」放大成尖刺，
+        # 判「边界到底看不看得见」必须在真实材质下看（2026-12-11）
+        for e in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+            try:
+                sc.render.engine = e
+                break
+            except TypeError:
+                continue
+        world = bpy.data.worlds.get("World") or bpy.data.worlds.new("World")
+        sc.world = world
+        world.use_nodes = True
+        bg = world.node_tree.nodes.get("Background")
+        if bg:
+            bg.inputs[0].default_value = (0.92, 0.93, 0.95, 1)
+            bg.inputs[1].default_value = 0.55
+        sun_d = bpy.data.lights.new("Msun", type="SUN")
+        sun_d.energy = 1.6
+        sun = bpy.data.objects.new("Msun", sun_d)
+        sun.rotation_euler = (math.radians(55), 0, math.radians(25))
+        sc.collection.objects.link(sun)
+        sc.render.film_transparent = False
+        sc.view_settings.view_transform = "AgX" if "AgX" in [v.name for v in sc.view_settings.bl_rna.properties["view_transform"].enum_items] else sc.view_settings.view_transform
+    else:
+        sc.render.engine = "BLENDER_WORKBENCH"
+    if not os.environ.get("MAT"):
+        sc.display.shading.light = "STUDIO"
     sc.display.shading.show_cavity = True
     sc.display.shading.background_type = "VIEWPORT"
     sc.display.shading.background_color = (0.97, 0.97, 0.98)

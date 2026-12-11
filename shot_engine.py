@@ -9,6 +9,9 @@
 出图唯一经过 `render_common.render_to`（含空图/裁边守门）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 
 import argparse

@@ -21,6 +21,9 @@ REV 变更史：
 - 2026-12-01a 首版：PBR 槽位普查 + 外链闭合 + 尺寸/POT/材质数/显存。
 - 2026-12-09a 读数补 `src_sha`（源 GLB 指纹，短 12）：契约 `src_sha* + *rev*` 双键，此前只有 rev。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import sys, os, json, struct
 

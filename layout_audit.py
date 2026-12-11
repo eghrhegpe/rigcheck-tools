@@ -35,6 +35,9 @@ code 稳定、可 `--json` 落地，供 skill 或脚本推导改名 / 搬迁计�
 退出码：0 无硬问题（可能有提醒）；1 有 A/B/C/E 级结构硬问题。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 
 import json

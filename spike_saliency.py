@@ -20,6 +20,9 @@
 口径边界：structural **不等于可以放过**——真结构被拉长 10mm 一样是缺陷，只是它的修法
 （加骨/改拓扑）和噪声（补权重/焊边）不同。判词只报账，不替人做决定。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import os
