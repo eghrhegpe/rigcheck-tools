@@ -110,15 +110,15 @@ with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         fh.flush()
         print("PAIR " + json.dumps({k: row.get(k) for k in ("label", "err")} |
-                                   {"rot": row.get("norm", {}).get("rot_deg"),
-                                    "gate": row.get("gate", {}).get("verdict"),
-                                    "unw": row.get("cov", {}).get("unweighted_pct"),
-                                    "maxL": row.get("L", {}).get("all_max"),
-                                    "maxR": row.get("R", {}).get("all_max"),
-                                    "p99L": row.get("L", {}).get("p99"),
-                                    "p99R": row.get("R", {}).get("p99"),
-                                    "ov5L": row.get("L", {}).get("over5"),
-                                    "ov5R": row.get("R", {}).get("over5")},
+                                   {"rot": (row.get("norm") or {}).get("rot_deg"),
+                                    "gate": (row.get("gate") or {}).get("verdict"),
+                                    "unw": (row.get("cov") or {}).get("unweighted_pct"),
+                                    "maxL": (row.get("L") or {}).get("all_max"),
+                                    "maxR": (row.get("R") or {}).get("all_max"),
+                                    "p99L": (row.get("L") or {}).get("p99"),
+                                    "p99R": (row.get("R") or {}).get("p99"),
+                                    "ov5L": (row.get("L") or {}).get("over5"),
+                                    "ov5R": (row.get("R") or {}).get("over5")},
                                   ensure_ascii=False))
         for ob in [x for x in bpy.data.objects if x.name not in before]:
             bpy.data.objects.remove(ob, do_unlink=True)

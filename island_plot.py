@@ -63,7 +63,7 @@ for ax, (ix, iy, ttl) in zip(axs, panels):
         ax.scatter(pos[m, ix], pos[m, iy], s=1.1, c=[color[k]], linewidths=0, rasterized=True, zorder=2)
     for k in show:
         tag = ids[k]
-        role = meta.get(tag, {}).get("role", "")
+        role = (meta.get(tag) or {}).get("role", "")
         lab = ("%s %s" % (tag, role.strip("?"))) if role else tag
         y = vmid[k] if iy == up else cen[k, 1]
         ax.annotate(lab, (cen[k, 0], y), fontsize=6.4, ha="center", va="center",

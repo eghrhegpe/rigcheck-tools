@@ -42,7 +42,7 @@ def svg_chart(sets, h_map, W=760, H=560):
     parts.append(f'<text x="{pad_l+6}" y="{Y(0.905):.1f}" class="tag">头段 0.90–1.00 H</text>')
     for tag, color, dash in (("tp9", C_TP, "6 4"), ("hy1", C_HY, "2 4"),
                              ("v2", C_V2, ""), ("deli", C_DL, "")):
-        prof = sets.get(tag, {}).get("profile") or []
+        prof = (sets.get(tag) or {}).get("profile") or []
         if not prof:
             continue
         pts = []
@@ -75,7 +75,7 @@ def rows_head(sets, h_map, lo=0.70, hi=1.00):
     for k in keys:
         cells = []
         for tag in ("tp9", "hy1", "v2", "deli"):
-            p = idx.get(tag, {}).get(k)
+            p = (idx.get(tag) or {}).get(k)
             cells.append(p["w"] * 1000 if p else None)
         out.append((k, cells))
     return out

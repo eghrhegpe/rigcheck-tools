@@ -225,7 +225,7 @@ def survey(files, base, baseline, workdir: Path):
             continue
         sides = {}
         for s in ("L", "R"):
-            st = d.get("sides", {}).get(s) or {}
+            st = (d.get("sides") or {}).get(s) or {}
             mx = st.get("abs_max_mm")
             if st.get("error"):
                 sides[s] = {"status": st["error"], "foot_max_w": st.get("foot_max_w")}

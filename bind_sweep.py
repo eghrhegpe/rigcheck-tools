@@ -97,11 +97,11 @@ with open(out_path, "w", encoding="utf-8") as fh:
         fh.flush()
         sl = row.get("side", {})
         print("SWEEP " + json.dumps({
-            "cand": tag, "gate": row.get("gate", {}).get("verdict"),
-            "unw": row.get("cov", {}).get("unweighted_pct"),
-            "empty": len(row.get("cov", {}).get("empty_bones", []) or []),
-            "followL": sl.get("L", {}).get("follow"), "followR": sl.get("R", {}).get("follow"),
-            "maxL": sl.get("L", {}).get("max_mm"), "maxR": sl.get("R", {}).get("max_mm"),
+            "cand": tag, "gate": (row.get("gate") or {}).get("verdict"),
+            "unw": (row.get("cov") or {}).get("unweighted_pct"),
+            "empty": len((row.get("cov") or {}).get("empty_bones", []) or []),
+            "followL": (sl.get("L") or {}).get("follow"), "followR": (sl.get("R") or {}).get("follow"),
+            "maxL": (sl.get("L") or {}).get("max_mm"), "maxR": (sl.get("R") or {}).get("max_mm"),
             "err": row.get("err")}, ensure_ascii=False))
         for ob in [x for x in bpy.data.objects if x.name not in before]:
             bpy.data.objects.remove(ob, do_unlink=True)

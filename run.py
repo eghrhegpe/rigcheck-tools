@@ -943,9 +943,15 @@ def cmd_rebuild_lian(a) -> int:
             bak = os.path.join(dest, "_work", "prev_%s" % time.strftime("%Y%m%d_%H%M%S"))
             os.makedirs(bak, exist_ok=True)
             shutil.copy2(dst, bak)
-        tmp = dst + ".tmp"
-        shutil.copy2(src_name, tmp)
-        os.replace(tmp, dst)
+        # 临时名带 pid + 纳秒：定值 ".tmp" 在两个会话同时 rebuild 同一个目标时互踩，
+        # 而且踩出来的现象是「装上去的是别人的件」，不是报错（规则 atomic-tmp）。
+        tmp = "%s.tmp.%d.%d" % (dst, os.getpid(), time.time_ns())
+        try:
+            shutil.copy2(src_name, tmp)
+            os.replace(tmp, dst)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)      # 复制到一半失败时别留垃圾件，免得下次被当成"已存在"
         print("REBUILD INSTALLED %s" % dst)
     print("REBUILD PASS 已安装到 %s（用时 %.1fs）" % (dest, time.time() - t0))
     return 0
@@ -5582,14 +5588,11 @@ def cmd_zonesplit(a) -> int:
     return min(p.returncode, 2)
 
 
-def main(argv=None) -> int:
-    ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] == "raw":
-        if len(argv) > 1 and argv[1] in ("-h", "--help"):
-            pass   # 帮助交给下面 parser
-        else:
-            return cmd_raw_cli(argv[1:])
+def build_parser():
+    """全部子命令的 argparse 定义（从 main 里抽出：1105 行的 main 里 1080 行是这个）。
+
+    纯声明，不含任何执行逻辑；main 只负责 parse + 分派。
+    """
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-v", "--verbose", action="store_true", help="打印子进程全部输出")
     common.add_argument("--no-cache", action="store_true",
@@ -6673,6 +6676,19 @@ def main(argv=None) -> int:
                     help="操作日记落盘路径（155）；默认 reports/serve.log，传 none 关闭")
     sv.set_defaults(func=cmd_serve)
 
+    return ap
+
+
+def main(argv=None) -> int:
+    ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "raw":
+        if len(argv) > 1 and argv[1] in ("-h", "--help"):
+            pass   # 帮助交给下面 parser
+        else:
+            return cmd_raw_cli(argv[1:])
+
+    ap = build_parser()
     a = ap.parse_args(argv)
 
     # 首次运行引导（ADR-009 §二十.225）：core.hooksPath 是本地配置、不进 git，新克隆上"hook 已提交"

@@ -137,8 +137,8 @@ def main(argv=None):
     if before and after:
         print("WEB_BLEND %d 轮｜curl %s｜蹼 p95 %s→%s｜同指 %s→%s｜全 p95 %s→%s｜自交 %d" % (
             rounds, ",".join(str(x) for x in segs),
-            before.get("web", {}).get("p95", "-"), after.get("web", {}).get("p95", "-"),
-            before.get("same", {}).get("p95", "-"), after.get("same", {}).get("p95", "-"),
+            (before.get("web") or {}).get("p95", "-"), (after.get("web") or {}).get("p95", "-"),
+            (before.get("same") or {}).get("p95", "-"), (after.get("same") or {}).get("p95", "-"),
             before.get("all_p95", "-"), after.get("all_p95", "-"),
             after.get("self_int", 0)))
     sp = str(o.get("save", ""))

@@ -182,7 +182,7 @@ for f in FILES:
     out.append(r)
     if "prefilter" not in r:
         print("UF %-34s %-18s %s  %s" % (r["file"][:34], r.get("verdict", "?"),
-              r.get("pose", {}).get("pose", "-") if isinstance(r.get("pose"), dict) else "-",
+              (r.get("pose") or {}).get("pose", "-") if isinstance(r.get("pose"), dict) else "-",
               (r.get("targets") or r.get("reason", ""))))
         continue
     if r.get("verdict") == "POSE_BLOCKED":
@@ -191,13 +191,13 @@ for f in FILES:
     m, d = r.get("metrics", {}), r.get("diag_a1", {})
     dm, dv = r.get("dom", {}), r.get("dom", {})
     def g(side, k):
-        return dv.get(side, {}).get(k, {}) if isinstance(dv.get(side), dict) else {}
+        return (dv.get(side) or {}).get(k, {}) if isinstance(dv.get(side), dict) else {}
     print("UF %-34s %-18s %-6s %-7s %-7s %-5s %4d/%-4d %4d/%-4d %4d/%-4d %4d/%-4d %.2f/%-4.2f %.2f/%-4.2f %d/%d %d/%d %s" % (
         r["file"][:34], r["prefilter"],
-        m.get("L", {}).get("palm/fore", "-"), m.get("L", {}).get("fore/uarm", "-"), m.get("L", {}).get("sh/uarm", "-"),
+        (m.get("L") or {}).get("palm/fore", "-"), (m.get("L") or {}).get("fore/uarm", "-"), (m.get("L") or {}).get("sh/uarm", "-"),
         "Y" if r["pf_detail"].get("asym") else "n",
-        d.get("L", {}).get("a1_tail", 0), d.get("R", {}).get("a1_tail", 0),
-        d.get("L", {}).get("a1_mmd", 0), d.get("R", {}).get("a1_mmd", 0),
+        (d.get("L") or {}).get("a1_tail", 0), (d.get("R") or {}).get("a1_tail", 0),
+        (d.get("L") or {}).get("a1_mmd", 0), (d.get("R") or {}).get("a1_mmd", 0),
         g("L", "mask_n").get("v1", 0), g("R", "mask_n").get("v1", 0),
         g("L", "mask_n").get("v2", 0), g("R", "mask_n").get("v2", 0),
         g("L", "v1").get("p50", 0), g("R", "v1").get("p50", 0),

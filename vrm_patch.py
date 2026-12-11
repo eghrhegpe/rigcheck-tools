@@ -121,7 +121,7 @@ while off2 < L2:
         js2 = json.loads(rb[off2 + 8:off2 + 8 + clen].decode("utf-8"))
     off2 += 8 + clen
 ext2 = (js2.get("extensions") or {}).get("VRMC_vrm") or {}
-hb2 = ext2.get("humanoid", {}).get("humanBones", {})
+hb2 = (ext2.get("humanoid") or {}).get("humanBones", {})
 assert "VRMC_vrm" in js2.get("extensionsUsed", []), "extensionsUsed 缺 VRMC_vrm"
 assert len(hb2) == len(human), "humanBones 数量不一致"
 for k, v in hb2.items():

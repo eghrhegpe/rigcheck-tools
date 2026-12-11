@@ -274,7 +274,7 @@ def decide(rec, fast=False):
         elif r < RATIO_RANGE[0]:
             reach.append(f"UNDER_REACH:{s}={r}")
     if not fast:
-        ns = rec["scales"].get("nostretch40", {}).get("sides", {})
+        ns = (rec["scales"].get("nostretch40") or {}).get("sides", {})
         nm = {s: (ns.get(s) or {}).get("abs_max_mm") for s in ("L", "R")}
         for s in ("L", "R"):
             a, b = (s40.get(s) or {}).get("abs_max_mm"), nm.get(s)
