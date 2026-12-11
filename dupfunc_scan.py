@@ -10,6 +10,14 @@
   python3 dupfunc_scan.py                # 只报 n>=2 的组
   python3 dupfunc_scan.py --json out.json
   python3 dupfunc_scan.py --min 3        # 只看 3 份以上
+  python3 dupfunc_scan.py --nested       # 连定义在别的函数体里的也算（默认只看模块顶层）
+
+为什么要有 --nested：顶层 `t.body` 看得见的是「各脚本各抄一份」，看不见的是
+**嵌在别的函数里**的那类。core/topo.components() 内联的 find/union 就是这么漏的 ——
+dupfunc 当时报 3 份并查集，实际 45 处。
+嵌套模式的站点记成 `文件::外层.内层`，便于判断它属于谁的作用域。
+（此能力原在独立脚本 nested_dup_scan.py，2026-12-11 并入本工具：两个扫描器
+本身就是一份重复，且独立件未登记 TOOLS 会被归档。）
 """
 import argparse
 import ast
@@ -33,10 +41,23 @@ def norm_body(fn: ast.FunctionDef) -> str:
     return txt
 
 
+def walk_with_path(node, prefix=""):
+    """递归收 FunctionDef，同时记住外层路径（`外层.内层`）。"""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.FunctionDef):
+            path = f"{prefix}.{child.name}" if prefix else child.name
+            yield child, path
+            yield from walk_with_path(child, path)
+        else:
+            yield from walk_with_path(child, prefix)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json")
     ap.add_argument("--min", type=int, default=2)
+    ap.add_argument("--nested", action="store_true",
+                    help="连嵌套函数一起收（站点记 文件::外层.内层）")
     a = ap.parse_args()
 
     groups = defaultdict(list)
@@ -50,13 +71,21 @@ def main():
         except (SyntaxError, UnicodeDecodeError, ValueError):
             bad += 1
             continue
-        for n in t.body:
-            if isinstance(n, ast.FunctionDef):
-                b = norm_body(n)
-                if len(b.splitlines()) < 2:      # 一行工具不收
+        if a.nested:
+            for fn, path in walk_with_path(t):
+                b = norm_body(fn)
+                if len(b.splitlines()) < 2:
                     continue
                 h = hashlib.sha1(b.encode()).hexdigest()[:12]
-                groups[(n.name, h)].append(str(rel))
+                groups[(path, h)].append(f"{rel}::{path}")
+        else:
+            for n in t.body:
+                if isinstance(n, ast.FunctionDef):
+                    b = norm_body(n)
+                    if len(b.splitlines()) < 2:      # 一行工具不收
+                        continue
+                    h = hashlib.sha1(b.encode()).hexdigest()[:12]
+                    groups[(n.name, h)].append(str(rel))
 
     hoisted = set()
     for src in ("core", "riglib.py"):
@@ -79,8 +108,9 @@ def main():
     for (name, h), files in groups.items():
         if len(files) < a.min:
             continue
+        short = name.rsplit(".", 1)[-1] if a.nested else name
         rows.append(dict(func=name, n=len(files), hash=h, files=files,
-                         status="HOISTED" if name in hoisted else "OPEN"))
+                         status="HOISTED" if short in hoisted else "OPEN"))
     rows.sort(key=lambda r: (-r["n"], r["func"]))
 
     open_n = sum(1 for r in rows if r["status"] == "OPEN")
