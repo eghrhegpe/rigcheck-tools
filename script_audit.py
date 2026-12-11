@@ -241,16 +241,22 @@ def main():
     dup_files = {x[0] for v in dup_groups.values() for x in v}
     dup_loc = sum(i["loc"] for i in files if i["file"] in dup_files)
 
-    ledger = {}
+    # 台账读 registry，不读源码文本。此前这里是正则 `TOOLS["x"] = {...}`，
+    # 只认「追加式」写的那 200 条，dict 字面量里的 165 条全漏 —— 于是「台账 200 条 /
+    # 未登记 961」这个数一直是错的（真实 365 / 712）。同一个台账被两份代码各解释一遍，必错。
     try:
-        led = open(os.path.join(ROOT, "rigcheck_tools.py"), encoding="utf-8").read()
-        ledger = dict(re.findall(r'TOOLS\["([^"]+)"\]\s*=\s*\{[^}]*?"file":\s*"([^"]+)"', led, re.S))
-    except (OSError, re.error) as e:
-        print("WARN 台账解析失败: %s" % e)
+        import registry
+        ledger = {k: (m.get("file") or "") for k, m in registry.tools().items()}
+    except Exception as e:                              # noqa: BLE001
+        print("WARN 台账读不到（registry/rigcheck_tools）: %s" % e)
+        ledger = {}
     led_files = {v for v in ledger.values()}
     on_disk = {i["file"] for i in files}
     unregistered = sorted(on_disk - led_files)
-    missing = sorted(led_files - on_disk)
+    # 「登记了但文件不在」要按**盘上存在性**判，不能拿审计解析集合作差：
+    # parse_fail 的脚本（rig_build_lian.py）和非 .py（spring_node/penetrate.mjs）本来就不在解析集里，
+    # 那样会报成"台账指向不存在的文件"，其实是审计自己没读它。
+    missing = sorted(f for f in led_files if not os.path.exists(os.path.join(ROOT, f)))
 
     # 同名函数跨文件出现（能力重复的直接证据）
     same_name = defaultdict(set)
@@ -322,7 +328,7 @@ def main():
     print("DUP 函数级真副本组=%d 涉及文件=%d 这些文件共 %d 行（占 %.0f%%）；另有闭包档 %d 组（读外层局部量，搬不走）" % (
         rep["dup_func_groups"], rep["dup_files"], rep["dup_loc"], rep["dup_ratio"] * 100,
         rep.get("dup_closure_groups", 0)))
-    print("LEDGER 台账 %d 条，盘上 %d 个脚本：未登记 %d，登记了但文件不在 %d" % (
+    print("LEDGER 台账 %d 条，盘上 %d 个脚本（递归，含 core/probe/tests）：未登记 %d，台账指向不存在的文件 %d" % (
         len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
     print("IMPORT_GUARD 用了 core API 但没 import 的：%d %s" % (
         len(import_guard), import_guard[:6]))

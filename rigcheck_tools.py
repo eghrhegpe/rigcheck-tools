@@ -1325,3 +1325,7 @@ TOOLS["dupfunc_scan"] = {"file": "dupfunc_scan.py", "runner": "python", "digest"
     "purpose": "函数体级重复实现现算扫描（同名+归一化体哈希），对 core/riglib 已有同名函数标 HOISTED，只读"}
 TOOLS["samename_scan"] = {"file": "samename_scan.py", "runner": "python", "digest": None, "entry": "main",
     "purpose": "同名函数分叉扫描：体近似但不同 → SPLIT，按改动行数分 LOGIC/COSMETIC/ENTRY，抓「一份修了另一份没跟上」，只读"}
+
+TOOLS["hair_arc"] = {"file": "hair_arc.py", "runner": "lib",
+    "digest": None, "entry": "none",
+    "purpose": "发束脊线参数化唯一实现：pos_at(折线, 归一参数) 取点（标量/数组）、arc_param(折线, 顶点) 投影取弧长；原 hair_bind/hair_bind2/hair_lock 各写一遍"}

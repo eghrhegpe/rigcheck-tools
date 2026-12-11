@@ -12,7 +12,10 @@
 脸/刘海（dep>0 且 |lat|<=0.080）与头顶（z>=0.895H）一律 Head 1.0。
 """
 import bpy, sys
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path，显式补
 import numpy as np
+import hair_arc                    # 同上：唯一实现在 hair_arc
 from collections import defaultdict, deque
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -98,31 +101,6 @@ def ridge(P):
     return np.array(pts)
 
 
-def arc_param(pts, P):
-    seglen = np.linalg.norm(np.diff(pts, axis=0), axis=1)
-    cum = np.concatenate([[0], np.cumsum(seglen)])
-    total = max(cum[-1], 1e-9)
-    u = np.zeros(len(P)); best = np.full(len(P), 1e9)
-    for k in range(len(pts) - 1):
-        a0, a1 = pts[k], pts[k + 1]
-        d = a1 - a0
-        L2 = float(d @ d) or 1e-9
-        tt = np.clip(((P - a0) @ d) / L2, 0, 1)
-        proj = a0 + tt[:, None] * d
-        dist = np.linalg.norm(P - proj, axis=1)
-        uu = (cum[k] + tt * seglen[k]) / total
-        m = dist < best
-        best = np.where(m, dist, best)
-        u = np.where(m, uu, u)
-    return u
-
-
-def pos_at(pts, u):
-    f = np.clip(u, 0, 1) * (len(pts) - 1)
-    i = int(np.floor(f)); j = min(i + 1, len(pts) - 1)
-    return pts[i] * (1 - (f - i)) + pts[j] * (f - i)
-
-
 chain_rows = []
 for bid, idx in enumerate(blocks):
     P = V[idx]
@@ -141,7 +119,7 @@ for bid, idx in enumerate(blocks):
         t0 = 0.06 + (0.94 - 0.06) * k / nseg
         t1 = 0.06 + (0.94 - 0.06) * (k + 1) / nseg
         b = ebx.new(nm)
-        b.head = tuple(pos_at(pts, t0)); b.tail = tuple(pos_at(pts, t1))
+        b.head = tuple(hair_arc.pos_at(pts, t0)); b.tail = tuple(hair_arc.pos_at(pts, t1))
         b.parent = prev
         b.use_connect = (prev.name != head_name)
         b.use_deform = True
@@ -151,7 +129,7 @@ for bid, idx in enumerate(blocks):
         if nm not in mesh.vertex_groups:
             mesh.vertex_groups.new(name=nm)
 
-    uu = arc_param(pts, P)
+    uu = hair_arc.arc_param(pts, P)
     centers = [0.06 + (0.94 - 0.06) * (k + 0.5) / nseg for k in range(nseg)]
     width = (0.94 - 0.06) / nseg
     moved = 0

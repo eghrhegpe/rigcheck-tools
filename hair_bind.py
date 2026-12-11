@@ -10,7 +10,10 @@
 判定头发块：连通块竖直跨度 > 0.05H、顶点 > 20、质心在 0.55H 以上、横向跨度 < 0.18H。
 """
 import bpy, sys, math
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path，显式补
 import numpy as np
+import hair_arc                    # 脊线取点/弧长：唯一实现在 hair_arc（原四份副本合成一份）
 from collections import defaultdict
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -96,34 +99,6 @@ def ridge(verts_idx):
     return pts, t, zmax, zmin
 
 
-def pos_fn(pts):
-    def pos(u):
-        f = np.clip(u, 0, 1) * (len(pts) - 1)
-        i = int(np.floor(f))
-        j = min(i + 1, len(pts) - 1)
-        return pts[i] * (1 - (f - i)) + pts[j] * (f - i)
-    return pos
-
-
-def arc_param(pts, P):
-    seglen = np.linalg.norm(np.diff(pts, axis=0), axis=1)
-    cum = np.concatenate([[0], np.cumsum(seglen)])
-    total = max(cum[-1], 1e-9)
-    u = np.zeros(len(P)); best = np.full(len(P), 1e9)
-    for k in range(len(pts) - 1):
-        a0, a1 = pts[k], pts[k + 1]
-        d = a1 - a0
-        L2 = float(d @ d) or 1e-9
-        tt = np.clip(((P - a0) @ d) / L2, 0, 1)
-        proj = a0 + tt[:, None] * d
-        dist = np.linalg.norm(P - proj, axis=1)
-        uu = (cum[k] + tt * seglen[k]) / total
-        m = dist < best
-        best = np.where(m, dist, best)
-        u = np.where(m, uu, u)
-    return u
-
-
 # 头区被 Tripo 切成一堆 <400 顶点的小块，脸和发丝无法靠连通块分开。
 # 所以只用几何分界：zcut 以上一律 Head（脸/头壳刚性），以下才走发链弧长权重。
 zcut = lo + 0.70 * H
@@ -143,7 +118,7 @@ for side, idxs in groups.items():
         if nm in eb:
             eb.remove(eb[nm])
     prev = eb[head_name]
-    pos = pos_fn(pts)
+    pos = lambda u: hair_arc.pos_at(pts, u)
     for nm, (t0, t1) in zip(names, seg):
         b = eb.new(nm)
         b.head = tuple(pos(t0)); b.tail = tuple(pos(t1))
@@ -160,7 +135,7 @@ for side, idxs in groups.items():
     skipped = 0
     for blk in idxs:
         P = V[blk]
-        uu = arc_param(pts, P)
+        uu = hair_arc.arc_param(pts, P)
         for i, ti in zip(blk, uu):
             # 脸/刘海/头顶一律刚性 Head：判据是"正面且横向在脸宽内"（脸 |y|max=0.075，
             # 侧发从 0.078 起），不再用 z 阈值——z 阈值会把整头头发都划成刚性（实测只覆盖 5.3%）。

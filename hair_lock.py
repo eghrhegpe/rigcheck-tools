@@ -16,7 +16,10 @@
   4. u<0.10 全 Head，之后 Head 斜坡退出，三锚（0.25/0.56/0.85）线性过渡。
 """
 import bpy, os, sys, math
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path，显式补
 import numpy as np
+import hair_arc                    # 同上：唯一实现在 hair_arc
 from collections import defaultdict
 a=sys.argv[sys.argv.index("--")+1:]
 src,dst=a[0],a[1]
@@ -78,9 +81,7 @@ def build(side, idxs):
     if len(top): pts[0]=top.mean(axis=0)
     if len(bot): pts[-1]=bot.mean(axis=0)
     # 按 t 区间等分 → 采样位置
-    def pos(u):
-        f=np.clip(u,0,1)*(len(pts)-1); i=int(np.floor(f)); j=min(i+1,len(pts)-1)
-        return pts[i]*(1-(f-i))+pts[j]*(f-i)
+    pos = lambda u: hair_arc.pos_at(pts, u)
     SEG=int(os.environ.get("HAIR_SEG") or "3")
     U0,U1=0.06,0.99          # u 是归一弧长，故等 u 步 = 等骨长（不是等 z）
     edges=[U0+(U1-U0)*k/SEG for k in range(SEG+1)]
@@ -105,21 +106,6 @@ for side,idxs in locks.items():
           "；".join("%s %s→%s"%(nm,[round(x,2) for x in pos(t0)],[round(x,2) for x in pos(t1)]) for nm,(t0,t1) in zip(names,seg)))
     # ④ 权重：把每顶点投影到「本束脊线」取弧长参数 u（同束共用一条参数，邻束不相邻也
     #    不会因各块长度不同而错位——按块各自 t 会在同高度出现交错色带/缝隙）
-    seglen=np.linalg.norm(np.diff(pts,axis=0),axis=1)
-    cum=np.concatenate([[0],np.cumsum(seglen)]); total=cum[-1]
-    def arc_param(P):
-        u=np.zeros(len(P))
-        for k in range(len(pts)-1):
-            a0,a1=pts[k],pts[k+1]; d=a1-a0; L2=float(d@d) or 1e-9
-            tt=np.clip(((P-a0)@d)/L2,0,1)
-            proj=a0+tt[:,None]*d
-            dist=np.linalg.norm(P-proj,axis=1)
-            uu=(cum[k]+tt*seglen[k])/total
-            if k==0:
-                best=dist; u=uu
-            else:
-                m=dist<best; best=np.where(m,dist,best); u=np.where(m,uu,u)
-        return u
     for nm in names:
         if nm not in hair.vertex_groups: hair.vertex_groups.new(name=nm)
     gname={vg.index:vg.name for vg in hair.vertex_groups}
@@ -128,7 +114,7 @@ for side,idxs in locks.items():
         ti=float(t[np.searchsorted(np.concatenate(idxs),i)]) if False else None
     # 逐顶点：弧长参数 u（整束共用脊线）
     for blk in idxs:
-        uu=arc_param(V[blk])
+        uu=hair_arc.arc_param(pts, V[blk])
         for i,ti in zip(blk,uu):
             for gg in list(me.vertices[i].groups): hair.vertex_groups[gname[gg.group]].remove([i])
             if ti<0.10:

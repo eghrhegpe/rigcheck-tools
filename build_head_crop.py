@@ -19,20 +19,7 @@ OUTDIR = os.path.join(os.path.dirname(__file__), '.work/trials/t3_w0b/head_crop'
 def sha(path):
     return riglib.sha256_file(path)
 
-def cap_hair(V, F, y_min=0.70):
-    G = []
-    for vi, _ in F:
-        for k in range(1, len(vi) - 1):
-            G.append([vi[0], vi[k], vi[k + 1]])
-    ss = shell_key.shells(V, np.asarray(G))
-    keep_shell = {s['shell'] for s in ss if s['bbox_min'][1] >= y_min}
-    # 面质心最近壳；壳是连通的，质心判属足够稳定
-    out = []
-    for f in F:
-        c = V[f[0]].mean(0)
-        j = min(range(len(ss)), key=lambda i: np.linalg.norm(ss[i]['centroid'] - c))
-        if ss[j]['shell'] in keep_shell: out.append(f)
-    return out
+cap_hair = shell_key.cap_top      # 唯一实现在 shell_key.cap_top（原两处同名不同大小写副本）
 
 def build(mode, outpath):
     pieces = [('face', os.path.join(BASE, 'face.obj')), ('hair', os.path.join(BASE, 'hair.obj')), ('features', FEAT)]

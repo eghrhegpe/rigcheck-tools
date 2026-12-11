@@ -43,6 +43,23 @@ def shells(V, F):
                     'centroid': pts.mean(0), 'bbox_min': pts.min(0), 'bbox_max': pts.max(0)})
     return out
 
+def cap_top(V, F, y_min=0.70):
+    """只保留 bbox_min[1] >= y_min 的壳；面按质心最近壳归属（壳连通，质心判属够稳）。"""
+    G = []
+    for vi, _ in F:
+        for k in range(1, len(vi) - 1):
+            G.append([vi[0], vi[k], vi[k + 1]])
+    ss = shells(V, np.asarray(G))
+    keep = {s['shell'] for s in ss if s['bbox_min'][1] >= y_min}
+    out = []
+    for f in F:
+        c = V[f[0]].mean(0)
+        j = min(range(len(ss)), key=lambda i: np.linalg.norm(ss[i]['centroid'] - c))
+        if ss[j]['shell'] in keep:
+            out.append(f)
+    return out
+
+
 def _diag(shells_):
     mn = np.min([s['bbox_min'] for s in shells_], 0); mx = np.max([s['bbox_max'] for s in shells_], 0)
     return float(np.linalg.norm(mx - mn))

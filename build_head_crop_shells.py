@@ -21,18 +21,7 @@ OUTDIR = os.path.join(ROOT, '.work/trials/t3_w0b/head_crop')
 def sha(path):
     return riglib.sha256_file(path)
 
-def hair_cap(V, F, y_min=0.70):
-    G=[]
-    for vi,_ in F:
-        for k in range(1,len(vi)-1): G.append([vi[0],vi[k],vi[k+1]])
-    ss=shell_key.shells(V,np.asarray(G))
-    keep={s['shell'] for s in ss if s['bbox_min'][1]>=y_min}
-    out=[]
-    for f in F:
-        c=V[f[0]].mean(0)
-        j=min(range(len(ss)),key=lambda i:np.linalg.norm(ss[i]['centroid']-c))
-        if ss[j]['shell'] in keep: out.append(f)
-    return out
+hair_cap = shell_key.cap_top    # 同上：唯一实现在 shell_key.cap_top
 
 def build(mode, outpath):
     pieces=[]; stats=[]; src_sha={}; V_all=[]; VT_all=[]; F_all=[]; vo=to=0
