@@ -137,7 +137,7 @@ for cname,joints in CHAINS.items():
         import os as _o
         if cname.startswith("SKIRT"):
             st,dr,gr = [float(x) for x in (_o.environ.get("SKIRT_SPRING") or "0.8,0.5,0.10").split(",")]
-            j.hit_radius=0.020
+            j.hit_radius=float(_o.environ.get("SKIRT_HIT") or "0.020")
         else:
             st,dr,gr = [float(x) for x in (_o.environ.get("HAIR_SPRING") or "1.4,0.45,0.18").split(",")]
             j.hit_radius=0.012
@@ -167,12 +167,12 @@ if os.environ.get("COLLIDERS","0")=="1":
         tl=float(os.environ.get("SKIRT_COL_TAIL") or "0.20")
         for bn,nm in (("L_Thigh","coll_thighL"),("R_Thigh","coll_thighR")):
             if bn in arm.data.bones:
-                extra.append(_coll(nm,bn,sr,(0.0,-tl,0.0)))
+                extra.append(_coll(nm,bn,sr,(0.0,tl,0.0)))   # 局部 +Y 才是顺着腿往下（角色 Y-up，-Y 指上）
         if os.environ.get("SKIRT_COL_CALF","0")=="1":
             cr=float(os.environ.get("SKIRT_COL_CALF_R") or "%.3f"%(sr*0.85))
             for bn,nm in (("L_Calf","coll_calfL"),("R_Calf","coll_calfR")):
                 if bn in arm.data.bones:
-                    extra.append(_coll(nm,bn,cr,(0.0,-0.33,0.0)))
+                    extra.append(_coll(nm,bn,cr,(0.0,0.38,0.0)))
             print("SKIRT_COLLIDERS calf r=%.3f" % cr)
         print("SKIRT_COLLIDERS thigh r=%.3f tail=%.3f" % (sr, tl))
     grp=sb.collider_groups.add(); grp.name="body"; grp.uuid=str(_uuid.uuid4())

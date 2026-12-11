@@ -145,8 +145,8 @@ NP = os.environ.get("TOP", "0") == "1"
 if NP and len(P):
     idx = np.argsort(-pen)[:8]
     for i in idx:
-        print("CLEAR_TOP pen=%.2fmm  z=%.3f  r=%.3f  az=%.0f"
-              % (pen[i] * 1000, sk[i, 2], np.hypot(sk[i, 0], sk[i, 1]),
+        print("CLEAR_TOP i=%d pen=%.2fmm  z=%.3f  r=%.3f  az=%.0f"
+              % (i, pen[i] * 1000, sk[i, 2], np.hypot(sk[i, 0], sk[i, 1]),
                  (math.degrees(math.atan2(sk[i, 1], sk[i, 0])) + 360) % 360))
 print("CLEAR deg=%.0f spring=%d pen_max_mm=%.2f pen_n=%d pen_area=%.1fmm"
       % (DEG, SPRING, (P.max() * 1000 if len(P) else 0.0), len(P), P.sum() * 1000))
