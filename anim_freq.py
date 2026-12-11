@@ -49,7 +49,8 @@ def self_test():
     seq = [h(40)] * 5 + [h(80)] * 5
     s = stats(seq, [35, 60])
     ok = (s["gt35"] == 100.0 and s["gt60"] == 50.0 and abs(s["max"] - 80.0) < 0.01)
-    print("SELFTEST %s  %s" % ("PASS" if ok else "FAIL", json.dumps(s, ensure_ascii=False)))
+    # 前缀必须是 digest 里的词（toollint banner-visible）：裸 "SELFTEST" 读的人认不出是哪个脚本。
+    print("ANIMFREQ SELFTEST %s  %s" % ("PASS" if ok else "FAIL", json.dumps(s, ensure_ascii=False)))
     return 0 if ok else 5
 
 

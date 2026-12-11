@@ -4044,6 +4044,30 @@ def cmd_vrm(a) -> int:
 _TEST_TIMEOUT = 600   # 单件上限（秒）：全套约 26s，超 10 分钟只可能是挂住
 
 
+#: 只有 Blender 里才有的模块：本机缺它们**不等于**"没判成"，因为本仓另有 Blender 容器跑这批。
+#: 不在这个表里的缺模块（numpy / PIL …）是本机可装的，那就是真的"没判成"。
+BLENDER_ONLY = {"bpy", "bpy_extras", "mathutils", "bmesh", "gpu", "bgl"}
+
+
+def _selftest_verdict(total: int, bad, envmiss):
+    """selftest 的三桶读数 + 退出码（纯函数，便于钉住语义）。
+
+    - 通过 = 判过的 - 红的；分母永远用**全部**测试件（旧版把"没跑成"从分母减掉，
+      读数于是变成「整批通过」——9 个测试一行没执行也照样绿）；
+    - rc：有红 → 1；缺的是本机可装的东西 → **2（没判成）**；只缺 Blender 专属模块 → 0，
+      但覆盖数照实印（这批要在 Blender 容器里跑，本机永远跑不了，钉成 2 只会逼人加豁免）。
+    """
+    judged = total - len(envmiss)
+    passed = judged - len(bad)
+    line = f"selftest：判了 {judged}/{total}，通过 {passed}/{judged}"
+    unknown = [m for _n, m in envmiss if m not in BLENDER_ONLY]
+    if bad:
+        return 1, line
+    if unknown:
+        return 2, line
+    return 0, line
+
+
 def cmd_selftest(a) -> int:
     """跑 `_rigcheck/test_*.py`（R31-F3：这批件此前只在注释里被引用，没有任何执行入口）。
 
@@ -4093,15 +4117,16 @@ def cmd_selftest(a) -> int:
         if rc and a.verbose:
             for ln in tail[-25:]:
                 print("      " + ln)
-    ran = len(files) - len(envmiss)
-    print(f"\nselftest：{ran - len(bad)}/{ran} 通过"
-          f"（cwd=主仓根，共 {time.time() - t_all:.0f}s）")
+    rc, line = _selftest_verdict(len(files), bad, envmiss)
+    print(f"\n{line}（cwd=主仓根，共 {time.time() - t_all:.0f}s）")
     if envmiss:
-        print("· 缺依赖未跑：" + ", ".join(f"{n}（{m}）" for n, m in envmiss))
+        # 「未跑」不是「通过」：分母里留着它们，rc 也照 2 报（2026-12-11，§10.6 第 3 条）。
+        # 旧版把 envmiss 从分母里减掉，于是 9 个测试一行没执行，读数照样是「整批通过」。
+        print("· 缺依赖未跑（不算通过；Blender 专属模块除外，那批在容器里跑）："
+              + ", ".join(f"{n}（{m}）" for n, m in envmiss))
     if bad:
         print("× 未通过：" + ", ".join(bad))
-        return 1
-    return 0
+    return rc
 
 
 def cmd_entrycheck(a) -> int:

@@ -631,8 +631,14 @@ def main():
                                            ensure_ascii=False, indent=1), encoding="utf-8")
     if tally.get("FAIL") or tally.get("ERROR") or new_notest:
         return 1
-    if budgeted:
-        # 预算耗尽不是通过：没跑到的测试等于没检查，放行就是假绿（R19-F4 的老账）。
+    # 「没跑成」不是通过：预算耗尽是没跑完（R19-F4 老账），
+    # 缺 bpy 是环境限制（本机永远跑不了，另有 Blender 容器），其余 SKIP 原因一律按没打判据算。
+    unjudged = [r for r in report
+                if r.get("status") == "SKIP" and "bpy" not in str(r.get("why") or "")]
+    if budgeted or unjudged:
+        if unjudged:
+            print(f"· 有 {len(unjudged)} 个测试没打判据（SKIP 原因非 bpy）："
+                  + " ".join(sorted(r["file"] for r in unjudged))[:160] + "  → rc=2（没判成，不是通过）")
         return 2
     return 0
 

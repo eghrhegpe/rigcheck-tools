@@ -518,7 +518,7 @@ TOOLS = {
     },
     "anim_freq": {
         "file": "anim_freq.py", "runner": "py", "digest": ("ANIMFREQ", "角度分布", "频率"),
-        "entry": "main",
+        "entry": "raw",   # 没有 run.py 子命令调它（entry="main" 是非法值，subcommands.check 会拒）
         "purpose": "读 clip JSON 出角度分布（阈值帧占比）：C12 的「拐点」要变成「多少帧会撞」，缺 clips 时自检退出码 4",
     },
     "postbuild_gate": {
