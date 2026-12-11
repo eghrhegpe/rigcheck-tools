@@ -1125,6 +1125,25 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     return problems, infos
 
 
+def _is_root_dup(doc: Path, root: Path, text: str) -> bool:
+    """仓库根的 md 是否是 `docs/` 下同名件的**逐字副本**（2026-12-11）。
+
+    留这份判定是因为踩过两次：
+      ① 按「有没有同名文件」判 → 根 `README.md` 被当成副本挡掉，而它是有意的镜像
+         （GitHub 首页入口 = `docs/README.md`，两份都进 git，两处计数必须一起动）；
+      ② 只按文件名排除 README → 根 `016-…md` 这种**真正的垃圾副本**每跑一次生成器
+         就被重写一遍，两份永远一样新，谁也看不出哪份是正本。
+    于是判据落在**内容**上：逐字相同且不是 README ⇒ 副本，不维护。
+    """
+    rel = doc.relative_to(root)
+    if len(rel.parts) != 1 or rel.name == "README.md":
+        return False
+    twin = root / "docs" / rel.name
+    if not twin.is_file():
+        return False
+    return _normalize(_read(twin)) == text
+
+
 def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
     """把所有生成块按现算结果重写。返回 (改动的文件数, 因真源塌缩被跳过的块)。
 
@@ -1145,13 +1164,12 @@ def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
         # （与 `docs/` 下同名的逐字副本），`_md_walk` 兜底扫到它 ⇒ 每跑一次 `table --write`
         # 就把这份**没人读的副本**跟着重写一遍，两份永远"一样新"，谁也看不出哪份是正本。
         # 生成器只维护 `docs/` 那份；根级同名件点名要求删。
-        _rel = doc.relative_to(root)
-        if len(_rel.parts) == 1 and (root / "docs" / doc.name).is_file():
-            skipped.append(f"{_rel} —— 根级副本（正本是 docs/{doc.name}），不在维护范围；"
-                           f"删掉根级这份后本提示消失")
-            continue
         eol = _dominant_eol(raw)
         text = _normalize(raw)
+        if _is_root_dup(doc, root, text):
+            skipped.append(f"{doc.relative_to(root)} —— 与 docs/{doc.name} 逐字相同的根级副本"
+                           f"（正本是 docs/ 那份），不在维护范围；删掉根级这份后本提示消失")
+            continue
         masked = _mask_code(text)
 
         def _block_repl(m):
