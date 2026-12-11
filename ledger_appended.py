@@ -775,5 +775,5 @@ def apply(T):
         "purpose": "合成髋屈循环下的裙穿透（连续摆动里是擦过还是滞留），静态扫描答不了的那部分。"}
     # bpy_piece：2026-12-11 由 `_bpy_piece.py` 改名（原名被判「临时脚本」，实为 piece_texture 的
     # Blender 侧内核）。三子命令 probe/pack/render 都在 Blender 里跑 —— blender_script / entry None。
-    T["bpy_piece"] = {"file": "bpy_piece.py", "runner": "blender_script", "digest": ("BPYPIECE",), "entry": None,
+    T["bpy_piece"] = {"file": "bpy_piece.py", "runner": "blender_script", "digest": ("BPYPIECE", "PACK", "AXES"), "entry": None,
         "purpose": "拆件流水线的 Blender 侧内核：量单件包围盒（probe）、带 margin 打包（pack）、出正交对照图（render）。"}
