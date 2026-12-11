@@ -369,12 +369,15 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
             except Exception as exc:                      # noqa: BLE001
                 body = f"（/api/status 取不到：{exc}）"
             try:
-                tail = "".join(open(serve_log.name, encoding="utf-8", errors="replace")
-                               .readlines()[-15:])
+                lines = [l.rstrip() for l in open(serve_log.name, encoding="utf-8",
+                                                  errors="replace").readlines() if l.strip()]
             except Exception:                              # noqa: BLE001
-                tail = "（serve 日志读不到）"
-            sys.exit("临时 serve 未就绪\n  /api/status → %r\n  serve 末 15 行：\n%s"
-                     % (body, tail))
+                lines = ["（serve 日志读不到）"]
+            # GitHub 每步只留 10 条注解：把异常末行单独钉一条，其余压成一条，
+            # 否则 15 行日志正好把 exception 那行挤掉（run 309 就是这样）。
+            sys.exit("临时 serve 未就绪：%s\n  /api/status → %r\n  serve 末行：%s\n  serve 尾 6 行：\n%s"
+                     % (lines[-1] if lines else "（无输出）", body,
+                        lines[-1] if lines else "", "\n".join(lines[-6:])))
         if not wait_http(f"http://127.0.0.1:{cdp_port}/json",
                          lambda ts: any(t.get("type") == "page" for t in ts), 20):
             sys.exit(browser_died_message(errlog.name))
