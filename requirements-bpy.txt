@@ -1,0 +1,10 @@
+# Blender 侧测试的最小运行时（2026-12-11）。
+# 为什么单列：bpy 5.3.1 只出 cp313 的 manylinux wheel（428MB，装完约 1.0GB），
+# 主 job 不该扛这份重量；7 个绑定/视图测试由 bpy-bind job 单独跑，总耗时约 10s。
+# 本机实测（Python 3.13.6 + bpy 5.3.1 + pillow）：
+#   test_bind_flow 15 项 1.5s / test_bind_views 25 项 1.4s / test_bind_views_iso 2.1s
+#   test_hand_views 1.3s / test_repose 1.8s —— 全绿
+#   test_foot_rigid 要 <blend> 参数（rc=2 SKIP，设计如此）
+#   test_bone_inside 卡在契约分叉（073f0cd 换了实现），与 bpy 无关
+bpy==5.3.1
+pillow>=10

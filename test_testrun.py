@@ -136,6 +136,10 @@ class EnvAndLoops(unittest.TestCase):
     def test_zero_coverage_glb_is_env(self):
         self.assertIn("GLB", T._env_missing("一件 GLB 侧报告都没读到 —— 本测试零覆盖（R38-F64）"))
 
+    def test_missing_bpy_is_env(self):
+        self.assertIn("bpy", T._env_missing("ModuleNotFoundError: No module named 'bpy'"))
+        self.assertIn("bpy", T._env_missing("缺 bpy：bone_inside 是 Blender 侧脚本"))
+
     def test_self_declared_skip_is_env(self):
         self.assertIn("跳过", T._env_missing("· 本机无生成源 OBJ，真读数层跳过（不算通过）"))
 

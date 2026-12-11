@@ -158,6 +158,8 @@ def _env_missing(blob):
         return "缺 GLB 侧报告（rigcheck-dist 产物）"
     if "跳过（不算通过）" in (blob or ""):              # 仓里 fail-closed 的自报口径：宁可不绿
         return "自报跳过（本机缺输入，拒绝算通过）"
+    if "No module named 'bpy'" in (blob or "") or "缺 bpy" in (blob or ""):
+        return "缺 bpy（Blender 侧运行时；CI 的 bpy-bind job 装）"
     return ""
 
 

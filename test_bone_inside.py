@@ -16,9 +16,20 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
-                         island_of_faces, pick_owner, sample_points, shot_color,
-                         shot_legend)
+try:                                                       # noqa: E402
+    from bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
+                             island_of_faces, pick_owner, sample_points, shot_color,
+                             shot_legend)
+except ImportError as _e:                                  # noqa: E402
+    if "bpy" in str(_e):
+        print("缺 bpy：bone_inside 是 Blender 侧脚本，本机没有运行时（判不了，不算过）")
+    else:
+        print(f"契约缺失：{_e}")
+        print("  073f0cd（2026-12-11）把 488 行「距离口径」版换成 78 行 parity 脚本，")
+        print("  sample_points / bone_verdict / island_of_faces / pick_owner /"
+              " bone_chain / shot_color / shot_legend 七组已不在盘。")
+        print("  本文件钉的是距离口径（docs/776），要先定口径再恢复或改写。")
+    raise SystemExit(1)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

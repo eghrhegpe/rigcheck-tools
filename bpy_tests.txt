@@ -1,0 +1,9 @@
+# 需要 bpy（Blender 侧运行时）的测试：主 job 不装 bpy，discover 时排除它们，
+# 由 ci.yml 的 bpy-bind job（python 3.13 + bpy 5.3.1）单独跑。一行一个模块名。
+test_bind_flow
+test_bind_views
+test_bind_views_iso
+test_bone_inside
+test_foot_rigid
+test_hand_views
+test_repose
