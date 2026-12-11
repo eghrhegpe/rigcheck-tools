@@ -183,6 +183,12 @@ jobs:
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             grep -E '^× ' /tmp/table.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
+            # 一条 × 都没有 = 不是「过期」而是**跑挂了**（traceback 不进 ×）。12-11 实测过一次：
+            # 注解只剩「生成块过期」这句通用话，看的人以为要 --write，其实要看栈。
+            if ! grep -q '^× ' /tmp/table.log; then
+              echo "::error::table --check 没有输出 × 行——按崩溃处理，末 15 行："
+              tail -15 /tmp/table.log | while IFS= read -r l; do echo "::error::$l"; done
+            fi
             echo "::error::生成块过期：本地跑 python _rigcheck/run.py table --write 后一起提交"
           fi
           exit "$rc"
