@@ -103,6 +103,31 @@ def external_missing(err, out):
     return not ((HERE / f"{name}.py").exists() or (HERE / name).is_dir())
 
 
+def run_module(path, timeout):
+    """服务/模块入口（runner="module"）：不跑 __main__，只验「能不能 import 起来」。
+
+    viewer_serve 这类启动就是 listen 一个端口，跑它等于挂住不返回；
+    真正要查的是它 import 期会不会崩。
+    """
+    stem = Path(path).stem
+    try:
+        cp = subprocess.run([sys.executable, "-c", f"import {stem}"], cwd=str(HERE),
+                            capture_output=True, text=True, timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
+def run_node(path, timeout):
+    """node 件（runner="node"）：直接 `node <file>`，空参跑不动是正常的。"""
+    try:
+        cp = subprocess.run(["node", str(path)], cwd=str(HERE),
+                            capture_output=True, text=True, timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        return ("TIMEOUT" if isinstance(e, subprocess.TimeoutExpired) else 127), "", str(e)
+
+
 def classify(rc, out, err):
     blob = (err or "") + "\n" + (out or "")
     if rc == "TIMEOUT":
@@ -131,9 +156,9 @@ def main():
     sys.path.insert(0, str(HERE))
     from rigcheck_tools import TOOLS
 
-    kinds = {"py", "python"}
+    kinds = {"py", "python", "module", "lib", "node"}
     if a.blender:
-        kinds |= {"blender_script", "blender_file", "blender"}
+        kinds |= {"blender_script", "blender_file", "blender", "blender+python"}
     # --files 指定的文件即使没登记也跑：按有没有 import bpy 猜用哪个 runner
     wanted = set(a.files.split(",")) if a.files else set()
     specs = dict(TOOLS)
@@ -192,7 +217,12 @@ def main():
         if not p.exists():
             return {"tool": name, "file": f, "status": "MISSING_FILE"}
         runner = spec.get("runner") or ""
-        rc, out, err = (run_blender if "blender" in runner else run_py)(p, a.timeout)
+        if runner == "node":
+            rc, out, err = run_node(p, a.timeout)
+        elif runner in ("module", "lib"):   # 库与服务都只验 import 期
+            rc, out, err = run_module(p, a.timeout)
+        else:
+            rc, out, err = (run_blender if "blender" in runner else run_py)(p, a.timeout)
         # py 跑报「没有 bpy/mathutils」= 依赖链里有 blender-only 模块，不是脚本坏了，
         # 换 blender 再跑一次（静态判据只能看直接 import，看不到传递依赖）
         if "blender" not in runner and re.search(r"No module named '(bpy|mathutils|bmesh)'", (err or "") + (out or "")):
