@@ -389,6 +389,18 @@
   .anim-skeleton-cap { margin-top:7px; color:var(--dim); font-size:10px; }
   @keyframes skel { from { background-position:200% 0; } to { background-position:-200% 0; } }
   .guide code { color:#fff0b3; }
+  /* R50-F1：数据区空态公共 chrome——盒式 padding/圆角/字号/行高 + code 命令样式。
+     只收「壳」不收「内容」：骨架屏/槽位布局/表格上下文/桥卡状态各页保留特异类叠加。
+     颜色暂用现有 --dim/--line 占位；待 R52-F5 落地 --empty-tx/--empty-bg/--empty-line 后一步替换（不抢定 token 值）。 */
+  .empty-state { padding:12px 14px; background:var(--bg-soft); border:1px solid var(--line);
+    border-radius:var(--radius-md); color:var(--dim); font-size:12px; line-height:1.55; margin:10px 0; }
+  .empty-state code { color:var(--accent); background:#101a24; padding:1px 5px; border-radius:var(--radius-xs); }
+  .empty-state .empty-cap { margin-top:7px; color:var(--dim); font-size:10px; }
+  /* 失败态（读不出/有毛病）：chrome 同空态，文字走 warn 色区分「出错」与「真空」 */
+  .empty-state.err { color:var(--warn-tx); border-color:var(--warn-line); background:var(--warn-bg); }
+  .empty-state.err code { color:#fff0b3; }
+  /* 表格内空态（形变读数表 .dempty）：继承空态文字规范，但去掉整卡 chrome 贴合表格列宽 */
+  .empty-state.in-table { padding:14px 2px; background:transparent; border:0; font-size:11px; }
   .warn { color:var(--warn-tx) !important; }   /* R52-F5：通用警告文字与组件 warn 统一走 --warn-tx；!important 保留（多组件依赖其压过 .bg） */
   .taskcard { width:100%; margin-top:8px; background:#17263b; color:#bfdbfe; border:1px solid #2563eb55; border-radius:var(--radius-md); padding:9px; font-size:12px; }
 

@@ -50,7 +50,7 @@ export function renderTools() {
   const body = $('toolsBody');
   if (!body) return;
   if (state.loaded) { paint(); return; }
-  body.innerHTML = '<div class="empty">读取 /api/tools …</div>';
+  body.innerHTML = '<div class="empty-state">读取 /api/tools …</div>';
   fetchJson('/api/tools').then(d => {
     state.rows = Array.isArray(d?.rows) ? d.rows : [];
     state.error = d?.error || '';
@@ -62,7 +62,7 @@ export function renderTools() {
     paint();
   }).catch(e => {
     state.loaded = false;
-    body.innerHTML = `<div class="empty">工具清单读不出：${esc(e && e.message || e)}</div>
+    body.innerHTML = `<div class="empty-state err">工具清单读不出：${esc(e && e.message || e)}</div>
       <p class="hint">先跑 <code>python3 _rigcheck/run.py table --write</code> 生成 016 的清单块，再重启控制台。</p>`;
   });
 
@@ -79,7 +79,7 @@ export function renderTools() {
     ].map(([k, v]) => `<div class="tools-kpi"><b>${v}</b><span>${k}</span></div>`).join('');
 
     body.innerHTML = `
-      ${state.error ? `<div class="empty">清单块有毛病：${esc(state.error)}</div>` : ''}
+      ${state.error ? `<div class="empty-state err">清单块有毛病：${esc(state.error)}</div>` : ''}
       <div class="tools-kpis" data-testid="vw-tools-kpis">${kpi}</div>
       <div class="guide info" data-testid="vw-tools-caliber"><b>口径</b>：这张表是 <b>docs 提及热度榜</b>，不是工具台账。
         「在用/备用/新件」只按被 docs 提到的篇数分档——新工具刚推广时通常还是「新件」，老工具也可能靠历史文档长期「在用」。
@@ -119,7 +119,7 @@ export function renderTools() {
     if (cnt) cnt.textContent = `${shown.length} / ${sum.total} 行${state.headerTotal != null && state.headerTotal !== sum.total ? ' · 016 头部计数 ' + state.headerTotal : ''}${state.registryTotal != null ? ' · 台账 ' + sum.registered + '/' + state.registryTotal : ''}${state.source ? ' · ' + state.source : ''}${state.sourceAt ? ' @ ' + state.sourceAt : ''}`;
     if (!wrap) return;
     if (!shown.length) {
-      wrap.innerHTML = '<div class="empty">没有匹配的工具：把搜索词清掉，或把能力域/文档热度切回「全部」。</div>';
+      wrap.innerHTML = '<div class="empty-state">没有匹配的工具：把搜索词清掉，或把能力域/文档热度切回「全部」。</div>';
       return;
     }
     /* 运行命令：有 run.py entry 走子命令，否则直跑脚本。界面只复制不执行。 */
