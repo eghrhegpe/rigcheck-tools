@@ -21,6 +21,7 @@ import sys
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
 HAIR_RE = re.compile(r"^h\d+_\d+$")
+SKIRT_RE = re.compile(r"^SKIRT-(\d+)-(\d+)$")
 
 # 预设：(根刚度, 梢刚度, dragForce, gravityPower, hitRadius)
 PRESETS = {
@@ -113,6 +114,20 @@ def world_to_local(world_fn, idx, p):
     return [sum(m[k][i] * d[k] for k in range(3)) for i in range(3)]
 
 
+def build_skirt_chains(nodes, segs=3):
+    """裙链：SKIRT-<i>-0..n 由 SKIRT-ROOT 挂出；按 i 分组、按 -<s> 数字升序成链。"""
+    idx_by_name = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
+    groups = {}
+    for nm, i in idx_by_name.items():
+        m = SKIRT_RE.match(nm or "")
+        if m:
+            groups.setdefault(int(m.group(1)), []).append((int(m.group(2)), i))
+    chains = []
+    for ci in sorted(groups):
+        chains.append([i for _s, i in sorted(groups[ci])])
+    return chains
+
+
 def build_chains(nodes):
     """返回 [[node_index,...], ...]，从根到梢。"""
     parent = {}
@@ -179,6 +194,9 @@ def main(argv=None):
     ap.add_argument("src")
     ap.add_argument("dst")
     ap.add_argument("--preset", default="mid", choices=sorted(PRESETS))
+    ap.add_argument("--skirt", action="store_true", help="同时给 SKIRT-<i>-<s> 裙链注入 spring")
+    ap.add_argument("--skirt-stiff", default="0.8,0.5,0.10",
+                    help="裙链逐节刚度（默认 0.8,0.5,0.10，ADR 二十.191 口径）")
     ap.add_argument("--colliders", default="",
                     help="碰撞体规格 JSON（世界坐标；unit=blender_zup 时自动转 Y-up）")
     a = ap.parse_args(argv)
@@ -194,29 +212,46 @@ def main(argv=None):
     ext.pop("VRMC_springBone", None)          # 幂等：重跑不叠加
 
     chains, warn = build_chains(nodes)
+    skirt_chains = build_skirt_chains(nodes) if a.skirt else []
     name2i = {n.get("name"): i for i, n in enumerate(nodes) if n.get("name")}
-    colliders, collider_groups = [], []
+    colliders, collider_groups, collider_applies = [], [], []
     if a.colliders:
-        colliders, collider_groups = build_colliders(nodes, name2i, json.load(open(a.colliders)))
+        spec = json.load(open(a.colliders))
+        colliders, collider_groups = build_colliders(nodes, name2i, spec)
+        n_arm = sum(1 for c in spec.get("colliders") or [] if c.get("applies_to") == "skirt")
+        collider_applies = ["skirt"] * n_arm + ["all"] * (len(collider_groups) - n_arm)
     s_root, s_tip, drag, gpow, hrad = PRESETS[a.preset]
+    skirt_stiff = [float(x) for x in a.skirt_stiff.split(",")] if a.skirt else []
     springs = []
-    for ch in chains:
+    for ch in chains + skirt_chains:
+        is_skirt = ch in skirt_chains
         n = len(ch)
         joints = []
         for k, idx in enumerate(ch):
             t = k / max(1, n - 1)
+            if is_skirt and skirt_stiff:
+                j = min(len(skirt_stiff) - 1, int(round(t * (len(skirt_stiff) - 1))))
+                st = skirt_stiff[j]
+            else:
+                st = s_root + (s_tip - s_root) * t
             joints.append({
                 "node": idx,
-                "stiffness": round(s_root + (s_tip - s_root) * t, 3),
+                "stiffness": round(st, 3),
                 "gravityPower": gpow,
                 "gravityDir": [0, -1, 0],
                 "dragForce": drag,
-                "hitRadius": hrad,
+                "hitRadius": 0.02 if is_skirt else hrad,
             })
+        grp = [g for g in range(len(collider_groups))
+               if collider_applies[g] in (("skirt",) if is_skirt else ("hair", "all"))] \
+            if collider_groups else []
+        if not is_skirt and not collider_groups:
+            grp = []
         springs.append({
-            "name": "hair_%s" % (nodes[ch[0]].get("name") or ch[0]),
+            "name": ("skirt_%s" % (nodes[ch[0]].get("name") or ch[0])) if is_skirt
+                    else ("hair_%s" % (nodes[ch[0]].get("name") or ch[0])),
             "joints": joints,
-            "colliderGroups": list(range(len(collider_groups))),
+            "colliderGroups": grp,
         })
     ext["VRMC_springBone"] = {
         # VRM 1.0 的扩展版本字段叫 specVersion（与 VRMC_vrm 一致）；
@@ -238,10 +273,10 @@ def main(argv=None):
     sb = (js2.get("extensions") or {}).get("VRMC_springBone")
     assert sb, "扩展没写进去"
     assert sb["specVersion"] == "1.0"
-    assert len(sb["springs"]) == len(chains), "链数不符：%d vs %d" % (
-        len(sb["springs"]), len(chains))
+    assert len(sb["springs"]) == len(chains) + len(skirt_chains), "链数不符：%d vs %d" % (
+        len(sb["springs"]), len(chains) + len(skirt_chains))
     joint_total = 0
-    for src_ch, sp in zip(chains, sb["springs"]):
+    for src_ch, sp in zip(chains + skirt_chains, sb["springs"]):
         assert len(sp["joints"]) == len(src_ch), "链 %s 节数不符" % sp["name"]
         for want, j in zip(src_ch, sp["joints"]):
             assert js2["nodes"][j["node"]]["name"] == nodes[want]["name"], "链序不吻合"
