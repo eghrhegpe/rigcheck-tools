@@ -797,6 +797,101 @@ def cmd_springinject(a) -> int:
     return si.main([a.src, a.dst, "--preset", a.preset])
 
 
+def cmd_rebuild_lian(a) -> int:
+    """莲（LIN）：建裙骨 → 注弹簧 → 一步闸 → 可选原子安装。
+
+    为什么要有（2026-12-11）：重建是三条命令 + 四个环境变量，漏一个 `COL_R` 就是「发静止 124mm 炸毛」，
+    而产物看着还挺正常。把顺序、env、判据、安装全部收进一条命令，人只决定 --install 与否。
+
+    隔离：整个重建在临时目录里做（先拷 base），全程不碰目标目录；只有闸 PASS 且 --install 时
+    才做「备份 → .tmp → os.replace」，避免并行会话在中间把件换掉（本轮已发生两次）。
+    """
+    import shutil
+    import tempfile
+    import time
+
+    blender = os.environ.get("BLENDER") or "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+    base = a.base
+    if not os.path.exists(base):
+        print("REBUILD REFUSED 找不到 base: %s" % base)
+        return 2
+    here = os.path.dirname(os.path.abspath(__file__))
+    out_dir = a.out or tempfile.mkdtemp(prefix="rebuild_lian_")
+    os.makedirs(out_dir, exist_ok=True)
+    work = os.path.join(out_dir, "chain")
+    os.makedirs(work, exist_ok=True)
+    base_local = os.path.join(work, "base.blend")
+    shutil.copy2(base, base_local)
+
+    t0 = time.time()
+
+    def run(args, env=None):
+        e = dict(os.environ)
+        if env:
+            e.update(env)
+        r = subprocess.run(args, capture_output=True, text=True, env=e)
+        if r.returncode != 0:
+            print("REBUILD STEP FAIL rc=%d: %s" % (r.returncode, " ".join(args[:5])))
+            print((r.stdout + r.stderr)[-1200:])
+        return r.returncode
+
+    skirt = [blender, "-b", base_local, "--factory-startup", "-P", os.path.join(here, "skirt_rig.py"),
+             "--", "--out", os.path.join(work, "chain.blend"),
+             "--part", "tripo_part_7,tripo_part_4@0.535",
+             "--ring-part", "tripo_part_7", "--ring-pct", "10",
+             "--chains", "8", "--segs", "3", "--follow", str(a.follow),
+             "--lock", str(a.lock), "--spatial", "0.035", "--smooth", "2",
+             "--detach", "0.535,0.62"]
+    if run(skirt) != 0:
+        return 1
+    t_build = time.time()
+
+    spring = [blender, "-b", "--factory-startup", "-P", os.path.join(here, "hair_spring.py"),
+              "--", os.path.join(work, "chain.blend"), os.path.join(work, "LIN_rigged.vrm")]
+    env = {"COL_R": "0.050,0.075,0.070",        # 漏了就是发静止 124mm 炸毛（ADR 二十.217）
+           "SKIRT_COL": "0" if not a.skirt_collider else "1",
+           "SKIRT_HIT": "0.02", "SAVE_BLEND": "1", "COLLIDERS": "1"}
+    if a.skirt_collider:
+        env.update({"SKIRT_COL_R": str(a.skirt_collider_r), "SKIRT_COL_TAIL": "0.40",
+                    "SKIRT_COL_CALF": "1", "SKIRT_COL_CALF_R": "0.10"})
+    if run(spring, env) != 0:
+        return 1
+    t_spring = time.time()
+
+    gate = [sys.executable, os.path.join(here, "postbuild_gate.py"),
+            os.path.join(work, "LIN_rigged_spring.blend"), "--quiet"]
+    rc = subprocess.run(gate, capture_output=True, text=True).returncode
+    t_gate = time.time()
+    print("REBUILD timing  建裙 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
+          % (t_build - t0, t_spring - t_build, t_gate - t_spring, t_gate - t0))
+    if rc != 0:
+        print("REBUILD FAIL 闸没通过（rc=%d），产物留在 %s，未安装" % (rc, work))
+        return 1
+
+    if not a.install:
+        print("REBUILD PASS 产物在 %s（未安装，加 --install 落到 %s）" % (work, a.dest))
+        return 0
+
+    dest = a.dest
+    os.makedirs(dest, exist_ok=True)
+    for src_name, dst_name in ((os.path.join(work, "LIN_rigged.vrm"), "LIN_rigged.vrm"),
+                               (os.path.join(work, "LIN_rigged_spring.blend"), "LIN_rigged_spring.blend")):
+        dst = os.path.join(dest, dst_name)
+        if os.path.exists(dst) and not a.force:
+            print("REBUILD REFUSED %s 已存在（加 --force 覆盖，会先备份到 _work/prev_<时间戳>）" % dst)
+            return 2
+        if os.path.exists(dst):
+            bak = os.path.join(dest, "_work", "prev_%s" % time.strftime("%Y%m%d_%H%M%S"))
+            os.makedirs(bak, exist_ok=True)
+            shutil.copy2(dst, bak)
+        tmp = dst + ".tmp"
+        shutil.copy2(src_name, tmp)
+        os.replace(tmp, dst)
+        print("REBUILD INSTALLED %s" % dst)
+    print("REBUILD PASS 已安装到 %s（用时 %.1fs）" % (dest, time.time() - t0))
+    return 0
+
+
 def cmd_texture(a) -> int:
     """贴图/材质结构检查（docs/210 第一刀）：PBR 槽位齐不齐 / 外链闭合 / 尺寸·2的幂·材质数。
 
@@ -5484,6 +5579,21 @@ def main(argv=None) -> int:
     si.add_argument("--preset", default="mid", choices=["soft", "mid", "stiff"],
                     help="刚度预设（默认 mid）")
     si.set_defaults(func=cmd_springinject)
+
+    rl = sub.add_parser("rebuild-lian",
+                        help="莲：建裙骨→注弹簧→一步闸→原子安装（30s；漏 env 就是炸毛，别手拼）",
+                        parents=[common])
+    rl.add_argument("--base", required=True, help="T-pose 基座 blend（如 lian_tpose/_work/lk3.blend）")
+    rl.add_argument("--out", default="", help="中间件目录（默认临时目录）")
+    rl.add_argument("--dest", default="/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful",
+                    help="安装目标目录")
+    rl.add_argument("--install", action="store_true", help="闸 PASS 后安装（默认只跑不装）")
+    rl.add_argument("--force", action="store_true", help="覆盖已存在件（先备份到 _work/prev_<时间>）")
+    rl.add_argument("--follow", type=float, default=0.18)
+    rl.add_argument("--lock", type=float, default=0.12)
+    rl.add_argument("--skirt-collider", action="store_true", help="加裙胶囊（默认不加：r=0.12 会把下摆顶塌）")
+    rl.add_argument("--skirt-collider-r", type=float, default=0.08)
+    rl.set_defaults(func=cmd_rebuild_lian)
 
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
                         parents=[common])
