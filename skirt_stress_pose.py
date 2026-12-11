@@ -157,7 +157,7 @@ def pen_bvh(V):
         outer = [t for t in ts if t >= dmin - 0.001]
         if inner and not outer:
             n_pen += 1
-            pen = (dmin - max(inner)) * 1000.0
+            pen = (dmin - min(inner)) * 1000.0   # 多层命中取最深（最坏值）；校准台 bench 9/9
             p_max = max(p_max, pen)
             zones[SEGS[seg]] = zones.get(SEGS[seg], 0) + 1
     return n_pen, p_max, zones

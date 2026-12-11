@@ -486,6 +486,13 @@ TOOLS = {
                    "VERDICT_DRIVE", "VERDICT_LEGPEN", "VERDICT_NO_SPRING"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
     },
+    "calib_pen": {
+        "file": "calib_pen.py", "runner": "python",
+        "digest": ("SUMMARY ", "Traceback"), "entry": "test",
+        "purpose": "穿透检测器校准台：10 个解析真值场景（内侧 20/5/2、容差 0.5、外侧 0.2/2/10、"
+                   "双层遮挡、多层取最深、空集），`--strict` 失败退出 1。"
+                   "防「先出假数再改阈值」，钉死 inner/outer 容差与多层取舍语义",
+    },
     "skirt_stress_pose": {
         "file": "skirt_stress_pose.py", "runner": "blender",
         "digest": ("RESULT ", "Traceback"), "entry": "gate",
