@@ -21,6 +21,7 @@ from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
@@ -194,7 +195,7 @@ def shoot(cam, tag, view):
 reset_pose()
 V0 = eval_world()
 L0 = np.linalg.norm(np.array(V0)[E[:, 0]] - np.array(V0)[E[:, 1]], axis=1)
-GATE = round((max(v.z for v in V0) - min(v.z for v in V0)) * 1000.0 * 0.009, 2)
+GATE = round(ru.gate_mm(max(v.z for v in V0) - min(v.z for v in V0)), 2)  # 单源 rigcheck_util
 cam = setup_cam() if RENDER else None
 
 rows = {}

@@ -122,6 +122,7 @@ if DRAW:
 import bpy  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru
 import skirt_metrics as SM  # noqa: E402
 
 src, outd = argv[0], argv[1]
@@ -425,7 +426,7 @@ cards.append({"name": "僵",
                        if HAS_SPRING else "无 spring 数据，本项不判（单骨驱动下裙随身体刚转是预期的）")})
 # gate = 身高 × 0.9%（与 probe_deform / deform_ledger / skirt_strain_field 同源）
 _zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
-GATE = round((max(_zs) - min(_zs)) * 1000.0 * 0.009, 2)
+GATE = round(ru.gate_mm(max(_zs) - min(_zs)), 2)  # 单源 rigcheck_util
 w_tear = max(r["stretch_abs_mm"] for r in rows)
 w_tear_p99 = max(r["stretch_abs_p99"] for r in rows)
 w_big = max(r["stretch_big"] for r in rows)
