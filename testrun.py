@@ -30,6 +30,7 @@ import argparse
 import ast
 import concurrent.futures
 import importlib.util
+import os
 import subprocess
 import tempfile
 import time
@@ -227,7 +228,7 @@ def _env_missing(blob):
 def _run_main(path, report, n, timeout=60):
     """判据在 __main__ 里的文件只有 `python file.py` 这一种跑法。"""
     try:
-        cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT),
+        cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT), env=_CHILD_ENV,
                             capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         report.append({"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"})
@@ -364,7 +365,7 @@ def is_script_style(path):
 def _run_script(path, timeout):
     """脚本式测试：子进程直跑，只看退出码。"""
     try:
-        cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT),
+        cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT), env=_CHILD_ENV,
                             capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
@@ -403,7 +404,7 @@ def _run_isolated(path, timeout):
         cmd = [sys.executable, __file__, "--single", str(path), "--json", tmp]
         if _BLENDER_MODE:
             cmd.append("--blender")     # 子进程不继承全局开关，必须显式带过去
-        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_CHILD_ENV)
         if cp.returncode == 124 or (cp.returncode and not Path(tmp).read_text().strip()):
             return {"file": path.name, "status": "TIMEOUT", "n": 0,
                     "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
@@ -437,6 +438,14 @@ CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 # 单文件超时覆盖：慢但会结束的测试。不要塞进 DEFAULT_SLOW——那是「整文件不跑」，
 # 等于又变成看不见（test_side 25 条判据就是这么被藏起来的）。
 # 串行时 240s 够用；--jobs 4 下这两件因抢核翻倍（实测 240.5s 双双踩线），单独放宽到 600。
+# tests/ 里的件 sys.path[0] 是 tests/，够不到根目录的 finger_count / core / saliency。
+# 一条 PYTHONPATH 解决，340 个文件一个都不用再写 sys.path.insert。
+_PYPATH = [str(ROOT), str(ROOT / "tests")]
+if os.environ.get("PYTHONPATH"):
+    _PYPATH.append(os.environ["PYTHONPATH"])
+_CHILD_ENV = {**os.environ, "PYTHONPATH": os.pathsep.join(_PYPATH)}
+
+
 SLOW_TIMEOUT = {"test_side.py": 180, "test_regression.py": 600, "test_archive.py": 240,
                 "test_baseline_store.py": 240, "test_code_index.py": 240,
                 "test_gate_snapshot.py": 600, "test_reports_root.py": 240,
@@ -522,9 +531,16 @@ def main():
             print("TESTRUN staged: 无需跑（staged 里没有对应的 test_*.py）")
             return 0
     elif a.files:
-        paths = [ROOT / (f if f.endswith(".py") else f + ".py") for f in a.files]
+        def _locate(f):
+            name = f if f.endswith(".py") else f + ".py"
+            for d in (ROOT, ROOT / "tests"):
+                if (d / name).exists():
+                    return d / name
+            return ROOT / name
+        paths = [_locate(f) for f in a.files]
     else:
-        paths = sorted(ROOT.glob("test_*.py"))
+        paths = (sorted(ROOT.glob("test_*.py"))
+                 + sorted((ROOT / "tests").glob("test_*.py")))
     paths = [p for p in paths if p.exists()]
     if a.list:
         print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")

@@ -140,7 +140,7 @@ def main(argv):
         print("HAIRWIND 输入错：%s 不存在" % a.blend)
         return 2
     import subprocess
-    cmd = [BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__), "--",
+    cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
            a.blend, "--inside", "--settle", str(a.settle), "--gust", str(a.gust),
            "--gust-frames", str(a.gust_frames), "--hold", str(a.hold)]
     if a.all:

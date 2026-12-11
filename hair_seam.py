@@ -69,7 +69,7 @@ def main(argv):
     a = ap.parse_args(argv)
     if inside:
         return run_inside(a)
-    r = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__), "--",
+    r = subprocess.run([BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
                         a.blend, "--inside", "--near", str(a.near), "--settle", str(a.settle)],
                        capture_output=True, text=True)
     for ln in (r.stdout or "").splitlines():

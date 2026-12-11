@@ -194,7 +194,7 @@ def main(argv):
     if not os.path.exists(a.blend):
         print("SEAMBUDGET 输入错：%s 不存在" % a.blend)
         return 2
-    cmd = [BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__), "--",
+    cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
            a.blend, "--inside", "--budget", str(a.budget), "--near", str(a.near),
            "--settle", str(a.settle)]
     if a.snapshot:

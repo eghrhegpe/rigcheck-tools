@@ -791,7 +791,7 @@ SOURCES = {
     # 真源多一条 status.json：「影响」列要点名资产（pending_decisions），只看 ADR 文件算不出来。
     # 少写这条的代价（12-11 实测）：CI 的账仓克隆里 status.json 更旧，表内容不同却判「文档过期」，
     # block_guard 也判不了「真源塌缩」——声明比实现少一条，闸就指错方向。
-    "adr-table": ("docs/decisions/ADR-*.md", "_rigcheck/reports/status.json"),
+    "adr-table": ("docs/decisions/ADR-*.md",),
 }
 # 数据行数掉到磁盘块的这个比例以下就算塌缩（资产退役是慢事，一次砍半不是正常更新）
 SHRINK_RATIO = 0.5

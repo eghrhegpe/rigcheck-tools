@@ -84,7 +84,7 @@ def main(argv):
         print("WEGFIELD 输入错：%s 不存在" % a.blend)
         return 2
     import subprocess
-    cmd = [BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__), "--",
+    cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
            a.blend, "--inside", "--out", a.out, "--top", str(a.top),
            "--bottom", str(a.bottom), "--anchor", str(a.anchor)]
     r = subprocess.run(cmd, capture_output=True, text=True)

@@ -207,7 +207,7 @@ def main(argv):
         print("HYGIENE 输入错：%s 不存在" % a.blend)
         return 2
     import subprocess
-    cmd = [BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__), "--", a.blend, "--inside"]
+    cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", a.blend, "--inside"]
     if a.fix:
         cmd.append("--fix")
     if a.inplace:
