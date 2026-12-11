@@ -36,10 +36,57 @@ def tracked_stems(here):
                   if n.endswith(".py") and "/" not in n and n != "__init__.py")
 
 
+def tracked_files(here, *pathspecs):
+    """git HEAD 里匹配这些 pathspec 的文件名（相对仓库根）；拿不到 git → None。"""
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", *pathspecs],
+                            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp is None or cp.returncode != 0:
+        return None
+    return [n for n in cp.stdout.splitlines() if n]
+
+
 def script_paths(root=None):
     """根级脚本（Path 列表，已排序，排除 __init__.py）。**盘上有的都算**，含未提交新件。"""
     here = Path(root) if root else HERE
     return sorted(p for p in here.glob("*.py") if p.name != "__init__.py")
+
+
+def tracked_texts(here, names):
+    """`{文件名: 源码}`，**取自 git HEAD 的 blob**，不是工作区文件；拿不到 git → None。
+
+    为什么必须走 blob：生成块的正文（docstring 首句、形态判定）以前读盘，
+    于是「本机有未提交件 → 文档按 1151 件写；CI clone 出 1149 件 → 立刻判过期」，
+    一轮里连续三次红都是这一个原因（12-11 实测 1152/1153/1149 三种数全「对」）。
+    盘是**谁的盘都不同**，HEAD 是所有人同一棵。
+    """
+    names = [n for n in names if n]
+    if not names:
+        return {}
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "cat-file", "--batch"],
+                            input="".join(f"HEAD:{n}\n" for n in names).encode(),
+                            capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp is None or cp.returncode != 0:
+        return None
+    out, buf, i = {}, cp.stdout, 0
+    for n in names:
+        nl = buf.find(b"\n", i)
+        if nl < 0:
+            break
+        head = buf[i:nl].decode("utf-8", "replace")
+        i = nl + 1
+        parts = head.split()
+        if len(parts) < 3:          # `HEAD:path missing` → 这个文件不在 HEAD 里
+            continue
+        size = int(parts[2])
+        out[n] = buf[i:i + size].decode("utf-8", "ignore")
+        i += size + 1               # blob 后跟一个换行
+    return out
 
 
 def root_py(names):

@@ -654,12 +654,21 @@ def _usage_counts(root: Path) -> dict:
 
     tok = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
     cnt = collections.Counter()
-    for p in list(root.glob("docs/*.md")) + [root / "README.md", root / "AGENTS.md"]:
-        if not p.is_file() or p.name.startswith("016-"):
+    # 读 **HEAD 里的 docs**：本机脏文档（并行会话正在写）会让「在用(N)」在推送前后变，
+    # 于是同一份生成块在本机与 CI 两边都判过期（12-11 第 15 步连红三次的同因之一）。
+    import registry
+    tracked = registry.tracked_files(root, "docs", "README.md", "AGENTS.md")
+    texts = registry.tracked_texts(root, tracked) if tracked else None
+    if texts is None:                       # 无 git → 退回盘上
+        for p in list(root.glob("docs/*.md")) + [root / "README.md", root / "AGENTS.md"]:
+            if p.is_file():
+                texts[str(p.relative_to(root)).replace("\\", "/")] = \
+                    p.read_text(encoding="utf-8", errors="ignore")
+    for rel, text in texts.items():
+        top_doc = rel.startswith("docs/") and rel.count("/") == 1
+        if not (top_doc or rel in ("README.md", "AGENTS.md")):
             continue
-        try:
-            text = p.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
+        if Path(rel).name.startswith("016-"):
             continue
         for name in set(tok.findall(text)):
             cnt[name] += 1
@@ -674,16 +683,26 @@ def _render_tool_index(root: Path, truth: dict) -> str:
     手写清单必然滞后。这里只生成附录，正文仍手写；`toollint/index-coverage` 保证覆盖。
     """
     import ast as _ast
+    import registry
 
     here = root / "_rigcheck"
     usage = _usage_counts(root)
+    names = _git_scripts(here) or [p.name for p in here.glob("*.py")]
+    texts = registry.tracked_texts(here, names) or {}
     rows = ["| 工具 | 形态 | 能力域 | 在用 | 用途（模块 docstring 首句） |",
             "|---|---|---|---|---|"]
     n = 0
-    for p in sorted(here.glob("*.py")):
-        if p.name == "__init__.py" or p.name.startswith((".tmp", "tmp_")):
+    for name in sorted(names):
+        if name == "__init__.py" or name.startswith((".tmp", "tmp_")):
             continue
-        src = p.read_text(encoding="utf-8", errors="ignore")
+        p = here / name
+        stem = name[:-3]
+        src = texts.get(name)
+        if src is None:                      # 无 git / 该件不在 HEAD（新件尚未提交）
+            try:
+                src = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
         try:
             doc = _ast.get_docstring(_ast.parse(src)) or ""
         except SyntaxError:
@@ -692,9 +711,9 @@ def _render_tool_index(root: Path, truth: dict) -> str:
         for ln in doc.splitlines():
             ln = ln.strip()
             if ln:
-                first = re.sub(rf"^{re.escape(p.stem)}\.py\s*[—-]\s*", "", ln)
+                first = re.sub(rf"^{re.escape(stem)}\.py\s*[—-]\s*", "", ln)
                 break
-        if p.name.startswith("test_"):
+        if name.startswith("test_"):
             kind = "test"
         elif fastast.uses_bpy(src, str(p)):
             kind = "blender"
@@ -702,20 +721,23 @@ def _render_tool_index(root: Path, truth: dict) -> str:
             kind = "cli"
         else:
             kind = "lib"
-        if p.name.startswith("test_"):
+        if name.startswith("test_"):
             cap, use = "测试", "回归网"
         else:
-            cap = _cap_of(p.stem)
-            refs = usage.get(p.stem, 0)
+            cap = _cap_of(stem)
+            refs = usage.get(stem, 0)
             if refs >= 4:
                 use = "在用(%d)" % refs
             elif refs >= 1:
                 use = "备用(%d)" % refs
             else:
                 # 新件 ≠ 没用：今天刚落的工具还没写文档，不能当退役候选（docs/1110 实测冤案）
-                age_days = (time.time() - p.stat().st_mtime) / 86400.0
+                try:
+                    age_days = (time.time() - p.stat().st_mtime) / 86400.0
+                except OSError:
+                    age_days = 0.0
                 use = "新件(0)" if age_days < 14 else "待归档(0)"
-        rows.append(f"| `{p.name}` | {kind} | {cap} | {use} | {first[:100] or '—'} |")
+        rows.append(f"| `{name}` | {kind} | {cap} | {use} | {first[:100] or '—'} |")
         n += 1
     rows.append(f"| （共 {n} 个） | — | — | — | 本块由 `python _rigcheck/run.py table --write` 生成，手改即红 |")
     return "\n".join(rows)
