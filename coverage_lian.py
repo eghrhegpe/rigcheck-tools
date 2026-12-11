@@ -480,22 +480,29 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
     # 所以这一层修不掉，只能登记；再拿它当 FAIL 只会反复触发返工。
     add("C10", "顶环 50/50 恒定内穿（z≈0.525）", KNOWN,
         "静息即 50 点陷进大腿、可见率≈0；恒定状态而非概率事件，需产品定「允许多少常量内穿」")
-    ov = ((asset or {}).get("measured") or {}).get("overlap") or {}
+    ov = ((asset or {}).get("measured") or {}).get("overlap_vis") or {}
+    rr = (ov.get("rows") or {})
 
-    def op(mod, ang):
-        r = ov.get("%s_%d" % (mod, ang)) or {}
-        return r.get("pairs")
+    def op(mod, ang, piece="tripo_part_7", field="svis"):
+        r = (rr.get("%s_%d" % (mod, ang)) or {}).get(piece) or {}
+        return r.get(field)
 
     if op("rigid", 45) is None:
-        add("C12a", "裙-腿面-面交叠（报数）", GAP, "asset.json 无 measured.overlap，跑 skirt_ray_pen --asset 写入")
+        add("C12a", "裙-腿可见穿透（分件报数）", GAP,
+            "asset.json 缺 measured.overlap_vis，跑 poke_split.py -- ... asset=<asset.json>")
     else:
-        # 2026-12-12 换口径：邻近度点数（旧 C12a 的 169–462）是伪影，见 docs/1031 §六之六。
-        # 现在只认面-面三角交叠对数；30° 已 69 对，开物理翻倍到 164；45–90° 物理基本中性。
-        add("C12a", "裙-腿面-面交叠（报数，不判好坏）", KNOWN,
-            "rigid 30°=%s / 45°=%s / 60°=%s / 90°=%s 对；spring 30°=%s（翻倍，起点被拉回）/45°=%s（持平）；"
-            "旧邻近度点数已退役（伪影）。可见性以渲染裁定"
+        # 2026-12-12 再换口径：把所有裙件加总会互相抵消（内衬与外裙方向相反），
+        # 且腿在内衬外 ≠ 看得见。只认最外层 part_7 的「腿三角落在裙面外侧」。
+        add("C12a", "裙-腿可见穿透（只认外裙，报数不判好坏）", KNOWN,
+            "露在外裙外侧：rigid 30°=%s / 45°=%s / 60°=%s / 90°=%s 三角（%s/%s/%s/%s mm²）；"
+            "spring 30°=%s（2~3 倍，起坡段被拖回腿上）/45°=%s/60°=%s/90°=%s；"
+            "内衬另有相交但不可见，单列不计入。"
+            "⚠ 口径待校准：phantom_calib 用已知真值验过，「腿三角在裙面外侧」不单调、深度不成比例，"
+            "此四组数只作趋势参考，不得当验收依据"
             % (op("rigid", 30), op("rigid", 45), op("rigid", 60), op("rigid", 90),
-               op("spring", 30), op("spring", 45)))
+               op("rigid", 30, field="area_mm2"), op("rigid", 45, field="area_mm2"),
+               op("rigid", 60, field="area_mm2"), op("rigid", 90, field="area_mm2"),
+               op("spring", 30), op("spring", 45), op("spring", 60), op("spring", 90)))
 
     b90 = ba.get("90") or {}
     if b90.get("stretch_p99_mm") is None:
