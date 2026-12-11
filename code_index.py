@@ -174,6 +174,12 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
     entry = _tools_entry().get(stem)
     if entry is None and stem in _run_subcommands(root / "_rigcheck" / "run.py"):
         entry = stem
+    # `entry="raw"` 是**通用通道**（`run.py raw <脚本>`），不是为这一件开的子命令。
+    # 混在一起会让「台账件不冒充子命令」这条契约失效（12-11 test_code_index 实测红）：
+    # 读者想知道的是「有没有专属入口」，raw 一律答没有，另用 via_raw 标出可跑。
+    via_raw = entry == "raw"
+    if via_raw:
+        entry = None
     imported_by_run = stem in ((mods_wo.get("run") or {}).get("imports") or [])
     docs_all = []
     for d in sorted((root / "docs").glob("*.md")):
@@ -185,7 +191,7 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
     return {
         "target": target, "found": True, "file": repo_rel(mods_wo[stem]["path"], root),
         "doc": mods_wo[stem]["doc"],
-        "entry": entry,
+        "entry": entry, "via_raw": via_raw,
         "in_tools": stem in _tools_entry(),
         "imported_by_run": imported_by_run,
         "importers": sorted(importers),

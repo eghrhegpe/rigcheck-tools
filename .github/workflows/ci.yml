@@ -201,8 +201,18 @@ jobs:
           set +e
           (cd main/_rigcheck && python -W ignore testrun.py) 2>&1 | tee /tmp/regression.log
           rc=${PIPESTATUS[0]}
+          # 注解有上限（每步 10 条），而 testrun 一次能报十几件——12-11 实测只看得到前 10 行，
+          # 后面几条（clayqa / code_index / defect_inv）根本看不见，等于按注解逐条猜。
+          # 摘要没有上限、页面公开可读，失败明细整段往上贴：先看清全貌，再决定修哪条。
+          {
+            echo "### testrun 明细（312 文件全域）"
+            echo '```'
+            grep -E "^(FAIL|ERROR|TIMEOUT|ENV|SKIP) " /tmp/regression.log || tail -25 /tmp/regression.log
+            echo '```'
+            tail -6 /tmp/regression.log
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ "$rc" -ne 0 ]; then
-            echo "::error::回归失败（rc=$rc），末 30 行："
+            echo "::error::回归失败（rc=$rc），明细见本次 run 的 Job summary"
             tail -30 /tmp/regression.log | while IFS= read -r l; do echo "::error::$l"; done
           fi
           exit "$rc"
