@@ -461,14 +461,18 @@ def staged_tests():
                         capture_output=True, text=True, cwd=ROOT)
     stems = [Path(x).stem for x in cp.stdout.split() if x.endswith(".py")]
     out = []
+
+    def _pick(name):
+        for d in (ROOT, ROOT / "tests"):
+            q = d / name
+            if q.exists() and q not in out:
+                out.append(q)
+                return
     for st in stems:
-        for cand in (ROOT / f"test_{st}.py", ROOT / f"{st}_test.py"):
-            if cand.exists() and cand not in out:
-                out.append(cand)
+        _pick(f"test_{st}.py")
+        _pick(f"{st}_test.py")
     for c in CORE_TESTS:
-        p = ROOT / f"{c}.py"
-        if p.exists() and p not in out:
-            out.append(p)
+        _pick(f"{c}.py")
     return out
 
 
