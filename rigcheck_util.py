@@ -317,19 +317,15 @@ def weld_key(x: float, y: float, z: float) -> tuple[int, int, int]:
 
 
 def uf_find(parent: list, a: int) -> int:
-    """并查集 find（路径压缩）。"""
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]
-        a = parent[a]
-    return a
+    """委托 `core.topo.uf_find`（并查集唯一实现在那边）。"""
+    from core.topo import uf_find as f
+    return f(parent, a)
 
 
 def uf_union(parent: list, a: int, b: int) -> None:
-    """并查集 union（按根归并）。此前 obj_peek._ufind / part_peek find+union /
-    part_peek 壳并查集 / _bowtie_verts 局部版共 4 份逐字同构实现，收敛到此。"""
-    ra, rb = uf_find(parent, a), uf_find(parent, b)
-    if ra != rb:
-        parent[rb] = ra
+    """委托 `core.topo.uf_union`。"""
+    from core.topo import uf_union as f
+    f(parent, a, b)
 
 
 def components_from_faces(faces, capacity: int):

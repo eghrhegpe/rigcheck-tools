@@ -19,19 +19,10 @@ import numpy as _np
 def components(n, edges):
     """并查集求连通分量。返回 (labels, sizes)，labels ∈ [0, k)，按壳体积从大到小重编号。"""
     n = int(n)
-    parent = list(range(n))
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
+    uf = UnionFind(n)
     for a, b in _np.asarray(edges, dtype=_np.int64).reshape(-1, 2):
-        ra, rb = find(int(a)), find(int(b))
-        if ra != rb:
-            parent[rb] = ra
-    roots = _np.array([find(i) for i in range(n)], dtype=_np.int64)
+        uf.union(int(a), int(b))
+    roots = _np.array([uf.find(i) for i in range(n)], dtype=_np.int64)
     uniq, inv, cnt = _np.unique(roots, return_inverse=True, return_counts=True)
     order = _np.argsort(-cnt)
     remap = _np.empty(len(uniq), dtype=_np.int64)
@@ -137,8 +128,23 @@ def dilate_mask(mask):
     return out
 
 
+def uf_find(parent, x):
+    """路径减半的找根（列表式 API，供只持有 parent 列表的旧调用方用）。"""
+    while parent[x] != x:
+        parent[x] = parent[parent[x]]
+        x = parent[x]
+    return x
+
+
+def uf_union(parent, a, b):
+    """把 rb 挂到 ra（不按秩，与全仓历史行为一致，保证根编号可逐位复现）。"""
+    ra, rb = uf_find(parent, a), uf_find(parent, b)
+    if ra != rb:
+        parent[rb] = ra
+
+
 class UnionFind:
-    """并查集（路径减半 + 按首次出现挂根，与仓内三处手写版逐位同根）。
+    """并查集（路径减半 + 按首次出现挂根，与仓内手写版逐位同根）。
 
     存在的理由不止去重：`quad_seam.py` 曾两次重赋模块级 `parent`，
     而 `find` 读的是那个全局变量 —— 第二段跑起来时第一段的延迟调用会串到错的 parent。
@@ -151,16 +157,10 @@ class UnionFind:
         self.p = list(range(n))
 
     def find(self, x):
-        p = self.p
-        while p[x] != x:
-            p[x] = p[p[x]]
-            x = p[x]
-        return x
+        return uf_find(self.p, x)
 
     def union(self, a, b):
-        ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.p[rb] = ra
+        uf_union(self.p, a, b)
 
     def groups(self, keys=None):
         """→ {root: [成员…]}；keys 给定时只收这些键（顺序保持传入顺序）。"""
