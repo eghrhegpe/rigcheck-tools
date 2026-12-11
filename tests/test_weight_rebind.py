@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+"""test_weight_rebind.py — 件级骨白名单的判据钉住（docs/1003 §十一）
+
+纯函数，不启 Blender。钉的是「哪根骨绝不该出现在哪个件上」：
+崽雨那批离谱读数（弯右手小指 → 左腿 23.4 mm、抬右大臂 → 左腿 178.6 mm）
+全部来自 heat 把手指/前臂焊在腿与臀上，白名单一旦漏掉一侧就会复现。
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import weight_rebind as w  # noqa: E402
+
+BONES = [
+    "DEF-spine", "DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
+    "DEF-spine.005", "DEF-spine.006",
+    "DEF-pelvis.L", "DEF-pelvis.R", "DEF-thigh.L", "DEF-thigh.R", "DEF-thigh.L.001",
+    "DEF-shin.L", "DEF-shin.R", "DEF-foot.L", "DEF-toe.L.",
+    "DEF-breast.L", "DEF-breast.R", "DEF-shoulder.L", "DEF-shoulder.R",
+    "DEF-upper_arm.L", "DEF-forearm.L.001", "DEF-hand.L",
+    "DEF-f_pinky.03.L", "DEF-f_pinky.03.R", "DEF-thumb.03.R",
+    "DEF-hair_long_L_01_01", "DEF-hair_long_L_01_02", "DEF-hair_long_R_01_01",
+]
+
+
+def test_leg_has_no_hand_bones():
+    """腿件不许有手指/前臂——这就是 178.6 mm 那条。（`DEF-toe.L.` 是测试里的坏名字，不该被吞）"""
+    wl = w.zone_bones("leg_L_01", BONES)
+    assert wl is not None
+    assert not {b for b in wl if "pinky" in b or "forearm" in b or "thumb" in b}
+    assert {"DEF-thigh.L", "DEF-shin.L"} <= wl
+
+
+def test_leg_side_not_mixed():
+    """左腿件不许拿右腿的骨（左右串味是多 agent 改白名单时最容易出的错）。"""
+    wl = w.zone_bones("leg_R_02", BONES)
+    assert "DEF-thigh.R" in wl and "DEF-thigh.L" not in wl
+
+
+def test_head_has_no_breast_or_shoulder():
+    """头壳挂 breast 0.26 / shoulder 0.73 是实测污染，白名单必须堵住。"""
+    wl = w.zone_bones("head_01", BONES)
+    assert "DEF-breast.L" not in wl and "DEF-shoulder.L" not in wl
+    assert {"DEF-spine.005", "DEF-spine.006"} <= wl
+
+
+def test_hair_only_own_chain():
+    """长发件只留自己那条链 + spine.006；别的链骨不许混进来。"""
+    wl = w.zone_bones("hair_long_L_01", BONES)
+    assert wl == {"DEF-hair_long_L_01_01", "DEF-hair_long_L_01_02", "DEF-spine.006"}
+    wl2 = w.zone_bones("hair_long_R_01", BONES)
+    assert "DEF-hair_long_L_01_01" not in wl2
+
+
+def test_mixed_piece_side_follows_dominant_bone():
+    """`leg_L_01` 这种横跨两条腿的合壳：左右必须按**顶点主导骨**定，不许按件名一刀切。
+    （按件名切会把右腿 1,147 个顶点强行吸到左大腿骨上。）"""
+    wl = w.zone_bones("leg_L_01", BONES, "DEF-thigh.R")
+    assert "DEF-thigh.R" in wl and "DEF-thigh.L" not in wl
+    wl2 = w.zone_bones("leg_L_01", BONES, "DEF-thigh.L")
+    assert "DEF-thigh.L" in wl2 and "DEF-thigh.R" not in wl2
+
+
+def test_side_of():
+    assert w.side_of("leg_L_01") == "L"
+    assert w.side_of("arm_R_03") == "R"
+    assert w.side_of("DEF-forearm.R.001") == "R"
+    assert w.side_of("head_01") == "L"   # 无侧 → 默认 L，不影响无侧骨
+
+
+def test_unknown_part_untouched():
+    """认不出的件返回 None = 不动，宁可留污染也不许瞎改。"""
+    assert w.zone_bones("mystery_01", BONES) is None
+
+
+def test_far_ratio():
+    wl = {"DEF-thigh.L"}
+    assert w.far_ratio([("DEF-thigh.L", 0.6), ("DEF-f_pinky.03.R", 0.4)], wl) == 0.4
+    assert w.far_ratio([("DEF-thigh.L", 1.0)], wl) == 0.0
+    assert w.far_ratio([("x", 1.0)], None) == 0.0
+
+
+def test_sum_stats():
+    s = w.sum_stats([1.0, 1.0, 0.428, 0.95])
+    assert s["min"] == 0.428
+    assert s["lt_090"] == 25.0
+    assert s["lt_099"] == 50.0
+
+
+
+# ── 易混淆样本（2026-12-06 扩搜）：白名单只认「件是什么」，不认「件叫什么」 ──
+
+def test_shell_named_L_but_dominant_R_goes_R():
+    """合壳 `leg_L_01` 另一半被 heat 判给右腿：逐点主导骨是 R 时白名单必须是 R，
+    否则 1,147 个右腿顶点被吸到左大腿骨上（§十一 实测那条）。"""
+    wl = w.zone_bones("leg_L_01", BONES, dom_bone="DEF-thigh.R")
+    assert "DEF-thigh.R" in wl and "DEF-thigh.L" not in wl
+
+
+def test_leg_touching_fingers_stays_leg():
+    """A-pose 手贴腿：腿件主导骨就算是手指，白名单也只出腿骨——手指权重必须被剪掉。"""
+    wl = w.zone_bones("leg_L_01", BONES, dom_bone="DEF-f_pinky.03.L")
+    assert wl and not any(("f_" in b or "hand" in b or "forearm" in b) for b in wl)
+
+
+def test_hair_part_without_chain_only_keeps_head_bone():
+    """链还没建时的长发件：只留头骨，不许掉进 body/leg 拿到一整套脊柱。"""
+    # 骨架里没有这条发骨 → 这件不可能是真发（真发要么并进 head、要么带链），按带袖长衣
+    # 处理：躯干 + 臂 + 腿。芦花 4,625 顶点那件就是这条（曾 100% 挂 spine.006 → 抬臂 0 位移）
+    wl = w.zone_bones("hair_long_L_02", BONES)
+    assert {"DEF-spine.005", "DEF-upper_arm.L", "DEF-forearm.L.001"} <= wl
+    assert "DEF-spine.006" not in wl
+
+
+def test_hair_part_never_gets_spine_or_thigh():
+    """有链也只留自己那条链 + 头骨；`_02` 与 `_01` 的链不许串。"""
+    wl = w.zone_bones("hair_long_L_01", BONES)
+    assert wl == {"DEF-hair_long_L_01_01", "DEF-hair_long_L_01_02", "DEF-spine.006"}
+
+
+def test_head_part_ignores_breast_dominant():
+    """头壳主导骨是 breast（实测 417.4 权重质量）时，白名单仍只出头骨，不含 breast/shoulder。"""
+    wl = w.zone_bones("head_01", BONES, dom_bone="DEF-breast.R")
+    assert wl == {"DEF-spine.004", "DEF-spine.005", "DEF-spine.006"}
+
+
+def test_long_cloth_uses_legs_not_shins():
+    """裙摆只跟骨盆/大腿。带 `shin` 会让长裙下半段被小腿拽着走：
+    芦花 `cloth_long_L_01` 抬腿 30° 实测 4.42× / 99 条边，去掉 shin 后 2.24× / 1 条。"""
+    wl = w.zone_bones("cloth_long_L_01", BONES, dom_bone="DEF-shin.R")
+    assert "DEF-thigh.R" in wl and "DEF-shin.R" not in wl
+    assert not any(("f_" in b or "hand" in b) for b in wl)
+
+
+def test_arm_dominant_side_overrides_part_name():
+    """手臂件名 L、主导骨 R（非 canonical 资产）：按主导骨走 R，且一条腿骨都不许有。"""
+    wl = w.zone_bones("arm_L_01", BONES, dom_bone="DEF-f_pinky.03.R")
+    assert "DEF-f_pinky.03.R" in wl and "DEF-hand.L" not in wl
+    assert not any(("thigh" in b or "shin" in b or "pelvis" in b) for b in wl)
+
+
+def test_koharu_aliases():
+    """旧资产命名别名（kimono/obi/sleeve_trim/hair_tail/shoe/skirt/face）：整模重建不许跳过。"""
+    assert w.zone_bones("kimono_01", BONES) & {"DEF-shoulder.L", "DEF-upper_arm.L"}
+    k3 = w.zone_bones("kimono_03", BONES)
+    assert "DEF-thigh.L" in k3 and "DEF-thigh.R" in k3 and "DEF-upper_arm.L" not in k3
+    obi = w.zone_bones("obi_bow_01", BONES)
+    assert obi <= {"DEF-spine.001", "DEF-spine.002", "DEF-pelvis.L", "DEF-pelvis.R"}
+    assert "DEF-spine.005" not in obi          # 42.75× 的元凶必须被剔掉
+    assert w.zone_bones("hair_tail_L", BONES) == {"DEF-spine.006"}
+    sh = w.zone_bones("shoe_L_01", BONES)
+    assert "DEF-foot.L" in sh and "DEF-foot.R" not in sh
+    assert w.zone_bones("skirt_01", BONES)  # 裙件两侧都给
+    assert "DEF-breast.L" not in w.zone_bones("face_01", BONES)
+
+
+def test_body_exact_name_gets_all_bones():
+    """整壳皮肤按精确名给全骨架；`body_01` 这类横跨中线件仍按主导骨定侧。"""
+    assert w.zone_bones("body", BONES) == set(BONES)
+    assert "DEF-breast.L" not in w.zone_bones("body_01", BONES, "DEF-breast.R")
+
+
+def test_unknown_name_with_dominant_still_none():
+    """认不出的件名不许靠主导骨猜——猜错比不动更贵。"""
+    assert w.zone_bones("blob_01", BONES, dom_bone="DEF-thigh.L") is None
+
+
+
+def test_midline_piece_gets_both_sides():
+    """横跨中线的件（胸口）左右两侧骨都合法，否则自己左半边全被算越区。"""
+    bones = ["DEF-breast.L", "DEF-breast.R", "DEF-pelvis.L", "DEF-pelvis.R",
+             "DEF-spine", "DEF-shoulder.L", "DEF-shoulder.R"]
+    left = w.zone_bones("body_01", bones, "DEF-breast.L")
+    right = w.zone_bones("body_01", bones, "DEF-breast.R")
+    assert "DEF-breast.L" not in right and "DEF-breast.R" not in left
+    assert ("DEF-breast.L" in left) and ("DEF-breast.R" in right)
+
+
+def test_cloth_top_accepts_neck_root():
+    """交领会吃到颈根 spine.005（实测 269 顶点越区）。"""
+    bones = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
+             "DEF-spine.005", "DEF-breast.L", "DEF-pelvis.L", "DEF-shoulder.L",
+             "DEF-upper_arm.L"]
+    wl = w.zone_bones("cloth_top_01", bones, "DEF-breast.L")
+    assert "DEF-spine.005" in wl
+
+
+def test_hand_part_not_skipped():
+    """芦花 72 件里 `hand_L_01/02`、`hand_R_01` 曾整件被跳过（表里没有 hand 前缀）——
+    跳过等于「原 heat 权重原样保留」，手贴腿那类串扰就会在那里活着。"""
+    wl = w.zone_bones("hand_L_01", BONES, dom_bone="DEF-thigh.L")
+    assert wl and "DEF-f_pinky.03.L" in wl
+    assert not any(("thigh" in b or "shin" in b) for b in wl)
+
+
+def test_leak_scope_is_limb_end_only():
+    """肢端骨才查越区；长裙挂 thigh、长发挂 spine.006 是合法远距，不许误报。"""
+    assert w.is_limb_end_bone("DEF-hand.L")
+    assert w.is_limb_end_bone("DEF-f_pinky.03.R")
+    assert w.is_limb_end_bone("DEF-shin.L")
+    for legit in ("DEF-thigh.L", "DEF-spine.006", "DEF-head", "DEF-shoulder.L",
+                  "DEF-hair_long_L_01_01"):
+        assert not w.is_limb_end_bone(legit), legit
+
+
+def _seg(z0, z1):
+    return (np.array([0.0, 0.0, z0]), np.array([0.0, 0.0, z1]))
+
+
+def test_reclaim_weights_keeps_nearest_bone_dominant():
+    """k 股回收：最近骨吃绝大部分，权重和为 1，不许整块瞬移成单骨。"""
+    seg = {"DEF-spine.006": _seg(-0.05, 0.10), "DEF-neck": _seg(0.10, 0.18),
+           "DEF-spine.004": _seg(-0.4, -0.2)}
+    out = w.reclaim_weights([0.0, 0.0, 0.02], list(seg), seg, k=2)
+    assert len(out) == 2
+    assert abs(sum(w for _, w in out) - 1.0) < 1e-9
+    assert out[0][0] == "DEF-spine.006" and out[0][1] > 0.85
+
+
+def test_reclaim_weights_respects_k_and_empty_targets():
+    seg = {"a": _seg(-1, 0), "b": _seg(0, 1), "c": _seg(1, 2)}
+    assert len(w.reclaim_weights([0, 0, 0.5], list(seg), seg, k=9)) == 3
+    assert w.reclaim_weights([0, 0, 0.5], [], seg, k=3) == []
+
+
+def test_vertex_islands_two_components():
+    """两团互不相连 → 两个 id；同一团内 id 一致。"""
+    edges = [(0, 1), (1, 2), (3, 4)]
+    ids = w.vertex_islands(5, edges)
+    assert ids[0] == ids[1] == ids[2]
+    assert ids[3] == ids[4]
+    assert ids[0] != ids[3]
+
+
+def test_island_signature_is_stable():
+    bb = [(153.2, 307.8), (-10.0, 12.0), (245.4, 387.9)]
+    assert w.island_signature(440, bb) == "i440-z245-388-x153-308"
+
+
+def test_mix_share_clamps_and_power():
+    assert w.mix_share(-1.0, 0.0, 10.0) == 0.0
+    assert w.mix_share(11.0, 0.0, 10.0) == 1.0
+    assert abs(w.mix_share(5.0, 0.0, 10.0) - 0.5) < 1e-12
+    assert abs(w.mix_share(5.0, 0.0, 10.0, power=2.0) - 0.25) < 1e-12
+
+
+def test_hair_verdict_thresholds():
+    """PASS 要同时满足 follow≥0.75 与 str_p99≤1.15；任一越线给对应判词。"""
+    assert w.hair_verdict(0.82, 1.05) == "PASS"
+    assert w.hair_verdict(0.52, 1.10) == "LAG"
+    assert w.hair_verdict(0.95, 2.27) == "DISTORT"
+    assert w.hair_verdict(0.80, 1.16) == "DISTORT"
+    assert w.hair_verdict(None, 1.0) == "NA"
+import testkit  # noqa: E402
+
+
+def main():
+    return testkit.sweep_or_raise(globals(), "weight_rebind")
+import unittest  # noqa: E402
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+
+
+class PlanPartTest(unittest.TestCase):
+    """L1 确定性权重：不依赖任何既有权重，空件也能算满。"""
+
+    def setUp(self):
+        import numpy as np
+        self.seg = {"DEF-thigh.L": (np.array([0.0, 0.0, 0.5]), np.array([0.0, 0.0, 0.3])),
+                    "DEF-shin.L": (np.array([0.0, 0.0, 0.3]), np.array([0.0, 0.0, 0.05]))}
+        self.wl = set(self.seg)
+
+    def test_sum_is_one_and_k_bounded(self):
+        import numpy as np
+        pts = np.array([[0.02, 0.0, 0.45], [0.0, 0.0, 0.28], [0.0, 0.0, 0.08]])
+        plan = w.plan_part(pts, self.wl, self.seg, k=2, power=4.0)
+        for lst in plan:
+            self.assertAlmostEqual(sum(w for _, w in lst), 1.0, places=9)
+            self.assertLessEqual(len(lst), 2)
+
+    def test_nearest_bone_dominates(self):
+        import numpy as np
+        pts = np.array([[0.0, 0.0, 0.46], [0.0, 0.0, 0.07]])
+        plan = w.plan_part(pts, self.wl, self.seg)
+        top0 = max(plan[0], key=lambda t: t[1])[0]
+        top1 = max(plan[1], key=lambda t: t[1])[0]
+        self.assertEqual(top0, "DEF-thigh.L")
+        self.assertEqual(top1, "DEF-shin.L")
+        self.assertGreater(plan[0][0][1] if plan[0][0][0] == "DEF-thigh.L" else dict(plan[0])["DEF-thigh.L"], 0.5)
+
+
+class StripArmBonesTest(unittest.TestCase):
+    def test_torso_drops_arm_chain(self):
+        wl = {"DEF-spine.002", "DEF-upper_arm.L", "DEF-shoulder.L", "DEF-pelvis.L"}
+        out = w.strip_arm_bones("cloth_top", wl)
+        self.assertEqual(out, {"DEF-spine.002", "DEF-pelvis.L"})
+
+    def test_arm_part_keeps_arm_chain(self):
+        wl = {"DEF-spine.002", "DEF-upper_arm.L", "DEF-forearm.L"}
+        self.assertEqual(w.strip_arm_bones("arm_L", wl), wl)
+        # 手件：留臂链、摘脊柱（手上被平均进来的脊柱权重会让腕口撕开）
+        self.assertEqual(w.strip_arm_bones("hand_R", wl),
+                         {"DEF-upper_arm.L", "DEF-forearm.L"})
+
+
+def test_arm_reach_threshold():
+    """上衣是否「真包住手臂」：xspan/H ≥ 0.40。card1/2 实测 0.29/0.28 不该放行。
+    整类放行的反证：card1 1.76→3.41、card2 1.82→3.45（ADR §二十.10）。"""
+    assert w.arm_reach(0.29, 1.0) is False
+    assert w.arm_reach(0.28, 1.0) is False
+    assert w.arm_reach(0.534, 1.015) is True
+    assert w.arm_reach(0.40, 1.0) is True
+    assert w.arm_reach(0.5, 0.0) is False
+
+
+if __name__ == "__main__":
+    raise SystemExit(emit_rc(main()))

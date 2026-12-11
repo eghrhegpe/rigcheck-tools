@@ -60,7 +60,10 @@ def scan_modules(here: Path = HERE) -> dict:
     解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
     """
     mods, errors = {}, []
-    for p in sorted(here.glob("*.py")):
+    # 2026-12-11：test_*.py 已整体搬进 tests/（根目录瘦 330 件），索引跟着扩一层，
+    # 否则 `--tests` 永远搜不到任何 test_*（实测 test_code_index 当场红）。
+    _files = sorted(here.glob("*.py")) + sorted((here / "tests").glob("test_*.py"))
+    for p in _files:
         stem = p.stem
         try:
             src = p.read_text(encoding="utf-8", errors="replace")

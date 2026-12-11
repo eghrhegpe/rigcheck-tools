@@ -1,0 +1,129 @@
+"""docslint --staged（D7-7b）的语义钉：只判本次 staged，存量不连坐。
+
+为什么值得单测：这道闸的失败模式不是「判错」，而是「拦错人」——
+把并行会话的存量红算到本次提交头上，人就会一律 SKIP_PRECOMMIT，闸等于没有。
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import docs_lint  # noqa: E402
+import precommit_paths  # noqa: E402
+
+HEAD_OK = """# 001-ok
+
+一句话：正常文档，头部齐全。
+服役：证据
+来源：本机测试
+状态：临时
+
+正文干净。
+"""
+
+BAD = """# 002-bad
+
+一句话：坏引用文档。
+服役：证据
+来源：本机测试
+状态：临时
+
+引用裸编号 `999`，证据指向 `_rigcheck/reports/nope.json`。
+"""
+
+
+def _git(cwd, *args, env=None):
+    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True,
+                   env=env or os.environ)
+
+
+class StagedOnly(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "docs" / "_archive").mkdir(parents=True)
+        (self.tmp / "docs" / "_archive" / "INDEX.md").write_text(
+            "| 文件 |\n| --- |\n| 001-ok.md |\n", encoding="utf-8")
+        (self.tmp / "docs" / "001-ok.md").write_text(HEAD_OK, encoding="utf-8")
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        _git(self.tmp, "init", "-q")
+        _git(self.tmp, "add", "-A")
+        _git(self.tmp, "commit", "-qm", "init", env=env)
+        self.env = env
+
+    def _staged(self):
+        return docs_lint.lint_staged(self.tmp, docs_lint._staged_md(self.tmp))
+
+    def test_unstaged_bad_file_is_not_judged(self):
+        """坏文件只在工作树、没 add —— 不属于本次提交，不进判。"""
+        (self.tmp / "docs" / "002-bad.md").write_text(BAD, encoding="utf-8")
+        pr, _ = self._staged()
+        self.assertEqual(docs_lint._staged_md(self.tmp), [])
+        self.assertEqual(pr, [])
+
+    def test_staged_bad_ref_blocks(self):
+        (self.tmp / "docs" / "002-bad.md").write_text(BAD, encoding="utf-8")
+        _git(self.tmp, "add", "docs/002-bad.md")
+        pr, _ = self._staged()
+        joined = "\n".join(pr)
+        self.assertIn("`999`", joined)
+        self.assertIn("nope.json", joined)
+
+    def test_new_doc_must_be_indexed(self):
+        (self.tmp / "docs" / "003-new.md").write_text(HEAD_OK.replace("001-ok", "003-new"),
+                                                      encoding="utf-8")
+        _git(self.tmp, "add", "docs/003-new.md")
+        pr, _ = self._staged()
+        self.assertTrue(any("未收录" in p and "003-new.md" in p for p in pr), pr)
+
+    def test_clean_new_doc_with_index_passes(self):
+        (self.tmp / "docs" / "003-new.md").write_text(HEAD_OK.replace("001-ok", "003-new"),
+                                                      encoding="utf-8")
+        (self.tmp / "docs" / "_archive" / "INDEX.md").write_text(
+            "| 文件 |\n| --- |\n| 001-ok.md |\n| 003-new.md |\n", encoding="utf-8")
+        _git(self.tmp, "add", "docs/003-new.md", "docs/_archive/INDEX.md")
+        pr, _ = self._staged()
+        self.assertEqual(pr, [])
+
+    def test_hook_gate_skips_non_docs(self):
+        self.assertEqual(precommit_paths.docs_lint_gate(str(self.tmp), ["_rigcheck/run.py"]),
+                         (False, ""))
+
+    def test_toollint_gate_skips_main_repo_form(self):
+        """主仓形态（仓根没有 toollint.py）必须自动跳过——别把「没装」读成「跑过绿了」。"""
+        self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["_rigcheck/run.py"]),
+                         (False, ""))
+
+    def test_toollint_gate_skips_non_root_py(self):
+        (self.tmp / "toollint.py").write_text("print('x')\n", encoding="utf-8")
+        self.assertEqual(precommit_paths.toollint_gate(str(self.tmp), ["sub/x.py"]), (False, ""))
+
+    def test_edit_old_doc_does_not_inherit_stock_dead_pointer(self):
+        """老文档里的存量死指针，不该拦「只改了别处一行」的提交。
+
+        实测原型（2026-12-09）：docs/016 里有一条存量死证据指针，table --write 后一提交
+        就被 7b 拦下——判据扫全文、不看本次新增行。修在改正文一行不该被那篇的旧账连坐。
+        """
+        (self.tmp / "docs" / "005-old.md").write_text(
+            HEAD_OK.replace("001-ok", "005-old")
+            + "\n证据见 `_rigcheck/reports/nope.json`（存量死指针）。\n", encoding="utf-8")
+        _git(self.tmp, "add", "-A")
+        _git(self.tmp, "commit", "-qm", "old with stock dead ptr", env=self.env)
+        with open(self.tmp / "docs" / "005-old.md", "a", encoding="utf-8") as f:
+            f.write("\n补一句与引用无关的正文。\n")
+        _git(self.tmp, "add", "docs/005-old.md")
+        pr, _ = self._staged()
+        self.assertEqual(pr, [], f"存量死指针把本次一行改动连坐了：{pr}")
+
+    def test_missing_headers_blocks(self):
+        (self.tmp / "docs" / "004-bare.md").write_text("# 004-bare\n\n没头没脑。\n", encoding="utf-8")
+        _git(self.tmp, "add", "docs/004-bare.md")
+        pr, _ = self._staged()
+        self.assertTrue(any("缺头部元数据" in p for p in pr), pr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
