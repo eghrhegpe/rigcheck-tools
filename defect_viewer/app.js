@@ -582,7 +582,7 @@ function renderDefLegend() {
   else if (eff === 'comp') html = `连通块：每块一色（焊 0.1mm，≠UV 岛）<br>`;
   else html = `${sw(FLAG_COLOR[0], '未标记')} ${sw(SUS_COLOR, '可疑件')}<br>判据来自 part_peek，本页只画不改。<br>`;
   if (eff !== dmode)
-    html += `<span style="color:#ffb347">⚠ 选了 ${D_MODE_LABEL[dmode]} 但本读数无该逐顶点数据，已回落热力</span><br>`;
+    html += `<span class="warn-tx">⚠ 选了 ${D_MODE_LABEL[dmode]} 但本读数无该逐顶点数据，已回落热力</span><br>`;
   const over = [];
   if ($('tDef').checked) over.push(`<span style="color:${SEV_HEX[3]}">━</span> 形变超线（按热力分档）`);
   if ($('tSeam').checked) over.push(`<span style="color:#ff5d5d">━</span> 同壳接缝（实线）　<span style="color:#ffa63f">•</span> 跨${partTerm('component')}接缝（点）`);
@@ -753,7 +753,7 @@ async function renderVariantGuide(idx = _vPicked) {
     const sevLine = sev ? `<br>分级：<b style="color:${SEV_COLOR[tagTxt === '结构破损' ? 'STRUCT' : sev] || '#ccc'}">${sev}${tagTxt ? '·' + tagTxt : ''}</b> ${esc(pick.severity_reason || '')}` : '';
     el.innerHTML = `<span class="part-hit">${partTerm('component')}#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
       旧比例判据：${esc(s)}${sevLine}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
-      ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
+      ${sp >= 3 ? `<br><span class="warn-tx">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
     el.querySelector('#vGoPartsPart').onclick = () => gotoPartExpected(idx);
     return;
   }
@@ -782,7 +782,7 @@ async function renderVariantGuide(idx = _vPicked) {
       + `点连通块看该件判据；整件分级看「分级总览」。`,
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
     comp: `焊后${partTerm('component')} ${parts.length} 个（0.1mm 焊，≠${partTerm('semantic')}）。数量明显多于${partTerm('semantic')}数 = 拓扑碎块/未焊，不是真的拆成了这么多件。`,
-    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b style="color:#ffb347">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
+    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b class="warn-tx">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
     flags: `判据分布：${kindText}。碎/开壳 → 先目检是否缺件，确认缺件才回生成端；负体积 → 翻法线；非流形 → 修边。`,
     band: `跨 ≥3 身高带的长壳 ${longBand} 个${partTerm('component')}需 heat + 吸附，不能整个权重 1.0（119 §四）。`,
   };
@@ -1395,7 +1395,7 @@ async function renderPart() {
       return p && m.verts === p.verts;
     }).length;
     const alignedNote = nAligned
-      ? `<span style="color:#7bd88f">${nAligned}/${mpParts.length} 个${partTerm('semantic')}顶点数对齐（可跨表对读）</span>`
+      ? `<span class="ok-tx">${nAligned}/${mpParts.length} 个${partTerm('semantic')}顶点数对齐（可跨表对读）</span>`
       : `<span style="color:var(--dim)">两侧口径/件数不一致（part_peek ${full.parts?.length ?? '?'} 个${partTerm('component')} vs multipart ${mpParts.length} 个${partTerm('semantic')}）——本表按 S4b 节点序独立展示，不与左表逐行对读</span>`;
     const mpRows = mpParts.map((m, i) => {
       const r = multipartRow(full.parts, mpParts, i);
@@ -1443,7 +1443,7 @@ async function renderPart() {
           ${partTerm('component')}边界对齐单骨影响域（解剖边界拆件/硬质附件）→ 整块权重 1.0；<br>
           跨关节长壳（裙摆/大袖/躯干）与 Tripo 自由拆件 → heat + 零权重吸附；<br>
           跨多骨域的长壳整块绑死必撕裂。
-          ${nSpan ? `<div style="color:#ffb347; margin-top:5px">⚠ ${nSpan} 个${partTerm('component')}跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整块绑死。</div>` : ''}
+          ${nSpan ? `<div class="warn-tx" style="margin-top:5px">⚠ ${nSpan} 个${partTerm('component')}跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整块绑死。</div>` : ''}
           ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 个${partTerm('component')}边界边/顶点 ≥5% → 开放面（裙片/发片/丝带多属正常）；「拓扑」列已按 b/χ 归类，只有「多开口」且洞占比高才按碎裂/开壳处理（docs/712）。</div>` : ''}
           <div style="margin-top:4px">「拓扑」列右上角 ↑N = 非流形顶点（蝴蝶结，两片面只在一个点相接）；这是焊接后口径，接缝处会天然出现，**只作信息位不进可疑${partTerm('component')}**——χ 比 2 多出的量多半就是它（docs/712 §落地二）。</div>
         </div>
@@ -1761,7 +1761,7 @@ if (apiOK) {
     const card = m => {
       const c = sourceCard(m, { gate, curAssetDir: curAsset?.dir, sevCss, esc, when, fmt });
       return `<div class="irep" style="cursor:pointer" data-f="${esc(m.file)}" data-testid="vw-source-card" data-bad="${c.bad}" data-kind="${c.kind}">
-        <div class="ih">${c.kindTag}${esc(m.name)}${c.isMine ? ' <span style="color:#7bd88f">·本资产</span>' : ''}</div>
+        <div class="ih">${c.kindTag}${esc(m.name)}${c.isMine ? ' <span class="ok-tx">·本资产</span>' : ''}</div>
         <span style="color:var(--dim)">${c.metaHtml}</span><br>${c.whoHtml}</div>`;
     };
     $('srcGrid').innerHTML = metas.length ? metas.map(card).join('')
@@ -1947,14 +1947,14 @@ if (apiOK) {
           ${m.broken ? '<span class="warn">⚠ 读不出</span>'
             : m.flags?.length ? `<span class="warn">⚠${m.flags.length}</span>`
             : m.risk_source === 'fallback' ? '<span class="warn">⚠ 兜底</span>'
-            : '<span style="color:#7bd88f">✓</span>'}</div>
+            : '<span class="ok-tx">✓</span>'}</div>
         ${m.broken ? `<div style="color:#ff8c42">⚠ 报告读不出：${esc(m.broken)}——不是「没风险」</div>` : ''}
         ${(m.flags || []).map(w => `<span class="warn">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
         ${(m.neutral || []).map(w => `<span style="color:var(--dim)">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
         ${!m.broken && !m.flags?.length && !m.neutral?.length
           ? (m.risk_source === 'fallback'
               ? '<span class="warn">⚠ 风险行按 ⚠ 前缀近似（intake_watch 不可用），可能少报——别当「无风险」</span>'
-              : '<span style="color:#7bd88f">无风险</span>')
+              : '<span class="ok-tx">无风险</span>')
           : ''}
       </div>`).join('')}`).join('');
     $('intakeGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
@@ -2090,10 +2090,10 @@ if (apiOK) {
           .map(x => `<i style="height:${Math.max(8, Math.round(x.max_mm / (a.gate_mm || gate) * 10))}px" title="最坏帧 ${esc(x.worst_frame)} · ${x.max_mm}mm · ${x.frames_sampled ?? x.frames}采样帧${x.edges_over_gate != null ? ` · 跨帧超线边 ${x.edges_over_gate}` : ''}"></i>`).join('')}
         </div><div class="spark-l">动作超标概览（柱高=max_mm/gate，本件 gate ${a.gate_mm ?? '—'}mm）· 最坏 <b>${(() => { const vs = Object.values(anim).map(x => x.max_mm).filter(v => typeof v === 'number'); return vs.length ? Math.max(...vs).toFixed(1) + 'mm' : '—'; })()}</b></div>` : '';
       const vers = (a.versions || []).map(x =>
-        `<div>S${x.stage} ${esc(x.name)}${x.referenced ? ' <span style="color:#7bd88f">在链</span>' : ''}</div>`).join('');
+        `<div>S${x.stage} ${esc(x.name)}${x.referenced ? ' <span class="ok-tx">在链</span>' : ''}</div>`).join('');
       const det = (a.known_limits?.length || a.reasons?.length || vers) ? `<details>
         <summary>体检详情（known_limits / 超标原因 / 版本链）</summary>
-        ${(a.reasons||[]).map(r => `<div class="lim" style="color:#ffb347">${esc(r)}</div>`).join('')}
+        ${(a.reasons||[]).map(r => `<div class="lim warn-tx">${esc(r)}</div>`).join('')}
         ${(a.known_limits||[]).map(l => `<div class="lim">${esc(l)}</div>`).join('')}
         ${vers ? `<div style="color:var(--dim); margin-top:4px">版本链</div>${vers}` : ''}
       </details>` : '';

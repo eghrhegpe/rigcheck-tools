@@ -44,7 +44,7 @@ export function multipartSummaryHtml(mp) {
   const l0txt = l0.ok ? `L0 OK（警告 ${l0.n_warnings ?? 0}）` : `L0 ERROR ${l0.n_errors ?? 0}`;
   return `${partTerm('semantic')} <b>${s.n_parts ?? '—'}</b> · draw call <b>${s.n_drawcalls ?? '—'}</b> · 岛 <b>${s.n_islands ?? '—'}</b>
     · 显存 <b>${s.vram_mb ?? '—'} MB</b> · <span style="color:${l0.ok ? '#7bd88f' : '#ff6b6b'}">${l0txt}</span>
-    ${codes || '<span class="mp-code" style="color:#7bd88f">PASS</span>'}
+    ${codes || '<span class="mp-code ok-tx">PASS</span>'}
     <div style="color:var(--dim);font-size:10px;margin-top:2px">
     rev ${mp?.rev ?? '—'} · 源 ${mp?.file ?? '—'}（multipart_audit 直读 ${mp?.format === 'obj' ? 'OBJ/MTL' : 'GLB'}，未转格式）</div>`;
 }

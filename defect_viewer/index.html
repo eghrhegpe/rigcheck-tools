@@ -89,7 +89,7 @@ window.addEventListener("error", function (ev) {
               <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40" aria-label="目录名（系列-角色）">
               <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20" aria-label="系列"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20" aria-label="首套服装"></div>
               <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40" aria-label="目标精度"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40" aria-label="导出格式"></div>
-              <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin:2px 0 8px;">
+              <label style="font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;margin:2px 0 8px;">
                 <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
               <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200" aria-label="备注">
               <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
@@ -116,7 +116,7 @@ window.addEventListener("error", function (ev) {
               <button id="vCompareBtn" data-testid="vw-variant-compare" class="vmode" style="width:100%;margin:7px 0"
                       title="现跑单版白模三视角与参考图 views 并排（对照闸）；多版横评在下方 .work 拼图">🖼 单版实渲对照</button>
               <div id="vCompareBox" data-testid="vw-variant-compare-box" hidden
-                   style="border:1px solid #444;border-radius:8px;padding:8px;margin-bottom:8px;max-height:46vh;overflow:auto;flex:none">
+                   style="border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px;margin-bottom:8px;max-height:46vh;overflow:auto;flex:none">
                 <div id="vCompareBody" style="display:flex;flex-direction:column;gap:8px"></div>
               </div>
               <details class="layer-section" id="vGridSection" data-testid="vw-variant-grid-wrap" style="margin-top:6px">

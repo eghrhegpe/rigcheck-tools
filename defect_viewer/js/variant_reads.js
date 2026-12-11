@@ -116,7 +116,7 @@ export function createVariantReads(ctx) {
          <td>${m.a ?? '—'}</td><td>${m.b ?? '—'}</td>
          <td style="color:${m.worse && !staleSet.has(m.key) ? '#ff8c42' : 'var(--dim)'}">${m.delta > 0 ? '+' : ''}${m.delta ?? ''}</td></tr>`).join('');
       return `<details><summary style="cursor:pointer;font-size:11px;color:var(--muted)">${esc(stemOf(d.a))} ↔ ${esc(stemOf(d.b))}
-          ${dd.same_topology ? '<span class="bg" style="color:#7bd88f">同拓扑</span>' : ''}
+          ${dd.same_topology ? '<span class="bg ok-tx">同拓扑</span>' : ''}
           ${dd.axes_swapped ? '<span class="bg warn">⚠ 轴互换嫌疑</span>' : ''}</summary>
         <table class="pt"><tr><th scope="col">指标</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Δ(B−A)</th></tr>${trs}</table>
         <div style="color:var(--dim);font-size:10px">${dd.mode === 'variant' ? '变体对照只列差异，不判恶化。' : 'Δ 仅呈现；判优看 docs/119 §五。'}</div></details>`;
@@ -227,12 +227,12 @@ export function createVariantReads(ctx) {
           .filter(k => counts[k]).map(k => `${k} ${counts[k]}`).join(' · ');
         const regenLabel = PART_ACTION_LABELS[0];   // 处置序第一位 = 回生成端（rank 最高），别在此写死标签
         const regen = counts[regenLabel] || 0;
-        items.push(`<div style="margin-bottom:6px"><b style="color:#ffb347">${esc(p.name)}</b>
+        items.push(`<div style="margin-bottom:6px"><b class="warn-tx">${esc(p.name)}</b>
           可疑 ${sus.length}/${p.full.parts.length} 件：${countText}<br>
           ${regen ? `<b>「${esc(regenLabel)}」判据命中 ${regen} 件</b>——判据候选，不等于必须重生成；先看 3D/渲染是否真缺件。`
                   : `<b>没有命中${esc(regenLabel)}的件</b>（负体积/非流形本地修，薄壳属正常）。`}</div>`);
       } else {
-        items.push(`<div style="margin-bottom:6px"><b style="color:#7bd88f">${esc(p.name)}</b>：无可疑件（拓扑健康）。
+        items.push(`<div style="margin-bottom:6px"><b class="ok-tx">${esc(p.name)}</b>：无可疑件（拓扑健康）。
           下一步按形态分流：单网格零 UV 走 S4a 网页展 UV（Save 后导出），拆分件走 S4b→S5a 贴图（119/s3.5-uv）。</div>`);
       }
     }
@@ -283,7 +283,7 @@ export function createVariantReads(ctx) {
           else matched.push([x, null]);
         }
         const drows = matched.map(([x, y], i) => {
-          if (!y) return `<tr><td>#${i}</td><td>${x.verts.toLocaleString()}</td><td>—</td><td colspan="2" style="color:#ffb347">B 侧无对齐件（疑似缺件/改造）</td></tr>`;
+          if (!y) return `<tr><td>#${i}</td><td>${x.verts.toLocaleString()}</td><td>—</td><td colspan="2" class="warn-tx">B 侧无对齐件（疑似缺件/改造）</td></tr>`;
           const dh = +(y.hole_ratio - x.hole_ratio).toFixed(2);
           const bad = dh > 0.1;
           return `<tr><td>#${i}</td><td>${x.verts.toLocaleString()}</td><td>${y.verts.toLocaleString()}</td>
@@ -293,7 +293,7 @@ export function createVariantReads(ctx) {
         const unB = pb.parts.length - usedB.size;
         items.push(`<details style="margin-top:4px"><summary style="cursor:pointer; font-size:12px">件级Δ（A→B 质心对齐，hole_ratio 增量）</summary>
           <table class="pt" style="margin-top:4px"><tr><th scope="col">件</th><th scope="col">A顶点</th><th scope="col">B顶点</th><th scope="col">Δ碎裂</th><th scope="col">标记</th></tr>${drows}</table>
-          ${unB ? `<div style="color:#ffb347; font-size:11px">B 多出 ${unB} 件未对齐（新增件）</div>` : ''}
+          ${unB ? `<div class="warn-tx" style="font-size:11px">B 多出 ${unB} 件未对齐（新增件）</div>` : ''}
           <div style="color:var(--dim); font-size:10px; margin-top:2px">逐顶点位移不做：各版顶点序不对齐，比了是噪声（docs/152）。</div></details>`);
       }
     }
