@@ -27,9 +27,11 @@ MAP = {
     "leftShoulder": "DEF-clavicle.L", "leftUpperArm": "DEF-upper_arm.L",
     "leftLowerArm": "DEF-forearm.L", "leftHand": "DEF-hand.L",
     "leftUpperLeg": "DEF-thigh.L", "leftLowerLeg": "DEF-shin.L", "leftFoot": "DEF-foot.L",
+    "leftToes": "DEF-toe.L",
     "rightShoulder": "DEF-clavicle.R", "rightUpperArm": "DEF-upper_arm.R",
     "rightLowerArm": "DEF-forearm.R", "rightHand": "DEF-hand.R",
     "rightUpperLeg": "DEF-thigh.R", "rightLowerLeg": "DEF-shin.R", "rightFoot": "DEF-foot.R",
+    "rightToes": "DEF-toe.R",
 }
 REQUIRED = ["hips", "spine", "chest", "neck", "head",
             "leftUpperLeg", "leftLowerLeg", "leftFoot",
@@ -57,9 +59,12 @@ for i, n in enumerate(js.get("nodes", [])):
 
 human = {}
 missing = []
+OPTIONAL = {"leftToes", "rightToes"}
 for hb, bone in MAP.items():
     if bone in names:
         human[hb] = {"node": names[bone]}
+    elif hb in OPTIONAL:
+        continue
     else:
         missing.append(bone)
 if missing:
