@@ -45,8 +45,10 @@ ARGS = re.compile(r"add_argument\(\s*[\"']--([a-z0-9-]+)")
 
 # 共享层：core 之外还有这几个"人人可用、谁改都影响别人"的模块（批17 已把它们纳入快照）。
 # 判"接没接共享层"必须把它们算上，否则 hair_arc/riglib 的使用者会被误判成裸脚本。
+# body_metrics 于批20 变成 core.proportions 的薄包装后补进来：它的 import 方
+# （anthropometry / ref_proportions / ruler_compare）实际已经在用共享层的数学了。
 SHARED_MODS = {"core", "riglib", "rigcheck_util", "hair_arc", "shell_key", "registry",
-               "slots", "paths", "assetrules", "verdict"}
+               "slots", "paths", "assetrules", "verdict", "body_metrics"}
 
 
 def atoms_of(path):
