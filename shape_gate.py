@@ -45,10 +45,7 @@ for sfx in (".L", ".R"):
 
 
 def clear():
-    for pb in rig.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = Quaternion((1, 0, 0, 0))
-    bpy.context.view_layer.update()
+    riglib.clear_rotation(rig)
 
 
 def swing(deg):

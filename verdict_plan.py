@@ -18,6 +18,7 @@
     stdout 里没有现成 `RESULT ` 行
 """
 from __future__ import annotations
+from core import cli
 
 import argparse
 import ast
@@ -40,16 +41,7 @@ ENV = dict(os.environ, PYTHONHASHSEED="0", TZ="UTC", LC_ALL="C.UTF-8", LANG="C.U
 
 
 def exit_calls(tree):
-    out = []
-    for n in ast.walk(tree):
-        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                and n.func.attr == "exit" and isinstance(n.func.value, ast.Name)
-                and n.func.value.id == "sys"):
-            out.append(n)
-        elif (isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)
-              and getattr(n.exc.func, "id", "") == "SystemExit"):
-            out.append(n)
-    return out
+    return cli.exit_calls(tree)
 
 
 def write_risk(src, tree):

@@ -23,6 +23,7 @@
     运行后必跑: probe_verdict_batch2.py / verdict_plan.py --apply
 """
 from __future__ import annotations
+from core import cli
 
 import argparse
 import ast
@@ -38,17 +39,7 @@ IMPORT = "from core.verdict import emit_rc  # noqa: E402  （判决出口：core
 
 
 def exit_calls(tree):
-    """两种出口都认：`sys.exit(X)` 与 `raise SystemExit(X)`。"""
-    out = []
-    for n in ast.walk(tree):
-        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                and n.func.attr == "exit" and isinstance(n.func.value, ast.Name)
-                and n.func.value.id == "sys"):
-            out.append(n)
-        elif (isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)
-              and getattr(n.exc.func, "id", "") == "SystemExit"):
-            out.append(n)
-    return out
+    return cli.exit_calls(tree)
 
 
 def _messagey(node):

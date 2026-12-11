@@ -4,6 +4,7 @@
 用法: blender -b --python tex_render_blender.py -- <obj> <outdir> [--head]
 注意：Blender 的 OBJ 导入把 Y-up 转成 Z-up，所以本脚本在 **Blender 空间** 里判断高度轴。
 """
+import riglib
 import sys, os, math
 import bpy
 import mathutils
@@ -59,10 +60,7 @@ sc.cycles.samples = 16
 sc.view_settings.view_transform = 'Standard'
 
 def shoot(path):
-    bpy.context.view_layer.update()
-    sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-    print("→", path)
+    riglib.render_still(sc, path)
 
 shoot(os.path.join(outdir, "blender_front.png"))
 

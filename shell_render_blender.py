@@ -4,6 +4,7 @@
 用法: blender -b --python shell_render_blender.py -- <obj> <outdir>
 输出: <outdir>/shells_front.png（前后两视）、<outdir>/shells.json（逐壳 lo/hi/面积，便于与本地编号对齐）
 """
+import riglib
 import sys, os, json, math
 import bpy
 import bmesh
@@ -104,8 +105,7 @@ sc.render.engine = 'BLENDER_EEVEE'
 sc.view_settings.view_transform = 'Standard'
 
 def shoot(path):
-    bpy.context.view_layer.update(); sc.render.filepath = path
-    bpy.ops.render.render(write_still=True); print("→", path)
+    riglib.render_still(sc, path)
 
 shoot(os.path.join(outdir, "shells_front.png"))
 cam.location = (mx[fwd]+3.0, (mn[1]+mx[1])/2, mx[up]-0.10*H)

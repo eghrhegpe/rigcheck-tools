@@ -5,6 +5,7 @@
 对每个锁骨角 θ（0/10/20/30°），用一维搜索找上臂角 ua*，使**手尖高度与 θ=0,ua=60 相同**，
 再在同手高条件下比较：中袖刚体残差、袖根-躯干缝宽、躯干位移、最大边拉伸。
 """
+import riglib
 import bpy, sys, os, json, math
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -68,10 +69,7 @@ def gap(cur):
 
 
 def clear():
-    for pb in rig.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = Quaternion((1, 0, 0, 0))
-    bpy.context.view_layer.update()
+    riglib.clear_rotation(rig)
 
 
 def rot_world(name, deg, axis_idx):

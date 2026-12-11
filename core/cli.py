@@ -66,3 +66,21 @@ def opt_in(argv, eq=False):
     def _opt(name, default=None, cast=None):
         return opt(argv, name, default, cast=cast, eq=eq)
     return _opt
+
+
+def exit_calls(tree):
+    """AST 里所有「进程出口」节点：`sys.exit(...)` 与 `raise SystemExit(...)`。
+
+    静态检查用（判定某脚本会不会自己退出），不执行代码。
+    """
+    import ast as _ast
+    out = []
+    for n in _ast.walk(tree):
+        if (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Attribute)
+                and n.func.attr == "exit" and isinstance(n.func.value, _ast.Name)
+                and n.func.value.id == "sys"):
+            out.append(n)
+        elif (isinstance(n, _ast.Raise) and isinstance(n.exc, _ast.Call)
+              and getattr(n.exc.func, "id", "") == "SystemExit"):
+            out.append(n)
+    return out

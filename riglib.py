@@ -1044,3 +1044,25 @@ def blender_bin():
     """Blender 可执行文件路径（唯一来源 blender_path.find，不在 PATH 里）。"""
     import blender_path
     return blender_path.find()
+
+
+def clear_rotation(rig):
+    """只把旋转归零（四元数单位），**不动** location / scale。
+
+    与 `reset_anim_channels` 区别于后者连位移缩放一起清：这两类脚本要靠残留位移
+    保留摆位，清多了读数会变。
+    """
+    import bpy as _b
+    for pb in rig.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1, 0, 0, 0)
+    _b.context.view_layer.update()
+
+
+def render_still(scene, path):
+    """刷一次视图 → 设 filepath → 渲染并落盘 → 打一行 `→ path`。"""
+    import bpy as _b
+    _b.context.view_layer.update()
+    scene.render.filepath = path
+    _b.ops.render.render(write_still=True)
+    print("→", path)
