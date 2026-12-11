@@ -871,7 +871,7 @@ def cmd_rebuild_lian(a) -> int:
             print((r.stdout + r.stderr)[-1200:])
         return r.returncode
 
-    skirt = [blender, "-b", base_local, "--factory-startup", "-P", os.path.join(here, "skirt_rig.py"),
+    skirt = [blender, "-b", "--python-exit-code", "1", base_local, "--factory-startup", "-P", os.path.join(here, "skirt_rig.py"),
              "--", "--out", os.path.join(work, "chain.blend"),
              "--part", "tripo_part_7,tripo_part_4@0.535",
              "--ring-part", "tripo_part_7", "--ring-pct", "10",
@@ -882,7 +882,7 @@ def cmd_rebuild_lian(a) -> int:
         return 1
     t_build = time.time()
 
-    spring = [blender, "-b", "--factory-startup", "-P", os.path.join(here, "hair_spring.py"),
+    spring = [blender, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.join(here, "hair_spring.py"),
               "--", os.path.join(work, "chain.blend"), os.path.join(work, "LIN_rigged.vrm")]
     env = {"COL_R": "0.050,0.075,0.070",        # 漏了就是发静止 124mm 炸毛（ADR 二十.217）
            "SKIRT_COL": "0" if not a.skirt_collider else "1",

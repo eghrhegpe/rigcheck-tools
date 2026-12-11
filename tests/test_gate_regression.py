@@ -7,6 +7,8 @@ import glob, json, os, re, subprocess, sys, argparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+# tests/ 直跑时 sys.path[0] 是 tests/，够不到 _rigcheck/ 的 blender_path（IMPORT_FAIL 实测）
+sys.path.insert(0, os.path.dirname(HERE))
 
 
 class _Skip(Exception):

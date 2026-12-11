@@ -30,7 +30,8 @@ bpy.ops.import_scene.gltf(filepath=glb)
 
 arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
 if arm is None:
-    raise SystemExit("no armature")
+    print("no armature", file=sys.stderr)
+    raise SystemExit(2)
 
 # ---- 身体中线：用 pelvis / spine 的 head x 作为中线参考 ----
 mid = None

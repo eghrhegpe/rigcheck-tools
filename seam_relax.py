@@ -79,7 +79,7 @@ def _run(args, timeout=900):
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 def _blender(script, *args):
-    return _run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / script), "--", *args])
+    return _run([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(HERE / script), "--", *args])
 
 def probe(blend: str, out_json: str, base: float):
     rc, txt = _blender("ik_mode_probe.py", blend, out_json, "--mm", str(base))

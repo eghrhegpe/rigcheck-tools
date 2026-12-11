@@ -2,7 +2,7 @@
 """toollint 宿主分叉判据的双模例外（2026-12-11）。
 
 口径：`runner="py"` 说的是**外层进程**不开 Blender。一个脚本自己
-`subprocess.run([BLENDER, "-b", "-P", __file__, "--", "--facts"])` 把同一文件交给 Blender
+`subprocess.run([BLENDER, "-b", "--python-exit-code", "1", "-P", __file__, "--", "--facts"])` 把同一文件交给 Blender
 跑内部模式，`import bpy` 只在那台里执行——这是合法双模，不是声明分叉。
 
 反过来必须守住：**缺这处 spawn 就得照样报**，所以例外判据是结构的（AST 里同时有

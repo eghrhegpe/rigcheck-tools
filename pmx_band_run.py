@@ -47,6 +47,7 @@ def run_blender(script, extra, timeout):
     # mmd_tools 在 -b 后台不会自动启用（blender 5.2 扩展），显式 enable；
     # 仍不加 --factory-startup（会把扩展整个卸掉，docs/001 实测坑）
     cmd = [BLENDER, "-b",
+    "--python-exit-code", "1",
            "--python-expr",
            "import addon_utils; addon_utils.enable('bl_ext.user_default.mmd_tools')",
            "--python", str(HERE / script), "--"] + extra
@@ -137,7 +138,7 @@ def run_ours():
         print(f"[ours] {a['dir']}", flush=True)
         t0 = time.time()
         try:
-            cmd = [BLENDER, "-b", "--factory-startup", "--python", str(HERE / "glb_probe.py"),
+            cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "--python", str(HERE / "glb_probe.py"),
                    "--", "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45"]
             subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_PROBE,
                            encoding="utf-8", errors="replace")

@@ -63,8 +63,14 @@ def t_ok():
     print("PASS t_ok")
 
 
-if __name__ == "__main__":
+def main():
     for f in (t_sort_by_head_tail, t_missing_seg_ignored, t_full_chain_z_order,
               t_coverage_and_broken, t_unbalanced, t_ok):
         f()
     print("ALL 6 PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    # 显式失败码：断言炸了要走自己的退出路径，别只指望 traceback 的 1（toollint/test-exit）
+    raise SystemExit(main())

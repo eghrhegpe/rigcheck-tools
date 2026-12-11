@@ -4,6 +4,7 @@
 样本全部现搓到临时目录，不走绑定区（那批正在被清空）。
 """
 import os
+import sys
 import tempfile
 
 import salvage_triage as T
@@ -56,4 +57,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from rigcheck_util import ensure_utf8_stdio
+
+    ensure_utf8_stdio()      # 直跑打印 ✓⚠→，不兜底会撞 cp936（docs/143 修复 #6）
+    raise SystemExit(main())

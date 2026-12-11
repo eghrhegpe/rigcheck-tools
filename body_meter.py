@@ -43,7 +43,8 @@ def load_set(kind, path, only=None):
         bpy.ops.wm.obj_import(filepath=path)
         objs = [o for o in bpy.data.objects if o.type == "MESH"]
     else:
-        raise SystemExit(f"未知 kind {kind}")
+        print(f"未知 kind {kind}", file=sys.stderr)
+        raise SystemExit(2)
 
     V, parts, weights = [], [], {}
     for o in objs:
@@ -181,7 +182,8 @@ def main():
     for spec in a.set:
         tag, kind, path, only = parse_set(spec)
         if not os.path.exists(path):
-            raise SystemExit(f"{tag}: 文件不存在 {path}")
+            print(f"{tag}: 文件不存在 {path}", file=sys.stderr)
+            raise SystemExit(2)
         V, parts, weights, skipped = load_set(kind, path, only)
         k, label, h_raw = C.detect_scale(V)
         V = V * k                       # 一律换成米再比
@@ -213,7 +215,8 @@ def main():
     cmps = []
     for ta, tb in pairs:
         if ta not in sets or tb not in sets:
-            raise SystemExit(f"--cmp 引用了没加载的套：{ta}:{tb}")
+            print(f"--cmp 引用了没加载的套：{ta}:{tb}", file=sys.stderr)
+            raise SystemExit(2)
         rows, div, summ = C.compare_profiles(sets[ta]["profile"], sets[tb]["profile"], C.DEV_MM)
         v = C.verdict(sets[ta]["scale"], sets[tb]["scale"], summ)
         cmps.append({"a": ta, "b": tb, "rows": rows, "diverged": div, "summary": summ, "verdict": v,

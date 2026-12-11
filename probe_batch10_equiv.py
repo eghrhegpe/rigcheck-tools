@@ -114,7 +114,7 @@ def probe_e2e(rig_path):
         try:
             for tag, script in (("old", old), ("new", os.path.join(ROOT, f"{name}.py"))):
                 dst = os.path.join(tmp, f"{name}_{tag}.glb")
-                p = subprocess.run([blender, "-b", "--factory-startup",
+                p = subprocess.run([blender, "-b", "--python-exit-code", "1", "--factory-startup",
                                     "-P", os.path.join(tmp, "pathfix.py"), "-P", script,
                                     "--", rig_path, dst], capture_output=True, text=True)
                 with open(dst, "rb") as fh:

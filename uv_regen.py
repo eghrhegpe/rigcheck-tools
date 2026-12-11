@@ -250,7 +250,7 @@ def blender_script(script, args, blender):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(script)
     try:
-        proc = subprocess.run([blender, "-b", "--python", path, "--", *args],
+        proc = subprocess.run([blender, "-b", "--python-exit-code", "1", "--python", path, "--", *args],
                               capture_output=True, text=True)
     finally:
         os.unlink(path)

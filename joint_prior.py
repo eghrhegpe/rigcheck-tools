@@ -65,4 +65,7 @@ def place(anchor_mm, total_mm, seg_fracs=(HUMAN["up"], HUMAN["fore"])):
 
 
 if __name__ == "__main__":
-    raise SystemExit("joint_prior 是库：import audit / place；用法见 test_joint_prior.py")
+    import sys
+
+    print("joint_prior 是库：import audit / place；用法见 test_joint_prior.py", file=sys.stderr)
+    raise SystemExit(2)

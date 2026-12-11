@@ -69,7 +69,7 @@ def main(argv):
         return 2
 
     out = tempfile.mkdtemp(prefix="postbuild_")
-    cmd = [BLENDER, "-b", a.blend, "-P", CANON, "--", "--spring", "--out", out]
+    cmd = [BLENDER, "-b", "--python-exit-code", "1", a.blend, "-P", CANON, "--", "--spring", "--out", out]
     if a.golden:
         cmd += ["--golden", a.golden]
     if a.only:

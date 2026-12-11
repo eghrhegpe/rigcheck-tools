@@ -46,7 +46,7 @@ SPARSE_L0_MM = 25.0      # 边长中位超过这个 → 低密度区，mm 口径
 
 
 def sh(script, *args, timeout=280):
-    cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / script), "--", *map(str, args)]
+    cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(HERE / script), "--", *map(str, args)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     return p.stdout + p.stderr
 

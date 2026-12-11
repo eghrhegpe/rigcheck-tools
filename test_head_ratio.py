@@ -55,10 +55,15 @@ def case_parts():
     return r, r2
 
 
-if __name__ == "__main__":
+def main():
     n = 0
     for fn in (case_clean, case_taper_only, case_flat, case_parts):
         out = fn()
         print("PASS", fn.__name__, out if isinstance(out, dict) else "")
         n += 1
     print("PASS 共 %d 桩" % n)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

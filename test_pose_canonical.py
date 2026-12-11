@@ -26,7 +26,7 @@ BLENDS = [
 
 
 def run(blend, only, out):
-    cmd = [BLENDER, "-b", blend, "-P", os.path.join(HERE, "pose_canonical.py"),
+    cmd = [BLENDER, "-b", "--python-exit-code", "1", blend, "-P", os.path.join(HERE, "pose_canonical.py"),
            "--", "--only", only, "--out", out]
     r = subprocess.run(cmd, capture_output=True, text=True)
     path = os.path.join(out, "pose_canonical.json")

@@ -308,4 +308,7 @@ def ab(wt, files, timeout):
 
 
 if __name__ == "__main__":
+    from rigcheck_util import ensure_utf8_stdio
+
+    ensure_utf8_stdio()      # 直跑打印 ✓⚠→，不兜底会撞 cp936（docs/143 修复 #6）
     raise SystemExit(main())

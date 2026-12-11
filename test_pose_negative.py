@@ -71,7 +71,7 @@ class TestNegative(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "wa.py")
             open(p, "w", encoding="utf-8").write(WRONG_AXIS)
-            r = sh([BLENDER, "-b", GOOD, "-P", p])
+            r = sh([BLENDER, "-b", "--python-exit-code", "1", GOOD, "-P", p])
             line = [l for l in r.stdout.splitlines() if l.startswith("WRONGAXIS")]
             self.assertTrue(line, r.stdout[-800:] + r.stderr[-400:])
             fwd, lat = [float(x.split("=")[1]) for x in line[-1].split()[1:]]
@@ -84,10 +84,10 @@ class TestNegative(unittest.TestCase):
             mut = os.path.join(d, "fat.py")
             bad = os.path.join(d, "bad.blend")
             open(mut, "w", encoding="utf-8").write(FAT_COLL)
-            r = sh([BLENDER, "-b", "-P", mut, "--", GOOD, bad])
+            r = sh([BLENDER, "-b", "--python-exit-code", "1", "-P", mut, "--", GOOD, bad])
             self.assertTrue(os.path.exists(bad), r.stdout[-600:] + r.stderr[-400:])
             out = os.path.join(d, "out")
-            r2 = sh([BLENDER, "-b", bad, "-P", os.path.join(HERE, "pose_canonical.py"),
+            r2 = sh([BLENDER, "-b", "--python-exit-code", "1", bad, "-P", os.path.join(HERE, "pose_canonical.py"),
                      "--", "--spring", "--only", "rest", "--out", out])
             self.assertEqual(r2.returncode, 1, "加粗碰撞体后静止检查必须 FAIL\n" + r2.stdout[-800:])
             self.assertIn("FAIL", r2.stdout)
@@ -101,7 +101,7 @@ class TestNegative(unittest.TestCase):
             g["poses"][name][key] = g["poses"][name][key] * 1.5
             gp = os.path.join(d, "golden.json")
             json.dump(g, open(gp, "w", encoding="utf-8"), ensure_ascii=False)
-            r = sh([BLENDER, "-b", GOOD, "-P", os.path.join(HERE, "pose_canonical.py"),
+            r = sh([BLENDER, "-b", "--python-exit-code", "1", GOOD, "-P", os.path.join(HERE, "pose_canonical.py"),
                     "--", "--only", name, "--golden", gp])
             self.assertEqual(r.returncode, 1, "基准对不上必须 FAIL\n" + r.stdout[-800:])
             self.assertIn("漂移", r.stdout)
