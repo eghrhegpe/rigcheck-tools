@@ -17,6 +17,7 @@
   "docdup",
   "docslint",
   "doctor",
+  "dojo",
   "entrycheck",
   "exportassert",
   "eyediag",
@@ -1335,6 +1336,27 @@
    "dest": "write",
    "flags": [
     "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "dojo": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
    ],
    "nargs": 0
   },
