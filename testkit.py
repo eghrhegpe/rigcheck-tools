@@ -182,3 +182,43 @@ def save_png(path, block=True, dx=0):
         a[6:12, 6 + dx:12 + dx, :3] = 255
     Image.fromarray(a, "RGBA").save(path)
     return str(path)
+
+
+# ─────────────────────── 断言助手（新测试用这三个） ───────────────────────
+# 背景：351 个 test_*.py 里有 17 组各自抄了一份断言助手，光 `check` 这个名
+# 就有 4 种签名——比较期望值 / 布尔+计数 / 只有 cond 无 name / 布尔+即时打印。
+# 运行时无害（每个文件独立进程），但同名不同义：读代码必须翻到定义才知道在比什么。
+#
+# 这里给三个语义明确的，新测试请用它们，别再自己抄一份：
+#     eq(name, got, want)          比期望值，不等就记一条失败
+#     cond(name, ok, detail="")    布尔条件
+#     count(name, ok, tally)       布尔条件并累加到调用方的计数表
+#
+# 老文件不强制迁移：它们是能跑的，批量改 100 多个文件的风险远大于收益。
+# 判据只有一条——同一个名字不该有两种意思。
+
+def eq(name, got, want, fails=None):
+    """期望值比较。`fails` 传调用方的失败列表（append 一条就记下）。"""
+    if got != want:
+        line = "%s: got %r, want %r" % (name, got, want)
+        if fails is None:
+            raise AssertionError(line)
+        fails.append(line)
+
+
+def cond(name, ok, detail="", fails=None):
+    """布尔条件。detail 用于说清「哪个前提不成立」。"""
+    if ok:
+        return True
+    line = "%s: 条件不成立 %s" % (name, detail) if detail else "%s: 条件不成立" % name
+    if fails is None:
+        raise AssertionError(line)
+    fails.append(line)
+    return False
+
+
+def count(name, ok, tally):
+    """布尔条件并累加到调用方的计数表：`tally` 是 {"pass": n, "fail": n} 这类 dict。"""
+    key = "pass" if ok else "fail"
+    tally[key] = tally.get(key, 0) + 1
+    return ok
