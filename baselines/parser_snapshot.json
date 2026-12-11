@@ -1,0 +1,6177 @@
+{
+ "__commands__": [
+  "archive",
+  "audit",
+  "bindchain",
+  "bindgate",
+  "brief",
+  "budget",
+  "check",
+  "controls",
+  "cover",
+  "coverage-lian",
+  "critique",
+  "dead-evidence",
+  "dedup",
+  "deliver",
+  "docdup",
+  "docslint",
+  "doctor",
+  "entrycheck",
+  "exportassert",
+  "eyediag",
+  "eyeprobe",
+  "fkwalk",
+  "flowcheck",
+  "forensics",
+  "freeze",
+  "gate",
+  "genintake",
+  "glb_export",
+  "guard",
+  "hand",
+  "health",
+  "hooks",
+  "inside",
+  "intake",
+  "layout",
+  "ledger",
+  "ledgerdrift",
+  "limbprobe",
+  "limits",
+  "loops",
+  "magnitude",
+  "material",
+  "morph",
+  "multipart",
+  "new-asset",
+  "normals",
+  "objdiff",
+  "objface",
+  "overlay",
+  "partsplit",
+  "playback",
+  "prebind",
+  "raw",
+  "rebuild-lian",
+  "refs",
+  "relink",
+  "repose",
+  "response",
+  "retarget",
+  "rigfit",
+  "s3gate",
+  "section",
+  "selftest",
+  "serve",
+  "shotdiff",
+  "shots",
+  "skel",
+  "skelbuild",
+  "skillnum",
+  "skillxref",
+  "snapshot",
+  "solid",
+  "spec",
+  "split",
+  "splitgate",
+  "spring",
+  "springinject",
+  "stages",
+  "status",
+  "step",
+  "stretch",
+  "symbols",
+  "table",
+  "task",
+  "texlink",
+  "texprobe",
+  "texstamp",
+  "texture",
+  "toollint",
+  "tools",
+  "unpack",
+  "viewcompare",
+  "views",
+  "viewselfcheck",
+  "vrm",
+  "walkgen",
+  "weights",
+  "wforeign",
+  "where",
+  "zonesplit"
+ ],
+ "__top__": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "archive": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "list",
+   "flags": [
+    "--list"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "audit": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.08,
+   "dest": "tol",
+   "flags": [
+    "--tol"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "bindchain": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "fold_bbones",
+   "flags": [
+    "--fold-bbones"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.18,
+   "dest": "follow",
+   "flags": [
+    "--follow"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "1",
+   "dest": "gate",
+   "flags": [
+    "--gate"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "auto",
+    "on",
+    "off"
+   ],
+   "default": "auto",
+   "dest": "keep_weights",
+   "flags": [
+    "--keep-weights"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "manifest",
+   "flags": [
+    "--manifest"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_manifest",
+   "flags": [
+    "--no-manifest"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_roles",
+   "flags": [
+    "--no-roles"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "roles",
+   "flags": [
+    "--roles"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "auto",
+    "0",
+    "1"
+   ],
+   "default": "auto",
+   "dest": "section_matrix",
+   "flags": [
+    "--section-matrix"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 8,
+   "dest": "smooth",
+   "flags": [
+    "--smooth"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "none",
+    "auto",
+    "zones",
+    "shells"
+   ],
+   "default": "none",
+   "dest": "split",
+   "flags": [
+    "--split"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "torso_classes",
+   "flags": [
+    "--torso-classes"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2,
+   "dest": "torso_iters",
+   "flags": [
+    "--torso-iters"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.05,
+   "dest": "torso_radius",
+   "flags": [
+    "--torso-radius"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "0",
+    "1",
+    "auto",
+    "all"
+   ],
+   "dest": "union",
+   "flags": [
+    "--union"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "bindgate": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "clip_check",
+   "flags": [
+    "--clip-check"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "clip_dead",
+   "flags": [
+    "--clip-dead"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "clip_max",
+   "flags": [
+    "--clip-max"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "clip_pick",
+   "flags": [
+    "--clip-pick"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "clip_step",
+   "flags": [
+    "--clip-step"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "bbone",
+    "lbs"
+   ],
+   "dest": "deform_model",
+   "flags": [
+    "--deform-model"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "auto",
+    "0",
+    "1"
+   ],
+   "dest": "hair_arm_exempt",
+   "flags": [
+    "--hair-arm-exempt"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "max_owner",
+   "flags": [
+    "--max-owner"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "max_share",
+   "flags": [
+    "--max-share"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "min_cov",
+   "flags": [
+    "--min-cov"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "min_move_mm",
+   "flags": [
+    "--min-move-mm"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "min_moved_verts",
+   "flags": [
+    "--min-moved-verts"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_section",
+   "flags": [
+    "--no-section"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "probe_bones",
+   "flags": [
+    "--probe-bones"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "probe_empty",
+   "flags": [
+    "--probe-empty"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "register",
+   "flags": [
+    "--register"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "torso_classes",
+   "flags": [
+    "--torso-classes"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "warn",
+    "fail"
+   ],
+   "dest": "torso_skin",
+   "flags": [
+    "--torso-skin"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "0",
+    "1",
+    "auto",
+    "all"
+   ],
+   "dest": "union",
+   "flags": [
+    "--union"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "brief": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "asset",
+   "flags": [
+    "--asset"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "budget": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "mobile",
+    "pc",
+    "prop",
+    "quest",
+    "vrchat-pc"
+   ],
+   "default": "pc",
+   "dest": "tier",
+   "flags": [
+    "--tier"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "check": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "allow_write",
+   "flags": [
+    "--allow-write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "args",
+   "flags": [
+    "--args"
+   ],
+   "nargs": "*"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json-out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "list",
+   "flags": [
+    "--list"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "print_cmd",
+   "flags": [
+    "--print-cmd"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "controls": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "bones",
+   "flags": [
+    "--bones"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 45.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 8,
+   "dest": "top",
+   "flags": [
+    "--top"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "cover": [
+  {
+   "action": "_StoreAction",
+   "dest": "bins",
+   "flags": [
+    "--bins"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "isolate",
+   "flags": [
+    "--isolate"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "radius",
+   "flags": [
+    "--radius"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "coverage-lian": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_pose",
+   "flags": [
+    "--no-pose"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "critique": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "dead-evidence": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "json",
+   "flags": [
+    "--json"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "dedup": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "include_notes",
+   "flags": [
+    "--include-notes"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 1,
+   "dest": "min_size_kb",
+   "flags": [
+    "--min-size-kb"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "refresh_status",
+   "flags": [
+    "--refresh-status"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "skip_docs",
+   "flags": [
+    "--skip-docs"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 10,
+   "dest": "top",
+   "flags": [
+    "--top"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "deliver": [
+  {
+   "action": "_StoreAction",
+   "dest": "asset",
+   "flags": [
+    "--asset"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "bind",
+    "static"
+   ],
+   "default": "bind",
+   "dest": "bind_intent",
+   "flags": [
+    "--bind-intent"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "",
+    "auto",
+    "strict"
+   ],
+   "default": "",
+   "dest": "defects",
+   "flags": [
+    "--defects"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 45.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_AppendAction",
+   "dest": "gen",
+   "flags": [
+    "--gen"
+   ]
+  },
+  {
+   "action": "_AppendAction",
+   "dest": "gen_variant",
+   "flags": [
+    "--gen-variant"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "glb",
+   "flags": [
+    "--glb"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "auto",
+    "warn",
+    "fail"
+   ],
+   "default": "",
+   "dest": "hand",
+   "flags": [
+    "--hand"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "character",
+   "dest": "kind",
+   "flags": [
+    "--kind"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_AppendAction",
+   "dest": "note",
+   "flags": [
+    "--note"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "outfit",
+   "flags": [
+    "--outfit"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "poses",
+   "flags": [
+    "--poses"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "primary_outfit",
+   "flags": [
+    "--primary-outfit"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "s3gate",
+   "flags": [
+    "--s3gate"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "",
+    "auto"
+   ],
+   "default": "",
+   "dest": "shots",
+   "flags": [
+    "--shots"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "shots_front_axis",
+   "flags": [
+    "--shots-front-axis"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 512,
+   "dest": "shots_size",
+   "flags": [
+    "--shots-size"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "source",
+   "flags": [
+    "--source"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 4,
+   "dest": "step",
+   "flags": [
+    "--step"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "docdup": [
+  {
+   "action": "_StoreAction",
+   "default": 40.0,
+   "dest": "contain_pct",
+   "flags": [
+    "--contain-pct"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "include_notes",
+   "flags": [
+    "--include-notes"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 24,
+   "dest": "min_sent",
+   "flags": [
+    "--min-sent"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "docslint": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "fix",
+   "flags": [
+    "--fix"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "doctor": [
+  {
+   "action": "_StoreAction",
+   "dest": "asset",
+   "flags": [
+    "--asset"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "public",
+   "flags": [
+    "--public"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "tests",
+   "flags": [
+    "--tests"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "write",
+   "flags": [
+    "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "entrycheck": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "exportassert": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "reason",
+   "flags": [
+    "--reason"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "pc",
+    "mobile",
+    "vrchat"
+   ],
+   "default": "pc",
+   "dest": "tier",
+   "flags": [
+    "--tier"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "trigger",
+   "flags": [
+    "--trigger"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "waiver",
+   "flags": [
+    "--waiver"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "eyediag": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "armature",
+   "flags": [
+    "--armature"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "head",
+   "flags": [
+    "--head"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.28,
+   "dest": "ortho",
+   "flags": [
+    "--ortho"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "parts",
+   "flags": [
+    "--parts"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 20.0,
+   "dest": "pose_deg",
+   "flags": [
+    "--pose-deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "1024x1024",
+   "dest": "res",
+   "flags": [
+    "--res"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "selftest",
+   "flags": [
+    "--selftest"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "sheet",
+   "flags": [
+    "--sheet"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 4.5,
+   "dest": "shift_mm",
+   "flags": [
+    "--shift-mm"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "-3,-1.5,0,1.5,3,4.5,6",
+   "dest": "sweep",
+   "flags": [
+    "--sweep"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.895,
+   "dest": "z",
+   "flags": [
+    "--z"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "eyeprobe": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "fkwalk": [
+  {
+   "action": "_StoreAction",
+   "default": 16.0,
+   "dest": "arm",
+   "flags": [
+    "--arm"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 24,
+   "dest": "frames",
+   "flags": [
+    "--frames"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 38.0,
+   "dest": "knee",
+   "flags": [
+    "--knee"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 24.0,
+   "dest": "leg",
+   "flags": [
+    "--leg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "write",
+   "flags": [
+    "--write"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "flowcheck": [
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "forensics": [
+  {
+   "action": "_StoreAction",
+   "dest": "bone",
+   "flags": [
+    "--bone"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 45.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "glb",
+   "flags": [
+    "--glb"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "max_poses",
+   "flags": [
+    "--max-poses"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "rows",
+   "flags": [
+    "--rows"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 15,
+   "dest": "top",
+   "flags": [
+    "--top"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "freeze": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json-out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "prune",
+   "flags": [
+    "--prune"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "write",
+   "flags": [
+    "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "gate": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "morph_expect",
+   "flags": [
+    "--morph-expect"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "genintake": [
+  {
+   "action": "_StoreAction",
+   "dest": "dst",
+   "flags": [
+    "--dst"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "force",
+   "flags": [
+    "--force"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "/home/user/dev/AI-3d-model-library/rigcheck-assets",
+   "dest": "root",
+   "flags": [
+    "--root"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "zips",
+   "flags": [
+    "--zip"
+   ],
+   "nargs": "+",
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "glb_export": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "all_meshes",
+   "flags": [
+    "--all"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "arm",
+   "flags": [
+    "--arm"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "force",
+   "flags": [
+    "--force"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "mesh",
+   "flags": [
+    "--mesh"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "guard": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "fast",
+   "flags": [
+    "--fast"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "only",
+   "flags": [
+    "--only"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "hand": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "20,20,20",
+   "dest": "curl",
+   "flags": [
+    "--curl"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 5,
+   "dest": "expect",
+   "flags": [
+    "--expect"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "warn",
+    "fail"
+   ],
+   "default": "warn",
+   "dest": "hand_mode",
+   "flags": [
+    "--hand-mode"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "both",
+   "dest": "side",
+   "flags": [
+    "--side"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "health": [
+  {
+   "action": "_StoreAction",
+   "dest": "dup",
+   "flags": [
+    "--dup"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "hooks": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "fix",
+   "flags": [
+    "--fix"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "root",
+   "flags": [
+    "--root"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "inside": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2.0,
+   "dest": "skin",
+   "flags": [
+    "--skin"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "intake": [
+  {
+   "action": "_StoreAction",
+   "dest": "dir",
+   "flags": [
+    "--dir"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "file",
+   "flags": [
+    "--file"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "loop",
+   "flags": [
+    "--loop"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "state",
+   "flags": [
+    "--state"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "layout": [
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "ledger": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 7,
+   "dest": "days",
+   "flags": [
+    "--days"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "growth",
+   "flags": [
+    "--growth"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json-out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "list_missing",
+   "flags": [
+    "--list-missing"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 12,
+   "dest": "top",
+   "flags": [
+    "--top"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "ledgerdrift": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "limbprobe": [
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "X",
+    "Y",
+    "Z"
+   ],
+   "default": "X",
+   "dest": "axis",
+   "flags": [
+    "--axis"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "bone",
+   "flags": [
+    "--bone"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 35.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_pair",
+   "flags": [
+    "--no-pair"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "outdir",
+   "flags": [
+    "--outdir"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "tag",
+   "flags": [
+    "--tag"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "limits": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "clip",
+   "flags": [
+    "--clip"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "loops": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "assume_apose",
+   "flags": [
+    "--assume-apose"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "magnitude": [
+  {
+   "action": "_StoreAction",
+   "dest": "asset",
+   "flags": [
+    "--asset"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "material": [
+  {
+   "action": "_StoreAction",
+   "dest": "asset",
+   "flags": [
+    "--asset"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "/home/user/dev/AI-3d-model-library",
+   "dest": "path",
+   "flags": [
+    "--path"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "reason",
+   "flags": [
+    "--reason"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "remove",
+   "flags": [
+    "--remove"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "morph": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "expect",
+   "flags": [
+    "--expect"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "multipart": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "new-asset": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "dry",
+   "flags": [
+    "--dry"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "fmt",
+   "flags": [
+    "--format"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "multi",
+   "flags": [
+    "--multi"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "outfit",
+   "flags": [
+    "--outfit"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "plan",
+   "flags": [
+    "--plan"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "root",
+   "flags": [
+    "--root"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "series",
+   "flags": [
+    "--series"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "source",
+   "flags": [
+    "--source"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "target",
+   "flags": [
+    "--target"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "normals": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "fix_consistency",
+   "flags": [
+    "--fix-consistency"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "fix_flip",
+   "flags": [
+    "--fix-flip"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "objdiff": [
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "objface": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "strays",
+    "main_shell",
+    "all"
+   ],
+   "default": "strays",
+   "dest": "mode",
+   "flags": [
+    "--mode"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "render",
+   "flags": [
+    "--render"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "overlay": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "all",
+   "flags": [
+    "--all"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "asset",
+   "flags": [
+    "--asset"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "",
+    "+X",
+    "-X",
+    "+Y",
+    "-Y"
+   ],
+   "default": "",
+   "dest": "front",
+   "flags": [
+    "--front"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "glb",
+   "flags": [
+    "--glb"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "outdir",
+   "flags": [
+    "--outdir"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "outfit",
+   "flags": [
+    "--outfit"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "ref",
+   "flags": [
+    "--ref"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "front",
+    "back"
+   ],
+   "default": "front",
+   "dest": "view",
+   "flags": [
+    "--view"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "partsplit": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "dry_run",
+   "flags": [
+    "--dry-run"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "hair_bone",
+   "flags": [
+    "--hair-bone"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "hair_chain",
+   "flags": [
+    "--hair-chain"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "merge_zones",
+   "flags": [
+    "--merge-zones"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_rig",
+   "flags": [
+    "--no-rig"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2,
+   "dest": "segments",
+   "flags": [
+    "--segments"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "playback": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "idle,walk_cycle",
+   "dest": "clip",
+   "flags": [
+    "--clip"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "fix",
+   "flags": [
+    "--fix"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "write",
+   "flags": [
+    "--write"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "prebind": [
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "selftest",
+   "flags": [
+    "--selftest"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "raw": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "rebuild-lian": [
+  {
+   "action": "_StoreAction",
+   "dest": "base",
+   "flags": [
+    "--base"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful",
+   "dest": "dest",
+   "flags": [
+    "--dest"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.18,
+   "dest": "follow",
+   "flags": [
+    "--follow"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "force",
+   "flags": [
+    "--force"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "install",
+   "flags": [
+    "--install"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.12,
+   "dest": "lock",
+   "flags": [
+    "--lock"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_hair_field",
+   "flags": [
+    "--no-hair-field"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "normals_fix",
+   "flags": [
+    "--normals-fix"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "skirt_collider",
+   "flags": [
+    "--skirt-collider"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.08,
+   "dest": "skirt_collider_r",
+   "flags": [
+    "--skirt-collider-r"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "refs": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "json",
+   "flags": [
+    "--json"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "relink": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "inplace",
+   "flags": [
+    "--inplace"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "/tmp/relink_out",
+   "dest": "out_dir",
+   "flags": [
+    "--out-dir"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "stamp",
+   "flags": [
+    "--stamp"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "write",
+   "flags": [
+    "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "repose": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "force",
+   "flags": [
+    "--force"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_blend",
+   "flags": [
+    "--no-blend"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_straighten",
+   "flags": [
+    "--no-straighten"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "rig",
+   "flags": [
+    "--rig"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "auto",
+   "dest": "rot",
+   "flags": [
+    "--rot"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "t_obj",
+   "flags": [
+    "--t-obj"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "trim_mm",
+   "flags": [
+    "--trim-mm"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "response": [
+  {
+   "action": "_StoreAction",
+   "default": 2,
+   "dest": "anchor_top",
+   "flags": [
+    "--anchor-top"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 90.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "quiet",
+   "flags": [
+    "--quiet"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.5,
+   "dest": "rmin",
+   "flags": [
+    "--rmin"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "retarget": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "allow_twist",
+   "flags": [
+    "--allow-twist"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "dry_run",
+   "flags": [
+    "--dry-run"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "from_re",
+   "flags": [
+    "--from"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "parts",
+   "flags": [
+    "--parts"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 3.0,
+   "dest": "power",
+   "flags": [
+    "--power"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "report",
+   "flags": [
+    "--report"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "to",
+   "flags": [
+    "--to"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2,
+   "dest": "top",
+   "flags": [
+    "--top"
+   ],
+   "type": "int"
+  }
+ ],
+ "rigfit": [
+  {
+   "action": "_StoreAction",
+   "dest": "bones",
+   "flags": [
+    "--bones"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "mobile",
+    "pc",
+    "prop",
+    "quest",
+    "vrchat-pc"
+   ],
+   "default": "pc",
+   "dest": "tier",
+   "flags": [
+    "--tier"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "s3gate": [
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "bind",
+    "static"
+   ],
+   "default": "bind",
+   "dest": "bind_intent",
+   "flags": [
+    "--bind-intent"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "section": [
+  {
+   "action": "_StoreAction",
+   "dest": "a",
+   "flags": [
+    "--a"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "b",
+   "flags": [
+    "--b"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "bone",
+   "flags": [
+    "--bone"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "collapse_b",
+   "flags": [
+    "--collapse-b"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "hot",
+   "flags": [
+    "--hot"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2.5,
+   "dest": "hot_thr",
+   "flags": [
+    "--hot-thr"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "A",
+   "dest": "label_a",
+   "flags": [
+    "--label-a"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "B",
+   "dest": "label_b",
+   "flags": [
+    "--label-b"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "cloth_top",
+   "dest": "part",
+   "flags": [
+    "--part"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 620,
+   "dest": "px",
+   "flags": [
+    "--px"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.34,
+   "dest": "scale",
+   "flags": [
+    "--scale"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "z",
+   "flags": [
+    "--z"
+   ],
+   "required": true,
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "selftest": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "only",
+   "flags": [
+    "--only"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "serve": [
+  {
+   "action": "_StoreAction",
+   "dest": "log",
+   "flags": [
+    "--log"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 8123,
+   "dest": "port",
+   "flags": [
+    "--port"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "shotdiff": [
+  {
+   "action": "_StoreAction",
+   "dest": "heatmap",
+   "flags": [
+    "--heatmap"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "mask",
+   "flags": [
+    "--mask"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 32,
+   "dest": "over",
+   "flags": [
+    "--over"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 1,
+   "dest": "same_frame_px",
+   "flags": [
+    "--same-frame-px"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "shots": [
+  {
+   "action": "_StoreAction",
+   "dest": "asset_id",
+   "flags": [
+    "--asset-id"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "baseline_store",
+   "flags": [
+    "--baseline-store"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "cel",
+   "flags": [
+    "--cel"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "cel_hair",
+   "flags": [
+    "--cel-hair"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "diff_prev",
+   "flags": [
+    "--diff-prev"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "env_hash",
+   "flags": [
+    "--env-hash"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "fast",
+   "flags": [
+    "--fast"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "front_axis",
+   "flags": [
+    "--front-axis"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "glb",
+   "flags": [
+    "--glb"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "obj",
+   "flags": [
+    "--obj"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "outdir",
+   "flags": [
+    "--outdir"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "as-saved",
+    "rest"
+   ],
+   "default": "as-saved",
+   "dest": "pose_mode",
+   "flags": [
+    "--pose-mode"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 1024,
+   "dest": "size",
+   "flags": [
+    "--size"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "skel": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "all",
+   "flags": [
+    "--all"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "skelbuild": [
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "rig_stub",
+    "rig_from_obj"
+   ],
+   "default": "rig_stub",
+   "dest": "builder",
+   "flags": [
+    "--builder"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "chain_n",
+   "flags": [
+    "--chain-n"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "inp",
+   "flags": [
+    "--in"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "auto",
+    "biped",
+    "chain"
+   ],
+   "default": "auto",
+   "dest": "preset",
+   "flags": [
+    "--preset"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "render",
+   "flags": [
+    "--render"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "none",
+    "auto"
+   ],
+   "default": "auto",
+   "dest": "weight",
+   "flags": [
+    "--weight"
+   ]
+  }
+ ],
+ "skillnum": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "skillxref": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "snapshot": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "dry_run",
+   "flags": [
+    "--dry-run"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json-out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "show",
+   "flags": [
+    "--show"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "solid": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "spec": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "md",
+   "flags": [
+    "--md"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "selfcheck",
+   "flags": [
+    "--selfcheck"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "split": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "splitgate": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "spring": [
+  {
+   "action": "_StoreAction",
+   "default": "hips",
+   "dest": "drive_bone",
+   "flags": [
+    "--drive-bone"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.016666666666666666,
+   "dest": "dt",
+   "flags": [
+    "--dt"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "node_modules",
+   "flags": [
+    "--node-modules"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "run",
+   "flags": [
+    "--run"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 60,
+   "dest": "static_frames",
+   "flags": [
+    "--static-frames"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 20.0,
+   "dest": "step_deg",
+   "flags": [
+    "--step-deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 120,
+   "dest": "step_frames",
+   "flags": [
+    "--step-frames"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "tip",
+   "flags": [
+    "--tip"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "springinject": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "soft",
+    "mid",
+    "stiff"
+   ],
+   "default": "mid",
+   "dest": "preset",
+   "flags": [
+    "--preset"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "stages": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "status": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "binding_root",
+   "flags": [
+    "--binding-root"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "auto",
+    "invar",
+    "full"
+   ],
+   "default": "auto",
+   "dest": "layer",
+   "flags": [
+    "--layer"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "step": [
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "stretch": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "bone",
+   "flags": [
+    "--bone"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": 70.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "focus",
+   "flags": [
+    "--focus"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "scale",
+   "flags": [
+    "--scale"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "tag",
+   "flags": [
+    "--tag"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "symbols": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "doc",
+   "flags": [
+    "--doc"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "json",
+   "flags": [
+    "--json"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 40,
+   "dest": "limit",
+   "flags": [
+    "--limit"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "tests",
+   "flags": [
+    "--tests"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "table": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "allow_shrink",
+   "flags": [
+    "--allow-shrink"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "write",
+   "flags": [
+    "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "task": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "all",
+   "flags": [
+    "--all"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "texlink": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "apply",
+   "flags": [
+    "--apply"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "texprobe": [
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "texstamp": [
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "write",
+   "flags": [
+    "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "texture": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2048,
+   "dest": "tex_max",
+   "flags": [
+    "--tex-max"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "toollint": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "tools": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "draft",
+   "flags": [
+    "--draft"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "family",
+   "flags": [
+    "--family"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "freeze",
+   "flags": [
+    "--freeze"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "register",
+   "flags": [
+    "--register"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "tree",
+   "flags": [
+    "--tree"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "why",
+   "flags": [
+    "--why"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "unpack": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "viewcompare": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "front_axis",
+   "flags": [
+    "--front-axis"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "glob",
+   "flags": [
+    "--glob"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "tex",
+    "gray"
+   ],
+   "default": "tex",
+   "dest": "mode",
+   "flags": [
+    "--mode"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "models",
+   "flags": [
+    "--models"
+   ],
+   "nargs": "*"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "outdir",
+   "flags": [
+    "--outdir"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "ref_auto",
+   "flags": [
+    "--ref-auto"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "ref_back",
+   "flags": [
+    "--ref-back"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "ref_front",
+   "flags": [
+    "--ref-front"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 1024,
+   "dest": "size",
+   "flags": [
+    "--size"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "front,back,right",
+   "dest": "views",
+   "flags": [
+    "--views"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "views": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "bones",
+   "flags": [
+    "--bones"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "cross_mask",
+   "flags": [
+    "--cross-mask"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "gate_mm",
+   "flags": [
+    "--gate-mm"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "heat",
+   "flags": [
+    "--heat"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "heat_max",
+   "flags": [
+    "--heat-max"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "stretch",
+    "disp"
+   ],
+   "default": "stretch",
+   "dest": "heat_mode",
+   "flags": [
+    "--heat-mode"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "isolate",
+   "flags": [
+    "--isolate"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "isolate_bone",
+   "flags": [
+    "--isolate-bone"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "margin",
+   "flags": [
+    "--margin"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_sheet",
+   "flags": [
+    "--no-sheet"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "outdir",
+   "flags": [
+    "--outdir"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "arms",
+    "probe",
+    "parts"
+   ],
+   "default": "arms",
+   "dest": "preset",
+   "flags": [
+    "--preset"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "1024x1024",
+   "dest": "res",
+   "flags": [
+    "--res"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "states",
+   "flags": [
+    "--states"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "views",
+   "dest": "tag",
+   "flags": [
+    "--tag"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "front,side",
+   "dest": "views",
+   "flags": [
+    "--views"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "weight_bones",
+   "flags": [
+    "--weight-bones"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "xray",
+   "flags": [
+    "--xray"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 0.25,
+   "dest": "xray_alpha",
+   "flags": [
+    "--xray-alpha"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "viewselfcheck": [
+  {
+   "action": "_StoreAction",
+   "dest": "asset_id",
+   "flags": [
+    "--asset-id"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "baseline_store",
+   "flags": [
+    "--baseline-store"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 12,
+   "dest": "bg_tol",
+   "flags": [
+    "--bg-tol"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "env_hash",
+   "flags": [
+    "--env-hash"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "map",
+   "flags": [
+    "--map"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "palette_min",
+   "flags": [
+    "--palette-min"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "shots",
+   "flags": [
+    "--shots"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "vrm": [
+  {
+   "action": "_StoreAction",
+   "default": "assets-3d-model",
+   "dest": "author",
+   "flags": [
+    "--author"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "name",
+   "flags": [
+    "--name"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "walkgen": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "drop_stills",
+   "flags": [
+    "--drop-stills"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 60,
+   "dest": "frames",
+   "flags": [
+    "--frames"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "default": 60.0,
+   "dest": "lift",
+   "flags": [
+    "--lift"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 300.0,
+   "dest": "stride",
+   "flags": [
+    "--stride"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "write",
+   "flags": [
+    "--write"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "weights": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "hand,leg",
+   "dest": "chain",
+   "flags": [
+    "--chain"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 20.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "L,R",
+   "dest": "side",
+   "flags": [
+    "--side"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 2.0,
+   "dest": "thr",
+   "flags": [
+    "--thr"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "wforeign": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "chain_med",
+   "flags": [
+    "--chain-med"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "cross_mass",
+   "flags": [
+    "--cross-mass"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "limb_mass",
+   "flags": [
+    "--limb-mass"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "warn",
+    "fail"
+   ],
+   "default": "fail",
+   "dest": "mode",
+   "flags": [
+    "--mode"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "hand",
+    "foot"
+   ],
+   "default": "hand",
+   "dest": "region",
+   "flags": [
+    "--region"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "where": [
+  {
+   "action": "_StoreAction",
+   "default": "X",
+   "dest": "axis",
+   "flags": [
+    "--axis"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreAction",
+   "default": "chest",
+   "dest": "bone",
+   "flags": [
+    "--bone"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 15.0,
+   "dest": "deg",
+   "flags": [
+    "--deg"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "pure_weights",
+   "flags": [
+    "--pure-weights"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": 6,
+   "dest": "top",
+   "flags": [
+    "--top"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "via_controls",
+   "flags": [
+    "--via-controls"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "zonesplit": [
+  {
+   "action": "_StoreAction",
+   "dest": "blend",
+   "flags": [
+    "--blend"
+   ],
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "dry_run",
+   "flags": [
+    "--dry-run"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "force",
+   "flags": [
+    "--force"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ]
+}
