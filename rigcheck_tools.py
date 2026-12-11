@@ -488,7 +488,7 @@ TOOLS = {
     },
     "calib_pen": {
         "file": "calib_pen.py", "runner": "python",
-        "digest": ("SUMMARY ", "Traceback"), "entry": "test",
+        "digest": ("SUMMARY ", "Traceback"), "entry": None,  # 校准台不是 run.py 子命令（entry 只收真子命令或 None）
         "purpose": "穿透检测器校准台：10 个解析真值场景（内侧 20/5/2、容差 0.5、外侧 0.2/2/10、"
                    "双层遮挡、多层取最深、空集），`--strict` 失败退出 1。"
                    "防「先出假数再改阈值」，钉死 inner/outer 容差与多层取舍语义",
@@ -570,6 +570,11 @@ TOOLS = {
         # （2026-12-12 test_subcommands 报出，pmx_skirt_probe 同一个错法）
         "entry": "raw",
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
+    },
+    "skirt_vol": {
+        "file": "skirt_vol.py", "runner": "blender", "digest": ("VOL ", "VOL_JSON", "PHANTOM d="),
+        "entry": "raw",
+        "purpose": "闭合体奇偶口径：裙件焊成闭合体后判腿顶点在体内/体外；phantom 自检已通过（-2/0/2/5/10mm → 0/0/63/105/147），真件仍受开摆边界污染",
     },
     "skirt_vis": {
         "file": "skirt_vis.py", "runner": "blender", "digest": ("VIS ", "露在外侧", "穿出深度", "腿顶点在外"),

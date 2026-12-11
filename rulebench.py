@@ -1,0 +1,178 @@
+# AI生成
+"""rulebench.py — 判据的尺子：每条 lint 规则有没有「负控」，以及豁免账在长还是在还。
+
+**为什么要有**（2026-12-12，用户原话「怎么抓都修不好，然后又改规则，有尺子吗」）：
+`toollint` 的 28 条规则里，只有 6 条被任何测试提过名字。其余 22 条即使**判据写错、永远不再命中**，
+读数照样是绿的——绿得没有可证伪性。这类"绿"比红更贵：它让人以为欠账还完了。
+
+本工具只做两件事，都是可数的：
+1. 覆盖：每条规则是否**声明**了一个负控测试（造违规 → 必须报红）；新规则没声明就红（存量冻结）。
+2. 负债：每个 baseline/豁免表的条目数，与它首次入库时相比净增多少——**放宽是要记账的**。
+
+用法：
+  python _rigcheck/rulebench.py            # 覆盖 + 负债（只读）
+  python _rigcheck/rulebench.py --run      # 顺带把声明的负控测试真跑一遍
+  python _rigcheck/rulebench.py --strict   # 有未声明负控的规则 → 退出码 1
+"""
+from __future__ import annotations
+
+import ast
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+
+# 规则名 → 负控测试（造一个违规，规则必须报红）
+CONTROLS = {
+    "blender-path": "tests/test_toollint_dual_host.py",
+    "index": "tests/test_toollint_dual_host.py",
+    "rc-wording": "tests/test_rc_wording.py",
+    "scripts-increment": "tests/test_toollint_scripts_increment.py",
+    "stdio-guard": "tests/test_toollint_dual_host.py",
+    "unbound-name": "tests/test_toollint_dual_host.py",
+    "reports-root-frozen": "tests/test_reports_runtime_out.py",
+}
+
+# 存量无负控（2026-12-12 冻结；只许减不许增，理由写在条目上）
+NO_CONTROL = {
+    "accounts-missing": "靠账仓真树，负控要造一个独立 git 仓（未做）",
+    "blender-dep": "台账宿主声明分叉，负控要造 ledger 假条目（未做）",
+    "def-drift": "同名重定义，负控可造（待补）",
+    "docs-refs": "悬空引用，负控可造（待补）",
+    "docs-work-refs": "文档引用 .work，负控可造（待补）",
+    "entry-conv": "入口契约，负控要造 run.py 假 entry（未做）",
+    "flag-spec-mirror": "旗标镜像，负控可造（待补）",
+    "hardcoded-asset-name": "资产名写死，负控可造（待补）",
+    "index-coverage": "016 覆盖，负控要造未收编脚本（未做）",
+    "manifest-ref-safety": "manifest 只改 refs，负控要造假 manifest（未做）",
+    "outfit-source": "三处同口径，负控可造（待补）",
+    "pose-mode": "存盘踩默认，需要 .blend（未做）",
+    "readout-abs-path": "读数含绝对路径，负控可造（待补）",
+    "readout-fp": "读数缺指纹，负控可造（待补）",
+    "render-common-mirror": "三脚本同源，负控可造（待补）",
+    "shim-copies": "垫片副本，负控可造（待补）",
+    "three-cache-fresh": "缓存落后，需要资产树（未做）",
+    "tools-registry": "台账与盘对账，负控要造假台账（未做）",
+    "tripo-config": "配置漂移，负控可造（待补）",
+    "uv-code-tables": "UV 码表，负控可造（待补）",
+    "uv-mirror": "镜像值，负控可造（待补）",
+}
+
+BASELINES = [
+    ("scripts_root_baseline", "FROZEN", "根级脚本名单"),
+    ("name_lint_baseline", "FROZEN", "写死名字允许次数"),
+    ("toollint_rules_baseline", "STOCK", "规则存量豁免"),
+    ("reports_root_baseline", "FROZEN", "reports 根级散件"),
+    ("reports_root_baseline", "RUNTIME_OUT", "运行时产物（缺席正常）"),
+    ("readout_abs_baseline", "FROZEN", "读数绝对路径豁免"),
+    ("readout_fp_baseline", "FROZEN_FILES", "读数指纹名单"),
+]
+
+
+def uncovered_rules(rules, controls=CONTROLS, frozen=NO_CONTROL) -> list[str]:
+    """既没声明负控、也没登记「无尺」的规则（纯函数：新规则漏登记就靠它红）。"""
+    return [r for r in rules if r not in controls and r not in frozen]
+
+
+def rules_from_source() -> list[str]:
+    src = (HERE / "toollint.py").read_text(encoding="utf-8")
+    return sorted(set(re.findall(r"toollint/([a-z0-9-]+)：", src)))
+
+
+def size_of(modname: str, attr: str):
+    mod = __import__(modname)
+    obj = getattr(mod, attr, None)
+    if obj is None:
+        return None
+    try:
+        if isinstance(obj, dict):
+            return sum(v for v in obj.values() if isinstance(v, int)) or len(obj)
+        return len(obj)
+    except TypeError:
+        return None
+
+
+def first_commit_size(relpath: str, attr: str):
+    h = subprocess.run(["git", "-C", str(HERE), "log", "--diff-filter=A", "--format=%h",
+                        "--", relpath], capture_output=True, text=True)
+    shas = [x for x in h.stdout.split() if x]
+    if not shas:
+        return None
+    sha = shas[-1]
+    old = subprocess.run(["git", "-C", str(HERE), "show", f"{sha}:{relpath}"],
+                         capture_output=True, text=True)
+    if old.returncode:
+        return None
+    try:
+        tree = ast.parse(old.stdout)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == attr for t in node.targets):
+            v = node.value
+            if isinstance(v, ast.Call):  # frozenset([...]) / dict(...)
+                if v.args and isinstance(v.args[0], (ast.List, ast.Set, ast.Tuple)):
+                    return len(v.args[0].elts)
+                return None
+            if isinstance(v, (ast.List, ast.Set, ast.Tuple)):
+                return len(v.elts)
+            if isinstance(v, ast.Dict):
+                return len(v.keys)
+    return None
+
+
+def main(argv) -> int:
+    strict = "--strict" in argv
+    run = "--run" in argv
+    rules = rules_from_source()
+    missing_file = [r for r, p in CONTROLS.items() if not (HERE / p).exists()]
+    uncovered = uncovered_rules(rules)
+    stale_frozen = [r for r in NO_CONTROL if r not in rules]
+
+    print(f"rulebench/coverage：规则 {len(rules)} / 声明负控 {len(CONTROLS)} / 存量无尺 {len(NO_CONTROL)}"
+          f" / 未声明 {len(uncovered)}")
+    if uncovered:
+        print("× 这些规则既没负控也没登记：", uncovered)
+    if missing_file:
+        print("× 声明了但测试文件不存在：", missing_file)
+    if stale_frozen:
+        print(f"· 冻结名单里有 {len(stale_frozen)} 条已不是规则（随删随更）：{stale_frozen[:5]}")
+
+    if run:
+        for r, p in sorted(CONTROLS.items()):
+            if not (HERE / p).exists():
+                continue
+            r0 = subprocess.run([sys.executable, str(HERE / p)], cwd=str(ROOT),
+                                capture_output=True, text=True, timeout=300)
+            mark = "✓" if r0.returncode == 0 else "✗"
+            print(f"  {mark} 负控 {r:<22} {p} rc={r0.returncode}")
+
+    print("\nrulebench/debt：豁免表条目（现 / 首版 / 净增）")
+    total_now = total_then = 0
+    for mod, attr, why in BASELINES:
+        now = size_of(mod, attr)
+        then = first_commit_size(f"{mod}.py", attr)
+        if now is None:
+            print(f"  · {mod}.{attr:<13} 读不到（{why}）")
+            continue
+        total_now += now
+        total_then += then or 0
+        delta = now - (then or 0)
+        flag = "+" if delta > 0 else ""
+        print(f"  · {mod}.{attr:<13} {now:5d} / {str(then):>5} / {flag}{delta:<5}  {why}")
+    print(f"  合计豁免 {total_now} 条（首版 {total_then}，净增 {total_now - total_then:+d}）")
+
+    bad = bool(uncovered or missing_file)
+    if strict and bad:
+        return 1
+    return 1 if uncovered else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

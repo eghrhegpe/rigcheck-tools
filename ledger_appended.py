@@ -66,6 +66,9 @@ def apply(T):
         T.setdefault(_stem, {"file": f"{_stem}.py", "runner": "py",
                                 "digest": None, "entry": None, "purpose": _purpose})
 
+    T["rulebench"] = {"file": "rulebench.py", "runner": "py", "digest": None, "entry": None,
+        "purpose": "判据的尺子：28 条 lint 规则各自有没有负控（造违规必须报红），以及每张 baseline 净增多少条豁免"}
+
     T["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
 
