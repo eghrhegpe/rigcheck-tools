@@ -336,11 +336,14 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
             if _s.connect_ex(("127.0.0.1", serve_port)) == 0:
                 sys.exit(f"端口 {serve_port} 已被占用（旧 serve 未退？）：先停掉它，"
                          f"或用 --serve-port 换一个")
+        # serve 的输出留档：就绪失败时它是唯一线索（CI 上只看到「临时 serve 未就绪」，
+        # 不知道是起不来还是 /api/status 报错——run 306~308 连瞎三次）。
+        serve_log = tempfile.NamedTemporaryFile(prefix="serve_", suffix=".log", delete=False)
         serve = subprocess.Popen(
             serve_cmd or [sys.executable, os.path.join(HERE, "viewer_serve.py"),
                           "--port", str(serve_port)],
             cwd=serve_cwd or (HERE if serve_cmd else REPO),
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout=serve_log, stderr=subprocess.STDOUT)
     edge = errlog = None
     failures = []
     udd = None
@@ -361,7 +364,17 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
         # 的「临时 serve 未就绪」就是这么来的。端口占用上面已经挡过，不会连到旧服务。
         if with_serve and not wait_http(f"http://127.0.0.1:{serve_port}/api/status",
                                         lambda d: isinstance(d, dict) and "assets" in d, 20):
-            sys.exit("临时 serve 未就绪")
+            try:
+                body = http_json(f"http://127.0.0.1:{serve_port}/api/status")
+            except Exception as exc:                      # noqa: BLE001
+                body = f"（/api/status 取不到：{exc}）"
+            try:
+                tail = "".join(open(serve_log.name, encoding="utf-8", errors="replace")
+                               .readlines()[-15:])
+            except Exception:                              # noqa: BLE001
+                tail = "（serve 日志读不到）"
+            sys.exit("临时 serve 未就绪\n  /api/status → %r\n  serve 末 15 行：\n%s"
+                     % (body, tail))
         if not wait_http(f"http://127.0.0.1:{cdp_port}/json",
                          lambda ts: any(t.get("type") == "page" for t in ts), 20):
             sys.exit(browser_died_message(errlog.name))
