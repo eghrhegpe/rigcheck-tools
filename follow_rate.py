@@ -6,6 +6,7 @@
 判词口径：推同侧 foot_ik，同侧顶点位移 >0.5mm 的占比。
 用途是给 bind_sweep 当对照——生产件若也读不出高跟脚率，说明是尺子坏了，不是件坏了。
 """
+import riglib
 import json
 import os
 import sys
@@ -33,12 +34,7 @@ def snap():
 
 
 def reset():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    for n in ("thigh_parent.L", "thigh_parent.R"):
-        if arm.pose.bones.get(n):
-            arm.pose.bones[n]["IK_FK"] = 0.0
-    bpy.context.view_layer.update()
+    riglib.reset_ik_fk_scalar(arm)
 
 
 reset()

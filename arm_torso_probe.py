@@ -11,6 +11,7 @@ z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，�
 用法：blender -b --factory-startup -P arm_torso_probe.py -- <blend>
       [--zlo 0.78] [--zhi 0.88] [--json out] [--npz out]
 """
+import riglib
 import bpy
 import json
 import sys
@@ -52,11 +53,7 @@ def wd(vi):
 
 
 def topn(vi):
-    w = wd(vi)
-    if not w:
-        return "-", 0.0
-    k = max(w, key=w.get)
-    return k, w[k]
+    return riglib.topn_weight(wd(vi), vi)
 
 
 def cls(n):

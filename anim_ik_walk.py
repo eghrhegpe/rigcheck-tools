@@ -15,6 +15,7 @@
 断言（不通过就不落盘）：
   支撑相脚掌离地 |min z| ≤ 2mm；支撑相水平滑移 ≤ 3mm/帧；左右相位差 = 半周期。
 """
+import riglib
 import bpy
 from core.ik import aim, set_orientation  # noqa: E402  （唯一实现在 core/ik.py）
 from core.ik import bone_world_matrix as wmat  # noqa: E402  （唯一实现：core/ik.py）
@@ -55,12 +56,7 @@ from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.p
 
 
 def clear(ao):
-    for pb in ao.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = (1, 0, 0, 0)
-        pb.location = (0, 0, 0)
-        pb.scale = (1, 1, 1)
-    bpy.context.view_layer.update()
+    riglib.reset_anim_channels(ao)
 
 
 def main():

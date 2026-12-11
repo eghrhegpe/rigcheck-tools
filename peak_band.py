@@ -9,6 +9,7 @@
 
 口径与 strain_scan 完全一致：推同侧 foot_ik +40mm、l0>=minl0 才计、焊点后坐标、权重取自文件现状。
 """
+import riglib
 import json
 import os
 import sys
@@ -70,12 +71,7 @@ def snap():
 
 
 def reset():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    for n in ("thigh_parent.L", "thigh_parent.R"):
-        if arm.pose.bones.get(n):
-            arm.pose.bones[n]["IK_FK"] = 0.0
-    bpy.context.view_layer.update()
+    riglib.reset_ik_fk_scalar(arm)
 
 
 W = np.zeros((len(mesh.data.vertices), len(names)), dtype=np.float32)

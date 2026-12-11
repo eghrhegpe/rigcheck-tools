@@ -13,6 +13,7 @@
       [--bands 10] [--disp 40] [--target 3.69]
 输出：STRUCT {json}；逐带一行打印 BAND 便于肉眼比。
 """
+import riglib
 import bpy
 import json
 import sys
@@ -65,11 +66,7 @@ def wd(vi):
 
 
 def topn(vi):
-    w = wd(vi)
-    if not w:
-        return "-", 0.0
-    k = max(w, key=w.get)
-    return k, w[k]
+    return riglib.topn_weight(wd(vi), vi)
 
 
 z = co[:, 2]

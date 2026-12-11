@@ -62,9 +62,7 @@ HAIR = ("hair_long",)     # 头发单独一档：它的权重是手写的，混�
 
 
 def _flush(n=3):
-    for _ in range(n):
-        bpy.context.view_layer.update()
-        bpy.context.evaluated_depsgraph_get().update()
+    riglib.flush_view(n)
 def _world_co(ob):
     """静态（不动形变）世界坐标：foreach_get 一次拿完，别在 Python 里逐点乘矩阵。"""
     me = ob.data

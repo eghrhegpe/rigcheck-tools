@@ -16,6 +16,7 @@
 用法：
     $RIGCHECK_BLENDER -b -P anim_min.py -- <rigged.glb> <out.glb> [--out DIR] [--frames 24]
 """
+import riglib
 import bpy
 import sys
 import json
@@ -43,12 +44,7 @@ from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.p
 
 
 def clear(ao):
-    for pb in ao.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = (1, 0, 0, 0)
-        pb.location = (0, 0, 0)
-        pb.scale = (1, 1, 1)
-    bpy.context.view_layer.update()
+    riglib.reset_anim_channels(ao)
 
 
 def rotw(ao, name, axis, deg):

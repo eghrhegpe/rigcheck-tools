@@ -20,6 +20,7 @@
 REV 变更史：2026-12-01a 修 JPEG SOF 偏移（旧读法把「分量数<<8|首分量id」当宽，RGB 恒 769）；
 2026-12-01b 密度阈值/判词在新尺子上重定。旧 rev 的读数不可与新读数横比。
 """
+import riglib
 import sys, os, json, struct, math
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -36,12 +37,7 @@ REV = "2026-12-01b"
 
 
 def load_glb(path):
-    """容器解析已收敛到 glbchunk（R9-F5）。保持原来的 SystemExit 失败语义。"""
-    try:
-        return glbchunk.load(path)
-    except (OSError, ValueError) as e:
-        print(f"不是 GLB: {path}（{e}）", file=sys.stderr)
-        raise SystemExit(2)
+    return riglib.load_glb_or_exit(path)
 
 
 # JPEG SOF0..SOF15（单色/逐行/渐进都算），但要剔掉夹在中间的 DHT(C4)/JPG(C8)/DAC(CC)

@@ -21,6 +21,7 @@ REV 变更史：
 - 2026-12-01a 首版：PBR 槽位普查 + 外链闭合 + 尺寸/POT/材质数/显存。
 - 2026-12-09a 读数补 `src_sha`（源 GLB 指纹，短 12）：契约 `src_sha* + *rev*` 双键，此前只有 rev。
 """
+import riglib
 import sys, os, json, struct
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -48,12 +49,7 @@ PBR_SLOTS = [
 
 
 def load_glb(path):
-    """容器解析已收敛到 glbchunk（R9-F5）。保持 SystemExit 失败语义。"""
-    try:
-        return glbchunk.load(path)
-    except (OSError, ValueError) as e:
-        print(f"不是 GLB: {path}（{e}）", file=sys.stderr)
-        raise SystemExit(2)
+    return riglib.load_glb_or_exit(path)
 
 
 def _pot_ok(w, h):

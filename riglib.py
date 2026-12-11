@@ -960,3 +960,53 @@ def mesh_stats(path):
     bm.free()
     return {"shells": comps, "area": round(area, 6),
             "verts": len(o.data.vertices), "faces": len(o.data.polygons)}
+
+
+def flush_view(n=3):
+    """刷 n 次依赖图：view_layer.update() + evaluated_depsgraph_get().update()。"""
+    import bpy as _b
+    for _ in range(n):
+        _b.context.view_layer.update()
+        _b.context.evaluated_depsgraph_get().update()
+
+
+def reset_anim_channels(ao):
+    """把全部骨重置成静止：四元数单位、位移 0、缩放 1，再刷一次视图。"""
+    import bpy as _b
+    for pb in ao.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+        pb.scale = (1, 1, 1)
+    _b.context.view_layer.update()
+
+
+def reset_ik_fk_scalar(arm, bones=("thigh_parent.L", "thigh_parent.R"), prop="IK_FK"):
+    """清姿势并把这些骨的 IK/FK 自定义属性归 0（缺骨跳过）。"""
+    import bpy as _b
+    from mathutils import Matrix as _M
+    for pb in arm.pose.bones:
+        pb.matrix_basis = _M.Identity(4)
+    for n in bones:
+        if arm.pose.bones.get(n):
+            arm.pose.bones[n][prop] = 0.0
+    _b.context.view_layer.update()
+
+
+def topn_weight(w, vi):
+    """单顶点权重里最大的那一项（空给 "-", 0.0）。"""
+    if not w:
+        return "-", 0.0
+    k = max(w, key=w.get)
+    return k, w[k]
+
+
+def load_glb_or_exit(path):
+    """容器解析走 glbchunk；不是 GLB 就打一行并 SystemExit(2)（CLI 探针的统一失败语义）。"""
+    import sys as _s
+    import glbchunk
+    try:
+        return glbchunk.load(path)
+    except (OSError, ValueError) as e:
+        print(f"不是 GLB: {path}（{e}）", file=_s.stderr)
+        raise SystemExit(2)

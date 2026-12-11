@@ -137,9 +137,7 @@ def verdict(rows, limits, spike_limits=None):
 # ---------------- bpy 侧 ----------------
 
 def _flush(n=3):
-    for _ in range(n):
-        bpy.context.view_layer.update()
-        bpy.context.evaluated_depsgraph_get().update()
+    riglib.flush_view(n)
 def _clear(arm):
     pose_util.unmute_all()          # 先还原约束，再清姿势（顺序反了会把静音状态带进下一格）
     for pb in arm.pose.bones:

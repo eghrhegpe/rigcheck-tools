@@ -7,6 +7,7 @@
 读数口径与 strain_scan 完全一致（推 foot_ik 40mm、边增量、l0>=2.5mm 才计），
 但不再为每个件起一次 Blender。绑定一律走 bindlab（含朝向对齐），报告里带 rot_deg。
 """
+import riglib
 import json
 import os
 import sys
@@ -43,12 +44,7 @@ def snap(mesh):
 
 
 def reset():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    for n in ("thigh_parent.L", "thigh_parent.R"):
-        if arm.pose.bones.get(n):
-            arm.pose.bones[n]["IK_FK"] = 0.0
-    bpy.context.view_layer.update()
+    riglib.reset_ik_fk_scalar(arm)
 
 
 def weights(mesh):

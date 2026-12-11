@@ -60,10 +60,8 @@ def _rot(arm, name, axis, deg):
     pb.rotation_euler = e
 
 
-def _flush(n=2):
-    for _ in range(n):
-        bpy.context.view_layer.update()
-        bpy.context.evaluated_depsgraph_get().update()
+def _flush(n=3):
+    riglib.flush_view(n)
 
 
 def _mat(arm):
