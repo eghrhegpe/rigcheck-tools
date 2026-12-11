@@ -50,7 +50,10 @@ def load_asset(path):
 
 def run(mod, glb, tag):
     load_asset(glb)
-    out = os.path.join(tempfile.gettempdir(), "ba24_%s_%d.json" % (tag, os.getpid()))
+    # 文件名必须带资产名：第一版只用 tag+pid，两件资产互相覆盖（第二件的 JSON 把第一件盖了，
+    # 于是"两件都跑了"其实是同一件跑了两遍——这种错只有把结果打印出来才看得见）
+    stem = os.path.splitext(os.path.basename(glb))[0][:32]
+    out = os.path.join(tempfile.gettempdir(), "ba24_%s_%s_%d.json" % (stem, tag, os.getpid()))
     if os.path.exists(out):
         os.remove(out)
     try:

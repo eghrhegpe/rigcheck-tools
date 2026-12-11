@@ -107,6 +107,46 @@ def test_forbid_cover_all_limbs():
     for bone in ("f_pinky.03.R", "hand_fk.R", "upper_arm_fk.R"):
         assert {"leg_L", "hair_long"} <= b.FORBID[bone]
     assert b.FORBID["neck"] == {"leg_L", "cloth_long"}
+def test_no_local_class_tables():
+    """件分类只有一份实现（批24）：bind_audit 的三张表必须是 core.partclass 的同一对象。
+
+    这条钉的是"再有人在本文件里写一份前缀表"——367/1670 件名判错就是这么来的：
+    表在 `pose_sweep` 修过，在 `bind_audit` 没修（ADR §十九 / §二十.24）。
+    """
+    import core.partclass as pc
+    assert b.SKIN is pc.SKIN and b.HAIR is pc.HAIR and b.CONTROL is pc.CONTROL
+    src = open(__file__.replace("test_bind_audit.py", "bind_audit.py"), encoding="utf-8").read()
+    assert 'SKIN = ("' not in src, "bind_audit 里又出现本地 SKIN 字面量"
+    assert 'HAIR = ("' not in src, "bind_audit 里又出现本地 HAIR 字面量"
+
+
+def test_worst_bucket_matches_classify():
+    """真件读数快照（批24）：每个桶里的件必须与 classify 自洽，verdict 必须与读数一致。
+
+    fixture 是两件真资产的读数（matsuri_angles / koharu_glb_classes）。旧口径下 koharu 会把
+    裸名 `body` 的 15.93× 记进 cloth 桶——这条回归会直接抓住那种错桶。
+    """
+    import json
+    import core.partclass as pc
+    fx = json.load(open(__file__.replace("test_bind_audit.py", "fixtures/bind_audit_worst.json"),
+                        encoding="utf-8"))
+    assert len(fx["assets"]) >= 2
+    for name, rec in fx["assets"].items():
+        worst, verdict, th = rec["stretch_worst"], rec["verdict"], rec["thresholds"]
+        seen = {}
+        for bucket in ("skin", "hair", "cloth"):
+            part = worst[bucket]["part"]
+            if not part:            # 该桶没有件时的哨兵（ratio 0.0）
+                continue
+            assert pc.classify(part) == bucket, "%s: %r 落在 %s 桶，classify=%s" % (
+                name, part, bucket, pc.classify(part))
+            assert part not in seen, "%s: %r 同时占了 %s 与 %s" % (name, part, seen.get(part), bucket)
+            seen[part] = bucket
+        expect = {"STRETCH_" + b.upper() for b in ("skin", "hair", "cloth")
+                  if worst[b]["ratio"] > th["stretch_" + b]}
+        assert set(verdict) == expect, "%s: verdict %s 与读数推出的 %s 不一致" % (
+            name, verdict, expect)
+
 import testkit  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

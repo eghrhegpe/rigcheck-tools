@@ -81,6 +81,7 @@ def main():
     ap.add_argument("--json")
     ap.add_argument("--timeout", type=int, default=6)
     ap.add_argument("--jobs", type=int, default=6, help="并发数（blender 每进程吃满一核）")
+    ap.add_argument("--kind", choices=("py", "blender"), help="只跑某一类 runner（分批跑全仓用）")
     a = ap.parse_args()
 
     sys.path.insert(0, str(HERE))
@@ -121,6 +122,10 @@ def main():
     jobs = []
     for name, spec in sorted(specs.items()):
         if spec.get("runner") not in kinds:
+            continue
+        if a.kind == "blender" and "blender" not in (spec.get("runner") or ""):
+            continue
+        if a.kind == "py" and "blender" in (spec.get("runner") or ""):
             continue
         f = spec.get("file")
         if a.files and f not in wanted:

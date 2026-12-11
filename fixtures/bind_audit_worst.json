@@ -1,0 +1,60 @@
+{
+ "note": "批24 真件读数快照（只存 worst/verdict/三条拉伸阈值）：供 test_bind_audit 回归『每个桶里的件必须与 core.partclass 自洽、verdict 必须与读数一致』",
+ "assets": {
+  "koharu_glb_classes": {
+   "stretch_worst": {
+    "skin": {
+     "ratio": 15.93,
+     "part": "body",
+     "bone": "spine_fk.002"
+    },
+    "hair": {
+     "ratio": 0.0,
+     "part": "",
+     "bone": ""
+    },
+    "cloth": {
+     "ratio": 1.0,
+     "part": "cloth_skirt",
+     "bone": "hand_fk.R"
+    }
+   },
+   "verdict": [
+    "STRETCH_SKIN"
+   ],
+   "thresholds": {
+    "stretch_skin": 2.0,
+    "stretch_cloth": 3.0,
+    "stretch_hair": 3.0
+   }
+  },
+  "matsuri_angles": {
+   "stretch_worst": {
+    "skin": {
+     "ratio": 1.0,
+     "part": "hand_R",
+     "bone": "spine_fk.002"
+    },
+    "hair": {
+     "ratio": 6.87,
+     "part": "hair_long_L",
+     "bone": "spine_fk.002"
+    },
+    "cloth": {
+     "ratio": 24.92,
+     "part": "other",
+     "bone": "spine_fk.002"
+    }
+   },
+   "verdict": [
+    "STRETCH_CLOTH",
+    "STRETCH_HAIR"
+   ],
+   "thresholds": {
+    "stretch_skin": 2.0,
+    "stretch_cloth": 3.0,
+    "stretch_hair": 3.0
+   }
+  }
+ }
+}

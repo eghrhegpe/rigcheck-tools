@@ -232,6 +232,20 @@ for t in spec["tests"]:
     cp1 = float(np.percentile(aratio, 1))
     n2 = int((ratio > 2.0).sum())
 
+    if os.environ.get("AN_DUMP"):
+        gi_ = {g.index: g.name for g in mesh_ob.vertex_groups}
+        for ei in np.argsort(-ratio)[:4]:
+            a_, b_ = int(E[ei, 0]), int(E[ei, 1])
+            wa = sorted(((gi_.get(g.group, "?"), round(g.weight, 2)) for g in me.vertices[a_].groups), key=lambda x: -x[1])[:3]
+            wb = sorted(((gi_.get(g.group, "?"), round(g.weight, 2)) for g in me.vertices[b_].groups), key=lambda x: -x[1])[:3]
+            print("ANEDGE r=%.2f L0=%.2fmm v%d%s%s v%d%s%s" % (
+                ratio[ei], L0k[ei] * 1000, a_, tuple(np.round(verts_np[a_], 3)), wa,
+                b_, tuple(np.round(verts_np[b_], 3)), wb))
+        coll = aratio < 0.2
+        if coll.any():
+            cz = np.array([0.5 * (verts_np[T[i, 0]][2] + verts_np[T[i, 2]][2]) for i in np.where(coll)[0]])
+            print("ANCOLL tris<%0.2f = %d / %d, z=[%.3f, %.3f]" % (0.2, int(coll.sum()), len(aratio), cz.min(), cz.max()))
+
     verdict = "OK"
     reasons = []
     if axis_dot is not None and axis_dot < 0.98:
