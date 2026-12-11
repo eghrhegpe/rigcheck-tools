@@ -894,8 +894,19 @@ def cmd_rebuild_lian(a) -> int:
             return 1
         t_hyg = time.time()
 
+    # 发件权重场：0/1 硬权重会让相邻卡撕开 30mm 的缝（实测 8974 对里 16.3% 超 3mm）。
+    # 必须在导出前改，否则 .vrm 里还是硬权重。默认开：缝 p99 30→0.07mm，垂落 32.9→32.6mm 不变。
+    chain_in = os.path.join(work, "chain.blend")
+    if not a.no_hair_field:
+        wf_out = os.path.join(work, "chain_wf.blend")
+        wf = [sys.executable, os.path.join(here, "hair_weight_field.py"), chain_in, "--out", wf_out]
+        if run(wf) != 0:
+            return 1
+        chain_in = wf_out
+    t_wf = time.time()
+
     spring = [blender, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.join(here, "hair_spring.py"),
-              "--", os.path.join(work, "chain.blend"), os.path.join(work, "LIN_rigged.vrm")]
+              "--", chain_in, os.path.join(work, "LIN_rigged.vrm")]
     env = {"COL_R": "0.050,0.075,0.070",        # 漏了就是发静止 124mm 炸毛（ADR 二十.217）
            "SKIRT_COL": "0" if not a.skirt_collider else "1",
            "SKIRT_HIT": "0.02", "SAVE_BLEND": "1", "COLLIDERS": "1"}
@@ -910,8 +921,8 @@ def cmd_rebuild_lian(a) -> int:
             os.path.join(work, "LIN_rigged_spring.blend"), "--quiet"]
     rc = subprocess.run(gate, capture_output=True, text=True).returncode
     t_gate = time.time()
-    print("REBUILD timing  建裙 %.1fs  法线 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
-          % (t_build - t0, t_hyg - t_build, t_spring - t_hyg, t_gate - t_spring, t_gate - t0))
+    print("REBUILD timing  建裙 %.1fs  法线 %.1fs  权重场 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
+          % (t_build - t0, t_hyg - t_build, t_wf - t_hyg, t_spring - t_wf, t_gate - t_spring, t_gate - t0))
     if rc != 0:
         print("REBUILD FAIL 闸没通过（rc=%d），产物留在 %s，未安装" % (rc, work))
         return 1
@@ -5670,6 +5681,8 @@ def main(argv=None) -> int:
     rl.add_argument("--lock", type=float, default=0.12)
     rl.add_argument("--skirt-collider", action="store_true", help="加裙胶囊（默认不加：r=0.12 会把下摆顶塌）")
     rl.add_argument("--skirt-collider-r", type=float, default=0.08)
+    rl.add_argument("--no-hair-field", action="store_true",
+                    help="跳过发件连续权重场（默认开；关了就是 0/1 硬权重，邻壳会撕 30mm）")
     rl.add_argument("--normals-fix", action="store_true",
                     help="导出前跑 mesh_hygiene 修发件法线（默认关：实测对暗斑只值 0.4pt，翻面有风险）")
     rl.set_defaults(func=cmd_rebuild_lian)
