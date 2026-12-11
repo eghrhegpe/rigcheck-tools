@@ -51,7 +51,12 @@ def imported_modules(skip_dirs):
             t = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        mods.update(m.group(1).split(".")[0] for m in pat.finditer(t))
+        for m in pat.finditer(t):
+            full = m.group(1)
+            # `from core.part_vote import vote` 要记的是末段 part_vote，
+            # 只记首段 core 会让 core/part_vote.py 被当成脚本拉进启动门（实测漏过）
+            mods.add(full.split(".")[0])
+            mods.add(full.rsplit(".", 1)[-1])
     return mods
 
 

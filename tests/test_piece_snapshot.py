@@ -6,8 +6,12 @@
 --slow 追加 Blender 导入恒等断言（需要 blender，约 10s）。
 """
 import argparse
+import os as _os
 import subprocess
 import sys
+
+# 本文件在 tests/ 子目录里直跑（见 docstring 用法），sys.path[0] 是 tests/，够不到 core/
+sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import numpy as np
 
