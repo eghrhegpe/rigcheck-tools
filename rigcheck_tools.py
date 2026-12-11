@@ -474,9 +474,16 @@ TOOLS = {
         "digest": ("裙", "弹簧", "SKIRT_READ", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
+    "skirt_strain_field": {
+        "file": "skirt_strain_field.py", "runner": "blender+python",
+        "digest": ("RESULT ", "Traceback"), "entry": "gate",
+        "purpose": "裙受力场：逐顶点最大边长增量(mm) + Workbench 顶点色三视染色 + gate 判词；"
+                   "`--compose` 走系统 python3 拼带色标的成图。相对% 只报不判",
+    },
     "skirt_verdict": {
         "file": "skirt_verdict.py", "runner": "blender+python",
-        "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE"),
+        "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE",
+                   "VERDICT_DRIVE", "VERDICT_LEGPEN"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
     },
     "pose_canonical": {
