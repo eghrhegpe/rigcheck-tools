@@ -1,0 +1,84 @@
+{
+  "version": "canonical_v1",
+  "note": "通用动作库：动作按解剖语义定义（髋屈/髋外展/屈膝/踝背屈），轴由 facing.py 的正面向量生成；expect 是摆完必须成立的方向不变量，不成立就 refuse。骨名按正则匹配，覆盖 Rigify(DEF-*)、Tripo(L_Thigh/L_ToeBase)、Mixamo(LeftUpLeg) 三种口径。",
+  "roles": {
+    "thigh.L": ["^L_Thigh$", "^DEF-thigh\\.L$", "^thigh\\.L$", "^upleg\\.L$", "^LeftUpLeg$", "^upper_leg\\.L$"],
+    "thigh.R": ["^R_Thigh$", "^DEF-thigh\\.R$", "^thigh\\.R$", "^upleg\\.R$", "^RightUpLeg$", "^upper_leg\\.R$"],
+    "calf.L": ["^L_Calf$", "^DEF-shin\\.L$", "^shin\\.L$", "^DEF-calf\\.L$", "^calf\\.L$", "^LeftLeg$", "^lowerleg\\.L$"],
+    "calf.R": ["^R_Calf$", "^DEF-shin\\.R$", "^shin\\.R$", "^DEF-calf\\.R$", "^calf\\.R$", "^RightLeg$", "^lowerleg\\.R$"],
+    "foot.L": ["^L_Foot$", "^DEF-foot\\.L$", "^foot\\.L$", "^LeftFoot$"],
+    "foot.R": ["^R_Foot$", "^DEF-foot\\.R$", "^foot\\.R$", "^RightFoot$"]
+  },
+  "poses": [
+    {
+      "name": "rest",
+      "tag": "静息",
+      "ops": []
+    },
+    {
+      "name": "hipflex.L.30",
+      "tag": "左腿前抬 30°（走/站姿）",
+      "ops": [{ "role": "thigh.L", "motor": "hip_flex", "deg": 30 }],
+      "expect": [{ "check": "knee_forward", "sign": 1 }]
+    },
+    {
+      "name": "hipflex.L.45",
+      "tag": "左腿前抬 45°",
+      "ops": [{ "role": "thigh.L", "motor": "hip_flex", "deg": 45 }],
+      "expect": [{ "check": "knee_forward", "sign": 1 }]
+    },
+    {
+      "name": "hipflex.L.60",
+      "tag": "左腿前抬 60°（上台阶边缘）",
+      "ops": [{ "role": "thigh.L", "motor": "hip_flex", "deg": 60 }],
+      "expect": [{ "check": "knee_forward", "sign": 1 }]
+    },
+    {
+      "name": "hipabd.L.30",
+      "tag": "左腿侧展 30°（侧步/蹲）",
+      "ops": [{ "role": "thigh.L", "motor": "hip_abd", "deg": 30 }],
+      "expect": [{ "check": "knee_lateral", "sign": 1 }]
+    },
+    {
+      "name": "backkick.L.45",
+      "tag": "左腿后踢 45°（负向：必须往后）",
+      "ops": [{ "role": "thigh.L", "motor": "hip_flex", "deg": -45 }],
+      "expect": [{ "check": "knee_forward", "sign": -1 }]
+    },
+    {
+      "name": "kneeflex.L.90",
+      "tag": "左膝屈 90°（脚跟朝后）",
+      "ops": [{ "role": "calf.L", "motor": "knee_flex", "deg": 90 }],
+      "expect": [{ "check": "ankle_backward", "sign": 1 }]
+    },
+    {
+      "name": "step.contact",
+      "tag": "走路接触相：左腿前抬 30 + 左膝屈 15 + 右腿后踢 20",
+      "ops": [
+        { "role": "thigh.L", "motor": "hip_flex", "deg": 30 },
+        { "role": "calf.L", "motor": "knee_flex", "deg": 15 },
+        { "role": "thigh.R", "motor": "hip_flex", "deg": -20 }
+      ],
+      "expect": [
+        { "check": "knee_forward", "role": "thigh.L", "sign": 1 },
+        { "check": "knee_forward", "role": "thigh.R", "sign": -1 }
+      ]
+    },
+    {
+      "name": "squat.mid",
+      "tag": "半蹲：双髋屈 55 + 双膝屈 80（屈膝方向与髋屈相反，最易错）",
+      "ops": [
+        { "role": "thigh.L", "motor": "hip_flex", "deg": 55 },
+        { "role": "thigh.R", "motor": "hip_flex", "deg": 55 },
+        { "role": "calf.L", "motor": "knee_flex", "deg": 80 },
+        { "role": "calf.R", "motor": "knee_flex", "deg": 80 }
+      ],
+      "expect": [
+        { "check": "knee_forward", "role": "thigh.L", "sign": 1 },
+        { "check": "knee_forward", "role": "thigh.R", "sign": 1 },
+        { "check": "ankle_backward", "role": "calf.L", "sign": 1 },
+        { "check": "ankle_backward", "role": "calf.R", "sign": 1 }
+      ]
+    }
+  ]
+}

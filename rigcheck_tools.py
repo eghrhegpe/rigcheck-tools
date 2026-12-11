@@ -444,6 +444,16 @@ TOOLS = {
         "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
     },
+    "pose_canonical": {
+        "file": "pose_canonical.py", "runner": "blender_script",
+        "digest": ("动作库", "POSE_CANONICAL", "canonical"),
+        "purpose": "通用动作库：按解剖语义（髋屈/髋外展/屈膝）摆姿，轴由 facing 正面向量生成，摆完断言方向不变量（膝朝前/踝朝后）并记 pose_hash；不成立即 refuse（ADR 二十.214）",
+    },
+    "test_pose_canonical": {
+        "file": "test_pose_canonical.py", "runner": "py", "digest": ("动作库", "回归"),
+        "entry": "main",
+        "purpose": "动作库方向不变量回归：前抬必须为正且 45°>30°、后踢必须为负、屈膝必须踝朝后（防绕错轴）",
+    },
     "skirt_metrics": {
         "file": "skirt_metrics.py", "runner": "lib",
         "digest": ("裙", "度量"),
