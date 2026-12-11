@@ -246,6 +246,22 @@ for t in spec["tests"]:
     if cmin < cmin_th:
         reasons.append(f"collapse {cmin:.2f}<{cmin_th}")
         verdict = "FAIL" if verdict == "OK" else verdict
+    # 反关节自检：膝必须落在髋-踝连线的前侧（rest 基线约 -8mm，留 17mm 余量）。
+    # 这一项与拉伸/塌陷完全正交——把膝盖往后折，所有几何指标都可能正常，只有方向不对。
+    knob = {}
+    for _s in "LR":
+        _h = arm.pose.bones.get(f"DEF-thigh.{_s}")
+        _k = arm.pose.bones.get(f"DEF-shin.{_s}")
+        _a = arm.pose.bones.get(f"DEF-foot.{_s}")
+        if _h and _k and _a:
+            _hh = np.array((arm.matrix_world @ _h.head)[:])
+            _kk = np.array((arm.matrix_world @ _k.head)[:])
+            _aa = np.array((arm.matrix_world @ _a.head)[:])
+            knob[_s] = float((_kk - 0.5 * (_hh + _aa))[0])
+    if knob and min(knob.values()) < -0.025:
+        verdict = "FAIL" if verdict in ("OK", "WARN") else verdict
+        reasons.append("KNEE_BEHIND " + ",".join(f"{k}={v*1000:+.0f}mm" for k, v in knob.items()))
+
     if warn_pairs and verdict == "OK":
         verdict = "WARN"
         reasons.append("contact " + ",".join(warn_pairs))
@@ -255,6 +271,7 @@ for t in spec["tests"]:
            "edges_gt2": n2, "collapse_min": round(cmin, 3), "collapse_p1": round(cp1, 3),
            "pairs": pairs, "tip_disp": tip_disp,
            "axis_dot": None if axis_dot is None else round(axis_dot, 3),
+           "knee_fwd_mm": {k: round(v * 1000, 1) for k, v in knob.items()},
            "verdict": verdict, "reasons": reasons}
     results.append(row)
     print(f"AM {t['id']:22s} {verdict:13s} smax={smax:.2f} p99={sp99:.3f} >2:{n2:3d} "
