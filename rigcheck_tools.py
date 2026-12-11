@@ -737,9 +737,15 @@ TOOLS = {
         "purpose": "广义缠绕数（GWN）判骨在皮里，开口/多层三角汤可加（docs/778）",
     },
     "bone_inside": {
-        "file": "bone_inside.py", "runner": "blender_file", "digest": ("BONE ", "INSIDE "),
+        "file": "bone_inside.py", "runner": "blender_file",
+        "digest": ("BONE ", "INSIDE ", "SHOTFACE ", "CHAINBONE ", "CHAIN ", "SHOT "),
         "entry": "inside",
         "purpose": "骨在不在皮里：骨段采样到最近表面的有符号距离（docs/778）",
+    },
+    "bone_inside_parity": {
+        "file": "bone_inside_parity.py", "runner": "blender_file", "digest": ("BONEINSIDE ",),
+        "entry": "inside-parity",
+        "purpose": "距离口径的对照：射线奇偶+法线符号双判，只采信一致结论（2026-12-11）",
     },
     "weight_probe": {
         "file": "weight_probe.py", "runner": "blender_file", "digest": ("CHAIN ", "PROBE "),

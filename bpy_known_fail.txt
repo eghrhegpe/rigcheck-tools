@@ -1,3 +1,2 @@
 # bpy 组里暂时过不了的：必须写原因。某条转绿时会告警，提醒把它移出名单。
 test_foot_rigid   # rc=2：bone_inside 的 foot_rigid 要 <blend> 资产输入，CI 没有，设计上 SKIP
-test_bone_inside  # rc=1：073f0cd(12-11) 把 488 行距离口径换成 78 行 parity，测试钉的七组函数不在盘
