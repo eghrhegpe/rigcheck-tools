@@ -23,6 +23,14 @@ if str(HERE) not in sys.path:
 
 import ledger  # noqa: E402
 
+# 钩子会在 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE 已导出的环境里跑测试：那些变量会压过
+# `git -C <临时仓>`，把临时仓的 `commit` 打成「用外层仓的索引建树」。2026-12-11 实测：
+# 钩子里跑本文件 → `invalid object 9e26dfee… for 'fx/0.json'`，而 fx/0.json 是**本文件的临时仓**
+# 造的样例目录，任何真仓都没有这个文件——读起来像仓库损坏，实际是环境变量没剥。
+for _k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+           "GIT_COMMON_DIR", "GIT_PREFIX"):
+    os.environ.pop(_k, None)
+
 
 def _git(repo: Path, *args: str, env: dict | None = None) -> None:
     e = dict(os.environ, **(env or {}))
