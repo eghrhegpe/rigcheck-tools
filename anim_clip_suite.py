@@ -227,6 +227,13 @@ def apply_pose(t, cfg, stride, duty, lift):
 
 
 out = {"rig": os.path.basename(bpy.data.filepath), "clips": {}}
+# 能力曲线：CLIP_SWEEP="0.16,0.20,0.26,0.32" 会把 walk 的几何按不同步幅各跑一遍（不渲染），
+# 量出"步幅 → 必须蹲多深 → 支撑膝多大"，用来画能力边界而不是拍脑袋。
+for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
+    _nm = f"walk_s{float(_v):.2f}"
+    CLIPS[_nm] = dict(CLIPS["walk"])
+    CLIPS[_nm]["stride"] = float(_v)
+    clips_wanted.append(_nm)
 for name in clips_wanted:
     cfg = CLIPS[name]
     n, stride, duty, lift = cfg["frames"], cfg["stride"], cfg["duty"], cfg["lift"]
