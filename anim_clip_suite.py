@@ -47,7 +47,7 @@ CLIPS = {
     "idle": dict(frames=96, stride=0.0, duty=0.62, lift=0.0, bob=0.004, sway=0.004, crouch=0.006),
     # 原地 180° 转向：两脚交替支撑，支撑脚踝点钉死在"落地那一刻的世界坐标"，
     # 只靠 hips 绕 Z 转 + 腿 IK 去够 → 支撑脚零滑移（不是整体转物体那种假转身）。
-    "turn": dict(frames=24, yaw=180.0, crouch=0.010, lift=0.055),
+    "turn": dict(frames=24, yaw=180.0, crouch=0.010, lift=0.055, heel=18.0),
     # 起跳：蹲 → 蹬伸 → 腾空收腿 → 落地缓冲 → 回正，腾空段不走 IK（脚不该再被钉在地面）
     "jump": dict(frames=36, crouch_down=0.060, air_h=0.135, land_crouch=0.070),
     # 岔腿下蹲（马步方向）：两踝同时外移 + 髋下沉，脚不能滑回原位——走 IK 目标而不是直接转大腿
@@ -77,6 +77,10 @@ ANK = {s: np.array(arm.pose.bones[FOOT[s]].head[:]) for s in "LR"}
 L1 = {s: float(np.linalg.norm(REST[THIGH[s]][1] - REST[THIGH[s]][0])) for s in "LR"}
 L2 = {s: float(np.linalg.norm(REST[SHIN[s]][1] - REST[SHIN[s]][0])) for s in "LR"}
 FOOT_REST_Q = {s: arm.pose.bones[FOOT[s]].bone.matrix_local.to_quaternion() for s in "LR"}
+TOE = {s: f"DEF-toe.{s}" for s in "LR"}
+HAS_TOE = all(TOE[s] in arm.pose.bones for s in "LR")
+TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s in "LR"}
+              if HAS_TOE else {})
 
 # 屈膝方向不写死坐标轴：脚趾朝哪边，膝盖就朝哪边（人形不变式）。
 # 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
@@ -291,6 +295,21 @@ def set_hips_yaw(deg):
     pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
 
 
+def set_foot_pose(side, yaw_deg, pitch_deg=0.0):
+    """yaw 绕世界 Z、pitch 绕世界 Y（正值=抬脚跟，绕前掌把踝抬起来）。"""
+    R = (Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
+         @ Matrix.Rotation(math.radians(pitch_deg), 4, "Y"))
+    set_orientation(arm, FOOT[side], R.to_quaternion() @ FOOT_REST_Q[side])
+
+
+def set_toe_flat(side, yaw_deg):
+    """抬跟时让 toe 骨保持水平（脚背 pitch 掉、脚掌平贴地面）。"""
+    if not HAS_TOE:
+        return
+    R = Matrix.Rotation(math.radians(yaw_deg), 4, "Z")
+    set_orientation(arm, TOE[side], R.to_quaternion() @ TOE_REST_Q[side])
+
+
 def set_foot_yaw(side, deg):
     set_orientation(arm, FOOT[side], Matrix.Rotation(math.radians(deg), 4, "Z").to_quaternion() @ FOOT_REST_Q[side])
 
@@ -320,53 +339,71 @@ def _rot_about(piv, deg, p):
     return np.array([piv[0] + c * d[0] - s * d[1], piv[1] + s * d[0] + c * d[1], p[2]])
 
 
-def _foot_pivot(side):
-    """脚骨尾端（前掌）在地面上的点，作为 pivot 轴心。"""
+def _foot_geom(side):
+    """返回 (踝点 A, 前掌接地点 B)；B 在鞋底高度上，作为 pivot 轴心。"""
     pb = arm.pose.bones[f"DEF-foot.{side}"]
+    A = np.array((arm.matrix_world @ pb.head)[:])
     t_ = arm.matrix_world @ pb.tail
-    return np.array([t_[0], t_[1], 0.0])
+    return A, np.array([t_[0], t_[1], FOOT_Z])
+
+
+def _heel_marker(A, B):
+    """鞋跟接地点：前掌点沿脚掌后端方向退 45mm，落在鞋底高度上。"""
+    d = A - B
+    d[2] = 0.0
+    n = np.linalg.norm(d)
+    d = d / n if n > 1e-9 else np.array([-1.0, 0.0, 0.0])
+    return B + d * 0.045
 
 
 def apply_pose_turn(t, cfg):
-    """两步 90° 转身，绕"前脚掌"公转（不是绕踝，也不是绕另一只脚）。
+    """两步 90° 转身：绕"前脚掌"公转，支撑脚再抬跟（relevé）把鞋跟抬离地面。
 
-    绕前掌转时，脚掌 yaw 与踝位同角旋转，前掌在世界坐标里钉死——这正是真人
-    抬跟 relevé / 前掌磨地转身的运动学；绕踝转则会让前掌扫过地面（不可能），
-    所以旧版必须靠"回中"补偿，才出现 66mm 蹭脚。
+    只绕前掌转而不抬跟，鞋跟会沿 45mm 半径在地面扫弧（滑移）；真人 pivot 是抬跟、
+    前掌磨地。抬跟要求脚背绕前掌 pitch——没有 toe 骨时刚体脚会把脚尖压进地面，
+    所以这一步依赖 `DEF-toe.*`（HAS_TOE）把脚掌前段保持水平。
     """
     clear()
     bpy.context.view_layer.update()
-    aL = np.array((arm.matrix_world @ arm.pose.bones["DEF-foot.L"].head)[:])
-    aR = np.array((arm.matrix_world @ arm.pose.bones["DEF-foot.R"].head)[:])
+    aL, bL = _foot_geom("L")
+    aR, bR = _foot_geom("R")
+    vL, vR = aL - bL, aR - bR
     hips0 = np.array((arm.matrix_world @ arm.pose.bones["DEF-hips"].head)[:])
-    bR = _foot_pivot("R")
-    bL = _foot_pivot("L")
     yaw = cfg["yaw"] * ease(t)
     lift = cfg["lift"]
+    heel = cfg.get("heel", 18.0) if HAS_TOE else 0.0
     fails = 0
+
+    def place(side, ball, phi, h):
+        nonlocal fails
+        Ry = Matrix.Rotation(math.radians(phi), 3, "Y")
+        Rz = Matrix.Rotation(math.radians(yaw), 3, "Z")
+        v0 = vL if side == "L" else vR
+        v = Rz @ Ry @ Vector((float(v0[0]), float(v0[1]), float(v0[2])))
+        tgt = Vector((float(ball[0]), float(ball[1]), float(ball[2]) + h)) + v
+        if not two_bone_ik(side, tgt):
+            fails += 1
+        set_foot_pose(side, yaw, phi)
+        set_toe_flat(side, yaw)
+
     if t < 0.5:
         u = t / 0.5
-        piv = bR
-        tgtL = _rot_about(piv, yaw, aL)
-        tgtR = _rot_about(piv, yaw, aR)
-        hips_t = _rot_about(piv, yaw, hips0)
-        tgtL[2] += lift * math.sin(math.pi * u)
+        hips_t = _rot_about(bR, yaw, hips0)
+        plan = [("R", bR, heel * math.sin(math.pi * u), 0.0),
+                ("L", _rot_about(bR, yaw, bL), 0.0, lift * math.sin(math.pi * u))]
     else:
         u = (t - 0.5) / 0.5
         piv = _rot_about(bR, 90.0, bL)
-        aL_A = _rot_about(bR, 90.0, aL)
-        aR_A = _rot_about(bR, 90.0, aR)
         hipsA = _rot_about(bR, 90.0, hips0)
-        tgtR = _rot_about(piv, yaw - 90.0, aR_A)
-        tgtL = _rot_about(piv, yaw - 90.0, aL_A)
         hips_t = _rot_about(piv, yaw - 90.0, hipsA)
-        tgtR[2] += lift * math.sin(math.pi * u)
-    set_hips_yaw(yaw)
+        plan = [("L", piv, heel * math.sin(math.pi * u), 0.0),
+                ("R", _rot_about(piv, yaw - 90.0, bR), 0.0, lift * math.sin(math.pi * u))]
+
+    set_hips_yaw(yaw)      # 髋先动再解 IK：顺序反了会按未蹲的髋长判可达，误报失败
     move_hips(float(hips_t[0] - hips0[0]), float(hips_t[1] - hips0[1]), -cfg["crouch"])
-    for side, tgt in (("L", tgtL), ("R", tgtR)):
-        if not two_bone_ik(side, Vector(tgt)):
-            fails += 1
-        set_foot_yaw(side, yaw)
+    for side, ball, phi, h in plan:
+        place(side, ball, phi, h)
+
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
         R = (Matrix.Rotation(math.radians(-8.0 * math.sin(2 * math.pi * t)), 3, "Y")

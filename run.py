@@ -1443,6 +1443,30 @@ def cmd_inside(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
+def cmd_prebind(a) -> int:
+    """绑前闸门（§49/§50）：骨架判 OK/WARN/FAIL，判据是臂下垂角 + 手骨→腿骨段距离。
+
+    为什么不看权重/网格：已串权的资产上"手皮/腿皮"的定义本身已被污染（批39：
+    按权重分曲线非单调、按最近骨分曲线全平），所以在脏件上量"分不分得开"不可测。
+    `--selftest` 跑合成骨架自测（bpy、零资产），CI 的 bpy-bind job 用它。
+    """
+    if getattr(a, "selftest", False):
+        p = run_blender("prebind_selftest.py", [], label="prebind-selftest",
+                        keep=("PREBIND_SELFTEST", "  FAIL "), verbose=a.verbose)
+        return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+    paths = list(getattr(a, "paths", []) or [])
+    if not paths:
+        _die("prebind 需要至少一个 .blend/.glb，或给 --selftest")
+    argv = list(paths)
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    if getattr(a, "strict", False):
+        argv += ["--strict"]
+    p = run_blender("prebind_check.py", argv, label="prebind",
+                    keep=("PREBIND ", "RESULT "), verbose=a.verbose)
+    return min(p.returncode, 1) if p.returncode < 2 else p.returncode
+
+
 def cmd_weights(a) -> int:
     """动态权重探针（docs/778）：转一根控制骨，量「谁真的跟着动」。
 
@@ -5962,6 +5986,15 @@ def main(argv=None) -> int:
     bi.add_argument("--out", default=None)
     bi.add_argument("--strict", action="store_true", help="有 BARE ⇒ 退出码 3")
     bi.set_defaults(func=cmd_inside)
+
+    pb = sub.add_parser("prebind", help="绑前闸门（只读骨架）：臂下垂角 + 手骨→腿骨距 → OK/WARN/FAIL",
+                        parents=[common])
+    pb.add_argument("paths", nargs="*", help=".blend / .glb（可多个）")
+    pb.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    pb.add_argument("--strict", action="store_true", help="WARN 也算阻塞（默认只挡 FAIL）")
+    pb.add_argument("--selftest", action="store_true",
+                    help="跑合成骨架自测（bpy、零资产；CI 用）")
+    pb.set_defaults(func=cmd_prebind)
 
     wp = sub.add_parser("weights", help="动态权重探针：转控制骨，量「谁真的跟着动」（docs/778）",
                         parents=[common])

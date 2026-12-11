@@ -199,6 +199,19 @@ jobs:
       # bpy 的 wheel 428MB，靠 setup-python 的 pip cache 落地；首次冷启动约 1-2 分钟。
       - name: 装 Blender 侧运行时
         run: python -m pip install -q -r main/_rigcheck/requirements-ci.txt -r main/_rigcheck/requirements-bpy.txt
+      - name: 绑前闸门自测（合成骨架、零资产：T 姿 5° → OK / A 姿 80° → FAIL）
+        # 批41：闸门本身也要有闸。生成的骨架是不是 T 姿，入口 require_tpose 看不见，
+        # 出口 prebind_guard 才看得见；这里用合成骨架把两个判词钉住，不依赖任何 .blend/.glb。
+        run: |
+          set +e
+          (cd main/_rigcheck && python -W ignore prebind_selftest.py) 2>&1 | tee /tmp/prebind.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::绑前闸门自测失败（rc=$rc）："
+            grep -E '^  FAIL ' /tmp/prebind.log | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit "$rc"
+
       - name: 绑定/视图测试（7 个，约 10s；known-fail 单列见 bpy_known_fail.txt）
         run: |
           set +e

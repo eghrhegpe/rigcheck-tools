@@ -449,6 +449,11 @@ TOOLS = {
         "digest": ("动作库", "POSE_CANONICAL", "canonical"),
         "purpose": "通用动作库：按解剖语义（髋屈/髋外展/屈膝）摆姿，轴由 facing 正面向量生成，摆完断言方向不变量（膝朝前/踝朝后）并记 pose_hash；不成立即 refuse（ADR 二十.214）",
     },
+    "postbuild_gate": {
+        "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
+        "entry": "main",
+        "purpose": "重建后一步闸：方向不变量+物理静止+golden 对账，11s 出 POSTBUILD PASS/FAIL；rc 0/1/2 可直接 && 挂重建命令后",
+    },
     "test_pose_negative": {
         "file": "test_pose_negative.py", "runner": "py", "digest": ("动作库", "负向用例"),
         "entry": "main",
@@ -859,7 +864,7 @@ _B_PROBES = {
     "probe_b39_pose_sep": "外展扫角探针：证明串权件上「手感/腿皮」两把尺互相打架、不可测（批39）",
 }
 for _k, _v in _B_PROBES.items():
-    TOOLS[_k] = {"file": _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
+    TOOLS[_k] = {"file": "probes/" + _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
                  "purpose": _v}
 TOOLS["prebind_check"] = {"file": "prebind_check.py", "runner": "blender_script",
     "digest": None, "entry": "raw",
