@@ -26,6 +26,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import riglib
 from core import partclass as _pc, sweep as _cs, cli as _cli   # 分类/判词/区间（批23）
+from core import metrics as mm                                   # 边长/尖刺/p999 内核（批23 搬进 core.metrics）
 from core import pose as _cp                                    # 底姿铺开/叠角（批22）
 
 
@@ -56,6 +57,11 @@ if HERE not in sys.path:
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
 import rig_profile as rp                        # noqa: E402
+
+# 2026-12-11 修复：批23 把 mm/MIN_EDGE 搬进 core.metrics、SWEEP_REV 在重构里丢了，
+# 但下方 8 处仍在读旧名 → 跑到就是 NameError（toollint/unbound-name 只报数不修）。
+MIN_EDGE = mm.MIN_EDGE          # 只认原始边长 ≥ 2 mm 的边（退化边会把比值放大成噪声）
+SWEEP_REV = 1                   # 写进产物 tool_rev，历史值（aac010c）
 
 # 前缀分类必须认「历史件命名」，否则 skin/hair 会静默落进 cloth 桶、按更宽阈值放过：
 # 小春 `body`（z0–0.69 含腿脚）原来被当 cloth，G7 的 hair 穿透判据也因「无 hair 类件」整段 SKIP。
