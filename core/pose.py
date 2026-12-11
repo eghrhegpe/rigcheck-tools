@@ -121,3 +121,59 @@ def pose_hinge(arm, name, deg, axis):
     rot = Matrix.Rotation(math.radians(deg), 4, Vector(tuple(axis)))
     pb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(hw) @ rot @ Matrix.Translation(-hw) @ mw)
     bpy.context.view_layer.update()
+
+
+# ---------------------------------------------------------------- 底姿 + 叠加角（唯一实现）
+# 2026-12-11（批22）：`pose_sweep._pose2 / _pose2_xyz / _pose_base_only` + `sweep`/`sweep_union`
+# 各有一份"把 BASE 底姿铺到所有骨上、再叠扫描角"的循环，共 6 份；`heat_dump` / `weight_heat` /
+# `spike_saliency` 里还各抄了一份不带 mute 的。九处同一语义，只留这里一份。
+# 约束静音用注入的 `mute_fn`（`pose_util.mute`），因为 core 不 import 根级模块 —— 层级得单向。
+
+def apply_base(arm, base, mute_fn=None):
+    """把底姿 `{骨名: 局部四元数}` 铺到骨上，返回真正铺到的骨数。
+
+    为什么必须铺满整条臂：只摆目标骨的话，另一条臂还交叉在 rest 上，扫出来的边比不可比
+    （丛雨的输入资产 rest 就是交叉手，见 `tpose_base` 的注释）。
+    `mute_fn` 为 None 时不静音（旧 `sweep` / `_pose_base_only` 的口径）；
+    传 `pose_util.mute` 则与旧 `_pose2` 同口径（否则底姿被 COPY_TRANSFORMS 盖回 rest）。
+    """
+    n = 0
+    for name, q in (base or {}).items():
+        pb = arm.pose.bones.get(name)
+        if pb is None:
+            continue
+        if mute_fn is not None:
+            mute_fn(pb)
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = q
+        n += 1
+    return n
+
+
+def apply_deg(arm, bone, ax_deg=0.0, ay_deg=0.0, az_deg=0.0, base=None, mute_fn=None):
+    """先铺底姿，再在目标骨上叠 (ax, ay, az) 度；骨不存在返回 False。
+
+    两条分支严格照旧：
+      · 目标骨**不在**底姿里 → `rotation_mode="XYZ"` + 欧拉角（旧 `_pose2` 的 else 分支）
+      · 在底姿里 → `quaternion = base · Euler(ax,ay,az)`，即绕**摆开后的骨**转（旧注释的原话）
+    `_pose2` 就是 `ay_deg=0` 的特例：`Euler((ax, 0, 0))` 在 XYZ 下与 `Euler((ax,0,az))` 同构，
+    但为了逐位相等，这里仍按同一个构造式走。
+    """
+    if base:
+        apply_base(arm, base, mute_fn)
+    pb = arm.pose.bones.get(bone)
+    if pb is None:
+        return False
+    if mute_fn is not None:
+        mute_fn(pb)
+    q_base = (base or {}).get(bone)
+    if q_base is None:
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (math.radians(ax_deg), math.radians(ay_deg), math.radians(az_deg))
+    else:
+        from mathutils import Euler
+        qd = Euler((math.radians(ax_deg), math.radians(ay_deg), math.radians(az_deg)),
+                   "XYZ").to_quaternion()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = q_base @ qd
+    return True

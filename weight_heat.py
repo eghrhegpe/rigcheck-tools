@@ -18,6 +18,7 @@ import numpy as np
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import pose_sweep as ps  # noqa: E402
+from core import pose as core_pose  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
@@ -125,11 +126,7 @@ def main():
         ps._clear(bpy.data.objects[[x.name for x in bpy.data.objects if x.type == "ARMATURE"][0]])
         arm = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
         if ps.BASE:
-            for b, q in ps.BASE.items():
-                pb = arm.pose.bones.get(b)
-                if pb is not None:
-                    pb.rotation_mode = "QUATERNION"
-                    pb.rotation_quaternion = q
+            core_pose.apply_base(arm, ps.BASE)
         ps._flush()
         rest = ps._co(ob)
         e = np.array([x.vertices[:] for x in ob.data.edges])

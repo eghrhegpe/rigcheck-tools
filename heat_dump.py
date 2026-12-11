@@ -3,6 +3,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import sys, json, os
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import bpy, numpy as np, pose_sweep as ps, measure_metrics as mm, section_compare as sc
+from core import pose as core_pose
 from rigcheck_util import parse_kv_argv
 o = parse_kv_argv()
 out_json = str(o.get("out", "/tmp/heat_data.json"))
@@ -23,9 +24,7 @@ for vi,v in enumerate(ob.data.vertices):
             if g.group==gi.get(b,-1): W[vi,j]=g.weight
 ps._clear(ARM)
 if ps.BASE:
-    for b,q in ps.BASE.items():
-        pb=ARM.pose.bones.get(b)
-        if pb: pb.rotation_mode="QUATERNION"; pb.rotation_quaternion=q
+    core_pose.apply_base(ARM, ps.BASE)
 ps._flush()
 rest=ps._co(ob)
 e=np.array([x.vertices[:] for x in ob.data.edges])

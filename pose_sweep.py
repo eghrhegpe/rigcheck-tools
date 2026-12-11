@@ -60,6 +60,7 @@ SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
 HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
 SWEEP_REV = 1
 import measure_metrics as mm   # 边过滤/尖刺口径的唯一真源（ADR §二十.9）
+from core import pose as _cp   # 底姿铺开 / 叠角原语（批22 收口）
 MIN_EDGE = mm.MIN_EDGE         # 兼容旧引用：值仍来自内核，别在本地再写字面量
 
 
@@ -189,54 +190,19 @@ def set_tpose(arm, bones, down_deg=0.0):
 
 
 def _pose2(arm, bone, ax_deg, az_deg):
+    """二轴叠加（唯一实现：core.pose.apply_deg，批22）。"""
     _clear(arm)
-    for b, q in BASE.items():          # 底姿对所有手臂骨一起生效，否则另一条臂还交叉着
-        ob = arm.pose.bones.get(b)
-        if ob is not None:
-            pose_util.mute(ob)         # 否则底姿被 COPY_TRANSFORMS 盖回 rest
-            ob.rotation_mode = "QUATERNION"
-            ob.rotation_quaternion = q
-    pb = arm.pose.bones.get(bone)
-    if pb is None:
-        return False
-    pose_util.mute(pb)
-    base = BASE.get(bone)
-    if base is None:
-        pb.rotation_mode = "XYZ"
-        pb.rotation_euler = (math.radians(ax_deg), 0.0, math.radians(az_deg))
-    else:
-        # 底姿（T）之上再叠扫描角：绕**摆开后的骨**转，所以 q = base · q_delta
-        pb.rotation_mode = "QUATERNION"
-        qd = mathutils.Euler((math.radians(ax_deg), 0.0, math.radians(az_deg)), "XYZ").to_quaternion()
-        pb.rotation_quaternion = base @ qd
+    ok = _cp.apply_deg(arm, bone, ax_deg, 0.0, az_deg, base=BASE, mute_fn=pose_util.mute)
     _flush()
-    return True
+    return ok
 
 
 def _pose2_xyz(arm, bone, ax_deg, ay_deg, az_deg):
-    """同 _pose2，但允许三轴（沿用 _pose2 的底姿与约束静音口径）。"""
+    """三轴叠加（唯一实现：core.pose.apply_deg，批22）。"""
     _clear(arm)
-    for b, q in BASE.items():
-        ob = arm.pose.bones.get(b)
-        if ob is not None:
-            pose_util.mute(ob)
-            ob.rotation_mode = "QUATERNION"
-            ob.rotation_quaternion = q
-    pb = arm.pose.bones.get(bone)
-    if pb is None:
-        return False
-    pose_util.mute(pb)
-    base = BASE.get(bone)
-    if base is None:
-        pb.rotation_mode = "XYZ"
-        pb.rotation_euler = (math.radians(ax_deg), math.radians(ay_deg), math.radians(az_deg))
-    else:
-        pb.rotation_mode = "QUATERNION"
-        qd = mathutils.Euler((math.radians(ax_deg), math.radians(ay_deg),
-                              math.radians(az_deg)), "XYZ").to_quaternion()
-        pb.rotation_quaternion = base @ qd
+    ok = _cp.apply_deg(arm, bone, ax_deg, ay_deg, az_deg, base=BASE, mute_fn=pose_util.mute)
     _flush()
-    return True
+    return ok
 
 
 def _edges(meshes):
@@ -273,26 +239,17 @@ def _tpose_jump(arm, meshes):
 
 
 def _pose_base_only(arm):
+    """只铺底姿、不静音（唯一实现：core.pose.apply_base，批22）。"""
     _clear(arm)
-    for b, q in BASE.items():
-        pb0 = arm.pose.bones.get(b)
-        if pb0 is not None:
-            pb0.rotation_mode = "QUATERNION"
-            pb0.rotation_quaternion = q
+    _cp.apply_base(arm, BASE)
     _flush()
 
 
 def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
+    _clear(arm)
     if BASE:
-        _clear(arm)
-        for b, q in BASE.items():
-            pb0 = arm.pose.bones.get(b)
-            if pb0 is not None:
-                pb0.rotation_mode = "QUATERNION"
-                pb0.rotation_quaternion = q
+        _cp.apply_base(arm, BASE)
         _flush()
-    else:
-        _clear(arm)
     rest = {o.name: _co(o) for o in meshes}   # 有 BASE 时这就是「T 姿态」的几何
     edges = _edges(meshes)
     # 只统计**原始边长 ≥ MIN_EDGE** 的边：0.1 mm 的退化边涨到 3 mm 就是 30×，
@@ -347,16 +304,10 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
     返回行形如 {"part": "*union*", "class": c, "part_worst": 件名, ...}；
     `part_worst` 是全局最坏边所在件，留给判红自动切面/矩阵定位用。
     """
+    _clear(arm)
     if BASE:
-        _clear(arm)
-        for b, q in BASE.items():
-            pb0 = arm.pose.bones.get(b)
-            if pb0 is not None:
-                pb0.rotation_mode = "QUATERNION"
-                pb0.rotation_quaternion = q
+        _cp.apply_base(arm, BASE)
         _flush()
-    else:
-        _clear(arm)
     rest = {o.name: _co(o) for o in meshes}
     edges = _edges(meshes)
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}

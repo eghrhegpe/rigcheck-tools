@@ -53,12 +53,9 @@ def _clear(arm):
 def _base(arm):
     """G6/pose_sweep 的起始姿势（交叉手 BASE）：不先摆它，DEF 骨读数不是同一口径。"""
     import pose_sweep as ps
+    from core import pose as core_pose
     ps._clear(arm)
-    for b, q in ps.BASE.items():
-        pb = arm.pose.bones.get(b)
-        if pb is not None:
-            pb.rotation_mode = "QUATERNION"
-            pb.rotation_quaternion = q
+    core_pose.apply_base(arm, ps.BASE)   # 唯一实现（批22）
     ps._flush()
 
 
