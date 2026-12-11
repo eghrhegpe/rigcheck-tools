@@ -25,7 +25,11 @@ import math
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.eval import vert_array32 as _co  # noqa: E402
+# 惰性取世界坐标：顶层不拉 bpy，这个模块的纯函数（判词/分类）才测得到
+# （test_bind_audit.py 的 docstring 写着"纯函数，不开 Blender"，此前一跑就 ModuleNotFoundError）
+def _co(ob):
+    from core.eval import vert_array32 as _v
+    return _v(ob)
 import os
 import sys
 
@@ -60,8 +64,14 @@ FORBID = {
     "neck": {"leg_L", "cloth_long"},
     "thigh_fk.L": {"hair_long", "head", "body"},
 }
-SKIN = ("leg_", "body_", "head_", "arm_", "hand_", "foot_")
-HAIR = ("hair_long",)     # 头发单独一档：它的权重是手写的，混进「布料」会掩盖真实读数
+# 分类的唯一实现搬到 `core.partclass`（批24）：这是按类取阈值的判断，不能每个体检脚本各写一版。
+# 旧表只有六个带下划线的前缀 + `hair_long`，在 1 670 个真实件名上会判错 367 件（§36.5）：
+# 300 个 `WGT-RIG-*` 控点被算成 cloth（ADR §十九：控点稀释 cloth 桶）、62 件皮肤与 5 件头发同理。
+from core import partclass as _pc  # noqa: E402
+
+SKIN = _pc.SKIN           # 兼容旧引用；判据见 core/partclass.py
+HAIR = _pc.HAIR
+CONTROL = _pc.CONTROL
 
 
 def _flush(n=3):
@@ -210,8 +220,11 @@ def audit_stretch(arm, meshes):
             L = np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
             rat = L / np.maximum(base[n], 1e-9)
             per.append((float(rat.max()), n, int((rat > rp.ACCEPT_EDGE_COUNT).sum())))
-            kind = "skin" if n.startswith(SKIN) else ("hair" if n.startswith(HAIR) else "cloth")
-            if float(rat.max()) > worst[kind]["ratio"]:
+            kind = _pc.classify(n)
+            # 控点/空件不进 worst：它们本来就是零形变占位，混进 cloth 桶会把真实布料读数稀释
+            # （ADR §十九：每资产 132 件 WGT-* 曾在 cloth 桶里刷出 p99.9 1.000 的假绿）。
+            # 仍留在 `per` 行里，人眼要看得到它们没有形变。
+            if kind != "control" and float(rat.max()) > worst[kind]["ratio"]:
                 worst[kind] = {"ratio": round(float(rat.max()), 2), "part": n, "bone": bone}
         per.sort(reverse=True)
         rows.append({"bone": f"{bone}:{deg}",
