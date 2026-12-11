@@ -234,6 +234,11 @@ TOOLS = {
         "entry": "raw", "purpose": "把资源区 2Kpbr 原件的 UV 与单材质搬上已绑定件（按面内三点位置匹配，"
                                  "不改骨架/权重；103 材质 → 1 材质）",
     },
+    "torso_densify": {
+        "file": "torso_densify.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
+        "entry": "raw", "purpose": "按躯干权重阶跃定向细分网格：只在两端权重比例差超阈的边上细分（两轮），"
+                                  "给 hips/spine/chest 的过渡留出顶点；权重/骨架/UV/材质零改动",
+    },
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
