@@ -29,7 +29,7 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
+from cdp_harness import cdp_session, free_port, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
@@ -38,7 +38,8 @@ ensure_utf8_stdio()
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", default=None, help="资产目录名；省略时按 status.json 派生")
-    ap.add_argument("--serve-port", type=int, default=8201)
+    ap.add_argument("--serve-port", type=int, default=0,
+                    help="0=自动挑空闲端口；固定端口在 CI 连跑两步时会撞 TIME_WAIT")
     ap.add_argument("--cdp-port", type=int, default=9223)
     ap.add_argument("--pose", type=int, default=3, help="深链里指定的姿态下标")
     ap.add_argument("--json", default="", help="报告落点（JSON）")
@@ -78,6 +79,10 @@ def main():
     def check(name, ok, detail=""):
         report["checks"].append({"name": name, "ok": bool(ok), "detail": str(detail)[:600]})
         print(("  ✅ " if ok else "  × ") + name + ((" — " + str(detail)[:200]) if detail else ""))
+
+    if not a.serve_port:
+        # 端口在**调用方**定死：harness 里算的端口调用方拿不到，URL 会拼成 :0
+        a.serve_port = free_port()
 
     async def run():
         # 旧脚本每页各起一个 _cdp；harness 一条会话多页导航即可（同一 ws、Page.enable 一次）。

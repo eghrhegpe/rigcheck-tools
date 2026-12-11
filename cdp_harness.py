@@ -218,6 +218,19 @@ def http_json(url, timeout=3):
         return json.loads(r.read().decode("utf-8"))
 
 
+def free_port():
+    """挑一个当前空闲的本地端口。
+
+    为什么不用固定端口：`_ViewerHTTPServer.allow_reuse_address = False`（R46-F15，
+    防两个服务抢同一端口），于是上一条 serve 退出后留下的 TIME_WAIT 会让下一轮
+    bind 直接 EADDRINUSE——CI 里 boot 冒烟与完整契约是**同一台机器连着两步**，
+    8123/8201 固定端口必然踩（run 306~310 的「临时 serve 未就绪」全是这个）。
+    """
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def wait_http(url, pred, limit):
     t0 = time.time()
     while time.time() - t0 < limit:
@@ -328,6 +341,8 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
                  "可执行文件；PATH 里已找过 google-chrome/chromium/msedge")
     serve = None
     if with_serve:
+        if not serve_port:                 # 0/None = 自动挑端口
+            serve_port = free_port()
         # 端口已被占 = 上一次的 serve 没退干净（Ctrl-C / 超时被杀）。旧实现会照常起新的、
         # 新进程 bind 失败、检查连上**旧进程**——旧进程的 env/根目录可能完全是另一套，
         # 于是「绿」得莫名其妙（12-05 夹具首跑就撞上：连的是没注入夹具的旧服务）。
