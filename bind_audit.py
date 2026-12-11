@@ -160,7 +160,9 @@ def audit_weights(arm, meshes):
     return st
 
 
-SKIPPED = []
+SKIPPED = []      # 这套骨架上根本没有这根骨
+NOOP = []         # 骨在、也转了，但一个顶点都没带动（glTF 把约束烘焙掉了）——不许读成 1.0×
+POSE_MIN_MM = 0.5  # 位移小于这个值就当"没动"：0.5mm 在 1.6m 角色上小于半个像素
 
 
 def audit_leaks(arm, meshes, dist_m=0.12):
@@ -202,6 +204,13 @@ def audit_xtalk(arm, meshes):
 
 
 def audit_stretch(arm, meshes):
+    """逐骨姿态下的边长拉伸。**空转姿态必须被识破**：
+
+    2026-12-11 实测两件 rigify 导出件（matsuri / koharu）：6 个姿态里 5 个最大顶点
+    位移是 0.000mm——骨转了，肉没动。旧读法把它们记成 ratio 1.0 / edges_gt 0，看起来
+    "这些部位没问题"，其实**根本没测**。判词目前只由 spine_fk.002 这一个姿态撑着。
+    所以：位移 < POSE_MIN_MM 的姿态进 NOOP，不出 ratio 行，不计入 worst。
+    """
     _clear(arm)
     rest = {o.name: _co(o) for o in meshes}
     edges = {o.name: np.array([e.vertices[:] for e in o.data.edges])
@@ -215,6 +224,12 @@ def audit_stretch(arm, meshes):
             SKIPPED.append(bone)
             continue
         cur = {o.name: _co(o) for o in meshes}
+        move = max(float(np.abs(np.asarray(cur[n]) - np.asarray(rest[n])).max())
+                   for n in rest) * 1000
+        if move < POSE_MIN_MM:
+            NOOP.append((bone, real, round(move, 3)))
+            _clear(arm)
+            continue
         per = []
         for n, e in edges.items():
             L = np.linalg.norm(cur[n][e[:, 0]] - cur[n][e[:, 1]], axis=1)
@@ -418,6 +433,7 @@ def run_semantic(meshes):
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     SKIPPED.clear()
+    NOOP.clear()
     strict = bool(o.get("strict"))
     a = {"xtalk": float(o.get("xtalk", rp.ACCEPT_XTALK_MM)),
          "leak_dist": float(o.get("leak-dist", 0.12)),
@@ -503,13 +519,19 @@ def main(argv=None) -> int:
         print("AUDIT near-threshold " + " ".join(
             f"{d['part']}(span{d['span']}/top{d['top']}/gap{d['gap']})" for d in cls["near"]))
 
+    if NOOP:
+        print("AUDIT stretch noop %d/%d " % (len({n[0] for n in NOOP}), len(TESTS))
+              + " ".join("%s(%.2fmm)" % (n[0], n[2]) for n in NOOP)
+              + "（骨在、转不动肉：约束已被 glTF 烘焙掉，这些姿态没被测过）")
     if SKIPPED:
         print("AUDIT skipped " + " ".join(sorted(set(SKIPPED))) + "（这套骨架没有这些控制骨）")
-        if len(set(SKIPPED)) >= len(TESTS):
-            print("VERDICT REFUSED 姿态表一根骨都对不上，0.0mm 只是没动，不是没事")
+        if len(set(SKIPPED) | {n[0] for n in NOOP}) >= len(TESTS):
+            print("VERDICT REFUSED 姿态表一根骨都对不上/全线空转，0.0mm 只是没动，不是没事")
             return 2
 
     bad, warn = verdict(st, hits, worst, hair, cls, a, strict)
+    if NOOP:
+        warn.append("POSE_NOOP(%d/%d)" % (len({n[0] for n in NOOP}), len(TESTS)))
     if leaks["verts"] >= a["leak_min"]:
         warn.append("WEIGHT_LEAK")
     print("VERDICT " + ("OK" if not bad else "FAIL " + " ".join(bad))
@@ -518,6 +540,7 @@ def main(argv=None) -> int:
         print(f"AUDIT   XTALK {h['bone']}:{h['deg']} -> {h['group']} {h['mm']:.1f}mm")
 
     rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
+           "pose_noop": [{"bone": n[0], "real": n[1], "move_mm": n[2]} for n in NOOP],
            "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
            "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
            "verdict": bad or ["OK"], "warnings": warn, "strict": strict}

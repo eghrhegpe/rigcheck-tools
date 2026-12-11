@@ -26,6 +26,27 @@ if [ -f "$tool" ]; then
   python3 "$tool" "$root" || exit 1
 fi
 
+# ── 启动冒烟（2026-12-11）──
+# 规则 26 是静态判据（看 import 位置），冒烟是动态兜底：传递依赖要 bpy、
+# 运行期才算的 sys.path、docstring 之外的各种起不来都只有真跑才看得见。
+# 只跑 staged 的 _rigcheck/*.py，timeout 6 / jobs 4（本机 4 核），通常 10~15s。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '^_rigcheck/.*\.py$'; then
+  ss="$root/_rigcheck/smoke_start.py"
+  [ -f "$ss" ] || ss="$root/smoke_start.py"
+  if [ -f "$ss" ]; then
+    files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^_rigcheck/.*\.py$' | sed 's|^_rigcheck/||' | grep -v '^test_' | tr '\n' ',' | sed 's/,$//')
+    if [ -n "$files" ]; then
+      sout=$(cd "$root/_rigcheck" && python3 "$ss" --files "$files" --blender --jobs 4 --timeout 6 2>&1)
+      src=$?
+      printf '%s\n' "$sout" | grep -E "IMPORT_FAIL|SYNTAX_FAIL|SMOKESTART"
+      if [ "$src" -ne 0 ] && [ "${SMOKE_GATE:-0}" = "1" ]; then
+        echo "SMOKE_GATE: staged 文件起不来（上面 IMPORT_FAIL 那条）。修掉或 SKIP_PRECOMMIT=1 放行。" >&2
+        exit 2
+      fi
+    fi
+  fi
+fi
+
 inv="$root/_rigcheck/script_inventory.py"
 [ -f "$inv" ] || inv="$root/script_inventory.py"
 if [ -f "$inv" ] && git diff --cached --name-only --diff-filter=A | grep -qE '^[^/]+\.py$'; then
