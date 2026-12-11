@@ -801,6 +801,8 @@ def tools_index_data(root=None):
     m = _re.search(r"<!--\s*auto:tool-index\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
     if not m:
         return {"schema": "tools_index/1", "rows": [], "error": "016 里没有 auto:tool-index 块"}
+    # 12-12：文档不再维护「共 N 个」这类计数（工具数与 TOOLS 台账重复，且每次加脚本都要
+    # 同时重生成文档，否则 CI 判过期）。这里兼容两种：还写着就取，没写就用表行数兜底。
     hm = _re.search(r"<!--\s*auto:tool-count\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
     header_total = None
     if hm:
@@ -840,6 +842,8 @@ def tools_index_data(root=None):
         mtime = st.st_mtime
     except OSError:
         mtime, mtime_text = None, ""
+    if header_total is None:          # 文档不再写计数 → 用表行数兜底，前端不必改判空
+        header_total = len(rows)
     return {"schema": "tools_index/1", "source": os.path.basename(cands[0]),
             "source_mtime": mtime, "source_mtime_text": mtime_text,
             "header_total": header_total,

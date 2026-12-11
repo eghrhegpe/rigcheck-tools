@@ -58,6 +58,27 @@ if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-fil
   fi
 fi
 
+# ── 生成块新鲜度（2026-12-12）──
+# 工具仓每加一件根级脚本，主仓 docs/016 的工具索引就过期一次；以前只在 CI 里发现，
+# 一次 run 十五分钟，还常常被下一条提交盖掉，看着像「CI 随机红」。搬到提交期：
+# 只在「本次增删了根级 .py」时查，默认只提示，TABLE_GATE=1 才拦。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=AD | grep -qE '^[^/]+\.py$'; then
+  main=""
+  [ -d "$root/../docs" ] && main=$(cd "$root/.." && pwd)
+  [ -z "$main" ] && [ -d "$root/docs" ] && main="$root"
+  table_py="$root/_rigcheck/run.py"
+  [ -f "$table_py" ] || table_py="$root/run.py"
+  if [ -n "$main" ] && [ -f "$table_py" ]; then
+    tout=$(python3 "$table_py" table "$main" --check 2>&1 | grep -E '^× ' | head -5)
+    if [ -n "$tout" ]; then
+      echo "生成块过期（工具仓增删了根级脚本，主仓文档没跟上）：" >&2
+      printf '%s\n' "$tout" >&2
+      echo "修：cd $main && python _rigcheck/run.py table --write，再把改动的 docs 一起提交；急用 SKIP_PRECOMMIT=1。" >&2
+      [ "${TABLE_GATE:-0}" = "1" ] && exit 2
+    fi
+  fi
+fi
+
 inv="$root/_rigcheck/script_inventory.py"
 [ -f "$inv" ] || inv="$root/script_inventory.py"
 if [ -f "$inv" ] && git diff --cached --name-only --diff-filter=A | grep -qE '^[^/]+\.py$'; then
