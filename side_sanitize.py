@@ -30,6 +30,7 @@ from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 ensure_utf8_stdio()
 
+DEFAULT_MIN_W = 0.02   # 对侧权重清到这个量级；再小的是浮点残渣
 SIDE_PART = re.compile(r"_(L|R)(?:_|$)")
 SIDE_BONE = re.compile(r"\.(L|R)(?:\.\d+)?$", re.IGNORECASE)
 
@@ -49,14 +50,13 @@ def opposite(bone: str, part: str) -> bool:
     return bool(s) and s != part
 
 
-def main(argv=None):
-    o = parse_kv_argv()
-    out = o.get("out")
-    if not out:
-        print("--out 必填", file=sys.stderr)
-        return 2
-    want_parts = [p.strip() for p in str(o.get("parts", "")).split(",") if p.strip()]
-    min_w = float(o.get("min-w", 0.02))
+def clean_objects(min_w=0.02, want_parts=None):
+    """清「分侧件」里的对侧骨权重，逐点归一。返回每个件的清账行。
+
+    抽成函数（批28）是为了让"修复"与"量效果"用同一份实现：探针要先量串权造成的形变、
+    再调这里清掉、再量一次——如果探针自己再写一遍清除逻辑，就成了第 2 份实现，
+    哪天这边改了阈值，探针会继续按旧口径证明"修好了"。
+    """
     rows = []
     for ob in bpy.data.objects:
         if ob.type != "MESH" or len(ob.data.vertices) < 50:
@@ -92,6 +92,17 @@ def main(argv=None):
                      "weights_cleared": int(cleared), "weight_sum_removed": round(removed_w, 4)})
         print("SIDE %-12s 侧 %s｜清 %d 条（%.2f 权重）｜涉 %d 顶点"
               % (ob.name, ps, cleared, removed_w, touched))
+    return rows
+
+
+def main(argv=None):
+    o = parse_kv_argv()
+    out = o.get("out")
+    if not out:
+        print("--out 必填", file=sys.stderr)
+        return 2
+    want_parts = [p.strip() for p in str(o.get("parts", "")).split(",") if p.strip()]
+    rows = clean_objects(float(o.get("min-w", DEFAULT_MIN_W)), want_parts)
     if o.get("json"):
         Path(o["json"]).write_text(json.dumps({"parts": rows}, ensure_ascii=False, indent=1),
                                    encoding="utf-8")
