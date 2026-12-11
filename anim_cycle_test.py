@@ -24,10 +24,12 @@ import sys
 
 import bpy
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import skirt_metrics as SM  # noqa: E402
+import skirt_overlap as SO  # noqa: E402
 import addon_utils  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -193,13 +195,18 @@ def run(mode):
             for s in SIDES:
                 Mh = arm.matrix_world @ arm.pose.bones[s].matrix
                 pen = np.maximum(pen, SM.pen_of(SM.to_local(V, Mh), LEG[s]))
+            g_objs = [bpy.data.objects[n] for n in SKIRTS]
+            l_objs = [bpy.data.objects[n] for n in LEGS]
+            gb, _gv, _gf = SO.bvh_of(g_objs, dg, keeps=[(BAND if n == "tripo_part_4" else None) for n in SKIRTS])
+            lb, _lv, _lf = SO.bvh_of(l_objs, dg)
+            op_pairs, _op_tris = SO.overlap_pairs(gb, lb)
             P = pen[pen > 0.002]
-            p99, _smax, _amax, _ap99, _nbig = SM.stretch_stats(V, rest_v, E)
+            p99, _smax, _amax, _ap99, _nbig, _ex = SM.stretch_stats(V, rest_v, E)
             spd = 0.0 if prev is None else abs(deg - prev)
             prev = deg
             frames.append({"i": len(frames), "deg": round(deg, 2), "n": int(len(P)),
                            "pen_max": round(float(P.max() * 1000) if len(P) else 0.0, 2),
-                           "spd": round(spd, 2), "stretch_p99": round(p99, 2)})
+                           "spd": round(spd, 2), "stretch_p99": round(p99, 2), "op": int(op_pairs)})
     return frames
 
 
@@ -208,7 +215,9 @@ out = {"src": os.path.basename(src), "low": LOW, "peak": PEAK, "nf": NF, "cycles
 for mode in ("rigid", "spring"):
     fr = run(mode)
     ns = [x["n"] for x in fr]
-    dirty = [n > 0 for n in ns]
+    oks = [x["op"] for x in fr]
+    dirty = [n > 0 for n in oks]
+    dirty_pts = [n > 0 for n in ns]
     # 连续沾污长度（帧）
     runs, cur = [], 0
     for dd in dirty:
@@ -220,11 +229,13 @@ for mode in ("rigid", "spring"):
     if cur:
         runs.append(cur)
     per = 100.0 * sum(dirty) / max(1, len(dirty))
-    out[mode] = {"frames": fr, "max_n": max(ns), "dirty_pct": round(per, 1),
+    per_pts = 100.0 * sum(dirty_pts) / max(1, len(dirty_pts))
+    out[mode] = {"frames": fr, "max_n": max(ns), "max_op": max(oks), "dirty_pct_op": round(per, 1),
+                 "dirty_pct_pts": round(per_pts, 1), "dirty_pct": round(per, 1),
                  "runs": runs, "max_run": max(runs) if runs else 0,
                  "pen_max": max(x["pen_max"] for x in fr),
                  "stretch_p99": max(x["stretch_p99"] for x in fr)}
-    print("ANIMCYCLE %-6s max_n=%4d dirty=%5.1f%% max_run=%2d  pen_max=%5.2fmm  stretch_p99=%5.2f"
-          % (mode, out[mode]["max_n"], per, out[mode]["max_run"], out[mode]["pen_max"], out[mode]["stretch_p99"]))
+    print("ANIMCYCLE %-6s 面-面 max=%4d dirty=%5.1f%% run=%2d | 邻近度 max=%4d dirty=%5.1f%% | pen_max=%.2fmm"
+          % (mode, out[mode]["max_op"], per, out[mode]["max_run"], out[mode]["max_n"], per_pts, out[mode]["pen_max"]))
 json.dump(out, open(outj, "w", encoding="utf-8"), ensure_ascii=False)
 print("ANIMCYCLE_JSON", outj)

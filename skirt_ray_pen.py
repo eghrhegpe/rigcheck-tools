@@ -26,8 +26,10 @@ import sys
 
 import bpy
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+import skirt_overlap as SO
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outj = argv[0], argv[1]
@@ -129,9 +131,8 @@ def leg_bvh(dg):
 
 
 def overlap(g_bvh, l_bvh):
-    """面-面交叠：返回 (交叠三角对数, 涉及的裙三角数)。这是「真穿」的下界，不受射线方向影响。"""
-    pairs = g_bvh.overlap(l_bvh)
-    return len(pairs), len({a for a, _b in pairs})
+    """面-面交叠（实现见 skirt_overlap，与 anim_cycle_test 共用）。"""
+    return SO.overlap_pairs(g_bvh, l_bvh)
 
 
 def monitored():
@@ -218,6 +219,16 @@ for ang in ANG:
         rows["%s_%g" % (mode, ang)] = r
         print("RAYPEN %-6s %3.0f°  ray: clip=%3d (%.2f%%) max=%.2fmm | 面-面: %d 对 / %d 裙三角"
               % (mode, ang, r["clip"], r["clip_pct"], r["max_pen_mm"], r["og_pairs"], r["og_tris"]))
-json.dump({"src": os.path.basename(src), "z": [Z0, Z1], "settle": SETTLE, "rows": rows},
-          open(outj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+doc = {"src": os.path.basename(src), "z": [Z0, Z1], "settle": SETTLE, "rows": rows}
+json.dump(doc, open(outj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+asset_p = arg("asset", "")
+if asset_p and os.path.exists(asset_p):
+    a = json.load(open(asset_p, encoding="utf-8"))
+    ov = a.setdefault("measured", {}).setdefault("overlap", {})
+    ov["metric"] = "面-面三角交叠对数（裙件 vs 腿件，BVHTree.overlap）"
+    ov["source"] = "skirt_ray_pen.py " + os.path.basename(src)
+    for k, r in rows.items():
+        ov[k] = {"pairs": r["og_pairs"], "skirt_tris": r["og_tris"]}
+    json.dump(a, open(asset_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("RAY_OV_MERGED", asset_p)
 print("RAYPEN_JSON", outj)

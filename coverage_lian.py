@@ -480,23 +480,31 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
     # 所以这一层修不掉，只能登记；再拿它当 FAIL 只会反复触发返工。
     add("C10", "顶环 50/50 恒定内穿（z≈0.525）", KNOWN,
         "静息即 50 点陷进大腿、可见率≈0；恒定状态而非概率事件，需产品定「允许多少常量内穿」")
-    b = band(45, 60)
-    if not b:
-        add("C12a", "前抬 45–60° 裙-腿穿透（报数）", GAP, "asset.json 没有 45–60° 区间的 by_angle 读数")
+    ov = ((asset or {}).get("measured") or {}).get("overlap") or {}
+
+    def op(mod, ang):
+        r = ov.get("%s_%d" % (mod, ang)) or {}
+        return r.get("pairs")
+
+    if op("rigid", 45) is None:
+        add("C12a", "裙-腿面-面交叠（报数）", GAP, "asset.json 无 measured.overlap，跑 skirt_ray_pen --asset 写入")
     else:
-        ns = [int(v.get("n") or 0) for _d, v in b]
-        pm = [float(v.get("pen_max_mm") or 0.0) for _d, v in b]
-        add("C12a", "前抬 45–60° 裙-腿穿透（报数，不判好坏）", KNOWN,
-            "%s° 段点数 %d–%d、最深 %.1f–%.1fmm（口径=骨局部系 >2mm，含内衬贴腿，§六-2 已判过敏感）；登记趋势，不当可见穿模率"
-            % ("/".join("%d" % d for d, _v in b), min(ns), max(ns), min(pm), max(pm)))
+        # 2026-12-12 换口径：邻近度点数（旧 C12a 的 169–462）是伪影，见 docs/1031 §六之六。
+        # 现在只认面-面三角交叠对数；30° 已 69 对，开物理翻倍到 164；45–90° 物理基本中性。
+        add("C12a", "裙-腿面-面交叠（报数，不判好坏）", KNOWN,
+            "rigid 30°=%s / 45°=%s / 60°=%s / 90°=%s 对；spring 30°=%s（翻倍，起点被拉回）/45°=%s（持平）；"
+            "旧邻近度点数已退役（伪影）。可见性以渲染裁定"
+            % (op("rigid", 30), op("rigid", 45), op("rigid", 60), op("rigid", 90),
+               op("spring", 30), op("spring", 45)))
+
     b90 = ba.get("90") or {}
-    if b90.get("stretch_p99_mm") is not None:
-        st = [float(v.get("stretch_p99_mm") or 0.0) for _d, v in b]
+    if b90.get("stretch_p99_mm") is None:
+        add("C12b", "90° 抬腿拉伸 p99（报数）", GAP, "asset.json 缺 90° 的 stretch_p99_mm")
+    else:
+        st = [float(v.get("stretch_p99_mm") or 0.0) for _d, v in band(45, 60)]
         add("C12b", "90° 抬腿拉伸 p99（报数，warn %.0fmm）" % C12_STRETCH_WARN, KNOWN,
             "90°=%.2fmm，45–60° 段 %.2f–%.2fmm；90° 独有（腿抬出裙腔后整条裙被拖走），45–60° 不触发"
             % (float(b90["stretch_p99_mm"]), min(st), max(st)) if st else "90°=%.2fmm" % float(b90["stretch_p99_mm"]))
-    else:
-        add("C12b", "90° 抬腿拉伸 p99（报数）", GAP, "asset.json 缺 90° 的 stretch_p99_mm")
 
     sm = facts.get("seam") or {}
     if sm.get("error") or not sm:
