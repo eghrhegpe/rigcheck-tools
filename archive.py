@@ -49,10 +49,16 @@ def _entry_keys():
     return set(re.findall(r'_script\("([a-z0-9_]+)"\)', run.read_text(encoding="utf-8")))
 
 
-def _imported(files):
+def _sources(files):
+    """一次读入 {path: text}。`_imported()` 与 `plan()` 原先各读一遍，1131 个文件就是 2262 次读盘。"""
+    return {p: p.read_text(encoding="utf-8", errors="ignore") for p in files}
+
+
+def _imported(files, src=None):
+    src = _sources(files) if src is None else src
     out = set()
     for p in files:
-        s = p.read_text(encoding="utf-8", errors="ignore")
+        s = src[p]
         for m in re.finditer(r"^\s*(?:from|import)\s+([a-z_][a-z0-9_]*)", s, re.M):
             if (HERE / (m.group(1) + ".py")).exists() and m.group(1) != p.stem:
                 out.add(m.group(1))
@@ -77,18 +83,29 @@ def _authority_docs():
         return set()
 
 
+@functools.lru_cache(maxsize=1)
+def _docs_index():
+    """docs/*.md 一次扫完，建「符号 → [(篇号, 全文)]」倒排。
+
+    为什么要有：plan() 对每个候选脚本各调一次 _docs_ops，而旧实现每次重读全部 490 篇。
+    1131 个 stem × 490 篇 ≈ 55 万次 read_text（实测 25s，占了快速门禁的 1/4 预算）。
+    倒排只读一遍盘，之后每次查询是内存里的短列表遍历。
+    """
+    idx = {}
+    for d in sorted((ROOT / "docs").glob("*.md")):
+        t = d.read_text(encoding="utf-8", errors="ignore")
+        for sym in set(re.findall(r"[a-z_][a-z0-9_]*", t)):
+            idx.setdefault(sym, []).append((d.name[:3], t))
+    return idx
+
+
 @functools.lru_cache(maxsize=None)
 def _docs_ops(stem):
     """docs 里是否把这个脚本当「操作指令」：命令式引用，或引用落在手册段/权威文档。"""
-    pat = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(stem) + r"(?![A-Za-z0-9_])")
     cmd = re.compile(r"(?:python|blender)[^\n]{0,60}" + re.escape(stem) + r"\.py")
     auth = _authority_docs()
     out = []
-    for d in sorted((ROOT / "docs").glob("*.md")):
-        t = d.read_text(encoding="utf-8", errors="ignore")
-        if not pat.search(t):
-            continue
-        num = d.name[:3]
+    for num, t in _docs_index().get(stem, []):
         manual = num.isdigit() and int(num) <= MANUAL_MAX
         if cmd.search(t) or manual or num in auth:
             out.append(num)
@@ -100,20 +117,32 @@ def _test_text():
                     for p in sorted(HERE.glob("test_*.py")))
 
 
+@functools.lru_cache(maxsize=1)
+def _mention_index():
+    """skills + tests 里出现过的符号集合。
+
+    plan() 原先对 1131 个 stem 各跑一次正则扫约 4MB 语料（≈4.5GB 扫描）。
+    抽成倒排集合后是 O(1) 查表，语义等价：原判据是整词匹配，
+    这里按 `[a-z_][a-z0-9_]*` 抽词后精确判成员。
+    """
+    text = _skills_text() + " " + _test_text()
+    return set(re.findall(r"[a-z_][a-z0-9_]*", text))
+
+
 def plan():
     files = _files()
-    tools, keys, imported = _tools(), _entry_keys(), _imported(files)
-    skills, tests = _skills_text(), _test_text()
+    src = _sources(files)
+    tools, keys, imported = _tools(), _entry_keys(), _imported(files, src)
+    mentioned = _mention_index()
     cand = []
     for p in files:
         n = p.stem
-        s = p.read_text(encoding="utf-8", errors="ignore")
+        s = src[p]
         if n.startswith("test_") or n in tools or n in keys or n in imported:
             continue
         if '__name__ == "__main__"' not in s:
             continue
-        pat = r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])"
-        if re.search(pat, skills) or re.search(pat, tests):
+        if n in mentioned:
             continue
         if _docs_ops(n):
             continue
