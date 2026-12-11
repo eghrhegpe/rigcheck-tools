@@ -144,27 +144,81 @@ def uf_union(parent, a, b):
 
 
 class UnionFind:
-    """并查集（路径减半 + 按首次出现挂根，与仓内手写版逐位同根）。
+    """已知键 0..n-1 的并查集（路径减半）。
 
     存在的理由不止去重：`quad_seam.py` 曾两次重赋模块级 `parent`，
     而 `find` 读的是那个全局变量 —— 第二段跑起来时第一段的延迟调用会串到错的 parent。
     用实例把作用域收进对象，这类隐式状态就消失了。
+
+    `root_of_a`：根编号挂哪个方向。
+      - False（默认，与 `uf_union` / `components` 一致）：`parent[rb] = ra`
+      - True（与 `mesh_topo.lazy/list` 与 `topology.union_find` 一致）：`parent[ra] = rb`
+    两者连通块完全相同，只有根编号不同。**迁移时不要为了"统一"随手改它**：
+    旧调用方若把 root 当键打印，读数会整片变。
     """
 
-    __slots__ = ("p",)
+    __slots__ = ("p", "root_of_a")
 
-    def __init__(self, n):
+    def __init__(self, n, root_of_a=False):
         self.p = list(range(n))
+        self.root_of_a = root_of_a
 
     def find(self, x):
-        return uf_find(self.p, x)
+        p = self.p
+        while p[x] != x:
+            p[x] = p[p[x]]
+            x = p[x]
+        return x
 
     def union(self, a, b):
-        uf_union(self.p, a, b)
+        """合并；返回是否真的合并了（旧调用方依赖这个布尔）。"""
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        if self.root_of_a:
+            self.p[ra] = rb
+        else:
+            self.p[rb] = ra
+        return True
+
+    def pair(self):
+        """`(find, union)` 二元组，给「解包成两个函数」的老调用方。"""
+        return self.find, self.union
+
+    def count(self):
+        """连通块个数。"""
+        return len({self.find(k) for k in range(len(self.p))})
 
     def groups(self, keys=None):
         """→ {root: [成员…]}；keys 给定时只收这些键（顺序保持传入顺序）。"""
         out = {}
-        for k in (self.p if keys is None else keys):
+        for k in (range(len(self.p)) if keys is None else keys):
             out.setdefault(self.find(k), []).append(k)
         return out
+
+
+def lazy_union_find():
+    """未知键集合的并查集：键是边扫边建的（UV 角键、面角索引）。
+
+    返回 `(find, union, count)`；`union` 返回是否真的合并，`count()` 是连通块数
+    —— 旧代码里那句 `len({find(x) for x in parent})`。
+    """
+    parent = {}
+
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+        return ra != rb
+
+    def count():
+        return len({find(k) for k in parent})
+
+    return find, union, count

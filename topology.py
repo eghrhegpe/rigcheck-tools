@@ -6,6 +6,8 @@
 
 新增口径时：在这里加函数，并同步 SHELL_DEFS；不要在调用点自己写并查集。
 """
+from core import topo
+
 SHELL_DEF = "face"
 SHELL_DEFS = ("face", "vertex")
 

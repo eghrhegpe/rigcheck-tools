@@ -2,7 +2,7 @@
 import random
 import unittest
 
-from core.topo import UnionFind
+from core.topo import UnionFind, lazy_union_find
 
 
 def _legacy(n, edges):
@@ -68,12 +68,44 @@ class UnionFindTest(unittest.TestCase):
         self.assertNotEqual(a.find(0), a.find(2))
         self.assertNotEqual(b.find(0), b.find(2))
 
+    def test_root_of_a_matches_legacy_factories(self):
+        """ra→rb 挂向（lazy/list/topology 三个工厂的口径）必须与 rb→ra 只差根编号、连通块相同。"""
+        n, e = 6, [(0, 1), (3, 4)]
+        a = UnionFind(n)
+        b = UnionFind(n, root_of_a=True)
+        for x, y in e:
+            a.union(x, y)
+            b.union(x, y)
+        ga = {frozenset(v) for v in a.groups().values()}
+        gb = {frozenset(v) for v in b.groups().values()}
+        self.assertEqual(ga, gb)
+        self.assertEqual([b.find(i) for i in range(n)], [1, 1, 2, 4, 4, 5])
+
+    def test_union_returns_bool(self):
+        uf = UnionFind(3)
+        self.assertTrue(uf.union(0, 1))
+        self.assertFalse(uf.union(0, 1))
+
     def test_groups_helper(self):
         uf = UnionFind(5)
         uf.union(0, 2)
         g = uf.groups([0, 2])
         self.assertEqual(len(g), 1)
         self.assertEqual(sorted(next(iter(g.values()))), [0, 2])
+
+
+class LazyTest(unittest.TestCase):
+    def test_lazy_unknown_keys(self):
+        find, union, count = lazy_union_find()
+        union(0, 1)
+        union(3, 4)
+        self.assertEqual([find(i) for i in range(6)], [1, 1, 2, 4, 4, 5])
+        self.assertEqual(count(), 4)
+
+    def test_lazy_union_returns_bool(self):
+        _find, union, _c = lazy_union_find()
+        self.assertTrue(union(0, 1))
+        self.assertFalse(union(0, 1))
 
 
 if __name__ == "__main__":
