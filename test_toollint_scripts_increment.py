@@ -1,0 +1,56 @@
+# -*- coding: utf-8 -*-
+"""test_toollint_scripts_increment.py — 规则 17 的「增量口径」钉子。
+
+背景（2026-12-11）：钩子里的 `scripts-increment` 原来是**全树口径**——拿
+`scripts_root_baseline.FROZEN` 冻结名单比，名单一过期，缺口就按天累积成一条恒红的数
+（当天实测 90 个）。单次提交的人既修不动它、也不是它造成的，只能 `SKIP_PRECOMMIT=1`；
+闸就此退化成「所有人都学会跳过」。改成 `only=` 之后，钩子只问一句「本次新加的脚本有入口吗」，
+存量盘点归全量 toollint / doctor。
+
+这批用例只钉语义，不钉具体数字（数字随仓变）：
+  · 全树口径仍能看见过期缺口（否则本规则没意义，也验证不到 only 的差异）；
+  · only 口径只回传被点名的 stem，不把别人的缺口算到你头上；
+  · only 口径不判「名单缺项」（删文件的人不该被无关缺项连坐）。
+"""
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import toollint  # noqa: E402
+
+
+class ScriptsIncrementOnly(unittest.TestCase):
+    def test_full_tree_still_sees_the_gap(self):
+        res = toollint.check_scripts_increment(HERE.parent, HERE)
+        self.assertEqual(res["error"], "")
+        self.assertTrue(res["new_unregistered"], "全树口径应还能看见冻结名单外的未收编件")
+
+    def test_only_mode_judges_just_the_named_stem(self):
+        full = toollint.check_scripts_increment(HERE.parent, HERE)
+        victim = full["new_unregistered"][0]
+        res = toollint.check_scripts_increment(HERE.parent, HERE, extra=[victim], only={victim})
+        # 只回这一个，不把其余几十个也算进本次提交
+        self.assertEqual(res["new_unregistered"], [victim])
+        self.assertEqual(res["judged"], [victim])
+
+    def test_only_mode_clean_stem_is_empty(self):
+        # test_*.py 按口径自带入口；用它当「干净件」
+        res = toollint.check_scripts_increment(HERE.parent, HERE, only={"test_unbound_hotspots"})
+        self.assertEqual(res["new_unregistered"], [])
+        self.assertEqual(res["judged"], ["test_unbound_hotspots"])
+
+    def test_only_mode_does_not_judge_dropped(self):
+        res = toollint.check_scripts_increment(HERE.parent, HERE, only={"toollint"})
+        self.assertEqual(res["dropped"], [], "增量形态不判名单缺项，否则删文件的人被连坐")
+
+    def test_fast_mode_passes_only(self):
+        """钩子那条路必须走 only=（否则本文件的语义在提交时根本不生效）。"""
+        src = (HERE / "toollint.py").read_text(encoding="utf-8")
+        self.assertIn("only=set(nf_stems)", src)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

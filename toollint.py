@@ -263,7 +263,7 @@ def script_kind(here: Path, stem: str) -> str:
     return _KIND_LIB
 
 
-def check_scripts_increment(root: Path, here: Path, extra: list | None = None):
+def check_scripts_increment(root: Path, here: Path, extra: list | None = None, only=None):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
 
     为什么不是「未收编 > 0 就硬红」：那会当场红 105 件 ⇒ doctor 立刻 ❌ ⇒ 硬红变噪音
@@ -277,9 +277,16 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None):
       · `test_*.py` ⇒ 有入口（`run.py selftest` 的 `HERE.glob("test_*.py")` 逐个跑）；
       · `viewer_*_check.py` ⇒ 有入口（独立 `--json` CLI，AGENTS 明写）。
     ⇒ 存量 105 件里其实只有几十件真的「谁也调不到」；本规则只拦**新增**且真的没入口的。
+
+    `only`（2026-12-11 加）＝只判这批 stem，钩子里传**本次 staged 新增的根级脚本**。
+    不给 `only` 才是全树口径：拿 `scripts_root_baseline.FROZEN` 冻结名单去比，名单一旦
+    过期，缺口就按天累积成一条恒红的数（当天实测 90 个）——而单次提交的人既修不动它、
+    也不是它造成的，只能 `SKIP_PRECOMMIT=1`。闸变成「所有人都学会跳过」，比没有闸更坏。
+    钩子要问的其实只有一句「**你这次新加的**这个脚本有入口吗」，答得出、也修得动；
+    「全仓还有多少没入口」属于存量盘点，归 `toollint` 全量 / doctor，不归提交。
     """
     res = {"new_unregistered": [], "stock_unregistered": [], "dropped": [],
-           "n_scripts": 0, "error": ""}
+           "n_scripts": 0, "judged": [], "error": ""}
     try:
         from scripts_root_baseline import FROZEN
     except Exception as e:  # noqa: BLE001
@@ -308,6 +315,14 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None):
     unregistered = {s for s in scripts if not has_entry(s, refs, tool_stems)}
     res["buckets"] = {s: script_kind(here, s) for s in sorted(unregistered)}
     frozen = set(FROZEN)
+    if only is not None:
+        # 增量形态：只回这批 stem 的判定，不把「名单过期缺口」算到本次提交头上。
+        judged = {s for s in only if s}
+        res["judged"] = sorted(judged)
+        res["new_unregistered"] = sorted(s for s in judged if s in unregistered and s not in frozen)
+        res["stock_unregistered"] = sorted(s for s in judged if s in unregistered and s in frozen)
+        res["dropped"] = []  # 名单缺项是全树一致性，增量形态不判（否则删文件的人被无关缺项连坐）
+        return res
     res["new_unregistered"] = sorted((unregistered & set(scripts)) - frozen)
     res["stock_unregistered"] = sorted((unregistered & set(scripts)) & frozen)
     res["dropped"] = sorted(frozen - set(scripts))
@@ -2084,7 +2099,8 @@ def run_fast(root: Path, here: Path) -> int:
     def _new_hits(hits):
         return [h for h in hits if h[0] in files and h[1] in (added.get(h[0]) or set())]
 
-    sinc = check_scripts_increment(root, here, extra=sorted(p[:-3] for p in newf))
+    nf_stems = sorted(p[:-3] for p in newf)
+    sinc = check_scripts_increment(root, here, extra=nf_stems, only=set(nf_stems))
     if sinc["error"]:
         rc = 1
         print("× " + sinc["error"])
@@ -2095,7 +2111,10 @@ def run_fast(root: Path, here: Path) -> int:
             print(f"× 本次新增未收编的根级脚本 {len(nu)} 个（进 rigcheck_tools.TOOLS / 挂 run.py 子命令 / 被根级脚本引用）：")
             for s in nu:
                 print("   - " + s + ".py")
-        print(f"toollint(fast)/scripts-increment：新增未收编 {len(nu)}")
+        if nf_stems:
+            print(f"toollint(fast)/scripts-increment：本次新增 {len(nf_stems)}，未收编 {len(nu)}")
+        else:
+            print("toollint(fast)/scripts-increment：本次无新增根级脚本（跳）")
 
     stdio = [n for n in check_stdio_guard(here) if n in newf]
     if stdio:

@@ -13,18 +13,13 @@ sys.path.insert(0, ".")
 import numpy as np
 
 from b1probe.mask import V_MAX_ATLAS, V_MAX_METRICS, iris_mask as new_mask
+from probe.oldext import old_fn
 from rigcheck_util import pick_by_side, script_argv
 
 
-def old_fn(path, name, globs):
-    s = subprocess.run(["git", "show", "HEAD:" + path], capture_output=True,
-                       text=True, check=True).stdout
-    t = ast.parse(s)
-    n = next(x for x in ast.walk(t) if isinstance(x, ast.FunctionDef) and x.name == name)
-    g = dict(globs)
-    exec(compile(ast.get_source_segment(s, n), path, "exec"), g)
-    return g[name]
+B16 = "c3f9728"   # 批16 之前的最后一代：旧体还在 atlas.py 里，未拆 (_iris_mask)
 
+PRE16 = "521fd24^"   # 批16 动手前那一刻：六件的旧体都还完整，之后全变薄壳
 
 fails = []
 n = 0
@@ -38,8 +33,8 @@ def chk(tag, ok, detail=""):
 
 
 # ── ① iris_mask：12 组随机图 × {0~1 float, 0~255 uint8} + 全黑 + 全白
-old_atlas = old_fn("b1probe/atlas.py", "iris_mask", {"np": np})
-old_metrics = old_fn("b1probe/metrics.py", "iris_mask", {"np": np})
+old_atlas = old_fn("b1probe/atlas.py", "iris_mask", {"np": np}, rev=PRE16)
+old_metrics = old_fn("b1probe/metrics.py", "iris_mask", {"np": np}, rev=PRE16)
 rng = np.random.default_rng(7)
 imgs = []
 for _ in range(12):
@@ -60,10 +55,10 @@ chk("mask.thresholds_distinct", tdiff > 0, "diff_px=%d" % tdiff)
 
 # ── ② pick(names, cands, sd)
 SUF3 = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
-old_pick3 = old_fn("cross_contrib_probe.py", "pick", {"SUF": SUF3})
-old_pick3b = old_fn("foot_cross_repair.py", "pick", {"SUF": SUF3})
+old_pick3 = old_fn("cross_contrib_probe.py", "pick", {"SUF": SUF3}, rev=PRE16)
+old_pick3b = old_fn("foot_cross_repair.py", "pick", {"SUF": SUF3}, rev=PRE16)
 SUF2 = lambda sd: (".%s" % sd, ".%s.001" % sd)
-old_pick2 = old_fn("foot_dual_probe.py", "pick", {"SUF": SUF2})
+old_pick2 = old_fn("foot_dual_probe.py", "pick", {"SUF": SUF2}, rev=PRE16)
 
 universe = ["J_Bip_L_Thigh", "J_Bip_L_Thigh.001", "J_Bip_L_Thigh.002",
             "J_Bip_R_Thigh", "J_Bip_R_Thigh.001", "Thigh.L", "Thigh.R.002",
@@ -91,7 +86,7 @@ for names in names_pool[:400]:
 print("pick cases:", cnt)
 
 # ── ③ script_argv
-old_hc = old_fn("hair_cut.py", "_argv", {})
+old_hc = old_fn("hair_cut.py", "_argv", {}, rev=PRE16)
 argvs = [[], ["x.py"], ["x.py", "a", "b"], ["blender", "-b", "-P", "s.py", "--", "a"],
          ["blender", "--", "a", "--", "b"], ["--"], ["x.py", "--", "--json", "o.json"],
          ["s.py", "--x=1"], ["s.py", "a", "--", "b", "c"]]
