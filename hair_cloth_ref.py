@@ -71,18 +71,6 @@ def pick_tip(hair):
     if not cand:
         cand = [i for idxs in big for i in idxs] or list(range(len(me.vertices)))
     return min(cand, key=lambda i: (hair.matrix_world @ me.vertices[i].co).z)
-    names = {vg.name: vg.index for vg in hair.vertex_groups}
-    want = [names[n] for n in names if n.startswith("hairB_0") and n.endswith("4")]
-    if not want:
-        want = [names[n] for n in names if n.startswith("hairB")]
-    best, best_w = None, -1.0
-    for v in hair.data.vertices:
-        for g in v.groups:
-            if g.group in want and g.weight > best_w:
-                best, best_w = v.index, g.weight
-    if best is None:
-        best = min(range(len(hair.data.vertices)), key=lambda i: hair.data.vertices[i].co.z)
-    return best
 
 
 def main():

@@ -216,34 +216,6 @@ def main():
     print("SHEET_RC", rc)
     return 0
 
-    try:
-        from PIL import Image, ImageDraw, ImageFont
-        font = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
-        f_big = ImageFont.truetype(font, 26)
-        f_small = ImageFont.truetype(font, 19)
-        ims = [Image.open(p).convert("RGB") for p in shots]
-        w, h = ims[0].size
-        cap = 118
-        sheet = Image.new("RGB", (w * len(ims), h + cap), (250, 250, 252))
-        for k, im in enumerate(ims):
-            sheet.paste(im, (k * w, 0))
-        d = ImageDraw.Draw(sheet)
-        d.line([(0, h + 1), (sheet.width, h + 1)], fill=(200, 200, 205), width=2)
-        head = ("低头 %s · 发丝扎进躯干：%d 个顶点，最深 %.1f mm"
-                % (pose.replace("Head:", "").replace("X", "°"), len(inside),
-                   max(depth.values()) if depth else 0))
-        sub = ("红球=穿透点（球越大越深，仅标 ≥%.0fmm）；黄尺=最深点 %.1fmm  Depth；"
-               "灰=发件，浅蓝=上衣+手袖" % (min_mm, max(depth.values()) if depth else 0))
-        sub2 = "口径：刚性摆姿（无弹簧）；弹簧模拟后的网格数为另一把尺，见 ADR 二十.177"
-        d.text((18, h + 12), head, font=f_big, fill=(28, 28, 32))
-        d.text((18, h + 50), sub, font=f_small, fill=(70, 70, 78))
-        d.text((18, h + 78), sub2, font=f_small, fill=(120, 120, 130))
-        out = os.path.join(outdir, "pen_sheet.png")
-        sheet.save(out)
-        print("SHEET", out)
-    except Exception as e:
-        print("SHEET_FAIL", e)
-    return 0
 
 
 if __name__ == "__main__":

@@ -33,17 +33,40 @@ ALL = False
 
 
 def struct_snapshot():
-    out = {}
+    files, imports = _parse_all()
+    stems = {}
+    for rel in files:
+        stems.setdefault(os.path.basename(rel)[:-3], []).append(rel)
+    # 被 import 的本地模块：改它影响的是别人，不能因为"不在主链正则里"就不锁。
+    used = set()
+    for rel, names in imports.items():
+        here = os.path.dirname(rel)
+        for name in names:
+            cands = stems.get(name.split(".")[-1], ())
+            same = [q for q in cands if os.path.dirname(q) == here] or list(cands)
+            for q in same:
+                if q != rel:
+                    used.add(q)
+    out = {rel: v for rel, v in files.items()
+           if ALL or SCOPE.search(rel) or rel in used}
+    return out
+
+
+def _parse_all():
+    """一次遍历解析全仓：返回 ({rel: funcs}, {rel: 该文件 import 的模块点名})。
+
+    分两趟做（先全量、再按范围裁）是因为范围里现在有"被谁 import"这一条，
+    而它只能从全量的 import 表里反查——原先边遍历边过滤，物理上做不到。
+    """
+    files, imports = {}, {}
     for p in sorted(walk(ROOT)):
         rel = os.path.relpath(p, ROOT).replace(os.sep, "/")
         if os.path.basename(rel) in ("script_audit.py", "script_snapshot.py"):
             continue
-        if not ALL and not SCOPE.search(rel):
-            continue
         try:
             tree = ast.parse(open(p, encoding="utf-8", errors="replace").read())
         except SyntaxError:
-            out[rel] = {"__parse__": "ERR"}
+            files[rel] = {"__parse__": "ERR"}
             continue
         funcs = {}
         for n in ast.walk(tree):
@@ -55,8 +78,17 @@ def struct_snapshot():
                 src = hashlib.sha1(ast.unparse(n).encode()).hexdigest()[:12]
                 args = ",".join(a.arg for a in n.args.args)
                 funcs[n.name] = [h, len(n.body), args, src]
-        out[rel] = funcs
-    return out
+        files[rel] = funcs
+        names = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                names.update(a.name for a in n.names)
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                names.add(n.module)
+            elif isinstance(n, ast.ImportFrom) and n.level and not n.module:
+                names.update(a.name for a in n.names)
+        imports[rel] = names
+    return files, imports
 
 
 def readout_snapshot():
