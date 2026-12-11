@@ -135,3 +135,36 @@ def dilate_mask(mask):
     out[:, :, 1:] |= mask[:, :, :-1]
     out[:, :, :-1] |= mask[:, :, 1:]
     return out
+
+
+class UnionFind:
+    """并查集（路径减半 + 按首次出现挂根，与仓内三处手写版逐位同根）。
+
+    存在的理由不止去重：`quad_seam.py` 曾两次重赋模块级 `parent`，
+    而 `find` 读的是那个全局变量 —— 第二段跑起来时第一段的延迟调用会串到错的 parent。
+    用实例把作用域收进对象，这类隐式状态就消失了。
+    """
+
+    __slots__ = ("p",)
+
+    def __init__(self, n):
+        self.p = list(range(n))
+
+    def find(self, x):
+        p = self.p
+        while p[x] != x:
+            p[x] = p[p[x]]
+            x = p[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[rb] = ra
+
+    def groups(self, keys=None):
+        """→ {root: [成员…]}；keys 给定时只收这些键（顺序保持传入顺序）。"""
+        out = {}
+        for k in (self.p if keys is None else keys):
+            out.setdefault(self.find(k), []).append(k)
+        return out

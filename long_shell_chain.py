@@ -34,6 +34,7 @@
     别套本工具——--multi-min 1 放行后 +5,341 超线边（12649→17990），净亏；小壳撕裂
     ≤50mm 量级时直接写 known_limits 更划算。放宽 --min-span/--multi-min 前先算这笔账。
 """
+from core import topo
 import bpy, sys, json
 import numpy as np
 from collections import defaultdict
@@ -69,16 +70,10 @@ me = mesh.data; n = len(me.vertices)
 assert all(abs(mesh.matrix_world[i][j] - (1.0 if i==j else 0.0)) < 1e-9 for i in range(4) for j in range(4)), "matrix_world 非 identity（docs/174 坑）"
 
 # ---- 连通壳 ----
-parent = list(range(n))
-def find(a):
-    while parent[a]!=a: parent[a]=parent[parent[a]]; a=parent[a]
-    return a
-def union(a,b):
-    ra,rb=find(a),find(b)
-    if ra!=rb: parent[rb]=ra
-for e in me.edges: union(e.vertices[0], e.vertices[1])
+uf = topo.UnionFind(n)
+for e in me.edges: uf.union(e.vertices[0], e.vertices[1])
 groups = defaultdict(list)
-for i in range(n): groups[find(i)].append(i)
+for i in range(n): groups[uf.find(i)].append(i)
 
 co = np.empty(n*3, dtype=np.float32); me.vertices.foreach_get("co", co); co=co.reshape(n,3)
 gnames = [g.name for g in mesh.vertex_groups]

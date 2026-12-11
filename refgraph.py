@@ -31,7 +31,8 @@ CLUSTER_RE = re.compile(
 
 
 def py_files() -> list[Path]:
-    return sorted(HERE.glob("*.py"))
+    import registry
+    return registry.script_paths(HERE)
 
 
 def refs_of(p: Path) -> tuple[set[str], set[str]]:

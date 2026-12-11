@@ -192,17 +192,13 @@ def _tools_dir(root: Path) -> Path:
 
 
 def _git_scripts(tools: Path) -> list[str] | None:
-    """工具仓 **HEAD** 的根级 `*.py` 名单；git 不可用 / 不是仓库 / 超时报错 → None。"""
-    import subprocess
-    try:
-        r = subprocess.run(["git", "-C", str(tools), "ls-tree", "-r", "--name-only", "HEAD"],
-                           capture_output=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if r.returncode != 0:
-        return None
-    out = r.stdout.decode("utf-8", errors="replace").splitlines()
-    return [n for n in out if "/" not in n and n.endswith(".py")]
+    """工具仓 **HEAD** 的根级 `*.py` 名单；git 不可用 → None（调用方退回盘上 glob）。
+
+    实现在 registry（同一段 git ls-tree 以前在 docgen / toollint / registry 各写一遍）。
+    """
+    import registry
+    got = registry.tracked_stems(tools)
+    return None if got is None else [n + ".py" for n in got]
 
 
 def _is_temp(stem: str) -> bool:
@@ -213,8 +209,9 @@ def _is_temp(stem: str) -> bool:
 
 
 def _root_py(names) -> list[str]:
-    """根级、非 `__init__.py` 的脚本名（HEAD 名单与盘上 glob 共用同一过滤）。"""
-    return [n for n in names if n.endswith(".py") and "/" not in n and n != "__init__.py"]
+    """根级、非 `__init__.py` 的脚本名（HEAD 名单与盘上 glob 共用同一过滤，实现在 registry）。"""
+    import registry
+    return registry.root_py(names)
 
 
 def _tool_counts(root: Path) -> tuple[int, int]:

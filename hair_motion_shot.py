@@ -52,9 +52,10 @@ def main():
         print("MOTION spring joints=%d" % sum(len(s.joints) for s in sb.springs))
 
     # 关键帧：低头 45 / 回正 / 侧摆 20 / 回正
+    # 注意：角色朝 -Y，Head 局部 +X 旋转是「抬头」，低头必须取 -45（2026-12-11 修正）
     hp = arm.pose.bones["Head"]
     hp.rotation_mode = "XYZ"
-    keys = [(1, 0, 0), (20, 0, 0), (30, 45, 0), (46, 45, 0),
+    keys = [(1, 0, 0), (20, 0, 0), (30, -45, 0), (46, -45, 0),
             (56, 0, 0), (68, 0, 20), (80, 0, 0), (fend, 0, 0)]
     for f, ax, az in keys:
         hp.rotation_euler[0] = math.radians(ax)

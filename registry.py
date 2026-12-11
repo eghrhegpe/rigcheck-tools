@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def _tracked_stems(here):
+def tracked_stems(here):
     """git 里提交过的根级脚本；拿不到 git 时返回 None（调用方退回 glob）。"""
     try:
         cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
@@ -42,6 +42,11 @@ def script_paths(root=None):
     return sorted(p for p in here.glob("*.py") if p.name != "__init__.py")
 
 
+def root_py(names):
+    """一串文件名 → 根级 `.py`（去掉子目录与 __init__）。docgen 的 HEAD 名单与盘上名单共用。"""
+    return [n for n in names if n.endswith(".py") and "/" not in n and n != "__init__.py"]
+
+
 def script_stems(root=None, tracked_only=False):
     """根级脚名词干。
 
@@ -50,7 +55,7 @@ def script_stems(root=None, tracked_only=False):
     """
     here = Path(root) if root else HERE
     if tracked_only:
-        got = _tracked_stems(here)
+        got = tracked_stems(here)
         if got is not None:
             return got
     return [p.stem for p in script_paths(here)]

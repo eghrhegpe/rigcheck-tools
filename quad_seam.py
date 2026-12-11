@@ -7,6 +7,7 @@
 读数（芳乃私服 v4，29,807 面 / 82.7% 四边面）：1,814 岛 / 占用 76.3% / 自重叠 544 格 /
     p95 1.69 / p99 2.69 / 未解面 4,979（17%）。对照 Tripo 智能UV 80.0% / 1.30 倍内、xatlas 56.7%。
 """
+from core import topo
 import json
 import math
 import os
@@ -85,24 +86,16 @@ for p in me.polygons:
     for k in range(len(vs)):
         e2f.setdefault(tuple(sorted((vs[k], vs[(k + 1) % len(vs)]))), []).append(p.index)
 
-parent = list(range(len(me.polygons)))
-def find(x):
-    while parent[x] != x:
-        parent[x] = parent[parent[x]]; x = parent[x]
-    return x
-def union(a, b):
-    ra, rb = find(a), find(b)
-    if ra != rb:
-        parent[rb] = ra
+uf_f = topo.UnionFind(len(me.polygons))
 
 hid = [int(x) for x in np.where(~fv)[0]]
 hs = set(hid)
 for (_a, _b), fs in e2f.items():
     if len(fs) == 2 and fs[0] in hs and fs[1] in hs:
-        union(fs[0], fs[1])
+        uf_f.union(fs[0], fs[1])
 groups = {}
 for f in hid:
-    groups.setdefault(find(f), []).append(f)
+    groups.setdefault(uf_f.find(f), []).append(f)
 big = {r for r, g in groups.items() if len(g) >= TH}
 if not big and groups:
     big = {max(groups, key=lambda r: len(groups[r]))}
@@ -112,7 +105,7 @@ for (a, b), fs in e2f.items():
     if len(fs) != 2:
         continue
     f0, f1 = fs
-    if ((not fv[f0]) and find(f0) in big) != ((not fv[f1]) and find(f1) in big):
+    if ((not fv[f0]) and uf_f.find(f0) in big) != ((not fv[f1]) and uf_f.find(f1) in big):
         e = edge_key_to_idx.get(tuple(sorted((a, b))))
         if e is not None:
             me.edges[e].use_seam = True
@@ -121,13 +114,13 @@ for (a, b), fs in e2f.items():
 print(f"SEAMS visibility={mk}")
 
 # 岛的划分（不跨缝）
-parent = list(range(len(me.polygons)))
+uf_i = topo.UnionFind(len(me.polygons))
 for key, fs in e2f.items():
     if len(fs) == 2 and key not in seam:
-        union(fs[0], fs[1])
+        uf_i.union(fs[0], fs[1])
 isl = {}
 for p in me.polygons:
-    isl.setdefault(find(p.index), []).append(p.index)
+    isl.setdefault(uf_i.find(p.index), []).append(p.index)
 print(f"ISLANDS {len(isl)} sizes_top={sorted((len(v) for v in isl.values()), reverse=True)[:6]}")
 
 

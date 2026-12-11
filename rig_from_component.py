@@ -9,6 +9,7 @@
 
 用法: blender -b --factory-startup -P rig_from_component.py -- <in.obj> [--render <dir>] [--save <out.blend>]
 """
+from core import topo
 import bpy, sys, os, json
 from core.geom import seg_dist  # noqa: E402
 from mathutils import Vector
@@ -38,20 +39,12 @@ H = spans[up]
 lo = min(p[up] for p in pts)
 clat = (max(p[lat] for p in pts) + min(p[lat] for p in pts)) / 2
 
-parent = list(range(len(me.vertices)))
-def find(a):
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]; a = parent[a]
-    return a
-def union(a, b):
-    ra, rb = find(a), find(b)
-    if ra != rb:
-        parent[rb] = ra
+uf = topo.UnionFind(len(me.vertices))
 for e in me.edges:
-    union(e.vertices[0], e.vertices[1])
+    uf.union(e.vertices[0], e.vertices[1])
 comps = defaultdict(list)
 for i in range(len(me.vertices)):
-    comps[find(i)].append(i)
+    comps[uf.find(i)].append(i)
 
 arm_comps, other = [], []
 for root, vs in comps.items():
