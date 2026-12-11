@@ -538,7 +538,9 @@ TOOLS = {
     },
     "pmx_skirt_probe": {
         "file": "pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体"),
-        "entry": "main",
+        # 可直跑（main(argv) + __main__），没有 run.py 子命令 ⇒ raw；原写 "main" 是非法值
+        # （2026-12-11 被 test_subcommands 报出，与 anim_freq 同一个错法）。
+        "entry": "raw",
         "purpose": "读 PMX 裙刚体/关节参数（形状半径、质量、阻尼、限位、碰撞组）与他人裙物理做对照",
     },
     "postbuild_gate": {

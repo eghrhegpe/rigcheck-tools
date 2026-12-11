@@ -4962,7 +4962,8 @@ def cmd_stages(a) -> int:
     for b in bad:
         print(f"  × {b}")
     print(f"stages：{'一致' if not bad else f'{len(bad)} 处不一致'}")
-    return 2 if bad else 0
+    # 同上：不一致是「有违规」= 1，不是「没判成」。
+    return 1 if bad else 0
 
 
 def cmd_skillnum(a) -> int:
@@ -4973,7 +4974,9 @@ def cmd_skillnum(a) -> int:
         print(f"skillnum：{len(hits)} 处旧绑定阶段号（应写 U1/U2/U3/U4；S6 与 S4a/S4b/S5a/S5b 例外）")
     else:
         print("skillnum：0 处旧绑定阶段号")
-    return 2 if (hits and getattr(a, "strict", False) is True) else 0
+    # 口径：1 = 有违规（这里就是有残留），2 = 没判成。此前这里返回 2，
+    # 与 gate_rc 单一事实源冲突（`rc-wording` 规则把这个语病记了 2 处存量）。
+    return 1 if (hits and getattr(a, "strict", False) is True) else 0
 
 
 def cmd_relink(a) -> int:
@@ -5984,11 +5987,11 @@ def build_parser():
     lp.set_defaults(func=cmd_relink)
 
     sn = sub.add_parser("skillnum", help="绑定技能包里是否残留旧阶段号 S2/S3/S4/S5（docs/816）", parents=[common])
-    sn.add_argument("--strict", action="store_true", help="有残留时 rc=2")
+    sn.add_argument("--strict", action="store_true", help="有残留时 rc=1（有违规；2 只用于「没判成」）")
     sn.set_defaults(func=cmd_skillnum)
 
     st = sub.add_parser("stages", help="绑定阶段单源表；--check 校验 SKILL/792 与它一致（docs/817）", parents=[common])
-    st.add_argument("--check", action="store_true", help="校验各文档阶段表述，不一致 rc=2")
+    st.add_argument("--check", action="store_true", help="校验各文档阶段表述，不一致 rc=1（有违规；2 只用于「没判成」）")
     st.set_defaults(func=cmd_stages)
 
     sx = sub.add_parser("skillxref", help="技能卡↔执行层对账：子命令/判词/证据位/交付闸（docs/818）", parents=[common])

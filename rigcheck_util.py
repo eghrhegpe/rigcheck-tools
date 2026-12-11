@@ -913,6 +913,8 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 
     默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
+    2026-12-11：补 flush + fsync(文件) + 目录 fsync（尽力），并把「原子 ≠ 持久」写进 docstring
+    ——此前只保证「读者看不到半截」，掉电后内容是否落盘没人管（census §十七）。
     `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）。
     """
     import json
@@ -930,6 +932,11 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
                 json.dump(obj, f, ensure_ascii=False, indent=indent)
             else:
                 json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
 
     if not atomic:
         _dump(p)
@@ -941,6 +948,7 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
         try:
             _dump(tmp)
             os.replace(tmp, p)
+            _fsync_dir(d)
         finally:
             if os.path.exists(tmp):      # _dump/替换失败都不留半截临时件
                 try:
@@ -1013,11 +1021,37 @@ def file_lock(target, timeout: float = 10.0, poll: float = 0.05):
         fh.close()
 
 
+def _fsync_dir(path_dir: str) -> None:
+    """尽力把「目录项变更」刷下去（POSIX 才有；Windows 无此概念，直接跳过）。
+
+    `os.replace` 保证的是**命名原子性**（读者要么看到旧件、要么看到新件），
+    不保证内容已经落盘。掉电后是否还在，取决于「文件 fsync + 目录 fsync」两步。
+    """
+    if not path_dir or os.name != "posix":
+        return
+    try:
+        fd = os.open(path_dir, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def atomic_write_text(path, text: str, newline: str | None = None) -> str:
-    """原子写文本：唯一临时名 → os.replace（并发读侧永远读不到半截件）。
+    """原子写文本：唯一临时名 → flush+fsync → os.replace（并发读侧永远读不到半截件）。
 
     newline 传 None 用默认翻译；传 "" 则不做行尾翻译（manifest 的 CRLF 保真靠这个）。
     与 write_json 同款「唯一临时名 + replace」纪律（R38-F1 并发写同一路径抢临时文件）。
+
+    边界（2026-12-11 census §十七 校准）：这里给的是**命名原子性**，
+      ① 并发读者看不到半截件 —— 有；
+      ② 进程被杀后不留半截目标件 —— 有（临时件在 finally 里清）；
+      ③ **掉电后仍在新内容** —— 靠 flush + fsync(文件) 争取，目录项再 fsync 一次尽力而为
+         （`_fsync_dir`，Windows 无此概念）。② 与 ③ 不是一回事，别把「原子写」当「持久化」。
     """
     import uuid
     p = os.fspath(path)
@@ -1028,7 +1062,13 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     try:
         with open(tmp, "w", encoding="utf-8", newline=newline) as f:
             f.write(text)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
         os.replace(tmp, p)
+        _fsync_dir(d)
     finally:
         if os.path.exists(tmp):
             try:
