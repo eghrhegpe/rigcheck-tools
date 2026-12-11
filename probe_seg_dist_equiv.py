@@ -14,21 +14,22 @@
 
     blender -b -P _rigcheck/probe_seg_dist_equiv.py
 """
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-# 上面这行原为 `sys.path.insert(...)`，本文件却没 `import os/sys`（B4 注 bootstrap 时带进来的），
-# 于是「seg_dist 等价性证据」这个脚本自己在第 17 行就 NameError —— 证据跑不起来，比没有更糟。
-from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 import ast
 import json
+import os
 import random
 import subprocess
 import sys
 
+import bpy  # noqa: F401  （本探针只在 blender 里跑：要 mathutils 对照 float32 精度上限）
 import numpy as np
 from mathutils import Vector
 
-HERE = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
+# 一次 bootstrap：B4 的 verdictify 曾在这里插过一行 `sys.path.insert(...)`，而本文件那时
+# 还没有 `import sys`，于是这个「等价性证据」脚本自己在导入期就 NameError（证据跑不起来）。
+HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from core.geom import seg_dist as CANON  # noqa: E402
 
 VARIANTS = [
