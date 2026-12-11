@@ -284,7 +284,7 @@ TOOLS = {
         "purpose": "网格级穿插：蒙皮后头发顶点 vs 躯干壳（射线奇偶），含弹簧模拟；collider 只推骨，这一层才能证明顶点脱出",
     },
     "hair_spring": {
-        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SPRINGS", "ARGS", "EXPORT"),
+        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT"),
         "entry": None,
         "purpose": "发骨链接 VRM SpringBone 并导出 .vrm（joint.node.bone_name 才是导出读的字段；非人形骨架要放行）",
     },
@@ -438,7 +438,7 @@ TOOLS = {
     },
     "skirt_clearance_probe": {
         "file": "skirt_clearance_probe.py", "runner": "blender",
-        "digest": ("裙", "穿透", "CLEAR"),
+        "digest": ("裙", "穿透", "CLEAR", "CLEAR_LEG", "CLEAR_TOP"),
         "purpose": "在**大腿骨局部系**里量裙面陷进腿肉的深度（随腿动，不受世界 z 变化干扰）；旧 POKE 的 z 带×方位格口径会被 collider 推裙「骗过」（ADR 二十.198）",
     },
     "skirt_pose_shot": {
