@@ -7,6 +7,35 @@ import shell_key
 
 BASE = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.work/trials/t3_features/b1_v2_features.obj')
 
+
+def synth_obj(path, n=12, k=12):
+    """12 块彼此分离的平面网格（每块 k×k 个四边形 → 2k² 个三角面）。
+
+    这个测试原先只认 `.work/trials/.../b1_v2_features.obj`（一次性 dump，料不进库），
+    换台机器/清过 .work 就整件 ENV，等于没测（12-12 testrun 点名暴露）。
+    壳的判据与真实资产无关，只与「几块互不相连的几何」有关，所以自带夹具：
+    k=12 → 每壳 288 面，drop 27 面 ≈ 9.4%，正落在 10% 容差内（与原先真 dump 同量级）。
+    """
+    Vs, Fs = [], []
+    for i in range(n):
+        ox, oy = 3.0 * (i % 4), 3.0 * (i // 4)
+        grid = np.array([[ox + x / k, oy + y / k, 0.0]
+                         for y in range(k + 1) for x in range(k + 1)], dtype=float)
+        faces = []
+        for y in range(k):
+            for x in range(k):
+                a = y * (k + 1) + x
+                faces += [[a, a + 1, a + k + 2], [a, a + k + 2, a + k + 1]]
+        Vs.append(grid)
+        Fs.append(np.array(faces, dtype=int) + len(np.vstack(Vs)) - len(grid))
+    write_obj(path, np.vstack(Vs), np.vstack(Fs))
+    return path
+
+
+def base_obj(tmpdir):
+    """有真 dump 就用真的；没有就用合成夹具（两者都是 12 壳）。"""
+    return BASE if os.path.exists(BASE) else synth_obj(os.path.join(tmpdir, 'synth12.obj'))
+
 def write_obj(path, V, F):
     with open(path, 'w') as f:
         for v in V: f.write('v %.6f %.6f %.6f\n' % tuple(v))
@@ -57,9 +86,9 @@ def split_one(V, F):
     newF = np.array([[mp[int(i)] for i in face] for face in F[fidx]])
     return np.vstack([V, newV]), np.vstack([F, newF])
 
-def run(name, V, F, tmp):
+def run(name, V, F, tmp, base):
     p = os.path.join(tmp, name + '.obj'); write_obj(p, V, F)
-    srcV, srcF = shell_key.load_obj(BASE)
+    srcV, srcF = shell_key.load_obj(base)
     dstV, dstF = shell_key.load_obj(p)
     r = shell_key.match(shell_key.shells(srcV, srcF), shell_key.shells(dstV, dstF))
     s, ok = shell_key.summarize(r, len(shell_key.shells(srcV, srcF)), len(shell_key.shells(dstV, dstF)))
@@ -68,18 +97,19 @@ def run(name, V, F, tmp):
     return r, s
 
 def main():
-    V, F = shell_key.load_obj(BASE)
     with tempfile.TemporaryDirectory() as tmp:
-        r, s = run('exact', V, F, tmp)
+        base = base_obj(tmp)
+        V, F = shell_key.load_obj(base)
+        r, s = run('exact', V, F, tmp, base)
         assert s['matched'] == 12 and s['ok'], 'exact 应 12/12'
-        r, s = run('drop5', *face_drop(V, F, 5), tmp)
+        r, s = run('drop5', *face_drop(V, F, 5), tmp, base)
         assert s['matched'] == 12 and s['ok'], '面数 -5 应容差通过'
-        r, s = run('drop27_pct10', *face_drop(V, F, 27), tmp)
+        r, s = run('drop27_pct10', *face_drop(V, F, 27), tmp, base)
         assert s['matched'] == 12 and s['ok'], '面数 -27（约10%）应容差通过'
-        r, s = run('merge', *merge_two(V, F), tmp)
+        r, s = run('merge', *merge_two(V, F), tmp, base)
         assert s['merged'] >= 1 or s['merged_count_estimate'] >= 1, '合并应被 merged/计数捕获'
         assert not s['ok'], '合并必须 ok=false'
-        r, s = run('split', *split_one(V, F), tmp)
+        r, s = run('split', *split_one(V, F), tmp, base)
         assert s['split'] >= 1 or s['split_count_estimate'] >= 1, '拆分应被 split/计数捕获'
         assert not s['ok'], '拆分必须 ok=false'
     print('test_shell_key: 5/5 PASS')

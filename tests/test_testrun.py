@@ -148,6 +148,19 @@ class EnvAndLoops(unittest.TestCase):
         self.assertIn("/.work/", T._env_missing("No such file or directory: '/a/.work/b.json'"))
 
 
+class HelpText(unittest.TestCase):
+    """`--help` 必须能跑：help 字符串走 argparse 的 % 格式化，
+    正文里有一个裸 `%`（「占全量 66% 耗时」）就让整条 help 抛 ValueError——
+    12-12 实测 `python3 testrun.py --help` 直接 traceback，连用法都看不到。"""
+
+    def test_help_exits_zero(self):
+        import subprocess
+        r = subprocess.run([sys.executable, str(HERE / "testrun.py"), "--help"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
+        self.assertIn("--jobs", r.stdout)
+
+
 class SnapshotFixtures(unittest.TestCase):
     """5 个测试的 .work 快照已入库（100KB）；删了它们，那 5 个测试会在没有 .work 的机器上红。"""
 

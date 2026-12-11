@@ -561,7 +561,7 @@ def main():
     ap.add_argument("--fast", action="store_true",
                     help="跳过 baseline 里登记为 slow 的文件（跑不完的不算过也不算错）")
     ap.add_argument("--quick", action="store_true",
-                    help="--fast 再加一层：跳过 DEFAULT_HEAVY（>3s 的 19 个，占全量 66% 耗时）。"
+                    help="--fast 再加一层：跳过 DEFAULT_HEAVY（>3s 的 19 个，占全量 66%% 耗时）。"
                          "跳过数会明确打印，不做成静默消失")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--staged", action="store_true",
