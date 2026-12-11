@@ -33,9 +33,47 @@ __all__ = ["sweep", "sweep_collect", "sweep_or_raise", "sweep_fixed", "run_cases
 
 
 def collect(scope, prefix="t_"):
-    """按名排序取本模块的判定函数（模块级、可调用、名字前缀匹配）。"""
-    return [(k, v) for k, v in sorted(scope.items())
-            if k.startswith(prefix) and callable(v)]
+    """按名排序取本模块的判定函数：模块级可调用 + 本模块里 unittest.TestCase 子类的方法。
+
+    2026-12-11 补第二类：此前只收模块级函数，于是「同一文件既写 `def test_x()` 又写
+    `class XxxTest(unittest.TestCase)`」的写法里，类方法**一条都不跑**，而汇总只报模块级
+    的条数——看起来全过。test_weight_rebind 就因此静默漏了 6 条（声明 34 / 自报 30 以外的
+    另外几条也在别的文件里同样漏着）。名字统一成 `类名.方法名`，失败时能一眼看出是谁。
+    """
+    out = [(k, v) for k, v in sorted(scope.items())
+           if k.startswith(prefix) and callable(v)]
+    import inspect
+    import unittest
+    for k in sorted(scope):
+        cls = scope.get(k)
+        if not (inspect.isclass(cls) and issubclass(cls, unittest.TestCase)
+                and cls is not unittest.TestCase):
+            continue
+        for m in sorted(dir(cls)):
+            if not m.startswith(prefix):
+                continue
+            fn = getattr(cls, m, None)
+            if not callable(fn) or getattr(fn, "__test__", True) is False:
+                continue
+            out.append((f"{k}.{m}", _as_case(cls, m)))
+    return out
+
+
+def _as_case(cls, meth):
+    """把 TestCase 的一个方法包成无参可调用（setUp/tearDown 照 unittest 的顺序跑）。"""
+    def run():
+        inst = cls(meth)
+        setup = getattr(inst, "setUp", None)
+        teardown = getattr(inst, "tearDown", None)
+        if setup:
+            setup()
+        try:
+            getattr(inst, meth)()
+        finally:
+            if teardown:
+                teardown()
+    run.__name__ = f"{cls.__name__}_{meth}"
+    return run
 
 
 def sweep(scope, prefix="t_", *, ok="PASS {name}", bad="FAIL {name} -> {err}",
