@@ -10,7 +10,11 @@
 用法:
   blender -b --factory-startup <src.blend> -P leg_axis.py -- <dst.blend>
 """
+import os as _o
+sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+
 import bpy
+from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
 import sys
 import numpy as np
 
@@ -84,9 +88,6 @@ for nm in ("DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-thigh.R", "DEF-shin.R
 GI = {g.name: g.index for g in mesh.vertex_groups}
 
 
-def _ss(x):
-    x = min(1.0, max(0.0, x))
-    return x * x * (3 - 2 * x)
 
 
 def leg_weights(z, sfx):
