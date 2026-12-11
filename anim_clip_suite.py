@@ -45,6 +45,11 @@ CLIPS = {
     "walk": dict(frames=32, stride=0.26, duty=0.62, lift=0.035, bob=0.014, sway=0.010, crouch=0.045),
     "run": dict(frames=20, stride=0.44, duty=0.34, lift=0.090, bob=0.028, sway=0.012, crouch=0.070),
     "idle": dict(frames=96, stride=0.0, duty=0.62, lift=0.0, bob=0.004, sway=0.004, crouch=0.006),
+    # 原地 180° 转向：两脚交替支撑，支撑脚踝点钉死在"落地那一刻的世界坐标"，
+    # 只靠 hips 绕 Z 转 + 腿 IK 去够 → 支撑脚零滑移（不是整体转物体那种假转身）。
+    "turn": dict(frames=24, yaw=180.0, crouch=0.014, lift=0.055),
+    # 起跳：蹲 → 蹬伸 → 腾空收腿 → 落地缓冲 → 回正，腾空段不走 IK（脚不该再被钉在地面）
+    "jump": dict(frames=36, crouch_down=0.060, air_h=0.135, land_crouch=0.070),
 }
 
 # ---------- 几何缓存 ----------
@@ -276,6 +281,137 @@ def apply_pose(t, cfg, stride, duty, lift):
     return fails
 
 
+def set_hips_yaw(deg):
+    pb = arm.pose.bones["DEF-hips"]
+    R = Matrix.Rotation(math.radians(deg), 3, "Z").to_4x4()
+    Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+    pb.rotation_mode = "QUATERNION"
+    pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+
+
+def set_foot_yaw(side, deg):
+    set_orientation(arm, FOOT[side], Matrix.Rotation(math.radians(deg), 4, "Z").to_quaternion() @ FOOT_REST_Q[side])
+
+
+def rest_ankle_rot(side, deg):
+    a = np.array(ANK[side], dtype=np.float64)
+    c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return np.array([c * a[0] - s_ * a[1], s_ * a[0] + c * a[1], a[2]])
+
+
+def ease(t):
+    return t * t * (3 - 2 * t)
+
+
+def swing_target(side, f, ang_from, ang_to, lift):
+    a = rest_ankle_rot(side, ang_from)
+    b = rest_ankle_rot(side, ang_to)
+    p = a + (b - a) * f
+    p[2] = a[2] + lift * math.sin(math.pi * f)
+    return p
+
+
+def apply_pose_turn(t, cfg):
+    """L 支撑 [0,.5)，R 摆动 [0,.4) 落到 90°；R 支撑 [.4,1]，L 摆动 [.5,.9) 落到 180°。"""
+    clear()
+    yaw = cfg["yaw"] * ease(t)
+    set_hips_yaw(yaw)
+    move_hips(0.0, 0.0, -cfg["crouch"])
+    fails = 0
+    for side in "LR":
+        if side == "L":
+            if t < 0.5:
+                tgt = rest_ankle_rot("L", 0.0)
+                fyaw = 0.0
+            elif t < 0.9:
+                tgt = swing_target("L", (t - 0.5) / 0.4, 0.0, 180.0, cfg["lift"])
+                fyaw = 180.0 * ease((t - 0.5) / 0.4)
+            else:
+                tgt = rest_ankle_rot("L", 180.0)
+                fyaw = 180.0
+        else:
+            if t < 0.4:
+                tgt = swing_target("R", t / 0.4, 0.0, 90.0, cfg["lift"])
+                fyaw = 90.0 * ease(t / 0.4)
+            else:
+                tgt = rest_ankle_rot("R", 90.0)
+                fyaw = 90.0
+        if not two_bone_ik(side, Vector(tgt)):
+            fails += 1
+        set_foot_yaw(side, fyaw)
+    for side, sgn in (("L", 1.0), ("R", -1.0)):
+        pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
+        R = (Matrix.Rotation(math.radians(-8.0 * math.sin(2 * math.pi * t)), 3, "Y")
+             @ Matrix.Rotation(math.radians(-72.0 * sgn), 3, "X")).to_4x4()
+        Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    return fails
+
+
+def tuck(side, thigh_deg, shin_deg):
+    for nm, deg in ((THIGH[side], thigh_deg), (SHIN[side], shin_deg)):
+        pb = arm.pose.bones[nm]
+        R = Matrix.Rotation(math.radians(deg), 3, "Y").to_4x4()
+        Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+
+
+def apply_pose_jump(t, cfg):
+    """u<t_toe 蹲；t_toe~t_air0 蹬伸；t_air0~t_air1 腾空（不走 IK）；t_air1~ 落地缓冲。"""
+    clear()
+    t_toe, t_air0, t_air1, t_end = 0.22, 0.34, 0.63, 0.75
+    dz = 0.0
+    airborne = False
+    if t < t_toe:
+        dz = min(-0.006, -cfg["crouch_down"] * ease(t / t_toe))
+    elif t < t_air0:
+        f = (t - t_toe) / (t_air0 - t_toe)
+        # 蹬伸只回到 rest 高度：超过 rest 就等于"腿比腿长还长"，IK 必然失败
+        dz = min(-0.006, -cfg["crouch_down"] * (1 - ease(f)))   # 别到 0：rest 腿零余量，伸直即 IK 失败
+    elif t < t_air1:
+        f = (t - t_air0) / (t_air1 - t_air0)
+        dz = cfg["air_h"] * math.sin(math.pi * f) * 0.92
+        airborne = True
+    elif t < t_end:
+        f = (t - t_air1) / (t_end - t_air1)
+        dz = -cfg["land_crouch"] * math.sin(math.pi * 0.5 * f)
+    else:
+        f = (t - t_end) / (1 - t_end)
+        dz = min(-0.006, -cfg["land_crouch"] * (1 - ease(f)))
+    move_hips(0.0, 0.0, dz)
+    fails = 0
+    for side in "LR":
+        tgt = rest_ankle_rot(side, 0.0)
+        if airborne:
+            f = (t - t_air0) / (t_air1 - t_air0)
+            tuck(side, -18.0 - 26.0 * math.sin(math.pi * f), 30.0 + 40.0 * math.sin(math.pi * f))
+            set_foot_yaw(side, 0.0)
+        else:
+            if not two_bone_ik(side, Vector(tgt)):
+                fails += 1
+                if os.environ.get("CLIP_DEBUG"):
+                    print("JFAIL t=%.3f side=%s dz=%.4f" % (t, side, dz))
+            set_foot_yaw(side, 0.0)
+    for side, sgn in (("L", 1.0), ("R", -1.0)):
+        pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
+        sw = 55.0 if airborne else 10.0
+        R = (Matrix.Rotation(math.radians(sw * (0.5 - t)), 3, "Y")
+             @ Matrix.Rotation(math.radians(-70.0 * sgn), 3, "X")).to_4x4()
+        Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    return fails
+
+
+def hips_yaw_now():
+    m = arm.pose.bones["DEF-hips"].matrix
+    return math.degrees(math.atan2(m[1][0], m[0][0]))
+
+
 out = {"rig": os.path.basename(bpy.data.filepath), "clips": {}}
 # 能力曲线：CLIP_SWEEP="0.16,0.20,0.26,0.32" 会把 walk 的几何按不同步幅各跑一遍（不渲染），
 # 量出"步幅 → 必须蹲多深 → 支撑膝多大"，用来画能力边界而不是拍脑袋。
@@ -286,6 +422,59 @@ for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
     clips_wanted.append(_nm)
 for name in clips_wanted:
     cfg = CLIPS[name]
+    if name in ("turn", "jump"):
+        n = cfg["frames"]
+        frames = []
+        fails = 0
+        for f in range(n):
+            t = f / n
+            fails += (apply_pose_turn(t, cfg) if name == "turn" else apply_pose_jump(t, cfg))
+            frames.append(measure())
+        fz = {s_: np.array([fr["fz"][s_] for fr in frames]) for s_ in "LR"}
+        hips_z = np.array([fr["hips"][2] for fr in frames])
+        p99 = np.array([fr["p99"] for fr in frames])
+        smax = max(fr["smax"] for fr in frames)
+        info = dict(frames=n, ik_fail=fails, smax=round(float(smax), 2),
+                    p99=round(float(p99.max()), 3),
+                    hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
+                    foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
+        if name == "turn":
+            info["yaw_end"] = round(hips_yaw_now(), 1)
+            slip = {}
+            for s_ in "LR":
+                worst = 0.0
+                for f, fr in enumerate(frames):
+                    t = f / n
+                    if s_ == "L":
+                        planted = (t < 0.5) or (t >= 0.9)
+                        tgt = rest_ankle_rot("L", 0.0 if t < 0.5 else 180.0)
+                    else:
+                        planted = t >= 0.4
+                        tgt = rest_ankle_rot("R", 90.0)
+                    if planted:
+                        worst = max(worst, float(np.linalg.norm(fr["ank"][s_][:2] - tgt[:2])) * 1000)
+                slip[s_] = round(worst, 2)
+            info["plant_slip_mm"] = slip
+            info["verdict"] = "OK" if (slip["L"] < 1.0 and slip["R"] < 1.0 and fails == 0
+                                       and info["p99"] <= 1.25) else "GATE"
+        else:
+            air = fz["L"] > FOOT_Z + 0.005            # 米制，5mm 离地
+            info["air_frames"] = int(np.sum(air))
+            info["air_frames_LR"] = {s_: int(np.sum(fz[s_] > FOOT_Z + 0.005)) for s_ in "LR"}
+            info["max_foot_z_mm"] = {s_: round(float(fz[s_].max()) * 1000, 1) for s_ in "LR"}
+            info["land_min_foot_z_mm"] = {s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"}
+            info["verdict"] = "OK" if (info["air_frames"] >= 6 and fails == 0 and info["p99"] <= 1.25
+                                       and min(info["land_min_foot_z_mm"].values()) >= -2.0) else "GATE"
+        info["note"] = ("原地转身（支撑脚钉死世界点）" if name == "turn" else "原地起跳（腾空段不走 IK）")
+        out["clips"][name] = info
+        print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
+        if render_dir:
+            for f in range(n):
+                t = f / n
+                fails2 = (apply_pose_turn(t, cfg) if name == "turn" else apply_pose_jump(t, cfg))
+                bpy.context.scene.render.filepath = os.path.join(render_dir, "%s_%02d.png" % (name, f))
+                bpy.ops.render.render(write_still=True)
+        continue
     n, stride, duty, lift = cfg["frames"], cfg["stride"], cfg["duty"], cfg["lift"]
     # 蹲深由"够得到"反解：rest 腿是伸直的（髋踝距 = 腿长），任何步幅都必须先降髋。
     LEG = float(np.linalg.norm(ANK["L"] - HIP["L"]))
