@@ -149,6 +149,13 @@ jobs:
           # 资产仓这一步是 sparse 检出（模型字节不在盘），目录表检查必然全红且红得没意义；
           # 显式跳过会在输出里写一行「跳过」，红->绿不是靠静默。
           RIGCHECK_DOCSLINT_SKIP_ASSETS: "1"
+          # 证据盘只在作者机器上是全的：data 仓 1676 件 / 18MB，本机 reports/ 里
+          # 还有 `.work/` 与大件料（docs/219 明写「料不进库」）。CI 跑第 ⑤/⑨ 条时
+          # 「指针不存在」判的是这台机器没读数，不是文档欠账——一轮实测 35 处全属此类，
+          # 于是 step 14 连红 3 次，正是「闸红变噪音 → 所有人 SKIP」的入口。
+          # 打开后那两条降级为计数提醒（输出里写明跳了几处），其余文档判据照旧判红；
+          # 本机 pre-commit 不带这个变量，红线仍在作者机器上生效。
+          RIGCHECK_EVIDENCE_PARTIAL: "1"
         run: |
           set +e
           python main/_rigcheck/docs_lint.py main 2>&1 | tee /tmp/docs_lint.log

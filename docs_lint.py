@@ -147,6 +147,21 @@ RE_SELF_DECLARED_WINDOW = 2   # 指针行 + 前 1 行
 # 新增死指针一律出红（docslint 第 ⑤ 条），由文档自己负责说清为什么点不开。
 DEAD_EVIDENCE_BASELINE = frozenset()
 
+# 「证据盘不完整」时被跳过的指针（只给计数，不落基线）。
+_SKIPPED_EVIDENCE: list = []
+
+
+def evidence_partial() -> bool:
+    """CI 上只 clone 了账仓（1676 件 / 18MB），本机的 `.work/` 与大件料都不在里面。
+
+    这时第 ⑤ 条的「指针不存在」判的不是文档欠账，而是「这台机器没那份读数」——
+    按 docs/219 料（可重跑 dump）本来就不进库。开关由 `ci.yml` 显式给出，
+    本机 pre-commit **不开**，所以红线仍在作者自己的机器上生效；
+    CI 侧照旧打印被跳过的条数，不许静默（与 toollint `--since` 同一取向：
+    闸要能跑，能跑才有人信；静默变绿才是真事故）。
+    """
+    return os.environ.get("RIGCHECK_EVIDENCE_PARTIAL") == "1"
+
 
 def _doc_index(docs: Path) -> dict:
     """编号 / stem / 完整文件名 → 文件名。"""
@@ -758,6 +773,9 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
     #    读数点不开 = 复核链断。实测 6 篇 10 条（1003/713/1079/1116/1125/1129）。
     if h["服役"] == "现役":
         for ptr, line_no in work_pointers_dead(root, text):
+            if evidence_partial():
+                _SKIPPED_EVIDENCE.append(ptr)
+                continue
             problems.append(
                 f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
                 "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
@@ -817,11 +835,15 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
     # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
     # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。
     # 报错形态给两条出路：重跑补证，或把该结论降级为「已转述/目视」。
-    for rel in dead_evidence(root, rel_doc, text, lines=only_lines):
-        problems.append(
-            f"{rel_doc}：证据指针 `_rigcheck/reports/{rel}` 不存在"
-            "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
-            "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
+    _dead = dead_evidence(root, rel_doc, text, lines=only_lines)
+    if evidence_partial():
+        _SKIPPED_EVIDENCE.extend(_dead)
+    else:
+        for rel in _dead:
+            problems.append(
+                f"{rel_doc}：证据指针 `_rigcheck/reports/{rel}` 不存在"
+                "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
+                "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
     return problems
 
 def lint(root: Path):
@@ -829,6 +851,7 @@ def lint(root: Path):
     docs = root / "docs"
     readme = docs / "README.md"
     problems, infos = [], []
+    _SKIPPED_EVIDENCE.clear()
 
     if not readme.exists():
         return ["docs/README.md 不存在——入口页没了"], []
@@ -928,6 +951,12 @@ def lint(root: Path):
     targets = sorted(docs.glob("*.md")) + ([root / "AGENTS.md"] if (root / "AGENTS.md").exists() else [])
     for md in targets:
         problems.extend(_lint_refs(md, root, idx, dup))
+
+    if _SKIPPED_EVIDENCE:
+        infos.append(
+            f"证据盘不完整（RIGCHECK_EVIDENCE_PARTIAL=1）：{len(_SKIPPED_EVIDENCE)} 处指针的"
+            "存在性本次不判——CI 只 clone 账仓，`.work/` 与大件料不在里面（docs/219 料不进库）；"
+            "本机 pre-commit 照旧全判，红线在作者机器上")
 
     # ③ STAGE_DOCS 阶段分发表 → 文档存在性（brief「该读」的数据源，手维护最易漂移）
     import run
