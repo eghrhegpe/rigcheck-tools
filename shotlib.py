@@ -19,6 +19,9 @@
 from __future__ import annotations
 
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 直跑/被 -P 加载时都能找到仓内模块
 
 import numpy as np
 from schema_constants import RENDER_MANIFEST_SCHEMA_REV

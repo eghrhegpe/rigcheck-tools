@@ -23,6 +23,8 @@
 
 依赖：numpy + PIL（不引新依赖）。数值只认探针/渲染输出，本脚本不产形变指标。
 """
+from blender_path import find_blender  # 唯一实现（blender_path.py）
+
 import json
 import os
 import subprocess
@@ -38,10 +40,6 @@ DBG = bool(os.environ.get("REF_OVERLAY_DEBUG"))
 
 # ---------------------------------------------------------------- 工具
 
-def find_blender():
-    """Blender 发现已收敛到 blender_path（R9-F4）。保留本函数名与 None 语义。"""
-    from blender_path import try_find
-    return try_find()
 
 
 def _largest_component_bbox(mask, max_w=200):

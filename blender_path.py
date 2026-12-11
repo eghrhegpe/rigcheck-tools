@@ -93,6 +93,15 @@ def try_find():
     return str(cands[0]) if cands else None
 
 
+def find_blender():
+    """历史调用方用的名字，NULL 语义 —— 等价 try_find，保留是为了不改调用点。
+
+    ref_overlay / viewer_serve 各抄过一份同名薄壳（委托到 try_find），
+    自 2026-12-11 起统一从这里取。
+    """
+    return try_find()
+
+
 def find() -> str:
     """找到返回路径，找不到直接 SystemExit（给出可操作的报错）。"""
     p = try_find()

@@ -167,6 +167,13 @@ def main():
 
     jobs = []
     for name, spec in sorted(specs.items()):
+        # TOOLS 里有 12 个件的 runner 是 None / "none"，此前被 kinds 过滤静默跳过 ——
+        # 既没进冒烟也没进 testrun。按源码猜一次，别让「没写 runner」等于「不用测」。
+        if spec.get("runner") in (None, "", "none"):
+            p0 = HERE / str(spec.get("file") or "")
+            if p0.exists():
+                spec = dict(spec, runner=runner_of(
+                    p0.read_text(encoding="utf-8", errors="replace")[:6000]) or "py")
         if spec.get("runner") not in kinds:
             continue
         if a.kind == "blender" and "blender" not in (spec.get("runner") or ""):

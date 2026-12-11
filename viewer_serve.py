@@ -1,5 +1,6 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
 import slots
+from blender_path import find_blender  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
@@ -86,10 +87,6 @@ def _clear_stale_out(out):
     except OSError:
         pass
 
-def find_blender():
-    """Blender 发现已收敛到 blender_path。保留本函数名与 None 语义。"""
-    from blender_path import try_find
-    return try_find()
 
 BLENDER = find_blender()
 
