@@ -1,0 +1,334 @@
+"""anim_clip_suite.py — Phase 2 动作能力：解析 IK 生成 walk / run / idle，逐帧量"能不能用"
+
+为什么不是"播一段看看"：动作能力要拆成可证伪的几条——
+  FROZEN       标记点幅度 < 5mm            → 根本没动
+  WRONG_PHASE  两腿膝角相关 > 0            → 一起抬一起落，是蹦不是走
+  FOOT_SLIP    支撑相每帧水平位移 > 3mm    → 脚在地上打滑
+  FLOAT        支撑相脚底离地 > 8mm        → 悬空走
+  JERK         单帧角度变化 > 12°          → 抽帧跳变
+  GATE         任一采样帧 p99 拉伸 > 1.2   → 网格跟不上姿态
+
+脚按世界轨迹走（支撑相匀速后滑、摆动相抬弧前摆），两骨解析 IK 反解 thigh/shin，
+脚掌写回 rest 朝向；髋部另加 bob/sway，因为脚是"钉"在世界里的。
+
+用法：
+  blender -b --factory-startup <rig.blend> -P anim_clip_suite.py -- <out.json> [--render DIR] [--clips walk,run,idle]
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.ik import aim, set_orientation  # noqa: E402
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+out_path = argv[0]
+render_dir = argv[argv.index("--render") + 1] if "--render" in argv else None
+clips_wanted = (argv[argv.index("--clips") + 1].split(",") if "--clips" in argv
+                else ["walk", "run", "idle"])
+
+FPS = 30
+arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+ob = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 1000][0]
+me = ob.data
+
+# crouch 必须给：rest 腿几乎伸直（髋 0.50 → 踝 0.07 = 0.43，与腿长相等），
+# 不给屈膝余量时 IK 每一帧都够不到，脚只能原地不动（实测 ikfail=64/64）。
+CLIPS = {
+    "walk": dict(frames=32, stride=0.26, duty=0.62, lift=0.035, bob=0.014, sway=0.010, crouch=0.045),
+    "run": dict(frames=20, stride=0.44, duty=0.34, lift=0.090, bob=0.028, sway=0.012, crouch=0.070),
+    "idle": dict(frames=96, stride=0.0, duty=0.62, lift=0.0, bob=0.004, sway=0.004, crouch=0.006),
+}
+
+# ---------- 几何缓存 ----------
+H = max(v.co.z for v in me.vertices)  # 1.0 左右
+FOOT_Z = float(min(v.co.z for v in me.vertices))   # 鞋底最低点就是地面（实测 −18mm，不是 0）
+
+
+def clear():
+    for pb in arm.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+
+
+clear()
+bpy.context.view_layer.update()
+REST = {b.name: (np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in arm.data.bones}
+THIGH = {s: f"DEF-thigh.{s}" for s in "LR"}
+SHIN = {s: f"DEF-shin.{s}" for s in "LR"}
+FOOT = {s: f"DEF-foot.{s}" for s in "LR"}
+HIP = {s: np.array(arm.pose.bones[THIGH[s]].head[:]) for s in "LR"}   # armature 空间 rest 髋点
+ANK = {s: np.array(arm.pose.bones[FOOT[s]].head[:]) for s in "LR"}
+L1 = {s: float(np.linalg.norm(REST[THIGH[s]][1] - REST[THIGH[s]][0])) for s in "LR"}
+L2 = {s: float(np.linalg.norm(REST[SHIN[s]][1] - REST[SHIN[s]][0])) for s in "LR"}
+FOOT_REST_Q = {s: arm.pose.bones[FOOT[s]].bone.matrix_local.to_quaternion() for s in "LR"}
+
+# foot 顶点（按主导骨）
+gi = {g.index: g.name for g in ob.vertex_groups}
+foot_idx = {s: [] for s in "LR"}
+for v in me.vertices:
+    best, bw = None, -1
+    for g in v.groups:
+        if g.weight > bw:
+            bw, best = g.weight, gi.get(g.group)
+    if best in (FOOT["L"], FOOT["R"]):
+        foot_idx[best[-1]].append(v.index)
+
+# 网格度量用
+verts_np = np.array([v.co[:] for v in me.vertices], dtype=np.float64)
+edges = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
+L0 = np.linalg.norm(verts_np[edges[:, 0]] - verts_np[edges[:, 1]], axis=1)
+keep = L0 >= 0.0015
+E, L0k = edges[keep], L0[keep]
+
+
+def move_hips(dx, dy, dz):
+    pb = arm.pose.bones["DEF-hips"]
+    bpy.context.view_layer.update()
+    M = arm.matrix_world @ pb.matrix
+    pb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(Vector((dx, dy, dz))) @ M)
+    bpy.context.view_layer.update()
+
+
+def two_bone_ik(side, ankle_target):
+    """膝朝后（−X）；解不出来就返回 False，不硬拽。"""
+    pb_t = arm.pose.bones[THIGH[side]]
+    hip = np.array((arm.matrix_world @ pb_t.head)[:])
+    A = np.array(ankle_target[:])
+    d = float(np.linalg.norm(A - hip))
+    l1, l2 = L1[side], L2[side]
+    if d > 0.995 * (l1 + l2):
+        return False
+    u = (A - hip) / d
+    pole = np.array([-1.0, 0.0, 0.0])          # 膝盖朝后
+    v = pole - np.dot(pole, u) * u
+    nv = np.linalg.norm(v)
+    if nv < 1e-6:
+        v = np.array([0.0, 0.0, -1.0]) - np.dot([0, 0, -1], u) * u
+        nv = np.linalg.norm(v)
+    v /= nv
+    cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
+    cosA = max(-1.0, min(1.0, cosA))
+    ang = math.acos(cosA)
+    knee = hip + l1 * (math.cos(ang) * u + math.sin(ang) * v)
+    aim(arm, THIGH[side], knee - hip)
+    aim(arm, SHIN[side], A - np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:]))
+    set_orientation(arm, FOOT[side], FOOT_REST_Q[side])
+    return True
+
+
+def ankle_traj(side, phase, stride, duty, lift, ground_z):
+    """ground_z 传的是**踝点**的静息高度（不是鞋底），否则整条腿会往下沉 88mm。"""
+    """phase ∈ [0,1)。支撑相从 +stride/2 线性后滑到 −stride/2；摆动相抬弧前摆。"""
+    if stride <= 1e-6:
+        return ANK[s] if False else None
+    sgn = 1.0 if side == "L" else -1.0
+    x = 0.0
+    if phase < duty:
+        f = phase / duty
+        x = stride * (0.5 - f)
+        z = ground_z
+    else:
+        f = (phase - duty) / (1.0 - duty)
+        x = stride * (-0.5 + f)
+        z = ground_z + lift * math.sin(math.pi * f)
+    return np.array([x, ANK[side][1], z])
+
+
+def measure():
+    deps = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(deps)
+    m = ev.to_mesh()
+    P = np.array([(ev.matrix_world @ v.co)[:] for v in m.vertices], dtype=np.float64)
+    ev.to_mesh_clear()
+    l1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
+    ratio = l1 / L0k
+    fz = {s: float(P[foot_idx[s]][:, 2].min()) if foot_idx[s] else 0.0 for s in "LR"}
+    ank = {s: np.array((arm.matrix_world @ arm.pose.bones[FOOT[s]].head)[:]) for s in "LR"}
+    knee = {}
+    for s in "LR":
+        a = np.array((arm.matrix_world @ arm.pose.bones[THIGH[s]].head)[:])
+        b = np.array((arm.matrix_world @ arm.pose.bones[SHIN[s]].head)[:])
+        c = np.array((arm.matrix_world @ arm.pose.bones[SHIN[s]].tail)[:])
+        u, v = (b - a), (c - b)
+        knee[s] = math.degrees(math.acos(max(-1, min(1, u.dot(v) / (np.linalg.norm(u) * np.linalg.norm(v) + 1e-12)))))
+    hips = np.array((arm.matrix_world @ arm.pose.bones["DEF-hips"].head)[:])
+    head = np.array((arm.matrix_world @ arm.pose.bones["Head"].head)[:])
+    return dict(head=head, p99=float(np.percentile(ratio, 99)), smax=float(ratio.max()),
+                fz=fz, ank=ank, knee=knee, hips=hips)
+
+
+if render_dir:
+    os.makedirs(render_dir, exist_ok=True)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "SINGLE"
+    sc.display.shading.single_color = (0.78, 0.78, 0.78)
+    sc.render.resolution_x, sc.render.resolution_y = 300, 620
+    cd = bpy.data.cameras.new("clip")
+    cd.type = "ORTHO"
+    cd.ortho_scale = 1.25
+    cam = bpy.data.objects.new("clip", cd)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    tgt = Vector((0.0, 0.0, 0.5))
+    loc = Vector((2.6, 2.6, 0.75))       # 侧前方看步幅
+    cam.location = loc
+    cam.rotation_euler = (tgt - loc).to_track_quat("-Z", "Y").to_euler()
+    sc.render.fps = FPS
+
+
+def apply_pose(t, cfg, stride, duty, lift):
+    """一帧完整姿态：髋位移 → 双腿 IK → 手臂（放下+摆）→ 躯干呼吸。
+    测和渲染必须走同一个函数——分开写的那版渲染里没有手臂和躯干，条图看着像僵尸。"""
+    clear()
+    if stride > 1e-6:
+        move_hips(0.0, cfg["sway"] * math.sin(2 * math.pi * t),
+                  -(cfg["crouch"] + cfg["bob"] * (0.5 - 0.5 * math.cos(4 * math.pi * t))))
+    fails = 0
+    for side, ph in (("L", t), ("R", (t + 0.5) % 1.0)):
+        if stride <= 1e-6:
+            continue
+        ank_t = ankle_traj(side, ph, stride, duty, lift, ANK[side][2])
+        if not two_bone_ik(side, Vector(ank_t)):
+            fails += 1
+    sw = 20.0 if stride > 1e-6 else 2.0
+    for side, sgn in (("L", 1.0), ("R", -1.0)):
+        pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
+        lower = Matrix.Rotation(math.radians(-78.0 * sgn), 3, "X")
+        swing = Matrix.Rotation(math.radians(-sw * math.sin(2 * math.pi * (t + (0.0 if side == "L" else 0.5)))), 3, "Y")
+        R = (swing @ lower).to_4x4()
+        Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+        pf = arm.pose.bones[f"DEF-forearm.{side}"]
+        Rf = Matrix.Rotation(math.radians(-18.0 * sgn), 3, "Z").to_4x4()
+        Mrf = pf.bone.matrix_local.to_3x3().to_4x4()
+        pf.rotation_mode = "QUATERNION"
+        pf.rotation_quaternion = (Mrf.inverted() @ Rf @ Mrf).to_quaternion()
+    amp = 2.0 if stride > 1e-6 else 2.4
+    for bone in ("DEF-spine", "DEF-chest"):
+        pb = arm.pose.bones[bone]
+        R = Matrix.Rotation(math.radians(amp * math.sin(4 * math.pi * t)), 3, "Y").to_4x4()
+        Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    return fails
+
+
+out = {"rig": os.path.basename(bpy.data.filepath), "clips": {}}
+for name in clips_wanted:
+    cfg = CLIPS[name]
+    n, stride, duty, lift = cfg["frames"], cfg["stride"], cfg["duty"], cfg["lift"]
+    # 蹲深由"够得到"反解：rest 腿是伸直的（髋踝距 = 腿长），任何步幅都必须先降髋。
+    LEG = float(np.linalg.norm(ANK["L"] - HIP["L"]))
+    if stride > 1e-6:
+        c_min = LEG - math.sqrt(max((LEG * 0.995) ** 2 - (stride / 2) ** 2, 1e-6))
+        cfg["crouch"] = c_min + 0.008
+    print(f"CLIP {name}: reach-leg={LEG:.3f} crouch={cfg['crouch']*1000:.0f}mm")
+    frames = []
+    ik_fail = 0
+    for f in range(n):
+        t = f / n
+        ik_fail += apply_pose(t, cfg, stride, duty, lift)
+        fr = measure()
+        frames.append(fr)
+
+    fz = {s: np.array([fr["fz"][s] for fr in frames]) for s in "LR"}
+    ank = {s: np.array([fr["ank"][s] for fr in frames]) for s in "LR"}
+    knee = {s: np.array([fr["knee"][s] for fr in frames]) for s in "LR"}
+    hips_z = np.array([fr["hips"][2] for fr in frames])
+    p99 = np.array([fr["p99"] for fr in frames])
+
+    # 支撑相由轨迹定义（phase<duty），不是"目测离地"——摆动相的起始几帧本来就贴地，
+    # 用离地判会把整个摆动弧算进滑移（实测 R 腿 256mm 假滑）。
+    stance_knee = {}
+    slip = {}
+    for side, off in (("L", 0.0), ("R", 0.5)):
+        ph = (np.arange(n) / n + off) % 1.0
+        sup = ph < duty
+        stance_knee[side] = float(knee[side][sup].max()) if sup.any() else float("nan")
+        v_exp = -stride / (duty * n)               # 原地片：支撑脚应当匀速后滑
+        worst = 0.0
+        run = []
+        for fi in range(n):
+            if sup[fi]:
+                run.append(fi)
+            elif run:
+                xs = ank[side][run, 0]
+                if len(xs) > 1:
+                    worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
+                run = []
+        if run and len(run) > 1:
+            xs = ank[side][run, 0]
+            worst = max(worst, float(np.abs(np.diff(xs) - v_exp).max()) * 1000)
+        slip[side] = worst
+    # 相位看踝的 x 轨迹（两脚应当反相），膝角只用来测 ROM
+    corr = float(np.corrcoef(ank["L"][:, 0], ank["R"][:, 0])[0, 1]) \
+        if ank["L"][:, 0].std() > 1e-6 else 0.0
+    corr_knee = float(np.corrcoef(knee["L"], knee["R"])[0, 1]) \
+        if knee["L"].std() > 1e-6 and knee["R"].std() > 1e-6 else 0.0
+    rom = {s: float(knee[s].max() - knee[s].min()) for s in "LR"}
+    bob = float(hips_z.max() - hips_z.min())
+    head = np.array([fr["head"] for fr in frames])
+    head_disp = float(np.linalg.norm(head - head[0], axis=1).max())
+    jerk = float(np.abs(np.diff(knee["L"])).max())
+
+    verdict, why = "OK", []
+    if max(rom.values()) < 5.0 and bob < 0.005 and head_disp < 0.005:
+        verdict = "FROZEN"
+    if stride > 1e-6 and rom["L"] > 5 and rom["R"] > 5 and corr > -0.5:
+        verdict = "WRONG_PHASE" if verdict == "OK" else verdict
+        why.append(f"phase_corr={corr:+.2f}")
+    if max(stance_knee.values()) > 35.0:
+        why.append(f"stance_knee={max(stance_knee.values()):.0f}°(软膝步态)")
+        if verdict == "OK":
+            verdict = "WARN"
+    if any((not math.isnan(v)) and v > 3.0 for v in slip.values()):
+        verdict = "FOOT_SLIP" if verdict == "OK" else verdict
+        why.append("slip=" + ",".join(f"{s}:{v:.1f}mm" for s, v in slip.items()))
+    if all(np.nanmin(fz[s]) > 0.008 for s in "LR") and stride > 0:
+        verdict = "FLOAT" if verdict == "OK" else verdict
+        why.append("no_contact")
+    if jerk > 12.0:
+        verdict = "JERK" if verdict == "OK" else verdict
+        why.append(f"jerk={jerk:.1f}deg")
+    if p99.max() > 1.2:
+        verdict = "GATE" if verdict == "OK" else verdict
+        why.append(f"p99={p99.max():.2f}")
+
+    out["clips"][name] = dict(crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
+                              ik_fail=ik_fail, rom_deg=rom, phase_corr=round(corr, 3),
+                              knee_corr=round(corr_knee, 3), stance_knee_deg=stance_knee,
+                              foot_minz_mm={s: [round(float(fz[s].min() * 1000), 1)] for s in "LR"},
+                              foot_maxz_mm={s: [round(float(fz[s].max() * 1000), 1)] for s in "LR"},
+                              slip_mm={s: (None if math.isnan(v) else round(v, 1)) for s, v in slip.items()},
+                              bob_mm=round(bob * 1000, 1), head_disp_mm=round(head_disp * 1000, 1), jerk_deg=round(jerk, 1),
+                              gate_p99=round(float(p99.max()), 3), verdict=verdict, why=why)
+    print(f"CLIP {name:5s} {verdict:12s} rom={rom['L']:.0f}/{rom['R']:.0f}° corr={corr:+.2f} "
+          f"bob={bob*1000:.1f}mm jerk={jerk:.1f}° slipL={slip['L']} slipR={slip['R']} "
+          f"fzMin={fz['L'].min()*1000:.0f}/{fz['R'].min()*1000:.0f}mm p99={p99.max():.2f} ikfail={ik_fail} "
+          + (" ".join(why)))
+
+    if render_dir:
+        sc.frame_start, sc.frame_end = 1, n
+        for f in range(n):
+            if f % max(1, n // 8) != 0:
+                continue
+            apply_pose(f / n, cfg, stride, duty, lift)
+            sc.render.filepath = os.path.join(render_dir, f"{name}_{f:03d}.png")
+            bpy.ops.render.render(write_still=True)
+
+clear()
+json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+print("CLIP wrote " + out_path)
