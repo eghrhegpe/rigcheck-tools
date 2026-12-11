@@ -5,7 +5,9 @@
 websockets>=12,<16
 # test_regression 的 UV 面积用例直接 import numpy（run #5 实测：runner 上缺就从
 # 「157/157 OK」变成 ERROR）。Blender 侧工具自带 numpy，这份只管 CI/裸机跑测试。
-numpy>=1.24
+# 12-12 收口到 <2：numpy 2 对「(N,2) 当 3D 向量做交叉乘」直接抛 ValueError，
+# test_uv_swap 因此从 11/11 PASS 变成 ERROR（本机 numpy 1.x 一直绿）。判据没坏，版本在咬。
+numpy>=1.24,<2
 # uv_area_budget 在 import 期就 `from PIL import Image, ImageDraw, ImageFont`
 # （同一条用例连带拉起来的，run #5 修完 numpy 才露头）。
 pillow>=10
@@ -16,3 +18,5 @@ matplotlib>=3.8
 # （模块级，缺了是 ERROR 不是 FAIL）。纯 Python 包，装上比让它常红便宜。
 trimesh>=4
 scipy>=1.10        # b1probe_metrics/repack/atlas 的 KD 树与重采样（CI 12-12 首次全跑：3 件 ERROR）
+xatlas>=0.0.9      # test_xatlas_pack 模块级 import（12-12 CI：ModuleNotFoundError）
+pyyaml>=6          # test_shot_shadow / test_shot_contract import yaml（12-12 CI：同上）
