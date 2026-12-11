@@ -9,7 +9,8 @@ def write_glb(path, gltf):
     js += b" " * (-len(js) % 4)
     body = struct.pack("<II", len(js), 0x4E4F534A) + js
     hdr = struct.pack("<III", 0x46546C67, 2, 12 + len(body))
-    open(path, "wb").write(hdr + body)
+    with open(path, "wb") as f:
+        f.write(hdr + body)
 
 
 CLEAN = {"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]}
@@ -29,7 +30,8 @@ class T(unittest.TestCase):
         if gltf is not None:
             write_glb(p, gltf)
         else:
-            open(p, "wb").write(content or b"x")
+            with open(p, "wb") as f:
+                f.write(content or b"x")
         return p
 
     def test_clean_source_passes(self):

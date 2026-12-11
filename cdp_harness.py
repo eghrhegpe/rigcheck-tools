@@ -356,8 +356,11 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
         # 逐个都试过：把每台的归因一起贴出来，别让人猜是哪台、为什么
         sys.exit("没有候选浏览器能起来（共试 %d 个）：\n%s" % (len(cands), "\n".join(failures)))
     try:
+        # 就绪判据用「有没有 assets 这个键」，不是「assets 非空」：CI 的 reports/defect
+        # 是空目录（夹具模式自己合成读数），用非空判会让 serve 永远"没就绪"——run 306/307
+        # 的「临时 serve 未就绪」就是这么来的。端口占用上面已经挡过，不会连到旧服务。
         if with_serve and not wait_http(f"http://127.0.0.1:{serve_port}/api/status",
-                                        lambda d: d.get("assets"), 20):
+                                        lambda d: isinstance(d, dict) and "assets" in d, 20):
             sys.exit("临时 serve 未就绪")
         if not wait_http(f"http://127.0.0.1:{cdp_port}/json",
                          lambda ts: any(t.get("type") == "page" for t in ts), 20):

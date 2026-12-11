@@ -32,48 +32,59 @@ def read_glb_json(path):
         return json.loads(f.read(clen).decode("utf-8"))
 
 
+def check_one(p, rel):
+    """单文件判定 → (统计键, fail 或 None)。目录扫描与 --staged 共用同一份判据。"""
+    low = p.lower()
+    if low.endswith(".blend"):
+        return "blend", {"rule": "F1", "file": rel, "why": ".blend 不得进资源区"}
+    if low.endswith(".obj"):
+        return "obj", None
+    if low.endswith(".fbx"):
+        return "fbx", None
+    if not low.endswith(".glb"):
+        return None, None
+    try:
+        g = read_glb_json(p)
+    except Exception as e:                                  # 坏容器本身就是问题
+        return "glb", {"rule": "F3", "file": rel, "why": f"GLB 解析失败: {e}"}
+    if g is None:
+        return "glb", {"rule": "F3", "file": rel, "why": "非 GLB 容器"}
+    joints = sum(len(s.get("joints", [])) for s in g.get("skins", []))
+    if joints and "生成源（" in rel:
+        return "source_with_rig", None                      # Tripo 出厂直出：不可变输入
+    if joints:
+        return "glb", {"rule": "F2", "file": rel,
+                       "why": f"带骨骼（skins={len(g.get('skins', []))}, joints={joints}）"}
+    for m in g.get("meshes", []):
+        for pr in m.get("primitives", []):
+            if "JOINTS_0" in pr.get("attributes", {}):
+                return "glb", {"rule": "F3", "file": rel, "why": "有 JOINTS_0 却无 skin"}
+    return "glb_no_skin", None
+
+
 def scan(root):
-    fails, stats = [], {"obj": 0, "glb": 0, "glb_no_skin": 0, "fbx": 0, "blend": 0}
+    fails, stats = [], {"obj": 0, "glb": 0, "glb_no_skin": 0, "fbx": 0, "blend": 0,
+                        "source_with_rig": 0}
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in SKIP_DIRS]
         for fn in fns:
             p = os.path.join(dp, fn)
-            rel = os.path.relpath(p, root)
-            low = fn.lower()
-            if low.endswith(".blend"):
-                stats["blend"] += 1
-                fails.append({"rule": "F1", "file": rel, "why": ".blend 不得进资源区"})
-            elif low.endswith(".obj"):
-                stats["obj"] += 1
-            elif low.endswith(".fbx"):
-                stats["fbx"] += 1
-            elif low.endswith(".glb"):
-                stats["glb"] += 1
-                g = None
-                try:
-                    g = read_glb_json(p)
-                except Exception as e:                       # 坏容器本身就是问题
-                    fails.append({"rule": "F3", "file": rel, "why": f"GLB 解析失败: {e}"})
-                    continue
-                if g is None:
-                    fails.append({"rule": "F3", "file": rel, "why": "非 GLB 容器"})
-                    continue
-                joints = sum(len(s.get("joints", [])) for s in g.get("skins", []))
-                if joints and "生成源（" in rel:
-                    stats.setdefault("source_with_rig", 0)
-                    stats["source_with_rig"] = stats.get("source_with_rig", 0) + 1
-                elif joints:
-                    fails.append({"rule": "F2", "file": rel,
-                                  "why": f"带骨骼（skins={len(g.get('skins', []))}, joints={joints}）"})
-                else:
-                    for m in g.get("meshes", []):
-                        for pr in m.get("primitives", []):
-                            if "JOINTS_0" in pr.get("attributes", {}):
-                                fails.append({"rule": "F3", "file": rel,
-                                              "why": "有 JOINTS_0 却无 skin"})
-                                break
-                    stats["glb_no_skin"] += 1
+            key, fail = check_one(p, os.path.relpath(p, root))
+            if key:
+                stats[key] = stats.get(key, 0) + 1
+                if key in ("glb_no_skin", "source_with_rig"):
+                    stats["glb"] += 1
+            if fail:
+                fails.append(fail)
     return fails, stats
+
+
+def staged_files(root):
+    """git 暂存区新增/修改（含改名后的新名）文件，NUL 分隔避免空格/中文路径踩坑。"""
+    import subprocess
+    r = subprocess.run(["git", "-C", root, "diff", "--cached", "--name-only", "-z",
+                        "--diff-filter=ACMR"], capture_output=True)
+    return [f for f in r.stdout.decode("utf-8", "surrogateescape").split("\0") if f]
 
 
 def main():
@@ -82,8 +93,26 @@ def main():
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rigcheck-assets"))
     ap.add_argument("--json")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--staged", action="store_true",
+                    help="只判 git 暂存区里新增/修改的文件（pre-commit hook 用）")
     a = ap.parse_args()
-    fails, stats = scan(a.root)
+    if a.staged:
+        files = staged_files(a.root)
+        fails, stats = [], {"obj": 0, "glb": 0, "glb_no_skin": 0, "fbx": 0, "blend": 0,
+                            "source_with_rig": 0, "staged": len(files)}
+        for rel in files:
+            p = os.path.join(a.root, rel)
+            if not os.path.exists(p):
+                continue
+            key, fail = check_one(p, rel)
+            if key:
+                stats[key] = stats.get(key, 0) + 1
+                if key in ("glb_no_skin", "source_with_rig"):
+                    stats["glb"] += 1
+            if fail:
+                fails.append(fail)
+    else:
+        fails, stats = scan(a.root)
     out = {"root": a.root, "stats": stats, "fails": fails, "ok": not fails}
     if a.json:
         json.dump(out, open(a.json, "w"), ensure_ascii=False, indent=1)
