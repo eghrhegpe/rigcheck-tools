@@ -12,6 +12,9 @@
 输出每组 `<outdir>/<group>.obj` + `pack_manifest.json`（UV 面积前/后、岛数、面数）。
 岛数由外部 `uv_peek` 复核，不在 Blender 里另立一套口径。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import json
 import os

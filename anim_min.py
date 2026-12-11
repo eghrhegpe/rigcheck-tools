@@ -16,6 +16,9 @@
 用法：
     $RIGCHECK_BLENDER -b -P anim_min.py -- <rigged.glb> <out.glb> [--out DIR] [--frames 24]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import bpy
 import sys

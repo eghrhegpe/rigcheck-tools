@@ -372,7 +372,7 @@ TOOLS = {
     },
     "testrun": {
         "file": "testrun.py", "runner": "python", "digest": ("TESTRUN ", "PASS_INLINE"),
-        "doc": "1076",
+        "doc": "1203",
         "what": "全仓测试统一入口：unittest / pytest 裸 assert / 无守卫脚本式三种跑法；"
                 "--fast 跳慢测、--known-fails 只红新增",
     },

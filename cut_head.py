@@ -13,6 +13,9 @@
 **用途上限要说清**：它切的是几何，不解决比例。把头件单独拿去 Tripo 重生成，能换头形/发量，
 但头身比 = 头高 / 身高；只动头不改身高时，头越长头身比越小。改之前先量（`head_ratio.py`）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import argparse
 import json

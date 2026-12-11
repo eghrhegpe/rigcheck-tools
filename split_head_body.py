@@ -8,6 +8,9 @@
 切面 = 高度分数 cut（up 轴自动判）；切面上方 = 头件；下方 = 身体件；切面补洞封口。
 产出 head_part.obj / body_part.obj / cut_stats.json。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import sys, os, json, math
 

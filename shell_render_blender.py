@@ -4,6 +4,9 @@
 用法: blender -b --python shell_render_blender.py -- <obj> <outdir>
 输出: <outdir>/shells_front.png（前后两视）、<outdir>/shells.json（逐壳 lo/hi/面积，便于与本地编号对齐）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
 import riglib
 import sys, os, json, math
 import bpy
