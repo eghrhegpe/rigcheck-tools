@@ -1128,6 +1128,86 @@ def _deliver_shots(a, glb: Path, out_path: str) -> str:
     return ""
 
 
+def _deliver_s3gate(a, asset, tag, rep_dir, glb):
+    """--s3gate auto/显式：只冻结读数，不改交付裁决（闸崩了也照常交付）。"""
+    if getattr(a, "s3gate", "") == "auto":
+        s3_json = rep_dir / f"{asset}{tag}_s3gate.json"
+        err_log = rep_dir / f"{asset}{tag}_s3gate_error.log"
+        print(f"  s3gate auto → {s3_json.name}（只记录，不拦交付）")
+        try:
+            import s3gate as _s3
+            _s3.main([str(glb), "--json", str(s3_json)])
+            if err_log.exists():
+                err_log.unlink()          # 上一轮崩溃日志已过时，别让旧坑冒充新坑
+            a.s3gate = str(s3_json)
+        except Exception as e:  # 读数异常不该把交付整条链带走
+            # 但必须留痕：吞掉 traceback = 同类 bug 再埋几个月（rev=2 的 GLB KeyError 就是这么埋的）。
+            import traceback
+            err_log.write_text(
+                f"# s3gate auto 失败\n# glb: {glb}\n# asset: {asset}{tag}\n"
+                f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
+            print(f"  s3gate auto 失败（{type(e).__name__}: {e}）→ {err_log.name}；"
+                  "本次不冻结 checks.s3gate")
+            a.s3gate = ""
+    elif getattr(a, "s3gate", ""):
+        err_log = rep_dir / f"{asset}{tag}_s3gate_error.log"
+        if err_log.exists():
+            err_log.unlink()
+
+
+def _deliver_hand(a, asset, tag, rep_dir, blend):
+    """--hand：五栏手部验收并联进交付。默认只记账，`--hand fail` 才拦。"""
+    if getattr(a, "hand", ""):
+        hand_json = rep_dir / f"{asset}{tag}_hand.json"
+        try:
+            hand_json.unlink()
+        except FileNotFoundError:
+            pass
+        print(f"  手部验收 {a.hand} → {hand_json.name}")
+        p_h = run_blender("hand_accept.py", ["--side", "both", "--json", str(hand_json)],
+                          blend=blend, verbose=a.verbose)
+        if _crash("手部验收", p_h, hand_json):
+            if a.hand == "fail":
+                _die("手部验收崩溃（rc=%s）→ 本轮无手部读数，交付中止" % p_h.returncode)
+        else:
+            try:
+                hrep = json.loads(hand_json.read_text(encoding="utf-8"))
+                hstate, hwhy = hand_block_state(hrep, a.hand)
+            except Exception as e:      # 报告坏掉也要留痕，不能静默当 PASS
+                hstate, hwhy = "SKIP_OR_BROKEN", f"报告读不出：{type(e).__name__}: {e}"
+            print(f"  手部验收 {hstate}：{hwhy}")
+            if a.hand == "fail" and hstate in ("FAIL", "SKIP_OR_BROKEN"):
+                _die(f"hand fail：{hwhy} → 见 {hand_json.name}")
+
+
+def _deliver_defects(a, asset, tag, rep_dir, glb):
+    """--defects：判词来自「印得出/看得见」两轴。auto 只记账，strict 用 render 硬线拦。"""
+    if getattr(a, "defects", ""):
+        d_json = rep_dir / f"{asset}{tag}_defects.json"
+        err_log = rep_dir / f"{asset}{tag}_defects_error.log"
+        print(f"  defects {a.defects} → {d_json.name}")
+        try:
+            import defect_inv as _di
+            _r = _di.measure(str(glb))
+            d_json.write_text(json.dumps(_r, ensure_ascii=False, indent=1), encoding="utf-8")
+            if err_log.exists():
+                err_log.unlink()
+            si = _r.get("selfint", {}) or {}
+            print(f"  defects: render={_r['verdict']['render']} print={_r['verdict']['print']}"
+                  f"｜同件≥2mm 自交 {si.get('same_dep_ge_2mm')} 对、翻转 {_r['topology']['flip_edges']} 条、"
+                  f"水密={_r['topology']['watertight']}")
+            if a.defects == "strict" and _r["verdict"]["render"] != "PASS":
+                _die(f"defects strict：render 硬线不过（同件≥2mm 自交 {si.get('same_dep_ge_2mm')}、"
+                     f"翻转 {_r['topology']['flip_edges']}）→ 见 {d_json.name}")
+        except SystemExit:
+            raise
+        except Exception as e:               # 读数异常不带走整条链，但必须留痕
+            import traceback
+            err_log.write_text(f"# defects 失败\n# glb: {glb}\n# asset: {asset}{tag}\n"
+                               f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
+            print(f"  defects 失败（{type(e).__name__}: {e}）→ {err_log.name}")
+
+
 def cmd_deliver(a) -> int:
     asset = a.asset
     if getattr(a, "primary_outfit", ""):
@@ -1153,81 +1233,16 @@ def cmd_deliver(a) -> int:
     # `--s3gate auto`：deliver 自己跑 s3gate，不再要求先手工跑一遍再把 JSON 传进来。
     # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：s3gate 崩了也照常交付，
     # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
-    if getattr(a, "s3gate", "") == "auto":
-        s3_json = _rep_dir / f"{asset}{_tag}_s3gate.json"
-        err_log = _rep_dir / f"{asset}{_tag}_s3gate_error.log"
-        print(f"  s3gate auto → {s3_json.name}（只记录，不拦交付）")
-        try:
-            import s3gate as _s3
-            _s3.main([str(glb), "--json", str(s3_json)])
-            if err_log.exists():
-                err_log.unlink()          # 上一轮崩溃日志已过时，别让旧坑冒充新坑
-            a.s3gate = str(s3_json)
-        except Exception as e:  # 读数异常不该把交付整条链带走
-            # 但必须留痕：吞掉 traceback = 同类 bug 再埋几个月（rev=2 的 GLB KeyError 就是这么埋的）。
-            import traceback
-            err_log.write_text(
-                f"# s3gate auto 失败\n# glb: {glb}\n# asset: {asset}{_tag}\n"
-                f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
-            print(f"  s3gate auto 失败（{type(e).__name__}: {e}）→ {err_log.name}；"
-                  "本次不冻结 checks.s3gate")
-            a.s3gate = ""
-    elif getattr(a, "s3gate", ""):
-        err_log = _rep_dir / f"{asset}{_tag}_s3gate_error.log"
-        if err_log.exists():
-            err_log.unlink()
+    _deliver_s3gate(a, asset, _tag, _rep_dir, glb)
 
     # `--hand`：五栏手部验收并联进交付（指数量/蹼比/跨链串/覆盖/20°动作档）。
     # 只记账默认不拦：手部红格多半是「几何多指」这类改不动的资产缺陷，让它拦住交付等于逼人
     # 跳过闸门（先例：defects 由 strict 降 auto）。出口件显式 `--hand fail`。
-    if getattr(a, "hand", ""):
-        hand_json = _rep_dir / f"{asset}{_tag}_hand.json"
-        try:
-            hand_json.unlink()
-        except FileNotFoundError:
-            pass
-        print(f"  手部验收 {a.hand} → {hand_json.name}")
-        p_h = run_blender("hand_accept.py", ["--side", "both", "--json", str(hand_json)],
-                          blend=blend, verbose=a.verbose)
-        if _crash("手部验收", p_h, hand_json):
-            if a.hand == "fail":
-                _die("手部验收崩溃（rc=%s）→ 本轮无手部读数，交付中止" % p_h.returncode)
-        else:
-            try:
-                hrep = json.loads(hand_json.read_text(encoding="utf-8"))
-                hstate, hwhy = hand_block_state(hrep, a.hand)
-            except Exception as e:      # 报告坏掉也要留痕，不能静默当 PASS
-                hstate, hwhy = "SKIP_OR_BROKEN", f"报告读不出：{type(e).__name__}: {e}"
-            print(f"  手部验收 {hstate}：{hwhy}")
-            if a.hand == "fail" and hstate in ("FAIL", "SKIP_OR_BROKEN"):
-                _die(f"hand fail：{hwhy} → 见 {hand_json.name}")
+    _deliver_hand(a, asset, _tag, _rep_dir, blend)
 
     # `--defects`：判词来自「印得出/看得见」两轴（defect_inv），不是内部百分位。
     # auto 只记账不拦；strict 用 render 硬线（同件 ≥2mm 自交 0、翻转 0）拦交付。
-    if getattr(a, "defects", ""):
-        d_json = _rep_dir / f"{asset}{_tag}_defects.json"
-        err_log = _rep_dir / f"{asset}{_tag}_defects_error.log"
-        print(f"  defects {a.defects} → {d_json.name}")
-        try:
-            import defect_inv as _di
-            _r = _di.measure(str(glb))
-            d_json.write_text(json.dumps(_r, ensure_ascii=False, indent=1), encoding="utf-8")
-            if err_log.exists():
-                err_log.unlink()
-            si = _r.get("selfint", {}) or {}
-            print(f"  defects: render={_r['verdict']['render']} print={_r['verdict']['print']}"
-                  f"｜同件≥2mm 自交 {si.get('same_dep_ge_2mm')} 对、翻转 {_r['topology']['flip_edges']} 条、"
-                  f"水密={_r['topology']['watertight']}")
-            if a.defects == "strict" and _r["verdict"]["render"] != "PASS":
-                _die(f"defects strict：render 硬线不过（同件≥2mm 自交 {si.get('same_dep_ge_2mm')}、"
-                     f"翻转 {_r['topology']['flip_edges']}）→ 见 {d_json.name}")
-        except SystemExit:
-            raise
-        except Exception as e:               # 读数异常不带走整条链，但必须留痕
-            import traceback
-            err_log.write_text(f"# defects 失败\n# glb: {glb}\n# asset: {asset}{_tag}\n"
-                               f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
-            print(f"  defects 失败（{type(e).__name__}: {e}）→ {err_log.name}")
+    _deliver_defects(a, asset, _tag, _rep_dir, glb)
 
     _flag = {c["role"]: c["manifest_flag"] for c in DELIVER_CHAIN}
 
