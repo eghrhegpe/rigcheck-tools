@@ -2534,8 +2534,12 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
     """
     import json as _json
     import os as _os
-    added, _gone = check_reports_root_growth(root)
-    rep = root / "_rigcheck" / "reports"
+    got = check_reports_root_growth(root)
+    if got is None:          # 单独 checkout 工具仓时没有 reports/，无件可诊
+        print("triage：无 reports/（跳过）")
+        return 0
+    added, _gone = got
+    rep = reports_root(effective_tool_root(root))   # 单源（tests/test_reports_root 钉：不许裸拼）
     idx = _refs_index(root)
     py = [(r, t) for r, t in idx if r.endswith(".py") and not r.endswith("reports_root_baseline.py")]
     md = [(r, t) for r, t in idx if r.endswith(".md")]
