@@ -1,5 +1,8 @@
 # AI生成
-"""anim_cycle_test.py — 合成髋屈循环下的裙穿透（静态问不了的那部分：连续摆动）
+"""
+【DEPRECATED 口径】本脚本用 skirt_metrics.pen_of 的胶囊模型，已被 ADR-009 二十.237 证伪（rest/stride 假阳、deep_squat 低估 12.8×）。
+迁移目标：BVH 体内射线（skirt_verdict.pen_bvh_mm）。
+anim_cycle_test.py — 合成髋屈循环下的裙穿透（静态问不了的那部分：连续摆动）
 
 为什么存在（2026-12-11）：
   静态扫描给了包络（35° 起，60° 峰值 462 点），但答不了「连续摆动里穿透是擦过还是滞留」。

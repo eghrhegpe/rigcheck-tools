@@ -1,4 +1,7 @@
-"""skirt_clearance_probe.py — 在「大腿骨局部系」里量裙面陷进腿肉多深（随腿一起动）
+"""
+【DEPRECATED 口径】本脚本用 skirt_metrics.pen_of 的胶囊模型，已被 ADR-009 二十.237 证伪（rest/stride 假阳、deep_squat 低估 12.8×）。
+迁移目标：BVH 体内射线（skirt_verdict.pen_bvh_mm）。
+skirt_clearance_probe.py — 在「大腿骨局部系」里量裙面陷进腿肉多深（随腿一起动）
 
     blender -b --factory-startup -P skirt_clearance_probe.py -- <spring.blend> [DEG=45] [SPRING=1] [SETTLE=40]
 

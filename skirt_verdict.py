@@ -23,6 +23,7 @@ import os
 import sys
 
 import numpy as np
+from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 
@@ -208,6 +209,69 @@ if SINGLE:
     SKIRTS = [_ob.name]
     LEGS = ["thigh_L", "thigh_R"]
 
+# ── BVH 体内射线穿透（ADR 二十.237；胶囊 pen_of 已证伪）────────────────
+# 语义由 calib_pen.py 校准台钉死：inner=(d-30mm, d-1.5mm)、outer>=d-1mm、多层取最深。
+_MESH0 = bpy.data.objects[SKIRTS[0]]
+LEG_IDS = sorted(set(np.where(SUBSET.get("thigh_L", np.zeros(0, bool)))[0].tolist())
+                 | set(np.where(SUBSET.get("thigh_R", np.zeros(0, bool)))[0].tolist()))
+_SK_MASK = SKMASK if SKMASK is not None else np.zeros(len(_MESH0.data.vertices), bool)
+SK_FACES = [[int(i) for i in p.vertices] for p in _MESH0.data.polygons
+            if all(_SK_MASK[i] for i in p.vertices)]
+SEGS = [b for b in ("DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R",
+                    "DEF-foot.L", "DEF-foot.R") if b in arm.pose.bones]
+# 多件模式（SINGLE=False）下 SKMASK 为 None，BVH 穿透拿不到裙面——此时必须报 N/A，不许报 0。
+PEN_OK = bool(SK_FACES) and bool(LEG_IDS) and SKMASK is not None
+
+
+def _proj(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
+    return a + ab * t
+
+
+def pen_bvh_mm():
+    """当前姿态下每个腿顶点的穿透深度（mm）。0 = 未穿。口径与 skirt_stress_pose 一致。"""
+    dgx = bpy.context.evaluated_depsgraph_get()
+    ev = _MESH0.evaluated_get(dgx)
+    m = ev.to_mesh()
+    mw = ev.matrix_world
+    Vw = [mw @ v.co for v in m.vertices]
+    ev.to_mesh_clear()
+    if not PEN_OK:
+        return None
+    bvh = BVHTree.FromPolygons([tuple(v) for v in Vw], SK_FACES, all_triangles=False)
+    mwa = arm.matrix_world
+    segs = [(mwa @ arm.pose.bones[b].head, mwa @ arm.pose.bones[b].tail) for b in SEGS]
+    out = np.zeros(len(LEG_IDS))
+    for k, i in enumerate(LEG_IDS):
+        pw = Vw[i]
+        dmin, axp = 1e9, None
+        for a, b in segs:
+            q = _proj(pw, a, b)
+            d = (pw - q).length
+            if d < dmin:
+                dmin, axp = d, q
+        if dmin < 0.004:
+            continue
+        dirv = (pw - axp) / dmin
+        ts, o, remain = [], axp, dmin + 0.06
+        for _ in range(6):
+            loc, _n, _i, _d = bvh.ray_cast(o, dirv, remain)
+            if loc is None:
+                break
+            t = (loc - axp).length
+            ts.append(t)
+            o = loc + dirv * 2e-5
+            remain = dmin + 0.06 - t
+            if remain <= 0:
+                break
+        inner = [t for t in ts if dmin - 0.030 < t < dmin - 0.0015]
+        outer = [t for t in ts if t >= dmin - 0.001]
+        if inner and not outer:
+            out[k] = (dmin - min(inner)) * 1000.0   # 多层取最深（校准台钉死）
+    return out
+
+
 ob4 = bpy.data.objects.get("tripo_part_4")
 BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices]) if ob4 else None
 
@@ -333,14 +397,11 @@ for deg in ANGLES:
     V = skirt_world(dg)
     dmax, d95, dmean = SM.disp_stats(V, rest_v)
     p99, smax, amax, ap99, nbig, exempt = SM.stretch_stats(V, rest_v, E)
-    pen = np.zeros(len(V))
-    for s in SIDES:
-        Mh = arm.matrix_world @ arm.pose.bones[s].matrix
-        pen = np.maximum(pen, SM.pen_of(SM.to_local(V, Mh), LEG[s]))
-    P = pen[pen > 0.002]
+    _pv = pen_bvh_mm()
+    P = _pv[_pv > 2.0] if _pv is not None else np.zeros(0)   # pen_bvh_mm 已是 mm
     hip = np.array((arm.matrix_world @ arm.pose.bones[HIPB].head)[:], dtype=np.float64)
-    rows.append({"deg": deg, "n": int(len(P)), "pen_max": float(P.max() * 1000 if len(P) else 0.0),
-                 "pen_area": float(P.sum() * 1000), "disp_max": dmax * 1000,
+    rows.append({"deg": deg, "n": int(len(P)), "pen_max": float(P.max() if len(P) else 0.0),
+                 "pen_area": float(P.sum()), "disp_max": dmax * 1000,
                  "disp_mean": dmean * 1000, "stretch_p99": p99, "stretch_max": smax, "stretch_abs_mm": amax, "stretch_abs_p99": ap99, "stretch_big": nbig, "exempt": exempt,
                  "hip_mm": float(np.linalg.norm(hip - hip0) * 1000)})
     disp_by_deg[deg] = dmax * 1000
@@ -358,14 +419,11 @@ if HAS_SKIRT_BONES:
             sc.frame_set(f)
         dg.update()
         V = skirt_world(dg)
-        pen = np.zeros(len(V))
-        for sd in SIDES:
-            Mh = arm.matrix_world @ arm.pose.bones[sd].matrix
-            pen = np.maximum(pen, SM.pen_of(SM.to_local(V, Mh), LEG[sd]))
-        P = pen[pen > 0.002]
+        P = pen_bvh_mm()
+        P = P[P > 2.0]   # pen_bvh_mm 已是 mm；2mm 起算穿透（与校准台口径一致）
         if len(P) > LEG_PEN["n"]:
-            LEG_PEN = {"deg": deg, "n": int(len(P)), "pen_max": float(P.max() * 1000),
-                       "pen_area": float(P.sum() * 1000)}
+            LEG_PEN = {"deg": deg, "n": int(len(P)), "pen_max": float(P.max()),
+                       "pen_area": float(P.sum())}
         th.rotation_euler[0] = 0.0
         for f in range(1, 2 + SETTLE):
             sc.frame_set(f)
@@ -437,8 +495,12 @@ cards.append({"name": "撕", "state": SM.verdict_of(w_tear, 0, max(1, len(E)), G
                       f"(最坏 {_ex['exempt_max_mm']:.1f}, ≥2mm 口径 {_ex['eff_max_mm']:.1f})"})
 w_pen = max([max(r["n"] for r in rows), LEG_PEN["n"]])
 _pen_src = ("裙骨摆角" if max(r["n"] for r in rows) >= LEG_PEN["n"] else f"抬腿 {LEG_PEN['deg']}°")
-cards.append({"name": "穿", "state": state(w_pen <= 30, w_pen <= 50),
-              "body": f"最差穿透点数 {w_pen}（{_pen_src}；>30 记 WARN，>50 判 FAIL）"})
+if not PEN_OK:
+    cards.append({"name": "穿", "state": "N/A",
+                  "body": "多件模式或裙面为空，BVH 穿透不适用（不报 0，避免假绿）"})
+else:
+    cards.append({"name": "穿", "state": state(w_pen <= 30, w_pen <= 50),
+                  "body": f"最差穿透点数 {w_pen}（{_pen_src}；>30 记 WARN，>50 判 FAIL）"})
 
 knee = "无（全角度 ≤30 点）"
 for r in rows:
