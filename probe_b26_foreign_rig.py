@@ -28,8 +28,8 @@ import bind_audit as b  # noqa: E402
 ASSETS = [
     ("matsuri_angles", "_rigcheck/reports/weight_bind_2026-12-09/matsuri_angles.glb"),
     ("koharu_glb_classes", "_rigcheck/reports/ruler_2026-12-09/koharu_glb_classes.glb"),
-    ("matsuri_outfit_v2",  # name-ok: 空转对照必须用这三件真资产，探针不参与交付
-     "rigcheck-binding/千恋万花-常陆茉子/制服/绑定输出/常陆茉子-制服-绑定-v2.glb"),
+    ("matsuri_outfit_v2",
+     "rigcheck-binding/千恋万花-常陆茉子/制服/绑定输出/常陆茉子-制服-绑定-v2.glb"),  # name-ok: 空转对照必须用这三件真资产
 ]
 
 # 只在第三件上用：rigify 姿态表名 → mixamo 名（这套骨架没有手指）
