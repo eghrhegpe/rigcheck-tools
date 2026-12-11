@@ -1,39 +1,12 @@
 {
- "note": "批24 真件读数快照（只存 worst/verdict/三条拉伸阈值）：供 test_bind_audit 回归『每个桶里的件必须与 core.partclass 自洽、verdict 必须与读数一致』",
+ "note": "真件读数快照（批27 起：姿态按效果选骨，空转已回退到 DEF 骨）。只存 worst/verdict/阈值/空转名单，供 test_bind_audit 回归『桶与件分类自洽、verdict 与读数一致』",
  "assets": {
-  "koharu_glb_classes": {
-   "stretch_worst": {
-    "skin": {
-     "ratio": 15.93,
-     "part": "body",
-     "bone": "spine_fk.002"
-    },
-    "hair": {
-     "ratio": 0.0,
-     "part": "",
-     "bone": ""
-    },
-    "cloth": {
-     "ratio": 1.0,
-     "part": "cloth_skirt",
-     "bone": "hand_fk.R"
-    }
-   },
-   "verdict": [
-    "STRETCH_SKIN"
-   ],
-   "thresholds": {
-    "stretch_skin": 2.0,
-    "stretch_cloth": 3.0,
-    "stretch_hair": 3.0
-   }
-  },
   "matsuri_angles": {
    "stretch_worst": {
     "skin": {
-     "ratio": 1.0,
-     "part": "hand_R",
-     "bone": "spine_fk.002"
+     "ratio": 17.92,
+     "part": "foot_R",
+     "bone": "DEF-thigh.L"
     },
     "hair": {
      "ratio": 6.87,
@@ -47,6 +20,7 @@
     }
    },
    "verdict": [
+    "STRETCH_SKIN",
     "STRETCH_CLOTH",
     "STRETCH_HAIR"
    ],
@@ -54,7 +28,43 @@
     "stretch_skin": 2.0,
     "stretch_cloth": 3.0,
     "stretch_hair": 3.0
-   }
+   },
+   "pose_noop": [
+    {
+     "bone": "f_pinky.03.R",
+     "real": "f_pinky.03.R",
+     "move_mm": 0.0
+    }
+   ]
+  },
+  "koharu_glb_classes": {
+   "stretch_worst": {
+    "skin": {
+     "ratio": 15.93,
+     "part": "body",
+     "bone": "spine_fk.002"
+    },
+    "hair": {
+     "ratio": 0.0,
+     "part": "",
+     "bone": ""
+    },
+    "cloth": {
+     "ratio": 4.41,
+     "part": "cloth_skirt",
+     "bone": "DEF-thigh.L"
+    }
+   },
+   "verdict": [
+    "STRETCH_SKIN",
+    "STRETCH_CLOTH"
+   ],
+   "thresholds": {
+    "stretch_skin": 2.0,
+    "stretch_cloth": 3.0,
+    "stretch_hair": 3.0
+   },
+   "pose_noop": []
   }
  }
 }

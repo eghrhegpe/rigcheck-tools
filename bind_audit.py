@@ -203,13 +203,29 @@ def audit_xtalk(arm, meshes):
     return rows
 
 
+def _pose_move(arm, bone, axis, deg, rest, meshes):
+    """转一根骨，返回 ({网格: 顶点坐标}, 最大绝对位移 mm)；骨不存在/转不了返回 (None, 0)。"""
+    if not _pose(arm, bone, axis, deg):
+        return None, 0.0
+    cur = {o.name: _co(o) for o in meshes}
+    move = max(float(np.abs(np.asarray(cur[n]) - np.asarray(rest[n])).max())
+               for n in rest) * 1000
+    return cur, move
+
+
 def audit_stretch(arm, meshes):
-    """逐骨姿态下的边长拉伸。**空转姿态必须被识破**：
+    """逐骨姿态下的边长拉伸。**先问"这一步到底动没动肉"，再谈拉伸**：
 
     2026-12-11 实测两件 rigify 导出件（matsuri / koharu）：6 个姿态里 5 个最大顶点
-    位移是 0.000mm——骨转了，肉没动。旧读法把它们记成 ratio 1.0 / edges_gt 0，看起来
-    "这些部位没问题"，其实**根本没测**。判词目前只由 spine_fk.002 这一个姿态撑着。
-    所以：位移 < POSE_MIN_MM 的姿态进 NOOP，不出 ratio 行，不计入 worst。
+    位移是 0.000mm——骨转了，肉没动（glTF 把 rigify 约束图烘焙掉了，`*_fk.*` 与
+    `DEF-*` 之间没有驱动关系）。旧读法把它们记成 ratio 1.0 / edges_gt 0，看着像
+    "这个部位没问题"，其实**根本没测**。
+
+    所以姿态按**效果**选骨，不按存在：
+      1. 姿态表里的控制骨（`thigh_fk.L`）——原语义，能用就用；
+      2. 空转则回退到 `DEF-` 变形骨（`DEF-thigh.L`），它是导出后仍然有效的那个；
+      3. 两个都空转 → NOOP（不出 ratio 行、不计入 worst），且 `SKIPPED ∪ NOOP` 占满即 REFUSED。
+    `RIGCHECK_POSE_NO_FALLBACK=1` 关掉第 2 步，供批24 那种"只验证分类改动"的 A/B 使用。
     """
     _clear(arm)
     rest = {o.name: _co(o) for o in meshes}
@@ -218,16 +234,28 @@ def audit_stretch(arm, meshes):
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
     rows = []
     worst = {k: {"ratio": 0.0, "part": "", "bone": ""} for k in ("skin", "hair", "cloth")}
+    fallback_on = not os.environ.get("RIGCHECK_POSE_NO_FALLBACK")
     for bone, axis, deg in TESTS:
         real = resolve_pose_bone(arm, bone)
-        if real is None or not _pose(arm, real, axis, deg):
+        cands = [real]
+        if fallback_on:
+            alt = DEF_FALLBACK.get(bone)
+            if alt and alt != real and alt in arm.pose.bones:
+                cands.append(alt)
+        cands = [c for c in cands if c]
+        if not cands:
             SKIPPED.append(bone)
             continue
-        cur = {o.name: _co(o) for o in meshes}
-        move = max(float(np.abs(np.asarray(cur[n]) - np.asarray(rest[n])).max())
-                   for n in rest) * 1000
-        if move < POSE_MIN_MM:
-            NOOP.append((bone, real, round(move, 3)))
+        cur, move, used = None, 0.0, cands[0]
+        for cand in cands:
+            cur_c, move_c = _pose_move(arm, cand, axis, deg, rest, meshes)
+            if cur_c is not None and move_c > move:
+                cur, move, used = cur_c, move_c, cand
+            if move_c >= POSE_MIN_MM:
+                cur, move, used = cur_c, move_c, cand
+                break
+        if cur is None or move < POSE_MIN_MM:
+            NOOP.append((bone, used, round(move, 3)))
             _clear(arm)
             continue
         per = []
@@ -240,9 +268,10 @@ def audit_stretch(arm, meshes):
             # （ADR §十九：每资产 132 件 WGT-* 曾在 cloth 桶里刷出 p99.9 1.000 的假绿）。
             # 仍留在 `per` 行里，人眼要看得到它们没有形变。
             if kind != "control" and float(rat.max()) > worst[kind]["ratio"]:
-                worst[kind] = {"ratio": round(float(rat.max()), 2), "part": n, "bone": bone}
+                worst[kind] = {"ratio": round(float(rat.max()), 2), "part": n, "bone": used}
         per.sort(reverse=True)
-        rows.append({"bone": f"{bone}:{deg}",
+        label = f"{bone}:{deg}" if used == bone else f"{bone}:{deg}->{used}"
+        rows.append({"bone": label, "used": used, "move_mm": round(move, 2),
                      "worst": [{"part": p, "ratio": round(r, 2), "edges_gt_1_5": c}
                                for r, p, c in per[:3]]})
     _clear(arm)
