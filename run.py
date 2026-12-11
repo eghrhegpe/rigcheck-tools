@@ -791,6 +791,12 @@ def cmd_spring(a) -> int:
     return 0
 
 
+def cmd_springinject(a) -> int:
+    """给 VRM 补 VRMC_springBone（ADR 二十.208）：发链拓扑反推 + 逐节参数 + 回读自检。"""
+    import spring_inject as si
+    return si.main([a.src, a.dst, "--preset", a.preset])
+
+
 def cmd_texture(a) -> int:
     """贴图/材质结构检查（docs/210 第一刀）：PBR 槽位齐不齐 / 外链闭合 / 尺寸·2的幂·材质数。
 
@@ -5446,6 +5452,14 @@ def main(argv=None) -> int:
     sp.add_argument("--json", dest="json", default="", help="结构化读数落盘 JSON")
     sp.add_argument("--out", default="", help="同 --json（机读读数落盘路径）")
     sp.set_defaults(func=cmd_spring)
+
+    si = sub.add_parser("springinject", help="注入 VRMC_springBone：发链拓扑反推 + 逐节参数 + 自检（ADR 二十.208）",
+                        parents=[common])
+    si.add_argument("src", help="已含 VRMC_vrm 的 .vrm.glb")
+    si.add_argument("dst", help="输出 .vrm.glb")
+    si.add_argument("--preset", default="mid", choices=["soft", "mid", "stiff"],
+                    help="刚度预设（默认 mid）")
+    si.set_defaults(func=cmd_springinject)
 
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
                         parents=[common])

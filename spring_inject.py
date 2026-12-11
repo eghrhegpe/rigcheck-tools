@@ -86,6 +86,8 @@ def build_chains(nodes):
 
 
 def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()  # 管道/GBK 控制台下 print ⚠ 不抛 UnicodeEncodeError
     ap = argparse.ArgumentParser(prog="spring_inject.py")
     ap.add_argument("src")
     ap.add_argument("dst")
