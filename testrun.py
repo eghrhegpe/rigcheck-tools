@@ -505,6 +505,8 @@ _CHILD_ENV = {**os.environ, "PYTHONPATH": os.pathsep.join(_PYPATH)}
 
 
 SLOW_TIMEOUT = {"test_side.py": 180, "test_regression.py": 600, "test_archive.py": 240,
+                # 真 blender 起子进程 + 多视图回放：--jobs 4 下实测 >60s（12-12 TIMEOUT）
+                "test_gate_regression.py": 300,
                 "test_baseline_store.py": 240, "test_code_index.py": 240,
                 "test_gate_snapshot.py": 600, "test_reports_root.py": 240,
                 "test_view_selfcheck.py": 240, "test_xatlas_pack.py": 240}

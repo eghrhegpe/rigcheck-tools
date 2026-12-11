@@ -694,6 +694,11 @@ def _norm(p):
     # 保留原样」同一口径：求不出相对就不改写。Windows 上 `Z:/…` 本来就进不了这个分支。
     if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", p):
         return p
+    # 已经是相对指针（`fixture.blend`、`千恋万花-丛雨/x.blend`）就**原样留着**。
+    # 以前这里照样 abspath，于是「相对指针」被 cwd 解析再归一化，凭空长出 `_rigcheck/` 前缀——
+    # 12-12 manifest golden 三件全红就是这条（probe 写相对、golden 也是相对，只有现算多前缀）。
+    if not os.path.isabs(p):
+        return p.replace("\\", "/")
     absp = os.path.abspath(p)
     norm = os.path.normcase(absp)
     try:

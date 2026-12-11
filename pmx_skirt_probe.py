@@ -67,7 +67,10 @@ def probe(path):
     return {
         "file": os.path.basename(path)[:36],
         "model": (m.name or "")[:24],
-        "bones": len(bones), "rigid": len(m.rigidbodies), "joints": len(m.joints),
+        # `joints` 这个词在本 dict 里只留一个：这里曾是「全模型 joints 数」，
+        # 71 行又写了「裙 joints 数」，后写覆盖先写 → 读数静默变成另一个量（R38-F17 同族，
+        # 12-12 test_no_duplicate_dict_literal_keys_in_tools 抓到）。全模型改名为 all_joints。
+        "bones": len(bones), "rigid": len(m.rigidbodies), "all_joints": len(m.joints),
         "sk_bones": len(sk_bones), "chains": len(chains),
         "segs_per_chain": sorted({len(v) for v in chains.values()}),
         "bodies": len(bodies),
