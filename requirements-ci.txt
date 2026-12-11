@@ -5,9 +5,9 @@
 websockets>=12,<16
 # test_regression 的 UV 面积用例直接 import numpy（run #5 实测：runner 上缺就从
 # 「157/157 OK」变成 ERROR）。Blender 侧工具自带 numpy，这份只管 CI/裸机跑测试。
-# 12-12 收口到 <2：numpy 2 对「(N,2) 当 3D 向量做交叉乘」直接抛 ValueError，
-# test_uv_swap 因此从 11/11 PASS 变成 ERROR（本机 numpy 1.x 一直绿）。判据没坏，版本在咬。
-numpy>=1.24,<2
+# 不锁 <2：bpy 的 wheel 要 numpy 2，锁了会在 bpy job 里冲突（12-12 实测装不上）。
+# numpy 2 暴露的「(N,2) 当三维向量叉乘」是代码问题，去改代码，不拿版本盖。
+numpy>=1.24
 # uv_area_budget 在 import 期就 `from PIL import Image, ImageDraw, ImageFont`
 # （同一条用例连带拉起来的，run #5 修完 numpy 才露头）。
 pillow>=10

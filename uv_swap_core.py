@@ -376,7 +376,11 @@ def seam_step(img, dst_uv, pos, res, eps_px=0.5):
             # eps 像素对应的世界距离：用该面里一条边的 UV→像素比例估
             t = dst_uv[fi]
             e_uv = t[(k + 1) % 3] - t[k]
-            h_uv = abs(np.cross(e_uv, t[(k + 2) % 3] - t[k])) / max(np.linalg.norm(e_uv), 1e-12)
+            # 二维叉积手写：`np.cross` 对 (2,) 输入在 numpy 2 上直接 ValueError
+            # （「Both input arrays must be 3-dimensional」），12-12 CI 因此 11/11 → ERROR。
+            # 这里要的本来就是 |u×v| 的标量，摊开写没有信息损失，也不再依赖版本。
+            f_uv = t[(k + 2) % 3] - t[k]
+            h_uv = abs(e_uv[0] * f_uv[1] - e_uv[1] * f_uv[0]) / max(np.linalg.norm(e_uv), 1e-12)
             world_per_px = 1.0
             if h_uv > 1e-12:
                 world_per_px = (np.linalg.norm(C - mid) / max(h_uv * res, 1e-9))
