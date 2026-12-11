@@ -15,6 +15,7 @@ CLO 模板「rib×joint」、SwayRig「8 链 × 3 骨 + 腰口锁 Hips」、古�
 from __future__ import annotations
 
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -390,6 +391,40 @@ def main() -> int:
                                      spatial * H, iters=smooth_n)
             else:
                 smooth_thigh(ob, (THIGH["L"], THIGH["R"]), iters=smooth_n)
+    # ── 腰带以上"摘大腿"（2026-12-11）────────────────────────────────────
+    # 实测：tripo_part_4 在 z 0.535–0.60 有 296 个顶点仍挂 R/L_ThighTwist01，
+    # 抬腿时腹部/裙腰这段被腿拖着走（切带下沿 0.515 时读数 75.5mm → 0.535 时 26.1mm，
+    # 差值几乎全来自这圈）。上装下摆不该跟大腿，按 z 把这部分权重收回 Waist/Spine01。
+    detach = o.get("detach")
+    if detach:
+        d0, d1 = [float(x) for x in str(detach).split(",")]
+        wname = next((n for n in ("Waist", "DEF-spine.002", "Spine01") if n in arm.data.bones), None)
+        if wname:
+            for ob, sel, zc in zip(parts, SEL, bands):
+                if zc is None:
+                    continue
+                gi = {g.name: g for g in ob.vertex_groups}
+                moved = 0
+                for v in ob.data.vertices:
+                    z = (ob.matrix_world @ v.co).z
+                    if not (d0 <= z <= d1):
+                        continue
+                    # 不能只认 L_Thigh/R_Thigh：Tripo 的上装下摆挂的是**扭骨**
+                    # （R_ThighTwist01 / L_ThighTwist01），漏掉就是 0 顶点（实测）
+                    _fam = tuple(thigh_names) + tuple(
+                        b.name for b in arm.data.bones
+                        if re.search(r"ThighTwist\d*$", b.name))
+                    th = [(g.group, g.weight) for g in v.groups
+                          if ob.vertex_groups[g.group].name in _fam and g.weight > 1e-4]
+                    if not th:
+                        continue
+                    tot = sum(w for _g, w in th)
+                    for gidx, w in th:
+                        ob.vertex_groups[gidx].remove([v.index])
+                    gi[wname].add([v.index], tot, "ADD")
+                    moved += 1
+                print("SKIRT detach %s z=[%.3f,%.3f] 摘大腿 %d 顶点 -> %s"
+                      % (ob.name, d0, d1, moved, wname))
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} "
           f"parts={len(parts)} verts={sum(len(x.data.vertices) for x in parts)} "

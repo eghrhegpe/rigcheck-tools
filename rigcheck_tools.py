@@ -416,6 +416,11 @@ TOOLS = {
         "entry": None,
         "purpose": "撕裂预判：探针骨逐边拉伸 + 权重跳变 + 近重合缝，动画前给 TEAR_RISK/CLEAN",
     },
+    "skirt_waist_profile": {
+        "file": "skirt_waist_profile.py", "runner": "blender",
+        "digest": ("腰", "分界", "WAIST_PROFILE"),
+        "purpose": "上装/裙分界的结构信号剖面（半径拐点 / 折痕峰 / UV 缝占比 / 主导骨换手），判「裙从哪开始」有没有网格依据；--draw 用系统 python3 出图（ADR 二十.193）",
+    },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
         "digest": ("裙", "弹簧", "SKIRT_READ"),
