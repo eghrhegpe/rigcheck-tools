@@ -203,12 +203,16 @@ check("union: 退化边不计入 n", _one["n"] == 4)
 _v, _z, _p = bg.part_weight_verdict([("hair_long_L", 7136, 7136), ("head", 0, 4501)])
 check("G2b: 整件零权重判 FAIL 且点名该件", _v == "FAIL" and [r[0] for r in _z] == ["hair_long_L"])
 _v, _z, _p = bg.part_weight_verdict([("eye_R", 52, 52)])
-check("G2b: 52 顶点的挂饰件全零豁免", _v == "OK" and not _z)
+# 2026-12-10 口径改：整件零权重与大小无关、一律算全零（min_verts 只管「部分零权重」）。
+# 本条 2026-12-09 写的是「52 顶点挂饰件豁免」，实现改后它一直红——而这个文件当时
+# 判据全在顶层、又没有 __main__ 守卫，CI 的 discover 只看到一个导入错，没人改。
+check("G2b: 52 顶点整件全零也判红（12-10 起与大小无关）",
+      _v == "FAIL" and [r[0] for r in _z] == ["eye_R"])
 _v, _z, _p = bg.part_weight_verdict([("body", 650, 1309)])
 check("G2b: 一半零权重只记账不判红", _v == "OK" and not _z and len(_p) == 1)
 _v, _z, _p = bg.part_weight_verdict([("p199", 199, 199), ("p200", 200, 200)])
-check("G2b: 200 顶点阈值边界（199 豁免 / 200 判红）",
-      _v == "FAIL" and [r[0] for r in _z] == ["p200"])
+check("G2b: 199 / 200 顶点整件全零都判红（min_verts 只管部分零权重）",
+      _v == "FAIL" and [r[0] for r in _z] == ["p199", "p200"])
 _v, _z, _p = bg.part_weight_verdict([("a", 300, 300), ("b", 250, 250), ("c", 0, 400)])
 check("G2b: 多件零权重全点名", _v == "FAIL" and len(_z) == 2)
 

@@ -116,7 +116,13 @@ def _judgement_counts(path):
         # 只放行纯输出/纯 IO 的调用——那种文件才真的不是测试。
         live = [c for c in _calls(nodes) if c in funcs]        # 调本文件里的函数
         loops = sum(1 for n in nodes for _ in ast.walk(n) if isinstance(n, ast.For))
-        return _direct(nodes) + len(live) + sum(score.get(c, 0) for c in live) + loops
+        # `testkit.sweep(globals(), …)` 第三种约定：扫本模块所有函数跑（test_body_meter 7 例
+        # 21 个 assert 就藏在 t_* 里，既不是 test_ 前缀也没有循环——只数前三种会误判 NOTEST）
+        sweeps = sum(1 for n in nodes for c in ast.walk(n)
+                     if isinstance(c, ast.Call)
+                     for a in c.args if isinstance(a, ast.Call)
+                     and getattr(a.func, "id", "") == "globals")
+        return _direct(nodes) + len(live) + sum(score.get(c, 0) for c in live) + loops + sweeps
 
     mod, in_main = 0, 0
     for node in t.body:

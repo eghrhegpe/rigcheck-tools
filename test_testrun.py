@@ -108,6 +108,8 @@ ENV_FAIL = ("def main():\n"
             "    open('/x/.work/trials/t3_features/b1.obj')\n\n"
             "if __name__ == '__main__':\n"
             "    main()\n")
+SWEEP_MAIN = ("def t_a():\n    assert 1\n\ndef t_b():\n    assert 2\n\n"
+              "if __name__ == '__main__':\n    raise SystemExit(sweep(globals()))\n")
 LOOP_MAIN = ("CASES = [1, 2]\n\ndef main():\n    for c in CASES:\n        assert c\n\n"
              "if __name__ == '__main__':\n    main()\n")
 
@@ -121,6 +123,11 @@ class EnvAndLoops(unittest.TestCase):
             st = T.run_file(_mk(td, "t.py", ENV_FAIL), rep)
             self.assertEqual(st, "ENV")
             self.assertIn(".work/", rep[0].get("why", ""))
+
+    def test_sweep_globals_counts_as_live(self):
+        """第三种约定：testkit.sweep(globals()) 扫全模块（test_body_meter 的 t_* 就靠它）。"""
+        with tempfile.TemporaryDirectory() as td:
+            self.assertNotEqual(T._judgement_counts(_mk(td, "t.py", SWEEP_MAIN)), (0, 0))
 
     def test_main_loop_counts_as_live(self):
         with tempfile.TemporaryDirectory() as td:

@@ -1,6 +1,6 @@
-# testrun NOTEST 基线（2026-12-11）：文件既无 TestCase/test_ 函数，main 里也没有
-# assert / check() / 本文件函数调用 / 循环——纯打印件，不是测试。
-# 只留真正一条判据都没有的；新增的 NOTEST 判红（NOTEST 不许再长出来）。
-# 2026-12-11 第二轮：口径从「只数 assert」放宽到「main 里有没有活着的东西」，
-# 基线由 47 缩到 1（46 个测量脚本因此真被跑起来，40 PASS / 2 FAIL / 3 SKIP）。
-test_body_meter.py
+# testrun NOTEST 基线：当前为空（2026-12-11）。
+# 列为空不是「没有 NOTEST 机制」，而是「这一刻 310 个 test_*.py 每个都有判据入口」：
+#   assert / check() / 调本文件函数 / 循环 / testkit.sweep(globals()) 都算入口。
+# 之前列过的 47 个里，46 个是测量脚本（跑起来 40 PASS / 2 FAIL / 3 SKIP），
+# 最后 1 个 test_body_meter 是 t_* + sweep(globals()) 的真测试（7 例 21 个 assert）。
+# 新增 NOTEST 一律判红：一个 test_*.py 没有任何判据，它就不该叫测试。
