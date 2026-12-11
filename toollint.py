@@ -1729,8 +1729,16 @@ def run(root: Path, here: Path) -> int:
             refused = True
             print(f"× 脚本分桶无法执行（拒绝判合格，rc=2）：{e}")
         else:
-            print(f"toollint/index：{len(scripts)} 个脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
-                  f"库 {b['lib']} / 测试 {b['test']}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
+            # 测试件 2026-12-11 搬进 `tests/`：根级口径看不见它们，若只印「测试 0」
+            # 读起来像「仓库里没有测试」（实测 338 个）。分两处报，别让搬运把读数抹成 0。
+            try:
+                import registry
+                n_tests = len(registry.tracked_test_stems(here) or [])
+            except Exception:  # noqa: BLE001
+                n_tests = None
+            tail = "" if not n_tests else f" / tests/ {n_tests}"
+            print(f"toollint/index：{len(scripts)} 个根级脚本（工具 {b['tool']} / 独立 {b['standalone']} / "
+                  f"库 {b['lib']} / 根级测试 {b['test']}{tail}）/ 未挂 {len(missing)} / 临时 {len(temps)}")
 
     bypass = check_blender_bypass(here)
     if bypass:

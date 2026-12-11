@@ -3389,7 +3389,9 @@ class TestScriptKind(unittest.TestCase):
         res = toollint.check_scripts_increment(HERE.parent, HERE)
         bk = res.get("buckets") or {}
         stock = res["stock_unregistered"]
-        self.assertTrue(stock, "本仓应有存量未收编（基线非空）")
+        # 2026-12-11：存量已收编到 0（草稿入账 148 条 + 逐条校正）。原先这里断言「必须非空」，
+        # 是把当时的欠账当成永久事实——收编干净了测试反而红。改成只校验一致性：有多少算多少，
+        # 但每个存量脚本都必须能归到一个桶，且两处计数必须同集。
         for s in stock:
             self.assertIn(s, bk, f"{s} 未分类")
         self.assertEqual(len(stock), len([s for s in bk if s in set(stock)]))

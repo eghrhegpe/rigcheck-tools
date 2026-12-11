@@ -9,12 +9,19 @@
 """
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-import ledger
+HERE = Path(__file__).resolve().parent
+if not (HERE / "ledger.py").is_file():      # 2026-12-11 搬进 tests/ 后要回到工具仓库根
+    HERE = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import ledger  # noqa: E402
 
 
 def _git(repo: Path, *args: str, env: dict | None = None) -> None:

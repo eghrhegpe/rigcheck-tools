@@ -36,6 +36,24 @@ def tracked_stems(here):
                   if n.endswith(".py") and "/" not in n and n != "__init__.py")
 
 
+def tracked_test_stems(here):
+    """git 里提交过的 `tests/test_*.py` 词干（去 `test_` 前缀保留原名）。
+
+    2026-12-11：测试件从根目录搬进 `tests/` 后，`tracked_stems` 的 `"/" not in n` 把
+    330 多个测试全数漏掉，`toollint/index` 于是打印「测试 0」——不是 0 个测试，是 0 个被看见。
+    """
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", "tests"],
+                            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp is None or cp.returncode != 0:
+        return None
+    return sorted(n.split("/")[-1][:-3] for n in cp.stdout.splitlines()
+                  if n.startswith("tests/") and n.endswith(".py")
+                  and n.split("/")[-1].startswith("test_"))
+
+
 def tracked_files(here, *pathspecs):
     """git HEAD 里匹配这些 pathspec 的文件名（相对仓库根）；拿不到 git → None。"""
     try:
