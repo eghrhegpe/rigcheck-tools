@@ -2099,9 +2099,17 @@ class TestBatch16DeformProvenance(unittest.TestCase):
     def test_deform_needs_glb_covers_both_triggers(self):
         import run as R
         self.assertEqual(R.deform_needs_glb(
-            {"named_poses": [], "poses_blocked": 0, "non_exported_modifiers": []}), (False, ""),
-            "干净工程不该触发补跑（历史口径逐位不变）")
-        need, why = R.deform_needs_glb({"named_poses": [{"skipped": True}]})
+            {"named_poses": [], "poses_blocked": 0, "poses_run": 5,
+             "non_exported_modifiers": []}), (False, ""),
+            "干净工程（姿态真跑过）不该触发补跑")
+        # R40-F1（d89bcf2）：0 姿态跑完也算空跑——此前只认 skipped/blocked 计数，
+        # 「一条都没跑」会被当成判过。空 dict 与 poses_run=0 都必须触发。
+        need, why = R.deform_needs_glb({})
+        self.assertTrue(need, "没跑过姿态就必须改量 GLB")
+        self.assertIn("poses_run=0", why)
+        need, why = R.deform_needs_glb({"poses_run": 0})
+        self.assertTrue(need)
+        need, why = R.deform_needs_glb({"poses_run": 3, "named_poses": [{"skipped": True}]})
         self.assertTrue(need)
         self.assertIn("空跑", why)
         need, why = R.deform_needs_glb({"poses_blocked": 3})

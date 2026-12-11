@@ -94,7 +94,7 @@ TOOLS = {
         "purpose": "骨架贴合检查：逐骨采样点六向射线判内外 + 最近表面距离 + 骨长；可出骨管叠加图",
     },
     "boundary_step": {
-        "file": "boundary_step.py", "runner": "blender_file", "digest": ["PAIRS"], "entry": "step",
+        "file": "boundary_step.py", "runner": "blender_file", "digest": ["PAIRS", "R0_MM", "JACCARD"], "entry": "step",
         "purpose": "块界/件界位移阶跃（只读）：跨件近邻对在 4 个极端姿态下的位移比与绝对 mm，按 rest 间距分桶；body 块间单独统计（docs/1071 廿五轮）",
     },
     "mesh_health": {
@@ -179,7 +179,7 @@ TOOLS = {
     },
     "eyediag": {
         "file": "eyediag.py", "runner": "blender_file",
-        "digest": ("眼部诊断", "深度 min", "位移", "判读"), "entry": "eyediag",
+        "digest": ("眼部诊断", "深度 min", "位移", "判读", "JACCARD", "R0_MM"), "entry": "eyediag",
         "purpose": "眼部闭合件诊断：件到头壳的有符号深度(mm)、骨通道实测位移(px)、出标注图（docs/842）",
     },
     "eyediag_cover": {
@@ -215,7 +215,7 @@ TOOLS = {
         "purpose": "绑定体检：顶点组/权重覆盖/修改器（deliver 第 2 步）",
     },
     "probe_deform": {
-        "file": "probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "VERDICT_BLOCKED", "max=", "report →"),
+        "file": "probe_deform.py", "runner": "blender_file", "digest": ("ASSET ", "FAILED_POSES", "VERDICT_BLOCKED", "max=", "report →", "NAMED_POSE_UNMATCHED"),
         "entry": "deliver", "purpose": "单骨/复合姿态形变探针（deliver 第 3 步）",
     },
     "glb_probe": {
@@ -284,7 +284,7 @@ TOOLS = {
         "purpose": "网格级穿插：蒙皮后头发顶点 vs 躯干壳（射线奇偶），含弹簧模拟；collider 只推骨，这一层才能证明顶点脱出",
     },
     "hair_spring": {
-        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT"),
+        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT", "NECK_ADDED", "SKIRT_CHAINS"),
         "entry": None,
         "purpose": "发骨链接 VRM SpringBone 并导出 .vrm（joint.node.bone_name 才是导出读的字段；非人形骨架要放行）",
     },
@@ -294,7 +294,7 @@ TOOLS = {
         "purpose": "任意骨架命名的配骨盘点：每件有权率/权重和/影响骨数/主导骨分布/总权重 top 骨，不认骨名（docs/1108）",
     },
     "leak_preview": {
-        "file": "leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW"),
+        "file": "leak_preview.py", "runner": "blender_file", "digest": ("LEAK tol=", "PREVIEW", "ISLANDS", "ONLY", "SAVED"),
         "entry": None,
         "purpose": "修权重前的可视化预览：红=将被收走的越区顶点，绿=收回最近躯干/颈骨后（只读不写盘，docs/1106）",
     },
@@ -418,7 +418,7 @@ TOOLS = {
     },
     "skirt_waist_profile": {
         "file": "skirt_waist_profile.py", "runner": "blender",
-        "digest": ("腰", "分界", "WAIST_PROFILE"),
+        "digest": ("腰", "分界", "WAIST_PROFILE", "WAIST_CREASE", "WAIST_FLIP", "WAIST_ROW"),
         "purpose": "上装/裙分界的结构信号剖面（半径拐点 / 折痕峰 / UV 缝占比 / 主导骨换手），判「裙从哪开始」有没有网格依据；--draw 用系统 python3 出图（ADR 二十.193）",
     },
     "skirt_shape_probe": {
@@ -428,12 +428,12 @@ TOOLS = {
     },
     "skirt_follow_measure": {
         "file": "skirt_follow_measure.py", "runner": "blender",
-        "digest": ("裙", "follow", "FOLLOW_READ"),
+        "digest": ("裙", "follow", "FOLLOW_READ", "POKE_DBG"),
         "purpose": "一个 blend 一个角度量三件事：位移 / 边长伸长 / 髋部穿模方位格数（半径对比，不做内外判定）；用来扫 follow（ADR 二十.194）",
     },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
-        "digest": ("裙", "弹簧", "SKIRT_READ"),
+        "digest": ("裙", "弹簧", "SKIRT_READ", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
     "skirt_verdict": {
@@ -458,11 +458,11 @@ TOOLS = {
     },
     "skirt_cloth_ref": {
         "file": "skirt_cloth_ref.py", "runner": "blender",
-        "digest": ("裙", "布料", "CLOTH_READ"),
+        "digest": ("裙", "布料", "CLOTH_READ", "CLOTH_REF", "CLOTH_VIS"),
         "purpose": "裙摆布料参考轨（焊连续皮 + 腰口 pin + 腿碰撞）；莲这件实测锥面塌成筒，只作诊断用（ADR 二十.192）",
     },
     "skirt_schematic": {
-        "file": "skirt_schematic.py", "runner": "blender+python", "digest": ("裙", "示意", "SKIRT_SCHEMA"),
+        "file": "skirt_schematic.py", "runner": "blender+python", "digest": ("裙", "示意", "SKIRT_SCHEMA", "SKIRT_SCHEMA_DUMP"),
         "purpose": "裙骨三视图（正视/侧视/俯视）：环向几条链、每条几节、各节点半径，并叠裙件顶点投影，判骨在不在裙面里（ADR 二十.189）",
     },
     "skirt_rig": {
@@ -508,7 +508,7 @@ TOOLS = {
         "doc": "docs/1003", "what": "一条命令跑完绑定体检（权重和/串扰/拉伸/头发/归类余量）+ 判词，--shots 只给越线姿态出热力图",
     },
     "pose_shot": {
-        "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→"),
+        "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→", "STAMP_ERROR"),
         "doc": "docs/1003", "what": "任意骨姿态→正交多视图→一张拼图（行=视角列=状态，首列 rest；无 action 的姿态也看得到）",
     },
     "head_follow": {
@@ -552,11 +552,11 @@ TOOLS = {
         "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
     },
     "shell_weld_probe": {
-        "file": "shell_weld_probe.py", "runner": "blender", "digest": ("头发", "焊接", "SHELLS"),
+        "file": "shell_weld_probe.py", "runner": "blender", "digest": ("头发", "焊接", "SHELLS", "PAIR", "WELD"),
         "purpose": "判「碎壳是同一张皮被切开、还是本来独立的片」：边界顶点到别的壳的最近距离分位 + 逐阈值实焊后的壳数/边界边数/非流形边；莲发件 98.5% 为 0.0000mm 精确配点（ADR 二十.184）",
     },
     "hair_weld": {
-        "file": "hair_weld.py", "runner": "blender", "digest": ("头发", "焊接", "HAIRWELD"),
+        "file": "hair_weld.py", "runner": "blender", "digest": ("头发", "焊接", "HAIRWELD", "HAIRWELD_SAVED", "HAIRWELD_SHARP", "HAIRWELD_WEIGHTS"),
         "purpose": "把按片切开后复制顶点的发件焊回连续皮（绑骨前第一步）；SHARP_DEG 按二面角补回硬边，否则切口法线并成一体会「化掉」。莲实测 813 壳→1、边界边 7707→221、静止外观不变（ADR 二十.184）",
     },
     "uv_seam_atlas": {
@@ -647,11 +647,11 @@ TOOLS = {
         "doc": "docs/173", "what": "下垂长壳自动手术：找壳 + 建 2 级 DEF- 链骨（技能包 u2 在用）",
     },
     "fbx_to_obj": {
-        "file": "fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊"),
+        "file": "fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊", "IMPORT"),
         "doc": "docs/714", "what": "FBX → 焊后 OBJ（工具链输入，技能包 s2 在用）",
     },
     "view_compare": {
-        "file": "view_compare.py", "runner": "blender_file", "digest": ("VIEW", "grid"),
+        "file": "view_compare.py", "runner": "blender_file", "digest": ("VIEW", "grid", "FACING", "RENDER", "STAMP_ERROR", "VIEWCOMPARE_GRID"),
         "doc": "docs/1022", "what": "多版对比拼图：参考图顶行 + 每版一行（run.py viewcompare）",
     },
     "split_gate": {
@@ -659,11 +659,11 @@ TOOLS = {
         "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
     },
     "skill_cmd_check": {
-        "file": "skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词"),
+        "file": "skill_cmd_check.py", "runner": "python", "digest": ("C1", "C2", "判词", "SKILLCMDS_FAIL"),
         "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
     },
     "ikfk_wire": {
-        "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词"),
+        "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
         "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
     },
     "test_limb_geom": {
@@ -703,7 +703,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "部位探针纯函数唯一实现（不 import bpy，可单测）",
     },
     "limb_probe": {
-        "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词"),
+        "file": "limb_probe.py", "runner": "blender_file", "digest": ("DISP", "MODE", "CONTAM", "判词", "FACING", "NO_EFFECT", "NO_REGION_VERTEX", "USAGE"),
         "doc": "docs/1022", "what": "肢体件特写探针：只动一根骨、只框这段、出静息/摆后/差异三联图",
     },
     "export_assert": {
@@ -939,7 +939,7 @@ _BUCKET_CLI_12_05.pop("gen3d_drive", None)
 # blender 带 CLI：`blender -b --factory-startup -P ik_accept.py -- <glb> <out.json> [--mm 40]`。
 # 它 2026-12-09 就发源在 .work 里，一直没进 TOOLS（台账读它的 json 也只抄了 L 侧）。
 TOOLS["ik_accept"] = {"file": "ik_accept.py", "runner": "blender_script",
-                      "digest": ("IK_ACCEPT",), "entry": None,
+                      "digest": ("IK_ACCEPT", "IK_SKIP"), "entry": None,
                       "what": "IK 交付验收四条（跟手/拉伸/闭合/对称），输出双侧结论 res[both]"}
 
 # ── 12-06：判据判别力体检（docs/738 的可复算版）──────────────────────────────
@@ -974,7 +974,7 @@ TOOLS["bind_views"] = {"file": "bind_views.py", "runner": "blender_file",
                        "digest": ("TILE", "INDEX", "VIEWS"), "entry": "views",
                        "purpose": "姿态矩阵×视角×热力 → 一格一标题的对照表（数字只看被问到那格，没问到的靠这张）"}
 TOOLS["repose"] = {"file": "repose.py", "runner": "blender_script",
-                   "digest": ("AUDIT after", "EXPORTED", "MANIFEST"), "entry": "repose",
+                   "digest": ("AUDIT after", "EXPORTED", "MANIFEST", "MATERIALS", "SKELETON"), "entry": "repose",
                    "purpose": "姿态重生：A 类只拉直骨架（网格/权重哈希断言不变）+ B 类拿无动作 OBJ 重绑"}
 
 
@@ -1082,7 +1082,7 @@ TOOLS["zone_split"] = {"file": "zone_split.py", "runner": "blender_file",
                        "purpose": "单壳全身件按主导骨族+高度带切成可测件，破 G1 单件 100%（ADR §二十.33）"}
 
 TOOLS["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
-                      "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE"), "entry": "bindgate",
+                      "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE", "SECTION"), "entry": "bindgate",
                       "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
 
 # ── 12-07：形态档案与四边面重展（docs/1077、1097）────────────────────────────
@@ -1135,7 +1135,7 @@ TOOLS["shot_audit"] = {"file": "shot_audit.py", "runner": "py", "digest": ("SHOT
                        "entry": None,
                        "purpose": "出图清单体检/两轮比对：png↔manifest 覆盖、像素指纹、blend 血缘、机位；--compare 分「几何变/换 blend/机位变」"}
 TOOLS["bind_priority"] = {"file": "bind_priority.py", "runner": "blender_file",
-                          "digest": ("PRIORITY ",), "entry": None,
+                          "digest": ("PRIORITY ", "PRIORITY_OUT"), "entry": None,
                           "purpose": "绑定对象优先级：S0 骨架对齐 + P0 皮肤/P1 内层/P2 外层/P3 饰品/P4 装饰的分级与违规（同壳跨中线判 SHELL_MIXED）"}
 TOOLS["seam_core"] = {"file": "seam_core.py", "runner": None, "digest": None, "entry": None,
                       "purpose": "切袖缝三条几何口径 + 缝长统计的唯一实现（纯 numpy），sleeve_seam_probe/cut 共用"}

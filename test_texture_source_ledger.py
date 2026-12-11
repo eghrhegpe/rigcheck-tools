@@ -51,11 +51,18 @@ def main() -> int:
 
     # 3) collect 结构与 status 同源
     doc = TS.collect()
+    if doc["total_glb"] == 0:
+        # 空树时 collect() 建不出任何行，登记册算出的 unjudgeable 一定是 0——
+        # 「dist 里没有件」和「登记丢了」在这里不可区分（fail-open 语义）。
+        # 不假装通过，也不判红：本机/CI 都没有 rigcheck-dist 的 glb。
+        print("  跳过（不算通过）：rigcheck-dist 里 0 个 glb，登记表与树无法对齐")
+        return 1
     print(f"  登记豁免 {len(doc['unjudgeable'])} 件 / 候选 {len(doc['candidates'])} / 未登记 {doc['unknown_count']}")
     check(all(r["by"] == "registry" for r in doc["unjudgeable"]), "unjudgeable 全部来自登记册")
     check(not (set(r["glb"] for r in doc["candidates"]) & set(r["glb"] for r in doc["unjudgeable"])),
           "候选与豁免不重叠")
-    check(len(doc["unjudgeable"]) == 2, f"当前登记豁免 {len(doc['unjudgeable'])} 件（小春迁移 + 莲重打包）")
+    check(len(doc["unjudgeable"]) == len(TS.REGISTRY),
+          f"登记册每件都在 unjudgeable 里（{len(doc['unjudgeable'])}/{len(TS.REGISTRY)}）")
 
     st = TS.REPORTS / "status.json"
     if not st.exists():

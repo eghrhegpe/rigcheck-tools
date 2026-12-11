@@ -43,7 +43,9 @@ NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
 DEFAULT_SLOW = ("test_archive.py", "test_baseline_store.py", "test_code_index.py",
                 "test_gate_snapshot.py", "test_regression.py", "test_reports_root.py",
                 "test_vrt_report.py", "test_xatlas_pack.py")
-DEFAULT_KNOWN = ("test_comment_budget.py",)
+# known_fail 基线：只在 `--known-fails` 下生效，且必须写清为什么。空 = 一条都不容忍。
+# 2026-12-11：test_comment_budget 已转绿（改棘轮 + 清 14 处引用），从名单移出。
+DEFAULT_KNOWN = ()
 sys.path.insert(0, str(ROOT))
 
 
