@@ -522,11 +522,9 @@ if SKIRT_V:
     _sv = set(SKIRT_V)
     SEAM_E = [(e.vertices[0], e.vertices[1]) for e in me.edges
               if (e.vertices[0] in _sv) != (e.vertices[1] in _sv)]
-    _allv = sorted({x for e in SEAM_E for x in e})
-    _vi = {v: k for k, v in enumerate(_allv)}
     REST_EDGE_LEN = {}      # 由 skirt_baseline() 在 clip 开始时填（不能在这里算：此时 pose 未清零）
 else:
-    HEM_V, SEAM_E, _allv, _vi = [], [], [], []
+    HEM_V, SEAM_E = [], []
     REST_EDGE_LEN = {}
 
 
@@ -563,7 +561,10 @@ def skirt_metrics():
             l0 = REST_EDGE_LEN.get(e)
             if not l0:
                 continue
-            cur = (m.vertices[_vi[e[0]]].co - m.vertices[_vi[e[1]]].co).length
+            # 直接用顶点索引：eval mesh 与原始 mesh 顶点数/顺序一致（skirt_baseline 里有 WARN 兜底）。
+            # 曾经写 m.vertices[_vi[e[0]]] —— _vi 是「顶点索引→序号」，当索引用就取到了别的顶点，
+            # 结果接缝读数逐帧恒定 54.09mm（实际 4.4mm），且和独立探针差 12 倍。
+            cur = (m.vertices[e[0]].co - m.vertices[e[1]].co).length
             d = abs(cur - l0) * 1000.0
             if d > mx:
                 mx = d
@@ -699,11 +700,10 @@ for name in clips_wanted:
             # 一味加大幅度会把裙子卷成一团，仍然是「能过」，所以必须同时要求摆幅下限。
             info["verdict"] = "OK" if (r0 and (info["hem_closed_pct"] or 0) <= -3.0
                                        and info["seam_max_mm"] <= gate) else "GATE"
-            # 已知量具缺陷（2026-12-11 夜）：同一「裙摆蜷缩」姿态，独立探针（skirt_curl_num）
-            # 给的接缝最大增量是 4.4mm，本 clip 给的是 54.1mm，差 12 倍且逐帧恒定——
-            # 恒定说明是基线/顶点集口径不同，不是真撕裂（单骨 10° 实测只让该边动 0.31mm）。
-            # 在统一之前，seam_max_mm 不可作为通过依据；刷这条 clip 只认 hem_closed_pct。
-            info["seam_caliber"] = "UNVERIFIED (clip 54.1 vs probe 4.4，量具待统一)"
+            # 量具统一记录（2026-12-11 夜修）：接口从 `m.vertices[_vi[idx]]` 改成 `m.vertices[idx]`，
+            # 逐帧恒定 54.09 → 4.39mm，与独立探针（skirt_curl_num）逐帧一致（0/1.11/2.32/3.25/
+            # 3.88/4.24/4.37/4.39/4.39/2.81/0.97/0.41/0.16）。两份读数现在只有一个来源。
+            info["seam_caliber"] = "eval-mesh 顶点索引直取（与独立探针逐帧一致）"
         elif name == "stance":
             ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
             info["spread_end_mm"] = {s_: round(float(abs(ank[s_][-1, 1] - ANK[s_][1])) * 1000, 1) for s_ in "LR"}
