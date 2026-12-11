@@ -92,7 +92,7 @@ class Stub:
         self.stale = stale          # True = 预置上一轮报告（故意不删）
         self.calls = []
 
-    def run(self, cmd, label, keep=None, verbose=False):
+    def run(self, cmd, label, keep=None, verbose=False, env=None):
         self.calls.append(label)
         if label == "glb_gate":
             if self.crash == "gate":

@@ -29,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BASELINE = ROOT / "reports" / "testrun_baseline.json"
+NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
 # 内置默认：reports/ 被 .gitignore 忽略，外置基线可能不随仓库走，故写死一份兜底
 DEFAULT_SLOW = ("test_archive.py", "test_baseline_store.py", "test_code_index.py",
                 "test_gate_snapshot.py", "test_regression.py", "test_reports_root.py",
@@ -49,6 +50,94 @@ def _load(path):
 def _needs_bpy(exc):
     txt = repr(exc) + str(exc)
     return "bpy" in txt or "bmesh" in txt or "mathutils" in txt
+
+
+_MAIN_JUDGE = ("check", "ok", "ck", "fail", "assert_", "expect")
+
+
+def _judgement_counts(path):
+    """(模块级判据数, __main__ 块内判据数)，函数调用按 2 跳闭包计入。
+
+    按 AST 数，不按「跑没跑」看：内联 import 会执行模块级语句，但 main() 不会。
+    2026-12-11 实测：92 个 test_*.py 的判据全在 main() 里（多为 `def main(): …assert…` +
+    `if __name__: main()` 两段式），两个闸门都报绿、一条断言没跑——core.verdict 的唯一
+    测试 test_verdict.py 就在其中，testrun 报 PASS_INLINE n=0。
+    所以这里必须把「main() 里调的 check_all() 里才有 assert」也算进来，否则刚好漏掉最常见那种。
+    """
+    try:
+        t = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except (SyntaxError, OSError, UnicodeDecodeError):
+        return 0, 0
+
+    def _direct(nodes):
+        n = 0
+        for node in nodes:
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Assert):
+                    n += 1
+                elif isinstance(sub, ast.Call):
+                    f = sub.func
+                    if (getattr(f, "id", "") or getattr(f, "attr", "")) in _MAIN_JUDGE:
+                        n += 1
+        return n
+
+    def _calls(nodes):
+        out = set()
+        for node in nodes:
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call):
+                    nm = getattr(sub.func, "id", None)
+                    if nm:
+                        out.add(nm)
+        return out
+
+    funcs = {}
+    for node in t.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = [n for n in node.body]
+            funcs[node.name] = (_direct(body), _calls(body))
+    score = {k: v[0] for k, v in funcs.items()}
+    for _ in range(2):                                  # 两跳足够 main→check_all→assert
+        score = {k: funcs[k][0] + sum(score.get(c, 0) for c in funcs[k][1] if c != k)
+                 for k in funcs}
+
+    def _block(nodes):
+        return _direct(nodes) + sum(score.get(c, 0) for c in _calls(nodes))
+
+    mod, in_main = 0, 0
+    for node in t.body:
+        if isinstance(node, ast.If):
+            try:
+                src = ast.unparse(node.test)
+            except Exception:                           # noqa: BLE001
+                src = ""
+            if "__name__" in src:
+                in_main += _block(node.body)
+                continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        mod += _block([node])
+    return mod, in_main
+
+
+def _run_main(path, report, n, timeout=60):
+    """判据在 __main__ 里的文件只有 `python file.py` 这一种跑法。"""
+    try:
+        cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT),
+                            capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        report.append({"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"})
+        return "TIMEOUT"
+    blob = (cp.stdout or "") + (cp.stderr or "")
+    if "No module named 'bpy'" in blob or "No module named 'bmesh'" in blob:
+        report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0})
+        return "SKIP"
+    if cp.returncode == 0:
+        report.append({"file": path.name, "status": "PASS", "n": n, "mode": "main"})
+        return "PASS"
+    tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
+    report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "main", "detail": tail})
+    return "FAIL"
 
 
 def run_file(path, report):
@@ -88,9 +177,17 @@ def run_file(path, report):
     fns = [n for n, o in vars(mod).items()
            if n.startswith("test_") and inspect.isfunction(o)]
     if not fns:
-        # import 期顶层代码已经跑完且没抛：算 inline PASS。
-        # 不能退回子进程再跑一遍——这些文件带副作用（起 serve / 写盘），跑两次是重复执行。
-        report.append({"file": path.name, "status": "PASS_INLINE", "n": 0, "mode": "inline"})
+        mod_n, main_n = _judgement_counts(path)
+        if mod_n == 0 and main_n > 0:
+            # 判据全在 main() 里：内联 import 一条都没跑。只有这种文件退回子进程跑一次；
+            # 模块级有判据的那批不能重跑（它们带副作用：起 serve / 写盘）。
+            return _run_main(path, report, main_n)
+        if mod_n == 0 and main_n == 0:
+            report.append({"file": path.name, "status": "NOTEST", "n": 0,
+                           "why": "无判据：无 TestCase、无 test_ 函数、main 里也没有 assert/check"})
+            return "NOTEST"
+        # import 期顶层判据已经跑完且没抛：inline PASS（n = 模块级判据数，不再是 0）。
+        report.append({"file": path.name, "status": "PASS_INLINE", "n": mod_n, "mode": "inline"})
         return "PASS_INLINE"
     bad, ran = [], 0
     for n in sorted(fns):
@@ -216,6 +313,21 @@ def staged_tests():
     return out
 
 
+def unbaselined_notest(report):
+    """NOTEST 里不在基线名单中的文件。基线是「存量豁免」，新增一律判红。
+
+    2026-12-11 加：92 个 test_*.py 的判据全在 main() 里，testrun 报 PASS_INLINE n=0、
+    CI 的 discover 找不到用例——两边都绿，却一条断言没跑。存量 24 个纯打印件进基线，
+    以后新增的没有判据就红，免得这类文件再长出来。
+    """
+    notest = sorted(r["file"] for r in report if r.get("status") == "NOTEST")
+    ok = set()
+    if NOTEST_BASELINE.exists():
+        ok = {l.strip() for l in NOTEST_BASELINE.read_text(encoding="utf-8").splitlines()
+              if l.strip() and not l.startswith("#")}
+    return [n for n in notest if n not in ok]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
@@ -272,10 +384,16 @@ def main():
             print(f"{r:7s} {p.name}  {str(rep.get('detail') or rep.get('why') or '')[:110]}")
     total = sum(tally.values())
     print(f"\nTESTRUN {total} 文件 | " + " ".join(f"{k}={v}" for k, v in sorted(tally.items())))
+    new_notest = unbaselined_notest(report)
+    if new_notest:
+        print("NOTEST 新增（这些 test_*.py 一条判据都没有，等于没测）：")
+        for n in new_notest:
+            print(f"  - {n}：加 assert/check，或改名（它不是测试）")
     if a.json:
-        Path(a.json).write_text(json.dumps({"tally": tally, "report": report},
+        Path(a.json).write_text(json.dumps({"tally": tally, "report": report,
+                                            "notest_new": new_notest},
                                            ensure_ascii=False, indent=1), encoding="utf-8")
-    return 1 if (tally.get("FAIL") or tally.get("ERROR")) else 0
+    return 1 if (tally.get("FAIL") or tally.get("ERROR") or new_notest) else 0
 
 
 if __name__ == "__main__":

@@ -180,7 +180,7 @@ def run(root: Path, verbose=False):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=".")
+    ap.add_argument("--root", default=str(HERE.parent))   # 主仓根：testrun 以 _rigcheck 为 cwd 跑，默认 "." 会拼成 _rigcheck/_rigcheck
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     score = run(Path(a.root).resolve(), a.verbose)

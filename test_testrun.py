@@ -1,0 +1,106 @@
+# -*- coding: utf-8 -*-
+"""test_testrun_notest.py — testrun 的「判据跑没跑」钉子（2026-12-11）。
+
+背景（本轮实测）：92 个 `test_*.py` 的判据全在 `main()` 里，多为
+`def main(): …assert…` + `if __name__ == "__main__": main()` 两段式。
+CI 的 `unittest discover` 找不到用例、`testrun` 报 `PASS_INLINE n=0` —— 两边都绿，
+一条断言没跑。`core/verdict.py` 的唯一测试 `test_verdict.py` 就是其中之一。
+
+钉三件事：
+1. `main()` 里的判据必须真跑（含「main→check_all→assert」这种两跳）；
+2. 模块级有判据的不许退回子进程重跑（那些文件带副作用：起 serve / 写盘）；
+3. 一条判据都没有的判 `NOTEST`，且**新增**的 NOTEST 判红（存量 47 个进基线）。
+"""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import testrun as T  # noqa: E402
+
+
+def _mk(td, name, body):
+    p = Path(td, name)
+    p.write_text(body, encoding="utf-8")
+    return p
+
+
+MAIN_PASS = "def main():\n    assert 1 == 1\n\nif __name__ == '__main__':\n    main()\n"
+MAIN_FAIL = "def main():\n    assert 0, 'boom'\n\nif __name__ == '__main__':\n    main()\n"
+MAIN_VIA_HELPER = ("def check_all():\n    assert 1 == 1\n\n"
+                   "def main():\n    check_all()\n\n"
+                   "if __name__ == '__main__':\n    main()\n")
+MOD_LEVEL = "assert 1 == 1\n"
+NOTHING = "print('只是打印，不是测试')\n"
+
+
+class JudgementCounts(unittest.TestCase):
+    def test_main_guard_via_helper_is_counted(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(T._judgement_counts(_mk(td, "t.py", MAIN_VIA_HELPER)), (0, 1))
+
+    def test_module_level_is_already_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(T._judgement_counts(_mk(td, "t.py", MOD_LEVEL)), (1, 0))
+
+    def test_nothing_counts_zero(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(T._judgement_counts(_mk(td, "t.py", NOTHING)), (0, 0))
+
+
+class RunFileSemantics(unittest.TestCase):
+    def _run(self, body):
+        with tempfile.TemporaryDirectory() as td:
+            rep = []
+            st = T.run_file(_mk(td, "t.py", body), rep)
+            return st, rep[0] if rep else {}
+
+    def test_main_judgement_actually_runs_and_fails(self):
+        st, r = self._run(MAIN_FAIL)
+        self.assertEqual(st, "FAIL")
+        self.assertEqual(r.get("mode"), "main")
+
+    def test_main_judgement_passes_with_nonzero_n(self):
+        st, r = self._run(MAIN_PASS)
+        self.assertEqual(st, "PASS")
+        self.assertGreater(r.get("n", 0), 0)   # 不是 n=0 的假绿
+
+    def test_no_judgement_is_notest(self):
+        st, r = self._run(NOTHING)
+        self.assertEqual(st, "NOTEST")
+
+    def test_module_level_is_inline_not_rerun(self):
+        st, r = self._run(MOD_LEVEL)
+        self.assertEqual(st, "PASS_INLINE")
+        self.assertGreater(r.get("n", 0), 0)
+
+
+class NotestBaseline(unittest.TestCase):
+    def test_new_notest_is_flagged(self):
+        old = T.NOTEST_BASELINE
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td, "base.txt")
+            base.write_text("# 注释\nknown.py\n", encoding="utf-8")
+            T.NOTEST_BASELINE = base
+            try:
+                rep = [{"file": "known.py", "status": "NOTEST"},
+                       {"file": "brand_new.py", "status": "NOTEST"},
+                       {"file": "ok.py", "status": "PASS"}]
+                self.assertEqual(T.unbaselined_notest(rep), ["brand_new.py"])
+            finally:
+                T.NOTEST_BASELINE = old
+
+    def test_repo_baseline_has_no_duplicates_or_missing_files(self):
+        names = [l.strip() for l in T.NOTEST_BASELINE.read_text(encoding="utf-8").splitlines()
+                 if l.strip() and not l.startswith("#")]
+        self.assertEqual(len(names), len(set(names)))
+        missing = [n for n in names if not (HERE / n).exists()]
+        self.assertEqual(missing, [], f"基线里的文件已不存在：{missing}")
+
+
+if __name__ == "__main__":
+    unittest.main()
