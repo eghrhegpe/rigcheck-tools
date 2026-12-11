@@ -27,6 +27,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
 IMPORT_ERR = re.compile(r"(ModuleNotFoundError|ImportError|SyntaxError|No module named)")
+# 「要 blender 才能 import」的正则：`import bpy` / `import sys, os, bpy` / `from mathutils import V`
+NEED_BPY = re.compile(r"^\s*(?:import|from)\s+[^#\n]*\b(bpy|bmesh|bpy_extras|mathutils)\b", re.M)
+# 包内模块：相对导入，靠 `python -m pkg.mod` 跑，作为文件直跑必炸，不进冒烟
+RELATIVE = re.compile(r"^\s*from\s+\.", re.M)
+HAS_MAIN = re.compile(r"^if\s+__name__\s*==", re.M)
+
+
+def runner_of(src):
+    """按源码猜 runner；返回 None 表示不该进冒烟（包内模块）。"""
+    if RELATIVE.search(src):
+        return None
+    return "blender_script" if NEED_BPY.search(src) else "py"
 # 业务层的「没找到」不算启动失败，单独排掉避免误判
 BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usage:|Usage:")
 
@@ -62,6 +74,8 @@ def classify(rc, out, err):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--blender", action="store_true")
+    ap.add_argument("--all", action="store_true",
+                    help="扫全仓所有 .py（不只 TOOLS 登记的；规则 26 那批 44 个就是盲区）")
     ap.add_argument("--only")
     ap.add_argument("--files", help="逗号分隔的文件名，只跑这些")
     ap.add_argument("--json")
@@ -78,12 +92,31 @@ def main():
     # --files 指定的文件即使没登记也跑：按有没有 import bpy 猜用哪个 runner
     wanted = set(a.files.split(",")) if a.files else set()
     specs = dict(TOOLS)
+    if a.all:
+        # 全仓模式：TOOLS 只是登记表，不等于全集。规则 26 扫出的 44 个文件里
+        # foot_claim 就不在 TOOLS，smoke 一直报 0 异常。--all 补这个盲区。
+        SKIP_DIR = ("_archive", "archive", "baselines", "__pycache__", ".git",
+                    "node_modules", ".venv", "venv")
+        for p in sorted(HERE.rglob("*.py")):
+            rel = p.relative_to(HERE).as_posix()
+            if any(k in rel.split("/") for k in SKIP_DIR):
+                continue
+            if rel in {v.get("file") for v in TOOLS.values()}:
+                continue
+            src = p.read_text(encoding="utf-8", errors="replace")[:6000]
+            kind = runner_of(src)
+            if kind is None:
+                continue                      # 包内模块，直跑必炸，不算脚本
+            if kind == "py" and not HAS_MAIN.search(src):
+                continue                      # 纯库模块（没有 __main__），不是可启动脚本
+            specs[f"__all__{rel}"] = {"file": rel, "runner": kind}
     for f in sorted(wanted - {v.get("file") for v in TOOLS.values()}):
         p0 = HERE / f
         if not p0.exists():
             continue
         src = p0.read_text(encoding="utf-8", errors="replace")[:4000]
-        specs[f"__file__{f}"] = {"file": f, "runner": "blender_script" if "import bpy" in src else "py"}
+        kind = runner_of(src) or "py"        # --files 显式点名就跑，不因库模块跳过
+        specs[f"__file__{f}"] = {"file": f, "runner": kind}
 
     jobs = []
     for name, spec in sorted(specs.items()):
@@ -102,6 +135,11 @@ def main():
             return {"tool": name, "file": f, "status": "MISSING_FILE"}
         runner = spec.get("runner") or ""
         rc, out, err = (run_blender if "blender" in runner else run_py)(p, a.timeout)
+        # py 跑报「没有 bpy/mathutils」= 依赖链里有 blender-only 模块，不是脚本坏了，
+        # 换 blender 再跑一次（静态判据只能看直接 import，看不到传递依赖）
+        if "blender" not in runner and re.search(r"No module named '(bpy|mathutils|bmesh)'", (err or "") + (out or "")):
+            runner = "blender_script(重试)"
+            rc, out, err = run_blender(p, a.timeout)
         st = classify(rc, out, err)
         detail = ""
         if st == "IMPORT_FAIL":

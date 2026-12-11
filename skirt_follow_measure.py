@@ -117,7 +117,7 @@ for ob, idx in ((bpy.data.objects["tripo_part_7"], None), (bpy.data.objects["tri
     P, E = snapshot(ob, idx)
     snap[ob.name] = (P, E)
 
-disp, stretch = 0.0, 1.0
+disp, st_p99, st_max = 0.0, 1.0, 1.0
 for k, (P, E) in snap.items():
     P0, E0 = rest[k]
     disp = max(disp, float(np.linalg.norm(P - P0, axis=1).max() * 1000.0))
@@ -126,11 +126,12 @@ for k, (P, E) in snap.items():
         l1 = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)
         ok = l0 > 1e-6
         r = l1[ok] / l0[ok]
-        stretch = max(stretch, float(np.percentile(r, 99)), float(r.max()))
+        st_p99 = max(st_p99, float(np.percentile(r, 99)))
+        st_max = max(st_max, float(r.max()))
 poke1, poke1d = poke()
 
 rec = dict(tag=TAG, blend=os.path.basename(src), deg=deg, disp_max_mm=round(disp, 2),
-           stretch_p99_max=round(stretch, 4), poke_rest=poke0, poke_bins=poke1,
+           stretch_p99=round(st_p99, 4), stretch_max=round(st_max, 4), poke_rest=poke0, poke_bins=poke1,
            poke_max_mm=round(poke1d, 2))
 print("FOLLOW_READ " + json.dumps(rec, ensure_ascii=False))
 if OUT:

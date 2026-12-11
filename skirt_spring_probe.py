@@ -75,9 +75,10 @@ for ob, nm in PARTS:
         BAND[nm] = np.array([(ob.matrix_world @ v.co).z <= 0.545 for v in ob.data.vertices])
 
 # ── 动作：抬腿 70°（L_Thigh 局部 +X = 前抬）──
+DEG = float(os.environ.get("DEG", "70"))
 th = arm.pose.bones["L_Thigh"]
 th.rotation_mode = "XYZ"
-KEYS = [(1, 0), (12, 0), (34, 70), (52, 70), (FRAMES, 0)]
+KEYS = [(1, 0), (12, 0), (34, DEG), (52, DEG), (FRAMES, 0)]
 for f, deg in KEYS:
     th.rotation_euler[0] = math.radians(deg)
     th.keyframe_insert("rotation_euler", index=0, frame=f)
@@ -137,6 +138,55 @@ for i, (ob2, nm2) in enumerate(PARTS):
     print("SKIRT_PART %s verts_in_stat=%d" % (nm2, (len(ob2.data.vertices) if i == 0 else int(BAND[nm2].sum()))))
 np.savez_compressed(os.path.join(outd, "skirt_spring_%s.npz" % TAG),
                     V=V, T=T, tips=np.array(TIPS), keys=np.array(KEYS))
+
+# ── 动态穿模：保持帧上按 z 带×方位格比半径（腿在裙外 = 腿 r > 裙 r + 2mm）──
+if os.environ.get("POKE", "0") == "1":
+    sc.frame_set(int(KEYS[3][0]))
+    dg2 = bpy.context.evaluated_depsgraph_get()
+    legsP = []
+    for ln in ("tripo_part_1", "tripo_part_2"):
+        lo = bpy.data.objects[ln]
+        ev2 = lo.evaluated_get(dg2)
+        m2 = ev2.to_mesh()
+        mw2 = ev2.matrix_world
+        legsP.append(np.array([(mw2 @ x.co)[:] for x in m2.vertices]))
+        ev2.to_mesh_clear()
+    legsP = np.vstack(legsP)
+    skP = []
+    for nm in ("tripo_part_7", "tripo_part_4"):
+        ob3 = bpy.data.objects[nm]
+        ev3 = ob3.evaluated_get(dg2)
+        m3 = ev3.to_mesh()
+        mw3 = ev3.matrix_world
+        arr = np.array([(mw3 @ x.co)[:] for x in m3.vertices])
+        ev3.to_mesh_clear()
+        if nm == "tripo_part_4":      # 只取裙带（rest z ≤ 0.545）
+            r3 = np.array([(ob3.matrix_world @ x.co).z for x in ob3.data.vertices])
+            arr = arr[r3 <= 0.545]
+        skP.append(arr)
+    skP = np.vstack(skP)
+    bins, worst = 0, 0.0
+    for k in range(3):
+        z0, z1 = (0.455, 0.480, 0.505)[k], (0.480, 0.505, 0.530)[k]
+        ms = (skP[:, 2] >= z0) & (skP[:, 2] < z1)
+        ml = (legsP[:, 2] >= z0) & (legsP[:, 2] < z1)
+        if ms.sum() < 12 or ml.sum() < 12:
+            continue
+        aS = (np.degrees(np.arctan2(skP[ms, 1], skP[ms, 0])) + 360) % 360
+        rS = np.hypot(skP[ms, 0], skP[ms, 1])
+        aL = (np.degrees(np.arctan2(legsP[ml, 1], legsP[ml, 0])) + 360) % 360
+        rL = np.hypot(legsP[ml, 0], legsP[ml, 1])
+        for b in range(72):
+            lo_, hi_ = b * 5.0, (b + 1) * 5.0
+            sb = rS[(aS >= lo_) & (aS < hi_)]
+            lb = rL[(aL >= lo_) & (aL < hi_)]
+            if not len(sb) or not len(lb):
+                continue
+            d = float(lb.max() - sb.max())
+            if d > 0.002:
+                bins += 1
+                worst = max(worst, d * 1000.0)
+    print("POKE_AT_HOLD deg=%.0f bins=%d max=%.2fmm" % (DEG, bins, worst))
 
 # ── 取证图：静置 / 抬腿峰值 / 放下 ──
 if SHOTS:

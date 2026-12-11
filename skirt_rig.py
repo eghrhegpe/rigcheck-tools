@@ -32,13 +32,29 @@ except ModuleNotFoundError:  # pragma: no cover
     Vector = None
 from rigcheck_util import parse_kv_argv
 
-def sector_weights(angle_deg: float, chains: int = 8) -> dict:
-    """角度扇区权重：取最近 2 条链，夹角越小权重越大（线性，和为 1）。"""
+def sector_weights(angle_deg: float, chains: int = 8, k: int = 1) -> dict:
+    """角度扇区权重。
+
+    k=1（默认）：最近 2 条链线性插值 —— 原点行为。
+    k>1：高斯核取最近 2k 条链（σ = k·step），把"横向耦合"搬进权重里。
+         VRM/VRChat 的 spring 链互相独立、没有 BoneCloth 的 Near 连接，
+         唯一的等价物就是让顶点同时吃相邻几条链（2026-12-11，ADR 二十.195）。
+    """
     step = 360.0 / chains
     a = angle_deg % 360.0
-    k = int(math.floor(a / step))
-    t = (a - k * step) / step          # 落在第 k 与 k+1 链之间
-    return {k % chains: 1.0 - t, (k + 1) % chains: t}
+    if k <= 1:
+        kk = int(math.floor(a / step))
+        t = (a - kk * step) / step
+        return {kk % chains: 1.0 - t, (kk + 1) % chains: t}
+    sigma = k * step
+    w = {}
+    for j in range(-k, k + 1):
+        idx = int(round(a / step)) + j
+        d = a - idx * step
+        d = (d + 180.0) % 360.0 - 180.0
+        w[idx % chains] = w.get(idx % chains, 0.0) + math.exp(-(d / sigma) ** 2)
+    tot = sum(w.values())
+    return {i: v / tot for i, v in w.items() if v / tot > 1e-3}
 
 
 def vertical_weights(t: float, segs: int = 3) -> dict:
@@ -225,6 +241,16 @@ def main() -> int:
     segs_n = int(o.get("segs", 3))
     lock = float(o.get("lock", 0.12))
     follow = float(o.get("follow", 0.18))   # 18% 轻跟随：必须配空间平滑，否则两层错开
+    # 方位化 follow（2026-12-11）：业界按方位给不同跟随量（正前大、正后小），
+    # 单一全局值必然"前摆漏、后摆白跟"。不给 --follow-front 时保持旧的全局行为。
+    follow_front = o.get("follow-front")
+    follow_back = o.get("follow-back")
+    if follow_front is not None or follow_back is not None:
+        follow_front = float(follow_front if follow_front is not None else follow)
+        follow_back = float(follow_back if follow_back is not None else follow)
+    else:
+        follow_front = follow_back = follow
+    sector_k = int(o.get("sector-k", 1))
     part_name = o.get("part", "cloth_long")
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
     # 件名既有 `cloth_long.001`（点分）也有 `cloth_long_L_01`（本仓 part_split 的 zone_侧_序号），
@@ -334,7 +360,7 @@ def main() -> int:
                 vg.remove(sorted(sel))
         groups = {f"SKIRT-{i}-{s}": ob.vertex_groups.new(name=f"SKIRT-{i}-{s}")
                   for i in range(chains_n) for s in range(segs_n)}
-        WHITE = white_vertices(ob) if follow > 0.0 else None
+        WHITE = white_vertices(ob) if follow_front > 0.0 else None
         g_root = ob.vertex_groups.new(name="SKIRT-ROOT")
         g_thigh = {}
         for side, sg in (("L", 1.0), ("R", -1.0)):
@@ -348,17 +374,20 @@ def main() -> int:
             t = (z_hi - w.z) / span
             lk = top_lock((z_hi - w.z) / span, lock)
             acc = {}
-            for ci, cw in sector_weights(ang, chains_n).items():
+            for ci, cw in sector_weights(ang, chains_n, sector_k).items():
                 for si, sw in vertical_weights(t, segs_n).items():
                     acc[f"SKIRT-{ci}-{si}"] = cw * sw * (1.0 - lk)
             if lk > 1e-6:
                 acc["SKIRT-ROOT"] = lk
             # 轻跟随：裙前摆按侧向高斯 × 竖向门限取大腿旋转的一小部分（默认 18%）
-            if follow > 0.0 and not WHITE[v.index]:
+            if follow_front > 0.0 and not WHITE[v.index]:
                 gate = min(1.0, max(0.0, t / 0.60)) ** 1.5   # 从腰 0 连续长到下摆，避免硬台阶
+                # 角色朝 −Y：正前 = −90°。前 1.0 → 后 0.0 的余弦插值
+                _cth = math.cos(math.radians(ang) - math.radians(-90.0))
+                famp = follow_back + (follow_front - follow_back) * (1.0 + _cth) * 0.5
                 for side, sx in (("L", 0.031), ("R", -0.031)):
                     dl = (w.x - sx) / (0.16 * H)
-                    fw = follow * gate * math.exp(-(dl * dl))
+                    fw = famp * gate * math.exp(-(dl * dl))
                     if fw > 1e-4:
                         acc[THIGH[side]] = acc.get(THIGH[side], 0.0) + fw
                 fsum = sum(v for k, v in acc.items() if k in thigh_names)
@@ -373,8 +402,8 @@ def main() -> int:
             kept = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
             # 硬上限：大腿总权重 ≤ follow（跟随不能反客为主，否则等于回到「裙跟腿」）
             tsum = sum(wt for n, wt in kept if n in thigh_names)
-            if tsum > follow and tsum > 0:
-                cap = follow / tsum
+            if tsum > follow_front and tsum > 0:
+                cap = follow_front / tsum
                 kept = [(n, wt * cap if n in thigh_names else wt) for n, wt in kept]
             norm = sum(wt for _, wt in kept)          # 截断后重新归一，别把 12% 权重丢掉
             for name, wt in kept:
@@ -385,7 +414,7 @@ def main() -> int:
 
         smooth_n = int(o.get("smooth", 2))
         spatial = float(o.get("spatial", 0.035))   # 3.5% 身高半径跨层平滑（红裙/白内衬同值）
-        if follow > 0.0 and smooth_n > 0:
+        if follow_front > 0.0 and smooth_n > 0:
             if spatial > 0:
                 smooth_thigh_spatial(ob, (THIGH["L"], THIGH["R"]),
                                      spatial * H, iters=smooth_n)
@@ -428,7 +457,8 @@ def main() -> int:
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} "
           f"parts={len(parts)} verts={sum(len(x.data.vertices) for x in parts)} "
-          f"z=[{z_lo:.3f},{z_hi:.3f}] radii={[round(r, 3) for r in radii]}")
+          f"z=[{z_lo:.3f},{z_hi:.3f}] radii={[round(r, 3) for r in radii]} "
+          f"follow={follow_front if follow_front == follow_back else '%.2f->%.2f' % (follow_front, follow_back)} k={sector_k}")
     return 0
 
 
