@@ -57,10 +57,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # 骨名前缀：Rigify 生成的是 DEF-*，也有 ARP 的 ORG-*/ctrl 命名
 TOE_PATS = ("def-toe", "toe.l", "toe.r", "ball.l", "ball.r",
-            "toes_01", "toe_01", "lefttoebase", "righttoebase")   # 末两项：Mixamo 命名
+            "toes_01", "toe_01", "lefttoebase", "righttoebase",  # 末两项：Mixamo 命名
+            "toebase")   # Tripo 口径：L_ToeBase / R_ToeBase（2026-12-11 莲实测漏判）
                                    # ARP 骨名是 toes_01.l/.r（2026-11-30 实测漏判）；
                                    # 不能用裸 "toe"：会吃到 toes_01 / toe_fk / toe_pole 一堆
-FOOT_PATS = ("def-foot", "foot.l", "foot.r", "leftfoot", "rightfoot")   # 末两项：Mixamo
+FOOT_PATS = ("def-foot", "foot.l", "foot.r", "leftfoot", "rightfoot",   # 末两项：Mixamo
+             "l_foot", "r_foot")   # Tripo 口径：L_Foot / R_Foot
 SHIN_PATS = ("def-shin", "shin.l", "shin.r", "lowerleg", "calf")
 
 AXIS_LABEL = {(1, 0): "+X", (-1, 0): "-X", (0, 1): "+Y", (0, -1): "-Y"}
@@ -110,12 +112,22 @@ def detect_facing(arm):
     head = lambda b: np.array(mw @ b.head_local, float)[:3]   # 骨头静止位（rest pose）世界坐标
 
     toe = _find_bone(arm, TOE_PATS)
-    if toe is None:
-        return {"ok": False, "reason": "找不到脚趾/脚掌骨（DEF-toe.* / Foot.*）"}
     base = _find_bone(arm, FOOT_PATS) or _find_bone(arm, SHIN_PATS)
+    tail = lambda b: np.array(mw @ b.tail_local, float)[:3]
+    d = None
+    if toe is None:
+        # 文档承诺过「没有 toe 骨就用 shin 兜底」，实现里一直没做（2026-12-11 莲 v19 实测：
+        # 这件只有 DEF-foot/DEF-shin，无趾骨 → 直接 refused，朝向无从判）。兜底口径：
+        # 取**脚骨自身指向**（踝→趾尖）当 toe 向量；它同时含向下分量，只取水平投影即可。
+        fb = _find_bone(arm, FOOT_PATS)
+        if fb is None:
+            return {"ok": False, "reason": "找不到脚趾/脚掌骨（DEF-toe.* / Foot.*），也无脚骨可兜底"}
+        d = tail(fb) - head(fb)
+        toe, base = fb, fb
     if base is None:
         return {"ok": False, "reason": "找不到脚/小腿骨"}
-    d = head(toe) - head(base)
+    if d is None:
+        d = head(toe) - head(base)
     horiz = np.array([d[0], d[1]])
     if np.linalg.norm(horiz) < 1e-6:
         return {"ok": False, "reason": "脚趾与脚踝同高，方向退化"}
@@ -145,7 +157,7 @@ def detect_facing(arm):
         "armature": arm.name,
         "facing": facing,
         "facing_vec": [float(f[0]), float(f[1])],
-        "toe_bone": toe.name,
+        "toe_bone": toe.name if toe is not None else None,
         "base_bone": base.name,
         "toe_minus_base": [round(float(x), 4) for x in d],
         "l_side": lside,
