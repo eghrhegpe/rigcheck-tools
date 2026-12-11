@@ -18,7 +18,6 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import rig_health as rh
 
 SD = os.environ.get("SIDE", "L")

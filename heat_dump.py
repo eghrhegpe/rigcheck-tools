@@ -1,7 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import sys, json, os
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import bpy, numpy as np, pose_sweep as ps, measure_metrics as mm, section_compare as sc
 from core import pose as core_pose
 from rigcheck_util import parse_kv_argv

@@ -15,7 +15,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
 import numpy as np
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import rig_health as rh
 from rigcheck_util import pick_by_side
 

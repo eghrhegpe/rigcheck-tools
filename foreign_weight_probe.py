@@ -26,7 +26,6 @@ import os
 import sys
 import numpy as np
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import rig_health as rh
 
 HAND_FAMS = ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb",

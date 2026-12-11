@@ -36,7 +36,6 @@ def _import_ref(path):
     if path.lower().endswith(".pmx"):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         import addon_utils
-        sys.path.insert(0, '/home/user/dev/AI-3d-model-library/upstream/blender_mmd_tools')
         addon_utils.enable("mmd_tools", default_set=False, persistent=True)
         bpy.ops.mmd_tools.import_model(filepath=path, scale=0.08,
                                        types={'MESH', 'ARMATURE', 'MORPHS'}, clean_model=True)

@@ -6,7 +6,6 @@
 import sys, os, math
 import bpy, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else "/home/user/dev/AI-3d-model-library/_rigcheck")
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 from riglib import pick_armature, clear_pose
 import pose_util
 
