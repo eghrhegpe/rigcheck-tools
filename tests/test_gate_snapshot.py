@@ -51,8 +51,13 @@ def test_roundtrip_and_history():
     期间别的会话提交了。数值全等这条判据在活仓上本来就不可测，改由 `_fence` 自证；
     这里钉的是「文件写对了、历史留着、键集合稳定」。
     """
-    orig = gs._fence
-    gs._fence = lambda: ("H", 0, "R", 0)       # 冻结栅栏：测写入，不测活跃仓库
+    # 冻结栅栏测写入；再把两个最重的采集源钉成常量——
+    # _table_expired 起 run.py 子进程（3.4s/次）、_freeze_counts 逐份读 json（7.9s/次），
+    # 本用例断言的是「文件写对了、历史留着、键集合稳定」，与这两项的数值无关。
+    # 不钉它们：单跑 64s，与别的用例并发时被挤到 500s+，整条门禁的耗时地基就塌了。
+    orig = gs._fence, gs.collect
+    gs._fence = lambda: ("H", 0, "R", 0)
+    gs.collect = lambda **_: {"a.b": 1, "worktree.stable": True, "worktree.fence": ""}
     try:
         with tempfile.TemporaryDirectory() as t:
             out = str(Path(t) / "snap.json")
@@ -68,7 +73,7 @@ def test_roundtrip_and_history():
             assert second["history"], "第二次应把上一条进 history"
             assert second["history"][-1]["ts"] == first["latest"]["ts"], "历史应保留上一条 ts"
     finally:
-        gs._fence = orig
+        gs._fence, gs.collect = orig
 
 
 def test_fence_verdict_is_pure():
@@ -82,9 +87,8 @@ def test_fence_verdict_is_pure():
 
 def test_stale_fence_refuses_write():
     """采集跨树 ⇒ rc=2 且一个字节都不写（宁可没有快照，也不要拼接读数）。"""
-    calls = iter([("A", 0, "B", 0), ("A", 1, "B", 0)] * 3)
-    orig = gs._fence
-    gs._fence = lambda: next(calls)
+    orig = gs.collect
+    gs.collect = lambda **_: {"worktree.stable": False, "worktree.fence": "main_dirty: 0 → 1"}
     try:
         with tempfile.TemporaryDirectory() as t:
             out = str(Path(t) / "snap.json")
@@ -92,7 +96,7 @@ def test_stale_fence_refuses_write():
             assert rc == 2, f"跨树采集应 rc=2，实际 {rc}"
             assert not (Path(t) / "snap.json").exists(), "跨树了还把快照写进了盘"
     finally:
-        gs._fence = orig
+        gs.collect = orig
 import testkit  # noqa: E402
 
 
