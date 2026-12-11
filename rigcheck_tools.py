@@ -564,6 +564,21 @@ TOOLS = {
         "entry": "raw",
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
+    "skirt_vis": {
+        "file": "skirt_vis.py", "runner": "blender", "digest": ("VIS ", "露在外侧", "穿出深度", "腿顶点在外"),
+        "entry": "raw",
+        "purpose": "面-面相交再细分「腿在裙面外侧（露）」与「在内侧（贴死）」：三角级+顶点级，按件拆算",
+    },
+    "poke_split": {
+        "file": "poke_split.py", "runner": "blender", "digest": ("SPLIT ", "SPLIT7 ", "SPLIT_MERGED"),
+        "entry": "raw",
+        "purpose": "可见穿透按裙件拆开（外裙 part_7 / 内衬 part_4）+ 写 asset.json measured.overlap_vis；加总会被两层反向抵消",
+    },
+    "render_poke": {
+        "file": "render_poke.py", "runner": "blender", "digest": ("POKE ", "POKE_OBJ", "SHOT "),
+        "entry": "raw",
+        "purpose": "把判为「露在外侧」的裙三角涂红渲染：红块藏在大腿后 ⇒ 那批三角正是被腿盖住的布，肉眼可核口径",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
