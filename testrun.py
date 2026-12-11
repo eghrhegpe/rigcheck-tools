@@ -222,6 +222,11 @@ def _env_missing(blob):
         return "自报跳过（本机缺输入，拒绝算通过）"
     if "No module named 'bpy'" in (blob or "") or "缺 bpy" in (blob or ""):
         return "缺 bpy（Blender 侧运行时；CI 的 bpy-bind job 装）"
+    # 要**真 blender 可执行文件**的测试（不是 bpy 模块）：它们调 blender_path.find() 起子进程，
+    # 没有就 SystemExit。CI 只装了 bpy，所以这类在 CI 上是「这台机器没有」而不是「判据坏了」——
+    # 判 ENV 并带上原因，别混进 FAIL 让所有人以为回归网在响（12-11 首次全跑实测 4 件）。
+    if "找不到 blender" in (blob or ""):
+        return "缺 blender 可执行文件（要真二进制，bpy 模块不够）"
     return ""
 
 

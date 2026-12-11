@@ -12,3 +12,6 @@ pillow>=10
 # vrt_report.make_panel 的族页拼版直接用 matplotlib（模块级局部 import，
 # 缺了会在画版时 NameError/ModuleNotFoundError；12-11 实测本机 3.11.0 通过）。
 matplotlib>=3.8
+# 12-11 首次在 CI 跑 testrun 全域露头：test_obj_parser_shared 直接 import trimesh
+# （模块级，缺了是 ERROR 不是 FAIL）。纯 Python 包，装上比让它常红便宜。
+trimesh>=4

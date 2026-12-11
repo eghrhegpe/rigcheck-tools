@@ -19,6 +19,22 @@ from rigcheck_util import ensure_utf8_stdio
 
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 FONT_B = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+
+# 字体不能写死一条路径：CI runner 上没有 Noto CJK，`ImageFont.truetype` 直接 OSError，
+# 于是一条「页眉高度」契约在 CI 上永远是红的（12-11 首次跑 testrun 全域时实测）。
+# 中文会退成方块，但版面高度/留白这些**几何**契约与字形无关；本机仍优先 Noto。
+_FALLBACK = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+             "/System/Library/Fonts/Supplemental/Arial.ttf")
+
+
+def _font(path: str, size: int):
+    for cand in (path, *_FALLBACK):
+        try:
+            return ImageFont.truetype(cand, size)
+        except OSError:
+            continue
+    raise RuntimeError("找不到可用字体（试过 Noto 与 DejaVu）：版面契约需要任意可加载字体")
 C_FAIL, C_NEAR, C_PASS = (198, 40, 40), (230, 145, 20), (46, 125, 50)
 BODY_ORDER = ["head", "neck", "shoulder", "elbow", "wrist", "chest", "waist",
               "leg_hip", "leg_knee", "leg_ankle", "leg_toe", "skirt"]
@@ -66,8 +82,8 @@ def panel(path, p, gate, img_w=300, img_h=400, card_w=270):
     col = color(r["verdict"])
     out.paste(im, (4, 30 + (img_h - im.height) // 2))
     d.rectangle([0, 26, 4 + img_w, 30], fill=col)
-    f_t = ImageFont.truetype(FONT_B, 16)
-    f = ImageFont.truetype(FONT, 13)
+    f_t = _font(FONT_B, 16)
+    f = _font(FONT, 13)
     x = img_w + 12
     y = 6
     d.text((x, y), f"{p['meta_idx']:02d} {p['label']}", font=f_t, fill=(20, 20, 20)); y += 27
@@ -109,10 +125,10 @@ def grid(panels, dirpath, gate, cols, outname, title, meta=""):
     head = 56 if meta else 34
     img = Image.new("RGB", (tw * cols + 12 * (cols - 1), th * rows + 12 * (rows - 1) + head), "white")
     d = ImageDraw.Draw(img)
-    f = ImageFont.truetype(FONT_B, 20)
+    f = _font(FONT_B, 20)
     d.text((6, 6), title, font=f, fill=(20, 20, 20))
     if meta:
-        f_m = ImageFont.truetype(FONT, 14)
+        f_m = _font(FONT, 14)
         d.text((8, 32), meta, font=f_m, fill=(110, 110, 110))
     for i, p in enumerate(panels):
         x = (i % cols) * (tw + 12)
