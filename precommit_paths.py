@@ -4,11 +4,17 @@
 用法（放进 .git/hooks/pre-commit）：
     python3 _rigcheck/precommit_paths.py || exit 1
 
-清单：仓库根 `.session_paths`，一行一个路径前缀（`*` 结尾表示目录前缀）。
+清单：仓库根 `.session_paths`（共享）与 `.session_paths.<会话>`（各写各的），
+一行一个路径前缀（`*` 结尾表示目录前缀），**取并集**判定。
 越界时打印具体路径；确认无误用 `SKIP_PRECOMMIT=1 git commit ...` 放行。
 没有清单时不拦，但会打一行「未启用」——否则「闸没装」「闸没触发」「闸被跳过」
 在终端上是同一个结局，事后读不出来（2026-12-08 两个仓都没有清单，闸整天形同虚设）。
 不做运行期 git 锁，也不改索引——只提示，决定权在人。
+
+2026-12-11 改成多文件：单文件是**覆盖写**——两路会话同时开，后写的把先写的整张清单
+换掉，闸看着在工作、实际只记得一个人（当天实测被 `git add -A` 连吞两批：`47bf40b`
+收了 13 个文件、`d436b9d` 收了 2 个，message 里一个字没提）。一人一份后，
+并集内放行、并集外拦下，正好是「别人的文件被扫进我的提交」这个形状。
 """
 import datetime
 import os
@@ -16,6 +22,7 @@ import subprocess
 import sys
 
 LIST_NAME = ".session_paths"
+LIST_GLOB = ".session_paths*"
 
 
 def staged_paths(repo: str) -> list:
@@ -30,6 +37,26 @@ def allowed_prefixes(path: str) -> list:
             return [ln.strip() for ln in f if ln.strip() and not ln.strip().startswith("#")]
     except FileNotFoundError:
         return []
+
+
+def session_path_lists(repo: str) -> dict:
+    """仓库根的清单 → {会话名: [前缀…]}。
+
+    `.session_paths` ⇒ "shared"；`.session_paths.<x>` ⇒ x。
+    空文件/全注释的清单不算一份（否则建个空文件就把所有人的提交堵死）。
+    """
+    out = {}
+    for name in sorted(os.listdir(repo)):
+        if not name.startswith(LIST_NAME):
+            continue
+        p = os.path.join(repo, name)
+        if not os.path.isfile(p):
+            continue
+        owner = "shared" if name == LIST_NAME else name[len(LIST_NAME):].lstrip(".")
+        pre = allowed_prefixes(p)
+        if pre:
+            out[owner or "shared"] = pre
+    return out
 
 
 def violations(cached: list, allow: list) -> list:
@@ -297,8 +324,9 @@ def main(repo: str = ".") -> int:
         if os.environ.get("SKIP_PRECOMMIT") != "1":
             return 1
         _log_skip(repo, "claim_ledger", cached)
-    allow = allowed_prefixes(os.path.join(repo, LIST_NAME))
-    if not allow:
+    lists = session_path_lists(repo)
+    union = [p for pre in lists.values() for p in pre]
+    if not union:
         # 没登记清单 = 路径范围闸不启用（避免空仓库/新克隆被拦）。
         # 但**不能静默**：2026-12-08 实测主仓与工具仓都没有 .session_paths，
         # 于是这道闸整天一次也没触发，而提交里不断扫进并行会话的文件——
@@ -306,9 +334,16 @@ def main(repo: str = ".") -> int:
         # 「闸没触发 / 被跳过 / 根本没装」要能分开读，但**不许刷屏**（2026-12-08 用户反馈：
         # 每次提交都提示一遍等于噪音，人会开始无视它）。改为：控制台只提示一次，
         # 之后每次照旧落一行到 precommit_path_gate.log——状态仍可审计，只是不吵。
-        _note_once(repo, f"未启用路径范围闸：仓库根没有 {LIST_NAME}"
-                         f"（本次只查生成块新鲜度；要启用就写一行一路径前缀）")
+        _note_once(repo, f"未启用路径范围闸：仓库根没有 {LIST_NAME} / {LIST_NAME}.<会话>"
+                         f"（本次只查生成块新鲜度；要启用就各写一份、一行一路径前缀）")
         return 0
+
+    # 判据用**我这一份**，不是并集。并集只能回答「有没有人认领这条路」，
+    # 回答不了「这条路是不是我的」——两路会话都登记时，并集会把 A 扫进 B 的文件照单放行
+    # （2026-12-11 实测正控：A 提交里带 B 的 `theirs.py`，并集口径 rc=0，等于没闸）。
+    # 没报身份（PRECOMMIT_SESSION）时退回并集：退而求其次，但要打一行说明它拦不住互扫。
+    me = os.environ.get("PRECOMMIT_SESSION", "").strip()
+    allow = lists.get(me, []) if me else union
     bad = violations(staged_paths(repo), allow)
     if not bad:
         return 0
@@ -318,10 +353,19 @@ def main(repo: str = ".") -> int:
             print(f"  - {p}")
         _log_skip(repo, "path_scope", bad)
         return 0
-    print(f"[precommit] staged 里有 {len(bad)} 条不在 {LIST_NAME} 内（可能是并行会话的改动）：")
+    if me:
+        print(f"[precommit] staged 里有 {len(bad)} 条不在 {LIST_NAME}.{me} 内（可能是并行会话的改动）：")
+    else:
+        print(f"[precommit] staged 里有 {len(bad)} 条不在清单并集内"
+              f"（未设 PRECOMMIT_SESSION：只能判「没人认领」，拦不住并行会话互扫）：")
+        print(f"  并集来自：{', '.join(sorted(lists))}")
     for p in bad:
         print(f"  - {p}")
-    print("确认要一起提交：SKIP_PRECOMMIT=1 git commit ...；否则 git restore --staged <路径>。")
+    if me:
+        print(f"  是你的就写进 {LIST_NAME}.{me}；不是你的就 git restore --staged <路径>。")
+    else:
+        print(f"  要真拦互扫：export PRECOMMIT_SESSION=<你的名字>，并写一份 {LIST_NAME}.<你的名字>。")
+    print("确认要一起提交：SKIP_PRECOMMIT=1 git commit ...（会记 precommit_skips.log）。")
     return 1
 
 

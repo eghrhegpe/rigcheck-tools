@@ -8,6 +8,14 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import precommit_paths as P
 
+# 钩子会在 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE 已导出的环境里跑测试：
+# 那些变量会压过 `git -C <临时仓>`，把临时仓的 add 打到真仓索引上
+# （2026-12-11 实测：钩子里跑本文件 → `invalid object ... for 'in.py'` + 2 失败）。
+# 本文件全程只操作临时仓，起手就把这几个变量摘掉。
+for _k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+           "GIT_COMMON_DIR", "GIT_PREFIX"):
+    os.environ.pop(_k, None)
+
 FAIL = []
 
 
@@ -64,6 +72,33 @@ with tempfile.TemporaryDirectory() as td:
     logged = os.path.exists(log) and "未启用" in open(log, encoding="utf-8").read()
     ok("重复调用：终端安静但日志留痕（未启用）", buf.getvalue().strip() == "" and logged,
        buf.getvalue() + " log_ok=" + str(logged))
+
+    # ── 多清单取并集（2026-12-11）：一人一份，互不覆盖 ──
+    # 单文件时代：A 写完 B 再写 = 把 A 的整张清单换掉，闸看着在工作只记得一个人。
+    with open(os.path.join(repo, ".session_paths"), "w") as f:
+        f.write("in.py\n")
+    with open(os.path.join(repo, ".session_paths.b"), "w") as f:
+        f.write("out.py\n")
+    lists = P.session_path_lists(repo)
+    ok("读得到两份清单", sorted(lists) == ["b", "shared"], str(lists))
+    ok("B 写清单不覆盖 shared", lists.get("shared") == ["in.py"] and lists.get("b") == ["out.py"], str(lists))
+    ok("并集内两条都放行", P.violations(["in.py", "out.py"], [p for v in lists.values() for p in v]) == [])
+    os.environ.pop("SKIP_PRECOMMIT", None)
+    ok("并集内全部放行 → rc=0", P.main(repo) == 0)
+    with open(os.path.join(repo, "third.py"), "w") as f:
+        f.write("z=3\n")
+    git(repo, "add", "third.py")
+    ok("新增无人认领的文件 → rc=1", P.main(repo) == 1)
+    os.environ["SKIP_PRECOMMIT"] = "1"
+    ok("多清单下 SKIP 仍可放行 → rc=0", P.main(repo) == 0)
+    os.environ.pop("SKIP_PRECOMMIT")
+    os.remove(os.path.join(repo, ".session_paths.b"))
+
+    # 空清单不算一份：建个空文件不该把所有人堵死
+    with open(os.path.join(repo, ".session_paths.empty"), "w") as f:
+        f.write("# 只有注释\n")
+    ok("空/全注释清单不算一份", "empty" not in P.session_path_lists(repo), str(P.session_path_lists(repo)))
+    os.remove(os.path.join(repo, ".session_paths.empty"))
 
 print(f"{len(FAIL)} 失败" if FAIL else "precommit_paths 全部通过")
 sys.exit(1 if FAIL else 0)

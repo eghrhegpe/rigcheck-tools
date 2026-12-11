@@ -52,3 +52,7 @@ reports/*_deform.json
 # 本库=rigcheck-tools 纯代码；账 push 到 reports/ 自己的库；料依旧不进任何库。
 reports/
 .gate_cache/
+
+# 会话路径清单（precommit_paths.py）：一人一份、本机有效，不进库。
+# 入库的后果：别人拉下来就带上别人的清单，判据漂移（ADR-011 §五.3）。
+.session_paths.*
