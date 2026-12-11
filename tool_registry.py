@@ -267,7 +267,8 @@ def draft_all(root: Path | None = None) -> int:
     rows = draft(here, stems)
     print(f"# 台账草稿 {len(rows)} 条（未收编 {len(st.get('new_unregistered') or [])} 新 + "
           f"{len(st.get('stock_unregistered') or [])} 存量）")
-    print("# 贴进 rigcheck_tools.py 的 TOOLS 字典；entry 为 None 的先确认 run.py 真不直接调它")
+    print("# 贴进 ledger_appended.py 的 apply(T) 末尾（2026-12-11 起追加区在那边，"
+          "# 别再往 rigcheck_tools.py 的字面量区塞）；entry 为 None 的先确认 run.py 真不直接调它")
     print("TOOLS_PATCH = {")
     for _stem, text in rows:
         print(text)

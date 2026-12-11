@@ -765,3 +765,7 @@ def apply(T):
     T["hair_arc"] = {"file": "hair_arc.py", "runner": "lib",
         "digest": None, "entry": None,
         "purpose": "发束脊线参数化唯一实现：pos_at(折线, 归一参数) 取点（标量/数组）、arc_param(折线, 顶点) 投影取弧长；原 hair_bind/hair_bind2/hair_lock 各写一遍"}
+    # deform_ledger：另一会话 2026-12-11 新增，码是它写的，条目按 `run.py tools --draft` 生成后核过——
+    # entry="raw" 是「哪个 cmd_* 提到这个文件」推出来的，不是它自己 become 子命令。
+    T["deform_ledger"] = {"file": "deform_ledger.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "把 probe_deform 的 JSON 读数按「骨族」分桶后写进 asset.json。"}
