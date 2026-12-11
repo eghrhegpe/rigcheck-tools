@@ -521,6 +521,11 @@ TOOLS = {
         "entry": "raw",   # 没有 run.py 子命令调它（entry="main" 是非法值，subcommands.check 会拒）
         "purpose": "读 clip JSON 出角度分布（阈值帧占比）：C12 的「拐点」要变成「多少帧会撞」，缺 clips 时自检退出码 4",
     },
+    "anim_cycle_test": {
+        "file": "anim_cycle_test.py", "runner": "blender", "digest": ("ANIMCYCLE", "循环", "滞留"),
+        "entry": "main",
+        "purpose": "合成髋屈循环（余弦抬/放）逐帧量裙穿透：给静态给不出的滞留长度与物理加重量",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
