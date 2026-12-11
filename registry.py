@@ -39,13 +39,17 @@ def tracked_stems(here):
 def tracked_files(here, *pathspecs):
     """git HEAD 里匹配这些 pathspec 的文件名（相对仓库根）；拿不到 git → None。"""
     try:
-        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", *pathspecs],
+        # `-z` + `core.quotepath=false`：非 ASCII 文件名（如 `docs/1047-Δ表对照…`）默认会被
+        # 转义成 `"docs/1047-\316\224…"`，拿去比对/查头部全失效（12-11 实测：INDEX 少 45 行，
+        # 丢的正好是带中文/希腊字母的文档）。
+        cp = subprocess.run(["git", "-C", str(here), "-c", "core.quotepath=false",
+                             "ls-tree", "-r", "-z", "HEAD", "--name-only", "--", *pathspecs],
                             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp is None or cp.returncode != 0:
         return None
-    return [n for n in cp.stdout.splitlines() if n]
+    return [n for n in cp.stdout.split("\0") if n]
 
 
 def script_paths(root=None):

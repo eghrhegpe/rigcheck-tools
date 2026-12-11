@@ -249,7 +249,17 @@ jobs:
           fails=0
           while read -r f; do
             case "$f" in \#*|"") continue;; esac
-            python -W ignore "$f.py" >/tmp/one.log 2>&1
+            # 清单写模块名，路径按「根 → tests/」两处找：12-11 测试件整体搬进 tests/ 后，
+            # 旧写法只认根，7 个 bpy 测试里 test_repose 直接 rc=2（No such file），
+            # 报出来是「测试失败」，其实是路径没了——判词必须分清这两件事。
+            fpath="$f.py"
+            [ -f "$fpath" ] || fpath="tests/$f.py"
+            if [ ! -f "$fpath" ]; then
+              echo "::error::$f：清单里的件不存在（根与 tests/ 都没有）——搬了文件就同步改 bpy_tests.txt"
+              fails=1
+              continue
+            fi
+            python -W ignore "$fpath" >/tmp/one.log 2>&1
             rc=$?
             if printf '%s\n' "$known" | grep -qxF "$f"; then
               if [ "$rc" -ne 0 ]; then
