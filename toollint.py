@@ -1715,7 +1715,11 @@ def check_reports_root_growth(root: Path):
     import reports_root_baseline as rb
     # 点开头的仓库基建件（.gitignore 等）不算散件——账仓分家后 reports/ 自带仓库文件
     names = {p.name for p in rep.iterdir() if p.is_file() and not p.name.startswith(".")}
-    return sorted(names - set(rb.FROZEN)), sorted(set(rb.FROZEN) - names)
+    # 名单缺项：**运行时产物不计**。检查脚本（v3d_check / vmode_check / vtabs_config_check /
+    # parts_tab / variant_selection）的必落产物只在跑过之后才在盘上；按"盘上没有=可删名单"
+    # 处理，会让名单随"上次跑没跑"抖动，下次一跑就翻红。缺席豁免、出现照旧冻结。
+    gone = sorted(set(rb.FROZEN) - names - set(getattr(rb, "RUNTIME_OUT", ())))
+    return sorted(names - set(rb.FROZEN)), gone
 
 
 def check_readout_fingerprints(here: Path):
@@ -2485,6 +2489,132 @@ def _prune_text(src: str, block, key: str, value):
     return src[:m.end()] + nb + src[i:], True
 
 
+SKIP_DIRS = {".git", ".work", "upstream", "node_modules", "__pycache__", ".venv", "legacy"}
+
+
+def _refs_index(root: Path, suffixes=(".py", ".md")) -> list:
+    """把 .py / .md 全文读一次建成索引。
+
+    用 os.walk 早剪目录（rglob 会把 rigcheck-dist 里的几千张 PNG 也 stat 一遍，
+    在虚拟机盘上单个 index 要 3 分钟）；`legacy/` 整支跳过——归档件本身就是被问的对象。
+    """
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for fn in filenames:
+            if not fn.endswith(suffixes):
+                continue
+            p = Path(dirpath) / fn
+            if not p.is_file():
+                continue
+            rel = str(p.relative_to(root))
+            if rel.startswith("_rigcheck/reports/legacy/"):
+                continue
+            try:
+                out.append((rel, p.read_text(encoding="utf-8", errors="ignore")))
+            except OSError:
+                continue
+    return out
+
+
+def _hit(name: str, text: str) -> bool:
+    if name in text:
+        return True
+    stem = name.rsplit(".", 1)[0]
+    return len(stem) > 8 and stem in text
+
+
+def triage_reports_root(root: Path, write: bool = False) -> int:
+    """`reports/` 根级散件分诊：能挪的挪进 legacy，动不得的写进冻结名单并说明理由。
+
+    §十七 校准后定的口径：根级散件的判据是「**根级只减不增**」，但一刀切会切到两种活件——
+      · 代码按 `reports/<名字>` 读写的（路径就是契约，挪了工具就找不到读数）；
+      · 文档按路径引用的证据件（挪了引用失效，而改文档比留件更险）。
+    于是分诊而不是硬删：**无引用的挪走 + 有引用的入名单并写明是谁在引用**。
+    """
+    import json as _json
+    import os as _os
+    added, _gone = check_reports_root_growth(root)
+    rep = root / "_rigcheck" / "reports"
+    idx = _refs_index(root)
+    py = [(r, t) for r, t in idx if r.endswith(".py") and not r.endswith("reports_root_baseline.py")]
+    md = [(r, t) for r, t in idx if r.endswith(".md")]
+    live, docref, orphan = [], [], []
+    for name in added:
+        rs = [r for r, t in py if _hit(name, t)]
+        if rs:
+            live.append((name, rs[:3]))
+            continue
+        ds = [r for r, t in md if _hit(name, t)]
+        if ds:
+            docref.append((name, ds[:2]))
+            continue
+        orphan.append(name)
+
+    print(f"reports 根级散件分诊：共 {len(added)} 件")
+    print(f"  · 代码引用（路径即契约）{len(live)} 件 → 入冻结名单")
+    for n, r in live:
+        print(f"      {n}  ← {', '.join(r)}")
+    print(f"  · 文档引用（证据件）{len(docref)} 件 → 入冻结名单")
+    for n, r in docref:
+        print(f"      {n}  ← {', '.join(r)}")
+    print(f"  · 无引用 {len(orphan)} 件 → 迁 reports/legacy/root_dump_2026-12-12/")
+
+    if not write:
+        print("   （干跑。确认后加 --write：移件 + 补名单；移完重跑 toollint 复核）")
+        return 0
+
+    dest = rep / "legacy" / "root_dump_2026-12-12"
+    dest.mkdir(parents=True, exist_ok=True)
+    moved, miss = [], []
+    import subprocess
+    for name in orphan:
+        src = rep / name
+        if not src.exists():
+            miss.append(name)
+            continue
+        tracked = subprocess.run(["git", "-C", str(rep), "ls-files", "--error-unmatch", name],
+                                 capture_output=True, text=True).returncode == 0
+        tgt = dest / name
+        if tracked:
+            subprocess.run(["git", "-C", str(rep), "mv", name, str(tgt.relative_to(rep))], check=True)
+        else:
+            _os.replace(src, tgt)
+        moved.append(name)
+    (dest / "INDEX.md").write_text(
+        "# 根级散件归档（2026-12-12）\n\n"
+        "由 `python _rigcheck/toollint.py --triage-reports --write` 迁出。\n"
+        "判据：`reports/` **根级只减不增**（规则 14，docs/218）；这些件在 .py / .md 里都没有引用，\n"
+        "属于一次性 survey / trial 读数，进 `legacy/` 归档（内容原样，未改动）。\n\n"
+        "## 清单（%d 件）\n\n" % len(moved)
+        + "".join(f"- `{n}`\n" for n in moved), encoding="utf-8")
+
+    # 名单：把「有引用」的写进 FROZEN，理由随条目写
+    base = here_path = Path(__file__).resolve().parent / "reports_root_baseline.py"
+    src_text = base.read_text(encoding="utf-8")
+    tail = "])"
+    assert src_text.rstrip().endswith(tail), "名单文件尾部不是 ])"
+    lines = [f'    # 2026-12-12 分诊入名单（{len(live)} 件代码契约 + {len(docref)} 件文档证据）：'
+             f"挪走会让工具/引用失效，保留根级并写明是谁在引用。"]
+    for n, r in live:
+        lines.append(f'    #   {n}  ← {", ".join(r)}')
+    for n, r in docref:
+        lines.append(f'    #   {n}  ← {", ".join(r)}')
+    lines += [f'    "{n}",' for n, _ in live + docref]
+    idx = src_text.rindex(tail)
+    new_text = src_text[:idx] + "\n".join(lines) + "\n" + src_text[idx:]
+    compile(new_text, str(base), "exec")
+    import rigcheck_util as _u
+    _u.atomic_write_text(base, new_text)
+
+    print(f"   已移 {len(moved)} 件；名单 +{len(live) + len(docref)} 条")
+    if miss:
+        print(f"× {len(miss)} 件在清单里但盘上没有：{miss[:5]}")
+        return 2
+    print("triage：完成（重跑 toollint 复核 added 应为 0）")
+    return 0
+
+
 def prune_baselines(here: Path, write: bool = False) -> int:
     """把三份基线里「已经不再成立」的条目剪掉（对标 `eslint --prune-suppressions`）。
 
@@ -2583,6 +2713,8 @@ if __name__ == "__main__":
     if "--write-viewer-contract" in _sys.argv:
         print(f"written {write_viewer_contract(_here)}")
         sys.exit(0)
+    if "--triage-reports" in _sys.argv:
+        sys.exit(triage_reports_root(_here.parent, write="--write" in _sys.argv))
     if "--prune" in _sys.argv:
         sys.exit(prune_baselines(_here, write="--write" in _sys.argv))
     if "--fast" in _sys.argv:

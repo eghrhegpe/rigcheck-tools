@@ -59,4 +59,69 @@ FROZEN = frozenset(
     "render_registry_ledger.png",
     "serve.log",
     "status.json",
+    # 2026-12-12 分诊入名单（19 件代码契约 + 6 件文档证据）：挪走会让工具/引用失效，保留根级并写明是谁在引用。
+    #   anim_check.json  ← _rigcheck/anim_check.py, _rigcheck/readout_abs_baseline.py, _rigcheck/rigcheck_tools.py
+    #   autorig_graft_summary.json  ← _rigcheck/graft_summary.py
+    #   baseline_edges.json  ← _rigcheck/baseline_store.py, _rigcheck/paths.py, _rigcheck/rewrite_stored_paths.py
+    #   bone_ledger.json  ← _rigcheck/bone_ledger.py, _rigcheck/p1_report.py, _rigcheck/rigcheck_tools.py
+    #   capability.json  ← _rigcheck/capability_scan.py, _rigcheck/ledger_appended.py, _rigcheck/rig_health.py
+    #   hand_snapshot_baseline_2026-12-10.json  ← _rigcheck/tests/test_snapshot.py
+    #   lian_arm.json  ← _rigcheck/rig_build_lian.py
+    #   loc_budget.json  ← _rigcheck/ledger_appended.py, _rigcheck/loc_budget.py
+    #   pose_ledger.json  ← _rigcheck/pose_scan.py
+    #   pose_shape.json  ← _rigcheck/scripts/pose_shape.py, _rigcheck/scripts/studio_ledger.py
+    #   refgraph.json  ← _rigcheck/refgraph.py
+    #   script_snapshot.json  ← _rigcheck/_b4old_script_snapshot.py, _rigcheck/ledger_appended.py, _rigcheck/probe_verdict_batch2.py
+    #   script_unify.json  ← _rigcheck/dupfunc_scan.py, _rigcheck/ledger_appended.py, _rigcheck/script_audit.py
+    #   shadow.json  ← _rigcheck/shot_shadow.py
+    #   shot_spec_hits.jsonl  ← _rigcheck/hits_audit.py, _rigcheck/shot.py
+    #   testrun_baseline.json  ← _rigcheck/testrun.py
+    #   unify_audit.json  ← _rigcheck/_b4old_script_snapshot.py, _rigcheck/script_snapshot.py, _rigcheck/unify.py
+    #   verdict_apply.json  ← _rigcheck/verdict_plan.py
+    #   verdict_plan.json  ← _rigcheck/probe_verdict_batch3.py, _rigcheck/rigcheck_tools.py, _rigcheck/verdict_plan.py
+    #   bone_side_2026-12-11.json  ← docs/2026-12-10-脚本大统一方案.md
+    #   cel_preview_timing_2026-12-08.md  ← INDEX.md, docs/1108-cxp_gap_task_plan_2026-12-07.md
+    #   g6_arm_L_upper_arm.L_-60.png  ← docs/decisions/ADR-009-无骨架优先与权重降级.md
+    #   seam_band_k030.json  ← docs/2026-12-10-脚本大统一方案.md
+    #   shell_side_2026-12-11.json  ← docs/2026-12-10-脚本大统一方案.md
+    #   xside_sweep_2026-12-11.json  ← docs/2026-12-10-脚本大统一方案.md
+    "anim_check.json",
+    "autorig_graft_summary.json",
+    "baseline_edges.json",
+    "bone_ledger.json",
+    "capability.json",
+    "hand_snapshot_baseline_2026-12-10.json",
+    "lian_arm.json",
+    "loc_budget.json",
+    "pose_ledger.json",
+    "pose_shape.json",
+    "refgraph.json",
+    "script_snapshot.json",
+    "script_unify.json",
+    "shadow.json",
+    "shot_spec_hits.jsonl",
+    "testrun_baseline.json",
+    "unify_audit.json",
+    "verdict_apply.json",
+    "verdict_plan.json",
+    "bone_side_2026-12-11.json",
+    "cel_preview_timing_2026-12-08.md",
+    "g6_arm_L_upper_arm.L_-60.png",
+    "seam_band_k030.json",
+    "shell_side_2026-12-11.json",
+    "xside_sweep_2026-12-11.json",
 ])
+
+# 运行时产物（缺席正常）：只在对应检查脚本跑过之后才落盘，跑完也常被下一次覆盖或清掉。
+# 它们照旧「冻结」（出现即允许），但不参与「名单缺项」——否则名单随上次跑没跑抖动，
+# 下次一跑就红。2026-12-12 实测 8 条全属此类（toollint 唯一红项的尾巴）。
+RUNTIME_OUT = frozenset({
+    "parts_tab_legacy.png",       # parts_tab.py --out
+    "parts_tab_parts.png",        # parts_tab.py --out
+    "uv_hot.png",                 # uv_hot_check.py（R38-F2 已记）
+    "v3d_check.png",              # v3d_check.py --out
+    "variant_selection_fail.png", # variant_selection_check.py
+    "vmode_flags.png",            # vmode_check.py
+    "vmode_link.png",             # vmode_check.py
+    "vtabs_config_check.json",    # vtabs_config_check.py（R38-F2 已记）
+})
