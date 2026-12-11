@@ -13,6 +13,10 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+
+from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
+
 import bpy
 import numpy as np
 
@@ -51,9 +55,6 @@ ax_xy = axis[:2]
 idx_chest, idx_neck, idx_head = gi["DEF-chest"], gi["DEF-neck"], gi["Head"]
 
 
-def ss(t):
-    t = min(1.0, max(0.0, t))
-    return t * t * (3 - 2 * t)
 
 
 # 共点副本必须先归簇：这件资产是分件网格，同位置的顶点分散在不同壳里。

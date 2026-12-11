@@ -14,6 +14,10 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+
+from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
+
 import bpy
 import numpy as np
 
@@ -73,9 +77,6 @@ def seg_dist(P, h, t):
     return np.linalg.norm(P - (h + proj[:, None] * (d / dl)), axis=1)
 
 
-def ss(t):
-    t = min(1.0, max(0.0, t))
-    return t * t * (3 - 2 * t)
 
 
 d = (co - joint) @ axis

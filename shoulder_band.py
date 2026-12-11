@@ -16,7 +16,12 @@
       [--side L|R] [--u0 -0.015] [--u1 0.075] [--rings 3] [--floor 0.15]
 """
 import json
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+
+from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
 
 import bpy
 import numpy as np
@@ -74,9 +79,6 @@ for _ in range(RINGS):
     front = nxt
 
 
-def ss(t):
-    t = min(1.0, max(0.0, t))
-    return t * t * (3 - 2 * t)
 
 
 touched = 0
