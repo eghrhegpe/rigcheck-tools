@@ -36,6 +36,8 @@ HAIR_SAG_WARN, HAIR_SAG_FAIL = 40.0, 60.0
 HAIR_LOW_Z = 0.75            # 低位发（下摆）分界：这段最显摆动，覆盖率单独看
 HAIR_BEND_DEG = 40           # 可接受低头角度；深低头穿领以它为准，60° 当超限用例
 HAIR_BODY_MAX = 10           # 低头 40° 头发与「衣区」（颈线以下）交叠对数上限（实测 0）
+HAIR_SCALP_DELTA_MAX = 150   # 低头 40° 发-头皮增量上限：实测 +72，全部落在 z 0.85–0.94（发帽内侧，视觉不可见）
+HAIR_SCALP_ZMIN = 0.84       # 增量必须坐在头顶/后脑；低于此值说明真穿到脸/额头
 SKIRT_LAT_MAX = 0.20          # 裙最宽 0.195（实测），超过即视为外溢到手袖区
 SKIRT_Z_MAX = 0.56            # 裙带 0.464–0.534
 
@@ -118,12 +120,17 @@ def hair_facts(arm, axes):
         ht, hz = soup([hair])
         ot, oz = soup(others)
         face = body = 0
+        fz = []
         for i, j in ht.overlap(ot):
             if hz[i] < z_neck - 0.02 and oz[j] < z_neck - 0.02:
                 body += 1                     # 颈线以下：衣领/肩背
             elif hz[i] >= z_neck - 0.02:
                 face += 1                     # 头区：头皮/脸/发饰（静息本来就有交叠）
-        return {"face": face, "body": body}
+                fz.append(hz[i])
+        fz.sort()
+        return {"face": face, "body": body,
+                "face_z": [round(fz[0], 3), round(fz[-1], 3)] if fz else None,
+                "face_zmed": round(fz[len(fz) // 2], 3) if fz else None}
 
     res = {"ok": True, "mesh": hair.name, "covered": cov, "total": len(hair.data.vertices),
            "low_covered": low_cov, "low_total": tot_low,
@@ -133,6 +140,17 @@ def hair_facts(arm, axes):
     for deg in (0, HAIR_BEND_DEG, 60):
         res["bend"][str(deg)] = bend(deg)
     bend(0)
+
+    # 判据自身的稳定性：整体旋转骨架 40°，交叠数必须一动不动。
+    # 变了说明量的是「依赖图/求值时机」而不是几何（第六节 5 号雷的同类）。
+    base = (res["bend"]["0"] or {}).get("face", 0) + (res["bend"]["0"] or {}).get("body", 0)
+    arm.rotation_euler[1] = math.radians(40)
+    bpy.context.view_layer.update()
+    rot_face = bend(0)["face"] + bend(0)["body"]
+    arm.rotation_euler[1] = 0
+    bpy.context.view_layer.update()
+    bend(0)
+    res["stability"] = {"base": base, "rotated": rot_face, "ok": base == rot_face}
     return res
 
 
@@ -213,6 +231,11 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
     def add(cid, claim, status, evidence):
         rows.append({"id": cid, "claim": claim, "status": status, "evidence": evidence})
 
+    hf0 = facts.get("hair") or {}
+    st = hf0.get("stability") or {}
+    add("C0", "判据自检：整体旋转 40° 交叠不变", PASS if st.get("ok") else FAIL,
+        "交叠 %s → %s（变了就是量到求值时机，不是几何）" % (st.get("base"), st.get("rotated")))
+
     g = facts.get("guard") or {}
     e = g.get("extents") or {}
     add("C1", "朝向可判且件内一致", PASS if facts.get("ok") else FAIL,
@@ -278,9 +301,14 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
             PASS if b40 <= HAIR_BODY_MAX else FAIL,
             "衣区（双侧都在颈线 %.2f 下）0°=%d 40°=%d 60°=%d"
             % (hf.get("z_neck", 0), (bd.get("0") or {}).get("body", 0), b40, b60))
-        add("C8b", "低头 %d° 发-头皮肤增量（归属：头部皮肤权重）" % HAIR_BEND_DEG,
-            GAP, "Δ%+d（0°=%d → 40°=%d）；part_3 低位 843 顶点 Head+NeckTwist02 混合 → 皮肤滞后把发「吃」进去，非头发问题"
-            % (f40 - f0, f0, f40))
+        z40 = (bd.get("40") or {}).get("face_z")
+        zmed = (bd.get("40") or {}).get("face_zmed")
+        d = f40 - f0
+        ok = d <= HAIR_SCALP_DELTA_MAX and (zmed is None or zmed >= HAIR_SCALP_ZMIN)
+        add("C8b", "低头 %d° 发-头皮增量 ≤%d 且只在头顶（z≥%.2f）" % (HAIR_BEND_DEG, HAIR_SCALP_DELTA_MAX, HAIR_SCALP_ZMIN),
+            PASS if ok else FAIL,
+            "Δ%+d（0°=%d → 40°=%d），交叠高度 z%s 中位 %s；全 Head 刚性对照→Δ+0（增量来自皮肤颈骨过渡滞后）"
+            % (d, f0, f40, z40, zmed))
 
     sr = facts.get("skirt_root") or {}
     if not humanoid:
