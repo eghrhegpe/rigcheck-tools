@@ -796,7 +796,9 @@ SOURCES = {
     # 真源多一条 status.json：「影响」列要点名资产（pending_decisions），只看 ADR 文件算不出来。
     # 少写这条的代价（12-11 实测）：CI 的账仓克隆里 status.json 更旧，表内容不同却判「文档过期」，
     # block_guard 也判不了「真源塌缩」——声明比实现少一条，闸就指错方向。
-    "adr-table": ("docs/decisions/ADR-*.md",),
+    # 「影响」列要点名待拍板资产（truth.assets.pending_decisions），真源含账本读数；
+    # 只 clone 账仓的 CI 里这份读数更旧，不声明进来就会判「文档过期」。
+    "adr-table": ("docs/decisions/ADR-*.md", "_rigcheck/reports/status.json"),
 }
 # 数据行数掉到磁盘块的这个比例以下就算塌缩（资产退役是慢事，一次砍半不是正常更新）
 SHRINK_RATIO = 0.5
@@ -860,6 +862,17 @@ FACT_FIELDS = {
     "tri", "joints", "status", "glb", "blend", "known_limits_n", "morph",
     "face_ratio", "verdict", "deform",
 }
+
+
+def _fact_evidence_gap(have: str, want: str) -> bool:
+    """账本没这份资产 vs 文档真写错：前者不判（CI 的 status.json 更旧）。
+
+    只认「现算是 «未知资产»、盘上是实数」这一种组合——两边都未知说明文档本来就没值，
+    那是文档的问题，照判。
+    """
+    if os.environ.get("RIGCHECK_EVIDENCE_PARTIAL") != "1":
+        return False
+    return "«未知资产" in want and "«未知资产" not in have
 
 
 def _render_fact(root: Path, truth: dict, key: str) -> str:
@@ -944,7 +957,10 @@ def _targets(root: Path) -> list[Path]:
     # 四个嵌套独立仓（rigcheck-*/，各自带 .git，2026-12-03 六仓分治）：
     # 主仓的 table 检查只看本仓文档，嵌套仓的 说明.md/生成块由各仓自己的检查管，
     # 否则主仓 status 扫到 0 资产时会把嵌套仓里的 fact 占位符全判过期（跨界假红）。
-    skip_parts = {"_rigcheck", ".git", "upstream", "node_modules", "venv", ".venv",
+    # `.work` 是本仓的草稿区（日志、隔离副本、临时 worktree）。2026-12-12 实测：
+    # 往 `.work/` 里放一份 CI 复现用的 worktree，主仓 table 立刻多报 3 条红——
+    # 判的是副本而不是活文档，且副本随工具数变化永远追不上 HEAD。
+    skip_parts = {"_rigcheck", ".git", ".work", "upstream", "node_modules", "venv", ".venv",
                   "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
     for p in _md_walk(root, skip_parts):
         # 相对 root 判跳过：root 本身就在 rigcheck-dist/ 里时，绝对路径 parts 必含
@@ -1022,6 +1038,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             if any(s.startswith("_rigcheck/reports/") for s in SOURCES.get(blk, ())):
                 _SKIPPED_BLOCKS.append(f"{rel}:{label}")
                 return
+        # fact 占位符同理但更隐蔽：CI 的 status.json 少几件资产，`{{资产::tri}}`
+        # 就现算成 «未知资产»，判词却是「文档里的 49,777 过期了」——读起来像文档写错，
+        # 实际是账本没同步到那边。证据盘不完整时不判，只计数（12-12 第 15 步实测）。
+        if label.startswith("fact ") and _fact_evidence_gap(have, want):
+            _SKIPPED_BLOCKS.append(f"{doc.relative_to(root)}:{label}（账本缺资产）")
+            return
         if blk is not None:
             why = block_guard(root, blk, have, want)
             if why:
@@ -1044,9 +1066,15 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             # 行数相同而内容不同是最常见的一种（加一篇文档、索引条目挪一位），
             # 老文案「磁盘 256 行 vs 现算 256 行」读起来像没错，等于把线索说丢了。
             shape = f"同为 {hn} 行但内容不同" if hn == wn else f"磁盘 {hn} 行 vs 现算 {wn} 行"
+            # docs-index 的两遍陷阱（12-12 实测）：这块读各文档头部的 HEAD 文本，
+            # 所以「改头 + --write + 提交」在本机是第一遍（看到旧头，0 过期），
+            # CI 拿新 HEAD 一算就红。判词直接点出来，省得再猜一轮。
+            hint = ("；注：docs-index 读文档头部的 HEAD 文本，改过某篇的头要"
+                    "**提交后再跑一遍** --write（第一遍看不到自己的改动）"
+                    if label == "docs-index" else "")
             problems.append(
                 f"{rel}: 生成块 {label} 已过期（{shape}）"
-                f"→ 跑 `python _rigcheck\\run.py table --write`")
+                f"→ 跑 `python _rigcheck\\run.py table --write`{hint}")
             infos.append(f"    现算首行: {want.splitlines()[0][:90]}")
             # 行数相同只说「不一样」，不说「哪一行」——12-11 在 CI 上就卡在这里：
             # 「同为 828 行但内容不同」，谁也定位不到，只能猜。直接给出首个不同的行。
@@ -1092,6 +1120,12 @@ def check(root: Path) -> tuple[list[str], list[str]]:
             want = _render_fact(root, truth, key)
             have = text[m.start("body"):m.end("body")]
             if have.strip() != want.strip():
+                # 账本没同步到这份资产时，现算一律是 «未知资产»（CI 只 clone 账仓，
+                # status.json 更旧）。此时判「文档过期」是把「账本旧」说成「文档错」，
+                # 指路还让人去 --write，写下去就是拿占位符洗文档。只计数，不判。
+                if _fact_evidence_gap(have, want):
+                    _SKIPPED_BLOCKS.append(f"{doc.relative_to(root)}:fact {key}（账本缺资产）")
+                    continue
                 problems.append(
                     f"{doc.relative_to(root)}: fact 占位符 {key} 已过期"
                     f"（文件里 {have.strip()!r}，实际 {want.strip()!r}）"
