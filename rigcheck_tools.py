@@ -501,6 +501,16 @@ TOOLS = {
         "entry": "main",
         "purpose": "发件法线卫生：量「整片翻面/壳内打架」的面积占比并一键修；33.7% 朝内就是渲染里那片方块暗斑",
     },
+    "hair_weight_field": {
+        "file": "hair_weight_field.py", "runner": "py", "digest": ("权重场", "WEGFIELD", "连续"),
+        "entry": "main",
+        "purpose": "发件权重改按 z 连续过渡（hairF/B_01..03 + Head 锚）：0/1 硬权重会让相邻卡撕开 30mm 的缝",
+    },
+    "hair_seam": {
+        "file": "hair_seam.py", "runner": "py", "digest": ("张缝", "pairs", "SEAM"),
+        "entry": "main",
+        "purpose": "量「邻壳张缝」：bind 时相邻 ≤2.5mm 的不同壳顶点对，开弹簧后张开多少（交付件 p99 30mm / 权重场 0.05mm）",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",

@@ -1,0 +1,94 @@
+# AI生成
+"""hair_weight_field.py — 发件权重场：按 z 连续过渡，消掉「邻壳张缝」
+
+为什么存在（2026-12-11 用户一句话点出来的）：
+  「全刚体的时候没缝，一接物理就很大缝」。实测印证：8974 组「bind 时相邻 ≤2.5mm」的异壳顶点对，
+  开弹簧后 16.3% 张开 >3mm、p99 30mm、max 32.3mm —— 正好等于发链垂落量。
+  根因不是几何（卡片本身贴合），是**0/1 硬权重**：一张卡整片挂发链（下垂 33mm），旁边那张整片挂 Head（不动），
+  两张卡就撕开 30mm 的缝。之前 C7b 只查「壳内」混权，查不到「壳与壳之间」。
+
+做法：权重改成位置的连续函数，相邻卡同 z 就同权，缝自然不张。
+  · 沿链：u=(TOP-z)/(TOP-BOT)，三角权重分给 hairF/B_01..03；
+  · 前后：按顶点 x 在两条链根之间的位置线性混合 hairF / hairB；
+  · 发根留 HEAD_ANCHOR 比例的 Head 权重（防整片漂）。
+实测（交付件）：邻壳缝 p99 30mm → 0.05mm、>3mm 从 16.3% → 0%；静息垂落 32.9 → 32.6mm（幅度没丢）。
+
+用法：
+  python3 _rigcheck/hair_weight_field.py <blend> --out <blend> [--top 0.95] [--bottom 0.67] [--anchor 0.25]
+注意：会**覆盖**发件在这 7 根骨上的权重；原文件先备份。
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BLENDER = os.environ.get("BLENDER") or "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+BONES = ["hairF_01", "hairF_02", "hairF_03", "hairB_01", "hairB_02", "hairB_03", "Head"]
+
+
+def run_inside(a):
+    import addon_utils
+    import bpy
+
+    addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
+    bpy.ops.wm.open_mainfile(filepath=a.blend)
+    arm = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"][0]
+    hair = max((o for o in bpy.context.scene.objects if o.type == "MESH"
+                and any(g.name.upper().startswith("HAIR") for g in o.vertex_groups)),
+               key=lambda o: len(o.data.vertices))
+    me = hair.data
+    vg = {n: (hair.vertex_groups.get(n) or hair.vertex_groups.new(name=n)) for n in BONES}
+    xf = sum((arm.matrix_world @ arm.data.bones[n].head_local).x for n in BONES[:3]) / 3.0
+    xb = sum((arm.matrix_world @ arm.data.bones[n].head_local).x for n in BONES[3:6]) / 3.0
+    span = max(1e-6, a.top - a.bottom)
+    for v in me.vertices:
+        u = max(0.0, min(1.0, (a.top - v.co.z) / span))
+        w = [0.0, 0.0, 0.0]
+        s = u * 2.0
+        i = min(1, int(s))
+        f = s - i
+        w[i] += 1 - f
+        w[min(2, i + 1)] += f
+        t = 0.0 if abs(xf - xb) < 1e-6 else max(0.0, min(1.0, (v.co.x - xb) / (xf - xb)))
+        wF = [t * x for x in w]
+        wB = [(1 - t) * x for x in w]
+        head = a.anchor * (1 - u)
+        tot = sum(wF) + sum(wB) + head
+        for n, x in zip(BONES[:3], wF):
+            vg[n].add([v.index], x / tot, "REPLACE")
+        for n, x in zip(BONES[3:6], wB):
+            vg[n].add([v.index], x / tot, "REPLACE")
+        vg["Head"].add([v.index], head / tot, "REPLACE")
+    print("WEGFIELD done verts=%d top=%.3f bottom=%.3f anchor=%.2f" % (len(me.vertices), a.top, a.bottom, a.anchor))
+    bpy.ops.wm.save_as_mainfile(filepath=a.out)
+    return 0
+
+
+def main(argv):
+    if "--" in sys.argv:
+        argv = sys.argv[sys.argv.index("--") + 1:]
+    inside = "--inside" in argv
+    argv = [x for x in argv if x != "--inside"]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("blend")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--top", type=float, default=0.95)
+    ap.add_argument("--bottom", type=float, default=0.67)
+    ap.add_argument("--anchor", type=float, default=0.25)
+    a = ap.parse_args(argv)
+    if inside:
+        return run_inside(a)
+    if not os.path.exists(a.blend):
+        print("WEGFIELD 输入错：%s 不存在" % a.blend)
+        return 2
+    import subprocess
+    cmd = [BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__), "--",
+           a.blend, "--inside", "--out", a.out, "--top", str(a.top),
+           "--bottom", str(a.bottom), "--anchor", str(a.anchor)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    for ln in (r.stdout or "").splitlines():
+        if ln.startswith("WEGFIELD"):
+            print(ln)
+    return r.returncode
