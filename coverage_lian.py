@@ -39,6 +39,8 @@ HAIR_BEND_DEG = 40           # 可接受低头角度；深低头穿领以它为�
 HAIR_BODY_MAX = 10           # 低头 40° 头发与「衣区」（颈线以下）交叠对数上限（实测 0）
 HAIR_SCALP_DELTA_MAX = 150   # 低头 40° 发-头皮增量上限：实测 +72，全部落在 z 0.85–0.94（发帽内侧，视觉不可见）
 HAIR_SCALP_ZMIN = 0.84       # 增量必须坐在头顶/后脑；低于此值说明真穿到脸/额头
+COV_FRONT_MIN = 0.60         # 可见面积覆盖率下限（正面/背面）：顶点数会被内侧多层壳拉低，不能当口径
+COV_BACK_MIN = 0.85
 SKIRT_LAT_MAX = 0.20          # 裙最宽 0.195（实测），超过即视为外溢到手袖区
 SKIRT_Z_MAX = 0.56            # 裙带 0.464–0.534
 
@@ -152,7 +154,84 @@ def hair_facts(arm, axes):
     bpy.context.view_layer.update()
     bend(0)
     res["stability"] = {"base": base, "rotated": rot_face, "ok": base == rot_face}
+    res["cov_png"] = render_coverage(hair, ids, axes)
     return res
+
+
+def render_coverage(hair, ids, axes):
+    """把「发链驱动 / 纯 Head 刚性」渲染成红绿两张图，供上层按**可见面积**统计。
+
+    为什么不用顶点比：内侧有多层发壳，顶点 31% 但外表面 44%/78%（2026-12-11 实测），
+    按顶点定阈值会去做看不见的重绑。
+    """
+    import bpy
+    import mathutils
+    import tempfile
+
+    me = hair.data
+    for a in list(me.color_attributes):
+        me.color_attributes.remove(a)
+    col = me.color_attributes.new(name="cov", type="BYTE_COLOR", domain="POINT")
+    for v in me.vertices:
+        w = sum(g.weight for g in v.groups if g.group in ids)
+        if w > 0.01:
+            t = min(1.0, w / 0.6)
+            col.data[v.index].color = (0.10, 0.85 * t + 0.10, 0.20, 1)   # 绿=发链
+        else:
+            col.data[v.index].color = (0.90, 0.12, 0.10, 1)               # 红=纯 Head
+
+    sc = bpy.context.scene
+    old = (sc.render.engine, sc.render.resolution_x, sc.render.resolution_y,
+           sc.display.shading.light, sc.display.shading.color_type,
+           sc.display.shading.show_cavity, sc.display.shading.show_shadows)
+    hidden = []
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o is not hair:
+            hidden.append((o, o.hide_render))
+            o.hide_render = True
+    cam = bpy.data.objects.get("COVCAM")
+    if cam is None:
+        cam = bpy.data.objects.new("COVCAM", bpy.data.cameras.new("COVCAM"))
+        sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = 0.34
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.render.resolution_x, sc.render.resolution_y = 420, 540
+    sh = sc.display.shading
+    sh.light, sh.color_type, sh.show_cavity, sh.show_shadows = "FLAT", "VERTEX", False, False
+    d = tempfile.mkdtemp(prefix="cov_")
+    center = mathutils.Vector((0.0, 0.0, 0.86))
+    out = {}
+    for tag, pos in (("front", (1.2, 0.0, 0.0)), ("back", (-1.2, 0.0, 0.0))):
+        cam.location = center + mathutils.Vector(pos)
+        cam.rotation_mode = "QUATERNION"
+        cam.rotation_quaternion = (center - cam.location).normalized().to_track_quat("-Z", "Y")
+        path = os.path.join(d, "cov_%s.png" % tag)
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        out[tag] = path
+    for o, h in hidden:
+        o.hide_render = h
+    (sc.render.engine, sc.render.resolution_x, sc.render.resolution_y,
+     sh.light, sh.color_type, sh.show_cavity, sh.show_shadows) = old
+    return out
+
+
+def visible_coverage(png):
+    """可见面积覆盖率 = 绿像素 /（绿+红）。渲染器只画了发件，背景灰不计。"""
+    try:
+        from PIL import Image
+        import numpy as np
+    except Exception:
+        return None
+    a = np.asarray(Image.open(png).convert("RGB")).astype(int)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    hair_px = (np.abs(r - g) > 25) | (np.abs(g - b) > 25)
+    green = hair_px & (g > r + 20)
+    red = hair_px & (r > g + 20)
+    tot = int(green.sum() + red.sum())
+    return round(float(green.sum()) / tot, 3) if tot else None
 
 
 # ---------------------------------------------------------------- Blender 侧：一次采集全部事实
@@ -216,7 +295,7 @@ def collect(blend):
 
 # ---------------------------------------------------------------- 方向不变量（子进程）
 def pose_invariants(blend):
-    cmd = [BLENDER, "-b", blend, "-P", CANON, "--"]
+    cmd = [BLENDER, "-b", "--python-exit-code", "1", blend, "-P", CANON, "--"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("POSE_CANONICAL SUMMARY"):
@@ -282,17 +361,16 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
         add("C7", "低位发覆盖率", GAP, hf.get("reason", "无发件"))
         add("C8", "深低头不穿领", GAP, "无发件")
     else:
-        thr = hair_low_min
-        if thr is None:
-            add("C7", "低位发覆盖率（阈值未定）", GAP,
-                "低位 %d/%d = %.0f%%，全件 %d/%d = %.0f%%（发链只有 2 条，父骨 Head）"
-                % (hf["low_covered"], hf["low_total"], hf["low_ratio"] * 100,
-                   hf["covered"], hf["total"], hf["cover_ratio"] * 100))
+        cf, cb = hf.get("cov_front"), hf.get("cov_back")
+        if cf is None or cb is None:
+            add("C7", "可见面积覆盖率（发链驱动）", GAP, "覆盖图没渲出来 / 无 PIL")
         else:
-            add("C7", "低位发覆盖率 ≥%.0f%%" % (thr * 100),
-                PASS if hf["low_ratio"] >= thr else FAIL,
-                "低位 %d/%d = %.0f%%（阈值 %.0f%%）"
-                % (hf["low_covered"], hf["low_total"], hf["low_ratio"] * 100, thr * 100))
+            ok = cf >= COV_FRONT_MIN and cb >= COV_BACK_MIN
+            add("C7", "可见面积覆盖率 正面≥%.0f%% 背面≥%.0f%%" % (COV_FRONT_MIN * 100, COV_BACK_MIN * 100),
+                PASS if ok else FAIL,
+                "正面 %.0f%%（差 %.0f pt） 背面 %.0f%%（差 %.0f pt）；顶点口径 %d/%d=%.0f%% 虚低（内侧多层壳）"
+                % (cf * 100, (COV_FRONT_MIN - cf) * 100, cb * 100, (COV_BACK_MIN - cb) * 100,
+                   hf["covered"], hf["total"], hf["cover_ratio"] * 100))
         bd = hf.get("bend") or {}
         f0 = (bd.get("0") or {}).get("face", 0)
         f40 = (bd.get("40") or {}).get("face", 0)
@@ -370,7 +448,7 @@ def main(argv):
         print("COVERAGE 输入错误：找不到 %s" % a.blend)
         return 2
 
-    p = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", os.path.abspath(__file__),
+    p = subprocess.run([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.abspath(__file__),
                         "--", a.blend, "--facts"], capture_output=True, text=True)
     line = ""
     for ln in (p.stdout or "").splitlines():
@@ -380,6 +458,10 @@ def main(argv):
         print("COVERAGE 输入错误：blender 没产出事实\n" + "\n".join((p.stdout or "").splitlines()[-8:]))
         return 2
     facts = json.loads(line)
+    if (facts.get("hair") or {}).get("cov_png"):
+        pngs = facts["hair"]["cov_png"]
+        facts["hair"]["cov_front"] = visible_coverage(pngs.get("front", ""))
+        facts["hair"]["cov_back"] = visible_coverage(pngs.get("back", ""))
     pose = {"fail": None} if a.no_pose else pose_invariants(a.blend)
     asset = json.load(open(a.asset, encoding="utf-8")) if os.path.exists(a.asset) else None
     humanoid = humanoid_cover(a.blend)
