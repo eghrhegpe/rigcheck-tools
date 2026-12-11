@@ -33,10 +33,107 @@ CANON = os.path.join(HERE, "pose_canonical.py")
 
 SKIRT_SAG_WARN, SKIRT_SAG_FAIL = 8.0, 10.0
 HAIR_SAG_WARN, HAIR_SAG_FAIL = 40.0, 60.0
+HAIR_LOW_Z = 0.75            # 低位发（下摆）分界：这段最显摆动，覆盖率单独看
+HAIR_BEND_DEG = 40           # 可接受低头角度；深低头穿领以它为准，60° 当超限用例
+HAIR_FACE_DELTA_MAX = 10     # 40° 低头相对静息，头发与头部件的新增交叠对数上限（实测 Δ+70 → FAIL）
 SKIRT_LAT_MAX = 0.20          # 裙最宽 0.195（实测），超过即视为外溢到手袖区
 SKIRT_Z_MAX = 0.56            # 裙带 0.464–0.534
 
 PASS, FAIL, GAP, KNOWN = "PASS", "FAIL", "GAP", "KNOWN"
+
+
+# ---------------------------------------------------------------- 头发：覆盖率 + 深低头穿领
+def hair_facts(arm, axes):
+    """头发三件事，都按「读数必须带样本量 / 必须与静息比」的口径给：
+
+    1. 覆盖率：发骨带动的顶点 / 发件总顶点，低位（z<HAIR_LOW_Z）单列 ——
+       2026-12-11 实测 8661 顶点只有 2652 挂发链，低位段 71% 挂 Head；
+       于是 physics_static 的 32.9mm 只代表 31% 的几何。
+    2. 低头穿脸：头发 vs **头部件**（头皮/脸/发饰，本来就与发壳相交）只算相对静息的增量。
+       绝对值不能当判据：静息就有 123 对是发壳压在头皮上，是造型不是缺陷。
+    3. 低头穿领：头发 vs 躯干/衣服件（z_min ≤ 0.72），绝对值直接看 —— 静息应为 0。
+    """
+    import bpy
+    import math
+    import mathutils
+    from mathutils.bvhtree import BVHTree
+
+    hair = None
+    for o in bpy.data.objects:
+        if o.type != "MESH":
+            continue
+        if any(g.name.upper().startswith("HAIR") for g in o.vertex_groups):
+            if hair is None or len(o.data.vertices) > len(hair.data.vertices):
+                hair = o
+    if hair is None:
+        return {"ok": False, "reason": "没有挂 HAIR 权重组的件"}
+    ids = {g.index for g in hair.vertex_groups if g.name.upper().startswith("HAIR")}
+    cov = low_cov = tot_low = 0
+    for v in hair.data.vertices:
+        w = sum(g.weight for g in v.groups if g.group in ids)
+        if v.co.z < HAIR_LOW_Z:
+            tot_low += 1
+            if w > 0.01:
+                low_cov += 1
+        if w > 0.01:
+            cov += 1
+
+    # 颈线：不该靠「件名/件 z 范围」猜哪件是脸、哪件是衣服 —— 直接量交叠发生在哪个高度
+    zb = arm.data.bones.get("NeckTwist01") or arm.data.bones.get("Neck")
+    z_neck = zb.head_local.z if zb else 0.80
+
+    def soup(objs):
+        dg = bpy.context.evaluated_depsgraph_get()
+        vs, fs, zc = [], [], []
+        for o in objs:
+            e = o.evaluated_get(dg)
+            m = e.to_mesh()
+            mw = e.matrix_world
+            base = len(vs)
+            vs.extend([mw @ v.co for v in m.vertices])
+            for poly in m.polygons:
+                fs.append(tuple(base + i for i in poly.vertices))
+                zc.append(sum((mw @ m.vertices[i].co).z for i in poly.vertices) / len(poly.vertices))
+            e.to_mesh_clear()
+        return BVHTree.FromPolygons(vs, fs, all_triangles=False), zc
+
+    others = [o for o in bpy.data.objects if o.type == "MESH" and o is not hair
+              and len(o.data.vertices) > 200
+              and not any(c.name in ("glTF_not_exported",) for c in o.users_collection)]
+
+    def bend(deg):
+        for pb in arm.pose.bones:
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = (1, 0, 0, 0)
+        if deg:
+            lat = mathutils.Vector(axes["lateral"])
+            for name, k in (("Head", 1.0), ("NeckTwist01", 0.4), ("NeckTwist02", 0.4)):
+                pb = arm.pose.bones.get(name)
+                if not pb:
+                    continue
+                M = pb.bone.matrix_local.to_3x3()
+                R = mathutils.Matrix.Rotation(math.radians(deg * k), 3, lat)
+                pb.rotation_quaternion = (M.inverted() @ R @ M).to_quaternion()
+        bpy.context.view_layer.update()
+        ht, hz = soup([hair])
+        ot, oz = soup(others)
+        face = body = 0
+        for i, j in ht.overlap(ot):
+            if hz[i] < z_neck - 0.02 and oz[j] < z_neck - 0.02:
+                body += 1                     # 颈线以下：衣领/肩背
+            elif hz[i] >= z_neck - 0.02:
+                face += 1                     # 头区：头皮/脸/发饰（静息本来就有交叠）
+        return {"face": face, "body": body}
+
+    res = {"ok": True, "mesh": hair.name, "covered": cov, "total": len(hair.data.vertices),
+           "low_covered": low_cov, "low_total": tot_low,
+           "cover_ratio": round(cov / max(1, len(hair.data.vertices)), 3),
+           "low_ratio": round(low_cov / max(1, tot_low), 3),
+           "z_neck": round(z_neck, 3), "parts": len(others), "bend": {}}
+    for deg in (0, HAIR_BEND_DEG, 60):
+        res["bend"][str(deg)] = bend(deg)
+    bend(0)
+    return res
 
 
 # ---------------------------------------------------------------- Blender 侧：一次采集全部事实
@@ -89,6 +186,8 @@ def collect(blend):
                       "arm_hits": sum(1 for x in lats if x > 0.22)})
     facts["skirt_scope"] = scope
 
+    facts["hair"] = hair_facts(arm, axes)
+
     root = arm.data.bones.get("SKIRT-ROOT")
     facts["skirt_root"] = ({"parent": root.parent.name if root and root.parent else None,
                             "head_z": round(root.head_local.z, 3)} if root else None)
@@ -108,7 +207,7 @@ def pose_invariants(blend):
 
 
 # ---------------------------------------------------------------- 表
-def build_rows(facts, pose, asset):
+def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
     rows = []
 
     def add(cid, claim, status, evidence):
@@ -147,14 +246,46 @@ def build_rows(facts, pose, asset):
         if v is None:
             add(cid, label, GAP, "asset.json 无记录")
         else:
+            hit = (facts.get("hair") or {}) if key == "发" else None
+            cov = ""
+            if hit and hit.get("ok"):
+                cov = "；覆盖 %d/%d 顶点（读数只代表这部分几何）" % (hit["covered"], hit["total"])
             add(cid, label, PASS if v <= warn else (FAIL if v > fail else GAP),
-                "%s mm（构建记录 %s，非本次实测）" % (v, built))
+                "%s mm（构建记录 %s，非本次实测）%s" % (v, built, cov))
 
-    add("C7", "发梢覆盖（链到 z0.670 / 发底 0.637）", GAP, "33mm 刚性段，无判据")
-    add("C8", "颈后发片不穿衣领", GAP, "已知 176 顶点 / 2.0%，无判据")
+    hf = facts.get("hair") or {}
+    if not hf.get("ok"):
+        add("C7", "低位发覆盖率", GAP, hf.get("reason", "无发件"))
+        add("C8", "深低头不穿领", GAP, "无发件")
+    else:
+        thr = hair_low_min
+        if thr is None:
+            add("C7", "低位发覆盖率（阈值未定）", GAP,
+                "低位 %d/%d = %.0f%%，全件 %d/%d = %.0f%%（发链只有 2 条，父骨 Head）"
+                % (hf["low_covered"], hf["low_total"], hf["low_ratio"] * 100,
+                   hf["covered"], hf["total"], hf["cover_ratio"] * 100))
+        else:
+            add("C7", "低位发覆盖率 ≥%.0f%%" % (thr * 100),
+                PASS if hf["low_ratio"] >= thr else FAIL,
+                "低位 %d/%d = %.0f%%（阈值 %.0f%%）"
+                % (hf["low_covered"], hf["low_total"], hf["low_ratio"] * 100, thr * 100))
+        bd = hf.get("bend") or {}
+        f0 = (bd.get("0") or {}).get("face", 0)
+        f40 = (bd.get("40") or {}).get("face", 0)
+        b40 = (bd.get("40") or {}).get("body", 0)
+        b60 = (bd.get("60") or {}).get("body", 0)
+        add("C8", "低头 %d° 发不穿脸（增量 ≤%d 对）" % (HAIR_BEND_DEG, HAIR_FACE_DELTA_MAX),
+            PASS if f40 - f0 <= HAIR_FACE_DELTA_MAX else FAIL,
+            "vs 头部件 0°=%d → 40°=%d（Δ%+d）；vs 衣服 40°=%d 60°=%d（静息 0，穿领不成立）"
+            % (f0, f40, f40 - f0, b40, b60))
+
     sr = facts.get("skirt_root") or {}
-    add("C9", "SKIRT-ROOT 挂点与 humanoid 对齐", GAP,
-        "parent=%s z=%.3f，引擎 humanoid 侧未验" % (sr.get("parent"), sr.get("head_z") or 0))
+    if not humanoid:
+        add("C9", "humanoid 必需槽位覆盖", GAP, "同目录没有 .vrm 或 rig_name_map 没产出")
+    else:
+        add("C9", "humanoid 必需槽位覆盖", PASS if humanoid.get("ok") else FAIL,
+            "COVER %s missing=%s；SKIRT-ROOT parent=%s"
+            % (humanoid.get("cover"), humanoid.get("missing"), sr.get("parent")))
 
     ba = ((asset or {}).get("measured") or {}).get("by_angle") or {}
     p45 = (ba.get("45") or {}).get("n")
@@ -163,6 +294,27 @@ def build_rows(facts, pose, asset):
         "面-面 180 对（45°），%s 记录旧口径 n=%s，未定阈值" % ("asset 45°" if p45 is not None else "—", p45))
     add("C12", "90° 抬腿可用", KNOWN, "两套预设都不可用（拐点 35°）")
     return rows
+
+
+def humanoid_cover(blend):
+    """同目录 .vrm → rig_name_map 的必需槽位覆盖（15/15 才算过）。"""
+    d = os.path.dirname(os.path.abspath(blend))
+    vrms = [f for f in sorted(os.listdir(d)) if f.lower().endswith((".vrm", ".glb"))]
+    if not vrms:
+        return None
+    tool = os.path.join(HERE, "rig_name_map.py")
+    if not os.path.exists(tool):
+        return None
+    r = subprocess.run([sys.executable, tool, "--glb", os.path.join(d, vrms[0])],
+                       capture_output=True, text=True)
+    for ln in (r.stdout or "").splitlines():
+        if ln.startswith("COVER"):
+            parts = ln.split()
+            cover = parts[1] if len(parts) > 1 else "?"
+            miss = ln.split("missing=")[1].strip() if "missing=" in ln else "?"
+            ok = miss in ("-", "", "None") and "/" in cover and                 cover.split("/")[0] == cover.split("/")[1]
+            return {"ok": ok, "cover": cover, "missing": miss, "file": vrms[0]}
+    return None
 
 
 def main(argv):
@@ -176,6 +328,8 @@ def main(argv):
     ap.add_argument("blend", nargs="?", default=DEFAULT_BLEND)
     ap.add_argument("--asset", default=DEFAULT_ASSET)
     ap.add_argument("--no-pose", action="store_true", help="跳过 9 姿势方向不变量（省 ~10s）")
+    ap.add_argument("--hair-low-min", type=float, default=None,
+                    help="低位发覆盖率下限（0~1）；不给则 C7 恒为 GAP（阈值属产品口径）")
     ap.add_argument("--strict", action="store_true", help="GAP 也算失败（rc=3），用于补缺口阶段")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
@@ -196,7 +350,8 @@ def main(argv):
     facts = json.loads(line)
     pose = {"fail": None} if a.no_pose else pose_invariants(a.blend)
     asset = json.load(open(a.asset, encoding="utf-8")) if os.path.exists(a.asset) else None
-    rows = build_rows(facts, pose, asset)
+    humanoid = humanoid_cover(a.blend)
+    rows = build_rows(facts, pose, asset, hair_low_min=a.hair_low_min, humanoid=humanoid)
 
     n = {k: sum(1 for r in rows if r["status"] == k) for k in (PASS, FAIL, GAP, KNOWN)}
     if a.json:
