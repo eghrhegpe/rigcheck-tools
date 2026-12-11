@@ -654,7 +654,16 @@ def main():
         rep["status"] = r
         tally[r] = tally.get(r, 0) + 1
         if r in ("FAIL", "ERROR", "TIMEOUT"):
-            print(f"{r:7s} {p.name}  {str(rep.get('detail') or rep.get('why') or '')[:110]}")
+            det = rep.get("detail") or rep.get("why") or ""
+            # 以前整段 str(detail) 截 110 字：unittest 的 detail 是
+            # `[('test_x (test_mod.Cls.test_x)', 'ImportError: can…')]`，
+            # 光测试名就 90 字，消息只剩「ImportError: can」——12-12 CI 上就这么没法查。
+            # 逐条摊平：类名只留最后一段，消息给 180 字。
+            if isinstance(det, list):
+                det = "；".join(f"{str(t).split(' ')[0].rsplit('.', 1)[-1]}: {str(m)[:180]}"
+                                for t, m in det) if all(isinstance(x, (tuple, list)) for x in det) \
+                    else "；".join(str(x)[:180] for x in det)
+            print(f"{r:7s} {p.name}  {str(det)[:400]}")
     total = sum(tally.values())
     print(f"\nTESTRUN {total} 文件 | " + " ".join(f"{k}={v}" for k, v in sorted(tally.items())))
     # SKIP 必须点名。2026-12-11 实测：7 个 needs-bpy 的测试在本机 testrun 里**永不被覆盖**，
