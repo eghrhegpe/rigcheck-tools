@@ -486,7 +486,9 @@ TOOLS = {
     },
     "hair_wind_test": {
         "file": "hair_wind_test.py", "runner": "py", "digest": ("风", "HAIRWIND", "gust"),
-        "entry": "main",
+        # entry 合法值只有「专用子命令名 / raw / None」。它有自己的 argparse（必填 blend），
+        # run.py 不调它 —— 是 raw，不是 "main"（subcommands.check 明确把 "main" 判非法）。
+        "entry": "raw",
         "purpose": "头发风测试：重力方向扫 40°（VRM 弹簧唯一力入口）跑物理，按「束」给 sag/gust 读数——均值会掩盖单片 50mm 离群",
     },
     "postbuild_gate": {
