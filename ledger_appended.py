@@ -771,7 +771,7 @@ def apply(T):
         "purpose": "把 probe_deform 的 JSON 读数按「骨族」分桶后写进 asset.json。"}
     # anim_cycle_test：另一会话 2026-12-11 新增（合成髋屈循环测裙穿透）。碰 bpy、无 run.py 子命令 →
     # blender_script / entry None（与同类 blender 脚本一致），不是 raw：它只能进 Blender 跑。
-    T["anim_cycle_test"] = {"file": "anim_cycle_test.py", "runner": "blender_script", "digest": ("ANIMCYCLE",), "entry": None,
+    T["anim_cycle_test"] = {"file": "anim_cycle_test.py", "runner": "blender_script", "digest": ("ANIMCYCLE", "RESTPUSH"), "entry": None,
         "purpose": "合成髋屈循环下的裙穿透（连续摆动里是擦过还是滞留），静态扫描答不了的那部分。"}
     # bpy_piece：2026-12-11 由 `_bpy_piece.py` 改名（原名被判「临时脚本」，实为 piece_texture 的
     # Blender 侧内核）。三子命令 probe/pack/render 都在 Blender 里跑 —— blender_script / entry None。

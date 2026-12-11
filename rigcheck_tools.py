@@ -532,12 +532,12 @@ TOOLS = {
         "purpose": "读 clip JSON 出角度分布（阈值帧占比）：C12 的「拐点」要变成「多少帧会撞」，缺 clips 时自检退出码 4",
     },
     "anim_cycle_test": {
-        "file": "anim_cycle_test.py", "runner": "blender", "digest": ("ANIMCYCLE", "循环", "滞留"),
+        "file": "anim_cycle_test.py", "runner": "blender", "digest": ("ANIMCYCLE", "循环", "滞留", "RESTPUSH"),
         "entry": "main",
         "purpose": "合成髋屈循环（余弦抬/放）逐帧量裙穿透：给静态给不出的滞留长度与物理加重量",
     },
     "pmx_skirt_probe": {
-        "file": "pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体"),
+        "file": "pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体", "PARSE_FAIL"),
         # 可直跑（main(argv) + __main__），没有 run.py 子命令 ⇒ raw；原写 "main" 是非法值
         # （2026-12-11 被 test_subcommands 报出，与 anim_freq 同一个错法）。
         "entry": "raw",
