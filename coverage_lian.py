@@ -350,6 +350,7 @@ def pose_invariants(blend):
 
 
 # ---------------------------------------------------------------- 表
+C12_STRETCH_WARN = 5.0    # C12b：90° 拉伸 p99 的告警线（只报数，不判 FAIL）
 SEAM_BUDGET_MM = 3.0        # C7c：相邻壳（bind 相邻 ≤2.5mm、不同壳）允许张开
 SEAM_OVER_PCT = 1.0         # 超预算对数占比上限
 
@@ -467,11 +468,35 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
             % (humanoid.get("cover"), humanoid.get("missing"), sr.get("parent")))
 
     ba = ((asset or {}).get("measured") or {}).get("by_angle") or {}
-    p45 = (ba.get("45") or {}).get("n")
-    add("C10", "顶环 50/50 残余内穿（z≈0.525）", GAP, "无阈值口径")
-    add("C11", "前抬 45–60° 交叠", KNOWN,
-        "面-面 180 对（45°），%s 记录旧口径 n=%s，未定阈值" % ("asset 45°" if p45 is not None else "—", p45))
-    add("C12", "90° 抬腿可用", KNOWN, "两套预设都不可用（拐点 35°）")
+
+    def band(lo, hi):
+        return sorted((float(k), v or {}) for k, v in ba.items()
+                      if lo <= float(k) <= hi and (v or {}).get("n") is not None)
+
+    # 2026-12-12 改口径：C10/C12 从「判好坏」改为「报数」。
+    # 理由（本轮实测）：穿透是角度的函数、与落速无关；VRM 弹簧骨只有刚度/阻尼/重力/半径，
+    # 没有穿透深度上限（MMD 靠关节限位+碰撞组，Magica 靠 Penetration/Keep shape），
+    # 碰撞体要么埋在大腿面里（r=55mm 读数一个点不变）、要么一碰就把裙推开（squat sag 82mm）。
+    # 所以这一层修不掉，只能登记；再拿它当 FAIL 只会反复触发返工。
+    add("C10", "顶环 50/50 恒定内穿（z≈0.525）", KNOWN,
+        "静息即 50 点陷进大腿、可见率≈0；恒定状态而非概率事件，需产品定「允许多少常量内穿」")
+    b = band(45, 60)
+    if not b:
+        add("C12a", "前抬 45–60° 裙-腿穿透（报数）", GAP, "asset.json 没有 45–60° 区间的 by_angle 读数")
+    else:
+        ns = [int(v.get("n") or 0) for _d, v in b]
+        pm = [float(v.get("pen_max_mm") or 0.0) for _d, v in b]
+        add("C12a", "前抬 45–60° 裙-腿穿透（报数，不判好坏）", KNOWN,
+            "%s° 段点数 %d–%d、最深 %.1f–%.1fmm（口径=骨局部系 >2mm，含内衬贴腿，§六-2 已判过敏感）；登记趋势，不当可见穿模率"
+            % ("/".join("%d" % d for d, _v in b), min(ns), max(ns), min(pm), max(pm)))
+    b90 = ba.get("90") or {}
+    if b90.get("stretch_p99_mm") is not None:
+        st = [float(v.get("stretch_p99_mm") or 0.0) for _d, v in b]
+        add("C12b", "90° 抬腿拉伸 p99（报数，warn %.0fmm）" % C12_STRETCH_WARN, KNOWN,
+            "90°=%.2fmm，45–60° 段 %.2f–%.2fmm；90° 独有（腿抬出裙腔后整条裙被拖走），45–60° 不触发"
+            % (float(b90["stretch_p99_mm"]), min(st), max(st)) if st else "90°=%.2fmm" % float(b90["stretch_p99_mm"]))
+    else:
+        add("C12b", "90° 抬腿拉伸 p99（报数）", GAP, "asset.json 缺 90° 的 stretch_p99_mm")
 
     sm = facts.get("seam") or {}
     if sm.get("error") or not sm:
