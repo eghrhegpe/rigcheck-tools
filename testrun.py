@@ -77,6 +77,12 @@ DEFAULT_HEAVY = (
     "test_obj_three_uv.py", "test_ledger_metrics.py", "test_ledger_reach.py",
     "test_toollint_scripts_increment.py", "test_cli_json.py", "test_s3gate_glb.py",
 )
+
+# 断言「墙钟耗时」的测试：它们验的是单次调用 <3s、2048 耗时 ≥ 2×512 这类时间关系。
+# 并行抢核时同一段代码会慢 2~4 倍，这类断言在 --jobs>1 下必然红，而且红得没有信息量
+# （不是被测逻辑变了，是机器被别的进程占着）。所以并行档直接不跑，并打印原因。
+# 这是「性能断言与并行不兼容」的分类，不是「它红了所以躲开它」。
+WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
 sys.path.insert(0, str(ROOT))
 
 
@@ -567,6 +573,10 @@ def main():
         heavy = set(base.get("heavy") or DEFAULT_HEAVY)
         heavy_skipped = [p for p in paths if p.name in heavy]
         paths = [p for p in paths if p.name not in heavy]
+    wallclock_skipped = []
+    if a.jobs > 1:
+        wallclock_skipped = [p for p in paths if p.name in WALLCLOCK_TESTS]
+        paths = [p for p in paths if p.name not in WALLCLOCK_TESTS]
     report, tally = [], {}
 
     def _one(p):
@@ -617,6 +627,9 @@ def main():
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")
     if heavy_skipped:
         print(f"HEAVY 未跑：{len(heavy_skipped)} 个（--quick；默认层与 CI 照跑，占全量约 66% 耗时）")
+    if wallclock_skipped:
+        print(f"WALLCLOCK 未跑：{len(wallclock_skipped)} 个（{', '.join(p.name for p in wallclock_skipped)}；"
+              "断言墙钟耗时，--jobs>1 抢核必然红，串行照跑）")
     slowest = sorted((r for r in report if r.get("_secs")), key=lambda r: -r["_secs"])[:5]
     if slowest and (a.jobs > 1 or a.budget):
         print("最慢 5 个：" + "  ".join(f"{r['file']} {r['_secs']}s" for r in slowest))
