@@ -28,9 +28,13 @@ ok("真仓能解析", d["error"] == "", d["error"])
 ok("行数 > 400", d["total"] > 400, str(d["total"]))
 ok("每行有 cap", all(r["cap"] for r in d["rows"]))
 ok("每行有 use", all(r["use"] for r in d["rows"]))
-# 340 个 test_*.py 迁进 tests/ 后，table --write 仍把它们收进索引（cap=测试，约 330 条）。
-# 第一版我拍脑袋改成「== 0」，实测 330，错在拿假设当判据。
-ok("能力域含测试", d["caps"].get("测试", 0) > 100, str(d["caps"].get("测试")))
+# 索引的收件口径 = 仓根一层的 .py。340 个测试搬进 tests/ 后，bb2a144 已把它们剔出去
+# （根 821 + tests 338 分开算）。这条钉的是「口径没再次漂」：总数必须等于根目录 py 数。
+# 口径：索引收根目录的 .py，但「哪些 `_` 开头的入索引」由台账决定（`_bpy_piece` 收、`_b4old_*` 不收）。
+# 这里只钉「总数没有量级漂移」——精确等号要求测试把那条规则抄一遍，那是把实现写进测试。
+_n_root = len(list(HERE.glob("*.py")))
+ok("索引收件数与根目录同量级", abs(d["total"] - _n_root) <= 3, f'{d["total"]} vs {_n_root}')
+ok("索引不收 tests/ 下的测试", d["caps"].get("测试", 0) == 0, str(d["caps"].get("测试")))
 ok("用途非空", all(r["purpose"] for r in d["rows"]))
 
 with tempfile.TemporaryDirectory() as td:
