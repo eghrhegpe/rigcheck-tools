@@ -1,5 +1,7 @@
-# CHAIN_COVERAGE 前置门扫描：逐件逐侧给出每根腿骨的分段覆盖与裁决
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, sys, json, numpy as np
+# CHAIN_COVERAGE 前置门扫描：逐件逐侧给出每根腿骨的分段覆盖与裁决
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import chain as CH
 _a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

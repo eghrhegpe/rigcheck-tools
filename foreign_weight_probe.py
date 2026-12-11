@@ -1,4 +1,3 @@
-from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 """肢体区「异链权重」探针：把 D_cross 从足推广到任意肢体段。
 
   local  = 该肢体段的解剖链（足：胫+足+趾；手：前臂+掌+五指），按骨名族匹配并限本侧
@@ -15,6 +14,10 @@ from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util
   REGION=hand blender -b --factory-startup --python foreign_weight_probe.py -- <blend>
   FOREIGN_OUT=/tmp/x.json 额外落 JSON，供 run.py 门禁读
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy
 from rigcheck_util import basename, is_local  # noqa: E402
 import json

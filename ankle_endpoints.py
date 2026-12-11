@@ -1,8 +1,10 @@
+# -*- coding: utf-8 -*-
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-# -*- coding: utf-8 -*-
 """ankle_endpoints.py — 打出踝带内最差边两端的精确坐标与权重（判断「脚背错绑」还是「真过渡缺」）"""
 import bpy, sys, json
 import numpy as np

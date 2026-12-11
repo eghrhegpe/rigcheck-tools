@@ -416,6 +416,10 @@ TOOLS = {
         "entry": None,
         "purpose": "撕裂预判：探针骨逐边拉伸 + 权重跳变 + 近重合缝，动画前给 TEAR_RISK/CLEAN",
     },
+    "skirt_schematic": {
+        "file": "skirt_schematic.py", "runner": "blender+python", "digest": ("裙", "示意", "SKIRT_SCHEMA"),
+        "purpose": "裙骨三视图（正视/侧视/俯视）：环向几条链、每条几节、各节点半径，并叠裙件顶点投影，判骨在不在裙面里（ADR 二十.189）",
+    },
     "skirt_rig": {
         "file": "skirt_rig.py", "runner": "blender_file", "digest": ("SKIRT chains", "bones="),
         "entry": None,

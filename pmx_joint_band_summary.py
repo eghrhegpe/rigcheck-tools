@@ -1,4 +1,3 @@
-from rigcheck_util import pct  # noqa: E402
 """pmx_joint_band_summary — 关节交接带：PMX 带 vs 自家件 同位对照（docs/1085 §九）
 
 读 ours_attr/joint_band/{pmx,ours}_joint_band.json，逐关节输出 handoff_pct / hard_pct /
@@ -6,6 +5,10 @@ grad_pct 的 PMX 带分位与自家件值。判读：PMX 往返 GLB 的 LBS 层�
 （肘/膝/髋交接带≈0，软度在 SDEF/付与/物理层，docs/001），自家件则是 4 骨软摊——
 这条通道量的是「两边 LBS 层各把软度放在哪」，不是「谁过渡带更好」。
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import pct  # noqa: E402
 import json
 import statistics
 import sys

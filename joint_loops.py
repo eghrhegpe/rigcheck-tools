@@ -1,4 +1,3 @@
-from riglib import in_blender  # noqa: E402
 # AI生成
 """joint_loops.py — 关节带布线体检（把 `docs/002` §三「肩肘膝内侧 ≥3 圈循环边」变成能跑的数）
 
@@ -29,6 +28,10 @@ from riglib import in_blender  # noqa: E402
   python _rigcheck/joint_loops.py x.obj --json out.json # 读数落 reports/
   python _rigcheck/joint_loops.py x.obj --assume-apose
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from riglib import in_blender  # noqa: E402
 import argparse
 import json
 import os

@@ -1,8 +1,10 @@
+# -*- coding: utf-8 -*-
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-# -*- coding: utf-8 -*-
 """ik_edge_field.py — IK 抬脚 40mm 后，全网格边长变化的边级定位（不预设区域）
 
 ik_worst_edges 只看 shin/foot 权重带内部（band），带内近乎刚体（最差 0.06mm），

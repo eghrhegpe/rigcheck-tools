@@ -1,4 +1,3 @@
-from core.sample import bilinear as _bil  # noqa: E402
 """把旧 UV 的贴图重烘焙到 xatlas 新 UV，量重采样损耗并出 1:1 对照图。
 
 用途：重打包（repack_scale_probe）换 UV 之后，贴图必须重采样一次。这个工具回答两件事：
@@ -8,6 +7,10 @@ from core.sample import bilinear as _bil  # noqa: E402
 结论口径：重烘焙忠实度看 p50（内容主体）；p95 以上差异集中在旧图集的超薄碎岛与缝上，
 那里原始采样不足 1 texel，搬不动——不是新流程的错。
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.sample import bilinear as _bil  # noqa: E402
 import argparse
 import os
 import sys

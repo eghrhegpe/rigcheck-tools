@@ -1,4 +1,3 @@
-from core.sample import bilinear as _bil  # noqa: E402
 """内容能量账：每件资产在 1cm 尺度上到底有多少颜色变化（跟分辨率无关）。
 
 读法：
@@ -9,6 +8,10 @@ from core.sample import bilinear as _bil  # noqa: E402
 用途：决定"该加像素还是该重画"。密度判据（viewing_conditions）回答"够不够清晰"，
 这张表回答"有没有东西可看"——两者不能互相替代。
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.sample import bilinear as _bil  # noqa: E402
 import argparse
 import glob
 import os

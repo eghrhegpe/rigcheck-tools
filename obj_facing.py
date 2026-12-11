@@ -1,4 +1,3 @@
-from riglib import in_blender  # noqa: E402
 # AI生成
 """obj_facing.py — 无骨架白模 OBJ 的几何朝向判据（补 facing.py 覆盖不到的进门侧）
 
@@ -33,6 +32,10 @@ from riglib import in_blender  # noqa: E402
   python _rigcheck/obj_facing.py x.obj --keep-all      # 不裁碎壳（整云口径）
   blender -b --factory-startup --python _rigcheck/obj_facing.py -- x.obj --json --in-blender
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from riglib import in_blender  # noqa: E402
 import json
 import os
 import subprocess

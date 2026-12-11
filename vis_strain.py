@@ -1,3 +1,5 @@
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, sys, json, numpy as np
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector

@@ -1,4 +1,3 @@
-from riglib import in_blender  # noqa: E402
 # AI生成
 """facing.py — 判定角色的「正面轴」（面朝哪边）与 rig 约定是否 canonical
 
@@ -43,6 +42,10 @@ from riglib import in_blender  # noqa: E402
 
 退出码：0=判得出；1=判不出（无骨架）。
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from riglib import in_blender  # noqa: E402
 import json
 import os
 import subprocess

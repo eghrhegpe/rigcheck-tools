@@ -1,4 +1,3 @@
-from core.eval import vert_array32 as _co  # noqa: E402
 # -*- coding: utf-8 -*-
 """bind_audit.py — 一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）
 
@@ -23,6 +22,10 @@ from core.eval import vert_array32 as _co  # noqa: E402
 判词：`OK` 或 `XTALK / STRETCH / WEIGHT_SUM / HAIR_SLIP`（可并列）；`NEAR_CLASS / WEIGHT_LEAK` 只是提醒。
 """
 import math
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.eval import vert_array32 as _co  # noqa: E402
 import os
 import sys
 

@@ -1,8 +1,10 @@
+# -*- coding: utf-8 -*-
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-# -*- coding: utf-8 -*-
 """ik_cross_audit.py — 抬脚时「跨侧边」全量审计：左右骨各占一端的边有多少、落在哪
 
 ik_edge_field 的 top N 显示榜首全是 DEF-thigh.L|DEF-thigh.R、DEF-thigh.L|DEF-pelvis.L，

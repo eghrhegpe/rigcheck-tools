@@ -1,4 +1,3 @@
-from rigcheck_util import pct  # noqa: E402
 """pmx_band_summary — 把 pmx_baseline_band/ 的 manifest 聚成「商用基线带」表
 
 读 _rigcheck/reports/pmx_baseline_band/manifest.json + 每件 *.probe.json 的 worst 明细，
@@ -8,6 +7,10 @@ from rigcheck_util import pct  # noqa: E402
   python _rigcheck/pmx_band_summary.py [--write]
   # --write 把汇总落 reports/pmx_baseline_band/band_summary.json
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import pct  # noqa: E402
 import json
 import statistics
 import sys

@@ -1,4 +1,3 @@
-from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 """跨侧贡献探针：直接量化「对侧权重把顶点挪动了多少」，不依赖「单骨刚性」前提。
 
 对每个足区顶点 v：
@@ -10,6 +9,10 @@ from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util
 输出（每侧）：p99(D_cross)/chain、>0 顶点数、对侧权重质量、p99(D_single)/chain 作对照。
 用法： blender -b --factory-startup --python cross_contrib_probe.py -- <blend>
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")

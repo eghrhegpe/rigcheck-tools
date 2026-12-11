@@ -1,5 +1,7 @@
-# 骨链覆盖与段间过渡扫描：找出最容易"铁板一块"的件
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, sys, json, numpy as np
+# 骨链覆盖与段间过渡扫描：找出最容易"铁板一块"的件
 ORDER = ["thigh", "shin", "foot", "toe"]
 
 def body():

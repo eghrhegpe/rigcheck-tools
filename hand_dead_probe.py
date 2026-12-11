@@ -1,4 +1,3 @@
-from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 """手区「响应归因」探针：手骨不动时，手区顶点到底跟谁走。
 
 给「手骨族权重中位 0.15 / 0.00」这类假死件一个不依赖权重读数的判据：
@@ -10,6 +9,10 @@ from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util
 用法： SIDE=L REGION=hand blender -b --factory-startup --python hand_dead_probe.py -- <blend>
 环境： DISP（默认 60，mm）、PAD（默认 0.25）
 """
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import os
 import sys
 import bpy
