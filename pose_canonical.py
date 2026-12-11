@@ -220,6 +220,9 @@ def main(argv):
     ap.add_argument("--settle", type=int, default=48)
     ap.add_argument("--sag-warn", type=float, default=8.0)
     ap.add_argument("--sag-fail", type=float, default=12.0)
+    ap.add_argument("--golden", default="", help="与基准读数文件对账（漂移即 FAIL）")
+    ap.add_argument("--write-golden", default="", help="把本次读数写成分组基准")
+    ap.add_argument("--tol", type=float, default=0.08, help="方向读数相对容差")
     a = ap.parse_args(argv)
 
     spec = json.load(open(a.spec, encoding="utf-8"))
@@ -250,6 +253,7 @@ def main(argv):
     scen.render.fps = 24
     frame_cursor = 0
 
+    golden = json.load(open(a.golden, encoding="utf-8")) if a.golden else None
     rows, bad = [], 0
     for p in poses:
         CP.reset_pose(arm)
@@ -295,9 +299,26 @@ def main(argv):
             sag["verdict"] = worst
             if worst == "FAIL":
                 bad += 1
+        drift = []
+        if golden and p["name"] in golden.get("poses", {}):
+            g = golden["poses"][p["name"]]
+            for nm, got in ((c0["check"], c0.get("mm")) for c0 in checks if c0.get("mm") is not None):
+                want = g.get(nm)
+                if want is None or got is None:
+                    continue
+                if abs(got - want) > abs(want) * a.tol + 1.0:
+                    drift.append("%s %s: %.1f vs 基准 %.1f" % (p["name"], nm, got, want))
+            for grp, sv in (sag or {}).items():
+                if isinstance(sv, dict) and sv.get("max_mm") is not None and grp in g:
+                    want = g[grp]
+                    if abs(sv["max_mm"] - want) > abs(want) * 0.20 + 1.0:
+                        drift.append("%s %s垂落: %.2f vs 基准 %.2f" % (p["name"], grp, sv["max_mm"], want))
+            if drift:
+                bad += 1
         h = PH.pose_hash(arm.name)["pose_hash"] if p.get("ops") else None
         row = {"name": p["name"], "tag": p.get("tag", ""), "pose_hash": h,
-               "ok": all(c["ok"] for c in checks) and (sag is None or sag["verdict"] != "FAIL"),
+               "ok": all(c["ok"] for c in checks) and (sag is None or sag["verdict"] != "FAIL") and not drift,
+               "drift": drift,
                "checks": checks, "sag": sag,
                "bones_used": {op["role"]: bones[op["role"]] for op in p.get("ops", [])}}
         rows.append(row)
@@ -306,6 +327,8 @@ def main(argv):
             parts = ["%s max=%.1f/%.1f %s" % (g, sag[g].get("max_mm", -1), sag[g].get("warn", -1), sag[g]["verdict"])
                      for g in SOFT_GROUPS if g in sag]
             extra = " | 静止垂落 " + " ".join(parts)
+        if drift:
+            extra += " | 漂移 " + "; ".join(drift)
         print("POSE_CANONICAL %-16s %-6s %s%s" % (p["name"], "PASS" if row["ok"] else "FAIL",
                                                  " ".join("%s=%smm" % (c["check"], c.get("mm")) for c in checks), extra))
         if a.shots and a.out:
@@ -319,6 +342,20 @@ def main(argv):
     if a.out:
         with open(os.path.join(a.out, "pose_canonical.json"), "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
+    if a.write_golden:
+        out = {"asset": os.path.basename(bpy.data.filepath), "facing": fi["facing"], "poses": {}}
+        for r in rows:
+            g = {}
+            for c in r["checks"]:
+                if c.get("mm") is not None:
+                    g[c["check"]] = c["mm"]
+            for grp, sv in (r.get("sag") or {}).items():
+                if isinstance(sv, dict) and sv.get("max_mm") is not None:
+                    g[grp] = sv["max_mm"]
+            out["poses"][r["name"]] = g
+        with open(a.write_golden, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+        print("POSE_CANONICAL GOLDEN_WRITTEN %s" % a.write_golden)
     print("POSE_CANONICAL SUMMARY poses=%d fail=%d facing=%s" % (len(rows), bad, fi["facing"]))
     return 1 if bad else 0
 

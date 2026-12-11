@@ -1,0 +1,21 @@
+{
+ "asset": "LIN_rigged_spring.blend",
+ "facing": "+X",
+ "poses": {
+  "hipflex.L.30": {
+   "knee_forward": 148.2,
+   "skirt": 7.68,
+   "hair": 32.85
+  },
+  "hipflex.L.45": {
+   "knee_forward": 203.7,
+   "skirt": 7.68,
+   "hair": 32.85
+  },
+  "kneeflex.L.90": {
+   "ankle_backward": -269.0,
+   "skirt": 7.68,
+   "hair": 32.85
+  }
+ }
+}

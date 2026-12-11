@@ -449,6 +449,16 @@ TOOLS = {
         "digest": ("动作库", "POSE_CANONICAL", "canonical"),
         "purpose": "通用动作库：按解剖语义（髋屈/髋外展/屈膝）摆姿，轴由 facing 正面向量生成，摆完断言方向不变量（膝朝前/踝朝后）并记 pose_hash；不成立即 refuse（ADR 二十.214）",
     },
+    "test_pose_negative": {
+        "file": "test_pose_negative.py", "runner": "py", "digest": ("动作库", "负向用例"),
+        "entry": "main",
+        "purpose": "判据必须会红：轴错(绕世界X)/碰撞体过粗(头球0.12)/基准漂移(×1.5) 三个已知坏件，检查必须 FAIL",
+    },
+    "pose_golden": {
+        "file": "fixtures/pose/golden_lian.json", "runner": "data", "digest": ("动作库", "基准"),
+        "entry": "-",
+        "purpose": "莲的方向读数基准（髋屈30/45、屈膝90 + 裙发静止垂落）；读数漂移超容差即 FAIL，替代口头记忆",
+    },
     "test_pose_canonical": {
         "file": "test_pose_canonical.py", "runner": "py", "digest": ("动作库", "回归"),
         "entry": "main",
@@ -838,6 +848,25 @@ TOOLS["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None,
 TOOLS["pose_transfer"] = {"file": "pose_transfer.py", "runner": "blender_script",
     "digest": None, "entry": "raw",
     "purpose": "姿态传递：dump 参照解算后的骨姿态增量 -> apply 到 DEF 骨，解决「转某根骨量不到形变」（IK/约束/平行链驱动）"}
+_B_PROBES = {
+    "probe_b30_shell_side": "单壳件几何侧判据：拆件/不拆同读数，缝带 5mm vs 20mm 双条 + 敏感性曲线（批30）",
+    "probe_b31_bone_side": "骨级左右核对：镜像骨对定轴后逐件数冲突，近轴骨与 IK 控骨单列（批31）",
+    "probe_b33_seam_band": "比例缝带扫参：eps=k×半胯宽 + 近轴骨降级，--attr 逐点归因到骨对（批33）",
+    "probe_b35_ownership": "顶点归属契约普查：OK/BLEED/SIDE/UNDECIDED 四判词全库 22 件台账（批35）",
+    "probe_b36_bleed_attr": "BLEED 落点归因：按网格×主导骨×最近骨聚族，看残差长在哪个部位（批36）",
+    "probe_b37_restpose": "rest pose 体检：臂下垂角、手骨→腿骨距、手皮-腿皮最小间隙与 30mm 内接触比例（批37）",
+    "probe_b38_maskfix": "事后掩码清洗 A/B：硬掩码/羽化扫参，量 BLEED 与邻边伸长（否定结果，批38）",
+    "probe_b39_pose_sep": "外展扫角探针：证明串权件上「手感/腿皮」两把尺互相打架、不可测（批39）",
+}
+for _k, _v in _B_PROBES.items():
+    TOOLS[_k] = {"file": _k + ".py", "runner": "blender_script", "digest": None, "entry": "raw",
+                 "purpose": _v}
+TOOLS["prebind_check"] = {"file": "prebind_check.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "绑前闸门：臂下垂角 + 手骨→腿骨距 → OK/WARN/FAIL（只读骨架，不看权重/网格；串权件上量网皮会被污染）"}
+TOOLS["prebind_selftest"] = {"file": "prebind_selftest.py", "runner": "blender_script",
+    "digest": None, "entry": "raw",
+    "purpose": "绑前闸门的闸：合成骨架造 T 姿 5°/A 姿 80°，钉住 prebind_guard 的 OK/FAIL（零资产，CI bpy-bind 跑）"}
 TOOLS["rig_snapshot"] = {"file": "rig_snapshot.py", "runner": "blender_script",
     "digest": None, "entry": "raw",
     "purpose": "骨架/权重快照与差分：按(骨名→权重)字典比、骨表只增不改，加骨前钉住非目标件逐位不变"}
