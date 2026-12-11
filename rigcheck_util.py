@@ -1640,3 +1640,28 @@ def pick_by_side(names, cands, sd, depth=3):
             if c + suf in names:
                 return c + suf
     return None
+
+
+def fixture_snapshot(p):
+    """`.work` 快照路径 → 入库夹具兜底（**唯一实现**，批32 从 5 个测试里收上来的）。
+
+    2026-12-11：`.work` 已随工作区清仓（归档在 `_archive/`，不入库）。快照入库到
+    `fixtures/snapshots/`（6 个 json，100KB）。顺序：先 `.work`，再夹具——
+    有真件时用真件，没有时用夹具，测试不再因为「本机没清仓/已清仓」而红或静默跳过。
+    """
+    import os
+    if os.path.exists(p):
+        return p
+    tail = p.split(os.sep + ".work" + os.sep, 1)[-1]
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "snapshots", tail)
+
+
+def rebind_snapshots(ns):
+    """把命名空间里所有指向 `.work` 的字符串常量换成夹具路径；返回换掉的个数。"""
+    import os
+    n = 0
+    for k, v in list(ns.items()):
+        if isinstance(v, str) and os.sep + ".work" + os.sep in v:
+            ns[k] = fixture_snapshot(v)
+            n += 1
+    return n

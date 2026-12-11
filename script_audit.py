@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import re
 import sys
 from collections import Counter, defaultdict
@@ -28,12 +29,35 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "archive", "rigcheck-dist"}
 
 
+def _git_ignored(paths):
+    """仓库自己 ignore 掉的文件不参与审计（`_b4old_*.py` 这类 A/B 旧体基线是现落盘的 scratch）。
+
+    批31 发现：`_b4old_script_snapshot.py` 明明在 `.gitignore` 里，审计照样把它和
+    `script_snapshot.py` 配成一组 DUP —— 台账数的是「仓库」，不是「工作区垃圾」。
+    """
+    if not paths:
+        return set()
+    try:
+        p = subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)),
+                            "check-ignore", "--stdin"],
+                           input="\n".join(paths), capture_output=True, text=True, timeout=60)
+        return {l.strip() for l in p.stdout.splitlines() if l.strip()}
+    except Exception:
+        return set()
+
+
 def walk(root):
+    out = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
         for f in filenames:
             if f.endswith(".py"):
-                yield os.path.join(dirpath, f)
+                out.append(os.path.join(dirpath, f))
+    ign = _git_ignored(out)
+    for p in out:
+        if p in ign:
+            continue
+        yield p
 
 
 def norm_body(node):

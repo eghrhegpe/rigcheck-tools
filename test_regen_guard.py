@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from regen_guard import diff, gate, plan, snapshot
-from rigcheck_util import ensure_utf8_stdio
+from rigcheck_util import ensure_utf8_stdio, fixture_snapshot, rebind_snapshots
 
 SNAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".work",
                     "tripo_image_mode_2026-12-09", "knee_rebind", "knee_warp.json")
@@ -25,21 +25,8 @@ def snap(ik_fk=1.0, infl=0.0, nla=("idle",), bones=("ORG-shin.L", "DEF-shin.L"),
                     {"Matsuri_Body": "Matsuri_Rig"})
 
 
-def _fixture(p):
-    """2026-12-11：`.work` 已随工作区清仓（归档在 _archive/，不入库）。
-
-    快照入库到 `fixtures/snapshots/`（6 个 json，100KB）。顺序：先 .work，再夹具——
-    有真件时用真件，没有时用夹具，测试不再因为「本机没清仓/已清仓」而红或静默跳过。
-    """
-    if os.path.exists(p):
-        return p
-    tail = p.split(os.sep + ".work" + os.sep, 1)[-1]
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "snapshots", tail)
-
-
-for _k, _v in list(globals().items()):     # .work 里所有快照常量统一走夹具兜底
-    if isinstance(_v, str) and os.sep + ".work" + os.sep in _v:
-        globals()[_k] = _fixture(_v)
+_fixture = fixture_snapshot     # 唯一实现在 rigcheck_util（批32）
+rebind_snapshots(globals())
 
 
 def main():
