@@ -37,7 +37,7 @@ def _spec(act):
     if act.nargs is not None:
         d["nargs"] = act.nargs if isinstance(act.nargs, (str, int)) else "?"
     if getattr(act, "const", None) is not None:
-        d["const"] = act.const
+        d["const"] = _portable(act.const)
     if getattr(act, "choices", None):
         d["choices"] = [str(c) for c in act.choices]
     if act.type is not None:
@@ -45,8 +45,21 @@ def _spec(act):
     if getattr(act, "required", False):
         d["required"] = True
     if act.default not in (None, False) and act.default != []:
-        d["default"] = act.default
+        d["default"] = _portable(act.default)
     return d
+
+
+def _portable(v):
+    """把「本仓绝对路径」压成 `<root>/…`。
+
+    12-12 CI 实测：基线里是 `/home/user/dev/AI-3d-model-library/rigcheck-assets`，
+    runner 的 clone 在 `/home/runner/work/...`，于是「参数表与基线逐条一致」必红——
+    红的是机器路径，不是参数。比较口径改成与 checkout 位置无关。
+    """
+    root = HERE.parent                      # 主仓根（本文件在 _rigcheck/tests 下）
+    if isinstance(v, str) and str(root) in v:
+        return v.replace(str(root), "<root>")
+    return v
 
 
 def snapshot():

@@ -41,6 +41,11 @@ def main():
     ok("报告根不套两层 _rigcheck", reps == root / "reports", str(reps))
     ok("报告根真的存在", reps.is_dir(), str(reps))
     reports = sorted((reps / "legacy").glob("r21f2_*_glb_anim.json"))
+    if not reports:
+        # legacy 读数与 GLB 都是「料不进库」（docs/219）：CI / 别人 clone 里一件都没有。
+        # 这时下面每条都会红，但那红的是「这机器没料」。自报跳过，让 testrun 记 ENV。
+        print("跳过（不算通过）：本机没有 reports/legacy/r21f2_*_glb_anim.json（料不进库）")
+        return 0
     ok("8 件 GLB 读数在盘", len(reports) == 8, f"实际 {len(reports)} 个")
 
     # 逐件确认 load_pair 能读到 glb（不是零覆盖）
@@ -56,6 +61,11 @@ def main():
                 got.append(f"!{asset}")
     finally:
         os.chdir(cwd)
+    if not got or all(x.startswith("!") for x in got):
+        # 读数 json 在、GLB 本体全不在（二进制不进任何 git）：这条不是在测守卫，
+        # 是在测「这台机器有没有料」。自报跳过。
+        print("跳过（不算通过）：8 件的 GLB 本体都不在盘（二进制不进库）")
+        return 0
     ok("8 件都读到 GLB 动作", len(got) == 8 and not any(x.startswith("!") for x in got),
        f"读到 {len(got)} 件")
 

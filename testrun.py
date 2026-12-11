@@ -218,14 +218,26 @@ def _env_missing(blob):
     或要 rigcheck-dist 里 131MB 的 GLB。判 ENV 而不是 FAIL：它们在任何没有那批件的机器上
     都红，红的不是这次改动；但也不许静默成 PASS——tally 单独一档、带缺失路径。
     """
+    # 先认「料不进库」的仓位名：判词里带这条路径就说明缺的是环境，
+    # 不管它以什么句式出现（FileNotFoundError / ValueError / 自造消息都行）。
+    for mark in ("reports/fixtures/", "rigcheck-assets/", "rigcheck-dist/", "/.work/",
+                 "vendor/three", "/asset.json"):
+        if blob and mark in blob:
+            return f"缺料：{mark}…（料不进库，docs/219）"
     for m in _ENV_PATH_RE.finditer(blob or ""):
         p = m.group(1)
-        if "/.work/" in p or "rigcheck-dist/" in p:
+        # 「料不进库」的四个仓位（docs/219）：这些路径在任何只 clone 三仓的机器上都不存在，
+        # 缺它们是环境，不是判据坏了。12-12 CI 首次全跑：glb_cloud / piece_snapshot /
+        # viewer_thumb / nested_rigcheck_guard / gate_cache 全栽在这里。
+        if any(k in p for k in ("/.work/", "rigcheck-dist/", "rigcheck-assets/",
+                                "reports/fixtures/", "vendor/three")):
             return p
     if "零覆盖" in (blob or "") and "GLB" in blob:      # 一件 GLB 侧报告都没读到（本机没有 dist 产物）
         return "缺 GLB 侧报告（rigcheck-dist 产物）"
     if "跳过（不算通过）" in (blob or ""):              # 仓里 fail-closed 的自报口径：宁可不绿
         return "自报跳过（本机缺输入，拒绝算通过）"
+    if "缺 fixture，测试前提不成立" in (blob or ""):
+        return "测试自报缺 fixture（前提不成立，不算红）"
     if "No module named 'bpy'" in (blob or "") or "缺 bpy" in (blob or ""):
         return "缺 bpy（Blender 侧运行时；CI 的 bpy-bind job 装）"
     # 要**真 blender 可执行文件**的测试（不是 bpy 模块）：它们调 blender_path.find() 起子进程，
@@ -251,6 +263,12 @@ def _run_main(path, report, n, timeout=60):
         report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0})
         return "SKIP"
     if cp.returncode == 0:
+        # 自报「跳过（不算通过）」还 exit 0 的（仓里 fail-closed 口径），
+        # 旧代码先判 rc==0 就记 PASS —— 等于把「这机器没料」洗成绿。
+        if "跳过（不算通过）" in blob:
+            report.append({"file": path.name, "status": "ENV", "n": n, "mode": "main",
+                           "why": "自报跳过（本机缺输入，拒绝算通过）"})
+            return "ENV"
         report.append({"file": path.name, "status": "PASS", "n": n, "mode": "main"})
         return "PASS"
     env = _env_missing(blob)
@@ -294,6 +312,14 @@ def run_file(path, report):
         if res.failures or res.errors:
             det = [(str(t), "".join(tb).strip().split("\n")[-1]) for t, tb in
                    res.failures + res.errors]
+            # 只有**全部**失败都归因于缺料才判 ENV。一条缺料 + 一条真红时判 ENV
+            # 会把真红藏掉（12-12 实测：test_regression 里一条提了 fixtures 路径，
+            # 整件 354 条判据差点被一起跳过）。
+            _whys = [_env_missing(d[1]) for d in det]
+            if det and all(_whys):
+                report.append({"file": path.name, "status": "ENV", "n": n,
+                               "why": "；".join(dict.fromkeys(_whys))[:200]})
+                return "ENV"
             if all("bpy" in d[1] or "bmesh" in d[1] or "mathutils" in d[1] for d in det):
                 if _BLENDER_MODE:
                     return _run_via_blender(path, report, timeout)
@@ -331,12 +357,29 @@ def run_file(path, report):
             with redirect_stdout(out), redirect_stderr(err):
                 f()
             ran += 1
+        except unittest.SkipTest as e:
+            # 测试自己说「这机器没有料」：记 skip，不是 FAIL。以前它落进下面的
+            # BaseException 分支，`SkipTest: 缺 fixtures/shots` 被当成红（12-12 实测）。
+            bad.append((n, f"skip: {e}"))
+            continue
         except BaseException as e:               # noqa: BLE001
             if _needs_bpy(e):
                 bad.append((n, "needs bpy"))
                 continue
+            # 缺料（大件不在盘）在这一档以前直接算 FAIL——unittest 套件和脚本模式都查过
+            # _env_missing，唯独这条最常用的函数循环没查（12-12 CI 实测：vrt/gate_cache 中招）。
+            if _env_missing(f"{type(e).__name__}: {e}"):
+                bad.append((n, f"skip: {_env_missing(f'{type(e).__name__}: {e}')}"))
+                continue
             bad.append((n, f"{type(e).__name__}: {e}"))
-    if bad and any(w != "needs bpy" and w != "needs fixture" for _, w in bad):
+    # 全是「这台机器没有」（缺 bpy / 缺料自报 skip）时判 ENV：绿是假的，红是误伤，
+    # 单独一档才看得见「这轮其实没跑」。
+    if bad and all(w.startswith("skip: ") for _, w in bad):
+        report.append({"file": path.name, "status": "ENV", "n": 0,
+                       "why": "；".join(w[6:] for _, w in bad)[:160]})
+        return "ENV"
+    if bad and any(w not in ("needs bpy", "needs fixture") and not w.startswith("skip: ")
+                   for _, w in bad):
         report.append({"file": path.name, "status": "FAIL", "n": ran, "detail": bad[:5]})
         return "FAIL"
     report.append({"file": path.name, "status": "PASS", "n": ran,
@@ -397,6 +440,10 @@ def _run_script(path, timeout):
             return _rep[0] if _rep else {"file": path.name, "status": st, "n": 0}
         return {"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0}
     if cp.returncode == 0:
+        if "跳过（不算通过）" in blob:     # 同上：rc=0 也先看这句，别洗成 PASS
+            return {"file": path.name, "status": "ENV", "n": 0,
+                    "why": "自报跳过（本机缺输入，拒绝算通过）",
+                    "last": tail[0][:120]}
         return {"file": path.name, "status": "PASS", "n": 0, "mode": "script", "last": tail[0][:120]}
     env = _env_missing(blob)
     if env:

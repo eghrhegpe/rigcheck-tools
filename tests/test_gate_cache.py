@@ -39,6 +39,9 @@ def _sig(repo: str) -> tuple[str, str]:
 def test_audit_has_no_gap():
     errs = gc.audit()
     assert not errs, "缓存键自查不过：\n  " + "\n  ".join(errs)
+    missing = gc.audit_missing()
+    if missing:
+        print(f"  SKIP 本机没 clone：{'、'.join(missing)}（这些仓的指纹不复用，方向保守）")
     for g, scope in gc.GATE_SCOPE.items():
         assert "_rigcheck" in scope, f"{g} 的指纹没算判据代码仓 _rigcheck"
 

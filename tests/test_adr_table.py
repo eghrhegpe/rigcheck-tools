@@ -100,8 +100,13 @@ class Derived(unittest.TestCase):
 class Guard(unittest.TestCase):
     def test_block_registered_with_a_source_glob(self):
         self.assertIn("adr-table", docgen.GENERATORS)
-        self.assertEqual(docgen.SOURCES.get("adr-table"), ("docs/decisions/ADR-*.md",),
-                         "没挂真源 glob = block_guard 形同虚设（docs/213 同族教训）")
+        # 12-12 起这张表的「影响」列要点名待拍板资产，真源里多了账本读数
+        # （_rigcheck/reports/status.json）。契约不是「恰好一个 glob」，而是
+        # 「ADR 目录必须挂上，且挂的每条都得是真源」——多挂一条不是放松。
+        srcs = docgen.SOURCES.get("adr-table") or ()
+        self.assertIn("docs/decisions/ADR-*.md", srcs,
+                      "没挂真源 glob = block_guard 形同虚设（docs/213 同族教训）")
+        self.assertTrue(all(isinstance(x, str) and x.strip() for x in srcs), srcs)
 
     def test_empty_decisions_dir_refuses_overwrite(self):
         td = _tree({"ADR-011-y.md": ADR_BARE})

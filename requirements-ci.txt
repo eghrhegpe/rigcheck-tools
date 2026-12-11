@@ -15,3 +15,4 @@ matplotlib>=3.8
 # 12-11 首次在 CI 跑 testrun 全域露头：test_obj_parser_shared 直接 import trimesh
 # （模块级，缺了是 ERROR 不是 FAIL）。纯 Python 包，装上比让它常红便宜。
 trimesh>=4
+scipy>=1.10        # b1probe_metrics/repack/atlas 的 KD 树与重采样（CI 12-12 首次全跑：3 件 ERROR）

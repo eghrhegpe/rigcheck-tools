@@ -552,7 +552,9 @@ TOOLS = {
     },
     "skirt_ray_pen": {
         "file": "skirt_ray_pen.py", "runner": "blender", "digest": ("RAYPEN", "面-面", "射线"),
-        "entry": "main",
+        # blender 探针由 `run.py raw` 通用通道起，没有专用子命令 ⇒ raw；写 "main" 是非法值
+        # （2026-12-12 test_subcommands 报出，pmx_skirt_probe 同一个错法）
+        "entry": "raw",
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
     "postbuild_gate": {

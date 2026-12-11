@@ -142,15 +142,34 @@ def tree_key(scope=None) -> str | None:
 
 
 def audit() -> list[str]:
-    """缓存键的自查：每种闸门的指纹都必须覆盖「判据代码自己」。返回问题清单。"""
+    """缓存键的自查：每种闸门的指纹都必须覆盖「判据代码自己」。返回问题清单。
+
+    两种「没有 .git」要分开（12-12 CI 实测）：
+      · 目录根本不在 —— 这台机器没 clone 那个仓（CI 只 clone 三仓）。不该红：
+        同时 cache_key() 对缺件直接返回 None ⇒ 不复用旧判词，失效方向是保守的。
+      · 目录在、却不是 git 仓 —— 真配错了（拷来的树、.git 被清），照红。
+    """
     errs = []
     for name, scope in GATE_SCOPE.items():
         if "_rigcheck" not in scope:
             errs.append(f"{name}: 指纹不含 _rigcheck —— 改判据代码后仍会复用旧判词")
         for repo in scope:
-            if not (ROOT / repo / ".git").exists():
-                errs.append(f"{name}: scope 里的 {repo} 不是 git 仓")
+            p = ROOT / repo
+            if not p.exists():
+                continue                    # 没 clone：见 docstring，不算缺陷
+            if not (p / ".git").exists():
+                errs.append(f"{name}: scope 里的 {repo} 存在但不是 git 仓")
     return errs
+
+
+def audit_missing() -> list[str]:
+    """scope 里本机没有 clone 的仓（只用于打提示，不判红）。"""
+    out = []
+    for _, scope in GATE_SCOPE.items():
+        for repo in scope:
+            if not (ROOT / repo).exists() and repo not in out:
+                out.append(repo)
+    return out
 
 
 def _path(name: str, key: str) -> Path:

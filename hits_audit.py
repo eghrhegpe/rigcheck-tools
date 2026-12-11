@@ -40,6 +40,11 @@ SPEC_ENGINE_SYMS = ("ENGINE", "shot_engine.py")
 LEGACY_SYM = "shot_turnaround"
 
 
+# 这些文件的工作就是**点名**读数路径（豁免名单 / 基线声明），不是把台账路径当 API 用。
+# 2026-12-12：reports_root_baseline.py 承载「绝对路径豁免」名单，被 A1 误报。
+_ALLOW_HIT_FILE = {"shot.py", "reports_root_baseline.py"}
+
+
 def _py_files(root: Path):
     for p in sorted(Path(root).glob("*.py")):
         if p.name == Path(__file__).name:      # 本文件里出现这些字符串是在描述它们
@@ -66,7 +71,7 @@ def audit(root=None, ledger=None):
     root = Path(root or HERE)
     fails, callers = [], []
     for p, text in _py_files(root):
-        if HIT_FILE in text and p.name != "shot.py":
+        if HIT_FILE in text and p.name not in _ALLOW_HIT_FILE:
             fails.append("A1 台账路径出现在非 shot.py：%s" % p.name)
         lines = text.splitlines()
         for i, line in enumerate(lines, 1):

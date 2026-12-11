@@ -1902,7 +1902,7 @@
   },
   {
    "action": "_StoreAction",
-   "default": "/home/user/dev/AI-3d-model-library/rigcheck-assets",
+   "default": "<root>/rigcheck-assets",
    "dest": "root",
    "flags": [
     "--root"
@@ -2625,7 +2625,7 @@
   },
   {
    "action": "_StoreAction",
-   "default": "/home/user/dev/AI-3d-model-library",
+   "default": "<root>",
    "dest": "path",
    "flags": [
     "--path"

@@ -106,6 +106,11 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
+    if not views:
+        # 空目录 / 只剩 facing.json 时旧代码直接 stats[views[0]] 崩成 IndexError，
+        # 判词是「list index out of range」——看不出是「一张图都没有」。
+        # 12-12 CI 实测：shots 没同步过来，红得像渲染 bug。
+        raise ValueError(f"没有可排版的视图：{shots} 里没有 PNG（facing.json 不算视图）")
     # 3 视图 3×1；5 视图（四正交 + q34）按 3+2 一页；其余 2×N。
     # max_rows=2 下若 5 张走 2 列会切出第二页（contact_sheet_p2），而交付只认 contact_sheet.png。
     cols = 3 if len(views) in (3, 5) else 2
