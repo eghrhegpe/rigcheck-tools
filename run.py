@@ -845,7 +845,8 @@ def cmd_rebuild_lian(a) -> int:
     import tempfile
     import time
 
-    blender = os.environ.get("BLENDER") or "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+    import blender_path
+    blender = blender_path.find()
     base = a.base
     if not os.path.exists(base):
         print("REBUILD REFUSED 找不到 base: %s" % base)

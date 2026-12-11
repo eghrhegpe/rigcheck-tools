@@ -31,7 +31,8 @@ def _git(path, *args):
 
 def status(path):
     """单仓状态 → dict。path 不存在或不是 git 仓时 state=NOT_A_REPO。"""
-    d = {"path": path, "state": "NOT_A_REPO", "hooks_path": "", "why": ""}
+    d = {"path": path, "name": os.path.basename(path.rstrip("/")) or path,
+         "state": "NOT_A_REPO", "hooks_path": "", "why": ""}
     if not os.path.isdir(path):
         d["why"] = "目录不存在"
         return d
@@ -86,6 +87,20 @@ def survey(root, names=None, do_fix=False):
         d["name"] = n or "(主仓)"
         out.append(d)
     return out
+
+
+def nudge(root, names=None):
+    """首次运行引导：只报 FAIL 态的仓（未配置/缺执行位）。全 OK 时**零输出**。
+
+    为什么不把 WARN 也报出来：`NONE`（dist/binding）是既定事实、`LOCAL_ONLY` 不是 --fix 能修的，
+    每次命令都念一遍就变成噪声，念久了大家就学会无视它——那比不提示更坏。
+    """
+    bad = []
+    for n in (names or REPO_NAMES):
+        d = status(os.path.join(root, n) if n else root)
+        if d["state"] in FAIL_STATES:
+            bad.append(n or "(主仓)")
+    return bad
 
 
 def report(rows, stream=None):

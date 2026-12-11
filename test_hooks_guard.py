@@ -56,6 +56,21 @@ class T(unittest.TestCase):
         self.assertEqual(h.status(os.path.join(self.root, "nope"))["state"], "NOT_A_REPO")
         self.assertEqual(h.status(os.path.join(self.root, "plain"))["state"], "NOT_A_REPO")
 
+    def test_nudge_silent_when_all_ok(self):
+        mkrepo(os.path.join(self.root, "ok1"), versioned=True)
+        subprocess.run(["git", "-C", os.path.join(self.root, "ok1"),
+                        "config", "core.hooksPath", ".githooks"], check=True)
+        self.assertEqual(h.nudge(self.root), [])
+
+    def test_nudge_names_unconfigured_repo(self):
+        mkrepo(os.path.join(self.root, "r2"), versioned=True)
+        self.assertEqual(h.nudge(self.root, ["r2"]), ["r2"])
+
+    def test_nudge_ignores_warn_states(self):
+        mkrepo(os.path.join(self.root, "local"), local=True)      # LOCAL_ONLY
+        os.makedirs(os.path.join(self.root, "plain"))              # NOT_A_REPO
+        self.assertEqual(h.nudge(self.root), [])                   # 噪声态不提示
+
     def test_rc_only_counts_fail(self):
         os.makedirs(os.path.join(self.root, "x"))
         rows = [{"name": "a", "state": "NONE", "why": ""},
