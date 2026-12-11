@@ -3739,7 +3739,21 @@ class TestJobQueue(unittest.TestCase):
 class TestUvPbrCompanion(unittest.TestCase):
     """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
 
+    def _have_asset(self, name):
+        """资产目录在不在这台机器上。三个根都找（六仓分治，docs/1008）。
+
+        CI 只 clone 三仓，资产与贴图都不在（料不进库，docs/219）。
+        没有资产时 `_uv_pbr_maps` 必然 None——那是「这机器没有」，不是「贴图丢了」。
+        """
+        for sub in ("rigcheck-assets", "rigcheck-dist", ""):
+            base = HERE.parent / sub / name if sub else HERE.parent / name
+            if base.is_dir():
+                return True
+        return False
+
     def test_source_finds_complete_2k_pbr_group(self):
+        if not self._have_asset("千恋万花-朝武芳乃"):
+            self.skipTest("缺资产目录（料不进库）")
         p = viewer_serve._uv_pbr_maps("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
         self.assertIsNotNone(p)
         self.assertEqual(p["res"], "2K")
@@ -3753,6 +3767,8 @@ class TestUvPbrCompanion(unittest.TestCase):
         self.assertTrue(p is None or "居家服" not in p["stem"], p)
 
     def test_uvmesh_attaches_pbr_without_changing_triangle_count(self):
+        if not self._have_asset("千恋万花-朝武芳乃"):
+            self.skipTest("缺资产目录（料不进库）")
         d = viewer_serve._uv_mesh("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
         self.assertNotIn("error", d)
         self.assertEqual(d["triangles"], 54465)

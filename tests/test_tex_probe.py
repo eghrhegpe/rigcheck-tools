@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import io
-import runpy
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -41,7 +40,14 @@ def _run(images):
         sys.argv = ["tex_probe.py"]
         with redirect_stdout(buf):
             try:
-                runpy.run_path(str(SCRIPT), run_name="__main__")
+                # 不用 runpy.run_path：同进程第二次跑同一文件时新版 Python 抛
+                # `ImportError: cannot load module more than once per process`
+                # （12-12 CI 实测：本机 3.12 连跑三次都过，runner 上第 2 次就炸）。
+                # exec 源码语义等价（`__name__="__main__"` 照走），且不留 sys.modules 残留。
+                code = compile(SCRIPT.read_text(encoding="utf-8"), str(SCRIPT), "exec")
+                g = {"__name__": "__main__", "__file__": str(SCRIPT),
+                     "__builtins__": __builtins__}
+                exec(code, g)          # noqa: S102 —— 被测脚本就是本仓源码
                 rc = 0
             except SystemExit as e:
                 rc = e.code if isinstance(e.code, int) else 0
