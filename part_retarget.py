@@ -16,6 +16,7 @@
 两处刻意不同：① 这里守恒的是「被收走的质心」而不是整份权重——原有正确权重不动；
 ② 不做 radius 截断，最近骨就是兜底，避免制造零权重顶点（v1 的坑）。
 """
+from core import cli
 import json
 import os
 import re
@@ -30,8 +31,7 @@ from rigcheck_util import filter_targets  # noqa: E402
 A = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def arg(name, default=None):
-    return A[A.index(name) + 1] if name in A else default
+arg = cli.opt_in(A)
 
 
 PARTS = [x.strip() for x in (arg("--parts") or "").split(",") if x.strip()]

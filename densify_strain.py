@@ -8,6 +8,7 @@
         --side L --mm 40 --thresh 1.0 [--rings 1] [--cuts 1] [--xsign -1]
 输出：DENSIFY_STRAIN {edges_hot, edges_sel, verts_before/after, faces_before/after, max_inc_mm}
 """
+from core import cli
 import json
 import os
 import sys
@@ -24,8 +25,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 
 
-def opt(name, default):
-    return type(default)(argv[argv.index(name) + 1]) if name in argv else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

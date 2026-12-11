@@ -18,6 +18,7 @@
 判据：改完 `DEF-foot.{S}` 的最大权重须 ≥ floor，且被改顶点数 > 0；否则脚本非零退出，
 避免「跑了但什么也没改」被当成修好。
 """
+from core import cli
 import json
 import sys
 
@@ -25,8 +26,7 @@ import bpy
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
-def opt(name, default):
-    return type(default)(argv[argv.index(name) + 1]) if name in argv else default
+opt = cli.opt_in(argv)
 SIDE = opt("--side", "R")
 FLOOR = opt("--floor", 0.90)
 BAND = opt("--band", 12.0)

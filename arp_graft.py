@@ -19,6 +19,7 @@ ARP 实测（100-AUTORIG_TRIALS.md §6）结论是：单关节超线边 586，�
 
 口径：只比单关节（16 语义关节 ±45°）。复合姿态跨骨架不可比，见 §六结论 3。
 """
+from core import cli
 import sys
 import traceback
 
@@ -28,8 +29,7 @@ from mathutils import Vector
 HERE_ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def arg(name, default=""):
-    return HERE_ARGS[HERE_ARGS.index(name) + 1] if name in HERE_ARGS else default
+arg = cli.opt_in(HERE_ARGS)
 
 
 def log(msg):

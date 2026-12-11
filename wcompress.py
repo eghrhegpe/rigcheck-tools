@@ -7,6 +7,7 @@
 用法：blender -b --factory-startup -P wcompress.py -- <blend> <out.blend>
        --side L|R --bone DEF-foot.L --z0 76 --z1 160 [--power 1]
 """
+from core import cli
 import json
 import os
 import sys
@@ -20,11 +21,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 
 
-def opt(name, default):
-    if name not in argv:
-        return default
-    i = argv.index(name) + 1
-    return type(default)(argv[i]) if i < len(argv) else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

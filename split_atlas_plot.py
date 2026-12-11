@@ -6,6 +6,7 @@
 用法:
   python3 split_atlas_plot.py <dump.npz> [--out x.png] [--min-n 300] [--label-cap 14]
 """
+from core import cli
 import sys, os
 import numpy as np
 import matplotlib
@@ -17,8 +18,7 @@ A = sys.argv[1:]
 dump = A[0]
 
 
-def opt(k, d=None):
-    return A[A.index(k) + 1] if k in A else d
+opt = cli.opt_in(A)
 
 
 out = opt("--out", os.path.splitext(dump)[0] + ".png")

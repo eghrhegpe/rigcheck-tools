@@ -7,6 +7,7 @@
 读数（芳乃私服 v4，29,807 面 / 82.7% 四边面）：1,814 岛 / 占用 76.3% / 自重叠 544 格 /
     p95 1.69 / p99 2.69 / 未解面 4,979（17%）。对照 Tripo 智能UV 80.0% / 1.30 倍内、xatlas 56.7%。
 """
+from core import cli
 from core import topo
 import json
 import math
@@ -24,8 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uv_probe as up  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
-def arg(k, d=None):
-    return argv[argv.index(k) + 1] if k in argv else d
+arg = cli.opt_in(argv)
 
 obj_path = arg("--obj")
 outdir = arg("--out", "quad_out")

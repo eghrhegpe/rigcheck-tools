@@ -25,3 +25,44 @@ def kv_opts(argv=None):
     for i in range(0, len(a) - 1, 2):
         kv[a[i].lstrip("-")] = a[i + 1]
     return kv
+
+
+def opt(argv, name, default=None, cast=None, eq=False):
+    """从参数列表取一个开关的值；没给就用 `default`。
+
+    `eq=False`（默认）认 `name value` 两段式，也是全仓最多的写法；
+    `eq=True` 认 `name=value` 一段式（skirt 族那批）。
+
+    两处刻意的历史行为，不改：
+    - `name` 出现在**末尾且没有值**时返回 `default`，不抛 IndexError
+      （`ik_shot.py` 的注释记着：早期版本会崩掉整批渲染）；
+    - `cast` 缺省时按 `type(default)` 转；`default is None` 则原样返回字符串，
+      因为 None 的 type 是 NoneType，调不动。
+    """
+    a = list(argv)
+    if eq:
+        pre = name if name.endswith("=") else name + "="
+        for x in a:
+            if x.startswith(pre):
+                v = x[len(pre):]
+                return (cast or str)(v) if cast else (type(default)(v) if default is not None else v)
+        return default
+    if name not in a:
+        return default
+    i = a.index(name) + 1
+    if i >= len(a):
+        return default
+    v = a[i]
+    if cast:
+        return cast(v)
+    return type(default)(v) if default is not None else v
+
+
+def opt_in(argv, eq=False):
+    """把 `argv` 绑进一个 `opt(name, default)` ：模块级常量的常见形态。
+
+    用法：`opt = cli.opt_in(argv)`，一处一行，替掉每个脚本各自抄的那八行。
+    """
+    def _opt(name, default=None, cast=None):
+        return opt(argv, name, default, cast=cast, eq=eq)
+    return _opt

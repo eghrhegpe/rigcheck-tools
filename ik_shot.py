@@ -11,6 +11,7 @@
 用法：blender -b --factory-startup -P ik_shot.py -- <blend> <out_prefix> --side L --mm 40 \
         --az 0 --mode gray|wband
 """
+from core import cli
 import os
 import sys
 from math import radians
@@ -27,12 +28,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTP = argv[0], argv[1]
 
 
-def opt(name, default):
-    # 允许裸旗标：--tight 末尾无值时报默认（早期版本会 IndexError 崩掉整批渲染）
-    if name not in argv:
-        return default
-    i = argv.index(name) + 1
-    return type(default)(argv[i]) if i < len(argv) else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

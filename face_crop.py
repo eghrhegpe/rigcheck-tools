@@ -4,7 +4,10 @@
 
 用法: python -I face_crop.py <obj> <texture.jpg> [--out crop.png] [--json out.json]
 """
+from core import cli
 import os, sys, json, math
+
+argv = sys.argv
 from collections import defaultdict
 import numpy as np
 from PIL import Image
@@ -14,8 +17,7 @@ import rigcheck_util  # noqa: E402
 from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
 
 obj, tex = sys.argv[1], sys.argv[2]
-def opt(f, d=None):
-    return sys.argv[sys.argv.index(f)+1] if f in sys.argv else d
+opt = cli.opt_in(argv)
 
 def parse(path):
     # R43-F6：收敛到 rigcheck_util.load_obj_vt；返回 1-based 正索引（负索引读时归一），

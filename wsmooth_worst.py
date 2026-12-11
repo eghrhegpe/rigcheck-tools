@@ -5,6 +5,7 @@
 同侧、同肢体优先：平滑时只动被命中顶点，邻点仅在网格拓扑上取，不做跨侧跳。
 用法：blender -b --factory-startup -P wsmooth_worst.py -- <blend> <out.blend> [--side R] [--rings 2] [--iters 2] [--edges 6] [--mm 40]
 """
+from core import cli
 import json
 import sys
 
@@ -14,10 +15,7 @@ from mathutils import Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
-def opt(name, default):
-    if name in argv:
-        return type(default)(argv[argv.index(name) + 1])
-    return default
+opt = cli.opt_in(argv)
 SIDE = opt("--side", "R")
 RINGS = opt("--rings", 2)
 ITERS = opt("--iters", 2)

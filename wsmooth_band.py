@@ -4,6 +4,7 @@
 种子：x 符号匹配且 z ∈ [zmin, zmax]，再向外 BFS R 层。平滑核：自身 50% + 邻点均值 50%，k 次，最后一次归一。
 用法：blender -b --factory-startup -P wsmooth_band.py -- <blend> <out.blend> --zmin 90 --zmax 130 --side R [--rings 2] [--iters 2]
 """
+from core import cli
 import json
 import sys
 
@@ -13,8 +14,7 @@ from mathutils import Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
-def opt(name, default):
-    return type(default)(argv[argv.index(name) + 1]) if name in argv else default
+opt = cli.opt_in(argv)
 ZMIN = opt("--zmin", 90.0)
 ZMAX = opt("--zmax", 130.0)
 SIDE = opt("--side", "R")

@@ -7,6 +7,7 @@
   python3 island_plot.py <dump.npz> [--out x.png] [--meta islands.json]
                          [--sleeve L05,R07] [--hand L02,L03,R02,R03]
 """
+from core import cli
 import sys, json, os
 import numpy as np
 import matplotlib
@@ -18,8 +19,7 @@ A = sys.argv[1:]
 dump = A[0]
 
 
-def opt(name, dflt=None):
-    return A[A.index(name) + 1] if name in A else dflt
+opt = cli.opt_in(A)
 
 
 out = opt("--out", os.path.splitext(dump)[0] + ".png")

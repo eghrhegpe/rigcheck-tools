@@ -6,6 +6,7 @@
 用法：blender -b --factory-startup -P wharmonic.py -- <blend> <out.blend>
        --side L|R --z0 60 --z1 220 [--zfix 6] [--bones ...]
 """
+from core import cli
 import json
 import os
 import sys
@@ -21,11 +22,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 
 
-def opt(name, default):
-    if name not in argv:
-        return default
-    i = argv.index(name) + 1
-    return type(default)(argv[i]) if i < len(argv) else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

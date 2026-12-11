@@ -13,6 +13,7 @@
   blender -b --python _rigcheck/uv_conncomp_probe.py -- --src x_welded.obj \
       --out-json r.json [--out-obj y.obj] [--margin 0.002]
 """
+from core import cli
 import bpy
 import bmesh
 import json
@@ -24,8 +25,7 @@ UV_CONNCOMP_REV = 1
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
-def arg(name, default=None):
-    return argv[argv.index(name) + 1] if name in argv else default
+arg = cli.opt_in(argv)
 
 
 src = arg("--src")

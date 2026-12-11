@@ -8,6 +8,7 @@
 用法：blender -b --factory-startup -P wgrad_limit.py -- <blend> <out.blend>
        --side L|R --g 0.012 --passes 6 [--zmax 260] [--bones DEF-foot.L,DEF-shin.L,DEF-toe.L]
 """
+from core import cli
 import json
 import os
 import sys
@@ -23,11 +24,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 
 
-def opt(name, default):
-    if name not in argv:
-        return default
-    i = argv.index(name) + 1
-    return type(default)(argv[i]) if i < len(argv) else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

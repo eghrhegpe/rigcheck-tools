@@ -11,6 +11,7 @@ Edit-mode subdivide 会**自动插值顶点组权重**（这是 bmesh.ops 做不
         --side L --zmin <mm> --zmax <mm> [--xsign -1|1] [--cuts 1]
 输出：DENSIFY {verts_before, verts_after, faces_sub, zmin, zmax}
 """
+from core import cli
 import json
 import os
 import sys
@@ -22,8 +23,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 
 
-def opt(name, default):
-    return type(default)(argv[argv.index(name) + 1]) if name in argv else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

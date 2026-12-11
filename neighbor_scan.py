@@ -1,3 +1,4 @@
+from core import cli
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -23,11 +24,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]
 
 
-def opt(name, default):
-    if name not in argv:
-        return default
-    i = argv.index(name) + 1
-    return type(default)(argv[i]) if i < len(argv) else default
+opt = cli.opt_in(argv)
 
 
 SIDE = opt("--side", "L")

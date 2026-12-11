@@ -1,3 +1,4 @@
+from core import cli
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -26,8 +27,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]
 
 
-def opt(n, d):
-    return type(d)(argv[argv.index(n) + 1]) if n in argv else d
+opt = cli.opt_in(argv)
 
 
 SIDES = ["R", "L"] if opt("--side", "both") == "both" else [opt("--side", "both")]
