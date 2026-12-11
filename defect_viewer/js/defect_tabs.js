@@ -117,7 +117,7 @@ export function createDefectTabs(ctx) {
     tb.innerHTML = tools + (shown.length
       ? poseChartHtml({ rows, gate: g, scaleMax: full, selPose,
         gateText: esc(`${fmtMm(g)}mm`), fullText: esc(`${fmtMm(full)}mm`) })
-      : `<div class="dempty">${order.length
+      : `<div class="dempty empty-state in-table">${order.length
         ? '本读数没有超线姿态，点「显示全部」看全量。'
         : '本读数 0 姿态（结构模式）。要看形变级读数，重出带 <code>--poses</code> 的 defect（资产控制台：台账 → 进门分析 → 出 defect 数据）。'}</div>`);
     const filter = tb.querySelector('.pc-filter');

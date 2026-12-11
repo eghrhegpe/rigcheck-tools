@@ -1,6 +1,6 @@
 /* 概览页：当前资产的状态、关键读数、预算、已知限制与下一步。 */
 import { esc, RENDER_ROLE, renderOf, imgTag, statusClass, statusLabel,
-  deformOver, deformPeak, overLinePoses, flagsBy } from './util.js';
+  deformOver, deformPeak, overLinePoses, flagsBy, flagLevel, groupFlags } from './util.js';
 import { matchNote } from './configs.js';
 import { stageLanes, stageLabel } from './stage_lanes.js';
 
@@ -14,8 +14,29 @@ export function createHomePane(ctx) {
     const curAsset = getAsset();
     const curOutfit = getOutfit();
     if (!curAsset) {
+      // ASCII 球空态（借 wem-mv ascii.js 的亮度→字符密度 ramp，静态单帧 + CSS 呼吸，零定时器）
+      const RAMP = ' .:o0#';
+      const SPHERE = 17;
+      const grid = [];
+      for (let y = 0; y < SPHERE; y++) {
+        let row = '';
+        for (let x = 0; x < SPHERE * 2; x++) {
+          // 归一坐标：球心在中间，x 压 2:1 补偿字符宽高比
+          const nx = (x - SPHERE) / SPHERE, ny = (y - (SPHERE - 1) / 2) / ((SPHERE - 1) / 2);
+          const d = nx * nx + ny * ny;
+          if (d > 1) { row += ' '; continue; }
+          const z = Math.sqrt(1 - d);                          // 球面深度 0..1
+          // 简单平行光（左上），加两条经线纬线做 graticule
+          const lon = Math.atan2(nx, z), lat = Math.asin(ny);
+          const line = Math.abs(Math.sin(lon * 4)) < 0.08 || Math.abs(Math.sin(lat * 5)) < 0.06;
+          const lum = 0.25 + 0.75 * (z * 0.7 + (nx + ny) * -0.15) + (line ? 0.25 : 0);
+          row += RAMP[Math.max(1, Math.min(RAMP.length - 1, Math.round(lum * (RAMP.length - 1))))];
+        }
+        grid.push(row);
+      }
       body.innerHTML = `<div class="home-hero">
-        <div class="hero-visual"><div class="hero-placeholder"><strong>还没有选择资产</strong>选一件角色开始阶段检查，或直接新建一件（S0 脚手架）。</div></div>
+        <div class="hero-visual"><pre class="ascii-sphere" aria-hidden="true">${grid.join('\n')}</pre>
+          <div class="hero-placeholder"><strong>还没有选择资产</strong>选一件角色开始阶段检查，或直接新建一件（S0 脚手架）。</div></div>
         <div class="hero-info">
           <div class="hero-status panel-card"><div><div class="big">资产工作台</div><div class="sub">状态、探针读数与下一步动作会在这里汇总。</div></div></div>
           <div class="home-metrics">
@@ -74,8 +95,17 @@ export function createHomePane(ctx) {
     const ov = deformOver(ds);
     const pk = deformPeak(ds), olp = overLinePoses(ds);
     const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
-    const pointerOutfit = String(a.files?.glb?.raw || '').replace(/\\/g, '/').split('/')[1] || '';
+    // R53-F6：归属按实际解析到的 path 算（rigcheck-dist/<asset>/<outfit>/…），不能按 raw 声明路径算。
+    const outfitOfGlbRef = ref => {
+      const ps = String(ref || '').replace(/\\/g, '/').split('/');
+      return (ps[0] === 'rigcheck-dist' ? ps[2] : ps[1]) || '';
+    };
+    const glbMeta = a.files?.glb || {};
+    const pointerOutfit = outfitOfGlbRef(glbMeta.path || glbMeta.raw);
+    const rawPointerOutfit = outfitOfGlbRef(glbMeta.raw);
     const pointerOff = !!(curOutfit && pointerOutfit && pointerOutfit !== curOutfit);
+    const pointerResolved = glbMeta.resolved_by && glbMeta.path && glbMeta.raw && glbMeta.path !== glbMeta.raw
+      ? `<div class="guide info">指针声明的「${esc(rawPointerOutfit || '未知')}」路径不存在，已按${esc(glbMeta.resolved_by)}改用「${esc(pointerOutfit || '未知')}」的同名件；读数归属按实际路径算。</div>` : '';
     body.innerHTML = `<div class="home-hero">
       <div class="hero-visual">${visual || '<div class="hero-placeholder"><strong>暂无 3D 分色或立绘</strong>可进入「变体」页渲染分色图，或「素材」页登记立绘。</div>'}
         ${basisTag}
@@ -84,16 +114,20 @@ export function createHomePane(ctx) {
       </div>
       <div class="hero-info">
         <div class="hero-status panel-card"><div><div class="big">${stageTxt ? esc(stageTxt) + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${led ? `台账 ${esc(led)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
-        ${pointerOff ? `<div class="guide" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
+        ${pointerOff ? `<div class="guide info" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
           + `当前看的是「${esc(curOutfit)}」——不是这一套的读数；切顶栏到 ${esc(pointerOutfit)} 再看判读。</div>` : ''}
+        ${pointerResolved}
         <div class="home-metrics">
-          <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:9px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
-          <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:9px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>
+          <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:10px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
+          <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:10px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>
           <div class="home-metric"><span>超线姿态</span><strong>${olp ? olp.n + '<small style="font-size:10px;color:var(--dim)"> /' + olp.m + '（' + olp.pct + '%）</small>' : '—'}</strong></div>
           <div class="home-metric"><span>动作最坏</span><strong>${worstAnim != null ? worstAnim.toFixed(1) + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
         </div>
-        ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + hflags.map(f =>
-          `<span role="listitem" class="flag ${f.level}" title="${esc(f.msg)}">${f.level === 'red' ? '■' : '▲'} ${esc(f.code)}</span>`).join('') + `</div>` : ''}
+        ${hflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">` + groupFlags(hflags).map(g => {
+          const icon = g.level === 'red' ? '■' : g.level === 'info' ? '○' : '▲';
+          const tip = g.n > 1 ? g.msgs.map((m, i) => `${i + 1}. ${m}`).join('\n') : (g.msgs[0] || '');
+          return `<span role="listitem" class="flag ${g.level}" title="${esc(tip)}">${icon} ${esc(g.code)}${g.n > 1 ? ` <b>×${g.n}</b>` : ''}</span>`;
+        }).join('') + `</div>` : ''}
         <div class="home-actions">
           <button id="homeRef">查看素材</button>
           <button class="primary" id="homeDefect">${hit.meta ? '查看形变定位' : '查看阶段状态'}</button>
@@ -104,7 +138,7 @@ export function createHomePane(ctx) {
       <div class="panel-card" style="padding:16px;">
         <div class="section-title"><h3>读数摘要</h3><span>交付件预算 · 峰值与超线边成对读</span></div>
         ${assetBudgetHtml()}
-        <table class="pt"><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
+        <table class="pt"><thead><tr><th scope="col">检查</th><th scope="col">结果</th><th scope="col">说明</th></tr></thead><tbody>
           <tr><td>结构 / 绑定</td><td>${gateCell}</td><td>${a.joints ? a.joints + ' joints' : '骨数未知'}${gateNote}${gateFind ? ` · glb_gate ${gateFind} 项` : ''}</td></tr>
           <tr><td>形变峰值</td><td>${pk ? pk.mm + ' mm' : '—'}</td><td>${pk ? esc(pk.bone) + (pk.full ? '' : '（worst 首条，未取全量）') : '暂无探针读数'}${olp ? ` · ${olp.n}/${olp.m} 姿态超线` : ''}</td></tr>
           <tr><td>撕边最多</td><td>${ds.worst_mm != null ? ds.worst_mm + ' mm' : '—'}</td><td>${ds.worst_bone ? esc(ds.worst_bone) + ` · 超线边 ${ov ? ov.n.toLocaleString() : '—'}` : '—'}</td></tr>

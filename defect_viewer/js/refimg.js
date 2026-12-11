@@ -33,7 +33,7 @@ export function createRefImgPane(ctx) {
     const item = (it, role, promote, outfitTag) =>
       `<figure class="ref-figure">
         <img src="${it.rel ? `/api/thumb?dir=${encodeURIComponent(dir)}&rel=${encodeURIComponent(it.rel)}&w=480` : it.url}"
-          data-full="${esc(it.url)}" alt="${esc(it.name)}" loading="lazy" decoding="async"
+          data-full="${esc(it.url)}" alt="${esc(it.name)}" decoding="async"
           onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src=this.dataset.full}else{this.style.borderColor='#e5484d'}">
         <figcaption>
           <span title="${esc(it.rel)}">${esc(it.name)}</span>

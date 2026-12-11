@@ -36,8 +36,9 @@ window.addEventListener("error", function (ev) {
   </div>
   <div id="stepper" data-testid="vw-stepper" title="双车道：生成侧 G0–G4（asset.json files.stage_gen）· 绑定侧 files.stage（新号 U1–U5，旧件仍可能是 S4–S6）"></div>
   <span class="spacer"></span>
+  <button id="btnCmd" data-testid="vw-cmd-open" class="top-button kbd" title="全局搜索资产/工具/锐评 · Ctrl/⌘+K" aria-label="打开全局搜索">⌘K</button>
   <button id="btnRailRefresh" data-testid="vw-rail-refresh" class="icon-button" title="重跑 status 并刷新读数" aria-label="重跑 status 并刷新读数">⟳</button>
-  <button id="btnDrawer" data-testid="vw-drawer-toggle" class="top-button primary">资产库</button>
+  <button id="btnDrawer" data-testid="vw-drawer-toggle" class="top-button">资产库</button>
 </header>
 
 <nav id="rail" data-testid="vw-rail" aria-label="阶段轴">
@@ -88,7 +89,7 @@ window.addEventListener("error", function (ev) {
               <input id="newName" placeholder="目录名：系列-角色（必填）" maxlength="40" aria-label="目录名（系列-角色）">
               <div class="row2"><input id="newSeries" placeholder="系列（可空）" maxlength="20" aria-label="系列"><input id="newOutfit" placeholder="首套服装（可空）" maxlength="20" aria-label="首套服装"></div>
               <div class="row2"><input id="newTarget" placeholder="目标精度：高精/智能网格（可空）" maxlength="40" aria-label="目标精度"><input id="newFormat" placeholder="导出格式（可空）" maxlength="40" aria-label="导出格式"></div>
-              <label style="font-size:12px;color:#8b949e;display:flex;gap:6px;align-items:center;margin:2px 0 8px;">
+              <label style="font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;margin:2px 0 8px;">
                 <input type="checkbox" id="newMulti" style="width:auto;"> 打算存多套服饰</label>
               <input id="newPlan" placeholder="备注（可空）：如 走 Tripo 带贴图重做线" maxlength="200" aria-label="备注">
               <div class="row2"><button id="btnNewGo">创建</button><button id="btnNewCancel">取消</button></div>
@@ -115,7 +116,7 @@ window.addEventListener("error", function (ev) {
               <button id="vCompareBtn" data-testid="vw-variant-compare" class="vmode" style="width:100%;margin:7px 0"
                       title="现跑单版白模三视角与参考图 views 并排（对照闸）；多版横评在下方 .work 拼图">🖼 单版实渲对照</button>
               <div id="vCompareBox" data-testid="vw-variant-compare-box" hidden
-                   style="border:1px solid #444;border-radius:8px;padding:8px;margin-bottom:8px;max-height:46vh;overflow:auto;flex:none">
+                   style="border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px;margin-bottom:8px;max-height:46vh;overflow:auto;flex:none">
                 <div id="vCompareBody" style="display:flex;flex-direction:column;gap:8px"></div>
               </div>
               <details class="layer-section" id="vGridSection" data-testid="vw-variant-grid-wrap" style="margin-top:6px">
@@ -237,9 +238,9 @@ window.addEventListener("error", function (ev) {
           </div>
           <div id="viewport" data-testid="vw-viewport">
             <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
-            <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 形变视图（读数加载中）"></canvas>
+            <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
-            <div class="viewport-hint">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
+            <div class="viewport-hint" data-stage="defect">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
 <!-- UV 密度模式下，2D 岛分布与 3D 联动。 -->
             <div id="uv2dFloat" class="uv2d-float" data-testid="vw-uv2d-float" hidden>
               <div class="uv2d-hd">UV 岛分布 <span class="uv2d-x">悬停联动 3D</span></div>
@@ -342,11 +343,11 @@ window.addEventListener("error", function (ev) {
         </div>
       </section>
 
-      <section id="pane-tools" data-testid="vw-pane-tools" class="pane" style="display:none; padding:14px 16px;">
+      <section id="pane-tools" data-testid="vw-pane-tools" class="pane" style="display:none;">
         <div id="toolsBody" data-testid="vw-tools-body"></div>
       </section>
 
-      <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none; flex-direction:column; padding:0;">
+      <section id="pane-ledger" data-testid="vw-pane-ledger" class="pane" style="display:none;">
         <div class="ltabs">
           <button data-testid="vw-ledger-tab-assets" data-sec="assets" class="on">资产总览</button>
           <button data-testid="vw-ledger-tab-intake" data-sec="intake">进门分析</button>
@@ -356,6 +357,16 @@ window.addEventListener("error", function (ev) {
         </div>
         <div class="lsec" id="tab-assets" data-testid="vw-ledger-sec-assets" style="display:block;">
           <div id="astatus" data-testid="vw-ledger-status">加载中…</div>
+          <div class="ledger-controls" data-testid="vw-ledger-controls">
+            <input id="assetSearch" data-testid="vw-asset-search" placeholder="搜索资产名称、阶段或警告代码…" aria-label="搜索资产">
+            <select id="assetSort" data-testid="vw-asset-sort" aria-label="排序方式">
+              <option value="name">按名称</option>
+              <option value="severity">按严重度</option>
+              <option value="stage">按阶段</option>
+              <option value="tris">按面数</option>
+            </select>
+            <span id="assetCount" data-testid="vw-asset-count" class="ledger-count"></span>
+          </div>
           <div id="assetGrid" data-testid="vw-asset-grid"></div>
         </div>
         <div class="lsec" id="tab-intake" data-testid="vw-ledger-sec-intake" style="display:none;">
@@ -437,6 +448,16 @@ window.addEventListener("error", function (ev) {
     <div id="drawerGrid" data-testid="vw-drawer-list"></div>
   </div>
 </aside>
+
+<!-- 全局命令面板：Ctrl+K 唤起，跨资产/工具/锐评统一搜索 -->
+<div id="cmdPalette" data-testid="vw-cmd-palette" class="cmd-palette" role="dialog" aria-label="全局搜索" aria-hidden="true" inert>
+  <div class="cmd-backdrop" data-cmd-close></div>
+  <div class="cmd-panel">
+    <input id="cmdInput" data-testid="vw-cmd-input" type="text" placeholder="搜索资产、工具或锐评…（Ctrl+K 开关，Esc 关闭）" aria-label="全局搜索" autocomplete="off">
+    <div id="cmdResults" data-testid="vw-cmd-results" class="cmd-results" role="listbox" aria-label="搜索结果"></div>
+    <div class="cmd-hint"><span>↑↓ 选择</span><span>Enter 跳转</span><span>Esc 关闭</span></div>
+  </div>
+</div>
 
 <div id="toast" data-testid="vw-toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>

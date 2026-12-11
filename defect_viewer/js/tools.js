@@ -50,7 +50,7 @@ export function renderTools() {
   const body = $('toolsBody');
   if (!body) return;
   if (state.loaded) { paint(); return; }
-  body.innerHTML = '<div class="empty">读取 /api/tools …</div>';
+  body.innerHTML = '<div class="empty-state">读取 /api/tools …</div>';
   fetchJson('/api/tools').then(d => {
     state.rows = Array.isArray(d?.rows) ? d.rows : [];
     state.error = d?.error || '';
@@ -62,7 +62,7 @@ export function renderTools() {
     paint();
   }).catch(e => {
     state.loaded = false;
-    body.innerHTML = `<div class="empty">工具清单读不出：${esc(e && e.message || e)}</div>
+    body.innerHTML = `<div class="empty-state err">工具清单读不出：${esc(e && e.message || e)}</div>
       <p class="hint">先跑 <code>python3 _rigcheck/run.py table --write</code> 生成 016 的清单块，再重启控制台。</p>`;
   });
 
@@ -79,9 +79,9 @@ export function renderTools() {
     ].map(([k, v]) => `<div class="tools-kpi"><b>${v}</b><span>${k}</span></div>`).join('');
 
     body.innerHTML = `
-      ${state.error ? `<div class="empty">清单块有毛病：${esc(state.error)}</div>` : ''}
+      ${state.error ? `<div class="empty-state err">清单块有毛病：${esc(state.error)}</div>` : ''}
       <div class="tools-kpis" data-testid="vw-tools-kpis">${kpi}</div>
-      <div class="guide" data-testid="vw-tools-caliber"><b>口径</b>：这张表是 <b>docs 提及热度榜</b>，不是工具台账。
+      <div class="guide info" data-testid="vw-tools-caliber"><b>口径</b>：这张表是 <b>docs 提及热度榜</b>，不是工具台账。
         「在用/备用/新件」只按被 docs 提到的篇数分档——新工具刚推广时通常还是「新件」，老工具也可能靠历史文档长期「在用」。
         「台账」列来自 <code>rigcheck_tools.py</code> 的 TOOLS：有 entry 的才可能被 <code>run.py</code> 直接调度；
         想知道某个工具今天该不该跑，以台账 + <code>run.py toollint</code> 为准。</div>
@@ -119,18 +119,40 @@ export function renderTools() {
     if (cnt) cnt.textContent = `${shown.length} / ${sum.total} 行${state.headerTotal != null && state.headerTotal !== sum.total ? ' · 016 头部计数 ' + state.headerTotal : ''}${state.registryTotal != null ? ' · 台账 ' + sum.registered + '/' + state.registryTotal : ''}${state.source ? ' · ' + state.source : ''}${state.sourceAt ? ' @ ' + state.sourceAt : ''}`;
     if (!wrap) return;
     if (!shown.length) {
-      wrap.innerHTML = '<div class="empty">没有匹配的工具：把搜索词清掉，或把能力域/文档热度切回「全部」。</div>';
+      wrap.innerHTML = '<div class="empty-state">没有匹配的工具：把搜索词清掉，或把能力域/文档热度切回「全部」。</div>';
       return;
     }
+    /* 运行命令：有 run.py entry 走子命令，否则直跑脚本。界面只复制不执行。 */
+    const runCmd = r => r.entry
+      ? `python _rigcheck/run.py ${r.entry}`
+      : `python _rigcheck/${r.file}`;
     wrap.innerHTML = `<table class="pt tools-table" data-testid="vw-tools-table"><thead><tr>
-        <th>工具</th><th>形态</th><th>能力域</th><th>文档热度</th><th>台账</th><th>用途</th></tr></thead><tbody>
+        <th scope="col">工具</th><th scope="col">形态</th><th scope="col">能力域</th><th scope="col">文档热度</th><th scope="col">台账</th><th scope="col">用途</th><th scope="col">运行</th></tr></thead><tbody>
         ${shown.map(r => `<tr>
           <td><code>${esc(r.file)}</code></td>
           <td>${esc(r.kind)}</td>
           <td>${esc(r.cap)}</td>
           <td>${esc(r.use)}${r.refs ? ` <span class="dim">(${r.refs} 篇)</span>` : ''}</td>
           <td>${r.entry ? `<code>${esc(r.entry)}</code>` : (r.registered ? '已登记' : '—')}</td>
-          <td class="tools-purpose">${esc(r.purpose || '—')}</td></tr>`).join('')}
+          <td class="tools-purpose">${esc(r.purpose || '—')}</td>
+          <td><button type="button" class="tool-cmd-btn" data-testid="vw-tool-cmd" data-cmd="${esc(runCmd(r))}"
+            title="${esc(runCmd(r))} · 界面只复制不执行，参数自行补齐">复制命令</button></td></tr>`).join('')}
         </tbody></table>`;
+    // 复制委托：按钮只改自身文案反馈，不依赖 app.js 的 toast
+    wrap.querySelectorAll('.tool-cmd-btn').forEach(el => {
+      const b = /** @type {HTMLElement} */ (el);
+      b.onclick = async () => {
+        const cmd = b.dataset.cmd || '';
+        const old = b.textContent;
+        try { await navigator.clipboard.writeText(cmd); b.textContent = '✓ 已复制'; }
+        catch (e) {
+          const ta = document.createElement('textarea'); ta.value = cmd;
+          document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+          b.textContent = '✓ 已复制';
+        }
+        b.classList.add('copied');
+        setTimeout(() => { b.textContent = old; b.classList.remove('copied'); }, 1200);
+      };
+    });
   }
 }

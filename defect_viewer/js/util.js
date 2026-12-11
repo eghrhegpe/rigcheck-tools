@@ -52,6 +52,34 @@ export const overLinePoses = ds => (ds && ds.over_line_poses != null && ds.poses
   ? { n: ds.over_line_poses, m: ds.poses_run, pct: Math.round(ds.over_line_poses / ds.poses_run * 100) }
   : null;
 export const flagsBy = (a, level) => ((a && a.flags) || []).filter(f => f.level === level);
+
+/* 信息级警告：已知历史、存量普遍缺、不是坏件——降对比度，不抢视觉焦点 */
+const INFO_LEVEL_CODES = new Set([
+  'RULE_REV_UNKNOWN',           // 判据版本未记，存量件普遍缺
+  'S3GATE_NOT_FROZEN',          // S3 白模判定缺机器证据，存量件普遍缺
+  'S35_CHECK_ABSENT',            // S5 贴图观感未登记，零 UV 直出贴图可忽略
+  'DEFORM_SOURCE_UNRECORDED',   // 形变段没记读数出处，修改器栈不导出的历史件
+]);
+export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.has(f.code) ? 'info' : f.level);
+
+/* 同代码警告分组：N 个相同 code 收成一张芯片（×N），明细进 tooltip。
+   单资产 6 个相同 STALE_FREEZE 平铺是「满屏警报」；分组后芯片数 ≈ 代码种数。
+   保持首现顺序（入参已按 red→yellow 排），level 取组内首条。 */
+export const groupFlags = (flags) => {
+  const out = [];
+  const byCode = new Map();
+  for (const f of (flags || [])) {
+    const key = f.code;
+    if (byCode.has(key)) {
+      const g = byCode.get(key); g.n++; g.msgs.push(f.msg || '');
+    } else {
+      const g = { code: key, level: flagLevel(f), n: 1, msgs: [f.msg || ''] };
+      byCode.set(key, g); out.push(g);
+    }
+  }
+  return out;
+};
+
 export function renderOf(a, role) {
   return ((a?.renders) || []).find(r => r.role === role && r.available) || null;
 }
@@ -86,7 +114,7 @@ export function boneAxisHtml(ba) {
     + `<td class="bad">${fmtMm(b.max_dist_mm)} mm</td></tr>`).join('');
   return `<div class="dlvl-sec" data-testid="vw-rigframe"><span class="dlvl-sec-k">骨位体检（J2 · 报告项）</span>`
     + `<div class="dlvl-main"><b class="bad">${ba.length} 根骨越轴</b> · 骨轴采样站落在网格外侧，疑似悬空/离轴</div>`
-    + `<table class="dlvl-tab"><thead><tr><th>骨</th><th>越轴站</th><th>最远距</th></tr></thead><tbody>${rows}</tbody></table>`
+    + `<table class="dlvl-tab"><thead><tr><th scope="col">骨</th><th scope="col">越轴站</th><th scope="col">最远距</th></tr></thead><tbody>${rows}</tbody></table>`
     + `<div class="dlvl-note">口径：asset.json 固化的 bone_axis_outside（manifest 取 outside>0 前 6 条）；判据细节 docs/129 J1–J4</div>`;
 }
 
@@ -108,18 +136,26 @@ export function seamSlipHtml(s, extra) {
     + `<div class="dlvl-note">口径：同壳=同一网格内两根骨的缝（必是可见裂口），跨件=分件间的缝（可能被穿插盖住，要配图看）；读数 ${esc(s.file)}</div>`;
 }
 
-export function glbGateBriefHtml(gg) {
+export function glbGateBriefHtml(gg, opts = {}) {
+  const gateNotes = [];
+  if (opts.stale === 'content_changed')
+    gateNotes.push('读数过期：交付件内容已变（冻结指纹不一致），此 PASS 是旧件判词；重跑 glb_gate + manifest --note');
+  if (opts.ruleRevUnknown)
+    gateNotes.push('判据版本未固化（RULE_REV_UNKNOWN），此判词不能当作当前口径');
+  if (opts.resolvedBy === '槽位回找')
+    gateNotes.push('指针经槽位回找：声明的 GLB 路径不存在，读数来自同名件的其他服装目录');
+  const note = gateNotes.length ? `<div class="dlvl-note warn-tx">${gateNotes.map(esc).join('；')}</div>` : '';
   if (!gg)
     return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate）</span>`
     + `<div class="dlvl-none">未固化：asset.json 没有 checks.glb_gate（需重跑 deliver 搬运），结构病（RIG_NO_SKIN/UNWEIGHTED_VERTS/…）无从查起</div></div>`;
   const bad = (gg.findings || []).filter(f => f.level !== 'INFO');
   if (!bad.length)
     return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
-    + `<div class="dlvl-ok">无 FAIL/WARN findings</div></div>`;
+    + `<div class="dlvl-ok">无 FAIL/WARN findings</div>${note}</div>`;
   const rows = bad.map(f =>
     `<tr class="row"><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${esc(f.msg || '')}</td></tr>`).join('');
   return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
-    + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>`
+    + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>${note}`
     + `<div class="dlvl-note">结构病不进形变判词但决定引擎侧可用性（RIG_NO_SKIN = 引擎里是静态模型）；明细口径见 glb_gate.py</div>`;
 }
 

@@ -3,8 +3,8 @@
 覆盖：
   A. 五按钮由 V_TAB_SPECS 生成（testid/label/aria 齐全，无硬编码空壳）
   B. 4 版资产（丛雨）：五 tab 全可用，点击切换显影与 URL 同步
-  C. 1 版资产（蕾娜）：4模同框禁用 + 原因可见，深链 ?vtab=quad 回退概览
-  D. GLB 变体源（百可花/tripo3d-p2，4 版）：分件预期与 4模同框启用（2026-12-01 GLB 进变体登记，docs/704）
+  C. 1 版资产（蕾娜）：多模同框禁用 + 原因可见，深链 ?vtab=quad 回退概览
+  D. GLB 变体源（百可花/tripo3d-p2，4 版）：分件预期与多模同框启用（2026-12-01 GLB 进变体登记，docs/704）
   E. 窄屏横滚：tablist 可横向滚动、按钮不换行挤压
   F. 方向键漫游跳过禁用 tab
 
@@ -61,7 +61,7 @@ def main():
                 return await ev("""(() => {
                   const g = id => document.getElementById(id);
                   const specs = [['overview','vTabOverview','概览','vViewOverview'],
-                    ['3d','vTab3D','3D','vViewStage'],['quad','quadBtn','4模同框','vViewStage'],
+                    ['3d','vTab3D','3D','vViewStage'],['quad','quadBtn','多模同框','vViewStage'],
                     ['data','vTabData','数据表','vViewData'],['parts','vTabParts','分件预期','vViewParts']];
                   return {
                     buttons: specs.map(([k,id,label,panel]) => ({
@@ -84,7 +84,7 @@ def main():
                   and b["controls"] and b["tabindex"] in (0, -1) for b in st["buttons"]),
                   [(b["label"], b["testid"], b["controls"]) for b in st["buttons"]])
             check("A 标签与 testid 逐项对齐",
-                  [b["label"] for b in st["buttons"]] == ["概览", "3D", "4模同框", "数据表", "分件预期"]
+                  [b["label"] for b in st["buttons"]] == ["概览", "3D", "多模同框", "数据表", "分件预期"]
                   and [b["testid"] for b in st["buttons"]] == ["vw-variant-tab-overview", "vw-variant-tab-3d",
                       "vw-quad-btn", "vw-variant-tab-data", "vw-variant-tab-parts"])
             check("B 4 版资产无门控原因条",
@@ -101,12 +101,12 @@ def main():
                   {"vtabsnap": st2["snapshot"].get("vtab"), "url": b_url, "selected": b_sel})
             await shot("vtabs_config_full.png")
 
-            # C：蕾娜（1 版，4模同框应禁用）
+            # C：蕾娜（1 版，多模同框应禁用）
             await open_asset("千恋万花-蕾娜")
             st3 = await tab_state()
             quad = next(b for b in st3["buttons"] if b["key"] == "quad")
-            check("C 1 版资产禁用 4模同框且给原因",
-                  quad["disabled"] and "1 版" in quad["title"] and "4模同框" in st3["note"],
+            check("C 1 版资产禁用多模同框且给原因",
+                  quad["disabled"] and "1 版" in quad["title"] and "多模同框" in st3["note"],
                   {"title": quad["title"], "note": st3["note"]})
             parts = next(b for b in st3["buttons"] if b["key"] == "parts")
             check("C 1 版资产保留分件预期", not parts["disabled"])
@@ -123,14 +123,14 @@ def main():
             await shot("vtabs_gate_one.png")
 
             # D：百可花纯 GLB 源（4 版已登记）——2026-12-01 起 GLB 进变体登记，
-            # part_peek 支持 GLB 后分件预期与 4模同框都应启用（旧用例断言「禁用」已反转，docs/704）。
+            # part_peek 支持 GLB 后分件预期与多模同框都应启用（旧用例断言「禁用」已反转，docs/704）。
             await open_asset("闪耀星骑士-百可花", "&gen=" + quote("tripo3d-p2"))
             st5 = await tab_state()
             q5 = next(b for b in st5["buttons"] if b["key"] == "quad")
             p5 = next(b for b in st5["buttons"] if b["key"] == "parts")
             d5 = await ev("""(() => { const cs = [...document.querySelectorAll('#variantGrid .vcard')];
               return {n: cs.length, glb: cs.filter(c => /\\.glb$/i.test(c.dataset.name || '')).length}; })()""")
-            check("D GLB 变体源启用分件预期与 4模同框",
+            check("D GLB 变体源启用分件预期与多模同框",
                   (not p5["disabled"]) and (not q5["disabled"]) and d5["glb"] >= 2,
                   {"parts_disabled": p5["disabled"], "quad_disabled": q5["disabled"],
                    "cards": d5["n"], "glb_cards": d5["glb"]})

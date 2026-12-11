@@ -4,7 +4,7 @@ import { injectTwoSidedNormal } from './js/twoside.js';
 import { resBadge } from './js/resolution_tag.js';
 import { esc, fmtMm, boneName, TOGGLE_IDS, D_MODES, when, normalizeD, emptyD, deformOver,
   RENDER_ROLE, renderOf, imgTag, statusLabel, stemOf,
-  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, sevHex,
+  worstPose, ratioOf, deformPeak, overLinePoses, flagsBy, flagLevel, groupFlags, sevHex,
   critQueueSort, critAgeText, critAgeClass, critPlanSummary, critSettleCmd, critAssetsInline,
   boneAxisHtml, seamSlipHtml, glbGateBriefHtml } from './js/util.js';
 import { createStage } from './js/stage3d.js';
@@ -26,7 +26,7 @@ import { STAGE_MIN, STAGE_CMD, PANESET, PAGE_META, D_TAB_SPECS, D_TAB_BY_KEY,
   RATIO_BAND_SMOOTH, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT,
   glbStemOf, jsonStemOf, MATCH_NOTE, matchNote, STOPS, SEV_HEX,
   FLAG_SPEC, FLAG_NAME, FLAG_COLOR, flagCodeOf, partActionOf, PART_ACTIONS, PART_ACTION_LABELS, partActionWeight, VOL_NA,
-  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed, SEV_COLOR } from './js/configs.js';
+  TOPO_NAME, PART_TERMS, partTerm, vModeAllowed, SEV_COLOR, FRESH_MARK } from './js/configs.js';
 import { createUi } from './js/ui.js';
 import { matchAssetDefect as _matchAssetDefect } from './js/match.js';
 import { pickUvPreviewVariant } from './js/uv_preview.js';
@@ -154,6 +154,8 @@ function showPane(k) {
   if (k === 'defect') setDefectTab(dTab);
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
   emitStateHook();
+  // R53-F7：用户切页后把 tab 写回 URL；初始化阶段的 showPane 不写，避免覆盖深链恢复。
+  if (window.__viewerReady) syncUrl();
 }
 
 async function openUVDensityPreview() {
@@ -280,7 +282,7 @@ let _vGateNote = null, _vGateState = {};
 function applyVariantTabGate(nVariants, genName) {
   const g = _vGateState = { quad: nVariants >= 2, parts: nVariants >= 1 };
   const why = {
-    quad: nVariants >= 2 ? '' : `仅 ${nVariants} 版登记，4模同框至少需 2 版`,
+    quad: nVariants >= 2 ? '' : `仅 ${nVariants} 版登记，多模同框至少需 2 版`,
     parts: nVariants >= 1 ? '' : (genName ? `生成源「${genName}」无变体读数（先跑 variant_scan）` : '尚无已登记的逐件读数'),
   };
   for (const s of V_TAB_SPECS) {
@@ -297,7 +299,7 @@ function applyVariantTabGate(nVariants, genName) {
   }
   _vGateNote = blocked;
   if (g[vTab] === false) {
-    // 当前停在 4模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
+    // 当前停在多模同框、但新资产不足 2 版：落到单版 3D，不要直接甩回概览（会丢掉“正在看模型”的上下文）。
     const fallback = vTab === 'quad' ? '3d' : 'overview';
     vTab = fallback;
     setVariantTab(fallback);
@@ -336,11 +338,16 @@ async function openVariant3D(obj, dir) {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
-  const sus = vv.n_suspect ?? 0;
+  // R53-F10：未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
+  // 不能把「没跑探针」显示成绿色 0 可疑；用现算 parts 兜底并标注未登记。
+  const calcParts = !vv.registered && Array.isArray(D.parts) ? D.parts : null;
+  const sus = vv.registered ? (vv.n_suspect ?? 0)
+    : (calcParts ? calcParts.filter(p => p.suspect).length : null);
+  const nParts = vv.n_parts ?? (calcParts ? calcParts.length : null);
   const nSem = vv.multipart?.summary?.n_parts;
   $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
-    ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${vv.n_parts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus ? '#ff8c42' : '#7bd88f'}">${sus}</b><br>
-    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；S4b 拆件节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${(vv.verts ?? 0).toLocaleString()}<br>
+    ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${nParts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus == null ? 'var(--dim)' : sus ? '#ff8c42' : '#7bd88f'}">${sus ?? '—'}</b>${calcParts ? '<span style="color:var(--dim)">（未登记，3D 现算）</span>' : ''}<br>
+    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；S4b 拆件节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${((vv.verts ?? D.verts ?? 0)).toLocaleString()}<br>
     ${(() => { const f = D.facing || {};
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
@@ -367,11 +374,11 @@ async function openVariant3D(obj, dir) {
 }
 function setVariantTab(tab) {
   if (!V_TAB_BY_KEY[tab]) tab = 'overview';
-  // 4模不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
+  // 多模同框不可用时优先落单版 3D，别把用户甩回概览；3D 也禁用才退 overview。
   if (tab === 'quad' && $('quadBtn')?.disabled) tab = '3d';
   if ($(V_TAB_BY_KEY[tab].id)?.disabled) tab = 'overview';   // 门控态不接受禁用 tab（深链已退回，这里是点击兜底）
   vTab = tab;
-  const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 4模同框占用借来的 #viewport
+  const stage = V_TAB_BY_KEY[tab].stage;   // 3D / 多模同框占用借来的 #viewport
   for (const s of V_TAB_SPECS) {
     const panel = $(s.panel); if (panel) panel.hidden = s.key !== tab;
     const el = $(s.id); if (!el) continue;
@@ -379,7 +386,7 @@ function setVariantTab(tab) {
     el.setAttribute('aria-selected', s.key === tab ? 'true' : 'false');
     el.tabIndex = s.key === tab ? 0 : -1;   // 154 §六：roving tabindex 随切换同步
   }
-  $('v3dPick').hidden = tab !== '3d';   // 4模同框四版同看，顶部单版切换器隐藏
+  $('v3dPick').hidden = tab !== '3d';   // 多模同框四版同看，顶部单版切换器隐藏
   syncUrl({ tab: 'variant' });
   if (!stage) {
     if (quadOn) exitQuad();          // 离开舞台：先释放四份场景
@@ -398,7 +405,7 @@ function setVariantTab(tab) {
       else ensureVariant3D();      // 没进过单版：取第一版铺上，别留空舞台
     });
   } else if (tab === 'quad' && !quadOn) {
-    toggleQuad();   // 4模同框：async 取 4 份读数后借视口铺 2×2
+    toggleQuad();   // 多模同框：async 取 4 份读数后借视口铺 2×2
   }
 }
 function takeDeepObj() {
@@ -582,7 +589,7 @@ function renderDefLegend() {
   else if (eff === 'comp') html = `连通块：每块一色（焊 0.1mm，≠UV 岛）<br>`;
   else html = `${sw(FLAG_COLOR[0], '未标记')} ${sw(SUS_COLOR, '可疑件')}<br>判据来自 part_peek，本页只画不改。<br>`;
   if (eff !== dmode)
-    html += `<span style="color:#ffb347">⚠ 选了 ${D_MODE_LABEL[dmode]} 但本读数无该逐顶点数据，已回落热力</span><br>`;
+    html += `<span class="warn-tx">⚠ 选了 ${D_MODE_LABEL[dmode]} 但本读数无该逐顶点数据，已回落热力</span><br>`;
   const over = [];
   if ($('tDef').checked) over.push(`<span style="color:${SEV_HEX[3]}">━</span> 形变超线（按热力分档）`);
   if ($('tSeam').checked) over.push(`<span style="color:#ff5d5d">━</span> 同壳接缝（实线）　<span style="color:#ffa63f">•</span> 跨${partTerm('component')}接缝（点）`);
@@ -753,7 +760,7 @@ async function renderVariantGuide(idx = _vPicked) {
     const sevLine = sev ? `<br>分级：<b style="color:${SEV_COLOR[tagTxt === '结构破损' ? 'STRUCT' : sev] || '#ccc'}">${sev}${tagTxt ? '·' + tagTxt : ''}</b> ${esc(pick.severity_reason || '')}` : '';
     el.innerHTML = `<span class="part-hit">${partTerm('component')}#${idx}</span> · ${pick.verts.toLocaleString()}v @${bandLabel(pick.y_band)}<br>
       旧比例判据：${esc(s)}${sevLine}<br><span style="color:${bndTone(pick)}">边界 ${pick.boundary_edges}</span> · 非流形 ${pick.nonmanifold_edges} · 绕向 ${pick.flip_edges}
-      ${sp >= 3 ? `<br><span style="color:#ffb347">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
+      ${sp >= 3 ? `<br><span class="warn-tx">⚠ 跨 ${sp} 身高带（长壳）→ 不能整块绑死，heat + 吸附</span>` : ''}<br>${act}`;
     el.querySelector('#vGoPartsPart').onclick = () => gotoPartExpected(idx);
     return;
   }
@@ -778,9 +785,11 @@ async function renderVariantGuide(idx = _vPicked) {
     .filter(k => acts[k]).map(k => `${k} ${acts[k]}`).join(' · ') || '无';
   const longBand = cp.filter(p => bandSpan(p) >= 3).length;   // 167-2：按 bbox 跨度，不再用重心 y_band 冒充跨度
   const GUIDE = {
+    edge: `红=非流形边（≥3 面共边）· 品红=绕向翻转（2 面反向）；短边 <0.5mm 不画（投影即噪点），与服务端边级图同口径。`
+      + `点连通块看该件判据；整件分级看「分级总览」。`,
     clay: '先看整体轮廓；发现局部异常后切「判据分色」定位。',
     comp: `焊后${partTerm('component')} ${parts.length} 个（0.1mm 焊，≠${partTerm('semantic')}）。数量明显多于${partTerm('semantic')}数 = 拓扑碎块/未焊，不是真的拆成了这么多件。`,
-    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b style="color:#ffb347">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
+    sus: `本版 <span class="part-hit">${sus} 个</span>可疑${partTerm('component')}（${kindText}）${(() => { const n = cp.filter(p => p.severity_tag === 'STRUCTURAL').length; return n ? `，其中<b class="warn-tx">结构破损 ${n} 件</b>（高密度非流形，建议局部修复或重摇，不降级）` : ''; })()}。按处置候选：${actText}（回生成端=先目检是否真缺件）；点橙红区域看具体是哪一个。${srcNote}`,
     flags: `判据分布：${kindText}。碎/开壳 → 先目检是否缺件，确认缺件才回生成端；负体积 → 翻法线；非流形 → 修边。`,
     band: `跨 ≥3 身高带的长壳 ${longBand} 个${partTerm('component')}需 heat + 吸附，不能整个权重 1.0（119 §四）。`,
   };
@@ -1106,7 +1115,8 @@ const wireDefectTabs = defectTabs.wireDefectTabs;
 const renderPoseBar = defectTabs.renderPoseBar;
 const renderPoseTable = defectTabs.renderPoseTable;
 
-const makeVariantReadsCtx = () => ({ $, curAsset: () => curAsset, setVariantTab: t => setVariantTab(t) });
+const makeVariantReadsCtx = () => ({ $, curAsset: () => curAsset, setVariantTab: t => setVariantTab(t),
+  focus: () => _vFocus, pickVariant: n => pickVariantFromData(n) });
 const variantReads = createVariantReads(makeVariantReadsCtx());
 const renderVariantSelection = variantReads.renderVariantSelection;
 const renderVariantDiff = variantReads.renderVariantDiff;
@@ -1137,6 +1147,16 @@ function syncVariantFocus(name) {
   document.querySelectorAll('#variantGrid .vcard').forEach(x => x.classList.toggle('sel', x.dataset.obj === name));
   document.querySelectorAll('#v3dPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
   document.querySelectorAll('#partPick .chipbtn').forEach(x => x.classList.toggle('on', x.dataset.n === name));
+  document.querySelectorAll('#variantSelectionChart .sel-row').forEach(x => x.classList.toggle('cur', x.dataset.name === name));
+  document.querySelectorAll('#variantDiff .mx-vh').forEach(x => x.classList.toggle('cur', x.dataset.v === name));   // R51-F3：矩阵列头跟当前版
+}
+/* R49-F5：数据表点行 → 切到那一版进 3D，选版线索与当前查看对象接上。 */
+function pickVariantFromData(name) {
+  const dir = curAsset?.dir;
+  if (!dir || !name) return;
+  syncVariantFocus(name);
+  setVariantTab('3d');
+  openVariant3D(name, dir);
 }
 
 async function renderV3dPick() {
@@ -1211,7 +1231,16 @@ async function renderVariant() {
     `<div class="guide">该资产没有登记到白模目录（<code>obj原始模型*/</code> 或 <code>生成源*/</code>）。生成件进门后跑：<br>
      <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（119 §五：全保留全登记）</div>`;
   const noBlender = !(stat?.env?.blender);
+  // R51-F5：概览卡选版角标——决策链起点一眼答「先看哪版」；只读 pm.selection（与数据表同源，不新算）。
+  // 排序保持落盘序（chips/件号同序锚点不动），让 #1 靠角标现形而不是靠挪卡位。
+  const selByStem = Object.fromEntries(((pm.selection?.variants) || []).map(s => [stemOf(s.name), s]));
   grid.innerHTML = genNote + vs.map(v => {
+    const sv = selByStem[stemOf(v.name)];
+    const selChip = sv ? `<div class="vsel-chip">
+      ${sv.is_baseline ? `<span class="base" title="候选基准版（红线⑦：候选≠定版，依据见数据表）">🧭候选</span>` : ''}
+      <span class="rank" title="同批选版线索 #名次（基准版候选序，非单项排名）">#${sv.rank}</span>
+      ${sv.freshness && sv.freshness !== 'fresh' ? `<span class="untrust" title="读数新鲜度：${esc(FRESH_MARK[sv.freshness] || sv.freshness)}，名次不可信——重跑见数据表底部">⏳${esc(FRESH_MARK[sv.freshness] || sv.freshness)}</span>` : ''}
+    </div>` : '';
     const png = (pm.pngs || []).find(p => stemOf(p.in) === stemOf(v.name));
     const cmd = `blender -b -P _rigcheck/part_color.py -- --in "${v.dir}/${v.name}" --outdir _rigcheck/reports/${dir}_parts --tag ${stemOf(v.name)}_p --meta`;
     const isGlb = /\.glb$/i.test(v.name);
@@ -1234,12 +1263,12 @@ async function renderVariant() {
       ? `<span class="bg">连通块 <b>${v.n_parts}</b>${v.n_suspect ? ` <span class="warn">可疑 ${v.n_suspect}</span>` : ''}</span>
          <span class="bg" title="S4b 拆件节点序（multipart）；与左侧连通块不是同一口径">语义部件 <b>${v.multipart?.summary?.n_parts ?? '—'}</b></span>
          <span class="bg">v <b>${(v.verts ?? 0).toLocaleString()}</b></span>
-         <span class="bg">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
+         <span class="bg" title="OBJ 多边形行数（四边面记 1）；预算门禁与 3D 页顶带用三角面数，两者不同口径">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
       : `<span class="bg warn">未登记</span>`;
     return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}"
       data-testid="vw-variant-card" data-name="${esc(v.name)}" data-obj="${esc(v.name)}"
-      title="${esc(v.dir)}/${esc(v.name)}${v.registered && !v.broken ? ' · 点开看白模 3D' : '（未登记/损坏，不能开 3D）'}">
-      ${img}<div class="nm">${esc(stemOf(v.name))}</div>${bg}
+      title="${esc(v.dir)}/${esc(v.name)}${v.broken ? '（读数损坏，不能开 3D）' : v.registered ? ' · 点开看白模 3D' : ' · 未登记，点开看 3D（分件现算）'}">
+      ${img}<div class="vnow" aria-hidden="true">▶ 正在查看</div>${selChip}<div class="nm">${esc(stemOf(v.name))}</div>${bg}
     </div>`;
   }).join('') + (noBlender ? `<div class="guide" style="grid-column:1/-1">
     ⚠ <b>Blender 未找到 → 分色图渲不了</b>（数字读数不受影响）。配置三选一：
@@ -1373,7 +1402,7 @@ async function renderPart() {
       return p && m.verts === p.verts;
     }).length;
     const alignedNote = nAligned
-      ? `<span style="color:#7bd88f">${nAligned}/${mpParts.length} 个${partTerm('semantic')}顶点数对齐（可跨表对读）</span>`
+      ? `<span class="ok-tx">${nAligned}/${mpParts.length} 个${partTerm('semantic')}顶点数对齐（可跨表对读）</span>`
       : `<span style="color:var(--dim)">两侧口径/件数不一致（part_peek ${full.parts?.length ?? '?'} 个${partTerm('component')} vs multipart ${mpParts.length} 个${partTerm('semantic')}）——本表按 S4b 节点序独立展示，不与左表逐行对读</span>`;
     const mpRows = mpParts.map((m, i) => {
       const r = multipartRow(full.parts, mpParts, i);
@@ -1421,7 +1450,7 @@ async function renderPart() {
           ${partTerm('component')}边界对齐单骨影响域（解剖边界拆件/硬质附件）→ 整块权重 1.0；<br>
           跨关节长壳（裙摆/大袖/躯干）与 Tripo 自由拆件 → heat + 零权重吸附；<br>
           跨多骨域的长壳整块绑死必撕裂。
-          ${nSpan ? `<div style="color:#ffb347; margin-top:5px">⚠ ${nSpan} 个${partTerm('component')}跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整块绑死。</div>` : ''}
+          ${nSpan ? `<div class="warn-tx" style="margin-top:5px">⚠ ${nSpan} 个${partTerm('component')}跨 ≥3 身高带（按 bbox，非重心）→ 长壳，不能整块绑死。</div>` : ''}
           ${nBnd ? `<div style="color:#ff8b6b; margin-top:3px">⚠ ${nBnd} 个${partTerm('component')}边界边/顶点 ≥5% → 开放面（裙片/发片/丝带多属正常）；「拓扑」列已按 b/χ 归类，只有「多开口」且洞占比高才按碎裂/开壳处理（docs/712）。</div>` : ''}
           <div style="margin-top:4px">「拓扑」列右上角 ↑N = 非流形顶点（蝴蝶结，两片面只在一个点相接）；这是焊接后口径，接缝处会天然出现，**只作信息位不进可疑${partTerm('component')}**——χ 比 2 多出的量多半就是它（docs/712 §落地二）。</div>
         </div>
@@ -1685,10 +1714,16 @@ function renderAssetLevel() {
   if (!box) return;
   const a = curAsset;
   if (!a) { box.innerHTML = ''; return; }
+  const g = a.files?.glb || {};
+  const gateOpts = {
+    stale: g.stale,
+    resolvedBy: g.resolved_by,
+    ruleRevUnknown: (a.flags || []).some(f => f.code === 'RULE_REV_UNKNOWN'),
+  };
   const blocks = [
     boneAxisHtml(a.bone_axis),
     seamSlipHtml(a.seam_slip, a.seam_slip_all),
-    glbGateBriefHtml(a.glb_gate_brief),
+    glbGateBriefHtml(a.glb_gate_brief, gateOpts),
   ];
   const structNote = (D.mode === 'structure')
     ? `<div class="dlvl-sec dstruct-note" data-testid="vw-defect-structnote"><span class="dlvl-sec-k">本读数 = 结构模式</span>`
@@ -1738,7 +1773,7 @@ if (apiOK) {
     const card = m => {
       const c = sourceCard(m, { gate, curAssetDir: curAsset?.dir, sevCss, esc, when, fmt });
       return `<div class="irep" style="cursor:pointer" data-f="${esc(m.file)}" data-testid="vw-source-card" data-bad="${c.bad}" data-kind="${c.kind}">
-        <div class="ih">${c.kindTag}${esc(m.name)}${c.isMine ? ' <span style="color:#7bd88f">·本资产</span>' : ''}</div>
+        <div class="ih">${c.kindTag}${esc(m.name)}${c.isMine ? ' <span class="ok-tx">·本资产</span>' : ''}</div>
         <span style="color:var(--dim)">${c.metaHtml}</span><br>${c.whoHtml}</div>`;
     };
     $('srcGrid').innerHTML = metas.length ? metas.map(card).join('')
@@ -1924,14 +1959,14 @@ if (apiOK) {
           ${m.broken ? '<span class="warn">⚠ 读不出</span>'
             : m.flags?.length ? `<span class="warn">⚠${m.flags.length}</span>`
             : m.risk_source === 'fallback' ? '<span class="warn">⚠ 兜底</span>'
-            : '<span style="color:#7bd88f">✓</span>'}</div>
+            : '<span class="ok-tx">✓</span>'}</div>
         ${m.broken ? `<div style="color:#ff8c42">⚠ 报告读不出：${esc(m.broken)}——不是「没风险」</div>` : ''}
         ${(m.flags || []).map(w => `<span class="warn">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
         ${(m.neutral || []).map(w => `<span style="color:var(--dim)">${w.replace(/</g, '&lt;')}</span>`).join('<br>') || ''}
         ${!m.broken && !m.flags?.length && !m.neutral?.length
           ? (m.risk_source === 'fallback'
               ? '<span class="warn">⚠ 风险行按 ⚠ 前缀近似（intake_watch 不可用），可能少报——别当「无风险」</span>'
-              : '<span style="color:#7bd88f">无风险</span>')
+              : '<span class="ok-tx">无风险</span>')
           : ''}
       </div>`).join('')}`).join('');
     $('intakeGrid').querySelectorAll('.irep').forEach(el => el.onclick = () => {
@@ -1999,6 +2034,12 @@ if (apiOK) {
     $('bbNext').textContent = curNext ||
       (acts.length ? '' : (curAsset.status || '').startsWith('PASS') ? '（PASS：无待办命令）' : '（无 actions）');
     $('bbNext').dataset.more = acts.length > 1 ? `+${acts.length - 1} 条` : '';
+    // 颜色即状态（借 wem-mv 的 palette-state 思路）：底栏上沿窄色条随资产状态变色，
+    // PASS 绿 / 超标黄 / 阻断缺件红；无资产回灰。CSS 里 data-state 出样式。
+    const st = String(curAsset.status || '');
+    const state = st === 'PASS' ? 'ok'
+      : (st === 'BLOCKED' || st === 'FAIL' || st === 'MISSING') ? 'bad' : 'warn';
+    $('bottombar').dataset.state = state;
   }
 
   function renderOverview() {
@@ -2048,18 +2089,23 @@ if (apiOK) {
       const dsum = ds ? `<div class="dsum">形变 <b>${ds.poses_run}</b> 跑${peakTag}${edgeTag}${overTag}${olpTag}${gateTag}${pk && a.gate_mm ? `（${pk.mm > a.gate_mm ? '⌈' : '✓'}${(pk.mm / a.gate_mm).toFixed(1)}× gate）` : ''}</div>` : '';
       const aflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
       const flagTags = aflags.length ? `<div class="aflags" data-testid="vw-asset-flag-row" role="list">`
-        + aflags.map(f => `<span role="listitem" class="flag ${f.level}" title="${esc(f.msg)}">`
-          + `${f.level === 'red' ? '■' : '▲'} ${esc(f.code)}<span class="fl-dim">${esc((f.msg || '').slice(0, 42))}…</span></span>`).join('')
+        + groupFlags(aflags).map(g => {
+          const icon = g.level === 'red' ? '■' : g.level === 'info' ? '○' : '▲';
+          const tip = g.n > 1 ? g.msgs.map((m, i) => `${i + 1}. ${m}`).join('\n') : (g.msgs[0] || '');
+          const snip = esc((g.msgs[0] || '').slice(0, 42));
+          return `<span role="listitem" class="flag ${g.level}" title="${esc(tip)}">`
+            + `${icon} ${esc(g.code)}${g.n > 1 ? ` <b>×${g.n}</b>` : ''}<span class="fl-dim">${snip}…</span></span>`;
+        }).join('')
         + `</div>` : '';
       const anim = a.anim_summary || {};
       const spark = Object.keys(anim).length ? `<div class="spark">${Object.values(anim)
           .map(x => `<i style="height:${Math.max(8, Math.round(x.max_mm / (a.gate_mm || gate) * 10))}px" title="最坏帧 ${esc(x.worst_frame)} · ${x.max_mm}mm · ${x.frames_sampled ?? x.frames}采样帧${x.edges_over_gate != null ? ` · 跨帧超线边 ${x.edges_over_gate}` : ''}"></i>`).join('')}
         </div><div class="spark-l">动作超标概览（柱高=max_mm/gate，本件 gate ${a.gate_mm ?? '—'}mm）· 最坏 <b>${(() => { const vs = Object.values(anim).map(x => x.max_mm).filter(v => typeof v === 'number'); return vs.length ? Math.max(...vs).toFixed(1) + 'mm' : '—'; })()}</b></div>` : '';
       const vers = (a.versions || []).map(x =>
-        `<div>S${x.stage} ${esc(x.name)}${x.referenced ? ' <span style="color:#7bd88f">在链</span>' : ''}</div>`).join('');
+        `<div>S${x.stage} ${esc(x.name)}${x.referenced ? ' <span class="ok-tx">在链</span>' : ''}</div>`).join('');
       const det = (a.known_limits?.length || a.reasons?.length || vers) ? `<details>
         <summary>体检详情（known_limits / 超标原因 / 版本链）</summary>
-        ${(a.reasons||[]).map(r => `<div class="lim" style="color:#ffb347">${esc(r)}</div>`).join('')}
+        ${(a.reasons||[]).map(r => `<div class="lim warn-tx">${esc(r)}</div>`).join('')}
         ${(a.known_limits||[]).map(l => `<div class="lim">${esc(l)}</div>`).join('')}
         ${vers ? `<div style="color:var(--dim); margin-top:4px">版本链</div>${vers}` : ''}
       </details>` : '';
@@ -2135,6 +2181,71 @@ if (apiOK) {
           });
         }, 150);
       };
+    }
+    // 台账页资产总览：搜索 + 排序
+    const assetSearch = $('assetSearch');
+    const assetSort = $('assetSort');
+    const assetCount = $('assetCount');
+    const filterAndSortAssets = () => {
+      const q = assetSearch?.value.trim().toLowerCase() || '';
+      const sortBy = assetSort?.value || 'name';
+      let assets = [...stat.assets];
+      if (q) {
+        assets = assets.filter(a => {
+          const text = [a.dir, a.status, ...(a.flags || []).map(f => f.code)].join(' ').toLowerCase();
+          return text.includes(q);
+        });
+      }
+      assets.sort((a, b) => {
+        if (sortBy === 'severity') {
+          const severity = (asset) => {
+            const flags = asset.flags || [];
+            if (flags.some(f => f.level === 'red')) return 0;
+            if (flags.some(f => f.level === 'yellow')) return 1;
+            return 2;
+          };
+          return severity(a) - severity(b);
+        } else if (sortBy === 'stage') {
+          return (a.pointer || 0) - (b.pointer || 0);
+        } else if (sortBy === 'tris') {
+          return (b.tri || 0) - (a.tri || 0);
+        } else {
+          return a.dir.localeCompare(b.dir);
+        }
+      });
+      ag.innerHTML = assets.map(cardOf).join('');
+      if (assetCount) {
+        assetCount.textContent = `${assets.length} / ${stat.assets.length} 件`;
+      }
+      ag.querySelectorAll('[data-p]').forEach(b => b.onclick = () => postPath(b));
+      ag.querySelectorAll('[data-refimg]').forEach(b => b.onclick = () => openRefImg(b.dataset.refimg));
+      ag.querySelectorAll('[data-variant]').forEach(b => b.onclick = () => {
+        setAsset(b.dataset.variant, 'reload');
+        showPane('variant');
+      });
+      ag.querySelectorAll('[data-d]').forEach(b => b.onclick = e => {
+        e.stopPropagation();
+        gotoDefect(b.dataset.d, b.dataset.dir);
+      });
+      ag.querySelectorAll('.acard').forEach(c => {
+        c.onclick = () => setAsset(c.dataset.dir, null);
+        c.classList.toggle('sel', c.dataset.dir === curAsset?.dir);
+      });
+    };
+    if (assetSearch && !assetSearch.dataset.bound) {
+      assetSearch.dataset.bound = '1';
+      let _aq = 0;
+      assetSearch.oninput = () => {
+        clearTimeout(_aq);
+        _aq = setTimeout(filterAndSortAssets, 150);
+      };
+    }
+    if (assetSort && !assetSort.dataset.bound) {
+      assetSort.dataset.bound = '1';
+      assetSort.onchange = filterAndSortAssets;
+    }
+    if (assetCount) {
+      assetCount.textContent = `${stat.assets.length} 件`;
     }
   }
 
@@ -2212,6 +2323,7 @@ if (apiOK) {
       setTimeout(() => setVariantTab(target), 0);
     }
   }
+  window.__viewerReady = true;   // R53-F7：初始化恢复完成后再允许 showPane 回写 URL
   gotoDefect = (f, dir) => {
     if (dir && findAsset(dir)) setAsset(dir, null);
     return switchData(f, { tab: 'defect' });
@@ -2321,6 +2433,113 @@ if (apiOK) {
   };
   refreshStatHook = refreshStat;
   renderSourcesHook = renderSources;
+
+  /* 全局命令面板：Ctrl+K 唤起，跨资产/工具/锐评统一搜索。数据源按需 fetch，不预载。 */
+  (function initCmdPalette() {
+    const pal = $('cmdPalette'), input = $('cmdInput'), results = $('cmdResults');
+    if (!pal || !input || !results) return;
+    let _items = [], _sel = 0, _toolsCache = null, _critCache = null;
+
+    const open = () => {
+      pal.setAttribute('aria-hidden', 'false'); pal.removeAttribute('inert');
+      input.value = ''; _items = []; _sel = 0; renderResults('');
+      input.focus();
+    };
+    const close = () => {
+      pal.setAttribute('aria-hidden', 'true'); pal.setAttribute('inert', '');
+      $('btnDrawer')?.focus();
+    };
+    const hl = (text, q) => {
+      if (!q) return esc(text);
+      const i = text.toLowerCase().indexOf(q.toLowerCase());
+      if (i < 0) return esc(text);
+      return esc(text.slice(0, i) + '«' + text.slice(i, i + q.length) + '»' + text.slice(i + q.length));
+    };
+    // 搜索结果渲染：«» 标记命中段（CSS 里 mark 高亮）
+    const renderResults = (q) => {
+      results.innerHTML = '';
+      if (!q) { results.innerHTML = '<div class="cmd-empty">输入关键词搜索资产、工具或锐评…</div>'; return; }
+      if (!_items.length) { results.innerHTML = '<div class="cmd-empty">没有匹配项</div>'; return; }
+      let lastGroup = '';
+      _items.forEach((it, idx) => {
+        if (it.group !== lastGroup) {
+          lastGroup = it.group;
+          const g = document.createElement('div'); g.className = 'cmd-group'; g.textContent = it.group;
+          results.appendChild(g);
+        }
+        const el = document.createElement('div');
+        el.className = 'cmd-item' + (idx === _sel ? ' on' : '');
+        el.setAttribute('role', 'option');
+        el.innerHTML = `<span class="cmd-icon">${it.icon}</span><span>${hl(it.title, q)}</span>`
+          + (it.sub ? `<span class="cmd-sub">${esc(it.sub)}</span>` : '');
+        el.onclick = () => { _sel = idx; goto(); };
+        el.onmouseenter = () => { _sel = idx; results.querySelectorAll('.cmd-item').forEach((n, i) => n.classList.toggle('on', i === _sel)); };
+        results.appendChild(el);
+      });
+    };
+    // 搜索：资产（本地 stat）+ 工具（/api/tools 缓存）+ 锐评（/api/critique 缓存）
+    // 资产同步先渲染，工具/锐评异步补充（fetch 慢或不阻塞资产结果）
+    const searchAssets = (ql) => {
+      const out = [];
+      (stat?.assets || []).forEach(a => {
+        const hay = [a.dir, a.status, ...(a.flags || []).map(f => f.code)].join(' ').toLowerCase();
+        if (hay.includes(ql)) out.push({ group: '资产', icon: '◫', title: a.dir, sub: `S${a.pointer ?? '—'} · ${a.status}`, act: () => { setAsset(a.dir, null); showPane('overview'); } });
+      });
+      return out;
+    };
+    const doSearch = async (q) => {
+      const ql = q.toLowerCase();
+      // 1. 资产同步：立即渲染，不等网络
+      _items = searchAssets(ql);
+      _sel = 0;
+      renderResults(q);
+      // 2. 工具/锐评异步补充（缓存优先，fetch 失败静默）
+      try {
+        if (_toolsCache === null) { const j = await fetchJson('/api/tools'); _toolsCache = j.rows || j.tools || (Array.isArray(j) ? j : []); }
+        _toolsCache.forEach(t => {
+          const name = t.file || t.name || t.script || '';
+          const hay = [name, t.cap || '', (t.purpose || '').slice(0, 80)].join(' ').toLowerCase();
+          if (hay.includes(ql)) _items.push({ group: '工具', icon: '⚒', title: name, sub: t.cap || '', act: () => { showPane('tools'); toast('工具：' + name); } });
+        });
+      } catch { /* 工具不可达：只出资产结果 */ }
+      try {
+        if (_critCache === null) { const c = await fetchJson('/api/critique'); _critCache = c.items || c.rows || []; }
+        _critCache.forEach(c => {
+          const hay = [c.id || '', c.claim || '', (c.asset || '')].join(' ').toLowerCase();
+          if (hay.includes(ql)) _items.push({ group: '锐评', icon: '≋', title: (c.id || '') + ' · ' + (c.claim || '').slice(0, 40), sub: c.asset || '', act: () => { showPane('ledger'); ledTab('crit'); toast('锐评：' + (c.id || '')); } });
+        });
+      } catch { /* 锐评不可达：只出资产+工具 */ }
+      // 3. 截断：每组最多 6 条，总 18 条；重新渲染（含工具/锐评）
+      const byGroup = {};
+      _items = _items.filter(it => { byGroup[it.group] = (byGroup[it.group] || 0) + 1; return byGroup[it.group] <= 6; }).slice(0, 18);
+      _sel = 0;
+      renderResults(q);
+    };
+    const goto = () => {
+      const it = _items[_sel];
+      if (!it || !it.act) return;
+      it.act(); close();
+    };
+    // 键盘导航
+    input.addEventListener('input', () => { const q = input.value.trim(); q ? doSearch(q) : renderResults(''); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); _sel = Math.min(_sel + 1, _items.length - 1); renderResults(input.value.trim()); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); _sel = Math.max(_sel - 1, 0); renderResults(input.value.trim()); }
+      else if (e.key === 'Enter') { e.preventDefault(); goto(); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+    // 全局 Ctrl+K / Cmd+K
+    addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        pal.getAttribute('aria-hidden') === 'true' ? open() : close();
+      }
+    });
+    // 点击背景关闭
+    pal.querySelector('[data-cmd-close]')?.addEventListener('click', close);
+    // 顶栏可见入口（ discoverability：不只靠快捷键）
+    $('btnCmd')?.addEventListener('click', open);
+  })();
 } else {
   $('astatus').textContent = '裸 http.server 模式：仅缺陷定位可用；正式启动请用 python _rigcheck\\run.py serve';
 }
@@ -2740,14 +2959,20 @@ function updateCanvasLabel() {
   if (!cv) return;
   const a = curAsset ? curAsset.dir : '未选资产';
   const src = (DATA || '').split(/[\\/]/).pop() || '无读数';
-  const bits = [`3D 形变视图：${a}，读数 ${src}`];
+  // R53-F8：#c 由白模/UV/动作/形变四页共用，视图名必须跟当前页走，形变专属提示只在形变页追加。
+  const viewName = curTab === 'variant' ? '白模 3D 视图'
+    : curTab === 'uv' ? 'UV 3D 视图'
+    : curTab === 'anim' ? '动作逐帧 3D 视图'
+    : curTab === 'defect' ? '3D 形变视图'
+    : '3D 视图';
+  const bits = [`${viewName}：${a}，读数 ${src}`];
   if (D.poses.length) {
     const w = worstPose(D.poses)?.max_mm;
     bits.push(`共 ${D.poses.length} 个姿态，最坏 ${fmtMm(w)}mm（${ratioOf(w, gate)}×gate）`);
     const sel = D.poses[selPose];
     if (sel) bits.push(`当前姿态 ${poseLabel(sel)}，${fmtMm(sel.max_mm)}mm，${sel.over} 条超线边`);
   }
-  bits.push('逐条超线边与接缝读数在「读数表」子页里');
+  if (curTab === 'defect') bits.push('逐条超线边与接缝读数在「读数表」子页里');
   cv.setAttribute('aria-label', bits.join('；'));
 }
 
@@ -3421,7 +3646,11 @@ function exitQuad() {
   if (!quadOn) return;
   quadOn = false;
   $('viewport').classList.remove('quad-on');
+  $('v3dHost').classList.remove('quad-dock');   // R49-F4：dock 回右上角
   $('v3dSummary').innerHTML = quadMeta.length ? '已退出对比。点「3D」tab 看单版。' : '—';
+  const rb = resBadge(D?.resolution);            // R49-F4：单版分辨率行随单版视图回来
+  $('vResTag').style.display = rb.hidden ? 'none' : '';
+  $('vResTag').innerHTML = rb.html;
   disposeQuad();
   if (renderer) renderer.setScissorTest(false);
   requestAnimationFrame(resize);
@@ -3434,11 +3663,12 @@ async function toggleQuad() {
   const gen = (curAsset?.generations || []).find(g => g.name === curGen);
   const { playable } = variantPool(pm, gen?.dir);
   const vs = playable.slice(0, 4);
-  // 门控失败时如果当前还停在「四模同框」，不能把用户干留在空 2×2：
+  if (playable.length > 4) toast(`登记 ${playable.length} 版，同框取前 4 版；其余在「概览」逐版看`);   // R49-F4：静默丢第 5 版→明说
+  // 门控失败时如果当前还停在「多模同框」，不能把用户干留在空 2×2：
   // 落到单版 3D（再由 setVariantTab 的门控决定是否能进），并保留 toast 说明原因。
   const leaveQuadTo3D = () => { if (vTab === 'quad') setVariantTab('3d'); };
   if (_vGateState.quad === false) {
-    toast('当前生成源不足 2 版，无法 4模同框');
+    toast('当前生成源不足 2 版，无法多模同框');
     leaveQuadTo3D();
     return;
   }
@@ -3462,8 +3692,10 @@ async function toggleQuad() {
     quadOn = true;
     borrow3DToVariant();
     $('viewport').classList.add('quad-on');
+    $('v3dHost').classList.add('quad-dock');     // R49-F4：dock 挪到底部，别压右上象限（720p 实测挡 38%）
+    $('vResTag').style.display = 'none';         // R49-F4：单版分辨率行不属于四版对比，退出时恢复
     $('v3dSummary').innerHTML = `<b style="color:var(--tx)">四版对比</b><br>${vs.length} 版并排 · 同步转/缩<br>
-      <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}</span>`;
+      <span style="color:var(--dim)">每版独立归一化取景；${vMode === 'edge' ? '灰模 + 红/品红缺陷边（与单版同口径）' : '颜色 = part_peek suspect（不新算指标）'}；分辨率/面数判词只随单版看，点「3D」回单版。</span>`;
     requestAnimationFrame(resize);
     toast('四版同看已开：拖任一处，四版同步转');
   } catch (e) {
