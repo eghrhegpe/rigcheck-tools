@@ -483,7 +483,7 @@ TOOLS = {
     "skirt_verdict": {
         "file": "skirt_verdict.py", "runner": "blender+python",
         "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE",
-                   "VERDICT_DRIVE", "VERDICT_LEGPEN"),
+                   "VERDICT_DRIVE", "VERDICT_LEGPEN", "VERDICT_NO_SPRING"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
     },
     "pose_canonical": {

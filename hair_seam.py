@@ -1,4 +1,3 @@
-import sys
 # AI生成
 """hair_seam.py — 邻壳张缝：bind 时贴在一起的两张发卡，开弹簧后张开了多少
 
