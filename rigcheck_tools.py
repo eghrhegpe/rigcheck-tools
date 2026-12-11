@@ -486,6 +486,13 @@ TOOLS = {
                    "VERDICT_DRIVE", "VERDICT_LEGPEN", "VERDICT_NO_SPRING"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
     },
+    "skirt_stress_pose": {
+        "file": "skirt_stress_pose.py", "runner": "blender",
+        "digest": ("RESULT ", "Traceback"), "entry": "gate",
+        "purpose": "复合姿势应力：rest/arms_up/torso_twist/deep_squat/stride/skirt_45 六姿势，"
+                   "BVH 体内射线量穿透并给骨段归因 + 裙边 maxΔ + 正/侧渲染。"
+                   "补 probe_deform 单骨驱动测不到的跨骨冲突（裙随 hips 刚转 -> 边长恒 0 假绿）",
+    },
     "pose_canonical": {
         "file": "pose_canonical.py", "runner": "blender_script",
         "digest": ("动作库", "POSE_CANONICAL", "canonical"),

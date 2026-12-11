@@ -54,22 +54,32 @@ def edge_delta_mm(rest: np.ndarray, V: np.ndarray, e: np.ndarray):
     return (l1 - l0) * 1000.0, l0
 
 
-def stretch_stats(V: np.ndarray, rest: np.ndarray, e: np.ndarray, pct=99.0, min_len=0.008):
-    """边长伸长：返回 (相对 p99, 相对 max, 绝对 max_mm, 绝对 p99_mm, >5mm 边数)。
+def stretch_stats(V: np.ndarray, rest: np.ndarray, e: np.ndarray, pct=99.0, min_len=0.008,
+                  min_abs_len=0.002):
+    """边长伸长：返回 (相对 p99, 相对 max, 绝对 max_mm, 绝对 p99_mm, >5mm 边数, 短边豁免)。
 
-    min_len：短于该值的边不参与相对统计——粗网格上 4mm 的小边一动就是 +100%，
+    min_len：短于该值的边不参与**相对**统计——粗网格上 4mm 的小边一动就是 +100%，
     但它对观感没有意义（这件裙子三角边长中位 8mm，p05 只有 3mm）。
+    min_abs_len：短于该值的边不参与**参照口径**统计（对齐 3dneko cloth validator 的
+    `l0 >= 0.002` 门限）；但主判据仍用全部边，豁免只作为报告项，避免假绿。
+    第 6 项 = {"exempt_edges", "exempt_max_mm", "eff_max_mm"}，eff_max 才是豁免后读数。
     """
     dl, l0 = edge_delta_mm(rest, V, e)
     ad = np.abs(dl)
     abs_max = float(ad.max()) if len(ad) else 0.0
     abs_p99 = float(np.percentile(ad, 99.0)) if len(ad) else 0.0
     n_big = int((ad > 5.0).sum())
+    ok_abs = l0 >= min_abs_len
+    n_lt = int((~ok_abs).sum())
+    max_lt = float(ad[~ok_abs].max()) if n_lt else 0.0
+    eff_max = float(ad[ok_abs].max()) if ok_abs.any() else abs_max
+    exempt = {"exempt_edges": n_lt, "exempt_max_mm": round(max_lt, 3),
+              "eff_max_mm": round(eff_max, 3)}
     ok = l0 >= min_len
     if not ok.any():
-        return 0.0, 0.0, abs_max, abs_p99, n_big
+        return 0.0, 0.0, abs_max, abs_p99, n_big, exempt
     s = dl[ok] / (l0[ok] * 1000.0)   # dl 是 mm、l0 是 m，先统一再除；等价 l1/l0 - 1
-    return float(np.percentile(s, pct)), float(s.max()), abs_max, abs_p99, n_big
+    return float(np.percentile(s, pct)), float(s.max()), abs_max, abs_p99, n_big, exempt
 
 
 def disp_stats(V: np.ndarray, rest: np.ndarray):

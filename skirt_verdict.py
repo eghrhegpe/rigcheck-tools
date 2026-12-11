@@ -331,7 +331,7 @@ for deg in ANGLES:
     dg.update()
     V = skirt_world(dg)
     dmax, d95, dmean = SM.disp_stats(V, rest_v)
-    p99, smax, amax, ap99, nbig = SM.stretch_stats(V, rest_v, E)
+    p99, smax, amax, ap99, nbig, exempt = SM.stretch_stats(V, rest_v, E)
     pen = np.zeros(len(V))
     for s in SIDES:
         Mh = arm.matrix_world @ arm.pose.bones[s].matrix
@@ -340,7 +340,7 @@ for deg in ANGLES:
     hip = np.array((arm.matrix_world @ arm.pose.bones[HIPB].head)[:], dtype=np.float64)
     rows.append({"deg": deg, "n": int(len(P)), "pen_max": float(P.max() * 1000 if len(P) else 0.0),
                  "pen_area": float(P.sum() * 1000), "disp_max": dmax * 1000,
-                 "disp_mean": dmean * 1000, "stretch_p99": p99, "stretch_max": smax, "stretch_abs_mm": amax, "stretch_abs_p99": ap99, "stretch_big": nbig,
+                 "disp_mean": dmean * 1000, "stretch_p99": p99, "stretch_max": smax, "stretch_abs_mm": amax, "stretch_abs_p99": ap99, "stretch_big": nbig, "exempt": exempt,
                  "hip_mm": float(np.linalg.norm(hip - hip0) * 1000)})
     disp_by_deg[deg] = dmax * 1000
     # 回静置再跑下一个角度：否则 45° 的残余会把 60° 的读数带脏（滞回）
@@ -429,9 +429,11 @@ GATE = round((max(_zs) - min(_zs)) * 1000.0 * 0.009, 2)
 w_tear = max(r["stretch_abs_mm"] for r in rows)
 w_tear_p99 = max(r["stretch_abs_p99"] for r in rows)
 w_big = max(r["stretch_big"] for r in rows)
+_ex = max((r["exempt"] for r in rows), key=lambda d: d["eff_max_mm"])
 cards.append({"name": "撕", "state": SM.verdict_of(w_tear, 0, max(1, len(E)), GATE),
-              "body": f"max {w_tear:.1f}mm / p99 {w_tear_p99:.1f}mm（gate {GATE:.1f}）；"
-                      f">5mm 边 {w_big} 条"})
+              "body": f"max {w_tear:.1f} / p99 {w_tear_p99:.1f} / gate {GATE:.1f}mm；"
+                      f">5mm {w_big} 条；<2mm 豁免 {_ex['exempt_edges']} 条"
+                      f"(最坏 {_ex['exempt_max_mm']:.1f}, ≥2mm 口径 {_ex['eff_max_mm']:.1f})"})
 w_pen = max([max(r["n"] for r in rows), LEG_PEN["n"]])
 _pen_src = ("裙骨摆角" if max(r["n"] for r in rows) >= LEG_PEN["n"] else f"抬腿 {LEG_PEN['deg']}°")
 cards.append({"name": "穿", "state": state(w_pen <= 30, w_pen <= 50),
