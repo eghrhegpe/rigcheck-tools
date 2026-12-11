@@ -1586,12 +1586,18 @@ def _repo_prefixes(root: Path) -> tuple:
 
     仓外路径（PMX 商用样本合集、`C:/Users/…`）**不算违规**——只能存绝对。
     """
+    # **非绝对形态一律丢掉**：`_repo_prefixes(Path(".."))` 从前会把 `"../"` 当前缀，
+    # 于是读数里每条 `"../.work/x.blend"`（合法的仓内相对路径）都被判成「仓内绝对路径」——
+    # 2026-12-11 实测：直接以相对根调用，命中 88 份；lint（传绝对根）只 3 份。
+    # 判据口径不该取决于调用方怎么传 root。
     root = Path(root)
     cands = []
     for p in (root.as_posix(), Path(root).resolve().as_posix()):
-        p = p.rstrip("/").lower()
-        if p and p not in cands:
-            cands.append(p)
+        q = p.rstrip("/").lower()
+        if not (q.startswith("/") or (len(q) >= 3 and q[1] == ":" and q[2] == "/")):
+            continue  # 相对形态（"../"、"."、"…/x"）不是可移植性问题的判据
+        if q and q not in cands:
+            cands.append(q)
     slash = tuple(c + "/" for c in cands)
     return slash, tuple(cands)
 
@@ -1643,7 +1649,11 @@ def check_readout_abs_paths(root: Path):
     cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".gate_cache")
     cpath = os.path.join(cdir, "readout_abs.json")
     # 前缀（仓根字符串）变了，判定结论可能整体变 → 一并算进缓存头
-    prefix_sig = hashlib.sha1(json.dumps([slash, roots], ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+    # RULE_VER 改动即必须 +1：判据口径变了但前缀没变时，旧缓存会继续给出旧结论
+    # （2026-12-11 实测：口径改窄后 lint 仍报 3 份，绕过缓存实为 88 份）。
+    prefix_sig = hashlib.sha1(
+        json.dumps(["v2", slash, roots], ensure_ascii=False).encode("utf-8")
+    ).hexdigest()[:12]
     cache = {}
     try:
         with open(cpath, encoding="utf-8") as f:
@@ -2077,15 +2087,28 @@ def run(root: Path, here: Path) -> int:
         print("toollint/manifest-ref-safety：--ref-view/--ref-art 只改 refs；裸重建被拒")
 
     absread = check_readout_abs_paths(root)
-    if absread:
+    # 证据类豁免（readout_abs_baseline）：日志原文 / 台账叙述里的绝对路径不可相对化，
+    # 名单内算存量、名单外算新增；名单里已消失的条目点名要求删掉（不留死名单）。
+    try:
+        import readout_abs_baseline as rab
+        frozen = set(rab.FROZEN)
+    except ImportError:
+        frozen = set()
+    new_abs = [h for h in absread if h[0] not in frozen]
+    gone = sorted(frozen - {h[0] for h in absread})
+    if new_abs:
         rc = 1
-        print(f"× 读数里含「仓内绝对路径」{len(absread)} 份（换机即废；写侧走 rigcheck_util.repo_rel，"
-              f"存量用 relocate_paths.py --write，`217`）：")
-        for rel, ln, seg in absread[:15]:
+        print(f"× 读数里含「仓内绝对路径」新增 {len(new_abs)} 份（换机即废；写侧走 "
+              f"rigcheck_util.repo_rel，存量用 relocate_paths.py --write，`217`）：")
+        for rel, ln, seg in new_abs[:15]:
             print(f"   - {rel}:{ln}  …/{seg}")
-        if len(absread) > 15:
-            print(f"   …… 其余 {len(absread) - 15} 份略")
-    print(f"toollint/readout-abs-path：仓内绝对路径 {len(absread)} 份")
+        if len(new_abs) > 15:
+            print(f"   …… 其余 {len(new_abs) - 15} 份略")
+    if gone:
+        print("· 证据类豁免名单里这些条目已不再命中（文件删了或已相对化 → 把条目删掉）：")
+        for rel in gone:
+            print("   - " + rel)
+    print(f"toollint/readout-abs-path：新增 {len(new_abs)} / 存量豁免 {len(absread) - len(new_abs)}")
 
     grow = check_reports_root_growth(root)
     if grow is None:

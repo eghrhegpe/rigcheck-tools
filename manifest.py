@@ -826,7 +826,10 @@ def _checks_from_probe(probe, src_path):
         "armature": probe.get("armature"),
         # 被测件归属：探针侧一直写 `blend`，固化时丢掉 → 任务卡只能拿「37% 坏姿态」
         # 去卡一件不知道是哪份 blend 的账（docs/1108 §八）。原样带过去。
-        **({"blend": probe.get("blend")} if probe.get("blend") else {}),
+        # 2026-12-11：这条**原样透传**漏了 `_norm`，探针侧写的是绝对路径 ⇒ asset.json
+        # 里只有这一段锁死本机路径（toollint 规则 13 只报它一份，实测鞍马小春）。
+        # 透传字段也要归一，否则「写侧单源」在 passthrough 处就断了。
+        **({"blend": _norm(probe.get("blend"))} if probe.get("blend") else {}),
         **({"src_sha": probe.get("src_sha")} if probe.get("src_sha") else {}),
         # 判据版本随读数走（R39-F1）：探针侧的探针版本，固化后 status 才能报「判据漂移」。
         "tool_rev": probe.get("tool_rev"),

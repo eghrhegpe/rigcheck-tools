@@ -36,7 +36,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
 import blender_path
 BLENDER = blender_path.find()
-BPY = os.path.join(ROOT, "_rigcheck", "_bpy_piece.py")
+# 2026-12-11 改名：原名 `_bpy_piece.py` 被 toollint 当「临时脚本」扣红，
+# 而它是本脚本真正依赖的 Blender 侧内核（有 `piece_texture.py` 调用）——临时的是名字不是文件。
+BPY = os.path.join(ROOT, "_rigcheck", "bpy_piece.py")
 
 
 # ---------------- 几何 ----------------

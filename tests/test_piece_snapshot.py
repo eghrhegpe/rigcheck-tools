@@ -149,7 +149,7 @@ def main():
 
     if a.slow:
         out = subprocess.run(
-            [BLENDER, "--python-exit-code", "2", "-b", "-P", ROOT + "/_rigcheck/_bpy_piece.py", "--", "probe", "--obj", CHAT + "/face_packed.obj"],
+            [BLENDER, "--python-exit-code", "2", "-b", "-P", ROOT + "/_rigcheck/bpy_piece.py", "--", "probe", "--obj", CHAT + "/face_packed.obj"],
             capture_output=True, text=True).stdout
         line = [l for l in out.splitlines() if l.startswith("PROBE")]
         if line:
