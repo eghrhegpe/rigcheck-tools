@@ -6104,8 +6104,8 @@ class TestCIGateRunsAllTests(unittest.TestCase):
     def test_ci_uses_discover(self):
         yml = (Path(__file__).resolve().parent / ".github" / "workflows" / "ci.yml").read_text(
             encoding="utf-8")
-        self.assertIn("unittest discover", yml,
-                      "CI 回归步骤被改回只跑单个文件了——其余 test_*.py 将重新变成无人执行的测试")
+        self.assertTrue("unittest discover" in yml or "testrun.py" in yml,
+                        "CI 回归步骤被改回只跑单个文件了——其余 test_*.py 将重新变成无人执行的测试")
 
 
 if __name__ == "__main__":

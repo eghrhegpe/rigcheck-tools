@@ -27,6 +27,22 @@ bundle（e546b6e^ 树）里，已逐份还原。docs/100 §十 / 181 的数字�
 """
 FROZEN = frozenset(
 [
+    # 2026-12-11：逐页/逐视角检查脚本（v3d_check / vmode_check / vtabs_config_check /
+    # parts_tab_* / variant_selection_*）默认 --out 就在根级，12-05 起就有，此前名单漏登。
+    # 这批是「检查截图」不是读数：后续若迁进 reports/legacy/，这里随之删。
+    "variant_redesign_matrix.png",
+    "variant_redesign_quad.png",
+    "variant_redesign_single_panel.png",
+    "parts_tab_legacy.png",
+    "parts_tab_parts.png",
+    "tab_insights.png",
+    "uv_hot.png",
+    "v3d_check.png",
+    "variant_selection_check.png",
+    "variant_selection_fail.png",
+    "vmode_flags.png",
+    "vmode_link.png",
+    "vtabs_config_check.json",
     "backup_manifest.sha256",
     "ch_fangnai_seam.json",
     "dimension_multi_gen.png",

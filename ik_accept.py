@@ -159,7 +159,7 @@ for side in ("L", "R"):
         bpy.data.objects.remove(tgt, do_unlink=True)
         clear_pose(arm); bpy.context.view_layer.update()
         continue
-    res[side] = {"knee_rest_deg": None, "foot_verts": int(len(foot_idx)), "shin_foot_edges": int(len(l0)),
+    res[side] = {"foot_verts": int(len(foot_idx)), "shin_foot_edges": int(len(l0)),
                  "closure_rest_mm": round(c_rest, 3), "closure_mm": round(closure(), 3),
                  "ratio": round(ratio, 3), "ratio_minus_1": round(abs(ratio - 1), 3),
                  "disp_med_mm": round(med, 2), "disp_p99_mm": round(float(np.quantile(disp, 0.99)), 2),

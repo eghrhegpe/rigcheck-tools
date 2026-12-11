@@ -45,6 +45,9 @@ ALIASES = {
     "blender": "blender_script",       # 未注明要不要传 .blend 的旧写法，按"脚本自己 import 资产"解释
     "blender_file": "blender_file",
     "blender_script": "blender_script",
+    # 两趟工具（blender 跑数 + `python3 --draw` 出页）：dispatch 先走 blender 那趟。
+    # 2026-12-11 之前没有这条别名，runner_kind 直接 ValueError，toollint.run() 整条崩。
+    "blender+python": "blender_script",
     "module": "module",
     "lib": "lib",
     "node": "node",
