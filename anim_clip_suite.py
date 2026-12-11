@@ -71,6 +71,23 @@ L1 = {s: float(np.linalg.norm(REST[THIGH[s]][1] - REST[THIGH[s]][0])) for s in "
 L2 = {s: float(np.linalg.norm(REST[SHIN[s]][1] - REST[SHIN[s]][0])) for s in "LR"}
 FOOT_REST_Q = {s: arm.pose.bones[FOOT[s]].bone.matrix_local.to_quaternion() for s in "LR"}
 
+# 屈膝方向不写死坐标轴：脚趾朝哪边，膝盖就朝哪边（人形不变式）。
+# 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
+POLE = {}
+for _s in "LR":
+    _h = np.array(REST[THIGH[_s]][0])
+    _a = np.array(REST[SHIN[_s]][0])
+    _u = (_a - _h) / (np.linalg.norm(_a - _h) + 1e-12)
+    _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
+    _p = _f - float(_f.dot(_u)) * _u
+    _n = np.linalg.norm(_p)
+    if _n < 1e-6:
+        _p = np.array([1.0, 0.0, 0.0]) - float(np.array([1.0, 0.0, 0.0]).dot(_u)) * _u
+        _n = np.linalg.norm(_p)
+        print(f"POLE {_s}: 脚骨与腿同向，退化，回退 +X")
+    POLE[_s] = _p / _n
+print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
+
 # foot 顶点（按主导骨）
 gi = {g.index: g.name for g in ob.vertex_groups}
 foot_idx = {s: [] for s in "LR"}
@@ -109,9 +126,8 @@ def two_bone_ik(side, ankle_target):
     if d > 0.995 * (l1 + l2):
         return False
     u = (A - hip) / d
-    # CLIP_POLE=back 只用于对照实验（复现反关节那版的读数），正常永远朝前
-    _px = -1.0 if os.environ.get("CLIP_POLE") == "back" else 1.0
-    pole = np.array([_px, 0.0, 0.0])           # 膝盖朝前（+X）
+    # 方向由脚骨推出（见 POLE）；CLIP_POLE=back 只用于对照实验复现反关节那版读数
+    pole = POLE[side] * (-1.0 if os.environ.get("CLIP_POLE") == "back" else 1.0)
     v = pole - np.dot(pole, u) * u
     nv = np.linalg.norm(v)
     if nv < 1e-6:
@@ -128,7 +144,8 @@ def two_bone_ik(side, ankle_target):
     # 反关节自检：膝必须落在髋-踝连线的前侧，否则算失败（读数不会报警，几何会）
     kn = np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:])
     if (kn - 0.5 * (hip + A))[0] <= 0.0:
-        print(f"IK knee_behind {side}: fwd={((kn - 0.5*(hip+A))[0])*1000:+.1f}mm")
+        print(f"IK knee_behind {side}: fwd={((kn - 0.5*(hip+A))[0])*1000:+.1f}mm "
+              f"(脚骨可能反装：tail 在后跟，POLE 就跟着反了)")
         return False
     return True
 
