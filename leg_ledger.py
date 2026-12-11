@@ -1,0 +1,338 @@
+# -*- coding: utf-8 -*-
+"""leg_ledger.py — 网格腿长与骨骼腿长对账：髋关节到底有没有落在腿上。
+
+**为什么有它**（2026-12-12 用户的原问题）：
+「我们没有算过腿长、腿粗、腿根、多角色腿比例对比吗，担心你一直花时间在错误的
+骨架上，没考虑到网格腿长与骨骼腿长打架的问题。」
+
+这个问题以前问不出来，因为两条腿长从来没有被放在同一把尺子上：
+  · 网格侧只知道**裆高**（`body_metrics.leg_columns`），不知道骨架在哪；
+  · 骨骼侧只知道 `DEF-thigh.head_z`，不知道网格的裆在哪；
+  · 于是「骨在腹腔里」和「腿本来就短」在读数上长得一模一样。
+
+本工具把两者放进同一坐标系**直接相减**，判据只有一个数：
+
+    hip_crotch = (DEF-thigh.L.head_z − 网格裆高) / H
+
+这是**不依赖角色画风**的：不管腿多长多短、身高多少，髋关节都应该在裆线以上
+一段固定比例处。人体测量把它钉在 0.06H 附近：
+
+  · 股骨头中心（髋关节旋转中心）≈ 0.53 H
+  · 会阴高 / 裆高 ≈ 0.44–0.47 H（中国标准 0.470；AIST 男 0.447 / 女 0.436）
+  · 差值 ≈ 0.06 H，带 ±0.02 → 判据带 [0.04, 0.08] H
+
+于是两种原先分不开的病，现在分开了：
+  · `hip_crotch` 在带内，但 `leg_pct_H` 偏小 → **这个件本来就短腿**（Tripo 生成比例），
+    骨架没错，改骨架只会把错位做出来；
+  · `hip_crotch` 超上限 → **髋关节在腹腔里**（腿根没对准），这时腿再长也不对；
+  · `hip_crotch` 低于下限 → **髋关节掉了**（骨腿比网格腿短），抬腿会带不动腿根。
+
+用法：
+    blender -b -P leg_ledger.py -- <blend> [--json out.json] [--tol 0.02]
+    blender -b -P leg_ledger.py -- <src.obj> --ref [--json out.json]
+
+    --ref  参考件模式：只吃**未绑定源网格**（用户口径：参考件不碰绑定），只出网格侧比例。
+
+口径与已知边界：
+  · 网格侧用**全件顶点**（含衣）量 z 范围——身高口径与 `body_metrics` 一致。
+  · 裆高：逐 z 切片找「左右两簇 + 中间空隙」，空隙宽度必须落在 `--gap-mm`
+    （默认 20–90mm，真人双腿间距带）。**这一条专门挡裙子**：裙摆左右两簇的
+    空隙通常是 0.15H 以上，会被上限排除，于是「这条裙子没有腿」判成 NO_LEGS
+    而不是量出一个假裆高。
+  · 判据用 `hip_crotch`（纯髋−裆），不用脚底：脚趾穿地（`z_min < 0`）很常见，
+    把脚底卷进来会让每个件都偏一点。
+  · 左右腿取 L 侧报数，R 侧同时对账，`asym_mm` 给出左右差（骨链左右不对称是另一类病）。
+"""
+import bpy
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+BAND = (0.04, 0.08)          # hip_crotch / H 的生理带（股骨头 0.53H − 裆 0.47H ≈ 0.06H）
+GAP_MM = (20.0, 90.0)        # 双腿间距带；超出上限的一律当「不是腿」（裙子/裙摆）
+
+
+def _meshes():
+    return [o for o in bpy.data.objects if o.type == "MESH" and o.data.vertices]
+
+
+def _world_z(o, v):
+    return (o.matrix_world @ v.co).z
+
+
+def _world_y(o, v):
+    return (o.matrix_world @ v.co).y
+
+
+def _z_range(objs):
+    zs = [_world_z(o, v) for o in objs for v in o.data.vertices]
+    return min(zs), max(zs)
+
+
+def crotch_scan(objs, z0, z1, step=0.004, gap_mm=GAP_MM, band=(0.28, 0.56)):
+    """逐 z 切片找双腿分叉：两簇之间要有空隙，且空隙宽度落在 gap_mm 里。
+
+    返回 (crotch_z, gap_mm, slices)；找不到给 (None, None, slices)。
+    空隙判据要**按 y 排序后找最大间隔**，不能按聚类——裙摆是一整圈，
+    聚类会把它切成若干等分，恰好也能凑出「间距」。
+    """
+    lo = z0 + band[0] * (z1 - z0)
+    hi = z0 + band[1] * (z1 - z0)
+    z = lo
+    hits = []
+    n = 0
+    while z <= hi:
+        ys = []
+        for o in objs:
+            mw = o.matrix_world
+            for v in o.data.vertices:
+                c = mw @ v.co
+                if abs(c.z - z) <= step:
+                    ys.append(c.y)
+        n += 1
+        if len(ys) >= 8:
+            ys.sort()
+            best, at = 0.0, None
+            for i in range(len(ys) - 1):
+                g = ys[i + 1] - ys[i]
+                if g > best:
+                    best, at = g, 0.5 * (ys[i] + ys[i + 1])
+            gw = best * 1000.0
+            # 空隙两侧都要有实体（落在 y 中段才算「腿间」，贴边的是外轮廓）
+            if at is not None and gap_mm[0] <= gw <= gap_mm[1]:
+                span = ys[-1] - ys[0]
+                mid = (ys[-1] + ys[0]) * 0.5
+                if span > 1e-6 and abs(at - mid) < 0.25 * span:
+                    hits.append((z, gw))
+        z += 0.005
+    if not hits:
+        return None, None, n
+    zc, gw = max(hits, key=lambda t: t[0])
+    return zc, gw, n
+
+
+def leg_cover(objs, z0, z1, lo=(0.27, 0.36), base=(0.15, 0.25)):
+    """腿部区间有没有被衣件包住。
+
+    判据：`lo` 段的围长中位数 / `base` 段的中位数。裙摆是**整圈**布料，
+    腿只有两条柱，围长会差 3 倍以上。
+
+    为什么必须先判这个：裙摆包住腿以后，任何按「切片找双腿分叉」的裆高检测
+    都会把**裙摆下缘**当成裆线（实测 koharu_dessert：0.28–0.56H 带了 14 个切片
+    全满足「中间有 20–90mm 空隙」——它量到的是前后裙片之间的缝，不是两腿之间）。
+    这种读数看起来精确到 0.1mm，其实是无意义数字，比不出数更坏。
+    """
+    import body_metrics as BM
+
+    def perim(band):
+        vals = []
+        for i in range(11):
+            z = z0 + (band[0] + (band[1] - band[0]) * i / 10.0) * (z1 - z0)
+            pts = []
+            for o in objs:
+                mw = o.matrix_world
+                for v in o.data.vertices:
+                    c = mw @ v.co
+                    if abs(c.z - z) <= 0.006:
+                        pts.append((c.x, c.y))
+            if len(pts) >= 6:
+                vals.append(BM.hull_perim(pts) * 1000)
+        vals.sort()
+        return vals[len(vals) // 2] if vals else 0.0
+
+    a, b = perim(base), perim(lo)
+    return (b / a if a else 0.0), a, b
+
+
+def cover_verdict(ratio, limit=2.5):
+    """裙摆覆盖判定（纯函数，可单测）。返回 (是否被覆盖, 说明)。"""
+    if ratio >= limit:
+        return True, ("腿部区间围长是基线段 %.1f 倍（裙摆整圈包住腿），裆高与膝高都不可测。"
+                      "要量腿长请用未穿裙的素体源网格（--ref）。" % ratio)
+    return False, ""
+
+
+def ankle_verdict(pct, band=(0.025, 0.055)):
+    """踝骨高 / H。生理：内踝 ≈ 0.039H，外踝 ≈ 0.05H。带 [0.025, 0.055]。"""
+    if pct < band[0]:
+        return "ANKLE_TOO_LOW", "踝骨低于 2.5%H（脚踝陷进脚里）"
+    if pct > band[1]:
+        return "ANKLE_TOO_HIGH", "踝骨高于 5.5%H（脚踝浮起、脚掌被拉长）"
+    return "ANKLE_OK", "踝骨高度在生理带内"
+
+
+def _bone_map(arms):
+    out = {}
+    for a in arms:
+        for b in a.data.bones:
+            h = a.matrix_world @ b.head_local
+            t = a.matrix_world @ b.tail_local
+            out[b.name] = (h.z, t.z)
+    return out
+
+
+def _pick(bm, names):
+    for nm in names:
+        if nm in bm:
+            return nm, bm[nm]
+    return None, None
+
+
+def measure_blend(path, tol=0.02):
+    objs = _meshes()
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    z0, z1 = _z_range(objs)
+    H = z1 - z0
+    r = {"kind": "blend", "path": path, "H_mm": round(H * 1000, 1),
+         "z_min_mm": round(z0 * 1000, 1), "z_max_mm": round(z1 * 1000, 1),
+         "n_mesh": len(objs), "n_arm": len(arms), "band": list(BAND), "tol": tol}
+    ratio, pa, pb = leg_cover(objs, z0, z1)
+    r["cover_ratio"] = round(ratio, 2)
+    r["cover_perim_mm"] = [round(pa, 1), round(pb, 1)]
+    covered, why = cover_verdict(ratio)
+    if covered:
+        # 腿部被衣件包住：裆/膝不可测。只出踝→地面这一条能测的。
+        bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
+        r["verdict"] = "LEG_COVERED"
+        r["why"] = why
+        nh, hv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L"])
+        if hv:
+            av = hv[0]
+            r["ankle"] = {"z_mm": round(av * 1000, 1),
+                          "pct_H": round((av - z0) / H, 4),
+                          "floor_gap_mm": round((av - z0) * 1000, 1)}
+            v, why = ankle_verdict((av - z0) / H)
+            r["ankle"]["verdict"] = v
+            r["ankle"]["why"] = why
+        return r
+
+    zc, gw, n = crotch_scan(objs, z0, z1)
+    if zc is None:
+        r["verdict"] = "NO_LEGS"
+        r["why"] = "找不到双腿分叉（空隙不在 20–90mm 带内）——多半是裙/裤件或单品"
+        r["slices"] = n
+        return r
+    r["slices"] = n
+    r["mesh"] = {"crotch_z_mm": round(zc * 1000, 1),
+                 "crotch_pct_H": round((zc - z0) / H, 4),
+                 "gap_mm": round(gw, 1),
+                 "ankle_z_mm": round(z0 * 1000, 1),
+                 "leg_mm": round((zc - z0) * 1000, 1),
+                 "leg_pct_H": round((zc - z0) / H, 4)}
+
+    bm = _bone_map(arms)
+    sides = {}
+    for s in ("L", "R"):
+        nh, hv = _pick(bm, ["DEF-thigh.%s" % s, "ORG-thigh.%s" % s, "thigh.%s" % s])
+        nk, kv = _pick(bm, ["DEF-shin.%s" % s, "ORG-shin.%s" % s, "shin.%s" % s])
+        na, av = _pick(bm, ["DEF-foot.%s" % s, "ORG-foot.%s" % s, "foot.%s" % s])
+        if not (hv and kv and av):
+            continue
+        sides[s] = {"hip_bone": nh, "hip_z": hv[0], "knee_z": kv[0], "ankle_z": av[0]}
+    if not sides:
+        r["verdict"] = "NO_BONE"
+        r["why"] = "没有 DEF-thigh/shin/foot（未绑定件请用 --ref）"
+        return r
+
+    for s, d in sides.items():
+        d["upper_leg_mm"] = round((d["hip_z"] - d["knee_z"]) * 1000, 1)
+        d["lower_leg_mm"] = round((d["knee_z"] - d["ankle_z"]) * 1000, 1)
+        d["leg_mm"] = round((d["hip_z"] - d["ankle_z"]) * 1000, 1)
+        d["leg_pct_H"] = round((d["hip_z"] - d["ankle_z"]) / H, 4)
+        d["hip_crotch_mm"] = round((d["hip_z"] - zc) * 1000, 1)
+        d["hip_crotch_pct_H"] = round((d["hip_z"] - zc) / H, 4)
+        d["ankle_vs_floor_mm"] = round((d["ankle_z"] - z0) * 1000, 1)
+        d.pop("hip_bone")
+    r["bone"] = {s: {k: v for k, v in d.items() if not k.endswith("_z")}
+                 for s, d in sides.items()}
+
+    L, R = sides.get("L"), sides.get("R")
+    ref = L or R
+    hc = ref["hip_crotch_pct_H"]
+    lo, hi = BAND[0] - tol, BAND[1] + tol
+    if hc > hi:
+        v, why = "HIP_TOO_HIGH", "髋关节在裆线以上太多——腿根没对准，骨在腹腔里"
+    elif hc < lo:
+        v, why = "HIP_TOO_LOW", "髋关节低于裆线该在的位置——骨腿比网格腿短，抬腿带不动腿根"
+    else:
+        v, why = "IN_BAND", "髋关节与裆线的相对位置正常"
+    r["verdict"] = v
+    r["why"] = why
+    r["hip_crotch_pct_H"] = hc
+    r["hip_crotch_mm"] = ref["hip_crotch_mm"]
+    if L and R:
+        r["asym_mm"] = round(abs(L["hip_z"] - R["hip_z"]) * 1000, 1)
+    return r
+
+
+def measure_ref(path, tol=0.02):
+    """参考件：未绑定源网格，只出网格侧比例（用户口径：参考件不碰绑定）。"""
+    objs = _meshes()
+    z0, z1 = _z_range(objs)
+    H = z1 - z0
+    r = {"kind": "obj", "path": path, "H_mm": round(H * 1000, 1), "ref": True}
+    ratio, pa, pb = leg_cover(objs, z0, z1)
+    r["cover_ratio"] = round(ratio, 2)
+    r["cover_perim_mm"] = [round(pa, 1), round(pb, 1)]
+    covered, why = cover_verdict(ratio)
+    if covered:
+        # 腿部被衣件包住：裆/膝不可测。只出踝→地面这一条能测的。
+        bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
+        r["verdict"] = "LEG_COVERED"
+        r["why"] = why
+        nh, hv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L"])
+        if hv:
+            av = hv[0]
+            r["ankle"] = {"z_mm": round(av * 1000, 1),
+                          "pct_H": round((av - z0) / H, 4),
+                          "floor_gap_mm": round((av - z0) * 1000, 1)}
+            v, why = ankle_verdict((av - z0) / H)
+            r["ankle"]["verdict"] = v
+            r["ankle"]["why"] = why
+        return r
+
+    zc, gw, n = crotch_scan(objs, z0, z1)
+    if zc is None:
+        r["verdict"] = "NO_LEGS"
+        r["why"] = "找不到双腿分叉——裙子/单品不能当全身参考"
+        return r
+    r["mesh"] = {"crotch_z_mm": round(zc * 1000, 1),
+                 "crotch_pct_H": round((zc - z0) / H, 4),
+                 "gap_mm": round(gw, 1),
+                 "leg_pct_H": round((zc - z0) / H, 4)}
+    r["verdict"] = "REF_OK"
+    return r
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if not argv:
+        print("LEG usage: blender -b -P leg_ledger.py -- <blend|obj> [--ref] [--json out] [--tol 0.02]")
+        return
+    src = argv[0]
+    g = lambda k, d=None: (argv[argv.index("--" + k) + 1] if "--" + k in argv else d)
+    tol = float(g("tol", 0.02))
+    if "--ref" in argv:
+        r = measure_ref(src, tol)
+    else:
+        bpy.ops.wm.open_mainfile(filepath=src)
+        r = measure_blend(src, tol)
+    print("LEG " + json.dumps(r, ensure_ascii=False))
+    if g("json"):
+        with open(g("json"), "w", encoding="utf-8") as f:
+            json.dump(r, f, ensure_ascii=False, indent=1)
+    print("判词 %s —— %s" % (r.get("verdict"), r.get("why", "")))
+    if "hip_crotch_pct_H" in r:
+        _bl = (r.get("bone") or {}).get("L") or {}
+        print("髋−裆 = %.1fmm（%.1f%%H）；网格腿长 %.1fmm（%.1f%%H）；骨腿长 %.1fmm（%.1f%%H）"
+              % (r["hip_crotch_mm"], r["hip_crotch_pct_H"] * 100,
+                 r["mesh"]["leg_mm"], r["mesh"]["leg_pct_H"] * 100,
+                 _bl.get("leg_mm", 0), _bl.get("leg_pct_H", 0) * 100))
+
+
+if __name__ == "__main__":
+    main()

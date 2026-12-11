@@ -752,6 +752,12 @@ TOOLS = {
         "file": "uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC", "UVDENS"),
         "purpose": "UV 缝/畸变轨的共享判决：一条命令出八件一张表（片数/缝与可见缝除√A/p95/p99/逐面纹素密度/翻面），码 SEAM_CLEAN|OK|KNOWN|WARN|FAIL_GEOM|INVALID_SCALE；闸门值一律取 mesh_guard，--base 加回归轨（二十.118 十五）",
     },
+    "leg_ledger": {
+        "file": "leg_ledger.py", "runner": "blender", "digest": ("腿长对账", "LEG"),
+        "purpose": "网格腿长与骨骼腿长对账：主判据 髋−裆 / H（生理 0.04–0.08H，股骨头 0.53H − 会阴高 0.47H）。"
+                   "先判腿部是否被衣件包住（裙摆围长是腿段的 ≥2.5 倍 → LEG_COVERED，裆膝都不可测，只出踝→地面），"
+                   "因为裙装件上任何「切片找双腿分叉」都会把裙摆下缘当裆线，量出 0.1mm 精度的假读数。"
+                   "--ref 吃未绑定源网格（用户口径：参考件不碰绑定），只出网格侧比例。"},
     "body_meter": {
         "file": "body_meter.py", "runner": "blender", "digest": ("体量", "METER"),
         "purpose": "体量测量：上游源件与交付分件同尺子量（z 分带稳健宽深、尺度自检 mm/m、最宽水平轴拧到 x、--norm 身高归一），逐带对照出 DIVERGED；另报分件 bbox、跨件权重组、head 壳归属（到其它对象表面 p50 距离）。内核在 body_meter_core.py（纯 numpy，可 CI 单测），页面渲染在 body_meter_page.py",
