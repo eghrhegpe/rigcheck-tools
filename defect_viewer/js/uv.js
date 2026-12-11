@@ -616,12 +616,19 @@ export function createUvPane(ctx) {
     const note = $('uv2dPairNote');
     if (note) {
       note.classList.remove('bad');
-      const trunc = _uvMeshTruncated ? '（截断子集）' : '';
-      const truth = _uvReadoutIslands != null && _uvReadoutIslands !== _uvIslandCount
-        ? ` · 读数岛 ${_uvReadoutIslands}` : '';
+      const truncated = _uvMeshTruncated;
+      const same = !truncated && _uvReadoutIslands != null && _uvIslandCount === _uvReadoutIslands;
+      const label = truncated ? `2D 可见子集 ${_uvIslandCount}（截断）`
+        : same ? `UV 岛 ${_uvIslandCount}`
+        : `2D 连通块 ${_uvIslandCount}`;
+      const truth = _uvReadoutIslands != null && (truncated || _uvReadoutIslands !== _uvIslandCount)
+        ? (truncated ? ` · 整件读数 ${_uvReadoutIslands} 岛` : ` · 读数岛 ${_uvReadoutIslands}`)
+        : '';
+      note.title = 'UV 岛口径（ADR-011）：UV 顶点 =（世界位置, UV）量化后相同；三角形经共享 UV 顶点连通。'
+        + ' 整件数只认 glb_uv_peek 的 uv_islands；2D 在截断/节点变换时只作可见子集近似。';
       note.textContent = _uvIslandSel >= 0
-        ? `已选 2D 连通块 #${_uvIslandSel + 1} / ${_uvIslandCount}${trunc} · ${_uvIslandCounts[_uvIslandSel] || 0} 面${truth}`
-        : `2D 连通块 ${_uvIslandCount}${trunc} · 点岛，右侧角色同步高亮${truth}`;
+        ? `已选岛 #${_uvIslandSel + 1} / ${_uvIslandCount}${truncated ? '（2D 可见子集）' : ''} · ${_uvIslandCounts[_uvIslandSel] || 0} 面${truth}`
+        : `${label} · 点岛，右侧角色同步高亮${truth}`;
     }
     c.style.cursor = 'crosshair';
   }
@@ -669,8 +676,8 @@ export function createUvPane(ctx) {
       truncNote.hidden = !_uvMeshTruncated;
       truncNote.textContent = _uvMeshTruncated
         ? `几何截断：只载入 ${Number(d.vertices || 0).toLocaleString()}${_uvReadoutVt ? ` / ${Number(_uvReadoutVt).toLocaleString()}` : ''} UV 顶点`
-          + `${_uvReadoutVt ? `（${Math.round((d.vertices || 0) / _uvReadoutVt * 100)}%）` : ''}；2D 连通块 ${_uvIslandCount} 是截断子集，`
-          + `${_uvReadoutIslands != null ? `整件岛数以读数 ${_uvReadoutIslands} 为准。` : '整件岛数以读数页为准。'}`
+          + `${_uvReadoutVt ? `（${Math.round((d.vertices || 0) / _uvReadoutVt * 100)}%）` : ''}；2D 可见子集 ${_uvIslandCount} 个连通块，`
+          + `${_uvReadoutIslands != null ? `整件 ${_uvReadoutIslands} 岛以 glb_uv_peek 读数为准。` : '整件岛数以读数页为准。'}`
         : '';
     }
     if (!_uvIslandTri) {
@@ -970,7 +977,7 @@ export function createUvPane(ctx) {
            <span class="uv-2d-hint right">3D · 点角色</span>
          </div>
        </div>
-       <div class="uv-3d-foot">左：UV 线框；右：同源模型。黄色为当前岛；点岛/点角色互选。</div>
+       <div class="uv-3d-foot">左：UV 线框；右：同源模型。黄色为当前岛；点岛/点角色互选。UV 岛口径见 ADR-011（共享 UV 顶点并查集，整件只认 glb_uv_peek.uv_islands）。</div>
      </section>
      <div class="uv-read-data">${blocks}</div>
      </div>
