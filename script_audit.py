@@ -23,7 +23,9 @@ import sys
 from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "rigcheck-dist"}
+# archive/ 是墓地（archive/dead_tools/<日期>/）：归档的件不该继续算进"盘上脚本数"，
+# 否则归档等于没减量。_archive 是历史口径，一并留着。
+SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "archive", "rigcheck-dist"}
 
 
 def walk(root):
