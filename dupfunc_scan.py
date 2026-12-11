@@ -62,7 +62,8 @@ def main():
 
     groups = defaultdict(list)
     bad = 0
-    for p in sorted(HERE.rglob("*.py")):
+    from rigcheck_util import iter_files
+    for p, _ in iter_files(HERE):
         rel = p.relative_to(HERE)
         if any(part in SKIP for part in rel.parts):
             continue

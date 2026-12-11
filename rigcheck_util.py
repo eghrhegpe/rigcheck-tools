@@ -1672,3 +1672,37 @@ def rebind_snapshots(ns):
             ns[k] = fixture_snapshot(v)
             n += 1
     return n
+
+
+# ── 全仓遍历的唯一入口 ──────────────────────────────────────────────
+# `HERE.rglob("*.py")` 在 _rigcheck/ 上要 20 秒：1295 个 py 里有 2 个在 reports/，
+# 而 reports/ 占 846M。rglob 进目录前不知道里面没有目标文件，只能整棵走完。
+# os.walk + 剪枝实测 6.5s；扫全仓的件（dupfunc_scan / importability_audit /
+# test_side 等）一律走这里，别再各写一份 rglob。
+PRUNE_DIRS = frozenset({
+    "reports", ".work", "archive", "upstream", "__pycache__", ".git",
+    "node_modules", "shots", "rigcheck-assets", "rigcheck-dist", "legacy",
+})
+
+
+def iter_files(root, pattern="*.py", prune=None, digest=False):
+    """按 pattern 遍历 root，跳过 PRUNE_DIRS（可用 prune 覆盖/追加）。
+
+    digest=True 时边遍历边算 sha1（避免调用方再开一次文件）。
+    返回 [(path, sha1 or None)]，按路径排序——顺序稳定，判据可复现。
+    """
+    import fnmatch
+    skip = PRUNE_DIRS if prune is None else frozenset(prune)
+    root = Path(root).resolve()
+    out = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in skip)
+        for fn in sorted(files):
+            if not fnmatch.fnmatch(fn, pattern):
+                continue
+            p = Path(base) / fn
+            h = None
+            if digest:
+                h = hashlib.sha1(p.read_bytes()).hexdigest()
+            out.append((p, h))
+    return out

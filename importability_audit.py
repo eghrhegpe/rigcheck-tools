@@ -85,7 +85,8 @@ def main():
     a = ap.parse_args()
 
     rows = []
-    for p in sorted(HERE.rglob("*.py")):
+    from rigcheck_util import iter_files
+    for p, _ in iter_files(HERE):
         rel = p.relative_to(HERE)
         if any(part in SKIP_DIRS for part in rel.parts):
             continue
