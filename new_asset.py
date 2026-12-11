@@ -32,6 +32,7 @@ docgen/doctor 不解析它），定位同 known_limits：声明性意图，与�
 红线（docs/141 §三）：结构可写（本脚本=结构）、测量不可写（不碰任何读数）。
 已存在则整链拒绝（幂等交给跑过的目录，不在这里覆盖）。
 """
+import riglib
 import slots as SLOTS
 
 import argparse
@@ -52,12 +53,7 @@ def check_asset_root(root: Path) -> None:
     import subprocess
 
     def _git(args, cwd):
-        try:
-            p = subprocess.run(["git", *args], cwd=str(cwd), text=True,
-                               capture_output=True, encoding="utf-8", errors="replace")
-            return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
-        except OSError as exc:
-            return 127, "", str(exc)
+        return riglib.git_run(cwd, *args)
 
     rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
     if rc != 0:

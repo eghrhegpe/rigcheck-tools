@@ -810,6 +810,22 @@ def write_weights_full(m, w):
             m.vertex_groups[idx[bone]].add([vi], float(wt), "REPLACE")
 
 
+def git_run(repo, *args, timeout=30):
+    """git 的 `(rc, stdout, stderr)` 三元组；起不来给 `(127, "", 原因)`。
+
+    与 `git_out` 的区别是**保留退出码**：`check-ignore` 的 rc=1 是"没被忽略"这个
+    正常分支，rc=0 才是"被忽略"，两者不能压成同一个空串。
+    """
+    import subprocess as _sp
+    try:
+        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
+                     capture_output=True, text=True, encoding="utf-8",
+                     errors="replace", timeout=timeout)
+        return cp.returncode, (cp.stdout or "").strip(), (cp.stderr or "").strip()
+    except (OSError, _sp.SubprocessError) as exc:
+        return 127, "", str(exc)
+
+
 def git_out(repo, *args, timeout=30):
     """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
 

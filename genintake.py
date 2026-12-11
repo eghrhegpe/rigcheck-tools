@@ -23,6 +23,7 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 `--zip` 吃 `.fbx`（单文件/目录/zip 成员均可）：FBX 原样归档，同 stem 的原始 OBJ 不再入库，
 改为当场调 `fbx_to_obj.py`（Blender 5.2 headless）生成焊后 OBJ 再体检。人手不碰 OBJ。
 """
+import riglib
 import json
 import os
 import re
@@ -58,12 +59,7 @@ def _check_landing(root: Path, dst: Path) -> None:
     不解析 git 输出里的中文路径（Git 会加引号转义），只看退出码与原文。
     """
     def _git(args, cwd):
-        try:
-            p = subprocess.run(["git", *args], cwd=str(cwd), text=True,
-                               capture_output=True, encoding="utf-8", errors="replace")
-            return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
-        except OSError as exc:
-            return 127, "", str(exc)
+        return riglib.git_run(cwd, *args)
 
     rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
     if rc != 0:
