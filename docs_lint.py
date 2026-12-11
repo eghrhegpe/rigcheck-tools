@@ -830,8 +830,14 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
     for m in RE_SCRIPT.finditer(text):
         if not _ok(m.start()):
             continue
-        if not (effective_tool_root(root) / "_rigcheck" / m.group(1)).exists():
-            problems.append(f"{rel_doc}：引用 _rigcheck/{m.group(1)} 不存在")
+        tool = effective_tool_root(root)
+        # 引用 `_rigcheck/test_x.py` 而件已搬进 `tests/` → 仍算活：文档说的是「哪个测试」，
+        # 不是「哪一层目录」。12-11 测试件整体下沉 tests/ 后，这条判据把 10+ 篇文档判死，
+        # 而文件只是换了层——判据跟着搬，别让一次目录重构变成一批文档的欠账。
+        if (tool / "_rigcheck" / m.group(1)).exists() or \
+                (tool / "_rigcheck" / "tests" / m.group(1)).exists():
+            continue
+        problems.append(f"{rel_doc}：引用 _rigcheck/{m.group(1)} 不存在")
     # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
     # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。
     # 报错形态给两条出路：重跑补证，或把该结论降级为「已转述/目视」。
