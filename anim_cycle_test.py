@@ -171,6 +171,11 @@ def run(mode):
         pb.matrix_basis.identity()
     for f in range(1, 2 + WARM):
         sc.frame_set(f)
+    # 静止推挤：预热结束后裙被动过多少（碰撞体插进裙里 → 顶点被推开/顶塌）
+    dg0 = bpy.context.evaluated_depsgraph_get(); dg0.update()
+    V0 = skirt_world(dg0)
+    push = np.linalg.norm(V0 - rest_v, axis=1) * 1000
+    print("RESTPUSH %-6s max=%.2fmm mean=%.2fmm" % (mode, push.max(), push.mean()))
     frames = []
     f = 1
     prev = None
