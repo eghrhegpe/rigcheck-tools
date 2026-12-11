@@ -14,18 +14,25 @@ CI 的 discover 找不到用例、这里报 PASS_INLINE n=0，两边都绿、一
   缺本机件（.work / rigcheck-dist）→ ENV（单独一档，带缺失路径，不混进 FAIL）
 
 用法：
-    python3 testrun.py                      # 全部
+    python3 testrun.py                      # 全部（约 3 分钟，310 个文件）
     python3 testrun.py test_split_gate ...  # 指定文件（可略 .py）
-    python3 testrun.py --fast               # 只跑不需要 bpy 的（import 时就跳过）
+    python3 testrun.py --staged             # **提交期用这个**：只跑 staged 同名 + 三个核心（实测 2~9s）
+    python3 testrun.py --fast               # 只跑 baseline 里没登记 slow 的（仍要 3 分钟，不是快速门禁）
+    python3 testrun.py --fast --budget 30   # 给 fast 一个上界：超预算的记 SKIP(budget)，rc=2
     python3 testrun.py --list               # 只列不跑
     python3 testrun.py --json /tmp/t.json
-退出码：0 全过（含 SKIP），1 有 FAIL/ERROR。
+退出码：0 全过（含 SKIP），1 有 FAIL/ERROR，**2 预算耗尽（没跑完，绝不等于通过）**。
+
+注：`--fast` 名字有误导——它只跳过 baseline 的 slow（约 14 个 bpy 件，占 4%），
+310 个里 296 个照跑。真正的「快」是 `--staged`。全量回归请配 `--budget` 或交给 CI。
 """
 import argparse
 import ast
+import concurrent.futures
 import importlib.util
 import subprocess
 import tempfile
+import time
 import inspect
 import io
 import json
@@ -404,6 +411,13 @@ def main():
     ap.add_argument("--staged", action="store_true",
                     help="只跑与 staged .py 同名的 test_*.py + 三个核心（提交期用，快）")
     ap.add_argument("--json")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="并行子进程数。默认 1=串行。**并行会假红**：部分测试共享磁盘上的 "
+                         "reports/ 与 reports/checks，同时跑会互相覆盖（实测 test_cli_json "
+                         "在 --jobs 4 下报 FileNotFoundError、串行则 PASS）。仅在确认无共享副作用的"
+                         "子集上使用")
+    ap.add_argument("--budget", type=float, default=0,
+                    help="总预算秒数（仅串行生效）。超预算后还没开跑的记 SKIP(budget)")
     a = ap.parse_args()
 
     if a.single:
@@ -435,18 +449,42 @@ def main():
     if a.fast:
         paths = [p for p in paths if p.name not in slow]
     report, tally = [], {}
-    for p in paths:
+
+    def _one(p):
         to = SLOW_TIMEOUT.get(p.name, a.timeout)
+        t0 = time.time()
         rep = (_run_script(p, to) if is_script_style(p) else _run_isolated(p, to))
-        report.append(rep)
+        rep["_secs"] = round(time.time() - t0, 2)
+        return rep
+
+    deadline = (time.time() + a.budget) if a.budget > 0 else None
+    if a.jobs > 1:
+        # 每个测试都是独立子进程 + 唯一 mkstemp（见 _run_isolated），并行不需要锁。
+        with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as ex:
+            report = list(ex.map(_one, paths))
+    else:
+        for p in paths:
+            if deadline and time.time() > deadline:
+                report.append({"file": p.name, "status": "SKIP", "n": 0, "why": "budget"})
+                continue
+            report.append(_one(p))
+
+    for p, rep in zip(paths, report):
         r = rep.get("status", "ERROR")
         if a.known_fails and r in ("FAIL", "ERROR") and p.name in known:
             r = "KNOWN"
+        rep["status"] = r
         tally[r] = tally.get(r, 0) + 1
         if r in ("FAIL", "ERROR", "TIMEOUT"):
             print(f"{r:7s} {p.name}  {str(rep.get('detail') or rep.get('why') or '')[:110]}")
     total = sum(tally.values())
     print(f"\nTESTRUN {total} 文件 | " + " ".join(f"{k}={v}" for k, v in sorted(tally.items())))
+    budgeted = [r for r in report if r.get("why") == "budget"]
+    if budgeted:
+        print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")
+    slowest = sorted((r for r in report if r.get("_secs")), key=lambda r: -r["_secs"])[:5]
+    if slowest and (a.jobs > 1 or a.budget):
+        print("最慢 5 个：" + "  ".join(f"{r['file']} {r['_secs']}s" for r in slowest))
     new_notest = unbaselined_notest(report)
     if new_notest:
         print("NOTEST 新增（这些 test_*.py 一条判据都没有，等于没测）：")
@@ -456,7 +494,12 @@ def main():
         Path(a.json).write_text(json.dumps({"tally": tally, "report": report,
                                             "notest_new": new_notest},
                                            ensure_ascii=False, indent=1), encoding="utf-8")
-    return 1 if (tally.get("FAIL") or tally.get("ERROR") or new_notest) else 0
+    if tally.get("FAIL") or tally.get("ERROR") or new_notest:
+        return 1
+    if budgeted:
+        # 预算耗尽不是通过：没跑到的测试等于没检查，放行就是假绿（R19-F4 的老账）。
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
