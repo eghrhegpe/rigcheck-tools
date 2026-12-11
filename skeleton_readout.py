@@ -8,12 +8,16 @@
 
     blender -b x.blend --python skeleton_readout.py -- --out x.skel.json
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import hashlib
 import json
 import os
 import sys
 
 import bpy
+from riglib import sha256_file
 
 READOUT_REV = 2
 DIGITS = 4               # 0.1mm 量化
@@ -26,11 +30,7 @@ def q(v):
 
 
 def sha16(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""):
-            h.update(b)
-    return h.hexdigest()[:16]
+    return sha256_file(path, 16)   # 唯一实现：riglib.sha256_file
 
 
 def quat_of(mat):

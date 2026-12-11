@@ -9,6 +9,9 @@
 闸门用 blend+bbone 的读数判 WARN，但交付的是 glb；这里把两个口径的量并列，
 并记录顶点/边数差（导出器焊重复 loop，数量会变，禁止按索引比）。
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import json
 import sys
 from pathlib import Path
@@ -25,6 +28,8 @@ from riglib import pose_by_world, poses_of, pick_arm_by_meshes  # noqa: E402  �
 import measure_metrics as mm  # noqa: E402
 import pose_sweep as ps  # noqa: E402
 import pose_util  # noqa: E402
+import os, sys
+from core.xform import world_rot as _world_rot
 
 MIN_EDGES_MM = (0.0, 2.0, 4.0)
 
@@ -55,11 +60,7 @@ def meshes_of(arm):
 
 
 def world_rot(arm, bone):
-    """当前该骨的世界旋转增量：pose 3x3 × rest 3x3 的逆。"""
-    pb = arm.pose.bones[bone]
-    m_rest = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-    m_pose = (arm.matrix_world @ pb.matrix).to_3x3()
-    return m_pose @ m_rest.inverted()
+    return _world_rot(arm, bone)   # 唯一实现：core.xform.world_rot
 
 
 def measure(arm, meshes, poses, world=False):

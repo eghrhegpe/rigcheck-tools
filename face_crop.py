@@ -4,6 +4,9 @@
 
 用法: python -I face_crop.py <obj> <texture.jpg> [--out crop.png] [--json out.json]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core import cli
 import os, sys, json, math
 
@@ -12,7 +15,6 @@ from collections import defaultdict
 import numpy as np
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 摘掉脚本目录，补回
 import rigcheck_util  # noqa: E402
 from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
 
@@ -104,12 +106,10 @@ for (a, b, c, ta, tb, tc, sh) in tris:
 
 face_px = int(mask.sum())
 import hashlib
+import os, sys
+from riglib import sha256_file
 def sha16(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:16]
+    return sha256_file(path, 16)   # 唯一实现：riglib.sha256_file
 
 res = {
     "tool": "face_crop.py",

@@ -14,6 +14,9 @@
 """
 from __future__ import annotations
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+
 import argparse
 import json
 import os
@@ -30,17 +33,14 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import view_selfcheck as V  # noqa: E402
 import edge_diff as E  # noqa: E402
+from core.geom import longest_run as core_longest_run
 
 FLOOR_PX = 2
 RUN_MIN = 3
 
 
 def longest_run(dev: np.ndarray, threshold: int) -> int:
-    best = cur = 0
-    for over in dev > threshold:
-        cur = cur + 1 if over else 0
-        best = max(best, cur)
-    return best
+    return core_longest_run(dev, threshold)   # 唯一实现：core.geom.longest_run
 
 
 def measure(baseline: Path, current: Path, view: str = "front") -> dict:
@@ -228,7 +228,6 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
 
 def make_family_sheet(family: str, members: list, out: Path) -> Path:
     """同源变体族表：一行一个变体，三列视图，右栏列全量成员/verdict。"""
-    import sheet as CS
     members = [Path(m) for m in members]
     rep_dir = members[0]
     rep_checks = []
@@ -394,9 +393,7 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
     pix = np.abs(im_b - im_c).max(axis=2)
 
     out.mkdir(parents=True, exist_ok=True)
-    import matplotlib
     matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(2, 2, figsize=(12, 12))
     ax[0, 0].imshow(im_b.astype(np.uint8)); ax[0, 0].set_title("baseline")

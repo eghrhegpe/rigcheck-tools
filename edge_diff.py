@@ -11,6 +11,9 @@
 """
 from __future__ import annotations
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+
 import argparse
 import json
 import sys
@@ -20,6 +23,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import view_selfcheck as V  # noqa: E402
+import os, sys
+from core.geom import longest_run as core_longest_run
 
 FLOOR_PX = 2  # 兼容旧调用；新代码用 floor_for(H) 自适应
 
@@ -67,11 +72,7 @@ def _centroid_from_rows(left_b, right_b, left_c, right_c) -> tuple[float, float]
 
 
 def longest_run(dev: np.ndarray, floor: int) -> int:
-    best = cur = 0
-    for over in dev > floor:
-        cur = cur + 1 if over else 0
-        best = max(best, cur)
-    return best
+    return core_longest_run(dev, floor)   # 唯一实现：core.geom.longest_run
 
 
 def compare_arrays(left_b: np.ndarray, right_b: np.ndarray, mask_c: np.ndarray,

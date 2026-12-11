@@ -11,6 +11,8 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+
+import os, sys
 from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, bmesh
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
@@ -117,15 +119,14 @@ def restore():
         for gi, w in gs:
             body.vertex_groups[gi].add([i], w, "REPLACE")
 import os as _os
+from core.skirt import clear_weights
 MODES = _os.environ.get("MODES") or arg("MODES", "orig,blend")
 gp = body.vertex_groups.get("DEF-pelvis.L") or body.vertex_groups.get("DEF-pelvis")
 zs_sk = [co[i].z for i in skirtV]
 Z0, Z1 = min(zs_sk), max(zs_sk)
 
 def clean():
-    for i in skirtV:
-        for g in list(me.vertices[i].groups):
-            body.vertex_groups[g.group].remove([i])
+    clear_weights(body, me, skirtV)   # 唯一实现：core.skirt.clear_weights
 
 def wxy(i):
     half = 0.10

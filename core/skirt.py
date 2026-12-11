@@ -86,3 +86,14 @@ def Vector():
     """Vector 的零元（延迟取，避免 core.skirt 在非 bpy 环境 import 就炸）。"""
     from mathutils import Vector
     return Vector()
+
+
+def clear_weights(body, me, idxs):
+    """把 `idxs` 这些顶点身上**所有**顶点组权重清掉（裙件重建前的复位）。
+
+    旧写法是两处脚本里各一份 `def clean()`，直接读模块全局 `body/me/skirtV`；
+    这里把三样显式传入，避免同名同体却各绑一份全局。
+    """
+    for i in idxs:
+        for g in list(me.vertices[i].groups):
+            body.vertex_groups[g.group].remove([i])

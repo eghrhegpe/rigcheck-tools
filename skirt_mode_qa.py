@@ -5,6 +5,9 @@
 
 用法：blender -b -P _rigcheck/skirt_mode_qa.py -- <glb> <zcap> <outdir> [MODES=orig,blend,pelvis] [TAG=x]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import bpy, sys, math, os, bmesh
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
@@ -18,6 +21,8 @@ def arg(k, d):
             return type(d)(a.split("=", 1)[1])
     return d
 import os as _os
+import os, sys
+from core.skirt import clear_weights
 MODES = _os.environ.get("MODES") or arg("MODES", "orig,blend,pelvis")
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
@@ -73,9 +78,7 @@ tl = body.vertex_groups["DEF-thigh.L"]; tg = body.vertex_groups["DEF-thigh.R"]
 gp = body.vertex_groups.get("DEF-pelvis.L") or body.vertex_groups.get("DEF-pelvis")
 
 def clean():
-    for i in skirtV:
-        for g in list(me.vertices[i].groups):
-            body.vertex_groups[g.group].remove([i])
+    clear_weights(body, me, skirtV)   # 唯一实现：core.skirt.clear_weights
 def restore():
     clean()
     for i, gs in snap.items():

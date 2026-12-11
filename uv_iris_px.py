@@ -4,9 +4,14 @@
 输出: 每个绿连通块的 bbox/面积（像素），以及合计。
 动机: 脸糊不糊容易看，眼睛糊不糊要看「虹膜在图集里只有多少像素」。
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import sys, os, json, hashlib
 import numpy as np
 from PIL import Image
+import os, sys
+from riglib import sha256_file
 
 argv = sys.argv[1:]
 obj = argv[0]; tex = argv[1]
@@ -14,11 +19,7 @@ out = argv[argv.index("--out") + 1]
 
 
 def sha16(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:16]
+    return sha256_file(p, 16)   # 唯一实现：riglib.sha256_file
 
 
 im = Image.open(tex).convert("RGB")

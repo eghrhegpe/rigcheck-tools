@@ -79,3 +79,12 @@ def smoothstep(x):
     """三次 Hermite 平滑：x 先夹到 [0,1]，返回 3x²−2x³（S 曲线，两端导数为 0）。"""
     x = min(1.0, max(0.0, x))
     return x * x * (3 - 2 * x)
+
+
+def longest_run(dev, ceiling):
+    """`dev` 里连续满足 `dev > ceiling` 的最长游程长度（0 表示没有超限点）。"""
+    best = cur = 0
+    for over in dev > ceiling:
+        cur = cur + 1 if over else 0
+        best = max(best, cur)
+    return best
