@@ -7,10 +7,10 @@
 用法：
   blender -b <blend> -P penetration_probe.py -- [--near 0.0015] [--json out.json]
 """
-import sys, json
+import os, sys, json
 import bpy
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import penetration_util as pu      # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

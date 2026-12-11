@@ -8,12 +8,12 @@
   blender -b A.blend --python neck_ramp.py -- --part head --out B.blend \
       --lo 0.60 --hi 0.76 --bones DEF-spine.004,DEF-spine.005,DEF-spine.006 --iters 2
 """
-import sys
+import sys, os
 
 import bpy
 import numpy as np
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv
 
 

@@ -9,11 +9,11 @@
 用法：
   blender -b <blend> -P tear_probe.py -- [--eps 0.0005] [--json out.json]
 """
-import bpy, sys, json, math
+import bpy, os, sys, json, math
 import numpy as np
 from mathutils import kdtree
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pose_sweep as ps  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

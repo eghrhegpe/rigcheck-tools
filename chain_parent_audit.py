@@ -15,7 +15,7 @@
 不传 `--tags` 时回落到旧常量并打印 `CPAR legacy-constants`，让"还在用写死表"这件事在输出里可见。
 """
 import json
-import sys
+import sys, os
 
 import bpy
 from mathutils import Vector
@@ -51,7 +51,7 @@ def _ref(pmx):
     bpy.ops.wm.open_mainfile  # noqa: B018 - 保持符号，避免 lint 误判未使用
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import addon_utils
-    sys.path.insert(0, '/home/user/dev/AI-3d-model-library/upstream/blender_mmd_tools')
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "upstream", "blender_mmd_tools"))
     addon_utils.enable("mmd_tools", default_set=False, persistent=True)
     bpy.ops.mmd_tools.import_model(filepath=pmx, scale=0.08,
                                    types={'MESH', 'ARMATURE', 'MORPHS'}, clean_model=True)

@@ -5,9 +5,9 @@
 这条判据必须被钉住，否则下次换个人又会把扭骨写进 --to。
 """
 import re
-import sys
+import sys, os
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rigcheck_util as U  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）

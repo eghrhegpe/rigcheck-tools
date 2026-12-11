@@ -17,7 +17,7 @@
 import json, math, os, sys
 import bpy, numpy as np
 from mathutils import Vector
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, import_model, mesh_children, pick_armature, sample_world
 from rigcheck_util import dual_worst, stretch_stats
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/rigcheck-binding/千恋万花-常陆茉子/制服/.work")  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效

@@ -43,7 +43,7 @@ def main():
     import bpy
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
                     if "__file__" in globals() else ".")
-    sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import rig_health as rh
 
     bpy.ops.wm.open_mainfile(filepath=REF)

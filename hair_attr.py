@@ -1,6 +1,6 @@
 """hair 归属规则（ANG 可配置，默认 50°）。语义见 docs/1128。"""
-import sys, json, math, argparse
-sys.path.insert(0,'/home/user/dev/AI-3d-model-library/_rigcheck')
+import os, sys, json, math, argparse
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shell_slice, uv_peek
 import numpy as np
 from collections import defaultdict

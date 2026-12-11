@@ -20,11 +20,11 @@ diffuse 整岛全刚体没有边界条件等于没改、g8b 判据对但落点�
 
 命不中任何岛时打 `EMPTY-MATCH`（三十七轮 `require_hits` 的规矩：空集不许静默放行）。
 """
-import sys
+import sys, os
 
 import bpy
 
-sys.path.insert(0, '/home/user/dev/AI-3d-model-library/_rigcheck')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import require_hits  # noqa: E402
 from weight_ops import (objects_by_prefix, vertex_weights, apply_weights,  # noqa: E402
                         adjacency, islands)

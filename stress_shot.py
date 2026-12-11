@@ -9,7 +9,7 @@
 """
 import bpy, sys, os, math
 from mathutils import Vector
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pose_util
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

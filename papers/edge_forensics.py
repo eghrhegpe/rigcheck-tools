@@ -5,11 +5,11 @@
 
 用法：blender -b <blend> -P edge_forensics.py -- [--bone DEF-upper_arm.L] [--x 60] [--z 0] [--limit 2] [--top 8]
 """
-import bpy, sys, math
+import bpy, os, sys, math
 import numpy as np
 from mathutils import Vector
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pose_sweep as ps  # noqa: E402
 
 

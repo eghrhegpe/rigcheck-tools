@@ -14,7 +14,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreign_weight_probe as fwp
 
 REGION = os.environ.get("REGION", "hand")

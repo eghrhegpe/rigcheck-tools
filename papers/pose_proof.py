@@ -23,7 +23,7 @@ import bpy, sys, os, json
 import numpy as np
 from mathutils import Vector
 
-sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shotlib as S                   # 出图清单（blend/机位/姿势）
 import pose_util  # noqa: E402 （静音约束：不然底姿被 COPY_TRANSFORMS 盖回 rest，出的是假图）
 

@@ -9,11 +9,11 @@
 口径：保 top-N（按权重），其余丢弃后重新归一化（和为 1）。裁完必须重跑抬臂/前抬/跨件——
 裁重了形变会掉，裁轻了等于没裁。
 """
-import sys
+import sys, os
 
 import bpy
 
-sys.path.insert(0, '/home/user/dev/AI-3d-model-library/_rigcheck')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from weight_ops import objects_by_prefix, vertex_weights, apply_weights, bone_names  # noqa: E402
 
 
