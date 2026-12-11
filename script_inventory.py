@@ -48,7 +48,7 @@ def parse_args():
                     help="孤儿基线文件（只存词干，只拦新增）")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--write-baseline", action="store_true", help="把当前孤儿写成基线")
-    g.add_argument("--check-baseline", action="store_true", help="对比基线：新增未收编 => rc=2")
+    g.add_argument("--check-baseline", action="store_true", help="对比基线：新增未收编 => rc=1（2 只表示没判成）")
     ap.add_argument("--quiet", action="store_true", help="只在有新增未收编时出声（给 pre-commit 用）")
     return ap.parse_args()
 
@@ -226,7 +226,7 @@ def main():
             print("BASELINE|new=%d|resolved=%d|new_names=%s" % (
                 len(delta["new"]), len(delta["resolved"]), ",".join(delta["new"]) or "-"))
         if delta["new"]:
-            rc = 2
+            rc = 1      # 有违规（门禁层）= rc 1；rc 2 只留给「没判成」（gate_rc.GATE_REFUSED）
     if args.md:
         Path(args.md).parent.mkdir(parents=True, exist_ok=True)
         Path(args.md).write_text(to_md(summary, fam, args.top), encoding="utf-8")
@@ -235,4 +235,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import os as _os
+    sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    import gate_rc
+    sys.exit(gate_rc.run_guarded(main))

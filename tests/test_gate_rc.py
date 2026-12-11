@@ -66,5 +66,65 @@ class MainRcTest(unittest.TestCase):
         self.assertEqual(toollint.main_rc(self.root, self.here, runner=lambda r, h: 0), 0)
 
 
+
+class GateRcModuleTest(unittest.TestCase):
+    """`gate_rc` 的门禁层（2026-12-11 新增）：0/1/2 三档 + 守卫的四种异常形态。"""
+
+    def test_passthrough(self):
+        import gate_rc
+        self.assertEqual(gate_rc.run_guarded(lambda: 0), 0)
+        self.assertEqual(gate_rc.run_guarded(lambda: 1), 1)
+        self.assertEqual(gate_rc.run_guarded(lambda: 2), 2)
+
+    def test_unavailable_refuses(self):
+        import gate_rc
+        def boom():
+            raise gate_rc.CheckUnavailable("没装 bpy")
+        self.assertEqual(gate_rc.run_guarded(boom), 2)
+
+    def test_exception_refuses(self):
+        import gate_rc
+        def boom():
+            raise RuntimeError("解包炸了")
+        self.assertEqual(gate_rc.run_guarded(boom), 2)
+
+    def test_systemexit_string_refuses(self):
+        """`raise SystemExit("字符串")` 会退 1 —— 读成「有违规」。守卫里必须转成 2。"""
+        import gate_rc
+        def boom():
+            raise SystemExit("资产ID 不合法")
+        self.assertEqual(gate_rc.run_guarded(boom), 2)
+
+    def test_systemexit_code_maps(self):
+        import gate_rc
+        def ex(code):
+            def f():
+                raise SystemExit(code)
+            return f
+        self.assertEqual(gate_rc.run_guarded(ex(0)), 0)
+        self.assertEqual(gate_rc.run_guarded(ex(1)), 1)
+        self.assertEqual(gate_rc.run_guarded(ex(3)), 2)
+
+
+class RunCheckMappingTest(unittest.TestCase):
+    """`run._run_check`：体检自己崩了 → 2，不许记成 1（有违规）。"""
+
+    def test_exception_maps_to_two(self):
+        import run
+        def boom():
+            raise RuntimeError("崩")
+        self.assertEqual(run._run_check("x", boom), 2)
+
+    def test_string_systemexit_maps_to_two(self):
+        import run
+        def boom():
+            raise SystemExit("用法错")
+        self.assertEqual(run._run_check("x", boom), 2)
+
+    def test_violation_stays_one(self):
+        import run
+        self.assertEqual(run._run_check("x", lambda: 1), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

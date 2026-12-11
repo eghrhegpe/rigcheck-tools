@@ -56,3 +56,42 @@ def resolve(manifest, rc, log=""):
 def label(rc, log=""):
     return {"ok": "OK", "asset_fail": "FAIL", "infra_crash": "CRASH",
             "usage_error": "USAGE", "timeout": "TIMEOUT"}[classify(rc, log)]
+
+# ── 门禁工具（人读的那层）：0 合格 / 1 有违规 / 2 没判成 ─────────────────────────
+# 与上面的 rc→标签 是**同一套语义**（1=asset_fail 拒绝、2=usage/infra 没判成），
+# 只是门禁工具不产生 97/124 这些进程级码，所以不做日志二分。
+GATE_OK = 0
+GATE_VIOLATION = 1          # = asset_fail：判过了，有违规 → 去改被检查的代码
+GATE_REFUSED = 2            # = usage_error/infra_crash：没判成 → 去修检查器/补依赖
+
+
+class CheckUnavailable(RuntimeError):
+    """判据缺前置（没装 bpy、台账 import 不进来、文件读不了）：据此拒判，不是"有违规"。"""
+
+
+def refuse(msg):
+    """打印「没判成」并给 rc=2。门禁工具里所有"我没法判"都走这里。"""
+    print(f"× 判据无法执行（rc=2 —— 这是「没判」，不是「有违规」）：{msg}")
+    return GATE_REFUSED
+
+
+def run_guarded(fn, *args, **kwargs):
+    """门禁工具的唯一出口：正常跑完原样返回；拒判与意外异常一律 2。
+
+    为什么需要它：`except Exception: return 1` 这种写法会把"检查器崩了"记成"有违规"，
+    人去改的正是被检查的代码（toollint 的 `run_fast` 3 元组解包崩过一次就是这样）。
+    """
+    import traceback
+    try:
+        rc = fn(*args, **kwargs)
+    except CheckUnavailable as e:
+        return refuse(str(e))
+    except SystemExit as e:
+        code = e.code
+        if isinstance(code, str):
+            return refuse(f"内部 SystemExit(字符串)={code!r}（退出码退成 1，会被读成有违规）")
+        return GATE_OK if not code else (GATE_REFUSED if code >= 2 else GATE_VIOLATION)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        return refuse(f"内部异常 {type(e).__name__}: {e}")
+    return GATE_OK if not rc else (GATE_REFUSED if rc >= 2 else rc)

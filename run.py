@@ -3490,11 +3490,13 @@ def _run_check(name: str, fn) -> int:
         # doctor 的汇总仍只判「通过与不通过」，2 落到 failed 里照红。
         return 0 if rc == 0 else (2 if rc == 2 else 1)
     except SystemExit as e:  # 子命令用 SystemExit 报错
-        print(f"× {e}")
-        return 1
+        # 退 1 会把「体检自己崩了」记成「有违规」——人去改的正是被检查的东西（docs/1037 的同一条线）。
+        print(f"× 体检拒判（rc=2 —— 不是「有违规」）：{e}")
+        return 2
     except Exception as e:
-        print(f"× {name} 抛 {type(e).__name__}：{e}")
-        return 1
+        # 同上：体检自己抛异常是「没判」，不是「不合格」。doctor 汇总仍照红（2 落 failed）。
+        print(f"× {name} 体检拒判（rc=2 —— 不是「有违规」）：{type(e).__name__}: {e}")
+        return 2
 
 
 # ── `run.py check`：13 个「能落盘读数」的检查脚本的统一入口 ────────────────────

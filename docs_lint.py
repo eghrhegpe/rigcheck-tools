@@ -1235,4 +1235,5 @@ if __name__ == "__main__":
     # 从来不给——于是 `python docs_lint.py main` 静默地 lint 了 cwd（12-05 实测：
     # 在 CI 布局里传 main 却报「docs/README.md 不存在」，因为 cwd 是 /tmp/ci4）。
     # 参数被吃掉比报错更坏：看起来像仓坏了。
-    raise SystemExit(main(_sys.argv[1:]))
+    import gate_rc
+    raise SystemExit(gate_rc.run_guarded(main, _sys.argv[1:]))

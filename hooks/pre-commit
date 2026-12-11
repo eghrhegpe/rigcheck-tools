@@ -65,8 +65,13 @@ if [ -f "$inv" ] && git diff --cached --name-only --diff-filter=A | grep -qE '^[
   rc=$?
   if [ -n "$out" ]; then
     echo "$out"
-    if [ "$rc" -eq 2 ] && [ "${INVENTORY_GATE:-0}" = "1" ]; then
-      echo "INVENTORY_GATE: 新增未收编脚本。先登记 rigcheck_tools.TOOLS / docs016，或 SKIP_PRECOMMIT=1 放行。" >&2
+    # 2026-12-11 统一 rc 语义：1 = 有违规（新增未收编），2 = 清单工具没跑成（拒判）。
+    # 过去两者都写 2，于是「工具崩了」和「你有新脚本没登记」提示同一句话。
+    if [ "$rc" -eq 2 ]; then
+      echo "INVENTORY_GATE: 清单工具拒判（rc=2）—— 这是工具没跑成，不是「你有新脚本没登记」。看上面报错。" >&2
+      [ "${INVENTORY_GATE:-0}" = "1" ] && exit 2
+    elif [ "$rc" -eq 1 ] && [ "${INVENTORY_GATE:-0}" = "1" ]; then
+      echo "INVENTORY_GATE: 新增未收编脚本。先登记 ledger_appended.apply / docs016，或 SKIP_PRECOMMIT=1 放行。" >&2
       exit 2
     fi
   fi

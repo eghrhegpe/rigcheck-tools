@@ -354,14 +354,7 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
     return res
 
 
-class CheckUnavailable(RuntimeError):
-    """规则所需的输入不在盘上 / 导入失败：该规则没有资格判合格。
-
-    2026-12-06（docs/1034）：P4 的形态——异常被吞之后语义反转：
-      `_buckets` 吞 import 失败 → 工具全算「独立」→ 计数照打、看着正常；
-      `check_blender_dep` 吞 import 失败 → 返回空 → 打印「分叉 0」= 合格。
-    这类「检查器自己没跑成」必须 rc=2（拒绝执行，仓库铁律），不能是 0。
-    """
+from gate_rc import CheckUnavailable  # noqa: E402  单源：gate_rc（本文件不再自建同类）
 
 
 def _buckets(here: Path, scripts):
@@ -515,6 +508,40 @@ def check_def_drift(here: Path):
                              "sig_first": prev[2] or prev[3], "sig_second": sig or kind})
             seen[node.name] = (kind, node.lineno, sig, kind)
     return hits, unparsed
+
+
+# ------------------------------------------------------------------ 规则 28
+_RC_BAD_WORDS = ("残留", "不一致", "未收编", "违规", "不合格", "有错")
+# 含这些词的句子是**说清楚了**的，不该报：「rc=2 是拒判」「不是「有违规」」「读起来像有违规」。
+_RC_OK_WORDS = ("拒判", "没判", "没法判", "usage", "infra", "崩溃", "缺", "拒绝执行", "用法",
+                "不是", "而非", "读起来像", "误读", "只告警", "口径", "待改")
+
+
+def check_rc_wording(here: Path):
+    """文档/帮助文本里把 `rc=2` 说成「有违规」的地方（口径冲突的存量清单，只告警）。
+
+    为什么要这条：rc 语义已经单源在 `gate_rc`（1=asset_fail 有违规 / 2=usage、infra 没判成），
+    但存量帮助文本还写着「有残留时 rc 退 2」「新增未收编 => 退 2」。读的人会据此把「工具没跑成」
+    当「代码有问题」，正是 §10.6 第 3 条要收的那类误读。
+
+    这里是**告警不判红**：改这些字符串要同步改调用方（hook / CI 里读 rc 的地方），
+    是一次协同改动，不适合做成"谁碰谁红"。
+    """
+    bad = []
+    files = sorted(here.glob("*.py")) + sorted((here / "core").glob("*.py")) if (here / "core").is_dir() else sorted(here.glob("*.py"))
+    for f in files:
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for no, line in enumerate(text.splitlines(), 1):
+            if "rc=2" not in line and "rc 2" not in line:
+                continue
+            if any(w in line for w in _RC_OK_WORDS):
+                continue
+            if any(w in line for w in _RC_BAD_WORDS):
+                bad.append((f.name, no, line.strip()[:90]))
+    return bad
 
 
 # ------------------------------------------------------------------ 规则 4
@@ -1761,27 +1788,13 @@ def check_accounts_missing(here: Path):
 
 
 def main_rc(root: Path, here: Path, runner=None) -> int:
-    """全闸唯一出口：把「判不了」与「有违规」彻底分开（§10.6 第 3 条）。
+    """全闸唯一出口：委托 `gate_rc.run_guarded`（0 合格 / 1 有违规 / 2 没判成）。
 
     历史坑：判据内部抛异常 → 进程 traceback 退出，rc=1；而 rc=1 的语义是「有违规」。
-    于是"检查器自己没跑成"被读成"代码有问题"，人去改的是被检查的代码（`run_fast` 的
-    3 元组解包崩过一次正是这种脸）。这里把两条路钉死：
-
-    - `CheckUnavailable` / 任何未捕获异常 → **rc=2**，并明说「不是『有违规』」；
-    - 正常跑完 → 由 `run()` 给 0 或 1。
+    于是"检查器自己没跑成"被读成"代码有问题"，人去改的是被检查的代码。
     """
-    import traceback
-    _run = runner or run
-    try:
-        return _run(root, here)
-    except CheckUnavailable as e:
-        print(f"× 判据无法执行（rc=2 —— 这是「没判」，不是「有违规」）：{e}")
-        return 2
-    except Exception as e:  # noqa: BLE001
-        traceback.print_exc()
-        print(f"× 判据内部异常，无法判合格（rc=2 —— 不是「有违规」）：{type(e).__name__}: {e}")
-        return 2
-
+    import gate_rc
+    return gate_rc.run_guarded(lambda: (runner or run)(root, here))
 
 
 def run(root: Path, here: Path) -> int:
@@ -1833,6 +1846,13 @@ def run(root: Path, here: Path) -> int:
         if len(shims) > 20:
             print(f"   …… 其余 {len(shims) - 20} 个略")
     print(f"toollint/shim-copies：{len(shims)}")
+
+    rcw = check_rc_wording(here)
+    if rcw:
+        print(f"· 帮助文本把 `rc=2` 说成「有违规」{len(rcw)} 处（口径：1=有违规 / 2=没判成，改时要同步调用方）：")
+        for f, no, line in rcw[:10]:
+            print(f"   - {f}:{no}  {line}")
+    print(f"toollint/rc-wording：{len(rcw)} 处待改")
 
     drift, unparsed = check_def_drift(here)
     if drift:
