@@ -5,6 +5,10 @@
 # 装法：sh hooks/install.sh（工具仓）或 sh _rigcheck/hooks/install.sh（主仓）
 root=$(git rev-parse --show-toplevel) || exit 0
 
+# 后门留痕（ADR-009 §二十.226）：SKIP_PRECOMMIT=1 与 --no-verify 都记一笔（后者由 post-commit 反查）
+_bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/bypass_log.py"
+[ -f "$_bl" ] && python3 "$_bl" pre --root "$root" --log "$root/precommit_skips.log" >/dev/null 2>&1
+
 # ── 定向测试（2026-12-11）── 放在拦截段之前：否则 toollint 一红就 exit，测试永远跑不到
 if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '\.py$'; then
   tr="$root/_rigcheck/testrun.py"

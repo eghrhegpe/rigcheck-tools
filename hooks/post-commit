@@ -1,0 +1,7 @@
+#!/bin/sh
+# 提交后反查：本次提交有没有 pre-commit 记录（ADR-009 §二十.226）。
+# --no-verify 跳过的是 pre-commit / commit-msg，post-commit 照跑——所以这里是唯一能看到"绕过去了"的位置。
+root=$(git rev-parse --show-toplevel) || exit 0
+bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$bl" ] || bl="$root/hooks/bypass_log.py"
+[ -f "$bl" ] || exit 0
+exec python3 "$bl" post --root "$root" --log "$root/precommit_skips.log"
