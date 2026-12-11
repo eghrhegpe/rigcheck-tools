@@ -3763,29 +3763,24 @@ class TestJobQueue(unittest.TestCase):
 class TestUvPbrCompanion(unittest.TestCase):
     """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
 
-    def _have_asset(self, name):
-        """资产目录**带内容**地在这台机器上。三个根都找（六仓分治，docs/1008）。
+    def _have_pbr_maps(self, name):
+        """这台的资产树上有没有「贴图生成（2Kpbr）」那一层。
 
-        CI 只 clone 三仓，资产与贴图都不在（料不进库，docs/219）。
-        没有资产时 `_uv_pbr_maps` 必然 None——那是「这机器没有」，不是「贴图丢了」。
-
-        只看 `is_dir()` 不够：CI 对 rigcheck-assets 走 sparse-checkout，只拉
-        `**/说明.md`，于是每个资产目录都「存在」但里面只有说明——12-12 首次全跑
-        就是被这种空壳目录骗过守卫，两条用例拿假料当真料判红。所以要求目录里
-        至少有一件不是说明的文件（GLB/贴图/asset.json 都行）。
+        `_have_asset` 只说明目录在（CI 的成品区 rigcheck-dist 里就有同名资产目录，
+        但只有交付 GLB，没有散贴图）——两条 2K 用例要的是散图，不是目录本身。
         """
         for sub in ("rigcheck-assets", "rigcheck-dist", ""):
             base = HERE.parent / sub / name if sub else HERE.parent / name
             if not base.is_dir():
                 continue
-            for p in base.rglob("*"):
-                if p.is_file() and p.name != "说明.md":
+            for p in base.rglob("贴图生成（2Kpbr）"):
+                if p.is_dir():
                     return True
         return False
 
     def test_source_finds_complete_2k_pbr_group(self):
-        if not self._have_asset("千恋万花-朝武芳乃"):
-            self.skipTest("缺资产目录（料不进库）")
+        if not self._have_pbr_maps("千恋万花-朝武芳乃"):
+            self.skipTest("缺 2K PBR 散图（料不进库；成品区只有 GLB）")
         p = viewer_serve._uv_pbr_maps("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
         self.assertIsNotNone(p)
         self.assertEqual(p["res"], "2K")
@@ -3799,8 +3794,8 @@ class TestUvPbrCompanion(unittest.TestCase):
         self.assertTrue(p is None or "居家服" not in p["stem"], p)
 
     def test_uvmesh_attaches_pbr_without_changing_triangle_count(self):
-        if not self._have_asset("千恋万花-朝武芳乃"):
-            self.skipTest("缺资产目录（料不进库）")
+        if not self._have_pbr_maps("千恋万花-朝武芳乃"):
+            self.skipTest("缺 2K PBR 散图（料不进库；成品区只有 GLB）")
         d = viewer_serve._uv_mesh("千恋万花-朝武芳乃", "朝武芳乃-私服-v4-uv")
         self.assertNotIn("error", d)
         self.assertEqual(d["triangles"], 54465)
