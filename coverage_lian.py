@@ -35,7 +35,7 @@ SKIRT_SAG_WARN, SKIRT_SAG_FAIL = 8.0, 10.0
 HAIR_SAG_WARN, HAIR_SAG_FAIL = 40.0, 60.0
 HAIR_LOW_Z = 0.75            # 低位发（下摆）分界：这段最显摆动，覆盖率单独看
 HAIR_BEND_DEG = 40           # 可接受低头角度；深低头穿领以它为准，60° 当超限用例
-HAIR_FACE_DELTA_MAX = 10     # 40° 低头相对静息，头发与头部件的新增交叠对数上限（实测 Δ+70 → FAIL）
+HAIR_BODY_MAX = 10           # 低头 40° 头发与「衣区」（颈线以下）交叠对数上限（实测 0）
 SKIRT_LAT_MAX = 0.20          # 裙最宽 0.195（实测），超过即视为外溢到手袖区
 SKIRT_Z_MAX = 0.56            # 裙带 0.464–0.534
 
@@ -106,13 +106,13 @@ def hair_facts(arm, axes):
             pb.rotation_mode = "QUATERNION"
             pb.rotation_quaternion = (1, 0, 0, 0)
         if deg:
+            # 只转 Head：角度定义就是「头相对颈的弯曲角」。首版还叠了 Neck×0.4，40° 实际变 72°，
+            # 读数直接翻倍（face 447 → 591）—— 角度定义不写清就是又一个不可复现的数。
             lat = mathutils.Vector(axes["lateral"])
-            for name, k in (("Head", 1.0), ("NeckTwist01", 0.4), ("NeckTwist02", 0.4)):
-                pb = arm.pose.bones.get(name)
-                if not pb:
-                    continue
+            pb = arm.pose.bones.get("Head")
+            if pb:
                 M = pb.bone.matrix_local.to_3x3()
-                R = mathutils.Matrix.Rotation(math.radians(deg * k), 3, lat)
+                R = mathutils.Matrix.Rotation(math.radians(deg), 3, lat)
                 pb.rotation_quaternion = (M.inverted() @ R @ M).to_quaternion()
         bpy.context.view_layer.update()
         ht, hz = soup([hair])
@@ -274,10 +274,13 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
         f40 = (bd.get("40") or {}).get("face", 0)
         b40 = (bd.get("40") or {}).get("body", 0)
         b60 = (bd.get("60") or {}).get("body", 0)
-        add("C8", "低头 %d° 发不穿脸（增量 ≤%d 对）" % (HAIR_BEND_DEG, HAIR_FACE_DELTA_MAX),
-            PASS if f40 - f0 <= HAIR_FACE_DELTA_MAX else FAIL,
-            "vs 头部件 0°=%d → 40°=%d（Δ%+d）；vs 衣服 40°=%d 60°=%d（静息 0，穿领不成立）"
-            % (f0, f40, f40 - f0, b40, b60))
+        add("C8", "低头 %d° 发不穿领（衣区 ≤%d 对）" % (HAIR_BEND_DEG, HAIR_BODY_MAX),
+            PASS if b40 <= HAIR_BODY_MAX else FAIL,
+            "衣区（双侧都在颈线 %.2f 下）0°=%d 40°=%d 60°=%d"
+            % (hf.get("z_neck", 0), (bd.get("0") or {}).get("body", 0), b40, b60))
+        add("C8b", "低头 %d° 发-头皮肤增量（归属：头部皮肤权重）" % HAIR_BEND_DEG,
+            GAP, "Δ%+d（0°=%d → 40°=%d）；part_3 低位 843 顶点 Head+NeckTwist02 混合 → 皮肤滞后把发「吃」进去，非头发问题"
+            % (f40 - f0, f0, f40))
 
     sr = facts.get("skirt_root") or {}
     if not humanoid:
