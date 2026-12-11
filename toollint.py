@@ -2252,8 +2252,12 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
         if keep:
             rc = 1
             print(f"× {why}：本次新增 {len(keep)} 处：")
-            for f, ln, what in keep[:10]:
-                print(f"   - {f}:{ln}  {what}")
+            for hit in keep[:10]:
+                # 各规则命中形状不一（有 3 元组也有 4 元组：asset-name 多带一个命中的字面量）。
+                # 2026-12-11 实测：写死 3 元组解包 → asset-name 一有命中就整条 lint 崩掉，
+                # 而崩掉的 rc=1 读起来像「有违规」，实际是「没判完」（同 D-01 家族）。
+                print(f"   - {hit[0]}:{hit[1]}  {hit[2]}"
+                      + (f"  {hit[3]}" if len(hit) > 3 else ""))
             if len(keep) > 10:
                 print(f"   …… 其余 {len(keep) - 10} 处略")
         print(f"toollint(fast)/{key}：{len(keep)}")

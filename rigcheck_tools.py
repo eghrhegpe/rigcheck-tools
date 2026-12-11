@@ -1144,7 +1144,7 @@ TOOLS = {
     "rig_anatomy": {"file": "rig_anatomy.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "权重解剖：每根骨背多少权重，主骨是不是空的。"},
     "rig_fixup": {"file": "rig_fixup.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "公共绑定修复工具（从 马庭芦花 .work/stageA|stageB 提取, 2026-11-28）."},
+        "purpose": "公共绑定修复工具（从 某资产 .work/stageA|stageB 提取, 2026-11-28）."},
     "rtt_tripo": {"file": "rtt_tripo.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 41 骨 FBX 库存动画 → 自家骨架重定向（docs/115，芦花试点泛化）"},
     "samecheck": {"file": "samecheck.py", "runner": "blender_script", "digest": None, "entry": "raw",

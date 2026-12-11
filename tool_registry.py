@@ -198,6 +198,17 @@ def _cmd_owner(here: Path, stem: str) -> str | None:
     return None
 
 
+def _asset_names() -> list[str]:
+    try:
+        import toollint_rules
+        return sorted(toollint_rules.asset_names(HERE), key=len, reverse=True)
+    except Exception:                       # noqa: BLE001  账仓缺失 → 判据无从谈起，不抹
+        return []
+
+
+_ASSET_NAMES = _asset_names()
+
+
 def draft(here: Path, stems: list[str]) -> list[tuple[str, str]]:
     """给每个未收编脚本生成可直接贴进 `rigcheck_tools.TOOLS` 的一条。
 
@@ -227,6 +238,11 @@ def draft(here: Path, stems: list[str]) -> list[tuple[str, str]]:
         else:
             entry_repr = "None"                           # 纯库，run.py 不直接调
         purpose = _docstring_first(f) or "（缺 docstring 首句：补一句再贴）"
+        # purpose 也是「代码字面量」：docstring 里带的资产名会踩 toollint/asset-name（改名即静默失效），
+        # 生成期就抹成「某资产」，别让人贴进去再被闸门打回来。
+        for _nm in _ASSET_NAMES:
+            if _nm and _nm in purpose:
+                purpose = purpose.replace(_nm, "某资产")
         text = (f'    "{stem}": {{"file": "{stem}.py", "runner": "{runner}", '
                 f'"digest": None, "entry": {entry_repr},\n'
                 f'        "purpose": "{purpose}"}},')
