@@ -516,6 +516,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "静态算邻壳张缝：|Σ Δw_b·dv_b|，不摆姿势不跑碰撞；给出哪根骨超预算、超多少（交付 1575 对 / 权重场 4 对）",
     },
+    "anim_freq": {
+        "file": "anim_freq.py", "runner": "py", "digest": ("ANIMFREQ", "角度分布", "频率"),
+        "entry": "main",
+        "purpose": "读 clip JSON 出角度分布（阈值帧占比）：C12 的「拐点」要变成「多少帧会撞」，缺 clips 时自检退出码 4",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
