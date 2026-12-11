@@ -82,4 +82,4 @@ if BAD:
 print("OK %d 项（响应判据：候选骨/身体区/错绑/刚性/弦长/袖子提示）" % OK)
 
 # 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
-raise SystemExit(emit_rc(emit_rc(0)))
+raise SystemExit(emit_rc(0))

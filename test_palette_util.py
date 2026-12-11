@@ -89,4 +89,4 @@ if BAD:
 print("OK %d 项（调色板 50 件互异、最小色距/确定性/图例网格）" % OK)
 
 # 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
-raise SystemExit(emit_rc(emit_rc(0)))
+raise SystemExit(emit_rc(0))

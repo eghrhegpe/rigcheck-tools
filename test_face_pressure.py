@@ -82,4 +82,4 @@ if fails:
 print("PASS（面数三档防呆：纯函数边界 5 + 封路文案 4 + 静态免死 3 + 版本 2 + gate 行接线 4）")
 
 # 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
-raise SystemExit(emit_rc(emit_rc(0)))
+raise SystemExit(emit_rc(0))

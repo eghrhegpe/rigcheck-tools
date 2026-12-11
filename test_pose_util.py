@@ -52,4 +52,4 @@ if BAD:
 print("OK %d 项（静音/还原/幂等/无约束）" % OK)
 
 # 成功路径也出结论：上面没退出就走这条（rc 语义不变，只多一行 RESULT）
-raise SystemExit(emit_rc(emit_rc(0)))
+raise SystemExit(emit_rc(0))
