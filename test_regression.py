@@ -5581,7 +5581,10 @@ class TestViewerPayloadPerf(unittest.TestCase):
         start = src.index("async function renderRefImg()")
         block = src[start:src.index("const slot = (role)", start)]
         self.assertIn("/api/thumb", block, "参考图页应走缩略图接口")
-        self.assertIn('loading="lazy"', block, "参考图不在首屏时不应全量请求")
+        # 12-11 起改用服务端缩略图（/api/thumb?...&w=480）替代原生 loading=lazy：
+        # 首屏请求的是 480 宽 WebP 而不是原件，所以两种写法都算「不全量请求」。
+        self.assertTrue('loading="lazy"' in block or "&w=480" in block,
+                        "参考图不在首屏时不应全量请求（lazy 或缩略图宽度二选一）")
         self.assertIn('decoding="async"', block, "参考图解码不应阻塞主线程")
 
     def test_stage3d_caps_pixel_ratio_at_2(self):

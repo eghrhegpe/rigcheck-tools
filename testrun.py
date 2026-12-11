@@ -357,9 +357,10 @@ CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 
 # 单文件超时覆盖：慢但会结束的测试。不要塞进 DEFAULT_SLOW——那是「整文件不跑」，
 # 等于又变成看不见（test_side 25 条判据就是这么被藏起来的）。
-SLOW_TIMEOUT = {"test_side.py": 180, "test_regression.py": 240, "test_archive.py": 240,
+# 串行时 240s 够用；--jobs 4 下这两件因抢核翻倍（实测 240.5s 双双踩线），单独放宽到 600。
+SLOW_TIMEOUT = {"test_side.py": 180, "test_regression.py": 600, "test_archive.py": 240,
                 "test_baseline_store.py": 240, "test_code_index.py": 240,
-                "test_gate_snapshot.py": 240, "test_reports_root.py": 240,
+                "test_gate_snapshot.py": 600, "test_reports_root.py": 240,
                 "test_view_selfcheck.py": 240, "test_xatlas_pack.py": 240}
 
 

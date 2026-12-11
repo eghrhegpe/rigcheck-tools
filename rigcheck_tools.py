@@ -48,6 +48,10 @@ ALIASES = {
     # 两趟工具（blender 跑数 + `python3 --draw` 出页）：dispatch 先走 blender 那趟。
     # 2026-12-11 之前没有这条别名，runner_kind 直接 ValueError，toollint.run() 整条崩。
     "blender+python": "blender_script",
+    # 纯数据基准（`fixtures/pose/golden_lian.json` 这类）：没有 runner 可跑，只有 digest 供回显。
+    # 归一为 none = 「run.py 不直接调用」。2026-12-11：这条缺失时 check_blender_dep 抛 ValueError，
+    # toollint.run() 在最后一条规则上整条崩（退出码是 traceback，不是判词）。
+    "data": "none",
     "module": "module",
     "lib": "lib",
     "node": "node",
@@ -455,7 +459,8 @@ TOOLS = {
         "purpose": "重建后一步闸：方向不变量+物理静止+golden 对账，11s 出 POSTBUILD PASS/FAIL；rc 0/1/2 可直接 && 挂重建命令后",
     },
     "test_pose_negative": {
-        "file": "test_pose_negative.py", "runner": "py", "digest": ("动作库", "负向用例"),
+        "file": "test_pose_negative.py", "runner": "py",
+        "digest": ("动作库", "负向用例", "WRONGAXIS ", "MUTATED "),
         "entry": "main",
         "purpose": "判据必须会红：轴错(绕世界X)/碰撞体过粗(头球0.12)/基准漂移(×1.5) 三个已知坏件，检查必须 FAIL",
     },
