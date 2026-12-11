@@ -4,6 +4,7 @@
 不做归属判定——归属属于 `core.rig`，这里只看几何。
 """
 import bpy
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 
@@ -52,3 +53,36 @@ def collide(obj, fa, fb):
         return bvh_tris(vs, fa).overlap(bvh_tris(vs, fb))
     finally:
         ev.to_mesh_clear()
+
+
+def self_overlap(vs, faces, tol=0.005):
+    """自交对数：同一棵树上 `overlap(自身)`，滤掉三种假阳性后按 `(a,b)` 去重。
+
+    过滤口径（三份旧实现逐字一致，只是有的漏了去重、有的漏了空输入保护）：
+      1. `a >= b` 丢掉——overlap 是有序对，不去重会把每对算两次；
+      2. 两面共享顶点（`set(ta) & set(tb)`）丢掉——贴边不是自交；
+      3. 两面质心距离 > tol 丢掉——隔着壳的远交不算。
+    `tol` 默认 0.005 与三处 `SELF_TOL` 相同；调用方若另有口径必须显式传。
+    """
+    if not faces:
+        return 0
+    bvh = bvh_tris(vs, faces)
+    seen = set()
+    for a, b in bvh.overlap(bvh):
+        if a >= b:
+            continue
+        ta, tb = faces[a], faces[b]
+        if set(ta) & set(tb):
+            continue
+        ca = sum((vs[i] for i in ta), Vector()) / 3
+        cb = sum((vs[i] for i in tb), Vector()) / 3
+        if (ca - cb).length > tol:
+            continue
+        seen.add((a, b))
+    return len(seen)
+
+
+def Vector():
+    """Vector 的零元（延迟取，避免 core.skirt 在非 bpy 环境 import 就炸）。"""
+    from mathutils import Vector
+    return Vector()

@@ -84,11 +84,36 @@ for vi in sorted(sel):
     # 目标：foot 系共 W*(1-t)，shin 系共 W*t，按各系原比例分
     fo = sum(w for k, w in old.items() if k in FS) or 1.0
     sh = sum(w for k, w in old.items() if k in SS) or 1.0
-    for g in v.groups:
-        if g.group in FS:
-            g.weight = old[g.group] / fo * W * (1 - t)
-        elif g.group in SS:
-            g.weight = old[g.group] / sh * W * t
+    # 目标权重必须**显式写入**：band 里有只挂单边的顶点（零权重补绑留下的），
+    # 只改已有 g.weight 会让总权重掉成 0.43，网格半跟不跟——静默坏。
+    tgt = {}
+    for k, w in old.items():
+        if k in FS:
+            tgt[k] = tgt.get(k, 0.0) + w / fo * W * (1 - t)
+        elif k in SS:
+            tgt[k] = tgt.get(k, 0.0) + w / sh * W * t
+    if not any(k in SS for k in tgt):
+        tgt[gi[SHIN[0]]] = W * t * 0.999
+        tgt[gi[FOOT[0]]] = tgt.get(gi[FOOT[0]], 0.0) + W * (1 - t)
+    if not any(k in FS for k in tgt):
+        tgt[gi[FOOT[0]]] = W * (1 - t) * 0.999
+        tgt[gi[SHIN[0]]] = tgt.get(gi[SHIN[0]], 0.0) + W * t
+    tot = sum(tgt.values())
+    for k in list(tgt):
+        tgt[k] = tgt[k] / tot * W
+    for k in FS | SS:
+        if k in gi:
+            vg = ob.vertex_groups[k]
+            vg.remove([vi])
+    for k, w in tgt.items():
+        if w > 1e-4:
+            ob.vertex_groups[k].add([vi], w, "REPLACE")
+    # 兜底归一：band 里混着别的骨（极少）时，确保该点总权重仍是 1，别出现 1.3 这种
+    tot_now = sum(g.weight for g in v.groups)
+    if abs(tot_now - 1.0) > 1e-3 and tot_now > 1e-6:
+        snap = [(g.group, g.weight) for g in v.groups]
+        for kk, ww in snap:
+            ob.vertex_groups[kk].add([vi], ww / tot_now, "REPLACE")
     touched += 1
     dsum += float(abs(t - (old.get(list(FS)[0], 0.0) / max(W, 1e-6))))
 

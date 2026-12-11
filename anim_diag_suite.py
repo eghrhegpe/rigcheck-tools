@@ -20,6 +20,8 @@
 用法：
     $RIGCHECK_BLENDER -b -P anim_diag_suite.py -- <rigged.glb> [--out DIR] [--render DIR]
 """
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import bpy
 from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
 import sys
@@ -41,9 +43,9 @@ def load(path):
     return load_rig_dom(path)   # 唯一实现：core/io.py
 
 
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
+from core.skirt import self_overlap   # 唯一实现：自交对数
 
 
 def hinge(ao, name, deg, axis):
@@ -89,22 +91,7 @@ def pairs(vs, fa, fb):
 
 
 def self_pairs(vs, faces):
-    if not faces:
-        return 0
-    bvh = BVHTree.FromPolygons([tuple(v) for v in vs], faces, all_triangles=True)
-    n = 0
-    for a, b in bvh.overlap(bvh):
-        if a >= b:
-            continue
-        ta, tb = faces[a], faces[b]
-        if set(ta) & set(tb):
-            continue
-        ca = sum((vs[i] for i in ta), Vector()) / 3
-        cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > SELF_TOL:
-            continue
-        n += 1
-    return n
+    return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt.self_overlap
 
 
 def main():

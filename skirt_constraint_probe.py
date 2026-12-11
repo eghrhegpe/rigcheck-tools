@@ -45,6 +45,9 @@ def load(path):
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import self_overlap   # 唯一实现：自交对数
 
 
 def rot_bone(ao, name, deg, axis):
@@ -70,25 +73,7 @@ POSES = {
 
 
 def self_pairs(vs, sface):
-    if not sface:
-        return 0
-    bvh = BVHTree.FromPolygons([tuple(v) for v in vs], sface, all_triangles=True)
-    cnt, seen = 0, set()
-    for a, b in bvh.overlap(bvh):
-        if a >= b:
-            continue
-        ta, tb = sface[a], sface[b]
-        if set(ta) & set(tb):
-            continue
-        ca = sum((vs[i] for i in ta), Vector()) / 3
-        cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > SELF_TOL:
-            continue
-        if (a, b) in seen:
-            continue
-        seen.add((a, b))
-        cnt += 1
-    return cnt
+    return self_overlap(vs, sface, SELF_TOL)   # 唯一实现：core.skirt.self_overlap
 
 
 def main():

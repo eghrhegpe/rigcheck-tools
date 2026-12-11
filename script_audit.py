@@ -347,9 +347,9 @@ def main():
         len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
     print("IMPORT_GUARD 用了 core API 但没 import 的：%d %s" % (
         len(import_guard), import_guard[:6]))
-    sites = [x for i in files for x in i.get("bvh_sites", [])]
+    sites = [x for i in files if i["file"] != "core/skirt.py" for x in i.get("bvh_sites", [])]
     tr_like = [x for x in sites if x[0] in ("tr", "_tr", "bvh", "_bvh")]
-    print("BVH_BUILD 建树点 %d 处 / %d 种函数体；其中叫 tr 的 %d 处（%d 个不同体）" % (
+    print("BVH_BUILD 建树点 %d 处 / %d 种函数体（不含唯一实现 core/skirt.py）；其中叫 tr 的 %d 处（%d 个不同体）" % (
         len(sites), len({h for _, h in sites}), len(tr_like), len({h for _, h in tr_like})))
     print("DEAD_CODE return/raise 之后还有语句的函数：%d %s" % (
         len(dead_code), [(d["file"], d["func"]) for d in dead_code[:6]]))

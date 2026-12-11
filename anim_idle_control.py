@@ -23,6 +23,9 @@ import json
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import self_overlap   # 唯一实现：自交对数
 
 SKIRT = "DEF-skirt"
 SELF_TOL = 0.005
@@ -64,23 +67,7 @@ def fcurves(act):
 
 
 def self_pairs(vs, faces):
-    bvh = BVHTree.FromPolygons([tuple(v) for v in vs], faces, all_triangles=True)
-    n, seen = 0, set()
-    for a, b in bvh.overlap(bvh):
-        if a >= b:
-            continue
-        ta, tb = faces[a], faces[b]
-        if set(ta) & set(tb):
-            continue
-        ca = sum((vs[i] for i in ta), Vector()) / 3
-        cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > SELF_TOL:
-            continue
-        if (a, b) in seen:
-            continue
-        seen.add((a, b))
-        n += 1
-    return n
+    return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt.self_overlap
 
 
 def main():
