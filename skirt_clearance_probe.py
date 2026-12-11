@@ -15,6 +15,9 @@
 import bpy, sys, os, math
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import skirt_metrics as SM  # 共用 to_local / cyl / pen_of（原先本文件各留一份拷贝）
+
 argv = sys.argv[sys.argv.index("--") + 1:]
 src = argv[0]
 
@@ -63,17 +66,6 @@ def wverts(name, dg):
     return a
 
 
-def to_local(pts, M):
-    h = np.hstack([pts, np.ones((len(pts), 1))])
-    return (np.linalg.inv(M) @ h.T).T[:, :3]
-
-
-def cyl(lp):
-    return (lp[:, 1],
-            (np.degrees(np.arctan2(lp[:, 2], lp[:, 0])) + 360) % 360,
-            np.hypot(lp[:, 0], lp[:, 2]))
-
-
 th = arm.pose.bones["L_Thigh"]
 th.rotation_mode = "XYZ"
 th.rotation_euler[0] = 0.0
@@ -87,8 +79,8 @@ leg_local = {s: [] for s in SIDES}
 for ln in LEGS:
     w = wverts(ln, dg)
     for s in SIDES:
-        lp = to_local(w, Mrest[s])
-        u, t_, r = cyl(lp)
+        lp = SM.to_local(w, Mrest[s])
+        u, t_, r = SM.cyl(lp)
         near = (np.abs(u) < 0.55) & (r > 0.015) & (r < 0.13)
         if near.mean() > 0.9:
             leg_local[s].append(lp)
@@ -107,26 +99,13 @@ def skirt_world(dgx):
     return np.vstack(a)
 
 
-def pen_of(sk_l, leg_l, u_tol=0.030, max_d=0.050):
-    su, st, sr = cyl(sk_l)
-    pen = np.zeros(len(su))
-    if not len(leg_l):
-        return pen
-    lu, lt, lr = cyl(leg_l)
-    for i in range(0, len(su), 350):
-        sl = sk_l[i:i + 350]
-        d = np.linalg.norm(sl[:, None, :] - leg_l[None, :, :], axis=2)
-        j = d.argmin(axis=1)
-        dm = d[np.arange(len(sl)), j]
-        ok = (np.abs(lu[j] - su[i:i + 350]) < u_tol) & (dm < max_d)
-        pen[i:i + 350] = np.where(ok, lr[j] - sr[i:i + 350], 0.0)
-    return pen
+
 
 
 sk_rest = skirt_world(dg)
 base = np.zeros(len(sk_rest))
 for s in SIDES:
-    base = np.maximum(base, pen_of(to_local(sk_rest, Mrest[s]), LEG[s]))
+    base = np.maximum(base, SM.pen_of(SM.to_local(sk_rest, Mrest[s]), LEG[s]))
 B = base[base > 0.002]
 print("CLEAR rest_pen_max_mm=%.2f rest_n=%d" % ((B.max() * 1000 if len(B) else 0.0), len(B)))
 
@@ -139,7 +118,7 @@ sk = skirt_world(dg)
 pen = np.zeros(len(sk))
 for s in SIDES:
     Mh = arm.matrix_world @ arm.pose.bones[s].matrix
-    pen = np.maximum(pen, pen_of(to_local(sk, Mh), LEG[s]))
+    pen = np.maximum(pen, SM.pen_of(SM.to_local(sk, Mh), LEG[s]))
 P = pen[pen > 0.002]
 NP = os.environ.get("TOP", "0") == "1"
 if NP and len(P):

@@ -90,6 +90,10 @@ if DRAW:
         else:
             base = Image.blend(base, flat, 0.42)
     ghost = base
+    # 适配进页面（重影区约 560×740），避免脚部被页面裁掉
+    mw, mh = 560, 736
+    k = min(mw / ghost.width, mh / ghost.height, 1.0)
+    ghost = ghost.resize((int(ghost.width * k), int(ghost.height * k)), Image.LANCZOS)
     page.paste(ghost, (gx, gy), ghost)
 
     # ── 四个失效签名 ──
@@ -137,7 +141,12 @@ os.makedirs(outd, exist_ok=True)
 import addon_utils  # noqa: E402
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-bpy.ops.wm.open_mainfile(filepath=src)
+# 既吃 .blend，也直接吃 .vrm.glb（项目里 spring 只出 glb，没有 spring.blend）
+if src.lower().endswith((".glb", ".gltf")):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=src)
+else:
+    bpy.ops.wm.open_mainfile(filepath=src)
 sc = bpy.context.scene
 arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
 if arm.animation_data:
@@ -146,16 +155,71 @@ if arm.animation_data:
         arm.animation_data.nla_tracks.remove(tr)
 for pb in arm.pose.bones:
     pb.matrix_basis.identity()
-arm.data.vrm_addon_extension.spring_bone1.enable_animation = True
+HAS_SPRING = True
+try:
+    _sb = arm.data.vrm_addon_extension.spring_bone1
+    _sb.enable_animation = True
+    HAS_SPRING = len(_sb.springs) > 0          # 有属性 ≠ 有链：blend 里通常没注入 spring
+except AttributeError:
+    HAS_SPRING = False
+    print("VERDICT_NO_SPRING 该件没有可驱动的 VRMC_springBone（Blender 5.2 读不到 glb 里的 spring 数据）；"
+          "「僵」签名置 N/A，弹簧行为改看 skirt_spring_probe.py / skirt_phys_probe.py")
 
 SKIRTS = [n for n in ("tripo_part_7", "tripo_part_4") if n in bpy.data.objects]
 LEGS = [n for n in ("tripo_part_1", "tripo_part_2") if n in bpy.data.objects]
 SIDES = ("L_Thigh", "R_Thigh")
+
+
+def _bone(*names):
+    for n in names:
+        if n in arm.pose.bones:
+            return n
+    return names[0]
+
+
+THIGH_L = _bone("DEF-thigh.L", "L_Thigh")
+THIGH_R = _bone("DEF-thigh.R", "R_Thigh")
+HIPB = _bone("DEF-hips", "Hip")
+SIDES = (THIGH_L, THIGH_R)
+
+# v21+ 起资产合并成单体（1 mesh / 1 材质），旧的 tripo_part_7/4/1/2 名字不存在。
+# 这里按**顶点组**取面，与拓扑无关：裙 = ΣSKIRT-* > 0.5，腿 = 对应 DEF-thigh 侧 > 0.5。
+SINGLE = not SKIRTS
+SUBSET = {}          # 单件模式下 name -> 顶点索引数组（腿面用）
+SKMASK = None
+if SINGLE:
+    _ob = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
+    _g = {vg.name: vg.index for vg in _ob.vertex_groups}
+    _sk = {i for n, i in _g.items() if n.startswith("SKIRT-")}
+    if not _sk:
+        print("skirt_verdict: 既没有 tripo_part_7/4，也没有 SKIRT-* 顶点组——不是裙资产")
+        raise SystemExit(2)
+    SKMASK = np.array([sum(g.weight for g in v.groups if g.group in _sk) > 0.5
+                       for v in _ob.data.vertices])
+    if SKMASK.sum() < 100:
+        print("skirt_verdict: 裙面顶点过少（%d），判据失效" % int(SKMASK.sum()))
+        raise SystemExit(2)
+    for side, gname in (("L", _bone("DEF-thigh.L", "L_Thigh")), ("R", _bone("DEF-thigh.R", "R_Thigh"))):
+        gi = _g.get(gname)
+        SUBSET["thigh_" + side] = (np.array([any(gg.group == gi and gg.weight > 0.5 for gg in v.groups)
+                                            for v in _ob.data.vertices])
+                                  if gi is not None else np.zeros(len(_ob.data.vertices), bool))
+    SKIRTS = [_ob.name]
+    LEGS = ["thigh_L", "thigh_R"]
+
 ob4 = bpy.data.objects.get("tripo_part_4")
 BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices]) if ob4 else None
 
 
 def wverts(name, dg):
+    if name in SUBSET:
+        ob = bpy.data.objects[SKIRTS[0]]
+        ev = ob.evaluated_get(dg)
+        m = ev.to_mesh()
+        mw = ev.matrix_world
+        a = np.array([(mw @ v.co)[:] for v in m.vertices], dtype=np.float64)[SUBSET[name]]
+        ev.to_mesh_clear()
+        return a
     ob = bpy.data.objects[name]
     ev = ob.evaluated_get(dg)
     me = ev.to_mesh()
@@ -166,6 +230,8 @@ def wverts(name, dg):
 
 
 def skirt_world(dg):
+    if SINGLE:
+        return wverts(SKIRTS[0], dg)[SKMASK]
     a = []
     for nm in SKIRTS:
         v = wverts(nm, dg)
@@ -178,6 +244,14 @@ def skirt_world(dg):
 def edge_table():
     e = []
     base = 0
+    if SINGLE:
+        ob = bpy.data.objects[SKIRTS[0]]
+        keep = {int(v): i for i, v in enumerate(np.where(SKMASK)[0])}
+        for ed in ob.data.edges:
+            a, b = int(ed.vertices[0]), int(ed.vertices[1])
+            if a in keep and b in keep:
+                e.append((keep[a], keep[b]))
+        return np.array(e, dtype=np.int64)
     for nm in SKIRTS:
         ob = bpy.data.objects[nm]
         idx = np.arange(len(ob.data.vertices))
@@ -194,9 +268,16 @@ def edge_table():
 
 E = edge_table()
 
-th = arm.pose.bones["L_Thigh"]
+HAS_SKIRT_BONES = any(b.name.startswith("SKIRT-") for b in arm.data.bones)
+DRIVE_BONE = _bone("SKIRT-ROOT") if HAS_SKIRT_BONES else THIGH_L
+print("VERDICT_DRIVE shape=%s leg=%s" % (DRIVE_BONE, THIGH_L))
+
+th = arm.pose.bones[THIGH_L]
 th.rotation_mode = "XYZ"
 th.rotation_euler[0] = 0.0
+drv = arm.pose.bones[DRIVE_BONE]
+drv.rotation_mode = "XYZ"
+drv.rotation_euler[0] = 0.0
 for f in range(1, 2 + SETTLE):
     sc.frame_set(f)
 dg = bpy.context.evaluated_depsgraph_get()
@@ -223,9 +304,9 @@ for s in SIDES:
 
 # ── 转身工况（测僵）：Hip 绕自身 Z 轴 35°，6 帧内完成，裙在 Hip 局部系里应还有残余运动 ──
 rest_v = skirt_world(dg)
-hip0 = np.array((arm.matrix_world @ arm.pose.bones["Hip"].head)[:], dtype=np.float64)
+hip0 = np.array((arm.matrix_world @ arm.pose.bones[HIPB].head)[:], dtype=np.float64)
 
-hipb = arm.pose.bones["Hip"]
+hipb = arm.pose.bones[HIPB]
 hipb.rotation_mode = "XYZ"
 Mh0 = arm.matrix_world @ hipb.matrix
 sk0_l = SM.to_local(rest_v, Mh0)
@@ -244,7 +325,7 @@ for f in range(1, 2 + SETTLE):
 rows = []
 disp_by_deg = {}
 for deg in ANGLES:
-    th.rotation_euler[0] = math.radians(deg)
+    drv.rotation_euler[0] = math.radians(deg)
     for f in range(1, 34 + SETTLE + 1):
         sc.frame_set(f)
     dg.update()
@@ -256,16 +337,38 @@ for deg in ANGLES:
         Mh = arm.matrix_world @ arm.pose.bones[s].matrix
         pen = np.maximum(pen, SM.pen_of(SM.to_local(V, Mh), LEG[s]))
     P = pen[pen > 0.002]
-    hip = np.array((arm.matrix_world @ arm.pose.bones["Hip"].head)[:], dtype=np.float64)
+    hip = np.array((arm.matrix_world @ arm.pose.bones[HIPB].head)[:], dtype=np.float64)
     rows.append({"deg": deg, "n": int(len(P)), "pen_max": float(P.max() * 1000 if len(P) else 0.0),
                  "pen_area": float(P.sum() * 1000), "disp_max": dmax * 1000,
                  "disp_mean": dmean * 1000, "stretch_p99": p99, "stretch_max": smax, "stretch_abs_mm": amax, "stretch_abs_p99": ap99, "stretch_big": nbig,
                  "hip_mm": float(np.linalg.norm(hip - hip0) * 1000)})
     disp_by_deg[deg] = dmax * 1000
     # 回静置再跑下一个角度：否则 45° 的残余会把 60° 的读数带脏（滞回）
-    th.rotation_euler[0] = 0.0
+    drv.rotation_euler[0] = 0.0
     for f in range(1, 2 + SETTLE):
         sc.frame_set(f)
+
+# ── 裙骨版：抬腿只量穿（裙随 hips，不随腿，形变签名已在上面按裙骨量过）──
+LEG_PEN = {"deg": None, "n": 0, "pen_max": 0.0, "pen_area": 0.0}
+if HAS_SKIRT_BONES:
+    for deg in ANGLES:
+        th.rotation_euler[0] = math.radians(deg)
+        for f in range(1, 34 + SETTLE + 1):
+            sc.frame_set(f)
+        dg.update()
+        V = skirt_world(dg)
+        pen = np.zeros(len(V))
+        for sd in SIDES:
+            Mh = arm.matrix_world @ arm.pose.bones[sd].matrix
+            pen = np.maximum(pen, SM.pen_of(SM.to_local(V, Mh), LEG[sd]))
+        P = pen[pen > 0.002]
+        if len(P) > LEG_PEN["n"]:
+            LEG_PEN = {"deg": deg, "n": int(len(P)), "pen_max": float(P.max() * 1000),
+                       "pen_area": float(P.sum() * 1000)}
+        th.rotation_euler[0] = 0.0
+        for f in range(1, 2 + SETTLE):
+            sc.frame_set(f)
+    print("VERDICT_LEGPEN deg=%s n=%d max=%.1fmm" % (LEG_PEN["deg"], LEG_PEN["n"], LEG_PEN["pen_max"]))
 
 # ── 四帧重影（正面，透明底）──
 sc.render.engine = "BLENDER_WORKBENCH"
@@ -273,9 +376,12 @@ sh = sc.display.shading
 sh.light, sh.color_type, sh.show_shadows, sh.show_cavity = "STUDIO", "OBJECT", False, True
 sc.render.resolution_x, sc.render.resolution_y = 560, 760
 sc.render.film_transparent = True
-COL = {"tripo_part_7": (0.90, 0.45, 0.50, 1), "tripo_part_4": (0.55, 0.60, 0.72, 1),
-       "tripo_part_1": (0.80, 0.80, 0.80, 1), "tripo_part_2": (0.80, 0.80, 0.80, 1),
-       "tripo_part_3": (0.90, 0.88, 0.86, 1)}
+if SINGLE:
+    COL = {SKIRTS[0]: (0.88, 0.72, 0.78, 1)}      # v21+ 单体：整件一色，重影靠角度区分
+else:
+    COL = {"tripo_part_7": (0.90, 0.45, 0.50, 1), "tripo_part_4": (0.55, 0.60, 0.72, 1),
+           "tripo_part_1": (0.80, 0.80, 0.80, 1), "tripo_part_2": (0.80, 0.80, 0.80, 1),
+           "tripo_part_3": (0.90, 0.88, 0.86, 1)}
 for nm, c in COL.items():
     if nm in bpy.data.objects:
         bpy.data.objects[nm].color = c
@@ -288,8 +394,9 @@ cd.ortho_scale = 0.80
 cam = bpy.data.objects.new("vc", cd)
 sc.collection.objects.link(cam)
 sc.camera = cam
-cam.location = (0, -2.0, 0.60)
-cam.rotation_euler = (math.pi / 2, 0, 0)
+# 本资产正面朝 +X（与 export_baseline 同口径）；旧代码的 -Y 机位是侧视
+cam.location = (2.0, 0, 0.60)
+cam.rotation_euler = (math.pi / 2, 0, math.pi / 2)
 
 shots = []
 for deg in (0, ANGLES[0], ANGLES[1] if len(ANGLES) > 1 else ANGLES[0], ANGLES[-1]):
@@ -312,15 +419,23 @@ cards = []
 drag = (disp_by_deg.get(45, 0) / disp_by_deg.get(30, 1e-9)) if disp_by_deg.get(30) else 0
 cards.append({"name": "拖", "state": state(drag <= 1.6, drag <= 1.9),
               "body": f"45°/30° 位移比 {drag:.2f}（≈2 线性=跟腿走，饱和=不跟）"})
-cards.append({"name": "僵", "state": state(turn_own_mm >= 3.0, turn_own_mm >= 1.5),
-              "body": f"身体转 35° 时裙摆相对身体的独立位移 {turn_own_mm:.1f}mm（<1.5 像硬壳）"})
-w_tear = max(r["stretch_abs_p99"] for r in rows)
+cards.append({"name": "僵",
+              "state": state(turn_own_mm >= 3.0, turn_own_mm >= 1.5) if HAS_SPRING else "N/A",
+              "body": (f"身体转 35° 时裙摆相对身体的独立位移 {turn_own_mm:.1f}mm（<1.5 像硬壳）"
+                       if HAS_SPRING else "无 spring 数据，本项不判（单骨驱动下裙随身体刚转是预期的）")})
+# gate = 身高 × 0.9%（与 probe_deform / deform_ledger / skirt_strain_field 同源）
+_zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
+GATE = round((max(_zs) - min(_zs)) * 1000.0 * 0.009, 2)
+w_tear = max(r["stretch_abs_mm"] for r in rows)
+w_tear_p99 = max(r["stretch_abs_p99"] for r in rows)
 w_big = max(r["stretch_big"] for r in rows)
-cards.append({"name": "撕", "state": state(w_tear <= 3.0, w_tear <= 6.0),
-              "body": f"最差边长绝对伸长 p99 {w_tear:.1f}mm、>5mm 的边 {w_big} 条（p99>3mm 判撕）"})
-w_pen = max(r["n"] for r in rows)
+cards.append({"name": "撕", "state": SM.verdict_of(w_tear, 0, max(1, len(E)), GATE),
+              "body": f"max {w_tear:.1f}mm / p99 {w_tear_p99:.1f}mm（gate {GATE:.1f}）；"
+                      f">5mm 边 {w_big} 条"})
+w_pen = max([max(r["n"] for r in rows), LEG_PEN["n"]])
+_pen_src = ("裙骨摆角" if max(r["n"] for r in rows) >= LEG_PEN["n"] else f"抬腿 {LEG_PEN['deg']}°")
 cards.append({"name": "穿", "state": state(w_pen <= 30, w_pen <= 50),
-              "body": f"最差角度穿透点数 {w_pen}（>30 记 WARN，>50 判 FAIL）"})
+              "body": f"最差穿透点数 {w_pen}（{_pen_src}；>30 记 WARN，>50 判 FAIL）"})
 
 knee = "无（全角度 ≤30 点）"
 for r in rows:
@@ -328,7 +443,7 @@ for r in rows:
         knee = "%d° 起拐" % r["deg"]
         break
 
-level = "PASS" if all(c["state"] == "PASS" for c in cards) and rest_max <= 1.0 else \
+level = "PASS" if all(c["state"] in ("PASS", "N/A") for c in cards) and rest_max <= 1.0 else \
         ("FAIL" if any(c["state"] == "FAIL" for c in cards) else "WARN")
 if rest_max > 1.0 and level == "PASS":
     level = "WARN"
@@ -340,6 +455,7 @@ text = {"PASS": "PASS：四个失效签名全过，静止无违背",
 pts = [[float(x), float(z), float(m * 1000)] for (x, _, z), m in zip(rest_v, d_rest)][::4]
 
 J = {"asset": os.path.basename(src), "verdict": {"level": level, "text": text},
+     "gate_mm": GATE, "drive": DRIVE_BONE, "has_spring": HAS_SPRING, "leg_pen": LEG_PEN,
      "rest_mm_max": rest_max, "rest_mm_mean": rest_mean, "rest_points": pts,
      "angles": rows, "cards": cards, "knee": knee,
      "ghost_shots": [[d_, p] for d_, p in shots]}
