@@ -24,6 +24,15 @@ ensure_utf8_stdio()
 
 
 def main() -> int:
+
+    # 2026-12-11：本测试的阈值全部对着「重打包图集件」标定，该件已随绑定工作室清空删除
+    # （§二十.151，旧版绑定稀烂被弃用）。换任何别的件来跑都是拿 A 的标定判 B，
+    # 所以缺校准件时**明确 SKIP**，不假绿也不假红。
+    from pathlib import Path as _P
+    _cal = _P(__file__).resolve().parents[1] / ".." / "rigcheck-dist" / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo-p2.0）" / "lian_tri_atlas_animated.glb"
+    if not _cal.exists():
+        print("SKIP：校准件 lian_tri_atlas_animated.glb 已删除（§二十.151），阈值无从对齐")
+        return
     bad = []
 
     def check(cond: bool, msg: str) -> None:

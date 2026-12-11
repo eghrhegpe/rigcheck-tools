@@ -40,7 +40,7 @@ CASES = [
     ("painted", "芳乃·制服(岛多)", DIST / "千恋万花-朝武芳乃" / "制服" / "绑定工作区（tripo-p2.0）" / "fangnai_sym_animated.glb"),
     ("painted", "小春·obj8K(在用)", DIST / "千恋万花-鞍马小春" / "私服" / "绑定工作区（obj-8K 重绑）" / "bind_koharu_obj8k.glb"),
     ("baked", "小春·tripo(迁移)", DIST / "千恋万花-鞍马小春" / "私服" / "绑定工作区（tripo-p2.0）" / "koharu_tripo_refit_final_anim.glb"),
-    ("repack", "莲·常服(重打包)", DIST / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo-p2.0）" / "lian_tri_atlas_animated.glb"),
+    ("repack", "莲·常服(重打包)", DIST / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo3d-p2）/莲-常服-绑定基线v21.glb"),
 ]
 
 

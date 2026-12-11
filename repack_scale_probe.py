@@ -32,8 +32,9 @@ import numpy as np  # noqa: E402
 ensure_utf8_stdio()
 
 DEFAULT_CASES = {
-    "莲·常服": str(DIST / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo-p2.0）" / "lian_tri_atlas_animated.glb"),
-    "小春·obj8K": str(DIST / "千恋万花-鞍马小春" / "私服" / "绑定工作区（obj-8K 重绑）" / "bind_koharu_obj8k.glb"),
+    # 2026-12-11：小春 obj-8K 件在成品区被清空（§二十.151），实体留在绑定石山，这里指过去。
+    "小春·obj8K": str(DIST.parent / "rigcheck-binding" / "千恋万花-鞍马小春" / "绑定过程（obj-8K）" / "bind_koharu_obj8k.glb"),
+    "莲·常服": str(DIST / "永不枯萎的世界与终焉之花-莲" / "常服" / "绑定工作区（tripo3d-p2）/莲-常服-绑定基线v21.glb"),
 }
 RES = (1024, 2048, 4096)
 PADDING = 4          # 4 texel 物理下限：BC/DXT 4×4 块，低于 4 就渗色

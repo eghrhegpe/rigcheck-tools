@@ -4,18 +4,19 @@
   "painted_atlas"
  ],
  "why": "缝判据只在「同一 UV 空间是一张连续的画」时有效；跨拓扑投影烘焙与碎片重打包的跨岛不连续是构造性质，判据对它们必然恒红（§九 实测一致率 0.03/0.01）。豁免必须登记并带档案出处；未登记一律进闸。",
- "entries": [
+ "entries": [],
+ "retired": [
   {
    "glb": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/koharu_tripo_refit_final_anim.glb",
    "source": "baked_transfer",
-   "declared": "2026-12-08",
-   "evidence": "贴图迁移（obj-8K→refit）/README.md：已退役 2026-12-05，观感否决（UV 岛缝 6,432 / 软眼）"
+   "retired": "2026-12-11",
+   "why": "文件已随绑定工作室清空删除（§二十.151）；v21 已用 2Kpbr 原件 UV+单材质，本豁免不再指向任何盘上件"
   },
   {
    "glb": "永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo-p2.0）/lian_tri_atlas_animated.glb",
    "source": "repacked_atlas",
-   "declared": "2026-12-08",
-   "evidence": "docs/1005 §二.4：103 mesh/103 material/103 texture → 单图集重打包件（PASS_WITH_LIMITS，ADR-002）"
+   "retired": "2026-12-11",
+   "why": "文件已随绑定工作室清空删除（§二十.151）；v21 已用 2Kpbr 原件 UV+单材质，本豁免不再指向任何盘上件"
   }
  ]
 }
