@@ -229,6 +229,11 @@ TOOLS = {
         "file": "assets_purity_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "资源区纯度闸：.blend / 带 skin 的 glb 一律不得落 rigcheck-assets（生成源目录例外），"
                    "目录名黑名单拦不住的复发路径由内容判"},
+    "uv_from_2kpbr": {
+        "file": "uv_from_2kpbr.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
+        "entry": "uv", "purpose": "把资源区 2Kpbr 原件的 UV 与单材质搬上已绑定件（按面内三点位置匹配，"
+                                 "不改骨架/权重；103 材质 → 1 材质）",
+    },
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
@@ -490,6 +495,11 @@ TOOLS = {
         # run.py 不调它 —— 是 raw，不是 "main"（subcommands.check 明确把 "main" 判非法）。
         "entry": "raw",
         "purpose": "头发风测试：重力方向扫 40°（VRM 弹簧唯一力入口）跑物理，按「束」给 sag/gust 读数——均值会掩盖单片 50mm 离群",
+    },
+    "mesh_hygiene": {
+        "file": "mesh_hygiene.py", "runner": "py", "digest": ("法线", "HYGIENE", "朝内"),
+        "entry": "main",
+        "purpose": "发件法线卫生：量「整片翻面/壳内打架」的面积占比并一键修；33.7% 朝内就是渲染里那片方块暗斑",
     },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
