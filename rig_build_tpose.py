@@ -16,6 +16,8 @@ import bpy, sys, os, json, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector
 
+from core.prebind import DROOP_OK, droop_deg, seg_point_dist
+
 RATIO = dict(uarm=17.5, fore=15.2, hand=10.8)
 PALM_OF_HAND = 5.75 / 10.8
 ARM_PARTS = ("arm_%s_01", "arm_%s_02")   # 01=皮肤臂 02=袖子，同一条手臂的两层
@@ -146,6 +148,13 @@ def main():
         p["fore_uarm"] = round(p["fore"] / p["uarm"], 3)
         report["sides"][side] = p
 
+    pb = prebind_guard(rig)
+    print("PREBIND %s" % json.dumps(pb, ensure_ascii=False))
+    if pb.get("verdict") == "FAIL":
+        print("PREBIND_BLOCKED: 产出的骨架下垂角 %.1f° > %.0f°，手会贴躯干，拒绝落盘（§50）"
+              % (pb.get("droop_deg", -1), DROOP_OK))
+        sys.exit(5)
+
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(dst))
     print("TB SAVED %s" % dst)
@@ -153,6 +162,40 @@ def main():
 
     if rdir:
         render(rdir, plan, H)
+
+
+def prebind_guard(rig):
+    """骨架出口自检（§50）：本生成器只造手臂+手，所以只判能判的那一半——臂下垂角。
+
+    臂下垂角 > DROOP_OK 说明产出的不是 T 姿基座，下游绑定时手会贴着躯干，权重必串（批37/38/39）。
+    有腿骨时顺带判手→腿骨距（本生成器不造腿，通常拿不到）。
+    """
+    B = {b.name: b for b in rig.data.bones}
+
+    def pick(*keys):
+        cand = [(n, b) for n, b in B.items() if any(k in n.lower() for k in keys)]
+        cand.sort(key=lambda kv: (not kv[0].startswith("DEF-"), len(kv[0])))
+        return cand[0][1] if cand else None
+
+    def mm(b, which):
+        v = getattr(b, which + "_local")
+        return (v.x * 1000.0, v.y * 1000.0, v.z * 1000.0)
+
+    ua = pick("upper_arm", "upperarm")
+    thigh = pick("upleg", "thigh", "femur")
+    hand = pick("hand.")
+    if ua is None:
+        return {"scope": "arms", "verdict": "UNDECIDED", "note": "no upper_arm bone"}
+    d = round(droop_deg(mm(ua, "head"), mm(ua, "tail")), 1)
+    rec = {"scope": "arms", "droop_deg": d, "droop_limit": DROOP_OK, "bone_gap_mm": None}
+    if thigh is not None and hand is not None:
+        rec["bone_gap_mm"] = round(seg_point_dist(mm(hand, "head"), mm(thigh, "head"), mm(thigh, "tail")), 1)
+        rec["scope"] = "arms+legs"
+    if d > DROOP_OK:
+        rec["verdict"] = "FAIL"
+    else:
+        rec["verdict"] = "OK" if rec["bone_gap_mm"] is None or rec["bone_gap_mm"] >= 150.0 else "WARN"
+    return rec
 
 
 def render(rdir, plan, H):

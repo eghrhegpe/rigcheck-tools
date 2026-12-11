@@ -20,6 +20,11 @@
 Mixamo `LeftUpLeg` 三种口径；命不中即 refuse，不猜。
 
 退出码：0 全部通过；1 有 pose refuse（方向不变量不成立或角色缺骨）；2 输入错误。
+
+物理静止检查（`--spring`）：
+  摆完姿势后先量一遍顶点，再开 `spring_bone1.enable_animation` 空跑 N 帧（只让重力+碰撞体动），
+  再量一遍，两者之差就是「静止垂落」。2026-12-11 的教训：裙胶囊 r=0.12 比骨环还粗，
+  FK 口径静止违背 0.00mm，开物理后下摆被吸塌一角 —— 不开物理根本看不见（ADR 二十.216）。
 """
 import argparse
 import json
@@ -32,6 +37,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import bpy                                    # noqa: E402
+import numpy as np                            # noqa: E402
 from mathutils import Vector                  # noqa: E402
 
 import facing as F                            # noqa: E402
@@ -128,6 +134,62 @@ def _check(arm, res, chk, front, lateral, bones):
     return False, {"check": kind, "why": "未知 check"}
 
 
+# ─────────────────────────────────────────────────────────── 物理静止
+SOFT_GROUPS = ("skirt", "hair")        # 只量软性件：裙骨链 / 发链，两组分开判
+# 阈值来自 2026-12-11 三组实测：裙 7.7mm（好）/ 12.5mm（胶囊 r=0.12 塌下摆）；发 33mm（COL_R 50/75/70，正常）
+# / 124mm（COL_R 走默认 85mm，炸毛）。两组量级差 4 倍，不能共用一个阈值。
+SAG_LIMITS = {"skirt": (8.0, 10.0), "hair": (40.0, 60.0)}   # (warn, fail) mm
+
+
+def _soft_verts(arm):
+    """软性件世界坐标，按 skirt / hair 分组返回 {组: 数组}。"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    chunks = {g: [] for g in SOFT_GROUPS}
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        ig = {g.index: g.name for g in ob.vertex_groups}
+        eo = ob.evaluated_get(dg)
+        me = eo.to_mesh()
+        v = np.array([(ob.matrix_world @ x.co)[:] for x in me.vertices], dtype=np.float64)
+        tag = np.zeros(len(v), dtype=object)
+        for x in me.vertices:
+            for ge in x.groups:
+                if ge.weight <= 0.4:
+                    continue
+                n = ig.get(ge.group, "").lower()
+                for g in SOFT_GROUPS:
+                    if g in n:
+                        tag[x.index] = g
+                        break
+                if tag[x.index] is not None:
+                    break
+        for g in SOFT_GROUPS:
+            m = np.array([t == g for t in tag], bool)
+            if m.any():
+                chunks[g].append(v[m])
+        eo.to_mesh_clear()
+    return {g: (np.vstack(v) if v else np.zeros((0, 3))) for g, v in chunks.items()}
+
+
+def _spring_state(arm):
+    sb = arm.data.vrm_addon_extension.spring_bone1
+    return sb if len(sb.springs) else None
+
+
+def _settle(arm, scene, frames, start_frame):
+    """开物理空跑 frames 帧，返回结束时用的帧号。"""
+    sb = _spring_state(arm)
+    sb.enable_animation = True
+    f = start_frame
+    for _ in range(frames):
+        f += 1
+        scene.frame_set(f)
+    bpy.context.view_layer.update()
+    sb.enable_animation = False
+    return f
+
+
 # ─────────────────────────────────────────────────────────── 渲染（可选）
 def _setup_cam(front):
     sc = bpy.context.scene
@@ -154,6 +216,10 @@ def main(argv):
     ap.add_argument("--only", default="")
     ap.add_argument("--out", default="")
     ap.add_argument("--shots", action="store_true")
+    ap.add_argument("--spring", action="store_true", help="开物理量静止垂落")
+    ap.add_argument("--settle", type=int, default=48)
+    ap.add_argument("--sag-warn", type=float, default=8.0)
+    ap.add_argument("--sag-fail", type=float, default=12.0)
     a = ap.parse_args(argv)
 
     spec = json.load(open(a.spec, encoding="utf-8"))
@@ -172,8 +238,17 @@ def main(argv):
     poses = [p for p in spec["poses"] if not only or p["name"] in only]
     if a.out:
         os.makedirs(a.out, exist_ok=True)
+    if a.spring:
+        import addon_utils
+        addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
+        if _spring_state(arm) is None:
+            print("POSE_CANONICAL REFUSED 没有 spring 链（先 hair_spring.py SAVE_BLEND=1）")
+            return 2
     if a.shots:
         _setup_cam(front)
+    scen = bpy.context.scene
+    scen.render.fps = 24
+    frame_cursor = 0
 
     rows, bad = [], 0
     for p in poses:
@@ -188,13 +263,45 @@ def main(argv):
             checks.append(read)
             if not ok:
                 bad += 1
+        sag = None
+        if a.spring:
+            base = _soft_verts(arm)
+            frame_cursor = _settle(arm, scen, a.settle, frame_cursor)
+            after = _soft_verts(arm)
+            sag, worst = {}, "PASS"
+            for g in SOFT_GROUPS:
+                b, af = base[g], after[g]
+                if not len(b) or len(b) != len(af):
+                    sag[g] = {"verdict": "REFUSED", "why": "顶点数在跑物理前后不一致"}
+                    worst = "FAIL"
+                    continue
+                d = np.linalg.norm(af - b, axis=1) * 1000.0
+                mx, p95 = float(d.max()), float(np.percentile(d, 95))
+                warn, fail = SAG_LIMITS[g]
+                v = "FAIL" if mx > fail else ("WARN" if mx > warn else "PASS")
+                sag[g] = {"max_mm": round(mx, 2), "p95_mm": round(p95, 2),
+                          "mean_mm": round(float(d.mean()), 2), "frames": a.settle,
+                          "warn": warn, "fail": fail, "verdict": v}
+                if v == "FAIL":
+                    worst = "FAIL"
+                elif v == "WARN" and worst == "PASS":
+                    worst = "WARN"
+            sag["verdict"] = worst
+            if worst == "FAIL":
+                bad += 1
         h = PH.pose_hash(arm.name)["pose_hash"] if p.get("ops") else None
         row = {"name": p["name"], "tag": p.get("tag", ""), "pose_hash": h,
-               "ok": all(c["ok"] for c in checks), "checks": checks,
+               "ok": all(c["ok"] for c in checks) and (sag is None or sag["verdict"] != "FAIL"),
+               "checks": checks, "sag": sag,
                "bones_used": {op["role"]: bones[op["role"]] for op in p.get("ops", [])}}
         rows.append(row)
-        print("POSE_CANONICAL %-16s %-6s %s" % (p["name"], "PASS" if row["ok"] else "FAIL",
-                                                " ".join("%s=%smm" % (c["check"], c.get("mm")) for c in checks)))
+        extra = ""
+        if sag is not None:
+            parts = ["%s max=%.1f/%.1f %s" % (g, sag[g].get("max_mm", -1), sag[g].get("warn", -1), sag[g]["verdict"])
+                     for g in SOFT_GROUPS if g in sag]
+            extra = " | 静止垂落 " + " ".join(parts)
+        print("POSE_CANONICAL %-16s %-6s %s%s" % (p["name"], "PASS" if row["ok"] else "FAIL",
+                                                 " ".join("%s=%smm" % (c["check"], c.get("mm")) for c in checks), extra))
         if a.shots and a.out:
             bpy.context.scene.render.filepath = os.path.join(a.out, "pose_%s.png" % p["name"])
             bpy.ops.render.render(write_still=True)
