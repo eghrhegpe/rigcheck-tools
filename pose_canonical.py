@@ -286,6 +286,12 @@ def main(argv):
                     worst = "FAIL"
                 elif v == "WARN" and worst == "PASS":
                     worst = "WARN"
+            if worst == "PASS" and all(sag[g].get("max_mm", 0.0) < 0.05 for g in SOFT_GROUPS if g in sag):
+                # 全部零位移 = 物理根本没跑（enable_animation 没生效 / 没有 spring 链），不能当 PASS
+                for g in SOFT_GROUPS:
+                    if g in sag:
+                        sag[g]["verdict"] = "PHYSICS_NOOP"
+                worst = "FAIL"
             sag["verdict"] = worst
             if worst == "FAIL":
                 bad += 1
