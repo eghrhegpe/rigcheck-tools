@@ -268,6 +268,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     base = out / "contact_sheet.png"
     pages = ([base] if page_count == 1 else
              [out / f"contact_sheet_p{i}.png" for i in range(1, page_count + 1)])
+    import sheet as CS                      # 同 make_contact_sheet：本函数自己取，别指望调用方的局部名
     for pi in range(page_count):
         start, end = pi * page_size, min(len(rows), (pi + 1) * page_size)
         chunk = rows[start:end]
@@ -393,7 +394,9 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
     pix = np.abs(im_b - im_c).max(axis=2)
 
     out.mkdir(parents=True, exist_ok=True)
+    import matplotlib                       # 本函数自取：别处的局部 import 传不过来
     matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(2, 2, figsize=(12, 12))
     ax[0, 0].imshow(im_b.astype(np.uint8)); ax[0, 0].set_title("baseline")

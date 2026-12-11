@@ -63,6 +63,8 @@ def test_empty_dir_is_visible():
     """空目录 git 看不见、盘面看得见，dirsig 必须把它掀翻。"""
     probe = ROOT / "rigcheck-dist" / "zz_空目录探针"
     sig_before = _sig("rigcheck-dist")
+    if probe.exists():                       # 上次跑崩留下的探针：先清，测试要幂等
+        probe.rmdir()
     probe.mkdir(exist_ok=False)
     try:
         sig_after = _sig("rigcheck-dist")

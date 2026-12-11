@@ -9,3 +9,6 @@ numpy>=1.24
 # uv_area_budget 在 import 期就 `from PIL import Image, ImageDraw, ImageFont`
 # （同一条用例连带拉起来的，run #5 修完 numpy 才露头）。
 pillow>=10
+# vrt_report.make_panel 的族页拼版直接用 matplotlib（模块级局部 import，
+# 缺了会在画版时 NameError/ModuleNotFoundError；12-11 实测本机 3.11.0 通过）。
+matplotlib>=3.8

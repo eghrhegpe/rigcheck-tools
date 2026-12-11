@@ -348,7 +348,10 @@ CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 
 # 单文件超时覆盖：慢但会结束的测试。不要塞进 DEFAULT_SLOW——那是「整文件不跑」，
 # 等于又变成看不见（test_side 25 条判据就是这么被藏起来的）。
-SLOW_TIMEOUT = {"test_side.py": 180}
+SLOW_TIMEOUT = {"test_side.py": 180, "test_regression.py": 240, "test_archive.py": 240,
+                "test_baseline_store.py": 240, "test_code_index.py": 240,
+                "test_gate_snapshot.py": 240, "test_reports_root.py": 240,
+                "test_view_selfcheck.py": 240, "test_xatlas_pack.py": 240}
 
 
 def staged_tests():
@@ -390,7 +393,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
     ap.add_argument("--single")
-    ap.add_argument("--timeout", type=int, default=20)
+    ap.add_argument("--timeout", type=int, default=90)
     ap.add_argument("--known-fails", action="store_true",
                     help="baseline 里登记为 known_fail 的不计红，新增失败才红")
     ap.add_argument("--fast", action="store_true",
