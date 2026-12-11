@@ -95,8 +95,17 @@ export function createHomePane(ctx) {
     const ov = deformOver(ds);
     const pk = deformPeak(ds), olp = overLinePoses(ds);
     const hflags = [...flagsBy(a, 'red'), ...flagsBy(a, 'yellow')];
-    const pointerOutfit = String(a.files?.glb?.raw || '').replace(/\\/g, '/').split('/')[1] || '';
+    // R53-F6：归属按实际解析到的 path 算（rigcheck-dist/<asset>/<outfit>/…），不能按 raw 声明路径算。
+    const outfitOfGlbRef = ref => {
+      const ps = String(ref || '').replace(/\\/g, '/').split('/');
+      return (ps[0] === 'rigcheck-dist' ? ps[2] : ps[1]) || '';
+    };
+    const glbMeta = a.files?.glb || {};
+    const pointerOutfit = outfitOfGlbRef(glbMeta.path || glbMeta.raw);
+    const rawPointerOutfit = outfitOfGlbRef(glbMeta.raw);
     const pointerOff = !!(curOutfit && pointerOutfit && pointerOutfit !== curOutfit);
+    const pointerResolved = glbMeta.resolved_by && glbMeta.path && glbMeta.raw && glbMeta.path !== glbMeta.raw
+      ? `<div class="guide info">指针声明的「${esc(rawPointerOutfit || '未知')}」路径不存在，已按${esc(glbMeta.resolved_by)}改用「${esc(pointerOutfit || '未知')}」的同名件；读数归属按实际路径算。</div>` : '';
     body.innerHTML = `<div class="home-hero">
       <div class="hero-visual">${visual || '<div class="hero-placeholder"><strong>暂无 3D 分色或立绘</strong>可进入「变体」页渲染分色图，或「素材」页登记立绘。</div>'}
         ${basisTag}
@@ -107,6 +116,7 @@ export function createHomePane(ctx) {
         <div class="hero-status panel-card"><div><div class="big">${stageTxt ? esc(stageTxt) + ' · ' : ''}${matBadge ? '素材（不走验收）' : statusLabel(a.status)}</div><div class="sub">${led ? `台账 ${esc(led)} · ` : ''}${a.gate_mm ? `gate ${a.gate_mm}mm（身高 × 0.9%）` : '暂无 gate 读数'}${hit.meta ? ` · ${matchNote(hit.how)}` : ''}</div></div></div>
         ${pointerOff ? `<div class="guide info" data-testid="vw-home-pointer-outfit">下面形变/动作数字来自指针件（${esc(pointerOutfit)}），`
           + `当前看的是「${esc(curOutfit)}」——不是这一套的读数；切顶栏到 ${esc(pointerOutfit)} 再看判读。</div>` : ''}
+        ${pointerResolved}
         <div class="home-metrics">
           <div class="home-metric"><span>形变峰值${pk && !pk.full ? '<small style="font-size:10px;color:var(--dim)"> worst0</small>' : ''}</span><strong>${pk ? pk.mm + '<small style="font-size:10px;color:var(--dim)"> mm</small>' : '—'}</strong></div>
           <div class="home-metric"><span>超线边${ov && !ov.total ? '<small style="font-size:10px;color:var(--dim)"> 最坏5姿态</small>' : ''}</span><strong>${ov ? ov.n.toLocaleString() : '—'}</strong></div>

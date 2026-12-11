@@ -53,6 +53,8 @@ const CSS = `
   padding:5px 8px; border-radius:5px; background:#0b1018dd; color:#9fb2c6;
   font-size:10px; line-height:1.5; pointer-events:none; }
 .uv-3d-note.err { color:#ffb0b0; border:1px solid #7d3535; }
+.uv-trunc-note { margin:8px 10px 0; padding:6px 9px; border:1px solid var(--warn-line); border-radius:6px;
+  background:var(--warn-bg); color:var(--warn-tx); font-size:11px; line-height:1.5; }
 .uv-3d-foot { padding:6px 10px; border-top:1px solid var(--line); color:var(--dim); font-size:10px; line-height:1.5; }
 .uv-3d-foot i { display:inline-block; width:9px; height:9px; border-radius:2px; margin:0 3px 0 8px; vertical-align:-1px; }
 `;

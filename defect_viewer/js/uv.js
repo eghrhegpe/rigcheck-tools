@@ -21,6 +21,7 @@ export function createUvPane(ctx) {
   let _uv3d = null, _uv3dCanvas = null, _uv3dCtx = null;
   let _uv2dCanvas = null, _uv2dData = null, _uvIslandTri = null, _uvIslandCount = 0,
       _uvIslandCounts = [], _uvIslandSel = -1, _uv2dRO = null;
+  let _uvReadoutIslands = null, _uvReadoutVt = null, _uvMeshTruncated = false;   // R53-F1：读数真值与 /api/uvmesh 截断标记
   let _uv2dMode = 'uv', _uv2dTex = null, _uv2dTexUrl = '';
   let _uvRenderSeq = 0;
   const UV_REV_EXPECT = UV_REV;
@@ -236,6 +237,10 @@ export function createUvPane(ctx) {
     const byId = new Map(list.map(c => [String(c.id || ''), c]));
     const fvRows = list.filter(c => /^fv_/.test(String(c.id || '')));
     const fvPassed = fvRows.filter(c => c.status === 'pass').length;
+    // R53-F11：目视进度只看 fv_*；decision/产物项另计，不能混成一个「已确认」。
+    const s35Label = fvRows.length
+      ? `目视 ${fvPassed}/${fvRows.length} · 全项 ${passed}/${list.length}`
+      : `${passed}/${list.length} 检查项`;
     const decisionText = id => {
       const c = byId.get(id);
       const label = { delight: { on: '开', off: '关', both: '两版' },
@@ -264,13 +269,13 @@ export function createUvPane(ctx) {
           <span class="s35-preview-note">登记预览 · <b>${esc(cj.outfit || '全资产')}</b></span></div>`
         : `<div class="s35-art-empty">未登记预览图</div>`;
     return {
-      label: `${passed}/${list.length} 已确认`,
+      label: s35Label,
       html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
       <div class="s35-grid">
         <section class="s35-card s35-main">
-          <h4>检查结果 · ${passed}/${list.length} 已确认
+          <h4>检查结果 · ${s35Label}
             <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span>
-            <span class="s35-note">逐项确认后再进贴图；五项观感在行内点三态。</span></h4>
+            <span class="s35-note">目视只计 fv_* 三态；全项含决策/产物检查。</span></h4>
           ${obsBlock}
           ${xcheck}
           ${rows}
@@ -492,9 +497,13 @@ export function createUvPane(ctx) {
     const nArea = scopeRows(uv.area_budgets || [], outfit).rows.length;
     const nVer = scopeRows((uv.reports || []).filter(x => uvReadKind(x) === 'threeq'), outfit).rows.length;
     const s35Txt = s35?.label || '未登记';
-    const m = /^(\d+)\/(\d+) 已确认$/.exec(s35Txt);
-    const cls = !m ? 'off' : (m[1] === m[2] ? 'ok' : 'warn');
-    const s35Disp = m ? `${m[1]}/${m[2]} 项已过` : s35Txt;
+    // 兼容两种 label：有 fv_* 时「目视 a/b · 全项 c/d」，否则「c/d 检查项」。
+    const m = /^目视 (\d+)\/(\d+) · 全项 (\d+)\/(\d+)$/.exec(s35Txt);
+    const m2 = /^(\d+)\/(\d+) 检查项$/.exec(s35Txt);
+    const cls = m ? (m[1] === m[2] ? 'ok' : 'warn')
+      : m2 ? (m2[1] === m2[2] ? 'ok' : 'warn') : 'off';
+    const s35Disp = m ? `目视 ${m[1]}/${m[2]} · 全项 ${m[3]}/${m[4]}`
+      : m2 ? `${m2[1]}/${m2[2]} 项` : s35Txt;
     return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
       <span class="uv-resbar-t">当前服装（${esc(outfit || '未选')}）UV 资源</span>
       <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
@@ -607,9 +616,12 @@ export function createUvPane(ctx) {
     const note = $('uv2dPairNote');
     if (note) {
       note.classList.remove('bad');
+      const trunc = _uvMeshTruncated ? '（截断子集）' : '';
+      const truth = _uvReadoutIslands != null && _uvReadoutIslands !== _uvIslandCount
+        ? ` · 读数岛 ${_uvReadoutIslands}` : '';
       note.textContent = _uvIslandSel >= 0
-        ? `已选岛 #${_uvIslandSel + 1} / ${_uvIslandCount} · ${_uvIslandCounts[_uvIslandSel] || 0} 面`
-        : `UV 岛 ${_uvIslandCount} · 点岛，右侧角色同步高亮`;
+        ? `已选 2D 连通块 #${_uvIslandSel + 1} / ${_uvIslandCount}${trunc} · ${_uvIslandCounts[_uvIslandSel] || 0} 面${truth}`
+        : `2D 连通块 ${_uvIslandCount}${trunc} · 点岛，右侧角色同步高亮${truth}`;
     }
     c.style.cursor = 'crosshair';
   }
@@ -624,6 +636,7 @@ export function createUvPane(ctx) {
     const c = $('uv2dPairCanvas');
     if (!c) return;
     _uv2dCanvas = c; _uv2dData = d; _uvIslandSel = -1;
+    _uvMeshTruncated = !!d.truncated;
     const texUrl = d.pbr?.slots?.basecolor || '';
     if (texUrl !== _uv2dTexUrl) {
       _uv2dTexUrl = texUrl; _uv2dTex = null;
@@ -651,9 +664,19 @@ export function createUvPane(ctx) {
     }
     const r = computeUvIslands(d);
     _uvIslandTri = r.tri; _uvIslandCount = r.count; _uvIslandCounts = r.counts;
+    const truncNote = $('uvTruncNote');
+    if (truncNote) {
+      truncNote.hidden = !_uvMeshTruncated;
+      truncNote.textContent = _uvMeshTruncated
+        ? `几何截断：只载入 ${Number(d.vertices || 0).toLocaleString()}${_uvReadoutVt ? ` / ${Number(_uvReadoutVt).toLocaleString()}` : ''} UV 顶点`
+          + `${_uvReadoutVt ? `（${Math.round((d.vertices || 0) / _uvReadoutVt * 100)}%）` : ''}；2D 连通块 ${_uvIslandCount} 是截断子集，`
+          + `${_uvReadoutIslands != null ? `整件岛数以读数 ${_uvReadoutIslands} 为准。` : '整件岛数以读数页为准。'}`
+        : '';
+    }
     if (!_uvIslandTri) {
       const note = $('uv2dPairNote');
       if (note) { note.classList.add('bad'); note.textContent = d.error || '没有可读 UV'; }
+      if (truncNote) truncNote.hidden = true;
       return;
     }
     _uv3d?.setIslandMap(_uvIslandTri, _uvIslandCount);
@@ -748,6 +771,8 @@ export function createUvPane(ctx) {
       else _uvSel = 0;
     }
     const r = rs[_uvSel];
+    _uvReadoutIslands = r.uv_islands ?? null;
+    _uvReadoutVt = r.vt ?? null;
     area.innerHTML = renderThreeqPicker(rs, outfit) + renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
     bindUvExtras(area);
     const ptrRow = rs.find(isPtr);
@@ -764,6 +789,8 @@ export function createUvPane(ctx) {
       && (!x.outfit || !r.outfit || x.outfit === r.outfit));
     const densityR = (isl.median == null && pbrTwin?.island_density?.median != null) ? pbrTwin : r;
     const disl = densityR.island_density || {}, dtd = densityR.texel_density_px_per_m || {};
+    // R53-F12：PASS 只覆盖 UV 布局/方法时，别把「密度未测」也染成绿色通过。
+    const noDensityPass = !r.textures && !pbrTwin && r.verdict_code === 'PASS' && disl.median == null;
     const pbrRes = resOf(pbrTwin);
     const costR = (r.total_texels == null && pbrTwin?.total_texels != null) ? pbrTwin : r;
     const costRes = resOf(costR);
@@ -842,8 +869,9 @@ export function createUvPane(ctx) {
           tile('贴图', costRes, `${costR.textures ?? 1} 张`),
           tile('贴图像素', costR.total_texels == null ? '—' : (costR.total_texels / 1e4).toLocaleString(undefined, { maximumFractionDigits: 0 }), '万'),
           tile('显存', fmt(costR.vram_mb, 1), 'MB'),
-          tile('尺寸 / 零面积三角', costR.pot_ok == null ? '—' : (costR.pot_ok ? '合规' : '不合规'), ' / ' + (costR.degenerate_tri ?? '—') + ' 个',
+          tile('贴图尺寸', costR.pot_ok == null ? '—' : (costR.pot_ok ? '合规' : '不合规'), '',
             costR.pot_ok === false ? 'warn' : ''),
+          tile('零面积三角', fmt(costR.degenerate_tri), '个'),
         ],
       }[q.key].join('');
       const showMetrics = !(q.key === 'quality' && disl.median == null)
@@ -899,7 +927,7 @@ export function createUvPane(ctx) {
        <button type="button" data-testid="vw-uv-goto-source">换版 →</button>
      </div>
      <div class="uv-verdict" data-testid="vw-uv-verdict">
-       <span class="uv-chip ${UV_CODE_CLASS[r.verdict_code] || 'warn'}" title="判据码 ${esc(r.verdict_code || '—')}">${esc(codeLabel(r.verdict_code))}</span>
+       <span class="uv-chip ${noDensityPass ? 'warn' : (UV_CODE_CLASS[r.verdict_code] || 'warn')}" title="${noDensityPass ? '判据码 PASS 只覆盖 UV 布局/方法；无贴图，密度未测' : `判据码 ${esc(r.verdict_code || '—')}`}">${esc(noDensityPass ? '布局可查 · 密度未测' : codeLabel(r.verdict_code))}</span>
        <span class="uv-verdict-text">${esc(!r.textures
          ? (pbrTwin
            ? `生成源 GLB 无贴图；同源 ${pbrRes} PBR 已生成（${pbrTwin.textures} 张），3D 显示这版贴图；密度/成本看该版读数`
@@ -927,6 +955,7 @@ export function createUvPane(ctx) {
            ${(r.worst_islands_world || []).map((h, i) =>
              `<button type="button" data-testid="vw-uv-3d-jump" data-i="${i}" title="第 ${i + 1} 岛 ${h.px_per_m ?? '—'} px/m">#${i + 1}</button>`).join('')}
          </span></div>
+       <div class="uv-trunc-note" id="uvTruncNote" role="status" hidden></div>
        <div class="uv-3d-wrap uv-3d-pair">
          <div class="uv-2d-pane" data-testid="vw-uv-2d-pane">
            <canvas id="uv2dPairCanvas" data-testid="vw-uv-2d-canvas" role="img"

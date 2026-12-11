@@ -136,18 +136,26 @@ export function seamSlipHtml(s, extra) {
     + `<div class="dlvl-note">口径：同壳=同一网格内两根骨的缝（必是可见裂口），跨件=分件间的缝（可能被穿插盖住，要配图看）；读数 ${esc(s.file)}</div>`;
 }
 
-export function glbGateBriefHtml(gg) {
+export function glbGateBriefHtml(gg, opts = {}) {
+  const gateNotes = [];
+  if (opts.stale === 'content_changed')
+    gateNotes.push('读数过期：交付件内容已变（冻结指纹不一致），此 PASS 是旧件判词；重跑 glb_gate + manifest --note');
+  if (opts.ruleRevUnknown)
+    gateNotes.push('判据版本未固化（RULE_REV_UNKNOWN），此判词不能当作当前口径');
+  if (opts.resolvedBy === '槽位回找')
+    gateNotes.push('指针经槽位回找：声明的 GLB 路径不存在，读数来自同名件的其他服装目录');
+  const note = gateNotes.length ? `<div class="dlvl-note warn-tx">${gateNotes.map(esc).join('；')}</div>` : '';
   if (!gg)
     return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate）</span>`
     + `<div class="dlvl-none">未固化：asset.json 没有 checks.glb_gate（需重跑 deliver 搬运），结构病（RIG_NO_SKIN/UNWEIGHTED_VERTS/…）无从查起</div></div>`;
   const bad = (gg.findings || []).filter(f => f.level !== 'INFO');
   if (!bad.length)
     return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
-    + `<div class="dlvl-ok">无 FAIL/WARN findings</div></div>`;
+    + `<div class="dlvl-ok">无 FAIL/WARN findings</div>${note}</div>`;
   const rows = bad.map(f =>
     `<tr class="row"><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${esc(f.msg || '')}</td></tr>`).join('');
   return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
-    + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>`
+    + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>${note}`
     + `<div class="dlvl-note">结构病不进形变判词但决定引擎侧可用性（RIG_NO_SKIN = 引擎里是静态模型）；明细口径见 glb_gate.py</div>`;
 }
 

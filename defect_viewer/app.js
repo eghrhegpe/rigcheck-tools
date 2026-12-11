@@ -154,6 +154,8 @@ function showPane(k) {
   if (k === 'defect') setDefectTab(dTab);
   if (k === 'defect' || (k === 'variant' && $('v3dHost') && !$('v3dHost').hidden)) requestAnimationFrame(resize);
   emitStateHook();
+  // R53-F7：用户切页后把 tab 写回 URL；初始化阶段的 showPane 不写，避免覆盖深链恢复。
+  if (window.__viewerReady) syncUrl();
 }
 
 async function openUVDensityPreview() {
@@ -336,11 +338,16 @@ async function openVariant3D(obj, dir) {
   const pm = await partmap(dir);
   if (!isCurrent()) return;
   const vv = (pm?.variants || []).find(x => x.name === obj) || {};
-  const sus = vv.n_suspect ?? 0;
+  // R53-F10：未登记 parts.json 时 partmap 没有 n_suspect，但 obj_three 3D 现算仍会着色——
+  // 不能把「没跑探针」显示成绿色 0 可疑；用现算 parts 兜底并标注未登记。
+  const calcParts = !vv.registered && Array.isArray(D.parts) ? D.parts : null;
+  const sus = vv.registered ? (vv.n_suspect ?? 0)
+    : (calcParts ? calcParts.filter(p => p.suspect).length : null);
+  const nParts = vv.n_parts ?? (calcParts ? calcParts.length : null);
   const nSem = vv.multipart?.summary?.n_parts;
   $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
-    ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${vv.n_parts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus ? '#ff8c42' : '#7bd88f'}">${sus}</b><br>
-    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；S4b 拆件节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${(vv.verts ?? 0).toLocaleString()}<br>
+    ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${nParts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus == null ? 'var(--dim)' : sus ? '#ff8c42' : '#7bd88f'}">${sus ?? '—'}</b>${calcParts ? '<span style="color:var(--dim)">（未登记，3D 现算）</span>' : ''}<br>
+    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；S4b 拆件节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${((vv.verts ?? D.verts ?? 0)).toLocaleString()}<br>
     ${(() => { const f = D.facing || {};
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
@@ -1260,7 +1267,7 @@ async function renderVariant() {
       : `<span class="bg warn">未登记</span>`;
     return `<div class="vcard ${_vFocus === v.name ? 'sel' : ''}"
       data-testid="vw-variant-card" data-name="${esc(v.name)}" data-obj="${esc(v.name)}"
-      title="${esc(v.dir)}/${esc(v.name)}${v.registered && !v.broken ? ' · 点开看白模 3D' : '（未登记/损坏，不能开 3D）'}">
+      title="${esc(v.dir)}/${esc(v.name)}${v.broken ? '（读数损坏，不能开 3D）' : v.registered ? ' · 点开看白模 3D' : ' · 未登记，点开看 3D（分件现算）'}">
       ${img}<div class="vnow" aria-hidden="true">▶ 正在查看</div>${selChip}<div class="nm">${esc(stemOf(v.name))}</div>${bg}
     </div>`;
   }).join('') + (noBlender ? `<div class="guide" style="grid-column:1/-1">
@@ -1708,10 +1715,16 @@ function renderAssetLevel() {
   if (!box) return;
   const a = curAsset;
   if (!a) { box.innerHTML = ''; return; }
+  const g = a.files?.glb || {};
+  const gateOpts = {
+    stale: g.stale,
+    resolvedBy: g.resolved_by,
+    ruleRevUnknown: (a.flags || []).some(f => f.code === 'RULE_REV_UNKNOWN'),
+  };
   const blocks = [
     boneAxisHtml(a.bone_axis),
     seamSlipHtml(a.seam_slip, a.seam_slip_all),
-    glbGateBriefHtml(a.glb_gate_brief),
+    glbGateBriefHtml(a.glb_gate_brief, gateOpts),
   ];
   const structNote = (D.mode === 'structure')
     ? `<div class="dlvl-sec dstruct-note" data-testid="vw-defect-structnote"><span class="dlvl-sec-k">本读数 = 结构模式</span>`
@@ -2311,6 +2324,7 @@ if (apiOK) {
       setTimeout(() => setVariantTab(target), 0);
     }
   }
+  window.__viewerReady = true;   // R53-F7：初始化恢复完成后再允许 showPane 回写 URL
   gotoDefect = (f, dir) => {
     if (dir && findAsset(dir)) setAsset(dir, null);
     return switchData(f, { tab: 'defect' });
@@ -2946,14 +2960,20 @@ function updateCanvasLabel() {
   if (!cv) return;
   const a = curAsset ? curAsset.dir : '未选资产';
   const src = (DATA || '').split(/[\\/]/).pop() || '无读数';
-  const bits = [`3D 形变视图：${a}，读数 ${src}`];
+  // R53-F8：#c 由白模/UV/动作/形变四页共用，视图名必须跟当前页走，形变专属提示只在形变页追加。
+  const viewName = curTab === 'variant' ? '白模 3D 视图'
+    : curTab === 'uv' ? 'UV 3D 视图'
+    : curTab === 'anim' ? '动作逐帧 3D 视图'
+    : curTab === 'defect' ? '3D 形变视图'
+    : '3D 视图';
+  const bits = [`${viewName}：${a}，读数 ${src}`];
   if (D.poses.length) {
     const w = worstPose(D.poses)?.max_mm;
     bits.push(`共 ${D.poses.length} 个姿态，最坏 ${fmtMm(w)}mm（${ratioOf(w, gate)}×gate）`);
     const sel = D.poses[selPose];
     if (sel) bits.push(`当前姿态 ${poseLabel(sel)}，${fmtMm(sel.max_mm)}mm，${sel.over} 条超线边`);
   }
-  bits.push('逐条超线边与接缝读数在「读数表」子页里');
+  if (curTab === 'defect') bits.push('逐条超线边与接缝读数在「读数表」子页里');
   cv.setAttribute('aria-label', bits.join('；'));
 }
 
