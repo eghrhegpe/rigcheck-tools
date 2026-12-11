@@ -306,7 +306,35 @@ def _note_once(repo: str, text: str) -> None:
         pass
 
 
+def branch_note(repo: str) -> str:
+    """HEAD 自上次提交后被 checkout 过 → 返回一行提示；否则空串。
+
+    2026-12-11：两路会话在同一个工作区切分支（实测主仓跑到 sandbox/torpedo-chains），
+    我的 ADR 提交落在了谁也没计划的分支上。这里只做「可见性」——切分支本身合法，拦不准，
+    硬拦只会多一个逼人 SKIP 的红项。判据用 .git/logs/HEAD 的条目顺序，不依赖时钟。
+    """
+    try:
+        with open(os.path.join(repo, ".git", "logs", "HEAD"), encoding="utf-8", errors="replace") as f:
+            rows = [ln.rstrip("\n").split("\t", 1) for ln in f if "\t" in ln]
+    except OSError:
+        return ""
+    last_commit = -1
+    for i, (_, msg) in enumerate(rows):
+        if msg.startswith("commit"):
+            last_commit = i
+    switched = ""
+    for _, msg in rows[last_commit + 1:]:
+        if msg.startswith("checkout: moving from "):
+            switched = msg[len("checkout: moving from "):]
+    if not switched:
+        return ""
+    return "[precommit] 注意：上次提交之后 HEAD 被切过分支（" + switched + "），本次提到的是当前分支。"
+
+
 def main(repo: str = ".") -> int:
+    note = branch_note(repo)
+    if note:
+        print(note)
     cached = staged_paths(repo)
     blocked, msg = skills_entry_gate(repo, cached)
     if blocked:

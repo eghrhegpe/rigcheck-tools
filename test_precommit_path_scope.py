@@ -268,3 +268,43 @@ class HookEnvIsolation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class BranchVisibility(TempRepo):
+    """HEAD 被别的会话切走 → 钩子必须说一句；没切 → 一个字都不多说（噪声是红项之母）。
+
+    2026-12-11：主仓工作区被切到 `sandbox/torpedo-chains`，我的 ADR 提交落上去。
+    切分支本身合法，拦不准；所以只做可见性，判据是 `.git/logs/HEAD` 的条目顺序。
+    """
+
+    def _out(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            P.main(self.repo)
+        return buf.getvalue()
+
+    def test_no_switch_is_silent(self):
+        out = self._out()
+        self.assertNotIn("切过分支", out)
+
+    def test_checkout_after_commit_is_announced(self):
+        _git(self.repo, "checkout", "-q", "-b", "side")
+        out = self._out()
+        self.assertIn("切过分支", out)
+        self.assertIn("side", out)
+
+    def test_switch_then_commit_goes_quiet_again(self):
+        _git(self.repo, "checkout", "-q", "-b", "side")
+        _git(self.repo, "commit", "-q", "-m", "on side")
+        self.assertNotIn("切过分支", self._out())
+
+    def test_detached_head_switch_is_announced(self):
+        _git(self.repo, "commit", "-q", "-m", "tmp")      # 先落掉 staged，HEAD 才会动
+        _git(self.repo, "checkout", "-q", "--detach")
+        self.assertIn("切过分支", self._out())
+
+    def test_missing_reflog_is_silent_not_crash(self):
+        os.remove(os.path.join(self.repo, ".git", "logs", "HEAD"))
+        self.assertEqual(P.branch_note(self.repo), "")
