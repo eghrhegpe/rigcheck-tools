@@ -12,6 +12,10 @@
   |Δ s| > thr  或  |Δ c| > thr   且 rest 边长 > min_edge_mm
   s = spine/(hips+spine+chest)，c = chest/(hips+spine+chest)
 
+通用化（`--split "A|B"`）：把判据换成 A/(A+B)，A 支持 `前缀*` 通配。
+骨架换手一律适用——躯干用默认三骨，裙腰传 `--split "SKIRT-*|DEF-hips"`（ADR-009 §二十.235：
+裙腰 85.22mm 也是同一类「权重换手处没有顶点」，同样靠细分降到 10.54mm，而 4cm 权重过渡带反而把它放大到 85.41mm）。
+
 跑法：
   blender -b --factory-startup <in.blend> -P torso_densify.py -- <out.blend> \
       [--thr 0.10] [--cuts 2] [--rounds 2] [--min-edge-mm 6]
@@ -25,12 +29,12 @@ import bpy
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 OUT = argv[0]
-opts = {"thr": 0.10, "cuts": 2, "rounds": 2, "min_edge_mm": 6.0}
+opts = {"thr": 0.10, "cuts": 2, "rounds": 2, "min_edge_mm": 6.0, "split": ""}
 for i, a in enumerate(argv):
     if a.startswith("--") and i + 1 < len(argv):
         k = a[2:].replace("-", "_")
         if k in opts:
-            opts[k] = type(opts[k])(argv[i + 1])
+            opts[k] = type(opts[k])(argv[i + 1]) if k != "split" else argv[i + 1]
 
 arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
 obj = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
@@ -44,7 +48,29 @@ if HI is None or SP is None:
 v0, f0 = len(me.vertices), len(me.polygons)
 
 
+SPLIT = None
+if opts["split"]:
+    _a, _b = opts["split"].split("|")
+    A = set(vg.index for vg in obj.vertex_groups
+            if (vg.name.startswith(_a[:-1]) if _a.endswith("*") else vg.name == _a))
+    B = set(vg.index for vg in obj.vertex_groups
+            if (vg.name.startswith(_b[:-1]) if _b.endswith("*") else vg.name == _b))
+    if not A or not B:
+        print(f"torso_densify: --split 组为空（A={len(A)} B={len(B)}）")
+        raise SystemExit(2)
+    SPLIT = (A, B)
+
+
 def ratio(idx):
+    if SPLIT is not None:
+        a = b = 0.0
+        for gg in me.vertices[idx].groups:
+            if gg.group in SPLIT[0]:
+                a += gg.weight
+            elif gg.group in SPLIT[1]:
+                b += gg.weight
+        tot = a + b
+        return (a / tot, None) if tot > 1e-6 else (None, None)
     h = s = c = 0.0
     for gg in me.vertices[idx].groups:
         if gg.group == HI:
@@ -70,7 +96,9 @@ for rnd in range(1, opts["rounds"] + 1):
             continue
         if (e.verts[0].co - e.verts[1].co).length * 1000 <= opts["min_edge_mm"]:
             continue
-        if abs(s0 - s1) > opts["thr"] or abs(c0 - c1) > opts["thr"]:
+        d_s = abs(s0 - s1)
+        d_c = abs(c0 - c1) if (c0 is not None and c1 is not None) else 0.0
+        if d_s > opts["thr"] or d_c > opts["thr"]:
             sel.append(e)
     picked.append(len(sel))
     if sel:

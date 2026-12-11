@@ -20,6 +20,8 @@ NORENDER = "--no-render" in argv
 os.makedirs(OUTD, exist_ok=True)
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
+# 顶点数基线取自本次源文件，不写死常量：细分类改动会推高顶点，硬编码会把正常增长判成异常
+SRC_V = max(len(o.data.vertices) for o in bpy.data.objects if o.type == 'MESH')
 arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
 obj = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
 
@@ -86,7 +88,7 @@ print("VERIFY verts=%d bones=%d infl_max=%d wsum=[%.3f,%.3f] z=[%.3f,%.3f]" % (
     nv, nb, max(nz), min(wsum), max(wsum), zmin, zmax))
 assert max(nz) <= 4, "影响数 >4"
 assert max(abs(min(wsum) - 1), abs(max(wsum) - 1)) < 0.02, "权重和偏离 1"
-assert abs(nv - 54149) < 0.15 * 54149, "顶点数异常 %d（glTF 按法线/UV 拆点最多涨 ~15%%）" % nv
+assert abs(nv - SRC_V) < 0.15 * SRC_V, "顶点数异常 %d（源 blend %d，glTF 按法线/UV 拆点最多涨 ~15%%）" % (nv, SRC_V)
 
 # 5) 四视图
 if not NORENDER:

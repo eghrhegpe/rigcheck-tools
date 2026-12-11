@@ -239,6 +239,11 @@ TOOLS = {
         "entry": "raw", "purpose": "按躯干权重阶跃定向细分网格：只在两端权重比例差超阈的边上细分（两轮），"
                                   "给 hips/spine/chest 的过渡留出顶点；权重/骨架/UV/材质零改动",
     },
+    "skirt_densify": {
+        "file": "skirt_densify.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
+        "entry": "raw", "purpose": "裙骨换手处两段定向细分：P1 裙腰 hips↔SKIRT-* 换手、P2 裙内跨层 L1 判据；"
+                                  "权重/骨架/UV 零改动。替代已证伪的 4cm 权重过渡带",
+    },
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
