@@ -26,6 +26,15 @@ def opt(name, default):
 
 
 UPPER, LOWER, W = opt("--upper", ""), opt("--lower", ""), opt("--w", 0.08)
+EXCL = [x for x in opt("--exclude-parts", "").split(",") if x.strip()]
+DOM_ONLY = opt("--dom-only", 0)
+MINLAT = opt("--min-lat", 0.0)     # 硬排除：距中线小于该值完全不动（会造成新的硬切）
+LATRAMP = [float(x) for x in opt("--lat-ramp", "").split(",") if x.strip()]
+                                   # 软过渡：|y| 从 y0 到 y1 逐级放开给大腿（裆部留给 hips）          # 1 = 只动「主导骨就是这两根」的顶点
+PZ = {}
+if EXCL:
+    _pa = bpy.data.objects
+
 if not (UPPER and LOWER):
     raise SystemExit("需要 --upper / --lower")
 
@@ -40,10 +49,28 @@ gi = {g.name: g.index for g in mesh.vertex_groups}
 iu, il = gi[UPPER], gi[LOWER]
 co = np.array([(mz @ v.co)[:] for v in me.vertices], dtype=np.float64)
 
+_part = np.zeros(len(me.vertices), dtype=np.int64)
+if me.attributes.get("part") is not None:
+    me.attributes["part"].data.foreach_get("value", _part)
+EXCLSET = set(int(x) for x in EXCL)
+_dom = np.full(len(me.vertices), -1, dtype=np.int64)
+for _v in me.vertices:
+    if _v.groups:
+        _dom[_v.index] = max(_v.groups, key=lambda g: g.weight).group
+
 bu, bl = arm.data.bones[UPPER], arm.data.bones[LOWER]
 joint = np.array(bl.head_local[:], dtype=np.float64)
-axis = np.array(bu.tail_local[:], dtype=np.float64) - np.array(bu.head_local[:], dtype=np.float64)
-axis /= (np.linalg.norm(axis) + 1e-12)                 # 上段骨指向下段骨
+# 轴必须"从上段指向下段"，不能用上段骨自己的朝向：
+# 大腿骨朝下、髋骨朝上，用骨朝向会在髋上把 0/1 反过来（实测撕到 27×）。
+axis = np.array(bl.head_local[:], dtype=np.float64) - np.array(bu.head_local[:], dtype=np.float64)
+axis /= (np.linalg.norm(axis) + 1e-12)
+
+
+def seg_dist(P, h, t):
+    d = t - h
+    dl = np.linalg.norm(d) + 1e-12
+    proj = np.clip((P - h) @ (d / dl), 0.0, dl)
+    return np.linalg.norm(P - (h + proj[:, None] * (d / dl)), axis=1)
 
 
 def ss(t):
@@ -65,7 +92,28 @@ for _, ids in clusters.items():
     share = np.mean([sum(g.weight for g in me.vertices[i].groups if g.group in (iu, il)) for i in ids])
     if share < 0.5:
         continue
+    if EXCLSET and any(int(_part[i]) in EXCLSET for i in ids):
+        continue                          # 排掉裙/荷叶边这类不能跟腿走的件
+    if DOM_ONLY and not all(_dom[i] in (iu, il) for i in ids):
+        continue                          # 只动主导骨就是这两根的点，避免把外套/腰饰拖走
+    # 侧别：离"这根下段骨"比离对侧同名骨更近才动。髋带不筛侧会两边通吃
+    # （L 段给左腿、R 段再盖右腿），实测把左腰点写成 thigh.R 0.89 → 撕 13×。
+    if MINLAT > 0:
+        mid = np.abs(co[ids, 1])                  # 本资产左右沿 Y，中线 y=0
+        if (mid < MINLAT).any():
+            continue
+    if LOWER.endswith((".L", ".R")):
+        other = LOWER[:-1] + ("R" if LOWER.endswith(".L") else "L")
+        if other in arm.data.bones:
+            ob = arm.data.bones[other]
+            d_here = seg_dist(co[ids], np.array(bl.head_local[:]), np.array(bl.tail_local[:]))
+            d_other = seg_dist(co[ids], np.array(ob.head_local[:]), np.array(ob.tail_local[:]))
+            if (d_here > d_other).any():
+                continue
     a = ss((dv + W) / max(2 * W, 1e-9))          # 0=上段侧, 1=下段侧
+    if LATRAMP:
+        lat = float(np.mean(np.abs(co[ids, 1])))
+        a *= ss((lat - LATRAMP[0]) / max(LATRAMP[1] - LATRAMP[0], 1e-9))
     picked += 1
     for vi in ids:
         other = sum(g.weight for g in me.vertices[vi].groups
