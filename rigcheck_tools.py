@@ -484,6 +484,11 @@ TOOLS = {
         "entry": "coverage-lian",
         "purpose": "交付声明→判据→状态覆盖表：实测/构建记录/无判据 三分，GAP 与 KNOWN 显式列出，防「闸 PASS 就全绿」的错觉",
     },
+    "hair_wind_test": {
+        "file": "hair_wind_test.py", "runner": "py", "digest": ("风", "HAIRWIND", "gust"),
+        "entry": "main",
+        "purpose": "头发风测试：重力方向扫 40°（VRM 弹簧唯一力入口）跑物理，按「束」给 sag/gust 读数——均值会掩盖单片 50mm 离群",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
