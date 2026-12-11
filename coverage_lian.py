@@ -44,6 +44,8 @@ COV_BACK_MIN = 0.85
 SKIRT_LAT_MAX = 0.20          # 裙最宽 0.195（实测），超过即视为外溢到手袖区
 SKIRT_Z_MAX = 0.56            # 裙带 0.464–0.534
 
+INWARD_MAX = 0.02            # C14：发件朝内面积占比（超过就是引擎里的整片暗斑）
+
 PASS, FAIL, GAP, KNOWN = "PASS", "FAIL", "GAP", "KNOWN"
 
 
@@ -312,6 +314,23 @@ def collect(blend):
 
     facts["hair"] = hair_facts(arm, axes)
 
+    # 法线卫生（C14）：与头发覆盖率无关，单独量。为什么要有——交付件头发在 STUDIO 光照下
+    # 一片片方块暗斑，看着像「头顶裂了」；实测是 33.7% 面积的面法线整片朝里（背面朝光）。
+    # 与权重撕裂无关（半链壳边长最大变 1.6mm）、与 z-fighting 无关（层间距中位 2.8mm）。
+    try:
+        import mesh_hygiene as mh
+        hair_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"
+                     and any(g.name.upper().startswith("HAIR") for g in o.vertex_groups)]
+        if hair_objs:
+            hb = max(hair_objs, key=lambda o: len(o.data.vertices))
+            hb_ref = None
+            if arm.data.bones.get("Head") is not None:
+                hb_ref = arm.matrix_world @ arm.data.bones["Head"].head_local
+            facts["hygiene"] = mh.measure(hb, hb_ref)
+            facts["hygiene"]["obj"] = hb.name
+    except Exception as _e:            # 量不出来就报 GAP，不假装 PASS
+        facts["hygiene"] = {"error": str(_e)[:120]}
+
     root = arm.data.bones.get("SKIRT-ROOT")
     facts["skirt_root"] = ({"parent": root.parent.name if root and root.parent else None,
                             "head_z": round(root.head_local.z, 3)} if root else None)
@@ -433,6 +452,17 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
     add("C11", "前抬 45–60° 交叠", KNOWN,
         "面-面 180 对（45°），%s 记录旧口径 n=%s，未定阈值" % ("asset 45°" if p45 is not None else "—", p45))
     add("C12", "90° 抬腿可用", KNOWN, "两套预设都不可用（拐点 35°）")
+
+    hy = facts.get("hygiene") or {}
+    if hy.get("error") or not hy:
+        add("C14", "发件法线朝内 ≤%.0f%%（暗斑）" % (INWARD_MAX * 100), GAP, hy.get("error", "无发件/未量"))
+    else:
+        # 2026-12-11 撤回：本法线口径曾被当成「头顶裂」的判据，4 组同机位矩阵否掉了——
+        # 暗像素 6.61 / 6.15 / 6.59 / 6.18%（cavity×法线），修法线只值 0.4pt。
+        # 暗斑真因是发卡层间缝 + 内侧无光；EEVEE 双面渲染下只剩细缝。降为 KNOWN 只报数。
+        add("C14", "发件法线朝内（暗斑，无阈值：已证与暗斑无关）", KNOWN,
+            "%s 朝内面积 %.1f%%（混乱 %.1f%% + 整片翻面 %.1f%%），壳 %d 个"
+            % (hy.get("obj"), hy["inward"] * 100, hy["mixed"] * 100, hy["flipped"] * 100, hy["n_shells"]))
     return rows
 
 

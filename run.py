@@ -882,6 +882,18 @@ def cmd_rebuild_lian(a) -> int:
         return 1
     t_build = time.time()
 
+    # 法线卫生：**默认不开**。2026-12-11 实测矩阵（cavity×法线，4 组同机位）：
+    #   暗像素 6.61 / 6.15 / 6.59 / 6.18% —— 修法线只换来 0.4pt，与暗斑无关；
+    #   暗斑是发卡层之间的缝 + 内侧无光（EEVEE 双面渲染下只剩细缝）。
+    # 留着开关是为了将来换件复测，不要默认翻面（翻错整张卡在引擎里更糟）。
+    t_hyg = t_build
+    if a.normals_fix:
+        hyg = [sys.executable, os.path.join(here, "mesh_hygiene.py"),
+               os.path.join(work, "chain.blend"), "--fix", "--inplace"]
+        if run(hyg) != 0:
+            return 1
+        t_hyg = time.time()
+
     spring = [blender, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.join(here, "hair_spring.py"),
               "--", os.path.join(work, "chain.blend"), os.path.join(work, "LIN_rigged.vrm")]
     env = {"COL_R": "0.050,0.075,0.070",        # 漏了就是发静止 124mm 炸毛（ADR 二十.217）
@@ -898,8 +910,8 @@ def cmd_rebuild_lian(a) -> int:
             os.path.join(work, "LIN_rigged_spring.blend"), "--quiet"]
     rc = subprocess.run(gate, capture_output=True, text=True).returncode
     t_gate = time.time()
-    print("REBUILD timing  建裙 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
-          % (t_build - t0, t_spring - t_build, t_gate - t_spring, t_gate - t0))
+    print("REBUILD timing  建裙 %.1fs  法线 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
+          % (t_build - t0, t_hyg - t_build, t_spring - t_hyg, t_gate - t_spring, t_gate - t0))
     if rc != 0:
         print("REBUILD FAIL 闸没通过（rc=%d），产物留在 %s，未安装" % (rc, work))
         return 1
@@ -5651,6 +5663,8 @@ def main(argv=None) -> int:
     rl.add_argument("--lock", type=float, default=0.12)
     rl.add_argument("--skirt-collider", action="store_true", help="加裙胶囊（默认不加：r=0.12 会把下摆顶塌）")
     rl.add_argument("--skirt-collider-r", type=float, default=0.08)
+    rl.add_argument("--normals-fix", action="store_true",
+                    help="导出前跑 mesh_hygiene 修发件法线（默认关：实测对暗斑只值 0.4pt，翻面有风险）")
     rl.set_defaults(func=cmd_rebuild_lian)
 
     tx = sub.add_parser("texture", help="贴图/材质结构检查：PBR 槽位/外链闭合/尺寸·2的幂·材质数（docs/210 第一刀）",
