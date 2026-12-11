@@ -518,7 +518,12 @@ def _render_docs_index(root: Path, truth: dict) -> str:
         n_act += svc == "现役"
         n_evi += svc == "证据"
         n_arc += svc == "归档"
-        what = _lead(h["一句话"].replace("|", "／").strip())
+        # 头部「一句话」里可能嵌着行内生成块（`016` 的「N 个工具全景索引」就是这样）。
+        # 原样搬进本表 = 把别人的 auto 记号嵌进来：INDEX 的内容于是取决于那一块在**上一次**
+        # 写盘时的数字，两边永远差一拍（12-11 实测：016 写 822、INDEX 还抄着 821，
+        # CI 第 15 步连红两次，判词只有「同为 427 行但内容不同」）。这里只留纯文本。
+        what = _lead(re.sub(r"<!--\s*auto:[^>]*-->.*?<!--\s*/auto\s*-->", "",
+                            h["一句话"]).replace("|", "／").strip())
         rows.append(f"| [`{name}`](../{name}) | {what} | {svc} | "
                     f"{(h.get('来源') or '—').replace('|', '／')} | {h.get('状态') or '—'} |")
     rows.append(f"| **合计** | {len(entries)} 篇 | 现役 {n_act} · 证据 {n_evi} · 归档 {n_arc} | 由头部生成 | "
