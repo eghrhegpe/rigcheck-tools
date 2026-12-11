@@ -14,8 +14,9 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from core.side import (bilateral_share, geo_side, geo_side_2d, judge_side,  # noqa: E402
-                       mid_from_bones, side_axis, side_of_english, side_of_name)
+from core.side import (bilateral_share, center_bones, geo_side, geo_side_2d,  # noqa: E402
+                       hip_halfwidth, judge_side, mid_from_bones, side_axis,
+                       side_columns3, side_of_english, side_of_name)
 from core.verdict import emit_rc  # noqa: E402
 
 CORPUS = [n for n in json.load(open(HERE / "fixtures" / "side_corpus.json"))]
@@ -142,6 +143,37 @@ def test_side_axis_finds_y_axis_on_real_bones():
     assert list(geo_side_2d(pts, mid, axis)) == [-1, 1, 0]
     # 没有镜像骨对 → 明确给 None，不许猜
     assert side_axis({"DEF-spine": (0.0, 0.0)}) == (None, None, 0)
+
+
+@case
+def test_proportional_seam_band_and_hip_keywords():
+    """缝带 = k × 半胯宽；半胯宽要认 mixamo 的 UpLeg 写法（批33 首版只认 thigh，mixamo 全 None）。"""
+    heads = {"DEF-thigh.L": (50.0, 0.0), "DEF-thigh.R": (-50.0, 0.0)}
+    axis, mid, _ = side_axis(heads)
+    assert hip_halfwidth(heads, axis, mid) == 50.0
+    assert abs(0.30 * 50.0 - 15.0) < 1e-9                       # k=0.3 的缝带
+    mix = {"mixamorig:LeftUpLeg": (0.0, 44.9), "mixamorig:RightUpLeg": (0.0, -41.0)}
+    ax, m, _ = side_axis(mix, english=True)
+    assert abs(hip_halfwidth(mix, ax, m, english=True) - 42.95) < 0.05
+    assert hip_halfwidth({"DEF-spine": (0.0, 0.0)}, np.array([1.0, 0.0]),
+                         np.zeros(2)) is None
+
+
+@case
+def test_center_bones_demote_near_axis_bones():
+    """贴着中线的骨（肩根/骨盆/胸）名字带 .R 也不算侧——否则合法跨中线全成假红。"""
+    heads = {"DEF-shoulder.R": (10.0, 0.0), "DEF-thigh.R": (-50.0, 0.0), "DEF-spine": (0.0, 0.0)}
+    cen = center_bones(heads, np.array([1.0, 0.0]), np.zeros(2), 25.0)
+    assert cen == {"DEF-shoulder.R", "DEF-spine"}, cen
+    names = ["DEF-shoulder.R", "DEF-thigh.R", "DEF-spine.005", "DEF-upper_arm.R"]
+    _L, R, C = side_columns3(names, center=cen)
+    assert list(R) == [False, True, False, True] and list(C) == [True, False, True, False]
+    # 真样本（matsuri_casual 现场）：shoulder.R 0.473 + spine.005 0.388 + upper_arm.R 0.101
+    W = np.array([[0.473, 0.0, 0.388, 0.101], [0.0, 1.0, 0.0, 0.0]])
+    _d, _m, judged = judge_side(W, names, 0.5, False, cen)
+    assert list(judged) == [False, True], judged          # 降级后：中骨 0.861 压住侧向 0.101
+    _d2, _m2, judged2 = judge_side(W, names, 0.5, False, ())
+    assert bool(judged2[0]) is True, "不降级时会判 R（0.574 vs 中链 0.388）——这正是假红"
 
 
 @case

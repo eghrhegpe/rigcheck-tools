@@ -128,20 +128,38 @@ def mid_from_bones(heads_mm, english=False):
     return 0.0, True, "none"
 
 
-def side_columns3(names, english=False):
-    """名字 → (L, R, C) 三个 bool 列掩码。C = 中心链（认不出侧别的骨，如 spine/pelvis/head）。"""
+def center_bones(heads_xy, axis, mid, band_mm):
+    """贴在轴线 ±band_mm 内的骨 → 当中心骨干用（名字带 `.L/.R` 也不算侧）。
+
+    骨盆、肩根、锁骨、胸这类骨头本来就长在中线附近，它们的权重合法地往两侧铺。
+    批33 实测：`matsuri_casual` 193 个「对侧顶点」全落在 `DEF-shoulder.R` 上，
+    `koharu_dessert` 57 个落在 `pelvis.L`/`breast.L` —— 判它们侧别没有意义。
+    """
+    out = set()
+    for n, xy in heads_xy.items():
+        if abs(float((np.asarray(xy) - np.asarray(mid)) @ np.asarray(axis))) <= band_mm:
+            out.add(n)
+    return out
+
+
+def side_columns3(names, english=False, center=()):
+    """名字 → (L, R, C) 三个 bool 列掩码。C = 中心链（认不出侧别的骨 + `center` 里点名的骨）。
+
+    `center` 由 `center_bones()` 给出：贴着中线的骨虽然名字带侧别，也按中心骨干处理。
+    """
+    center = set(center or ())
     if english:
         def s(n):
             return side_of_name(n) or side_of_english(n)
     else:
         s = side_of_name
-    vals = [s(n) for n in names]
+    vals = [None if n in center else s(n) for n in names]
     return (np.array([v == "L" for v in vals], dtype=bool),
             np.array([v == "R" for v in vals], dtype=bool),
             np.array([v is None for v in vals], dtype=bool))
 
 
-def judge_side(W, names, margin=0.5, english=False):
+def judge_side(W, names, margin=0.5, english=False, center=()):
     """每顶点判「归属哪一侧」，判不了记 0。
 
     三条都要满足才判（批30 首版的教训，全是假红）：
@@ -151,7 +169,7 @@ def judge_side(W, names, margin=0.5, english=False):
 
     返回 (dom, strength, judged)：dom ∈ {−1 L, +1 R, 0}。
     """
-    colL, colR, colC = side_columns3(names, english)
+    colL, colR, colC = side_columns3(names, english, center)
     sL = W @ colL.astype(float)
     sR = W @ colR.astype(float)
     sC = W @ colC.astype(float)
@@ -222,3 +240,21 @@ def geo_side_2d(pts_xy, mid_xy, axis, eps=5.0):
     s = (pts - np.asarray(mid_xy, dtype=float)) @ np.asarray(axis, dtype=float)
     geo = np.where(s > eps, -1, np.where(s < -eps, 1, 0)).astype(np.int8)
     return geo
+
+
+HIP_KEYWORDS = ("thigh", "upleg", "upperleg", "femur")
+
+
+def hip_halfwidth(heads_xy, axis, mid, english=False, keys=HIP_KEYWORDS):
+    """半胯宽（mm）：大腿骨对在中轴上的投影距离的一半。
+
+    缝带不该是固定 mm——细腰/小体型的资产 20 mm 已经吃掉半个裆，大块头 20 mm 又太窄。
+    拿髋宽当尺，缝带 = k × 半胯宽（批33）。
+    """
+    fam = {}
+    for n, xy in heads_xy.items():
+        s = side_of_name(n) or (side_of_english(n) if english else None)
+        if s and any(k in n.lower() for k in keys):
+            fam.setdefault(_family(n), {})[s] = float((np.asarray(xy) - mid) @ axis)
+    vals = [0.5 * (abs(d["L"]) + abs(d["R"])) for d in fam.values() if "L" in d and "R" in d]
+    return (float(np.mean(vals)) if vals else None)
