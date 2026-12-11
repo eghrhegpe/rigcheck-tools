@@ -90,8 +90,6 @@ class T(unittest.TestCase):
         self.assertEqual((a["verdict"], a["exit_code"]), (b["verdict"], b["exit_code"]))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TSparse(unittest.TestCase):
@@ -119,3 +117,7 @@ class TSparse(unittest.TestCase):
         rec["worst"]["R"].update({"worst_l0_mm": 10.0, "worst_strain": 0.39})
         r = decide(rec, fast=False)
         self.assertEqual(r["verdict"], "FAIL_SEAM")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -266,8 +266,6 @@ class HookEnvIsolation(unittest.TestCase):
             self.assertEqual(staged.strip(), "", "临时仓的操作串进了诱饵仓的索引")
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class BranchVisibility(TempRepo):
@@ -308,3 +306,7 @@ class BranchVisibility(TempRepo):
     def test_missing_reflog_is_silent_not_crash(self):
         os.remove(os.path.join(self.repo, ".git", "logs", "HEAD"))
         self.assertEqual(P.branch_note(self.repo), "")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

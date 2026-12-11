@@ -75,8 +75,6 @@ class IsoBoneTest(unittest.TestCase):
         self.assertFalse(second.hide_render)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class BoneOverlayTest(unittest.TestCase):
@@ -132,3 +130,9 @@ class SuspectBoneTest(unittest.TestCase):
         sticks, joints = bind_views._bone_overlay(self.arm, ["DEF-upper_arm.L", "DEF-breast.L"])
         names = [n for n, _ in sticks]
         self.assertEqual(names, ["DEF-upper_arm.L"], "跨半身的废骨不能画，否则整张图是一团交叉线")
+
+
+if __name__ == "__main__":
+    # blender -b --python 下 sys.argv 是完整 blender argv，unittest.main() 会拿它走 argparse
+    # → "unrecognized arguments" + rc=2，一个测试都不跑（实测）。
+    unittest.main(argv=[_sys.argv[0]])

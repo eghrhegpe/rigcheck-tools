@@ -76,8 +76,6 @@ class StraightenTest(unittest.TestCase):
             self.assertGreater(elbow, 20.0, f"{side} 初始就该是弯的")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HashInvariantTest(unittest.TestCase):
@@ -127,18 +125,31 @@ class HashInvariantTest(unittest.TestCase):
 
 
 class ShimTest(unittest.TestCase):
+    #: shim 的 shebang 是 bpyenv 的解释器，它 `import bpy` —— 拿 sys.executable 起必然
+    #: ModuleNotFoundError（系统 python 没 bpy；blender 内的 sys.executable 指向的
+    #: 解释器也不带 bpy）。2026-12-11 实测：这条用例此前从没真跑过，跑起来当场红。
+    BPY_PYTHON = _os.environ.get("BPY_PYTHON") or "/home/user/bpyenv/bin/python"
+
     def test_exit_code_and_argv(self):
         import subprocess
-        import sys
         import tempfile
         from pathlib import Path
+        if not _os.path.exists(self.BPY_PYTHON):
+            self.skipTest(f"没有带 bpy 的解释器（{self.BPY_PYTHON}）；设 BPY_PYTHON 或装 bpyenv")
         shim = Path(__file__).resolve().parent / "blender_shim.py"
         with tempfile.TemporaryDirectory() as d:
             s = Path(d) / "s.py"
             s.write_text("import sys; print('ARGV', sys.argv)\n"
                          "raise SystemExit(7)\n", encoding="utf-8")
-            r = subprocess.run([sys.executable, str(shim), "-b", "--python-exit-code", "2",
+            r = subprocess.run([self.BPY_PYTHON, str(shim), "-b", "--python-exit-code", "2",
                                 "--python", str(s), "--", "--foo", "1"],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 7, r.stderr)
             self.assertIn("--foo", r.stdout)
+
+
+if __name__ == "__main__":
+    # 在 blender -b --python 下跑时 sys.argv 是**完整 blender argv**，
+    # unittest.main() 会拿它去走 argparse → "unrecognized arguments" + rc=2，一个都不跑。
+    # argv=[prog] 等价于「不解析命令行」，全量跑本文件所有 TestCase。
+    unittest.main(argv=[_sys.argv[0]])

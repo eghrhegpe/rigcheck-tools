@@ -181,11 +181,6 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 
-if __name__ == "__main__":
-    ensure_utf8_stdio()
-    raise SystemExit(emit_rc(testkit.sweep(globals(), prefix="test_", bad="FAIL {name}: {err}",
-                                  err_fmt=str, summary="{n}/{total} 通过"))
-)# ── T2 退回重生成出口（docs/1003）：破洞 / 粘连 / 缺面 ─────────────────────
 def test_regen_holes():
     r = g.judge(parts(), 3, topo={"holes": 1200, "edges": 40000, "faces": 20000,
                                   "nonmanifold": 0, "degenerate": 0, "watertight": True})
@@ -214,3 +209,10 @@ def test_normal_topo_stays_pass():
     r = g.judge(parts(), 3, topo={"holes": 0, "edges": 4000, "faces": 2000,
                                   "nonmanifold": 0, "degenerate": 0})
     assert r["verdict"] == "SPLIT_PASS", r
+
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    raise SystemExit(emit_rc(testkit.sweep(globals(), prefix="test_", bad="FAIL {name}: {err}",
+                                  err_fmt=str, summary="{n}/{total} 通过"))
+)# ── T2 退回重生成出口（docs/1003）：破洞 / 粘连 / 缺面 ─────────────────────

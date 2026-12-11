@@ -46,6 +46,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 BASELINE = ROOT / "reports" / "testrun_baseline.json"
 NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
+
+#: `--blender` 档：把 `needs bpy` 的测试改用真 Blender 子进程跑。
+#: 2026-12-11 实测：不加这一档，7 个 bpy 测试在本机 testrun 里**永不被覆盖**，
+#: 而其中一个（test_repose）一跑就是 rc=2（unittest.main() 吃 blender argv，一个都没跑），
+#: 另一个（test_bind_views_iso）有两个测试类定义在 __main__ 之后。盲区里真睡着东西。
+#: 代价：每个 ~10~30s，全量 7 个约 1~2 分钟，所以默认关、显式开。
+_BLENDER_MODE = False
 # 内置默认：reports/ 被 .gitignore 忽略，外置基线可能不随仓库走，故写死一份兜底
 DEFAULT_SLOW = ("test_archive.py", "test_baseline_store.py", "test_code_index.py",
                 "test_gate_snapshot.py", "test_regression.py", "test_reports_root.py",
@@ -84,6 +91,35 @@ def _load(path):
 def _needs_bpy(exc):
     txt = repr(exc) + str(exc)
     return "bpy" in txt or "bmesh" in txt or "mathutils" in txt
+
+
+def _run_via_blender(path, report, timeout):
+    """`--blender` 档：真 Blender 跑该测试，rc≠0 就是 FAIL。
+
+    用 `--python-exit-code 1` 让脚本内异常不被 Blender 吞成 rc=0（这正是本轮补的那批）。
+    """
+    import blender_path
+    exe = blender_path.try_find()
+    if not exe:
+        report.append({"file": path.name, "status": "SKIP", "why": "needs bpy（本机无 blender）", "n": 0})
+        return "SKIP"
+    try:
+        cp = subprocess.run(
+            [exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(path)],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        report.append({"file": path.name, "status": "TIMEOUT", "n": 0,
+                       "why": f">{timeout}s（blender）"})
+        return "TIMEOUT"
+    blob = (cp.stdout or "") + (cp.stderr or "")
+    n = len(re.findall(r"^(?:ok |PASS |\.\.\. ok)", blob, re.M))
+    if cp.returncode == 0:
+        report.append({"file": path.name, "status": "PASS", "n": n, "mode": "blender"})
+        return "PASS"
+    tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
+    report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "blender",
+                   "detail": tail or [blob.strip().split("\n")[-1][:120]]})
+    return "FAIL"
 
 
 _MAIN_JUDGE = ("check", "ok", "ck", "fail", "assert_", "expect")
@@ -198,6 +234,8 @@ def _run_main(path, report, n, timeout=60):
         return "TIMEOUT"
     blob = (cp.stdout or "") + (cp.stderr or "")
     if "No module named 'bpy'" in blob or "No module named 'bmesh'" in blob:
+        if _BLENDER_MODE:
+            return _run_via_blender(path, report, timeout)
         report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0})
         return "SKIP"
     if cp.returncode == 0:
@@ -214,6 +252,7 @@ def _run_main(path, report, n, timeout=60):
 
 def run_file(path, report):
     """返回 'PASS' / 'FAIL' / 'ERROR' / 'SKIP'。"""
+    timeout = SLOW_TIMEOUT.get(path.name, 300)   # --blender 档要用；blender 起进程本身就 10s+
     try:
         mod = _load(path)
     except SystemExit:
@@ -222,6 +261,8 @@ def run_file(path, report):
         return {"__script_retry__": True, "why": str(e)[:120]}
     except BaseException as e:                     # noqa: BLE001 - import 期什么都可能抛
         if _needs_bpy(e):
+            if _BLENDER_MODE:
+                return _run_via_blender(path, report, timeout)
             report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0})
             return "SKIP"
         env = _env_missing(f"{type(e).__name__}: {e}")
@@ -242,6 +283,8 @@ def run_file(path, report):
             det = [(str(t), "".join(tb).strip().split("\n")[-1]) for t, tb in
                    res.failures + res.errors]
             if all("bpy" in d[1] or "bmesh" in d[1] or "mathutils" in d[1] for d in det):
+                if _BLENDER_MODE:
+                    return _run_via_blender(path, report, timeout)
                 report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": n})
                 return "SKIP"
             report.append({"file": path.name, "status": "FAIL", "n": n, "detail": det[:5]})
@@ -327,7 +370,19 @@ def _run_script(path, timeout):
         return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
     tail = (cp.stdout or "").strip().split("\n")[-1:] or [""]
     blob = (cp.stdout or "") + (cp.stderr or "")
-    if "No module named 'bpy'" in blob or "No module named 'bmesh'" in blob:
+    # 三种「要 bpy」的形态都算：
+    #  ① 裸 import 崩（No module named 'bpy'）；
+    #  ② 文件头 `except ImportError: raise SkipTest("缺 bpy…")` —— test_bind_views 等
+    #     用这个模式，旧判据只认 ①，于是把它当 FAIL 而不是 SKIP；
+    #  ③ mathutils 缺失。
+    needs_bpy = ("No module named 'bpy'" in blob or "No module named 'bmesh'" in blob
+                 or "No module named 'mathutils'" in blob
+                 or ("SkipTest" in blob and "bpy" in blob))
+    if needs_bpy:
+        if _BLENDER_MODE:
+            _rep = []
+            st = _run_via_blender(path, _rep, timeout)
+            return _rep[0] if _rep else {"file": path.name, "status": st, "n": 0}
         return {"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0}
     if cp.returncode == 0:
         return {"file": path.name, "status": "PASS", "n": 0, "mode": "script", "last": tail[0][:120]}
@@ -345,8 +400,10 @@ def _run_isolated(path, timeout):
     import os
     os.close(fd)
     try:
-        cp = subprocess.run([sys.executable, __file__, "--single", str(path), "--json", tmp],
-                            capture_output=True, text=True, timeout=timeout)
+        cmd = [sys.executable, __file__, "--single", str(path), "--json", tmp]
+        if _BLENDER_MODE:
+            cmd.append("--blender")     # 子进程不继承全局开关，必须显式带过去
+        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if cp.returncode == 124 or (cp.returncode and not Path(tmp).read_text().strip()):
             return {"file": path.name, "status": "TIMEOUT", "n": 0,
                     "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
@@ -359,6 +416,12 @@ def _run_isolated(path, timeout):
         return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def _set_blender_mode(a):
+    """`--blender` → 开 needs-bpy 真跑。写成函数是为了 `.` 之后还能 update（--single 子进程）。"""
+    global _BLENDER_MODE
+    _BLENDER_MODE = bool(getattr(a, "blender", False))
 
 
 def _single(path):
@@ -438,7 +501,13 @@ def main():
                          "子集上使用")
     ap.add_argument("--budget", type=float, default=0,
                     help="总预算秒数（仅串行生效）。超预算后还没开跑的记 SKIP(budget)")
+    ap.add_argument("--blender", action="store_true",
+                    help="把 needs bpy 的测试改用真 Blender 子进程跑。默认 SKIP——"
+                         "这批在普通 testrun 里**永不覆盖**，2026-12-11 实测 7 个里就有一个"
+                         "（test_repose）一跑 rc=2、一个（test_bind_views_iso）两个类从不执行。"
+                         "代价每个 10~30s")
     a = ap.parse_args()
+    _set_blender_mode(a)
 
     if a.single:
         rep = _single(a.single)
@@ -504,6 +573,20 @@ def main():
             print(f"{r:7s} {p.name}  {str(rep.get('detail') or rep.get('why') or '')[:110]}")
     total = sum(tally.values())
     print(f"\nTESTRUN {total} 文件 | " + " ".join(f"{k}={v}" for k, v in sorted(tally.items())))
+    # SKIP 必须点名。2026-12-11 实测：7 个 needs-bpy 的测试在本机 testrun 里**永不被覆盖**，
+    # 而汇总只印一个 `SKIP=7`，没人知道是哪 7 个、也没人知道它们从没跑过——
+    # 其中 test_repose 一跑就是 rc=2（unittest.main() 吃 blender argv，一个都没跑），
+    # test_bind_views_iso 的两个测试类原先还定义在 __main__ 之后。缺失不可见 = 假绿。
+    skips = [r for r in report if r.get("status") == "SKIP"]
+    if skips:
+        by_why = {}
+        for r in skips:
+            by_why.setdefault(r.get("why") or "?", []).append(r["file"])
+        for why, files in sorted(by_why.items()):
+            print(f"SKIP({why}) {len(files)} 个：{' '.join(sorted(files))}")
+        if "needs bpy" in by_why:
+            print("  ↑ 这批在本机 testrun 里不被覆盖（要 bpy）。验法：")
+            print("    blender -b --factory-startup --python-exit-code 1 --python <该文件>")
     budgeted = [r for r in report if r.get("why") == "budget"]
     if budgeted:
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")

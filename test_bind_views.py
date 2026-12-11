@@ -19,7 +19,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import bind_views as bv  # noqa: E402
-import sheet as cs  # noqa: E402
+try:
+    import sheet as cs
+except ImportError as _e:   # blender 的 python 不带 PIL（实测）
+    cs = None
+    _SHEET_ERR = _e
+else:
+    _SHEET_ERR = None  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
