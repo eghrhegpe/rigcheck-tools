@@ -13,7 +13,7 @@ name: ci
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, repair_armpit]   # 日常提交都在这个分支；只跑 master 等于没人看
   pull_request:
   workflow_dispatch:
 
@@ -101,6 +101,9 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             echo "::error::完整契约失败（rc=$rc），红项："
             grep -E '^  ×' /tmp/contract.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            # 不是每回失败都有 × 行（缺文件/异常是 traceback）——末 40 行整段钉进注解，
+            # 否则匿名看 run 页只能读到 exit code 1（这一轮就是这么卡的）。
+            tail -40 /tmp/contract.log | while IFS= read -r l; do echo "::error::$l"; done
           fi
           exit "$rc"
 
