@@ -1,0 +1,97 @@
+#!/usr/bin/env python
+"""hooks_guard.py — 六仓 pre-commit 闸到底生效没有（ADR-009 §二十.224）
+
+`core.hooksPath` 是**本地配置、不进 git**，所以「hook 进库了」不等于「克隆后就生效」。
+本模块只做一件事：把"版本化 hook 存在 / 执行位 / hooksPath 指向 / 最终生效来源"四件事读成一个状态，
+并可选 `--fix` 把 hooksPath 设成 `.githooks`。
+
+状态口径（按严重度）：
+    VERSIONED_OK             .githooks/pre-commit 可执行，且 core.hooksPath=.githooks
+    VERSIONED_NOT_CONFIGURED 版本化 hook 在库，但 hooksPath 没指过去  → FAIL（可 --fix）
+    VERSIONED_NOT_EXECUTABLE 版本化 hook 在库但丢了执行位（Windows 检出常见） → FAIL（可 --fix chmod）
+    LOCAL_ONLY               只有 .git/hooks/pre-commit（本地手装，克隆即失效） → WARN
+    NONE                     两个都没有 → WARN（该仓目前没有闸）
+
+退码：有 FAIL → 1。WARN 不影响退码（否则"没闸的仓"会让每次体检都红，久了就被忽略）。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+
+REPO_NAMES = ["", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding", "_rigcheck"]
+VERSIONED = ".githooks"
+FAIL_STATES = {"VERSIONED_NOT_CONFIGURED", "VERSIONED_NOT_EXECUTABLE"}
+
+
+def _git(path, *args):
+    r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+
+
+def status(path):
+    """单仓状态 → dict。path 不存在或不是 git 仓时 state=NOT_A_REPO。"""
+    d = {"path": path, "state": "NOT_A_REPO", "hooks_path": "", "why": ""}
+    if not os.path.isdir(path):
+        d["why"] = "目录不存在"
+        return d
+    rc, _ = _git(path, "rev-parse", "--git-dir")
+    if rc != 0:
+        d["why"] = "不是 git 仓"
+        return d
+    _, hp = _git(path, "config", "--get", "core.hooksPath")
+    d["hooks_path"] = hp
+    vhook = os.path.join(path, VERSIONED, "pre-commit")
+    lhook = os.path.join(path, ".git", "hooks", "pre-commit")
+    has_v, has_l = os.path.exists(vhook), os.path.exists(lhook)
+    vexec = has_v and os.access(vhook, os.X_OK)
+    configured = hp.replace("./", "").rstrip("/") == VERSIONED
+    if has_v and configured and vexec:
+        d["state"], d["why"] = "VERSIONED_OK", "版本化 hook 生效"
+    elif has_v and configured and not vexec:
+        d["state"], d["why"] = "VERSIONED_NOT_EXECUTABLE", "版本化 hook 缺执行位"
+    elif has_v:
+        d["state"], d["why"] = "VERSIONED_NOT_CONFIGURED", f"hooksPath={hp or '(未设)'} 未指向 {VERSIONED}"
+    elif has_l:
+        d["state"], d["why"] = "LOCAL_ONLY", "只有 .git/hooks（克隆即失效）"
+    else:
+        d["state"], d["why"] = "NONE", "无 pre-commit"
+    d["versioned_hook"] = has_v
+    d["local_hook"] = has_l
+    return d
+
+
+def fix(d):
+    """把 VERSIONED_* 状态修到 VERSIONED_OK；返回是否做了改动。"""
+    if d["state"] not in FAIL_STATES:
+        return False
+    path = d["path"]
+    if d["state"] == "VERSIONED_NOT_CONFIGURED":
+        _git(path, "config", "core.hooksPath", VERSIONED)
+    hook = os.path.join(path, VERSIONED, "pre-commit")
+    if os.path.exists(hook) and not os.access(hook, os.X_OK):
+        os.chmod(hook, 0o755)
+    return True
+
+
+def survey(root, names=None, do_fix=False):
+    out = []
+    for n in (names or REPO_NAMES):
+        p = os.path.join(root, n) if n else root
+        d = status(p)
+        if do_fix and d["state"] in FAIL_STATES:
+            fix(d)
+            d = status(p)                       # 修完重读，别报修前的状态当结论
+            d["fixed"] = True
+        d["name"] = n or "(主仓)"
+        out.append(d)
+    return out
+
+
+def report(rows, stream=None):
+    import sys
+    f = stream or sys.stdout
+    for d in rows:
+        mark = "FAIL" if d["state"] in FAIL_STATES else ("WARN" if d["state"] in ("LOCAL_ONLY", "NONE") else "OK  ")
+        print(f"  {mark} {d['name']:<18} {d['state']:<26} {d['why']}", file=f)
+    return 1 if any(d["state"] in FAIL_STATES for d in rows) else 0

@@ -459,6 +459,29 @@ def summarise_gate(path: Path) -> tuple[str, int, int]:
     return ("FAIL" if fails else "PASS"), len(judged) - len(fails), len(fails)
 
 
+def cmd_hooks(a) -> int:
+    """六仓 pre-commit 闸体检（ADR-009 §二十.224）：进库 ≠ 生效。
+
+    core.hooksPath 是本地配置、不进 git，所以"hook 已提交"这件事在别人克隆上等于不存在。
+    本命令把四件事读成一个状态（版本化 hook 存在/执行位/hooksPath 指向/实际生效来源），
+    `--fix` 负责把 hooksPath 设成 `.githooks` 并补执行位——修完**重读**再报，不拿修前状态当结论。
+    """
+    import hooks_guard as hg
+    root = Path(a.root).resolve() if a.root else ROOT
+    rows = hg.survey(str(root), do_fix=a.fix)
+    print(f"\n== pre-commit 生效体检 {root} ==")
+    rc = hg.report(rows)
+    if a.fix:
+        n = len([r for r in rows if r.get("fixed")])
+        print(f"  已修 {n} 个仓（hooksPath=core.hooksPath→.githooks / 补执行位）")
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps({"root": str(root), "rows": rows}, ensure_ascii=False, indent=1),
+                               encoding="utf-8")
+        print(f"  → {a.out}")
+    return rc
+
+
 def cmd_gate(a) -> int:
     # 根级冻结（`218`）：默认读数落 legacy/，别再往 reports/ 根级丢散件（toollint 会红）
     out = Path(a.out) if a.out else REPORTS / "legacy" / "gate.json"
@@ -5517,6 +5540,13 @@ def main(argv=None) -> int:
     g.add_argument("--morph-expect", default="",
                    help='并联形态键探针：name=key1,key2;name2=key（给了才跑；空=只跑结构闸门）')
     g.set_defaults(func=cmd_gate)
+
+    g = sub.add_parser("hooks", help="六仓 pre-commit 闸体检：进库≠生效（--fix 设 core.hooksPath）",
+                       parents=[common])
+    g.add_argument("--root", default="", help="六仓共同的父目录，默认工具仓上一级")
+    g.add_argument("--fix", action="store_true", help="把 hooksPath 设成 .githooks 并补执行位，修完重读")
+    g.add_argument("--out", default="", help="读数落 JSON")
+    g.set_defaults(func=cmd_hooks)
 
     ep = sub.add_parser("eyeprobe", help="眼部 UV 岛准入探针：眼睛是独立件还是画在脸贴图上（docs/778）",
                         parents=[common])

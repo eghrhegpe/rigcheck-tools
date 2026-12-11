@@ -1,0 +1,10 @@
+#!/bin/sh
+# 转发壳（ADR-009 §二十.224）：唯一实现是版本化的 _rigcheck/hooks/pre-commit。
+# 起因：.git/hooks 里的手装副本与源已分叉（主仓 2983B / 工具仓 3152B / 源 3152B+），
+# 克隆新机器更没有 hook —— 于是把"入口"也纳入版本控制，实现只留一份。
+root=$(git rev-parse --show-toplevel) || exit 0
+for src in "$root/_rigcheck/hooks/pre-commit" "$root/hooks/pre-commit"; do
+    [ -f "$src" ] && exec sh "$src"
+done
+echo "pre-commit: 找不到实现（_rigcheck/hooks/pre-commit），本次跳过" >&2
+exit 0
