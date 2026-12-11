@@ -77,8 +77,8 @@ for p in files:
     try:
         for nm in names_of(p):
             corpus[nm] += 1
-    except Exception:
-        pass
+    except Exception as e:      # noqa: BLE001  读不出的件会让词频偏低，静默跳过等于改判据
+        print("[b23] 跳过 %s：%s: %s" % (p, type(e).__name__, e), file=sys.stderr)
 names = sorted(corpus)
 chk("corpus.size", len(names) > 1000, "%d 个件名 / %d 个 glb" % (len(names), len(files)))
 

@@ -7,6 +7,7 @@
 
 用法: blender -b -P pose_scan.py -- --all | <files...>
 """
+import sys
 import bpy, sys, os, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -25,7 +26,8 @@ print("PS file|pose|angleL|angleR|src")
 for f in FILES:
     try:
         bpy.ops.wm.open_mainfile(filepath=f)
-    except Exception:
+    except Exception as e:      # noqa: BLE001  打不开的件要报出来，否则「少一行」会被读成「这件没问题」
+        print("PS skip %s：%s: %s" % (f, type(e).__name__, e), file=sys.stderr)
         continue
     rigs = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not rigs:

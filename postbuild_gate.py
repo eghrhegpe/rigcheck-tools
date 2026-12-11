@@ -41,7 +41,8 @@ def _declared_facing(blend, asset_arg=""):
         if c and os.path.exists(c):
             try:
                 d = json.load(open(c, encoding="utf-8"))
-            except Exception:
+            except Exception as e:      # noqa: BLE001  坏读数被静默跳过 = 这颗候选「没意见」，必须出声
+                print("[postbuild_gate] 跳过坏读数 %s：%s: %s" % (c, type(e).__name__, e), file=sys.stderr)
                 continue
             v = d.get("facing") or (d.get("asset") or {}).get("facing")
             if isinstance(v, dict):

@@ -37,7 +37,7 @@ S.render.resolution_x=860; S.render.resolution_y=1400
 S.render.film_transparent=True
 S.render.engine='BLENDER_EEVEE'
 try: S.eevee.taa_render_samples=16
-except: pass
+except (AttributeError, TypeError): pass   # 旧版 EEVEE 无此属性：用引擎默认采样。别用裸 except（会把 KeyboardInterrupt 也吞掉）
 S.view_settings.view_transform='Standard'
 w=bpy.data.worlds.new("W"); S.world=w; w.use_nodes=True
 w.node_tree.nodes["Background"].inputs[0].default_value=(0.055,0.065,0.09,1)

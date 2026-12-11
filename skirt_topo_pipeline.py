@@ -15,7 +15,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0,"/tmp")
 import skirt_bone_generator as addon
 try: addon.register()
-except Exception: pass
+except (RuntimeError, AttributeError): pass   # 插件已注册/模块缺属性：本脚本只要能 import 就行
 argv=sys.argv[sys.argv.index("--")+1:]
 glb=argv[0]; chains=int(argv[1]); levels=int(argv[2]); nbones=int(argv[3]); pbone=argv[4]
 zlo,zhi,rmin=float(argv[5]),float(argv[6]),float(argv[7])

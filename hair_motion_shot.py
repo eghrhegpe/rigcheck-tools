@@ -99,8 +99,8 @@ def main():
         sc.render.film_transparent = False
         try:
             sc.eevee.taa_render_samples = int(os.environ.get("MAT_SAMPLES", "8"))
-        except Exception:
-            pass
+        except (ValueError, TypeError, AttributeError):
+            pass      # MAT_SAMPLES 写错或是 EEVEE 版本没这个属性：用默认采样数渲，不中断
         sc.view_settings.view_transform = "AgX" if "AgX" in [v.name for v in sc.view_settings.bl_rna.properties["view_transform"].enum_items] else sc.view_settings.view_transform
     else:
         sc.render.engine = "BLENDER_WORKBENCH"

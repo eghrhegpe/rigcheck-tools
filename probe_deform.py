@@ -347,7 +347,8 @@ def obj_info(meshes, lo, hi):
             out[ob.name] = {"verts": n,
                             "z_pct": round((zsum / n - lo[2]) / H * 100.0, 1),
                             "dom": dom}
-        except Exception:
+        except Exception as e:      # noqa: BLE001  单件算不出来要报：否则 out 里少一件，读数看起来更好
+            print("[probe_deform] 跳过 %s：%s: %s" % (ob.name, type(e).__name__, e), file=sys.stderr)
             continue
     return out
 
