@@ -117,7 +117,10 @@ def render(root: Path | None = None) -> int:
     if st.get("error"):
         print("× " + st["error"])
         return 2
-    print(f"根级脚本 {st['n_scripts']} 个；新增未收编 {len(st['new_unregistered'])} / "
+    here0 = _here(root)
+    n_root = len(list(here0.glob("*.py")))
+    n_tests = len(list((here0 / "tests").glob("test_*.py"))) if (here0 / "tests").is_dir() else 0
+    print(f"脚本 {st['n_scripts']} 个（根 {n_root} / tests {n_tests}）；新增未收编 {len(st['new_unregistered'])} / "
           f"存量 {len(st['stock_unregistered'])} / 名单掉队 {len(st['dropped'])}")
     if st["new_unregistered"]:
         here = _here(root)
