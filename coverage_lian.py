@@ -350,6 +350,26 @@ def pose_invariants(blend):
 
 
 # ---------------------------------------------------------------- 表
+SEAM_BUDGET_MM = 3.0        # C7c：相邻壳（bind 相邻 ≤2.5mm、不同壳）允许张开
+SEAM_OVER_PCT = 1.0         # 超预算对数占比上限
+
+
+def seam_facts(blend):
+    """C7c：邻壳张缝（静态预算式，见 seam_budget.py）。
+
+    为什么单开一条：C7b 只查「壳内」混权，交付件 C7b 早 PASS 过、缝照样开在壳外。
+    口径：bind 相邻 ≤2.5mm 的不同壳顶点对，预测张开 = |Σ Δw_b · dv_b|（蒙皮线性，与真跑物理误差 0.00mm）。
+    """
+    import json as _json
+    r = subprocess.run([sys.executable, os.path.join(HERE, "seam_budget.py"), blend,
+                        "--budget", str(SEAM_BUDGET_MM), "--json"],
+                       capture_output=True, text=True)
+    for ln in (r.stdout or "").splitlines():
+        if ln.startswith("{"):
+            return _json.loads(ln)
+    return {"error": (r.stdout + r.stderr)[-160:]}
+
+
 def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
     rows = []
 
@@ -453,6 +473,19 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
         "面-面 180 对（45°），%s 记录旧口径 n=%s，未定阈值" % ("asset 45°" if p45 is not None else "—", p45))
     add("C12", "90° 抬腿可用", KNOWN, "两套预设都不可用（拐点 35°）")
 
+    sm = facts.get("seam") or {}
+    if sm.get("error") or not sm:
+        add("C7c", "邻壳张缝 ≤%.0fmm（跨境对 ≤%.0f%%）" % (SEAM_BUDGET_MM, SEAM_OVER_PCT), GAP,
+            sm.get("error", "未量"))
+    else:
+        ok = sm["pred"]["p99"] <= SEAM_BUDGET_MM and sm["over_budget_pct"] <= SEAM_OVER_PCT
+        top = list(sm["bones"].items())[:2]
+        add("C7c", "邻壳张缝 ≤%.0fmm（跨境对 ≤%.0f%%）" % (SEAM_BUDGET_MM, SEAM_OVER_PCT),
+            PASS if ok else FAIL,
+            "%d 对，预测 p99 %.2f / max %.2f mm，超预算 %d 对（%.1f%%）；主因 %s"
+            % (sm["pairs"], sm["pred"]["p99"], sm["pred"]["max"], sm["over_budget_pairs"],
+               sm["over_budget_pct"], "、".join("%s %.0f%%" % (k, v["share"]) for k, v in top)))
+
     hy = facts.get("hygiene") or {}
     if hy.get("error") or not hy:
         add("C14", "发件法线朝内 ≤%.0f%%（暗斑）" % (INWARD_MAX * 100), GAP, hy.get("error", "无发件/未量"))
@@ -525,6 +558,7 @@ def main(argv):
     pose = {"fail": None} if a.no_pose else pose_invariants(a.blend)
     asset = json.load(open(a.asset, encoding="utf-8")) if os.path.exists(a.asset) else None
     humanoid = humanoid_cover(a.blend)
+    facts["seam"] = seam_facts(a.blend)
     rows = build_rows(facts, pose, asset, hair_low_min=a.hair_low_min, humanoid=humanoid)
 
     n = {k: sum(1 for r in rows if r["status"] == k) for k in (PASS, FAIL, GAP, KNOWN)}

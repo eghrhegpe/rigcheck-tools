@@ -511,6 +511,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "量「邻壳张缝」：bind 时相邻 ≤2.5mm 的不同壳顶点对，开弹簧后张开多少（交付件 p99 30mm / 权重场 0.05mm）",
     },
+    "seam_budget": {
+        "file": "seam_budget.py", "runner": "py", "digest": ("缝预算", "SEAMBUDGET", "budget"),
+        "entry": "main",
+        "purpose": "静态算邻壳张缝：|Σ Δw_b·dv_b|，不摆姿势不跑碰撞；给出哪根骨超预算、超多少（交付 1575 对 / 权重场 4 对）",
+    },
     "postbuild_gate": {
         "file": "postbuild_gate.py", "runner": "py", "digest": ("重建", "POSTBUILD"),
         "entry": "raw",
