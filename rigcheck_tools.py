@@ -495,6 +495,14 @@ TOOLS = {
         "file": "uv_shot.py", "runner": "python", "digest": ("UV", "出图", "UVSHOT"),
         "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
     },
+    "shell_weld_probe": {
+        "file": "shell_weld_probe.py", "runner": "blender", "digest": ("头发", "焊接", "SHELLS"),
+        "purpose": "判「碎壳是同一张皮被切开、还是本来独立的片」：边界顶点到别的壳的最近距离分位 + 逐阈值实焊后的壳数/边界边数/非流形边；莲发件 98.5% 为 0.0000mm 精确配点（ADR 二十.184）",
+    },
+    "hair_weld": {
+        "file": "hair_weld.py", "runner": "blender", "digest": ("头发", "焊接", "HAIRWELD"),
+        "purpose": "把按片切开后复制顶点的发件焊回连续皮（绑骨前第一步）；SHARP_DEG 按二面角补回硬边，否则切口法线并成一体会「化掉」。莲实测 813 壳→1、边界边 7707→221、静止外观不变（ADR 二十.184）",
+    },
     "uv_seam_atlas": {
         "file": "uv_seam_atlas.py", "runner": "python", "digest": ("UV", "缝位", "UVSEAM_ATLAS"),
         "purpose": "把「缝切在头发的哪一处」画到 3D 背面：出 UV 空间两图（逐片上色 charts / 缝线 seams，黑=压在折边、红=落在平面），再用 uv_shot.py tex 贴回身上看。发件碎壳露缝的根因判读用它（ADR 二十.183）",
