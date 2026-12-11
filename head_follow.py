@@ -81,7 +81,8 @@ def _ang(a, b):
 
 
 def _clear(arm):
-    riglib.clear_pose(arm, flush=_flush)
+    # 本件 --out 会存盘：四元数骨被改成 XYZ 后照 rotation_quaternion 打的键当场死（147 §五 B10）
+    riglib.clear_pose(arm, keep_mode=True, flush=_flush)
 
 
 def measure(arm):

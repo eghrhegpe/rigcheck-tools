@@ -117,21 +117,35 @@ def mat_diff(a, b):
     return max(abs(a[i][j] - b[i][j]) for i in range(4) for j in range(4))
 
 
-def clear_pose(arm, keep_mode=False):
-    """清姿态回 rest。keep_mode=True 时不改 rotation_mode。
+def clear_pose(arm, keep_mode=False, flush=None):
+    """清姿态回 rest：逐骨 `matrix_basis` 归位，再刷一次依赖图。
 
-    默认把模式强设 XYZ 是给「手写 rotation_euler」的合成姿态探针用的
-    （probe_deform / defect_export / seam_slip / worst_edges 走这条；
+    keep_mode=True 时不改 rotation_mode。默认把模式强设 XYZ 是给「手写 rotation_euler」的
+    合成姿态探针用的（probe_deform / defect_export / seam_slip / worst_edges 走这条；
     probe_deform 曾自带一份同语义实现，2026-12-01 收敛到这里）。
     **凡要把结果存回 .blend 的脚本一律传 keep_mode=True**：四元数骨被改成欧拉后，
     照 `rotation_quaternion` 打的键当场全死（案发与两道安全网见 `fix_anim_modes.py`）。
     播放四元数动画（anim_probe）时同样必须 keep_mode=True：把 QUATERNION 改成 XYZ
     会让 rotation_quaternion 通道的 fcurve 当场失效，逐帧读数全 0（2026-11-28 小春 idle/walk 实测）。
+
+    flush：归位后用来刷依赖图的回调；传 None 时做一次 `view_layer.update()`。
+    调用方需要更强刷新时自传（head_follow 传 `riglib.flush_view`）。
+    pose_sweep 那种「先 unmute_all 再清」的顺序约束留在调用方，不进这里。
+
+    **2026-12-11 修**：本模块此前有**两个**同名定义——120 行这份带 keep_mode，854 行还有一份
+    `clear_pose(arm, flush=None)`。Python 不报错，静默留后者 → 25 个文件 46 处
+    `clear_pose(arm, keep_mode=True)` 全部 TypeError；而 Blender 侧当年缺 `--python-exit-code`，
+    异常退出码是 0，于是整片「绿」都是假的（见 D-15）。合成一份，参数取并集。
     """
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
         if not keep_mode:
             pb.rotation_mode = "XYZ"
+    if flush is not None:
+        flush()
+    else:
+        import bpy
+        bpy.context.view_layer.update()
 
 
 def fk_mode(arm, side=None):
@@ -851,21 +865,6 @@ def read_json_or(p, default=None):
         return default
 
 
-def clear_pose(arm, flush=None):
-    """清姿势：逐骨 matrix_basis 归位，再刷一次依赖图。
-
-    flush 传 None 时做一次 view_layer.update()；调用方需要更强刷新时自传。
-    pose_sweep 那种「先 unmute_all 再清」的顺序约束留在调用方，不进这里。
-    """
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
-    if flush is not None:
-        flush()
-    else:
-        import bpy
-        bpy.context.view_layer.update()
-
-
 def sha256_file(path, n=None):
     """文件 SHA-256（1MB 分块，大文件不吃内存）；n 给前 n 位。"""
     import hashlib as _h
@@ -1074,8 +1073,14 @@ def clear_rotation(rig):
     _b.context.view_layer.update()
 
 
-def render_still(scene, path):
-    """刷一次视图 → 设 filepath → 渲染并落盘 → 打一行 `→ path`。"""
+def render_and_save(scene, path):
+    """刷一次视图 → 设 filepath → 渲染并落盘 → 打一行 `→ path`。
+
+    **2026-12-11 改名**：本模块原有两份 `render_still`（`(outdir, tag, vname)` 与 `(scene, path)`），
+    后者静默覆盖前者 → 3 个涂色脚本（hilite_render / paint_by_bone / show_island）调用即 TypeError。
+    规范名留给文档与 test_regression 认定的 `render_still(outdir, tag, vname)`，
+    这条「场景 + 绝对路径」的窄接口改叫 render_and_save。
+    """
     import bpy as _b
     _b.context.view_layer.update()
     scene.render.filepath = path

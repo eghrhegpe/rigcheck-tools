@@ -108,7 +108,7 @@ sc.render.engine = 'BLENDER_EEVEE'
 sc.view_settings.view_transform = 'Standard'
 
 def shoot(path):
-    riglib.render_still(sc, path)
+    riglib.render_and_save(sc, path)
 
 shoot(os.path.join(outdir, "shells_front.png"))
 cam.location = (mx[fwd]+3.0, (mn[1]+mx[1])/2, mx[up]-0.10*H)

@@ -740,28 +740,33 @@ def _self_spawns_blender(path: Path) -> bool:
     runner=blender_*」硬比，会把正确声明判成分叉（实测就是这么被误报的）。
     反过来，判据不能退化成白名单——**缺了这处 spawn 就照样落回分叉**，所以只认结构。
 
-    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：命中一处调用，其 func 链以
-    `subprocess.` 起头，且实参里同时出现字符串常量 `-P` 与对 `__file__` 的引用。
+    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：文件里既有 `subprocess.*` 调用，
+    又有一个同时含字符串常量 `-P` 与 `__file__` 引用的 list 字面量。**不要求两者在同一行**——
+    `cmd = [BLENDER, ..., "-P", os.path.abspath(__file__), ...]` 再 `subprocess.run(cmd)` 是
+    更常见的写法（实测 `hair_wind_test.py` 就是这么被漏判的，2026-12-11 第二版判据）。
     """
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, SyntaxError):
         return False
+    has_spawn = False
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            while isinstance(fn, ast.Attribute):
+                fn = fn.value
+            if isinstance(fn, ast.Name) and fn.id == "subprocess":
+                has_spawn = True
+                break
+    if not has_spawn:
+        return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.List):
             continue
-        fn, chain = node.func, []
-        while isinstance(fn, ast.Attribute):
-            chain.insert(0, fn.attr)
-            fn = fn.value
-        if not (isinstance(fn, ast.Name) and fn.id == "subprocess"):
-            continue
-        has_p = has_file = False
-        for sub in ast.walk(node):
-            if isinstance(sub, ast.Constant) and sub.value == "-P":
-                has_p = True
-            elif isinstance(sub, ast.Name) and sub.id == "__file__":
-                has_file = True
+        has_p = any(isinstance(e, ast.Constant) and e.value == "-P" for e in node.elts)
+        # `-P` 后跟的常是 `os.path.abspath(__file__)` 而不是裸 `__file__`：按元素递归找
+        has_file = any(isinstance(x, ast.Name) and x.id == "__file__"
+                       for e in node.elts for x in ast.walk(e))
         if has_p and has_file:
             return True
     return False

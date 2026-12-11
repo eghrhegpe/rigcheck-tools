@@ -59,6 +59,13 @@ def case_foreign_file_not_dual():
     return toollint._self_spawns_blender(f) is False
 
 
+def case_list_into_var():
+    """`cmd = [...-P, __file__]` 再 `subprocess.run(cmd)` —— 分两行也要认（hair_wind_test 实测漏判）。"""
+    f = _w('import subprocess, os\ncmd = ["blender", "-b", "-P", os.path.abspath(__file__), "--"]\n'
+           'def go():\n    subprocess.run(cmd)\n')
+    return toollint._self_spawns_blender(f) is True
+
+
 def case_real_coverage_lian():
     """真件：coverage_lian.py 就是双模。"""
     return toollint._self_spawns_blender(HERE / "coverage_lian.py") is True
@@ -74,6 +81,7 @@ CASES = [("双模三件齐 → 判双模", case_dual_detected),
          ("碰 bpy 无 spawn → 仍判分叉", case_no_spawn_is_fork),
          ("有 spawn 无 -P → 不算双模", case_spawn_without_p_flag),
          ("-P 传别人文件 → 不算双模", case_foreign_file_not_dual),
+         ("列表存变量再 run → 判双模", case_list_into_var),
          ("真件 coverage_lian → 双模", case_real_coverage_lian),
          ("整树分叉名单不含 coverage_lian", case_tree_no_dual_mismatch)]
 

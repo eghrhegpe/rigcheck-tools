@@ -63,7 +63,7 @@ sc.cycles.samples = 16
 sc.view_settings.view_transform = 'Standard'
 
 def shoot(path):
-    riglib.render_still(sc, path)
+    riglib.render_and_save(sc, path)
 
 shoot(os.path.join(outdir, "blender_front.png"))
 
