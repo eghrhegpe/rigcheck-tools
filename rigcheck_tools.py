@@ -221,6 +221,10 @@ TOOLS = {
         "purpose": "把 shots_compare 的三态图拼成带判词的对照表（PIL；判词读 metrics.json，不重算）",
     },
     # ── 出库闸门 / 探针（deliver / gate / audit / where 驱动）─────────────────
+    "assets_purity_gate": {
+        "file": "assets_purity_gate.py", "runner": "py", "digest": None, "entry": "gate",
+        "purpose": "资源区纯度闸：.blend / 带 skin 的 glb 一律不得落 rigcheck-assets（生成源目录例外），"
+                   "目录名黑名单拦不住的复发路径由内容判"},
     "glb_gate": {
         "file": "glb_gate.py", "runner": "py", "digest": None, "entry": "gate",
         "purpose": "GLB 结构闸门（纯 Python 直读，含主骨承载硬判）",
