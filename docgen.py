@@ -1048,6 +1048,13 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 f"{rel}: 生成块 {label} 已过期（{shape}）"
                 f"→ 跑 `python _rigcheck\\run.py table --write`")
             infos.append(f"    现算首行: {want.splitlines()[0][:90]}")
+            # 行数相同只说「不一样」，不说「哪一行」——12-11 在 CI 上就卡在这里：
+            # 「同为 828 行但内容不同」，谁也定位不到，只能猜。直接给出首个不同的行。
+            hl, wl = have.splitlines(), want.splitlines()
+            for i in range(min(len(hl), len(wl))):
+                if _strip_src(hl[i]) != _strip_src(wl[i]):
+                    infos.append(f"    首个不同行 L{i + 1}: 盘上 {hl[i][:70]!r} / 现算 {wl[i][:70]!r}")
+                    break
 
     for doc in _targets(root):
         try:
@@ -1133,6 +1140,15 @@ def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
         except (OSError, UnicodeDecodeError):
             continue
         if "auto:" not in raw and "fact:" not in raw:
+            continue
+        # 根级副本不维护（2026-12-11 实测）：仓库根曾出现 `016-tool_index_2026-11-29.md`
+        # （与 `docs/` 下同名的逐字副本），`_md_walk` 兜底扫到它 ⇒ 每跑一次 `table --write`
+        # 就把这份**没人读的副本**跟着重写一遍，两份永远"一样新"，谁也看不出哪份是正本。
+        # 生成器只维护 `docs/` 那份；根级同名件点名要求删。
+        _rel = doc.relative_to(root)
+        if len(_rel.parts) == 1 and (root / "docs" / doc.name).is_file():
+            skipped.append(f"{_rel} —— 根级副本（正本是 docs/{doc.name}），不在维护范围；"
+                           f"删掉根级这份后本提示消失")
             continue
         eol = _dominant_eol(raw)
         text = _normalize(raw)
