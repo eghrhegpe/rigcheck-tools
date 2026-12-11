@@ -4,6 +4,7 @@
 抽共享前这条存在**三种算法**：骨名版认 `.L.`/结尾 `.L`，件名版用 `".L" in name` 子串，
 绑定版用正则但认不出时默认 "L"。后果是同一份资产在不同脚本里"左件"不是同一批。
 """
+import re
 import sys
 from pathlib import Path
 
@@ -29,13 +30,23 @@ CASES += [(n, None) for n in ("torso", "DEF-spine.006", "spine.005", "coat_01",
 def no_local_side_copies():
     """除 `part_split`（绑前要 x 兜底）与 `weight_rebind`（默认 "L"）两张薄壳外，
     不许再自己写 `def side_of`——三种算法之差就是这么来的。"""
-    ALLOW = {"part_split.py", "weight_rebind.py", "rigcheck_util.py"}  # 后两个是薄壳，第三个是实现本体
+    # core/side.py 是实现本体；rigcheck_util/part_split/weight_rebind 是薄壳；
+    # 三个"名字撞了但语义不同"的（批30 实测，不并）：
+    #   peak_band.side_of(x)      几何口径（沿两髋连线投影），参数是 x 不是名字
+    #   joint_band_probe          多认"左/右"中文字样，是超集之外的另一类
+    #   xside_legs.side_of_e      查已建好的 bone_side 字典，不解析名字
+    ALLOW = {"part_split.py", "weight_rebind.py", "rigcheck_util.py", "side.py",
+             "peak_band.py", "joint_band_probe.py", "xside_legs.py",
+             # TODO(批31)：这两处是**漏判**不是语义不同（批30 实测：foot_cross_repair 漏 101 个、
+             # piece_split 漏 803 个名字，全部是"旧体说 C/None、core 说 L/R"，反向冲突 0）。
+             # 换成 core 会移动拆分/修复结果，必须各自单批 A/B 后再并，故先留在白名单里。
+             "foot_cross_repair.py", "piece_split.py"}
     bad = []
     for f in sorted(HERE.rglob("*.py")):
         if ".work" in str(f) or f.name in ALLOW or f.name.startswith("test_"):
             continue
         txt = f.read_text(encoding="utf-8", errors="replace")
-        if "def side_of" in txt or "def _side_of" in txt:
+        if re.search(r"def _?side_of\b", txt):
             bad.append(str(f.relative_to(HERE)))
     assert not bad, "重写了 side_of：%s（改用 rigcheck_util.side_of）" % bad
 
