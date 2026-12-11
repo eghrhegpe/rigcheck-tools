@@ -152,18 +152,21 @@ def _soft_verts(arm):
         eo = ob.evaluated_get(dg)
         me = eo.to_mesh()
         v = np.array([(ob.matrix_world @ x.co)[:] for x in me.vertices], dtype=np.float64)
+        # 2026-12-12 改判据：原来「第一个权重>0.4 的组」来分族，连续权重场上线后发件权重被摊到
+        # hairF/B_01..03 + Head（单组常常都 ≤0.4），整片顶点被剔出 hair 集合 → 发静止垂落从
+        # 32.6 变成 27.1mm（量的是缩水后的子集，不是模型变了）。改成「按族求和，取最大且 ≥0.2」。
         tag = np.zeros(len(v), dtype=object)
         for x in me.vertices:
+            acc = {g: 0.0 for g in SOFT_GROUPS}
             for ge in x.groups:
-                if ge.weight <= 0.4:
-                    continue
                 n = ig.get(ge.group, "").lower()
                 for g in SOFT_GROUPS:
                     if g in n:
-                        tag[x.index] = g
+                        acc[g] += ge.weight
                         break
-                if tag[x.index] is not None:
-                    break
+            best = max(acc, key=lambda k: acc[k])
+            if acc[best] >= 0.2:
+                tag[x.index] = best
         for g in SOFT_GROUPS:
             m = np.array([t == g for t in tag], bool)
             if m.any():
