@@ -31,6 +31,24 @@ CANON = os.path.join(HERE, "pose_canonical.py")
 DEFAULT_GOLDEN = os.path.join(HERE, "fixtures", "pose", "golden_lian.json")
 
 
+def _declared_facing(blend, asset_arg=""):
+    """件自报的朝向（asset.json 的 facing）。返回 (值, 来源标签)；没有则 ("", "")。"""
+    cand = [asset_arg] if asset_arg else []
+    cand.append(os.path.join(os.path.dirname(os.path.abspath(blend)), "asset.json"))
+    for c in cand:
+        if c and os.path.exists(c):
+            try:
+                d = json.load(open(c, encoding="utf-8"))
+            except Exception:
+                continue
+            v = d.get("facing") or (d.get("asset") or {}).get("facing")
+            if isinstance(v, dict):
+                v = v.get("declared")
+            if v:
+                return str(v), os.path.basename(c)
+    return "", ""
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("blend")
@@ -38,6 +56,7 @@ def main(argv):
     ap.add_argument("--only", default="")
     ap.add_argument("--json", default="")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--asset", default="", help="声明文件（默认取 blend 同目录 asset.json）")
     a = ap.parse_args(argv)
 
     if not os.path.exists(a.blend):
@@ -84,9 +103,17 @@ def main(argv):
         print("POSTBUILD FAIL  poses=%d fail=%d  %s  facing=%s  失败点: %s"
               % (len(doc["poses"]), len(bad), detail, doc["facing"], why))
         return 1
+    # 朝向口径（2026-12-11）：仓基准 +Y，本线件 +X。件若已在 asset.json 里显式声明 facing
+    # 且与实测一致，就降级为 INFO —— 否则这条 WARN 会永久挂着，久了没人看（噪声化）。
+    declared, src = _declared_facing(a.blend, a.asset)
+    if doc.get("facing_spec_ok"):
+        tail = ""
+    elif declared and declared.upper() == str(doc.get("facing", "")).upper():
+        tail = "  [INFO 朝向 %s 已在 %s 声明（仓基准 +Y 差 90°，ADR 待定）]" % (doc["facing"], src)
+    else:
+        tail = "  [WARN 朝向不合仓基准 +Y]"
     print("POSTBUILD PASS  poses=%d  %s  facing=%s%s"
-          % (len(doc["poses"]), detail, doc["facing"],
-             "" if doc.get("facing_spec_ok") else "  [WARN 朝向不合仓基准 +Y]"))
+          % (len(doc["poses"]), detail, doc["facing"], tail))
     return 0
 
 

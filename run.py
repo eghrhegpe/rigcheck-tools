@@ -797,6 +797,18 @@ def cmd_springinject(a) -> int:
     return si.main([a.src, a.dst, "--preset", a.preset])
 
 
+def cmd_coverage_lian(a) -> int:
+    """交付声明→判据→状态 的覆盖表（实测/构建记录/无判据 三分，GAP 显式列出）。"""
+    args = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_lian.py")]
+    if a.blend:
+        args.append(a.blend)
+    if a.no_pose:
+        args.append("--no-pose")
+    if a.strict:
+        args.append("--strict")
+    return subprocess.run(args).returncode
+
+
 def cmd_rebuild_lian(a) -> int:
     """莲（LIN）：建裙骨 → 注弹簧 → 一步闸 → 可选原子安装。
 
@@ -4738,8 +4750,10 @@ def skill_xref_report(root: Path | None = None) -> dict:
     md = [sk / "SKILL.md"] + sorted((sk / "references").glob("*.md"))
     text = "\n".join(p.read_text(encoding="utf-8") for p in md if p.exists())
 
-    run_src = (HERE / "run.py").read_text(encoding="utf-8")
-    subs = set(re.findall(r'sub\.add_parser\("([a-z][a-z0-9_-]*)"', run_src)) | {"raw"}
+    # 子命令表走 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
+    # 与 toollint 那份写法不同（这份漏 add_parser 前不是 sub. 的写法），同一件事两种读法。
+    import subcommands
+    subs = set(subcommands.names(HERE / "run.py"))
     used = set(re.findall(r"run\.py\s+([a-z][a-z0-9_-]*)", text))
     cmd_missing = sorted(s for s in used if s not in subs)
 
@@ -5579,6 +5593,13 @@ def main(argv=None) -> int:
     si.add_argument("--preset", default="mid", choices=["soft", "mid", "stiff"],
                     help="刚度预设（默认 mid）")
     si.set_defaults(func=cmd_springinject)
+
+    cv = sub.add_parser("coverage-lian", help="覆盖表：哪些交付声明真的有判据（GAP 显式列出）",
+                        parents=[common])
+    cv.add_argument("--blend", default="", help="默认 ship_faithful/LIN_rigged_spring.blend")
+    cv.add_argument("--no-pose", action="store_true", help="跳过 9 姿势方向不变量")
+    cv.add_argument("--strict", action="store_true", help="GAP 也算失败（rc=3）")
+    cv.set_defaults(func=cmd_coverage_lian)
 
     rl = sub.add_parser("rebuild-lian",
                         help="莲：建裙骨→注弹簧→一步闸→原子安装（30s；漏 env 就是炸毛，别手拼）",
