@@ -4,6 +4,7 @@
 抽共享前这条存在**三种算法**：骨名版认 `.L.`/结尾 `.L`，件名版用 `".L" in name` 子串，
 绑定版用正则但认不出时默认 "L"。后果是同一份资产在不同脚本里"左件"不是同一批。
 """
+import os
 import re
 import sys
 from pathlib import Path
@@ -41,13 +42,21 @@ def no_local_side_copies():
              # piece_split 漏 803 个名字，全部是"旧体说 C/None、core 说 L/R"，反向冲突 0）。
              # 换成 core 会移动拆分/修复结果，必须各自单批 A/B 后再并，故先留在白名单里。
              "foot_cross_repair.py", "piece_split.py"}
+    # HERE.rglob 在 846M 的 reports/ 上要 21s（只为了找 .py）；os.walk + 剪枝 6.5s。
+    # 剪掉的这几处不会有 `def side_of`：reports/ 是读数产物，archive/ 是已归档，
+    # .work/ 与 rigcheck-assets/ 是料不是工具。
+    PRUNE = {"reports", ".work", "archive", "upstream", "__pycache__", ".git",
+             "node_modules", "shots", "rigcheck-assets", "rigcheck-dist"}
+    pat = re.compile(r"def _?side_of\b")
     bad = []
-    for f in sorted(HERE.rglob("*.py")):
-        if ".work" in str(f) or f.name in ALLOW or f.name.startswith("test_"):
-            continue
-        txt = f.read_text(encoding="utf-8", errors="replace")
-        if re.search(r"def _?side_of\b", txt):
-            bad.append(str(f.relative_to(HERE)))
+    for root, dirs, files in os.walk(HERE):
+        dirs[:] = sorted(d for d in dirs if d not in PRUNE)
+        for fn in sorted(files):
+            if not fn.endswith(".py") or fn in ALLOW or fn.startswith("test_"):
+                continue
+            f = Path(root) / fn
+            if pat.search(f.read_text(encoding="utf-8", errors="replace")):
+                bad.append(str(f.relative_to(HERE)))
     assert not bad, "重写了 side_of：%s（改用 rigcheck_util.side_of）" % bad
 
 
