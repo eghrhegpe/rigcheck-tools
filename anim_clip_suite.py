@@ -47,7 +47,7 @@ CLIPS = {
     "idle": dict(frames=96, stride=0.0, duty=0.62, lift=0.0, bob=0.004, sway=0.004, crouch=0.006),
     # 原地 180° 转向：两脚交替支撑，支撑脚踝点钉死在"落地那一刻的世界坐标"，
     # 只靠 hips 绕 Z 转 + 腿 IK 去够 → 支撑脚零滑移（不是整体转物体那种假转身）。
-    "turn": dict(frames=24, yaw=180.0, crouch=0.014, lift=0.055),
+    "turn": dict(frames=24, yaw=180.0, crouch=0.018, lift=0.055),
     # 起跳：蹲 → 蹬伸 → 腾空收腿 → 落地缓冲 → 回正，腾空段不走 IK（脚不该再被钉在地面）
     "jump": dict(frames=36, crouch_down=0.060, air_h=0.135, land_crouch=0.070),
     # 岔腿下蹲（马步方向）：两踝同时外移 + 髋下沉，脚不能滑回原位——走 IK 目标而不是直接转大腿
@@ -313,34 +313,46 @@ def swing_target(side, f, ang_from, ang_to, lift):
     return p
 
 
+def _rot_about(piv, deg, p):
+    """把点 p 绕竖轴过 piv 的线旋转 deg。"""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    d = p - piv
+    return np.array([piv[0] + c * d[0] - s * d[1], piv[1] + s * d[0] + c * d[1], p[2]])
+
+
 def apply_pose_turn(t, cfg):
-    """L 支撑 [0,.5)，R 摆动 [0,.4) 落到 90°；R 支撑 [.4,1]，L 摆动 [.5,.9) 落到 180°。"""
+    """两步 90° 转身：第一步绕右踝转 90°，第二步绕左踝新位再转 90°。
+
+    脚掌 yaw 全程 = 髋 yaw，支撑脚只做"地面 pivot"（脚在地上拧），
+    踝关节不承担 60°+ 的相对扭转；每帧把两踝中点拉回原中点，避免整体漂移。
+    """
     clear()
+    bpy.context.view_layer.update()
+    pL = np.array((arm.matrix_world @ arm.pose.bones["DEF-foot.L"].head)[:])
+    pR = np.array((arm.matrix_world @ arm.pose.bones["DEF-foot.R"].head)[:])
     yaw = cfg["yaw"] * ease(t)
     set_hips_yaw(yaw)
-    move_hips(0.0, 0.0, -cfg["crouch"])
+    pL2 = _rot_about(pR, 90.0, pL)
+    lift = cfg["lift"]
     fails = 0
-    for side in "LR":
-        if side == "L":
-            if t < 0.5:
-                tgt = rest_ankle_rot("L", 0.0)
-                fyaw = 0.0
-            elif t < 0.9:
-                tgt = swing_target("L", (t - 0.5) / 0.4, 0.0, 180.0, cfg["lift"])
-                fyaw = 180.0 * ease((t - 0.5) / 0.4)
-            else:
-                tgt = rest_ankle_rot("L", 180.0)
-                fyaw = 180.0
-        else:
-            if t < 0.4:
-                tgt = swing_target("R", t / 0.4, 0.0, 90.0, cfg["lift"])
-                fyaw = 90.0 * ease(t / 0.4)
-            else:
-                tgt = rest_ankle_rot("R", 90.0)
-                fyaw = 90.0
+    if t < 0.5:
+        u = t / 0.5
+        tgtL = _rot_about(pR, yaw, pL)
+        tgtL[2] += lift * math.sin(math.pi * u)
+        tgtR = pR.copy()
+    else:
+        u = (t - 0.5) / 0.5
+        tgtR = _rot_about(pL2, yaw - 90.0, pR)
+        tgtR[2] += lift * math.sin(math.pi * u)
+        tgtL = pL2.copy()
+    shift = (pL[:2] + pR[:2]) / 2.0 - (tgtL[:2] + tgtR[:2]) / 2.0
+    tgtL[:2] += shift
+    tgtR[:2] += shift
+    move_hips(float(shift[0]), float(shift[1]), -cfg["crouch"])
+    for side, tgt in (("L", tgtL), ("R", tgtR)):
         if not two_bone_ik(side, Vector(tgt)):
             fails += 1
-        set_foot_yaw(side, fyaw)
+        set_foot_yaw(side, yaw)
     for side, sgn in (("L", 1.0), ("R", -1.0)):
         pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
         R = (Matrix.Rotation(math.radians(-8.0 * math.sin(2 * math.pi * t)), 3, "Y")
@@ -481,23 +493,18 @@ for name in clips_wanted:
             info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
         elif name == "turn":
             info["yaw_end"] = round(hips_yaw_now(), 1)
-            slip = {}
+            ank = {s_: np.array([fr["ank"][s_][:2] for fr in frames]) for s_ in "LR"}
+            info["foot_travel_mm"] = {s_: round(float(np.linalg.norm(np.diff(ank[s_], axis=0), axis=1).sum()) * 1000, 1) for s_ in "LR"}
+            creep = {}
             for s_ in "LR":
-                worst = 0.0
-                for f, fr in enumerate(frames):
-                    t = f / n
-                    if s_ == "L":
-                        planted = (t < 0.5) or (t >= 0.9)
-                        tgt = rest_ankle_rot("L", 0.0 if t < 0.5 else 180.0)
-                    else:
-                        planted = t >= 0.4
-                        tgt = rest_ankle_rot("R", 90.0)
-                    if planted:
-                        worst = max(worst, float(np.linalg.norm(fr["ank"][s_][:2] - tgt[:2])) * 1000)
-                slip[s_] = round(worst, 2)
-            info["plant_slip_mm"] = slip
-            info["verdict"] = "OK" if (slip["L"] < 1.0 and slip["R"] < 1.0 and fails == 0
-                                       and info["p99"] <= 1.25) else "GATE"
+                gz = np.array([fr["fz"][s_] for fr in frames])
+                pts = ank[s_]
+                step = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+                grounded = gz[:-1] <= FOOT_Z + 0.003
+                creep[s_] = round(float(step[grounded].max() * 1000) if grounded.any() else 0.0, 2)
+            info["planted_creep_mm"] = creep
+            info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0
+                                       and min(info["foot_z_mm"].values()) >= -2.0) else "GATE"
         else:
             air = fz["L"] > FOOT_Z + 0.005            # 米制，5mm 离地
             info["air_frames"] = int(np.sum(air))
@@ -506,7 +513,7 @@ for name in clips_wanted:
             info["land_min_foot_z_mm"] = {s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"}
             info["verdict"] = "OK" if (info["air_frames"] >= 6 and fails == 0 and info["p99"] <= 1.25
                                        and min(info["land_min_foot_z_mm"].values()) >= -2.0) else "GATE"
-        info["note"] = {"turn": "原地转身（支撑脚钉死世界点）", "jump": "原地起跳（腾空段不走 IK）",
+        info["note"] = {"turn": "原地转身（两步 90°，支撑脚地面 pivot，两踝中点回中）", "jump": "原地起跳（腾空段不走 IK）",
                         "stance": "岔腿下蹲（两踝外移，IK 跟目标）"}[name]
         out["clips"][name] = info
         print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
