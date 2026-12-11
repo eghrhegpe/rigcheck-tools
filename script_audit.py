@@ -14,6 +14,7 @@
 """
 import argparse
 import ast
+import hashlib
 import io
 import json
 import os
@@ -127,6 +128,20 @@ def analyse(path):
     info["main"] = any(isinstance(n, ast.FunctionDef) and n.name == "main" for n in tree.body)
     info["verdict_words"] = sorted(set(re.findall(r"\b(VERDICT|PASS|FAIL|SKIP|OK|RESULT|JSON|GATE|RISK)\b", src)))
     info["writes"] = bool(re.search(r"open\([^)]*[\"']w|write_text|save_as_mainfile|export_scene", src))
+    # BVH 建树点：FromPolygons 是「炸三角+建树」的统一动作，各处自己写一份闭包
+    # （`def tr(...)`）就会分叉。这里只清点"还有多少处、多少种体"，不判红。
+    sites = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and "FromPolygons" in ast.unparse(n.func):
+            owner = None
+            for m in ast.walk(tree):
+                if isinstance(m, ast.FunctionDef) and m.lineno <= n.lineno <= m.end_lineno:
+                    if owner is None or m.lineno > owner.lineno:
+                        owner = m
+            sites.append((owner.name if owner else "<module>",
+                          hashlib.md5(re.sub(r"\s+", "", ast.unparse(owner)).encode()).hexdigest()[:8]
+                          if owner else "-"))
+    info["bvh_sites"] = sites
     funcs = []
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and len(n.body) >= 4:
@@ -332,6 +347,10 @@ def main():
         len(ledger), len(on_disk), rep["unregistered"], rep["ledger_missing_files"]))
     print("IMPORT_GUARD 用了 core API 但没 import 的：%d %s" % (
         len(import_guard), import_guard[:6]))
+    sites = [x for i in files for x in i.get("bvh_sites", [])]
+    tr_like = [x for x in sites if x[0] in ("tr", "_tr", "bvh", "_bvh")]
+    print("BVH_BUILD 建树点 %d 处 / %d 种函数体；其中叫 tr 的 %d 处（%d 个不同体）" % (
+        len(sites), len({h for _, h in sites}), len(tr_like), len({h for _, h in tr_like})))
     print("DEAD_CODE return/raise 之后还有语句的函数：%d %s" % (
         len(dead_code), [(d["file"], d["func"]) for d in dead_code[:6]]))
     print("CATEGORY %s（行数 %s）" % (rep["by_category"], rep["loc_by_category"]))

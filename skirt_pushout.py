@@ -6,6 +6,10 @@
 
 用法：blender -b -P _rigcheck/skirt_pushout.py -- <glb> <sel.txt> <outdir> [PUSH=0.004] [ITER=2] [TAG=name] [DEG=60]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, os
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -84,14 +88,7 @@ def pairs(deg):
     mw2 = ev.matrix_world
     vs = [mw2 @ v.co.copy() for v in m.vertices]
 
-    def tr(idx, base=None):
-        V, T = [], []
-        for it in idx:
-            b = len(V)
-            V.extend([tuple(vs[i]) for i in it])
-            for k in range(1, len(it) - 1):
-                T.append((b, b + k, b + k + 1))
-        return BVHTree.FromPolygons(V, T, all_triangles=True)
+    tr = lambda idx, base=None: bvh_tris(vs, idx)   # base 旧签名未用，保留形参
 
     n = len(tr(fs_idx).overlap(tr([tuple(p.vertices) for p in me.polygons
                                    if all(wt[i] > 0.35 for i in p.vertices)])))

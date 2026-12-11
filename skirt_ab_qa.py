@@ -5,6 +5,10 @@
 
 用法：blender -b -P _rigcheck/skirt_ab_qa.py -- <glb> <sel.txt> <out.png> [TAG=name] [DEG=60]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, os
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -88,15 +92,7 @@ def evaluate(deg):
     mw2 = ev.matrix_world
     vs = [mw2 @ v.co.copy() for v in m.vertices]
 
-    def tr(idx):
-        V, T, M = [], [], []
-        for it in idx:
-            b = len(V)
-            V.extend([tuple(vs[i]) for i in it])
-            for k in range(1, len(it) - 1):
-                T.append((b, b + k, b + k + 1))
-                M.append(it)
-        return BVHTree.FromPolygons(V, T, all_triangles=True), M
+    tr = lambda idx: bvh_tris(vs, idx, with_faces=True)   # 唯一实现，顺带返面来源
 
     br, MS = tr(fs_idx)
     bl, _ = tr(ft_idx)

@@ -23,6 +23,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 spec_path, out_path = argv[0], argv[1]
@@ -135,12 +137,7 @@ def expected_dir(bone_name):
 
 
 def eval_positions():
-    deps = bpy.context.evaluated_depsgraph_get()
-    ev = mesh_ob.evaluated_get(deps)
-    m = ev.to_mesh()
-    P = np.array([(ev.matrix_world @ v.co)[:] for v in m.vertices], dtype=np.float64)
-    ev.to_mesh_clear()
-    return P
+    return vert_array(mesh_ob)   # 唯一实现：core.eval.vert_array（evaluated 世界坐标 float64）
 
 
 def kd(P, idx):

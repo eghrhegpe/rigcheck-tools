@@ -18,6 +18,8 @@
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Matrix, Vector, Quaternion
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 
 A = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 outdir = A[0] if A else "/tmp/pose"
@@ -26,8 +28,7 @@ os.makedirs(outdir, exist_ok=True)
 rig = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
 mesh = [x for x in bpy.data.objects if x.type == "MESH"][0]
 me = mesh.data
-Mw = mesh.matrix_world
-P0 = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
+P0 = rest_world_array(mesh)   # 唯一实现：core.eval.rest_world_array
 n = len(P0)
 
 spans = P0.max(0) - P0.min(0)
@@ -74,12 +75,7 @@ def clear_pose():
 
 
 def eval_verts():
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = mesh.evaluated_get(dg)
-    tmp = ev.to_mesh()
-    out = np.array([[*(Mw @ v.co)][:3] for v in tmp.vertices], dtype=np.float64)
-    ev.to_mesh_clear()
-    return out
+    return vert_array(mesh)   # 唯一实现：core.eval.vert_array
 
 
 def render(tag):

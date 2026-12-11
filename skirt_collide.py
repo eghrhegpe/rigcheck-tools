@@ -6,6 +6,10 @@
   rest 与 pose 各测一次，delta = pose - rest 才是"抬腿新增的穿模"，
   静息本身就相交的资产不能用绝对 pairs 跨版本比较。
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import collide   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,json,os
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
@@ -98,19 +102,7 @@ def domleg(poly_index):
 
 # ---- 测量：同一套面索引，只换顶点坐标 ----
 def build():
-    dg=bpy.context.evaluated_depsgraph_get()
-    ev=body.evaluated_get(dg); m=ev.to_mesh(); mw=ev.matrix_world
-    vs=[mw@v.co.copy() for v in m.vertices]
-    def tr(polys):
-        verts=[];idx=[]
-        for idxt in polys:
-            base=len(verts)
-            verts.extend([tuple(vs[i]) for i in idxt])
-            for k in range(1,len(idxt)-1):
-                idx.append((base,base+k,base+k+1))
-        return BVHTree.FromPolygons(verts,idx,all_triangles=True)
-    out=set(tr(fs_idx).overlap(tr(ft_idx)))
-    ev.to_mesh_clear()
+    out = set(collide(body, fs_idx, ft_idx))   # 唯一实现：core.skirt.collide（取 evaluated 世界坐标 → 两组面集求交）
     return out
 
 if arm.animation_data: arm.animation_data_clear()

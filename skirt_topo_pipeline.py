@@ -5,6 +5,10 @@
 
 用法：blender -b -P _rigcheck/skirt_topo_pipeline.py -- <glb> <chains> <levels> <nbones> <parent> <zlo> <zhi> <rmin> [extend_z]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import collide   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,os,bmesh,json
 from mathutils import Matrix, kdtree
 from mathutils.bvhtree import BVHTree
@@ -104,17 +108,7 @@ for p in me.polygons:
 print("FACES skirt=%d leg=%d"%(len(fs_idx),len(ft_idx)))
 
 def tri_pairs():
-    dg=bpy.context.evaluated_depsgraph_get(); ev=body.evaluated_get(dg)
-    m=ev.to_mesh(); mw2=ev.matrix_world
-    vs=[mw2@v.co.copy() for v in m.vertices]
-    def tr(idx):
-        verts=[];tris=[]
-        for idxt in idx:
-            base=len(verts); verts.extend([tuple(vs[i]) for i in idxt])
-            for k in range(1,len(idxt)-1): tris.append((base,base+k,base+k+1))
-        return BVHTree.FromPolygons(verts,tris,all_triangles=True)
-    out=len(tr(fs_idx).overlap(tr(ft_idx)))
-    ev.to_mesh_clear(); return out
+    return len(collide(body, fs_idx, ft_idx))   # 唯一实现：core.skirt.collide
 
 def clear_pose():
     if arm.animation_data: arm.animation_data_clear()

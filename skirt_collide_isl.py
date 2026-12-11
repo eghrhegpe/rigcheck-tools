@@ -9,6 +9,10 @@
 
 用法：blender -b -P _rigcheck/skirt_collide_isl.py -- <glb> <sel.txt> [DEG=60] [TAG=name]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, bmesh
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
@@ -109,14 +113,7 @@ def measure(deg):
     mw2 = ev.matrix_world
     vs = [mw2 @ v.co.copy() for v in m.vertices]
 
-    def tr(idx):
-        V, T = [], []
-        for it in idx:
-            b = len(V)
-            V.extend([tuple(vs[i]) for i in it])
-            for k in range(1, len(it) - 1):
-                T.append((b, b + k, b + k + 1))
-        return BVHTree.FromPolygons(V, T, all_triangles=True)
+    tr = lambda idx: bvh_tris(vs, idx)   # 唯一实现：core.skirt.bvh_tris
     lv = tr(ft_idx)
     br = tr(fs_idx)
     pairsN = len(br.overlap(lv))

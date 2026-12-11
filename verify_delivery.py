@@ -4,6 +4,10 @@
 
 用法：blender -b -P _rigcheck/verify_delivery.py -- <glb> <sel.txt> <outdir> [TAG=name]
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import collide   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy, sys, os, math
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
@@ -58,24 +62,7 @@ def setpose(deg):
 
 def pairs(deg):
     setpose(deg)
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = body.evaluated_get(dg)
-    m = ev.to_mesh()
-    mw2 = ev.matrix_world
-    vs = [mw2 @ v.co.copy() for v in m.vertices]
-
-    def tr(idx):
-        V, T = [], []
-        for it in idx:
-            b = len(V)
-            V.extend([tuple(vs[i]) for i in it])
-            for k in range(1, len(it) - 1):
-                T.append((b, b + k, b + k + 1))
-        return BVHTree.FromPolygons(V, T, all_triangles=True)
-
-    n = len(tr(fs).overlap(tr(ft)))
-    ev.to_mesh_clear()
-    return n
+    return len(collide(body, fs, ft))   # 唯一实现：core.skirt.collide
 
 
 r = pairs(0)

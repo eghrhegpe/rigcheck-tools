@@ -17,6 +17,8 @@
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Matrix, Vector, kdtree
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 
 A = sys.argv[sys.argv.index("--") + 1:]
 outdir = A[0] if A and not A[0].startswith("--") else "/tmp/joint"
@@ -26,9 +28,8 @@ rig = [x for x in bpy.data.objects if x.type == "ARMATURE"][0]
 obs = [x for x in bpy.data.objects if x.type == "MESH"]
 mesh = max(obs, key=lambda o: len(o.data.vertices))
 me = mesh.data
-Mw = mesh.matrix_world
 
-P0 = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
+P0 = rest_world_array(mesh)   # 唯一实现：core.eval.rest_world_array
 n = len(P0)
 spans = P0.max(0) - P0.min(0)
 up = int(np.argmax(spans))
@@ -95,12 +96,7 @@ if not tot:
     print("JP ERROR no_seam_pairs"); sys.exit(3)
 
 def evaluate():
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = mesh.evaluated_get(dg)
-    tmp = ev.to_mesh()
-    Q = np.array([[*(Mw @ x.co)][:3] for x in tmp.vertices], dtype=np.float64)
-    ev.to_mesh_clear()
-    return Q
+    return vert_array(mesh)   # 唯一实现：core.eval.vert_array
 
 
 def set_rot(name, axis_idx, deg):

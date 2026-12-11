@@ -7,6 +7,10 @@
 
 用法：blender -b -P _rigcheck/skirt_thighbind.py -- <glb> <zcap> <topn> <outdir>
 """
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy,sys,math,os,bmesh
 from collections import Counter
 from mathutils import Matrix,Vector
@@ -84,13 +88,7 @@ def pairs(deg):
     bpy.context.view_layer.update()
     dg=bpy.context.evaluated_depsgraph_get(); ev=body.evaluated_get(dg); m=ev.to_mesh(); mw2=ev.matrix_world
     vs=[mw2@v.co.copy() for v in m.vertices]
-    def tr(idx):
-        V=[];T=[]
-        for idxt in idx:
-            b=len(V)
-            V.extend([tuple(vs[i]) for i in idxt])
-            for k in range(1,len(idxt)-1): T.append((b,b+k,b+k+1))
-        return BVHTree.FromPolygons(V,T,all_triangles=True)
+    tr=lambda idx: bvh_tris(vs,idx)   # 唯一实现：core.skirt.bvh_tris
     n=len(tr(fs_idx).overlap(tr(ft_idx))); ev.to_mesh_clear(); return n
 
 r0=pairs(0)
