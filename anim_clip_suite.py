@@ -99,7 +99,8 @@ def move_hips(dx, dy, dz):
 
 
 def two_bone_ik(side, ankle_target):
-    """膝朝后（−X）；解不出来就返回 False，不硬拽。"""
+    """膝朝前（+X，这件资产面朝 +X）；解不出来就返回 False，不硬拽。
+    pole 写反过一次：写 −X 出来是反关节（膝盖后折），角度读数完全正常、只有看图能抓。"""
     pb_t = arm.pose.bones[THIGH[side]]
     hip = np.array((arm.matrix_world @ pb_t.head)[:])
     A = np.array(ankle_target[:])
@@ -108,7 +109,9 @@ def two_bone_ik(side, ankle_target):
     if d > 0.995 * (l1 + l2):
         return False
     u = (A - hip) / d
-    pole = np.array([-1.0, 0.0, 0.0])          # 膝盖朝后
+    # CLIP_POLE=back 只用于对照实验（复现反关节那版的读数），正常永远朝前
+    _px = -1.0 if os.environ.get("CLIP_POLE") == "back" else 1.0
+    pole = np.array([_px, 0.0, 0.0])           # 膝盖朝前（+X）
     v = pole - np.dot(pole, u) * u
     nv = np.linalg.norm(v)
     if nv < 1e-6:
@@ -122,6 +125,11 @@ def two_bone_ik(side, ankle_target):
     aim(arm, THIGH[side], knee - hip)
     aim(arm, SHIN[side], A - np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:]))
     set_orientation(arm, FOOT[side], FOOT_REST_Q[side])
+    # 反关节自检：膝必须落在髋-踝连线的前侧，否则算失败（读数不会报警，几何会）
+    kn = np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:])
+    if (kn - 0.5 * (hip + A))[0] <= 0.0:
+        print(f"IK knee_behind {side}: fwd={((kn - 0.5*(hip+A))[0])*1000:+.1f}mm")
+        return False
     return True
 
 
@@ -160,10 +168,35 @@ def measure():
         c = np.array((arm.matrix_world @ arm.pose.bones[SHIN[s]].tail)[:])
         u, v = (b - a), (c - b)
         knee[s] = math.degrees(math.acos(max(-1, min(1, u.dot(v) / (np.linalg.norm(u) * np.linalg.norm(v) + 1e-12)))))
+    worst = []
+
+    def _dom(vv):
+        gs = me.vertices[vv].groups
+        if not gs:
+            return "?"
+        g = max(gs, key=lambda x: x.weight)
+        return gi.get(g.group, "?")
+    if os.environ.get("CLIP_DUMP_WORST"):
+        ei = int(np.argmax(ratio))
+        for vv in (int(E[ei, 0]), int(E[ei, 1])):
+            w = sorted(((gi.get(g.group, "?"), round(g.weight, 3)) for g in me.vertices[vv].groups),
+                       key=lambda x: -x[1])
+            print("DUMP r=%.2f v%d L0=%.2fmm w=%s" % (ratio[ei], vv, L0k[ei] * 1000, w[:4]))
+    for ei in np.argsort(-ratio)[:5]:
+        a, b = int(E[ei, 0]), int(E[ei, 1])
+        worst.append(dict(ratio=round(float(ratio[ei]), 2),
+                          z=round(float(0.5 * (P[a][2] + P[b][2])), 3),
+                          v=[_dom(a), _dom(b)]))
+    kf = {}
+    for s_ in "LR":
+        hh = np.array((arm.matrix_world @ arm.pose.bones[THIGH[s_]].head)[:])
+        kk = np.array((arm.matrix_world @ arm.pose.bones[SHIN[s_]].head)[:])
+        aa = np.array((arm.matrix_world @ arm.pose.bones[FOOT[s_]].head)[:])
+        kf[s_] = float((kk - 0.5 * (hh + aa))[0])
     hips = np.array((arm.matrix_world @ arm.pose.bones["DEF-hips"].head)[:])
     head = np.array((arm.matrix_world @ arm.pose.bones["Head"].head)[:])
     return dict(head=head, p99=float(np.percentile(ratio, 99)), smax=float(ratio.max()),
-                fz=fz, ank=ank, knee=knee, hips=hips)
+                fz=fz, ank=ank, knee=knee, hips=hips, knee_fwd=kf, worst=worst)
 
 
 if render_dir:
@@ -290,6 +323,7 @@ for name in clips_wanted:
     head = np.array([fr["head"] for fr in frames])
     head_disp = float(np.linalg.norm(head - head[0], axis=1).max())
     jerk = float(np.abs(np.diff(knee["L"])).max())
+    kfw = min(fr["knee_fwd"][s_] for fr in frames for s_ in "LR") if stride > 1e-6 else 0.0
 
     verdict, why = "OK", []
     if max(rom.values()) < 5.0 and bob < 0.005 and head_disp < 0.005:
@@ -297,34 +331,39 @@ for name in clips_wanted:
     if stride > 1e-6 and rom["L"] > 5 and rom["R"] > 5 and corr > -0.5:
         verdict = "WRONG_PHASE" if verdict == "OK" else verdict
         why.append(f"phase_corr={corr:+.2f}")
+    if stride > 1e-6 and kfw <= 0.0:
+        verdict = "KNEE_BEHIND"  # 几何硬错，最高优先
+        why.append(f"knee_fwd={kfw*1000:+.1f}mm(反关节)")
     if max(stance_knee.values()) > 35.0:
         why.append(f"stance_knee={max(stance_knee.values()):.0f}°(软膝步态)")
         if verdict == "OK":
             verdict = "WARN"
     if any((not math.isnan(v)) and v > 3.0 for v in slip.values()):
-        verdict = "FOOT_SLIP" if verdict == "OK" else verdict
+        verdict = "FOOT_SLIP" if verdict in ("OK", "WARN") else verdict
         why.append("slip=" + ",".join(f"{s}:{v:.1f}mm" for s, v in slip.items()))
     if all(np.nanmin(fz[s]) > 0.008 for s in "LR") and stride > 0:
         verdict = "FLOAT" if verdict == "OK" else verdict
         why.append("no_contact")
-    if jerk > 12.0:
-        verdict = "JERK" if verdict == "OK" else verdict
+    if jerk > 12.0 and verdict in ("OK", "WARN"):
+        verdict = "JERK"
         why.append(f"jerk={jerk:.1f}deg")
     if p99.max() > 1.2:
-        verdict = "GATE" if verdict == "OK" else verdict
+        verdict = "GATE"
         why.append(f"p99={p99.max():.2f}")
 
-    out["clips"][name] = dict(crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
+    wf = max(frames, key=lambda x: x["p99"])["worst"]
+    out["clips"][name] = dict(worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
                               ik_fail=ik_fail, rom_deg=rom, phase_corr=round(corr, 3),
                               knee_corr=round(corr_knee, 3), stance_knee_deg=stance_knee,
                               foot_minz_mm={s: [round(float(fz[s].min() * 1000), 1)] for s in "LR"},
                               foot_maxz_mm={s: [round(float(fz[s].max() * 1000), 1)] for s in "LR"},
                               slip_mm={s: (None if math.isnan(v) else round(v, 1)) for s, v in slip.items()},
                               bob_mm=round(bob * 1000, 1), head_disp_mm=round(head_disp * 1000, 1), jerk_deg=round(jerk, 1),
-                              gate_p99=round(float(p99.max()), 3), verdict=verdict, why=why)
+                              gate_p99=round(float(p99.max()), 3), knee_fwd_min_mm=round(kfw * 1000, 1),
+                              verdict=verdict, why=why)
     print(f"CLIP {name:5s} {verdict:12s} rom={rom['L']:.0f}/{rom['R']:.0f}° corr={corr:+.2f} "
           f"bob={bob*1000:.1f}mm jerk={jerk:.1f}° slipL={slip['L']} slipR={slip['R']} "
-          f"fzMin={fz['L'].min()*1000:.0f}/{fz['R'].min()*1000:.0f}mm p99={p99.max():.2f} ikfail={ik_fail} "
+          f"fzMin={fz['L'].min()*1000:.0f}/{fz['R'].min()*1000:.0f}mm p99={p99.max():.2f} kfwd={kfw*1000:+.0f}mm ikfail={ik_fail} "
           + (" ".join(why)))
 
     if render_dir:
