@@ -129,3 +129,128 @@ def render(root: Path | None = None) -> int:
     if st["dropped"]:
         print("\n名单里但盘上没有（该退役就删条目）：" + "、".join(st["dropped"][:5]))
     return 1 if st["new_unregistered"] else 0
+
+
+# ---------------------------------------------------------------- 台账草稿（2026-12-11）
+def _docstring_first(path: Path) -> str:
+    """模块 docstring 首句，去掉「文件名 — 」前缀。取不到就给空串，不编。"""
+    import ast
+    try:
+        t = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return ""
+    d = (ast.get_docstring(t) or "").strip()
+    if not d:
+        # 没有 docstring 就退到「文件头第一条像样的注释」：这仓里不少件把用途写在 `#` 里
+        # （chain_cov / shell_scan 就是这样），不取等于白扔。仍然取不到就返回空，绝不编。
+        import re
+        for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()[:40]:
+            m = re.match(r"^#\s*(.+)$", ln)
+            if not m:
+                continue
+            txt = m.group(1).strip()
+            if len(txt) < 8 or "noqa" in txt or txt.startswith("AI生成") or "coding" in txt:
+                continue
+            if not re.search(r"[\u4e00-\u9fff]", txt):
+                continue
+            d = txt
+            break
+    if not d:
+        return ""
+    line = d.splitlines()[0].strip()
+    for sep in ("—", "：", ":", " - "):
+        head, _, tail = line.partition(sep)
+        if tail and head.strip().rstrip(".py") in path.name:
+            line = tail.strip()
+            break
+    if "。" in line:                       # 「首句」按句号切，别把第二句也带进 purpose
+        line = line.split("。")[0] + "。"
+    return line.replace('"', "＂").replace("\n", " ")[:60]
+
+
+def _cmd_owner(here: Path, stem: str) -> str | None:
+    """run.py 里哪个 `cmd_*` 函数提到了 `"<stem>.py"` → 映射回子命令名。"""
+    import ast
+    import subcommands
+    p = here / "run.py"
+    if not p.is_file():
+        return None
+    try:
+        tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return None
+    owner = None
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str) \
+                    and sub.value.endswith(f"{stem}.py"):
+                owner = node.name
+                break
+        if owner:
+            break
+    if not owner:
+        return None
+    for name, fn in subcommands.table().items():
+        if fn == owner:
+            return name
+    return None
+
+
+def draft(here: Path, stems: list[str]) -> list[tuple[str, str]]:
+    """给每个未收编脚本生成可直接贴进 `rigcheck_tools.TOOLS` 的一条。
+
+    为什么这么做（2026-12-11 结构性分析 §10.6）：65% 未收编不是「不想登记」，是
+    「登记成本 > 写脚本成本」。purpose 直接从 docstring 首句取，runner 由「碰不碰 bpy」
+    与是否有 __main__ 推，entry 由「run.py 哪个 cmd_* 提到这个文件」推 —— 人只需扫一眼贴进去。
+    推不出来的字段**留 None 并在注释里写明缺什么**，不猜（写错的登记比没有更糟）。
+    """
+    import subcommands
+    import toollint
+    out = []
+    for stem in stems:
+        f = here / f"{stem}.py"
+        bpy = toollint._imports_bpy(f)
+        src = f.read_text(encoding="utf-8", errors="replace")
+        has_main = "__main__" in src
+        runner = "blender_script" if bpy else ("py" if has_main else "lib")
+        entry = _cmd_owner(here, stem)
+        # 只认「子命令名与文件名对应」的那条：像 rebuild-lian 只是**顺带调一下** mesh_hygiene，
+        # 把它当 entry 等于说「跑 mesh_hygiene 就 rebuild 一遍」，错得比不写更贵。
+        if entry and stem.replace("_", "-") != entry and stem != entry.replace("-", "_"):
+            entry = None
+        if entry:
+            entry_repr = f'"{entry}"'                     # run.py 有专用子命令
+        elif runner == "blender_script" or has_main:
+            entry_repr = '"raw"'                          # 手跑：blender -b / python 本文件
+        else:
+            entry_repr = "None"                           # 纯库，run.py 不直接调
+        purpose = _docstring_first(f) or "（缺 docstring 首句：补一句再贴）"
+        text = (f'    "{stem}": {{"file": "{stem}.py", "runner": "{runner}", '
+                f'"digest": None, "entry": {entry_repr},\n'
+                f'        "purpose": "{purpose}"}},')
+        out.append((stem, text))
+    return out
+
+
+def draft_all(root: Path | None = None) -> int:
+    """打印全部未收编脚本的台账草稿（只读，不改文件）。"""
+    here = _here(root)
+    st = status(root)
+    if st.get("error"):
+        print("× " + st["error"])
+        return 2
+    stems = list(st.get("new_unregistered") or []) + list(st.get("stock_unregistered") or [])
+    if not stems:
+        print("· 没有未收编的根级脚本")
+        return 0
+    rows = draft(here, stems)
+    print(f"# 台账草稿 {len(rows)} 条（未收编 {len(st.get('new_unregistered') or [])} 新 + "
+          f"{len(st.get('stock_unregistered') or [])} 存量）")
+    print("# 贴进 rigcheck_tools.py 的 TOOLS 字典；entry 为 None 的先确认 run.py 真不直接调它")
+    print("TOOLS_PATCH = {")
+    for _stem, text in rows:
+        print(text)
+    print("}")
+    return 0

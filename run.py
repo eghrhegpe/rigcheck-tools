@@ -4261,6 +4261,8 @@ def cmd_snapshot(a) -> int:
 def cmd_tools(a) -> int:
     """脚本登记（规则 17 的执行端）：先验入口，再决定能不能写名单。"""
     import tool_registry
+    if getattr(a, "draft", False):
+        return tool_registry.draft_all()
     stem = getattr(a, "register", None)
     if stem:
         ok, msg = tool_registry.register(stem, freeze=getattr(a, "freeze", False),
@@ -6526,6 +6528,8 @@ def main(argv=None) -> int:
     tl2.add_argument("--freeze", action="store_true",
                      help="没入口但确属一次性/直跑件：写进 scripts_root_added.txt 旁路名单")
     tl2.add_argument("--why", default="", help="--freeze 必须给理由（写进审计行）")
+    tl2.add_argument("--draft", action="store_true",
+                     help="给全部未收编脚本生成 TOOLS 台账草稿（purpose 取 docstring 首句，只读）")
     tl2.set_defaults(func=cmd_tools)
 
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
