@@ -436,6 +436,16 @@ TOOLS = {
         "digest": ("裙", "弹簧", "SKIRT_READ"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
+    "skirt_verdict": {
+        "file": "skirt_verdict.py", "runner": "blender+python",
+        "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE"),
+        "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
+    },
+    "skirt_metrics": {
+        "file": "skirt_metrics.py", "runner": "lib",
+        "digest": ("裙", "度量"),
+        "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
+    },
     "skirt_clearance_probe": {
         "file": "skirt_clearance_probe.py", "runner": "blender",
         "digest": ("裙", "穿透", "CLEAR", "CLEAR_LEG", "CLEAR_TOP"),
