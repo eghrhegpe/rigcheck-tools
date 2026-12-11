@@ -25,7 +25,8 @@ from riglib import export_glb, pick_biggest_mesh  # noqa: E402  （交付导出�
 
 a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(a) < 2:
-    raise SystemExit("用法: -- <in.blend> <out.glb> [--mesh NAME] [--arm NAME]")
+    print("用法: -- <in.blend> <out.glb> [--mesh NAME] [--arm NAME]", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 SRC, OUT = a[0], a[1]
 rest = a[2:]
 opt = lambda f, d: rest[rest.index(f) + 1] if f in rest else d  # noqa: E731

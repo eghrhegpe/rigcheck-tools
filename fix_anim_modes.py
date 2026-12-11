@@ -31,7 +31,8 @@ from mathutils import Matrix
 
 a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(a) < 2:
-    raise SystemExit("用法: -- <in.blend> <out.blend> [--arm NAME]")
+    print("用法: -- <in.blend> <out.blend> [--arm NAME]", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 SRC, OUT = a[0], a[1]
 rest = a[2:]
 ARM = rest[rest.index("--arm") + 1] if "--arm" in rest else None

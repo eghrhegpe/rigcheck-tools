@@ -75,7 +75,8 @@ def classify(name: str):
 def argv():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if "--clip" not in a or "--out" not in a:
-        raise SystemExit("用法: --clip <json> --out <blend> [--armature NAME] [--name 后缀]")
+        print("用法: --clip <json> --out <blend> [--armature NAME] [--name 后缀]", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     return {
         "clip": Path(a[a.index("--clip") + 1]),
         "out": Path(a[a.index("--out") + 1]),
@@ -87,11 +88,13 @@ def argv():
 def pick_armature(want: str | None):
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not arms:
-        raise SystemExit("场景里没有骨架")
+        print("场景里没有骨架", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     if want:
         hit = next((o for o in arms if o.name == want), None)
         if hit is None:
-            raise SystemExit(f"找不到骨架 {want}；有：{[o.name for o in arms]}")
+            print(f"找不到骨架 {want}；有：{[o.name for o in arms]}", file=sys.stderr)
+            raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
         return hit
     # 优先 DEF- 骨最多的（Rigify 交付骨架），metarig 与导入的源骨架都会少
     return max(arms, key=lambda o: sum(1 for b in o.data.bones if b.name.startswith("DEF-")))

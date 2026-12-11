@@ -30,7 +30,8 @@ norm = bindlab.normalize_to(mesh, src_mesh if src_mesh else arm)
 
 if METHOD == "transfer":
     if src_mesh is None:
-        raise SystemExit("transfer 需要 --src 里带已绑定源网格")
+        print("transfer 需要 --src 里带已绑定源网格", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     how = bindlab.bind_transfer(mesh, arm, src_mesh)
     if src_mesh.name in bpy.data.objects:
         bpy.data.objects.remove(src_mesh, do_unlink=True)

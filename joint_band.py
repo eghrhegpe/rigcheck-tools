@@ -40,7 +40,8 @@ if EXCL:
     _pa = bpy.data.objects
 
 if not (UPPER and LOWER):
-    raise SystemExit("需要 --upper / --lower")
+    print("需要 --upper / --lower", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
 arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))

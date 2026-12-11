@@ -80,7 +80,8 @@ for m in ms:
     if n > best:
         target, best = m, n
 if target is None:
-    raise SystemExit("NO_TARGET_MESH")
+    print("NO_TARGET_MESH", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 mesh = target
 me = mesh.data
 eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
@@ -98,7 +99,8 @@ if not XSIGN:
     picked = strain_pick.pick_xsign(xs, [v.index for v in fv])
     XSIGN = picked["xsign"]
     if XSIGN is None:
-        raise SystemExit("NO_FOOT_VERTS_CANNOT_PICK_SIDE")
+        print("NO_FOOT_VERTS_CANNOT_PICK_SIDE", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     print(f"XSIGN_AUTO {SIDE} footn={picked['n']} pos={picked['pos']} neg={picked['neg']} "
           f"meanx={picked['mean']:.1f}mm xsign={XSIGN:+.0f}")
 side_ok = (xs * XSIGN) > 0

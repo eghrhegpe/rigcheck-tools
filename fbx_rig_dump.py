@@ -123,7 +123,8 @@ def action_report():
 def main():
     args = argv_after_dashdash()
     if not args:
-        raise SystemExit("用法: blender -b --python fbx_rig_dump.py -- <file.fbx> [--json out]")
+        print("用法: blender -b --python fbx_rig_dump.py -- <file.fbx> [--json out]", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     src = Path(args[0])
     out_json = None
     if "--json" in args:

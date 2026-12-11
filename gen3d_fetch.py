@@ -12,6 +12,7 @@
 
 只做「落件」，不做体检、不改 asset.json——体检结论要人看着读数写回说明.md。
 """
+import sys
 import argparse
 import io
 import json
@@ -27,7 +28,8 @@ def fetch(json_path, out_dir, name):
     raw = data.get("raw_result", data)
     files = raw.get("ResultFile3Ds") or []
     if not files:
-        raise SystemExit(f"结果里没有 ResultFile3Ds：{json_path}（job 未完成或字段变了）")
+        print(f"结果里没有 ResultFile3Ds：{json_path}（job 未完成或字段变了）", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     os.makedirs(out_dir, exist_ok=True)
 
     obj_name, mtl_name, glb_name, preview_done = None, None, None, False

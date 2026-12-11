@@ -63,7 +63,8 @@ for bn in (f"ORG-foot.{SIDE}", f"DEF-foot.{SIDE}"):
         ankle = (arm.matrix_world @ b.head_local).z
         break
 if ankle is None:
-    raise SystemExit("NO_ANKLE")
+    print("NO_ANKLE", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 
 def snap():
 

@@ -49,7 +49,8 @@ for bn in (f"ORG-foot.{SIDE}", f"DEF-foot.{SIDE}"):
         ankle = (arm.matrix_world @ b.head_local).z
         break
 if ankle is None:
-    raise SystemExit("NO_ANKLE")
+    print("NO_ANKLE", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 lo, hi = (ankle + ZMIN / 1000.0), (ankle + ZMAX / 1000.0)
 
 # 只挑「本侧 + 本带」的网格
@@ -65,7 +66,8 @@ for m in ms:
     if n and (target is None or n > target[1]):
         target = (m, n)
 if target is None:
-    raise SystemExit("NO_BAND_VERTS")
+    print("NO_BAND_VERTS", file=sys.stderr)
+    raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 mesh, n_band = target
 mz = mesh.matrix_world
 vb, fb = len(mesh.data.vertices), len(mesh.data.polygons)

@@ -46,7 +46,8 @@ mz = mesh.matrix_world
 gi = {g.name: g.index for g in mesh.vertex_groups}
 for need in ("DEF-chest", "DEF-neck", "Head"):
     if need not in gi:
-        raise SystemExit(f"缺少顶点组 {need}")
+        print(f"缺少顶点组 {need}", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 
 neck_b = arm.data.bones["DEF-neck"]
 axis = np.array(neck_b.head_local[:], dtype=np.float64)          # 颈轴起点

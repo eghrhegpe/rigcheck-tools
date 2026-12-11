@@ -82,7 +82,8 @@ def append_armature(blend_path):
         if ob and ob.type != "ARMATURE":
             bpy.data.objects.remove(ob, do_unlink=True)
     if not arms:
-        raise SystemExit(f"{blend_path} 里没有骨架")
+        print(f"{blend_path} 里没有骨架", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     # libraries.load 只把数据块建出来，不会 link 进当前场景——不 link 就设不了 active，
     # 也不会被导出（报「视图层不包含对象」）。
     for ob in arms:
@@ -189,7 +190,8 @@ def main():
     arp_arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     meshes = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 1000]
     if not arp_arms:
-        raise SystemExit("ARP blend 里没有骨架")
+        print("ARP blend 里没有骨架", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     arp_arm = arp_arms[0]
     log(f"arp_rig={arp_arm.name} bones={len(arp_arm.data.bones)} meshes={[m.name for m in meshes]}")
 

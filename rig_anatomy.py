@@ -40,7 +40,8 @@ def load(path: Path):
     elif path.suffix.lower() in (".blend",):
         bpy.ops.wm.open_mainfile(filepath=str(path))
     else:
-        raise SystemExit(f"不认识的格式：{path.suffix}")
+        print(f"不认识的格式：{path.suffix}", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 
 
 def analyse(mesh_obj, arm_obj):
@@ -93,7 +94,8 @@ def analyse(mesh_obj, arm_obj):
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if not a:
-        raise SystemExit("用法: blender -b --factory-startup --python rig_anatomy.py -- <file.blend|glb|fbx> [--json out]")
+        print("用法: blender -b --factory-startup --python rig_anatomy.py -- <file.blend|glb|fbx> [--json out]", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     src = Path(a[0])
     out = Path(a[a.index("--json") + 1]) if "--json" in a else None
 
@@ -101,7 +103,8 @@ def main():
     meshes = [o for o in bpy.data.objects if o.type == "MESH"
               and any(m.type == "ARMATURE" for m in o.modifiers)]
     if not meshes:
-        raise SystemExit("没有带骨架修改器的网格")
+        print("没有带骨架修改器的网格", file=sys.stderr)
+        raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
     arm = next((m.modifiers["Armature"].object for m in meshes
                 if "Armature" in m.modifiers), None)
     arm = arm or next(o for o in bpy.data.objects if o.type == "ARMATURE")
