@@ -134,7 +134,7 @@ def _judgement_counts(path):
     return mod, in_main
 
 
-_ENV_PATH_RE = re.compile(r"No such file or directory: '([^']+)'")
+_ENV_PATH_RE = re.compile(r"(?:No such file or directory|is not a file): ['`]([^'`]+)['`]")
 
 
 def _env_missing(blob):
@@ -148,6 +148,8 @@ def _env_missing(blob):
         p = m.group(1)
         if "/.work/" in p or "rigcheck-dist/" in p:
             return p
+    if "零覆盖" in (blob or "") and "GLB" in blob:      # 一件 GLB 侧报告都没读到（本机没有 dist 产物）
+        return "缺 GLB 侧报告（rigcheck-dist 产物）"
     return ""
 
 
@@ -220,7 +222,7 @@ def run_file(path, report):
         if mod_n == 0 and main_n > 0:
             # 判据全在 main() 里：内联 import 一条都没跑。只有这种文件退回子进程跑一次；
             # 模块级有判据的那批不能重跑（它们带副作用：起 serve / 写盘）。
-            return _run_main(path, report, main_n)
+            return _run_main(path, report, main_n, SLOW_TIMEOUT.get(path.name, 60))
         if mod_n == 0 and main_n == 0:
             report.append({"file": path.name, "status": "NOTEST", "n": 0,
                            "why": "无判据：无 TestCase、无 test_ 函数、main 里也没有 assert/check"})
@@ -334,6 +336,10 @@ def _single(path):
 
 CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 
+# 单文件超时覆盖：慢但会结束的测试。不要塞进 DEFAULT_SLOW——那是「整文件不跑」，
+# 等于又变成看不见（test_side 25 条判据就是这么被藏起来的）。
+SLOW_TIMEOUT = {"test_side.py": 180}
+
 
 def staged_tests():
     """staged 的 .py → 同名 test_*.py，外加三个核心判据测试。
@@ -415,8 +421,8 @@ def main():
         paths = [p for p in paths if p.name not in slow]
     report, tally = [], {}
     for p in paths:
-        rep = (_run_script(p, a.timeout) if is_script_style(p)
-               else _run_isolated(p, a.timeout))
+        to = SLOW_TIMEOUT.get(p.name, a.timeout)
+        rep = (_run_script(p, to) if is_script_style(p) else _run_isolated(p, to))
         report.append(rep)
         r = rep.get("status", "ERROR")
         if a.known_fails and r in ("FAIL", "ERROR") and p.name in known:

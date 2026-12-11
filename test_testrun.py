@@ -126,6 +126,9 @@ class EnvAndLoops(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             self.assertNotEqual(T._judgement_counts(_mk(td, "t.py", LOOP_MAIN)), (0, 0))
 
+    def test_zero_coverage_glb_is_env(self):
+        self.assertIn("GLB", T._env_missing("一件 GLB 侧报告都没读到 —— 本测试零覆盖（R38-F64）"))
+
     def test_env_missing_ignores_unrelated_missing_file(self):
         self.assertEqual(T._env_missing("FileNotFoundError: No such file or directory: '/tmp/x'"), "")
         self.assertIn("/.work/", T._env_missing("No such file or directory: '/a/.work/b.json'"))
