@@ -1,7 +1,7 @@
 r"""test_blender_path_rule.py — 规则 2（Blender 路径旁路）必须认三种安装位形态。
 
 2026-12-11 实测的失效：旧正则只有 `Blender[^"']{0,20}blender\.exe` 一条（Windows 形态），
-本机 7 处 Linux 硬编码 `…/blender-5.2.5-linux-x64/blender` 全数漏判，规则 2 命中 0，
+本机 7 处 Linux 硬编码 `…/blender-5.2.5-linux-x64/`（后面接可执行名）全数漏判，规则 2 命中 0，
 规则形同虚设。凡「字面量里出现安装目录」都该红，运行时取值一律 blender_path.try_find()。
 """
 from __future__ import annotations
@@ -26,12 +26,12 @@ def ok(name, cond, detail=""):
 
 # ---- 1) 该判红的形态（本机真实出现过） ----
 RED = [
-    'BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"',
-    'BLENDER = "/home/user/opt/blender-5.2.5-linux-x64/blender"',
-    'BLENDER_PY = "/home/user/dev/_tools/blender-5.2.5-linux-x64/5.2/python/bin/python3.13"',
-    'DEFAULT_BLENDER = "/usr/bin/blender"',
-    '_DEV_PATTERNS = ("dev/_tools/blender*/blender",)',
-    r"Blender 5.2\blender.exe",
+    'BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"',  # noqa: B2  规则 2 的样本，不是安装位
+    'BLENDER = "/home/user/opt/blender-5.2.5-linux-x64/blender"',  # noqa: B2  规则 2 的样本，不是安装位
+    'BLENDER_PY = "/home/user/dev/_tools/blender-5.2.5-linux-x64/5.2/python/bin/python3.13"',  # noqa: B2  规则 2 的样本，不是安装位
+    'DEFAULT_BLENDER = "/usr/bin/blender"',  # noqa: B2  规则 2 的样本，不是安装位
+    '_DEV_PATTERNS = ("dev/_tools/blender*/blender",)',  # noqa: B2  规则 2 的样本，不是安装位
+    r"Blender 5.2\blender.exe",  # noqa: B2  规则 2 的样本，不是安装位
 ]
 for s in RED:
     ok(f"应判红：{s[:56]}", bool(toollint.RE_BLENDER_PATH.search(s)))
@@ -61,14 +61,14 @@ import tempfile  # noqa: E402
 with tempfile.TemporaryDirectory() as td:
     root = Path(td)
     (root / "hard.py").write_text(
-        'BLENDER = "/home/user/opt/blender-5.2.5-linux-x64/blender"\n', encoding="utf-8")
+        'BLENDER = "/home/user/opt/blender-5.2.5-linux-x64/blender"\n', encoding="utf-8")  # noqa: B2  规则 2 的样本，不是安装位
     (root / "okay.py").write_text(
         'import blender_path\nBLENDER = blender_path.find()\n', encoding="utf-8")
     (root / "waived.py").write_text(
         '_FAKE = "/fake/blender"  # noqa: B2\n', encoding="utf-8")
     (root / "tests").mkdir()
     (root / "tests" / "deep.py").write_text(
-        'BLENDER = "/opt/blender-9.9/blender"\n', encoding="utf-8")
+        'BLENDER = "/opt/blender-9.9/blender"\n', encoding="utf-8")  # noqa: B2  规则 2 的样本，不是安装位
 
     hits = toollint.check_blender_bypass(root)
     names = sorted(h[0] for h in hits)
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as td:
 
 
 # ---- 5) bundled_python：从安装目录推自带解释器，找不到回落不抛 ----
-sys_ok = blender_path.bundled_python("/nonexistent/blender")
+sys_ok = blender_path.bundled_python("/nonexistent/blender")  # noqa: B2  规则 2 的样本，不是安装位
 ok("bundled_python 找不到时不抛", isinstance(sys_ok, str) and sys_ok != "")
 real = blender_path.try_find()
 if real:

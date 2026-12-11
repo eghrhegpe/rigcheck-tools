@@ -27,7 +27,17 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BLENDER = os.environ.get("BLENDER") or "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+# Blender 可执行文件走唯一实现（blender_path，R9-F4）：硬编码安装位换机器就崩，
+# 而这里是"外层普通 python 编排、内层 blender -P 本文件"的双模脚本，路径错了只在真跑时炸。
+from blender_path import try_find as _try_blender  # noqa: E402
+
+
+def _blender():
+    p = _try_blender()
+    if not p:
+        print("× 找不到 Blender（设 RIGCHECK_BLENDER 或进 PATH，blender_path.try_find）")
+        raise SystemExit(2)      # 2 = 拒判/缺前置（gate_rc 口径），不是"资产不合格"
+    return p
 COH_MIN = 0.85
 INWARD_MAX = 0.02        # 判据：朝内面积占比 ≤ 2%
 
@@ -207,7 +217,7 @@ def main(argv):
         print("HYGIENE 输入错：%s 不存在" % a.blend)
         return 2
     import subprocess
-    cmd = [BLENDER, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", a.blend, "--inside"]
+    cmd = [_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", a.blend, "--inside"]
     if a.fix:
         cmd.append("--fix")
     if a.inplace:
