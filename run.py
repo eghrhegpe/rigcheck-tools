@@ -4077,6 +4077,31 @@ _TEST_TIMEOUT = 600   # 单件上限（秒）：全套约 26s，超 10 分钟只
 BLENDER_ONLY = {"bpy", "bpy_extras", "mathutils", "bmesh", "gpu", "bgl"}
 
 
+def _selftest_ran(out: str) -> bool:
+    """这份输出里 unittest 到底跑没跑测试。
+
+    判据是 unittest 自己的总结行（`Ran N test(s)` / `FAILED (`）——它只在测试真执行后出现。
+    模块顶层 `import bpy` 崩掉的那种没有总结行，所以「没跑」与「跑了但红」从此可分。
+    """
+    return bool(re.search(r"^Ran \d+ tests? in ", out, re.M)) or "FAILED (" in out
+
+
+def _selftest_classify(rc: int, out: str):
+    """一行的判词：(mark, module)。
+
+    `mark`：ok / skip（缺依赖，未跑）/ bad（红）。
+    缺依赖只在**测试没跑起来**时成立（`_selftest_ran` 为假）——否则测试体里的懒导入
+    `import x` 一崩，就把一条真红永久压进「未跑」（2026-12-12 负控实测：懒导入 + 断言失败
+    的 rc=1 会被归 env-miss，然后 rc 又从 1 退到 2）。
+    """
+    if rc == 0:
+        return "ok", None
+    dep = re.search(r"ModuleNotFoundError: No module named '([\w.]+)'", out)
+    if dep and not _selftest_ran(out):
+        return "skip", dep.group(1)
+    return "bad", None
+
+
 def _selftest_verdict(total: int, bad, envmiss):
     """selftest 的三桶读数 + 退出码（纯函数，便于钉住语义）。
 
@@ -4133,14 +4158,13 @@ def cmd_selftest(a) -> int:
         digest = tail[-1][:78] if tail else "（无输出）"
         # 缺依赖（bpy 只在 Blender 里）不是红：归「未跑」，单列出来，
         # 否则 126/128 会被读成「有两处回归」，而实际这两件一行都没执行。
-        dep = re.search(r"ModuleNotFoundError: No module named '([\w.]+)'", out)
-        skipped = bool(rc) and bool(dep)
-        mark = "✓" if rc == 0 else ("·" if skipped else "✗")
+        kind, mod = _selftest_classify(rc, out)
+        mark = {"ok": "✓", "skip": "·", "bad": "✗"}[kind]
         rows.append((p.name, rc, time.time() - t0, mark, digest))
-        if rc and not skipped:
+        if kind == "bad":
             bad.append(p.name)
-        elif skipped:
-            envmiss.append((p.name, dep.group(1)))
+        elif kind == "skip":
+            envmiss.append((p.name, mod))
         print(f"  {mark} {p.name:<24} rc={rc:<4} {time.time() - t0:5.1f}s  {digest}")
         if rc and a.verbose:
             for ln in tail[-25:]:
@@ -4934,6 +4958,16 @@ def cmd_skillxref(a) -> int:
         print(f"  ⑤ 阶段表有、卡里没提的子命令：{r['stage_cmd_missing']}")
     print("  结论：", "一致" if r["ok"] else "有落差（上面逐条）")
     return 0 if r["ok"] else 1
+
+
+def cmd_dojo(a) -> int:
+    """资产修模练习场（对标 hello-3dneko 的 dojo）：`run.py dojo setup|grade --…`。
+
+    分数不是另起一套口径：缺陷清除/保留/浮岛/干净/证据五项都复用本仓既有判法
+    （面心匹配、shell 连通、退化面），第⑤项要求自报读数与复算一致——防「嘴上修了」。
+    """
+    import dojo
+    return dojo.main(list(a.rest))
 
 
 def cmd_stages(a) -> int:
@@ -5986,6 +6020,11 @@ def build_parser():
                     help="用盘上现有 GLB 更新账里 glb_sha/glb_mb/sha_src（备份 .bak）")
     lp.set_defaults(func=cmd_relink)
 
+    dj = sub.add_parser("dojo", help="资产修模练习场：程序化缺陷件 + 100 分制评分（PASS≥95）",
+                        parents=[common])
+    dj.add_argument("rest", nargs=argparse.REMAINDER, help="setup --dir … / grade --dir … [--candidate …]")
+    dj.set_defaults(func=cmd_dojo)
+
     sn = sub.add_parser("skillnum", help="绑定技能包里是否残留旧阶段号 S2/S3/S4/S5（docs/816）", parents=[common])
     sn.add_argument("--strict", action="store_true", help="有残留时 rc=1（有违规；2 只用于「没判成」）")
     sn.set_defaults(func=cmd_skillnum)
@@ -6727,6 +6766,23 @@ def main(argv=None) -> int:
         if _bad:
             print(f"[hooks] 这些仓的版本化 hook 没生效：{'、'.join(_bad)} → "
                   f"python3 {Path(__file__).name} hooks --fix", file=sys.stderr)
+    # 交付熔断：同一资产 + 同一份 run.py + 连续 3 次同退出码 → 第 4 次启动前就拒绝。
+    # deliver 一次约 5 分钟，红了顺手「再跑一次看看」是最大的时间黑洞；代码没变，结果不会变。
+    # 拒绝本身不计数（否则熔断会自我续期，永远解不开）。RIGCHECK_NO_FUSE=1 整条关掉。
+    if getattr(a, "cmd", "") == "deliver" and getattr(a, "asset", ""):
+        import deliver_fuse as _fuse
+        _chash = _fuse.code_hash(Path(__file__).resolve())
+        _ok, _n = _fuse.check(ROOT, a.asset, _chash)
+        if not _ok:
+            _die(_fuse.explain(a.asset, _n, _chash))
+        try:
+            _rc = a.func(a)
+        except SystemExit as _e:
+            _fuse.record(ROOT, a.asset, _chash,
+                         _e.code if isinstance(_e.code, int) else 2)
+            raise
+        _fuse.record(ROOT, a.asset, _chash, _rc)
+        return _rc
     return a.func(a)
 
 
