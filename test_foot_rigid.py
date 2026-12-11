@@ -6,6 +6,12 @@
 判据：整脚同挪 40mm，取足骨主导顶点（足骨权重>=0.5）做 Kabsch 残差，p99<=阈值算过。
 退出码 0 = PASS，1 = FAIL，缺件/无 IK = 2 SKIP。
 """
+try:  # bpy 是 Blender 侧运行时：干净 runner / 本机没装时 discover 记 SKIP（真跑见 ci.yml bpy-bind）
+    import bpy  # noqa: F401
+except ImportError:  # pragma: no cover
+    import unittest as _u
+    raise _u.SkipTest("缺 bpy：本机没有 Blender 侧运行时（见 bpy_tests.txt）")
+
 import bpy, sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -162,13 +162,12 @@ jobs:
         # 2026-12-06（docs/1044）：此前只跑 `test_regression.py`（290 条），而仓里另有
         # 82 个 `test_*.py`（383 条）**从未在 CI 里跑过**——它们只在有人手工 discover 时
         # 才执行，等于「测试写了但闸门不看」。改成 discover 全域（test_regression 自身也在其中）。
-        # 2026-12-11：7 个 bpy 测试（bpy_tests.txt）不装 bpy 必 ERROR，主 job 显式排除，
-        # 由下面的 bpy-bind job 装 bpy 真跑；排除而不是静音——两边都必须在。
+        # 2026-12-11：7 个 bpy 测试在缺 bpy 时自己 raise SkipTest（不再 ERROR），
+        # 真跑由下面的 bpy-bind job 负责。不装 bpy 的机器上它们是 SKIP，不是 PASS。
         run: |
           python -m pip install -q -r main/_rigcheck/requirements-ci.txt
           set +e
-          mods=$(cd main/_rigcheck && ls test_*.py | sed 's/\.py$//' | grep -vxF -f bpy_tests.txt | tr '\n' ' ')
-          (cd main/_rigcheck && python -m unittest $mods) 2>&1 | tee /tmp/regression.log
+          (cd main/_rigcheck && python -m unittest discover -s . -t . -p "test_*.py") 2>&1 | tee /tmp/regression.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::error::回归失败（rc=$rc），末 30 行："

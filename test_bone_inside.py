@@ -22,7 +22,8 @@ try:                                                       # noqa: E402
                              shot_legend)
 except ImportError as _e:                                  # noqa: E402
     if "bpy" in str(_e):
-        print("缺 bpy：bone_inside 是 Blender 侧脚本，本机没有运行时（判不了，不算过）")
+        import unittest as _u
+        raise _u.SkipTest("缺 bpy：本机没有 Blender 侧运行时（见 bpy_tests.txt）") from _e
     else:
         print(f"契约缺失：{_e}")
         print("  073f0cd（2026-12-11）把 488 行「距离口径」版换成 78 行 parity 脚本，")

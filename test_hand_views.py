@@ -1,5 +1,11 @@
 # -*- coding: utf-8 -*-
 """hand_views 纯函数单测（不需要 bpy）。相机方位与分区计数是判读的地基，先钉住。"""
+try:  # bpy 是 Blender 侧运行时：干净 runner / 本机没装时 discover 记 SKIP（真跑见 ci.yml bpy-bind）
+    import bpy  # noqa: F401
+except ImportError:  # pragma: no cover
+    import unittest as _u
+    raise _u.SkipTest("缺 bpy：本机没有 Blender 侧运行时（见 bpy_tests.txt）")
+
 import os
 import sys
 

@@ -6,6 +6,12 @@
   2. 视角 → 角度映射是确定的（front 必须是从 +Y 看的那一侧，别让「正/背面」互换）；
   3. 对照表布局：行=状态、列=视角，坐标不重叠、不越界。
 """
+try:  # bpy 是 Blender 侧运行时：干净 runner / 本机没装时 discover 记 SKIP（真跑见 ci.yml bpy-bind）
+    import bpy  # noqa: F401
+except ImportError:  # pragma: no cover
+    import unittest as _u
+    raise _u.SkipTest("缺 bpy：本机没有 Blender 侧运行时（见 bpy_tests.txt）")
+
 import sys
 from pathlib import Path
 

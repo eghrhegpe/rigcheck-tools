@@ -4,6 +4,12 @@
 纯函数，不开 Blender：`_looks_split` 只吃「有 .data.vertices 的对象」，
 `_sha256` 只吃文件；这两条是「宁可拒跑，不产错件」的全部依据。
 """
+try:  # bpy 是 Blender 侧运行时：干净 runner / 本机没装时 discover 记 SKIP（真跑见 ci.yml bpy-bind）
+    import bpy  # noqa: F401
+except ImportError:  # pragma: no cover
+    import unittest as _u
+    raise _u.SkipTest("缺 bpy：本机没有 Blender 侧运行时（见 bpy_tests.txt）")
+
 import os
 import sys
 import tempfile
