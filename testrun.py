@@ -53,6 +53,22 @@ DEFAULT_SLOW = ("test_archive.py", "test_baseline_store.py", "test_code_index.py
 # known_fail 基线：只在 `--known-fails` 下生效，且必须写清为什么。空 = 一条都不容忍。
 # 2026-12-11：test_comment_budget 已转绿（改棘轮 + 清 14 处引用），从名单移出。
 DEFAULT_KNOWN = ()
+
+# 分层（2026-12-11 实测，本机 4 核、串行）：319 个测试里
+#   ≤1s   194 个 / 88s        ← 轻量层
+#   >3s    19 个 / 258s(66%)  ← HEAVY 层
+# 全量串行约 8.7 分钟（3 分钟那个数是 --jobs 4 的，而并行会假红——见 --jobs 的 help）。
+# HEAVY 不是「不跑」，是「不在 --quick 跑」：默认层与 CI 照跑，只是在 --quick 下明确
+# 打印「HEAVY=n 未跑」，不做成静默消失（那正是 DEFAULT_SLOW 踩过的坑）。
+DEFAULT_HEAVY = (
+    "test_view_selfcheck.py", "test_pose_negative.py",            # 逐像素 / 大循环
+    "test_side.py", "test_deliver_rc.py",                          # rglob 全仓读 1131 个文件
+    "test_gate_cache.py", "test_gate_refreeze.py", "test_gate_snapshot.py",
+    "test_shot_base.py", "test_shot_contract.py",
+    "test_facing_tripo.py", "test_content_energy.py", "test_doctor_readonly.py",
+    "test_obj_three_uv.py", "test_ledger_metrics.py", "test_ledger_reach.py",
+    "test_toollint_scripts_increment.py", "test_cli_json.py", "test_s3gate_glb.py",
+)
 sys.path.insert(0, str(ROOT))
 
 
@@ -408,6 +424,9 @@ def main():
                     help="baseline 里登记为 known_fail 的不计红，新增失败才红")
     ap.add_argument("--fast", action="store_true",
                     help="跳过 baseline 里登记为 slow 的文件（跑不完的不算过也不算错）")
+    ap.add_argument("--quick", action="store_true",
+                    help="--fast 再加一层：跳过 DEFAULT_HEAVY（>3s 的 19 个，占全量 66% 耗时）。"
+                         "跳过数会明确打印，不做成静默消失")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--staged", action="store_true",
                     help="只跑与 staged .py 同名的 test_*.py + 三个核心（提交期用，快）")
@@ -447,8 +466,13 @@ def main():
         base.update(json.loads(BASELINE.read_text(encoding="utf-8")))
     slow = set(base.get("slow") or [])
     known = set(base.get("known_fail") or [])
-    if a.fast:
+    if a.fast or a.quick:
         paths = [p for p in paths if p.name not in slow]
+    heavy_skipped = []
+    if a.quick:
+        heavy = set(base.get("heavy") or DEFAULT_HEAVY)
+        heavy_skipped = [p for p in paths if p.name in heavy]
+        paths = [p for p in paths if p.name not in heavy]
     report, tally = [], {}
 
     def _one(p):
@@ -483,6 +507,8 @@ def main():
     budgeted = [r for r in report if r.get("why") == "budget"]
     if budgeted:
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")
+    if heavy_skipped:
+        print(f"HEAVY 未跑：{len(heavy_skipped)} 个（--quick；默认层与 CI 照跑，占全量约 66% 耗时）")
     slowest = sorted((r for r in report if r.get("_secs")), key=lambda r: -r["_secs"])[:5]
     if slowest and (a.jobs > 1 or a.budget):
         print("最慢 5 个：" + "  ".join(f"{r['file']} {r['_secs']}s" for r in slowest))
