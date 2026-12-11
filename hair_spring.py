@@ -164,10 +164,17 @@ if os.environ.get("COLLIDERS","0")=="1":
     extra=[head_c,chest_c,waist_c]
     if os.environ.get("SKIRT_COL","0")=="1":
         sr=float(os.environ.get("SKIRT_COL_R") or "0.055")
+        tl=float(os.environ.get("SKIRT_COL_TAIL") or "0.20")
         for bn,nm in (("L_Thigh","coll_thighL"),("R_Thigh","coll_thighR")):
             if bn in arm.data.bones:
-                extra.append(_coll(nm,bn,sr,(0.0,-0.20,0.0)))
-        print("SKIRT_COLLIDERS thigh r=%.3f" % sr)
+                extra.append(_coll(nm,bn,sr,(0.0,-tl,0.0)))
+        if os.environ.get("SKIRT_COL_CALF","0")=="1":
+            cr=float(os.environ.get("SKIRT_COL_CALF_R") or "%.3f"%(sr*0.85))
+            for bn,nm in (("L_Calf","coll_calfL"),("R_Calf","coll_calfR")):
+                if bn in arm.data.bones:
+                    extra.append(_coll(nm,bn,cr,(0.0,-0.33,0.0)))
+            print("SKIRT_COLLIDERS calf r=%.3f" % cr)
+        print("SKIRT_COLLIDERS thigh r=%.3f tail=%.3f" % (sr, tl))
     grp=sb.collider_groups.add(); grp.name="body"; grp.uuid=str(_uuid.uuid4())
     for c in extra:
         ref=grp.colliders.add(); ref.collider_uuid=c.uuid; ref.name=c.name

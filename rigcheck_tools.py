@@ -436,6 +436,16 @@ TOOLS = {
         "digest": ("裙", "弹簧", "SKIRT_READ"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
+    "skirt_clearance_probe": {
+        "file": "skirt_clearance_probe.py", "runner": "blender",
+        "digest": ("裙", "穿透", "CLEAR"),
+        "purpose": "在**大腿骨局部系**里量裙面陷进腿肉的深度（随腿动，不受世界 z 变化干扰）；旧 POKE 的 z 带×方位格口径会被 collider 推裙「骗过」（ADR 二十.198）",
+    },
+    "skirt_pose_shot": {
+        "file": "skirt_pose_shot.py", "runner": "blender",
+        "digest": ("裙", "取证图", "SHOT_DONE"),
+        "purpose": "固定抬腿角 + 弹簧跑到稳态后出 正面/侧面/斜前 三视图，判「露腿」是下摆露还是腰线内穿（ADR 二十.198）",
+    },
     "skirt_cloth_ref": {
         "file": "skirt_cloth_ref.py", "runner": "blender",
         "digest": ("裙", "布料", "CLOTH_READ"),
