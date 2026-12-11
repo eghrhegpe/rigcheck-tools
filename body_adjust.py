@@ -38,10 +38,6 @@ def landmark(o, z, idx, w=0.03):
     return BM.girth(o, idx, z, half=0.05)
 
 
-def gauge(o, z, idx):
-    return landmark(o, z, idx)
-
-
 def load(path):
     for ob in list(bpy.data.objects):
         if ob.type in ("MESH", "ARMATURE"):
@@ -81,30 +77,9 @@ def body_mask(o):
     return out
 
 
-def circ(vs, z, tol=0.004):
-    sel = [v for v in vs if abs(v.z - z) <= tol]
-    if not sel:
-        return 0.0
-    return 2 * math.pi * max(math.hypot(v.x - AXIS.x, v.y - AXIS.y) for v in sel)
-
-
-def radial(o, z, target_c, band=0.06, keep=None, rounds=4):
-    """k 只用本体顶点（keep）量，否则量到裙腰/裙摆，缩过头（上一版 450→243 就是这么错的）；
-    缩放本身施加到全件（裙跟着走）。"""
-    idx = [i for i, k in enumerate(keep) if k] if keep else None
-    cur = gauge(o, z, idx) if idx else circ([v.co for v in o.data.vertices], z)
-    if cur <= 1e-6:
-        return None
-    k = target_c / cur
-    total = 1.0
-    for it in range(rounds):
-        cur_i = landmark(o, z, idx, w=0.03)
-        if not cur_i or abs(cur_i - target_c) < 0.003:
-            break
-        k = target_c / cur_i
-        total *= k
-        _stretch(o, z, k, band)
-    return total
+# 这里曾有一版 `radial(o, z, target_c, band, keep, rounds)`：它调用的 `_stretch()` 全仓
+# 不存在（一跑必 NameError），且被下面同名 `radial(o, ctrl, idx, ...)` 整体覆盖（后者才是
+# `main()` 实际调用的）。留着只会让「按老签名调用」得到一个签名不兼容的函数。删除，不改行为。
 
 
 def _k_of(z, knots):

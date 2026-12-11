@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from riglib import pose_by_world, measure_poses, poses_of, pick_arm_by_meshes  # noqa: E402  （唯一实现在 riglib.py）
+import riglib  # noqa: E402  （write_weights_full / normalize_weights 走模块名调用）
 from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402

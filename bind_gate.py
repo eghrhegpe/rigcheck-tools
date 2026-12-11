@@ -1138,7 +1138,9 @@ def main(argv=None) -> int:
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
         if g6t.startswith("FAIL") and wt and not ("no-section" in o):
             from pathlib import Path as _P
-            base = _P(o["json"]) if o.get("json") else _P(out or ".")
+            # 没给 --json 就落当前目录：这里原本写的是 `out`（本函数从未有这个名字，2026-12-09
+            # 引入时即如此），只在「G6t 判红 + 有最坏件」那条路径才会炸，跑不到就一直没被发现。
+            base = _P(o["json"]) if o.get("json") else _P(".")
             sect_png = str(base.with_suffix("")) + "_section.png"
             sect_png, _z = _auto_section(wpart, wbone, float(wt.get("x", 0.0)),
                                          sect_png, hot_edges=True)

@@ -25,6 +25,7 @@ import bpy, os, sys, argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import export_glb, nla_add  # noqa: E402  （导出参数/NLA 挂轨唯一实现）
+import riglib  # noqa: E402  （argv_after_dashdash 走模块名调用：from import 不绑 riglib）
 from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
 
 # 动作帧长（用于 frame_end = max + 1；与原始脚本的 CYC 表一致）

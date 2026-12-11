@@ -30,6 +30,7 @@ import bpy, math, os, sys, glob, argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import export_glb, idlewalk_keys  # noqa: E402  （导出参数/打键体唯一实现，R16-F5）
+import riglib  # noqa: E402  （下面还有 riglib.argv_after_dashdash()：只 from ... import 不绑 riglib）
 from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
 
 SRC_ARM_OBJ = "Matsuri_Rig"   # Tripo 导出端固定的对象名（五件一致）

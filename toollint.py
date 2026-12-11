@@ -1301,7 +1301,7 @@ def check_three_cache_freshness(here: Path):
         return [("检查自身失败", str(e), "viewer_serve._partmap/_parts_json_for")]
 
 
-def check_unbound_names(here: Path):
+def check_unbound_names(here: Path, only=None):
     """规则 12：静态抓「只读、从未绑定」的名字（NameError 类回归）。
 
     动因（2026-12-02 实测）：`e85b670`（R16 重复收敛，11-30）把 `tripo_move_to_sym.py` 的挂轨
@@ -1309,13 +1309,18 @@ def check_unbound_names(here: Path):
     `fr` → 该公共脚本当天起一跑即崩，而 `py_compile` 与此前 11 条规则全绿（语法没错，只是名字没绑）。
     `docs/136` §五 写了「改公共脚本先跑 9 件对拍」却没闸兜着，收敛时没人重跑。
     口径与假阳性控制见 `unbound_scan.py`（star import 文件整份跳过、lambda 形参算绑定）。
+
+    `only` = 只判这些文件名（pre-commit 的 staged 集）；返回 (文件, 行号, 「名字  |  片段」)，
+    与 run_fast 里其余行级规则同形（`_new_hits` 按 (文件, 行号) 取本次新增）。
     """
     import unbound_scan
 
     hits = []
-    for p in here.glob("*.py"):
+    for p in sorted(here.glob("*.py")):
+        if only is not None and p.name not in only:
+            continue
         for ln, name, snippet in unbound_scan.scan_file(str(p)):
-            hits.append((p.name, ln, name, snippet))
+            hits.append((p.name, ln, "%s  |  %s" % (name, snippet)))
     return sorted(hits)
 
 
@@ -1916,8 +1921,8 @@ def run(root: Path, here: Path) -> int:
     if unbound:
         rc = 1
         print(f"× 脚本里读到从未绑定的名字 {len(unbound)} 处（跑到该行必 NameError，语法检查看不见，`215` §五）：")
-        for f, no, name, snippet in unbound[:20]:
-            print(f"   - {f}:{no}  {name}  |  {snippet}")
+        for f, no, what in unbound[:20]:
+            print(f"   - {f}:{no}  {what}")
         if len(unbound) > 20:
             print(f"   …… 其余 {len(unbound) - 20} 处略")
     print(f"toollint/unbound-name：未绑定 {len(unbound)}")
@@ -2102,6 +2107,11 @@ def run_fast(root: Path, here: Path) -> int:
 
     import toollint_rules as trules
     rules = [
+        # 收敛时「删了赋值/import，留下消费」是本仓最高频的真 bug 形状（12-02 `fr`、12-09 `out`、
+        # 12-11 `_stretch` / `riglib.*` 七处）。以前它只在全量 toollint 里报 15 条存量、
+        # 不在钩子里 → 新的一直进得来。接进 fast 后只判本次 + 行，存量不连坐。
+        ("unbound-name", "读到从未绑定的名字（跑到该行必 NameError）",
+         check_unbound_names(here, only=fileset)),
         ("exit-code", "SystemExit(字符串) 退出码是 1，run.py 只拦 rc≥2",
          trules.check_exit_code_contract(here, only=fileset)),
         ("test-exit", "test_*.py 的 __main__ 不传失败码",

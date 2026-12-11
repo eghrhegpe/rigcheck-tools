@@ -363,6 +363,13 @@ TOOLS = {
         "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
         "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
     },
+    "smoke_start": {
+        "file": "smoke_start.py", "runner": "python", "digest": ("SMOKESTART", "启动冒烟"),
+        "doc": "1203",
+        "what": "启动冒烟：每个登记脚本空参跑一次，只判「起不起来」。"
+                "testrun 按文件 import 测不到 CLI 启动路径，这条补的是导入期错误"
+                "（ModuleNotFoundError / ImportError / SyntaxError）。",
+    },
     "testrun": {
         "file": "testrun.py", "runner": "python", "digest": ("TESTRUN ", "PASS_INLINE"),
         "doc": "1076",

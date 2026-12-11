@@ -4178,7 +4178,13 @@ def cmd_raw(a) -> int:
         print(f"× 未知工具 {a.tool}：只有 TOOLS 登记过的才走 raw（清单见 run.py toollint）")
         return 2
     rest = [x for x in (a.rest or []) if x != "--"]
-    kind = runner_kind(meta)          # 词表归一在 rigcheck_tools（九个别名→七个 kind）
+    try:
+        kind = runner_kind(meta)          # 词表归一在 rigcheck_tools（九个别名→七个 kind）
+    except ValueError as e:
+        # 台账写了未知 runner：raw 的契约是「用法错 → rc 2」，不是抛 traceback（test_raw 钉着这条）。
+        # runner_kind 改成未知值直接 raise 之后，这里没接住，29 个半出口之外又漏了一个边界。
+        print(f"× {a.tool} 的 runner={meta.get('runner')!r} 无法识别（{e}）")
+        return 2
     if kind == "python":
         p = run_py(a.tool, rest, label=a.tool, verbose=a.verbose)   # run_py 自己按 TOOLS 名解析文件
     elif kind in BLENDER_KINDS:

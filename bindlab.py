@@ -20,7 +20,8 @@ import bpy
 from mathutils import Vector
 
 import wnorm
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 自给自足的 bootstrap：本文件没有 `import os/sys`，原来这行直接 NameError（import bindlab 即崩）。
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 DEF_PREFIXES = ("DEF-",)

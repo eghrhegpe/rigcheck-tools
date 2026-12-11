@@ -133,26 +133,9 @@ def check_save():
     return p.returncode == 0 and "PASS" in p.stdout
 
 
-def _unused_check_save():
-    import numpy as np
-    with tempfile.TemporaryDirectory() as td:
-        d = Path(td)
-        bad = 0
-        for block, dx in ((True, 0), (True, 3), (False, 0)):
-            ref_p, new_p = d / "ref.png", d / "new.png"
-            a = np.zeros((20, 20, 4), np.uint8)
-            a[..., 3] = 255
-            if block:
-                a[6:12, 6 + dx:12 + dx, :3] = 255
-            Image.fromarray(a, "RGBA").save(ref_p)
-            save_png(new_p, block=block, dx=dx)
-            h0 = hashlib.md5(ref_p.read_bytes()).hexdigest()
-            h1 = hashlib.md5(new_p.read_bytes()).hexdigest()
-            if h0 != h1:
-                bad += 1
-                print("  FAIL block=%s dx=%d %s ≠ %s" % (block, dx, h0[:8], h1[:8]))
-        print("SAVE_PNG 3 组字节 md5 不符=%d  %s" % (bad, "PASS" if bad == 0 else "FAIL"))
-        return bad == 0
+# 这里曾有一份 `_unused_check_save()`：`save` 那组已经改成用 subprocess 跑 SAVE_SCRIPT
+# （Blender 自带 python 没装 PIL），旧体没人调用，却还读着没导入的 `Image`/`save_png`
+# —— 静态闸会把它报成未绑定名字。删掉，行为不变（`check_save()` 才是真跑的那条）。
 
 
 def check_selftest():

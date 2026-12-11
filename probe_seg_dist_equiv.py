@@ -14,7 +14,9 @@
 
     blender -b -P _rigcheck/probe_seg_dist_equiv.py
 """
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+# 上面这行原为 `sys.path.insert(...)`，本文件却没 `import os/sys`（B4 注 bootstrap 时带进来的），
+# 于是「seg_dist 等价性证据」这个脚本自己在第 17 行就 NameError —— 证据跑不起来，比没有更糟。
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 import ast
 import json

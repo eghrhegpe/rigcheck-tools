@@ -1,0 +1,123 @@
+# -*- coding: utf-8 -*-
+"""smoke_start.py — 启动冒烟：每个登记脚本空参跑一次，只判「起不起来」。
+
+存在的理由：`testrun` 按文件 import 测试，测不到「脚本作为 CLI 启动」这条路。
+第 30 批我修过 30 个脚本 `import riglib` 早于 `sys.path.insert`、启动必崩，
+而 testrun 一直全绿 —— 因为那些文件要么缺 bpy 被 SKIP，要么测试只 import 函数。
+
+判据只有一条：**不许出现导入期错误**。
+    IMPORT_FAIL   ModuleNotFoundError / ImportError / 找不到模块
+    SYNTAX_FAIL   SyntaxError
+其余（参数缺失、SystemExit、业务断言失败、KeyError: 骨名）一律算 OK ——
+空参本来就跑不完业务，我们要的只是「模块能装进来」。
+
+用法：
+  python3 smoke_start.py                 # 只跑 py/python runner（快）
+  python3 smoke_start.py --blender       # 加上 blender_script / blender_file（慢，约 3s/个）
+  python3 smoke_start.py --only X.py --json out.json
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BLENDER = "/home/user/dev/_tools/blender-5.2.5-linux-x64/blender"
+IMPORT_ERR = re.compile(r"(ModuleNotFoundError|ImportError|SyntaxError|No module named)")
+# 业务层的「没找到」不算启动失败，单独排掉避免误判
+BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usage:|Usage:")
+
+
+def run_py(path, timeout):
+    try:
+        cp = subprocess.run([sys.executable, str(path)], cwd=str(HERE),
+                            capture_output=True, text=True, timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
+def run_blender(path, timeout):
+    try:
+        cp = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(path), "--"],
+                            cwd=str(HERE), capture_output=True, text=True, timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
+def classify(rc, out, err):
+    blob = (err or "") + "\n" + (out or "")
+    if rc == "TIMEOUT":
+        return "SLOW"
+    m = IMPORT_ERR.search(blob)
+    if m and not BENIGN.search(blob.split(m.group(0))[0][-200:]):
+        return "IMPORT_FAIL"
+    return "OK"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--blender", action="store_true")
+    ap.add_argument("--only")
+    ap.add_argument("--files", help="逗号分隔的文件名，只跑这些")
+    ap.add_argument("--json")
+    ap.add_argument("--timeout", type=int, default=6)
+    a = ap.parse_args()
+
+    sys.path.insert(0, str(HERE))
+    from rigcheck_tools import TOOLS
+
+    kinds = {"py", "python"}
+    if a.blender:
+        kinds |= {"blender_script", "blender_file", "blender"}
+    # --files 指定的文件即使没登记也跑：按有没有 import bpy 猜用哪个 runner
+    wanted = set(a.files.split(",")) if a.files else set()
+    specs = dict(TOOLS)
+    for f in sorted(wanted - {v.get("file") for v in TOOLS.values()}):
+        p0 = HERE / f
+        if not p0.exists():
+            continue
+        src = p0.read_text(encoding="utf-8", errors="replace")[:4000]
+        specs[f"__file__{f}"] = {"file": f, "runner": "blender_script" if "import bpy" in src else "py"}
+
+    rows = []
+    for name, spec in sorted(specs.items()):
+        if spec.get("runner") not in kinds:
+            continue
+        f = spec.get("file")
+        if a.files and f not in set(a.files.split(",")):
+            continue
+        if not f or (a.only and a.only != f):
+            continue
+        p = HERE / f
+        if not p.exists():
+            rows.append({"tool": name, "file": f, "status": "MISSING_FILE"})
+            continue
+        rc, out, err = (run_blender if "blender" in spec.get("runner", "") else run_py)(
+            p, a.timeout)
+        st = classify(rc, out, err)
+        print(f"  {st:11} {f}", flush=True)
+        detail = ""
+        if st == "IMPORT_FAIL":
+            line = next((l for l in (err or out).splitlines()
+                         if IMPORT_ERR.search(l)), "")
+            detail = line.strip()[:160]
+        rows.append({"tool": name, "file": f, "runner": spec.get("runner"),
+                     "status": st, "detail": detail})
+
+    bad = [r for r in rows if r["status"] not in ("OK", "SLOW")]
+    if a.json:
+        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    for r in bad:
+        print(f"{r['status']:11} {r['file']:38} {r.get('detail','')}")
+    n_ok = len(rows) - len(bad)
+    slow = sum(1 for r in rows if r["status"] == "SLOW")
+    print(f"SMOKESTART {len(rows)} 个 | OK {n_ok - slow} | 空参也在跑(SLOW) {slow} | 异常 {len(bad)}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

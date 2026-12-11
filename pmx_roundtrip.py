@@ -17,6 +17,9 @@ from pathlib import Path
 
 import bpy
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import riglib  # noqa: E402  （_argv 走 riglib.argv_after_dashdash：本文件此前从未 import 它）
+
 
 def _argv():
     return riglib.argv_after_dashdash()
