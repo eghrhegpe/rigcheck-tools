@@ -59,6 +59,11 @@ def status(path):
         d["state"], d["why"] = "NONE", "无 pre-commit"
     d["versioned_hook"] = has_v
     d["local_hook"] = has_l
+    # post-commit 只影响"绕过是否留痕"，不影响闸本身：有 pre 没 post 仍是 OK，但要说清代价
+    d["post_hook"] = os.path.exists(os.path.join(path, VERSIONED, "post-commit")) or \
+        os.path.exists(os.path.join(path, ".git", "hooks", "post-commit"))
+    if d["state"] == "VERSIONED_OK" and not d["post_hook"]:
+        d["why"] += "（无 post-commit：--no-verify 绕过不留痕）"
     return d
 
 
