@@ -23,7 +23,7 @@ def collect(blend):
     import bpy
     return {}
 def main():
-    p = subprocess.run(["/opt/blender", "-b", "-P", os.path.abspath(__file__),
+    p = subprocess.run(["/opt/blender", "-b", "--python-exit-code", "1", "-P", os.path.abspath(__file__),
                         "--", "x.blend", "--facts"], capture_output=True, text=True)
     return p
 '''
@@ -55,7 +55,7 @@ def case_spawn_without_p_flag():
 
 def case_foreign_file_not_dual():
     """`-P` 但我传的是别人的文件、不传 `__file__` → 不算双模（避免「起了 Blender」就豁免）。"""
-    f = _w('import subprocess\ndef go():\n    subprocess.run(["blender", "-b", "-P", "pose_canonical.py"])\n')
+    f = _w('import subprocess\ndef go():\n    subprocess.run(["blender", "-b", "--python-exit-code", "1", "-P", "pose_canonical.py"])\n')
     return toollint._self_spawns_blender(f) is False
 
 

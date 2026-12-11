@@ -4026,7 +4026,13 @@ def cmd_selftest(a) -> int:
     不存在、一个报「只命中 0/12 件」——都是 cwd 假设，不是判据错）。
     一次跑全并汇总（别学旧的逐条 fail：修一条才看见下一条）。
     """
-    files = sorted(p for p in HERE.glob("test_*.py") if not a.only or a.only in p.name)
+    files = sorted([p for p in HERE.glob("test_*.py")] +
+                   [p for p in (HERE / "tests").glob("test_*.py")])
+    # 2026-12-11：`_rigcheck/tests/` 下的 8 个 test_*.py 此前没有任何执行入口（只被注释引用过），
+    # 与 R31-F3 修的是同一个病，只是漏了一层目录。接进来当场就红了一条真缺陷（见 docs/2026-12-11 D-15）。
+    if a.only:
+        files = [p for p in files if a.only in p.name]
+
     if not files:
         print(f"× 没找到测试件（--only={a.only} 过滤后为空）")
         return 1
@@ -6601,6 +6607,18 @@ def main(argv=None) -> int:
     sv.set_defaults(func=cmd_serve)
 
     a = ap.parse_args(argv)
+
+    # 首次运行引导（ADR-009 §二十.225）：core.hooksPath 是本地配置、不进 git，新克隆上"hook 已提交"
+    # 等于不存在。只在有 FAIL 态仓时打一行，全 OK 时零输出；设 RIGCHECK_NO_NUDGE=1 可关。
+    if getattr(a, "cmd", "") != "hooks" and os.environ.get("RIGCHECK_NO_NUDGE") != "1":
+        try:
+            import hooks_guard as _hg
+            _bad = _hg.nudge(str(ROOT))
+        except Exception:                    # 引导不许影响主流程
+            _bad = []
+        if _bad:
+            print(f"[hooks] 这些仓的版本化 hook 没生效：{'、'.join(_bad)} → "
+                  f"python3 {Path(__file__).name} hooks --fix", file=sys.stderr)
     return a.func(a)
 
 
