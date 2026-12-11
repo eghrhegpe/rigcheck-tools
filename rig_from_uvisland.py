@@ -12,6 +12,8 @@
 用法: blender -b --factory-startup -P rig_from_uvisland.py -- <in.glb> [--render <dir>] [--save <out.blend>]
 """
 import bpy, sys, os, json
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.geom import seg_dist  # noqa: E402
 from mathutils import Vector
 from collections import defaultdict

@@ -3,6 +3,8 @@
 用法: blender -b -P _rigcheck/rig_min_full.py -- <v8.obj> <outdir>
 """
 import bpy, sys, math, bmesh
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.rig import new_bone  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import evald as _evald  # noqa: E402  （唯一实现：core/eval.py）

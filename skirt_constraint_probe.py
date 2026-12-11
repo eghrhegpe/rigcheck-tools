@@ -43,6 +43,8 @@ def load(path):
 
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 import os

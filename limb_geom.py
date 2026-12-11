@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import numpy as np
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import seg_dist as _seg_dist
 
 # 手指必须在列：Rigify 的 `DEF-f_index.01.L` 起头是 f_index，不在表里就等于「手没有骨」

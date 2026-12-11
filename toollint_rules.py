@@ -19,6 +19,8 @@ import os
 import re
 from pathlib import Path
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
 
 
@@ -725,3 +727,59 @@ def name_lint_verdict(hits, frozen):
     gone = [(f, lit) for f, lits in allow.items() for lit, cap in lits.items()
             if got.get((f, lit), 0) < cap]
     return new, sorted(gone)
+
+
+# ---------------------------------------------------------------- 规则 26（P1）
+# 本仓模块的 import 位置（第 31–32 批共 91 个文件踩过三种变体）
+LOCAL_MODS = {"riglib", "rigcheck_util", "testkit", "core", "pose_sweep", "pose_util"}
+
+
+def check_import_order(here: Path, only=None):
+    """规则 26：仓内模块的 import 必须在路径自举之后，且模块 docstring 必须最前。
+
+    三种变体都在这个仓里真实发生过，且 `testrun` 全是绿的（它 import 文件、不跑 CLI）：
+      1. `import riglib` 写在 `sys.path.insert` 之前 → Blender 起不来（No module named）
+      2. blender 脚本根本没有 `sys.path.insert` → 同上
+      3. import 被插到模块 docstring 之前 → docstring 变普通表达式，`__doc__` 为空
+
+    判据分两条，互不牵连：
+      A. 首语句是 import、而紧接着是字符串表达式 → docstring 被挤后。（对所有文件都查）
+      B. 含 `import bpy` 的文件里，仓内模块的 import 行号早于第一处路径自举 → 起不来。
+         py runner 不查：「python3 xxx.py」时 sys.path[0] 就是脚本目录，本来就能 import。
+    """
+    hits = []
+    for p in _scan(here, "*.py", only):
+        try:
+            src = p.read_text(encoding="utf-8", errors="ignore")
+            tree = fastast.parse(src)
+        except SyntaxError:
+            continue
+        body = tree.body
+        if len(body) >= 2 and isinstance(body[0], (ast.Import, ast.ImportFrom)):
+            nxt = body[1]
+            if (isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant)
+                    and isinstance(nxt.value.value, str)):
+                hits.append((p.name, body[0].lineno,
+                             "import 排在模块 docstring 之前（docstring 会被当成普通表达式）"))
+        if "import bpy" not in src:
+            continue
+        lines = src.split("\n")
+        boot = next((i + 1 for i, l in enumerate(lines)
+                     if "sys.path.insert" in l and "dirname" in l), None)
+        if boot is None:
+            boot = next((i + 1 for i, l in enumerate(lines) if "sys.path.insert" in l), None)
+        for node in body:
+            mods = set()
+            if isinstance(node, ast.Import):
+                mods = {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                mods = {(node.module or "").split(".")[0]}
+            if not (mods & LOCAL_MODS):
+                continue
+            if boot is None:
+                hits.append((p.name, node.lineno,
+                             "blender 脚本 import 仓内模块，但全文件没有 sys.path 自举"))
+            elif node.lineno < boot:
+                hits.append((p.name, node.lineno,
+                             f"import 仓内模块({','.join(sorted(mods & LOCAL_MODS))}) 早于路径自举（第 {boot} 行）"))
+    return hits

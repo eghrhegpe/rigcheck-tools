@@ -10,6 +10,8 @@
 用法：blender -b -P _rigcheck/skirt_rig_min.py -- <mesh.glb> <out.glb> [ZCAP=0.68] [BAND=0.10]
 """
 import bpy, sys, math, bmesh
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.rig import new_bone  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix

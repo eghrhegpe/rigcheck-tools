@@ -14,6 +14,8 @@
 用法: blender -b --factory-startup -P rig_from_obj.py -- <in.obj> [--render <dir>] [--save <out.blend>]
 """
 import bpy, sys, os, json, math
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.geom import seg_dist  # noqa: E402  （唯一实现：core/geom.py）
 from mathutils import Vector
 

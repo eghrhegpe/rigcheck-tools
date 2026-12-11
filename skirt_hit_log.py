@@ -94,6 +94,8 @@ for b in arm.data.bones:
     if b.name in CN:
         AX.append((b.name, mw @ b.head_local, mw @ b.tail_local))
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 if RL and RL > 0.01:
     bodyV = {i for i in range(n) if i not in skirtV and min(dseg(co[i], h, t) for _, h, t in AX) < RL}

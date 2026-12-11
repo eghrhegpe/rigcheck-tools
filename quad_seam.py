@@ -7,6 +7,8 @@
 读数（芳乃私服 v4，29,807 面 / 82.7% 四边面）：1,814 岛 / 占用 76.3% / 自重叠 544 格 /
     p95 1.69 / p99 2.69 / 未解面 4,979（17%）。对照 Tripo 智能UV 80.0% / 1.30 倍内、xatlas 56.7%。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 from core import topo
 import json

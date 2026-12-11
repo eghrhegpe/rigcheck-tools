@@ -13,6 +13,8 @@
   blender -b --python _rigcheck/uv_conncomp_probe.py -- --src x_welded.obj \
       --out-json r.json [--out-obj y.obj] [--margin 0.002]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import bpy
 import bmesh

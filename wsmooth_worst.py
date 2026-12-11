@@ -5,6 +5,8 @@
 同侧、同肢体优先：平滑时只动被命中顶点，邻点仅在网格拓扑上取，不做跨侧跳。
 用法：blender -b --factory-startup -P wsmooth_worst.py -- <blend> <out.blend> [--side R] [--rings 2] [--iters 2] [--edges 6] [--mm 40]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import sys

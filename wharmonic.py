@@ -6,6 +6,8 @@
 用法：blender -b --factory-startup -P wharmonic.py -- <blend> <out.blend>
        --side L|R --z0 60 --z1 220 [--zfix 6] [--bones ...]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import os

@@ -8,6 +8,8 @@
         --side L --mm 40 --thresh 1.0 [--rings 1] [--cuts 1] [--xsign -1]
 输出：DENSIFY_STRAIN {edges_hot, edges_sel, verts_before/after, faces_before/after, max_inc_mm}
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import os

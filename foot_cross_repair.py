@@ -13,6 +13,8 @@
 环境：APPLY=1 才落盘（默认 dry，只报告）；THR（默认 0.0684=4×REF）、EXCL（0.20）、SHIN_MIN（0.20）
 """
 import bpy, sys, os
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")

@@ -4,6 +4,8 @@
 用法: blender -b -P _rigcheck/rig_parts.py -- <v8.obj> <out.glb>
 """
 import bpy, sys, math, bmesh
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.rig import new_bone  # noqa: E402
 from mathutils import Vector, Matrix
 

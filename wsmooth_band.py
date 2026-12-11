@@ -4,6 +4,8 @@
 种子：x 符号匹配且 z ∈ [zmin, zmax]，再向外 BFS R 层。平滑核：自身 50% + 邻点均值 50%，k 次，最后一次归一。
 用法：blender -b --factory-startup -P wsmooth_band.py -- <blend> <out.blend> --zmin 90 --zmax 130 --side R [--rings 2] [--iters 2]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import sys

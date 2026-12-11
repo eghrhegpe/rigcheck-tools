@@ -90,6 +90,8 @@ import tempfile
 import warnings
 from pathlib import Path
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨候选根扫账本（2026-12-03）
 import rigcheck_util  # 规则 16 指纹判定单源（R38-F8：judge_readout_fingerprint）
@@ -1971,6 +1973,8 @@ def run(root: Path, here: Path) -> int:
          trules.check_atomic_tmp_unique(here)),
         ("asset-ptr", "files.* 指针是资产目录相对（规范 = 仓根相对，docs/714）",
          trules.check_asset_ptr_canonical(root)),
+        ("import-order", "仓内模块的 import 早于路径自举 / 排在模块 docstring 之前（脚本起不来）",
+         trules.check_import_order(here)),
         ("silent-broad-except", "静默吞未知异常（except Exception 后仅 pass/continue）只罚增量，R43-F5",
          trules.check_silent_broad_except(here)),
         ("banner-visible", "判词横幅前缀不在台账 digest 里（run.py 的 keep 摘要会整行吞掉，R44）",
@@ -2141,6 +2145,8 @@ def run_fast(root: Path, here: Path) -> int:
          trules.check_polygon_area_fan(here, only=fileset)),
         ("atomic-tmp", "原子写临时名是定值（并发互踩）",
          trules.check_atomic_tmp_unique(here, only=fileset)),
+        ("import-order", "仓内模块 import 早于路径自举 / 排在 docstring 之前",
+         trules.check_import_order(here, only=fileset)),
         ("silent-broad-except", "静默吞未知异常（except Exception 仅 pass/continue）",
          trules.check_silent_broad_except(here, only=fileset)),
         ("asset-name", "代码字面量新写死资产名/服装名",

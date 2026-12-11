@@ -7,6 +7,8 @@ z_end 是 f=0.5 的位置（mm，从地面量），bw 是过渡半宽，k 是 ta
        --zends 90,107,125,145 --bws 40,60,80 --ks 1.0 [--save <out.blend> --best]
 输出：PROFSWEEP 一行（每参数一组 R/L 的 abs max、p99、短边单列）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import itertools
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）

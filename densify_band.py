@@ -11,6 +11,8 @@ Edit-mode subdivide 会**自动插值顶点组权重**（这是 bmesh.ops 做不
         --side L --zmin <mm> --zmax <mm> [--xsign -1|1] [--cuts 1]
 输出：DENSIFY {verts_before, verts_after, faces_sub, zmin, zmax}
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import os

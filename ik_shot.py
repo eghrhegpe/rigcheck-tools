@@ -11,6 +11,8 @@
 用法：blender -b --factory-startup -P ik_shot.py -- <blend> <out_prefix> --side L --mm 40 \
         --az 0 --mode gray|wband
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import os
 import sys

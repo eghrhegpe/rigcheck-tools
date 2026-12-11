@@ -32,9 +32,16 @@ def staged_paths(repo: str) -> list:
 
 
 def allowed_prefixes(path: str) -> list:
+    """一文件一行；`#` 开头是注释。
+
+    BOM 与 CRLF 都要吃干净：Windows 上存的清单若带 BOM，第一条前缀会变成
+    `\\ufeffmine.py`，永远匹配不上——闸不会报错，只会**默默把这条当没写**，
+    于是「明明写了却被拦」。`utf-8-sig` 去 BOM，`strip()` 去 `\\r`。
+    """
     try:
-        with open(path, encoding="utf-8") as f:
-            return [ln.strip() for ln in f if ln.strip() and not ln.strip().startswith("#")]
+        with open(path, encoding="utf-8-sig") as f:
+            return [ln.strip().lstrip("\ufeff") for ln in f
+                    if ln.strip() and not ln.strip().startswith("#")]
     except FileNotFoundError:
         return []
 
@@ -44,6 +51,7 @@ def session_path_lists(repo: str) -> dict:
 
     `.session_paths` ⇒ "shared"；`.session_paths.<x>` ⇒ x。
     空文件/全注释的清单不算一份（否则建个空文件就把所有人的提交堵死）。
+    目录名长得像清单的（`.session_paths.d/`）不算一份——那是放模板/日志的地方。
     """
     out = {}
     for name in sorted(os.listdir(repo)):
@@ -59,20 +67,39 @@ def session_path_lists(repo: str) -> dict:
     return out
 
 
+def _match(path: str, prefixes: list) -> bool:
+    """清单里 `*` 结尾按前缀比，其余按整条相等。
+
+    只有**结尾**的 `*` 是通配：`docs/*` 匹配 `docs/a/b.md`。
+    中间的 `*`（`docs/*.md`）按字面比——不认 glob 是故意的：路径闸只回答
+    「这条是不是我的」，认全 glob 只会让「为什么没拦住」变成一门玄学。
+    """
+    for a in prefixes:
+        if a.endswith("*"):
+            if path.startswith(a[:-1]):
+                return True
+        elif path == a:
+            return True
+    return False
+
+
 def violations(cached: list, allow: list) -> list:
-    """不在清单内的 staged 路径。清单里 `*` 结尾按目录前缀比。"""
+    """不在清单内的 staged 路径。"""
+    return [p for p in cached if not _match(p, allow)]
+
+
+def claimed_by_others(cached: list, lists: dict, me: str) -> list:
+    """被**别人**认领了的 staged 路径 → [(路径, 认领人…)]。
+
+    用于「身份名没登记」那一档：比严格档松、比并集档紧。没登记的人自己新加的文件
+    没人认领 → 放行；别的会话登记过的路径 → 一律拦。正好是「被扫进提交」的形状，
+    又不会因为一个拼错的身份名把人家所有提交堵死（堵死的结果是所有人学会 SKIP）。
+    """
     out = []
     for p in cached:
-        hit = False
-        for a in allow:
-            if a.endswith("*"):
-                hit = p.startswith(a[:-1])
-            else:
-                hit = p == a
-            if hit:
-                break
-        if not hit:
-            out.append(p)
+        owners = [o for o, pre in lists.items() if o != me and _match(p, pre)]
+        if owners:
+            out.append((p, ",".join(sorted(owners))))
     return out
 
 
@@ -341,10 +368,26 @@ def main(repo: str = ".") -> int:
     # 判据用**我这一份**，不是并集。并集只能回答「有没有人认领这条路」，
     # 回答不了「这条路是不是我的」——两路会话都登记时，并集会把 A 扫进 B 的文件照单放行
     # （2026-12-11 实测正控：A 提交里带 B 的 `theirs.py`，并集口径 rc=0，等于没闸）。
-    # 没报身份（PRECOMMIT_SESSION）时退回并集：退而求其次，但要打一行说明它拦不住互扫。
+    #
+    # 三档（从紧到松），每档都写明它到底拦得住什么：
+    #   ① 身份已登记 → 只认自己那份（严格档）；
+    #   ② 身份没登记（拼错/新会话）→ 只拦「别人认领的」（中档）；不能因为名字打错就把
+    #      人家所有提交堵死——堵死的结果是所有人学会 SKIP，等于没闸；
+    #   ③ 没报身份 → 并集（弱档），并显式说明拦不住互扫。
     me = os.environ.get("PRECOMMIT_SESSION", "").strip()
-    allow = lists.get(me, []) if me else union
-    bad = violations(staged_paths(repo), allow)
+    cached_paths = staged_paths(repo)
+    if me and me in lists:
+        bad = violations(cached_paths, lists[me])
+        basis = f"{LIST_NAME}.{me}"
+        tier = 1
+    elif me:
+        bad = claimed_by_others(cached_paths, lists, me)
+        basis = f"未登记的名字 {me!r}（只拦别人认领的路径）"
+        tier = 2
+    else:
+        bad = violations(cached_paths, union)
+        basis = "并集（未设 PRECOMMIT_SESSION，拦不住互扫）"
+        tier = 3
     if not bad:
         return 0
     if os.environ.get("SKIP_PRECOMMIT") == "1":
@@ -353,16 +396,17 @@ def main(repo: str = ".") -> int:
             print(f"  - {p}")
         _log_skip(repo, "path_scope", bad)
         return 0
-    if me:
-        print(f"[precommit] staged 里有 {len(bad)} 条不在 {LIST_NAME}.{me} 内（可能是并行会话的改动）：")
+    if tier == 1:
+        print(f"[precommit] staged 里有 {len(bad)} 条不在 {basis} 内（可能是并行会话的改动）：")
     else:
-        print(f"[precommit] staged 里有 {len(bad)} 条不在清单并集内"
-              f"（未设 PRECOMMIT_SESSION：只能判「没人认领」，拦不住并行会话互扫）：")
+        print(f"[precommit] staged 里有 {len(bad)} 条按【{basis}】判越界：")
         print(f"  并集来自：{', '.join(sorted(lists))}")
     for p in bad:
         print(f"  - {p}")
-    if me:
-        print(f"  是你的就写进 {LIST_NAME}.{me}；不是你的就 git restore --staged <路径>。")
+    if tier == 2:
+        print(f"  要收紧：把 {me!r} 写进清单名（{LIST_NAME}.{me}）。")
+    elif tier == 1:
+        print(f"  是你的就写进 {basis}；不是你的就 git restore --staged <路径>。")
     else:
         print(f"  要真拦互扫：export PRECOMMIT_SESSION=<你的名字>，并写一份 {LIST_NAME}.<你的名字>。")
     print("确认要一起提交：SKIP_PRECOMMIT=1 git commit ...（会记 precommit_skips.log）。")

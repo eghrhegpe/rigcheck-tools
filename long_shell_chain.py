@@ -34,6 +34,8 @@
     别套本工具——--multi-min 1 放行后 +5,341 超线边（12649→17990），净亏；小壳撕裂
     ≤50mm 量级时直接写 known_limits 更划算。放宽 --min-span/--multi-min 前先算这笔账。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import topo
 import bpy, sys, json
 import numpy as np

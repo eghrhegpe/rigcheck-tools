@@ -8,6 +8,8 @@
 用法：blender -b --factory-startup -P wgrad_limit.py -- <blend> <out.blend>
        --side L|R --g 0.012 --passes 6 [--zmax 260] [--bones DEF-foot.L,DEF-shin.L,DEF-toe.L]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import os

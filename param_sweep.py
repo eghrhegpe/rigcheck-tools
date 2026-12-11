@@ -21,6 +21,8 @@ import json, sys
 from pathlib import Path
 
 import bpy
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.eval import vert_array as _vert_array  # noqa: E402
 import numpy as np
 from mathutils import kdtree

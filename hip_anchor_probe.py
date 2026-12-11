@@ -12,6 +12,8 @@
     $RIGCHECK_BLENDER -b -P hip_anchor_probe.py -- <rigged.glb> [--out DIR] [--render DIR]
 """
 import bpy
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
 import sys
 import json

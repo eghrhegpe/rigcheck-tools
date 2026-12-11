@@ -18,6 +18,8 @@
 判据：改完 `DEF-foot.{S}` 的最大权重须 ≥ floor，且被改顶点数 > 0；否则脚本非零退出，
 避免「跑了但什么也没改」被当成修好。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import sys

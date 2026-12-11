@@ -9,6 +9,8 @@
 
 用法: blender -b --factory-startup -P rig_from_component.py -- <in.obj> [--render <dir>] [--save <out.blend>]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import topo
 import bpy, sys, os, json
 from core.geom import seg_dist  # noqa: E402

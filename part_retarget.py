@@ -16,6 +16,8 @@
 两处刻意不同：① 这里守恒的是「被收走的质心」而不是整份权重——原有正确权重不动；
 ② 不做 radius 截断，最近骨就是兜底，避免制造零权重顶点（v1 的坑）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import os

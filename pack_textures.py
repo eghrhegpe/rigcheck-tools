@@ -25,6 +25,8 @@ import sys
 
 import bpy
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from riglib import argv_after_dashdash  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

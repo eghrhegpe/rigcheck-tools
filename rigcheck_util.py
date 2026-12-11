@@ -1370,6 +1370,8 @@ def motion_smoke_ok(checks, root=None, primary=None):
 BIND_STAGE_NAMES = tuple(s["name"] for s in BIND_STAGES)
 
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.geom import seg_dist as seg_dist  # noqa: E402,F401  （唯一实现在 core/geom.py；此处保留旧导入面）
 
 

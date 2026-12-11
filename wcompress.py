@@ -7,6 +7,8 @@
 用法：blender -b --factory-startup -P wcompress.py -- <blend> <out.blend>
        --side L|R --bone DEF-foot.L --z0 76 --z1 160 [--power 1]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import json
 import os

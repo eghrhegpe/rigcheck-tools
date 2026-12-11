@@ -34,6 +34,8 @@ def _script(stem):
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
 import viewer_serve  # noqa: E402
 import status_scan  # noqa: E402
