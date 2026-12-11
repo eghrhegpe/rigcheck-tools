@@ -320,12 +320,24 @@ def main() -> int:
         return 2
 
     # 每层（chains_n 个角度）每节（segs_n）三节点高度；半径取该高度上裙顶点 r 的 p90
+    # --ring-part：环半径改由指定件算（内衬比外层往里 30-50mm；共用一个环时外层半径会让
+    # collider 够不到内衬皮，ADR 二十.199）。只影响骨环落点，静止姿态不变。
+    PCT = float(o.get("ring-pct") or 90)
+    RP = (o.get("ring-part") or "").strip()
+    Vring = V
+    if RP:
+        rp = bpy.data.objects.get(RP)
+        if rp is None:
+            print("SKIRT FAIL --ring-part %s 不在场景里" % RP)
+            return 2
+        Vring = np.array([(rp.matrix_world @ v.co)[:] for v in rp.data.vertices])
+        print("SKIRT ring-part=%s verts=%d pct=%.0f" % (RP, len(Vring), PCT))
     nodes_z = [z_hi - span * (k / segs_n) for k in range(segs_n + 1)]
     radii = []
     for k, z in enumerate(nodes_z):
-        band = V[np.abs(V[:, 2] - z) < span / (segs_n * 2) + 1e-6]
+        band = Vring[np.abs(Vring[:, 2] - z) < span / (segs_n * 2) + 1e-6]
         r = np.sqrt(band[:, 0] ** 2 + band[:, 1] ** 2) if len(band) else np.array([0.15])
-        radii.append(float(np.percentile(r, 90)))
+        radii.append(float(np.percentile(r, PCT)))
 
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
