@@ -73,7 +73,11 @@ if "VRMC_vrm" not in js["extensionsUsed"]:
     js["extensionsUsed"].append("VRMC_vrm")
 if "VRMC_vrm" not in js["extensionsUsed"]:
     js["extensionsUsed"].append("VRMC_vrm")
-js.setdefault("extensions", {})["VRMC_vrm"] = {
+exts = js.get("extensions")
+if not isinstance(exts, dict):
+    exts = {}
+    js["extensions"] = exts
+exts["VRMC_vrm"] = {
     "specVersion": "1.0",
     "meta": {
         "name": NAME,
@@ -111,7 +115,7 @@ while off2 < L2:
     if ctype == 0x4E4F534A:
         js2 = json.loads(rb[off2 + 8:off2 + 8 + clen].decode("utf-8"))
     off2 += 8 + clen
-ext2 = js2.get("extensions", {}).get("VRMC_vrm", {})
+ext2 = (js2.get("extensions") or {}).get("VRMC_vrm") or {}
 hb2 = ext2.get("humanoid", {}).get("humanBones", {})
 assert "VRMC_vrm" in js2.get("extensionsUsed", []), "extensionsUsed 缺 VRMC_vrm"
 assert len(hb2) == len(human), "humanBones 数量不一致"
