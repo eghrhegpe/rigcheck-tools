@@ -2113,26 +2113,35 @@ def run(root: Path, here: Path) -> int:
     return rc
 
 
-def _staged_py(here: Path):
-    """本次 staged 的根级 `_rigcheck/*.py`：文件名、其中**新增**的文件名、每文件新增行号。
+def _diff_py(here: Path, since: str = ""):
+    """本次改动的根级 `_rigcheck/*.py`：文件名、其中**新增**的文件名、每文件新增行号。
+
+    `since` 为空 = 只看 staged（pre-commit 形态）；给了 rev = `rev...HEAD` 加 staged
+    （CI 形态：分支相对基线的全部改动）。
 
     为什么行号：改了老文件的一行，不该被这文件里的历史违规连坐（7a/7b 同一个坑）。
     """
     import subprocess
 
+    rng = ["--cached"] if not since else [f"{since}...HEAD"]
+
     def _ls(flag: str) -> list:
-        r = subprocess.run(["git", "-C", str(here), "diff", "--cached", "--name-only", "-z",
-                            "--diff-filter=" + flag], capture_output=True, text=True)
+        r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
+                           ["--name-only", "-z", "--diff-filter=" + flag],
+                           capture_output=True, text=True)
         return [p for p in (r.stdout or "").split("\0") if p]
 
     def _keep(p: str) -> bool:
-        return p.endswith(".py") and "/" not in p and p != "__init__.py"
+        # 存在性也判：区间里被加又被删的件（并行会话常见）不该参与行级判据
+        return (p.endswith(".py") and "/" not in p and p != "__init__.py"
+                and (here / p).is_file())
 
     files = [_p for _p in _ls("AM") if _keep(_p)]
     newf = {p for p in _ls("A") if _keep(p)}
     added = {}
     for p in files:
-        r = subprocess.run(["git", "-C", str(here), "diff", "--cached", "-U0", "--no-color", "--", p],
+        r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
+                           ["-U0", "--no-color", "--", p],
                            capture_output=True, text=True)
         out, ln = set(), None
         for line in (r.stdout or "").splitlines():
@@ -2156,7 +2165,12 @@ def _staged_py(here: Path):
     return files, newf, added
 
 
-def run_fast(root: Path, here: Path) -> int:
+def _staged_py(here: Path):
+    """兼容旧名：pre-commit 形态（等价 `_diff_py(here, "")`）。"""
+    return _diff_py(here, "")
+
+
+def run_fast(root: Path, here: Path, since: str = "") -> int:
     """pre-commit 形态（D7-7c）：只判本次 staged 的根级脚本，行级判据只认本次新增行。
 
     选型：只留「新件最容易踩、且能定位到行」的几条——未收编（新件整文件判）、
@@ -2165,9 +2179,10 @@ def run_fast(root: Path, here: Path) -> int:
     不跑：016 覆盖、台账三方一致、UV/flag 镜像、three 缓存、viewer 契约、docs 跨仓引用——
     这些是全树一致性、且由并行会话共同决定，拿它们拦单人提交只会逼出 SKIP_PRECOMMIT。
     """
-    files, newf, added = _staged_py(here)
+    files, newf, added = _diff_py(here, since)
     if not files:
-        print("toollint(fast)：本次没有根级 _rigcheck/*.py 改动（跳）")
+        where = f"相对 {since}" if since else "本次"
+        print(f"toollint(fast)：{where}没有根级 _rigcheck/*.py 改动（跳）")
         return 0
     rc = 0
 
@@ -2256,4 +2271,10 @@ if __name__ == "__main__":
         sys.exit(0)
     if "--fast" in _sys.argv:
         sys.exit(run_fast(_here.parent, _here))
+    if "--since" in _sys.argv:
+        i = _sys.argv.index("--since")
+        rev = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
+        if not rev:
+            sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
+        sys.exit(run_fast(_here.parent, _here, since=rev))
     sys.exit(run(_here.parent, _here))
