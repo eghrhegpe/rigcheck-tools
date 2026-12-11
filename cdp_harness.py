@@ -284,7 +284,7 @@ class Cdp:
                   f"｜{detail[:200]}", file=sys.stderr)
         else:
             self.last_error = None
-        return r.get("result", {}).get("value")
+        return (r.get("result") or {}).get("value")
 
     async def go(self, url):
         await self.cmd("Page.navigate", url=url)

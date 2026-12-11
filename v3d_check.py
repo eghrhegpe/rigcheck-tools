@@ -88,10 +88,10 @@ def main():
     result = asyncio.run(run())
     print(json.dumps(result, ensure_ascii=False, indent=2))
     good = (result.get("borrowed") and
-            result.get("afterClick", {}).get("tab") == "variant" and
-            result.get("afterClick", {}).get("tComp") and
-            result.get("afterBackToDefect", {}).get("viewportParent") in ("pane-defect", "dViewStage") and
-            result.get("afterBackToDefect", {}).get("tDef"))
+            (result.get("afterClick") or {}).get("tab") == "variant" and
+            (result.get("afterClick") or {}).get("tComp") and
+            (result.get("afterBackToDefect") or {}).get("viewportParent") in ("pane-defect", "dViewStage") and
+            (result.get("afterBackToDefect") or {}).get("tDef"))
     print("VERDICT:", "PASS" if good else "FAIL")
     return 0 if good else 1
 

@@ -107,18 +107,18 @@ def main():
     good = (result.get("ready") and result.get("deepReady")
             and s.get("modeBtns") == 5 and s.get("defaultOn") == "sus"
             and s.get("oldCompGone") and s.get("oldSusGone") and s.get("sumLink")
-            and result.get("flags", {}).get("vmode") == "flags"
-            and "碎裂" in result.get("flags", {}).get("legend", "")
-            and "vmode=flags" in result.get("flags", {}).get("url", "")
-            and result.get("band", {}).get("vmode") == "band"
-            and "腿/臀" in result.get("band", {}).get("legend", "")
-            and result.get("clay", {}).get("vmode") == "clay"
-            and result.get("sus", {}).get("vmode") == "sus"
-            and "可疑" in result.get("sus", {}).get("guide", "")
-            and result.get("picked", {}).get("hasGo")
-            and result.get("linked", {}).get("vtab") == "parts"
-            and result.get("linked", {}).get("highlighted", 0) >= 1
-            and result.get("deep", {}).get("vmode") == "flags")
+            and (result.get("flags") or {}).get("vmode") == "flags"
+            and "碎裂" in (result.get("flags") or {}).get("legend", "")
+            and "vmode=flags" in (result.get("flags") or {}).get("url", "")
+            and (result.get("band") or {}).get("vmode") == "band"
+            and "腿/臀" in (result.get("band") or {}).get("legend", "")
+            and (result.get("clay") or {}).get("vmode") == "clay"
+            and (result.get("sus") or {}).get("vmode") == "sus"
+            and "可疑" in (result.get("sus") or {}).get("guide", "")
+            and (result.get("picked") or {}).get("hasGo")
+            and (result.get("linked") or {}).get("vtab") == "parts"
+            and (result.get("linked") or {}).get("highlighted", 0) >= 1
+            and (result.get("deep") or {}).get("vmode") == "flags")
     print("VERDICT:", "PASS" if good else "FAIL")
     return 0 if good else 1
 

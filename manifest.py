@@ -1050,7 +1050,7 @@ def _verdict(rec, bind_val, probe, anim, checks, kept_deform, kept_anim, kept_an
                  else probe_failed_poses(kept_deform) > 0)
     anim_bad = (bool(anim.get("gate_mm") and any(
                     a["max_mm"] > anim["gate_mm"]
-                    for a in checks.get("anim_probe", {}).get("by_action", {}).values()))
+                    for a in (checks.get("anim_probe") or {}).get("by_action", {}).values()))
                 if anim is not None else bool(kept_anim_gate and any(
                     (a.get("max_mm") or 0) > kept_anim_gate
                     for a in (kept_anim.get("by_action") or {}).values()
