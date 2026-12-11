@@ -41,7 +41,9 @@ NOTHING = "print('只是打印，不是测试')\n"
 class JudgementCounts(unittest.TestCase):
     def test_main_guard_via_helper_is_counted(self):
         with tempfile.TemporaryDirectory() as td:
-            self.assertEqual(T._judgement_counts(_mk(td, "t.py", MAIN_VIA_HELPER)), (0, 1))
+            mod_n, main_n = T._judgement_counts(_mk(td, "t.py", MAIN_VIA_HELPER))
+            self.assertEqual(mod_n, 0)
+            self.assertGreater(main_n, 0)        # 具体条数会随「调用也算入口」的口径变，不钉死
 
     def test_module_level_is_already_run(self):
         with tempfile.TemporaryDirectory() as td:
@@ -100,6 +102,33 @@ class NotestBaseline(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         missing = [n for n in names if not (HERE / n).exists()]
         self.assertEqual(missing, [], f"基线里的文件已不存在：{missing}")
+
+
+ENV_FAIL = ("def main():\n"
+            "    open('/x/.work/trials/t3_features/b1.obj')\n\n"
+            "if __name__ == '__main__':\n"
+            "    main()\n")
+LOOP_MAIN = ("CASES = [1, 2]\n\ndef main():\n    for c in CASES:\n        assert c\n\n"
+             "if __name__ == '__main__':\n    main()\n")
+
+
+class EnvAndLoops(unittest.TestCase):
+    """缺本机件 → ENV（不许混成 FAIL，也不许静默 PASS）；main 里有循环 → 不许判 NOTEST。"""
+
+    def test_missing_work_fixture_is_env(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = []
+            st = T.run_file(_mk(td, "t.py", ENV_FAIL), rep)
+            self.assertEqual(st, "ENV")
+            self.assertIn(".work/", rep[0].get("why", ""))
+
+    def test_main_loop_counts_as_live(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertNotEqual(T._judgement_counts(_mk(td, "t.py", LOOP_MAIN)), (0, 0))
+
+    def test_env_missing_ignores_unrelated_missing_file(self):
+        self.assertEqual(T._env_missing("FileNotFoundError: No such file or directory: '/tmp/x'"), "")
+        self.assertIn("/.work/", T._env_missing("No such file or directory: '/a/.work/b.json'"))
 
 
 if __name__ == "__main__":

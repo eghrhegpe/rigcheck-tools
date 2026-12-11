@@ -5,6 +5,14 @@
 「裸 assert + test_ 函数」，而环境里没有 pytest。结果是后者长期没有被跑过，
 判据分叉（uv_overlap 4.90% 假阳）就是在这个盲区里活了两周。
 
+2026-12-11 补的第二层盲区：310 个 test_*.py 里有 92 个的判据全在 main() 里——
+CI 的 discover 找不到用例、这里报 PASS_INLINE n=0，两边都绿、一条断言没跑
+（core.verdict 的唯一测试 test_verdict.py 就在其中）。现在按 AST 分档：
+  模块级有判据 → inline PASS（n 记真数，不重跑，那批带副作用）
+  只在 main 里 → 子进程 `python file.py` 跑一次（mode=main）
+  什么都没有   → NOTEST（存量进 testrun_notest_baseline.txt，新增判红）
+  缺本机件（.work / rigcheck-dist）→ ENV（单独一档，带缺失路径，不混进 FAIL）
+
 用法：
     python3 testrun.py                      # 全部
     python3 testrun.py test_split_gate ...  # 指定文件（可略 .py）
@@ -21,6 +29,7 @@ import tempfile
 import inspect
 import io
 import json
+import re
 import sys
 import traceback
 import unittest
@@ -102,7 +111,12 @@ def _judgement_counts(path):
                  for k in funcs}
 
     def _block(nodes):
-        return _direct(nodes) + sum(score.get(c, 0) for c in _calls(nodes))
+        # 「调了东西」也算判据入口：test_toollint_banner 是 `ok = fn()` 自己累加 bad，
+        # 既无 assert 也无 check()，只看那两样会误判成 NOTEST（2026-12-11 实测）。
+        # 只放行纯输出/纯 IO 的调用——那种文件才真的不是测试。
+        live = [c for c in _calls(nodes) if c in funcs]        # 调本文件里的函数
+        loops = sum(1 for n in nodes for _ in ast.walk(n) if isinstance(n, ast.For))
+        return _direct(nodes) + len(live) + sum(score.get(c, 0) for c in live) + loops
 
     mod, in_main = 0, 0
     for node in t.body:
@@ -120,6 +134,23 @@ def _judgement_counts(path):
     return mod, in_main
 
 
+_ENV_PATH_RE = re.compile(r"No such file or directory: '([^']+)'")
+
+
+def _env_missing(blob):
+    """输出里的缺件是不是本机环境缺（.work 脚手架 / rigcheck-dist 大仓），返回缺失路径。
+
+    2026-12-11：7 个终于会跑的测试红的不是代码——.work 里的快照已随工作区清仓、
+    或要 rigcheck-dist 里 131MB 的 GLB。判 ENV 而不是 FAIL：它们在任何没有那批件的机器上
+    都红，红的不是这次改动；但也不许静默成 PASS——tally 单独一档、带缺失路径。
+    """
+    for m in _ENV_PATH_RE.finditer(blob or ""):
+        p = m.group(1)
+        if "/.work/" in p or "rigcheck-dist/" in p:
+            return p
+    return ""
+
+
 def _run_main(path, report, n, timeout=60):
     """判据在 __main__ 里的文件只有 `python file.py` 这一种跑法。"""
     try:
@@ -135,6 +166,10 @@ def _run_main(path, report, n, timeout=60):
     if cp.returncode == 0:
         report.append({"file": path.name, "status": "PASS", "n": n, "mode": "main"})
         return "PASS"
+    env = _env_missing(blob)
+    if env:
+        report.append({"file": path.name, "status": "ENV", "n": n, "mode": "main", "why": env})
+        return "ENV"
     tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
     report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "main", "detail": tail})
     return "FAIL"
@@ -152,6 +187,10 @@ def run_file(path, report):
         if _needs_bpy(e):
             report.append({"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0})
             return "SKIP"
+        env = _env_missing(f"{type(e).__name__}: {e}")
+        if env:
+            report.append({"file": path.name, "status": "ENV", "why": env, "n": 0})
+            return "ENV"
         report.append({"file": path.name, "status": "ERROR", "why": f"{type(e).__name__}: {e}",
                        "n": 0, "tb": traceback.format_exc(limit=3)})
         return "ERROR"
@@ -255,6 +294,9 @@ def _run_script(path, timeout):
         return {"file": path.name, "status": "SKIP", "why": "needs bpy", "n": 0}
     if cp.returncode == 0:
         return {"file": path.name, "status": "PASS", "n": 0, "mode": "script", "last": tail[0][:120]}
+    env = _env_missing(blob)
+    if env:
+        return {"file": path.name, "status": "ENV", "n": 0, "mode": "script", "why": env}
     return {"file": path.name, "status": "FAIL", "n": 0, "mode": "script",
             "detail": [(tail[0][:160] or (cp.stderr or "").strip().split("\n")[-1][:160])]}
 
