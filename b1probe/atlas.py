@@ -20,18 +20,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
+from .mask import iris_mask as _iris_mask, V_MAX_ATLAS
 
 IRIS_MIN_PX = 3000
 MASK = "B > R+0.03 and B > G+0.03 and max(R,G,B) < 0.70"
 
 
 def iris_mask(rgb: np.ndarray) -> np.ndarray:
-    a = np.asarray(rgb, dtype=np.float32)
-    if a.max() > 1.0:
-        a = a / 255.0
-    return ((a[:, :, 2] > a[:, :, 0] + 0.03)
-            & (a[:, :, 2] > a[:, :, 1] + 0.03)
-            & (a.max(axis=2) < 0.70))
+    return _iris_mask(rgb, V_MAX_ATLAS)   # 唯一实现：b1probe/mask.py（阈值漂移见文件头）
 
 
 def find_iris_cells(path: str | Path, min_px: int = IRIS_MIN_PX) -> list[dict]:

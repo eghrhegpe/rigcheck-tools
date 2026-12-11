@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from rigcheck_util import script_argv
 
 TOOL_REV = 1
 DEFAULT_HEAD_CENTER = (0.005, 0.026, 0.878)
@@ -566,10 +567,7 @@ def _dump(obj, path):
 
 
 def _argv(argv):
-    """Blender 传参：-- 之后；普通 python 直接 sys.argv[1:]"""
-    if "--" in argv:
-        return argv[argv.index("--") + 1:]
-    return argv[1:]
+    return script_argv(argv)   # 唯一实现：rigcheck_util.script_argv（无 -- 时退回 argv[1:]）
 
 
 def _parse_args(a):

@@ -18,6 +18,7 @@ import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 import rig_health as rh
+from rigcheck_util import pick_by_side
 
 REGION = os.environ.get("REGION", "foot")
 SD = os.environ.get("SIDE", "R")
@@ -48,11 +49,7 @@ def side_of(n):
     return None
 
 def pick(names, cands, sd):
-    for c in cands:
-        for suf in SUF(sd):
-            if c + suf in names:
-                return c + suf
-    return None
+    return pick_by_side(names, cands, sd, depth=3)   # 唯一实现：rigcheck_util.pick_by_side
 
 
 def snap(mesh):

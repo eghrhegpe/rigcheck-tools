@@ -1609,3 +1609,35 @@ def pct(vals, p):
     f, c = int(k), min(int(k) + 1, len(vals) - 1)
     return round(vals[f] + (vals[c] - vals[f]) * (k - f), 2)
 
+
+
+def script_argv(argv=None):
+    """`--` 之后的脚本参数；没有 `--` 就退回 `argv[1:]`（普通 python 调用）。
+
+    与 `riglib.argv_after_dashdash()` 的差别是**有没有退回**：那个函数没有 `--` 就返回空表
+    （它服务的都是必须从 Blender 起的脚本）；本函数给"既能 blender -P 也能 python 直跑"的脚本用。
+    两者是不同语义，故并存，不互相替代。
+    """
+    import sys
+    a = list(sys.argv if argv is None else argv)
+    if "--" in a:
+        return a[a.index("--") + 1:]
+    return a[1:]
+
+
+def side_suffixes(sd, depth=3):
+    """带侧别后缀的骨名/网格名写法：`.L` / `.L.001` / `.L.002`（depth 控制要不要 .00x）。"""
+    return tuple(".%s" % sd if i == 0 else ".%s.%03d" % (sd, i) for i in range(depth))
+
+
+def pick_by_side(names, cands, sd, depth=3):
+    """按候选骨名 + 侧别后缀取第一个存在的名字；取不到返回 None。
+
+    `cands` 是候选基名（按优先顺序），`depth` 见 `side_suffixes`。
+    原三处副本把 depth 写死成 3 / 2，这里显式化。
+    """
+    for c in cands:
+        for suf in side_suffixes(sd, depth):
+            if c + suf in names:
+                return c + suf
+    return None

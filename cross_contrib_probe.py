@@ -14,6 +14,7 @@ import bpy, sys, os
 import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 import rig_health as rh
+from rigcheck_util import pick_by_side
 
 FAM = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと", "foot", "toe", "shin")
 SUF = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
@@ -24,11 +25,7 @@ def fam_of(n):
 
 
 def pick(names, cands, sd):
-    for c in cands:
-        for suf in SUF(sd):
-            if c + suf in names:
-                return c + suf
-    return None
+    return pick_by_side(names, cands, sd, depth=3)   # 唯一实现：rigcheck_util.pick_by_side
 
 
 def main():

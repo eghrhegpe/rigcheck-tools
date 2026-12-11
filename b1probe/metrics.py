@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
+from .mask import iris_mask as _iris_mask, V_MAX_METRICS
 
 TARGET_EYE_DIST = 295.0
 MASK = "B > R+0.03 and B > G+0.03 and max(R,G,B) < 0.60"
@@ -37,12 +38,7 @@ def load_rgb(path: str | Path) -> np.ndarray:
 
 
 def iris_mask(rgb: np.ndarray) -> np.ndarray:
-    a = np.asarray(rgb, dtype=np.float32)
-    if a.max() > 1.0:
-        a = a / 255.0
-    return ((a[:, :, 2] > a[:, :, 0] + 0.03)
-            & (a[:, :, 2] > a[:, :, 1] + 0.03)
-            & (a.max(axis=2) < 0.60))
+    return _iris_mask(rgb, V_MAX_METRICS)   # 唯一实现：b1probe/mask.py
 
 
 def find_iris(rgb: np.ndarray, min_px: int = MIN_COMPONENT_PX) -> list[dict]:

@@ -8,6 +8,7 @@ import numpy as np
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 import rig_health as rh
+from rigcheck_util import pick_by_side
 
 
 def snap(mesh):
@@ -17,11 +18,7 @@ def snap(mesh):
 
 
 def pick(names, cands, sd):
-    for c in cands:
-        for suf in ("." + sd, ".%s.001" % sd):
-            if c + suf in names:
-                return c + suf
-    return None
+    return pick_by_side(names, cands, sd, depth=2)   # 唯一实现：rigcheck_util.pick_by_side
 
 
 def main():
