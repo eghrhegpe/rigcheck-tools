@@ -486,6 +486,12 @@ TOOLS = {
                    "VERDICT_DRIVE", "VERDICT_LEGPEN", "VERDICT_NO_SPRING"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
     },
+    "calib_metrics": {
+        "file": "calib_metrics.py", "runner": "python",
+        "digest": ("SUMMARY ", "Traceback"), "entry": "test",
+        "purpose": "度量族校准台：edge_delta_mm/stretch_stats/disp_stats/per_vertex_max/verdict_of "
+                   "共 30 个解析用例（含短边豁免边界、disp 单位是米、verdict 13.5/13.51 分界）",
+    },
     "calib_pen": {
         "file": "calib_pen.py", "runner": "python",
         "digest": ("SUMMARY ", "Traceback"), "entry": None,  # 校准台不是 run.py 子命令（entry 只收真子命令或 None）
