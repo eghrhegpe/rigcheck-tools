@@ -59,3 +59,10 @@ reports/
 
 # 探针旧体基线：probe_* 按 `_b4old_<file>` 现落盘（否则 import 不到），不许入库
 _b4old_*.py
+
+# 冒烟（smoke_start --all）把每个脚本空参跑一遍，会顺手写出它们的默认产物。
+# 这些不是数据、也不是基线，别入库；断点残渣也靠这条挡住。
+_abh_*.py
+/skel.json
+/long_edge.json
+/sweep.json
