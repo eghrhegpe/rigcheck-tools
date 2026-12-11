@@ -196,7 +196,12 @@ def _script_refs(here: Path):
     单源：规则 7（tools-registry 的孤儿候选）与规则 17（增量收编闸）都用它。
     """
     refs = {}
-    for p in here.glob("*.py"):
+    _roots = sorted(here.glob("*.py"))
+    for _sub in ("tests",):
+        _d = here / _sub
+        if _d.is_dir():
+            _roots += sorted(_d.glob("test_*.py"))
+    for p in _roots:
         if p.name == "__init__.py":
             continue
         t = p.read_text(encoding="utf-8", errors="replace")
@@ -221,6 +226,15 @@ def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:
     return any(stem in ms for src, ms in refs.items() if src != stem)
 
 
+def _script_path(here: Path, stem: str) -> Path:
+    """脚本可能在根，也可能在 `tests/`（2026-12-11 测试整体搬进子目录后的唯一解析入口）。"""
+    p = here / f"{stem}.py"
+    if p.exists():
+        return p
+    q = here / "tests" / f"{stem}.py"
+    return q if q.exists() else p
+
+
 def _entry_kind(here: Path, stem: str) -> str:
     """孤儿脚本「其实怎么被跑」的五分（R40 复核：未收编 112 里只有一小撮真无入口）。
 
@@ -233,7 +247,7 @@ def _entry_kind(here: Path, stem: str) -> str:
     **别把「没有 Python 入口」直接说成「没有入口」**：Blender 侧脚本靠 `-b --python` 跑，
     它们没有 `if __name__` 守卫是常态（docs/738 病灶 1 的复算就是按这条拆的）。
     """
-    text = (here / f"{stem}.py").read_text(encoding="utf-8", errors="replace")
+    text = _script_path(here, stem).read_text(encoding="utf-8", errors="replace")
     if stem.startswith("test_"):
         return "test"
     if stem.startswith("viewer_") and stem.endswith("_check"):
@@ -261,7 +275,7 @@ def script_kind(here: Path, stem: str) -> str:
     """→ "blender" / "cli" / "lib"。只看形态，不看内容对错。
     bpy 判定走 `fastast.uses_bpy`（AST 单一口径，2026-12-08 根修：全文正则被 docstring 字面
     与 `import sys, os, bpy` 逗号形态双向误判，docs/2026-12-08-joints_from_skeleton 审查）。"""
-    p = here / f"{stem}.py"
+    p = _script_path(here, stem)
     try:
         src = p.read_text(encoding="utf-8", errors="ignore")
     except OSError:

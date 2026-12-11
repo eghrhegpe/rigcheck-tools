@@ -4049,7 +4049,10 @@ def cmd_selftest(a) -> int:
     if not files:
         print(f"× 没找到测试件（--only={a.only} 过滤后为空）")
         return 1
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子件 print ✓ 撞 GBK 控制台（docs/143）
+    # 2026-12-11：test_*.py 全部搬进 tests/ 后，脚本自身目录不再是工具仓根，
+    # 单靠 sys.path[0] 导入不到兄弟模块；显式把工具仓根挂上 PYTHONPATH（子件里自己插的那份照旧生效）。
+    env = dict(os.environ, PYTHONIOENCODING="utf-8",
+               PYTHONPATH=os.pathsep.join([str(HERE)] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])))
     rows, bad, envmiss = [], [], []
     t_all = time.time()
     for p in files:
@@ -4261,6 +4264,8 @@ def cmd_snapshot(a) -> int:
 def cmd_tools(a) -> int:
     """脚本登记（规则 17 的执行端）：先验入口，再决定能不能写名单。"""
     import tool_registry
+    if getattr(a, "tree", False):
+        return tool_registry.tree(getattr(a, "family", "") or "", verbose=a.verbose)
     if getattr(a, "draft", False):
         return tool_registry.draft_all()
     stem = getattr(a, "register", None)
@@ -6528,6 +6533,9 @@ def main(argv=None) -> int:
     tl2.add_argument("--freeze", action="store_true",
                      help="没入口但确属一次性/直跑件：写进 scripts_root_added.txt 旁路名单")
     tl2.add_argument("--why", default="", help="--freeze 必须给理由（写进审计行）")
+    tl2.add_argument("--tree", action="store_true",
+                     help="按职能族列出全部脚本（默认给族×件数×样例；配 --family 展开一族）")
+    tl2.add_argument("--family", default="", help="配合 --tree：只列这一族（族名见 --tree 表）")
     tl2.add_argument("--draft", action="store_true",
                      help="给全部未收编脚本生成 TOOLS 台账草稿（purpose 取 docstring 首句，只读）")
     tl2.set_defaults(func=cmd_tools)

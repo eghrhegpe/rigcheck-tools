@@ -480,7 +480,7 @@ TOOLS = {
         "purpose": "轴只有一个来源（facing）：左右轴由正面向量生成，断言 T-pose 左右跨度 > 前后×1.3；用错轴必红（2026-12-11 审计脚本 abs(co.x) 把手臂判成不存在）",
     },
     "test_axis_guard": {
-        "file": "test_axis_guard.py", "runner": "py", "digest": ("轴", "回归"),
+        "file": "tests/test_axis_guard.py", "runner": "py", "digest": ("轴", "回归"),
         "entry": "raw",
         "purpose": "轴回归：四向/斜向轴定义 + 合成点云错轴必红 + 真件手臂区 1641 顶点在肩高、排除 glTF_not_exported 的 r=1.0 球",
     },
@@ -517,7 +517,7 @@ TOOLS = {
         "purpose": "重建后一步闸：方向不变量+物理静止+golden 对账，11s 出 POSTBUILD PASS/FAIL；rc 0/1/2 可直接 && 挂重建命令后",
     },
     "test_pose_negative": {
-        "file": "test_pose_negative.py", "runner": "py",
+        "file": "tests/test_pose_negative.py", "runner": "py",
         "digest": ("动作库", "负向用例", "WRONGAXIS ", "MUTATED "),
         "entry": "raw",
         "purpose": "判据必须会红：轴错(绕世界X)/碰撞体过粗(头球0.12)/基准漂移(×1.5) 三个已知坏件，检查必须 FAIL",
@@ -528,7 +528,7 @@ TOOLS = {
         "purpose": "莲的方向读数基准（髋屈30/45、屈膝90 + 裙发静止垂落）；读数漂移超容差即 FAIL，替代口头记忆",
     },
     "test_pose_canonical": {
-        "file": "test_pose_canonical.py", "runner": "py", "digest": ("动作库", "回归"),
+        "file": "tests/test_pose_canonical.py", "runner": "py", "digest": ("动作库", "回归"),
         "entry": "raw",
         "purpose": "动作库方向不变量回归：前抬必须为正且 45°>30°、后踢必须为负、屈膝必须踝朝后（防绕错轴）",
     },
@@ -758,7 +758,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
     },
     "test_limb_geom": {
-        "file": "test_limb_geom.py", "runner": "python", "digest": ("判词",),
+        "file": "tests/test_limb_geom.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "部位探针纯函数判据：侧别/词干/色带/投影/取景（裸 python，9 例）",
     },
     "mesh_topo": {
@@ -766,7 +766,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "并查集唯一实现（union_find / component_labels），三处内联收口",
     },
     "test_mesh_topo": {
-        "file": "test_mesh_topo.py", "runner": "python", "digest": ("判词",),
+        "file": "tests/test_mesh_topo.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "并查集判据 5 条（同边同根/跨块不并/孤立点/union 返回值）",
     },
     "weight_util": {
@@ -774,11 +774,11 @@ TOOLS = {
         "doc": "docs/1022", "what": "逐顶点权重的唯一读法（主导组 / 链权重和），八处循环收口（dupe_audit 一簇）",
     },
     "test_weight_util": {
-        "file": "test_weight_util.py", "runner": "python", "digest": ("判词",),
+        "file": "tests/test_weight_util.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "权重读法判据：并列取先出现 / 0 权不算主导 / allow 排除选区组",
     },
     "test_bone_name_scope": {
-        "file": "test_bone_name_scope.py", "runner": "python", "digest": ("判词",),
+        "file": "tests/test_bone_name_scope.py", "runner": "python", "digest": ("判词",),
         "what": "骨名归属判据：MMD 数字后缀指骨（人指１/親指０/手捩3）算本链、跨侧不算、足先EX 归脚",
     },
     "dupe_audit": {
@@ -790,7 +790,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "把可疑顶点直接染到网格上（顶点色，sRGB→线性），供各涂色脚本共用",
     },
     "test_mesh_tint": {
-        "file": "test_mesh_tint.py", "runner": "python", "digest": ("判词",),
+        "file": "tests/test_mesh_tint.py", "runner": "python", "digest": ("判词",),
         "doc": "docs/1022", "what": "顶点色公共件纯函数判据（7 例）",
     },
     "limb_geom": {
@@ -1170,6 +1170,15 @@ TOOLS = {
         "purpose": "碎片度扫描：连通壳数量 / 最大壳占比 / 中位壳尺寸 —— 判断＂铁板＂是拓扑必然还是权重失误"},
     "strain_scan": {"file": "strain_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "全网格撕裂扫描：不设 band、不设门槛，直接用抬脚 40mm 的形变找最差边"},
+    # ---- 2026-12-11 人工补一句（无 docstring 的 4 件：用途读了代码才写，不让机器猜）
+    "ik_ref_mmd": {"file": "ik_ref_mmd.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "IK 解算参考量采集（mm 档）：逐侧取参考姿态下的读数并打 REF JSON。"},
+    "ik_zprofile": {"file": "ik_zprofile.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "IK 抬腿的 z 剖面：按 mm 档量各高度段的最差边与权重构成（ZPJSON）。"},
+    "neighbor_scan": {"file": "neighbor_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "邻骨剖面扫描：逐骨 z 剖面同时算两侧，只打印本侧主导骨 + 邻骨（PROFILE）。"},
+    "xside_scan": {"file": "xside_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "跨侧串扰扫描：以两脚质心中点为中轴，量一侧权重落进另一侧的量（朝向不假设）。"},
 }
 
 # ── 12-05：按桶收编第一层 —— 15 个「无台账、能直接跑」的独立 CLI ─────────────

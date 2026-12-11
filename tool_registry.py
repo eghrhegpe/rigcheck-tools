@@ -270,3 +270,166 @@ def draft_all(root: Path | None = None) -> int:
         print(text)
     print("}")
     return 0
+
+
+# ---------------------------------------------------------------- 分类树（2026-12-11）
+# 动机：根目录上千个 .py，`ls` 之后没法回答「这堆东西分几类、我该去哪儿找」。
+# 只做**只读视图**：不搬文件（搬一次要动 300+ 个测试里的 __file__ 路径假设，风险不对称），
+# 但族名、判据、件数一次说清；新件按族命名即可导航。
+# 判据用「词干分词」而不是子串：`snapshot` 里的 `shot` 不算截图件（旧版就是这么误伤的）。
+_ENTRY = {"run", "rigcheck_tools", "tool_registry", "rigcheck_util", "blender_path", "blender_shim",
+          "bl_bridge", "artifact_paths"}
+_FAMILIES = [
+    ("入口/编排", set(),
+     "run.py 与台账/工具链/Blender 桥本身"),
+    ("测试", {"test"}, "单元/回归（run.py selftest 全跑）"),
+    ("闸门/校验", {"gate", "guard", "check", "lint", "assert", "verify", "audit", "policy",
+                   "contract", "contracts", "sanity", "rule", "rules", "freeze"}, "红线：判 PASS/FAIL 的"),
+    ("探针/量具", {"probe", "scan", "diag", "measure", "meter", "metrology", "readout", "survey",
+                   "forensic", "census", "stat", "stats", "bench"}, "只出读数、不判红"),
+    ("身体/比例", {"body", "anthropometry", "clayqa", "clay", "cel", "shader", "proportion", "proportions", "breadth", "shape", "size",
+                   "scale", "bust", "waist", "height", "silhouette"}, "三围/体块/比例尺"),
+    ("权重/蒙皮", {"weight", "weights", "skin", "skinning", "wgrad", "wprofile", "weld", "remap",
+                   "rigid", "deform", "influence", "influences"}, "权重生成/审计/扩带/刚体化"),
+    ("UV/贴图", {"uv", "tex", "texture", "atlas", "material", "materials", "normal", "pbr",
+                 "xatlas", "pack"}, "UV 岛/图集/贴图/材质"),
+    ("网格/拓扑", {"mesh", "topo", "topology", "loop", "loops", "shell", "island", "islands", "quad",
+                   "seam", "poly", "decimate", "retopo", "clean", "weld", "hole", "nrm", "normalize"},
+     "网格清理/拓扑/接缝"),
+    ("切件/分件", {"part", "parts", "split", "zone", "zones", "piece", "pieces", "separate", "multipart",
+                   "component", "components"}, "拆件/分区/件级判据"),
+    ("骨架", {"rig", "bone", "bones", "skel", "skeleton", "chain", "chains", "joint", "joints",
+              "spine", "shoulder", "hip", "hips", "toe", "toes", "foot", "hand", "hands", "ankle",
+              "knee", "head", "neck", "arm", "leg", "clavicle", "twist", "ik"}, "建骨/骨链/命名/骨位"),
+    ("动作", {"anim", "animation", "pose", "poses", "fk", "walk", "turn", "idle", "jump", "stance",
+              "clip", "clips", "spring", "bounce", "retarget", "keyframe", "retime"}, "clip/姿态/弹簧/动作"),
+    ("发型", {"hair", "strand", "strands", "bang", "bangs", "ponytail"}, "发束/发链/发型网格"),
+    ("渲染/比对", {"shot", "shots", "render", "view", "views", "overlay", "vrt", "compare", "diff",
+                   "montage", "contact", "preview", "bake", "page", "card", "sheet"}, "截图/四视图/VRT 比对/图版"),
+    ("资产/流程", {"asset", "status", "ledger", "brief", "deliver", "intake", "doc", "docs", "flow",
+                   "stage", "stages", "variant", "variants", "archive", "backup", "manifest", "relink",
+                   "genintake", "registry", "catalog", "index", "where", "task", "spec"}, "台账/状态/流程闸/文档"),
+    ("绑定/整链", {"bind", "binding", "bindlab", "heat", "clav", "clavicle", "yoke", "attach", "graft",
+                   "arp", "bbone", "blame", "boundary", "chain_gap"}, "绑定链/肩锁骨/整链对照"),
+    ("导出/打包", {"glb", "export", "compact", "pack", "deliver", "gltf", "vrm"}, "GLB/VRM 导出与结构瘦身"),
+    ("文档/注释治理", {"comment", "doc", "docs", "claim", "spec", "catalog", "index", "prune"},
+     "注释预算/文档去重/索引"),
+    ("实验/对照", {"ab", "sweep", "trial", "lab", "exp", "experiment", "baseline", "compare_ab",
+                   "patch"}, "A/B、扫掠、第三方对照实验"),
+]
+_FAMILY_OTHER = ("其他/未归类", "族判据没覆盖到的：这份清单本身就是「命名待规范」待办")
+
+
+def _tokens(stem: str) -> list[str]:
+    s = stem.lower().lstrip("_")
+    for ch in "-.":
+        s = s.replace(ch, "_")
+    return [t for t in s.split("_") if t]
+
+
+# 名字不带域信息时，退到 docstring 前 1200 字里的中文/英文领域词（顺序即优先级）。
+_DOC_HINTS = [
+    ("权重/蒙皮", ("权重", "蒙皮", "skinning", "weight")),
+    ("UV/贴图", ("UV", "贴图", "图集", "材质", "texture")),
+    ("发型", ("发束", "发链", "头发", "发型", "hair")),
+    ("切件/分件", ("拆件", "分件", "分区", "件级", "split", "part")),
+    ("渲染/比对", ("截图", "四视图", "渲染", "比对", "render", "shot")),
+    ("动作", ("动作", "clip", "姿态", "弹簧", "walk")),
+    ("网格/拓扑", ("拓扑", "网格", "接缝", "岛", "mesh", "topo")),
+    ("骨架", ("骨架", "骨骼", "骨链", "骨位", "rig", "bone")),
+    ("闸门/校验", ("闸门", "判词", "红线", "契约", "gate", "lint")),
+    ("探针/量具", ("探针", "读数", "量具", "probe", "scan")),
+    ("资产/流程", ("台账", "资产", "流程", "状态", "交付", "asset", "status")),
+    ("身体/比例", ("三围", "体块", "比例", "身材", "body")),
+]
+
+
+def _doc_text(path: Path, limit: int = 1200) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[:limit]
+    except Exception:
+        return ""
+
+
+def _family_by_doc(stem: str, here: Path) -> str:
+    txt = _doc_text(here / f"{stem}.py")
+    if not txt:
+        return ""
+    for name, words in _DOC_HINTS:
+        if any(w in txt for w in words):
+            return name
+    return ""
+
+
+def _family_by_name(stem: str) -> str:
+    """只按文件名判族；判不出来返回空串（给 tree 标注「doc 兜底」用）。"""
+    if stem in _ENTRY:
+        return "入口/编排"
+    toks = _tokens(stem)
+    if not toks:
+        return ""
+    for name, keys, _ in _FAMILIES:
+        if keys and toks[0] in keys:
+            return name
+    for name, keys, _ in _FAMILIES:
+        if keys and any(t in keys for t in toks[1:]):
+            return name
+    return ""
+
+
+def _family(stem: str) -> str:
+    """强判在前：显式入口件 → 首词命中 → 任意词命中。首词优先是刻意的，
+    `anim_ik_run` 属动作而不属编排，`hair_wind_test` 属发型而不属测试。"""
+    if stem in _ENTRY:
+        return "入口/编排"
+    toks = _tokens(stem)
+    if not toks:
+        return _FAMILY_OTHER[0]
+    for name, keys, _ in _FAMILIES:
+        if keys and toks[0] in keys:
+            return name
+    for name, keys, _ in _FAMILIES:
+        if keys and any(t in keys for t in toks[1:]):
+            return name
+    hit = _family_by_doc(stem, _here(None))
+    return hit or _FAMILY_OTHER[0]
+
+
+def tree(family: str = "", verbose: bool = False) -> int:
+    """按职能族列脚本。只读，不改文件。"""
+    here = _here(None)
+    roots = sorted(p.stem for p in here.glob("*.py"))
+    tests = sorted(p.stem for p in (here / "tests").glob("test_*.py"))
+    buckets: dict[str, list[str]] = {}
+    for s in roots:
+        buckets.setdefault(_family(s), []).append(s)
+    buckets.setdefault("测试", [])
+    buckets["测试"] += tests
+
+    desc = {n: d for n, _, d in _FAMILIES}
+    desc[_FAMILY_OTHER[0]] = _FAMILY_OTHER[1]
+    order = [n for n, _, _ in _FAMILIES] + [_FAMILY_OTHER[0]]
+    if family:
+        if family not in buckets:
+            print("× 没有这一族：" + family + "（可选：" + "、".join(order) + "）")
+            return 2
+        rows = buckets[family]
+        print(f"── {family}：{len(rows)} 件 · {desc.get(family, '')} ──")
+        for s in rows:
+            f = here / f"{s}.py"
+            first = _docstring_first(f) if f.exists() else ""
+            mark = "" if _family_by_name(s) else "  (按 docstring 兜底)"
+            print(f"  {s:38s} {first[:70]}{mark}")
+        return 0
+
+    print(f"根级脚本 {len(roots)} 个 · tests/ {len(tests)} 个 · 合计 {len(roots)+len(tests)}")
+    print(f"{'族':14s}{'件数':>6s}   说明")
+    for name in order:
+        rows = buckets.get(name, [])
+        print(f"{name:14s}{len(rows):>6d}   {desc.get(name, '')}")
+    print("\n示例（--family <族> 展开全族）：")
+    for name in order:
+        rows = buckets.get(name, [])
+        if rows:
+            print(f"  {name:14s} " + "、".join(rows[:4]) + ("…" if len(rows) > 4 else ""))
+    return 0
