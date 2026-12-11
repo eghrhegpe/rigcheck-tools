@@ -154,6 +154,32 @@ def hair_facts(arm, axes):
     bpy.context.view_layer.update()
     bend(0)
     res["stability"] = {"base": base, "rotated": rot_face, "ok": base == rot_face}
+    # 片内一致性：发丝是独立薄片（中位 5 顶点），一片里只要一部分挂发链，摆起来就撕。
+    # 这条不用渲染、不用物理，纯拓扑 + 权重就能判（2026-12-11：12 个壳半链，涉 451 顶点）。
+    par = list(range(len(hair.data.vertices)))
+
+    def fin(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    for e in hair.data.edges:
+        a, b = fin(e.vertices[0]), fin(e.vertices[1])
+        if a != b:
+            par[a] = b
+    shells = {}
+    for v in hair.data.vertices:
+        shells.setdefault(fin(v.index), []).append(v.index)
+    mixed = []
+    for root, vs in shells.items():
+        frac = sum(1 for i in vs
+                   if sum(g.weight for g in hair.data.vertices[i].groups if g.group in ids) > 0.01) / len(vs)
+        if 0.001 < frac < 0.999:
+            mixed.append({"n": len(vs), "frac": round(frac, 2)})
+    res["shells"] = {"n": len(shells), "mixed": len(mixed),
+                     "mixed_verts": sum(m["n"] for m in mixed),
+                     "big": sum(1 for v in shells.values() if len(v) >= 40)}
     res["cov_png"] = render_coverage(hair, ids, axes)
     return res
 
@@ -376,6 +402,10 @@ def build_rows(facts, pose, asset, hair_low_min=None, humanoid=None):
         f40 = (bd.get("40") or {}).get("face", 0)
         b40 = (bd.get("40") or {}).get("body", 0)
         b60 = (bd.get("60") or {}).get("body", 0)
+        sh_ = hf.get("shells") or {}
+        add("C7b", "片内权重一致（半链壳 = 0）", PASS if not sh_.get("mixed") else FAIL,
+            "发件 %d 个连通壳（中位 5 顶点，最大 337）；半链壳 %d 个 / %d 顶点 → 摆起来片内会撕"
+            % (sh_.get("n", 0), sh_.get("mixed", 0), sh_.get("mixed_verts", 0)))
         add("C8", "低头 %d° 发不穿领（衣区 ≤%d 对）" % (HAIR_BEND_DEG, HAIR_BODY_MAX),
             PASS if b40 <= HAIR_BODY_MAX else FAIL,
             "衣区（双侧都在颈线 %.2f 下）0°=%d 40°=%d 60°=%d"
