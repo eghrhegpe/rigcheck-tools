@@ -50,6 +50,8 @@ CLIPS = {
     "turn": dict(frames=24, yaw=180.0, crouch=0.014, lift=0.055),
     # 起跳：蹲 → 蹬伸 → 腾空收腿 → 落地缓冲 → 回正，腾空段不走 IK（脚不该再被钉在地面）
     "jump": dict(frames=36, crouch_down=0.060, air_h=0.135, land_crouch=0.070),
+    # 岔腿下蹲（马步方向）：两踝同时外移 + 髋下沉，脚不能滑回原位——走 IK 目标而不是直接转大腿
+    "stance": dict(frames=32, spread=0.075, crouch=0.035),
 }
 
 # ---------- 几何缓存 ----------
@@ -407,6 +409,38 @@ def apply_pose_jump(t, cfg):
     return fails
 
 
+def apply_pose_stance(t, cfg):
+    """0.10–0.45 开腿并下沉，0.45–0.70 保持，0.70–0.95 收回。"""
+    clear()
+    if t < 0.10:
+        k = 0.0
+    elif t < 0.45:
+        k = ease((t - 0.10) / 0.35)
+    elif t < 0.70:
+        k = 1.0
+    elif t < 0.95:
+        k = 1.0 - ease((t - 0.70) / 0.25)
+    else:
+        k = 0.0
+    move_hips(0.0, 0.0, min(-0.006, -cfg["crouch"] * k))
+    fails = 0
+    for side, sgn in (("L", 1.0), ("R", -1.0)):
+        tgt = rest_ankle_rot(side, 0.0).copy()
+        tgt[1] += sgn * cfg["spread"] * k
+        if not two_bone_ik(side, Vector(tgt)):
+            fails += 1
+        set_foot_yaw(side, 0.0)
+    for side, sgn in (("L", 1.0), ("R", -1.0)):        # 手臂放下（不然是 T-pose 僵尸手）
+        pb = arm.pose.bones[f"DEF-upper_arm.{side}"]
+        R = (Matrix.Rotation(math.radians(-6.0 * k), 3, "Y")
+             @ Matrix.Rotation(math.radians(-72.0 * sgn), 3, "X")).to_4x4()
+        Mr = pb.bone.matrix_local.to_3x3().to_4x4()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (Mr.inverted() @ R @ Mr).to_quaternion()
+    bpy.context.view_layer.update()
+    return fails
+
+
 def hips_yaw_now():
     m = arm.pose.bones["DEF-hips"].matrix
     return math.degrees(math.atan2(m[1][0], m[0][0]))
@@ -422,13 +456,14 @@ for _v in [x for x in os.environ.get("CLIP_SWEEP", "").split(",") if x.strip()]:
     clips_wanted.append(_nm)
 for name in clips_wanted:
     cfg = CLIPS[name]
-    if name in ("turn", "jump"):
+    if name in ("turn", "jump", "stance"):
         n = cfg["frames"]
         frames = []
         fails = 0
         for f in range(n):
             t = f / n
-            fails += (apply_pose_turn(t, cfg) if name == "turn" else apply_pose_jump(t, cfg))
+            fn = {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance}[name]
+            fails += fn(t, cfg)
             frames.append(measure())
         fz = {s_: np.array([fr["fz"][s_] for fr in frames]) for s_ in "LR"}
         hips_z = np.array([fr["hips"][2] for fr in frames])
@@ -438,7 +473,13 @@ for name in clips_wanted:
                     p99=round(float(p99.max()), 3),
                     hips_z_mm=[round(float(min(hips_z)) * 1000, 1), round(float(max(hips_z)) * 1000, 1)],
                     foot_z_mm={s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"})
-        if name == "turn":
+        if name == "stance":
+            ank = {s_: np.array([fr["ank"][s_] for fr in frames]) for s_ in "LR"}
+            info["spread_end_mm"] = {s_: round(float(abs(ank[s_][-1, 1] - ANK[s_][1])) * 1000, 1) for s_ in "LR"}
+            info["max_spread_mm"] = {s_: round(float(np.abs(ank[s_][:, 1] - ANK[s_][1]).max()) * 1000, 1) for s_ in "LR"}
+            info["knee_deg_max"] = {s_: round(float(max(fr["knee"][s_] for fr in frames)), 1) for s_ in "LR"}
+            info["verdict"] = "OK" if (fails == 0 and info["p99"] <= 1.25 and info["smax"] <= 2.0) else "GATE"
+        elif name == "turn":
             info["yaw_end"] = round(hips_yaw_now(), 1)
             slip = {}
             for s_ in "LR":
@@ -465,13 +506,14 @@ for name in clips_wanted:
             info["land_min_foot_z_mm"] = {s_: round(float(fz[s_].min()) * 1000, 1) for s_ in "LR"}
             info["verdict"] = "OK" if (info["air_frames"] >= 6 and fails == 0 and info["p99"] <= 1.25
                                        and min(info["land_min_foot_z_mm"].values()) >= -2.0) else "GATE"
-        info["note"] = ("原地转身（支撑脚钉死世界点）" if name == "turn" else "原地起跳（腾空段不走 IK）")
+        info["note"] = {"turn": "原地转身（支撑脚钉死世界点）", "jump": "原地起跳（腾空段不走 IK）",
+                        "stance": "岔腿下蹲（两踝外移，IK 跟目标）"}[name]
         out["clips"][name] = info
         print("CLIP %-9s %-4s %s" % (name, info["verdict"], {k: v for k, v in info.items() if k != "verdict"}))
         if render_dir:
             for f in range(n):
                 t = f / n
-                fails2 = (apply_pose_turn(t, cfg) if name == "turn" else apply_pose_jump(t, cfg))
+                {"turn": apply_pose_turn, "jump": apply_pose_jump, "stance": apply_pose_stance}[name](t, cfg)
                 bpy.context.scene.render.filepath = os.path.join(render_dir, "%s_%02d.png" % (name, f))
                 bpy.ops.render.render(write_still=True)
         continue
