@@ -56,3 +56,6 @@ reports/
 # 会话路径清单（precommit_paths.py）：一人一份、本机有效，不进库。
 # 入库的后果：别人拉下来就带上别人的清单，判据漂移（ADR-011 §五.3）。
 .session_paths.*
+
+# 探针旧体基线：probe_* 按 `_b4old_<file>` 现落盘（否则 import 不到），不许入库
+_b4old_*.py
