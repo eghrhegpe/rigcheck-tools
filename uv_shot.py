@@ -18,6 +18,7 @@
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -120,7 +121,7 @@ cam = bpy.data.objects.new("c", cam_d); bpy.context.scene.collection.objects.lin
 if axis == 'front':
     cam.location = (bx, by - 1.0, bz); cam.rotation_euler = (math.pi / 2, 0, 0)
 elif axis == 'back':
-    cam.location = (bx, by + 1.0, bz); cam.rotation_euler = (-math.pi / 2, 0, math.pi)
+    cam.location = (bx, by + 1.0, bz); cam.rotation_euler = (math.pi / 2, 0, math.pi)
 else:
     cam.location = (bx + 1.0, by, bz); cam.rotation_euler = (math.pi / 2, 0, math.pi / 2)
 bpy.context.scene.camera = cam
@@ -194,7 +195,7 @@ cx, cy, cz = (min(xs)+max(xs))/2, (min(ys)+max(ys))/2, (min(zs)+max(zs))/2
 if view == 'front':
     cam_loc, cam_rot, half = (cx, cy-2.0, cz), (math.pi/2, 0, 0), max(max(xs)-min(xs), max(zs)-min(zs))/2
 elif view == 'back':
-    cam_loc, cam_rot, half = (cx, cy+2.0, cz), (-math.pi/2, 0, math.pi), max(max(xs)-min(xs), max(zs)-min(zs))/2
+    cam_loc, cam_rot, half = (cx, cy+2.0, cz), (math.pi/2, 0, math.pi), max(max(xs)-min(xs), max(zs)-min(zs))/2
 else:
     cam_loc, cam_rot, half = (cx+2.0, cy, cz), (math.pi/2, 0, math.pi/2), max(max(ys)-min(ys), max(zs)-min(zs))/2
 cam_d = bpy.data.cameras.new("c"); cam_d.type='ORTHO'; cam_d.ortho_scale = half*2*1.08/zoom
@@ -373,7 +374,7 @@ def main(argv=None):
                             zoom=a.zoom)
             parts.append(p); titles.append(label)
         if len(parts) == 1:
-            os.replace(parts[0], a.out)
+            shutil.move(parts[0], a.out)
         else:
             stitch(parts, a.out, titles=titles)
         print("UVSHOT %s" % a.out)

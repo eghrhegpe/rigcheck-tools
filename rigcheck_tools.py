@@ -495,6 +495,10 @@ TOOLS = {
         "file": "uv_shot.py", "runner": "python", "digest": ("UV", "出图", "UVSHOT"),
         "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
     },
+    "uv_seam_atlas": {
+        "file": "uv_seam_atlas.py", "runner": "python", "digest": ("UV", "缝位", "UVSEAM_ATLAS"),
+        "purpose": "把「缝切在头发的哪一处」画到 3D 背面：出 UV 空间两图（逐片上色 charts / 缝线 seams，黑=压在折边、红=落在平面），再用 uv_shot.py tex 贴回身上看。发件碎壳露缝的根因判读用它（ADR 二十.183）",
+    },
     "uv_tex_check": {
         "file": "uv_tex_check.py", "runner": "python", "digest": ("UV", "保真", "UVTEX"),
         "purpose": "真实贴图搬迁的逐面保真度：同三角在旧 UV 从源图取色、新 UV 从烘后图取色，报 Δ 分位与超阈面占比；恒等对照钉下限（p50≈0.001）。棋盘替身验不出角错配，搬迁一律用它复算（ADR 二十.118 十四）",
