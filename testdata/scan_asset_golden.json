@@ -133,7 +133,7 @@
   {
    "code": "RULE_REV_UNKNOWN",
    "level": "yellow",
-   "msg": "checks.deform_probe 没记判据版本（tool_rev）——判据一改这份读数的判词就悄悄过期，而现在查不出；当前判据版本 probe_deform=2026-12-06c。重跑一次该读数并固化即可（存量件普遍缺，属已知历史，不是坏件）"
+   "msg": "checks.deform_probe 没记判据版本（tool_rev）——判据一改这份读数的判词就悄悄过期，而现在查不出；当前判据版本 probe_deform=2026-12-11a。重跑一次该读数并固化即可（存量件普遍缺，属已知历史，不是坏件）"
   },
   {
    "code": "S3GATE_NOT_FROZEN",
@@ -161,6 +161,9 @@
    "msg": "形变段没固化 peak_mm：台账「形变最坏」显示的是 worst[0]（按超线边排序的首条），不是全量峰值（8 件实测 7 件低报 1.1~2.2 倍，见 docs/181 同族）。补法：python _rigcheck\\manifest.py --backfill-over --probe <同轮 probe_deform 报告> --out ch_gold\\asset.json"
   }
  ],
+ "gate_checks": {
+  "glb_gate": "PASS"
+ },
  "gate_mm": 14.4,
  "gate_verdict": "PASS",
  "generated": "2026-12-04T16:00:00+00:00",

@@ -3129,7 +3129,13 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
         self.assertIn("if (seq !== _switchSeq || !ok) return false;", src)
         self.assertRegex(loader, r"return true;\s+\} catch \(e\) \{")
         self.assertGreaterEqual(src.count("const ok = await switchData("), 4)
-        self.assertGreaterEqual(src.count("if (!ok || !isCurrent()) return;"), 4)
+        # 每个 switchData 调用点都必须在附近查代次；第 4 处（renderV3dPick）条件更严：
+        # `!ok || !isCurrent() || D.load_error` 且分支里清画面，不是一行 return，
+        # 所以逐个调用点看后面 800 字符里有没有 isCurrent()，而不是数某一行字面量。
+        sites = [m.start() for m in __import__("re").finditer(r"const ok = await switchData\(", src)]
+        self.assertGreaterEqual(len(sites), 4)
+        unguarded = [i for i in sites if "isCurrent()" not in src[i:i + 800]]
+        self.assertEqual(unguarded, [], "有 switchData 调用点没查代次（旧数据会覆盖新页面）")
         self.assertIn("let _dataCtrl = null;", src)
         self.assertIn("_dataCtrl?.abort();", src)
         self.assertIn("请求已取消", (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8"))
@@ -4952,7 +4958,11 @@ class TestSpecGateVerdict(unittest.TestCase):
         import spec
         bad, skipped = spec.selfcheck(spec.collect())
         self.assertEqual(bad, [], f"自检失败：{bad}")
-        self.assertTrue(len(skipped) <= 3, f"跳过太多，检查面不够：{skipped}")
+        # 跳过 = 「这个工具本来就没有数值阈值」（判词型）。名单固定：新工具若没接 consts
+        # 会被自检略过，等于检查器盲区，必须报出来而不是调大上限。
+        verdict_only = {"rig_task", "status_scan", "split_audit", "bone_inside"}
+        self.assertEqual(set(skipped) - verdict_only, set(),
+                         f"有工具自检不到数值阈值（没接 consts？）：{sorted(set(skipped) - verdict_only)}")
 
     def test_selfcheck_fails_when_checker_ignores_consts(self):
         """把 mismatches_in_text 换成恒空 → 自检必须红。防「自检本身恒过」。"""
