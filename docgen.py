@@ -953,9 +953,13 @@ def _normalize(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+_SKIPPED_BLOCKS: list = []
+
+
 def check(root: Path) -> tuple[list[str], list[str]]:
     """比对磁盘上的生成块与现算的块。返回 (problems, infos)。"""
     root = Path(root).resolve()
+    _SKIPPED_BLOCKS.clear()
     truth = _truth(root)
     problems, infos = [], []
     # 台账坏 = 三个 critique 生成块的现算内容必然是「读不了」，此时「已过期」是连坐而非文档漂了；
@@ -971,6 +975,13 @@ def check(root: Path) -> tuple[list[str], list[str]]:
         if _strip_src(have) == _strip_src(want):
             return
         rel = doc.relative_to(root)
+        # CI 只 clone 账仓：以 `_rigcheck/reports/` 为真源的块（uv-census / critique-*）
+        # 在那边必然少读数 → 现算行数缩水 → 判「已过期」，指路还是「跑 table --write」，
+        # 而 write 只会把缩水的表写回去（真源塌缩的另一张脸）。这类块本次不判，只计数。
+        if blk is not None and os.environ.get("RIGCHECK_EVIDENCE_PARTIAL") == "1":
+            if any(s.startswith("_rigcheck/reports/") for s in SOURCES.get(blk, ())):
+                _SKIPPED_BLOCKS.append(f"{rel}:{label}")
+                return
         if blk is not None:
             why = block_guard(root, blk, have, want)
             if why:
@@ -1059,6 +1070,11 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 f"{doc.relative_to(root)}: 行首有生成块记号，却一个都没解析出来"
                 f"——被代码围栏屏蔽了；此时该文件的生成块**完全没在受检**"
                 f"（table --check 会静默判绿）")
+    if _SKIPPED_BLOCKS:
+        infos.append(
+            f"证据盘不完整（RIGCHECK_EVIDENCE_PARTIAL=1）：{len(_SKIPPED_BLOCKS)} 个以 "
+            f"`_rigcheck/reports/` 为真源的生成块本次不判过期（{', '.join(_SKIPPED_BLOCKS[:4])}…）"
+            "——CI 只 clone 账仓，读数不在，现算必然缩水；本机照旧全判")
     return problems, infos
 
 

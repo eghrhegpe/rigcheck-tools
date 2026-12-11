@@ -172,6 +172,11 @@ jobs:
       # 冲突解决法只有一条：`python _rigcheck/run.py table --write` 后提交——
       # 别手工合那些行，它们是生成物。
       - name: 生成块新鲜度（run.py table --check）
+        env:
+          # 同 docs_lint 的理由：uv-census / critique-* 的真源在 `_rigcheck/reports/`，
+          # CI 的数据克隆里没有 → 现算缩水 → 判「已过期」，而 --write 只会把缩水的表写回去。
+          # 打开后这类块降级为计数提醒，其余块（tool-index / docs-index / adr-table）照旧判红。
+          RIGCHECK_EVIDENCE_PARTIAL: "1"
         run: |
           set +e
           python main/_rigcheck/run.py table main --check 2>&1 | tee /tmp/table.log
