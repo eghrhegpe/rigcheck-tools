@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -65,6 +66,7 @@ def main():
     ap.add_argument("--files", help="逗号分隔的文件名，只跑这些")
     ap.add_argument("--json")
     ap.add_argument("--timeout", type=int, default=6)
+    ap.add_argument("--jobs", type=int, default=6, help="并发数（blender 每进程吃满一核）")
     a = ap.parse_args()
 
     sys.path.insert(0, str(HERE))
@@ -83,30 +85,33 @@ def main():
         src = p0.read_text(encoding="utf-8", errors="replace")[:4000]
         specs[f"__file__{f}"] = {"file": f, "runner": "blender_script" if "import bpy" in src else "py"}
 
-    rows = []
+    jobs = []
     for name, spec in sorted(specs.items()):
         if spec.get("runner") not in kinds:
             continue
         f = spec.get("file")
-        if a.files and f not in set(a.files.split(",")):
+        if a.files and f not in wanted:
             continue
         if not f or (a.only and a.only != f):
             continue
-        p = HERE / f
+        jobs.append((name, spec, f, HERE / f))
+
+    def one(job):
+        name, spec, f, p = job
         if not p.exists():
-            rows.append({"tool": name, "file": f, "status": "MISSING_FILE"})
-            continue
-        rc, out, err = (run_blender if "blender" in spec.get("runner", "") else run_py)(
-            p, a.timeout)
+            return {"tool": name, "file": f, "status": "MISSING_FILE"}
+        runner = spec.get("runner") or ""
+        rc, out, err = (run_blender if "blender" in runner else run_py)(p, a.timeout)
         st = classify(rc, out, err)
-        print(f"  {st:11} {f}", flush=True)
         detail = ""
         if st == "IMPORT_FAIL":
-            line = next((l for l in (err or out).splitlines()
-                         if IMPORT_ERR.search(l)), "")
+            line = next((l for l in (err or out).splitlines() if IMPORT_ERR.search(l)), "")
             detail = line.strip()[:160]
-        rows.append({"tool": name, "file": f, "runner": spec.get("runner"),
-                     "status": st, "detail": detail})
+        print(f"  {st:11} {f}", flush=True)
+        return {"tool": name, "file": f, "runner": runner, "status": st, "detail": detail}
+
+    with ThreadPoolExecutor(max_workers=a.jobs) as ex:
+        rows = list(ex.map(one, jobs))
 
     bad = [r for r in rows if r["status"] not in ("OK", "SLOW")]
     if a.json:

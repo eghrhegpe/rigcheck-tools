@@ -72,10 +72,9 @@ def valence(n, edges):
 
 
 def edge_lengths(co, edges):
-    """边长数组（单位跟随输入）。"""
-    co = _np.asarray(co, dtype=_np.float64)
-    e = _np.asarray(edges, dtype=_np.int64).reshape(-1, 2)
-    return _np.linalg.norm(co[e[:, 0]] - co[e[:, 1]], axis=1)
+    """边长数组（唯一实现：core.metrics.edge_lengths）。本函数保留"先升 float64"的旧口径。"""
+    from core.metrics import edge_lengths as _el
+    return _el(co, edges, dtype=_np.float64)
 
 
 def band_ring(co, edges, lo, hi, axis=2):

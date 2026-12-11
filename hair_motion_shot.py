@@ -97,6 +97,10 @@ def main():
         sun.rotation_euler = (math.radians(55), 0, math.radians(25))
         sc.collection.objects.link(sun)
         sc.render.film_transparent = False
+        try:
+            sc.eevee.taa_render_samples = int(os.environ.get("MAT_SAMPLES", "8"))
+        except Exception:
+            pass
         sc.view_settings.view_transform = "AgX" if "AgX" in [v.name for v in sc.view_settings.bl_rna.properties["view_transform"].enum_items] else sc.view_settings.view_transform
     else:
         sc.render.engine = "BLENDER_WORKBENCH"

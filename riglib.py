@@ -198,15 +198,14 @@ def neutralize_double_deform(meshes):
 
 
 def edge_lengths(verts, edges):
-    """边长（rest 或 posed 顶点坐标均可），探针们的规范实现。
+    """边长（唯一实现：core.metrics.edge_lengths，不改变输入精度）。
 
-    全部探针直接从这里 import：probe_deform / defect_export / anim_defect_export 此前
-    经 probe_deform 转用（同一实现留了第二份），2026-12-01 收掉；
-    worst_edges / frame_worst / pose_edge_by_obj / anim_probe 本来就走这里
-    （更早是 5 处各写一遍 np.linalg.norm 内联）。
+    收口史：2026-12-01 把 5 处内联 np.linalg.norm 收到这里；2026-12-11（批21）
+    再往下一层，收到 core.metrics —— 那里同时是 p99.9/尖刺/EL S 的实现，
+    边长的口径不该和"怎么算一条有效边"分居两处。
     """
-    d = verts[edges[:, 0]] - verts[edges[:, 1]]
-    return np.linalg.norm(d, axis=1)
+    from core.metrics import edge_lengths as _el
+    return _el(verts, edges)
 
 
 def fetch_tris(meshes, dg):
