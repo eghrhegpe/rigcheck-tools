@@ -1337,6 +1337,8 @@ TOOLS["dupfunc_scan"] = {"file": "dupfunc_scan.py", "runner": "python", "digest"
     "purpose": "函数体级重复实现现算扫描（同名+归一化体哈希），对 core/riglib 已有同名函数标 HOISTED，只读"}
 TOOLS["samename_scan"] = {"file": "samename_scan.py", "runner": "python", "digest": None, "entry": "main",
     "purpose": "同名函数分叉扫描：体近似但不同 → SPLIT，按改动行数分 LOGIC/COSMETIC/ENTRY，抓「一份修了另一份没跟上」，只读"}
+TOOLS["capability_scan"] = {"file": "capability_scan.py", "runner": "python", "digest": None, "entry": "main",
+    "purpose": "能力画像扫描：按 core.*/bpy.ops/modifier/产出/量纲的原子集合成簇，抓「同能力不同实现」；另出能力族分布与共享层接入率（裸脚本 246 件）"}
 
 TOOLS["hair_arc"] = {"file": "hair_arc.py", "runner": "lib",
     "digest": None, "entry": "none",
