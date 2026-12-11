@@ -121,7 +121,11 @@ def main(argv=None, root=None) -> int:
     # → 会拿旧 sha。真要按字节核对，加 --write 前先 `touch` 一遍或删 .gate_cache/sha256_cache.json。
     # 键 = (size, mtime_ns)；**racy 保护**：mtime 距今不足 2s 的文件一律重算，
     # 挡住"同一秒内改写、尺寸不变"那类边缘。缓存落在 .gate_cache/（gitignore），不进账。
-    cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(root, "_rigcheck", ".gate_cache")
+    # 缓存根要认两种布局：从主仓根跑时是 `<root>/_rigcheck/.gate_cache`，
+    # 从工具仓本身（`_rigcheck`）里跑时 root 就是工具仓，再拼一层会得到
+    # `_rigcheck/_rigcheck/.gate_cache` —— 实测已留下一个只有 gate 日志的空壳目录。
+    _cache_root = root if os.path.basename(os.path.normpath(str(root))) == "_rigcheck" else os.path.join(root, "_rigcheck")
+    cdir = os.environ.get("GATE_CACHE_DIR") or os.path.join(_cache_root, ".gate_cache")
     cpath = os.path.join(cdir, "sha256_cache.json")
     cache = {}
     try:

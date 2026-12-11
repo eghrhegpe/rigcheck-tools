@@ -72,9 +72,17 @@ def load_pair(root: Path, asset: str, key: str):
         return {}, {}, f"缺账本（blend 侧无从对照）"
     d = json.loads(aj.read_text(encoding="utf-8"))
     blend = ((d.get("checks") or {}).get("anim_probe") or {}).get("by_action") or {}
-    gr = root / "_rigcheck" / "reports" / "legacy" / f"r21f2_{key}_glb_anim.json"
+    # 报告在 `_rigcheck/reports/`。**两种布局都要认**：从主仓根跑时 root 是主仓，
+    # 从 _rigcheck 里跑时 root 已经是工具仓本身（testrun 用 cwd=ROOT 跑，正是后一种）。
+    # 旧写法 `root / "_rigcheck" / "reports"` 在后一种布局下变成 `_rigcheck/_rigcheck/reports`，
+    # 永远不存在 → 永远「零覆盖」→ 被 testrun 的 _env_missing 收成 ENV，红不了也绿不了。
+    # 判据要看 `reports/` 本身，不能只看 `_rigcheck/`：工具仓根下就住着一个同名嵌套目录
+    # （`_rigcheck/_rigcheck/`，只剩一个 .gate_cache —— 同样是「从仓内跑时路径多套一层」的哨兵），
+    # 用 `(root/"_rigcheck").is_dir()` 会被它骗成「主仓根」。
+    reps = (root / "_rigcheck" / "reports") if (root / "_rigcheck" / "reports").is_dir() else (root / "reports")
+    gr = reps / "legacy" / f"r21f2_{key}_glb_anim.json"
     if not gr.is_file():
-        return blend, {}, f"缺 GLB 侧报告：blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out {gr.relative_to(root / '_rigcheck' / 'reports').as_posix()} --probe anim"
+        return blend, {}, f"缺 GLB 侧报告：blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out {gr.relative_to(reps).as_posix()} --probe anim"
     g = json.loads(gr.read_text(encoding="utf-8"))
     glb = {e["action"]: e for e in g.get("edge_summary") or []}
     return blend, glb, ""
