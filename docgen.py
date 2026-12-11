@@ -488,14 +488,24 @@ def _render_docs_index(root: Path, truth: dict) -> str:
     而「未收录」本来就有双向闸拦着——不会静默消失。
     """
     import docs_meta
+    import registry
     entries = {}
-    for p, text in docs_meta.iter_docs(Path(root) / "docs"):
-        if p.name == "README.md":
+    # 名单与头部都读 HEAD：索引是「仓库里有哪些文档」的声明，不该被本机未提交草稿改写
+    # （否则同一份 INDEX 在本机与 CI 两边都判过期——第 15 步连红三次的同因）。
+    tracked = registry.tracked_files(root, "docs")
+    texts = registry.tracked_texts(
+        root, [t for t in tracked if t.endswith(".md") and t.count("/") == 1]) if tracked else None
+    if texts is not None:
+        src_iter = [(Path(t).name, s) for t, s in sorted(texts.items())]
+    else:
+        src_iter = [(p.name, t) for p, t in docs_meta.iter_docs(Path(root) / "docs")]
+    for name, text in src_iter:
+        if name == "README.md":
             continue
         h = docs_meta.headers_of(text)
         if not (h.get("一句话") or "").strip():
             continue
-        entries[p.name] = h
+        entries[name] = h
 
     def key(item):
         m = re.match(r"(\d+)", item[0])
@@ -778,7 +788,10 @@ SOURCES = {
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
     # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
     # 挂这条 glob 是为了 block_guard：docs/decisions/ 被清空时「现算出空表」必须拒写而不是覆盖。
-    "adr-table": ("docs/decisions/ADR-*.md",),
+    # 真源多一条 status.json：「影响」列要点名资产（pending_decisions），只看 ADR 文件算不出来。
+    # 少写这条的代价（12-11 实测）：CI 的账仓克隆里 status.json 更旧，表内容不同却判「文档过期」，
+    # block_guard 也判不了「真源塌缩」——声明比实现少一条，闸就指错方向。
+    "adr-table": ("docs/decisions/ADR-*.md", "_rigcheck/reports/status.json"),
 }
 # 数据行数掉到磁盘块的这个比例以下就算塌缩（资产退役是慢事，一次砍半不是正常更新）
 SHRINK_RATIO = 0.5
