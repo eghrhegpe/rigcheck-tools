@@ -28,6 +28,8 @@ ok("真仓能解析", d["error"] == "", d["error"])
 ok("行数 > 400", d["total"] > 400, str(d["total"]))
 ok("每行有 cap", all(r["cap"] for r in d["rows"]))
 ok("每行有 use", all(r["use"] for r in d["rows"]))
+# 340 个 test_*.py 迁进 tests/ 后，table --write 仍把它们收进索引（cap=测试，约 330 条）。
+# 第一版我拍脑袋改成「== 0」，实测 330，错在拿假设当判据。
 ok("能力域含测试", d["caps"].get("测试", 0) > 100, str(d["caps"].get("测试")))
 ok("用途非空", all(r["purpose"] for r in d["rows"]))
 

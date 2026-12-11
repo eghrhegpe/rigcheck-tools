@@ -513,7 +513,7 @@ TOOLS = {
     },
     "seam_budget": {
         "file": "seam_budget.py", "runner": "py", "digest": ("缝预算", "SEAMBUDGET", "budget"),
-        "entry": "main",
+        "entry": "raw",
         "purpose": "静态算邻壳张缝：|Σ Δw_b·dv_b|，不摆姿势不跑碰撞；给出哪根骨超预算、超多少（交付 1575 对 / 权重场 4 对）",
     },
     "postbuild_gate": {

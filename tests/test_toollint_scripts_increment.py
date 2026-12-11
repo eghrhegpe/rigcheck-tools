@@ -26,10 +26,14 @@ class ScriptsIncrementOnly(unittest.TestCase):
     def test_full_tree_still_sees_the_gap(self):
         res = toollint.check_scripts_increment(HERE.parent, HERE)
         self.assertEqual(res["error"], "")
-        self.assertTrue(res["new_unregistered"], "全树口径应还能看见冻结名单外的未收编件")
+        # 2026-12-11：测试件搬进 tests/、根目录清零后，「仓里恰好还有空白件」不再成立
+        # （那是数据现状，不是判据）。改成显式注入一个不存在的 stem，验「增量被看见」本身。
+        res2 = toollint.check_scripts_increment(HERE.parent, HERE, extra=["zzz_unregistered_probe"])
+        self.assertIn("zzz_unregistered_probe", res2["new_unregistered"],
+                      "全树口径应能看见名单外的未收编件")
 
     def test_only_mode_judges_just_the_named_stem(self):
-        full = toollint.check_scripts_increment(HERE.parent, HERE)
+        full = toollint.check_scripts_increment(HERE.parent, HERE, extra=["zzz_unregistered_probe"])
         victim = full["new_unregistered"][0]
         res = toollint.check_scripts_increment(HERE.parent, HERE, extra=[victim], only={victim})
         # 只回这一个，不把其余几十个也算进本次提交

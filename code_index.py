@@ -54,15 +54,17 @@ def _first_doc_line(node) -> str:
     return ""
 
 
-def scan_modules(here: Path = HERE) -> dict:
+def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
     """AST 扫根级 `*.py` → {词干: {path, doc, imports, defs}}。
 
     解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
     """
     mods, errors = {}, []
-    # 2026-12-11：test_*.py 已整体搬进 tests/（根目录瘦 330 件），索引跟着扩一层，
-    # 否则 `--tests` 永远搜不到任何 test_*（实测 test_code_index 当场红）。
-    _files = sorted(here.glob("*.py")) + sorted((here / "tests").glob("test_*.py"))
+    # 2026-12-11：test_*.py 搬进 tests/ 后默认**不进工具索引**（它们是测试不是工具，
+    # `test_tools_api` 断言「测试域 cap 必须 0」）。只有 `--tests` 检索时才扩这一层。
+    _files = sorted(here.glob("*.py"))
+    if include_tests:
+        _files += sorted((here / "tests").glob("test_*.py"))
     for p in _files:
         stem = p.stem
         try:
@@ -107,6 +109,9 @@ def _compile(pattern: str):
 
 def search(mods: dict, pattern: str, in_doc: bool = False,
            include_tests: bool = False, limit: int = 40) -> list:
+    if include_tests and not any(k.startswith("test_") for k in mods):
+        mods = {**mods, **{k: v for k, v in scan_modules(include_tests=True).items()
+                           if k.startswith("test_")}}
     """按名字（`in_doc=True` 时并搜 docstring）找模块/函数/类。"""
     rx, _ = _compile(pattern)
     hits = []

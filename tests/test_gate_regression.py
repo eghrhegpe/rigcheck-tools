@@ -54,26 +54,51 @@ def t_mount_point():
     return "挂载点=01_parts，三项 critical 未被改，flag 顺序正确"
 
 
+def _is_blender_head(n):
+    """列表首元素是不是「Blender 可执行」的几种写法。"""
+    import ast as _ast
+    if isinstance(n, _ast.Name):
+        return n.id in ("BLENDER", "blender")
+    if isinstance(n, _ast.Call):
+        f = n.func
+        return (getattr(f, "id", "") == "_find_blender"
+                or getattr(f, "attr", "") == "binary_path")
+    return False
+
+
 def t_all_callers_flag():
-    """仓内每个真实 subprocess Blender 调用都必须带 --python-exit-code，且排在 -P/--python 之前。"""
+    """仓内每个真实 subprocess Blender 调用都必须带 --python-exit-code，且排在 -P/--python 之前。
+
+    2026-12-11 改：原来拿正则在源码文本上扫 `[BLENDER, ...]`，把 toollint.py 的
+    **docstring 示例**也当成了真调用（那条是规则说明，永远不该红）。改走 AST 只认
+    真实的 list 字面量节点——字符串和注释里的示例从此进不来。
+    """
+    import ast as _ast
     import pathlib
     bad, total = [], 0
-    pat = re.compile(r"\[(?:BLENDER|blender|_find_blender\(\)|bpy\.app\.binary_path)[^\]]*\]", re.S)
     for f in pathlib.Path(ROOT, "_rigcheck").rglob("*.py"):
         txt = f.read_text(encoding="utf-8", errors="ignore")
-        for m in pat.finditer(txt):
-            lit = m.group(0)
-            if "boom" in lit:      # t_flag_order 的反例写法，故意不带
+        try:
+            tree = _ast.parse(txt)
+        except SyntaxError:
+            continue
+        for node in _ast.walk(tree):
+            if not isinstance(node, _ast.List) or not node.elts:
                 continue
-            if not ('"-P"' in lit or '"--python"' in lit):
+            if not _is_blender_head(node.elts[0]):
+                continue
+            seg = _ast.get_source_segment(txt, node) or ""
+            if "boom" in seg:      # t_flag_order 的反例写法，故意不带
+                continue
+            if '"-P"' not in seg and '"--python"' not in seg:
                 continue
             total += 1
-            i_flag = lit.find('"--python-exit-code"')
-            i_py = min([i for i in (lit.find('"-P"'), lit.find('"--python"')) if i >= 0])
+            i_flag = seg.find('"--python-exit-code"')
+            i_py = min([i for i in (seg.find('"-P"'), seg.find('"--python"')) if i >= 0])
             if i_flag < 0:
-                bad.append((str(f), "缺 flag", lit[:90]))
+                bad.append((str(f), "缺 flag", seg[:90]))
             elif i_flag > i_py:
-                bad.append((str(f), "flag 在 -P 之后", lit[:90]))
+                bad.append((str(f), "flag 在 -P 之后", seg[:90]))
     assert not bad, "未带/错位 --python-exit-code：\n" + "\n".join("%s %s %s" % b for b in bad)
     return f"{total} 个 Blender 调用点全部带 flag 且顺序正确"
 
