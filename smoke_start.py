@@ -20,6 +20,17 @@ import argparse
 import json
 import re
 import subprocess
+import os as _os
+from pathlib import Path
+
+# tests/ 下的件 sys.path[0] 不是 _rigcheck/，`import core` / `import blender_path` 一律失败。
+# 一条 PYTHONPATH 解决（与 testrun._CHILD_ENV 同口径）。
+_PYPATH = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "tests")]
+if _os.environ.get("PYTHONPATH"):
+    _PYPATH.append(_os.environ["PYTHONPATH"])
+_CHILD_ENV = {**_os.environ, "PYTHONPATH": ":".join(_PYPATH)}
+
+
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -72,7 +83,7 @@ BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usa
 
 def run_py(path, timeout):
     try:
-        cp = subprocess.run([sys.executable, str(path)], cwd=str(HERE),
+        cp = subprocess.run([sys.executable, str(path)], cwd=str(HERE), env=_CHILD_ENV,
                             capture_output=True, text=True, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
@@ -112,7 +123,7 @@ def run_module(path, timeout):
     """
     stem = Path(path).stem
     try:
-        cp = subprocess.run([sys.executable, "-c", f"import {stem}"], cwd=str(HERE),
+        cp = subprocess.run([sys.executable, "-c", f"import {stem}"], cwd=str(HERE), env=_CHILD_ENV,
                             capture_output=True, text=True, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
@@ -122,7 +133,7 @@ def run_module(path, timeout):
 def run_node(path, timeout):
     """node 件（runner="node"）：直接 `node <file>`，空参跑不动是正常的。"""
     try:
-        cp = subprocess.run(["node", str(path)], cwd=str(HERE),
+        cp = subprocess.run(["node", str(path)], cwd=str(HERE), env=_CHILD_ENV,
                             capture_output=True, text=True, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
