@@ -919,6 +919,16 @@ class TestVerdictWiring(unittest.TestCase):
         self.assertEqual(d["verdict"], "DEFORM_FAIL_KNOWN")
 
 
+def _vendor_reproducible(rel, tools_root):
+    """`defect_viewer/vendor/` 下的第三方依赖：不进库（.gitignore:13），但由
+    `defect_viewer/THREE_VERSION` 钉版本、fetch.py 可复取——换台机器拿得到。
+
+    只对**有版本钉**的 vendor 件成立；别的被 ignore 的目录不享受这条。
+    """
+    return (rel.startswith("defect_viewer/vendor/")
+            and (tools_root / "defect_viewer" / "THREE_VERSION").is_file())
+
+
 class TestDistributionPortability(unittest.TestCase):
     """公开分发/换机器：不依赖某个盘符、当前 CWD，或 gitignore 里的本地产物。"""
 
@@ -1052,7 +1062,7 @@ class TestDistributionPortability(unittest.TestCase):
                          "rigcheck-open", "rigcheck-core", "reports"}
 
         def classify(ev):
-            """→ "账" | "账仓" | "料" | None（判不了不算料——别拿环境问题冒充缺陷）"""
+            """→ "账" | "账仓" | "复得"（vendor 有版本钉） | "料" | None（判不了不算料）"""
             p = evidence_path(ev)
             repo, rel = ((HERE, p[len("_rigcheck/"):]) if p.startswith("_rigcheck/")
                          else (HERE.parent, p))
@@ -1065,17 +1075,25 @@ class TestDistributionPortability(unittest.TestCase):
                     # 12-12 首次全跑：11 条 R7/R18/R38/R42 的资产账证据被这么误判成料。
                     return None
             in_code = tracked(repo, rel)
+            if not in_code:
+                # 台账里的工具仓证据常写成工具仓根相对（`defect_viewer/js/uv.js`），
+                # 不带 `_rigcheck/` 前缀；只查主仓会把它判成「料」——12-12 首次全跑
+                # 的 R46-F1/F2 就是这么被误判的（文件其实一直在工具仓里给跟踪着）。
+                if tracked(HERE, rel):
+                    in_code = True
             if in_code:
                 return "账"
             if in_code is None:
                 return None
             if rel.startswith("reports/") and LEDGER_REPO.is_dir():
                 return "账仓" if tracked(LEDGER_REPO, rel[len("reports/"):]) else "料"
+            if _vendor_reproducible(rel, HERE):
+                return "复得"
             return "料"
 
         ledger = json.loads((HERE / "reports" / "critique" / "ledger.json")
                             .read_text(encoding="utf-8"))
-        counts = {"账": 0, "账仓": 0, "料": 0, "判不了": 0}
+        counts = {"账": 0, "账仓": 0, "复得": 0, "料": 0, "判不了": 0}
         bare = []
         for r in ledger.get("rounds", []):
             for f in r.get("findings", []):
@@ -1095,7 +1113,13 @@ class TestDistributionPortability(unittest.TestCase):
               "用 critique_log.py --edit-finding 走台账，别手改 JSON")
         total = sum(counts.values())
         print(f"· 台账证据 {total} 条：账 {counts['账']} / 账仓 {counts['账仓']} / "
-              f"料 {counts['料']} / 判不了 {counts['判不了']}")
+              f"复得 {counts['复得']} / 料 {counts['料']} / 判不了 {counts['判不了']}")
+
+    def test_vendor_evidence_needs_version_pin(self):
+        """vendor 件算「复得」的前提是版本钉在库——没有钉子就不许算。"""
+        self.assertTrue(_vendor_reproducible("defect_viewer/vendor/three.module.js", HERE))
+        self.assertFalse(_vendor_reproducible("defect_viewer/refs/shot.png", HERE))
+        self.assertFalse(_vendor_reproducible("elsewhere/vendor/x.js", HERE))
 
 
 # ──────────────── R38 第五批：OBJ/UV/动作边界口径（2026-12-03） ────────────────
@@ -3740,15 +3764,23 @@ class TestUvPbrCompanion(unittest.TestCase):
     """2K PBR 散图接入 UV 双视图：只认同版本键，不把 4K 的旧「居家服」件贴到私服。"""
 
     def _have_asset(self, name):
-        """资产目录在不在这台机器上。三个根都找（六仓分治，docs/1008）。
+        """资产目录**带内容**地在这台机器上。三个根都找（六仓分治，docs/1008）。
 
         CI 只 clone 三仓，资产与贴图都不在（料不进库，docs/219）。
         没有资产时 `_uv_pbr_maps` 必然 None——那是「这机器没有」，不是「贴图丢了」。
+
+        只看 `is_dir()` 不够：CI 对 rigcheck-assets 走 sparse-checkout，只拉
+        `**/说明.md`，于是每个资产目录都「存在」但里面只有说明——12-12 首次全跑
+        就是被这种空壳目录骗过守卫，两条用例拿假料当真料判红。所以要求目录里
+        至少有一件不是说明的文件（GLB/贴图/asset.json 都行）。
         """
         for sub in ("rigcheck-assets", "rigcheck-dist", ""):
             base = HERE.parent / sub / name if sub else HERE.parent / name
-            if base.is_dir():
-                return True
+            if not base.is_dir():
+                continue
+            for p in base.rglob("*"):
+                if p.is_file() and p.name != "说明.md":
+                    return True
         return False
 
     def test_source_finds_complete_2k_pbr_group(self):
@@ -4121,11 +4153,13 @@ class TestViewerPostEndpoints(unittest.TestCase):
             root = Path(tmp) / "随便一个仓"
             root.mkdir()
             subprocess.run(["git", "init", "-q", str(root)], check=True)
+            # 名字先过 slug（`<系列>-<角色>`），否则会先撞「拒绝：目录名应为…」，
+            # 走不到落点校验——两者都要各有一条用例，这条只钉落点。
             with mock.patch.dict(os.environ, {"RIGCHECK_ASSET_ROOT": str(root)}):
-                code, body = self._call("/api/new-asset", {"name": "测试角色"})
+                code, body = self._call("/api/new-asset", {"name": "测试系列-测试角色"})
             self.assertEqual(code, 400, body)
             self.assertIn("资源区", body["error"])
-            self.assertFalse((root / "测试角色").exists(), "拒绝时不能留下半截目录")
+            self.assertFalse((root / "测试系列-测试角色").exists(), "拒绝时不能留下半截目录")
 
     def test_analyze_reports_tail_and_refuses_silent_traceback(self):
         """`/api/analyze` 的两条出口：成功只回尾部（前端只看尾部），失败把 rc 与原文分开。
@@ -4395,8 +4429,10 @@ class TestTableGate(unittest.TestCase):
     def test_drift_makes_it_red(self):
         import argparse
         import run as run_mod
-        fake = argparse.Namespace(path=str(HERE.parent), write=False,
-                                  check=True, allow_shrink=False)
+        # no_cache：cmd_table 走 _gate 复用判词（同一棵树第二次跑直接命中缓存），
+        # 不绕开缓存就测不到「过期→rc 1」这段，本机会假绿成 0。
+        fake = argparse.Namespace(path=str(HERE.parent), write=False, check=True,
+                                  allow_shrink=False, no_cache=True)
         with mock.patch("docgen.check", return_value=(["docs/README.md: 生成块 auto:docs-index 已过期"], [])):
             self.assertEqual(run_mod.cmd_table(fake), 1)
 

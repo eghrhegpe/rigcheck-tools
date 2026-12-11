@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import io
 import sys
+import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 SCRIPT = HERE / "tex_probe.py"
@@ -33,17 +33,19 @@ def _run(images):
 
     data = FakeData()
     data.images = images
-    fake_bpy = mock.MagicMock()
-    fake_bpy.data = data
+    fake_bpy = types.SimpleNamespace(data=data)
     buf = io.StringIO()
-    with mock.patch.dict(sys.modules, {"bpy": fake_bpy}):
-        sys.argv = ["tex_probe.py"]
+    # 只替换 sys.modules["bpy"] 一个键，结束后还原。
+    # 不能用 mock.patch.dict(sys.modules, ...)：它在退出时把整个字典清回快照，
+    # exec 期间导入的 numpy / rigcheck_util 会被从 sys.modules 抹掉，而 C 扩展
+    # 已在进程里 —— 下一次再导入就是 `ImportError: cannot load module more than
+    # once per process`（12-12 CI 实测：3.12 不报，3.13 runner 第 2 次必炸）。
+    _had, _old = "bpy" in sys.modules, sys.modules.get("bpy")
+    sys.modules["bpy"] = fake_bpy
+    sys.argv = ["tex_probe.py"]
+    try:
         with redirect_stdout(buf):
             try:
-                # 不用 runpy.run_path：同进程第二次跑同一文件时新版 Python 抛
-                # `ImportError: cannot load module more than once per process`
-                # （12-12 CI 实测：本机 3.12 连跑三次都过，runner 上第 2 次就炸）。
-                # exec 源码语义等价（`__name__="__main__"` 照走），且不留 sys.modules 残留。
                 code = compile(SCRIPT.read_text(encoding="utf-8"), str(SCRIPT), "exec")
                 g = {"__name__": "__main__", "__file__": str(SCRIPT),
                      "__builtins__": __builtins__}
@@ -51,6 +53,11 @@ def _run(images):
                 rc = 0
             except SystemExit as e:
                 rc = e.code if isinstance(e.code, int) else 0
+    finally:
+        if _had:
+            sys.modules["bpy"] = _old
+        else:
+            sys.modules.pop("bpy", None)
     return rc, buf.getvalue()
 
 

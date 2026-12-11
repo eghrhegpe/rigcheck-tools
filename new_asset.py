@@ -163,9 +163,9 @@ def main(argv=None):
     ap.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
     a = ap.parse_args(argv)
 
-    root = Path(a.root).resolve()
-    check_asset_root(root)          # 建目录前拦：放主仓会被 gitignore 吃掉 + genintake 也会拦
-
+    # 先判输入、再判落点：名字/来源非法是调用方给错了，跟这台机器的仓布局无关。
+    # 反过来（先 check_asset_root）会在非资源区仓里把「名字含 /」报成「落点不对」，
+    # 测试与用户都读不到真正的原因（12-12 CI 首次全跑暴露）。
     bad = slug_ok(a.name, a.series)
     if bad:
         sys.exit(f"拒绝：{bad}")
@@ -173,6 +173,9 @@ def main(argv=None):
         bad = source_ok(a.source)
         if bad:
             sys.exit(f"拒绝：{bad}")
+
+    root = Path(a.root).resolve()
+    check_asset_root(root)          # 建目录前拦：放主仓会被 gitignore 吃掉 + genintake 也会拦
     base = Path(a.root).resolve() / a.name
     if base.exists():
         sys.exit(f"拒绝：{base} 已存在（脚本不覆盖、不合并；要补槽位请手动建）")
