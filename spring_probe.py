@@ -141,12 +141,16 @@ def parse_vrm(glb: str | Path) -> dict:
     for g in sb.get("colliderGroups") or []:
         collider_groups.append({
             "name": g.get("name"),
+            # VRM 1.0 规范里 colliders 是**索引数组**（int），旧导出器写过 {"collider": i}
+            # 的字典形态；两种都要认，否则带 collider 的件一解析就 AttributeError（2026-12-11）。
             "colliders": [
-                colliders[ref.get("collider")]["name"]
-                if isinstance(ref.get("collider"), int)
-                and 0 <= ref["collider"] < len(colliders)
+                colliders[_ci]["name"]
+                if isinstance(_ci, int) and 0 <= _ci < len(colliders)
                 else None
-                for ref in g.get("colliders") or []
+                for _ci in (
+                    (ref if isinstance(ref, int) else ref.get("collider"))
+                    for ref in (g.get("colliders") or [])
+                )
             ],
         })
 

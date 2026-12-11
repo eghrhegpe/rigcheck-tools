@@ -117,6 +117,17 @@ else:
         m=_re.match(r"^(hair[A-Za-z]+)_(\d+)$", b.name)
         if m: CHAINS.setdefault(m.group(1), []).append((int(m.group(2)), b.name))
     CHAINS={k:[n for _i,n in sorted(v)] for k,v in CHAINS.items()}
+# ── 裙链（2026-12-11）：SKIRT-<i>-<seg> 归链，SKIRT-ROOT 只作父骨不进球 ──
+import re as _re2
+_sk={}
+for b in arm.data.bones:
+    m=_re2.match(r"^SKIRT[-_]?(\d+)[-_](\d+)$", b.name)
+    if m: _sk.setdefault(int(m.group(1)), []).append((int(m.group(2)), b.name))
+for i in sorted(_sk):
+    CHAINS["SKIRT_%02d" % i]=[n for _s,n in sorted(_sk[i])]
+if _sk:
+    print("SKIRT_CHAINS %d 条 × %s 节" % (len(_sk), sorted({len(v) for v in _sk.values()})))
+
 for cname,joints in CHAINS.items():
     sp=sb.springs.add(); sp.name=cname
     if hasattr(sp,"vrm_name"): sp.vrm_name=cname
@@ -124,9 +135,14 @@ for cname,joints in CHAINS.items():
         j=sp.joints.add(); j.name=bn
         j.node.bone_name=bn          # 导出读的是 joint.node.bone_name，不是 joint.name
         import os as _o
-        st,dr,gr = [float(x) for x in (_o.environ.get("HAIR_SPRING") or "1.4,0.45,0.18").split(",")]
+        if cname.startswith("SKIRT"):
+            st,dr,gr = [float(x) for x in (_o.environ.get("SKIRT_SPRING") or "0.8,0.5,0.10").split(",")]
+            j.hit_radius=0.020
+        else:
+            st,dr,gr = [float(x) for x in (_o.environ.get("HAIR_SPRING") or "1.4,0.45,0.18").split(",")]
+            j.hit_radius=0.012
         j.stiffness=st; j.drag_force=dr; j.gravity_power=gr
-        j.gravity_dir=(0.0,0.0,-1.0); j.hit_radius=0.012
+        j.gravity_dir=(0.0,0.0,-1.0)
 if os.environ.get("COLLIDERS","0")=="1":
     # 身体碰撞体：头一个球 + 脊柱两段胶囊（骨本地 Y 沿骨向上，故向下 = -Y）。
     # 只防骨链扎进躯干；网格级穿模还得看实测（collider 推的是骨，不是顶点）。
@@ -145,8 +161,15 @@ if os.environ.get("COLLIDERS","0")=="1":
     head_c=_coll("coll_head","Head",rh)
     chest_c=_coll("coll_chest","Spine02",rc,(0.0,-0.16,0.0))
     waist_c=_coll("coll_waist","Spine01",rw,(0.0,-0.12,0.0))
+    extra=[head_c,chest_c,waist_c]
+    if os.environ.get("SKIRT_COL","0")=="1":
+        sr=float(os.environ.get("SKIRT_COL_R") or "0.055")
+        for bn,nm in (("L_Thigh","coll_thighL"),("R_Thigh","coll_thighR")):
+            if bn in arm.data.bones:
+                extra.append(_coll(nm,bn,sr,(0.0,-0.20,0.0)))
+        print("SKIRT_COLLIDERS thigh r=%.3f" % sr)
     grp=sb.collider_groups.add(); grp.name="body"; grp.uuid=str(_uuid.uuid4())
-    for c in (head_c,chest_c,waist_c):
+    for c in extra:
         ref=grp.colliders.add(); ref.collider_uuid=c.uuid; ref.name=c.name
     for sp in sb.springs:
         cg=sp.collider_groups.add(); cg.collider_group_uuid=grp.uuid; cg.name=grp.name

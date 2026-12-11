@@ -228,8 +228,26 @@ def main() -> int:
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
     # 件名既有 `cloth_long.001`（点分）也有 `cloth_long_L_01`（本仓 part_split 的 zone_侧_序号），
     # 两种都要认，否则本仓 428 件产物的裙件一个都匹配不上（2026-12-10 实测芭芭拉 SKIP）。
-    parts = [x for x in bpy.data.objects if x.type == "MESH"
-             and (x.name.split(".")[0] == part_name or x.name.startswith(part_name + "_"))]
+    # 件规格：`tripo_part_7,tripo_part_4@0.535`（@ 后面是 z 上界，只改这一带）
+    # 为什么要带：莲的外裙其实长在**上衣件**里（tripo_part_4，z 0.464–0.535 那圈），
+    # 裙件 tripo_part_7 只是内衬荷叶边；整件清权重会把上衣毁掉（2026-12-11 实测）。
+    specs = []
+    for tok in str(part_name).split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if "@" in tok:
+            nm, zs = tok.split("@", 1)
+            specs.append((nm, float(zs)))
+        else:
+            specs.append((tok, None))
+    parts, bands = [], []
+    for nm, zc in specs:
+        hit = [x for x in bpy.data.objects if x.type == "MESH"
+               and (x.name.split(".")[0] == nm or x.name.startswith(nm + "_"))]
+        for h in hit:
+            parts.append(h)
+            bands.append(zc)
     if not parts:
         # 缺件不是错误：没有裙件的资产（unicorn）不该整条链 FAIL。
         # 行为变更：FAIL → SKIP（权重原样透传），需在 ADR 记账。
@@ -241,8 +259,19 @@ def main() -> int:
     z0, z1 = allv[:, 2].min(), allv[:, 2].max()
     H = z1 - z0
     # 多件：半径/高度用所有裙件顶点合并算（两片裙共享同一套裙骨环）
-    V = np.concatenate([np.array([(x.matrix_world @ v.co)[:] for v in x.data.vertices])
-                        for x in parts])
+    # band 件只取 z ≤ 上界那一带（外裙 = 上衣件下摆）
+    SEL = []
+    for ob, zc in zip(parts, bands):
+        if zc is None:
+            SEL.append(None)
+            continue
+        idx = [v.index for v in ob.data.vertices if (ob.matrix_world @ v.co).z <= zc]
+        SEL.append(set(idx))
+        print("SKIRT band %s z<=%.3f -> %d verts" % (ob.name, zc, len(idx)))
+    V = np.concatenate([
+        np.array([(x.matrix_world @ x.data.vertices[i].co)[:]
+                  for i in (sorted(sel) if sel is not None else range(len(x.data.vertices)))])
+        for x, sel in zip(parts, SEL)])
     z_hi, z_lo = V[:, 2].max(), V[:, 2].min()
     span = max(1e-6, z_hi - z_lo)
     # 骨名解析（2026-12-11）：本仓既跑 Rigify 口径（DEF-pelvis/DEF-thigh.L），也跑 Tripo 口径
@@ -295,8 +324,13 @@ def main() -> int:
             b.use_connect = s > 0
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    for ob in parts:
-        ob.vertex_groups.clear()
+    for ob, sel, zc in zip(parts, SEL, bands):
+        if zc is None:
+            ob.vertex_groups.clear()
+        else:
+            # band 件：只把这个带里的顶点从旧组里摘掉，带上方的上衣权重一根不动
+            for vg in list(ob.vertex_groups):
+                vg.remove(sorted(sel))
         groups = {f"SKIRT-{i}-{s}": ob.vertex_groups.new(name=f"SKIRT-{i}-{s}")
                   for i in range(chains_n) for s in range(segs_n)}
         WHITE = white_vertices(ob) if follow > 0.0 else None
@@ -306,6 +340,8 @@ def main() -> int:
             g_thigh[side] = ob.vertex_groups.new(name=THIGH[side])
         inv = ob.matrix_world.inverted()
         for v in ob.data.vertices:
+            if sel is not None and v.index not in sel:
+                continue
             w = ob.matrix_world @ v.co
             ang = math.degrees(math.atan2(w.y, w.x))
             t = (z_hi - w.z) / span

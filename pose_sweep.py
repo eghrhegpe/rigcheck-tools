@@ -1,10 +1,3 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-
-import riglib
-from core.eval import vert_array32 as _co  # noqa: E402
 # -*- coding: utf-8 -*-
 """pose_sweep.py — 摇摆扫描：把一条手臂绕肩「上下 × 前后」扫一遍，找最坏的那一格。
 
@@ -28,6 +21,18 @@ from core.eval import vert_array32 as _co  # noqa: E402
   - 角度是**局部欧拉**，同一度数在左右臂上的方向可能相反；看结论请按 `bone` 分别读。
   - 判据沿用 `RIG_PARAMS`：只报数、给判词，不改闸门阈值。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
+import riglib
+from core import partclass as _pc, sweep as _cs, cli as _cli   # 分类/判词/区间（批23）
+from core import pose as _cp                                    # 底姿铺开/叠角（批22）
+
+
+def _co(ob):
+    """世界坐标（惰性 import：顶层不拉 bpy，这个模块的纯函数要能在 CI 里跑）。"""
+    from core.eval import vert_array32 as _v
+    return _v(ob)
 import math
 
 try:                       # mathutils 只在 bpy 里；纯函数测试要在系统 python 下能 import
@@ -55,89 +60,38 @@ import rig_profile as rp                        # noqa: E402
 # 前缀分类必须认「历史件命名」，否则 skin/hair 会静默落进 cloth 桶、按更宽阈值放过：
 # 小春 `body`（z0–0.69 含腿脚）原来被当 cloth，G7 的 hair 穿透判据也因「无 hair 类件」整段 SKIP。
 # 判据见 ADR §十七。
-SKIN = ("leg_", "body", "head_", "arm_", "hand_", "foot_",
-        "face", "neck_head", "eye", "brow", "lash", "mouth", "iris", "glint")
-HAIR = ("hair_long", "hair_tail", "hair_bun", "hair_cap")
-SWEEP_REV = 1
-import measure_metrics as mm   # 边过滤/尖刺口径的唯一真源（ADR §二十.9）
-from core import pose as _cp   # 底姿铺开 / 叠角原语（批22 收口）
-MIN_EDGE = mm.MIN_EDGE         # 兼容旧引用：值仍来自内核，别在本地再写字面量
+SKIN = _pc.SKIN          # 唯一实现：core/partclass.py（批23 收口，别再本地写表）
+HAIR = _pc.HAIR
+CONTROL = _pc.CONTROL
 
 
 def parse_range(s, default):
-    """"-60,60,30" → [-60,-30,0,30,60]；空/坏值退回 default。"""
-    try:
-        lo, hi, step = [float(x) for x in str(s).split(",")]
-    except (TypeError, ValueError):
-        lo, hi, step = default
-    if step <= 0 or hi < lo:
-        lo, hi, step = default
-    n = int(round((hi - lo) / step))
-    return [lo + i * step for i in range(n + 1)]
-
-
-CONTROL = ("wgt", "control", "ctrl", "empty")
+    """`"lo,hi,step"` → 等距列表；坏值静默退回 default（唯一实现：core.cli.parse_range）。"""
+    return _cli.parse_range(s, default)
 
 
 def klass(name):
-    """件 → 形变桶；控点/空件单独成 `control`，不进 skin/hair/cloth。
+    """件 → 形变桶（唯一实现：core.partclass.classify，批23）。
 
-    为什么（ADR §十九）：前缀表把 `WGT-RIG-*` 这类 32 顶点控点算成 cloth，
-    每资产 132 件，clotп 桶的 worst 被零形变件稀释（gate 里出现过 p99.9 1.000 的假绿）。
+    旧表与判据的来龙去脉见 `core/partclass.py` 的模块注释（裸名 head 必须算皮肤、
+    控点单独成 control 两条都写在那边，这里不再复制一份理由）。
     """
-    n = name.lower()
-    if n.startswith(CONTROL):
-        return "control"
-    if n.startswith(HAIR):
-        return "hair"
-    # `head`（拆件后的件名，matsuri/unicorn 都是裸名）必须算皮肤：旧表只有 `head_` 前缀，
-    # 裸 `head` 掉进 cloth 桶，脊柱弯折下的颈部皮肤撕裂被当成「布料撕裂」判红
-    # （ADR §二十.24：matsuri G6t 3.36 的 99/108 条热边全在 head）。
-    if n == "head" or n.startswith(SKIN):
-        return "skin"
-    return "cloth"
+    return _pc.classify(name)
 
 
 def worst_rows(rows, key="ratio", k=5, klass_filter=None):
-    """按读数取最坏的 k 行（同分时按件名稳定排序）。"""
-    pool = [r for r in rows if klass_filter is None or r["class"] == klass_filter]
-    return sorted(pool, key=lambda r: (-r[key], r["part"]))[:k]
+    """按读数取最坏 k 行（唯一实现：core.sweep.worst_rows，批23）。"""
+    return _cs.worst_rows(rows, key=key, k=k, klass_filter=klass_filter)
 
 
 def spike_max(rows, klass):
-    """该类别里**全部行**的最高尖刺占比（2026-12-10 三十六轮补）。
-
-    为什么要单独算：判词原来只在「p99.9 最坏的那一行」上查 spike_rate。于是
-    A 件 p99.9 2.0 / 尖刺 0、B 件 p99.9 1.2 / 尖刺 2% 时，B 永远选不中，
-    尖刺这道判据形同虚设——G6t 写着"尖刺占比≤0.50%"，实际只查了一行。
-    """
-    v = 0.0
-    for r in rows:
-        if r["class"] != klass:
-            continue
-        v = max(v, float(r.get("spike_rate", 0.0) or 0.0))
-    return v
+    """该类**全部行**的最高尖刺占比（唯一实现：core.sweep.spike_max，批23）。"""
+    return _cs.spike_max(rows, klass)
 
 
 def verdict(rows, limits, spike_limits=None):
-    """三档取最坏，返回 (worst dict, 判词)。
-
-    spike_limits：可选 {class: 上限占比}，与 p99.9 双判（ADR §十六）。
-    p99.9 用「最坏那一行」判；尖刺用**该类全部行的最大值**判（见 spike_max）。
-    """
-    worst = {}
-    for c in ("skin", "hair", "cloth"):
-        # 必须按 **p99.9** 取最坏行（2026-12-09 实测）：`worst_rows` 默认按 `ratio`（单边最大值）
-        # 排序，一条退化边就能让某行 ratio 9× 而 p99.9 仍是 1.0，于是 verdict 读到 1.0 判 OK——
-        # 正是「验证通过但东西已经坏」那种假绿。判词既然看 p99.9，取行也得看 p99.9。
-        top = worst_rows(rows, key="p999", k=1, klass_filter=c)
-        worst[c] = top[0] if top else None
-    # 判词看 **p99.9**，不看单边最大值：一条退化边的比值会把整件资产判死（第一轮 28× 就是这个）
-    sp_lim = spike_limits or {}
-    bad = [c for c in ("skin", "hair", "cloth")
-           if worst[c] and (worst[c]["p999"] > limits[c]
-                            or (c in sp_lim and spike_max(rows, c) > sp_lim[c]))]
-    return worst, ("FAIL " + "+".join(b.upper() for b in bad) if bad else "OK")
+    """三档取最坏 → (worst, 判词)（唯一实现：core.sweep.verdict，批23）。"""
+    return _cs.verdict(rows, limits, spike_limits)
 
 
 # ---------------- bpy 侧 ----------------

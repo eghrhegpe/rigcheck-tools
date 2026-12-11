@@ -84,3 +84,20 @@ def exit_calls(tree):
               and getattr(n.exc.func, "id", "") == "SystemExit"):
             out.append(n)
     return out
+
+
+def parse_range(s, default):
+    """`"lo,hi,step"` → 等距列表（含两端）；空串/坏值/step≤0/hi<lo 一律退回 `default`。
+
+    `default` 也是三元组 `(lo, hi, step)`。这是"扫掠区间"的唯一解析口径：
+    曾经 `pose_sweep` / `bind_gate` 各写一份，且都默认"坏值不报错、静默用默认"——
+    静默是有意的：扫掠是探索工具，参数打错不该中断一次已经跑了几分钟的扫描。
+    """
+    try:
+        lo, hi, step = [float(x) for x in str(s).split(",")]
+    except (TypeError, ValueError):
+        lo, hi, step = default
+    if step <= 0 or hi < lo:
+        lo, hi, step = default
+    n = int(round((hi - lo) / step))
+    return [lo + i * step for i in range(n + 1)]

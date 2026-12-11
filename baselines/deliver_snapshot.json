@@ -1,0 +1,221 @@
+{
+ "schema": 1,
+ "taken_at": "2026-12-11T09:45:34",
+ "dist": "rigcheck-dist",
+ "legacy": "reports/legacy",
+ "assets": [
+  {
+   "path": "rigcheck-dist/千恋万花-丛雨/asset.json",
+   "sha256": "2fad002ab1fe4df8f7a88d4051595fa5a9f39a4cde3587b62af87b5489086da1",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "1abe0c91a176e1f4028ad0bd04eead5e04d95cfa29cb698414227fd5f5cea1da"
+  },
+  {
+   "path": "rigcheck-dist/千恋万花-常陆茉子/asset.json",
+   "sha256": "9098f7afdef05e1d676d331142b43a84ae2e6d6c55671de5d11ebb43ba8e364f",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "anim_probe",
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "0fa05c125001d52fcf91edc325e5391d5c3f86288454e76f6b2b4970d333381c"
+  },
+  {
+   "path": "rigcheck-dist/千恋万花-朝武芳乃/asset.json",
+   "sha256": "17a196104f3a3d9fc2f408f2d6f61cf76d8e72ad6e7a5e0bcd2a91f6040fc392",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "anim_probe",
+    "bindgate",
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "1e5c7970c0e31d02bf7439720fabd8c2531ed856bd2bb629e7ea1ce8f591aaec"
+  },
+  {
+   "path": "rigcheck-dist/千恋万花-蕾娜/asset.json",
+   "sha256": "5995d22cd8b4ef7c2a45997cc6f7654c1052d1b840f57bac10a377af2ab2a01d",
+   "status": "PASS",
+   "bind": "-",
+   "checks": [
+    "s3gate"
+   ],
+   "glb_sha": null
+  },
+  {
+   "path": "rigcheck-dist/千恋万花-鞍马小春/asset.json",
+   "sha256": "f32ce17f208864d7afc8907f4c916d6a95070708cbe6abc5f6556cafdeffb37a",
+   "status": "BLOCKED",
+   "bind": "ok",
+   "checks": [
+    "anim_probe",
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "8f95c9c790719d65c24655928c012f81e85a88820d1776d468ad99e963fa1e5e"
+  },
+  {
+   "path": "rigcheck-dist/千恋万花-马庭芦花/asset.json",
+   "sha256": "ad134889fee21e34793c20e86b3575e43d6d6a3d502e19ce49f655de81d3a214",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "a047bb7ea2ed35036eee5718ff8d47ef3655a41dea9f09468d81a93074ac34ee"
+  },
+  {
+   "path": "rigcheck-dist/战舰少女-独角兽/asset.json",
+   "sha256": "d3732d50809e3298443d909deb5d1015d076b61e1d3b5eda3fe0a4fb618b969f",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "anim_probe",
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "ad315657206aace4825661c585df2fedd50e8578c771e943dfb7903b4a0b7a4f"
+  },
+  {
+   "path": "rigcheck-dist/樱花云-所长/asset.json",
+   "sha256": "b467cf296e730506a4e7f96645756060e2e17e4647b2e434a965ff4c26c65efc",
+   "status": "PASS",
+   "bind": "-",
+   "checks": [
+    "s3gate"
+   ],
+   "glb_sha": null
+  },
+  {
+   "path": "rigcheck-dist/永不枯萎的世界与终焉之花-莲/asset.json",
+   "sha256": "19faee6041fa3e192f6823fa5bb7b645355e492c93fa9693276146f3e67f7e61",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "-",
+   "checks": [
+    "anim_probe",
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "85cfce28f3e56fdbd56d9e3566a3e59bd59c8b2b1d72f4a16396ae7bc88b900b"
+  },
+  {
+   "path": "rigcheck-dist/碧蓝航线-独角兽/asset.json",
+   "sha256": "2e383ccedb974fc7785d16b3235588a79fc91ec1c40833e2ad732cfbdc39e7aa",
+   "status": "PASS_WITH_LIMITS",
+   "bind": "ok",
+   "checks": [
+    "anim_probe",
+    "deform_pose",
+    "deform_probe",
+    "glb_gate"
+   ],
+   "glb_sha": "5cc987106f6f8fed1544c0b004b009d2bcbbf4541bc5d864ace677b665cee03a"
+  },
+  {
+   "path": "rigcheck-dist/闪耀星骑士-百可花/asset.json",
+   "sha256": "0c65f2dbf2f4902142294b8a194cbf2019a00dcdbbbe3590eb0357ad7f29ad80",
+   "status": "PASS",
+   "bind": "-",
+   "checks": [],
+   "glb_sha": null
+  },
+  {
+   "path": "rigcheck-dist/闪耀星骑士-静羽-心愿/asset.json",
+   "sha256": "64eafd7f1b0ee8529665e2aa77a16ac2d5ba56c408b8d7fd815f57102ebc3355",
+   "status": "PASS",
+   "bind": "-",
+   "checks": [],
+   "glb_sha": null
+  }
+ ],
+ "legacy_readouts": [
+  {
+   "name": "koharu_seifuku_v2_bind.json",
+   "sha256": "05647e4fc64654b88912f54facdf1b0869d967094a48b56a9182091efc6652ed"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind10.json",
+   "sha256": "d6eeeb6ec05a48903849a56130fdcb7e42e7a380dded8738ab4be877f456d6a9"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind11.json",
+   "sha256": "c31fdee290b8a4ee3a3915182049da9b7fc6b905857af5804cc63d8e8ec44936"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind12.json",
+   "sha256": "046c45148e1bd225ca272cfcc98d579a7114e8752a071d65e008af7cb20541e7"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind13.json",
+   "sha256": "9de6e6aecf7dd310b65163c1ee2fd573cbeb4b9170dc5f9ba2d699752eb61ac1"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind14.json",
+   "sha256": "1d8a537f48302a0ae94c75f4cce77c9edc851e959edb1fc7cf38a107e97324be"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind15.json",
+   "sha256": "9c41b5a5a216e36af316dfd3f27b18e46d3220ab567d73d7fa4549044a3577a7"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind16.json",
+   "sha256": "81a4581b1aecd1b1cfa96ba075eff527ba3ebbe61f04dc933ce86021a0e1f45e"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind17.json",
+   "sha256": "5dd515954a1e48cacd2f69966f7c8b9f71ac99138cd173a2aea39ab7e658dc24"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind18.json",
+   "sha256": "06d5b4f9ae5252f37ba183c8bf37a7a3e4fe53df47d86caf9eb3554b3234c5d0"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind2.json",
+   "sha256": "41bffc9e60b59caea439cbe8bc152462cc2dac92c8d56924f3167634d33c534b"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind3.json",
+   "sha256": "89afa56836981b1132c5ef950c7b29b8c80b4465a8db1260631e06adf3cab518"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind4.json",
+   "sha256": "1cbbd732f058e65faf81cd0ca6d662e32da37c5e0370bc8239b8ac77faef0c7b"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind5.json",
+   "sha256": "60701f4455ad64e940fc4e88c593a4b0c315ecc0515ce917919394fb885ede6f"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind6.json",
+   "sha256": "d8799242553343e5935c6f9fb46c2414bee6315963154bfa28d01b6854e3c7f0"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind7.json",
+   "sha256": "7a26febefa09c183bd07e47e1ee32e0e1d3ca22c2f2586cd084f952fb4687e54"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind8.json",
+   "sha256": "5fe16aad3449c67b2c155dbd2ef35d7da159111d7b04b321f473555505e21d5c"
+  },
+  {
+   "name": "koharu_seifuku_v2_bind9.json",
+   "sha256": "d6eeeb6ec05a48903849a56130fdcb7e42e7a380dded8738ab4be877f456d6a9"
+  }
+ ]
+}

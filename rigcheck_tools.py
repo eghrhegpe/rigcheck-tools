@@ -416,6 +416,16 @@ TOOLS = {
         "entry": None,
         "purpose": "撕裂预判：探针骨逐边拉伸 + 权重跳变 + 近重合缝，动画前给 TEAR_RISK/CLEAN",
     },
+    "skirt_spring_probe": {
+        "file": "skirt_spring_probe.py", "runner": "blender",
+        "digest": ("裙", "弹簧", "SKIRT_READ"),
+        "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
+    },
+    "skirt_cloth_ref": {
+        "file": "skirt_cloth_ref.py", "runner": "blender",
+        "digest": ("裙", "布料", "CLOTH_READ"),
+        "purpose": "裙摆布料参考轨（焊连续皮 + 腰口 pin + 腿碰撞）；莲这件实测锥面塌成筒，只作诊断用（ADR 二十.192）",
+    },
     "skirt_schematic": {
         "file": "skirt_schematic.py", "runner": "blender+python", "digest": ("裙", "示意", "SKIRT_SCHEMA"),
         "purpose": "裙骨三视图（正视/侧视/俯视）：环向几条链、每条几节、各节点半径，并叠裙件顶点投影，判骨在不在裙面里（ADR 二十.189）",

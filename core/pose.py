@@ -10,11 +10,15 @@
 A-pose 的手臂与躯干互相遮挡，顶点归属本身有二义；用它做基准会把歧义固化进基线。
 """
 import math
-from mathutils import Vector
+
+try:                       # mathutils 只在 bpy 里；纯函数（阈值/判据）要在系统 python 下可 import
+    from mathutils import Vector
+except ModuleNotFoundError:    # pragma: no cover
+    Vector = None
 
 TOL_T = 15.0
 TOL_A = 60.0
-XAXIS = Vector((1.0, 0.0, 0.0))
+XAXIS = Vector((1.0, 0.0, 0.0)) if Vector is not None else (1.0, 0.0, 0.0)
 
 
 def _ang(v):

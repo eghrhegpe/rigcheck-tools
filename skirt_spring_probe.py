@@ -1,0 +1,176 @@
+"""skirt_spring_probe.py — 裙骨接 VRM SpringBone 后的动态读数 + 取证图
+
+    blender -b --factory-startup -P skirt_spring_probe.py -- <spring.blend> <outdir> \
+        [SPRING=0|1] [FRAMES=72] [SHOTS=1] [TAG=x]
+
+做什么
+  · 清掉原有 action / NLA，从 T-pose 起手（Tripo 出件自带动作，不清会把弹簧带着乱跑）；
+  · 排一段固定动作：静置 → L_Thigh 抬 70° → 保持 → 放下（裙"被腿推"的工况）；
+  · 逐帧 dump 裙件顶点世界坐标 + 8 条链末节尾端世界坐标；
+  · SPRING=1 时 `spring_bone1.enable_animation=True`，物理真的在 Blender 里跑。
+
+读什么
+  · `drop_mm`：第 1 帧到稳态的垂落（重力真的在跑的证据，不是 0 就说明链接上了）；
+  · `disp_mm`：抬腿过程中顶点相对 rest 的最大位移；
+  · `lag_f`：抬腿峰值帧与裙位移峰值帧的差（滞后多少帧）；
+  · 同一段动作跑 SPRING=0 / 1 两遍，两套顶点序列相减 = 弹簧在这套动作里贡献了多少。
+
+注意
+  · 弹簧只推**骨骼**，不推顶点；顶点位移是"被推的骨带着蒙皮走"的结果；
+  · 碰撞体只在大腿（capsule r=0.055）与躯干，腿穿裙仍是**模型级**问题，不会被弹簧治好。
+"""
+import bpy, sys, os, math, json
+import numpy as np
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+src, outd = argv[0], argv[1]
+
+
+def arg(name, default):
+    for a in argv:
+        if a.startswith(name + "="):
+            return type(default)(a.split("=", 1)[1])
+    return default
+
+
+SPRING = arg("SPRING", 1)
+FRAMES = arg("FRAMES", 72)
+SHOTS = arg("SHOTS", 1)
+TAG = arg("TAG", "s")
+os.makedirs(outd, exist_ok=True)
+
+if SPRING:
+    import addon_utils
+    addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
+bpy.ops.wm.open_mainfile(filepath=src)
+sc = bpy.context.scene
+sc.render.fps = 24
+arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+
+# ── 清动作：Tripo 件自带 action，留着就等于弹簧在跟一段陌生动画跑 ──
+if arm.animation_data:
+    arm.animation_data.action = None
+    for tr in list(arm.animation_data.nla_tracks):
+        arm.animation_data.nla_tracks.remove(tr)
+for pb in arm.pose.bones:
+    pb.matrix_basis.identity()
+
+if SPRING:
+    sb = arm.data.vrm_addon_extension.spring_bone1
+    if not len(sb.springs):
+        print("SKIRT_SPRING_FAIL blend 里没有 spring 链（先 hair_spring.py SAVE_BLEND=1）")
+        raise SystemExit(2)
+    sb.enable_animation = True
+    sk = [s for s in sb.springs if s.name.startswith("SKIRT")]
+    print("SKIRT_SPRING chains=%d joints=%d colliders=%d"
+          % (len(sk), sum(len(s.joints) for s in sk), len(sb.colliders)))
+
+PARTNAMES = [x for x in (os.environ.get("PART") or "tripo_part_7,tripo_part_4").split(",") if x]
+skirt = bpy.data.objects[PARTNAMES[0]]
+PARTS = [(bpy.data.objects[n], n) for n in PARTNAMES if n in bpy.data.objects]
+# 上衣件的裙区：只量 z ≤ 0.54 那一带（整件会把袖子/躯干算进位移）
+BAND = {}
+for ob, nm in PARTS:
+    if nm != PARTNAMES[0]:
+        BAND[nm] = np.array([(ob.matrix_world @ v.co).z <= 0.545 for v in ob.data.vertices])
+
+# ── 动作：抬腿 70°（L_Thigh 局部 +X = 前抬）──
+th = arm.pose.bones["L_Thigh"]
+th.rotation_mode = "XYZ"
+KEYS = [(1, 0), (12, 0), (34, 70), (52, 70), (FRAMES, 0)]
+for f, deg in KEYS:
+    th.rotation_euler[0] = math.radians(deg)
+    th.keyframe_insert("rotation_euler", index=0, frame=f)
+sc.frame_start, sc.frame_end = 1, FRAMES
+
+TIPS = [b.name for b in arm.data.bones if b.name.endswith("-2") and b.name.startswith("SKIRT")]
+if not TIPS:                       # 原件（未建裙骨）也要能跑，只量顶点
+    TIPS = ["__none__"]
+print("SKIRT_TIPS %d %s" % (len(TIPS), TIPS[:3]))
+
+dg = bpy.context.evaluated_depsgraph_get()
+
+
+def snap(f):
+    sc.frame_set(f)
+    dg.update()
+    ev = skirt.evaluated_get(dg)
+    me = ev.to_mesh()
+    mw = ev.matrix_world
+    v = np.array([(mw @ x.co)[:] for x in me.vertices], dtype=np.float64)
+    ev.to_mesh_clear()
+    # 其它件（如外裙所在的上衣件）只取裙带
+    for ob2, nm2 in PARTS[1:]:
+        ev2 = ob2.evaluated_get(dg)
+        m2 = ev2.to_mesh()
+        mw2 = ev2.matrix_world
+        w2 = np.array([(mw2 @ x.co)[:] for x in m2.vertices], dtype=np.float64)
+        ev2.to_mesh_clear()
+        v = np.vstack([v, w2[BAND[nm2]]])
+    tips = {}
+    for bn in TIPS:
+        pb = arm.pose.bones.get(bn)
+        tips[bn] = (np.array((arm.matrix_world @ pb.tail)[:], dtype=np.float64)
+                    if pb else np.zeros(3))
+    return v, tips
+
+
+verts, tips = [], []
+for f in range(1, FRAMES + 1):
+    v, t = snap(f)
+    verts.append(v)
+    tips.append([t[bn] for bn in TIPS])
+V = np.array(verts)                    # (F, n, 3)
+T = np.array(tips)                     # (F, k, 3)
+
+rest = V[0]
+drop = float(np.linalg.norm(V[-1] - V[0], axis=1).max() * 1000.0)
+disp = np.linalg.norm(V - rest[None], axis=2) * 1000.0   # (F, n)
+peak_v = int(disp.max(axis=1).argmax())
+Td = np.linalg.norm(T - T[0][None], axis=2)            # (F, k) 每帧每链末节位移
+peak_t = int(Td.max(axis=1).argmax())
+print("SKIRT_READ spring=%d drop_mm=%.2f disp_max_mm=%.2f vpeak_f=%d tip_disp_max_mm=%.2f tpeak_f=%d"
+      % (SPRING, drop, float(disp.max()), peak_v + 1,
+         float(Td.max() * 1000.0), peak_t + 1))
+for i, (ob2, nm2) in enumerate(PARTS):
+    lo = 0 if i == 0 else sum(len(x.data.vertices) if False else 0 for _ in ())
+    print("SKIRT_PART %s verts_in_stat=%d" % (nm2, (len(ob2.data.vertices) if i == 0 else int(BAND[nm2].sum()))))
+np.savez_compressed(os.path.join(outd, "skirt_spring_%s.npz" % TAG),
+                    V=V, T=T, tips=np.array(TIPS), keys=np.array(KEYS))
+
+# ── 取证图：静置 / 抬腿峰值 / 放下 ──
+if SHOTS:
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sh = sc.display.shading
+    sh.light = "STUDIO"
+    sh.color_type = "OBJECT"
+    sh.show_shadows = False
+    sh.show_cavity = True
+    sc.render.resolution_x, sc.render.resolution_y = 720, 900
+    sc.render.film_transparent = False
+    skirt.color = (0.92, 0.42, 0.46, 1)
+    for nm, col in (("tripo_part_1", (0.62, 0.66, 0.72)), ("tripo_part_2", (0.62, 0.66, 0.72)),
+                    ("tripo_part_4", (0.70, 0.78, 0.90)), ("tripo_part_3", (0.84, 0.82, 0.80))):
+        if nm in bpy.data.objects:
+            bpy.data.objects[nm].color = (*col, 1)
+    for o in bpy.data.objects:
+        if o.type == "MESH":
+            o.hide_render = o.name not in ("tripo_part_7", "tripo_part_1", "tripo_part_2",
+                                           "tripo_part_4", "tripo_part_3")
+    cam_d = bpy.data.cameras.new("c")
+    cam_d.type = "ORTHO"
+    cam_d.ortho_scale = 0.78
+    cam = bpy.data.objects.new("c", cam_d)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    views = {"front": ((0, -2, 0.62), (math.pi / 2, 0, 0)),
+             "side": ((2, 0, 0.62), (math.pi / 2, 0, math.pi / 2))}
+    for f in (1, int(KEYS[2][0]) + 8, int(KEYS[3][0]) + 4):
+        sc.frame_set(f)
+        for vn, (loc, rot) in views.items():
+            cam.location = loc
+            cam.rotation_euler = rot
+            sc.render.filepath = os.path.join(outd, "%s_s%d_f%02d_%s.png" % (TAG, SPRING, f, vn))
+            bpy.ops.render.render(write_still=True)
+    print("SKIRT_SHOTS %s" % outd)
+print("SKIRT_DONE")
