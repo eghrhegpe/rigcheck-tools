@@ -1,0 +1,162 @@
+"""spring_inject.py — 给已注入 VRMC_vrm 的 GLB 补 VRMC_springBone（纯 Python，零 Blender）。
+
+口径（ADR §二十.208）：
+* 发链从 GLB 节点拓扑反推：名字 `h<链>_<节>`，父节点不是发骨者为链根，单子链向下 =
+  一节；出现分叉时另起新链并告警（本资产 29 链 / 64 节，无分叉）。
+* 每节写满 VRM 1.0 要求的 5 个字段：stiffness / gravityPower / gravityDir / dragForce /
+  hitRadius。刚度沿链递减（根硬梢软），阻尼恒定，重力朝 -Y。
+* 写回后自检：扩展存在、链数/节数与拓扑一致、逐节 node 反查名字与链序吻合。
+
+跑法：
+    python -m spring_inject <in.vrm.glb> <out.vrm.glb> [--preset soft|mid|stiff]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import struct
+import sys
+
+JSON_CHUNK = 0x4E4F534A
+BIN_CHUNK = 0x004E4942
+HAIR_RE = re.compile(r"^h\d+_\d+$")
+
+# 预设：(根刚度, 梢刚度, dragForce, gravityPower, hitRadius)
+PRESETS = {
+    "soft":  (1.2, 0.7, 0.45, 0.20, 0.010),
+    "mid":   (1.8, 1.0, 0.55, 0.18, 0.010),
+    "stiff": (2.6, 1.6, 0.70, 0.15, 0.010),
+}
+
+
+def read_glb(path):
+    b = open(path, "rb").read()
+    if len(b) < 20 or b[:4] != b"glTF":
+        raise SystemExit("不是 GLB：%s" % path)
+    total = struct.unpack("<I", b[8:12])[0]
+    off, js, bin_ = 12, None, b""
+    while off < total:
+        clen, ctype = struct.unpack("<II", b[off:off + 8])
+        payload = b[off + 8:off + 8 + clen]
+        if ctype == JSON_CHUNK:
+            js = json.loads(payload.decode("utf-8"))
+        elif ctype == BIN_CHUNK:
+            bin_ = payload
+        off += 8 + clen
+    return js, bin_
+
+
+def write_glb(path, js, bin_):
+    txt = json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    while len(txt) % 4:                      # JSON 段必须 4 字节对齐
+        txt += b" "
+    chunks = struct.pack("<II", len(txt), JSON_CHUNK) + txt
+    if bin_:
+        pad = (-len(bin_)) % 4               # BIN 段用 0 补齐
+        body = bin_ + b"\x00" * pad
+        chunks += struct.pack("<II", len(body), BIN_CHUNK) + body
+    out = b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
+    open(path, "wb").write(out)
+    return len(out)
+
+
+def build_chains(nodes):
+    """返回 [[node_index,...], ...]，从根到梢。"""
+    parent = {}
+    for i, n in enumerate(nodes):
+        for c in n.get("children") or []:
+            parent[c] = i
+    hair = {i for i, n in enumerate(nodes) if HAIR_RE.match(n.get("name") or "")}
+    roots = sorted(i for i in hair if parent.get(i) not in hair)
+    chains, warn = [], []
+    for r in roots:
+        cur, ch = r, [r]
+        while True:
+            kids = [c for c in (nodes[cur].get("children") or []) if c in hair]
+            if not kids:
+                break
+            if len(kids) > 1:
+                warn.append("分叉：%s 有 %d 个发子骨" % (nodes[cur].get("name"), len(kids)))
+                break
+            cur = kids[0]
+            ch.append(cur)
+        chains.append(ch)
+    return chains, warn
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="spring_inject.py")
+    ap.add_argument("src")
+    ap.add_argument("dst")
+    ap.add_argument("--preset", default="mid", choices=sorted(PRESETS))
+    a = ap.parse_args(argv)
+
+    js, bin_ = read_glb(a.src)
+    nodes = js.get("nodes") or []
+    ext = js.get("extensions")
+    if not isinstance(ext, dict):
+        ext = {}
+        js["extensions"] = ext
+    if "VRMC_vrm" not in ext:
+        raise SystemExit("× 没找到 VRMC_vrm，先跑 vrm_patch.py 再注 spring")
+    ext.pop("VRMC_springBone", None)          # 幂等：重跑不叠加
+
+    chains, warn = build_chains(nodes)
+    s_root, s_tip, drag, gpow, hrad = PRESETS[a.preset]
+    springs = []
+    for ch in chains:
+        n = len(ch)
+        joints = []
+        for k, idx in enumerate(ch):
+            t = k / max(1, n - 1)
+            joints.append({
+                "node": idx,
+                "stiffness": round(s_root + (s_tip - s_root) * t, 3),
+                "gravityPower": gpow,
+                "gravityDir": [0, -1, 0],
+                "dragForce": drag,
+                "hitRadius": hrad,
+            })
+        springs.append({
+            "name": "hair_%s" % (nodes[ch[0]].get("name") or ch[0]),
+            "joints": joints,
+            "colliderGroups": [],
+        })
+    ext["VRMC_springBone"] = {
+        # VRM 1.0 的扩展版本字段叫 specVersion（与 VRMC_vrm 一致）；
+        # three-vrm 只认这个键，写成 specificationVersion 会静默不建 joint（2026-12-11 实测）。
+        "specVersion": "1.0",
+        "colliders": [],
+        "colliderGroups": [],
+        "springs": springs,
+    }
+    used = list(js.get("extensionsUsed") or [])
+    if "VRMC_springBone" not in used:
+        used.append("VRMC_springBone")
+        js["extensionsUsed"] = used
+
+    size = write_glb(a.dst, js, bin_)
+
+    # ── 回读自检 ───────────────────────────────────────────────
+    js2, _ = read_glb(a.dst)
+    sb = (js2.get("extensions") or {}).get("VRMC_springBone")
+    assert sb, "扩展没写进去"
+    assert sb["specVersion"] == "1.0"
+    assert len(sb["springs"]) == len(chains), "链数不符：%d vs %d" % (
+        len(sb["springs"]), len(chains))
+    joint_total = 0
+    for src_ch, sp in zip(chains, sb["springs"]):
+        assert len(sp["joints"]) == len(src_ch), "链 %s 节数不符" % sp["name"]
+        for want, j in zip(src_ch, sp["joints"]):
+            assert js2["nodes"][j["node"]]["name"] == nodes[want]["name"], "链序不吻合"
+            joint_total += 1
+    print("SI preset=%s chains=%d joints=%d size=%dB check=OK"
+          % (a.preset, len(springs), joint_total, size))
+    if warn:
+        print("⚠ " + "；".join(warn))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

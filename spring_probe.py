@@ -209,6 +209,7 @@ def run_runtime(
     glb: str | Path,
     *,
     tip: str = "",
+    all_tips: bool = False,
     drive_bone: str = "hips",
     static_frames: int = DEFAULT_STATIC_FRAMES,
     step_frames: int = DEFAULT_STEP_FRAMES,
@@ -233,6 +234,8 @@ def run_runtime(
     ]
     if tip:
         cmd += ["--tip", tip]
+    if all_tips:
+        cmd += ["--all-tips"]
     if verbose:
         print("  $ " + " ".join(cmd), file=sys.stderr)
     proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -267,6 +270,21 @@ def _print_parse(report: dict) -> None:
               f"hitRadius={j0.get('hitRadius')}")
 
 
+def _print_per_tip(report: dict) -> None:
+    rows = (report.get("runtime") or {}).get("perTip") or []
+    if not rows:
+        return
+    rows = sorted(rows, key=lambda r: -abs(r.get("overshootVsRigidMm") or 0))
+    print("    逐链（按超 rigid 降序）：链 / 节 / 垂落mm / 阶跃mm / 超rigid mm / "
+          "稳定帧 / 残余mm")
+    for r in rows:
+        print("      %-14s %d  %7.2f  %8.2f  %8.2f  %6s  %7.2f"
+              % (r.get("chain") or r.get("tip"), r.get("jointCount") or 0,
+                 r.get("droopMm") or 0, r.get("stepMaxDispMm") or 0,
+                 r.get("overshootVsRigidMm") or 0, r.get("settleFrame"),
+                 r.get("finalResidualVsRigidMm") or 0))
+
+
 def _print_runtime(report: dict) -> None:
     rt = report.get("runtime") or {}
     m = rt.get("metrics") or {}
@@ -280,13 +298,13 @@ def _print_runtime(report: dict) -> None:
           f"稳定帧 {m.get('settleFrame')}；收敛帧 {m.get('lagSettleFrame')}")
 
 
-def build_report(glb: Path, *, run: bool, tip: str, drive_bone: str,
+def build_report(glb: Path, *, run: bool, tip: str, drive_bone: str, all_tips: bool = False,
                  static_frames: int, step_frames: int, step_deg: float, dt: float,
                  node_modules: str | None, verbose: bool) -> dict:
     report: dict = {"rev": REV, "file": str(glb), "parse": parse_vrm(glb)}
     if run:
         runtime = run_runtime(
-            glb, tip=tip, drive_bone=drive_bone,
+            glb, tip=tip, all_tips=all_tips, drive_bone=drive_bone,
             static_frames=static_frames, step_frames=step_frames,
             step_deg=step_deg, dt=dt, node_modules=node_modules, verbose=verbose,
         )
@@ -321,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"固定步长秒（默认 1/60）")
     ap.add_argument("--node-modules", default="",
                     help="node_modules 目录（优先级高于环境变量与默认 .work 路径）")
+    ap.add_argument("--all-tips", action="store_true",
+                    help="同时测所有 spring 链梢（逐链读数，输出 perTip）")
     ap.add_argument("--json", dest="json_out", default="", help="结构化读数落盘 JSON 路径")
     ap.add_argument("--out", dest="out", default="", help="同 --json（机读读数落盘路径）")
     ap.add_argument("-v", "--verbose", action="store_true", help="打印 node 调用命令")
@@ -336,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = build_report(
-            glb, run=a.run, tip=a.tip, drive_bone=a.drive_bone,
+            glb, run=a.run, tip=a.tip, all_tips=a.all_tips, drive_bone=a.drive_bone,
             static_frames=a.static_frames, step_frames=a.step_frames,
             step_deg=a.step_deg, dt=a.dt,
             node_modules=a.node_modules or None, verbose=a.verbose,
@@ -355,6 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     _print_parse(report)
     if a.run:
         _print_runtime(report)
+        _print_per_tip(report)
         if out_path:
             print(f"  读数 → {out_path}")
     elif out_path:

@@ -39,6 +39,7 @@ const STEP_FRAMES = Number(argvFlag('step-frames', '120'));
 const STEP_DEG = Number(argvFlag('step-deg', '20'));
 const DT = Number(argvFlag('dt', String(1 / 60)));
 const TOTAL = STATIC_FRAMES + STEP_FRAMES;
+const ALL_TIPS = process.argv.includes('--all-tips');
 
 if (!GLB) {
   console.error('用法错误：缺少 --glb <vrm.glb>');
@@ -59,6 +60,7 @@ function depPath(...parts) {
   return p;
 }
 
+globalThis.self ??= globalThis;  // GLTFLoader 在 node 下引用 self
 const THREE = await import(depPath('three', 'build', 'three.module.js'));
 const { GLTFLoader } = await import(
   depPath('three', 'examples', 'jsm', 'loaders', 'GLTFLoader.js'));
@@ -82,10 +84,54 @@ function readJsonChunk(glbPath) {
   return JSON.parse(b.subarray(20, 20 + jlen).toString('utf-8'));
 }
 
+// 无头 node 下 GLTFLoader 会尝试解码 103 张内嵌贴图（self 未定义直接崩）。
+// 测量只需要节点/蒙皮/spring，贴图与采样器一律剥掉：JSON 段重建，BIN 原样保留。
+function stripTextures(buf) {
+  if (buf.subarray(0, 4).toString() !== 'glTF') return buf;
+  const total = buf.readUInt32LE(8);
+  const jlen = buf.readUInt32LE(12);
+  const doc = JSON.parse(buf.subarray(20, 20 + jlen).toString('utf-8'));
+  const off = 20 + jlen;
+  let bin = Buffer.alloc(0);
+  if (off + 8 <= total) {
+    const clen = buf.readUInt32LE(off);
+    if (buf.readUInt32LE(off + 4) === 0x004E4942) bin = buf.subarray(off + 8, off + 8 + clen);
+  }
+  delete doc.images; delete doc.textures; delete doc.samplers;
+  for (const m of doc.materials || []) {
+    for (const k of Object.keys(m)) {
+      const v = m[k];
+      if (v && typeof v === 'object' && ('index' in v)) delete m[k];
+    }
+    if (m.pbrMetallicRoughness) {
+      for (const k of Object.keys(m.pbrMetallicRoughness)) {
+        const v = m.pbrMetallicRoughness[k];
+        if (v && typeof v === 'object' && ('index' in v)) delete m.pbrMetallicRoughness[k];
+      }
+    }
+  }
+  if (doc.extensionsUsed) doc.extensionsUsed = doc.extensionsUsed.filter((e) => !e.startsWith('KHR_texture'));
+  let txt = Buffer.from(JSON.stringify(doc), 'utf-8');
+  while (txt.length % 4) txt = Buffer.concat([txt, Buffer.from(' ')]);
+  const chunks = [Buffer.alloc(8), txt];
+  chunks[0].writeUInt32LE(txt.length, 0); chunks[0].writeUInt32LE(0x4E4F534A, 4);
+  if (bin.length) {
+    const pad = (4 - (bin.length % 4)) % 4;
+    const body = pad ? Buffer.concat([bin, Buffer.alloc(pad)]) : bin;
+    const h = Buffer.alloc(8);
+    h.writeUInt32LE(body.length, 0); h.writeUInt32LE(0x004E4942, 4);
+    chunks.push(h, body);
+  }
+  const body = Buffer.concat(chunks);
+  const head = Buffer.alloc(12);
+  head.write('glTF', 0, 'ascii'); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + body.length, 8);
+  return Buffer.concat([head, body]);
+}
+
 async function loadVrm(glbPath) {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
-  const buf = fs.readFileSync(glbPath);
+  const buf = stripTextures(fs.readFileSync(glbPath));
   const gltf = await new Promise((resolve, reject) => {
     const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
     loader.parse(ab, '', resolve, reject);
@@ -235,7 +281,9 @@ async function runInstance(glbPath, tipName, mode) {
 }
 
 function metricsOf(run, rigidRun) {
-  const { series } = run;
+  // 兼容两种入参：{series} 包装 或 裸 series 数组（--all-tips 逐 tip 复用）
+  const series = run.series ?? run;
+  const rigidSeries = rigidRun.series ?? rigidRun;
   const at = (f) => series.find((s) => s.frame === f);
   const p0 = at(0);
   const pStep = at(STATIC_FRAMES);
@@ -247,7 +295,7 @@ function metricsOf(run, rigidRun) {
   const disp = post.map((s) => ({ frame: s.frame, mm: distMm(s, pStep) }));
   const maxDisp = disp.reduce((a, b) => (b.mm > a.mm ? b : a), { frame: -1, mm: 0 });
 
-  const rigidAt = (f) => rigidRun.series.find((s) => s.frame === f);
+  const rigidAt = (f) => rigidSeries.find((s) => s.frame === f);
   const residual = post.map((s) => ({ frame: s.frame, mm: distMm(s, rigidAt(s.frame)) }));
   const finalResidualMm = residual[residual.length - 1].mm;
 
@@ -275,7 +323,7 @@ function metricsOf(run, rigidRun) {
     break;
   }
 
-  const rigidMax = rigidRun.series
+  const rigidMax = rigidSeries
     .filter((s) => s.frame > STATIC_FRAMES)
     .map((s) => distMm(s, rigidAt(STATIC_FRAMES)))
     .reduce((a, b) => (b > a ? b : a), 0);
@@ -300,6 +348,33 @@ function pkgVersion(pkgDir) {
   }
 }
 
+// ── 多 tip 扫描（--all-tips）：一次装配，同帧记录所有链梢，逐链出读数 ──────────
+async function runMultiTips(glbPath, tipNames, mode) {
+  const gltf = await loadVrm(glbPath);
+  const vrm = gltf.userData.vrm;
+  vrm.scene.updateMatrixWorld(true);
+  const series = Object.fromEntries(tipNames.map((t) => [t, [{ frame: 0, ...tipWorld(vrm, t) }]]));
+  const stepOnce = () => {
+    if (mode === 'update') vrm.update(DT);
+    else vrm.scene.updateMatrixWorld(true);
+  };
+  for (let f = 1; f <= STATIC_FRAMES; f += 1) {
+    stepOnce();
+    for (const t of tipNames) series[t].push({ frame: f, ...tipWorld(vrm, t) });
+  }
+  const bone = vrm.scene.getObjectByName(DRIVE_BONE) || vrm.humanoid.getRawBoneNode(DRIVE_BONE);
+  if (!bone) throw new Error(`找不到驱动骨 ${DRIVE_BONE}`);
+  const q = new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(STEP_DEG));
+  if (vrm.humanoid) vrm.humanoid.autoUpdateHumanBones = false;
+  bone.quaternion.copy(q);
+  for (let f = STATIC_FRAMES + 1; f <= TOTAL; f += 1) {
+    stepOnce();
+    for (const t of tipNames) series[t].push({ frame: f, ...tipWorld(vrm, t) });
+  }
+  return series;
+}
+
 async function main() {
   const glbPath = path.resolve(GLB);
   const gltf = await loadVrm(glbPath);
@@ -310,6 +385,22 @@ async function main() {
   const exp = await runInstance(glbPath, tipName, 'update');
   const rigid = await runInstance(glbPath, tipName, 'no-update');
   const metrics = metricsOf(exp, rigid);
+
+  let perTip = null;
+  if (ALL_TIPS) {
+    const tipNames = parse.spring.chains.map((c) => c.joints.at(-1)?.name).filter(Boolean);
+    const expAll = await runMultiTips(glbPath, tipNames, 'update');
+    const rigidAll = await runMultiTips(glbPath, tipNames, 'no-update');
+    perTip = parse.spring.chains.map((c, i) => {
+      const t = c.joints.at(-1)?.name;
+      return {
+        chain: c.name,
+        tip: t,
+        jointCount: c.jointCount,
+        ...metricsOf(expAll[t], rigidAll[t]),
+      };
+    });
+  }
 
   const version = {
     node: process.version,
@@ -331,6 +422,7 @@ async function main() {
     parse,
     runtime: {
       metrics,
+      perTip,
       series: exp.series,
       rigidSeries: rigid.series,
     },
