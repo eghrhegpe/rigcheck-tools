@@ -1,0 +1,303 @@
+{
+ "root": "rigcheck-dist（不含 .work）",
+ "files": [
+  {
+   "file": "千恋万花-丛雨/刀服/绑定工作区（tripo-p2.0）/congyu_jindoufu_v4.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-丛雨/制服/绑定工作区（tripo-p2.0）/congyu_school_v4.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_sym_animated.blend",
+   "n_bones": 501,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_tpose_p2_bind.blend",
+   "n_bones": 79,
+   "n_arms": 1,
+   "n_def_semantic": 65,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": [
+    "DEF-hair_long_L_01_01",
+    "DEF-hair_long_L_01_02",
+    "DEF-hair_long_L_02_01",
+    "DEF-hair_long_L_02_02",
+    "DEF-hair_long_R_01_01",
+    "DEF-hair_long_R_01_02"
+   ]
+  },
+  {
+   "file": "千恋万花-常陆茉子/_待分线（无服装token）/matsuri_animated.blend",
+   "n_bones": 706,
+   "n_arms": 2,
+   "n_def_semantic": 91,
+   "level": "L-face",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 32,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-常陆茉子/_待分线（无服装token）/matsuri_rigged_v4.blend",
+   "n_bones": 706,
+   "n_arms": 2,
+   "n_def_semantic": 91,
+   "level": "L-face",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 32,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-常陆茉子/_待分线（无服装token）/matsuri_rigged_v5.blend",
+   "n_bones": 706,
+   "n_arms": 2,
+   "n_def_semantic": 91,
+   "level": "L-face",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 32,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-常陆茉子/_待分线（无服装token）/matsuri_rigged_v6.blend",
+   "n_bones": 706,
+   "n_arms": 2,
+   "n_def_semantic": 91,
+   "level": "L-face",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 32,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-常陆茉子/_待分线（无服装token）/matsuri_rigged_v7.blend",
+   "n_bones": 706,
+   "n_arms": 2,
+   "n_def_semantic": 91,
+   "level": "L-face",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 32,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-常陆茉子/制服/绑定工作区（tripo-p2.0）/matsuri_tripo_animated.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-常陆茉子/忍者服/绑定工作区（tripo-p2.0）/matsuri_ninja_v4_rigged.blend",
+   "n_bones": 412,
+   "n_arms": 2,
+   "n_def_semantic": 61,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": [
+    "DEF-shell01_01",
+    "DEF-shell01_02"
+   ]
+  },
+  {
+   "file": "千恋万花-常陆茉子/私服2/绑定工作区（tripo-p2.0）/matsuri_casual_tripo.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-朝武芳乃/制服/绑定工作区（tripo-p2.0）/fangnai_sym_animated.blend",
+   "n_bones": 501,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-朝武芳乃/寝衣装/绑定工作区（tripo-p2.0）/朝武芳乃-居家服-v4-4k_rigged.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-朝武芳乃/私服/绑定工作区（tripo-p2.0）/朝武芳乃-私服-v4-4k_rigged.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/甜品店服/绑定工作区（tripo-p2.0）/koharu_dessert_2k_refit_bind.blend",
+   "n_bones": 223,
+   "n_arms": 2,
+   "n_def_semantic": 22,
+   "level": "L-min",
+   "core_missing": [],
+   "n_hand": 0,
+   "n_face": 0,
+   "attached": [
+    "DEF-skirt"
+   ]
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（obj-8K 重绑）/bind_koharu_obj8k.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（obj-8K 重绑）/bind_koharu_obj8k_split.blend",
+   "n_bones": 410,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/koharu_sym_animated.blend",
+   "n_bones": 501,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/koharu_tripo_refit_final.blend",
+   "n_bones": 222,
+   "n_arms": 2,
+   "n_def_semantic": 21,
+   "level": "L-min",
+   "core_missing": [],
+   "n_hand": 0,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/koharu_tripo_refit_final_anim.blend",
+   "n_bones": 222,
+   "n_arms": 2,
+   "n_def_semantic": 21,
+   "level": "L-min",
+   "core_missing": [],
+   "n_hand": 0,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/贴图迁移（obj-8K→refit）/koharu_sym_animated_8ktex.blend",
+   "n_bones": 501,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/贴图迁移（obj-8K→refit）/koharu_tripo_refit_final_8ktex.blend",
+   "n_bones": 222,
+   "n_arms": 2,
+   "n_def_semantic": 21,
+   "level": "L-min",
+   "core_missing": [],
+   "n_hand": 0,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-鞍马小春/私服/绑定工作区（tripo-p2.0）/贴图迁移（obj-8K→refit）/koharu_tripo_refit_final_anim_8ktex.blend",
+   "n_bones": 222,
+   "n_arms": 2,
+   "n_def_semantic": 21,
+   "level": "L-min",
+   "core_missing": [],
+   "n_hand": 0,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "千恋万花-马庭芦花/私服/绑定工作区（tripo-p2.0）/luhua_sym_animated.blend",
+   "n_bones": 501,
+   "n_arms": 2,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  },
+  {
+   "file": "永不枯萎的世界与终焉之花-莲/常服/绑定工作区（tripo-p2.0）/lian_tri_atlas_animated.blend",
+   "n_bones": 501,
+   "n_arms": 3,
+   "n_def_semantic": 59,
+   "level": "L-hand",
+   "core_missing": [],
+   "n_hand": 38,
+   "n_face": 0,
+   "attached": []
+  }
+ ]
+}

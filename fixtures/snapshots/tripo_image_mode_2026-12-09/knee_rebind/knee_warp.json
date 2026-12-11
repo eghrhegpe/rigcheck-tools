@@ -1,0 +1,84 @@
+{
+ "file": "matsuri_animated.blend",
+ "rig_bones": 706,
+ "old": {
+  "hip_mm": 530.0,
+  "ankle_mm": 100.0,
+  "knee_mm": 420.0,
+  "knee_frac": 0.2558,
+  "transition_z": 415.3
+ },
+ "new": {
+  "hip_mm": 530.0,
+  "ankle_mm": 100.0,
+  "knee_mm": 315.4,
+  "knee_frac": 0.4991,
+  "transition_z": 314.8
+ },
+ "variants": {
+  "src": {
+   "transition_z": 415.3,
+   "alpha_step_mean": 0.0192,
+   "alpha_step_max": 0.2186,
+   "pose60_p99": 1.107,
+   "pose60_p999": 1.76,
+   "pose60_max": 3.171,
+   "collapse_min": 0.105
+  },
+  "handmove_warp": {
+   "transition_z": 314.8,
+   "alpha_step_mean": 0.0192,
+   "alpha_step_max": 0.2408,
+   "pose60_p99": 1.717,
+   "pose60_p999": 3.806,
+   "pose60_max": 11.483,
+   "collapse_min": 0.129
+  },
+  "handmove_heat": {
+   "transition_z": 354.5,
+   "alpha_step_mean": 0.0833,
+   "alpha_step_max": 0.8676,
+   "pose60_p99": 1.58,
+   "pose60_p999": 2.605,
+   "pose60_max": 5.387,
+   "collapse_min": 0.064
+  },
+  "regen_warp": {
+   "transition_z": 314.8,
+   "alpha_step_mean": 0.0192,
+   "alpha_step_max": 0.2408,
+   "pose60_p99": 1.054,
+   "pose60_p999": 2.447,
+   "pose60_max": 3.168,
+   "collapse_min": 0.395,
+   "INVALID": "形变冻结：所有骨位探针与帧号下 evaluated 网格位移恒为 103.2mm，3.168× 测的是冻结姿态，不是膝弯"
+  },
+  "regen_fixed": {
+   "transition_z": 314.9,
+   "alpha_step_mean": 0.0192,
+   "alpha_step_max": 0.2412,
+   "pose60_p99": 1.087,
+   "pose60_p999": 1.552,
+   "pose60_max": 2.451,
+   "activity_muted_base_mm": 103.2,
+   "activity_fk40_mm": 365.2,
+   "activity_delta_mm": 262.0,
+   "frames_unmuted": {
+    "1": 147.3,
+    "15": 291.0,
+    "30": 220.1,
+    "45": 289.6
+   },
+   "note": "改 metarig 膝→315.4 → rigify_generate → 还原 51 个自定义属性（含 4 个 IK_FK=1）→ 重建 2 条 NLA → 保权重排"
+  }
+ },
+ "note": "handmove=直接在已生成骨架上改 edit_bones；regen=改 Matsuri_Metarig 后 rigify_generate(706 骨，DEF-shin.L head=315.4)；heat=清空 vertex_groups 后 ARMATURE_AUTO",
+ "retraction": "§二十.63 的 regen 行与 §二十.64 的真件落成结论撤回；真件已从 backup 还原（sha1 538a9cd4）",
+ "root_cause": {
+  "what": "重生成把 4 个 IK_FK 属性从 1.0(FK) 重置成 0.0(IK)，FK 控制被 IK 结果覆盖，蒙皮锁在 IK 解上",
+  "props_diff": "51 个自定义属性里只有 4 个 IK_FK 实质变化（另 2 项是 rig_id/rig_ui 文本指针）",
+  "constraint_diff": "533 条约束里只有 14 条差（全部是 ORG-* 的 IK Copy Transforms influence 0→1）",
+  "fix_proof": "把 4 个 IK_FK 拨回 1.0：FK40 位移 103.2→365.2mm；v1 副本同样 103.2→365.2",
+  "manual": "Blender 手册：IK_FK 滑块 0=全 IK、1=全 FK"
+ }
+}

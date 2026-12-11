@@ -1,0 +1,79 @@
+{
+ "probe": "Blender 5.2.5 无头；每个附加骨在其顶点组里的顶点数（跨 mesh 相加）",
+ "files": [
+  {
+   "file": "千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_tpose_p2_bind.blend",
+   "bones": [
+    "DEF-hair_long_R_01_01",
+    "DEF-hair_long_R_01_02",
+    "DEF-hair_long_L_01_01",
+    "DEF-hair_long_L_01_02",
+    "DEF-hair_long_L_02_01",
+    "DEF-hair_long_L_02_02"
+   ],
+   "weights": {
+    "DEF-hair_long_L_01_01": 1400,
+    "DEF-hair_long_L_01_02": 1303,
+    "DEF-hair_long_L_02_01": 84,
+    "DEF-hair_long_L_02_02": 93,
+    "DEF-hair_long_R_01_01": 1652,
+    "DEF-hair_long_R_01_02": 1489
+   },
+   "styles": {
+    "dotted": 0,
+    "legacy": 6,
+    "plain": 0
+   }
+  },
+  {
+   "file": "千恋万花-常陆茉子/忍者服/绑定工作区（tripo-p2.0）/matsuri_ninja_v4_rigged.blend",
+   "bones": [
+    "DEF-shell01_01",
+    "DEF-shell01_02"
+   ],
+   "weights": {
+    "DEF-shell01_01": 2430,
+    "DEF-shell01_02": 977
+   },
+   "styles": {
+    "dotted": 0,
+    "legacy": 2,
+    "plain": 0
+   }
+  },
+  {
+   "file": "千恋万花-鞍马小春/甜品店服/绑定工作区（tripo-p2.0）/koharu_dessert_2k_refit_bind.blend",
+   "bones": [
+    "DEF-skirt"
+   ],
+   "weights": {
+    "DEF-skirt": 6310
+   },
+   "styles": {
+    "dotted": 0,
+    "legacy": 0,
+    "plain": 1
+   }
+  }
+ ],
+ "rename_check": {
+  "src": "congyu_tpose_p2_bind.blend（副本）",
+  "map": {
+   "DEF-hair_long_L_01_01": "DEF-hair_long_01.01.L",
+   "DEF-hair_long_R_01_01": "DEF-hair_long_01.01.R"
+  },
+  "weights_before_after_identical": true,
+  "parent_kept": {
+   "first": "DEF-spine.006",
+   "chain": "seg01→seg02"
+  },
+  "traps_found": "无：Blender 5.2.5 里改骨名会自动同步同名顶点组，权重未丢；旧文档担心的『改名断权重』不成立",
+  "deform_proof": {
+   "pose": "6 根发骨同一组旋转 XYZ=(12°,-8°,5°)",
+   "hash_before": "b2dd0b4f94efc7a12dc545ceb6dabc8aa0f85755",
+   "hash_after": "b2dd0b4f94efc7a12dc545ceb6dabc8aa0f85755",
+   "same": true,
+   "what": "evaluated hair_long_* 顶点坐标 sha1（5 位小数）"
+  }
+ }
+}

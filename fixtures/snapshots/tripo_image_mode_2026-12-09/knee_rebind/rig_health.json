@@ -1,0 +1,44 @@
+{
+ "before": {
+  "weights": {
+   "n": 26745,
+   "max_influences": 4,
+   "unweighted": 0,
+   "sum_bad": 23500,
+   "over_influence": 0
+  },
+  "scan": {
+   "broken": 0,
+   "orphan_def": 50,
+   "stray": 0,
+   "dead": 50
+  },
+  "spread_at_knee130": 2.081,
+  "sil_vs_rest": {
+   "front": 0.1383,
+   "side": 0.6418
+  }
+ },
+ "after": {
+  "weights": {
+   "n": 26745,
+   "max_influences": 4,
+   "unweighted": 0,
+   "sum_bad": 23524,
+   "over_influence": 0
+  },
+  "scan": {
+   "broken": 0,
+   "orphan_def": 50,
+   "stray": 0,
+   "dead": 50
+  },
+  "spread_at_knee130": 1.268,
+  "sil_vs_rest": {
+   "front": 0.0977,
+   "side": 0.492
+  }
+ },
+ "rest_silhouette_diff": 0.0,
+ "note": "spread 与 sil_vs_rest 只作相对比较，阈值未标定；volume bbox 法对肢体无效（keep 5.298/4.381）"
+}

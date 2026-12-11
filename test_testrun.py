@@ -141,5 +141,21 @@ class EnvAndLoops(unittest.TestCase):
         self.assertIn("/.work/", T._env_missing("No such file or directory: '/a/.work/b.json'"))
 
 
+class SnapshotFixtures(unittest.TestCase):
+    """5 个测试的 .work 快照已入库（100KB）；删了它们，那 5 个测试会在没有 .work 的机器上红。"""
+
+    WANT = ("tripo_image_mode_2026-12-09/rig_bone_census.json",
+            "tripo_image_mode_2026-12-09/attach_bones.json",
+            "tripo_image_mode_2026-12-09/knee_rebind/knee_warp.json",
+            "tripo_image_mode_2026-12-09/knee_rebind/rig_health.json",
+            "rig_attach_rename_2026-12-09/orgprop.json",
+            "rig_attach_rename_2026-12-09/landmark.json")
+
+    def test_fixtures_present(self):
+        base = HERE / "fixtures" / "snapshots"
+        missing = [w for w in self.WANT if not (base / w).exists()]
+        self.assertEqual(missing, [], f"夹具缺失：{missing}")
+
+
 if __name__ == "__main__":
     unittest.main()
