@@ -28,7 +28,8 @@ PY = sys.executable
 def run_probe(script, *args):
     # text=True 不带 encoding 时按 **locale**（GBK）解码子进程 UTF-8 输出 → 读线程崩、stdout 变 None
     # （viewer_serve.py:58 同款坑，2026-12-01 经 run.py intake 实测踩中）。
-    r = subprocess.run([PY, os.path.join(HERE, script), *args],
+    import registry
+    r = subprocess.run([PY, str(registry.script_file(HERE, script)), *args],
                        capture_output=True, text=True, timeout=300,
                        encoding="utf-8", errors="replace")
     return ((r.stdout or "") + (r.stderr or "")).strip()

@@ -45,6 +45,27 @@ def tracked_stems(here):
     return sorted(out)
 
 
+def script_file(root, name):
+    """脚本的真实路径：根级 → 显式相对路径 → 族目录 → tests/（2026-12-12 分层后的唯一入口）。
+
+    `name` 可带 `.py` 也可不带。找不到时返回根级候选（调用方读文件会拿到 FileNotFoundError，
+    报错信息里带的是「本该在哪」，比静默 None 好判）。
+    """
+    stem = name[:-3] if name.endswith(".py") else name
+    p = root / f"{stem}.py"
+    if p.exists():
+        return p
+    rel = root / name
+    if "/" in name and rel.exists():
+        return rel
+    for d in family_dirs(root):
+        f = d / f"{stem}.py"
+        if f.exists():
+            return f
+    t = root / "tests" / f"{stem}.py"
+    return t if t.exists() else p
+
+
 def tracked_test_stems(here):
     """git 里提交过的 `tests/test_*.py` 词干（去 `test_` 前缀保留原名）。
 

@@ -134,7 +134,7 @@ def _source_tri(asset_dir: Path) -> int | None:
     if glbs:
         best = max(glbs, key=lambda f: _ver_rank(f.stem))
         try:
-            import glb_gate
+            from glb import glb_gate
             return glb_gate.gate(str(best)).get("triangles")
         except Exception:
             return None
@@ -591,7 +591,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     rev 列就是防线：不等于当前 `glb_uv_peek.REV` 的行标 ⚠，说明该件读数出自旧解析，须重跑。
     """
     import json as _json
-    import glb_uv_peek
+    from glb import glb_uv_peek
     base = reports_root(effective_tool_root(root)) / "uv"
 
     rows = ["| 资产 | GLB | rev | UV 岛（焊后优先） | 岛级 median px/m | 会糊岛（占表面%） | 大岛最糊 px/m | 材质 | 贴图尺寸 | 显存 MB | 主判词 |",

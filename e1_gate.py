@@ -47,6 +47,12 @@ def run(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
 
 
+def _script_path(name):
+    """脚本真实路径（分层后可能在族目录）：与 toollint/registry 同一口径。"""
+    import registry
+    return registry.script_file(HERE, name)
+
+
 def _comparable_islands(d):
     """读数 dict → 比较口径岛数（R38-F5）。
 
@@ -80,7 +86,7 @@ def baseline_uv(path):
     script = "glb_uv_peek.py" if ext == ".glb" else "uv_peek.py"
     tmp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".e1_baseline_tmp.json")
     try:
-        r = run([sys.executable, os.path.join(HERE, script), path, "--json", tmp])
+        r = run([sys.executable, str(_script_path(script)), path, "--json", tmp])
         if r.returncode != 0 or not os.path.isfile(tmp):
             print(f"[warn] 基线探针失败（{script}）：{(r.stderr or r.stdout or '')[-200:]}")
             return None, None
@@ -163,7 +169,7 @@ def main():
 
     # 2. glb_uv_peek（UV/材质，GLB 侧）
     if ext == ".glb":
-        r = run([sys.executable, os.path.join(HERE, "glb_uv_peek.py"), prod])
+        r = run([sys.executable, str(_script_path("glb_uv_peek.py")), prod])
         print(r.stdout)
         m = re.search(r"uv_islands=(\d+)", r.stdout)
         if m:

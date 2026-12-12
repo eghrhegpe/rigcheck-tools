@@ -236,15 +236,7 @@ def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:
 def _script_path(here: Path, stem: str) -> Path:
     """脚本可能在根，也可能在 `tests/`（2026-12-11 测试整体搬进子目录后的唯一解析入口）。"""
     import registry                     # 族目录判定单源（2026-12-12 分层）
-    p = here / f"{stem}.py"
-    if p.exists():
-        return p
-    for d in registry.family_dirs(here):
-        f = d / f"{stem}.py"
-        if f.exists():
-            return f
-    q = here / "tests" / f"{stem}.py"
-    return q if q.exists() else p
+    return registry.script_file(here, stem)
 
 
 def _entry_kind(here: Path, stem: str) -> str:
@@ -1069,7 +1061,8 @@ def _peek_codes(here: Path, rel: str):
     用 AST 读源码而不是 import 模块：探针 import 有副作用风险，lint 必须秒级、零 import。
     """
     import ast
-    tree = fastast.parse((here / rel).read_text(encoding="utf-8", errors="replace"))
+    import registry
+    tree = fastast.parse(registry.script_file(here, rel).read_text(encoding="utf-8", errors="replace"))
     found = set()
     for node in fastast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -1081,7 +1074,9 @@ def _peek_codes(here: Path, rel: str):
 
 def _peek_rev(here: Path, rel: str) -> str:
     """探针脚本自记的 REV 常量（只读源码取字面量，不 import）。"""
-    m = re.search(r'^REV\s*=\s*"([^"]+)"', (here / rel).read_text(encoding="utf-8", errors="replace"), re.M)
+    import registry
+    m = re.search(r'^REV\s*=\s*"([^"]+)"',
+                  registry.script_file(here, rel).read_text(encoding="utf-8", errors="replace"), re.M)
     if not m:
         raise SystemExit(f"toollint: {rel} 缺 REV 常量，生成件无法渲染")
     return m.group(1)
