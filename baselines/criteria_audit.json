@@ -85,7 +85,7 @@
    154
   ],
   "run.py": [
-   1799
+   1833
   ],
   "semantic_bind_audit.py": [
    30
@@ -105,10 +105,7 @@
   ],
   "vmode_check.py": [
    120
-  ],
-  "weight_cross.py": [
-   99
   ]
  },
- "total": 39
+ "total": 38
 }
