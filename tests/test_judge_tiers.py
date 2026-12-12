@@ -93,6 +93,31 @@ class Tiers(unittest.TestCase):
             self.assertEqual(j()["tier"], "light")
         self.assertEqual(l.n, 3)
 
+    def test_fingerprint_json_tracks_content_not_mtime(self):
+        import tempfile, time
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "g.json"
+            p.write_text('{"a":1}', encoding="utf-8")
+            a = JT.fingerprint_json(p)
+            time.sleep(0.01); p.touch()
+            self.assertEqual(JT.fingerprint_json(p), a)      # 摸一下不算变
+            p.write_text('{"a":2}', encoding="utf-8")
+            self.assertNotEqual(JT.fingerprint_json(p), a)
+
+    def test_fingerprint_json_absent_never_reuses(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "nope.json"
+            self.assertNotEqual(JT.fingerprint_json(p), JT.fingerprint_json(p))
+
+    def test_unknown_is_not_green_and_escalates(self):
+        l = lambda: {"cards": [{"name": "拖", "state": "UNKNOWN"}]}
+        h = Counter("PASS", "heavy")
+        j = self._mk(l, h, escalate_after=1)
+        self.assertEqual(j()["tier"], "light")
+        self.assertEqual(j()["tier"], "heavy")     # UNKNOWN 累计 → 升级
+        self.assertEqual(h.n, 1)
+
     def test_unknown_tier_name_is_rejected(self):
         with self.assertRaises(ValueError):
             JT.TieredJudge([("medium", Counter("PASS"))])

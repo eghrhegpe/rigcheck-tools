@@ -32,6 +32,30 @@ def default_fingerprint(path) -> str:
     return "%d:%d" % (st.st_mtime_ns, st.st_size)
 
 
+def fingerprint_json(path) -> str:
+    """证据 JSON 的哈希：判词变才变，比 blend 的 mtime 稳。
+
+    文件不在 → 返回每次都不同的值：宁可重跑，也不让旧重判给「没有证据」背书。
+    """
+    import hashlib, time
+    if not path:
+        return "none:%d" % time.time_ns()
+    p = Path(path)
+    try:
+        return hashlib.sha1(p.read_bytes()).hexdigest()
+    except OSError:
+        return "absent:%d" % time.time_ns()
+
+
+GREEN = {"PASS", "OK"}
+
+
+def _green(v) -> bool:
+    """UNKNOWN 不算绿：诊断读不出结论时不许冒充通过。"""
+    cards = v.get("cards") or []
+    return bool(cards) and all(c.get("state") in GREEN for c in cards)
+
+
 class TieredJudge:
     def __init__(self, tiers, escalate_after: int = 2, fingerprint=None,
                  path=None):
@@ -75,8 +99,7 @@ class TieredJudge:
             return dict(heavy)
 
         light = self._run("light")
-        states = [c.get("state") for c in light.get("cards") or []]
-        if "FAIL" not in states:
+        if _green(light):
             self._red = 0
             return light
         if not self.has_heavy:
