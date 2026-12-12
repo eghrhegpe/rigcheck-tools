@@ -162,6 +162,26 @@ def bowtie_stats(qf, bt, face_idx=None, V=None, Q=None):
     return out
 
 
+_ACTION = {"针": "删面重建", "翻折": "翻回或删重叠半", "洞": "补面", "条": "局部重试"}
+
+
+def _kind_of(width_mm, short_edge_mm):
+    """四类，按形状而不是只按宽度——视觉验证出过三种完全不同的东西。
+
+    针：宽 < 3mm，贴图上一缝（1303mm² 那根 155mm 长的）
+    翻折：短边远小于 PCA 宽（2.5 vs 22），一片面 V 字折过去，渲染成暗折痕（独角兽3 face 27941）
+    洞：宽 ≥ 10mm 且短边也宽，四个角都凸，是真自交（36×36）
+    条：剩下的窄长带，局部重试即可
+    """
+    if width_mm < REPAIR_NARROW_MM:
+        return "针"
+    if short_edge_mm / max(width_mm, 1e-9) < 0.25:
+        return "翻折"
+    if width_mm >= REPAIR_WIDE_MM:
+        return "洞"
+    return "条"
+
+
 def bowtie_items(V, Q, bt, area, face_idx=None):
     """全量蝶形面清单：面号、面积、宽度、质心、建议动作。**建议不是判据。**
 
@@ -198,8 +218,8 @@ def bowtie_items(V, Q, bt, area, face_idx=None):
             "avg_w_mm": round(float(2.0 * area[i] / emax[i] * 1000), 2),
             "len_mm": round(float(emax[i] * 1000), 2),
             "c_mm": [round(float(v), 1) for v in ctr[j]],
-            "action": ("删面重建" if w < REPAIR_NARROW_MM else
-                       "局部重试" if w < REPAIR_WIDE_MM else "真破面·重试并复查"),
+            "kind": _kind_of(w, float(emin[i] * 1000)),
+            "action": _ACTION[_kind_of(w, float(emin[i] * 1000))],
         })
     out.sort(key=lambda d: -d["width_mm"])
     return out
