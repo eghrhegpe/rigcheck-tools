@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 ensure_utf8_stdio()
-import pmx_peek                                    # noqa: E402
+from pmx import pmx_peek                          # noqa: E402  分层后真源在 pmx/
 
 
 def _write_png(path: Path, w: int, h: int) -> None:
