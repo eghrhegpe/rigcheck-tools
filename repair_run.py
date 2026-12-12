@@ -72,7 +72,7 @@ def repair(asset: str, judge, execute, lessons_path=None, signatures=None,
         still = sig in _sigs(after, mapping)
         entry = {"asset": asset, "signature": sig, "route": route["id"],
                  "round": rounds, "result": "fail" if (still or rc != 0) else "pass",
-                 "rc": rc}
+                 "rc": rc, "note": (res.get("stdout") or res.get("note") or "").strip()[-120:]}
         hist.append(entry)
         if lp:
             router.record(lp, entry)

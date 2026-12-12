@@ -44,7 +44,7 @@ class Fake:
     def execute(self, route, asset):
         self.executed.append(route["id"])
         rc = self.rcs.pop(0) if self.rcs else 0
-        return {"rc": rc}
+        return {"rc": rc, "stdout": "tool ran rc=%d" % rc}
 
 
 class Executor(unittest.TestCase):
@@ -98,6 +98,7 @@ class Executor(unittest.TestCase):
             les = RUN.router.lessons(lp)
             self.assertEqual(les[0]["result"], "fail")
             self.assertEqual(les[0]["rc"], 2)
+            self.assertIn("rc=2", les[0]["note"])        # 工具原话入账，便于追责
             self.assertEqual(r["status"], "repaired")     # 第二轮才真的修好
 
     def test_subprocess_executor_returns_rc_and_output(self):
