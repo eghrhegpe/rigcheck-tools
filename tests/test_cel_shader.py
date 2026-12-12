@@ -11,6 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
+import registry  # noqa: E402
 
 import cel_shader as C  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
@@ -50,7 +51,7 @@ check("CONSTANT 档位严格递增", all(C._STEP_POS[i] < C._STEP_POS[i + 1] for
 
 # ── 「不判验收」必须在代码里 ──
 run_src = (HERE / "run.py").read_text(encoding="utf-8")
-st_src = (HERE / "shot_turnaround.py").read_text(encoding="utf-8")
+st_src = registry.find_script(HERE, "shot_turnaround.py").read_text(encoding="utf-8")
 sl_src = (HERE / "shotlib.py").read_text(encoding="utf-8")
 check("run.py 有 --cel 入口", 'sh.add_argument("--cel"' in run_src)
 check("run.py 默认落 shots_cel_*", 'f"shots_cel_{p.stem}"' in run_src)

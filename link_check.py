@@ -42,7 +42,10 @@ def _resolve_families(root):
     return subs
 
 
-_CALL = re.compile(r"(subprocess\.(?:run|check_output|Popen|call)|os\.system|check_call|sys\.executable)")
+# 真访问文件的两类：执行它（subprocess…）和读它（read_text/open/ast.parse 前的读取）。
+# 只认执行会漏掉"读源码做静态断言"的测试——实测 test_anim_limits / test_bone_cover 就是这样崩的。
+_CALL = re.compile(r"(subprocess\.(?:run|check_output|Popen|call)|os\.system|check_call|sys\.executable"
+                   r"|read_text\(|read_bytes\(|open\()")
 _LIT = re.compile(r"""["']([A-Za-z0-9_]+\.py)["']""")
 _RESOLVED = re.compile(r"find_script|_find\(|src_path\(")
 # 测试夹具/模板里写的路径是**字符串内容**，不是本进程真去执行的东西。
@@ -56,6 +59,9 @@ def scan(root="."):
     out = []
     for f in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
         if "__pycache__" in f:
+            continue
+        # 本工具自己的测试必须**含有**示例断链（否则测不到），扫它就是自指假阳。
+        if os.path.basename(f) == "test_link_check.py":
             continue
         try:
             with open(f, encoding="utf-8") as fh:

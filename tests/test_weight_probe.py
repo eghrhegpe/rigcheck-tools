@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import registry  # noqa: E402
 from weight.weight_probe import (CHAINS, EXPECT, chain_owns, chain_verdict,  # noqa: E402
                           driver_candidates, resolve_driver)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
@@ -70,7 +71,7 @@ def main():
     check("手链不含 forearm", "forearm" in CHAINS["hand"], False)
 
     # ── 源码守卫 ─────────────────────────────────────────────────────────
-    src = (Path(__file__).resolve().parent.parent / "weight_probe.py").read_text(encoding="utf-8")
+    src = registry.find_script(Path(__file__).resolve().parent.parent, "weight_probe.py").read_text(encoding="utf-8")
     check("DEF 骨在候选表末位", 'return [f"{root}_fk{suf}", f"{root}{suf}", f"{ref}{suf}"]' in src, True)
     check("探针前静音 NLA", "t.mute = True" in src, True)
     check("探针前摘 action", "ad.action = None" in src, True)

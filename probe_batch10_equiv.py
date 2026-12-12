@@ -20,6 +20,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+import registry  # noqa: E402
 from core.verdict import emit  # noqa: E402
 BASE = os.environ.get("BASE", "baee4f7~1")   # 第十批前（HEAD 已含新实现，基线必须钉住）
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -79,11 +80,11 @@ def probe_matrix(rig_path):
 # ---------- 2) 静态 ----------
 def probe_static():
     for f in ("anim_ik_run.py", "anim_ik_walk.py"):
-        s = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        s = open(registry.find_script(ROOT, f), encoding="utf-8").read()
         ck(f"{f} 无本地 wmat 定义", "def wmat(" not in s)
         ck(f"{f} 无 rest_q 尸体", "rest_q" not in s)
         ck(f"{f} 从 core.ik 取 wmat", "bone_world_matrix as wmat" in s)
-    s = open(os.path.join(ROOT, "viewer_serve.py"), encoding="utf-8").read()
+    s = open(registry.find_script(ROOT, "viewer_serve.py"), encoding="utf-8").read()
     dup = re.findall(r'return fn\(self, req\)\n(?:.*\n){0,4}?\s*_oplog\("404 POST', s)
     ck("viewer_serve 无 return 之后的 404 副本", not dup)
     # 审计器视角

@@ -19,10 +19,13 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 GOLD = json.loads((HERE / "fixtures" / "head_anchor_golden.json").read_text(encoding="utf-8"))
 sys.path.insert(0, str(TOOL))
+import registry  # noqa: E402
+sys.path.insert(0, str(registry.find_script(TOOL, "head_anchor_core.py").parent))  # 族目录化后 core 在 head/
+import registry  # noqa: E402
 
 
 def _load(path, name, extra=None):
-    s = (TOOL / path).read_text(encoding="utf-8")
+    s = registry.find_script(TOOL, path).read_text(encoding="utf-8")
     t = ast.parse(s)
     for f in ast.walk(t):
         if isinstance(f, ast.FunctionDef) and f.name == name:
@@ -131,7 +134,7 @@ class HeadAnchorCore(unittest.TestCase):
     def test_only_one_implementation(self):
         """两份脚本里不许再长出算法本体（只许薄壳）。"""
         for path in ("head_align_apply.py", "head_align_viz.py"):
-            src = (TOOL / path).read_text(encoding="utf-8")
+            src = registry.find_script(TOOL, path).read_text(encoding="utf-8")
             self.assertIn("_core_anchors(", src)
             self.assertNotIn("CHIN_RATIO", src, f"{path} 里又出现阈值字面量了")
 
