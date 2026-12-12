@@ -32,6 +32,7 @@ import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
+import limits as LIM
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILL = (255, 0, 255)
@@ -227,7 +228,8 @@ def ref_mask(path, key=24):
 
     near_bg = float((mask & (dist <= key + 6)).sum()) / max(int(mask.sum()), 1)
     if mode.startswith("bg-model"):
-        grade = "不可靠" if near_bg > 0.15 else ("注意" if near_bg > 0.08 else "可接受")
+        grade = ("不可靠" if LIM.over("ref_overlay", "bg_bad", near_bg)
+                 else ("注意" if LIM.over("ref_overlay", "bg_caution", near_bg) else "可接受"))
         warns.append(f"KEY_WARN[{grade}] 掩膜内 {near_bg:.0%} 像素接近底色 → 底色模型可能吃掉了"
                      f"白/浅色部件（白发、白袜、白围裙）；建议换带 alpha 的设定图或手办图（docs/405）")
     else:

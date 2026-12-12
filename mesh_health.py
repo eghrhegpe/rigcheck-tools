@@ -2,6 +2,7 @@
 用法: blender -b --factory-startup -P mesh_health.py -- <blend|glb> [--json out] [--dup 1e-4]
 """
 import bpy,sys,json,os,math
+import limits as LIM
 
 def _argv():
     a=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
@@ -67,16 +68,18 @@ def main():
     reasons=[]; weld=False; hint=None
     if med and med<8:
         reasons.append("连通岛中位 %d <8 顶点（面片汤）"%med); weld=True
-    if fv<1.00:
+    if LIM.over("mesh_health", "fv", fv):
         reasons.append("三角面/顶点 %.2f <1（顶点冗余）"%fv); weld=True
-    if dup_rate>=0.50:
+    if LIM.over("mesh_health", "dup_rate", dup_rate):
         reasons.append("重复顶点率 %.1f%% ≥50%%"%(dup_rate*100)); weld=True
-    elif 0.20<=dup_rate<0.50 and not weld:
+    elif not LIM.over("mesh_health", "dup_hint", dup_rate) and not weld:
         hint="重复率 %.0f%% 但岛中位 %d 正常，多为 UV seam，建议按材质/UV 分组焊或保持不焊"%(dup_rate*100,med)
     r["suggest_weld"]=weld
     r["reasons"]=reasons
     if hint: r["dup_hint"]=hint
-    bad=(dup_rate>=0.50 or (med and med<=3) or fv<1.00)
+    bad=(LIM.over("mesh_health", "dup_rate", dup_rate)
+         or bool(med and LIM.over("mesh_health", "med_edge_mm", med))
+         or LIM.over("mesh_health", "fv", fv))
     r["verdict"]="BAD" if bad else ("WARN" if (weld or hint) else "HEALTHY")
     r["note"]="只读报告；weld 须在资产入口显式决定，不自动改网格"
     print("HEALTH "+json.dumps(r,ensure_ascii=False))

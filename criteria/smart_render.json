@@ -1,0 +1,34 @@
+{
+  "name": "smart_render",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "z_range_m",
+      "op": "min",
+      "terms": [
+        {
+          "key": "z_range_m",
+          "limit": 0.1
+        }
+      ],
+      "unit": "m",
+      "hard": false,
+      "weight": 0,
+      "why": "z 跨度 <0.1m：不像站立角色（模型躺平或比例错），先查 --yaw"
+    },
+    {
+      "id": "z_min_m",
+      "op": "max",
+      "terms": [
+        {
+          "key": "z_min_m",
+          "limit": 1.5
+        }
+      ],
+      "unit": "m",
+      "hard": false,
+      "weight": 0,
+      "why": "最低点 >1.5m：整件悬空，多半是原点/旋转没落到地面"
+    }
+  ]
+}

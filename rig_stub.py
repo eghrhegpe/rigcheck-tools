@@ -493,6 +493,7 @@ def chain_joints(co, H, z0, n):
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
+import limits as LIM
 
 
 def weight_nearest(ob, arm, H, max_infl=4, hard=False):
@@ -749,7 +750,7 @@ def do_weight(ob, arm, mode, H):
             flags.append("WEIGHT_FAIL")
         cov = coverage(ob)
         got = sum(cov.values())
-        if got < 0.5 * len(ob.data.vertices):
+        if LIM.over("rig_stub", "coverage_frac", got / max(1, len(ob.data.vertices))):
             # bone heat 在开壳上整件失败：不静默，改距离权重并登记
             print("STUB BONE_HEAT_FAILED 覆盖 %d/%d 顶点 → 退回距离权重" % (got, len(ob.data.vertices)))
             flags.append("BONE_HEAT_FAILED")

@@ -47,6 +47,7 @@ YAW_DEG = float(argv[argv.index("--yaw") + 1]) if "--yaw" in argv else 180.0
 MARGIN = 1.05
 RES = 256
 import os as _os
+import limits as LIM
 RES=int(_os.environ.get('SMART_RES','256'))
 COLOR=_os.environ.get('SMART_COLOR')
 
@@ -70,7 +71,7 @@ if YAW_DEG:
 
 zs = [(mesh.matrix_world @ v.co).z for v in mesh.data.vertices]
 print(f"[smart_render] verts={len(mesh.data.vertices)} z[{min(zs):.3f},{max(zs):.3f}]")
-if max(zs) - min(zs) < 0.1 or min(zs) > 1.5:
+if LIM.over("smart_render", "z_range_m", max(zs) - min(zs)) or LIM.over("smart_render", "z_min_m", min(zs)):
     print("[smart_render] WARN: 网格不像站立角色（z 范围异常），检查 --yaw")
 
 # ---------- bbox（ARP 公式，auto_rig_smart.py:2942-2965） ----------

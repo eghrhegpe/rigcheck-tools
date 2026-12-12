@@ -1,0 +1,35 @@
+{
+  "name": "export_assert",
+  "pass_score": 100.0,
+  "_doc": "交付自检的身高前置校验：用全件 bbox，不用单件 dimensions。",
+  "rules": [
+    {
+      "id": "height_min",
+      "op": "min",
+      "terms": [
+        {
+          "key": "H_m",
+          "limit": 0.5
+        }
+      ],
+      "unit": "m",
+      "hard": true,
+      "weight": 0,
+      "why": "全件 bbox 身高 <0.5m：多半漏件或单位错（cm 当 m），A4 骨长比会连坐误报"
+    },
+    {
+      "id": "height_max",
+      "op": "max",
+      "terms": [
+        {
+          "key": "H_m",
+          "limit": 3.0
+        }
+      ],
+      "unit": "m",
+      "hard": true,
+      "weight": 0,
+      "why": ">3.0m：同上，先把量具修好再谈骨长比例"
+    }
+  ]
+}

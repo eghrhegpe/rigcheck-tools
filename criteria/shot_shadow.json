@@ -1,0 +1,35 @@
+{
+  "name": "shot_shadow",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "margin_px",
+      "op": "min",
+      "terms": [
+        {
+          "key": "min_margin_px",
+          "limit": 1
+        }
+      ],
+      "unit": "px",
+      "hard": true,
+      "weight": 0,
+      "why": "角色贴边 <1px：投影/构图不可用（裁切或相机没对准）"
+    },
+    {
+      "id": "legacy_crop_pct",
+      "op": "max",
+      "terms": [
+        {
+          "key": "legacy_crop_pct",
+          "limit": 5,
+          "incl": true
+        }
+      ],
+      "unit": "%",
+      "hard": false,
+      "weight": 0,
+      "why": "旧机位裁切 ≥5%：与历史基线不是同一取景，比图只能记 DIFF"
+    }
+  ]
+}

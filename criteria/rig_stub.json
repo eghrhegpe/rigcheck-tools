@@ -1,0 +1,20 @@
+{
+  "name": "rig_stub",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "coverage_frac",
+      "op": "min",
+      "terms": [
+        {
+          "key": "got_over_n",
+          "limit": 0.5
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "bone heat 覆盖不足一半：开壳上整件失败，必须退回距离权重并登记（不静默）"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "anim_matrix",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "knee_behind_m",
+      "op": "min",
+      "terms": [
+        {
+          "key": "knob_m",
+          "limit": -0.025
+        }
+      ],
+      "unit": "m",
+      "hard": true,
+      "weight": 0,
+      "why": "膝点在髋-踝连线之后 25mm 以上：反关节，引擎里会跪反"
+    }
+  ]
+}

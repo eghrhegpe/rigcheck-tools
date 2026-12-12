@@ -3,9 +3,6 @@
   "anim_freq.py": [
    54
   ],
-  "anim_matrix.py": [
-   278
-  ],
   "anim_min.py": [
    289
   ],
@@ -37,9 +34,6 @@
   "edge_diff.py": [
    194
   ],
-  "export_assert.py": [
-   73
-  ],
   "eye_island_probe.py": [
    200
   ],
@@ -64,17 +58,11 @@
   "head_align_viz.py": [
    61
   ],
-  "ik_accept.py": [
-   97
-  ],
   "intake_watch.py": [
    99
   ],
   "mesh_guard.py": [
    75
-  ],
-  "mesh_health.py": [
-   79
   ],
   "multipart_audit.py": [
    141
@@ -84,9 +72,6 @@
   ],
   "part_suite.py": [
    435
-  ],
-  "pose_canonical.py": [
-   297
   ],
   "postbind_suite.py": [
    69
@@ -102,12 +87,6 @@
   "probes/probe_b28_xside_effect.py": [
    154
   ],
-  "ref_overlay.py": [
-   230
-  ],
-  "rig_stub.py": [
-   752
-  ],
   "run.py": [
    1798
   ],
@@ -117,15 +96,8 @@
   "sheet.py": [
    497
   ],
-  "shot_shadow.py": [
-   118,
-   120
-  ],
   "shot_ssim.py": [
    145
-  ],
-  "smart_render.py": [
-   73
   ],
   "uv_verdict.py": [
    170
@@ -141,5 +113,5 @@
    99
   ]
  },
- "total": 50
+ "total": 40
 }

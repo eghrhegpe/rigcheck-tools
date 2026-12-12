@@ -28,6 +28,7 @@ from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
+import limits as LIM
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 spec_path, out_path = argv[0], argv[1]
@@ -275,7 +276,7 @@ for t in spec["tests"]:
             _kk = np.array((arm.matrix_world @ _k.head)[:])
             _aa = np.array((arm.matrix_world @ _a.head)[:])
             knob[_s] = float((_kk - 0.5 * (_hh + _aa))[0])
-    if knob and min(knob.values()) < -0.025:
+    if knob and LIM.over("anim_matrix", "knee_behind_m", min(knob.values())):
         verdict = "FAIL" if verdict in ("OK", "WARN") else verdict
         reasons.append("KNEE_BEHIND " + ",".join(f"{k}={v*1000:+.0f}mm" for k, v in knob.items()))
 

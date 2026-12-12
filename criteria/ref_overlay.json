@@ -1,0 +1,34 @@
+{
+  "name": "ref_overlay",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "bg_bad",
+      "op": "max",
+      "terms": [
+        {
+          "key": "near_bg",
+          "limit": 0.15
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "掩膜内 >15% 像素接近底色：底色模型吃掉了白发/白袜/白围裙，这张图不可靠"
+    },
+    {
+      "id": "bg_caution",
+      "op": "max",
+      "terms": [
+        {
+          "key": "near_bg",
+          "limit": 0.08
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": ">8%：浅色部件已经开始被吃，看 KEY_WARN"
+    }
+  ]
+}

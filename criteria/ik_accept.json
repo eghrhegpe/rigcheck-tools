@@ -1,0 +1,20 @@
+{
+  "name": "ik_accept",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "rest_closure_mm",
+      "op": "max",
+      "terms": [
+        {
+          "key": "closure_rest_mm",
+          "limit": 0.5
+        }
+      ],
+      "unit": "mm",
+      "hard": true,
+      "weight": 0,
+      "why": "rest 闭合 >0.5mm：IK 目标没落在末端骨上，后面所有读数都是错的（congyu_sym 实测 5.975mm）"
+    }
+  ]
+}

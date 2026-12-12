@@ -1,0 +1,21 @@
+{
+  "name": "pose_canonical",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "sag_max_mm",
+      "op": "max",
+      "terms": [
+        {
+          "key": "max_mm",
+          "limit": 0.05,
+          "incl": true
+        }
+      ],
+      "unit": "mm",
+      "hard": false,
+      "weight": 0,
+      "why": "所有软组 max_mm 都 <0.05mm = 物理根本没跑（enable_animation 没生效/没有 spring 链），不能当 PASS"
+    }
+  ]
+}

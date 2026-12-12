@@ -1,0 +1,65 @@
+{
+  "name": "mesh_health",
+  "pass_score": 100.0,
+  "_doc": "网格健康只读报告：焊不焊在资产入口决定，这里不改网格。",
+  "rules": [
+    {
+      "id": "dup_rate",
+      "op": "max",
+      "terms": [
+        {
+          "key": "dup_rate",
+          "limit": 0.5,
+          "incl": true
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "重复顶点率 ≥50%：不是 UV seam 能解释的量级，顶点冗余会把权重与法线都撕开"
+    },
+    {
+      "id": "med_edge_mm",
+      "op": "min",
+      "terms": [
+        {
+          "key": "med_edge_mm",
+          "limit": 3,
+          "incl": true
+        }
+      ],
+      "unit": "mm",
+      "hard": false,
+      "weight": 0,
+      "why": "岛内边长中位 ≤3mm：细碎到焊接会改变轮廓，先人工看"
+    },
+    {
+      "id": "fv",
+      "op": "min",
+      "terms": [
+        {
+          "key": "fv",
+          "limit": 1.0
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "三角面/顶点 <1：顶点冗余（四边面转三角前的典型状态）"
+    },
+    {
+      "id": "dup_hint",
+      "op": "min",
+      "terms": [
+        {
+          "key": "dup_rate",
+          "limit": 0.2
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "≥20% 但未到 50%：多半是 UV seam，提示按材质/UV 分组焊而不是整件焊"
+    }
+  ]
+}

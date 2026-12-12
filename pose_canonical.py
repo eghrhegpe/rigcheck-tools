@@ -44,6 +44,7 @@ from mathutils import Vector                  # noqa: E402
 import facing as F                            # noqa: E402
 import pose_hash as PH                        # noqa: E402
 from core import pose as CP                   # noqa: E402
+import limits as LIM
 
 UP = Vector((0.0, 0.0, 1.0))
 
@@ -294,7 +295,8 @@ def main(argv):
                     worst = "FAIL"
                 elif v == "WARN" and worst == "PASS":
                     worst = "WARN"
-            if worst == "PASS" and all(sag[g].get("max_mm", 0.0) < 0.05 for g in SOFT_GROUPS if g in sag):
+            if worst == "PASS" and all(not LIM.over("pose_canonical", "sag_max_mm", sag[g].get("max_mm", 0.0))
+                                   for g in SOFT_GROUPS if g in sag):
                 # 全部零位移 = 物理根本没跑（enable_animation 没生效 / 没有 spring 链），不能当 PASS
                 for g in SOFT_GROUPS:
                     if g in sag:

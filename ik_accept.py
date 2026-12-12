@@ -22,6 +22,7 @@ from riglib import clear_pose, import_model, mesh_children, pick_armature, sampl
 from rigcheck_util import dual_worst, stretch_stats, write_json
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/rigcheck-binding/千恋万花-常陆茉子/制服/.work")  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效
 from rig_names import resolver
+import limits as LIM
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 GLB, OUT = argv[0], argv[1]
@@ -94,7 +95,7 @@ for side in ("L", "R"):
     # 自检闸（文档开头就写了「rest 时闭合应 <0.1mm」但一直没人拦）：rest 闭合超过 0.5mm 说明
     # 目标没落在末端骨上，后面所有读数都是错的。congyu_sym 这类件 rest 闭合 5.975mm、
     # 抬 40mm 后 45.6mm，ratio 0.271 就是这种垃圾读数（2026-12-10）。命中即整侧判 INVALID。
-    if c_rest > 0.5:
+    if LIM.over("ik_accept", "rest_closure_mm", c_rest):
         print("IK", side, json.dumps({"error": "SELFCHECK_FAIL", "closure_rest_mm": round(c_rest, 3)}, ensure_ascii=False))
         res[side] = {"error": "SELFCHECK_FAIL", "closure_rest_mm": round(c_rest, 3)}
         pb_shin.constraints.remove(c)

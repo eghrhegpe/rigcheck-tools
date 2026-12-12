@@ -25,6 +25,7 @@ import numpy as np
 import yaml
 from PIL import Image
 from rigcheck_util import ensure_utf8_stdio
+import limits as LIM
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -115,9 +116,9 @@ def render(asset: str, src: Path, aspect: str, lying: bool, base: int) -> dict:
 def verdict(r: dict) -> str:
     if "error" in r:
         return "ERROR"
-    if r["min_margin_px"] < 1 or r.get("sensor_fit") != "VERTICAL":
+    if LIM.over("shot_shadow", "margin_px", r["min_margin_px"]) or r.get("sensor_fit") != "VERTICAL":
         return "FAIL"
-    if r["legacy_crop_pct"] >= 5:
+    if LIM.over("shot_shadow", "legacy_crop_pct", r["legacy_crop_pct"]):
         return "DIFF"
     return "PASS"
 
