@@ -200,9 +200,15 @@ def leg_vertex_cloud(objs, min_w=0.5):
 def girth_at(pts, z, band, side=None):
     """某高度上单腿截面周长。side 为空时两侧都试，取点数多的那侧。
 
+    **周长算法走 core.proportions.section_girth，不在这里自己写**：那份实现按 5°
+    角分箱取最大半径，再对轮廓点求凸包周长；少于 60% 的分箱有样本时直接返回空。
+    （2026-12-12 摸排发现：18 个脚本各自实现过围长，而 core 里早有这版且更稳——
+    单薄切片缺角时，角度排序会把相邻点连成一根很长的弦，读数在 390..515 之间跳。）
+
     **判读数可信不看周长本身，看点数**：裙子/长衣一旦有顶点落进腿组，
     截面就会从腿变成「腿+裙」的大环（koharu 踝上 734 点 → 2545mm）。
     """
+    from core import proportions as P
     best = (None, 0, side)
     for s in ((side,) if side in (1, -1) else (1, -1)):
         sub = [p for p in pts if abs(p[2] - z) <= band and p[0] * s > 0]
@@ -210,12 +216,9 @@ def girth_at(pts, z, band, side=None):
             continue
         cx = sum(p[0] for p in sub) / len(sub)
         cy = sum(p[1] for p in sub) / len(sub)
-        srt = sorted(sub, key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
-        per = 0.0
-        for i in range(len(srt)):
-            a, b = srt[i], srt[(i + 1) % len(srt)]
-            per += math.hypot(a[0] - b[0], a[1] - b[1])
-        best = (per, len(sub), s)
+        per = P.leg_section_girth(sub, z, center=(cx, cy), half=band)
+        if per > 0:
+            best = (per, len(sub), s)
     return best
 
 

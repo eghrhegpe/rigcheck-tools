@@ -104,6 +104,22 @@ def test_girth_needs_two_checks():
     assert L.girth_verdict(0) == "NO_DATA"
 
 
+def test_girth_requires_angular_cover():
+    """腿的顶点是前后两片，内外侧常常没有——半圈点不许拼成一个圆。
+
+    2026-12-12 实测：初音大腿中段 115 个点只落在 12/36 个角扇区，
+    旧实现照样连成环，给出 409mm 的假周长。
+    """
+    from core import proportions as P
+    half = [(0.1, 0.0, 0.5), (0.07, 0.07, 0.5), (0.0, 0.1, 0.5),
+            (-0.07, 0.07, 0.5), (-0.1, 0.0, 0.5), (-0.07, -0.07, 0.5)]
+    assert P.leg_section_girth(half, 0.5, center=(0.0, 0.0), half=0.1) == 0.0
+    import math
+    full = [(0.1 * math.cos(math.radians(t)), 0.1 * math.sin(math.radians(t)), 0.5)
+            for t in range(0, 360, 15)]
+    assert P.leg_section_girth(full, 0.5, center=(0.0, 0.0), half=0.1) > 0.4
+
+
 CASES = [("踝骨三档", test_ankle_bands),
          ("裙摆拒绝", test_cover_rejects_skirt),
          ("裸腿放行", test_cover_accepts_bare_legs),
@@ -115,7 +131,8 @@ CASES = [("踝骨三档", test_ankle_bands),
          ("MMD 骨名进腿组", test_mmd_bones_are_leg_tokens),
          ("踝带按 MMD 校准", test_ankle_band_is_mmd_calibrated),
          ("实测中位≈人体 0.53", test_hip_median_matches_phys),
-         ("腿粗双判据", test_girth_needs_two_checks)]
+         ("腿粗双判据", test_girth_needs_two_checks),
+         ("围长要角覆盖", test_girth_requires_angular_cover)]
 
 if __name__ == "__main__":
     bad = 0

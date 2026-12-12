@@ -156,3 +156,38 @@ def section_girth(pts, z, **kw):
     poly = [(bins[a] * math.cos(a * 2 * math.pi / nb),
              bins[a] * math.sin(a * 2 * math.pi / nb)) for a in bins]
     return hull_perim(poly)
+
+
+def leg_section_girth(pts, z, center=None, half=DEFAULT_BAND, nb=36, min_cover=0.5):
+    """单腿截面周长：按角度排序后相邻点直连。
+
+    与 `section_girth` 的分工（2026-12-12 摸排后补）：
+      · `section_girth` = 角分箱取最大半径 → 凸包，适合**全身多件**的腰围/臀围，
+        点数多、截面接近凸；
+      · 本函数 = 单腿薄切片，点数常只有 30–100，且腿截面非凸（膝窝、踝骨），
+        凸包会把它当圆、分箱会被空箱卡住（实测 5 个模型里 3 个量不出来）。
+
+    仍然借用同一份「角扇区覆盖」守卫：至少 `min_cover` 比例的扇区有样本，
+    否则返回 0.0 —— 宁可说测不到，不拿半圈点凑一个假圆。
+    """
+    import math
+    sub = [p for p in pts if abs(p[2] - z) <= half]
+    if len(sub) < 6:
+        return 0.0
+    cx = center[0] if center else sum(p[0] for p in sub) / len(sub)
+    cy = center[1] if center else sum(p[1] for p in sub) / len(sub)
+    # 覆盖检查用角扇区，**连线用全部点**（不降采样）：
+    # 箱子只在「够不够一圈」这一件事上说话；若拿箱内最大半径去重建轮廓，
+    # 46 个点压成 36 个，凸起被抹平，周长会系统性偏小 8–15%（2026-12-12 实测）。
+    sec = set()
+    for p in sub:
+        k = int((math.atan2(p[1] - cy, p[0] - cx) + math.pi) / (2 * math.pi) * nb) % nb
+        sec.add(k)
+    if len(sec) < nb * min_cover:
+        return 0.0
+    srt = sorted(sub, key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+    per = 0.0
+    for i in range(len(srt)):
+        a, b = srt[i], srt[(i + 1) % len(srt)]
+        per += math.hypot(a[0] - b[0], a[1] - b[1])
+    return per
