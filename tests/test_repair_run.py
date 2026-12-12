@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""test_repair_run.py — 执行器判据（TDD：先红后绿）。
+
+路由器只选路；执行器负责「真的跑一次 → 重新判 → 写教训」，并且守住三条底线：
+    1) 只有判词全绿才叫 repaired（自报/rc=0 都不算）
+    2) 轮数到顶就停，失败资产不许留作交付
+    3) 执行失败（rc≠0）要如实记进 lessons，不能当成功吞掉
+判词与执行都用假件注入：这层不依赖 Blender，可纯函数测。
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+
+import repair_run as RUN  # noqa: E402
+
+
+def _ev(*states):
+    names = ("拖", "僵", "撕", "穿")
+    return {"level": "PASS", "cards": [{"name": n, "state": s}
+                                       for n, s in zip(names, states)]}
+
+
+class Fake:
+    """判词与执行都可编程：第 n 次判词返回 verdicts[n]，执行按路线返回 rc。"""
+
+    def __init__(self, verdicts, rcs=None):
+        self.verdicts = list(verdicts)
+        self.rcs = list(rcs or [])
+        self.judged = 0
+        self.executed = []
+
+    def judge(self):
+        v = self.verdicts[min(self.judged, len(self.verdicts) - 1)]
+        self.judged += 1
+        return v
+
+    def execute(self, route, asset):
+        self.executed.append(route["id"])
+        rc = self.rcs.pop(0) if self.rcs else 0
+        return {"rc": rc}
+
+
+class Executor(unittest.TestCase):
+    def test_clean_asset_costs_nothing(self):
+        f = Fake([_ev("PASS", "PASS", "PASS", "PASS")])
+        r = RUN.repair("assetA", f.judge, f.execute, lessons_path=None)
+        self.assertEqual(r["status"], "clean")
+        self.assertEqual(r["rounds"], 0)
+        self.assertEqual(f.executed, [])
+
+    def test_fail_then_pass_is_repaired_with_one_lesson(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = Path(tmp) / "lessons.jsonl"
+            f = Fake([_ev("FAIL", "PASS", "PASS", "PASS"), _ev("PASS", "PASS", "PASS", "PASS")])
+            r = RUN.repair("assetB", f.judge, f.execute, lessons_path=lp)
+            self.assertEqual(r["status"], "repaired")
+            self.assertEqual(r["rounds"], 1)
+            les = RUN.router.lessons(lp)
+            self.assertEqual(len(les), 1)
+            self.assertEqual(les[0]["result"], "pass")
+            self.assertEqual(les[0]["route"], "skirt.drag.wsmooth")
+
+    def test_never_passes_refuses_after_cap_and_never_claims_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = Path(tmp) / "lessons.jsonl"
+            f = Fake([_ev("FAIL", "PASS", "PASS", "PASS")])
+            r = RUN.repair("assetC", f.judge, f.execute, lessons_path=lp)
+            self.assertEqual(r["status"], "refused")
+            self.assertEqual(r["reason"], "rounds_exhausted")
+            self.assertEqual(r["rounds"], 4)
+            les = RUN.router.lessons(lp)
+            self.assertEqual(len(les), 4)
+            self.assertTrue(all(x["result"] == "fail" for x in les))
+
+    def test_same_route_twice_then_switch(self):
+        f = Fake([_ev("FAIL", "PASS", "PASS", "PASS")])
+        r = RUN.repair("assetD", f.judge, f.execute, lessons_path=None)
+        ids = f.executed
+        self.assertEqual(ids[0], ids[1])
+        self.assertNotEqual(ids[1], ids[2])
+        self.assertIn("weight_transfer", r["banned"])
+
+    def test_execute_rc_nonzero_is_recorded_as_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = Path(tmp) / "lessons.jsonl"
+            # 判词序列：首判 FAIL → 跑失败仍 FAIL → 再跑成功 → PASS
+            f = Fake([_ev("FAIL", "PASS", "PASS", "PASS"), _ev("FAIL", "PASS", "PASS", "PASS"),
+                      _ev("FAIL", "PASS", "PASS", "PASS"), _ev("PASS", "PASS", "PASS", "PASS")],
+                     rcs=[2, 0])
+            r = RUN.repair("assetE", f.judge, f.execute, lessons_path=lp)
+            les = RUN.router.lessons(lp)
+            self.assertEqual(les[0]["result"], "fail")
+            self.assertEqual(les[0]["rc"], 2)
+            self.assertEqual(r["status"], "repaired")     # 第二轮才真的修好
+
+    def test_subprocess_executor_returns_rc_and_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            tool = d / "weight_smooth.py"
+            tool.write_text("import sys\nprint('smooth', sys.argv[1])\nsys.exit(2)\n", encoding="utf-8")
+            ex = RUN.subprocess_executor(tool_root=d)
+            res = ex({"id": "r", "action": {"tool": "weight_smooth.py"}}, "asset.obj")
+            self.assertEqual(res["rc"], 2)
+            self.assertIn("smooth", res["stdout"])
+
+    def test_subprocess_executor_missing_tool_is_rc3_not_0(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ex = RUN.subprocess_executor(tool_root=Path(tmp))
+            res = ex({"id": "r", "action": {"tool": "nope.py"}}, "a")
+            self.assertEqual(res["rc"], 3)
+
+    def test_manual_signature_is_handed_to_human(self):
+        f = Fake([{"cards": [{"name": "膝", "state": "FAIL"}]}])
+        r = RUN.repair("assetF", f.judge, f.execute, signatures={"膝": "pose.knee_behind"})
+        self.assertEqual(r["status"], "needs_human")
+        self.assertEqual(f.executed, [])
+
+    def test_summary_counts_match_history(self):
+        f = Fake([_ev("FAIL", "PASS", "PASS", "PASS"), _ev("PASS", "PASS", "PASS", "PASS")])
+        r = RUN.repair("assetG", f.judge, f.execute)
+        self.assertEqual(r["rounds"], len(r["history"]))      # 轮数 = 真跑过的次数
+
+
+if __name__ == "__main__":
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    unittest.main(verbosity=2)

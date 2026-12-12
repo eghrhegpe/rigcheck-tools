@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""repair_run.py — 修复执行器：真的跑一轮、重新判、写教训。
+
+路由器（repair_router）只回答「下一步试哪条」，本层回答「试完到底有没有变好」。
+两条判词、一个执行器都从外面注入，所以这层不依赖 Blender、可纯函数测：
+
+    repair(asset, judge, execute, lessons_path=...)
+        judge()      → skirt_eval 形状的判词 {"cards":[{name,state}...]}
+        execute()    → 跑这条 route（子进程/bpy/任何东西），返回 {"rc": int, ...}
+
+三条底线（tests/test_repair_run.py 钉住）：
+    1) 只有判词全绿才叫 repaired：rc=0、工具说自己成功，都不算。
+    2) 轮数到顶即停（默认取路由表的 max_rounds=4），失败资产不许留作交付。
+    3) 执行 rc≠0 如实记 fail——吞掉就等于把「没跑起来」记成「修过了」。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import repair_router as router
+
+CARD_SIG = dict(router.CARD_SIG)
+
+
+def _sigs(ev, mapping) -> list:
+    out = []
+    for c in (ev or {}).get("cards") or []:
+        if c.get("state") == "FAIL":
+            sig = mapping.get(c.get("name"))
+            if sig:
+                out.append(sig)
+    return out
+
+
+def repair(asset: str, judge, execute, lessons_path=None, signatures=None,
+           max_rounds=None, routes_path=None) -> dict:
+    mapping = dict(CARD_SIG, **(signatures or {}))
+    limit = int(max_rounds if max_rounds is not None
+                else router.table(routes_path).get("max_rounds", 4))
+    hist = []
+    lp = Path(lessons_path) if lessons_path else None
+    learned = router.lessons(lp) if lp else []
+    rounds = 0
+
+    while True:
+        ev = judge()
+        sigs = _sigs(ev, mapping)
+        if not sigs:
+            status = "clean" if rounds == 0 else "repaired"
+            return {"status": status, "reason": None, "asset": asset, "rounds": rounds,
+                    "history": hist, "banned": router.banned_families(hist)}
+        if rounds >= limit:
+            return {"status": "refused", "reason": "rounds_exhausted", "asset": asset,
+                    "rounds": rounds, "history": hist,
+                    "banned": router.banned_families(hist)}
+
+        sig = sigs[0]
+        p = router.plan(sig, history=hist, lessons=learned, path=routes_path)
+        if p["status"] == "refuse":
+            return {"status": "refused", "reason": p["reason"], "asset": asset,
+                    "rounds": rounds, "history": hist, "banned": p["banned"]}
+        route = p["route"]
+        if route.get("needs_human"):
+            return {"status": "needs_human", "reason": "manual_route", "asset": asset,
+                    "rounds": rounds, "history": hist,
+                    "route": route["id"], "signature": sig}
+
+        res = execute(route, asset) or {}
+        rc = int(res.get("rc", 0) or 0)
+        # 跑完立刻重判：这条签名还红不红，才是"有没有修好"的唯一依据
+        after = judge()
+        still = sig in _sigs(after, mapping)
+        entry = {"asset": asset, "signature": sig, "route": route["id"],
+                 "round": rounds, "result": "fail" if (still or rc != 0) else "pass",
+                 "rc": rc}
+        hist.append(entry)
+        if lp:
+            router.record(lp, entry)
+        learned = router.lessons(lp) if lp else learned
+        rounds += 1
+
+
+def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
+    """真实执行器：把 route 的 tool 当子进程跑，rc 原样带回。
+
+    刻意不吞输出：stdout/stderr 末 400 字回传给调用方写进 lessons——
+    「工具说它成功了但 rc≠0」这种矛盾必须在账上留痕。
+    工具不存在 → rc=3（不是 0），否则等于把「没跑」记成「修过」。
+    """
+    import subprocess, sys
+    root = Path(tool_root or Path(__file__).resolve().parent)
+    extra = list(extra_args or [])
+
+    def execute(route, asset):
+        tool = (route.get("action") or {}).get("tool")
+        if not tool:
+            return {"rc": 3, "note": "该 route 没有可执行动作（manual？）"}
+        path = root / tool
+        if not path.is_file():
+            return {"rc": 3, "note": "工具不存在：%s" % path}
+        p = subprocess.run([sys.executable, str(path), str(asset), *extra],
+                           capture_output=True, text=True, timeout=timeout)
+        return {"rc": p.returncode, "stdout": (p.stdout or "")[-400:],
+                "stderr": (p.stderr or "")[-400:]}
+    return execute
+
+
+def main(argv=None) -> int:
+    """CLI 只做 dry-run 说明：真正的执行器要按工件接（blender/python 各不同）。
+
+    `python3 repair_run.py skirt.drag` → 打印这条签名会走哪条 route、为什么。
+    """
+    import argparse, json
+    ap = argparse.ArgumentParser(prog="repair_run.py", description="修复执行器（dry-run）")
+    ap.add_argument("signature", nargs="?")
+    ap.add_argument("--lessons", default="")
+    a = ap.parse_args(argv)
+    if not a.signature:
+        print("用法：repair_run.repair(asset, judge, execute, lessons_path=...)；"
+              "CLI 仅用于看路由：python3 repair_run.py skirt.drag")
+        return 2
+    les = router.lessons(a.lessons) if a.lessons else []
+    print(json.dumps(router.plan(a.signature, lessons=les), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    raise SystemExit(main())
