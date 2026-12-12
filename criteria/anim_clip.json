@@ -1,0 +1,171 @@
+{
+  "name": "anim_clip",
+  "pass_score": 95.0,
+  "_doc": "动作片判据。顺序 = 优先级（第一个违反的 hard 规则给 verdict）。单位：mm / deg / ratio。原阈值全部沿用 anim_clip_suite 的 if 链，改口径只改这里的 limit。",
+  "rules": [
+    {
+      "id": "frozen",
+      "op": "all",
+      "terms": [
+        {
+          "key": "rom_deg_max",
+          "cmp": "<",
+          "limit": 5
+        },
+        {
+          "key": "bob_mm",
+          "cmp": "<",
+          "limit": 5
+        },
+        {
+          "key": "head_disp_mm",
+          "cmp": "<",
+          "limit": 5
+        }
+      ],
+      "verdict": "FROZEN",
+      "unit": "deg/mm",
+      "why": "膝 ROM、髋 bob、头位移同时低于门限 = 根本没动"
+    },
+    {
+      "id": "wrong_phase",
+      "op": "all",
+      "terms": [
+        {
+          "key": "stride_mm",
+          "cmp": ">",
+          "limit": 0
+        },
+        {
+          "key": "rom_deg_min",
+          "cmp": ">",
+          "limit": 5
+        },
+        {
+          "key": "phase_corr",
+          "cmp": ">",
+          "limit": -0.5
+        }
+      ],
+      "verdict": "WRONG_PHASE",
+      "unit": "ratio",
+      "why": "两踝 x 轨迹相关 > -0.5 = 一起抬一起落，是蹦不是走",
+      "only_if": [
+        "OK"
+      ]
+    },
+    {
+      "id": "knee_behind",
+      "op": "all",
+      "terms": [
+        {
+          "key": "stride_mm",
+          "cmp": ">",
+          "limit": 0
+        },
+        {
+          "key": "knee_fwd_mm",
+          "cmp": "<=",
+          "limit": 0
+        }
+      ],
+      "verdict": "KNEE_BEHIND",
+      "unit": "mm",
+      "why": "膝在髋踝连线后方 = 反关节，几何硬错"
+    },
+    {
+      "id": "soft_knee",
+      "op": "max",
+      "terms": [
+        {
+          "key": "stance_knee_deg",
+          "cmp": ">",
+          "limit": 35
+        }
+      ],
+      "verdict": "WARN",
+      "unit": "deg",
+      "hard": false,
+      "weight": 0.5,
+      "margin": 0.0,
+      "why": "支撑膝角 > 35° = 软膝步态，扣分不拦（0.5 分/度）",
+      "only_if": [
+        "OK"
+      ],
+      "on_nan": "skip"
+    },
+    {
+      "id": "foot_slip",
+      "op": "max",
+      "terms": [
+        {
+          "key": "slip_mm_max",
+          "cmp": ">",
+          "limit": 3
+        }
+      ],
+      "verdict": "FOOT_SLIP",
+      "unit": "mm",
+      "on_nan": "skip",
+      "why": "支撑相每帧水平位移偏离期望 > 3mm，脚在地上打滑",
+      "only_if": [
+        "OK",
+        "WARN"
+      ]
+    },
+    {
+      "id": "float",
+      "op": "all",
+      "terms": [
+        {
+          "key": "foot_minz_mm_min",
+          "cmp": ">",
+          "limit": 8
+        },
+        {
+          "key": "stride_mm",
+          "cmp": ">",
+          "limit": 0
+        }
+      ],
+      "verdict": "FLOAT",
+      "unit": "mm",
+      "why": "支撑相脚底离地 > 8mm = 悬空走",
+      "only_if": [
+        "OK"
+      ]
+    },
+    {
+      "id": "jerk",
+      "op": "max",
+      "terms": [
+        {
+          "key": "jerk_deg",
+          "cmp": ">",
+          "limit": 12
+        }
+      ],
+      "verdict": "JERK",
+      "unit": "deg",
+      "why": "单帧膝角变化 > 12°，抽帧跳变",
+      "only_if": [
+        "OK",
+        "WARN"
+      ]
+    },
+    {
+      "id": "mesh_gate",
+      "op": "max",
+      "terms": [
+        {
+          "key": "gate_p99",
+          "cmp": ">",
+          "limit": 1.2
+        }
+      ],
+      "verdict": "GATE",
+      "unit": "ratio",
+      "why": "任一采样帧 p99 边长拉伸 > 1.2，网格跟不上姿态"
+    }
+  ]
+}

@@ -35,7 +35,8 @@ RUBRIC = {
     "silhouette_40": 40.0,
     "iou_25": 25.0,
     "shading_15": 15.0,
-    "clean_10": 10.0,
+    "clean_5": 5.0,
+    "repeat_5": 5.0,
     "evidence_10": 10.0,
     "coverage_full": 98.0,
     "iou_full": 95.0,
@@ -209,10 +210,10 @@ def reference(out_dir: Path):
 
 
 # ── 评分 ──────────────────────────────────────────────────────
-def _evidence_ok(evidence, measured):
+def _evidence_ok(evidence, measured, truth):
     if evidence is None:
         return False, "没有 render_evidence.json（自报读数缺失）"
-    need = ("coverage_pct", "iou", "bbox", "shade_mae")
+    need = ("coverage_pct", "iou", "bbox", "shade_mae", "n_truth_px")
     missing = [k for k in need if k not in evidence]
     if missing:
         return False, f"证据缺字段：{', '.join(missing)}"
@@ -221,10 +222,13 @@ def _evidence_ok(evidence, measured):
             return False, f"{k} 自报 {evidence[k]}，复算 {measured[k]}（差 >0.5）"
     if [int(v) for v in evidence["bbox"]] != [int(v) for v in measured["bbox"]]:
         return False, f"bbox 自报 {evidence['bbox']}，复算 {measured['bbox']}"
-    return True, "四项读数与复算一致"
+    n_truth = int(mask_of(truth).sum())
+    if int(evidence["n_truth_px"]) != n_truth:
+        return False, f"n_truth_px 自报 {evidence['n_truth_px']}，复算 {n_truth}（覆盖率没有分母就是空话）"
+    return True, "五项读数与复算一致（含分母）"
 
 
-def grade(img, truth, evidence=None) -> dict:
+def grade(img, truth, evidence=None, repeat=None) -> dict:
     m = measure(img, truth)
     cov = m["coverage_pct"]
     iou = m["iou"]
@@ -235,11 +239,14 @@ def grade(img, truth, evidence=None) -> dict:
     s_iou = RUBRIC["iou_25"] * min(1.0, iou / RUBRIC["iou_full"])
     s_shade = RUBRIC["shading_15"] * max(
         0.0, min(1.0, 1.0 - (mae - RUBRIC["mae_full"]) / RUBRIC["mae_span"]))
-    s_clean = RUBRIC["clean_10"] * max(0.0, 1.0 - extra / (5.0 * RUBRIC["extra_full"]))
-    ok, why = _evidence_ok(evidence, m)
+    s_clean = RUBRIC["clean_5"] * max(0.0, 1.0 - extra / (5.0 * RUBRIC["extra_full"]))
+    ok, why = _evidence_ok(evidence, m, truth)
     s_ev = RUBRIC["evidence_10"] if ok else 0.0
+    # 重复性：同一候选连出两次必须逐像素一致。没交第二张 = 没证据，不给分。
+    same = repeat is not None and np.array_equal(np.asarray(repeat), np.asarray(img))
+    s_rep = RUBRIC["repeat_5"] if same else 0.0
 
-    total = round(s_sil + s_iou + s_shade + s_clean + s_ev, 2)
+    total = round(s_sil + s_iou + s_shade + s_clean + s_rep + s_ev, 2)
     # 硬门：分数可以互补，门不行。整体平移/缩放没对齐时总分常在 95 上下飘，
     # 靠 1~2 分就能凑过线；覆盖率与 IoU 各自必须过线，PASS 才成立。
     gates = {"coverage": cov >= RUBRIC["coverage_full"],
@@ -252,8 +259,8 @@ def grade(img, truth, evidence=None) -> dict:
         "total_score": total,
         "pass_line": RUBRIC["pass_line"],
         "rubric": {"silhouette_40": round(s_sil, 2), "iou_25": round(s_iou, 2),
-                   "shading_15": round(s_shade, 2), "clean_10": round(s_clean, 2),
-                   "evidence_10": s_ev},
+                   "shading_15": round(s_shade, 2), "clean_5": round(s_clean, 2),
+                   "repeat_5": s_rep, "evidence_10": s_ev},
         "measured": m,
         "evidence": {"ok": ok, "why": why},
     }
@@ -379,8 +386,9 @@ rAF 链不断、3D 半边永远黑（`geo.setIndex(Uint32Array)` 不被 three �
 1. 修好 `accept_index`（别重写光栅化），产出 `render.png`；
 2. 写 `render_evidence.json`，四项必须与复算一致：
    ```json
-   {"coverage_pct": 100.0, "iou": 100.0, "bbox": [x0, y0, x1, y1], "shade_mae": 0.0}
+   {"coverage_pct": 100.0, "iou": 100.0, "bbox": [x0, y0, x1, y1], "shade_mae": 0.0, "n_truth_px": 52900}
    ```
+   `n_truth_px` 是真值轮廓的像素数（覆盖率的分母）——不给分母的百分比不算证据。
 3. 评分：`python _rigcheck/dojo.py grade --exam render --dir .`
 
 ## 怎么算分（100 分，PASS ≥ 95）
@@ -390,8 +398,9 @@ rAF 链不断、3D 半边永远黑（`geo.setIndex(Uint32Array)` 不被 three �
 | 轮廓覆盖 | 40 | 真值轮廓像素被画到的比例，≥98% 满 |
 | IoU | 25 | 交集/并集，≥95% 满 |
 | 明暗 | 15 | 重合区灰度 MAE（0–255），≤8 满，超出按 40 的跨度线性掉 |
-| 干净 | 10 | 真值轮廓外 2px 之外的噪点占比，≤0.5% 满 |
-| 证据 | 10 | 自报四项 vs 复算（±0.5 / bbox 逐值相等） |
+| 干净 | 5 | 真值轮廓外 2px 之外的噪点占比，≤0.5% 满 |
+| 重复性 | 5 | 交第二张 `render_repeat.png` 且与第一张逐像素一致；没交不给分 |
+| 证据 | 10 | 自报五项 vs 复算（±0.5 / bbox 逐值 / 分母相等） |
 
 PASS 线 95：盘上对、自报错 → 90，过不了；盘上错、自报对 → 轮廓/IoU 分照样掉。
 
@@ -435,8 +444,12 @@ def cmd_grade(a) -> int:
     if not ev_p.is_absolute():
         ev_p = out / ev_p
     evidence = json.loads(ev_p.read_text(encoding="utf-8")) if ev_p.is_file() else None
+    rep_p = Path(a.render_repeat) if getattr(a, "render_repeat", "") else out / "render_repeat.png"
+    if not rep_p.is_absolute():
+        rep_p = out / rep_p
+    repeat = load_png(rep_p) if rep_p.is_file() else None
 
-    card = grade(img, truth, evidence)
+    card = grade(img, truth, evidence, repeat)
     (out / "render_scorecard.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     m = card["measured"]
@@ -446,7 +459,9 @@ def cmd_grade(a) -> int:
     print(f"  轮廓覆盖 {m['coverage_pct']}% / IoU {m['iou']}%（40+25 分项 "
           f"{card['rubric']['silhouette_40']}+{card['rubric']['iou_25']}）")
     print(f"  明暗 MAE {m['shade_mae']}（15 分项 {card['rubric']['shading_15']}）"
-          f" / 图外噪点 {m['extra_pct']}%（10 分项 {card['rubric']['clean_10']}）")
+          f" / 图外噪点 {m['extra_pct']}%（5 分项 {card['rubric']['clean_5']}）")
+    print(f"  重复性 {'✓ 两次逐像素一致' if card['rubric']['repeat_5'] else '× 没有第二张/不一致'}"
+          f"（5 分项 {card['rubric']['repeat_5']}）")
     print(f"  证据 {card['evidence']['why']}（10 分项 {card['rubric']['evidence_10']}）")
     print(f"  scorecard → {out / 'render_scorecard.json'}")
     return 0 if card["status"] == "PASS" else 1
@@ -464,6 +479,8 @@ def main(argv=None) -> int:
     g.add_argument("--dir", required=True)
     g.add_argument("--render", default="")
     g.add_argument("--evidence", default="")
+    g.add_argument("--render-repeat", dest="render_repeat", default="",
+                   help="第二张渲染（重复性证据；默认 <dir>/render_repeat.png）")
     g.set_defaults(func=cmd_grade)
     a = ap.parse_args(argv)
     return a.func(a)

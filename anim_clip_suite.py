@@ -27,12 +27,15 @@ from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.ik import aim, set_orientation  # noqa: E402
+import anim_verdict  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_path = argv[0]
 render_dir = argv[argv.index("--render") + 1] if "--render" in argv else None
 clips_wanted = (argv[argv.index("--clips") + 1].split(",") if "--clips" in argv
                 else ["walk", "run", "idle"])
+crit_path = (argv[argv.index("--criteria") + 1] if "--criteria" in argv
+             else os.path.join(os.path.dirname(os.path.abspath(__file__)), "criteria", "anim_clip.json"))
 
 FPS = 30
 arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
@@ -802,31 +805,15 @@ for name in clips_wanted:
     jerk = float(np.abs(np.diff(knee["L"])).max())
     kfw = min(fr["knee_fwd"][s_] for fr in frames for s_ in "LR") if stride > 1e-6 else 0.0
 
-    verdict, why = "OK", []
-    if max(rom.values()) < 5.0 and bob < 0.005 and head_disp < 0.005:
-        verdict = "FROZEN"
-    if stride > 1e-6 and rom["L"] > 5 and rom["R"] > 5 and corr > -0.5:
-        verdict = "WRONG_PHASE" if verdict == "OK" else verdict
-        why.append(f"phase_corr={corr:+.2f}")
-    if stride > 1e-6 and kfw <= 0.0:
-        verdict = "KNEE_BEHIND"  # 几何硬错，最高优先
-        why.append(f"knee_fwd={kfw*1000:+.1f}mm(反关节)")
-    if max(stance_knee.values()) > 35.0:
-        why.append(f"stance_knee={max(stance_knee.values()):.0f}°(软膝步态)")
-        if verdict == "OK":
-            verdict = "WARN"
-    if any((not math.isnan(v)) and v > 3.0 for v in slip.values()):
-        verdict = "FOOT_SLIP" if verdict in ("OK", "WARN") else verdict
-        why.append("slip=" + ",".join(f"{s}:{v:.1f}mm" for s, v in slip.items()))
-    if all(np.nanmin(fz[s]) > 0.008 for s in "LR") and stride > 0:
-        verdict = "FLOAT" if verdict == "OK" else verdict
-        why.append("no_contact")
-    if jerk > 12.0 and verdict in ("OK", "WARN"):
-        verdict = "JERK"
-        why.append(f"jerk={jerk:.1f}deg")
-    if p99.max() > 1.2:
-        verdict = "GATE"
-        why.append(f"p99={p99.max():.2f}")
+    # 判据外置（criteria/anim_clip.json）：阈值不再写死在 if 链里，
+    # 换口径只改 JSON；判定结果仍保留旧判词字段，下游不用改。
+    ev = anim_verdict.decide(
+        rom=rom, bob=bob, head_disp=head_disp, stride=stride, phase_corr=corr,
+        knee_fwd=kfw, stance_knee=stance_knee, slip=slip,
+        foot_minz={s: float(np.nanmin(fz[s])) for s in "LR"},
+        jerk=jerk, p99=float(p99.max()), crit_path=crit_path)
+    verdict = ev["verdict"]
+    why = [f"{r['id']}={r['value']}" for r in ev["rows"] if r["violated"]]
 
     wf = max(frames, key=lambda x: x["p99"])["worst"]
     out["clips"][name] = dict(worst_edges=wf, crouch_mm=round(cfg["crouch"] * 1000, 1), frames=n, stride=stride, duty=duty, lift=lift,
@@ -837,7 +824,12 @@ for name in clips_wanted:
                               slip_mm={s: (None if math.isnan(v) else round(v, 1)) for s, v in slip.items()},
                               bob_mm=round(bob * 1000, 1), head_disp_mm=round(head_disp * 1000, 1), jerk_deg=round(jerk, 1),
                               gate_p99=round(float(p99.max()), 3), knee_fwd_min_mm=round(kfw * 1000, 1),
-                              verdict=verdict, why=why)
+                              verdict=verdict, why=why,
+                              verdict_class=ev["verdict_class"], score=ev["score"],
+                              blocking=ev["failure_classes"], criteria_hash=ev["criteria_hash"],
+                              readings={r["id"]: {"value": r["value"], "unit": r["unit"],
+                                                  "limit": r["limit"], "excess": r["excess"]}
+                                        for r in ev["rows"]})
     print(f"CLIP {name:5s} {verdict:12s} rom={rom['L']:.0f}/{rom['R']:.0f}° corr={corr:+.2f} "
           f"bob={bob*1000:.1f}mm jerk={jerk:.1f}° slipL={slip['L']} slipR={slip['R']} "
           f"fzMin={fz['L'].min()*1000:.0f}/{fz['R'].min()*1000:.0f}mm p99={p99.max():.2f} kfwd={kfw*1000:+.0f}mm ikfail={ik_fail} "

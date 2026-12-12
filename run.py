@@ -5127,6 +5127,16 @@ def cmd_skillxref(a) -> int:
     return 0 if r["ok"] else 1
 
 
+def cmd_criteria(a) -> int:
+    """判据外置层：`run.py criteria show|check|eval|delta …`。
+
+    2026-12-12 对照 hello-3dneko：判据写死在 if 链里 → 不能按件标定。
+    这里把阈值搬进 criteria/*.json，保留 unit / limit / excess / penalty 与指纹。
+    """
+    import criteria
+    return criteria.main(list(a.rest))
+
+
 def cmd_dojo(a) -> int:
     """资产修模练习场（对标 hello-3dneko 的 dojo）：`run.py dojo setup|grade --…`。
 
@@ -6585,6 +6595,11 @@ def _parse_deliver(sub, common):
 
 def _parse_docs(sub, common):
     """docs —— 22 个命令的声明（从 build_parser 按域切出，纯搬家）。"""
+    cr = sub.add_parser("criteria", help="判据外置层：show / check / eval / delta（阈值进 JSON）",
+                        parents=[common])
+    cr.add_argument("rest", nargs=argparse.REMAINDER, help="show PATH / check PATH / eval --criteria … --metrics …")
+    cr.set_defaults(func=cmd_criteria)
+
     dj = sub.add_parser("dojo", help="资产修模练习场：程序化缺陷件 + 100 分制评分（PASS≥95）",
                         parents=[common])
     dj.add_argument("rest", nargs=argparse.REMAINDER, help="setup --dir … / grade --dir … [--candidate …]")

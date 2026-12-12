@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""verdicts.py — 把 83 个自由判词收敛到 5 类，但不逼所有人改输出。
+
+为什么只做"归一化"不做"重写"：
+    全仓 `verdict` 键 599 处、83 个 label 各文件自定，直接改成枚举是一次大爆炸式重构。
+    先加一层只读映射：老输出一个字节不动，新报表按 5 类聚合。前缀驱动的规则让
+    `EYEDIAG_FAIL`、`SPLIT_FAIL_AGAIN` 这种新词自动归类，不必回头改表——否则
+    词表本身会变成新的门（正是 2026-12-12 对照里说的"自由判词不可聚合"的解药）。
+
+5 类 + 退出码：
+    PASS 0 / WARN 0（出数但带限） / FAIL 1 / ERROR 1（fail-closed） / SKIP 2
+"""
+from __future__ import annotations
+
+CLASSES = ("PASS", "WARN", "FAIL", "ERROR", "SKIP")
+EXIT = {"PASS": 0, "WARN": 0, "FAIL": 1, "ERROR": 1, "SKIP": 2}
+
+# 精确覆盖：语义与字面不一致的那些，别让前缀规则猜错
+EXPLICIT = {
+    # —— 通过（含"通过但带说明"的变体，语义上不拦）——
+    "PASS_WITH_LIMITS": "WARN", "PARTIAL": "WARN", "MONOLITH": "WARN",
+    "SPLIT_PASS": "PASS", "SPLIT_OK": "PASS", "EYEDIAG_OK": "PASS",
+    "PRIORITY_OK": "PASS", "IKFK_OK": "PASS", "RIG_OK": "PASS",
+    "RIG_CONSISTENT": "PASS", "LINK_OK": "PASS", "FIT": "PASS",
+    "CLEAN": "PASS", "COMPARABLE": "PASS",
+    # —— 可疑/待复核：出数但不判死 ——
+    "RIG_SUSPECT": "WARN", "RIG_MINOR": "WARN", "RIG_AMBIGUOUS": "WARN",
+    "SUSPECT": "WARN", "REVIEW": "WARN", "TEAR_RISK": "WARN",
+    "PRIORITY_NEEDS_SPLIT": "WARN", "BIND_RISK": "WARN",
+    # —— 明确失败（几何/绑定/权重/渲染/动检）——
+    "BAD": "FAIL", "BARE": "FAIL", "RIG_CONTAMINATED": "FAIL",
+    "REJECT_CHAIN": "FAIL", "PRIORITY_BLOCKED": "FAIL", "AXIS_MISMATCH": "FAIL",
+    "NO_BIND": "FAIL", "NOBONE": "FAIL", "RIG_MISSING": "FAIL",
+    "NO_GEOM": "FAIL", "NO_IMAGE": "FAIL", "LINK_DEAD": "FAIL",
+    "INVALID_FRAME": "FAIL", "NO_SUBJECT": "FAIL", "GROUP_MIXED_SOURCE": "FAIL",
+    "LIMB_STATIC": "FAIL", "BOTH_DEAD": "FAIL", "FK_MODE_DEAD": "FAIL",
+    "IK_MODE_DEAD": "FAIL", "ANIM_POLLUTED": "FAIL", "DEFORM_FAIL_KNOWN": "FAIL",
+    # —— 动作片判据（criteria/anim_clip.json 的 verdict）——
+    "FROZEN": "FAIL", "WRONG_PHASE": "FAIL", "KNEE_BEHIND": "FAIL",
+    "FOOT_SLIP": "FAIL", "FLOAT": "FAIL", "JERK": "FAIL", "GATE": "FAIL",
+    # —— 未判/不适用（不给 0 分，也不拦）——
+    "UNTESTED": "SKIP", "NO_JUDGE": "SKIP", "NO_DATA": "SKIP",
+    "UNDECIDED": "SKIP", "UNKNOWN": "SKIP", "RETIRE": "SKIP",
+    "TOO_BIG": "SKIP", "NO_ARM": "SKIP", "NO_UV": "SKIP",
+    "REPORT": "SKIP", "REPORT_NO_FRAME_CHECK": "SKIP",
+    # —— 工具拒绝执行（fail-closed）——
+    "GUARD_BLOCKED": "ERROR", "REFUSED": "ERROR",
+}
+
+# 顺序有意义：先长前缀，再短前缀
+PREFIX = (
+    ("SPLIT_FAIL", "FAIL"),
+    ("PASS", "PASS"),
+    ("OK", "PASS"),
+    ("WARN", "WARN"),
+    ("FAIL", "FAIL"),
+    ("BAD", "FAIL"),
+    ("ERROR", "ERROR"),
+    ("BLOCK", "ERROR"),
+    ("SKIP", "SKIP"),
+    ("NA", "SKIP"),
+)
+
+
+SUFFIX = (
+    ("_FAIL", "FAIL"), ("_PASS", "PASS"), ("_OK", "PASS"),
+    ("_WARN", "WARN"), ("_ERROR", "ERROR"), ("_SKIP", "SKIP"),
+)
+
+
+def normalize(label: str) -> str:
+    if not label:
+        return "UNKNOWN"
+    key = str(label).strip().upper()
+    if key in EXPLICIT:
+        return EXPLICIT[key]
+    for pre, cls in PREFIX:
+        if key.startswith(pre):
+            return cls
+    for suf, cls in SUFFIX:          # EYEDIAG_FAIL / SPLIT_WARN 这类后置词
+        if key.endswith(suf):
+            return cls
+    return "UNKNOWN"
+
+
+def exit_code(label: str) -> int:
+    cls = normalize(label)
+    return EXIT.get(cls, 1)          # 未知 = fail-closed，不给 0
+
+
+def aggregate(counts: dict) -> dict:
+    """{label: n} → {class: n}，缺的类补 0，便于报表对齐列。"""
+    out = {c: 0 for c in CLASSES}
+    for label, n in counts.items():
+        out[normalize(label)] += int(n)
+    return out

@@ -70,7 +70,8 @@ def _save(path: Path, arr):
 
 
 def _evidence(path: Path, **kw):
-    base = {"coverage_pct": 100.0, "iou": 100.0, "bbox": [0, 0, 0, 0], "shade_mae": 0.0}
+    base = {"coverage_pct": 100.0, "iou": 100.0, "bbox": [0, 0, 0, 0], "shade_mae": 0.0,
+            "n_truth_px": 0}
     base.update(kw)
     path.write_text(json.dumps(base), encoding="utf-8")
 
@@ -85,25 +86,45 @@ class Grading(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _grade(self, img, evidence):
-        return R.grade(img, self.truth, evidence)
+    def _grade(self, img, evidence, repeat="same"):
+        rep = img if isinstance(repeat, str) and repeat == "same" else repeat
+        return R.grade(img, self.truth, evidence, rep)
 
     def test_identical_render_scores_100(self):
-        stats = R.measure(self.truth, self.truth)
-        card = self._grade(self.truth, {**stats, "shade_mae": 0.0})
+        stats = self.measure_stats()
+        card = self._grade(self.truth, stats)
         self.assertEqual(card["total_score"], 100.0, card)
         self.assertEqual(card["status"], "PASS")
+
+    def test_no_repeat_costs_five(self):
+        card = self._grade(self.truth, self.measure_stats(), repeat=None)
+        self.assertEqual(card["rubric"]["repeat_5"], 0.0)
+        self.assertEqual(card["total_score"], 95.0, card)
+
+    def test_different_repeat_costs_five(self):
+        card = self._grade(self.truth, self.measure_stats(),
+                           repeat=np.roll(self.truth, 1, axis=1))
+        self.assertEqual(card["rubric"]["repeat_5"], 0.0)
+        self.assertEqual(card["total_score"], 95.0, card)
+
+    def measure_stats(self):
+        st = R.measure(self.truth, self.truth)
+        st["shade_mae"] = 0.0
+        st["n_truth_px"] = int(R.mask_of(self.truth).sum())
+        return st
 
     def test_black_render_cannot_pass_even_if_honest(self):
         black = np.zeros_like(self.truth)
         stats = R.measure(black, self.truth)
+        stats["n_truth_px"] = int(R.mask_of(self.truth).sum())
         card = self._grade(black, {**stats, "shade_mae": 0.0})
         self.assertLess(card["total_score"], 60.0, card)
         self.assertEqual(card["status"], "FAIL")
 
     def test_lying_evidence_caps_below_pass_line(self):
         card = self._grade(self.truth, {"coverage_pct": 100.0, "iou": 100.0,
-                                        "bbox": [0, 0, 0, 0], "shade_mae": 0.0})
+                                        "bbox": [0, 0, 0, 0], "shade_mae": 0.0,
+                                        "n_truth_px": 0})
         self.assertFalse(card["evidence"]["ok"])
         self.assertEqual(card["total_score"], 90.0, card)
         self.assertEqual(card["status"], "FAIL")
@@ -112,6 +133,7 @@ class Grading(unittest.TestCase):
         """整体平移 3px（相机/缩放没对齐）：总分可能还很高，但门必须拦。"""
         shifted = np.roll(self.truth, 3, axis=1)
         stats = R.measure(shifted, self.truth)
+        stats["n_truth_px"] = int(R.mask_of(self.truth).sum())
         card = self._grade(shifted, {**stats, "shade_mae": float(stats["shade_mae"])})
         self.assertFalse(card["gates"]["coverage"], card)
         self.assertFalse(card["gates"]["iou"], card)
@@ -120,6 +142,7 @@ class Grading(unittest.TestCase):
     def test_flat_white_is_not_a_pass(self):
         flat = np.where(R.mask_of(self.truth), 1.0, 0.0)
         stats = R.measure(flat, self.truth)
+        stats["n_truth_px"] = int(R.mask_of(self.truth).sum())
         card = self._grade(flat, {**stats, "shade_mae": float(stats["shade_mae"])})
         self.assertEqual(card["status"], "FAIL", card)
 
@@ -127,6 +150,7 @@ class Grading(unittest.TestCase):
         half = self.F[: len(self.F) // 2]
         img, _ = R.render_mesh(self.V, half)
         stats = R.measure(img, self.truth)
+        stats["n_truth_px"] = int(R.mask_of(self.truth).sum())
         card = self._grade(img, {**stats, "shade_mae": 0.0})
         self.assertEqual(card["status"], "FAIL", card)
         self.assertLess(card["measured"]["coverage_pct"], 80.0, card)
@@ -135,6 +159,7 @@ class Grading(unittest.TestCase):
         """轮廓对、明暗全白：形状分照拿，明暗分要掉——两项必须分开判。"""
         flat = np.where(R.mask_of(self.truth), 1.0, 0.0)
         stats = R.measure(flat, self.truth)
+        stats["n_truth_px"] = int(R.mask_of(self.truth).sum())
         card = self._grade(flat, {**stats, "shade_mae": float(stats["shade_mae"])})
         self.assertEqual(card["rubric"]["silhouette_40"], 40.0, card)
         self.assertGreater(card["measured"]["shade_mae"], 8.0)
@@ -184,8 +209,10 @@ class Cli(unittest.TestCase):
 
             truth = R.load_png(Path(tmp) / "truth_render.png")
             stats = R.measure(truth, truth)
+            stats["n_truth_px"] = int(R.mask_of(truth).sum())
             _evidence(Path(tmp) / "render_evidence.json", **stats)
             _save(Path(tmp) / "render.png", truth)
+            _save(Path(tmp) / "render_repeat.png", truth)
             r = self._run("grade", "--exam", "render", "--dir", tmp)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             card = json.loads((Path(tmp) / "render_scorecard.json").read_text(encoding="utf-8"))
