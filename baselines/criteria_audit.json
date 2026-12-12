@@ -49,14 +49,14 @@
   "geodesic_bind.py": [
    408
   ],
-  "glb_morph_peek.py": [
-   160
+  "glb/glb_morph_peek.py": [
+   163
   ],
-  "glb_uv_peek.py": [
-   214
+  "glb/glb_uv_peek.py": [
+   215
   ],
   "intake_watch.py": [
-   99
+   100
   ],
   "mesh_guard.py": [
    75
