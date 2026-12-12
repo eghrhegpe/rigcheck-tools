@@ -118,11 +118,18 @@ def profile(body, skin, tag):
     # 连带 face_max 取到手臂宽度、顶部守卫误拒。
     # 基准用"头部到目前为止的稳健脸宽"，而不是滑动窗口最大值：
     # 窗口在"头与身体之间有空隙"的图上会取到 0，永远不触发（实测 shoulder 晚 52px）。
+    # 基准 = "到目前为止的稳健脸宽"，但**下限用全脸肤色宽的中位兜底**。
+    # 尖下巴的头顶本身就陡（wb 3→34 只用 11 行），短窗口里 _face_peak 只能取到顶部窄行
+    # （ref=13 → 阈值 19.5 → shoulder=36，真值 128；连带 face_max 只扫 10 行得 24 → P1_SKIN）。
+    # 只加下限、不改结构：发饰用例里 _face_peak 返回 280 > 兜底，行为与原来逐字节一致。
+    nz_face = ws[ws > 0]
+    face_med = float(np.median(nz_face)) if len(nz_face) else 0.0
     shoulder = y_bot
     ref = 0
     for y in range(y_top + 4, y_bot):
         if y % 8 == 0 or ref <= 0:                 # 无需每行重算中位，每 8 行刷新一次
             ref = _face_peak(wb, y_top, max(y, y_top + 1))[1]
+        ref = max(ref, face_med)
         if ref >= ROW_MIN_PX and wb[y] > SHOULDER_RATIO * ref:
             shoulder = y
             break
