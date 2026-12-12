@@ -15,8 +15,9 @@ import bpy, sys
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path，显式补
 import numpy as np
+from core.topo import components_map  # noqa: E402  （并查集唯一实现）
 import hair_arc                    # 同上：唯一实现在 hair_arc
-from collections import defaultdict, deque
+from collections import deque
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 dst = argv[0]
@@ -37,19 +38,7 @@ H = float(V[:, up].max() - V[:, up].min())
 lo = float(V[:, up].min())
 
 # ① 连通块
-parent = list(range(n))
-def find(x):
-    while parent[x] != x:
-        parent[x] = parent[parent[x]]
-        x = parent[x]
-    return x
-for e in me.edges:
-    ra, rb = find(e.vertices[0]), find(e.vertices[1])
-    if ra != rb:
-        parent[ra] = rb
-comp = defaultdict(list)
-for i in range(n):
-    comp[find(i)].append(i)
+comp = components_map(n, [(e.vertices[0], e.vertices[1]) for e in me.edges])   # 唯一实现：core/topo.py（并查集）
 
 wsum = np.array([sum(g.weight for g in v.groups) for v in me.vertices])
 blocks = []
@@ -264,17 +253,7 @@ for j, i in order:
 print("HB2 seam_fill", len(order), "still_empty", sum(1 for w in wc if not w))
 
 # ⑤ 整岛无权重且质心在头区 → Head
-par = list(range(n))
-def find2(x):
-    while par[x] != x:
-        par[x] = par[par[x]]; x = par[x]
-    return x
-for e in me.edges:
-    a, b = e.vertices; ra, rb = find2(a), find2(b)
-    if ra != rb: par[ra] = rb
-comp2 = defaultdict(list)
-for i in range(n):
-    comp2[find2(i)].append(i)
+comp2 = components_map(n, [(e.vertices[0], e.vertices[1]) for e in me.edges])   # 唯一实现：core/topo.py（并查集）
 orphan = 0
 for root, idxs in comp2.items():
     if any(wc[i] for i in idxs):

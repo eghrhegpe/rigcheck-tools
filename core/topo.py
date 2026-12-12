@@ -221,3 +221,20 @@ def lazy_union_find():
         return len({find(k) for k in parent})
 
     return find, union, count
+
+
+def components_map(n, edges):
+    """连通分量 → {分量代表: [顶点编号]}。`components` 的字典视图。
+
+    代表元是 `components` 重编号后的整数，**不保证等于分量内最小顶点编号**——
+    调用方只按「哪些顶点在一块」使用，不解读代表元含义。返回普通 dict（不是
+    defaultdict），缺键应当 KeyError 而不是悄悄建空表。
+
+    收编动机：hair_bind / hair_bind2 / hair_lock 三个脚本里手写了 5 份
+    union-find（parent/find + 两次循环填 comp），与 `components` 逐位等价。
+    """
+    labels, _ = components(n, edges)
+    out = {}
+    for i, lab in enumerate(labels):
+        out.setdefault(int(lab), []).append(i)
+    return out

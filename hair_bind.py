@@ -13,8 +13,8 @@ import bpy, sys, math
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path，显式补
 import numpy as np
+from core.topo import components_map  # noqa: E402  （并查集唯一实现）
 import hair_arc                    # 脊线取点/弧长：唯一实现在 hair_arc（原四份副本合成一份）
-from collections import defaultdict
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 dst = argv[0]
@@ -31,19 +31,7 @@ H = float(V[:, up].max() - V[:, up].min())
 lo = float(V[:, up].min())
 
 # ① 连通块
-parent = list(range(n))
-def find(x):
-    while parent[x] != x:
-        parent[x] = parent[parent[x]]
-        x = parent[x]
-    return x
-for e in me.edges:
-    ra, rb = find(e.vertices[0]), find(e.vertices[1])
-    if ra != rb:
-        parent[ra] = rb
-comp = defaultdict(list)
-for i in range(n):
-    comp[find(i)].append(i)
+comp = components_map(n, [(e.vertices[0], e.vertices[1]) for e in me.edges])   # 唯一实现：core/topo.py（并查集）
 
 # 预计算：每个顶点现有权重之和。只有"整块都没权重"的连通块才可能是头发
 wsum = np.array([sum(g.weight for g in v.groups) for v in me.vertices])
@@ -225,17 +213,7 @@ print("HB seam_fill", len(order), "still_empty", sum(1 for w in wc if not w))
 
 # 仍有整岛无权重的小碎块（Tripo 拆出的游离发片），它们不跟头走就会在转头时悬空。
 # 判定：整岛无权重 且 岛质心 z>=0.68H → 视为头/发碎块，整岛 Head 1.0。
-par = list(range(len(me.vertices)))
-def _find_par(x):   # 第二套并查集（索引空间是 par，不是上面那份 parent）
-    while par[x] != x:
-        par[x] = par[par[x]]; x = par[x]
-    return x
-for e in me.edges:
-    a, b = e.vertices; ra, rb = _find_par(a), _find_par(b)
-    if ra != rb: par[ra] = rb
-comp = {}
-for i in range(len(me.vertices)):
-    comp.setdefault(_find_par(i), []).append(i)
+comp = components_map(len(me.vertices), [(e.vertices[0], e.vertices[1]) for e in me.edges])   # 唯一实现：core/topo.py（并查集）
 idx_head = {g.name: g.index for g in mesh.vertex_groups}[head_name]
 orphan_fixed = 0
 for root, idxs in comp.items():

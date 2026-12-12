@@ -9,15 +9,10 @@ bpy.ops.wm.open_mainfile(filepath=argv[0])
 arm = next(o for o in bpy.data.objects if o.type=="ARMATURE" and any(b.name.startswith("DEF-") for b in o.data.bones))
 mesh = max((o for o in bpy.data.objects if o.type=="MESH" and any(m.type=="ARMATURE" and m.object==arm for m in o.modifiers)), key=lambda o: len(o.data.vertices))
 N=len(mesh.data.vertices)
-par=list(range(N))
-def find(a):
-    while par[a]!=a:
-        par[a]=par[par[a]]; a=par[a]
-    return a
-for e in mesh.data.edges:
-    ra,rb=find(e.vertices[0]),find(e.vertices[1])
-    if ra!=rb: par[ra]=rb
-lab=np.array([find(i) for i in range(N)])
+import os as _o
+sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+from core.topo import components  # 唯一实现：core/topo.py（并查集）
+lab, _isl_sizes = components(N, [(e.vertices[0], e.vertices[1]) for e in mesh.data.edges])
 co=np.empty(N*3); mesh.data.vertices.foreach_get("co",co); co=co.reshape(-1,3)
 mw=np.array(mesh.matrix_world); wpos=co@mw[:3,:3].T+mw[:3,3]
 dom=[]

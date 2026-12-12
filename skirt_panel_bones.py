@@ -121,6 +121,7 @@ keep = {v.index: [(gname[g.group], g.weight) for g in v.groups if g.weight > 1e-
 # --- 单位契约：允许用身高比例给阈值，并在身高跑偏时显式失败（而不是静默算错）---
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units_contract import Landmarks, check_height  # noqa: E402
+from core.topo import components_map  # noqa: E402  （并查集唯一实现；必须在 path 补好之后）
 
 _L = Landmarks.from_scene()
 _ok, _code, _msg = check_height(_L.height, expect=float(arg("expect", 0.0)) or None)
@@ -138,23 +139,8 @@ print("阈值 zcut=%.3f zlo=%.3f rmin=%.3f (身高 %.3f)" % (zcut, zlo, rmin, _L
 ALPHA = float(arg("alpha", 1.0))
 # 只认"大块"连通体（裙壳本体）。part_4 里还混着蝴蝶结、卡片这类小片，
 # 一绑上扇区骨就整片飞出去，图上表现为腰侧浮着一块板。
-par = list(range(len(srcT.data.vertices)))
-
-
-def find(a):
-    while par[a] != a:
-        par[a] = par[par[a]]
-        a = par[a]
-    return a
-
-
-for e in srcT.data.edges:
-    a, b = find(e.vertices[0]), find(e.vertices[1])
-    if a != b:
-        par[a] = b
-comp = {}
-for vi in range(len(par)):
-    comp.setdefault(find(vi), []).append(vi)
+comp = components_map(len(srcT.data.vertices),
+                      [(e.vertices[0], e.vertices[1]) for e in srcT.data.edges])   # 唯一实现：core/topo.py（并查集）
 sizes = sorted(((len(v), k) for k, v in comp.items()), reverse=True)
 shell = set()
 print("part_4 连通体 top8:", [(n, round(float(np.median([srcT.data.vertices[i].co.z for i in comp[k]])), 3)) for n, k in sizes[:8]])

@@ -19,8 +19,8 @@ import bpy, os, sys, math
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path，显式补
 import numpy as np
+from core.topo import components_map  # noqa: E402  （并查集唯一实现）
 import hair_arc                    # 同上：唯一实现在 hair_arc
-from collections import defaultdict
 a=sys.argv[sys.argv.index("--")+1:]
 src,dst=a[0],a[1]
 bpy.ops.wm.open_mainfile(filepath=src)
@@ -44,16 +44,7 @@ for v in me.vertices:
         hair.vertex_groups[gg.group].remove([v.index])
 
 # ① 连通块
-parent=list(range(n))
-def find(x):
-    while parent[x]!=x:
-        parent[x]=parent[parent[x]]; x=parent[x]
-    return x
-for e in me.edges:
-    ra,rb=find(e.vertices[0]),find(e.vertices[1])
-    if ra!=rb: parent[ra]=rb
-comp=defaultdict(list)
-for i in range(n): comp[find(i)].append(i)
+comp = components_map(n, [(e.vertices[0], e.vertices[1]) for e in me.edges])   # 唯一实现：core/topo.py（并查集）
 
 # ② 分束：长度足够(>=6cm)的块按 y 中位数分前/后，短的（刘海/鬓角）留 Head
 locks={"F":[], "B":[]}
