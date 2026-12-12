@@ -44,9 +44,19 @@ def table(root: Path = HERE) -> dict:
     return moved
 
 
+AUTO_BLOCK = re.compile(r"<!--\s*auto:([\w.-]+).*?<!--\s*/auto:\1\s*-->", re.S)
+
+
+def prose(text: str) -> str:
+    """去掉生成块（auto:xxx）：块里的文件名是**标签列**，不是路径；它过期由
+    `run.py table --check` 管，不该由指针闸重复报（会形成"修完又被重生成覆盖"的死循环）。"""
+    return AUTO_BLOCK.sub("", text)
+
+
 def stale(text: str, moved: dict) -> list:
     """→ 该文本里还指向旧位置的模块名（去重，按出现顺序）。"""
     out = []
+    text = prose(text)
     for stem in moved:
         hit = (f"_rigcheck/{stem}" in text
                or re.search(rf"(?<![\w/]){re.escape(stem)}(?![\w])", text))
@@ -56,11 +66,20 @@ def stale(text: str, moved: dict) -> list:
 
 
 def rewrite(text: str, moved: dict) -> str:
-    for stem, real in moved.items():
-        # 先带前缀的（`_rigcheck/foo.py`），再裸名（表格列 / 散文）
-        text = text.replace(f"_rigcheck/{stem}", f"_rigcheck/{real}")
-        text = re.sub(rf"(?<![\w/]){re.escape(stem)}(?![\w])", real, text)
-    return text
+    """只改生成块**之外**的文本：块内是标签列，改了下次重生成又回去（白改）。"""
+    def fix(seg: str) -> str:
+        for stem, real in moved.items():
+            seg = seg.replace(f"_rigcheck/{stem}", f"_rigcheck/{real}")
+            seg = re.sub(rf"(?<![\w/]){re.escape(stem)}(?![\w])", real, seg)
+        return seg
+
+    out, last = [], 0
+    for m in AUTO_BLOCK.finditer(text):
+        out.append(fix(text[last:m.start()]))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(fix(text[last:]))
+    return "".join(out)
 
 
 def run(docs: Path, moved: dict, write: bool) -> tuple:

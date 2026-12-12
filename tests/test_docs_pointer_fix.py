@@ -40,6 +40,19 @@ class RewriteTest(unittest.TestCase):
         self.assertEqual(D.stale("stay.py", self.moved), [])
 
 
+class AutoBlockTest(unittest.TestCase):
+    """生成块里的文件名是标签列，不是路径：既不报也不改（过期由 table --check 管）。"""
+
+    def test_generated_block_is_ignored(self):
+        s = "<!-- auto:tool-index -->\n| `glb_probe.py` | cli |\n<!-- /auto:tool-index -->\n"
+        self.assertEqual(D.stale(s, {"glb_probe.py": "glb/glb_probe.py"}), [])
+        self.assertEqual(D.rewrite(s, {"glb_probe.py": "glb/glb_probe.py"}), s)
+
+    def test_prose_still_checked(self):
+        s = "见 `_rigcheck/glb_probe.py`\n<!-- auto:x -->\n<a>\n<!-- /auto:x -->\n"
+        self.assertEqual(D.stale(s, {"glb_probe.py": "glb/glb_probe.py"}), ["glb_probe.py"])
+
+
 class RunTest(unittest.TestCase):
     def test_check_does_not_write(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -79,6 +79,19 @@ def _script_rel(stem: str) -> str:
     return f"{stem}.py"
 
 
+def _normalize_files(T) -> None:
+    """`file` 一律归一成「盘上真实相对路径」（2026-12-12 分层收口）。
+
+    族目录化后字面量区/追加区里还留着裸名（`bone_trim.py`），`toollint/tools-registry`
+    判「台账里的脚本不在盘上」。逐条改是每次迁族都要重来一遍的苦工，所以放在唯一出口：
+    `apply()` 里归一一次，重放（fresh={} → apply）与线上 TOOLS 完全一致。
+    """
+    for _m in T.values():
+        f = _m.get("file")
+        if f and "/" not in f:
+            _m["file"] = _script_rel(f[:-3] if f.endswith(".py") else f)
+
+
 def apply(T):
     for _stem, _purpose in _BUCKET_CLI_12_05.items():
         T.setdefault(_stem, {"file": _script_rel(_stem), "runner": "py",
@@ -1019,3 +1032,9 @@ def apply(T):
         "purpose": "诊断 NLA 驱动结构（afraid/angry 全零根因排查）"}
     T["paint_by_bone"] = {"file": "paint_by_bone.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按主导骨给整个网格上色，正交渲染四视图"}
+
+
+    _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
+
+
+apply_normalize = True   # 标记：apply 内部已包含 file 归一（测试里可断言）
