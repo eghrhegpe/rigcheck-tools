@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 import criteria as C  # noqa: E402
-import skirt_eval as SE  # noqa: E402
+from skirt import skirt_eval as SE    # noqa: E402
 
 CRIT = HERE / "criteria" / "skirt_verdict.json"
 

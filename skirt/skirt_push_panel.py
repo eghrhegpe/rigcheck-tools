@@ -3,6 +3,9 @@
 w = smoothstep(y 阈值) * smoothstep(z 下摆) * 侧向锥，位移沿 XY 径向。
 用法：blender -b -P _rigcheck/skirt_push_panel.py -- <glb> <zcap> <out.glb> [PUSH=10] [TAG=x] [Y0=0.02] [Z1=0.56]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, math, os, bmesh
 from collections import Counter
 from mathutils import Vector
@@ -11,7 +14,6 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap, outg = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     from core.cli import opt
     return opt(argv, k, d, eq=True)
 PUSH = arg("PUSH", 10.0) / 1000.0

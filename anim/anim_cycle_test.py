@@ -36,8 +36,8 @@ from rigcheck_util import write_json  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rigcheck_util as ru  # noqa: E402
-import skirt_metrics as SM  # noqa: E402
-import skirt_overlap as SO  # noqa: E402
+from skirt import skirt_metrics as SM    # noqa: E402
+from skirt import skirt_overlap as SO    # noqa: E402
 import addon_utils  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

@@ -23,11 +23,13 @@
   · 加了大腿碰撞体也只把点数减半、深度不降、裙位移涨到 100mm+（u2-spring-shells.md 实测表）；
     腿穿裙归绑定层，弹簧层不负责贴合。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, math, json
 import numpy as np
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
 from units_contract import waist_z  # noqa: E402
 
@@ -37,7 +39,6 @@ src, outd = argv[0], argv[1]
 
 def arg(name, default):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     from core.cli import opt
     return opt(argv, name, default, eq=True)
 
@@ -147,7 +148,6 @@ def snap(f):
 # 第 0 步：尺子体检（PREFLIGHT=1 才开；默认关，避免老资产直接跑不动）
 if os.environ.get("PREFLIGHT", "0") == "1":
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import pen_preflight as _pf
         _names = [nm for _, nm in PARTS]
         if not _pf.check(_names):

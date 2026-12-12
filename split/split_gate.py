@@ -41,6 +41,9 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio, repo_rel, sha256_of  # noqa: E402
 
 SPLIT_GATE_REV = 3   # rev3：G4 由「名字命中」换成「有效眼件 / 画眼 WARN」（docs/1099）

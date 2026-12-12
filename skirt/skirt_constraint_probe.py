@@ -22,6 +22,11 @@
 用法：
     $RIGCHECK_BLENDER -b -P skirt_constraint_probe.py -- <rigged.glb> [--out DIR]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from core.io import load_rig_dom
+from core.eval import evald
 import bpy
 import sys
 import json
@@ -43,12 +48,7 @@ def load(path):
 
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
-from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.skirt import self_overlap   # 唯一实现：自交对数
 
 

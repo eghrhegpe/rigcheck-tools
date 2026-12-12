@@ -12,6 +12,9 @@
 3. 本调用里 smooth_bone_chains / top_blend_height 没有进产物（两次导出 md5 完全相同），
    要改权重只能走 UI，或生成后自己重刷权重。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy,sys,math,os
 HMIN = float(os.environ.get("SKIRT_HMIN", "0.10"))
 sys.path.insert(0,"/tmp")

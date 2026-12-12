@@ -306,7 +306,7 @@ def cmd_grade(a) -> int:
         print(f"× 找不到候选件 {cand_p}", file=sys.stderr)
         return 2
 
-    import shell_key  # 本仓已有点云/网格读取口径，别再造一个（OBJ 解析一致）
+    from shell import shell_key    # 本仓已有点云/网格读取口径，别再造一个（OBJ 解析一致）
     V, F = shell_key.load_obj(str(cand_p))
     if len(F) == 0:
         print(f"× 候选件里没有面：{cand_p}", file=sys.stderr)

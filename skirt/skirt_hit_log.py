@@ -5,6 +5,11 @@
 
 用法：blender -b -P _rigcheck/skirt_hit_log.py -- <glb> <zcap> <outdir> [TAG=x] [DEG=60] [COLOR=1]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+import rigcheck_util as ru
+from core.geom import seg_dist as dseg
 import bpy, sys, math, os, bmesh
 from collections import Counter, defaultdict
 from mathutils import Matrix, Vector
@@ -91,10 +96,6 @@ for b in arm.data.bones:
     if b.name in CN:
         AX.append((b.name, mw @ b.head_local, mw @ b.tail_local))
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-import rigcheck_util as ru  # noqa: E402
-from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 if RL and RL > 0.01:
     bodyV = {i for i in range(n) if i not in skirtV and min(dseg(co[i], h, t) for _, h, t in AX) < RL}
 else:

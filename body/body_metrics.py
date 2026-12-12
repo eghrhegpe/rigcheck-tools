@@ -19,6 +19,9 @@ z=0.580 → 477mm，z=0.599 → 704mm，z=0.620 → 545mm（真实躯干不可�
     blender -b -P body_metrics.py -- <glb> [--json OUT] [--apply waist=450,hip=800] \
         [--leg 0.50] [--out NEW.glb] [--selftest]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import os
 import sys
@@ -26,7 +29,6 @@ import json
 import math
 
 # Blender 的 -P 不把脚本目录放进 sys.path（§28.4）：从 `/` 起跑时 `from core...` 必炸。
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from mathutils import Vector
 from core.proportions import (hull2d as _hull2d, hull_perim as _hull_perim,

@@ -4,6 +4,9 @@ GT 取权重并集，再量 B 判据的吃腿率/覆盖率/腿吃裙率。
 
 用法: blender -b -P _rigcheck/skirt_gt_merged.py -- <a.blend> [b.blend ...]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, math, re
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from parts.reframe import fit

@@ -1,8 +1,8 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-import os
-import sys
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import os
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_mode_probe：在 .blend 上按「口径A 控制层」量 IK，并先把 IK/FK 开关钉到 IK 侧。
 

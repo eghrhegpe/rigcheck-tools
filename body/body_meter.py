@@ -14,6 +14,9 @@
   blend 默认取全部 mesh 对象，可 @ 过滤；obj 恒为单件并集。
 产出：stdout 打 METER 横幅摘要，--json 落完整读数，--md 落对照表。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import json
 import os

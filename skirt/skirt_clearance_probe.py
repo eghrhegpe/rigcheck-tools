@@ -18,10 +18,12 @@ skirt_clearance_probe.py — 在「大腿骨局部系」里量裙面陷进腿肉
 import os
 import sys
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, math
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util as ru  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 import skirt_metrics as SM  # 共用 to_local / cyl / pen_of（原先本文件各留一份拷贝）

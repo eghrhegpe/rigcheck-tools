@@ -9,8 +9,10 @@
 用法：blender -b -P _rigcheck/skirt_batch_recheck.py -- <glb> <zcap> [TAG=name] [DEG=60] [RL=0.09] [HM=0.10]
 """
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import rigcheck_util as ru  # noqa: E402
 
 import os, sys

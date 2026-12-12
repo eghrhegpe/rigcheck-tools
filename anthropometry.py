@@ -26,7 +26,7 @@ import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import body_metrics as BM
+from body import body_metrics as BM
 
 BAND = dict(head_h=(0.125, 0.135), shoulder=(0.220, 0.245), crotch=(0.450, 0.480),
             knee=(0.275, 0.295), ankle=(0.035, 0.045))

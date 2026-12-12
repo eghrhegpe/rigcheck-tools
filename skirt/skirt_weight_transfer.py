@@ -13,6 +13,9 @@
 import os
 import sys
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -21,7 +24,6 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, out = argv[0], argv[1]
 
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
@@ -29,7 +31,6 @@ def arg(name, default):
 
 ZCUT, INFL = arg("zcut", 0.55), int(arg("infl", 4))
 # --- 单位契约：允许用身高比例给阈值，并在身高跑偏时显式失败（而不是静默算错）---
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units_contract import Landmarks, check_height  # noqa: E402
 
 _L = Landmarks.from_scene()

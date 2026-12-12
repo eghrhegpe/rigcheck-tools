@@ -27,7 +27,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
 import riglib  # noqa: E402
-import bind_audit as b  # noqa: E402
+from bind import bind_audit as b    # noqa: E402
 import side_sanitize as ss  # noqa: E402
 
 DEG = 30

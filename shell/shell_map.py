@@ -10,13 +10,13 @@
 - --highlight：只把指定壳染红、其余置灰，用于"某壳覆盖哪些部位"取证
 - --report：输出 JSON（壳数、各壳顶点数、bbox、臂侧/躯干侧顶点计数）
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
+from mathutils import Vector
 import argparse, collections, json, os, sys, colorsys, random
 import bpy
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mathutils import Vector
 
 def _args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

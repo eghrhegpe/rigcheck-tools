@@ -1,4 +1,7 @@
 """裙骨级联撕裂诊断器：读探针读数 → 判定 failure_class → 给推荐路线与禁走路线。
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 用途：把 ADR 里的实验记录变成「读一眼读数就知道下一步」的机器可读分支。
 不跑 Blender，纯读 JSON。

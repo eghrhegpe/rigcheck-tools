@@ -35,7 +35,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
 import riglib  # noqa: E402
-import bind_audit as b  # noqa: E402
+from bind import bind_audit as b    # noqa: E402
 import side_sanitize as ss  # noqa: E402
 
 ASSET = "_rigcheck/reports/weight_bind_2026-12-09/matsuri_angles.glb"  # name-ok: 批27 登记的异常就出在这件

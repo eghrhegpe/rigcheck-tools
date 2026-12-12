@@ -28,12 +28,13 @@ import math
 import os
 import sys
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
+from mathutils import Vector
 import bpy
 import numpy as np
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
-from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:

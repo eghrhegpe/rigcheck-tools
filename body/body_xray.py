@@ -2,6 +2,9 @@
   blender -b --factory-startup -P body_xray.py -- <blend> <outdir>
 默认机位：髋正视/髋50°/大腿侧视/全身20°。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, numpy as np, math, sys, json, os
 from mathutils import Vector, Matrix
 a=sys.argv[sys.argv.index("--")+1:]

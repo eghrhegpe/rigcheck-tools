@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import shell_slice as s  # noqa: E402
+from shell import shell_slice as s    # noqa: E402
 
 OBJ = """\
 mtllib x.mtl

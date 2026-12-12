@@ -3,7 +3,7 @@
 import os, sys, tempfile, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-import shell_key
+from shell import shell_key
 
 BASE = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.work/trials/t3_features/b1_v2_features.obj')
 

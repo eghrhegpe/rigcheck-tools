@@ -15,6 +15,9 @@
   a3  head 链：4,455 顶点，mean 0.0 mm → OK
   生成链路：7,453 顶点，mean 0.067 mm、bad 0% → OK
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json, os, sys
 
 try:
@@ -23,7 +26,6 @@ except ModuleNotFoundError:      # 纯逻辑可单测
     bpy = None
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reportlib, assetrules
 try:
     import riglib                    # 探针侧唯一几何内核（2026-08 起 17 个脚本共用）

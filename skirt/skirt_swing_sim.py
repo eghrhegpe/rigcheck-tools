@@ -18,13 +18,13 @@ import math
 import os
 import sys
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
-
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTD = argv[0], argv[1] if len(argv) > 1 else "skirt_sim"
 

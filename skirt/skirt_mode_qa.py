@@ -6,8 +6,10 @@
 用法：blender -b -P _rigcheck/skirt_mode_qa.py -- <glb> <zcap> <outdir> [MODES=orig,blend,pelvis] [TAG=x]
 """
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import rigcheck_util as ru  # noqa: E402
 import bpy, sys, math, os, bmesh
 from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）

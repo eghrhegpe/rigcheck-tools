@@ -20,6 +20,9 @@
   shoulder_line |y|>0.084（袖壳起点）到躯干的整体肩线宽
   joint_*_hw   骨关节跨距 / 头宽，判断「关节是否落在身体上」
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import sys
 import json

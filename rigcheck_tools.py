@@ -240,7 +240,7 @@ TOOLS = {
                                   "给 hips/spine/chest 的过渡留出顶点；权重/骨架/UV/材质零改动",
     },
     "skirt_densify": {
-        "file": "skirt_densify.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
+        "file": "skirt/skirt_densify.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
         "entry": "raw", "purpose": "裙骨换手处两段定向细分：P1 裙腰 hips↔SKIRT-* 换手、P2 裙内跨层 L1 判据；"
                                   "权重/骨架/UV 零改动。替代已证伪的 4cm 权重过渡带",
     },
@@ -337,7 +337,7 @@ TOOLS = {
         "purpose": "修权重前的可视化预览：红=将被收走的越区顶点，绿=收回最近躯干/颈骨后（只读不写盘，docs/1106）",
     },
     "shell_method_assign": {
-        "file": "shell_method_assign.py", "runner": "py", "digest": ("MERGE", "REPACK_UV"),
+        "file": "shell/shell_method_assign.py", "runner": "py", "digest": ("MERGE", "REPACK_UV"),
         "entry": None,
         "purpose": "壳级配法判定树 v2：MERGE/REPACK_UV/FLAT/GROUP，阈值可调，不按绝对开边判修（docs/1120）",
     },
@@ -416,7 +416,7 @@ TOOLS = {
         "purpose": "残余穿透全落在紧贴腰口那一圈，而碰撞体只推骨、推不动绑在骨盆上的布",
     },
     "skirt_chain5": {
-        "file": "skirt_chain5.py", "runner": "blender_file", "digest": None, "entry": None,
+        "file": "skirt/skirt_chain5.py", "runner": "blender_file", "digest": None, "entry": None,
         "doc": "218",
         "what": "把裙链 3 节改 N 节：重建骨骼 + 按弧长重叠分配权重 + 保留 spring 对象（collider uuid 不重建）",
         "purpose": "重建 spring 会丢 uuid 引用，只清 joints 再按新骨重填即可保留 center 与原引用",
@@ -479,17 +479,17 @@ TOOLS = {
         "purpose": "撕裂预判：探针骨逐边拉伸 + 权重跳变 + 近重合缝，动画前给 TEAR_RISK/CLEAN",
     },
     "skirt_waist_profile": {
-        "file": "skirt_waist_profile.py", "runner": "blender",
+        "file": "skirt/skirt_waist_profile.py", "runner": "blender",
         "digest": ("腰", "分界", "WAIST_PROFILE", "WAIST_CREASE", "WAIST_FLIP", "WAIST_ROW"),
         "purpose": "上装/裙分界的结构信号剖面（半径拐点 / 折痕峰 / UV 缝占比 / 主导骨换手），判「裙从哪开始」有没有网格依据；--draw 用系统 python3 出图（ADR 二十.193）",
     },
     "skirt_shape_probe": {
-        "file": "skirt_shape_probe.py", "runner": "blender",
+        "file": "skirt/skirt_shape_probe.py", "runner": "blender",
         "digest": ("裙", "改模型", "SHAPE_SAVED"),
         "purpose": "试「改模型要多少」：FLARE/LEN/FLARE_MM+MODE(taper|uniform|top) 直接改裙面几何，改完必须重跑 skirt_rig（ADR 二十.197）",
     },
     "skirt_follow_measure": {
-        "file": "skirt_follow_measure.py", "runner": "blender",
+        "file": "skirt/skirt_follow_measure.py", "runner": "blender",
         "digest": ("裙", "follow", "FOLLOW_READ", "POKE_DBG"),
         "purpose": "一个 blend 一个角度量三件事：位移 / 边长伸长 / 髋部穿模方位格数（半径对比，不做内外判定）；用来扫 follow（ADR 二十.194）",
     },
@@ -508,19 +508,19 @@ TOOLS = {
                    "与弹簧模拟状态解耦（测量中回跳旧帧会拿到废状态，REFINE 因此曾全 0）",
     },
     "skirt_lateral": {
-        "file": "skirt_lateral.py", "runner": "blender",
+        "file": "skirt/skirt_lateral.py", "runner": "blender",
         "digest": ("LATERAL ",), "entry": None,
         "purpose": "用蒙皮权重伪造 PMX 横向关节：裙顶点按方位角高斯摊给邻近链（同层）；"
                    "实测五种 σ 全部无效，因为漏点在锁骨盆的腰口圈（台账 I22）",
     },
     "skirt_rigid": {
-        "file": "skirt_rigid.py", "runner": "blender",
+        "file": "skirt/skirt_rigid.py", "runner": "blender",
         "digest": ("RIGID ",), "entry": None,
         "purpose": "把裙面退化成刚体薄板（dom=只留最大权重链 / ring=层内可混跨层禁止），"
                    "对照 PMX 箱刚体；实测对 90° 峰值无影响（台账 I22）",
     },
     "skirt_cut": {
-        "file": "skirt_cut.py", "runner": "blender",
+        "file": "skirt/skirt_cut.py", "runner": "blender",
         "digest": ("CUT ",), "entry": None,
         "purpose": "程序化裁短下摆/开衩：ZCUT 以下全删，或 VENT_LO–VENT_HI 方位扇区删到 VZHI；"
                    "用来验证「让裙子让开」是否能把 90° 穿过门（台账 I21）",
@@ -532,36 +532,36 @@ TOOLS = {
                    "（实测 0.09 mm/mm，台账 I15）",
     },
     "skirt_leg_follow": {
-        "file": "skirt_leg_follow.py", "runner": "blender",
+        "file": "skirt/skirt_leg_follow.py", "runner": "blender",
         "digest": ("FOLLOW ",), "entry": None,
         "purpose": "按「静止时到最近腿面距离 < DIST」把裙带顶点权重按 W 挪给同侧 L_Thigh/R_Thigh（对照实验用）；"
                    "60°/90° 的扫掠区在静止时离腿远，选不到，读数几乎不动（台账 I5）",
     },
     "skirt_spring_probe": {
-        "file": "skirt_spring_probe.py", "runner": "blender",
+        "file": "skirt/skirt_spring_probe.py", "runner": "blender",
         "digest": ("裙", "弹簧", "SKIRT_TIMING", "SKIRT_AXIS", "SKIRT_ANG", "SKIRT_SEG", "REFINE ", "GEOM_DUMP", "PEN_VALIDATE", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT", "PFIELD", "PFIELD_DOTS", "TIPSJSON"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
     "skirt_strain": {
-        "file": "skirt_strain.py", "runner": "blender",
+        "file": "skirt/skirt_strain.py", "runner": "blender",
         "digest": ("SKIRT_STRAIN", "SKIRT_STRAIN_E"), "entry": None,
         "purpose": "布面应变：逐帧边长拉伸比 + 下摆位移 + 超 1.5×/2× 的边数；用来区分「局部折叠」与「把布撕开」"
                    "（跟腿类方案 393–893 条边被拉长，胶囊只有 9–10 条，台账 I34）",
     },
     "skirt_leg_gradient": {
-        "file": "skirt_leg_gradient.py", "runner": "blender",
+        "file": "skirt/skirt_leg_gradient.py", "runner": "blender",
         "digest": ("GRAD ",), "entry": None,
         "purpose": "按「方位 × 高度」宽渐变把裙权重过渡给同侧大腿骨（FMAX=0.6/0.75/0.9）："
                    "深度一律卡在 27.9mm 且撕 54–893 条边，证明跟随不足不是靠加权重能解的（台账 I34）",
     },
     "skirt_strain_field": {
-        "file": "skirt_strain_field.py", "runner": "blender+python",
+        "file": "skirt/skirt_strain_field.py", "runner": "blender+python",
         "digest": ("RESULT ", "Traceback"), "entry": "gate",
         "purpose": "裙受力场：逐顶点最大边长增量(mm) + Workbench 顶点色三视染色 + gate 判词；"
                    "`--compose` 走系统 python3 拼带色标的成图。相对% 只报不判",
     },
     "skirt_verdict": {
-        "file": "skirt_verdict.py", "runner": "blender+python",
+        "file": "skirt/skirt_verdict.py", "runner": "blender+python",
         "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE",
                    "VERDICT_DRIVE", "VERDICT_LEGPEN", "VERDICT_NO_SPRING"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
@@ -580,7 +580,7 @@ TOOLS = {
                    "防「先出假数再改阈值」，钉死 inner/outer 容差与多层取舍语义",
     },
     "skirt_stress_pose": {
-        "file": "skirt_stress_pose.py", "runner": "blender",
+        "file": "skirt/skirt_stress_pose.py", "runner": "blender",
         "digest": ("RESULT ", "Traceback"), "entry": "gate",
         "purpose": "复合姿势应力：rest/arms_up/torso_twist/deep_squat/stride/skirt_45 六姿势，"
                    "BVH 体内射线量穿透并给骨段归因 + 裙边 maxΔ + 正/侧渲染。"
@@ -594,21 +594,21 @@ TOOLS = {
                    "v23 实测：priority 把 9775 顶点降到 0 且 6 姿势逐字不变，但级联摆角仍超 gate（见 skirt_cascade_probe）",
     },
     "skirt_cascade_probe": {
-        "file": "skirt_cascade_probe.py", "runner": "blender",
+        "file": "skirt/skirt_cascade_probe.py", "runner": "blender",
         "digest": ("RESULT ", "CASE ", "Traceback"), "entry": "gate",
         "purpose": "裙骨级联摆角：ROOT+8列x3层 同向/反向/交错 + 单骨 root60，可跑 blend 或 glb。"
                    "补现有 6 姿势的盲区——skirt_45 只让整裙绕一个点转，层间无相对位移，看不出权重分配。"
                    "v23.blend 3.02mm 而 v23.glb 11.76mm（导出截断到 4），--strict 超 gate 退出 1",
     },
     "skirt_route": {
-        "file": "skirt_route.py", "runner": "python",
+        "file": "skirt/skirt_route.py", "runner": "python",
         "digest": ("ROUTE ", "Traceback"), "entry": "route",
         "purpose": "裙骨级联读数诊断器：读 skirt_cascade_probe 的 JSON → failure_class → 推荐/禁走路线。"
                    "路由数据在 skirt_routes.json（8 条实验路线 + 4 类 failure）。rc=2 表示必须升级、别再改权重。"
                    "负控用例 green（v23 基线 3.02）必须 0 class——root60 的 11.43 是单骨 60° 噪声，不是接缝断裂。",
     },
     "skirt_lod": {
-        "file": "skirt_lod.py", "runner": "blender",
+        "file": "skirt/skirt_lod.py", "runner": "blender",
         "digest": ("SKIRT_LOD ", "Traceback"), "entry": None,
         "purpose": "裙骨降级重建：删旧骨→按裙面几何重建 N 层→按 z/方位重分配权重（层插值×列插值，≤4 影响）。"
                    "LAYERS/COL_MODE(soft|hard)/LAYER_KERNEL/HIPS_TOP 可调。"
@@ -684,7 +684,7 @@ TOOLS = {
         "purpose": "读 PMX 裙刚体/关节参数（形状半径、质量、阻尼、限位、碰撞组）与他人裙物理做对照",
     },
     "skirt_ray_pen": {
-        "file": "skirt_ray_pen.py", "runner": "blender", "digest": ("RAYPEN", "面-面", "射线"),
+        "file": "skirt/skirt_ray_pen.py", "runner": "blender", "digest": ("RAYPEN", "面-面", "射线"),
         # blender 探针由 `run.py raw` 通用通道起，没有专用子命令 ⇒ raw；写 "main" 是非法值
         # （2026-12-12 test_subcommands 报出，pmx_skirt_probe 同一个错法）
         "entry": "raw",
@@ -706,12 +706,12 @@ TOOLS = {
         "purpose": "离线布料仿真：裙自由下垂+腿做碰撞体，量「陷进腿里的布顶点」；对照关碰撞为 256 点，开碰撞恒 0",
     },
     "skirt_vol": {
-        "file": "skirt_vol.py", "runner": "blender", "digest": ("VOL ", "VOL_JSON", "PHANTOM d="),
+        "file": "skirt/skirt_vol.py", "runner": "blender", "digest": ("VOL ", "VOL_JSON", "PHANTOM d="),
         "entry": "raw",
         "purpose": "闭合体奇偶口径：裙件焊成闭合体后判腿顶点在体内/体外；phantom 自检已通过（-2/0/2/5/10mm → 0/0/63/105/147），真件仍受开摆边界污染",
     },
     "skirt_vis": {
-        "file": "skirt_vis.py", "runner": "blender", "digest": ("VIS ", "露在外侧", "穿出深度", "腿顶点在外"),
+        "file": "skirt/skirt_vis.py", "runner": "blender", "digest": ("VIS ", "露在外侧", "穿出深度", "腿顶点在外"),
         "entry": "raw",
         "purpose": "面-面相交再细分「腿在裙面外侧（露）」与「在内侧（贴死）」：三角级+顶点级，按件拆算",
     },
@@ -747,7 +747,7 @@ TOOLS = {
         "purpose": "动作库方向不变量回归：前抬必须为正且 45°>30°、后踢必须为负、屈膝必须踝朝后（防绕错轴）",
     },
     "skirt_metrics": {
-        "file": "skirt_metrics.py", "runner": "lib",
+        "file": "skirt/skirt_metrics.py", "runner": "lib",
         "digest": ("裙", "度量"),
         "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
     },
@@ -767,36 +767,36 @@ TOOLS = {
         "purpose": "双层顺序烘焙：内层裙身先烤成骨并接管为碰撞体，外层荷叶边再烤；pass=inner|outer",
     },
     "skirt_panel_bones": {
-        "file": "skirt_panel_bones.py", "runner": "blender", "digest": ("有效片=", "UNIT ", "掩码", "按板配骨", "PANEL_DONE"),
+        "file": "skirt/skirt_panel_bones.py", "runner": "blender", "digest": ("有效片=", "UNIT ", "掩码", "按板配骨", "PANEL_DONE"),
         "entry": "raw",
         "purpose": "给没进解算的裙身补粗扇区骨：方位角×层各片 Kabsch 拟合荷叶边运动，part_4 裙段按板配骨+腰口羽化",
     },
     "skirt_weight_transfer": {
-        "file": "skirt_weight_transfer.py", "runner": "blender", "digest": ("借骨顶点", "UNIT ", "TRANSFERED"),
+        "file": "skirt/skirt_weight_transfer.py", "runner": "blender", "digest": ("借骨顶点", "UNIT ", "TRANSFERED"),
         "entry": "raw",
         "purpose": "把已烘簇骨权重按距离投到另一层裙布（含平滑/羽化参数）；已被 skirt_panel_bones 取代，留作对照",
     },
     "skirt_clearance_probe": {
-        "file": "skirt_clearance_probe.py", "runner": "blender",
+        "file": "skirt/skirt_clearance_probe.py", "runner": "blender",
         "digest": ("裙", "穿透", "CLEAR", "CLEAR_LEG", "CLEAR_TOP"),
         "purpose": "在**大腿骨局部系**里量裙面陷进腿肉的深度（随腿动，不受世界 z 变化干扰）；旧 POKE 的 z 带×方位格口径会被 collider 推裙「骗过」（ADR 二十.198）",
     },
     "skirt_pose_shot": {
-        "file": "skirt_pose_shot.py", "runner": "blender",
+        "file": "skirt/skirt_pose_shot.py", "runner": "blender",
         "digest": ("裙", "取证图", "SHOT_DONE"),
         "purpose": "固定抬腿角 + 弹簧跑到稳态后出 正面/侧面/斜前 三视图，判「露腿」是下摆露还是腰线内穿（ADR 二十.198）",
     },
     "skirt_cloth_ref": {
-        "file": "skirt_cloth_ref.py", "runner": "blender",
+        "file": "skirt/skirt_cloth_ref.py", "runner": "blender",
         "digest": ("裙", "布料", "CLOTH_READ", "CLOTH_REF", "CLOTH_VIS"),
         "purpose": "裙摆布料参考轨（焊连续皮 + 腰口 pin + 腿碰撞）；莲这件实测锥面塌成筒，只作诊断用（ADR 二十.192）",
     },
     "skirt_schematic": {
-        "file": "skirt_schematic.py", "runner": "blender+python", "digest": ("裙", "示意", "SKIRT_SCHEMA", "SKIRT_SCHEMA_DUMP"),
+        "file": "skirt/skirt_schematic.py", "runner": "blender+python", "digest": ("裙", "示意", "SKIRT_SCHEMA", "SKIRT_SCHEMA_DUMP"),
         "purpose": "裙骨三视图（正视/侧视/俯视）：环向几条链、每条几节、各节点半径，并叠裙件顶点投影，判骨在不在裙面里（ADR 二十.189）",
     },
     "skirt_rig": {
-        "file": "skirt_rig.py", "runner": "blender_file", "digest": ("SKIRT chains", "bones="),
+        "file": "skirt/skirt_rig.py", "runner": "blender_file", "digest": ("SKIRT chains", "bones="),
         "entry": None,
         "purpose": "长裙裙骨环 8 链×3 节 + 腰口锁根骨 + 扇区权重（无碰撞/无解算，ADR-009 L0）",
     },
@@ -830,11 +830,11 @@ TOOLS = {
         "doc": "docs/1003", "what": "件级骨白名单重绑（逐点按主导骨定侧）+ 归一 + 平滑；报告越区权重",
     "purpose": "件级骨白名单重绑：把 heat 焊到隔壁肢体的权重赶出去"},
     "bind_flow": {
-        "file": "bind_flow.py", "runner": "blender_file", "digest": ("FLOW ", "FLOW verdict"),
+        "file": "bind/bind_flow.py", "runner": "blender_file", "digest": ("FLOW ", "FLOW verdict"),
         "doc": "docs/1003", "what": "一条命令跑完整条绑定链（拆件→按件 reheat→判词），产物带 sha256 清单；输入已拆过则拒跑",
     "purpose": "一条命令跑完整条绑定链，并留下可追溯的清单（docs/1003 §十四）"},
     "bind_audit": {
-        "file": "bind_audit.py", "runner": "blender_file", "digest": ("AUDIT ", "VERDICT "),
+        "file": "bind/bind_audit.py", "runner": "blender_file", "digest": ("AUDIT ", "VERDICT "),
         "doc": "docs/1003", "what": "一条命令跑完绑定体检（权重和/串扰/拉伸/头发/归类余量）+ 判词，--shots 只给越线姿态出热力图",
     "purpose": "一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）"},
     "pose_shot": {
@@ -882,7 +882,7 @@ TOOLS = {
         "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
     },
     "shell_weld_probe": {
-        "file": "shell_weld_probe.py", "runner": "blender", "digest": ("头发", "焊接", "SHELLS", "PAIR", "WELD"),
+        "file": "shell/shell_weld_probe.py", "runner": "blender", "digest": ("头发", "焊接", "SHELLS", "PAIR", "WELD"),
         "purpose": "判「碎壳是同一张皮被切开、还是本来独立的片」：边界顶点到别的壳的最近距离分位 + 逐阈值实焊后的壳数/边界边数/非流形边；莲发件 98.5% 为 0.0000mm 精确配点（ADR 二十.184）",
     },
     "hair_weld": {
@@ -912,11 +912,11 @@ TOOLS = {
                    "因为裙装件上任何「切片找双腿分叉」都会把裙摆下缘当裆线，量出 0.1mm 精度的假读数。"
                    "--ref 吃未绑定源网格（用户口径：参考件不碰绑定），只出网格侧比例。"},
     "body_meter": {
-        "file": "body_meter.py", "runner": "blender", "digest": ("体量", "METER"),
+        "file": "body/body_meter.py", "runner": "blender", "digest": ("体量", "METER"),
         "purpose": "体量测量：上游源件与交付分件同尺子量（z 分带稳健宽深、尺度自检 mm/m、最宽水平轴拧到 x、--norm 身高归一），逐带对照出 DIVERGED；另报分件 bbox、跨件权重组、head 壳归属（到其它对象表面 p50 距离）。内核在 body_meter_core.py（纯 numpy，可 CI 单测），页面渲染在 body_meter_page.py",
     },
     "body_meter_page": {
-        "file": "body_meter_page.py", "runner": "python", "digest": ("体量", "PAGE"),
+        "file": "body/body_meter_page.py", "runner": "python", "digest": ("体量", "PAGE"),
         "purpose": "把 body_meter 的 JSON 渲成单文件 HTML（轮廓 SVG + 逐带表 + 壳归属 + 权重域），页内数字全取自 JSON，不许手抄",
     },
     "head_split": {
@@ -991,7 +991,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "多版对比拼图：参考图顶行 + 每版一行（run.py viewcompare）",
     "purpose": "多版 / 参考图并排对照渲染（只渲不判）"},
     "split_gate": {
-        "file": "split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
+        "file": "split/split_gate.py", "runner": "blender_file", "digest": ("件数", "判词"),
         "doc": "docs/793", "what": "拆件门禁：六条判据任一 ERROR 即非零退出（G1–G6）",
     "purpose": "拆分形态门禁：绑定件（.blend）与成品（.glb）必须是「部件拆分」形态"},
     "skill_cmd_check": {
@@ -1050,12 +1050,18 @@ TOOLS = {
         "file": "export_assert.py", "runner": "blender_file", "digest": ("A1", "A2", "A3", "A4", "VERDICT"),
         "doc": "docs/1003", "what": "导出前断言：影响数≤4/无PreserveVolume/手单骨刚性/肢体链骨长≤0.35H（glTF=LBS）",
     "purpose": "导出前断言：glTF 只带 LBS + JOINTS_0/WEIGHTS_0(VEC4)，所以「视口好看」不等于「引擎达"},
+    "chain_resolve": {
+        "file": "chain/chain_resolve.py", "runner": "lib", "digest": None, "entry": None,
+        "doc": "218",
+        "what": "骨链解析（BoneChainResolver）：给根骨名，自动收齐同根全部段、按 head→tail 排序成链并给每段权重覆盖",
+        "purpose": "不再硬编码 DEF-shin.{side}；CHAIN_BROKEN 的前置判定要有「链到底由哪几段构成」的单一答案",
+    },
     "chain_gap": {
-        "file": "chain_gap.py", "runner": "blender_file", "digest": ("CHAIN", "VERDICT", "GATE"),
+        "file": "chain/chain_gap.py", "runner": "blender_file", "digest": ("CHAIN", "VERDICT", "GATE"),
         "doc": "docs/1003", "what": "骨链覆盖闸：肢体长件跨了几段骨就必须有对应顶点组，缺链即 FAIL",
     "purpose": "骨链覆盖闸：网格件在空间上跨了几段骨，就必须有对应顶点组。"},
     "split_audit": {
-        "file": "split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
+        "file": "split/split_audit.py", "runner": "blender_file", "digest": ("SPLIT ",),
         "doc": "docs/793", "what": "拆没拆件：对象数/材质数/最大连通壳占比",
     "purpose": "`splitgate` 的读数视图（薄封装，不再自带判据）"},
     "bone_solid": {
@@ -1152,15 +1158,15 @@ TOOLS = {
         "purpose": "全库体检定级 + 出图（§二十.159）。"},
     "atlas_summary": {"file": "atlas_summary.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "全库体检汇总（§二十.158）：读 atlas_batch 的 jsonl，出分类表 + 一张图。"},
-    "bind_cov": {"file": "bind_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "bind_cov": {"file": "bind/bind_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "绑定覆盖体检（任意 blend）：每骨 wsum/wmax + 未加权率 + BIND_RISK 判词"},
-    "bind_sweep": {"file": "bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "bind_sweep": {"file": "bind/bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "一批候选件过同一副骨架、同一套 heat，产出「绑定是否真生效」的分布"},
-    "body_xray": {"file": "body_xray.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "body_xray": {"file": "body/body_xray.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "去掉衣裙 + x 光透视，把骨柱画进体块里看位置。"},
     "bone_ledger": {"file": "bone_ledger.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "P1 跨件一致性（骨长台账 + 污染嫌疑骨分诊）。"},
-    "chain_prune": {"file": "chain_prune.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "chain_prune": {"file": "chain/chain_prune.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "删除＂零权重发链＂：骨建了、网格没跟上（骨在转、顶点不动）。"},
     "crotch_fan": {"file": "crotch_fan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裆区对称扇形权重（＂虚拟裆骨＂的 LBS 等价写法）。"},
@@ -1196,7 +1202,7 @@ TOOLS = {
         "purpose": "把 DEF-thigh.L/R 的骨头（髋关节）上下移到指定 z，尾端（膝）不动。"},
     "hip_shift": {"file": "hip_shift.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 DEF-thigh.L/R 的骨头沿 X（前后）平移，尾端（膝）不动。"},
-    "ik_shot": {"file": "ik_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "ik_shot": {"file": "ik/ik_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把小腿/踝带在 40mm 抬脚姿态下真渲出来（灰模 + 脚骨权重带两张口径）。"},
     "island_pick": {"file": "island_pick.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "UV 岛浏览器 / 点选器（§二十.156）。"},
@@ -1292,31 +1298,31 @@ TOOLS = {
         "purpose": "肩带 clavicle|upper_arm 硬切改渐变（只动权重）"},
     "shoulder_probe": {"file": "shoulder_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "肩长测定探针（§二十.170）。"},
-    "skirt_drag_probe": {"file": "skirt_drag_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_drag_probe": {"file": "skirt/skirt_drag_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「抬腿把裙子拖走多少」的逐顶点读数（blend 侧，不分 GBL）"},
-    "skirt_flare_probe": {"file": "skirt_flare_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_flare_probe": {"file": "skirt/skirt_flare_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「外扩（flare）」校正量的可行性探针（ADR 二十.211）。"},
-    "skirt_gt_merged": {"file": "skirt_gt_merged.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_gt_merged": {"file": "skirt/skirt_gt_merged.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "多物体合并后的 GT 复量：MMD 是多物体（裙常单独成模），只取最大 mesh 会截断 GT。"},
-    "skirt_iso": {"file": "skirt_iso.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_iso": {"file": "skirt/skirt_iso.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只留裙层 + 画出裙骨，逐角度看裙子自己的变形（无身体遮挡）。"},
-    "skirt_mode_qa": {"file": "skirt_mode_qa.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_mode_qa": {"file": "skirt/skirt_mode_qa.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同一裙岛、同一 60° 姿态，多种权重方案的并排渲染 QA。"},
-    "skirt_phys_probe": {"file": "skirt_phys_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_phys_probe": {"file": "skirt/skirt_phys_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裙摆物理探针：把裙岛挂成布料、身体做碰撞体，跑 60 帧，逐帧量穿透。"},
-    "skirt_push_panel": {"file": "skirt_push_panel.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_push_panel": {"file": "skirt/skirt_push_panel.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裙后片外扩（最小建模修补试验）：只推「后侧下摆」，不动其他区域。"},
-    "skirt_rim_spine": {"file": "skirt_rim_spine.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_rim_spine": {"file": "skirt/skirt_rim_spine.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只给裙口一圈（z 窗口 + hips 主导）少量 spine 份额，缓解弯腰时衣身沉进裙子。"},
-    "skirt_rule_eval": {"file": "skirt_rule_eval.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_rule_eval": {"file": "skirt/skirt_rule_eval.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "四条裙判据的跨资产批量评估：同一次 blender 进程里循环跑，逐件输出 JSON 行。"},
-    "skirt_swing_sim": {"file": "skirt_swing_sim.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_swing_sim": {"file": "skirt/skirt_swing_sim.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裙摆「弹簧链」探针（顶点级，不做骨）——回答＂裙物理到底有没有量级＂。"},
-    "skirt_thighbind": {"file": "skirt_thighbind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "skirt_thighbind": {"file": "skirt/skirt_thighbind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裙片选点 + 整片绑 thigh + 穿模读数 + 渲染 QA（一步到位，不建骨）。"},
-    "split_atlas": {"file": "split_atlas.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "split_atlas": {"file": "split/split_atlas.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拆法图谱：把现有全部分件手段并排量一遍（§二十.157）。"},
-    "split_atlas_plot": {"file": "split_atlas_plot.py", "runner": "lib", "digest": None, "entry": None,
+    "split_atlas_plot": {"file": "split/split_atlas_plot.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "拆法图谱出图：读 split_atlas.py 的 npz，四宫格并排（§二十.157）。"},
     "torso_axis": {"file": "torso_axis.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "补躯干轴（hips/spine/neck）并把裙/领/腿按 z 分带绑上"},

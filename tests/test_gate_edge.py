@@ -23,7 +23,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import bind_gate as bg  # noqa: E402
+from bind import bind_gate as bg    # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
 
 

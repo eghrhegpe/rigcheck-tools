@@ -13,14 +13,14 @@
   blender -b --factory-startup <blend> --python skirt_flare_probe.py -- <deg> [lock]
   产物：stdout 一行 FLARE 读数 + /tmp/flare_sweep.json
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
 import bpy, sys, math, json
 import numpy as np
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
-
 argv = sys.argv[sys.argv.index("--")+1:]
 DEG = float(argv[0]) if argv else 55.0
 LOCKD = float(argv[1]) if len(argv)>1 else 0.08

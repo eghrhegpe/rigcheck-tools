@@ -1,7 +1,7 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, bmesh, json, numpy as np
-# 碎片度扫描：连通壳数量 / 最大壳占比 / 中位壳尺寸 —— 判断"铁板"是拓扑必然还是权重失误
 ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
          key=lambda o: len(o.data.vertices))
 me = ob.data

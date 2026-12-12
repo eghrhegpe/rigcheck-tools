@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import bind_views as bv  # noqa: E402
+from bind import bind_views as bv    # noqa: E402
 try:
     import sheet as cs
 except ImportError as _e:   # blender 的 python 不带 PIL（实测）

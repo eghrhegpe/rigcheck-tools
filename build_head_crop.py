@@ -10,7 +10,7 @@ import riglib
 import argparse, hashlib, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
-import shell_key
+from shell import shell_key
 from rigcheck_util import write_json  # noqa: E402
 
 BASE = os.path.join(os.path.dirname(__file__), '.work/trials/t3_shells/fanai_私服_weld_packed')

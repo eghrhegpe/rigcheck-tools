@@ -18,7 +18,7 @@ import sys
 
 import numpy as np
 
-import shell_key
+from shell import shell_key
 
 DEF = "HEAD"          # 改造未提交时用 HEAD；已提交则改钉 <提交>~1
 

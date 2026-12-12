@@ -15,7 +15,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units_contract import waist_z  # noqa: E402
 import addon_utils
-import skirt_vis_core as VC
+from skirt import skirt_vis_core as VC
 from rigcheck_util import write_json, read_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]

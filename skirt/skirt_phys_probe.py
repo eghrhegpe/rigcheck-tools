@@ -6,6 +6,9 @@
 
 用法：blender -b -P _rigcheck/skirt_phys_probe.py -- <glb> <zcap> <outdir> [TAG=x] [FRAMES=60] [PINZ=0.02]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, math, os, bmesh
 from collections import Counter
 from mathutils import Vector
@@ -15,7 +18,6 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     from core.cli import opt
     return opt(argv, k, d, eq=True)
 TAG = arg("TAG", "x")

@@ -6,6 +6,9 @@
 用法:
   python3 split_atlas_plot.py <dump.npz> [--out x.png] [--min-n 300] [--label-cap 14]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core import cli
 import sys, os
 import numpy as np

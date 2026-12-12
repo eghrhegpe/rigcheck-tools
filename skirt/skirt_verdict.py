@@ -22,10 +22,12 @@ import math
 import os
 import sys
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units_contract import waist_z  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import skirt_eval as SE  # noqa: E402
@@ -127,7 +129,6 @@ if DRAW:
 # ════════════════════════════════════════════════════════════ blender 模式
 import bpy  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pen_ruler as pl
 import rigcheck_util as ru
 import skirt_metrics as SM  # noqa: E402

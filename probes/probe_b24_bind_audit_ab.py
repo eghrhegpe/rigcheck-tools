@@ -79,7 +79,7 @@ def main():
         f.write(src)
     sys.path.insert(0, tempfile.gettempdir())
     OLD = importlib.import_module("bind_audit_old_b24")
-    import bind_audit as NEW
+    from bind import bind_audit as NEW
     import core.partclass as pc
 
     for glb in argv:

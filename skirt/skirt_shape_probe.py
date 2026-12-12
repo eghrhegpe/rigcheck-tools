@@ -12,6 +12,9 @@
 
 注意：改完几何必须重跑 `skirt_rig.py`（骨位与半径是量 p90 出来的，不重跑就是旧骨配新皮）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, math, os
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -20,7 +23,6 @@ src, out = argv[0], argv[1]
 
 def arg(k, d):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     from core.cli import opt
     return opt(argv, k, d, eq=True)
 

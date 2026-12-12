@@ -63,7 +63,7 @@ def _probe(p: Path) -> dict | None:
     if not p.exists():
         return None
     sys.path.insert(0, str(HERE))
-    import split_gate
+    from split import split_gate
     try:
         return split_gate.probe_glb(p)
     except Exception:  # 坏 GLB 不该把整份白名单带崩

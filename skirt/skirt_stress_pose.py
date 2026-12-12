@@ -11,6 +11,9 @@
   blender -b --factory-startup <blend> -P skirt_stress_pose.py -- <outdir> [POSE=a,b] [NO_RENDER]
 输出：<outdir>/stress_pose.json，每姿势 <outdir>/<pose>_{正,侧}.png
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import sys
 import json
@@ -20,7 +23,6 @@ import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # noqa: E402
 

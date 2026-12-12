@@ -15,6 +15,10 @@
 
 输出：一张三段图（半径剖面 / 折痕 / UV 缝占比 + 主导骨换手线）+ JSON。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json, read_json
 import sys, os, json, math
 
 
@@ -62,17 +66,12 @@ if "--draw" in sys.argv:
 
 import bpy, bmesh
 import numpy as np
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json, read_json  # noqa: E402
-
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, part, png = argv[0], argv[1], argv[2]
 
 
 def arg(k, d):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     from core.cli import opt
     return opt(argv, k, d, eq=True)
 

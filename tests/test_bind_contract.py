@@ -2,7 +2,7 @@
 """test_bind_contract.py — 钉住判词边界（不跑 bpy）。"""
 import os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import bind_contract as bc
+from bind import bind_contract as bc
 
 
 class TestVerdict(unittest.TestCase):

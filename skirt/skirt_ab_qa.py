@@ -6,8 +6,10 @@
 用法：blender -b -P _rigcheck/skirt_ab_qa.py -- <glb> <sel.txt> <out.png> [TAG=name] [DEG=60]
 """
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.skirt import bvh_tris
 from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, os

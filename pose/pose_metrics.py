@@ -80,7 +80,7 @@ def _topw(ob, i, k=2):
 
 def main():
     import numpy as np
-    import bind_views as BV
+    from bind import bind_views as BV
 
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     o = _parse(argv)

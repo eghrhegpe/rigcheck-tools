@@ -154,7 +154,7 @@ if _v.startswith("FAIL"):
     raise RuntimeError(f"骨架审计未过：{_v}；明细 _rigcheck/rig_audit.py，规范 docs/002 §12")
 
 # 8.6) 形变契约闸（docs/1173）：权重声称该走多远，实测必须走多远
-import bind_contract as bc
+from bind import bind_contract as bc
 _tol, _tol_src = bc.resolve_tol(_rules, [body])
 _c = bc.run(rig, [body], bone="head", deg=10.0, tol_mm=_tol)
 print(f"[bind_contract] {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm bad_ratio={_c['bad_ratio']}")

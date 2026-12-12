@@ -14,14 +14,16 @@
 与被排除短边的条数、最大绝对增量（`edges_lt_thr` / `abs_max_lt_thr`）：只报「排除了几条」而不报
 「它们拉了多少毫米」，分不出噪声还是真撕裂。实现唯一在 `rigcheck_util.stretch_stats`。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import json, math, os, sys
 import bpy, numpy as np
 from mathutils import Vector
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, import_model, mesh_children, pick_armature, sample_world
 from rigcheck_util import dual_worst, stretch_stats, write_json
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/rigcheck-binding/千恋万花-常陆茉子/制服/.work")  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效
-from rig_names import resolver
+from rig.rig_names import resolver
 import limits as LIM
 
 argv = sys.argv[sys.argv.index("--") + 1:]

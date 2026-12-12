@@ -16,19 +16,18 @@
 用法:
   blender -b --factory-startup -P split_atlas.py -- <in.glb> --dump d.npz --json d.json [--bands 8]
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
 import bpy, sys, os, json
 import numpy as np
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
-
 A = sys.argv[sys.argv.index("--") + 1:]
 src = A[0]
 dump = A[A.index("--dump") + 1] if "--dump" in A else None
 jout = A[A.index("--json") + 1] if "--json" in A else None
 NB = int(A[A.index("--bands") + 1]) if "--bands" in A else 8
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
 

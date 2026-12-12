@@ -18,7 +18,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import skirt_metrics as SM  # noqa: E402
+from skirt import skirt_metrics as SM    # noqa: E402
 
 CASES = []
 D = 0.001  # 1mm

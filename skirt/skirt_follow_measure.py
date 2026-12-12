@@ -14,13 +14,13 @@
     内外判定用「最近点法线点乘」：`dot(v - p, n) < 0` 判在壳里。腿是闭合壳，这套判定成立
     （开口布/翻面会让符号失效，那类件必须换射线奇偶）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils.bvhtree import BVHTree
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
-
 argv = sys.argv[sys.argv.index("--") + 1:]
 src = argv[0]
 deg = float(argv[1]) if len(argv) > 1 else 70.0

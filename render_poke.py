@@ -18,7 +18,7 @@ from units_contract import waist_z  # noqa: E402
 from mathutils import Vector
 
 import addon_utils
-import skirt_vis_core as VC
+from skirt import skirt_vis_core as VC
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, out = argv[0], argv[1]

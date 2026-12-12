@@ -4,9 +4,9 @@
 用法: blender -b --python shell_render_blender.py -- <obj> <outdir>
 输出: <outdir>/shells_front.png（前后两视）、<outdir>/shells.json（逐壳 lo/hi/面积，便于与本地编号对齐）
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import riglib
 import sys, os, json, math
 import bpy

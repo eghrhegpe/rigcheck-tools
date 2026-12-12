@@ -7,8 +7,10 @@
   静息本身就相交的资产不能用绝对 pairs 跨版本比较。
 """
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from rigcheck_util import write_json, read_json  # noqa: E402
 from core.skirt import collide
 from core.weight import LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交

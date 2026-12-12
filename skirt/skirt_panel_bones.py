@@ -10,6 +10,9 @@ part_4 的裙段用角度/高度的高斯核羽化权重去接，片内近似刚
 import os
 import sys
 
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -18,7 +21,6 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, out = argv[0], argv[1]
 
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
@@ -117,7 +119,6 @@ gname = {g.index: g.name for g in srcT.vertex_groups}
 keep = {v.index: [(gname[g.group], g.weight) for g in v.groups if g.weight > 1e-4] for v in srcT.data.vertices}
 
 # --- 单位契约：允许用身高比例给阈值，并在身高跑偏时显式失败（而不是静默算错）---
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units_contract import Landmarks, check_height  # noqa: E402
 from core.topo import components_map  # noqa: E402  （并查集唯一实现；必须在 path 补好之后）
 

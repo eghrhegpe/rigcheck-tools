@@ -1,3 +1,4 @@
+import os
 """ik_shot.py：把小腿/踝带在 40mm 抬脚姿态下真渲出来（灰模 + 脚骨权重带两张口径）。
 
 为什么要有这支：`ik_mode_probe` 给的是毫米数字，`ik_worst_edges` 给的是边与权重。两样都
@@ -11,10 +12,10 @@
 用法：blender -b --factory-startup -P ik_shot.py -- <blend> <out_prefix> --side L --mm 40 \
         --az 0 --mode gray|wband
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core import cli
-import os
 import sys
 from math import radians
 
@@ -22,7 +23,6 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 import render_common as RC  # noqa: E402
 

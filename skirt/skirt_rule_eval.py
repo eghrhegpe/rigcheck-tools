@@ -3,6 +3,9 @@
 用法: blender -b -P _rigcheck/skirt_rule_eval.py -- <list.txt>
 list.txt 每行一个 obj 路径 + 空格 + 标签。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, math, json, bmesh
 from collections import Counter
 

@@ -1059,7 +1059,7 @@ def cmd_texture(a) -> int:
 def cmd_route(a) -> int:
     """裙骨级联读数诊断：failure_class → 推荐/禁走路线。纯读 JSON，不开 Blender。"""
     import json as _json
-    from skirt_route import diagnose
+    from skirt.skirt_route import diagnose
     try:
         with open(a.cascade, encoding="utf-8") as f:
             doc = _json.load(f)
@@ -5515,7 +5515,7 @@ def cmd_splitgate(a) -> int:
                         keep=("门禁", "G1", "G2", "G3", "G4", "G5", "G6", "判词", "件数"), verbose=a.verbose)
         return min(p.returncode, 2)
     if path.suffix.lower() == ".glb":
-        import split_gate as sg
+        from split import split_gate as sg
         r = sg.probe_glb(str(path), strict=a.strict)
         s = r["stats"]
         print(f"== 拆分形态门禁 {r['file']} (rev {sg.SPLIT_GATE_REV}) ==")

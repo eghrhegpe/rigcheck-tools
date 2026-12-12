@@ -23,10 +23,9 @@
 """
 import math
 
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-# 惰性取世界坐标：顶层不拉 bpy，这个模块的纯函数（判词/分类）才测得到
-# （test_bind_audit.py 的 docstring 写着"纯函数，不开 Blender"，此前一跑就 ModuleNotFoundError）
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 def _co(ob):
     from core.eval import vert_array32 as _v
     return _v(ob)
@@ -39,7 +38,6 @@ except ModuleNotFoundError:   # pragma: no cover
     bpy = None
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from part import part_split as ps    # noqa: E402
 from rig import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402

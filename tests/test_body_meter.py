@@ -16,7 +16,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import numpy as np
-import body_meter_core as C
+from body import body_meter_core as C
 
 
 def _box(w=0.2, d=0.1, h=1.0, n=201, scale=1.0):

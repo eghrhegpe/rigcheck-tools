@@ -5,7 +5,7 @@
 """
 import argparse, os, sys, json, struct
 import numpy as np
-import bind_remap as B
+from bind import bind_remap as B
 
 
 def collect(js):

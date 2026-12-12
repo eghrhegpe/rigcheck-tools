@@ -14,6 +14,9 @@
   · 腿件 `tripo_part_1/_2` + 躯干 `tripo_part_4` 加 Collision；
   · 同一段动作（帧 1–12 静止 settle、34 抬到 70°、52 放下），和 `skirt_spring_probe.py` 完全同轨。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, math
 import numpy as np
 
@@ -23,7 +26,6 @@ src, outd = argv[0], argv[1]
 
 def arg(name, default):
     import os as _o, sys as _s
-    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     from core.cli import opt
     return opt(argv, name, default, eq=True)
 

@@ -149,7 +149,7 @@ def leg_cover(objs, z0, z1, lo=(0.27, 0.36), base=(0.15, 0.25)):
     全满足「中间有 20–90mm 空隙」——它量到的是前后裙片之间的缝，不是两腿之间）。
     这种读数看起来精确到 0.1mm，其实是无意义数字，比不出数更坏。
     """
-    import body_metrics as BM
+    from body import body_metrics as BM
 
     def perim(band):
         vals = []

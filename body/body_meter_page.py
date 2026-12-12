@@ -5,13 +5,13 @@
   python3 _rigcheck/body_meter_page.py --json body_meter_norm.json --out body_meter.html
 """
 import argparse
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import read_json
 import html
 import json
 import os
-import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import read_json  # noqa: E402
-
 C_TP = "#7fb4ff"    # 上游 tripo
 C_HY = "#ffb95c"    # 上游 混元
 C_V2 = "#8d7bff"    # 上一版交付

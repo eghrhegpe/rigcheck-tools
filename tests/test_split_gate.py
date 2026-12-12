@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import split_gate as g  # noqa: E402
+from split import split_gate as g    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 

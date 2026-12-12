@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import skirt_gt as G  # noqa: E402
+from skirt import skirt_gt as G    # noqa: E402
 
 
 class GtJudge(unittest.TestCase):
