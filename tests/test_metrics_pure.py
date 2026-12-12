@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """test_metrics_pure.py — metrics 层的两条机械契约
 
-1. **纯读数**：`metrics.py` 不许 import bpy、不许有 argparse/main（它是可被 shot_diff /
+1. **纯读数**：`image_metrics.py` 不许 import bpy、不许有 argparse/main（它是可被 shot_diff /
    view_compare / 引擎复用的最小层；一旦它开始解析命令行，就变成了第二个 gate）。
-2. **单一实现**：`view_selfcheck` 暴露的每个 metric 名字必须是 `metrics` 里的**同一个对象**
-   （`V.deltae2000 is metrics.deltae2000`）——防止「拆出来一份、老文件里再留一份」的假拆分。
+2. **单一实现**：`view_selfcheck` 暴露的每个 metric 名字必须是 `image_metrics` 里的**同一个对象**
+   （`V.deltae2000 is image_metrics.deltae2000`）——防止「拆出来一份、老文件里再留一份」的假拆分。
 """
 import ast
 import os
@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
-import metrics as M  # noqa: E402
+import image_metrics as M  # noqa: E402
 import view_selfcheck as V  # noqa: E402
 
 METRIC_NAMES = [
@@ -35,8 +35,22 @@ def _imports(path):
     return out
 
 
+def test_name_collision_gone():
+    """根级不许再出现 `metrics.py`（2026-12-12 改名 image_metrics）。
+
+    此前根 `metrics.py`（图像&调色板）与 `core/metrics.py`（应变内核）同名不同义：
+    谁把 `core/` 插进 sys.path 再 `import metrics`，就会静默拿到应变内核，
+    报 `module 'metrics' has no attribute 'deltae2000'`——错误信息指向调用点而非根因。
+    改名后误用是显式 ModuleNotFoundError。
+    """
+    assert not os.path.exists(os.path.join(HERE, "metrics.py")), (
+        "根级 metrics.py 又出现了：它会和 core/metrics.py 撞名，"
+        "请把图像度量写进 image_metrics.py")
+    assert os.path.exists(os.path.join(HERE, "image_metrics.py"))
+
+
 def test_no_bpy_and_no_cli():
-    mods = _imports(os.path.join(HERE, "metrics.py"))
+    mods = _imports(os.path.join(HERE, "image_metrics.py"))
     assert "bpy" not in mods, "metrics 不许 import bpy：%s" % sorted(mods)
     assert not hasattr(M, "main"), "metrics 不许有 main()：它只量数，不编排判词"
     assert not hasattr(M, "argparse"), "metrics 不许带 CLI"

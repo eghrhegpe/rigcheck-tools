@@ -23,7 +23,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
-from metrics import load_mask as _load_mask  # noqa: E402  底层：读掩膜
+from image_metrics import load_mask as _load_mask  # noqa: E402  底层：读掩膜
 import os, sys
 from core.geom import longest_run as core_longest_run
 

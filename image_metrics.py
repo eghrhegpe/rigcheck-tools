@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""metrics.py — 判据的**纯读数层**（无 bpy / 无 CLI / 无判词编排）
+"""image_metrics.py — 判据的**纯读数层**（无 bpy / 无 CLI / 无判词编排）
 
 从 `view_selfcheck.py` 拆出来的第一层（2026-12-08 T4）：掩膜/几何/配色三类纯函数。
 这一层只负责「量出数」——`load_mask`、`view_stats`、`row_profile`、`pixel_mad`、

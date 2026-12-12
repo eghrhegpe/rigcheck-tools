@@ -35,7 +35,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
-from metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
+from image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
 import edge_diff as E  # noqa: E402
 
 

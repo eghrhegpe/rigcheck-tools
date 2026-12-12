@@ -73,7 +73,7 @@ from view_io import (  # noqa: F401  re-export：认视角下沉（2026-12-12，
 )
 
 
-from metrics import (  # noqa: F401  （本文件内部与外部 V.* 调用都走这里）
+from image_metrics import (  # noqa: F401  （本文件内部与外部 V.* 调用都走这里）
     PALETTE_WARN, C6_DE_WARN, C6_DE_FAIL, C6_GATE_JACCARD, COMP_MIN_FRAC,
     NEAR_PX, SPECK_PX, load_mask, view_stats, row_profile, pixel_mad,
     palette_set, palette_profile, palette_deltae, mean_color_deltae, cast_deltae,
