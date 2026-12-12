@@ -62,6 +62,9 @@ def weld(ob, tol=5e-5):
     inv = inv.ravel()
     centers = np.zeros((len(_first), 3))
     np.add.at(centers, inv, co)
+    cnt = np.zeros(len(_first))
+    np.add.at(cnt, inv, 1.0)
+    centers /= cnt[:, None]          # 除以成员数（漏了这步会把坐标放大到成员数倍：z 从 0.53 变成 4.19）
     faces = []
     for p in me.polygons:
         f = [int(inv[i]) for i in p.vertices]
@@ -80,11 +83,12 @@ cloth, REST = weld(SRC)
 ME = cloth.data
 vg = cloth.vertex_groups.new(name="PIN")
 zmax = max(v.co.z for v in ME.vertices)
-_root = np.array(arm.data.bones["SKIRT-ROOT"].head_local[:])
-_d = np.array([np.linalg.norm(np.array(v.co[:]) - _root) for v in ME.vertices])
-_pin = [int(x) for x in np.argsort(_d)[:60]]          # 距裙根最近的 60 个顶点做钉点（不依赖 z 轴朝向）
+_pin = [v.index for v in ME.vertices if v.co.z > zmax - 0.018]      # 只钉腰口那一圈（顶边 18mm 带）
+if len(_pin) < 12:                                                  # 兜底：取最高的 3%
+    _pin = [int(x) for x in np.argsort([-v.co.z for v in ME.vertices])[:max(12, len(ME.vertices) // 30)]]
+_d = np.array([np.linalg.norm(np.array(ME.vertices[i].co[:]) - np.array(arm.data.bones["SKIRT-ROOT"].head_local[:])) for i in _pin])
 vg.add(_pin, 1.0, "ADD")
-print("PIN 顶环顶点=%d / %d  最近距=%.1fmm" % (len(_pin), len(ME.vertices), _d[_pin].max() * 1000))
+print("PIN 腰口顶点=%d / %d  距裙根 max=%.1fmm" % (len(_pin), len(ME.vertices), (float(_d.max()) if len(_d) else 0) * 1000))
 for m in list(cloth.modifiers):
     cloth.modifiers.remove(m)
 cmod = cloth.modifiers.new("Cloth", "CLOTH")
