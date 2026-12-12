@@ -616,6 +616,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
+    "cloth_bake_ssd": {
+        "file": "cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP"),
+        "entry": "raw", "experimental": True,
+        "purpose": "负向记录：SSD 交替最小二乘（旋转+平移+权重）解不出可用结果，45° 重建 190-220mm",
+    },
     "cloth_bake": {
         "file": "cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED"),
         "entry": "raw",
