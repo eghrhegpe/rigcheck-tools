@@ -159,15 +159,23 @@ def measure(path, util=None, ref=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="布线规则度探针（四边畸变/密度/奇异点）")
-    ap.add_argument("mesh", nargs="+")
+    ap.add_argument("mesh", nargs="*", help="一个或多个 .obj")
+    ap.add_argument("--tree", default=None,
+                    help="扫这棵树下的全部 *.obj（与 mesh 参数可并用）；基线就是这么跑出来的")
     ap.add_argument("--json", default="")
     ap.add_argument("--ref", default=None, help="参考件 obj：测双向表面偏差，判是否同源")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
     import rigcheck_util as util
+    import glob
+    paths = list(a.mesh)
+    if a.tree:
+        paths += sorted(glob.glob(os.path.join(a.tree, "**", "*.obj"), recursive=True))
+    if not paths:
+        ap.error("没有输入：给若干 .obj，或 --tree <根目录>")
     out, worst = [], "pass"
-    rank = {"pass": 0, "conditional pass": 1, "fail": 2}
-    for p in a.mesh:
+    rank = {"na": 0, "pass": 0, "conditional pass": 1, "fail": 2}
+    for p in paths:
         try:
             r = measure(p, util, ref=a.ref)
         except (ValueError, OSError, NotImplementedError) as ex:

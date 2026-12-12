@@ -145,6 +145,37 @@ def cmd_budget(a) -> int:
 
 
 
+def _print_topofl_summary():
+    """status 末尾的「布线」一节：读 reports/topofl 的基线，**不重跑探针**。
+
+    为什么要读现成：topofl 一件 1.5–8s，134 件约十分钟，塞进 status 会把秒级体检
+    拖成十分钟。基线由 `run.py topofl --tree . --json ...` 单独刷新（2026-12-12 首版
+    基线 134 件：fail 102 / conditional 9 / na 23 / pass 0）。
+    """
+    p = Path(__file__).resolve().parent / "reports" / "topofl" / "topofl_baseline.json"
+    if not p.is_file():
+        return
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    items = doc.get("items") or []
+    if not items:
+        return
+    import collections
+    c = collections.Counter(i.get("verdict") for i in items)
+    print("\n── 布线（topofl）" + "─" * 38)
+    print(f"  基线 {str(doc.get('generated', '?'))[:10]} · {len(items)} 件："
+          f"fail {c.get('fail', 0)} / conditional {c.get('conditional pass', 0)} / "
+          f"na {c.get('na', 0)} / pass {c.get('pass', 0)}")
+    bad = [i for i in sorted(items, key=lambda i: -((i.get("quad") or {}).get("flipped") or 0))
+           if ((i.get("quad") or {}).get("flipped") or 0) > 0][:5]
+    if bad:
+        print("  翻转最多：" + "、".join(
+            f"{os.path.basename(i['file'])} {i['quad']['flipped']}面" for i in bad))
+    print("  明细：reports/topofl/topofl_baseline.md（刷新：run.py topofl --tree .）")
+
+
 def cmd_status(a, json_out=_UNSET, write=True) -> int:
     if write:
         return _status_body(a, json_out, write)   # 会写 status.json，不缓存
@@ -182,6 +213,8 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         doc["unjudgeable"] = []
         print(f"  ⚠ texture_sources 不可用：{type(e).__name__}: {e}")
     print(status_scan.render(doc))
+    if write:                     # doctor（write=False）不打印，免输出膨胀
+        _print_topofl_summary()
     if json_out is None:      # 只给人体检路径打；导出 JSON 时保持机器可解析
         # 2026-12-09：本机 Blender 在 ~/opt 但不在 PATH，`which blender` 为空 → 连续五轮
         # 文档写「本机无 Blender」，实际渲染链一直可用。这一行给每次体检一个可核对的答案。
@@ -2902,6 +2935,8 @@ def cmd_topoflow(a) -> int:
         argv += ["--json", a.json_out]
     if getattr(a, "ref", None):
         argv += ["--ref", a.ref]
+    if getattr(a, "tree", None):
+        argv += ["--tree", a.tree]
     return topo_flow.main(argv)
 
 
@@ -6715,7 +6750,8 @@ def _parse_docs(sub, common):
     tf = sub.add_parser("topofl",
                         help="布线规则度：四边面翻转/奇异点连片/相邻面积比/边长CV（只读，不开 Blender）",
                         parents=[common])
-    tf.add_argument("mesh", nargs="+", help="一个或多个 .obj（源件/成品件都行）")
+    tf.add_argument("mesh", nargs="*", help="一个或多个 .obj（源件/成品件都行）")
+    tf.add_argument("--tree", default=None, help="扫这棵树下的全部 *.obj")
     tf.add_argument("--json", dest="json_out", default=None, help="读数落盘到指定 json")
     tf.add_argument("--ref", default=None, help="参考件 obj：测双向表面偏差并判是否同源")
     tf.set_defaults(func=cmd_topoflow)
