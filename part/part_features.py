@@ -37,16 +37,25 @@ def features_for(m, H, bones):
                 mass[nm] = mass.get(nm, 0.0) + float(gr.weight)
     top = sorted(mass.items(), key=lambda kv: -kv[1])[:5]
     tot = sum(mass.values()) or 1.0
+    xmin, xmax = float(P[:, 0].min()), float(P[:, 0].max())
+    xw = xmax - xmin
+    # 跨中线的"中线两侧各有多宽"必须**相对**：绝对 0.01 会让 1:100 缩放的同一件
+    # 一个判 False 一个判 True（实测 0.001 尺度的躯干判 False，part_roles 就会
+    # 按质心把它分到单侧）。2% 的 x 跨度约等于"两侧各有一个可见成分"。
+    eps = 0.02 * xw if xw > 0 else 0.0
+    zs = (float(P[:, 2].max()) - float(P[:, 2].min()))
     return {
         "name": m.name, "verts": n,
         "bbox": [round(float(P[:, 0].min()), 4), round(float(P[:, 0].max()), 4),
                  round(float(P[:, 1].min()), 4), round(float(P[:, 1].max()), 4),
                  round(float(P[:, 2].min()), 4), round(float(P[:, 2].max()), 4)],
-        "zspan": round(float(P[:, 2].max() - P[:, 2].min()) / H, 4),
-        "zhalf": round(float(P[:, 2].max() - P[:, 2].min()) / 2 / H, 4),
-        "xspan": round(float(P[:, 0].max() - P[:, 0].min()) / H, 4),
-        "crosses_mid": bool(P[:, 0].min() < -0.01 and P[:, 0].max() > 0.01),
-        "side": ("L" if P[:, 0].mean() > 0 else "R"),
+        "zspan": round(zs / H, 4) if H > 0 else 0.0,
+        "zhalf": round(zs / 2 / H, 4) if H > 0 else 0.0,
+        "xspan": round(xw / H, 4) if H > 0 else 0.0,
+        "crosses_mid": bool(xmin < -eps and xmax > eps),
+        # side 用 bbox 中心而不是顶点均值：单侧件被顶点密度带偏时（95% 顶点挤在内侧），
+        # 均值会跨过 0 给出反侧；bbox 中心只反映几何外形。跨中线件仍给 L/R，由 part_roles 归一。
+        "side": ("L" if (xmin + xmax) / 2 > 0 else "R"),
         "top_bones": [[nm, round(w / tot, 3)] for nm, w in top],
         "height": round(H, 4),
     }

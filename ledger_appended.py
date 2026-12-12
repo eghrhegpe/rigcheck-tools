@@ -81,6 +81,10 @@ def apply(T):
         "entry": None,
         "purpose": "头/脸锚点的对抗输入攻击矩阵（11 条，按 P0/P1/P2 排；红=找到漏洞）"}
 
+    T["part_features_probe"] = {"file": "part_features_probe.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "PART 特征语义量对拍：11 条带真值攻击（尺度/侧别/退化输入），红=找到漏洞"}
+
     T["head_anchor_probe"] = {"file": "head_anchor_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "下巴判据的真值误差普查（4 头型族 × 2 肤色世界，只读）"}
@@ -114,7 +118,7 @@ def apply(T):
     T["rulebench"] = {"file": "rulebench.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "判据的尺子：28 条 lint 规则各自有没有负控（造违规必须报红），以及每张 baseline 净增多少条豁免"}
 
-    T["weight_ops"] = {"file": "weight_ops.py", "runner": "lib", "digest": None, "entry": None,
+    T["weight_ops"] = {"file": "weight/weight_ops.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
 
     T["pose_transfer"] = {"file": "pose_transfer.py", "runner": "blender_script",
@@ -137,11 +141,11 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "骨架/权重快照与差分：按(骨名→权重)字典比、骨表只增不改，加骨前钉住非目标件逐位不变"}
 
-    T["weight_influence_audit"] = {"file": "weight_influence_audit.py", "runner": "blender_script",
+    T["weight_influence_audit"] = {"file": "weight/weight_influence_audit.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "逐顶点权重数审计：VRM 只解析 4 个，>max 即退出码 1（离线绿/运行态不一致的入口）"}
 
-    T["weight_prune4"] = {"file": "weight_prune4.py", "runner": "blender_script",
+    T["weight_prune4"] = {"file": "weight/weight_prune4.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "裁到每顶点 <=N 权重（默认 4）后重新归一：导出前置，不进拟合环节"}
 
@@ -347,7 +351,7 @@ def apply(T):
                                "entry": None,
                                "purpose": "多骨×多角度切片矩阵：一次跑完 18 格切片+读数，供一眼扫全（ADR §二十.20）"}
 
-    T["weight_heat"] = {"file": "weight_heat.py", "runner": "blender_file",
+    T["weight_heat"] = {"file": "weight/weight_heat.py", "runner": "blender_file",
                             "digest": ("HEAT ", "weight_heat"),
                             "entry": None,
                             "purpose": "权重/拉伸热力图：固定正交机位出图，证明宽混合是设计、拉伸落在哪（ADR §二十.27）"}
@@ -357,12 +361,12 @@ def apply(T):
                           "entry": None,
                           "purpose": "取权重四元组 + 角度阶梯读数，供 heat_figs 出图（ADR §二十.27）"}
 
-    T["weight_diff"] = {"file": "weight_diff.py", "runner": "blender_file",
+    T["weight_diff"] = {"file": "weight/weight_diff.py", "runner": "blender_file",
                             "digest": ("dispHot", "weight_diff", "TOPO_MISMATCH"),
                             "entry": None,
                             "purpose": "四同对照：两版权重同姿势顶点位移差/热边/翻面，抓「和=1 但已塌」（ADR §二十.29）"}
 
-    T["weight_group_audit"] = {"file": "weight_group_audit.py", "runner": "blender_file",
+    T["weight_group_audit"] = {"file": "weight/weight_group_audit.py", "runner": "blender_file",
                                    "digest": ("WEIGHT_AUDIT|", "DROP_ORPHANS|"),
                                    "entry": None,
                                    "purpose": "顶点组↔骨对账 + 孤儿组清理 + 形变骨口径影响数/权重和复检（XF_Tools merge 后清场，2026-12-09）"}
@@ -380,11 +384,11 @@ def apply(T):
                           "digest": ("GLB ", "JSON|"), "entry": None,
                           "purpose": "交付口径探针：导出 glb → 重导入 → 同姿势并列 blend/glb 读数（ADR §二十.45 方案 A）"}
 
-    T["weight_bind_probe"] = {"file": "weight_bind_probe.py", "runner": "blender_file",
+    T["weight_bind_probe"] = {"file": "weight/weight_bind_probe.py", "runner": "blender_file",
                                   "digest": ("WBPROBE ", "JSON|"), "entry": None,
                                   "purpose": "权重绑定诊断：影响数/权重和体检 + 跨骨对 p99.9 + L1 分桶 + 最坏长边（ADR §二十.48）"}
 
-    T["weight_fix_probe"] = {"file": "weight_fix_probe.py", "runner": "blender_file",
+    T["weight_fix_probe"] = {"file": "weight/weight_fix_probe.py", "runner": "blender_file",
                                  "digest": ("WBFIX ", "JSON|"), "entry": None,
                                  "purpose": "权重修复可用性实验：归一化 / 拉普拉斯平滑，量在 glb 交付口径（ADR §二十.48）"}
 
@@ -420,7 +424,7 @@ def apply(T):
                                   "digest": ("SEAMLOCK", "Saved|"), "entry": None,
                                   "purpose": "拆件切缝权重锁定实验：贴合点权重取平均(+外圈平滑)，压白牙（ADR §二十.54）"}
 
-    T["weight_format_check"] = {"file": "weight_format_check.py", "runner": "blender_file",
+    T["weight_format_check"] = {"file": "weight/weight_format_check.py", "runner": "blender_file",
                                      "digest": ("WFC ", "JSON|"), "entry": None,
                                      "purpose": "权重格式化体检：≤4 影响 / Σ=1 / 无 0 权 / 已绑 / 组名对骨（blend 与 glb 双尺）（ADR §二十.56）"}
 
@@ -428,7 +432,7 @@ def apply(T):
                                       "digest": ("SKCHK", "JSON|"), "entry": None,
                                       "purpose": "骨架摊派体检：带权重的骨必须挂在带权重骨下，否则引擎转脊柱时臂腿胸冻结（ADR §二十.65）"}
 
-    T["weight_fix_apply"] = {"file": "weight_fix_apply.py", "runner": "blender_file",
+    T["weight_fix_apply"] = {"file": "weight/weight_fix_apply.py", "runner": "blender_file",
                                  "digest": ("WFIX ", "Saved|"), "entry": None,
                                  "purpose": "权重修复落盘：归一化+拉普拉斯平滑（保 top4），写新 blend（ADR §二十.51）"}
 
@@ -604,7 +608,7 @@ def apply(T):
     T["uv_weld_pack"] = {"file": "uv/uv_weld_pack.py", "runner": "blender_script", "digest": None, "entry": None,
                             "purpose": "先按 0.1mm 量化焊重合顶点，再把组 UV pack 到 0–1（不重展）。"}
 
-    T["weight_slot_fix"] = {"file": "weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["weight_slot_fix"] = {"file": "weight/weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,
                                "purpose": "热区带权重平滑（「错骨小格」重分配）"}
 
     T["deliver_snapshot"] = {"file": "deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
@@ -838,5 +842,5 @@ def apply(T):
         "purpose": "工具产物→判词：fix_weights 报告有冲突边→FAIL，没测拖拽→UNKNOWN（不冒充绿）"}
     T["goal_ledger"] = {"file": "goal_ledger.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "目标交接账：切目标前验「文件收口了没/证据提交还在不在/测试还过不过」，不过就拦"}
-    T["weight_report"] = {"file": "weight_report.py", "runner": "lib", "digest": None, "entry": None,
+    T["weight_report"] = {"file": "weight/weight_report.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "fix_weights 诊断报告载荷（纯函数）：nothing_to_fix 也落盘——报告是证据不是副作用"}
