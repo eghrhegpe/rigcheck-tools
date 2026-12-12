@@ -49,6 +49,15 @@ def probe(path):
     degen = 0
     flipped = 0
     total_area = 0.0
+    # 全顶点 UV 包围盒（2026-12-12）：此前 ubox 只由「非退化三角」推出，退化三角的
+    # UV 被 continue 掉不进框 → 同一份 glb 这里得 0.9942、glb_uv_peek 得 0.9965，
+    # utilization 与 uv_fill_pct 差 0.2pt（75.56 vs 75.38）。填充率问的是「这张图被
+    # 填满多少」，退化三角的 UV 也占位置，所以框要用**全部** UV 顶点。
+    _au, _av = [], []
+    for t in tris:
+        _tv = t[0]
+        _au.extend((_tv[0], _tv[2], _tv[4]))
+        _av.extend((_tv[1], _tv[3], _tv[5]))
     for t in tris:
         tv = t[0]
         cr = tri_area2(tv[0], tv[1], tv[2], tv[3], tv[4], tv[5])
@@ -62,8 +71,7 @@ def probe(path):
         xs = (tv[0], tv[2], tv[4]); ys = (tv[1], tv[3], tv[5])
         data.append((min(xs), max(xs), min(ys), max(ys), ar, tv, t, t[3]))
     m = len(data)
-    ubox = (min(d[0] for d in data), max(d[1] for d in data),
-            min(d[2] for d in data), max(d[3] for d in data)) if data else None
+    ubox = (min(_au), max(_au), min(_av), max(_av)) if _au else None
     # 网格桶：边长 = 1/64，按中心入桶；桶键带材质 → 跨材质永不成对
     CS = 1.0 / 64.0
     grid = {}
