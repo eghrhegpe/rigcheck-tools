@@ -60,6 +60,8 @@ def closed(ob, arm=None):
     h, d = thigh_plane(ob.name, arm)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if (v.co - h).dot(d) < 0], context="VERTS")
     bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)
+    # 法线朝外统一：补洞面方向不定，depth_fast 靠它判内外，必须先理一遍
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.faces.ensure_lookup_table()
     V = [v.co.copy() for v in bm.verts]
     F = [[v.index for v in f.verts] for f in bm.faces]
@@ -93,3 +95,22 @@ def hit_depth(trees, p):
         if h[3] is not None:
             dep = h[3] if dep is None else min(dep, h[3])   # 最近的面，不是最远的腿
     return dep or 0.0
+
+
+def depth_fast(trees, p):
+    """同口径的快速版：单个最近面 + 法线符号判内外（要求闭合且法线朝外）。
+
+    与 hit_depth 的差别：hit_depth 每点最多 3 方向 × 48 步射线；本函数每点每腿 1 次
+    find_nearest。代价是依赖法线朝向——法线反了的件会整片判错，所以必须先用
+    hit_depth 抽样校准（probe 的 PEN_VALIDATE=1）。
+    """
+    best = None
+    pv = Vector(p)
+    for t in trees:
+        h = t.find_nearest(pv)
+        if h[3] is None:
+            continue
+        co, nor, _, dist = h
+        if (pv - co).dot(Vector(nor)) < 0.0 and (best is None or dist < best):
+            best = dist
+    return best or 0.0

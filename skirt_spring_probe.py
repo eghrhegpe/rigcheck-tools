@@ -178,6 +178,39 @@ disp = np.linalg.norm(V - rest[None], axis=2) * 1000.0   # (F, n)
 peak_v = int(disp.max(axis=1).argmax())
 Td = np.linalg.norm(T - T[0][None], axis=2)            # (F, k) 每帧每链末节位移
 peak_t = int(Td.max(axis=1).argmax())
+# ── 二段细化（REFINE=1）：先粗扫定位窗口，再对窗口帧做全量重测 ──
+if os.environ.get("REFINE") == "1" and pen_curve and LEGNAMES:
+    _trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGNAMES]
+    _win = {r["f"] for r in pen_curve if r["n"] > 0}
+    _win |= {f + d for f in list(_win) for d in (-1, 1) if 1 <= f + d <= FRAMES}
+    print("REFINE window=%d frames %s" % (len(_win), sorted(_win)))
+    _best = (0, 0.0, 0)
+    for f in sorted(_win):
+        v, _ = snap(f)
+        d = np.array([pl.hit_depth(_trees, Vector(q)) for q in v]) * 1000.0
+        n = int((d > 2.0).sum())
+        for r in pen_curve:
+            if r["f"] == f:
+                r["n_coarse"], r["max_coarse"] = r["n"], r["max_mm"]
+                r["n"], r["max_mm"] = n, round(float(d.max()), 2)
+                break
+        if float(d.max()) > _best[1]:
+            _best = (f, float(d.max()), n)
+    print("REFINE exact peak_f=%d max=%.2fmm n=%d" % _best)
+
+# ── 分段统计：抬腿段 / 保持段 / 回落段 ──
+if pen_curve:
+    _seg = (("抬腿", 12, 12 + RAMP), ("保持", 12 + RAMP, 12 + RAMP + HOLD),
+            ("回落", 12 + RAMP + HOLD, FRAMES))
+    for _nm, _a, _b in _seg:
+        _rs = [r for r in pen_curve if _a <= r["f"] <= _b]
+        if not _rs:
+            continue
+        _act = [r for r in _rs if r["n"] > 0]
+        print("SKIRT_SEG %s f%d-%d peak=%.1fmm n_max=%d 有穿透帧=%d/%d 宽度=%d帧 Σn=%d"
+              % (_nm, _a, _b, max(r["max_mm"] for r in _rs), max(r["n"] for r in _rs),
+                 len(_act), len(_rs), len(_act), sum(r["n"] for r in _rs)))
+
 print("SKIRT_READ spring=%d drop_mm=%.2f disp_max_mm=%.2f vpeak_f=%d tip_disp_max_mm=%.2f tpeak_f=%d"
       % (SPRING, drop, float(disp.max()), peak_v + 1,
          float(Td.max() * 1000.0), peak_t + 1))
@@ -241,6 +274,30 @@ if os.environ.get("POKE", "0") == "1":
                 bins += 1
                 worst = max(worst, d * 1000.0)
     print("POKE_AT_HOLD deg=%.0f bins=%d max=%.2fmm" % (DEG, bins, worst))
+
+# ── 尺子校准（PEN_VALIDATE=1）：hit_depth vs depth_fast 同点对比 ──
+if os.environ.get("PEN_VALIDATE") == "1" and LEGNAMES:
+    import time as _tm
+    _trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGNAMES]
+    _vf = int(os.environ.get("VALIDATE_F", "32"))
+    sc.frame_set(_vf)
+    dg.update()
+    _v, _ = snap(_vf)
+    _q = _v[::max(1, len(_v) // 400)]
+    _t0 = _tm.time()
+    _slow = np.array([pl.hit_depth(_trees, Vector(q)) for q in _q]) * 1000.0
+    _t1 = _tm.time()
+    _fast = np.array([pl.depth_fast(_trees, Vector(q)) for q in _q]) * 1000.0
+    _t2 = _tm.time()
+    _hit = _slow > 0.01
+    _fhit = _fast > 0.01
+    _dis = int((_hit != _fhit).sum())
+    _err = np.abs(_slow - _fast)[_hit & _fhit]
+    print("PEN_VALIDATE f=%d n=%d slow=%.2fs fast=%.2fs speedup=%.1fx 内外不一致=%d(%.1f%%) "
+          "共同命中点深度误差 max=%.2f p95=%.2f mm"
+          % (_vf, len(_q), _t1 - _t0, _t2 - _t1, (_t1 - _t0) / max(1e-6, _t2 - _t1),
+             _dis, 100.0 * _dis / len(_q), float(_err.max()) if len(_err) else 0.0,
+             float(np.percentile(_err, 95)) if len(_err) else 0.0))
 
 # ── 受力场染色（PFIELD=1）：峰值帧逐顶点穿深 → 顶点色 + 三视 + 接触量 ──
 if os.environ.get("PFIELD") in ("1", "2") and LEGNAMES:
