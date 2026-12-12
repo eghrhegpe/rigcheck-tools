@@ -1093,6 +1093,25 @@ def _tool_index_only_grew(have_text: str, want_text: str):
     return added or None
 
 
+def _index_names(text: str) -> list[str]:
+    """`auto:tool-index` 的第一列（反引号里的相对路径），按出现顺序。
+
+    为什么单独一个口径：这张表的「在用(N)/待归档」按 docstring 是**导航**而非判据
+    （`_usage_counts` 自己写着「不进闸门」），但它随任何脚本增删、任何文档提词而变——
+    于是每加一个测试件就要重生成 016，否则 CI 红在「生成块过期」。
+    闸门只该守「该在表里的在、不该在的不在」，这里就只比名字集合。
+    """
+    out = []
+    for ln in text.splitlines():
+        if not ln.startswith("|"):
+            continue
+        cell = ln.split("|")[1].strip()
+        m = re.match(r"^`([^`]+)`$", cell)
+        if m and not m.group(1).startswith("（共"):
+            out.append(m.group(1))
+    return out
+
+
 def check(root: Path) -> tuple[list[str], list[str]]:
     """比对磁盘上的生成块与现算的块。返回 (problems, infos)。"""
     root = Path(root).resolve()
@@ -1110,6 +1129,10 @@ def check(root: Path) -> tuple[list[str], list[str]]:
 
     def _cmp(doc, label, have, want, inline: bool, blk: str | None = None):
         if _strip_src(have) == _strip_src(want):
+            return
+        if blk == "tool-index" and _index_names(have) == _index_names(want):
+            # 名字集合一致：差异只在「在用(N)」或首句摘要——那是导航信息，
+            # 每加一个脚本/每写一句文档都会变，不能拿来判红（见 _index_names）。
             return
         rel = doc.relative_to(root)
         # CI 只 clone 账仓：以 `_rigcheck/reports/` 为真源的块（uv-census / critique-*）
