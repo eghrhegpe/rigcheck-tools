@@ -212,6 +212,17 @@ def _asset_names() -> list[str]:
 _ASSET_NAMES = _asset_names()
 
 
+def _script_path(here: Path, stem: str) -> Path:
+    """根 → 一级族目录（与 registry.find_script 同口径，这里避免跨模块耦合）。"""
+    p = here / f"{stem}.py"
+    if p.exists():
+        return p
+    for d in sorted(here.iterdir()):
+        if d.is_dir() and (d / f"{stem}.py").exists():
+            return d / f"{stem}.py"
+    return p
+
+
 def draft(here: Path, stems: list[str]) -> list[tuple[str, str]]:
     """给每个未收编脚本生成可直接贴进 `rigcheck_tools.TOOLS` 的一条。
 
@@ -224,7 +235,13 @@ def draft(here: Path, stems: list[str]) -> list[tuple[str, str]]:
     import toollint
     out = []
     for stem in stems:
-        f = here / f"{stem}.py"
+        # 脚本可能已进族目录（head/ uv/ rig/ …）：只拼根路径会在 draft() 里
+        # FileNotFoundError，而"未收编"清单恰恰来自 git 跟踪名，族内件一定会在里面。
+        f = _script_path(here, stem)
+        if not f.exists():
+            # git 跟踪名与磁盘不一致（改名 / rm --cached 还没提交）：不出草稿。
+            # 猜一份等于把「盘上没有」写成「已收编」，比不写更糟。
+            continue
         bpy = toollint._imports_bpy(f)
         src = f.read_text(encoding="utf-8", errors="replace")
         has_main = "__main__" in src
