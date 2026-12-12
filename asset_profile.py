@@ -17,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pose_audit  # noqa: E402
-import uv_probe  # noqa: E402
+from uv import uv_probe  # noqa: E402
 from mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import SUSPECT_BONE_SHARE  # noqa: E402  （跨半身骨判定线唯一来源）
 

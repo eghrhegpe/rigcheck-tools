@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()   # docs/143 修复 #6：GBK 控制台下中文断言会抛
-import uv_area_budget as ab  # noqa: E402
+from uv import uv_area_budget as ab  # noqa: E402
 
 
 def _write_obj(path, quads=2):

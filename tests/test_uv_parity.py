@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import glb_uv_overlap_peek as peek  # noqa: E402
-import uv_overlap as uo  # noqa: E402
+from uv import uv_overlap as uo  # noqa: E402
 
 
 def _tri(*pts):

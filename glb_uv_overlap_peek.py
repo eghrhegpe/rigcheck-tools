@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 同仓 glbchun
 from pathlib import Path
 import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  (docs/143 修复 #6)
-from uv_overlap import (acc_rows, collect_tris, _line_hit, clip_area,  # noqa: E402 -- 唯一实现：uv_overlap.py
+from uv.uv_overlap import (acc_rows, collect_tris, _line_hit, clip_area,  # noqa: E402 -- 唯一实现：uv_overlap.py
                         selftest, load, mat_mul, overlap_area,
                         world_mats, xform, tri_area2)
 

@@ -28,8 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import uv_seam_metrics as M
-
+from uv import uv_seam_metrics as M
 ZONES = ["眼周L", "眼周R", "眉骨", "鼻", "嘴", "发际", "耳侧L", "耳侧R",
          "头顶", "后脑", "面部其余", "下颌/颈"]
 

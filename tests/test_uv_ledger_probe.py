@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from uv_ledger_probe import probe  # noqa: E402
+from uv.uv_ledger_probe import probe  # noqa: E402
 from texture_structure_probe import DIST  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -145,7 +145,7 @@ def main() -> int:
               f"full_1440 下可降到 1024 的有 {plan_drop_1k} 件（密度判据给结论，不再用 coverage 线）")
 
     print("\n[四象限：密度 × 内容]")
-    from uv_ledger_probe import quadrant
+    from uv.uv_ledger_probe import quadrant
     check(quadrant("OK", 2.0, 0.55) == "别动", "甜品店：密度够但 2.0 DN/cm + 55% 平涂 → 别动")
     check(quadrant("LOW", 11.3, 0.31) == "先重画", "莲（现状）：密度不够且内容偏空 → 先重画")
     check(quadrant("LOW", 36.7, 0.13) == "值得升档", "芦花若不足：内容密 → 值得升档")
@@ -164,7 +164,7 @@ def main() -> int:
 
     print("\n[细节阶梯：降档到底砍掉了什么]")
     import trimesh
-    from uv_ledger_probe import detail_ladder
+    from uv.uv_ledger_probe import detail_ladder
     ladders = {}
     for nm, pth in (("莲", CASES[3][2]), ("丛雨", CASES[0][2])):
         sc = trimesh.load(str(pth), process=False)

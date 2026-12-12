@@ -2607,7 +2607,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not cands:
                 return self._json({"error": f"{base} 无 uv_area_budget 读数（先跑 uv_area_budget.py --json）"}, 404)
             try:
-                from uv_area_budget import area3d_build
+                from uv.uv_area_budget import area3d_build
                 r = area3d_build(src, max(cands)[1])
                 if "error" in r:
                     return self._json(r, 500)

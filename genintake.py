@@ -387,7 +387,7 @@ def analyze_one(p):
                    boundary=pk["weld_boundary_edges"], nonmanifold=pk["weld_nonmanifold_edges"],
                    flip=pk["flip_edges"], neg_vol=pk["neg_vol_comps"], uv=pk["uv"], mb=pk["mb"])
         if pk["uv"]:
-            import uv_peek
+            from uv import uv_peek
             fvs, fvts, vt, vc, _, _ = uv_peek.parse_uv(str(p))
             row["uv_islands"] = uv_peek.uv_island_count(fvs, fvts, vt, vc)
     else:

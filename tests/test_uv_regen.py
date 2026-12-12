@@ -16,9 +16,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import uv_regen as R
-
-
+from uv import uv_regen as R
 def _box_obj(path, extra_loose=True, extra_degenerate=True):
     V = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
     if extra_loose:

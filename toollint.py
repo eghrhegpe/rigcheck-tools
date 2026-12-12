@@ -208,6 +208,11 @@ def _script_refs(here: Path):
             continue
         t = p.read_text(encoding="utf-8", errors="replace")
         mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
+        # 族目录写法（2026-12-12 分层）：`from uv.uv_x import a` 的模块是 `uv.uv_x`，
+        # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖
+        for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+([A-Za-z0-9_]+)", t, re.M):
+            mentioned.add(_m.group(1).split(".")[-1])
+            mentioned.add(_m.group(2))
         mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
         refs[p.stem] = mentioned
     return refs

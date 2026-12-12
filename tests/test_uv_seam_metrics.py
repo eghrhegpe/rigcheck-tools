@@ -15,9 +15,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import uv_seam_metrics as m
-
-# 几何：两个并排正方形（各两三角），共享中间一条边（长度 10mm）
+from uv import uv_seam_metrics as m  # 几何：两个并排正方形（各两三角），共享中间一条边（长度 10mm）
 P6 = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 1, 0], [1, 1, 0], [2, 1, 0]], float) * 10
 F6 = np.array([[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]], int)
 

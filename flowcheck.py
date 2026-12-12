@@ -22,7 +22,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
 import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
-import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
+from uv import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
 from rigcheck_util import (ensure_utf8_stdio, ledger_path, auto_bind_root,  # noqa: E402
                            read_json,
                            load_obj_faces, write_json)  # noqa: E402

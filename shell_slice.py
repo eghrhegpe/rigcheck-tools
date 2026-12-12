@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 import mesh_topo  # noqa: E402
-import uv_peek  # noqa: E402
+from uv import uv_peek  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
 

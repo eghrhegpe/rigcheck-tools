@@ -320,7 +320,7 @@ def uv_per_vertex(path, nv, polys, coords):
     if ext != ".obj":
         return [], [], {"reason": "unsupported-format"}
     try:
-        from uv_peek import parse_uv
+        from uv.uv_peek import parse_uv
         faces_v, faces_vt, vt, _vc, _mtl, _tex = parse_uv(path)
     except Exception as e:
         return [], [], {"reason": f"parse-uv: {type(e).__name__}"}

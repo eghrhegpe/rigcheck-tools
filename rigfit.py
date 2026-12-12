@@ -91,7 +91,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
             det = f"{p['uv']:,} 条 vt" + ("；mtllib 引用了贴图" if p["mtllib"] else "")
             lvl = "OK"
             try:
-                import uv_peek
+                from uv import uv_peek
                 from rigcheck_util import UV_ISLAND_GATE, load_obj_faces
                 _uv = _ro.get("uv")
                 if _uv:

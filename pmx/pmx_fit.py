@@ -33,7 +33,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.dirname(HERE))  # 族目录：仓库根（_rigcheck/）
+sys.path.insert(0, HERE)                  # 族目录：族内互引（pmx_peek）
 import pmx_peek  # noqa: E402
 from pathlib import Path  # noqa: E402
 

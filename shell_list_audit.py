@@ -42,7 +42,7 @@ _FIELDS = [
 
 
 def uv_island_per_face(obj):
-    import uv_peek
+    from uv import uv_peek
     faces_v, faces_vt, vt, nv, _, _ = uv_peek.parse_uv(obj["path"])
     # 与 shell_stats 同一焊接映射：从坐标重建（避免再读一遍 v/f）
     remap, qmap = {}, {}

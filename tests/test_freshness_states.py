@@ -71,7 +71,7 @@ ok("换义文案带列名", "sheet" in (part_peek.semantic_gap(1) or [""])[0],
    str(part_peek.semantic_gap(1)))
 
 # 1c) UV 读数同一套：r3 之前一律不可比
-import uv_peek  # noqa: E402
+from uv import uv_peek  # noqa: E402
 ok("UV 换义表有 r3", bool(uv_peek.uv_semantic_gap(1)), "空")
 ok("UV 现役版本无换义", uv_peek.uv_semantic_gap(uv_peek.UV_TOOL_REV) == [], "不该有")
 

@@ -126,7 +126,7 @@ def uv_islands_of(udir: Path, read_stem: str, src_path=None):
         v, basis = d.get("uv_islands"), "raw"
     if not isinstance(v, (int, float)):
         return None, "unpinned", basis   # 零 UV 件只有 {file,vt,verdict}，无岛数键
-    import uv_peek
+    from uv import uv_peek
     try:
         rev = int(d.get("tool_rev") or 0)   # 旧存量可能是日期串（'2026-12-01b'），判不了新鲜
     except ValueError:

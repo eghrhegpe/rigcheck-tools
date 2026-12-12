@@ -250,7 +250,7 @@ def gate_obj(path, intent="bind"):
         det = f"{pk['uv']:,} 条 vt"
         lvl = "PASS"
         try:
-            import uv_peek
+            from uv import uv_peek
             fvs, fvts, vt, vc, _m, _t = uv_peek.parse_uv(path)
             isl = uv_peek.uv_island_count(fvs, fvts, vt, vc)
             ro["uv_islands"] = isl

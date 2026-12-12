@@ -1135,7 +1135,7 @@ class TestObjUvEdgeCases(unittest.TestCase):
     def test_negative_obj_indices_normalized(self):
         """R38-F45：-1=末顶点；归一前 remap 全 miss（weld_shells 恒 0）、下游 IndexError。"""
         import rigcheck_util
-        import uv_peek
+        from uv import uv_peek
         with tempfile.TemporaryDirectory() as tmp:
             p = self._write(tmp, "neg.obj",
                             "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
@@ -1152,7 +1152,7 @@ class TestObjUvEdgeCases(unittest.TestCase):
         """R38-F41/F47：无 vt 面夹在中间不得让 face_meta 错位/二次解析。"""
         import contextlib
         import io
-        import uv_area_budget
+        from uv import uv_area_budget
         with tempfile.TemporaryDirectory() as tmp:
             p = self._write(tmp, "mixed.obj",
                             "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
@@ -1176,8 +1176,8 @@ class TestObjUvEdgeCases(unittest.TestCase):
         """R38-F43/F46：与 uv_peek 同口径 + 无参 usage 退 2 + 可导入。"""
         import contextlib
         import io
-        import uv_peek
-        import uv_island_stats
+        from uv import uv_peek
+        from uv import uv_island_stats
         with tempfile.TemporaryDirectory() as tmp:
             p = self._write(tmp, "seam.obj",
                             "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
@@ -1308,6 +1308,13 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         p = here / name
         if not p.exists():
             p = here / "legacy" / name
+        if not p.exists():                       # 族目录（2026-12-12 分层）：uv/、pmx/ 等
+            import registry
+            for d in registry.family_dirs(here):
+                f = d / name
+                if f.exists():
+                    p = f
+                    break
         return p.read_text(encoding="utf-8")
 
     # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
@@ -1446,7 +1453,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             udir.mkdir(parents=True)
             src = root / "src.obj"
             src.write_bytes(b"v 0 0 0\n")
-            import uv_peek
+            from uv import uv_peek
             from rigcheck_util import sha256_of as _sha
             sha_now = _sha(src, short=16)
             # 读数带 tool_rev（匹配当前）+ src_sha（旧件的）→ 必须 stale
@@ -1597,7 +1604,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F69/F74：uv_hot_check F 段「没就绪/JS 抛错」≠「面板没隐藏」----
     def test_uv_hot_empty_state_judge(self):
-        import uv_hot_check as u
+        from uv import uv_hot_check as u
         ok, _d, blocked = u.judge_empty_state(False, None)
         self.assertFalse(ok)
         self.assertTrue(blocked, "等 __viewerReady 超时 = 环境问题，不是业务 FAIL")

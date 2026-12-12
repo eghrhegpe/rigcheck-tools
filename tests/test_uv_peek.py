@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 ensure_utf8_stdio()
-import uv_peek                                    # noqa: E402
+from uv import uv_peek  # noqa: E402
 
 
 def write_obj(base: Path, name: str, verts, uvs, faces, mtl: dict | None = None):

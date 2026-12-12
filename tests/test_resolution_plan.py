@@ -200,7 +200,7 @@ def main() -> int:
     import trimesh as _tm
     import numpy as _np
     from xatlas_pack import atlas_generate as _ag
-    from uv_ledger_probe import util as _util
+    from uv.uv_ledger_probe import util as _util
     _g = _tm.load(rp.DEFAULT_CASES["莲·常服"], process=False)
     _geo = max(list(_g.geometry.values()), key=lambda x: len(x.faces))
     _V = _np.asarray(_geo.vertices, _np.float64)
