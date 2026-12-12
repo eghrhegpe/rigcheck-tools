@@ -1,0 +1,212 @@
+"""四边面规则度与布线密度原语（纯 numpy，零 bpy）。
+
+分工：
+  `core/topo.py`  管「边怎么连」——非流形边、边界边、度数、连通壳。
+  `core/quadq.py` 管「面规不规则」——四边形 scaled jacobian、长宽比、正交度、
+                  角偏差、扭转、奇异点聚集、相邻面面积比。
+
+几何口径对齐 quad-retopology 的 `retopo_core.quad_fields`（MIT），公式逐行照抄，
+用于和上游读数交叉校验；`tests/test_quadq.py` 用解析解钉死（正方形 sj=1、菱形
+aspect=2、凹四边形 sj<0）。
+
+术语：
+  sj        角点 scaled jacobian = (cross(e_next, e_prev)·Nf)/(|e_next||e_prev|)。
+            正方形四角全 1；负值 = 凹角或翻转面，是硬伤。
+  aspect    对边和之比 max(r, 1/r)，正方形 1，长条面 >1。
+  ortho     两组对边中线的 |cos|，正方形 0，越接近 0 越正交。
+  angle_dev 四角内角对 90° 的最大偏差（面级，不是逐角分位）。
+  singular  内部 valence≠4 的顶点。**与上游不同的口径**：上游 `pole` 还要求
+            「周围全是四边面」（`all_quads_around`），在三角/四边混合网格上
+            会把几乎每个顶点判成极点（实测 546 个连片，失去意义）。
+            这里只按度数判奇异，跨面型可比。
+            （上游的严格口径要求「周围全是四边面」，在混合网格与开放网格上会
+            把几乎全部顶点判成极点——实测 2,402/2,402，已丢弃不用。）
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from core import topo as _topo
+
+
+def _unit(a):
+    return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-30)
+
+
+def quad_index(faces):
+    """→ (idx, Q)：4 边面的面序号与该面的 4 个顶点 (q,4) int64。"""
+    idx = [i for i, f in enumerate(faces) if len(f) == 4]
+    if not idx:
+        return np.zeros(0, dtype=np.int64), np.zeros((0, 4), dtype=np.int64)
+    return np.asarray(idx, dtype=np.int64), np.asarray([faces[i] for i in idx], dtype=np.int64)
+
+
+def quad_fields(V, Q):
+    """四边形质量字段。Q 为 (q,4) 顶点编号；V 为 (n,3) 坐标。角度单位：度。"""
+    Q = np.asarray(Q, dtype=np.int64).reshape(-1, 4)
+    if Q.size == 0:
+        z = np.zeros(0)
+        return {k: z for k in ("sj_min", "angle_dev", "angle_min", "angle_max",
+                               "aspect", "ortho_cos", "warp", "area", "opp_edge_ratio")}
+    P = np.asarray(V, dtype=float)[Q]
+    nxt, prv = np.roll(P, -1, axis=1), np.roll(P, 1, axis=1)
+    newell = np.cross(P, nxt).sum(axis=1)
+    area = 0.5 * np.linalg.norm(newell, axis=1)
+    Nf = _unit(newell)
+    en, ep = nxt - P, prv - P
+    ln = np.linalg.norm(en, axis=2)
+    lp = np.linalg.norm(ep, axis=2)
+    den = np.maximum(ln * lp, 1e-30)
+    sj = (np.cross(en, ep) * Nf[:, None, :]).sum(2) / den
+    ang = np.degrees(np.arccos(np.clip((en * ep).sum(2) / den, -1, 1)))
+    L = np.linalg.norm(nxt - P, axis=2)                    # ab, bc, cd, da
+    r = (L[:, 0] + L[:, 2]) / np.maximum(L[:, 1] + L[:, 3], 1e-30)
+    aspect = np.maximum(r, 1.0 / np.maximum(r, 1e-30))
+    a, b, c, d = P[:, 0], P[:, 1], P[:, 2], P[:, 3]
+    u, v = 0.5 * ((b - a) + (c - d)), 0.5 * ((d - a) + (c - b))
+    ortho = np.abs((u * v).sum(1)) / np.maximum(
+        np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1), 1e-30)
+    n1, n2 = _unit(np.cross(b - a, c - a)), _unit(np.cross(c - a, d - a))
+    n3, n4 = _unit(np.cross(c - b, d - b)), _unit(np.cross(d - b, a - b))
+    w1 = np.degrees(np.arccos(np.clip((n1 * n2).sum(1), -1, 1)))
+    w2 = np.degrees(np.arccos(np.clip((n3 * n4).sum(1), -1, 1)))
+    warp = np.maximum(w1, w2)
+    opp_ratio = np.maximum(
+        np.maximum(L[:, 0], L[:, 2]) / np.maximum(np.minimum(L[:, 0], L[:, 2]), 1e-30),
+        np.maximum(L[:, 1], L[:, 3]) / np.maximum(np.minimum(L[:, 1], L[:, 3]), 1e-30))
+    return {"sj_min": sj.min(axis=1), "angle_dev": np.abs(ang - 90.0).max(axis=1),
+            "angle_min": ang.min(axis=1), "angle_max": ang.max(axis=1),
+            "aspect": aspect, "ortho_cos": ortho, "warp": warp, "area": area,
+            "opp_edge_ratio": opp_ratio}
+
+
+def vertex_stats(n, faces, edges):
+    """→ dict(valence, n_faces, boundary, all_quads)：每个顶点的度数、面数、是否边界、周围是否全四边面。
+
+    边界判据 `valence < 2*n_faces`：闭合扇里每个面贡献 2 条邻边（valence == 2*n_faces），
+    开口扇缺一条（valence == 2*n_faces - 1）。非流形边会让 valence 更大，不会被误判成边界。
+    """
+    n = int(n)
+    e = np.asarray(edges, dtype=np.int64).reshape(-1, 2)
+    valence = _topo.valence(n, e)
+    nfr = np.zeros(n, dtype=np.int64)
+    allq = np.ones(n, dtype=bool)
+    for poly in faces:
+        q = len(poly) == 4
+        for v in poly:
+            nfr[v] += 1
+            if not q:
+                allq[v] = False
+    boundary = valence < 2 * nfr
+    return {"valence": valence, "n_faces": nfr, "boundary": boundary, "all_quads": allq}
+
+
+def singular_clusters(n, edges, valence, boundary):
+    """奇异点（内部 valence≠4）及经网格边连通的聚集。
+
+    → dict(count, max_cluster, clusters_sorted[:10], boundary_count)
+    三角为主的网格里 valence=6 遍地，count 会很大但 **max_cluster 才是信号**：
+    一片连着的奇异点会让该区域弯曲无法预测，孤立的几个点本身无害。
+    """
+    n = int(n)
+    m = (~boundary) & (valence != 4)
+    e = np.asarray(edges, dtype=np.int64).reshape(-1, 2)
+    sub = e[m[e[:, 0]] & m[e[:, 1]]] if len(e) else e.reshape(0, 2)
+    uf = _topo.UnionFind(n)
+    for a, b in sub:
+        uf.union(int(a), int(b))
+    sizes = {}
+    for v in np.nonzero(m)[0]:
+        sizes[uf.find(int(v))] = sizes.get(uf.find(int(v)), 0) + 1
+    sz = sorted(sizes.values(), reverse=True)
+    return {"count": int(m.sum()), "max_cluster": int(sz[0]) if sz else 0,
+            "clusters": sz[:10], "boundary_count": int(boundary.sum())}
+
+
+def area_ratio_p95(V, faces, edges):
+    """相邻两面面积比 p95。比例 1 = 密度均匀；>2 说明面片大小突变。
+
+    只用被恰好两个面共用的边（边界/非流形边不构成「相邻」）。
+    """
+    V = np.asarray(V, dtype=float)
+    area = np.zeros(len(faces))
+    for i, poly in enumerate(faces):
+        P = V[list(poly)]
+        area[i] = 0.5 * np.linalg.norm(np.cross(P, np.roll(P, -1, axis=0)).sum(axis=0))
+    acc = {}
+    for fi, poly in enumerate(faces):
+        k = len(poly)
+        for i in range(k):
+            a, b = int(poly[i]), int(poly[(i + 1) % k])
+            acc.setdefault((a, b) if a < b else (b, a), []).append(fi)
+    rs = []
+    for fl in acc.values():
+        if len(fl) == 2:
+            a1, a2 = area[fl[0]], area[fl[1]]
+            if a1 > 0 and a2 > 0:
+                rs.append(max(a1, a2) / min(a1, a2))
+    if not rs:
+        return None, 0
+    return float(np.percentile(rs, 95)), len(rs)
+
+
+def edges_from_faces(faces):
+    """面表 → 唯一无向边 (N,2)。与 core.topo.face_edge_counts 同一套键。"""
+    E, _ = _topo.face_edge_counts(faces)
+    return E
+
+
+def summarize(V, faces):
+    """一次性给出布线质量汇总。纯函数，不读文件、不启 blender。"""
+    V = np.asarray(V, dtype=float)
+    n = len(V)
+    nf = len(faces)
+    arity = np.array([len(f) for f in faces], dtype=np.int64) if nf else np.zeros(0, dtype=np.int64)
+    E = edges_from_faces(faces)
+    L = _topo.edge_lengths(V, E) if len(E) else np.zeros(0)
+    h = float(L.mean()) if L.size else 0.0
+    cv = float(L.std() / h) if h > 0 else 0.0
+    qi, Q = quad_index(faces)
+    qf = quad_fields(V, Q)
+    st = vertex_stats(n, faces, E)
+    sing = singular_clusters(n, E, st["valence"], st["boundary"])
+    arr95 = area_ratio_p95(V, faces, E)
+    out = {
+        "verts": n, "faces": nf, "h_mm": h * 1000,
+        "edge_length_cv": cv,
+        "faces_quad": int((arity == 4).sum()), "faces_tri": int((arity == 3).sum()),
+        "faces_ngon": int((arity > 4).sum()),
+        "quad_ratio": float((arity == 4).mean()) if nf else 0.0,
+        "quad": {
+            "count": int(qi.size),
+            "sj_min": _r(_min(qf["sj_min"])),
+            "sj_p05": _r(_pct(qf["sj_min"], 5)),
+            "flipped": int((qf["sj_min"] < 0).sum()) if qi.size else 0,
+            "aspect_p95": _r(_pct(qf["aspect"], 95)),
+            "ortho_cos_p95": _r(_pct(qf["ortho_cos"], 95)),
+            "angle_dev_p95": _r(_pct(qf["angle_dev"], 95)),
+            "warp_p95": _r(_pct(qf["warp"], 95)),
+            "opp_edge_ratio_p95": _r(_pct(qf["opp_edge_ratio"], 95)),
+        },
+        "density": {"area_ratio_p95": _r(arr95[0]), "neighbor_pairs": arr95[1]},
+        "singular": {"count": sing["count"], "max_cluster": sing["max_cluster"],
+                     "top_clusters": sing["clusters"], "boundary_verts": sing["boundary_count"]},
+    }
+    return out
+
+
+def _min(a):
+    a = np.asarray(a, dtype=float)
+    return float(a.min()) if a.size else None
+
+
+def _pct(a, p):
+    a = np.asarray(a, dtype=float)
+    a = a[np.isfinite(a)]
+    return float(np.percentile(a, p)) if a.size else None
+
+
+def _r(x, nd=4):
+    """数据层不截断精度：返回原值。格式化是调用方（CLI / 报告）的事，
+    否则与上游逐位校验会被 round 到 4 位挡住。"""
+    return None if x is None else float(x)

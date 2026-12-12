@@ -17,5 +17,7 @@ def parse_obj(path):
                 VT.append([float(x) for x in ln.split()[1:3]])
             elif ln.startswith("f "):
                 e = [s.split("/") for s in ln.split()[1:]]
-                F.append(([int(x[0]) - 1 for x in e], [int(x[1]) - 1 for x in e]))
+                # 裸索引 `f a b c` 没有 vt 段；`f a//c` 的中段为空。两种都留 -1（见模块 docstring）
+                F.append(([int(x[0]) - 1 for x in e],
+                          [(int(x[1]) - 1) if len(x) > 1 and x[1] else -1 for x in e]))
     return np.array(V), np.array(VT), F

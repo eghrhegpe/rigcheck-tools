@@ -2888,6 +2888,21 @@ def cmd_docdup(a) -> int:
     return 1 if problems else 0
 
 
+def cmd_topoflow(a) -> int:
+    """布线规则度（只读，不开 Blender）。
+
+    与 defect_inv 分工：那边管「有没有缺陷」（非流形/绕向/退化/自交/壁厚），
+    这边管「线布得好不好」（四边面翻转、奇异点连片、相邻面面积比、边长 CV）。
+    同一件可以缺陷全 0 而布线全烂——那批件此前没有探针覆盖。
+    门槛全在 rigcheck_util（SINGULAR_CLUSTER_MAX 等），本命令不留常数。
+    """
+    import topo_flow
+    argv = list(a.mesh)
+    if getattr(a, "json_out", None):
+        argv += ["--json", a.json_out]
+    return topo_flow.main(argv)
+
+
 def cmd_dedup(a) -> int:
     """统一查重入口：一条命令聚合三层重复/该动手信号（只读、不阻断）。
 
@@ -6694,6 +6709,13 @@ def _parse_docs(sub, common):
     du.add_argument("--json", dest="json_out", default=None,
                     help="把文件级读数写到指定 json（默认 _rigcheck/reports/dedup_files.json）")
     du.set_defaults(func=cmd_dedup)
+
+    tf = sub.add_parser("topofl",
+                        help="布线规则度：四边面翻转/奇异点连片/相邻面积比/边长CV（只读，不开 Blender）",
+                        parents=[common])
+    tf.add_argument("mesh", nargs="+", help="一个或多个 .obj（源件/成品件都行）")
+    tf.add_argument("--json", dest="json_out", default=None, help="读数落盘到指定 json")
+    tf.set_defaults(func=cmd_topoflow)
 
     cr = sub.add_parser("critique", help="锐评结论台账校验：预先声明的主题域 + 三档 + 证据必挂 + 落地必填",
                         parents=[common])
