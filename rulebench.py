@@ -35,6 +35,7 @@ CONTROLS = {
     "scripts-increment": "tests/test_toollint_scripts_increment.py",
     "stdio-guard": "tests/test_toollint_dual_host.py",
     "unbound-name": "tests/test_toollint_dual_host.py",
+    "readout-fp": "tests/test_readout_fp_scope.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
 }
 
@@ -53,7 +54,6 @@ NO_CONTROL = {
     "outfit-source": "三处同口径，负控可造（待补）",
     "pose-mode": "存盘踩默认，需要 .blend（未做）",
     "readout-abs-path": "读数含绝对路径，负控可造（待补）",
-    "readout-fp": "读数缺指纹，负控可造（待补）",
     "render-common-mirror": "三脚本同源，负控可造（待补）",
     "shim-copies": "垫片副本，负控可造（待补）",
     "three-cache-fresh": "缓存落后，需要资产树（未做）",
@@ -61,6 +61,17 @@ NO_CONTROL = {
     "tripo-config": "配置漂移，负控可造（待补）",
     "uv-code-tables": "UV 码表，负控可造（待补）",
     "uv-mirror": "镜像值，负控可造（待补）",
+    # ── 钩子（run_fast）独有的 9 条：2026-12-12 补登记，此前连同量程都没进账 ──
+    "exit-code": "SystemExit(字符串) 契约，负控可造（待补）",
+    "test-exit": "test_*.py 的 __main__ 退码，负控可造（待补）",
+    "dead-fallback": "两种兜底形状，负控可造（待补）",
+    "polygon-fan": "多边形面积三角扇，负控可造（待补）",
+    "atomic-tmp": "原子写临时名唯一，负控可造（待补）",
+    "import-order": "仓内 import 早于路径自举，负控可造（待补）",
+    "silent-broad-except": "静默吞异常，负控可造（待补）",
+    "hardcoded-asset-name": "资产名写死（钩子侧同一条）",
+    "asset-name": "同 hardcoded-asset-name（钩子里用短名），负控可造（待补）",
+    "banner-visible": "判词横幅可见性，负控要造 run.py keep 摘要（未做）",
 }
 
 BASELINES = [
@@ -80,8 +91,22 @@ def uncovered_rules(rules, controls=CONTROLS, frozen=NO_CONTROL) -> list[str]:
 
 
 def rules_from_source() -> list[str]:
+    """全量 + 钩子（run_fast）两处打印的规则名都要在账上。
+
+    2026-12-12 实测：账原来是 28 条（全量口径），而 pre-commit 跑的是 `run_fast` 那 10 条
+    ——**9 条不在账上**（exit-code / test-exit / dead-fallback / polygon-fan / atomic-tmp /
+    import-order / silent-broad-except / asset-name / banner-visible）。也就是说最日常、
+    每次提交都会用的门禁里，只有 1 条能被负控证伪。尺子量了没人走的门，等于没量。
+    """
     src = (HERE / "toollint.py").read_text(encoding="utf-8")
-    return sorted(set(re.findall(r"toollint/([a-z0-9-]+)：", src)))
+    # 全量口径：逐条 `print(f"toollint/<key>：...")` 里是字面量，正则可直取；
+    # 钩子口径走循环（`toollint(fast)/{key}`），名字只在 `rules = [("key", "why", ...)]` 里，
+    # 所以另取那段表。2026-12-12 实测：不取这段，钩子的 9 条规则根本没进账。
+    got = set(re.findall(r"toollint/([a-z0-9-]+)：", src))
+    m = re.search(r"^    rules = \[(.*?)^    \]", src, re.S | re.M)
+    if m:
+        got |= set(re.findall(r'^\s*\("([a-z0-9-]+)",\s*"', m.group(1), re.M))
+    return sorted(got)
 
 
 def size_of(modname: str, attr: str):
