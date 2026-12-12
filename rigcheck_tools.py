@@ -1356,6 +1356,9 @@ TOOLS = {
     "render_matrix": {"file": "render_matrix.py", "runner": "blender_script",
         "digest": ("TILE ", "MATRIX_DONE"), "entry": "raw",
         "purpose": "批量出图：清单里每套机位/灯光统一，陷腿顶点红标 + 每格指标，出等比小图交 sheet.py 拼图。"},
+    "proc_io": {"file": "proc_io.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "进程/文件 IO 最底层原语（零内部依赖）：UTF-8 stdio、参数切分、json 原子读写；"
+                   "从 rigcheck_util 下沉，rigcheck_util 仍 re-export 保持兼容。"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。
