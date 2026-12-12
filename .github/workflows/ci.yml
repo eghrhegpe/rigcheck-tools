@@ -143,6 +143,20 @@ jobs:
         run: |
           cd main/_rigcheck && python toollint.py 2>&1 | tail -60 | tee /tmp/toollint_stock.log
 
+      # 搬家后的指针：先看「文档指针对不对得上文件表」，再看 docs_lint 的其余判据。
+      # 分开的理由：指针死一片时 docs_lint 的输出是 30 行同形噪音，人只会去 SKIP；
+      # 这一条只报「几文件几处」并给出修复命令，比让人从 38 条里找规律便宜。
+      - name: docs 指针（docs_pointer_fix --check；搬家后必跑）
+        run: |
+          set +e
+          python main/_rigcheck/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^docs 指针' /tmp/dpf.log | while IFS= read -r l; do echo "::error::${l}"; done
+            echo "::error::修法：python main/_rigcheck/docs_pointer_fix.py main --write && python main/_rigcheck/run.py table main --write"
+          fi
+          exit "$rc"
+
       - name: docs_lint（文档闸：问题必须 0；13 条提醒是基线，不判红）
         # 这一步是 12-05 补的，补的理由就是它缺席的代价：docs_lint 一直只在
         # `run.py doctor` 里跑，从没人每天跑 doctor → 12-02 把 42 条死指针销成 0，
