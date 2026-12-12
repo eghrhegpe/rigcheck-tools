@@ -1314,36 +1314,6 @@ TOOLS = {
         "purpose": "只对「短边」两端做权重平均（Jacobi 收缩），压低短边的相对应变。"},
     "wsmooth_worst": {"file": "wsmooth_worst.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"},
-    "action_probe": {"file": "action_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "看清动作到底有几个、各自改了什么"},
-    "anim_prep": {"file": "anim/anim_prep.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "Tripo 线 blend 的动画前置清理（装 clip 之前跑）"},
-    "anim_rot_probe": {"file": "anim/anim_rot_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "量动作里每个骨的实际峰值旋转角（相对 rest）"},
-    "animlib_apply": {"file": "animlib_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）"},
-    "animlib_export": {"file": "animlib_export.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "从 .blend 导交付 GLB（装完 clip 之后的最后一步）"},
-    "arp_graft": {"file": "arp_graft.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "把 ARP 的自动权重「接回」自建 24 骨骨架。"},
-    "arp_trial": {"file": "arp_trial.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "ARP（Auto-Rig Pro）对照实验：把 ARP 生成的整套人形骨架套到已交付的同一份网格上。"},
-    "attach_mat": {"file": "attach_mat.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "把 Tripo 打包 MTL 的 PBR 材质接到已绑网格上，出带贴图 GLB。"},
-    "attribute_deform": {"file": "attribute_deform.py", "runner": "py", "digest": None, "entry": "raw",
-        "purpose": "形变归因（绑定 vs 动作）：输出临界角 θ_crit / 峰值角 / 比值"},
-    "bend_probe": {"file": "bend_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "形变的第二读数：折角突变与三角塌陷（需 Blender 无头运行）"},
-    "fbx_rig_dump": {"file": "fbx_rig_dump.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "Blender 无头导入 FBX，把「骨架/权重/动画/静止姿」四件事一次读全。"},
-    "fix_anim_modes": {"file": "fix_anim_modes.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "把骨架的 rotation_mode 归一为 QUATERNION，保姿态"},
-    "gen3d_fetch": {"file": "gen3d_fetch.py", "runner": "py", "digest": None, "entry": "raw",
-        "purpose": "把 gen3d_drive.py 的 JSON 结果落成规范命名的资产件。"},
-    "nla_diag": {"file": "nla_diag.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "诊断 NLA 驱动结构（afraid/angry 全零根因排查）"},
-    "paint_by_bone": {"file": "paint_by_bone.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "按主导骨给整个网格上色，正交渲染四视图"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。
@@ -1351,3 +1321,4 @@ from ledger_appended import DELIVER_CHAIN, apply as _apply_appended  # noqa: F40
 
 _apply_appended(TOOLS)
 del _apply_appended
+

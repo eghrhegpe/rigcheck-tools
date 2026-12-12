@@ -1,7 +1,4 @@
 # -*- coding: utf-8 -*-
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 """pose_util.py — 摆骨之前先「静音约束」，否则 rigify 上摆了个寂寞
 
 **这是 2026-12-07 的一次真假绿**：`pose_shot` / `pose_sweep` 都是直接改
@@ -23,6 +20,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 
 只静音传进来的那根骨；父骨上的约束不动（父骨被驱动不影响子骨**局部**旋转的增量）。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 import math
 
 SAVED = {}

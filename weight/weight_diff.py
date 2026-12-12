@@ -1,7 +1,4 @@
 # -*- coding: utf-8 -*-
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 """weight_diff.py — 四同对照：两版权重在同一姿势下的位移差 + 各自读数
 
     blender -b A.blend --python weight_diff.py -- --other B.blend \
@@ -18,6 +15,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
   flip_pairs                —— 两版面朝向相反的对数（G7 口径的对照版）
 同网格判据：同名件、顶点数一致、rest 坐标 max 差 ≤0.5mm，否则 TOPO_MISMATCH 退出。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 import json
 import sys
 from pathlib import Path

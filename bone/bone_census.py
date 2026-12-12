@@ -1,7 +1,4 @@
 # -*- coding: utf-8 -*-
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 """骨架层位普查（ADR-009 §二十.58）：把「标准骨架」说成可数的 DEF 语义集合，而不是总骨数。
 
 背景：交付 .blend 的总骨数 79–706（Rigify 控制层 MCH/ORG/CTRL 会随 metarig 配置膨胀），
@@ -17,6 +14,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 
 纯 stdlib，不 import bpy：传进来的是骨名列表，便于在 Blender 外做测试。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 import re
 
 CORE_DEF = (
