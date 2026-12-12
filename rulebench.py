@@ -69,7 +69,6 @@ NO_CONTROL = {
     "atomic-tmp": "原子写临时名唯一，负控可造（待补）",
     "import-order": "仓内 import 早于路径自举，负控可造（待补）",
     "silent-broad-except": "静默吞异常，负控可造（待补）",
-    "hardcoded-asset-name": "资产名写死（钩子侧同一条）",
     "asset-name": "同 hardcoded-asset-name（钩子里用短名），负控可造（待补）",
     "banner-visible": "判词横幅可见性，负控要造 run.py keep 摘要（未做）",
 }
