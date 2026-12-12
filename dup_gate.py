@@ -63,7 +63,7 @@ def survey(root: Path = HERE) -> dict:
     return {"pairs": pairs, "same": len(pairs) - len(diff), "diff": diff, "count": len(pairs)}
 
 
-def _importers(root: Path, stem: str) -> list:
+def _importers(root: Path, stem: str, fam: str = "") -> list:
     """谁在**裸名** import 这个词干（`from weight import x` 不算：那是包路径）。
 
     用 `git grep -l` 一次查全树：逐文件 `git show` 在 1500 个 py 上是分钟级（实测卡死）。
@@ -75,7 +75,9 @@ def _importers(root: Path, stem: str) -> list:
     except (OSError, subprocess.SubprocessError):
         return []
     names = [n.split(":", 1)[1] for n in out.decode("utf-8", "replace").splitlines() if ":" in n]
-    return [n for n in names if n.rsplit("/", 1)[-1] != stem + ".py"]
+    # 族内互引不算「还需要根件」：族文件自带引导，把族目录插在 sys.path 最前
+    return [n for n in names
+            if n.rsplit("/", 1)[-1] != stem + ".py" and not (fam and n.startswith(fam + "/"))]
 
 
 def fixable(root: Path = HERE) -> list:
@@ -97,7 +99,7 @@ def fixable(root: Path = HERE) -> list:
                                  capture_output=True).stdout.decode("utf-8", "replace")
         if "族目录引导" not in fam_src:
             continue
-        if _importers(root, base[:-3]):
+        if _importers(root, base[:-3], fams[0].split("/")[0]):
             continue
         out.append((roots[0], fams[0]))
     return sorted(out)
@@ -130,11 +132,18 @@ def main(argv=None) -> int:
         print("基线已写：同名对 %d（分叉 %d）" % (cur["count"], len(cur["diff"])))
         return 0
     if "--fix" in argv:
-        plan = fixable(root)
-        for r, f in plan:
-            (Path(root) / r).unlink(missing_ok=True)
-            print("删 %-32s（族内真源 %s）" % (r, f))
-        print("删了 %d 个根重复件；记得 python3 dup_gate.py --write 后提交" % len(plan))
+        # 链式：A 的根件被 B 的根件 import，删掉 B 之后 A 才可删。跑到不动点为止。
+        total, names = 0, set()
+        for _ in range(6):
+            plan = [(r, f) for r, f in fixable(root) if r not in names]
+            if not plan:
+                break
+            for r, f in plan:
+                (Path(root) / r).unlink(missing_ok=True)
+                names.add(r)
+                print("删 %-32s（族内真源 %s）" % (r, f))
+            total += len(plan)
+        print("删了 %d 个根重复件；记得 python3 dup_gate.py --write 后提交" % total)
         return 0
     if "--diff" in argv:
         for k in sorted(cur["diff"]):

@@ -94,6 +94,14 @@ class FixTest(unittest.TestCase):
                         "user.py": "import a\n"})
             self.assertEqual(DG.fixable(r), [])
 
+    def test_fix_ignores_same_family_import(self):
+        """族内互引不算阻塞：族文件自带引导，`import a` 会解析到族里那份。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"a.py": "x=1\n", "fam/a.py": "x=1\n# 族目录引导\n",
+                        "fam/user.py": "import a\n"})
+            self.assertEqual([x[0] for x in DG.fixable(r)], ["a.py"])
+
     def test_fix_skips_family_without_bootstrap(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = _repo(Path(tmp))
