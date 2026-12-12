@@ -111,6 +111,29 @@ def stale_copies(root="."):
     from pathlib import Path
     H = Path(root).resolve()
     fams = _resolve_families(H)
+    stale_names = {p.name for p in H.glob("*.py") if p.name in fams and (H / fams[p.name]).exists()}
+    stems = {n[:-3] for n in stale_names}
+
+    # 谁在"裸 import 这个名字"——只有他们会被根级旧份挡住；用 find_script/subprocess 的不受影响
+    # （路径调用会先命中根份，删掉后自然落到族份）。
+    import ast
+    dep = {}
+    for f in H.rglob("*.py"):
+        rel = f.relative_to(H)
+        if any(s in rel.parts for s in ("archive", ".work", "__pycache__", ".git")):
+            continue
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for n in ast.walk(tree):
+            mods = ([a.name for a in n.names] if isinstance(n, ast.Import) else
+                    [n.module] if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module else [])
+            for m in mods:
+                own_dir = os.path.dirname(fams.get(m + ".py", ""))  # fams 值是 "glb/x.py"，取目录
+                if m in stems and not (rel.parts and rel.parts[0] == own_dir):
+                    dep.setdefault(m, []).append(f"{rel}:{n.lineno}")
+
     out = []
     for p in sorted(H.glob("*.py")):
         key = p.name
@@ -121,7 +144,9 @@ def stale_copies(root="."):
             continue
         la = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
         lb = len(q.read_text(encoding="utf-8", errors="replace").splitlines())
-        out.append({"name": key, "family": fams[key], "lines_root": la, "lines_family": lb})
+        users = dep.get(p.stem, [])
+        out.append({"name": key, "family": fams[key], "lines_root": la, "lines_family": lb,
+                    "root_imported_by": users, "droppable": not users})
     return out
 
 
@@ -147,7 +172,8 @@ def main(argv=None):
         if stale:
             print(f"{len(stale)} 对搬迁遗留副本（不阻断，但 import 会命中根级旧份）：")
             for s0 in stale:
-                print(f"  {s0['name']:28s} {s0['family']:6s} 根 {s0['lines_root']:4d} / 族 {s0['lines_family']:4d}")
+                tag = "可删" if s0["droppable"] else f"被依赖 {s0['root_imported_by']}"
+                print(f"  {s0['name']:28s} {s0['family']:6s} 根 {s0['lines_root']:4d} / 族 {s0['lines_family']:4d}  {tag}")
     return (1 if rows else 0) if a.strict else 0
 
 
