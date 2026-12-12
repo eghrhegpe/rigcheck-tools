@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sys
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,6 +115,34 @@ class Executor(unittest.TestCase):
             ex = RUN.subprocess_executor(tool_root=Path(tmp))
             res = ex({"id": "r", "action": {"tool": "nope.py"}}, "a")
             self.assertEqual(res["rc"], 3)
+
+    def test_from_json_rereads_each_round(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "v.json"
+            p.write_text(json.dumps({"cards": [{"name": "拖", "state": "FAIL"}]}), encoding="utf-8")
+            j = RUN.from_json(p)
+            self.assertEqual(j()["cards"][0]["state"], "FAIL")
+            p.write_text(json.dumps({"cards": [{"name": "拖", "state": "PASS"}]}), encoding="utf-8")
+            self.assertEqual(j()["cards"][0]["state"], "PASS")     # 每轮重读，不吃缓存
+
+    def test_from_json_missing_file_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            j = RUN.from_json(Path(tmp) / "nope.json")
+            with self.assertRaises(FileNotFoundError):
+                j()      # 空判词会被当成全绿，必须炸
+
+    def test_bpy_executor_expands_blend_and_argv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            tool = d / "fake.py"
+            tool.write_text("import sys\nprint('ARGV', sys.argv[1:])\nsys.exit(0)\n", encoding="utf-8")
+            ex = RUN.bpy_executor(tool_root=d, python=sys.executable, open_blend=False)
+            r = ex({"id": "x", "action": {"tool": "fake.py",
+                                          "argv": ["--blend", "{blend}", "--report", "r.json"]}},
+                   "a.blend")
+            self.assertEqual(r["rc"], 0)
+            self.assertIn("a.blend", r["stdout"])
+            self.assertIn("--report", r["stdout"])
 
     def test_manual_signature_is_handed_to_human(self):
         f = Fake([{"cards": [{"name": "膝", "state": "FAIL"}]}])

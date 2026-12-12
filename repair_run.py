@@ -80,6 +80,73 @@ def repair(asset: str, judge, execute, lessons_path=None, signatures=None,
         rounds += 1
 
 
+def from_json(path, key="cards"):
+    """真判词适配器：每轮重读判词 JSON（工具跑完会改写它）。
+
+    形状与 skirt_eval.judge() 输出一致：{"cards":[{name,state}...]}；
+    也接受 {"verdict":{"cards":...}}。文件不在 → 直接炸，不返回空判词
+    （空判词会被当成「全绿」，等于把没判过的资产放行）。
+    """
+    def judge():
+        import json
+        raw = Path(path).read_text(encoding="utf-8")
+        d = json.loads(raw)
+        if key and key in d:
+            cards = d[key]
+        elif isinstance(d.get("verdict"), dict) and "cards" in d["verdict"]:
+            cards = d["verdict"]["cards"]
+        else:
+            cards = d.get("cards") or []
+        return {"level": d.get("level") or (d.get("verdict") or {}).get("level"),
+                "cards": cards}
+    return judge
+
+
+def _expand(argv, route, asset):
+    out = []
+    for a in argv or []:
+        out.append(str(a).replace("{blend}", str(asset)).replace("{asset}", str(asset)))
+    return out
+
+
+# bpy 模块没有 blender -b，所以先开档再跑脚本；脚本仍按 sys.argv 收自己的参数
+_BPY_WRAP = ("import bpy, sys, runpy;"
+             "sp = sys.argv[1]; tool = sys.argv[2];"
+             "bpy.ops.wm.open_mainfile(filepath=sp);"
+             "sys.path.insert(0, __import__('os').path.dirname(tool));"
+             "sys.argv = [tool] + sys.argv[3:];"
+             "runpy.run_path(tool, run_name='__main__')")
+
+
+def bpy_executor(tool_root=None, python="/home/user/bpyenv/bin/python", timeout=1800,
+                 default_argv=("--blend", "{blend}"), open_blend=True):
+    """Blender 执行器：按本仓约定跑 bpy 脚本（不是 blender -b，是 bpy python）。
+
+    各工具 CLI 不统一（有的 parse_kv_argv 收 key=value，有的 argparse 收 --flag），
+    所以 argv 由 route.action.argv 提供，执行器只做 {blend}/{asset} 替换。
+    """
+    import subprocess
+    root = Path(tool_root or Path(__file__).resolve().parent)
+
+    def execute(route, asset):
+        act = route.get("action") or {}
+        tool = act.get("tool")
+        if not tool:
+            return {"rc": 3, "note": "该 route 没有可执行动作（manual？）"}
+        path = root / tool
+        if not path.is_file():
+            return {"rc": 3, "note": "工具不存在：%s" % path}
+        argv = _expand(act.get("argv") or default_argv, route, asset)
+        if open_blend:
+            cmd = [python, "-c", _BPY_WRAP, str(asset), str(path), *argv]
+        else:
+            cmd = [python, str(path), *argv]      # 纯 Python 工具/测试替身
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return {"rc": p.returncode, "stdout": (p.stdout or "")[-400:],
+                "stderr": (p.stderr or "")[-400:]}
+    return execute
+
+
 def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
     """真实执行器：把 route 的 tool 当子进程跑，rc 原样带回。
 
