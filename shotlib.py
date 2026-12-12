@@ -17,6 +17,10 @@
 `papers/part_sweep.py` 同时生效——不要再在 papers 里复写第二份相机代码。
 """
 from __future__ import annotations
+from img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe（2026-12-12，断 2 元环）
+    coverage, foreground_mask, framed, assert_framed, blank_cover,
+    assert_not_blank, assert_sequence_samples,
+)
 
 import os
 import sys
@@ -34,6 +38,21 @@ try:
     from mathutils import Matrix, Vector
 except ImportError:                   # pragma: no cover
     Matrix = Vector = None
+
+
+def _pixels(fp):
+    img = bpy.data.images.load(fp, check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    px = buf.reshape(h, w, 4)[::-1]          # Blender 图像是下起，翻成图上起
+    bpy.data.images.remove(img)
+    return px
+
+
+def read_png(path):
+    """PNG → float32 HxWx4（自上而下）。走 _pixels，不再复制第二份读取实现。"""
+    return _pixels(path)
 
 
 # ── 骨架 / 件 ────────────────────────────────────────────────────────
@@ -270,16 +289,6 @@ def fit(cam, cam_data, lo, hi, view="front", mult=1.35, res=(180, 240), mode="au
 
 
 # ── 渲染 / 剪影 / 拼图 ───────────────────────────────────────────────
-
-def _pixels(fp):
-    img = bpy.data.images.load(fp, check_existing=False)
-    w, h = img.size
-    buf = np.empty(w * h * 4, dtype=np.float32)
-    img.pixels.foreach_get(buf)
-    px = buf.reshape(h, w, 4)[::-1]          # Blender 图像是下起，翻成图上起
-    bpy.data.images.remove(img)
-    return px
-
 
 def render(scene, fp, guard=True):
     """出图 + **空帧自检**：alpha 全 0 = 什么都没渲出来（剪影链最大风险，docs/1167）。
@@ -585,101 +594,6 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
 # 并入原则：只保留「shotlib 没有的」，同名能力不复制第二份——
 #   read_png 复用 _pixels（同一实现），shot() 复用 render()（同一出图路径），
 #   ortho_scale 仍委托 frame_span（坑 7 的唯一公式）。
-
-def coverage(arr, bg=None, tol=0.06, stride=2):
-    """前景覆盖率。bg=None 时自动取「画面外圈中位色」——不依赖色彩管理。"""
-    a = np.asarray(arr, dtype=float)
-    if a.ndim != 3:
-        raise ValueError("需要 HxWxC 数组")
-    a3 = a[:, :, :3]
-    if bg is None:
-        edge = np.concatenate([a3[0], a3[-1], a3[:, 0], a3[:, -1]])
-        bg = np.median(edge, axis=0)
-    a = a3[::stride, ::stride, :]
-    b = np.asarray(bg, dtype=float)[:3]
-    return float((np.abs(a - b).max(axis=2) > tol).mean())
-
-
-def foreground_mask(arr, bg=None, tol=0.06):
-    """与背景差异超过 tol 的前景像素布尔图（HxW）。"""
-    a = np.asarray(arr, dtype=float)
-    if a.ndim != 3:
-        raise ValueError("需要 HxWxC 数组")
-    a3 = a[:, :, :3]
-    if bg is None:
-        edge = np.concatenate([a3[0], a3[-1], a3[:, 0], a3[:, -1]])
-        bg = np.median(edge, axis=0)
-    return np.abs(a3 - np.asarray(bg, dtype=float)[:3]).max(axis=2) > tol
-
-
-def framed(arr, bg=None, tol=0.06, margin_px=2):
-    """主体外接框 + 是否触及画面边。touch 非空 = 疑似被裁边。"""
-    m = foreground_mask(arr, bg=bg, tol=tol)
-    if not m.any():
-        return {"empty": True, "touch": ["all"], "fill": 0.0}
-    ys, xs = np.where(m)
-    h, w = m.shape
-    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
-    touch = []
-    if x0 <= margin_px: touch.append("left")
-    if x1 >= w - 1 - margin_px: touch.append("right")
-    if y0 <= margin_px: touch.append("top")
-    if y1 >= h - 1 - margin_px: touch.append("bottom")
-    return {"empty": False, "x0": x0, "x1": x1, "y0": y0, "y1": y1,
-            "w": w, "h": h, "touch": touch, "fill": float(m.mean()),
-            "cover_w": (x1 - x0 + 1) / w, "cover_h": (y1 - y0 + 1) / h}
-
-
-def assert_framed(arr, bg=None, tol=0.06, margin_px=2, min_fill=0.02):
-    """两件事一起守：不是空图、主体没被裁边。"""
-    f = framed(arr, bg=bg, tol=tol, margin_px=margin_px)
-    if f["empty"] or f["fill"] < min_fill:
-        raise AssertionError("疑似空图：前景覆盖 %.3f%% < %.1f%%" % (f["fill"] * 100, min_fill * 100))
-    if f["touch"]:
-        raise AssertionError(
-            "疑似裁边：主体触及 %s 边｜外接框 x %d..%d / %d, y %d..%d / %d"
-            % ("/".join(f["touch"]), f["x0"], f["x1"], f["w"], f["y0"], f["y1"], f["h"]))
-    return f
-
-
-def blank_cover(arr):
-    """自适应「有没有东西」：透明图看 alpha 覆盖，实底图看与背景差。"""
-    a = np.asarray(arr, dtype=float)
-    if a.ndim != 3 or a.shape[2] < 4:
-        return coverage(a)
-    alpha = a[:, :, 3]
-    if (alpha > 0.01).mean() < 0.985:
-        return float((alpha > 0.05).mean())
-    return coverage(a)
-
-
-def assert_not_blank(arr, bg=None, min_cover=0.02, tol=0.06):
-    """出图必须不是空的（docs/1164：相机对空出图，账上正常图是纯背景）。"""
-    c = coverage(arr, bg, tol=tol)
-    if c < min_cover:
-        raise AssertionError(f"疑似空图：前景覆盖 {c:.3%} < {min_cover:.1%}")
-    return c
-
-
-def assert_sequence_samples(paths, min_cover=0.005, reader=None):
-    """序列抽帧守门：只判「有没有东西」，不判构图（绕圈/摆姿贴边是合法的）。"""
-    if not paths:
-        raise AssertionError("序列抽帧为空")
-    rd = reader or read_png
-    covers = []
-    for p in paths:
-        c = blank_cover(rd(p))
-        covers.append((p, c))
-        if c < min_cover:
-            raise AssertionError("序列帧疑似空白：%s 覆盖 %.3f%% < %.2f%%"
-                                 % (p, c * 100, min_cover * 100))
-    return covers
-
-
-def read_png(path):
-    """PNG → float32 HxWx4（自上而下）。走 _pixels，不再复制第二份读取实现。"""
-    return _pixels(path)
-
 
 def bake_world(obj):
     """把对象变换烘进网格（顶点变世界坐标），并重置对象矩阵。返回 obj。"""

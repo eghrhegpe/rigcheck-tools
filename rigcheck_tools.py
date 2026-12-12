@@ -1359,6 +1359,9 @@ TOOLS = {
     "proc_io": {"file": "proc_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "进程/文件 IO 最底层原语（零内部依赖）：UTF-8 stdio、参数切分、json 原子读写；"
                    "从 rigcheck_util 下沉，rigcheck_util 仍 re-export 保持兼容。"},
+    "img_probe": {"file": "img_probe.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "出图判读的图像原语（纯 numpy）：读像素、覆盖率、外接框、空帧/裁边断言；"
+                   "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。

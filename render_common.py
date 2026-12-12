@@ -291,9 +291,20 @@ def render_to(scene, path=None, guard=None, min_fill=0.02):
     if guard is None:
         guard = (not scene.render.film_transparent) and os.environ.get("SKIP_SHOT_GUARD", "") != "1"
     if guard:
-        from shotlib import read_png, assert_framed
-        assert_framed(read_png(out), min_fill=min_fill)
+        from img_probe import assert_framed           # 纯 numpy 判据（底层模块，不碰 bpy）
+        assert_framed(_read_rgba(out), min_fill=min_fill)
     return out
+
+
+def _read_rgba(path):
+    """读回刚渲染的 PNG（float32 HxWx4，自上而下）。bpy 读图留在本层：
+    img_probe 只做纯判据，读像素由调用方提供，这样它才能在系统 python 里单测。"""
+    img = bpy.data.images.load(os.path.abspath(path), check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    return buf.reshape(h, w, 4)[::-1]
 
 
 def load_plane(path, target_h):
