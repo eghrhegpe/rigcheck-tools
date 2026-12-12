@@ -14,7 +14,7 @@ from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法�
 from PIL import Image
 
 d = sys.argv[1]
-rows = [json.loads(l) for l in open(os.path.join(d, "poses.jsonl"))]
+rows = [json.loads(l) for l in open(os.path.join(d, "poses.jsonl"), encoding="utf-8")]
 
 
 def load(p):

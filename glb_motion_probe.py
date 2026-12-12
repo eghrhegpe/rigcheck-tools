@@ -18,7 +18,7 @@ src = A[0]
 jout = A[A.index("--json") + 1] if "--json" in A else None
 
 if os.path.isfile(src):
-    paths = [l.strip() for l in open(src) if l.strip()]
+    paths = [l.strip() for l in open(src, encoding="utf-8") if l.strip()]
 else:
     import glob
     paths = sorted(glob.glob(src, recursive=True))

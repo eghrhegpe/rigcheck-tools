@@ -101,7 +101,7 @@ def anchors(body, skin, tag):
 
 def shells_of(path):
     V = []; F = []
-    for ln in open(path, "r", errors="ignore"):
+    for ln in open(path, "r", errors="ignore", encoding="utf-8"):
         if ln.startswith("v "):
             V.append([float(x) for x in ln.split()[1:4]])
         elif ln.startswith("f "):

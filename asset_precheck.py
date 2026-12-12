@@ -79,7 +79,7 @@ def main(argv):
     if rep["roots"] > 1:
         print("PRE WARN 多根骨架：vrm_inject 会拒绝写文件（Humanoid 要求 hips 为全体祖先）")
     if out:
-        open(out, "w").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        open(out, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
     return 0
 
 

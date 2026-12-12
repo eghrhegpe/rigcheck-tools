@@ -439,7 +439,7 @@ def main(argv=None):
         "L2": struct, "L3": ratio, "L4": drive,
         "verdict": verdict, "reasons": reasons,
     }
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(res_obj, f, ensure_ascii=False, indent=1)
     print("BONEMAP", verdict, json.dumps({"L1": f"{res_obj['L1']['hit']}/15+{res_obj['L1']['hit_rec']}/{len(REQ_EXCLUDE)}", "L2": len(struct),
                                          "L4": len(drive)}, ensure_ascii=False))

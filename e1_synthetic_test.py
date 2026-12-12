@@ -106,7 +106,7 @@ class Mesh:
 
     def write(self, path, prec=4):
         fmt = "{:." + str(prec) + "f}"
-        with open(path, "w") as fh:
+        with open(path, "w", encoding="utf-8") as fh:
             for x, y, z in self.v:
                 fh.write(f"v {fmt.format(x)} {fmt.format(y)} {fmt.format(z)}\n")
             for face in self.f:

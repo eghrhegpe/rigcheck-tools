@@ -19,7 +19,7 @@ from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.p
 
 def load_obj(path):
     vs, fs = [], []
-    with open(path, errors="ignore") as fh:
+    with open(path, errors="ignore", encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("v "):
                 vs.append([float(x) for x in line.split()[1:4]])

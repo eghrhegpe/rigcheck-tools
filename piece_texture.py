@@ -58,7 +58,7 @@ def write_obj(path, V, VT, F, sel=None):
         if sel is not None and not sel[k]:
             continue
         out.append("f " + " ".join(f"{vm[a] + 1}/{tm[b] + 1}" for a, b in zip(vi, ti)))
-    open(path, "w").write("\n".join(out) + "\n")
+    open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
     return int(sum(sel)) if sel is not None else len(F)
 
 
@@ -329,7 +329,7 @@ def bake(a):
             lines.append("f " + " ".join(f"{vi + k}/{ti + k}" for k in range(n)))
             vi += n
             ti += n
-        open(a.obj_out, "w").write("\n".join(lines) + "\n")
+        open(a.obj_out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     checks = []
     for code, msg in warns:
         kind, reason = warn_defs.get(code, ("descriptive", ""))

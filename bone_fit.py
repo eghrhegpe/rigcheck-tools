@@ -65,4 +65,4 @@ for k, arr in groups.items():
                   max=round(float(a.max()), 1))
 print("BONEFIT " + json.dumps(res, ensure_ascii=False))
 if OUT:
-    open(OUT, "w").write(json.dumps(res, ensure_ascii=False, indent=1))
+    open(OUT, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))

@@ -84,7 +84,7 @@ def main():
     r["note"]="只读报告；weld 须在资产入口显式决定，不自动改网格"
     print("HEALTH "+json.dumps(r,ensure_ascii=False))
     if out_path:
-        with open(out_path,"w") as f: json.dump(r,f,ensure_ascii=False,indent=2)
+        with open(out_path,"w", encoding="utf-8") as f: json.dump(r,f,ensure_ascii=False,indent=2)
 
 if __name__ == "__main__":
     main()

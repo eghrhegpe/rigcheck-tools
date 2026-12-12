@@ -26,7 +26,7 @@ body = max(meshes, key=lambda o: len(o.data.vertices))
 me = body.data
 mw = body.matrix_world
 gn = {g.index: g.name for g in body.vertex_groups}
-sel = {int(x) for x in open(selfile).read().split()}
+sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
 print("MESHES n=%d total_obj=%d" % (len(meshes), len(bpy.data.objects)))
 print("BONES %d  VERTS %d  VGROUPS %d" % (len(arm.data.bones), len(me.vertices), len(body.vertex_groups)))
 

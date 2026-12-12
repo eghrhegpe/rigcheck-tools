@@ -430,7 +430,7 @@ def main():
     me.update()
 
     os.makedirs(os.path.dirname(os.path.abspath(a.out_obj)), exist_ok=True)
-    with open(a.out_obj, "w") as fh:
+    with open(a.out_obj, "w", encoding="utf-8") as fh:
         fh.write("# part_join.py (U1d)\n")
         fh.write(f"# head={os.path.basename(a.head_obj)} scale={a.head_scale} dz={a.head_dz} dx={a.head_dx}\n")
         for v in me.vertices:

@@ -2320,6 +2320,25 @@ def run(root: Path, here: Path) -> int:
             print(f"   - {f}:{ln}  {why}")
     print(f"toollint/dead-defs：{dd['debt']} 处（{dd['files']} 个文件）")
 
+    oe = _trules.check_open_no_encoding(here)
+    if oe["new"]:
+        rc = 1
+        print(f"× 文本 open 无 encoding：新增 {len(oe['new'])} 处（换 GBK 环境即炸）：")
+        for f, ln, why in oe["new"][:15]:
+            print(f"   - {f}:{ln}  {why}")
+    if oe["shrunk"]:
+        print(f"· open-encoding 清单可收紧 {len(oe['shrunk'])} 个文件：" + " ".join(oe["shrunk"][:8]))
+    print(f"toollint/open-encoding：新增 {len(oe['new'])} / 存量 {oe['debt']}（{oe['files']} 个文件）"
+          f" / 待收紧 {len(oe['shrunk'])}")
+
+    mr = _trules.check_mixed_return(here)
+    if mr["new"]:
+        rc = 1
+        print(f"× 同函数裸 return 与返回值混用：新增 {len(mr['new'])} 处（调用方可能拿到 None）：")
+        for f, ln, why in mr["new"][:12]:
+            print(f"   - {f}:{ln}  {why}")
+    print(f"toollint/mixed-return：新增 {len(mr['new'])} / 存量 {mr['debt']}（{mr['files']} 个文件）")
+
 
     unbound = check_unbound_names(here)
     if unbound:
@@ -2566,6 +2585,10 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
          trules.check_except_pass(here, only=fileset)["new"]),
         ("dead-defs", "重复 def 覆盖 / return 之后的死代码",
          trules.check_dead_defs(here, only=fileset)["new"]),
+        ("open-encoding", "文本 open 无 encoding（locale 依赖）",
+         trules.check_open_no_encoding(here, only=fileset)["new"]),
+        ("mixed-return", "同函数裸 return 与返回值混用",
+         trules.check_mixed_return(here, only=fileset)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)

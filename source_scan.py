@@ -137,7 +137,7 @@ def main():
             r.get("boundary", "-"), r.get("quad_pct", r.get("skins", "-")),
             round(r["height_m"], 3) if r.get("height_m") else "-", ",".join(r["flags"]) or "-"))
     if out:
-        open(out, "w").write(json.dumps(rows, ensure_ascii=False, indent=1))
+        open(out, "w", encoding="utf-8").write(json.dumps(rows, ensure_ascii=False, indent=1))
         print("SRCSCAN json -> " + out)
     if md:
         L = ["# 未绑定源网格全扫（source_scan）", "",
@@ -149,7 +149,7 @@ def main():
                 r.get("boundary", "-"), r.get("quad_pct", "-"),
                 round(r["height_m"], 3) if r.get("height_m") else "-",
                 ", ".join(r["flags"]) or "—"))
-        open(md, "w").write("\n".join(L) + "\n")
+        open(md, "w", encoding="utf-8").write("\n".join(L) + "\n")
         print("SRCSCAN md -> " + md)
     return 0 if ok else 1
 

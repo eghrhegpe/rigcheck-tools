@@ -14,7 +14,7 @@ from parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as 
 
 _MAIN = __name__ == "__main__"
 a = sys.argv[sys.argv.index("--") + 1:] if _MAIN else []
-lines = [l.strip() for l in open(a[0]) if l.strip()] if a else []
+lines = [l.strip() for l in open(a[0], encoding="utf-8") if l.strip()] if a else []
 
 
 def load(path):

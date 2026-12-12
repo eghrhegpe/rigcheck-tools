@@ -1009,3 +1009,105 @@ def dead_defs(here: Path, only=None):
 def check_dead_defs(here: Path, only=None):
     hits = dead_defs(here, only=only)
     return {"new": hits, "debt": len(hits), "files": len({h[0] for h in hits})}
+
+
+# ───────────────────────────── 规则 30：文本 open 无 encoding（2026-12-12，130 处 / 91 文件）
+def open_no_encoding(here: Path, only=None):
+    """文本模式 open 不带 encoding —— locale 依赖：Linux 通常 UTF-8 侥幸能跑，
+    Windows 默认 GBK 读 UTF-8 读数直接 UnicodeDecodeError。
+
+    修法：读 json 用 `read_json`（规则 27 的姊妹），读文本用 `Path(p).read_text(encoding="utf-8")`，
+    写 json 用 `write_json`，写文本用 `Path(p).write_text(s, encoding="utf-8")`。
+    二进制模式（"rb"/"wb"）不在此列。
+    """
+    hits = []
+    for p in _scan(here, "*.py", only):
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            rel = p.name
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open"):
+                continue
+            mode = "r"
+            if len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
+                mode = str(n.args[1].value)
+            for k in n.keywords:
+                if k.arg == "mode" and isinstance(k.value, ast.Constant):
+                    mode = str(k.value.value)
+            if "b" in mode:
+                continue
+            if any(k.arg == "encoding" for k in n.keywords):
+                continue
+            hits.append((rel, n.lineno, f'open(mode={mode!r}) 无 encoding（换 Windows/GBK 环境即炸）'))
+    return hits
+
+
+def check_open_no_encoding(here: Path, only=None, frozen=None):
+    if frozen is None:
+        import open_encoding_baseline
+        frozen = open_encoding_baseline.FROZEN
+    hits = open_no_encoding(here, only=only)
+    per_file = {}
+    for rel, ln, why in hits:
+        per_file.setdefault(rel, []).append((ln, why))
+    new = []
+    for rel, lst in sorted(per_file.items()):
+        allow = int(frozen.get(rel, 0))
+        for ln, why in sorted(lst)[allow:]:
+            new.append((rel, ln, why))
+    debt = sum(len(v) for v in per_file.values())
+    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
+    return {"new": new, "debt": debt, "shrunk": shrunk,
+            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+
+
+# ─────────────────────────── 规则 31：同函数裸 return 与返回值混用（2026-12-12，22 处）
+def mixed_return(here: Path, only=None):
+    """`def f(): ... return; ... return 3.0` —— 调用方拿到的可能是 None 也可能是数。
+
+    实测样例：`anim_walkgen.press_foot()` 一个分支裸 `return`、另一个 `return degrees(...)`，
+    调用点直接拿去做算术就是 `TypeError: unsupported operand type(s) for -: 'NoneType' and 'float'`。
+    """
+    hits = []
+    for p in _scan(here, "*.py", only):
+        if p.name.startswith("test_"):
+            continue
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            rel = p.name
+        for fn in [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            bare = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is None]
+            val = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is not None]
+            if bare and val:
+                hits.append((rel, bare[0].lineno,
+                             f"{fn.name}()：{len(val)} 处 return 值 / {len(bare)} 处裸 return"))
+    return hits
+
+
+def check_mixed_return(here: Path, only=None, frozen=None):
+    if frozen is None:
+        import mixed_return_baseline
+        frozen = mixed_return_baseline.FROZEN
+    hits = mixed_return(here, only=only)
+    per_file = {}
+    for rel, ln, why in hits:
+        per_file.setdefault(rel, []).append((ln, why))
+    new = []
+    for rel, lst in sorted(per_file.items()):
+        allow = int(frozen.get(rel, 0))
+        for ln, why in sorted(lst)[allow:]:
+            new.append((rel, ln, why))
+    debt = sum(len(v) for v in per_file.values())
+    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
+    return {"new": new, "debt": debt, "shrunk": shrunk,
+            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}

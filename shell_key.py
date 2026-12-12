@@ -12,7 +12,7 @@ from rigcheck_util import write_json  # noqa: E402
 
 def load_obj(path):
     vs, fs = [], []
-    for line in open(path, errors='ignore'):
+    for line in open(path, errors='ignore', encoding="utf-8"):
         if line.startswith('v '):
             vs.append([float(x) for x in line.split()[1:4]])
         elif line.startswith('f '):

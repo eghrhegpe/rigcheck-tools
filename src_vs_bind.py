@@ -105,7 +105,7 @@ def main():
     d["dW"] = dW
     print("SVB " + json.dumps(d, ensure_ascii=False))
     if out:
-        open(out, "w").write(json.dumps(d, ensure_ascii=False, indent=1))
+        open(out, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

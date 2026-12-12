@@ -26,7 +26,7 @@ body = max([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.verti
 me = body.data
 mw = body.matrix_world
 gn = {g.index: g.name for g in body.vertex_groups}
-sel = {int(x) for x in open(selfile).read().split()}
+sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
 cx = sum((mw @ v.co).x for v in me.vertices) / len(me.vertices)
 cy = sum((mw @ v.co).y for v in me.vertices) / len(me.vertices)
 wt = [sum(g.weight for g in v.groups if gn[g.group].startswith(("DEF-thigh", "DEF-shin")))

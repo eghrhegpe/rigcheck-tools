@@ -25,7 +25,7 @@ out = dict(file=bpy.data.filepath.split("/")[-1], gate=g,
            verts=cov["verts"], unweighted_pct=cov["unweighted_pct"],
            thin_bones=cov["thin_bones"], weak_bones=cov["weak_bones"], per_bone=cov["per_bone"])
 if o.get("json"):
-    with open(o["json"], "w") as f:
+    with open(o["json"], "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
 print("BINDCOV " + json.dumps({k: out[k] for k in ("file", "gate", "verts", "unweighted_pct",
                                                    "thin_bones", "weak_bones")}, ensure_ascii=False))

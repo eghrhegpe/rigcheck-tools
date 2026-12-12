@@ -15,7 +15,7 @@ from rigcheck_util import write_json  # noqa: E402
 A = sys.argv[1:]
 src = A[0]
 pre = A[A.index("--out") + 1] if "--out" in A else os.path.splitext(src)[0]
-rows = [json.loads(l) for l in open(src) if l.strip() and "error" not in json.loads(l)]
+rows = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip() and "error" not in json.loads(l)]
 
 
 def cls(r):

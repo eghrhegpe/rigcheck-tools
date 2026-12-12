@@ -40,6 +40,8 @@ CONTROLS = {
     "json-atomic": "tests/test_json_inline_dump.py",
     "except-pass": "tests/test_except_pass.py",
     "dead-defs": "tests/test_dead_defs.py",
+    "open-encoding": "tests/test_open_encoding.py",
+    "mixed-return": "tests/test_mixed_return.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
 }
 
@@ -88,6 +90,8 @@ BASELINES = [
     ("open_ww_baseline", "FROZEN", "open() 裸用（按文件计数，只拦增量）"),
     ("json_atomic_baseline", "FROZEN", "json.dump 内联裸 open（按文件计数）"),
     ("except_pass_baseline", "FROZEN", "except …: pass（按文件计数）"),
+    ("open_encoding_baseline", "FROZEN", "文本 open 无 encoding（按文件计数）"),
+    ("mixed_return_baseline", "FROZEN", "裸 return 与返回值混用（按文件计数）"),
 ]
 
 

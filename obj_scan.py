@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.topo import components  # noqa
 
 lst_p, out_p = sys.argv[1], sys.argv[2]
-paths = [l.strip() for l in open(lst_p) if l.strip()]
-fh = open(out_p, "a")
+paths = [l.strip() for l in open(lst_p, encoding="utf-8") if l.strip()]
+fh = open(out_p, "a", encoding="utf-8")
 
 for p in paths:
     row = dict(file=p, kind="obj")

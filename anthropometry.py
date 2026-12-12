@@ -241,7 +241,7 @@ def main():
                 q.get("mesh_leg_mm", 0), r["bind"].get("bone_leg_mm", 0),
                 q.get("gap_to_bone_mm", 0), len(r["bind"].get("bone_chain", []))))
     if out:
-        open(out, "w").write(json.dumps(res, ensure_ascii=False, indent=1))
+        open(out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

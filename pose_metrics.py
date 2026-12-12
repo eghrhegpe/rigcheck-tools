@@ -165,7 +165,7 @@ def main():
         ev.to_mesh_clear()
     bpy.ops.object.mode_set(mode="OBJECT")
     if o["json"]:
-        open(o["json"], "w").write(json.dumps(rec, ensure_ascii=False, indent=1))
+        open(o["json"], "w", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False, indent=1))
         print("POSEMETRIC json -> %s" % o["json"])
     return 0
 

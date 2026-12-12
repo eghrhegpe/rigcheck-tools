@@ -56,7 +56,7 @@ def main():
                 r["file"], r["H"], r["hip"]["mm"], r["hip"]["pct"],
                 r["waist"]["mm"], r["waist"]["pct"], r["ratio"]))
     if out:
-        open(out, "w").write(json.dumps(res, ensure_ascii=False, indent=1))
+        open(out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

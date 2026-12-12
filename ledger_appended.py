@@ -76,6 +76,12 @@ def apply(T):
     T["except_pass_baseline"] = {"file": "except_pass_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 28 的冻结清单：except …: pass（按文件计数，只拦增量）"}
 
+    T["open_encoding_baseline"] = {"file": "open_encoding_baseline.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "规则 30 的冻结清单：文本 open 无 encoding（按文件计数，只拦增量）"}
+
+    T["mixed_return_baseline"] = {"file": "mixed_return_baseline.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "规则 31 的冻结清单：裸 return 与返回值混用（按文件计数，只拦增量）"}
+
     T["open_ww_baseline"] = {"file": "open_ww_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 26 的冻结清单：`open()` 不在 with 里，按文件计数（只拦增量，降下来提示收紧）"}
 

@@ -103,7 +103,7 @@ def main(argv):
           % ("+".join("%s:%.0f" % s for s in specs) or "rest", axis, rep["verts"], rep["max_mm"],
              rep["p95_mm"], rep["p999_mm"], rep["mean_mm"], rep["gt1mm"], rep["gt5mm"]))
     if json_out:
-        open(json_out, "w").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        open(json_out, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
     return 0
 
 

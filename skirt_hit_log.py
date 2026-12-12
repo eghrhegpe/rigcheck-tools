@@ -225,10 +225,10 @@ for deg in (0, DEG):
 
 txt = "\n".join(lines)
 print(txt)
-open(os.path.join(outd, "hlog_%s.txt" % tag), "w").write(txt + "\n")
+open(os.path.join(outd, "hlog_%s.txt" % tag), "w", encoding="utf-8").write(txt + "\n")
 
 # 导出命中顶点明细，供外部画「碰撞地图」
-with open(os.path.join(outd, "hits_%s.csv" % tag), "w") as f:
+with open(os.path.join(outd, "hits_%s.csv" % tag), "w", encoding="utf-8") as f:
     f.write("x,y,z,depth_mm,bone,region\n")
     for deg2 in (0, DEG):
         hh = frame(deg2)

@@ -52,7 +52,7 @@ for v in me.vertices:
 wt=[sum(g.weight for g in v.groups if gn[g.group].startswith(("DEF-thigh","DEF-shin"))) for v in me.vertices]
 
 if idxfile:
-    sel={int(l) for l in open(idxfile) if l.strip()}
+    sel={int(l) for l in open(idxfile, encoding="utf-8") if l.strip()}
     print("SEL_IDX %d (manual)"%len(sel))
 else:
     bm=bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
@@ -200,7 +200,7 @@ for i in sel:
         gp.add([i],1.0-t,"ADD")
         if t>0: tl.add([i],t*tw,"ADD"); tg.add([i],t*(1-tw),"ADD")
 
-open(os.path.join(outd,"sel_%s.txt"%tag),"w").write(" ".join(map(str,sorted(sel))))
+open(os.path.join(outd,"sel_%s.txt"%tag),"w", encoding="utf-8").write(" ".join(map(str,sorted(sel))))
 print("SELDUMP",os.path.join(outd,"sel_%s.txt"%tag),"n=",len(sel))
 if expPath:
     setpose(0)

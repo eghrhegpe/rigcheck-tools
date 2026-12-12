@@ -108,7 +108,7 @@ rec = {"file": SRC.split("/")[-1], "side": SIDE, "mesh": mesh.name,
        "foot_max_after": round(w_after_max, 3), "floor": FLOOR}
 print("FOOTCLAIM", json.dumps(rec, ensure_ascii=False))
 if REPORT:
-    open(REPORT, "w").write(json.dumps(rec, ensure_ascii=False, indent=1))
+    open(REPORT, "w", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False, indent=1))
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
 if changed == 0 or w_after_max < FLOOR - 1e-3:
     sys.exit(3)

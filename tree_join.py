@@ -75,7 +75,7 @@ def main(argv):
     print("TREE main=%s moved=%d roots %d->%d %s" % (main_name, len(moved),
                                                      rep["roots_before"], rep["roots_after"], moved))
     if rep_path:
-        open(rep_path, "w").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        open(rep_path, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -31,7 +31,7 @@ from scipy import ndimage as ndi
 
 def read_obj_uv(path):
     vt, faces = [], []
-    for line in open(path, "r", errors="ignore"):
+    for line in open(path, "r", errors="ignore", encoding="utf-8"):
         if line.startswith("vt "):
             p = line.split()
             vt.append((float(p[1]), float(p[2])))
@@ -94,7 +94,7 @@ def selftest():
     d = tempfile.mkdtemp()
     # 做一个"自洽对"：方形岛 + 岛内涂白
     obj = os.path.join(d, "a.obj")
-    with open(obj, "w") as f:
+    with open(obj, "w", encoding="utf-8") as f:
         f.write("vt 0.2 0.2\nvt 0.8 0.2\nvt 0.8 0.8\nvt 0.2 0.8\n")
         f.write("f 1/1 2/2 3/3\nf 1/1 3/3 4/4\n")
     ok_img = Image.new("RGB", (256, 256), (0, 0, 0))

@@ -88,7 +88,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     vs, fs = [], []
-    for line in open(args.obj, errors="ignore"):
+    for line in open(args.obj, errors="ignore", encoding="utf-8"):
         if line.startswith("v "):
             vs.append([float(x) for x in line.split()[1:4]])
         elif line.startswith("f "):

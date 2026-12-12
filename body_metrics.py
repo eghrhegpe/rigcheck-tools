@@ -240,7 +240,7 @@ def main():
     print("PROF " + " ".join("%.3f:%.0f" % p for p in res.get("profile", [])[::4]))
     print("METRICS " + json.dumps({k: v for k, v in res.items() if k != "profile"}, ensure_ascii=False))
     if g("json"):
-        with open(g("json"), "w") as f:
+        with open(g("json"), "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
 
 

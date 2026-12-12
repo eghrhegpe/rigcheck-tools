@@ -24,8 +24,8 @@ from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
-paths = [l.strip() for l in open(lst_p) if l.strip()]
-fh = open(out_p, "a")
+paths = [l.strip() for l in open(lst_p, encoding="utf-8") if l.strip()]
+fh = open(out_p, "a", encoding="utf-8")
 done = 0
 for pi, p in enumerate(paths):
     if pi < skip:

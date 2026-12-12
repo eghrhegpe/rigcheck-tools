@@ -60,7 +60,7 @@ bpy.ops.render.render(write_still=True)
 
 def render_head(obj, out_png, clip_z, ortho, cz, bpy_python, basecolor=None):
     tmp = out_png + ".render.py"
-    open(tmp, "w").write(RENDER_PY)
+    open(tmp, "w", encoding="utf-8").write(RENDER_PY)
     subprocess.run([bpy_python, tmp, "--", obj, out_png, str(clip_z), str(ortho), str(cz), basecolor or "-"], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

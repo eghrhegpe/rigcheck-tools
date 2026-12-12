@@ -156,7 +156,7 @@ def main(argv):
         print("VNODES chain %-14s joints=%d colliders=%s" % (c, v["joints"], v["colliders_nonempty"]))
     print("VNODES RESULT", "OK" if not bad else "FAIL " + " | ".join(bad))
     if a.json:
-        open(a.json, "w").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        open(a.json, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
     return 0 if not bad else 2
 
 

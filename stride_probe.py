@@ -123,7 +123,7 @@ def main():
     print("PASS" if (p99 <= thr and followR == 0) else "FAIL")
     out = os.environ.get("STRIDE_OUT")
     if out:
-        with open(out, "a") as fh:
+        with open(out, "a", encoding="utf-8") as fh:
             fh.write("%s\t%d\t%.2f\t%.2f\t%d\n" % (os.path.basename(path), len(regionL), p99,
                                                     float(res.max()), followR))
     return 0 if (p99 <= thr and followR == 0) else 1

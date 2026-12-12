@@ -1,0 +1,27 @@
+BYPASS _rigcheck ci: toollint 判增量（--since 基线）+ 全量存量改成不阻塞的体检 2026-12-11T18:08:32+08:00 无 pre-commit marker（hooksPath 未生效/从没跑过闸）
+BYPASS _rigcheck docs_lint: CI 上不再拿「失败脚本不存在」当文档欠账 2026-12-11T18:36:27+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck 新件 uv_from_2kpbr.py: 把 2Kpbr 原件 UV+单材质搬上已绑定件（面内三点位置匹配，面序不同也能对上）+ TOOLS 登记 2026-12-11T19:03:19+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck 结构：测试件整体搬进 tests/（根目录 1148→818），__file__ 基准统一上跳一层；selftest 加 PYTHONPATH 桥；新增 run 2026-12-11T19:35:16+08:00 staged=329
+SKIP_PRECOMMIT=1 _rigcheck tools --tree: docstring 兜底窗口 1200→240 字（全文口径把 20 件判错族，未归类 0 是假象） 2026-12-11T19:35:54+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck tools: 计数改成分层（脚本 1150 = 根 821 + tests 338），别再叫它们全都根级 2026-12-11T19:36:17+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck 修三处搬家回归：code_index 只在 --tests 时扩 tests/、seam_budget entry main→raw、增量测试改用 extra  2026-12-11T19:54:12+08:00 staged=5
+SKIP_PRECOMMIT=1 _rigcheck 莲旧图集版删除后的残留指向清理：rebake/repack 默认与 4 个贴图测试改指 v21 或显式 SKIP（不假绿）；贴图来源登记册 2 条改为 reti 2026-12-11T20:02:38+08:00 staged=5
+SKIP_PRECOMMIT=1 _rigcheck deform_ledger.py：探针读数按骨族分桶后写 checks（复用 manifest._checks_from_probe；只改呈现不动判据） 2026-12-11T20:35:40+08:00 staged=1
+BYPASS _rigcheck CI 首次真跑 testrun 全域（312 件）露头的三类红，都是「机器差异」不是「判据坏」 2026-12-11T21:44:32+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck anim_clip_suite: 新增 skirt_swing（裙摆蜷缩，逐层 4/10/17/24°+梢晚 1.2 帧） 2026-12-11T21:58:49+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck 修 skirt_swing 接缝量具：m.vertices[_vi[idx]] → m.vertices[idx] 2026-12-11T22:12:18+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck rulebench：给判据做一把尺子（覆盖 + 豁免负债） 2026-12-12T07:27:30+08:00 staged=4
+SKIP_PRECOMMIT=1 _rigcheck leg_ledger: 腿粗（围长）+ 修一个只在 PMX 上现形的归属 bug 2026-12-12T08:53:04+08:00 staged=5
+SKIP_PRECOMMIT=1 _rigcheck cloth_bake：布料烘回裙骨；3 节/链表达不了接触弧，陷腿 259 与弹簧骨同水平 2026-12-12T09:20:16+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck cloth_bake: seg=2 切链 / layer=dress / reweight 裙带；6 节陷腿 259→82 2026-12-12T09:38:07+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck 判据外置 + 判词收敛 + dojo 重复性与分母（2026-12-12 对照落地） 2026-12-12T09:44:02+08:00 staged=11
+BYPASS _rigcheck test_tools_api: 索引判据从「等于根目录」改成「覆盖根 + 无幽灵」 2026-12-12T09:48:16+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 删 _b4old_script_snapshot.py（178 行旧版备份，被 script_snapshot.py 完全覆盖） 2026-12-12T09:50:18+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck arg() 收敛到 core.cli.opt：14 个 skirt/anim 脚本删掉各自的 5 行副本 2026-12-12T09:52:23+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 第二轮收敛：setpose / _blender / wverts / 两段式 arg，四组共 -90 行 2026-12-12T09:58:25+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 第三轮：8 个 skirt 脚本的 arg 副本收进 core.cli.opt（补 sys.path 后） 2026-12-12T10:00:33+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck cloth_bake_ssd：SSD 联合求解负向记录（重建 190-220mm，缺运动聚类） 2026-12-12T10:07:27+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck cluster 版 + 修 gap 读数（to_mesh_clear 后引用失效）；布料在这一版炸了，数不可用 2026-12-12T10:28:00+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck cluster: 钉点改按距裙根最近点；打印 PIN 数量与最近距（用于定位钉点失效） 2026-12-12T10:37:42+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck cluster: 焊点除以成员数（坐标放大 bug）；腰口 18mm 钉点；k=32/48/64/96 扫描 gap 4.5-7.4mm 2026-12-12T10:44:24+08:00 staged=1
+BYPASS _rigcheck README 说人话：能查什么改表格、出图取景先讲为什么 2026-12-12T11:06:05+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）

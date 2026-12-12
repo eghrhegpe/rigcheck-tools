@@ -138,6 +138,6 @@ print("\n[PHYS %s] 帧  穿透顶点  最深mm  最大位移mm" % TAG)
 for r in rows:
     if r[0] in (1, 2, 5, 10, 20, 30, 45, 60) or r[0] == FRAMES:
         print("  %3d  %5d  %6.1f  %8.1f" % r)
-open(os.path.join(outd, "phys_%s.txt" % TAG), "w").write(
+open(os.path.join(outd, "phys_%s.txt" % TAG), "w", encoding="utf-8").write(
     "\n".join("%d,%d,%.2f,%.2f" % r for r in rows) + "\n")
 print("PHYSCSV", os.path.join(outd, "phys_%s.txt" % TAG))

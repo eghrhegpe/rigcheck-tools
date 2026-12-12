@@ -123,7 +123,7 @@ def main():
     out = os.environ.get("SCALE_OUT")
     if out:
         import json
-        with open(out, "a") as fh:
+        with open(out, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(report, ensure_ascii=False) + "\n")
     return 0
 

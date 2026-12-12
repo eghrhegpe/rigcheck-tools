@@ -46,10 +46,10 @@ def build(mode, outpath):
     V=np.vstack(V_all); VT=np.vstack(VT_all)
     os.makedirs(os.path.dirname(os.path.abspath(outpath)),exist_ok=True)
     n=write_obj(outpath,V,VT,F_all)
-    body=open(outpath).read()
+    body=open(outpath, encoding="utf-8").read()
     hdr=[f'# W0b head_crop_shells ({mode}): body_head + face + {mode} hair + b1_v2_features(12 shells)',
          '# body_head transformed back to source axes (x,-z,y); features not cut']
-    open(outpath,'w').write('\n'.join(hdr)+'\n'+body)
+    open(outpath,'w', encoding="utf-8").write('\n'.join(hdr)+'\n'+body)
     Vo,_,_=parse_obj(outpath); bmin,bmax=Vo.min(0),Vo.max(0)
     fv=V_all[0]; fmin,fmax=fv.min(0),fv.max(0)
     # 正面沿 x，像平面 z(横)/y(竖)

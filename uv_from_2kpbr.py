@@ -38,7 +38,7 @@ TEXDIR = os.path.dirname(os.path.abspath(OBJ))
 
 def load_obj(path):
     V, VT, F = [], [], []
-    for line in open(path, errors="ignore"):
+    for line in open(path, errors="ignore", encoding="utf-8"):
         if line.startswith("v "):
             a = line.split()
             V.append((float(a[1]), float(a[2]), float(a[3])))

@@ -113,4 +113,4 @@ res = dict(src=SRC.split("/")[-1], mm=MM, bones=[n for n in hit],
            strain_n=int(sel.sum()), bands=bands)
 print("LBS " + json.dumps(res, ensure_ascii=False))
 if OUT:
-    open(OUT, "w").write(json.dumps(res, ensure_ascii=False, indent=1))
+    open(OUT, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))

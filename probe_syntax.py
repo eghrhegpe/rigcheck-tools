@@ -266,6 +266,111 @@ PROBES.update({
 })
 
 
+# ─────────────────────────────── 第六轮：文本编码 / 格式化 / 返回值 / 除法（2026-12-12 追加）
+def open_no_encoding(root: Path):
+    """转发到规则 30（唯一实现）——探针与闸门不许各写一份。"""
+    from toollint_rules import open_no_encoding as _real
+    return _real(root)
+
+    """文本模式 open 不带 encoding：locale 依赖，换机器读中文就炸（Windows 默认 GBK）。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open"):
+                continue
+            mode = "r"
+            if len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
+                mode = str(n.args[1].value)
+            for k in n.keywords:
+                if k.arg == "mode" and isinstance(k.value, ast.Constant):
+                    mode = str(k.value.value)
+            if "b" in mode:
+                continue
+            if any(k.arg == "encoding" for k in n.keywords):
+                continue
+            hits.append((p, n.lineno, f'open(mode={mode!r}) 无 encoding'))
+    return hits
+
+
+def format_arity(root: Path):
+    """`"{} {}".format(a)`：字段数与实参不符（运行时 IndexError），只判位置字段。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "format"):
+                continue
+            base = n.func.value
+            if not (isinstance(base, ast.Constant) and isinstance(base.value, str)):
+                continue
+            body = base.value.replace("{{", "").replace("}}", "")
+            fields = re.findall(r"\{(\d*)(?:![rsa])?(?::[^{}]*)?\}", body)
+            if not fields:
+                continue
+            if any(f == "" for f in fields):
+                auto = sum(1 for f in fields if f == "")
+                need = auto
+            else:
+                need = max(int(f) for f in fields) + 1
+            got = len(n.args)
+            if got != need:
+                hits.append((p, n.lineno, f"format 需要 {need} 个位置实参，给了 {got}"))
+    return hits
+
+
+def mixed_return(root: Path):
+    """转发到规则 31（唯一实现）。"""
+    from toollint_rules import mixed_return as _real
+    return _real(root)
+
+    """同一函数里既 `return`（空）又 `return x`：调用方拿到 None 的概率对半。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for fn in [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            bare = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is None]
+            val = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is not None]
+            if bare and val and not p.name.startswith("test_"):
+                hits.append((p, bare[0].lineno,
+                             f"{fn.name}()：{len(val)} 处 return 值 / {len(bare)} 处裸 return"))
+    return hits
+
+
+def div_aggregate(root: Path):
+    """`x / max(ys)` / `x / len(ys)`：聚合量当除数，空序列直接 ZeroDivisionError。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div)):
+                continue
+            r = n.right
+            if not (isinstance(r, ast.Call) and isinstance(r.func, ast.Name) and r.func.id in ("max", "min", "sum", "len")):
+                continue
+            # `max(x, 1e-9)` / `max(second, 1)` 是**守卫写法**，不是缺陷——首版 559 条里大半是它
+            if r.func.id in ("max", "min") and len(r.args) >= 2:
+                continue
+            hits.append((p, n.lineno, f"除数 {ast.unparse(r)[:40]}（{r.func.id} 无第二参守门）"))
+    return hits
+
+
+PROBES.update({
+    "open-encoding": (open_no_encoding, "文本 open 无 encoding（locale 依赖）"),
+    "format-arity": (format_arity, "str.format 字段数与实参不符"),
+    "mixed-return": (mixed_return, "同函数裸 return 与返回值 return 混用"),
+    "div-aggregate": (div_aggregate, "除以 max/min/sum/len（空序列零除）"),
+})
+
+
 def scan(root: Path) -> dict:
     out = {}
     for name, (fn, desc) in PROBES.items():

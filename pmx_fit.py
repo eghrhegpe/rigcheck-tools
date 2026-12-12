@@ -588,7 +588,7 @@ def main():
     print("PMXFIT verdict FIT=%d/%d mean=%.2f%%H worst=%.2f%%H bad=%s" % (
         ok, len(rows), score / len(rows), max(r["dist_pctH"] for r in rows), ",".join(bad) or "-"))
     if js:
-        open(js, "w").write(json.dumps(dict(ref=ref, target=target, yaw=yaw, scale=s, shift=off,
+        open(js, "w", encoding="utf-8").write(json.dumps(dict(ref=ref, target=target, yaw=yaw, scale=s, shift=off,
                                             H_mm=round(Ht * 1000, 2), rows=rows,
                                             fit=ok, total=len(rows), bad=bad,
                                             open_edges=open_edges),
@@ -736,10 +736,10 @@ def main():
                        "note": "规范系 up=+Z lat=+X 朝前=-Y，单位米，父先于子（rig_from_joints 契约）",
                        "axes": {"up": "z", "lat": "x", "dep": "y", "l_axis_sign": "+x"},
                        "bones": bones}
-            open(ej, "w").write(json.dumps(payload, ensure_ascii=False, indent=1))
+            open(ej, "w", encoding="utf-8").write(json.dumps(payload, ensure_ascii=False, indent=1))
             print("PMXFIT emit-joints(riguj) -> %s (%d bones, 规范系)" % (ej, len(bones)))
         else:
-            open(ej, "w").write(json.dumps(out, ensure_ascii=False, indent=1))
+            open(ej, "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
             print("PMXFIT emit-joints -> %s (%d joints, 本件世界系)" % (ej, len(out["joints"])))
     return 0
 

@@ -37,7 +37,7 @@ gn = {g.index: g.name for g in body.vertex_groups}
 n = len(me.vertices)
 co = [mw @ v.co for v in me.vertices]
 zmin = min(c.z for c in co); H = max(c.z for c in co) - zmin
-sel = {int(x) for x in open(selfile).read().split()}
+sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
 top1 = [None] * n
 for v in me.vertices:
     gs = list(v.groups)

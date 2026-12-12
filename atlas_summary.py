@@ -11,7 +11,7 @@ A = sys.argv[1:]
 src = A[0]
 pre = A[A.index("--out") + 1] if "--out" in A else os.path.splitext(src)[0]
 
-rows = [json.loads(l) for l in open(src) if l.strip()]
+rows = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip()]
 ok = [r for r in rows if "error" not in r]
 bad = [r for r in rows if "error" in r]
 

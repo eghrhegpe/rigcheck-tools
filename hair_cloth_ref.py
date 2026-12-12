@@ -182,7 +182,7 @@ def main():
         if f % 25 == 0:
             print("REF frame %d p=(%.3f,%.3f,%.3f)" % (f, p.x, p.y, p.z))
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w") as fh:
+    with open(out, "w", encoding="utf-8") as fh:
         json.dump({"mode": mode, "tip": tip, "traj": traj}, fh)
     print("REF_SAVED", out, len(traj))
     return 0

@@ -80,7 +80,7 @@ def main():
     print("OBJXFORM %s -> %s verts=%d shift=%s roty=%.1f rotz=%.1f scale=%.3f" % (
         src.split("/")[-1], dst.split("/")[-1], n, sh, roty, rotz, sc))
     if js:
-        open(js, "w").write(json.dumps(dict(shift=sh, roty=roty, rotz=rotz, scale=sc, matrix_rowmajor=M),
+        open(js, "w", encoding="utf-8").write(json.dumps(dict(shift=sh, roty=roty, rotz=rotz, scale=sc, matrix_rowmajor=M),
                                        ensure_ascii=False, indent=1))
         print("OBJXFORM gt json -> " + js)
     return 0

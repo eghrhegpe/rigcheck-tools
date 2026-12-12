@@ -29,11 +29,11 @@ def run(script, blend, args, tag):
           ["-P", os.path.join(ROOT, script), "--"] + args
     p = subprocess.run(cmd, capture_output=True, text=True)
     log = p.stdout + p.stderr
-    open(os.path.join(out, tag + ".log"), "w").write(log)
+    open(os.path.join(out, tag + ".log"), "w", encoding="utf-8").write(log)
     return log
 
 
-summary = open(os.path.join(out, "summary.jsonl"), "a")
+summary = open(os.path.join(out, "summary.jsonl"), "a", encoding="utf-8")
 for g in glbs:
     stem = os.path.splitext(os.path.basename(g))[0]
     d = os.path.join(out, stem)
@@ -75,14 +75,14 @@ for g in glbs:
     poses = os.path.join(d, "poses")
     os.makedirs(poses, exist_ok=True)
     log = run("arm_pose_sweep.py", os.path.join(d, "weighted.blend"), [poses], stem + ".poses")
-    rows = [json.loads(l) for l in open(os.path.join(poses, "poses.jsonl"))] \
+    rows = [json.loads(l) for l in open(os.path.join(poses, "poses.jsonl"), encoding="utf-8")] \
         if os.path.exists(os.path.join(poses, "poses.jsonl")) else []
     print("LAB  poses rows=%d" % len(rows), flush=True)
 
     log = run("pose_report.py", None, [], stem + ".report") if False else ""
     rep = subprocess.run([sys.executable, os.path.join(ROOT, "pose_report.py"), poses],
                          capture_output=True, text=True)
-    open(os.path.join(d, "report.txt"), "w").write(rep.stdout + rep.stderr)
+    open(os.path.join(d, "report.txt"), "w", encoding="utf-8").write(rep.stdout + rep.stderr)
     head = [l for l in rep.stdout.splitlines() if l.startswith("REPORT images")]
     print("LAB  report %s" % (head[0] if head else "FAIL"), flush=True)
 

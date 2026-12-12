@@ -220,7 +220,7 @@ ik_pose["ik_minus_fk_max_mm"] = round(float(diff.max()) * 1000, 1)
 clear_pose()
 bpy.ops.object.mode_set(mode="OBJECT")
 
-with open(os.path.join(outdir, "poses.jsonl"), "w") as f:
+with open(os.path.join(outdir, "poses.jsonl"), "w", encoding="utf-8") as f:
     for r in rows:
         f.write(json.dumps(r, ensure_ascii=False) + "\n")
 print("SWEEP rows=%d -> %s" % (len(rows), os.path.join(outdir, "poses.jsonl")))

@@ -181,7 +181,7 @@ def selftest():
     base = {"unit": "mm", "command": "python3 x.py", "evidence": [ev], "date": "2026-12-10"}
     def w(rows):
         p = os.path.join(d, "c.jsonl")
-        open(p, "w").write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
+        open(p, "w", encoding="utf-8").write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
         return p
     # 1) 干净链：A ← B ← C
     rows = [dict(base, id="C1", statement="底座", quantity="h", value="1", caliber="cal1", status="ACTIVE"),

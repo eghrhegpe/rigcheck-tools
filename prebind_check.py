@@ -70,7 +70,7 @@ def main(argv):
         if t == "--json":
             out = a.pop(0)
         elif t == "--list":
-            paths += [l.strip() for l in open(a.pop(0)) if l.strip()]
+            paths += [l.strip() for l in open(a.pop(0), encoding="utf-8") if l.strip()]
         elif t == "--strict":
             strict = True
         else:
