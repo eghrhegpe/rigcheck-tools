@@ -27,7 +27,7 @@ def _sigs(ev, mapping) -> list:
     for c in (ev or {}).get("cards") or []:
         if c.get("state") == "FAIL":
             sig = mapping.get(c.get("name"))
-            if sig:
+            if sig and sig not in out:      # G6/G6t 同签名只排一次队
                 out.append(sig)
     return out
 

@@ -12,6 +12,54 @@ import json
 from pathlib import Path
 
 
+GATES = ("g1", "g2", "g2b", "g3", "g4", "g5", "g6", "g6t", "g7", "g8", "g9", "g10")
+_STATE = {"FAIL": "FAIL", "OK": "PASS", "WARN": "UNKNOWN", "SKIP": "UNKNOWN"}
+
+# 重判的闸门 → 路由签名。只映射「有可执行下一步」的闸；其余留空 → 路由器
+# refuse(no_route) 交人，不硬塞一条假动作。
+GATE_SIG = {"G6": "bind.STRETCH", "G6T": "bind.STRETCH",
+            "G2B": "bind.UNWEIGHTED_VERTS"}
+
+
+def _why(gate, blk) -> str:
+    worst = blk.get("worst") or {}
+    if isinstance(worst, dict) and worst and any(isinstance(v, dict) for v in worst.values()):
+        # G6 的 worst 按类分桶：{"cloth": {...}}；取第一个非空的桶
+        for cls, inner in worst.items():
+            if isinstance(inner, dict) and inner:
+                worst = dict(inner, klass=cls)
+                break
+    if isinstance(worst, dict) and worst:
+        bits = ["%s=%s" % (k, worst[k]) for k in ("klass", "part", "p999", "max", "abs_p999_mm")
+                if worst.get(k) is not None and not isinstance(worst[k], (dict, list))]
+        return "，".join(bits) or gate
+    for k in ("reason", "mode", "dead", "zero_parts"):
+        v = blk.get(k)
+        if v:
+            return "%s=%s" % (k, str(v)[:80])
+    return blk.get("verdict_raw") or gate
+
+
+def bind_gate_json(path):
+    """重判适配器：bind_gate.py --json 的产物 → cards（门号为卡名）。
+
+    FAIL → FAIL；OK → PASS；WARN/SKIP → UNKNOWN（"没测/没判"不许冒充绿）。
+    """
+    def judge():
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        cards = []
+        for g in GATES:
+            blk = d.get(g)
+            if not isinstance(blk, dict):
+                continue
+            v = str(blk.get("verdict") or "").upper().split()[0] if blk.get("verdict") else ""
+            # G6t 写的是 "FAIL CLOTH"：取首词，别把修饰词当状态
+            cards.append({"name": g.upper(), "state": _STATE.get(v, "UNKNOWN"),
+                          "why": _why(g.upper(), blk)})
+        return {"cards": cards, "verdict": d.get("verdict"), "source": str(path)}
+    return judge
+
+
 def fix_weights_report(path, card="拖") -> callable:
     """每轮重读 fix_weights --report 的 JSON（工具会覆盖它）。"""
     def judge():
