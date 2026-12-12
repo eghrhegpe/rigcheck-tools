@@ -49,17 +49,17 @@ THRESHOLDS = {
     },
     # 0.35 在仓库里至少四种语义共用，必须分开数，否则「31 处散落」是假警报：
     "bone_len_far_ratio": {
-        "const": None,
+        "const": "BONE_LEN_FAR_RATIO",
         "literal": r"0\.35\s*\*\s*(?:bone_len|骨长|blen|len_mm)",
         "note": "骨离顶点的允许距离 = max(60mm, 0.35×骨长)；真身只在 fit_probe",
     },
     "long_bone_share": {
-        "const": None,
+        "const": "SUSPECT_BONE_SHARE",
         "literal": r"limit\s*=\s*0\.35\b|(?:\.length|\bL)\s*/\s*(?:height|\bH\b|\bh\b)\s*>\s*0\.35",
         "note": "长骨判定：骨长/身高 > 0.35 = 跨半身废骨（与骨长系数是两个语义）",
     },
     "leg_face_weight": {
-        "const": None,
+        "const": "LEG_FACE_W",
         "literal": r"wt\[i\]\s*>\s*0\.35",
         "note": "腿面判定：thigh+shin 权重 > 0.35 的顶点算腿皮（蒙皮权重阈值，第三种语义）",
     },

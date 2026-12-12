@@ -31,6 +31,11 @@ from mathutils.bvhtree import BVHTree
 
 WMIN = 0.2          # 认定「这根骨真的在管这个顶点」的权重门
 PROBE_FAR_MM = 60.0   # 骨到自己顶点的最近距离超过这个值就预警（--far-mm 可覆盖）
+# 长骨放宽系数：允许的距离 = max(PROBE_FAR_MM, 0.35×骨长)。裙摆/披风这类长发骨，
+# 顶点本来就在骨尾以外几十厘米，用 60mm 一刀切会把正常件判成没盖住。
+# 这是 docs/1031 §八「骨-网格兼容」那个 0.35，与 SUSPECT_BONE_SHARE（跨半身骨）、
+# LEG_FACE_W（腿面权重）是三个不同判据，只是数字相同。
+BONE_LEN_FAR_RATIO = 0.35
 CONF_VOL_RATIO = 8.0  # 点云包围盒最长边 / 骨长，超过即降置信度
 
 
@@ -150,7 +155,7 @@ def main():
             rec["notes"].append("自有权重顶点跨 %d 件、点云跨度 %.0fmm 远大于骨长 %.0fmm，疑似宽袍体积干扰"
                                 % (len(rec["pieces"]), span * 1000, bone_len * 1000))
 
-        thresh = max(far_mm, 0.35 * bone_len * 1000.0)   # 长骨允许更远的合理距离（裙摆/披风）
+        thresh = max(far_mm, BONE_LEN_FAR_RATIO * bone_len * 1000.0)   # 长骨允许更远的合理距离（裙摆/披风）
         if near > thresh:
             nn = min(coords, key=lambda c: seg_dist(c, h, t))
             rec["nearest_vert"] = [round(x, 3) for x in nn]
