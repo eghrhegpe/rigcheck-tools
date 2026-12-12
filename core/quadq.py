@@ -175,10 +175,16 @@ def bowtie_items(V, Q, bt, area, face_idx=None):
         return []
     P = np.asarray(V, dtype=float)[Q]
     E = np.linalg.norm(np.roll(P, -1, axis=1) - P, axis=2)
-    area = np.asarray(area, dtype=float)
     emax = np.maximum(E.max(axis=1), 1e-18)
     emin = E.min(axis=1)
-    width = np.minimum(emin, 2.0 * area / emax)
+    # 宽度 = PCA 次轴（最薄方向）上的投影跨度。不能依赖 Newell 面积：
+    # 对称 8 字蝶形的 Newell 面积恰好为 0（两半抵消），面积口径会把 36mm 的洞报成 0。
+    rel = P - P.mean(axis=1, keepdims=True)
+    C = np.einsum("qki,qkj->qij", rel, rel)
+    _, vec = np.linalg.eigh(C)
+    width = (np.abs((rel * vec[:, :, 1][:, None, :]).sum(axis=2)).max(axis=1)
+             - np.min((rel * vec[:, :, 1][:, None, :]).sum(axis=2), axis=1))
+    width = np.abs(width)
     idx = np.flatnonzero(bt)
     ctr = P[idx].mean(axis=1) * 1000.0
     out = []

@@ -182,5 +182,38 @@ ck("分带落在两端", {b["band"] for b in wloc["bands"]} == {0, 9},
    str([(b["band"], b["gt30"]) for b in wloc["bands"]]))
 ck("分带 头端含折叠", [b["gt90"] for b in wloc["bands"] if b["band"] == 9] == [1])
 
+
+# ---- 蝶形宽度：针 vs 洞（bowtie_items） ----
+# 需求来自一次视觉反证：1303mm² 的「最大蝶形面」在 blender 里是一根 155mm 长、
+# 底部两点相距 0.9mm 的针。面积 = 长×宽，所以面积和「个数」都分不出针和洞。
+_pin = np.array([[0, 0, 0], [0.001, 0, 0.150], [0.001, 0, 0], [0, 0, 0.149]], dtype=float)
+_qp = quadq.quad_fields(_pin, np.array([[0, 1, 2, 3]]))
+_itp = quadq.bowtie_items(_pin, np.array([[0, 1, 2, 3]]),
+                          quadq.bowtie_mask(_pin, np.array([[0, 1, 2, 3]])),
+                          _qp["area"], np.array([11]))
+ck("长针宽度≈短边(<3mm)", _itp and _itp[0]["width_mm"] < 3.0, str(_itp))
+ck("长针 → 删面重建", _itp[0]["action"] == "删面重建", _itp[0]["action"])
+ck("长针面号透传", _itp[0]["face"] == 11, _itp[0]["face"])
+
+_sq = np.array([[0, 0, 0], [0.036, 0, 0.036], [0.036, 0, 0], [0, 0, 0.036]], dtype=float)
+_qs = quadq.quad_fields(_sq, np.array([[0, 1, 2, 3]]))
+_its = quadq.bowtie_items(_sq, np.array([[0, 1, 2, 3]]),
+                          quadq.bowtie_mask(_sq, np.array([[0, 1, 2, 3]])),
+                          _qs["area"], np.array([12]))
+ck("36mm 洞宽度≈36mm(>10)", _its and 30 < _its[0]["width_mm"] < 45, str(_its))
+ck("36mm 洞 → 真破面", _its[0]["action"].startswith("真破面"), _its[0]["action"])
+
+# 对称 8 字蝶形的 Newell 面积恰好为 0（两半抵消），面积口径会把它报成 0 宽。
+# 宽度必须走 PCA 次轴跨度，才不会被这个零面积骗成「删面重建」。
+_flat_bt = np.array([[0, 0, 0], [0.010, 0, 0.010], [0.0101, 0, 0], [0, 0, 0.0099]], dtype=float)
+_qf2 = quadq.quad_fields(_flat_bt, np.array([[0, 1, 2, 3]]))
+_itf = quadq.bowtie_items(_flat_bt, np.array([[0, 1, 2, 3]]),
+                          quadq.bowtie_mask(_flat_bt, np.array([[0, 1, 2, 3]])),
+                          _qf2["area"], np.array([13]))
+if _itf:
+    ck("零面积 8 字不被报成 0 宽", _itf[0]["width_mm"] > 3.0, str(_itf[0]))
+    ck("零面积 8 字不落进删面档", _itf[0]["action"] != "删面重建", _itf[0]["action"])
+
+
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
 raise SystemExit(emit_rc(1 if FAIL else 0))
