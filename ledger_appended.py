@@ -73,6 +73,10 @@ def apply(T):
         "entry": None,
         "purpose": "动态攻击：畸形参数喂非 bpy CLI，数 traceback；基线 22/167，只拦新增"}
 
+    T["head_anchor_core"] = {"file": "head_anchor_core.py", "runner": "lib", "digest": None,
+        "entry": None,
+        "purpose": "头/脸锚点唯一实现：apply 与 viz 两份 anchors 合并（判得出的图逐字段一致，判不出的一并拒判）"}
+
     T["style_census"] = {"file": "style_census.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "优雅度普查（只读，不出判词）：文件/函数尺寸分布、嵌套与参数、近重复函数体、同名簇、import 期 I/O、魔数散布；--tree 可量外来仓"}
@@ -151,16 +155,16 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "腋下推离约束证伪：拆 P(parity raycast+推离) 与 S(袖壳 BVH 自交)，判「约束有没有作用面」；--paint 染自交面"}
 
-    T["anim_min"] = {"file": "anim_min.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anim_min"] = {"file": "anim/anim_min.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "动作层最小验证：建 walk_cycle/idle + 逐帧几何断言（裙×腿 0 对、裙骨不动）+ 导出 + 重载校验"}
 
-    T["anim_idle_control"] = {"file": "anim_idle_control.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anim_idle_control"] = {"file": "anim/anim_idle_control.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "idle 零抬腿负控：逐帧比裙×腿/裙×躯干/袖壳自交/裙骨相对骨盆/形变，判「恒等」而非「好看」"}
 
-    T["anim_ik_walk"] = {"file": "anim_ik_walk.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anim_ik_walk"] = {"file": "anim/anim_ik_walk.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "真踩地步态：CCD 两骨 IK + 实测脚掌 z 闭环压髋 + 脚掌 basis 旋转压平；含裙×腿/裙×躯干逐帧断言"}
 
-    T["anim_diag_suite"] = {"file": "anim_diag_suite.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anim_diag_suite"] = {"file": "anim/anim_diag_suite.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "部位归因套件：一档一 DOF（髋屈/外展/膝/踝/肩下放/肩前屈/肘/脊柱扭转前屈/骨盆/颈转），"
                    "逐档读裙×腿/腰口/袖自交/腋下/发丝/腿顶，AXIS_CHECK 自校准，自动 DIFF 归因，可渲染姿态"}
 
@@ -182,7 +186,7 @@ def apply(T):
     T["edge_weights"] = {"file": "edge_weights.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "超线边两端权重构成：区分硬跳变与梯度（拉伸边缘是哪种）"}
 
-    T["anim_probe_nonla"] = {"file": "anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["anim_probe_nonla"] = {"file": "anim/anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按文件里真实动作逐帧量形变（不走 NLA/合成姿态），比合成姿态更接近交付现实"}
 
     T["shell_render_blender"] = {"file": "shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -268,7 +272,7 @@ def apply(T):
                             "digest": None, "entry": "raw",
         "purpose": "比例调整器：--leg 做分段 z-warp（总高恒 1.0，躯干反向压缩）改腿长，--waist/--hip 用单一 k(z) 曲线闭环改围长（裙整件按腰口 k 缩放）；输出含给生成器的 --hip-prior"}
 
-    T["anim_shots"] = {"file": "anim_shots.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["anim_shots"] = {"file": "anim/anim_shots.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "动画逐帧出图：按 action:frames 规格渲染 front ortho 序列，供拼对比带"}
 
     T["skirt_constraint_probe"] = {"file": "skirt_constraint_probe.py", "runner": "blender_script",
@@ -807,7 +811,7 @@ def apply(T):
         "purpose": "把 probe_deform 的 JSON 读数按「骨族」分桶后写进 asset.json。"}
     # anim_cycle_test：另一会话 2026-12-11 新增（合成髋屈循环测裙穿透）。碰 bpy、无 run.py 子命令 →
     # blender_script / entry None（与同类 blender 脚本一致），不是 raw：它只能进 Blender 跑。
-    T["anim_cycle_test"] = {"file": "anim_cycle_test.py", "runner": "blender_script", "digest": ("ANIMCYCLE", "RESTPUSH"), "entry": None,
+    T["anim_cycle_test"] = {"file": "anim/anim_cycle_test.py", "runner": "blender_script", "digest": ("ANIMCYCLE", "RESTPUSH"), "entry": None,
         "purpose": "合成髋屈循环下的裙穿透（连续摆动里是擦过还是滞留），静态扫描答不了的那部分。"}
     # bpy_piece：2026-12-11 由 `_bpy_piece.py` 改名（原名被判「临时脚本」，实为 piece_texture 的
     # Blender 侧内核）。三子命令 probe/pack/render 都在 Blender 里跑 —— blender_script / entry None。
@@ -824,5 +828,7 @@ def apply(T):
         "purpose": "判词成本分级：轻判常态/重判按需/证据 JSON 指纹缓存；UNKNOWN 不算绿"}
     T["judge_sources"] = {"file": "judge_sources.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "工具产物→判词：fix_weights 报告有冲突边→FAIL，没测拖拽→UNKNOWN（不冒充绿）"}
+    T["goal_ledger"] = {"file": "goal_ledger.py", "runner": "py", "digest": None, "entry": None,
+        "purpose": "目标交接账：切目标前验「文件收口了没/证据提交还在不在/测试还过不过」，不过就拦"}
     T["weight_report"] = {"file": "weight_report.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "fix_weights 诊断报告载荷（纯函数）：nothing_to_fix 也落盘——报告是证据不是副作用"}

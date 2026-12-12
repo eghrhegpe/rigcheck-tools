@@ -26,6 +26,7 @@ from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402
+from head_anchor_core import anchors as _core_anchors  # 锚点唯一实现（2026-12-12 合并）
 
 
 def skin_mask_art(rgb, body):
@@ -43,43 +44,15 @@ def skin_mask_model(rgba):
 
 
 def anchors(body, skin, tag):
-    wb = body.sum(1).astype(int)
-    ys = np.where(wb > 5)[0]
-    if not len(ys):
-        return None
-    y_top = int(ys[0]); y_bot = int(ys[-1])
-    ws = skin.sum(1).astype(int)
-    wb_all = body.sum(1).astype(int)
-    head_w0 = int(wb_all[y_top:y_top + max(20, int((y_bot - y_top) * 0.06))].max()) if y_bot - y_top > 20 else int(wb_all.max())
-    # 肩线 = 主体宽度首次 > 1.5×头宽（T-pose 的手臂从这里开始，手臂也是皮肤色，必须切掉）
-    shoulder = y_bot
-    for y in range(y_top, y_bot):
-        if wb_all[y] > 1.5 * head_w0:
-            shoulder = y
-            break
-    face_max = int(ws[y_top:shoulder].max())
-    if face_max < 30:
-        return {"tag": tag, "error": "SKIN_FAIL"}
-    y_chin = None
-    for y in range(y_top, min(shoulder, y_top + int((y_bot - y_top) * 0.5))):
-        if ws[y] >= 0.8 * face_max:
-            start = y
-            break
-    else:
-        start = y_top
-    for y in range(start, min(shoulder, y_top + int((y_bot - y_top) * 0.5))):
-        if ws[y] < 0.5 * face_max:
-            y_chin = y
-            break
-    if y_chin is None:
-        return {"tag": tag, "error": "CHIN_FAIL"}
-    band = body[y_top:y_chin + 1]
-    cols = band.any(0)
-    xs = np.where(cols)[0]
-    return {"tag": tag, "y_top": y_top, "y_chin": y_chin, "shoulder": shoulder, "h": y_chin - y_top,
-            "w": int(wb[y_top:y_chin + 1].max()),
-            "x0": int(xs[0]), "x1": int(xs[-1]), "cx": float((xs[0] + xs[-1]) / 2.0),
-            "face_max": face_max}
+    """唯一实现见 head_anchor_core：本脚本原来缺前置守卫与退化梯子，会在
+    "空掩膜 / 头顶贴边" 的参考上照样给出一组锚点数字（画出来很像对的）。
+    现在与 head_align_apply 同一套判据、同一组码（P1_*／P3_*）。"""
+    a = _core_anchors(body, skin, tag)
+    if not a["ok"]:
+        return {"tag": tag, "error": a["error"], "why": a["why"]}
+    if "edge_warn" in a:
+        print(f"  !! {a['edge_warn']}")
+    return {k: a[k] for k in ("tag", "y_top", "y_chin", "shoulder", "h", "w", "x0", "x1", "cx", "face_max")}
 
 
 def draw(prefix, img, body, skin, a, title):

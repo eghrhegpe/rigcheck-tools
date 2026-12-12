@@ -29,6 +29,7 @@ from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402
+from head_anchor_core import anchors as _core_anchors  # 锚点唯一实现（2026-12-12 合并）
 
 FAIL = []
 
@@ -49,54 +50,17 @@ def skin_of_model(rgba):
 
 
 def anchors(body, skin, tag):
-    wb = body.sum(1).astype(int)
-    ys = np.where(wb > 5)[0]
-    if not len(ys):
-        fail("P3_EMPTY", f"{tag}: 掩膜为空")
+    """唯一实现见 head_anchor_core（2026-12-12 两份合并：判得出的图逐字段一致，
+    判不出的图上 viz 原来照样给数——那条路已关）。这里只保留本脚本的报错口径。"""
+    a = _core_anchors(body, skin, tag)
+    if not a["ok"]:
+        if "edge_warn" in a:
+            fail("P1_EDGE", a["edge_warn"])
+        fail(a["error"], a["why"])
         return None
-    y_top, y_bot = int(ys[0]), int(ys[-1])
-    if y_top <= 2:
-        fail("P1_EDGE", f"{tag}: 发冠顶贴画幅上缘 y={y_top}，头可能被裁")
-    head_w0 = int(wb[y_top:y_top + max(20, int((y_bot - y_top) * 0.06))].max())
-    shoulder = y_bot
-    for y in range(y_top, y_bot):
-        if wb[y] > 1.5 * head_w0:
-            shoulder = y
-            break
-    ws = skin.sum(1).astype(int)
-    if ws[y_top:shoulder].max() < 30:
-        fail("P1_SKIN", f"{tag}: 头区肤色像素 <30（肤色阈值不适用于这张参考）")
-        return None
-    face_max = int(ws[y_top:shoulder].max())
-    y_chin = None
-    weak = False
-    for y in range(y_top, min(shoulder, y_top + int((y_bot - y_top) * 0.5))):
-        if ws[y] >= 0.8 * face_max:
-            for yy in range(y, min(shoulder, y_top + int((y_bot - y_top) * 0.5))):
-                if ws[yy] < 0.5 * face_max:
-                    y_chin = yy; break
-            break
-    if y_chin is None:
-        # 退化：0.5 不塌陷时放宽到 0.62；仍不行取窗口内最窄行，但**必须标 WEAK**
-        for thr in (0.62, 0.72):
-            for y in range(y_top, min(shoulder, y_top + int((y_bot - y_top) * 0.5))):
-                if ws[y] >= 0.8 * face_max:
-                    for yy in range(y, min(shoulder, y_top + int((y_bot - y_top) * 0.5))):
-                        if ws[yy] < thr * face_max:
-                            y_chin = yy; break
-                    break
-            if y_chin is not None:
-                weak = True
-                break
-    if y_chin is None:
-        fail("P1_CHIN", f"{tag}: 下巴线判不出（0.72 阈值仍不塌陷，肤色可能一路吃到脖子/衣服）")
-        return None
-    band = body[y_top:y_chin + 1]
-    cols = np.where(band.any(0))[0]
-    return {"tag": tag, "y_top": y_top, "y_chin": int(y_chin), "shoulder": int(shoulder),
-            "weak": bool(locals().get("weak", False)),
-            "h": int(y_chin - y_top), "w": int(wb[y_top:y_chin + 1].max()),
-            "cx": float((cols[0] + cols[-1]) / 2.0), "face_max": face_max}
+    if "edge_warn" in a:
+        fail("P1_EDGE", a["edge_warn"])   # 贴边仍给读数，但 P1_EDGE 照旧记进 FAIL（口径不变）
+    return {k: a[k] for k in ("tag", "y_top", "y_chin", "shoulder", "weak", "h", "w", "cx", "face_max")}
 
 
 def shells_of(path):
