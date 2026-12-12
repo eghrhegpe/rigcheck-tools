@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import head_follow as h  # noqa: E402
+from head import head_follow as h    # noqa: E402
 
 
 def test_ok():

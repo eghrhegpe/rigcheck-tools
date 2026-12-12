@@ -14,8 +14,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 sys.path[:0] = [_ROOT, os.path.join(_HERE, "fixtures")]
 
-import head_anchor_hostile as H  # noqa: E402
-from head_anchor_core import anchors  # noqa: E402
+from head import head_anchor_hostile as H    # noqa: E402
+from head.head_anchor_core import anchors  # noqa: E402
 
 
 class HostileMatrix(unittest.TestCase):

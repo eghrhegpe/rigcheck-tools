@@ -39,7 +39,7 @@ def diff_mode(ra: str, rb: str) -> str:
     """对照口径的唯一实现在 obj_diff.pair_mode；这里留个别名给本仓既有调用与测试。"""
     return obj_diff.pair_mode(ra, rb)
 from uv import uv_peek  # noqa: E402  main(path, json_out=...)（OBJ 生成源 UV 归口，720 §三②）
-import glb_uv_peek        # noqa: E402  main(path, json_out=...)
+from glb import glb_uv_peek          # noqa: E402  main(path, json_out=...)
 import variant_select     # noqa: E402  write_selection(root, rec, dups) -> Path | None
 from status_scan import scan_tree   # noqa: E402
 from rigcheck_util import (duplicate_variant_scope, pair_readout_name, repo_rel,  # noqa: E402

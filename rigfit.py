@@ -193,7 +193,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
 
 def fit_glb(path: str, tier: str = "pc"):
     """GLB：复用 glb_gate 的解析与结构判定（纯 Python，不开 Blender）。"""
-    import glb_gate
+    from glb import glb_gate
     from rigcheck_util import BUDGET_TIERS, _ratio_band, RATIO_BAND_DOABLE, RATIO_BAND_HARD_SPLIT
 
     g = glb_gate.gate(path)

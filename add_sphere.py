@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 
 import addon_utils
@@ -22,24 +23,27 @@ def _sb():
     return arm.data.vrm_addon_extension.spring_bone1
 
 
-def run(src, dst, r, off, bones):
+def run(src, dst, r, off, bones, spec=None):
+    """spec: [(r, off), ...] 多个球；给定时忽略 r/off，球名 coll_sph<i>_<bone>。"""
     bpy.ops.wm.open_mainfile(filepath=src)
     _addon()
     sb = _sb()
     src_c = next(c for c in sb.colliders if c.ui_collider_type.endswith("Sphere"))
+    spec = spec or [(r, off)]
     made = []
     for bone in bones:
-        nm = "coll_hip_" + bone
-        c = next((x for x in sb.colliders if x.name == nm), None)
-        if c is None:
-            c = sb.colliders.add()
-            c.name = nm
-            c.shape_type = src_c.shape_type
-            c.ui_collider_type = src_c.ui_collider_type
-            c.node.bone_name = bone
-        c.shape.sphere.radius = r
-        c.shape.sphere.offset = (0.0, -off, 0.0)
-        made.append(nm)
+        for i, (rr, oo) in enumerate(spec):
+            nm = "coll_sph%d_%s" % (i, bone) if spec is not None and len(spec) > 1 else "coll_hip_" + bone
+            c = next((x for x in sb.colliders if x.name == nm), None)
+            if c is None:
+                c = sb.colliders.add()
+                c.name = nm
+                c.shape_type = src_c.shape_type
+                c.ui_collider_type = src_c.ui_collider_type
+                c.node.bone_name = bone
+            c.shape.sphere.radius = rr
+            c.shape.sphere.offset = (0.0, -oo, 0.0)
+            made.append(nm)
     g = sb.collider_groups[0]
     have = {x.name for x in g.colliders}
     for nm in made:
@@ -68,4 +72,7 @@ if __name__ == "__main__":
     src, dst = a[0], a[1]
     R = float(a[2]) if len(a) > 2 else 0.09
     OFF = float(a[3]) if len(a) > 3 else 0.03
-    run(src, dst, R, OFF, ["L_Thigh", "R_Thigh"])
+    spec = None
+    if os.environ.get("SPHERES"):
+        spec = [tuple(float(x) for x in seg.split("@")) for seg in os.environ["SPHERES"].split(",")]
+    run(src, dst, R, OFF, ["L_Thigh", "R_Thigh"], spec)

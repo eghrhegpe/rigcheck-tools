@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from seam_real_probe import _tex, probe, DIST  # noqa: E402
+from seam.seam_real_probe import _tex, probe, DIST  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -55,7 +55,7 @@ def main(argv=None) -> int:
     check(dt <= 0.6, f"2048 解码 {dt*1000:.0f}ms ≤600ms（3 进程并行才可行）")
     check(mb <= 64, f"float 峰值 {mb:.0f}MB ≤64MB")
     check(native_mb / mb >= 8, f"原生/2048 内存比 {native_mb/mb:.0f}× ≥8×（并行数要按这个算）")
-    from seam_real_probe import texture_tau
+    from seam.seam_real_probe import texture_tau
     tau = texture_tau(tex)
     print(f"  τ={tau*1000:.2f}e-3（1 LSB = 3.92e-3）")
     check(tau <= 2 / 255, f"2K 工作分辨率下 τ={tau*1000:.2f}e-3 撞 1 LSB 地板（≤2/255），不能当内容分母")

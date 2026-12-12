@@ -48,6 +48,12 @@ for V in "$@"; do
       hit=*)   HIT=${op#hit=}
                HIT=$HIT timeout 240 "$B" -b "$cur" --factory-startup -P "$W/tune3.py" -- "$cur.tmp.blend" >/dev/null 2>&1 || ok=0
                mv "$cur.tmp.blend" "$cur" ;;
+      seg=*)   SE=${op#seg=}
+               timeout 280 "$B" -b "$cur" --factory-startup -P "$RIG/skirt_chain5.py" -- "$cur.tmp.blend" "$SE" >/dev/null 2>&1 || ok=0
+               mv "$cur.tmp.blend" "$cur" ;;
+      sph=*)   SP="${op#sph=}"; SPHERES=$(printf '%s' "$SP" | tr '|' ',') SPHERES=$SPHERES \
+               timeout 240 "$B" -b --factory-startup -P "$RIG/add_sphere.py" -- "$cur" "$cur.tmp.blend" 0.09 0.03 >/dev/null 2>&1 || ok=0
+               mv "$cur.tmp.blend" "$cur" ;;
       *) echo "SKIRT_SWEEP unknown op $op"; ok=0 ;;
     esac
   done

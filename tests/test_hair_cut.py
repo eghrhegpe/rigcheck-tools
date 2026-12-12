@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import hair_cut as h  # noqa: E402
+from hair import hair_cut as h    # noqa: E402
 
 OBJ = """\
 mtllib x.mtl
@@ -131,7 +131,7 @@ def test_face面落进hair必须报错():
 
 def test_参数解析_verify_isolated被识别():
     """`--verify-isolated` 必须是布尔开关且不吞后一个参数（写错参数名=静默失效）。"""
-    import hair_cut as h
+    from hair import hair_cut as h
     a = h._parse_args(["--blend", "x.blend", "--verify-isolated", "--expect", "9558"])
     assert a["blend"] == "x.blend"
     assert a["verify_isolated"] is True

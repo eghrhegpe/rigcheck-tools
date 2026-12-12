@@ -13,7 +13,7 @@ import bpy, sys, os, math
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import hand_region as HR
+from hand import hand_region as HR
 from core.rig import mmd_segs, nearest_names
 from core.geom import seg_dist
 

@@ -49,7 +49,7 @@ from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          HAIR_SEGMENTS)
 from rigcheck_util import (side_or_x as _side_or_x, lr_sign_from_rig,
                            ensure_utf8_stdio, parse_kv_argv, write_json)
-from weight_util import dominant as _wu_dominant  # noqa: E402
+from weight.weight_util import dominant as _wu_dominant  # noqa: E402
 
 ensure_utf8_stdio()
 

@@ -405,7 +405,7 @@ def build_spring_bone_from_tags(gltf, tags_path):
       colliderGroups 先建双腿 capsule（与旧实现同参），标签按名字引用。
     """
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import bone_tags
+    from bone import bone_tags
 
     data = bone_tags.load(tags_path)
     built = bone_tags.built_tags(data, spring=True)

@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rigcheck_util import fixture_snapshot, rebind_snapshots  # noqa: E402
-from bone_census import CORE_DEF, audit, attached_styles, parse_attached, semantic
+from bone.bone_census import CORE_DEF, audit, attached_styles, parse_attached, semantic
 
 SNAP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", ".work",
                     "tripo_image_mode_2026-12-09", "rig_bone_census.json")

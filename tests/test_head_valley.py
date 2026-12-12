@@ -16,8 +16,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 sys.path[:0] = [_ROOT, os.path.join(_HERE, "fixtures")]
 
-from head_anchor_core import anchors, chin_valley  # noqa: E402
-from head_synth import make_case  # noqa: E402
+from head.head_anchor_core import anchors, chin_valley  # noqa: E402
+from head.head_synth import make_case  # noqa: E402
 
 
 def _cases(family=None, world=None, limit=60, n=480):

@@ -40,7 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
 from rigcheck_util import argv_after_ddash, components, gate_mm, refused_empty_deform, repo_rel, sha256_of, stitch, to_gltf, write_json, read_json  # noqa: E402
-import seam_slip as SS  # noqa: E402
+from seam import seam_slip as SS    # noqa: E402
 import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
 
 

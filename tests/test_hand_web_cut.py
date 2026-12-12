@@ -4,7 +4,7 @@ import os, sys
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import hand_web_cut as hwc
+from hand import hand_web_cut as hwc
 
 
 def t_web_face():

@@ -13,7 +13,7 @@ import bpy, sys, os, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
-import hand_region as HR
+from hand import hand_region as HR
 from core.rig import bone_segs, mmd_segs, nearest_names
 from core.prefilter import chain_metrics, verdict as pf_verdict
 

@@ -5,7 +5,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import bone_views as bv
+from bone import bone_views as bv
 
 
 def t_prefix():

@@ -10,7 +10,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import weight_rebind as wr
+from weight import weight_rebind as wr
 from rigcheck_util import parse_kv_argv
 
 o = parse_kv_argv()

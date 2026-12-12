@@ -98,7 +98,7 @@ def dead_spec(ob):
 ob = build_hair()
 old_src_txt = old_src("hair_cloth_ref.py", "pick_tip")
 sys.path.insert(0, HERE)
-import hair_cloth_ref as HCR  # noqa: E402
+from hair import hair_cloth_ref as HCR    # noqa: E402
 
 a = run_pick(old_src_txt, ob)
 b = HCR.pick_tip(ob)

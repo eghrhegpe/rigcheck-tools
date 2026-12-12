@@ -36,7 +36,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from seam_real_probe import DIST  # noqa: E402
+from seam.seam_real_probe import DIST  # noqa: E402
 from texture_structure_probe import island_labels  # noqa: E402
 
 import numpy as np  # noqa: E402

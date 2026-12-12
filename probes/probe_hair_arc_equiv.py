@@ -20,7 +20,7 @@ import sys
 
 import numpy as np
 
-import hair_arc
+from hair import hair_arc
 
 DEF = "HEAD"
 

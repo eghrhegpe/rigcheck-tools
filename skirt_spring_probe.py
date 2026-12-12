@@ -95,9 +95,21 @@ HOLD = int(os.environ.get("HOLD", "18"))          # 保持到这里再放下
 KEYS = [(1, 0), (12, 0), (12 + RAMP, DEG), (12 + RAMP + HOLD, DEG), (FRAMES, 0)]
 print("SKIRT_TIMING ramp=%df hold=%df end=%df v_mean=%.1fdeg/s"
       % (RAMP, HOLD, FRAMES, DEG / max(1, RAMP) * 24.0))
-for f, deg in KEYS:
-    th.rotation_euler[0] = math.radians(deg)
-    th.keyframe_insert("rotation_euler", index=0, frame=f)
+AXIS = os.environ.get("AXIS", "local_x")   # local_x=旧口径（斜前下）；hip=绕世界 -Y 真髋屈伸
+if AXIS == "hip":
+    from mathutils import Matrix, Vector
+    _M = (arm.matrix_world @ arm.data.bones["L_Thigh"].matrix_local).to_3x3()
+    _ax = (_M.inverted() @ Vector((0, -1, 0))).normalized()
+    th.rotation_mode = "QUATERNION"
+    for f, deg in KEYS:
+        th.rotation_quaternion = Matrix.Rotation(math.radians(deg), 4, _ax).to_quaternion()
+        th.keyframe_insert("rotation_quaternion", frame=f)
+    print("SKIRT_AXIS hip (world -Y)")
+else:
+    for f, deg in KEYS:
+        th.rotation_euler[0] = math.radians(deg)
+        th.keyframe_insert("rotation_euler", index=0, frame=f)
+    print("SKIRT_AXIS local_x")
 sc.frame_start, sc.frame_end = 1, FRAMES
 
 TIPS = [b.name for b in arm.data.bones if b.name.endswith("-2") and b.name.startswith("SKIRT")]

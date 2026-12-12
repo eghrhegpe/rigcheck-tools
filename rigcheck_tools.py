@@ -97,7 +97,7 @@ TOOLS = {
     "rename_apply": {"file": "rename_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按槽位表把骨与顶点组改成 vrm1/mmd 命名导出 GLB，用于换名驱动实测"},
     "rig_name_map": {
-        "file": "rig_name_map.py", "runner": "py", "digest": None, "entry": "raw",
+        "file": "rig/rig_name_map.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "骨名族→VRM1/Unity Humanoid 槽位别名：交付前自检必填槽覆盖，不改骨",
     },
     "bone_trim": {
@@ -113,7 +113,7 @@ TOOLS = {
         "purpose": "块界/件界位移阶跃（只读）：跨件近邻对在 4 个极端姿态下的位移比与绝对 mm，按 rest 间距分桶；body 块间单独统计（docs/1071 廿五轮）",
     },
     "mesh_health": {
-        "file": "mesh_health.py", "runner": "blender_script", "digest": ["HEALTH"], "entry": "health",
+        "file": "mesh/mesh_health.py", "runner": "blender_script", "digest": ["HEALTH"], "entry": "health",
         "purpose": "入口网格健康检查（只读）：顶点/面/三角比/重复顶点率/连通岛中位，判 HEALTHY-WARN-BAD，只建议 weld 不执行（docs/1071 廿三轮）",
     },
     "bone_map_check": {
@@ -157,7 +157,7 @@ TOOLS = {
         "purpose": "手部验收一条命令：指数量/蹼比/跨链串/指骨覆盖/20°动作档，五判据一表一总判（见 ADR 二十.96）",
     },
     "mesh_si": {
-        "file": "mesh_si.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "mesh/mesh_si.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "真三角求交自交探针（BVH）：rest/姿势都能量，并按指对分组带穿深与跨度，补粗检漏读（ADR 二十.105）",
     },
     "hand_web_cut": {
@@ -464,12 +464,12 @@ TOOLS = {
         "purpose": "整件按空间半径平滑指定骨权重（治 top-4 截断台阶）；cloth_top 用 40mm×3",
     },
     "mesh_sweep": {
-        "file": "mesh_sweep.py", "runner": "blender_file", "digest": ("SWEEP cells", "seconds="),
+        "file": "mesh/mesh_sweep.py", "runner": "blender_file", "digest": ("SWEEP cells", "seconds="),
         "entry": None,
         "purpose": "全骨×角度×件大扫描：1080 格分布特征（p99.9/尖刺/位移）+ 自动疑点清单",
     },
     "mesh_stats": {
-        "file": "mesh_stats.py", "runner": "blender_file", "digest": ("STAT DEF", "p99="),
+        "file": "mesh/mesh_stats.py", "runner": "blender_file", "digest": ("STAT DEF", "p99="),
         "entry": None,
         "purpose": "网格级大统计：探针姿态下逐边拉伸/权重跳变分布（p50–p99.9、>2x 占比、>10mm 尖刺）",
     },
@@ -539,7 +539,7 @@ TOOLS = {
     },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
-        "digest": ("裙", "弹簧", "SKIRT_TIMING", "SKIRT_ANG", "SKIRT_SEG", "REFINE ", "GEOM_DUMP", "PEN_VALIDATE", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT", "PFIELD", "PFIELD_DOTS", "TIPSJSON"),
+        "digest": ("裙", "弹簧", "SKIRT_TIMING", "SKIRT_AXIS", "SKIRT_ANG", "SKIRT_SEG", "REFINE ", "GEOM_DUMP", "PEN_VALIDATE", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT", "PFIELD", "PFIELD_DOTS", "TIPSJSON"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
     "skirt_strain_field": {
@@ -630,7 +630,7 @@ TOOLS = {
         "purpose": "头发风测试：重力方向扫 40°（VRM 弹簧唯一力入口）跑物理，按「束」给 sag/gust 读数——均值会掩盖单片 50mm 离群",
     },
     "mesh_hygiene": {
-        "file": "mesh_hygiene.py", "runner": "py", "digest": ("法线", "HYGIENE", "朝内"),
+        "file": "mesh/mesh_hygiene.py", "runner": "py", "digest": ("法线", "HYGIENE", "朝内"),
         "entry": "raw",
         "purpose": "发件法线卫生：量「整片翻面/壳内打架」的面积占比并一键修；33.7% 朝内就是渲染里那片方块暗斑",
     },
@@ -804,7 +804,7 @@ TOOLS = {
         "purpose": "确定性比例骨架：包围盒 + 宽度带 → DEF-* 关节，无 joints.json/ARP/Tripo 依赖（ADR-009 L0）",
     },
     "rig_from_joints": {
-        "file": "rig_from_joints.py", "runner": "blender_file", "digest": ("RIGU",),
+        "file": "rig/rig_from_joints.py", "runner": "blender_file", "digest": ("RIGU",),
         "entry": None,
         "purpose": "按外部关节坐标（参照件/扫描件）建 DEF-* 骨架并挂网格，不猜比例",
     },
@@ -995,7 +995,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "部位探针纯函数判据：侧别/词干/色带/投影/取景（裸 python，9 例）",
     "purpose": "部位探针的纯函数判据（裸 python，不开 Blender）"},
     "mesh_topo": {
-        "file": "mesh_topo.py", "runner": "none", "digest": (),
+        "file": "mesh/mesh_topo.py", "runner": "none", "digest": (),
         "doc": "docs/1022", "what": "并查集唯一实现（union_find / component_labels），三处内联收口",
     "purpose": "网格拓扑的并查集（纯函数，不开 Blender）"},
     "test_mesh_topo": {
@@ -1019,7 +1019,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "重复窗口扫描：找出同一段逻辑抄了几份（按 长度×份数 排序，只报候选）",
     "purpose": "找「同一段逻辑抄了多份」的窗口（纯 python，不开 Blender）"},
     "mesh_tint": {
-        "file": "mesh_tint.py", "runner": "none", "digest": (),
+        "file": "mesh/mesh_tint.py", "runner": "none", "digest": (),
         "doc": "docs/1022", "what": "把可疑顶点直接染到网格上（顶点色，sRGB→线性），供各涂色脚本共用",
     "purpose": "把「哪块可疑」直接染到网格上（顶点色），不再按材质/贴图硬塞"},
     "test_mesh_tint": {
@@ -1266,9 +1266,9 @@ TOOLS = {
         "purpose": "证明＂只补出口、没动判据＂，把 B4 第三批全部 101 个文件过一遍。"},
     "probe_verdict_equiv": {"file": "probe_verdict_equiv.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "B4 第一步的等价性探针：`core/verdict.py` 的出口与词表。"},
-    "rig_arm_build": {"file": "rig_arm_build.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "rig_arm_build": {"file": "rig/rig_arm_build.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "【已停用 §二十.149】A-pose 基座禁止使用。"},
-    "rig_structure": {"file": "rig_structure.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "rig_structure": {"file": "rig/rig_structure.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "绑定结构体检（纯结构，不看姿态）。"},
     "seam_open_probe": {"file": "seam_open_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "「缝到底张开多少」的逐帧读数（同拓扑两版可直接逐顶点比）"},

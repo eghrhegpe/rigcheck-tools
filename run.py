@@ -538,7 +538,7 @@ def cmd_gate(a) -> int:
     # 可选的形态键探针：结构闸门管不到 morph（丢 target / 默认权重非 0 都会静默退化成"点了没反应"），
     # 交付时并联跑一遍。不传 --morph-expect 就完全不影响老资产的老闸门行为。
     if a.morph_expect:
-        from glb_morph_peek import probe_morphs, parse_expect, GlbError
+        from glb.glb_morph_peek import probe_morphs, parse_expect, GlbError
         try:
             mr = probe_morphs(a.path, parse_expect(a.morph_expect))
         except (GlbError, ValueError) as e:
@@ -558,7 +558,7 @@ def cmd_gate(a) -> int:
 
 def cmd_morph(a) -> int:
     """形态键探针：把"点了没反应"这类退化挡在命令行上，不进结构闸门（morph 不属于绑定结构）。"""
-    from glb_morph_peek import probe_morphs, parse_expect, GlbError, REV
+    from glb.glb_morph_peek import probe_morphs, parse_expect, GlbError, REV
     path = Path(a.path)
     if not path.exists() or path.is_dir() or path.suffix.lower() != ".glb":
         print(f"用法错误：morph 只接受存在的单个 .glb，收到 {path}", file=sys.stderr)
@@ -1000,7 +1000,7 @@ def cmd_texture(a) -> int:
       1 = 结构硬伤（NO_IMAGE / EXTERNAL_IMG / NON_POT）
       2 = 用法错误（路径不存在、给了目录、不是 .glb、探针拒绝解析）—— 与项目 `rc>=2 = 没跑成` 契约一致
     """
-    from glb_texture_peek import probe_texture, _verdict  # 延迟 import，避免拖慢 run.py 启动
+    from glb.glb_texture_peek import probe_texture, _verdict  # 延迟 import，避免拖慢 run.py 启动
     path = Path(a.path)
     if path.is_dir():
         print(f"用法错误：texture 只接受单个 .glb 文件，收到目录 {path}。"
@@ -1020,7 +1020,7 @@ def cmd_texture(a) -> int:
         return 2
     r["verdict"] = _verdict(r)
     # 打印判读（与探针 main 同款，但这里走库函数避免双解析）
-    from glb_texture_peek import REV
+    from glb.glb_texture_peek import REV
     print(f"== 贴图/材质结构检查 {r['file']} (rev {REV}) ==")
     print(f"  materials={r['n_materials']}  textures={r['n_textures']}  images={r['n_images']}"
           f"  external={r['external_images']}")
@@ -2128,7 +2128,7 @@ def _cel_artifacts(outdir: Path, stem: str, size: int):
     迭代图跳过 view_selfcheck（C6 跨视图配色会被 rim/硬色阶打成缺陷），但不能连
     「渲出来了没有」都不查——半张黑图被当成 cel 效果是最容易发生的假绿。
     """
-    import glb_uv_peek
+    from glb import glb_uv_peek
     bad = []
     for tag in ("front", "right", "back"):
         f = outdir / f"{stem}_{tag}.png"

@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 ensure_utf8_stdio()
-from glb_uv_peek import image_size               # noqa: E402
+from glb.glb_uv_peek import image_size               # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

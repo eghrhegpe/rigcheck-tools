@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 
 ensure_utf8_stdio()
-import glb_morph_peek as gm                       # noqa: E402
+from glb import glb_morph_peek as gm                         # noqa: E402
 
 
 def build_glb(path: Path, meshes: list[dict], counts: dict[int, int] | None = None):

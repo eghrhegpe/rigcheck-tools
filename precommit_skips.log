@@ -26,3 +26,60 @@ SKIP_PRECOMMIT=1 _rigcheck cluster: 钉点改按距裙根最近点；打印 PIN 
 SKIP_PRECOMMIT=1 _rigcheck cluster: 焊点除以成员数（坐标放大 bug）；腰口 18mm 钉点；k=32/48/64/96 扫描 gap 4.5-7.4mm 2026-12-12T10:44:24+08:00 staged=1
 BYPASS _rigcheck README 说人话：能查什么改表格、出图取景先讲为什么 2026-12-12T11:06:05+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
 BYPASS _rigcheck MIN_W / SELF_TOL 分名：探针与处理器的口径本来就不该同名 2026-12-12T12:53:48+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck units: 骨锚点身高契约 + 6 个脚本登记；裙扇区骨/双层烘/焊接/出图矩阵入表 2026-12-12T13:45:30+08:00 staged=8
+SKIP_PRECOMMIT=1 _rigcheck units: 腰口切面收敛成 waist_z() 唯一常量（0.545 曾在 6 个文件各写一遍） 2026-12-12T13:46:44+08:00 staged=12
+BYPASS _rigcheck 动态攻击四件套：原子写压力 / 恶意读数 / 判据抗垃圾 / CLI 参数模糊 2026-12-12T13:49:53+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck fix: skirt_clearance_probe 补 units_contract 导入（8a6e7f0 漏了 import） 2026-12-12T13:50:11+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck units: 腰口 frac 按脚底原点修正(0.66772)，8 处字面量收进 waist_z()，sweep 同源折算 2026-12-12T13:55:09+08:00 staged=11
+SKIP_PRECOMMIT=1 _rigcheck 重构: 路径/哈希下沉 paths_hash.py（REPO_ROOT 唯一来源） 2026-12-12T13:56:12+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck units: 腰口 frac 按脚底原点修正(0.66772)，字面量收进 waist_z()，sweep 同源折算 2026-12-12T13:56:47+08:00 staged=8
+SKIP_PRECOMMIT=1 _rigcheck pen: 穿透收敛成一把尺子（pen_ruler），并把「假穿透」两条路径拆掉 2026-12-12T14:31:11+08:00 staged=32
+SKIP_PRECOMMIT=1 _rigcheck pen: 穿透收敛成一把尺子（pen_ruler），并拆掉两条「假穿透」路径 2026-12-12T14:31:43+08:00 staged=5
+BYPASS _rigcheck precommit 第四道：阈值散落（默认提示，THRESHOLD_GATE=1 拦） 2026-12-12T14:41:15+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck fit_probe: 0.35×骨长命名 BONE_LEN_FAR_RATIO 2026-12-12T14:43:17+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck 分层试点: pmx 族 7 件移入 pmx/ + 门禁支持族目录 2026-12-12T14:46:40+08:00 staged=10
+SKIP_PRECOMMIT=1 _rigcheck spring_probe: 程序化抬腿逐帧接上 pen_ruler，裙带边界改 waist_z() 2026-12-12T15:02:34+08:00 staged=1
+BYPASS _rigcheck 代码层三组重复收敛：腿面权重和 / 单骨摆位 / 闭合 BVH 2026-12-12T15:03:31+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck spring_probe: PEN 横幅统一成 SKIRT_PEN 并登记 digest（banner-visible 归零） 2026-12-12T15:04:42+08:00 staged=2
+BYPASS _rigcheck 并查集收 core.topo.components_map：7 处手写 union-find 清零 2026-12-12T15:05:55+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck core.cli.opt_auto：三份自写 name=value 解析收编 2026-12-12T15:06:52+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck entry_check E17：_archive 豁免前缀写错，退役归档一直被当成服役未读 2026-12-12T15:10:04+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck 分层: uv 族 27 件移入 uv/（第二个族，协议验证可复用） 2026-12-12T15:34:33+08:00 staged=60
+SKIP_PRECOMMIT=1 _rigcheck spring: 大腿碰撞体对照脚本（两趟 uuid 绑定）+ 登记 2026-12-12T15:47:56+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck spring_probe: 文档更正——交付件腿上没有碰撞体，"r=0.055" 那条不存在 2026-12-12T15:56:12+08:00 staged=1
+BYPASS _rigcheck 卷名单收进 rigcheck_util：18 处手抄、五种长度，其实只有一件同名事 2026-12-12T16:02:39+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 卷名单收进 rigcheck_util：18 处手抄、五种长度，其实只有一件同名事 2026-12-12T16:02:58+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck probe: DEG 读 CLI 优先（此前传参静默失效，全部按 70° 跑）；加碰撞体脚本支持 BONES= 指定骨骼 2026-12-12T16:03:20+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck skirt_leg_follow: 按静止贴腿距离把裙带权重挪给大腿（I5 对照实验） 2026-12-12T16:17:21+08:00 staged=1
+BYPASS _rigcheck glb_uv_peek: UV 三角面积算错 284 倍，uv_area_sum 一直是假的 2026-12-12T16:20:52+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck file_dedup: 加 S 级「已声明副本」，不把自包含设计报成待人工定 2026-12-12T16:21:00+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck 分层: anim 族 22 件 + hair 族 18 件入目录（第三、四族） 2026-12-12T16:29:16+08:00 staged=46
+SKIP_PRECOMMIT=1 _rigcheck skirt_chain5: 裙链 3 节改 N 节（等弧长切段 + 弧长重叠分权 + joints 重填保留 collider 引用） 2026-12-12T16:38:16+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck 分层: part 族 14 件入 part/（第五族） 2026-12-12T16:47:39+08:00 staged=44
+SKIP_PRECOMMIT=1 _rigcheck add_sphere / waist_follow：髋球碰撞体 + 腰口圈跟腿权重（60° 平台 16.7→1.5mm） 2026-12-12T17:04:43+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck probe: PEN_POS 记每帧最深 3 点坐标（定位平台残点用） 2026-12-12T17:04:52+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck 分层: shot 族 13 件入 shot/（第六族） 2026-12-12T17:21:33+08:00 staged=42
+SKIP_PRECOMMIT=1 _rigcheck pen_preflight: 穿透测量前置体检（复用 quad-retopology 的 retopo_core 拓扑门） 2026-12-12T17:24:19+08:00 staged=1
+BYPASS _rigcheck topofl：把 quad-retopology 的布线度量接成探针（四边面翻转/奇异点连片/密度） 2026-12-12T17:32:02+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck topodiff：双向表面距离接进 topofl --ref，判「两份 obj 是不是同一个资产」 2026-12-12T17:42:18+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck 分层: weight 族 23 件入 weight/（第七族） 2026-12-12T17:46:32+08:00 staged=62
+SKIP_PRECOMMIT=1 _rigcheck skirt_sweep 批量跑表 + preflight 按尺子的 5e-5 焊口径判 + probe 接 PREFLIGHT=1 第 0 步 2026-12-12T17:46:39+08:00 staged=1
+BYPASS _rigcheck topofl --tree + status 尾部的布线小节（读基线，不重跑） 2026-12-12T18:01:31+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck hip_flare: 髋圈径向外扩对照；waist_follow: SHARE/NORM 两种权重口径 2026-12-12T18:08:39+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck rigcheck_tools: 收编 hip_flare 2026-12-12T18:08:51+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck skirt_spring_probe: PFIELD 接触场染色（穿深→顶点色+三视）、接触面积/均值/需外推体积、PFIELD=2 接触斑小球 2026-12-12T18:32:36+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck skirt_spring_probe: pfield/tips json 走 atomic + encoding 2026-12-12T18:32:46+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck 分层：pose 族迁入 pose/ 收尾 + 016 生成器与门禁族目录适配 2026-12-12T18:33:58+08:00 staged=83
+SKIP_PRECOMMIT=1 _rigcheck skirt_spring_probe: RAMP/HOLD 抬腿时长可配 + ANGLOG 角速度日志 2026-12-12T18:35:13+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck probe: REFINE 两段细化 + SKIRT_SEG 分段统计 + PEN_VALIDATE 尺子对照；pen_ruler: 补法线统一与 depth_ 2026-12-12T18:40:41+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck 分层：glb 族 14 件迁入 glb/ + 脚本路径解析收敛到 registry.script_file 2026-12-12T19:07:14+08:00 staged=21
+SKIP_PRECOMMIT=1 _rigcheck docgen：016 附录首句前缀剥离改「任意 <name>.py — 」，并修 anim_probe_nonla 抄来的旧名 2026-12-12T19:26:54+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck 分层：head / seam / hand / bone 四族 55 件迁入族目录 + 台账与测试补齐族感知 2026-12-12T20:12:48+08:00 staged=58
+SKIP_PRECOMMIT=1 _rigcheck 收尾：删除 head_synth 旧位置（tests/fixtures/），已被 head/head_synth.py 取代 2026-12-12T20:13:38+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck pen_exact: 离线精确量（模拟/测量解耦）；probe: DUMP_GEOM 落盘原始几何+髋平面；pen_ruler: closed_arrays 2026-12-12T20:14:03+08:00 staged=4
+SKIP_PRECOMMIT=1 _rigcheck rigcheck_tools: digest 收编 GEOM_DUMP 2026-12-12T20:14:21+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck 分层收口：TOOLS.file 在唯一出口归一 + 3 件引导块插错位置（docstring 变普通字符串） 2026-12-12T20:31:21+08:00 staged=4
+BYPASS _rigcheck flipped 只是冰山一角：折叠面（warp>90°）逐面定位 2026-12-12T20:44:08+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck skirt_cut: 程序化裁短/单侧开衩（验证可行域）；tools 收编 2026-12-12T21:04:20+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck skirt_lateral/skirt_rigid: 伪造横向关节与刚体薄板两种 PMX 设计（均无效）+ 收编 2026-12-12T21:16:53+08:00 staged=3
+BYPASS _rigcheck 真蝶形判据：前两个指标都只是代理量 2026-12-12T22:18:51+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）

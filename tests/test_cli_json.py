@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as td:
 
     # ③b normal 槽认键名（R42-F4）：规范名 normalTexture 与旧别名 normalMap 都要认，
     # 否则带法线贴图的真件被报「假缺失」（百可花/静羽实测各 3 张图报 2 缺）。
-    import glb_texture_peek as gtp
+    from glb import glb_texture_peek as gtp
     for key in ("normalTexture", "normalMap"):
         g = d / f"normal_{key}.glb"
         g.write_bytes(_tex_glb(128, 128, normal_key=key))

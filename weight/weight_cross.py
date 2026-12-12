@@ -118,7 +118,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    import bone_views as bv
+    from bone import bone_views as bv
 
     part = str(o.get("part", ""))
     side = str(o.get("side", "R"))

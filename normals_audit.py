@@ -77,8 +77,8 @@ def flag(o, *names):
 
 
 def _main(o):
-    from bone_inside import island_of_faces
-    from bone_solid import _tris_of
+    from bone.bone_inside import island_of_faces
+    from bone.bone_solid import _tris_of
     from riglib import mesh_children, pick_armature
 
     quiet = "quiet" in o

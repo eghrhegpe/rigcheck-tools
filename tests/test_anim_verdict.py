@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import anim_verdict as AV  # noqa: E402
+from anim import anim_verdict as AV    # noqa: E402
 
 
 def call(**kw):

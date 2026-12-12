@@ -313,7 +313,7 @@ def gate_glb(path, intent="bind"):
          act or ("本地减面=丢 UV+贴图（docs/119 §二）" if lv != "OK" else ""))
 
     try:
-        import glb_gate
+        from glb import glb_gate
         g = glb_gate.gate(path)
         if g.get("skins") or g.get("joints"):
             _row(checks, "RIGGED_NOTE", "PASS_WITH_LIMITS",
@@ -323,7 +323,7 @@ def gate_glb(path, intent="bind"):
         _row(checks, "GLB_GATE_READ", "PASS_WITH_LIMITS", f"绑定事实读取异常 {type(e).__name__}")
 
     try:
-        import glb_uv_peek
+        from glb import glb_uv_peek
         tmp = os.path.join(os.environ.get("TEMP", "/tmp"), "s3gate_glbuv.json")
         with contextlib.redirect_stdout(io.StringIO()):   # 取数不刷屏（完整读数请直跑 glb_uv_peek）
             glb_uv_peek.main(path, json_out=tmp)

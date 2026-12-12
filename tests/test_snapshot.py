@@ -9,7 +9,7 @@ import bpy
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.geom import seg_dist
-import hand_region as HR
+from hand import hand_region as HR
 
 SNAP = os.path.join(HERE, "reports", "hand_snapshot_baseline_2026-12-10.json")
 BLEND = "/home/user/dev/AI-3d-model-library/rigcheck-dist/千恋万花-丛雨/私服/绑定工作区（tripo-p2.0）/congyu_sym_animated.blend"

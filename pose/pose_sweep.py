@@ -384,7 +384,7 @@ def main(argv=None) -> int:
         for i, r in enumerate(top[:int(o["shots"])]):
             if not _pose2(arm, r["bone"], r["x"], r["z"]):
                 continue
-            from bone_inside import _shoot as shoot_bones   # noqa: E402
+            from bone.bone_inside import _shoot as shoot_bones   # noqa: E402
             p = os.path.join(str(shotdir), "sweep_%02d_%s_x%+d_z%+d.png"
                              % (i, r["bone"].replace("DEF-upper_arm.", ""), r["x"], r["z"]))
             print("SHOT " + " ".join(shoot_bones(arm, meshes, [], p, "front")))

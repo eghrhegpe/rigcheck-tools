@@ -27,13 +27,15 @@ for b in arm.data.bones:
         old.setdefault(int(m.group(1)), {})[int(m.group(2))] = b
 
 chains = sorted(old)
-assert chains and all(len(old[c]) == 3 for c in chains), "裙链不是 8×3"
+NC = {c: len(old[c]) for c in chains}
+assert chains and len(set(NC.values())) == 1, "裙链节数不一致: %s" % NC
+NCOLD = NC[chains[0]]
 
 # 世界系折线（骨骼矩阵已是世界系，arm 在原点）
 path = {}
 for c in chains:
     pts = [arm.matrix_world @ old[c][0].head_local]
-    for k in (0, 1, 2):
+    for k in range(NCOLD):
         pts.append(arm.matrix_world @ old[c][k].tail_local)
     path[c] = pts
 
@@ -64,7 +66,7 @@ for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
     idx_by_name = {g.name: g.index for g in ob.vertex_groups}
     old_cols = {}
     for c in chains:
-        for k in range(3):
+        for k in range(NCOLD):
             n = "SKIRT-%d-%d" % (c, k)
             if n in idx_by_name:
                 old_cols[(c, k)] = idx_by_name[n]
@@ -112,7 +114,7 @@ for c in chains:
         b.use_deform = True
         # roll 跟随所覆盖旧骨的 Z 轴（全 0 会让相邻骨的局部旋转出现 180° 翻，弹簧会漂）
         mid = total * (j + 0.5) / N
-        k = 2 if mid > s[2] else (1 if mid > s[1] else 0)
+        k = min(NCOLD - 1, max(0, sum(1 for _s in s[1:NCOLD] if mid > _s)))
         zb = (arm.matrix_world @ old[c][k].matrix_local).to_3x3().col[2]
         b.align_roll(zb)
     eb["SKIRT5-%d-0" % c].parent = eb["SKIRT-ROOT"]
@@ -130,7 +132,7 @@ bpy.ops.object.mode_set(mode="OBJECT")
 # 旧顶点组清掉（名字已与骨同名，先删旧再改名）
 for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
     for c in chains:
-        for k in range(3):
+        for k in range(NCOLD):
             g = ob.vertex_groups.get("SKIRT-%d-%d" % (c, k))
             if g is not None:
                 ob.vertex_groups.remove(g)

@@ -17,7 +17,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from PIL import Image, ImageDraw, ImageFont
 
-import shot_meta as SMETA
+from shot import shot_meta as SMETA
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"

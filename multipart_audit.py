@@ -43,8 +43,8 @@ import struct  # noqa: E402
 import glbchunk  # noqa: E402  容器/accessor 唯一实现
 from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 glb_uv_peek 同源）
 import rigcheck_util  # noqa: E402
-from glb_uv_peek import image_size  # noqa: E402  JPEG SOF / PNG IHDR 唯一实现
-from glb_texture_peek import PBR_SLOTS, _slot_at  # noqa: E402  PBR 槽位唯一清单
+from glb.glb_uv_peek import image_size  # noqa: E402  JPEG SOF / PNG IHDR 唯一实现
+from glb.glb_texture_peek import PBR_SLOTS, _slot_at  # noqa: E402  PBR 槽位唯一清单
 from uv.uv_peek import uv_island_labels  # noqa: E402  OBJ 岛数口径唯一实现
 
 rigcheck_util.ensure_utf8_stdio()

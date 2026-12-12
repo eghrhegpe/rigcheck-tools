@@ -49,7 +49,7 @@ from rigcheck_util import argv_after_ddash, components, edge_delta_mm, gate_mm, 
 # 判据版本（docs/720 freshness 口径）：与 defect_export.DEFECT_TOOL_REV 同型；缺 rev 的旧读数=unpinned
 # 2 = R38-F15 改绝对增量 + R38-F52 真写 posed_positions（旧读数按 revision 重算）
 DEFECT_TOOL_REV = 2
-import seam_slip as SS  # noqa: E402
+from seam import seam_slip as SS    # noqa: E402
 import outfit_scope as OS  # noqa: E402  （2026-12-04：读数落盘写 outfit，与读取端同一把尺）
 
 

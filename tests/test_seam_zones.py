@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import seam_zones as Z
+from seam import seam_zones as Z
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 

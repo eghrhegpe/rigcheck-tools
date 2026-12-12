@@ -17,7 +17,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import mesh_guard as mg
-import hand_geo_guard as gg
+from hand import hand_geo_guard as gg
 
 
 def _line():

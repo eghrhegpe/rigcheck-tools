@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import bone_tags  # noqa: E402
+from bone import bone_tags    # noqa: E402
 
 
 def _w(d):

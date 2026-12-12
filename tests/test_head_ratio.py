@@ -3,7 +3,7 @@
 
 三个桩对应真件里实际出现的三类剪影，输入是手搓的逐带剖面，不含任何网格依赖。
 """
-import head_ratio as HR
+from head import head_ratio as HR
 
 
 def prof(pairs, band=0.01):

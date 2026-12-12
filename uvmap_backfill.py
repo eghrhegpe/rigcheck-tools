@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （直跑件打印 ✓⚠→ 的 GBK 兜底，docs/143 #6）
 ensure_utf8_stdio()
 
-import glb_uv_peek
+from glb import glb_uv_peek
 import viewer_serve as vs
 
 THREEQ = ("verdict_code", "island_density", "texel_density_px_per_m", "textures",

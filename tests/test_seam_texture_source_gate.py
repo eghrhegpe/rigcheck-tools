@@ -24,8 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-from seam_real_probe import _tex, sample_bilinear, DIST  # noqa: E402
-from seam_index import seam_pairs_fast  # noqa: E402
+from seam.seam_real_probe import _tex, sample_bilinear, DIST  # noqa: E402
+from seam.seam_index import seam_pairs_fast  # noqa: E402
 from texture_sources import gate_decision  # noqa: E402
 
 import numpy as np  # noqa: E402

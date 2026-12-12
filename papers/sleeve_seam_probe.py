@@ -35,7 +35,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
-import seam_core as SC  # noqa: E402  （口径唯一实现）
+from seam import seam_core as SC    # noqa: E402  （口径唯一实现）
 import shotlib as S  # noqa: E402
 
 ensure_utf8_stdio()

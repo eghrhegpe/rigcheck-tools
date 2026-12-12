@@ -8,7 +8,7 @@
 """
 import unittest
 
-import seam_relax as sr
+from seam import seam_relax as sr  
 
 # 真实输出片段（2026-12-10 丛雨刀服 R，两行来自 ik_worst_edges）
 WORST_SAMPLE = """WORST R mesh Body edges 2793
