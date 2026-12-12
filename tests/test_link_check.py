@@ -88,5 +88,43 @@ class LinkCheck(unittest.TestCase):
         self.assertEqual(self._scan(), [])
 
 
+class ArchRefs(unittest.TestCase):
+    """第三条判据：`_rigcheck/<名>.py` 形态（从仓库根拼）。
+
+    前两条判据只认 `HERE / "x.py"` 与裸字面量，test_gate_regression 里 4 处
+    `os.path.join(ROOT, "_rigcheck/bind_flow.py")` 因此一直没被报。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = self.tmp.name
+        _make(self.t, "part/part_sheet.py", "print('sheet')\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_root_prefixed_break_is_reported(self):
+        _make(self.t, "caller.py", '''\
+            import os, subprocess, sys
+            subprocess.run([sys.executable, os.path.join(ROOT, "_rigcheck/part_sheet.py")])
+            ''')
+        rows = link_check.arch_refs(self.t)
+        self.assertEqual([(r["name"], r["kind"]) for r in rows], [("part_sheet.py", "arch")], rows)
+
+    def test_fixture_name_is_not_reported(self):
+        """哪里都不存在的名字 = 夹具假名（foo.py / gone.py），不报。"""
+        _make(self.t, "caller2.py", 'P = "_rigcheck/no_such_probe.py"\n')
+        self.assertEqual(link_check.arch_refs(self.t), [])
+
+    def test_comment_and_docstring_are_not_reported(self):
+        """注释不是 AST 节点；模块 docstring 单独排除。"""
+        _make(self.t, "caller3.py", '''\
+            """见 _rigcheck/part_sheet.py"""
+            # 也见 _rigcheck/part_sheet.py
+            X = 1
+            ''')
+        self.assertEqual(link_check.arch_refs(self.t), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

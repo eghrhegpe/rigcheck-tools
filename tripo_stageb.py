@@ -159,7 +159,7 @@ _tol, _tol_src = bc.resolve_tol(_rules, [body])
 _c = bc.run(rig, [body], bone="head", deg=10.0, tol_mm=_tol)
 print(f"[bind_contract] {_c['verdict']} samples={_c['samples']} mean={_c['mean_mm']}mm bad_ratio={_c['bad_ratio']}")
 if _c["verdict"] != "OK":
-    raise RuntimeError(f"形变契约未过：{_c}；见 _rigcheck/bind_contract.py")
+    raise RuntimeError(f"形变契约未过：{_c}；见 _rigcheck/bind/bind_contract.py")
 
 # 9) 导出 + 保存
 bpy.ops.object.select_all(action='DESELECT')

@@ -19,7 +19,7 @@ GLB 侧 `glb_probe --probe anim` 在 deliver 路径零调用。本测试用 8 �
   退出码只钉两件事：①GLB 侧报告在盘（R38-F64 零覆盖闸）②链没退回 blend 侧（R21-F2 回归闸）。
   S1 的历史偏差不再判失败——存量账本 blend 读数不回填，差异是既定事实不是新回归。
 
-GLB 侧读数来自 `blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out
+GLB 侧读数来自 `blender -b --python _rigcheck/glb/glb_probe.py -- --glb <指针件> --out
 _rigcheck/reports/legacy/r21f2_<key>_glb_anim.json --probe anim`（2026-11-30 已全量跑过，
 报告进仓作对照数据；缺报告时本测试会提示补跑命令）。
 2026-12-04：这批件曾被 docs/218 根级冻结整改（47408c8）连根删掉，本测试随即零覆盖红；
@@ -82,7 +82,7 @@ def load_pair(root: Path, asset: str, key: str):
     reps = (root / "_rigcheck" / "reports") if (root / "_rigcheck" / "reports").is_dir() else (root / "reports")
     gr = reps / "legacy" / f"r21f2_{key}_glb_anim.json"
     if not gr.is_file():
-        return blend, {}, f"缺 GLB 侧报告：blender -b --python _rigcheck/glb_probe.py -- --glb <指针件> --out {gr.relative_to(reps).as_posix()} --probe anim"
+        return blend, {}, f"缺 GLB 侧报告：blender -b --python _rigcheck/glb/glb_probe.py -- --glb <指针件> --out {gr.relative_to(reps).as_posix()} --probe anim"
     g = json.loads(gr.read_text(encoding="utf-8"))
     glb = {e["action"]: e for e in g.get("edge_summary") or []}
     return blend, glb, ""

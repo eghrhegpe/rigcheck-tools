@@ -101,6 +101,74 @@ def scan(root="."):
 
 
 
+def _docstring_nodes(tree):
+    """模块/函数/类的首个字符串表达式是 docstring，不是可执行路径。"""
+    import ast
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            body = getattr(node, "body", [])
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+                    and isinstance(body[0].value.value, str):
+                out.add(id(body[0].value))
+    return out
+
+
+_TEXT_ONLY = {"name_lint_baseline.py", "body_meter_page.py"}  # 生成的 HTML/报告文本，路径是产物内容
+
+
+def arch_refs(root="."):
+    """第三条判据：`_rigcheck/<名>.py` 形态的引用（从仓库根拼的写法）。
+
+    为什么单列：`os.path.join(ROOT, "_rigcheck/bind_flow.py")` 这种写法，
+    既不是 `HERE / "x.py"`、也不是裸字面量，前两条判据都看不见——
+    test_gate_regression 里 4 处（bind_flow / split_contract×3 / split_risk）
+    就是这么断了却没被报，靠测试自己 FileNotFoundError 才暴露。
+
+    判据只靠存在性，不设豁免名单：
+      - `_rigcheck/<名>.py` 存在 → 正常
+      - 不存在，但 <名> 在某个族目录里 → **真断链**（搬走了，调用点没跟）
+      - 哪里都不存在 → 测试夹具假名（foo.py / gone.py / 不存在.py），不报
+    注释天然被排除（不是 AST 节点）；docstring 单独排除。
+    """
+    import ast
+    from pathlib import Path
+    R = Path(root).resolve()   # link_check 的 root 语义就是 _rigcheck 自身
+    H = R
+    fams = _resolve_families(R)
+    pat = re.compile(r"(?:(?<=^)|(?<=[\s\"'=(/]))_rigcheck/([\w][\w./-]*\.py)(?=[\s\"'),]|$)")
+    out, seen = [], set()
+    for f in R.rglob("*.py"):
+        rel = f.relative_to(R)
+        if any(s in rel.parts for s in ("archive", ".work", "__pycache__", ".git", "reports", "_ref")):
+            continue
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        if rel.name in _TEXT_ONLY or rel.parent.name == "tests" and rel.name.startswith("test_docs_"):
+            continue
+        docs = _docstring_nodes(tree)
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Constant) and isinstance(n.value, str)) or id(n) in docs:
+                continue
+            for m in pat.finditer(n.value):
+                name = m.group(1)
+                if (H / name).exists():
+                    continue
+                base = Path(name).name
+                if base not in fams:
+                    continue          # 哪里都不存在 = 夹具假名
+                key = (str(rel), n.lineno, base)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({"file": str(rel).replace(os.sep, "/"), "line": n.lineno,
+                            "name": base, "moved_to": fams[base],
+                            "code": n.value.strip()[:120], "kind": "arch"})
+    return out
+
+
 def stale_copies(root="."):
     """根级与族目录同名 .py —— 搬迁遗留的旧副本。
 
@@ -158,7 +226,7 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--strict", action="store_true", help="有断链则退 1（默认只报告）")
     a = ap.parse_args(argv)
-    rows = scan(a.root)
+    rows = scan(a.root) + arch_refs(a.root)
     stale = stale_copies(a.root)
     if a.json:
         print(json.dumps({"broken": rows, "stale_copies": stale}, ensure_ascii=False, indent=1))

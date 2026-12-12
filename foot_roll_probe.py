@@ -14,7 +14,7 @@ from mathutils import Matrix, Vector
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
-spec=importlib.util.spec_from_file_location("acs","/home/user/dev/AI-3d-model-library/_rigcheck/anim_clip_suite.py")
+spec=importlib.util.spec_from_file_location("acs", __import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "anim", "anim_clip_suite.py"))  # 2026-12-13：原为硬编码本机绝对路径
 sys.argv=["blender","--","/tmp/rp3.json","--clips","idle"]
 m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 arm=m.arm; ob=m.ob; me=m.me
