@@ -487,6 +487,104 @@ PROBES.update({
 })
 
 
+# ─────────────────────── 第八轮：读数可复现性（2026-12-12，崩溃不报但 diff 永远对不齐）
+WRITE_FUNCS = ("dump", "dumps", "write_json", "write_text")
+
+
+def _payload_of(call):
+    """取写盘调用的 payload 实参（write_json(path, obj) 取第 2 个，json.dump(obj, fp) 取第 1 个）。"""
+    name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
+    if name in ("write_json",) and len(call.args) >= 2:
+        return call.args[1]
+    if name in ("dump", "dumps") and call.args:
+        return call.args[0]
+    if name in ("write_text",) and call.args:
+        return call.args[0]
+    return None
+
+
+def _scan_payloads(root: Path, pred, why_fn):
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, (ast.Attribute, ast.Name))):
+                continue
+            name = n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id
+            if name not in WRITE_FUNCS:
+                continue
+            pay = _payload_of(n)
+            if pay is None:
+                continue
+            for sub in ast.walk(pay):
+                if pred(sub):
+                    hits.append((p, n.lineno, why_fn(sub)))
+                    break
+    return hits
+
+
+def ts_in_readout(root: Path):
+    """读数里写时间戳：同一份资产两次跑，diff 永远不空（VRT 与逐次对比全被它污染）。"""
+    def pred(n):
+        if not isinstance(n, ast.Call):
+            return False
+        f = n.func
+        if isinstance(f, ast.Attribute) and f.attr in ("time", "now", "today", "strftime", "utcnow"):
+            base = f.value
+            bname = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else "")
+            return bname in ("time", "datetime", "date")
+        return False
+    return _scan_payloads(root, pred, lambda n: f"读数含 {ast.unparse(n)[:40]}")
+
+
+def id_hash_in_readout(root: Path):
+    """读数里写 id()/hash()：同进程不同次、不同进程之间都不稳定。"""
+    def pred(n):
+        return isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("id", "hash")
+    return _scan_payloads(root, pred, lambda n: f"读数含 {n.func.id}()")
+
+
+def abs_path_in_readout(root: Path):
+    """读数里写绝对路径/当前目录：换机器、换工作目录就 diff。"""
+    def pred(n):
+        if not isinstance(n, ast.Call):
+            return False
+        f = n.func
+        if isinstance(f, ast.Attribute) and f.attr in ("abspath", "realpath", "resolve", "getcwd"):
+            return True
+        return False
+    return _scan_payloads(root, pred, lambda n: f"读数含 {ast.unparse(n)[:40]}")
+
+
+def set_order_out(root: Path):
+    """`for x in set(...)` / 集合字面量迭代后落盘：元素顺序随 PYTHONHASHSEED 变。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for loop in [x for x in ast.walk(tree) if isinstance(x, (ast.For, ast.AsyncFor))]:
+            it = loop.iter
+            is_set = isinstance(it, (ast.Set, ast.SetComp)) or (
+                isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "set")
+            if not is_set:
+                continue
+            body = ast.unparse(loop)
+            if "append" in body or "json" in body or "write" in body:
+                hits.append((p, loop.lineno, "迭代集合后落盘（顺序随哈希种子变）"))
+    return hits
+
+
+PROBES.update({
+    "ts-in-readout": (ts_in_readout, "读数里写时间戳"),
+    "id-hash-in-readout": (id_hash_in_readout, "读数里写 id()/hash()"),
+    "abs-path-in-readout": (abs_path_in_readout, "读数里写绝对路径"),
+    "set-order-out": (set_order_out, "迭代集合后落盘"),
+})
+
+
 def scan(root: Path) -> dict:
     out = {}
     for name, (fn, desc) in PROBES.items():
