@@ -28,7 +28,7 @@ from mathutils import Matrix, Quaternion, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.ik import aim, set_orientation  # noqa: E402
 import anim_verdict  # noqa: E402
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_path = argv[0]
@@ -693,7 +693,7 @@ for name in clips_wanted:
             hem = np.array([fr["hem_r"] for fr in frames if fr.get("hem_r")], dtype=float)
             seam = np.array([fr["seam"] for fr in frames], dtype=float)
             r0 = float(hem[0]) if len(hem) else 0.0
-            gate = 0.009 * float(H) * 1000.0
+            gate = GATE_HEIGHT_RATIO * float(H) * 1000.0
             info["hem_r_mm"] = [round(float(x) * 1000, 1) for x in hem]
             info["hem_closed_pct"] = round((float(hem.min()) / r0 - 1) * 100, 1) if r0 else None
             info["hem_overshoot_pct"] = round((float(hem.max()) / r0 - 1) * 100, 1) if r0 else None

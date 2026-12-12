@@ -48,7 +48,7 @@ import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/关键数/sha/
 
 BV_REV = "3"   # 卡面口径：rev3 起带信息卡抬头（上一轮 rev2 = heat 量程改版）
 import view_contract as VC  # noqa: E402  视图命名唯一契约
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 
 VIEWS_REV = 2  # 12-07: 基线改为文件保存姿态（原为清 basis，Tripo 件会拧碎）
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -328,7 +328,7 @@ def _bone_overlay(arm, names, radius_mm=None, joint_mm=None):
         b = arm.data.bones.get(name)
         if b is None:
             continue
-        if h > 0 and b.length / h > 0.35:
+        if h > 0 and b.length / h > SUSPECT_BONE_SHARE:
             suspect.append((name, b.length / h))
             names = [x for x in names if x != name]
         elif b.length < 0.005:

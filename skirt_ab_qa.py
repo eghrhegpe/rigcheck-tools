@@ -8,7 +8,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
+from core.skirt import bvh_tris, LEG_FACE_W   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, os
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -37,7 +37,7 @@ for p in me.polygons:
     if all(i in sel for i in p.vertices):
         for k in range(1, len(p.vertices) - 1):
             fs_idx.append((p.vertices[0], p.vertices[k], p.vertices[k + 1]))
-    if all(wt[i] > 0.35 for i in p.vertices):
+    if all(wt[i] > LEG_FACE_W for i in p.vertices):
         for k in range(1, len(p.vertices) - 1):
             ft_idx.append((p.vertices[0], p.vertices[k], p.vertices[k + 1]))
 

@@ -66,7 +66,7 @@ except ModuleNotFoundError:      # 纯判据单测（系统 python）
     mathutils = None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
 import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 
 GATE_REV = 4
@@ -310,7 +310,7 @@ def owner_verdict(share, limit):
     return "WARN" if share > limit else "OK"
 
 
-def suspect_bones(lengths, height, limit=0.35):
+def suspect_bones(lengths, height, limit=SUSPECT_BONE_SHARE):
     """骨长 > limit×身高 → 可疑（跨半身废骨）。返回 [(骨名, 比值)] 降序。
 
     六件实测都有同一批：DEF-shoulder 0.74~0.78H、DEF-breast 0.69~0.73H、

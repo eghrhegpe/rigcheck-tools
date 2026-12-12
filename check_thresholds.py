@@ -5,17 +5,25 @@
 曾同名不同物。docs 里抄了 142 次，但它们只是引用；**真正会漂的是代码**——
 一处改了、另一处没改，两条判据就悄悄分叉，而两边都"看起来对"。
 
-本脚本只做一件事：扫源码里这些阈值的**字面量出现**，列出每个阈值在哪些文件的哪些行，
-并对照 `rigcheck_util` 里的权威常量（若存在）。它**不改代码**，只报散落。
+本脚本只做一件事：扫源码里这些阈值的出现，按**四类**拆开计数，它不改代码，只报散落：
+
+    def   —— 权威常量定义行（`NAME = 0.009`），每阈值只该有 1 行
+    ref   —— 引用了常量名（`NAME`），正常，越多越好
+    literal —— 既没定义也没引用常量名，自己把数字写了一遍 ← **要收敛的就是它**
+    comment —— 纯注释里提到，不计风险
+
+判读（卡门禁用）：
+· CLEAN          —— 定义 1 + 引用 N + 字面量 0
+· LITERAL_SPREAD —— 有权威常量，但仍有地方绕开它写裸数字（rc=1）
+· DUP_DEF        —— 同名常量定义了不止一处
+· MISSING_CONST  —— 本该有权威常量却没找到定义
+· UNDEFINED_SPREAD —— 无权威常量，两处以上各算一遍（rc=1）
+· CONST_ONLY     —— 数字太通用无法自动判定字面量，只查常量引用（note 会说明）
+· SINGLE / NO_HIT
 
 用法：
     python3 _rigcheck/check_thresholds.py          # 人读
     python3 _rigcheck/check_thresholds.py --json   # 机读
-
-判读：
-· DEFINED  —— 有权威常量（rigcheck_util / core），其余出现是复制；
-· SPREAD   —— 无权威常量，n 处各算一遍（n≥2 就要收敛）；
-· SINGLE   —— 只有一处，暂无漂移风险。
 """
 from __future__ import annotations
 
@@ -28,49 +36,109 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
 
-# 阈值清单：名字 → (正则, 权威常量名或 None, 说明)
-# 正则必须带上下文，不能只匹配裸数字——60.0/150.0/200/1e-3 在角度、分辨率里遍地都是。
+# 阈值清单：名字 → {const, literal, hint, note}
+#   const   —— 权威常量名（None = 该阈值尚无权威常量）
+#   literal —— 裸字面量正则，**必须带上下文**（60.0/150.0/200/1e-3 在角度、分辨率里遍地都是）
+#   hint    —— 等价写法提示：命中了不算失败，只打印出来供人工确认
 THRESHOLDS = {
-    "gate_pct": (r"(?:0\.009\s*\*|\*\s*0\.009|GATE_HEIGHT_RATIO)", "GATE_HEIGHT_RATIO",
-                 "gate 线 = 身高 × 0.9%；probe_deform 的 docstring 明写「两处不许各算一套」"),
-    "bone_long_ratio": (r"0\.35\s*\*\s*(?:骨长|bone_len|blen|length_mm|len_mm)", None,
-                        "骨-网格兼容的骨长系数（max(60mm, 0.35×骨长)）"),
-    "far_mm_60": (r"PROBE_FAR_MM|--far-mm", "PROBE_FAR_MM",
-                  "fit_probe 的骨到顶点预警距离"),
-    "cover_far_mm": (r"COVER_FAR_MM", "COVER_FAR_MM",
-                     "bone_cover 的覆盖判定远距"),
-    "uv_island_gate": (r"UV_ISLAND_GATE|岛数\s*[>≤<]\s*200", "UV_ISLAND_GATE",
-                       "UV 岛数闸门"),
-    "crop_min_w": (r"CROP_MIN_W", "CROP_MIN_W",
-                   "权重处理器裁剪下限"),
-    "probe_min_w": (r"PROBE_MIN_W", "PROBE_MIN_W",
-                    "权重探针下限"),
+    "gate_pct": {
+        "const": "GATE_HEIGHT_RATIO",
+        "literal": r"0\.009\s*\*|\*\s*0\.009",
+        "hint": r"9\.0\s*\*\s*max\(1e-6",
+        "note": "gate 线 = 身高 × 0.9%；probe_deform 的 docstring 明写「两处不许各算一套」",
+    },
+    # 0.35 在仓库里至少四种语义共用，必须分开数，否则「31 处散落」是假警报：
+    "bone_len_far_ratio": {
+        "const": None,
+        "literal": r"0\.35\s*\*\s*(?:bone_len|骨长|blen|len_mm)",
+        "note": "骨离顶点的允许距离 = max(60mm, 0.35×骨长)；真身只在 fit_probe",
+    },
+    "long_bone_share": {
+        "const": None,
+        "literal": r"limit\s*=\s*0\.35\b|(?:\.length|\bL)\s*/\s*(?:height|\bH\b|\bh\b)\s*>\s*0\.35",
+        "note": "长骨判定：骨长/身高 > 0.35 = 跨半身废骨（与骨长系数是两个语义）",
+    },
+    "leg_face_weight": {
+        "const": None,
+        "literal": r"wt\[i\]\s*>\s*0\.35",
+        "note": "腿面判定：thigh+shin 权重 > 0.35 的顶点算腿皮（蒙皮权重阈值，第三种语义）",
+    },
+    "far_mm_60": {
+        "const": "PROBE_FAR_MM",
+        "literal": None,
+        "note": "fit_probe 骨到顶点预警距离；60.0 太通用，只查常量引用",
+    },
+    "cover_far_mm": {
+        "const": "COVER_FAR_MM",
+        "literal": None,
+        "note": "bone_cover 覆盖判定远距；150.0 与膝屈角度撞值，只查常量引用",
+    },
+    "uv_island_gate": {
+        "const": "UV_ISLAND_GATE",
+        "literal": None,
+        "note": "UV 岛数闸门；200 太通用，只查常量引用",
+    },
+    "crop_min_w": {
+        "const": "CROP_MIN_W",
+        "literal": None,
+        "note": "权重裁剪下限；1e-3 遍地是 epsilon，只查常量引用",
+    },
+    "probe_min_w": {
+        "const": "PROBE_MIN_W",
+        "literal": None,
+        "note": "权重探针下限；1e-4 同上，只查常量引用",
+    },
 }
 
 SKIP_DIRS = {"archive", "legacy", "reports", ".git", "__pycache__", "tests", "probes",
              "probe", "fixtures", "testdata", "shots", "b1probe", "quad_out", "_tmp_pmx_band",
              "patches", "parts", "papers"}
 
+# 权威常量定义文件的候选（const_value 只读这几个，不读全仓）
+CONST_FILES = ("rigcheck_util.py", "bone_cover.py", "fit_probe.py", "weight_probe.py",
+               "weight_smooth.py", "armpit_constraint_probe.py")
 
-def scan(pattern: str) -> list[tuple[str, int, str]]:
-    """返回 [(相对路径, 行号, 该行去空白)]，跳过归档/报告/测试（os.walk 剪枝，不用 rglob）。"""
-    rx = re.compile(pattern)
-    hits = []
+
+def _compile() -> dict:
+    """一次编译所有阈值正则，避免每个阈值各遍历一遍仓库。"""
+    out = {}
+    for name, m in THRESHOLDS.items():
+        const = m.get("const")
+        out[name] = (
+            re.compile(rf"\b{re.escape(const)}\b") if const else None,
+            re.compile(m["literal"]) if m.get("literal") else None,
+            re.compile(m["hint"]) if m.get("hint") else None,
+        )
+    return out
+
+
+def scan_all() -> dict[str, list[dict]]:
+    """单次遍历仓库，返回 {阈值名: [命中行]}。"""
+    rxs = _compile()
+    rows: dict[str, list[dict]] = {n: [] for n in THRESHOLDS}
     for root, dirs, files in os.walk(ROOT):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         for fn in sorted(files):
             if not fn.endswith(".py"):
                 continue
             p = pathlib.Path(root) / fn
-            if any(part in SKIP_DIRS for part in p.parts):
-                continue
             try:
-                for i, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                    if rx.search(line):
-                        hits.append((str(p.relative_to(ROOT)), i, line.strip()[:96]))
+                lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
             except OSError:
                 continue
-    return hits
+            rel = str(p.relative_to(ROOT))
+            for i, raw in enumerate(lines, 1):
+                if not raw.strip():
+                    continue
+                for name, (crx, lrx, hrx) in rxs.items():
+                    hc = bool(crx and crx.search(raw))
+                    hl = bool(lrx and lrx.search(raw))
+                    hh = bool(hrx and hrx.search(raw))
+                    if hc or hl or hh:
+                        rows[name].append({"file": rel, "line": i, "raw": raw,
+                                           "text": raw.strip()[:96],
+                                           "has_const": hc, "has_lit": hl, "has_hint": hh})
+    return rows
 
 
 def const_value(name: str):
@@ -78,15 +146,55 @@ def const_value(name: str):
     if not name:
         return None
     cands = [ROOT / "rigcheck_util.py", *sorted((ROOT / "core").glob("*.py")),
-             ROOT / "bone_cover.py", ROOT / "fit_probe.py", ROOT / "weight_probe.py",
-             ROOT / "weight_smooth.py", ROOT / "armpit_constraint_probe.py"]
+             *(ROOT / f for f in CONST_FILES[1:])]
     for cand in cands:
         if not cand.exists():
             continue
-        m = re.search(rf"^{name}\s*=\s*([0-9.eE+-]+)", cand.read_text(encoding="utf-8", errors="ignore"), re.M)
+        body = cand.read_text(encoding="utf-8", errors="ignore")
+        m = re.search(rf"^{re.escape(name)}\s*=\s*([0-9.eE+-]+)", body, re.M)
         if m:
             return m.group(1)
     return None
+
+
+def summarize(name: str, hits: list[dict]) -> dict:
+    meta = THRESHOLDS[name]
+    const = meta.get("const")
+    def_rx = re.compile(rf"^{re.escape(const)}\s*=") if const else None
+    defs, refs, lits, comments, hints = [], [], [], [], []
+    for h in hits:
+        if const and h["has_const"]:
+            (defs if def_rx.match(h["raw"]) else refs).append(h)
+        elif h["text"].startswith("#"):
+            comments.append(h)
+        elif h["has_lit"]:
+            lits.append(h)
+        elif h["has_hint"]:
+            hints.append(h)
+        elif h["has_const"]:
+            refs.append(h)
+
+    if const:
+        if not defs:
+            status = "MISSING_CONST"
+        elif len(defs) > 1:
+            status = "DUP_DEF"
+        elif lits:
+            status = "LITERAL_SPREAD"
+        elif meta.get("literal") is None:
+            status = "CONST_ONLY"
+        else:
+            status = "CLEAN"
+    else:
+        status = "UNDEFINED_SPREAD" if len(lits) >= 2 else ("SINGLE" if len(lits) == 1 else "NO_HIT")
+
+    return {"name": name, "status": status, "const": const, "const_value": const_value(const),
+            "counts": {"def": len(defs), "ref": len(refs), "literal": len(lits),
+                       "comment": len(comments), "hint": len(hints)},
+            "defs": defs, "lits": lits, "hints": hints, "note": meta["note"]}
+
+
+FAILING = {"LITERAL_SPREAD", "DUP_DEF", "MISSING_CONST", "UNDEFINED_SPREAD"}
 
 
 def main() -> int:
@@ -94,39 +202,41 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
-    rows = []
-    for name, (pat, const, note) in THRESHOLDS.items():
-        hits = scan(pat)
-        cv = const_value(const)
-        if const and cv is not None:
-            status = "DEFINED"
-        elif len(hits) >= 2:
-            status = "SPREAD"
-        else:
-            status = "SINGLE"
-        rows.append({"name": name, "status": status, "const": const, "const_value": cv,
-                     "hits": [{"file": f, "line": i, "text": t} for f, i, t in hits], "note": note})
+    raw = scan_all()
+    rows = [summarize(n, raw[n]) for n in THRESHOLDS]
 
     if a.json:
-        print(json.dumps(rows, ensure_ascii=False, indent=1))
-        return 0
+        slim = [{k: r[k] for k in ("name", "status", "const", "const_value", "counts", "note")}
+                | {"defs": [f"{h['file']}:{h['line']}" for h in r["defs"]],
+                   "literals": [{"at": f"{h['file']}:{h['line']}", "text": h["text"]} for h in r["lits"]],
+                   "hints": [{"at": f"{h['file']}:{h['line']}", "text": h["text"]} for h in r["hints"]]}
+                for r in rows]
+        print(json.dumps(slim, ensure_ascii=False, indent=1))
+        return 1 if any(r["status"] in FAILING for r in rows) else 0
 
-    mark = {"DEFINED": "·", "SPREAD": "×", "SINGLE": "·"}
     print("阈值散落扫描（只报不改）\n")
     for r in rows:
-        n = len(r["hits"])
-        head = f"{mark[r['status']]} {r['name']:<16} {r['status']:<8} 出现 {n} 处"
+        c = r["counts"]
+        head = (f"{'×' if r['status'] in FAILING else '·'} {r['name']:<16}{r['status']:<17}"
+                f"定义{c['def']} 引用{c['ref']} 字面量{c['literal']}")
         if r["const"]:
             head += f"   权威 {r['const']}={r['const_value']}"
         print(head)
-        if r["status"] == "SPREAD":
-            for h in r["hits"][:6]:
-                print(f"    {h['file']}:{h['line']}  {h['text']}")
-            if n > 6:
-                print(f"    … 另 {n - 6} 处")
-    spread = [r["name"] for r in rows if r["status"] == "SPREAD"]
-    print(f"\nSPREAD {len(spread)} 项" + (f"：{', '.join(spread)}" if spread else "（无）"))
-    return 1 if spread else 0
+        for h in r["lits"]:
+            print(f"    ✗ {h['file']}:{h['line']}  {h['text']}")
+        for h in r["defs"][:1]:
+            print(f"    · 定义在 {h['file']}:{h['line']}  {h['text']}")
+        if len(r["defs"]) > 1:
+            for h in r["defs"][1:]:
+                print(f"    ✗ 重复定义 {h['file']}:{h['line']}  {h['text']}")
+        if c["hint"]:
+            print(f"    · 等价写法 {c['hint']} 处（提示，不算失败）：")
+            for h in r["hints"]:
+                print(f"        {h['file']}:{h['line']}  {h['text']}")
+
+    bad = [r["name"] for r in rows if r["status"] in FAILING]
+    print(f"\n失败 {len(bad)} 项" + (f"：{', '.join(bad)}" if bad else "（无）"))
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

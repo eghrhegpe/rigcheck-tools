@@ -24,7 +24,7 @@ import sys
 from collections import Counter
 
 import numpy as np
-from rigcheck_util import ensure_utf8_stdio
+from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO
 
 ensure_utf8_stdio()
 
@@ -210,7 +210,7 @@ def forensics(path, top=30, deg=45.0, bone_filter=None, max_poses=None, keep_row
     nv = len(pos)
     shells = shells_of(nv, edges)
     height_m = float(pos[:, 1].max() - pos[:, 1].min())
-    gate_mm = max(1.0, height_m * 1000 * 0.009)
+    gate_mm = max(1.0, height_m * 1000 * GATE_HEIGHT_RATIO)
     rest_len = np.linalg.norm(pos[edges[:, 0]] - pos[edges[:, 1]], axis=1) * 1000
 
     # 顶点 → 哪些 slot 影响；每个骨的受影响顶点/边（预计算，避免每姿态全量）
@@ -382,4 +382,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from rigcheck_util import exit_cli
+    sys.exit(exit_cli(main))

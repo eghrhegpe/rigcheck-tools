@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里 re-export，老调用点不改
     ensure_utf8_stdio, parse_kv_argv, argv_after_ddash, read_json, write_json,
-    cliop, _UNSET, _fsync_dir,
+    cliop, _UNSET, _fsync_dir, exit_cli,
 )
 
 from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-12-12）
@@ -116,6 +116,20 @@ GATE_HEIGHT_RATIO = 0.009
 # UV 岛数闸门（AGENTS「贴图阶段入口」）：>200 → 不做岛选拆件、不做反投烘贴图。
 # 此前阈值 200 散在 uv_peek / glb_uv_peek / intake_watch / e1_gate 四处。
 UV_ISLAND_GATE = 200
+
+# 蒙皮权重裁剪下限（**处理器口径**）：归一化后低于这个值直接裁掉。
+# 与 PROBE_MIN_W（探针口径 1e-4）成对但**不许合并**——探针的意义就是「查得比处理器更细」，
+# 看得见处理器裁掉的微小泄漏。1e-3 vs 1e-4 差 10 倍是设计要求，不是漂移。
+# 此前 clav_yoke / weight_smooth 各定义一份（同名同值同注释），合并到此处唯一来源。
+CROP_MIN_W = 1e-3
+
+# 「跨半身」骨的判定线：单根骨长 / 身高 > 此值 → 这根骨不该存在（或该拆）。
+# 解剖依据：人体最长骨是股骨，约 0.26H；0.35H 已是生理上限，超出必是
+# 「骨盆骨一路拉到肩」这类跨半身废骨。实测六件同批中招：DEF-shoulder 0.74~0.78H、
+# DEF-breast 0.69~0.73H、DEF-pelvis 0.54~0.58H。它们带权重，摆姿会带走大片皮。
+# 此前 4 处各写 0.35：bind_gate.suspect_bones(limit=) / asset_profile.suspect /
+# bind_views 不画跳骨 / export_assert A4 肢体链长度上限。
+SUSPECT_BONE_SHARE = 0.35
 
 # UV 密度分档（REV 2026-12-01b 起唯一来源；此前 500/2000 硬写在 glb_uv_peek 三处 print 里）。
 # **锚点是屏幕像素需求，不是贴图分辨率**：角色在屏上占 H 像素高、身高 h 米 → 需要 ≈H/h px/m，

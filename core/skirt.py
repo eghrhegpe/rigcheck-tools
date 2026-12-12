@@ -7,6 +7,14 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+# 腿面判定阈值：顶点上 DEF-thigh*+DEF-shin* 权重和 > 此值 → 该顶点算腿皮，
+# 于是「三个顶点都是腿皮」的多边形进腿面集（裙×腿求交的另一半）。
+# 此前 9 处各写 0.35：skirt_ab_qa / skirt_collide / skirt_pushout×3 / skirt_ring_bind /
+# skirt_thighbind / skirt_topo_pipeline / verify_delivery。**归属判定不在本模块**，
+# 但阈值必须同源——改一处而另一处不改，同一条裙会被算成两种穿模率。
+# 注意别与另外两个 0.35 混：SUSPECT_BONE_SHARE（跨半身骨）、part_audit 的杂质率。
+LEG_FACE_W = 0.35
+
 
 def skirt_pairs(vs, sk_f, lg_f, tr_f):
     """返回 (裙×腿 对数, 裙×躯干 对数)。`vs` 为世界坐标，面集为三角形索引三元组列表。"""

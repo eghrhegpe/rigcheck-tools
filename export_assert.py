@@ -79,7 +79,7 @@ for b in arm.data.bones:
     base = b.name.replace("DEF-", "").split(".")[0]
     if base not in LIMB: continue
     L = (b.tail_local - b.head_local).length
-    if H > 0 and L / H > 0.35: long_bones.append((b.name, round(L / H, 2)))
+    if H > 0 and L / H > SUSPECT_BONE_SHARE: long_bones.append((b.name, round(L / H, 2)))
 print("A4 bone_span｜身高 %.3f m｜肢体链里超 0.35H 的骨 %d（%s）" % (H, len(long_bones), long_bones[:4]))
 if long_bones:
     bad.append("A4 %d 根骨长 >0.35H（%s）" % (len(long_bones), [t[0] for t in long_bones]))
@@ -108,7 +108,7 @@ if arm.animation_data:
 import mathutils
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
 import limits as LIM
 # skirt 不进 still：腰头布本来就该跟下段脊柱，跟着动不是串扰
 # 两种判据：move=必须跟着动（≥0.02H）；still=必须不动（≤0.01H，抓「转脊柱把腿带走」这类串扰）

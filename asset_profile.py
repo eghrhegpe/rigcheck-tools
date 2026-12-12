@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pose_audit  # noqa: E402
 import uv_probe  # noqa: E402
 from mesh_topo import component_labels  # noqa: E402
+from rigcheck_util import SUSPECT_BONE_SHARE  # noqa: E402  （跨半身骨判定线唯一来源）
 
 PROFILE_REV = 1
 
@@ -92,7 +93,7 @@ def main(argv):
         bones["deform"] = len(dbs)
         if height > 0:
             bones["suspect"] = [[b.name, round(b.length / height, 2)]
-                                for b in dbs if b.length / height > 0.35]
+                                for b in dbs if b.length / height > SUSPECT_BONE_SHARE]
 
     # UV
     uv = {"islands": 0, "cover": None, "overlap": None, "density_p95": None, "density_p99": None}

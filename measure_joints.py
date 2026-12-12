@@ -9,8 +9,12 @@
 本件高 1.0m（旧 v3 是 1.19m），旧沙箱脚本里的绝对坐标全部作废，必须重测。
 """
 import bpy
+import os
 import sys
 from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import GATE_HEIGHT_RATIO  # noqa: E402  （gate 线唯一来源，别再各写 0.009）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 IN = argv[argv.index("--in") + 1] if "--in" in argv else None
@@ -51,7 +55,7 @@ vs = [v.co for v in me.vertices]
 xs = [c.x for c in vs]; ys = [c.y for c in vs]; zs = [c.z for c in vs]
 print(f"[bbox] x[{min(xs):.3f},{max(xs):.3f}] y[{min(ys):.3f},{max(ys):.3f}] z[{min(zs):.3f},{max(zs):.3f}]")
 H = max(zs) - min(zs)
-print(f"[height] {H:.4f} m   gate = {H*0.009*1000:.2f} mm")
+print(f"[height] {H:.4f} m   gate = {H*GATE_HEIGHT_RATIO*1000:.2f} mm")
 
 def band_stats(z0, z1, label):
     sel = [c for c in vs if z0 <= c.z < z1]

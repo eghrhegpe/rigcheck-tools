@@ -41,10 +41,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from rigcheck_util import parse_kv_argv, write_json, ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import parse_kv_argv, write_json, ensure_utf8_stdio, CROP_MIN_W  # noqa: E402
 
 CLAV_REV = 1
-CROP_MIN_W = 1e-3   # 处理器口径：归一化后低于这个权重直接裁掉
 
 
 def smoothstep(a, b, x):
