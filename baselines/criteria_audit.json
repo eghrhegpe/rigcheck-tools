@@ -1,10 +1,10 @@
 {
  "files": {
-  "anim_freq.py": [
-   54
+  "anim/anim_freq.py": [
+   56
   ],
-  "anim_min.py": [
-   289
+  "anim/anim_min.py": [
+   291
   ],
   "asset_precheck.py": [
    79
@@ -19,8 +19,8 @@
    129
   ],
   "bind_gate.py": [
-   154,
-   1027
+   157,
+   1057
   ],
   "body_metrics.py": [
    221
@@ -32,7 +32,7 @@
    93
   ],
   "edge_diff.py": [
-   194
+   195
   ],
   "eye_island_probe.py": [
    200
@@ -55,9 +55,6 @@
   "glb_uv_peek.py": [
    214
   ],
-  "head_align_viz.py": [
-   61
-  ],
   "intake_watch.py": [
    99
   ],
@@ -67,11 +64,11 @@
   "multipart_audit.py": [
    141
   ],
-  "part_peek.py": [
-   205
+  "part/part_peek.py": [
+   207
   ],
-  "part_suite.py": [
-   435
+  "part/part_suite.py": [
+   438
   ],
   "postbind_suite.py": [
    69
@@ -88,7 +85,7 @@
    154
   ],
   "run.py": [
-   1798
+   1799
   ],
   "semantic_bind_audit.py": [
    30
@@ -99,8 +96,8 @@
   "shot_ssim.py": [
    145
   ],
-  "uv_verdict.py": [
-   170
+  "uv/uv_verdict.py": [
+   172
   ],
   "verdict_map.py": [
    122,
@@ -113,5 +110,5 @@
    99
   ]
  },
- "total": 40
+ "total": 39
 }

@@ -1,9 +1,24 @@
 {
-  "name": "uv_verdict",
-  "pass_score": 100.0,
-  "rules": [
-    {"id": "charts", "op": "max", "terms": [{"key": "n_charts", "limit": 200}],
-     "unit": "岛", "hard": true, "weight": 0,
-     "why": "AGENTS 岛数闸门：>200 视为碎成噪声（每岛都要一次 draw call 与一张留边）"}
-  ]
+ "name": "uv_verdict",
+ "pass_score": 100.0,
+ "rules": [
+  {
+   "id": "charts",
+   "op": "max",
+   "terms": [
+    {
+     "key": "n_charts",
+     "limit": 200
+    }
+   ],
+   "unit": "岛",
+   "hard": true,
+   "weight": 0,
+   "why": "AGENTS 岛数闸门：>200 视为碎成噪声（每岛都要一次 draw call 与一张留边）"
+  }
+ ],
+ "params": {
+  "dens_p5_min": 0.8
+ },
+ "_params_doc": "dens_p5_min：逐面纹素密度 p5 低于全局中位的比例，低于此值记 WARN（系数，不是判词界）"
 }

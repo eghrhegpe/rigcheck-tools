@@ -26,6 +26,17 @@ ORACLE = [
 ]
 
 
+class Params(unittest.TestCase):
+    def test_param_reads_criteria_coefficient(self):
+        import limits as L
+        self.assertEqual(L.param("uv_verdict", "dens_p5_min"), 0.80)
+
+    def test_param_unknown_key_raises(self):
+        import limits as L
+        with self.assertRaises(KeyError):
+            L.param("uv_verdict", "nope")
+
+
 class Oracle(unittest.TestCase):
     def test_against_old_literals(self):
         for name, rid, old, values in ORACLE:

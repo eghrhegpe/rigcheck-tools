@@ -59,6 +59,18 @@ def over(name: str, rule_id: str, value, path=None, inclusive: bool | None = Non
     raise ValueError("limits.over 只认 op=max/min，%s 是 %r" % (rule_id, r.op))
 
 
+def param(name: str, key: str) -> float:
+    """判据文件里的标量参数（非规则阈值，如 DENS_P5_MIN 这类系数）。
+
+    与 limit() 分开：limit 是「判词用哪个界」，param 是「算法用哪个系数」，
+    混在一起会让"改一个系数"看起来像"改一个判词"。
+    """
+    ps = crit(name).params
+    if key not in ps:
+        raise KeyError("%s.params 没有 %r（现有 %s）" % (name, key, ", ".join(sorted(ps))))
+    return float(ps[key])
+
+
 def tol(key: str, name: str = "tolerance") -> float:
     """浮点容差（criteria/tolerance.json 的 params）。不是判词，是量具精度。"""
     return float(crit(name).params[key])
