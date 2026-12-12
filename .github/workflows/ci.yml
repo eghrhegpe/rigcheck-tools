@@ -204,6 +204,7 @@ jobs:
           set +e
           python main/_rigcheck/dup_gate.py --check 2>&1 | tee /tmp/dup.log
           rc=${PIPESTATUS[0]}
+          echo "::notice::dup 根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) :: $(grep -E '同名模块账' /tmp/dup.log | head -1)"
           if [ "$rc" -ne 0 ]; then
             grep -E '^  (分叉|同名)' /tmp/dup.log | head -10 | while IFS= read -r l; do echo "::error::同名模块新增${l}"; done
             echo "::error::新增同名模块请先删旧件或改成薄 re-export；分叉说明两份都在改，必须留一份"
