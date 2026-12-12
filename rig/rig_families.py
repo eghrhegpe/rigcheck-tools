@@ -61,7 +61,7 @@ TOO_DOMINANT_PCT = 40.0
 # 今日 gate 记 FAIL，成因就是这里的 CORE/EMPTY_CHAIN）。
 # 形态同 `glb_uv_peek.REV`：语义日期串，比手写整数抗「忘记 +1」。
 # 抄进冻结副本的键：`checks.glb_gate.rule_deps.rig_families`。
-RIG_FAMILIES_REV = "2026-12-04"
+RIG_FAMILIES_REV = "2026-12-13"  # 2026-12-13: VRM UpperLeg 归 thigh（原落 calf）
 
 _PREFIX = ("def-", "org-", "mch-", "j_bip_c_", "j_bip_l_", "j_bip_r_")
 
@@ -83,7 +83,10 @@ def family_of(bone: str):
     #    被断言「整族 0 权重」）。upleg 必须先于 leg 判，否则被 leg 结尾吃掉。
     if n.endswith("arm") and not any(k in n for k in ("fore", "lower", "upper")):
         return "upperarm", is_helper
-    if n.endswith("upleg"):
+    # VRM/VRoid 的**大腿**叫 `J_Bip_L_UpperLeg`：剥掉 j_bip_l_ 后是 "upperleg"，
+    # 比 Mixamo 的 "upleg" 多一个 ers，endswith("upleg") 抓不到，会落到下面的
+    # endswith("leg") 归成 calf —— 大腿整体进小腿族，CORE 硬判随之全错。
+    if n.endswith("upleg") or n.endswith("upperleg"):
         return "thigh", is_helper
     if n.endswith("leg"):
         return "calf", is_helper

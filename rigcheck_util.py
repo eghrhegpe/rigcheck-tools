@@ -551,6 +551,24 @@ def _read_const_by_stat(path_str, name, mtime_ns, size):
     return read_const(path_str, name)
 
 
+def _rule_source_path(rel: str):
+    """判据文件可能已进族目录（rig_families → rig/），根级找不到就按 stem 扫一层。
+
+    不用 registry.script_file：registry 反向依赖本模块，import 会成环。
+    与 ledger_appended._script_rel 同款，只扫一级子目录。
+    """
+    p = tools_dir() / rel
+    if p.exists():
+        return p
+    stem = os.path.basename(rel)
+    if not stem.endswith(".py"):
+        stem += ".py"
+    for d in sorted(tools_dir().iterdir()):
+        if d.is_dir() and (d / stem).exists():
+            return d / stem
+    return p
+
+
 def rule_rev(key):
     """当前判据版本号；读不到返回 None（调用方降级成 UNKNOWN，不当成「一致」）。
 
@@ -561,7 +579,7 @@ def rule_rev(key):
     src = RULE_SOURCES.get(key)
     if not src:
         return None
-    p = tools_dir() / src[0]
+    p = _rule_source_path(src[0])
     try:
         st = p.stat()
     except OSError:
