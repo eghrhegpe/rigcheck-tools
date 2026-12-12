@@ -1391,6 +1391,8 @@ TOOLS = {
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
     "exit_library_baseline": {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"},
+    "check_thresholds": {"file": "check_thresholds.py", "runner": "py", "digest": None, "entry": None,
+        "purpose": "阈值散落扫描：同一批数字在几处各写一遍，列出字面量出现位置防判据分叉到两条。"},
     "paths_hash": {"file": "paths_hash.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "仓库路径语义与文件哈希（repo_rel/resolve/reports_root/账本落点/sha256）："
                    "REPO_ROOT 唯一来源，从 rigcheck_util 下沉。"},

@@ -11,6 +11,11 @@ from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里
     cliop, _UNSET, _fsync_dir,
 )
 
+from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-12-12）
+    REPO_ROOT, repo_rel, resolve, reports_root, effective_tool_root, auto_bind_root,
+    asset_dir_candidates, ledger_path, sha256_of,
+)
+
 import slots
 
 import numpy as _np
@@ -23,46 +28,6 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-# 仓库根（本文件在 _rigcheck/ 下；AGENTS：_rigcheck 是 clone 到本目录的独立仓库）
-REPO_ROOT = Path(__file__).resolve().parent.parent
-
-
-def repo_rel(p) -> str:
-    """读数里的件路径：仓库内一律存 POSIX 相对路径，仓库外才保留绝对路径。
-
-    AGENTS「路径只写仓库相对路径」（绝对路径换机即废；2026-12-02 实测 reports/ 读数里
-    路径型引用 48.4% 含盘符）。**消费侧必须兼容老读数的绝对形式**——
-    见 status_scan 的 seam source 归属解析；只改写侧会让旧读数当场失去归属。
-    """
-    if not p:
-        return ""
-    q = Path(str(p))
-    # 相对输入按 CWD 解析（与旧写法 os.path.abspath 同语义）：探针多由 run.py 在
-    # _rigcheck/ 或仓库根起 blender，按根拼会把 reports/ 这类相对路径接错地方。
-    q = (q if q.is_absolute() else Path.cwd() / q).resolve()
-    try:
-        return q.relative_to(REPO_ROOT).as_posix()
-    except ValueError:
-        return q.as_posix()
-
-def resolve(p):
-    """读数里的件路径 → 绝对 Path（`repo_rel` 的读侧对偶）。
-
-    相对写法先按 CWD、再按仓库根找第一个存在的（探针既可能由 run.py 在仓库根起，
-    也可能在 `_rigcheck/` 下起）；历史读数的绝对写法原样返回。
-    都不存在时返回仓库根拼的那条，让调用方自己判 `exists()` 并报「件丢失」，
-    而不是在这里静默返回一个指向 CWD 的假路径。
-    """
-    if not p:
-        return None
-    q = Path(str(p))
-    if q.is_absolute():
-        return q
-    for base in (Path.cwd(), REPO_ROOT):
-        c = base / q
-        if c.exists():
-            return c
-    return REPO_ROOT / q
 
 
 def _path_candidates(p, root):
@@ -107,54 +72,6 @@ def is_reports_under(rel, sub=None):
     return True
 
 
-def reports_root(tool_root=None):
-    """探针读数与渲染的权威落点根 = **工具仓**的 `_rigcheck/reports/`。
-
-    六仓分治踩坑（2026-12-04）：`scan_asset` 曾把调用方传进来的**资产根**当工具根，
-    拼出 `rigcheck-assets/_rigcheck/reports/uv/<资产>`，磁盘上 146 份 UV 读数全数成 0，
-    viewer 的 UV / 贴图页据此静默置灰。资产根由 `scan_tree` 的资产组决定，可能是主仓根、
-    rigcheck-assets 或 rigcheck-dist；而 reports 只住工具仓，跟资产根在哪个仓无关。
-
-    `tool_root` 仅供测试注入临时工具仓；生产一律不传，取本文件解析出的 REPO_ROOT。
-    所有 reports 路径都从本函数出发，别再写 `<任意根> / "_rigcheck" / "reports"`——
-    这正是"单一事实源定义了却没被这条路径消费"的坑。
-    """
-    return Path(tool_root or REPO_ROOT) / "_rigcheck" / "reports"
-
-
-def effective_tool_root(asset_root, tool_root=None):
-    """本轮的工具仓根：显式给 > 单仓布局探测 > REPO_ROOT。
-
-    六仓分治后资产根可能是 rigcheck-assets/ 或 rigcheck-dist/，而工具仓（reports/docs 所在）
-    另在一处；但老调用与临时树仍是「资产根自己就是工具根」的单仓布局。若只在 scan_asset
-    里写 if/else 判断，这张「哪个根管哪类文件」的地图又散了一份——放这里跟
-    `reports_root` / `ledger_path` / `auto_bind_root` 并列，调用方不自己挑。
-    """
-    if tool_root is not None:
-        return Path(tool_root)
-    a = Path(asset_root)
-    return a if (a / "_rigcheck" / "reports").is_dir() else REPO_ROOT
-
-
-def ledger_path(d, bind_root=None):
-    """账本 asset.json 的真实落点（2026-12-03 分层定稿：单一权威账本在成品区）。
-
-    不变量仓（rigcheck-assets）按用户裁定不收状态文件——asset.json 是状态台账，
-    权威版住成品区（rigcheck-dist）。扫资产树时资产根读不到账本就回落到
-    bind_root/<资产名>/asset.json，与交付指针跨根解析（status_scan._resolve_ptr）同一套思路。
-
-    回落只在 bind_root 给了且那边真有文件时发生；否则仍返回资产根那个（不存在=无账本
-    分支，行为与旧版逐位一致，别让「没传 bind_root」的老调用突然读到别处的账）。
-    放这里（不是 status_scan）：全仓 ~10 个纯 Python 工具都 import 本文件，别各自再挑一次。
-    """
-    d = Path(d)
-    own = d / "asset.json"
-    if own.exists() or bind_root is None:
-        return own
-    alt = Path(bind_root) / d.name / "asset.json"
-    return alt if alt.exists() else own
-
-
 TEXTURE_VERDICT_FILE = "S5贴图观感.json"
 # 旧名（S3.5 时代的贴图观感表）。读侧双认，写侧只用新名；磁盘迁移见 2026-12-06 批次。
 TEXTURE_VERDICT_LEGACY = ("S3.5检查.json",)
@@ -166,22 +83,6 @@ def texture_verdict_path(base):
         p = Path(base) / n
         if p.is_file():
             return p
-    return None
-
-
-def auto_bind_root(root):
-    """没显式给成品区根时按布局推断：环境变量 RIGCHECK_BINDING > 兄弟目录 rigcheck-dist。
-
-    2026-12-03 成品区定稿后，`status rigcheck-assets` 不带参数也要能跨根认账本与交付件；
-    只在推断目标真存在时返回，推断不出就 None（旧行为不变）。
-    """
-    env = os.environ.get("RIGCHECK_BINDING", "")
-    if env and Path(env).is_dir():
-        return Path(env).resolve()
-    # 两种布局都认：root=rigcheck-assets 时 dist 是**兄弟**；root=主仓根时 dist 是**子目录**。
-    for sib in (Path(root).parent / "rigcheck-dist", Path(root) / "rigcheck-dist"):
-        if sib.is_dir():
-            return sib
     return None
 
 
@@ -207,27 +108,6 @@ def default_asset_root() -> Path:
             return cand
     return REPO_ROOT / "rigcheck-assets"
 
-
-def asset_dir_candidates(root):
-    """从任意一个仓根出发，列出「可能住着资产目录」的根（2026-12-03 账本搬家）。
-
-    账本权威在 dist、说明/不变量在 assets，主仓根下 `*/asset.json` 式扫描两头都够不着。
-    返回 [root 本身] + 兄弟 rigcheck-assets + 兄弟 rigcheck-dist（真存在才算，按 resolve 去重），
-    调用方拿它当「资产目录在哪些根下冒出来」的枚举域，逐个再走 ledger_path。
-    """
-    root = Path(root)
-    out, seen = [], set()
-    # 主仓根下两仓是**子目录**（rigcheck-assets/、rigcheck-dist/）；以仓根为 root 时
-    # dist 是**兄弟**——auto_bind_root 管那种情形。三种形态都收，按 resolve 去重。
-    for cand in [root, root / "rigcheck-assets", root / "rigcheck-dist", auto_bind_root(root)]:
-        if cand is None or not Path(cand).is_dir():
-            continue
-        k = str(Path(cand).resolve())
-        if k in seen:
-            continue
-        seen.add(k)
-        out.append(Path(cand))
-    return out
 
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
@@ -550,29 +430,6 @@ def implicit_main_outfit(refs: dict, asset_dir: str = "") -> str:
     if asset_dir and not os.path.isdir(os.path.join(asset_dir, name)):
         return ""
     return name
-
-
-def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:
-    """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
-
-    收敛此前三份：run._sha16（截 16 位）、status_scan._sha256（全 hex）、
-    backup_manifest（读全文件版——大 .glb/.blend 会整块进内存，统一改分块）。
-    full=False 与 full=True 数值一致，只有内存曲线差别；short=N 截断 hexdigest。
-    """
-    import hashlib
-
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            if full:
-                h.update(f.read())
-            else:
-                for chunk in iter(lambda: f.read(chunk_size), b""):
-                    h.update(chunk)
-        d = h.hexdigest()
-        return d[:short] if short else d
-    except OSError:
-        return None
 
 
 # ── 判据版本指纹（docs/738 方案 A / R39-F1）────────────────────────────────
