@@ -794,3 +794,68 @@ def check_import_order(here: Path, only=None):
                 hits.append((p.name, node.lineno,
                              f"import 仓内模块({','.join(sorted(mods & LOCAL_MODS))}) 早于路径自举（第 {boot} 行）"))
     return hits
+
+
+# ─────────────────────────────────────────────────────────── 规则 26：open() 裸用
+def open_without_with(here: Path, only=None):
+    """`open(...)` 不在 `with` 里的调用点（2026-12-12，§二十四 第二轮实测）。
+
+    本仓 407 处、参考仓 0 处。CPython 靠引用计数会关，但：
+      · `-W error::ResourceWarning` 下直接失败；
+      · PyPy / 未来解释器上真泄漏；
+      · 写文件时异常路径可能留下半截内容（`open(p,"w").write(s)` 没 flush/close 保证）。
+    判「不在 with 里」= Call 的父链上 6 层内没有 With/AsyncWith。`fp = open(...)` 也算
+    （允许显式 close 的写法极少，本仓实测没有配套 close 的）。
+    """
+    import ast as _ast
+    hits = []
+    for p in _scan(here, "*.py", only):
+        try:
+            tree = _ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        parents = {}
+        for node in _ast.walk(tree):
+            for child in _ast.iter_child_nodes(node):
+                parents[child] = node
+        for n in _ast.walk(tree):
+            if not (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name) and n.func.id == "open"):
+                continue
+            in_with, q = False, n
+            for _ in range(6):
+                q = parents.get(q)
+                if q is None:
+                    break
+                if isinstance(q, (_ast.With, _ast.AsyncWith)):
+                    in_with = True
+                    break
+            if not in_with:
+                try:
+                    rel = p.relative_to(here).as_posix()
+                except ValueError:
+                    rel = p.name
+                hits.append((rel, n.lineno, "open() 不在 with 里"))
+    return hits
+
+
+def check_open_without_with(here: Path, only=None, frozen=None):
+    """按文件计数对账：new（超基线的调用点）/ debt（冻结总数）/ shrunk（清单该收紧的文件）。
+
+    只拦增量：407 处一次改不完，硬红会把整道闸变成「所有人都学会 SKIP_PRECOMMIT」。
+    """
+    if frozen is None:
+        import open_ww_baseline
+        frozen = open_ww_baseline.FROZEN
+    hits = open_without_with(here, only=only)
+    per_file = {}
+    for rel, ln, _why in hits:
+        per_file.setdefault(rel, []).append(ln)
+    new = []
+    for rel, lines in sorted(per_file.items()):
+        allow = int(frozen.get(rel, 0))
+        for ln in sorted(lines)[allow:]:
+            new.append((rel, ln, f"open() 不在 with 里（该文件冻结 {allow} 处，本处超出）"))
+    debt = sum(len(v) for v in per_file.values())
+    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
+    return {"new": new, "debt": debt, "shrunk": shrunk,
+            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}

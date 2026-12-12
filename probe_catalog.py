@@ -131,33 +131,9 @@ def abs_path_literal(p: Path):
 
 
 def open_without_with(p: Path):
-    tree = _scan_file(p)
-    if tree is None:
-        return []
-    parents = {}
-    for node in ast.walk(tree):
-        for child in ast.iter_child_nodes(node):
-            parents[child] = node
-    out = []
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open":
-            ctx = parents.get(n)
-            # Path(...).open() / with open(...) : 前者 fun c 不是 Name；后者父链里有 withitem
-            in_with = False
-            q = n
-            for _ in range(6):
-                q = parents.get(q)
-                if q is None:
-                    break
-                if isinstance(q, (ast.With, ast.AsyncWith)):
-                    in_with = True
-                    break
-                if isinstance(q, ast.Assign):
-                    # fp = open(...) 允许（后面可能 close），继续往上找 with
-                    continue
-            if not in_with:
-                out.append((str(p), n.lineno, "open() 不在 with 里（泄漏/不关）"))
-    return out
+    """口径单源：AST 判据在 toollint_rules.open_without_with（规则 26），这里只做转发。"""
+    import toollint_rules as _tr
+    return _tr.open_without_with(p.parent, only={p.name})
 
 
 def except_return_none(p: Path):

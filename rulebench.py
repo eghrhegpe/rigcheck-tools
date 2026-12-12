@@ -36,6 +36,7 @@ CONTROLS = {
     "stdio-guard": "tests/test_toollint_dual_host.py",
     "unbound-name": "tests/test_toollint_dual_host.py",
     "readout-fp": "tests/test_readout_fp_scope.py",
+    "open-ww": "tests/test_open_without_with.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
 }
 

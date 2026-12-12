@@ -492,7 +492,8 @@ def check_shim_copies(root: Path, here: Path):
                 continue
             p = os.path.join(dirpath, f)
             try:
-                txt = open(p, encoding="utf-8", errors="replace").read()
+                from pathlib import Path as _P
+                txt = _P(p).read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
             if SHIM_MARK not in txt:
@@ -2260,6 +2261,20 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/readout-fp：新增缺指纹 {len(new_bad)} / 裸 rev 无归属 "
               f"{len(unattributed)} / 名单缺项 {len(fp_gone)}")
 
+    _trules = __import__("toollint_rules")
+    oww = _trules.check_open_without_with(here)
+    if oww["new"]:
+        rc = 1
+        print(f"× open() 不在 with 里：新增 {len(oww['new'])} 处（冻结口径见 open_ww_baseline.py 头注）：")
+        for f, ln, why in oww["new"][:15]:
+            print(f"   - {f}:{ln}  {why}")
+    if oww["shrunk"]:
+        print(f"· 冻结清单可收紧 {len(oww['shrunk'])} 个文件（存量已减少，跑 --prune 或手删）："
+              + " ".join(oww["shrunk"][:8]))
+    print(f"toollint/open-ww：新增 {len(oww['new'])} / 存量 {oww['debt']}（{oww['files']} 个文件）"
+          f" / 待收紧 {len(oww['shrunk'])}")
+
+
     unbound = check_unbound_names(here)
     if unbound:
         rc = 1
@@ -2497,6 +2512,8 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
          trules.check_hardcoded_asset_name(here, only=fileset)),
         ("banner-visible", "判词横幅前缀不在台账 digest（run.py keep 摘要会吞掉）",
          check_visible_banner(here, only=fileset)),
+        ("open-ww", "open() 不在 with 里（泄漏/半截文件；只拦超出冻结计数的）",
+         trules.check_open_without_with(here, only=fileset)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)
