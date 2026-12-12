@@ -199,6 +199,19 @@ jobs:
           fi
           exit $rc
 
+      # 台账登记表的 file 字段：它是「工具索引表」的唯一真源。错一条，文档里就重新长出
+      # 一个裸文件名，docs 指针闸修完又红——所以这条放在文档闸之后、账本之前。
+      - name: 台账路径（ledger_paths --check：file 必须指向真实文件）
+        run: |
+          set +e
+          python main/_rigcheck/ledger_paths.py --check 2>&1 | tee /tmp/lp.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^台账路径' /tmp/lp.log | while IFS= read -r l; do echo "::error::${l}"; done
+            echo "::error::修法：python main/_rigcheck/ledger_paths.py --write（多义的会列出来，人工定）"
+          fi
+          exit "$rc"
+
       - name: 判据账本（criteria_audit --check，只减不增）
         run: |
           set +e
