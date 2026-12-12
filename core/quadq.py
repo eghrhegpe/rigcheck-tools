@@ -137,8 +137,10 @@ def bowtie_stats(qf, bt, face_idx=None, V=None, Q=None):
         out["bowtie_needle"] = int((bt & (ratio < WARP_NEEDLE_RATIO)).sum())
         if bt.any():
             _i = np.flatnonzero(bt)
+            _emax = np.maximum(E[_i].max(axis=1), 1e-18)
+            # 与 bowtie_items 同口径：min(最短边, 平均宽)，取更薄的那一个
             out["bowtie_widest"] = round(float(
-                (2.0 * area[_i] / np.maximum(E[_i].max(axis=1), 1e-18)).max() * 1000), 2)
+                np.minimum(E[_i].min(axis=1), 2.0 * area[_i] / _emax).max() * 1000), 2)
         else:
             out["bowtie_widest"] = None
     else:
@@ -157,6 +159,43 @@ def bowtie_stats(qf, bt, face_idx=None, V=None, Q=None):
                              for i in order]
     else:
         out["bowtie_hot"] = []
+    return out
+
+
+def bowtie_items(V, Q, bt, area, face_idx=None):
+    """全量蝶形面清单：面号、面积、宽度、质心、建议动作。**建议不是判据。**
+
+    宽度 = min(最短边, 2*面积/最长边)——取两者里更薄的那个，因为单看任一个都会被反例骗：
+      · 1303mm² 那根针：短边 1.2mm 诚实，但平均宽 16.75mm 会把它误判成「宽破面」；
+      · 一个 10×10mm 被折成零面积的蝴蝶结：短边 10mm（四条边都 10mm），平均宽 0.07mm 才诚实。
+    对 36×36 的洞两者都是 36，对 150×2 的条两者都是 2，所以取 min 不伤正常情况。
+    按宽度分三档，因为面积分不出来：150×2 的针和 36×36 的洞面积可以一样，修法不同。
+    """
+    if not bt.any():
+        return []
+    P = np.asarray(V, dtype=float)[Q]
+    E = np.linalg.norm(np.roll(P, -1, axis=1) - P, axis=2)
+    area = np.asarray(area, dtype=float)
+    emax = np.maximum(E.max(axis=1), 1e-18)
+    emin = E.min(axis=1)
+    width = np.minimum(emin, 2.0 * area / emax)
+    idx = np.flatnonzero(bt)
+    ctr = P[idx].mean(axis=1) * 1000.0
+    out = []
+    for j, i in enumerate(idx):
+        w = width[i] * 1000.0
+        out.append({
+            "face": int(face_idx[i]) if face_idx is not None else int(i),
+            "area_mm2": round(float(area[i] * 1e6), 2),
+            "width_mm": round(float(w), 2),
+            "short_edge_mm": round(float(emin[i] * 1000), 2),
+            "avg_w_mm": round(float(2.0 * area[i] / emax[i] * 1000), 2),
+            "len_mm": round(float(emax[i] * 1000), 2),
+            "c_mm": [round(float(v), 1) for v in ctr[j]],
+            "action": ("删面重建" if w < REPAIR_NARROW_MM else
+                       "局部重试" if w < REPAIR_WIDE_MM else "真破面·重试并复查"),
+        })
+    out.sort(key=lambda d: -d["width_mm"])
     return out
 
 
@@ -241,6 +280,8 @@ WARP_WOBBLE_DEG = 30.0   # 一般翘曲：四边形已经不平面了
 WARP_FOLD_DEG = 90.0     # 折叠：两个三角剖分法线反向，渲染时选哪条对角线都是错的
 WARP_BIG_MM2 = 10.0      # 「看得见的大面」：绝对面积 > 10 mm²（模型单位按米，与 h_mm 同一假设）
 WARP_NEEDLE_RATIO = 0.08 # 最短边/最长边 < 8% 判为「针」：不是洞，是细缝（实测针为 0.005）
+REPAIR_NARROW_MM = 3.0   # 宽度 < 3mm：贴图上一缝，删面重建最省事（**建议档，不是判据**）
+REPAIR_WIDE_MM = 10.0    # 宽度 > 10mm：够宽，算真破面，得看周围拓扑再重试
 
 
 def warp_locate(V, Q, warp, face_idx, area=None):
