@@ -17,10 +17,11 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 GOLD = json.loads((HERE / "fixtures" / "argv_scanners_golden.json").read_text(encoding="utf-8"))
 sys.path.insert(0, str(TOOL))
+import registry
 
 
 def _fn_src(path, name):
-    s = (TOOL / path).read_text(encoding="utf-8")
+    s = registry.find_script(TOOL, path).read_text(encoding="utf-8")
     t = ast.parse(s)
     for f in ast.walk(t):
         if isinstance(f, ast.FunctionDef) and f.name == name:
@@ -72,7 +73,7 @@ class ArgvScannersEquivalent(unittest.TestCase):
             path, _ = key.split("::")
             if path in ("shot_compare.py", "hand_finger_bones.py"):
                 continue
-            src = (TOOL / path).read_text(encoding="utf-8")
+            src = registry.find_script(TOOL, path).read_text(encoding="utf-8")
             if 'sys.argv.index("--")' in src:
                 left.append(path)
         self.assertEqual(left, [])

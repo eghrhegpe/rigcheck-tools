@@ -15,10 +15,11 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 GOLD = json.loads((HERE / "fixtures" / "parse_argv_golden.json").read_text(encoding="utf-8"))
 sys.path.insert(0, str(TOOL))
+import registry
 
 
 def _parse_argv_of(name):
-    src = (TOOL / f"{name}.py").read_text(encoding="utf-8")
+    src = registry.find_script(TOOL, f"{name}.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "parse_argv"]
     if not fn:
@@ -72,7 +73,7 @@ class ParseArgvEquivalent(unittest.TestCase):
         """这 16 个文件里不许再有 `argv[i] == "--` 这种手写链。"""
         left = []
         for name in GOLD:
-            src = (TOOL / f"{name}.py").read_text(encoding="utf-8")
+            src = registry.find_script(TOOL, f"{name}.py").read_text(encoding="utf-8")
             if 'argv[i] == "--' in src:
                 left.append(name)
         self.assertEqual(left, [])

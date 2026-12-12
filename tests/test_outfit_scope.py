@@ -17,6 +17,8 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import registry  # noqa: E402
+
 import rigcheck_util  # noqa: E402
 import outfit_scope  # noqa: E402
 
@@ -160,7 +162,7 @@ class T2_产出端入口(unittest.TestCase):
         # 静态守卫：Blender 脚本不能在本环境 import bpy 直接跑，钉住 report 里有 outfit 键
         for fn in ("defect_export.py", "anim_defect_export.py"):
             with self.subTest(fn=fn):
-                src = (HERE / fn).read_text(encoding="utf-8")
+                src = registry.find_script(HERE, fn).read_text(encoding="utf-8")
                 self.assertIn('"outfit": _outfit', src, f"{fn} 没写 outfit 字段")
                 self.assertIn('"outfit_inferred": _inferred', src, f"{fn} 没写 inferred 标记")
                 self.assertIn("OS.status_index", src, f"{fn} 没走同一判据")

@@ -17,8 +17,18 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import criteria as C
 
+
+def _crit_path():
+    """判据文件位置：本脚本目录下（未搬迁）→ 仓库根 criteria/（族目录化之后）。"""
+    here = Path(__file__).resolve().parent
+    for p in (here / "criteria" / "anim_clip.json", here.parent / "criteria" / "anim_clip.json"):
+        if p.exists():
+            return p
+    return here.parent / "criteria" / "anim_clip.json"
+
+
 CRIT_PATH = Path(os.environ.get("ANIM_CLIP_CRITERIA")
-                 or Path(__file__).resolve().parent / "criteria" / "anim_clip.json")
+                 or _crit_path())
 _CACHE: dict = {}
 
 

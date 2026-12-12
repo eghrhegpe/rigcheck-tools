@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent
+import registry
 sys.path.insert(0, str(HERE))
 import facing  # noqa: E402
 import riglib  # noqa: E402
@@ -147,7 +148,7 @@ class TestF56FrontAxis(unittest.TestCase):
 
     def test_anim_render_has_no_hardcoded_default_axis(self):
         """结构钉：anim_render 里不许再出现 `o.get("axis", "Y")` 这类写死默认。"""
-        src = (HERE / "anim_render.py").read_text(encoding="utf-8")
+        src = registry.find_script(HERE, "anim_render.py").read_text(encoding="utf-8")
         self.assertIn("resolve_front(arm", src)
         self.assertNotIn('o.get("axis", "Y")', src)
 

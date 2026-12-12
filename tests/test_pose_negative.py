@@ -20,6 +20,8 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+import registry
 import blender_path
 BLENDER = blender_path.find()
 GOOD = "/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/LIN_rigged_spring.blend"
@@ -87,7 +89,7 @@ class TestNegative(unittest.TestCase):
             r = sh([BLENDER, "-b", "--python-exit-code", "1", "-P", mut, "--", GOOD, bad])
             self.assertTrue(os.path.exists(bad), r.stdout[-600:] + r.stderr[-400:])
             out = os.path.join(d, "out")
-            r2 = sh([BLENDER, "-b", "--python-exit-code", "1", bad, "-P", os.path.join(HERE, "pose_canonical.py"),
+            r2 = sh([BLENDER, "-b", "--python-exit-code", "1", bad, "-P", str(registry.find_script(HERE, "pose_canonical.py")),
                      "--", "--spring", "--only", "rest", "--out", out])
             self.assertEqual(r2.returncode, 1, "加粗碰撞体后静止检查必须 FAIL\n" + r2.stdout[-800:])
             self.assertIn("FAIL", r2.stdout)
@@ -101,7 +103,7 @@ class TestNegative(unittest.TestCase):
             g["poses"][name][key] = g["poses"][name][key] * 1.5
             gp = os.path.join(d, "golden.json")
             json.dump(g, open(gp, "w", encoding="utf-8"), ensure_ascii=False)
-            r = sh([BLENDER, "-b", "--python-exit-code", "1", GOOD, "-P", os.path.join(HERE, "pose_canonical.py"),
+            r = sh([BLENDER, "-b", "--python-exit-code", "1", GOOD, "-P", str(registry.find_script(HERE, "pose_canonical.py")),
                     "--", "--only", name, "--golden", gp])
             self.assertEqual(r.returncode, 1, "基准对不上必须 FAIL\n" + r.stdout[-800:])
             self.assertIn("漂移", r.stdout)

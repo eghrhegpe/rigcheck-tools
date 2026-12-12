@@ -37,8 +37,17 @@ out_path = argv[0]
 render_dir = argv[argv.index("--render") + 1] if "--render" in argv else None
 clips_wanted = (argv[argv.index("--clips") + 1].split(",") if "--clips" in argv
                 else ["walk", "run", "idle"])
+def _crit_path():
+    h = os.path.dirname(os.path.abspath(__file__))
+    for p in (os.path.join(h, "criteria", "anim_clip.json"),
+              os.path.join(os.path.dirname(h), "criteria", "anim_clip.json")):
+        if os.path.exists(p):
+            return p
+    return os.path.join(os.path.dirname(h), "criteria", "anim_clip.json")
+
+
 crit_path = (argv[argv.index("--criteria") + 1] if "--criteria" in argv
-             else os.path.join(os.path.dirname(os.path.abspath(__file__)), "criteria", "anim_clip.json"))
+             else _crit_path())
 
 FPS = 30
 arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]

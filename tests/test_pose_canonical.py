@@ -17,6 +17,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import registry
 import blender_path
 BLENDER = blender_path.find()
 BLENDS = [
@@ -26,7 +27,7 @@ BLENDS = [
 
 
 def run(blend, only, out):
-    cmd = [BLENDER, "-b", "--python-exit-code", "1", blend, "-P", os.path.join(HERE, "pose_canonical.py"),
+    cmd = [BLENDER, "-b", "--python-exit-code", "1", blend, "-P", str(registry.find_script(HERE, "pose_canonical.py")),
            "--", "--only", only, "--out", out]
     r = subprocess.run(cmd, capture_output=True, text=True)
     path = os.path.join(out, "pose_canonical.json")

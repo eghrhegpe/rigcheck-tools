@@ -109,6 +109,9 @@ def liveness(rows: list[dict], days: int = 60, age_fn=None) -> list[dict]:
     tlb = (HERE / "toollint_rules_baseline.py").read_text(encoding="utf-8", errors="ignore")
     from rigcheck_tools import TOOLS
     entries = {v["file"] for v in TOOLS.values()}
+    # 台账 file 可能带族目录（pose/pose_shot.py）；按 basename 再出一份，否则搬迁后
+    # 在用脚本查不到 entry，会被判成可退役（registry 模块注释里写的就是这个口径）。
+    entry_names = {f.rsplit("/", 1)[-1] for f in entries}
     tests_txt = "\n".join(p.read_text(encoding="utf-8", errors="ignore")
                           for p in HERE.glob("test_*.py"))
 
@@ -118,7 +121,7 @@ def liveness(rows: list[dict], days: int = 60, age_fn=None) -> list[dict]:
         ev = {
             "docs": r.get("docs", 0),
             "baseline": f'"{stem}"' in base or f"{stem}.py" in tlb,
-            "entry": r["name"] in entries,
+            "entry": r["name"] in entries or r["name"].rsplit("/", 1)[-1] in entry_names,
             "tests": f"{stem}.py" in tests_txt or f"import {stem}" in tests_txt,
             "inbound": r["inbound"],
         }
