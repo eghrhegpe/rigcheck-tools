@@ -7,7 +7,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from core.skirt import collide
+from core.skirt_bvh import collide
 from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy, sys, os, math
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
@@ -62,7 +62,7 @@ def setpose(deg):
 
 def pairs(deg):
     setpose(deg)
-    return len(collide(body, fs, ft))   # 唯一实现：core.skirt.collide
+    return len(collide(body, fs, ft))   # 唯一实现：core.skirt_bvh.collide
 
 
 r = pairs(0)

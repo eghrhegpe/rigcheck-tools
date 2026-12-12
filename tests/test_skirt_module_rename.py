@@ -52,6 +52,8 @@ def main():
 
     stale = []
     for rel in tracked():
+        if rel.endswith("test_skirt_module_rename.py"):
+            continue                     # 本文件的注释里必然写着旧名（说明为什么改名）
         p = HERE / rel
         if not p.exists():
             continue                     # 工作树缺件（兄弟搬家）不算
@@ -61,7 +63,7 @@ def main():
             continue
         if re.search(r"core\.skirt(?!_bvh)", t) or "core/skirt.py" in t:
             stale.append(rel)
-    check(not stale, "仍有 core.skirt_bvh 引用：%s" % stale[:5])
+    check(not stale, "仍有 core.skirt 引用：%s" % stale[:5])
 
     part = HERE / "parts" / "skirt.py"
     check(part.exists() and "class Skirt(Part)" in part.read_text(encoding="utf-8"),
