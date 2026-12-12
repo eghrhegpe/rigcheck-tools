@@ -593,7 +593,7 @@ def _unpack_meshopt(path: Path) -> Path:
     exe = blender_path.try_find()
     if not exe:
         raise RuntimeError("找不到 Blender，无法解 meshopt；请设 RIGCHECK_BLENDER")
-    script = Path(__file__).resolve().parent / "glb_unpack.py"
+    script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
     r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
                         "--in", str(path), "--out", str(dst)],
                        capture_output=True, text=True)
@@ -626,7 +626,7 @@ def cmd_unpack(a) -> int:
         if not exe:
             print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
             return 2
-        script = Path(__file__).resolve().parent / "glb_unpack.py"
+        script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
         r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
                             "--in", str(path), "--out", str(dst)],
                            capture_output=True, text=True)
@@ -923,7 +923,7 @@ def cmd_rebuild_lian(a) -> int:
     # 留着开关是为了将来换件复测，不要默认翻面（翻错整张卡在引擎里更糟）。
     t_hyg = t_build
     if a.normals_fix:
-        hyg = [sys.executable, os.path.join(here, "mesh_hygiene.py"),
+        hyg = [sys.executable, os.path.join(here, "mesh", "mesh_hygiene.py"),
                os.path.join(work, "chain.blend"), "--fix", "--inplace"]
         if run(hyg) != 0:
             return 1
@@ -1780,7 +1780,7 @@ def cmd_cover(a) -> int:
 
 def cmd_task(a) -> int:
     """任务卡（docs/792）：阶段/阻塞/下一步/验收/识图要求。纯读盘，不起 Blender。"""
-    import rig_task
+    from rig import rig_task
     argv = []
     if a.all:
         argv.append("--all")
@@ -4754,7 +4754,7 @@ def _dump_glb_channels(g: Path) -> dict:
     import subprocess
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
-    r2 = subprocess.run([sys.executable, str(HERE / "glb_tex_dump.py"),
+    r2 = subprocess.run([sys.executable, str(HERE / "glb" / "glb_tex_dump.py"),
                          str(g), "--outdir", str(tmp)],
                         capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r2.returncode != 0:
