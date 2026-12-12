@@ -745,6 +745,22 @@ def name_lint_verdict(hits, frozen):
 LOCAL_MODS = {"riglib", "rigcheck_util", "testkit", "core", "pose_sweep", "pose_util"}
 
 
+def local_mods(here: Path) -> set:
+    """仓内模块名 = 硬编码名单 ∪ 根目录实际的 *.py 文件名（不含下划线开头的内部件也能抓）。
+
+    2026-12-12：硬编码名单漏了 `limits`（仓里真有 limits.py，十几个 Blender 脚本 `import limits`）——
+    结果规则对它们完全失明，`mesh_health.py` / `part_join.py` 在 pre-commit 冒烟里
+    `ModuleNotFoundError: No module named 'limits'` 才暴露。名单必须从盘上取，不能靠人记。
+    """
+    names = set(LOCAL_MODS)
+    # 不写 `try: … except OSError: pass`——规则 28 上一个跑次刚把它自己抓了（本文件第 760 行）。
+    # `is_dir()` 先判，目录不存在就只用硬编码名单。
+    for f in (sorted(here.glob("*.py")) if here.is_dir() else ()):
+        if f.stem not in ("setup", "conftest"):
+            names.add(f.stem)
+    return names
+
+
 def check_import_order(here: Path, only=None):
     """规则 26：仓内模块的 import 必须在路径自举之后，且模块 docstring 必须最前。
 
@@ -759,6 +775,7 @@ def check_import_order(here: Path, only=None):
          py runner 不查：「python3 xxx.py」时 sys.path[0] 就是脚本目录，本来就能 import。
     """
     hits = []
+    locale_names = local_mods(here)      # 一次算好：硬编码名单 ∪ 盘上根级 *.py
     for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8", errors="ignore")
@@ -772,7 +789,16 @@ def check_import_order(here: Path, only=None):
                     and isinstance(nxt.value.value, str)):
                 hits.append((p.name, body[0].lineno,
                              "import 排在模块 docstring 之前（docstring 会被当成普通表达式）"))
-        if "import bpy" not in src:
+        # 是否真的 import 了 bpy —— 必须看 AST：`"import bpy"` 出现在**字符串/文档**里不算
+        # （rigcheck_util.py 的 docstring 提到过这句，被旧逻辑当成 blender 脚本，连累 1458 行的自举当基准）
+        # 只认**模块级** bpy import：函数内的 `import bpy`（rigcheck_util.py:1493 那种局部用）
+        # 不把这个文件变成 Blender 入口脚本，旧逻辑按全文找，把库文件也判了。
+        imports_bpy = any(
+            (isinstance(n, ast.Import) and any(a.name.split(".")[0] == "bpy" for a in n.names))
+            or (isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "bpy")
+            for n in body
+        )
+        if not imports_bpy:
             continue
         lines = src.split("\n")
         # 基准只认**模块级**自举（行首无缩进）——函数体里的 sys.path.insert 帮不到模块级 import，
@@ -794,14 +820,14 @@ def check_import_order(here: Path, only=None):
                 mods = {a.name.split(".")[0] for a in node.names}
             elif isinstance(node, ast.ImportFrom):
                 mods = {(node.module or "").split(".")[0]}
-            if not (mods & LOCAL_MODS):
+            if not (mods & locale_names):
                 continue
             if boot is None:
                 hits.append((p.name, node.lineno,
                              "blender 脚本 import 仓内模块，但全文件没有 sys.path 自举"))
             elif node.lineno < boot:
                 hits.append((p.name, node.lineno,
-                             f"import 仓内模块({','.join(sorted(mods & LOCAL_MODS))}) 早于路径自举（第 {boot} 行）"))
+                             f"import 仓内模块({','.join(sorted(mods & locale_names))}) 早于路径自举（第 {boot} 行）"))
     return hits
 
 

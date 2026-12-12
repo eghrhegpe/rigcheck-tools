@@ -17,6 +17,8 @@
 退出码：0 PASS / 3 前置检测 FAIL（不出几何） / 4 桥接后复测 FAIL（几何已写出供排查）
 """
 import argparse
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import limits as LIM
 import json
 import math
@@ -26,7 +28,6 @@ from collections import defaultdict
 
 import bpy
 import bmesh
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector

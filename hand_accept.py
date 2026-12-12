@@ -14,6 +14,8 @@
 - 动作档只有存在 .01/.02/.03 指骨时才判；否则 SKIP（不是 FAIL）。
 """
 import json
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import limits as LIM
 import os
 import sys

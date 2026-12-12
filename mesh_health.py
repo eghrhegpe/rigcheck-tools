@@ -2,6 +2,8 @@
 用法: blender -b --factory-startup -P mesh_health.py -- <blend|glb> [--json out] [--dup 1e-4]
 """
 import bpy,sys,json,os,math
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import limits as LIM
 
 def _argv():
