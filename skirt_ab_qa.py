@@ -71,14 +71,9 @@ def apply_blend():
 
 
 def setpose(deg):
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-        for c in pb.constraints:
-            c.mute = True
-    t = arm.pose.bones.get("DEF-thigh.L")
-    if t:
-        t.rotation_mode = "XYZ"
-        t.rotation_euler = (math.radians(deg), 0, 0)
+    from core.pose import reset_pose, set_bone_euler   # 唯一实现：core/pose.py（清 basis + 静音约束）
+    reset_pose(arm)
+    set_bone_euler(arm, "DEF-thigh.L", deg)
 
 
 col = me.color_attributes.new(name="hit", type="BYTE_COLOR", domain="CORNER") if not me.color_attributes else me.color_attributes[0]

@@ -56,14 +56,9 @@ ob4 = bpy.data.objects.get("tripo_part_4")
 BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices]) if ob4 else None
 
 
-def wverts(name, dg):
-    ob = bpy.data.objects[name]
-    ev = ob.evaluated_get(dg)
-    me = ev.to_mesh()
-    mw = ev.matrix_world
-    a = np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64)
-    ev.to_mesh_clear()
-    return a
+def wverts(name, dg=None):
+    from core.eval import vert_array   # 唯一实现：core/eval.py（float64 世界坐标，内部用 context depsgraph）
+    return vert_array(bpy.data.objects[name])
 
 
 th = arm.pose.bones["L_Thigh"]

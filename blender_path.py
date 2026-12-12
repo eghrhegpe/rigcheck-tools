@@ -129,6 +129,19 @@ def find() -> str:
     return p
 
 
+def require(code: int = 2) -> str:
+    """同 find()，但**退出码可指定**：2 = 拒判/缺前置（gate_rc 口径）、1 = 环境缺件。
+
+    5 个 hair/mesh/seam 脚本各自包了一层同名 _blender，语义就是这个；差别只在它们
+    要 2 而不是 1。与其抄五遍，不如在这里把码开出来。
+    """
+    p = try_find()
+    if not p:
+        print("× 找不到 Blender（设 RIGCHECK_BLENDER 或进 PATH，blender_path.try_find）")
+        raise SystemExit(code)
+    return p
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉

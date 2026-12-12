@@ -10,15 +10,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Blender 可执行文件走唯一实现（blender_path，R9-F4）：硬编码安装位换机器就崩，
 # 而这里是"外层普通 python 编排、内层 blender -P 本文件"的双模脚本，路径错了只在真跑时炸。
 sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path，import 兄弟模块前必须显式加
-from blender_path import try_find as _try_blender  # noqa: E402
+from blender_path import require as _require  # noqa: E402
 
 
 def _blender():
-    p = _try_blender()
-    if not p:
-        print("× 找不到 Blender（设 RIGCHECK_BLENDER 或进 PATH，blender_path.try_find）")
-        raise SystemExit(2)      # 2 = 拒判/缺前置（gate_rc 口径），不是"资产不合格"
-    return p
+    return _require(2)   # 唯一实现：blender_path.require（2 = 拒判/缺前置）
 
 
 def run_inside(a):

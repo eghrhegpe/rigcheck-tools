@@ -24,11 +24,8 @@ from hair_cross import penetration_multi  # noqa: E402
 
 
 def arg(name, default=None):
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if name in argv:
-        i = argv.index(name)
-        return argv[i + 1] if i + 1 < len(argv) else default
-    return default
+    from core.cli import opt   # 唯一实现：core/cli.py（两段式 name value）
+    return opt(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [], name, default)
 
 
 def pose_arm(spec):
