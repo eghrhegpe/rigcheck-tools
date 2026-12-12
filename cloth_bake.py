@@ -54,7 +54,112 @@ for pb in arm.pose.bones:
 sc.frame_set(1)
 
 SKIRT_BONES = [b.name for b in arm.data.bones if b.name.startswith("SKIRT-") and b.name != "SKIRT-ROOT"]
-SRC = bpy.data.objects["tripo_part_7"]
+LAYER = arg("layer", "ruffle")
+SRC = bpy.data.objects["tripo_part_4" if LAYER == "dress" else "tripo_part_7"]
+SEG = arg("seg", 2)          # 每条链把每根骨切成几段（1=不动，2=3→6 节）
+
+
+def split_chains(arm, ob, seg):
+    """把 SKIRT-k-i 沿轴向均分成 seg 段，权重按轴向位置线性重分配。
+
+    为什么要切：3 节/链时每节跨 4cm，大腿 6cm 半径的接触弧在几何上表达不出来（烘完退回弹簧骨水平）。
+    """
+    if seg <= 1:
+        return [b.name for b in arm.data.bones if b.name.startswith("SKIRT-") and b.name != "SKIRT-ROOT"]
+    old = [b for b in arm.data.bones if b.name.startswith("SKIRT-") and b.name != "SKIRT-ROOT"]
+    rest = {b.name: (Vector(b.head_local), Vector(b.tail_local)) for b in old}
+    roll = {b.name: b.matrix_local.to_3x3().to_quaternion() for b in old}
+    parent_of = {b.name: (b.parent.name if b.parent else None) for b in old}
+    conn = {b.name: b.use_connect for b in old}
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o is arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    made = []
+    for b in old:
+        h, t = rest[b.name]
+        d = (t - h)
+        prev = None
+        for i in range(seg):
+            nm = "%s-%d" % (b.name, i)
+            nb = eb.new(nm)
+            nb.head = h + d * (i / seg)
+            nb.tail = h + d * ((i + 1) / seg)
+            nb.align_roll((b.tail_local - b.head_local))
+            if i == 0:
+                nb.parent = eb[parent_of[b.name]] if parent_of[b.name] in eb else None
+                nb.use_connect = conn[b.name]
+            else:
+                nb.parent = prev
+                nb.use_connect = True
+            prev = nb
+            made.append(nm)
+    for b in old:
+        eb.remove(eb[b.name])
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # 权重重分配
+    gnames = {g.index: g.name for g in ob.vertex_groups}
+    W = {}
+    for v in ob.data.vertices:
+        p = v.co.copy()
+        for g in v.groups:
+            gn = gnames.get(g.group)
+            if gn not in rest or g.weight <= 0:
+                continue
+            h, t = rest[gn]
+            ax = t - h
+            u = max(0.0, min(1.0, (p - h).dot(ax) / max(ax.length_squared, 1e-12)))
+            for i in range(seg):
+                lo, hi = i / seg, (i + 1) / seg
+                c = (lo + hi) / 2.0
+                span = (hi - lo) / 2.0
+                w = max(0.0, 1.0 - abs(u - c) / span)
+                if w > 1e-4:
+                    W.setdefault("%s-%d" % (gn, i), []).append((v.index, g.weight * w))
+    for gn in rest:
+        if gn in ob.vertex_groups:
+            ob.vertex_groups.remove(ob.vertex_groups[gn])
+    for nm, pairs in W.items():
+        vg2 = ob.vertex_groups.get(nm) or ob.vertex_groups.new(name=nm)
+        for vi, w in pairs:
+            vg2.add([vi], w, "ADD")
+    print("SPLIT", len(old), "→", len(made), "骨；权重组", len(W))
+    return made
+
+
+SKIRT_BONES = split_chains(arm, SRC, SEG)
+print("CHAINS", len(SKIRT_BONES), SKIRT_BONES[:6])
+
+Z_CUT = arg("zcut", 0.545)
+
+
+def seg_dist(p, h, t):
+    ax = t - h
+    u = max(0.0, min(1.0, (p - h).dot(ax) / max(ax.length_squared, 1e-12)))
+    return (p - (h + ax * u)).length
+
+
+if arg("reweight", 0):
+    """裙带（z<ZCUT）按到各节骨的最近距离反比重新分配权重，剥掉躯干/大腿的吸附。"""
+    ob = SRC
+    segs = [(b, Vector(arm.data.bones[b].head_local), Vector(arm.data.bones[b].tail_local))
+            for b in SKIRT_BONES]
+    allg = {g.index: g.name for g in ob.vertex_groups}
+    n = 0
+    for v in ob.data.vertices:
+        if v.co.z >= Z_CUT:
+            continue
+        ds = sorted(((seg_dist(v.co, h, t), b) for b, h, t in segs))[:3]
+        ws = [(b, 1.0 / max(d * d, 1e-8)) for d, b in ds]
+        tot = sum(w for _b, w in ws)
+        for gi in list({g.group for g in v.groups}):
+            ob.vertex_groups[gi].add([v.index], 0.0, "REPLACE")
+        for b, w in ws:
+            vg2 = ob.vertex_groups.get(b) or ob.vertex_groups.new(name=b)
+            vg2.add([v.index], w / tot, "REPLACE")
+        n += 1
+    print("REWEIGHT", ob.name, "顶点", n)
 
 
 # ---------- 焊点 + 权重映射（自己聚类，保留对应关系）----------
@@ -101,7 +206,8 @@ cloth, REST, WMAP, _ = weld_with_map(SRC)
 ME = cloth.data
 zmax = max(v.co.z for v in ME.vertices)
 vg = cloth.vertex_groups.new(name="PIN")
-vg.add([v.index for v in ME.vertices if v.co.z > zmax - 0.018], 1.0, "REPLACE")
+ZCUT_PIN = (0.55 if LAYER == "dress" else zmax - 0.018)
+vg.add([v.index for v in ME.vertices if v.co.z > ZCUT_PIN], 1.0, "REPLACE")
 
 
 def add_cloth(ob, pinname, quality, mass, bend):
