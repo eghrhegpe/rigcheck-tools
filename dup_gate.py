@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""dup_gate.py — 同名模块双份账（棘轮：只减不增）。
+
+为什么要有这道闸：2026-12-12 判据账本连红两轮，根因不是阈值，而是
+`uv_verdict.py` / `anim_min.py` / `part_peek.py` 这类文件**根上一份、族目录一份**
+同时存在于提交树里：本地工作树只看得见新的那份，CI 检出两版都在，账本数字对不上。
+更根本的风险是「import 到底用了哪一份」——两份内容一旦分叉，测试绿的和线上跑的不是同一段代码。
+
+口径：
+  pair  —— 同一 basename 出现在 >1 个路径（排除 `__init__.py`）
+  same  —— 这些副本内容完全相同（只是搬运残留，可删）
+  diff  —— 内容不同（真分叉：必须人工决定留哪份）
+`--check` 只在 pair 数或 diff 数**变大**时判红（棘轮），shrink 只提示。
+
+用法：
+  python3 dup_gate.py                 # 打印现状
+  python3 dup_gate.py --check         # 门禁（rc=1 表示变差）
+  python3 dup_gate.py --write         # 按当前提交树重写基线
+  python3 dup_gate.py --diff          # 只列内容分叉的对（人要看的就是这些）
+"""
+import json
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE / "baselines" / "dup_gate.json"
+SKIP_DIRS = {".git", "vendor", "node_modules", "reports", "__pycache__"}
+
+
+def _blobs(root: Path) -> dict:
+    """→ {relpath: blob_sha}，只取提交树。读 index 会被兄弟会话的暂存重命名污染。"""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "HEAD"],
+                             capture_output=True, check=True).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    blobs = {}
+    for line in out.splitlines():
+        meta, _, name = line.partition("\t")
+        parts = meta.split()
+        if len(parts) != 3 or not name.endswith(".py"):
+            continue
+        if set(Path(name).parts) & SKIP_DIRS:
+            continue
+        blobs[name] = parts[2]
+    return blobs
+
+
+def survey(root: Path = HERE) -> dict:
+    """→ {"pairs": {basename: [paths…]}, "same": n, "diff": {basename: [paths…]}, "count": n}"""
+    blobs = _blobs(root)
+    by = defaultdict(list)
+    for name in blobs:
+        base = name.rsplit("/", 1)[-1]
+        if base == "__init__.py":
+            continue
+        by[base].append(name)
+    pairs = {k: sorted(v) for k, v in by.items() if len(v) > 1}
+    diff = {k: v for k, v in pairs.items() if len({blobs[p] for p in v}) > 1}
+    return {"pairs": pairs, "same": len(pairs) - len(diff), "diff": diff, "count": len(pairs)}
+
+
+def _importers(root: Path, stem: str) -> list:
+    """谁在**裸名** import 这个词干（`from weight import x` 不算：那是包路径）。
+
+    用 `git grep -l` 一次查全树：逐文件 `git show` 在 1500 个 py 上是分钟级（实测卡死）。
+    """
+    try:
+        out = subprocess.run(["git", "-C", str(root), "grep", "-l", "-E",
+                              rf"^(from|import)[ \t]+{re.escape(stem)}([ \t]|$)",
+                              "HEAD", "--", "*.py"], capture_output=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = [n.split(":", 1)[1] for n in out.decode("utf-8", "replace").splitlines() if ":" in n]
+    return [n for n in names if n.rsplit("/", 1)[-1] != stem + ".py"]
+
+
+def fixable(root: Path = HERE) -> list:
+    """可安全删除的根重复件：族那份带「族目录引导」且根件无人裸名 import。"""
+    blobs = _blobs(root)
+    by = defaultdict(list)
+    for name in blobs:
+        base = name.rsplit("/", 1)[-1]
+        if base == "__init__.py":
+            continue
+        by[base].append(name)
+    out = []
+    for base, paths in by.items():
+        roots = [p for p in paths if "/" not in p]
+        fams = [p for p in paths if "/" in p]
+        if len(roots) != 1 or not fams:
+            continue
+        fam_src = subprocess.run(["git", "-C", str(root), "show", "HEAD:" + fams[0]],
+                                 capture_output=True).stdout.decode("utf-8", "replace")
+        if "族目录引导" not in fam_src:
+            continue
+        if _importers(root, base[:-3]):
+            continue
+        out.append((roots[0], fams[0]))
+    return sorted(out)
+
+
+def compare(base: dict, cur: dict) -> list:
+    """→ 变差条目（空 = 通过）。只比计数：棘轮不需要知道是哪一对。"""
+    worse = []
+    if cur["count"] > base.get("count", 0):
+        worse.append("同名模块对 %d → %d" % (base.get("count", 0), cur["count"]))
+    if len(cur["diff"]) > base.get("diff", 0):
+        worse.append("内容分叉对 %d → %d" % (base.get("diff", 0), len(cur["diff"])))
+        for k in sorted(cur["diff"])[:6]:
+            worse.append("  分叉 " + k + " ← " + " | ".join(cur["diff"][k]))
+    return worse
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    root = HERE
+    for i, a in enumerate(argv):
+        if a == "--root" and i + 1 < len(argv):
+            root = Path(argv[i + 1])
+    cur = survey(root)
+    payload = {"count": cur["count"], "same": cur["same"], "diff": len(cur["diff"]),
+               "diff_names": sorted(cur["diff"])}
+    if "--write" in argv:
+        BASE.parent.mkdir(parents=True, exist_ok=True)
+        BASE.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print("基线已写：同名对 %d（分叉 %d）" % (cur["count"], len(cur["diff"])))
+        return 0
+    if "--fix" in argv:
+        plan = fixable(root)
+        for r, f in plan:
+            (Path(root) / r).unlink(missing_ok=True)
+            print("删 %-32s（族内真源 %s）" % (r, f))
+        print("删了 %d 个根重复件；记得 python3 dup_gate.py --write 后提交" % len(plan))
+        return 0
+    if "--diff" in argv:
+        for k in sorted(cur["diff"]):
+            print("%-26s %s" % (k, " | ".join(cur["diff"][k])))
+        print("分叉 %d / 同名对 %d" % (len(cur["diff"]), cur["count"]))
+        return 0
+    if "--check" in argv:
+        if not BASE.is_file():
+            print("没有基线，先 --write")
+            return 1
+        base = json.loads(BASE.read_text(encoding="utf-8"))
+        worse = compare(base, cur)
+        for line in worse:
+            print("  " + line)
+        print("同名模块账：基线 %d 对（分叉 %d）/ 现算 %d 对（分叉 %d）→ %s"
+              % (base.get("count", 0), base.get("diff", 0), cur["count"], len(cur["diff"]),
+                 "变差" if worse else "未变差"))
+        return 1 if worse else 0
+    print("同名对 %d（内容相同 %d / 分叉 %d）" % (cur["count"], cur["same"], len(cur["diff"])))
+    for k in sorted(cur["diff"])[:10]:
+        print("  分叉 %-24s %s" % (k, " | ".join(cur["diff"][k])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
