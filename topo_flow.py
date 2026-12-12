@@ -54,7 +54,10 @@ def evaluate(rep, util):
     q, d, s = rep["quad"], rep["density"], rep["singular"]
     g = [{"gate": "quad.flipped", "op": "<=", "limit": 0, "value": q["flipped"],
           "pass": q["flipped"] == 0, "hard": True,
-          "note": "凹角或翻转四边面：绑上去权重必撕"}]
+          "note": "凹角/翻转四边面（sj<0）：覆盖不全，见下一行"},
+         {"gate": "quad.bowtie", "op": "<=", "limit": 0, "value": q.get("bowtie"),
+          "pass": None if q.get("bowtie") is None else q["bowtie"] == 0, "hard": True,
+          "note": f"真蝶形（边相交）：sj<0 只抓到其中 {(q['flipped'] / q['bowtie'] * 100) if q.get('bowtie') else 0:.0f}%"}]
     if q["count"]:
         sj = q["sj_min"]
         g.append({"gate": "quad.sj_min", "op": ">=", "limit": util.QUAD_SJ_MIN_GATE,
@@ -124,7 +127,7 @@ def _warp_line(q):
     big = q.get("warp_fold_big")
     scale = "—" if pct is None else f"面积 {pct:.2f}%"
     if big is not None:
-        scale += f"、大面(>0.2h²) {big} 个"
+        scale += f"、大面(>10mm²) {big} 个"
     return (f"  翘曲      max={_f(q['warp_max'], 1)}°  "
             f"折叠(>90°)={q['warp_gt90']}  翘曲(>30°)={q['warp_gt30']}  {scale}  "
             f"折叠集中在 {where}（带0=脚 … 带9=头）")
@@ -136,7 +139,7 @@ def render(rep, gates, name):
              f"四边 {q['count']:,} / 三角 {rep['faces_tri']:,} / N-gon {rep['faces_ngon']:,}"
              f"（quad {rep['quad_ratio'] * 100:.1f}%）  h={rep['h_mm']:.2f}mm",
              f"  四边畸变  sj_min={_f(q['sj_min'])}  sj_p05={_f(q['sj_p05'])}  "
-             f"翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  "
+             f"蝶形={q.get('bowtie', 0)}  翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  "
              f"正交p95={_f(q['ortho_cos_p95'], 3)}  角偏差p95={_f(q['angle_dev_p95'])}°  "
              f"扭转p95={_f(q['warp_p95'])}°",
              _warp_line(q),

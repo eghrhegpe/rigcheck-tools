@@ -134,6 +134,22 @@ if os.path.isdir(REF) and os.path.isfile(obj):
 else:
     print(f"SKIP 上游交叉校验（ref={os.path.isdir(REF)} obj={os.path.isfile(obj)}）")
 
+# ---- 真蝶形 bowtie_mask ----
+# 这条判据踩过两次：① 用对角线（凸四边形的对角线本来就相交，99% 误判）
+# ② 拿边 ab 当投影基（a、b 被压到同一轴，整件误判）。必须 PCA 基 + 边相交。
+_bt_sq = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], dtype=float)
+ck("凸正方形不是蝶形", not quadq.bowtie_mask(_bt_sq, np.array([[0, 1, 2, 3]]))[0])
+
+_bt_concave = np.array([[0, 0, 0], [2, 0, 0], [1, 0, 1], [0, 0, 2]], dtype=float)
+ck("凹四边形不是蝶形（凹≠自交）", not quadq.bowtie_mask(_bt_concave, np.array([[0, 1, 2, 3]]))[0])
+
+_bt_butterfly = np.array([[0, 0, 0], [1, 0, 1], [1, 0, 0], [0, 0, 1]], dtype=float)
+ck("真蝶形被抓住", bool(quadq.bowtie_mask(_bt_butterfly, np.array([[0, 1, 2, 3]]))[0]))
+
+# 蝶形的两个三角剖分法线必须反向（warp 到 180）——蝶形 ⊂ warp>90 的必要条件
+_qb = quadq.quad_fields(_bt_butterfly, np.array([[0, 1, 2, 3]]))
+ck("蝶形 warp=180", near(float(_qb["warp"][0]), 180.0, 1e-6), str(_qb["warp"][0]))
+
 # ---- 翘曲定位 warp_locate ----
 # 平整四边形：warp 恒 0，不该进 >30 档
 flat = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], dtype=float)

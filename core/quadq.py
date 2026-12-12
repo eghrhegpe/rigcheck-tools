@@ -80,6 +80,41 @@ def quad_fields(V, Q):
             "opp_edge_ratio": opp_ratio}
 
 
+def bowtie_mask(V, Q):
+    """→ bool(q)：四边形是否为「真蝶形」（投影后自交）。
+
+    判据必须用**边**相交（ab×cd 或 bc×da），不能用对角线：凸四边形的两条对角线
+    本来就相交，用对角线判会把 99% 的正常面打成蝶形（踩过）。
+
+    投影基取 PCA 前两个主轴（不能拿四边形自己的边 ab 当基——a、b 会被压到同一条
+    轴上，导致整件误判）。
+
+    与 warp 的关系（三件实测）：蝶形必然 warp>90（warp<90 的蝶形 = 0），
+    但 warp>90 不必然是蝶形（丛雨 warp>90 有 196 个、蝶形只有 126 个）。
+    所以 warp 是必要条件、不是充分条件；flipped 更弱，只覆盖蝶形的 37–52%。
+    """
+    if Q.size == 0:
+        return np.zeros(0, dtype=bool)
+    P = np.asarray(V, dtype=float)[Q]
+    rel = P - P.mean(axis=1, keepdims=True)
+    C = np.einsum("qki,qkj->qij", rel, rel)
+    _, vec = np.linalg.eigh(C)                      # 升序；[:, :, 2] 最大
+    u, v = vec[:, :, 2], vec[:, :, 1]
+    x = (rel * u[:, None, :]).sum(axis=2)
+    y = (rel * v[:, None, :]).sum(axis=2)
+    pt = np.stack([x, y], axis=2)                   # (q,4,2)
+    a, b, c, d = pt[:, 0], pt[:, 1], pt[:, 2], pt[:, 3]
+
+    def cross2(o, p1, p2):
+        return (p1[:, 0] - o[:, 0]) * (p2[:, 1] - o[:, 1]) - (p1[:, 1] - o[:, 1]) * (p2[:, 0] - o[:, 0])
+
+    def seg_hit(p1, p2, p3, p4):
+        return (cross2(p3, p4, p1) * cross2(p3, p4, p2) < 0) & \
+               (cross2(p1, p2, p3) * cross2(p1, p2, p4) < 0)
+
+    return seg_hit(a, b, c, d) | seg_hit(b, c, d, a)
+
+
 def vertex_stats(n, faces, edges):
     """→ dict(valence, n_faces, boundary, all_quads)：每个顶点的度数、面数、是否边界、周围是否全四边面。
 
@@ -232,6 +267,7 @@ def summarize(V, faces):
             "sj_min": _r(_min(qf["sj_min"])),
             "sj_p05": _r(_pct(qf["sj_min"], 5)),
             "flipped": int((qf["sj_min"] < 0).sum()) if qi.size else 0,
+            "bowtie": int(bowtie_mask(V, Q).sum()) if qi.size else 0,
             "aspect_p95": _r(_pct(qf["aspect"], 95)),
             "ortho_cos_p95": _r(_pct(qf["ortho_cos"], 95)),
             "angle_dev_p95": _r(_pct(qf["angle_dev"], 95)),
