@@ -30,6 +30,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import registry  # noqa: E402  （rig_parts2 已进 rig/，按名字解析，别拼 HERE）
 BLENDER = os.environ.get("RIGCHECK_BLENDER", "blender")
 NUM = r"([-\d.]+)"
 
@@ -39,7 +41,7 @@ def run_one(asset, param, val, pose, outdir, shw, crop, extra):
     env.update({param: str(val), "POSES": "T," + pose, "SHW": str(shw), "CROP": crop})
     env.update(extra)
     outdir.mkdir(parents=True, exist_ok=True)
-    cmd = [BLENDER, "-b", "--python-exit-code", "1", "-P", str(HERE / "rig_parts2.py"), "--", asset, str(outdir / "s.glb"),
+    cmd = [BLENDER, "-b", "--python-exit-code", "1", "-P", str(registry.find_script(HERE, "rig_parts2.py")), "--", asset, str(outdir / "s.glb"),
            "--render", str(outdir)]
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1800)
     txt = p.stdout + p.stderr
@@ -67,7 +69,7 @@ def baseline_stretch(asset, pose, shw, crop, extra):
     env.update(extra)
     base_dir = Path("/tmp/arm_sweep/_base")
     base_dir.mkdir(parents=True, exist_ok=True)
-    p = subprocess.run([BLENDER, "-b", "--python-exit-code", "1", "-P", str(HERE / "rig_parts2.py"), "--",
+    p = subprocess.run([BLENDER, "-b", "--python-exit-code", "1", "-P", str(registry.find_script(HERE, "rig_parts2.py")), "--",
                         asset, str(base_dir / "b.glb"), "--render", str(base_dir)],
                        env=env, capture_output=True, text=True, timeout=1800)
     txt = p.stdout + p.stderr
