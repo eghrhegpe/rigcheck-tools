@@ -1,0 +1,375 @@
+{
+ "files": {
+  "anim_freq.py": [
+   51
+  ],
+  "anim_ik_run.py": [
+   483
+  ],
+  "anim_matrix.py": [
+   275
+  ],
+  "anim_min.py": [
+   288
+  ],
+  "arp_graft.py": [
+   227
+  ],
+  "asset_precheck.py": [
+   79
+  ],
+  "assets_purity_gate.py": [
+   125
+  ],
+  "attach_mat.py": [
+   85
+  ],
+  "batch_shots_backfill.py": [
+   155
+  ],
+  "bind_contract.py": [
+   96
+  ],
+  "bind_flow.py": [
+   58,
+   129,
+   270
+  ],
+  "bind_gate.py": [
+   23,
+   153,
+   872,
+   879,
+   1024
+  ],
+  "bind_views.py": [
+   841
+  ],
+  "body_metrics.py": [
+   221
+  ],
+  "calib_pen.py": [
+   112
+  ],
+  "chain_parent_audit.py": [
+   129
+  ],
+  "composite_verdict.py": [
+   93
+  ],
+  "coverage_lian.py": [
+   406
+  ],
+  "deform_ledger.py": [
+   95,
+   96
+  ],
+  "e1_gate.py": [
+   189,
+   190,
+   199,
+   200
+  ],
+  "edge_diff.py": [
+   175,
+   194
+  ],
+  "export_assert.py": [
+   66,
+   73
+  ],
+  "eye_island_probe.py": [
+   200
+  ],
+  "eye_ruler.py": [
+   165
+  ],
+  "finger_count.py": [
+   132
+  ],
+  "flowcheck.py": [
+   228,
+   231,
+   388
+  ],
+  "geodesic_bind.py": [
+   408
+  ],
+  "glb_gate.py": [
+   12,
+   291,
+   317,
+   329,
+   332,
+   336,
+   383
+  ],
+  "glb_morph_peek.py": [
+   154,
+   159
+  ],
+  "glb_uv_peek.py": [
+   214
+  ],
+  "hand_accept.py": [
+   13,
+   124,
+   126,
+   146
+  ],
+  "hand_follow.py": [
+   39
+  ],
+  "hand_joint_ring.py": [
+   140
+  ],
+  "hand_pose.py": [
+   121
+  ],
+  "hand_web_cut.py": [
+   136
+  ],
+  "head_align_apply.py": [
+   9
+  ],
+  "head_align_search.py": [
+   15
+  ],
+  "head_align_viz.py": [
+   61
+  ],
+  "hooks_guard.py": [
+   116
+  ],
+  "hot_sidecar_backfill.py": [
+   132
+  ],
+  "ik_accept.py": [
+   97
+  ],
+  "intake_watch.py": [
+   98
+  ],
+  "joint_loops.py": [
+   13
+  ],
+  "joints_from_skeleton.py": [
+   137,
+   148
+  ],
+  "leak_preview.py": [
+   299,
+   300
+  ],
+  "mesh_guard.py": [
+   75,
+   78
+  ],
+  "mesh_health.py": [
+   79
+  ],
+  "multipart_audit.py": [
+   141
+  ],
+  "part_join.py": [
+   463,
+   470,
+   472,
+   474
+  ],
+  "part_peek.py": [
+   172,
+   205
+  ],
+  "part_suite.py": [
+   435
+  ],
+  "pose_canonical.py": [
+   296
+  ],
+  "postbind_suite.py": [
+   69
+  ],
+  "preflight.py": [
+   29
+  ],
+  "probe_batch7_equiv.py": [
+   53,
+   54,
+   78,
+   80,
+   81,
+   114,
+   115,
+   181
+  ],
+  "probe_batch8_equiv.py": [
+   69,
+   70,
+   71,
+   99,
+   100,
+   125
+  ],
+  "probe_deform.py": [
+   660
+  ],
+  "probe_seg_dist_equiv.py": [
+   130,
+   131,
+   132
+  ],
+  "probes/probe_b15_helpers.py": [
+   61,
+   77,
+   91,
+   98
+  ],
+  "probes/probe_b28_xside_effect.py": [
+   154
+  ],
+  "probes/probe_collide_equiv.py": [
+   92,
+   102
+  ],
+  "probes/probe_eval_copies_equiv.py": [
+   80
+  ],
+  "probes/probe_helpers_equiv.py": [
+   76,
+   77,
+   108,
+   109,
+   159,
+   160
+  ],
+  "probes/probe_pose_equiv.py": [
+   80,
+   103,
+   104
+  ],
+  "probes/probe_selfoverlap_equiv.py": [
+   129,
+   137
+  ],
+  "probes/probe_snap_equiv.py": [
+   84,
+   85
+  ],
+  "ref_overlay.py": [
+   230
+  ],
+  "rig_anatomy.py": [
+   15,
+   18
+  ],
+  "rig_build_tpose.py": [
+   197
+  ],
+  "rig_families.py": [
+   170
+  ],
+  "rig_stub.py": [
+   751
+  ],
+  "rigcheck_tools.py": [
+   141
+  ],
+  "rigcheck_util.py": [
+   307
+  ],
+  "rigfit.py": [
+   87,
+   89
+  ],
+  "run.py": [
+   345,
+   517,
+   544,
+   869,
+   926,
+   1435,
+   1798,
+   3924,
+   5366
+  ],
+  "runtime_accept.py": [
+   82
+  ],
+  "script_snapshot.py": [
+   206,
+   207
+  ],
+  "semantic_bind_audit.py": [
+   30
+  ],
+  "sheet.py": [
+   497
+  ],
+  "shot_shadow.py": [
+   118,
+   120
+  ],
+  "shot_ssim.py": [
+   145
+  ],
+  "skirt_eval.py": [
+   12,
+   72
+  ],
+  "skirt_strain_field.py": [
+   15,
+   20,
+   22
+  ],
+  "skirt_verdict.py": [
+   13,
+   14,
+   15,
+   16
+  ],
+  "smart_metarig.py": [
+   303
+  ],
+  "smart_render.py": [
+   73
+  ],
+  "split_contract.py": [
+   200
+  ],
+  "stride_probe.py": [
+   123
+  ],
+  "tear_pred.py": [
+   77,
+   78,
+   79
+  ],
+  "uv_verdict.py": [
+   10,
+   41,
+   140,
+   169
+  ],
+  "verdict_map.py": [
+   122,
+   124
+  ],
+  "verdictify.py": [
+   227
+  ],
+  "viewer_serve.py": [
+   2037
+  ],
+  "vmode_check.py": [
+   120
+  ],
+  "weight_cross.py": [
+   99
+  ],
+  "weight_group_audit.py": [
+   115
+  ]
+ },
+ "total": 178
+}

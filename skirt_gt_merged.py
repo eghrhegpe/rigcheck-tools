@@ -101,7 +101,7 @@ for path in sys.argv[sys.argv.index("--") + 1:]:
     print("Q %-6s 物体=%d 合并顶点=%d SK=%d LG=%d hem=%.3f hip=%.3f rshin=%.4f" %
           (tag, len(per), n, len(SKV), len(LGV), r.z_hem, r.z_hip, r.r_shin))
     print("Q   per-object %s" % (per,))
-    for nm, prm in (("默认", (2.2, 1.25, -0.01, 0.16)), ("标定", (1.8, 1.0, -0.02, 0.10))):
+    for nm, prm in skirt_gt.claim_profiles():
         out = claimB(*prm)
         eat = len(out & LGV) / max(1, len(out))
         cov = len(out & SKV) / max(1, len(SKV))

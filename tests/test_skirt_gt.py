@@ -39,6 +39,12 @@ class GtJudge(unittest.TestCase):
         self.assertTrue(ev["missing"])
         self.assertIn("coverage", ev["missing"])
 
+    def test_claim_profiles_are_config_not_literals(self):
+        ps = G.claim_profiles()
+        self.assertEqual([n for n, _ in ps], ["默认", "标定"])
+        self.assertEqual(ps[0][1], (2.2, 1.25, -0.01, 0.16))
+        self.assertEqual(ps[1][1], (1.8, 1.0, -0.02, 0.10))
+
     def test_hash_stable(self):
         self.assertEqual(G.judge(0, 1, 0, 1)["criteria_hash"], G.judge(1, 0, 1, 0)["criteria_hash"])
 

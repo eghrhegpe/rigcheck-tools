@@ -23,6 +23,18 @@ def crit(path=None) -> C.Criteria:
     return _CACHE[key]
 
 
+CLAIM_PATH = Path(os.environ.get("SKIRT_CLAIM_PROFILES")
+                   or Path(__file__).resolve().parent / "criteria" / "claim_skirts.json")
+
+
+def claim_profiles(path=None) -> list:
+    """→ [(名字, (kr, kl, lo_off, hk))]，顺序按 JSON 里的书写顺序。"""
+    import json
+    doc = json.loads(Path(path or CLAIM_PATH).read_text(encoding="utf-8"))
+    return [(nm, (float(v["kr"]), float(v["kl"]), float(v["lo_off"]), float(v["hk"])))
+            for nm, v in doc["profiles"].items()]
+
+
 def judge(eat_legs: float, coverage: float, leg_eat_skirt: float, iou: float,
           criterion=None, crit_path=None) -> dict:
     c = criterion or crit(crit_path)

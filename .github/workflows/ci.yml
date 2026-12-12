@@ -193,6 +193,20 @@ jobs:
           fi
           exit "$rc"
 
+      # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
+      # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
+      # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
+      - name: 判据账本（criteria_audit --check，只减不增）
+        run: |
+          set +e
+          python main/_rigcheck/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^  \+' /tmp/audit.log | head -20 | while IFS= read -r l; do echo "::error::判据内联新增${l}"; done
+            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 criteria_audit.py 的 SKIP 并说明理由"
+          fi
+          exit "$rc"
+
       - name: 回归（testrun 全域：312 个文件逐件跑，约 8-10 分钟）
         # 2026-12-06（docs/1044）：此前只跑 `test_regression.py`（290 条），而仓里另有
         # 82 个 `test_*.py`（383 条）**从未在 CI 里跑过**——它们只在有人手工 discover 时
