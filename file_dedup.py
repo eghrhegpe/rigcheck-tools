@@ -176,6 +176,47 @@ def _grade(domains: set[str]) -> tuple[str, str]:
     return ("D", "跨来源重复（人工判读）")
 
 
+_DECLARED_COPY_HINTS = ("副本", "同原目录", "逐字写明", "独立存放", "不改动原目录")
+
+
+def _volume_asset_key(rel: str) -> str | None:
+    """`rigcheck-assets/<资产>/…` / `rigcheck-dist/<资产>/…` → `卷/资产`；其余 → None。
+
+    石山卷（rigcheck-binding）不给键：那里的同名目录是过程现场，不是资产。
+    """
+    p = rel.split("/")
+    if len(p) >= 3 and p[0] in ("rigcheck-assets", "rigcheck-dist"):
+        return f"{p[0]}/{p[1]}"
+    return None
+
+
+def _declared_self_copy(root: Path, rels: list[str]) -> str | None:
+    """同资产内的「自包含副本」：同一资产键 + 某一份所在目录的 说明.md 自己声明了。
+
+    为什么必须认这一条：`贴图修复（沟槽padding）/` 故意复制一份 obj，让该目录
+    「obj+mtl+四图 同 stem」整套可直接当 S4 贴图源（说明.md 逐字写「同原目录，
+    UV/拓扑未变」）。按内容哈希看它就是重复，但删掉会打断这份自包含——
+    「同一件事」被读成「复制粘贴」，就会误删一份正在服役的证据。
+
+    判据刻意收紧：必须同资产键 + 同目录有 说明.md + 说明里明确写了副本关系。
+    Tripo 导出的 `.fbm/` 内/外双写没有说明.md，照旧报 C，不在此列。
+    """
+    keys = {_volume_asset_key(r) for r in rels}
+    if len(keys) != 1 or None in keys:
+        return None
+    for r in rels:
+        note = root / Path(r).parent / "说明.md"
+        if not note.is_file():
+            continue
+        try:
+            txt = note.read_text(encoding="utf-8", errors="ignore")[:4000]
+        except OSError:
+            continue
+        if any(h in txt for h in _DECLARED_COPY_HINTS):
+            return note.relative_to(root).as_posix()
+    return None
+
+
 def scan(root: Path, min_size_kb: int = 1) -> dict:
     """全仓扫描，返回结构化读数。按 size 预分组，只对同 size 算 sha256（省 IO）。"""
     root = Path(root).resolve()
@@ -228,6 +269,13 @@ def scan(root: Path, min_size_kb: int = 1) -> dict:
             continue
         domains = {_classify(r)[0] for r in rels}
         grade, advice = _grade(domains)
+        # 同资产「自包含副本」降级为 S（已在说明.md 里声明，不是误存）：
+        # 内容相同但删了会打断该目录自包含——最典型是贴图修复目录连网格一起复制，
+        # 好让「obj+mtl+四图 同 stem」整套可独立当 S4 贴图源。判据见 _declared_self_copy。
+        if grade == "C":
+            _note = _declared_self_copy(root, rels)
+            if _note:
+                grade, advice = "S", f"同资产自包含副本（{_note} 已声明），不删"
         # 去留建议：按 rank 排序，rank 最小的标「留」，其余按严重度定标签——
         # 只有 A 级（资产原件↔报告副本）才敢写「可清理」；B/C/D 一律「待人工定」，
         # 免得人照着建议把有意保留的动画库镜像 / 同内容资产给删了。
@@ -255,6 +303,10 @@ def scan(root: Path, min_size_kb: int = 1) -> dict:
             else:
                 for f in files[1:]:
                     f["verdict"] = "副本（可清理）"
+        if grade == "S":
+            # 已在说明.md 里声明过的自包含副本：不是「待人工定」，是不该动。
+            for f in files:
+                f["verdict"] = "已声明副本·勿删"
         groups.append({
             "sha256": digest,
             "size": sz,
@@ -284,8 +336,9 @@ def format_report(data: dict, top: int = 30) -> str:
                f"重复组 {len(data['groups'])} / 白占 {data['waste_bytes']/1024/1024:.1f} MB")
     if data["empty_skipped"]:
         out.append(f"· 跳过 {data['empty_skipped']} 个空文件（0 字节，hash 相同无意义）")
-    label = {"A": "高价值·可清理", "B": "需人工", "C": "需人工", "D": "低价值·派生"}
-    for grade in ("A", "B", "C", "D"):
+    label = {"A": "高价值·可清理", "B": "需人工", "C": "需人工", "D": "低价值·派生",
+             "S": "已声明副本·不删"}
+    for grade in ("A", "B", "C", "S", "D"):
         gs = [g for g in data["groups"] if g["grade"] == grade]
         if not gs:
             continue
