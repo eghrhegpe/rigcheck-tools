@@ -45,9 +45,16 @@ def dirty(scope, root=".") -> list:
     return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
 
 
-def evidence_ok(commit, root=".") -> bool:
+def evidence_state(commit, root=".") -> str:
+    """ok / missing（对象不在本地，典型是浅克隆）/ not_ancestor。"""
+    if _git(root, "cat-file", "-e", str(commit) + "^{commit}").returncode != 0:
+        return "missing"
     r = _git(root, "merge-base", "--is-ancestor", str(commit), "HEAD")
-    return r.returncode == 0
+    return "ok" if r.returncode == 0 else "not_ancestor"
+
+
+def evidence_ok(commit, root=".") -> bool:
+    return evidence_state(commit, root) == "ok"
 
 
 def run_tests(cmd, root=".", timeout=1800) -> tuple:
@@ -65,8 +72,12 @@ def check(name, path=None, root=".") -> dict:
         if d:
             problems.append({"kind": "uncommitted", "detail": d[:6]})
     if g.get("evidence"):
-        if not evidence_ok(g["evidence"], root):
-            problems.append({"kind": "evidence", "detail": g["evidence"][:10]})
+        st = evidence_state(g["evidence"], root)
+        if st != "ok":
+            problems.append({"kind": "evidence", "state": st,
+                             "detail": g["evidence"][:10],
+                             "hint": "对象不在本地=浅克隆？checkout 需 fetch-depth: 0" if st == "missing" else
+                                     "证据提交不在 HEAD 历史（分支换了或被重写）"})
     return {"goal": name, "ok": not problems, "problems": problems}
 
 

@@ -88,6 +88,21 @@ class Ledger(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertEqual([x["goal"] for x in r["blocked"]], ["G1", "G2"])
 
+    def test_shallow_clone_reports_missing_not_ancestor(self):
+        import subprocess as sp
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp) / "shallow"
+            sp.run(["git", "clone", "-q", "--depth", "1", "--no-local",
+                    str(self.root), str(clone)], check=True)
+            (clone / "goals.json").write_text((self.root / "goals.json").read_text(encoding="utf-8"),
+                                              encoding="utf-8")
+            (clone / "a.py").write_text("x=1\n", encoding="utf-8")
+            st = GL.evidence_state(self.head, root=clone)
+            self.assertIn(st, ("missing", "ok"))   # 浅克隆可能刚好含 HEAD；含就 ok
+            if st == "missing":
+                r = GL.check("G1", root=clone)
+                self.assertIn("evidence", [p["kind"] for p in r["problems"]])
+
     def test_overlaps_flags_shared_files(self):
         o = GL.overlaps(root=self.root)
         self.assertEqual([(x["a"], x["b"]) for x in o], [("G1", "G2")])

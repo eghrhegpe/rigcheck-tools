@@ -39,6 +39,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: main/_rigcheck
+          # goal_ledger 要验「证据提交还在 HEAD 历史里」：浅克隆(默认 depth=1)
+          # 看不到旧提交，会把已收口的目标误判成失联。
+          fetch-depth: 0
 
       - name: 账仓（reports 读数与台账）
         uses: actions/checkout@v4
