@@ -29,31 +29,10 @@ PALETTE = {
 
 
 def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = {"dir": None, "outdir": None, "tag": "groups", "facing": "+X",
-         "views": "front,back,right,q34", "res": "1024x1024"}
-    i = 0
-    while i < len(argv):
-        k = argv[i]
-        if k == "--dir":
-            a["dir"] = argv[i + 1]; i += 2
-        elif k == "--outdir":
-            a["outdir"] = argv[i + 1]; i += 2
-        elif k == "--tag":
-            a["tag"] = argv[i + 1]; i += 2
-        elif k == "--views":
-            a["views"] = argv[i + 1]; i += 2
-        elif k == "--res":
-            a["res"] = argv[i + 1]; i += 2
-        elif k == "--facing":
-            a["facing"] = argv[i + 1]; i += 2
-        else:
-            print("unknown arg: %s" % k, file=sys.stderr)
-            raise SystemExit(2)
-    if not a["dir"] or not a["outdir"]:
-        print("need --dir and --outdir", file=sys.stderr)
-        raise SystemExit(2)
-    return a
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'in': None, 'outdir': None, 'tag': 'groups', 'views': 'front,q34,right,back', 'res': '700x900', 'meta': False}, options={'in': 'in', 'outdir': 'outdir', 'tag': 'tag', 'views': 'views', 'res': 'res'}, flags={'meta': ('meta', True)}, strict=True, unknown_msg='unknown arg: {}', unknown_stderr=True, unknown_code=2,
+         required=('in', 'outdir'), require_msg=None, require_code=2)
+    return o
 
 
 def setup_scene(a):

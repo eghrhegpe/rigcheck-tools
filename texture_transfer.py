@@ -40,34 +40,17 @@ from mathutils.geometry import barycentric_transform
 
 
 def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = {"res": 2048, "ray": True}
-    i = 0
-    while i < len(argv):
-        k = argv[i]
-        if k == "--blend":
-            a["blend"] = argv[i + 1]; i += 2
-        elif k == "--obj":
-            a["obj"] = argv[i + 1]; i += 2
-        elif k == "--basecolor":
-            a["basecolor"] = argv[i + 1]; i += 2
-        elif k == "--out-tex":
-            a["out_tex"] = argv[i + 1]; i += 2
-        elif k == "--res":
-            a["res"] = int(argv[i + 1]); i += 2
-        elif k == "--no-ray":
-            a["ray"] = False; i += 1
-        elif k == "--save-blend":
-            a["save_blend"] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    for req in ("blend", "obj", "basecolor", "out_tex"):
-        if req not in a:
-            # 用法错误按仓规走退出码 2（SystemExit(字符串) 是 1，run.py 只拦 ≥2，
-            # 会把「没给参数」当成渲染中的崩溃 → deliver 假绿）。R43-F5 同源检查。
-            print(f"[texture_transfer] 缺参数 --{req.replace('_', '-')}", file=sys.stderr)
-            sys.exit(2)
-    return a
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    # 缺参数按仓规退 2（SystemExit(字符串) 是 1，run.py 只拦 ≥2，会把"没给参数"当崩溃 → 假绿）
+    return spec(
+        defaults={"res": 2048, "ray": True},
+        options={"blend": "blend", "obj": "obj", "basecolor": "basecolor",
+                 "out-tex": "out_tex", "res": "res", "save-blend": "save_blend"},
+        flags={"no-ray": ("ray", False)},
+        casts={"res": int},
+        required=("blend", "obj", "basecolor", "out_tex"),
+        require_msg="[texture_transfer] 缺参数 --{}", require_stderr=True, require_code=2,
+    )
 
 
 def pick_target():

@@ -22,14 +22,9 @@ import bpy
 
 
 def _args():
-    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out, mm = "", 3.0
-    for i, a in enumerate(raw):
-        if a == "--json":
-            out = raw[i + 1]
-        elif a == "--mm":
-            mm = float(raw[i + 1])
-    return out, mm
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'json': '', 'mm': 3.0}, options={'json': 'json', 'mm': 'mm'}, casts={'mm': float})
+    return o["json"], o["mm"]
 
 
 def main() -> int:

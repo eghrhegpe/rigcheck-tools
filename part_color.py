@@ -25,33 +25,9 @@ from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一�
 
 
 def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = {"in": None, "outdir": None, "tag": "parts", "views": "front,q34,right,back",
-         "res": "700x900", "weld": 0.0001, "max_parts": 64, "meta": False}
-    i = 0
-    while i < len(argv):
-        k = argv[i]
-        if k == "--in":
-            a["in"] = argv[i + 1]; i += 2
-        elif k == "--outdir":
-            a["outdir"] = argv[i + 1]; i += 2
-        elif k == "--tag":
-            a["tag"] = argv[i + 1]; i += 2
-        elif k == "--views":
-            a["views"] = argv[i + 1]; i += 2
-        elif k == "--res":
-            a["res"] = argv[i + 1]; i += 2
-        elif k == "--weld":
-            a["weld"] = float(argv[i + 1]); i += 2
-        elif k == "--max-parts":
-            a["max_parts"] = int(argv[i + 1]); i += 2
-        elif k == "--meta":
-            a["meta"] = True; i += 1
-        else:
-            raise SystemExit("unknown arg: %s" % k)
-    if not a["in"] or not a["outdir"]:
-        raise SystemExit("need --in and --outdir")
-    return a
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'in': None, 'outdir': None, 'tag': 'parts', 'views': 'front,q34,right,back', 'res': '700x900', 'weld': 0.0001, 'max_parts': 64, 'meta': False}, options={'in': 'in', 'outdir': 'outdir', 'tag': 'tag', 'views': 'views', 'res': 'res', 'weld': 'weld', 'max-parts': 'max_parts'}, flags={'meta': ('meta', True)}, casts={'weld': float, 'max_parts': int}, strict=True, required=('in', 'outdir'), require_msg='need --in and --outdir')
+    return o
 
 
 def import_obj(path):

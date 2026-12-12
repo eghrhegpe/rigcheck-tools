@@ -20,14 +20,9 @@ from mathutils import kdtree
 
 
 def _args():
-    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out, n = "", 7
-    for i, a in enumerate(raw):
-        if a == "--json":
-            out = raw[i + 1]
-        elif a == "--samples":
-            n = int(raw[i + 1])
-    return out, n
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'json': '', 'samples': 7}, options={'json': 'json', 'samples': 'samples'}, casts={'samples': int})
+    return o["json"], o["samples"]
 
 
 def main() -> int:

@@ -26,18 +26,9 @@ ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand"}
 
 
 def _args():
-    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out, json_out, side, ratio = "", "", "L", 0.6
-    for i, a in enumerate(raw):
-        if a == "--out":
-            out = raw[i + 1]
-        elif a == "--json":
-            json_out = raw[i + 1]
-        elif a == "--side":
-            side = raw[i + 1]
-        elif a == "--ratio":
-            ratio = float(raw[i + 1])
-    return out, json_out, side, ratio
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'out': '', 'json': '', 'side': 'L', 'ratio': 0.6}, options={'out': 'out', 'json': 'json', 'side': 'side', 'ratio': 'ratio'}, casts={'ratio': float})
+    return o["out"], o["json"], o["side"], o["ratio"]
 
 
 def main() -> int:

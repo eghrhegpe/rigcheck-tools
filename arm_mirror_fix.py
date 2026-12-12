@@ -27,16 +27,9 @@ ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand", "palm", "thumb",
 
 
 def _args():
-    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out, json_out, dry = "", "", False
-    for i, a in enumerate(raw):
-        if a == "--out":
-            out = raw[i + 1]
-        elif a == "--json":
-            json_out = raw[i + 1]
-        elif a == "--dry-run":
-            dry = True
-    return out, json_out, dry
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'out': '', 'json': '', 'dry': False}, options={'out': 'out', 'json': 'json'}, flags={'dry-run': ('dry', True)})
+    return o["out"], o["json"], o["dry"]
 
 
 def main() -> int:

@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""test_argv_scanners_spec.py — 7 份手写 `--` 扫描器换成 core.cli.spec 的等价性证明。
+
+同 test_parse_argv_spec 的路数：改前录 golden（tests/fixtures/argv_scanners_golden.json），
+改后同样本逐条比。覆盖三类行为：
+  1) 正常取值（含 int/float 转型、`--box 1,2,3` 这种逗号列表）；
+  2) 旧的严格版（`unknown arg: …` / `need --in and --outdir`）逐字保留；
+  3) 旧的宽松版（不认识的 token 静默跳过）。
+"""
+import ast
+import json
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOL = HERE.parent
+GOLD = json.loads((HERE / "fixtures" / "argv_scanners_golden.json").read_text(encoding="utf-8"))
+sys.path.insert(0, str(TOOL))
+
+
+def _fn_src(path, name):
+    s = (TOOL / path).read_text(encoding="utf-8")
+    t = ast.parse(s)
+    for f in ast.walk(t):
+        if isinstance(f, ast.FunctionDef) and f.name == name:
+            return "\n".join(s.splitlines()[f.lineno - 1:f.end_lineno])
+    return None
+
+
+def _call(path, name, argv):
+    ns = {"sys": sys, "argparse": __import__("argparse")}
+    exec(compile(_fn_src(path, name), f"<{path}>", "exec"), ns)
+    old = sys.argv[:]
+    sys.argv = [path, "blender", "-b", "--"] + argv
+    try:
+        return {"ret": ns[name]()}
+    except SystemExit as e:
+        return {"exit": str(e.code) if isinstance(e.code, str) else e.code}
+    except Exception as e:  # noqa: BLE001
+        return {"err": f"{type(e).__name__}: {e}"}
+    finally:
+        sys.argv = old
+
+
+def _norm(x):
+    """JSON 存不了 tuple；等价性只关心"第几个位置上是什么"，元组/列表同权。"""
+    if isinstance(x, (list, tuple)):
+        return [_norm(i) for i in x]
+    if isinstance(x, dict):
+        return {k: _norm(v) for k, v in x.items()}
+    return x
+
+
+class ArgvScannersEquivalent(unittest.TestCase):
+    def test_same_behaviour_as_golden(self):
+        bad = []
+        for key, samples in GOLD.items():
+            path, name = key.split("::")
+            if path in ("shot_compare.py", "hand_finger_bones.py"):
+                continue          # 位置参数与逐键 getter，不属这批
+            for s in samples:
+                got = _norm(_call(path, name, s["argv"]))
+                exp = _norm({k: v for k, v in s.items() if k != "argv"})
+                if got != exp:
+                    bad.append((path, s["argv"], exp, got))
+        self.assertEqual(bad, [])
+
+    def test_no_handrolled_scan_left(self):
+        left = []
+        for key in GOLD:
+            path, _ = key.split("::")
+            if path in ("shot_compare.py", "hand_finger_bones.py"):
+                continue
+            src = (TOOL / path).read_text(encoding="utf-8")
+            if 'sys.argv.index("--")' in src:
+                left.append(path)
+        self.assertEqual(left, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,33 +22,9 @@ import shotlib as S   # noqa: E402  出图清单（manifest：来源/weld/flat/�
 
 
 def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = {"in": None, "outdir": None, "tag": "mesh", "views": "front,right,back",
-         "res": "800x1000", "weld": None, "flat": False, "box": None}
-    i = 0
-    while i < len(argv):
-        k = argv[i]
-        if k == "--in":
-            a["in"] = argv[i + 1]; i += 2
-        elif k == "--outdir":
-            a["outdir"] = argv[i + 1]; i += 2
-        elif k == "--tag":
-            a["tag"] = argv[i + 1]; i += 2
-        elif k == "--views":
-            a["views"] = argv[i + 1]; i += 2
-        elif k == "--res":
-            a["res"] = argv[i + 1]; i += 2
-        elif k == "--weld":
-            a["weld"] = float(argv[i + 1]); i += 2
-        elif k == "--flat":
-            a["flat"] = True; i += 1
-        elif k == "--box":
-            a["box"] = [float(x) for x in argv[i + 1].split(",")]; i += 2
-        else:
-            raise SystemExit("unknown arg: %s" % k)
-    if not a["in"] or not a["outdir"]:
-        raise SystemExit("need --in and --outdir")
-    return a
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'in': None, 'outdir': None, 'tag': 'mesh', 'views': 'front,right,back', 'res': '800x1000', 'weld': None, 'flat': False, 'box': None}, options={'in': 'in', 'outdir': 'outdir', 'tag': 'tag', 'views': 'views', 'res': 'res', 'weld': 'weld', 'box': 'box'}, flags={'flat': ('flat', True)}, casts={'weld': float, 'box': lambda v: [float(x) for x in v.split(",")]}, strict=True, required=('in', 'outdir'), require_msg='need --in and --outdir')
+    return o
 
 
 def import_any(path):

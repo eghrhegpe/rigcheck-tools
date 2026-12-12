@@ -103,7 +103,20 @@ def parse_range(s, default):
     return [lo + i * step for i in range(n + 1)]
 
 
-def spec(argv=None, *, defaults, casts=None, flags=None, options=None):
+def _bail(msg, tok, to_stderr, code=None):
+    """旧手写版的三种报错口径，逐字保留：
+    `SystemExit("文案")` / `stderr + SystemExit(2)` / `stderr 打一句 + SystemExit(2)`。"""
+    import sys as _sys
+    if isinstance(msg, str):
+        msg = msg.format(tok) if tok is not None else msg
+    if to_stderr:
+        print(msg if isinstance(msg, str) else f"exit {msg}", file=_sys.stderr)
+    raise SystemExit(msg if code is None else code)
+
+
+def spec(argv=None, *, defaults, casts=None, flags=None, options=None,
+         strict=False, unknown_msg="unknown arg: {}", unknown_stderr=False, unknown_code=None,
+         required=(), require_msg=None, require_stderr=False, require_code=None):
     """声明式取参：把「一串 if argv[i] == '--x'」压成一张表。
 
     2026-12-12 普查：`parse_argv` 在本仓根级有 **18 份**，其中 16 份结构与同一份逐字近似
@@ -117,8 +130,13 @@ def spec(argv=None, *, defaults, casts=None, flags=None, options=None):
                取值项——与旧手写版的严格度一致：`--bbone_off` 在旧版是"不认识的 token"
                （旧版认的是 `--bbone-off`），必须被静默跳过，不能因为 key 存在就吃下去。
 
+    strict   : 不认识的 token 不再静默跳过，而是 `SystemExit(unknown_msg.format(tok))`。
+               `unknown_msg` 给 int 时按退出码处理（`SystemExit(2)`）；`unknown_stderr=True`
+               先把消息打到 stderr——旧手写版两种口径都有，这里**逐字保留**，不统一。
+    required : 解析完必须为真的 key；假值则同样走 `require_msg` / `require_stderr`。
+
     与旧手写版逐字一致的行为（有 golden 样本钉住）：
-      - 只读 `--` 之后那段；不认识的 token 静默跳过；同名 key 后者覆盖前者。
+      - 只读 `--` 之后那段；不认识的 token 默认静默跳过；同名 key 后者覆盖前者。
     唯一**刻意改进**：值落单在末尾时保留默认值，不再 IndexError。
     """
     a = payload(argv)
@@ -141,6 +159,8 @@ def spec(argv=None, *, defaults, casts=None, flags=None, options=None):
             continue
         key = options.get(name)
         if key is None:
+            if strict:
+                _bail(unknown_msg, tok, unknown_stderr, unknown_code)
             i += 1
             continue
         if i + 1 >= len(a):
@@ -152,6 +172,10 @@ def spec(argv=None, *, defaults, casts=None, flags=None, options=None):
             cast = str                  # bool 只由 flags 翻；"--x 0" 不许变成 False
         out[key] = cast(raw)
         i += 2
+    for k in required:
+        if not out.get(k):
+            _bail(require_msg if require_msg is not None else "缺少必需参数: --{}",
+                  k.replace("_", "-"), require_stderr, require_code)
     return out
 
 

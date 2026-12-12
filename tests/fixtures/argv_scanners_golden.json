@@ -1,0 +1,637 @@
+{
+ "texture_transfer.py::parse_args": [
+  {
+   "argv": [],
+   "exit": 2
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "exit": 2
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "exit": 2
+  },
+  {
+   "argv": [],
+   "exit": 2
+  }
+ ],
+ "mesh_render.py::parse_args": [
+  {
+   "argv": [],
+   "exit": "need --in and --outdir"
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "exit": "unknown arg: --zzz"
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "exit": "unknown arg: --zzz"
+  },
+  {
+   "argv": [],
+   "exit": "need --in and --outdir"
+  }
+ ],
+ "part_color.py::parse_args": [
+  {
+   "argv": [],
+   "exit": "need --in and --outdir"
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "exit": "unknown arg: --zzz"
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "exit": "unknown arg: --zzz"
+  },
+  {
+   "argv": [],
+   "exit": "need --in and --outdir"
+  }
+ ],
+ "group_color.py::parse_args": [
+  {
+   "argv": [],
+   "exit": 2
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "exit": 2
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "exit": 2
+  },
+  {
+   "argv": [],
+   "exit": 2
+  }
+ ],
+ "shot_compare.py::_args": [
+  {
+   "argv": [],
+   "exit": 2
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "exit": 2
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "err": "IndexError: list index out of range"
+  },
+  {
+   "argv": [],
+   "exit": 2
+  }
+ ],
+ "sleeve_isolate.py::_args": [
+  {
+   "argv": [],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k0"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k1",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k1"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k2",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k2"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k3",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k3"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "1",
+    "--k3",
+    "2"
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    ""
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "",
+    "--k1",
+    ""
+   ],
+   "ret": [
+    "",
+    "",
+    "L",
+    0.6
+   ]
+  }
+ ],
+ "arm_mirror_fix.py::_args": [
+  {
+   "argv": [],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k0"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k1",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k1"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k2",
+    "v1"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k2"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "1",
+    "--k2",
+    "2"
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    ""
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "",
+    "--k1",
+    ""
+   ],
+   "ret": [
+    "",
+    "",
+    false
+   ]
+  }
+ ],
+ "bone_align_audit.py::_args": [
+  {
+   "argv": [],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "v1"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k0"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k1",
+    "v1"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k1"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "1",
+    "--k1",
+    "2"
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    ""
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "",
+    "--k1",
+    ""
+   ],
+   "ret": [
+    "",
+    7
+   ]
+  }
+ ],
+ "bone_geom_audit.py::_args": [
+  {
+   "argv": [],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "v1"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k0"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k1",
+    "v1"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k1"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "1",
+    "--k1",
+    "2"
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    ""
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  },
+  {
+   "argv": [
+    "--k0",
+    "",
+    "--k1",
+    ""
+   ],
+   "ret": [
+    "",
+    3.0
+   ]
+  }
+ ],
+ "hand_finger_bones.py::_opt": [
+  {
+   "argv": [],
+   "err": "TypeError: _opt() missing 1 required positional argument: 'k'"
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "err": "TypeError: _opt() missing 1 required positional argument: 'k'"
+  },
+  {
+   "argv": [
+    "--zzz"
+   ],
+   "err": "TypeError: _opt() missing 1 required positional argument: 'k'"
+  },
+  {
+   "argv": [],
+   "err": "TypeError: _opt() missing 1 required positional argument: 'k'"
+  }
+ ]
+}
