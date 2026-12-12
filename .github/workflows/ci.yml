@@ -188,6 +188,7 @@ jobs:
       - name: 判据账本（criteria_audit --check，只减不增）
         run: |
           set +e
+          echo "::notice::审计根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) 跟踪py $(git -C main/_rigcheck ls-tree -r --name-only HEAD 2>/dev/null | grep -c '\.py$')"
           python main/_rigcheck/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
