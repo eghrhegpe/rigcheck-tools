@@ -24,8 +24,8 @@ from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  #
 from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-import pose_sweep as ps  # noqa: E402
-import pose_util  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
+from pose import pose_util    # noqa: E402
 
 
 def parse_argv():

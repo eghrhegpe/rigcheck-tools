@@ -20,7 +20,7 @@ import numpy as np
 import measure_metrics as mm
 import probe_policy as pp
 
-import pose_util
+from pose import pose_util
 from part import part_roles as pr
 from part import part_features as pf
 from weight import weight_rebind as wr

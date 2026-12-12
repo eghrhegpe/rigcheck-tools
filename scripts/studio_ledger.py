@@ -78,7 +78,7 @@ for p in sorted(glob.glob(ASSETS + "/**/*.obj", recursive=True)):
     fam, risk = family(p)
     rel = os.path.relpath(p, ROOT)
     # 姿态以形态判据为准（§二十.152）；xy 只作旁证，不再单独定判
-    from pose_shape import measure as shape_measure
+    from pose.pose_shape import measure as shape_measure
     sh = shape_measure(p) or {}
     rows.append(dict(path=rel, kind="obj", family=fam, sleeve_risk=risk,
                      pose_old_xy=pose_class(g["xy"]),

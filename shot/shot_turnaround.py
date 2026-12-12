@@ -377,7 +377,7 @@ def main():
 
     # pose / 相机 sidecar：环境指纹由 run.py 推导，渲染参数与姿势不再靠手传
     try:
-        import pose_hash as ph
+        from pose import pose_hash as ph
         pose_info = ph.pose_hash()
     except Exception as e:
         pose_info = {"pose_hash": None, "error": str(e)}

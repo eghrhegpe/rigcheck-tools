@@ -106,10 +106,9 @@ def main(names):
         if bad:
             print("PREFLIGHT_HINT %s 数据不可信：先焊点只保留闭合单壳，再跑 pen_ruler" % nm)
             rc_ok = False
-    if not rc_ok:
-        sys.exit(1)
+    return 0 if rc_ok else 1      # 库模块不 sys.exit：有调用方拿它当 checker 用
 
 
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:]
-    main(a or ["tripo_part_4", "tripo_part_7", "tripo_part_1", "tripo_part_2"])
+    raise SystemExit(main(a or ["tripo_part_4", "tripo_part_7", "tripo_part_1", "tripo_part_2"]))

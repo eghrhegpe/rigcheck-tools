@@ -568,7 +568,7 @@ def _g6_closeup(arm, row, out_png, scale=0.14):
     at = row.get("at")
     if not (part and bone and at):
         return ""
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
     sc = bpy.context.scene
     _eng = sc.render.engine
     try:
@@ -1033,7 +1033,7 @@ def main(argv=None) -> int:
     # --torso-check 0 时下面这块不跑，json 仍要读这四个名（2026-12-09 实测的 UnboundLocal）
     sect_png, sect_mat, mat_cells, mat_rows = "", "", "", []
     if do_deform:
-        import pose_sweep as ps
+        from pose import pose_sweep as ps
         import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
         pbones = expand_probes(o.get("deform-bones", "arm"))
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))

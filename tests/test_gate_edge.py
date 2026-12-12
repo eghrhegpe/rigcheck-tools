@@ -24,7 +24,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bind_gate as bg  # noqa: E402
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 
 
 def _row(part, klass, p999, spike=0.0, bone="DEF-upper_arm.L", deg=60, ratio=None, **kw):

@@ -17,7 +17,7 @@ import bpy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import pose_util  # noqa: E402
+from pose import pose_util    # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 MASK_D = 0.06   # 关节屏蔽半径：离任意 DEF 骨头 6cm 内视为「正常关节带」

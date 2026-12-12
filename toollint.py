@@ -888,6 +888,16 @@ def _imports_bpy(path: Path) -> bool:
     return fastast.uses_bpy(s, str(path))
 
 
+def _imports_bpy_top(path: Path) -> bool:
+    """顶层口径（`fastast.uses_bpy_top`）：runner 说「不开 Blender」= 被进程内 import 时不碰
+    bpy；函数内延迟 import 是双模安全写法，不算分叉（2026-12-12 分层修）。"""
+    try:
+        s = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return fastast.uses_bpy_top(s, str(path))
+
+
 def _self_spawns_blender(path: Path) -> bool:
     """双模脚本：py 宿主，但自己把**同一个文件**交给 `blender -b … -P <本文件>` 跑内部模式（2026-12-11）。
 
@@ -945,6 +955,9 @@ def check_index_coverage(root: Path, here: Path):
         return res
     text = "\n".join(c.read_text(encoding="utf-8", errors="ignore") for c in cands)
     named = set(re.findall(r"`([A-Za-z0-9_./-]+\.py)`", text))
+    # 族目录分层（2026-12-12）：016 里写 `anim/anim_check.py`，而脚本清单是去前缀的
+    # stem（`tracked_stems` 的族目录件与平铺同名同干）——按 basename 对齐，否则整族被判「未覆盖」。
+    named |= {n.rsplit("/", 1)[-1] for n in named}
     scripts = [s for s in _scripts(here) if not s.startswith(("tmp_", ".tmp"))]
     res["n_scripts"] = len(scripts)
     res["missing"] = [s + ".py" for s in scripts if s + ".py" not in named]
@@ -984,7 +997,9 @@ def check_blender_dep(here: Path):
             continue
         declared.add(m["file"])
         want_blender = rigcheck_tools.is_blender(m)
-        host_bpy = _imports_bpy(f)
+        # 两个方向的口径不同：声明「不开 Blender」用顶层口径（函数内延迟 import 安全）；
+        # 声明 blender_* 用宽松口径（只在某个分支/函数里碰 bpy 也是要开 Blender 的）。
+        host_bpy = _imports_bpy(f) if want_blender else _imports_bpy_top(f)
         if host_bpy != want_blender:
             # 双模例外（2026-12-11）：py/module 宿主但自己 spawn blender 跑同一文件 ——
             # 声明「不开 Blender」说的是外层进程，内层那台由脚本自己起，不算分叉。

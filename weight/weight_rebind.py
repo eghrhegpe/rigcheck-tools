@@ -489,7 +489,7 @@ def stitch_plans(plans, allow=None, max_inf=4, quant=1e-5) -> int:
 def _lbs_points(arm, ob, plan, pose_bone, deg):
     """不写权重，直接按 LBS 预算摆姿后的顶点位置（窄/宽白名单的 A/B 试算用）。"""
     import numpy as np
-    from pose_util import mute, set_world, unmute_all
+    from pose.pose_util import mute, set_world, unmute_all
     pb = arm.pose.bones[pose_bone]
     unmute_all(); mute(pb); set_world(pb, "x", deg)
     bpy.context.view_layer.update()

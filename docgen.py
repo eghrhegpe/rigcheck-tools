@@ -702,16 +702,29 @@ def _render_tool_index(root: Path, truth: dict) -> str:
 
     here = root / "_rigcheck"
     usage = _usage_counts(root)
-    names = _git_scripts(here) or [p.name for p in here.glob("*.py")]
-    texts = registry.tracked_texts(here, names) or {}
+    # 脚本清单与 `toollint/index-coverage` 共用一个口径（registry.script_stems 去前缀的
+    # stem）；生成器再按 stem 反解真实路径（根级优先，其次族目录）。2026-12-12 分层：
+    # 旧写法拿 HEAD 的文件名直接 `here / name`，族目录件在根下找不到就被跳过 → 整族漏表。
+    stems = registry.script_stems(here) or [p.stem for p in here.glob("*.py")]
+    fams = list(registry.family_dirs(here))
+    pairs = []
+    for st in sorted(stems):
+        cand = here / f"{st}.py"
+        if not cand.exists():
+            for d in fams:
+                q = d / f"{st}.py"
+                if q.exists():
+                    cand = q
+                    break
+        pairs.append((cand, cand.relative_to(here).as_posix()))
+    texts = registry.tracked_texts(here, [rel for _, rel in pairs]) or {}
     rows = ["| 工具 | 形态 | 能力域 | 在用 | 用途（模块 docstring 首句） |",
             "|---|---|---|---|---|"]
     n = 0
-    for name in sorted(names):
+    for p, name in pairs:
         if name == "__init__.py" or name.startswith((".tmp", "tmp_")):
             continue
-        p = here / name
-        stem = name[:-3]
+        stem = Path(name).stem
         src = texts.get(name)
         if src is None:                      # 无 git / 该件不在 HEAD（新件尚未提交）
             try:

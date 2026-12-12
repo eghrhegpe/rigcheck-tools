@@ -82,8 +82,8 @@ def tool_path(tool: str) -> Path:
             f = d / f"{tool}.py"
             if f.exists():
                 return f
-    except Exception:                                    # noqa: BLE001
-        pass
+    except ImportError:                                  # 单文件拷出去跑时没有 registry
+        return p
     return p
 
 

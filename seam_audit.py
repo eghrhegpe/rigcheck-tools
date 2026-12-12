@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]

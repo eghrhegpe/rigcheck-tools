@@ -88,3 +88,24 @@ def uses_bpy(src: str, path: str = "<src>") -> bool:
             if (n.module or "") == "runpy":
                 has_runpy = True
     return has_runpy
+
+
+def uses_bpy_top(src: str, path: str = "<src>") -> bool:
+    r"""文件**模块顶层**是否 import bpy（含 `import sys, os, bpy` 逗号形态）。
+
+    与 `uses_bpy` 的差别只有一个：函数内的延迟 `import bpy` 不算。这个口径给
+    `toollint/blender-dep` 用——runner 声明 `py`/`module`/`lib` 说的是「被进程内 import 时
+    会不会当场要 bpy」，函数内延迟导入是安全的双模写法（2026-12-12 pen_ruler 实测：
+    顶层干净、只在量穿透的函数里 import，被判成「说 py 却 import bpy」属假阳性）。
+    """
+    import re
+    try:
+        tree = parse(src, path)
+    except SyntaxError:
+        return bool(re.search(r"(?m)^\s*import\s+[\w,\s]*\bbpy\b", src))
+    for n in getattr(tree, "body", []):
+        if isinstance(n, ast.Import) and any(a.name.split(".")[0] == "bpy" for a in n.names):
+            return True
+        if isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "bpy":
+            return True
+    return False

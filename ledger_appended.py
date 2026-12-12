@@ -121,7 +121,7 @@ def apply(T):
     T["weight_ops"] = {"file": "weight/weight_ops.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "权重链共享算子：读/写顶点组、邻接与分岛、件内/岛内平滑、薄带混权、按前缀选件（空前缀即 EMPTY-MATCH）"}
 
-    T["pose_transfer"] = {"file": "pose_transfer.py", "runner": "blender_script",
+    T["pose_transfer"] = {"file": "pose/pose_transfer.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "姿态传递：dump 参照解算后的骨姿态增量 -> apply 到 DEF 骨，解决「转某根骨量不到形变」（IK/约束/平行链驱动）"}
 
@@ -234,7 +234,7 @@ def apply(T):
     T["peak_band"] = {"file": "peak_band.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "40mm 抬脚的峰值边打「分带 + 左右」标签，定位拉伸落点（先验，零成本）"}
 
-    T["pose_pair_delta"] = {"file": "pose_pair_delta.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["pose_pair_delta"] = {"file": "pose/pose_pair_delta.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "两个 blend 同姿态逐顶点位移差；--deg 0 是正对照，不为 0 说明拓扑不同读数无效"}
 
     T["ik_edge_field"] = {"file": "ik_edge_field.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -671,7 +671,7 @@ def apply(T):
     T["plot_sweep"] = {"file": "plot_sweep.py", "runner": "py", "digest": None, "entry": None,
                            "purpose": "读 sweep_full.json 画 p99.9 拉伸/尖峰扫描图（matplotlib Agg，系统 python）"}
 
-    T["pose_evidence"] = {"file": "pose_evidence.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["pose_evidence"] = {"file": "pose/pose_evidence.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "同机位摆一根骨：出图+逐件分布读数（历史推演取证用）"}
 
     T["preflight"] = {"file": "preflight.py", "runner": "py", "digest": None, "entry": None,
@@ -786,7 +786,7 @@ def apply(T):
         "digest": None, "entry": None,
         "purpose": "关节落点口径模块：肘 0.560 / 膝 0.499（按肢体内部比例，不按 z 高度），容差 ±0.10"}
 
-    T["pose_render"] = {"file": "pose_render.py", "runner": "blender_script",
+    T["pose_render"] = {"file": "pose/pose_render.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "指定姿态/帧出多视图（u2-bind-core 第 2 步取证）；出图口径归 shotlib"}
 
@@ -852,7 +852,7 @@ def apply(T):
         "purpose": "把 pmx_baseline_band/ 的 manifest 聚成「商用基线带」表"}
     T["pmx_joint_band_summary"] = {"file": "pmx/pmx_joint_band_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "关节交接带：PMX 带 vs 自家件 同位对照（docs/1085 §九）"}
-    T["pose_edge_by_obj"] = {"file": "pose_edge_by_obj.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["pose_edge_by_obj"] = {"file": "pose/pose_edge_by_obj.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "摆一根骨，按物体报“边长绝对增量”最坏值"}
     T["redo_idlewalk"] = {"file": "redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同构链 idle/walk 打键公共版（docs/120 第 4 步）"}
@@ -942,13 +942,13 @@ def apply(T):
     T["pen_ruler"] = {"file": "pen_ruler.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "裙穿透唯一尺子（裙侧）：腿件沿大腿骨轴切骨盆桩+补洞 → 三方向射线奇偶判体内、"
                    "最近面取深度；render_matrix 与 pen_over_anim 共用，改一处两边同步。"}
-    T["pen_over_anim"] = {"file": "pen_over_anim.py", "runner": "py", "digest": None, "entry": None,
+    T["pen_over_anim"] = {"file": "pen_over_anim.py", "runner": "blender_file", "digest": None, "entry": None,
         "purpose": "在文件自己的烘焙动画上扫裙穿透峰值（帧号 + 点数 + 最大深度）；skirt_verdict 会清动画，"
                    "所以穿透必须在这里量，否则得到「腿转了裙没转」的假数。"}
     T["paths_hash"] = {"file": "paths_hash.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "仓库路径语义与文件哈希（repo_rel/resolve/reports_root/账本落点/sha256）："
                    "REPO_ROOT 唯一来源，从 rigcheck_util 下沉。"}
-    T["pose_prims"] = {"file": "pose_prims.py", "runner": "lib", "digest": None, "entry": None,
+    T["pose_prims"] = {"file": "pose/pose_prims.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "姿态操作原语（清姿/刷视图/取世界坐标/二轴摆骨/T 底姿）：pose_sweep 与 riglib 共读，"
                    "避免 riglib 反向 import 扫描器。"}
     T["stage_docs"] = {"file": "stage_docs.py", "runner": "lib", "digest": None, "entry": None,

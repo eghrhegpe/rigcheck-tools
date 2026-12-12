@@ -12,7 +12,7 @@
 import numpy as np
 from mathutils import Vector, kdtree, bvhtree
 
-import pose_sweep as ps
+from pose import pose_sweep as ps
 
 SKIN_PREFIX_HAIR = ps.HAIR
 

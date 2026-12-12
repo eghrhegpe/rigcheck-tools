@@ -128,7 +128,7 @@ def main(argv=None):
     o = parse_kv_argv(argv)
     import hand_views as hv
     import finger_count as fc
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
 
     mode = str(o.get("mode", "heat"))          # heat | seg | dom
     stray_tol = float(o.get("stray-tol", 0.012))

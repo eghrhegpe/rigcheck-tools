@@ -198,6 +198,8 @@ FAILING = {"LITERAL_SPREAD", "DUP_DEF", "MISSING_CONST", "UNDEFINED_SPREAD"}
 
 
 def main() -> int:
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()

@@ -26,7 +26,7 @@ if str(HERE) not in sys.path:
 from riglib import pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 
 CHAIN = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
          "DEF-spine.005", "DEF-spine.006"]

@@ -26,8 +26,8 @@ if str(HERE) not in sys.path:
 from riglib import pose_by_world, poses_of, pick_arm_by_meshes  # noqa: E402  （唯一实现在 riglib.py）
 
 import measure_metrics as mm  # noqa: E402
-import pose_sweep as ps  # noqa: E402
-import pose_util  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
+from pose import pose_util    # noqa: E402
 import os, sys
 from core.xform import world_rot as _world_rot
 

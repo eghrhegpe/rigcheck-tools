@@ -41,7 +41,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import palette_util as pu  # noqa: E402
-import pose_util  # noqa: E402
+from pose import pose_util    # noqa: E402
 import render_common  # noqa: E402  出图守门单源（docs/1164）
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
 from shot import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）

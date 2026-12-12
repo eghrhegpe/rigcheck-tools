@@ -10,7 +10,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 
 
 def _arg(n, d):

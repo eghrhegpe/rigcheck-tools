@@ -10,7 +10,7 @@
 import bpy, sys, os, math
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pose_util
+from pose import pose_util
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d

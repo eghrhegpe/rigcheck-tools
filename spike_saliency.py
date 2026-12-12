@@ -52,7 +52,7 @@ def _clear(arm):
 
 def _base(arm):
     """G6/pose_sweep 的起始姿势（交叉手 BASE）：不先摆它，DEF 骨读数不是同一口径。"""
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
     from core import pose as core_pose
     ps._clear(arm)
     core_pose.apply_base(arm, ps.BASE)   # 唯一实现（批22）
@@ -61,7 +61,7 @@ def _base(arm):
 
 def _pose(arm, bone, ax, az):
     """摆姿口径与 G6 同源：走 pose_sweep._pose2_xyz，避免两套欧拉顺序。"""
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
     ok = ps._pose2_xyz(arm, bone, ax, 0.0, az)
     ps._flush()
     return bool(ok)

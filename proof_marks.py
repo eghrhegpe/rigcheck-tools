@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np, bpy
 from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pose_util
+from pose import pose_util
 from rigcheck_util import parse_kv_argv
 
 o = parse_kv_argv()

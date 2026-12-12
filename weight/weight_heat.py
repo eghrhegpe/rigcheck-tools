@@ -19,7 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import numpy as np
 
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 from core import pose as core_pose  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402

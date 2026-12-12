@@ -151,7 +151,7 @@ check("bindgate2 不算 bindgate/", not u.is_reports_under("reports/bindgate2/a.
 
 
 # G6t 双判：p99.9 + 尖刺占比（0.5%）——小春 9.03% vs 好件 ≤0.01%
-import pose_sweep as _ps
+from pose import pose_sweep as _ps
 
 
 def _rw(p999, rate, cls="cloth", part="cloth_top"):

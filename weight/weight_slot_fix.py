@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import pose_util  # noqa: E402
+from pose import pose_util    # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 

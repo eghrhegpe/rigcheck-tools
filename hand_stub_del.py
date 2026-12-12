@@ -38,7 +38,7 @@ def main(argv=None):
     mmode = str(o.get("merge-mode", "dist"))
     import bmesh
     from mathutils import Vector
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
     import hand_views as hv
     import finger_count as fc
 

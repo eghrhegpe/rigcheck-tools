@@ -18,7 +18,7 @@ sys.path.insert(0, ".")
 import core.cli as CL
 import core.partclass as PC
 import core.sweep as CS
-import pose_sweep as PS
+from pose import pose_sweep as PS
 from probe.oldext import old_fn
 
 BASE = "c9b2947"          # 批22 提交：分类/判词尚未动

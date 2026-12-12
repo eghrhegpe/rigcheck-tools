@@ -179,7 +179,7 @@ def main() -> int:
     # 与 legacy 共用 canonical sidecar：没有它，spec 路由在 run.py 里会被判 SIDECAR_MISS，
     # baseline/view_signature 也无从谈起。pose_hash 无骨架时允许为空，不冒充 REST。
     try:
-        import pose_hash as _ph
+        from pose import pose_hash as _ph
         pose_info = _ph.pose_hash()
     except BaseException as e:
         pose_info = {"pose_hash": None, "error": str(e)}

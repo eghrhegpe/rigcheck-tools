@@ -27,7 +27,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import pose_util
+from pose import pose_util
 import edge_metrics as em
 from shot import shot_framing as SF
 

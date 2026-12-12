@@ -403,6 +403,24 @@ TOOLS = {
         "what": "给「与身体不相连的孤岛」补自己的骨链（默认 4 段，沿主轴），补硬分段给不出的沿岛权重梯度（P1 未试路线）",
         "purpose": "孤岛要有自己的骨才能整片跟着动而不与躯干分裂（reports/200 结论）",
     },
+    "add_sphere": {
+        "file": "add_sphere.py", "runner": "blender_file", "digest": None, "entry": None,
+        "doc": "218",
+        "what": "给指定骨补一颗球碰撞体（默认髋褶：L/R_Thigh 骨头上方 OFF 米处，半径 R）；VRM collider 引用按 uuid 回填两趟",
+        "purpose": "胶囊只沿骨轴向覆盖，髋褶落在骨轴起点之外，只能单独补一颗球",
+    },
+    "waist_follow": {
+        "file": "waist_follow.py", "runner": "blender_file", "digest": None, "entry": None,
+        "doc": "218",
+        "what": "把裙腰口下沿一圈顶点按权重 W 分给更近侧大腿骨（默认 z 0.49–0.54、W=0.6）",
+        "purpose": "残余穿透全落在紧贴腰口那一圈，而碰撞体只推骨、推不动绑在骨盆上的布",
+    },
+    "skirt_chain5": {
+        "file": "skirt_chain5.py", "runner": "blender_file", "digest": None, "entry": None,
+        "doc": "218",
+        "what": "把裙链 3 节改 N 节：重建骨骼 + 按弧长重叠分配权重 + 保留 spring 对象（collider uuid 不重建）",
+        "purpose": "重建 spring 会丢 uuid 引用，只清 joints 再按新骨重填即可保留 center 与原引用",
+    },
     "fix_weights": {
         "file": "fix_weights.py", "runner": "blender_file", "digest": ("PAIRS ", "CONFLICT_EDGES"),
         "doc": "001", "what": "定点修硬分段绑定的交界权重（过渡带，--pairs/--alpha）",
@@ -497,7 +515,7 @@ TOOLS = {
     },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
-        "digest": ("裙", "弹簧", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
+        "digest": ("裙", "弹簧", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
     "skirt_strain_field": {

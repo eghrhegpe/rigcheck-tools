@@ -18,9 +18,9 @@ import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import measure_metrics as mm
-import pose_sweep as ps
+from pose import pose_sweep as ps
 import render_common
-import pose_util
+from pose import pose_util
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]

@@ -1,7 +1,7 @@
 """姿态判词：纯函数层。实测 14 个交付件 0 个落 T/A，所以阈值只拦"明显不是"。"""
 import unittest
 
-from pose_audit import classify
+from pose.pose_audit import classify
 
 
 class Classify(unittest.TestCase):

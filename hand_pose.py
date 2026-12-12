@@ -58,7 +58,7 @@ def main(argv=None):
     o = parse_kv_argv(argv)
     from weight import weight_cross as wc
     import mesh_guard as mg
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
 
     side = str(o.get("side", "R"))
     part = str(o.get("part", ""))

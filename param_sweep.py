@@ -28,7 +28,7 @@ import numpy as np
 from mathutils import kdtree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pose_util
+from pose import pose_util
 
 o = {}
 a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

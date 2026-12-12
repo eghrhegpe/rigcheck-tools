@@ -37,8 +37,8 @@ import numpy as np
 from mathutils import Vector
 
 import riglib                          # noqa: E402
-import pose_util                       # noqa: E402
-import weight_rebind as wr             # noqa: E402
+from pose import pose_util                         # noqa: E402
+from weight import weight_rebind as wr               # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 
 o = parse_kv_argv() if "--" in sys.argv else {}

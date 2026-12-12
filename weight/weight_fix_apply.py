@@ -23,7 +23,7 @@ if str(HERE) not in sys.path:
 from riglib import pick_arm_by_meshes  # noqa: E402
 import riglib  # noqa: E402  （normalize_weights / write_weights_full 走模块名调用）
 
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 
 
 def parse_argv():

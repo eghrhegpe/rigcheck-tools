@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import measure_metrics as mm  # noqa: E402
-import pose_sweep as ps  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
 
 MIN_EDGES_MM = (0.0, 0.5, 1.0, 2.0, 3.0, 4.0)
 

@@ -7,7 +7,7 @@ import sys, os, math
 import bpy, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else "/home/user/dev/AI-3d-model-library/_rigcheck")
 from riglib import pick_armature, clear_pose
-import pose_util
+from pose import pose_util
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=""):

@@ -29,8 +29,8 @@ from riglib import pose_by_world, poses_of, pick_arm_by_meshes  # noqa: E402  ï¼
 from core.xform import world_rot  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
-import pose_sweep as ps  # noqa: E402
-import pose_util  # noqa: E402
+from pose import pose_sweep as ps    # noqa: E402
+from pose import pose_util    # noqa: E402
 
 MIN_MM = 2.0
 
