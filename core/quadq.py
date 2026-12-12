@@ -126,6 +126,24 @@ def bowtie_stats(qf, bt, face_idx=None, V=None, Q=None):
     pct = round(float(np.sum(area[bt])) / tot * 100, 3) if tot > 0 else None
     out = {"bowtie": int(bt.sum()), "bowtie_area_pct": pct,
            "bowtie_big": int((area[bt] * 1e6 > WARP_BIG_MM2).sum())}
+    # 「针」与「洞」：面积 = 长 × 宽，一根 155mm 长、8mm 宽的针面积 1300mm²，
+    # 视觉上只是一条细缝；同面积的 36×36 才是洞。用最短边/最长边区分。
+    if Q is not None and V is not None:
+        P = np.asarray(V, dtype=float)[Q]
+        E = np.linalg.norm(np.roll(P, -1, axis=1) - P, axis=2)
+        emin = E.min(axis=1)
+        emax = np.maximum(E.max(axis=1), 1e-18)
+        ratio = emin / emax
+        out["bowtie_needle"] = int((bt & (ratio < WARP_NEEDLE_RATIO)).sum())
+        if bt.any():
+            _i = np.flatnonzero(bt)
+            out["bowtie_widest"] = round(float(
+                (2.0 * area[_i] / np.maximum(E[_i].max(axis=1), 1e-18)).max() * 1000), 2)
+        else:
+            out["bowtie_widest"] = None
+    else:
+        out["bowtie_needle"] = None
+        out["bowtie_widest"] = None
     # 热点面：面号 + 面积 + 质心（mm）。面号能贴回 blender 的 polygon index，
     # 质心能直接当拣选球心——没有坐标，面号在 2 万面里没法肉眼找。
     if V is not None and Q is not None and bt.any():
@@ -222,6 +240,7 @@ def edges_from_faces(faces):
 WARP_WOBBLE_DEG = 30.0   # 一般翘曲：四边形已经不平面了
 WARP_FOLD_DEG = 90.0     # 折叠：两个三角剖分法线反向，渲染时选哪条对角线都是错的
 WARP_BIG_MM2 = 10.0      # 「看得见的大面」：绝对面积 > 10 mm²（模型单位按米，与 h_mm 同一假设）
+WARP_NEEDLE_RATIO = 0.08 # 最短边/最长边 < 8% 判为「针」：不是洞，是细缝（实测针为 0.005）
 
 
 def warp_locate(V, Q, warp, face_idx, area=None):
@@ -282,7 +301,8 @@ def summarize(V, faces):
     st = vertex_stats(n, faces, E)
     sing = singular_clusters(n, E, st["valence"], st["boundary"])
     bst = (bowtie_stats(qf, bowtie_mask(V, Q), qi, V, Q) if qi.size
-           else {"bowtie": 0, "bowtie_area_pct": None, "bowtie_big": None, "bowtie_hot": []})
+           else {"bowtie": 0, "bowtie_area_pct": None, "bowtie_big": None,
+                 "bowtie_needle": None, "bowtie_widest": None, "bowtie_hot": []})
     arr95 = area_ratio_p95(V, faces, E)
     wl = warp_locate(V, Q, qf["warp"], qi, qf["area"]) if qi.size else None
     out = {
