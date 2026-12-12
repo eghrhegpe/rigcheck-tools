@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-SCRIPT = HERE / "glb_tex_dump.py"
+SCRIPT = HERE / "glb" / "glb_tex_dump.py"
 
 
 def _make_glb(tex: bool) -> bytes:
