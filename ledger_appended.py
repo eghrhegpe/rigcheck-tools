@@ -61,9 +61,27 @@ DELIVER_CHAIN = [
 ]
 
 
+def _script_rel(stem: str) -> str:
+    """`_BUCKET_CLI_12_05` 这类「只有名字」的旧桶，file 字段按盘上真实位置补。
+
+    2026-12-12 分层后脚本可能在族目录里（head_split_scan → head/head_split_scan.py），
+    默认写 `f"{stem}.py"` 会让 `toollint/tools-registry` 判「台账里的脚本不在盘上」。
+    不用 registry.script_file：本模块被 rigcheck_tools import，registry 又反向依赖，易成环。
+    """
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.path.exists(os.path.join(here, stem + ".py")):
+        return f"{stem}.py"
+    for d in sorted(os.listdir(here)):
+        sub = os.path.join(here, d)
+        if os.path.isdir(sub) and os.path.exists(os.path.join(sub, stem + ".py")):
+            return f"{d}/{stem}.py"
+    return f"{stem}.py"
+
+
 def apply(T):
     for _stem, _purpose in _BUCKET_CLI_12_05.items():
-        T.setdefault(_stem, {"file": f"{_stem}.py", "runner": "py",
+        T.setdefault(_stem, {"file": _script_rel(_stem), "runner": "py",
                                 "digest": None, "entry": None, "purpose": _purpose})
 
     T["json_atomic_baseline"] = {"file": "json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
