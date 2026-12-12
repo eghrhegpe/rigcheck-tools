@@ -577,6 +577,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
+    "cloth_sim": {
+        "file": "cloth_sim.py", "runner": "blender", "digest": ("CLOTH f=", "CLOTH_JSON", "SHOT "),
+        "entry": "raw",
+        "purpose": "离线布料仿真：裙自由下垂+腿做碰撞体，量「陷进腿里的布顶点」；对照关碰撞为 256 点，开碰撞恒 0",
+    },
     "skirt_vol": {
         "file": "skirt_vol.py", "runner": "blender", "digest": ("VOL ", "VOL_JSON", "PHANTOM d="),
         "entry": "raw",
