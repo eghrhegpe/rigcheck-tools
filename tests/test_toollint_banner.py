@@ -16,8 +16,12 @@ import toollint  # noqa: E402
 
 
 def _dir_with(text):
+    """夹具按台账里的真实相对路径造：TOOLS['bind_gate'].file 已是 bind/bind_gate.py，
+    写扁平文件会让 check_visible_banner 的 is_file() 为假、整条静默跳过。"""
     d = pathlib.Path(tempfile.mkdtemp())
-    (d / "bind_gate.py").write_text(text, encoding="utf-8")
+    f = d / "bind" / "bind_gate.py"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text, encoding="utf-8")
     return d
 
 
@@ -56,11 +60,23 @@ def case_stock_matches_tree():
     return dict(got) == want
 
 
+def case_ledger_files_exist():
+    """台账 file 必须真的存在——check_visible_banner 对不存在的 file 是静默 skip，
+    搬族时漏改一条，规则 25 就整条不检查它（今天实测 0 缺失，锁住这个数）。"""
+    import rigcheck_tools as RT
+    miss = [(k, v.get("file")) for k, v in RT.TOOLS.items()
+            if v.get("file") and not (HERE / v["file"]).is_file()]
+    if miss:
+        print("    file 不存在:", miss[:5])
+    return not miss
+
+
 CASES = [("可见前缀不报", case_visible_prefix),
          ("未知前缀必报", case_unknown_prefix),
          ("stderr 豁免", case_stderr_exempt),
          ("多行语句按括号收口", case_multiline_stmt_scope),
-         ("冻结名单与盘上一致", case_stock_matches_tree)]
+         ("冻结名单与盘上一致", case_stock_matches_tree),
+         ("台账 file 都在盘上", case_ledger_files_exist)]
 
 if __name__ == "__main__":
     bad = 0
