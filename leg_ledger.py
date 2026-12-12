@@ -54,6 +54,9 @@ if HERE not in sys.path:
 
 BAND = (0.04, 0.08)          # hip_crotch / H 的生理带（股骨头 0.53H − 裆 0.47H ≈ 0.06H）
 GAP_MM = (20.0, 90.0)        # 双腿间距带；超出上限的一律当「不是腿」（裙子/裙摆）
+LEG_TOKENS = ("thigh", "shin", "foot", "toe")
+SPILL_BAND = (0.0, 0.03)     # 腿骨权重上界 − 髋关节，允许 0–3%H 的过渡带
+PHYS_HIP = 0.53              # 股骨头中心 / 身高（人体测量经典值；会阴高 0.44–0.47 之上约 0.06）
 
 
 def _meshes():
@@ -148,6 +151,63 @@ def leg_cover(objs, z0, z1, lo=(0.27, 0.36), base=(0.15, 0.25)):
     return (b / a if a else 0.0), a, b
 
 
+def weight_leg_group(objs, min_w=0.5):
+    """按「每顶点最大权重骨」分组，返回腿组。
+
+    这是**绕过裙子**的唯一干净办法：裙子顶点归 skirt/hips，腿顶点归 thigh/shin/foot，
+    两者在权重空间里本来就不挨着。几何切片做不到这件事——它只看得见表面。
+
+    收 `best.weight >= min_w` 的顶点（擦边顶点归属不稳，不收）。
+
+    **它测的不是物理真值，是「绑定自己认为腿到哪」**：权重画错的地方，这里跟着错。
+    但那正是要检验的东西——腿骨权重爬到髋关节以上，就说明腿根没对准，
+    不需要知道网格真腿根在哪。
+    """
+    from collections import defaultdict
+    grp = defaultdict(lambda: {"z": [], "n": 0})
+    tot = 0
+    for o in objs:
+        vg = {g.index: g.name for g in o.vertex_groups}
+        if not vg:
+            continue
+        mw = o.matrix_world
+        for v in o.data.vertices:
+            if not v.groups:
+                continue
+            tot += 1
+            best = max(v.groups, key=lambda g: g.weight)
+            if best.weight < min_w:
+                continue
+            nm = vg.get(best.group, "")
+            key = nm.split(".")[0]
+            if any(t in key.lower() for t in LEG_TOKENS):
+                d = grp[key]
+                d["z"].append((mw @ v.co).z)
+                d["n"] += 1
+    out = {}
+    for k, d in grp.items():
+        if d["z"]:
+            out[k] = {"n": d["n"], "z_min": min(d["z"]), "z_max": max(d["z"])}
+    return out, tot
+
+
+def spill_verdict(pct, mm=0.0, band=SPILL_BAND):
+    """腿骨权重上界 − 髋关节，单位 H。0–3% 是正常过渡带（LBS 混合），超出即错位。
+
+    **归因方向**（2026-12-12 实测修正）：超上限时不一定是「权重画高了」。
+    koharu 五版一致地给出 +7.5%H，而权重上界 646.3mm = 0.544H 恰好贴着生理髋 0.53H——
+    所以那里的权重是对的，**是骨架的髋关节放低了 72mm（0.469H vs 0.53H）**。
+    判词必须指出是骨架低，不能反过来说权重脏，否则修的地方会反。
+    """
+    if pct > band[1]:
+        return "HIP_BONE_LOW", ("骨架髋关节比腿骨权重上界低 %.1f%%H（%.0fmm）——"
+                                "网格与权重认的腿根在骨髋之上，抬腿带不动腿根" % (pct * 100, mm))
+    if pct < band[0] - 0.02:
+        return "WEIGHT_SHORT", ("腿骨权重上界低于髋关节 %.1f%%H——腿根下方有骨头管不到的空带"
+                                % (-pct * 100))
+    return "WEIGHT_OK", "腿骨权重上界与髋关节对齐"
+
+
 def cover_verdict(ratio, limit=2.5):
     """裙摆覆盖判定（纯函数，可单测）。返回 (是否被覆盖, 说明)。"""
     if ratio >= limit:
@@ -195,10 +255,35 @@ def measure_blend(path, tol=0.02):
     r["cover_perim_mm"] = [round(pa, 1), round(pb, 1)]
     covered, why = cover_verdict(ratio)
     if covered:
-        # 腿部被衣件包住：裆/膝不可测。只出踝→地面这一条能测的。
+        # 腿部被衣件包住：几何裆/膝不可测。但**权重分组不受影响**——裙子顶点归 skirt/hips，
+        # 腿顶点归 thigh/shin/foot，两者在权重空间里本来就不挨着。所以覆盖时改出权重读数。
         bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
-        r["verdict"] = "LEG_COVERED"
-        r["why"] = why
+        r["geometry_verdict"] = "LEG_COVERED"
+        r["geometry_why"] = why
+        wg, tot = weight_leg_group(objs)
+        nh, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L"])
+        if wg and hv:
+            top = max(d["z_max"] for d in wg.values())
+            hip = hv[0]
+            spill = top - hip
+            wv, wwhy = spill_verdict(spill / H, spill * 1000)
+            r["weight"] = {
+                "groups": {k: {"n": d["n"], "z_min_mm": round(d["z_min"] * 1000, 1),
+                               "z_max_mm": round(d["z_max"] * 1000, 1)}
+                           for k, d in sorted(wg.items())},
+                "weighted_verts": tot,
+                "leg_top_z_mm": round(top * 1000, 1),
+                "hip_z_mm": round(hip * 1000, 1),
+                "spill_mm": round(spill * 1000, 1),
+                "spill_pct_H": round(spill / H, 4),
+                "hip_pct_H": round((hip - z0) / H, 4),
+                "hip_vs_phys_mm": round((hip - (z0 + PHYS_HIP * H)) * 1000, 1),
+                "verdict": wv, "why": wwhy}
+            r["verdict"] = wv
+            r["why"] = wwhy
+        else:
+            r["verdict"] = "LEG_COVERED"
+            r["why"] = why
         nh, hv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L"])
         if hv:
             av = hv[0]
@@ -280,10 +365,35 @@ def measure_ref(path, tol=0.02):
     r["cover_perim_mm"] = [round(pa, 1), round(pb, 1)]
     covered, why = cover_verdict(ratio)
     if covered:
-        # 腿部被衣件包住：裆/膝不可测。只出踝→地面这一条能测的。
+        # 腿部被衣件包住：几何裆/膝不可测。但**权重分组不受影响**——裙子顶点归 skirt/hips，
+        # 腿顶点归 thigh/shin/foot，两者在权重空间里本来就不挨着。所以覆盖时改出权重读数。
         bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
-        r["verdict"] = "LEG_COVERED"
-        r["why"] = why
+        r["geometry_verdict"] = "LEG_COVERED"
+        r["geometry_why"] = why
+        wg, tot = weight_leg_group(objs)
+        nh, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L"])
+        if wg and hv:
+            top = max(d["z_max"] for d in wg.values())
+            hip = hv[0]
+            spill = top - hip
+            wv, wwhy = spill_verdict(spill / H, spill * 1000)
+            r["weight"] = {
+                "groups": {k: {"n": d["n"], "z_min_mm": round(d["z_min"] * 1000, 1),
+                               "z_max_mm": round(d["z_max"] * 1000, 1)}
+                           for k, d in sorted(wg.items())},
+                "weighted_verts": tot,
+                "leg_top_z_mm": round(top * 1000, 1),
+                "hip_z_mm": round(hip * 1000, 1),
+                "spill_mm": round(spill * 1000, 1),
+                "spill_pct_H": round(spill / H, 4),
+                "hip_pct_H": round((hip - z0) / H, 4),
+                "hip_vs_phys_mm": round((hip - (z0 + PHYS_HIP * H)) * 1000, 1),
+                "verdict": wv, "why": wwhy}
+            r["verdict"] = wv
+            r["why"] = wwhy
+        else:
+            r["verdict"] = "LEG_COVERED"
+            r["why"] = why
         nh, hv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L"])
         if hv:
             av = hv[0]
@@ -326,6 +436,17 @@ def main():
         with open(g("json"), "w", encoding="utf-8") as f:
             json.dump(r, f, ensure_ascii=False, indent=1)
     print("判词 %s —— %s" % (r.get("verdict"), r.get("why", "")))
+    if r.get("geometry_verdict"):
+        print("几何：%s（%s）" % (r["geometry_verdict"], r.get("geometry_why", "")))
+    if "weight" in r:
+        w = r["weight"]
+        print("权重：腿骨上界 %.1fmm − 髋 %.1fmm = %+.1fmm（%+.1f%%H）；收了 %d 个加权顶点"
+              % (w["leg_top_z_mm"], w["hip_z_mm"], w["spill_mm"], w["spill_pct_H"] * 100,
+                 w["weighted_verts"]))
+        print("      髋 %.3fH vs 生理 %.2fH：%+.1fmm"
+              % (w["hip_pct_H"], PHYS_HIP, w["hip_vs_phys_mm"]))
+        for k, d in w["groups"].items():
+            print("   %-16s n=%5d z=[%.0f, %.0f]" % (k, d["n"], d["z_min_mm"], d["z_max_mm"]))
     if "hip_crotch_pct_H" in r:
         _bl = (r.get("bone") or {}).get("L") or {}
         print("髋−裆 = %.1fmm（%.1f%%H）；网格腿长 %.1fmm（%.1f%%H）；骨腿长 %.1fmm（%.1f%%H）"

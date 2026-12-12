@@ -45,6 +45,21 @@ def test_cover_boundary():
     assert LL.cover_verdict(2.49)[0] is False
 
 
+def test_spill_points_at_bone_not_weights():
+    """归因方向是本轮踩到的坑：+7.5%H 时第一版判词说「权重在管腹部」，
+    但权重上界 0.544H 恰好贴着生理髋 0.53H——是骨架髋放低了。判词必须指骨架。"""
+    v, why = LL.spill_verdict(0.075, 89.0)
+    assert v == "HIP_BONE_LOW", v
+    assert "骨架" in why and "89" in why, why
+    assert "权重覆盖到髋关节以上" not in why, why
+
+
+def test_spill_bands():
+    assert LL.spill_verdict(0.010, 12.0)[0] == "WEIGHT_OK"
+    assert LL.spill_verdict(0.030, 36.0)[0] == "WEIGHT_OK"      # 边界算通过
+    assert LL.spill_verdict(-0.050, -60.0)[0] == "WEIGHT_SHORT"
+
+
 def test_constants():
     assert LL.BAND == (0.04, 0.08)                      # 股骨头 0.53H − 裆 0.47H，±0.02
     assert LL.GAP_MM == (20.0, 90.0)
@@ -61,6 +76,8 @@ CASES = [("踝骨三档", test_ankle_bands),
          ("裙摆拒绝", test_cover_rejects_skirt),
          ("裸腿放行", test_cover_accepts_bare_legs),
          ("覆盖边界", test_cover_boundary),
+         ("归因指骨架", test_spill_points_at_bone_not_weights),
+         ("spill 三档", test_spill_bands),
          ("常量自洽", test_constants),
          ("空件不崩", test_crotch_scan_empty)]
 
