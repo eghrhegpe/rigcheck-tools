@@ -82,6 +82,7 @@ BASELINES = [
     ("reports_root_baseline", "RUNTIME_OUT", "运行时产物（缺席正常）"),
     ("readout_abs_baseline", "FROZEN", "读数绝对路径豁免"),
     ("readout_fp_baseline", "FROZEN_FILES", "读数指纹名单"),
+    ("open_ww_baseline", "FROZEN", "open() 裸用（按文件计数，只拦增量）"),
 ]
 
 
@@ -148,6 +149,11 @@ def first_commit_size(relpath: str, attr: str):
             if isinstance(v, (ast.List, ast.Set, ast.Tuple)):
                 return len(v.elts)
             if isinstance(v, ast.Dict):
+                # 值全是整数的清单（open_ww_baseline 的「每文件冻结 N 处」）要按**计数**报，
+                # 按 len(dict) 报会把 318 处说成 200 个文件，账面上凭空 +118（2026-12-12 实测）。
+                vals = [getattr(x, "value", None) for x in v.values]
+                if vals and all(isinstance(x, int) for x in vals):
+                    return sum(vals)
                 return len(v.keys)
     return None
 

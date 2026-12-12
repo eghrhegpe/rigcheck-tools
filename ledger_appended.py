@@ -66,6 +66,9 @@ def apply(T):
         T.setdefault(_stem, {"file": f"{_stem}.py", "runner": "py",
                                 "digest": None, "entry": None, "purpose": _purpose})
 
+    T["open_ww_baseline"] = {"file": "open_ww_baseline.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "规则 26 的冻结清单：`open()` 不在 with 里，按文件计数（只拦增量，降下来提示收紧）"}
+
     T["probe_catalog"] = {"file": "probe_catalog.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "摸牌用的六种通用气味（可变默认值/裸 except/断言当校验/shell=True/eval-exec/重复字典键）；横向对照别人的仓，不拦提交"}
 
