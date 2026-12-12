@@ -288,17 +288,17 @@ def check(scenario: str, crash: str | None, verbose=False, keep=False):
         elif crash is None:
             # 两策略都该固化新鲜读数
             ok = (rc == 0 and doc is not None
-                  and (doc.get("checks", {}).get("deform_probe") or {}).get("failed_poses") == 260
-                  and "stale_action" not in ((doc.get("checks", {}).get("anim_probe") or {}).get("by_action") or {}))
+                  and ((doc.get("checks") or {}).get("deform_probe") or {}).get("failed_poses") == 260
+                  and "stale_action" not in (((doc.get("checks") or {}).get("anim_probe") or {}).get("by_action") or {}))
         elif tag == "S1":
             # 旧逻辑复刻：崩溃但 asset.json 仍被旧读数固化（bug 复现）
             if crash == "deform":
-                ok = doc is not None and (doc.get("checks", {}).get("deform_probe") or {}).get("failed_poses") == 999
+                ok = doc is not None and ((doc.get("checks") or {}).get("deform_probe") or {}).get("failed_poses") == 999
             elif crash == "anim":
-                ok = doc is not None and "stale_action" in ((doc.get("checks", {}).get("anim_probe") or {}).get("by_action") or {})
+                ok = doc is not None and "stale_action" in (((doc.get("checks") or {}).get("anim_probe") or {}).get("by_action") or {})
             elif crash == "gate":
                 ok = doc is not None and any(f.get("code") == "STALE_GATE_SENTINEL"
-                                              for f in ((doc.get("checks", {}).get("glb_gate") or {}).get("findings") or []))
+                                              for f in (((doc.get("checks") or {}).get("glb_gate") or {}).get("findings") or []))
             elif crash == "bind_norecords":
                 # 旧逻辑：绑定步零记录 → bind 记成 "-"，但流程不中止，asset.json 仍是 PASS_WITH_LIMITS
                 ok = (doc is not None and doc.get("bind") == "-"

@@ -84,10 +84,10 @@ for o, E, base, rest in rows:
 cand.sort(reverse=True)
 print("[edge] %s x=%+.0f：超 %.2fx 的边 %d 条（件 %d）" % (BONE, AX, LIMIT, len(cand), len(rows)))
 for r, name, a, b, bl, pa, pb in cand[:TOPN]:
-    da = INFO.get(name, {}).get(a, [])
-    db = INFO.get(name, {}).get(b, [])
+    da = (INFO.get(name) or {}).get(a, [])
+    db = (INFO.get(name) or {}).get(b, [])
     def fmt(name, vi):
-        d = [(k, v) for k, v in INFO.get(name, {}).get(vi, []) if k in deform and v > 0]
+        d = [(k, v) for k, v in (INFO.get(name) or {}).get(vi, []) if k in deform and v > 0]
         s = sum(v for _, v in d)
         return "主骨 %s %.2f｜%d 骨 和%.2f" % (d[0][0] if d else "-", d[0][1] if d else 0,
                                               len(d), s)
