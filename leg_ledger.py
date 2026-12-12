@@ -47,6 +47,7 @@ import bpy
 import json
 import os
 import sys
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -54,9 +55,23 @@ if HERE not in sys.path:
 
 BAND = (0.04, 0.08)          # hip_crotch / H 的生理带（股骨头 0.53H − 裆 0.47H ≈ 0.06H）
 GAP_MM = (20.0, 90.0)        # 双腿间距带；超出上限的一律当「不是腿」（裙子/裙摆）
-LEG_TOKENS = ("thigh", "shin", "foot", "toe")
+LEG_TOKENS = ("thigh", "shin", "foot", "toe", "足", "ひざ")   # 后半段是 MMD/PMX 标准骨名
+LEG_SKIP = ("ik", "dummy", "shadow", "捩", "twist")          # IK 控制器/影子骨不收进腿组
 SPILL_BAND = (0.0, 0.03)     # 腿骨权重上界 − 髋关节，允许 0–3%H 的过渡带
 PHYS_HIP = 0.53              # 股骨头中心 / 身高（人体测量经典值；会阴高 0.44–0.47 之上约 0.06）
+ANKLE_BAND = (0.015, 0.080)  # 踝高/H 的**实测**带：MMD 成品 7 个模型落在 0.016–0.078。
+                             # 真人内踝 0.039/外踝 0.050 不能直接套 ACG 件——初音 0.063、
+                             # 芭芭拉 0.046、丛雨(月鸢) 0.044 都超真人上限，说明 ACG 踝骨
+                             # 普遍比真人高。旧带 [0.025,0.055] 会把正常件判 TOO_HIGH。
+MMD_ROOT = os.path.join(os.path.dirname(HERE), "upstream", "blender_mmd_tools")
+# 7 个 MMD 成品实测（2026-12-12，PMX 标准骨 足/ひざ/足首）：
+#   hip/H   0.5001–0.5415  中位 0.5305
+#   knee/H  0.2841–0.3156  中位 0.3000
+#   thigh/H 0.1986–0.2542  中位 0.2340
+#   shin/H  0.2231–0.2677  中位 0.2373
+#   ankle/H 0.0164–0.0784  中位 0.0626（极散，所以踝只能宽判）
+MMD_HIP_MEDIAN = 0.5305
+MMD_THIGH_MEDIAN = 0.2340
 
 
 def _meshes():
@@ -180,6 +195,8 @@ def weight_leg_group(objs, min_w=0.5):
                 continue
             nm = vg.get(best.group, "")
             key = nm.split(".")[0]
+            if any(x in key.lower() for x in LEG_SKIP):
+                continue
             if any(t in key.lower() for t in LEG_TOKENS):
                 d = grp[key]
                 d["z"].append((mw @ v.co).z)
@@ -216,13 +233,15 @@ def cover_verdict(ratio, limit=2.5):
     return False, ""
 
 
-def ankle_verdict(pct, band=(0.025, 0.055)):
-    """踝骨高 / H。生理：内踝 ≈ 0.039H，外踝 ≈ 0.05H。带 [0.025, 0.055]。"""
+def ankle_verdict(pct, band=ANKLE_BAND):
+    """踝骨高 / H。带用 **MMD 成品实测**（0.016–0.078，中位 0.063），不用真人内踝 0.039。
+    真人值只能当参考：ACG 件的踝骨普遍比真人高，套真人带会把正常件判死。"""
+    lo, hi = band[0] * 100, band[1] * 100
     if pct < band[0]:
-        return "ANKLE_TOO_LOW", "踝骨低于 2.5%H（脚踝陷进脚里）"
+        return "ANKLE_TOO_LOW", "踝骨低于 %.1f%%H（脚踝陷进脚里）" % lo
     if pct > band[1]:
-        return "ANKLE_TOO_HIGH", "踝骨高于 5.5%H（脚踝浮起、脚掌被拉长）"
-    return "ANKLE_OK", "踝骨高度在生理带内"
+        return "ANKLE_TOO_HIGH", "踝骨高于 %.1f%%H（脚踝浮起、脚掌被拉长）" % hi
+    return "ANKLE_OK", "踝骨高度落在 MMD 成品实测带内（%.1f–%.1f%%H）" % (lo, hi)
 
 
 def _bone_map(arms):
@@ -257,11 +276,11 @@ def measure_blend(path, tol=0.02):
     if covered:
         # 腿部被衣件包住：几何裆/膝不可测。但**权重分组不受影响**——裙子顶点归 skirt/hips，
         # 腿顶点归 thigh/shin/foot，两者在权重空间里本来就不挨着。所以覆盖时改出权重读数。
-        bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
+        bm = _bone_map(arms)
         r["geometry_verdict"] = "LEG_COVERED"
         r["geometry_why"] = why
         wg, tot = weight_leg_group(objs)
-        nh, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L"])
+        nh, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L", "足.L"])
         if wg and hv:
             top = max(d["z_max"] for d in wg.values())
             hip = hv[0]
@@ -284,9 +303,9 @@ def measure_blend(path, tol=0.02):
         else:
             r["verdict"] = "LEG_COVERED"
             r["why"] = why
-        nh, hv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L"])
-        if hv:
-            av = hv[0]
+        na2, avv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L", "足首.L"])
+        if avv:
+            av = avv[0]
             r["ankle"] = {"z_mm": round(av * 1000, 1),
                           "pct_H": round((av - z0) / H, 4),
                           "floor_gap_mm": round((av - z0) * 1000, 1)}
@@ -354,12 +373,72 @@ def measure_blend(path, tol=0.02):
     return r
 
 
+_MMD_READY = [False]
+
+
+def _ensure_mmd():
+    """启用仓库自带的 mmd_tools（bpyenv 无 pip，opencc 用桩顶掉——不转繁简正是我们要的）。"""
+    if _MMD_READY[0]:
+        return  # register 只能调一次，第二次会 ValueError: already registered
+    if "opencc" not in sys.modules:
+        m = types.ModuleType("opencc")
+
+        class _OC(object):
+            def __init__(self, *a, **k):
+                pass
+
+            def convert(self, s):
+                return s
+
+        m.OpenCC = _OC
+        sys.modules["opencc"] = m
+    if MMD_ROOT not in sys.path:
+        sys.path.insert(0, MMD_ROOT)
+    import mmd_tools
+    mmd_tools.register()
+    _MMD_READY[0] = True
+
+
+def _load_ref(path):
+    """把参考件真正读进场景。**旧版没有这一步**：measure_ref 直接读当前场景，
+    于是量到的是 Blender 启动时的默认立方体（H=2000mm），读数全是假的。"""
+    ext = os.path.splitext(path)[1].lower()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if ext == ".obj":
+        bpy.ops.wm.obj_import(filepath=path)
+    elif ext in (".pmx", ".pmd"):
+        _ensure_mmd()
+        bpy.ops.mmd_tools.import_model(filepath=path, scale=0.08,
+                                       types={"MESH", "ARMATURE"}, clean_model=True)
+    elif ext == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=path)
+    else:
+        raise SystemExit("LEG --ref 只认 .obj/.pmx/.blend，拿到 %r" % ext)
+
+
 def measure_ref(path, tol=0.02):
     """参考件：未绑定源网格，只出网格侧比例（用户口径：参考件不碰绑定）。"""
     objs = _meshes()
     z0, z1 = _z_range(objs)
     H = z1 - z0
-    r = {"kind": "obj", "path": path, "H_mm": round(H * 1000, 1), "ref": True}
+    r = {"kind": os.path.splitext(path)[1].lstrip(".").lower(), "path": path,
+         "H_mm": round(H * 1000, 1), "ref": True}
+    # 骨侧比例先出：MMD 成品（PMX）带标准骨 足/ひざ/足首，未绑定 blend 也可能带骨架。
+    # 覆盖判定只挡「网格裆高」，挡不住骨侧——这正是能跨模型对比的原因。
+    bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
+    _, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L", "足.L"])
+    _, kv = _pick(bm, ["DEF-shin.L", "ORG-shin.L", "shin.L", "ひざ.L"])
+    _, av = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L", "足首.L"])
+    if hv:
+        b = {"hip_pct_H": round((hv[0] - z0) / H, 4)}
+        if kv:
+            b["knee_pct_H"] = round((kv[0] - z0) / H, 4)
+            b["thigh_pct_H"] = round((hv[0] - kv[0]) / H, 4)
+        if av:
+            b["ankle_pct_H"] = round((av[0] - z0) / H, 4)
+            if kv:
+                b["shin_pct_H"] = round((kv[0] - av[0]) / H, 4)
+        r["bones"] = b
     ratio, pa, pb = leg_cover(objs, z0, z1)
     r["cover_ratio"] = round(ratio, 2)
     r["cover_perim_mm"] = [round(pa, 1), round(pb, 1)]
@@ -367,11 +446,10 @@ def measure_ref(path, tol=0.02):
     if covered:
         # 腿部被衣件包住：几何裆/膝不可测。但**权重分组不受影响**——裙子顶点归 skirt/hips，
         # 腿顶点归 thigh/shin/foot，两者在权重空间里本来就不挨着。所以覆盖时改出权重读数。
-        bm = _bone_map([o for o in bpy.data.objects if o.type == "ARMATURE"])
         r["geometry_verdict"] = "LEG_COVERED"
         r["geometry_why"] = why
         wg, tot = weight_leg_group(objs)
-        nh, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L"])
+        nh, hv = _pick(bm, ["DEF-thigh.L", "ORG-thigh.L", "thigh.L", "足.L"])
         if wg and hv:
             top = max(d["z_max"] for d in wg.values())
             hip = hv[0]
@@ -394,9 +472,9 @@ def measure_ref(path, tol=0.02):
         else:
             r["verdict"] = "LEG_COVERED"
             r["why"] = why
-        nh, hv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L"])
-        if hv:
-            av = hv[0]
+        na2, avv = _pick(bm, ["DEF-foot.L", "ORG-foot.L", "foot.L", "足首.L"])
+        if avv:
+            av = avv[0]
             r["ankle"] = {"z_mm": round(av * 1000, 1),
                           "pct_H": round((av - z0) / H, 4),
                           "floor_gap_mm": round((av - z0) * 1000, 1)}
@@ -427,6 +505,7 @@ def main():
     g = lambda k, d=None: (argv[argv.index("--" + k) + 1] if "--" + k in argv else d)
     tol = float(g("tol", 0.02))
     if "--ref" in argv:
+        _load_ref(src)
         r = measure_ref(src, tol)
     else:
         bpy.ops.wm.open_mainfile(filepath=src)

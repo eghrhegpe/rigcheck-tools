@@ -72,6 +72,29 @@ def test_crotch_scan_empty():
     assert zc is None and gw is None, (zc, gw)
 
 
+def test_mmd_bones_are_leg_tokens():
+    """日文标准骨必须进腿组，IK/影子骨必须被挡掉——否则 PMX 出的读数是脏的。"""
+    import leg_ledger as L
+    for k in ("足.L", "ひざ.L", "足首.L", "足先EX.L"):
+        assert any(t in k.lower() for t in L.LEG_TOKENS), k
+    for k in ("足IK.L", "_dummy_足D.L", "_shadow_足首D.L", "左足捩.L"):
+        assert any(x in k.lower() for x in L.LEG_SKIP), k
+
+
+def test_ankle_band_is_mmd_calibrated():
+    """真人内踝 0.039/0.050 不能套 ACG——7 个成品有 4 个超 0.055。旧带会把正常件判死。"""
+    import leg_ledger as L
+    assert L.ANKLE_BAND == (0.015, 0.080)
+    for pct in (0.0164, 0.0626, 0.0784):
+        assert L.ankle_verdict(pct)[0] == "ANKLE_OK", pct
+
+
+def test_hip_median_matches_phys():
+    """MMD 实测中位 0.5305 与人体测量 0.53 对上了，两边互为旁证。"""
+    import leg_ledger as L
+    assert abs(L.MMD_HIP_MEDIAN - L.PHYS_HIP) < 0.005
+
+
 CASES = [("踝骨三档", test_ankle_bands),
          ("裙摆拒绝", test_cover_rejects_skirt),
          ("裸腿放行", test_cover_accepts_bare_legs),
@@ -79,7 +102,10 @@ CASES = [("踝骨三档", test_ankle_bands),
          ("归因指骨架", test_spill_points_at_bone_not_weights),
          ("spill 三档", test_spill_bands),
          ("常量自洽", test_constants),
-         ("空件不崩", test_crotch_scan_empty)]
+         ("空件不崩", test_crotch_scan_empty),
+         ("MMD 骨名进腿组", test_mmd_bones_are_leg_tokens),
+         ("踝带按 MMD 校准", test_ankle_band_is_mmd_calibrated),
+         ("实测中位≈人体 0.53", test_hip_median_matches_phys)]
 
 if __name__ == "__main__":
     bad = 0

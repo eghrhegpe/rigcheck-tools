@@ -577,6 +577,11 @@ TOOLS = {
         "entry": "main",
         "purpose": "合成髋屈循环（余弦抬/放）逐帧量裙穿透：给静态给不出的滞留长度与物理加重量",
     },
+    "pmx_roundtrip": {
+        "file": "pmx_roundtrip.py", "runner": "blender", "digest": ("IMPORT 骨=", "OURS_IN", "EXPORT_"),
+        "entry": "raw",
+        "purpose": "用 mmd_tools 验 PMX 链路：对照件 import→export→import 数刚体/关节是否无损；我们的资产能否导出",
+    },
     "pmx_skirt_probe": {
         "file": "pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体", "PARSE_FAIL"),
         # 可直跑（main(argv) + __main__），没有 run.py 子命令 ⇒ raw；原写 "main" 是非法值
