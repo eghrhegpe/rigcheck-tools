@@ -23,6 +23,7 @@ import bpy                     # noqa: E402
 import numpy as np             # noqa: E402
 from mathutils import Matrix   # noqa: E402
 from core.eval import vert_array, rest_world_array  # noqa: E402
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent)); import limits as LIM
 
 
 def scene():
@@ -77,7 +78,7 @@ def main():
     d = np.abs(a2 - b2).max()
     print("SEMANTIC 物体移动 0.5 后：Mw 快照 vs 当下矩阵 maxΔ=%.4f（旧=快照，新=当下）" % d)
     n_cmp += 1
-    if d < 1e-6:
+    if d < LIM.tol("float32"):
         print("WARN 该差异没测出来，探针失效")
 
     print("RESULT {\"comparisons\": %d, \"fail\": %d}" % (n_cmp, fail))

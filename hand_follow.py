@@ -15,6 +15,7 @@ import os
 import sys
 
 import numpy as np
+import limits as LIM
 
 try:
     import bpy
@@ -36,7 +37,7 @@ def ratio(d02, d_all):
 
 
 def verdict(follow_up, follow_down, self_mm):
-    if self_mm < 1e-6 and max(follow_up, follow_down) < FOLLOW_MIN:
+    if self_mm < LIM.tol("float32") and max(follow_up, follow_down) < FOLLOW_MIN:
         return "FAIL"                       # 既不自驱、也不跟随 = 真死肉
     if max(follow_up, follow_down) < FOLLOW_MIN:
         return "WARN 跟随弱"

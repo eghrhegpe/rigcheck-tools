@@ -26,6 +26,7 @@ import json
 import struct
 import sys
 from pathlib import Path
+import limits as LIM
 
 REV = 1
 
@@ -151,7 +152,7 @@ def probe_morphs(path: str | Path, expect: dict[str, list[str]]) -> dict:
                 add("MORPH_COUNT_BAD", "FAIL", name,
                     f"primitives 数 {len(targets)} != targetNames 数 {len(names)}")
         weights = m.get("weights") or []
-        if weights and any(abs(float(w)) > 1e-6 for w in weights):
+        if weights and any(abs(float(w)) > LIM.tol("weight_zero") for w in weights):
             add("MORPH_WEIGHT_NONZERO", "FAIL", name, f"默认 weights 非 0：{weights}")
         rows.append({"name": name, "prims": len(prims), "targets": len(names), "keys": names})
 

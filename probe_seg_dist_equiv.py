@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 from core.geom import seg_dist as CANON  # noqa: E402
+import limits as LIM
 
 VARIANTS = [
     ("core/geom.py", "seg_dist"),
@@ -127,7 +128,7 @@ def main():
     for path, worst, verdict in rows:
         print("  %-24s maxΔ=%-10s %s" % (path, ("%.2e" % worst) if worst is not None else "-", verdict))
     print("  %-24s maxΔ=%-10s %s" % ("N×3 向量化路径", "%.2e" % vec_delta,
-                                     "PASS" if vec_delta <= 1e-12 else "FAIL"))
+                                     "PASS" if vec_delta <= LIM.tol("exact") else "FAIL"))
     print("VERDICT", "PASS" if bad == 0 else "FAIL")
     raise SystemExit(emit_rc(0 if bad == 0 else 1))
 

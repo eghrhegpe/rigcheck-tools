@@ -59,17 +59,10 @@
    408
   ],
   "glb_morph_peek.py": [
-   154,
-   159
+   160
   ],
   "glb_uv_peek.py": [
    214
-  ],
-  "hand_follow.py": [
-   39
-  ],
-  "hand_web_cut.py": [
-   136
   ],
   "head_align_viz.py": [
    61
@@ -79,10 +72,6 @@
   ],
   "intake_watch.py": [
    99
-  ],
-  "joints_from_skeleton.py": [
-   137,
-   148
   ],
   "mesh_guard.py": [
    75
@@ -108,33 +97,16 @@
   "probe_batch7_equiv.py": [
    78
   ],
-  "probe_seg_dist_equiv.py": [
-   130
-  ],
   "probes/probe_b15_helpers.py": [
-   61,
-   77,
-   91,
-   98
+   62,
+   78,
+   92
   ],
   "probes/probe_b28_xside_effect.py": [
    154
   ],
-  "probes/probe_collide_equiv.py": [
-   102
-  ],
-  "probes/probe_eval_copies_equiv.py": [
-   80
-  ],
-  "probes/probe_helpers_equiv.py": [
-   108,
-   109
-  ],
   "ref_overlay.py": [
    230
-  ],
-  "rig_build_tpose.py": [
-   197
   ],
   "rig_stub.py": [
    752
@@ -158,9 +130,6 @@
   "shot_ssim.py": [
    145
   ],
-  "smart_metarig.py": [
-   306
-  ],
   "smart_render.py": [
    73
   ],
@@ -170,7 +139,6 @@
   ],
   "uv_verdict.py": [
    42,
-   141,
    170
   ],
   "verdict_map.py": [
@@ -184,5 +152,5 @@
    99
   ]
  },
- "total": 69
+ "total": 55
 }

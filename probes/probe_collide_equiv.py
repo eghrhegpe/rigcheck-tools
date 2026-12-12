@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)
 import bpy                                          # noqa: E402
 from mathutils.bvhtree import BVHTree               # noqa: E402
 from core.skirt import collide                      # noqa: E402
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent)); import limits as LIM
 
 BASE = "HEAD"
 
@@ -99,7 +100,7 @@ def main():
     ob.evaluated_get(dg).to_mesh_clear()
     print("EVAL 偏移 max=%.4f（0 则 depsgraph 那段没被测到）" % d)
     n_cmp += 1
-    if d < 1e-4:
+    if d < LIM.tol("collide"):
         fail += 1; print("FAIL 场景未变形")
 
     print("RESULT {\"comparisons\": %d, \"fail\": %d, \"pairs\": %d}" % (n_cmp, fail, n_ref))

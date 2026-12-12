@@ -90,6 +90,7 @@ import addon_utils
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+import limits as LIM
 addon_utils.enable("rigify", default_set=True, persistent=True)
 bpy.ops.object.armature_human_metarig_add()
 meta = bpy.context.active_object
@@ -303,7 +304,7 @@ for b in eb:
     if CONN.get(b.name):
         b.use_connect = True
         n_conn += 1
-        if b.parent and (b.head - b.parent.tail).length > 1e-5:
+        if b.parent and (b.head - b.parent.tail).length > LIM.tol("bone_tail"):
             print(f"[connect] WARN {b.name} gap = {(b.head - b.parent.tail).length:.5f}")
 print(f"[connect] restored {n_conn} per default pattern")
 

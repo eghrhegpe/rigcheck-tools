@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector
 
 from core.prebind import DROOP_OK, droop_deg, seg_point_dist
+import limits as LIM
 
 RATIO = dict(uarm=17.5, fore=15.2, hand=10.8)
 PALM_OF_HAND = 5.75 / 10.8
@@ -194,7 +195,7 @@ def prebind_guard(rig):
     if d > DROOP_OK:
         rec["verdict"] = "FAIL"
     else:
-        rec["verdict"] = "OK" if rec["bone_gap_mm"] is None or rec["bone_gap_mm"] >= 150.0 else "WARN"
+        rec["verdict"] = "OK" if rec["bone_gap_mm"] is None or not LIM.over("rig_build_tpose", "bone_gap", rec["bone_gap_mm"]) else "WARN"
     return rec
 
 

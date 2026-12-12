@@ -1,0 +1,20 @@
+{
+  "name": "rig_build_tpose",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "bone_gap",
+      "op": "min",
+      "terms": [
+        {
+          "key": "bone_gap_mm",
+          "limit": 150
+        }
+      ],
+      "unit": "mm",
+      "hard": false,
+      "weight": 0,
+      "why": "手骨到腿骨距离 <150mm 说明两侧骨链在 T 姿里叠到中线了——A 姿件被当 T 姿建的典型症状"
+    }
+  ]
+}

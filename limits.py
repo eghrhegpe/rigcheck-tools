@@ -59,5 +59,10 @@ def over(name: str, rule_id: str, value, path=None, inclusive: bool | None = Non
     raise ValueError("limits.over 只认 op=max/min，%s 是 %r" % (rule_id, r.op))
 
 
+def tol(key: str, name: str = "tolerance") -> float:
+    """浮点容差（criteria/tolerance.json 的 params）。不是判词，是量具精度。"""
+    return float(crit(name).params[key])
+
+
 def state(name: str, rule_id: str, value, path=None) -> str:
     return C.state_of(rule(name, rule_id, path), value)

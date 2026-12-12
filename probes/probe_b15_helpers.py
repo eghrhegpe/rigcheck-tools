@@ -25,6 +25,7 @@ import riglib                             # noqa: E402
 from core.xform import world_rot as new_world_rot   # noqa: E402
 from core.geom import longest_run as new_longest    # noqa: E402
 from core.skirt import clear_weights                # noqa: E402
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent)); import limits as LIM
 
 BASE = "HEAD"
 
@@ -95,7 +96,7 @@ def main():
     bpy.context.view_layer.update()
     I = new_world_rot(arm, bone)
     n_cmp += 1
-    if max(abs(I[i][j] - (1 if i == j else 0)) for i in range(3) for j in range(3)) > 1e-6:
+    if max(abs(I[i][j] - (1 if i == j else 0)) for i in range(3) for j in range(3)) > LIM.tol("float32"):
         fail += 1; print("FAIL world_rot 静止姿态不是单位阵")
 
     # ---- clear_weights：旧 clean()（读全局）vs 新函数（显式传参）

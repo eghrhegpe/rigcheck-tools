@@ -138,7 +138,7 @@ def judge(r, known=False, base=None):
     why = []
     # 码是自描述的，不复用 grade() 的 PASS/BLUR_* 与 mesh_guard 的 PASS/FAIL：
     # 那两套回答的是「能不能采样取色 / 会糊多少面积」，这里回答「缝多不多、畸变超没超、能不能装回」。
-    if r.get("area", r["area_mm2"]) <= 1e-12:
+    if r.get("area", r["area_mm2"]) <= LIM.tol("exact"):
         return "INVALID_SCALE", ["面积退化(%.2g)——尺度或退化面，读数无效"
                                  % r.get("area", r["area_mm2"])]
     if r.get("flip", 0) > 0:

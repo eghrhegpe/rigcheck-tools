@@ -22,6 +22,7 @@ import struct
 import sys
 import types
 from pathlib import Path
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent)); import limits as LIM
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -105,8 +106,8 @@ def check_seg():
     deg = Vector((0.3, -0.2, 0.1))
     d0, d1 = _ref_seg(Vector((1, 1, 1)), deg, deg), seg_dist(Vector((1, 1, 1)), deg, deg)
     print("SEG maxΔ=%.2e（%.0f ulp） 退化骨 Δ=%.2e  %s" % (
-        worst, worst_ulp, abs(d0 - d1), "PASS" if worst < 1e-6 and abs(d0 - d1) < 1e-6 else "FAIL"))
-    return worst < 1e-6 and abs(d0 - d1) < 1e-6
+        worst, worst_ulp, abs(d0 - d1), "PASS" if worst < LIM.tol("float32") and abs(d0 - d1) < LIM.tol("float32") else "FAIL"))
+    return worst < LIM.tol("float32") and abs(d0 - d1) < LIM.tol("float32")
 
 
 # ── 3 世界系旋转摆骨头 ───────────────────────────────────────────────────────
@@ -156,8 +157,8 @@ def check_pose_by_world(rig):
             print("  %-16s %+5.0f° ok=%s→%s Δq=%.1e 静音同=%s"
                   % (bn, ang, ok0, ok1, max(abs(a - b) for a, b in zip(q0, q1)), mute0 == mute1))
     print("POSE_BY_WORLD maxΔq=%.2e maxΔvert=%.2e 不一致=%d  %s" % (
-        worst_m, worst_v, mismatch, "PASS" if worst_m < 1e-6 and worst_v < 1e-6 and mismatch == 0 else "FAIL"))
-    return worst_m < 1e-6 and worst_v < 1e-6 and mismatch == 0
+        worst_m, worst_v, mismatch, "PASS" if worst_m < LIM.tol("float32") and worst_v < LIM.tol("float32") and mismatch == 0 else "FAIL"))
+    return worst_m < LIM.tol("float32") and worst_v < LIM.tol("float32") and mismatch == 0
 
 
 # ── 4 静态归属（脚本式文件 import 就执行，不能靠 import 判归属） ──────────────

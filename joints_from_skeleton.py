@@ -26,6 +26,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
+import limits as LIM
 
 
 def _parse(argv):
@@ -134,7 +135,7 @@ def main(argv=None):
         json.dump(out, f, indent=2, ensure_ascii=False)
     print("[joints_from_skeleton] %d joints -> %s  yaw=%d° T_fit_resid=%.3fmm bbox.z1=%.3f z2=%.3f"
           % (len(joints), a["out"], yaw, resid * 1000, z1, z2))
-    if resid > 1.0:
+    if LIM.over("joints_from_skeleton", "fit_resid", resid):   # 原值 1.0m，口径待判（见 criteria）
         print("[joints_from_skeleton] WARN 刚体拟合残差 %.2fmm 偏大（OBJ 与骨架可能不同帧）" % (resid * 1000))
     if miss:
         print("[joints_from_skeleton] WARN 缺关节: %s" % miss)
@@ -145,7 +146,7 @@ def main(argv=None):
     mx = dd[-1]
     print("[joints_from_skeleton] closest_mm 中位=%.1f 最大=%.1f（%s）"
           % (med, mx, max(diag, key=lambda k: diag[k]["closest_mm"])))
-    if mx > 150.0:
+    if LIM.over("joints_from_skeleton", "closest", mx):
         print("[joints_from_skeleton] WARN 关节离网格最远 %.0fmm——OBJ 与骨架很可能不同帧/姿态不匹配"
               % mx, file=sys.stderr)
         if not yaw:

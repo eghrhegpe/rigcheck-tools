@@ -66,6 +66,23 @@ class Oracle(unittest.TestCase):
         self.assertEqual(P["seam_m"], 0.001)
         self.assertEqual((P["ratio_warn"], P["ratio_hard"]), (2.0, 3.0))
 
+    def test_tolerance_has_single_source(self):
+        self.assertEqual(L.tol("float32"), 1e-6)
+        self.assertEqual(L.tol("exact"), 1e-12)
+        self.assertEqual(L.tol("collide"), 1e-4)
+
+    def test_new_gate_oracles(self):
+        # 切蹼：旧 `PASS if p95 <= 1.30 else FAIL`
+        self.assertFalse(L.over("hand_web_cut", "web_p95", 1.30))
+        self.assertTrue(L.over("hand_web_cut", "web_p95", 1.31))
+        # T 姿：旧 `OK if gap >= 150`
+        self.assertFalse(L.over("rig_build_tpose", "bone_gap", 150.0))
+        self.assertTrue(L.over("rig_build_tpose", "bone_gap", 149.9))
+        # 拟合残差按原单位（m）比 1.0——口径疑似笔误已写进 criteria 的 why，等价优先
+        self.assertFalse(L.over("joints_from_skeleton", "fit_resid", 0.5))
+        self.assertTrue(L.over("joints_from_skeleton", "fit_resid", 1.2))
+        self.assertTrue(L.over("joints_from_skeleton", "closest", 151))
+
     def test_units_survive(self):
         self.assertEqual(L.rule("glb_gate", "joints").unit, "骨")
 

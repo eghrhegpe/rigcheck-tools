@@ -15,6 +15,7 @@ import os
 import sys
 
 import numpy as np
+import limits as LIM
 
 try:
     import bpy
@@ -133,7 +134,7 @@ def main(argv=None):
     out["all_p95"] = round(float(np.percentile(ro, 95)), 2)
     out["self_int"] = int(mg.near_nonadjacent(P, E, mv, 0.002))
     out["curl"] = segs
-    out["verdict"] = "PASS" if out["all_p95"] <= 1.30 else "FAIL"
+    out["verdict"] = "FAIL" if LIM.over("hand_web_cut", "web_p95", out["all_p95"]) else "PASS"
     res.update(out)
     print("WEB_CUT 切面 %d（%d→%d）｜curl %s｜同指 p95 %s｜全 p95 %s｜自交 %d｜%s" % (
         n_kill, faces_before, len(m.data.polygons), ",".join(str(x) for x in segs),
