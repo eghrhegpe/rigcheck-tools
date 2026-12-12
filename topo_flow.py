@@ -116,6 +116,17 @@ def verdict_of(gates, n_quad=None):
     return "pass"
 
 
+def _bt_hot_line(q):
+    hot = q.get("bowtie_hot") or []
+    if not hot:
+        return "  蝶形热点  —"
+    top = hot[:3]
+    txt = "、".join(
+        f"#{h['face']} {h['area_mm2']:.0f}mm²@({h['c_mm'][0]:.0f},{h['c_mm'][1]:.0f},{h['c_mm'][2]:.0f})"
+        for h in top)
+    return f"  蝶形热点  {txt}（面号可直接在 blender 选，坐标 mm，Y 向上）"
+
+
 def _warp_line(q):
     """翘曲定位一行：折叠面（>90°）比一般翘曲（>30°）更该被看见，分开报。"""
     if not q.get("count"):
@@ -142,7 +153,8 @@ def render(rep, gates, name):
              f"四边 {q['count']:,} / 三角 {rep['faces_tri']:,} / N-gon {rep['faces_ngon']:,}"
              f"（quad {rep['quad_ratio'] * 100:.1f}%）  h={rep['h_mm']:.2f}mm",
              f"  四边畸变  sj_min={_f(q['sj_min'])}  sj_p05={_f(q['sj_p05'])}  "
-             f"{bt_txt}  翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  "
+             f"{bt_txt}  翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  ",
+             _bt_hot_line(q),
              f"正交p95={_f(q['ortho_cos_p95'], 3)}  角偏差p95={_f(q['angle_dev_p95'])}°  "
              f"扭转p95={_f(q['warp_p95'])}°",
              _warp_line(q),

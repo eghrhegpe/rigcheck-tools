@@ -115,7 +115,7 @@ def bowtie_mask(V, Q):
     return seg_hit(a, b, c, d) | seg_hit(b, c, d, a)
 
 
-def bowtie_stats(qf, bt):
+def bowtie_stats(qf, bt, V=None, Q=None):
     """蝶形的三个读数：个数、面积占比、>10mm² 的大面数。
 
     为什么不能只报个数：独角兽 88 个蝶形里 43 个 >10mm²，丛雨 126 个里只有 12 个——
@@ -124,8 +124,21 @@ def bowtie_stats(qf, bt):
     area = qf["area"]
     tot = float(np.sum(area)) if area.size else 0.0
     pct = round(float(np.sum(area[bt])) / tot * 100, 3) if tot > 0 else None
-    return {"bowtie": int(bt.sum()), "bowtie_area_pct": pct,
-            "bowtie_big": int((area[bt] * 1e6 > WARP_BIG_MM2).sum())}
+    out = {"bowtie": int(bt.sum()), "bowtie_area_pct": pct,
+           "bowtie_big": int((area[bt] * 1e6 > WARP_BIG_MM2).sum())}
+    # 热点面：面号 + 面积 + 质心（mm）。面号能贴回 blender 的 polygon index，
+    # 质心能直接当拣选球心——没有坐标，面号在 2 万面里没法肉眼找。
+    if V is not None and Q is not None and bt.any():
+        idx = np.flatnonzero(bt)
+        ctr = np.asarray(V, dtype=float)[Q[idx]].mean(axis=1) * 1000.0
+        order = idx[np.argsort(-area[idx])][:10]
+        pos = {int(i): j for j, i in enumerate(idx)}
+        out["bowtie_hot"] = [{"face": int(i), "area_mm2": round(float(area[i] * 1e6), 3),
+                              "c_mm": [round(float(v), 2) for v in ctr[pos[int(i)]]]}
+                             for i in order]
+    else:
+        out["bowtie_hot"] = []
+    return out
 
 
 def vertex_stats(n, faces, edges):
@@ -267,8 +280,8 @@ def summarize(V, faces):
     qf = quad_fields(V, Q)
     st = vertex_stats(n, faces, E)
     sing = singular_clusters(n, E, st["valence"], st["boundary"])
-    bst = (bowtie_stats(qf, bowtie_mask(V, Q)) if qi.size
-           else {"bowtie": 0, "bowtie_area_pct": None, "bowtie_big": None})
+    bst = (bowtie_stats(qf, bowtie_mask(V, Q), V, Q) if qi.size
+           else {"bowtie": 0, "bowtie_area_pct": None, "bowtie_big": None, "bowtie_hot": []})
     arr95 = area_ratio_p95(V, faces, E)
     wl = warp_locate(V, Q, qf["warp"], qi, qf["area"]) if qi.size else None
     out = {
