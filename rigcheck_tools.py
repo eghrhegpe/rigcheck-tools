@@ -230,7 +230,7 @@ TOOLS = {
         "purpose": "资源区纯度闸：.blend / 带 skin 的 glb 一律不得落 rigcheck-assets（生成源目录例外），"
                    "目录名黑名单拦不住的复发路径由内容判"},
     "uv_from_2kpbr": {
-        "file": "uv_from_2kpbr.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
+        "file": "uv/uv_from_2kpbr.py", "runner": "blender_file", "digest": ("RESULT ", "Traceback"),
         "entry": "raw", "purpose": "把资源区 2Kpbr 原件的 UV 与单材质搬上已绑定件（按面内三点位置匹配，"
                                  "不改骨架/权重；103 材质 → 1 材质）",
     },
@@ -477,7 +477,7 @@ TOOLS = {
     },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
-        "digest": ("裙", "弹簧", "SKIRT_READ", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
+        "digest": ("裙", "弹簧", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
     "skirt_strain_field": {
@@ -780,23 +780,23 @@ TOOLS = {
         "doc": "docs/751", "what": "GLB UV 岛/重叠/缩放（技能包在直调）",
     "purpose": "GLB 侧 UV/贴图检查（uv_peek 的 GLB 分身, 2026-11-29）."},
     "uv_peek": {
-        "file": "uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
+        "file": "uv/uv_peek.py", "runner": "python", "digest": ("UV", "岛"),
         "doc": "docs/727", "what": "UV 岛统计：岛数/面积占比/密度（技能包在直调）",
     "purpose": "S5 侧进门检查（对应 obj_peek 的精神, 2026-11-28）."},
     "uv_regen": {
-        "file": "uv_regen.py", "runner": "python", "digest": ("UV", "重出", "UVREGEN"),
+        "file": "uv/uv_regen.py", "runner": "python", "digest": ("UV", "重出", "UVREGEN"),
         "purpose": "一条命令重出 UV：清点孤立点/退化面 → optcuts|xatlas|smart → pack → 当场出读数；--protect \"y0:y1[:front]\" 写 OptCuts 的 _weights sidecar（-s 权重上限）做缝规避带（ADR 二十.109/118）",
     },
     "uv_chart_shape": {
-        "file": "uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状", "UVSHAPE"),
+        "file": "uv/uv_chart_shape.py", "runner": "python", "digest": ("UV", "形状", "UVSHAPE"),
         "purpose": "量岛的胖瘦：紧凑度 4πA/P²、包围盒填充率、PCA 细长比、图集利用率——片少不等于好打包",
     },
     "uv_seam_metrics": {
-        "file": "uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝", "UVSEAM", "PNG"),
+        "file": "uv/uv_seam_metrics.py", "runner": "python", "digest": ("UV", "缝", "UVSEAM", "PNG"),
         "purpose": "缝/UV 质量读数：岛数（走 uv_peek 唯一口径）、面积畸变分位、缝长密度、缝压折边比例、可见缝（正交 z-buffer，只算两侧都露的）；--xatlas 可现场对照一轮（ADR 二十.107/114）",
     },
     "uv_swap": {
-        "file": "uv_swap.py", "runner": "python", "digest": ("UV", "装回"),
+        "file": "uv/uv_swap.py", "runner": "python", "digest": ("UV", "装回"),
         "purpose": "把重出的 UV 装回原 .blend（只改 UV 层，权重/形态键零改动），并按面把旧贴图重采样到新 UV；--verify 装完复核岛数缝长（ADR 二十.113，茉子八件全 0 失配）",
     },
     "seam_zones": {
@@ -804,7 +804,7 @@ TOOLS = {
         "purpose": "把缝按分区记账并出图（含浓缩比＝可见缝占比÷可见面积占比）：head 档走器官语义（眼/眉/鼻/嘴/发际/耳侧，测地最近锚点，锚点按人像比例估）；limb 档走长轴三段×前后六带；body 档走领口/胸/腹/髋摆/下缘五段×前后；回答「这条缝糊在哪儿」（ADR 二十.118）",
     },
     "uv_shot": {
-        "file": "uv_shot.py", "runner": "python", "digest": ("UV", "出图", "UVSHOT"),
+        "file": "uv/uv_shot.py", "runner": "python", "digest": ("UV", "出图", "UVSHOT"),
         "purpose": "UV 变体出图（可复现）：checker = 把 UV 当棋盘渲染读「有没有切缝线/方格被拉歪」（Blender 正交，--view front|side|back），heat = 逐面面积畸变热图（口径直接调 uv_seam_metrics.measure，--json 存分位）；多 --obj 自动并排成一张对照图（ADR 二十.118）",
     },
     "shell_weld_probe": {
@@ -816,19 +816,19 @@ TOOLS = {
         "purpose": "把按片切开后复制顶点的发件焊回连续皮（绑骨前第一步）；SHARP_DEG 按二面角补回硬边，否则切口法线并成一体会「化掉」。莲实测 813 壳→1、边界边 7707→221、静止外观不变（ADR 二十.184）",
     },
     "uv_seam_atlas": {
-        "file": "uv_seam_atlas.py", "runner": "python", "digest": ("UV", "缝位", "UVSEAM_ATLAS"),
+        "file": "uv/uv_seam_atlas.py", "runner": "python", "digest": ("UV", "缝位", "UVSEAM_ATLAS"),
         "purpose": "把「缝切在头发的哪一处」画到 3D 背面：出 UV 空间两图（逐片上色 charts / 缝线 seams，黑=压在折边、红=落在平面），再用 uv_shot.py tex 贴回身上看。发件碎壳露缝的根因判读用它（ADR 二十.183）",
     },
     "uv_tex_check": {
-        "file": "uv_tex_check.py", "runner": "python", "digest": ("UV", "保真", "UVTEX"),
+        "file": "uv/uv_tex_check.py", "runner": "python", "digest": ("UV", "保真", "UVTEX"),
         "purpose": "真实贴图搬迁的逐面保真度：同三角在旧 UV 从源图取色、新 UV 从烘后图取色，报 Δ 分位与超阈面占比；恒等对照钉下限（p50≈0.001）。棋盘替身验不出角错配，搬迁一律用它复算（ADR 二十.118 十四）",
     },
     "uv_topology": {
-        "file": "uv_topology.py", "runner": "python", "digest": ("UV", "拓扑", "TOPO"),
+        "file": "uv/uv_topology.py", "runner": "python", "digest": ("UV", "拓扑", "TOPO"),
         "purpose": "拓扑底账：按面连通块分壳，报边界环数/环长/环围面积占壳面积比/非流形边/蝴蝶结顶点，判 OPEN|MIXED|PINHOLE。判开口只用「围面积÷壳面积」，不数边界边（二十.118 曾把 234 条边界边当脖口，翻成「主壳是圆盘」）",
     },
     "uv_verdict": {
-        "file": "uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC", "UVDENS"),
+        "file": "uv/uv_verdict.py", "runner": "python", "digest": ("UV", "判决", "UVDEC", "UVDENS"),
         "purpose": "UV 缝/畸变轨的共享判决：一条命令出八件一张表（片数/缝与可见缝除√A/p95/p99/逐面纹素密度/翻面），码 SEAM_CLEAN|OK|KNOWN|WARN|FAIL_GEOM|INVALID_SCALE；闸门值一律取 mesh_guard，--base 加回归轨（二十.118 十五）",
     },
     "leg_ledger": {
@@ -862,11 +862,11 @@ TOOLS = {
         "purpose": "本地头身分离：包围盒最长轴判 up，按 --cut 高度分数 bisect，切面 holes_fill 封口，导出 Y-up 的 head_part.obj / body_part.obj + cut_stats.json（壳数/面积/点数）。原在绑定区 uv_conncomp_20261202，随清理迁入，算法未改只换 argparse。用途上限：切几何不改比例，头件单独重生成前先跑 head_ratio",
     },
     "uv_overlap": {
-        "file": "uv_overlap.py", "runner": "python", "digest": ("UV", "重叠", "UVOVL"),
+        "file": "uv/uv_overlap.py", "runner": "python", "digest": ("UV", "重叠", "UVOVL"),
         "purpose": "GLB 的 UV 壳重叠读数（uv_verdict 缺的那一条）：逐 primitive 取 TEXCOORD_0，同材质内才判重叠，网格桶 + AABB 预筛 + SAT/半平面裁剪算真实重叠面积，尘埃阈 1e-6（@4096² 约 17px²）；另报镜像复制壳与利用率。判码 NO_UV|TOO_BIG|NO_OVERLAP|DUST|OVERLAP。原在绑定区 uv_overlap_probe.py，随绑定区清理迁入，算法未改，只加 CLI 与两道闸门（无 UV / 超 --max-tris 直接拒，不静默报干净）",
     },
     "uv_transfer": {
-        "file": "uv_transfer.py", "runner": "blender", "digest": ("UV", "搬UV", "UVT"),
+        "file": "uv/uv_transfer.py", "runner": "blender", "digest": ("UV", "搬UV", "UVT"),
         "purpose": "按顶点坐标把 UV 从 A 件搬到 B 件，**允许目标面数是源的子集**（uv_swap 是同拓扑装回，删过面/拆过壳会失配）。命中率 < --min-hit(0.98) 判 FAIL 不写文件。本件 head 8508→8292 面命中 1.0000，装完 uv_verdict 回 charts=1/缝0",
     },
     "weight_move": {
@@ -890,10 +890,10 @@ TOOLS = {
         "purpose": "正视图量虹膜宽/眼距/眼线高，全部折成尺度无关比值（iris_over_dist、iris_per_mille_H、eye_y_from_top_per_mille_H）。不继承原 measure_eye_width.py 的写死像素框（L 250–410 / R 560–720、ortho 0.17634、固定 PASS 文案）——那只对一张图成立；改按连通域自动挑左右对称的一对眼。掩膜两档：dark（默认，亮度阈+开运算去睫毛眉毛，色相无关）/ blue（原 B>R+0.03 规则，复现旧读数）。--overlay 画检出框与宽度线，尺子先过眼睛再谈结论。局限：只吃正视图，侧倾>10° 读数会偏；虹膜若与睫毛同色连成一片会并成一团（调 --thr/--open）。桩用 --selftest（两档各一组同比例双分辨率）",
     },
     "uv_atlas_match": {
-        "file": "uv_atlas_match.py", "runner": "python", "digest": ("UVATLAS",),
+        "file": "uv/uv_atlas_match.py", "runner": "python", "digest": ("UVATLAS",),
         "purpose": "判「这份 UV 和这张图集是不是一对」——uv_verdict 只看缝长/畸变/翻面，UV 可以在几何上满分却和图集完全不对应（贴上去满身黑斑错色，渲一张才知道）。把 UV 三角形栅格化得 U，图集非纯黑像素得 P，报 cover=|U∩P|/|U|（腐蚀 --erode 像素后算，避抗锯齿虚高）与 fill=|U∩P|/|P|，判码 MATCH|MISMATCH|NO_UV，另出洋红/绿/白三色叠图。局限：footprint 吻合但内容错位（例如同一团岛形、逐面偏移）时 cover 仍可能 >0.95，只靠 cover 判不出——要坐实得配镜像一致性（对称件上镜像顶点采到的色应相近，实测交付 head ΔR 0.225 vs 随机 0.272）。桩用 --selftest（自洽对 / 平移失配 / 纯黑图）",
     },
-    "uv_area_budget": {        "file": "uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
+    "uv_area_budget": {        "file": "uv/uv_area_budget.py", "runner": "python", "digest": ("UV", "预算"),
         "doc": "docs/727", "what": "UV 面积预算：部件面积占比 vs 配额（技能包 s4a 在直调）",
     "purpose": "UV 面积预算表 + 连通件渲染图（给用户选版时看的那张图）。"},
     "glb_texture_peek": {
@@ -1328,7 +1328,7 @@ TOOLS = {
         "purpose": "本地头身分离（Blender bisect + 补洞），产出可单独上传 Tripo 的头件。"},
     "tripo_finale": {"file": "tripo_finale.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 重做线 finale 通用管线（2026-11-29 收拢）"},
-    "uv_layout_png": {"file": "uv_layout_png.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "uv_layout_png": {"file": "uv/uv_layout_png.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "OBJ 的 UV 布局图导出（Blender 5.2 uv.export_layout）。"},
     "xfer_weights": {"file": "xfer_weights.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "零重绑「搬权重」：新网格 ← 旧 blend 已绑网格（莲 2026-12-02 实测的通用化）。"},

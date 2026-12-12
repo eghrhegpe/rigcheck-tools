@@ -136,7 +136,7 @@ for f in range(1, FRAMES + 1):
         _d = np.array([pl.hit_depth(_trees, Vector(q)) for q in _q]) * 1000.0
         pen_curve.append({"f": f, "n": int((_d > 2.0).sum()), "max_mm": round(float(_d.max()), 2)})
         if os.environ.get("PEN_VERBOSE"):
-            print("PEN f=%d n=%d max=%.1f" % (f, int((_d > 2.0).sum()), float(_d.max())))
+            print("SKIRT_PEN f=%d n=%d max=%.1f" % (f, int((_d > 2.0).sum()), float(_d.max())))
 V = np.array(verts)                    # (F, n, 3)
 T = np.array(tips)                     # (F, k, 3)
 
