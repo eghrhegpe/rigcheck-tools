@@ -282,8 +282,11 @@ if os.environ.get("PFIELD") in ("1", "2") and LEGNAMES:
                 r = g = b = 0.55
             col.data[i].color = (r, g, b, 1.0)
         ev.to_mesh_clear()
-    _json.dump({"peak_f": _pf, "deg": DEG, "src": os.path.basename(bpy.data.filepath),
-                "parts": stats}, open(os.path.join(outd, "pfield.json"), "w"), indent=1)
+    _pfj = os.path.join(outd, "pfield.json")
+    with open(_pfj + ".tmp", "w", encoding="utf-8") as fh:
+        _json.dump({"peak_f": _pf, "deg": DEG, "src": os.path.basename(bpy.data.filepath),
+                    "parts": stats}, fh, indent=1)
+    os.replace(_pfj + ".tmp", _pfj)
     print("PFIELD peak_f=%d %s" % (_pf, " ".join("%s max=%.1f n>2=%d n>10=%d area=%.1fcm2 meanD=%.1f pushV=%.0fmm3"
           % (s0["obj"], s0["max_mm"], s0["n_over2"], s0["n_over10"], s0["area_cm2"],
              s0["mean_depth_mm"], s0["push_vol_mm3"]) for s0 in stats)))
@@ -364,8 +367,9 @@ if SHOTS:
     print("SKIRT_SHOTS %s" % outd)
 if os.environ.get("TIPSJSON") == "1":
     import json as _j
-    _j.dump({"spring": SPRING, "deg": DEG, "frames": FRAMES,
-             "tips": [{k: [round(float(x), 5) for x in v] for k, v in tf.items()} for tf in tips]},
-            open(os.path.join(outd, "tips_s%d.json" % SPRING), "w"))
+    _tj = os.path.join(outd, "tips_s%d.json" % SPRING)
+    with open(_tj + ".tmp", "w", encoding="utf-8") as fh:
+        _j.dump({"spring": SPRING, "deg": DEG, "frames": FRAMES,
+                 "tips": [{k: [round(float(x), 5) for x in v] for k, v in tf.items()} for tf in tips]}, fh)
     print("TIPSJSON %s" % os.path.join(outd, "tips_s%d.json" % SPRING))
 print("SKIRT_DONE")
