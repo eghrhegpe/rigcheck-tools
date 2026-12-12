@@ -66,8 +66,6 @@ def setpose(deg):
     set_bone_euler(arm, "DEF-thigh.L", deg)
 
 
-fs_idx = [tuple([p.vertices[0]] + [p.vertices[k], p.vertices[k + 1]] for p in [])
-          ] if False else []
 fs_idx = []
 for p in me.polygons:
     if all(i in sel for i in p.vertices):

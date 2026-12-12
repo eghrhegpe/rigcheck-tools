@@ -59,7 +59,7 @@ def main(argv=None):
     o = parse_kv_argv(argv)
     from pose import pose_sweep as ps
     import hand_views as hv
-    import mesh_guard as mg
+    from mesh import mesh_guard as mg
     import finger_count as fc
 
     side = str(o.get("side", "R")).upper()[:1]

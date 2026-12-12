@@ -39,7 +39,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 import os, sys
-from rig_names import resolver
+from rig.rig_names import resolver
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from riglib import bind_action, clear_pose, pick_armature  # noqa: E402

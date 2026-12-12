@@ -24,7 +24,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 import numpy as np
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 from rigcheck_util import write_json, read_json  # noqa: E402
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree

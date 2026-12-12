@@ -1,3 +1,4 @@
+from rigcheck_util import write_json, read_json
 # -*- coding: utf-8 -*-
 """skirt_schematic.py — 裙骨示意图（三视图：正视 / 侧视 / 俯视）
 
@@ -65,7 +66,6 @@ if "--draw" in sys.argv:
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rigcheck_util import write_json, read_json
 import bpy  # noqa: E402
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 part = argv[0] if argv else "tripo_part_7"

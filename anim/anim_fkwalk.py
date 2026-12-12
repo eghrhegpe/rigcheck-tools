@@ -19,7 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import os
 import sys
-from rig_names import resolver
+from rig.rig_names import resolver
 import numpy as np
 from mathutils import Euler, Vector
 

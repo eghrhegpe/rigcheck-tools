@@ -58,7 +58,7 @@ def main(argv=None):
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
     from weight import weight_cross as wc
-    import mesh_guard as mg
+    from mesh import mesh_guard as mg
     from pose import pose_sweep as ps
 
     side = str(o.get("side", "R"))

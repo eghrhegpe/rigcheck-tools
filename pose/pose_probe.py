@@ -21,7 +21,7 @@ import sys, os, json, math, argparse
 import bpy
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Vector, Matrix
-from rig_name_map import SLOTS, REQUIRED, map_names
+from rig.rig_name_map import SLOTS, REQUIRED, map_names
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ap = argparse.ArgumentParser()

@@ -17,7 +17,6 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import os as _os, sys as _sys
 from core import cli
 import bpy
 import bmesh
@@ -41,7 +40,7 @@ if not src or not out_json:
     raise SystemExit("need --src and --out-json")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集
+from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集
 import riglib  # noqa: E402
 
 meshes, _, _ = riglib.import_model(src)

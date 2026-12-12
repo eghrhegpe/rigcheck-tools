@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 族目录：上提一层
-from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 uv_peek/uv_conncomp 同源）
+from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 uv_peek/uv_conncomp 同源）
 
 WEIGHT_NAMES = {0: "BDEF1", 1: "BDEF2", 2: "BDEF4", 3: "SDEF", 4: "QDEF"}
 MORPH_NAMES = {

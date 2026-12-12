@@ -243,7 +243,7 @@ print("SKIRT_READ spring=%d drop_mm=%.2f disp_max_mm=%.2f vpeak_f=%d tip_disp_ma
       % (SPRING, drop, float(disp.max()), peak_v + 1,
          float(Td.max() * 1000.0), peak_t + 1))
 for i, (ob2, nm2) in enumerate(PARTS):
-    lo = 0 if i == 0 else sum(len(x.data.vertices) if False else 0 for _ in ())
+    lo = 0
     print("SKIRT_PART %s verts_in_stat=%d" % (nm2, (len(ob2.data.vertices) if i == 0 else int(BAND[nm2].sum()))))
 np.savez_compressed(os.path.join(outd, "skirt_spring_%s.npz" % TAG),
                     V=V, T=T, tips=np.array(TIPS), keys=np.array(KEYS))

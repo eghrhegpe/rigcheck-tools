@@ -43,8 +43,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from mesh_topo import component_labels  # noqa: E402  并查集唯一实现
-from rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
+from mesh.mesh_topo import component_labels  # noqa: E402  并查集唯一实现
+from rig.rig_profile import (GEOM_HEAD_GAP, GEOM_HEAD_GAP_BAND, GEOM_SPAN_LONG,
                          GEOM_SPAN_SECOND, GEOM_TOP_HIGH, HAIR_ROOT_ANCHOR,
                          HAIR_SEGMENTS)
 from rigcheck_util import (side_or_x as _side_or_x, lr_sign_from_rig,
@@ -1089,7 +1089,7 @@ def main(argv=None) -> int:
     nparts = len(made)
     if "merge-zones" in o:
         try:
-            from split_gate import MAX_VERT_SHARE
+            from split.split_gate import MAX_VERT_SHARE
             cap = int(MAX_VERT_SHARE * len(body.data.vertices))
         except Exception:   # 闸门模块不在时退回 45%（同一口径，仅防漂）
             cap = int(0.45 * len(body.data.vertices))

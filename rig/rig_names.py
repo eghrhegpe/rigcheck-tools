@@ -1,7 +1,4 @@
 """骨名族解析：同一批绑定/动作工具要能同时认 Rigify 与 mixamo 类骨架。
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 背景（2026-09-12 / 2026-12-09）：`anim_walkgen.py`、`anim_limits.py`、`anim_playback.py`
 都写死 `DEF-foot.L` / `thigh_fk.*`，mixamo 类骨架（`mixamorig:LeftFoot`）一跑就 KeyError
@@ -14,6 +11,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
     r = resolver(arm)
     r("foot", "L")   # → "mixamorig:LeftFoot" 或 "DEF-foot.L"
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+
 FAMILIES = {
     "hips": ["DEF-hips", "hips", "mixamorig:Hips", "Hips", "root"],
     "head": ["DEF-head", "head", "mixamorig:Head", "Head"],

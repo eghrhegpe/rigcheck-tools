@@ -6274,6 +6274,31 @@ class TestCIGateRunsAllTests(unittest.TestCase):
                         "CI 回归步骤被改回只跑单个文件了——其余 test_*.py 将重新变成无人执行的测试")
 
 
+class TestFamilyHealthGate(unittest.TestCase):
+    """族目录分层卫生：引导块唯一、位置在 docstring 之后、无未定义名。
+
+    2026-12-12 事故实录：迁移脚本删旧引导时按「固定 3 行」删，而仓库里引导块有 2 行/3 行
+    两种形态 ⇒ 28 个文件被连带吃掉紧随其后的真实 import（`chain_scan` 丢
+    `import bpy, sys, json, numpy as np`）。`py_compile` 全过、所有门禁全绿——因为这些多是
+    bpy 直跑件，破坏只在 Blender 里以 NameError 显形。这条测试钉的就是「别再静默发生」。
+    """
+
+    def test_families_boot_unique_and_no_undefined_names(self):
+        import toollint
+        res = toollint.check_family_health(HERE)
+        self.assertFalse(res["error"], res["error"])
+        self.assertEqual([], res["dup_boot"], "族目录件出现重复引导块")
+        self.assertEqual([], res["boot_before_doc"], "引导块插在 module docstring 之前")
+        self.assertEqual([], res["f821"], "族目录件存在未定义名（F821）")
+        self.assertGreater(res["checked"], 300, "族目录件数量异常，判据可能没跑起来")
+
+    def test_gate_available(self):
+        """判据本身要能跑出数——`skipped` 不算通过（那等于「没判」）。"""
+        import toollint
+        res = toollint.check_family_health(HERE)
+        self.assertFalse(res.get("skipped"), res.get("skipped"))
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉

@@ -36,7 +36,6 @@ from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import os as _os, sys as _sys
 from riglib import pick_armature, mesh_children, clear_pose, neutralize_double_deform, sample_world  # noqa: E402
 from rigcheck_util import gate_mm, repo_rel  # noqa: E402  （R9-F6：闸门口径唯一实现；路径唯一归口）
 

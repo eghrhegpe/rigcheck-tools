@@ -266,7 +266,7 @@ def render_tint(arm, meshes, shot, outdir, tag, res=760):
 
     from mathutils import Vector
 
-    from mesh_tint import tint_by_vertex, use_vertex_color
+    from mesh.mesh_tint import tint_by_vertex, use_vertex_color
     from riglib import depsgraph_bbox, mesh_children, setup_ortho_camera
     import facing as facing_mod
 

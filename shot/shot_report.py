@@ -24,7 +24,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys, os, json, argparse
 from PIL import Image, ImageDraw, ImageFont, ImageChops, ImageFilter, ImageOps
-import os as _os, sys as _sys  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 
 CJK = "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc"

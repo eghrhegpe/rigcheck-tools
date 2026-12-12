@@ -10,7 +10,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, json, glob, os, sys
 from mathutils import Vector
-import os as _os, sys as _sys  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 def cls(n):
     n=n.lower()

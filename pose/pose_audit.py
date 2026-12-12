@@ -1,7 +1,4 @@
 """静置姿态审计：上臂俯仰 / 肘弯 / 腕弯 → T / A / NONCANON。
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 为什么要有这一件（2026-12-06）：
     Tripo 自动绑定会把生成端的 T 姿重新摆成"上臂下垂 + 肘弯 + 腕弯"的折线手。
@@ -22,6 +19,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import json
 import math
 import os
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys
 
 

@@ -13,14 +13,13 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import os as _os, sys as _sys
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import os
 import sys
 import bpy
 import numpy as np
 
-import rig_health as rh
+from rig import rig_health as rh
 
 SD = os.environ.get("SIDE", "L")
 DISP = float(os.environ.get("DISP", 60.0)) / 1000.0

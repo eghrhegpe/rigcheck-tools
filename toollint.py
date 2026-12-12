@@ -931,6 +931,78 @@ def _self_spawns_blender(path: Path) -> bool:
     return False
 
 
+def check_family_health(here: Path):
+    """规则 35：族目录件的「迁移卫生」+ 未定义名（硬）。
+
+    三条判据，全部来自 2026-12-12 的真实事故，不是假想：
+
+    ① 引导块重复：同一文件出现 ≥2 段 `import os as _os, sys as _sys` —— 迁移脚本对已有
+       引导的文件再插一次。冗余但会误导后来者改错那一段。
+    ② 引导块在 module docstring **之前**：docstring 于是退化成普通字符串，
+       `ast.get_docstring` 返回空，016 里「用途」整列变成「—」（实测 4 例）。
+    ③ flake8 F821（未定义名）：迁移按「固定 3 行」删旧引导，吃掉紧随其后的真实 import，
+       28 个文件中招（`chain_scan` 丢 `import bpy, sys, json, numpy as np`）。
+       **py_compile 全过、其余门禁全绿**——因为多是 bpy 直跑件，破坏只在 Blender 里显形。
+       F821 是唯一能在提交前抓到它的静态判据。
+
+    flake8 不可用时跳过（不红）：这是**本仓自带依赖**（`pip install flake8` 已在 setup 里），
+    但别人的树没有——拿它判红等于拿错尺子。
+    """
+    res = {"dup_boot": [], "boot_before_doc": [], "f821": [], "checked": 0,
+           "skipped": "", "error": ""}
+    try:
+        import registry
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"无法 import registry：{e}"
+        return res
+    fams = [d.name for d in registry.family_dirs(here)]
+    if not fams:
+        res["skipped"] = "无族目录：分层尚未开始"
+        return res
+    files = []
+    for fam in fams:
+        files += [p for p in sorted((here / fam).glob("*.py")) if p.name != "__init__.py"]
+    if not files:
+        return res
+    import ast as _ast
+    BOOT = "import os as _os, sys as _sys"
+    for p in files:
+        src = p.read_text(encoding="utf-8", errors="replace")
+        rel = str(p.relative_to(here))
+        # 只数**顶格**的：函数内的 `    import os as _os …` 是自包含引导（该函数被单独拷出去跑
+        # 时的依赖），不是重复插入。2026-12-12 实测 4 件都是这种合法写法。
+        if sum(1 for ln in src.splitlines() if ln.startswith(BOOT)) > 1:
+            res["dup_boot"].append(rel)
+        try:
+            tree = _ast.parse(src)
+        except SyntaxError:
+            continue
+        res["checked"] += 1
+        doc = _ast.get_docstring(tree)
+        if doc:
+            boot_at = src.find(BOOT)
+            q = '"""' if '"""' in src else "'''"
+            doc_end = src.find(q, src.find(q) + 3)
+            if 0 <= boot_at < doc_end:
+                res["boot_before_doc"].append(rel)
+
+    # ③ F821：一次子进程跑全族（逐文件起 flake8 会把秒级门禁拖成分钟级）
+    try:
+        cp = subprocess.run([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
+                             "--max-line-length=200", *[str(p) for p in files]],
+                            capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError):
+        res["skipped"] = "flake8 不可用：未定义名判据跳过"
+        return res
+    if cp.returncode not in (0, 1):        # 1 = 有发现；其它 = 工具本身没跑成
+        res["skipped"] = f"flake8 返回 {cp.returncode}：判据跳过"
+        return res
+    for ln in (cp.stdout or "").splitlines():
+        if "F821" in ln:
+            res["f821"].append(ln.strip())
+    return res
+
+
 def check_index_coverage(root: Path, here: Path):
     """规则 18：`docs/016` 必须覆盖盘上每个根级脚本（2026-12-06）。
 
@@ -2108,6 +2180,33 @@ def run(root: Path, here: Path) -> int:
                   "（基线随删随更；确认已归档再改 scripts_root_baseline.py）：…… 其余略")
         print(f"toollint/scripts-increment：新增未收编 {len(sinc['new_unregistered'])} / "
               f"存量未收编 {len(sinc['stock_unregistered'])} / 名单缺项 {len(sinc['dropped'])}")
+
+    # ── 规则 35：族目录件迁移卫生 + 未定义名（硬）──
+    fh = check_family_health(here)
+    if fh["error"]:
+        rc = 2
+        refused = True
+        print("× " + fh["error"] + "（rc=2，拒绝执行）")
+    else:
+        if fh["dup_boot"]:
+            rc = 1
+            print(f"× 族目录件引导块重复 {len(fh['dup_boot'])} 个（迁移脚本对已有引导的文件再插一次）：")
+            for rel in fh["dup_boot"][:8]:
+                print("   - " + rel)
+        if fh["boot_before_doc"]:
+            rc = 1
+            print(f"× 引导块插在 module docstring 之前 {len(fh['boot_before_doc'])} 个"
+                  "（docstring 退化成普通字符串，016 用途列变「—」）：")
+            for rel in fh["boot_before_doc"][:8]:
+                print("   - " + rel)
+        if fh["f821"]:
+            rc = 1
+            print(f"× 族目录件未定义名 {len(fh['f821'])} 处（F821：迁移吃掉 import 的典型长相）：")
+            for ln in fh["f821"][:10]:
+                print("   - " + ln)
+        if not (fh["dup_boot"] or fh["boot_before_doc"] or fh["f821"]):
+            note = f"，F821 判据跳过（{fh['skipped']}）" if fh["skipped"] else ""
+            print(f"toollint/family-health：{fh['checked']} 件引导唯一、位置正确、无未定义名{note}")
 
     # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
     icov = check_index_coverage(root, here)

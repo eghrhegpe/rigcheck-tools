@@ -83,7 +83,7 @@ def main(argv=None):
 
     def measure(deg):
         from mathutils import Matrix
-        import mesh_guard as mg
+        from mesh import mesh_guard as mg
         for b in arm.pose.bones:
             b.rotation_mode = "QUATERNION"
             b.matrix_basis = Matrix.Identity(4)

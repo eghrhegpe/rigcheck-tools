@@ -185,7 +185,7 @@ def ankle_traj(side, phase, stride, duty, lift, ground_z):
     """ground_z 传的是**踝点**的静息高度（不是鞋底），否则整条腿会往下沉 88mm。"""
     """phase ∈ [0,1)。支撑相从 +stride/2 线性后滑到 −stride/2；摆动相抬弧前摆。"""
     if stride <= 1e-6:
-        return ANK[s] if False else None
+        return None  # 原 `ANK[s] if False` 是死分支（s 未定义），pyflakes F821
     sgn = 1.0 if side == "L" else -1.0
     x = 0.0
     if phase < duty:

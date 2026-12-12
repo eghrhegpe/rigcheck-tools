@@ -1,3 +1,4 @@
+from rigcheck_util import read_json  # noqa: E402
 """从连通壳建手臂链（M0 路线，§二十.161）。
 
 用于"手臂是独立壳"的件（莲系）。与 UV 岛版的差异：
@@ -31,7 +32,6 @@ sh_d = float(A[A.index("--shoulder-d") + 1]) if "--shoulder-d" in A else 0.075
 sh_d_given = "--shoulder-d" in A   # 显式给了就必须生效，不能再被 joints 覆盖
 JNT = read_json(A[A.index("--joints") + 1]) if "--joints" in A else None
 
-from rigcheck_util import read_json  # noqa: E402
 from core.topo import components  # noqa
 
 U, F, HD = 17.5, 15.2, 10.8   # 上臂/前臂/手 占身高%

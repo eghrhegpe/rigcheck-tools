@@ -22,7 +22,7 @@ import sys
 from mathutils import Vector
 
 import obj_facing  # noqa: E402  朝向判据（别再硬编码「正面朝 +X」，混元件朝 ±Z）
-from mesh_topo import union_find  # noqa: E402
+from mesh.mesh_topo import union_find  # noqa: E402
 from riglib import static_bbox as mesh_bbox  # noqa: E402  rest 包围盒唯一实现
 
 

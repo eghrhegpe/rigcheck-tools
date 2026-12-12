@@ -19,7 +19,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import argparse, json, os, sys, subprocess, tempfile
 import numpy as np
 from PIL import Image
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 from rigcheck_util import write_json  # 读数落盘唯一写法：tmp+fsync+replace
 
 RENDER_PY = r'''

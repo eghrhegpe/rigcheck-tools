@@ -38,7 +38,6 @@ import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import os as _os, sys as _sys
 from rigcheck_util import script_argv, read_json  # noqa: E402
 
 TOOL_REV = 1
@@ -134,6 +133,7 @@ def _pick_auto(shells, up_axis):
 
 
 def _obj_mode(args):
+    import bpy
     import numpy as np
     src = args["obj"]
     P, faces, face_sh, shells = _obj_shells(src)

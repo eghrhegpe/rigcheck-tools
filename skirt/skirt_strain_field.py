@@ -1,3 +1,4 @@
+from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+replace / 显式 UTF-8 读回）
 """skirt_strain_field.py — 裙「受力场」检测：逐顶点边长增量 + 空间染色 + gate 判词
 
     blender -b --factory-startup -P skirt_strain_field.py -- <blend> <outdir>
@@ -97,7 +98,6 @@ import numpy as np
 
 import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # 共用 edge_delta_mm / per_vertex_max / verdict_of（口径与 probe_deform 同源）
-from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+replace / 显式 UTF-8 读回）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:

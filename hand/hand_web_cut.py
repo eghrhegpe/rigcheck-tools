@@ -18,7 +18,6 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 import limits as LIM
 
 try:
@@ -40,7 +39,7 @@ def main(argv=None):
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
     from weight import weight_cross as wc
-    import mesh_guard as mg
+    from mesh import mesh_guard as mg
     import hand_pose as hp
     import hand_web_blend as hwb
 

@@ -24,7 +24,6 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import os as _os, sys as _sys
 
 import riglib
 from pose_prims import (  # noqa: F401  re-export：姿态原语下沉（2026-12-12，断 4 元环）
@@ -55,7 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 import pose_util  # noqa: E402  （摆骨前静音约束：rigify 的 COPY_TRANSFORMS 会盖掉直接摆骨）
-import rig_profile as rp                        # noqa: E402
+from rig import rig_profile as rp                          # noqa: E402
 
 # 2026-12-11 修复：批23 把 mm/MIN_EDGE 搬进 core.metrics、SWEEP_REV 在重构里丢了，
 # 但下方 8 处仍在读旧名 → 跑到就是 NameError（toollint/unbound-name 只报数不修）。

@@ -31,7 +31,7 @@ except ModuleNotFoundError:                     # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-import mesh_guard as mg
+from mesh import mesh_guard as mg
 
 
 def _edges(ob):
