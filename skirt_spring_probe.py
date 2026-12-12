@@ -21,6 +21,11 @@
 """
 import bpy, sys, os, math, json
 import numpy as np
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pen_ruler as pl          # noqa: E402  穿透唯一尺子（裙侧）
+from units_contract import waist_z  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outd = argv[0], argv[1]
@@ -66,13 +71,16 @@ if SPRING:
           % (len(sk), sum(len(s.joints) for s in sk), len(sb.colliders)))
 
 PARTNAMES = [x for x in (os.environ.get("PART") or "tripo_part_7,tripo_part_4").split(",") if x]
+LEGNAMES = [n for n in ("tripo_part_1", "tripo_part_2") if n in bpy.data.objects]
+PEN_STEP = max(1, int(os.environ.get("PEN_STEP", "2")))
 skirt = bpy.data.objects[PARTNAMES[0]]
 PARTS = [(bpy.data.objects[n], n) for n in PARTNAMES if n in bpy.data.objects]
 # 上衣件的裙区：只量 z ≤ 0.54 那一带（整件会把袖子/躯干算进位移）
 BAND = {}
 for ob, nm in PARTS:
     if nm != PARTNAMES[0]:
-        BAND[nm] = np.array([(ob.matrix_world @ v.co).z <= 0.545 for v in ob.data.vertices])
+        _wz = waist_z()
+        BAND[nm] = np.array([(ob.matrix_world @ v.co).z <= _wz for v in ob.data.vertices])
 
 # ── 动作：抬腿 70°（L_Thigh 局部 +X = 前抬）──
 DEG = float(os.environ.get("DEG", "70"))
@@ -116,11 +124,19 @@ def snap(f):
     return v, tips
 
 
-verts, tips = [], []
+verts, tips, pen_curve = [], [], []
 for f in range(1, FRAMES + 1):
     v, t = snap(f)
     verts.append(v)
     tips.append([t[bn] for bn in TIPS])
+    # 逐帧穿透（腿每帧都在动，BVH 必须重建；尺子与 render_matrix / pen_over_anim 同一把）
+    if LEGNAMES and os.environ.get("PEN", "1") == "1":
+        _trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGNAMES]
+        _q = v[::PEN_STEP]
+        _d = np.array([pl.hit_depth(_trees, Vector(q)) for q in _q]) * 1000.0
+        pen_curve.append({"f": f, "n": int((_d > 2.0).sum()), "max_mm": round(float(_d.max()), 2)})
+        if os.environ.get("PEN_VERBOSE"):
+            print("PEN f=%d n=%d max=%.1f" % (f, int((_d > 2.0).sum()), float(_d.max())))
 V = np.array(verts)                    # (F, n, 3)
 T = np.array(tips)                     # (F, k, 3)
 
@@ -138,6 +154,12 @@ for i, (ob2, nm2) in enumerate(PARTS):
     print("SKIRT_PART %s verts_in_stat=%d" % (nm2, (len(ob2.data.vertices) if i == 0 else int(BAND[nm2].sum()))))
 np.savez_compressed(os.path.join(outd, "skirt_spring_%s.npz" % TAG),
                     V=V, T=T, tips=np.array(TIPS), keys=np.array(KEYS))
+if pen_curve:
+    _pk = max(pen_curve, key=lambda r: (r["n"], r["max_mm"]))
+    print("SKIRT_PEN spring=%d peak_f=%d n=%d max=%.1fmm (step=%d)" % (
+        SPRING, _pk["f"], _pk["n"], _pk["max_mm"], PEN_STEP))
+    with open(os.path.join(outd, "pen_%s.json" % TAG), "w", encoding="utf-8") as fh:
+        json.dump({"spring": SPRING, "deg": DEG, "peak": _pk, "curve": pen_curve}, fh, indent=1)
 
 # ── 动态穿模：保持帧上按 z 带×方位格比半径（腿在裙外 = 腿 r > 裙 r + 2mm）──
 if os.environ.get("POKE", "0") == "1":
