@@ -38,6 +38,8 @@ CONTROLS = {
     "readout-fp": "tests/test_readout_fp_scope.py",
     "open-ww": "tests/test_open_without_with.py",
     "json-atomic": "tests/test_json_inline_dump.py",
+    "except-pass": "tests/test_except_pass.py",
+    "dead-defs": "tests/test_dead_defs.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
 }
 
@@ -85,6 +87,7 @@ BASELINES = [
     ("readout_fp_baseline", "FROZEN_FILES", "读数指纹名单"),
     ("open_ww_baseline", "FROZEN", "open() 裸用（按文件计数，只拦增量）"),
     ("json_atomic_baseline", "FROZEN", "json.dump 内联裸 open（按文件计数）"),
+    ("except_pass_baseline", "FROZEN", "except …: pass（按文件计数）"),
 ]
 
 

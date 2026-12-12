@@ -2286,6 +2286,25 @@ def run(root: Path, here: Path) -> int:
     print(f"toollint/json-atomic：新增 {len(jid['new'])} / 存量 {jid['debt']}（{jid['files']} 个文件）"
           f" / 待收紧 {len(jid['shrunk'])}")
 
+    ep = _trules.check_except_pass(here)
+    if ep["new"]:
+        rc = 1
+        print(f"× except …: pass 新增 {len(ep['new'])} 处（失败被吞成静默继续）：")
+        for f, ln, why in ep["new"][:15]:
+            print(f"   - {f}:{ln}  {why}")
+    if ep["shrunk"]:
+        print(f"· except-pass 清单可收紧 {len(ep['shrunk'])} 个文件：" + " ".join(ep["shrunk"][:8]))
+    print(f"toollint/except-pass：新增 {len(ep['new'])} / 存量 {ep['debt']}（{ep['files']} 个文件）"
+          f" / 待收紧 {len(ep['shrunk'])}")
+
+    dd = _trules.check_dead_defs(here)
+    if dd["new"]:
+        rc = 1
+        print(f"× 重复 def / return 后的死代码：{len(dd['new'])} 处：")
+        for f, ln, why in dd["new"][:10]:
+            print(f"   - {f}:{ln}  {why}")
+    print(f"toollint/dead-defs：{dd['debt']} 处（{dd['files']} 个文件）")
+
 
     unbound = check_unbound_names(here)
     if unbound:
@@ -2528,6 +2547,10 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
          trules.check_open_without_with(here, only=fileset)["new"]),
         ("json-atomic", "json.dump(..., open(p,'w')) 未走 atomic 写（半截 JSON = 坏读数）",
          trules.check_inline_json_dump(here, only=fileset)["new"]),
+        ("except-pass", "except …: pass（失败被吞成静默继续）",
+         trules.check_except_pass(here, only=fileset)["new"]),
+        ("dead-defs", "重复 def 覆盖 / return 之后的死代码",
+         trules.check_dead_defs(here, only=fileset)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)

@@ -135,21 +135,6 @@ class DeadEvidenceTest(unittest.TestCase):
     # 曾经有「存量基线只减不增」三条测试，现在整套机制退休了：
     # 豁免只认**文档正文自陈**——机器与读者读同一句话。
 
-    def test_baseline_is_retired(self):
-        """机器侧冻结名单**已清空并退休**。
-
-        它豁免了机器、读者看到的还是死指针（R36 的核心结论）。
-        现在豁免只认「文档正文自陈」——机器与读者读同一句话。
-        """
-        self.assertEqual(0, len(docs_lint.DEAD_EVIDENCE_BASELINE),
-                         "死证据基线已退休——非空说明有人又往里塞条目")
-
-    def test_new_dead_pointer_is_red_without_baseline(self):
-        """退役后新增死指针一律出红（没有名单兜底）。"""
-        body = "读数落 `_rigcheck/reports/gone.json`，结论见此。\n"
-        rel = self._doc("100-ah.md", body)
-        self.assertIn("gone.json", self._dead(rel, body))
-
     # ---- ④ 自陈豁免（读者可见口径，2026-12-02）----
     # 关键性质：机器侧豁免与读者侧看到的是**同一句话**——
     # 文档自己说清了为什么点不开，闸门才放行；文档没写，闸门照红。

@@ -82,5 +82,7 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(emit_rc(main()))   # 失败靠 AssertionError 抛，这里把成功明确成 0；别让 selftest 恒退 0
-    print(f"PASS {CASES} 项")
+    rc = emit_rc(main())                # 失败靠 AssertionError 抛，这里把成功明确成 0
+    if rc == 0:
+        print(f"PASS {CASES} 项")
+    raise SystemExit(rc)

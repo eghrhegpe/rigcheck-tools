@@ -919,3 +919,93 @@ def check_inline_json_dump(here: Path, only=None, frozen=None):
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
     return {"new": new, "debt": debt, "shrunk": shrunk,
             "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+
+
+# ──────────────────────────────────────── 规则 28：`except …: pass`（2026-12-12，115 处）
+def except_pass(here: Path, only=None):
+    """任何 `except X: pass` —— 失败被吞成静默继续，读数照旧 PASS。
+
+    与「silent-broad-except（宽 except 返回 None）」的区别：那条抓的是**宽泛+返回空**，
+    这条抓**窄类型+完全不动**——`except (AttributeError, TypeError): pass` 同样把崩掉的
+    分支变成"看起来跑完了"。存量 115 处按文件冻结，只拦增量。
+    """
+    hits = []
+    for p in _scan(here, "*.py", only):
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for h in [x for x in ast.walk(tree) if isinstance(x, ast.ExceptHandler)]:
+            if len(h.body) == 1 and isinstance(h.body[0], ast.Pass):
+                try:
+                    rel = p.relative_to(here).as_posix()
+                except ValueError:
+                    rel = p.name
+                t = ast.unparse(h.type) if h.type is not None else "…"
+                hits.append((rel, h.lineno, f"except {t}: pass（失败被吞）"))
+    return hits
+
+
+def check_except_pass(here: Path, only=None, frozen=None):
+    if frozen is None:
+        import except_pass_baseline
+        frozen = except_pass_baseline.FROZEN
+    hits = except_pass(here, only=only)
+    per_file = {}
+    for rel, ln, why in hits:
+        per_file.setdefault(rel, []).append((ln, why))
+    new = []
+    for rel, lst in sorted(per_file.items()):
+        allow = int(frozen.get(rel, 0))
+        for ln, why in sorted(lst)[allow:]:
+            new.append((rel, ln, why + f"（该文件冻结 {allow} 处）"))
+    debt = sum(len(v) for v in per_file.values())
+    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
+    return {"new": new, "debt": debt, "shrunk": shrunk,
+            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+
+
+# ─────────────────────────────────────── 规则 29：重复 def / 不可达代码（2026-12-12）
+def dead_defs(here: Path, only=None):
+    """两种"写了但不会按预期生效"的代码：
+
+    dup-def  同作用域两次 `def find`：后者静默覆盖前者。实测 hair_bind.py 里两份
+             union-find 各用 `parent` / `par`，第 35 行那份被第 229 行的覆盖，
+             中间调用点到 229 行后仍叫 `find` 却换了套索引。
+    unreach  同一块里 return/raise 之后的语句——通常是重构残留（`print("PASS")` 永远不执行）。
+    """
+    hits = []
+    STOP = (ast.Return, ast.Raise, ast.Continue, ast.Break)
+    for p in _scan(here, "*.py", only):
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            rel = p.name
+        for scope in [tree] + [x for x in ast.walk(tree) if isinstance(x, ast.ClassDef)]:
+            seen = {}
+            for st in getattr(scope, "body", []):
+                if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if st.name in seen:
+                        hits.append((rel, st.lineno, f"dup-def：{st.name}() 覆盖第 {seen[st.name]} 行的同名 def"))
+                    seen[st.name] = st.lineno
+        for node in ast.walk(tree):
+            body = getattr(node, "body", None)
+            if not isinstance(body, list):
+                continue
+            for i, st in enumerate(body[:-1]):
+                if isinstance(st, STOP):
+                    nxt = body[i + 1]
+                    if isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant):
+                        continue
+                    hits.append((rel, nxt.lineno, f"unreach：{type(st).__name__} 之后还有代码"))
+                    break
+    return hits
+
+
+def check_dead_defs(here: Path, only=None):
+    hits = dead_defs(here, only=only)
+    return {"new": hits, "debt": len(hits), "files": len({h[0] for h in hits})}

@@ -226,16 +226,16 @@ print("HB seam_fill", len(order), "still_empty", sum(1 for w in wc if not w))
 # 仍有整岛无权重的小碎块（Tripo 拆出的游离发片），它们不跟头走就会在转头时悬空。
 # 判定：整岛无权重 且 岛质心 z>=0.68H → 视为头/发碎块，整岛 Head 1.0。
 par = list(range(len(me.vertices)))
-def find(x):
+def _find_par(x):   # 第二套并查集（索引空间是 par，不是上面那份 parent）
     while par[x] != x:
         par[x] = par[par[x]]; x = par[x]
     return x
 for e in me.edges:
-    a, b = e.vertices; ra, rb = find(a), find(b)
+    a, b = e.vertices; ra, rb = _find_par(a), _find_par(b)
     if ra != rb: par[ra] = rb
 comp = {}
 for i in range(len(me.vertices)):
-    comp.setdefault(find(i), []).append(i)
+    comp.setdefault(_find_par(i), []).append(i)
 idx_head = {g.name: g.index for g in mesh.vertex_groups}[head_name]
 orphan_fixed = 0
 for root, idxs in comp.items():

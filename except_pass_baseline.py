@@ -1,0 +1,68 @@
+# -*- coding: utf-8 -*-
+"""规则 28 冻结清单：`except …: pass`（2026-12-12 首建，97 处 / 56 文件，根级口径）。
+
+为什么算缺陷：它把"崩掉的分支"变成"看起来跑完了"。与 silent-broad-except 的区别是
+那条抓「宽 except + 返回空」，这条抓「窄类型 + 完全不动」——`except (AttributeError, TypeError): pass`
+一样能让读数照旧 PASS。修法三种：①收窄到具体异常 + 打日志；②`except ...: continue` 并注明跳过原因；
+③真不需要就删 try。清单只减不增。
+"""
+from __future__ import annotations
+
+FROZEN = {
+    'add_island_bones.py': 1,
+    'anim_cycle_test.py': 1,
+    'backup_manifest.py': 1,
+    'bone_views.py': 1,
+    'bootstrap_assets.py': 1,
+    'cdp_harness.py': 1,
+    'criteria_audit.py': 2,
+    'critique_log.py': 3,
+    'deliver_shots.py': 1,
+    'docdup.py': 1,
+    'docgen.py': 1,
+    'dupfunc_scan.py': 2,
+    'e1_gate.py': 1,
+    'file_dedup.py': 1,
+    'flowcheck.py': 2,
+    'gate_cache.py': 1,
+    'gate_snapshot.py': 1,
+    'gen_into_outfit.py': 1,
+    'genintake.py': 2,
+    'hair_motion_shot.py': 1,
+    'home_shot.py': 1,
+    'jobs.py': 1,
+    'layout_audit.py': 2,
+    'leg_halo.py': 1,
+    'long_shell_chain.py': 1,
+    'manifest.py': 2,
+    'neck_ramp.py': 1,
+    'normalize_asset_paths.py': 1,
+    'normalize_views.py': 1,
+    'precommit_paths.py': 3,
+    'probe_batch7_equiv.py': 1,
+    'ref_audit.py': 1,
+    'ref_overlay.py': 2,
+    'rename_ref_slots.py': 1,
+    'render_common.py': 3,
+    'repo_hygiene.py': 2,
+    'rigcheck_util.py': 7,
+    'run.py': 6,
+    'script_audit.py': 1,
+    'seam_real_probe.py': 1,
+    'sheet.py': 1,
+    'sheet_usage.py': 1,
+    'shot.py': 1,
+    'shot_manifest.py': 1,
+    'skirt_topo_pipeline.py': 2,
+    'skirt_vol.py': 1,
+    'skirt_weight_clip.py': 2,
+    'smart_fingers.py': 1,
+    'split_head_body.py': 1,
+    'status_scan.py': 1,
+    'stress_shot.py': 1,
+    'toollint.py': 1,
+    'turntable_render.py': 1,
+    'uv_conncomp_probe.py': 1,
+    'viewer_serve.py': 15,
+    'weight_rebind.py': 1,
+}
