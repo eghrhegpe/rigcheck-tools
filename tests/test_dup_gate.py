@@ -1,0 +1,95 @@
+"""同名模块双份账（dup_gate）的测试。"""
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import dup_gate as DG
+
+
+def _repo(tmp: Path) -> Path:
+    r = tmp
+    for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"],
+                ["git", "config", "user.name", "t"]):
+        subprocess.run(cmd, cwd=r, check=True)
+    return r
+
+
+def _commit(root: Path, files: dict, msg="c"):
+    for name, body in files.items():
+        p = root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", msg], cwd=root, check=True)
+
+
+class SurveyTest(unittest.TestCase):
+    def test_identical_copy_counts_as_same(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"a.py": "x=1\n", "fam/a.py": "x=1\n"})
+            cur = DG.survey(r)
+            self.assertEqual(cur["count"], 1)
+            self.assertEqual(cur["same"], 1)
+            self.assertEqual(cur["diff"], {})
+
+    def test_diverged_copy_is_diff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"a.py": "x=1\n", "fam/a.py": "x=2\n"})
+            cur = DG.survey(r)
+            self.assertEqual(list(cur["diff"]), ["a.py"])
+
+    def test_init_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"anim/__init__.py": "", "uv/__init__.py": ""})
+            self.assertEqual(DG.survey(r)["count"], 0)
+
+    def test_staged_copy_does_not_count(self):
+        """只暂存不算：账本只认提交树（与 CI 同源）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"a.py": "x=1\n"})
+            (r / "fam").mkdir()
+            (r / "fam" / "a.py").write_text("x=1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-A"], cwd=r, check=True)
+            self.assertEqual(DG.survey(r)["count"], 0)
+
+
+class RatchetTest(unittest.TestCase):
+    def test_growth_is_red(self):
+        base = {"count": 1, "diff": 0}
+        cur = {"count": 2, "diff": 0, "diff": {}}
+        self.assertTrue(DG.compare(base, cur))
+
+    def test_shrink_is_green(self):
+        base = {"count": 3, "diff": 1}
+        cur = {"count": 2, "diff": 0, "diff": {}}
+        self.assertEqual(DG.compare(base, cur), [])
+
+    def test_new_divergence_alone_is_red(self):
+        base = {"count": 2, "diff": 0}
+        cur = {"count": 2, "diff": 1, "diff": {"a.py": ["a.py", "fam/a.py"]}}
+        worse = DG.compare(base, cur)
+        self.assertTrue(worse)
+        self.assertTrue(any("分叉" in w for w in worse))
+
+
+class PayloadTest(unittest.TestCase):
+    def test_write_then_check_green(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"a.py": "x=1\n", "fam/a.py": "x=2\n"})
+            base = Path(tmp) / "base.json"
+            DG.BASE = base
+            DG.main(["--root", str(r), "--write"])
+            self.assertEqual(DG.main(["--root", str(r), "--check"]), 0)
+            d = json.loads(base.read_text(encoding="utf-8"))
+            self.assertEqual((d["count"], d["diff"]), (1, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

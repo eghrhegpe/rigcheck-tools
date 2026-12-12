@@ -197,6 +197,19 @@ jobs:
           fi
           exit "$rc"
 
+      # 同名模块双份账：同一 basename 在根与族目录各存一份时，import 到底用哪份
+      # 就成了隐性约定；内容一旦分叉，绿的是 A、跑的是 B。棘轮只减不增。
+      - name: 同名模块双份账（dup_gate --check，只减不增）
+        run: |
+          set +e
+          python main/_rigcheck/dup_gate.py --check 2>&1 | tee /tmp/dup.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^  (分叉|同名)' /tmp/dup.log | head -10 | while IFS= read -r l; do echo "::error::同名模块新增${l}"; done
+            echo "::error::新增同名模块请先删旧件或改成薄 re-export；分叉说明两份都在改，必须留一份"
+          fi
+          exit "$rc"
+
       # 生成块新鲜度：README / docs/README / docs/016 里那些 <!-- auto:xxx --> 块
       # 是「机器可导出」的，漂了就是有人在手写（或改了数据忘了重生成）。
       # 2026-12-05 三次 CI 红里有两次是这类漂移，之前只有本机 doctor 拦。
