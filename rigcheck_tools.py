@@ -520,6 +520,13 @@ TOOLS = {
                    "补现有 6 姿势的盲区——skirt_45 只让整裙绕一个点转，层间无相对位移，看不出权重分配。"
                    "v23.blend 3.02mm 而 v23.glb 11.76mm（导出截断到 4），--strict 超 gate 退出 1",
     },
+    "skirt_lod": {
+        "file": "skirt_lod.py", "runner": "blender",
+        "digest": ("SKIRT_LOD ", "Traceback"), "entry": None,
+        "purpose": "裙骨降级重建：删旧骨→按裙面几何重建 N 层→按 z/方位重分配权重（层插值×列插值，≤4 影响）。"
+                   "LAYERS/COL_MODE(soft|hard)/LAYER_KERNEL/HIPS_TOP 可调。"
+                   "实测：2 层 19.81 / 硬列 38.9——减层让每层骨变长、同角度撕更狠，列硬归属在列边界绕不同 head，均失败（ADR 二十.244）",
+    },
     "pose_canonical": {
         "file": "pose_canonical.py", "runner": "blender_script",
         "digest": ("动作库", "POSE_CANONICAL", "canonical"),
