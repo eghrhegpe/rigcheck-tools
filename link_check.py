@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""link_check.py — 族目录搬迁后的"会真执行但路径已失效"清单（只读，不改代码）。
+
+为什么需要：分层改造把脚本搬进 part/ anim/ uv/ core/ hair/ head/ bone/ … 之后，
+凡是自己拼 `os.path.join(HERE, "x.py")` 的调用点都会静默指向不存在的文件——
+脚本不会报"路径错"，只会在真正跑到那一步时 FileNotFoundError，或者在
+Blender 里变成一句 `Python file ... could not be opened`。
+
+判据（三条全部满足才算）：
+  1. 字面量 `"xxx.py"`，且 xxx.py **不在仓库根**、但**在某个族目录里**；
+  2. 上下 3 行里有 `subprocess/os.system/sys.executable/check_call`（真会执行）；
+  3. 同一上下文**没有**走解读入口：`find_script` / `_find(` / `src_path(`。
+
+只报告，不自动改写：改法取决于调用方（多数应换成 `registry.find_script`）。
+
+用法：
+    python3 _rigcheck/link_check.py            # 人读
+    python3 _rigcheck/link_check.py --json     # 机读
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [_HERE]
+
+
+def _resolve_families(root):
+    """复用 registry 的族目录判定（目录内脚本全以 `<目录名>_` 开头）。"""
+    import registry
+    from pathlib import Path
+    fams = registry.family_dirs(Path(root))
+    subs = {}
+    for d in fams:
+        for p in d.glob("*.py"):
+            subs[p.name] = str(p.relative_to(root))
+    return subs
+
+
+_CALL = re.compile(r"(subprocess\.(?:run|check_output|Popen|call)|os\.system|check_call|sys\.executable)")
+_LIT = re.compile(r"""["']([A-Za-z0-9_]+\.py)["']""")
+_RESOLVED = re.compile(r"find_script|_find\(|src_path\(")
+# 测试夹具/模板里写的路径是**字符串内容**，不是本进程真去执行的东西。
+_FIXTURE = re.compile(r"write_text\(|_w\(|Path\(.*\)\.write_text|textwrap")
+
+
+def scan(root="."):
+    root = os.path.abspath(root)
+    subs = _resolve_families(root)
+    root_files = {os.path.basename(p) for p in glob.glob(os.path.join(root, "*.py"))}
+    out = []
+    for f in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
+        if "__pycache__" in f:
+            continue
+        try:
+            with open(f, encoding="utf-8") as fh:
+                lines = fh.read().split("\n")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for i, ln in enumerate(lines):
+            m = _LIT.search(ln)
+            if not m:
+                continue
+            name = m.group(1)
+            if name in root_files or name not in subs:
+                continue
+            if name == "__init__.py":
+                continue
+            ctx = "\n".join(lines[max(0, i - 3):i + 4])
+            if not _CALL.search(ctx) or _RESOLVED.search(ctx) or _FIXTURE.search(ctx):
+                continue
+            # 调用方自己就在那个族目录里，`join(dirname(__file__), name)` 本来就对
+            rel_dir = os.path.dirname(os.path.relpath(f, root))
+            if os.path.dirname(subs[name]) == rel_dir:
+                continue
+            out.append({
+                "file": os.path.relpath(f, root).replace(os.sep, "/"),
+                "line": i + 1,
+                "name": name,
+                "moved_to": subs[name],
+                "code": ln.strip()[:120],
+            })
+    return out
+
+
+def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    ap = argparse.ArgumentParser(prog="link_check")
+    ap.add_argument("--root", default=".")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="有断链则退 1（默认只报告）")
+    a = ap.parse_args(argv)
+    rows = scan(a.root)
+    if a.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+    else:
+        if not rows:
+            print("没有会真执行但路径已失效的调用点。")
+        for r in rows:
+            print(f"{r['file']}:{r['line']}  {r['name']} -> {r['moved_to']}")
+            print(f"    {r['code']}")
+        print(f"\n{len(rows)} 处")
+    return (1 if rows else 0) if a.strict else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
