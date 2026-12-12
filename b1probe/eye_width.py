@@ -1,4 +1,4 @@
-"""b1probe.metrics — B1 眼宽的动态读数（纯 PIL/numpy，不 import bpy）。
+"""b1probe.eye_width — B1 眼宽的动态读数（纯 PIL/numpy，不 import bpy）。
 
 为什么存在：`measure_eye_width.py` 的固定眼框是 `y 520–690`，但 B1 v3 虹膜实际在
 `y 466–511`；同一张图会被量到下方 18/19 px 的小连通块，而不是 37/31 px 的虹膜。

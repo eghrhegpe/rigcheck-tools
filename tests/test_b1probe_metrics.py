@@ -1,4 +1,4 @@
-"""test_b1probe_metrics.py — 动态眼尺的已知答案测试（纯 Python，不开 Blender）。
+"""test_b1probe_metrics.py — 动态眼尺（模块已改名 b1probe/eye_width.py）的已知答案测试（纯 Python，不开 Blender）。
 
 钉住三件：
 1. 固定眼框的回归：原图 `b1_v3_on_head_scale295_1024.png` 必须回到 37/31，不是 18/19；
@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from b1probe import metrics  # noqa: E402
+from b1probe import eye_width as metrics  # noqa: E402  （2026-12-13 改名：原 b1probe/metrics.py）
 
 REAL = Path("/home/user/dev/AI-3d-model-library/_rigcheck/.work/trials/"
             "t3_features/b1_v3_on_head_scale295_1024.png")
