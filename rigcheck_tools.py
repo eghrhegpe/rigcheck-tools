@@ -475,6 +475,8 @@ TOOLS = {
         "digest": ("裙", "follow", "FOLLOW_READ", "POKE_DBG"),
         "purpose": "一个 blend 一个角度量三件事：位移 / 边长伸长 / 髋部穿模方位格数（半径对比，不做内外判定）；用来扫 follow（ADR 二十.194）",
     },
+    "spring_add_thigh_colliders": {"file": "spring_add_thigh_colliders.py", "runner": "blender", "digest": None, "entry": None,
+        "purpose": "给 VRM 弹簧补/改大腿 capsule 碰撞体（对照实验用）；必须两趟——group 引用按 uuid 在加载时解析。"},
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
         "digest": ("裙", "弹簧", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
