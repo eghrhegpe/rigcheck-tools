@@ -90,7 +90,11 @@ for ob, nm in PARTS:
 DEG = float(arg("DEG", os.environ.get("DEG", "70")))   # CLI DEG= 优先；过去只读环境变量，传参静默失效
 th = arm.pose.bones["L_Thigh"]
 th.rotation_mode = "XYZ"
-KEYS = [(1, 0), (12, 0), (34, DEG), (52, DEG), (FRAMES, 0)]
+RAMP = int(os.environ.get("RAMP", "22"))          # f12 → f12+RAMP 抬到 DEG
+HOLD = int(os.environ.get("HOLD", "18"))          # 保持到这里再放下
+KEYS = [(1, 0), (12, 0), (12 + RAMP, DEG), (12 + RAMP + HOLD, DEG), (FRAMES, 0)]
+print("SKIRT_TIMING ramp=%df hold=%df end=%df v_mean=%.1fdeg/s"
+      % (RAMP, HOLD, FRAMES, DEG / max(1, RAMP) * 24.0))
 for f, deg in KEYS:
     th.rotation_euler[0] = math.radians(deg)
     th.keyframe_insert("rotation_euler", index=0, frame=f)
@@ -141,7 +145,14 @@ if os.environ.get("PREFLIGHT", "0") == "1":
         print("SKIRT_PREFLIGHT SKIP %s" % e)
 
 verts, tips, pen_curve = [], [], []
+_prev = None
 for f in range(1, FRAMES + 1):
+    if os.environ.get("ANGLOG") == "1":
+        sc.frame_set(f)
+        _a = math.degrees(th.rotation_euler[0])
+        if _prev is not None:
+            print("SKIRT_ANG f=%d a=%.2f v=%.2f" % (f, _a, _a - _prev))
+        _prev = _a
     v, t = snap(f)
     verts.append(v)
     tips.append([t[bn] for bn in TIPS])
