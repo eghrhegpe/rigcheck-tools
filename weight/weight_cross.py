@@ -95,15 +95,22 @@ def geo_dijkstra(n_vert, edges, seeds, coords):
     return dist
 
 
-def verdict(n_cross, step_p95=None, step_p95_max=0.65):
+import limits as LIM  # noqa: E402  判据外置：界在 criteria/weight_cross.json
+
+_STEP_P95_MAX = LIM.param("weight_cross", "step_p95_max")   # 界外置（2026-12-12），默认值不再写死在签名里
+_FAM_W_MIN = LIM.param("weight_cross", "fam_w_min")
+
+
+def verdict(n_cross, step_p95=None, step_p95_max=None):
     """跨链串点 0 且台阶 p95 不超线 → PASS；有串点 → FAIL。"""
-    if n_cross <= 0 and (step_p95 is None or step_p95 <= step_p95_max):
+    step_p95_max = _STEP_P95_MAX if step_p95_max is None else step_p95_max
+    if not n_cross and (step_p95 is None or step_p95 <= step_p95_max):
         return "PASS"
     return "FAIL"
 
 
 def _co(m):
-    import pose_sweep as ps
+    from pose import pose_sweep as ps
     return ps._co(m).astype(float)
 
 
@@ -278,7 +285,7 @@ def main(argv=None):
                 bn = dom.get(i)
                 if bn is not None and bn.split(".")[0] == f.split(".")[0]:
                     continue               # 已归本链，覆盖到位
-                if fam_w < 0.2:            # 家族权重太薄（袖口/旁件）不归指区管
+                if fam_w < _FAM_W_MIN:      # 家族权重太薄（袖口/旁件）不归指区管（界见 criteria）
                     continue
                 if True:
                     targets.append(i)

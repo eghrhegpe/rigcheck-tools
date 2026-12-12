@@ -1,0 +1,13 @@
+{
+ "_doc": "weight/weight_cross.py 的判据：跨链串点与台阶 p95 上限（2026-12-12 外置）。判词照旧 PASS/FAIL，只把界搬出来，按角色标定即可不同。",
+ "params": {
+  "step_p95_max": 0.65,
+  "fam_w_min": 0.2
+ },
+ "_params_doc": {
+  "step_p95_max": "台阶 p95 上限（形变量，非 mm）：0.65 = 允许 65% 的台阶；收紧就降这个数",
+  "fam_w_min": "家族权重低于此值视为「太薄」（袖口/旁件），不参与指区补权重"
+ },
+ "rules": [],
+ "_rules_doc": "本文件只有系数（params），判词仍是代码里的 PASS/FAIL 两档；留空 rules 以合 schema"
+}
