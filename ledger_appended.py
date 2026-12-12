@@ -103,6 +103,10 @@ def apply(T):
         "entry": None,
         "purpose": "PART 特征语义量对拍：11 条带真值攻击（尺度/侧别/退化输入），红=找到漏洞"}
 
+    T["head_cx_probe"] = {"file": "head/head_cx_probe.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "面中线 cx 真值对拍：单侧发把 body 中心拉偏 ±32px（≈1 个脸宽），skin 口径 0px"}
+
     T["head_anchor_probe"] = {"file": "head_anchor_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "下巴判据的真值误差普查（4 头型族 × 2 肤色世界，只读）"}

@@ -3528,7 +3528,7 @@ class TestCliJsonContract(unittest.TestCase):
 
     def test_wired_scripts_advertise_json(self):
         for stem in self.WIRED:
-            src = (HERE / (stem + ".py")).read_text(encoding="utf-8", errors="ignore")
+            src = src_path(stem + ".py").read_text(encoding="utf-8", errors="ignore")
             self.assertIn('"--json"', src, f"{stem} 没有 --json 参数")
 
     def test_emit_json_writes_same_bytes_as_stdout(self):
@@ -4961,7 +4961,7 @@ class TestRunCheckRegistry(unittest.TestCase):
         import run as R
         self.assertGreaterEqual(len(R.CHECKS), 13)
         for name, (script, need_serve, mutates) in R.CHECKS.items():
-            f = HERE / script
+            f = src_path(script)          # 族目录感知（2026-12-12 分层）
             self.assertTrue(f.is_file(), f"{name} → {script} 不存在")
             self.assertIn("--json", f.read_text(encoding="utf-8", errors="ignore"),
                           f"{name} → {script} 没有 --json")

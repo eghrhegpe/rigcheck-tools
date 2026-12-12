@@ -1,0 +1,75 @@
+# -*- coding: utf-8 -*-
+"""bone_geom_audit.py — 骨架几何体检：左右骨长不对称 + 骨链断开
+
+    blender -b asset.blend --python bone_geom_audit.py -- [--json r.json] [--mm 3]
+
+为什么：
+  权重修好了形变还是一团，先要看骨本身对不对。Tripo 系绑定常出现「左右骨长不一致」
+  与「子骨 head 不接父骨 tail」，前者让同一动作左右两侧摆幅不同，后者让旋转支点错位，
+  两者都会表现成「肩/肘突然塌陷或拉长」，且不会体现在 glb_gate 的权重检查里。
+
+判据：
+  1. 对称：同名 base 的 .L/.R 骨长，取两长之比，> 1.15 或 < 0.87 记为 ASYM；
+  2. 衔接：子骨 head 与父骨 tail 的距离，> mm 毫米记为 GAP（父子本应相接）。
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+import bpy
+
+
+def _args():
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    o = spec(defaults={'json': '', 'mm': 3.0}, options={'json': 'json', 'mm': 'mm'}, casts={'mm': float})
+    return o["json"], o["mm"]
+
+
+def main() -> int:
+    json_out, gap_mm = _args()
+    arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
+    mw = arm.matrix_world
+    bones = {b.name: b for b in arm.data.bones if b.name.startswith("DEF-")}
+
+    asym, gaps = [], []
+    for name, b in bones.items():
+        if not name.endswith(".L"):
+            continue
+        r = bones.get(name[:-2] + ".R")
+        if not r:
+            continue
+        lo, hi = sorted((b.length, r.length))
+        ratio = hi / lo if lo > 1e-9 else float("inf")
+        if ratio > 1.15:
+            asym.append({"pair": name[:-2], "len_L_mm": round(b.length * 1000, 1),
+                         "len_R_mm": round(r.length * 1000, 1), "ratio": round(ratio, 2)})
+
+    for name, b in bones.items():
+        if not b.parent or not b.parent.name.startswith("DEF-"):
+            continue
+        gap = ((mw @ b.head_local) - (mw @ b.parent.tail_local)).length * 1000
+        if gap > gap_mm:
+            gaps.append({"bone": name, "parent": b.parent.name, "gap_mm": round(gap, 1)})
+
+    rep = {"asset": Path(bpy.data.filepath).name, "bones": len(bones),
+           "asym": sorted(asym, key=lambda x: -x["ratio"]), "gaps": sorted(gaps, key=lambda x: -x["gap_mm"]),
+           "gap_threshold_mm": gap_mm}
+    print("GEOM " + json.dumps({k: rep[k] for k in ("asset", "bones", "gap_threshold_mm")}, ensure_ascii=False))
+    print("ASYM_COUNT %d  GAP_COUNT %d" % (len(asym), len(gaps)))
+    for a in rep["asym"][:10]:
+        print("  ASYM %-18s L=%5.1fmm R=%5.1fmm x%.2f" % (a["pair"], a["len_L_mm"], a["len_R_mm"], a["ratio"]))
+    for g in rep["gaps"][:10]:
+        print("  GAP  %-20s <- %-18s %5.1fmm" % (g["bone"], g["parent"], g["gap_mm"]))
+    if json_out:
+        Path(json_out).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)
