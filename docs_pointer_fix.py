@@ -44,7 +44,11 @@ def table(root: Path = HERE) -> dict:
     return moved
 
 
-AUTO_BLOCK = re.compile(r"<!--\s*auto:([\w.-]+).*?<!--\s*/auto:\1\s*-->", re.S)
+# 块级生成块的真实约定（docgen._BLOCK，2026-12-12 实读 docs/016）：
+#   `<!-- auto:NAME -->` 独占一行 … `<!-- /auto -->` 独占一行（收尾**不带名字**）。
+# 旧正则按 `<!-- /auto:NAME -->` 写，与仓库里 0 个真块匹配 → 生成块被当散文，
+# 于是「改完 docs 再 table --write 又回裸名」的循环被误判成 docgen 的锅。
+AUTO_BLOCK = re.compile(r"(?ms)^[ \t]*<!--\s*auto:[\w.-]+\s*-->[ \t]*\n.*?^[ \t]*<!--\s*/auto(?::[\w.-]+)?\s*-->[^\n]*$")
 
 
 def prose(text: str) -> str:

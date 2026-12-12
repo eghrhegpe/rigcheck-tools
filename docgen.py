@@ -690,6 +690,41 @@ def _usage_counts(root: Path) -> dict:
     return cnt
 
 
+def _index_pairs(here: Path):
+    """→ [(真实路径, 相对路径)]：一个词干只出一行，族路径不再与根件撞成两行裸名。
+
+    2026-12-12 实测：`tracked_stems` 把 `glb/glb_probe.py` 折成 `glb_probe`，根件也在列
+    → `docs/016` 每个 glb 件印两遍、且都是裸名（真实位置在 `glb/`）。
+    优先**盘上还在**的那份；根件不存在时用族路径。
+    """
+    import registry
+
+    rels = registry.tracked_rels(here) if hasattr(registry, "tracked_rels") else None
+    if rels:
+        cands = {}
+        for rel in rels:
+            cands.setdefault(Path(rel).stem, []).append(rel)
+        pairs = []
+        for stem_key in sorted(cands):
+            live = [r for r in cands[stem_key] if (here / r).exists()]
+            pick = sorted(live, key=lambda r: ("/" in r, r))[0] if live else sorted(cands[stem_key])[0]
+            pairs.append((here / pick, pick))
+        return pairs
+    stems = registry.script_stems(here) or [p.stem for p in here.glob("*.py")]
+    fams = list(registry.family_dirs(here))
+    pairs = []
+    for st in sorted(set(stems)):
+        cand = here / f"{st}.py"
+        if not cand.exists():
+            for d in fams:
+                q = d / f"{st}.py"
+                if q.exists():
+                    cand = q
+                    break
+        pairs.append((cand, cand.relative_to(here).as_posix()))
+    return pairs
+
+
 def _render_tool_index(root: Path, truth: dict) -> str:
     """`docs/016` 附录：盘上每个脚本一行（名字 / 形态 / docstring 首句）。
 
@@ -705,18 +740,7 @@ def _render_tool_index(root: Path, truth: dict) -> str:
     # 脚本清单与 `toollint/index-coverage` 共用一个口径（registry.script_stems 去前缀的
     # stem）；生成器再按 stem 反解真实路径（根级优先，其次族目录）。2026-12-12 分层：
     # 旧写法拿 HEAD 的文件名直接 `here / name`，族目录件在根下找不到就被跳过 → 整族漏表。
-    stems = registry.script_stems(here) or [p.stem for p in here.glob("*.py")]
-    fams = list(registry.family_dirs(here))
-    pairs = []
-    for st in sorted(stems):
-        cand = here / f"{st}.py"
-        if not cand.exists():
-            for d in fams:
-                q = d / f"{st}.py"
-                if q.exists():
-                    cand = q
-                    break
-        pairs.append((cand, cand.relative_to(here).as_posix()))
+    pairs = _index_pairs(here)
     texts = registry.tracked_texts(here, [rel for _, rel in pairs]) or {}
     rows = ["| 工具 | 形态 | 能力域 | 在用 | 用途（模块 docstring 首句） |",
             "|---|---|---|---|---|"]

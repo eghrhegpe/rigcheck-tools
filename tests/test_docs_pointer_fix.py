@@ -44,12 +44,19 @@ class AutoBlockTest(unittest.TestCase):
     """生成块里的文件名是标签列，不是路径：既不报也不改（过期由 table --check 管）。"""
 
     def test_generated_block_is_ignored(self):
-        s = "<!-- auto:tool-index -->\n| `glb_probe.py` | cli |\n<!-- /auto:tool-index -->\n"
+        """真约定是 `<!-- /auto -->`（收尾不带名字）。旧测试写 `/auto:name`，
+        于是测试绿、仓库里 0 个真块被认出来（块内一直被当散文扫）。"""
+        s = "<!-- auto:tool-index -->\n| `glb_probe.py` | cli |\n<!-- /auto -->\n"
         self.assertEqual(D.stale(s, {"glb_probe.py": "glb/glb_probe.py"}), [])
         self.assertEqual(D.rewrite(s, {"glb_probe.py": "glb/glb_probe.py"}), s)
 
+    def test_legacy_named_closer_also_ignored(self):
+        """历史块有人手写过 `/auto:name`：同样按块跳过（宽容读，不逼全仓改）。"""
+        s = "<!-- auto:x -->\n<a>\n<!-- /auto:x -->\n"
+        self.assertEqual(D.stale(s, {"a": "fam/a.py"}), [])
+
     def test_prose_still_checked(self):
-        s = "见 `_rigcheck/glb_probe.py`\n<!-- auto:x -->\n<a>\n<!-- /auto:x -->\n"
+        s = "见 `_rigcheck/glb_probe.py`\n<!-- auto:x -->\n<a>\n<!-- /auto -->\n"
         self.assertEqual(D.stale(s, {"glb_probe.py": "glb/glb_probe.py"}), ["glb_probe.py"])
 
 
