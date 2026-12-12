@@ -1,9 +1,6 @@
 {
- "count": 2,
+ "count": 0,
  "same": 0,
- "diff": 2,
- "diff_names": [
-  "hip_shift.py",
-  "metrics.py"
- ]
+ "diff": 0,
+ "diff_names": []
 }

@@ -48,6 +48,14 @@ class SurveyTest(unittest.TestCase):
             _commit(r, {"anim/__init__.py": "", "uv/__init__.py": ""})
             self.assertEqual(DG.survey(r)["count"], 0)
 
+    def test_archive_copy_is_not_a_pair(self):
+        """坟场里的同名件不算：archive/ 是死工具快照，永远不编辑，不构成「两份都在改」。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _repo(Path(tmp))
+            _commit(r, {"hip_shift.py": "x=1\n",
+                        "archive/dead_tools/2026-12-11/hip_shift.py": "x=2\n"})
+            self.assertEqual(DG.survey(r)["count"], 0)
+
     def test_staged_copy_does_not_count(self):
         """只暂存不算：账本只认提交树（与 CI 同源）。"""
         with tempfile.TemporaryDirectory() as tmp:

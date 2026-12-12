@@ -43,6 +43,10 @@ def _blobs(root: Path) -> dict:
         parts = meta.split()
         if len(parts) != 3 or not name.endswith(".py"):
             continue
+        # `archive/` 是坟场：死工具的冻结快照与活件同名是**必然**，不是风险。
+        # 那里没人编辑，不存在「两份都在改」；算进来只会逼人删档案或调基线。
+        if name.startswith("archive/"):
+            continue
         if set(Path(name).parts) & SKIP_DIRS:
             continue
         blobs[name] = parts[2]
@@ -100,6 +104,11 @@ def fixable(root: Path = HERE) -> list:
         if "族目录引导" not in fam_src:
             continue
         if _importers(root, base[:-3], fams[0].split("/")[0]):
+            continue
+        # 只看**盘上还在**的根件：survey 的口径是 HEAD，删掉但未提交时下一轮 --fix
+        # 会把同一批「已经不存在」的件再报一遍（实测 r1..r4 恒「删了 13 个」，
+        # 永不收敛 → 被误读成 fix 坏了）。删完提交，HEAD 才跟上。
+        if not (root / roots[0]).exists():
             continue
         out.append((roots[0], fams[0]))
     return sorted(out)
