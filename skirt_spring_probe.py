@@ -231,6 +231,102 @@ if os.environ.get("POKE", "0") == "1":
                 worst = max(worst, d * 1000.0)
     print("POKE_AT_HOLD deg=%.0f bins=%d max=%.2fmm" % (DEG, bins, worst))
 
+# ── 受力场染色（PFIELD=1）：峰值帧逐顶点穿深 → 顶点色 + 三视 + 接触量 ──
+if os.environ.get("PFIELD") in ("1", "2") and LEGNAMES:
+    import json as _json
+    _trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGNAMES]
+    # 1) 先扫一遍（PEN_STEP 采样）定峰值帧
+    _pf, _pn, _pm = 1, -1, 0.0
+    for f in range(1, FRAMES + 1):
+        _v, _ = snap(f)
+        _q = _v[::PEN_STEP]
+        _d = np.array([pl.hit_depth(_trees, Vector(q)) for q in _q]) * 1000.0
+        if float(_d.max()) > _pm:
+            _pm, _pf = float(_d.max()), f
+    sc.frame_set(_pf)
+    dg.update()
+    # 2) 峰值帧全量：逐顶点穿深 + 顶点面积 + 顶点色
+    stats = []
+    DEEP = []
+    for ob, nm in PARTS:
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = ev.matrix_world
+        P = np.array([(mw @ x.co)[:] for x in me.vertices], dtype=np.float64)
+        idx = np.arange(len(me.vertices)) if nm == PARTNAMES[0] else np.where(BAND[nm])[0]
+        D = np.zeros(len(me.vertices))
+        for i in idx[::1]:
+            D[i] = pl.hit_depth(_trees, Vector(P[i])) * 1000.0
+        # 顶点面积（面面积三等分累加）
+        A = np.zeros(len(me.vertices))
+        for poly in me.polygons:
+            a = poly.area / max(1, len(poly.vertices))
+            for vi in poly.vertices:
+                A[vi] += a
+        emb = float((np.clip(D, 0, None) * A).sum())   # mm*m^2：接触区「需外推的体积」原始量
+        _m = D > 2.0
+        _a = float(A[_m].sum()); _ad = float((D[_m] * A[_m]).sum())
+        DEEP.append((nm, [(P[i][0], P[i][1], P[i][2], float(D[i])) for i in idx if D[i] > 2.0]))
+        stats.append({"obj": nm, "n_mark": int(len(idx)), "max_mm": round(float(D.max()), 2),
+                      "n_over2": int((D > 2.0).sum()), "n_over10": int((D > 10.0).sum()),
+                      "area_cm2": round(_a * 1e4, 2),
+                      "mean_depth_mm": round(_ad / _a, 2) if _a > 0 else 0.0,
+                      "push_vol_mm3": round(_ad * 1000.0, 1)})
+        # 顶点色：0mm 蓝 → 5mm 黄 → 10mm+ 红
+        col = ob.data.color_attributes.get("PENF") or ob.data.color_attributes.new("PENF", "FLOAT_COLOR", "POINT")
+        for i in range(len(me.vertices)):
+            t = min(1.0, D[i] / 10.0)
+            r = min(1.0, 1.6 * t); g = max(0.0, min(1.0, 1.6 * (1.0 - abs(t - 0.5) * 2.0)))
+            b = max(0.0, 1.0 - 2.2 * t)
+            if nm != PARTNAMES[0] and not BAND[nm][i]:
+                r = g = b = 0.55
+            col.data[i].color = (r, g, b, 1.0)
+        ev.to_mesh_clear()
+    _json.dump({"peak_f": _pf, "deg": DEG, "src": os.path.basename(bpy.data.filepath),
+                "parts": stats}, open(os.path.join(outd, "pfield.json"), "w"), indent=1)
+    print("PFIELD peak_f=%d %s" % (_pf, " ".join("%s max=%.1f n>2=%d n>10=%d area=%.1fcm2 meanD=%.1f pushV=%.0fmm3"
+          % (s0["obj"], s0["max_mm"], s0["n_over2"], s0["n_over10"], s0["area_cm2"],
+             s0["mean_depth_mm"], s0["push_vol_mm3"]) for s0 in stats)))
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sh = sc.display.shading
+    sh.light = "FLAT"; sh.color_type = "VERTEX"; sh.show_shadows = False; sh.show_cavity = True
+    sc.render.resolution_x, sc.render.resolution_y = 700, 880
+    for o in bpy.data.objects:
+        if o.type == "MESH":
+            o.hide_render = o.name not in ("tripo_part_7", "tripo_part_4", "tripo_part_1", "tripo_part_2")
+    cd = bpy.data.cameras.new("pc"); cd.type = "ORTHO"; cd.ortho_scale = 0.72
+    cam2 = bpy.data.objects.new("pc", cd); sc.collection.objects.link(cam2); sc.camera = cam2
+    for vn, loc, rot in (("front", (0, -2, 0.52), (math.pi / 2, 0, 0)),
+                         ("side", (2, 0, 0.52), (math.pi / 2, 0, math.pi / 2)),
+                         ("back", (0, 2, 0.52), (math.pi / 2, 0, math.pi))):
+        cam2.location = loc; cam2.rotation_euler = rot
+        sc.render.filepath = os.path.join(outd, "pfield_%s_f%02d.png" % (vn, _pf))
+        bpy.ops.render.render(write_still=True)
+    if os.environ.get("PFIELD") == "2":
+        import bmesh as _bm
+        me_all = bpy.data.meshes.new("dotme"); ob_dot = bpy.data.objects.new("dots", me_all)
+        bm = _bm.new(); col = {}
+        for nm, rows in DEEP:
+            for (x, y, z, d) in rows:
+                bmesh_ball = _bm.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=0.0016)
+                for vv in bmesh_ball.get("verts", []):
+                    vv.co += Vector((x, y, z))
+        _bm.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(me_all); bm.free()
+        ob_dot.color = (0.95, 0.1, 0.1, 1)
+        sc.collection.objects.link(ob_dot)
+        for nm in ("tripo_part_7", "tripo_part_4"):
+            if nm in bpy.data.objects:
+                bpy.data.objects[nm].hide_render = True
+        print("PFIELD_DOTS %d" % len(me_all.vertices))
+        cd2 = bpy.data.cameras.new("zc"); cd2.type = "ORTHO"; cd2.ortho_scale = 0.30
+        cz = bpy.data.objects.new("zc", cd2); sc.collection.objects.link(cz); sc.camera = cz
+        for vn, loc, rot in (("frontz", (0, -2, 0.50), (math.pi / 2, 0, 0)),
+                             ("sidez", (2, 0, 0.50), (math.pi / 2, 0, math.pi / 2))):
+            cz.location = loc; cz.rotation_euler = rot
+            sc.render.filepath = os.path.join(outd, "dots_%s_f%02d.png" % (vn, _pf))
+            bpy.ops.render.render(write_still=True)
+
 # ── 取证图：静置 / 抬腿峰值 / 放下 ──
 if SHOTS:
     sc.render.engine = "BLENDER_WORKBENCH"
@@ -266,4 +362,10 @@ if SHOTS:
             sc.render.filepath = os.path.join(outd, "%s_s%d_f%02d_%s.png" % (TAG, SPRING, f, vn))
             bpy.ops.render.render(write_still=True)
     print("SKIRT_SHOTS %s" % outd)
+if os.environ.get("TIPSJSON") == "1":
+    import json as _j
+    _j.dump({"spring": SPRING, "deg": DEG, "frames": FRAMES,
+             "tips": [{k: [round(float(x), 5) for x in v] for k, v in tf.items()} for tf in tips]},
+            open(os.path.join(outd, "tips_s%d.json" % SPRING), "w"))
+    print("TIPSJSON %s" % os.path.join(outd, "tips_s%d.json" % SPRING))
 print("SKIRT_DONE")
