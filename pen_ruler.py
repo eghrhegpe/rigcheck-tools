@@ -46,8 +46,11 @@ def thigh_plane(name, arm):
     return h, d
 
 
-def closed(ob, arm=None):
-    """把腿件变成世界系闭合体 BVH：焊重顶点 → 切掉髋以上 → 补洞。"""
+def closed_arrays(ob, arm=None):
+    """同 closed()，但返回 (V, F) 数组，供离线重建 BVH（模拟与测量解耦）。
+
+    F 在整条动画上不变（只有顶点动），所以每帧只存 V 即可。
+    """
     import bpy
     if arm is None:
         arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
@@ -67,6 +70,12 @@ def closed(ob, arm=None):
     F = [[v.index for v in f.verts] for f in bm.faces]
     bm.free()
     bpy.data.meshes.remove(me)
+    return V, F
+
+
+def closed(ob, arm=None):
+    """把腿件变成世界系闭合体 BVH：焊重顶点 → 切掉髋以上 → 补洞。"""
+    V, F = closed_arrays(ob, arm)
     return BVHTree.FromPolygons(V, F, all_triangles=False)
 
 

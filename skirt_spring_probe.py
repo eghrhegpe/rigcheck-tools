@@ -145,6 +145,8 @@ if os.environ.get("PREFLIGHT", "0") == "1":
         print("SKIRT_PREFLIGHT SKIP %s" % e)
 
 verts, tips, pen_curve = [], [], []
+_legF, _legV, _pl = [], [], []
+N0 = len(bpy.data.objects[PARTNAMES[0]].data.vertices)
 _prev = None
 for f in range(1, FRAMES + 1):
     if os.environ.get("ANGLOG") == "1":
@@ -159,6 +161,20 @@ for f in range(1, FRAMES + 1):
     # 逐帧穿透（腿每帧都在动，BVH 必须重建；尺子与 render_matrix / pen_over_anim 同一把）
     if LEGNAMES and os.environ.get("PEN", "1") == "1":
         _trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGNAMES]
+        if os.environ.get("DUMP_GEOM") == "1":
+            # 存原始求值几何 + 当帧髋平面；闭合化（焊/切/补洞）留到离线重做，
+            # 因为焊点数量会随变形变化，在线存闭合体会破坏数组形状
+            for _n in LEGNAMES:
+                _ob = bpy.data.objects[_n]
+                _ev = _ob.evaluated_get(dg)
+                _me = _ev.to_mesh()
+                _mw = _ev.matrix_world
+                _legV.append(np.array([(_mw @ x.co)[:] for x in _me.vertices], dtype=np.float64))
+                if len(_legF) < len(LEGNAMES):
+                    _legF.append(np.array([list(p.vertices) for p in _me.polygons], dtype=object))
+                _ev.to_mesh_clear()
+                _h, _d = pl.thigh_plane(_n, arm)
+                _pl.append((list(_h), list(_d)))
         _q = v[::PEN_STEP]
         _d = np.array([pl.hit_depth(_trees, Vector(q)) for q in _q]) * 1000.0
         _rec = {"f": f, "n": int((_d > 2.0).sum()), "max_mm": round(float(_d.max()), 2)}
@@ -440,4 +456,15 @@ if os.environ.get("TIPSJSON") == "1":
         _j.dump({"spring": SPRING, "deg": DEG, "frames": FRAMES,
                  "tips": [{k: [round(float(x), 5) for x in v] for k, v in tf.items()} for tf in tips]}, fh)
     print("TIPSJSON %s" % os.path.join(outd, "tips_s%d.json" % SPRING))
+if os.environ.get("DUMP_GEOM") == "1" and _legV:
+    _npz = os.path.join(outd, "geom.npz")
+    np.savez_compressed(_npz, V=np.array(verts), T=np.array(tips),
+                        **{"legV%d" % i: np.array([_legV[k] for k in range(i, len(_legV), len(LEGNAMES))])
+                           for i in range(len(LEGNAMES))},
+                        **{"legF%d" % i: np.array([np.array(f, dtype=np.int64) for f in _legF[i]], dtype=object)
+                           for i in range(len(_legF))},
+                        plane=np.array(_pl, dtype=np.float64).reshape(len(verts), len(LEGNAMES), 2, 3),
+                        n0=np.array([N0]), deg=np.array([DEG]), ramp=np.array([RAMP]),
+                        hold=np.array([HOLD]))
+    print("GEOM_DUMP %s frames=%d" % (_npz, len(verts)))
 print("SKIRT_DONE")

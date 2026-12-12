@@ -501,6 +501,12 @@ TOOLS = {
         "purpose": "穿透测量前置体检：复用 quad-retopology 的 retopo_core 判 components/boundary_loops/"
                    "duplicate_verts/nonmanifold；不过则 exit 1，probe 不许出 SKIRT_PEN（假读数的根因是壳坏了）",
     },
+    "pen_exact": {
+        "file": "pen_exact.py", "runner": "blender",
+        "digest": ("EXACT ", "EXACT_SEG", "EXACT_PEAK"), "entry": None,
+        "purpose": "离线精确量穿深：读 probe 的 DUMP_GEOM 落盘几何，在这里重做闭合化+全量穿深，"
+                   "与弹簧模拟状态解耦（测量中回跳旧帧会拿到废状态，REFINE 因此曾全 0）",
+    },
     "hip_flare": {
         "file": "hip_flare.py", "runner": "blender",
         "digest": ("HIP_FLARE ",), "entry": None,
