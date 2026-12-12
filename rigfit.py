@@ -169,7 +169,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
     try:
         pa = (readout or {}).get("parts")
         if pa is None:
-            import part_peek
+            from part import part_peek
             pa = part_peek.analyze(path)
         ps = pa.get("parts", [])
         sus = [q for q in ps if q.get("suspect")]

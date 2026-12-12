@@ -375,7 +375,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
 def analyze_one(p):
     """单件现势体检：全部调用既有函数（peek/part_peek/obj_facing/uv/rigfit），零新判据。"""
     import obj_peek
-    import part_peek
+    from part import part_peek
     if p.suffix.lower() in FBX:
         raise SystemExit(f"[genintake] {p.name} 是 FBX 二进制，不能进体检链——"
                          "应由 fbx_to_obj.py 先转 OBJ（docs/714 §五）")

@@ -77,6 +77,10 @@ def apply(T):
         "entry": None,
         "purpose": "头/脸锚点唯一实现：apply 与 viz 两份 anchors 合并（判得出的图逐字段一致，判不出的一并拒判）"}
 
+    T["head_anchor_probe"] = {"file": "head_anchor_probe.py", "runner": "py", "digest": None,
+        "entry": "main",
+        "purpose": "下巴判据的真值误差普查（4 头型族 × 2 肤色世界，只读）"}
+
     T["style_census"] = {"file": "style_census.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "优雅度普查（只读，不出判词）：文件/函数尺寸分布、嵌套与参数、近重复函数体、同名簇、import 期 I/O、魔数散布；--tree 可量外来仓"}
@@ -297,7 +301,7 @@ def apply(T):
                               "entry": "raw",
                               "purpose": "首屏判定出口体检：每条 return 有没有真读数/网格反例，同标签几条来路"}
 
-    T["part_scan"] = {"file": "part_scan.py", "runner": "blender_script", "digest": None,
+    T["part_scan"] = {"file": "part/part_scan.py", "runner": "blender_script", "digest": None,
                           "entry": "raw",
                           "purpose": "易混部位统一摸排：跨类权重/薄片/裙域逐件扫描（2026-12-09 文档）"}
 
@@ -626,7 +630,7 @@ def apply(T):
     T["param_sweep"] = {"file": "param_sweep.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "单进程内批量扫「空间平滑」参数，按客观读数选最佳档"}
 
-    T["part_zone_rebind"] = {"file": "part_zone_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["part_zone_rebind"] = {"file": "part/part_zone_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
                                 "purpose": "只对指定件按白名单重算距离权重（历史件 A/B 取证用）"}
 
     T["shell_map"] = {"file": "shell_map.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -647,13 +651,13 @@ def apply(T):
     T["heat_figs"] = {"file": "heat_figs.py", "runner": "py", "digest": None, "entry": None,
                          "purpose": "读 heat_data.json 出热力图（PIL，系统 python 直跑）"}
 
-    T["part_join"] = {"file": "part_join.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["part_join"] = {"file": "part/part_join.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "U1d 分件装配通用工具：开口环配对→桥接→复测→审计单"}
 
-    T["part_sheet"] = {"file": "part_sheet.py", "runner": "py", "digest": None, "entry": None,
+    T["part_sheet"] = {"file": "part/part_sheet.py", "runner": "py", "digest": None, "entry": None,
                           "purpose": "part_suite 的图册：图+数据卡，按难度/空间关系排序（系统 python，要 PIL）"}
 
-    T["part_suite"] = {"file": "part_suite.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["part_suite"] = {"file": "part/part_suite.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "按部位跑标准测试动作：固定顺序、自动隔离、出读数+出图素材"}
 
     T["plot_sweep"] = {"file": "plot_sweep.py", "runner": "py", "digest": None, "entry": None,
@@ -789,7 +793,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "同源带骨件关节实测（只解析 glb JSON，不起 Blender）：肩/肘/腕的 d 与上下臂占比，网格侧兜底的真值源"}
 
-    T["part_retarget"] = {"file": "part_retarget.py", "runner": "blender_script",
+    T["part_retarget"] = {"file": "part/part_retarget.py", "runner": "blender_script",
         "digest": None, "entry": "retarget",
         "purpose": "权重改派：把被外链骨吃掉的权重按距离场收回指定骨链，质量守恒；扭骨默认不作目标（§二十.168）"}
 

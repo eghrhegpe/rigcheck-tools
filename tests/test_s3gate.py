@@ -159,7 +159,7 @@ class TestPartPeekRevUnchanged(unittest.TestCase):
     """TOOL_REV 只在判据真改时 +1，并留住原因；随便动 = 存量 parts.json 全被打过期。"""
 
     def test_tool_rev_stable(self):
-        import part_peek
+        from part import part_peek
         self.assertEqual(part_peek.TOOL_REV, 2)  # 2 = sheet 换厚度口径，docs/1058
 
 

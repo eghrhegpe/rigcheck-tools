@@ -26,6 +26,22 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 
+def src_path(name):
+    """族目录感知的脚本路径（subprocess 调用用）：根 → legacy/ → <fam>/。"""
+    p = HERE / name
+    if p.exists():
+        return p
+    q = HERE / "legacy" / name
+    if q.exists():
+        return q
+    import registry
+    for d in registry.family_dirs(HERE):
+        f = d / name
+        if f.exists():
+            return f
+    return p
+
+
 def read_src(name):
     """族目录感知的源码读取（2026-12-12 分层）：根 → legacy/ → <fam>/。"""
     p = HERE / name
@@ -72,7 +88,7 @@ import manifest  # noqa: E402
 import rig_families  # noqa: E402
 import glb_gate  # noqa: E402
 import blender_path  # noqa: E402
-import part_peek  # noqa: E402
+from part import part_peek    # noqa: E402
 import genintake  # noqa: E402
 import toollint  # noqa: E402
 import fastast  # noqa: E402  uses_bpy 单一口径（docs/2026-12-08-joints_from_skeleton 审查根修）
@@ -546,7 +562,7 @@ class TestFbxGate(unittest.TestCase):
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
             p = self._fbx(tmp)
-            r = subprocess.run([sys.executable, str(HERE / "part_peek.py"), str(p)],
+            r = subprocess.run([sys.executable, str(src_path("part_peek.py")), str(p)],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, encoding="utf-8", errors="replace")
             self.assertNotEqual(r.returncode, 0)
@@ -2941,14 +2957,14 @@ class TestLedgerContract(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
             out = tdir / "asset.json"
             r = subprocess.run(
-                [sys.executable, str(HERE / "manifest.py"), "--asset", "x", "--gate", str(gate),
+                [sys.executable, str(src_path("manifest.py")), "--asset", "x", "--gate", str(gate),
                  "--glb", str(glb), "--out", str(out)],
                 capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             doc = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(doc["refs"], {}, "空 refs 要写成 {}，不能省键")
             self.assertIsNone(doc["files"]["blend"], "只交付 GLB 时 blend 真就是 null")
-            chk = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(out)],
+            chk = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(out)],
                                  capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
             self.assertIn("0 错 / 0 条提醒", chk.stdout + chk.stderr)
@@ -2970,9 +2986,9 @@ class TestLedgerContract(unittest.TestCase):
             d = self._doc()
             d["geometry"]["triangles"] = "1000"
             bad.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-            ok = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(good)],
+            ok = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(good)],
                                 capture_output=True, text=True, encoding="utf-8")
-            ng = subprocess.run([sys.executable, str(HERE / "manifest.py"), "--check", str(bad)],
+            ng = subprocess.run([sys.executable, str(src_path("manifest.py")), "--check", str(bad)],
                                 capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             self.assertEqual(ng.returncode, 2, ng.stdout + ng.stderr)
@@ -3339,7 +3355,7 @@ class TestManifestBuildGolden(unittest.TestCase):
     def _build(self, tag, probe, anim):
         out = Path(tempfile.mkdtemp()) / "asset.json"
         r = subprocess.run(
-            [sys.executable, str(HERE / "manifest.py"),
+            [sys.executable, str(src_path("manifest.py")),
              "--asset", f"fixture_{tag}", "--kind", "character", "--source", "tripo",
              "--gate", str(self.FROOT / "gate.json"),
              "--glb", str(self.FROOT / "fake_asset.glb"),
@@ -3371,10 +3387,10 @@ class TestManifestBuildGolden(unittest.TestCase):
         base = ["--asset", "fixture_o", "--kind", "character", "--gate", str(self.FROOT / "gate.json"),
                 "--glb", str(self.FROOT / "fake_asset.glb"),
                 "--probe", str(self.FROOT / "probe_bad.json"), "--bind", "ok", "--out", str(out)]
-        r = subprocess.run([sys.executable, str(HERE / "manifest.py"), *base],
+        r = subprocess.run([sys.executable, str(src_path("manifest.py")), *base],
                            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        r = subprocess.run([sys.executable, str(HERE / "manifest.py"), *base, "--outfit", "校服"],
+        r = subprocess.run([sys.executable, str(src_path("manifest.py")), *base, "--outfit", "校服"],
                            capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         doc = json.loads(out.read_text(encoding="utf-8"))
@@ -3395,7 +3411,7 @@ class TestManifestModes(unittest.TestCase):
     FROOT = HERE / "testdata" / "manifest_build"   # CI 从仓根起跑：别信 cwd
 
     def _run(self, *extra):
-        return subprocess.run([sys.executable, str(HERE / "manifest.py"), *extra],
+        return subprocess.run([sys.executable, str(src_path("manifest.py")), *extra],
                               capture_output=True, text=True, encoding="utf-8", cwd=str(HERE))
 
     def test_four_modes(self):
@@ -3540,7 +3556,7 @@ class TestCliJsonContract(unittest.TestCase):
                                                 "glb": "某资产/b.glb"}},
                                      ensure_ascii=False), encoding="utf-8")
             out = root / "out" / "nap.json"
-            r = subprocess.run([sys.executable, str(HERE / "normalize_asset_paths.py"),
+            r = subprocess.run([sys.executable, str(src_path("normalize_asset_paths.py")),
                                 str(root), "--json", str(out)],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -3590,7 +3606,7 @@ class TestCliJsonContract(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "e1.json"
-            r = subprocess.run([sys.executable, str(HERE / "e1_synthetic_test.py"), "--json", str(out)],
+            r = subprocess.run([sys.executable, str(src_path("e1_synthetic_test.py")), "--json", str(out)],
                                capture_output=True, text=True, encoding="utf-8", timeout=300)
             self.assertEqual(r.returncode, 0, (r.stderr or "")[-400:])
             doc = json.loads(out.read_text(encoding="utf-8"))

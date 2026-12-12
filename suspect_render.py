@@ -33,7 +33,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.collections import PolyCollection, LineCollection
 
-import part_peek as pp
+from part import part_peek as pp
 import rigcheck_util as ru
 import edge_diag
 from rigcheck_util import write_json  # noqa: E402

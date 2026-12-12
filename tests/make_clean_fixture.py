@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, dst = argv[0], argv[1]
 bpy.ops.wm.open_mainfile(filepath=src)
-import part_split
+from part import part_split
 b, a = 0, 0
 for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
     x, y = part_split.clean_degenerate(ob)

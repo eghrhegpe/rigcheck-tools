@@ -54,7 +54,7 @@ check("三档常量有序", 0 < 80_000 < BIND_WARN_TRI < BIND_BLOCK_TRI,
 # ⑤ 接线：s3gate 的行里真的出现「关一条、开一条」，而不是只测纯函数
 import unittest.mock as mock  # noqa: E402
 import s3gate  # noqa: E402
-import part_peek  # noqa: E402
+from part import part_peek    # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

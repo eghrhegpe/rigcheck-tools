@@ -68,7 +68,7 @@ def readout_freshness(rep: dict, cur_rev: int) -> tuple:
         return "stale", "盘上源件已换（sha 不符），读数是旧件的"
     old = int(rep.get("tool_rev") or 0)
     if old != cur_rev:
-        import part_peek  # 换义表与 TOOL_REV 同源，别在别处手抄
+        from part import part_peek    # 换义表与 TOOL_REV 同源，别在别处手抄
         gap = part_peek.semantic_gap(old) if old < cur_rev else []
         if gap:
             return "rev_retyped", (f"读数 r{old} 的口径已换：{'；'.join(gap)}——"
@@ -184,7 +184,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
     rep = reports_root(tool_root or root)
     pdir = rep / "part" / adir
     udir = rep / "uv" / adir
-    import part_peek  # TOOL_REV 单源：判据版本从探针本体读，别在这里手抄（docs/720）
+    from part import part_peek    # TOOL_REV 单源：判据版本从探针本体读，别在这里手抄（docs/720）
     cur_rev = part_peek.TOOL_REV
 
     def _fresh(rep: dict) -> tuple:

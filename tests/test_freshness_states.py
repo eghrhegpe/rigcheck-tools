@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import part_peek  # noqa: E402
+from part import part_peek    # noqa: E402
 from variant_select import FRESH_STATES, readout_freshness  # noqa: E402
 
 FAIL, N = [], [0]

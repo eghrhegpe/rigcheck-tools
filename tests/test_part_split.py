@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import part_split as p  # noqa: E402
+from part import part_split as p    # noqa: E402
 
 H = 1.0  # 归一化身高，判据都按比例写
 

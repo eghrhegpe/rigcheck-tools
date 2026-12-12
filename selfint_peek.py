@@ -36,7 +36,7 @@ from collections import defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from part_peek import analyze, load_mesh  # noqa: E402
+from part.part_peek import analyze, load_mesh  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel  # noqa: E402
 
 ensure_utf8_stdio()  # 直跑件打印 ✓⚠→，GBK 控制台下不兜底会静默崩（toollint/stdio-guard）

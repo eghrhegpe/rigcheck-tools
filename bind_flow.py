@@ -34,7 +34,7 @@ import bind_audit  # noqa: E402
 import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 import flow_args  # noqa: E402
-import part_split  # noqa: E402
+from part import part_split    # noqa: E402
 import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 

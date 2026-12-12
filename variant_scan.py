@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-import part_peek          # noqa: E402  analyze(path) -> dict
+from part import part_peek            # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
 
 def diff_mode(ra: str, rb: str) -> str:

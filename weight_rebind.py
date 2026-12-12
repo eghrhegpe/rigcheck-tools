@@ -558,8 +558,8 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         stat["manifest_rows"] = len(mrows)
     if roles:
         # 角色驱动（ADR §十八）：白名单不再按件名查表，而是「几何+权重特征 → 角色 → 骨族表达式」
-        import part_features as pf
-        import part_roles as pr
+        from part import part_features as pf
+        from part import part_roles as pr
         allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
         H = (max(allz) - min(allz)) if allz else 1.0
         feats, raw_feats = {}, {}

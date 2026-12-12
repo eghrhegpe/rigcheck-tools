@@ -352,7 +352,7 @@ TOOLS = {
         "purpose": "资产卫生契约五项：变换/枢轴/零面积面/缺材质/微小孤岛，一次全出（docs/1137）",
     },
     "part_gap": {
-        "file": "part_gap.py", "runner": "blender_file", "digest": ("PART_GAP", "FAIL"),
+        "file": "part/part_gap.py", "runner": "blender_file", "digest": ("PART_GAP", "FAIL"),
         "entry": None,
         "purpose": "件间最小距离闸：抓剪影层看不见的悬浮/脱离，阈值可按件名前缀分类（docs/1121 C7）",
     },
@@ -437,7 +437,7 @@ TOOLS = {
         "entry": "texlink",
     "purpose": "把 tripo 原生 PBR 四通道接回 blend 材质，并打包（避免再次失联）"},
     "part_peek": {
-        "file": "part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
+        "file": "part/part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
     "purpose": "生成件焊后逐件体检（part = 焊 0.1mm 后的连通块，对应 Blender「P 键 By Loose Parts"},
     "weight_spatial": {
@@ -755,7 +755,7 @@ TOOLS = {
         "purpose": "按外部关节坐标（参照件/扫描件）建 DEF-* 骨架并挂网格，不猜比例",
     },
     "part_split": {
-        "file": "part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
+        "file": "part/part_split.py", "runner": "blender_file", "digest": ("SPLIT parts", "→"),
         "doc": "docs/1003", "what": "按连通壳拆部件件（保权重/UV/材质/父子）+ 长壳刚性回头（长壳绑骨前置）",
     "purpose": "按连通壳把整模拆成部件件，保留权重/UV/材质/骨架父子"},
     "weight_rebind": {
@@ -1154,7 +1154,7 @@ TOOLS = {
         "purpose": "P1a 同源先决 + P1b 双峰检测（纯分析，不开 blend，读 reports/bone_ledger.json）"},
     "pair_scan": {"file": "pair_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "一个进程里跑完多对候选：绑定 + 覆盖 + 双侧 40mm 形变读数"},
-    "part_audit": {"file": "part_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "part_audit": {"file": "part/part_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拆分件体检——按 `part` 属性与 Tripo 材质两种口径，看＂一件里混了多少东西＂。"},
     "pmx_fit": {"file": "pmx/pmx_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拿 PMX 骨架当**参照模板**，量它落到别的网格上还差多少"},

@@ -67,7 +67,11 @@ def _corpus(seed=20261212, n=120):
             skin[:3, :] = 1
         elif r < 0.22:
             skin[:] = 0
-        out.append((body, skin, f"m{i}"))
+        # 第 4 位是真值 = **肤色末行**。注意本语料的椭圆半径写的是 head_h/2（以 y_top 为中心），
+        # 所以实际头底是 y_top+head_h/2；变量 y_chin=y_top+head_h 是直径末端，**不是下巴**。
+        # 早先拿 y_chin 当真值会得出"全错 41px"的假结论——尺子自己先错了一次。
+        rows = np.where(skin.sum(1) > 0)[0]
+        out.append((body, skin, f"m{i}", int(rows[-1]) if len(rows) else None))
     return out
 
 
@@ -83,7 +87,7 @@ class HeadAnchorCore(unittest.TestCase):
 
     def test_apply_readings_unchanged(self):
         bad = []
-        for (body, skin, tag), gold in zip(self.cases, GOLD):
+        for (body, skin, tag, _truth), gold in zip(self.cases, GOLD):
             self.assertEqual(tag, gold["tag"])
             self.nsa["FAIL"].clear()
             got = self.fa(body, skin, tag)
@@ -95,7 +99,7 @@ class HeadAnchorCore(unittest.TestCase):
 
     def test_viz_no_numbers_where_apply_refuses(self):
         leaks = []
-        for (body, skin, tag), gold in zip(self.cases, GOLD):
+        for (body, skin, tag, _truth), gold in zip(self.cases, GOLD):
             if gold["apply"] is None:            # 老 apply 拒判的图
                 got = self.fv(body, skin, tag)
                 if isinstance(got, dict) and "h" in got:
@@ -104,7 +108,7 @@ class HeadAnchorCore(unittest.TestCase):
 
     def test_viz_readings_unchanged_where_both_judged(self):
         bad = []
-        for (body, skin, tag), gold in zip(self.cases, GOLD):
+        for (body, skin, tag, _truth), gold in zip(self.cases, GOLD):
             if gold["apply"] is None or not isinstance(gold["viz"], dict) or "error" in gold["viz"]:
                 continue
             got = self.fv(body, skin, tag)
@@ -112,6 +116,17 @@ class HeadAnchorCore(unittest.TestCase):
             if got != exp:
                 bad.append((tag, exp, got))
         self.assertEqual(bad, [])
+
+    def test_ground_truth_error(self):
+        """golden 语料自带真值（可见肤色底端）。这条把契约从"两份一致"升级为"算得对"。"""
+        bad = []
+        for (body, skin, tag, truth), gold in zip(self.cases, GOLD):
+            if not gold["apply"]:
+                continue
+            d = abs(gold["apply"]["y_chin"] - truth)
+            if d > 3:
+                bad.append((tag, truth, gold["apply"]["y_chin"], d))
+        self.assertEqual(bad, [], f"{len(bad)} 张与真值偏差 >3px")
 
     def test_only_one_implementation(self):
         """两份脚本里不许再长出算法本体（只许薄壳）。"""

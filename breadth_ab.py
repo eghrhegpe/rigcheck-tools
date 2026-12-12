@@ -21,8 +21,8 @@ import measure_metrics as mm
 import probe_policy as pp
 
 import pose_util
-import part_roles as pr
-import part_features as pf
+from part import part_roles as pr
+from part import part_features as pf
 import weight_rebind as wr
 
 ANCHOR_HIGH_MAX = 0.05    # 可锚定：高熵顶点占比 ≤5%（9 条贴边分布 0% / 6–8%，谷底在此）

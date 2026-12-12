@@ -40,7 +40,7 @@ except ModuleNotFoundError:   # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import part_split as ps  # noqa: E402
+from part import part_split as ps    # noqa: E402
 import rig_profile as rp  # noqa: E402
 import riglib  # noqa: E402
 import weight_rebind as wr  # noqa: E402

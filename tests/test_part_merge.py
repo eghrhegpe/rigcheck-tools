@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
 import bind_gate  # noqa: E402
-import part_split  # noqa: E402
+from part import part_split    # noqa: E402
 
 
 class MergeKeyTest(unittest.TestCase):
