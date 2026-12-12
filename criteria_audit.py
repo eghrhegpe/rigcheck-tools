@@ -26,13 +26,22 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE / "baselines" / "criteria_audit.json"
-SKIP_DIRS = {"archive", "tests", "vendor", "node_modules", "__pycache__", ".git"}
+SKIP_DIRS = {"archive", "tests", "vendor", "node_modules", "__pycache__", ".git",
+             "reports"}          # reports/ 是账仓（另一棵 git 树），不是工具代码
 SKIP_FILES = {"criteria.py", "criteria_audit.py", "toollint.py",
               "toollint_rules_baseline.py"}
 
 CMP_RE = re.compile(r"(>=|<=|==|!=|>|<)\s*-?\d+(?:\.\d+)?")
 VERDICT_RE = re.compile(r"WARN|FAIL")
 WINDOW = 2
+
+
+STR_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
+
+
+def _code_only(ln: str) -> str:
+    """把字符串字面量抠掉再判——`print(f"{x:<4}")` 里的 `<4` 是格式位，不是阈值。"""
+    return STR_RE.sub('""', ln)
 
 
 def _doc_lines(lines: list) -> set:
@@ -60,8 +69,11 @@ def scan_file(path: Path) -> list:
     docs = _doc_lines(lines)
     hits = []
     for i, ln in enumerate(lines):
-        if i in docs or ln.lstrip().startswith("#") or not CMP_RE.search(ln):
+        code = _code_only(ln)
+        if i in docs or ln.lstrip().startswith("#") or not CMP_RE.search(code):
             continue
+        if re.search(r"[!=]=\s*[01]\b", code):
+            continue                      # ==0 / !=1 是布尔与退出码判断，不是阈值
         lo, hi = max(0, i - WINDOW), min(len(lines), i + WINDOW + 1)
         if not any(VERDICT_RE.search(lines[j]) for j in range(lo, hi)):
             continue
@@ -69,12 +81,34 @@ def scan_file(path: Path) -> list:
     return hits
 
 
+def _tracked(root: Path) -> list:
+    """git 里的 .py（没有 git 就退回 rglob）。
+
+    为什么以 git 为准：2026-12-12 实测，按盘扫会把**兄弟会话未提交的件**也算进基线，
+    而 CI 只认提交后的树 → 同一份基线在两边对不上（CI 报 0→N 的「新增」，
+    其实是本地多出来的未跟踪文件）。账本要对得上，就必须只数「提交过的东西」。
+    """
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "*.py"],
+                             capture_output=True, check=True).stdout
+        names = [n for n in out.decode("utf-8", "replace").split("\0") if n]
+        if names:
+            return [root / n for n in names]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return sorted(root.rglob("*.py"))
+
+
 def scan(root: Path = HERE) -> dict:
     """→ {"files": {relpath: [行号…]}, "total": n}"""
     out = {}
     root = Path(root)
-    for p in sorted(root.rglob("*.py")):
-        rel = p.relative_to(root)
+    for p in _tracked(root):
+        try:
+            rel = p.relative_to(root)
+        except ValueError:
+            continue
         if set(rel.parts) & SKIP_DIRS or rel.name in SKIP_FILES:
             continue
         hits = scan_file(p)
@@ -101,7 +135,11 @@ def diff(base: dict, cur: dict) -> dict:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    cur = scan()
+    root = HERE
+    for i, a in enumerate(argv):
+        if a == "--root" and i + 1 < len(argv):
+            root = Path(argv[i + 1])
+    cur = scan(root)
     if "--write" in argv:
         BASE.parent.mkdir(parents=True, exist_ok=True)
         BASE.write_text(json.dumps(cur, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
