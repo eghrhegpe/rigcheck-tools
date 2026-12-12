@@ -4784,6 +4784,11 @@ class TestCheckDefaultsDerived(unittest.TestCase):
         assets = {a["dir"]: a for a in tp.load(HERE.parent)}
         if not assets:
             self.skipTest("没有 status.json（工具仓单独 checkout）")
+        # 前置数据条件（2026-12-12）：obj 拆件迁入归档后，快照里可能一件 obj_count>0 的
+        # 都没有——此时 pick("max_parts") 必然 SystemExit，那是「料不在了」不是「代码坏了」。
+        if not any(sum(x.get("obj_count") or 0 for x in (a.get("obj_by_outfit") or [])) > 0
+                   for a in assets.values()):
+            self.skipTest("当前快照无 obj_count>0 的资产（parts 数据已迁走），profile 无从对账")
         first = assets[tp.pick("first_multi_outfit")]
         self.assertGreaterEqual(len(first.get("outfits") or []), 2)
         rich = assets[tp.pick("max_parts")]

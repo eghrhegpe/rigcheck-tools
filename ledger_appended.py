@@ -70,7 +70,7 @@ def apply(T):
         "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
 
     T["probe_syntax"] = {"file": "probe_syntax.py", "runner": "py", "digest": None,
-        "entry": ["--top", "5"],
+        "entry": None,
         "purpose": "第四轮摸牌：语法层「跑到就炸」十类（双仓同尺，基线不设闸）"}
 
     T["except_pass_baseline"] = {"file": "except_pass_baseline.py", "runner": "lib", "digest": None, "entry": None,

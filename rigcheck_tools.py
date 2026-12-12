@@ -494,7 +494,7 @@ TOOLS = {
     },
     "calib_metrics": {
         "file": "calib_metrics.py", "runner": "python",
-        "digest": ("SUMMARY ", "Traceback"), "entry": "test",
+        "digest": ("SUMMARY ", "Traceback"), "entry": None,
         "purpose": "度量族校准台：edge_delta_mm/stretch_stats/disp_stats/per_vertex_max/verdict_of "
                    "共 30 个解析用例（含短边豁免边界、disp 单位是米、verdict 13.5/13.51 分界）",
     },
@@ -617,12 +617,12 @@ TOOLS = {
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
     "cloth_bake_ssd": {
-        "file": "cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP"),
+        "file": "cloth_bake_ssd.py", "runner": "blender", "digest": ("iter", "GAP", "SIM"),
         "entry": "raw", "experimental": True,
         "purpose": "负向记录：SSD 交替最小二乘（旋转+平移+权重）解不出可用结果，45° 重建 190-220mm",
     },
     "cloth_bake": {
-        "file": "cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED"),
+        "file": "cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED", "SIM", "SET"),
         "entry": "raw",
         "purpose": "布料解算当求解器，Kabsch 旋转拟合回裙骨，产普通骨骼动画（输入 blend+outdir ang=45 fit=kabsch_rot）",
     },
@@ -1325,6 +1325,37 @@ TOOLS = {
         "purpose": "邻骨剖面扫描：逐骨 z 剖面同时算两侧，只打印本侧主导骨 + 邻骨（PROFILE）。"},
     "xside_scan": {"file": "xside_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "跨侧串扰扫描：以两脚质心中点为中轴，量一侧权重落进另一侧的量（朝向不假设）。"},
+    # ---- 2026-12-12 收编：并行会话新写的 13 件未登记，主线 toollint 曾红「新增未收编 14」
+    #      （phantom_calib.py 工作区已删，不进台账；其余按 docstring 一句职责登记）
+    "cloth_bake_cluster": {"file": "cloth_bake_cluster.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "布料解算→骨骼：先按运动聚类配骨，再在每簇上解刚体变换（SSD 多骨混合不可用的替代路线）。"},
+    "hair_bind": {"file": "hair_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "给 join 过的单网格按束建发骨链（hair_lock 的可移植版：不写死骨名，按束归属）。"},
+    "hair_bind2": {"file": "hair_bind2.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "每束独立发骨链（hair_bind 的继任者：改掉 L/R/C 三簇共用一条链导致簇内 ridge 取均值）。"},
+    "hair_cloth_ref": {"file": "hair_cloth_ref.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "发梢参考轨：同一低头动作下刚性 / VRM 弹簧 / Cloth 三条轨迹并排，选驱动方式。"},
+    "rig_from_component": {"file": "rig_from_component.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按连通块分件后只在手臂件上建骨并量 reach：避免腋下/袖根布片离臂轴 100mm+ 把「衣服远」记成「骨坏」。"},
+    "rig_min_full": {"file": "rig_min_full.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "v8 T 姿最小全身骨（13 组）：按几何规则赋权，出 T/A45/抬臂30/前摆30 四张正视图看肩肘溶解与裙层。"},
+    "rig_parts": {"file": "rig_parts.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "部位化绑骨 part-first：每部位先认领顶点、只在本部位骨链内分权重，末尾跑 leak 审计禁跨部位权重。"},
+    "skirt_ab_qa": {"file": "skirt_ab_qa.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "A/B 渲染 QA：同一选点同一姿态只换权重，穿透面染红 2x2 出图（左原件右 BLEND / 上侧下前 3/4）。"},
+    "skirt_pushout": {"file": "skirt_pushout.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "裙片径向推出：把埋在腿里的裙面顶点沿腿面法线推出（静息态实测千级裙×腿相交对）。"},
+    "skirt_rig_min": {"file": "skirt_rig_min.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "给新生成源做最小承载骨 + 裙层权重：只建 pelvis/thigh 四根骨，定位全部从网格自量不继承旧骨架。"},
+    "skirt_ring_bind": {"file": "skirt_ring_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "裙片选点四道闸 + 同选点下「原件权重 vs 整片绑 thigh」A/B：修前修后必须同一选点才可比。"},
+    "skirt_topo_pipeline": {"file": "skirt_topo_pipeline.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "同进程裙骨流水线：载入→选岛→解手骨→插件建骨→内存接管→权重新增→穿模复测，不落中间 .glb。"},
+    "verify_delivery": {"file": "verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "交付件复检：重新载入导出的 GLB 独立验权重/骨数/穿模/渲染，抓导出丢权重、拓扑或骨名被改。"},
+    "render_matrix": {"file": "render_matrix.py", "runner": "blender_script",
+        "digest": ("TILE ", "MATRIX_DONE"), "entry": "raw",
+        "purpose": "批量出图：清单里每套机位/灯光统一，陷腿顶点红标 + 每格指标，出等比小图交 sheet.py 拼图。"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。

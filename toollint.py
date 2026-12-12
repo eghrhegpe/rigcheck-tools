@@ -1847,7 +1847,10 @@ def check_readout_fingerprints(here: Path):
     # 名单缺项 = 已补指纹（该删）**或**文件已不存在（幽灵豁免）。
     # 旧写法把「不存在」直接减掉：名单越陈旧，这条读数越漂亮——一个只对存在的文件
     # 对账的检查，会对消失的文件失明（2026-12-12 实测 23 条幽灵）。
-    gone = sorted(f for f in frozen if f not in frozen_hit and f not in ok_rel)
+    # 只有本仓才拿全局基线对账（2026-12-12）：临时树/外来树没有那份基线所指的文件，
+    # 拿 FROZEN_FILES 去比会把「他的树本来就没有」报成「名单缺项」（实测 4 条假幽灵）。
+    is_own_repo = (here / "run.py").exists()
+    gone = sorted(f for f in frozen if f not in frozen_hit and f not in ok_rel) if is_own_repo else []
     return sorted(new_bad), gone, sorted(unattributed)
 
 
@@ -1896,7 +1899,19 @@ def run(root: Path, here: Path) -> int:
           + (f"／{st['hidden']} 个在子目录，默认视野外（TOOLLINT_SCOPE=all 递归）" if st['hidden'] else ""))
     doc_name, scripts, missing, temps = check_index(root, here)
     if doc_name is None:
-        print("[SKIP] 找不到 docs/016-*.md（工具仓库单独 checkout 时属正常）")
+        # 两种「没有 docs/」要分开（12-06 测试 vs 12-01 SKIP 的长期红，2026-12-12 收口）：
+        #   · 树是空的 ⇒ 路径拿错 / 仓没初始化，「覆盖规则无从判」= rc=2 拒跑，别让它冒充正常；
+        #   · 树非空（工具仓单独 checkout，无主仓 docs）⇒ 属正常，SKIP 放过（原 12-01 口径）。
+        try:
+            has_any = any(root.iterdir())
+        except OSError:
+            has_any = False
+        if not has_any:
+            rc = 2
+            refused = True
+            print("× 找不到 docs/016-*.md，且工作树为空：覆盖规则无从判（rc=2，拒绝执行）")
+        else:
+            print("[SKIP] 找不到 docs/016-*.md（工具仓库单独 checkout 时属正常）")
     else:
         if missing:
             rc = 1
