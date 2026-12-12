@@ -12,6 +12,9 @@
 可选槽：chest, upperChest, neck, shoulder, toes, eyes, jaw。
 """
 import sys, json, re, argparse
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 CANON = {   # 各族"标准名"，优先于家族正则：改名半途时旧名不得抢槽
  "hips": ["hips", "Hips", "下半身", "センター"], "spine": ["spine", "Spine", "上半身"],
@@ -114,8 +117,7 @@ def main():
     print("COVER %d/%d  missing=%s" % (n, len(REQUIRED), ",".join(miss) or "-"))
     for slot in REQUIRED + OPTIONAL:
         if slot in m: print("  %-14s <- %s" % (slot, m[slot]))
-    if a.json: json.dump({"glb": a.glb, "coverage": n, "missing": miss, "map": m},
-                         open(a.json, "w"), ensure_ascii=False)
+    if a.json: write_json(a.json, {"glb": a.glb, "coverage": n, "missing": miss, "map": m})
 
 
 if __name__ == "__main__":

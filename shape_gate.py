@@ -9,6 +9,7 @@ B 刚体残差：臂区各件相对"绕自己主骨 head 整体旋转"的偏差 
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 import riglib
 import bpy, sys, os, json, math
@@ -124,4 +125,4 @@ report["worst_residual_p95_mm"] = round(worst, 2)
 report["verdict"] = "SHAPE_SUSPECT" if worst > 10.0 else "SHAPE_OK"
 print("GATE_VERDICT", report["verdict"], "worst_p95", report["worst_residual_p95_mm"])
 if out_json:
-    json.dump(report, open(out_json, "w"), indent=1)
+    write_json(out_json, report, indent=1)

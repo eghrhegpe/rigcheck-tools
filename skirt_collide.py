@@ -9,6 +9,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from rigcheck_util import write_json  # noqa: E402
 from core.skirt import collide   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,json,os
 from mathutils import Matrix
@@ -80,7 +81,7 @@ else:
     if legcache:
         idx=sorted({i for p in ft for i in p.vertices})
         co=[[round(me.vertices[i].co.x,4),round(me.vertices[i].co.y,4),round(me.vertices[i].co.z,4)] for i in idx]
-        json.dump({"n":len(me.vertices),"idx":idx,"co":co},open(legcache,"w"))
+        write_json(legcache, {"n":len(me.vertices),"idx":idx,"co":co})
         print("LEGSET saved %s faces=%d verts=%d"%(legcache,len(ft),len(idx)))
 fs_idx=[];ft_idx=[]
 fs_owner=[];ft_owner=[]

@@ -7,6 +7,9 @@
 """
 import bpy, json, glob, os, sys
 from mathutils import Vector
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 def cls(n):
     n=n.lower()
     if "head" in n or "neck" in n or n.endswith("spine.006"): return "head"
@@ -74,6 +77,6 @@ if __name__ == "__main__":
     txt = open(a.list, encoding="utf-8").read().strip()
     paths = json.loads(txt) if txt.startswith("[") else [l.strip() for l in txt.splitlines() if l.strip()]
     res = [scan(p) for p in paths]
-    json.dump(res, open(a.out, "w"), ensure_ascii=False)
+    write_json(a.out, res)
     print("SCANNED", len(res))
 

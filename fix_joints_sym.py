@@ -21,6 +21,9 @@ import json
 import os
 import shutil
 import sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 PAIRS = [
     ("left_shoulder", "right_shoulder"),
@@ -244,7 +247,7 @@ def main():
             return 2
         fix_hybrid(j, obj)
 
-    json.dump(d, open(path, "w", encoding="utf-8"), indent=2)
+    write_json(path, d, indent=2)
     print("\n=== 对称校验（后） ===")
     bad2 = check(j)
     print("\n修后坏对: %d（前 %d）" % (bad2, bad))

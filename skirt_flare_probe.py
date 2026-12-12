@@ -17,6 +17,9 @@ import bpy, sys, math, json
 import numpy as np
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--")+1:]
 DEG = float(argv[0]) if argv else 55.0
@@ -84,4 +87,4 @@ res=[]
 for A in (0,5,10,15,20,25,30):
     res.append((A,pairs(coords(A))))
 print("FLARE deg=%g rest=%d %s"%(DEG,rest,res))
-json.dump({"deg":DEG,"rest":rest,"sweep":res},open("/tmp/flare_sweep.json","w"))
+write_json("/tmp/flare_sweep.json", {"deg":DEG,"rest":rest,"sweep":res})

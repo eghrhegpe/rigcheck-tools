@@ -32,13 +32,13 @@ def _cases(doc):
 
 
 def _mm(cases, name):
-    return float(cases.get(name, {}).get("edge_max_mm", 0.0) or 0.0)
+    return float((cases.get(name) or {}).get("edge_max_mm", 0.0) or 0.0)
 
 
 def diagnose(doc, leaves=3):
     table = load_routes()
     meta = table["_meta"]
-    gate = float(doc.get("RESULT", {}).get("gate_mm") or doc.get("gate_mm") or meta["gate_mm"])
+    gate = float((doc.get("RESULT") or {}).get("gate_mm") or doc.get("gate_mm") or meta["gate_mm"])
     res = doc.get("RESULT", {})
     max_inf = res.get("max_influences")
     cases = _cases(doc)

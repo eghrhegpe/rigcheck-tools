@@ -25,6 +25,8 @@ from collections import defaultdict
 
 import bpy
 import bmesh
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector
 
@@ -525,7 +527,7 @@ def main():
                     xr=[min(xs) - 0.02, max(xs) + 0.02], zr=[min(zs) - 0.02, max(zs) + 0.02],
                     metrics=dict(verdict=verdict), bridge_faces=bridge_faces)
         side_path = os.path.splitext(a.out_json or (a.out_obj + ".json"))[0] + ".rings.json"
-        json.dump(side, open(side_path, "w"))
+        write_json(side_path, side)
         audit_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "part_join_audit.py")
         if os.path.exists(audit_py):
             import subprocess

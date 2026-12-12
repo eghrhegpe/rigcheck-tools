@@ -10,6 +10,8 @@
 该骨组权重占比 <1% 判缺。裙片/发件/硬质件默认豁免，可用 --rigid 白名单补充。
 """
 import bpy, sys, os, json
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

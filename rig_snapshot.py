@@ -18,6 +18,9 @@ diff 退出码 0 = 符合断言，1 = 违约（打印件名/顶点数/新增骨�
 """
 import json
 import sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 
 def dump(blend, out):
@@ -45,7 +48,7 @@ def dump(blend, out):
             vs.append(sorted([gi[g.group], round(float(g.weight), 6)]
                              for g in v.groups if g.weight > 1e-4))
         parts[ob.name] = {"n": len(vs), "w": vs}
-    json.dump({"blend": blend, "bones": bones, "parts": parts}, open(out, "w"))
+    write_json(out, {"blend": blend, "bones": bones, "parts": parts})
     print("SNAP dumped bones=%d parts=%d verts=%d -> %s" % (
         len(bones), len(parts), sum(p["n"] for p in parts.values()), out))
     return 0

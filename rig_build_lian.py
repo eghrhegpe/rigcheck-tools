@@ -15,6 +15,8 @@
   blender -b -P rig_build_lian.py -- <in.obj> <out.blend> <render_dir>
 """
 import bpy, sys, os, math, json
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Vector, Matrix
 

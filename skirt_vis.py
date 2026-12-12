@@ -135,7 +135,6 @@ if DUMP:
         ob = bpy.data.objects[nm]
         for v in ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh().vertices:
             gmap.setdefault("x", []).append(round((ob.matrix_world @ v.co).x, 4))
-    json.dump({"pairs": rec, "gar": {k: [[round(float(a), 4), round(float(b), 4)]
-                                        for a, b, _c in tris_of(GARM, keeps=[None, BAND] if BAND is not None else None)[0]] for k in ["45"]}},
-              open(DUMP, "w", encoding="utf-8"), ensure_ascii=False)
+    write_json(DUMP, {"pairs": rec, "gar": {k: [[round(float(a), 4), round(float(b), 4)]
+                                        for a, b, _c in tris_of(GARM, keeps=[None, BAND] if BAND is not None else None)[0]] for k in ["45"]}})
     print("VIS_DUMP", DUMP, len(rec))

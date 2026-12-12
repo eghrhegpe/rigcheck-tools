@@ -12,6 +12,9 @@ import json
 import math
 
 import numpy as np
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 FPS, SUB, FRAMES = 30, 20, 120
 DT = 1.0 / FPS
@@ -76,7 +79,7 @@ def main():
     ap.add_argument("--c-pick", type=float, default=14.7)
     a = ap.parse_args()
     rows = [metrics(run(k, c), k, c) for k in np.geomspace(*a.k, a.n) for c in np.geomspace(*a.c, 26)]
-    json.dump(rows, open(a.out, "w"))
+    write_json(a.out, rows)
     ok = [r for r in rows if feasible(r)]
     print("SWEEP n=%d feasible=%d" % (len(rows), len(ok)))
     for r in sorted(ok, key=lambda x: abs(x["lag_mm"] - 42))[:8]:

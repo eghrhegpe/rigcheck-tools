@@ -28,6 +28,8 @@ import json
 import os
 import re
 import sys
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 
 ASSETS = ("茉子", "丛雨", "小春", "芳乃", "芦花", "莲", "独角兽", "百可花", "静羽", "蕾娜", "所长",

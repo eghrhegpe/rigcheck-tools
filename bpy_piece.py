@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 import argparse
 import json
 
@@ -41,7 +42,7 @@ def op_pack(args):
     fill = sum(abs((o["uv"][t][0] - o["uv"][0][0]) * (o["uv"][t + 1][1] - o["uv"][0][1])
                 - (o["uv"][t + 1][0] - o["uv"][0][0]) * (o["uv"][t][1] - o["uv"][0][1])) / 2
             for o in out for t in range(1, len(o["uv"]) - 1))
-    json.dump(out, open(args.out, "w"))
+    write_json(args.out, out)
     print("PACK fill", round(fill * 100, 1), "faces", len(out), flush=True)
 
 

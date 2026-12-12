@@ -19,6 +19,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 # DEF ↔ MMD（只列有确定对应关系的；两侧各一组）
 PAIRS = {
@@ -108,7 +109,7 @@ def main(argv):
                               for b in arm.data.bones}}
         for pb in arm.pose.bones:
             bones[pb.name] = [round(float(x), 7) for row in pb.matrix for x in row]
-        json.dump(bones, open(out_json, "w"))
+        write_json(out_json, bones)
         _verts(out_npy)
         print("PT dumped bones=%d ops=%s constraints=%s" % (len(bones), ops, constraints))
         return 0

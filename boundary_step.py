@@ -2,6 +2,8 @@
 用法: blender -b <blend> --python boundary_step.py -- <blend> [--json out]
 """
 import bpy,sys,json,math,numpy as np
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 argv=sys.argv[sys.argv.index("--")+1:]
 src=argv[0]; out=argv[1] if len(argv)>1 else None

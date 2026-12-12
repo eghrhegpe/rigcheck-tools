@@ -17,6 +17,9 @@
 import bpy, sys, os, json, math
 import numpy as np
 from mathutils.bvhtree import BVHTree
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src = argv[0]
@@ -135,4 +138,4 @@ rec = dict(tag=TAG, blend=os.path.basename(src), deg=deg, disp_max_mm=round(disp
            poke_max_mm=round(poke1d, 2))
 print("FOLLOW_READ " + json.dumps(rec, ensure_ascii=False))
 if OUT:
-    json.dump(rec, open(OUT, "w"), ensure_ascii=False)
+    write_json(OUT, rec)

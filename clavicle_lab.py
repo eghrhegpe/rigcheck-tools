@@ -7,6 +7,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 import riglib
 import bpy, sys, os, json, math
@@ -150,5 +151,5 @@ for clav in (10, 20, 30):
         mt["torso_moved"],
         {k: v["p95"] for k, v in mt["residual"].items()}, mt["stretch_max"]))
 clear()
-json.dump(rows, open(out_json, "w"), indent=1)
+write_json(out_json, rows, indent=1)
 print("CLAB_DONE")

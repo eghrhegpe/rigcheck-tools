@@ -5,6 +5,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 import riglib
 import bpy, sys, os, json, math
@@ -141,5 +142,5 @@ for variant in ("baseline", "dq", "rigid", "rigid+dq"):
     print("PUFF", variant, json.dumps(report[variant]))
     clear_pose()
 
-json.dump(report, open(os.path.join(outdir, "puff_report.json"), "w"), indent=1)
+write_json(os.path.join(outdir, "puff_report.json"), report, indent=1)
 print("PUFF_DONE")

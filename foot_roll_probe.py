@@ -11,6 +11,9 @@
 import sys, importlib.util, math, json
 import bpy, numpy as np
 from mathutils import Matrix, Vector
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 spec=importlib.util.spec_from_file_location("acs","/home/user/dev/AI-3d-model-library/_rigcheck/anim_clip_suite.py")
 sys.argv=["blender","--","/tmp/rp3.json","--clips","idle"]
 m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -78,7 +81,7 @@ for f in range(n):
     b=m.measure(); rec["smax1"]=b["smax"]; rec["p99_1"]=b["p99"]
     rec["soleL"]=round(sole_minz("L")*1000,1); rec["soleR"]=round(sole_minz("R")*1000,1)
     rows.append(rec)
-json.dump(rows,open("/home/user/Doubao/chats/38459753770237186/anim/walk_roll.json","w"))
+write_json("/home/user/Doubao/chats/38459753770237186/anim/walk_roll.json", rows)
 print("MAXSMAX base=%.2f roll=%.2f  p99 base=%.2f roll=%.2f"%(
     max(r["smax0"] for r in rows),max(r["smax1"] for r in rows),
     max(r["p99_0"] for r in rows),max(r["p99_1"] for r in rows)))

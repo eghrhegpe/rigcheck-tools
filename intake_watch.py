@@ -18,6 +18,7 @@ zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗
 import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -151,7 +152,7 @@ def scan(watch, state_p):
         try: process(p)
         except Exception as e: print(f"[intake] {p} 失败: {e}")
         state[p] = mt
-    json.dump(state, open(state_p, "w", encoding="utf-8"), ensure_ascii=False)
+    write_json(state_p, state)
     print(f"[intake] 扫描 {watch}: 新增 {len(fresh)} 件")
 
 def main(argv=None) -> int:

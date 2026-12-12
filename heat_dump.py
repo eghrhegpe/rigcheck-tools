@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 import sys, json, os
 import bpy, numpy as np, pose_sweep as ps, measure_metrics as mm, section_compare as sc
 from core import pose as core_pose
@@ -50,7 +51,7 @@ for deg in DEGS:
     rows=[r for r in ps.sweep_union(ARM,MESH,[probe],[deg],(0,),klass_filter="skin")]
     allskin[str(deg)]=rows[0]["p999"] if rows else None
 ps._clear(ARM)
-json.dump({"part":"head","bones":BONES,"x":[round(float(v),4) for v in co[:,0]],
+write_json(out_json, {"part":"head","bones":BONES,"x":[round(float(v),4) for v in co[:,0]],
   "z":[round(float(v),4) for v in co[:,2]],"w":[[round(float(x),4) for x in row] for row in W],
-  "stretch":stretch,"allskin":allskin}, open(out_json,"w"))
+  "stretch":stretch,"allskin":allskin})
 print("DUMP %s verts=%d wmax=%s" % (out_json, n, [round(float(W[:,j].max()),3) for j in range(4)]))

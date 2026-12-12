@@ -398,6 +398,9 @@ for f in range(1, FRAMES + 1):
 
 # ---------- 量 gap：交付网格 vs 仿真布面 ----------
 from mathutils.kdtree import KDTree
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 gaps = {}
 for f in range(1, FRAMES + 1, 10):
     sc.frame_set(f)
@@ -422,6 +425,5 @@ for o, _lg in legs:
 out = os.path.join(outdir, "ssd_s%g.blend" % ANG)
 bpy.ops.wm.save_as_mainfile(filepath=out)
 print("BAKED", out)
-json.dump({"ang": ANG, "bones": NB, "gap": {str(k): v for k, v in gaps.items()},
-           "pen_sim": {str(k): v for k, v in PEN.items()}},
-          open(os.path.join(outdir, "ssd_%g.json" % ANG), "w"), indent=1)
+write_json(os.path.join(outdir, "ssd_%g.json" % ANG), {"ang": ANG, "bones": NB, "gap": {str(k): v for k, v in gaps.items()},
+           "pen_sim": {str(k): v for k, v in PEN.items()}}, indent=1)

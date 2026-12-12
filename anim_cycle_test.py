@@ -28,9 +28,11 @@ import sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # noqa: E402
 import skirt_overlap as SO  # noqa: E402
 import addon_utils  # noqa: E402
@@ -40,7 +42,7 @@ src, outj = argv[0], argv[1]
 
 
 def arg(name, default):
-    return _cliop(argv, name, default, eq=True)
+    return ru.cliop(argv, name, default, eq=True)
 
 
 PEAK = arg("peak", 55.0)       # 峰值前抬角（度）
@@ -232,5 +234,5 @@ for mode in ("rigid", "spring"):
                  "stretch_p99": max(x["stretch_p99"] for x in fr)}
     print("ANIMCYCLE %-6s 面-面 max=%4d dirty=%5.1f%% run=%2d | 邻近度 max=%4d dirty=%5.1f%% | pen_max=%.2fmm"
           % (mode, out[mode]["max_op"], per, out[mode]["max_run"], out[mode]["max_n"], per_pts, out[mode]["pen_max"]))
-json.dump(out, open(outj, "w", encoding="utf-8"), ensure_ascii=False)
+write_json(outj, out)
 print("ANIMCYCLE_JSON", outj)

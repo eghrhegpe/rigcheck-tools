@@ -106,6 +106,8 @@ if arm.animation_data:
     arm.animation_data.action = None
     for t in arm.animation_data.nla_tracks: t.mute = True
 import mathutils
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 # skirt 不进 still：腰头布本来就该跟下段脊柱，跟着动不是串扰
 # 两种判据：move=必须跟着动（≥0.02H）；still=必须不动（≤0.01H，抓「转脊柱把腿带走」这类串扰）

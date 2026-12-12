@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 from core import cli
 import os
 import sys
@@ -161,10 +162,8 @@ if DROP:
                                 "before": round(float(inc[keep].max()), 2),
                                 "after": round(float(np.where(keep, inc2, -1e9).max()), 2)}))
     if OUTJ:
-        json.dump({"profile": prof, "bins": [f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])],
-                   "ablate": {"before": float(np.where(keep, inc, -1e9).max()), "after": float(np.where(keep, inc2, -1e9).max())}},
-                  open(OUTJ, "w"), ensure_ascii=False)
+        write_json(OUTJ, {"profile": prof, "bins": [f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])],
+                   "ablate": {"before": float(np.where(keep, inc, -1e9).max()), "after": float(np.where(keep, inc2, -1e9).max())}})
 elif OUTJ:
-    json.dump({"profile": prof, "bins": [f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])]},
-              open(OUTJ, "w"), ensure_ascii=False)
+    write_json(OUTJ, {"profile": prof, "bins": [f"{int(a)}-{int(b)}" for a, b in zip(edges_z[:-1], edges_z[1:])]})
 print("NEIGHBOR_SCAN_DONE")

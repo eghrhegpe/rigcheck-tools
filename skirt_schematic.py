@@ -63,6 +63,9 @@ if "--draw" in sys.argv:
     sys.exit(0)
 
 import bpy  # noqa: E402
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 part = argv[0] if argv else "tripo_part_7"
@@ -81,5 +84,5 @@ for b in arm.data.bones:
         bones.append({"name": n, "chain": int(ci), "seg": int(si),
                       "head": list(b.head_local), "tail": list(b.tail_local)})
 verts = [list(ob.matrix_world @ v.co) for v in ob.data.vertices]
-json.dump({"part": part, "bones": bones, "verts": verts}, open(out, "w", encoding="utf-8"))
+write_json(out, {"part": part, "bones": bones, "verts": verts})
 print("SKIRT_SCHEMA_DUMP %s bones=%d verts=%d" % (out, len(bones), len(verts)))

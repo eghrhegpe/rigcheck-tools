@@ -8,6 +8,7 @@
 import bpy, sys, os, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -91,5 +92,5 @@ for base in ("clavicle", "upper_arm", "forearm", "hand"):
         flag = " <-- 差>25%" if d > 25 else ""
         print("IMX ASYM %-10s L=%.1f R=%.1f diff=%.1f%%%s" % (base, sl, sr, d, flag))
 if out_json:
-    json.dump(dict(rows=rows, suspicious=suspicious), open(out_json, "w"), indent=1)
+    write_json(out_json, dict(rows=rows, suspicious=suspicious), indent=1)
 print("IMX_DONE")

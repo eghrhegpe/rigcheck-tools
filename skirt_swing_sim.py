@@ -21,6 +21,9 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTD = argv[0], argv[1] if len(argv) > 1 else "skirt_sim"
@@ -196,5 +199,5 @@ for f in range(FRAMES):
     out.append(off)
 np.save(os.path.join(OUTD, "offsets.npy"), np.array(out))
 np.save(os.path.join(OUTD, "verts.npy"), sel)
-json.dump(res, open(os.path.join(OUTD, "sim.json"), "w"), ensure_ascii=False)
+write_json(os.path.join(OUTD, "sim.json"), res)
 print("SIM wrote", OUTD)
