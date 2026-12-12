@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots           # 槽位名单一事实源
 import status_scan  # 模型目录名/资产目录识别的单一事实源（R19-F6）
 from rigcheck_util import pad as _pad
+from rigcheck_util import ASSET_VOLUMES
 
 _UNSET = object()  # R8-F5：区分「调用方没传」与「显式传 None」
 
@@ -219,7 +220,7 @@ def cmd_layout(a, json_out=_UNSET) -> int:
                     assets.append(q)
 
         _collect(root)
-        for sub in ("rigcheck-assets", "rigcheck-dist"):
+        for sub in ASSET_VOLUMES:
             if (root / sub).is_dir():
                 _collect(root / sub)
     else:

@@ -109,6 +109,24 @@ def default_asset_root() -> Path:
     return REPO_ROOT / "rigcheck-assets"
 
 
+# 六仓分卷短名唯一来源。此前 18 个文件各抄一遍名单，抄出的长度有 2 / 3 / 4 / 5 / 6 项
+# 五种，加第 7 卷时得找 18 处才改得全。
+#
+# 长度不同**不是漂移**，是三件不同的事，所以拆成两个元组：
+#   ASSET_VOLUMES —— 住着「资产目录」的卷。layout_scan（存放规范闸门）与 status_scan
+#     （资产清单）只在卷根下找资产目录。binding 卷**不进此表**：它按资产名对齐目录
+#     （<资产>/<服装>/绑定过程石山），但 `千恋万花-丛雨/` 的直接子项是服装名与石山名，
+#     没有 asset.json / 说明.md / 参考图 这些 _ASSET_MARKERS → 判 0 个。
+#     2026-12-12 对三卷实跑：assets 12 / dist 12 / binding 0。加进表里不会多出一个
+#     资产目录，只会多一次 iterdir。**别再把它「补」进来。**
+#   ALL_VOLUMES —— 大字节卷全集，给「不入文档索引 / 不入工具索引 / 跨仓巡检」用。
+VOLUME_ASSETS = "rigcheck-assets"
+VOLUME_DIST = "rigcheck-dist"
+VOLUME_BINDING = "rigcheck-binding"
+ASSET_VOLUMES = (VOLUME_ASSETS, VOLUME_DIST)
+ALL_VOLUMES = (VOLUME_ASSETS, VOLUME_DIST, VOLUME_BINDING)
+
+
 # 闸门口径唯一来源：AGENTS「四条闸门」＝ 身高 × 0.9%（边长绝对增量，mm）。
 # 2026-11-29 锐评 R9-F6 实测前有三种写法（0.009 / 0.9/100 / 带 max(1.0)），口径唯一而实现三份。
 GATE_HEIGHT_RATIO = 0.009

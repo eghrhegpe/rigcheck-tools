@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
+from rigcheck_util import ASSET_VOLUMES  # noqa: E402  资产卷名单（binding 卷不在其中，见 util 注释）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
 from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
@@ -381,7 +382,7 @@ def asset_groups(root: Path) -> list:
     root = Path(root).resolve()
     groups = [(root, _asset_dirs_in(root))]
     # 枢纽仓（主仓根）：嵌套的资产仓/成品仓并入同一份账，否则主仓根扫到 0 资产
-    for sub in ("rigcheck-assets", "rigcheck-dist"):
+    for sub in ASSET_VOLUMES:
         nd = root / sub
         if nd.is_dir():
             groups.append((nd, _asset_dirs_in(nd)))
@@ -2390,7 +2391,7 @@ def scan_tree(root: Path, invar: bool | None = None,
 
     others = [d.name for d in sorted(root.iterdir())
               if d.is_dir() and not d.name.startswith(("_", ".")) and not _is_asset_dir(d)]
-    for sub in ("rigcheck-assets", "rigcheck-dist"):
+    for sub in ASSET_VOLUMES:
         if (root / sub).is_dir():
             others = [o for o in others if o != sub]
     groups = asset_groups(root)          # 同一份分组表：索引/去重口径不可能与 brief 漂

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import riglib
+from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
 
 import hashlib
 import io
@@ -27,7 +28,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-REPOS = (".", "_rigcheck", "_rigcheck/reports", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding")
+REPOS = (".", "_rigcheck", "_rigcheck/reports") + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
 REV = "3"                      # 缓存格式版本：改缓存键语义时抬这个数
                                # 3 (2026-12-09)：脏文件补 (size, mtime_ns)，同一批脏文件的再次改动不再复用旧判词
@@ -43,7 +44,9 @@ GATE_SCOPE = {
     "docslint": (".", "_rigcheck"),
     "table": (".", "_rigcheck", "_rigcheck/reports"),
     # status 输出里带工具仓 HEAD（「守卫缓存对应 HEAD」那行），工具仓必须算进指纹
-    "status": ("_rigcheck", "rigcheck-assets", "rigcheck-dist", "_rigcheck/reports"),
+    # 顺序与旧字面量一致（"rigcheck-assets", "rigcheck-dist" 原在 _rigcheck/reports 之前）——
+    # 顺序进指纹，改了会让所有缓存无条件 miss 一次。
+    "status": ("_rigcheck",) + ASSET_VOLUMES + ("_rigcheck/reports",),
     "doctor": REPOS,
 }
 
