@@ -11,6 +11,9 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent.parent
+import sys; sys.path.insert(0, str(HERE))
+import registry
+def _find(n): return registry.find_script(HERE, n)
 
 
 def _panel(i, verdict="PASS", mm=3.0):
@@ -35,7 +38,7 @@ class PartSheetHeader(unittest.TestCase):
             (d / "part_suite.json").write_text(json.dumps(js), encoding="utf-8")
             (d / "panels.json").write_text(json.dumps({"panels": [_panel(0)], "gate_mm": 9.0}),
                                            encoding="utf-8")
-            r = subprocess.run([sys.executable, str(HERE / "part_sheet.py"), "--dir", str(d)],
+            r = subprocess.run([sys.executable, str(_find("part_sheet.py")), "--dir", str(d)],
                                capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr)
             out = Image.open(d / "sheet_difficulty.png")

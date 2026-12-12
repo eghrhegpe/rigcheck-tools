@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
@@ -138,7 +139,7 @@ def main():
 
     # 1. part_peek（OBJ 侧件清单）
     if ext == ".obj":
-        r = run([sys.executable, os.path.join(HERE, "part_peek.py"), prod,
+        r = run([sys.executable, str(registry.find_script(HERE, "part_peek.py")), prod,
                  "--purpose", purpose, "--json", parts_json])
         print(r.stdout)
         if os.path.exists(parts_json):

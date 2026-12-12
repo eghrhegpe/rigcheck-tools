@@ -9,6 +9,7 @@
 import os
 import subprocess
 import sys
+import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底）
@@ -262,7 +263,7 @@ def main():
     for stem, name, expect, path in rows:
         print(f"\n{'=' * 60}\n案例: {name}  ({stem}.obj)")
         print(f"预期: {expect}")
-        r = subprocess.run([sys.executable, os.path.join(HERE, "part_peek.py"), path],
+        r = subprocess.run([sys.executable, str(registry.find_script(HERE, "part_peek.py")), path],
                            capture_output=True, text=True,
                            encoding="utf-8", errors="replace",
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})

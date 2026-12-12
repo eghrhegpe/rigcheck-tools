@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import registry
 import tempfile
 import time
 from pathlib import Path
@@ -933,7 +934,7 @@ def cmd_rebuild_lian(a) -> int:
     chain_in = os.path.join(work, "chain.blend")
     if not a.no_hair_field:
         wf_out = os.path.join(work, "chain_wf.blend")
-        wf = [sys.executable, os.path.join(here, "hair_weight_field.py"), chain_in, "--out", wf_out]
+        wf = [sys.executable, str(registry.find_script(here, "hair_weight_field.py")), chain_in, "--out", wf_out]
         if run(wf) != 0:
             return 1
         chain_in = wf_out

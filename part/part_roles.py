@@ -193,9 +193,22 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import re as _re
 
 
+try:                                      # 唯一口径（core/side.py）；族目录引导没跑时回退同款正则
+    from core.side import side_of_name as _side_of_name
+except ImportError:                       # pragma: no cover
+    def _side_of_name(n, d=None):
+        m = _re.search(r"[._](L|R)(?:[._]|$)", n or "")
+        return m.group(1) if m else d
+
+
 def bone_side(b: str) -> str:
-    m = _re.search(r"\.(L|R)(?:\.\d+)?$", b)
-    return m.group(1) if m else ""
+    r"""骨的左右，**委托 core/side.py 的唯一口径**。
+
+    原来这里自备正则 `\.(L|R)(?:\.\d+)?$`，只认点号且必须在结尾：
+    `DEF-hair_long_L_01_01` 这类（下划线中段）全部判不出（实测 634 个真实骨名里 6 个）。
+    头发左右件形状对称、质心都在中线，侧别一丢就会被分到对侧，单侧白名单随之失效。
+    """
+    return _side_of_name(b, "") or ""
 
 
 def _expand(tag: str, side: str, fams: dict, bones) -> set:

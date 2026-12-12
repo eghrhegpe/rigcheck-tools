@@ -79,6 +79,24 @@ def tracked_files(here, *pathspecs):
     return [n for n in cp.stdout.split("\0") if n]
 
 
+def find_script(here, name: str) -> Path:
+    """按名字找脚本：根 → legacy/ → 各族目录（唯一解析口径）。
+
+    分层搬迁（part/ anim/ uv/ core/ hair/ …）之后，凡是自己拼 `os.path.join(HERE, "x.py")`
+    的调用点都会断——实测 4 处，其中 run.py 的发件权重场一步直接崩子命令。
+    找不到时**原样返回根路径**，让调用方按原有方式报错，不静默。
+    """
+    here = Path(here)
+    for cand in (here / name, here / "legacy" / name):
+        if cand.exists():
+            return cand
+    for d in family_dirs(here):
+        f = d / name
+        if f.exists():
+            return f
+    return here / name
+
+
 def family_dirs(here) -> list[Path]:
     """「族目录」：一级子目录里**文件全以 `<目录名>_` 开头**的那些（2026-12-12 分层前提）。
 
