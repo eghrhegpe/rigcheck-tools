@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import sys
 
+import os
+
 import bpy
 from mathutils import Vector
 
@@ -56,12 +58,33 @@ def main(a):
                 continue
             upload.setdefault(best, []).append((v.index, bd))
             touched[ob.name] = touched.get(ob.name, 0) + 1
+        norm = os.environ.get("NORM", "1") == "1"
         for nm, items in upload.items():
             g = ob.vertex_groups.get(nm) or ob.vertex_groups.new(name=nm)
             # 依到腿轴距离做一处渐变：越靠近腿权重越高，避免腰口出现硬折线
             for idx, bd in items:
                 k = max(0.0, min(1.0, 1.0 - bd / 0.30))
+                share = os.environ.get("SHARE")
+                if share:
+                    sv = float(share)
+                    tv = ob.data.vertices[idx]
+                    tot = sum(gg.weight for gg in tv.groups)
+                    if tot > 1e-6:
+                        for gg in list(tv.groups):
+                            ob.vertex_groups[gg.group].add([idx], gg.weight / tot * (1.0 - sv), "REPLACE")
+                    g.add([idx], sv, "REPLACE")
+                    continue
                 g.add([idx], W * (0.5 + 0.5 * k), "REPLACE")
+                if norm:
+                    # 源资产这一圈权重和本来就 >1（Blender 形变时会归一），
+                    # 不归一的话 W 会被稀释：0.6 实际只有 0.27。这里显式归一。
+                    tot = 0.0
+                    for gg in ob.data.vertices[idx].groups:
+                        tot += gg.weight
+                    if tot > 1e-6:
+                        for gg in list(ob.data.vertices[idx].groups):
+                            vg = ob.vertex_groups[gg.group]
+                            vg.add([idx], gg.weight / tot, "REPLACE")
 
     print("WAIST_TOUCH %s z=[%.3f,%.3f] W=%.2f" % (touched, zlo, zhi, W))
     bpy.ops.wm.save_as_mainfile(filepath=out)
