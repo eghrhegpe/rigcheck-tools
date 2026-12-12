@@ -521,7 +521,7 @@ TOOLS = {
     },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
-        "digest": ("裙", "弹簧", "SKIRT_TIMING", "SKIRT_ANG", "SKIRT_SEG", "REFINE ", "PEN_VALIDATE", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT", "PFIELD", "PFIELD_DOTS", "TIPSJSON"),
+        "digest": ("裙", "弹簧", "SKIRT_TIMING", "SKIRT_ANG", "SKIRT_SEG", "REFINE ", "GEOM_DUMP", "PEN_VALIDATE", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT", "PFIELD", "PFIELD_DOTS", "TIPSJSON"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
     "skirt_strain_field": {
