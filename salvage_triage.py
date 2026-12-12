@@ -96,6 +96,22 @@ def cover_of(rec, ledger):
     return hits
 
 
+def shared_stems(root):
+    """共享区 = 根级 + 各族目录的全部脚本 stem。
+
+    2026-12-13：原来只 glob(root/"*.py")。族目录化后 250 个脚本搬进 anim/ body/ …
+    再按根级算，归档区里与族内工具同名的件会被判成一次性/CANDIDATE，
+    而实际"已上图"。这里走 registry.family_dirs，与 find_script 同一事实源。
+    """
+    import registry
+    from pathlib import Path
+    R = Path(root)
+    out = {q.stem for q in R.glob("*.py")}
+    for d in registry.family_dirs(R):
+        out |= {q.stem for q in d.glob("*.py") if q.name != "__init__.py"}
+    return out
+
+
 def classify(rec, ledger, shared_names):
     cov = cover_of(rec, ledger)
     rec["cover"] = [n for _, n in cov[:3]]
@@ -138,8 +154,7 @@ def main():
     ap.add_argument("--top", type=int, default=20)
     a = ap.parse_args()
     ledger = ledger_purposes(a.ledger)
-    shared_names = {os.path.basename(f)[:-3] for f in glob.glob(os.path.join(
-        os.path.dirname(os.path.abspath(a.ledger)), "*.py"))}
+    shared_names = shared_stems(os.path.dirname(os.path.abspath(a.ledger)))
     rows = []
     for d in a.dirs:
         # 必须用 os.walk：glob 的 "**" 不会钻进以 "." 开头的目录，而归档区恰恰在 _archive/…/.work/ 下

@@ -38,8 +38,7 @@ def main():
     ledger = T.ledger_purposes(os.path.join(os.path.dirname(os.path.abspath(T.__file__)),
                                             "rigcheck_tools.py"))
     assert ledger, "台账读不到"
-    shared = set(os.listdir(os.path.dirname(os.path.abspath(T.__file__))))
-    shared = {n[:-3] for n in shared if n.endswith(".py")}
+    shared = T.shared_stems(os.path.dirname(os.path.abspath(T.__file__)))
     got = {}
     for f in sorted(os.listdir(d)):
         rec = T.scan(os.path.join(d, f))
