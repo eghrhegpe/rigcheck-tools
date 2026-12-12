@@ -820,3 +820,5 @@ def apply(T):
         "purpose": "判词成本分级：轻判常态/重判按需/证据 JSON 指纹缓存；UNKNOWN 不算绿"}
     T["judge_sources"] = {"file": "judge_sources.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "工具产物→判词：fix_weights 报告有冲突边→FAIL，没测拖拽→UNKNOWN（不冒充绿）"}
+    T["weight_report"] = {"file": "weight_report.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "fix_weights 诊断报告载荷（纯函数）：nothing_to_fix 也落盘——报告是证据不是副作用"}

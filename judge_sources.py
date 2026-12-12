@@ -27,6 +27,8 @@ def fix_weights_report(path, card="拖") -> callable:
         verts = int(d.get("conflict_verts") or 0)
         if edges or verts:
             state, why = "FAIL", "冲突边 %d / 冲突顶点 %d" % (edges, verts)
+        elif d.get("nothing_to_fix"):
+            state, why = "UNKNOWN", "工具确认无冲突边（nothing_to_fix），但未测拖拽（不能当绿）"
         else:
             state, why = "UNKNOWN", "报告无冲突边，但未测拖拽（不能当绿）"
         return {"cards": [{"name": card, "state": state, "why": why}],

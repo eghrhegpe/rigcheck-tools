@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 TIERS = ("light", "heavy")
@@ -32,7 +33,7 @@ def default_fingerprint(path) -> str:
     return "%d:%d" % (st.st_mtime_ns, st.st_size)
 
 
-def fingerprint_json(path) -> str:
+def fingerprint_json(path, drop=("generated",)) -> str:
     """证据 JSON 的哈希：判词变才变，比 blend 的 mtime 稳。
 
     文件不在 → 返回每次都不同的值：宁可重跑，也不让旧重判给「没有证据」背书。
@@ -42,9 +43,13 @@ def fingerprint_json(path) -> str:
         return "none:%d" % time.time_ns()
     p = Path(path)
     try:
-        return hashlib.sha1(p.read_bytes()).hexdigest()
-    except OSError:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return "absent:%d" % time.time_ns()
+    if isinstance(d, dict) and drop:
+        d = {k: v for k, v in d.items() if k not in drop}
+    blob = json.dumps(d, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
 
 GREEN = {"PASS", "OK"}

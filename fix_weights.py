@@ -19,7 +19,6 @@ worst_edges 钉死了典型爆点——hand.R 绕 Y 转 15°，最坏边是
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import datetime
 
@@ -30,6 +29,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_armature, mesh_children, clear_pose  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
+import weight_report as WR  # noqa: E402
 
 
 def region_of(name: str) -> str:
@@ -143,6 +143,14 @@ def main():
     print(f"CONFLICT_EDGES(ARM<->LEG) {is_conflict.sum()}   conflict_verts {len(conflict_verts)}")
     if len(conflict_verts) == 0:
         print("NOTHING_TO_FIX")
+        # 报告是证据，不是副作用：无事可修也要落盘，否则下游只能判 UNKNOWN
+        if args.report:
+            WR.write(args.report, WR.payload(
+                mesh=me.name, verts=N, deform_bones=B,
+                pairs=["-".join(sorted(pp)) for pp in pairs],
+                conflict_edges=int(is_conflict.sum()), conflict_verts=0,
+                alpha=args.alpha, nothing_to_fix=True))
+            print(f"report → {args.report}")
         return 0
 
     # 邻居的 (顶点, 骨, 区域) 稀疏累加：把每条边的两端骨信息撒到对面
@@ -176,17 +184,12 @@ def main():
         for c in np.unique(dominant[idx]):
             sel = idx[(dominant[idx] == c) & changed]
             by_bone[bone_names[c]] = int(len(sel))
-        rep = {
-            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "mesh": me.name, "verts": N, "deform_bones": B,
-            "conflict_edges": int(is_conflict.sum()),
-            "conflict_verts": int(len(conflict_verts)),
-            "modified_verts": int(changed.sum()), "alpha": alpha,
-            "pairs": sorted("-".join(sorted(pp)) for pp in pairs),
-            "modified_by_dominant_bone": dict(sorted(by_bone.items(), key=lambda kv: -kv[1])),
-        }
-        with open(args.report, "w", encoding="utf-8") as f:
-            json.dump(rep, f, ensure_ascii=False, indent=1)
+        WR.write(args.report, WR.payload(
+            mesh=me.name, verts=N, deform_bones=B,
+            pairs=["-".join(sorted(pp)) for pp in pairs],
+            conflict_edges=int(is_conflict.sum()),
+            conflict_verts=int(len(conflict_verts)),
+            alpha=alpha, modified_verts=int(changed.sum()), by_bone=by_bone))
         print(f"report → {args.report}")
 
     if not args.out:

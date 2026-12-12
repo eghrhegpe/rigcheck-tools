@@ -104,6 +104,18 @@ class Tiers(unittest.TestCase):
             p.write_text('{"a":2}', encoding="utf-8")
             self.assertNotEqual(JT.fingerprint_json(p), a)
 
+    def test_fingerprint_json_ignores_generated_timestamp(self):
+        import tempfile, time
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "g.json"
+            p.write_text('{"generated":"2026-12-12T10:00:00","verts":842}', encoding="utf-8")
+            a = JT.fingerprint_json(p)
+            time.sleep(0.01)
+            p.write_text('{"generated":"2026-12-12T10:00:09","verts":842}', encoding="utf-8")
+            self.assertEqual(JT.fingerprint_json(p), a)      # 时间戳不是判词
+            p.write_text('{"generated":"2026-12-12T10:00:09","verts":841}', encoding="utf-8")
+            self.assertNotEqual(JT.fingerprint_json(p), a)
+
     def test_fingerprint_json_absent_never_reuses(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
