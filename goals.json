@@ -1,0 +1,35 @@
+{
+  "_doc": "目标交接账：files=这个目标动的文件，evidence=收口提交，tests=收口测试。切换前用 goal_ledger.py switch 验，不靠记得。",
+  "goals": {
+    "G1": {
+      "title": "判据外置第一批（rules/json + limits + verdicts）",
+      "files": ["criteria.py", "limits.py", "verdicts.py", "criteria/anim_clip.json", "criteria/glb_gate.json"],
+      "evidence": "41ab2d5",
+      "tests": ["python3", "-m", "unittest", "tests.test_limits", "tests.test_gate_rules"]
+    },
+    "G2": {
+      "title": "修复路由器（route 表 + 拉黑 + lessons）",
+      "files": ["repair_router.py", "criteria/repair_routes.json"],
+      "evidence": "e4512c6",
+      "tests": ["python3", "-m", "unittest", "tests.test_repair_router"]
+    },
+    "G3": {
+      "title": "执行器 + 判词源（bpy 接线 / 分级 / 阈值无关）",
+      "files": ["repair_run.py", "judge_tiers.py", "judge_sources.py", "weight_report.py"],
+      "evidence": "cc9e6ef",
+      "tests": ["python3", "-m", "unittest", "tests.test_repair_run", "tests.test_judge_sources", "tests.test_judge_tiers", "tests.test_judge_sources_gate"]
+    },
+    "G4": {
+      "title": "G6r 口径（远端骨豁免 / 按件门槛 / g6r 导出）",
+      "files": ["bind_gate.py"],
+      "evidence": "cc9e6ef",
+      "tests": ["python3", "-m", "unittest", "tests.test_rigid_exempt"]
+    },
+    "G5": {
+      "title": "带 Dirichlet 边界的局部权重求解器（未开工）",
+      "files": [],
+      "evidence": null,
+      "tests": []
+    }
+  }
+}
