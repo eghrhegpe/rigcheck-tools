@@ -3063,6 +3063,17 @@ def _table_body(a) -> int:
             print(f"  跳过（真源塌缩）: {s}")
         if skipped:
             print("  → 确认是「读数被删」还是「资产退役」；退役才加 `--allow-shrink` 重跑")
+        # 一条命令收口：生成块重写后，散文里的旧脚本名也一起改到族路径。
+        # 拆成两条命令时谁先谁后都会互相打回（2026-12-12 实测：修 159 处 → table 重生成
+        # → 又 9 处，因为兄弟在两步之间又搬了一族）。搬族是常态，就别让人记顺序。
+        try:
+            import docs_pointer_fix as _dpf
+            moved = _dpf.table()
+            ch, occ = _dpf.run(root / "docs", moved, write=True)
+            if ch:
+                print(f"docs 指针：顺带改了 {ch} 个文件（{occ} 处旧名）")
+        except Exception as e:            # 指针同步失败不该吃掉生成块的结果
+            print(f"docs 指针：跳过（{type(e).__name__}: {e}）")
         return 1 if skipped else 0
     problems, infos = docgen.check(root)
     for p in problems:
