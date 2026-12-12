@@ -87,7 +87,7 @@ for ob, nm in PARTS:
         BAND[nm] = np.array([(ob.matrix_world @ v.co).z <= _wz for v in ob.data.vertices])
 
 # ── 动作：抬腿 70°（L_Thigh 局部 +X = 前抬）──
-DEG = float(os.environ.get("DEG", "70"))
+DEG = float(arg("DEG", os.environ.get("DEG", "70")))   # CLI DEG= 优先；过去只读环境变量，传参静默失效
 th = arm.pose.bones["L_Thigh"]
 th.rotation_mode = "XYZ"
 KEYS = [(1, 0), (12, 0), (34, DEG), (52, DEG), (FRAMES, 0)]

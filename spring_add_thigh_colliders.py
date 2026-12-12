@@ -32,7 +32,9 @@ def pass1(path_in, path_out, r, tail):
     _addon()
     sb = _sb()
     src = next(c for c in sb.colliders if c.ui_collider_type.endswith("Capsule"))
-    for bone in ("L_Thigh", "R_Thigh"):
+    import os as _o
+    bones = [b for b in _o.environ.get("BONES", "L_Thigh,R_Thigh").split(",") if b]
+    for bone in bones:
         nm = "coll_" + bone
         c = next((x for x in sb.colliders if x.name == nm), None)
         if c is None:
@@ -47,7 +49,7 @@ def pass1(path_in, path_out, r, tail):
         c.shape.capsule.radius = r
     g = sb.collider_groups[0]
     have = {x.name for x in g.colliders}
-    for bone in ("L_Thigh", "R_Thigh"):
+    for bone in bones:
         nm = "coll_" + bone
         if nm not in have:
             g.colliders.add().name = nm
