@@ -195,8 +195,10 @@ def _script_refs(here: Path):
 
     单源：规则 7（tools-registry 的孤儿候选）与规则 17（增量收编闸）都用它。
     """
+    import registry                     # 族目录判定单源（2026-12-12 分层）
     refs = {}
     _roots = sorted(here.glob("*.py"))
+    _roots += [q for d in registry.family_dirs(here) for q in sorted(d.glob("*.py"))]
     for _sub in ("tests",):
         _d = here / _sub
         if _d.is_dir():
@@ -228,9 +230,14 @@ def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:
 
 def _script_path(here: Path, stem: str) -> Path:
     """脚本可能在根，也可能在 `tests/`（2026-12-11 测试整体搬进子目录后的唯一解析入口）。"""
+    import registry                     # 族目录判定单源（2026-12-12 分层）
     p = here / f"{stem}.py"
     if p.exists():
         return p
+    for d in registry.family_dirs(here):
+        f = d / f"{stem}.py"
+        if f.exists():
+            return f
     q = here / "tests" / f"{stem}.py"
     return q if q.exists() else p
 
@@ -372,7 +379,7 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
     if extra:
         scripts = sorted(set(scripts) | {s for s in extra if s})
     res["n_scripts"] = len(scripts)
-    tool_stems = {m["file"][:-3] for m in rigcheck_tools.TOOLS.values()}
+    tool_stems = {Path(m["file"]).stem for m in rigcheck_tools.TOOLS.values()}   # 族目录下 file 带子路径，不能切片
     refs = _script_refs(here)
     reachable = set(tool_stems)
     for stem, mentioned in refs.items():
@@ -406,7 +413,7 @@ def _buckets(here: Path, scripts):
         if str(here) not in sys.path:
             sys.path.insert(0, str(here))
         from rigcheck_tools import TOOLS
-        tools = {m["file"][:-3] for m in TOOLS.values()}
+        tools = {Path(m["file"]).stem for m in TOOLS.values()}
     except Exception as e:  # noqa: BLE001
         # 不再 tools=set()：那会把工具全算进「独立/库」，计数看着正常却是错的。
         raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e

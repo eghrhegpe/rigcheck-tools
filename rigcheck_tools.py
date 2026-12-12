@@ -598,12 +598,12 @@ TOOLS = {
         "purpose": "合成髋屈循环（余弦抬/放）逐帧量裙穿透：给静态给不出的滞留长度与物理加重量",
     },
     "pmx_roundtrip": {
-        "file": "pmx_roundtrip.py", "runner": "blender", "digest": ("IMPORT 骨=", "OURS_IN", "EXPORT_"),
+        "file": "pmx/pmx_roundtrip.py", "runner": "blender", "digest": ("IMPORT 骨=", "OURS_IN", "EXPORT_"),
         "entry": "raw",
         "purpose": "用 mmd_tools 验 PMX 链路：对照件 import→export→import 数刚体/关节是否无损；我们的资产能否导出",
     },
     "pmx_skirt_probe": {
-        "file": "pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体", "PARSE_FAIL"),
+        "file": "pmx/pmx_skirt_probe.py", "runner": "py", "digest": ("PMX_SKIRT", "对照", "刚体", "PARSE_FAIL"),
         # 可直跑（main(argv) + __main__），没有 run.py 子命令 ⇒ raw；原写 "main" 是非法值
         # （2026-12-11 被 test_subcommands 报出，与 anim_freq 同一个错法）。
         "entry": "raw",
@@ -1148,7 +1148,7 @@ TOOLS = {
         "purpose": "一个进程里跑完多对候选：绑定 + 覆盖 + 双侧 40mm 形变读数"},
     "part_audit": {"file": "part_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拆分件体检——按 `part` 属性与 Tripo 材质两种口径，看＂一件里混了多少东西＂。"},
-    "pmx_fit": {"file": "pmx_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "pmx_fit": {"file": "pmx/pmx_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拿 PMX 骨架当**参照模板**，量它落到别的网格上还差多少"},
     "pose_metrics": {"file": "pose_metrics.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "一个姿态一张表：位移分布 + 边长伸长分布 + 最差点落在哪根骨"},
@@ -1300,11 +1300,11 @@ TOOLS = {
         "purpose": "诊断 NLA 驱动结构（afraid/angry 全零根因排查）"},
     "paint_by_bone": {"file": "paint_by_bone.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按主导骨给整个网格上色，正交渲染四视图"},
-    "pmx_band_run": {"file": "pmx_band_run.py", "runner": "py", "digest": None, "entry": "raw",
+    "pmx_band_run": {"file": "pmx/pmx_band_run.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "20 样本 PMX→GLB→glb_probe 一键跑批（商用基线带，docs/100 待办 3）"},
-    "pmx_band_summary": {"file": "pmx_band_summary.py", "runner": "py", "digest": None, "entry": "raw",
+    "pmx_band_summary": {"file": "pmx/pmx_band_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "把 pmx_baseline_band/ 的 manifest 聚成「商用基线带」表"},
-    "pmx_joint_band_summary": {"file": "pmx_joint_band_summary.py", "runner": "py", "digest": None, "entry": "raw",
+    "pmx_joint_band_summary": {"file": "pmx/pmx_joint_band_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "关节交接带：PMX 带 vs 自家件 同位对照（docs/1085 §九）"},
     "pose_edge_by_obj": {"file": "pose_edge_by_obj.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "摆一根骨，按物体报“边长绝对增量”最坏值"},

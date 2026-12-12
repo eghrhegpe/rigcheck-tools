@@ -32,8 +32,17 @@ def tracked_stems(here):
         return None
     if cp is None or cp.returncode != 0:
         return None
-    return sorted(n[:-3] for n in cp.stdout.splitlines()
-                  if n.endswith(".py") and "/" not in n and n != "__init__.py")
+    fams = {d.name for d in family_dirs(here)}
+    out = []
+    for n in cp.stdout.splitlines():
+        if not n.endswith(".py") or n == "__init__.py":
+            continue
+        parts = n.split("/")
+        if len(parts) == 1:
+            out.append(n[:-3])
+        elif len(parts) == 2 and parts[0] in fams:
+            out.append(parts[1][:-3])      # 族目录下的件与平铺同名同干
+    return sorted(out)
 
 
 def tracked_test_stems(here):
@@ -70,10 +79,31 @@ def tracked_files(here, *pathspecs):
     return [n for n in cp.stdout.split("\0") if n]
 
 
+def family_dirs(here) -> list[Path]:
+    """「族目录」：一级子目录里**文件全以 `<目录名>_` 开头**的那些（2026-12-12 分层前提）。
+
+    为什么用命名自证而不是白名单：白名单要维护，新族要改门禁；命名自证让
+    「移进 pmx/ 的件必须都叫 pmx_*.py」变成可机械检查的不变量。
+    `probes/`（内含 `probe_*.py`）因此**不算**族目录——多一个 s，规则不匹配，保持原状。
+    """
+    here = Path(here)
+    out = []
+    for d in sorted(p for p in here.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        pys = [q for q in d.glob("*.py") if q.name != "__init__.py"]
+        if not pys:
+            continue
+        if all(q.stem.startswith(d.name + "_") for q in pys):
+            out.append(d)
+    return out
+
+
 def script_paths(root=None):
     """根级脚本（Path 列表，已排序，排除 __init__.py）。**盘上有的都算**，含未提交新件。"""
     here = Path(root) if root else HERE
-    return sorted(p for p in here.glob("*.py") if p.name != "__init__.py")
+    out = [p for p in here.glob("*.py") if p.name != "__init__.py"]
+    for d in family_dirs(here):
+        out += [q for q in d.glob("*.py") if q.name != "__init__.py"]
+    return sorted(out)
 
 
 def tracked_texts(here, names):
