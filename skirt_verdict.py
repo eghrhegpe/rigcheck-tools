@@ -25,6 +25,9 @@ import sys
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import skirt_eval as SE  # noqa: E402
+
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 
 DRAW = "--draw" in argv
@@ -130,7 +133,7 @@ src, outd = argv[0], argv[1]
 
 
 def arg(name, default):
-    return _cliop(argv, name, default, eq=True)
+    return ru.cliop(argv, name, default, eq=True)
 
 
 ANGLES = [int(x) for x in arg("ANGLES", "30,45,60,90").split(",")]
@@ -466,38 +469,26 @@ for deg in (0, ANGLES[0], ANGLES[1] if len(ANGLES) > 1 else ANGLES[0], ANGLES[-1
 
 # 叠图（blender 里没有 PIL，落盘交给 --draw）
 
-# ── 判词 ──
-def state(ok, warn):
-    return "PASS" if ok else ("WARN" if warn else "FAIL")
-
-
-cards = []
-drag = (disp_by_deg.get(45, 0) / disp_by_deg.get(30, 1e-9)) if disp_by_deg.get(30) else 0
-cards.append({"name": "拖", "state": state(drag <= 1.6, drag <= 1.9),
-              "body": f"45°/30° 位移比 {drag:.2f}（≈2 线性=跟腿走，饱和=不跟）"})
-cards.append({"name": "僵",
-              "state": state(turn_own_mm >= 3.0, turn_own_mm >= 1.5) if HAS_SPRING else "N/A",
-              "body": (f"身体转 35° 时裙摆相对身体的独立位移 {turn_own_mm:.1f}mm（<1.5 像硬壳）"
-                       if HAS_SPRING else "无 spring 数据，本项不判（单骨驱动下裙随身体刚转是预期的）")})
-# gate = 身高 × 0.9%（与 probe_deform / deform_ledger / skirt_strain_field 同源）
-_zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
-GATE = round(ru.gate_mm(max(_zs) - min(_zs)), 2)  # 单源 rigcheck_util
+# ── 判词（判据外置：criteria/skirt_verdict.json；本段只负责把读数交出去）──
 w_tear = max(r["stretch_abs_mm"] for r in rows)
 w_tear_p99 = max(r["stretch_abs_p99"] for r in rows)
 w_big = max(r["stretch_big"] for r in rows)
 _ex = max((r["exempt"] for r in rows), key=lambda d: d["eff_max_mm"])
-cards.append({"name": "撕", "state": SM.verdict_of(w_tear, 0, max(1, len(E)), GATE),
-              "body": f"max {w_tear:.1f} / p99 {w_tear_p99:.1f} / gate {GATE:.1f}mm；"
-                      f">5mm {w_big} 条；<2mm 豁免 {_ex['exempt_edges']} 条"
-                      f"(最坏 {_ex['exempt_max_mm']:.1f}, ≥2mm 口径 {_ex['eff_max_mm']:.1f})"})
+_zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
+GATE = round(ru.gate_mm(max(_zs) - min(_zs)), 2)  # 单源 rigcheck_util
 w_pen = max([max(r["n"] for r in rows), LEG_PEN["n"]])
 _pen_src = ("裙骨摆角" if max(r["n"] for r in rows) >= LEG_PEN["n"] else f"抬腿 {LEG_PEN['deg']}°")
-if not PEN_OK:
-    cards.append({"name": "穿", "state": "N/A",
-                  "body": "多件模式或裙面为空，BVH 穿透不适用（不报 0，避免假绿）"})
-else:
-    cards.append({"name": "穿", "state": state(w_pen <= 30, w_pen <= 50),
-                  "body": f"最差穿透点数 {w_pen}（{_pen_src}；>30 记 WARN，>50 判 FAIL）"})
+drag = (disp_by_deg.get(45, 0) / disp_by_deg.get(30, 1e-9)) if disp_by_deg.get(30) else 0
+
+EV = SE.judge(rest_mm_max=rest_max, drag_ratio=drag, turn_own_mm=turn_own_mm,
+              has_spring=bool(HAS_SPRING), tear_mm_max=w_tear, tear_p99=w_tear_p99,
+              tear_big=int(w_big), tear_gate=GATE,
+              over_gate_edges=0,          # 口径与旧版一致：只拿 max 对 gate（超 gate 边数未计）
+              n_edges=max(1, len(E)),
+              exempt_edges=int(_ex["exempt_edges"]), exempt_max_mm=float(_ex["exempt_max_mm"]),
+              eff_max_mm=float(_ex["eff_max_mm"]), pen_points=int(w_pen),
+              pen_src=_pen_src, pen_ok=bool(PEN_OK))
+cards, level = EV["cards"], EV["level"]
 
 knee = "无（全角度 ≤30 点）"
 for r in rows:
@@ -505,10 +496,6 @@ for r in rows:
         knee = "%d° 起拐" % r["deg"]
         break
 
-level = "PASS" if all(c["state"] in ("PASS", "N/A") for c in cards) and rest_max <= 1.0 else \
-        ("FAIL" if any(c["state"] == "FAIL" for c in cards) else "WARN")
-if rest_max > 1.0 and level == "PASS":
-    level = "WARN"
 text = {"PASS": "PASS：四个失效签名全过，静止无违背",
         "WARN": "WARN：有单项越线，看下方哪一格红",
         "FAIL": "FAIL：至少一项明显失效，先修那一格"}[level]
@@ -519,7 +506,7 @@ pts = [[float(x), float(z), float(m * 1000)] for (x, _, z), m in zip(rest_v, d_r
 J = {"asset": os.path.basename(src), "verdict": {"level": level, "text": text},
      "gate_mm": GATE, "drive": DRIVE_BONE, "has_spring": HAS_SPRING, "leg_pen": LEG_PEN,
      "rest_mm_max": rest_max, "rest_mm_mean": rest_mean, "rest_points": pts,
-     "angles": rows, "cards": cards, "knee": knee,
+     "angles": rows, "cards": cards, "knee": knee, "criteria_hash": EV["criteria_hash"],
      "ghost_shots": [[d_, p] for d_, p in shots]}
-json.dump(J, open(os.path.join(outd, "verdict.json"), "w"), ensure_ascii=False, indent=1)
+ru.write_json(os.path.join(outd, "verdict.json"), J, indent=1)
 print("VERDICT %s rest=%.2fmm knee=%s level=%s" % (os.path.basename(src), rest_max, knee, level))

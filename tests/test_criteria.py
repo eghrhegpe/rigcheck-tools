@@ -250,3 +250,36 @@ if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     unittest.main(verbosity=2)
+
+
+class ThreeLevel(unittest.TestCase):
+    """裙判据是三档（PASS/WARN/FAIL），不是布尔——引擎要能表达，且不许把 WARN 判成 FAIL。"""
+
+    DOC = {"name": "three", "rules": [
+        {"id": "drag", "op": "max", "terms": [{"key": "drag_ratio", "cmp": ">", "limit": 1.6}],
+         "warn_limit": 1.9, "unit": "ratio"},
+        {"id": "stiff", "op": "min", "terms": [{"key": "turn_own_mm", "cmp": "<", "limit": 3.0}],
+         "warn_limit": 1.5, "unit": "mm"},
+        {"id": "rest", "op": "max", "terms": [{"key": "rest_mm_max", "cmp": ">", "limit": 1.0}],
+         "warn_limit": 1.0, "max_level": "WARN", "unit": "mm"},
+    ]}
+
+    def setUp(self):
+        self.crit = C.load_json(self.DOC)
+
+    def test_states(self):
+        f = lambda **kw: {r["id"]: r["state"] for r in C.states(self.crit, kw)}  # noqa: E731
+        self.assertEqual(f(drag_ratio=1.2, turn_own_mm=5, rest_mm_max=0)["drag"], "PASS")
+        self.assertEqual(f(drag_ratio=1.7, turn_own_mm=5, rest_mm_max=0)["drag"], "WARN")
+        self.assertEqual(f(drag_ratio=2.1, turn_own_mm=5, rest_mm_max=0)["drag"], "FAIL")
+        self.assertEqual(f(drag_ratio=1.0, turn_own_mm=2, rest_mm_max=0)["stiff"], "WARN")
+        self.assertEqual(f(drag_ratio=1.0, turn_own_mm=0.5, rest_mm_max=0)["stiff"], "FAIL")
+
+    def test_max_level_caps_at_warn(self):
+        s = {r["id"]: r["state"] for r in C.states(self.crit, dict(drag_ratio=1.0, turn_own_mm=9,
+                                                                  rest_mm_max=50.0))}
+        self.assertEqual(s["rest"], "WARN")
+
+    def test_missing_key_yields_na_not_fail(self):
+        s = {r["id"]: r["state"] for r in C.states(self.crit, dict(drag_ratio=1.0))}
+        self.assertEqual(s["stiff"], "N/A")

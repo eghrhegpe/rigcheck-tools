@@ -450,6 +450,14 @@ def cmd_grade(a) -> int:
     repeat = load_png(rep_p) if rep_p.is_file() else None
 
     card = grade(img, truth, evidence, repeat)
+    if getattr(a, "baseline", ""):
+        import criteria
+        bp = Path(a.baseline) if Path(a.baseline).is_absolute() else out / a.baseline
+        if not bp.is_file():
+            print(f"× 找不到基线 {bp}", file=sys.stderr)
+            return 2
+        base = json.loads(bp.read_text(encoding="utf-8"))
+        card["delta"] = criteria.compare(card["measured"], base.get("measured", base))
     (out / "render_scorecard.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     m = card["measured"]
@@ -463,6 +471,10 @@ def cmd_grade(a) -> int:
     print(f"  重复性 {'✓ 两次逐像素一致' if card['rubric']['repeat_5'] else '× 没有第二张/不一致'}"
           f"（5 分项 {card['rubric']['repeat_5']}）")
     print(f"  证据 {card['evidence']['why']}（10 分项 {card['rubric']['evidence_10']}）")
+    for k, d in (card.get("delta") or {}).items():
+        if d["delta"]:
+            print(f"  Δ {k}: {d['value']} vs {d['baseline']} → {d['delta']:+.4g}"
+                  + (f"（{d['delta_pct']:+.1f}%）" if d["delta_pct"] is not None else ""))
     print(f"  scorecard → {out / 'render_scorecard.json'}")
     return 0 if card["status"] == "PASS" else 1
 
@@ -479,6 +491,7 @@ def main(argv=None) -> int:
     g.add_argument("--dir", required=True)
     g.add_argument("--render", default="")
     g.add_argument("--evidence", default="")
+    g.add_argument("--baseline", default="", help="上一轮 scorecard（可选，出 delta 读数）")
     g.add_argument("--render-repeat", dest="render_repeat", default="",
                    help="第二张渲染（重复性证据；默认 <dir>/render_repeat.png）")
     g.set_defaults(func=cmd_grade)

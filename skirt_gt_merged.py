@@ -8,6 +8,7 @@ import bpy, sys, os, math, re
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from parts.reframe import fit
 from parts import hair as hair_mod, leg as leg_mod, arm as arm_mod, headneck as hn_mod
+import skirt_gt
 
 SK = re.compile(r"スカート|裙", re.I)
 LG = re.compile(r"^(右|左)?(足|ひざ|脚|もも)|thigh|shin|^leg", re.I)
@@ -106,5 +107,6 @@ for path in sys.argv[sys.argv.index("--") + 1:]:
         cov = len(out & SKV) / max(1, len(SKV))
         eat2 = len(legset & SKV) / max(1, len(legset))
         iou = len(out & SKV) / max(1, len(out) + len(SKV) - len(out & SKV))
-        print("Q   %s 认领=%6d 吃腿率=%.3f 覆盖率=%.3f 腿吃裙率=%.3f IoU=%.3f" %
-              (nm, len(out), eat, cov, eat2, iou))
+        gv = skirt_gt.judge(eat, cov, eat2, iou)
+        print("Q   %s 认领=%6d 吃腿率=%.3f 覆盖率=%.3f 腿吃裙率=%.3f IoU=%.3f → %s %.1f"
+              % (nm, len(out), eat, cov, eat2, iou, gv["level"], gv["score"]))

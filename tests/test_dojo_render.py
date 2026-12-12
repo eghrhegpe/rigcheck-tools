@@ -218,6 +218,24 @@ class Cli(unittest.TestCase):
             card = json.loads((Path(tmp) / "render_scorecard.json").read_text(encoding="utf-8"))
             self.assertEqual(card["status"], "PASS")
 
+    def test_baseline_gives_delta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self.assertEqual(self._run("setup", "--exam", "render", "--dir", tmp).returncode, 0)
+            truth = R.load_png(d / "truth_render.png")
+            stats = R.measure(truth, truth)
+            stats["n_truth_px"] = int(R.mask_of(truth).sum())
+            _evidence(d / "render_evidence.json", **stats)
+            _save(d / "render.png", truth)
+            _save(d / "render_repeat.png", truth)
+            self.assertEqual(self._run("grade", "--exam", "render", "--dir", tmp).returncode, 0)
+            r = self._run("grade", "--exam", "render", "--dir", tmp,
+                          "--baseline", "render_scorecard.json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            card = json.loads((d / "render_scorecard.json").read_text(encoding="utf-8"))
+            self.assertIn("delta", card)
+            self.assertEqual(card["delta"]["coverage_pct"]["delta"], 0.0)
+
     def test_missing_render_is_rc2(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self._run("setup", "--exam", "render", "--dir", tmp).returncode, 0)

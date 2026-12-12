@@ -45,7 +45,7 @@ def _nan(v) -> bool:
 
 class Rule:
     __slots__ = ("id", "op", "terms", "verdict", "unit", "hard", "weight", "margin",
-                 "why", "on_nan", "only_if")
+                 "why", "on_nan", "only_if", "warn_limit", "max_level")
 
     def __init__(self, doc: dict):
         self.id = doc["id"]
@@ -65,6 +65,10 @@ class Rule:
         # 旧 if 链是「顺序改判词」，不是优先级排序：float 只在 verdict=="OK" 时生效，
         # foot_slip/jerk 在 ("OK","WARN") 时生效。only_if 保住这个进入条件。
         self.only_if = list(doc.get("only_if", []))
+        # 三档判据（裙/权重）：limit 是 FAIL 线，warn_limit 是 WARN 线；
+        # max_level 把某项封顶（例如「静止违背」只许 WARN，不许判死）。
+        self.warn_limit = doc.get("warn_limit")
+        self.max_level = doc.get("max_level", "FAIL")
 
     def to_doc(self) -> dict:
         d = {"id": self.id, "op": self.op, "terms": self.terms,
@@ -80,6 +84,10 @@ class Rule:
             d["on_nan"] = self.on_nan
         if self.only_if:
             d["only_if"] = self.only_if
+        if self.warn_limit is not None:
+            d["warn_limit"] = self.warn_limit
+        if self.max_level != "FAIL":
+            d["max_level"] = self.max_level
         return d
 
     def need_keys(self) -> list[str]:
@@ -88,11 +96,12 @@ class Rule:
 
 class Criteria:
     def __init__(self, name: str, rules: list[Rule], pass_score: float = 95.0,
-                 source: str = ""):
+                 source: str = "", params: dict | None = None):
         self.name = name
         self.rules = rules
         self.pass_score = float(pass_score)
         self.source = source
+        self.params = params or {}
 
     def rule(self, rid: str) -> Rule:
         for r in self.rules:
@@ -115,18 +124,26 @@ class Criteria:
         return out
 
     def to_doc(self) -> dict:
-        return {"name": self.name, "pass_score": self.pass_score,
-                "rules": [r.to_doc() for r in self.rules]}
+        d = {"name": self.name}
+        if self.params:
+            d["params"] = self.params
+        d["pass_score"] = self.pass_score
+        d["rules"] = [r.to_doc() for r in self.rules]
+        return d
 
 
 def load_json(doc: dict, source: str = "<dict>") -> Criteria:
     return Criteria(doc.get("name", "criteria"),
                     [Rule(r) for r in doc["rules"]],
-                    doc.get("pass_score", 95.0), source)
+                    doc.get("pass_score", 95.0), source, doc.get("params"))
 
 
 def load(path) -> Criteria:
     path = Path(path)
+    if not path.is_file() and path.suffix == "":      # 允许只写名字：skirt_gt → criteria/skirt_gt.json
+        alt = Path(__file__).resolve().parent / "criteria" / (str(path) + ".json")
+        if alt.is_file():
+            path = alt
     return load_json(json.loads(path.read_text(encoding="utf-8")), str(path))
 
 
@@ -138,6 +155,49 @@ def dump(crit: Criteria, path) -> None:
 def fingerprint(crit: Criteria) -> str:
     raw = json.dumps(crit.to_doc(), sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
+
+
+ORDER = {"PASS": 0, "N/A": 0, "WARN": 1, "FAIL": 2}
+
+
+def _cap(state: str, cap: str) -> str:
+    return state if ORDER[state] <= ORDER[cap] else cap
+
+
+def state_of(rule: Rule, value) -> str:
+    """单条规则 → PASS / WARN / FAIL。limit 是 FAIL 线，warn_limit 是 WARN 线。"""
+    term = rule.terms[0]
+    lim = float(term["limit"])
+    cmp = term.get("cmp", ">")
+    if cmp in (">", ">="):
+        if value <= lim:
+            return "PASS"
+        if rule.warn_limit is not None and value <= float(rule.warn_limit):
+            return "WARN"
+        return _cap("FAIL", rule.max_level)
+    if value >= lim:
+        return "PASS"
+    if rule.warn_limit is not None and value >= float(rule.warn_limit):
+        return "WARN"
+    return _cap("FAIL", rule.max_level)
+
+
+def states(crit: Criteria, metrics: dict) -> list[dict]:
+    """三档评估：不参与分数，只出每条的 state（缺 key → N/A，不判死）。"""
+    out = []
+    for rule in crit.rules:
+        need = rule.need_keys()
+        if any(k not in metrics or metrics[k] is None for k in need):
+            out.append({"id": rule.id, "state": "N/A", "value": None})
+            continue
+        value = metrics[need[0]] if rule.op in ("max", "min") else \
+            {k: metrics[k] for k in need}
+        if not isinstance(value, dict) and _nan(value):
+            out.append({"id": rule.id, "state": "N/A", "value": None})
+            continue
+        out.append({"id": rule.id, "state": state_of(rule, value) if not isinstance(value, dict)
+                    else "N/A", "value": value})
+    return out
 
 
 # ── 判定 ──────────────────────────────────────────────────────
@@ -237,6 +297,8 @@ def compare(current: dict, baseline: dict, crit: Criteria | None = None) -> dict
         if k not in baseline:
             continue
         a, b = current[k], baseline[k]
+        if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+            continue                      # bbox/枚举这类非数值列不比差
         if a is None or b is None or _nan(a) or _nan(b):
             out[k] = {"value": a, "baseline": b, "delta": None, "delta_pct": None,
                       "unit": units.get(k, "")}

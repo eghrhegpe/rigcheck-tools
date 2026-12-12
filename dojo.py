@@ -319,6 +319,14 @@ def cmd_grade(a) -> int:
     evidence = json.loads(ev_p.read_text(encoding="utf-8")) if ev_p.is_file() else None
 
     card = grade_mesh(V, F, truth, evidence)
+    if getattr(a, "baseline", ""):
+        import criteria
+        bp = Path(a.baseline) if Path(a.baseline).is_absolute() else out / a.baseline
+        if not bp.is_file():
+            print(f"× 找不到基线 {bp}", file=sys.stderr)
+            return 2
+        base = json.loads(bp.read_text(encoding="utf-8"))
+        card["delta"] = criteria.compare(card["measured"], base.get("measured", base))
     (out / "dojo_scorecard.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     m = card["measured"]
@@ -328,6 +336,10 @@ def cmd_grade(a) -> int:
     print(f"  壳体 {m['islands']}（15 分项 {card['rubric']['zero_extra_islands_15']}）"
           f" / 退化面 {m['degenerate_faces']}（10 分项 {card['rubric']['mesh_cleanliness_10']}）")
     print(f"  证据 {card['evidence']['why']}（10 分项 {card['rubric']['evidence_self_consistent_10']}）")
+    for k, d in (card.get("delta") or {}).items():
+        if d["delta"]:
+            print(f"  Δ {k}: {d['value']} vs {d['baseline']} → {d['delta']:+.3g}"
+                  + (f"（{d['delta_pct']:+.1f}%）" if d["delta_pct"] is not None else ""))
     print(f"  scorecard → {out / 'dojo_scorecard.json'}")
     return 0 if card["status"] == "PASS" else 1
 
@@ -348,6 +360,7 @@ def main(argv=None) -> int:
     g.add_argument("--candidate", default="", help="候选 OBJ（第一题；默认 <dir>/candidate.obj）")
     g.add_argument("--render", default="", help="候选渲染 PNG（第二题；默认 <dir>/render.png）")
     g.add_argument("--evidence", default="", help="自报读数（默认 <dir>/dojo_evidence.json）")
+    g.add_argument("--baseline", default="", help="上一轮 scorecard（可选，出 delta 读数）")
     g.set_defaults(func=cmd_grade)
     a = ap.parse_args(argv)
     if a.exam == "render":                       # 第二题走独立模块，复用同一 CLI 外形
@@ -357,6 +370,10 @@ def main(argv=None) -> int:
             argv2 += ["--render", a.render]
         if getattr(a, "evidence", ""):
             argv2 += ["--evidence", a.evidence]
+        for opt in ("baseline", "render_repeat"):
+            v = getattr(a, opt, "")
+            if v:
+                argv2 += ["--" + opt.replace("_", "-"), v]
         return dojo_render.main(argv2)
     return a.func(a)
 

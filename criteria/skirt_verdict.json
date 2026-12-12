@@ -1,0 +1,72 @@
+{
+  "name": "skirt_verdict",
+  "params": {
+    "tear": {
+      "warn_ratio": 1.5,
+      "over_frac": 0.005
+    },
+    "_tear_doc": "单一判据（ADR-009 §二十.236）：max<=gate PASS；max<=warn_ratio*gate 且超 gate 边<=over_frac*边集 WARN；其余 FAIL"
+  },
+  "rules": [
+    {
+      "id": "rest",
+      "op": "max",
+      "terms": [
+        {
+          "key": "rest_mm_max",
+          "cmp": ">",
+          "limit": 1.0
+        }
+      ],
+      "verdict": "WARN",
+      "max_level": "WARN",
+      "unit": "mm",
+      "why": "静止 30 帧后顶点相对 T-pose 的最大位移；无输入却在动只记 WARN，不判死"
+    },
+    {
+      "id": "drag",
+      "op": "max",
+      "terms": [
+        {
+          "key": "drag_ratio",
+          "cmp": ">",
+          "limit": 1.6
+        }
+      ],
+      "warn_limit": 1.9,
+      "verdict": "FAIL",
+      "unit": "ratio",
+      "why": "45°/30° 位移比：≈2 是线性跟腿走，饱和=不跟"
+    },
+    {
+      "id": "stiff",
+      "op": "min",
+      "terms": [
+        {
+          "key": "turn_own_mm",
+          "cmp": "<",
+          "limit": 3.0
+        }
+      ],
+      "warn_limit": 1.5,
+      "verdict": "FAIL",
+      "unit": "mm",
+      "why": "身体转 35° 时裙摆相对身体的独立位移；<1.5mm 像硬壳，无 spring 时 N/A"
+    },
+    {
+      "id": "poke",
+      "op": "max",
+      "terms": [
+        {
+          "key": "pen_points",
+          "cmp": ">",
+          "limit": 30
+        }
+      ],
+      "warn_limit": 50,
+      "verdict": "FAIL",
+      "unit": "pts",
+      "why": "骨局部系穿透 >2mm 的点数；30 记 WARN、50 判 FAIL；不适用时 N/A"
+    }
+  ]
+}

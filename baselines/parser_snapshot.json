@@ -10,6 +10,7 @@
   "controls",
   "cover",
   "coverage-lian",
+  "criteria",
   "critique",
   "dead-evidence",
   "dedup",
@@ -872,6 +873,27 @@
    "dest": "strict",
    "flags": [
     "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "criteria": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
    ],
    "nargs": 0
   },

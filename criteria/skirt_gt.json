@@ -1,0 +1,18 @@
+{
+  "name": "skirt_gt",
+  "pass_score": 92.0,
+  "rules": [
+    {"id": "eat_legs", "op": "max", "terms": [{"key": "eat_legs", "limit": 0.05}],
+     "unit": "ratio", "hard": false, "weight": 40,
+     "why": "认领区里落进腿权重的比例；裙摆包到大腿根就会吃腿"},
+    {"id": "coverage", "op": "min", "terms": [{"key": "coverage", "limit": 0.9}],
+     "unit": "ratio", "hard": false, "weight": 30,
+     "why": "GT 裙顶点被认领的比例；漏得越多，裙越像内衬"},
+    {"id": "leg_eat_skirt", "op": "max", "terms": [{"key": "leg_eat_skirt", "limit": 0.2}],
+     "unit": "ratio", "hard": false, "weight": 20,
+     "why": "腿权重顶点被当成裙的比例；反向泄漏说明腿裙边界糊了"},
+    {"id": "iou", "op": "min", "terms": [{"key": "iou", "limit": 0.75}],
+     "unit": "ratio", "hard": false, "weight": 20,
+     "why": "认领区与 GT 裙的交并比；单看覆盖率会奖励多认领"}
+  ]
+}

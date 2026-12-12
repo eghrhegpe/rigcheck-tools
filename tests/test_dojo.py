@@ -112,6 +112,18 @@ class DojoCli(unittest.TestCase):
             self.assertEqual(card["status"], "PASS")
             self.assertEqual(card["total_score"], 100.0)
 
+    def test_baseline_gives_delta_zero_on_identical_round(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._run("setup", "--dir", tmp).returncode, 0)
+            _write_candidate(Path(tmp) / "candidate.obj")
+            _evidence(Path(tmp) / "dojo_evidence.json")
+            self.assertEqual(self._run("grade", "--dir", tmp).returncode, 0)
+            r = self._run("grade", "--dir", tmp, "--baseline", "dojo_scorecard.json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            card = json.loads((Path(tmp) / "dojo_scorecard.json").read_text(encoding="utf-8"))
+            self.assertIn("delta", card)
+            self.assertEqual(card["delta"]["defect_cleared_pct"]["delta"], 0.0)
+
     def test_missing_candidate_is_rc2(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self._run("setup", "--dir", tmp).returncode, 0)
