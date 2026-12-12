@@ -398,7 +398,7 @@ TOOLS = {
         "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
     "purpose": "用「沿表面的距离」重新分骨，替代「空间直线距离」"},
     "add_island_bones": {
-        "file": "add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN"),
+        "file": "add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
         "doc": "001",
         "what": "给「与身体不相连的孤岛」补自己的骨链（默认 4 段，沿主轴），补硬分段给不出的沿岛权重梯度（P1 未试路线）",
         "purpose": "孤岛要有自己的骨才能整片跟着动而不与躯干分裂（reports/200 结论）",
