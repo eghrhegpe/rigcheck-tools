@@ -809,3 +809,14 @@ def apply(T):
     # Blender 侧内核）。三子命令 probe/pack/render 都在 Blender 里跑 —— blender_script / entry None。
     T["bpy_piece"] = {"file": "bpy_piece.py", "runner": "blender_script", "digest": ("BPYPIECE", "PACK", "AXES"), "entry": None,
         "purpose": "拆件流水线的 Blender 侧内核：量单件包围盒（probe）、带 margin 打包（pack）、出正交对照图（render）。"}
+
+    # ---- 判定/修复闭环三件（2026-12-12 本会话新增）----
+    # 全部纯 Python（不碰 bpy），无 run.py 子命令：lib 层，由判据/执行器直接 import。
+    T["repair_router"] = {"file": "repair_router.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "判据签名 → 下一步动作：route 表、按族拉黑、learned 优先、轮数封顶；只决策不执行"}
+    T["repair_run"] = {"file": "repair_run.py", "runner": "py", "digest": None, "entry": None,
+        "purpose": "修复执行器：跑一轮→重判→记 lessons；bpy_executor 按 {blend} 开档跑脚本，rc≠0 记 fail"}
+    T["judge_tiers"] = {"file": "judge_tiers.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "判词成本分级：轻判常态/重判按需/证据 JSON 指纹缓存；UNKNOWN 不算绿"}
+    T["judge_sources"] = {"file": "judge_sources.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "工具产物→判词：fix_weights 报告有冲突边→FAIL，没测拖拽→UNKNOWN（不冒充绿）"}
