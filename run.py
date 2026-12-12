@@ -1021,6 +1021,24 @@ def cmd_texture(a) -> int:
     return 1 if r["verdict"] in ("NO_IMAGE", "EXTERNAL_IMG", "NON_POT") else 0
 
 
+def cmd_route(a) -> int:
+    """裙骨级联读数诊断：failure_class → 推荐/禁走路线。纯读 JSON，不开 Blender。"""
+    import json as _json
+    from skirt_route import diagnose
+    try:
+        with open(a.cascade, encoding="utf-8") as f:
+            doc = _json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"用法错误：route 读不了 {a.cascade}：{e}", file=sys.stderr)
+        return 1
+    out = diagnose(doc, leaves=a.leaves)
+    print("ROUTE " + _json.dumps(out, ensure_ascii=False))
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as f:
+            _json.dump(out, f, ensure_ascii=False, indent=1)
+    return 2 if out["escalate"] else 0
+
+
 def cmd_multipart(a) -> int:
     """原生多部件 GLB 的 L0 结构 + 逐件 UV/贴图审计（docs/751）。
 
@@ -5939,6 +5957,13 @@ def build_parser():
     mo.add_argument("--expect", default="", help='name=key1,key2;name2=key（例 "eyelid_L=blink;mouth_inner=open,smile"）')
     mo.add_argument("--out", help="机读读数落盘路径（可选）")
     mo.set_defaults(func=cmd_morph)
+
+    rt = sub.add_parser("route", help="裙骨级联读数诊断：failure_class → 推荐/禁走路线（不开 Blender）",
+                        parents=[common])
+    rt.add_argument("cascade", help="skirt_cascade_probe.py 输出的 JSON")
+    rt.add_argument("--leaves", type=int, default=3, help="当前裙骨层数（默认 3）")
+    rt.add_argument("--out", help="机读读数落盘路径（可选）")
+    rt.set_defaults(func=cmd_route)
 
     mp = sub.add_parser("multipart", help="原生多部件 GLB/OBJ：L0 结构闸 + 逐件 UV/岛/贴图/POT/小图/draw call（docs/751）",
                         parents=[common])

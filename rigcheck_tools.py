@@ -522,7 +522,7 @@ TOOLS = {
     },
     "skirt_route": {
         "file": "skirt_route.py", "runner": "python",
-        "digest": ("ROUTE ", "Traceback"), "entry": None,
+        "digest": ("ROUTE ", "Traceback"), "entry": "route",
         "purpose": "裙骨级联读数诊断器：读 skirt_cascade_probe 的 JSON → failure_class → 推荐/禁走路线。"
                    "路由数据在 skirt_routes.json（8 条实验路线 + 4 类 failure）。rc=2 表示必须升级、别再改权重。"
                    "负控用例 green（v23 基线 3.02）必须 0 class——root60 的 11.43 是单骨 60° 噪声，不是接缝断裂。",
