@@ -39,6 +39,7 @@ KCL = arg("k", 64)
 MAX_INFL = 4
 LIFT, SETTLE0 = 12, 10
 SEED = arg("seed", 0)
+THICK = arg("thick", 0.006)      # 碰撞厚度：6mm 时贴边会炸，3mm 试稳定
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
@@ -79,7 +80,11 @@ cloth, REST = weld(SRC)
 ME = cloth.data
 vg = cloth.vertex_groups.new(name="PIN")
 zmax = max(v.co.z for v in ME.vertices)
-vg.add([v.index for v in ME.vertices if v.co.z > zmax - 0.018], 1.0, "REPLACE")
+_root = np.array(arm.data.bones["SKIRT-ROOT"].head_local[:])
+_d = np.array([np.linalg.norm(np.array(v.co[:]) - _root) for v in ME.vertices])
+_pin = [int(x) for x in np.argsort(_d)[:60]]          # 距裙根最近的 60 个顶点做钉点（不依赖 z 轴朝向）
+vg.add(_pin, 1.0, "ADD")
+print("PIN 顶环顶点=%d / %d  最近距=%.1fmm" % (len(_pin), len(ME.vertices), _d[_pin].max() * 1000))
 for m in list(cloth.modifiers):
     cloth.modifiers.remove(m)
 cmod = cloth.modifiers.new("Cloth", "CLOTH")
@@ -106,7 +111,7 @@ for nm in ("tripo_part_1", "tripo_part_2"):
         lg.modifiers.remove(m)
     lg.modifiers.new("Armature", "ARMATURE").object = arm
     lg.modifiers.new("Collision", "COLLISION")
-    lg.collision.thickness_outer = 0.006
+    lg.collision.thickness_outer = THICK
     lg.collision.cloth_friction = 5.0
     lg.collision.damping = 0.5
     ob.hide_render = ob.hide_viewport = True
@@ -165,6 +170,10 @@ for f, a in ((1, 0.0), (SETTLE0, 0.0), (SETTLE0 + LIFT, ANG)):
     th.keyframe_insert("rotation_euler", index=0, frame=f)
     cf.keyframe_insert("rotation_euler", index=0, frame=f)
 
+_g = cloth.vertex_groups["PIN"].index
+_pin_n = sum(1 for v in ME.vertices for g in v.groups if g.group == _g and g.weight > 0.5)
+print("PIN 顶点=%d  组名=%s  mass_group=%r pin_stiff=%.2f" % (
+    _pin_n, cloth.vertex_groups["PIN"].name, cmod.settings.vertex_group_mass, cmod.settings.pin_stiffness))
 print("SIM %d 帧 k=%d" % (FRAMES, KCL))
 P = np.zeros((FRAMES + 1, len(REST), 3))
 for f in range(1, FRAMES + 1):
@@ -174,6 +183,8 @@ for f in range(1, FRAMES + 1):
     m = ev.to_mesh()
     P[f] = np.array([(cloth.matrix_world @ v.co)[:] for v in m.vertices])
     ev.to_mesh_clear()
+    if f in (1, 10, 12, 16, 20, 22, 30):
+        print("  SIM f=%d 布面位移=%.1fmm" % (f, float(np.linalg.norm(P[f] - REST, axis=1).mean()) * 1000))
 print("SIM done  P1.mean=%s REST.mean=%s  |P1-REST| mean=%.1fmm" % (np.round(P[1].mean(0),3), np.round(REST.mean(0),3), float(np.linalg.norm(P[1]-REST,axis=1).mean())*1000))
 
 # ---------- 运动聚类 ----------
@@ -315,7 +326,7 @@ import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 res = {"gap": {}, "pen": {}}
-for f in (1, 22, 45, 60, FRAMES):
+for f in [x for x in (1, 22, 45, 60, FRAMES) if x <= FRAMES]:
     sc.frame_set(f)
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
