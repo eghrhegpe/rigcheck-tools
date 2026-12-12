@@ -93,6 +93,7 @@ class Stub:
         self.calls = []
 
     def run(self, cmd, label, keep=None, verbose=False, env=None):
+        label = label.rsplit("/", 1)[-1]   # run_blender 会把族路径整个当 label 传回来
         self.calls.append(label)
         if label == "glb_gate":
             if self.crash == "gate":
@@ -107,7 +108,7 @@ class Stub:
                  "weight_sum_range": [1.0, 1.0], "unweighted_vertices": 0,
                  "animations": [], "morph_targets": 0}]}), encoding="utf-8")
             return _proc(cmd, 0)
-        if label.rsplit("/", 1)[-1] in ("glb_probe", "glb_probe.py"):  # 族目录化后 label 带 glb/ 前缀
+        if label in ("glb_probe", "glb_probe.py"):
             is_anim = "--probe" in cmd and cmd[cmd.index("--probe") + 1] == "anim"
             if is_anim:
                 if self.crash == "anim":
@@ -126,6 +127,7 @@ class Stub:
         raise AssertionError(f"未预期的 label：{label}")
 
     def in_blender(self, blend, script, args=None, verbose=False):
+        script = script.rsplit("/", 1)[-1]
         self.calls.append(script)
         if script == "split_gate.py":
             # 2026-12-06 起交付第一步是拆件闸（docs/793）：桩必须给判词，否则后续步骤进不去
@@ -212,7 +214,7 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
     gate_rep, bind_rep = paths["gate"], paths["bind"]
     deform_rep, anim_rep = paths["deform"], paths["anim"]
 
-    stub.run([sys.executable, "glb_gate.py", str(a.glb), "--out", str(gate_rep), "--quiet"], "glb_gate")
+    stub.run([sys.executable, "glb/glb_gate.py", str(a.glb), "--out", str(gate_rep), "--quiet"], "glb_gate")
     verdict, ok, bad = R.summarise_gate(gate_rep)
 
     stub.in_blender(a.blend, "check_bind.py", ["--out", str(bind_rep)])
@@ -225,12 +227,12 @@ def legacy_deliver(a, stub: Stub, paths, verbose=False):
         skipped = sum(1 for r in pd.get("named_poses", []) if r.get("skipped"))
         blocked = pd.get("poses_blocked", 0)
         if skipped or blocked:
-            stub.run([sys.executable, "glb_probe.py", "--glb", str(a.glb),
+            stub.run([sys.executable, "glb/glb_probe.py", "--glb", str(a.glb),
                       "--out", str(deform_rep)], "glb_probe")
     except (OSError, ValueError):
         pass
 
-    stub.run([sys.executable, "glb_probe.py", "--glb", str(a.glb), "--out", str(anim_rep),
+    stub.run([sys.executable, "glb/glb_probe.py", "--glb", str(a.glb), "--out", str(anim_rep),
               "--probe", "anim", "--step", "4"], "glb_probe")
 
     flag = {c["role"]: c["manifest_flag"] for c in R.DELIVER_CHAIN}
