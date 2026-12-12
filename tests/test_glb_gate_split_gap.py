@@ -103,6 +103,49 @@ ok("素材件带 ASSET_NOT_DELIVERED 提示",
    any(f["code"] == "ASSET_NOT_DELIVERED" for f in r["findings"]),
    str([f.get("code") for f in r["findings"]]))
 
+# 5) 同一资产多版本：split 结论是资产级，历史版本只报 INFO 不重复 FAIL
+with tempfile.TemporaryDirectory() as td:
+    tdp = Path(td)
+    d = tdp / "rigcheck-dist" / "测试资产" / "常服"
+    old = d / "莲-常服-绑定基线v22.glb"      # 真实命名：中文直接跟 vN，无连字符
+    new = d / "莲-常服-绑定基线v24.glb"
+    write_glb(old, SKINNED)
+    write_glb(new, SKINNED)
+    rep = tdp / "reports" / "split" / "测试资产.json"
+    rep.parent.mkdir(parents=True, exist_ok=True)
+    rep.write_text(json.dumps({"verdict": "SPLIT_FAIL"}), encoding="utf-8")
+    r_old = glb_gate.gate(str(old), reports_dir=str(tdp / "reports"))
+    r_new = glb_gate.gate(str(new), reports_dir=str(tdp / "reports"))
+ok("历史版本不重复 FAIL", r_old["verdict"] != "FAIL")
+ok("历史版本标 SPLIT_HISTORICAL",
+   any(f["code"] == "SPLIT_HISTORICAL" for f in r_old["findings"]),
+   str([f.get("code") for f in r_old["findings"]]))
+eq("最新版本仍 FAIL", r_new["verdict"], "FAIL")
+
+# 6) 坏报告 / 未知判词不拦（只认明确 FAIL 口径）
+with tempfile.TemporaryDirectory() as td:
+    tdp = Path(td)
+    glb = tdp / "rigcheck-dist" / "坏报告资产" / "常服" / "x.glb"
+    write_glb(glb, SKINNED)
+    rep = tdp / "reports" / "split" / "坏报告资产.json"
+    rep.parent.mkdir(parents=True, exist_ok=True)
+    rep.write_text("{not json", encoding="utf-8")
+    r = glb_gate.gate(str(glb), reports_dir=str(tdp / "reports"))
+ok("坏 json 不拦交付", r["verdict"] == "PASS",
+   str([f.get("code") for f in r["findings"]]))
+
+with tempfile.TemporaryDirectory() as td:
+    tdp = Path(td)
+    glb = tdp / "rigcheck-dist" / "半过资产" / "常服" / "x.glb"
+    write_glb(glb, SKINNED)
+    rep = tdp / "reports" / "split" / "半过资产.json"
+    rep.parent.mkdir(parents=True, exist_ok=True)
+    rep.write_text(json.dumps({"verdict": "SPLIT_PARTIAL"}), encoding="utf-8")
+    r = glb_gate.gate(str(glb), reports_dir=str(tdp / "reports"))
+ok("SPLIT_PARTIAL 不拦（未列入 FAIL 口径）",
+   not any(f["code"] == "SPLIT_NOT_ACCEPTED" for f in r["findings"]),
+   str([f.get("code") for f in r["findings"]]))
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:

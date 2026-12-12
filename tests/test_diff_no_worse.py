@@ -33,10 +33,10 @@ def eq(name, a, b):
         FAIL.append(f"{name}: {a!r} != {b!r}")
 
 
-def ok(name, cond):
+def ok(name, cond, detail=""):
     N[0] += 1
     if not cond:
-        FAIL.append(name)
+        FAIL.append(f"{name}: {detail}" if detail else name)
 
 
 def _write(path: Path, verts, faces):
@@ -81,6 +81,18 @@ with tempfile.TemporaryDirectory() as td:
     d2 = obj_diff.diff_json(a, b)
     eq("两次 metric 列表相等", d["metrics"], d2["metrics"])
     eq("两次 same_topology", d["same_topology"], d2["same_topology"])
+
+    # ── 5. variant + judge_direction 叠加：仍不许判方向 ────────────────
+    dv = obj_diff.diff_json(a, b, mode="variant", judge_direction=True)
+    ok("variant 下即使开判也不出方向",
+       all(m["worse"] is None for m in dv["metrics"]),
+       str([(m["key"], m["worse"]) for m in dv["metrics"] if m["worse"] is not None]))
+
+    # ── 6. delta=0 的键不给箭头 ───────────────────────────────────────
+    same = _write(tdp / "a-v2.obj", _CUBE_V, _CUBE_F)
+    ds = obj_diff.diff_json(a, same)
+    ok("相同件 dir 全空", all(m["dir"] == "" for m in ds["metrics"]),
+       str([(m["key"], m["dir"]) for m in ds["metrics"] if m["dir"]]))
 
 if FAIL:
     print(f"FAIL {len(FAIL)}")

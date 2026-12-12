@@ -113,6 +113,31 @@ def _split_verdict_for(path, reports_dir=None):
     return v, str(rep)
 
 
+# 版本号写法实测两种：`莲-v22.glb`（连字符）与 `绑定基线v22.glb`（直接跟中文）。
+# 只认「非拉丁字母/数字紧邻的 v+数字」，避免误抓 serv/rev 这类词。
+_VER_RE = __import__("re").compile(r"(?<![A-Za-z0-9])v(\d+)(?!\d)")
+
+
+def _is_latest_glb(path):
+    """同目录里本件是否是最高版本（没有更高的 -vN/_vN）。无版本号视作唯一件。
+
+    拆件闸门是**资产级**结论；同一资产的 v22…v24 并存时，若逐件都判 FAIL，
+    一个资产会把 8 条 FAIL 灌进闸门（12-12 实测莲就是这样），真信号被淹。
+    """
+    p = Path(path)
+    m = _VER_RE.search(p.name)
+    if not m:
+        return True
+    n = int(m.group(1))
+    for q in p.parent.glob("*.glb"):
+        if q.name == p.name:
+            continue
+        mm = _VER_RE.search(q.name)
+        if mm and int(mm.group(1)) > n:
+            return False
+    return True
+
+
 def gate(path, edge_mm=0.0, reports_dir=None):
     # 逐件源指纹（规则 16）：放在 parse 之前，坏件也留溯源。
     rec = {"file": repo_rel(path), "src_sha256": sha256_of(path, short=16), "findings": []}
@@ -358,8 +383,13 @@ def gate(path, edge_mm=0.0, reports_dir=None):
     if split_v:
         rec["split"] = {"verdict": split_v, "src": split_src}
         if split_v in ("SPLIT_FAIL", "SPLIT_FAIL_REGEN", "MONOLITH"):
-            add("FAIL", "SPLIT_NOT_ACCEPTED",
-                f"拆件闸门判 {split_v}（{os.path.basename(split_src)}）——拆件未过不得交付，见 docs/818")
+            if _is_latest_glb(path):
+                add("FAIL", "SPLIT_NOT_ACCEPTED",
+                    f"拆件闸门判 {split_v}（{os.path.basename(split_src)}）——拆件未过不得交付，见 docs/818")
+            else:
+                # 资产级结论已在最新件上判过；历史版本只留痕，避免同一 FAIL 重复灌进闸门。
+                add("INFO", "SPLIT_HISTORICAL",
+                    f"历史版本；该资产拆件判 {split_v}，已在最新件上计 FAIL（{os.path.basename(split_src)}）")
 
     # ---------- 动画是不是活的（docs/133）----------
     # 只数通道的关键帧数：整段动作里没有任何一条通道超过 2 帧 = 常量 = 死动画。

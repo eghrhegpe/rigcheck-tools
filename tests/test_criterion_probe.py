@@ -55,6 +55,18 @@ ok("薄片扰动判相符", rows["sheet_comps"]["ok"])
 ok("平移不改薄片结论", tr["stable"])
 eq("两格取值", sorted(tr["cases"].values()), [1, 1])
 
+# ── 5. 反向：有厚度的封闭薄盒不算薄片（否则「薄」会被当成「坏」） ──────────
+import obj_peek  # noqa: E402
+with tempfile.TemporaryDirectory() as td3:
+    top = Path(td3) / "box.obj"
+    v = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0),
+         (0, 0, 1), (10, 0, 1), (10, 10, 1), (0, 10, 1)]   # 10×10×1mm 盒
+    top.write_text("\n".join([f"v {x} {y} {z}" for x, y, z in v] +
+                             ["f 1 4 3 2", "f 5 6 7 8", "f 1 2 6 5",
+                              "f 2 3 7 6", "f 3 4 8 7", "f 4 1 5 8"]) + "\n",
+                   encoding="utf-8")
+    eq("1mm 厚封闭盒不算薄片", obj_peek.peek(str(top))["sheet_comps"], 0)
+
 if FAIL:
     print(f"FAIL {len(FAIL)}")
     for f in FAIL:
