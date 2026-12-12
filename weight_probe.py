@@ -49,7 +49,7 @@ from riglib import settle  # noqa: E402  （riglib 的 bpy 是函数内导入，
 from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 PROBE_REV = 1                 # 判据版本（随 --out 读数固化）
-MIN_W = 1e-4                  # 计入权重的下限
+PROBE_MIN_W = 1e-4            # 探针口径：查得比处理器更细，1e-4 才看得见微小泄漏
 PURE_W = 0.2                  # 「该链真拥有」的权重和门槛
 NO_GEOM_MOVED = 20            # 位移顶点少于此数 ⇒ 该链基本没刷上
 

@@ -43,7 +43,7 @@ if HERE not in sys.path:
 from rigcheck_util import parse_kv_argv, write_json  # noqa: E402
 
 SMOOTH_REV = 1
-MIN_W = 1e-3
+CROP_MIN_W = 1e-3   # 处理器口径：归一化后低于这个权重直接裁掉
 
 
 def adjacency(n, edges):
@@ -97,7 +97,7 @@ def grade_factor(dist, radius, fac, grade=True):
     return 1.0 + (float(fac) - 1.0) * k
 
 
-def smooth(w, adj, sel, iters=4, lam=0.5, min_w=MIN_W):
+def smooth(w, adj, sel, iters=4, lam=0.5, min_w=CROP_MIN_W):
     """w: list[dict[骨名,权重]]；sel: 选区布尔；返回新的 w（只改选区，逐轮归一化）。"""
     cur = [dict(x) for x in w]
     for _ in range(int(iters)):
@@ -141,7 +141,7 @@ def read_weights(ob):
     gi = {g.index: g.name for g in ob.vertex_groups}
     out = []
     for v in ob.data.vertices:
-        out.append({gi[g.group]: float(g.weight) for g in v.groups if g.weight >= MIN_W and g.group in gi})
+        out.append({gi[g.group]: float(g.weight) for g in v.groups if g.weight >= CROP_MIN_W and g.group in gi})
     return out
 
 
@@ -190,7 +190,7 @@ def main(argv=None) -> int:
                 old = {k: v * (1 - f) for k, v in w[i].items() if k != bone}
                 old[bone] = old.get(bone, 0.0) + f
                 s0 = sum(old.values())
-                w[i] = {k: v / s0 for k, v in old.items() if v / s0 >= MIN_W} if s0 > 0 else {bone: 1.0}
+                w[i] = {k: v / s0 for k, v in old.items() if v / s0 >= CROP_MIN_W} if s0 > 0 else {bone: 1.0}
         write_weights(ob, w)
         print("RIGID %-14s → %s（%d 顶点%s）" % (piece, bone, len(me.vertices),
               "" if ramp is None else "，|x|≥%.2f 硬绑、往里 6cm 过渡" % ramp))
@@ -247,7 +247,7 @@ def main(argv=None) -> int:
                     w[i][k] *= float(fvec[i])
                 s0 = sum(w[i].values())
                 if s0 > 0:
-                    w[i] = {k: v / s0 for k, v in w[i].items() if v / s0 >= MIN_W}
+                    w[i] = {k: v / s0 for k, v in w[i].items() if v / s0 >= CROP_MIN_W}
         if iters > 0:
             w = smooth(w, adj, sel.tolist(), iters=iters, lam=lam)
         g1 = max_gradient(w, edges, sel.tolist())

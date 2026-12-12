@@ -44,7 +44,7 @@ if HERE not in sys.path:
 from rigcheck_util import parse_kv_argv, write_json, ensure_utf8_stdio  # noqa: E402
 
 CLAV_REV = 1
-MIN_W = 1e-3
+CROP_MIN_W = 1e-3   # 处理器口径：归一化后低于这个权重直接裁掉
 
 
 def smoothstep(a, b, x):
@@ -83,7 +83,7 @@ def retarget(w, P, share, x0, x1, z0, z1, arm_key="upper_arm", bone_l="DEF-shoul
         new = {k: v * (1.0 - s) for k, v in wi.items()}
         new[bone] = new.get(bone, 0.0) + s
         tot = sum(new.values())
-        out.append({k: v / tot for k, v in new.items() if v / tot >= MIN_W})
+        out.append({k: v / tot for k, v in new.items() if v / tot >= CROP_MIN_W})
         n += 1
     return out, n
 

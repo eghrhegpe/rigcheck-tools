@@ -27,7 +27,7 @@ SLEEVE = ("DEF-shoulder.", "DEF-upper_arm.")
 PUSH_LIMIT = 0.030          # 单点最大推离 30mm（超过视为约束失效）
 REST_Z = 0.782              # 袖底判据（rest 空间）
 REST_Y = 0.16
-SELF_TOL = 0.004            # 自交对的中心距上限（超过不算"折在一处"）
+CENTROID_NEAR = 0.004            # 自交对的中心距上限（超过不算"折在一处"）
 
 
 def load(path):
@@ -123,7 +123,7 @@ def self_overlap_faces(vs, tris, ids, dom):
             continue
         ca = sum((vs[i] for i in ta), Vector()) / 3
         cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > SELF_TOL:
+        if (ca - cb).length > CENTROID_NEAR:
             continue
         k = (a, b)
         if k in seen:
@@ -152,7 +152,7 @@ def self_overlap(vs, tris, ids, dom):
             continue
         ca = sum((vs[i] for i in ta), Vector()) / 3
         cb = sum((vs[i] for i in tb), Vector()) / 3
-        if (ca - cb).length > SELF_TOL:
+        if (ca - cb).length > CENTROID_NEAR:
             continue
         k = (min(a, b), max(a, b))
         if k in seen:
