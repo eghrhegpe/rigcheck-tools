@@ -44,10 +44,9 @@ def diff(a_path: str, b_path: str) -> str:
     for key, label, fmt, direction in _METRICS:
         a, b = A[key], B[key]
         d = b - a
-        flag = ""
-        if d and direction:
-            worse = (d > 0 and direction < 0) or (d < 0 and direction > 0)
-            flag = "↑恶化" if worse else "↓改善"
+        # 只显示增减方向，不判好坏：真实资产之间的差异不带方向（docs/1047），
+        # 方向只在受控扰动标定台（criterion_probe）里才成立。
+        flag = "↑" if d > 0 else ("↓" if d < 0 else "")
         lines.append(f" {_pad(label, 12)}{_pad(f'{a:{fmt}}', 12)}→{_pad(f'{b:{fmt}}', 12)}"
                      f"Δ{_pad(f'{d:+{fmt}}', 10)}{flag}")
 
@@ -68,12 +67,15 @@ def diff(a_path: str, b_path: str) -> str:
     return "\n".join(lines)
 
 
-def diff_json(a_path: str, b_path: str, mode: str = "rev") -> dict:
+def diff_json(a_path: str, b_path: str, mode: str = "rev", judge_direction: bool = False) -> dict:
     """142/E1d：Δ 表机读版（viewer F2 变体页读这个，不解析纯文本）。
 
     指标真源=_METRICS（与 diff() 同一份键/label/direction，改判据只改一处）；
-    verdict 行（拓扑/轴向/MB/mtllib）同样结构化。只对比不判好坏的口径不变——
-    direction 字段就是既有语义（+1 大=改善 / -1 大=恶化 / 0 中性），worse 由它算出。
+    verdict 行（拓扑/轴向/MB/mtllib）同样结构化。
+
+    方向口径（docs/1047）：默认 **不判好坏**——真实资产 A/B 差异不带方向，`worse` 恒 None，
+    只输出 `dir`（↑/↓/空）与 `delta`。只有受控扰动标定台（criterion_probe）传
+    `judge_direction=True` 才用 direction 常量算出布尔 `worse`。
     """
     from obj_peek import peek
     A, B = peek(a_path), peek(b_path)
@@ -81,10 +83,11 @@ def diff_json(a_path: str, b_path: str, mode: str = "rev") -> dict:
     for key, label, fmt, direction in _METRICS:
         a, b = A[key], B[key]
         d = b - a
-        # mode="variant" 是跨变体对照：两版不是同一件改出来的，差异不等于退化（docs/1048）。
-        worse = mode == "rev" and bool(d) and bool(direction) and (
-            (d > 0) != (direction > 0))   # 变大且方向=-1，或变小且方向=+1 → 恶化
+        # 变差只在「受控扰动 + 方向已知」时成立；variant 跨变体对照本就不算退化（docs/1048）。
+        worse = (bool(d) and bool(direction) and ((d > 0) != (direction > 0))
+                 if (judge_direction and mode == "rev") else None)
         metrics.append({"key": key, "label": label, "a": a, "b": b, "delta": d,
+                        "dir": "↑" if d > 0 else ("↓" if d < 0 else ""),
                         "direction": direction, "worse": worse})
     sa, sb = A["size_m"], B["size_m"]
     axes_a = sorted(range(3), key=lambda i: -sa[i])

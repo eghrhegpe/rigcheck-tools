@@ -66,8 +66,8 @@ def _perturbations():
     yield ("拆成两块", _write_vf(v + v2, f + [(a + 8, b + 8, c + 8, d + 8) for a, b, c, d in f2]), "components", True)
     yield ("加一组 UV", _write_vf(v, f, [(0, 0)] * 8), "uv", False)
     # 薄片：一片开口平面（远离原点、不与立方体共点）。语义上是"碎薄片"，应算变坏。
-    # 实测不亮——`sheet_comps` 数的是「对原点的签名体积≈0」，开口片的体积≈面积×离原点距离，
-    # 所以只有平面正好过原点才被算成薄片（translate() 那一段就是这条的对照实验）。
+    # `sheet_comps` 自 docs/1058 起按「最小主轴厚度 < 0.1mm」（PCA 最小特征值）认，
+    # 与原点距离无关，所以远离原点也照样亮（旧口径「对原点体积≈0」在这里会报 0）。
     yield ("加一片开口薄片", _write_vf(v + [(2, 2, 2), (3, 2, 2), (2, 3, 2)],
                                  f + [(9, 10, 11)]), "sheet_comps", True)
 
@@ -92,7 +92,7 @@ def probe(td: Path) -> dict:
     got = []
     for i, (label, spec, key, expect) in enumerate(_perturbations()):
         p = _Files(td).make(spec, f"p{i}")
-        d = obj_diff.diff_json(base, p)
+        d = obj_diff.diff_json(base, p, judge_direction=True)
         m = {x["key"]: x for x in d["metrics"]}[key]
         got.append({"perturb": label, "key": key, "delta": m["delta"],
                     "worse": m["worse"], "expect_worse": expect,
@@ -134,7 +134,7 @@ def ladder(td: Path) -> dict:
 
 
 def translate(td: Path) -> dict:
-    """同一片平面，只平移：判据不该变。`sheet_comps` 实测会变（对原点依赖）。"""
+    """同一片平面，只平移：判据不该变。`sheet_comps` 自 docs/1058 起与原点无关，应稳定。"""
     v, f = _cube()
     cases = {"过原点 z=0": [(5, 0, 0), (6, 0, 0), (5, 1, 0)],
              "平移 z+0.5": [(5, 0, 0.5), (6, 0, 0.5), (5, 1, 0.5)]}
@@ -179,7 +179,7 @@ def render(res: dict) -> str:
     pairs = "；".join(f"{k}={v}" for k, v in tr["cases"].items())
     out.append(f"  平移不变性 sheet_comps：{pairs}  "
                + ("✓ 平移不敏感" if tr["stable"] else
-                  "✗ 同一片平面只平移就改了结论（判据依赖世界原点，不能当方向）"))
+                  "✗ 同一片平面只平移就改了结论（判据对平移敏感，不应发生，见 docs/1058）"))
     return "\n".join(out)
 
 

@@ -39,8 +39,10 @@ with tempfile.TemporaryDirectory() as td:
 # 1) 新 Δ 自带口径版本，且没有被挡的键
 ok("新 Δ 带 metric_rev", fresh.get("metric_rev") == obj_diff.METRIC_REV, str(fresh.get("metric_rev")))
 ok("新 Δ 无 stale_keys", not obj_diff.mark_stale(dict(fresh))["stale_keys"])
-ok("新 Δ 的薄片恶化算数", any(m["key"] == "sheet_comps" for m in obj_diff.usable_worse(dict(fresh))),
-   str([m["key"] for m in obj_diff.usable_worse(dict(fresh))]))
+ok("新 Δ 的薄片读数不被 stale 挡",
+   "sheet_comps" not in obj_diff.mark_stale(dict(fresh))["stale_keys"]
+   and next(m for m in fresh["metrics"] if m["key"] == "sheet_comps")["delta"] == 1,
+   str([(m["key"], m["delta"]) for m in fresh["metrics"] if m["key"] == "sheet_comps"]))
 
 # 2) 旧 Δ（无 metric_rev）里薄片键被挡，其他键照旧
 old = {"metrics": [{"key": "sheet_comps", "worse": True, "delta": 1},

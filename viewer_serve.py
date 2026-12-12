@@ -1247,7 +1247,12 @@ def _partmap(adir):
                 "file": "/_rigcheck/reports/part/" + adir + "/" + os.path.basename(fp),
                 "a": d.get("a"), "b": d.get("b"), "axes_swapped": d.get("axes_swapped"),
                 "same_topology": d.get("same_topology"),
-                "worse_keys": [m["key"] for m in d.get("metrics", []) if m.get("worse")]})
+                # 好坏判词已从 Δ 表撤掉（docs/1047）：真实对照不带方向。这里只如实给
+                # 「哪些键变了、往哪边变」，好坏交给 rigfit。worse_keys 保留为空以兼容旧前端。
+                "worse_keys": [m["key"] for m in d.get("metrics", []) if m.get("worse") is True],
+                "changed_keys": [{"key": m["key"], "dir": m.get("dir", ""),
+                                  "delta": m.get("delta")} for m in d.get("metrics", [])
+                                 if m.get("delta")]})
         except Exception as e:  # noqa: BLE001
             out["diffs"].append({
                 "file": "/_rigcheck/reports/part/" + adir + "/" + os.path.basename(fp),

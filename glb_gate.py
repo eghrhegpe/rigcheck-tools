@@ -23,6 +23,7 @@ import struct
 import sys
 from collections import Counter
 from datetime import datetime, timezone
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import repo_rel, resolve, sha256_of  # noqa: E402  （读数路径单源：仓内一律相对 + 读侧对偶，docs/217）
@@ -87,7 +88,32 @@ def accessor_rows(g, binc, idx):
     return _read_accessor(g, binc, idx)
 
 
-def gate(path, edge_mm=0.0):
+def _split_verdict_for(path, reports_dir=None):
+    """交付件 → 所属资产的拆件闸门结论（docs/818 落差 2）。
+
+    路径形如 `.../rigcheck-dist/<资产>/<服装>/<文件>.glb`，取 `<资产>` 段；
+    读 `<reports_dir>/split/<资产>.json` 的 verdict。找不到资产段或报告即返回 (None, None)
+    ——「没测过」不等于「过」，但也不该在这里编造红灯（判据只在有读数时成立）。
+    """
+    parts = Path(path).parts
+    if "rigcheck-dist" not in parts:
+        return None, None
+    i = parts.index("rigcheck-dist")
+    if len(parts) <= i + 1:
+        return None, None
+    asset = parts[i + 1]
+    rd = Path(reports_dir) if reports_dir else Path(__file__).resolve().parent / "reports"
+    rep = rd / "split" / f"{asset}.json"
+    if not rep.is_file():
+        return None, None
+    try:
+        v = json.loads(rep.read_text(encoding="utf-8")).get("verdict")
+    except Exception:  # noqa: BLE001 - 坏报告当未测，不阻断
+        return None, None
+    return v, str(rep)
+
+
+def gate(path, edge_mm=0.0, reports_dir=None):
     # 逐件源指纹（规则 16）：放在 parse 之前，坏件也留溯源。
     rec = {"file": repo_rel(path), "src_sha256": sha256_of(path, short=16), "findings": []}
     try:
@@ -318,6 +344,22 @@ def gate(path, edge_mm=0.0):
         add("INFO", "NO_ANIM", "有骨架但无动画（静态绑定交付，正常）")
     if not skins:
         add("INFO", "STATIC_ONLY", "无 skin：静态网格")
+        # docs/818 落差 3：无 skin 的件是素材件/生成源，不属于「已交付未测形变」。
+        # 单独标记，交给 status 层判 NOT_DELIVERED，别让它占 PASS_NO_DEFORM。
+        rec["skinned"] = False
+        add("INFO", "ASSET_NOT_DELIVERED", "无蒙皮：素材件（未进绑定线），非交付件")
+    else:
+        rec["skinned"] = True
+
+    # ---------- 拆件闸门接进交付口（docs/818 落差 2）----------
+    # deliver 链原本只有 gate/deform/anim，拆件 FAIL 也照交。这里读同资产的 split 读数：
+    # 判 SPLIT_FAIL（含旧 MONOLITH/REGEN 口径）则出库 FAIL，让「拆件没过」在交付口就拦住。
+    split_v, split_src = _split_verdict_for(path, reports_dir)
+    if split_v:
+        rec["split"] = {"verdict": split_v, "src": split_src}
+        if split_v in ("SPLIT_FAIL", "SPLIT_FAIL_REGEN", "MONOLITH"):
+            add("FAIL", "SPLIT_NOT_ACCEPTED",
+                f"拆件闸门判 {split_v}（{os.path.basename(split_src)}）——拆件未过不得交付，见 docs/818")
 
     # ---------- 动画是不是活的（docs/133）----------
     # 只数通道的关键帧数：整段动作里没有任何一条通道超过 2 帧 = 常量 = 死动画。
