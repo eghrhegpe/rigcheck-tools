@@ -1370,3 +1370,36 @@ from ledger_appended import DELIVER_CHAIN, apply as _apply_appended  # noqa: F40
 _apply_appended(TOOLS)
 del _apply_appended
 
+
+
+# ── 隐式公共层登记（2026-12-13，规则 36 `public-layer` 的唯一人工输入）──────────────────
+# 为什么要有这张表：根级 541 件里有 146 件「没台账、没文档、但被一堆脚本 import」。
+# 它们不是工具，是**公共层**——被拆坏时没人报错，因为下一次跑的是别的入口。
+# 2026-12-12 的 28 文件丢 import 事故就发生在这个盲区里（py_compile、toollint、355 测试全绿）。
+#
+# 登记什么：`stem -> (一句话角色, 生产扇入下界)`。
+#   · 生产扇入 = 排除 tests 调用者、排除自引用后的调用方个数（见 toollint.check_public_layer）。
+#   · 下界取初始测值的 ~50%，只拦「腰斩」（依赖被切断 / 被改名 / 被移走），不拦正常波动。
+#   · 扇入只用于**报警**，不用于衡量「改得好不好」：Murgia 2011 对五个开源系统的实测结论是
+#     单次与多次重构对 fan-in 的净影响可忽略，拿它当改善指标是错用。
+# 新登记一件时：先跑盘点脚本量出生产扇入，写下界 = max(1, 值 // 2)。
+PUBLIC_LAYER = {
+    "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
+    "riglib":          ("几个 Blender 探针共用的小工具", 60),
+    "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
+    "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),
+    "blender_path":    ("Blender 可执行文件的唯一发现逻辑", 15),
+    "testkit":         ("测试脚手架的唯一实现（扫判定函数 → 逐条跑 → 退出码）", 1),
+    "toollint":        ("工具仓静态规则闸门", 5),
+    "limits":          ("门限读取器：闸门代码写「越线了吗」，不写数字", 13),
+    "spec":            ("判据口径的唯一出口（纯 stdlib，不开 Blender）", 13),
+    "status_scan":     ("全树状态扫描（run.py status 的实现体）", 5),
+    "render_common":   ("渲染口径单源（灰模 / EEVEE / 正交相机 / 像素读取）", 10),
+    "glbchunk":        ("GLB 容器的唯一解析实现（纯 stdlib）", 8),
+    "rigcheck_tools":  ("run.py 编排工具的集中台账（纯数据）", 5),
+    "cdp_harness":     ("CDP 无头 Edge 验证脚本的共用样板", 7),
+    "facing":          ("判定角色正面轴与 rig 约定是否 canonical", 7),
+    "measure_metrics": ("薄壳：实现在 core.metrics", 7),
+    "slots":           ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
+    "obj_facing":      ("无骨架白模 OBJ 的几何朝向判据", 6),
+}

@@ -6299,6 +6299,54 @@ class TestFamilyHealthGate(unittest.TestCase):
         self.assertFalse(res.get("skipped"), res.get("skipped"))
 
 
+class TestPublicLayerGate(unittest.TestCase):
+    """隐式公共层：登记件在位、用途首句可读、生产扇入未腰斩（2026-12-13，规则 36）。
+
+    盘中实证：根级 541 件里 146 件没有台账条目却被人 import；上一轮 28 文件丢 import 的事故
+    正落在这里——所有门禁全绿，破坏只在 Blender 里显形。这组测试钉两件事：
+    (a) 当前 18 件公共层真的判得出数（`skipped` 不算通过）；
+    (b) 判据**会红**：注入不存在的件 / 抬高下界，必须各自报出对应一类。
+    """
+
+    def test_public_layer_clean(self):
+        import toollint
+        import rigcheck_tools
+        res = toollint.check_public_layer(HERE)
+        self.assertFalse(res["error"], res["error"])
+        self.assertEqual([], res["missing"], "登记的公共层在盘上找不到")
+        self.assertEqual([], res["doc"], "公共层用途首句缺失或过短")
+        self.assertEqual([], res["fanin"], "公共层生产扇入腰斩")
+        self.assertEqual(len(rigcheck_tools.PUBLIC_LAYER), res["checked"])
+
+    def test_table_shape(self):
+        import rigcheck_tools
+        table = rigcheck_tools.PUBLIC_LAYER
+        self.assertGreaterEqual(len(table), 10, "公共层登记过少，盘点是 146 件候补")
+        for stem, entry in table.items():
+            role, floor = entry
+            self.assertTrue(role and len(role) >= 6, f"{stem}: 角色一句话太短")
+            self.assertIsInstance(floor, int)
+            self.assertGreaterEqual(floor, 1, f"{stem}: 下界至少 1")
+
+    def test_gate_can_fail(self):
+        """判据不许空转：注入一个不存在的件 + 把下界抬到天上，两类都必须报红。"""
+        import toollint
+        import rigcheck_tools
+        table = rigcheck_tools.PUBLIC_LAYER
+        backup = dict(table)
+        try:
+            table["__no_such_public_lib__"] = ("注入件，用来验证判据会红", 1)
+            stem, (role, floor) = "rigcheck_util", table["rigcheck_util"]
+            table["rigcheck_util"] = (role, 10 ** 6)
+            res = toollint.check_public_layer(HERE)
+        finally:
+            table.clear()
+            table.update(backup)
+        self.assertIn("__no_such_public_lib__", res["missing"])
+        self.assertTrue(any(s.startswith("rigcheck_util:") for s in res["fanin"]))
+        self.assertEqual([], res["doc"])
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉
