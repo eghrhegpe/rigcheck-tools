@@ -49,7 +49,7 @@ def build(d: Path):
         size = man.get("size")
     status = "verified" if sc and len(views) >= 4 else ("partial" if views else "empty")
     status = "verified" if sc and len(views) >= 4 else ("partial" if views else "empty")
-    import shot_manifest as SM
+    from shot import shot_manifest as SM
     return SM.build(d, stem, size, sc, pose, views=views, status=status,
                     legacy=True, render_manifest=man)
 

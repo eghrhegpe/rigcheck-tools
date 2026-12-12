@@ -14,7 +14,7 @@ import argparse, json, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import shot_meta as SMETA  # noqa: E402
+from shot import shot_meta as SMETA    # noqa: E402
 
 FONTS = [
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",

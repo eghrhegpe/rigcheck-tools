@@ -4,7 +4,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 import tempfile
 from pathlib import Path
 from PIL import Image
-from shot_audit import audit_root
+from shot.shot_audit import audit_root
 import prune_compat_links as P
 
 

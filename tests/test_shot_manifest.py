@@ -4,7 +4,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 import tempfile
 from pathlib import Path
 from PIL import Image
-import shot_manifest as SM
+from shot import shot_manifest as SM
 
 
 def _png(p): Image.new("RGB", (8, 8), "gray").save(p)

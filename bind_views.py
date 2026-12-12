@@ -44,7 +44,7 @@ import palette_util as pu  # noqa: E402
 import pose_util  # noqa: E402
 import render_common  # noqa: E402  出图守门单源（docs/1164）
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
-import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
+from shot import shot_meta as SMETA    # noqa: E402  抬头信息行（资产/关键数/sha/rev/时间）
 
 BV_REV = "3"   # 卡面口径：rev3 起带信息卡抬头（上一轮 rev2 = heat 量程改版）
 import view_contract as VC  # noqa: E402  视图命名唯一契约
@@ -69,7 +69,7 @@ import sys as _sys
 _sd = _os.path.dirname(_os.path.abspath(__file__))
 if _sd not in _sys.path:
     _sys.path.insert(0, _sd)
-from hair_cross import penetration as _penetration  # noqa: E402
+from hair.hair_cross import penetration as _penetration  # noqa: E402
 
 
 def preset_states(preset):

@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np
 from PIL import Image
-import shot_track as T
+from shot import shot_track as T
 
 FAIL, N = [], [0]
 

@@ -22,7 +22,7 @@ import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import shot_meta as SMETA  # noqa: E402  抬头（sha8/时间）
+from shot import shot_meta as SMETA    # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology

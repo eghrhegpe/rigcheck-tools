@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np
 from PIL import Image
-import shot_track as T
+from shot import shot_track as T
 
 FAIL, N = [], [0]
 
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as td:
     ok("快照:移1px仍算ok不拦", r["counts"]["ok"] == 1)
 
     # ② 基线本体
-    import shot_base as B
+    from shot import shot_base as B
 
     shots = td / "shots"
     shots.mkdir()
@@ -127,7 +127,7 @@ with tempfile.TemporaryDirectory() as td:
 
     # ===== N 视图自洽默认开（opt-out）：不主动加参数也必须过闸 =====
     import test_view_selfcheck as TV
-    import shot_base as B2
+    from shot import shot_base as B2
     BG = TV.BG
 
     def body(png, narrow=False, head=TV.SKIN):

@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np
 from PIL import Image
-import shot_diff as D
+from shot import shot_diff as D
 
 FAIL, N = [], [0]
 

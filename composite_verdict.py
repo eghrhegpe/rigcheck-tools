@@ -37,7 +37,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import pixlib as P
-import shot_diff as SD
+from shot import shot_diff as SD
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

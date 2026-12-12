@@ -137,7 +137,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
             side = json.loads(sp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         side = {}
-    import shot_meta as SMETA
+    from shot import shot_meta as SMETA
     _verdict = ("FAIL" if any(c.get("level") == "fail" for c in checks or []) else
                 "WARN" if any(c.get("level") == "warn" for c in checks or []) else "PASS")
     _when = side.get("rendered_at") or SMETA.when_string()

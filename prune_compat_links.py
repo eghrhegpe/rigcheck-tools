@@ -8,7 +8,7 @@
 """
 import argparse, json, re
 from pathlib import Path
-from shot_audit import _load
+from shot.shot_audit import _load
 import paths
 
 REPORTS = paths.REPORTS

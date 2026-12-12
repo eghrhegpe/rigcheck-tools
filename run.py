@@ -2319,7 +2319,7 @@ def cmd_shots(a) -> int:
                 json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
             # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
             try:
-                import shot_manifest as _SM
+                from shot import shot_manifest as _SM
                 sidecar = {}
                 sp = outdir / "pose_sidecar.json"
                 if sp.exists():
@@ -2363,7 +2363,7 @@ def cmd_shots(a) -> int:
         if not Path(prev).is_dir():
             print("DIFF_SKIP 不是目录：%s" % prev)
         else:
-            import shot_track
+            from shot import shot_track
             res = shot_track.compare_dirs(str(outdir), str(prev),
                                           heatmap_dir=str(outdir / "diff"))
             print(shot_track.text(res))
@@ -2789,7 +2789,7 @@ def cmd_viewselfcheck(a) -> int:
 
 def cmd_shotdiff(a) -> int:
     """两张同帧 PNG 的数值差报告（只报变化，不进闸门；docs/1007 §5.1）。"""
-    import shot_diff
+    from shot import shot_diff
     for p in (a.a, a.b, getattr(a, "mask", None)):
         if p and not Path(p).exists():
             _die(f"找不到 {p}")

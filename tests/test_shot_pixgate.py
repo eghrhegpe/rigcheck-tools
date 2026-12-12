@@ -12,7 +12,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-import shot_ssim as SS  # noqa: E402
+from shot import shot_ssim as SS    # noqa: E402
 
 
 def _img(seed=0):

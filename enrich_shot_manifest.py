@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths
-import shot_manifest as SM
+from shot import shot_manifest as SM
 
 
 def main(argv=None):

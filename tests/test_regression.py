@@ -5226,7 +5226,7 @@ class TestToollintRefusal(unittest.TestCase):
     def test_buckets_normal_path_still_classifies_tools(self):
         """不误伤：正常导入时，登记表里的脚本算 tool 桶。"""
         import rigcheck_tools
-        stem = next(m["file"][:-3] for m in rigcheck_tools.TOOLS.values()
+        stem = next(Path(m["file"]).stem for m in rigcheck_tools.TOOLS.values()
                     if (HERE / m["file"]).is_file())
         b = toollint._buckets(HERE, [stem])
         self.assertEqual(b["tool"], 1, f"{stem} 在登记表里，必须算 tool 桶")

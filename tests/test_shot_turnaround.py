@@ -13,7 +13,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import shot_framing as T  # noqa: E402
+from shot import shot_framing as T    # noqa: E402
 
 
 class OrthoFrame(unittest.TestCase):

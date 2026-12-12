@@ -86,7 +86,7 @@ def is_blender(meta):
 
 
 TOOLS = {
-    "shot_report": {"file": "shot_report.py", "runner": "py", "digest": None, "entry": "raw",
+    "shot_report": {"file": "shot/shot_report.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "渲染帧→报告图：自动裁主体、metrics 角标、缺陷热区投影点、部位框标注"},
     "skeleton_link": {"file": "skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 扁平骨架缝回语义父骨（10 条边，保世界矩阵），导出 GLB；--groups legs|arms 归因"},
@@ -1033,7 +1033,7 @@ TOOLS = {
     },
     # ── 验收出图 / 控制台 ────────────────────────────────────────────────
     "shot_turnaround": {
-        "file": "shot_turnaround.py", "runner": "blender_script", "digest": None, "entry": "shots",
+        "file": "shot/shot_turnaround.py", "runner": "blender_script", "digest": None, "entry": "shots",
         "purpose": "EEVEE 正交三视图 + 拼图（观感裁定统一输入）",
     },
     "ref_overlay": {

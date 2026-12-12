@@ -659,7 +659,7 @@ def cmd_assets(a) -> int:
 
 def cmd_audit(a) -> int:
     """薄封装 shot_audit：消掉「同一个审计要记两条命令」的入口税。"""
-    import shot_audit
+    from shot import shot_audit
     argv = []
     if a.root:
         argv += ["--root", str(_reports_path(a.root))]

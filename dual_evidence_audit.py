@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import shot_manifest as SM
+from shot import shot_manifest as SM
 import view_contract as VC
 
 DEFAULT_ASSETS = ["pose_std_base", "bound_c4_1024px", "bound_c5_p1"]

@@ -6,7 +6,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import shot_meta as M  # noqa: E402
+from shot import shot_meta as M    # noqa: E402
 
 
 class MetaLine(unittest.TestCase):
