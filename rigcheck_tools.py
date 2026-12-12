@@ -677,6 +677,31 @@ TOOLS = {
         "digest": ("裙", "度量"),
         "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
     },
+    "units_contract": {
+        "file": "units_contract.py", "runner": "blender", "digest": ("HEIGHT ", "MATH", "JSON"),
+        "entry": "raw",
+        "purpose": "单位/身高契约：骨锚点量 Head-脚身高（避开撑盒占位体），audit 出各骨 frac 表；1 单位/厘米制判死而非静默算错",
+    },
+    "weld_part4": {
+        "file": "weld_part4.py", "runner": "blender", "digest": ("WELD ", "WELDED"),
+        "entry": "raw",
+        "purpose": "焊连衣裙本体 split seams：part_4 3577 点碎成 437 个连通体→0.2mm 焊后 1587 点/1 体，蒙皮才撕不出细丝",
+    },
+    "cloth_bake_layers": {
+        "file": "cloth_bake_layers.py", "runner": "blender", "digest": ("LAYER ", "INNER", "SIM ", "STRETCH", "LAYER0 重建", "BAKED"),
+        "entry": "raw",
+        "purpose": "双层顺序烘焙：内层裙身先烤成骨并接管为碰撞体，外层荷叶边再烤；pass=inner|outer",
+    },
+    "skirt_panel_bones": {
+        "file": "skirt_panel_bones.py", "runner": "blender", "digest": ("有效片=", "UNIT ", "掩码", "按板配骨", "PANEL_DONE"),
+        "entry": "raw",
+        "purpose": "给没进解算的裙身补粗扇区骨：方位角×层各片 Kabsch 拟合荷叶边运动，part_4 裙段按板配骨+腰口羽化",
+    },
+    "skirt_weight_transfer": {
+        "file": "skirt_weight_transfer.py", "runner": "blender", "digest": ("借骨顶点", "UNIT ", "TRANSFERED"),
+        "entry": "raw",
+        "purpose": "把已烘簇骨权重按距离投到另一层裙布（含平滑/羽化参数）；已被 skirt_panel_bones 取代，留作对照",
+    },
     "skirt_clearance_probe": {
         "file": "skirt_clearance_probe.py", "runner": "blender",
         "digest": ("裙", "穿透", "CLEAR", "CLEAR_LEG", "CLEAR_TOP"),
@@ -1354,8 +1379,10 @@ TOOLS = {
     "verify_delivery": {"file": "verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "交付件复检：重新载入导出的 GLB 独立验权重/骨数/穿模/渲染，抓导出丢权重、拓扑或骨名被改。"},
     "render_matrix": {"file": "render_matrix.py", "runner": "blender_script",
-        "digest": ("TILE ", "LEGC", "MATRIX_DONE"), "entry": "raw",
-        "purpose": "批量出图：清单里每套机位/灯光统一，陷腿顶点红标 + 每格指标，出等比小图交 sheet.py 拼图。"},
+        "digest": ("TILE ", "LEGC", "UNIT ", "MATRIX_DONE"), "entry": "raw",
+        "purpose": "批量出图矩阵：清单里每套机位/灯光/分辨率统一，逐格报「荷叶边+裙身」两套陷腿数与深度，"
+                   "红点单独渲一层再叠（腿里看不见的点也能读）；机位 front/left/right/q34/q34l/back，"
+                   "裙区上限按身高比例取（换件不失效）。"},
     "proc_io": {"file": "proc_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "进程/文件 IO 最底层原语（零内部依赖）：UTF-8 stdio、参数切分、json 原子读写；"
                    "从 rigcheck_util 下沉，rigcheck_util 仍 re-export 保持兼容。"},
@@ -1364,6 +1391,9 @@ TOOLS = {
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
     "exit_library_baseline": {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"},
+    "paths_hash": {"file": "paths_hash.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "仓库路径语义与文件哈希（repo_rel/resolve/reports_root/账本落点/sha256）："
+                   "REPO_ROOT 唯一来源，从 rigcheck_util 下沉。"},
     "pose_prims": {"file": "pose_prims.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "姿态操作原语（清姿/刷视图/取世界坐标/二轴摆骨/T 底姿）：pose_sweep 与 riglib 共读，"
                    "避免 riglib 反向 import 扫描器。"},

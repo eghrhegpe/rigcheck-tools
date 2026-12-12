@@ -27,7 +27,7 @@ from rigcheck_util import write_json  # noqa: E402  读数落盘单源
 a = sys.argv[sys.argv.index("--") + 1:]
 man_path, outdir = a[0], a[1]
 STEP = 3
-ZCUT = 0.56          # 只看裙区（腰以下），否则连衣裙上半身会被腿的闭合体误判
+ZCUT_FRAC = 0.685    # 只看裙区（腰以下）——按身高比例，换件不失效
 STEP = int([x.split("=")[1] for x in a if x.startswith("step=")][0]) if any(x.startswith("step=") for x in a) else 3
 os.makedirs(outdir, exist_ok=True)
 with open(man_path, encoding="utf-8") as _f:
@@ -104,25 +104,34 @@ for job in man:
     ld.energy, ld.size = 140, 2.0
     lo = bpy.data.objects.new("k", ld)
     sc.collection.objects.link(lo)
-    lo.location = (-1.2, -1.4, 1.7)
+    _v = job.get("view", "front")
+    _L = {"front": (-1.2, -1.4, 1.7), "left": (1.5, -0.9, 1.5), "right": (-1.5, -0.9, 1.5),
+          "q34": (-1.0, -1.4, 1.7), "q34l": (1.0, -1.4, 1.7)}.get(_v, (-1.2, -1.4, 1.7))
+    lo.location = _L
     e = bpy.data.objects.new("e", None)
     e.location = (0, 0, 0.48)
     sc.collection.objects.link(e)
     c2 = lo.constraints.new("TRACK_TO")
     c2.target, c2.track_axis, c2.up_axis = e, "TRACK_NEGATIVE_Z", "UP_Y"
     cd = bpy.data.cameras.new("c")
-    cd.type, cd.ortho_scale = "ORTHO", 0.62
+    cd.type, cd.ortho_scale = "ORTHO", float(job.get("ortho", 0.62))
     cam = bpy.data.objects.new("c", cd)
     sc.collection.objects.link(cam)
     t = bpy.data.objects.new("t", None)
-    t.location = (0.02, 0, 0.45)
+    t.location = tuple(job.get("target", (0.02, 0, 0.45)))
     sc.collection.objects.link(t)
     c = cam.constraints.new("TRACK_TO")
     c.target, c.track_axis, c.up_axis = t, "TRACK_NEGATIVE_Z", "UP_Y"
-    cam.location = (0, -1.2, 0.45)
+    VIEWS = {"front": (0.0, -1.30, 0.46), "left": (1.30, 0.0, 0.46), "right": (-1.30, 0.0, 0.46),
+             "q34": (-0.92, -0.92, 0.52), "q34l": (0.92, -0.92, 0.52), "back": (0.0, 1.30, 0.46)}
+    cam.location = VIEWS.get(job.get("view", "front"), VIEWS["front"])
     sc.camera = cam
     sc.render.resolution_x, sc.render.resolution_y = 420, 470
 
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from units_contract import Landmarks
+    ZCUT = Landmarks.from_scene().z(ZCUT_FRAC)
+    print("UNIT 身高=%.4f 裙区上限 z<%.3f" % (Landmarks.from_scene().height, ZCUT))
     mk = bpy.data.meshes.new("MARK")
     mkob = bpy.data.objects.new("MARK", mk)
     sc.collection.objects.link(mkob)
@@ -137,6 +146,14 @@ for job in man:
 
     for f in job["frames"]:
         sc.frame_set(f)
+        _c = {}
+        for nm in ("tripo_part_1", "tripo_part_2"):
+            _o = bpy.data.objects[nm]
+            _me = bpy.data.meshes.new_from_object(_o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            _P = [_o.matrix_world @ v.co for v in _me.vertices]
+            _c[nm] = (sum(p.x for p in _P) / len(_P), sum(p.y for p in _P) / len(_P), sum(p.z for p in _P) / len(_P))
+        print("LEGC %s f=%d  part1=(%+.3f,%+.3f,%.3f) part2=(%+.3f,%+.3f,%.3f)" % (
+            job["label"], f, *_c["tripo_part_1"], *_c["tripo_part_2"]))
         bpy.context.view_layer.update()
         objs = [bpy.data.objects[n] for n in ("tripo_part_1", "tripo_part_2")]
         trees = [closed(o) for o in objs]
