@@ -78,7 +78,7 @@ def apply(T):
         "purpose": "头/脸锚点唯一实现：apply 与 viz 两份 anchors 合并（判得出的图逐字段一致，判不出的一并拒判）"}
 
     T["head_anchor_probe"] = {"file": "head_anchor_probe.py", "runner": "py", "digest": None,
-        "entry": "main",
+        "entry": None,
         "purpose": "下巴判据的真值误差普查（4 头型族 × 2 肤色世界，只读）"}
 
     T["style_census"] = {"file": "style_census.py", "runner": "py", "digest": None,
@@ -493,7 +493,7 @@ def apply(T):
     T["shotlib"] = {"file": "shotlib.py", "runner": None, "digest": None, "entry": None,
                         "purpose": "Blender 侧出图公共底座（相机/清 basis/取景并集/剪影/拼图唯一实现 + 出图清单 manifest），papers 三脚本共用"}
 
-    T["shot_audit"] = {"file": "shot_audit.py", "runner": "py", "digest": ("SHOT_AUDIT",),
+    T["shot_audit"] = {"file": "shot/shot_audit.py", "runner": "py", "digest": ("SHOT_AUDIT",),
                            "entry": None,
                            "purpose": "出图清单体检/两轮比对：png↔manifest 覆盖、像素指纹、blend 血缘、机位；--compare 分「几何变/换 blend/机位变」"}
 
@@ -585,7 +585,7 @@ def apply(T):
     T["section_snapshot"] = {"file": "section_snapshot.py", "runner": "blender_file", "digest": None, "entry": None,
                                 "purpose": "切面出图的现状快照（改口径前先钉一张基线）"}
 
-    T["shot_compare"] = {"file": "shot_compare.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["shot_compare"] = {"file": "shot/shot_compare.py", "runner": "blender_script", "digest": None, "entry": None,
                             "purpose": "固定相机对比报告（基准版 vs 重绑版）"}
 
     T["side_sanitize"] = {"file": "side_sanitize.py", "runner": "blender_file", "digest": None, "entry": None,

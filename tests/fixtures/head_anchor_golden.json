@@ -1,1 +1,2955 @@
-[{"tag": "m0", "apply": {"tag": "m0", "y_top": 0, "y_chin": 48, "shoulder": 96, "weak": false, "h": 48, "w": 85, "cx": 60.0, "face_max": 85}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m0", "y_top": 0, "y_chin": 48, "shoulder": 96, "h": 48, "w": 85, "x0": 18, "x1": 102, "cx": 60.0, "face_max": 85}}, {"tag": "m1", "apply": {"tag": "m1", "y_top": 0, "y_chin": 72, "shoulder": 149, "weak": false, "h": 72, "w": 41, "cx": 160.0, "face_max": 41}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m1", "y_top": 0, "y_chin": 72, "shoulder": 149, "h": 72, "w": 41, "x0": 140, "x1": 180, "cx": 160.0, "face_max": 41}}, {"tag": "m2", "apply": {"tag": "m2", "y_top": 0, "y_chin": 71, "shoulder": 141, "weak": false, "h": 71, "w": 43, "cx": 207.0, "face_max": 43}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m2", "y_top": 0, "y_chin": 71, "shoulder": 141, "h": 71, "w": 43, "x0": 186, "x1": 228, "cx": 207.0, "face_max": 43}}, {"tag": "m3", "apply": {"tag": "m3", "y_top": 0, "y_chin": 67, "shoulder": 111, "weak": false, "h": 67, "w": 47, "cx": 166.0, "face_max": 47}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m3", "y_top": 0, "y_chin": 67, "shoulder": 111, "h": 67, "w": 47, "x0": 143, "x1": 189, "cx": 166.0, "face_max": 47}}, {"tag": "m4", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m5", "apply": {"tag": "m5", "y_top": 0, "y_chin": 80, "shoulder": 147, "weak": false, "h": 80, "w": 43, "cx": 156.0, "face_max": 43}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m5", "y_top": 0, "y_chin": 80, "shoulder": 147, "h": 80, "w": 43, "x0": 135, "x1": 177, "cx": 156.0, "face_max": 43}}, {"tag": "m6", "apply": {"tag": "m6", "y_top": 0, "y_chin": 83, "shoulder": 141, "weak": false, "h": 83, "w": 109, "cx": 137.0, "face_max": 109}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m6", "y_top": 0, "y_chin": 83, "shoulder": 141, "h": 83, "w": 109, "x0": 83, "x1": 191, "cx": 137.0, "face_max": 109}}, {"tag": "m7", "apply": {"tag": "m7", "y_top": 0, "y_chin": 13, "shoulder": 88, "weak": false, "h": 13, "w": 51, "cx": 83.0, "face_max": 51}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m7", "y_top": 0, "y_chin": 13, "shoulder": 88, "h": 13, "w": 51, "x0": 58, "x1": 108, "cx": 83.0, "face_max": 51}}, {"tag": "m8", "apply": {"tag": "m8", "y_top": 0, "y_chin": 79, "shoulder": 137, "weak": false, "h": 79, "w": 103, "cx": 158.0, "face_max": 103}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m8", "y_top": 0, "y_chin": 79, "shoulder": 137, "h": 79, "w": 103, "x0": 107, "x1": 209, "cx": 158.0, "face_max": 103}}, {"tag": "m9", "apply": {"tag": "m9", "y_top": 0, "y_chin": 98, "shoulder": 176, "weak": false, "h": 98, "w": 103, "cx": 116.0, "face_max": 103}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m9", "y_top": 0, "y_chin": 98, "shoulder": 176, "h": 98, "w": 103, "x0": 65, "x1": 167, "cx": 116.0, "face_max": 103}}, {"tag": "m10", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m11", "apply": {"tag": "m11", "y_top": 0, "y_chin": 83, "shoulder": 154, "weak": false, "h": 83, "w": 43, "cx": 47.0, "face_max": 43}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m11", "y_top": 0, "y_chin": 83, "shoulder": 154, "h": 83, "w": 43, "x0": 26, "x1": 68, "cx": 47.0, "face_max": 43}}, {"tag": "m12", "apply": {"tag": "m12", "y_top": 0, "y_chin": 18, "shoulder": 125, "weak": false, "h": 18, "w": 71, "cx": 59.0, "face_max": 69}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m12", "y_top": 0, "y_chin": 18, "shoulder": 125, "h": 18, "w": 71, "x0": 24, "x1": 94, "cx": 59.0, "face_max": 69}}, {"tag": "m13", "apply": {"tag": "m13", "y_top": 0, "y_chin": 14, "shoulder": 100, "weak": false, "h": 14, "w": 83, "cx": 158.0, "face_max": 81}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m13", "y_top": 0, "y_chin": 14, "shoulder": 100, "h": 14, "w": 83, "x0": 117, "x1": 199, "cx": 158.0, "face_max": 81}}, {"tag": "m14", "apply": {"tag": "m14", "y_top": 0, "y_chin": 79, "shoulder": 135, "weak": false, "h": 79, "w": 71, "cx": 169.0, "face_max": 71}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m14", "y_top": 0, "y_chin": 79, "shoulder": 135, "h": 79, "w": 71, "x0": 134, "x1": 204, "cx": 169.0, "face_max": 71}}, {"tag": "m15", "apply": {"tag": "m15", "y_top": 9, "y_chin": 64, "shoulder": 98, "weak": false, "h": 55, "w": 81, "cx": 51.0, "face_max": 81}, "apply_fail": [], "viz": {"tag": "m15", "y_top": 9, "y_chin": 64, "shoulder": 98, "h": 55, "w": 81, "x0": 11, "x1": 91, "cx": 51.0, "face_max": 81}}, {"tag": "m16", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m16", "error": "SKIN_FAIL"}}, {"tag": "m17", "apply": {"tag": "m17", "y_top": 0, "y_chin": 52, "shoulder": 104, "weak": false, "h": 52, "w": 51, "cx": 205.0, "face_max": 51}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m17", "y_top": 0, "y_chin": 52, "shoulder": 104, "h": 52, "w": 51, "x0": 180, "x1": 230, "cx": 205.0, "face_max": 51}}, {"tag": "m18", "apply": {"tag": "m18", "y_top": 0, "y_chin": 96, "shoulder": 173, "weak": false, "h": 96, "w": 67, "cx": 191.0, "face_max": 67}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m18", "y_top": 0, "y_chin": 96, "shoulder": 173, "h": 96, "w": 67, "x0": 158, "x1": 224, "cx": 191.0, "face_max": 67}}, {"tag": "m19", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m20", "apply": {"tag": "m20", "y_top": 0, "y_chin": 5, "shoulder": 115, "weak": false, "h": 5, "w": 45, "cx": 47.0, "face_max": 43}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m20", "y_top": 0, "y_chin": 5, "shoulder": 115, "h": 5, "w": 45, "x0": 25, "x1": 69, "cx": 47.0, "face_max": 43}}, {"tag": "m21", "apply": {"tag": "m21", "y_top": 0, "y_chin": 58, "shoulder": 107, "weak": false, "h": 58, "w": 49, "cx": 31.0, "face_max": 49}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m21", "y_top": 0, "y_chin": 58, "shoulder": 107, "h": 58, "w": 49, "x0": 7, "x1": 55, "cx": 31.0, "face_max": 49}}, {"tag": "m22", "apply": {"tag": "m22", "y_top": 0, "y_chin": 30, "shoulder": 160, "weak": false, "h": 30, "w": 51, "cx": 144.0, "face_max": 49}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m22", "y_top": 0, "y_chin": 30, "shoulder": 160, "h": 30, "w": 51, "x0": 119, "x1": 169, "cx": 144.0, "face_max": 49}}, {"tag": "m23", "apply": {"tag": "m23", "y_top": 0, "y_chin": 39, "shoulder": 146, "weak": false, "h": 39, "w": 85, "cx": 81.0, "face_max": 83}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m23", "y_top": 0, "y_chin": 39, "shoulder": 146, "h": 39, "w": 85, "x0": 39, "x1": 123, "cx": 81.0, "face_max": 83}}, {"tag": "m24", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m25", "apply": {"tag": "m25", "y_top": 0, "y_chin": 9, "shoulder": 190, "weak": false, "h": 9, "w": 99, "cx": 196.0, "face_max": 97}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m25", "y_top": 0, "y_chin": 9, "shoulder": 190, "h": 9, "w": 99, "x0": 147, "x1": 245, "cx": 196.0, "face_max": 97}}, {"tag": "m26", "apply": {"tag": "m26", "y_top": 0, "y_chin": 47, "shoulder": 89, "weak": false, "h": 47, "w": 87, "cx": 72.0, "face_max": 87}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m26", "y_top": 0, "y_chin": 47, "shoulder": 89, "h": 47, "w": 87, "x0": 29, "x1": 115, "cx": 72.0, "face_max": 87}}, {"tag": "m27", "apply": {"tag": "m27", "y_top": 0, "y_chin": 49, "shoulder": 91, "weak": false, "h": 49, "w": 103, "cx": 129.0, "face_max": 103}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m27", "y_top": 0, "y_chin": 49, "shoulder": 91, "h": 49, "w": 103, "x0": 78, "x1": 180, "cx": 129.0, "face_max": 103}}, {"tag": "m28", "apply": {"tag": "m28", "y_top": 0, "y_chin": 51, "shoulder": 100, "weak": false, "h": 51, "w": 101, "cx": 147.0, "face_max": 101}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m28", "y_top": 0, "y_chin": 51, "shoulder": 100, "h": 51, "w": 101, "x0": 97, "x1": 197, "cx": 147.0, "face_max": 101}}, {"tag": "m29", "apply": {"tag": "m29", "y_top": 0, "y_chin": 61, "shoulder": 134, "weak": false, "h": 61, "w": 85, "cx": 123.0, "face_max": 85}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m29", "y_top": 0, "y_chin": 61, "shoulder": 134, "h": 61, "w": 85, "x0": 81, "x1": 165, "cx": 123.0, "face_max": 85}}, {"tag": "m30", "apply": {"tag": "m30", "y_top": 0, "y_chin": 92, "shoulder": 166, "weak": false, "h": 92, "w": 59, "cx": 73.0, "face_max": 59}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m30", "y_top": 0, "y_chin": 92, "shoulder": 166, "h": 92, "w": 59, "x0": 44, "x1": 102, "cx": 73.0, "face_max": 59}}, {"tag": "m31", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m32", "apply": {"tag": "m32", "y_top": 0, "y_chin": 54, "shoulder": 100, "weak": false, "h": 54, "w": 59, "cx": 105.0, "face_max": 59}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m32", "y_top": 0, "y_chin": 54, "shoulder": 100, "h": 54, "w": 59, "x0": 76, "x1": 134, "cx": 105.0, "face_max": 59}}, {"tag": "m33", "apply": {"tag": "m33", "y_top": 0, "y_chin": 37, "shoulder": 78, "weak": false, "h": 37, "w": 99, "cx": 66.0, "face_max": 99}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m33", "y_top": 0, "y_chin": 37, "shoulder": 78, "h": 37, "w": 99, "x0": 17, "x1": 115, "cx": 66.0, "face_max": 99}}, {"tag": "m34", "apply": {"tag": "m34", "y_top": 0, "y_chin": 20, "shoulder": 142, "weak": false, "h": 20, "w": 85, "cx": 61.0, "face_max": 85}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m34", "y_top": 0, "y_chin": 20, "shoulder": 142, "h": 20, "w": 85, "x0": 19, "x1": 103, "cx": 61.0, "face_max": 85}}, {"tag": "m35", "apply": {"tag": "m35", "y_top": 0, "y_chin": 51, "shoulder": 99, "weak": false, "h": 51, "w": 89, "cx": 150.0, "face_max": 89}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m35", "y_top": 0, "y_chin": 51, "shoulder": 99, "h": 51, "w": 89, "x0": 106, "x1": 194, "cx": 150.0, "face_max": 89}}, {"tag": "m36", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m36", "error": "SKIN_FAIL"}}, {"tag": "m37", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m38", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m39", "apply": {"tag": "m39", "y_top": 0, "y_chin": 80, "shoulder": 149, "weak": false, "h": 80, "w": 87, "cx": 108.0, "face_max": 87}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m39", "y_top": 0, "y_chin": 80, "shoulder": 149, "h": 80, "w": 87, "x0": 65, "x1": 151, "cx": 108.0, "face_max": 87}}, {"tag": "m40", "apply": {"tag": "m40", "y_top": 0, "y_chin": 89, "shoulder": 159, "weak": false, "h": 89, "w": 73, "cx": 113.0, "face_max": 73}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m40", "y_top": 0, "y_chin": 89, "shoulder": 159, "h": 89, "w": 73, "x0": 77, "x1": 149, "cx": 113.0, "face_max": 73}}, {"tag": "m41", "apply": {"tag": "m41", "y_top": 0, "y_chin": 82, "shoulder": 150, "weak": false, "h": 82, "w": 83, "cx": 199.0, "face_max": 83}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m41", "y_top": 0, "y_chin": 82, "shoulder": 150, "h": 82, "w": 83, "x0": 158, "x1": 240, "cx": 199.0, "face_max": 83}}, {"tag": "m42", "apply": {"tag": "m42", "y_top": 0, "y_chin": 55, "shoulder": 106, "weak": false, "h": 55, "w": 81, "cx": 141.0, "face_max": 81}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m42", "y_top": 0, "y_chin": 55, "shoulder": 106, "h": 55, "w": 81, "x0": 101, "x1": 181, "cx": 141.0, "face_max": 81}}, {"tag": "m43", "apply": {"tag": "m43", "y_top": 0, "y_chin": 97, "shoulder": 176, "weak": false, "h": 97, "w": 67, "cx": 135.0, "face_max": 67}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m43", "y_top": 0, "y_chin": 97, "shoulder": 176, "h": 97, "w": 67, "x0": 102, "x1": 168, "cx": 135.0, "face_max": 67}}, {"tag": "m44", "apply": {"tag": "m44", "y_top": 0, "y_chin": 62, "shoulder": 120, "weak": false, "h": 62, "w": 85, "cx": 104.0, "face_max": 85}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m44", "y_top": 0, "y_chin": 62, "shoulder": 120, "h": 62, "w": 85, "x0": 62, "x1": 146, "cx": 104.0, "face_max": 85}}, {"tag": "m45", "apply": {"tag": "m45", "y_top": 0, "y_chin": 54, "shoulder": 96, "weak": false, "h": 54, "w": 97, "cx": 193.0, "face_max": 97}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m45", "y_top": 0, "y_chin": 54, "shoulder": 96, "h": 54, "w": 97, "x0": 145, "x1": 241, "cx": 193.0, "face_max": 97}}, {"tag": "m46", "apply": {"tag": "m46", "y_top": 0, "y_chin": 14, "shoulder": 97, "weak": false, "h": 14, "w": 63, "cx": 137.0, "face_max": 61}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m46", "y_top": 0, "y_chin": 14, "shoulder": 97, "h": 14, "w": 63, "x0": 106, "x1": 168, "cx": 137.0, "face_max": 61}}, {"tag": "m47", "apply": {"tag": "m47", "y_top": 0, "y_chin": 57, "shoulder": 96, "weak": false, "h": 57, "w": 95, "cx": 76.0, "face_max": 95}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m47", "y_top": 0, "y_chin": 57, "shoulder": 96, "h": 57, "w": 95, "x0": 29, "x1": 123, "cx": 76.0, "face_max": 95}}, {"tag": "m48", "apply": {"tag": "m48", "y_top": 0, "y_chin": 64, "shoulder": 109, "weak": false, "h": 64, "w": 77, "cx": 209.0, "face_max": 77}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m48", "y_top": 0, "y_chin": 64, "shoulder": 109, "h": 64, "w": 77, "x0": 171, "x1": 247, "cx": 209.0, "face_max": 77}}, {"tag": "m49", "apply": {"tag": "m49", "y_top": 0, "y_chin": 3, "shoulder": 144, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m49", "y_top": 0, "y_chin": 3, "shoulder": 144, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m50", "apply": {"tag": "m50", "y_top": 0, "y_chin": 43, "shoulder": 87, "weak": false, "h": 43, "w": 61, "cx": 195.0, "face_max": 61}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m50", "y_top": 0, "y_chin": 43, "shoulder": 87, "h": 43, "w": 61, "x0": 165, "x1": 225, "cx": 195.0, "face_max": 61}}, {"tag": "m51", "apply": {"tag": "m51", "y_top": 0, "y_chin": 19, "shoulder": 123, "weak": false, "h": 19, "w": 47, "cx": 141.0, "face_max": 47}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m51", "y_top": 0, "y_chin": 19, "shoulder": 123, "h": 19, "w": 47, "x0": 118, "x1": 164, "cx": 141.0, "face_max": 47}}, {"tag": "m52", "apply": {"tag": "m52", "y_top": 0, "y_chin": 3, "shoulder": 164, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m52", "y_top": 0, "y_chin": 3, "shoulder": 164, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m53", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m53", "error": "SKIN_FAIL"}}, {"tag": "m54", "apply": {"tag": "m54", "y_top": 0, "y_chin": 32, "shoulder": 133, "weak": false, "h": 32, "w": 81, "cx": 110.0, "face_max": 81}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m54", "y_top": 0, "y_chin": 32, "shoulder": 133, "h": 32, "w": 81, "x0": 70, "x1": 150, "cx": 110.0, "face_max": 81}}, {"tag": "m55", "apply": {"tag": "m55", "y_top": 0, "y_chin": 60, "shoulder": 101, "weak": false, "h": 60, "w": 79, "cx": 127.0, "face_max": 79}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m55", "y_top": 0, "y_chin": 60, "shoulder": 101, "h": 60, "w": 79, "x0": 88, "x1": 166, "cx": 127.0, "face_max": 79}}, {"tag": "m56", "apply": {"tag": "m56", "y_top": 0, "y_chin": 6, "shoulder": 103, "weak": false, "h": 6, "w": 59, "cx": 121.0, "face_max": 59}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m56", "y_top": 0, "y_chin": 6, "shoulder": 103, "h": 6, "w": 59, "x0": 92, "x1": 150, "cx": 121.0, "face_max": 59}}, {"tag": "m57", "apply": {"tag": "m57", "y_top": 0, "y_chin": 25, "shoulder": 135, "weak": false, "h": 25, "w": 71, "cx": 121.0, "face_max": 71}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m57", "y_top": 0, "y_chin": 25, "shoulder": 135, "h": 25, "w": 71, "x0": 86, "x1": 156, "cx": 121.0, "face_max": 71}}, {"tag": "m58", "apply": {"tag": "m58", "y_top": 0, "y_chin": 73, "shoulder": 133, "weak": false, "h": 73, "w": 63, "cx": 63.0, "face_max": 63}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m58", "y_top": 0, "y_chin": 73, "shoulder": 133, "h": 73, "w": 63, "x0": 32, "x1": 94, "cx": 63.0, "face_max": 63}}, {"tag": "m59", "apply": {"tag": "m59", "y_top": 0, "y_chin": 67, "shoulder": 135, "weak": false, "h": 67, "w": 53, "cx": 87.0, "face_max": 53}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m59", "y_top": 0, "y_chin": 67, "shoulder": 135, "h": 67, "w": 53, "x0": 61, "x1": 113, "cx": 87.0, "face_max": 53}}, {"tag": "m60", "apply": {"tag": "m60", "y_top": 0, "y_chin": 50, "shoulder": 140, "weak": false, "h": 50, "w": 81, "cx": 213.0, "face_max": 81}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m60", "y_top": 0, "y_chin": 50, "shoulder": 140, "h": 50, "w": 81, "x0": 173, "x1": 253, "cx": 213.0, "face_max": 81}}, {"tag": "m61", "apply": {"tag": "m61", "y_top": 0, "y_chin": 40, "shoulder": 81, "weak": false, "h": 40, "w": 109, "cx": 153.0, "face_max": 109}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m61", "y_top": 0, "y_chin": 40, "shoulder": 81, "h": 40, "w": 109, "x0": 99, "x1": 207, "cx": 153.0, "face_max": 109}}, {"tag": "m62", "apply": {"tag": "m62", "y_top": 0, "y_chin": 49, "shoulder": 95, "weak": false, "h": 49, "w": 79, "cx": 127.0, "face_max": 79}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m62", "y_top": 0, "y_chin": 49, "shoulder": 95, "h": 49, "w": 79, "x0": 88, "x1": 166, "cx": 127.0, "face_max": 79}}, {"tag": "m63", "apply": {"tag": "m63", "y_top": 0, "y_chin": 38, "shoulder": 74, "weak": false, "h": 38, "w": 73, "cx": 99.0, "face_max": 73}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m63", "y_top": 0, "y_chin": 38, "shoulder": 74, "h": 38, "w": 73, "x0": 63, "x1": 135, "cx": 99.0, "face_max": 73}}, {"tag": "m64", "apply": {"tag": "m64", "y_top": 0, "y_chin": 88, "shoulder": 154, "weak": false, "h": 88, "w": 91, "cx": 55.0, "face_max": 91}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m64", "y_top": 0, "y_chin": 88, "shoulder": 154, "h": 88, "w": 91, "x0": 10, "x1": 100, "cx": 55.0, "face_max": 91}}, {"tag": "m65", "apply": {"tag": "m65", "y_top": 0, "y_chin": 72, "shoulder": 148, "weak": false, "h": 72, "w": 77, "cx": 126.0, "face_max": 77}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m65", "y_top": 0, "y_chin": 72, "shoulder": 148, "h": 72, "w": 77, "x0": 88, "x1": 164, "cx": 126.0, "face_max": 77}}, {"tag": "m66", "apply": {"tag": "m66", "y_top": 0, "y_chin": 72, "shoulder": 116, "weak": false, "h": 72, "w": 89, "cx": 157.0, "face_max": 89}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m66", "y_top": 0, "y_chin": 72, "shoulder": 116, "h": 72, "w": 89, "x0": 113, "x1": 201, "cx": 157.0, "face_max": 89}}, {"tag": "m67", "apply": {"tag": "m67", "y_top": 0, "y_chin": 94, "shoulder": 170, "weak": false, "h": 94, "w": 109, "cx": 183.0, "face_max": 109}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m67", "y_top": 0, "y_chin": 94, "shoulder": 170, "h": 94, "w": 109, "x0": 129, "x1": 237, "cx": 183.0, "face_max": 109}}, {"tag": "m68", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m69", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m69", "error": "SKIN_FAIL"}}, {"tag": "m70", "apply": {"tag": "m70", "y_top": 0, "y_chin": 77, "shoulder": 135, "weak": false, "h": 77, "w": 71, "cx": 175.0, "face_max": 71}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m70", "y_top": 0, "y_chin": 77, "shoulder": 135, "h": 77, "w": 71, "x0": 140, "x1": 210, "cx": 175.0, "face_max": 71}}, {"tag": "m71", "apply": {"tag": "m71", "y_top": 0, "y_chin": 65, "shoulder": 130, "weak": false, "h": 65, "w": 107, "cx": 144.0, "face_max": 107}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m71", "y_top": 0, "y_chin": 65, "shoulder": 130, "h": 65, "w": 107, "x0": 91, "x1": 197, "cx": 144.0, "face_max": 107}}, {"tag": "m72", "apply": {"tag": "m72", "y_top": 0, "y_chin": 29, "shoulder": 166, "weak": false, "h": 29, "w": 109, "cx": 191.0, "face_max": 107}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m72", "y_top": 0, "y_chin": 29, "shoulder": 166, "h": 29, "w": 109, "x0": 137, "x1": 245, "cx": 191.0, "face_max": 107}}, {"tag": "m73", "apply": {"tag": "m73", "y_top": 0, "y_chin": 3, "shoulder": 115, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m73", "y_top": 0, "y_chin": 3, "shoulder": 115, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m74", "apply": {"tag": "m74", "y_top": 0, "y_chin": 13, "shoulder": 89, "weak": false, "h": 13, "w": 105, "cx": 98.0, "face_max": 103}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m74", "y_top": 0, "y_chin": 13, "shoulder": 89, "h": 13, "w": 105, "x0": 46, "x1": 150, "cx": 98.0, "face_max": 103}}, {"tag": "m75", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m75", "error": "SKIN_FAIL"}}, {"tag": "m76", "apply": {"tag": "m76", "y_top": 0, "y_chin": 32, "shoulder": 166, "weak": false, "h": 32, "w": 61, "cx": 126.0, "face_max": 59}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m76", "y_top": 0, "y_chin": 32, "shoulder": 166, "h": 32, "w": 61, "x0": 96, "x1": 156, "cx": 126.0, "face_max": 59}}, {"tag": "m77", "apply": {"tag": "m77", "y_top": 0, "y_chin": 3, "shoulder": 194, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m77", "y_top": 0, "y_chin": 3, "shoulder": 194, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m78", "apply": {"tag": "m78", "y_top": 0, "y_chin": 75, "shoulder": 136, "weak": false, "h": 75, "w": 75, "cx": 121.0, "face_max": 75}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m78", "y_top": 0, "y_chin": 75, "shoulder": 136, "h": 75, "w": 75, "x0": 84, "x1": 158, "cx": 121.0, "face_max": 75}}, {"tag": "m79", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m79", "error": "SKIN_FAIL"}}, {"tag": "m80", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m81", "apply": {"tag": "m81", "y_top": 0, "y_chin": 52, "shoulder": 89, "weak": false, "h": 52, "w": 67, "cx": 156.0, "face_max": 67}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m81", "y_top": 0, "y_chin": 52, "shoulder": 89, "h": 52, "w": 67, "x0": 123, "x1": 189, "cx": 156.0, "face_max": 67}}, {"tag": "m82", "apply": {"tag": "m82", "y_top": 0, "y_chin": 3, "shoulder": 177, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m82", "y_top": 0, "y_chin": 3, "shoulder": 177, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m83", "apply": {"tag": "m83", "y_top": 0, "y_chin": 50, "shoulder": 107, "weak": false, "h": 50, "w": 61, "cx": 150.0, "face_max": 61}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m83", "y_top": 0, "y_chin": 50, "shoulder": 107, "h": 50, "w": 61, "x0": 120, "x1": 180, "cx": 150.0, "face_max": 61}}, {"tag": "m84", "apply": {"tag": "m84", "y_top": 0, "y_chin": 61, "shoulder": 121, "weak": false, "h": 61, "w": 109, "cx": 180.0, "face_max": 109}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m84", "y_top": 0, "y_chin": 61, "shoulder": 121, "h": 61, "w": 109, "x0": 126, "x1": 234, "cx": 180.0, "face_max": 109}}, {"tag": "m85", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m85", "error": "SKIN_FAIL"}}, {"tag": "m86", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m86", "error": "SKIN_FAIL"}}, {"tag": "m87", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m88", "apply": {"tag": "m88", "y_top": 0, "y_chin": 25, "shoulder": 99, "weak": false, "h": 25, "w": 41, "cx": 199.0, "face_max": 39}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m88", "y_top": 0, "y_chin": 25, "shoulder": 99, "h": 25, "w": 41, "x0": 179, "x1": 219, "cx": 199.0, "face_max": 39}}, {"tag": "m89", "apply": {"tag": "m89", "y_top": 0, "y_chin": 78, "shoulder": 140, "weak": false, "h": 78, "w": 75, "cx": 103.0, "face_max": 75}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m89", "y_top": 0, "y_chin": 78, "shoulder": 140, "h": 78, "w": 75, "x0": 66, "x1": 140, "cx": 103.0, "face_max": 75}}, {"tag": "m90", "apply": {"tag": "m90", "y_top": 0, "y_chin": 83, "shoulder": 139, "weak": false, "h": 83, "w": 77, "cx": 159.0, "face_max": 77}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m90", "y_top": 0, "y_chin": 83, "shoulder": 139, "h": 83, "w": 77, "x0": 121, "x1": 197, "cx": 159.0, "face_max": 77}}, {"tag": "m91", "apply": {"tag": "m91", "y_top": 0, "y_chin": 91, "shoulder": 164, "weak": false, "h": 91, "w": 83, "cx": 145.0, "face_max": 83}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m91", "y_top": 0, "y_chin": 91, "shoulder": 164, "h": 91, "w": 83, "x0": 104, "x1": 186, "cx": 145.0, "face_max": 83}}, {"tag": "m92", "apply": {"tag": "m92", "y_top": 0, "y_chin": 85, "shoulder": 152, "weak": false, "h": 85, "w": 45, "cx": 198.0, "face_max": 45}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m92", "y_top": 0, "y_chin": 85, "shoulder": 152, "h": 85, "w": 45, "x0": 176, "x1": 220, "cx": 198.0, "face_max": 45}}, {"tag": "m93", "apply": {"tag": "m93", "y_top": 0, "y_chin": 50, "shoulder": 87, "weak": false, "h": 50, "w": 63, "cx": 183.0, "face_max": 63}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m93", "y_top": 0, "y_chin": 50, "shoulder": 87, "h": 50, "w": 63, "x0": 152, "x1": 214, "cx": 183.0, "face_max": 63}}, {"tag": "m94", "apply": {"tag": "m94", "y_top": 0, "y_chin": 33, "shoulder": 108, "weak": false, "h": 33, "w": 43, "cx": 86.0, "face_max": 43}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m94", "y_top": 0, "y_chin": 33, "shoulder": 108, "h": 33, "w": 43, "x0": 65, "x1": 107, "cx": 86.0, "face_max": 43}}, {"tag": "m95", "apply": {"tag": "m95", "y_top": 0, "y_chin": 3, "shoulder": 154, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m95", "y_top": 0, "y_chin": 3, "shoulder": 154, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m96", "apply": {"tag": "m96", "y_top": 0, "y_chin": 89, "shoulder": 165, "weak": true, "h": 89, "w": 49, "cx": 161.0, "face_max": 49}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m96", "error": "CHIN_FAIL"}}, {"tag": "m97", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m98", "apply": {"tag": "m98", "y_top": 0, "y_chin": 56, "shoulder": 117, "weak": false, "h": 56, "w": 89, "cx": 129.0, "face_max": 89}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m98", "y_top": 0, "y_chin": 56, "shoulder": 117, "h": 56, "w": 89, "x0": 85, "x1": 173, "cx": 129.0, "face_max": 89}}, {"tag": "m99", "apply": {"tag": "m99", "y_top": 0, "y_chin": 60, "shoulder": 132, "weak": false, "h": 60, "w": 51, "cx": 72.0, "face_max": 51}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m99", "y_top": 0, "y_chin": 60, "shoulder": 132, "h": 60, "w": 51, "x0": 47, "x1": 97, "cx": 72.0, "face_max": 51}}, {"tag": "m100", "apply": null, "apply_fail": ["P1_EDGE", "P1_SKIN"], "viz": {"tag": "m100", "error": "SKIN_FAIL"}}, {"tag": "m101", "apply": {"tag": "m101", "y_top": 0, "y_chin": 3, "shoulder": 183, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m101", "y_top": 0, "y_chin": 3, "shoulder": 183, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m102", "apply": {"tag": "m102", "y_top": 0, "y_chin": 30, "shoulder": 105, "weak": false, "h": 30, "w": 89, "cx": 84.0, "face_max": 87}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m102", "y_top": 0, "y_chin": 30, "shoulder": 105, "h": 30, "w": 89, "x0": 40, "x1": 128, "cx": 84.0, "face_max": 87}}, {"tag": "m103", "apply": {"tag": "m103", "y_top": 0, "y_chin": 3, "shoulder": 195, "weak": false, "h": 3, "w": 256, "cx": 127.5, "face_max": 256}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m103", "y_top": 0, "y_chin": 3, "shoulder": 195, "h": 3, "w": 256, "x0": 0, "x1": 255, "cx": 127.5, "face_max": 256}}, {"tag": "m104", "apply": {"tag": "m104", "y_top": 0, "y_chin": 37, "shoulder": 71, "weak": false, "h": 37, "w": 47, "cx": 204.0, "face_max": 47}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m104", "y_top": 0, "y_chin": 37, "shoulder": 71, "h": 37, "w": 47, "x0": 181, "x1": 227, "cx": 204.0, "face_max": 47}}, {"tag": "m105", "apply": {"tag": "m105", "y_top": 0, "y_chin": 44, "shoulder": 86, "weak": false, "h": 44, "w": 87, "cx": 148.0, "face_max": 87}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m105", "y_top": 0, "y_chin": 44, "shoulder": 86, "h": 44, "w": 87, "x0": 105, "x1": 191, "cx": 148.0, "face_max": 87}}, {"tag": "m106", "apply": {"tag": "m106", "y_top": 0, "y_chin": 10, "shoulder": 84, "weak": false, "h": 10, "w": 99, "cx": 142.0, "face_max": 97}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m106", "y_top": 0, "y_chin": 10, "shoulder": 84, "h": 10, "w": 99, "x0": 93, "x1": 191, "cx": 142.0, "face_max": 97}}, {"tag": "m107", "apply": {"tag": "m107", "y_top": 0, "y_chin": 35, "shoulder": 135, "weak": false, "h": 35, "w": 57, "cx": 60.0, "face_max": 57}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m107", "y_top": 0, "y_chin": 35, "shoulder": 135, "h": 35, "w": 57, "x0": 32, "x1": 88, "cx": 60.0, "face_max": 57}}, {"tag": "m108", "apply": {"tag": "m108", "y_top": 0, "y_chin": 46, "shoulder": 87, "weak": false, "h": 46, "w": 81, "cx": 152.0, "face_max": 81}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m108", "y_top": 0, "y_chin": 46, "shoulder": 87, "h": 46, "w": 81, "x0": 112, "x1": 192, "cx": 152.0, "face_max": 81}}, {"tag": "m109", "apply": {"tag": "m109", "y_top": 0, "y_chin": 67, "shoulder": 124, "weak": false, "h": 67, "w": 55, "cx": 114.0, "face_max": 55}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m109", "y_top": 0, "y_chin": 67, "shoulder": 124, "h": 67, "w": 55, "x0": 87, "x1": 141, "cx": 114.0, "face_max": 55}}, {"tag": "m110", "apply": {"tag": "m110", "y_top": 0, "y_chin": 74, "shoulder": 138, "weak": true, "h": 74, "w": 43, "cx": 153.0, "face_max": 43}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m110", "error": "CHIN_FAIL"}}, {"tag": "m111", "apply": {"tag": "m111", "y_top": 0, "y_chin": 75, "shoulder": 144, "weak": false, "h": 75, "w": 49, "cx": 143.0, "face_max": 49}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m111", "y_top": 0, "y_chin": 75, "shoulder": 144, "h": 75, "w": 49, "x0": 119, "x1": 167, "cx": 143.0, "face_max": 49}}, {"tag": "m112", "apply": {"tag": "m112", "y_top": 0, "y_chin": 68, "shoulder": 119, "weak": false, "h": 68, "w": 101, "cx": 92.0, "face_max": 101}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m112", "y_top": 0, "y_chin": 68, "shoulder": 119, "h": 68, "w": 101, "x0": 42, "x1": 142, "cx": 92.0, "face_max": 101}}, {"tag": "m113", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m114", "apply": null, "apply_fail": ["P3_EMPTY"], "viz": null}, {"tag": "m115", "apply": {"tag": "m115", "y_top": 0, "y_chin": 69, "shoulder": 132, "weak": true, "h": 69, "w": 109, "cx": 186.0, "face_max": 109}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m115", "error": "CHIN_FAIL"}}, {"tag": "m116", "apply": {"tag": "m116", "y_top": 0, "y_chin": 16, "shoulder": 81, "weak": false, "h": 16, "w": 89, "cx": 104.0, "face_max": 87}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m116", "y_top": 0, "y_chin": 16, "shoulder": 81, "h": 16, "w": 89, "x0": 60, "x1": 148, "cx": 104.0, "face_max": 87}}, {"tag": "m117", "apply": {"tag": "m117", "y_top": 0, "y_chin": 85, "shoulder": 147, "weak": false, "h": 85, "w": 93, "cx": 188.0, "face_max": 93}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m117", "y_top": 0, "y_chin": 85, "shoulder": 147, "h": 85, "w": 93, "x0": 142, "x1": 234, "cx": 188.0, "face_max": 93}}, {"tag": "m118", "apply": {"tag": "m118", "y_top": 0, "y_chin": 77, "shoulder": 156, "weak": false, "h": 77, "w": 91, "cx": 81.0, "face_max": 91}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m118", "y_top": 0, "y_chin": 77, "shoulder": 156, "h": 77, "w": 91, "x0": 36, "x1": 126, "cx": 81.0, "face_max": 91}}, {"tag": "m119", "apply": {"tag": "m119", "y_top": 2, "y_chin": 69, "shoulder": 109, "weak": false, "h": 67, "w": 61, "cx": 142.0, "face_max": 61}, "apply_fail": ["P1_EDGE"], "viz": {"tag": "m119", "y_top": 2, "y_chin": 69, "shoulder": 109, "h": 67, "w": 61, "x0": 112, "x1": 172, "cx": 142.0, "face_max": 61}}]
+[
+ {
+  "tag": "m0",
+  "apply": {
+   "tag": "m0",
+   "y_top": 0,
+   "y_chin": 54,
+   "shoulder": 96,
+   "weak": false,
+   "h": 54,
+   "w": 85,
+   "cx": 60.0,
+   "face_max": 85
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m0",
+   "y_top": 0,
+   "y_chin": 54,
+   "shoulder": 96,
+   "h": 54,
+   "w": 85,
+   "x0": 18,
+   "x1": 102,
+   "cx": 60.0,
+   "face_max": 85
+  }
+ },
+ {
+  "tag": "m1",
+  "apply": {
+   "tag": "m1",
+   "y_top": 0,
+   "y_chin": 82,
+   "shoulder": 149,
+   "weak": false,
+   "h": 82,
+   "w": 41,
+   "cx": 160.0,
+   "face_max": 41
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m1",
+   "y_top": 0,
+   "y_chin": 82,
+   "shoulder": 149,
+   "h": 82,
+   "w": 41,
+   "x0": 140,
+   "x1": 180,
+   "cx": 160.0,
+   "face_max": 41
+  }
+ },
+ {
+  "tag": "m2",
+  "apply": {
+   "tag": "m2",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 141,
+   "weak": false,
+   "h": 81,
+   "w": 43,
+   "cx": 207.0,
+   "face_max": 43
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m2",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 141,
+   "h": 81,
+   "w": 43,
+   "x0": 186,
+   "x1": 228,
+   "cx": 207.0,
+   "face_max": 43
+  }
+ },
+ {
+  "tag": "m3",
+  "apply": {
+   "tag": "m3",
+   "y_top": 0,
+   "y_chin": 73,
+   "shoulder": 111,
+   "weak": false,
+   "h": 73,
+   "w": 47,
+   "cx": 166.0,
+   "face_max": 47
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m3",
+   "y_top": 0,
+   "y_chin": 73,
+   "shoulder": 111,
+   "h": 73,
+   "w": 47,
+   "x0": 143,
+   "x1": 189,
+   "cx": 166.0,
+   "face_max": 47
+  }
+ },
+ {
+  "tag": "m4",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m4",
+   "error": "P3_EMPTY",
+   "why": "m4: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m5",
+  "apply": {
+   "tag": "m5",
+   "y_top": 0,
+   "y_chin": 89,
+   "shoulder": 147,
+   "weak": false,
+   "h": 89,
+   "w": 43,
+   "cx": 156.0,
+   "face_max": 43
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m5",
+   "y_top": 0,
+   "y_chin": 89,
+   "shoulder": 147,
+   "h": 89,
+   "w": 43,
+   "x0": 135,
+   "x1": 177,
+   "cx": 156.0,
+   "face_max": 43
+  }
+ },
+ {
+  "tag": "m6",
+  "apply": {
+   "tag": "m6",
+   "y_top": 0,
+   "y_chin": 90,
+   "shoulder": 141,
+   "weak": false,
+   "h": 90,
+   "w": 109,
+   "cx": 137.0,
+   "face_max": 109
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m6",
+   "y_top": 0,
+   "y_chin": 90,
+   "shoulder": 141,
+   "h": 90,
+   "w": 109,
+   "x0": 83,
+   "x1": 191,
+   "cx": 137.0,
+   "face_max": 109
+  }
+ },
+ {
+  "tag": "m7",
+  "apply": {
+   "tag": "m7",
+   "y_top": 0,
+   "y_chin": 51,
+   "shoulder": 88,
+   "weak": false,
+   "h": 51,
+   "w": 51,
+   "cx": 83.0,
+   "face_max": 51
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m7",
+   "y_top": 0,
+   "y_chin": 51,
+   "shoulder": 88,
+   "h": 51,
+   "w": 51,
+   "x0": 58,
+   "x1": 108,
+   "cx": 83.0,
+   "face_max": 51
+  }
+ },
+ {
+  "tag": "m8",
+  "apply": {
+   "tag": "m8",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 137,
+   "weak": false,
+   "h": 86,
+   "w": 103,
+   "cx": 158.0,
+   "face_max": 103
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m8",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 137,
+   "h": 86,
+   "w": 103,
+   "x0": 107,
+   "x1": 209,
+   "cx": 158.0,
+   "face_max": 103
+  }
+ },
+ {
+  "tag": "m9",
+  "apply": {
+   "tag": "m9",
+   "y_top": 0,
+   "y_chin": 108,
+   "shoulder": 176,
+   "weak": false,
+   "h": 108,
+   "w": 103,
+   "cx": 116.0,
+   "face_max": 103
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m9",
+   "y_top": 0,
+   "y_chin": 108,
+   "shoulder": 176,
+   "h": 108,
+   "w": 103,
+   "x0": 65,
+   "x1": 167,
+   "cx": 116.0,
+   "face_max": 103
+  }
+ },
+ {
+  "tag": "m10",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m10",
+   "error": "P3_EMPTY",
+   "why": "m10: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m11",
+  "apply": {
+   "tag": "m11",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 154,
+   "weak": false,
+   "h": 93,
+   "w": 43,
+   "cx": 47.0,
+   "face_max": 43
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m11",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 154,
+   "h": 93,
+   "w": 43,
+   "x0": 26,
+   "x1": 68,
+   "cx": 47.0,
+   "face_max": 43
+  }
+ },
+ {
+  "tag": "m12",
+  "apply": {
+   "tag": "m12",
+   "y_top": 0,
+   "y_chin": 72,
+   "shoulder": 125,
+   "weak": false,
+   "h": 72,
+   "w": 71,
+   "cx": 59.0,
+   "face_max": 69
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m12",
+   "y_top": 0,
+   "y_chin": 72,
+   "shoulder": 125,
+   "h": 72,
+   "w": 71,
+   "x0": 24,
+   "x1": 94,
+   "cx": 59.0,
+   "face_max": 69
+  }
+ },
+ {
+  "tag": "m13",
+  "apply": {
+   "tag": "m13",
+   "y_top": 0,
+   "y_chin": 58,
+   "shoulder": 100,
+   "weak": false,
+   "h": 58,
+   "w": 83,
+   "cx": 158.0,
+   "face_max": 81
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m13",
+   "y_top": 0,
+   "y_chin": 58,
+   "shoulder": 100,
+   "h": 58,
+   "w": 83,
+   "x0": 117,
+   "x1": 199,
+   "cx": 158.0,
+   "face_max": 81
+  }
+ },
+ {
+  "tag": "m14",
+  "apply": {
+   "tag": "m14",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 135,
+   "weak": false,
+   "h": 86,
+   "w": 71,
+   "cx": 169.0,
+   "face_max": 71
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m14",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 135,
+   "h": 86,
+   "w": 71,
+   "x0": 134,
+   "x1": 204,
+   "cx": 169.0,
+   "face_max": 71
+  }
+ },
+ {
+  "tag": "m15",
+  "apply": {
+   "tag": "m15",
+   "y_top": 9,
+   "y_chin": 69,
+   "shoulder": 98,
+   "weak": false,
+   "h": 60,
+   "w": 81,
+   "cx": 51.0,
+   "face_max": 81
+  },
+  "apply_fail": [],
+  "viz": {
+   "tag": "m15",
+   "y_top": 9,
+   "y_chin": 69,
+   "shoulder": 98,
+   "h": 60,
+   "w": 81,
+   "x0": 11,
+   "x1": 91,
+   "cx": 51.0,
+   "face_max": 81
+  }
+ },
+ {
+  "tag": "m16",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m16",
+   "error": "P1_SKIN",
+   "why": "m16: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m17",
+  "apply": {
+   "tag": "m17",
+   "y_top": 0,
+   "y_chin": 59,
+   "shoulder": 104,
+   "weak": false,
+   "h": 59,
+   "w": 51,
+   "cx": 205.0,
+   "face_max": 51
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m17",
+   "y_top": 0,
+   "y_chin": 59,
+   "shoulder": 104,
+   "h": 59,
+   "w": 51,
+   "x0": 180,
+   "x1": 230,
+   "cx": 205.0,
+   "face_max": 51
+  }
+ },
+ {
+  "tag": "m18",
+  "apply": {
+   "tag": "m18",
+   "y_top": 0,
+   "y_chin": 105,
+   "shoulder": 173,
+   "weak": false,
+   "h": 105,
+   "w": 67,
+   "cx": 191.0,
+   "face_max": 67
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m18",
+   "y_top": 0,
+   "y_chin": 105,
+   "shoulder": 173,
+   "h": 105,
+   "w": 67,
+   "x0": 158,
+   "x1": 224,
+   "cx": 191.0,
+   "face_max": 67
+  }
+ },
+ {
+  "tag": "m19",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m19",
+   "error": "P3_EMPTY",
+   "why": "m19: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m20",
+  "apply": {
+   "tag": "m20",
+   "y_top": 0,
+   "y_chin": 61,
+   "shoulder": 115,
+   "weak": false,
+   "h": 61,
+   "w": 45,
+   "cx": 47.0,
+   "face_max": 43
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m20",
+   "y_top": 0,
+   "y_chin": 61,
+   "shoulder": 115,
+   "h": 61,
+   "w": 45,
+   "x0": 25,
+   "x1": 69,
+   "cx": 47.0,
+   "face_max": 43
+  }
+ },
+ {
+  "tag": "m21",
+  "apply": {
+   "tag": "m21",
+   "y_top": 0,
+   "y_chin": 64,
+   "shoulder": 107,
+   "weak": false,
+   "h": 64,
+   "w": 49,
+   "cx": 31.0,
+   "face_max": 49
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m21",
+   "y_top": 0,
+   "y_chin": 64,
+   "shoulder": 107,
+   "h": 64,
+   "w": 49,
+   "x0": 7,
+   "x1": 55,
+   "cx": 31.0,
+   "face_max": 49
+  }
+ },
+ {
+  "tag": "m22",
+  "apply": {
+   "tag": "m22",
+   "y_top": 0,
+   "y_chin": 96,
+   "shoulder": 160,
+   "weak": false,
+   "h": 96,
+   "w": 51,
+   "cx": 144.0,
+   "face_max": 49
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m22",
+   "y_top": 0,
+   "y_chin": 96,
+   "shoulder": 160,
+   "h": 96,
+   "w": 51,
+   "x0": 119,
+   "x1": 169,
+   "cx": 144.0,
+   "face_max": 49
+  }
+ },
+ {
+  "tag": "m23",
+  "apply": {
+   "tag": "m23",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 146,
+   "weak": false,
+   "h": 93,
+   "w": 85,
+   "cx": 81.0,
+   "face_max": 83
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m23",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 146,
+   "h": 93,
+   "w": 85,
+   "x0": 39,
+   "x1": 123,
+   "cx": 81.0,
+   "face_max": 83
+  }
+ },
+ {
+  "tag": "m24",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m24",
+   "error": "P3_EMPTY",
+   "why": "m24: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m25",
+  "apply": {
+   "tag": "m25",
+   "y_top": 0,
+   "y_chin": 62,
+   "shoulder": 190,
+   "weak": false,
+   "h": 62,
+   "w": 99,
+   "cx": 196.0,
+   "face_max": 97
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m25",
+   "y_top": 0,
+   "y_chin": 62,
+   "shoulder": 190,
+   "h": 62,
+   "w": 99,
+   "x0": 147,
+   "x1": 245,
+   "cx": 196.0,
+   "face_max": 97
+  }
+ },
+ {
+  "tag": "m26",
+  "apply": {
+   "tag": "m26",
+   "y_top": 0,
+   "y_chin": 52,
+   "shoulder": 89,
+   "weak": false,
+   "h": 52,
+   "w": 87,
+   "cx": 72.0,
+   "face_max": 87
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m26",
+   "y_top": 0,
+   "y_chin": 52,
+   "shoulder": 89,
+   "h": 52,
+   "w": 87,
+   "x0": 29,
+   "x1": 115,
+   "cx": 72.0,
+   "face_max": 87
+  }
+ },
+ {
+  "tag": "m27",
+  "apply": {
+   "tag": "m27",
+   "y_top": 0,
+   "y_chin": 54,
+   "shoulder": 91,
+   "weak": false,
+   "h": 54,
+   "w": 103,
+   "cx": 129.0,
+   "face_max": 103
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m27",
+   "y_top": 0,
+   "y_chin": 54,
+   "shoulder": 91,
+   "h": 54,
+   "w": 103,
+   "x0": 78,
+   "x1": 180,
+   "cx": 129.0,
+   "face_max": 103
+  }
+ },
+ {
+  "tag": "m28",
+  "apply": {
+   "tag": "m28",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 100,
+   "weak": false,
+   "h": 57,
+   "w": 101,
+   "cx": 147.0,
+   "face_max": 101
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m28",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 100,
+   "h": 57,
+   "w": 101,
+   "x0": 97,
+   "x1": 197,
+   "cx": 147.0,
+   "face_max": 101
+  }
+ },
+ {
+  "tag": "m29",
+  "apply": {
+   "tag": "m29",
+   "y_top": 0,
+   "y_chin": 70,
+   "shoulder": 134,
+   "weak": false,
+   "h": 70,
+   "w": 85,
+   "cx": 123.0,
+   "face_max": 85
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m29",
+   "y_top": 0,
+   "y_chin": 70,
+   "shoulder": 134,
+   "h": 70,
+   "w": 85,
+   "x0": 81,
+   "x1": 165,
+   "cx": 123.0,
+   "face_max": 85
+  }
+ },
+ {
+  "tag": "m30",
+  "apply": {
+   "tag": "m30",
+   "y_top": 0,
+   "y_chin": 102,
+   "shoulder": 166,
+   "weak": false,
+   "h": 102,
+   "w": 59,
+   "cx": 73.0,
+   "face_max": 59
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m30",
+   "y_top": 0,
+   "y_chin": 102,
+   "shoulder": 166,
+   "h": 102,
+   "w": 59,
+   "x0": 44,
+   "x1": 102,
+   "cx": 73.0,
+   "face_max": 59
+  }
+ },
+ {
+  "tag": "m31",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m31",
+   "error": "P3_EMPTY",
+   "why": "m31: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m32",
+  "apply": {
+   "tag": "m32",
+   "y_top": 0,
+   "y_chin": 60,
+   "shoulder": 100,
+   "weak": false,
+   "h": 60,
+   "w": 59,
+   "cx": 105.0,
+   "face_max": 59
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m32",
+   "y_top": 0,
+   "y_chin": 60,
+   "shoulder": 100,
+   "h": 60,
+   "w": 59,
+   "x0": 76,
+   "x1": 134,
+   "cx": 105.0,
+   "face_max": 59
+  }
+ },
+ {
+  "tag": "m33",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m33",
+   "error": "P1_CHIN",
+   "why": "m33: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m34",
+  "apply": {
+   "tag": "m34",
+   "y_top": 0,
+   "y_chin": 82,
+   "shoulder": 142,
+   "weak": false,
+   "h": 82,
+   "w": 85,
+   "cx": 61.0,
+   "face_max": 85
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m34",
+   "y_top": 0,
+   "y_chin": 82,
+   "shoulder": 142,
+   "h": 82,
+   "w": 85,
+   "x0": 19,
+   "x1": 103,
+   "cx": 61.0,
+   "face_max": 85
+  }
+ },
+ {
+  "tag": "m35",
+  "apply": {
+   "tag": "m35",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 99,
+   "weak": false,
+   "h": 57,
+   "w": 89,
+   "cx": 150.0,
+   "face_max": 89
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m35",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 99,
+   "h": 57,
+   "w": 89,
+   "x0": 106,
+   "x1": 194,
+   "cx": 150.0,
+   "face_max": 89
+  }
+ },
+ {
+  "tag": "m36",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m36",
+   "error": "P1_SKIN",
+   "why": "m36: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m37",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m37",
+   "error": "P3_EMPTY",
+   "why": "m37: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m38",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m38",
+   "error": "P3_EMPTY",
+   "why": "m38: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m39",
+  "apply": {
+   "tag": "m39",
+   "y_top": 0,
+   "y_chin": 89,
+   "shoulder": 149,
+   "weak": false,
+   "h": 89,
+   "w": 87,
+   "cx": 108.0,
+   "face_max": 87
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m39",
+   "y_top": 0,
+   "y_chin": 89,
+   "shoulder": 149,
+   "h": 89,
+   "w": 87,
+   "x0": 65,
+   "x1": 151,
+   "cx": 108.0,
+   "face_max": 87
+  }
+ },
+ {
+  "tag": "m40",
+  "apply": {
+   "tag": "m40",
+   "y_top": 0,
+   "y_chin": 97,
+   "shoulder": 159,
+   "weak": false,
+   "h": 97,
+   "w": 73,
+   "cx": 113.0,
+   "face_max": 73
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m40",
+   "y_top": 0,
+   "y_chin": 97,
+   "shoulder": 159,
+   "h": 97,
+   "w": 73,
+   "x0": 77,
+   "x1": 149,
+   "cx": 113.0,
+   "face_max": 73
+  }
+ },
+ {
+  "tag": "m41",
+  "apply": {
+   "tag": "m41",
+   "y_top": 0,
+   "y_chin": 91,
+   "shoulder": 150,
+   "weak": false,
+   "h": 91,
+   "w": 83,
+   "cx": 199.0,
+   "face_max": 83
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m41",
+   "y_top": 0,
+   "y_chin": 91,
+   "shoulder": 150,
+   "h": 91,
+   "w": 83,
+   "x0": 158,
+   "x1": 240,
+   "cx": 199.0,
+   "face_max": 83
+  }
+ },
+ {
+  "tag": "m42",
+  "apply": {
+   "tag": "m42",
+   "y_top": 0,
+   "y_chin": 62,
+   "shoulder": 106,
+   "weak": false,
+   "h": 62,
+   "w": 81,
+   "cx": 141.0,
+   "face_max": 81
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m42",
+   "y_top": 0,
+   "y_chin": 62,
+   "shoulder": 106,
+   "h": 62,
+   "w": 81,
+   "x0": 101,
+   "x1": 181,
+   "cx": 141.0,
+   "face_max": 81
+  }
+ },
+ {
+  "tag": "m43",
+  "apply": {
+   "tag": "m43",
+   "y_top": 0,
+   "y_chin": 107,
+   "shoulder": 176,
+   "weak": false,
+   "h": 107,
+   "w": 67,
+   "cx": 135.0,
+   "face_max": 67
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m43",
+   "y_top": 0,
+   "y_chin": 107,
+   "shoulder": 176,
+   "h": 107,
+   "w": 67,
+   "x0": 102,
+   "x1": 168,
+   "cx": 135.0,
+   "face_max": 67
+  }
+ },
+ {
+  "tag": "m44",
+  "apply": {
+   "tag": "m44",
+   "y_top": 0,
+   "y_chin": 69,
+   "shoulder": 120,
+   "weak": false,
+   "h": 69,
+   "w": 85,
+   "cx": 104.0,
+   "face_max": 85
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m44",
+   "y_top": 0,
+   "y_chin": 69,
+   "shoulder": 120,
+   "h": 69,
+   "w": 85,
+   "x0": 62,
+   "x1": 146,
+   "cx": 104.0,
+   "face_max": 85
+  }
+ },
+ {
+  "tag": "m45",
+  "apply": {
+   "tag": "m45",
+   "y_top": 0,
+   "y_chin": 59,
+   "shoulder": 96,
+   "weak": false,
+   "h": 59,
+   "w": 97,
+   "cx": 193.0,
+   "face_max": 97
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m45",
+   "y_top": 0,
+   "y_chin": 59,
+   "shoulder": 96,
+   "h": 59,
+   "w": 97,
+   "x0": 145,
+   "x1": 241,
+   "cx": 193.0,
+   "face_max": 97
+  }
+ },
+ {
+  "tag": "m46",
+  "apply": {
+   "tag": "m46",
+   "y_top": 0,
+   "y_chin": 56,
+   "shoulder": 97,
+   "weak": false,
+   "h": 56,
+   "w": 63,
+   "cx": 137.0,
+   "face_max": 61
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m46",
+   "y_top": 0,
+   "y_chin": 56,
+   "shoulder": 97,
+   "h": 56,
+   "w": 63,
+   "x0": 106,
+   "x1": 168,
+   "cx": 137.0,
+   "face_max": 61
+  }
+ },
+ {
+  "tag": "m47",
+  "apply": {
+   "tag": "m47",
+   "y_top": 0,
+   "y_chin": 62,
+   "shoulder": 96,
+   "weak": false,
+   "h": 62,
+   "w": 95,
+   "cx": 76.0,
+   "face_max": 95
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m47",
+   "y_top": 0,
+   "y_chin": 62,
+   "shoulder": 96,
+   "h": 62,
+   "w": 95,
+   "x0": 29,
+   "x1": 123,
+   "cx": 76.0,
+   "face_max": 95
+  }
+ },
+ {
+  "tag": "m48",
+  "apply": {
+   "tag": "m48",
+   "y_top": 0,
+   "y_chin": 70,
+   "shoulder": 109,
+   "weak": false,
+   "h": 70,
+   "w": 77,
+   "cx": 209.0,
+   "face_max": 77
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m48",
+   "y_top": 0,
+   "y_chin": 70,
+   "shoulder": 109,
+   "h": 70,
+   "w": 77,
+   "x0": 171,
+   "x1": 247,
+   "cx": 209.0,
+   "face_max": 77
+  }
+ },
+ {
+  "tag": "m49",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m49",
+   "error": "P1_CHIN",
+   "why": "m49: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m50",
+  "apply": {
+   "tag": "m50",
+   "y_top": 0,
+   "y_chin": 49,
+   "shoulder": 87,
+   "weak": false,
+   "h": 49,
+   "w": 61,
+   "cx": 195.0,
+   "face_max": 61
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m50",
+   "y_top": 0,
+   "y_chin": 49,
+   "shoulder": 87,
+   "h": 49,
+   "w": 61,
+   "x0": 165,
+   "x1": 225,
+   "cx": 195.0,
+   "face_max": 61
+  }
+ },
+ {
+  "tag": "m51",
+  "apply": {
+   "tag": "m51",
+   "y_top": 0,
+   "y_chin": 72,
+   "shoulder": 123,
+   "weak": false,
+   "h": 72,
+   "w": 47,
+   "cx": 141.0,
+   "face_max": 47
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m51",
+   "y_top": 0,
+   "y_chin": 72,
+   "shoulder": 123,
+   "h": 72,
+   "w": 47,
+   "x0": 118,
+   "x1": 164,
+   "cx": 141.0,
+   "face_max": 47
+  }
+ },
+ {
+  "tag": "m52",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m52",
+   "error": "P1_CHIN",
+   "why": "m52: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m53",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m53",
+   "error": "P1_SKIN",
+   "why": "m53: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m54",
+  "apply": {
+   "tag": "m54",
+   "y_top": 0,
+   "y_chin": 83,
+   "shoulder": 133,
+   "weak": false,
+   "h": 83,
+   "w": 81,
+   "cx": 110.0,
+   "face_max": 81
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m54",
+   "y_top": 0,
+   "y_chin": 83,
+   "shoulder": 133,
+   "h": 83,
+   "w": 81,
+   "x0": 70,
+   "x1": 150,
+   "cx": 110.0,
+   "face_max": 81
+  }
+ },
+ {
+  "tag": "m55",
+  "apply": {
+   "tag": "m55",
+   "y_top": 0,
+   "y_chin": 66,
+   "shoulder": 101,
+   "weak": false,
+   "h": 66,
+   "w": 79,
+   "cx": 127.0,
+   "face_max": 79
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m55",
+   "y_top": 0,
+   "y_chin": 66,
+   "shoulder": 101,
+   "h": 66,
+   "w": 79,
+   "x0": 88,
+   "x1": 166,
+   "cx": 127.0,
+   "face_max": 79
+  }
+ },
+ {
+  "tag": "m56",
+  "apply": {
+   "tag": "m56",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 103,
+   "weak": false,
+   "h": 55,
+   "w": 59,
+   "cx": 121.0,
+   "face_max": 59
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m56",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 103,
+   "h": 55,
+   "w": 59,
+   "x0": 92,
+   "x1": 150,
+   "cx": 121.0,
+   "face_max": 59
+  }
+ },
+ {
+  "tag": "m57",
+  "apply": {
+   "tag": "m57",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 135,
+   "weak": false,
+   "h": 81,
+   "w": 71,
+   "cx": 121.0,
+   "face_max": 71
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m57",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 135,
+   "h": 81,
+   "w": 71,
+   "x0": 86,
+   "x1": 156,
+   "cx": 121.0,
+   "face_max": 71
+  }
+ },
+ {
+  "tag": "m58",
+  "apply": {
+   "tag": "m58",
+   "y_top": 0,
+   "y_chin": 80,
+   "shoulder": 133,
+   "weak": false,
+   "h": 80,
+   "w": 63,
+   "cx": 63.0,
+   "face_max": 63
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m58",
+   "y_top": 0,
+   "y_chin": 80,
+   "shoulder": 133,
+   "h": 80,
+   "w": 63,
+   "x0": 32,
+   "x1": 94,
+   "cx": 63.0,
+   "face_max": 63
+  }
+ },
+ {
+  "tag": "m59",
+  "apply": {
+   "tag": "m59",
+   "y_top": 0,
+   "y_chin": 76,
+   "shoulder": 135,
+   "weak": false,
+   "h": 76,
+   "w": 53,
+   "cx": 87.0,
+   "face_max": 53
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m59",
+   "y_top": 0,
+   "y_chin": 76,
+   "shoulder": 135,
+   "h": 76,
+   "w": 53,
+   "x0": 61,
+   "x1": 113,
+   "cx": 87.0,
+   "face_max": 53
+  }
+ },
+ {
+  "tag": "m60",
+  "apply": {
+   "tag": "m60",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 140,
+   "weak": false,
+   "h": 55,
+   "w": 81,
+   "cx": 213.0,
+   "face_max": 81
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m60",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 140,
+   "h": 55,
+   "w": 81,
+   "x0": 173,
+   "x1": 253,
+   "cx": 213.0,
+   "face_max": 81
+  }
+ },
+ {
+  "tag": "m61",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m61",
+   "error": "P1_CHIN",
+   "why": "m61: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m62",
+  "apply": {
+   "tag": "m62",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 95,
+   "weak": false,
+   "h": 55,
+   "w": 79,
+   "cx": 127.0,
+   "face_max": 79
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m62",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 95,
+   "h": 55,
+   "w": 79,
+   "x0": 88,
+   "x1": 166,
+   "cx": 127.0,
+   "face_max": 79
+  }
+ },
+ {
+  "tag": "m63",
+  "apply": {
+   "tag": "m63",
+   "y_top": 0,
+   "y_chin": 42,
+   "shoulder": 74,
+   "weak": false,
+   "h": 42,
+   "w": 73,
+   "cx": 99.0,
+   "face_max": 73
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m63",
+   "y_top": 0,
+   "y_chin": 42,
+   "shoulder": 74,
+   "h": 42,
+   "w": 73,
+   "x0": 63,
+   "x1": 135,
+   "cx": 99.0,
+   "face_max": 73
+  }
+ },
+ {
+  "tag": "m64",
+  "apply": {
+   "tag": "m64",
+   "y_top": 0,
+   "y_chin": 96,
+   "shoulder": 154,
+   "weak": false,
+   "h": 96,
+   "w": 91,
+   "cx": 55.0,
+   "face_max": 91
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m64",
+   "y_top": 0,
+   "y_chin": 96,
+   "shoulder": 154,
+   "h": 96,
+   "w": 91,
+   "x0": 10,
+   "x1": 100,
+   "cx": 55.0,
+   "face_max": 91
+  }
+ },
+ {
+  "tag": "m65",
+  "apply": {
+   "tag": "m65",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 148,
+   "weak": false,
+   "h": 81,
+   "w": 77,
+   "cx": 126.0,
+   "face_max": 77
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m65",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 148,
+   "h": 81,
+   "w": 77,
+   "x0": 88,
+   "x1": 164,
+   "cx": 126.0,
+   "face_max": 77
+  }
+ },
+ {
+  "tag": "m66",
+  "apply": {
+   "tag": "m66",
+   "y_top": 0,
+   "y_chin": 77,
+   "shoulder": 116,
+   "weak": false,
+   "h": 77,
+   "w": 89,
+   "cx": 157.0,
+   "face_max": 89
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m66",
+   "y_top": 0,
+   "y_chin": 77,
+   "shoulder": 116,
+   "h": 77,
+   "w": 89,
+   "x0": 113,
+   "x1": 201,
+   "cx": 157.0,
+   "face_max": 89
+  }
+ },
+ {
+  "tag": "m67",
+  "apply": {
+   "tag": "m67",
+   "y_top": 0,
+   "y_chin": 103,
+   "shoulder": 170,
+   "weak": false,
+   "h": 103,
+   "w": 109,
+   "cx": 183.0,
+   "face_max": 109
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m67",
+   "y_top": 0,
+   "y_chin": 103,
+   "shoulder": 170,
+   "h": 103,
+   "w": 109,
+   "x0": 129,
+   "x1": 237,
+   "cx": 183.0,
+   "face_max": 109
+  }
+ },
+ {
+  "tag": "m68",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m68",
+   "error": "P3_EMPTY",
+   "why": "m68: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m69",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m69",
+   "error": "P1_SKIN",
+   "why": "m69: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m70",
+  "apply": {
+   "tag": "m70",
+   "y_top": 0,
+   "y_chin": 84,
+   "shoulder": 135,
+   "weak": false,
+   "h": 84,
+   "w": 71,
+   "cx": 175.0,
+   "face_max": 71
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m70",
+   "y_top": 0,
+   "y_chin": 84,
+   "shoulder": 135,
+   "h": 84,
+   "w": 71,
+   "x0": 140,
+   "x1": 210,
+   "cx": 175.0,
+   "face_max": 71
+  }
+ },
+ {
+  "tag": "m71",
+  "apply": {
+   "tag": "m71",
+   "y_top": 0,
+   "y_chin": 73,
+   "shoulder": 130,
+   "weak": false,
+   "h": 73,
+   "w": 107,
+   "cx": 144.0,
+   "face_max": 107
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m71",
+   "y_top": 0,
+   "y_chin": 73,
+   "shoulder": 130,
+   "h": 73,
+   "w": 107,
+   "x0": 91,
+   "x1": 197,
+   "cx": 144.0,
+   "face_max": 107
+  }
+ },
+ {
+  "tag": "m72",
+  "apply": {
+   "tag": "m72",
+   "y_top": 0,
+   "y_chin": 98,
+   "shoulder": 166,
+   "weak": false,
+   "h": 98,
+   "w": 109,
+   "cx": 191.0,
+   "face_max": 107
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m72",
+   "y_top": 0,
+   "y_chin": 98,
+   "shoulder": 166,
+   "h": 98,
+   "w": 109,
+   "x0": 137,
+   "x1": 245,
+   "cx": 191.0,
+   "face_max": 107
+  }
+ },
+ {
+  "tag": "m73",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m73",
+   "error": "P1_CHIN",
+   "why": "m73: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m74",
+  "apply": {
+   "tag": "m74",
+   "y_top": 0,
+   "y_chin": 52,
+   "shoulder": 89,
+   "weak": false,
+   "h": 52,
+   "w": 105,
+   "cx": 98.0,
+   "face_max": 103
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m74",
+   "y_top": 0,
+   "y_chin": 52,
+   "shoulder": 89,
+   "h": 52,
+   "w": 105,
+   "x0": 46,
+   "x1": 150,
+   "cx": 98.0,
+   "face_max": 103
+  }
+ },
+ {
+  "tag": "m75",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m75",
+   "error": "P1_SKIN",
+   "why": "m75: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m76",
+  "apply": {
+   "tag": "m76",
+   "y_top": 0,
+   "y_chin": 100,
+   "shoulder": 166,
+   "weak": false,
+   "h": 100,
+   "w": 61,
+   "cx": 126.0,
+   "face_max": 59
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m76",
+   "y_top": 0,
+   "y_chin": 100,
+   "shoulder": 166,
+   "h": 100,
+   "w": 61,
+   "x0": 96,
+   "x1": 156,
+   "cx": 126.0,
+   "face_max": 59
+  }
+ },
+ {
+  "tag": "m77",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m77",
+   "error": "P1_CHIN",
+   "why": "m77: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m78",
+  "apply": {
+   "tag": "m78",
+   "y_top": 0,
+   "y_chin": 83,
+   "shoulder": 136,
+   "weak": false,
+   "h": 83,
+   "w": 75,
+   "cx": 121.0,
+   "face_max": 75
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m78",
+   "y_top": 0,
+   "y_chin": 83,
+   "shoulder": 136,
+   "h": 83,
+   "w": 75,
+   "x0": 84,
+   "x1": 158,
+   "cx": 121.0,
+   "face_max": 75
+  }
+ },
+ {
+  "tag": "m79",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m79",
+   "error": "P1_SKIN",
+   "why": "m79: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m80",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m80",
+   "error": "P3_EMPTY",
+   "why": "m80: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m81",
+  "apply": {
+   "tag": "m81",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 89,
+   "weak": false,
+   "h": 57,
+   "w": 67,
+   "cx": 156.0,
+   "face_max": 67
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m81",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 89,
+   "h": 57,
+   "w": 67,
+   "x0": 123,
+   "x1": 189,
+   "cx": 156.0,
+   "face_max": 67
+  }
+ },
+ {
+  "tag": "m82",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m82",
+   "error": "P1_CHIN",
+   "why": "m82: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m83",
+  "apply": {
+   "tag": "m83",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 107,
+   "weak": false,
+   "h": 57,
+   "w": 61,
+   "cx": 150.0,
+   "face_max": 61
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m83",
+   "y_top": 0,
+   "y_chin": 57,
+   "shoulder": 107,
+   "h": 57,
+   "w": 61,
+   "x0": 120,
+   "x1": 180,
+   "cx": 150.0,
+   "face_max": 61
+  }
+ },
+ {
+  "tag": "m84",
+  "apply": {
+   "tag": "m84",
+   "y_top": 0,
+   "y_chin": 68,
+   "shoulder": 121,
+   "weak": false,
+   "h": 68,
+   "w": 109,
+   "cx": 180.0,
+   "face_max": 109
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m84",
+   "y_top": 0,
+   "y_chin": 68,
+   "shoulder": 121,
+   "h": 68,
+   "w": 109,
+   "x0": 126,
+   "x1": 234,
+   "cx": 180.0,
+   "face_max": 109
+  }
+ },
+ {
+  "tag": "m85",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m85",
+   "error": "P1_SKIN",
+   "why": "m85: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m86",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m86",
+   "error": "P1_SKIN",
+   "why": "m86: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m87",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m87",
+   "error": "P3_EMPTY",
+   "why": "m87: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m88",
+  "apply": {
+   "tag": "m88",
+   "y_top": 0,
+   "y_chin": 63,
+   "shoulder": 99,
+   "weak": false,
+   "h": 63,
+   "w": 41,
+   "cx": 199.0,
+   "face_max": 39
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m88",
+   "y_top": 0,
+   "y_chin": 63,
+   "shoulder": 99,
+   "h": 63,
+   "w": 41,
+   "x0": 179,
+   "x1": 219,
+   "cx": 199.0,
+   "face_max": 39
+  }
+ },
+ {
+  "tag": "m89",
+  "apply": {
+   "tag": "m89",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 140,
+   "weak": false,
+   "h": 86,
+   "w": 75,
+   "cx": 103.0,
+   "face_max": 75
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m89",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 140,
+   "h": 86,
+   "w": 75,
+   "x0": 66,
+   "x1": 140,
+   "cx": 103.0,
+   "face_max": 75
+  }
+ },
+ {
+  "tag": "m90",
+  "apply": {
+   "tag": "m90",
+   "y_top": 0,
+   "y_chin": 90,
+   "shoulder": 139,
+   "weak": false,
+   "h": 90,
+   "w": 77,
+   "cx": 159.0,
+   "face_max": 77
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m90",
+   "y_top": 0,
+   "y_chin": 90,
+   "shoulder": 139,
+   "h": 90,
+   "w": 77,
+   "x0": 121,
+   "x1": 197,
+   "cx": 159.0,
+   "face_max": 77
+  }
+ },
+ {
+  "tag": "m91",
+  "apply": {
+   "tag": "m91",
+   "y_top": 0,
+   "y_chin": 101,
+   "shoulder": 164,
+   "weak": false,
+   "h": 101,
+   "w": 83,
+   "cx": 145.0,
+   "face_max": 83
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m91",
+   "y_top": 0,
+   "y_chin": 101,
+   "shoulder": 164,
+   "h": 101,
+   "w": 83,
+   "x0": 104,
+   "x1": 186,
+   "cx": 145.0,
+   "face_max": 83
+  }
+ },
+ {
+  "tag": "m92",
+  "apply": {
+   "tag": "m92",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 152,
+   "weak": false,
+   "h": 93,
+   "w": 45,
+   "cx": 198.0,
+   "face_max": 45
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m92",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 152,
+   "h": 93,
+   "w": 45,
+   "x0": 176,
+   "x1": 220,
+   "cx": 198.0,
+   "face_max": 45
+  }
+ },
+ {
+  "tag": "m93",
+  "apply": {
+   "tag": "m93",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 87,
+   "weak": false,
+   "h": 55,
+   "w": 63,
+   "cx": 183.0,
+   "face_max": 63
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m93",
+   "y_top": 0,
+   "y_chin": 55,
+   "shoulder": 87,
+   "h": 55,
+   "w": 63,
+   "x0": 152,
+   "x1": 214,
+   "cx": 183.0,
+   "face_max": 63
+  }
+ },
+ {
+  "tag": "m94",
+  "apply": {
+   "tag": "m94",
+   "y_top": 0,
+   "y_chin": 71,
+   "shoulder": 108,
+   "weak": false,
+   "h": 71,
+   "w": 43,
+   "cx": 86.0,
+   "face_max": 43
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m94",
+   "y_top": 0,
+   "y_chin": 71,
+   "shoulder": 108,
+   "h": 71,
+   "w": 43,
+   "x0": 65,
+   "x1": 107,
+   "cx": 86.0,
+   "face_max": 43
+  }
+ },
+ {
+  "tag": "m95",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m95",
+   "error": "P1_CHIN",
+   "why": "m95: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m96",
+  "apply": {
+   "tag": "m96",
+   "y_top": 0,
+   "y_chin": 103,
+   "shoulder": 165,
+   "weak": false,
+   "h": 103,
+   "w": 49,
+   "cx": 161.0,
+   "face_max": 49
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m96",
+   "y_top": 0,
+   "y_chin": 103,
+   "shoulder": 165,
+   "h": 103,
+   "w": 49,
+   "x0": 137,
+   "x1": 185,
+   "cx": 161.0,
+   "face_max": 49
+  }
+ },
+ {
+  "tag": "m97",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m97",
+   "error": "P3_EMPTY",
+   "why": "m97: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m98",
+  "apply": {
+   "tag": "m98",
+   "y_top": 0,
+   "y_chin": 64,
+   "shoulder": 117,
+   "weak": false,
+   "h": 64,
+   "w": 89,
+   "cx": 129.0,
+   "face_max": 89
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m98",
+   "y_top": 0,
+   "y_chin": 64,
+   "shoulder": 117,
+   "h": 64,
+   "w": 89,
+   "x0": 85,
+   "x1": 173,
+   "cx": 129.0,
+   "face_max": 89
+  }
+ },
+ {
+  "tag": "m99",
+  "apply": {
+   "tag": "m99",
+   "y_top": 0,
+   "y_chin": 69,
+   "shoulder": 132,
+   "weak": false,
+   "h": 69,
+   "w": 51,
+   "cx": 72.0,
+   "face_max": 51
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m99",
+   "y_top": 0,
+   "y_chin": 69,
+   "shoulder": 132,
+   "h": 69,
+   "w": 51,
+   "x0": 47,
+   "x1": 97,
+   "cx": 72.0,
+   "face_max": 51
+  }
+ },
+ {
+  "tag": "m100",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_SKIN"
+  ],
+  "viz": {
+   "tag": "m100",
+   "error": "P1_SKIN",
+   "why": "m100: 头区肤色像素 <30（肤色阈值不适用于这张参考）"
+  }
+ },
+ {
+  "tag": "m101",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m101",
+   "error": "P1_CHIN",
+   "why": "m101: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m102",
+  "apply": {
+   "tag": "m102",
+   "y_top": 0,
+   "y_chin": 68,
+   "shoulder": 105,
+   "weak": false,
+   "h": 68,
+   "w": 89,
+   "cx": 84.0,
+   "face_max": 87
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m102",
+   "y_top": 0,
+   "y_chin": 68,
+   "shoulder": 105,
+   "h": 68,
+   "w": 89,
+   "x0": 40,
+   "x1": 128,
+   "cx": 84.0,
+   "face_max": 87
+  }
+ },
+ {
+  "tag": "m103",
+  "apply": null,
+  "apply_fail": [
+   "P1_EDGE",
+   "P1_CHIN"
+  ],
+  "viz": {
+   "tag": "m103",
+   "error": "P1_CHIN",
+   "why": "m103: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+  }
+ },
+ {
+  "tag": "m104",
+  "apply": {
+   "tag": "m104",
+   "y_top": 0,
+   "y_chin": 42,
+   "shoulder": 71,
+   "weak": false,
+   "h": 42,
+   "w": 47,
+   "cx": 204.0,
+   "face_max": 47
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m104",
+   "y_top": 0,
+   "y_chin": 42,
+   "shoulder": 71,
+   "h": 42,
+   "w": 47,
+   "x0": 181,
+   "x1": 227,
+   "cx": 204.0,
+   "face_max": 47
+  }
+ },
+ {
+  "tag": "m105",
+  "apply": {
+   "tag": "m105",
+   "y_top": 0,
+   "y_chin": 49,
+   "shoulder": 86,
+   "weak": false,
+   "h": 49,
+   "w": 87,
+   "cx": 148.0,
+   "face_max": 87
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m105",
+   "y_top": 0,
+   "y_chin": 49,
+   "shoulder": 86,
+   "h": 49,
+   "w": 87,
+   "x0": 105,
+   "x1": 191,
+   "cx": 148.0,
+   "face_max": 87
+  }
+ },
+ {
+  "tag": "m106",
+  "apply": {
+   "tag": "m106",
+   "y_top": 0,
+   "y_chin": 48,
+   "shoulder": 84,
+   "weak": false,
+   "h": 48,
+   "w": 99,
+   "cx": 142.0,
+   "face_max": 97
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m106",
+   "y_top": 0,
+   "y_chin": 48,
+   "shoulder": 84,
+   "h": 48,
+   "w": 99,
+   "x0": 93,
+   "x1": 191,
+   "cx": 142.0,
+   "face_max": 97
+  }
+ },
+ {
+  "tag": "m107",
+  "apply": {
+   "tag": "m107",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 135,
+   "weak": false,
+   "h": 86,
+   "w": 57,
+   "cx": 60.0,
+   "face_max": 57
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m107",
+   "y_top": 0,
+   "y_chin": 86,
+   "shoulder": 135,
+   "h": 86,
+   "w": 57,
+   "x0": 32,
+   "x1": 88,
+   "cx": 60.0,
+   "face_max": 57
+  }
+ },
+ {
+  "tag": "m108",
+  "apply": {
+   "tag": "m108",
+   "y_top": 0,
+   "y_chin": 51,
+   "shoulder": 87,
+   "weak": false,
+   "h": 51,
+   "w": 81,
+   "cx": 152.0,
+   "face_max": 81
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m108",
+   "y_top": 0,
+   "y_chin": 51,
+   "shoulder": 87,
+   "h": 51,
+   "w": 81,
+   "x0": 112,
+   "x1": 192,
+   "cx": 152.0,
+   "face_max": 81
+  }
+ },
+ {
+  "tag": "m109",
+  "apply": {
+   "tag": "m109",
+   "y_top": 0,
+   "y_chin": 74,
+   "shoulder": 124,
+   "weak": false,
+   "h": 74,
+   "w": 55,
+   "cx": 114.0,
+   "face_max": 55
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m109",
+   "y_top": 0,
+   "y_chin": 74,
+   "shoulder": 124,
+   "h": 74,
+   "w": 55,
+   "x0": 87,
+   "x1": 141,
+   "cx": 114.0,
+   "face_max": 55
+  }
+ },
+ {
+  "tag": "m110",
+  "apply": {
+   "tag": "m110",
+   "y_top": 0,
+   "y_chin": 85,
+   "shoulder": 138,
+   "weak": false,
+   "h": 85,
+   "w": 43,
+   "cx": 153.0,
+   "face_max": 43
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m110",
+   "y_top": 0,
+   "y_chin": 85,
+   "shoulder": 138,
+   "h": 85,
+   "w": 43,
+   "x0": 132,
+   "x1": 174,
+   "cx": 153.0,
+   "face_max": 43
+  }
+ },
+ {
+  "tag": "m111",
+  "apply": {
+   "tag": "m111",
+   "y_top": 0,
+   "y_chin": 84,
+   "shoulder": 144,
+   "weak": false,
+   "h": 84,
+   "w": 49,
+   "cx": 143.0,
+   "face_max": 49
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m111",
+   "y_top": 0,
+   "y_chin": 84,
+   "shoulder": 144,
+   "h": 84,
+   "w": 49,
+   "x0": 119,
+   "x1": 167,
+   "cx": 143.0,
+   "face_max": 49
+  }
+ },
+ {
+  "tag": "m112",
+  "apply": {
+   "tag": "m112",
+   "y_top": 0,
+   "y_chin": 75,
+   "shoulder": 119,
+   "weak": false,
+   "h": 75,
+   "w": 101,
+   "cx": 92.0,
+   "face_max": 101
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m112",
+   "y_top": 0,
+   "y_chin": 75,
+   "shoulder": 119,
+   "h": 75,
+   "w": 101,
+   "x0": 42,
+   "x1": 142,
+   "cx": 92.0,
+   "face_max": 101
+  }
+ },
+ {
+  "tag": "m113",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m113",
+   "error": "P3_EMPTY",
+   "why": "m113: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m114",
+  "apply": null,
+  "apply_fail": [
+   "P3_EMPTY"
+  ],
+  "viz": {
+   "tag": "m114",
+   "error": "P3_EMPTY",
+   "why": "m114: 掩膜为空"
+  }
+ },
+ {
+  "tag": "m115",
+  "apply": {
+   "tag": "m115",
+   "y_top": 0,
+   "y_chin": 84,
+   "shoulder": 132,
+   "weak": false,
+   "h": 84,
+   "w": 109,
+   "cx": 186.0,
+   "face_max": 109
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m115",
+   "y_top": 0,
+   "y_chin": 84,
+   "shoulder": 132,
+   "h": 84,
+   "w": 109,
+   "x0": 132,
+   "x1": 240,
+   "cx": 186.0,
+   "face_max": 109
+  }
+ },
+ {
+  "tag": "m116",
+  "apply": {
+   "tag": "m116",
+   "y_top": 0,
+   "y_chin": 49,
+   "shoulder": 81,
+   "weak": false,
+   "h": 49,
+   "w": 89,
+   "cx": 104.0,
+   "face_max": 87
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m116",
+   "y_top": 0,
+   "y_chin": 49,
+   "shoulder": 81,
+   "h": 49,
+   "w": 89,
+   "x0": 60,
+   "x1": 148,
+   "cx": 104.0,
+   "face_max": 87
+  }
+ },
+ {
+  "tag": "m117",
+  "apply": {
+   "tag": "m117",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 147,
+   "weak": false,
+   "h": 93,
+   "w": 93,
+   "cx": 188.0,
+   "face_max": 93
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m117",
+   "y_top": 0,
+   "y_chin": 93,
+   "shoulder": 147,
+   "h": 93,
+   "w": 93,
+   "x0": 142,
+   "x1": 234,
+   "cx": 188.0,
+   "face_max": 93
+  }
+ },
+ {
+  "tag": "m118",
+  "apply": {
+   "tag": "m118",
+   "y_top": 0,
+   "y_chin": 87,
+   "shoulder": 156,
+   "weak": false,
+   "h": 87,
+   "w": 91,
+   "cx": 81.0,
+   "face_max": 91
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m118",
+   "y_top": 0,
+   "y_chin": 87,
+   "shoulder": 156,
+   "h": 87,
+   "w": 91,
+   "x0": 36,
+   "x1": 126,
+   "cx": 81.0,
+   "face_max": 91
+  }
+ },
+ {
+  "tag": "m119",
+  "apply": {
+   "tag": "m119",
+   "y_top": 2,
+   "y_chin": 74,
+   "shoulder": 109,
+   "weak": false,
+   "h": 72,
+   "w": 61,
+   "cx": 142.0,
+   "face_max": 61
+  },
+  "apply_fail": [
+   "P1_EDGE"
+  ],
+  "viz": {
+   "tag": "m119",
+   "y_top": 2,
+   "y_chin": 74,
+   "shoulder": 109,
+   "h": 72,
+   "w": 61,
+   "x0": 112,
+   "x1": 172,
+   "cx": 142.0,
+   "face_max": 61
+  }
+ }
+]
