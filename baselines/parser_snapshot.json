@@ -61,6 +61,7 @@
   "response",
   "retarget",
   "rigfit",
+  "route",
   "s3gate",
   "section",
   "selftest",
@@ -3850,6 +3851,43 @@
    "dest": "tier",
    "flags": [
     "--tier"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "route": [
+  {
+   "action": "_StoreAction",
+   "default": 3,
+   "dest": "leaves",
+   "flags": [
+    "--leaves"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
    ]
   },
   {
