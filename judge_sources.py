@@ -23,6 +23,15 @@ GATE_SIG = {"G6": "bind.STRETCH", "G6T": "bind.STRETCH",
 
 
 def _why(gate, blk) -> str:
+    if gate == "G6R":
+        bits = ["rigid_share=%s%%" % blk.get("rigid_share"),
+                "刚体件=%d" % len(blk.get("parts") or [])]
+        dom = blk.get("dom_parts") or []
+        if dom:
+            bits.append("最大单骨 %s %.0f%%/%dv" % (str(dom[0].get("part"))[-4:],
+                                                100 * float(dom[0].get("share") or 0),
+                                                int(dom[0].get("verts") or 0)))
+        return "，".join(bits)
     worst = blk.get("worst") or {}
     if isinstance(worst, dict) and worst and any(isinstance(v, dict) for v in worst.values()):
         # G6 的 worst 按类分桶：{"cloth": {...}}；取第一个非空的桶

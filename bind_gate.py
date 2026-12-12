@@ -1363,7 +1363,10 @@ def main(argv=None) -> int:
                                 "cells": len(rows6),
                       "parts": _by_part(rows6)},
                "g6r": {"verdict": g6r, "rigid_share": round(100 * rigid_share, 2),
-                       "parts": [{"part": r[0], "verts": r[2]} for r in rigid_rows]},
+                       # 只导「真刚体」件（nb/n≥0.95），不是全部 62 件；dom_bad 单独列
+                       "parts": [{"part": nm, "verts": n} for nm, n in rigid_parts],
+                       "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}
+                                     for nm, sh, n in sorted(dom_bad, key=lambda x: -x[2])[:10]]},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

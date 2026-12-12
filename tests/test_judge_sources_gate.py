@@ -56,9 +56,13 @@ class GateSource(unittest.TestCase):
         self.assertEqual([c["name"] for c in cards if c["state"] == "FAIL"], ["VERDICT"])
 
     def test_g6r_gate_is_mapped_when_exported(self):
-        doc = {"verdict": "FAIL", "g6r": {"verdict": "FAIL", "rigid_share": 12.3}}
+        doc = {"verdict": "FAIL", "g6r": {"verdict": "FAIL", "rigid_share": 12.3,
+               "parts": [{"part": "p1", "verts": 12}],
+               "dom_parts": [{"part": "p048", "share": 0.99, "verts": 1211}]}}
         cards = {c["name"]: c for c in JS.bind_gate_json(self._write(doc))()["cards"]}
         self.assertEqual(cards["G6R"]["state"], "FAIL")
+        self.assertIn("12.3", cards["G6R"]["why"])
+        self.assertIn("p048", cards["G6R"]["why"])
 
     def test_gate_sig_only_maps_actionable(self):
         self.assertEqual(JS.GATE_SIG["G6"], "bind.STRETCH")
