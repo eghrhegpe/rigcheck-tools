@@ -24,14 +24,14 @@ REV 变更史：
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import os as _os, sys as _sys
 
 import riglib
 import sys, os, json, struct
 
 import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5）
 import rigcheck_util  # noqa: E402
-from glb_uv_peek import image_size  # noqa: E402  （贴图字节→尺寸，别重写）
+from glb import glb_uv_peek as _uv  # noqa: E402  （贴图字节→尺寸，别重写；走包路径防根件被删）
+image_size = _uv.image_size
 
 rigcheck_util.ensure_utf8_stdio()
 
