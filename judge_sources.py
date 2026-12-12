@@ -12,13 +12,14 @@ import json
 from pathlib import Path
 
 
-GATES = ("g1", "g2", "g2b", "g3", "g4", "g5", "g6", "g6t", "g7", "g8", "g9", "g10")
+GATES = ("g1", "g2", "g2b", "g3", "g4", "g5", "g6", "g6r", "g6t", "g7", "g8", "g9", "g10")
 _STATE = {"FAIL": "FAIL", "OK": "PASS", "WARN": "UNKNOWN", "SKIP": "UNKNOWN"}
 
 # 重判的闸门 → 路由签名。只映射「有可执行下一步」的闸；其余留空 → 路由器
 # refuse(no_route) 交人，不硬塞一条假动作。
 GATE_SIG = {"G6": "bind.STRETCH", "G6T": "bind.STRETCH",
-            "G2B": "bind.UNWEIGHTED_VERTS"}
+            "G2B": "bind.UNWEIGHTED_VERTS",
+            "G6R": "bind.RIGID"}
 
 
 def _why(gate, blk) -> str:
@@ -56,6 +57,12 @@ def bind_gate_json(path):
             # G6t 写的是 "FAIL CLOTH"：取首词，别把修饰词当状态
             cards.append({"name": g.upper(), "state": _STATE.get(v, "UNKNOWN"),
                           "why": _why(g.upper(), blk)})
+        top = str(d.get("verdict") or "").upper().split()[0] if d.get("verdict") else ""
+        if top == "FAIL" and not any(c["state"] == "FAIL" for c in cards):
+            # 总判 FAIL 但门级没证据：多半是 json 少导出了一道门（实见：G6r 未导出）。
+            # 绝不能让"没有 FAIL 卡"被当成绿。
+            cards.append({"name": "VERDICT", "state": "FAIL",
+                          "why": "总判 FAIL 但无门级 FAIL 证据（json 缺门？）"})
         return {"cards": cards, "verdict": d.get("verdict"), "source": str(path)}
     return judge
 

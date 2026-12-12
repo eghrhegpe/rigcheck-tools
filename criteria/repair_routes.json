@@ -183,6 +183,15 @@
     "action": null,
     "why": "布料拉伸没有现成确定性修复器（无自动 solver）：交人决定改权重还是改分件"
    }
+  ],
+  "bind.RIGID": [
+   {
+    "id": "bind.RIGID.human",
+    "family": "manual",
+    "needs_human": true,
+    "action": null,
+    "why": "整件绑单骨可能是对的（挂件/发片/道具），只有人知道这件该不该软；不自动改"
+   }
   ]
  }
 }

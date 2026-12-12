@@ -1362,6 +1362,8 @@ def main(argv=None) -> int:
                                 "clip": len(clip_info.get("clips", [])),
                                 "cells": len(rows6),
                       "parts": _by_part(rows6)},
+               "g6r": {"verdict": g6r, "rigid_share": round(100 * rigid_share, 2),
+                       "parts": [{"part": r[0], "verts": r[2]} for r in rigid_rows]},
                "verdict": "FAIL" if fail else "OK"}
         with open(o["json"], "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)

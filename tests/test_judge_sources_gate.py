@@ -49,6 +49,17 @@ class GateSource(unittest.TestCase):
         cards = {c["name"]: c for c in JS.bind_gate_json(self._write(doc))()["cards"]}
         self.assertEqual(cards["G6T"]["state"], "FAIL")
 
+    def test_top_fail_without_gate_evidence_is_not_green(self):
+        doc = {"verdict": "FAIL", "g1": {"verdict": "OK"}, "g6": {"verdict": "OK"}}
+        cards = JS.bind_gate_json(self._write(doc))()["cards"]
+        self.assertTrue(any(c["state"] == "FAIL" for c in cards))
+        self.assertEqual([c["name"] for c in cards if c["state"] == "FAIL"], ["VERDICT"])
+
+    def test_g6r_gate_is_mapped_when_exported(self):
+        doc = {"verdict": "FAIL", "g6r": {"verdict": "FAIL", "rigid_share": 12.3}}
+        cards = {c["name"]: c for c in JS.bind_gate_json(self._write(doc))()["cards"]}
+        self.assertEqual(cards["G6R"]["state"], "FAIL")
+
     def test_gate_sig_only_maps_actionable(self):
         self.assertEqual(JS.GATE_SIG["G6"], "bind.STRETCH")
         self.assertNotIn("G1", JS.GATE_SIG)     # 分件不均没有现成动作，不许硬塞
