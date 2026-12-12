@@ -43,3 +43,16 @@ class TestHeightGuard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class WaistConstant(unittest.TestCase):
+    """腰口常量不许和字面量分叉：0.545m @ 0.8177m 身高 = 0.6665。"""
+
+    def test_frac_matches_literal(self):
+        # 必须以 sole 为原点换算，漏掉 -1.0mm 脚底偏移会差出 1mm 切面
+        import units_contract as U
+        self.assertLess(abs(U.SOLE_REF + U.WAIST_FRAC * U.HEIGHT_REF - 0.545), 5e-4)
+
+    def test_naive_frac_is_wrong(self):
+        import units_contract as U
+        self.assertGreater(abs(0.8177 * (0.545 / 0.8177) + U.SOLE_REF - 0.545), 5e-4)

@@ -23,7 +23,10 @@ VER = 1
 # 这个 0.545 在 6 个文件里各写了一遍（cloth_sim / poke_split / render_poke /
 # skirt_clearance_probe / skirt_follow_measure / skirt_ray_pen），改一处漏五处。
 # 实测最近顶点距该切面 7.7mm，折算误差 0.02mm 改不动任何归属。
-WAIST_FRAC = 0.6677
+# frac 的原点在脚底 sole（-0.0010），不是在 0：0.545 = -0.0010 + frac*0.8177 → 0.66772。
+# 若按 0.545/0.8177 算成 0.6665，切面掉到 0.54396（差 1.0mm）——实测才暴露。
+SOLE_REF, HEIGHT_REF = -0.0010, 0.8177
+WAIST_FRAC = 0.66772
 
 
 def waist_z():
@@ -131,7 +134,7 @@ def audit(blend, expect=None):
     return 0 if ok else 2
 
 
-def sweep(paths, height, top=25):
+def sweep(paths, height, top=25, sole=None):
     """扫源码里 `z </> 0.xxx` 这类绝对高度比较，按文件给出现状与折算比例，只报不改。"""
     import re
     from pathlib import Path
@@ -151,7 +154,7 @@ def sweep(paths, height, top=25):
     print("绝对高度比较 %d 处 / %d 个文件（身高基准 %.4f）" % (
         sum(r[1] for r in rows), len(rows), height))
     for name, n, hits in rows[:top]:
-        fr = sorted({round(h[2] / height, 4) for h in hits})
+        fr = sorted({round((h[2] - (SOLE_REF if sole is None and abs(height - HEIGHT_REF) < 5e-3 else (sole or 0.0))) / height, 4) for h in hits})
         print("  %-28s %2d 处  frac≈%s" % (name, n, fr[:6]))
     return rows
 

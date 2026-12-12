@@ -28,6 +28,7 @@ import sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from units_contract import waist_z  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +72,7 @@ SKIRTS = [n for n in ("tripo_part_7", "tripo_part_4") if n in bpy.data.objects]
 LEGS = [n for n in ("tripo_part_1", "tripo_part_2") if n in bpy.data.objects]
 SIDES = ("L_Thigh", "R_Thigh")
 ob4 = bpy.data.objects.get("tripo_part_4")
-BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices]) if ob4 else None
+BAND = np.array([(ob4.matrix_world @ v.co).z <= waist_z() for v in ob4.data.vertices]) if ob4 else None
 
 
 def wverts(name, dg=None):

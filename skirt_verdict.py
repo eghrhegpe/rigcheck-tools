@@ -26,6 +26,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from units_contract import waist_z  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import skirt_eval as SE  # noqa: E402
 
@@ -274,7 +275,7 @@ def pen_bvh_mm():
 
 
 ob4 = bpy.data.objects.get("tripo_part_4")
-BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices]) if ob4 else None
+BAND = np.array([(ob4.matrix_world @ v.co).z <= waist_z() for v in ob4.data.vertices]) if ob4 else None
 
 
 def wverts(name, dg):
@@ -413,6 +414,7 @@ for deg in ANGLES:
 
 # ── 裙骨版：抬腿只量穿（裙随 hips，不随腿，形变签名已在上面按裙骨量过）──
 LEG_PEN = {"deg": None, "n": 0, "pen_max": 0.0, "pen_area": 0.0}
+LEGPEN_OK = True
 if HAS_SKIRT_BONES:
     for deg in ANGLES:
         th.rotation_euler[0] = math.radians(deg)
@@ -421,6 +423,10 @@ if HAS_SKIRT_BONES:
         dg.update()
         V = skirt_world(dg)
         P = pen_bvh_mm()
+        if P is None:                      # 没有 BVH 穿透通道时不许炸，判词降级为"未测"
+            print("VERDICT_LEGPEN n/a：该 blend 取不到 BVH 穿透通道（缺碰撞体/身体件）")
+            LEGPEN_OK = False
+            break
         P = P[P > 2.0]   # pen_bvh_mm 已是 mm；2mm 起算穿透（与校准台口径一致）
         if len(P) > LEG_PEN["n"]:
             LEG_PEN = {"deg": deg, "n": int(len(P)), "pen_max": float(P.max()),
@@ -428,7 +434,10 @@ if HAS_SKIRT_BONES:
         th.rotation_euler[0] = 0.0
         for f in range(1, 2 + SETTLE):
             sc.frame_set(f)
-    print("VERDICT_LEGPEN deg=%s n=%d max=%.1fmm" % (LEG_PEN["deg"], LEG_PEN["n"], LEG_PEN["pen_max"]))
+    if LEGPEN_OK:
+        print("VERDICT_LEGPEN deg=%s n=%d max=%.1fmm" % (LEG_PEN["deg"], LEG_PEN["n"], LEG_PEN["pen_max"]))
+    else:
+        print("VERDICT_LEGPEN n/a（未测，不是 0）")
 
 # ── 四帧重影（正面，透明底）──
 sc.render.engine = "BLENDER_WORKBENCH"

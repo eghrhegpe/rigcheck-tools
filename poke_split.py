@@ -13,6 +13,7 @@ import sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from units_contract import waist_z  # noqa: E402
 import addon_utils
 import skirt_vis_core as VC
 from rigcheck_util import write_json, read_json  # noqa: E402
@@ -31,7 +32,7 @@ sc = bpy.context.scene
 arm = [o for o in sc.objects if o.type == "ARMATURE"][0]
 sb = arm.data.vrm_addon_extension.spring_bone1
 ob4 = bpy.data.objects["tripo_part_4"]
-BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices])
+BAND = np.array([(ob4.matrix_world @ v.co).z <= waist_z() for v in ob4.data.vertices])
 LEGS = ["tripo_part_1", "tripo_part_2"]
 
 rows = {}
