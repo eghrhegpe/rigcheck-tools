@@ -16,8 +16,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
 try:                                                       # noqa: E402
-    from bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
+    from bone.bone_inside import (CHAIN_RGBA, SAMPLE_T, bone_chain, bone_verdict,  # noqa: E402
                              island_of_faces, pick_owner, sample_points, shot_color,
                              shot_legend)
 except ImportError as _e:                                  # noqa: E402
@@ -89,7 +90,7 @@ def main():
     check("图例-status 三档", sorted(shot_legend("status")), ["BARE", "OK", "SKIN"])
 
     # 源码守卫：不许把 cover/权重归属当判据（本轮真踩过）
-    src = (Path(__file__).resolve().parent.parent / "bone_inside.py").read_text(encoding="utf-8")
+    src = registry.find_script(Path(__file__).resolve().parent.parent, "bone_inside.py").read_text(encoding="utf-8")
     check("判定含 bare", "verdict = \"BARE\" if bare > skin" in src, True)
     check("cover 不进判定", "cover_ratio < 0.999 or" not in src, True)
     check("退化面不建 BVH", "except ValueError" in src, True)

@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from anim_walkgen import _clamp, foot_target  # noqa: E402
+import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
+from anim.anim_walkgen import _clamp, foot_target  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -56,7 +57,7 @@ def main():
     v = _clamp([0.0, math.radians(40.0), math.radians(20.0)], 1.0)
     check("大腿外摆限 15°", abs(math.degrees(v[1])) <= 15.0 + 1e-6, True)
 
-    src = (Path(__file__).resolve().parent.parent / "anim_walkgen.py").read_text(encoding="utf-8")
+    src = registry.find_script(Path(__file__).resolve().parent.parent, "anim_walkgen.py").read_text(encoding="utf-8")
     for needle, why in [
         ("hide_viewport = True", "没关网格求值：逐帧 IK 会慢一个数量级"),
         ("keep_mode=True", "clear_pose 没 keep_mode：四元数通道失效"),

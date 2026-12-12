@@ -18,7 +18,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from anim_playback import classify_group, verdict, wanted_slot  # noqa: E402
+import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
+from anim.anim_playback import classify_group, verdict, wanted_slot  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -58,7 +59,7 @@ def main():
     check("verdict/no_leg_but_dead", verdict(0.0, 0.0, False, 0.0), "DEAD")
 
     # 4. 源码保命线
-    src = (Path(__file__).resolve().parent.parent / "anim_playback.py").read_text(encoding="utf-8")
+    src = registry.find_script(Path(__file__).resolve().parent.parent, "anim_playback.py").read_text(encoding="utf-8")
     if "act.slots[0]" in src or "slots[0].identifier" in src:
         FAILS.append("源码里出现盲取 slots[0]（test_anim_readout F62 同款坑）")
     if "t.mute = True" not in src:

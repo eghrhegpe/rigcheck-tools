@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from bone_solid import (SOLID_MIN, THIN_MIN, classify, sample_points,  # noqa: E402
+import registry  # noqa: E402  （分层后按名字解析，别拼根路径）
+from bone.bone_solid import (SOLID_MIN, THIN_MIN, classify, sample_points,  # noqa: E402
                         solid_angle, winding_from_omega)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
@@ -63,7 +64,7 @@ def main():
     check("去两端", (round(float(pts[0][2]), 1), round(float(pts[-1][2]), 1)), (8.0, 92.0))
 
     # 源码守卫：判定不许用 w_min（单点会飘），THIN 不许并进 OUT
-    src = (Path(__file__).resolve().parent.parent / "bone_solid.py").read_text(encoding="utf-8")
+    src = registry.find_script(Path(__file__).resolve().parent.parent, "bone_solid.py").read_text(encoding="utf-8")
     check("判定用中位数", "verdict=classify(w))" in src, True)
     check("THIN 独立成档", 'THIN_MIN = 0.1' in src, True)
     check("分件求和（可加）", "np.bincount(tri_piece" in src, True)
