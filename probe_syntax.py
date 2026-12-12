@@ -270,7 +270,7 @@ PROBES.update({
 def open_no_encoding(root: Path):
     """转发到规则 30（唯一实现）——探针与闸门不许各写一份。"""
     from toollint_rules import open_no_encoding as _real
-    return _real(root)
+    return [(root / rel, ln, why) for rel, ln, why in _real(root)]
 
     """文本模式 open 不带 encoding：locale 依赖，换机器读中文就炸（Windows 默认 GBK）。"""
     hits = []
@@ -326,7 +326,7 @@ def format_arity(root: Path):
 def mixed_return(root: Path):
     """转发到规则 31（唯一实现）。"""
     from toollint_rules import mixed_return as _real
-    return _real(root)
+    return [(root / rel, ln, why) for rel, ln, why in _real(root)]
 
     """同一函数里既 `return`（空）又 `return x`：调用方拿到 None 的概率对半。"""
     hits = []
@@ -368,6 +368,122 @@ PROBES.update({
     "format-arity": (format_arity, "str.format 字段数与实参不符"),
     "mixed-return": (mixed_return, "同函数裸 return 与返回值 return 混用"),
     "div-aggregate": (div_aggregate, "除以 max/min/sum/len（空序列零除）"),
+})
+
+
+# ───────────────────────── 第七轮：不确定选择 / 进程退出 / 交互 / 空比较（2026-12-12）
+def glob_first(root: Path):
+    """`glob.glob(p)[0]` / `os.listdir(d)[0]`：目录里文件一多，选中哪个由 inode 顺序决定。
+
+    VRT 与读数复现最怕这个：同一份资产、同一台机器，重跑一次选到另一个文件，读数就变了。
+    """
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Subscript):
+                continue
+            if not (isinstance(n.slice, ast.Constant) and n.slice.value in (0, -1)):
+                continue
+            v = n.value
+            is_pick = False
+            if isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr in ("glob", "listdir", "scandir", "walk"):
+                is_pick = True
+            elif isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr == "glob" \
+                    and isinstance(v.func.value, ast.Name) and v.func.value.id == "glob":
+                is_pick = True
+            elif isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id in ("glob", "listdir"):
+                is_pick = True
+            if is_pick:
+                hits.append((p, n.lineno, f"{ast.unparse(v)[:50]}[{n.slice.value}] 选中哪个不确定"))
+    return hits
+
+
+def exit_input(root: Path):
+    """`sys.exit()/quit()/exit()` 与 `input()` 出现在非 `__main__` 块：库函数强杀进程/卡住管线。
+
+    **只报「被别的文件 import 的模块」**——脚本自己顶格 `sys.exit(2)` 是用法错误退出码，正当。
+    首版不看这一层，报 150 处 / 110 文件，绝大多数是独立脚本的 usage 退出，等于噪声。
+    """
+    hits = []
+    # 先收集「谁被别人 import 了」
+    imported = set()
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                imported.update(a.name.split(".")[0] for a in n.names)
+            elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
+                imported.add(n.module.split(".")[0])
+
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        mains = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.If) and "main" in ast.unparse(n.test):
+                for sub in ast.walk(n):
+                    mains.add(id(sub))
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            name = None
+            if isinstance(n.func, ast.Name) and n.func.id in ("input", "quit", "exit"):
+                name = n.func.id
+            elif isinstance(n.func, ast.Attribute) and n.func.attr == "exit" \
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id == "sys":
+                name = "sys.exit"
+            if name and id(n) not in mains and p.stem in imported:
+                hits.append((p, n.lineno, f"{name}() 不在 __main__ 块里，而该模块被别的文件 import"))
+    return hits
+
+
+def eq_none(root: Path):
+    """`x == None` / `x != None`（应为 `is None`）：None 单例比较，== 可被 __eq__ 改写。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Compare):
+                continue
+            for op, cmp_ in zip(n.ops, n.comparators):
+                if isinstance(cmp_, ast.Constant) and cmp_.value is None and isinstance(op, (ast.Eq, ast.NotEq)):
+                    hits.append((p, n.lineno, "与 None 用 == / != 比较"))
+    return hits
+
+
+def listdir_unsorted_write(root: Path):
+    """`os.listdir(d)` 直接进输出（未 sorted）：json 里键序随文件系统变，读数不可复现。"""
+    hits = []
+    for p in iter_py(root):
+        src, tree = _parse(p)
+        if tree is None:
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("listdir", "glob") \
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id in ("os", "glob"):
+                # 只报直接作为实参传给写盘/json 的
+                pass
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("dump", "dumps", "write_json", "write_text"):
+                for a in ast.walk(n):
+                    if isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr in ("listdir", "glob"):
+                        hits.append((p, a.lineno, f"{ast.unparse(a)[:40]} 未排序直接写盘"))
+    return hits
+
+
+PROBES.update({
+    "glob-first": (glob_first, "glob/listdir 直接取 [0]（选中哪个不确定）"),
+    "exit-input": (exit_input, "非 __main__ 块的 sys.exit/input"),
+    "eq-none": (eq_none, "x == None（应为 is None）"),
+    "listdir-unsorted": (listdir_unsorted_write, "listdir 未排序直接写盘"),
 })
 
 

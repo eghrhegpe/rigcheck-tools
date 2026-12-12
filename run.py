@@ -38,6 +38,7 @@ import code_index  # 符号/引用反查的实现体（R44-F2/F3，纯 AST 只�
 import gate_cache  # 判词缓存（工作树指纹 → 复用上次输出）
 import blender_path  # Blender 可执行文件发现的唯一实现
 from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
+from stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: F401  纯数据单源（2026-12-12，断 docs 3 元环）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
 from rigcheck_util import sha256_of  # 分块 sha：大 .blend/.glb 不整块进内存（R43 口径）
@@ -1914,22 +1915,6 @@ def cmd_where(a) -> int:
                     + (["--out", out, "--quiet"] if out else []),
                     blend=a.blend, keep=None if out else _UNSET, verbose=a.verbose)
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
-
-
-# brief：每个阶段该读哪些 docs（指针导航，不是结论复制——结论唯一来源仍是 003 分发表与各篇）
-# ⚠️ 值必须是 **tuple**：漏了尾逗号 → 值退化成字符串 → 下游 `list(...)` 把它拆成单个字符，
-#    brief 打出「该读: 1 0 2 ( I K _ F K …」这种碎片（1005 §七 同族的派生层失真，S3/S4/S6 三档全中）。
-#    由 selftest/test_brief_reads.py 钉住形状，别靠眼睛。
-STAGE_DOCS = {
-    0: ("004(生成侧约束)", "011§1.3/2.2(提示词)", "014§4.2(手办图)"),
-    1: ("003-S1(先焊三数)", "400/600(体检样例)", "105(结构模式看线框/碎块)"),
-    2: ("103(ARP自动摆位)", "300/201(摆位坑/量轴向)", "500(metarig链式/删face)", "601(链骨四连坑)"),
-    3: ("601§方法设计(参数扫描)",),
-    4: ("102(IK_FK=1.0+span验真)",),
-    5: ("104(底色烘焙三坑)", "105(缺陷定位)", "602/405(取色路线全灭)"),
-    6: ("002§十(S6五步缺口)",),
-}
-ASSET_SEG = (("芦花", 600), ("小春", 500), ("芳乃", 400), ("茉子", 300), ("丛雨", 200))
 
 
 def _stage_reads(stage) -> list:

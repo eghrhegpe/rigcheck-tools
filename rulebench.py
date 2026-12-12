@@ -42,6 +42,7 @@ CONTROLS = {
     "dead-defs": "tests/test_dead_defs.py",
     "open-encoding": "tests/test_open_encoding.py",
     "mixed-return": "tests/test_mixed_return.py",
+    "exit-in-library": "tests/test_exit_in_library.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
 }
 
@@ -92,6 +93,7 @@ BASELINES = [
     ("except_pass_baseline", "FROZEN", "except …: pass（按文件计数）"),
     ("open_encoding_baseline", "FROZEN", "文本 open 无 encoding（按文件计数）"),
     ("mixed_return_baseline", "FROZEN", "裸 return 与返回值混用（按文件计数）"),
+    ("exit_library_baseline", "FROZEN", "库模块里 sys.exit/input（按文件计数）"),
 ]
 
 

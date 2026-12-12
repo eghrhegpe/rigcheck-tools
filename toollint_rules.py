@@ -1137,3 +1137,73 @@ def check_mixed_return(here: Path, only=None, frozen=None):
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
     return {"new": new, "debt": debt, "shrunk": shrunk,
             "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+
+
+# ─────────────── 规则 32：被 import 的模块里 sys.exit / input（2026-12-12，13 处 / 4 文件）
+def exit_in_library(here: Path, only=None):
+    """`sys.exit()` / `quit()` / `input()` 出现在**被别的文件 import 的模块**里，且不在 __main__ 块。
+
+    脚本顶格 `sys.exit(2)` 报用法错误是正当的（退出码就是契约）；但同一个文件被 import 成库后，
+    一次参数错误会把调用方的进程直接杀掉，或者 `input()` 把无人值守的管线挂住。
+    首版不看「是否被 import」这一层，根级报 150 处 / 110 文件，绝大多数是脚本自己的 usage 退出。
+    """
+    if only is None and os.environ.get("TOOLLINT_SCOPE") != "all":
+        files = sorted(here.glob("*.py"))
+    else:
+        files = sorted(set(_scan(here, "*.py", only)))
+    trees = {}
+    imported = set()
+    for p in files:
+        try:
+            trees[p] = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for n in ast.walk(trees[p]):
+            if isinstance(n, ast.Import):
+                imported.update(a.name.split(".")[0] for a in n.names)
+            elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
+                imported.add(n.module.split(".")[0])
+    hits = []
+    for p, tree in trees.items():
+        if p.stem not in imported:
+            continue
+        mains = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.If) and "main" in ast.unparse(n.test):
+                for sub in ast.walk(n):
+                    mains.add(id(sub))
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            rel = p.name
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            name = None
+            if isinstance(n.func, ast.Name) and n.func.id in ("input", "quit", "exit"):
+                name = n.func.id
+            elif isinstance(n.func, ast.Attribute) and n.func.attr == "exit" \
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id == "sys":
+                name = "sys.exit"
+            if name and id(n) not in mains:
+                hits.append((rel, n.lineno, f"{name}() 在库模块里（调用方进程会被杀/挂住）"))
+    return hits
+
+
+def check_exit_in_library(here: Path, only=None, frozen=None):
+    if frozen is None:
+        import exit_library_baseline
+        frozen = exit_library_baseline.FROZEN
+    hits = exit_in_library(here, only=only)
+    per_file = {}
+    for rel, ln, why in hits:
+        per_file.setdefault(rel, []).append((ln, why))
+    new = []
+    for rel, lst in sorted(per_file.items()):
+        allow = int(frozen.get(rel, 0))
+        for ln, why in sorted(lst)[allow:]:
+            new.append((rel, ln, why))
+    debt = sum(len(v) for v in per_file.values())
+    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
+    return {"new": new, "debt": debt, "shrunk": shrunk,
+            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}

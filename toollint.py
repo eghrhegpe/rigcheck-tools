@@ -2339,6 +2339,14 @@ def run(root: Path, here: Path) -> int:
             print(f"   - {f}:{ln}  {why}")
     print(f"toollint/mixed-return：新增 {len(mr['new'])} / 存量 {mr['debt']}（{mr['files']} 个文件）")
 
+    ex = _trules.check_exit_in_library(here)
+    if ex["new"]:
+        rc = 1
+        print(f"× 库模块里 sys.exit/input：新增 {len(ex['new'])} 处（会杀调用方进程/挂住管线）：")
+        for f, ln, why in ex["new"][:10]:
+            print(f"   - {f}:{ln}  {why}")
+    print(f"toollint/exit-in-library：新增 {len(ex['new'])} / 存量 {ex['debt']}（{ex['files']} 个文件）")
+
 
     unbound = check_unbound_names(here)
     if unbound:
@@ -2589,6 +2597,8 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
          trules.check_open_no_encoding(here, only=fileset)["new"]),
         ("mixed-return", "同函数裸 return 与返回值混用",
          trules.check_mixed_return(here, only=fileset)["new"]),
+        ("exit-in-library", "被 import 的模块里 sys.exit/input",
+         trules.check_exit_in_library(here, only=fileset)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)

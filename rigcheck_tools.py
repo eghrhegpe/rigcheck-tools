@@ -1362,6 +1362,9 @@ TOOLS = {
     "img_probe": {"file": "img_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "出图判读的图像原语（纯 numpy）：读像素、覆盖率、外接框、空帧/裁边断言；"
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
+    "stage_docs": {"file": "stage_docs.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "阶段→该读文档表 + 资产分段表（纯数据）：run 与 docs_lint 共读，"
+                   "避免 docs_lint 反向 import 编排器 run。"},
     "view_io": {"file": "view_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "视角识别（截图目录→视角→路径）：唯一候选直认、side 让位 right、多候选不猜；"
                    "从 view_selfcheck 下沉以断开 baseline_store↔view_selfcheck↔edge_diff 循环。"},

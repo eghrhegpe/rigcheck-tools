@@ -34,68 +34,13 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import docs_lint      # noqa: E402
+from docs_lint import (scan_dead_evidence, scan_unsettled, DEAD_EVIDENCE_BASELINE,  # noqa: E402
+                       walk_evidence)
+scan_all = scan_dead_evidence   # 对外兼容名（原本地实现 2026-12-12 搬进 docs_lint）
 from rigcheck_util import ensure_utf8_stdio      # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 ensure_utf8_stdio()
-
-
-def _targets(root: Path) -> list[Path]:
-    out = sorted((root / "docs").glob("*.md"))
-    for extra in ("README.md", "AGENTS.md"):
-        p = root / extra
-        if p.exists():
-            out.append(p)
-    return out
-
-
-def scan_all(root: Path) -> list[dict]:
-    """全仓所有死证据指针，逐条标出自陈状态（销账全量视图）。
-
-    「死链」= 指针指向的读数不在盘。带 `self_declared=True` 的那些
-    已经在正文说清了为什么点不开（读者与机器读同一句话）。
-    """
-    root = Path(root).resolve()
-    rows = []
-    for md in _targets(root):
-        text = md.read_text(encoding="utf-8", errors="ignore")
-        doc_rel = md.relative_to(root).as_posix()
-        for rel, status, line_no in docs_lint.walk_evidence(root, text):
-            if status == "alive":
-                continue          # 在盘的料不是债
-            rows.append({
-                "doc": doc_rel,
-                "pointer": rel,
-                "self_declared": status == "declared",
-                "line_no": line_no,
-            })
-    return rows
-
-
-def scan_unsettled(root: Path) -> list[dict]:
-    """扫出**未自陈**的死链（真正还欠着的账）。
-
-    死链本体由 `docs_lint.dead_evidence` 判（**单一真源**，不重写一遍）：
-    它返回的就是「盘上没有、且文档没自陈」的指针——含兄弟裸名口径。
-    """
-    root = Path(root).resolve()
-    rows = []
-    for md in _targets(root):
-        text = md.read_text(encoding="utf-8", errors="ignore")
-        doc_rel = md.relative_to(root).as_posix()
-        for rel, status, line_no in docs_lint.walk_evidence(root, text):
-            if status != "dead":
-                continue
-            if (doc_rel, rel) in docs_lint.DEAD_EVIDENCE_BASELINE:
-                continue
-            rows.append({
-                "doc": doc_rel,
-                "pointer": rel,
-                "self_declared": False,
-                "line_no": line_no,
-            })
-    return rows
 
 
 def main(argv=None) -> int:

@@ -25,3 +25,4 @@ SKIP_PRECOMMIT=1 _rigcheck cluster 版 + 修 gap 读数（to_mesh_clear 后引�
 SKIP_PRECOMMIT=1 _rigcheck cluster: 钉点改按距裙根最近点；打印 PIN 数量与最近距（用于定位钉点失效） 2026-12-12T10:37:42+08:00 staged=1
 SKIP_PRECOMMIT=1 _rigcheck cluster: 焊点除以成员数（坐标放大 bug）；腰口 18mm 钉点；k=32/48/64/96 扫描 gap 4.5-7.4mm 2026-12-12T10:44:24+08:00 staged=1
 BYPASS _rigcheck README 说人话：能查什么改表格、出图取景先讲为什么 2026-12-12T11:06:05+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck MIN_W / SELF_TOL 分名：探针与处理器的口径本来就不该同名 2026-12-12T12:53:48+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）

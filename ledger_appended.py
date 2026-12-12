@@ -82,6 +82,9 @@ def apply(T):
     T["mixed_return_baseline"] = {"file": "mixed_return_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 31 的冻结清单：裸 return 与返回值混用（按文件计数，只拦增量）"}
 
+    T["exit_library_baseline"] = {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "规则 32 的冻结清单：被 import 的模块里 sys.exit/input（按文件计数）"}
+
     T["open_ww_baseline"] = {"file": "open_ww_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 26 的冻结清单：`open()` 不在 with 里，按文件计数（只拦增量，降下来提示收紧）"}
 

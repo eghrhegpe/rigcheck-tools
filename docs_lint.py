@@ -678,6 +678,60 @@ def walk_evidence(root: Path, text: str):
             yield name, status, i
 
 
+def dead_evidence_targets(root: Path) -> list[Path]:
+    """死证据清单要扫的文档：docs/*.md + README/AGENTS。"""
+    out = sorted((root / "docs").glob("*.md"))
+    for extra in ("README.md", "AGENTS.md"):
+        f = root / extra
+        if f.exists():
+            out.append(f)
+    return out
+
+
+def scan_dead_evidence(root: Path) -> list[dict]:
+    """全仓所有非存活证据指针，逐条标出自陈状态（销账全量视图）。
+
+    从 dead_evidence_report 搬进来（2026-12-12）：它原本调本模块 walk_evidence 判死链，
+    本模块又反过来 import 它做常驻体检 → 2 元环。判据与本函数同源，搬回后依赖单向。
+    """
+    root = Path(root).resolve()
+    rows = []
+    for md in dead_evidence_targets(root):
+        text = md.read_text(encoding="utf-8", errors="ignore")
+        doc_rel = md.relative_to(root).as_posix()
+        for rel, status, line_no in walk_evidence(root, text):
+            if status == "alive":
+                continue          # 在盘的料不是债
+            rows.append({
+                "doc": doc_rel,
+                "pointer": rel,
+                "self_declared": status == "declared",
+                "line_no": line_no,
+            })
+    return rows
+
+
+def scan_unsettled(root: Path) -> list[dict]:
+    """扫出**未自陈**、且不在豁免基线里的死链（真正还欠着的账）。"""
+    root = Path(root).resolve()
+    rows = []
+    for md in dead_evidence_targets(root):
+        text = md.read_text(encoding="utf-8", errors="ignore")
+        doc_rel = md.relative_to(root).as_posix()
+        for rel, status, line_no in walk_evidence(root, text):
+            if status != "dead":
+                continue
+            if (doc_rel, rel) in DEAD_EVIDENCE_BASELINE:
+                continue
+            rows.append({
+                "doc": doc_rel,
+                "pointer": rel,
+                "self_declared": False,
+                "line_no": line_no,
+            })
+    return rows
+
+
 def work_pointers_dead(root: Path, text: str) -> list[tuple[str, int]]:
     """现役文档里指向 `.work/` 但盘上已经没有的读数（2026-12-08）。
 
@@ -922,8 +976,7 @@ def lint(root: Path):
     #     现在改成**常驻体检**：任何一条死链没销完都报出来（含兄弟裸名口径），
     #     不再靠「基线非空」当信号——基线空了也不代表没人欠账。
     try:
-        import dead_evidence_report
-        _all = dead_evidence_report.scan_all(root)
+        _all = scan_dead_evidence(root)
         _unsettled = [r for r in _all if not r["self_declared"]]
         if _unsettled:
             infos.append(
@@ -965,8 +1018,8 @@ def lint(root: Path):
             "本机 pre-commit 照旧全判，红线在作者机器上")
 
     # ③ STAGE_DOCS 阶段分发表 → 文档存在性（brief「该读」的数据源，手维护最易漂移）
-    import run
-    for stage, entries in getattr(run, "STAGE_DOCS", {}).items():
+    from stage_docs import STAGE_DOCS   # 纯数据单源，不再反向 import 编排器 run（2026-12-12，断环）
+    for stage, entries in STAGE_DOCS.items():
         for entry in entries:
             for tok in entry.split("/"):
                 tok = re.sub(r"[（(].*?[)）]|§.*$", "", tok).strip()
