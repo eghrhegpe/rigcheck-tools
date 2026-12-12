@@ -138,7 +138,12 @@ for f in range(1, FRAMES + 1):
         _trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGNAMES]
         _q = v[::PEN_STEP]
         _d = np.array([pl.hit_depth(_trees, Vector(q)) for q in _q]) * 1000.0
-        pen_curve.append({"f": f, "n": int((_d > 2.0).sum()), "max_mm": round(float(_d.max()), 2)})
+        _rec = {"f": f, "n": int((_d > 2.0).sum()), "max_mm": round(float(_d.max()), 2)}
+        if os.environ.get("PEN_POS"):
+            _top = np.argsort(_d)[-3:][::-1]
+            _rec["deep"] = [[round(float(_q[i][k]), 4) for k in range(3)] + [round(float(_d[i]), 2)]
+                            for i in _top if _d[i] > 1.0]
+        pen_curve.append(_rec)
         if os.environ.get("PEN_VERBOSE"):
             print("SKIRT_PEN f=%d n=%d max=%.1f" % (f, int((_d > 2.0).sum()), float(_d.max())))
 V = np.array(verts)                    # (F, n, 3)
