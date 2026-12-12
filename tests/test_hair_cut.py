@@ -69,7 +69,7 @@ def test_obj模式按shells切面账平():
         p = _obj(Path(d))
         out = Path(d) / "out"
         man = Path(d) / "m.json"
-        rc = h.main(["hair_cut.py", "--obj", str(p), "--shells", "0,1",
+        rc = h.main(["hair/hair_cut.py", "--obj", str(p), "--shells", "0,1",
                      "--outdir", str(out), "--json", str(man)])
         assert rc == 0
         m = json.loads(man.read_text())

@@ -163,7 +163,7 @@ class GlbExport(unittest.TestCase):
         self.assertIn("arm=Many", out, "默认骨架应取 DEF- 骨最多那副")
 
     def test_export_uses_riglib_not_own_gltf(self):
-        src = (HERE / "glb_export.py").read_text(encoding="utf-8")
+        src = (HERE / "glb/glb_export.py").read_text(encoding="utf-8")
         self.assertIn("export_glb(str(out), def_bones=not a.keep_all_bones)", src)
         bad = [n for n in ast.walk(ast.parse(src))
                if isinstance(n, ast.Attribute) and n.attr == "export_scene"]

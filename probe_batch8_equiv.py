@@ -149,7 +149,7 @@ def check_selftest():
                            capture_output=True, text=True).stdout
     finally:
         tmp.unlink(missing_ok=True)
-    b = subprocess.run([sys.executable, str(HERE / "glb_uv_overlap_peek.py"), "--selftest"],
+    b = subprocess.run([sys.executable, str(HERE / "glb/glb_uv_overlap_peek.py"), "--selftest"],
                        cwd=str(HERE), capture_output=True, text=True).stdout
     ok = a == b and "PASS" in b
     print("SELFTEST 输出逐行相同=%s（%d 行）  %s" % (a == b, len(b.splitlines()), "PASS" if ok else "FAIL"))

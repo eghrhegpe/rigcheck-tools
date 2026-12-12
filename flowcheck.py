@@ -163,7 +163,7 @@ def check_stage(obj_st, glb_path, obj_path=None, s3_target=None, topo_hard=True)
         # R38-F36：返回码进判定——rc>=2 = glb_gate 自己崩了，S2/S4 读数不可信（单独亮红）；
         # rc=1 是「判定 FAIL 但报告有效」，照读。`sh()` 把非零一律吞成 None，分不出这两种。
         try:
-            g = subprocess.run([sys.executable, os.path.join(HERE, 'glb_gate.py'),
+            g = subprocess.run([sys.executable, os.path.join(HERE, 'glb/glb_gate.py'),
                                 glb_path, '--out', gj_path],
                                capture_output=True, text=True, timeout=600,
                                encoding='utf-8', errors='replace')

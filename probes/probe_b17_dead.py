@@ -113,7 +113,7 @@ print("pick_tip old=%d new=%d  死代码口径=%d  z_old=%.4f z_new=%.4f"
       % (a, b, d, ob.data.vertices[a].co.z, ob.data.vertices[b].co.z))
 
 # ② hair_pen_shot：删掉的必须是 return 之后的部分
-s = io.open(os.path.join(HERE, "hair_pen_shot.py"), encoding="utf-8").read()
+s = io.open(os.path.join(HERE, "hair/hair_pen_shot.py"), encoding="utf-8").read()
 t = ast.parse(s)
 mainfn = next(x for x in ast.walk(t) if isinstance(x, ast.FunctionDef) and x.name == "main")
 rets = [i for i, b in enumerate(mainfn.body) if isinstance(b, (ast.Return, ast.Raise))]

@@ -83,7 +83,7 @@ def baseline_uv(path):
             print(f"[warn] 读基线读数失败: {e}")
             return None, None
         return _comparable_islands(j), j.get("materials")
-    script = "glb_uv_peek.py" if ext == ".glb" else "uv_peek.py"
+    script = "glb/glb_uv_peek.py" if ext == ".glb" else "uv/uv_peek.py"
     tmp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".e1_baseline_tmp.json")
     try:
         r = run([sys.executable, str(_script_path(script)), path, "--json", tmp])
@@ -169,7 +169,7 @@ def main():
 
     # 2. glb_uv_peek（UV/材质，GLB 侧）
     if ext == ".glb":
-        r = run([sys.executable, str(_script_path("glb_uv_peek.py")), prod])
+        r = run([sys.executable, str(_script_path("glb/glb_uv_peek.py")), prod])
         print(r.stdout)
         m = re.search(r"uv_islands=(\d+)", r.stdout)
         if m:

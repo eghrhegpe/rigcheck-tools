@@ -138,7 +138,7 @@ def run_ours():
         print(f"[ours] {a['dir']}", flush=True)
         t0 = time.time()
         try:
-            cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "--python", str(HERE / "glb_probe.py"),
+            cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "--python", str(HERE / "glb/glb_probe.py"),
                    "--", "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45"]
             subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_PROBE,
                            encoding="utf-8", errors="replace")

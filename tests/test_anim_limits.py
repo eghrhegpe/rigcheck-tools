@@ -50,7 +50,7 @@ def main():
     # 按「相对 rest 增量」判会把「把手放下来」当成过伸（docs/771）
     check("肘下界=直臂（绝对角口径）", LIMITS["elbow"][0], 0.0)
 
-    src = (Path(__file__).resolve().parent.parent / "anim_limits.py").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parent.parent / "anim/anim_limits.py").read_text(encoding="utf-8")
     if "keep_mode=True" not in src:
         FAILS.append("clear_pose 没传 keep_mode=True（四元数通道会失效）")
     if "t.mute = True" not in src:
