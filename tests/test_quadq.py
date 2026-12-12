@@ -201,7 +201,7 @@ _its = quadq.bowtie_items(_sq, np.array([[0, 1, 2, 3]]),
                           quadq.bowtie_mask(_sq, np.array([[0, 1, 2, 3]])),
                           _qs["area"], np.array([12]))
 ck("36mm 洞宽度≈36mm(>10)", _its and 30 < _its[0]["width_mm"] < 45, str(_its))
-ck("36mm 洞 → 真破面", _its[0]["action"].startswith("真破面"), _its[0]["action"])
+ck("36mm 洞 → 补面", _its[0]["kind"] == "洞" and _its[0]["action"] == "补面", str(_its[0]))
 
 # 对称 8 字蝶形的 Newell 面积恰好为 0（两半抵消），面积口径会把它报成 0 宽。
 # 宽度必须走 PCA 次轴跨度，才不会被这个零面积骗成「删面重建」。
@@ -214,6 +214,15 @@ if _itf:
     ck("零面积 8 字不被报成 0 宽", _itf[0]["width_mm"] > 3.0, str(_itf[0]))
     ck("零面积 8 字不落进删面档", _itf[0]["action"] != "删面重建", _itf[0]["action"])
 
+
+# ---- 形状四分类（_kind_of）：纯函数，用真实反例的数字 ----
+ck("针：宽 1.2mm", quadq._kind_of(1.2, 1.2) == "针", quadq._kind_of(1.2, 1.2))
+# 独角兽3 face 27941 实测：short_edge 2.49 / PCA 宽 22.09 —— V 字折过去的片
+ck("翻折：2.49/22.09", quadq._kind_of(22.09, 2.49) == "翻折", quadq._kind_of(22.09, 2.49))
+ck("洞：36/36", quadq._kind_of(36.0, 36.0) == "洞", quadq._kind_of(36.0, 36.0))
+ck("条：8/8 不到 10", quadq._kind_of(8.0, 8.0) == "条", quadq._kind_of(8.0, 8.0))
+ck("四类各有 action", quadq._ACTION == {"针": "删面重建", "翻折": "翻回或删重叠半",
+                                        "洞": "补面", "条": "局部重试"}, str(quadq._ACTION))
 
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
 raise SystemExit(emit_rc(1 if FAIL else 0))
