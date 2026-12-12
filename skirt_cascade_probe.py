@@ -103,7 +103,7 @@ CASES = {
 
 reset_pose()
 V0 = eval_world()
-GATE = round(ru.gate_mm(max(v.z for v in V0) - min(v.z for v in V0)), 2)
+GATE = round(ru.gate_mm(float(V0[:, 2].max() - V0[:, 2].min())), 2)
 max_inf = 0
 for v in obj.data.vertices:
     max_inf = max(max_inf, sum(1 for g in v.groups if g.weight > 1e-6))
