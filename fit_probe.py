@@ -30,7 +30,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 WMIN = 0.2          # 认定「这根骨真的在管这个顶点」的权重门
-FAR_MM = 60.0       # 骨到自己顶点的最近距离超过这个值就预警
+PROBE_FAR_MM = 60.0   # 骨到自己顶点的最近距离超过这个值就预警（--far-mm 可覆盖）
 CONF_VOL_RATIO = 8.0  # 点云包围盒最长边 / 骨长，超过即降置信度
 
 
@@ -97,7 +97,7 @@ def hull_inside(pts, mids):
 
 def main():
     out = _opt("--out", "reports/fit_probe.json")
-    far_mm = _nopt("--far-mm", FAR_MM)
+    far_mm = _nopt("--far-mm", PROBE_FAR_MM)
     arm = find_arm()
     meshes = skinned_meshes()
 

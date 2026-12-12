@@ -44,7 +44,7 @@ BINS = 12
 R_MIN_MM, R_MAX_MM, R_FACTOR = 12.0, 110.0, 0.6
 EXPOSED_COVER = 0.60
 PARTIAL_COVER = 0.90
-FAR_MM = 150.0
+COVER_FAR_MM = 150.0   # 覆盖判定：骨离自己顶点超过这个距离算「没盖住」
 SAMPLE_T = (0.2, 0.5, 0.8)
 MIN_LEN_MM = 40.0          # 短于此的骨（指骨、脚趾）顶点密度撑不满方位桶，不判
 CHAIN_PREFIX = {"leg": ("thigh", "shin", "foot", "toe", "pelvis"),
@@ -53,7 +53,7 @@ CHAIN_PREFIX = {"leg": ("thigh", "shin", "foot", "toe", "pelvis"),
                 "torso": ("spine", "chest", "neck", "head")}
 
 
-def cover_verdict(cover, med_r_mm, exposed=EXPOSED_COVER, partial=PARTIAL_COVER, far_mm=FAR_MM):
+def cover_verdict(cover, med_r_mm, exposed=EXPOSED_COVER, partial=PARTIAL_COVER, far_mm=COVER_FAR_MM):
     if cover < exposed:
         return "EXPOSED"
     if cover < partial:
