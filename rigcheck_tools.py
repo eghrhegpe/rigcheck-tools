@@ -507,6 +507,18 @@ TOOLS = {
         "purpose": "离线精确量穿深：读 probe 的 DUMP_GEOM 落盘几何，在这里重做闭合化+全量穿深，"
                    "与弹簧模拟状态解耦（测量中回跳旧帧会拿到废状态，REFINE 因此曾全 0）",
     },
+    "skirt_lateral": {
+        "file": "skirt_lateral.py", "runner": "blender",
+        "digest": ("LATERAL ",), "entry": None,
+        "purpose": "用蒙皮权重伪造 PMX 横向关节：裙顶点按方位角高斯摊给邻近链（同层）；"
+                   "实测五种 σ 全部无效，因为漏点在锁骨盆的腰口圈（台账 I22）",
+    },
+    "skirt_rigid": {
+        "file": "skirt_rigid.py", "runner": "blender",
+        "digest": ("RIGID ",), "entry": None,
+        "purpose": "把裙面退化成刚体薄板（dom=只留最大权重链 / ring=层内可混跨层禁止），"
+                   "对照 PMX 箱刚体；实测对 90° 峰值无影响（台账 I22）",
+    },
     "skirt_cut": {
         "file": "skirt_cut.py", "runner": "blender",
         "digest": ("CUT ",), "entry": None,
