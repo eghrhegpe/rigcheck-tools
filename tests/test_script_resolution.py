@@ -40,6 +40,43 @@ class FindScript(unittest.TestCase):
         self.assertFalse(p.exists())
 
 
+class FamilyDirIntegrity(unittest.TestCase):
+    def test_no_family_drops_silently(self):
+        """一个不合规文件名会让整个族目录**静默**失格。
+
+        `family_dirs` 的判据是"目录内 py 全以 `<目录名>_` 开头"。加一个
+        `hair_shape_probe.py` 进 `head/`（15 个合规文件 + 1 个不合规）→ head/
+        整个掉出族列表 → `find_script("head_align_apply.py")` 静默返回根路径 →
+        8 处断链 + 若干测试崩，而错误信息只说"文件读不到"。
+
+        本用例抓的就是这种：多数文件带族前缀、但没被评为族目录的，一律报出来。
+        """
+        skip = {"tests", "core", "probes", "legacy", "archive", "fixtures",
+                "baselines", "criteria", "reports", "docs", "data", "templates"}
+        fams = {d.name for d in registry.family_dirs(_ROOT)}
+        suspects = []
+        for d in _ROOT.iterdir():
+            if not d.is_dir() or d.name.startswith((".", "_")) or d.name in skip:
+                continue
+            pys = [q for q in d.glob("*.py") if q.name != "__init__.py"]
+            if len(pys) < 3:
+                continue
+            pref = [q for q in pys if q.stem.startswith(d.name + "_")]
+            if len(pref) >= 0.8 * len(pys) and d.name not in fams:
+                odd = [q.name for q in pys if q not in pref]
+                suspects.append((d.name, len(pys), len(pref), odd[:3]))
+        self.assertEqual(suspects, [], (
+            "这些目录多数文件带族前缀却没被评为族目录（一个不合规文件名就会静默整体失格）："
+            f"{suspects}"))
+
+    def test_known_families_present(self):
+        """长期存在的族目录必须都在——防止某次改名把它们推出去。"""
+        fams = {d.name for d in registry.family_dirs(_ROOT)}
+        for name in ("anim", "bone", "glb", "hair", "head", "part", "pose",
+                     "seam", "shot", "uv", "weight"):
+            self.assertIn(name, fams, f"族目录 {name}/ 掉队了（检查文件名前缀）")
+
+
 class BoneSide(unittest.TestCase):
     CASES = (
         ("DEF-shin.L", "L"), ("DEF-hand.R", "R"), ("DEF-upper_arm.L.001", "L"),

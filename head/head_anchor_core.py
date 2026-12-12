@@ -126,7 +126,7 @@ def profile(body, skin, tag):
     # （ref=13 → 阈值 19.5 → shoulder=36，真值 128；连带 face_max 只扫 10 行得 24 → P1_SKIN）。
     # 只加下限、不改结构：发饰用例里 _face_peak 返回 280 > 兜底，行为与原来逐字节一致。
     nz_face = ws[ws > 0]
-    face_med = float(np.median(nz_face)) if len(nz_face) else 0.0
+    face_med = float(np.percentile(nz_face, 75)) if len(nz_face) else 0.0
     shoulder = y_bot
     ref = 0
     for y in range(y_top + 4, y_bot):
