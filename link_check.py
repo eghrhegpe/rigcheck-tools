@@ -146,6 +146,8 @@ def arch_refs(root="."):
             tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:
             continue
+        if rel.name == "test_link_check.py":   # 本工具的测试必须含示例断链，扫它就是自指假阳
+            continue
         if rel.name in _TEXT_ONLY or rel.parent.name == "tests" and rel.name.startswith("test_docs_"):
             continue
         docs = _docstring_nodes(tree)
