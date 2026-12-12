@@ -134,5 +134,37 @@ if os.path.isdir(REF) and os.path.isfile(obj):
 else:
     print(f"SKIP 上游交叉校验（ref={os.path.isdir(REF)} obj={os.path.isfile(obj)}）")
 
+# ---- 翘曲定位 warp_locate ----
+# 平整四边形：warp 恒 0，不该进 >30 档
+flat = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], dtype=float)
+wl = quadq.warp_locate(flat, np.array([[0, 1, 2, 3]]), np.zeros(1), np.array([0]))
+ck("平整面 warp_max=0", near(wl["warp_max"], 0.0), str(wl["warp_max"]))
+ck("平整面 gt30=0", wl["gt30"] == 0 and wl["gt90"] == 0)
+
+# 蝴蝶结（顶点顺序交叉）：四点共面但走成 8 字，两个三角剖分法线反向，warp 必须到 180
+# 注意：坐标本身不交叉、只有顺序交叉，才是真正的 bowtie；按 (0,0)(1,1)(1,0)(0,1) 走一圈会自相交
+bow = np.array([[0, 0, 0], [1, 1, 0], [1, 0, 0], [0, 1, 0]], dtype=float)
+qb = quadq.quad_fields(bow, np.array([[0, 1, 3, 2]]))
+wb = quadq.warp_locate(bow, np.array([[0, 1, 3, 2]]), qb["warp"], np.array([7]))
+ck("蝴蝶结 warp_max=180", near(wb["warp_max"], 180.0, 1e-6), str(wb["warp_max"]))
+ck("蝴蝶结 gt90=1", wb["gt90"] == 1, str(wb["gt90"]))
+ck("蝴蝶结 hot 带面号", wb["hot"][0]["face"] == 7, str(wb["hot"][:1]))
+
+# 分带：主轴取跨度最大那一维。y 从 0..1，两个面分别在脚端(0.02)与头端(0.98)
+# y 跨度必须是三轴最大，才算「主轴=身高」；否则 x/y/z 并列时 argmax 会取到 x
+V2 = np.array([
+    [0, 0.00, 0], [.2, 0.00, 0], [.2, 0.00, .2], [0, 0.00, .2],   # 脚端 → band 0
+    [0, 1.00, 0], [.2, 1.00, 0], [.2, 1.00, .2], [0, 1.00, .2],   # 头端 → band 9
+], dtype=float)
+Q2 = np.array([[0, 1, 2, 3], [4, 5, 6, 7]])
+q2 = quadq.quad_fields(V2, Q2)
+w2 = np.array([45.0, 95.0])  # 直接喂已知角度，验分带与阈值分档
+wloc = quadq.warp_locate(V2, Q2, w2, np.array([0, 1]))
+ck("分带 gt30=2", wloc["gt30"] == 2, str(wloc["gt30"]))
+ck("分带 gt90=1", wloc["gt90"] == 1, str(wloc["gt90"]))
+ck("分带落在两端", {b["band"] for b in wloc["bands"]} == {0, 9},
+   str([(b["band"], b["gt30"]) for b in wloc["bands"]]))
+ck("分带 头端含折叠", [b["gt90"] for b in wloc["bands"] if b["band"] == 9] == [1])
+
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
 raise SystemExit(emit_rc(1 if FAIL else 0))

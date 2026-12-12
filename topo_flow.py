@@ -60,6 +60,13 @@ def evaluate(rep, util):
         g.append({"gate": "quad.sj_min", "op": ">=", "limit": util.QUAD_SJ_MIN_GATE,
                   "value": sj, "pass": sj is not None and sj >= util.QUAD_SJ_MIN_GATE,
                   "hard": True, "note": "只判符号；人工线 0.30 不适用于生成件"})
+        # 折叠面（warp>90°）是 flipped 的超集：面级实测「只翻不折 = 0」，
+        # 而「只折不翻」是 1.7–2.4 倍。软项，不改 verdict，只暴露 flipped 低估了多少。
+        # 手工构造的 rep 可能没这字段（老调用方），缺了就报「未测」而不是假装 0。
+        fold = q.get("warp_gt90")
+        g.append({"gate": "quad.warp_fold", "op": "<=", "limit": 0,
+                  "value": fold, "pass": None if fold is None else fold == 0, "hard": False,
+                  "note": f"折叠面（>90°）⊇翻转面（{q['flipped']} 是它的子集，件级同集）"})
     else:
         g.append({"gate": "quad.sj_min", "op": ">=", "limit": util.QUAD_SJ_MIN_GATE,
                   "value": None, "pass": None, "hard": True, "note": "纯三角件，无四边面"})
@@ -106,6 +113,18 @@ def verdict_of(gates, n_quad=None):
     return "pass"
 
 
+def _warp_line(q):
+    """翘曲定位一行：折叠面（>90°）比一般翘曲（>30°）更该被看见，分开报。"""
+    if not q.get("count"):
+        return "  翘曲      —（无四边面）"
+    bands = q.get("warp_bands") or []
+    hot = sorted(bands, key=lambda b: -b["gt90"])[:3]
+    where = "、".join(f"带{b['band']}×{b['gt90']}" for b in hot if b["gt90"]) or "无"
+    return (f"  翘曲      max={_f(q['warp_max'], 1)}°  "
+            f"折叠(>90°)={q['warp_gt90']}  翘曲(>30°)={q['warp_gt30']}  "
+            f"折叠集中在 {where}（带0=脚 … 带9=头）")
+
+
 def render(rep, gates, name):
     q, s = rep["quad"], rep["singular"]
     lines = [f"{name}：V={rep['verts']:,} F={rep['faces']:,}  "
@@ -115,6 +134,7 @@ def render(rep, gates, name):
              f"翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  "
              f"正交p95={_f(q['ortho_cos_p95'], 3)}  角偏差p95={_f(q['angle_dev_p95'])}°  "
              f"扭转p95={_f(q['warp_p95'])}°",
+             _warp_line(q),
              f"  密度      面积比p95={_f(rep['density']['area_ratio_p95'], 2)}（{rep['density']['neighbor_pairs']} 对）  "
              f"边长CV={rep['edge_length_cv']:.3f}",
              f"  奇异点    内部 {s['count']:,} 个，最大连片 {s['max_cluster']}  "

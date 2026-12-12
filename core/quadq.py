@@ -156,6 +156,45 @@ def edges_from_faces(faces):
     return E
 
 
+# 翘曲分档：**读数口径，不是判据**。判据（要不要判死）只放在 rigcheck_util / topo_flow.evaluate。
+WARP_WOBBLE_DEG = 30.0   # 一般翘曲：四边形已经不平面了
+WARP_FOLD_DEG = 90.0     # 折叠：两个三角剖分法线反向，渲染时选哪条对角线都是错的
+
+
+def warp_locate(V, Q, warp, face_idx):
+    """把「哪个四边形翘得最狠」落到身体分段上。
+
+    主轴取包围盒最长的那一维（Tripo 导出是 Y-up，即身高方向），归一化后切 10 带，
+    带 0 在上、带 9 在下（相对主轴正向）。只回报有翘曲（>30°）的带——没翘的带不占篇幅。
+    「30°」是读数口径不是门槛：三角化后四边形不再存在，所以这个量只在四边面化阶段有意义。
+    """
+    V = np.asarray(V, dtype=float)
+    span = V.max(axis=0) - V.min(axis=0)
+    axis = int(np.argmax(span))
+    lo = float(V[:, axis].min())
+    ctr = V[Q].mean(axis=1)
+    rel = (ctr[:, axis] - lo) / max(float(span[axis]), 1e-9)
+    band = np.clip((rel * 10).astype(np.int64), 0, 9)
+    bands = []
+    for b in range(10):
+        m = band == b
+        if not m.any():
+            continue
+        g30 = int((warp[m] > WARP_WOBBLE_DEG).sum())
+        if g30 == 0:
+            continue
+        bands.append({"band": b, "quads": int(m.sum()), "gt30": g30,
+                      "gt90": int((warp[m] > WARP_FOLD_DEG).sum()),
+                      "warp_mean": round(float(warp[m].mean()), 1),
+                      "warp_max": round(float(warp[m].max()), 1)})
+    top = np.argsort(-warp)[:8]
+    hot = [{"face": int(face_idx[i]), "warp": round(float(warp[i]), 1),
+            "band": int(band[i])} for i in top]
+    return {"warp_max": round(float(warp.max()), 1),
+            "gt30": int((warp > WARP_WOBBLE_DEG).sum()),
+            "gt90": int((warp > WARP_FOLD_DEG).sum()), "bands": bands, "hot": hot}
+
+
 def summarize(V, faces):
     """一次性给出布线质量汇总。纯函数，不读文件、不启 blender。"""
     V = np.asarray(V, dtype=float)
@@ -171,6 +210,7 @@ def summarize(V, faces):
     st = vertex_stats(n, faces, E)
     sing = singular_clusters(n, E, st["valence"], st["boundary"])
     arr95 = area_ratio_p95(V, faces, E)
+    wl = warp_locate(V, Q, qf["warp"], qi) if qi.size else None
     out = {
         "verts": n, "faces": nf, "h_mm": h * 1000,
         "edge_length_cv": cv,
@@ -187,6 +227,10 @@ def summarize(V, faces):
             "angle_dev_p95": _r(_pct(qf["angle_dev"], 95)),
             "warp_p95": _r(_pct(qf["warp"], 95)),
             "opp_edge_ratio_p95": _r(_pct(qf["opp_edge_ratio"], 95)),
+            **({"warp_max": wl["warp_max"], "warp_gt30": wl["gt30"], "warp_gt90": wl["gt90"],
+                "warp_bands": wl["bands"], "warp_hot": wl["hot"]} if wl else
+               {"warp_max": None, "warp_gt30": 0, "warp_gt90": 0,
+                "warp_bands": [], "warp_hot": []}),
         },
         "density": {"area_ratio_p95": _r(arr95[0]), "neighbor_pairs": arr95[1]},
         "singular": {"count": sing["count"], "max_cluster": sing["max_cluster"],
