@@ -23,14 +23,13 @@ REV 变更史：2026-12-01a 修 JPEG SOF 偏移（旧读法把「分量数<<8|�
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import os as _os, sys as _sys
 
 import riglib
 import sys, os, json, struct, math
 
 import glbchunk  # noqa: E402  （容器+accessor 唯一实现，R9-F5/R16-F7）
 import rigcheck_util  # noqa: E402  （sys.path 已含本目录：UTF-8 stdio 兜底）
-from mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
+from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（角键惰性建根）
 
 rigcheck_util.ensure_utf8_stdio()
 

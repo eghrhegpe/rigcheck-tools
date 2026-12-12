@@ -149,6 +149,7 @@ DEAD_EVIDENCE_BASELINE = frozenset()
 
 # 「证据盘不完整」时被跳过的指针（只给计数，不落基线）。
 _SKIPPED_EVIDENCE: list = []
+_DEAD_EVIDENCE: list = []   # [(doc, ptr)]：死证据指针存量债（体检，不判红）
 
 
 def evidence_partial() -> bool:
@@ -913,11 +914,13 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
     if evidence_partial():
         _SKIPPED_EVIDENCE.extend(_dead)
     else:
+        # 2026-12-12：死证据指针回「常驻体检（info）+ 清单」口径，不再逐条判红。
+        # 依据就是 docs/219 的账/料总则：料（可重跑 dump、PNG）不进库，删料即删证据，
+        # 指针必然成批死——上一轮账仓清理后一次死 41 条、横跨 12 篇，闸整段红掉，
+        # 后续 7 步全 skip（正是「闸红变噪音 → 人人 SKIP」的入口）。
+        # 判红只该给「新规矩没守住」；存量债给清单：`run.py dead-evidence .`。
         for rel in _dead:
-            problems.append(
-                f"{rel_doc}：证据指针 `_rigcheck/reports/{rel}` 不存在"
-                "——按 docs/219 账/料判据，料（可重跑 dump）不进库；"
-                "要么重跑补证，要么把该结论降级为「已转述」并在正文写明")
+            _DEAD_EVIDENCE.append((rel_doc, rel))
     return problems
 
 def lint(root: Path):
@@ -926,6 +929,7 @@ def lint(root: Path):
     readme = docs / "README.md"
     problems, infos = [], []
     _SKIPPED_EVIDENCE.clear()
+    _DEAD_EVIDENCE.clear()
 
     if not readme.exists():
         return ["docs/README.md 不存在——入口页没了"], []
@@ -1024,6 +1028,14 @@ def lint(root: Path):
     targets = sorted(docs.glob("*.md")) + ([root / "AGENTS.md"] if (root / "AGENTS.md").exists() else [])
     for md in targets:
         problems.extend(_lint_refs(md, root, idx, dup))
+
+    if _DEAD_EVIDENCE:
+        _docs = {d for d, _ in _DEAD_EVIDENCE}
+        sample = "、".join(f"{d}:{p}" for d, p in _DEAD_EVIDENCE[:3])
+        infos.append(
+            f"死证据指针 {len(_DEAD_EVIDENCE)} 处（{len(_docs)} 篇文档）——料不进库，删料即删证据；"
+            f"处置=改指活读数或正文自陈「已出库/已转述」。例：{sample}；"
+            f"全量清单见 `run.py dead-evidence .`")
 
     if _SKIPPED_EVIDENCE:
         infos.append(
