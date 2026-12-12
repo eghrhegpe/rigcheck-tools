@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 FROZEN = {
-    '_b4old_script_snapshot.py': 1,
     'align_workbench.py': 4,
     'anim_check.py': 2,
     'anim_clip_suite.py': 1,
