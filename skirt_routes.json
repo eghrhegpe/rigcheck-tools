@@ -1,0 +1,126 @@
+{
+  "_meta": {
+    "title": "裙骨级联撕裂路由表",
+    "gate_mm": 9.0,
+    "gate_source": "rigcheck_util.gate_mm() = 身高×0.9%",
+    "probe": "skirt_cascade_probe.py（wave_fwd/wave_back/wave_alt/root60）",
+    "how_to_use": "跑探针拿读数 → skirt_route.py <cascade.json> 判定 failure_class → 走 recommended、避开 forbidden",
+    "updated": "2026-12-12",
+    "adr": "ADR-009 二十.242/.243/.244"
+  },
+
+  "routes": [
+    {
+      "id": "v23_baseline_blend",
+      "what": "25 骨 × 3 层 × 8 列 + 裙腰 hips 0.33 软过渡，blend 内 5-8 影响",
+      "tool": "（无操作，即 v23 原始 blend）",
+      "max_inf": 8,
+      "readings": {"wave_fwd": 3.02, "wave_back": 3.01, "wave_alt": 7.53, "root60": 11.43},
+      "verdict": "PASS",
+      "when": "验收基准；只用于说明 5-8 影响能做到 3mm 级",
+      "note": "root60 已 11.43 超 gate——纯单骨 60° 是极端，v23 自己也不过"
+    },
+    {
+      "id": "export_glb_truncate",
+      "what": "VRM/glTF 导出硬截 top-4（按权重大小，非策略选择）",
+      "tool": "export_baseline.py",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 11.76, "wave_back": 12.13, "wave_alt": 14.77, "root60": 12.71},
+      "verdict": "FAIL",
+      "when": "当前交付件现状（v23/v24 glb 逐字相同）",
+      "note": "截断按权重大小取 4，跨列跨层组合最自然，是 4 影响下第二优"
+    },
+    {
+      "id": "weights_priority_top4",
+      "what": "非裙骨优先（先保 hips/spine/腿，再按大小补裙骨），EPS=0",
+      "tool": "weights_trim.py STRATEGY=priority EPS=0",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 9.35, "wave_back": 9.01, "wave_alt": 8.71, "root60": 11.33},
+      "verdict": "BEST_4INF",
+      "when": "max_inf > 4 且必须降到 4，且非裙骨承载躯干形变",
+      "note": "4 影响下最优，比 glb 好 20%，但 wave 仍超 gate 3.9%/0.1%；root60 超 26%"
+    },
+    {
+      "id": "weights_column",
+      "what": "按列轮转（每列先取 1 个），保证 8 列都有代表",
+      "tool": "weights_trim.py STRATEGY=column",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 10.04, "wave_back": 10.04, "wave_alt": 12.85, "root60": 11.33},
+      "verdict": "FAIL",
+      "when": "（不推荐）只在「担心某列全丢」时考虑，但要接受 p99 权重丢 45%",
+      "note": "列公平换来的代价是权重精度损失，级联比 priority 更差"
+    },
+    {
+      "id": "weights_relax",
+      "what": "priority + Gauss-Seidel 松弛 30 步（max_grad 3.2/m）",
+      "tool": "weights_trim.py STRATEGY=priority RELAX=30 GRAD=3.2",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 10.49, "wave_back": 9.76, "wave_alt": 11.83, "root60": 7.69},
+      "verdict": "FAIL",
+      "forbidden_when": ["裙骨 follow=0 且 25 骨同层"],
+      "note": "松弛把裙骨权重抹平成大片平均——root60 反而变好（7.69），wave 变差（10.49），不可用"
+    },
+    {
+      "id": "lod_layers2_soft_hips",
+      "what": "减层 3→2（17 骨）+ 列间软插值 + 裙腰 hips 渐变 HIPS_TOP=0.35",
+      "tool": "skirt_lod.py LAYERS=2",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 19.81, "wave_back": 19.68, "wave_alt": 13.2, "root60": 71.88},
+      "verdict": "FAIL",
+      "forbidden_when": ["需要层间平滑（wave_fwd 是主指标）"],
+      "note": "层数少=层骨变长（42→64mm），同角度下末端位移线性放大，wave 反而 6 倍差"
+    },
+    {
+      "id": "lod_layers2_nohips",
+      "what": "减层 2 但裙顶点 100% 归裙骨（清掉 hips）",
+      "tool": "skirt_lod.py LAYERS=2 HIPS_TOP=0",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 30.6, "wave_back": 30.4, "wave_alt": 20.35, "root60": 111.33},
+      "verdict": "FAIL",
+      "forbidden_when": ["任何情况"],
+      "note": "裙腰与躯干接缝硬断，root60 111mm。这是诊断「裙腰是否硬断」的对照极点"
+    },
+    {
+      "id": "lod_layers3_hardcol",
+      "what": "3 层但列硬归属（最近列）+ 三层宽核 LAYER_KERNEL=1.5",
+      "tool": "skirt_lod.py LAYERS=3 COL_MODE=hard LAYER_KERNEL=1.5",
+      "max_inf": 4,
+      "readings": {"wave_fwd": 38.9, "wave_back": 38.62, "wave_alt": 104.52, "root60": 71.88},
+      "verdict": "FAIL",
+      "forbidden_when": ["列间存在相对运动"],
+      "note": "列硬归属：相邻顶点分属两列，两列骨各绕自己 head 转，即使同角度也不同变换——wave_alt 104mm 是这条路的极刑证明"
+    }
+  ],
+
+  "failure_classes": [
+    {
+      "class": "influence_budget",
+      "signature": "max_inf <= 4 且 wave_fwd/back 同时 > gate，且比值接近（两向对称）",
+      "means": "4 影响装不下 3 层 × 2 列的过渡，是预算矛盾，不是排序问题",
+      "route": "weights_priority_top4",
+      "avoid": ["weights_relax", "lod_layers2_*", "lod_layers3_hardcol"],
+      "escalate": "若 priority 仍超 → 只能放宽 gate / 换 >4 影响管线 / 降 spring 摆幅"
+    },
+    {
+      "class": "waist_seam",
+      "signature": "root60 >> wave_fwd（3 倍以上）",
+      "means": "裙腰骨架与躯干接缝硬断，整片裙随 ROOT 硬转",
+      "route": "给裙腰顶点保留 hips 软过渡（HIPS_TOP≈0.35, WAIST_T≈0.25）",
+      "avoid": ["清光 hips"]
+    },
+    {
+      "class": "layer_spacing",
+      "signature": "层数 < 3 且 wave_fwd 随层数减少而上升",
+      "means": "每层骨过长，同角度末端位移放大",
+      "route": "回到 3 层",
+      "avoid": ["继续减层"]
+    },
+    {
+      "class": "column_break",
+      "signature": "wave_alt >> wave_fwd（2.5 倍以上）",
+      "means": "列边界硬断：相邻列骨绕不同 head 转",
+      "route": "列间软插值（每顶点混 2 列）",
+      "avoid": ["列硬归属", "减列"]
+    }
+  ]
+}

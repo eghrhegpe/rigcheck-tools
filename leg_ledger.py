@@ -45,6 +45,7 @@
 """
 import bpy
 import json
+import math
 import os
 import sys
 import types
@@ -56,7 +57,9 @@ if HERE not in sys.path:
 BAND = (0.04, 0.08)          # hip_crotch / H 的生理带（股骨头 0.53H − 裆 0.47H ≈ 0.06H）
 GAP_MM = (20.0, 90.0)        # 双腿间距带；超出上限的一律当「不是腿」（裙子/裙摆）
 LEG_TOKENS = ("thigh", "shin", "foot", "toe", "足", "ひざ")   # 后半段是 MMD/PMX 标准骨名
-LEG_SKIP = ("ik", "dummy", "shadow", "捩", "twist")          # IK 控制器/影子骨不收进腿组
+LEG_SKIP = ("ik", "dummy", "shadow", "捩", "twist", "mmd_")   # IK/影子骨，以及 mmd_tools 的
+#   mmd_edge_scale（权重恒为 1.0）——它当「最大权重组」时会把每个顶点都吃走，
+#   于是 PMX 的腿组读出 0 个顶点（2026-12-12 实测 14590/14590 顶点全被它抢走）
 SPILL_BAND = (0.0, 0.03)     # 腿骨权重上界 − 髋关节，允许 0–3%H 的过渡带
 PHYS_HIP = 0.53              # 股骨头中心 / 身高（人体测量经典值；会阴高 0.44–0.47 之上约 0.06）
 ANKLE_BAND = (0.015, 0.080)  # 踝高/H 的**实测**带：MMD 成品 7 个模型落在 0.016–0.078。
@@ -70,6 +73,8 @@ MMD_ROOT = os.path.join(os.path.dirname(HERE), "upstream", "blender_mmd_tools")
 #   thigh/H 0.1986–0.2542  中位 0.2340
 #   shin/H  0.2231–0.2677  中位 0.2373
 #   ankle/H 0.0164–0.0784  中位 0.0626（极散，所以踝只能宽判）
+GIRTH_N_MAX = 250          # 单腿单截面顶点数上限；超了说明裙/衣混进腿组（初音 46、
+#   芭芭拉偶像裙 180、koharu 大腿中段 137 但膝 193 已近上限）
 MMD_HIP_MEDIAN = 0.5305
 MMD_THIGH_MEDIAN = 0.2340
 
@@ -166,6 +171,69 @@ def leg_cover(objs, z0, z1, lo=(0.27, 0.36), base=(0.15, 0.25)):
     return (b / a if a else 0.0), a, b
 
 
+def leg_vertex_cloud(objs, min_w=0.5):
+    """腿组顶点的世界坐标。归属规则与 `weight_leg_group` 完全一致，只是保留每个点。"""
+    pts = []
+    for o in objs:
+        vg = {g.index: g.name for g in o.vertex_groups}
+        if not vg:
+            continue
+        mw = o.matrix_world
+        for v in o.data.vertices:
+            if not v.groups:
+                continue
+            cand = [g for g in v.groups
+                    if not any(x in vg.get(g.group, "").lower() for x in LEG_SKIP)]
+            if not cand:
+                continue
+            b = max(cand, key=lambda g: g.weight)
+            if b.weight < min_w:
+                continue
+            nm = vg.get(b.group, "")
+            if not any(t in nm.lower() for t in LEG_TOKENS):
+                continue
+            c = mw @ v.co
+            pts.append((c.x, c.y, c.z, nm))
+    return pts
+
+
+def girth_at(pts, z, band, side=None):
+    """某高度上单腿截面周长。side 为空时两侧都试，取点数多的那侧。
+
+    **判读数可信不看周长本身，看点数**：裙子/长衣一旦有顶点落进腿组，
+    截面就会从腿变成「腿+裙」的大环（koharu 踝上 734 点 → 2545mm）。
+    """
+    best = (None, 0, side)
+    for s in ((side,) if side in (1, -1) else (1, -1)):
+        sub = [p for p in pts if abs(p[2] - z) <= band and p[0] * s > 0]
+        if len(sub) < 8 or len(sub) <= (best[1] or 0):
+            continue
+        cx = sum(p[0] for p in sub) / len(sub)
+        cy = sum(p[1] for p in sub) / len(sub)
+        srt = sorted(sub, key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+        per = 0.0
+        for i in range(len(srt)):
+            a, b = srt[i], srt[(i + 1) % len(srt)]
+            per += math.hypot(a[0] - b[0], a[1] - b[1])
+        best = (per, len(sub), s)
+    return best
+
+
+def girth_verdict(n, pct=None, limit=GIRTH_N_MAX, cap=0.45):
+    """两条都要过：顶点数不超上限，且围长不超过 0.45H。
+
+    只看点数会漏（koharu 大腿中段只有 137 点，但 137 个点散在一个大环上，
+    量出 789mm=0.66H）。只看围长会误杀（芭芭拉大腿根 0.346H 是粗腿不是脏数据）。
+    """
+    if not n:
+        return "NO_DATA"
+    if n > limit:
+        return "CONTAMINATED"
+    if pct is not None and pct > cap:
+        return "CONTAMINATED"
+    return "OK"
+
+
 def weight_leg_group(objs, min_w=0.5):
     """按「每顶点最大权重骨」分组，返回腿组。
 
@@ -190,13 +258,16 @@ def weight_leg_group(objs, min_w=0.5):
             if not v.groups:
                 continue
             tot += 1
-            best = max(v.groups, key=lambda g: g.weight)
+            # **先剔再取最大**：mmd_tools 给每个顶点塞了 mmd_edge_scale（权重恒 1.0）
+            # 和 mmd_vertex_order，先取 max 会永远选中它们，腿组读出 0 个顶点。
+            cand = [g for g in v.groups
+                    if not any(x in vg.get(g.group, "").lower() for x in LEG_SKIP)]
+            if not cand:
+                continue
+            best = max(cand, key=lambda g: g.weight)
             if best.weight < min_w:
                 continue
-            nm = vg.get(best.group, "")
-            key = nm.split(".")[0]
-            if any(x in key.lower() for x in LEG_SKIP):
-                continue
+            key = vg.get(best.group, "").split(".")[0]
             if any(t in key.lower() for t in LEG_TOKENS):
                 d = grp[key]
                 d["z"].append((mw @ v.co).z)
@@ -439,6 +510,18 @@ def measure_ref(path, tol=0.02):
             if kv:
                 b["shin_pct_H"] = round((kv[0] - av[0]) / H, 4)
         r["bones"] = b
+    cloud = leg_vertex_cloud(objs)
+    if cloud and hv and kv and av:
+        gh = {}
+        sites = (("thigh_root", hv[0] - 0.06 * H), ("thigh_mid", (hv[0] + kv[0]) / 2),
+                 ("knee", kv[0]), ("calf", kv[0] - 0.33 * (kv[0] - av[0])),
+                 ("ankle_up", av[0] + 0.05 * H))
+        for key, z in sites:
+            per, n, s = girth_at(cloud, z, 0.025 * H)
+            gh[key] = ({"pct_H": round(per / H, 4), "mm": round(per * 1000, 1),
+                        "n": n, "verdict": girth_verdict(n, per / H)} if per else
+                       {"n": n, "verdict": girth_verdict(n)})
+        r["girth"] = gh
     ratio, pa, pb = leg_cover(objs, z0, z1)
     r["cover_ratio"] = round(ratio, 2)
     r["cover_perim_mm"] = [round(pa, 1), round(pb, 1)]

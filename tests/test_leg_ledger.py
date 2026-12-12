@@ -95,6 +95,15 @@ def test_hip_median_matches_phys():
     assert abs(L.MMD_HIP_MEDIAN - L.PHYS_HIP) < 0.005
 
 
+def test_girth_needs_two_checks():
+    """点数与围长必须同时看：单看一个都会放行脏数据。"""
+    import leg_ledger as L
+    assert L.girth_verdict(46, 0.2568) == "OK"            # 初音大腿根
+    assert L.girth_verdict(137, 0.6644) == "CONTAMINATED"  # koharu 大腿中段：点数不多，环很大
+    assert L.girth_verdict(600, 0.57) == "CONTAMINATED"    # 芭芭拉：点数超上限
+    assert L.girth_verdict(0) == "NO_DATA"
+
+
 CASES = [("踝骨三档", test_ankle_bands),
          ("裙摆拒绝", test_cover_rejects_skirt),
          ("裸腿放行", test_cover_accepts_bare_legs),
@@ -105,7 +114,8 @@ CASES = [("踝骨三档", test_ankle_bands),
          ("空件不崩", test_crotch_scan_empty),
          ("MMD 骨名进腿组", test_mmd_bones_are_leg_tokens),
          ("踝带按 MMD 校准", test_ankle_band_is_mmd_calibrated),
-         ("实测中位≈人体 0.53", test_hip_median_matches_phys)]
+         ("实测中位≈人体 0.53", test_hip_median_matches_phys),
+         ("腿粗双判据", test_girth_needs_two_checks)]
 
 if __name__ == "__main__":
     bad = 0

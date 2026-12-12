@@ -520,6 +520,13 @@ TOOLS = {
                    "补现有 6 姿势的盲区——skirt_45 只让整裙绕一个点转，层间无相对位移，看不出权重分配。"
                    "v23.blend 3.02mm 而 v23.glb 11.76mm（导出截断到 4），--strict 超 gate 退出 1",
     },
+    "skirt_route": {
+        "file": "skirt_route.py", "runner": "python",
+        "digest": ("ROUTE ", "Traceback"), "entry": None,
+        "purpose": "裙骨级联读数诊断器：读 skirt_cascade_probe 的 JSON → failure_class → 推荐/禁走路线。"
+                   "路由数据在 skirt_routes.json（8 条实验路线 + 4 类 failure）。rc=2 表示必须升级、别再改权重。"
+                   "负控用例 green（v23 基线 3.02）必须 0 class——root60 的 11.43 是单骨 60° 噪声，不是接缝断裂。",
+    },
     "skirt_lod": {
         "file": "skirt_lod.py", "runner": "blender",
         "digest": ("SKIRT_LOD ", "Traceback"), "entry": None,
