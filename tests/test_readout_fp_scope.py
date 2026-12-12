@@ -53,6 +53,14 @@ class ReadoutFpScope(unittest.TestCase):
         bad, _g, _u = toollint.check_readout_fingerprints(self.tool)
         self.assertEqual(bad, ["uv/甲/b_uv.json"], "真实测量值缺指纹必须红")
 
+    def test_unparsable_json_is_red_not_skipped(self):
+        """坏 JSON = 不能证明有指纹，必须进红桶；静默跳过等于把「没读」记成「合格」。"""
+        p = self.tool / "reports" / "uv" / "甲" / "c_uv.json"
+        p.write_text("{不是 json", encoding="utf-8")
+        readout_fp_baseline.FROZEN_FILES = []
+        bad, _g, _u = toollint.check_readout_fingerprints(self.tool)
+        self.assertTrue(any("c_uv.json" in b for b in bad), f"坏 JSON 必须在红桶：{bad}")
+
     def test_phantom_entry_is_reported(self):
         readout_fp_baseline.FROZEN_FILES = ["uv/甲/已删_uv.json"]
         _bad, gone, _u = toollint.check_readout_fingerprints(self.tool)

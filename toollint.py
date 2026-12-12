@@ -1819,7 +1819,9 @@ def check_readout_fingerprints(here: Path):
             continue
         try:
             d = _json.loads(p.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
+        except Exception as e:  # noqa: BLE001
+            # 解析不了 = 无法证明它带指纹，不能静默跳过（那是把「没读」记成「合格」）。
+            new_bad.append(f"{rel}（JSON 解析失败：{type(e).__name__}）")
             continue
         if not isinstance(d, dict):
             continue
