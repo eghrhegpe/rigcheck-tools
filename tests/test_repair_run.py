@@ -99,6 +99,7 @@ class Executor(unittest.TestCase):
             self.assertEqual(les[0]["result"], "fail")
             self.assertEqual(les[0]["rc"], 2)
             self.assertIn("rc=2", les[0]["note"])        # 工具原话入账，便于追责
+            self.assertIn("tier", les[0])                # 结论靠哪档证据，账上要有
             self.assertEqual(r["status"], "repaired")     # 第二轮才真的修好
 
     def test_subprocess_executor_returns_rc_and_output(self):
