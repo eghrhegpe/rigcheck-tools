@@ -11,6 +11,7 @@ import argparse, hashlib, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
 import shell_key
+from rigcheck_util import write_json  # noqa: E402
 
 BASE = os.path.join(os.path.dirname(__file__), '.work/trials/t3_shells/fanai_私服_weld_packed')
 FEAT = os.path.join(os.path.dirname(__file__), '.work/trials/t3_features/b1_v2_features.obj')
@@ -55,7 +56,7 @@ def build(mode, outpath):
                 'projection_note': 'front camera along x; image axes z(width)/y(height)',
                 'note': '无材质槽、无法线；tight 只裁发帽，不带脖子/衣领'}
     mpath = os.path.splitext(outpath)[0] + '_manifest.json'
-    json.dump(manifest, open(mpath, 'w'), ensure_ascii=False, indent=2)
+    write_json(mpath, manifest, indent=2)
     return manifest
 
 def main():

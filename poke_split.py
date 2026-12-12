@@ -15,6 +15,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import addon_utils
 import skirt_vis_core as VC
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outj = argv[0], argv[1]
@@ -78,7 +79,7 @@ for ang in ANGS:
               % (mode, ang, r["tripo_part_7"]["pairs"], r["tripo_part_7"]["vis"], r["tripo_part_7"]["area_mm2"],
                  r["tripo_part_4"]["pairs"], r["tripo_part_4"]["vis"], r["tripo_part_4"]["area_mm2"]))
 
-json.dump(rows, open(outj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(outj, rows, indent=1)
 print("SPLIT_JSON", outj)
 if ASSET and os.path.exists(ASSET):
     doc = json.load(open(ASSET, encoding="utf-8"))
@@ -86,5 +87,5 @@ if ASSET and os.path.exists(ASSET):
     mv["metric"] = "只看最外层外裙(part_7)：腿三角落在裙面外侧的三角对/面积；内衬单列（腿在内衬外≠可见）"
     mv["source"] = "poke_split.py " + os.path.basename(src)
     mv["rows"] = rows
-    json.dump(doc, open(ASSET, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(ASSET, doc, indent=1)
     print("SPLIT_MERGED", ASSET)

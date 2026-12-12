@@ -12,6 +12,7 @@
 import bpy, sys, os, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 import hand_region as HR
 from core.rig import bone_segs, mmd_segs, nearest_names
 from core.prefilter import chain_metrics, verdict as pf_verdict
@@ -210,4 +211,4 @@ from collections import Counter
 c = Counter(r["verdict"] for r in out)
 print("UF TOTAL=%d  %s" % (len(out), "  ".join("%s=%d" % kv for kv in sorted(c.items()))))
 os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
-json.dump(out, open(os.path.join(HERE, "reports", "unify_audit.json"), "w"), ensure_ascii=False, indent=1)
+_ru.write_json(os.path.join(HERE, "reports", "unify_audit.json"), out, indent=1)

@@ -93,7 +93,9 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 import skirt_metrics as SM  # 共用 edge_delta_mm / per_vertex_max / verdict_of（口径与 probe_deform 同源）
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:
@@ -105,7 +107,7 @@ os.makedirs(OUTD, exist_ok=True)
 
 
 def arg(name, default):
-    return _cliop(argv, name, default, eq=True)
+    return ru.cliop(argv, name, default, eq=True)
 
 
 DEGS = [float(x) for x in str(arg("DEGS", "45")).split(",")]
@@ -303,7 +305,7 @@ out = {
     "rows": [{k: v for k, v in r.items() if k != "vmax"} for r in rows],
     "shots": shots,
 }
-json.dump(out, open(os.path.join(OUTD, "strain_field.json"), "w"), ensure_ascii=False, indent=1)
+write_json(os.path.join(OUTD, 'strain_field.json'), out, indent=1)
 print("RESULT " + json.dumps({
     "script": "skirt_strain_field", "level": level,
     "skirt": [int(len(vidx)), int(len(E))], "gate_mm": GATE,

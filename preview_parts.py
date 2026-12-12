@@ -26,6 +26,7 @@ import shot_meta as SMETA  # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
@@ -217,7 +218,7 @@ def make_sheet(a, meta):
                        "tool=preview_parts.py + sheet.py"]}
     sp_path = os.path.join(outdir, "%s_sheet_spec.json" % a.tag)
     os.makedirs(outdir, exist_ok=True)
-    json.dump(spec, open(sp_path, "w"), ensure_ascii=False, indent=1)
+    write_json(sp_path, spec, indent=1)
     out = os.path.join(outdir, "%s_sheet.png" % a.tag)
     try:
         r = sp.run([py, os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out,
@@ -267,8 +268,7 @@ def main():
                 meta["objects"].append({"name": o.name, "faces": len(o.data.polygons)})
     outdir = os.path.abspath(a.outdir)
     os.makedirs(outdir, exist_ok=True)
-    json.dump(meta, open(os.path.join(outdir, "%s_meta.json" % a.tag), "w"),
-              ensure_ascii=False, indent=1)
+    write_json(os.path.join(outdir, '%s_meta.json' % a.tag), meta, indent=1)
     print("PREVIEW", a.tag, meta["mode"], "objects=%d" % len(objs))
     render(a, objs)
     if a.sheet:

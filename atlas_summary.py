@@ -5,6 +5,7 @@
 """
 import sys, os, json
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 A = sys.argv[1:]
 src = A[0]
@@ -42,10 +43,7 @@ print("\n-- 干净（有UV、无焊死、无碎屑）n=%d" % len([r for r in ok 
 for r in sorted([r for r in ok if r["uv"] and r["welded_shells"] == 0 and r["debris"] == 0], key=lambda r: -r["verts"])[:10]:
     print("  G %-50s v=%-6d uv_islands=%d" % (short(r["file"]), r["verts"], r["uv_islands"]))
 
-json.dump(dict(total=len(rows), ok=len(ok), error=len(bad), uv=n_uv,
-               welded=n_weld, debris=len([r for r in ok if r["debris"] > 0]),
-               debris_big=len([r for r in ok if r["debris"] >= 500])),
-          open(pre + "_summary.json", "w"), ensure_ascii=False, indent=1)
+write_json(pre + '_summary.json', dict(total=len(rows), ok=len(ok), error=len(bad), uv=n_uv, welded=n_weld, debris=len([r for r in ok if r['debris'] > 0]), debris_big=len([r for r in ok if r['debris'] >= 500])), indent=1)
 print("\nSCAN summary " + pre + "_summary.json")
 
 try:

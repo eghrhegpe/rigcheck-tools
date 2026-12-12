@@ -21,6 +21,7 @@ import sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import skirt_vis_core as VC
@@ -30,7 +31,7 @@ src, outj = argv[0], argv[1]
 
 
 def arg(name, default):
-    return _cliop(argv, name, default, eq=True)
+    return ru.cliop(argv, name, default, eq=True)
 
 
 ANG = [float(x) for x in arg("angles", "0,30,45,60,90").split(",")]
@@ -40,6 +41,7 @@ DEEP_MM = arg("deep", 1.0)
 Z0, Z1 = arg("z0", 0.395), arg("z1", 0.560)
 
 import addon_utils  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
 sc = bpy.context.scene
@@ -125,8 +127,7 @@ for ang in ANG:
               % (mode, ang, r["pairs"], r["vis_pairs"], r["vis_pct"], DEEP_MM,
                  r["deep_pairs"], r["max_depth_mm"], r["vis_area_mm2"], r["out_verts"], r["leg_verts"]))
 
-json.dump({"src": os.path.basename(src), "settle": SETTLE, "deep_mm": DEEP_MM, "rows": rows},
-          open(outj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(outj, {'src': os.path.basename(src), 'settle': SETTLE, 'deep_mm': DEEP_MM, 'rows': rows}, indent=1)
 print("VIS_JSON", outj)
 if DUMP:
     gmap = {}

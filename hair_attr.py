@@ -3,6 +3,7 @@ import os, sys, json, math, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shell_slice, uv_peek
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from collections import defaultdict
 
 def run(src, out, ANG=50.0, big=0.15, zback=-0.02, ymin=0.85):
@@ -50,7 +51,7 @@ def run(src, out, ANG=50.0, big=0.15, zback=-0.02, ymin=0.85):
               hair_ids=sorted(top+drape+split),
               pending_front=[r for r in drape if isl[r]['cz']>=0],
               parts={str(k):v for k,v in parts.items()})
-    json.dump(dump,open(out,'w'),ensure_ascii=False,indent=1)
+    write_json(out, dump, indent=1)
     print("ANG",ANG,"islands",len(isl),"hair_islands",dump['hair_islands'],
           "hair_faces",hair_faces,"pending",dump['pending_front'])
     for r in split: print(f"  split {r} {parts[r]['faces']}f hair{parts[r]['hair_part']} torso{parts[r]['torso_part']}")

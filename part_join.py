@@ -25,6 +25,7 @@ from collections import defaultdict
 
 import bpy
 import bmesh
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector
 
 
@@ -491,7 +492,7 @@ def main():
     print(json.dumps(payload, ensure_ascii=False, indent=1))
     if a.out_json:
         os.makedirs(os.path.dirname(os.path.abspath(a.out_json)), exist_ok=True)
-        json.dump(payload, open(a.out_json, "w"), ensure_ascii=False, indent=1)
+        write_json(a.out_json, payload, indent=1)
 
     if a.out_png:
         ring_idx = set()

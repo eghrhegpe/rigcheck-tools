@@ -22,6 +22,7 @@ import addon_utils
 import bmesh
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -490,7 +491,4 @@ if RENDER:
 print("RESID", json.dumps(resid, ensure_ascii=False))
 print("GAP", json.dumps(gap, ensure_ascii=False))
 print("PEN", json.dumps({str(k): v for k, v in PEN.items() if k % 10 == 0}, ensure_ascii=False))
-json.dump({"ang": ANG, "fit": FIT, "shape_err": {str(k): v for k, v in shape_err.items()}, "gap_mm": gap,
-           "pen_sim": {str(k): v for k, v in PEN.items()}},
-          open(os.path.join(outdir, "bake_%g.json" % ANG), "w", encoding="utf-8"),
-          ensure_ascii=False, indent=1)
+write_json(os.path.join(outdir, 'bake_%g.json' % ANG), {'ang': ANG, 'fit': FIT, 'shape_err': {str(k): v for k, v in shape_err.items()}, 'gap_mm': gap, 'pen_sim': {str(k): v for k, v in PEN.items()}}, indent=1)

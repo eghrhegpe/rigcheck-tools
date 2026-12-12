@@ -19,7 +19,7 @@ sys.path.insert(0, HERE)
 import pose_util  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from blame_pick import pick_blame  # noqa: E402
-from rigcheck_util import gate_mm as gate_of_height  # noqa: E402
+from rigcheck_util import gate_mm as gate_of_height  # noqa: E402, write_json
 from shotlib import ortho_setup, shot, views, render  # 取景/出图唯一入口  # noqa: E402
 from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
 from mathutils import Vector  # noqa: E402  （取景唯一入口：不手写相机欧拉）
@@ -536,12 +536,7 @@ def main():
     # ---- 出图选择：每部位最坏一条 + 所有 FAIL ----
     import shot_meta as _SM   # 抬头只要 sha/time，别让图册自己猜
     _src = bpy.data.filepath or ""
-    json.dump({"gate_mm": round(gate, 2), "height_m": round(h, 4), "parts": parts_meta,
-               "asset": os.path.splitext(os.path.basename(_src))[0],
-               "source_sha8": _SM.sha8(_src) if _src else "",
-               "generated": _SM.when_string(),
-               "failed_total": sum(p["failed"] for p in parts_meta),
-               "rows_total": len(rows)}, open(os.path.join(out, "part_suite.json"), "w"), ensure_ascii=False, indent=1)
+    write_json(os.path.join(out, 'part_suite.json'), {'gate_mm': round(gate, 2), 'height_m': round(h, 4), 'parts': parts_meta, 'asset': os.path.splitext(os.path.basename(_src))[0], 'source_sha8': _SM.sha8(_src) if _src else '', 'generated': _SM.when_string(), 'failed_total': sum((p['failed'] for p in parts_meta)), 'rows_total': len(rows)}, indent=1)
 
     if not do_render:
         pose_util.unmute_all()
@@ -672,8 +667,7 @@ def main():
 
     pose_util.unmute_all()
     clear_pose(arm, keep_mode=True)
-    json.dump({"panels": panels, "gate_mm": round(gate, 2), "height_m": round(h, 4)},
-              open(os.path.join(out, "panels.json"), "w"), ensure_ascii=False, indent=1)
+    write_json(os.path.join(out, 'panels.json'), {'panels': panels, 'gate_mm': round(gate, 2), 'height_m': round(h, 4)}, indent=1)
     print(f"→ {out}: rows={len(rows)} failed={sum(p['failed'] for p in parts_meta)} panels={len(panels)}")
 
 

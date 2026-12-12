@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402, write_json
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402
@@ -179,10 +179,7 @@ def main():
     sx, sy = art_w / a_m["w"], art_h / a_m["h"]
     print(f"立绘中位 h={art_h:.0f} w={art_w:.0f} chin_y={art_chin:.0f} 头高离散度={spread:.1%}")
     print(f"sx={sx:.3f} sy={sy:.3f}  HSCALE修正={sx / sy:.3f}  dz={(a_m['y_chin'] - art_chin):+.0f}px(需上移为负)")
-    json.dump({"arts": arts, "art_median": {"h": art_h, "w": art_w, "chin": art_chin},
-               "model": a_m, "sx": sx, "sy": sy,
-               "hscale_fix": sx / sy, "dz_px": a_m["y_chin"] - art_chin},
-              open(prefix + ".json", "w"), ensure_ascii=False, indent=2)
+    write_json(prefix + '.json', {'arts': arts, 'art_median': {'h': art_h, 'w': art_w, 'chin': art_chin}, 'model': a_m, 'sx': sx, 'sy': sy, 'hscale_fix': sx / sy, 'dz_px': a_m['y_chin'] - art_chin}, indent=2)
     # 汇总板
     tiles = []
     for tag, a in arts:

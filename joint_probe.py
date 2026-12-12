@@ -16,6 +16,7 @@
 """
 import bpy, sys, os, json, math
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
@@ -210,5 +211,5 @@ for name, ops in POSES.items():
         bpy.ops.render.render(write_still=True)
         bpy.data.objects.remove(cam, do_unlink=True)
 
-json.dump(rows, open(os.path.join(outdir, "joint.json"), "w"), ensure_ascii=False, indent=1)
+write_json(os.path.join(outdir, 'joint.json'), rows, indent=1)
 print("JP done " + os.path.join(outdir, "joint.json"))

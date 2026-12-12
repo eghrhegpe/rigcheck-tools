@@ -21,6 +21,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
@@ -306,6 +307,5 @@ for t in spec["tests"]:
         bpy.ops.render.render(write_still=True)
 
 clear_pose()
-json.dump({"spec": os.path.basename(spec_path), "rig": os.path.basename(bpy.data.filepath),
-           "results": results}, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(out_path, {'spec': os.path.basename(spec_path), 'rig': os.path.basename(bpy.data.filepath), 'results': results}, indent=1)
 print("AM wrote " + out_path)

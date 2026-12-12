@@ -11,6 +11,7 @@ Tripo 交付骨架有 11 个根：thigh/pelvis/breast/shoulder/upper_arm 六对�
 import sys, os, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
+from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix
 
 LINK = [
@@ -84,5 +85,4 @@ print("LINKWORLD max_abs_diff=%.6f" % worst, file=sys.stderr)
 bpy.ops.export_scene.gltf(filepath=a.out, export_format="GLB", use_selection=False)
 print("LINKED %s -> %s" % (a.glb, a.out), file=sys.stderr)
 if a.json:
-    json.dump({"glb": a.glb, "linked": plan, "skipped": skipped, "matrix_diff": worst},
-              open(a.json, "w"), ensure_ascii=False, indent=1)
+    write_json(a.json, {'glb': a.glb, 'linked': plan, 'skipped': skipped, 'matrix_diff': worst}, indent=1)

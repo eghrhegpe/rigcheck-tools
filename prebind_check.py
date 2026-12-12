@@ -14,6 +14,7 @@ import os
 import sys
 
 import bpy
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 from core.prebind import BONE_GAP_OK, DROOP_OK, report
 
@@ -91,7 +92,7 @@ def main(argv):
         except Exception as e:
             res.append({"asset": os.path.basename(p), "skip": "ERROR", "err": str(e)[:160]})
     if out:
-        json.dump(res, open(out, "w"), ensure_ascii=False, indent=1)
+        write_json(out, res, indent=1)
     bad = 0
     for r in res:
         v = r.get("verdict") or r.get("skip")

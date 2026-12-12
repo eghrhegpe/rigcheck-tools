@@ -36,6 +36,7 @@ from matplotlib.collections import PolyCollection, LineCollection
 import part_peek as pp
 import rigcheck_util as ru
 import edge_diag
+from rigcheck_util import write_json  # noqa: E402
 
 ru.ensure_utf8_stdio()
 
@@ -199,9 +200,7 @@ def main(argv=None):
     sev = {k: sum(1 for p in parts if p.get('severity') == k) for k in ('ERR', 'WARN', 'INFO', 'OK')}
     sev['STRUCTURAL'] = sum(1 for p in parts if p.get('severity_tag') == 'STRUCTURAL')
     js = os.path.join(out, f'suspects_{stem}.json')
-    json.dump({'file': a.mesh, 'purpose': a.purpose, 'parts': len(parts), 'summary': sev,
-               'suspects': [{k: p.get(k) for k in keys} for p in parts]},
-              open(js, 'w'), ensure_ascii=False, indent=1)
+    write_json(js, {'file': a.mesh, 'purpose': a.purpose, 'parts': len(parts), 'summary': sev, 'suspects': [{k: p.get(k) for k in keys} for p in parts]}, indent=1)
 
     print(f'分级 ERR {sev["ERR"]} / WARN {sev["WARN"]} / INFO {sev["INFO"]} / OK {sev["OK"]}'
           f'（历史 suspect 读数 {sum(1 for p in parts if p.get("suspect"))}）')

@@ -12,6 +12,7 @@
 """
 import argparse, collections, json, os, sys, colorsys, random
 import bpy
+from rigcheck_util import write_json  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector
 
@@ -99,7 +100,7 @@ def main():
     print("BIG_SHELLS", big)
     print("FUSED", [it["shell"] for it in rep["items"] if it["fused"]])
     if a.report:
-        json.dump(rep, open(a.report, "w"), ensure_ascii=False, indent=2)
+        write_json(a.report, rep, indent=2)
     print("RENDERED", a.out)
 
 

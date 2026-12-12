@@ -24,6 +24,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -49,7 +50,7 @@ has_prop = any("IK_FK" in arm.pose.bones[n].keys() for n in PARENTS)
 rec = {"file": SRC.split("/")[-1], "bones": len(arm.data.bones), "has_switch": bool(has_prop)}
 if not has_prop:
     rec["verdict"] = "NO_SWITCH"
-    json.dump(rec, open(OUT, "w"), ensure_ascii=False, indent=1)
+    write_json(OUT, rec, indent=1)
     print("IKM", json.dumps(rec, ensure_ascii=False))
     raise SystemExit(0)
 
@@ -129,7 +130,7 @@ def side_mesh(side):
 
 if not ms:
     rec["verdict"] = "NO_MESH"
-    json.dump(rec, open(OUT, "w"), ensure_ascii=False, indent=1)
+    write_json(OUT, rec, indent=1)
     print("IKM", json.dumps(rec, ensure_ascii=False))
     raise SystemExit(0)
 
@@ -239,5 +240,5 @@ if "L" in side_res and "R" in side_res and "ratio" in side_res["L"] and "ratio" 
     rec["verdict"] = "OK" if (rec["mode_ok"] and worst_move >= MM * 0.8) else "MISMATCH"
 else:
     rec["verdict"] = "PARTIAL"
-json.dump(rec, open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, rec, indent=1)
 print("IKM", json.dumps(rec, ensure_ascii=False))

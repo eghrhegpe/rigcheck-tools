@@ -11,6 +11,7 @@ import sys, os, json, hashlib
 import numpy as np
 from PIL import Image
 import os, sys
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from riglib import sha256_file
 
 argv = sys.argv[1:]
@@ -74,7 +75,7 @@ res = {"tool": "eye_px.py", "rev": 2,
        "n_green_components": len(comps),
        "components_ge8px": big,
        "note": "连通块 = 虹膜候选（mask 依 --mask 模式）；一个连通块可能含双眼或多张脸（Tripo 会在图集里画多张脸）"}
-json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(out, res, indent=1)
 print(json.dumps({k: v for k, v in res.items() if k != "components_ge8px"}, ensure_ascii=False))
 for c in big[:12]:
     print(c)

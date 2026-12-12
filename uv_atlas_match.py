@@ -24,6 +24,7 @@ import json
 import sys
 
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
@@ -142,7 +143,7 @@ def main():
     if vis is not None and a.vis:
         vis.save(a.vis); print("UVATLAS VIS", a.vis)
     if a.json:
-        json.dump(r, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        write_json(a.json, r, indent=1)
         print("UVATLAS JSON", a.json)
     return 0
 

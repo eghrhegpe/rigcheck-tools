@@ -12,6 +12,7 @@ import json
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -97,7 +98,7 @@ def main(argv=None):
     rows = sweep(arm, bvh_of(mesh))
     print("BONEINSIDE", json.dumps({"rig": src.split("/")[-1], "rows": rows}, ensure_ascii=False))
     if dst:
-        json.dump({"rig": src, "rows": rows}, open(dst, "w"), ensure_ascii=False, indent=1)
+        write_json(dst, {'rig': src, 'rows': rows}, indent=1)
     return 0
 
 

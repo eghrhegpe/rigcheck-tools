@@ -27,7 +27,7 @@ rcParams["font.family"] = ["Noto Serif CJK SC", "DejaVu Sans"]
 rcParams["axes.unicode_minus"] = False
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402, write_json
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402
@@ -193,7 +193,7 @@ def main():
            "head_h": chin - crown, "sx": sx, "sy": sy, "g": g, "anisotropy": aniso,
            "dx_px": dx, "uniform": bool(aniso <= 1.03), "out": out}
     if ap.get("--json"):
-        json.dump(res, open(ap["--json"], "w"), ensure_ascii=False, indent=2)
+        write_json(ap['--json'], res, indent=2)
     print(f"sheet → {out}")
     print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in res.items()},
                      ensure_ascii=False))

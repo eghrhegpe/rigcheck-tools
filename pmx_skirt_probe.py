@@ -24,6 +24,7 @@ import re
 import sys
 
 import pymeshio.pmx.reader as PMXR
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 SK = re.compile(r"カート|skirt|裾|裙|SK_", re.I)
 SHAPE = {0: "球", 1: "盒", 2: "胶囊"}
@@ -110,7 +111,7 @@ def main(argv):
         print("PARSE_FAIL %-34s %s" % (f, e))
     if "--json" in argv:
         out = argv[argv.index("--json") + 1]
-        json.dump({"rows": rows, "fail": fail}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        write_json(out, {'rows': rows, 'fail': fail}, indent=1)
         print("PMX_JSON", out)
     return 0
 

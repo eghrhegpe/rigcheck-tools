@@ -23,6 +23,7 @@ import json
 import sys
 
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 NECK_LO = 0.70
 SMOOTH = 2
@@ -193,8 +194,7 @@ def main():
     md = fmt(rows)
     print("HEAD " + md.replace("\n", "\nHEAD "))
     if a.out:
-        json.dump({t: m for t, m in rows}, open(a.out, "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=1)
+        write_json(a.out, {t: m for t, m in rows}, indent=1)
         print("HEAD JSON", a.out)
     if a.png:
         sets = load(a.json)

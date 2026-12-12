@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+from rigcheck_util import write_json  # noqa: E402
 
 ASSETS = ("茉子", "丛雨", "小春", "芳乃", "芦花", "莲", "独角兽", "百可花", "静羽", "蕾娜", "所长",
           "matsuri", "congyu", "koharu", "fangnai", "luhua", "unicorn", "hyakka", "shizuhane")
@@ -167,8 +168,7 @@ def main():
         open(a.md, "w", encoding="utf-8").write(md)
         print("TRIAGE MD", a.md)
     if a.js:
-        json.dump({"counts": cnt, "rows": rows}, open(a.js, "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=1)
+        write_json(a.js, {'counts': cnt, 'rows': rows}, indent=1)
         print("TRIAGE JSON", a.js)
     return 0
 

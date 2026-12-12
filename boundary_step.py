@@ -2,6 +2,7 @@
 用法: blender -b <blend> --python boundary_step.py -- <blend> [--json out]
 """
 import bpy,sys,json,math,numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 argv=sys.argv[sys.argv.index("--")+1:]
 src=argv[0]; out=argv[1] if len(argv)>1 else None
 bpy.ops.wm.open_mainfile(filepath=src)
@@ -100,4 +101,4 @@ for (n1,i1),(n2,i2) in pairs:
 js=np.array(js)
 print("JACCARD n=%d median=%.3f p05=%.3f zero=%.1f%%"%(len(js),float(np.median(js)),float(np.percentile(js,5)),float((js==0).mean()*100))
 )
-if out: json.dump(res,open(out,"w"),ensure_ascii=False,indent=1)
+if out: write_json(out, res, indent=1)

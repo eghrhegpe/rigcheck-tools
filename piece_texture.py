@@ -35,6 +35,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
 import blender_path
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 BLENDER = blender_path.find()
 # 2026-12-11 改名：原名 `_bpy_piece.py` 被 toollint 当「临时脚本」扣红，
 # 而它是本脚本真正依赖的 Blender 侧内核（有 `piece_texture.py` 调用）——临时的是名字不是文件。
@@ -388,7 +389,7 @@ def main():
         for d in info[:12]:
             print("  ", d)
         if a.json:
-            json.dump(info, open(a.json, "w"), ensure_ascii=False, indent=1)
+            write_json(a.json, info, indent=1)
 
     elif a.op == "export":
         V, VT, F = parse_obj(a.obj)

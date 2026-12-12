@@ -62,6 +62,7 @@ if "--draw" in sys.argv:
 
 import bpy, bmesh
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, part, png = argv[0], argv[1], argv[2]
@@ -161,8 +162,7 @@ for r in rows:
 print("WAIST_FLIP z=%.3f (半径由收到放)" % waist_dr if waist_dr else "WAIST_FLIP none")
 print("WAIST_CREASE z=%.3f (折痕 p95 峰值)" % crease_peak)
 
-json.dump(dict(part=part, rows=rows, flip=waist_dr, crease_peak=crease_peak),
-          open(os.path.splitext(png)[0] + ".json", "w"), ensure_ascii=False, indent=1)
+write_json(os.path.splitext(png)[0] + '.json', dict(part=part, rows=rows, flip=waist_dr, crease_peak=crease_peak), indent=1)
 
 
 if __name__ == "__main__" and argv and argv[0] == "--draw":

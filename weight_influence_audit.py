@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import bpy
+from rigcheck_util import write_json  # noqa: E402
 
 
 def main(argv):
@@ -65,8 +66,7 @@ def main(argv):
         print("WI %-22s max_infl=%d over=%d/%d" % (r["part"], r["max_infl"], r["over"], r["verts"]))
     print("WI total over=%d parts=%d max=%d" % (bad, len(rows), o["max"]))
     if o["json"]:
-        json.dump({"max": o["max"], "over_total": bad, "parts": rows}, open(o["json"], "w"),
-                  ensure_ascii=False, indent=1)
+        write_json(o['json'], {'max': o['max'], 'over_total': bad, 'parts': rows}, indent=1)
     return 0 if bad == 0 else 1
 
 

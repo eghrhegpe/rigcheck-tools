@@ -29,6 +29,7 @@ except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 import bind_audit  # noqa: E402
 import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
@@ -357,7 +358,7 @@ def main(argv=None) -> int:
         _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)),
                     tol_mm=_tol)
         contract_path = os.path.join(work, "03_contract.json")
-        json.dump(_c, open(contract_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        _ru.write_json(contract_path, _c, indent=1)
         manifest["stages"].append({"stage": "contract", "params": {"bone": _bone, "deg": float(o.get("contract-deg", 10.0))},
                                    "out": contract_path, "sha256": _sha256(contract_path),
                                    "verdict": _c["verdict"]})

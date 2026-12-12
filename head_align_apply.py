@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402, write_json
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402
@@ -239,7 +239,7 @@ def main():
             print(f"  - {f['code']}: {f['why']}")
         print("  → 按规则不产出 sx/sy（宁可报错不产废数）")
         if json_out:
-            json.dump({"fail": FAIL}, open(json_out, "w"), ensure_ascii=False, indent=2)
+            write_json(json_out, {'fail': FAIL}, indent=2)
         return 2
 
     art_h = float(np.median([a["h"] for _, a in arts]))
@@ -282,7 +282,7 @@ def main():
            "dz_world": (dy_bottom / ppw) if ppw else None, "ppw": ppw,
            "uniform": bool(aniso <= 1.03), "need_move": bool(need_move), "next_build": rec}
     if json_out:
-        json.dump(res, open(json_out, "w"), ensure_ascii=False, indent=2)
+        write_json(json_out, res, indent=2)
         print("  json →", json_out)
     return 0
 

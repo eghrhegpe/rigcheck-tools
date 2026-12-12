@@ -32,6 +32,7 @@ import subprocess
 import sys
 import threading
 import io
+from rigcheck_util import write_json  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -179,9 +180,7 @@ def main(argv=None):
     print("rc 分布:", Counter(r.get("rc") for r in done if r.get("ran")).most_common(6))
 
     os.makedirs(os.path.dirname(a.json), exist_ok=True)
-    json.dump({"candidates": len(rows), "runnable": len(runnable),
-               "ready": [r["file"] for r in good], "detail": done},
-              open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(a.json, {'candidates': len(rows), 'runnable': len(runnable), 'ready': [r['file'] for r in good], 'detail': done}, indent=1)
     print("→ %s" % os.path.relpath(a.json, ROOT))
     for r in good[:40]:
         print("  %-42s rc=%d  %-24s lines=%d" % (r["file"], r["rc"], r["exit"], r["stdout_lines"]))
@@ -274,9 +273,7 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
             (keep if ok else drop).append((f, why))
             print("%s %-42s %s" % ("KEEP" if ok else "DROP", f, why))
     print("APPLY 接上 %d，回滚/跳过 %d" % (len(keep), len(drop)))
-    json.dump({"keep": keep, "drop": drop},
-              open(os.path.join(ROOT, "reports", "verdict_apply.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    write_json(os.path.join(ROOT, 'reports', 'verdict_apply.json'), {'keep': keep, 'drop': drop}, indent=1)
     return 0
 
 

@@ -17,6 +17,7 @@
 import sys, os, json, math, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Vector, Matrix
 from rig_name_map import SLOTS, REQUIRED, map_names
 
@@ -198,4 +199,4 @@ for slot in [s.strip() for s in a.slots.split(",") if s.strip()]:
              rec.get("skin_moved_pct") or -1, rec["weight_verts"]), file=sys.stderr)
 
 if a.json:
-    json.dump(out, open(a.json, "w"), ensure_ascii=False, indent=1)
+    write_json(a.json, out, indent=1)

@@ -18,6 +18,7 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pose_util  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 MASK_D = 0.06   # 关节屏蔽半径：离任意 DEF 骨头 6cm 内视为「正常关节带」
 CTRLS = ["spine_fk.002", "chest", "neck", "upper_arm_fk.L", "upper_arm_fk.R",
@@ -107,7 +108,7 @@ def main():
         worst.sort(reverse=True)
         rows.append({"pair_idx": pi, "worst": worst[:5]})
         print(f"PAIR {pi}{' [关节已屏蔽]' if mask_flag else ''}: " + " | ".join(f"{w[0]:.1f}mm @{w[1][-6:]}" for w in worst[:3]))
-    json.dump({"pairs": pairs, "deg": deg, "rows": rows}, open(out, "w"), ensure_ascii=False, indent=1)
+    write_json(out, {'pairs': pairs, 'deg': deg, 'rows': rows}, indent=1)
     print("→", out)
 
 

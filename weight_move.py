@@ -16,6 +16,7 @@ import json
 import sys
 
 import bpy
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 
 def parse(argv):
@@ -89,7 +90,7 @@ def main():
     for n, c in per_group.items():
         print("WMOVE   %-18s 顶点=%d" % (n, c))
     if a.report:
-        json.dump(rep, open(a.report, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        write_json(a.report, rep, indent=1)
         print("WMOVE REPORT", a.report)
     if a.out:
         bpy.ops.wm.save_as_mainfile(filepath=a.out)

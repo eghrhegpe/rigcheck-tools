@@ -21,6 +21,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.obj_import(filepath=obj)
 
 import colorsys
+from rigcheck_util import write_json  # noqa: E402
 info = []
 mats = []
 for o in [x for x in bpy.context.scene.objects if x.type == 'MESH']:
@@ -115,7 +116,5 @@ cam.location = (mx[fwd]+3.0, (mn[1]+mx[1])/2, mx[up]-0.10*H)
 cam_data.ortho_scale = 0.30*H
 shoot(os.path.join(outdir, "shells_head.png"))
 
-json.dump({"file": os.path.basename(obj), "H": H, "up": "XYZ"[up],
-           "bbox": [list(mn), list(mx)], "shells": info},
-          open(os.path.join(outdir, "shells.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(os.path.join(outdir, 'shells.json'), {'file': os.path.basename(obj), 'H': H, 'up': 'XYZ'[up], 'bbox': [list(mn), list(mx)], 'shells': info}, indent=1)
 print("json →", os.path.join(outdir, "shells.json"))

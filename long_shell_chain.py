@@ -39,6 +39,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import topo
 import bpy, sys, json
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 from collections import defaultdict
 from mathutils import Vector
 
@@ -166,6 +167,5 @@ for ci, c in enumerate(info, 1):
 bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)
 print("[saved]", BLEND_OUT)
 if REPORT:
-    json.dump(dict(blend=BLEND_OUT, chains=info), open(REPORT,"w",encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    write_json(REPORT, dict(blend=BLEND_OUT, chains=info), indent=1)
     print("[report]", REPORT)

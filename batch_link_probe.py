@@ -6,6 +6,7 @@
 import sys, os, json, math, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector
 from rig_name_map import map_names
 
@@ -117,5 +118,5 @@ for f in files:
         print("BLP FAIL %-34s %s" % (name, e), file=sys.stderr)
 
 if a.json:
-    json.dump(rows, open(a.json, "w"), ensure_ascii=False, indent=1)
+    write_json(a.json, rows, indent=1)
 print("BLP DONE %d/%d" % (len(rows), len(files)), file=sys.stderr)

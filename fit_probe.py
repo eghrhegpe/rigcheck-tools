@@ -57,6 +57,7 @@ def skinned_meshes():
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
@@ -178,7 +179,7 @@ def main():
               "verdict": "REVIEW" if hard else ("WARN" if soft else "OK"),
               "rows": rows}
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-    json.dump(report, open(out, "w"), ensure_ascii=False, indent=1)
+    write_json(out, report, indent=1)
 
     print("骨-网格体检：DEF %d 骨 / 蒙皮件 %d" % (len(rows), len(meshes)))
     print("  硬缺陷 EMPTY/FAR：%s" % (report["hard"] or "无"))

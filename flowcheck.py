@@ -23,7 +23,7 @@ if HERE not in sys.path:
 from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
 import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
 import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
-from rigcheck_util import (ensure_utf8_stdio, ledger_path, auto_bind_root,  # noqa: E402
+from rigcheck_util import (ensure_utf8_stdio, ledger_path, auto_bind_root,  # noqa: E402, write_json
                            load_obj_faces)
 ensure_utf8_stdio()
 
@@ -395,7 +395,7 @@ def main(argv=None):
     else:
         print('\n结论：存在首次亮红项——它就是「漏步骤」的位置，先修它，别跳过继续。')
     if a.json_out:
-        json.dump(out_json, open(a.json_out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        write_json(a.json_out, out_json, indent=1)
     # 退出码：原先隐性返回 None → CLI 永远 0，doctor 收不到结论（2026-11-29 修）
     return 0 if first_red else 1
 

@@ -21,6 +21,7 @@ import json
 import sys
 
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
@@ -196,7 +197,7 @@ def main():
             r["iris_per_mille_H"], r["eye_dist_per_mille_H"], r["eye_y_from_top_per_mille_H"],
             "H=%.3f" % r["total_h_units"] if "total_h_units" in r else "", r["units_per_px"]))
     if a.json:
-        json.dump(r, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        write_json(a.json, r, indent=1)
         print("EYE JSON", a.json)
     return 0
 

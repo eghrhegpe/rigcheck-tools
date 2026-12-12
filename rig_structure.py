@@ -13,6 +13,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0] if argv else bpy.data.filepath
@@ -131,7 +132,7 @@ report = dict(src=os.path.basename(SRC), verts=nv, bones=len(arm.data.bones),
               zero_bones=zero, shells=int(nc), bones_detail=bones,
               far_weight=sorted(far, reverse=True)[:8],
               cross_side=sorted(xside, reverse=True)[:8])
-json.dump(report, open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, report, indent=1)
 
 multi = sorted([b for b in bones if b["islands"] > 1], key=lambda x: -x["islands"])
 print("AUDIT " + json.dumps({k: report[k] for k in

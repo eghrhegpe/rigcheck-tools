@@ -10,6 +10,7 @@
 """
 import sys, json, struct, glob
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 A = sys.argv[1:]
 path = A[0]
@@ -130,5 +131,5 @@ for side in ("L", "R"):
                      mesh_H=round(Hm, 4))
 
 if jout:
-    json.dump(out, open(jout, "w"), ensure_ascii=False, indent=1)
+    write_json(jout, out, indent=1)
     print("RIG json " + jout)

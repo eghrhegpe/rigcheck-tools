@@ -21,6 +21,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -40,7 +41,7 @@ for o in bpy.data.objects:
 rec = {"file": SRC.split("/")[-1], "bones": len(arm.data.bones), "mm": MM, "kind": "mmd_ref"}
 if not arm.pose.bones.get("足ＩＫ.L"):
     rec["verdict"] = "NOT_MMD"
-    json.dump(rec, open(OUT, "w"), ensure_ascii=False, indent=1)
+    write_json(OUT, rec, indent=1)
     print("REF", json.dumps(rec, ensure_ascii=False))
     raise SystemExit(0)
 
@@ -146,5 +147,5 @@ if all("ratio" in v for v in side_res.values()):
     rec["verdict"] = "OK"
 else:
     rec["verdict"] = "PARTIAL"
-json.dump(rec, open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, rec, indent=1)
 print("REF", json.dumps(rec, ensure_ascii=False))

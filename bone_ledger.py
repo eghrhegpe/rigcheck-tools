@@ -10,6 +10,7 @@
 import bpy, sys, os, json, glob, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 from core.proportions import ledger, group_deviations, severity
 
 ROOT = "/home/user/dev/AI-3d-model-library/rigcheck-dist"
@@ -91,5 +92,5 @@ for role, members in sorted(groups.items()):
 report["meta"] = meta
 report["ledger"] = ledgers
 os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
-json.dump(report, open(os.path.join(HERE, "reports", "bone_ledger.json"), "w"), ensure_ascii=False, indent=1)
+_ru.write_json(os.path.join(HERE, "reports", "bone_ledger.json"), report, indent=1)
 print("\nP1 WROTE reports/bone_ledger.json  pieces=%d groups=%d" % (len(ledgers), len(groups)))

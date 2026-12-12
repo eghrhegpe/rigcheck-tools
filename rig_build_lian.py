@@ -15,6 +15,7 @@
   blender -b -P rig_build_lian.py -- <in.obj> <out.blend> <render_dir>
 """
 import bpy, sys, os, math, json
+from rigcheck_util import write_json  # noqa: E402
 from mathutils import Vector, Matrix
 
 LAT_SPAN_MIN = 0.20
@@ -287,9 +288,4 @@ if __name__ == "__main__":
         bpy.data.objects.remove(o, do_unlink=True)
     bpy.ops.wm.save_as_mainfile(filepath=dst)
     print("LB SAVED", dst)
-    json.dump(dict(tip=tip, wrist=wr[0], wrist_r=wr[1], shoulder=sh, elbow=elbow,
-                   hand_len=hand_len, stats=stats,
-                   parts=len(parts), sources=dict(wrist="measured", tip="measured",
-                                                  shoulder="assumed 0.10H", elbow="inferred midpoint")),
-              open("/home/user/dev/AI-3d-model-library/_rigcheck/reports/lian_arm.json", "w"),
-              ensure_ascii=False, indent=1)
+    write_json('/home/user/dev/AI-3d-model-library/_rigcheck/reports/lian_arm.json', dict(tip=tip, wrist=wr[0], wrist_r=wr[1], shoulder=sh, elbow=elbow, hand_len=hand_len, stats=stats, parts=len(parts), sources=dict(wrist='measured', tip='measured', shoulder='assumed 0.10H', elbow='inferred midpoint')), indent=1)

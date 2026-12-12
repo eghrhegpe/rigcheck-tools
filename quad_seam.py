@@ -25,6 +25,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uv_probe as up  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 arg = cli.opt_in(argv)
@@ -274,8 +275,5 @@ print(f"RESULT islands={islands} cover={cov*100:.1f}% overlap={ov} p95={p95} p99
 
 blend = os.path.join(outdir, f"{name}_repaired.blend")
 bpy.ops.wm.save_as_mainfile(filepath=blend)
-json.dump({**stats, "islands_final": int(islands), "cover": round(cov, 4),
-           "overlap": ov, "p95": p95, "p99": p99},
-          open(os.path.join(outdir, f"{name}_repair.json"), "w", encoding="utf-8"),
-          ensure_ascii=False, indent=1)
+write_json(os.path.join(outdir, f'{name}_repair.json'), {**stats, 'islands_final': int(islands), 'cover': round(cov, 4), 'overlap': ov, 'p95': p95, 'p99': p99}, indent=1)
 print("BLEND", blend)

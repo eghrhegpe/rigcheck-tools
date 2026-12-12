@@ -10,6 +10,7 @@
 """
 import sys, os, json, collections
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 A = sys.argv[1:]
 src = A[0]
@@ -47,12 +48,7 @@ for s, n in ser.most_common():
     w = sum(1 for r in sub if r["welded_shells"] > 0)
     print("CLASS  %-24s n=%-3d welded=%-3d uv=%-3d" % (s, n, w, sum(1 for r in sub if r["uv"])))
 
-json.dump(dict(total=len(rows), uv=uv, count=dict(cnt),
-               series={s: dict(n=n,
-                               welded=sum(1 for r in rows if r["series"] == s and r["welded_shells"] > 0),
-                               uv=sum(1 for r in rows if r["series"] == s and r["uv"]))
-                       for s, n in ser.items()}),
-          open(pre + "_class.json", "w"), ensure_ascii=False, indent=1)
+write_json(pre + '_class.json', dict(total=len(rows), uv=uv, count=dict(cnt), series={s: dict(n=n, welded=sum((1 for r in rows if r['series'] == s and r['welded_shells'] > 0)), uv=sum((1 for r in rows if r['series'] == s and r['uv']))) for s, n in ser.items()}), indent=1)
 print("CLASS json " + pre + "_class.json")
 
 try:

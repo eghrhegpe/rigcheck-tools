@@ -29,7 +29,7 @@ RIG = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RIG)
 from riglib import (clear_pose, depsgraph_bbox, fetch_tris, import_model, mesh_children,  # noqa: E402
                     pick_armature, sample_world)
-from rigcheck_util import argv_after_ddash, gate_mm  # noqa: E402
+from rigcheck_util import argv_after_ddash, gate_mm  # noqa: E402, write_json
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot",
         "spine", "chest", "neck", "head", "hips")
@@ -161,8 +161,7 @@ def main():
         "max_crease_gt30_any": int(c30.max()),
         "total_interior_edges": int(sum(len(tops[k]) for k in tops)),
     }
-    json.dump({"summary": summary, "rows": rows}, open(out, "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    write_json(out, {'summary': summary, 'rows': rows}, indent=1)
     print("SUMMARY", json.dumps(summary, ensure_ascii=False))
     worst = sorted(rows, key=lambda r: -r["crease_gt30"])[:6]
     for r in worst:

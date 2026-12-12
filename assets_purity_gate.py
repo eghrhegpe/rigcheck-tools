@@ -17,6 +17,7 @@ v17/v19/v20 用一个不在黑名单里的目录名 `绑定基线/` 就绕过去
 退码：有 FAIL → 1，否则 0。
 """
 import argparse, json, os, struct, sys
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 SKIP_DIRS = {".git", "node_modules", "upstream", "__pycache__"}
 
@@ -115,7 +116,7 @@ def main():
         fails, stats = scan(a.root)
     out = {"root": a.root, "stats": stats, "fails": fails, "ok": not fails}
     if a.json:
-        json.dump(out, open(a.json, "w"), ensure_ascii=False, indent=1)
+        write_json(a.json, out, indent=1)
     if not a.quiet:
         print(f"资源区纯度闸 {a.root}")
         print(f"  obj {stats['obj']} | glb {stats['glb']}（无骨 {stats['glb_no_skin']}）| "

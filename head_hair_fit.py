@@ -29,6 +29,7 @@ o=[x for x in bpy.context.selected_objects if x.type=='MESH'][0]
 o.data.transform(o.matrix_world); o.matrix_world=Matrix.Identity(4)
 # 剪掉下巴以下（长辫会一路垂到 z=0，不剪会把头部包围盒拉长）
 import bmesh
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 bm=bmesh.new(); bm.from_mesh(o.data)
 kill=[f for f in bm.faces if sum(v.co.z for v in f.verts)/len(f.verts) < clip_z]
 bmesh.ops.delete(bm, geom=kill, context='FACES')
@@ -143,7 +144,7 @@ def fit(head_obj, ref_png, out_dir, clip_z=0.60, px=900, sx=(0.70,1.30,0.02), sy
            "model_head_px": int(head_px), "best": {"iou": round(iou,4), "sy": round(sy_b,4),
            "sx": round(sx_b,4), "world_scale_z": round(scale_world,4)}, "clip_z": clip_z}
     Image.fromarray(overlay.astype(np.uint8)).save(os.path.join(out_dir, "fit_overlay.png"))
-    json.dump(res, open(os.path.join(out_dir, "fit.json"), "w"), ensure_ascii=False, indent=1)
+    write_json(os.path.join(out_dir, 'fit.json'), res, indent=1)
     return res
 
 if __name__ == "__main__":

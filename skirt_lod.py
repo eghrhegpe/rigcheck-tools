@@ -30,6 +30,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
@@ -246,6 +247,6 @@ rep = {"layers": LAYERS, "cols": NCOL, "new_bones": len(new_names) + 1,
 print("SKIRT_LOD", json.dumps(rep, ensure_ascii=False))
 if REPORT:
     os.makedirs(os.path.dirname(REPORT) or ".", exist_ok=True)
-    json.dump(rep, open(REPORT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(REPORT, rep, indent=1)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(OUT))
 print("SAVED", os.path.abspath(OUT))

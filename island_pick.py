@@ -15,6 +15,7 @@
                                                   [--min-n 300] [--island L07,R07]
 """
 import bpy, sys, os, json
+from rigcheck_util import write_json  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:]
 src = A[0]
@@ -53,13 +54,7 @@ if sel:
 
 if jout:
     os.makedirs(os.path.dirname(os.path.abspath(jout)), exist_ok=True)
-    json.dump(dict(source=os.path.basename(src), H=round(fr["H"], 4),
-                   axes=dict(up=fr["up"], lat=fr["lat"], dep=fr["dep"]),
-                   verts=len(o.data.vertices), islands=len(lst), warn=warn,
-                   guess_sleeve=[r["id"] for r in sl], guess_hand=[r["id"] for r in hd],
-                   items=[{k: v for k, v in r.items() if k not in ("verts", "root")}
-                          for r in lst]),
-              open(jout, "w"), ensure_ascii=False, indent=1)
+    write_json(jout, dict(source=os.path.basename(src), H=round(fr['H'], 4), axes=dict(up=fr['up'], lat=fr['lat'], dep=fr['dep']), verts=len(o.data.vertices), islands=len(lst), warn=warn, guess_sleeve=[r['id'] for r in sl], guess_hand=[r['id'] for r in hd], items=[{k: v for k, v in r.items() if k not in ('verts', 'root')} for r in lst]), indent=1)
     print("PICK json " + jout)
 
 if dump:

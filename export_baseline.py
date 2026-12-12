@@ -13,6 +13,7 @@ import sys
 from datetime import datetime
 
 import bpy
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTD, TAG = argv[0], argv[1], argv[2]
@@ -143,5 +144,5 @@ manifest = dict(
     notes=["权重 ≤4 影响（VRM 要求）", "无动画通道", "裙仍为 hips 刚体", "发链 spring 为占位参数"],
 )
 jp = os.path.join(OUTD, TAG + ".manifest.json")
-json.dump(manifest, open(jp, "w"), ensure_ascii=False, indent=2)
+write_json(jp, manifest, indent=2)
 print("MANIFEST", jp)

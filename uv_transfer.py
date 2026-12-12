@@ -13,6 +13,7 @@ import argparse
 import sys
 
 import bpy
+from rigcheck_util import write_json  # noqa: E402
 
 
 def key(co):
@@ -80,9 +81,7 @@ def main():
         print("UVT purge skip", e)
     if a.report:
         import json
-        json.dump({"src": a.src, "obj": a.obj, "hit": hit, "miss": miss,
-                   "rate": round(rate, 4), "verdict": "OK" if rate >= a.min_hit else "FAIL"},
-                  open(a.report, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        write_json(a.report, {'src': a.src, 'obj': a.obj, 'hit': hit, 'miss': miss, 'rate': round(rate, 4), 'verdict': 'OK' if rate >= a.min_hit else 'FAIL'}, indent=1)
         print("UVT REPORT", a.report)
     if rate < a.min_hit:
         print("UVT 命中率不足，不写文件")

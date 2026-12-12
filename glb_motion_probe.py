@@ -11,6 +11,7 @@ fbx 已经数过 FbxAnimStack；glb 侧一直没有对应判据，只靠文件�
 用法: python3 glb_motion_probe.py <filelist.txt|glob> [--json out.json]
 """
 import sys, os, json, struct
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 A = sys.argv[1:]
 src = A[0]
@@ -71,5 +72,5 @@ for r in moved:
         os.path.basename(r["file"])[-40:], r["anims"], r["channels"], ",".join(r["names"])[:50]))
 
 if jout:
-    json.dump(rows, open(jout, "w"), ensure_ascii=False, indent=1)
+    write_json(jout, rows, indent=1)
     print("PROBE json " + jout)

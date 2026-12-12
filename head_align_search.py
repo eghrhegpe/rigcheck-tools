@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402, write_json
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402
@@ -138,7 +138,7 @@ def main():
            "world": {"scale_mul": sy, "width_mul": sx / sy,
                      "dz": dy / ppw, "dx": dx / ppw}}
     if json_out:
-        json.dump(res, open(json_out, "w"), ensure_ascii=False, indent=2)
+        write_json(json_out, res, indent=2)
         print("json →", json_out)
     return 0
 

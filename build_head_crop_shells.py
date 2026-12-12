@@ -11,6 +11,7 @@ import argparse, hashlib, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
 import shell_key
+from rigcheck_util import write_json  # noqa: E402
 
 ROOT = os.path.dirname(__file__)
 BASE = os.path.join(ROOT, '.work/trials/t3_shells/fanai_私服_weld_packed')
@@ -59,7 +60,7 @@ def build(mode, outpath):
          'pieces':stats,'source_sha256':src_sha,'face_bbox_fraction_front':round(frac,4),
          'projection_note':'front along x; image z(width)/y(height)',
          'note':'12 features 未切；body_head 只取上半，无全身；无材质槽、无法线（write_obj 不写）'}
-    json.dump(man,open(os.path.splitext(outpath)[0]+'_manifest.json','w'),ensure_ascii=False,indent=2)
+    write_json(os.path.splitext(outpath)[0] + '_manifest.json', man, indent=2)
     return man
 
 def main():

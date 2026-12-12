@@ -19,7 +19,7 @@ import bpy, numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, import_model, mesh_children, pick_armature, sample_world
-from rigcheck_util import dual_worst, stretch_stats
+from rigcheck_util import dual_worst, stretch_stats, write_json
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/rigcheck-binding/千恋万花-常陆茉子/制服/.work")  # name-ok: rig_names 只发源于这个 .work（未落库），换目录直接 ImportError，不存在静默改名失效
 from rig_names import resolver
 
@@ -56,7 +56,7 @@ cands = [(m, _foot_cnt(m)) for m in ms]
 mesh, n_foot_best = max(cands, key=lambda t: t[1])
 if n_foot_best == 0:
     print("IK_SKIP no mesh carries DEF-foot weights >0.5")
-    json.dump({"skip": "no_foot_verts"}, open(OUT, "w"), ensure_ascii=False, indent=1)
+    write_json(OUT, {'skip': 'no_foot_verts'}, indent=1)
     raise SystemExit(0)
 vg = {g.name: g.index for g in mesh.vertex_groups}
 
@@ -186,5 +186,5 @@ res["symmetry_stretch"] = round(abs(res["L"]["stretch_p99"] - res["R"]["stretch_
 res["both"] = dual_worst(res["L"], res["R"])
 res["mm"] = MM
 res["mode"] = MODE
-json.dump(res, open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, res, indent=1)
 print("IK_ACCEPT", json.dumps(res, ensure_ascii=False))

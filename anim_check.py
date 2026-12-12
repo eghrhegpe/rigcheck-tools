@@ -15,6 +15,7 @@
   blender -b -P anim_check.py -- <file.blend> [more.blend ...]
 """
 import bpy, sys, os, json, math
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 HAIR_KEYS = ("hair", "髪", "发", "发型", "bangs", "ponytail", "braid", "ahoge", "sidelock")
 
@@ -177,4 +178,4 @@ if __name__ == "__main__":
         old = {}
     for r in out:
         old[r["file"]] = r
-    json.dump(list(old.values()), open(p, "w"), ensure_ascii=False, indent=1)
+    write_json(p, list(old.values()), indent=1)

@@ -16,6 +16,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -124,8 +125,7 @@ for k, ids in pieces.items():
                      rigid_share=round(float((ro[ids] > 0.98).mean()), 2)))
 
 rows.sort(key=lambda r: (-r["verts"]))
-json.dump(dict(src=os.path.basename(SRC), H=round(H, 3), groups=len(rows), detail=rows),
-          open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, dict(src=os.path.basename(SRC), H=round(H, 3), groups=len(rows), detail=rows), indent=1)
 
 print("PIECE pieces=%d  impure>0.35: %d  span>0.25: %d  cross_side: %d  <50v: %d" % (
     len(rows), sum(1 for r in rows if r["impurity"] > 0.35),

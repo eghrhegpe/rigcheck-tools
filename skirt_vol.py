@@ -20,6 +20,7 @@ import bpy
 import bmesh
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -27,7 +28,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
 def arg(name, default):
-    return _cliop(argv, name, default, eq=True)
+    return ru.cliop(argv, name, default, eq=True)
 
 
 def closed_bvh(V, F, weld=2e-5, fill=True):
@@ -105,7 +106,7 @@ def phantom(out):
                 out_n += 1
         rows.append({"d_mm": round(d * 1000, 1), "outside_pts": out_n, "pts": len(LV), "boundary_edges": nb})
         print("PHANTOM d=%6.1fmm  体外点=%4d/%d  (焊后边界边 %d)" % (d * 1000, out_n, len(LV), nb))
-    json.dump(rows, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(out, rows, indent=1)
     print("PHANTOM_JSON", out)
 
 
@@ -116,6 +117,7 @@ if argv and argv[0] == "phantom":
 
 # ---------------- 资产模式 ----------------
 import addon_utils  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 src, outj = argv[0], argv[1]
@@ -195,6 +197,5 @@ for ang in ANGS:
         print("VOL %-6s %3.0f°  腿顶点在裙体外 %3d/%4d (%.2f%%)  最远 %.2fmm  焊后边界边 %d"
               % (mode, ang, out_n, tested, 100.0 * out_n / max(1, tested), dmax * 1000, nb))
 
-json.dump({"src": os.path.basename(src), "piece": GARM, "rows": rows},
-          open(outj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(outj, {'src': os.path.basename(src), 'piece': GARM, 'rows': rows}, indent=1)
 print("VOL_JSON", outj)

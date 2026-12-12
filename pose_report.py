@@ -10,6 +10,7 @@
 """
 import sys, os, json
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from PIL import Image
 
 d = sys.argv[1]
@@ -66,4 +67,4 @@ for j, r in enumerate(rows):
 out = os.path.join(d, "pose_sheet.png")
 sheet.save(out)
 print("REPORT sheet " + out)
-json.dump(checks, open(os.path.join(d, "pose_checks.json"), "w"), ensure_ascii=False, indent=1)
+write_json(os.path.join(d, 'pose_checks.json'), checks, indent=1)

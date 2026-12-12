@@ -18,6 +18,7 @@ import json
 import sys
 
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 
 def main(argv):
@@ -63,7 +64,7 @@ def main(argv):
         res["verdict"], o["z_min"], o["z_max"], res["n"], res["p50"], res["p95"], res["mx"],
         o["tol"], res["over_tol"]))
     if o["json"]:
-        json.dump(res, open(o["json"], "w"), ensure_ascii=False, indent=1)
+        write_json(o['json'], res, indent=1)
     return 0 if res["verdict"] == "OK" else 1
 
 

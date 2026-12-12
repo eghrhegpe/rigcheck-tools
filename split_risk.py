@@ -16,6 +16,7 @@ import argparse, json, os, sys
 import bpy, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import topology
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Vector
 
 EPS = 1e-5
@@ -115,7 +116,7 @@ def main():
     objs = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons)]
     r = analyze(objs) or {}
     r["blend"] = bpy.data.filepath
-    json.dump(r, open(a.out, "w"), ensure_ascii=False, indent=1)
+    write_json(a.out, r, indent=1)
     print("RISK", json.dumps({k: r[k] for k in ("objects", "shells", "max_shell", "tiny",
                                                 "inner", "mirror", "zero", "axis")},
                              ensure_ascii=False))

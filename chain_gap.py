@@ -10,6 +10,7 @@
 该骨组权重占比 <1% 判缺。裙片/发件/硬质件默认豁免，可用 --rigid 白名单补充。
 """
 import bpy, sys, os, json
+from rigcheck_util import write_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=None):
@@ -87,5 +88,4 @@ for r in bad:
              ", ".join(x.replace("DEF-", "") for x in r["missing"])))
 print("VERDICT " + ("FAIL" if bad else "OK"))
 j = kv("json")
-if j: json.dump({"rows": rows, "missing": bad, "verdict": "FAIL" if bad else "OK"},
-                open(j, "w"), ensure_ascii=False, indent=1)
+if j: write_json(j, {'rows': rows, 'missing': bad, 'verdict': 'FAIL' if bad else 'OK'}, indent=1)

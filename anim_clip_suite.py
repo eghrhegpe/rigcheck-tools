@@ -28,6 +28,7 @@ from mathutils import Matrix, Quaternion, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.ik import aim, set_orientation  # noqa: E402
 import anim_verdict  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_path = argv[0]
@@ -845,5 +846,5 @@ for name in clips_wanted:
             bpy.ops.render.render(write_still=True)
 
 clear()
-json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(out_path, out, indent=1)
 print("CLIP wrote " + out_path)

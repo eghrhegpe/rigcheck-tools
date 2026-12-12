@@ -22,6 +22,7 @@ import bpy
 import bmesh
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -31,10 +32,7 @@ os.makedirs(outdir, exist_ok=True)
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return ru.cliop(argv, name, default, eq=True)
 
 
 ANG = arg("ang", 45.0)
@@ -45,6 +43,7 @@ LIFT = 12          # 抬腿用几帧
 SETTLE0 = 10       # 抬腿前先让布在重力下静一静
 
 import addon_utils  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
 sc = bpy.context.scene
@@ -79,7 +78,7 @@ def bake_copy(name, newname, weld=None):
     return new
 
 
-# ---- 布：外裙 ----
+# ---- 布：第一层（part_7，蓝荷叶边）----
 skirt = bake_copy("tripo_part_7", "CLOTH_skirt", weld=2e-5)
 me = skirt.data
 zmax = max(v.co.z for v in me.vertices)
@@ -102,8 +101,33 @@ cs.vertex_group_mass = "PIN"
 cs.pin_stiffness = 1.0
 cloth.collision_settings.use_collision = (arg("nocoll", 0) == 0)
 cloth.collision_settings.distance_min = 0.004
-cloth.collision_settings.use_self_collision = False
+cloth.collision_settings.use_self_collision = (arg("selfcol", 0) == 1)
 cs.effector_weights.gravity = 1.0
+
+LAYER2 = arg("layer2", 1)
+skirt2 = None
+if LAYER2:
+    skirt2 = bake_copy("tripo_part_4", "CLOTH_dress", weld=2e-5)
+    me2 = skirt2.data
+    vg2 = skirt2.vertex_groups.new(name="PIN")
+    pin2 = [v.index for v in me2.vertices if v.co.z > 0.545]   # 上半身钉死，只有裙段自由
+    vg2.add(pin2, 1.0, "REPLACE")
+    for m in list(skirt2.modifiers):
+        skirt2.modifiers.remove(m)
+    c2 = skirt2.modifiers.new("Cloth", "CLOTH")
+    s2 = c2.settings
+    s2.quality = 6
+    s2.mass = 0.3
+    s2.air_damping = 1.0
+    s2.tension_stiffness = 15
+    s2.compression_stiffness = 15
+    s2.shear_stiffness = 5
+    s2.bending_stiffness = 1.0
+    s2.vertex_group_mass = "PIN"
+    s2.pin_stiffness = 1.0
+    c2.collision_settings.use_collision = (arg("nocoll", 0) == 0)
+    c2.collision_settings.distance_min = 0.004
+    c2.collision_settings.use_self_collision = (arg("selfcol", 0) == 1)
 
 # ---- 碰撞体：两条腿 ----
 legs = []
@@ -198,13 +222,25 @@ for f in range(1, FRAMES + 1):
         if best < 0.2:
             gaps.append(best)
     gap_min = min(gaps) * 1000 if gaps else -1
+    n_pen2 = 0
+    P2 = []
+    if skirt2 is not None:
+        ev2 = skirt2.evaluated_get(dg)
+        m2 = ev2.to_mesh()
+        P2 = [skirt2.matrix_world @ v.co for v in m2.vertices]
+        for p in P2:
+            for bvh, _V in leg_bvhs:
+                if inside(bvh, p):
+                    n_pen2 += 1
+                    break
+        ev2.to_mesh_clear()
     zlow = min(v.z for v in P)
     zmean = sum(v.z for v in P) / len(P)
     if f % 10 == 0 or f in (1, SETTLE0, SETTLE0 + LIFT, FRAMES):
         rows.append({"f": f, "pen_verts": n_pen, "hem_z_min": round((zlow - 0.0) * 1000, 1),
                      "z_mean": round(zmean * 1000, 1)})
-        print("CLOTH f=%3d  陷进腿里的布顶点=%3d  最近贴合=%.1fmm  最低 z=%.1fmm  平均 z=%.1fmm"
-              % (f, n_pen, gap_min, zlow * 1000, zmean * 1000))
+        print("CLOTH f=%3d  蓝荷叶边陷腿=%3d  白裙陷腿=%3d  最近贴合=%.1fmm  最低 z=%.1fmm"
+              % (f, n_pen, n_pen2, gap_min, zlow * 1000))
 
 if RENDER:
     sc.render.engine = "BLENDER_EEVEE"
@@ -247,6 +283,5 @@ if RENDER:
         bpy.ops.render.render(write_still=True)
         print("SHOT", sc.render.filepath)
 
-json.dump(rows, open(os.path.join(outdir, "cloth_%s_%g.json" % (MODE, ANG)), "w", encoding="utf-8"),
-          ensure_ascii=False, indent=1)
+write_json(os.path.join(outdir, 'cloth_%s_%g.json' % (MODE, ANG)), rows, indent=1)
 print("CLOTH_JSON", os.path.join(outdir, "cloth_%s_%g.json" % (MODE, ANG)))

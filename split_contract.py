@@ -24,6 +24,7 @@ import bpy
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 import asset_contract as ac  # noqa: E402  五项的唯一实现
 import verdict_map as qa       # noqa: E402  六档 QA 结论（docs/1157，additive）
 import gate_rc                # noqa: E402  退出码语义唯一事实源
@@ -143,7 +144,7 @@ def island_baseline_diff(stats, path):
             base.setdefault(r["obj"], {"islands": r["islands"], "min_area_mm2": r["min_area_mm2"]})
     meta.update({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "count": len(base)})
     os.makedirs(os.path.dirname(fp), exist_ok=True)
-    json.dump(dict(base, _meta=meta), open(fp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    _ru.write_json(fp, dict(base, _meta=meta), indent=1)
     return base, new, lost
 
 

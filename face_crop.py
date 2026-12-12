@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 import rigcheck_util  # noqa: E402
-from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
+from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）, write_json
 
 obj, tex = sys.argv[1], sys.argv[2]
 opt = cli.opt_in(argv)
@@ -128,7 +128,7 @@ print(json.dumps(res, ensure_ascii=False, indent=1))
 
 jout = opt("--json")
 if jout:
-    json.dump(res, open(jout, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(jout, res, indent=1)
     print("json →", jout)
 
 out = opt("--out")

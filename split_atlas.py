@@ -18,6 +18,7 @@
 """
 import bpy, sys, os, json
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:]
 src = A[0]
@@ -134,12 +135,7 @@ if _debris:
 
 if jout:
     os.makedirs(os.path.dirname(os.path.abspath(jout)), exist_ok=True)
-    json.dump(dict(source=os.path.basename(src), verts=n, count=cnt,
-                   welded=[r["shell"] for r in welded],
-                   cross=cross,
-                   uv_ids=order_uv,
-                   uv_warn=[]),
-              open(jout, "w"), ensure_ascii=False, indent=1)
+    write_json(jout, dict(source=os.path.basename(src), verts=n, count=cnt, welded=[r['shell'] for r in welded], cross=cross, uv_ids=order_uv, uv_warn=[]), indent=1)
     print("ATLAS json " + jout)
 
 if dump:

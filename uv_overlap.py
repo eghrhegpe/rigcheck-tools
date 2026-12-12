@@ -21,6 +21,7 @@
 import sys, os, json
 import glbchunk  # noqa: E402  （同目录）
 import struct  # noqa: F401
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 
 def load(path):
@@ -400,7 +401,7 @@ def main():
     if r.get("verdict") in ("NO_UV", "TOO_BIG"):
         print("UVOVL %s → %s：%s" % (r["glb"], r["verdict"], r.get("why", "")))
         if a.json:
-            json.dump(r, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            write_json(a.json, r, indent=1)
         return 0
     print("UVOVL %s 三角=%d 占用率=%.3f 重叠面=%.4f%% 重叠面积=%.5f%% 对=%d 镜像壳=%d 翻绕=%d 退化=%d → %s" % (
         r["glb"], r["tris_total"], r.get("utilization") or 0.0,
@@ -409,7 +410,7 @@ def main():
         r.get("flipped_winding", 0), r.get("degenerate", 0), v))
     r["verdict"] = v
     if a.json:
-        json.dump(r, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        write_json(a.json, r, indent=1)
         print("UVOVL JSON", a.json)
     if a.md:
         open(a.md, "w", encoding="utf-8").write(

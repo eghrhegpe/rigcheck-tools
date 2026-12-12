@@ -11,6 +11,8 @@ import sys
 import bpy, sys, os, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
+from rigcheck_util import write_json  # noqa: E402
 from core.pose import classify
 
 ROOT = "/home/user/dev/AI-3d-model-library/rigcheck-dist"
@@ -43,18 +45,14 @@ for f in FILES:
           r["angle_L"], r["angle_R"], r["src"]))
     if r["pose"] != "T_POSE":
         side = os.path.join(os.path.dirname(f), os.path.basename(f) + ".pose_blocked.json")
-        json.dump(dict(pose=r["pose"], angle_L=r["angle_L"], angle_R=r["angle_R"],
-                       reason="§二十.149 非 T-pose 禁止进入骨架/权重管线"),
-                  open(side, "w"), ensure_ascii=False, indent=1)
+        write_json(side, dict(pose=r['pose'], angle_L=r['angle_L'], angle_R=r['angle_R'], reason='§二十.149 非 T-pose 禁止进入骨架/权重管线'), indent=1)
 
 from collections import Counter
 c = Counter(r["pose"] for r in rows)
 print("PS TOTAL=%d  %s" % (len(rows), "  ".join("%s=%d" % kv for kv in sorted(c.items()))))
 
 blocked = [r for r in rows if r["pose"] != "T_POSE"]
-json.dump(dict(generated_from="pose_scan.py", tol_T=15, tol_A=60,
-               blocked=blocked, allowed=[r for r in rows if r["pose"] == "T_POSE"]),
-          open(os.path.join(QDIR, "MANIFEST.json"), "w"), ensure_ascii=False, indent=1)
+write_json(os.path.join(QDIR, 'MANIFEST.json'), dict(generated_from='pose_scan.py', tol_T=15, tol_A=60, blocked=blocked, allowed=[r for r in rows if r['pose'] == 'T_POSE']), indent=1)
 os.makedirs(os.path.join(HERE, "reports"), exist_ok=True)
-json.dump(rows, open(os.path.join(HERE, "reports", "pose_ledger.json"), "w"), ensure_ascii=False, indent=1)
+_ru.write_json(os.path.join(HERE, "reports", "pose_ledger.json"), rows, indent=1)
 print("PS WROTE %s" % os.path.join(QDIR, "MANIFEST.json"))

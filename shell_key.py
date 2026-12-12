@@ -8,6 +8,7 @@
 from __future__ import annotations
 import argparse, json
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 
 def load_obj(path):
     vs, fs = [], []
@@ -140,7 +141,7 @@ def main(argv=None):
     s1, s2 = shells(V1, F1), shells(V2, F2)
     r = match(s1, s2, a.dist_tol, a.face_tol, a.face_abs)
     sm, ok = summarize(r, len(s1), len(s2)); sm['ok'] = ok; sm.update(r)
-    if a.json: json.dump(sm, open(a.json, 'w'), ensure_ascii=False, indent=2)
+    if a.json: write_json(a.json, sm, indent=2)
     print(json.dumps(sm, ensure_ascii=False, indent=2))
     return 0 if ok else 1
 

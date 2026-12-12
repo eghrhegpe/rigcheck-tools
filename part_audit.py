@@ -13,6 +13,7 @@ import sys
 
 import bpy
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0] if argv else bpy.data.filepath
@@ -103,7 +104,7 @@ keys_b = {k: sorted(v) for k, v in keys_b.items()}
 
 rep = dict(src=os.path.basename(SRC), H=round(H, 3), shells=int(nc),
            part_attr=audit(keys_a, "part"), tripo_mat=audit(keys_b, "material"))
-json.dump(rep, open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, rep, indent=1)
 
 a = rep["part_attr"]
 print("AUDIT part_groups=%d  impure>0.35: %d  span>0.25: %d" % (

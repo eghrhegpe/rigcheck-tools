@@ -25,6 +25,7 @@ import sys
 import bpy
 import bmesh
 import mathutils
+from rigcheck_util import write_json  # noqa: E402
 
 CUT_DEFAULT = 0.78
 
@@ -119,8 +120,7 @@ def main():
     res = {"src": os.path.basename(obj), "cut_frac": a.cut, "up_axis": "XYZ"[up],
            "cut_at_blender_z": round(z_cut, 4),
            "head": stats(head_path), "body": stats(body_path)}
-    json.dump(res, open(os.path.join(outdir, "cut_stats.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    write_json(os.path.join(outdir, 'cut_stats.json'), res, indent=1)
     print("CUT " + json.dumps(res, ensure_ascii=False))
     return 0
 

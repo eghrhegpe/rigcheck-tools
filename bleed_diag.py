@@ -25,6 +25,7 @@ import sys
 from collections import defaultdict
 
 import numpy as np
+from rigcheck_util import write_json  # noqa: E402
 from PIL import Image
 from scipy import ndimage
 
@@ -198,8 +199,7 @@ def main():
            "islands": N, "face_island": int(fid),
            "core_rgb": [round(float(c), 1) for c in core_rgb], "dev": a.dev,
            "bands": rows, "edge_dirty_pct": e_pct, "inner_dirty_pct": i_pct, "verdict": vc}
-    json.dump(res, open(os.path.join(a.outdir, "bleed_diag.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    write_json(os.path.join(a.outdir, 'bleed_diag.json'), res, indent=1)
     md = ["# 串色诊断 %s" % res["obj"], "",
           "岛数 %d，诊断岛 %d，核色 %s，DEV %.0f" % (N, fid, res["core_rgb"], a.dev), "",
           "| 离岛边 | 像素 | 脏像素 | 脏占比 |", "|---|---|---|---|"]

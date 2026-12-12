@@ -27,6 +27,7 @@ import sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import skirt_overlap as SO
@@ -36,7 +37,7 @@ src, outj = argv[0], argv[1]
 
 
 def arg(name, default):
-    return _cliop(argv, name, default, eq=True)
+    return ru.cliop(argv, name, default, eq=True)
 
 
 ANG = [float(x) for x in arg("angles", "0,45,60,90").split(",")]
@@ -45,6 +46,7 @@ SETTLE = arg("settle", 48)
 Z0, Z1 = arg("z0", 0.395), arg("z1", 0.560)   # 裙区（裙 0.407–0.534，两端各留 1cm）
 
 import addon_utils  # noqa: E402
+from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
 sc = bpy.context.scene
@@ -212,7 +214,7 @@ for ang in ANG:
         print("RAYPEN %-6s %3.0f°  ray: clip=%3d (%.2f%%) max=%.2fmm | 面-面: %d 对 / %d 裙三角"
               % (mode, ang, r["clip"], r["clip_pct"], r["max_pen_mm"], r["og_pairs"], r["og_tris"]))
 doc = {"src": os.path.basename(src), "z": [Z0, Z1], "settle": SETTLE, "rows": rows}
-json.dump(doc, open(outj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+write_json(outj, doc, indent=1)
 asset_p = arg("asset", "")
 if asset_p and os.path.exists(asset_p):
     a = json.load(open(asset_p, encoding="utf-8"))
@@ -221,6 +223,6 @@ if asset_p and os.path.exists(asset_p):
     ov["source"] = "skirt_ray_pen.py " + os.path.basename(src)
     for k, r in rows.items():
         ov[k] = {"pairs": r["og_pairs"], "skirt_tris": r["og_tris"]}
-    json.dump(a, open(asset_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(asset_p, a, indent=1)
     print("RAY_OV_MERGED", asset_p)
 print("RAYPEN_JSON", outj)
