@@ -1,0 +1,35 @@
+{
+  "name": "bind_gate",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "dom_verts",
+      "op": "min",
+      "terms": [
+        {
+          "key": "n_verts",
+          "limit": 200
+        }
+      ],
+      "unit": "顶点",
+      "hard": false,
+      "weight": 0,
+      "why": "「件够大」才算得上刚性整件：手掌 100v 全绑一根骨是正常的，1229v 前臂 98% 绑一根才是不弯"
+    },
+    {
+      "id": "dom_share",
+      "op": "max",
+      "terms": [
+        {
+          "key": "dom_share",
+          "limit": 0.9,
+          "incl": true
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "单骨占比 ≥90% 且件够大 → 等于刚性；头部/面部（DEF-spine.005/006/head/neck）豁免，解剖上本就该整块走"
+    }
+  ]
+}

@@ -42,14 +42,20 @@ def limit(name: str, rule_id: str, path=None) -> float:
     return rule(name, rule_id, path).terms[0]["limit"]
 
 
-def over(name: str, rule_id: str, value, path=None) -> bool:
-    """按 op 判越线：max → value > limit；min → value < limit。"""
+def over(name: str, rule_id: str, value, path=None, inclusive: bool | None = None) -> bool:
+    """按 op 判越线：max → value > limit；min → value < limit。
+
+    inclusive=True 时用 >= / <=（term 里写 `"incl": true` 也是这个效果）——
+    旧代码里 `share >= 0.90` 这类含边界的判法必须能如实复现，否则 0.90 整点会翻。
+    """
     r = rule(name, rule_id, path)
-    lim = r.terms[0]["limit"]
+    term = r.terms[0]
+    lim = term["limit"]
+    inc = term.get("incl", False) if inclusive is None else inclusive
     if r.op == "max":
-        return float(value) > float(lim)
+        return float(value) >= float(lim) if inc else float(value) > float(lim)
     if r.op == "min":
-        return float(value) < float(lim)
+        return float(value) <= float(lim) if inc else float(value) < float(lim)
     raise ValueError("limits.over 只认 op=max/min，%s 是 %r" % (rule_id, r.op))
 
 

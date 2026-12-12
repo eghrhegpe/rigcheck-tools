@@ -1,0 +1,15 @@
+{
+  "name": "tear_pred",
+  "pass_score": 100.0,
+  "params": {
+    "ratio_warn": 2.0,
+    "ratio_hard": 3.0,
+    "share_warn": 0.01,
+    "elong_m": 0.01,
+    "seam_m": 0.001,
+    "micro_edge_m": 0.0005,
+    "micro_edge_share": 0.02
+  },
+  "rules": [],
+  "_doc": "撕裂预测的常数：比例阈值、只看拉长 >10mm 的真撕、近重合边（<1mm）算缝、微边过滤 0.5mm 或中位数 2%。全是「怎么量」的口径，不是判词。"
+}

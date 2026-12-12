@@ -50,6 +50,22 @@ class Oracle(unittest.TestCase):
         with self.assertRaises(KeyError):
             L.limit("glb_gate", "influence")      # 少个 s：必须炸，不能静默放行
 
+    def test_inclusive_boundary_matches_old_ge(self):
+        # 旧写法 `n >= 200 and share >= 0.90` 是含边界的，差一个等号就会在整点上翻
+        old = lambda n, sh: n >= 200 and sh >= 0.90
+        new = lambda n, sh: (not L.over("bind_gate", "dom_verts", n)
+                             and L.over("bind_gate", "dom_share", sh))
+        for n in (0, 199, 200, 1229):
+            for sh in (0.0, 0.89, 0.90, 0.98):
+                self.assertEqual(new(n, sh), old(n, sh), "n=%r share=%r" % (n, sh))
+        self.assertTrue(L.over("bind_gate", "dom_share", 0.90, inclusive=True))
+
+    def test_tear_pred_params_are_single_source(self):
+        P = L.crit("tear_pred").params
+        self.assertEqual(P["elong_m"], 0.01)
+        self.assertEqual(P["seam_m"], 0.001)
+        self.assertEqual((P["ratio_warn"], P["ratio_hard"]), (2.0, 3.0))
+
     def test_units_survive(self):
         self.assertEqual(L.rule("glb_gate", "joints").unit, "骨")
 

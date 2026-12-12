@@ -56,6 +56,7 @@ try:
 except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 import numpy as np
+import limits as LIM
 
 try:
     import mathutils
@@ -869,7 +870,9 @@ def main(argv=None) -> int:
         b = bone or ""
         return any(b == h or b.startswith(h + ".") or b.startswith(h) for h in HEADLIKE)
     dom_bad = [(nm, share, n) for nm, share, n, bone in dom_rows
-               if n >= 200 and share >= 0.90 and not _head_locked(bone)]
+               if not LIM.over("bind_gate", "dom_verts", n)
+               and LIM.over("bind_gate", "dom_share", share)
+               and not _head_locked(bone)]
     if dom_bad:
         g6r = "FAIL" if g6r != "FAIL" else g6r
         print("GATE G6r_dom FAIL｜件≥200v 且单骨占比≥90%% 共 %d 件：%s"

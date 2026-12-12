@@ -24,6 +24,7 @@ except ModuleNotFoundError:  # pragma: no cover
     bpy = None
 import numpy as np
 from rigcheck_util import parse_kv_argv
+import limits
 
 
 def wjump(wa, wb):
@@ -38,9 +39,14 @@ def main() -> int:
     o = parse_kv_argv()
     probes = [p for p in (o.get("probe") or "DEF-thigh.L:70|DEF-upper_arm.L:70").split("|") if p]
     only = o.get("part")
-    RATIO_HARD = float(o.get("hard", 3.0))
-    RATIO_WARN = float(o.get("warn", 2.0))
-    SHARE_WARN = float(o.get("share", 0.01))
+    P = limits.crit("tear_pred").params          # 口径常数在 criteria/tear_pred.json
+    RATIO_HARD = float(o.get("hard", P["ratio_hard"]))
+    RATIO_WARN = float(o.get("warn", P["ratio_warn"]))
+    SHARE_WARN = float(o.get("share", P["share_warn"]))
+    ELONG_M = float(P["elong_m"])               # 只看拉长 >10mm 的真撕
+    SEAM_M = float(P["seam_m"])                 # 近重合边（<1mm）被拉开 = 缝
+    MICRO_M = float(P["micro_edge_m"])
+    MICRO_SHARE = float(P["micro_edge_share"])
 
     arm = max((x for x in bpy.data.objects if x.type == "ARMATURE"), key=lambda a: len(a.data.bones))
     meshes = [m for m in bpy.data.objects if m.type == "MESH" and (not only or m.name.split(".")[0] == only)]
@@ -70,13 +76,13 @@ def main() -> int:
             l1 = np.linalg.norm(posed[e[:, 0]] - posed[e[:, 1]], axis=1)
             # 过滤微边：0.5mm 以下或小于中位数 2% 的边，比例会假爆（褶皱皱边实测 20x+）
             med = float(np.median(l0)) if len(l0) else 0.0
-            ok = l0 >= max(0.0005, 0.02 * med)
+            ok = l0 >= max(MICRO_M, MICRO_SHARE * med)
             ratio_all = np.where(l0 > 1e-9, l1 / np.maximum(l0, 1e-9), 1.0)
             ratio = ratio_all[ok]
             elong = (l1 - l0)[ok]          # 必须与 ratio 同掩码，否则历史件上长度不齐（koharu 实测 4610 vs 4644）
-            seam = int(np.sum((l0 < 0.001) & (ratio_all > RATIO_WARN)))   # 近重合边被拉开 = 缝
-            real_tear = int(np.sum((ratio > RATIO_WARN) & (elong > 0.010)))  # 只看拉长 >10mm 的
-            hard = int(np.sum((ratio > RATIO_HARD) & (elong > 0.010)))
+            seam = int(np.sum((l0 < SEAM_M) & (ratio_all > RATIO_WARN)))   # 近重合边被拉开 = 缝
+            real_tear = int(np.sum((ratio > RATIO_WARN) & (elong > ELONG_M)))
+            hard = int(np.sum((ratio > RATIO_HARD) & (elong > ELONG_M)))
             warn_share = float(np.mean(ratio > RATIO_WARN)) if len(ratio) else 0.0
             idx = np.where(ok)[0]
             order = idx[np.argsort(-ratio)[:5]] if len(idx) else []
