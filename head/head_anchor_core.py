@@ -125,8 +125,18 @@ def profile(body, skin, tag):
     # 尖下巴的头顶本身就陡（wb 3→34 只用 11 行），短窗口里 _face_peak 只能取到顶部窄行
     # （ref=13 → 阈值 19.5 → shoulder=36，真值 128；连带 face_max 只扫 10 行得 24 → P1_SKIN）。
     # 只加下限、不改结构：发饰用例里 _face_peak 返回 280 > 兜底，行为与原来逐字节一致。
-    nz_face = ws[ws > 0]
-    face_med = float(np.percentile(nz_face, 75)) if len(nz_face) else 0.0
+    # 兜底下限只取**头区**（上 40% 行）的肤色宽中位：
+    # 全图统计会把脖子（WA 下较窄，拉低）和手臂/躯干（较宽，抬高）都算进来。
+    # 实测两个方向都出过事：prop_left/right 在 WA 下被脖子拉低 → 肩线判进头里 −117px；
+    # 宽发饰+横伸手臂那张被手臂抬高到 280 → 肩线永远不触发 → P1_CHIN 漏判。
+    # 用 **wb**（含头发）不是 ws：肩线的参照系是"头有多宽"，头发是头的一部分。
+    # 用 ws 时单侧披发那张的 ref=63 而脸+发饰实际 115 → 阈值 94 → 椭圆顶部的
+    # 自然张开（14→95 只用 6 行）就被当成肩线（实测 shoulder=47，真值 164）。
+    _head_zone = wb[y_top:y_top + max(1, int(0.4 * (y_bot - y_top)))]
+    _zone_nz = _head_zone[_head_zone > 0]
+    if not len(_zone_nz):
+        _zone_nz = wb[wb > 0]
+    face_med = float(np.median(_zone_nz)) if len(_zone_nz) else 0.0
     shoulder = y_bot
     ref = 0
     for y in range(y_top + 4, y_bot):
