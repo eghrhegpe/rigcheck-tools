@@ -610,6 +610,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "裙穿透双口径：径向射线（外部锚 14mm/3.5%）+ 面-面交叠对数，短裙摆上两者结论相反",
     },
+    "cloth_bake": {
+        "file": "cloth_bake.py", "runner": "blender", "digest": ("SHAPE", "BAKED"),
+        "entry": "raw",
+        "purpose": "布料解算当求解器，Kabsch 旋转拟合回裙骨，产普通骨骼动画（输入 blend+outdir ang=45 fit=kabsch_rot）",
+    },
     "cloth_sim": {
         "file": "cloth_sim.py", "runner": "blender", "digest": ("CLOTH f=", "CLOTH_JSON", "SHOT "),
         "entry": "raw",
