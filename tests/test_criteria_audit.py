@@ -20,6 +20,26 @@ def _mk(root: Path, name: str, body: str) -> None:
     p.write_text(body, encoding="utf-8")
 
 
+class TrackedUsesHead(unittest.TestCase):
+    """_tracked 只认 HEAD：暂存的重命名不能改变基线口径（2026-12-12 事故）。"""
+
+    def test_staged_rename_is_not_counted(self):
+        import subprocess, tempfile
+        import criteria_audit as CA
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=r, check=True)
+            subprocess.run(["git", "config", "user.email", "t@t"], cwd=r, check=True)
+            subprocess.run(["git", "config", "user.name", "t"], cwd=r, check=True)
+            (r / "a.py").write_text("x=1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.py"], cwd=r, check=True)
+            subprocess.run(["git", "commit", "-qm", "c1"], cwd=r, check=True)
+            (r / "sub").mkdir()
+            subprocess.run(["git", "mv", "a.py", "sub/a.py"], cwd=r, check=True)  # 只暂存
+            names = [p.name for p in CA._tracked(r)]
+            self.assertEqual(names, ["a.py"])
+
+
 class Audit(unittest.TestCase):
     def test_counts_literal_next_to_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:

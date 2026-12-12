@@ -64,12 +64,6 @@
   "multipart_audit.py": [
    141
   ],
-  "part/part_peek.py": [
-   207
-  ],
-  "part/part_suite.py": [
-   438
-  ],
   "postbind_suite.py": [
    69
   ],
@@ -110,5 +104,5 @@
    99
   ]
  },
- "total": 39
+ "total": 37
 }

@@ -91,9 +91,12 @@ def _tracked(root: Path) -> list:
     """
     import subprocess
     try:
-        out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "*.py"],
+        # 只数**已提交**的树（HEAD），不读 index：兄弟会话把重命名暂存但没提交时，
+        # ls-files 会返回新路径，基线就写成「新布局」，而 CI 只看提交后的旧布局 → 对不上。
+        out = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z",
+                              "--name-only", "HEAD"],
                              capture_output=True, check=True).stdout
-        names = [n for n in out.decode("utf-8", "replace").split("\0") if n]
+        names = [n for n in out.decode("utf-8", "replace").split("\0") if n.endswith(".py")]
         if names:
             return [root / n for n in names]
     except (OSError, subprocess.SubprocessError):
