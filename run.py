@@ -2900,6 +2900,8 @@ def cmd_topoflow(a) -> int:
     argv = list(a.mesh)
     if getattr(a, "json_out", None):
         argv += ["--json", a.json_out]
+    if getattr(a, "ref", None):
+        argv += ["--ref", a.ref]
     return topo_flow.main(argv)
 
 
@@ -6715,6 +6717,7 @@ def _parse_docs(sub, common):
                         parents=[common])
     tf.add_argument("mesh", nargs="+", help="一个或多个 .obj（源件/成品件都行）")
     tf.add_argument("--json", dest="json_out", default=None, help="读数落盘到指定 json")
+    tf.add_argument("--ref", default=None, help="参考件 obj：测双向表面偏差并判是否同源")
     tf.set_defaults(func=cmd_topoflow)
 
     cr = sub.add_parser("critique", help="锐评结论台账校验：预先声明的主题域 + 三档 + 证据必挂 + 落地必填",

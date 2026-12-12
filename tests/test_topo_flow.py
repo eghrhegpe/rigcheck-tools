@@ -127,5 +127,20 @@ r = dict(cube)
 ck("完美立方体 sz_min=1", abs(cube["quad"]["sj_min"] - 1.0) < 1e-9, str(cube["quad"]["sj_min"]))
 ck("完美立方体 verdict 不是 fail", verdict(r) != "fail", verdict(r))
 
+# ---- 9. surface.same_asset：同源判据是软项，超了只降档不判死 ----
+r = rep_of(surface={"a_to_b": {"p95_h": 0.02}, "b_to_a": {"p95_h": 0.03, "max_h": 0.2},
+                    "uncovered_ratio": 0.0})
+g = tf.evaluate(r, util)
+sa = [x for x in g if x["gate"] == "surface.same_asset"]
+ck("surface 同源（0.03h）→ 门槛 PASS", sa and sa[0]["pass"] is True, str(sa))
+ck("surface 同源不影响 verdict=pass", verdict(r) == "pass", verdict(r))
+
+r = rep_of(surface={"a_to_b": {"p95_h": 2.4}, "b_to_a": {"p95_h": 2.4, "max_h": 7.7},
+                    "uncovered_ratio": 0.35})
+g = tf.evaluate(r, util)
+sa = [x for x in g if x["gate"] == "surface.same_asset"]
+ck("surface 不同源（2.4h）→ 门槛 FAIL", sa and sa[0]["pass"] is False, str(sa))
+ck("surface 不同源只降档成 conditional（不判死）", verdict(r) == "conditional pass", verdict(r))
+
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
 raise SystemExit(emit_rc(1 if FAIL else 0))

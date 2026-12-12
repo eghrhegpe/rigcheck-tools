@@ -312,6 +312,13 @@ AREA_RATIO_P95_MAX = 6.5
 EDGE_LENGTH_CV_MAX = 1.05
 QUAD_SJ_MIN_GATE = 0.0          # 只判符号：负 = 凹角或翻转面，唯一有物理硬线的项
 
+# 同源判据（2026-12-12，`topofl --ref` 用）：双向表面距离 p95 都 ≤ 此值 → 同一份几何。
+# 标定（本库实测，trimesh 精确点到面）：
+#   4 对同名副本：fwd_p95 0.000h / bwd_p95 0.000–0.039h
+#   3 对同资产不同版本：fwd_p95 2.29–2.86h / bwd_p95 2.35–3.24h
+# 中间空档 60 倍，取 0.5h 留 10 倍余量。它判「是不是同一个东西」，不判好坏。
+SURFACE_SAME_ASSET_H = 0.5
+
 
 def face_pressure(tri: int, intent: str = "bind", tier: str = "pc"):
     """面数压力三分支。返回 (level, detail, action)。

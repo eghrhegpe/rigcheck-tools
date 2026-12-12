@@ -78,6 +78,13 @@ def evaluate(rep, util):
     g.append({"gate": "density.edge_length_cv", "op": "<=", "limit": util.EDGE_LENGTH_CV_MAX,
               "value": cv, "pass": cv <= util.EDGE_LENGTH_CV_MAX, "hard": False,
               "note": "边长变异：顶点密度不均"})
+    sf = rep.get("surface")
+    if sf:
+        fwd, bwd = sf["a_to_b"]["p95_h"], sf["b_to_a"]["p95_h"]
+        worst = max(fwd, bwd)
+        g.append({"gate": "surface.same_asset", "op": "<=", "limit": util.SURFACE_SAME_ASSET_H,
+                  "value": worst, "pass": worst <= util.SURFACE_SAME_ASSET_H, "hard": False,
+                  "note": f"对参考件 fwd {fwd:.3f}h / bwd {bwd:.3f}h；判是否同源，不判好坏"})
     return g
 
 
@@ -112,6 +119,12 @@ def render(rep, gates, name):
              f"边长CV={rep['edge_length_cv']:.3f}",
              f"  奇异点    内部 {s['count']:,} 个，最大连片 {s['max_cluster']}  "
              f"（前5簇 {s['top_clusters'][:5]}）"]
+    sf = rep.get("surface")
+    if sf:
+        lines.append(f"  对参考    fwd p95={sf['a_to_b']['p95_h']:.3f}h  "
+                     f"bwd p95={sf['b_to_a']['p95_h']:.3f}h  bwd max={sf['b_to_a']['max_h']:.2f}h  "
+                     f"未覆盖={sf['uncovered_ratio'] * 100:.1f}%  "
+                     f"（{os.path.basename(rep.get('ref', '?'))}）")
     for g in gates:
         mark = {True: "PASS", False: "FAIL", None: " na "}[g["pass"]]
         lines.append(f"  [{mark}] {g['gate']:<26} {_f(g['value'], 6):>12}  "
@@ -125,12 +138,17 @@ def _f(x, nd=4):
     return f"{x:.{nd}g}" if abs(x) < 1e-4 and x != 0 else f"{x:.{nd}f}"
 
 
-def measure(path, util=None):
+def measure(path, util=None, ref=None):
     if util is None:
         import rigcheck_util as util
     t0 = time.time()
     Vv, faces = load_mesh(path)
     rep = quadq.summarize(Vv, faces)
+    if ref:
+        from core import proximity as prox
+        Vr, Fr = load_mesh(ref)
+        rep["surface"] = prox.surface_dev(Vv, faces, Vr, Fr)
+        rep["ref"] = ref
     rep["file"] = path
     gates = evaluate(rep, util)
     rep["gates"] = gates
@@ -143,6 +161,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="布线规则度探针（四边畸变/密度/奇异点）")
     ap.add_argument("mesh", nargs="+")
     ap.add_argument("--json", default="")
+    ap.add_argument("--ref", default=None, help="参考件 obj：测双向表面偏差，判是否同源")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
     import rigcheck_util as util
@@ -150,7 +169,7 @@ def main(argv=None):
     rank = {"pass": 0, "conditional pass": 1, "fail": 2}
     for p in a.mesh:
         try:
-            r = measure(p, util)
+            r = measure(p, util, ref=a.ref)
         except (ValueError, OSError, NotImplementedError) as ex:
             print(f"{os.path.basename(p)}: {ex}")
             return V.emit("input_error", file=p, error=str(ex))
