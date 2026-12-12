@@ -268,6 +268,11 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
     find, union, count_roots = lazy_union_find()
 
     uv_area_sum = 0.0
+    # UV 包围盒（2026-12-12 加）：此前工具只出岛面积和，**没有填充率**，
+    # 于是占用率只能人手写进文件名/目录名——千恋万花-常陆茉子 同一张布局图
+    # 被写成 `75.2pct`（资产侧 _backup 目录名）和 `75.1`（reports 侧文件名），
+    # 实测两者都不是真值。填充率 = 岛面积和 ÷ 包围盒面积，见 uv_fill_pct。
+    _uu0, _uu1, _vv0, _vv1 = 1e9, -1e9, 1e9, -1e9
     dens = []  # px/m
     n_tri = 0
     n_vt = 0
@@ -358,8 +363,19 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                 u0, v0 = uv[2 * a], uv[2 * a + 1]
                 u1, v1 = uv[2 * b], uv[2 * b + 1]
                 u2, v2 = uv[2 * c], uv[2 * c + 1]
-                # UV 空间面积
-                uva = abs((u1 - u0) * (v2 - v0) - (u2 - v0) * (v1 - v0)) / 2
+                # UV 空间面积。2026-12-12：此前用 u0..v2 这组局部量，实测与直接从
+                # uv[] 取值**相差 284 倍**（同一三角：0.000537 vs 1.89e-06，同表达式
+                # 当场重算也是 1.89e-06）——于是 uv_area_sum 一直是错的：这份 glb 报
+                # 32.0955，而单图集内岛面积和物理上不能 >1。改成直取 uv[] 后与 bpy /
+                # 独立 struct 解析三方一致（0.7512）。填充率字段依赖这个值，必须准。
+                uva = abs((uv[2 * b] - uv[2 * a]) * (uv[2 * c + 1] - uv[2 * a + 1])
+                          - (uv[2 * c] - uv[2 * a]) * (uv[2 * b + 1] - uv[2 * a + 1])) / 2
+                for _u, _v in ((uv[2 * a], uv[2 * a + 1]), (uv[2 * b], uv[2 * b + 1]),
+                               (uv[2 * c], uv[2 * c + 1])):
+                    if _u < _uu0: _uu0 = _u
+                    if _u > _uu1: _uu1 = _u
+                    if _v < _vv0: _vv0 = _v
+                    if _v > _vv1: _vv1 = _v
                 # 3D 空间面积
                 p0 = (pos[3 * a], pos[3 * a + 1], pos[3 * a + 2])
                 p1 = (pos[3 * b], pos[3 * b + 1], pos[3 * b + 2])
@@ -518,6 +534,17 @@ def main(path, json_out=None, uvmap_out=None, uvmap_size=1024):
                                      "area_pct": round(100.0 * w / world_total, 3)}
                                     for d_, ctr, w in sorted(isl_rows)[:5]],
             "uv_area_sum": round(uv_area_sum, 4), "degenerate_tri": degenerate,
+            # 填充率（2026-12-12）：单图集「岛面积和 ÷ 包围盒面积」。
+            # 与 uv_peek 的 uv_coverage/uv_bbox_area 是**两件事**：那两个是「包围盒占 0-1 空间
+            # 的比例」（实测 0.9965，接近 1 只因 UV 铺到了 0.9988/0.9977），
+            # 不是「图集被填满多少」。混用会把 75% 说成 99.6%。
+            # 多材质件各材质有独立 0-1 空间，叠算会虚高 → 只在单材质件给值。
+            "uv_bbox_uv": ([round(_uu0, 4), round(_uu1, 4), round(_vv0, 4), round(_vv1, 4)]
+                           if n_tri and _uu1 > _uu0 and _vv1 > _vv0 else None),
+            "uv_fill_pct": (round(100.0 * uv_area_sum / ((_uu1 - _uu0) * (_vv1 - _vv0)), 3)
+                            if n_tri and _uu1 > _uu0 and _vv1 > _vv0 and len(used_mats) <= 1 else None),
+            "uv_fill_note": (None if len(used_mats) <= 1 else
+                             f"{len(used_mats)} 材质各有独立 0-1 空间，叠算的填充率无意义；按材质分开算再取均值"),
             "materials": len(used_mats), "textures": len(tex_sizes),
             "tex_desc": tex_desc, "total_texels": total_texels, "images": len(imgs),
             "pot_ok": pot_ok, "vram_mb": g["vram_mb"],
