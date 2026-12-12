@@ -50,6 +50,13 @@ class Audit(unittest.TestCase):
         self.assertFalse(shr["worse"])                 # 减少不是红
         self.assertTrue(any(x.startswith("-a.py") for x in shr["better"]))
 
+    def test_docstring_mentions_are_not_judgments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            _mk(r, "tool.py", '"""说明：> 1.6 视为跟腿走、< 0.5 视为僵。"""\n'
+                              "def f(x):\n    return x\n")
+            self.assertEqual(A.scan(r)["total"], 0)
+
     def test_baseline_is_sorted_and_negative(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)

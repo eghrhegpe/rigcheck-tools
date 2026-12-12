@@ -35,15 +35,32 @@ VERDICT_RE = re.compile(r"WARN|FAIL")
 WINDOW = 2
 
 
+def _doc_lines(lines: list) -> set:
+    """docstring 行号集合：文档里写「>1.6 视为」不是判据，是说明。"""
+    out, quote = set(), None
+    for i, ln in enumerate(lines):
+        if quote:
+            out.add(i)
+            if quote in ln:
+                quote = None
+            continue
+        for tok in ('"""', "'''"):
+            if ln.count(tok) % 2 == 1:
+                quote, _ = tok, out.add(i)
+                break
+    return out
+
+
 def scan_file(path: Path) -> list:
     """→ [行号]，判据字面量所在行。"""
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return []
+    docs = _doc_lines(lines)
     hits = []
     for i, ln in enumerate(lines):
-        if ln.lstrip().startswith("#") or not CMP_RE.search(ln):
+        if i in docs or ln.lstrip().startswith("#") or not CMP_RE.search(ln):
             continue
         lo, hi = max(0, i - WINDOW), min(len(lines), i + WINDOW + 1)
         if not any(VERDICT_RE.search(lines[j]) for j in range(lo, hi)):
@@ -98,9 +115,12 @@ def main(argv=None) -> int:
         print("判据外置账本：基线 %d 行 / 现算 %d 行 → %s"
               % (base.get("total", 0), cur["total"], "有新增" if d["worse"] else "未变差"))
         return 1 if d["worse"] else 0
-    for name, lines in sorted(cur["files"].items(), key=lambda kv: -len(kv[1])):
-        print("%4d  %s" % (len(lines), name))
-    print("合计 %d 行 / %d 文件" % (cur["total"], len(cur["files"])))
+    try:
+        for name, lines in sorted(cur["files"].items(), key=lambda kv: -len(kv[1])):
+            print("%4d  %s" % (len(lines), name))
+        print("合计 %d 行 / %d 文件" % (cur["total"], len(cur["files"])))
+    except BrokenPipeError:                   # `| head` 时安静收场
+        pass
     return 0
 
 

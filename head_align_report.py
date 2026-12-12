@@ -27,7 +27,7 @@ rcParams["font.family"] = ["Noto Serif CJK SC", "DejaVu Sans"]
 rcParams["axes.unicode_minus"] = False
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402, write_json
+from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 import ref_overlay as R  # noqa: E402

@@ -16,6 +16,9 @@
 import argparse, json, os, sys, subprocess, tempfile
 import numpy as np
 from PIL import Image
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import write_json  # 读数落盘唯一写法：tmp+fsync+replace
 
 RENDER_PY = r'''
 import bpy, sys, math
@@ -29,7 +32,6 @@ o=[x for x in bpy.context.selected_objects if x.type=='MESH'][0]
 o.data.transform(o.matrix_world); o.matrix_world=Matrix.Identity(4)
 # 剪掉下巴以下（长辫会一路垂到 z=0，不剪会把头部包围盒拉长）
 import bmesh
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 bm=bmesh.new(); bm.from_mesh(o.data)
 kill=[f for f in bm.faces if sum(v.co.z for v in f.verts)/len(f.verts) < clip_z]
 bmesh.ops.delete(bm, geom=kill, context='FACES')

@@ -29,7 +29,7 @@ RIG = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RIG)
 from riglib import (clear_pose, depsgraph_bbox, fetch_tris, import_model, mesh_children,  # noqa: E402
                     pick_armature, sample_world)
-from rigcheck_util import argv_after_ddash, gate_mm  # noqa: E402, write_json
+from rigcheck_util import argv_after_ddash, gate_mm, write_json  # noqa: E402
 
 CORE = ("upperarm", "forearm", "hand", "thigh", "shin", "foot",
         "spine", "chest", "neck", "head", "hips")

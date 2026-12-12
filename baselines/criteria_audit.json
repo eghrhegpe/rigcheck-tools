@@ -7,7 +7,7 @@
    483
   ],
   "anim_matrix.py": [
-   275
+   278
   ],
   "anim_min.py": [
    288
@@ -19,7 +19,7 @@
    79
   ],
   "assets_purity_gate.py": [
-   125
+   126
   ],
   "attach_mat.py": [
    85
@@ -36,7 +36,6 @@
    270
   ],
   "bind_gate.py": [
-   23,
    153,
    872,
    879,
@@ -71,7 +70,6 @@
    200
   ],
   "edge_diff.py": [
-   175,
    194
   ],
   "export_assert.py": [
@@ -82,7 +80,7 @@
    200
   ],
   "eye_ruler.py": [
-   165
+   166
   ],
   "finger_count.py": [
    132
@@ -96,13 +94,12 @@
    408
   ],
   "glb_gate.py": [
-   12,
-   291,
-   317,
-   329,
-   332,
-   336,
-   383
+   316,
+   342,
+   354,
+   357,
+   361,
+   413
   ],
   "glb_morph_peek.py": [
    154,
@@ -112,7 +109,6 @@
    214
   ],
   "hand_accept.py": [
-   13,
    124,
    126,
    146
@@ -129,12 +125,6 @@
   "hand_web_cut.py": [
    136
   ],
-  "head_align_apply.py": [
-   9
-  ],
-  "head_align_search.py": [
-   15
-  ],
   "head_align_viz.py": [
    61
   ],
@@ -149,9 +139,6 @@
   ],
   "intake_watch.py": [
    98
-  ],
-  "joint_loops.py": [
-   13
   ],
   "joints_from_skeleton.py": [
    137,
@@ -172,13 +159,12 @@
    141
   ],
   "part_join.py": [
-   463,
-   470,
-   472,
-   474
+   466,
+   473,
+   475,
+   477
   ],
   "part_peek.py": [
-   172,
    205
   ],
   "part_suite.py": [
@@ -208,8 +194,7 @@
    70,
    71,
    99,
-   100,
-   125
+   100
   ],
   "probe_deform.py": [
    660
@@ -259,10 +244,6 @@
   "ref_overlay.py": [
    230
   ],
-  "rig_anatomy.py": [
-   15,
-   18
-  ],
   "rig_build_tpose.py": [
    197
   ],
@@ -289,9 +270,7 @@
    869,
    926,
    1435,
-   1798,
-   3924,
-   5366
+   1798
   ],
   "runtime_accept.py": [
    82
@@ -314,19 +293,7 @@
    145
   ],
   "skirt_eval.py": [
-   12,
    72
-  ],
-  "skirt_strain_field.py": [
-   15,
-   20,
-   22
-  ],
-  "skirt_verdict.py": [
-   13,
-   14,
-   15,
-   16
   ],
   "smart_metarig.py": [
    303
@@ -346,7 +313,6 @@
    79
   ],
   "uv_verdict.py": [
-   10,
    41,
    140,
    169
@@ -371,5 +337,5 @@
    115
   ]
  },
- "total": 178
+ "total": 156
 }

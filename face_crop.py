@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 import rigcheck_util  # noqa: E402
-from rigcheck_util import load_obj_vt   # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）, write_json
+from rigcheck_util import load_obj_vt, write_json  # OBJ v/vt/f 解析唯一实现（R43-F6 收敛）
 
 obj, tex = sys.argv[1], sys.argv[2]
 opt = cli.opt_in(argv)
