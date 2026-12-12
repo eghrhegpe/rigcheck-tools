@@ -29,7 +29,7 @@ HERE = "/home/user/dev/AI-3d-model-library/_rigcheck"
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import hand_pose as hp
-import weight_cross as wc
+from weight import weight_cross as wc
 from rigcheck_util import parse_kv_argv
 
 

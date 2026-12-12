@@ -29,7 +29,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_armature, mesh_children, clear_pose  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
-import weight_report as WR  # noqa: E402
+from weight import weight_report as WR    # noqa: E402
 
 
 def region_of(name: str) -> str:

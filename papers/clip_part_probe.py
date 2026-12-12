@@ -26,7 +26,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import riglib  # noqa: E402
-import weight_util as W  # noqa: E402
+from weight import weight_util as W    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 ensure_utf8_stdio()

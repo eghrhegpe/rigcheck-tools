@@ -5182,7 +5182,7 @@ class TestSpecGateVerdict(unittest.TestCase):
     def test_authority_scripts_all_present(self):
         """当前盘上：AUTHORITY 九个脚本都在（这条红了说明规格表指了不存在的文件）。"""
         import spec
-        missing = [t for t in spec.AUTHORITY if not (HERE / f"{t}.py").is_file()]
+        missing = [t for t in spec.AUTHORITY if not src_path(f"{t}.py").is_file()]   # 族目录感知（2026-12-12 分层）
         self.assertEqual(missing, [])
 
 

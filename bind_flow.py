@@ -135,7 +135,7 @@ def _run_split_contract(blend_path, out_json, src=""):
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,
             "new_islands": new_isl, "lost_islands": lost_isl, "rc_class": rc_class}
 import rig_profile as rp  # noqa: E402
-import weight_rebind as wr  # noqa: E402
+from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 BIND_FLOW_REV = 1
@@ -313,7 +313,7 @@ def main(argv=None) -> int:
     # 袖筒 2.56×、头壳给发根白送 22.7mm 滑移。这里按 `--rigid "件=骨,..."` 绑成单骨 1.0。
     rigid_spec = str(o.get("rigid", "")).strip()
     if rigid_spec:
-        import weight_smooth as ws
+        from weight import weight_smooth as ws
         rc = ws.main(["--", "--rigid", rigid_spec, "--out", reheat_path])
         if rc != 0:
             print(f"FLOW rigid 失败 rc={rc}", file=sys.stderr)

@@ -12,7 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import weight_rebind as w  # noqa: E402
+from weight import weight_rebind as w    # noqa: E402
 
 BONES = [
     "DEF-spine", "DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",

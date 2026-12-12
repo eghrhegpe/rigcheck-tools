@@ -2,7 +2,7 @@
 """weight_smooth 的纯函数测试（不跑 bpy）。"""
 import unittest
 
-import weight_smooth as ws
+from weight import weight_smooth as ws
 
 
 def _w(**kw):

@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
-from weight_hist_probe import read_glb, accessor_bytes, norm_weights  # GLB 解析唯一实现
+from weight.weight_hist_probe import read_glb, accessor_bytes, norm_weights  # GLB 解析唯一实现
 
 # 近/远骨族正则（按骨名匹配，锚定整词）。
 # 日文 MMD 标准命名（20/20 实测）：上臂=右腕 前臂=右ひじ 腕骨=右手首 大腿=右足 胫=右ひざ

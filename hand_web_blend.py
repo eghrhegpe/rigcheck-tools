@@ -40,7 +40,7 @@ def main(argv=None):
     from rigcheck_util import ensure_utf8_stdio, parse_kv_argv
     ensure_utf8_stdio()
     o = parse_kv_argv(argv)
-    import weight_cross as wc
+    from weight import weight_cross as wc
     import hand_pose as hp
 
     side = str(o.get("side", "R"))

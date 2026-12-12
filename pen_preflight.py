@@ -32,12 +32,56 @@ GATES = {
 }
 
 
-def mesh_arrays(ob):
+WELD = float(os.environ.get("WELD", "0.00005"))   # 与 pen_ruler.closed() 的 remove_doubles 同口径
+
+
+def mesh_arrays(ob, weld=None):
+    """取世界系顶点/面。默认按 0.05mm 焊一遍——尺子 closed() 就是这么干的，
+    体检必须验"焊完之后"的壳，否则会拿碎片数去否决一把本来会自愈的尺子。"""
+    import bmesh
+    weld = WELD if weld is None else weld
     mw = ob.matrix_world
-    V = np.array([(mw @ v.co)[:] for v in ob.data.vertices], dtype=np.float64)
-    ob.data.calc_loop_triangles()
-    F = [tuple(p.vertices) for p in ob.data.polygons]
+    bm = bmesh.new()
+    bm.from_object(ob, bpy.context.evaluated_depsgraph_get())
+    bm.transform(mw)
+    if weld > 0:
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=weld)
+    bm.verts.ensure_lookup_table()
+    V = np.array([v.co[:] for v in bm.verts], dtype=np.float64)
+    F = [tuple(v.index for v in f.verts) for f in bm.faces]
+    bm.free()
     return V, F
+
+
+def check(names, quiet=False):
+    """给别的脚本当库用：返回 True/False，不退出进程。"""
+    ok = True
+    for nm in names:
+        ob = bpy.data.objects.get(nm)
+        if ob is None or ob.type != "MESH":
+            if not quiet:
+                print("PREFLIGHT %s MISSING" % nm)
+            ok = False
+            continue
+        try:
+            V, F = mesh_arrays(ob)
+            rep = rc.analyze(V, np.array(F), gates=dict(GATES), return_fields=False)
+            t = rep.get("topology", {})
+            rows = rc.evaluate_gates(rep, dict(GATES), defaults={})
+            bad = [r for r in rows if r["gate"] in GATES and r.get("pass") is False]
+        except Exception as e:                                   # 度量本身崩了也不能放行
+            if not quiet:
+                print("PREFLIGHT %s ERROR %s" % (nm, e))
+            ok = False
+            continue
+        if not quiet:
+            print("PREFLIGHT %-14s components=%3d boundary_loops=%3d dup=%4d nm_v=%d %s"
+                  % (nm, t.get("components", -1), t.get("boundary_loops", -1),
+                     t.get("duplicate_verts", -1), t.get("nonmanifold_verts", -1),
+                     "PASS" if not bad else "FAIL " + ",".join(r["gate"].split(".")[-1] for r in bad)))
+        if bad:
+            ok = False
+    return ok
 
 
 def main(names):

@@ -23,7 +23,7 @@ import probe_policy as pp
 import pose_util
 from part import part_roles as pr
 from part import part_features as pf
-import weight_rebind as wr
+from weight import weight_rebind as wr
 
 ANCHOR_HIGH_MAX = 0.05    # 可锚定：高熵顶点占比 ≤5%（9 条贴边分布 0% / 6–8%，谷底在此）
 ANCHOR_NULL_MAX = 0.25    # 只有 >25% 顶点游移才判「无唯一跟随对象」；6–8% 属部分可锚定

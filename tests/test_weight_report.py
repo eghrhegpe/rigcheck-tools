@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import weight_report as WR  # noqa: E402
+from weight import weight_report as WR    # noqa: E402
 
 
 class Report(unittest.TestCase):

@@ -4,7 +4,7 @@ import os, sys
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import weight_cross as wc
+from weight import weight_cross as wc
 
 
 def t_is_finger():

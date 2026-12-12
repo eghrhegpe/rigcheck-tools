@@ -71,10 +71,26 @@ def _consts(path: Path):
     return out
 
 
+def tool_path(tool: str) -> Path:
+    """工具源码路径：根 → 族目录（2026-12-12 分层后 weight_probe 等在 weight/ 下）。"""
+    p = HERE / f"{tool}.py"
+    if p.exists():
+        return p
+    try:
+        import registry
+        for d in registry.family_dirs(HERE):
+            f = d / f"{tool}.py"
+            if f.exists():
+                return f
+    except Exception:                                    # noqa: BLE001
+        pass
+    return p
+
+
 def collect():
     rows = []
     for tool, meta in AUTHORITY.items():
-        p = HERE / f"{tool}.py"
+        p = tool_path(tool)
         row = {"tool": tool, "doc": meta["doc"], "what": meta["what"],
                "exists": p.exists(), "consts": {}, "parse_err": ""}
         if p.exists():

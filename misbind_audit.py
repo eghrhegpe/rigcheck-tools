@@ -20,7 +20,7 @@ import numpy as np
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from weight_util import dominant, group_names  # noqa: E402
+from weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import write_json, parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from limb_geom import seg_dist  # noqa: E402
@@ -125,7 +125,7 @@ def main():
     bones = None
     if "limb-only" in o:
         # 只查肢端骨：长裙挂 thigh、长发挂 spine.006 是合法远距，混进来会淹没真信号
-        import weight_rebind as wr
+        from weight import weight_rebind as wr
         from riglib import pick_armature
         arm = pick_armature()
         bones = {b.name for b in arm.data.bones if wr.is_limb_end_bone(b.name)} if arm else None

@@ -26,7 +26,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import require_hits  # noqa: E402
-from weight_ops import (objects_by_prefix, vertex_weights, apply_weights,  # noqa: E402
+from weight.weight_ops import (objects_by_prefix, vertex_weights, apply_weights,  # noqa: E402
                         adjacency, islands)
 
 a = sys.argv[sys.argv.index("--") + 1:]
@@ -121,7 +121,7 @@ for p in parts:
             for i3 in vs:
                 W[i3] = {_sided(o["to"], pts[i3].x): 1.0}
             if o["sit"]:
-                from weight_ops import smooth as _sm
+                from weight.weight_ops import smooth as _sm
                 _sm(W, nbr, o["sit"], self_w=0.85, subset=vs)
             fixed.append((len(vs), b0, round(cy, 2)))
     if not fixed:

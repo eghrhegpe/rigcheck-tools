@@ -27,9 +27,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shotlib as S                    # noqa: E402
 import pose_util                       # noqa: E402
 import riglib                          # noqa: E402
-import weight_rebind as wr             # noqa: E402
+from weight import weight_rebind as wr               # noqa: E402
 from limb_geom import seg_dist         # noqa: E402
-from weight_util import dominant, group_names  # noqa: E402
+from weight.weight_util import dominant, group_names  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
 
 o = parse_kv_argv() if "--" in sys.argv else {}   # parse_kv_argv 要吃带 "--" 的整段 argv

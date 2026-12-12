@@ -128,6 +128,18 @@ def snap(f):
     return v, tips
 
 
+# 第 0 步：尺子体检（PREFLIGHT=1 才开；默认关，避免老资产直接跑不动）
+if os.environ.get("PREFLIGHT", "0") == "1":
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import pen_preflight as _pf
+        _names = [nm for _, nm in PARTS]
+        if not _pf.check(_names):
+            print("SKIRT_PREFLIGHT FAIL 数据不可信：先焊成单壳再量（components/duplicate_verts 见上）")
+            sys.exit(1)
+    except ImportError as e:
+        print("SKIRT_PREFLIGHT SKIP %s" % e)
+
 verts, tips, pen_curve = [], [], []
 for f in range(1, FRAMES + 1):
     v, t = snap(f)

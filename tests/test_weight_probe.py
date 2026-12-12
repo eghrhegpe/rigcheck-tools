@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from weight_probe import (CHAINS, EXPECT, chain_owns, chain_verdict,  # noqa: E402
+from weight.weight_probe import (CHAINS, EXPECT, chain_owns, chain_verdict,  # noqa: E402
                           driver_candidates, resolve_driver)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
