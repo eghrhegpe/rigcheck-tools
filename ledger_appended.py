@@ -176,7 +176,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "绑前闸门的闸：合成骨架造 T 姿 5°/A 姿 80°，钉住 prebind_guard 的 OK/FAIL（零资产，CI bpy-bind 跑）"}
 
-    T["rig_snapshot"] = {"file": "rig_snapshot.py", "runner": "blender_script",
+    T["rig_snapshot"] = {"file": "rig/rig_snapshot.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "骨架/权重快照与差分：按(骨名→权重)字典比、骨表只增不改，加骨前钉住非目标件逐位不变"}
 
@@ -199,7 +199,7 @@ def apply(T):
     T["arm_sweep"] = {"file": "arm_sweep.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "肩/肘参数扫掠：逐档跑 rig_parts2（SH_T/SPAN/LOOPN/ARMPIT/SHW），收 DISP/STRETCH，自动拼对比图 + summary.json"}
 
-    T["body_proportion"] = {"file": "body_proportion.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["body_proportion"] = {"file": "body/body_proportion.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "体型比例标尺：头宽(全宽/颅骨带)/身体肩宽/臂切片，全部折成头宽倍数；--render 出头三视图"}
 
     T["armpit_constraint_probe"] = {"file": "armpit_constraint_probe.py", "runner": "blender_script",
@@ -240,7 +240,7 @@ def apply(T):
     T["anim_probe_nonla"] = {"file": "anim/anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按文件里真实动作逐帧量形变（不走 NLA/合成姿态），比合成姿态更接近交付现实"}
 
-    T["shell_render_blender"] = {"file": "shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["shell_render_blender"] = {"file": "shell/shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按连通壳染色渲染并出逐壳高度/面积表——无 UV 白模也能看结构，专治不封闭壳资产"}
 
     T["tex_render_blender"] = {"file": "tex_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -276,7 +276,7 @@ def apply(T):
     T["pose_pair_delta"] = {"file": "pose/pose_pair_delta.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "两个 blend 同姿态逐顶点位移差；--deg 0 是正对照，不为 0 说明拓扑不同读数无效"}
 
-    T["ik_edge_field"] = {"file": "ik_edge_field.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["ik_edge_field"] = {"file": "ik/ik_edge_field.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "IK抬脚40mm后全边排序：--band 复刻 ik_mode_probe 踝带，定位 abs_max 落在哪条边及两端权重"}
 
     T["ankle_endpoints"] = {"file": "ankle_endpoints.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -288,7 +288,7 @@ def apply(T):
     T["ankle_blend"] = {"file": "ankle_blend.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "踝区 foot/shin 权重按 z 渐变（扩 N 环；副作用是 foot_verts 下降，仅作对照）"}
 
-    T["ik_cross_audit"] = {"file": "ik_cross_audit.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["ik_cross_audit"] = {"file": "ik/ik_cross_audit.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "跨侧/胯混合边全量审计：z带、|x|、d 分布，反推所需 pelvis 权重下界"}
 
     T["thigh_release"] = {"file": "thigh_release.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -309,24 +309,24 @@ def apply(T):
     T["xside_legs"] = {"file": "xside_legs.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "跨侧对打修正：站在左侧却带右腿骨权重的顶点改判回同侧同名骨（--apply 落盘）"}
 
-    T["body_sheet"] = {"file": "body_sheet.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["body_sheet"] = {"file": "body/body_sheet.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "三围量具出处六格图（穿衣/剥衣 × 正/侧/45°）：橙=参与计算顶点、环=周长多边形"}
 
     T["ref_proportions"] = {"file": "ref_proportions.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同类参考件「可见比例」对照：未绑定源网格的臀/腰周长比，不涉及权重与动作"}
 
-    T["body_metrics"] = {"file": "body_metrics.py", "runner": "blender_script",
+    T["body_metrics"] = {"file": "body/body_metrics.py", "runner": "blender_script",
                               "digest": None, "entry": "raw",
         "purpose": "三围/腿长唯一量具：本体掩码+该 z 切片 XY 凸包周长+五点中位；--selftest 合成椭圆与 0.937/1.05 缩放负控（误差 0.00%）；无权重时拒量并 WARN"}
 
-    T["body_adjust"] = {"file": "body_adjust.py", "runner": "blender_script",
+    T["body_adjust"] = {"file": "body/body_adjust.py", "runner": "blender_script",
                             "digest": None, "entry": "raw",
         "purpose": "比例调整器：--leg 做分段 z-warp（总高恒 1.0，躯干反向压缩）改腿长，--waist/--hip 用单一 k(z) 曲线闭环改围长（裙整件按腰口 k 缩放）；输出含给生成器的 --hip-prior"}
 
     T["anim_shots"] = {"file": "anim/anim_shots.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "动画逐帧出图：按 action:frames 规格渲染 front ortho 序列，供拼对比带"}
 
-    T["skirt_constraint_probe"] = {"file": "skirt_constraint_probe.py", "runner": "blender_script",
+    T["skirt_constraint_probe"] = {"file": "skirt/skirt_constraint_probe.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "裙摆推离约束适用性：裙×腿 / 裙×躯干分开数（含腰口嵌合），六档姿态 + 推离清零率/间隙/撕裂Δ"}
 
@@ -336,7 +336,7 @@ def apply(T):
 
     _BUCKET_CLI_12_05.pop("gen3d_drive", None)
 
-    T["ik_accept"] = {"file": "ik_accept.py", "runner": "blender_script",
+    T["ik_accept"] = {"file": "ik/ik_accept.py", "runner": "blender_script",
                           "digest": ("IK_ACCEPT", "IK_SKIP"), "entry": None,
                           "what": "IK 交付验收四条（跟手/拉伸/闭合/对称），输出双侧结论 res[both]","purpose": "按「IK 交付验收目标」四条量一次临时 2 骨 IK（不写回文件）。"}
 
@@ -368,11 +368,11 @@ def apply(T):
                               "entry": "raw",
                               "purpose": "注释压成「一节一句」：只动文本不动代码，按 spec 保留分节导读与少数硬约束"}
 
-    T["mesh_view"] = {"file": "mesh_view.py", "runner": "py", "digest": None,
+    T["mesh_view"] = {"file": "mesh/mesh_view.py", "runner": "py", "digest": None,
                           "entry": "raw",
                           "purpose": "纯 Python 正交着色渲染：无 Blender 时把边界边/非流形边画出来（读数与 obj_peek 同源）"}
 
-    T["bind_views"] = {"file": "bind_views.py", "runner": "blender_file",
+    T["bind_views"] = {"file": "bind/bind_views.py", "runner": "blender_file",
                            "digest": ("TILE", "INDEX", "VIEWS"), "entry": "views",
                            "purpose": "姿态矩阵×视角×热力 → 一格一标题的对照表（数字只看被问到那格，没问到的靠这张）"}
 
@@ -447,7 +447,7 @@ def apply(T):
                                  "digest": ("SPLIT ", "JSON|"), "entry": None,
                                  "purpose": "整链摊派实验：总角均摊到 N 节脊柱后量 glb 形变（回答「要不要整条骨架」）（ADR §二十.50）"}
 
-    T["chain_gate"] = {"file": "chain_gate.py", "runner": "blender_file",
+    T["chain_gate"] = {"file": "chain/chain_gate.py", "runner": "blender_file",
                            "digest": ("CHAIN ", "JSON|"), "entry": None,
                            "purpose": "整链摊派口径读数：总角均摊到 6 节脊柱，glb 上出 p999/ELS/abs + 判词（ADR §二十.51）"}
 
@@ -485,7 +485,7 @@ def apply(T):
                            "entry": None,
                            "purpose": "单壳全身件按主导骨族+高度带切成可测件，破 G1 单件 100%（ADR §二十.33）"}
 
-    T["bind_gate"] = {"file": "bind_gate.py", "runner": "blender_file",
+    T["bind_gate"] = {"file": "bind/bind_gate.py", "runner": "blender_file",
                           "digest": ("G1 ", "G2 ", "G3 ", "G4 ", "GATE", "SECTION"), "entry": "bindgate",
                           "purpose": "绑定存在性闸门：G1 最大件占比/G2 heat 覆盖/G3 死骨/G4 单骨占比（抓假绿）"}
 
@@ -544,7 +544,7 @@ def apply(T):
                            "entry": None,
                            "purpose": "出图清单体检/两轮比对：png↔manifest 覆盖、像素指纹、blend 血缘、机位；--compare 分「几何变/换 blend/机位变」"}
 
-    T["bind_priority"] = {"file": "bind_priority.py", "runner": "blender_file",
+    T["bind_priority"] = {"file": "bind/bind_priority.py", "runner": "blender_file",
                               "digest": ("PRIORITY ", "PRIORITY_OUT"), "entry": None,
                               "purpose": "绑定对象优先级：S0 骨架对齐 + P0 皮肤/P1 内层/P2 外层/P3 饰品/P4 装饰的分级与违规（同壳跨中线判 SHELL_MIXED）"}
 
@@ -596,10 +596,10 @@ def apply(T):
     T["repack_export"] = {"file": "repack_export.py", "runner": "py", "digest": None, "entry": None,
                              "purpose": "把重打包结果落成文件：新 UV + 重烘焙贴图，导出到独立目录，绝不动原件。"}
 
-    T["rig_gate"] = {"file": "rig_gate.py", "runner": "py", "digest": None, "entry": None,
+    T["rig_gate"] = {"file": "rig/rig_gate.py", "runner": "py", "digest": None, "entry": None,
                         "purpose": "判据聚合器：读各层 --out 的 json，合成一份带「层:原因」的 report。"}
 
-    T["shell_list_audit"] = {"file": "shell_list_audit.py", "runner": "py", "digest": None, "entry": None,
+    T["shell_list_audit"] = {"file": "shell/shell_list_audit.py", "runner": "py", "digest": None, "entry": None,
                                 "purpose": "核「壳清单」与源 OBJ 是否同源，并复核 P1/P2/P5。"}
 
     T["apply_align_card"] = {"file": "apply_align_card.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -680,7 +680,7 @@ def apply(T):
     T["part_zone_rebind"] = {"file": "part/part_zone_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
                                 "purpose": "只对指定件按白名单重算距离权重（历史件 A/B 取证用）"}
 
-    T["shell_map"] = {"file": "shell_map.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["shell_map"] = {"file": "shell/shell_map.py", "runner": "blender_script", "digest": None, "entry": None,
                          "purpose": "连通壳着色渲染（分件图实证）"}
 
     T["asset_index"] = {"file": "asset_index.py", "runner": "py", "digest": None, "entry": None,
@@ -722,7 +722,7 @@ def apply(T):
     T["region_rebind"] = {"file": "region_rebind.py", "runner": "blender_file", "digest": None, "entry": None,
                              "purpose": "按肢体分区重绑整模权重（不依赖件名白名单）"}
 
-    T["split_risk"] = {"file": "split_risk.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["split_risk"] = {"file": "split/split_risk.py", "runner": "blender_file", "digest": None, "entry": None,
                           "purpose": "拆件前的结构风险体检（只报数，不判语义）"}
 
     T["stress_shot"] = {"file": "stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -731,13 +731,13 @@ def apply(T):
     T["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
                               "purpose": "可疑件定位渲染：把拓扑缺陷投影成图，供人目检/圈选局部重试"}
 
-    T["skirt_collide"] = {"file": "skirt_collide.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_collide"] = {"file": "skirt/skirt_collide.py", "runner": "blender_script", "digest": None, "entry": "raw",
                               "purpose": "裙-腿 BVH 穿模探针：island 裙面 + legs= 腿面缓存 + rest/pose 双测出 delta"}
 
-    T["skirt_weight_clip"] = {"file": "skirt_weight_clip.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_weight_clip"] = {"file": "skirt/skirt_weight_clip.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                   "purpose": "把自动裙骨权重裁回裙片岛；--takeover 清旧硬绑（PROTECT 腿部链不动）"}
 
-    T["skirt_autobone"] = {"file": "skirt_autobone.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_autobone"] = {"file": "skirt/skirt_autobone.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                "purpose": "无头跑 ColeHu 裙骨插件：岛筛裙片→8 链×4 节，导出带 AutoSkirt 的 GLB"}
 
     T["semantic_bind_audit"] = {"file": "semantic_bind_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -788,7 +788,7 @@ def apply(T):
     T["hand_fit"] = {"file": "hand_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部骨-顶点错配：hand 骨 head 到权重质心距离 + >0.5/>0.2 覆盖计数"}
 
-    T["mesh_struct"] = {"file": "mesh_struct.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["mesh_struct"] = {"file": "mesh/mesh_struct.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "网格结构统计：壳/开口/非流形 + 每带环距与可容纳带宽(need=ring×disp/target) + 权重硬切边分带"}
 
     T["spine_probe"] = {"file": "spine_probe.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -809,15 +809,15 @@ def apply(T):
     T["head_reclaim"] = {"file": "head_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "头部高程却被绑在 shoulder/upper_arm 的顶点改判回颈/头骨（只改权重，按 0.859H 分 spine.005/006）"}
 
-    T["rig_build_tpose"] = {"file": "rig_build_tpose.py", "runner": "blender_script",
+    T["rig_build_tpose"] = {"file": "rig/rig_build_tpose.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "T-pose 分件基座 → 手臂骨位（分件跨度认件，医学比例只取段间比例不取绝对长度）"}
 
-    T["rig_build_lian"] = {"file": "rig_build_lian.py", "runner": "blender_script",
+    T["rig_build_lian"] = {"file": "rig/rig_build_lian.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "[DEPRECATED 2026-12-11] 与 rig_from_obj + joints_from_skeleton 重复；仅留作对照，不得作为建骨入口"}
 
-    T["rig_from_obj"] = {"file": "rig_from_obj.py", "runner": "blender_script",
+    T["rig_from_obj"] = {"file": "rig/rig_from_obj.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "单件手臂链兜底（网格侧）：剖面定肩/腕（厚度≤0.085H、段内最薄）+ 回归臂轴；肘按比例注入并标注"}
 
@@ -829,7 +829,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "指定姿态/帧出多视图（u2-bind-core 第 2 步取证）；出图口径归 shotlib"}
 
-    T["rig_stub"] = {"file": "rig_stub.py", "runner": "blender_script",
+    T["rig_stub"] = {"file": "rig/rig_stub.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "凭空立骨：biped 19 骨 / chain n 段，关节全部由网格测量派生（docs/1073）；stub:true 不宣称 humanoid 合规"}
 
@@ -897,9 +897,9 @@ def apply(T):
         "purpose": "同构链 idle/walk 打键公共版（docs/120 第 4 步）"}
     T["redo_weld"] = {"file": "redo_weld.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "生成件焊接清理公共版（docs/120 同构链第 1 步）"}
-    T["rig_anatomy"] = {"file": "rig_anatomy.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["rig_anatomy"] = {"file": "rig/rig_anatomy.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "权重解剖：每根骨背多少权重，主骨是不是空的。"}
-    T["rig_fixup"] = {"file": "rig_fixup.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["rig_fixup"] = {"file": "rig/rig_fixup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "公共绑定修复工具（从 某资产 .work/stageA|stageB 提取, 2026-11-28）."}
     T["rtt_tripo"] = {"file": "rtt_tripo.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 41 骨 FBX 库存动画 → 自家骨架重定向（docs/115，芦花试点泛化）"}
@@ -909,7 +909,7 @@ def apply(T):
         "purpose": "只把「某个连通块」涂红，其余灰色，四视图渲染"}
     T["smart_metarig"] = {"file": "smart_metarig.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "ARP AI 关节 → Rigify metarig 自动摆位（smart_metarig 流程第 3 步）"}
-    T["split_head_body"] = {"file": "split_head_body.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["split_head_body"] = {"file": "split/split_head_body.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "本地头身分离（Blender bisect + 补洞），产出可单独上传 Tripo 的头件。"}
     T["tripo_finale"] = {"file": "tripo_finale.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 重做线 finale 通用管线（2026-11-29 收拢）"}
@@ -920,16 +920,16 @@ def apply(T):
     # ---- 2026-12-11 第二批：docstring 缺失、从文件头注释取到用途的件
     T["bl_pose"] = {"file": "bl_pose.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Blender 侧同一姿态的形变读数（按三角形边长，规避 GLB 顶点分裂导致的边集差异）"}
-    T["chain_cov"] = {"file": "chain_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["chain_cov"] = {"file": "chain/chain_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨链覆盖与段间过渡扫描：找出最容易＂铁板一块＂的件"}
-    T["shell_scan"] = {"file": "shell_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["shell_scan"] = {"file": "shell/shell_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "碎片度扫描：连通壳数量 / 最大壳占比 / 中位壳尺寸 —— 判断＂铁板＂是拓扑必然还是权重失误"}
     T["strain_scan"] = {"file": "strain_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "全网格撕裂扫描：不设 band、不设门槛，直接用抬脚 40mm 的形变找最差边"}
     # ---- 2026-12-11 人工补一句（无 docstring 的 4 件：用途读了代码才写，不让机器猜）
-    T["ik_ref_mmd"] = {"file": "ik_ref_mmd.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["ik_ref_mmd"] = {"file": "ik/ik_ref_mmd.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "IK 解算参考量采集（mm 档）：逐侧取参考姿态下的读数并打 REF JSON。"}
-    T["ik_zprofile"] = {"file": "ik_zprofile.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["ik_zprofile"] = {"file": "ik/ik_zprofile.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "IK 抬腿的 z 剖面：按 mm 档量各高度段的最差边与权重构成（ZPJSON）。"}
     T["neighbor_scan"] = {"file": "neighbor_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "邻骨剖面扫描：逐骨 z 剖面同时算两侧，只打印本侧主导骨 + 邻骨（PROFILE）。"}
@@ -945,21 +945,21 @@ def apply(T):
         "purpose": "每束独立发骨链（hair_bind 的继任者：改掉 L/R/C 三簇共用一条链导致簇内 ridge 取均值）。"}
     T["hair_cloth_ref"] = {"file": "hair/hair_cloth_ref.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "发梢参考轨：同一低头动作下刚性 / VRM 弹簧 / Cloth 三条轨迹并排，选驱动方式。"}
-    T["rig_from_component"] = {"file": "rig_from_component.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["rig_from_component"] = {"file": "rig/rig_from_component.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按连通块分件后只在手臂件上建骨并量 reach：避免腋下/袖根布片离臂轴 100mm+ 把「衣服远」记成「骨坏」。"}
-    T["rig_min_full"] = {"file": "rig_min_full.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["rig_min_full"] = {"file": "rig/rig_min_full.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "v8 T 姿最小全身骨（13 组）：按几何规则赋权，出 T/A45/抬臂30/前摆30 四张正视图看肩肘溶解与裙层。"}
-    T["rig_parts"] = {"file": "rig_parts.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["rig_parts"] = {"file": "rig/rig_parts.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "部位化绑骨 part-first：每部位先认领顶点、只在本部位骨链内分权重，末尾跑 leak 审计禁跨部位权重。"}
-    T["skirt_ab_qa"] = {"file": "skirt_ab_qa.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_ab_qa"] = {"file": "skirt/skirt_ab_qa.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "A/B 渲染 QA：同一选点同一姿态只换权重，穿透面染红 2x2 出图（左原件右 BLEND / 上侧下前 3/4）。"}
-    T["skirt_pushout"] = {"file": "skirt_pushout.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_pushout"] = {"file": "skirt/skirt_pushout.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裙片径向推出：把埋在腿里的裙面顶点沿腿面法线推出（静息态实测千级裙×腿相交对）。"}
-    T["skirt_rig_min"] = {"file": "skirt_rig_min.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_rig_min"] = {"file": "skirt/skirt_rig_min.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给新生成源做最小承载骨 + 裙层权重：只建 pelvis/thigh 四根骨，定位全部从网格自量不继承旧骨架。"}
-    T["skirt_ring_bind"] = {"file": "skirt_ring_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_ring_bind"] = {"file": "skirt/skirt_ring_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "裙片选点四道闸 + 同选点下「原件权重 vs 整片绑 thigh」A/B：修前修后必须同一选点才可比。"}
-    T["skirt_topo_pipeline"] = {"file": "skirt_topo_pipeline.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["skirt_topo_pipeline"] = {"file": "skirt/skirt_topo_pipeline.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "同进程裙骨流水线：载入→选岛→解手骨→插件建骨→内存接管→权重新增→穿模复测，不落中间 .glb。"}
     T["verify_delivery"] = {"file": "verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "交付件复检：重新载入导出的 GLB 独立验权重/骨数/穿模/渲染，抓导出丢权重、拓扑或骨名被改。"}
@@ -1032,9 +1032,50 @@ def apply(T):
         "purpose": "诊断 NLA 驱动结构（afraid/angry 全零根因排查）"}
     T["paint_by_bone"] = {"file": "paint_by_bone.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按主导骨给整个网格上色，正交渲染四视图"}
+    T["skirt_panel_split"] = {"file": "skirt/skirt_panel_split.py", "runner": "blender_file", "digest": ("SKIRT", "SPLIT", "PANEL", "PANEL_TOTAL"),
+        "entry": "raw",
+        "what": "把裙前一片拆成独立网格对象并让它单独跟随同侧大腿（A0/A1 角度窗、F 权重比、ZLO/ZHI 高度带）",
+        "purpose": "任何「部分权重」都会把相邻边拉长（27–893 条）——拆片让缝两侧各归各的骨"}
+    T["skirt_texshot"] = {"file": "skirt/skirt_texshot.py", "runner": "blender_file", "digest": ("TEXSHOT",),
+        "entry": "raw",
+        "what": "不做对象白名单的整件渲染，便于看见新拆出来的独立片",
+        "purpose": "带白名单的取证渲染会把刚拆出的件挡在外面，看不到它跟不跟得动"}
 
 
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
 apply_normalize = True   # 标记：apply 内部已包含 file 归一（测试里可断言）
+
+
+# ── 隐式公共层登记（2026-12-13，规则 36 `public-layer` 的唯一人工输入）──────────────────
+# 为什么要有这张表：根级 541 件里有 146 件「没台账、没文档、但被一堆脚本 import」。
+# 它们不是工具，是**公共层**——被拆坏时没人报错，因为下一次跑的是别的入口。
+# 2026-12-12 的 28 文件丢 import 事故就发生在这个盲区里（py_compile、toollint、355 测试全绿）。
+#
+# 登记什么：`stem -> (一句话角色, 生产扇入下界)`。
+#   · 生产扇入 = 排除 tests 调用者、排除自引用后的调用方个数（见 toollint.check_public_layer）。
+#   · 下界取初始测值的 ~50%，只拦「腰斩」（依赖被切断 / 被改名 / 被移走），不拦正常波动。
+#   · 扇入只用于**报警**，不用于衡量「改得好不好」：Murgia 2011 对五个开源系统的实测结论是
+#     单次与多次重构对 fan-in 的净影响可忽略，拿它当改善指标是错用。
+# 新登记一件时：先跑盘点脚本量出生产扇入，写下界 = max(1, 值 // 2)。
+PUBLIC_LAYER = {
+    "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
+    "riglib":          ("几个 Blender 探针共用的小工具", 60),
+    "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
+    "registry":        ("盘上有什么脚本 / 台账登记了谁 的唯一派生视图", 10),
+    "blender_path":    ("Blender 可执行文件的唯一发现逻辑", 15),
+    "testkit":         ("测试脚手架的唯一实现（扫判定函数 → 逐条跑 → 退出码）", 1),
+    "toollint":        ("工具仓静态规则闸门", 5),
+    "limits":          ("门限读取器：闸门代码写「越线了吗」，不写数字", 13),
+    "spec":            ("判据口径的唯一出口（纯 stdlib，不开 Blender）", 13),
+    "status_scan":     ("全树状态扫描（run.py status 的实现体）", 5),
+    "render_common":   ("渲染口径单源（灰模 / EEVEE / 正交相机 / 像素读取）", 10),
+    "glbchunk":        ("GLB 容器的唯一解析实现（纯 stdlib）", 8),
+    "rigcheck_tools":  ("run.py 编排工具的集中台账（纯数据）", 5),
+    "cdp_harness":     ("CDP 无头 Edge 验证脚本的共用样板", 7),
+    "facing":          ("判定角色正面轴与 rig 约定是否 canonical", 7),
+    "measure_metrics": ("薄壳：实现在 core.metrics", 7),
+    "slots":           ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
+    "obj_facing":      ("无骨架白模 OBJ 的几何朝向判据", 6),
+}

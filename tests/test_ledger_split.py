@@ -70,12 +70,32 @@ def case_appended_replayable():
     return a == fresh and len(fresh) > 100
 
 
+def _literal_zone_lines():
+    """`TOOLS = {` 到它闭合的 `}` 有多少行。
+
+    为什么量这一段、不量整文件：1350 是给"字面量区"定的——当时整文件 ≈ 字面量区。
+    现在整文件还包含头部逻辑与 ledger_appended 再导出（约 97 行），再导出每增一条台账
+    都会占一行，直接量整文件等于把"再导出"也算成"追加搬回来了"，量错对象。
+    （先搬 PUBLIC_LAYER、再把两条新件送回 apply 后实测：字面量区 1266 行，整文件 1363。）
+    """
+    src = (HERE / "rigcheck_tools.py").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, l in enumerate(src) if l.startswith("TOOLS = {"))
+    depth = 0
+    for i in range(start, len(src)):
+        depth += src[i].count("{") - src[i].count("}")
+        if depth == 0 and i > start:
+            return i - start + 1
+    raise AssertionError("TOOLS 字面量区没有闭合")
+
+
 def case_main_not_growing():
-    """结构护栏：追加区不许搬回 rigcheck_tools.py。"""
-    n = len((HERE / "rigcheck_tools.py").read_text(encoding="utf-8").splitlines())
-    if n > MAX_MAIN_LINES:
-        print(f"    rigcheck_tools.py {n} 行 > {MAX_MAIN_LINES}：新条目请写进 ledger/appended.py")
-    return n <= MAX_MAIN_LINES
+    """结构护栏：追加区不许搬回字面量区。"""
+    zone = _literal_zone_lines()
+    total = len((HERE / "rigcheck_tools.py").read_text(encoding="utf-8").splitlines())
+    if zone > MAX_MAIN_LINES:
+        print(f"    TOOLS 字面量区 {zone} 行 > {MAX_MAIN_LINES}（整文件 {total}）："
+              f"新条目请写进 ledger_appended.apply")
+    return zone <= MAX_MAIN_LINES
 
 
 CASES = [("台账规模 ≥ 500", case_size),
