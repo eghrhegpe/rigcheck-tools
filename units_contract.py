@@ -19,6 +19,17 @@ import sys
 
 VER = 1
 
+# 腰口切面：0.545m @ 身高 0.8177 → 身高比例 0.6677。
+# 这个 0.545 在 6 个文件里各写了一遍（cloth_sim / poke_split / render_poke /
+# skirt_clearance_probe / skirt_follow_measure / skirt_ray_pen），改一处漏五处。
+# 实测最近顶点距该切面 7.7mm，折算误差 0.02mm 改不动任何归属。
+WAIST_FRAC = 0.6677
+
+
+def waist_z():
+    """当前场景的腰口 z（绝对值）。跨件工具一律调这个，不要再写字面量。"""
+    return Landmarks.from_scene().z(WAIST_FRAC)
+
 
 def frac_to_abs(frac, sole, top):
     return sole + float(frac) * (top - sole)
@@ -120,6 +131,31 @@ def audit(blend, expect=None):
     return 0 if ok else 2
 
 
+def sweep(paths, height, top=25):
+    """扫源码里 `z </> 0.xxx` 这类绝对高度比较，按文件给出现状与折算比例，只报不改。"""
+    import re
+    from pathlib import Path
+    pat = re.compile(r"\bz\s*([<>]=?)\s*(0\.\d+)")
+    rows = []
+    for p in sorted(paths):
+        p = Path(p)
+        if p.suffix != ".py":
+            continue
+        hits = []
+        for i, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            for m in pat.finditer(line):
+                hits.append((i, m.group(0), float(m.group(2))))
+        if hits:
+            rows.append((p.name, len(hits), hits))
+    rows.sort(key=lambda r: -r[1])
+    print("绝对高度比较 %d 处 / %d 个文件（身高基准 %.4f）" % (
+        sum(r[1] for r in rows), len(rows), height))
+    for name, n, hits in rows[:top]:
+        fr = sorted({round(h[2] / height, 4) for h in hits})
+        print("  %-28s %2d 处  frac≈%s" % (name, n, fr[:6]))
+    return rows
+
+
 def _math_selftest():
     L = Landmarks(0.0, 0.82)
     assert abs(L.z(0.5) - 0.41) < 1e-9
@@ -136,6 +172,13 @@ if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     if not argv or argv[0].startswith("math"):
         _math_selftest()
+    elif argv[0] == "sweep":
+        import glob
+        h = 0.8177
+        for a in argv[1:]:
+            if a.startswith("height="):
+                h = float(a.split("=")[1])
+        sweep(glob.glob("*.py"), h)
     elif argv[0] == "audit":
         exp = None
         for a in argv[1:]:

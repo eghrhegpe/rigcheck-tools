@@ -15,6 +15,9 @@ skirt_clearance_probe.py — 在「大腿骨局部系」里量裙面陷进腿肉
   · rest_pen_max_mm  静置自检（口径噪声，应≈0）
   · pen_max_mm / pen_n(>2mm) / pen_area(mm·点)  保持帧的穿模深度与规模
 """
+import os
+import sys
+
 import bpy, sys, os, math
 import numpy as np
 
@@ -54,7 +57,8 @@ if SPRING:
 LEGS = [n for n in ("tripo_part_1", "tripo_part_2") if n in bpy.data.objects]
 SKIRTS = [n for n in ("tripo_part_7", "tripo_part_4") if n in bpy.data.objects]
 ob4 = bpy.data.objects.get("tripo_part_4")
-BAND = np.array([(ob4.matrix_world @ v.co).z <= 0.545 for v in ob4.data.vertices]) if ob4 else None
+_WZ = waist_z()
+BAND = np.array([(ob4.matrix_world @ v.co).z <= _WZ for v in ob4.data.vertices]) if ob4 else None
 
 
 def wverts(name, dg=None):

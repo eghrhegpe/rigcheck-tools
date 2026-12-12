@@ -116,7 +116,7 @@ def check_exit_code_contract(here: Path, only=None):
         if p.name not in called:
             continue   # 独立 CLI，不参与子进程约定 → 豁免
         try:
-            src = p.read_text(encoding="utf-8")
+            src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
@@ -169,7 +169,7 @@ def check_test_exit_code(here: Path, only=None):
     hits = []
     for p in _scan(here, "test_*.py", only):
         try:
-            src = p.read_text(encoding="utf-8")
+            src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
@@ -315,7 +315,7 @@ def check_dead_fallback(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            src = p.read_text(encoding="utf-8")
+            src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
@@ -382,7 +382,7 @@ def check_polygon_area_fan(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            src = p.read_text(encoding="utf-8")
+            src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue
@@ -451,7 +451,7 @@ def check_atomic_tmp_unique(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            src = p.read_text(encoding="utf-8")
+            src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = fastast.parse(src)
         except (OSError, SyntaxError):
             continue

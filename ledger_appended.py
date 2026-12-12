@@ -69,6 +69,10 @@ def apply(T):
     T["json_atomic_baseline"] = {"file": "json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
 
+    T["fuzz_census"] = {"file": "fuzz_census.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "动态攻击：畸形参数喂非 bpy CLI，数 traceback；基线 22/167，只拦新增"}
+
     T["probe_syntax"] = {"file": "probe_syntax.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "第四轮摸牌：语法层「跑到就炸」十类（双仓同尺，基线不设闸）"}

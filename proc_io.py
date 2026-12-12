@@ -150,7 +150,7 @@ def _fsync_dir(path_dir: str) -> None:
         os.close(fd)
 
 
-def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
+def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool = False) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 
     默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
@@ -169,10 +169,13 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
 
     def _dump(target):
         with open(target, "w", encoding="utf-8") as f:
+            # allow_nan=False：NaN/Infinity 不是合法 JSON（RFC 8259）。Python 的 json 默认放行，
+            # 写出来浏览器 / jq / Go / Rust 一律解析失败，而本仓读侧也是 Python —— 永远看不见。
+            # 2026-12-12 攻击实测：`{"gap":NaN}` 进账仓只有换语言读才会炸。要写就显式 allow_nan=True。
             if indent:
-                json.dump(obj, f, ensure_ascii=False, indent=indent)
+                json.dump(obj, f, ensure_ascii=False, indent=indent, allow_nan=allow_nan)
             else:
-                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan)
             f.flush()
             try:
                 _os.fsync(f.fileno())

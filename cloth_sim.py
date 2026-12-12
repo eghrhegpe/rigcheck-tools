@@ -18,7 +18,13 @@ import math
 import os
 import sys
 
+import os
+import sys
+
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from units_contract import waist_z  # noqa: E402
 import bmesh
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -110,7 +116,8 @@ if LAYER2:
     skirt2 = bake_copy("tripo_part_4", "CLOTH_dress", weld=2e-5)
     me2 = skirt2.data
     vg2 = skirt2.vertex_groups.new(name="PIN")
-    pin2 = [v.index for v in me2.vertices if v.co.z > 0.545]   # 上半身钉死，只有裙段自由
+    _W = waist_z()   # 腰口切面走统一常量（0.545 @ 身高 0.8177）
+    pin2 = [v.index for v in me2.vertices if v.co.z > _W]   # 上半身钉死，只有裙段自由
     vg2.add(pin2, 1.0, "REPLACE")
     for m in list(skirt2.modifiers):
         skirt2.modifiers.remove(m)
