@@ -41,8 +41,11 @@ UNREACHABLE_EXEMPT = ("rigcheck-assets/", "rigcheck-binding/", "rigcheck-dist/",
                       ".work/", "_rigcheck/.work/", ".zcode/",
                       "_rigcheck/reports/", "_rigcheck/archive/",
                       "_rigcheck/baselines/", "docs/freeze/",
-                      "_archive/",
-                      "docs/claims/", "docs/known_limits/")  # 账与登记表，不是知识文档（同 docs/freeze）   # 2026-12-11：退役归档；归档件被清走后必然"无人链"，按可达性计是假红
+                      # 2026-12-12 修：原写 "_archive/"，但 rel 是相对仓库根的路径
+                      # （`docs/_archive/700-….md`），前缀根本匹配不上——退役归档一直被
+                      # 当成「服役却没人读」。07/701/703 移进 _archive 后才暴露。
+                      "_archive/", "docs/_archive/",
+                      "docs/claims/", "docs/known_limits/")  # 账与登记表，不是知识文档（同 docs/freeze）
 
 
 _TEXT_CACHE: dict[Path, str] = {}
