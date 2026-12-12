@@ -34,7 +34,13 @@ ok("每行有 use", all(r["use"] for r in d["rows"]))
 # 2026-12-11：`_bpy_piece.py` 已改名 `bpy_piece.py`（它被 piece_texture 当内核调，不是一次性补丁）。
 # 这里只钉「总数没有量级漂移」——精确等号要求测试把那条规则抄一遍，那是把实现写进测试。
 _n_root = len(list(HERE.glob("*.py")))
-ok("索引收件数与根目录同量级", abs(d["total"] - _n_root) <= 3, f'{d["total"]} vs {_n_root}')
+# 2026-12-12：20 个旧批探针从根搬进 probes/ 后，索引总数仍含它们（854），根目录只剩 837，
+# 旧判据 |total-root|<=3 会红 —— 但索引没错，是判据把「根目录」当成了「全部目录」。
+# 真判据拆两条：① 索引至少覆盖根目录全部（不再冒充精确等号）；② 索引指的路径必须真存在。
+ok("索引覆盖根目录全部", d["total"] >= _n_root - 3, f'{d["total"]} vs {_n_root}')
+import rigcheck_tools as _T
+_missing = [k for k, v in _T.TOOLS.items() if not (HERE / v["file"]).exists()]
+ok("索引无幽灵文件", not _missing, str(_missing[:3]))
 ok("索引不收 tests/ 下的测试", d["caps"].get("测试", 0) == 0, str(d["caps"].get("测试")))
 ok("用途非空", all(r["purpose"] for r in d["rows"]))
 
