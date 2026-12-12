@@ -69,6 +69,20 @@ class FamilyDirIntegrity(unittest.TestCase):
             "这些目录多数文件带族前缀却没被评为族目录（一个不合规文件名就会静默整体失格）："
             f"{suspects}"))
 
+    def test_family_dir_does_not_shadow_root_module(self):
+        """族目录 `X/` 若带 __init__.py 且根目录还有 `X.py`，import X 会拿到包。
+
+        chain/ 遮蔽 2660 行的 chain.py（wprofile 的 CH.resolve 崩）；
+        shot/ 遮蔽 745 行的 shot.py（run.py cmd_shots 的 record_hit 静默失效）。
+        两者都已改名，这里锁住"以后不许再建同名族"。
+        """
+        shadow = []
+        for d in registry.family_dirs(_ROOT):
+            root_py = _ROOT / f"{d}.py"
+            if root_py.is_file() and (d / "__init__.py").is_file():
+                shadow.append((d, root_py.name))
+        self.assertEqual(shadow, [], f"族目录包遮蔽了根级同名模块：{shadow}")
+
     def test_known_families_present(self):
         """长期存在的族目录必须都在——防止某次改名把它们推出去。"""
         fams = {d.name for d in registry.family_dirs(_ROOT)}
