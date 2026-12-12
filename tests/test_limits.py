@@ -1,0 +1,60 @@
+# -*- coding: utf-8 -*-
+"""limits.py 的 oracle：新判法与旧字面量必须逐点同结论，且限值真的从 JSON 来。"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+
+import limits as L  # noqa: E402
+
+# (criteria 名, 规则, 旧代码里的字面量判法, 试探值)
+ORACLE = [
+    ("glb_gate", "multi_skin", lambda v: len(range(v)) > 1, [0, 1, 2, 3]),
+    ("glb_gate", "influences", lambda v: v > 4, [0, 3, 4, 5, 8]),
+    ("glb_gate", "joints", lambda v: v > 256, [64, 256, 257, 339]),
+    ("glb_gate", "anim_keys", lambda v: v <= 2, [0, 1, 2, 3, 60]),
+    ("e1_gate", "warn_density", lambda v: v > 20, [0, 20, 21, 40]),
+    ("part_join", "shell_share", lambda v: v < 0.8, [0.0, 0.79, 0.8, 0.95]),
+    ("hand_accept", "coverage_min", lambda v: v < 0.75, [0.0, 0.74, 0.75, 1.0]),
+    ("uv_verdict", "charts", lambda v: v > 200, [1, 200, 201]),
+]
+
+
+class Oracle(unittest.TestCase):
+    def test_against_old_literals(self):
+        for name, rid, old, values in ORACLE:
+            for v in values:
+                self.assertEqual(L.over(name, rid, v), old(v),
+                                 "%s/%s 在 %r 上与旧判法不一致" % (name, rid, v))
+
+    def test_state_is_three_tier_where_declared(self):
+        self.assertEqual(L.state("hand_accept", "coverage_min", 0.9), "PASS")
+        self.assertEqual(L.state("hand_accept", "coverage_min", 0.5), "FAIL")
+
+    def test_limit_comes_from_json_not_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "toy.json"
+            p.write_text(json.dumps({"name": "toy", "rules": [
+                {"id": "cap", "op": "max", "terms": [{"key": "x", "limit": 7}]}]}), encoding="utf-8")
+            self.assertEqual(L.limit("toy", "cap", path=p), 7)
+            self.assertFalse(L.over("toy", "cap", 7, path=p))
+            self.assertTrue(L.over("toy", "cap", 7.1, path=p))
+
+    def test_unknown_rule_is_hard_error(self):
+        with self.assertRaises(KeyError):
+            L.limit("glb_gate", "influence")      # 少个 s：必须炸，不能静默放行
+
+    def test_units_survive(self):
+        self.assertEqual(L.rule("glb_gate", "joints").unit, "骨")
+
+
+if __name__ == "__main__":
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    unittest.main(verbosity=2)

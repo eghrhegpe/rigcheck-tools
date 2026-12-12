@@ -57,6 +57,23 @@ class Audit(unittest.TestCase):
                               "def f(x):\n    return x\n")
             self.assertEqual(A.scan(r)["total"], 0)
 
+    def test_string_internals_are_not_thresholds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            _mk(r, "tool.py", 'def f(x, y):\n'
+                              '    print(f"{x:<4} {y:>4}")\n'
+                              '    if x == 0:\n'
+                              '        return "WARN"\n'
+                              '    if y != 1:\n'
+                              '        return "FAIL"\n')
+            self.assertEqual(A.scan(r)["total"], 0)
+
+    def test_real_threshold_still_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            _mk(r, "tool.py", 'def f(d):\n    if d > 2:\n        return "FAIL"\n')
+            self.assertEqual(A.scan(r)["total"], 1)
+
     def test_baseline_is_sorted_and_negative(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)

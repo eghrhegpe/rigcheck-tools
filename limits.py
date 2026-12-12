@@ -1,0 +1,57 @@
+# -*- coding: utf-8 -*-
+"""limits.py — 门限读取器：让闸门代码写「越线了吗」，不写数字。
+
+为什么单开一层，而不是每处都 `evaluate()`：
+    闸门里的用法几乎都是「一个读数 vs 一个限值 → 一句话」，
+    真跑完整评分（weight/penalty/pass_score）反而绕。这里只提供三件事：
+        limit(name, rule)        取限值（含单位），给需要自己比较的地方
+        over(name, rule, value)  越线了吗（按 rule.op 的 max/min 方向）
+        state(name, rule, value) 三档（PASS/WARN/FAIL），给会打判词的门
+
+约定：criteria 文件在 criteria/<name>.json；op=max 表示「不得超过」，op=min 表示「不得低于」。
+未知 name/rule 一律抛错——门限写错名字必须是硬错，不能静默放行。
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import criteria as C
+
+DIR = Path(os.environ.get("RIGCHECK_CRITERIA_DIR")
+           or Path(__file__).resolve().parent / "criteria")
+_CACHE: dict = {}
+
+
+def crit(name: str, path=None) -> C.Criteria:
+    key = str(path or (DIR / (name + ".json")))
+    if key not in _CACHE:
+        _CACHE[key] = C.load(key)
+    return _CACHE[key]
+
+
+def rule(name: str, rule_id: str, path=None) -> C.Rule:
+    try:
+        return crit(name, path).rule(rule_id)
+    except KeyError:
+        raise KeyError("criteria/%s.json 里没有规则 %r（拼错名字会静默放行，所以这里硬错）"
+                       % (name, rule_id))
+
+
+def limit(name: str, rule_id: str, path=None) -> float:
+    return rule(name, rule_id, path).terms[0]["limit"]
+
+
+def over(name: str, rule_id: str, value, path=None) -> bool:
+    """按 op 判越线：max → value > limit；min → value < limit。"""
+    r = rule(name, rule_id, path)
+    lim = r.terms[0]["limit"]
+    if r.op == "max":
+        return float(value) > float(lim)
+    if r.op == "min":
+        return float(value) < float(lim)
+    raise ValueError("limits.over 只认 op=max/min，%s 是 %r" % (rule_id, r.op))
+
+
+def state(name: str, rule_id: str, value, path=None) -> str:
+    return C.state_of(rule(name, rule_id, path), value)

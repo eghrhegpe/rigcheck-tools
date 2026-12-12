@@ -14,6 +14,7 @@
 - 动作档只有存在 .01/.02/.03 指骨时才判；否则 SKIP（不是 FAIL）。
 """
 import json
+import limits as LIM
 import os
 import sys
 
@@ -123,7 +124,7 @@ def main(argv=None):
                                   "val": nc, "pairs": wj.get("pairs", []),
                                   "why": "测地最近骨≠主导骨且差 >3mm 的顶点数"})
             cmin, nreg = min_cover(wj.get("coverage", {}), min_region, judge_segs)
-            block["rows"].append({"row": "coverage", "state": "FAIL" if cmin < 0.75 else "PASS",
+            block["rows"].append({"row": "coverage", "state": "FAIL" if LIM.over("hand_accept", "coverage_min", cmin) else "PASS",
                                   "val": round(cmin, 3), "n_regions": int(nreg), "min": 0.75,
                                   "why": "指区(≤%.0fmm)内主导骨归本链的比例（只算 %s 且 ≥%d 点）" % (
                                       region_mm, "/".join(judge_segs), min_region)})

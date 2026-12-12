@@ -1,0 +1,21 @@
+{
+  "name": "hand_accept",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "coverage_min",
+      "op": "min",
+      "terms": [
+        {
+          "key": "coverage",
+          "limit": 0.75,
+          "cmp": "<"
+        }
+      ],
+      "unit": "ratio",
+      "hard": true,
+      "weight": 0,
+      "why": "手掌权重覆盖率下限：低于 0.75 说明掌骨没真正接管顶点，接受即等于交付一只不会弯的手"
+    }
+  ]
+}

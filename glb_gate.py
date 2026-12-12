@@ -15,6 +15,7 @@
 退出码：有 FAIL（--strict 时含 WARN）→ 1，否则 0。
 """
 from __future__ import annotations
+import limits as LIM
 
 import argparse
 import json
@@ -313,7 +314,7 @@ def gate(path, edge_mm=0.0, reports_dir=None):
     # ---------- 判定 ----------
     # 多 skin：权重解剖只读第一个 skin 的 joint 调色板（本项目交付件均单 skin，但多 skin
     # 是合法 glTF），出错声而不是静默把权重记到别的骨上（2026-11-29）。
-    if len(skins) > 1:
+    if LIM.over("glb_gate", "multi_skin", len(skins)):
         add("WARN", "MULTI_SKIN_ANATOMY",
             f"{len(skins)} 个 skin：权重解剖只按第一个 skin 的 joint 调色板记名，"
             "其余 skin 的权重会被漏记或错记到同名索引")
@@ -354,11 +355,11 @@ def gate(path, edge_mm=0.0, reports_dir=None):
             "存在 JOINTS_1/WEIGHTS_1（>4 骨影响）：规范允许（每组 JOINT_n/WEIGHT_n 限 4，可多组），"
             "但导入/运行支持不一——glTFast/UE Interchange 截断到 4，Godot 丢弃第二组；"
             "当前交付链路按 4，多组只为探针留档")
-    if max_infl > 4:
+    if LIM.over("glb_gate", "influences", max_infl):
         add("WARN", "MAX_INFLUENCES", f"单顶点最多 {max_infl} 骨影响（目标 ≤4）")
     # Unity 单个 skinned mesh 的 skin 调色板上限 256（超出会拆分或直接报错）；UE 更高、
     # glTF 本身不设限，所以只 WARN。这条是真踩到的：ARP 导了 339 joint，其中 310 个空组。
-    if joint_total > 256:
+    if LIM.over("glb_gate", "joints", joint_total):
         add("WARN", "JOINT_PALETTE",
             f"skin 声明 {joint_total} 个 joint，超过 Unity 单 mesh 的 256 上限（多数是空骨）")
     if total_verts > VERT_WARN:
@@ -410,7 +411,7 @@ def gate(path, edge_mm=0.0, reports_dir=None):
                           "max_keys": mx})
     if anim_keys:
         rec["anim_keys"] = anim_keys
-        dead = [x for x in anim_keys if x["max_keys"] <= 2]
+        dead = [x for x in anim_keys if LIM.over("glb_gate", "anim_keys", x["max_keys"])]
         if dead:
             add("FAIL", "ANIM_CONSTANT",
                 "；".join(f"{x['name']}（{x['channels']} 通道全 ≤2 帧）" for x in dead)

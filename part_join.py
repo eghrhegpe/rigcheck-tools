@@ -17,6 +17,7 @@
 退出码：0 PASS / 3 前置检测 FAIL（不出几何） / 4 桥接后复测 FAIL（几何已写出供排查）
 """
 import argparse
+import limits as LIM
 import json
 import math
 import os
@@ -474,7 +475,7 @@ def main():
         ("配对环残留开口边", ring_left, "=0（全部被桥接面吃掉）",
          "PASS" if ring_left == 0 else "FAIL"),
         ("最大连通壳占比", f"{max_shell}/{n} = {max_shell/n*100:.1f}%", "≥80%",
-         "PASS" if max_shell / n >= 0.8 else "WARN"),
+         "PASS" if not LIM.over("part_join", "shell_share", max_shell / n) else "WARN"),
     ]
 
     payload = dict(

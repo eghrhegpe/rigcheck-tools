@@ -1,0 +1,9 @@
+{
+  "name": "e1_gate",
+  "pass_score": 100.0,
+  "rules": [
+    {"id": "warn_density", "op": "max", "terms": [{"key": "n_warn", "limit": 20}],
+     "unit": "条", "hard": false, "weight": 0,
+     "why": "质检告警条数突然翻倍通常不是单件坏，而是口径/上游整批变了——不阻断单件，提示整批复核"}
+  ]
+}

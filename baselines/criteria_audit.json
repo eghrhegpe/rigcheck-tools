@@ -1,10 +1,7 @@
 {
  "files": {
   "anim_freq.py": [
-   51
-  ],
-  "anim_ik_run.py": [
-   483
+   54
   ],
   "anim_matrix.py": [
    278
@@ -24,25 +21,13 @@
   "attach_mat.py": [
    85
   ],
-  "batch_shots_backfill.py": [
-   155
-  ],
-  "bind_contract.py": [
-   96
-  ],
   "bind_flow.py": [
-   58,
-   129,
-   270
+   129
   ],
   "bind_gate.py": [
    153,
    872,
-   879,
    1024
-  ],
-  "bind_views.py": [
-   841
   ],
   "body_metrics.py": [
    221
@@ -50,30 +35,13 @@
   "calib_pen.py": [
    112
   ],
-  "chain_parent_audit.py": [
-   129
-  ],
   "composite_verdict.py": [
    93
-  ],
-  "coverage_lian.py": [
-   406
-  ],
-  "deform_ledger.py": [
-   95,
-   96
-  ],
-  "e1_gate.py": [
-   189,
-   190,
-   199,
-   200
   ],
   "edge_diff.py": [
    194
   ],
   "export_assert.py": [
-   66,
    73
   ],
   "eye_island_probe.py": [
@@ -86,20 +54,10 @@
    132
   ],
   "flowcheck.py": [
-   228,
-   231,
-   388
+   229
   ],
   "geodesic_bind.py": [
    408
-  ],
-  "glb_gate.py": [
-   316,
-   342,
-   354,
-   357,
-   361,
-   413
   ],
   "glb_morph_peek.py": [
    154,
@@ -108,19 +66,8 @@
   "glb_uv_peek.py": [
    214
   ],
-  "hand_accept.py": [
-   124,
-   126,
-   146
-  ],
   "hand_follow.py": [
    39
-  ],
-  "hand_joint_ring.py": [
-   140
-  ],
-  "hand_pose.py": [
-   121
   ],
   "hand_web_cut.py": [
    136
@@ -128,41 +75,24 @@
   "head_align_viz.py": [
    61
   ],
-  "hooks_guard.py": [
-   116
-  ],
-  "hot_sidecar_backfill.py": [
-   132
-  ],
   "ik_accept.py": [
    97
   ],
   "intake_watch.py": [
-   98
+   99
   ],
   "joints_from_skeleton.py": [
    137,
    148
   ],
-  "leak_preview.py": [
-   299,
-   300
-  ],
   "mesh_guard.py": [
-   75,
-   78
+   75
   ],
   "mesh_health.py": [
    79
   ],
   "multipart_audit.py": [
    141
-  ],
-  "part_join.py": [
-   466,
-   473,
-   475,
-   477
   ],
   "part_peek.py": [
    205
@@ -171,38 +101,16 @@
    435
   ],
   "pose_canonical.py": [
-   296
+   297
   ],
   "postbind_suite.py": [
    69
   ],
-  "preflight.py": [
-   29
-  ],
   "probe_batch7_equiv.py": [
-   53,
-   54,
-   78,
-   80,
-   81,
-   114,
-   115,
-   181
-  ],
-  "probe_batch8_equiv.py": [
-   69,
-   70,
-   71,
-   99,
-   100
-  ],
-  "probe_deform.py": [
-   660
+   78
   ],
   "probe_seg_dist_equiv.py": [
-   130,
-   131,
-   132
+   130
   ],
   "probes/probe_b15_helpers.py": [
    61,
@@ -214,32 +122,14 @@
    154
   ],
   "probes/probe_collide_equiv.py": [
-   92,
    102
   ],
   "probes/probe_eval_copies_equiv.py": [
    80
   ],
   "probes/probe_helpers_equiv.py": [
-   76,
-   77,
    108,
-   109,
-   159,
-   160
-  ],
-  "probes/probe_pose_equiv.py": [
-   80,
-   103,
-   104
-  ],
-  "probes/probe_selfoverlap_equiv.py": [
-   129,
-   137
-  ],
-  "probes/probe_snap_equiv.py": [
-   84,
-   85
+   109
   ],
   "ref_overlay.py": [
    230
@@ -247,37 +137,14 @@
   "rig_build_tpose.py": [
    197
   ],
-  "rig_families.py": [
-   170
-  ],
   "rig_stub.py": [
-   751
-  ],
-  "rigcheck_tools.py": [
-   141
+   752
   ],
   "rigcheck_util.py": [
    307
   ],
-  "rigfit.py": [
-   87,
-   89
-  ],
   "run.py": [
-   345,
-   517,
-   544,
-   869,
-   926,
-   1435,
    1798
-  ],
-  "runtime_accept.py": [
-   82
-  ],
-  "script_snapshot.py": [
-   206,
-   207
   ],
   "semantic_bind_audit.py": [
    30
@@ -292,20 +159,11 @@
   "shot_ssim.py": [
    145
   ],
-  "skirt_eval.py": [
-   72
-  ],
   "smart_metarig.py": [
-   303
+   306
   ],
   "smart_render.py": [
    73
-  ],
-  "split_contract.py": [
-   200
-  ],
-  "stride_probe.py": [
-   123
   ],
   "tear_pred.py": [
    77,
@@ -313,29 +171,20 @@
    79
   ],
   "uv_verdict.py": [
-   41,
-   140,
-   169
+   42,
+   141,
+   170
   ],
   "verdict_map.py": [
    122,
    124
-  ],
-  "verdictify.py": [
-   227
-  ],
-  "viewer_serve.py": [
-   2037
   ],
   "vmode_check.py": [
    120
   ],
   "weight_cross.py": [
    99
-  ],
-  "weight_group_audit.py": [
-   115
   ]
  },
- "total": 156
+ "total": 71
 }

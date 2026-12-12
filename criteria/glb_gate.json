@@ -1,0 +1,63 @@
+{
+  "name": "glb_gate",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "multi_skin",
+      "op": "max",
+      "terms": [
+        {
+          "key": "skins",
+          "limit": 1
+        }
+      ],
+      "unit": "个",
+      "hard": false,
+      "weight": 0,
+      "why": "本项目交付件单 skin；多 skin 是合法 glTF，但权重解剖只读第一个 skin 的调色板，名字会记错"
+    },
+    {
+      "id": "influences",
+      "op": "max",
+      "terms": [
+        {
+          "key": "max_influences",
+          "limit": 4
+        }
+      ],
+      "unit": "骨/顶点",
+      "hard": false,
+      "weight": 0,
+      "why": "JOINTS_0/WEIGHTS_0 定长 4；>4 靠 JOINTS_1 扩展，glTFast/UE 截断、Godot 丢弃第二组"
+    },
+    {
+      "id": "joints",
+      "op": "max",
+      "terms": [
+        {
+          "key": "joint_total",
+          "limit": 256
+        }
+      ],
+      "unit": "骨",
+      "hard": false,
+      "weight": 0,
+      "why": "Unity 单 skinned mesh 调色板 256 上限（ARP 实测导出 339 骨、其中 310 个空组）"
+    },
+    {
+      "id": "anim_keys",
+      "op": "min",
+      "terms": [
+        {
+          "key": "max_keys",
+          "limit": 3,
+          "cmp": "<"
+        }
+      ],
+      "unit": "帧",
+      "hard": false,
+      "weight": 0,
+      "why": "≤2 帧的通道等于常量动作：导出前 rotation_mode 不是 QUATERNION 时欧拉键被静默忽略（docs/133）"
+    }
+  ]
+}

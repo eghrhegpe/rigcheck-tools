@@ -1,0 +1,21 @@
+{
+  "name": "part_join",
+  "pass_score": 100.0,
+  "rules": [
+    {
+      "id": "shell_share",
+      "op": "min",
+      "terms": [
+        {
+          "key": "max_shell_over_n",
+          "limit": 0.8,
+          "cmp": "<"
+        }
+      ],
+      "unit": "ratio",
+      "hard": false,
+      "weight": 0,
+      "why": "拼件后最大壳体占总顶点比；>0.8 说明桥接只把一小撮面焊上了，主体仍两半（只 WARN：拼件本就是尽力而为）"
+    }
+  ]
+}

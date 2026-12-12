@@ -20,6 +20,7 @@
       [--known body] [--res 4096] [--json out.json] [--md out.md]
 """
 import argparse
+import limits as LIM
 import json
 import math
 import os
@@ -38,7 +39,7 @@ import uv_topology as TOPO
 
 P95_MAX = getattr(mesh_guard, "P95_MAX", 1.30)
 ABS_P999_MAX = getattr(mesh_guard, "ABS_P999_MAX", 3.0)
-CHART_FAIL = 200          # AGENTS 的岛数闸门：>200 视为碎成噪声
+CHART_FAIL = LIM.limit("uv_verdict", "charts")   # AGENTS 的岛数闸门：>200 视为碎成噪声
 DENS_P5_MIN = 0.80        # 逐面纹素密度：p5 低于中位的 80% 记 WARN
 CHART_REGRESS = 2.0       # 相对基线：片数涨过 2 倍算回归
 VIS_REGRESS = 1.5         # 相对基线：可见缝/√A 涨过 1.5 倍算回归

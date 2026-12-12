@@ -20,12 +20,14 @@
 产物是 .obj 走 part_peek，是 .glb 走 glb_uv_peek；两者都跑 part_color 全模型正面图（手指靠人眼在图上数）。
 """
 import json
+import limits as LIM
 import os
 import re
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
 
 rigcheck_util.ensure_utf8_stdio()
@@ -69,7 +71,7 @@ def baseline_uv(path):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".json":
         try:
-            j = json.load(open(path, encoding="utf-8"))
+            j = read_json(path)
         except Exception as e:
             print(f"[warn] 读基线读数失败: {e}")
             return None, None
@@ -81,7 +83,7 @@ def baseline_uv(path):
         if r.returncode != 0 or not os.path.isfile(tmp):
             print(f"[warn] 基线探针失败（{script}）：{(r.stderr or r.stdout or '')[-200:]}")
             return None, None
-        j = json.load(open(tmp, encoding="utf-8"))
+        j = read_json(tmp)
         return _comparable_islands(j), j.get("materials")
     except Exception as e:
         print(f"[warn] 读基线失败: {e}")
@@ -141,7 +143,7 @@ def main():
         print(r.stdout)
         if os.path.exists(parts_json):
             try:
-                data = json.load(open(parts_json, encoding="utf-8"))
+                data = read_json(parts_json)
                 # part_peek --json 顶层是「单元素 list 包 summary dict」，parts 在 dict 里
                 if isinstance(data, list):
                     data = next((x for x in data if isinstance(x, dict)), {})
@@ -196,7 +198,7 @@ def main():
         g1_txt = f"ERR {n_err} / WARN {n_warn}（结构 {n_struct}） / INFO {n_info}（件 {n_parts}）"
         if n_struct:
             g1_txt += f" ⚠ 结构破损 {n_struct} 件（高密度非流形），建议局部修复或重摇，不阻断"
-        if n_warn > 20:
+        if LIM.over("e1_gate", "warn_density", n_warn):
             g1_txt += f" ⚠ WARN {n_warn}>20，质检密度异常（不阻断单件，建议整批复核）"
     # 闸门②：UV 岛数 + 材质数（glb 才有；obj 需先导 glb）——**相对基线不恶化**（docs/195）
     base_isl = base_mat = None
