@@ -107,7 +107,7 @@ class Stub:
                  "weight_sum_range": [1.0, 1.0], "unweighted_vertices": 0,
                  "animations": [], "morph_targets": 0}]}), encoding="utf-8")
             return _proc(cmd, 0)
-        if label in ("glb_probe", "glb_probe.py"):
+        if label.rsplit("/", 1)[-1] in ("glb_probe", "glb_probe.py"):  # 族目录化后 label 带 glb/ 前缀
             is_anim = "--probe" in cmd and cmd[cmd.index("--probe") + 1] == "anim"
             if is_anim:
                 if self.crash == "anim":
