@@ -1012,6 +1012,47 @@ def _normalize(text: str) -> str:
 _SKIPPED_BLOCKS: list = []
 
 
+def _tool_rows(text: str) -> dict:
+    """工具索引块 → {文件名: 整行}（只认「竖线 + 反引号文件名」开头的那种行）。"""
+    out = {}
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("| `") and s.count("|") >= 5:
+            out[s.split("`")[1]] = s
+    return out
+
+
+def _tool_row_key(line: str) -> tuple:
+    """一行的「语义列」：文件名 / 形态 / 能力域 / 用途——**不含「在用」计数**。
+
+    「在用(N)」是现算引用数，同一份文档在两个仓、两分钟内算出来就可能不同
+    （兄弟会话加一行 import 就变）。它不是文档写的口径，是读数；读数差不算漂移。
+    """
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) < 5:
+        return tuple(cells)
+    return (cells[0], cells[1], cells[2], cells[4])
+
+
+def _tool_index_only_grew(have_text: str, want_text: str):
+    """文档块是不是「工具仓先走一步」的滞后版？→ 新增文件名列表 / None（真漂移）。
+
+    跨仓时钟差：工具仓新件已提交，主仓 docs 还没重生成，tool-index 就少几行。
+    2026-12-12 实测：兄弟会话连续提交工具，CI 每 13 分钟红一次（「844 行 vs 848 行」），
+    而差别只是几行新件 + 引用计数——闸门因此变成噪音，所有人的提交都被它挡。
+    放行条件收紧到：文档里每行都在现算里、同名行的语义列（形态/能力域/用途）一致、
+    差别只有新增与「在用」计数。少行之外只要有一行**内容**不同、或有「文档里有、
+    盘上没有」的工具，仍按真漂移判红。
+    """
+    have, want = _tool_rows(have_text), _tool_rows(want_text)
+    if not have or set(have) - set(want):
+        return None
+    if any(_tool_row_key(have[k]) != _tool_row_key(want[k]) for k in have):
+        return None
+    added = sorted(set(want) - set(have))
+    return added or None
+
+
 def check(root: Path) -> tuple[list[str], list[str]]:
     """比对磁盘上的生成块与现算的块。返回 (problems, infos)。"""
     root = Path(root).resolve()
@@ -1050,6 +1091,14 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                 problems.append(
                     f"{rel}: 生成块 {label} **真源塌缩**（{why}）→ 本轮既不判过期也不写，"
                     f"先确认 `_rigcheck/reports/` 里的读数是否被删（docs/720 §七）")
+                return
+        if not inline and label.endswith("tool-index"):
+            added = _tool_index_only_grew(have, want)
+            if added:
+                infos.append(
+                    f"{rel}: 工具索引滞后 {len(added)} 行（{', '.join(added[:6])}"
+                    f"{'…' if len(added) > 6 else ''}）——工具仓先提交、主仓文档后生成，"
+                    f"下次 `table --write` 会带上；跨仓时钟差不算红")
                 return
         if inline:
             note = ""
