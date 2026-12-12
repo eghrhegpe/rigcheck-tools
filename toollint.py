@@ -1891,7 +1891,7 @@ def run(root: Path, here: Path) -> int:
 
     # 视野先报出来：静态判据只看根级，子目录文件数必须显形（2026-12-12，§二十二）。
     st = scan_stats(here)
-    print(f"toollint/scope：根级 {st['root']} 个 .py / 全树 {st['all']} 个"
+    print(f"[scope] 根级 {st['root']} 个 .py / 全树 {st['all']} 个"
           + (f"／{st['hidden']} 个在子目录，默认视野外（TOOLLINT_SCOPE=all 递归）" if st['hidden'] else ""))
     doc_name, scripts, missing, temps = check_index(root, here)
     if doc_name is None:
@@ -2824,7 +2824,7 @@ def run_tree(path: Path) -> int:
     import os
     os.environ["TOOLLINT_SCOPE"] = "all"
     st = scan_stats(path)
-    print(f"toollint/tree：{path}")
+    print(f"[tree] {path}")
     print(f"  视野：根级 {st['root']} / 全树 {st['all']} 个 .py（递归）")
     total = 0
     for key, why, fn in TREE_RULES:
@@ -2838,7 +2838,7 @@ def run_tree(path: Path) -> int:
         for h in hits[:5]:
             where = f"{h[0]}:{h[1]}" if isinstance(h, tuple) and len(h) >= 2 else str(h)
             print(f"      - {where}")
-    print(f"toollint/tree：合计 {total} 处（形状，不是判决——要抽样定精度）")
+    print(f"[tree] 合计 {total} 处（形状，不是判决——要抽样定精度）")
     return 1 if total else 0
 
 
