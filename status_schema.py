@@ -359,4 +359,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(emit_rc(main()))
+    from rigcheck_util import exit_cli
+    raise SystemExit(exit_cli(lambda: emit_rc(main())))

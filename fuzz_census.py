@@ -20,12 +20,27 @@ import pathlib
 import concurrent.futures as cf
 import json
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 BAD_ARG = "@@@"
+
+
+def _axes(tmpdir: Path):
+    """三轴坏参数（2026-12-12 第二轴实测出来的：只测路径不存在会漏掉 2/3 的崩法）。
+
+    missing：路径不存在（复制漏引号）
+    dir    ：把目录当文件传（拖错图标）
+    empty  ：空文件（导出失败留下 0 字节）
+    """
+    d = tmpdir / "adir"
+    d.mkdir(exist_ok=True)
+    e = tmpdir / "empty.txt"
+    e.write_text("", encoding="utf-8")
+    return {"missing": BAD_ARG, "dir": str(d), "empty": str(e)}
 
 
 def candidates():
@@ -41,18 +56,18 @@ def candidates():
     return out
 
 
-def probe(f: Path):
+def probe(f: Path, arg: str = BAD_ARG, axis: str = "missing"):
     try:
-        r = subprocess.run([sys.executable, str(f), BAD_ARG], cwd=str(ROOT),
+        r = subprocess.run([sys.executable, str(f), arg], cwd=str(ROOT),
                            capture_output=True, text=True, timeout=25)
     except subprocess.TimeoutExpired:
-        return {"file": f.name, "kind": "timeout", "detail": ">25s 未退出"}
+        return {"file": f.name, "axis": axis, "kind": "timeout", "detail": ">25s 未退出"}
     err = r.stderr or ""
     if "Traceback (most recent call last)" in err:
         last = [l for l in err.strip().splitlines() if l.strip()][-1]
-        return {"file": f.name, "kind": "traceback", "detail": last[:160], "rc": r.returncode}
+        return {"file": f.name, "axis": axis, "kind": "traceback", "detail": last[:160], "rc": r.returncode}
     if r.returncode not in (0, 1, 2):
-        return {"file": f.name, "kind": "bad-rc", "detail": f"rc={r.returncode}"}
+        return {"file": f.name, "axis": axis, "kind": "bad-rc", "detail": f"rc={r.returncode}"}
     return None
 
 
@@ -62,43 +77,49 @@ def main(argv=None):
     ap.add_argument("--json", metavar="PATH")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--prune", action="store_true", help="用本次结果重写基线（只该在清零后跑）")
+    ap.add_argument("--axis", choices=["all", "missing", "dir", "empty"], default="all")
     a = ap.parse_args(argv)
 
     cands = candidates()
-    found = []
-    with cf.ThreadPoolExecutor(max_workers=a.workers) as ex:
-        for r in ex.map(probe, cands):
-            if r:
-                found.append(r)
+    with tempfile.TemporaryDirectory() as td:
+        axes = _axes(Path(td))
+        if a.axis != "all":
+            axes = {a.axis: axes[a.axis]}
+        jobs = [(f, arg, ax) for f in cands for ax, arg in axes.items()]
+        found = []
+        with cf.ThreadPoolExecutor(max_workers=a.workers) as ex:
+            for r in ex.map(lambda j: probe(j[0], j[1], j[2]), jobs):
+                if r:
+                    found.append(r)
 
-    by_file = {x["file"]: x for x in found}
-    print(f"fuzz：扫 {len(cands)} 个脚本，带 traceback/超时/坏退出码 {len(found)} 个")
-    for name in sorted(by_file):
-        print(f"  {name:34s} {by_file[name]['detail']}")
+    print(f"fuzz：扫 {len(cands)} 个脚本 × {len(axes)} 轴 = {len(jobs)} 次，崩溃 {len(found)} 个")
+    for x in sorted(found, key=lambda y: (y["axis"], y["file"])):
+        print(f"  [{x['axis']:7s}] {x['file']:32s} {x['detail']}")
 
     if a.json:
-        Path(a.json).write_text(json.dumps({"scanned": len(cands), "found": found}, ensure_ascii=False, indent=1))
+        Path(a.json).write_text(json.dumps({"scanned": len(cands), "axes": list(axes),
+                                            "found": found}, ensure_ascii=False, indent=1),
+                                encoding="utf-8")
 
+    cur = {f"{Path(x['file']).stem}:{x['axis']}" for x in found}
     if a.prune:
         import fuzz_baseline
-        cur = sorted({Path(n).stem for n in by_file})
-        body = "FROZEN = {\n" + "".join(f"    {n!r},\n" for n in cur) + "}" if cur else "FROZEN = {}   # 2026-12-12 清零留哨兵：不是漏写，是 0 个"
+        body = ("FROZEN = {\n" + "".join(f"    {n!r},\n" for n in sorted(cur)) + "}") if cur \
+            else "FROZEN = {}   # 2026-12-12 清零留哨兵：三轴全绿，不是漏写"
         src = pathlib.Path(fuzz_baseline.__file__).read_text(encoding="utf-8")
-        head = src.split("FROZEN =")[0]
-        pathlib.Path(fuzz_baseline.__file__).write_text(head + body + "\n", encoding="utf-8")
-        print(f"fuzz/prune：基线写成 {len(cur)} 个")
+        pathlib.Path(fuzz_baseline.__file__).write_text(
+            src.split("FROZEN =")[0] + body + "\n", encoding="utf-8")
+        print(f"fuzz/prune：基线写成 {len(cur)} 条")
         return 0
 
     if a.check:
         import fuzz_baseline
         frozen = set(fuzz_baseline.FROZEN)
-        cur = {Path(n).stem for n in by_file}
-        new = sorted(cur - frozen)
-        gone = sorted(frozen - cur)
+        new, gone = sorted(cur - frozen), sorted(frozen - cur)
         if gone:
-            print(f"· 基线可收紧 {len(gone)} 个：" + " ".join(gone[:10]))
+            print(f"· 基线可收紧 {len(gone)} 条：" + " ".join(gone[:10]))
         if new:
-            print("× 新增畸形参数下崩的脚本：" + " ".join(new))
+            print("× 新增崩溃：" + " ".join(new))
             return 1
         print(f"fuzz/check：新增 0 / 存量 {len(frozen)}")
     return 0

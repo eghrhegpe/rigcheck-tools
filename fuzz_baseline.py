@@ -14,4 +14,4 @@
 """
 from __future__ import annotations
 
-FROZEN = {}   # 2026-12-12 清零留哨兵：不是漏写，是 0 个
+FROZEN = {}   # 2026-12-12 清零留哨兵：三轴全绿，不是漏写

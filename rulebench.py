@@ -44,6 +44,7 @@ CONTROLS = {
     "mixed-return": "tests/test_mixed_return.py",
     "exit-in-library": "tests/test_exit_in_library.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
+    "cli-fuzz": "tests/test_cli_guarded.py",
 }
 
 # 存量无负控（2026-12-12 冻结；只许减不许增，理由写在条目上）

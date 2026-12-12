@@ -57,7 +57,9 @@ schema 1 只有 11 个键、**零数值字段**（R23-F1）、`status_at` 只覆
 from __future__ import annotations
 
 import argparse
+import functools
 import json
+import os
 import re
 import sys
 from datetime import date, datetime
@@ -102,15 +104,25 @@ _NEW_NOUNS = ("模块", "检查器", "脚本")
 _NOT_DONE_WORDS = ("待落地", "待实现", "未落地", "尚未落地")
 
 
+@functools.lru_cache(maxsize=8)
+def _name_index(base_str: str) -> frozenset:
+    """一个根下所有文件名集合，**每个根只走一遍**。
+
+    2026-12-12 fuzz 抓到：原来每个缺失 token 各 rglob 一次 →
+    成本 = 缺失数 × 全仓文件数；给个空目录当根本该 0.1s，实测 >25s 卡死。
+    索引一次，之后是集合查表。
+    """
+    base = Path(base_str)
+    idx = set()
+    for dirpath, dirnames, filenames in os.walk(base):
+        # 边遍历边剪：rglob 是"走完再过滤"，4104 个目录 10s；这里跳过整个子树。
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_SEARCH_PARTS]
+        idx.update(filenames)
+    return frozenset(idx)
+
+
 def _find_local(base: Path, name: str):
-    try:
-        for p in base.rglob(name):
-            if _SKIP_SEARCH_PARTS & set(p.parts):
-                continue
-            return p
-    except OSError:
-        pass
-    return None
+    return name in _name_index(str(base)) or None
 
 
 def _missing_script_refs(root: Path, text: str) -> list[str]:
@@ -123,8 +135,12 @@ def _missing_script_refs(root: Path, text: str) -> list[str]:
             continue
         name = Path(tok).name
         if "/" not in tok:
-            if any(_find_local(base, name) for base in
-                   (effective_tool_root(root) / "_rigcheck", root / "docs", root)):
+            # 根不像仓库（没有 _rigcheck/）就在根本身找——不许回落到**本仓**：
+            # 用户指一个空目录时，沉默地去扫自己的仓既慢又不是他要看的（2026-12-12 fuzz）。
+            bases = ((root / "_rigcheck", root / "docs", root)
+                     if (root / "_rigcheck").is_dir()
+                     else (root / "docs", root))
+            if any(_find_local(base, name) for base in bases if base.is_dir()):
                 continue
         missing.append(tok)
     return missing

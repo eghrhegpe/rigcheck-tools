@@ -90,32 +90,45 @@ def argv_after_ddash(argv=None) -> list:
 
 
 def exit_cli(fn, *args, **kwargs):
-    """CLI 入口包装：把「输入不存在」这类用户错误变成一句提示 + rc=2，不打栈。
+    """CLI 入口包装：把「跑不完」变成一句提示 + rc=2，永不把崩溃装成判词。
 
-    2026-12-12：fuzz 实测 167 个非 bpy CLI 里 22 个（13.1%）在参数写错时抛
-    FileNotFoundError 一整屏栈；栈没信息量，rc 还常是 1（会被读成「有违规」）。
+    2026-12-12 fuzz 两轴实测（167 个非 bpy CLI）：
+      轴 1 路径不存在 `@@@`：22 个（13.1%）打一整屏栈，rc 常是 1；
+      轴 2 目录当文件 / 空文件：2 / 14 个同样打栈，rc=1。
+    `rc=1` 在本仓语义是「有违规」——**崩溃冒充判词**比打栈更危险：闸门看起来跑过。
+
+    所以本函数只保证一条不变量：fn 只要没正常返回，退出码就是 2（拒判）。
+    消息一行，栈默认不打（`RK_TRACE=1` 才打全栈，给人排错用）。
     用法：`sys.exit(exit_cli(main))` / `sys.exit(exit_cli(main, sys.argv[1:]))`。
-    只拦「输入类」异常——其余照旧抛出，不许把真 bug 吞成用法错。
     """
+    import os
     import sys
+    import traceback
+
+    def _refuse(msg):
+        print(f"× {msg}", file=sys.stderr)
+        print("  （这是「拒判 rc=2」，不是「有违规 rc=1」。要全栈：RK_TRACE=1）", file=sys.stderr)
+        if os.environ.get("RK_TRACE"):
+            traceback.print_exc()
+        return 2
+
     try:
         rc = fn(*args, **kwargs)
         return 0 if rc is None else rc
     except FileNotFoundError as e:
-        print(f"× 输入不存在：{e.filename or e}", file=sys.stderr)
-        return 2
+        return _refuse(f"输入不存在：{e.filename or e}")
     except IsADirectoryError as e:
-        print(f"× 需要文件，给的是目录：{e.filename or e}", file=sys.stderr)
-        return 2
+        return _refuse(f"需要文件，给的是目录：{e.filename or e}")
+    except NotADirectoryError as e:
+        return _refuse(f"需要目录，给的是文件：{e.filename or e}")
     except PermissionError as e:
-        print(f"× 无权限读：{e.filename or e}", file=sys.stderr)
-        return 2
-    except ValueError as e:
-        msg = str(e)
-        if "not a file" in msg or "not a directory" in msg:
-            print(f"× 输入不是文件：{msg}", file=sys.stderr)
-            return 2
+        return _refuse(f"无权限读：{e.filename or e}")
+    except SystemExit:
         raise
+    except BaseException as e:  # noqa: BLE001  崩溃一律拒判，绝不退成 1
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        return _refuse(f"跑不完（{type(e).__name__}）：{e}")
 
 
 def cliop(argv, name, default=None, eq=True):

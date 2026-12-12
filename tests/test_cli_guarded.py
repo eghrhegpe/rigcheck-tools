@@ -43,12 +43,35 @@ class ExitCliUnit(unittest.TestCase):
         self.assertIn("@@@", err)
         self.assertNotIn("Traceback", err)
 
-    def test_does_not_swallow_real_bugs(self):
-        """只拦输入类异常；内部逻辑错必须抛出去，不能被吞成 rc=2。"""
+    def test_internal_crash_is_refusal_not_verdict(self):
+        """内部崩溃 → rc=2（拒判），绝不能退成 rc=1（会被读成「有违规」）。"""
+        import io
+        from contextlib import redirect_stderr
+        buf = io.StringIO()
+
         def bug():
             raise ValueError("内部逻辑算错了")
-        with self.assertRaises(ValueError):
-            exit_cli(bug)
+        with redirect_stderr(buf):
+            self.assertEqual(exit_cli(bug), 2)
+        err = buf.getvalue()
+        self.assertIn("拒判", err)
+        self.assertNotIn("Traceback", err)      # 默认不打栈
+        self.assertIn("ValueError", err)        # 但异常类型要在，才排得了错
+
+    def test_rk_trace_opt_in_prints_stack(self):
+        import io, os
+        from contextlib import redirect_stderr
+        buf = io.StringIO()
+
+        def bug():
+            raise RuntimeError("要看栈")
+        os.environ["RK_TRACE"] = "1"
+        try:
+            with redirect_stderr(buf):
+                self.assertEqual(exit_cli(bug), 2)
+        finally:
+            os.environ.pop("RK_TRACE", None)
+        self.assertIn("Traceback", buf.getvalue())
 
     def test_rc_passthrough(self):
         self.assertEqual(exit_cli(lambda: 0), 0)
@@ -64,6 +87,7 @@ class CliBadArg(unittest.TestCase):
         "uv_topology.py",       # 自带 BrokenPipeError 分支
         "xatlas_pack.py",       # 顶层直写、无 __main__（本轮重构出 main）
         "critique_log.py",      # 原来从坏根 rglob 扫全盘、>25s 卡死
+        "status_schema.py",     # 轴2：目录当文件 → IsADirectoryError
     ]
 
     def test_no_traceback_and_rc_in_0_1_2(self):
@@ -72,6 +96,24 @@ class CliBadArg(unittest.TestCase):
             r = _run(s)
             if r.returncode not in (0, 1, 2) or "Traceback" in r.stderr:
                 bad.append((s, r.returncode, r.stderr[:200]))
+        self.assertEqual(bad, [])
+
+    def test_empty_file_and_dir_do_not_crash_as_verdict(self):
+        """轴 2：空文件 / 目录当文件。崩溃必须落到 rc=2（拒判），不许 rc=1。"""
+        import tempfile
+        bad = []
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "adir"
+            d.mkdir()
+            empty = Path(td) / "empty.txt"
+            empty.write_text("")
+            for s in self.CASES:
+                for arg in (str(d), str(empty)):
+                    r = _run(s, arg)
+                    # 目录对少数检查器是**合法输入**（critique_log 就是查仓库根），
+                    # rc=1 可能是真发现；不许出现的是栈。
+                    if "Traceback" in r.stderr or r.returncode not in (0, 1, 2):
+                        bad.append((s, Path(arg).name, r.returncode, r.stderr.strip().splitlines()[-1:]))
         self.assertEqual(bad, [])
 
 
