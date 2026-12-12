@@ -809,6 +809,7 @@ def apply(T):
     # Blender 侧内核）。三子命令 probe/pack/render 都在 Blender 里跑 —— blender_script / entry None。
     T["bpy_piece"] = {"file": "bpy_piece.py", "runner": "blender_script", "digest": ("BPYPIECE", "PACK", "AXES"), "entry": None,
         "purpose": "拆件流水线的 Blender 侧内核：量单件包围盒（probe）、带 margin 打包（pack）、出正交对照图（render）。"}
+
     # ---- 判定/修复闭环三件（2026-12-12 本会话新增）----
     # 全部纯 Python（不碰 bpy），无 run.py 子命令：lib 层，由判据/执行器直接 import。
     T["repair_router"] = {"file": "repair_router.py", "runner": "lib", "digest": None, "entry": None,
