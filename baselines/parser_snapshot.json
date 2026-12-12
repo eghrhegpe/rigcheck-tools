@@ -93,6 +93,7 @@
   "texture",
   "toollint",
   "tools",
+  "topofl",
   "unpack",
   "viewcompare",
   "views",
@@ -5436,6 +5437,48 @@
    "dest": "why",
    "flags": [
     "--why"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "topofl": [
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "ref",
+   "flags": [
+    "--ref"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "tree",
+   "flags": [
+    "--tree"
    ]
   },
   {
