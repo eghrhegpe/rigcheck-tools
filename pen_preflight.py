@@ -1,0 +1,71 @@
+"""穿透测量前的"尺子体检"：在跑 pen_ruler 之前先判这个网格配不配被量。
+
+    blender -b <file.blend> --python-exit-code 1 -P pen_preflight.py -- <obj1> [obj2 ...]
+
+为什么要它：pen_ruler 的"射线奇偶 + 补洞"前提是**壳闭合、单一连通体**。
+历史上两次假读数都是这个前提破了没报错：part_4 碎成 437 个连通体（3182 个重合点没焊），
+腿件自带骨盆桩导致裙腰恒报 76 处。前置体检把这两类问题挡在数字之前。
+
+度量本身不重写：直接 import quad-retopology 技能的 `retopo_core`（纯 numpy）。
+只取拓扑子集（components / boundary_loops / duplicate_verts / nonmanifold_*），
+四边面、极点、边流那套对 Tripo 三角汤没有意义，不纳入门槛。
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+import bpy
+import numpy as np
+
+SKILL = os.environ.get("QUAD_SKILL", "/home/user/dev/_ref/quad-retopology")
+sys.path.insert(0, os.path.join(SKILL, "scripts"))
+import retopo_core as rc  # noqa: E402
+
+GATES = {
+    "topology.components": ("<=", int(os.environ.get("MAX_COMPONENTS", "1"))),
+    "topology.duplicate_verts": ("<=", 0),
+    "topology.nonmanifold_edges": ("<=", 0),
+    "topology.nonmanifold_verts": ("<=", 0),
+    # 开口数不是 0：裙腰/袖口本来就有洞，pen_ruler 会补。只要求少到能一眼核对。
+    "topology.boundary_loops": ("<=", int(os.environ.get("MAX_LOOPS", "8"))),
+}
+
+
+def mesh_arrays(ob):
+    mw = ob.matrix_world
+    V = np.array([(mw @ v.co)[:] for v in ob.data.vertices], dtype=np.float64)
+    ob.data.calc_loop_triangles()
+    F = [tuple(p.vertices) for p in ob.data.polygons]
+    return V, F
+
+
+def main(names):
+    rc_ok = True
+    for nm in names:
+        ob = bpy.data.objects.get(nm)
+        if ob is None or ob.type != "MESH":
+            print("PREFLIGHT %s MISSING" % nm)
+            rc_ok = False
+            continue
+        V, F = mesh_arrays(ob)
+        rep = rc.analyze(V, np.array(F), gates=dict(GATES), return_fields=False)
+        t = rep.get("topology", {})
+        rows = rc.evaluate_gates(rep, dict(GATES), defaults={})
+        bad = ["%s=%s(<=%s)" % (r["gate"].split(".")[-1], r.get("value"), r["limit"])
+               for r in rows if r["gate"] in GATES and r.get("pass") is False]
+        print("PREFLIGHT %-14s verts=%4d faces=%4d components=%3d boundary_loops=%3d dup=%4d nonmanifold_e/v=%d/%d %s"
+              % (nm, t.get("verts", -1), t.get("faces", -1), t.get("components", -1),
+                 t.get("boundary_loops", -1), t.get("duplicate_verts", -1),
+                 t.get("nonmanifold_edges", -1), t.get("nonmanifold_verts", -1),
+                 "PASS" if not bad else "FAIL " + ",".join(bad)))
+        if bad:
+            print("PREFLIGHT_HINT %s 数据不可信：先焊点只保留闭合单壳，再跑 pen_ruler" % nm)
+            rc_ok = False
+    if not rc_ok:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    a = sys.argv[sys.argv.index("--") + 1:]
+    main(a or ["tripo_part_4", "tripo_part_7", "tripo_part_1", "tripo_part_2"])
