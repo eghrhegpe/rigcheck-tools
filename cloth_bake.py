@@ -22,6 +22,8 @@ import addon_utils
 import bmesh
 import bpy
 import numpy as np
+import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -420,7 +422,7 @@ for f in range(1, FRAMES + 1, 10):
     dg = bpy.context.evaluated_depsgraph_get()
     ev = SRC_OB.evaluated_get(dg)
     m2 = ev.to_mesh()
-    pts = [SRC_OB.matrix_world @ v.co for v in m2.vertices]
+    pts = [(SRC_OB.matrix_world @ v.co).copy() for v in m2.vertices]
     ev.to_mesh_clear()
     kd = KDTree(len(pts))
     for i, p in enumerate(pts):
