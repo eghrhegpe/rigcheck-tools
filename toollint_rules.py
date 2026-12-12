@@ -25,10 +25,21 @@ from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨�
 
 
 def _scan(here: Path, pattern: str, only=None):
-    """判据扫描的文件集：`only` 给文件名集合时只扫这些（pre-commit 只判本次，D7-7c）。"""
+    """判据扫描的文件集：`only` 给文件名集合时只扫这些（pre-commit 只判本次，D7-7c）。
+
+    2026-12-12：加了 `TOOLLINT_SCOPE=all` 才递归。默认仍只扫根级——因为钩子按文件名
+    判「本次改动」，递归会把 `tests/` 里的同名文件也拉进来。但**默认口径必须可数**：
+    `toollint.scan_stats()` 会报「根级 847 / 全树 1337」，让那 490 个子目录文件显形，
+    而不是安静地不存在于每个判据的视野里（hello-3dneko 上 168 个文件全在子目录，
+    20 条判据里 16 条给出「空 = 绿」）。
+    """
+    import os
+    scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    it = here.rglob(pattern) if scope == "all" else here.glob(pattern)
+    it = (p for p in it if p.is_file() and ".git" not in p.parts)
     if not only:
-        return sorted(here.glob(pattern))
-    return sorted(p for p in here.glob(pattern) if p.name in only)
+        return sorted(it)
+    return sorted(p for p in it if p.name in only)
 
 
 # ────────────────────────────────────────────────────────────────────

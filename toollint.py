@@ -247,7 +247,13 @@ def _entry_kind(here: Path, stem: str) -> str:
     **别把「没有 Python 入口」直接说成「没有入口」**：Blender 侧脚本靠 `-b --python` 跑，
     它们没有 `if __name__` 守卫是常态（docs/738 病灶 1 的复算就是按这条拆的）。
     """
-    text = _script_path(here, stem).read_text(encoding="utf-8", errors="replace")
+    path = _script_path(here, stem)
+    if not path.exists():
+        # 台账有名、盘上无件：要在「缺文件」里报，不该在分类阶段把整轮 lint 打崩。
+        # 2026-12-12 实测两次：并发会话提交 phantom_calib 台账条目时，toollint 直接
+        # FileNotFoundError（rc=2「没判」），tools-registry 的「缺文件 N」永远印不出来。
+        return "missing"
+    text = path.read_text(encoding="utf-8", errors="replace")
     if stem.startswith("test_"):
         return "test"
     if stem.startswith("viewer_") and stem.endswith("_check"):
@@ -288,6 +294,33 @@ def script_kind(here: Path, stem: str) -> str:
     return _KIND_LIB
 
 
+class Skipped(list):
+    """判据「不适用」的唯一形状（2026-12-12）。
+
+    能被当空列表遍历（调用方的 for 不会炸），也能 `.get("skipped")` 拿原因。
+    为什么需要：拿判据去跑别人的仓时，`FileNotFoundError` 会被 rc=2 读成「没判」，
+    空列表会被读成「全绿」——两者都不是「这条规则对他不适用」。三种状态必须可区分。
+    """
+
+    def __init__(self, reason: str):
+        super().__init__()
+        self.reason = reason
+
+    def get(self, key, default=None):
+        return self.reason if key == "skipped" else default
+
+
+def scan_stats(here: Path) -> dict:
+    """静态判据的视野：#根级 / #全树 / #未纳入（子目录）。
+
+    2026-12-12：`hello-3dneko` 上跑 20 条判据，16 条空结果读起来全绿，实际一个文件都没看
+    （对方 168 个 .py 全在 pipeline/ 与 blender_scripts/）。失明必须可数。
+    """
+    root = [p for p in here.glob("*.py") if p.is_file()]
+    allf = [p for p in here.rglob("*.py") if p.is_file() and ".git" not in p.parts]
+    return {"root": len(root), "all": len(allf), "hidden": len(allf) - len(root)}
+
+
 def check_scripts_increment(root: Path, here: Path, extra: list | None = None, only=None):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
 
@@ -312,10 +345,20 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
     """
     res = {"new_unregistered": [], "stock_unregistered": [], "dropped": [],
            "n_scripts": 0, "judged": [], "error": ""}
+    if not (here / "run.py").exists():
+        # 冻结名单是本仓的资产账。拿去剪别人的树，会把「他的名字我名单里没有」全报成缺项
+        # （hello-3dneko 实测 dropped 170 条）——那不是欠账，是拿错尺子。
+        res["skipped"] = "无 run.py：冻结名单不适用于外来树"
+        return res
     try:
         from scripts_root_baseline import FROZEN
     except Exception as e:  # noqa: BLE001
         res["error"] = f"无法 import scripts_root_baseline：{e}"
+        return res
+    if not (here / "run.py").exists():
+        # 别人的仓没有 run.py（本仓入口在 `_rigcheck/`）：这套契约对他不成立。
+        # 跳过并说明，别抛异常冒充「没判」（hello-3dneko 实测 FileNotFoundError → rc=2）。
+        res["skipped"] = "无 run.py：入口契约不适用"
         return res
     try:
         import rigcheck_tools
@@ -547,6 +590,8 @@ def check_rc_wording(here: Path):
 # ------------------------------------------------------------------ 规则 4
 def check_entry_convention(here: Path):
     """`def main():` 且紧后函数体（2KB 窗口）内摸 sys.argv → 无法脱离进程测试。"""
+    if not (here / "run.py").exists():
+        return Skipped("无 run.py：入口契约不适用")
     hits = []
     for p in sorted(here.glob("*.py")):
         if p.name == "toollint.py":
@@ -759,6 +804,11 @@ def check_tools_registry(root: Path, here: Path):
     """
     res = {"missing": [], "bad_entry": [], "unreferenced": 0, "dup_candidates": [],
            "breakdown": {}, "n_tools": 0, "n_scripts": 0, "error": ""}
+    if not (here / "run.py").exists():
+        # 别人的仓没有 run.py（本仓入口在 `_rigcheck/`）：这套契约对他不成立。
+        # 跳过并说明，别抛异常冒充「没判」（hello-3dneko 实测 FileNotFoundError → rc=2）。
+        res["skipped"] = "无 run.py：入口契约不适用"
+        return res
     try:
         import rigcheck_tools
     except Exception as e:  # noqa: BLE001
@@ -795,7 +845,7 @@ def check_tools_registry(root: Path, here: Path):
     res["unreferenced"] = len(orphans_all)
     # R40 复核：「未收编 112」不是 112 个「没有入口」——测试件有 selftest、viewer 检查有 CLI、
     # Blender 侧脚本靠 `-b --python` 跑。按「实际怎么跑」五分，只有 lib 才是真无入口。
-    kinds = {"test": 0, "viewer": 0, "blender": 0, "cli": 0, "lib": 0}
+    kinds = {"test": 0, "viewer": 0, "blender": 0, "cli": 0, "lib": 0, "missing": 0}
     for stem in orphans_all:
         kinds[_entry_kind(here, stem)] += 1
     res["breakdown"] = kinds
@@ -877,7 +927,8 @@ def check_index_coverage(root: Path, here: Path):
     res = {"missing": [], "n_scripts": 0, "error": ""}
     cands = sorted((root / "docs").glob("016-*.md"))
     if not cands:
-        res["error"] = "找不到 docs/016-*.md"
+        # 「没有这份文档」≠「规则判失败了」：别人的仓不会长我们的 016。
+        res["skipped"] = "无 docs/016-*.md：索引契约不适用"
         return res
     text = "\n".join(c.read_text(encoding="utf-8", errors="ignore") for c in cands)
     named = set(re.findall(r"`([A-Za-z0-9_./-]+\.py)`", text))
@@ -1505,11 +1556,22 @@ def check_unbound_names(here: Path, only=None):
     import unbound_scan
 
     hits = []
-    for p in sorted(here.glob("*.py")):
+    # 视野口径与 toollint_rules._scan 同一开关：默认根级（钩子按文件名判本次），
+    # `TOOLLINT_SCOPE=all` 递归到子目录（2026-12-12；子目录里 490 个文件曾在视野外）。
+    import os
+    _scope = (os.environ.get("TOOLLINT_SCOPE") or "root").strip().lower()
+    _it = here.rglob("*.py") if _scope == "all" else here.glob("*.py")
+    for p in sorted(q for q in _it if ".git" not in q.parts):
         if only is not None and p.name not in only:
             continue
         for ln, name, snippet in unbound_scan.scan_file(str(p)):
-            hits.append((p.name, ln, "%s  |  %s" % (name, snippet)))
+            # 报相对路径而不是 basename：递归口径下同名文件（tests/ 与根级）会互相冒名，
+            # 2026-12-12 实测 5 条命中全被配错文件，等于报了个改不动的坐标。
+            try:
+                rel = p.relative_to(here).as_posix()
+            except ValueError:
+                rel = str(p)
+            hits.append((rel, ln, "%s  |  %s" % (name, snippet)))
     return sorted(hits)
 
 
@@ -1543,6 +1605,8 @@ def check_render_common_mirror(here: Path):
     """
     rc_file = here / "render_common.py"
     if not rc_file.is_file():
+        if not (here / "run.py").exists():
+            return Skipped("无 run.py 且无 render_common.py：口径单源契约不适用")
         return ["render_common.py 缺失（口径单源本体，别删）"]
     rtext = rc_file.read_text(encoding="utf-8", errors="replace")
     bad = []
@@ -1748,7 +1812,7 @@ def check_readout_fingerprints(here: Path):
         ("uv/*", "*.json"), ("defect/*", "*.json"),
         ("texture/*", "*.json"), ("s3gate/*", "*.json"),
     ]
-    new_bad, frozen_hit, unattributed = [], [], []
+    new_bad, frozen_hit, unattributed, ok_rel = [], [], [], set()
     for p in _json_files(rep):
         rel = p.relative_to(rep).as_posix()
         if not any(fnmatch.fnmatch(rel, f"{d}/{f}") for d, f in SCOPES):
@@ -1759,10 +1823,16 @@ def check_readout_fingerprints(here: Path):
             continue
         if not isinstance(d, dict):
             continue
+        # 判词卡不是读数（2026-12-12）：`uv/*_uv.json` 里 46 份全文只有 `vt` 一个数
+        # （"有没有 UV"的布尔判断），重扫一次就覆盖——要求它们带指纹等于白条护空。
+        if not any(isinstance(v, (int, float)) and not isinstance(v, bool) and k != "vt"
+                   for k, v in d.items()):
+            continue
         # 判据单源在 rigcheck_util（R38-F8）：裸 `rev` 只有在带 `tool`/`glb_sha256` 时
         # 才算「说得出是谁算的」，否则既不能放行（假绿）也不该混进「缺指纹」（看不出该补什么）。
         code, detail = rigcheck_util.judge_readout_fingerprint(d)
         if code == "ok":
+            ok_rel.add(rel)
             continue
         if rel in frozen:
             frozen_hit.append(rel)
@@ -1771,8 +1841,10 @@ def check_readout_fingerprints(here: Path):
         else:
             new_bad.append(rel)
     # 名单缺项 = 存量已补指纹 → 提示删名单（只减不增）
-    gone = sorted(frozen - set(frozen_hit) - {f for f in frozen
-                  if not (rep / f.replace("/", os.sep)).exists()})
+    # 名单缺项 = 已补指纹（该删）**或**文件已不存在（幽灵豁免）。
+    # 旧写法把「不存在」直接减掉：名单越陈旧，这条读数越漂亮——一个只对存在的文件
+    # 对账的检查，会对消失的文件失明（2026-12-12 实测 23 条幽灵）。
+    gone = sorted(f for f in frozen if f not in frozen_hit and f not in ok_rel)
     return sorted(new_bad), gone, sorted(unattributed)
 
 
@@ -1815,6 +1887,10 @@ def run(root: Path, here: Path) -> int:
     rc = 0
     refused = False   # rc=2「没法判」优先于任何「有违规」：后面分项再把 rc 拍成 1 不能盖掉拒跑
 
+    # 视野先报出来：静态判据只看根级，子目录文件数必须显形（2026-12-12，§二十二）。
+    st = scan_stats(here)
+    print(f"toollint/scope：根级 {st['root']} 个 .py / 全树 {st['all']} 个"
+          + (f"／{st['hidden']} 个在子目录，默认视野外（TOOLLINT_SCOPE=all 递归）" if st['hidden'] else ""))
     doc_name, scripts, missing, temps = check_index(root, here)
     if doc_name is None:
         print("[SKIP] 找不到 docs/016-*.md（工具仓库单独 checkout 时属正常）")
@@ -1884,7 +1960,10 @@ def run(root: Path, here: Path) -> int:
     print(f"toollint/def-drift：同名重定义 {len(drift)} 处" + ("" if not unparsed else f" / 未判 {len(unparsed)}"))
 
     entries = check_entry_convention(here)
-    if entries:
+    if getattr(entries, "get", None) and entries.get("skipped"):
+        print(f"toollint/entry-conv：跳过（{entries.get('skipped')}）")
+        entries = []
+    elif entries:
         print(f"· `def main():` 裸摸 sys.argv {len(entries)} 个（只告警；新脚本请用 def main(argv=None)，R9-F9）：")
         for s in entries:
             print("   - " + s)
@@ -1924,7 +2003,9 @@ def run(root: Path, here: Path) -> int:
     print(f"toollint/stdio-guard：缺兜底 {len(unguarded)}")
 
     tres = check_tools_registry(root, here)
-    if tres["error"]:
+    if tres.get("skipped"):
+        print(f"toollint/tools-registry：跳过（{tres['skipped']}）")
+    elif tres["error"]:
         rc = 1
         print("× " + tres["error"])
     else:
@@ -1956,7 +2037,9 @@ def run(root: Path, here: Path) -> int:
 
     # ── 规则 17：脚本收编只拦增量（存量不罚）──
     sinc = check_scripts_increment(root, here)
-    if sinc["error"]:
+    if sinc.get("skipped"):
+        print(f"toollint/scripts-increment：跳过（{sinc['skipped']}）")
+    elif sinc["error"]:
         rc = 1
         print("× " + sinc["error"])
     else:
@@ -1984,7 +2067,9 @@ def run(root: Path, here: Path) -> int:
 
     # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
     icov = check_index_coverage(root, here)
-    if icov["error"]:
+    if icov.get("skipped"):
+        print(f"toollint/index-coverage：跳过（{icov['skipped']}）")
+    elif icov["error"]:
         rc = 2   # 找不到 016 = 无从判覆盖，与「覆盖 0」不是一回事（docs/1034）
         refused = True
         print("× " + icov["error"] + "（rc=2，拒绝执行）")
@@ -2184,7 +2269,10 @@ def run(root: Path, here: Path) -> int:
     print(f"toollint/unbound-name：未绑定 {len(unbound)}")
 
     rcm = check_render_common_mirror(here)
-    if rcm:
+    if getattr(rcm, "get", None) and rcm.get("skipped"):
+        print(f"toollint/render-common-mirror：跳过（{rcm.get('skipped')}）")
+        rcm = []
+    elif rcm:
         rc = 1
         print(f"× 渲染口径脱源 {len(rcm)} 处（灰模/带材质光照与正交相机单源在 render_common.py，"
               f"三脚本只许 import 调用，不许内联再抄——2026-12-03 view_compare 漏抄 outline/aa 的教训，`1007`）：")
@@ -2706,6 +2794,52 @@ def prune_baselines(here: Path, write: bool = False) -> int:
     return 0
 
 
+TREE_RULES = [
+    ("unbound-name", "读到从未绑定的名字", lambda h: check_unbound_names(h)),
+    ("exit-code", "SystemExit(字符串) 退出码 1", lambda h: _tr().check_exit_code_contract(h)),
+    ("test-exit", "test_*.py __main__ 不传失败码", lambda h: _tr().check_test_exit_code(h)),
+    ("dead-fallback", "死兜底 seq[0] or / .get(k,{}).get", lambda h: _tr().check_dead_fallback(h)),
+    ("polygon-fan", "多边形面积按全顶点对求和", lambda h: _tr().check_polygon_area_fan(h)),
+    ("atomic-tmp", "原子写临时名定值", lambda h: _tr().check_atomic_tmp_unique(h)),
+    ("import-order", "仓内 import 早于路径自举", lambda h: _tr().check_import_order(h)),
+    ("silent-broad-except", "静默吞未知异常", lambda h: _tr().check_silent_broad_except(h)),
+    ("def-drift", "同名重定义", lambda h: check_def_drift(h)),
+]
+
+
+def _tr():
+    import toollint_rules
+    return toollint_rules
+
+
+def run_tree(path: Path) -> int:
+    """拿本仓「与项目约定无关」的 9 条判据去量任意一棵树（2026-12-12，对照参考仓用）。
+
+    为什么单开一个入口：`run()` 假设这里有 run.py / docs/016 / reports/status.json，
+    对别人的仓整套跑只产出「跳过」。对照要的是代码卫生本身，并且**必须递归**——
+    参考仓 168 个 .py 全在子目录，扁平口径一个也看不见。
+    """
+    import os
+    os.environ["TOOLLINT_SCOPE"] = "all"
+    st = scan_stats(path)
+    print(f"toollint/tree：{path}")
+    print(f"  视野：根级 {st['root']} / 全树 {st['all']} 个 .py（递归）")
+    total = 0
+    for key, why, fn in TREE_RULES:
+        try:
+            hits = list(fn(path) or [])
+        except Exception as e:  # noqa: BLE001
+            print(f"  × {key}：判不了（{type(e).__name__}: {e}）")
+            continue
+        total += len(hits)
+        print(f"  {key:20s} {len(hits):4d}  {why}")
+        for h in hits[:5]:
+            where = f"{h[0]}:{h[1]}" if isinstance(h, tuple) and len(h) >= 2 else str(h)
+            print(f"      - {where}")
+    print(f"toollint/tree：合计 {total} 处（形状，不是判决——要抽样定精度）")
+    return 1 if total else 0
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -2714,6 +2848,12 @@ if __name__ == "__main__":
     import sys
 
     _here = Path(__file__).resolve().parent
+    if "--tree" in _sys.argv:
+        i = _sys.argv.index("--tree")
+        tgt = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
+        if not tgt:
+            sys.exit("用法：toollint.py --tree <目录>（拿通用判据量任意一棵树）")
+        sys.exit(run_tree(Path(tgt).resolve()))
     if "--write-viewer-contract" in _sys.argv:
         print(f"written {write_viewer_contract(_here)}")
         sys.exit(0)
