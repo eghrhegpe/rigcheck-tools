@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+import registry
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -81,7 +82,7 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
 
     # 渲：shot_turnaround 会按 GLB 文件名作 stem 写输出
     r = subprocess.run(
-        [blender, "--python-exit-code", "2", "-b", "--python", str(HERE / "shot_turnaround.py"), "--",
+        [blender, "--python-exit-code", "2", "-b", "--python", str(registry.find_script(HERE, "shot_turnaround.py")), "--",
          "--glb", glb, "--outdir", outdir],
         capture_output=True, text=True, timeout=120
     )
@@ -101,7 +102,7 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
     try:
         import shot as _S
         _S.record_hit(glb, mode="eevee", outdir=outdir, tag="backfill", grid=False,
-                      rendered_by=_S.render_token([str(HERE / "shot_turnaround.py")]))
+                      rendered_by=_S.render_token([str(registry.find_script(HERE, "shot_turnaround.py"))]))
     except Exception as _e:
         print(f"SPEC_HIT_SKIP {_e}")
 

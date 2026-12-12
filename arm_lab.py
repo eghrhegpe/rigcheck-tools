@@ -14,6 +14,7 @@ import sys, os, json, subprocess, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+import registry
 import blender_path
 BLENDER = blender_path.find()
 
@@ -80,7 +81,7 @@ for g in glbs:
     print("LAB  poses rows=%d" % len(rows), flush=True)
 
     log = run("pose_report.py", None, [], stem + ".report") if False else ""
-    rep = subprocess.run([sys.executable, os.path.join(ROOT, "pose_report.py"), poses],
+    rep = subprocess.run([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses],
                          capture_output=True, text=True)
     open(os.path.join(d, "report.txt"), "w", encoding="utf-8").write(rep.stdout + rep.stderr)
     head = [l for l in rep.stdout.splitlines() if l.startswith("REPORT images")]

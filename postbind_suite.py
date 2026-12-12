@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import registry
 import time
 from pathlib import Path
 
@@ -155,7 +156,7 @@ def main(argv=None) -> int:
                 cmd += ["--class-tol", a.part_gap_class_tol]
         elif sid == "seamrelax":
             stem = os.path.splitext(os.path.basename(a.blend))[0]
-            cmd = [sys.executable, os.path.join(script, "seam_relax.py"),
+            cmd = [sys.executable, registry.find_script(script, "seam_relax.py"),
                    "--blend", a.blend,
                    "--out", os.path.join(os.path.dirname(a.blend), stem + ".relaxed.blend"),
                    "--json", os.path.join(out, "seamrelax.json"),
@@ -213,7 +214,7 @@ def main(argv=None) -> int:
         for d in dirs:
             if not os.path.isdir(d):
                 continue
-            r1, t1, s1 = run([sys.executable, os.path.join(script, "shot_audit.py"), d], 120)
+            r1, t1, s1 = run([sys.executable, registry.find_script(script, "shot_audit.py"), d], 120)
             rc_l = max(rc_l, r1)
             txt_l.append(t1)
         results.append({"id": "shot_audit", "level": "advisory",

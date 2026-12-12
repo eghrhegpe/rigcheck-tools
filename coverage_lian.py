@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+import registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -363,7 +364,7 @@ def seam_facts(blend):
     口径：bind 相邻 ≤2.5mm 的不同壳顶点对，预测张开 = |Σ Δw_b · dv_b|（蒙皮线性，与真跑物理误差 0.00mm）。
     """
     import json as _json
-    r = subprocess.run([sys.executable, os.path.join(HERE, "seam_budget.py"), blend,
+    r = subprocess.run([sys.executable, registry.find_script(HERE, "seam_budget.py"), blend,
                         "--budget", str(SEAM_BUDGET_MM), "--json"],
                        capture_output=True, text=True)
     for ln in (r.stdout or "").splitlines():
