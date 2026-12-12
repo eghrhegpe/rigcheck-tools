@@ -9,11 +9,11 @@
 按 y 侧选左/右腿链（thigh/thigh.001/shin/shin.001/foot/toe），骨段 z 区间与件 z 区间相交即算「应覆盖」；
 该骨组权重占比 <1% 判缺。裙片/发件/硬质件默认豁免，可用 --rigid 白名单补充。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from rigcheck_util import write_json
 import bpy, sys, os, json
-import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
-
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=None):
     return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d

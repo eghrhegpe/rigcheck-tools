@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import mesh_topology as mt  # noqa: E402
+from mesh import mesh_topology as mt    # noqa: E402
 
 SNAP = False          # 旧口径快照期；判据换掉后置 False
 THIN = 1e-4          # 0.1 mm：薄片判据（与 S3_ZERO_VOL_EPS 无关）

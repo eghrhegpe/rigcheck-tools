@@ -15,7 +15,7 @@ except ImportError:  # pragma: no cover
 import bpy, sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import rig_health as rh
+from rig import rig_health as rh
 import numpy as np
 
 FOOT_IK = ("足ＩＫ.L", "foot_ik.L", "ik_foot.L", "足IK.L")

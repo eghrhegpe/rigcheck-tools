@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import mesh_view            # noqa: E402
+from mesh import mesh_view              # noqa: E402
 import obj_peek             # noqa: E402
 
 FAIL = []

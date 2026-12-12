@@ -15,6 +15,9 @@
 （默认 `DEF-spine.002`）。其余骨严格按 `--chain` 顺序父连子，不改参照 rest 的长短。
 零权重保护：建骨全程不碰任何顶点组，除非显式 `--bind-part`。
 """
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys, os
 
 import bpy
@@ -24,7 +27,6 @@ from mathutils import Vector
 def _ref_rest(pmx, names):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import addon_utils
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "upstream", "blender_mmd_tools"))
     addon_utils.enable("mmd_tools", default_set=False, persistent=True)
     bpy.ops.mmd_tools.import_model(filepath=pmx, scale=0.08,
                                    types={'MESH', 'ARMATURE', 'MORPHS'}, clean_model=True)

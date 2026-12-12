@@ -15,7 +15,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
 import numpy as np
-import rig_health as rh
+from rig import rig_health as rh
 from rigcheck_util import pick_by_side
 
 FAM = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと", "foot", "toe", "shin")

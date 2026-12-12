@@ -23,13 +23,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def tracked_rels(here):
-    """HEAD 里每个脚本的**相对路径**（根级 `foo.py`；族目录 `fam/foo.py`）。
-
-    2026-12-12 之前只有 `tracked_stems`：族目录件被折成裸词干，于是
-    「同名同干」的根件与族件在列表里变成两行完全相同的裸名（`docs/016` 实测
-    每个 glb 件印两遍）。命名要路径，覆盖要词干——两件事分开给。
-    """
+def tracked_stems(here):
+    """git 里提交过的根级脚本；拿不到 git 时返回 None（调用方退回 glob）。"""
     try:
         cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
                             capture_output=True, text=True, timeout=10)
@@ -38,24 +33,16 @@ def tracked_rels(here):
     if cp is None or cp.returncode != 0:
         return None
     fams = {d.name for d in family_dirs(here)}
-    out = set()
+    out = []
     for n in cp.stdout.splitlines():
         if not n.endswith(".py") or n.split("/")[-1] == "__init__.py":
             continue
         parts = n.split("/")
         if len(parts) == 1:
-            out.add(n)
+            out.append(n[:-3])
         elif len(parts) == 2 and parts[0] in fams:
-            out.add(n)                     # 族目录件：保留前缀，避免与根件撞行
+            out.append(parts[1][:-3])      # 族目录下的件与平铺同名同干
     return sorted(out)
-
-
-def tracked_stems(here):
-    """git 里提交过的脚本词干（根级与族目录同干只算一个）；拿不到 git 时返回 None。"""
-    rels = tracked_rels(here)
-    if rels is None:
-        return None
-    return sorted({r.rsplit("/", 1)[-1][:-3] for r in rels})
 
 
 def script_file(root, name):

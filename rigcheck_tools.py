@@ -542,6 +542,18 @@ TOOLS = {
         "digest": ("裙", "弹簧", "SKIRT_TIMING", "SKIRT_AXIS", "SKIRT_ANG", "SKIRT_SEG", "REFINE ", "GEOM_DUMP", "PEN_VALIDATE", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS", "SKIRT_PREFLIGHT", "PFIELD", "PFIELD_DOTS", "TIPSJSON"),
         "purpose": "裙骨接 VRM SpringBone 后的动态读数（下垂/峰值滞后/顶点位移）与三条轨取证图；PART= 可加外裙所在的上衣件（ADR 二十.190–191）",
     },
+    "skirt_strain": {
+        "file": "skirt_strain.py", "runner": "blender",
+        "digest": ("SKIRT_STRAIN", "SKIRT_STRAIN_E"), "entry": None,
+        "purpose": "布面应变：逐帧边长拉伸比 + 下摆位移 + 超 1.5×/2× 的边数；用来区分「局部折叠」与「把布撕开」"
+                   "（跟腿类方案 393–893 条边被拉长，胶囊只有 9–10 条，台账 I34）",
+    },
+    "skirt_leg_gradient": {
+        "file": "skirt_leg_gradient.py", "runner": "blender",
+        "digest": ("GRAD ",), "entry": None,
+        "purpose": "按「方位 × 高度」宽渐变把裙权重过渡给同侧大腿骨（FMAX=0.6/0.75/0.9）："
+                   "深度一律卡在 27.9mm 且撕 54–893 条边，证明跟随不足不是靠加权重能解的（台账 I34）",
+    },
     "skirt_strain_field": {
         "file": "skirt_strain_field.py", "runner": "blender+python",
         "digest": ("RESULT ", "Traceback"), "entry": "gate",

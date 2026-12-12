@@ -55,17 +55,11 @@
   "glb/glb_uv_peek.py": [
    215
   ],
-  "glb_morph_peek.py": [
-   160
-  ],
-  "glb_uv_peek.py": [
-   214
-  ],
   "intake_watch.py": [
    100
   ],
-  "mesh/mesh_guard.py": [
-   78
+  "mesh_guard.py": [
+   75
   ],
   "multipart_audit.py": [
    141
@@ -77,7 +71,7 @@
    438
   ],
   "postbind_suite.py": [
-   70
+   69
   ],
   "probe_batch7_equiv.py": [
    78
@@ -113,5 +107,5 @@
    120
   ]
  },
- "total": 40
+ "total": 38
 }

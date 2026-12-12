@@ -41,7 +41,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from part import part_split as ps    # noqa: E402
-import rig_profile as rp  # noqa: E402
+from rig import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402

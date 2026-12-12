@@ -198,7 +198,7 @@ def gate_obj(path, intent="bind"):
     """OBJ 白模：三数 obj_peek、逐件 part_peek、岛数 uv_peek、预算 rigfit——全部既有实现。"""
     import obj_peek
     from part import part_peek
-    import mesh_topology
+    from mesh import mesh_topology
     checks = []
     r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "s3gate_rev": S3GATE_REV,
          "ext": ".obj", "readouts": {}}

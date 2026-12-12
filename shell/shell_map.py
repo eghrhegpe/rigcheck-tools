@@ -39,7 +39,7 @@ def load_obj(path):
 
 def main():
     a = _args()
-    import mesh_topo
+    from mesh import mesh_topo
     m = load_obj(a.obj)
     edges = [(e.vertices[0], e.vertices[1]) for e in m.data.edges]
     labels = mesh_topo.component_labels(len(m.data.vertices), edges)

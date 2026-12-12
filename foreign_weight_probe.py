@@ -26,7 +26,7 @@ import os
 import sys
 import numpy as np
 
-import rig_health as rh
+from rig import rig_health as rh
 
 HAND_FAMS = ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb",
              "手首", "掌", "人指", "中指", "薬指", "小指", "親指")

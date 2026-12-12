@@ -15,9 +15,9 @@
     `all` 才带 5–9 骨（Blender 自见口径，引擎不认）。
   - `--parts` 同时出逐件读数，用于定位白牙/切缝落在哪件。
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import riglib
 import json
 import sys

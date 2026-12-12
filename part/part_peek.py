@@ -29,7 +29,7 @@ from rigcheck_util import (uf_find, uf_union, WELD_TOL_DIGITS, S3_ZERO_VOL_EPS, 
                            S3_SEV_NM_EDGES, S3_SEV_NM_VERTS, S3_SEV_FLIP,
                            S3_SEV_NEGVOL_SMALL, S3_SEV_STRUCT_NM, S3_SEV_STRUCT_NMV,
                            SHEET_THICK_EPS)  # 并查集/S3 判据单源（2026-12-02 收口）
-import mesh_topology as mt  # noqa: E402  （薄片厚度：与原点无关的那一套）
+from mesh import mesh_topology as mt    # noqa: E402  （薄片厚度：与原点无关的那一套）
 from rigcheck_util import pad as _pad  # noqa: E402  （显示宽度补空格唯一实现）
 from rigcheck_util import BAND_EDGES, BAND_NAMES  # noqa: E402  （身高带判据单源，docs/211）
 

@@ -34,7 +34,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-import mesh_guard
+from mesh import mesh_guard
 import uv_seam_metrics as M
 import uv_swap_core
 import uv_topology as TOPO

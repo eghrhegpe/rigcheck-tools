@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import mesh_guard as mg
+from mesh import mesh_guard as mg
 from hand import hand_geo_guard as gg
 
 

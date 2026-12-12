@@ -144,7 +144,7 @@ print(f"[rules] {'loaded' if _rules else 'none'} allow={_allow} "
       f"tol={_th.get('tol_mm')} rel={_th.get('rel_tol')}")
 
 # 8.5) 骨架审计闸（docs/1172）：外来骨 / 嫁接 / 权重写在非形变骨 → 拒导出
-import rig_audit as ra
+from rig import rig_audit as ra
 _res = ra.audit(rig, {b.name for b in meta.data.bones},
                 [o for o in bpy.data.objects if o.type == 'MESH'
                  and not o.name.startswith(("WGT-", "VIS-"))], allow=_allow)

@@ -9,7 +9,7 @@ import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-import rig_health as rh
+from rig import rig_health as rh
 
 SD = os.environ.get("SIDE", "L")
 IK = ("足ＩＫ.%s" % SD, "foot_ik.%s" % SD, "ik_foot.%s" % SD)

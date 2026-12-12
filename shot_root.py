@@ -25,7 +25,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SPECS = HERE / "shots" / "specs"
-ENGINE = HERE / "shot_engine.py"
+ENGINE = HERE / "shot" / "shot_engine.py"   # 2026-12-13：引擎已进 shot/ 族目录
 
 
 def specs() -> list[dict]:
@@ -743,3 +743,6 @@ def build_parser() -> argparse.ArgumentParser:
 if __name__ == "__main__":
     args = build_parser().parse_args()
     sys.exit(args.func(args))
+
+# 包 shot/ 的 __init__ 用 * 再导出（2026-12-13）：根 shot_root 与包 shot 曾同名互遮
+__all__ = ['specs','match','engine_sha','registry','resolve_front_axis','cmd_list','resolve_outdir','spec_argv','render_specs','cmd_render','cmd_selftest','covering','render_token','primary_spec_of','primary_spec','source_key','expected_views','count_views','record_hit','cmd_cover','hits_summary','asset_rows','cmd_assets','cmd_audit','cmd_hits','build_parser']

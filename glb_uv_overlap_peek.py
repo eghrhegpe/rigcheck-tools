@@ -1,0 +1,205 @@
+# -*- coding: utf-8 -*-
+"""glb_uv_overlap_peek.py — GLB 的 UV 壳重叠读数（论文四读数里本仓缺的那条，2026-12-01 试点）
+
+口径：
+- 逐 primitive 取 TEXCOORD_0 + 索引，三角形按世界坐标键（同 glb_uv_peek 岛定义）去重成「UV 三角形」；
+- 重叠只在**同一材质内**判（prim.material 相同才成候选对）：跨材质 = 不共享同一张贴图，重叠不是病
+  （拆件各占满 [0,1]² 的合法布局因此不再误报，莲 103 件实测 100%→0.75%；2026-12-01 定）；
+- 退化三角形（UV 面积≈0）不计重叠，单独报数；
+- 候选对用均匀网格桶（桶键带材质：跨材质永不成对；按三角形中心入桶，查邻域 ±2 格）+ AABB 预筛；
+- 相交判定先用 2D 分离轴（含边/角接触豁免），再用半平面裁剪算真实重叠面积，
+  <1e-6（@4096² 约 17 px²）的邻接微面尘埃不计病；
+- 共享 UV 顶点的对单独计数（同岛折叠/邻接），与跨壳叠放分开判读；
+- 镜像壳统计：同材质内三角形三点 UV（量化后排序）完全相同但世界坐标不同 → 镜像/复制壳；
+- 顺带出「空间利用率」对照数：三角形 UV 面积和 / [0,1]²（多材质时仅材质内有语义）。
+
+用法:
+  python -I glb_uv_overlap_peek.py <x.glb>          # 控制台 JSON
+  python -I glb_uv_overlap_peek.py --selftest      # 合成已知答案自测（9 例，尘埃两机制）
+自测: --selftest 全绿（same/half/vertex_touch/edge_opp/edge_same/dust×2/apart/mirror）。
+"""
+import sys, os, json
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 同仓 glbchunk
+from pathlib import Path
+import glbchunk  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio  # noqa: E402  (docs/143 修复 #6)
+from uv.uv_overlap import (acc_rows, collect_tris, _line_hit, clip_area,  # noqa: E402 -- 唯一实现：uv_overlap.py
+                        selftest, load, mat_mul, overlap_area,
+                        world_mats, xform, tri_area2)
+
+
+def _box_area(box):
+    """(lo_u, hi_u, lo_v, hi_v) 的面积；空/退化盒返回 0（调用方据此跳过比值）。"""
+    if not box:
+        return 0.0
+    du = max(0.0, box[1] - box[0]); dv = max(0.0, box[3] - box[2])
+    return du * dv
+
+
+
+
+
+
+def probe(path):
+    js, binb = load(path)
+    tris = collect_tris(js, binb)
+    n = len(tris)
+    # 面积与 AABB
+    data = []
+    degen = 0
+    flipped = 0
+    total_area = 0.0
+    # 全顶点 UV 包围盒（2026-12-12）：此前 ubox 只由「非退化三角」推出，退化三角的
+    # UV 被 continue 掉不进框 → 同一份 glb 这里得 0.9942、glb_uv_peek 得 0.9965，
+    # utilization 与 uv_fill_pct 差 0.2pt（75.56 vs 75.38）。填充率问的是「这张图被
+    # 填满多少」，退化三角的 UV 也占位置，所以框要用**全部** UV 顶点。
+    _au, _av = [], []
+    for t in tris:
+        _tv = t[0]
+        _au.extend((_tv[0], _tv[2], _tv[4]))
+        _av.extend((_tv[1], _tv[3], _tv[5]))
+    for t in tris:
+        tv = t[0]
+        cr = tri_area2(tv[0], tv[1], tv[2], tv[3], tv[4], tv[5])
+        ar = 0.5 * abs(cr)
+        if cr < 0:
+            flipped += 1
+        if ar < 1e-12:
+            degen += 1
+            continue
+        total_area += ar
+        xs = (tv[0], tv[2], tv[4]); ys = (tv[1], tv[3], tv[5])
+        data.append((min(xs), max(xs), min(ys), max(ys), ar, tv, t, t[3]))
+    m = len(data)
+    ubox = (min(_au), max(_au), min(_av), max(_av)) if _au else None
+    # 网格桶：边长 = 1/64，按中心入桶；桶键带材质 → 跨材质永不成对
+    CS = 1.0 / 64.0
+    grid = {}
+    for i, d in enumerate(data):
+        cx = (d[0] + d[1]) * 0.5; cy = (d[2] + d[3]) * 0.5
+        key = (d[7], int(cx / CS), int(cy / CS))
+        grid.setdefault(key, []).append(i)
+    R = 2
+    DUST = 1e-6  # 重叠面积低于此 = 邻接微面尘埃（@4096² 约 17 px²），不计病
+    pairs_tested = 0
+    overlapped = set()
+    overlap_area_w = 0.0
+    pair_count = 0
+    pair_area_sum = 0.0
+    shared_pairs = 0
+    seen_pair = set()
+    for (mk, gx, gy), bucket in grid.items():
+        neigh = []
+        for dx in range(-R, R + 1):
+            for dy in range(-R, R + 1):
+                neigh.extend(grid.get((mk, gx + dx, gy + dy), ()))
+        neighset = set(neigh)
+        for i in bucket:
+            di = data[i]
+            for j in neighset:
+                if j <= i or (i, j) in seen_pair:
+                    continue
+                seen_pair.add((i, j))
+                dj = data[j]
+                pairs_tested += 1
+                if di[1] < dj[0] - 1e-9 or dj[1] < di[0] - 1e-9 or di[3] < dj[2] - 1e-9 or dj[3] < di[2] - 1e-9:
+                    continue
+                if not overlap_area(di[5], dj[5]):
+                    continue
+                ar = clip_area(di[5], dj[5])
+                if ar < DUST:
+                    continue
+                pair_count += 1
+                pair_area_sum += ar
+                if set(di[6][1]) & set(dj[6][1]):
+                    shared_pairs += 1  # 共享 UV 顶点 = 同岛折叠/邻接，不是两壳叠放
+                if i not in overlapped:
+                    overlapped.add(i)
+                    overlap_area_w += di[4]
+                if j not in overlapped:
+                    overlapped.add(j)
+                    overlap_area_w += dj[4]
+    # 镜像壳：量化 UV 三点集合 相同、世界位置不同（同材质内才算，口径与重叠一致）
+    from collections import defaultdict
+    sig = defaultdict(list)
+    for d in data:
+        tv = d[5]
+        pts = tuple(sorted((round(tv[0], 4), round(tv[1], 4), round(tv[2], 4),
+                            round(tv[3], 4), round(tv[4], 4), round(tv[5], 4))))
+        sig[(d[7], pts)].append(d[6][2])  # poskey tuple
+    mirrored = 0
+    for k, v in sig.items():
+        if len(v) > 1 and len(set(map(tuple, v))) > 1:
+            mirrored += len(v) - 1
+    # 逐材质明细：重叠与利用率只在材质内有语义。每材质带自己的 UV bbox → 各自的铺满度
+    # （R38-F49：跨材质的 bbox 与面积不可比，只有材质内比值有判别力）
+    def mat_name(mk):
+        marr = js.get("materials", [])
+        if isinstance(mk, int) and 0 <= mk < len(marr):
+            return marr[mk].get("name") or mk
+        return mk
+    mat_rows = defaultdict(lambda: [0, 0.0, 0, 0.0])  # tris, area, overlapped, over_area
+    mat_box = defaultdict(lambda: [1e9, -1e9, 1e9, -1e9])
+    for i, d in enumerate(data):
+        r = mat_rows[d[7]]
+        r[0] += 1
+        r[1] += d[4]
+        bb = mat_box[d[7]]
+        bb[0] = min(bb[0], d[0]); bb[1] = max(bb[1], d[1])
+        bb[2] = min(bb[2], d[2]); bb[3] = max(bb[3], d[3])
+        if i in overlapped:
+            r[2] += 1
+            r[3] += d[4]
+    per_mat = [{
+        "material": mat_name(mk),
+        "tris": r[0],
+        "uv_area": round(r[1], 4),
+        "overlap_tri_frac": round(r[2] / r[0], 4) if r[0] else 0,
+        "overlap_area_frac": round(r[3] / r[1], 6) if r[1] else 0,
+        # 材质内铺满度：面积 / 本材质 UV bbox 面积（0-1 有语义，>1 只可能是壳叠放）
+        "fill_ratio": (round(r[1] / _box_area(mat_box[mk]), 4)
+                       if _box_area(mat_box[mk]) > 0 else None),
+    } for mk, r in mat_rows.items()]
+    per_mat.sort(key=lambda x: -x["tris"])
+    box_area = _box_area(ubox) if ubox else 0.0
+    return {
+        "glb": os.path.basename(path),
+        "tris_total": n,
+        "tris_nondegenerate": m,
+        "degenerate": degen,
+        "flipped_winding": flipped,
+        "uv_area_sum": round(total_area, 4),
+        # R38-F49：这里原本叫 utilization 但分母恒为 1.0（[0,1]² 的整块面积），
+        # 与 uv_bbox 不联动 —— UV 只铺 0–0.5 的合法件报 0.25（真铺满度是 1.0），
+        # 多材质各自铺满 [0,1]² 的件因面积累加报 >1。现拆成两个各说各话的字段：
+        #   area_in_unit_square = 面积和 / 1.0（用了几张整块 UV，多材质可累加到 >1，合法）
+        #   utilization         = 面积和 / uv_bbox 面积（真铺满度；**只在单材质时有语义**）
+        # 多材质时面积和可跨 UV 空间叠加、bbox 却是并集 → 比值无意义，给 None 而不是编个数，
+        # 逐材质看 per_material[*].fill_ratio（那才是材质内的铺满度）。
+        "uv_bbox_area": round(box_area, 4),
+        "area_in_unit_square": round(total_area / 1.0, 4),
+        "single_material": len(mat_rows) <= 1,
+        "utilization": (round(total_area / box_area, 4)
+                        if (box_area > 0 and len(mat_rows) <= 1) else None),
+        "utilization_basis": "uv_bbox" if len(mat_rows) <= 1 else "per_material",
+        "uv_bbox": [round(x, 4) for x in ubox] if ubox else None,
+        "material_count": len(mat_rows),
+        "per_material": per_mat[:12],  # 按三角形数取前 12 个材质
+        "per_material_trimmed": max(0, len(per_mat) - 12),
+        "overlapped_tris": len(overlapped),
+        "overlap_tri_frac": round(len(overlapped) / m, 6) if m else 0,
+        "overlap_area_frac": round(overlap_area_w / total_area, 6) if total_area else 0,
+        "overlap_pairs": pair_count,
+        "overlap_pair_area": round(pair_area_sum, 4),
+        "shared_vertex_pairs": shared_pairs,
+        "cross_shell_pairs": pair_count - shared_pairs,
+        "mirrored_dup_shells": mirrored,
+        "pairs_tested": pairs_tested,
+    }
+
+if __name__ == "__main__":
+    ensure_utf8_stdio()
+    if "--selftest" in sys.argv:
+        selftest()
+    else:
+        print(json.dumps(probe(sys.argv[1]), ensure_ascii=False, indent=2))

@@ -891,18 +891,6 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
         if (tool / "_rigcheck" / m.group(1)).exists() or \
                 (tool / "_rigcheck" / "tests" / m.group(1)).exists():
             continue
-        # 2026-12-12 分层：族目录化后 `_rigcheck/bind_audit.py` 的真实位置是 `bind/bind_audit.py`。
-        # 判据必须跟 `registry.script_file` 同一个解析口径（根 → 显式相对 → 族 → tests），
-        # 否则每搬一次族，就让一批**没改一个字**的文档变成「引用不存在」。
-        try:
-            import registry as _reg
-            if _reg.script_file(tool / "_rigcheck", m.group(1)).exists():
-                continue
-            fams = _reg.family_dirs(tool / "_rigcheck")
-            if any((d / m.group(1)).exists() for d in fams):
-                continue
-        except Exception:
-            pass
         problems.append(f"{rel_doc}：引用 _rigcheck/{m.group(1)} 不存在")
     # ⑤ 证据指针存在性（2026-12-02 加，R35-F4）
     # 判据与 219 的账/料总则配套：料不进库 → 指针会死 → 结论失去可复核性。

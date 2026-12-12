@@ -134,7 +134,7 @@ def _run_split_contract(blend_path, out_json, src=""):
     rc_class = gate_rc.resolve(gate_doc, p.returncode, p.stdout + p.stderr)
     return {"rc": p.returncode, "verdict": verdict, "critical": crit,
             "new_islands": new_isl, "lost_islands": lost_isl, "rc_class": rc_class}
-import rig_profile as rp  # noqa: E402
+from rig import rig_profile as rp    # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 

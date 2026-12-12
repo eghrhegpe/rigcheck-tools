@@ -15,7 +15,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import repo_rel  # noqa: E402
-import mesh_topology  # noqa: E402
+from mesh import mesh_topology    # noqa: E402
 
 
 def peek(path, topo=None):

@@ -17,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-import rig_health as rh
+from rig import rig_health as rh
 
 IK = ("足ＩＫ.L", "foot_ik.L", "ik_foot.L")
 GRP = ("足.L", "DEF-foot.L", "foot.L")

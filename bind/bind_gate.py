@@ -68,7 +68,7 @@ except ModuleNotFoundError:      # 纯判据单测（系统 python）
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  # noqa: E402
-import rig_profile as rp  # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
+from rig import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 
 GATE_REV = 4
 DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",

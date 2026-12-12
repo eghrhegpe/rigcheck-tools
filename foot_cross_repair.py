@@ -18,7 +18,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
-import rig_health as rh
+from rig import rig_health as rh
 from rigcheck_util import pick_by_side
 
 REGION = os.environ.get("REGION", "foot")
