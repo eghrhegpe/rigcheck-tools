@@ -1050,6 +1050,18 @@ TOOLS = {
         "file": "export_assert.py", "runner": "blender_file", "digest": ("A1", "A2", "A3", "A4", "VERDICT"),
         "doc": "docs/1003", "what": "导出前断言：影响数≤4/无PreserveVolume/手单骨刚性/肢体链骨长≤0.35H（glTF=LBS）",
     "purpose": "导出前断言：glTF 只带 LBS + JOINTS_0/WEIGHTS_0(VEC4)，所以「视口好看」不等于「引擎达"},
+    "skirt_panel_split": {
+        "file": "skirt/skirt_panel_split.py", "runner": "blender_file", "digest": ("SKIRT", "SPLIT", "PANEL", "PANEL_TOTAL"),
+        "entry": "raw",
+        "what": "把裙前一片拆成独立网格对象并让它单独跟随同侧大腿（A0/A1 角度窗、F 权重比、ZLO/ZHI 高度带）",
+        "purpose": "任何「部分权重」都会把相邻边拉长（27–893 条）——拆片让缝两侧各归各的骨",
+    },
+    "skirt_texshot": {
+        "file": "skirt/skirt_texshot.py", "runner": "blender_file", "digest": ("TEXSHOT",),
+        "entry": "raw",
+        "what": "不做对象白名单的整件渲染，便于看见新拆出来的独立片",
+        "purpose": "带白名单的取证渲染会把刚拆出的件挡在外面，看不到它跟不跟得动",
+    },
     "chain_resolve": {
         "file": "chain/chain_resolve.py", "runner": "lib", "digest": None, "entry": None,
         "doc": "218",
