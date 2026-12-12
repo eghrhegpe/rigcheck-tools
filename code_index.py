@@ -28,6 +28,9 @@ import warnings
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+# 工具族目录：分层后的真源位置（2026-12-12）
+FAMILIES = ("anim", "uv", "hair", "part", "pmx", "core", "parts", "b1probe", "probe")
 ROOT = HERE.parent
 
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  直跑时 ✓/→ 撞 GBK 控制台（docs/143）
@@ -65,7 +68,15 @@ def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
     _files = sorted(here.glob("*.py"))
     if include_tests:
         _files += sorted((here / "tests").glob("test_*.py"))
+    # 2026-12-12：工具按族分层（anim/uv/hair/part/pmx/…）后，只扫根级会让 `refs uv_peek`
+    # 直接找不到真源（根上那份已删）。族目录默认进索引，键仍是词干，路径记真实位置。
+    for fam in FAMILIES:
+        d = here / fam
+        if d.is_dir():
+            _files += sorted(d.glob("*.py"))
     for p in _files:
+        if p.stem in mods:
+            continue          # 根级与族级同名时以先扫到的为准（同名本身就是 dup_gate 的事）
         stem = p.stem
         try:
             src = p.read_text(encoding="utf-8", errors="replace")

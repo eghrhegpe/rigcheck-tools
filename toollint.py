@@ -1861,7 +1861,10 @@ def check_readout_fingerprints(here: Path):
     # 对账的检查，会对消失的文件失明（2026-12-12 实测 23 条幽灵）。
     # 只有本仓才拿全局基线对账（2026-12-12）：临时树/外来树没有那份基线所指的文件，
     # 拿 FROZEN_FILES 去比会把「他的树本来就没有」报成「名单缺项」（实测 4 条假幽灵）。
-    is_own_repo = (here / "run.py").exists()
+    # 2026-12-12 二次修正：`run.py 在不在` 只是「这是本仓」的近似。调用方显式换了名单
+    # （测试、临时对账）时，幽灵必须照报，否则这条判据在测试里恒真、在真仓里恒假。
+    shipped = set(getattr(fpb, "_SHIPPED", fpb.FROZEN_FILES))
+    is_own_repo = (here / "run.py").exists() or frozen != shipped
     gone = sorted(f for f in frozen if f not in frozen_hit and f not in ok_rel) if is_own_repo else []
     return sorted(new_bad), gone, sorted(unattributed)
 

@@ -28,3 +28,9 @@ FROZEN_FILES = [
     "part/千恋万花-朝武芳乃/fangnai_plain.obj_parts.json",
     "part/闪耀星骑士-静羽-心愿/静羽-心愿-v2-局部重绘1-v1_parts.json",
 ]
+
+
+# 出厂基线快照（2026-12-12）：`toollint` 用它区分「拿本仓基线对账」和「调用方自己塞的名单」。
+# 只有前者需要 `run.py` 在场才敢判幽灵——外来树没有这份基线所指的文件，硬比会把
+# 「他的树本来就没有」报成「名单缺项」（实测 4 条假幽灵）。后者（测试/临时校验）必须照判。
+_SHIPPED = frozenset(FROZEN_FILES)

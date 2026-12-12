@@ -69,7 +69,15 @@ check_true("非法正则仍可编译", rx is not None)
 # ── ② refs：import 边 / 字符串提及 / docs 三分 ──
 ref_uv = code_index.references("uv_peek", MODS)
 check_true("uv_peek 找到", ref_uv.get("found"))
-check_true("uv_peek 被 flowcheck import", "flowcheck" in ref_uv["importers"], ref_uv["importers"])
+# 2026-12-12 分层后真源在族目录：索引必须扫进去，否则 refs/symbols 对半个仓失明
+check_true("族目录进索引（uv/uv_peek.py）",
+           str(MODS.get("uv_peek", {}).get("path", "")).replace("\\", "/").endswith("uv/uv_peek.py"),
+           str(MODS.get("uv_peek", {}).get("path")))
+# 2026-12-12：uv_peek 已分层到 uv/，flowcheck 不再 import 它（旧断言的事实起源消失了）。
+# 改成一条**结构稳定**的边：uv/uv_verdict.py 里确实 `import uv_swap_core`，看反查能不能抓到。
+_ref_core = code_index.references("uv_swap_core", MODS)
+check_true("uv_swap_core 被 uv_verdict import",
+           "uv_verdict" in _ref_core.get("importers", []), _ref_core.get("importers"))
 check_true("uv_peek 有字符串提及", len(ref_uv["mentions"]) > 0)
 check_true("uv_peek 被 docs 引用", ref_uv["docs_total"] > 0)
 check_true("refs 文件路径是仓内相对", ref_uv["file"].startswith("_rigcheck/"), ref_uv["file"])
