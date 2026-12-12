@@ -266,7 +266,7 @@ TOOLS = {
         "purpose": "blend→glb 轻导出（12-04 新政策）：云端拿到 blend 后重建 glb 跑探针，不重跑 deliver、不洗 known_limits",
     },
     "anim_probe": {
-        "file": "anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
+        "file": "anim/anim_probe.py", "runner": "blender_file", "digest": ("ASSET ", "  ACTION ", "report →"),
         "entry": "deliver", "purpose": "自带动作逐帧形变探针（deliver 第 4 步）",
     },
     "glb_to_obj": {
@@ -296,23 +296,23 @@ TOOLS = {
         "entry": "audit", "purpose": "错绑体检：顶点离主导骨超阈",
     },
     "hair_follow_sweep": {
-        "file": "hair_follow_sweep.py", "runner": "blender_file", "digest": None,
+        "file": "hair/hair_follow_sweep.py", "runner": "blender_file", "digest": None,
         "entry": None,
         "purpose": "头发跟头条件穷举：7 变体 × 7 姿势，LBS 读数 follow/lag50/str/seam（docs/1113）",
     },
     "hair_lock": {
-        "file": "hair_lock.py", "runner": "blender_file", "digest": ("束：", "HEAD 兜底", "SEAT", "SEAT_SKIP", "SAVED"),
+        "file": "hair/hair_lock.py", "runner": "blender_file", "digest": ("束：", "HEAD 兜底", "SEAT", "SEAT_SKIP", "SAVED"),
         "entry": None,
         "purpose": "按束建发骨链：连通块分束(前垂发/后马尾) + 脊线弧长参数分权重，替代按 z 平面横切（505 边 → 10 边）",
     },
     "hair_pen_shot": {
-        "file": "hair_pen_shot.py", "runner": "blender_file",
+        "file": "hair/hair_pen_shot.py", "runner": "blender_file",
         "digest": ("PENSHOT", "PENSHOT_FAIL", "SHOT", "SHEET_RC"),
         "entry": None,
         "purpose": "穿插取证图：穿透顶点放红球（越大越深）+ 最深点标尺，实体图与标记图两遍渲染后 X 光叠加；拼表交 make_pen_sheet.py（系统 python3，Blender 无 PIL）",
     },
     "hair_cross": {
-        "file": "hair_cross.py", "runner": "blender_file", "digest": ("CROSS", "CROSS_POSE", "CROSS_BANDS", "CROSS_FAIL"),
+        "file": "hair/hair_cross.py", "runner": "blender_file", "digest": ("CROSS", "CROSS_POSE", "CROSS_BANDS", "CROSS_FAIL"),
         "entry": None,
         "purpose": "发束穿插测量：内外测试（+X 射线奇偶）判 A 组顶点是否落进 B 组壳内，贴面单列；--pose 走 evaluated mesh 量摆姿后",
     },
@@ -322,7 +322,7 @@ TOOLS = {
         "purpose": "网格级穿插：蒙皮后头发顶点 vs 躯干壳（射线奇偶），含弹簧模拟；collider 只推骨，这一层才能证明顶点脱出",
     },
     "hair_spring": {
-        "file": "hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT", "NECK_ADDED", "SKIRT_CHAINS"),
+        "file": "hair/hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT", "NECK_ADDED", "SKIRT_CHAINS"),
         "entry": None,
         "purpose": "发骨链接 VRM SpringBone 并导出 .vrm（joint.node.bone_name 才是导出读的字段；非人形骨架要放行）",
     },
@@ -367,7 +367,7 @@ TOOLS = {
         "entry": "controls", "purpose": "控制骨口径形变复测：摆 DEF-x → x_fk 跑整轮姿态（docs/763）",
     },
     "anim_playback": {
-        "file": "anim_playback.py", "runner": "blender_file",
+        "file": "anim/anim_playback.py", "runner": "blender_file",
         "digest": ("ARM ", "CLIP ", "AFTER ", "FIX "),
         "entry": "playback", "purpose": "动作播后体检：腿/臂/脚摆 + IK_FK/slot 修复（docs/764）",
     },
@@ -477,6 +477,12 @@ TOOLS = {
     },
     "spring_add_thigh_colliders": {"file": "spring_add_thigh_colliders.py", "runner": "blender", "digest": None, "entry": None,
         "purpose": "给 VRM 弹簧补/改大腿 capsule 碰撞体（对照实验用）；必须两趟——group 引用按 uuid 在加载时解析。"},
+    "skirt_leg_follow": {
+        "file": "skirt_leg_follow.py", "runner": "blender",
+        "digest": ("FOLLOW ",), "entry": None,
+        "purpose": "按「静止时到最近腿面距离 < DIST」把裙带顶点权重按 W 挪给同侧 L_Thigh/R_Thigh（对照实验用）；"
+                   "60°/90° 的扫掠区在静止时离腿远，选不到，读数几乎不动（台账 I5）",
+    },
     "skirt_spring_probe": {
         "file": "skirt_spring_probe.py", "runner": "blender",
         "digest": ("裙", "弹簧", "SKIRT_READ", "SKIRT_PEN", "POKE_AT_HOLD", "SKIRT_PART", "SKIRT_SHOTS", "SKIRT_SPRING", "SKIRT_SPRING_FAIL", "SKIRT_TIPS"),
@@ -563,7 +569,7 @@ TOOLS = {
         "purpose": "交付声明→判据→状态覆盖表：实测/构建记录/无判据 三分，GAP 与 KNOWN 显式列出，防「闸 PASS 就全绿」的错觉",
     },
     "hair_wind_test": {
-        "file": "hair_wind_test.py", "runner": "py", "digest": ("风", "HAIRWIND", "gust"),
+        "file": "hair/hair_wind_test.py", "runner": "py", "digest": ("风", "HAIRWIND", "gust"),
         # entry 合法值只有「专用子命令名 / raw / None」。它有自己的 argparse（必填 blend），
         # run.py 不调它 —— 是 raw，不是 "main"（subcommands.check 明确把 "main" 判非法）。
         "entry": "raw",
@@ -575,12 +581,12 @@ TOOLS = {
         "purpose": "发件法线卫生：量「整片翻面/壳内打架」的面积占比并一键修；33.7% 朝内就是渲染里那片方块暗斑",
     },
     "hair_weight_field": {
-        "file": "hair_weight_field.py", "runner": "py", "digest": ("权重场", "WEGFIELD", "连续"),
+        "file": "hair/hair_weight_field.py", "runner": "py", "digest": ("权重场", "WEGFIELD", "连续"),
         "entry": "raw",
         "purpose": "发件权重改按 z 连续过渡（hairF/B_01..03 + Head 锚）：0/1 硬权重会让相邻卡撕开 30mm 的缝",
     },
     "hair_seam": {
-        "file": "hair_seam.py", "runner": "py", "digest": ("张缝", "pairs", "SEAM"),
+        "file": "hair/hair_seam.py", "runner": "py", "digest": ("张缝", "pairs", "SEAM"),
         "entry": "raw",
         "purpose": "量「邻壳张缝」：bind 时相邻 ≤2.5mm 的不同壳顶点对，开弹簧后张开多少（交付件 p99 30mm / 权重场 0.05mm）",
     },
@@ -590,12 +596,12 @@ TOOLS = {
         "purpose": "静态算邻壳张缝：|Σ Δw_b·dv_b|，不摆姿势不跑碰撞；给出哪根骨超预算、超多少（交付 1575 对 / 权重场 4 对）",
     },
     "anim_freq": {
-        "file": "anim_freq.py", "runner": "py", "digest": ("ANIMFREQ", "角度分布", "频率"),
+        "file": "anim/anim_freq.py", "runner": "py", "digest": ("ANIMFREQ", "角度分布", "频率"),
         "entry": "raw",   # 没有 run.py 子命令调它（entry="main" 是非法值，subcommands.check 会拒）
         "purpose": "读 clip JSON 出角度分布（阈值帧占比）：C12 的「拐点」要变成「多少帧会撞」，缺 clips 时自检退出码 4",
     },
     "anim_cycle_test": {
-        "file": "anim_cycle_test.py", "runner": "blender", "digest": ("ANIMCYCLE", "循环", "滞留", "RESTPUSH"),
+        "file": "anim/anim_cycle_test.py", "runner": "blender", "digest": ("ANIMCYCLE", "循环", "滞留", "RESTPUSH"),
         "entry": "main",
         "purpose": "合成髋屈循环（余弦抬/放）逐帧量裙穿透：给静态给不出的滞留长度与物理加重量",
     },
@@ -814,7 +820,7 @@ TOOLS = {
         "purpose": "判「碎壳是同一张皮被切开、还是本来独立的片」：边界顶点到别的壳的最近距离分位 + 逐阈值实焊后的壳数/边界边数/非流形边；莲发件 98.5% 为 0.0000mm 精确配点（ADR 二十.184）",
     },
     "hair_weld": {
-        "file": "hair_weld.py", "runner": "blender", "digest": ("头发", "焊接", "HAIRWELD", "HAIRWELD_SAVED", "HAIRWELD_SHARP", "HAIRWELD_WEIGHTS"),
+        "file": "hair/hair_weld.py", "runner": "blender", "digest": ("头发", "焊接", "HAIRWELD", "HAIRWELD_SAVED", "HAIRWELD_SHARP", "HAIRWELD_WEIGHTS"),
         "purpose": "把按片切开后复制顶点的发件焊回连续皮（绑骨前第一步）；SHARP_DEG 按二面角补回硬边，否则切口法线并成一体会「化掉」。莲实测 813 壳→1、边界边 7707→221、静止外观不变（ADR 二十.184）",
     },
     "uv_seam_atlas": {
@@ -1008,16 +1014,16 @@ TOOLS = {
         "purpose": "动态权重探针：转控制骨量差分位移，purity 判权重是否被布/腿抢走（docs/774）",
     },
     "anim_fkwalk": {
-        "file": "anim_fkwalk.py", "runner": "blender_file",
+        "file": "anim/anim_fkwalk.py", "runner": "blender_file",
         "digest": ("FKWALK ", "status"),
         "entry": "fkwalk", "purpose": "非 Rigify 骨架的 FK 走循环：骨名族自动映射 + 逐骨实测摆动轴 + 落地读数（2026-12-09）",
     },
     "anim_limits": {
-        "file": "anim_limits.py", "runner": "blender_file", "digest": ("CLIP ",),
+        "file": "anim/anim_limits.py", "runner": "blender_file", "digest": ("CLIP ",),
         "entry": "limits", "purpose": "动作可用性体检：关节超限/左右同相/骨长拉伸（docs/765）",
     },
     "anim_walkgen": {
-        "file": "anim_walkgen.py", "runner": "blender_file",
+        "file": "anim/anim_walkgen.py", "runner": "blender_file",
         "digest": ("KNEE_SIGN", "GEN ", "DROP_STILLS", "WROTE"),
         "entry": "walkgen", "purpose": "程序化步态：轨迹+数值IK+脚掌压平（docs/766）",
     },
@@ -1066,11 +1072,11 @@ TOOLS = {
         "purpose": "给单刚体脚加 toe 骨（DEF-toe.L/R）并按＂脚骨局部前向比例＂拆前掌权重。"},
     "align_rig": {"file": "align_rig.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架朝向拟合：在 4 个 Z 旋 × 2 个镜像里按远端手链 A0 总和选最优（§二十.134）。"},
-    "anim_check": {"file": "anim_check.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "anim_check": {"file": "anim/anim_check.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "blend 动画干扰体检（§二十.152）。"},
-    "anim_clip_suite": {"file": "anim_clip_suite.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "anim_clip_suite": {"file": "anim/anim_clip_suite.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Phase 2 动作能力：解析 IK 生成 walk / run / idle，逐帧量＂能不能用＂"},
-    "anim_matrix": {"file": "anim_matrix.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "anim_matrix": {"file": "anim/anim_matrix.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "动作测试矩阵执行器：把 anim/test_matrix.json 的声明跑成可复算的表。"},
     "ankle_rim_smooth": {"file": "ankle_rim_smooth.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把靴口那一圈「短边但权重硬切」的边权重拉平。"},
@@ -1110,11 +1116,11 @@ TOOLS = {
         "purpose": "走路脚掌滚动（heel strike → flat → toe-off → swing）探针。"},
     "glb_motion_probe": {"file": "glb_motion_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "glb 动作/蒙皮探针（§二十.160）：只读 JSON chunk，不起 Blender。"},
-    "hair_motion_shot": {"file": "hair_motion_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hair_motion_shot": {"file": "hair/hair_motion_shot.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把＂真的会动＂渲染成一段视频（逐帧 workbench + ffmpeg）"},
-    "hair_spring_sweep": {"file": "hair_spring_sweep.py", "runner": "py", "digest": None, "entry": "raw",
+    "hair_spring_sweep": {"file": "hair/hair_spring_sweep.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "发链弹簧参数可行域扫描（纯 python，不需要 Blender）"},
-    "hair_weld_diag": {"file": "hair_weld_diag.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hair_weld_diag": {"file": "hair/hair_weld_diag.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "焊接到底「动了什么」：位移 / 法线夹角 / 主导骨分歧"},
     "hand_gate": {"file": "hand_gate.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手区五条门禁（§二十.129 冻结 + §二十.129.2 实施口径）。"},
@@ -1274,9 +1280,9 @@ TOOLS = {
         "purpose": "只在最差接缝边的顶点环内做局部权重平滑（不改几何、不全局重投）。"},
     "action_probe": {"file": "action_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "看清动作到底有几个、各自改了什么"},
-    "anim_prep": {"file": "anim_prep.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "anim_prep": {"file": "anim/anim_prep.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "Tripo 线 blend 的动画前置清理（装 clip 之前跑）"},
-    "anim_rot_probe": {"file": "anim_rot_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "anim_rot_probe": {"file": "anim/anim_rot_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "量动作里每个骨的实际峰值旋转角（相对 rest）"},
     "animlib_apply": {"file": "animlib_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）"},
@@ -1356,11 +1362,11 @@ TOOLS = {
     #      （phantom_calib.py 工作区已删，不进台账；其余按 docstring 一句职责登记）
     "cloth_bake_cluster": {"file": "cloth_bake_cluster.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "布料解算→骨骼：先按运动聚类配骨，再在每簇上解刚体变换（SSD 多骨混合不可用的替代路线）。"},
-    "hair_bind": {"file": "hair_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hair_bind": {"file": "hair/hair_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给 join 过的单网格按束建发骨链（hair_lock 的可移植版：不写死骨名，按束归属）。"},
-    "hair_bind2": {"file": "hair_bind2.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hair_bind2": {"file": "hair/hair_bind2.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "每束独立发骨链（hair_bind 的继任者：改掉 L/R/C 三簇共用一条链导致簇内 ridge 取均值）。"},
-    "hair_cloth_ref": {"file": "hair_cloth_ref.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "hair_cloth_ref": {"file": "hair/hair_cloth_ref.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "发梢参考轨：同一低头动作下刚性 / VRM 弹簧 / Cloth 三条轨迹并排，选驱动方式。"},
     "rig_from_component": {"file": "rig_from_component.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按连通块分件后只在手臂件上建骨并量 reach：避免腋下/袖根布片离臂轴 100mm+ 把「衣服远」记成「骨坏」。"},

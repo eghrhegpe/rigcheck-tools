@@ -35,7 +35,7 @@ def tracked_stems(here):
     fams = {d.name for d in family_dirs(here)}
     out = []
     for n in cp.stdout.splitlines():
-        if not n.endswith(".py") or n == "__init__.py":
+        if not n.endswith(".py") or n.split("/")[-1] == "__init__.py":
             continue
         parts = n.split("/")
         if len(parts) == 1:

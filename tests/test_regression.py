@@ -26,6 +26,20 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 
+def read_src(name):
+    """族目录感知的源码读取（2026-12-12 分层）：根 → legacy/ → <fam>/。"""
+    p = HERE / name
+    if not p.exists():
+        p = HERE / "legacy" / name
+    if not p.exists():
+        import registry
+        for d in registry.family_dirs(HERE):
+            f = d / name
+            if f.exists():
+                return f.read_text(encoding="utf-8")
+    return p.read_text(encoding="utf-8")
+
+
 
 def _test_file(stem):
     """测试件路径：**根 → tests/ → legacy/** 三处找。
@@ -1664,7 +1678,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     def test_probes_share_absolute_delta_helper(self):
         for name in ("anim_probe.py", "frame_worst.py", "worst_edges.py", "anim_defect_export.py"):
-            src = (HERE / name).read_text(encoding="utf-8")
+            src = read_src(name)
             self.assertIn("edge_delta_mm(", src, f"{name} 必须走口径单源 rigcheck_util.edge_delta_mm")
             self.assertNotRegex(src, r"\bdelta\s*=\s*\(ln\s*-\s*[^)]*\)\s*\*\s*1000",
                                 f"{name} 又写成带符号增量了（压缩侧整类漏报）")
@@ -1691,7 +1705,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertNotIn("posed_positions", rec, "最坏前 N 之外必须剥掉（体积控制）")
 
     def test_anim_defect_export_wires_posed_positions(self):
-        src = (HERE / "anim_defect_export.py").read_text(encoding="utf-8")
+        src = read_src("anim_defect_export.py")
         self.assertIn("keep_posed_positions(poses_out, a.posed_frames", src,
                       "--posed-frames 必须真的接到快照写入（旧版全文件只有 pop）")
         self.assertIn("to_gltf(w)", src, "快照要与 rest 同 glTF Y-up 转换，否则 viewer 画出来是歪的")
@@ -1700,7 +1714,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F15 连带：包装器不许覆盖内层探针的判据版本（否则 bump 传染到无关读数）----
     def test_glb_probe_keeps_inner_tool_rev(self):
-        src = (HERE / "glb_probe.py").read_text(encoding="utf-8")
+        src = read_src("glb_probe.py")
         self.assertIn('d.setdefault("tool_rev", GLB_PROBE_REV)', src,
                       "内层 probe 自己写了 tool_rev 就保留（判据版本跟着判它的探针走）")
         self.assertNotIn('d["tool_rev"] = GLB_PROBE_REV', src,
@@ -1740,7 +1754,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             {"axis_hits": {"z0": {"rev": 900}}})[0], "no_rev")
 
     def test_toollint_rule16_uses_single_source(self):
-        src = (HERE / "toollint.py").read_text(encoding="utf-8")
+        src = read_src("toollint.py")
         self.assertIn("judge_readout_fingerprint", src, "规则 16 必须走 rigcheck_util 的判据单源")
         self.assertNotIn('or "rev" in d', src,
                          "裸 rev 兜底已删（R38-F8）；再写回来就是「任意值放行」的假绿")
@@ -1766,7 +1780,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertEqual(gone, [])
 
     def test_glb_uv_peek_writes_named_tool_rev(self):
-        src = (HERE / "glb_uv_peek.py").read_text(encoding="utf-8")
+        src = read_src("glb_uv_peek.py")
         self.assertIn('"tool_rev": REV', src,
                       "新读数必须带具名判据版本键（裸 rev 保留给 viewer，但不能当唯一指纹）")
         self.assertIn('"rev": REV', src, "`rev` 要保留：viewer 贴图UV页照旧读它")
@@ -1832,7 +1846,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                 vs.ROOT = old
 
     def test_viewer_ref_endpoints_use_single_guard(self):
-        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        src = read_src("viewer_serve.py")
         self.assertIn("_ref_art_src(adir, path, rel_in)", src,
                       "ref-art 的源图解析必须走单源（两条入口边界不同，别在 handler 里再拼一遍）")
         self.assertIn("_asset_dir_ok(_adir)", src,
@@ -1888,7 +1902,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     def test_partmap_hooks_multipart_key(self):
         """_partmap 变体循环必须调用 _multipart_for 并写 e["multipart"]（独立键，别并进 parts[]）。"""
-        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        src = read_src("viewer_serve.py")
         self.assertIn('e["multipart"] = mp', src,
                       "multipart 挂接必须走独立键（白模 parts[] 是 part_peek 口径，别混两套判词）")
         self.assertIn("_multipart_for(pdir, e[\"name\"])", src)
@@ -2013,10 +2027,10 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             self.assertNotIn("while parent[a] != a:", src,
                              f"{f.name} 又内联了一份并查集，改用 mesh_topo.union_find/lazy_union_find")
         for f in ("hilite_render.py", "pose_render.py", "view_compare.py"):
-            self.assertIn("facing_mod.front_frame(arm)", (HERE / f).read_text(encoding="utf-8"),
+            self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
-        self.assertIn("def lazy_union_find()", (HERE / "mesh_topo.py").read_text(encoding="utf-8"))
-        self.assertIn("def front_frame(arm", (HERE / "facing.py").read_text(encoding="utf-8"))
+        self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
+        self.assertIn("def front_frame(arm", read_src("facing.py"))
 
     def test_ik_fk_switch_via_fk_mode(self):
         """切 FK 模式只许调 riglib.fk_mode（设值 + **两次求值**，性质驱动一次不生效）。
@@ -2025,7 +2039,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         逐字段相同（0 diff），且两版都打印 `IK_FK→1.0（4 个开关）`。
         """
         for f in ("deform_controls_sweep.py", "anim_walkgen.py", "worst_edges.py"):
-            src = (HERE / f).read_text(encoding="utf-8")
+            src = read_src(f)
             self.assertIn("fk_mode(arm)", src, f"{f} 切 FK 模式要走 riglib.fk_mode(arm)")
             self.assertNotIn('pb["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
             self.assertNotIn('p3["IK_FK"] = 1.0', src, f"{f} 别再自己设 IK_FK（会漏第二次求值）")
@@ -2036,7 +2050,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         旧行为：非 dry-run 不给 --out 时，一路 `vg.add(...)` 改到内存里，最后在 `o["out"]`
         上炸——既不落盘也没提示，等于「凭空写了半个绑定」。
         """
-        src = (HERE / "island_motion_bind.py").read_text(encoding="utf-8")
+        src = read_src("island_motion_bind.py")
         i_guard = src.index("缺参数：非 --dry-run 必须给 --out")
         i_write = src.index("vg.add(")
         self.assertLess(i_guard, i_write, "参数校验必须发生在任何 vg.add 之前")
@@ -2062,7 +2076,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                              f"{f.name} 又内联了读数落盘，改用 rigcheck_util.write_json(path, doc, indent=1)")
             self.assertNotIn('tmp = dest.with_name(dest.name + f".tmp{os.getpid()}")', src,
                              f"{f.name} 又手写了原子替换，write_json 已经默认原子")
-        util = (HERE / "rigcheck_util.py").read_text(encoding="utf-8")
+        util = read_src("rigcheck_util.py")
         self.assertIn("def write_json(path, obj, atomic: bool = True, indent: int = 0)", util)
 
     def test_static_bbox_and_render_still_single_source(self):
@@ -2080,7 +2094,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                              f"{f.name} 又内联了 rest 包围盒，改用 riglib.static_bbox(objs)")
             self.assertNotIn('scene.render.filepath = f"{outdir}/', src,
                              f"{f.name} 又内联了渲染落盘，改用 riglib.render_still(outdir, tag, vname)")
-        lib = (HERE / "riglib.py").read_text(encoding="utf-8")
+        lib = read_src("riglib.py")
         self.assertIn("def static_bbox(objs)", lib)
         self.assertIn("def render_still(outdir, tag, vname", lib)
 
@@ -2096,11 +2110,11 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             src = f.read_text(encoding="utf-8", errors="ignore")
             self.assertNotIn('foreach_get("co", co)\n    eo.to_mesh_clear()', src,
                              f"{f.name} 又内联了一份求值网格世界坐标，改用 riglib.world_co")
-        self.assertIn("def world_co(ob, dg)", (HERE / "riglib.py").read_text(encoding="utf-8"))
+        self.assertIn("def world_co(ob, dg)", read_src("riglib.py"))
 
     def test_viewer_paths_single_source(self):
         """路径解析单源：不许再有 `ROOT/<资产>` 式拼接（R42-F1 的复发闸）。"""
-        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        src = read_src("viewer_serve.py")
         for bad in ("base = os.path.join(ROOT, adir)",
                     "os.path.join(ROOT, adir, sub)",
                     'f"{outfit}/参考图/原始立绘"',
@@ -2113,7 +2127,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F22：frame_worst 的动作编排必须与 anim_probe 同源（NLA 静音 + 清姿态）----
     def test_frame_worst_reuses_family_pose_orchestration(self):
-        src = (HERE / "frame_worst.py").read_text(encoding="utf-8")
+        src = read_src("frame_worst.py")
         for need in ("solo_action(arm, act, nla_map)", "nla_action_map(arm)",
                      "clear_pose(arm, keep_mode=True)",
                      "neutralize_double_deform(meshes)",
@@ -2131,7 +2145,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertNotIn("np.array([ob.matrix_world @ v.co for v in", src)
 
     def test_frame_worst_handles_missing_action(self):
-        src = (HERE / "frame_worst.py").read_text(encoding="utf-8")
+        src = read_src("frame_worst.py")
         self.assertIn('bpy.data.actions.get(act_name)', src,
                       "动作名写错要明说缺哪个（旧版 bpy.data.actions[name] 抛 KeyError 裸 traceback）")
         self.assertIn("return 2", src, "找不到件/动作要以错误码退出，不要抛裸异常")
@@ -2158,7 +2172,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         self.assertEqual(list(riglib.iter_fcurves(_Act4())), ["a", "b"])
         self.assertEqual(list(riglib.iter_fcurves(_Act5())), ["c"])
         self.assertEqual(list(riglib.iter_fcurves(object())), [], "两套都没有时给空，不要抛")
-        src = (HERE / "frame_worst.py").read_text(encoding="utf-8")
+        src = read_src("frame_worst.py")
         self.assertIn("iter_fcurves(act)", src)
         self.assertNotIn("in act.fcurves", src, "别直接遍历 act.fcurves（5.2 上直接 AttributeError）")
 
@@ -2198,14 +2212,14 @@ class TestBatch16DeformProvenance(unittest.TestCase):
 
     def test_glb_rerun_not_gated_on_poses(self):
         """旧实现整段包在 `if a.poses:` 里：不带 --poses 的单骨扫描路径连补跑机会都没有。"""
-        src = (HERE / "run.py").read_text(encoding="utf-8")
+        src = read_src("run.py")
         self.assertIn("need_glb, why = deform_needs_glb(pd)", src)
         self.assertNotIn("    if a.poses:\n        try:\n            pd = json.loads", src)
 
     def test_probes_stamp_measured_from(self):
         """探针侧必须自报出处：.blend 直跑 = blend，glb_probe 包装后 = glb（不改数字、不 bump rev）。"""
-        dsrc = (HERE / "probe_deform.py").read_text(encoding="utf-8")
-        gsrc = (HERE / "glb_probe.py").read_text(encoding="utf-8")
+        dsrc = read_src("probe_deform.py")
+        gsrc = read_src("glb_probe.py")
         self.assertIn('"measured_from": "blend"', dsrc)
         self.assertIn('d["measured_from"] = "glb"', gsrc)
 
@@ -3225,7 +3239,7 @@ class TestViewerSwitchRaceGuard(unittest.TestCase):
         self.assertIn("请求已取消", (HERE / "defect_viewer" / "js" / "fetch_json.js").read_text(encoding="utf-8"))
         # 旧写法：await 前就占 DATA；慢 A 晚到会把 A 的 D 铺到 B 的上下文。
         self.assertNotIn("DATA = next;\n  await loadJson(DATA);", src)
-        contract = (HERE / "viewer_contract_check.py").read_text(encoding="utf-8")
+        contract = read_src("viewer_contract_check.py")
         self.assertIn("慢 A 晚到不覆盖快 B（switchData 代次）", contract)
 
     def test_fetch_json_honors_external_abort(self):
@@ -4502,7 +4516,7 @@ class TestHardcodedAssetName(unittest.TestCase):
     def test_registered_in_toollint_with_frozen_literals(self):
         """规则必须真挂在 toollint 里，且冻结清单覆盖整个当前实测——否则第一天就红。"""
         import name_lint_baseline as nlbase
-        src = (HERE / "toollint.py").read_text(encoding="utf-8")
+        src = read_src("toollint.py")
         self.assertIn("check_hardcoded_asset_name", src)
         self.assertIn("name_lint_verdict", src)
         self.assertGreater(sum(sum(v.values()) for v in nlbase.FROZEN.values()), 0)
@@ -4651,7 +4665,7 @@ class TestTripoPipelineConfig(unittest.TestCase):
         """脚本里不许再有这张表，也不许再出现资产名（规则 25 对这两个文件必须是 0）。"""
         import toollint_rules as tr
         for fn in ("tripo_anim_apply.py", "tripo_move_to_sym.py"):
-            src = (HERE / fn).read_text(encoding="utf-8")
+            src = read_src(fn)
             self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
             self.assertIn("tripo_pipeline", src, f"{fn} 没从数据读")
         hits = [h for h in tr.check_hardcoded_asset_name(HERE)
@@ -4815,7 +4829,7 @@ class TestCheckDefaultsDerived(unittest.TestCase):
 
     def test_scripts_have_no_literal_default_left(self):
         for fn in self.LEGACY:
-            src = (HERE / fn).read_text(encoding="utf-8")
+            src = read_src(fn)
             self.assertNotIn('default="千恋万花', src, f"{fn} 还写着名字当默认值")
             self.assertIn('target_pick.pick("', src, f"{fn} 没走派生")
 
@@ -5327,7 +5341,7 @@ class TestViewerServePreflight(unittest.TestCase):
         旧连接残留的 TIME_WAIT 端口会被第二个进程 bind 成功——两个服务各听各的，
         比直接拒起更糟。活 socket 场景测不到残留窗口，这里源码级钉死开关。
         """
-        src = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        src = read_src("viewer_serve.py")
         self.assertIn("allow_reuse_address = False", src,
                       "ThreadingHTTPServer 默认 True（stdlib http.server.py:143），必须显式关掉")
         self.assertNotIn("allow_reuse_address = True", src)
@@ -6147,7 +6161,7 @@ class TestStatusRefreshSWR(unittest.TestCase):
         self.assertIn("if (!g.auth)", refimg, "refimgs 返回 {} 时不能继续读 g.auth")
         self.assertIn("status_boot", src, "首刷轻响应要有前端提示")
         self.assertIn("status 首次生成中", src)
-        server = (HERE / "viewer_serve.py").read_text(encoding="utf-8")
+        server = read_src("viewer_serve.py")
         self.assertIn("if force and has_status:", server)
         self.assertIn("_start_status_refresh(force=True)", server)
         self.assertIn("forceFollowup", src)

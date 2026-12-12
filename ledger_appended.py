@@ -518,7 +518,7 @@ def apply(T):
     T["enrich_shot_manifest"] = {"file": "enrich_shot_manifest.py", "runner": "py", "digest": None, "entry": None,
                                     "purpose": "给已有 shot_manifest 加法补 view_evidence/check_meta。"}
 
-    T["hair_attr"] = {"file": "hair_attr.py", "runner": "py", "digest": None, "entry": None,
+    T["hair_attr"] = {"file": "hair/hair_attr.py", "runner": "py", "digest": None, "entry": None,
                          "purpose": "hair 归属规则（ANG 可配置，默认 50°）。语义见 docs/1128。"}
 
     T["head_align_apply"] = {"file": "head_align_apply.py", "runner": "py", "digest": None, "entry": None,
@@ -802,7 +802,7 @@ def apply(T):
     T["capability_scan"] = {"file": "capability_scan.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "能力画像扫描：按 core.*/bpy.ops/modifier/产出/量纲的原子集合成簇，抓「同能力不同实现」；另出能力族分布与共享层接入率（裸脚本 246 件）"}
 
-    T["hair_arc"] = {"file": "hair_arc.py", "runner": "lib",
+    T["hair_arc"] = {"file": "hair/hair_arc.py", "runner": "lib",
         "digest": None, "entry": None,
         "purpose": "发束脊线参数化唯一实现：pos_at(折线, 归一参数) 取点（标量/数组）、arc_param(折线, 顶点) 投影取弧长；原 hair_bind/hair_bind2/hair_lock 各写一遍"}
     # deform_ledger：另一会话 2026-12-11 新增，码是它写的，条目按 `run.py tools --draft` 生成后核过——
