@@ -154,7 +154,7 @@ def pen_bvh(V):
             remain = dmin + 0.06 - t
             if remain <= 0:
                 break
-        inner = [t for t in ts if dmin - 0.030 < t < dmin - 0.0015]
+        inner = [t for t in ts if t < dmin - 0.0015]   # 不设下界：30mm 窗会截断深穿（实测饱和于 60mm）
         outer = [t for t in ts if t >= dmin - 0.001]
         if inner and not outer:
             n_pen += 1

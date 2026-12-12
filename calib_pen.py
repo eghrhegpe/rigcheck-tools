@@ -57,13 +57,17 @@ def cast(origin, dirv, tris, max_t):
     return sorted(ts)
 
 
-def detect(d_body, ts, inside_tol=0.0015, outer_tol=0.001, depth_win=0.030):
+def detect(d_body, ts, inside_tol=0.0015, outer_tol=0.001, depth_win=None):
     """穿透判定：无外侧覆盖 + 存在内侧命中 -> 返回最深穿透 mm。
 
-    与 skirt_stress_pose.pen_bvh 同语义：inner 取 (d-depth_win, d-inside_tol)，
+    与 skirt_stress_pose.pen_bvh 同语义：inner 取 t < d-inside_tol（**不设下界**），
     outer 取 >= d-outer_tol；多层命中取 **min(inner)**（最深 = 最坏值）。
+
+    depth_win 曾取 30mm，实测会把深穿截断：深蹲同一姿势 20/30/42/60/80mm 窗
+    分别报 19.6/29.7/41.7/49.4/49.4mm，60mm 后饱和。故默认 None = 不截断。
     """
-    inner = [t for t in ts if d_body - depth_win < t < d_body - inside_tol]
+    lo = (d_body - depth_win) if depth_win else -1.0
+    inner = [t for t in ts if lo < t < d_body - inside_tol]
     outer = [t for t in ts if t >= d_body - outer_tol]
     if inner and not outer:
         return (d_body - min(inner)) * 1000.0
@@ -93,6 +97,9 @@ CASES.append(("双层 内0.045+外0.060 -> 报0", 0.0, detect(D_BODY, ts)))
 # 多层都插入：0.030 与 0.045 都在体内 -> 取最深 20（不是最浅 5）
 ts = cast(np.zeros(3), np.array([1.0, 0, 0]), quad(0.030) + quad(0.045), 0.11)
 CASES.append(("多层 0.030+0.045 -> 报20（取最深）", 20.0, detect(D_BODY, ts)))
+
+CASES.append(("深穿 45mm（不许被窗截断）-> 报45", 45.0, detect(D_BODY,
+              cast(np.zeros(3), np.array([1.0, 0, 0]), quad(0.005), 0.11))))
 
 CASES.append(("空集 -> 报0", 0.0, detect(D_BODY, [])))
 

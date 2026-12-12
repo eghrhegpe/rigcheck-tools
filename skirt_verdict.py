@@ -265,7 +265,7 @@ def pen_bvh_mm():
             remain = dmin + 0.06 - t
             if remain <= 0:
                 break
-        inner = [t for t in ts if dmin - 0.030 < t < dmin - 0.0015]
+        inner = [t for t in ts if t < dmin - 0.0015]   # 不设下界（ADR 二十.241）
         outer = [t for t in ts if t >= dmin - 0.001]
         if inner and not outer:
             out[k] = (dmin - min(inner)) * 1000.0   # 多层取最深（校准台钉死）
