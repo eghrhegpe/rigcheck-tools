@@ -27,10 +27,10 @@ src, outd = argv[0], argv[1]
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    import os as _o, sys as _s
+    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+    from core.cli import opt
+    return opt(argv, name, default, eq=True)
 
 
 SPRING = arg("SPRING", 1)

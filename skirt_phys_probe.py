@@ -14,10 +14,10 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
-    for a in argv:
-        if a.startswith(k + "="):
-            return type(d)(a.split("=", 1)[1])
-    return d
+    import os as _o, sys as _s
+    _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+    from core.cli import opt
+    return opt(argv, k, d, eq=True)
 TAG = arg("TAG", "x")
 FRAMES = arg("FRAMES", 60)
 PINZ = arg("PINZ", 0.02)
