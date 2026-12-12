@@ -27,7 +27,7 @@ from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 import os
-from core.skirt import self_overlap   # 唯一实现：自交对数
+from core.skirt_bvh import self_overlap   # 唯一实现：自交对数
 
 SKIRT = "DEF-skirt"
 SELF_TOL = 0.005
@@ -69,7 +69,7 @@ def fcurves(act):
 
 
 def self_pairs(vs, faces):
-    return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt.self_overlap
+    return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt_bvh.self_overlap
 
 
 def main():

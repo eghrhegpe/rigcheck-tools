@@ -12,7 +12,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
 from rigcheck_util import write_json, read_json  # noqa: E402
-from core.skirt import collide
+from core.skirt_bvh import collide
 from core.weight import LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,json,os
 from mathutils import Matrix
@@ -106,7 +106,7 @@ def domleg(poly_index):
 
 # ---- 测量：同一套面索引，只换顶点坐标 ----
 def build():
-    out = set(collide(body, fs_idx, ft_idx))   # 唯一实现：core.skirt.collide（取 evaluated 世界坐标 → 两组面集求交）
+    out = set(collide(body, fs_idx, ft_idx))   # 唯一实现：core.skirt_bvh.collide（取 evaluated 世界坐标 → 两组面集求交）
     return out
 
 if arm.animation_data: arm.animation_data_clear()

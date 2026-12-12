@@ -49,7 +49,7 @@ def load(path):
 
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os
-from core.skirt import self_overlap   # 唯一实现：自交对数
+from core.skirt_bvh import self_overlap   # 唯一实现：自交对数
 
 
 def rot_bone(ao, name, deg, axis):
@@ -75,7 +75,7 @@ POSES = {
 
 
 def self_pairs(vs, sface):
-    return self_overlap(vs, sface, SELF_TOL)   # 唯一实现：core.skirt.self_overlap
+    return self_overlap(vs, sface, SELF_TOL)   # 唯一实现：core.skirt_bvh.self_overlap
 
 
 def main():

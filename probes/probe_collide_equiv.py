@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""probe_collide_equiv.py — 四个「evaluated 世界坐标 + 两组面集求交」函数合并到 core.skirt.collide。
+"""probe_collide_equiv.py — 四个「evaluated 世界坐标 + 两组面集求交」函数合并到 core.skirt_bvh.collide。
 
 在 Blender 里跑：
 
@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 
 import bpy                                          # noqa: E402
 from mathutils.bvhtree import BVHTree               # noqa: E402
-from core.skirt import collide                      # noqa: E402
+from core.skirt_bvh import collide                      # noqa: E402
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent)); import limits as LIM
 
 BASE = "HEAD"
@@ -60,7 +60,7 @@ def scene():
 
 def main():
     ob, fa, fb, fa1, fb1 = scene()
-    old_build = old_fn("skirt_collide.py", "build")
+    old_build = old_fn("skirt_bvh.py", "build")
     old_tri = old_fn("skirt_topo_pipeline.py", "tri_pairs")
     old_ring = old_fn("skirt_ring_bind.py", "pairs")
     old_ver = old_fn("verify_delivery.py", "pairs")

@@ -16,7 +16,7 @@ import os, sys
 import rigcheck_util as ru  # noqa: E402
 
 import os, sys
-from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
+from core.skirt_bvh import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, bmesh
 from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）
 from collections import Counter
@@ -119,14 +119,14 @@ def restore():
         for gi, w in gs:
             body.vertex_groups[gi].add([i], w, "REPLACE")
 import os as _os
-from core.skirt import clear_weights
+from core.skirt_bvh import clear_weights
 MODES = _os.environ.get("MODES") or arg("MODES", "orig,blend")
 gp = body.vertex_groups.get("DEF-pelvis.L") or body.vertex_groups.get("DEF-pelvis")
 zs_sk = [co[i].z for i in skirtV]
 Z0, Z1 = min(zs_sk), max(zs_sk)
 
 def clean():
-    clear_weights(body, me, skirtV)   # 唯一实现：core.skirt.clear_weights
+    clear_weights(body, me, skirtV)   # 唯一实现：core.skirt_bvh.clear_weights
 
 def wxy(i):
     half = 0.10
@@ -171,7 +171,7 @@ def measure(deg):
     m = ev.to_mesh()
     mw2 = ev.matrix_world
     vs = [mw2 @ v.co.copy() for v in m.vertices]
-    tr = lambda idx: bvh_tris(vs, idx)   # 唯一实现：core.skirt.bvh_tris
+    tr = lambda idx: bvh_tris(vs, idx)   # 唯一实现：core.skirt_bvh.bvh_tris
     lv = tr(ft_idx)
     pairs = len(tr(fs_idx).overlap(lv))
     dep = []

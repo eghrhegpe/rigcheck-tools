@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""probe_bvh_equiv.py — 9 处 `def tr` 合并到 core.skirt.bvh_tris 的等价性。
+"""probe_bvh_equiv.py — 9 处 `def tr` 合并到 core.skirt_bvh.bvh_tris 的等价性。
 
 在 Blender 里跑（BVHTree 要 mathutils）：
 
@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np
 from mathutils.bvhtree import BVHTree  # noqa: E402
-from core.skirt import bvh_tris        # noqa: E402
+from core.skirt_bvh import bvh_tris        # noqa: E402
 
 BASE = "HEAD"
 
@@ -55,7 +55,7 @@ def main():
     old = {
         "5deaa7": old_factory("skirt_batch_recheck.py"),
         "117eec": old_factory("skirt_ring_bind.py"),
-        "3bdb88": old_factory("skirt_collide.py"),
+        "3bdb88": old_factory("skirt_bvh.py"),
         "de51ad": old_factory("skirt_topo_pipeline.py"),
         "f6a521": old_factory("skirt_ab_qa.py"),
         "4fd6ad": old_factory("skirt_pushout.py"),

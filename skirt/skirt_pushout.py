@@ -12,7 +12,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
 import rigcheck_util as ru  # noqa: E402
-from core.skirt import bvh_tris
+from core.skirt_bvh import bvh_tris
 from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, os
 from mathutils import Matrix, Vector

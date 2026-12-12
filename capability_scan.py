@@ -110,7 +110,7 @@ def jaccard(a, b):
 
 # 能力族：一个脚本算"哪个能力"的，看它调的 core 模块优先，其次看文件名关键词。
 # 用来回答"哪一片最碎"，而不是"哪两个能合"——后者是簇干的事。
-FAMILY = [("skirt", ("core.skirt.", "skirt")), ("weight", ("core.weight.", "weight", "wprofile")),
+FAMILY = [("skirt", ("core.skirt_bvh.", "skirt")), ("weight", ("core.weight.", "weight", "wprofile")),
           ("ik", ("core.ik.", "ik_")), ("pose_anim", ("core.pose.", "anim", "pose", "hinge")),
           ("hair", ("hair", "cap_", "spring")), ("uv", ("core.uv_island.", "uv_")),
           ("proportion", ("core.proportions.", "proportion", "anthropometr", "ruler")),

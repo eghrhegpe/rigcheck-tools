@@ -10,7 +10,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-from core.skirt import collide
+from core.skirt_bvh import collide
 from core.weight import LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,os,bmesh,json
 from mathutils import Matrix, kdtree
@@ -111,7 +111,7 @@ for p in me.polygons:
 print("FACES skirt=%d leg=%d"%(len(fs_idx),len(ft_idx)))
 
 def tri_pairs():
-    return len(collide(body, fs_idx, ft_idx))   # 唯一实现：core.skirt.collide
+    return len(collide(body, fs_idx, ft_idx))   # 唯一实现：core.skirt_bvh.collide
 
 def clear_pose():
     if arm.animation_data: arm.animation_data_clear()

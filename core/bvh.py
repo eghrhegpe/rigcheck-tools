@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """BVH 的单一口径（需要 bpy / bmesh，只能在 Blender 里跑）。
 
-与 `core.skirt.bvh_tris` 的分工：
+与 `core.skirt_bvh.bvh_tris` 的分工：
 · 本模块的 `closed_bvh(ob)` —— 从**网格对象**出发，先焊合 0.05mm 内的重复点、
   再填洞，得到一个「闭合壳」的 BVH。用于回答「这个壳围住了什么」（碰撞/内外判定）。
-· `core.skirt.bvh_tris(vs, idx)` —— 从**已有面集**出发，把多边形炸成独立三角形
+· `core.skirt_bvh.bvh_tris(vs, idx)` —— 从**已有面集**出发，把多边形炸成独立三角形
   再建树，顶点不复用。用于回答「两组面集是否相交」。
 
 两者的差别不是风格：前者会改拓扑（焊+填洞），后者不动索引、只重建树。

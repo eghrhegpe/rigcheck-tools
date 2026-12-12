@@ -22,7 +22,7 @@ def arg(k, d):
     return ru.cliop(argv, k, d, eq=True)
 import os as _os
 import os, sys
-from core.skirt import clear_weights
+from core.skirt_bvh import clear_weights
 MODES = _os.environ.get("MODES") or arg("MODES", "orig,blend,pelvis")
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
@@ -78,7 +78,7 @@ tl = body.vertex_groups["DEF-thigh.L"]; tg = body.vertex_groups["DEF-thigh.R"]
 gp = body.vertex_groups.get("DEF-pelvis.L") or body.vertex_groups.get("DEF-pelvis")
 
 def clean():
-    clear_weights(body, me, skirtV)   # 唯一实现：core.skirt.clear_weights
+    clear_weights(body, me, skirtV)   # 唯一实现：core.skirt_bvh.clear_weights
 def restore():
     clean()
     for i, gs in snap.items():

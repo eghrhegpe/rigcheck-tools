@@ -15,7 +15,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
 import rigcheck_util as ru  # noqa: E402
-from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
+from core.skirt_bvh import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, bmesh
 from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）
 from collections import Counter
@@ -110,7 +110,7 @@ def measure(deg):
     mw2 = ev.matrix_world
     vs = [mw2 @ v.co.copy() for v in m.vertices]
 
-    tr = lambda idx: bvh_tris(vs, idx)   # 唯一实现：core.skirt.bvh_tris
+    tr = lambda idx: bvh_tris(vs, idx)   # 唯一实现：core.skirt_bvh.bvh_tris
     lv = tr(ft_idx)
     br = tr(fs_idx)
     pairsN = len(br.overlap(lv))

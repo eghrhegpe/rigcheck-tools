@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""probe_selfoverlap_equiv.py — 三份 `self_pairs` 合并到 core.skirt.self_overlap。
+"""probe_selfoverlap_equiv.py — 三份 `self_pairs` 合并到 core.skirt_bvh.self_overlap。
 
     blender -b --factory-startup -P probe_selfoverlap_equiv.py
 
@@ -22,7 +22,7 @@ import bpy                        # noqa: E402
 import numpy as np                # noqa: E402
 from mathutils import Vector      # noqa: E402
 from mathutils.bvhtree import BVHTree  # noqa: E402
-from core.skirt import self_overlap    # noqa: E402
+from core.skirt_bvh import self_overlap    # noqa: E402
 
 SELF_TOL = 0.005
 

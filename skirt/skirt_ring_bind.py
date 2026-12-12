@@ -16,7 +16,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-from core.skirt import collide
+from core.skirt_bvh import collide
 from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,os,bmesh
 from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）
@@ -126,7 +126,7 @@ print("FACES skirt=%d leg=%d"%(len(fs_idx),len(ft_idx)))
 
 def pairs(deg):
     pose_one_bone(arm, "DEF-thigh.L", deg)
-    return len(collide(body,fs_idx,ft_idx))   # 唯一实现：core.skirt.collide
+    return len(collide(body,fs_idx,ft_idx))   # 唯一实现：core.skirt_bvh.collide
 
 a_rest=pairs(0); a_pose=pairs(60)
 print("AB orig rest=%d pose=%d delta=%d"%(a_rest,a_pose,a_pose-a_rest))

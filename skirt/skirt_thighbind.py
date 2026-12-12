@@ -12,7 +12,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-from core.skirt import bvh_tris
+from core.skirt_bvh import bvh_tris
 from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy,sys,math,os,bmesh
 from collections import Counter
@@ -91,7 +91,7 @@ def pairs(deg):
     bpy.context.view_layer.update()
     dg=bpy.context.evaluated_depsgraph_get(); ev=body.evaluated_get(dg); m=ev.to_mesh(); mw2=ev.matrix_world
     vs=[mw2@v.co.copy() for v in m.vertices]
-    tr=lambda idx: bvh_tris(vs,idx)   # 唯一实现：core.skirt.bvh_tris
+    tr=lambda idx: bvh_tris(vs,idx)   # 唯一实现：core.skirt_bvh.bvh_tris
     n=len(tr(fs_idx).overlap(tr(ft_idx))); ev.to_mesh_clear(); return n
 
 r0=pairs(0)

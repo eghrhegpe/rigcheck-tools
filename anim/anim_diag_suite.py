@@ -47,7 +47,7 @@ def load(path):
 
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
-from core.skirt import self_overlap   # 唯一实现：自交对数
+from core.skirt_bvh import self_overlap   # 唯一实现：自交对数
 
 
 def hinge(ao, name, deg, axis):
@@ -93,7 +93,7 @@ def pairs(vs, fa, fb):
 
 
 def self_pairs(vs, faces):
-    return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt.self_overlap
+    return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt_bvh.self_overlap
 
 
 def main():

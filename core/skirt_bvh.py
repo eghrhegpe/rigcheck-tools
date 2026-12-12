@@ -1,4 +1,4 @@
-"""裙层穿模计数：BVH 三角形重叠，唯一实现。
+"""裙层穿模计数：BVH 三角形重叠，唯一实现（模块名 skirt_collide，与 parts/skirt 的分件类区分）。
 
 口径：三类面集由调用方按主导骨切好（裙 / 腿 / 躯干），本模块只负责建树与求交，
 不做归属判定——归属属于 `core.rig`，这里只看几何。
@@ -84,12 +84,6 @@ def self_overlap(vs, faces, tol=0.005):
             continue
         seen.add((a, b))
     return len(seen)
-
-
-def Vector():
-    """Vector 的零元（延迟取，避免 core.skirt 在非 bpy 环境 import 就炸）。"""
-    from mathutils import Vector
-    return Vector()
 
 
 def clear_weights(body, me, idxs):

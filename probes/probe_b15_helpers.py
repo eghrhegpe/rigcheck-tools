@@ -7,7 +7,7 @@
   world_rot   glb_ruler.world_rot  → core.xform.world_rot（core 里早有）
   sha16       face_crop / uv_iris_px / skeleton_readout → riglib.sha256_file(p, 16)
   longest_run edge_diff / vrt_report → core.geom.longest_run
-  clean       skirt_batch_recheck / skirt_mode_qa → core.skirt.clear_weights(body, me, idxs)
+  clean       skirt_batch_recheck / skirt_mode_qa → core.skirt_bvh.clear_weights(body, me, idxs)
 """
 from __future__ import annotations
 import ast
@@ -24,7 +24,7 @@ import numpy as np                        # noqa: E402
 import riglib                             # noqa: E402
 from core.xform import world_rot as new_world_rot   # noqa: E402
 from core.geom import longest_run as new_longest    # noqa: E402
-from core.skirt import clear_weights                # noqa: E402
+from core.skirt_bvh import clear_weights                # noqa: E402
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent)); import limits as LIM
 
 BASE = "HEAD"
