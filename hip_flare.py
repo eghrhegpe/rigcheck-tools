@@ -32,7 +32,22 @@ for nm in names:
         if radial.length < 1e-5:
             continue
         # 中央带最强，两端衰减，避免出现台阶
-        w = 1.0 if os.environ.get("FLAT") == "1" else max(0.0, 1.0 - abs((p.z - 0.5 * (zlo + zhi)) / (0.5 * (zhi - zlo))))
+        _m = os.environ.get("MODE", "mid")
+        if _m == "flat":
+            w = 1.0
+        elif _m == "top":          # 越靠上越外扩：把腰口做成 A 字的起点
+            w = max(0.0, (p.z - zlo) / max(1e-6, zhi - zlo))
+        else:                       # mid：中间最强、两端衰减
+            w = max(0.0, 1.0 - abs((p.z - 0.5 * (zlo + zhi)) / (0.5 * (zhi - zlo))))
+        _ax = os.environ.get("AXIS", "radial")
+        if _ax in ("x", "y"):
+            # 沿世界轴「左右加宽」：以身体中线为界向外
+            _c = 0.0
+            _dir = Vector((1.0, 0.0, 0.0)) if _ax == "x" else Vector((0.0, 1.0, 0.0))
+            _sgn = 1.0 if ((p - Vector((0, 0, 0))).dot(_dir) - _c) >= 0 else -1.0
+            v.co = v.co + mw.inverted().to_3x3() @ (_dir * _sgn * d * w)
+            tot += 1
+            continue
         v.co = v.co + mw.inverted().to_3x3() @ (radial.normalized() * d * w)
         tot += 1
 print("HIP_FLARE pushed=%d d=%.1fmm band=[%.3f,%.3f]" % (tot, d * 1000, zlo, zhi))
