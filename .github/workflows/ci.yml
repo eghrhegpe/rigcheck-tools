@@ -166,6 +166,20 @@ jobs:
           fi
           exit "$rc"
 
+      # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
+      # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
+      # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
+      - name: 判据账本（criteria_audit --check，只减不增）
+        run: |
+          set +e
+          python main/_rigcheck/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^  \+' /tmp/audit.log | head -20 | while IFS= read -r l; do echo "::error::判据内联新增${l}"; done
+            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 criteria_audit.py 的 SKIP 并说明理由"
+          fi
+          exit "$rc"
+
       # 生成块新鲜度：README / docs/README / docs/016 里那些 <!-- auto:xxx --> 块
       # 是「机器可导出」的，漂了就是有人在手写（或改了数据忘了重生成）。
       # 2026-12-05 三次 CI 红里有两次是这类漂移，之前只有本机 doctor 拦。
@@ -190,20 +204,6 @@ jobs:
               tail -15 /tmp/table.log | while IFS= read -r l; do echo "::error::$l"; done
             fi
             echo "::error::生成块过期：本地跑 python _rigcheck/run.py table --write 后一起提交"
-          fi
-          exit "$rc"
-
-      # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
-      # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
-      # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
-      - name: 判据账本（criteria_audit --check，只减不增）
-        run: |
-          set +e
-          python main/_rigcheck/criteria_audit.py --check 2>&1 | tee /tmp/audit.log
-          rc=${PIPESTATUS[0]}
-          if [ "$rc" -ne 0 ]; then
-            grep -E '^  \+' /tmp/audit.log | head -20 | while IFS= read -r l; do echo "::error::判据内联新增${l}"; done
-            echo "::error::新阈值请外置到 criteria/*.json；确属豁免请改 criteria_audit.py 的 SKIP 并说明理由"
           fi
           exit "$rc"
 
