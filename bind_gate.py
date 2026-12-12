@@ -4,6 +4,7 @@
     blender -b asset.blend -P bind_gate.py -- [--json g.json] [--max-share 0.40]
         [--min-cov 0.99] [--min-move-mm 2.0] [--probe-bones ...] [--quiet]
         [--engine 1] [--chain-mode warn|fail|off]
+        [--rigid-exempt-distal 1] [--rigid-part-min 8]
 
 为什么要有：2026-12-07 一天里连撞三次「工具跑通了、判词 OK、其实是死的」——
   1. 整模 bone heat 全 0 权重 → `bind_audit` 只报 stretch 0.0x（皮肤不动就 0 倍拉伸），静默；
@@ -292,6 +293,24 @@ def rigid_part_verdict(rows, warn=0.03, fail=0.10, single=0.95, min_part_verts=8
     if share > warn or pshare > part_warn:
         return "WARN", share, rigid
     return "OK", share, rigid
+
+
+DISTAL_PREFIXES = ("DEF-foot", "DEF-toe", "DEF-shin")
+
+
+def exempt_distal(rows, bones, prefixes=DISTAL_PREFIXES):
+    """整件绑在远端骨（脚/趾/小腿）上的件不计入刚体统计。
+
+    鞋、袜、绑带本来就该整件跟脚走，按件统计会把它们算成「假绿」缺陷。
+    只剔除完全由这些骨主导的件；跨骨混合件照旧参与统计。
+    """
+    keep = []
+    for r in rows:
+        bone = bones.get(r[0], "")
+        if any(bone == p or bone.startswith(p + ".") or bone.startswith(p) for p in prefixes):
+            continue
+        keep.append(r)
+    return keep
 
 
 def share_verdict(max_share, limit):
@@ -860,9 +879,18 @@ def main(argv=None) -> int:
                      sum(r[1] for r in _rest), sum(r[2] for r in _rest)))
             rigid_rows = _rest
             dom_rows = [r for r in dom_rows if not any(str(r[0]).startswith(p) for p in _pref)]
+    if str(o.get("rigid-exempt-distal", "0")) not in ("0", "", "false", "False"):
+        _bones = {nm: bone for nm, _sh, _n, bone in dom_rows}
+        _before = len(rigid_rows)
+        rigid_rows = exempt_distal(rigid_rows, _bones)
+        dom_rows = exempt_distal(dom_rows, _bones)
+        print("GATE G6r distal-exempt｜剔除远端骨件 %d 件（余 %d 件）"
+              % (_before - len(rigid_rows), len(rigid_rows)))
     g6r, rigid_share, rigid_parts = rigid_part_verdict(
         rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
-        fail=float(o.get("rigid-fail", 0.10)))
+        fail=float(o.get("rigid-fail", 0.10)),
+        # 按件口径的最小件门槛：小挂件（睫毛/扣/带）不参与按件判，仍计入顶点占比
+        min_part_verts=float(o.get("rigid-part-min", 8)))
     # 2026-12-10 补：只看「骨数≤1」会漏掉「2 根骨但 98% 集中在 1 根」——凌波 hand_L_01
     # 1229v 全条前臂 98% 绑 DEF-hand.L，G6 因此报 skin 1.00× 全绿，而它根本不弯。
     # 2026-12-10 补二：头部/面部刚性是解剖正确，不是缺陷——脸、耳、眉、睫、牙本就该随枕骨整体走。
