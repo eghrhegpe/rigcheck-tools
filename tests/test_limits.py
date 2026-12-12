@@ -83,6 +83,14 @@ class Oracle(unittest.TestCase):
         self.assertTrue(L.over("joints_from_skeleton", "fit_resid", 1.2))
         self.assertTrue(L.over("joints_from_skeleton", "closest", 151))
 
+    def test_anim_min_and_frame_tolerance(self):
+        self.assertTrue(L.over("anim_min", "skirt_motion", 0.21))
+        self.assertFalse(L.over("anim_min", "skirt_motion", 0.20))
+        P = L.crit("anim_min").params
+        self.assertEqual(P["clip_need"]["walk_cycle"], 20.0)
+        self.assertEqual(P["clip_need"]["__default__"], 5.0)
+        self.assertEqual(L.tol("frame"), 1e-3)
+
     def test_units_survive(self):
         self.assertEqual(L.rule("glb_gate", "joints").unit, "骨")
 

@@ -41,7 +41,8 @@ STR_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
 
 def _code_only(ln: str) -> str:
     """把字符串字面量抠掉再判——`print(f"{x:<4}")` 里的 `<4` 是格式位，不是阈值。"""
-    return STR_RE.sub('""', ln)
+    code = ln.split(" #")[0]                  # 行尾注释里写的「>10mm」是说明，不是判据
+    return STR_RE.sub('""', code)
 
 
 def _doc_lines(lines: list) -> set:
@@ -100,6 +101,30 @@ def _tracked(root: Path) -> list:
     return sorted(root.rglob("*.py"))
 
 
+TOL_MAX = 1e-3
+
+
+def kind(ln: str) -> str:
+    """把一行判据分三类，便于判断「还剩的到底是不是阈值」。
+
+    tolerance  —— 1e-3 以下的浮点容差（量具精度）
+    threshold  —— 带小数、或行内有 mm/px/deg/%%/× 的量（物理/比例门限）
+    structural —— 剩下的：len()/count/rc/索引这类结构判断（本来就不该进 criteria）
+    """
+    code = _code_only(ln)
+    if re.search(r"\d(?:\.\d+)?e-\d", code):
+        return "tolerance"                    # 1e-6 这类科学计数法直接算容差
+    nums = [float(m) for m in re.findall(r"[<>]=?\s*(-?\d+(?:\.\d+)?)", code)]
+    nums += [float(x) for x in re.findall(r"(?<![\d.])1e-\d+", code)]
+    nums = [abs(n) for n in nums if n != 0.0]   # 负阈值取绝对值；`<= 0.0` 是零守卫，不是容差
+    if nums and max(nums) <= TOL_MAX:
+        return "tolerance"
+    body = ln.split(" #")[0]                 # 单位只在代码里找：注释里的「>10mm」不算
+    if re.search(r"\d+\.\d", code) or re.search(r"mm|px|deg|%%|×", body):
+        return "threshold"
+    return "structural"
+
+
 def scan(root: Path = HERE) -> dict:
     """→ {"files": {relpath: [行号…]}, "total": n}"""
     out = {}
@@ -133,6 +158,16 @@ def diff(base: dict, cur: dict) -> dict:
     return {"worse": worse, "better": better}
 
 
+def _kinds(root: Path, cur: dict) -> dict:
+    out = {}
+    for name, lines in cur["files"].items():
+        src = (root / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        for i in lines:
+            k = kind(src[i - 1])
+            out[k] = out.get(k, 0) + 1
+    return out
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     root = HERE
@@ -140,6 +175,7 @@ def main(argv=None) -> int:
         if a == "--root" and i + 1 < len(argv):
             root = Path(argv[i + 1])
     cur = scan(root)
+    kinds = _kinds(root, cur)
     if "--write" in argv:
         BASE.parent.mkdir(parents=True, exist_ok=True)
         BASE.write_text(json.dumps(cur, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -153,10 +189,18 @@ def main(argv=None) -> int:
         print("判据外置账本：基线 %d 行 / 现算 %d 行 → %s"
               % (base.get("total", 0), cur["total"], "有新增" if d["worse"] else "未变差"))
         return 1 if d["worse"] else 0
+    if "--kinds" in argv:
+        for name, lines in sorted(cur["files"].items(), key=lambda kv: -len(kv[1])):
+            src = (root / name).read_text(encoding="utf-8", errors="replace").splitlines()
+            for i in lines:
+                print("%-11s %-38s %4d %s" % (kind(src[i - 1]), name, i, src[i - 1].strip()[:70]))
+        print("分类：", kinds)
+        return 0
     try:
         for name, lines in sorted(cur["files"].items(), key=lambda kv: -len(kv[1])):
             print("%4d  %s" % (len(lines), name))
-        print("合计 %d 行 / %d 文件" % (cur["total"], len(cur["files"])))
+        print("合计 %d 行 / %d 文件｜%s" % (cur["total"], len(cur["files"]),
+              "，".join("%s=%d" % kv for kv in sorted(kinds.items()))))
     except BrokenPipeError:                   # `| head` 时安静收场
         pass
     return 0

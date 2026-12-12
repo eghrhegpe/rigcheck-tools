@@ -24,6 +24,7 @@ import bpy
 import sys
 import json
 import math
+import limits
 from mathutils import Vector, Matrix, Quaternion
 
 LEG_TOP_WARN = 0.500      # 仅监控：腿顶越过裙檐不代表穿（裙腔半径更大）
@@ -278,15 +279,16 @@ def main():
                       "leg_top_z": rest_leg_top}
         print("RELOAD_ANIM " + json.dumps({nm: report[nm]}, ensure_ascii=False))
 
-    need = {"walk_cycle": 20.0, "idle": 2.0}
-    ok = (len(anims) >= 2 and all(v["deform_max_mm"] >= need.get(k, 5.0) for k, v in report.items())
-          and all(v["skirt_motion_mm"] <= 0.2 for v in report.values())
-          and all(v["leg_top_z"] <= LEG_TOP_MAX for v in report.values()))
+    P = limits.crit("anim_min").params      # 动作下限与裙静止线：criteria/anim_min.json
+    need, dflt = P["clip_need"], P["clip_need"]["__default__"]
+    skirt_max = P["skirt_motion_max_mm"]
+    deform_ok = all(v["deform_max_mm"] >= need.get(k, dflt) for k, v in report.items())
+    skirt_ok = all(not limits.over("anim_min", "skirt_motion", v["skirt_motion_mm"])
+                   for v in report.values())
+    leg_ok = all(v["leg_top_z"] <= LEG_TOP_MAX for v in report.values())
+    ok = len(anims) >= 2 and deform_ok and skirt_ok and leg_ok
     print("VERDICT %s｜action=%d｜形变达标=%s｜裙骨静止=%s｜leg_top≤%.3f=%s" % (
-        "PASS" if ok else "FAIL", len(anims),
-        all(v["deform_max_mm"] >= need.get(k, 5.0) for k, v in report.items()),
-        all(v["skirt_motion_mm"] <= 0.2 for v in report.values()), LEG_TOP_MAX,
-        all(v["leg_top_z"] <= LEG_TOP_MAX for v in report.values())))
+        "PASS" if ok else "FAIL", len(anims), deform_ok, skirt_ok, LEG_TOP_MAX, leg_ok))
     if outdir:
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)

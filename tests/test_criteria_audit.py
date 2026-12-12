@@ -74,6 +74,12 @@ class Audit(unittest.TestCase):
             _mk(r, "tool.py", 'def f(d):\n    if d > 2:\n        return "FAIL"\n')
             self.assertEqual(A.scan(r)["total"], 1)
 
+    def test_kind_classifies_three_ways(self):
+        self.assertEqual(A.kind("if d < 1e-6:"), "tolerance")
+        self.assertEqual(A.kind("if x < 0.90:"), "threshold")
+        self.assertEqual(A.kind("if x > 150:"), "structural")
+        self.assertEqual(A.kind("ELONG_M = float(P[\"elong_m\"])  # 只看 >10mm 的真撕"), "structural")
+
     def test_baseline_is_sorted_and_negative(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = Path(tmp)

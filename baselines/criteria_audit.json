@@ -7,10 +7,7 @@
    278
   ],
   "anim_min.py": [
-   288
-  ],
-  "arp_graft.py": [
-   227
+   289
   ],
   "asset_precheck.py": [
    79
@@ -111,9 +108,6 @@
   "rig_stub.py": [
    752
   ],
-  "rigcheck_util.py": [
-   307
-  ],
   "run.py": [
    1798
   ],
@@ -133,12 +127,7 @@
   "smart_render.py": [
    73
   ],
-  "tear_pred.py": [
-   46,
-   47
-  ],
   "uv_verdict.py": [
-   42,
    170
   ],
   "verdict_map.py": [
@@ -152,5 +141,5 @@
    99
   ]
  },
- "total": 55
+ "total": 50
 }

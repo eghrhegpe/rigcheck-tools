@@ -6,8 +6,9 @@
     "float32": 1e-06,
     "collide": 0.0001,
     "bone_tail": 1e-05,
-    "weight_zero": 1e-06
+    "weight_zero": 1e-06,
+    "frame": 0.001
   },
   "rules": [],
-  "_doc": "浮点容差单源：exact=只在同序运算才相等；float32=单精度往返/重建差；collide=碰撞距离下限；bone_tail=骨尾与父头重合。容差是量具精度，不是判词——写在这里是为了「换精度」只改一处。"
+  "_doc": "浮点容差单源：exact=只在同序运算才相等；float32=单精度往返/重建差；collide=碰撞距离下限；bone_tail=骨尾与父头重合。容差是量具精度，不是判词——写在这里是为了「换精度」只改一处。 frame=骨架世界位移一致性下限（ARP 与自建骨）"
 }

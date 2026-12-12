@@ -26,6 +26,7 @@ import sys
 import traceback
 
 import bpy
+import limits as LIM
 from mathutils import Vector
 
 HERE_ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -224,7 +225,7 @@ def main():
         if n in self_seg:
             log(f"self {n} head.x={self_seg[n][0].x:+.3f}")
 
-    if (arp_arm.matrix_world.to_translation() - self_arm.matrix_world.to_translation()).length > 1e-3:
+    if (arp_arm.matrix_world.to_translation() - self_arm.matrix_world.to_translation()).length > LIM.tol("frame"):
         log(f"WARN 骨架世界位移不一致 arp={tuple(round(x, 3) for x in arp_arm.matrix_world.to_translation())} "
             f"self={tuple(round(x, 3) for x in self_arm.matrix_world.to_translation())}")
 

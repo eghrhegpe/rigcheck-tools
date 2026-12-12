@@ -1,0 +1,29 @@
+{
+  "name": "anim_min",
+  "pass_score": 100.0,
+  "params": {
+    "clip_need": {
+      "walk_cycle": 20.0,
+      "idle": 2.0,
+      "__default__": 5.0
+    },
+    "skirt_motion_max_mm": 0.2
+  },
+  "_doc": "动作下限：走步循环形变 ≥20mm、待机 ≥2mm、其余 ≥5mm（没形变=没在动）；裙骨在动作里相对骨盆位移 ≤0.2mm（裙是刚体，跟着骨盆走不算动）。",
+  "rules": [
+    {
+      "id": "skirt_motion",
+      "op": "max",
+      "terms": [
+        {
+          "key": "skirt_motion_mm",
+          "limit": 0.2
+        }
+      ],
+      "unit": "mm",
+      "hard": false,
+      "weight": 0,
+      "why": "裙是刚体，动作里相对骨盆只该有 spring 级微动；>0.2mm 说明裙骨被别的动作带偏"
+    }
+  ]
+}
