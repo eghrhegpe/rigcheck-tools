@@ -859,3 +859,54 @@ def check_open_without_with(here: Path, only=None, frozen=None):
     shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
     return {"new": new, "debt": debt, "shrunk": shrunk,
             "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}
+
+
+# ─────────────────────────────────────────────────── 规则 27：json.dump 内联裸 open
+def inline_json_dump(here: Path, only=None):
+    """`json.dump(obj, open(p, "w"))` —— 目标文件半截就算坏读数（2026-12-12，122 处）。
+
+    仓里已有 `rigcheck_util.write_json(path, obj, atomic=True)`（tmp + fsync + rename），
+    手搓 `open(p,"w")` 等于把"崩溃/断电留下半截 JSON"的风险留在账仓写到一半的时刻。
+    规则 16 现在把解析失败判红——那只会让你**发现**坏读数，救不回数据。
+    """
+    import ast as _ast
+    hits = []
+    for p in _scan(here, "*.py", only):
+        try:
+            tree = _ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for n in _ast.walk(tree):
+            if not (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Attribute)
+                    and n.func.attr in ("dump", "dump_json")):
+                continue
+            for a in n.args:
+                if (isinstance(a, _ast.Call) and isinstance(a.func, _ast.Name)
+                        and a.func.id == "open"):
+                    try:
+                        rel = p.relative_to(here).as_posix()
+                    except ValueError:
+                        rel = p.name
+                    hits.append((rel, n.lineno, "json.dump(..., open(p,'w')) 未走 atomic 写"))
+                    break
+    return hits
+
+
+def check_inline_json_dump(here: Path, only=None, frozen=None):
+    """按文件计数冻结，只拦增量；降下来提示收紧（同规则 26）。"""
+    if frozen is None:
+        import json_atomic_baseline
+        frozen = json_atomic_baseline.FROZEN
+    hits = inline_json_dump(here, only=only)
+    per_file = {}
+    for rel, ln, _why in hits:
+        per_file.setdefault(rel, []).append(ln)
+    new = []
+    for rel, lines in sorted(per_file.items()):
+        allow = int(frozen.get(rel, 0))
+        for ln in sorted(lines)[allow:]:
+            new.append((rel, ln, f"json.dump 内联裸 open（该文件冻结 {allow} 处，本处超出）"))
+    debt = sum(len(v) for v in per_file.values())
+    shrunk = sorted(rel for rel, n in frozen.items() if len(per_file.get(rel, [])) < n)
+    return {"new": new, "debt": debt, "shrunk": shrunk,
+            "files": len(per_file), "frozen": sum(int(v) for v in frozen.values())}

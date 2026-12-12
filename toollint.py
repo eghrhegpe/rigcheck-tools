@@ -2274,6 +2274,18 @@ def run(root: Path, here: Path) -> int:
     print(f"toollint/open-ww：新增 {len(oww['new'])} / 存量 {oww['debt']}（{oww['files']} 个文件）"
           f" / 待收紧 {len(oww['shrunk'])}")
 
+    jid = _trules.check_inline_json_dump(here)
+    if jid["new"]:
+        rc = 1
+        print(f"× json.dump 内联裸 open：新增 {len(jid['new'])} 处（改 rigcheck_util.write_json，"
+              "见 json_atomic_baseline.py 头注）：")
+        for f, ln, why in jid["new"][:15]:
+            print(f"   - {f}:{ln}  {why}")
+    if jid["shrunk"]:
+        print(f"· json 原子写清单可收紧 {len(jid['shrunk'])} 个文件：" + " ".join(jid["shrunk"][:8]))
+    print(f"toollint/json-atomic：新增 {len(jid['new'])} / 存量 {jid['debt']}（{jid['files']} 个文件）"
+          f" / 待收紧 {len(jid['shrunk'])}")
+
 
     unbound = check_unbound_names(here)
     if unbound:
@@ -2514,6 +2526,8 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
          check_visible_banner(here, only=fileset)),
         ("open-ww", "open() 不在 with 里（泄漏/半截文件；只拦超出冻结计数的）",
          trules.check_open_without_with(here, only=fileset)["new"]),
+        ("json-atomic", "json.dump(..., open(p,'w')) 未走 atomic 写（半截 JSON = 坏读数）",
+         trules.check_inline_json_dump(here, only=fileset)["new"]),
     ]
     for key, why, hits in rules:
         keep = _new_hits(hits)

@@ -66,6 +66,9 @@ def apply(T):
         T.setdefault(_stem, {"file": f"{_stem}.py", "runner": "py",
                                 "digest": None, "entry": None, "purpose": _purpose})
 
+    T["json_atomic_baseline"] = {"file": "json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
+
     T["open_ww_baseline"] = {"file": "open_ww_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 26 的冻结清单：`open()` 不在 with 里，按文件计数（只拦增量，降下来提示收紧）"}
 
