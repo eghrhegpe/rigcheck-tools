@@ -17,7 +17,11 @@
 
 注意
   · 弹簧只推**骨骼**，不推顶点；顶点位移是"被推的骨带着蒙皮走"的结果；
-  · 碰撞体只在大腿（capsule r=0.055）与躯干，腿穿裙仍是**模型级**问题，不会被弹簧治好。
+  · 交付件的碰撞体只有 coll_head / coll_chest / coll_waist（躯干），**腿上一个都没有**；
+    probe 文档过去写的「大腿 capsule r=0.055」在交付件里不存在。要加用 spring_add_thigh_colliders.py
+    （两趟：group 引用按 uuid 在加载时解析，一趟不生效）。
+  · 加了大腿碰撞体也只把点数减半、深度不降、裙位移涨到 100mm+（u2-spring-shells.md 实测表）；
+    腿穿裙归绑定层，弹簧层不负责贴合。
 """
 import bpy, sys, os, math, json
 import numpy as np
