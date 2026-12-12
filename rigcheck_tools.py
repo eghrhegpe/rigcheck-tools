@@ -92,7 +92,7 @@ TOOLS = {
         "purpose": "Tripo 扁平骨架缝回语义父骨（10 条边，保世界矩阵），导出 GLB；--groups legs|arms 归因"},
     "batch_link_probe": {"file": "batch_link_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "15 件批量缝合+前后三项读数（转根脚/转腿脚/转脊柱手）对比"},
-    "pose_probe": {"file": "pose_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "pose_probe": {"file": "pose/pose_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按槽位转一根骨，量骨尾/下游/顶点位移，判 NOT_FOUND/NO_WEIGHT/NO_FOLLOW/ROOT_NO_LEG/PASS"},
     "rename_apply": {"file": "rename_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按槽位表把骨与顶点组改成 vrm1/mmd 命名导出 GLB，用于换名驱动实测"},
@@ -483,6 +483,12 @@ TOOLS = {
         "purpose": "穿透测量前置体检：复用 quad-retopology 的 retopo_core 判 components/boundary_loops/"
                    "duplicate_verts/nonmanifold；不过则 exit 1，probe 不许出 SKIRT_PEN（假读数的根因是壳坏了）",
     },
+    "hip_flare": {
+        "file": "hip_flare.py", "runner": "blender",
+        "digest": ("HIP_FLARE ",), "entry": None,
+        "purpose": "把 z 带内裙顶点沿「离开腿轴的水平方向」径向外扩 D(FLAT=1 无衰减平推)；量几何换深度的兑换率"
+                   "（实测 0.09 mm/mm，台账 I15）",
+    },
     "skirt_leg_follow": {
         "file": "skirt_leg_follow.py", "runner": "blender",
         "digest": ("FOLLOW ",), "entry": None,
@@ -555,7 +561,7 @@ TOOLS = {
                    "实测：2 层 19.81 / 硬列 38.9——减层让每层骨变长、同角度撕更狠，列硬归属在列边界绕不同 head，均失败（ADR 二十.244）",
     },
     "pose_canonical": {
-        "file": "pose_canonical.py", "runner": "blender_script",
+        "file": "pose/pose_canonical.py", "runner": "blender_script",
         "digest": ("动作库", "POSE_CANONICAL", "canonical"),
         "purpose": "通用动作库：按解剖语义（髋屈/髋外展/屈膝）摆姿，轴由 facing 正面向量生成，摆完断言方向不变量（膝朝前/踝朝后）并记 pose_hash；不成立即 refuse（ADR 二十.214）",
     },
@@ -778,7 +784,7 @@ TOOLS = {
         "doc": "docs/1003", "what": "一条命令跑完绑定体检（权重和/串扰/拉伸/头发/归类余量）+ 判词，--shots 只给越线姿态出热力图",
     "purpose": "一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）"},
     "pose_shot": {
-        "file": "pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→", "STAMP_ERROR"),
+        "file": "pose/pose_shot.py", "runner": "blender_file", "digest": ("SHEET", "→", "STAMP_ERROR"),
         "doc": "docs/1003", "what": "任意骨姿态→正交多视图→一张拼图（行=视角列=状态，首列 rest；无 action 的姿态也看得到）",
     "purpose": "任意骨姿态 → 正交多视图 → 一张拼图（＂数字看不出好不好看＂的出口）"},
     "head_follow": {
@@ -1069,7 +1075,7 @@ TOOLS = {
         "entry": None, "purpose": "（遗留）逐帧最坏边摘要关键词",
     },
     "pose_check": {
-        "file": "pose_check.py", "runner": None, "digest": ("REST", "POSE ", "head="),
+        "file": "pose/pose_check.py", "runner": None, "digest": ("REST", "POSE ", "head="),
         "entry": None, "purpose": "（遗留）姿态检查摘要关键词",
     },
     # ---- 2026-12-11 自动草稿入账：purpose 取自各脚本 docstring 首句（run.py tools --draft 生成）
@@ -1164,9 +1170,9 @@ TOOLS = {
         "purpose": "拆分件体检——按 `part` 属性与 Tripo 材质两种口径，看＂一件里混了多少东西＂。"},
     "pmx_fit": {"file": "pmx/pmx_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拿 PMX 骨架当**参照模板**，量它落到别的网格上还差多少"},
-    "pose_metrics": {"file": "pose_metrics.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "pose_metrics": {"file": "pose/pose_metrics.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "一个姿态一张表：位移分布 + 边长伸长分布 + 最差点落在哪根骨"},
-    "pose_scan": {"file": "pose_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "pose_scan": {"file": "pose/pose_scan.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "全库姿态扫描 + A-pose 隔离清单（§二十.149）。"},
     "probe_b15_helpers": {"file": "probes/probe_b15_helpers.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "批15 四组「同名同体」合并的等价性。"},
