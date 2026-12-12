@@ -409,12 +409,23 @@ PASS 线 95：盘上对、自报错 → 90，过不了；盘上错、自报对 �
 """
 
 
+def _write_obj(path: Path, V, F, header: str = "") -> None:
+    """写 OBJ。本地 5 行而不 import dojo（2026-12-12）：dojo↔dojo_render 是 2 元循环，
+    且 dojo 的头注写明「零外部资产、任何人 clone 下来都能跑」——它不该被反向依赖。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    if header:
+        lines.extend(f"# {line}" for line in header.splitlines())
+    lines.extend(f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in V)
+    lines.extend("f " + " ".join(str(int(i) + 1) for i in t) for t in F)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def cmd_setup(a) -> int:
-    import dojo  # 复用 OBJ 写法，别造第二套
     out = Path(a.dir).resolve()
     V, F = build_scene()
-    dojo.write_obj(out / "source.obj", V, F,
-                   header=f"dojo render source: torus {len(F)} faces")
+    _write_obj(out / "source.obj", V, F,
+               header=f"dojo render source: torus {len(F)} faces")
     reference(out)
     (out / "render_buggy.py").write_text(BUGGY, encoding="utf-8")
     (out / "dojo_README.md").write_text(README, encoding="utf-8")

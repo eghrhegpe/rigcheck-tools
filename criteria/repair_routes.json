@@ -1,0 +1,64 @@
+{
+  "_doc": "修复路由表（签名 → 候选动作，按书写顺序试）。对齐上游 cloth_rig_agent_loop 的做法：最多 4 轮、同一条 route 连续失败两次即整族拉黑、成功过的（learned）优先。动作只指向本仓已有工具；改不动的（反关节这类）显式标 needs_human，不许假装自动修。",
+  "max_rounds": 4,
+  "signatures": {
+    "skirt.drag": [
+      {"id": "skirt.drag.wsmooth", "family": "weight_transfer",
+       "action": {"tool": "weight_smooth.py"}, "why": "拖 = 裙跟着腿走：先把腿权重按调和场平滑挪回裙链"},
+      {"id": "skirt.drag.refill", "family": "weight_cleanup",
+       "action": {"tool": "fix_weights.py"}, "why": "平滑没能收住的漏权重，按邻域重填"}
+    ],
+    "skirt.stiff": [
+      {"id": "skirt.stiff.spring", "family": "spring_share",
+       "action": {"tool": "spring_inject.py"}, "why": "僵 = 裙像硬壳：给裙链挂 spring，让它相对骨盆能动"},
+      {"id": "skirt.stiff.wsmooth", "family": "weight_transfer",
+       "action": {"tool": "weight_smooth.py"}, "why": "spring 不适用时退回：把髋权重分一点给裙链"}
+    ],
+    "skirt.tear": [
+      {"id": "skirt.tear.islands", "family": "geometry",
+       "action": {"tool": "fix_tiny_islands.py"}, "why": "撕多半从小岛/碎面起：先焊掉独立小岛再谈权重"},
+      {"id": "skirt.tear.wsmooth", "family": "weight_transfer",
+       "action": {"tool": "weight_smooth.py"}, "why": "几何干净后仍撕：边两侧权重跨链，平滑收口"}
+    ],
+    "skirt.poke": [
+      {"id": "skirt.poke.wsmooth", "family": "weight_transfer",
+       "action": {"tool": "weight_smooth.py"}, "why": "穿 = 顶点被腿骨拽进腿里：平滑降低跨链权重峰值"},
+      {"id": "skirt.poke.normalize", "family": "weight_normalize",
+       "action": {"tool": "weight_fix_apply.py"}, "why": "权重和不为 1 会让 LBS 过度位移，先归一"}
+    ],
+    "bind.MAX_INFLUENCES": [
+      {"id": "bind.infl.slot", "family": "weight_slot",
+       "action": {"tool": "weight_slot_fix.py"}, "why": ">4 骨影响：按权重排序砍到 4 槽再归零残差"},
+      {"id": "bind.infl.normalize", "family": "weight_normalize",
+       "action": {"tool": "weight_fix_apply.py"}, "why": "砍槽后权重和会掉，归一收尾"}
+    ],
+    "bind.UNWEIGHTED_VERTS": [
+      {"id": "bind.zero.refill", "family": "weight_cleanup",
+       "action": {"tool": "fix_weights.py"}, "why": "零权重顶点会被甩到原点：按最近骨/邻域补"},
+      {"id": "bind.zero.normalize", "family": "weight_normalize",
+       "action": {"tool": "weight_fix_apply.py"}, "why": "补完归一，避免和 >1 顶出去"}
+    ],
+    "bind.WEIGHT_SUM": [
+      {"id": "bind.sum.normalize", "family": "weight_normalize",
+       "action": {"tool": "weight_fix_apply.py"}, "why": "权重和偏离 1.0：逐顶点归一"}
+    ],
+    "bind.RIGID_DOM": [
+      {"id": "bind.dom.wsmooth", "family": "weight_transfer",
+       "action": {"tool": "weight_smooth.py"}, "why": "整件单骨 ≥90%：把一小部分权重分给相邻骨，让它能弯"},
+      {"id": "bind.dom.slot", "family": "weight_slot",
+       "action": {"tool": "weight_slot_fix.py"}, "why": "仍集中时按槽位重排，强制第二骨进入"}
+    ],
+    "anim.ANIM_CONSTANT": [
+      {"id": "anim.constant.mode", "family": "anim_mode",
+       "action": {"tool": "fix_anim_modes.py"}, "why": "≤2 帧常量动作：欧拉骨上四元数键被静默忽略，重设 rotation_mode 再导出（docs/133）"}
+    ],
+    "foot.cross": [
+      {"id": "foot.cross.repair", "family": "geometry",
+       "action": {"tool": "foot_cross_repair.py"}, "why": "左右脚穿插：按中线分离后重算接触"}
+    ],
+    "pose.knee_behind": [
+      {"id": "pose.knee.manual", "family": "manual", "needs_human": true, "action": null,
+       "why": "反关节是骨架/姿态定义问题，不是权重能修的：必须人看 rest 姿态与 IK 链"}
+    ]
+  }
+}

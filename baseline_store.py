@@ -34,7 +34,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import view_selfcheck as V  # noqa: E402
+from view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
+from metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
 import edge_diff as E  # noqa: E402
 
 
@@ -138,7 +139,7 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
                  force: bool = False, note: str = "", view_signature: str | None = None) -> dict:
     if not note.strip():
         raise ValueError("基线审批必须写 --note（变更说明/参考原画），拒绝 muscle-memory approve")
-    paths, _, _ = V.resolve_views(Path(shots))
+    paths, _, _ = _resolve_views(Path(shots))
     doc = load_store(store_path)
     a = doc["assets"].setdefault(asset, {})
     recorded = {}
@@ -146,7 +147,7 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
         if view not in paths:
             recorded[view] = "missing"
             continue
-        mask = V.load_mask(paths[view])
+        mask = _load_mask(paths[view])
         left, right = E.row_edges(mask)
         h = int(mask.shape[0])
         f = E.floor_for(h) if floor is None else int(floor)
@@ -155,7 +156,7 @@ def record_views(store_path, asset: str, shots: Path, env: str, pose: str,
             "left_edges": edges_to_json(left, right)[0],
             "right_edges": edges_to_json(left, right)[1],
             "band_fg": E.band_fg(mask),
-            "far_components": V.far_component_signatures(mask),
+            "far_components": _far_sigs(mask),
             "shots_dir": str(Path(shots).resolve()),
             "floor": f, "run_min": max(3, h // 256),
             "approved_by": approved_by,

@@ -1362,6 +1362,9 @@ TOOLS = {
     "img_probe": {"file": "img_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "出图判读的图像原语（纯 numpy）：读像素、覆盖率、外接框、空帧/裁边断言；"
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
+    "view_io": {"file": "view_io.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "视角识别（截图目录→视角→路径）：唯一候选直认、side 让位 right、多候选不猜；"
+                   "从 view_selfcheck 下沉以断开 baseline_store↔view_selfcheck↔edge_diff 循环。"},
 }
 
 # 台账尾部追加区（578 行）搬进 ledger_appended.py：新条目写那边，字面量区不再被追加语句牵动。

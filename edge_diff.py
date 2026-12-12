@@ -22,7 +22,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import view_selfcheck as V  # noqa: E402
+from view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
+from metrics import load_mask as _load_mask  # noqa: E402  底层：读掩膜
 import os, sys
 from core.geom import longest_run as core_longest_run
 
@@ -199,11 +200,11 @@ def aggregate_views(detail: dict, shrink_warn: float = 0.01) -> dict:
 
 
 def compare_dirs(baseline: Path, current: Path, view: str = "front", floor: int = FLOOR_PX) -> dict:
-    b, _, _ = V.resolve_views(baseline)
-    c, _, _ = V.resolve_views(current)
+    b, _, _ = _resolve_views(baseline)
+    c, _, _ = _resolve_views(current)
     if view not in b or view not in c:
         raise SystemExit(f"view {view} 不在 {baseline} / {current} 中")
-    m = compare_masks(V.load_mask(b[view]), V.load_mask(c[view]), floor)
+    m = compare_masks(_load_mask(b[view]), _load_mask(c[view]), floor)
     m.update({"view": view, "baseline": str(baseline), "current": str(current)})
     return m
 
