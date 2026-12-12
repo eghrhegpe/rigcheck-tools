@@ -121,7 +121,7 @@ def main():
         Path(path).unlink(missing_ok=True)
 
     # 11. bind_flow 的所有 main() 出口都收口到 _flow_exit/_flow_rc
-    body = (HERE / "bind_flow.py").read_text(encoding="utf-8").split("def main(", 1)[1]
+    body = (HERE / "bind/bind_flow.py").read_text(encoding="utf-8").split("def main(", 1)[1]
     body = body.split('if __name__', 1)[0]
     raw_returns = re.findall(r"return\s+(?:0|1|2|rc)\b", body)
     check("bind-flow-raw-returns", raw_returns, [])

@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import bind_gate as bg  # noqa: E402
+from bind import bind_gate as bg    # noqa: E402
 import rigcheck_util as u  # noqa: E402
 
 OK, BAD = 0, []
@@ -59,7 +59,7 @@ check("默认阈值写死", (bg.DEFAULT_PROBES[0] == "DEF-upper_arm.L"
 
 
 # ── G6 动作抽检（2026-12-06）：闸门里必须有一道问「动起来对不对」 ──
-_src = (HERE / "bind_gate.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
+_src = (HERE / "bind/bind_gate.py").read_text(encoding="utf-8") if "HERE" in dir() else ""
 check("GATE_REV 升到 4（G6 + G7 + G8）", "GATE_REV = 4" in _src, "版本没随新闸变化")
 check("G6 阈值取自 rig_profile（不另立一套）",
       "rp.ACCEPT_STRETCH_SKIN" in _src and "rp.ACCEPT_STRETCH_HAIR" in _src

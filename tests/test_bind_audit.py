@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import bind_audit as b  # noqa: E402
+from bind import bind_audit as b    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -116,7 +116,7 @@ def test_no_local_class_tables():
     """
     import core.partclass as pc
     assert b.SKIN is pc.SKIN and b.HAIR is pc.HAIR and b.CONTROL is pc.CONTROL
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bind_audit.py"), encoding="utf-8").read()
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bind/bind_audit.py"), encoding="utf-8").read()
     assert 'SKIN = ("' not in src, "bind_audit 里又出现本地 SKIN 字面量"
     assert 'HAIR = ("' not in src, "bind_audit 里又出现本地 HAIR 字面量"
 

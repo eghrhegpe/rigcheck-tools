@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import split_audit as sa  # noqa: E402
+from split import split_audit as sa    # noqa: E402
 
 FAIL = []
 
@@ -17,7 +17,7 @@ def truth(name, cond):
         FAIL.append(name)
 
 
-src = (Path(__file__).resolve().parent.parent / "split_audit.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parent.parent / "split/split_audit.py").read_text(encoding="utf-8")
 
 # 1. 必须转发到 split_gate
 truth("必须 import split_gate", "import split_gate" in src)

@@ -39,7 +39,7 @@ def test_internal_defaults_have_no_side():
     root = Path(__file__).parent.parent
     assert 'default="front,back,side"' not in (root / "view_compare.py").read_text()
     assert 'default="front,back,side"' not in (root / "run.py").read_text()
-    assert '"side": (-90, 0)' not in (root / "bind_views.py").read_text()
+    assert '"side": (-90, 0)' not in (root / "bind/bind_views.py").read_text()
 
 
 if __name__ == "__main__":
