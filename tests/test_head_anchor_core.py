@@ -131,6 +131,33 @@ class HeadAnchorCore(unittest.TestCase):
                 bad.append((tag, truth, gold["apply"]["y_chin"], d))
         self.assertEqual(bad, [], f"{len(bad)} 张与真值偏差 >3px")
 
+    def test_cx_uses_skin_not_body(self):
+        """`cx` 取皮肤列范围中点，不取 body——单侧大发饰会把 body 中点拽偏 32px。
+
+        真值是合成时脸椭圆的圆心。反证段确认这条判据不是恒真：
+        同一张图的 body 口径确实偏 32px（旧实现）。
+        """
+        import head_cx_probe as P
+        from head_anchor_core import anchors
+
+        cases = P._cases()
+        bad = []
+        for name, body, skin, truth in cases:
+            r = anchors(body, skin, name)
+            if not r["ok"]:
+                continue
+            tol = 0.05 * r["face_max"]
+            if abs(r["cx"] - truth) > tol:
+                bad.append((name, round(r["cx"] - truth, 1), round(tol, 1)))
+        self.assertEqual(bad, [], f"cx 偏差超 5% 脸宽：{bad}")
+
+        # 反证：hair_left_big 的 body 口径应该偏 >20px，否则这条判据抓不到旧实现
+        name, body, skin, truth = cases[1]
+        self.assertEqual(name, "hair_left_big")
+        r = anchors(body, skin, name)
+        self.assertGreater(abs(P._cx_body(r, body) - truth), 20.0,
+                           "body 口径没偏 → 用例本身失效，测不出回归")
+
     def test_only_one_implementation(self):
         """两份脚本里不许再长出算法本体（只许薄壳）。"""
         for path in ("head_align_apply.py", "head_align_viz.py"):

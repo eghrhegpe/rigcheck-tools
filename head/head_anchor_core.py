@@ -309,16 +309,22 @@ def anchors(body, skin, tag):
     if y_chin is None:
         return _fail("P1_CHIN", f"{tag}: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）", edge)
 
-    band = body[y_top:y_chin + 1]
-    cols = np.where(band.any(0))[0]
+    # x0/x1 是头部外框（含头发/饰品），cx 是**脸中线**——两者来源不同：
+    band_cols = np.where(body[y_top:y_chin + 1].any(0))[0]
+    # cx 用皮肤的列范围：body 含头发，单侧大发饰会把 cx 拽偏 32px（≈1 个脸宽，
+    # 见 head_cx_probe 的 hair_left_big/hair_right_big）。头部区域一行皮肤都没有时退回 body。
+    skin_cols = np.where(skin[y_top:y_chin + 1].any(0))[0]
+    if skin_cols.size == 0:
+        skin_cols = band_cols
+    cx = float((skin_cols[0] + skin_cols[-1]) / 2.0)
     out = {
         "ok": True, "tag": tag,
         "y_top": y_top, "y_chin": int(y_chin), "shoulder": int(shoulder),
         "weak": bool(weak),
         "h": int(y_chin - y_top), "w": int(wb[y_top:y_chin + 1].max()),
-        "cx": float((cols[0] + cols[-1]) / 2.0), "face_max": face_max,
+        "cx": cx, "face_max": face_max,
         "method": method,
-        "x0": int(cols[0]), "x1": int(cols[-1]),
+        "x0": int(band_cols[0]), "x1": int(band_cols[-1]),
     }
     if edge:
         out["edge_warn"] = edge
