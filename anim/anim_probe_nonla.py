@@ -1,5 +1,5 @@
 # 摘自 rigcheck-binding/千恋万花-马庭芦花/绑定过程石山/retarget_tripo/anim_probe_nonla.py（绑定区清空，2026-12-10 抽入工具仓）
-"""anim_probe.py — 按文件里真实动作逐帧量形变（比合成姿态更接近交付现实）
+"""anim_probe_nonla.py — 按文件里真实动作逐帧量形变（比合成姿态更接近交付现实）
 
     blender -b asset.blend --python anim_probe.py -- --out anim.json [--step 4] [--height-pct 0.9]
 

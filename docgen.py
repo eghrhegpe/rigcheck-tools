@@ -739,7 +739,10 @@ def _render_tool_index(root: Path, truth: dict) -> str:
         for ln in doc.splitlines():
             ln = ln.strip()
             if ln:
-                first = re.sub(rf"^{re.escape(stem)}\.py\s*[—-]\s*", "", ln)
+                # 族目录化后 stem 与名字不一致：`anim_probe_nonla.py — …` 的 stem 是
+                # anim_probe_nonla 而首句写的是别人（docstring 抄来的「anim/anim_probe.py — …」），
+                # 旧正则只剥了带目录的形态，剩下「anim_probe.py — …」整句留在表里。
+                first = re.sub(r"^[\w./-]+\.py\s*[—-]\s*", "", ln)
                 break
         if name.startswith("test_"):
             kind = "test"
