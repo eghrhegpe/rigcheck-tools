@@ -115,6 +115,19 @@ def bowtie_mask(V, Q):
     return seg_hit(a, b, c, d) | seg_hit(b, c, d, a)
 
 
+def bowtie_stats(qf, bt):
+    """蝶形的三个读数：个数、面积占比、>10mm² 的大面数。
+
+    为什么不能只报个数：独角兽 88 个蝶形里 43 个 >10mm²，丛雨 126 个里只有 12 个——
+    数量级差三倍，个数却看起来同量级。面积口径才是「要修几个面」。
+    """
+    area = qf["area"]
+    tot = float(np.sum(area)) if area.size else 0.0
+    pct = round(float(np.sum(area[bt])) / tot * 100, 3) if tot > 0 else None
+    return {"bowtie": int(bt.sum()), "bowtie_area_pct": pct,
+            "bowtie_big": int((area[bt] * 1e6 > WARP_BIG_MM2).sum())}
+
+
 def vertex_stats(n, faces, edges):
     """→ dict(valence, n_faces, boundary, all_quads)：每个顶点的度数、面数、是否边界、周围是否全四边面。
 
@@ -254,6 +267,8 @@ def summarize(V, faces):
     qf = quad_fields(V, Q)
     st = vertex_stats(n, faces, E)
     sing = singular_clusters(n, E, st["valence"], st["boundary"])
+    bst = (bowtie_stats(qf, bowtie_mask(V, Q)) if qi.size
+           else {"bowtie": 0, "bowtie_area_pct": None, "bowtie_big": None})
     arr95 = area_ratio_p95(V, faces, E)
     wl = warp_locate(V, Q, qf["warp"], qi, qf["area"]) if qi.size else None
     out = {
@@ -267,7 +282,7 @@ def summarize(V, faces):
             "sj_min": _r(_min(qf["sj_min"])),
             "sj_p05": _r(_pct(qf["sj_min"], 5)),
             "flipped": int((qf["sj_min"] < 0).sum()) if qi.size else 0,
-            "bowtie": int(bowtie_mask(V, Q).sum()) if qi.size else 0,
+            **bst,
             "aspect_p95": _r(_pct(qf["aspect"], 95)),
             "ortho_cos_p95": _r(_pct(qf["ortho_cos"], 95)),
             "angle_dev_p95": _r(_pct(qf["angle_dev"], 95)),

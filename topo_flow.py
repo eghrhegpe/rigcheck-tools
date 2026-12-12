@@ -57,7 +57,7 @@ def evaluate(rep, util):
           "note": "凹角/翻转四边面（sj<0）：覆盖不全，见下一行"},
          {"gate": "quad.bowtie", "op": "<=", "limit": 0, "value": q.get("bowtie"),
           "pass": None if q.get("bowtie") is None else q["bowtie"] == 0, "hard": True,
-          "note": f"真蝶形（边相交）：sj<0 只抓到其中 {(q['flipped'] / q['bowtie'] * 100) if q.get('bowtie') else 0:.0f}%"}]
+          "note": f"真蝶形（边相交）⊇自交；sj<0 只抓到其中 {(q['flipped'] / q['bowtie'] * 100) if q.get('bowtie') else 0:.0f}%"}]
     if q["count"]:
         sj = q["sj_min"]
         g.append({"gate": "quad.sj_min", "op": ">=", "limit": util.QUAD_SJ_MIN_GATE,
@@ -135,11 +135,14 @@ def _warp_line(q):
 
 def render(rep, gates, name):
     q, s = rep["quad"], rep["singular"]
+    _bp, _bb = q.get("bowtie_area_pct"), q.get("bowtie_big")
+    bt_txt = f"蝶形={q.get('bowtie', 0)}" + (
+        f"（{_bp:.2f}%、大面 {_bb}）" if _bp is not None else "")
     lines = [f"{name}：V={rep['verts']:,} F={rep['faces']:,}  "
              f"四边 {q['count']:,} / 三角 {rep['faces_tri']:,} / N-gon {rep['faces_ngon']:,}"
              f"（quad {rep['quad_ratio'] * 100:.1f}%）  h={rep['h_mm']:.2f}mm",
              f"  四边畸变  sj_min={_f(q['sj_min'])}  sj_p05={_f(q['sj_p05'])}  "
-             f"蝶形={q.get('bowtie', 0)}  翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  "
+             f"{bt_txt}  翻转={q['flipped']}  长宽比p95={_f(q['aspect_p95'], 2)}  "
              f"正交p95={_f(q['ortho_cos_p95'], 3)}  角偏差p95={_f(q['angle_dev_p95'])}°  "
              f"扭转p95={_f(q['warp_p95'])}°",
              _warp_line(q),
