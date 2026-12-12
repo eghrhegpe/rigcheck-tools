@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache"}
@@ -111,6 +112,102 @@ def dup_dict_key(p: Path):
     return out
 
 
+# ── 第二轮：运行时形状（2026-12-12 10:5x） ─────────────────────────────────
+
+ABS_PREFIXES = ("/Users/", "/home/", "/mnt/", "C:\\", "D:\\", "/private/")
+
+
+def abs_path_literal(p: Path):
+    tree = _scan_file(p)
+    if tree is None:
+        return []
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            v = n.value
+            if len(v) > 6 and any(v.startswith(a) or f" {a}" in v[:40] for a in ABS_PREFIXES):
+                out.append((str(p), getattr(n, "lineno", 0), f"绝对路径字面量 {v[:40]}…"))
+    return out
+
+
+def open_without_with(p: Path):
+    tree = _scan_file(p)
+    if tree is None:
+        return []
+    parents = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open":
+            ctx = parents.get(n)
+            # Path(...).open() / with open(...) : 前者 fun c 不是 Name；后者父链里有 withitem
+            in_with = False
+            q = n
+            for _ in range(6):
+                q = parents.get(q)
+                if q is None:
+                    break
+                if isinstance(q, (ast.With, ast.AsyncWith)):
+                    in_with = True
+                    break
+                if isinstance(q, ast.Assign):
+                    # fp = open(...) 允许（后面可能 close），继续往上找 with
+                    continue
+            if not in_with:
+                out.append((str(p), n.lineno, "open() 不在 with 里（泄漏/不关）"))
+    return out
+
+
+def except_return_none(p: Path):
+    tree = _scan_file(p)
+    if tree is None:
+        return []
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ExceptHandler):
+            body = [b for b in n.body if not isinstance(b, ast.Expr)]
+            if len(body) == 1 and isinstance(body[0], ast.Return):
+                v = body[0].value
+                is_none = v is None or (isinstance(v, ast.Constant) and v.value is None)
+                if is_none:
+                    out.append((str(p), n.lineno, "except → return None（失败被伪装成「没数据」）"))
+    return out
+
+
+RNG_NAMES = ("random", "uniform", "randint", "rand", "randn", "choice", "shuffle", "permutation")
+
+
+def unseeded_random(p: Path):
+    src = p.read_text(encoding="utf-8", errors="replace")
+    # 三种「已定种」写法都要认：seed(...)、default_rng(<常量>)、Random(<常量>)。
+    # 2026-12-12 实测教训：只认 `seed(` 会把 `np.random.default_rng(2026)` 全报成未定种
+    # （hello-3dneko 的 11 条命中全属此类 → 精度 0/11，等于用错尺子量了一遍）。
+    if re.search(r"\bseed\s*\(", src):
+        return []
+    if re.search(r"default_rng\s*\(\s*[^)\s]", src):
+        return []
+    if re.search(r"\bRandom\s*\(\s*[^)\s]", src):
+        return []
+    if re.search(r"\bRandomState\s*\(\s*[^)\s]", src):
+        return []
+    # rng 由调用方注入（`rng=None` 参数）时，本文件无从判定——为避免误报，直接跳过整文件。
+    if re.search(r"\brng\s*=\s*None\b|rng\s*:\s*[^=]+=\s*None|, rng=None", src):
+        return []
+    tree = _scan_file(p)
+    if tree is None:
+        return []
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in RNG_NAMES:
+            base = n.func.value
+            base_name = getattr(base, "id", None) or getattr(base, "attr", "")
+            if base_name in ("random", "np", "numpy", "rng", "prng"):
+                out.append((str(p), n.lineno, f"{base_name}.{n.func.attr}() 而全文件无 seed("))
+    return out
+
+
 DETECTORS = [
     ("mutable-default", mutable_default),
     ("bare-except", bare_except),
@@ -118,6 +215,10 @@ DETECTORS = [
     ("shell-true", shell_true),
     ("eval-exec", eval_exec),
     ("dup-dict-key", dup_dict_key),
+    ("abs-path-literal", abs_path_literal),
+    ("open-without-with", open_without_with),
+    ("except-return-none", except_return_none),
+    ("unseeded-random", unseeded_random),
 ]
 
 

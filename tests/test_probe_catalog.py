@@ -39,6 +39,34 @@ class Catalog(unittest.TestCase):
         self.assertEqual(len(got["shell-true"]), 1)
         self.assertEqual(len(got["dup-dict-key"]), 1)
 
+    def test_round2_shapes(self):
+        self._w("r2.py", 'P = "/Users/me/work/a.blend"\n'
+                          "fp = open(P)\n"
+                          "def f():\n    try:\n        g()\n    except OSError:\n        return None\n"
+                          "import random\nx = random.random()\n")
+        got = PC.scan(self.root)
+        self.assertEqual(len(got["abs-path-literal"]), 1)
+        self.assertEqual(len(got["open-without-with"]), 1)
+        self.assertEqual(len(got["except-return-none"]), 1)
+        self.assertEqual(len(got["unseeded-random"]), 1)
+
+    def test_with_open_and_seed_are_clean(self):
+        self._w("ok.py", "import random\nrandom.seed(0)\n"
+                         "with open('x') as f:\n    pass\n"
+                         "def g():\n    try:\n        h()\n    except OSError:\n        return []\n")
+        got = PC.scan(self.root)
+        self.assertEqual(got["open-without-with"], [])
+        self.assertEqual(got["unseeded-random"], [])
+        self.assertEqual(got["except-return-none"], [])
+
+    def test_seeded_variants_are_clean(self):
+        """default_rng(2026) / Random(7) 都是定种，不许报未定种（错尺子实例）。"""
+        self._w("s1.py", "import numpy as np\nrng = np.random.default_rng(2026)\nx = rng.uniform(0, 1)\n")
+        self._w("s2.py", "import random\nr = random.Random(7)\ny = r.random()\n")
+        self._w("s3.py", "import numpy as np\nrng = np.random.default_rng()\nz = rng.random()\n")
+        got = PC.scan(self.root)
+        self.assertEqual(len(got["unseeded-random"]), 1, got["unseeded-random"])
+
     def test_tests_are_immune_to_assert_rule(self):
         self._w("tests/test_x.py", "assert True\n")
         self.assertEqual(PC.scan(self.root)["assert-in-lib"], [])
