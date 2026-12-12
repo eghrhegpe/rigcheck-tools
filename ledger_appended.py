@@ -380,7 +380,7 @@ def apply(T):
                              "digest": ("RULER ", "JSON|"), "entry": None,
                              "purpose": "多参数判尺对比：min_edge × 量尺 × bbone × 姿势，出敏感度表（ADR §二十.45）"}
 
-    T["glb_ruler"] = {"file": "glb_ruler.py", "runner": "blender_file",
+    T["glb_ruler"] = {"file": "glb/glb_ruler.py", "runner": "blender_file",
                           "digest": ("GLB ", "JSON|"), "entry": None,
                           "purpose": "交付口径探针：导出 glb → 重导入 → 同姿势并列 blend/glb 读数（ADR §二十.45 方案 A）"}
 
@@ -797,7 +797,7 @@ def apply(T):
     T["importability_audit"] = {"file": "importability_audit.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "全仓脚本可 import 性审计：GUARDED/BARE_MAIN/RUNNER/LIBRARY/NOMAIN + 顶层裸取 argv 标记，只读"}
 
-    T["glb_rig_probe"] = {"file": "glb_rig_probe.py", "runner": "py",
+    T["glb_rig_probe"] = {"file": "glb/glb_rig_probe.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "同源带骨件关节实测（只解析 glb JSON，不起 Blender）：肩/肘/腕的 d 与上下臂占比，网格侧兜底的真值源"}
 
@@ -957,3 +957,5 @@ def apply(T):
     T["view_io"] = {"file": "view_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "视角识别（截图目录→视角→路径）：唯一候选直认、side 让位 right、多候选不猜；"
                    "从 view_selfcheck 下沉以断开 baseline_store↔view_selfcheck↔edge_diff 循环。"}
+    T["docs_pointer_fix"] = {"file": "docs_pointer_fix.py", "runner": "py", "digest": None, "entry": None,
+        "purpose": "docs 指针修复：按文件表把 `_rigcheck/foo.py` 改到族目录真源；--check 报数、--write 落盘"}

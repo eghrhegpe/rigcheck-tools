@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""docs_pointer_fix.py — 把 docs 里指向「已搬进族目录」的旧指针改成真实路径。
+
+为什么需要它：分层搬家是「族目录放一份 + 根上旧件不删」的机械动作，一天搬了
+anim/uv/hair/part/pmx/weight/shot/pose 八族；每搬一族，docs 里就有几十处
+`_rigcheck/foo.py` 变成死指针，docs_lint 判红，后面的账本/回归全被 skip。
+红一次改一次 1000 处文本不是治理，是重复劳动——指针对得上文件表这件事应当是命令。
+
+用法（在 _rigcheck 里跑，root 给主仓）：
+    python3 docs_pointer_fix.py /home/user/dev/AI-3d-model-library --check
+    python3 docs_pointer_fix.py /home/user/dev/AI-3d-model-library --write
+
+只改**确实搬走**的模块（族目录里存在、根上不存在）；根上还在的、reports/ 路径、
+C++/第三方名字一律不动。生成块（auto:xxx）由 `run.py table --write` 负责，本工具也改，
+但改完要再跑一次 table --write 让生成块自洽。
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def table(root: Path = HERE) -> dict:
+    """→ {stem: 族内相对路径}，只收「根上没有、族目录里有」的 .py。"""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "HEAD"],
+                             capture_output=True, check=True).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    names = [n for n in out.splitlines() if n.endswith(".py")]
+    roots = {n for n in names if "/" not in n}
+    moved = {}
+    for n in sorted(names):
+        if "/" not in n:
+            continue
+        stem = n.rsplit("/", 1)[-1]
+        if stem.startswith("__"):          # __init__.py 之类：出现在散文里也不能当路径替换
+            continue
+        if stem[:-3] + ".py" in roots:
+            continue
+        moved.setdefault(stem, n)
+    return moved
+
+
+def stale(text: str, moved: dict) -> list:
+    """→ 该文本里还指向旧位置的模块名（去重，按出现顺序）。"""
+    out = []
+    for stem in moved:
+        hit = (f"_rigcheck/{stem}" in text
+               or re.search(rf"(?<![\w/]){re.escape(stem)}(?![\w])", text))
+        if hit and stem not in out:
+            out.append(stem)
+    return out
+
+
+def rewrite(text: str, moved: dict) -> str:
+    for stem, real in moved.items():
+        # 先带前缀的（`_rigcheck/foo.py`），再裸名（表格列 / 散文）
+        text = text.replace(f"_rigcheck/{stem}", f"_rigcheck/{real}")
+        text = re.sub(rf"(?<![\w/]){re.escape(stem)}(?![\w])", real, text)
+    return text
+
+
+def run(docs: Path, moved: dict, write: bool) -> tuple:
+    """→ (需要改的文件数, 旧指针处数)。没有可替换目标的（模块已整体删除）不计入，
+    那种情况要人决定把那句话改成什么，工具只负责"搬走"这一类机械修复。"""
+    files = 0
+    occ = 0
+    for p in sorted(docs.rglob("*.md")):
+        s = p.read_text(encoding="utf-8", errors="replace")
+        gone = stale(s, moved)
+        if not gone:
+            continue
+        new = rewrite(s, moved)
+        if new == s:
+            continue
+        files += 1
+        occ += len(gone)
+        if write:
+            p.write_text(new, encoding="utf-8")
+    return files, occ
+
+
+def main(argv=None) -> int:
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    root = Path(argv[0]) if argv and not argv[0].startswith("-") else Path.cwd().parent
+    docs = root / "docs"
+    if not docs.is_dir():
+        print("找不到 %s（root 给主仓根，不是 _rigcheck）" % docs)
+        return 2
+    moved = table()
+    changed, occ = run(docs, moved, write="--write" in argv)
+    if "--write" in argv:
+        print("docs 指针：改了 %d 个文件（%d 处旧指针）" % (changed, occ))
+        print("接着跑 `python3 run.py table %s --write` 让生成块自洽" % root)
+        return 0
+    print("docs 指针：%d 个文件仍指向旧位置（%d 处）→ --write 修" % (changed, occ))
+    return 1 if changed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
