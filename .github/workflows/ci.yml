@@ -169,6 +169,19 @@ jobs:
       # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
       # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
       # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
+      # 目标交接账：任一已开工目标有未提交改动 / 证据提交失联 → 红。
+      # 未开工目标（files 与 evidence 都空）只登记进 pending，不判红。
+      - name: 目标交接账（goal_ledger check all）
+        run: |
+          set +e
+          ( cd main/_rigcheck && python goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            sed -n '/blocked/,$p' /tmp/goals.log | head -30
+            echo "::error::有目标没收口（未提交改动 / 证据提交不在 HEAD 历史）——先跑 goal_ledger.py switch 再换目标"
+          fi
+          exit $rc
+
       - name: 判据账本（criteria_audit --check，只减不增）
         run: |
           set +e

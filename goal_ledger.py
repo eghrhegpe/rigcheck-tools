@@ -70,6 +70,20 @@ def check(name, path=None, root=".") -> dict:
     return {"goal": name, "ok": not problems, "problems": problems}
 
 
+def check_all(path=None, root=".") -> dict:
+    """全部目标一次验：CI 用。未开工（无 files 且无 evidence）只登记不判红。"""
+    goals = (load(path, root).get("goals") or {})
+    blocked, pending, ok = [], [], []
+    for name in sorted(goals):
+        g = goals[name] or {}
+        if not (g.get("files") or g.get("evidence")):
+            pending.append(name)
+            continue
+        r = check(name, path, root)
+        (ok if r["ok"] else blocked).append(name if r["ok"] else r)
+    return {"ok": not blocked, "ok_goals": ok, "blocked": blocked, "pending": pending}
+
+
 def overlaps(path=None, root=".") -> list:
     """目标间共享文件：两个目标动同一文件 = 交接时最容易互相踩的地方。"""
     goals = (load(path, root).get("goals") or {})
@@ -99,7 +113,7 @@ def main(argv=None) -> int:
     import argparse, json as _j
     ap = argparse.ArgumentParser(prog="goal_ledger.py", description="目标交接账")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("check"); c.add_argument("goal")
+    c = sub.add_parser("check"); c.add_argument("goal", nargs="?", default="all")
     s = sub.add_parser("switch"); s.add_argument("src"); s.add_argument("dst")
     sub.add_parser("list")
     sub.add_parser("overlaps")
@@ -111,7 +125,8 @@ def main(argv=None) -> int:
     if a.cmd == "overlaps":
         print(_j.dumps(overlaps(), ensure_ascii=False, indent=1)); return 0
     if a.cmd == "check":
-        r = check(a.goal); print(_j.dumps(r, ensure_ascii=False, indent=1)); return 0 if r["ok"] else 1
+        r = check_all() if a.goal == "all" else check(a.goal)
+        print(_j.dumps(r, ensure_ascii=False, indent=1)); return 0 if r["ok"] else 1
     r = switch(a.src, a.dst); print(_j.dumps(r, ensure_ascii=False, indent=1))
     return 0 if r["ok"] else 1
 

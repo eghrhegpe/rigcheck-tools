@@ -74,6 +74,20 @@ class Ledger(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("tests", [p["kind"] for p in r["blocked_by"]])
 
+    def test_check_all_reports_pending_goal_as_not_started(self):
+        g = json.loads((self.root / "goals.json").read_text(encoding="utf-8"))
+        g["goals"]["G9"] = {"title": "未开工", "files": [], "evidence": None, "tests": []}
+        (self.root / "goals.json").write_text(json.dumps(g), encoding="utf-8")
+        r = GL.check_all(root=self.root)
+        self.assertTrue(r["ok"], r["blocked"])
+        self.assertEqual(r["pending"], ["G9"])
+
+    def test_check_all_fails_when_any_goal_dirty(self):
+        (self.root / "a.py").write_text("x=3\n", encoding="utf-8")
+        r = GL.check_all(root=self.root)
+        self.assertFalse(r["ok"])
+        self.assertEqual([x["goal"] for x in r["blocked"]], ["G1", "G2"])
+
     def test_overlaps_flags_shared_files(self):
         o = GL.overlaps(root=self.root)
         self.assertEqual([(x["a"], x["b"]) for x in o], [("G1", "G2")])
