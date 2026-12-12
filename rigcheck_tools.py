@@ -507,6 +507,12 @@ TOOLS = {
         "purpose": "离线精确量穿深：读 probe 的 DUMP_GEOM 落盘几何，在这里重做闭合化+全量穿深，"
                    "与弹簧模拟状态解耦（测量中回跳旧帧会拿到废状态，REFINE 因此曾全 0）",
     },
+    "skirt_cut": {
+        "file": "skirt_cut.py", "runner": "blender",
+        "digest": ("CUT ",), "entry": None,
+        "purpose": "程序化裁短下摆/开衩：ZCUT 以下全删，或 VENT_LO–VENT_HI 方位扇区删到 VZHI；"
+                   "用来验证「让裙子让开」是否能把 90° 穿过门（台账 I21）",
+    },
     "hip_flare": {
         "file": "hip_flare.py", "runner": "blender",
         "digest": ("HIP_FLARE ",), "entry": None,
