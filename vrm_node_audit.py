@@ -8,6 +8,7 @@
   缺任一骨 → NODE-MISSING；链不存在 / joints 为空 / colliderGroups 空 → CHAIN-BAD；全部命中 → OK
 退出码：0 全过；2 有失配（便于 gate 串联）
 """
+from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import json
 import struct
@@ -161,4 +162,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(exit_cli(main, sys.argv[1:]))

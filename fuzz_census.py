@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import pathlib
 import concurrent.futures as cf
 import json
 import subprocess
@@ -60,6 +61,7 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="与基线比较，新增即 rc=1")
     ap.add_argument("--json", metavar="PATH")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--prune", action="store_true", help="用本次结果重写基线（只该在清零后跑）")
     a = ap.parse_args(argv)
 
     cands = candidates()
@@ -76,6 +78,16 @@ def main(argv=None):
 
     if a.json:
         Path(a.json).write_text(json.dumps({"scanned": len(cands), "found": found}, ensure_ascii=False, indent=1))
+
+    if a.prune:
+        import fuzz_baseline
+        cur = sorted({Path(n).stem for n in by_file})
+        body = "FROZEN = {\n" + "".join(f"    {n!r},\n" for n in cur) + "}" if cur else "FROZEN = {}   # 2026-12-12 清零留哨兵：不是漏写，是 0 个"
+        src = pathlib.Path(fuzz_baseline.__file__).read_text(encoding="utf-8")
+        head = src.split("FROZEN =")[0]
+        pathlib.Path(fuzz_baseline.__file__).write_text(head + body + "\n", encoding="utf-8")
+        print(f"fuzz/prune：基线写成 {len(cur)} 个")
+        return 0
 
     if a.check:
         import fuzz_baseline

@@ -1066,6 +1066,11 @@ def main(argv=None) -> int:
     ap.add_argument("--falsified-by", dest="falsified_by", help="被什么推翻（仅证伪）")
     args = ap.parse_args(argv)
 
+    if not Path(args.path).is_dir():
+        # 2026-12-12 fuzz：`@@@` 这种不存在的根会让 rglob 从错误位置扫全盘（>25s 卡死），
+        # 先判存在再干活——用法错就一句提示 + rc=2，不许装成"正在检查"。
+        print(f"× 仓库根不存在或不是目录：{args.path}", file=sys.stderr)
+        return 2
     root = Path(args.path).resolve()
 
     if args.add_round:
@@ -1138,4 +1143,5 @@ if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
-    sys.exit(main())
+    from rigcheck_util import exit_cli
+    sys.exit(exit_cli(main))

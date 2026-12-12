@@ -89,6 +89,35 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
+def exit_cli(fn, *args, **kwargs):
+    """CLI 入口包装：把「输入不存在」这类用户错误变成一句提示 + rc=2，不打栈。
+
+    2026-12-12：fuzz 实测 167 个非 bpy CLI 里 22 个（13.1%）在参数写错时抛
+    FileNotFoundError 一整屏栈；栈没信息量，rc 还常是 1（会被读成「有违规」）。
+    用法：`sys.exit(exit_cli(main))` / `sys.exit(exit_cli(main, sys.argv[1:]))`。
+    只拦「输入类」异常——其余照旧抛出，不许把真 bug 吞成用法错。
+    """
+    import sys
+    try:
+        rc = fn(*args, **kwargs)
+        return 0 if rc is None else rc
+    except FileNotFoundError as e:
+        print(f"× 输入不存在：{e.filename or e}", file=sys.stderr)
+        return 2
+    except IsADirectoryError as e:
+        print(f"× 需要文件，给的是目录：{e.filename or e}", file=sys.stderr)
+        return 2
+    except PermissionError as e:
+        print(f"× 无权限读：{e.filename or e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        msg = str(e)
+        if "not a file" in msg or "not a directory" in msg:
+            print(f"× 输入不是文件：{msg}", file=sys.stderr)
+            return 2
+        raise
+
+
 def cliop(argv, name, default=None, eq=True):
     """`--name=v` / `name=v` / `--name v` 取值（2026-12-12 收编）。
 

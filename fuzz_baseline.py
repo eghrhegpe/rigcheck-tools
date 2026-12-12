@@ -14,27 +14,4 @@
 """
 from __future__ import annotations
 
-FROZEN = {
-    'claim_scope',
-    'comment_prune_py',
-    'critique_log',
-    'defect_inv',
-    'deform_edge_forensics',
-    'eye_ruler',
-    'gen_into_outfit',
-    'glb_anim_peek',
-    'head_ratio',
-    'repack_scale_probe',
-    'seam_zones',
-    'shell_method_assign',
-    'suspect_render',
-    'uv_chart_shape',
-    'uv_diag_viz',
-    'uv_regen',
-    'uv_seam_metrics',
-    'uv_topology',
-    'verdictify',
-    'vrm_node_audit',
-    'weight_hist_probe',
-    'xatlas_pack',
-}
+FROZEN = {}   # 2026-12-12 清零留哨兵：不是漏写，是 0 个

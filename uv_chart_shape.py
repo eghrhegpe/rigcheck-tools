@@ -14,6 +14,7 @@ OptCuts 把缝压到最短，代价常常是把岛拉成细长条——片少不
 用法：
   python3 uv_chart_shape.py a.obj [b.obj ...] [--json out.json]
 """
+from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import json
 import math
@@ -150,4 +151,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(exit_cli(main))

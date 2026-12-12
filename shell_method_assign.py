@@ -115,4 +115,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys as _sys
+    from rigcheck_util import exit_cli
+    _sys.exit(exit_cli(main))

@@ -110,4 +110,5 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
-    sys.exit(main())
+    from rigcheck_util import exit_cli
+    sys.exit(exit_cli(main))

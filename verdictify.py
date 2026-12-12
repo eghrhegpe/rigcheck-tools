@@ -23,6 +23,7 @@
     运行后必跑: probe_verdict_batch2.py / verdict_plan.py --apply
 """
 from __future__ import annotations
+from rigcheck_util import exit_cli  # noqa: E402
 from core import cli
 
 import argparse
@@ -178,7 +179,8 @@ def convert_tail(path):
 
 def candidates(only_verdict=True):
     """仓内合格文件（按路径排序）。默认只要"自己已经印 VERDICT / PASS / FAIL"的，
-    避免把 400+ 个纯 `sys.exit(main())` 的工具一次性全接上——那批要独立评审。"""
+    from rigcheck_util import exit_cli
+    避免把 400+ 个纯 `sys.exit(exit_cli(main))` 的工具一次性全接上——那批要独立评审。"""
     out = []
     for dirpath, dirnames, names in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in (".git", "_archive", "archive", "__pycache__")]
@@ -235,4 +237,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(exit_cli(main))

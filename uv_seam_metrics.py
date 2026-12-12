@@ -17,6 +17,7 @@
   - 缝 = 两侧面不同片的网格边；缝长按 3D 长度累加，再用 sqrt(总表面积) 归一（量纲 1/长度）。
   - 折边 = 二面角 > --crease-deg（默认 40°）。缝压折边比例 = 折边上缝长 / 总缝长。
 """
+from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import json
 import math
@@ -406,4 +407,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(exit_cli(main))

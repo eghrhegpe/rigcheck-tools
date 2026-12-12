@@ -11,6 +11,7 @@
   top_w>=0.95 占比 = 连 2 影响里也有一根占绝对主导（等效单骨）；
   second_med = 有 2+ 影响时「第二权重」的中位（软过渡的宽度）。
 """
+from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import json
 import struct
@@ -124,4 +125,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(exit_cli(main))

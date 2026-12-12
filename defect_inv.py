@@ -241,4 +241,5 @@ def main(argv=None):
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio as _u8
     _u8()
-    sys.exit(main())
+    from rigcheck_util import exit_cli
+    sys.exit(exit_cli(main))

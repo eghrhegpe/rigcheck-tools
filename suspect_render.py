@@ -213,4 +213,5 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    from rigcheck_util import exit_cli
+    raise SystemExit(exit_cli(main))

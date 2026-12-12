@@ -299,7 +299,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    from rigcheck_util import exit_cli
     try:
-        raise SystemExit(main())
+        raise SystemExit(exit_cli(main))
     except BrokenPipeError:
         raise SystemExit(0)

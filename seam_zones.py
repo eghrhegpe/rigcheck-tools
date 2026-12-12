@@ -14,6 +14,7 @@
 
   python3 _rigcheck/seam_zones.py head.obj [--json out.json] [--png out.png]
 """
+from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import collections
 import heapq
@@ -316,4 +317,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(exit_cli(main))

@@ -16,6 +16,7 @@ cd 进 src、-c 引导），跑六件就要重打六次。这里收成一条：
   3. pack：Blender 的 pack_islands（OptCuts 不负责排版，不打包只占图集 3%～15%）
   4. measure：调 uv_seam_metrics.measure 出同一把尺子的读数
 """
+from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import json
 import os
@@ -170,7 +171,7 @@ def run_optcuts(src, dst, upper_bound, uvgami, log=None, protect=None, seam_weig
     site = os.path.join(uvgami, "site")
     if not os.path.isdir(src_dir):
         raise SystemExit("跑 optcuts 需要 --uvgami 指向解包好的 UVgami 扩展（缺 %s）" % src_dir)
-    boot = "import sys;from programs.optcuts.cli import main;sys.exit(main())"
+    boot = "import sys;from programs.optcuts.cli import main;sys.exit(exit_cli(main))"
     prefix = dst[:-len(".obj")] if dst.endswith(".obj") else dst
     stem = os.path.splitext(os.path.basename(src))[0]
     # 前缀后缀要拼成一个自洽路径：先去掉输入 stem，再由它自己拼回来
@@ -339,4 +340,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(exit_cli(main))

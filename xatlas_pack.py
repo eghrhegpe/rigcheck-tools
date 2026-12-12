@@ -75,7 +75,7 @@ def atlas_generate(verts, tris, *, brute_force=None,
     return vmapping, indices, uvs, used
 
 
-if __name__ == "__main__":
+def main(argv=None):
     import argparse
     import json
 
@@ -85,16 +85,17 @@ if __name__ == "__main__":
     ap.add_argument("--no-rotate", action="store_true")
     ap.add_argument("--brute", choices=["auto", "on", "off"], default="auto")
     ap.add_argument("--max-brute-tris", type=int, default=DEFAULT_BRUTE_MAX_TRIS)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     vs, fs = [], []
-    for line in open(args.obj, errors="ignore", encoding="utf-8"):
-        if line.startswith("v "):
-            vs.append([float(x) for x in line.split()[1:4]])
-        elif line.startswith("f "):
-            idx = [int(t.split("/")[0]) - 1 for t in line.split()[1:]]
-            for k in range(1, len(idx) - 1):
-                fs.append([idx[0], idx[k], idx[k + 1]])
+    with open(args.obj, errors="ignore", encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("v "):
+                vs.append([float(x) for x in line.split()[1:4]])
+            elif line.startswith("f "):
+                idx = [int(t.split("/")[0]) - 1 for t in line.split()[1:]]
+                for k in range(1, len(idx) - 1):
+                    fs.append([idx[0], idx[k], idx[k + 1]])
     brute = {"auto": None, "on": True, "off": False}[args.brute]
     vm, idx, uv, used = atlas_generate(
         np.asarray(vs), np.asarray(fs),
@@ -105,3 +106,10 @@ if __name__ == "__main__":
     )
     print(json.dumps({"verts": len(vs), "tris": len(fs),
                       "out_verts": len(uv), "used": used}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    from rigcheck_util import exit_cli
+    _sys.exit(exit_cli(main, _sys.argv[1:]))

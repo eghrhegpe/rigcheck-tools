@@ -76,5 +76,5 @@ def main():
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
-    from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 °/→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
-    raise SystemExit(main())
+    from rigcheck_util import ensure_utf8_stdio as _u8, exit_cli; _u8()   # GBK 控制台/管道下 °/→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
+    raise SystemExit(exit_cli(main))
