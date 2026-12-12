@@ -120,8 +120,13 @@ def _warp_line(q):
     bands = q.get("warp_bands") or []
     hot = sorted(bands, key=lambda b: -b["gt90"])[:3]
     where = "、".join(f"带{b['band']}×{b['gt90']}" for b in hot if b["gt90"]) or "无"
+    pct = q.get("warp_fold_area_pct")
+    big = q.get("warp_fold_big")
+    scale = "—" if pct is None else f"面积 {pct:.2f}%"
+    if big is not None:
+        scale += f"、大面(>0.2h²) {big} 个"
     return (f"  翘曲      max={_f(q['warp_max'], 1)}°  "
-            f"折叠(>90°)={q['warp_gt90']}  翘曲(>30°)={q['warp_gt30']}  "
+            f"折叠(>90°)={q['warp_gt90']}  翘曲(>30°)={q['warp_gt30']}  {scale}  "
             f"折叠集中在 {where}（带0=脚 … 带9=头）")
 
 

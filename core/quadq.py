@@ -159,9 +159,10 @@ def edges_from_faces(faces):
 # 翘曲分档：**读数口径，不是判据**。判据（要不要判死）只放在 rigcheck_util / topo_flow.evaluate。
 WARP_WOBBLE_DEG = 30.0   # 一般翘曲：四边形已经不平面了
 WARP_FOLD_DEG = 90.0     # 折叠：两个三角剖分法线反向，渲染时选哪条对角线都是错的
+WARP_BIG_MM2 = 10.0      # 「看得见的大面」：绝对面积 > 10 mm²（模型单位按米，与 h_mm 同一假设）
 
 
-def warp_locate(V, Q, warp, face_idx):
+def warp_locate(V, Q, warp, face_idx, area=None):
     """把「哪个四边形翘得最狠」落到身体分段上。
 
     主轴取包围盒最长的那一维（Tripo 导出是 Y-up，即身高方向），归一化后切 10 带，
@@ -190,9 +191,18 @@ def warp_locate(V, Q, warp, face_idx):
     top = np.argsort(-warp)[:8]
     hot = [{"face": int(face_idx[i]), "warp": round(float(warp[i]), 1),
             "band": int(band[i])} for i in top]
+    fold = warp > WARP_FOLD_DEG
+    # 面数会骗人：折叠面中位面积只有普通面的 1/40，数出 196 个也只占 0.09% 表面积。
+    # 所以同时报面积占比与「大面折叠数」，后者才是视觉/形变上够得着的量。
+    pct = None
+    big = None
+    if area is not None and len(area) == len(warp) and float(np.sum(area)) > 0:
+        pct = round(float(np.sum(area[fold])) / float(np.sum(area)) * 100, 3)
+        big = int((area[fold] * 1e6 > WARP_BIG_MM2).sum())
     return {"warp_max": round(float(warp.max()), 1),
             "gt30": int((warp > WARP_WOBBLE_DEG).sum()),
-            "gt90": int((warp > WARP_FOLD_DEG).sum()), "bands": bands, "hot": hot}
+            "gt90": int(fold.sum()), "bands": bands, "hot": hot,
+            "fold_area_pct": pct, "fold_big": big}
 
 
 def summarize(V, faces):
@@ -210,7 +220,7 @@ def summarize(V, faces):
     st = vertex_stats(n, faces, E)
     sing = singular_clusters(n, E, st["valence"], st["boundary"])
     arr95 = area_ratio_p95(V, faces, E)
-    wl = warp_locate(V, Q, qf["warp"], qi) if qi.size else None
+    wl = warp_locate(V, Q, qf["warp"], qi, qf["area"]) if qi.size else None
     out = {
         "verts": n, "faces": nf, "h_mm": h * 1000,
         "edge_length_cv": cv,
@@ -228,8 +238,10 @@ def summarize(V, faces):
             "warp_p95": _r(_pct(qf["warp"], 95)),
             "opp_edge_ratio_p95": _r(_pct(qf["opp_edge_ratio"], 95)),
             **({"warp_max": wl["warp_max"], "warp_gt30": wl["gt30"], "warp_gt90": wl["gt90"],
+                "warp_fold_area_pct": wl["fold_area_pct"], "warp_fold_big": wl["fold_big"],
                 "warp_bands": wl["bands"], "warp_hot": wl["hot"]} if wl else
                {"warp_max": None, "warp_gt30": 0, "warp_gt90": 0,
+                "warp_fold_area_pct": None, "warp_fold_big": None,
                 "warp_bands": [], "warp_hot": []}),
         },
         "density": {"area_ratio_p95": _r(arr95[0]), "neighbor_pairs": arr95[1]},
