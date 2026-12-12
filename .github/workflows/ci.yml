@@ -16,6 +16,10 @@ on:
     branches: [master, main, repair_armpit]   # 日常提交都在这个分支；只跑 master 等于没人看
   pull_request:
   workflow_dispatch:
+  # 文档闸的输入在主仓：主仓独自提交时本仓不触发 → 指针漂了没人看（实测 2026-12-12，
+  # 兄弟搬族后主仓连推 3 次、闸一直红着没人知道）。每晚 18:00 UTC（02:00 CST）跑一遍兜底。
+  schedule:
+    - cron: '0 18 * * *'
 
 permissions:
   contents: read
