@@ -17,6 +17,7 @@ rtt_tripo.py 的超集: 重定向 + 贴图回接 + 清源 action + GLB 导出 + 
 import bpy, sys, mathutils, json
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh, retarget_fbx_onto  # noqa: E402  （导出/主网格/重定向编排唯一实现）
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
@@ -31,7 +32,7 @@ TEX, TEXN = kv("--tex"), kv("--normal")
 RIG_NAME = kv("--rig-name", "TRipo_Rig")
 MAPJ = kv("--map")
 
-MAP = json.load(open(MAPJ, encoding="utf-8")) if MAPJ else {
+MAP = read_json(MAPJ) if MAPJ else {
     "Waist": "DEF-spine", "Spine01": "DEF-spine.001", "Spine02": "DEF-spine.002",
     "Pelvis": "DEF-spine.003", "NeckTwist01": "DEF-spine.004", "Head": "DEF-spine.005",
     "L_Clavicle": "DEF-shoulder.L", "L_Upperarm": "DEF-upper_arm.L",

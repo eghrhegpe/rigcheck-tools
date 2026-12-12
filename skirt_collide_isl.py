@@ -12,6 +12,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+import rigcheck_util as ru  # noqa: E402
 from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, bmesh
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
@@ -22,7 +23,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, selfile = argv[0], argv[1]
 def arg(k, d):
-    return _cliop(argv, k, d, eq=True)
+    return ru.cliop(argv, k, d, eq=True)
 DEG = arg("DEG", 60)
 tag = arg("TAG", "x")
 

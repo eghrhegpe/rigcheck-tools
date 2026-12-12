@@ -20,7 +20,7 @@ import json
 import sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 
 def dump(blend, out):
@@ -55,8 +55,8 @@ def dump(blend, out):
 
 
 def diff(a, b, allow_add=0, allow_parts=(), allow_bones=()):
-    A = json.load(open(a))
-    B = json.load(open(b))
+    A = read_json(a)
+    B = read_json(b)
     bad = False
     added = [n for n in B["bones"] if n not in A["bones"]]
     removed = [n for n in A["bones"] if n not in B["bones"]]

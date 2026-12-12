@@ -26,13 +26,16 @@
 import json
 import sys
 import argparse
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 REST_DEG = 45.0
 
 
 def load(path):
     try:
-        return json.load(open(path, encoding="utf-8"))
+        return read_json(path)
     except Exception as e:
         print(f"ERROR: 无法读取 {path}: {e}")
         sys.exit(1)

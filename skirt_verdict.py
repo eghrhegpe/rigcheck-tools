@@ -26,6 +26,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import skirt_eval as SE  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
@@ -42,7 +43,7 @@ if DRAW:
     F_SM = ImageFont.truetype(FONT, 14)
 
     outd = [a for a in argv if not a.startswith("--")][0]
-    J = json.load(open(os.path.join(outd, "verdict.json")))
+    J = read_json(os.path.join(outd, "verdict.json"))
     W, H = 1680, 860
     page = Image.new("RGB", (W, H), (250, 249, 246))
     d = ImageDraw.Draw(page)

@@ -29,6 +29,9 @@ import json
 import struct
 import sys
 from pathlib import Path
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 # Rigify DEF-* 骨名 → VRM 1.0 humanoid 语义名。
 # 键 = VRM 语义名，值 = DEF 骨名（不含 DEF- 前缀，匹配时自动补）。
@@ -563,7 +566,7 @@ def inject(glb_in: Path, glb_out: Path, name: str, author: str, verbose=False,
 def _load_name_map(path):
     if not path:
         return None
-    d = json.load(open(path))
+    d = read_json(path)
     return d.get("map") or d
 
 

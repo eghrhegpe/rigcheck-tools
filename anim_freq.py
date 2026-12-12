@@ -24,6 +24,9 @@ import json
 import math
 import os
 import sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -74,7 +77,7 @@ def main(argv):
     rows = {}
     total_frames = 0
     for f in files:
-        d = json.load(open(f, encoding="utf-8"))
+        d = read_json(f)
         total_frames += len(next(iter(d["bones"].values())))
         hit = {k: v for k, v in d["bones"].items() if any(p in k.lower() for p in pats)}
         rows[os.path.basename(f)] = {"frames": d.get("frame_end", 0) - d.get("frame_start", 0) + 1,

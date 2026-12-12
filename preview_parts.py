@@ -26,7 +26,7 @@ import shot_meta as SMETA  # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import write_json, read_json  # noqa: E402
 from mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
@@ -236,7 +236,7 @@ def main():
     objs.sort(key=lambda o: len(o.data.polygons), reverse=True)
     meta = {"tag": a.tag, "objects": [], "mode": None}
     if a.faceset:
-        fs = json.load(open(a.faceset, encoding="utf-8"))
+        fs = read_json(a.faceset)
         ids = fs["faces"] if isinstance(fs, dict) else fs
         tgt = next((o for o in objs if o.name == a.only_obj), objs[0])
         if a.only_obj and tgt.name != a.only_obj:

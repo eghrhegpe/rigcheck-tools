@@ -35,7 +35,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
 import blender_path
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import write_json, read_json  # noqa: E402
 BLENDER = blender_path.find()
 # 2026-12-11 改名：原名 `_bpy_piece.py` 被 toollint 当「临时脚本」扣红，
 # 而它是本脚本真正依赖的 Blender 侧内核（有 `piece_texture.py` 调用）——临时的是名字不是文件。
@@ -117,7 +117,7 @@ def bake(a):
     from PIL import Image
     import cv2
 
-    j = json.load(open(a.pack))
+    j = read_json(a.pack)
     img = np.array(Image.open(a.image).convert("RGB")).astype(np.float32)
     H, W = img.shape[:2]
     N = a.size
@@ -126,7 +126,7 @@ def bake(a):
         if "=" in kv:
             k, v = kv.split("=")
             g[k.strip()] = float(v)
-    pj = json.load(open(a.parts)) if a.parts else None
+    pj = read_json(a.parts) if a.parts else None
     if isinstance(pj, dict):
         parts = pj.get("parts", [])
         band_rel = float(pj.get("transition_band_rel", 0.15) or 0)
@@ -155,7 +155,7 @@ def bake(a):
               transition=0, band_mm=band_mm)
     # 标定闸门：换图/换件后人工读数是否还成立
     if a.calib:
-        cj = json.load(open(a.calib))
+        cj = read_json(a.calib)
         cw, ch = cj.get("image", [None, None])
         if cw and (abs(cw - W) > 0 or abs(ch - H) > 0):
             warns.append(("calib_img", f"源图 {W}x{H} 与标定 {cw}x{ch} 不一致，眼/嘴 src 框需重标"))

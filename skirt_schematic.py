@@ -21,7 +21,7 @@ if "--draw" in sys.argv:
 
     src = sys.argv[sys.argv.index("--draw") + 1]
     dst = sys.argv[sys.argv.index("--draw") + 2]
-    d = json.load(open(src, encoding="utf-8"))
+    d = read_json(src)
     bones = d["bones"]           # [{"name","head","tail","chain"}]
     verts = np.array(d["verts"])  # skirt 顶点（世界坐标，米）
     part = d.get("part", "skirt")
@@ -65,7 +65,7 @@ if "--draw" in sys.argv:
 import bpy  # noqa: E402
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 part = argv[0] if argv else "tripo_part_7"

@@ -15,7 +15,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 import shot_meta as SMETA
-from rigcheck_util import ensure_utf8_stdio
+from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 FONT_B = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
@@ -143,8 +143,8 @@ def main():
     if not dp:
         print("用法: python3 part_sheet.py --dir <part_suite 输出目录>", file=sys.stderr)
         raise SystemExit(2)
-    js = json.load(open(os.path.join(dp, "part_suite.json"), encoding="utf-8"))
-    pj = json.load(open(os.path.join(dp, "panels.json"), encoding="utf-8"))
+    js = read_json(os.path.join(dp, "part_suite.json"))
+    pj = read_json(os.path.join(dp, "panels.json"))
     gate = js["gate_mm"]
     panels = pj["panels"]
     _fail = sum(1 for p in panels if p["rec"]["verdict"] == "FAIL")

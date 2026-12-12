@@ -22,6 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import manifest  # noqa: E402  （checks 提取口径唯一实现：_checks_from_probe）
 from core.verdict import emit  # noqa: E402
 
@@ -83,8 +84,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
-    probe = json.load(open(a.probe, encoding="utf-8"))
-    asset = json.load(open(a.asset, encoding="utf-8"))
+    probe = read_json(a.probe)
+    asset = read_json(a.asset)
     checks = asset.setdefault("checks", {})
 
     derived = manifest._checks_from_probe(probe, a.probe)   # 口径唯一实现，不重写
@@ -101,7 +102,7 @@ def main():
             checks["deform_pose"] = derived["deform_pose"]
         checks["deform_bucket"] = bk
         if a.clips:
-            cl = json.load(open(a.clips, encoding="utf-8"))
+            cl = read_json(a.clips)
             checks[a.clips_key] = cl
         tmp = f"{a.asset}.tmp.{os.getpid()}"
         with open(tmp, "w", encoding="utf-8") as f:

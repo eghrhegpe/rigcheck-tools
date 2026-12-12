@@ -15,6 +15,7 @@ import bpy
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 from riglib import retarget_fbx_onto  # noqa: E402  （重定向编排唯一实现，R14-F4）
 
 FBX = OUT = MAPJ = None
@@ -26,7 +27,7 @@ def _parse_args():
     global FBX, OUT, MAPJ, MAP
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     FBX, OUT, MAPJ = argv[0], argv[1], argv[2]
-    MAP = json.load(open(MAPJ, encoding="utf-8"))
+    MAP = read_json(MAPJ)
 
 
 def main():

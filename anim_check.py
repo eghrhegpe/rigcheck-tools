@@ -17,7 +17,7 @@
 import bpy, sys, os, json, math
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 HAIR_KEYS = ("hair", "髪", "发", "发型", "bangs", "ponytail", "braid", "ahoge", "sidelock")
 
@@ -175,7 +175,7 @@ if __name__ == "__main__":
     # 按文件名合并，避免分批跑时相互覆盖（首版会整份重写，已修）
     p = "/home/user/dev/AI-3d-model-library/_rigcheck/reports/anim_check.json"
     try:
-        old = {r["file"]: r for r in json.load(open(p))}
+        old = {r["file"]: r for r in read_json(p)}
     except Exception:
         old = {}
     for r in out:

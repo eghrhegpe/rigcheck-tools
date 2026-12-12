@@ -15,7 +15,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
-    return _cliop(argv, k, d, eq=True)
+    return ru.cliop(argv, k, d, eq=True)
 TAG = arg("TAG", "x"); SHOT = arg("SHOT", 0)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -119,6 +119,7 @@ print("ARMBONE forearm.R head(%+.3f,%+.3f,%.3f) len=%.3f" % (fa[0].x, fa[0].y, f
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 
 print("\n=== 目标岛清单（按命中数）===")

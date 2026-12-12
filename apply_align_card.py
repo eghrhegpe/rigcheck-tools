@@ -16,6 +16,9 @@
 import argparse, json, os, math
 import bpy
 from mathutils import Matrix
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 
 def load_obj(path):
@@ -51,7 +54,7 @@ def main():
     ap.add_argument("--tex-body")
     a = ap.parse_args()
 
-    card = json.load(open(a.card, encoding="utf-8"))
+    card = read_json(a.card)
     s, dz, dy, dx, src = raw_from_card(card)
     print("card %s  s=%.4f dz=%.4f dy=%+.4f dx=%+.4f  [%s]" % (card.get("asset", "?"), s, dz, dy, dx, src))
 

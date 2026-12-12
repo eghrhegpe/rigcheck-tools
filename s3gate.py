@@ -30,7 +30,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # noqa: E402
-                           S3_WELDED_OK_GATE, repo_rel, sha256_of, face_pressure)
+                           S3_WELDED_OK_GATE, repo_rel, sha256_of, face_pressure, read_json)
 
 rigcheck_util.ensure_utf8_stdio()
 
@@ -327,7 +327,7 @@ def gate_glb(path, intent="bind"):
         tmp = os.path.join(os.environ.get("TEMP", "/tmp"), "s3gate_glbuv.json")
         with contextlib.redirect_stdout(io.StringIO()):   # 取数不刷屏（完整读数请直跑 glb_uv_peek）
             glb_uv_peek.main(path, json_out=tmp)
-        rep = json.load(open(tmp, encoding="utf-8"))
+        rep = read_json(tmp)
         os.remove(tmp)
         isl = rep.get("uv_islands")
         ro["uv_islands"] = isl

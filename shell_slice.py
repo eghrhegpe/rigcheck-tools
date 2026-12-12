@@ -29,6 +29,7 @@ import sys
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 import mesh_topo  # noqa: E402
 import uv_peek  # noqa: E402
@@ -270,7 +271,7 @@ def main(argv):
         raise SystemExit("需要 --sheet、--groups、--outdir")
 
     obj = read_obj(src)
-    rows = _norm_sheet(json.load(open(sheet, encoding="utf-8")))
+    rows = _norm_sheet(read_json(sheet))
     table, stats, lab, remap = match_shells(obj, rows)
 
     # 面 id → 壳编号；面 id 用第一个角的焊后顶点根回查，天然与壳统计一致

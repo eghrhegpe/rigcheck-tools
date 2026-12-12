@@ -7,6 +7,7 @@
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import reportlib
 
 KNOWN_KEYS = {
@@ -79,7 +80,7 @@ def main(argv=None):
         n, _, l = t.partition(":"); tags[n] = l
     items = []
     for p in ins:
-        items.append((p, json.load(open(p, encoding="utf-8")), tags.get(os.path.basename(p))))
+        items.append((p, read_json(p), tags.get(os.path.basename(p))))
     rep = aggregate(items)
     reportlib.emit("RIG_GATE", rep, kv("--out"))
     return 0 if rep["verdict"] == "OK" else 1

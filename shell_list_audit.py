@@ -19,6 +19,7 @@ import sys
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 from shell_slice import _norm_sheet, _col, read_obj, shell_stats, fp  # noqa: E402
 
@@ -106,7 +107,7 @@ def main(argv):
 
     obj = read_obj(src)
     obj["path"] = src
-    rows = _norm_sheet(json.load(open(sheet, encoding="utf-8")))
+    rows = _norm_sheet(read_json(sheet))
     idx = _col(rows)
     shells, lab, remap = shell_stats(obj["verts"], obj["faces"])
     corner_lab = uv_island_per_face(obj)

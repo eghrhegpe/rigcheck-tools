@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import json, math
 from PIL import Image, ImageDraw, ImageFont
 import argparse
@@ -7,7 +8,7 @@ ap=argparse.ArgumentParser()
 ap.add_argument("--data", default="/tmp/heat_data.json")
 ap.add_argument("--outdir", default="/tmp/heat")
 a=ap.parse_args()
-D=json.load(open(a.data))
+D=read_json(a.data)
 import os; os.makedirs(a.outdir, exist_ok=True)
 OUT=a.outdir
 F='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'

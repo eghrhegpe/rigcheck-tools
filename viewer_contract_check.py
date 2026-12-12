@@ -30,7 +30,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, free_port, http_json, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
@@ -66,7 +66,7 @@ def main():
         a.asset = dirs[0]
         print(f"[contract_check] 夹具模式：合成读数 {a.asset}（真实 reports/defect 为空也能跑完四页）")
 
-    contract = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"), encoding="utf-8"))
+    contract = read_json(os.path.join(HERE, "defect_viewer", "contract.json"))
     # 启动冒烟：注入最早期的错误采集（addScriptToEvaluateOnNewDocument 在页面脚本前执行，
     # 否则 app.js 里模块级抛错只能表现为「等不到 __viewerReady」，归因全靠猜）
     BOOT_PROBE = ("window.__bootErrs=[];"

@@ -24,6 +24,7 @@ import bpy
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 import asset_contract as ac  # noqa: E402  五项的唯一实现
 import verdict_map as qa       # noqa: E402  六档 QA 结论（docs/1157，additive）
@@ -118,7 +119,7 @@ def island_baseline_diff(stats, path):
     fp = os.path.abspath(path)
     if os.path.isfile(fp):
         try:
-            raw = json.load(open(fp, encoding="utf-8"))
+            raw = read_json(fp)
             meta = raw.pop("_meta", {}) or {}
             base = {k: v for k, v in raw.items() if not k.startswith("_")}
         except Exception:

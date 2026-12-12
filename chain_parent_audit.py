@@ -31,7 +31,7 @@ _LEGACY = list(NAMES)
 
 def _from_tags(path):
     """从标签单源派生骨表与根映射（换资产只换 JSON，不改脚本）。"""
-    d = json.load(open(path))
+    d = read_json(path)
     raw = d.get("tags")
     tags = raw if isinstance(raw, list) else (list(raw.values()) if isinstance(raw, dict) else d)
     names, seen = [], set()
@@ -57,6 +57,7 @@ def _ref(pmx):
                                    types={'MESH', 'ARMATURE', 'MORPHS'}, clean_model=True)
     arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
     return {b.name: (b.parent.name if b.parent else "") for b in arm.data.bones}
+from rigcheck_util import read_json  # noqa: E402
 
 
 def main(argv):

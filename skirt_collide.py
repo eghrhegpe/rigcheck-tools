@@ -9,7 +9,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 from core.skirt import collide   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,json,os
 from mathutils import Matrix
@@ -58,7 +58,7 @@ else:
     fs=[p for p in me.polygons if all(ws[i]>0.15 for i in p.vertices)]
 legcache = next((a.split("=",1)[1] for a in argv if a.startswith("legs=")), None)
 if legcache and os.path.exists(legcache):
-    blob=json.load(open(legcache))
+    blob=read_json(legcache)
     if isinstance(blob,list): blob={"n":0,"idx":blob}
     idx=set(blob["idx"])
     if blob["n"] and blob["n"]!=len(me.vertices):

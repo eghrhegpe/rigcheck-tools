@@ -38,6 +38,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 from part_peek import analyze, load_mesh  # noqa: E402  （焊 0.1mm 连通块、OBJ/GLB 读取唯一实现，别在这儿重写一套）
 import edge_diag  # noqa: E402  （边分类唯一实现，服务端四图同口径）
@@ -501,7 +502,7 @@ def main(argv=None):
     has_edges = True
     if os.path.isfile(out):
         try:
-            has_edges = "defect_edges" in json.load(open(out, encoding="utf-8"))
+            has_edges = "defect_edges" in read_json(out)
         except Exception:
             has_edges = False
     if (os.path.isfile(out) and os.path.getmtime(out) >= os.path.getmtime(path)

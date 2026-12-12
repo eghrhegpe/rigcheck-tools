@@ -1,12 +1,13 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import json, numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import sys, pathlib
 W = sys.argv[1] if len(sys.argv) > 1 else "."
-d=json.load(open(f"{W}/sweep_full.json"))
+d=read_json(f"{W}/sweep_full.json")
 bones=d["bones"]; parts=sorted(d["static"])
 fig, axes = plt.subplots(2,1, figsize=(13.5,7.4), dpi=170)
 for ax,(ang,key,title,vmin,vmax) in zip(axes, [(45,"p999","p99.9 stretch @ spine/limb 45°",1.0,4.0),(45,"spikes_gt10mm",">10mm spikes @45°",0,120)]):

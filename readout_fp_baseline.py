@@ -15,94 +15,16 @@
 # parts / _diff_* / uv / defect（+texture/s3gate 前瞻）；聚合台账（selection/provenance/critique）
 # 与点云料（three/selfint/deform/根级散件/legacy）不在此域。
 FROZEN_FILES = [
-    # R38-F8（2026-12-04）：规则 16 不再把裸 `rev` 当判据版本的同义词，要求 rev **说得出
-    # 是谁算的**（具名键 `tool_rev`，或与 `tool`/`glb_sha256` 成对）。这两份是「一次性脚本
-    # 直写 `{src_sha, rev}`、没记 `tool`」的存量：生产者脚本已归档进 `绑定过程石山/`，
-    # 无从回溯是哪一版算的，值也不能代填 ⇒ 按存量冻结（名单只减不增）。要解冻就重跑
-    # uv 读数（`uv_peek` 走 `tool_rev` 契约），跑完把这两条删掉。
+    # 2026-12-12 对账：73 → 4。删掉的 69 条里，两类都不该在名单里：
+    #   · 23 条**幽灵豁免**——文件已不在盘上（defect/* 那批）。旧 `gone` 判据把
+    #     "文件不存在"直接排除，所以这 23 条既不算缺项也不报警，名单永远对账平衡。
+    #   · 46 条**判词卡**——`uv/*_uv.json` 只有 `vt` 一个数（"有没有 UV"的布尔判断），
+    #     重扫一次就覆盖；判据升级不会让它们"旧值不重算"。把它们算进豁免，等于用
+    #     73 条白条保护 0 个风险。
+    # 规则 16 的范围也同步收窄：JSON 里除 `vt` 外没有任何数值字段 → 不进指纹契约。
+    # 剩下这 4 条是真·测量读数（island_stats 两份 + parts 两份），重算要 Blender/点云，留白。
     "uv/千恋万花-常陆茉子/island_stats_A_20261202.json",
     "uv/千恋万花-常陆茉子/island_stats_B_20261202.json",
-    # part_peek 契约（src_sha+tool_rev）落地前的 2 份旧件——重算秒级，但重跑会带
-    # `--force` 连锁语义，留给触碰它们的下一轮顺手补：
     "part/千恋万花-朝武芳乃/fangnai_plain.obj_parts.json",
     "part/闪耀星骑士-静羽-心愿/静羽-心愿-v2-局部重绘1-v1_parts.json",
-]
-# family 兜底白名单不再单独消费（规则 16 定性为逐件实读数域），defect 家族逐件列：
-FROZEN_FILES += [
-    'defect/千恋万花-丛雨/defect_congyu_quad.json',
-    'defect/千恋万花-丛雨/defect_congyu_sym_seamverify.json',
-    'defect/千恋万花-丛雨/defect_congyu_textured.json',
-    'defect/千恋万花-常陆茉子/defect_matsuri_tri.json',
-    'defect/千恋万花-朝武芳乃/animdefect_fangnai.json',
-    'defect/千恋万花-朝武芳乃/animdefect_fangnai_seamverify.json',
-    'defect/千恋万花-朝武芳乃/defect_fangnai_obj.json',
-    'defect/千恋万花-朝武芳乃/defect_fangnai_sym.json',
-    'defect/千恋万花-朝武芳乃/fangnai_sym_bend.json',
-    'defect/千恋万花-鞍马小春/defect_koharu_sym.json',
-    'defect/千恋万花-马庭芦花/defect_luhua_sym.json',
-    'defect/千恋万花-马庭芦花/defect_luhua_sym_tpose.json',
-    'defect/千恋万花-马庭芦花/defect_luhua_sym_yun.json',
-    'defect/战舰少女-独角兽/defect_unicorn_tripo.json',
-    'defect/战舰少女-独角兽/defect_unicorn_tripo_posed.json',
-    'defect/战舰少女-独角兽/defect_unicorn_tripo_seam.json',
-    'defect/永不枯萎的世界与终焉之花-莲/defect_lian_tri.json',
-    'defect/永不枯萎的世界与终焉之花-莲/lian_pbr_xfer_probe.json',
-    'defect/永不枯萎的世界与终焉之花-莲/lian_tri_bend.json',
-    'defect/碧蓝航线-独角兽/defect_unicorn.json',
-    'defect/碧蓝航线-独角兽/defect_unicorn_animated.json',
-]
-# uv 零 UV 件 62 份（{file,verdict,vt} 三键小件）——重算无信息增益；_selection 的
-# freshness 判 unpinned 已显式标注。2026-12-02 盘点（普查快照 20 份过时，实盘 62）：
-FROZEN_FILES += [
-    'uv/千恋万花-丛雨/丛雨-和服1_uv.json',
-    'uv/千恋万花-丛雨/丛雨-和服2_uv.json',
-    'uv/千恋万花-丛雨/丛雨-和服3_uv.json',
-    'uv/千恋万花-丛雨/丛雨-和服4_uv.json',
-    'uv/千恋万花-丛雨/丛雨-居家服-v1_uv.json',
-    'uv/千恋万花-丛雨/丛雨-居家服-v2_uv.json',
-    'uv/千恋万花-丛雨/丛雨-居家服-v3_uv.json',
-    'uv/千恋万花-丛雨/丛雨-校服-v1_uv.json',
-    'uv/千恋万花-丛雨/丛雨-校服-v2_uv.json',
-    'uv/千恋万花-丛雨/丛雨-校服-v3_uv.json',
-    'uv/千恋万花-丛雨/丛雨-神刀服-v1_uv.json',
-    'uv/千恋万花-丛雨/丛雨-神刀服-v2_uv.json',
-    'uv/千恋万花-丛雨/丛雨-神刀服-v3_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-v1_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-v2_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-v3_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-v4_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-居家服-v1_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-居家服-v2_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-居家服-v3_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-居家服-v4_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-私服-v1-全选-1_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-私服-v1-胸腰-2_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-私服-v1_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-私服-v2_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-私服-v3_uv.json',
-    'uv/千恋万花-朝武芳乃/朝武芳乃-私服-v4_uv.json',
-    'uv/千恋万花-马庭芦花/千恋万花-马庭芦花__生成源（tripo3d-p2）__智能网格__马庭芦花-v3_uv.json',
-    'uv/千恋万花-马庭芦花/马庭芦花-v1_uv.json',
-    'uv/千恋万花-马庭芦花/马庭芦花-v2_uv.json',
-    'uv/千恋万花-马庭芦花/马庭芦花-v4_uv.json',
-    'uv/战舰少女-独角兽/独角兽1_uv.json',
-    'uv/战舰少女-独角兽/独角兽2_uv.json',
-    'uv/战舰少女-独角兽/独角兽3_uv.json',
-    'uv/战舰少女-独角兽/独角兽4_uv.json',
-    'uv/永不枯萎的世界与终焉之花-莲/永不枯萎的世界与终焉之花-莲__生成源（tripo3d-p2）__智能网格__3-blender拆四边面模型__莲-水手服2 (1)_uv.json',
-    'uv/碧蓝航线-独角兽/独角兽-幸福乐章1_uv.json',
-    'uv/碧蓝航线-独角兽/独角兽-幸福乐章2_uv.json',
-    'uv/碧蓝航线-独角兽/独角兽-幸福乐章3_uv.json',
-    'uv/碧蓝航线-独角兽/独角兽-幸福乐章4_uv.json',
-    'uv/闪耀星骑士-静羽-心愿/静羽-心愿-v1-局部重绘1_uv.json',
-    'uv/闪耀星骑士-静羽-心愿/静羽-心愿-v1_uv.json',
-    'uv/闪耀星骑士-静羽-心愿/静羽-心愿-v2-局部重绘1_uv.json',
-    'uv/闪耀星骑士-静羽-心愿/静羽-心愿-v2_uv.json',
-    'uv/闪耀星骑士-静羽-心愿/静羽-心愿-v3_uv.json',
-    'uv/闪耀星骑士-静羽-心愿/静羽-心愿-v4_uv.json',
-]
-# 根级已冻结散件里的 2 份 bend（连 generated 都缺，同 defect 家族「料」处置）：
-FROZEN_FILES += [
-    "fangnai_sym_bend.json",
-    "lian_tri_bend.json",
 ]

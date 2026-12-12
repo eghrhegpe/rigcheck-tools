@@ -12,6 +12,7 @@
 import bpy, sys, math, bmesh
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from core.rig import new_bone  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix
@@ -19,7 +20,7 @@ from mathutils import Vector, Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outg = argv[0], argv[1]
 def arg(k, d):
-    return _cliop(argv, k, d, eq=True)
+    return ru.cliop(argv, k, d, eq=True)
 ZCAP = arg("ZCAP", 0.68); BAND = arg("BAND", 0.10); FILLBODY = arg("FILLBODY", 1)
 WPZ = arg("WPZ", 0.10)
 SKB = arg("SKB", 1)

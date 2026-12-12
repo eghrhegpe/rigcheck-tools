@@ -5,6 +5,9 @@
 """
 import json
 import sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 def draw_audit(png, all_edges, bridge_edges, ring_marks, seam_mm, table_rows, verdict, note, xr, zr, n_faces=0):
     import matplotlib
@@ -103,8 +106,8 @@ def draw_audit(png, all_edges, bridge_edges, ring_marks, seam_mm, table_rows, ve
 
 
 def main():
-    side = json.load(open(sys.argv[1]))
-    metrics = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else side["metrics"]
+    side = read_json(sys.argv[1])
+    metrics = read_json(sys.argv[2]) if len(sys.argv) > 2 else side["metrics"]
     out = sys.argv[3] if len(sys.argv) > 3 else sys.argv[1].replace(".rings.json", "_audit.png")
     rows = side["table_rows"]
     verdict = side["verdict"]

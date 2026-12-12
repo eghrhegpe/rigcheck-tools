@@ -37,7 +37,7 @@ import os
 import sys
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import script_argv
+from rigcheck_util import script_argv, read_json  # noqa: E402
 
 TOOL_REV = 1
 DEFAULT_HEAD_CENTER = (0.005, 0.026, 0.878)
@@ -158,7 +158,7 @@ def _obj_mode(args):
                                      note="缺 --face-faceset；按面积/壳数猜不出贴片组")
         else:
             ids = _load_faceset(ff, n, record=False)
-            _d = json.loads(open(ff, encoding="utf-8").read())
+            _d = read_json(ff)
             asset = _d.get("asset") if isinstance(_d, dict) else None
             bad_range = [i for i in ids if i < 0 or i >= len(faces)]
             bad_hair = [i for i in ids if 0 <= i < len(faces) and hair_mask[i]]

@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rigcheck_util import read_json  # noqa: E402
 
 REV = 1
 
@@ -39,7 +40,7 @@ def main():
     from mathutils import Vector
 
     a = parse_args()
-    spec = json.load(open(a.joints, encoding="utf-8"))
+    spec = read_json(a.joints)
     bones_spec = spec["bones"]
 
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]

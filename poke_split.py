@@ -15,7 +15,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import addon_utils
 import skirt_vis_core as VC
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outj = argv[0], argv[1]
@@ -82,7 +82,7 @@ for ang in ANGS:
 write_json(outj, rows, indent=1)
 print("SPLIT_JSON", outj)
 if ASSET and os.path.exists(ASSET):
-    doc = json.load(open(ASSET, encoding="utf-8"))
+    doc = read_json(ASSET)
     mv = doc.setdefault("measured", {}).setdefault("overlap_vis", {})
     mv["metric"] = "只看最外层外裙(part_7)：腿三角落在裙面外侧的三角对/面积；内衬单列（腿在内衬外≠可见）"
     mv["source"] = "poke_split.py " + os.path.basename(src)

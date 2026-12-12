@@ -27,6 +27,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from rigcheck_util import read_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 CANON = os.path.join(HERE, "pose_canonical.py")
@@ -40,7 +41,7 @@ def _declared_facing(blend, asset_arg=""):
     for c in cand:
         if c and os.path.exists(c):
             try:
-                d = json.load(open(c, encoding="utf-8"))
+                d = read_json(c)
             except Exception as e:      # noqa: BLE001  坏读数被静默跳过 = 这颗候选「没意见」，必须出声
                 print("[postbuild_gate] 跳过坏读数 %s：%s: %s" % (c, type(e).__name__, e), file=sys.stderr)
                 continue
@@ -83,7 +84,7 @@ def main(argv):
                 print(line)
 
     doc_path = os.path.join(out, "pose_canonical.json")
-    doc = json.load(open(doc_path, encoding="utf-8")) if os.path.exists(doc_path) else None
+    doc = read_json(doc_path) if os.path.exists(doc_path) else None
     if doc is None:
         print("POSTBUILD FAIL 没产出读数（rc=%d）\n%s" % (r.returncode, log[-600:]))
         return 1 if r.returncode in (0, 1) else r.returncode

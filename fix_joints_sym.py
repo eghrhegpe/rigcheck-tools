@@ -23,7 +23,7 @@ import shutil
 import sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 PAIRS = [
     ("left_shoulder", "right_shoulder"),
@@ -41,7 +41,7 @@ NEAR_GROUND = 0.15   # 手尖/腕低于此高度(15cm) = 崩到底（按 ~1m 角
 
 
 def load(path):
-    return json.load(open(path, encoding="utf-8"))
+    return read_json(path)
 
 
 def sym_pairs(j):

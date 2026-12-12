@@ -19,7 +19,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 # DEF ↔ MMD（只列有确定对应关系的；两侧各一组）
 PAIRS = {
@@ -115,7 +115,7 @@ def main(argv):
         return 0
     # apply
     bones_json, out_npy = pos[0], pos[1]
-    B = json.load(open(bones_json))
+    B = read_json(bones_json)
     bpy.ops.wm.open_mainfile(filepath=src)
     arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
     for pb in arm.pose.bones:

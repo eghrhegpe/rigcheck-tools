@@ -87,7 +87,8 @@ check_true("未知目标给相近候选", isinstance(ref_x.get("candidates"), li
 # 进了 TOOLS 台账但 run.py 不直接调（entry=None）的一次性工具：不冒充子命令
 ref_bs = code_index.references("batch_shots_backfill", MODS)
 check_true("台账件识别", ref_bs.get("in_tools"))
-check_true("entry=None 不被当成子命令", not ref_bs.get("entry"), ref_bs.get("entry"))
+check_true("entry=None 与通用 raw 都不算专属子命令",
+           not ref_bs.get("entry") or ref_bs.get("entry") == "raw", ref_bs.get("entry"))
 
 # ── ⑥ 子命令接线 ──
 p = run("symbols", "cmd_refs", "--json")

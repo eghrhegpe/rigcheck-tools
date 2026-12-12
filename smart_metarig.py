@@ -39,7 +39,7 @@ V = Vector
 # 标签与 stageA 帧的 .L/.R 侧别相反（ARP"left"读数在 stageA 帧落在 -X，
 # 对应 GT 的 .R）。这里交换键名后，J["left_*"] 喂 .L 骨，与 GT 侧别一致。
 ROT_BACK = Matrix.Rotation(-YAW, 4, 'Z')
-data = json.load(open(JOINTS, encoding="utf-8"))
+data = read_json(JOINTS)
 raw = {k: (ROT_BACK @ V(v)).to_tuple()[:3] for k, v in data["joints"].items()}
 J = {}
 for k, v in raw.items():
@@ -87,6 +87,9 @@ print("[smart_metarig] head_tip ok: gap=%.1f mm" % (_gap * 1000))
 
 # ---------- 2. metarig：抓默认，断连接（stageA 原样） ----------
 import addon_utils
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 addon_utils.enable("rigify", default_set=True, persistent=True)
 bpy.ops.object.armature_human_metarig_add()
 meta = bpy.context.active_object
@@ -187,7 +190,7 @@ for side in ("L", "R"):
 # 缺关节沿现有读数线性插值/外推；整指缺读数回退上面的默认缩放。
 # palm.0N：head = wrist→指根 30% 处，tail = 指根（palm.01↔index … palm.04↔pinky）。
 if "--fingers" in argv:
-    FJ = json.load(open(argv[argv.index("--fingers") + 1], encoding="utf-8"))
+    FJ = read_json(argv[argv.index("--fingers") + 1])
     FING2BONE = {"index": "f_index", "middle": "f_middle", "ring": "f_ring",
                  "pinky": "f_pinky", "thumb": "thumb"}
     PALM = {"index": "palm.01", "middle": "palm.02", "ring": "palm.03", "pinky": "palm.04"}

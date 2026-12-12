@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from rigcheck_util import ensure_utf8_stdio, repo_rel   # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
 
 ensure_utf8_stdio()
 import viewer_serve as vs                                # noqa: E402
@@ -42,7 +42,7 @@ def collect_need() -> list[tuple[str, str]]:
     hot_items = {}
     for fp in glob.glob(os.path.join(str(HERE), "reports", "uv", "*", "*.json")):
         try:
-            c = json.load(open(fp, encoding="utf-8"))
+            c = read_json(fp)
         except Exception:
             continue
         if c.get("tool") == "uv_area_budget.py":

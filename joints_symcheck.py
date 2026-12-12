@@ -23,7 +23,7 @@ if HERE not in sys.path:
 from fix_joints_sym import check  # noqa: E402  （判据唯一实现，含 PAIRS/X_TOL/Z_TOL）
 _sys = sys
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
-from rigcheck_util import ensure_utf8_stdio as _u8, asset_dir_candidates   # noqa: E402
+from rigcheck_util import ensure_utf8_stdio as _u8, asset_dir_candidates, read_json  # noqa: E402
 _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
 
 
@@ -67,7 +67,7 @@ def main(root=None):
     paths = candidates(root)
     for p in paths:
         asset = p.parent.parent.parent.name      # <asset>/.work/<sub>/joints.json
-        j = json.load(open(p, encoding="utf-8"))["joints"]
+        j = read_json(p)["joints"]
         print("===", asset, "===")
         bad = check(j)
         print("  →", ("★%d 对可疑，需修" % bad) if bad else "全部对称 PASS")

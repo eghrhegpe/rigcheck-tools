@@ -8,6 +8,9 @@ import argparse
 import html
 import json
 import os
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 C_TP = "#7fb4ff"    # 上游 tripo
 C_HY = "#ffb95c"    # 上游 混元
@@ -86,7 +89,7 @@ def main():
     ap.add_argument("--json", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    d = json.load(open(a.json, encoding="utf-8"))
+    d = read_json(a.json)
     S = d["sets"]
     h_map = {t: s["h_mm"] for t, s in S.items()}
     dl = S["deli"]

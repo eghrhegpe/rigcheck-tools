@@ -29,7 +29,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
@@ -57,8 +57,7 @@ window.__accName = accName;
 def main():
     # 147 B3：DOM id 从 contract.json 的 dom_ids 段取（第二真源根治）——页面 JS 模板里的
     # getElementById 在加载时用此映射替换占位符。id 改名只改 contract.json，脚本不动。
-    dom_ids = json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),
-                             encoding="utf-8"))["dom_ids"]
+    dom_ids = read_json(os.path.join(HERE, "defect_viewer", "contract.json"))["dom_ids"]
     dom_ids.pop("_doc", None)
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", default=target_pick.pick("first_multi_outfit"), help="资产目录名")

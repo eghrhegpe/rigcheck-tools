@@ -8,8 +8,11 @@ P1b: 单骨 max/min > 1.5 -> SPLIT（组内该骨存在两群），报告簇成�
 """
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 import json, os, sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
-D = json.load(open(os.path.join(HERE, "reports", "bone_ledger.json")))
+D = read_json(os.path.join(HERE, "reports", "bone_ledger.json"))
 TOL = D.get("tol", 0.05)
 SPLIT_RATIO = 1.5
 NAME_COVER = 0.90

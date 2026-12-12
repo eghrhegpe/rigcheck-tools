@@ -7,6 +7,9 @@
   所以校验必须比代码更严，否则「写错一个名字」会静默通过。
 """
 import json, os
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 KNOWN = {"asset", "chains", "allow_bones", "semantic", "regions", "thresholds"}
 DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules", "unicorn.json")
@@ -20,7 +23,7 @@ def load(path=None):
     p = path or DEFAULT_PATH
     if not path or not os.path.exists(p):
         return None
-    d = json.load(open(p, encoding="utf-8"))
+    d = read_json(p)
     unknown = set(d) - KNOWN
     if unknown:
         raise ValueError(f"规则表有未知键 {sorted(unknown)}，允许 {sorted(KNOWN)}")

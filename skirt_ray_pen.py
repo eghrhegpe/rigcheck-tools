@@ -46,7 +46,7 @@ SETTLE = arg("settle", 48)
 Z0, Z1 = arg("z0", 0.395), arg("z1", 0.560)   # 裙区（裙 0.407–0.534，两端各留 1cm）
 
 import addon_utils  # noqa: E402
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+replace / 显式 UTF-8 读回）
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 bpy.ops.wm.open_mainfile(filepath=src)
 sc = bpy.context.scene
@@ -217,7 +217,7 @@ doc = {"src": os.path.basename(src), "z": [Z0, Z1], "settle": SETTLE, "rows": ro
 write_json(outj, doc, indent=1)
 asset_p = arg("asset", "")
 if asset_p and os.path.exists(asset_p):
-    a = json.load(open(asset_p, encoding="utf-8"))
+    a = read_json(asset_p)
     ov = a.setdefault("measured", {}).setdefault("overlap", {})
     ov["metric"] = "面-面三角交叠对数（裙件 vs 腿件，BVHTree.overlap）"
     ov["source"] = "skirt_ray_pen.py " + os.path.basename(src)

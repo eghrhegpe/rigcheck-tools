@@ -909,6 +909,50 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
+_UNSET = object()
+
+
+def read_json(path, default=_UNSET):
+    """读数读回唯一写法（2026-12-12）：显式 UTF-8 + 上下文管理器，取代 `json.load(open(p))`。
+
+    `json.load(open(p))` 两个毛病：①文件句柄靠 GC 回收，CPython 之外不保证；②open 用 locale
+    默认编码，换台机器（非 UTF-8 locale）读中文读数就炸。坏 JSON 照旧抛 JSONDecodeError——
+    半截读数应该炸，不该静默返回 default（要容错就显式传 default）。
+    """
+    import json
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        if default is _UNSET:
+            raise
+        return default
+
+
+def cliop(argv, name, default=None, eq=True):
+    """`--name=v` / `name=v` / `--name v` 取值（2026-12-12 收编）。
+
+    起因：15 个 skirt/cloth 脚本的 `arg(name, default)` 一律 `return _cliop(argv, ...)`，
+    而 `_cliop` **全仓无定义**——只要走到 `arg()` 就 NameError（Blender 专跑，pytest 看不见）。
+    这里补一个唯一实现：先找 `--name=v` / `name=v`（eq=True），再找 `--name v`；都没有给 default。
+    返回值：命中返回字符串，未命中原样返回 default（调用方自己 float()/split()）。
+    """
+    if argv is None:
+        return default
+    keys = (f"--{name}", name) if not str(name).startswith("-") else (name,)
+    if eq:
+        for tok in argv:
+            for k in keys:
+                if tok.startswith(k + "="):
+                    return tok.split("=", 1)[1]
+    for i, tok in enumerate(argv[:-1]):
+        if tok in keys:
+            nxt = argv[i + 1]
+            if not nxt.startswith("--"):
+                return nxt
+    return default
+
+
 def write_json(path, obj, atomic: bool = True, indent: int = 0) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 

@@ -26,9 +26,10 @@ rdir = A[A.index("--render") + 1] if "--render" in A else None
 save = A[A.index("--save") + 1] if "--save" in A else None
 sh_d = float(A[A.index("--shoulder-d") + 1]) if "--shoulder-d" in A else 0.075
 sh_d_given = "--shoulder-d" in A   # 显式给了就必须生效，不能再被 joints 覆盖
-JNT = json.load(open(A[A.index("--joints") + 1])) if "--joints" in A else None
+JNT = read_json(A[A.index("--joints") + 1]) if "--joints" in A else None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 from core.topo import components  # noqa
 
 U, F, HD = 17.5, 15.2, 10.8   # 上臂/前臂/手 占身高%

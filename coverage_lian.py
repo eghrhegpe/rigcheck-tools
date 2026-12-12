@@ -25,6 +25,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from rigcheck_util import read_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 DEFAULT_BLEND = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/"
@@ -596,7 +597,7 @@ def main(argv):
         facts["hair"]["cov_front"] = visible_coverage(pngs.get("front", ""))
         facts["hair"]["cov_back"] = visible_coverage(pngs.get("back", ""))
     pose = {"fail": None} if a.no_pose else pose_invariants(a.blend)
-    asset = json.load(open(a.asset, encoding="utf-8")) if os.path.exists(a.asset) else None
+    asset = read_json(a.asset) if os.path.exists(a.asset) else None
     humanoid = humanoid_cover(a.blend)
     facts["seam"] = seam_facts(a.blend)
     rows = build_rows(facts, pose, asset, hair_low_min=a.hair_low_min, humanoid=humanoid)

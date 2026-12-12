@@ -24,7 +24,7 @@ def _draw_main(argv):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    D = json.load(open(argv[1]))
+    D = read_json(argv[1])
     rows = D["rows"]
     zz = np.array([r["z"] for r in rows])
     r90 = np.array([r["r90"] for r in rows])
@@ -64,7 +64,7 @@ import bpy, bmesh
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, part, png = argv[0], argv[1], argv[2]

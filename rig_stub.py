@@ -29,6 +29,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from rigcheck_util import read_json  # noqa: E402
 import anthropometry as AN  # noqa: E402
 
 
@@ -78,7 +79,7 @@ def load_joints_table(path, ob, H):
          只给一道距离闸会漏开口壳：一片开口布贴在骨旁，最近面距离 1mm，但那一圈没皮。
     """
     from mathutils.bvhtree import BVHTree
-    tab = json.loads(open(path).read())
+    tab = read_json(path)
     verts = [ob.matrix_world @ v.co for v in ob.data.vertices]
     faces = [tuple(pp.vertices) for pp in ob.data.polygons]
     bvh = BVHTree.FromPolygons(verts, faces, all_triangles=False)

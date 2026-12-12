@@ -11,6 +11,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+import rigcheck_util as ru  # noqa: E402
 
 import os, sys
 from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
@@ -23,7 +24,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap = argv[0], float(argv[1])
 def arg(k, d):
-    return _cliop(argv, k, d, eq=True)
+    return ru.cliop(argv, k, d, eq=True)
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
 RL = arg("RL", 0.09)

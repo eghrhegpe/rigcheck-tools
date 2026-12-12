@@ -21,6 +21,9 @@
 """
 import sys, os, json, argparse
 from PIL import Image, ImageDraw, ImageFont, ImageChops, ImageFilter, ImageOps
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 CJK = "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc"
 CJK_R = "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc"
@@ -61,7 +64,7 @@ def fit(im, h):
 def read_metrics(path):
     if path in ("", "-") or not os.path.exists(path):
         return {}
-    d = json.load(open(path))
+    d = read_json(path)
     now = d.get("now") or {}
     return {"red": now.get("red"), "orange": now.get("orange"),
             "max_mm": now.get("max_mm"), "gate": d.get("gate_mm") or now.get("gate_mm"),

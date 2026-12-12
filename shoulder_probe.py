@@ -16,10 +16,13 @@
 """
 import bpy, sys, os, json
 import numpy as np
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:]
 src = A[0]
-JNT = json.load(open(A[A.index("--joints") + 1])) if "--joints" in A else None
+JNT = read_json(A[A.index("--joints") + 1]) if "--joints" in A else None
 
 if src.lower().endswith(".blend"):
     bpy.ops.wm.open_mainfile(filepath=src)

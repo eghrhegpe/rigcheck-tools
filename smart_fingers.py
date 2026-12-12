@@ -19,6 +19,9 @@ import sys
 from itertools import combinations
 import numpy as np
 from mathutils import Vector, Matrix
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 IN = argv[argv.index("--in") + 1]
@@ -33,7 +36,7 @@ MARGIN = float(argv[argv.index("--margin") + 1]) if "--margin" in argv else 1.6
 V = Vector
 INF = os.path.join(AI, "inference")
 
-data = json.load(open(JOINTS, encoding="utf-8"))
+data = read_json(JOINTS)
 J = {k: V(v) for k, v in data["joints"].items()}   # ARP 帧原样
 
 bpy.ops.wm.read_factory_settings(use_empty=True)

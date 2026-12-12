@@ -26,7 +26,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -116,7 +116,7 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
 
     # 读 sidecar 披露 facing 来源
     sidecar_fp = os.path.join(outdir, stem + "_facing.json")
-    sidecar = json.load(open(sidecar_fp, encoding="utf-8")) if os.path.isfile(sidecar_fp) else {}
+    sidecar = read_json(sidecar_fp) if os.path.isfile(sidecar_fp) else {}
     facing_src = sidecar.get("source", "?")
     facing_axis = sidecar.get("blender_axis", "?")
 

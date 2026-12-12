@@ -18,7 +18,7 @@ zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗
 import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -138,7 +138,7 @@ def process(path):
     return rp
 
 def scan(watch, state_p):
-    state = json.load(open(state_p, encoding="utf-8")) if os.path.exists(state_p) else {}
+    state = read_json(state_p) if os.path.exists(state_p) else {}
     exts = (".glb", ".obj", ".zip", ".fbx")
     fresh = []
     for root, _, files in os.walk(watch):

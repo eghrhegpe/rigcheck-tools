@@ -23,7 +23,7 @@ import json
 import sys
 
 import numpy as np
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 
 NECK_LO = 0.70
 SMOOTH = 2
@@ -105,7 +105,7 @@ def parts_head(parts, h_mm):
 def load(paths):
     sets = {}
     for p in paths:
-        d = json.load(open(p, encoding="utf-8"))
+        d = read_json(p)
         for tag, s in (d.get("sets") or {}).items():
             if not s.get("profile"):
                 continue

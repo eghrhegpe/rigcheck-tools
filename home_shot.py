@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 ensure_utf8_stdio()
 
 
@@ -54,8 +54,7 @@ def main():
             # 注意 dom_ids 的**值是 testid**（a11y/contract 靠 {k:k} 反查 id，本件不同）：
             # 6cd38f5 之后 gasset 的值已是 "vw-asset-select"，getElementById 恒 null → 本脚本曾恒 False。
             # 按 data-testid 属性查才是这份清单的正确用法。
-            _tid = (json.load(open(os.path.join(HERE, "defect_viewer", "contract.json"),
-                                  encoding="utf-8")).get("dom_ids") or {}).get("gasset", "vw-asset-select")
+            _tid = (read_json(os.path.join(HERE, "defect_viewer", "contract.json")).get("dom_ids") or {}).get("gasset", "vw-asset-select")
             while time.time() - t0 < 25:
                 try:
                     if await cdp.ev("var e=document.querySelector('[data-testid=\"%s\"]');e?e.value:''" % _tid) == a.asset:

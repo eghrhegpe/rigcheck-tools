@@ -13,7 +13,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
-    return _cliop(argv, k, d, eq=True)
+    return ru.cliop(argv, k, d, eq=True)
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
 COLOR = arg("COLOR", 0)
@@ -93,6 +93,7 @@ for b in arm.data.bones:
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import rigcheck_util as ru  # noqa: E402
 from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 if RL and RL > 0.01:
     bodyV = {i for i in range(n) if i not in skirtV and min(dseg(co[i], h, t) for _, h, t in AX) < RL}

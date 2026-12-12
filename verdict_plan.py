@@ -32,7 +32,7 @@ import subprocess
 import sys
 import threading
 import io
-from rigcheck_util import write_json  # noqa: E402
+from rigcheck_util import write_json, read_json  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -197,7 +197,7 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
     sys.path.insert(0, ROOT)
     import verdictify
 
-    ready = files if files is not None else json.load(open(plan_json, encoding="utf-8"))["ready"]
+    ready = files if files is not None else read_json(plan_json)["ready"]
     convert = verdictify.convert if mode == "exit" else verdictify.convert_tail
     keep, drop = [], []
     # 每线程一个 worktree：并发跑同一个树会互相踩（共享 reports/、__pycache__），

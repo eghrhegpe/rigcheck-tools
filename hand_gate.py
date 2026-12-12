@@ -6,6 +6,7 @@ mask.json 只作交叉校验：门禁按冻结参数独立重算，不一致直�
 """
 import bpy, sys, math, os, json, hashlib, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 import hand_region as HR
 from core.geom import bone_available
 from core.geom import seg_dist as core_seg_dist
@@ -55,7 +56,7 @@ H = head()
 MJ = None
 mp = CAND + ".mask.json"
 if os.path.exists(mp):
-    MJ = json.load(open(mp))
+    MJ = read_json(mp)
     meta = MJ.get("meta", {})
     if meta.get("generator_commit") and meta["generator_commit"] != H and not ALLOW_SKEW:
         print("GATE INCOMPARABLE commit 不一致：mask=%s HEAD=%s" % (meta["generator_commit"][:8], H[:8]))

@@ -34,6 +34,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from rigcheck_util import read_json  # noqa: E402
 sys.path.insert(0, os.path.dirname(HERE))
 
 import bpy                                    # noqa: E402
@@ -228,7 +229,7 @@ def main(argv):
     ap.add_argument("--tol", type=float, default=0.08, help="方向读数相对容差")
     a = ap.parse_args(argv)
 
-    spec = json.load(open(a.spec, encoding="utf-8"))
+    spec = read_json(a.spec)
     arm = _armature()
     fi = F.detect_facing(arm)
     if not fi.get("ok"):
@@ -256,7 +257,7 @@ def main(argv):
     scen.render.fps = 24
     frame_cursor = 0
 
-    golden = json.load(open(a.golden, encoding="utf-8")) if a.golden else None
+    golden = read_json(a.golden) if a.golden else None
     rows, bad = [], 0
     for p in poses:
         CP.reset_pose(arm)

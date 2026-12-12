@@ -14,6 +14,9 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import colorsys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 A = sys.argv[1:]
 dump = A[0]
@@ -34,7 +37,7 @@ lo, H, min_n = float(z["lo"]), float(z["H"]), int(z["min_n"])
 
 meta = {}
 if meta_p:
-    m = json.load(open(meta_p))
+    m = read_json(meta_p)
     meta = {it["id"]: it for it in m["items"]}
     guess = set(m.get("guess_sleeve", [])) | set(m.get("guess_hand", []))
 

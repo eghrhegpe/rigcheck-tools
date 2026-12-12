@@ -24,6 +24,9 @@
 约定：plate 一律正交、同 ppm、同中心，四张同机位；ppm = 图幅 px / 正交高(m)。
 """
 import argparse, base64, io, json, os, sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "align_workbench.html")
 
@@ -83,7 +86,7 @@ def _uri_png(im):
 
 
 def build(cfg_path, out_path, max_ref_h=1400):
-    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    cfg = read_json(cfg_path)
     base_dir = os.path.dirname(os.path.abspath(cfg_path))
 
     def rp(p):

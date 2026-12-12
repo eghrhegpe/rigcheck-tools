@@ -22,6 +22,9 @@ import os
 import shutil
 import subprocess
 import sys
+import os as _os, sys as _sys  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from rigcheck_util import read_json  # noqa: E402
 
 SIDE_SYMMETRIZE = ["shoulder", "wrist", "ankle", "thigh", "knee", "hand_tip", "elbow"]
 
@@ -79,7 +82,7 @@ def main():
     args = ap.parse_args()
     out_path = args.out or os.path.join(args.views, "joints.json")
 
-    b = json.load(open(os.path.join(args.views, "bbox.json"), encoding="utf-8"))
+    b = read_json(os.path.join(args.views, "bbox.json"))
 
     # info.dat 版本检查（ARP AI_files_check_version 要求 >=1.20）
     info = os.path.join(args.ai, "info.dat")
