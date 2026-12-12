@@ -162,23 +162,24 @@ def bowtie_stats(qf, bt, face_idx=None, V=None, Q=None):
     return out
 
 
-_ACTION = {"针": "删面重建", "翻折": "翻回或删重叠半", "洞": "补面", "条": "局部重试"}
+_ACTION = {"针": "删面重建", "折": "翻回或删重叠半", "条": "局部重试"}
 
 
-def _kind_of(width_mm, short_edge_mm):
-    """四类，按形状而不是只按宽度——视觉验证出过三种完全不同的东西。
+def _kind_of(width_mm, short_edge_mm=None):
+    """三类，按形状分。**「洞」这一类被删掉了**——25 个候选逐个渲出来，没有一个是洞。
+
+    25 张实拍（render_holes/_sheet.png）全是「一片面折过去」：两个三角张开成 V，
+    夹角接近平时的像单片三角，接近对折时像两片背靠背。没有一张中间缺一块、
+    有边界环——那不是四边形自交能造出来的形状，缺面是碎片化（V≈3F）那一类问题。
 
     针：宽 < 3mm，贴图上一缝（1303mm² 那根 155mm 长的）
-    翻折：短边远小于 PCA 宽（2.5 vs 22），一片面 V 字折过去，渲染成暗折痕（独角兽3 face 27941）
-    洞：宽 ≥ 10mm 且短边也宽，四个角都凸，是真自交（36×36）
-    条：剩下的窄长带，局部重试即可
+    折：宽 ≥ 10mm，一片面折过去了（原以为会在这档里找到洞，没找到）
+    条：其余窄长带
     """
     if width_mm < REPAIR_NARROW_MM:
         return "针"
-    if short_edge_mm / max(width_mm, 1e-9) < 0.25:
-        return "翻折"
     if width_mm >= REPAIR_WIDE_MM:
-        return "洞"
+        return "折"
     return "条"
 
 
@@ -218,8 +219,8 @@ def bowtie_items(V, Q, bt, area, face_idx=None):
             "avg_w_mm": round(float(2.0 * area[i] / emax[i] * 1000), 2),
             "len_mm": round(float(emax[i] * 1000), 2),
             "c_mm": [round(float(v), 1) for v in ctr[j]],
-            "kind": _kind_of(w, float(emin[i] * 1000)),
-            "action": _ACTION[_kind_of(w, float(emin[i] * 1000))],
+            "kind": _kind_of(w),
+            "action": _ACTION[_kind_of(w)],
         })
     out.sort(key=lambda d: -d["width_mm"])
     return out
