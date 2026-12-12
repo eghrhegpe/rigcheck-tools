@@ -99,6 +99,19 @@ python _rigcheck/run.py serve --port 9000      # 网页控制台：7 个页签�
 
 读数全部落盘为 JSON，可脚本直读。给 AI 用：三仓都在时，`../docs/` 就是操作手册，它能自己跑检查、按台账出结论。
 
+## 缺陷查看器（defect_viewer）
+
+`defect_viewer/` 是本仓的网页控制台：读 `reports/` 下的 JSON 与图片，用缩略图墙 + 3D 舞台看缺陷分布，点进单个资产能逐条看警告。
+
+```sh
+python3 run.py serve      # 起本地服务，浏览器打开提示的地址
+```
+
+警告分三档：红 = 关键错误（如交付件缺失）、黄 = 可操作警告（如冻结指纹不一致）、灰 = 信息级（存量件普遍缺、不是坏件）。
+
+改警告配色、严重度判定或概览页布局之前，先读
+[`defect_viewer/OPTIMIZATION_LOG.md`](defect_viewer/OPTIMIZATION_LOG.md)——那里记了每一档为什么这么分、哪些代码是「规则未记/未冻结」这类**存量普遍缺**，以及 2026-12-10 那轮验证过的 bug。别把灰色调回黄色：12 个资产 8 个超线时，「满屏警报」等于「没有警报」。
+
 ## 兼容性
 
 支持 Tripo / 混元生成的 OBJ / GLB 模型，按项目分类存放。本机需装 Python 3 + Blender 5.x（只在某些渲染 / 探针里用）；Blender 不在 PATH 就设 `RIGCHECK_BLENDER`。
