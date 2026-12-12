@@ -70,6 +70,19 @@ def check(name, path=None, root=".") -> dict:
     return {"goal": name, "ok": not problems, "problems": problems}
 
 
+def overlaps(path=None, root=".") -> list:
+    """目标间共享文件：两个目标动同一文件 = 交接时最容易互相踩的地方。"""
+    goals = (load(path, root).get("goals") or {})
+    names = sorted(goals)
+    out = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            shared = sorted(set(goals[a].get("files") or []) & set(goals[b].get("files") or []))
+            if shared:
+                out.append({"a": a, "b": b, "shared": shared})
+    return out
+
+
 def switch(src, dst, root=".", path=None, timeout=1800) -> dict:
     _goal(dst, path, root)          # 目标未登记直接炸，别切到虚空
     base = check(src, path, root)
@@ -89,11 +102,14 @@ def main(argv=None) -> int:
     c = sub.add_parser("check"); c.add_argument("goal")
     s = sub.add_parser("switch"); s.add_argument("src"); s.add_argument("dst")
     sub.add_parser("list")
+    sub.add_parser("overlaps")
     a = ap.parse_args(argv)
     if a.cmd == "list":
         for k, v in sorted((load().get("goals") or {}).items()):
             print("%-4s %-28s %s" % (k, v.get("title", ""), (v.get("evidence") or "")[:10]))
         return 0
+    if a.cmd == "overlaps":
+        print(_j.dumps(overlaps(), ensure_ascii=False, indent=1)); return 0
     if a.cmd == "check":
         r = check(a.goal); print(_j.dumps(r, ensure_ascii=False, indent=1)); return 0 if r["ok"] else 1
     r = switch(a.src, a.dst); print(_j.dumps(r, ensure_ascii=False, indent=1))

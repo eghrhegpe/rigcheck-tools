@@ -74,6 +74,11 @@ class Ledger(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("tests", [p["kind"] for p in r["blocked_by"]])
 
+    def test_overlaps_flags_shared_files(self):
+        o = GL.overlaps(root=self.root)
+        self.assertEqual([(x["a"], x["b"]) for x in o], [("G1", "G2")])
+        self.assertEqual(o[0]["shared"], ["a.py"])
+
     def test_switch_ok_and_bad_target(self):
         self.assertTrue(GL.switch("G1", "G2", root=self.root)["ok"])
         with self.assertRaises(KeyError):
