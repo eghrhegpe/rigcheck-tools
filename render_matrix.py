@@ -34,61 +34,7 @@ with open(man_path, encoding="utf-8") as _f:
     man = json.load(_f)
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 
-DIRS = [Vector((1, 0, 0)), Vector((0.37, 0.93, 0.11)), Vector((-0.62, 0.28, 0.73))]
-
-
-def thigh_plane(name):
-    """返回该腿对应的大腿骨（世界）head 与指向膝盖的单位向量；用来沿骨轴切掉骨盆桩。"""
-    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    bn = "L_Thigh" if name.endswith("1") else "R_Thigh"
-    pb = arm.pose.bones.get(bn) or arm.pose.bones.get(bn.replace("L_", "R_").replace("R_Thigh", "L_Thigh"))
-    h = arm.matrix_world @ pb.head
-    d = ((arm.matrix_world @ pb.tail) - h).normalized()
-    return h, d
-
-
-def closed(ob):
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=5e-5)
-    # 腿件自带骨盆桩（z 到 0.616），与裙子腰部天然重叠；只保留髋关节以下的腿身，
-    # 免得把"裙腰埋在骨盆桩里"当成穿模。
-    h, d = thigh_plane(ob.name)
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if (v.co - h).dot(d) < 0], context="VERTS")
-    bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)
-    bm.faces.ensure_lookup_table()
-    V = [v.co.copy() for v in bm.verts]
-    F = [[v.index for v in f.verts] for f in bm.faces]
-    bm.free()
-    return BVHTree.FromPolygons(V, F, all_triangles=False)
-
-
-def hit_depth(trees, p):
-    votes = 0
-    for dv in DIRS:
-        d = dv.normalized()
-        o, n, cur = Vector(p), 0, 0.0
-        for _ in range(48):
-            best = None
-            for t in trees:
-                h = t.ray_cast(o + d * cur, d, 60.0 - cur)
-                if h[0] is not None and (best is None or h[3] < best[3]):
-                    best = h
-            if best is None:
-                break
-            n += 1
-            cur += best[3] + 1e-5
-        votes += (n % 2)
-    if votes < len(DIRS) / 2.0:
-        return 0.0
-    dep = None
-    for t in trees:
-        h = t.find_nearest(Vector(p))
-        if h[3] is not None:
-            dep = h[3] if dep is None else min(dep, h[3])   # 最近的面，不是最远的腿
-    return dep or 0.0
+from pen_ruler import DIRS, closed, hit_depth  # noqa: E402  穿透唯一尺子（裙侧）
 
 
 rows = []

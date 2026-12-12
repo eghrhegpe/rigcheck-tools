@@ -128,6 +128,7 @@ if DRAW:
 import bpy  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pen_ruler as pl
 import rigcheck_util as ru
 import skirt_metrics as SM  # noqa: E402
 
@@ -219,10 +220,14 @@ LEG_IDS = sorted(set(np.where(SUBSET.get("thigh_L", np.zeros(0, bool)))[0].tolis
 _SK_MASK = SKMASK if SKMASK is not None else np.zeros(len(_MESH0.data.vertices), bool)
 SK_FACES = [[int(i) for i in p.vertices] for p in _MESH0.data.polygons
             if all(_SK_MASK[i] for i in p.vertices)]
-SEGS = [b for b in ("DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R",
-                    "DEF-foot.L", "DEF-foot.R") if b in arm.pose.bones]
+# 骨名走别名表（Rigify DEF-* / Tripo L_Thigh 两套都认）：原来只写 DEF-*，
+# 在本人形资产上 SEGS 为空 → 穿透通道一直判 n/a，等于从没量过。
+SEGS = [b for b in (_bone("DEF-thigh.L", "L_Thigh"), _bone("DEF-thigh.R", "R_Thigh"),
+                    _bone("DEF-shin.L", "L_Calf"), _bone("DEF-shin.R", "R_Calf"),
+                    _bone("DEF-foot.L", "L_Foot"), _bone("DEF-foot.R", "R_Foot"))
+        if b in arm.pose.bones]
 # 多件模式（SINGLE=False）下 SKMASK 为 None，BVH 穿透拿不到裙面——此时必须报 N/A，不许报 0。
-PEN_OK = bool(SK_FACES) and bool(LEG_IDS) and SKMASK is not None
+PEN_OK = bool(LEGS) and (bool(SKIRTS) or SINGLE)
 
 
 def _proj(p, a, b):
@@ -231,47 +236,43 @@ def _proj(p, a, b):
     return a + ab * t
 
 
-def pen_bvh_mm():
-    """当前姿态下每个腿顶点的穿透深度（mm）。0 = 未穿。口径与 skirt_stress_pose 一致。"""
-    dgx = bpy.context.evaluated_depsgraph_get()
-    ev = _MESH0.evaluated_get(dgx)
-    m = ev.to_mesh()
-    mw = ev.matrix_world
-    Vw = [mw @ v.co for v in m.vertices]
-    ev.to_mesh_clear()
-    if not PEN_OK:
+def skirt_band_points(dg):
+    """裙顶点（世界系）：多件 = part_7 全量 + part_4 裙带（rest z ≤ 腰口）；单体 = SKIRT-* 蒙版。"""
+    pts = []
+    if SINGLE:
+        ev = _MESH0.evaluated_get(dg)
+        m = ev.to_mesh()
+        mw = ev.matrix_world
+        pts = [mw @ m.vertices[int(i)].co for i in np.where(_SK_MASK)[0]]
+        ev.to_mesh_clear()
+        return pts
+    for nm in SKIRTS:
+        ob = bpy.data.objects[nm]
+        ev = ob.evaluated_get(dg)
+        m = ev.to_mesh()
+        mw = ev.matrix_world
+        if nm == "tripo_part_4" and len(ob.data.vertices) == len(m.vertices):
+            wz = waist_z()
+            idx = [i for i, v in enumerate(ob.data.vertices) if (ob.matrix_world @ v.co).z <= wz]
+        else:
+            idx = range(len(m.vertices))
+        pts += [mw @ m.vertices[i].co for i in idx]
+        ev.to_mesh_clear()
+    return pts
+
+
+def pen_bvh_mm(step=2):
+    """每个裙顶点陷进腿件的深度（mm，0 = 未穿）。
+
+    口径不再自己写：腿件切骨盆桩 + 补洞 + 三方向射线奇偶投票，全在 pen_ruler
+    （与 render_matrix 出图矩阵同一个函数，改一处两边同步）。
+    """
+    dg = bpy.context.evaluated_depsgraph_get()
+    trees = [pl.closed(bpy.data.objects[n], arm) for n in LEGS]
+    pts = skirt_band_points(dg)[::step]
+    if not pts or not trees:
         return None
-    bvh = BVHTree.FromPolygons([tuple(v) for v in Vw], SK_FACES, all_triangles=False)
-    mwa = arm.matrix_world
-    segs = [(mwa @ arm.pose.bones[b].head, mwa @ arm.pose.bones[b].tail) for b in SEGS]
-    out = np.zeros(len(LEG_IDS))
-    for k, i in enumerate(LEG_IDS):
-        pw = Vw[i]
-        dmin, axp = 1e9, None
-        for a, b in segs:
-            q = _proj(pw, a, b)
-            d = (pw - q).length
-            if d < dmin:
-                dmin, axp = d, q
-        if dmin < 0.004:
-            continue
-        dirv = (pw - axp) / dmin
-        ts, o, remain = [], axp, dmin + 0.06
-        for _ in range(6):
-            loc, _n, _i, _d = bvh.ray_cast(o, dirv, remain)
-            if loc is None:
-                break
-            t = (loc - axp).length
-            ts.append(t)
-            o = loc + dirv * 2e-5
-            remain = dmin + 0.06 - t
-            if remain <= 0:
-                break
-        inner = [t for t in ts if t < dmin - 0.0015]   # 不设下界（ADR 二十.241）
-        outer = [t for t in ts if t >= dmin - 0.001]
-        if inner and not outer:
-            out[k] = (dmin - min(inner)) * 1000.0   # 多层取最深（校准台钉死）
-    return out
+    return np.array([pl.hit_depth(trees, p) * 1000.0 for p in pts])
 
 
 ob4 = bpy.data.objects.get("tripo_part_4")
@@ -412,32 +413,13 @@ for deg in ANGLES:
     for f in range(1, 2 + SETTLE):
         sc.frame_set(f)
 
-# ── 裙骨版：抬腿只量穿（裙随 hips，不随腿，形变签名已在上面按裙骨量过）──
-LEG_PEN = {"deg": None, "n": 0, "pen_max": 0.0, "pen_area": 0.0}
-LEGPEN_OK = True
-if HAS_SKIRT_BONES:
-    for deg in ANGLES:
-        th.rotation_euler[0] = math.radians(deg)
-        for f in range(1, 34 + SETTLE + 1):
-            sc.frame_set(f)
-        dg.update()
-        V = skirt_world(dg)
-        P = pen_bvh_mm()
-        if P is None:                      # 没有 BVH 穿透通道时不许炸，判词降级为"未测"
-            print("VERDICT_LEGPEN n/a：该 blend 取不到 BVH 穿透通道（缺碰撞体/身体件）")
-            LEGPEN_OK = False
-            break
-        P = P[P > 2.0]   # pen_bvh_mm 已是 mm；2mm 起算穿透（与校准台口径一致）
-        if len(P) > LEG_PEN["n"]:
-            LEG_PEN = {"deg": deg, "n": int(len(P)), "pen_max": float(P.max()),
-                       "pen_area": float(P.sum())}
-        th.rotation_euler[0] = 0.0
-        for f in range(1, 2 + SETTLE):
-            sc.frame_set(f)
-    if LEGPEN_OK:
-        print("VERDICT_LEGPEN deg=%s n=%d max=%.1fmm" % (LEG_PEN["deg"], LEG_PEN["n"], LEG_PEN["pen_max"]))
-    else:
-        print("VERDICT_LEGPEN n/a（未测，不是 0）")
+# ── 穿透：本脚本量不了，交给 pen_over_anim.py（同一个 pen_ruler）──
+# 上面为了量 T-pose 签名把 armature 的 action/NLA 清掉了（见文件顶部 wipe），清完裙就不再跟
+# 烘焙动画：此时把腿掰到 45°，裙子停在原地，量出来的是"腿转了、裙没转"的假数。
+# 实测同一 blend 同角度：清动画版 103 点/35.5mm，原动画版 11 点/7.6mm —— 差 9 倍。
+LEG_PEN = {"frame": None, "n": 0, "pen_max": 0.0}
+LEGPEN_OK = False
+print("VERDICT_LEGPEN skipped：T-pose 化后裙不跟动画，穿透请跑 pen_over_anim.py")
 
 # ── 四帧重影（正面，透明底）──
 sc.render.engine = "BLENDER_WORKBENCH"
@@ -487,7 +469,7 @@ _ex = max((r["exempt"] for r in rows), key=lambda d: d["eff_max_mm"])
 _zs = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == "MESH" for v in o.data.vertices]
 GATE = round(ru.gate_mm(max(_zs) - min(_zs)), 2)  # 单源 rigcheck_util
 w_pen = max([max(r["n"] for r in rows), LEG_PEN["n"]])
-_pen_src = ("裙骨摆角" if max(r["n"] for r in rows) >= LEG_PEN["n"] else f"抬腿 {LEG_PEN['deg']}°")
+_pen_src = "裙骨摆角"   # 抬腿版穿透移到 pen_over_anim.py（本脚本清过动画）
 drag = (disp_by_deg.get(45, 0) / disp_by_deg.get(30, 1e-9)) if disp_by_deg.get(30) else 0
 
 EV = SE.judge(rest_mm_max=rest_max, drag_ratio=drag, turn_own_mm=turn_own_mm,

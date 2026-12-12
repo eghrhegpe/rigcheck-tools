@@ -1393,6 +1393,12 @@ TOOLS = {
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"},
     "check_thresholds": {"file": "check_thresholds.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "阈值散落扫描：同一批数字在几处各写一遍，列出字面量出现位置防判据分叉到两条。"},
+    "pen_ruler": {"file": "pen_ruler.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "裙穿透唯一尺子（裙侧）：腿件沿大腿骨轴切骨盆桩+补洞 → 三方向射线奇偶判体内、"
+                   "最近面取深度；render_matrix 与 pen_over_anim 共用，改一处两边同步。"},
+    "pen_over_anim": {"file": "pen_over_anim.py", "runner": "py", "digest": None, "entry": None,
+        "purpose": "在文件自己的烘焙动画上扫裙穿透峰值（帧号 + 点数 + 最大深度）；skirt_verdict 会清动画，"
+                   "所以穿透必须在这里量，否则得到「腿转了裙没转」的假数。"},
     "paths_hash": {"file": "paths_hash.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "仓库路径语义与文件哈希（repo_rel/resolve/reports_root/账本落点/sha256）："
                    "REPO_ROOT 唯一来源，从 rigcheck_util 下沉。"},
