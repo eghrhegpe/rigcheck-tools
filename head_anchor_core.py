@@ -51,6 +51,19 @@ HOLE_RISE = 0.65
 # 平台要"往后看"才敢确认：洞也会形成 5 行平台（被抹掉的额头是纯 0），
 # 只有平台之后**不再回宽**才是真下巴。回看窗口（行）。
 HOLE_LOOKAHEAD = 40
+# 洞的回宽不会超过脸本身：刘海被抹掉后回到的是**同一张脸**的宽度。
+# 超过这个倍数就不是洞，是别的东西（T-pose 手臂、背景、道具）——此时当前谷底就是脸底。
+HOLE_MAX_RISE = 1.15
+# 头部下界的在线估计：滑动窗口内行宽骤增 >1.5 倍 → 进入身体/手臂。
+# 不用 profile 的 shoulder（它靠"头顶 6% 的行宽"，尖下巴上会判早），
+# 也不用全图最大宽（T-pose 手臂比脸宽 4 倍，会把 fmax 整体带偏）。
+HEAD_WIN = 20
+HEAD_JUMP = 1.5
+# 峰值取样要跳过"异常宽"的行：大檐帽/双马尾/发饰会在最上面撑出远宽于脸的行，
+# 实测把 fmax 抬高 3.5 倍（280 vs 脸 80），阈值整体失真。
+# 判据：行宽 > 中位非零宽的这倍 → 视为头饰，跳过（比固定跳过顶部 25% 稳：
+# 后者在"小头长身"上会把取样区推到脖子以下，实测 -8px）。
+WIDE_JUMP = 1.5
 # 顶部禁区：脸不会在"头顶往下 0.45 个脸宽"内就结束（正常脸高约 1.2~1.5 脸宽）。
 # 尺度用**脸宽**而不是全身高——竖构图上用全身高会把正常方下巴一起拒掉（实测 3/40）。
 TOP_ZONE_FACE = 0.45
@@ -65,6 +78,30 @@ def _fail(code, why, edge=None):
     return out
 
 
+def _face_peak(ws, y_top, y_end):
+    """脸宽的稳健峰值：跳过比中位非零宽 >1.5 倍的"头饰行"。
+
+    返回 (起点行, 峰值宽, 峰值行)。发饰/双马尾会在最上面撑出远宽于脸的行，
+    不跳过会把 fmax 抬高 3.5 倍（实测 280 vs 脸 80），所有按 fmax 比例设的阈值一起失真。
+    """
+    if y_end <= y_top:
+        return y_top, 0, y_top
+    seg = ws[y_top:y_end]
+    nz = seg[seg > 0]
+    if not len(nz):
+        return y_top, 0, y_top
+    med = float(np.median(nz))
+    y0 = y_top
+    for k in range(len(seg)):
+        if seg[k] > 0 and seg[k] <= WIDE_JUMP * med:
+            y0 = y_top + k
+            break
+    sub = ws[y0:y_end]
+    if not len(sub):
+        return y0, 0, y0
+    return y0, int(sub.max()), y0 + int(np.argmax(sub))
+
+
 def profile(body, skin, tag):
     """把"行剖面 + 头区几何"抽成一份，供所有下巴判据共用。
 
@@ -76,17 +113,22 @@ def profile(body, skin, tag):
     if not len(ys):
         return None
     y_top, y_bot = int(ys[0]), int(ys[-1])
-    head_w0 = int(wb[y_top:y_top + max(20, int((y_bot - y_top) * 0.06))].max())
+    # 肩线：滑动窗口内行宽突增 >1.5 倍。不用"头顶 6% 的行宽"作基准——
+    # 大檐帽/双马尾会把基准抬高 3 倍，肩线就永远判不出来（实测 shoulder=399 而非 145），
+    # 连带 face_max 取到手臂宽度、顶部守卫误拒。
+    # 基准用"头部到目前为止的稳健脸宽"，而不是滑动窗口最大值：
+    # 窗口在"头与身体之间有空隙"的图上会取到 0，永远不触发（实测 shoulder 晚 52px）。
     shoulder = y_bot
-    for y in range(y_top, y_bot):
-        if wb[y] > SHOULDER_RATIO * head_w0:
+    ref = 0
+    for y in range(y_top + 4, y_bot):
+        if y % 8 == 0 or ref <= 0:                 # 无需每行重算中位，每 8 行刷新一次
+            ref = _face_peak(wb, y_top, max(y, y_top + 1))[1]
+        if ref >= ROW_MIN_PX and wb[y] > SHOULDER_RATIO * ref:
             shoulder = y
             break
-    seg = ws[y_top:max(shoulder, y_top + 1)]
-    face_max = int(seg.max()) if len(seg) else 0
-    y_face_max = y_top + (int(np.argmax(seg)) if len(seg) else 0)
+    _y0, face_max, y_face_max = _face_peak(ws, y_top, max(shoulder, y_top + 1))
     return {"wb": wb, "ws": ws, "y_top": y_top, "y_bot": y_bot,
-            "shoulder": shoulder, "head_w0": head_w0,
+            "shoulder": shoulder, "head_w0": int(wb[y_top:y_top + HEAD_WIN].max()),
             "face_max": face_max, "y_face_max": y_face_max, "tag": tag}
 
 
@@ -106,6 +148,15 @@ def chin_collapse(P):
     return None
 
 
+def _head_end(wb, y_top, y_limit):
+    """头部的下界：滑动 20 行窗口内，行宽突增超过 1.5 倍的第一行。"""
+    for y in range(y_top + HEAD_WIN, y_limit + 1):
+        ref = int(wb[y - HEAD_WIN:y].max())
+        if ref >= ROW_MIN_PX and wb[y] > HEAD_JUMP * ref:
+            return y
+    return y_limit
+
+
 def chin_valley(body, skin):
     """判据 C（fallback 首选）：肤色宽度剖面的**谷底**。
 
@@ -116,20 +167,23 @@ def chin_valley(body, skin):
     返回 y_chin 或 None。None = 谷底不够深（脸没收窄到底，例如方下巴接宽脖子），
     此时**不给数**：给一个偏移 40px 的框比没有框更糟。
     """
+    body, skin = _as_mask(body), _as_mask(skin)
+    if body is None or skin is None or body.shape != skin.shape:
+        return None
     wb = body.sum(1).astype(int)
     ws = skin.sum(1).astype(int)
     ys = np.where(wb > ROW_MIN_PX)[0]
     if not len(ys):
         return None
     y_top, y_bot = int(ys[0]), int(ys[-1])
-    seg = ws[y_top:y_bot + 1]
-    if not len(seg):
-        return None
-    fmax = int(seg.max())
+    span = min(y_bot, y_top + int(VALLEY_SPAN * (y_bot - y_top)))
+    head_end = _head_end(wb, y_top, span)      # 头部下界：把手臂/躯干挡在尺度之外
+    # 没检出身体（head_end 顶到 span）说明这是人头特写：允许扫到画布底，
+    # 否则 0.75 的搜索窗会把脸底截掉（实测头底 115 / 上限 92 → 直接判不出）。
+    hi = head_end if head_end < span else y_bot
+    y0, fmax, y_face = _face_peak(ws, y_top, head_end)
     if fmax < FACE_MIN_PX:
         return None
-    y_face = y_top + int(np.argmax(seg))
-    hi = min(y_bot, y_top + int(VALLEY_SPAN * (y_bot - y_top)))
     if hi <= y_face + 1:
         return None
     # 只认"下降段的最低点"：先一路记 min，一旦回涨超过 30% 峰值就锁定——
@@ -140,7 +194,10 @@ def chin_valley(body, skin):
         if v < lo:
             lo, y_lo = v, y
         if v > lo + HOLE_RISE * fmax and y_lo is not None:
-            lo, y_lo, run = v, y, 1        # 重新变宽 → 刚才是洞（刘海/发饰），不是下巴
+            if v > HOLE_MAX_RISE * fmax:
+                # 比整张脸还宽：手臂/背景。这不是"洞的回宽"，当前谷底就是脸底。
+                break
+            lo, y_lo, run = v, y, 1        # 回到同一张脸的宽度 → 刚才是洞，继续找
             continue
         if y > y_face and abs(v - int(ws[y - 1])) <= 1:
             run += 1
@@ -148,6 +205,7 @@ def chin_valley(body, skin):
                     and lo < PLATEAU_MAX_FRAC * fmax
                     and y_lo - y_top >= TOP_ZONE_FACE * fmax
                     and not any(int(ws[k]) > lo + HOLE_RISE * fmax
+                                and int(ws[k]) <= HOLE_MAX_RISE * fmax
                                 for k in range(y + 1, min(hi, y + HOLE_LOOKAHEAD) + 1))):
                 # 只有当平台出现在"谷底已经很深"之后才算脸结束；
                 # 上部每行只差 1px 的慢变段也是"稳定"，不加这道闸会在脸中部就锁死。
@@ -167,8 +225,24 @@ def chin_symmetry(P):
     return P["y_top"] + 2 * (P["y_face_max"] - P["y_top"])
 
 
+def _as_mask(x):
+    """规范成 2D 掩膜；不合法返回 None（由调用方转成 P0_SHAPE 码，**不抛异常**）。"""
+    a = np.asarray(x)
+    if a.ndim != 2:
+        return None
+    if a.dtype.kind == "f":        # NaN/Inf 像素不算身体，避免 astype(int) 抛 invalid cast
+        a = np.nan_to_num(a, nan=0.0, posinf=0.0, neginf=0.0)
+    return a
+
+
 def anchors(body, skin, tag):
     """从二值掩膜求头/脸锚点。成功给读数，失败给码——**不给"差不多"的数字**。"""
+    body, skin = _as_mask(body), _as_mask(skin)
+    if body is None or skin is None:
+        return _fail("P0_SHAPE", f"{tag}: 需要 2D 掩膜（RGB 请先 bool.any(-1)），"
+                                f"实际 body{np.asarray(body).shape if body is None else body.shape}")
+    if body.shape != skin.shape:
+        return _fail("P0_SHAPE", f"{tag}: body{tuple(body.shape)} 与 skin{tuple(skin.shape)} 形状不一致")
     P = profile(body, skin, tag)
     if P is None:
         return _fail("P3_EMPTY", f"{tag}: 掩膜为空")

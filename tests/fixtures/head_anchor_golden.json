@@ -1228,7 +1228,7 @@
    "tag": "m48",
    "y_top": 0,
    "y_chin": 70,
-   "shoulder": 109,
+   "shoulder": 138,
    "weak": false,
    "h": 70,
    "w": 77,
@@ -1242,7 +1242,7 @@
    "tag": "m48",
    "y_top": 0,
    "y_chin": 70,
-   "shoulder": 109,
+   "shoulder": 138,
    "h": 70,
    "w": 77,
    "x0": 171,
@@ -1253,15 +1253,31 @@
  },
  {
   "tag": "m49",
-  "apply": null,
+  "apply": {
+   "tag": "m49",
+   "y_top": 0,
+   "y_chin": 51,
+   "shoulder": 93,
+   "weak": false,
+   "h": 51,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 97
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m49",
-   "error": "P1_CHIN",
-   "why": "m49: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 51,
+   "shoulder": 93,
+   "h": 51,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 97
   }
  },
  {
@@ -1324,15 +1340,31 @@
  },
  {
   "tag": "m52",
-  "apply": null,
+  "apply": {
+   "tag": "m52",
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 137,
+   "weak": false,
+   "h": 81,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 91
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m52",
-   "error": "P1_CHIN",
-   "why": "m52: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 81,
+   "shoulder": 137,
+   "h": 81,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 91
   }
  },
  {
@@ -1628,7 +1660,7 @@
    "tag": "m64",
    "y_top": 0,
    "y_chin": 96,
-   "shoulder": 154,
+   "shoulder": 184,
    "weak": false,
    "h": 96,
    "w": 91,
@@ -1642,7 +1674,7 @@
    "tag": "m64",
    "y_top": 0,
    "y_chin": 96,
-   "shoulder": 154,
+   "shoulder": 184,
    "h": 96,
    "w": 91,
    "x0": 10,
@@ -1827,7 +1859,7 @@
    "tag": "m72",
    "y_top": 0,
    "y_chin": 98,
-   "shoulder": 166,
+   "shoulder": 228,
    "weak": false,
    "h": 98,
    "w": 109,
@@ -1841,7 +1873,7 @@
    "tag": "m72",
    "y_top": 0,
    "y_chin": 98,
-   "shoulder": 166,
+   "shoulder": 228,
    "h": 98,
    "w": 109,
    "x0": 137,
@@ -1852,15 +1884,31 @@
  },
  {
   "tag": "m73",
-  "apply": null,
+  "apply": {
+   "tag": "m73",
+   "y_top": 0,
+   "y_chin": 58,
+   "shoulder": 100,
+   "weak": false,
+   "h": 58,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 99
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m73",
-   "error": "P1_CHIN",
-   "why": "m73: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 58,
+   "shoulder": 100,
+   "h": 58,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 99
   }
  },
  {
@@ -1936,15 +1984,31 @@
  },
  {
   "tag": "m77",
-  "apply": null,
+  "apply": {
+   "tag": "m77",
+   "y_top": 0,
+   "y_chin": 74,
+   "shoulder": 119,
+   "weak": false,
+   "h": 74,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 71
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m77",
-   "error": "P1_CHIN",
-   "why": "m77: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 74,
+   "shoulder": 119,
+   "h": 74,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 71
   }
  },
  {
@@ -2032,15 +2096,31 @@
  },
  {
   "tag": "m82",
-  "apply": null,
+  "apply": {
+   "tag": "m82",
+   "y_top": 0,
+   "y_chin": 69,
+   "shoulder": 177,
+   "weak": false,
+   "h": 69,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 63
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m82",
-   "error": "P1_CHIN",
-   "why": "m82: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 69,
+   "shoulder": 177,
+   "h": 69,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 63
   }
  },
  {
@@ -2344,15 +2424,31 @@
  },
  {
   "tag": "m95",
-  "apply": null,
+  "apply": {
+   "tag": "m95",
+   "y_top": 0,
+   "y_chin": 61,
+   "shoulder": 113,
+   "weak": false,
+   "h": 61,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 71
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m95",
-   "error": "P1_CHIN",
-   "why": "m95: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 61,
+   "shoulder": 113,
+   "h": 61,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 71
   }
  },
  {
@@ -2469,15 +2565,31 @@
  },
  {
   "tag": "m101",
-  "apply": null,
+  "apply": {
+   "tag": "m101",
+   "y_top": 0,
+   "y_chin": 63,
+   "shoulder": 183,
+   "weak": false,
+   "h": 63,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 75
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m101",
-   "error": "P1_CHIN",
-   "why": "m101: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 63,
+   "shoulder": 183,
+   "h": 63,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 75
   }
  },
  {
@@ -2511,15 +2623,31 @@
  },
  {
   "tag": "m103",
-  "apply": null,
+  "apply": {
+   "tag": "m103",
+   "y_top": 0,
+   "y_chin": 74,
+   "shoulder": 126,
+   "weak": false,
+   "h": 74,
+   "w": 256,
+   "cx": 127.5,
+   "face_max": 55
+  },
   "apply_fail": [
-   "P1_EDGE",
-   "P1_CHIN"
+   "P1_EDGE"
   ],
   "viz": {
    "tag": "m103",
-   "error": "P1_CHIN",
-   "why": "m103: 下巴线判不出（0.72 阈值仍不塌陷，谷底不显著或落在顶部禁区）"
+   "y_top": 0,
+   "y_chin": 74,
+   "shoulder": 126,
+   "h": 74,
+   "w": 256,
+   "x0": 0,
+   "x1": 255,
+   "cx": 127.5,
+   "face_max": 55
   }
  },
  {

@@ -77,6 +77,10 @@ def apply(T):
         "entry": None,
         "purpose": "头/脸锚点唯一实现：apply 与 viz 两份 anchors 合并（判得出的图逐字段一致，判不出的一并拒判）"}
 
+    T["head_anchor_hostile"] = {"file": "head_anchor_hostile.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "头/脸锚点的对抗输入攻击矩阵（11 条，按 P0/P1/P2 排；红=找到漏洞）"}
+
     T["head_anchor_probe"] = {"file": "head_anchor_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "下巴判据的真值误差普查（4 头型族 × 2 肤色世界，只读）"}
