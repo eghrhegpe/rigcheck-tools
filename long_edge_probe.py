@@ -25,15 +25,8 @@ LONG_MM = 25.0
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "long_edge.json", "asset": "asset"}
-    i = 0
-    while i < len(argv):
-        if argv[i] in ("--out", "--asset"):
-            o[argv[i][2:]] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'out': 'long_edge.json', 'asset': 'asset'}, options={'out': 'out', 'asset': 'asset'})
 
 
 def weights_top(m):

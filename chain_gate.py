@@ -40,31 +40,18 @@ SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"totals": "45,60,70", "joints": 6, "out": "chain_gate.json", "asset": "asset",
-         "mode": "chain", "influences": "4", "limit": 2.1, "parts": False,
-         "seams": False, "seam_mm": 2.0, "bones": ""}
-    i = 0
-    while i < len(argv):
-        for k in ("--totals", "--out", "--asset", "--mode", "--influences"):
-            if argv[i] == k:
-                o[k[2:]] = argv[i + 1]; i += 2; break
-        else:
-            if argv[i] == "--joints":
-                o["joints"] = int(argv[i + 1]); i += 2
-            elif argv[i] == "--limit":
-                o["limit"] = float(argv[i + 1]); i += 2
-            elif argv[i] == "--bones":
-                o["bones"] = argv[i + 1]; i += 2
-            elif argv[i] == "--seams":
-                o["seams"] = True; i += 1
-            elif argv[i] == "--seam-mm":
-                o["seam_mm"] = float(argv[i + 1]); i += 2
-            elif argv[i] == "--parts":
-                o["parts"] = True; i += 1
-            else:
-                i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    # 老写法是 for k in ("--totals", "--out", ...) 的循环匹配，等价于下面这张表
+    return spec(
+        defaults={"totals": "45,60,70", "joints": 6, "out": "chain_gate.json",
+                  "asset": "asset", "mode": "chain", "influences": "4", "limit": 2.1,
+                  "parts": False, "seams": False, "seam_mm": 2.0, "bones": ""},
+        options={"totals": "totals", "out": "out", "asset": "asset", "mode": "mode",
+                 "influences": "influences", "joints": "joints", "limit": "limit",
+                 "seam-mm": "seam_mm", "bones": "bones"},
+        flags={"seams": ("seams", True), "parts": ("parts", True)},
+        casts={"joints": int, "limit": float, "seam_mm": float},
+    )
 
 
 def meshes_of(arm, classes=("skin",)):

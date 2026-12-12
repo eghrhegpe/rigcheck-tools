@@ -24,28 +24,8 @@ import pose_sweep as ps  # noqa: E402
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"alpha": 0.3, "iters": 2, "top": 4, "floor": 0.004,
-         "out": "fixed.blend", "normalize": True, "mode": "smooth"}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--alpha":
-            o["alpha"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--iters":
-            o["iters"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--top":
-            o["top"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--floor":
-            o["floor"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--mode":
-            o["mode"] = argv[i + 1]; i += 2
-        elif argv[i] == "--no-normalize":
-            o["normalize"] = False; i += 1
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'alpha': 0.3, 'iters': 2, 'top': 4, 'floor': 0.004, 'out': 'fixed.blend', 'normalize': True, 'mode': 'smooth'}, options={'alpha': 'alpha', 'iters': 'iters', 'top': 'top', 'floor': 'floor', 'out': 'out', 'mode': 'mode'}, flags={'no-normalize': ('normalize', False)}, casts={'alpha': float, 'iters': int, 'top': int, 'floor': float})
 
 
 def skin_meshes(arm):

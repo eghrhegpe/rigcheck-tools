@@ -27,24 +27,8 @@ SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"total": 70.0, "influences": "4", "topn": 12, "out": "seam_audit.json",
-         "grid": 1e-4, "bones": ""}
-    i = 0
-    while i < len(argv):
-        if argv[i] in ("--out", "--influences"):
-            o[argv[i][2:]] = argv[i + 1]; i += 2
-        elif argv[i] == "--total":
-            o["total"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--topn":
-            o["topn"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--bones":
-            o["bones"] = argv[i + 1]; i += 2
-        elif argv[i] == "--grid":
-            o["grid"] = float(argv[i + 1]); i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'total': 70.0, 'influences': '4', 'topn': 12, 'out': 'seam_audit.json', 'grid': 0.0001, 'bones': ''}, options={'out': 'out', 'influences': 'influences', 'total': 'total', 'topn': 'topn', 'bones': 'bones', 'grid': 'grid'}, casts={'total': float, 'topn': int, 'grid': float})
 
 
 def pick_arm():

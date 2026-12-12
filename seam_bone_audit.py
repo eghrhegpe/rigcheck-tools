@@ -24,17 +24,8 @@ CAND = ["DEF-shoulder", "DEF-upper_arm", "DEF-spine.004", "DEF-spine.005", "DEF-
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"pair": "arm_L|body,arm_R|body", "out": "seam_bone_audit.json", "grid": 1e-4}
-    i = 0
-    while i < len(argv):
-        if argv[i] in ("--pair", "--out"):
-            o[argv[i][2:]] = argv[i + 1]; i += 2
-        elif argv[i] == "--grid":
-            o["grid"] = float(argv[i + 1]); i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'pair': 'arm_L|body,arm_R|body', 'out': 'seam_bone_audit.json', 'grid': 0.0001}, options={'pair': 'pair', 'out': 'out', 'grid': 'grid'}, casts={'grid': float})
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）

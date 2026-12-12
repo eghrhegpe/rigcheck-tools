@@ -35,20 +35,8 @@ MIN_EDGES_MM = (0.0, 2.0, 4.0)
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "glb_ruler.json", "asset": "asset",
-         "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--asset":
-            o["asset"] = argv[i + 1]; i += 2
-        elif argv[i] == "--poses":
-            o["poses"] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'out': 'glb_ruler.json', 'asset': 'asset', 'poses': 'DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60'}, options={'out': 'out', 'asset': 'asset', 'poses': 'poses'})
 
 
 def meshes_of(arm):

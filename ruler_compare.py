@@ -27,23 +27,8 @@ MIN_EDGES_MM = (0.0, 0.5, 1.0, 2.0, 3.0, 4.0)
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "ruler_compare.json", "asset": "asset",
-         "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60", "bbone_off": False}
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif a == "--asset":
-            o["asset"] = argv[i + 1]; i += 2
-        elif a == "--poses":
-            o["poses"] = argv[i + 1]; i += 2
-        elif a == "--bbone-off":
-            o["bbone_off"] = True; i += 1
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'out': 'ruler_compare.json', 'asset': 'asset', 'poses': 'DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60', 'bbone_off': False}, options={'out': 'out', 'asset': 'asset', 'poses': 'poses'}, flags={'bbone-off': ('bbone_off', True)})
 
 
 def main():

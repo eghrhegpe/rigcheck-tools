@@ -29,21 +29,9 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 
-def parse_argv(argv=None):
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "", "glb": False, "allow_parent": "root"}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--glb":
-            o["glb"] = True; i += 1
-        elif argv[i] == "--allow-parent":
-            o["allow_parent"] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    return o
+def parse_argv():
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'out': '', 'glb': False, 'allow_parent': 'root'}, options={'out': 'out', 'allow-parent': 'allow_parent'}, flags={'glb': ('glb', True)})
 
 
 def audit(parent_of, weighted, counts=None, allow=("root",)):

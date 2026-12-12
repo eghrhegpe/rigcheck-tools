@@ -29,24 +29,8 @@ import pose_util  # noqa: E402
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"thresh": 40.0, "cuts": 1, "poses": "DEF-spine.002:70,-70",
-         "out": "cut.json", "asset": "asset"}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--thresh":
-            o["thresh"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--cuts":
-            o["cuts"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--poses":
-            o["poses"] = argv[i + 1]; i += 2
-        elif argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--asset":
-            o["asset"] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'thresh': 40.0, 'cuts': 1, 'poses': 'DEF-spine.002:70,-70', 'out': 'cut.json', 'asset': 'asset'}, options={'thresh': 'thresh', 'cuts': 'cuts', 'poses': 'poses', 'out': 'out', 'asset': 'asset'}, casts={'thresh': float, 'cuts': int})
 
 
 def skin_meshes(arm):

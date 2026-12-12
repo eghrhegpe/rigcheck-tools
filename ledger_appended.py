@@ -73,6 +73,10 @@ def apply(T):
         "entry": None,
         "purpose": "动态攻击：畸形参数喂非 bpy CLI，数 traceback；基线 22/167，只拦新增"}
 
+    T["style_census"] = {"file": "style_census.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "优雅度普查（只读，不出判词）：文件/函数尺寸分布、嵌套与参数、近重复函数体、同名簇、import 期 I/O、魔数散布；--tree 可量外来仓"}
+
     T["probe_syntax"] = {"file": "probe_syntax.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "第四轮摸牌：语法层「跑到就炸」十类（双仓同尺，基线不设闸）"}
@@ -582,10 +586,10 @@ def apply(T):
     T["sleeve_isolate"] = {"file": "sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
                               "purpose": "袖口壳隔离试验：整壳只跟臂链，消除跨躯干撕扯"}
 
-    T["uv_pack_groups"] = {"file": "uv_pack_groups.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["uv_pack_groups"] = {"file": "uv/uv_pack_groups.py", "runner": "blender_script", "digest": None, "entry": None,
                               "purpose": "把切好的组 OBJ 逐组重打包到 0–1，不重展 UV。"}
 
-    T["uv_weld_pack"] = {"file": "uv_weld_pack.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["uv_weld_pack"] = {"file": "uv/uv_weld_pack.py", "runner": "blender_script", "digest": None, "entry": None,
                             "purpose": "先按 0.1mm 量化焊重合顶点，再把组 UV pack 到 0–1（不重展）。"}
 
     T["weight_slot_fix"] = {"file": "weight_slot_fix.py", "runner": "blender_file", "digest": None, "entry": None,

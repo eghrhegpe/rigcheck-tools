@@ -28,19 +28,8 @@ EPS = 1e-6
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "", "glb": False, "top": 4}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--glb":
-            o["glb"] = True; i += 1
-        elif argv[i] == "--top":
-            o["top"] = int(argv[i + 1]); i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'out': '', 'glb': False, 'top': 4}, options={'out': 'out', 'top': 'top'}, flags={'glb': ('glb', True)}, casts={'top': int})
 
 
 def pick_arm():

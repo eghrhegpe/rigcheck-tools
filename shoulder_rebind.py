@@ -26,24 +26,8 @@ BONES = ["DEF-shoulder", "DEF-spine.005", "DEF-spine.006"]
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"band": 8.0, "sigma": 20.0, "out": "rebind.blend", "dry": False,
-         "grid": 1e-4, "body": "body", "arms": "arm_L,arm_R"}
-    i = 0
-    while i < len(argv):
-        if argv[i] in ("--out", "--body", "--arms"):
-            o[argv[i][2:]] = argv[i + 1]; i += 2
-        elif argv[i] == "--band":
-            o["band"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--sigma":
-            o["sigma"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--grid":
-            o["grid"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--dry":
-            o["dry"] = True; i += 1
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'band': 8.0, 'sigma': 20.0, 'out': 'rebind.blend', 'dry': False, 'grid': 0.0001, 'body': 'body', 'arms': 'arm_L,arm_R'}, options={'out': 'out', 'body': 'body', 'arms': 'arms', 'band': 'band', 'sigma': 'sigma', 'grid': 'grid'}, flags={'dry': ('dry', True)}, casts={'band': float, 'sigma': float, 'grid': float})
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）

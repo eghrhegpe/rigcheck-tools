@@ -1,0 +1,2366 @@
+{
+ "weight_format_check": [
+  {
+   "argv": [],
+   "out": {
+    "out": "",
+    "glb": false,
+    "top": 4
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "",
+    "glb": false,
+    "top": 4
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "glb": false,
+    "top": 4
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "glb": false,
+    "top": 4
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "glb": false,
+    "top": 4
+   }
+  },
+  {
+   "argv": [
+    "--glb"
+   ],
+   "out": {
+    "out": "",
+    "glb": true,
+    "top": 4
+   }
+  },
+  {
+   "argv": [
+    "--top",
+    "7"
+   ],
+   "out": {
+    "out": "",
+    "glb": false,
+    "top": 7
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--top",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "glb": false,
+    "top": 2
+   }
+  }
+ ],
+ "weight_fix_probe": [
+  {
+   "argv": [],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "x.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "y.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--variant",
+    "abc"
+   ],
+   "out": {
+    "variant": "abc",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--alpha",
+    "0.25"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.25,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--iters",
+    "7"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 7,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--poses",
+    "abc"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "abc",
+    "out": "weight_fix.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "abc",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "variant": "norm",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--variant",
+    "1",
+    "--asset",
+    "2"
+   ],
+   "out": {
+    "variant": "1",
+    "alpha": 0.3,
+    "iters": 2,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "weight_fix.json",
+    "asset": "2"
+   }
+  }
+ ],
+ "weight_fix_apply": [
+  {
+   "argv": [],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "x.json",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "y.json",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--alpha",
+    "0.25"
+   ],
+   "out": {
+    "alpha": 0.25,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--iters",
+    "7"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 7,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--top",
+    "7"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 7,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--floor",
+    "0.25"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.25,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "abc",
+    "normalize": true,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--no-normalize"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": false,
+    "mode": "smooth"
+   }
+  },
+  {
+   "argv": [
+    "--mode",
+    "abc"
+   ],
+   "out": {
+    "alpha": 0.3,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--alpha",
+    "1",
+    "--mode",
+    "2"
+   ],
+   "out": {
+    "alpha": 1.0,
+    "iters": 2,
+    "top": 4,
+    "floor": 0.004,
+    "out": "fixed.blend",
+    "normalize": true,
+    "mode": "2"
+   }
+  }
+ ],
+ "weight_bind_probe": [
+  {
+   "argv": [],
+   "out": {
+    "out": "weight_bind.json",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "weight_bind.json",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--poses",
+    "abc"
+   ],
+   "out": {
+    "out": "weight_bind.json",
+    "poses": "abc",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "out": "weight_bind.json",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--asset",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "poses": "DEF-spine.002:70,-70",
+    "asset": "2"
+   }
+  }
+ ],
+ "spine_split_probe": [
+  {
+   "argv": [],
+   "out": {
+    "total": 70.0,
+    "joints": "1,2,3,4,6",
+    "out": "split.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "total": 70.0,
+    "joints": "1,2,3,4,6",
+    "out": "split.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "total": 70.0,
+    "joints": "1,2,3,4,6",
+    "out": "x.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "total": 70.0,
+    "joints": "1,2,3,4,6",
+    "out": "y.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--total",
+    "0.25"
+   ],
+   "out": {
+    "total": 0.25,
+    "joints": "1,2,3,4,6",
+    "out": "split.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--joints",
+    "abc"
+   ],
+   "out": {
+    "total": 70.0,
+    "joints": "abc",
+    "out": "split.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "total": 70.0,
+    "joints": "1,2,3,4,6",
+    "out": "abc",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "total": 70.0,
+    "joints": "1,2,3,4,6",
+    "out": "split.json",
+    "asset": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--total",
+    "1",
+    "--asset",
+    "2"
+   ],
+   "out": {
+    "total": 1.0,
+    "joints": "1,2,3,4,6",
+    "out": "split.json",
+    "asset": "2"
+   }
+  }
+ ],
+ "seam_weight_lock": [
+  {
+   "argv": [],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--grid",
+    "0.25"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.25,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--top",
+    "7"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 7,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--dry"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": true,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--rings",
+    "7"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 7,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--harmonic",
+    "7"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 7,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--project",
+    "7"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 7,
+    "iters": 10,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--iters",
+    "7"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 7,
+    "only": "",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--only",
+    "abc"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "abc",
+    "take": ""
+   }
+  },
+  {
+   "argv": [
+    "--take",
+    "abc"
+   ],
+   "out": {
+    "out": "seamlock.blend",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--take",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "grid": 0.0001,
+    "top": 4,
+    "dry": false,
+    "rings": 0,
+    "harmonic": 0,
+    "project": 0,
+    "iters": 10,
+    "only": "",
+    "take": "2"
+   }
+  }
+ ],
+ "ruler_compare": [
+  {
+   "argv": [],
+   "out": {
+    "out": "ruler_compare.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "ruler_compare.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "out": "ruler_compare.json",
+    "asset": "abc",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--poses",
+    "abc"
+   ],
+   "out": {
+    "out": "ruler_compare.json",
+    "asset": "asset",
+    "poses": "abc",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--bbone_off"
+   ],
+   "out": {
+    "out": "ruler_compare.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--bbone_off",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60",
+    "bbone_off": false
+   }
+  }
+ ],
+ "procedural_weight_probe": [
+  {
+   "argv": [],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "proc.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "proc.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "x.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "y.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--sigma",
+    "0.25"
+   ],
+   "out": {
+    "sigma": 0.25,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "proc.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--top",
+    "7"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 7,
+    "poses": "DEF-spine.002:70",
+    "out": "proc.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--poses",
+    "abc"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "abc",
+    "out": "proc.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "abc",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "sigma": 40.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "proc.json",
+    "asset": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--sigma",
+    "1",
+    "--asset",
+    "2"
+   ],
+   "out": {
+    "sigma": 1.0,
+    "top": 3,
+    "poses": "DEF-spine.002:70",
+    "out": "proc.json",
+    "asset": "2"
+   }
+  }
+ ],
+ "long_edge_cut": [
+  {
+   "argv": [],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "cut.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "cut.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "x.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "y.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--thresh",
+    "0.25"
+   ],
+   "out": {
+    "thresh": 0.25,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "cut.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--cuts",
+    "7"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 7,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "cut.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--poses",
+    "abc"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "abc",
+    "out": "cut.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "abc",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "thresh": 40.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "cut.json",
+    "asset": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--thresh",
+    "1",
+    "--asset",
+    "2"
+   ],
+   "out": {
+    "thresh": 1.0,
+    "cuts": 1,
+    "poses": "DEF-spine.002:70,-70",
+    "out": "cut.json",
+    "asset": "2"
+   }
+  }
+ ],
+ "glb_ruler": [
+  {
+   "argv": [],
+   "out": {
+    "out": "glb_ruler.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "glb_ruler.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "asset": "asset",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "out": "glb_ruler.json",
+    "asset": "abc",
+    "poses": "DEF-spine.002:70,-70;DEF-upper_arm.R:-60,60"
+   }
+  },
+  {
+   "argv": [
+    "--poses",
+    "abc"
+   ],
+   "out": {
+    "out": "glb_ruler.json",
+    "asset": "asset",
+    "poses": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--poses",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "asset": "asset",
+    "poses": "2"
+   }
+  }
+ ],
+ "shoulder_rebind": [
+  {
+   "argv": [],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "x.json",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "y.json",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--band",
+    "0.25"
+   ],
+   "out": {
+    "band": 0.25,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--sigma",
+    "0.25"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 0.25,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "abc",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--dry"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": true,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--grid",
+    "0.25"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.25,
+    "body": "body",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--body",
+    "abc"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "abc",
+    "arms": "arm_L,arm_R"
+   }
+  },
+  {
+   "argv": [
+    "--arms",
+    "abc"
+   ],
+   "out": {
+    "band": 8.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--band",
+    "1",
+    "--arms",
+    "2"
+   ],
+   "out": {
+    "band": 1.0,
+    "sigma": 20.0,
+    "out": "rebind.blend",
+    "dry": false,
+    "grid": 0.0001,
+    "body": "body",
+    "arms": "2"
+   }
+  }
+ ],
+ "seam_bone_audit": [
+  {
+   "argv": [],
+   "out": {
+    "pair": "arm_L|body,arm_R|body",
+    "out": "seam_bone_audit.json",
+    "grid": 0.0001
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "pair": "arm_L|body,arm_R|body",
+    "out": "seam_bone_audit.json",
+    "grid": 0.0001
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "pair": "arm_L|body,arm_R|body",
+    "out": "x.json",
+    "grid": 0.0001
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "pair": "arm_L|body,arm_R|body",
+    "out": "y.json",
+    "grid": 0.0001
+   }
+  },
+  {
+   "argv": [
+    "--pair",
+    "abc"
+   ],
+   "out": {
+    "pair": "abc",
+    "out": "seam_bone_audit.json",
+    "grid": 0.0001
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "pair": "arm_L|body,arm_R|body",
+    "out": "abc",
+    "grid": 0.0001
+   }
+  },
+  {
+   "argv": [
+    "--grid",
+    "0.25"
+   ],
+   "out": {
+    "pair": "arm_L|body,arm_R|body",
+    "out": "seam_bone_audit.json",
+    "grid": 0.25
+   }
+  },
+  {
+   "argv": [
+    "--pair",
+    "1",
+    "--grid",
+    "2"
+   ],
+   "out": {
+    "pair": "1",
+    "out": "seam_bone_audit.json",
+    "grid": 2.0
+   }
+  }
+ ],
+ "seam_audit": [
+  {
+   "argv": [],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "x.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "y.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--total",
+    "0.25"
+   ],
+   "out": {
+    "total": 0.25,
+    "influences": "4",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--influences",
+    "abc"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "abc",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--topn",
+    "7"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 7,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "abc",
+    "grid": 0.0001,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--grid",
+    "0.25"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.25,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--bones",
+    "abc"
+   ],
+   "out": {
+    "total": 70.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--total",
+    "1",
+    "--bones",
+    "2"
+   ],
+   "out": {
+    "total": 1.0,
+    "influences": "4",
+    "topn": 12,
+    "out": "seam_audit.json",
+    "grid": 0.0001,
+    "bones": "2"
+   }
+  }
+ ],
+ "skeleton_chain_check": [
+  {
+   "argv": [],
+   "out": {
+    "out": "",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--glb"
+   ],
+   "out": {
+    "out": "",
+    "glb": true,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--allow_parent",
+    "abc"
+   ],
+   "out": {
+    "out": "",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--allow_parent",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "glb": false,
+    "allow_parent": "root"
+   }
+  }
+ ],
+ "long_edge_probe": [
+  {
+   "argv": [],
+   "out": {
+    "out": "long_edge.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "out": "long_edge.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "out": "x.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "out": "y.json",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "out": "abc",
+    "asset": "asset"
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "out": "long_edge.json",
+    "asset": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "1",
+    "--asset",
+    "2"
+   ],
+   "out": {
+    "out": "1",
+    "asset": "2"
+   }
+  }
+ ],
+ "chain_gate": [
+  {
+   "argv": [],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--zzz",
+    "1"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--out"
+   ],
+   "raises": "IndexError"
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "x.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "x.json",
+    "--out",
+    "y.json"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "y.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--totals",
+    "abc"
+   ],
+   "out": {
+    "totals": "abc",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--joints",
+    "7"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 7,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--out",
+    "abc"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "abc",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--asset",
+    "abc"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "abc",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--mode",
+    "abc"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "abc",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--influences",
+    "abc"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "abc",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--limit",
+    "0.25"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 0.25,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--parts"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": true,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--seams"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": true,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--seam_mm",
+    "0.25"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": ""
+   }
+  },
+  {
+   "argv": [
+    "--bones",
+    "abc"
+   ],
+   "out": {
+    "totals": "45,60,70",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": "abc"
+   }
+  },
+  {
+   "argv": [
+    "--totals",
+    "1",
+    "--bones",
+    "2"
+   ],
+   "out": {
+    "totals": "1",
+    "joints": 6,
+    "out": "chain_gate.json",
+    "asset": "asset",
+    "mode": "chain",
+    "influences": "4",
+    "limit": 2.1,
+    "parts": false,
+    "seams": false,
+    "seam_mm": 2.0,
+    "bones": "2"
+   }
+  }
+ ]
+}

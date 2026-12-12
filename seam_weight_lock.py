@@ -23,33 +23,8 @@ if str(HERE) not in sys.path:
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "seamlock.blend", "grid": 1e-4, "top": 4, "dry": False, "rings": 0, "harmonic": 0, "project": 0, "iters": 10, "only": "", "take": ""}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--grid":
-            o["grid"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--top":
-            o["top"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--rings":
-            o["rings"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--project":
-            o["project"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--iters":
-            o["iters"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--harmonic":
-            o["harmonic"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--take":
-            o["take"] = argv[i + 1]; i += 2
-        elif argv[i] == "--only":
-            o["only"] = argv[i + 1]; i += 2
-        elif argv[i] == "--dry":
-            o["dry"] = True; i += 1
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'out': 'seamlock.blend', 'grid': 0.0001, 'top': 4, 'dry': False, 'rings': 0, 'harmonic': 0, 'project': 0, 'iters': 10, 'only': '', 'take': ''}, options={'out': 'out', 'grid': 'grid', 'top': 'top', 'rings': 'rings', 'project': 'project', 'iters': 'iters', 'harmonic': 'harmonic', 'take': 'take', 'only': 'only'}, flags={'dry': ('dry', True)}, casts={'grid': float, 'top': int, 'rings': int, 'project': int, 'iters': int, 'harmonic': int})
 
 
 def deform_meshes(arm):

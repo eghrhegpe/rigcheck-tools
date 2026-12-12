@@ -33,21 +33,8 @@ CHAIN = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-spine.004",
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"total": 70.0, "joints": "1,2,3,4,6", "out": "split.json", "asset": "asset"}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--total":
-            o["total"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--joints":
-            o["joints"] = argv[i + 1]; i += 2
-        elif argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--asset":
-            o["asset"] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'total': 70.0, 'joints': '1,2,3,4,6', 'out': 'split.json', 'asset': 'asset'}, options={'total': 'total', 'joints': 'joints', 'out': 'out', 'asset': 'asset'}, casts={'total': float})
 
 
 def skin_meshes(arm):

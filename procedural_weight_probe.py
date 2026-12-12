@@ -28,24 +28,8 @@ import pose_util  # noqa: E402
 
 
 def parse_argv():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"sigma": 40.0, "top": 3, "poses": "DEF-spine.002:70", "out": "proc.json",
-         "asset": "asset"}
-    i = 0
-    while i < len(argv):
-        if argv[i] == "--sigma":
-            o["sigma"] = float(argv[i + 1]); i += 2
-        elif argv[i] == "--top":
-            o["top"] = int(argv[i + 1]); i += 2
-        elif argv[i] == "--poses":
-            o["poses"] = argv[i + 1]; i += 2
-        elif argv[i] == "--out":
-            o["out"] = argv[i + 1]; i += 2
-        elif argv[i] == "--asset":
-            o["asset"] = argv[i + 1]; i += 2
-        else:
-            i += 1
-    return o
+    from core.cli import spec   # 本地导入：脚本自举顺序不受影响
+    return spec(defaults={'sigma': 40.0, 'top': 3, 'poses': 'DEF-spine.002:70', 'out': 'proc.json', 'asset': 'asset'}, options={'sigma': 'sigma', 'top': 'top', 'poses': 'poses', 'out': 'out', 'asset': 'asset'}, casts={'sigma': float, 'top': int})
 
 
 def skin_meshes(arm):
