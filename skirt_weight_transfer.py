@@ -21,11 +21,10 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, out = argv[0], argv[1]
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return float(a.split("=")[1]) if "." in a.split("=")[1] else int(a.split("=")[1])
-    return default
+    return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
 
 
 ZCUT, INFL = arg("zcut", 0.55), int(arg("infl", 4))

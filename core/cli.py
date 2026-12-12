@@ -101,3 +101,71 @@ def parse_range(s, default):
         lo, hi, step = default
     n = int(round((hi - lo) / step))
     return [lo + i * step for i in range(n + 1)]
+
+
+def spec(argv=None, *, defaults, casts=None, flags=None, options=None):
+    """声明式取参：把「一串 if argv[i] == '--x'」压成一张表。
+
+    2026-12-12 普查：`parse_argv` 在本仓根级有 **18 份**，其中 16 份结构与同一份逐字近似
+    ——同一个 while + if 链抄了 16 遍。抄出来的不只是行数，是**同一个 bug 抄了 16 遍**：
+    末尾落单的 `--out`（没有值）在 16 份里全都 `IndexError`，只能靠入口的 exit_cli 兜成 rc=2。
+
+    defaults : {key: 默认值}；值的类型就是该 key 的 cast（int/float/str）
+    casts    : {key: int|float|str}，覆盖默认推断
+    flags    : {token: (key, value)}，一段式开关（`--dry` / `--no-normalize`）
+    options  : {token: key}，取值项的白名单。不给时只有「非 bool 的 key 与 token 同名」才算
+               取值项——与旧手写版的严格度一致：`--bbone_off` 在旧版是"不认识的 token"
+               （旧版认的是 `--bbone-off`），必须被静默跳过，不能因为 key 存在就吃下去。
+
+    与旧手写版逐字一致的行为（有 golden 样本钉住）：
+      - 只读 `--` 之后那段；不认识的 token 静默跳过；同名 key 后者覆盖前者。
+    唯一**刻意改进**：值落单在末尾时保留默认值，不再 IndexError。
+    """
+    a = payload(argv)
+    out = dict(defaults)
+    casts = casts or {}
+    flags = flags or {}
+    if options is None:
+        options = {k: k for k in out if type(out[k]) is not bool}
+    i = 0
+    while i < len(a):
+        tok = a[i]
+        if not tok.startswith("--"):
+            i += 1
+            continue
+        name = tok.lstrip("-")
+        if name in flags:
+            k, v = flags[name]
+            out[k] = v
+            i += 1
+            continue
+        key = options.get(name)
+        if key is None:
+            i += 1
+            continue
+        if i + 1 >= len(a):
+            i += 1                      # 落单：保留默认（旧写法在这里 IndexError）
+            continue
+        raw = a[i + 1]
+        cast = casts.get(key) or (type(out[key]) if out[key] is not None else str)
+        if type(out[key]) is bool:
+            cast = str                  # bool 只由 flags 翻；"--x 0" 不许变成 False
+        out[key] = cast(raw)
+        i += 2
+    return out
+
+
+def opt_auto(argv, name, default):
+    """`name=value` 一段式，**按字符串形态**转换：带小数点 → float，否则 int。
+
+    与 `opt(..., eq=True)` 的差别只在转换规则：opt 按 `type(default)`，
+    opt_auto 按字面量。保留后者是因为有三个脚本的 default 是 int（`arg("sectors", 6)`）
+    但调用点会再包一层 `int(...)`，用户传 `sectors=6.0` 时 opt 会 ValueError，
+    而 opt_auto 得到 6.0 再被调用方 int 回 6——这是历史行为，不改。
+    收编自 cloth_bake_layers / skirt_panel_bones / skirt_weight_transfer 三份逐字相同的实现。
+    """
+    for a in argv:
+        if a.startswith(name + "="):
+            v = a.split("=", 1)[1]
+            return float(v) if "." in v else int(v)
+    return default
