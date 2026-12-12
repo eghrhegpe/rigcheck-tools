@@ -52,3 +52,28 @@ def weight_matrix(me, gi_map):
             if j is not None:
                 W[v.index, j] = g.weight
     return order, W
+
+
+# 腿面判定阈值：顶点上 DEF-thigh*+DEF-shin* 权重和 > 此值 → 该顶点算腿皮，
+# 「三个顶点都是腿皮」的多边形才进腿面集（裙×腿求交的另一半）。
+# 此前 9 处各写 0.35（skirt_ab_qa / skirt_collide / skirt_pushout×3 / skirt_ring_bind /
+# skirt_thighbind / skirt_topo_pipeline / verify_delivery），且 wt 推导式在 5 处逐字复制。
+# 注意别与另外两个 0.35 混：SUSPECT_BONE_SHARE（跨半身骨）、part_audit 的杂质率。
+LEG_FACE_W = 0.35
+# 算「腿皮」的骨名前缀。用 startswith 而不是精确组名：DEF-thigh.L/.R/.001 都算。
+LEG_FACE_BONES = ("DEF-thigh", "DEF-shin")
+
+
+def leg_face_weight(me, gn):
+    """每顶点 thigh+shin 权重和。`gn` = {vertex_group_index: name}。
+
+    **唯一实现**。5 个 skirt 脚本此前各写一遍同一行推导式——改一处漏一处，
+    同一条裙就会算出两种穿模率。本函数只给权重和、不做判定（`> LEG_FACE_W` 在调用方），
+    这样顶点级（`wt[i]`）与面级（`all(wt[i] for i in p.vertices)`）共用同一组数。
+
+    `skirt_collide` 的 `th` 索引集合版、`skirt_topo_pipeline` 的预分配填充版仍是各自
+    历史写法：前者按「组 index 是否在集合里」判定，与 startswith 等价但要在调用点
+    先建集合；后者边算边填空。二者结果相同，未强行改写以免动 Blender 侧数值路径。
+    """
+    return [sum(g.weight for g in v.groups if gn[g.group].startswith(LEG_FACE_BONES))
+            for v in me.vertices]

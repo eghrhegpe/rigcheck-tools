@@ -7,7 +7,8 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from core.skirt import collide, LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交
+from core.skirt import collide
+from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy, sys, os, math
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
@@ -42,8 +43,7 @@ for i in sel:
         top[gn[max(v.groups, key=lambda g: g.weight).group]] += 1
 print("SEL %d  sum(wL)=%.1f sum(wR)=%.1f  top1=%s" % (len(sel), sumL, sumR, dict(top.most_common(3))))
 
-wt = [sum(g.weight for g in v.groups if gn[g.group].startswith(("DEF-thigh", "DEF-shin")))
-      for v in me.vertices]
+wt = leg_face_weight(me, gn)
 fs, ft = [], []
 for p in me.polygons:
     if all(i in sel for i in p.vertices):

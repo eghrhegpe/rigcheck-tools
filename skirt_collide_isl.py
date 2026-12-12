@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚�
 import rigcheck_util as ru  # noqa: E402
 from core.skirt import bvh_tris   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, bmesh
-from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
+from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）
 from collections import Counter
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
@@ -98,13 +98,10 @@ for fi in legF:
 print("FACES skirt=%d leg=%d" % (len(fs_idx), len(ft_idx)))
 
 
-def setpose(deg):
-    reset_pose(arm)   # 唯一实现：core/pose.py
-    set_bone_euler(arm, "DEF-thigh.L", deg)
 
 
 def measure(deg):
-    setpose(deg)
+    pose_one_bone(arm, "DEF-thigh.L", deg)
     dg = bpy.context.evaluated_depsgraph_get()
     ev = body.evaluated_get(dg)
     m = ev.to_mesh()

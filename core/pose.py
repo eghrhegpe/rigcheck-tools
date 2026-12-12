@@ -113,6 +113,18 @@ def set_bone_euler(arm, name, x_deg=0.0, y_deg=0.0, z_deg=0.0):
     bpy.context.view_layer.update()
 
 
+def pose_one_bone(arm, name="DEF-thigh.L", deg=0.0):
+    """清基础姿态后只摆一根骨（X 轴度数）。5 个 skirt 探针共用的 `setpose` 口径。
+
+    此前 skirt_batch_recheck / skirt_collide_isl / skirt_mode_qa / skirt_ring_bind
+    以及 skirt_* 一族各写一遍同名函数，函数体逐字相同。收在这里是为了让
+    「先 reset_pose 再 set_bone_euler」这个顺序只有一处定义——顺序反了，
+    单骨测试读数会带着上一帧的残留。
+    """
+    reset_pose(arm)
+    set_bone_euler(arm, name, deg)
+
+
 def pose_hinge(arm, name, deg, axis):
     """绕骨头自身 head、绕世界轴 `axis` 转 `deg` 度（世界系铰链，保持 head 不动）。"""
     import bpy

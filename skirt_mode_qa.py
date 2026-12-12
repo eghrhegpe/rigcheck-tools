@@ -10,7 +10,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import rigcheck_util as ru  # noqa: E402
 import bpy, sys, math, os, bmesh
-from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
+from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）
 from collections import Counter
 from mathutils import Matrix, Vector
 
@@ -116,9 +116,6 @@ def apply(mode):
                 gp.add([i], 1.0 - f, "ADD")
                 tl.add([i], f * t, "ADD"); tg.add([i], f * (1 - t), "ADD")
 
-def setpose(deg):
-    reset_pose(arm)   # 唯一实现：core/pose.py
-    set_bone_euler(arm, "DEF-thigh.L", deg)
 
 scn = bpy.context.scene
 scn.render.engine = "BLENDER_WORKBENCH"
@@ -133,7 +130,7 @@ scn.collection.objects.link(cam); scn.camera = cam
 cd.type = "ORTHO"; cd.ortho_scale = 1.05
 xs = [c.x for c in co]; ys = [c.y for c in co]; zs = [c.z for c in co]
 mx, my, mz = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (min(zs) + max(zs)) / 2
-setpose(DEG)
+pose_one_bone(arm, "DEF-thigh.L", DEG)
 shots = []
 for mode in MODES.split(","):
     apply(mode)

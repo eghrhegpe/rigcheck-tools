@@ -8,7 +8,8 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from core.skirt import collide, LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交
+from core.skirt import collide
+from core.weight import LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,os,bmesh,json
 from mathutils import Matrix, kdtree
 from mathutils.bvhtree import BVHTree

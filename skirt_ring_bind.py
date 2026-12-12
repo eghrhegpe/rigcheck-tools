@@ -14,9 +14,10 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from core.skirt import collide, LEG_FACE_W   # 唯一实现：evaluated 世界坐标 + 两组面集求交
+from core.skirt import collide
+from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy,sys,math,os,bmesh
-from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
+from core.pose import pose_one_bone  # noqa: E402  （清姿+单骨摆位唯一实现：core/pose.py）
 from collections import Counter
 from mathutils import Matrix,Vector
 from mathutils.bvhtree import BVHTree
@@ -49,7 +50,7 @@ for v in me.vertices:
     gs=list(v.groups)
     if gs:
         top1[v.index]=gn[max(gs,key=lambda g:g.weight).group]
-wt=[sum(g.weight for g in v.groups if gn[g.group].startswith(("DEF-thigh","DEF-shin"))) for v in me.vertices]
+wt = leg_face_weight(me, gn)
 
 if idxfile:
     sel={int(l) for l in open(idxfile, encoding="utf-8") if l.strip()}
@@ -120,12 +121,9 @@ for p in me.polygons:
             ft_idx.append((p.vertices[0],p.vertices[k],p.vertices[k+1]))
 print("FACES skirt=%d leg=%d"%(len(fs_idx),len(ft_idx)))
 
-def setpose(deg):
-    reset_pose(arm)   # 唯一实现：core/pose.py
-    set_bone_euler(arm, "DEF-thigh.L", deg)
 
 def pairs(deg):
-    setpose(deg)
+    pose_one_bone(arm, "DEF-thigh.L", deg)
     return len(collide(body,fs_idx,ft_idx))   # 唯一实现：core.skirt.collide
 
 a_rest=pairs(0); a_pose=pairs(60)
@@ -203,7 +201,7 @@ for i in sel:
 open(os.path.join(outd,"sel_%s.txt"%tag),"w", encoding="utf-8").write(" ".join(map(str,sorted(sel))))
 print("SELDUMP",os.path.join(outd,"sel_%s.txt"%tag),"n=",len(sel))
 if expPath:
-    setpose(0)
+    pose_one_bone(arm, "DEF-thigh.L", 0)
     bpy.ops.export_scene.gltf(filepath=expPath, export_format="GLB", use_selection=False)
     print("EXPORT",expPath,"mode=",MODE)
 scn=bpy.context.scene; scn.render.engine="BLENDER_WORKBENCH"
@@ -215,7 +213,7 @@ scn.collection.objects.link(cam); scn.camera=cam
 cam_d.type="ORTHO"; cam_d.ortho_scale=1.12
 xs=[(mw@v.co).x for v in me.vertices]; ys=[(mw@v.co).y for v in me.vertices]
 mx=(min(xs)+max(xs))/2; my=(min(ys)+max(ys))/2
-setpose(60)
+pose_one_bone(arm, "DEF-thigh.L", 60)
 cam.location=(mx+3,my,0.5)
 cam.rotation_euler=(Vector((mx,my,0.5))-Vector(cam.location)).to_track_quat("-Z","Y").to_euler()
 scn.render.filepath=os.path.join(outd,"ab_%s_bind.png"%tag)

@@ -10,7 +10,8 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 import rigcheck_util as ru  # noqa: E402
-from core.skirt import bvh_tris, LEG_FACE_W   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
+from core.skirt import bvh_tris
+from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：炸三角+建树（原 9 处 `def tr` 各写一遍）
 import bpy, sys, math, os
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -35,8 +36,7 @@ gn = {g.index: g.name for g in body.vertex_groups}
 sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
 cx = sum((mw @ v.co).x for v in me.vertices) / len(me.vertices)
 cy = sum((mw @ v.co).y for v in me.vertices) / len(me.vertices)
-wt = [sum(g.weight for g in v.groups if gn[g.group].startswith(("DEF-thigh", "DEF-shin")))
-      for v in me.vertices]
+wt = leg_face_weight(me, gn)
 
 legv = [i for i in range(len(me.vertices)) if wt[i] > LEG_FACE_W and i not in sel]
 ltri = [tuple(p.vertices) for p in me.polygons if all(wt[i] > LEG_FACE_W for i in p.vertices)]

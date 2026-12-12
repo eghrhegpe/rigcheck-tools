@@ -19,14 +19,13 @@ import os
 import sys
 
 import addon_utils
-import bmesh
 import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
+from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -34,10 +33,7 @@ os.makedirs(outdir, exist_ok=True)
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return opt(argv, name, default, eq=True)   # 唯一实现：core/cli.py（name=value 一段式）
 
 
 ANG = arg("ang", 45.0)
@@ -253,16 +249,8 @@ for nm in ("tripo_part_1", "tripo_part_2"):
     legs.append((ob, lg))
 
 
-def closed_bvh(ob):
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=5e-5)
-    bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)
-    bm.faces.ensure_lookup_table()
-    V = [v.co.copy() for v in bm.verts]
-    F = [[v.index for v in f.verts] for f in bm.faces]
-    bm.free()
-    return BVHTree.FromPolygons(V, F, all_triangles=False)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.bvh import closed_bvh  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
 
 
 LEGBVH = [closed_bvh(lg) for _o, lg in legs]
