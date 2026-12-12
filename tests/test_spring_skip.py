@@ -8,7 +8,7 @@ import json
 import struct
 import unittest
 
-import glb_probe
+from glb import glb_probe
 
 
 def _glb(doc):

@@ -29,7 +29,7 @@ from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO
 ensure_utf8_stdio()
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import glb_gate as _gg  # 容器 + accessor 唯一实现（glbchunk）
+from glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
 
 AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
 

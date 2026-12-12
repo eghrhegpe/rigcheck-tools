@@ -25,7 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import glb_gate  # noqa: E402
+from glb import glb_gate    # noqa: E402
 
 FAIL, N = [], [0]
 
