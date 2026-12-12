@@ -15,7 +15,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import criteria as C
 
 CRIT_PATH = Path(os.environ.get("SKIRT_GT_CRITERIA")
-                 or Path(__file__).resolve().parent / "criteria" / "skirt_gt.json")
+                 or Path(__file__).resolve().parent.parent / "criteria" / "skirt_gt.json")
 _CACHE: dict = {}
 
 
@@ -27,7 +27,7 @@ def crit(path=None) -> C.Criteria:
 
 
 CLAIM_PATH = Path(os.environ.get("SKIRT_CLAIM_PROFILES")
-                   or Path(__file__).resolve().parent / "criteria" / "claim_skirts.json")
+                   or Path(__file__).resolve().parent.parent / "criteria" / "claim_skirts.json")
 
 
 def claim_profiles(path=None) -> list:

@@ -37,14 +37,14 @@ ZERO_PARTS = ["arm_L_01", "arm_R_01", "foot_L_01"]
 # 铁律：--python-exit-code 必须在 -P 之前，否则 Blender 按顺序解析后直接忽略（实测 rc=0）
 def run_contract(blend, block, extra=()):
     cmd = [BLENDER, "-b", blend, "--python-exit-code", "1",
-           "-P", os.path.join(ROOT, "_rigcheck/split_contract.py"),
+           "-P", os.path.join(ROOT, "_rigcheck/split/split_contract.py"),
            "--", "--block", block, *extra]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     return p.returncode, p.stdout + p.stderr
 
 
 def t_mount_point():
-    src = open(os.path.join(ROOT, "_rigcheck/bind_flow.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "_rigcheck/bind/bind_flow.py"), encoding="utf-8").read()
     assert "01_parts_contract.json" in src, "manifest 落盘名被改"
     assert re.search(r'--block", "zero_area,transforms,material"', src), "critical 列表被改"
     assert "01_parts" in src, "挂载的 blend 不是清理后 01_parts"
@@ -182,11 +182,11 @@ def t_shell_def_single_source():
     """壳连通只能有一份实现：除 topology.py 外不得自己写 edge_keys 并查集。"""
     top = open(os.path.join(ROOT, "_rigcheck/topology.py"), encoding="utf-8").read()
     assert 'SHELL_DEF = "face"' in top, "默认口径必须是 face（与门禁 islands 一致）"
-    for f in ("preview_parts.py", "split_risk.py", "split_contract.py"):
+    for f in ("preview_parts.py", "split/split_risk.py", "split/split_contract.py"):
         src = open(os.path.join(ROOT, "_rigcheck", f), encoding="utf-8").read()
         assert "import topology" in src, f"{f} 未接线 topology"
         assert "edge_keys" not in src, f"{f} 仍有自己的共边实现"
-    sc = open(os.path.join(ROOT, "_rigcheck/split_contract.py"), encoding="utf-8").read()
+    sc = open(os.path.join(ROOT, "_rigcheck/split/split_contract.py"), encoding="utf-8").read()
     assert '"shell_def": topology.SHELL_DEF' in sc, "契约未记录 shell_def"
     return "壳实现单源 + 契约记录口径"
 
@@ -225,7 +225,7 @@ def t_clean_green():
 
 def t_crash_fail_closed():
     """脚本自身炸掉必须给非 0 且非 1 的码（97），绝不能被当成通过。"""
-    src = open(os.path.join(ROOT, "_rigcheck/split_contract.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "_rigcheck/split/split_contract.py"), encoding="utf-8").read()
     probe = os.path.join(ROOT, "_rigcheck/_probe_crash_sc.py")
     stub = "def main():\n    raise RuntimeError('probe crash')"
     open(probe, "w", encoding="utf-8").write(src.replace("def main():", stub, 1))

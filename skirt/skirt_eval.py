@@ -22,7 +22,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import criteria as C
 
 CRIT_PATH = Path(os.environ.get("SKIRT_CRITERIA")
-                 or Path(__file__).resolve().parent / "criteria" / "skirt_verdict.json")
+                 or Path(__file__).resolve().parent.parent / "criteria" / "skirt_verdict.json")
 _CACHE: dict = {}
 
 
