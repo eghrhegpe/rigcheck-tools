@@ -1354,7 +1354,7 @@ TOOLS = {
     "verify_delivery": {"file": "verify_delivery.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "交付件复检：重新载入导出的 GLB 独立验权重/骨数/穿模/渲染，抓导出丢权重、拓扑或骨名被改。"},
     "render_matrix": {"file": "render_matrix.py", "runner": "blender_script",
-        "digest": ("TILE ", "MATRIX_DONE"), "entry": "raw",
+        "digest": ("TILE ", "LEGC", "MATRIX_DONE"), "entry": "raw",
         "purpose": "批量出图：清单里每套机位/灯光统一，陷腿顶点红标 + 每格指标，出等比小图交 sheet.py 拼图。"},
     "proc_io": {"file": "proc_io.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "进程/文件 IO 最底层原语（零内部依赖）：UTF-8 stdio、参数切分、json 原子读写；"
@@ -1364,6 +1364,9 @@ TOOLS = {
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
     "exit_library_baseline": {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"},
+    "pose_prims": {"file": "pose_prims.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "姿态操作原语（清姿/刷视图/取世界坐标/二轴摆骨/T 底姿）：pose_sweep 与 riglib 共读，"
+                   "避免 riglib 反向 import 扫描器。"},
     "stage_docs": {"file": "stage_docs.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "阶段→该读文档表 + 资产分段表（纯数据）：run 与 docs_lint 共读，"
                    "避免 docs_lint 反向 import 编排器 run。"},

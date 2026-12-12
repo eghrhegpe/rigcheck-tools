@@ -25,15 +25,14 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import riglib
+from pose_prims import (  # noqa: F401  re-export：姿态原语下沉（2026-12-12，断 4 元环）
+    BASE, _co, _flush, _clear, _pose2, _pose2_xyz, _edges, tpose_base, set_tpose,
+)
 from core import partclass as _pc, sweep as _cs, cli as _cli   # 分类/判词/区间（批23）
 from core import metrics as mm                                   # 边长/尖刺/p999 内核（批23 搬进 core.metrics）
 from core import pose as _cp                                    # 底姿铺开/叠角（批22）
 
 
-def _co(ob):
-    """世界坐标（惰性 import：顶层不拉 bpy，这个模块的纯函数要能在 CI 里跑）。"""
-    from core.eval import vert_array32 as _v
-    return _v(ob)
 import math
 
 try:                       # mathutils 只在 bpy 里；纯函数测试要在系统 python 下能 import
@@ -102,76 +101,6 @@ def verdict(rows, limits, spike_limits=None):
 
 # ---------------- bpy 侧 ----------------
 
-def _flush(n=3):
-    riglib.flush_view(n)
-def _clear(arm):
-    pose_util.unmute_all()          # 先还原约束，再清姿势（顺序反了会把静音状态带进下一格）
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
-    _flush()
-
-
-BASE = {}          # bone -> 局部四元数：把 arm 摆到 T 姿态的「底姿」
-
-
-def tpose_base(arm, bone, out_dir=1.0, down_deg=0.0):
-    """算「把这根骨从 rest（丛雨是交叉手）摆到 T 姿态」所需的**局部**旋转四元数。
-
-    做法：取骨的 rest 世界朝向 d（bone 的 Y 轴），目标 t = 向外水平（±X，带 --tpose-down 下垂），
-    世界空间旋转 R = d→t；局部 basis B 满足 世界旋转 = M·B·M⁻¹，所以 B = M⁻¹·R·M。
-    这样不会碰任何几何，只把骨架摆开。
-    ⚠ 2026-12-07 更正：**原版 Tripo OBJ 本来是 T 姿态**（152,868 顶点，臂尖 y=±0.39 @ z 0.73）。
-    我们这条 flow 的输入是 `congyu_sym_animated.blend`（25,901 顶点、501 骨、5 个 action）——
-    **已经被摆过姿势的版本**（手抬到嘴边）。所以 「rest 交叉手」是输入资产的姿势，不是模型原貌；
-    T 姿态不该靠摆，应该直接拿 T 原版 OBJ 绑。见 docs/1003 §十六之八。
-    """
-    import mathutils
-    pb = arm.pose.bones.get(bone)
-    if pb is None:
-        return None
-    M = (arm.matrix_world @ pb.bone.matrix_local).to_3x3()
-    d = (M @ mathutils.Vector((0.0, 1.0, 0.0))).normalized()
-    hx = (arm.matrix_world @ pb.bone.head_local).x
-    sx = 1.0 if hx >= 0 else -1.0
-    t = mathutils.Vector((sx * math.cos(math.radians(down_deg)), 0.0,
-                          -math.sin(math.radians(down_deg)))).normalized()
-    R = d.rotation_difference(t).to_matrix()
-    B = M.inverted() @ R @ M
-    return B.to_quaternion()
-
-
-def set_tpose(arm, bones, down_deg=0.0):
-    BASE.clear()
-    for b in bones:
-        q = tpose_base(arm, b, down_deg=down_deg)
-        if q is not None:
-            BASE[b] = q
-    return dict(BASE)
-
-
-def _pose2(arm, bone, ax_deg, az_deg):
-    """二轴叠加（唯一实现：core.pose.apply_deg，批22）。"""
-    _clear(arm)
-    ok = _cp.apply_deg(arm, bone, ax_deg, 0.0, az_deg, base=BASE, mute_fn=pose_util.mute)
-    _flush()
-    return ok
-
-
-def _pose2_xyz(arm, bone, ax_deg, ay_deg, az_deg):
-    """三轴叠加（唯一实现：core.pose.apply_deg，批22）。"""
-    _clear(arm)
-    ok = _cp.apply_deg(arm, bone, ax_deg, ay_deg, az_deg, base=BASE, mute_fn=pose_util.mute)
-    _flush()
-    return ok
-
-
-def _edges(meshes):
-    out = {}
-    for o in meshes:
-        e = np.array([x.vertices[:] for x in o.data.edges]) if len(o.data.edges) else None
-        if e is not None and len(e):
-            out[o.name] = e
-    return out
 
 
 def _tpose_jump(arm, meshes):

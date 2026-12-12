@@ -676,9 +676,9 @@ def pose_by_world(arm, bone, rot):
     原先 5 个脚本各有一份逐字相同的实现（long_edge_cut / procedural_weight_probe /
     weight_bind_probe / weight_fix_probe / glb_ruler）。`ps._clear` 与 `pose_util.mute`
     是运行环境准备（清 pose、静音 Rigify 的 COPY_TRANSFORMS），不是判据，故随函数一起收。
-    依赖延迟导入，避免与 pose_sweep 形成 import 环。
+    依赖延迟导入（原语在 pose_prims，2026-12-12 下沉）。
     """
-    import pose_sweep as ps
+    import pose_prims as ps
     import pose_util
 
     pb = arm.pose.bones.get(bone)
@@ -705,7 +705,7 @@ def measure_poses(arm, meshes, poses):
     骨不存在或摆不动时给 {"missing": True}。
     """
     import measure_metrics as mm
-    import pose_sweep as ps
+    import pose_prims as ps
     from mathutils import Matrix
 
     rest = {m.name: ps._co(m) for m in meshes}
@@ -976,12 +976,6 @@ def mesh_stats(path):
             "verts": len(o.data.vertices), "faces": len(o.data.polygons)}
 
 
-def flush_view(n=3):
-    """刷 n 次依赖图：view_layer.update() + evaluated_depsgraph_get().update()。"""
-    import bpy as _b
-    for _ in range(n):
-        _b.context.view_layer.update()
-        _b.context.evaluated_depsgraph_get().update()
 
 
 def reset_anim_channels(ao):
@@ -1086,3 +1080,9 @@ def render_and_save(scene, path):
     scene.render.filepath = path
     _b.ops.render.render(write_still=True)
     print("→", path)
+
+
+def flush_view(n=3):
+    """刷 n 次依赖图（实现下沉 pose_prims，此处保留名字给老调用方）。"""
+    from pose_prims import flush_view as _fv
+    return _fv(n)
