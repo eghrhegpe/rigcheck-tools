@@ -1,5 +1,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+# 跨族：pose_sweep 已搬进 pose/（2026-12-12 分层），只插根会 ModuleNotFoundError
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "pose"))
 from rigcheck_util import write_json  # noqa: E402
 import sys, json, os
 import bpy, numpy as np, pose_sweep as ps, measure_metrics as mm, section_compare as sc

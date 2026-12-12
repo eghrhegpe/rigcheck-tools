@@ -84,6 +84,12 @@ def scan(root="."):
             rel_dir = os.path.dirname(os.path.relpath(f, root))
             if os.path.dirname(subs[name]) == rel_dir:
                 continue
+            # 字面量左边紧邻族目录名 = "按目录拼"的已解析路径，如
+            # (HERE / "hair" / "hair_attr.py")；报它就是假阳。
+            left = ln.split(name)[0][-48:]
+            moved_dirs = {os.path.dirname(v) for v in subs.values() if os.path.dirname(v)}
+            if any(f'"{d}"' in left or f"'{d}'" in left for d in moved_dirs):
+                continue
             out.append({
                 "file": os.path.relpath(f, root).replace(os.sep, "/"),
                 "line": i + 1,
@@ -91,6 +97,31 @@ def scan(root="."):
                 "moved_to": subs[name],
                 "code": ln.strip()[:120],
             })
+    return out
+
+
+
+def stale_copies(root="."):
+    """根级与族目录同名 .py —— 搬迁遗留的旧副本。
+
+    不阻断（搬迁还在进行中），但要报出来：两份同时存在意味着
+    `import <name>` 会命中根级那份，而真源在族目录里；改真源不生效、
+    改旧副本被覆盖，是典型的"改了没反应"来源。实测 14 对全是 glb_*。
+    """
+    from pathlib import Path
+    H = Path(root).resolve()
+    fams = _resolve_families(H)
+    out = []
+    for p in sorted(H.glob("*.py")):
+        key = p.name
+        if key not in fams:
+            continue
+        q = H / fams[key]
+        if not q.exists():
+            continue
+        la = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
+        lb = len(q.read_text(encoding="utf-8", errors="replace").splitlines())
+        out.append({"name": key, "family": fams[key], "lines_root": la, "lines_family": lb})
     return out
 
 
@@ -103,15 +134,20 @@ def main(argv=None):
     ap.add_argument("--strict", action="store_true", help="有断链则退 1（默认只报告）")
     a = ap.parse_args(argv)
     rows = scan(a.root)
+    stale = stale_copies(a.root)
     if a.json:
-        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        print(json.dumps({"broken": rows, "stale_copies": stale}, ensure_ascii=False, indent=1))
     else:
         if not rows:
             print("没有会真执行但路径已失效的调用点。")
         for r in rows:
             print(f"{r['file']}:{r['line']}  {r['name']} -> {r['moved_to']}")
             print(f"    {r['code']}")
-        print(f"\n{len(rows)} 处")
+        print(f"\n{len(rows)} 处断链")
+        if stale:
+            print(f"{len(stale)} 对搬迁遗留副本（不阻断，但 import 会命中根级旧份）：")
+            for s0 in stale:
+                print(f"  {s0['name']:28s} {s0['family']:6s} 根 {s0['lines_root']:4d} / 族 {s0['lines_family']:4d}")
     return (1 if rows else 0) if a.strict else 0
 
 
