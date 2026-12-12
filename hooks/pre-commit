@@ -98,4 +98,28 @@ if [ -f "$inv" ] && git diff --cached --name-only --diff-filter=A | grep -qE '^[
   fi
 fi
 
+# ── 阈值散落（2026-12-12）──
+# 0.9% / 0.35 / 1e-3 这类数字绕开权威常量自己写一遍，改一处漏一处，两条判据就悄悄分叉。
+# 只报不改；默认提示，THRESHOLD_GATE=1 才拦。只在 staged 有 .py 时跑（约 3s，单次 walk）。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '\.py$'; then
+  ct="$root/_rigcheck/check_thresholds.py"
+  [ -f "$ct" ] || ct="$root/check_thresholds.py"
+  if [ -f "$ct" ]; then
+    tout=$(python3 "$ct" 2>&1)
+    trc=$?
+    if [ "$trc" -ne 0 ]; then
+      hits=$(printf '%s\n' "$tout" | grep -c '  ✗')
+      if [ "$hits" -gt 0 ]; then
+        printf '%s\n' "$tout" | grep -E '^(×|  ✗|失败)' | head -12
+        if [ "${THRESHOLD_GATE:-0}" = "1" ]; then
+          echo "THRESHOLD_GATE: 有阈值绕开权威常量（上面 ✗ 那几行）。收敛或 THRESHOLD_GATE=0 放行。" >&2
+          exit 3
+        fi
+      else
+        echo "check_thresholds 没跑成（rc=$trc），阈值散落这关拒判。" >&2
+      fi
+    fi
+  fi
+fi
+
 exit 0
