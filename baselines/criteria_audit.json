@@ -6,6 +6,12 @@
   "anim/anim_min.py": [
    291
   ],
+  "anim_freq.py": [
+   54
+  ],
+  "anim_min.py": [
+   289
+  ],
   "asset_precheck.py": [
    79
   ],
@@ -64,6 +70,18 @@
   "multipart_audit.py": [
    141
   ],
+  "part/part_peek.py": [
+   207
+  ],
+  "part/part_suite.py": [
+   438
+  ],
+  "part_peek.py": [
+   205
+  ],
+  "part_suite.py": [
+   435
+  ],
   "postbind_suite.py": [
    69
   ],
@@ -93,6 +111,9 @@
   "uv/uv_verdict.py": [
    172
   ],
+  "uv_verdict.py": [
+   170
+  ],
   "verdict_map.py": [
    122,
    124
@@ -104,5 +125,5 @@
    99
   ]
  },
- "total": 37
+ "total": 44
 }

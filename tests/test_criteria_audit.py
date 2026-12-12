@@ -20,6 +20,26 @@ def _mk(root: Path, name: str, body: str) -> None:
     p.write_text(body, encoding="utf-8")
 
 
+class ContentFromHead(unittest.TestCase):
+    """内容也取自 HEAD：本地删了/改了工作树，账本仍按提交算（CI 与本地同源）。"""
+
+    def test_worktree_deletion_does_not_shrink_scan(self):
+        import subprocess, tempfile
+        import criteria_audit as CA
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=r, check=True)
+            subprocess.run(["git", "config", "user.email", "t@t"], cwd=r, check=True)
+            subprocess.run(["git", "config", "user.name", "t"], cwd=r, check=True)
+            (r / "a.py").write_text("def f(x):\n    if x > 0.5:\n        return 'FAIL'\n",
+                                    encoding="utf-8")
+            subprocess.run(["git", "add", "a.py"], cwd=r, check=True)
+            subprocess.run(["git", "commit", "-qm", "c1"], cwd=r, check=True)
+            (r / "a.py").unlink()                      # 工作树里删掉（未提交）
+            cur = CA.scan(r)
+            self.assertEqual(cur["files"].get("a.py"), [2])
+
+
 class TrackedUsesHead(unittest.TestCase):
     """_tracked 只认 HEAD：暂存的重命名不能改变基线口径（2026-12-12 事故）。"""
 

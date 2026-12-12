@@ -61,12 +61,13 @@ def _doc_lines(lines: list) -> set:
     return out
 
 
-def scan_file(path: Path) -> list:
-    """→ [行号]，判据字面量所在行。"""
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
+def scan_file(path: Path, lines=None) -> list:
+    """→ [行号]，判据字面量所在行。给了 lines 就用它（提交树内容），否则读盘。"""
+    if lines is None:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return []
     docs = _doc_lines(lines)
     hits = []
     for i, ln in enumerate(lines):
@@ -104,6 +105,26 @@ def _tracked(root: Path) -> list:
     return sorted(root.rglob("*.py"))
 
 
+def _src(root: Path, rel: str) -> list:
+    """读**提交树里的内容**（不是工作树的）。
+
+    2026-12-12 第二次事故：本地把 uv_verdict.py `git mv` 到 uv/ 但没提交，
+    工作树里根上那份已经被删；CI 检出的是提交树，两份都在，
+    于是 CI 多算出根上那 5 行 → 本地永远绿、CI 永远红。
+    判据要看的是"这份提交里有哪些阈值"，内容就必须也来自 HEAD。
+    """
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", str(root), "show", "HEAD:" + rel],
+                             capture_output=True, check=True).stdout
+        return out.decode("utf-8", "replace").splitlines()
+    except (OSError, subprocess.SubprocessError):
+        p = root / rel
+        if not p.is_file():
+            return []
+        return p.read_text(encoding="utf-8", errors="replace").splitlines()
+
+
 TOL_MAX = 1e-3
 
 
@@ -133,13 +154,10 @@ def scan(root: Path = HERE) -> dict:
     out = {}
     root = Path(root)
     for p in _tracked(root):
-        try:
-            rel = p.relative_to(root)
-        except ValueError:
-            continue
+        rel = p.relative_to(root) if isinstance(p, Path) else Path(p)
         if set(rel.parts) & SKIP_DIRS or rel.name in SKIP_FILES:
             continue
-        hits = scan_file(p)
+        hits = scan_file(root / str(rel), lines=_src(root, str(rel)))
         if hits:
             out[str(rel)] = hits
     return {"files": out, "total": sum(len(v) for v in out.values())}
@@ -164,7 +182,7 @@ def diff(base: dict, cur: dict) -> dict:
 def _kinds(root: Path, cur: dict) -> dict:
     out = {}
     for name, lines in cur["files"].items():
-        src = (root / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        src = _src(root, name)
         for i in lines:
             k = kind(src[i - 1])
             out[k] = out.get(k, 0) + 1
@@ -194,7 +212,7 @@ def main(argv=None) -> int:
         return 1 if d["worse"] else 0
     if "--kinds" in argv:
         for name, lines in sorted(cur["files"].items(), key=lambda kv: -len(kv[1])):
-            src = (root / name).read_text(encoding="utf-8", errors="replace").splitlines()
+            src = _src(root, name)
             for i in lines:
                 print("%-11s %-38s %4d %s" % (kind(src[i - 1]), name, i, src[i - 1].strip()[:70]))
         print("分类：", kinds)
