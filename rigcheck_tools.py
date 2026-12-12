@@ -1362,6 +1362,8 @@ TOOLS = {
     "img_probe": {"file": "img_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "出图判读的图像原语（纯 numpy）：读像素、覆盖率、外接框、空帧/裁边断言；"
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"},
+    "exit_library_baseline": {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
+        "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"},
     "stage_docs": {"file": "stage_docs.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "阶段→该读文档表 + 资产分段表（纯数据）：run 与 docs_lint 共读，"
                    "避免 docs_lint 反向 import 编排器 run。"},
