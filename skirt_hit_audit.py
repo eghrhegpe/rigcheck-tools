@@ -15,10 +15,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
-    for a in argv:
-        if a.startswith(k + "="):
-            return type(d)(a.split("=", 1)[1])
-    return d
+    return _cliop(argv, k, d, eq=True)
 TAG = arg("TAG", "x"); SHOT = arg("SHOT", 0)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)

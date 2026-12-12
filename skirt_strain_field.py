@@ -105,10 +105,7 @@ os.makedirs(OUTD, exist_ok=True)
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return _cliop(argv, name, default, eq=True)
 
 
 DEGS = [float(x) for x in str(arg("DEGS", "45")).split(",")]

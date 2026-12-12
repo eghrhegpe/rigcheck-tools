@@ -22,10 +22,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, selfile = argv[0], argv[1]
 def arg(k, d):
-    for a in argv:
-        if a.startswith(k + "="):
-            return type(d)(a.split("=", 1)[1])
-    return d
+    return _cliop(argv, k, d, eq=True)
 DEG = arg("DEG", 60)
 tag = arg("TAG", "x")
 

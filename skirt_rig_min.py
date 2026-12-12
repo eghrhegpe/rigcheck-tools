@@ -19,10 +19,7 @@ from mathutils import Vector, Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outg = argv[0], argv[1]
 def arg(k, d):
-    for a in argv:
-        if a.startswith(k + "="):
-            return type(d)(a.split("=", 1)[1])
-    return d
+    return _cliop(argv, k, d, eq=True)
 ZCAP = arg("ZCAP", 0.68); BAND = arg("BAND", 0.10); FILLBODY = arg("FILLBODY", 1)
 WPZ = arg("WPZ", 0.10)
 SKB = arg("SKB", 1)

@@ -40,10 +40,7 @@ src, outj = argv[0], argv[1]
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return _cliop(argv, name, default, eq=True)
 
 
 PEAK = arg("peak", 55.0)       # 峰值前抬角（度）

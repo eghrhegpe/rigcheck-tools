@@ -27,10 +27,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return _cliop(argv, name, default, eq=True)
 
 
 def closed_bvh(V, F, weld=2e-5, fill=True):

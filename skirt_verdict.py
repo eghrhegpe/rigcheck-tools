@@ -130,10 +130,7 @@ src, outd = argv[0], argv[1]
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return _cliop(argv, name, default, eq=True)
 
 
 ANGLES = [int(x) for x in arg("ANGLES", "30,45,60,90").split(",")]

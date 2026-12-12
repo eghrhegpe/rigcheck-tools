@@ -26,10 +26,7 @@ src = argv[0]
 
 
 def arg(name, default):
-    for a in argv:
-        if a.startswith(name + "="):
-            return type(default)(a.split("=", 1)[1])
-    return default
+    return _cliop(argv, name, default, eq=True)
 
 
 DEG = arg("DEG", 45.0)

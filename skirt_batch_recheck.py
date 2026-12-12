@@ -23,10 +23,7 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index("--") + 1:]
 glb, zcap = argv[0], float(argv[1])
 def arg(k, d):
-    for a in argv:
-        if a.startswith(k + "="):
-            return type(d)(a.split("=", 1)[1])
-    return d
+    return _cliop(argv, k, d, eq=True)
 tag = arg("TAG", "x")
 DEG = arg("DEG", 60)
 RL = arg("RL", 0.09)
