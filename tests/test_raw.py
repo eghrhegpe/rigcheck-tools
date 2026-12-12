@@ -45,7 +45,9 @@ class RawDispatch(unittest.TestCase):
         with mock.patch.object(runmod, "run_blender", return_value=fake) as m:
             runmod.cmd_raw(_ns("bone_extent", blend="x.blend", rest=["--all"]))
         kw = m.call_args[1]
-        self.assertEqual(m.call_args[0][0], "bone_extent.py")
+        # 族目录化后传给 blender -P 的是带子路径的真实位置；断言文件名而不是整段
+        self.assertEqual(Path(m.call_args[0][0]).name, "bone_extent.py")
+        self.assertTrue((Path(__file__).resolve().parent.parent / m.call_args[0][0]).is_file())
         self.assertEqual(kw["blend"], "x.blend")
         self.assertEqual(m.call_args[0][1], ["--all"])
 
