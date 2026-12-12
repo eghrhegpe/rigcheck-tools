@@ -320,7 +320,7 @@ def collect(blend):
     # 一片片方块暗斑，看着像「头顶裂了」；实测是 33.7% 面积的面法线整片朝里（背面朝光）。
     # 与权重撕裂无关（半链壳边长最大变 1.6mm）、与 z-fighting 无关（层间距中位 2.8mm）。
     try:
-        import mesh_hygiene as mh
+        from mesh import mesh_hygiene as mh
         hair_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"
                      and any(g.name.upper().startswith("HAIR") for g in o.vertex_groups)]
         if hair_objs:
@@ -547,7 +547,7 @@ def humanoid_cover(blend):
     vrms = [f for f in sorted(os.listdir(d)) if f.lower().endswith((".vrm", ".glb"))]
     if not vrms:
         return None
-    tool = os.path.join(HERE, "rig_name_map.py")
+    tool = os.path.join(HERE, "rig/rig_name_map.py")
     if not os.path.exists(tool):
         return None
     r = subprocess.run([sys.executable, tool, "--glb", os.path.join(d, vrms[0])],

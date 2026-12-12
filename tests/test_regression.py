@@ -85,7 +85,7 @@ import rigcheck_util  # noqa: E402
 import viewer_serve  # noqa: E402
 import status_scan  # noqa: E402
 import manifest  # noqa: E402
-import rig_families  # noqa: E402
+from rig import rig_families    # noqa: E402
 from glb import glb_gate    # noqa: E402
 import blender_path  # noqa: E402
 from part import part_peek    # noqa: E402
@@ -2037,7 +2037,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         （hilite_render / pose_render / view_compare 三处）。
         """
         for f in sorted(HERE.glob("*.py")):
-            if f.name in ("mesh_topo.py", "rigcheck_util.py") or f.name.startswith("test_"):
+            if f.name in ("mesh/mesh_topo.py", "rigcheck_util.py") or f.name.startswith("test_"):
                 continue
             src = f.read_text(encoding="utf-8", errors="ignore")
             self.assertNotIn("while parent[a] != a:", src,

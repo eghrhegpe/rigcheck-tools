@@ -85,7 +85,7 @@ truth("丛雨 hand 0.42 → EXPOSED", bc.cover_verdict(0.42, 89.6) == "EXPOSED")
 truth("莲 hand 0.58 → EXPOSED", bc.cover_verdict(0.58, 25.8) == "EXPOSED")
 
 # ── 5. 源码守卫：不许退回「最近距离 + 法线符号」那条假绿老路
-src = (Path(__file__).resolve().parent.parent / "bone_cover.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parent.parent / "bone/bone_cover.py").read_text(encoding="utf-8")
 truth("不许用 find_nearest 做判定", "find_nearest" not in src)
 truth("不许判定用有符号距离", ".dot(nrm)" not in src and ".dot(nor)" not in src)
 truth("必须用方位分桶", "azimuth_profile" in src and "arctan2" in src)
