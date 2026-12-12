@@ -336,16 +336,28 @@ def main(argv=None) -> int:
     from rigcheck_util import ensure_utf8_stdio   # GBK 控制台里 ✓/→ 不许崩（toollint stdio-guard）
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(prog="dojo.py", description="资产修模练习场：程序化缺陷件 + 100 分制评分")
+    exams = ("skirt", "render")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("setup", help="造一道题（source.obj / truth.json / dojo_README.md）")
+    s = sub.add_parser("setup", help="造一道题（第一题 ← ；第二题 → 渲染证据）")
     s.add_argument("--dir", required=True)
+    s.add_argument("--exam", choices=exams, default="skirt", help="skirt=几何（裙+内囊）/ render=渲染证据（R46）")
     s.set_defaults(func=cmd_setup)
-    g = sub.add_parser("grade", help="评分（写 dojo_scorecard.json；PASS rc=0 / FAIL rc=1 / 缺件 rc=2）")
+    g = sub.add_parser("grade", help="评分（写 scorecard；PASS rc=0 / FAIL rc=1 / 缺件 rc=2）")
     g.add_argument("--dir", required=True)
-    g.add_argument("--candidate", default="", help="候选 OBJ（默认 <dir>/candidate.obj）")
+    g.add_argument("--exam", choices=exams, default="skirt", help="与 setup 所选一致")
+    g.add_argument("--candidate", default="", help="候选 OBJ（第一题；默认 <dir>/candidate.obj）")
+    g.add_argument("--render", default="", help="候选渲染 PNG（第二题；默认 <dir>/render.png）")
     g.add_argument("--evidence", default="", help="自报读数（默认 <dir>/dojo_evidence.json）")
     g.set_defaults(func=cmd_grade)
     a = ap.parse_args(argv)
+    if a.exam == "render":                       # 第二题走独立模块，复用同一 CLI 外形
+        import dojo_render
+        argv2 = [a.cmd, "--dir", a.dir]
+        if getattr(a, "render", ""):
+            argv2 += ["--render", a.render]
+        if getattr(a, "evidence", ""):
+            argv2 += ["--evidence", a.evidence]
+        return dojo_render.main(argv2)
     return a.func(a)
 
 
