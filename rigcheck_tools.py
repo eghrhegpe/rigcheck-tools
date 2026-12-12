@@ -506,6 +506,20 @@ TOOLS = {
                    "BVH 体内射线量穿透并给骨段归因 + 裙边 maxΔ + 正/侧渲染。"
                    "补 probe_deform 单骨驱动测不到的跨骨冲突（裙随 hips 刚转 -> 边长恒 0 假绿）",
     },
+    "weights_trim": {
+        "file": "weights_trim.py", "runner": "blender",
+        "digest": ("WEIGHTS_TRIM ", "Traceback"), "entry": None,
+        "purpose": "骨权重影响数裁剪：每顶点最多 4 影响。STRATEGY=priority（非裙骨优先，默认）/top/column；"
+                   "EPS 默认 0（不要照搬参考项目 0.004，会在裙-腿过渡区引入真实形变）；RELAX=N 可加 Gauss-Seidel 松弛。"
+                   "v23 实测：priority 把 9775 顶点降到 0 且 6 姿势逐字不变，但级联摆角仍超 gate（见 skirt_cascade_probe）",
+    },
+    "skirt_cascade_probe": {
+        "file": "skirt_cascade_probe.py", "runner": "blender",
+        "digest": ("RESULT ", "CASE ", "Traceback"), "entry": "gate",
+        "purpose": "裙骨级联摆角：ROOT+8列x3层 同向/反向/交错 + 单骨 root60，可跑 blend 或 glb。"
+                   "补现有 6 姿势的盲区——skirt_45 只让整裙绕一个点转，层间无相对位移，看不出权重分配。"
+                   "v23.blend 3.02mm 而 v23.glb 11.76mm（导出截断到 4），--strict 超 gate 退出 1",
+    },
     "pose_canonical": {
         "file": "pose_canonical.py", "runner": "blender_script",
         "digest": ("动作库", "POSE_CANONICAL", "canonical"),
