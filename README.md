@@ -102,6 +102,16 @@ python3 _rigcheck/run.py serve --port 9000     # 在资产根执行
 
 警告分三档：红 = 关键错误（如交付件缺失）、黄 = 可操作警告（如冻结指纹不一致）、灰 = 信息级（存量件普遍缺、不是坏件）。
 
+
+顶点高亮前先过一道**身份对拍**：`viewer/vertex_correspondence.py` 核 GLB 与舞台（obj-three）的顶点总数、逐索引坐标、primitive 分段、三角形表，分别给 `vertex_mapping_safe` / `face_mapping_safe`。数量相同不算同序——顶点重排、非三角 primitive 让闸门号空间多算顶点，都会被这条判红。
+
+```bash
+python3 _rigcheck/viewer/vertex_correspondence.py x.glb            # 同源：GLB 对 obj_three
+python3 _rigcheck/viewer/vertex_correspondence.py x.glb --stage x.obj --json
+```
+
+判读：`SAFE`（可点顶点）/ `REJECT`（号空间不同，别映射）/ `UNKNOWN`（sparse 顶点或舞台生成失败，**不默认通过**）。实测：公开样例 4,096 顶点、真资产 54,464 顶点均 SAFE，最大归一误差 7.5e-5（float32 打包精度内）。
+
 结构闸门的判词已经过一层白话（`js/finding_glossary.js`）：每条显示「出了什么事 → 下一步去哪做什么 → 原始读数」。`WEIGHT_SUM` 不再只写“权重和偏离 1.0”，而是“权重和不是 1：形变会缩小 → 导出前 Normalize All”，数字仍原样留在读数行；词条未收录的码按原 msg 回落，不硬翻。
 
 改警告配色、严重度判定或概览页布局之前，先读
