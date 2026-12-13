@@ -70,6 +70,10 @@ CONTROLS = {
     "dead-fallback": "tests/test_fast_tier_negative_controls.py",
     "atomic-tmp": "tests/test_fast_tier_negative_controls.py",
     "polygon-fan": "tests/test_fast_tier_negative_controls.py",
+    # 2026-12-13 第六轮：两条「负控可造（待补）」补上，11 例。
+    # 造一棵最小 viewer 树，逐项改坏；「缺 configs.js → None」单独测，防「不判冒充绿」。
+    "uv-mirror": "tests/test_mirror_negative_controls.py",
+    "flag-spec-mirror": "tests/test_mirror_negative_controls.py",
 }
 
 # 存量无负控（2026-12-12 冻结；只许减不许增，理由写在条目上）
@@ -77,7 +81,6 @@ NO_CONTROL = {
     "accounts-missing": "靠账仓真树，负控要造一个独立 git 仓（未做）",
     "blender-dep": "台账宿主声明分叉，负控要造 ledger 假条目（未做）",
     "entry-conv": "入口契约，负控要造 run.py 假 entry（未做）",
-    "flag-spec-mirror": "旗标镜像，负控可造（待补）",
     "hardcoded-asset-name": "资产名写死，负控可造（待补）",
     "index-coverage": "016 覆盖，负控要造未收编脚本（未做）",
     "manifest-ref-safety": "manifest 只改 refs，负控要造假 manifest（未做）",
@@ -88,7 +91,6 @@ NO_CONTROL = {
     "tools-registry": "台账与盘对账，负控要造假台账（未做）",
     "tripo-config": "配置漂移，负控可造（待补）",
     "uv-code-tables": "UV 码表，负控可造（待补）",
-    "uv-mirror": "镜像值，负控可造（待补）",
     # ── 钩子（run_fast）独有的 9 条：2026-12-12 补登记，此前连同量程都没进账 ──
     "asset-name": "同 hardcoded-asset-name（钩子里用短名），负控可造（待补）",
 }

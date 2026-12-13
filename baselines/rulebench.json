@@ -4,7 +4,6 @@
   "asset-name",
   "blender-dep",
   "entry-conv",
-  "flag-spec-mirror",
   "hardcoded-asset-name",
   "index-coverage",
   "manifest-ref-safety",
@@ -14,8 +13,7 @@
   "three-cache-fresh",
   "tools-registry",
   "tripo-config",
-  "uv-code-tables",
-  "uv-mirror"
+  "uv-code-tables"
  ],
- "min_coverage": 0.6522
+ "min_coverage": 0.6957
 }
