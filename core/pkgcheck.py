@@ -21,6 +21,28 @@ import re
 import sys
 from pathlib import Path
 
+def _toml_loader():
+    """返回 TOML 解析器。3.11+ 用 tomllib；3.10 用 tomli（pyproject 里是 marker 依赖）。
+
+    为什么不做成「直接 import tomllib」：requires-python 承诺 >=3.10，CI 也真跑 3.10，
+    而 tomllib 是 3.11 才进标准库 —— 那边自检会以「ModuleNotFoundError 被自带 catch 吞掉」
+    的形式红掉，读数却只说「pyproject.deps: ModuleNotFoundError」，看不出是版本问题。
+    """
+    try:
+        import tomllib
+        return tomllib
+    except ModuleNotFoundError:
+        pass
+    try:
+        import tomli
+        return tomli
+    except ModuleNotFoundError as e:
+        raise ModuleNotFoundError(
+            "读 pyproject 需要 tomli：pip install 'tomli>=2'"
+            "（Python 3.11+ 自带 tomllib，3.10 必须单独装；本项目 requires-python >=3.10）"
+        ) from e
+
+
 def _check(root: Path, cid: str, fn) -> dict:
     try:
         ok, detail = fn()
@@ -33,14 +55,12 @@ def self_check(root: Path, venv: bool = False) -> dict:
     root = Path(root)
 
     def deps():
-        import tomllib
-        py = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        py = _toml_loader().loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         d = " ".join(py["project"].get("dependencies", []))
         return ("numpy" in d), (d or "（无依赖声明）")
 
     def license_file():
-        import tomllib
-        py = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        py = _toml_loader().loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         lic = py["project"].get("license", "")
         if isinstance(lic, dict):
             # PEP 639：license 必须是 SPDX 表达式字符串；表格式写法在 setuptools>=77 直接构建失败
