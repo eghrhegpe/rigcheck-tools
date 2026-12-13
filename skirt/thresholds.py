@@ -36,6 +36,7 @@ class Thresholds:
 
     # --- 持续性 ---
     persist_samples: int = 2       # 连续「坏采样」达到这个数才算硬失败（step=0.5 时 = 1 帧）
+    recommended_step: float = 0.5  # 采样步长上限：425 只持续 1.5 帧，粗采样会跳过去
 
     # --- 硬失败的附加条件 ---
     severe_requires_collapse: bool = True  # 强烈反目仍要求面积跌进 area_high，否则降为预警

@@ -21,6 +21,7 @@ def build(tag, blend, frame_start, frame_end, step, thr, objs, status="shadow"):
         "status": status,          # shadow=只记录不阻断；gate=参与门禁
         "frames": [float(frame_start), float(frame_end)],
         "step": float(step),
+        "undersampled": bool(step > thr.recommended_step),
         "thresholds": thr.meta(),
         "objects": objs,
     }

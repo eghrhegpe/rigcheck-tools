@@ -156,6 +156,14 @@ for name in [x for x in OPTS["--objs"].split(",") if x]:
 
 print("ZERO|%s|RESULT|%s|status=%s" % (TAG, overall, STATUS))
 
+# 采样护栏：425 的翻转只持续 f26–28.5。step=1.0 时它只剩 3 采样（降到 SUSPECT）、
+# step=2.0 时只剩 1 采样且面级谷底从 3.1% 变成 21.4%，part_7 整体判 PASSED。
+# gate 模式下不允许用粗步长下结论；shadow 只打一行警告。
+UNDERSAMPLED = float(OPTS["--step"]) > THR.recommended_step + 1e-9
+if UNDERSAMPLED:
+    print("ZERO|%s|UNDERSAMPLED|step=%g>%g|翻转可能被跳过" % (
+        TAG, float(OPTS["--step"]), THR.recommended_step))
+
 if OPTS["--out"]:
     RP.dump(rep, OPTS["--out"])
     print("ZERO|%s|WROTE|%s" % (TAG, OPTS["--out"]))
@@ -173,6 +181,8 @@ if OPTS["--expect"]:
     print("EXPECT|%s|%d diffs" % (TAG, len(diffs)))
     if diffs:
         rc = 2
+if STATUS == "gate" and UNDERSAMPLED:
+    rc = rc or 3
 if STATUS == "gate" and overall == "FAILED":
     rc = rc or 1
 raise SystemExit(rc)

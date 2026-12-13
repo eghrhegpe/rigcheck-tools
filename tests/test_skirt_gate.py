@@ -154,3 +154,7 @@ ck("标签不符能被抓出", len(diffs2) == 1 and diffs2[0][3] == TH.SEVERE, s
 print()
 print("FAILED:", FAIL if FAIL else "无")
 raise SystemExit(1 if FAIL else 0)
+
+# ---------- 6. 采样护栏 ----------
+ck("0.5 步长不算欠采样", not (0.5 > TH.DEFAULT.recommended_step + 1e-9))
+ck("2.0 步长判为欠采样", 2.0 > TH.DEFAULT.recommended_step + 1e-9)
