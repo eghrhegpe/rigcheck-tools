@@ -22,6 +22,7 @@ from core import stretch_gate as SG  # noqa: E402
 CFG = {"abs_margin_mm": 0.3, "ratio_margin": 1.02}
 
 BASE = {
+    "schema_version": "v2",
     "absolute_p95_mm": 11.34, "ratio_p95": 3.06, "over_threshold_edges": 24,
     "affected_span_mm": 30.0,
     "rest_sha": "rest-aa", "edge_set_sha": "edges-bb", "stat": "edge_p95",
@@ -96,6 +97,44 @@ class TestEvidenceGap(unittest.TestCase):
         self.assertEqual(r["verdict"], "MEASUREMENT_SENSITIVE")
         self.assertIn("affected_span_mm", r["flags"]["evidence_gap"])
         self.assertIn("佐证缺", SG.report(r))
+
+
+class TestSchemaContract(unittest.TestCase):
+    """Expand-and-Contract 的 Expand 期：v1 历史只读，v2 缺字段才阻断。"""
+
+    def _v1(self, **kw):
+        d = {k: v for k, v in BASE.items() if k != "schema_version"}
+        d.update(kw)
+        return d
+
+    def test_history_without_schema_is_readonly(self):
+        """缺 schema_version 的历史读数：只读提示，不许冒充新判词。"""
+        r = SG.classify(self._v1(), self._v1(ratio_p95=3.232, absolute_p95_mm=11.14), CFG)
+        self.assertEqual(r["verdict"], "LEGACY_READONLY")
+        self.assertNotIn(r["verdict"], ("REGRESSION", "MEASUREMENT_SENSITIVE",
+                                        "NO_CONFIRMED_REGRESSION"), "历史数据混进了新判词")
+        self.assertEqual(r["legacy"], "FAIL", "历史旧结论必须仍可复现")
+
+    def test_explicit_v1_is_readonly(self):
+        r = SG.classify(self._v1(schema_version="v1"), self._v1(schema_version="v1"), CFG)
+        self.assertEqual(r["verdict"], "LEGACY_READONLY")
+
+    def test_v2_missing_meta_blocks(self):
+        """v2 声称给了契约却没给口径字段 → INCOMPARABLE（正是用户要的「v2 才阻断」）。"""
+        b = {k: v for k, v in BASE.items() if k != "rest_sha"}
+        r = SG.classify(b, BASE, CFG)
+        self.assertEqual(r["verdict"], "INCOMPARABLE")
+        self.assertIn("rest_sha", " ".join(r["why"]))
+
+    def test_v2_complete_is_judged(self):
+        r = SG.classify(BASE, cur(ratio_p95=3.232, absolute_p95_mm=11.14), CFG)
+        self.assertNotIn(r["verdict"], ("LEGACY_READONLY", "INCOMPARABLE"))
+
+    def test_legacy_report_says_why(self):
+        r = SG.classify(self._v1(), self._v1(), CFG)
+        txt = SG.report(r)
+        self.assertIn("只读提示", txt)
+        self.assertIn("v1", txt)
 
 
 class TestIncomparable(unittest.TestCase):

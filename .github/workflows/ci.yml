@@ -25,8 +25,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # 只在 PR 上取消旧任务；push / schedule 每次都跑到底。
+  # 2026-12-13 实测（run 49117809511）：主分支一次 push 的 gate 跑到第 13 步就被后一次
+  # push 掐断，第 14 步（docs 指针）之后全是 null —— 于是「本地绿、CI 没结论」，
+  # 而 run 级仍显示 completed successfully，看起来像通过。
+  # 非 PR 的 group 用 run_id 兜底：相互独立 → 不互相取消。
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   gate:

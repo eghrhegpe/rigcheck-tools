@@ -28,7 +28,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-STATES = ("INCOMPARABLE", "REGRESSION", "WARNING", "MEASUREMENT_SENSITIVE", "NO_CONFIRMED_REGRESSION")
+STATES = ("INCOMPARABLE", "LEGACY_READONLY", "REGRESSION", "WARNING",
+          "MEASUREMENT_SENSITIVE", "NO_CONFIRMED_REGRESSION")
+
+# 读数契约版本：v2 = 带齐口径字段；缺失/写 v1 = 历史数据，只读提示。
+# 过渡期（Expand-and-Contract 的 Expand 期）：v1 不阻断、也不许冒充新判词。
+SCHEMA_CURRENT = "v2"
 
 # 一组读数必须带的字段：少一个就无法证明「两个读数可比」，也无法给主判/辅助判读数
 READING_KEYS = ("absolute_p95_mm", "ratio_p95",
@@ -66,6 +71,11 @@ def _missing(r: dict) -> list:
     return [k for k in READING_KEYS if k not in r]
 
 
+def _schema(r: dict) -> str:
+    """缺省按 v1（历史）：没写版本号的数据一律当旧契约，别让它悄悄混进新判词。"""
+    return str(r.get("schema_version") or "v1")
+
+
 def incomparable_reasons(baseline: dict, current: dict) -> list:
     """口径不一致的原因清单；空列表 = 可比。
 
@@ -93,6 +103,16 @@ def classify(baseline: dict, current: dict, cfg: dict) -> dict:
     for k in CONFIG_KEYS:
         if k not in cfg:
             raise ConfigError(f"classify() 收到缺键配置：{k}（先 load_config()）")
+
+    # 契约层先判：历史数据（v1）只读提示，新契约（v2）缺字段才阻断。
+    v_b, v_c = _schema(baseline), _schema(current)
+    if v_b != SCHEMA_CURRENT or v_c != SCHEMA_CURRENT:
+        legacy_note = legacy_ratio_verdict(current.get("ratio_p95") or 0.0) \
+            if current.get("ratio_p95") is not None else None
+        return {"verdict": "LEGACY_READONLY", "why": [],
+                "flags": {"schema_baseline": v_b, "schema_current": v_c,
+                          "missing": {"baseline": _missing(baseline), "current": _missing(current)}},
+                "deltas": {}, "legacy": legacy_note}
 
     why = incomparable_reasons(baseline, current)
     if why:
@@ -156,6 +176,16 @@ def report(result: dict) -> str:
     if v == "INCOMPARABLE":
         lines += [f"  · 不可比：{w}" for w in result["why"]]
         return "\n".join(lines)
+    if v == "LEGACY_READONLY":
+        f = result["flags"]
+        lines.append(f"  · 历史读数（baseline {f['schema_baseline']} / current {f['schema_current']}）："
+                     "只读提示，不参与新判词")
+        for side in ("baseline", "current"):
+            if f["missing"][side]:
+                lines.append(f"  · {side} 缺口径字段：{f['missing'][side]}（重跑回填后才能比）")
+        if result["legacy"]:
+            lines.append(f"  · 旧 1.5× 比值门口径：{result['legacy']}（这条历史结论可复现，仅供参考）")
+        return "\n".join(lines)
     d, f = result["deltas"], result["flags"]
     lines.append(f"  · 绝对伸长 p95 {d['absolute_p95_mm']:+.3f}mm"
                  f"（{'恶化' if f['absolute_worse'] else '未超裕度'}）")
@@ -190,7 +220,7 @@ def main(argv=None) -> int:
     else:
         print(report(res))
     # INCOMPARABLE 与 REGRESSION 都返回 2 的不同语义：INCOMPARABLE=没判成，REGRESSION=判成坏
-    return {"NO_CONFIRMED_REGRESSION": 0, "MEASUREMENT_SENSITIVE": 0,
+    return {"NO_CONFIRMED_REGRESSION": 0, "MEASUREMENT_SENSITIVE": 0, "LEGACY_READONLY": 0,
             "WARNING": 1, "REGRESSION": 1, "INCOMPARABLE": 2}[res["verdict"]]
 
 
