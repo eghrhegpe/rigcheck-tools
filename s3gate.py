@@ -399,14 +399,22 @@ def self_intersect_row(path, checks):
         return
 
     note = ""
+    tip_full = ""
     if r.get("candidate_overflow"):
         note = (f"（候选超上限：总 {r['candidate_pairs_total']} 对，"
                 f"只测 {r['candidate_pairs_tested']} 对，未处理 {r['unprocessed_pairs']} 对，结果不完整）")
+        tip_full = (f"；全量复判：python3 self_intersect.py {path} --max-candidates=0"
+                    "（90k 面约 60s，实测 27→259 差 9.6 倍，不要拿截断值当结论）")
     if r.get("degenerate_faces"):
         note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"
+    depth = ""
+    if r.get("depth_rel_p50") is not None:
+        depth = (f"；穿透深度 p50 {r['depth_rel_p50']*100:.3f}% 对角线、"
+                 f"p90 {r['depth_rel_p90']*100:.3f}%、max {r['depth_rel_max']*100:.3f}%")
     if r["status"] == "FAIL":
         _row(checks, "SELF_INTERSECT", "BLOCKED",
-             f"真穿模 {r['intersection_pairs']} 处{note}", "按 evidence 的 face_a/face_b 定位后改模或重生成")
+             f"真穿模 {r['intersection_pairs']} 处{depth}{note}",
+             "按 evidence 的 face_a/face_b 定位后改模或重生成" + tip_full)
     elif r["status"] == "WARN":
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"

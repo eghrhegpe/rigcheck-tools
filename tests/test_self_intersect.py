@@ -187,6 +187,88 @@ class T(unittest.TestCase):
         self.assertEqual("TRANSVERSE", r["evidence"][0]["type"], "被截断时留下的必须是穿模，不是接触")
         self.assertTrue(r["evidence_truncated"])
 
+    # ── 退化三角形：必须单独分类，不许冒充 CONTACT ──────────────────
+    def test_collinear_triangle_is_degenerate(self):
+        """三点共线：法线是零向量，硬跑 MT 命中的是浮点噪声。"""
+        v, f = tri((0, 0, 0), (1, 0, 0), (2, 0, 0))
+        r = SI.check_mesh(v, f)
+        self.assertEqual(1, r["degenerate_faces"])
+        self.assertEqual("DEGENERATE_GEOMETRY", r["evidence"][0]["type"])
+        self.assertEqual("WARN", r["status"], "退化面是资产缺陷，不等于穿模")
+
+    def test_duplicate_vertex_triangle_is_degenerate(self):
+        """两顶点重合：面积 0，最长边不为 0。"""
+        v, f = tri((0, 0, 0), (1, 1, 1), (0, 0, 0))
+        r = SI.check_mesh(v, f)
+        self.assertEqual(1, r["degenerate_faces"])
+        self.assertEqual("duplicate_vertex", r["evidence"][0]["reason"])  # 两顶点重合：应归「顶点重复」，修法是合并顶点
+
+    def test_slender_but_valid_triangle_not_degenerate(self):
+        """细长但合法（ratio ~1e-3）不能被误判——否则正常资产会被这条判据污染。"""
+        v, f = tri((0, 0, 0), (100, 0, 0), (50, 0.05, 0))
+        r = SI.check_mesh(v, f)
+        self.assertEqual(0, r["degenerate_faces"], r.get("evidence")[:2])
+
+    def test_degenerate_does_not_mask_transverse(self):
+        """退化面和真穿模并存：穿模仍然 FAIL，退化单独计数，互不覆盖。"""
+        flat = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))
+        degen = tri((-1, 5, 0), (0, 5, 0), (1, 5, 0))
+        spike = tri((1, 1, -1), (1, 1, 1), (2, 1, 0))
+        v, f = cat(flat, degen, spike)
+        r = SI.check_mesh(v, f)
+        self.assertEqual("FAIL", r["status"])
+        self.assertEqual(1, r["degenerate_faces"])
+        self.assertGreaterEqual(r["intersection_pairs"], 1, "退化面不能吃掉真穿模")
+
+    # ── 共面边界 ────────────────────────────────────────────────────
+    def test_coplanar_opposite_winding_still_overlaps(self):
+        """共面但绕向相反：法线反向。判据用 |cos| 和绝对平面距离，必须仍能认出来。"""
+        outer = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))
+        inner = tri((0.5, 0.5, 0), (0.5, 1.5, 0), (1.5, 0.5, 0))   # 与上面绕向相反
+        v, f = cat(outer, inner)
+        r = SI.check_mesh(v, f)
+        self.assertGreaterEqual(r["coplanar_pairs"], 1, r["evidence"][:3])
+
+    def test_coplanar_but_disjoint_is_not_overlap(self):
+        """共面、只共一条边、零重叠：这是正常焊接，不许报重叠。"""
+        a = tri((0, 0, 0), (2, 0, 0), (0, 2, 0))
+        b = tri((2, 0, 0), (2, 2, 0), (0, 2, 0))                   # 与 a 共边 hyps
+        v, f = cat(a, b)
+        r = SI.check_mesh(v, f)
+        self.assertEqual(0, r["coplanar_pairs"], r["evidence"][:3])
+
+    # ── 截断：必须报未处理数量，且必须自证「截断真的会漏」 ──────────
+    def test_truncation_reports_unprocessed_and_really_misses(self):
+        """90k 件实测：cap=400k 报 27 处，全量 364 万对报 259 处。
+
+        这里用可控小件重演同一件事：截断必须①报出未处理数，②真的少报。
+        若②不成立（截断没漏），本测试就证明不了截断危险，必须重写。
+        """
+        flat = tri((-10, -10, 0), (10, -10, 0), (0, 10, 0))
+        spikes = [tri((i * 0.5, 0, -1), (i * 0.5, 0, 1), (i * 0.5 + 0.2, 0, 0)) for i in range(12)]
+        v, f = cat(flat, *spikes)
+
+        full = SI.check_mesh(v, f, max_candidates=None)
+        self.assertEqual(0, full["unprocessed_pairs"])
+        self.assertGreaterEqual(full["intersection_pairs"], 10, full["evidence"][:3])
+
+        cut = SI.check_mesh(v, f, max_candidates=8)
+        self.assertEqual(8, cut["candidate_pairs_tested"])
+        self.assertGreater(cut["unprocessed_pairs"], 0, "截断必须报出还剩多少没测")
+        self.assertEqual(cut["candidate_pairs_total"],
+                         cut["candidate_pairs_tested"] + cut["unprocessed_pairs"])
+        self.assertLess(cut["intersection_pairs"], full["intersection_pairs"],
+                        "截断必须真的漏——否则本测试无法证明「不完整」有实质风险")
+
+    def test_unlimited_scan_reports_zero_unprocessed(self):
+        """全量扫描：unprocessed 必须为 0，否则「完整」这个词不成立。"""
+        outer = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))
+        inner = tri((0.5, 0.5, 0), (0.5, 1.5, 0), (1.5, 0.5, 0))
+        v, f = cat(outer, inner)
+        r = SI.check_mesh(v, f, max_candidates=None)
+        self.assertEqual(0, r["unprocessed_pairs"])
+        self.assertFalse(r["candidate_overflow"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

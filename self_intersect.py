@@ -47,6 +47,7 @@ CELL_FACTOR = 2.0          # 粗筛桶边长 = 中位边长 × 该系数
 MAX_CANDIDATES = 400_000   # 超出即报 CANDIDATE_OVERFLOW（不静默截断）
 DEFAULT_EPS_REL = 1e-6     # 容差 = 包围盒对角线 × 该系数
 BARY_INSIDE = 0.01         # 交线落点距三角形边界的最小重心距离（低于此算「扎在边上」）
+DEGENERATE_RATIO = 1e-12   # 2*面积/最长边² 低于此视为共线（退化），不参与精判
 # 判据是「max(重心A, 重心B) > BARY_INSIDE」而不是「两者都 >」：
 # 三角-三角相交时，交线天然会落在**一个三角形的内部、另一个的边上**（因为交线是边界切出来的）。
 # 要求两者都在内部，会把绝大多数真实穿模降级成「扎边」——2026-12-13 用尖刺穿面例实测撞到。
@@ -131,28 +132,43 @@ def _pair_kind(pa, pb, eps):
     所以：收集双向全部命中点，/**两个命中点距离 > eps ⇒ 交线是线段 ⇒ 穿透**；
     只有一个点才是接触。
     """
-    through_p, touch_p = None, []
+    hits_pts = []                                   # [(kind, pt)]，双向全部命中
     for tri_a, tri_b in ((pa, pb), (pb, pa)):
         for i in range(3):
             k, _t, pt = _seg_tri_hit(tri_a[i], tri_a[(i + 1) % 3],
                                      tri_b[0], tri_b[1], tri_b[2], eps)
-            if k == "through":
-                through_p = te_p = pt
-                break
-            if k == "touch":
-                touch_p.append(pt)
-        if through_p is not None:
-            break
-    if through_p is not None:
-        # 与 touch→线段 那条路径同口径：只要落点深入**任一**三角形内部，就是真穿模；
-        # 两者都贴边（重心都 ≈0）才是边-边/边-顶点级别的接触。
-        bx = max(_bary_min(through_p, pa), _bary_min(through_p, pb))
-        # via 必须写：这一档是「一条边穿过面」，本来就没有交线长度；
-        # 报 line_len=0 而不标来源，会让人以为「没有交线」。
-        ex = dict(bary=round(float(bx), 4), line_len=None, via="edge")
-        return ("TRANSVERSE" if bx > BARY_INSIDE else "EDGE_PIERCE"), through_p, ex
-    if len(touch_p) < 2:
-        return ("CONTACT", touch_p[0], dict(bary=0.0, line_len=None, via="point")) if touch_p else (None, None, None)
+            if k in ("through", "touch"):
+                hits_pts.append((k, pt))
+    if not hits_pts:
+        return None, None, None
+
+    through = [pt for k, pt in hits_pts if k == "through"]
+    touches = [pt for k, pt in hits_pts if k == "touch"]
+
+    def _farthest(ps):
+        best_d, best = 0.0, None
+        for p, q in itertools.combinations(ps, 2):
+            d = float(np.linalg.norm(p - q))
+            if best is None or d > best_d:      # 注意 sum==0 时也必须取到一对
+                best_d, best = d, (p, q)
+        return best_d, best
+
+    if through:
+        # 有边真的穿进面内部：这一档必然 ≥ EDGE_PIERCE，bary 决定是否 TRANSVERSE。
+        # 2026-12-13 修：原实现「遇到第一个 through 就 break」，于是 TRANSVERSE 的
+        # line_len 恒为 None——文档写「收集全部命中点」，代码只收一个点。
+        # 现在收全量再取最远两点，line_len 有值（单点扎入时为 0，表示「测了，长度是 0」）。
+        ref = through[0]
+        bx = max(_bary_min(ref, pa), _bary_min(ref, pb))
+        d, _seg = _farthest([pt for _, pt in hits_pts])
+        ex = dict(bary=round(float(bx), 4),
+                  line_len=round(d, 6) if d > eps else 0.0,
+                  via="edge" if d <= eps else "edge_segment",
+                  hits=len(hits_pts))
+        return ("TRANSVERSE" if bx > BARY_INSIDE else "EDGE_PIERCE"), ref, ex
+
+    if len(touches) < 2:
+        return "CONTACT", touches[0], dict(bary=0.0, line_len=None, via="point", hits=1)
 
     # 交线是线段。**还需证明两者各自跨越对方的平面**，否则只是贴着同一条线。
     # 反例（2026-12-13 实测）：竖直三角形的最低边贴在平面上，交线长 1.0，
@@ -166,19 +182,18 @@ def _pair_kind(pa, pb, eps):
         return bool(d.min() < -eps and d.max() > eps)
 
     if _crosses(pa, pb) and _crosses(pb, pa):
-        far = max(itertools.combinations(range(len(touch_p)), 2),
-                  key=lambda ij: float(np.linalg.norm(touch_p[ij[0]] - touch_p[ij[1]])))
-        mid = (touch_p[far[0]] + touch_p[far[1]]) / 2
+        ll, seg = _farthest(touches)
+        mid = (seg[0] + seg[1]) / 2
         # 交线必须**真的从两个三角形内部穿过**。仅落在边界（重心坐标 ≈0）时
         # 是「边扎进面」——Tripo 直出件里大量重叠薄片，这一档算 WARN 不算穿模。
         bxa = _bary_min(mid, pa)
         bxb = _bary_min(mid, pb)
-        ll = float(np.linalg.norm(touch_p[far[0]] - touch_p[far[1]]))
         # 临界量必须进证据：「正好越过 0.01」与「整条边扎透」在报告里要能分开看，
-        # 否则阈值一改，27 处穿模的来源就查不清了（不调阈值让自己好看，把分布摆出来）。
-        ex = dict(bary=round(float(max(bxa, bxb)), 4), line_len=round(ll, 6), via="segment")
+        # 否则阈值一改，穿模数的来源就查不清了（不调阈值让自己好看，把分布摆出来）。
+        ex = dict(bary=round(float(max(bxa, bxb)), 4), line_len=round(ll, 6),
+                  via="segment", hits=len(hits_pts))
         return ("TRANSVERSE" if max(bxa, bxb) > BARY_INSIDE else "EDGE_PIERCE"), mid, ex
-    return "CONTACT", touch_p[0], dict(bary=0.0, line_len=None, via="point")
+    return "CONTACT", touches[0], dict(bary=0.0, line_len=None, via="point", hits=len(hits_pts))
 
 
 def _proj2d(tri, axis_drop):
@@ -214,7 +229,40 @@ def _as_xyz(verts):
     return np.asarray(verts, dtype=float)
 
 
-def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=200):
+def _degenerate_mask(tri_pts, eps):
+    """退化三角形 = 顶点重合 / 三点共线。
+
+    为什么必须单独挑出来，而不是让它们走正常流程：
+      共线三角形的法线是 0 向量，Möller–Trumbore 的 `det` 趋近 0，
+      `u/v/t` 会算出任意值——命中的是浮点噪声，不是几何事实。
+      它们还会在共面判据里被 `lna > 1e-30` 挡掉，最后落到 CONTACT，
+      把「这片面本身是坏的」混进「两个面贴在一起」的统计里。
+
+    判据用相对值：`2*面积 / 最长边²`。共线 → 1e-15 量级；正常细长三角形
+    ~1e-3。绝对阈值（`面积 < eps²`）在 1e6 尺度下几乎不触发，不能用。
+    """
+    e0 = tri_pts[:, 1] - tri_pts[:, 0]
+    e1 = tri_pts[:, 2] - tri_pts[:, 0]
+    e2 = tri_pts[:, 2] - tri_pts[:, 1]
+    area2 = np.linalg.norm(np.cross(e0, e1), axis=1)          # = 2 * 面积
+    lmax = np.maximum(np.linalg.norm(e0, axis=1),
+                      np.maximum(np.linalg.norm(e1, axis=1),
+                                 np.linalg.norm(e2, axis=1)))
+    ratio = area2 / np.maximum(lmax * lmax, 1e-300)
+    return (lmax < eps) | (ratio < DEGENERATE_RATIO)
+
+
+def _degen_reason(p, eps):
+    """退化原因。分开命名，因为修法不同：顶点重合要合并，三点共线要补面。"""
+    e = [p[1] - p[0], p[2] - p[0], p[2] - p[1]]
+    lens = [float(np.linalg.norm(x)) for x in e]
+    if min(lens) < eps:
+        return "duplicate_vertex"
+    return "collinear"
+
+
+def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=200,
+               max_candidates=MAX_CANDIDATES):
     """单件自交。返回 dict（含证据与容差），不是布尔值。
 
     `only` 可给三角形子集（0-based 下标）只查这些——供探针与分块排查。
@@ -224,15 +272,28 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     if only is not None:
         T = T[np.asarray(only, dtype=int)]
     n = len(T)
-    if n < 2:
-        return dict(check="mesh_self_intersection", status="PASS", triangles=int(n),
-                    note="三角形不足两个，无从相交")
-
     lo = V.min(0)
     diag = float(np.linalg.norm(V.max(0) - lo))
     eps = max(diag, 1e-12) * eps_rel
 
+    if n < 2:
+        # 单面也要查退化：一面零面积同样是资产缺陷，早退不能当「无从相交」放过去。
+        tp = V[T] if n else np.zeros((0, 3, 3))
+        bad = _degenerate_mask(tp, eps) if n else np.zeros(0, bool)
+        n_bad = int(bad.sum())
+        ev = [dict(face_a=int(i), face_b=None, type="DEGENERATE_GEOMETRY",
+                   position=[round(float(x), 6) for x in tp[i].mean(0)],
+                   reason=_degen_reason(tp[i], eps))
+              for i in np.flatnonzero(bad)[:max_report]]
+        return dict(check="mesh_self_intersection", status="WARN" if n_bad else "PASS",
+                    triangles=int(n), degenerate_faces=n_bad, eps=float(eps),
+                    note="三角形不足两个，无从相交" + ("；但有退化面" if n_bad else ""),
+                    evidence=ev, evidence_truncated=n_bad > max_report)
+
     tri_pts = V[T]                                     # (n,3,3)
+    bad = _degenerate_mask(tri_pts, eps)
+    n_bad = int(bad.sum())
+    dead = set(np.flatnonzero(bad).tolist())           # 退化面：不建桶、不配对
     aabb_min = tri_pts.min(1)
     aabb_max = tri_pts.max(1)
 
@@ -245,24 +306,45 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
 
     buckets: dict = {}
     for i in range(n):
+        if i in dead:
+            continue
         for ix in range(keys[i, 0], keys2[i, 0] + 1):
             for iy in range(keys[i, 1], keys2[i, 1] + 1):
                 for iz in range(keys[i, 2], keys2[i, 2] + 1):
                     buckets.setdefault((ix, iy, iz), []).append(i)
 
-    cand = set()
+    # ── 候选枚举：逐桶组合 + 全局去重，不再一次性建全集 ──
+    # 一个三角形可能覆盖多个桶，同一对会在多个桶里重复出现。用 `seen`（pair 编码成
+    # int64）去重，而不是先 `set((a,b))` 再截断——后者在大件上必须截断 89% 才能跑完，
+    # 截断掉的候选就永久沉默了。逐桶枚举没有这个中间态。
+    pairs = []
+    seen = set()
+    n64 = n
     for members in buckets.values():
-        if len(members) < 2:
+        m = len(members)
+        if m < 2:
             continue
-        for a, b in itertools.combinations(members, 2):
-            cand.add((a, b) if a < b else (b, a))
-    overflow = len(cand) > MAX_CANDIDATES
+        for ii in range(m - 1):
+            a = members[ii]
+            for jj in range(ii + 1, m):
+                b = members[jj]
+                k = a * n64 + b if a < b else b * n64 + a
+                if k in seen:
+                    continue
+                seen.add(k)
+                pairs.append((a, b) if a < b else (b, a))
+    total_cand = len(pairs)
+    cap = int(max_candidates) if max_candidates is not None else len(pairs)
+    overflow = total_cand > cap
     if overflow:
-        # 截断只为不把机器拖死；**如实报出来**，绝不假装查完了。
-        cand = set(sorted(cand)[:MAX_CANDIDATES])
+        # 这是**时间**保险丝，不是正确性的一部分：超限即只测前 cap 对，
+        # 但把「未处理多少」原样报出去，绝不假装查完。
+        # 2026-12-13 实测：90k 面件 cap=400k 时 trans=27；cap=∞ 全量 364 万对
+        # 时 trans=259——**低估 9.6 倍**。所以「不完整」这三个字必须加重，不是免责声明。
+        pairs = pairs[:cap]
 
     hits = []
-    for a, b in cand:
+    for a, b in pairs:
         ta, tb = T[a], T[b]
         if set(ta.tolist()) & set(tb.tolist()):
             continue                                   # 邻接：共享顶点，正常
@@ -295,28 +377,56 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     pierce = [h for h in hits if h["type"] == "EDGE_PIERCE"]
     copl = [h for h in hits if h["type"] == "COPLANAR_OVERLAP"]
     cont = [h for h in hits if h["type"] == "CONTACT"]
+    # 退化面单独成条：它们不参与精判，也不许冒充 CONTACT。
+    # 一片零面积面是资产缺陷（通常是导出/焊接事故），但它不等于「两个面贴在一起」。
+    degen_ev = []
+    for i in sorted(dead)[:max_report]:
+        p = tri_pts[i]
+        degen_ev.append(dict(face_a=int(i), face_b=None, type="DEGENERATE_GEOMETRY",
+                             position=[round(float(x), 6) for x in p.mean(0)],
+                             reason=_degen_reason(p, eps)))
     # FAIL 只给「交线确实从两个三角形内部穿过」。
     # 重叠面 / 扎在边上 / 贴面接触都只算 WARN——它们通常是该焊该删，而不是模型卷了。
     # 2026-12-13 实测：90k 面 Tripo 直出件有 1392 处 EDGE_PIERCE 级别重叠，
     # 若一律 FAIL，这道闸会从「从不叫」变成「永远叫」，等于换一种假绿。
-    status = "FAIL" if trans else ("WARN" if (pierce or copl or cont) else "PASS")
+    status = "FAIL" if trans else ("WARN" if (pierce or copl or cont or n_bad) else "PASS")
+
+    # 穿透深度分布：259 处这个数字本身不能决定要不要改模——
+    # 0.03 单位的微穿（缝合误差）和 0.9 单位的深穿（模型卷了）处置完全不同。
+    # 只报分布，不改判定；阈值要改是业务侧的决定。
+    depths = sorted(float(h["line_len"]) / diag for h in trans if h.get("line_len") is not None) if diag > 0 else []
+
+    def _q(a, p):
+        return round(a[min(len(a) - 1, int(p * (len(a) - 1)))], 8) if a else None
+
     return dict(
         check="mesh_self_intersection",
         status=status,
         algorithm="SPATIAL_HASH_EDGE_TRIANGLE",
         triangles=int(n),
-        candidate_pairs=int(len(cand)),
+        degenerate_faces=n_bad,
+        # ── 完整性指标：即使资源不足，也要能算出「扫了多少、还剩多少」──
+        candidate_pairs_total=int(total_cand),
+        candidate_pairs_tested=int(len(pairs)),
+        unprocessed_pairs=int(total_cand - len(pairs)),
+        unique_intersections=int(len(hits)),
+        candidate_pairs=int(len(pairs)),
         candidate_overflow=bool(overflow),
         intersection_pairs=len(trans),
         edge_pierce_pairs=len(pierce),
         coplanar_pairs=len(copl),
         contact_pairs=len(cont),
+        # 穿透深度（交线长 / 包围盒对角线）：p50 小 = 多为缝合级微穿
+        depth_rel_p10=_q(depths, 0.10),
+        depth_rel_p50=_q(depths, 0.50),
+        depth_rel_p90=_q(depths, 0.90),
+        depth_rel_max=_q(depths, 1.0),
         eps=float(eps),
         eps_rel=eps_rel,
         diag=float(diag),
         cell=float(cell),
-        evidence=hits[:max_report],
-        evidence_truncated=len(hits) > max_report,
+        evidence=(degen_ev + hits)[:max_report],
+        evidence_truncated=(len(degen_ev) + len(hits)) > max_report,
     )
 
 
@@ -381,10 +491,14 @@ def load(path):
     return load_mesh(path)
 
 
-def check_file(path, *, eps_rel=DEFAULT_EPS_REL):
-    """单文件入口：返回单件自交报告（含文件路径与容差）。"""
+def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES):
+    """单文件入口：返回单件自交报告（含文件路径与容差）。
+
+    `max_candidates=None` 表示**不限**，全量精判。大件会慢（90k 面约 60s），
+    但结果完整；默认值保留保险丝，报告里写明「未处理多少」。
+    """
     nv, (xs, ys, zs), faces = load(path)
-    r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel)
+    r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates)
     r["file"] = str(path)
     return r
 
@@ -394,13 +508,17 @@ def main(argv):
     from pathlib import Path
     args = [a for a in argv[1:] if not a.startswith("--")]
     eps_rel = DEFAULT_EPS_REL
+    max_cand = MAX_CANDIDATES
     for a in argv[1:]:
         if a.startswith("--eps-rel="):
             eps_rel = float(a.split("=", 1)[1])
+        elif a.startswith("--max-candidates="):
+            v = a.split("=", 1)[1]
+            max_cand = None if v.lower() in ("0", "none", "inf", "all") else int(v)
     if not args:
-        print("用法：python3 self_intersect.py <x.obj|x.glb> [--eps-rel=1e-6]")
+        print("用法：python3 self_intersect.py <x.obj|x.glb> [--eps-rel=1e-6] [--max-candidates=N|0]")
         return 2
-    r = check_file(args[0], eps_rel=eps_rel)
+    r = check_file(args[0], eps_rel=eps_rel, max_candidates=max_cand)
     print(json.dumps(r, ensure_ascii=False, indent=1))
     return 0 if r["status"] in ("PASS", "WARN") else 1
 

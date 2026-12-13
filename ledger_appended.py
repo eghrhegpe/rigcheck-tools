@@ -108,7 +108,13 @@ def apply(T):
     T["self_intersect"] = {"file": "self_intersect.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "通用网格自交检测：空间哈希粗筛 + 边-三角精判；件内与件间分报；"
-                   "穿模(TRANSVERSE)才 FAIL，重叠/扎边/接触归 WARN；证据带 bary/line_len/via"}
+                   "穿模(TRANSVERSE)才 FAIL，重叠/扎边/接触归 WARN，退化面单列 DEGENERATE_GEOMETRY；"
+                   "证据带 bary/line_len/via；报告候选总数/已测/未处理与穿透深度分位"}
+
+    T["mutation"] = {"file": "mutation.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "注入式反证的守卫：目标必须存在、替换后 sha 必须变、退出必须复原原 sha。"
+                   "防止「str.replace 静默无操作 + 测试仍绿」被当成反证成立（2026-12-13 真实事故）"}
 
     T["gate_mutation_probe"] = {"file": "gate_mutation_probe.py", "runner": "py", "digest": None,
         "entry": None,
