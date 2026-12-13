@@ -891,24 +891,42 @@ def check_tools_registry(root: Path, here: Path):
 BLENDER_KINDS = ("blender_file", "blender_script")
 
 
+# 同一文件在本进程里被三条规则各问一遍（blender-dep / blender-bypass / 台账），
+# 每次都是 read_text + ast.parse。2026-12-13 实测 blender-dep 的 9.2s 里 8s 是重复解析。
+_BPY_CACHE: dict = {}
+_BPY_TOP_CACHE: dict = {}
+
+
 def _imports_bpy(path: Path) -> bool:
     # 2026-12-08 根修：口径并入 `fastast.uses_bpy`（AST 真 import + runpy 包装器回退，
     # 含 12-02 的 glb_probe 注记），与 script_kind/_entry_kind 同源，不再各扫各的全文。
+    key = str(path)
+    if key in _BPY_CACHE:
+        return _BPY_CACHE[key]
     try:
         s = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
+        _BPY_CACHE[key] = False
         return False
-    return fastast.uses_bpy(s, str(path))
+    v = fastast.uses_bpy(s, str(path))
+    _BPY_CACHE[key] = v
+    return v
 
 
 def _imports_bpy_top(path: Path) -> bool:
     """顶层口径（`fastast.uses_bpy_top`）：runner 说「不开 Blender」= 被进程内 import 时不碰
     bpy；函数内延迟 import 是双模安全写法，不算分叉（2026-12-12 分层修）。"""
+    key = str(path)
+    if key in _BPY_TOP_CACHE:
+        return _BPY_TOP_CACHE[key]
     try:
         s = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
+        _BPY_TOP_CACHE[key] = False
         return False
-    return fastast.uses_bpy_top(s, str(path))
+    v = fastast.uses_bpy_top(s, str(path))
+    _BPY_TOP_CACHE[key] = v
+    return v
 
 
 def _self_spawns_blender(path: Path) -> bool:
@@ -2159,7 +2177,46 @@ def main_rc(root: Path, here: Path, runner=None) -> int:
     return gate_rc.run_guarded(lambda: (runner or run)(root, here))
 
 
+_PROF = os.environ.get("RIGCHECK_PROFILE") == "1"
+_PROF_ROWS: list = []
+
+
+def _prof_wrap() -> None:
+    """`RIGCHECK_PROFILE=1` 时给每个 check_* 包一层计时（单次 run 的耗时账单）。
+
+    为什么做在运行时而不是逐处改写：15 个检查点手改一遍容易漏，且以后新增的
+    check_* 自动被覆盖。默认关，零开销（一个 getenv）。
+    2026-12-13 实测账单：three_cache 14.1s / tools_registry 7.6s / blender_bypass 5.7s /
+    readout_abs_paths 5.5s / blender_dep 4.3s / scan_stats 4.1s，总 90.9s。
+    """
+    g = globals()
+    for n in [x for x in list(g) if x.startswith("check_") and callable(g[x])]:
+        f = g[n]
+        if getattr(f, "_prof_wrapped", False):
+            continue
+
+        def mk(f, n):
+            def wrapped(*a, **k):
+                t = __import__("time").perf_counter()
+                try:
+                    return f(*a, **k)
+                finally:
+                    _PROF_ROWS.append((n, __import__("time").perf_counter() - t))
+            wrapped._prof_wrapped = True
+            return wrapped
+        g[n] = mk(f, n)
+
+
+def _prof_report() -> None:
+    rows = sorted(_PROF_ROWS, key=lambda r: -r[1])
+    print(f"[profile] 计到 {sum(v for _n, v in rows):.1f}s / {len(rows)} 项")
+    for n, v in rows[:15]:
+        print(f"[profile] {v:6.2f}s {n}")
+
+
 def run(root: Path, here: Path) -> int:
+    if _PROF:
+        _prof_wrap()
     rc = 0
     refused = False   # rc=2「没法判」优先于任何「有违规」：后面分项再把 rc 拍成 1 不能盖掉拒跑
 
@@ -2787,6 +2844,8 @@ def run(root: Path, here: Path) -> int:
     print(f"toollint/hardcoded-asset-name：新增 {len(new_h)} / 冻结 {sum(sum(v.values()) for v in nlbase.FROZEN.values())}")
     if refused:
         rc = 2   # 末判只看「能不能判」：拒跑优先（12-06，静默吞异常把 rc 盖成 1 暴露的次序 bug）
+    if _PROF:
+        _prof_report()      # 耗时账单打在总判词之前：guard 只读末行做摘要，别被它带偏
     print(f"toollint：{'OK' if rc == 0 else 'FAIL'}")   # 末行总判词：guard 取 last_line 做摘要，别让它读到分项名
     return rc
 
