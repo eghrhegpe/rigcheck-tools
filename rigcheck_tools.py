@@ -86,6 +86,8 @@ def is_blender(meta):
 
 
 TOOLS = {
+    "cleanroom_audit": {"file": "cleanroom_audit.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "干净检出三判据：第三方 import 须 requirements 声明 / 测试裸名 import 须自举 / 依赖件须入库；--check 供 CI，--write 下调基线"},
     "shot_report": {"file": "shot/shot_report.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "渲染帧→报告图：自动裁主体、metrics 角标、缺陷热区投影点、部位框标注"},
     "skeleton_link": {"file": "skeleton_link.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -565,6 +567,36 @@ TOOLS = {
         "digest": ("裙", "判词", "VERDICT", "VERDICT_TURN", "VERDICT_PAGE",
                    "VERDICT_DRIVE", "VERDICT_LEGPEN", "VERDICT_NO_SPRING"),
         "purpose": "一页判词：静止违背热图 / 拖僵撕穿四个失效签名 / 极限角度表 / 重影叠图；先 blender 跑数再 `python3 --draw` 出页（ADR 二十.208）",
+    },
+    # ── 裙穿模逐帧修正四件套（2026-12-13，兄弟会话落地：先扫翻折、再逐帧补、
+    #    另一版多指标对照，验收与共用库各一件）。────────
+    "skirt_fix_fold": {
+        "file": "skirt/skirt_fix_fold.py", "runner": "blender",
+        "digest": ("FOLD front_chains", "FOLD "), "entry": None,
+        "purpose": "前片扇区整体翻折扫描：绕髋轴 −Y 旋 θ 逐档打穿深/点数/撕边，"
+                   "测「一次 1-DOF 整体翻折」能把穿透压到多少（不做逐点修补）",
+    },
+    "skirt_fix_verify": {
+        "file": "skirt/skirt_fix_verify.py", "runner": "blender",
+        "digest": ("VERIFY ", "VERIFY_TOTAL", "VERIFY_JSON"), "entry": None,
+        "purpose": "修正后验收：逐帧最大穿深/峰值帧点数/边拉伸，出 VERIFY_TOTAL 与 JSON，"
+                   "用来判「这一版修完到底合不合 ≤10mm/≤20 点」",
+    },
+    "skirt_pen_fix": {
+        "file": "skirt/skirt_pen_fix.py", "runner": "blender",
+        "digest": ("FIXMEAS", "FIX f", "FIX_SAVED"), "entry": None,
+        "purpose": "逐帧定点穿模修补（第一版）：按帧量 max/点数，推完再量，落 FIX_SAVED 的 .blend",
+    },
+    "skirt_pen_fix2": {
+        "file": "skirt/skirt_pen_fix2.py", "runner": "blender",
+        "digest": ("FIX2 f", "FIX2_SAVED"), "entry": None,
+        "purpose": "逐帧修补第二版：同一帧上 max/点数/拉伸比三指标 before→after 并排，"
+                   "避免「压了穿透却把布拉开」的自欺",
+    },
+    "skirt_pen_fix_lib": {
+        "file": "skirt/skirt_pen_fix_lib.py", "runner": "blender",
+        "digest": (), "entry": None,
+        "purpose": "上面两版修补的共用库：闭壳 BVH、逐帧量测与超阈计数（THRESH 默认 10mm）",
     },
     "calib_metrics": {
         "file": "calib_metrics.py", "runner": "python",
