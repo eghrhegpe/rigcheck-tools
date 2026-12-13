@@ -1576,7 +1576,7 @@ let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, su
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
-let hlPts = null, hlKey = '';   // finding → 顶点高亮叠加层（独立 Points，不碰原网格）
+let hlPts = null, hlKey = '', hlLast = null, _vcorrSeq = 0, _vcorrKey = '';   // finding → 顶点高亮叠加层（独立 Points，不碰原网格）
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
 const gateAsset = () => curAsset || _urlAsset;
@@ -2658,6 +2658,33 @@ function dropDataObjects() {
   susAttr = flagsAttr = bandAttr = null;
 }
 
+/* P0 对拍接线：/api/vcorr 按 (glb, data) mtime 缓存；拿不到就保持「未固化」，不冒充 SAFE。 */
+async function loadMappingGate() {
+  const seq = ++_vcorrSeq;
+  const glb = D && D.glb;
+  if (!glb || !DATA) return;
+  const key = DATA + '|' + glb;
+  if (key === _vcorrKey) return;      // 同一份读数不重复打端点（服务端另有 mtime 缓存）
+  _vcorrKey = key;
+  if ('vertex_mapping_safe' in D) delete D.vertex_mapping_safe;
+  try {
+    const r = await fetch(`/api/vcorr?path=${encodeURIComponent(glb)}&data=${encodeURIComponent(DATA)}`)
+      .then(x => x.json());
+    if (seq !== _vcorrSeq) return;
+    D.vcorr = r;
+    D.vertex_mapping_safe = r.verdict === 'SAFE' ? true : (r.verdict === 'REJECT' ? false : undefined);
+    // HUD 正开着：换判据重画一次（点云不动，只更新胶囊与追溯块）
+    const t = $('hlTrace');
+    if (hlLast && t && !t.hidden) {
+      hlKey = '';
+      toggleFindingHighlight(hlLast);
+    }
+    console.log('[viewer] vcorr', r.verdict, r.vertex_mapping_safe, r.reason || '');
+  } catch (e) {
+    if (seq === _vcorrSeq) delete D.vertex_mapping_safe;
+  }
+}
+
 /* finding 高亮：只读 where.verts / where.rows（GLB 全局索引），建独立 Points 叠加层。
    不碰原网格的 position / UV / 法线 / 材质；索引越界或对拍 REJECT 一律拒涂并在追溯块写原因。 */
 function clearFindingHighlight() {
@@ -2684,6 +2711,7 @@ window.addEventListener('keydown', e => {
 
 function toggleFindingHighlight(f) {
   if (!f) return;
+  hlLast = f;
   const key = (f.code || '') + '|' + (f.msg || '');
   if (hlKey === key) { clearFindingHighlight(); return; }
   clearFindingHighlight();
@@ -3258,6 +3286,7 @@ async function switchData(url, opts = {}) {
   vlog('switchData.load ' + (next.split('/').pop() || next), !D.load_error, D.load_error);
   recomputeGate();
   applyData();
+  loadMappingGate();
   renderStats();
   renderSourcesHook();
   syncUrl(opts);
@@ -3322,6 +3351,7 @@ function restoreUrlState() {
 
 /* 姿态快照和叠加层一起重建，保证跟当前数据同源。 */
 function applyData() {
+  loadMappingGate();
   dropDataObjects();
   uvDrawnKey = '';   // R14：换数据 = UV 预览的重绘凭证作废
   compAttr = null;
@@ -3884,6 +3914,7 @@ window.__V = {
     return { hidden: !!t?.hidden, text: t?.textContent || '', points: hlPts ? hlPts.geometry.attributes.position.count : 0 };
   },
   clearHighlight: () => { clearFindingHighlight(); return { hidden: !!$('hlTrace')?.hidden }; },
+  vcorr: () => ({ glb: D && D.glb, vms: D && D.vertex_mapping_safe, verdict: D && D.vcorr && D.vcorr.verdict, reason: D && D.vcorr && D.vcorr.reason, key: _vcorrKey }),
 };
 
 /* 首屏：数据到了再建数据层，之后换读数走 switchData。 */

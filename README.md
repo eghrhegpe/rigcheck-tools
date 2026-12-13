@@ -113,6 +113,8 @@ python3 _rigcheck/viewer/vertex_correspondence.py x.glb --stage x.obj --json
 查看器里，带 `where` 的判词行可点：点一下在「3D 定位」页用点云标出异常顶点，并出追溯块
 （读数 / 显示前 N 个 · 实际异常数 / 全局索引口径 / 数据来源 / 映射判据）；再点取消。
 `vertex_mapping_safe === false` 或索引越界一律不画，追溯块写明拒绝原因。
+判据由 `GET /api/vcorr?path=<glb>&data=<读数>` 现算：核 GLB 与 defect 读数的顶点数、逐索引坐标、
+`meshes` 分段；结果按文件 mtime 缓存，缺数据回 UNKNOWN（前端保持「未固化」）。
 
 判读：`SAFE`（可点顶点）/ `REJECT`（号空间不同，别映射）/ `UNKNOWN`（sparse 顶点或舞台生成失败，**不默认通过**）。实测：公开样例 4,096 顶点、真资产 54,464 顶点均 SAFE，最大归一误差 7.5e-5（float32 打包精度内）。
 

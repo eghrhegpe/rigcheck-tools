@@ -228,6 +228,104 @@ def compare(glb_path, stage_path=None, eps_rel=EPS_REL) -> dict:
     return rep
 
 
+def compare_defect(glb_path, defect_path=None, eps_rel=EPS_REL) -> dict:
+    """对拍「GLB 顶点号」与「查看器正在画的 defect 读数顶点」。
+
+    舞台不是 obj_three：形变页消费的是 defect_export.json 的 positions（Blender 导入
+    GLB 后的顶点序）与 meshes 的 offset/count 分段。三条判据与原 compare 同口径：
+    数量、逐索引坐标（bbox 归一）、primitive 分段。缺文件/字段一律 UNKNOWN。
+    """
+    rep = {
+        "tool": "vertex_correspondence",
+        "glb": os.path.basename(str(glb_path)),
+        "stage": os.path.basename(str(defect_path or "")),
+        "vertex_count_match": False, "position_match": False,
+        "topology_match": False, "primitive_match": False,
+        "vertex_mapping_safe": None, "face_mapping_safe": None,
+        "max_position_error": None, "mean_position_error": None, "max_position_error_raw": None,
+        "mismatch_samples": [], "failure_reasons": [], "verdict": "UNKNOWN",
+        "source": "defect_json",
+    }
+    reasons = rep["failure_reasons"]
+    try:
+        d = json.loads(Path(defect_path).read_text(encoding="utf-8"))
+    except Exception as e:                       # noqa: BLE001 - 读不到=没数据
+        reasons.append(f"defect 读数读不到：{type(e).__name__}: {e}")
+        return rep
+    spts = d.get("positions")
+    if not spts or not isinstance(spts[0], (list, tuple)):
+        reasons.append("defect 读数没有 positions（不是形变导出件）")
+        return rep
+
+    gprims = glb_primitives(glb_path)
+    if not gprims:
+        reasons.append("GLB 没有带 POSITION 的 primitive，无从对拍")
+        return rep
+    unreadable = [f"mesh{pr['mesh']}.prim{pr['prim']}" for pr in gprims if not pr["readable"]]
+    if unreadable:
+        reasons.append(f"sparse/unreadable POSITION：{', '.join(unreadable[:6])}")
+        return rep
+    gpts = _world_positions(gprims)
+    gfaces = mesh_cloud(str(glb_path), require_tri=False)[2]
+
+    sspans = []
+    off = 0
+    for m in (d.get("meshes") or []):
+        sspans.append({"mesh": m.get("name") or "", "count": int(m.get("count") or 0), "offset": off})
+        off += int(m.get("count") or 0)
+    stris = d.get("triangles") or []
+    rep["counts"] = {"glb": len(gpts), "stage": len(spts),
+                     "glb_faces": len(gfaces), "stage_tris": len(stris) // 3}
+
+    gnorm, gdiag, gwhy = _normalize(gpts)
+    snorm, sdiag, swhy = _normalize(spts)
+    if gwhy or swhy:
+        reasons.append(f"无法归一坐标：GLB={gwhy or 'ok'} / 舞台={swhy or 'ok'}")
+        return rep
+    rep["vertex_count_match"] = len(gpts) == len(spts)
+    if not rep["vertex_count_match"]:
+        reasons.append(f"顶点数不等：GLB {len(gpts)} vs 读数 {len(spts)}")
+        rep["verdict"] = "REJECT"
+        return rep
+
+    diffs = [sum((a[i] - b[i]) ** 2 for i in range(3)) ** 0.5 for a, b in zip(gnorm, snorm)]
+    max_d, mean_d = max(diffs), sum(diffs) / len(diffs)
+    rep["max_position_error"] = round(max_d, 8)
+    rep["mean_position_error"] = round(mean_d, 8)
+    rep["max_position_error_raw"] = round(max_d * gdiag, 6)
+    rep["eps_rel"] = eps_rel
+    rep["position_match"] = max_d <= eps_rel
+    bad = [(i, round(diffs[i], 8)) for i in range(len(diffs)) if diffs[i] > eps_rel]
+    rep["mismatch_samples"] = [{"index": i, "err": e} for i, e in bad[:SAMPLE_CAP]]
+    rep["mismatch_count"] = len(bad)
+    if not rep["position_match"]:
+        reasons.append(f"同索引坐标不一致：{len(bad)} 个超 eps={eps_rel}（最大 {max_d:.6f}）")
+
+    gspans = [{"mesh": p["mesh"], "prim": p["prim"], "count": p["count"], "offset": p["offset"]}
+              for p in gprims]
+    if sspans:
+        rep["primitive_match"] = [(x["offset"], x["count"]) for x in gspans] == \
+                                 [(x["offset"], x["count"]) for x in sspans]
+        if not rep["primitive_match"]:
+            reasons.append(f"primitive 分段不一致：闸门 {[(x['offset'], x['count']) for x in gspans]}"
+                           f" vs 读数 {[(x['offset'], x['count']) for x in sspans]}")
+        rep["primitive_spans"] = {"glb": gspans, "stage": sspans}
+    else:
+        reasons.append("读数没有 meshes 分段：primitive 无法核，顶点映射不判 SAFE")
+
+    gcanon, scanon = _canon_faces(gfaces), _canon_faces(stris)
+    rep["topology_match"] = gcanon == scanon
+    if not rep["topology_match"]:
+        rep["face_diff"] = {"only_glb": len(gcanon - scanon), "only_stage": len(scanon - gcanon)}
+        reasons.append(f"三角面表不一致：仅 GLB {len(gcanon - scanon)} / 仅读数 {len(scanon - gcanon)}")
+
+    rep["vertex_mapping_safe"] = bool(rep["vertex_count_match"] and rep["position_match"]
+                                      and rep["primitive_match"])
+    rep["face_mapping_safe"] = bool(rep["vertex_mapping_safe"] and rep["topology_match"])
+    rep["verdict"] = "SAFE" if rep["vertex_mapping_safe"] else "REJECT"
+    return rep
+
+
 def render(rep) -> str:
     v = rep["verdict"]
     c = rep.get("counts") or {}

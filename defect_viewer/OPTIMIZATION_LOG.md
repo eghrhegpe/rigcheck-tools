@@ -20,8 +20,15 @@
 `viewer_contract_check.py --fixture` 新增两条断言（`__V.highlight()` 建点云 + 出追溯块、再点取消 hidden）；
 截图 `hl5.png` 实测 8 顶点资产上 4 个角点被橙色点云标出。
 
-**没做的（留口）**：`vertex_mapping_safe` 尚未接入 `/api/defect`（P0 单件 4s，缓存策略未定），
-前端目前显示「未固化（仅越界保护）」；存量 `asset.json` 的 findings 无 `where`，行不可点，需重跑 deliver。
+**P0 接线（同日第三轮）**：新增 `GET /api/vcorr?path=<glb>&data=<defect.json>`，对拍「GLB 顶点号」
+与「形变页真实消费的 defect positions」——数量、逐索引坐标（bbox 归一）、`meshes` 的 offset/count 分段，
+外加三角面表；缺文件/字段回 `UNKNOWN + vertex_mapping_safe:null`，不冒充 SAFE。结果按
+(glb, data) 的 mtime_ns+size 缓存（上限 64 条），重复开同一资产不再重算。前端在 `applyData()`
+按 `DATA|glb` 去重拉一次，HUD 胶囊随判据切绿/红/琥珀；同一份读数不重复打端点。
+实测：4,096 顶点 demo 的合成 defect 读数 → `SAFE`、误差 0；交换两个顶点坐标 → `REJECT`、
+`同索引坐标不一致`；文件缺失 → `UNKNOWN`。截图 `vcorr.png` 里胶囊为「映射已固化 · SAFE」。
+
+**没做的（留口）**：存量 `asset.json` 的 findings 无 `where`，行不可点，需重跑 deliver。
 
 ## 2026-12-13 结构判词白话层
 

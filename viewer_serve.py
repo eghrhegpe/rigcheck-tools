@@ -2319,6 +2319,9 @@ def _post_jobs(h, req):
     return h._json({"ok": True, "job": job}, 202)
 
 
+_VCORR_CACHE = {}
+_VCORR_LOCK = threading.Lock()
+
 _POST_ROUTES = {
     "/api/ref-art": _post_ref_art,
     "/api/jobs": _post_jobs,
@@ -2460,6 +2463,44 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if p == "/api/vcorr":
+            # GLB 顶点号 vs defect 读数顶点序的对拍（P0 接线）：按 (glb, data) 的
+            # mtime+size 缓存，重复开同一资产不再重算（单件 ~4s，只读文件）。
+            from urllib.parse import parse_qs
+            qs = parse_qs(urlparse(self.path).query)
+            def _r(raw):
+                """站内 URL 路径（/_rigcheck/...）或仓库相对路径，都落到真实文件；不在就空。"""
+                raw = (raw or "").strip()
+                if not raw:
+                    return ""
+                if raw.startswith("/"):
+                    raw = raw[1:]
+                for base in (HERE, ROOT, os.getcwd()):
+                    for c in (raw, os.path.join("_rigcheck", raw)):
+                        p_ = os.path.normpath(os.path.join(base, c))
+                        if os.path.isfile(p_):
+                            return p_
+                return ""
+            gp = _r((qs.get("path") or [""])[0])
+            dp = _r((qs.get("data") or [""])[0])
+            if not gp or not dp or not os.path.isfile(gp) or not os.path.isfile(dp):
+                return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
+                                   "reason": "缺 GLB 或读数文件，未对拍"}, 200)
+            try:
+                import viewer.vertex_correspondence as vc
+                ck = (gp, os.stat(gp).st_mtime_ns, os.stat(gp).st_size,
+                      dp, os.stat(dp).st_mtime_ns, os.stat(dp).st_size)
+                with _VCORR_LOCK:
+                    hit = _VCORR_CACHE.get(ck)
+                if hit is None:
+                    hit = vc.compare_defect(gp, dp)
+                    with _VCORR_LOCK:
+                        if len(_VCORR_CACHE) > 64: _VCORR_CACHE.clear()
+                        _VCORR_CACHE[ck] = hit
+                return self._json(hit, 200)
+            except Exception as e:              # noqa: BLE001 - 算不了=UNKNOWN，不冒充 SAFE
+                return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
+                                   "reason": f"{type(e).__name__}: {e}"}, 200)
         if p == "/api/status":
             qs = urlparse(self.path).query
             force = "force=1" in qs

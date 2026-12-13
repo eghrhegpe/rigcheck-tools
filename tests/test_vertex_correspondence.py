@@ -21,7 +21,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 
-from viewer.vertex_correspondence import compare   # noqa: E402
+from viewer.vertex_correspondence import compare, compare_defect   # noqa: E402
 
 
 def _pad4(b, fill=b"\x00"):
@@ -139,6 +139,59 @@ class TestCorrespondence(unittest.TestCase):
             rep = compare(g, stage_path=Path(d, "nope.obj"))
             self.assertEqual(rep["verdict"], "UNKNOWN")
             self.assertFalse(rep["vertex_mapping_safe"])
+
+
+class TestCompareDefect(unittest.TestCase):
+    """P0 接线：舞台是 defect 读数的 positions + meshes 分段，不是 obj_three。"""
+
+    def _dump(self, glb, defect):
+        import json
+        from viewer.vertex_correspondence import glb_primitives, _world_positions
+        from glbchunk import mesh_cloud
+        gprims = glb_primitives(str(glb))
+        pos = _world_positions(gprims)
+        meshes, off = [], 0
+        for pr in gprims:
+            meshes.append({"name": f"m{pr['mesh']}p{pr['prim']}", "offset": off, "count": pr["count"]})
+            off += pr["count"]
+        faces = []
+        for f in mesh_cloud(str(glb), require_tri=False)[2]:
+            faces.extend(f)
+        d = {"positions": pos, "meshes": meshes, "triangles": faces}
+        p = Path(defect).parent / "src_defect.json"
+        p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def test_same_order_safe(self):
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d) / "q.glb"
+            make_glb(g, [{"verts": QUAD, "tris": QUAD_T}])
+            dj = self._dump(g, Path(d) / "x.json")
+            rep = compare_defect(str(g), str(dj))
+            self.assertEqual(rep["verdict"], "SAFE")
+            self.assertTrue(rep["vertex_mapping_safe"])
+            self.assertLess(rep["max_position_error"], 1e-6)
+
+    def test_swapped_positions_reject(self):
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d) / "q.glb"
+            make_glb(g, [{"verts": QUAD, "tris": QUAD_T}])
+            dj = self._dump(g, Path(d) / "x.json")
+            data = json.loads(dj.read_text(encoding="utf-8"))
+            data["positions"][0], data["positions"][1] = data["positions"][1], data["positions"][0]
+            dj.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            rep = compare_defect(str(g), str(dj))
+            self.assertEqual(rep["verdict"], "REJECT")
+            self.assertFalse(rep["vertex_mapping_safe"])
+            self.assertIn("同索引坐标不一致", " ".join(rep["failure_reasons"]))
+
+    def test_missing_defect_unknown(self):
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d) / "q.glb"
+            make_glb(g, [{"verts": QUAD, "tris": QUAD_T}])
+            rep = compare_defect(str(g), str(Path(d) / "nope.json"))
+            self.assertEqual(rep["verdict"], "UNKNOWN")
+            self.assertIsNone(rep["vertex_mapping_safe"])
 
 
 if __name__ == "__main__":
