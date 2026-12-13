@@ -977,29 +977,23 @@ def components(nv: int, edges):
 
     碎块诊断用：生成 OBJ 未焊时这个数就是 obj_peek 的连通块数。
     2026-11-29 锐评 R9-F3：defect_export 与 anim_defect_export 曾逐字复制 22 行，收敛到这里。
+    2026-12-14：本体改委托 `core.topo.components`（并查集唯一实现）；**id 编号口径必须
+    自己重映射**——`core.topo` 按壳体积降序编号，本函数历史口径是「逐顶点 find，首次出现
+    即编号」= 按壳内最小顶点下标升序。直接返回会让所有 ids 整片变（读数、JSON 都变）。
     """
     import numpy as np
 
-    parent = list(range(nv))
+    from core.topo import components as _topo_components
 
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e0, e1 in edges:
-        ra, rb = find(int(e0)), find(int(e1))
-        if ra != rb:
-            parent[ra] = rb
-    ids = {}
-    out = np.empty(nv, dtype=np.int32)
-    for i in range(nv):
-        r = find(i)
-        if r not in ids:
-            ids[r] = len(ids)
-        out[i] = ids[r]
-    return out, len(ids)
+    if nv <= 0:
+        return np.empty(0, dtype=np.int32), 0
+    labels, sizes = _topo_components(nv, edges)
+    first = np.full(len(sizes), nv, dtype=np.int64)
+    np.minimum.at(first, labels.astype(np.int64), np.arange(nv, dtype=np.int64))
+    order = np.argsort(first, kind="stable")
+    remap = np.empty(len(sizes), dtype=np.int32)
+    remap[order] = np.arange(len(sizes), dtype=np.int32)
+    return remap[labels], int(len(sizes))
 
 
 def to_gltf(w):

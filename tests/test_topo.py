@@ -104,5 +104,26 @@ for i, lb in enumerate(labels.tolist()):
 uf = sorted(uf.values(), key=len)
 ck("并查集与 BFS 分区逐壳一致", [len(x) for x in uf] == [len(x) for x in bfs])
 
+# ---- rigcheck_util.components 的 id 口径：按壳内最小顶点下标升序，不是按壳体积 ----
+# core.topo.components 按壳体积降序重编号；rigcheck_util 的历史口径是「逐顶点 find，
+# 首次出现即编号」。两者连通块相同、ids 不同，直接透传会让 defect_export 的 JSON 整片变。
+# 判别夹具：唯一一条边 (5,6)，壳 (5,6) 体积最大但下标最靠后 ——
+#   历史口径 → [0,1,2,3,4,5,5]；若直接透传 core 标签 → [1,2,3,4,5,0,0]。
+from rigcheck_util import components as ru_components  # noqa: E402
+
+ids, ncomp = ru_components(7, [(5, 6)])
+ck("rigcheck_util.components id 按最小顶点下标编号", ids.tolist() == [0, 1, 2, 3, 4, 5, 5], f"ids={ids.tolist()}")
+ck("rigcheck_util.components 块数=6", ncomp == 6, f"n={ncomp}")
+ck("rigcheck_util.components dtype=int32", ids.dtype == np.int32, str(ids.dtype))
+ids0, n0 = ru_components(0, [])
+ck("rigcheck_util.components 空网格=0 块", n0 == 0 and ids0.size == 0, f"n={n0}")
+
+# 漂移守卫：共享层包装里不能再长出第二份算法（docs/1204「包一层」的边界）
+import inspect  # noqa: E402
+
+_src = inspect.getsource(ru_components)
+ck("rigcheck_util.components 无手写并查集循环", "def find" not in _src and "while parent" not in _src)
+ck("rigcheck_util.components 委托 core.topo", "_topo_components" in _src, "")
+
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
 raise SystemExit(emit_rc(1 if FAIL else 0))
