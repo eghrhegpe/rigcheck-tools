@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import shot as S  # noqa: E402
+import shot_root as S  # noqa: E402
 
 
 class EntryTax(unittest.TestCase):
@@ -59,13 +59,17 @@ class SingleCamera(unittest.TestCase):
     def test_no_selfbuilt_camera_in_cluster(self):
         import json
         from pathlib import Path
-        files = json.loads(Path("configs/shot_cluster.json").read_text(encoding="utf-8"))
+        # 用 __file__ 定位，不用相对 cwd（2026-12-13 实测：selftest 从主仓根跑，
+        # 这里 FileNotFoundError；而下面 p=Path(n).exists() 全部为假 → 测试静默空转，
+        # 变成假绿——比崩更糟）。
+        root = Path(__file__).resolve().parents[1]
+        files = json.loads((root / "configs" / "shot_cluster.json").read_text(encoding="utf-8"))
         files = files["files"] if isinstance(files, dict) else files
         if isinstance(files, dict):
             files = list(files)
         bad = []
         for n in files:
-            p = Path(n)
+            p = root / n
             if p.name in self.ALLOW or not p.exists():
                 continue   # 已退役文件留在冻结清单里记账，契约只约束仍在盘上的
             if "bpy.data.cameras.new" in p.read_text(encoding="utf-8", errors="ignore"):
@@ -183,7 +187,7 @@ class HitsSummary(unittest.TestCase):
                 + [{"tag": "t", "covered": True, "spec_hit": True, "rendered_by": "spec",
                     "views_expect": 4, "views_emitted": 4, "source": "a.glb", "epoch": "e2",
                     "sidecar_emitted": True, "ts": "2026-12-08T10:00:00"} for _ in range(2)])
-        import shot as _S
+        import shot_root as _S
         old = _S.CURRENT_EPOCH
         _S.CURRENT_EPOCH = "e2"
         try:
@@ -329,7 +333,7 @@ class SpecSelect(unittest.TestCase):
     def test_prefers_more_views(self):
         hits = [{"name": "three_view_gray", "views": ["front", "right", "back"]},
                 {"name": "four_view_gray", "views": ["front", "left", "right", "back"]}]
-        import shot as _S
+        import shot_root as _S
         self.assertEqual(_S.primary_spec_of(hits)["name"], "four_view_gray")
 
 
