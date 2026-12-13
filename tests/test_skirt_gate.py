@@ -155,9 +155,44 @@ ck("标签不符能被抓出", len(diffs2) == 1 and diffs2[0][3] == TH.SEVERE, s
 ck("0.5 步长不算欠采样", not (0.5 > TH.DEFAULT.recommended_step + 1e-9))
 ck("2.0 步长判为欠采样", 2.0 > TH.DEFAULT.recommended_step + 1e-9)
 
-# ---------- 8. 穿透门单源 ----------
-ck("PenGate 默认 10mm/20 点", TH.DEFAULT_PEN.max_mm == 10.0 and TH.DEFAULT_PEN.max_points == 20,
-   str(TH.DEFAULT_PEN.meta()))
+# ---------- 8. 穿透门：数值外置、带标定域 ----------
+g = TH.pen_gate()
+ck("PenGate 数值来自 configs/skirt_pen_gate.json", g.max_mm == 10.0 and g.max_points == 20,
+   str(g.meta()))
+ck("PenGate 带标定域（不许空）", bool(g.calibrated_for) and bool(g.evidence_domain), str(g.meta()))
+try:
+    TH.PenGate()
+    ck("PenGate 无参构造应报 TypeError", False)
+except TypeError:
+    ck("PenGate 无参构造应报 TypeError", True)
+
+# 缺键必须抛错，不许静默回落到某个默认值
+import json as _json, tempfile as _tf, pathlib as _pl
+bad = {"max_mm": 10.0, "max_points": 20, "evidence_domain": "x"}   # 少 calibrated_for
+with _tf.NamedTemporaryFile("w", suffix=".json", delete=False) as fp:
+    _json.dump(bad, fp)
+    bad_path = fp.name
+try:
+    TH.PenGate.load(bad_path)
+    ck("缺 calibrated_for 的配置必须抛 ConfigError", False)
+except TH.ConfigError:
+    ck("缺 calibrated_for 的配置必须抛 ConfigError", True)
+empty = dict(bad, calibrated_for=[])
+with _tf.NamedTemporaryFile("w", suffix=".json", delete=False) as fp:
+    _json.dump(empty, fp)
+    empty_path = fp.name
+try:
+    TH.PenGate.load(empty_path)
+    ck("空标定域必须抛 ConfigError（不能当全局真理）", False)
+except TH.ConfigError:
+    ck("空标定域必须抛 ConfigError（不能当全局真理）", True)
+ck("缺配置文件时抛 ConfigError 而不是猜默认",
+   _pl.Path("/tmp/definitely-no-such-pen-gate.json").is_file() is False)
+try:
+    TH.PenGate.load("/tmp/definitely-no-such-pen-gate.json")
+    ck("缺配置文件必须抛 ConfigError", False)
+except TH.ConfigError:
+    ck("缺配置文件必须抛 ConfigError", True)
 
 print()
 print("FAILED:", FAIL if FAIL else "无")

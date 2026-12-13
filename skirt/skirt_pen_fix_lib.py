@@ -19,8 +19,11 @@ import skirt_pen_core as core
 import skirt_thresholds as TH
 
 WELD = float(os.environ.get("WELD", str(core.WELD_DEFAULT)))
-# 超阈点数的门限（mm）：默认取 `thresholds.DEFAULT_PEN`（≤10mm / ≤20 点），环境变量可覆盖。
-THRESH = float(os.environ.get("PEN_THRESH_MM", str(TH.DEFAULT_PEN.max_mm)))
+# 穿透门（mm）：数值来自 `configs/skirt_pen_gate.json`（缺键抛错，不写代码默认值）。
+# 环境变量 PEN_THRESH_MM 仍是显式覆盖口，只用于临时试验；不设时读配置。
+_pen = TH.pen_gate()
+THRESH = float(os.environ["PEN_THRESH_MM"]) if os.environ.get("PEN_THRESH_MM") else _pen.max_mm
+PEN_GATE = _pen
 
 DEG = 90.0
 AXIS = 'hip'

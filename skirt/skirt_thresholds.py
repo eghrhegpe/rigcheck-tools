@@ -14,6 +14,8 @@ rest 本来就有的褶皱不会改变这个量；只有整片一起滚过去才
 `neighbor_flip_frac` 把这种整体转动排除。
 """
 from dataclasses import dataclass, asdict
+import json
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -55,20 +57,74 @@ UNRELIABLE = "NORMAL_UNRELIABLE"
 NONE = "NO_OPPOSITION"
 
 
+class ConfigError(ValueError):
+    """门槛配置缺文件 / 缺键 —— 不降级、不猜默认值。"""
+
+
+# 外置配置必须给的键：数值、标定域、证据域，一个都不能省。
+PEN_CONFIG_KEYS = ("max_mm", "max_points", "evidence_domain", "calibrated_for")
+PEN_CONFIG_PATH = Path(__file__).resolve().parent.parent / "configs" / "skirt_pen_gate.json"
+
+
 @dataclass(frozen=True)
 class PenGate:
-    """裙穿透验收门（mm）。
+    """裙穿透验收门（mm / 点数）—— 只做类型契约与校验，数值一律来自外部配置。
 
-    与上面 `Thresholds`（几何质量门）分开：那边判「面塌/反目」，这边判「顶点陷进腿多深」。
-    历史口径写在 `skirt_pen_fix_lib` 的注释里（≤10mm / ≤20 点），2026-12-14 收进这里，
-    求解器与验收件不再各写一个默认值；环境变量 `PEN_THRESH_MM` 仍可覆盖。
+    与上面 `Thresholds`（几何质量门，工程初始分档）分开：那边判「面塌/反目」，这边判
+    「顶点陷进腿多深」。门槛（10mm / 20 点）**不写进 dataclass 默认参数**——单角色
+    夹出来的经验值一旦变成代码默认值，换资产时会被静默继承成「全局真理」。
+    数值、证据域、标定域统一读 `configs/skirt_pen_gate.json`，缺文件或缺键直接抛错。
+
+    字段：
+      max_mm / max_points   门槛数值（校验类型，不做 smart default）
+      calibrated_for        这套门槛证明过哪些资产（tuple）；跨资产前必须重夹的重灾区
+      evidence_domain       数值由哪一档数据夹出来（人读的来源说明）
     """
 
-    max_mm: float = 10.0
-    max_points: int = 20
+    max_mm: float
+    max_points: int
+    calibrated_for: tuple
+    evidence_domain: str
 
     def meta(self):
-        return asdict(self)
+        return {"max_mm": self.max_mm, "max_points": self.max_points,
+                "calibrated_for": list(self.calibrated_for),
+                "evidence_domain": self.evidence_domain}
+
+    @classmethod
+    def from_mapping(cls, cfg, source="<mapping>"):
+        missing = [k for k in PEN_CONFIG_KEYS if k not in cfg]
+        if missing:
+            raise ConfigError(f"裙穿透门槛配置缺键 {missing}（{source}）"
+                              "：数值、标定域、证据域都必须显式给出，不许回落代码默认值")
+        for k in ("max_mm", "max_points"):
+            v = cfg[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise ConfigError(f"配置 {k} 必须是数字，实际 {type(v).__name__}（{source}）")
+        cal = cfg["calibrated_for"]
+        if not isinstance(cal, list) or not cal:
+            raise ConfigError(f"配置 calibrated_for 必须是非空资产列表（{source}）："
+                              "空标定域等于把门槛当全局真理，正是要防的事")
+        if not isinstance(cfg["evidence_domain"], str) or not cfg["evidence_domain"].strip():
+            raise ConfigError(f"配置 evidence_domain 必须是非空说明（{source}）")
+        return cls(max_mm=float(cfg["max_mm"]), max_points=int(cfg["max_points"]),
+                   calibrated_for=tuple(cal), evidence_domain=cfg["evidence_domain"].strip())
+
+    @classmethod
+    def load(cls, path=None):
+        p = Path(path) if path else PEN_CONFIG_PATH
+        if not p.is_file():
+            raise ConfigError(f"缺裙穿透门槛配置：{p}"
+                              "（max_mm / max_points 必须外置，不许写死在代码里）")
+        return cls.from_mapping(json.loads(p.read_text(encoding="utf-8")), str(p))
 
 
-DEFAULT_PEN = PenGate()
+_CACHE = {}
+
+
+def pen_gate(path=None) -> PenGate:
+    """按路径缓存的门槛单源。求解器、验收件、测试都走这一个入口。"""
+    key = str(Path(path) if path else PEN_CONFIG_PATH)
+    if key not in _CACHE:
+        _CACHE[key] = PenGate.load(path)
+    return _CACHE[key]

@@ -1,0 +1,15 @@
+{
+ "_note": "裙穿透验收门槛（mm / 点数）。与 configs/metric_gates.json、configs/stretch_gate.json 同规矩：每个数必须说明它由哪一档数据夹出来、哪部分没验；代码里不写默认值，缺文件或键就抛错（skirt/skirt_thresholds.PenGate.load）。",
+ "name": "skirt_pen_gate",
+ "max_mm": 10.0,
+ "what_max_mm": "单点穿透深度上限：裙顶点沿腿面法线陷进腿内的最大距离（mm）。超过即视为穿模。",
+ "evidence_domain": "L07/miko 裙（card1_chain_skirt，60 帧抬腿段）的历史验收线，与 rigcheck_util.gate_mm()（身高 × 0.9%）并用时取更严者。合成长裙夹具（闭合盒腿 3 层环 + 45° 摆腿）同口径复量 8.00mm，可复现这个刻度的量级。",
+ "basis": "miko 峰值 23.52mm@f26 被这条线判红（用户点名的回归钉子）；同一角色求解后落到 8.00mm 量级，10mm 对求解后读数留 2mm 裕度。这个 10 是**验收线**，不是统计标定出来的物理临界值。",
+ "calibrated_for": ["miko_full_body_skirt"],
+ "unverified": "只标定过 1 个角色（L07/miko）。莲、芳乃、丛雨的裙层数、腿半径、裙长都不同；三条裙长度差异会直接改变「同样穿深」的观感。迁移到新资产前必须在那个资产上重夹，不可把 10mm 当全局真理。",
+ "max_points": 20,
+ "what_max_points": "超阈顶点数上限（点）：单帧里穿深超过 max_mm 的裙顶点计数。用于区分「一处尖刺」与「整圈陷进去」。",
+ "basis": "miko 抬腿 45° 时 114 点（远超 20，判红）；换名后 REST 4.47mm/12 点（14 与 20 之间，属预警区不是红）。20 来自这两档读数之间的工程切分。",
+ "max_points_unverified": "点数对采样密度敏感：同一穿深在两个不同细分级别的网格上会数出不同点数。跨资产比较前要先固定采样口径（skirt_pen_core.depths 的逐顶点口径）。",
+ "gate_rev": "2026-12-14 从 skirt_pen_fix_lib 的注释与字面 10.0 收进本文件；数值未变，只是把「来源 + 标定域 + 未验部分」写清楚。"
+}
