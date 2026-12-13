@@ -6,7 +6,7 @@
 
 默认沿用 skirt_pen_fix_lib 里写死的 tripo_part_7/4（裙）、tripo_part_1/2（腿）、L_Thigh*（腿骨）。
 对象名/骨名对不上时由 skirt_guard 报 NO_MEASURE 并 exit 2，不输出 60 行 0.000。
-传 --objs/--legs/--legbones 时按显式名字重建候选集（见 name_override.py）。
+传 --objs/--legs/--legbones 时按显式名字重建候选集（见 skirt_name_override.py）。
 
 输出: /tmp/dep_<tag>.txt（"DEP f depth n"）与 dep_<tag>.json
 """
@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
 
 import skirt_pen_fix_lib as L  # noqa: E402
-from name_override import apply as apply_names  # noqa: E402
+from skirt_name_override import apply as apply_names  # noqa: E402
 from skirt_guard import measure_guard  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
