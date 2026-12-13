@@ -14,3 +14,15 @@ if [ -f "$dst" ] && ! grep -q "precommit_paths.py" "$dst"; then
 fi
 cp "$src" "$dst" && chmod +x "$dst"
 echo "已安装：$dst（清单 .session_paths，放行 SKIP_PRECOMMIT=1）"
+
+# push 侧：契约 fast 层（2026-12-13）。失败阻止 push。
+psrc="$here/pre-push"
+pdst="$root/.git/hooks/pre-push"
+if [ -f "$psrc" ]; then
+  if [ -f "$pdst" ] && ! grep -q "toollint.py --tier fast" "$pdst"; then
+    mv "$pdst" "$pdst.bak"
+    echo "已备份原 hook → .git/hooks/pre-push.bak"
+  fi
+  cp "$psrc" "$pdst" && chmod +x "$pdst"
+  echo "已安装：$pdst（tier=fast，放行 SKIP_PREPUSH=1）"
+fi

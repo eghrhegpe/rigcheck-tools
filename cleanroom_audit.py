@@ -335,4 +335,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
+    from rigcheck_util import ensure_utf8_stdio as _u8
+    _u8()
     sys.exit(main())

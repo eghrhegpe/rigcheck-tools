@@ -3346,6 +3346,132 @@ def run_tree(path: Path) -> int:
     return 1 if total else 0
 
 
+# ── 契约驱动的层级执行（2026-12-13，pre-push 用）────────────────────────────
+# 与 `run_fast`（`--fast`，提交期**增量**口径）不是一回事：
+#   · `run_fast`：只看本次 staged 的根级脚本 + 只认本次新增行，约 2.9s，接在 pre-commit
+#   · `run_tier("fast")`：跑 `rule_contract` 里 tier=fast 的**全部**规则（全量口径），约 9.7s，接在 pre-push
+# 规则集合**只从 rule_contract 取**，这里不再手抄一份名单（两份名单必然漂移）。
+# 契约里登记了但没有调用适配 ⇒ 直接 rc=2，不静默跳过——「漏跑一条」比「跑慢」严重得多。
+_TIER_TAG = {
+    "check_family_health": "family-health",
+    "check_def_drift": "def-drift",
+    "check_tools_registry": "tools-registry",
+    "check_index": "index",
+    "check_index_coverage": "index-coverage",
+    "check_scripts_increment": "scripts-increment",
+    "check_entry_convention": "entry-conv",
+    "check_stdio_guard": "stdio-guard",
+    "check_rc_wording": "rc-wording",
+}
+
+
+def _tier_call(name, root: Path, here: Path):
+    if name == "check_family_health":
+        return check_family_health(here)
+    if name == "check_def_drift":
+        return check_def_drift(here)
+    if name == "check_tools_registry":
+        return check_tools_registry(root, here)
+    if name == "check_index":
+        return check_index(root, here)
+    if name == "check_index_coverage":
+        return check_index_coverage(root, here)
+    if name == "check_scripts_increment":
+        return check_scripts_increment(root, here)
+    if name == "check_entry_convention":
+        return check_entry_convention(here)
+    if name == "check_stdio_guard":
+        return check_stdio_guard(here)
+    if name == "check_rc_wording":
+        return check_rc_wording(here)
+    raise KeyError(name)
+
+
+def _tier_verdict(name, res):
+    """一条规则的原始结果 → (rc, 摘要)。**每条显式分支**，不做通用反射渲染：
+    `{"debt": 82}` 这种「正常存量」被通用规则当成违规，是分层最容易翻的车。"""
+    if name == "check_family_health":
+        if res.get("skipped"):
+            return 0, f"跳过（{res['skipped']}）"
+        if res.get("error"):
+            return 2, "判不了：" + res["error"]
+        bad = len(res["dup_boot"]) + len(res["boot_before_doc"]) + len(res["f821"])
+        return (1 if bad else 0), (f"卫生问题 {bad} 处" if bad
+                                   else f"{res['checked']} 件引导唯一/位置正确/无未定义名")
+    if name == "check_def_drift":
+        drift, unparsed = res
+        rc = 1 if drift else (2 if unparsed else 0)
+        return rc, f"同名重定义 {len(drift)} 处" + (f" / 未判 {len(unparsed)}" if unparsed else "")
+    if name == "check_tools_registry":
+        if res.get("skipped"):
+            return 0, f"跳过（{res['skipped']}）"
+        if res.get("error"):
+            return 1, res["error"]
+        bad = len(res["missing"]) + len(res["bad_entry"])
+        return (1 if bad else 0), (f"缺文件 {len(res['missing'])} / 坏 entry {len(res['bad_entry'])}"
+                                   f" / 未收编 {res['unreferenced']}")
+    if name == "check_index":
+        doc_name, scripts, missing, _temps = res
+        if doc_name is None:
+            return 0, "无 docs/016（工具仓单独 checkout 属正常）"
+        return (1 if missing else 0), (f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
+                                       + (f"（{'、'.join(missing[:3])}…）" if missing else ""))
+    if name == "check_index_coverage":
+        if res.get("skipped"):
+            return 0, f"跳过（{res['skipped']}）"
+        if res.get("error"):
+            return 2, "判不了：" + res["error"]
+        n, m = res["n_scripts"], len(res["missing"])
+        return (1 if m else 0), f"覆盖 {n - m} / {n}"
+    if name == "check_scripts_increment":
+        if res.get("skipped"):
+            return 0, f"跳过（{res['skipped']}）"
+        if res.get("error"):
+            return 1, res["error"]
+        nu = res["new_unregistered"]
+        return (1 if nu else 0), f"新增未收编 {len(nu)} / 存量 {len(res['stock_unregistered'])}"
+    if name == "check_entry_convention":
+        if getattr(res, "get", None) and res.get("skipped"):
+            return 0, f"跳过（{res['skipped']}）"
+        return 0, f"{len(res)} 个（只告警）"
+    if name == "check_stdio_guard":
+        return (1 if res else 0), f"缺兜底 {len(res)}"
+    if name == "check_rc_wording":
+        return 0, f"{len(res)} 处待改（只告警）"
+    raise KeyError(name)
+
+
+def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
+    """按 `rule_contract` 的 tier 跑一个子集（`--tier fast` / `--tier full`）。
+
+    rc：0 合格 / 1 有违规 / 2 没判成（含「契约登记了但没接上」）。
+    """
+    import rule_contract
+    names = sorted(rule_contract.fast_rules() if tier == "fast"
+                   else set(rule_contract.RULES))
+    orphan = [n for n in names if n not in _TIER_TAG]
+    if orphan:
+        print(f"× 契约 tier={tier} 里登记了、本入口没有适配：{orphan}（rc=2，不许静默跳过）")
+        return 2
+    st = scan_stats(here)
+    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+    rc = 0
+    for n in names:
+        try:
+            res = _tier_call(n, root, here)
+        except CheckUnavailable as e:
+            print(f"× {_TIER_TAG[n]}：无法执行（{e}）")
+            rc = 2
+            continue
+        r, msg = _tier_verdict(n, res)
+        if r > rc:
+            rc = r
+        print(f"{'×' if r == 1 else ('!!' if r == 2 else '·')} "
+              f"toollint({tier})/{_TIER_TAG[n]}：{msg}")
+    print(f"toollint({tier})：{'OK' if rc == 0 else ('FAIL' if rc == 1 else 'UNJUDGED')}")
+    return rc
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -3369,6 +3495,12 @@ if __name__ == "__main__":
         sys.exit(prune_baselines(_here, write="--write" in _sys.argv))
     if "--fast" in _sys.argv:
         sys.exit(run_fast(_here.parent, _here))
+    if "--tier" in _sys.argv:
+        i = _sys.argv.index("--tier")
+        tier = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
+        if tier not in ("fast", "full"):
+            sys.exit("用法：toollint.py --tier fast|full（契约驱动，规则来自 rule_contract.RULES）")
+        sys.exit(run_tier(_here.parent, _here, tier))
     if "--since" in _sys.argv:
         i = _sys.argv.index("--since")
         rev = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""

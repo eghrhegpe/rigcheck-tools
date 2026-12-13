@@ -6404,6 +6404,18 @@ class TestRuleContract(unittest.TestCase):
                         f"fast 层合计 {rc.fast_budget()}s 超预算 {rc.FAST_BUDGET_S}s"
                         "——往提交路径塞了全局扫描")
 
+    def test_fast_tier_is_wired(self):
+        """契约里 fast 的每一条，`toollint --tier fast` 必须真有调用适配与判读分支。
+
+        漏接一条 = 它被静默跳过，而 pre-push 会报 OK——这正是分层最危险的失败方式。
+        """
+        import toollint
+        import rule_contract as rc
+        for n in sorted(rc.fast_rules()):
+            self.assertIn(n, toollint._TIER_TAG, f"{n} 在契约 fast 层，但 --tier 入口没接")
+        # 反向：接了口却没登记 tier，等于偷偷扩大 fast 面
+        self.assertEqual(set(), set(toollint._TIER_TAG) - set(rc.RULES))
+
     def test_tier_split_is_meaningful(self):
         import rule_contract as rc
         self.assertGreaterEqual(len(rc.fast_rules()), 6, "fast 层规则太少，提交期等于没闸")
