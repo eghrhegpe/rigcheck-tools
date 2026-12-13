@@ -64,7 +64,6 @@ export function traceHtml(finding, meta = {}) {
     + `<span class="hud-gate-pill" data-gate="${gate[0]}" data-testid="vw-hl-gate">${gate[1]}</span></div>`
     + `<dl class="hud-meta-grid">`
     + `<dt>读数</dt><dd title="${escLite(f.msg || '')}">${escLite(f.msg || '')}</dd>`
-    + `<dt>实际异常数量</dt><dd>${total} 处</dd>`
     + `<dt>索引口径</dt><dd><code>where.verts</code> · ${escLite(meta.georef || 'GLB 全局')}</dd>`
     + `<dt>数据来源</dt><dd><code>${escLite(meta.source || 'asset.json')}</code> · glb_gate_brief</dd>`
     + `</dl><footer class="hud-pose-bar" data-testid="vw-hl-pose"></footer>`;

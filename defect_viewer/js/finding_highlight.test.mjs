@@ -51,7 +51,7 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
   const h = traceHtml({ code: 'WEIGHT_SUM', msg: '32 行权重和偏离 1.0', where: { rows: [1, 2], count: 32 } },
                       { mappingSafe: undefined });
   ok(h.includes('抽样前 2 个'), '截断文案：抽样前 2 个');
-  ok(h.includes('mono-num">32') && h.includes('实际异常数量</dt><dd>32 处'), 'KPI 与键值都取 where.count');
+  ok(h.includes('mono-num">32') && !h.includes('实际异常数量</dt>'), 'KPI 取 where.count，且不重复出第二行');
   ok(h.includes('未固化'), '缺省映射判据明写未固化');
   ok(h.includes('hud-close') && h.includes('取消高亮 (Esc)'), '可取消提示：关闭按钮 + Esc');
   const h2 = traceHtml({ code: 'UNWEIGHTED_VERTS', where: { verts: [1], count: 1 } },

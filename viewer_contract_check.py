@@ -237,7 +237,7 @@ def main():
                                      "{code:'WEIGHT_SUM',msg:'合成判词',where:{verts:[0,1],count:2}}))"))
             check("__V.highlight() 建点云并出追溯块",
                   (hl.get("points") or 0) == 2 and not hl.get("hidden")
-                  and "实际异常数量" in (hl.get("text") or ""),
+                  and "处异常顶点" in (hl.get("text") or ""),
                   f"points={hl.get('points')} text={hl.get('text','')[:80]!r}")
             hl2 = json.loads(await ev("JSON.stringify(window.__V.highlight("
                                       "{code:'WEIGHT_SUM',msg:'合成判词',where:{verts:[0,1],count:2}}))"))

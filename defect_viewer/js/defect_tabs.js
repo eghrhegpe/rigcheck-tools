@@ -74,7 +74,7 @@ export function createDefectTabs(ctx) {
     if (!el) return;
     const p = D().poses && D().poses[ctx.selPose()];
     if (!p) { el.textContent = '未选姿态'; return; }
-    const bone = (p.bones && p.bones.length) ? ` · 主骨 ${esc(boneName(p.bones[0]))}` : '';
+    const bone = (p.bones && p.bones.length) ? ` <span class="pose-bone">· 主骨 ${esc(boneName(p.bones[0]))}</span>` : '';
     el.innerHTML = `当前姿态 <b>${esc(poseLabel(p))}</b> · <b style="color:${sevCss(p.max_mm)}">${fmtMm(p.max_mm)}mm</b>`
       + `（${ratioOf(p.max_mm, gate())}×gate）· ${p.over} 条超线边${bone}`;
   }
