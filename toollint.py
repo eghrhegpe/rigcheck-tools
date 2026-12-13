@@ -3397,6 +3397,7 @@ _TIER_TAG = {
     "check_stdio_guard": "stdio-guard",
     "check_rc_wording": "rc-wording",
     "check_hook_integrity": "hook-integrity",
+    "check_guard_wiring": "guard-wiring",
 }
 
 
@@ -3421,6 +3422,8 @@ def _tier_call(name, root: Path, here: Path):
         return check_rc_wording(here)
     if name == "check_hook_integrity":
         return check_hook_integrity(here)
+    if name == "check_guard_wiring":
+        return check_guard_wiring(here)
     raise KeyError(name)
 
 
@@ -3475,6 +3478,15 @@ def _tier_verdict(name, res):
         return (1 if res else 0), f"缺兜底 {len(res)}"
     if name == "check_rc_wording":
         return 0, f"{len(res)} 处待改（只告警）"
+    if name == "check_guard_wiring":
+        if res.get("skipped"):
+            return 0, f"跳过（{res['skipped']}）"
+        bad = res.get("unwired") or []
+        if not bad:
+            return 0, f"{res['checked']} 个安全边界声明，均已接线"
+        m = bad[0]
+        return 1, (f"{len(bad)}/{res['checked']} 个安全边界零调用者："
+                   f"{m['module']} 的 {'/'.join(m['names'][:3])}（写了闸但没人走）")
     if name == "check_hook_integrity":
         # 三态：已证实违反 → 1（违规）；证明不了 → 2（没判成，不许当通过）。
         # 这条规则对自己的失败**没有豁免**：integrity 坏了就是红了，不降级放行。
@@ -3499,6 +3511,53 @@ def check_hook_integrity(here: Path) -> dict:
     # 主仓的 core.hooksPath 是它自己的事，不由本规则代管。
     st = _hic.static_check(here, names=("pre-push",))
     return st
+
+def check_guard_wiring(here: Path) -> dict:
+    """规则 37：自称安全边界的模块，必须真的有人在走它。
+
+    2026-12-13 实测：core/actiongate.py 写着「这是唯一入口」「删除是事务：快照→
+    试删→复查→恶化就回滚」，而全仓 **0 个外部调用者**；同一时刻有 41 处
+    bmesh.ops.delete 分布在 24 个文件里，全部绕过它。门写得对，门是开着的。
+
+    为什么不能用关键词猜「自称」：docstring 里「本仓唯一实现」这类句子到处都是，
+    一试就红 112 个模块，全是噪音。所以只认**显式常量** SAFETY_BOUNDARY——
+    声明是人的动作，规则只核对声明与事实是否一致。
+
+    为什么不用 git grep 找调用者：每个函数名一次 git grep，在 951MB 仓上实测 7.96s。
+    改成一次读入全部 py 在内存里查，同机 0.4s 量级。
+    """
+    res = {"declared": [], "unwired": [], "checked": 0, "skipped": ""}
+    import re as _re
+    import subprocess as _sp
+
+    raw = _sp.run(["git", "-C", str(here), "ls-files", "-z", "--", "*.py"],
+                  capture_output=True).stdout
+    rels = [x.decode("utf-8", "replace") for x in raw.split(b"\0") if x]
+    corpus = {}
+    for rel in rels:
+        try:
+            corpus[rel] = (here / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
+    decl = [r for r, t in corpus.items()
+            if _re.search(r"^SAFETY_BOUNDARY\s*=", t, _re.M)]
+    if not decl:
+        res["skipped"] = "无 SAFETY_BOUNDARY 声明"
+        return res
+    res["checked"] = len(decl)
+    for rel in sorted(decl):
+        names = _re.findall(r"^def ([a-z]\w*)\(", corpus[rel], _re.M)
+        res["declared"].append({"module": rel, "names": names})
+        dead = []
+        for n in names:
+            pat = n + "("
+            if not any(pat in t for r, t in corpus.items()
+                       if r != rel and not r.startswith("tests/")):
+                dead.append(n)
+        if dead:
+            res["unwired"].append({"module": rel, "names": dead})
+    return res
+
 
 def _tier_scan_paths(here: Path) -> list:
     """本仓受影响范围的 py，路径**相对 git 根**。

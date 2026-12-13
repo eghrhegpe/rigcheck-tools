@@ -27,6 +27,12 @@ from . import topo
 #   GUARDED_ACTIONS 明确登记为破坏性动作       → 过拓扑守卫
 #   两者都不在      未分类动作                 → 拒绝，要求先登记
 # 想让新动作跑起来，必须先在这里登记——这是唯一入口。
+# 安全边界声明（2026-12-13）：本模块自称是「删面重建」这类破坏性动作的**唯一入口**。
+# toollint 的 guard-wiring 规则会据此检查「有没有人真的走这条路」——
+# 声明了却零调用者 = 门是开着的，必须红，而不是让人以为「我们有 actiongate」。
+# 移除或改写这一行，等于撤回这条声明，规则就不再为它报警。
+SAFETY_BOUNDARY = "删面重建"
+
 SAFE_ACTIONS = frozenset({"翻回或删重叠半", "局部重试", "保留待人工"})
 GUARDED_ACTIONS = frozenset({"删面重建"})
 DESTRUCTIVE = GUARDED_ACTIONS  # 兼容旧名，语义已收窄为「需过守卫」

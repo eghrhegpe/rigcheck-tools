@@ -43,6 +43,9 @@ RULES = {
     # 静态三级（解析/存在/可执行）很便宜 ⇒ fast；真实调用证明要跑 push --dry-run，
     # 约 70s ⇒ 只由 `hook_integrity_check.py --prove` 手动/定时跑，不进门禁。
     "check_hook_integrity":       ("repo-discipline", "fast", 0.05, "core.hooksPath", ""),
+    # 2026-12-13：actiongate 声称是删面唯一入口，实测 0 调用者、41 处 bmesh 删面全绕过。
+    # 只核对**显式声明**（SAFETY_BOUNDARY），不猜 docstring，否则一红 112 个模块。
+    "check_guard_wiring":         ("repo-discipline", "fast", 0.30, "SAFETY_BOUNDARY", ""),
     "check_uv_threshold_names":   ("static-analysis", "full", 0.02, "uv/", ""),
     "check_uv_threshold_mirror":  ("static-analysis", "full", 0.03, "uv/ + rigcheck_util", ""),
     "check_uv_code_tables":       ("static-analysis", "full", 0.02, "uv/", ""),

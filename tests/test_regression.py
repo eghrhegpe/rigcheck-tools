@@ -6515,6 +6515,69 @@ class TestHookIntegrity(unittest.TestCase):
         self.assertFalse(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
 
+class TestGuardWiring(unittest.TestCase):
+    """规则 37：自称安全边界的模块必须真被调用。
+
+    现实证据：core/actiongate.py 自称删面唯一入口，实测 0 外部调用者，
+    而同仓有 41 处 bmesh.ops.delete 全绕过它。规则要能抓住这种「门是开着的」。
+    """
+
+    def setUp(self):
+        import subprocess, tempfile
+        self._td = tempfile.mkdtemp(prefix="wiring_")
+        self.root = Path(self._td)
+        g = lambda *a: subprocess.run(["git", "-C", self._td, *a],
+                                      capture_output=True, text=True)
+        g("init", "-q")
+        self.g = g
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self._td, ignore_errors=True)
+
+    def _write(self, name, text):
+        p = self.root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def _mk_guard(self, body='def safe_delete(a):\n    return a\n'):
+        self._write("core/guard.py", 'SAFETY_BOUNDARY = "删面重建"\n' + body)
+
+    def test_unwired_guard_is_caught(self):
+        import toollint
+        self._mk_guard()
+        self._write("user.py", "x = 1\n")
+        self.g("add", "-A")
+        res = toollint.check_guard_wiring(self.root)
+        self.assertEqual(1, len(res["unwired"]))
+        self.assertIn("safe_delete", res["unwired"][0]["names"])
+
+    def test_wired_guard_passes(self):
+        import toollint
+        self._mk_guard()
+        self._write("user.py", "from core.guard import safe_delete\nsafe_delete(1)\n")
+        self.g("add", "-A")
+        res = toollint.check_guard_wiring(self.root)
+        self.assertEqual([], res["unwired"])
+
+    def test_tests_only_caller_does_not_count(self):
+        """只有测试在调，不算接线——测试不构成生产路径。"""
+        import toollint
+        self._mk_guard()
+        self._write("tests/test_g.py", "safe_delete(1)\n")
+        self.g("add", "-A")
+        res = toollint.check_guard_wiring(self.root)
+        self.assertEqual(1, len(res["unwired"]))
+
+    def test_no_declaration_is_skipped(self):
+        import toollint
+        self._write("plain.py", "def f():\n    return 1\n")
+        self.g("add", "-A")
+        res = toollint.check_guard_wiring(self.root)
+        self.assertTrue(res["skipped"])
+        self.assertEqual([], res["unwired"])
+
+
 class TestS3GateExecStatus(unittest.TestCase):
     """s3gate 的 exec 不变式：检查没跑成，不得判 PASS。
 
