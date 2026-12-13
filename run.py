@@ -640,6 +640,20 @@ def cmd_unpack(a) -> int:
     return 0
 
 
+def _resolve_script(name: str):
+    """按名找脚本：先根，再已分层子包（2026-12-12 大统一把 weight/skirt/part/split 搬进了包目录，
+    根级名字作废；调用点保持旧名，这里做一层解析，避免再出现「文件找不到」式的静默断链）。"""
+    base = Path(__file__).resolve().parent
+    cand = base / name
+    if cand.is_file():
+        return cand
+    for sub in ("weight", "skirt", "part", "split", "shell", "bone", "bind", "check", "shot"):
+        cand = base / sub / name
+        if cand.is_file():
+            return cand
+    return base / name
+
+
 def cmd_bindchain(a) -> int:
     """无骨架绑定链：一次跑完 重绑权重 → 裙骨 → torso 空间平滑 → 双闸。
 
@@ -665,7 +679,7 @@ def cmd_bindchain(a) -> int:
 
     def step(script, src_blend, out_blend, args, tag):
         r = subprocess.run([str(exe), "-b", str(src_blend), "--python",
-                            str(Path(__file__).resolve().parent / script), "--", *args],
+                            str(_resolve_script(script)), "--", *args],
                            capture_output=True, text=True)
         if r.returncode != 0 or not Path(out_blend).exists():
             print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
@@ -680,7 +694,7 @@ def cmd_bindchain(a) -> int:
         try:
             import subprocess as _sp
             pr = _sp.run([str(exe), "-b", str(src), "--python",
-                          str(Path(__file__).resolve().parent / "weight_rebind.py"),
+                          str(_resolve_script("weight_rebind.py")),
                           "--", "--probe"], capture_output=True, text=True)
             line = [ln for ln in (pr.stdout or "").splitlines() if ln.startswith("PROBE ")]
             cov = 0.0
@@ -737,7 +751,7 @@ def cmd_bindchain(a) -> int:
     if split_mode in ("auto", "zones", "shells"):
         def try_split(script, out, extra):
             r = subprocess.run([str(exe), "-b", str(dst), "--python",
-                                str(Path(__file__).resolve().parent / script), "--",
+                                str(_resolve_script(script)), "--",
                                 "--out", str(out), *extra],
                                capture_output=True, text=True)
             return r.returncode == 0 and Path(out).exists(), r.returncode, (r.stdout + r.stderr)
@@ -906,7 +920,7 @@ def cmd_rebuild_lian(a) -> int:
             print((r.stdout + r.stderr)[-1200:])
         return r.returncode
 
-    skirt = [blender, "-b", "--python-exit-code", "1", base_local, "--factory-startup", "-P", os.path.join(here, "skirt_rig.py"),
+    skirt = [blender, "-b", "--python-exit-code", "1", base_local, "--factory-startup", "-P", str(_resolve_script("skirt_rig.py")),
              "--", "--out", os.path.join(work, "chain.blend"),
              "--part", "tripo_part_7,tripo_part_4@0.535",
              "--ring-part", "tripo_part_7", "--ring-pct", "10",
@@ -5054,6 +5068,27 @@ def cmd_texprobe(a) -> int:
     return r.returncode
 
 
+def cmd_texaudit(a) -> int:
+    """贴图库存审计：每套服装有几个包、什么版本、多少分辨率、通道齐不齐（不开 Blender）。
+
+    为什么（2026-12-14）：目录名已经不是判据——Tripo 原生贴图躺在 `智能网格/` 里，
+    小春制服的贴图只内嵌在 `*-2k.glb`，`贴图生成（8Kpbr）` 里混着 4096。
+    本命令只认字节（mtl + 图像头 + GLB material→texture→image），产出
+    `reports/textures.json` 供 texprobe/status 复用。
+    """
+    import tex_audit
+    argv = ["--root", str(a.path)]
+    if getattr(a, "only", ""):
+        argv += ["--only", a.only]
+    if getattr(a, "json", None):
+        argv += ["--json", str(a.json)]
+    if getattr(a, "md", False):
+        argv += ["--md", str(Path(a.json).with_suffix(".md"))]
+    if getattr(a, "quiet", False):
+        argv += ["--quiet"]
+    return tex_audit.main(argv)
+
+
 def gen_source_of(asset_dir: Path):
     """找一件资产的「可绑定生成源」：生成源目录里的 .obj/.fbx/.glb（排除绑定工作区）。
 
@@ -6563,6 +6598,16 @@ def _parse_tex(sub, common):
     mo.add_argument("--expect", default="", help='name=key1,key2;name2=key（例 "eyelid_L=blink;mouth_inner=open,smile"）')
     mo.add_argument("--out", help="机读读数落盘路径（可选）")
     mo.set_defaults(func=cmd_morph)
+
+    ta = sub.add_parser("texaudit", help="贴图库存审计：版本/分辨率/通道，只认字节不认目录名（不开 Blender）",
+                        parents=[common])
+    ta.add_argument("path", nargs="?", default="rigcheck-assets", help="资产树根")
+    ta.add_argument("--only", default="", help="只审计这些资产（逗号分隔）")
+    ta.add_argument("--json", default=str(HERE / "reports" / "texture" / "textures.json"),
+                    help="机读读数落盘（默认账仓 reports/texture/）")
+    ta.add_argument("--md", action="store_true", help="同时写同名 .md 可读版")
+    ta.add_argument("--quiet", action="store_true", help="只落盘不打印明细")
+    ta.set_defaults(func=cmd_texaudit)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")
