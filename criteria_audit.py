@@ -214,7 +214,11 @@ def main(argv=None) -> int:
             print("  " + line)
         print("判据外置账本：基线 %d 行 / 现算 %d 行 → %s"
               % (base.get("total", 0), cur["total"], "有新增" if d["worse"] else "未变差"))
-        return 1 if d["worse"] else 0
+        # 账本自己也要报门牌：这份「未变差」是按 HEAD 算的，还是只在本机成立
+        import provenance as PR
+        print("criteria_audit/provenance：")
+        rc = PR.report([BASE], root=root)
+        return rc or (1 if d["worse"] else 0)
     if "--kinds" in argv:
         for name, lines in sorted(cur["files"].items(), key=lambda kv: -len(kv[1])):
             src = _src(root, name)

@@ -287,6 +287,11 @@ def main(argv) -> int:
     print(f"\nrulebench/覆盖棘轮：负控 {len(cov['controls'])}/{len(cov['rules'])}"
           f" = {cov['ratio']:.1%}（基线 {cov['min_coverage']}）"
           f" / 冻结无尺 {len(cov['no_control'])}")
+    # 读数门牌：这个 65.2% 读的是 HEAD，还是只在本机成立（2026-12-13 连红三次的形态）
+    import provenance as PR
+    print("rulebench/provenance：")
+    prov_rc = PR.report([COV_BASE], root=HERE)
+
     cov_bad = coverage_violations(cov)
     for v in cov_bad:
         print("× " + v)
@@ -325,6 +330,8 @@ def main(argv) -> int:
         return 1
     if strict and bad:
         return 1
+    if prov_rc:
+        return prov_rc
     return 1 if uncovered else 0
 
 

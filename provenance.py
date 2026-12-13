@@ -1,0 +1,115 @@
+# -*- coding: utf-8 -*-
+"""provenance.py — 读数从哪棵树来的？（账本工具的证据前缀）
+
+为什么要有这个：
+    2026-12-13 CI 连红三次，本地三次全绿。查下去不是判据写错，
+    是那 5 条负控 / 基线从没进 HEAD：并发会话用自己那份陈旧 index 做了
+    commit-tree，把我 staged 的 blob 换成了旧内容。`git diff --cached` 当时是绿的，
+    `git log` 也有提交，只有 `git show <commit>:<path>` 才看得见。
+
+    同一个读数「30/46 = 65.2%」在工作树里和在提交树里长得一模一样。
+    所以判据账本必须自报门牌：这份数，是从 HEAD 读的，还是只在本机成立。
+
+六态（宁可多分一态，不要含糊）：
+    commit-backed     HEAD 与工作树同一 blob —— 读数可被当作已入库
+    worktree-differs  HEAD 有、盘上也有，但内容不同 —— 改了没提交 / 被旧快照写回
+    worktree-absent   HEAD 有、盘上没有 —— 文件被删
+    untracked         HEAD 没有、盘上有 —— 新文件没 add
+    absent            两边都没有
+    not-a-repo        这里不是 git 仓库（只读发布包、tarball 解压）—— 无法判定，不判红
+
+CI 口径：CI 的工作树必须等于检出的那个提交，所以非 commit-backed 一律 rc=2；
+本地改动是合法的日常，只 warn，不阻断。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+BLOCKING = ("worktree-differs", "worktree-absent", "untracked", "absent")
+
+
+def _git(root: Path, *args: str) -> str | None:
+    try:
+        out = subprocess.run(["git", "-C", str(root), *args],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def probe(path: str | Path, root: str | Path | None = None) -> dict:
+    """→ {state, verdict, head_blob, work_blob, rel, top}。永不抛异常。"""
+    p = Path(path)
+    if not p.is_absolute():
+        p = Path(root or Path.cwd()) / p
+    top = _git(p.parent if root is None else Path(root), "rev-parse", "--show-toplevel")
+    if not top:
+        return {"state": "not-a-repo", "verdict": "unknown",
+                "head_blob": None, "work_blob": None,
+                "rel": str(p), "top": None}
+    try:
+        rel = p.resolve().relative_to(Path(top).resolve()).as_posix()
+    except ValueError:                      # 文件在仓库外
+        return {"state": "not-a-repo", "verdict": "unknown",
+                "head_blob": None, "work_blob": None,
+                "rel": str(p), "top": top}
+
+    head = _git(Path(top), "rev-parse", "--verify", f"HEAD:{rel}")
+    work = _git(Path(top), "hash-object", "--", str(p)) if p.is_file() else None
+    head = head[:8] if head else None
+    work = work[:8] if work else None
+
+    if head and work:
+        state = "commit-backed" if head == work else "worktree-differs"
+    elif head:
+        state = "worktree-absent"
+    elif work:
+        state = "untracked"
+    else:
+        state = "absent"
+    verdict = "ok" if state == "commit-backed" else "warn"
+    return {"state": state, "verdict": verdict,
+            "head_blob": head, "work_blob": work, "rel": rel, "top": top}
+
+
+def strict_rc(state: str, ci: bool | None = None) -> int:
+    """CI 里非 commit-backed 一律 2；本地永不阻断；非 git 树不判。"""
+    if ci is None:
+        ci = os.environ.get("CI", "").lower() in ("1", "true", "yes")
+    if not ci or state == "not-a-repo":
+        return 0
+    return 2 if state in BLOCKING else 0
+
+
+def label(rel: str, r: dict) -> str:
+    """一行证据串：状态 + 两侧短 sha，非入库时明说。"""
+    h = r.get("head_blob") or "-"
+    w = r.get("work_blob") or "-"
+    s = f"{rel}  {r['state']}  head={h}  work={w}"
+    if r.get("state") not in ("commit-backed", "not-a-repo"):
+        s += "  ← 这份读数还没进库（远端只认 commit 里的数）"
+    return s
+
+
+def report(paths, root=None, ci=None, out=print) -> int:
+    """把若干账本文件的来源打出来；返回 strict_rc 的最大值。"""
+    rc = 0
+    for path in paths:
+        r = probe(path, root=root)
+        name = str(path)
+        if root is not None:
+            try:
+                name = Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+            except ValueError:
+                pass
+        print_label = label(name, r)
+        out("  · " + print_label)
+        rc = max(rc, strict_rc(r["state"], ci))
+    return rc
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(report(sys.argv[1:]))
