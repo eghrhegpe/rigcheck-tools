@@ -1206,13 +1206,42 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
   .ok-tx { color:#7bd88f; }
 
 /* finding → 顶点高亮的追溯块（P1）：只做说明，不参与判定 */
-.hl-trace { position:absolute; left:266px; bottom:44px; z-index:6; max-width:420px;
-  margin: 0; padding: 8px 10px; border-left: 3px solid #59c3ff;
-  background: rgba(89,195,255,.06); font-size: 12px; line-height: 1.55; border-radius: 4px; }
+.hl-trace { position:absolute; left:16px; bottom:16px; z-index:6; width:360px;
+  background:rgba(12,19,26,.82); backdrop-filter:blur(12px);
+  border:1px solid rgba(148,163,184,.16); border-left:3px solid var(--hud-accent,#f59e0b);
+  border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.45);
+  font-size:12px; color:#cbd5e1; overflow:hidden; }
 .hl-trace[hidden] { display: none; }
-.hl-t-head { font-size: 13px; margin-bottom: 4px; }
-.hl-t-row { color: var(--fg, #dfe8f2); }
-.hl-t-row.dim { color: var(--dim, #8a95a3); }
-.hl-t-bad { color: #ff6b81; font-weight: 600; margin-bottom: 4px; }
+.hud-head { display:flex; align-items:center; gap:8px; padding:10px 12px 8px;
+  border-bottom:1px solid rgba(148,163,184,.08); }
+.hud-dot { width:7px; height:7px; border-radius:50%; background:var(--hud-accent,#f59e0b); }
+.hud-code { font-family:var(--font-mono,monospace); font-size:11px; color:#f8fafc; font-weight:600; }
+.hud-title { color:#94a3b8; flex:1; font-size:11.5px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hud-close { background:none; border:none; color:#64748b; cursor:pointer; font-size:15px;
+  line-height:1; padding:0 2px; }
+.hud-close:hover { color:#f8fafc; }
+.hud-kpi-row { display:flex; align-items:baseline; justify-content:space-between; gap:8px;
+  padding:10px 12px 6px; }
+.hud-kpi { display:flex; align-items:baseline; gap:4px; min-width:0; }
+.mono-num { font-family:var(--font-mono,monospace); font-size:22px; font-weight:700; color:#f8fafc; }
+.hud-kpi span { font-size:11px; color:#94a3b8; }
+.hud-sample-chip { font-style:normal; font-size:10px; padding:1px 6px; border-radius:4px;
+  background:rgba(255,255,255,.06); color:#94a3b8; margin-left:4px; white-space:nowrap; }
+.hud-gate-pill { font-size:10px; padding:2px 7px; border-radius:99px; font-weight:500; white-space:nowrap; }
+.hud-gate-pill[data-gate="safe"] { background:rgba(16,185,129,.14); color:#34d399; }
+.hud-gate-pill[data-gate="unverified"] { background:rgba(245,158,11,.14); color:#fbbf24; }
+.hud-gate-pill[data-gate="reject"] { background:rgba(239,68,68,.16); color:#f87171; }
+.hud-meta-grid { display:grid; grid-template-columns:68px 1fr; gap:4px 10px;
+  padding:6px 12px 10px; margin:0; font-size:11px; }
+.hud-meta-grid dt { color:#64748b; white-space:nowrap; }
+.hud-meta-grid dd { margin:0; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hud-meta-grid code { color:#7dd3fc; font-size:10.5px; }
+.hud-pose-bar { display:flex; align-items:center; gap:8px; padding:7px 12px;
+  background:rgba(2,6,12,.45); border-top:1px solid rgba(148,163,184,.1);
+  font-size:11px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hud-pose-bar:empty::before { content:'未选姿态'; color:#475569; }
+#poseBar.in-hud { position:static; left:auto; bottom:auto; max-width:none; width:100%;
+  padding:0; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 tr.hl-row { cursor: pointer; }
 tr.hl-row:hover td, tr.hl-row:focus td { background: rgba(89,195,255,.10); }

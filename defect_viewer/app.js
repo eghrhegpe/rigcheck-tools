@@ -2652,6 +2652,7 @@ function dropDataObjects() {
   }
   mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = hlPts = null;
   hlKey = '';
+  detachPoseBar();
   const tr = $('hlTrace'); if (tr) { tr.hidden = true; tr.innerHTML = ''; }
   posedAttr = null;
   susAttr = flagsAttr = bandAttr = null;
@@ -2662,8 +2663,24 @@ function dropDataObjects() {
 function clearFindingHighlight() {
   if (hlPts) { scene.remove(hlPts); disposeObj(hlPts); hlPts = null; }
   hlKey = '';
+  detachPoseBar();
   const t = $('hlTrace'); if (t) { t.hidden = true; t.innerHTML = ''; }
 }
+
+/* 姿态胶囊并入 HUD 底边栏：同一个 DOM 节点搬过去，renderPoseBar 不用改两套。 */
+function attachPoseBar() {
+  const pb = $('poseBar'), foot = document.querySelector('#hlTrace .hud-pose-bar');
+  if (pb && foot) { pb.classList.add('in-hud'); foot.appendChild(pb); }
+}
+function detachPoseBar() {
+  const pb = $('poseBar');
+  if (!pb || !pb.classList.contains('in-hud')) return;
+  pb.classList.remove('in-hud');
+  const vp = $('viewport'); if (vp) vp.appendChild(pb);
+}
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && hlPts) { clearFindingHighlight(); }
+});
 
 function toggleFindingHighlight(f) {
   if (!f) return;
@@ -2674,12 +2691,18 @@ function toggleFindingHighlight(f) {
   const box = (f.where || {});
   const mapSafe = (typeof D.vertex_mapping_safe === 'boolean') ? D.vertex_mapping_safe : undefined;
   const r = buildHighlightPoints(pos, D.n_verts, box.verts || box.rows, mapSafe);
-  if (!r.ok) {
-    if (t) { t.hidden = false; t.innerHTML = `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`
-      + traceHtml(f, { mappingSafe: mapSafe }); }
-    return;
-  }
   const st = hlStyle(f.code);
+  const paint = () => {
+    if (!t) return;
+    t.style.setProperty('--hud-accent', '#' + st.hex.toString(16).padStart(6, '0'));
+    t.innerHTML = traceHtml(f, { mappingSafe: mapSafe });
+    if (!r.ok) t.insertAdjacentHTML('afterbegin', `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`);
+    const btn = t.querySelector('.hud-close');
+    if (btn) btn.onclick = () => clearFindingHighlight();
+    attachPoseBar();
+    t.hidden = false;
+  };
+  if (!r.ok) { paint(); return; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(r.points, 3));
   hlPts = new THREE.Points(g, new THREE.PointsMaterial({
@@ -2687,7 +2710,7 @@ function toggleFindingHighlight(f) {
   hlPts.renderOrder = 3;
   scene.add(hlPts);
   hlKey = key;
-  if (t) { t.hidden = false; t.innerHTML = traceHtml(f, { mappingSafe: mapSafe }); }
+  paint();
   // 行在「概览」、画布在「3D 定位」：点高亮后直接切过去，否则涂了也看不见
   const tab3d = $('dTab3D');
   if (tab3d && $('dViewStage') && $('dViewStage').hidden) tab3d.click();

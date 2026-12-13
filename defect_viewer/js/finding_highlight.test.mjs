@@ -50,17 +50,17 @@ const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
 {
   const h = traceHtml({ code: 'WEIGHT_SUM', msg: '32 行权重和偏离 1.0', where: { rows: [1, 2], count: 32 } },
                       { mappingSafe: undefined });
-  ok(h.includes('当前显示前 2 个样本'), '截断文案：显示 2 个');
-  ok(h.includes('实际异常数量：<b>32</b>'), '总数取 where.count');
+  ok(h.includes('抽样前 2 个'), '截断文案：抽样前 2 个');
+  ok(h.includes('mono-num">32') && h.includes('实际异常数量</dt><dd>32 处'), 'KPI 与键值都取 where.count');
   ok(h.includes('未固化'), '缺省映射判据明写未固化');
-  ok(h.includes('再点一次取消高亮'), '可取消提示');
+  ok(h.includes('hud-close') && h.includes('取消高亮 (Esc)'), '可取消提示：关闭按钮 + Esc');
   const h2 = traceHtml({ code: 'UNWEIGHTED_VERTS', where: { verts: [1], count: 1 } },
                        { mappingSafe: true });
-  ok(h2.includes('已对拍 SAFE') && h2.includes('样本已全部显示'), '全样本 + SAFE 文案');
+  ok(h2.includes('映射已固化 · SAFE') && h2.includes('全部 1 个'), '全样本 + SAFE 胶囊');
 }
 {
   const h = traceHtml({ code: 'X', msg: 'm', where: { verts: [] } }, { mappingSafe: false });
-  ok(h.includes('对拍 REJECT'), 'REJECT 在追溯块里可见');
+  ok(h.includes('映射错位 · 已拦截') && h.includes('data-gate="reject"'), 'REJECT 胶囊可见');
 }
 
 console.log(`\nfinding_highlight：${pass} 过 / ${fail} 红`);

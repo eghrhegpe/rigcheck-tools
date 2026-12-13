@@ -44,7 +44,7 @@ export function buildHighlightPoints(positions, nVerts, verts, mappingSafe) {
   return { ok: true, points: pts, count: verts.length, georef: 'GLB 全局顶点索引' };
 }
 
-/** 追溯块文案：说清「显示几个 / 实际几个 / 索引口径 / 数据哪来 / 映射判据」。 */
+/** HUD 卡片文案：三段式（顶栏语义码 / KPI 读数 / 键值溯源）+ 姿态底边栏。 */
 export function traceHtml(finding, meta = {}) {
   const f = finding || {};
   const w = f.where || {};
@@ -52,17 +52,22 @@ export function traceHtml(finding, meta = {}) {
   const shown = Array.isArray(w.verts) ? w.verts.length : (Array.isArray(w.rows) ? w.rows.length : 0);
   const total = w.count != null ? w.count : shown;
   const mapSafe = meta.mappingSafe;
-  const mapText = mapSafe === true ? '已对拍 SAFE'
-    : (mapSafe === false ? '对拍 REJECT（高亮已禁用）' : '未固化（仅越界保护）');
-  const trunc = total > shown ? `当前显示前 ${shown} 个样本` : `样本已全部显示（${shown} 个）`;
-  return `<div class="hl-t-head" style="color:#${style.hex.toString(16).padStart(6, '0')}">`
-    + `<b>${escLite(f.code || '?')}</b> · ${escLite(style.name)}</div>`
-    + `<div class="hl-t-row">读数：${escLite(f.msg || '')}</div>`
-    + `<div class="hl-t-row">${trunc} · 实际异常数量：<b>${total}</b></div>`
-    + `<div class="hl-t-row">索引口径：${escLite(meta.georef || 'GLB 全局顶点索引（where.verts）')}</div>`
-    + `<div class="hl-t-row">数据来源：${escLite(meta.source || 'asset.json · glb_gate_brief')}</div>`
-    + `<div class="hl-t-row">映射判据：${mapText}</div>`
-    + `<div class="hl-t-row dim">再点一次取消高亮</div>`;
+  const gate = mapSafe === true ? ['safe', '映射已固化 · SAFE']
+    : (mapSafe === false ? ['reject', '映射错位 · 已拦截'] : ['unverified', '未固化 · 越界保护']);
+  const trunc = total > shown ? `抽样前 ${shown} 个` : `全部 ${shown} 个`;
+  return `<header class="hud-head">`
+    + `<span class="hud-dot"></span><code class="hud-code">${escLite(f.code || '?')}</code>`
+    + `<span class="hud-title">${escLite(style.name)}</span>`
+    + `<button class="hud-close" data-testid="vw-hl-close" title="取消高亮 (Esc)">×</button></header>`
+    + `<div class="hud-kpi-row"><div class="hud-kpi"><strong class="mono-num">${total}</strong>`
+    + `<span>处异常顶点</span><em class="hud-sample-chip">${trunc}</em></div>`
+    + `<span class="hud-gate-pill" data-gate="${gate[0]}" data-testid="vw-hl-gate">${gate[1]}</span></div>`
+    + `<dl class="hud-meta-grid">`
+    + `<dt>读数</dt><dd title="${escLite(f.msg || '')}">${escLite(f.msg || '')}</dd>`
+    + `<dt>实际异常数量</dt><dd>${total} 处</dd>`
+    + `<dt>索引口径</dt><dd><code>where.verts</code> · ${escLite(meta.georef || 'GLB 全局')}</dd>`
+    + `<dt>数据来源</dt><dd><code>${escLite(meta.source || 'asset.json')}</code> · glb_gate_brief</dd>`
+    + `</dl><footer class="hud-pose-bar" data-testid="vw-hl-pose"></footer>`;
 }
 
 const escLite = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
