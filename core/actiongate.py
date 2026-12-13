@@ -15,15 +15,25 @@
 """
 from __future__ import annotations
 
+import hashlib
+
 from . import topo
 
-DESTRUCTIVE = frozenset({"删面重建"})
+# 动作三态登记（2026-12-13 二审修正）。
+#
+# 第一版写的是「不在 DESTRUCTIVE 里就放行」——那是**黑名单**，新增动作默认安全，
+# 与「新增动作自动走守卫」正好相反。现在改成白名单：
+#   SAFE_ACTIONS    明确登记为不改变网格的动作 → 放行
+#   GUARDED_ACTIONS 明确登记为破坏性动作       → 过拓扑守卫
+#   两者都不在      未分类动作                 → 拒绝，要求先登记
+# 想让新动作跑起来，必须先在这里登记——这是唯一入口。
+SAFE_ACTIONS = frozenset({"翻回或删重叠半", "局部重试", "保留待人工"})
+GUARDED_ACTIONS = frozenset({"删面重建"})
+DESTRUCTIVE = GUARDED_ACTIONS  # 兼容旧名，语义已收窄为「需过守卫」
 
 # 守卫拒绝后的降级动作。针的「翻回」在这个语境下等于「按原样保留、交给人工或重拓扑」
 DOWNGRADE = "翻回/重建"
-
-# 允许自动执行的动作（白名单，不是黑名单）——新增 action 时若忘了登记，默认走守卫
-SAFE_ACTIONS = frozenset({"翻回或删重叠半", "局部重试", "保留待人工"})
+UNKNOWN_ACTION_FALLBACK = "保留待人工"
 
 
 def snapshot(n_verts, faces, focus_verts=None):
@@ -72,10 +82,15 @@ def snapshot(n_verts, faces, focus_verts=None):
 def resolve_action(snap_or_none, proposed_action, reader_error=None):
     """→ (allowed: bool, final_action: str, reason: str)。
 
+    三态：SAFE 放行 / GUARDED 过守卫 / 未分类拒绝。
     `snap_or_none=None` 或 `reader_error` 非空 = 状态未知 → 保守降级。
     """
-    if proposed_action not in DESTRUCTIVE:
-        return True, proposed_action, "非破坏性动作，不经守卫"
+    if proposed_action in SAFE_ACTIONS:
+        return True, proposed_action, "已登记的非破坏性动作，不经守卫"
+    if proposed_action not in GUARDED_ACTIONS:
+        return (False, UNKNOWN_ACTION_FALLBACK,
+                f"未分类动作「{proposed_action}」：先在 SAFE_ACTIONS/GUARDED_ACTIONS 登记，"
+                f"不得默认执行")
 
     if reader_error:
         return False, DOWNGRADE, f"拓扑状态不可读（{reader_error}）→ 保守降级"
@@ -85,15 +100,13 @@ def resolve_action(snap_or_none, proposed_action, reader_error=None):
     s = snap_or_none
     if s["watertight"]:
         return False, DOWNGRADE, "原网格水密，删面必然开洞"
+    # 局部非法边**不在这里否决**（2026-12-13 二审修正）：
+    # 一条边被 3 面共用时，删掉其中一个面会让它退回 2 面共用——这是修复不是加剧。
+    # 「是增还是减」只有真的试删一次才知道，交给 safe_delete 的 after 复核。
+    # 本函数只做粗筛：水密 / 状态未知 → 拒；其余放行到事务。
     nm = s.get("nonmanifold_local")
-    if nm is None:
-        nm = s["nonmanifold"]
-        scope = "全局"
-    else:
-        scope = "候选面 1 环内"
-    if nm > 0:
-        return False, DOWNGRADE, f"{scope}有 {nm} 条非流形边，删面会加剧"
-    return True, proposed_action, "非水密、局部无非法边，允许进入删除事务"
+    tag = "，候选面 1 环内有非法边，交事务验证增减" if nm else ""
+    return True, proposed_action, "非水密，允许进入删除事务" + tag
 
 
 def safe_delete(n_verts, faces, drop_ids):
@@ -134,13 +147,72 @@ def safe_delete(n_verts, faces, drop_ids):
                   f"壳 {before['components']}→{after['components']}"), cand
 
 
-def audit_manifest(n_verts, faces, drop_ids):
-    """对**已经执行过**的删除做回溯审计：当初那一步，守卫会不会放行。
+def fingerprint(faces):
+    """面表指纹。许可在 T0 签发、到 T1 才执行时，用它判网格有没有被动过。
 
-    用于回放 `fixed/_fix_manifest.json`，回答「历史上删的 29 面里有多少本来就不该自动删」。
+    不用对象引用：调用方常常深拷贝一份，引用不同但内容一样，那不算陈旧。
+    用内容哈希；顺序敏感（面号是位置语义，重排就是另一份网格）。
     """
-    ok, reason, _ = safe_delete(n_verts, faces, drop_ids)
-    return {"would_allow": ok, "reason": reason}
+    h = hashlib.sha1()
+    for f in faces:
+        h.update(b"|")
+        h.update(",".join(str(int(v)) for v in f).encode())
+    return h.hexdigest()[:16]
+
+
+def permit_delete(n_verts, faces, drop_ids, geom=None):
+    """签发一张许可。→ {"allowed", "scope", "reason", "fingerprint", "new_faces"}。
+
+    **许可不是执行权**：执行时必须走 `commit_delete`，由它复核指纹。
+
+    `scope` 说明这张许可凭什么成立：
+      topology_only  只验了拓扑（开边/非法边/壳），**没验自交**——默认
+      full           拓扑 + 几何（`geom` 回调返回 True 表示候选区域无穿透）
+
+    水密 ≠ 可删。闭合但有自交的件在拓扑上是「水密」的，删面仍可能让穿插恶化，
+    所以拓扑许可不能冒充完整许可。`commit_delete(require="full")` 会拒掉 topology_only。
+    """
+    faces = list(faces)
+    ok, why, cand = safe_delete(n_verts, faces, drop_ids)
+    scope = "topology_only"
+    if ok and geom is not None:
+        try:
+            g = geom(faces, list(drop_ids))
+        except Exception as e:                       # 几何检查炸了 = 不可验证
+            return {"allowed": False, "scope": "denied",
+                    "reason": f"几何检查不可用（{e}）→ 拒绝自动提交",
+                    "fingerprint": fingerprint(faces), "new_faces": None}
+        if g is False:
+            return {"allowed": False, "scope": "denied",
+                    "reason": "候选区域存在自交风险 → 拒绝自动提交",
+                    "fingerprint": fingerprint(faces), "new_faces": None}
+        if g is True:
+            scope = "full"
+        else:
+            return {"allowed": False, "scope": "denied",
+                    "reason": "几何状态不可验证 → 拒绝自动提交",
+                    "fingerprint": fingerprint(faces), "new_faces": None}
+    return {"allowed": ok, "scope": scope if ok else "denied",
+            "reason": why, "fingerprint": fingerprint(faces), "new_faces": cand}
+
+
+def commit_delete(faces_now, ticket, require="topology_only"):
+    """凭许可执行。→ (ok, reason, new_faces | None)。
+
+    执行前两道复核：
+      · 指纹：签发许可之后网格被改过（兄弟脚本、上游重导出、手改面表）
+        → 旧许可作废，必须重新评估。**不做「大概还一样」的推断。**
+      · 范围：`require="full"` 时，只验过拓扑的许可不得执行。
+    """
+    if not ticket:
+        return False, "无许可", None
+    if not ticket.get("allowed"):
+        return False, ticket.get("reason", "许可未通过"), None
+    if require == "full" and ticket.get("scope") != "full":
+        return False, "许可仅覆盖拓扑，未做几何（自交）检查，拒绝按 full 执行", None
+    if fingerprint(faces_now) != ticket.get("fingerprint"):
+        return False, "stale_snapshot：签发许可后网格已变更，须重新评估", None
+    return True, ticket.get("reason", "提交"), ticket.get("new_faces")
 
 
 def plan_deletes(n_verts, faces, drop_ids, max_rounds=200):
@@ -149,34 +221,43 @@ def plan_deletes(n_verts, faces, drop_ids, max_rounds=200):
     为什么不能整批一刀：实测 102 件里整批提交只有 25 件过；被拒的多数只有 1–4 个桥面
     或 1 环非法边，其余上百个面本来可以安全删。整批拒绝等于把判据废掉。
 
-    预筛（省掉大部分二分轮次）：候选面自己身上挂着非流形边（被 ≥3 面共用）的，
-    删它必然加剧，直接拒，不进递归。
+    **三态输出**，缺一不可：
+      accepted   已通过
+      rejected   已证实不安全
+      unresolved 预算耗尽，**尚未判定**——不许当成安全面，也不许静默丢掉
 
-    → {"accepted": [...], "rejected": [{face, reason}], "batches": n}
+    候选面自身挂非流形边的（`own_bad`）排在最后**逐个**试，不直接拒：
+    一条边被 3 个面共用时，删掉其中一个面会让它退回 2 面共用（合法）——
+    「面自己挂着非法边」既可能是加剧，也可能是修复，只有删完看
+    `nonmanifold` 是增是减才能定。`safe_delete` 判的正是「不增就放行」。
     """
     faces = list(faces)
-    ids = list(dict.fromkeys(int(d) for d in drop_ids if 0 <= int(d) < len(faces)))
+    raw = [int(d) for d in drop_ids]
+    invalid = [d for d in raw if d < 0 or d >= len(faces)]
+    ids = list(dict.fromkeys(d for d in raw if 0 <= d < len(faces)))
+    duplicates = len(raw) - len(set(raw))
+
     E, C = topo.face_edge_counts(faces)
     bad_edges = {tuple(sorted(map(int, e))) for e, c in zip(E, C) if c >= 3}
 
-    accepted, rejected = [], []
-    pool = []
+    clean, suspect = [], []
     for fi in ids:
         f = faces[fi]
-        own_bad = 0
-        for i in range(len(f)):
-            a, b = int(f[i]), int(f[(i + 1) % len(f)])
-            if (min(a, b), max(a, b)) in bad_edges:
-                own_bad += 1
-        if own_bad:
-            rejected.append({"face": fi, "reason": f"面自身挂 {own_bad} 条非流形边"})
-        else:
-            pool.append(fi)
+        own_bad = sum(
+            1 for i in range(len(f))
+            if (min(int(f[i]), int(f[(i + 1) % len(f)])),
+                max(int(f[i]), int(f[(i + 1) % len(f)]))) in bad_edges
+        )
+        (suspect if own_bad else clean).append(fi)
 
+    accepted, rejected, unresolved = [], [], []
     rounds = [0]
 
     def try_batch(batch):
-        if not batch or rounds[0] >= max_rounds:
+        if not batch:
+            return
+        if rounds[0] >= max_rounds:
+            unresolved.extend(batch)          # 预算耗尽：留痕，不吞掉
             return
         rounds[0] += 1
         ok, why, _ = safe_delete(n_verts, faces, accepted + batch)
@@ -190,5 +271,15 @@ def plan_deletes(n_verts, faces, drop_ids, max_rounds=200):
         try_batch(batch[:mid])
         try_batch(batch[mid:])
 
-    try_batch(pool)
-    return {"accepted": accepted, "rejected": rejected, "batches": rounds[0]}
+    try_batch(clean)
+    for fi in suspect:                        # 修复型候选：逐个验证，不预拒
+        try_batch([fi])
+
+    return {
+        "accepted": accepted,
+        "rejected": rejected,
+        "unresolved": unresolved,
+        "invalid_ids": invalid,
+        "duplicate_ids": duplicates,
+        "batches": rounds[0],
+    }

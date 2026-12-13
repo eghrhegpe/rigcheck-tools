@@ -20,7 +20,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from core import actiongate as ag          # noqa: E402
+from core import actiongate as ag
+from core import topo          # noqa: E402
 
 
 
@@ -49,23 +50,51 @@ def gate_plan(plan, root, verbose=True):
         drops = [it["face"] for it in v["items"] if 0 <= it["face"] < len(F)]
         focus = {x for d in drops for x in F[d]} if drops else None
         snap = ag.snapshot(len(V), F, focus_verts=focus)
+        # 件级一次判：水密件整件不得自动删（删哪一面都开洞，这条必须件级）
+        base = ag.snapshot(len(V), F)
+        # 面级只看「自己身上有没有非法边」——一次边计数就够，不用逐面 snapshot
+        E, C = topo.face_edge_counts(F)
+        bad = {tuple(sorted((int(a), int(b)))) for a, b, c in zip(E[:, 0], E[:, 1], C) if c >= 3}
         items = []
-        cache = {}
         for it in v["items"]:
             act = it["action"]
-            key = act
-            if key not in cache:
-                cache[key] = ag.resolve_action(snap, act)
-            ok, final, why = cache[key]
+            if act != "删面重建":
+                ok, final, why = ag.resolve_action(base, act)
+            elif base["watertight"]:
+                ok, final, why = False, ag.DOWNGRADE, "原网格水密，删面必然开洞"
+            else:
+                fi = it["face"]
+                own = 0
+                if 0 <= fi < len(F):
+                    f = F[fi]
+                    own = sum(1 for i in range(len(f))
+                              if tuple(sorted((int(f[i]), int(f[(i + 1) % len(f)])))) in bad)
+                ok = own == 0
+                final = act if ok else "翻回/重建（自身挂非法边，交二分逐个验证）"
+                why = "非水密、自身无非法边" if ok else f"面自身挂 {own} 条非法边"
             items.append({**it, "permitted": ok, "final_action": final, "gate_reason": why})
-        # 事务级：一次删全部候选，壳不增、非法边不增才提交
-        tx = ag.safe_delete(len(V), F, drops) if drops else (False, "无候选面", None)
+
+        # 逐面许可清单：不在「整批一刀」上收口，用二分把能删的挑出来
+        allowed = [i["face"] for i in items if i["permitted"] and i["action"] == "删面重建"]
+        dp = ag.plan_deletes(len(V), F, allowed) if allowed else {
+            "accepted": [], "rejected": [], "unresolved": [],
+            "invalid_ids": [], "duplicate_ids": 0, "batches": 0}
         out[name] = {"file": v["file"], "snapshot": snap, "items": items,
-                     "transaction": {"ok": tx[0], "reason": tx[1]}}
+                     "deletion_plan": dp,
+                     "summary": {
+                         "candidates": len(items),
+                         "permitted": sum(1 for i in items if i["permitted"]),
+                         "deletion_candidates": sum(
+                             1 for i in items if i["permitted"] and i["action"] == "删面重建"),
+                         "accepted": len(dp["accepted"]),
+                         "rejected": len(dp["rejected"]),
+                         "unresolved": len(dp["unresolved"]),
+                     }}
         if verbose:
-            n_ok = sum(1 for i in items if i["permitted"])
-            print(f"{name.split('/')[-1][:34]:34s} 面{len(items):4d} "
-                  f"许可{n_ok:4d} 事务{'提交' if tx[0] else '拒绝'}  {tx[1][:40]}")
+            sm = out[name]["summary"]
+            print(f"{name.split('/')[-1][:34]:34s} 候{sm['candidates']:4d} "
+                  f"可删{sm['accepted']:4d} 拒{sm['rejected']:3d} "
+                  f"未验{sm['unresolved']:3d}")
     return out
 
 
@@ -80,11 +109,15 @@ def main(argv=None):
     if a.plan:
         plan = json.load(open(a.plan, encoding="utf-8"))
         res = gate_plan(plan, a.tree)
-        n_items = sum(len(v.get("items", [])) for v in res.values())
-        n_ok = sum(1 for v in res.values() for i in v.get("items", []) if i["permitted"])
-        n_tx = sum(1 for v in res.values() if v.get("transaction", {}).get("ok"))
-        print(f"\n候选面 {n_items}，许可 {n_ok}（{100*n_ok/max(n_items,1):.1f}%）；"
-              f"事务提交 {n_tx}/{len(res)} 件")
+        sm = [v.get("summary") for v in res.values() if v.get("summary")]
+        tc = sum(x["candidates"] for x in sm)
+        tp = sum(x["deletion_candidates"] for x in sm)
+        ta = sum(x["accepted"] for x in sm)
+        tr = sum(x["rejected"] for x in sm)
+        tu = sum(x["unresolved"] for x in sm)
+        print(f"\n全库蝶形 {tc}（其中建议删除且过件级守卫 {tp}）")
+        print(f"  逐面二分：可删 {ta}，拒 {tr}，未验证 {tu}"
+              f"（覆盖 {ta+tr+tu}/{tp}）")
     else:
         res = {}
         for m in a.meshes:
