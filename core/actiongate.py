@@ -147,72 +147,152 @@ def safe_delete(n_verts, faces, drop_ids):
                   f"壳 {before['components']}→{after['components']}"), cand
 
 
-def fingerprint(faces):
-    """面表指纹。许可在 T0 签发、到 T1 才执行时，用它判网格有没有被动过。
+POLICY_VERSION = "2026-12-13.3"
 
-    不用对象引用：调用方常常深拷贝一份，引用不同但内容一样，那不算陈旧。
-    用内容哈希；顺序敏感（面号是位置语义，重排就是另一份网格）。
+
+def fingerprint(faces, verts=None, scope="topology"):
+    """网格指纹。许可在 T0 签发、T1 才执行时，用它判网格有没有被动过。
+
+    分两档，不许混用（2026-12-13 三审修正）：
+      topology  只吃面表 —— 拓扑判据（开边/非法边/壳）只依赖连接关系
+      full      面表 + 顶点坐标 —— 几何判据（自交）依赖顶点位置，
+                面表一模一样但顶点被挪过的网格，拓扑许可仍然成立，几何许可已失效
+
+    用一个弱指纹冒充两种许可的共同依据，就是「几何许可其实没验」。
+    连 policy_version 一起进哈希：规则变了，旧许可自动作废。
+
+    不用对象引用：调用方常深拷贝，引用不同但内容一样，那不算陈旧。
+    顺序敏感（面号是位置语义，重排就是另一份网格）。
     """
+    if scope == "full" and verts is None:
+        raise ValueError("scope=full 的指纹必须给顶点坐标")
     h = hashlib.sha1()
+    h.update(POLICY_VERSION.encode())
     for f in faces:
         h.update(b"|")
         h.update(",".join(str(int(v)) for v in f).encode())
+    if scope == "full":
+        h.update(b"#v")
+        for v in verts:
+            h.update(b"|")
+            h.update((",".join(f"{float(c):.6f}" for c in v)).encode())
     return h.hexdigest()[:16]
 
 
-def permit_delete(n_verts, faces, drop_ids, geom=None):
-    """签发一张许可。→ {"allowed", "scope", "reason", "fingerprint", "new_faces"}。
+def permit_delete(n_verts, faces, drop_ids, geom=None, verts=None):
+    """签发一张许可。→ dict，含授权上下文，**只能消费一次**。
 
-    **许可不是执行权**：执行时必须走 `commit_delete`，由它复核指纹。
+    字段：
+      permit_id            唯一编号
+      allowed / reason     结论
+      scope                topology_only | full
+      candidate_ids        申请时给出的全部候选（含被拒的）
+      accepted_ids         真正获准的集合
+      policy_version       授权用的规则版本
+      snapshot_fingerprint 授权时的网格指纹（scope 决定它覆盖面表还是面表+顶点）
+      consumed             是否已被提交过
 
-    `scope` 说明这张许可凭什么成立：
-      topology_only  只验了拓扑（开边/非法边/壳），**没验自交**——默认
-      full           拓扑 + 几何（`geom` 回调返回 True 表示候选区域无穿透）
+    水密语义（写死在这，避免歧义）：**原网格水密 → 拒**。
+    理由是删面只减边、不可能让水密保持水密，所以「删了还水密」这种情况不存在；
+    要防的是「把已经封闭的网格删开口子」。这是业务策略，不是拓扑定理。
 
-    水密 ≠ 可删。闭合但有自交的件在拓扑上是「水密」的，删面仍可能让穿插恶化，
-    所以拓扑许可不能冒充完整许可。`commit_delete(require="full")` 会拒掉 topology_only。
+    水密 ≠ 可删：闭合但有自交的件拓扑上「水密」，删面仍可能让穿插恶化，
+    所以拓扑许可不能冒充完整许可。`commit_delete(require="full")` 会拒 topology_only。
     """
     faces = list(faces)
-    ok, why, cand = safe_delete(n_verts, faces, drop_ids)
     scope = "topology_only"
-    if ok and geom is not None:
+    fp = fingerprint(faces, verts, scope)
+    ok, why, cand = safe_delete(n_verts, faces, drop_ids)
+    ticket = {
+        "permit_id": hashlib.sha1(f"{fp}:{sorted(map(int, drop_ids))}".encode()).hexdigest()[:12],
+        "allowed": bool(ok),
+        "scope": scope,
+        "reason": why,
+        "candidate_ids": [int(d) for d in drop_ids],
+        "accepted_ids": [int(d) for d in drop_ids] if ok else [],
+        "policy_version": POLICY_VERSION,
+        "snapshot_fingerprint": fp,
+        "new_faces": cand,
+        "before": ({k: v for k, v in (snapshot(n_verts, faces) or {}).items()
+                    if k in ("nonmanifold", "components", "boundary", "watertight")}),
+        "consumed": False,
+    }
+    if not ok:
+        ticket["scope"] = "denied"
+        return ticket
+
+    if geom is not None:
+        if verts is None:
+            ticket.update(allowed=False, scope="denied",
+                          reason="声请 full 但没给顶点坐标 → 几何不可验证")
+            return ticket
         try:
             g = geom(faces, list(drop_ids))
-        except Exception as e:                       # 几何检查炸了 = 不可验证
-            return {"allowed": False, "scope": "denied",
-                    "reason": f"几何检查不可用（{e}）→ 拒绝自动提交",
-                    "fingerprint": fingerprint(faces), "new_faces": None}
-        if g is False:
-            return {"allowed": False, "scope": "denied",
-                    "reason": "候选区域存在自交风险 → 拒绝自动提交",
-                    "fingerprint": fingerprint(faces), "new_faces": None}
-        if g is True:
-            scope = "full"
-        else:
-            return {"allowed": False, "scope": "denied",
-                    "reason": "几何状态不可验证 → 拒绝自动提交",
-                    "fingerprint": fingerprint(faces), "new_faces": None}
-    return {"allowed": ok, "scope": scope if ok else "denied",
-            "reason": why, "fingerprint": fingerprint(faces), "new_faces": cand}
+        except Exception as e:
+            ticket.update(allowed=False, scope="denied",
+                          reason=f"几何检查不可用（{e}）→ 拒绝自动提交")
+            return ticket
+        if g is not True:
+            ticket.update(allowed=False, scope="denied",
+                          reason="候选区域存在自交风险或状态不可判定 → 拒绝自动提交")
+            return ticket
+        ticket["scope"] = "full"
+        ticket["snapshot_fingerprint"] = fingerprint(faces, verts, "full")
+    return ticket
 
 
-def commit_delete(faces_now, ticket, require="topology_only"):
+def commit_delete(faces_now, ticket, require="topology_only", verts_now=None):
     """凭许可执行。→ (ok, reason, new_faces | None)。
 
-    执行前两道复核：
-      · 指纹：签发许可之后网格被改过（兄弟脚本、上游重导出、手改面表）
-        → 旧许可作废，必须重新评估。**不做「大概还一样」的推断。**
-      · 范围：`require="full"` 时，只验过拓扑的许可不得执行。
+    执行前四道复核，任一不过就不写：
+      1. 许可本身是否通过
+      2. 许可是否已被消费（一次性）
+      3. 授权范围是否够（require="full" 时 topology_only 不够）
+      4. 指纹是否还是签发时那个（网格被改过 → stale）
+    写入后第 5 道：**post-commit 复核**——对删完的网格重跑硬约束，
+    不过就当作没提交（本函数是纯函数，不返回新网格即等于回滚）。
+
+    这不是「检查完就执行」：模拟、验证、返回都在同一次调用内完成，
+    中间不对外暴露可变状态，所以没有 TOCTOU 窗口。
     """
     if not ticket:
         return False, "无许可", None
     if not ticket.get("allowed"):
         return False, ticket.get("reason", "许可未通过"), None
+    if ticket.get("consumed"):
+        return False, "permit_already_used：该许可已提交过，不得复用", None
     if require == "full" and ticket.get("scope") != "full":
-        return False, "许可仅覆盖拓扑，未做几何（自交）检查，拒绝按 full 执行", None
-    if fingerprint(faces_now) != ticket.get("fingerprint"):
+        return False, "insufficient_scope：许可仅覆盖拓扑，未做几何检查", None
+    if ticket.get("policy_version") != POLICY_VERSION:
+        return False, (f"policy_version 已变（{ticket.get('policy_version')} → "
+                       f"{POLICY_VERSION}），旧许可作废"), None
+
+    scope = ticket.get("scope", "topology_only")
+    try:
+        fp_now = fingerprint(faces_now, verts_now, scope)
+    except ValueError as e:
+        return False, f"stale_snapshot：无法复核指纹（{e}）", None
+    if fp_now != ticket.get("snapshot_fingerprint"):
         return False, "stale_snapshot：签发许可后网格已变更，须重新评估", None
-    return True, ticket.get("reason", "提交"), ticket.get("new_faces")
+
+    new = ticket.get("new_faces")
+    if new is None:
+        return False, "许可里没有目标网格", None
+
+    n_after = max((max(f) for f in new), default=-1) + 1
+    after = snapshot(n_after, new)
+    if after is None:
+        return False, "post_commit：删后网格为空", None
+    before = ticket.get("before") or {}
+    if "components" in before and after["components"] > before["components"]:
+        return False, (f"post_commit：壳数 {before['components']}→"
+                       f"{after['components']}，回滚"), None
+    if "nonmanifold" in before and after["nonmanifold"] > before["nonmanifold"]:
+        return False, (f"post_commit：非法边 {before['nonmanifold']}→"
+                       f"{after['nonmanifold']}，回滚"), None
+
+    ticket["consumed"] = True
+    return True, ticket.get("reason", "提交"), new
 
 
 def plan_deletes(n_verts, faces, drop_ids, max_rounds=200):

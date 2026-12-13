@@ -147,26 +147,94 @@ ticket = ag.permit_delete(5, FIX_F, [2])
 ck("许可：正常签发", ticket["allowed"] is True, ticket["reason"])
 ok, why, _ = ag.commit_delete(FIX_F, ticket)
 ck("许可：未改动可提交", ok is True, why)
+# 14b. 一次性：同一张许可不能提交两次
+ok, why, _ = ag.commit_delete(FIX_F, ticket)
+ck("许可：二次提交被拒（permit_already_used）", ok is False and "already_used" in why, why)
+
+# 14c. 网格局改 → 新许可也失效
+t_fresh = ag.permit_delete(5, FIX_F, [2])
 mutated = FIX_F + [(0, 2, 4)]
-ok, why, _ = ag.commit_delete(mutated, ticket)
+ok, why, _ = ag.commit_delete(mutated, t_fresh)
 ck("许可：网格变更后拒绝（stale_snapshot）", ok is False and "stale" in why, why)
 
-# 14. 只验拓扑的许可，不得按 full 执行
-ok, why, _ = ag.commit_delete(FIX_F, ticket, require="full")
-ck("topology_only 许可：require=full 时拒绝", ok is False, why)
+# 14. 只验拓扑的许可，不得按 full 执行（用未消费的票，免得被 already_used 掩盖）
+t_scope = ag.permit_delete(5, FIX_F, [2])
+ok, why, _ = ag.commit_delete(FIX_F, t_scope, require="full")
+ck("topology_only 许可：require=full 时拒绝", ok is False and "scope" in why, why)
 
 # 15. 几何检查抛异常 → 拒绝自动提交
 def boom(faces, drops):
     raise RuntimeError("selfint 未就绪")
-t2 = ag.permit_delete(5, FIX_F, [2], geom=boom)
-ck("几何检查异常：拒绝", t2["allowed"] is False, t2["reason"])
-t3 = ag.permit_delete(5, FIX_F, [2], geom=lambda f, d: None)
-ck("几何检查不可判定：拒绝", t3["allowed"] is False, t3["reason"])
+VT = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (2, 0, 0)]
+t2 = ag.permit_delete(5, FIX_F, [2], geom=boom, verts=VT)
+ck("几何检查异常：拒绝", t2["allowed"] is False and "不可用" in t2["reason"], t2["reason"])
+t3 = ag.permit_delete(5, FIX_F, [2], geom=lambda f, d: None, verts=VT)
+ck("几何检查不可判定：拒绝", t3["allowed"] is False and "不可判定" in t3["reason"], t3["reason"])
+t4 = ag.permit_delete(5, FIX_F, [2], geom=lambda f, d: True)
+ck("声请 full 但缺顶点：拒绝", t4["allowed"] is False and "顶点" in t4["reason"], t4["reason"])
 
 # 16. 重复面号 / 非法面号：明确报告，不静默丢
 res = ag.plan_deletes(SHEET_V, SHEET_F, [0, 0, 1, 99])
 ck("重复面号：计数报告", res["duplicate_ids"] == 1, str(res["duplicate_ids"]))
 ck("非法面号：列出不吞", res["invalid_ids"] == [99], str(res["invalid_ids"]))
+
+# ============ 第三轮：批次级 / 指纹完整性 / 原子性（2026-12-13 三审后补） ============
+
+# 17. 单面各自通过 ≠ 一起通过（双桥夹具）
+#     L=(0,1,2,3) R=(4,5,6,7) 靠 A=(0,1,5,4) 与 B=(2,3,7,6) 各连一条边
+DUAL_F = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6)]
+ok_a, _, _ = ag.safe_delete(8, DUAL_F, [2])
+ok_b, _, _ = ag.safe_delete(8, DUAL_F, [3])
+ck("双桥：删 A 单独通过", ok_a is True)
+ck("双桥：删 B 单独通过", ok_b is True)
+ok_ab, why_ab, _ = ag.safe_delete(8, DUAL_F, [2, 3])
+ck("双桥：A+B 一起删被拒（单面相加 ≠ 批次安全）", ok_ab is False, why_ab)
+
+# 18. plan_deletes 也必须尊重批次级：A、B 不能都被接受
+plan = ag.plan_deletes(8, DUAL_F, [2, 3])
+ck("双桥：plan 只接受其中一个",
+   len(plan["accepted"]) == 1 and len(plan["rejected"]) == 1,
+   str({"acc": plan["accepted"], "rej": plan["rejected"]}))
+
+# 19. 顶点被移动 → topology 指纹不变、full 指纹变
+V1 = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (2, 0, 0)]
+V2 = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0.5), (2, 0, 0)]
+ck("指纹：topology 不看顶点（挪点不变）",
+   ag.fingerprint(FIX_F, V1, "topology") == ag.fingerprint(FIX_F, V2, "topology"))
+ck("指纹：full 看顶点（挪点即变）",
+   ag.fingerprint(FIX_F, V1, "full") != ag.fingerprint(FIX_F, V2, "full"))
+
+# 20. full 指纹缺顶点 → 直接报错，不许静默降级
+try:
+    ag.fingerprint(FIX_F, None, "full")
+    ck("指纹：full 缺顶点应报错", False)
+except ValueError:
+    ck("指纹：full 缺顶点报错", True)
+
+# 21. 只挪顶点不改面表 → topology 许可仍可提交，full 许可作废
+t_topo = ag.permit_delete(5, FIX_F, [2], verts=V1)
+ok, why, _ = ag.commit_delete(FIX_F, t_topo, verts_now=V2)
+ck("topology 许可：顶点挪过仍可提交（拓扑没变）", ok is True, why)
+t_full = ag.permit_delete(5, FIX_F, [2], geom=lambda f, d: True, verts=V1)
+ck("full 许可：签发成功", t_full["scope"] == "full" and t_full["allowed"], t_full["reason"])
+ok, why, _ = ag.commit_delete(FIX_F, t_full, require="full", verts_now=V2)
+ck("full 许可：顶点挪过即失效", ok is False and "stale" in why, why)
+
+# 22. 规则版本变了，旧许可作废
+t_ver = ag.permit_delete(5, FIX_F, [2])
+t_ver["policy_version"] = "0.0.0-old"
+ok, why, _ = ag.commit_delete(FIX_F, t_ver)
+ck("policy_version 不符：旧许可作废", ok is False and "policy_version" in why, why)
+
+# 23. 三态集合契约：A∪R∪U = C，两两不相交，重复/越界不进 C
+cand = [0, 0, 1, 99]
+res = ag.plan_deletes(SHEET_V, SHEET_F, cand)
+C = {0, 1}
+A, R, U = set(res["accepted"]), {r["face"] for r in res["rejected"]}, set(res["unresolved"])
+ck("契约：A∪R∪U = C（去重有效候选）", (A | R | U) == C, f"A={A} R={R} U={U} C={C}")
+ck("契约：两两不相交", not (A & R) and not (A & U) and not (R & U))
+ck("契约：越界不进 C", 99 in res["invalid_ids"] and 99 not in (A | R | U))
+ck("契约：重复计数单列", res["duplicate_ids"] == 1)
 
 print()
 if FAIL:
