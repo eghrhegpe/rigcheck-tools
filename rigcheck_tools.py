@@ -86,6 +86,8 @@ def is_blender(meta):
 
 
 TOOLS = {
+    "mutation": {"file": "mutation.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "注入式反证守卫：证明「注入真的发生过」——防止改错位置后测试仍绿，把空转读成反证通过"},
     "import_smoke": {"file": "import_smoke.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "导入可达性：逐个 import 族包，区分 OK / SKIP(needs bpy) / FAIL（AST 证明不了装没装上）"},
     "evidence_summary": {"file": "evidence_summary.py", "runner": "py", "digest": None, "entry": "raw",
