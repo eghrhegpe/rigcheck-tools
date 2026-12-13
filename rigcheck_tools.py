@@ -486,6 +486,13 @@ TOOLS = {
         "what": "按 tripo「贴图生成*」包给材质补 PBR 四通道并打包（默认另存）",
         "entry": "texlink",
     "purpose": "把 tripo 原生 PBR 四通道接回 blend 材质，并打包（避免再次失联）"},
+    "tex_audit": {
+        "file": "tex_audit.py", "runner": "python", "digest": ("= 服装", "→ "),
+        "doc": "docs/016",
+        "what": "贴图库存审计：每套服装几个包、哪个版本、多少分辨率、四通道齐不齐；"
+                "只认字节（mtl + 图像头 + GLB material→texture→image）",
+        "entry": "texaudit",
+    "purpose": "把目录名从贴图判据里删掉：原生贴图、GLB 内嵌、标注撒谎三类都能数到"},
     "part_peek": {
         "file": "part/part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",
@@ -812,6 +819,26 @@ TOOLS = {
         "file": "skirt/skirt_metrics.py", "runner": "lib",
         "digest": ("裙", "度量"),
         "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
+    },
+    "skirt_thresholds": {
+        "file": "skirt/skirt_thresholds.py", "runner": "lib",
+        "digest": ("裙", "阈值"),
+        "purpose": "裙几何质量门的唯一阈值来源（THR.*），穿深/邻面/时序判据共读，避免多点写死",
+    },
+    "skirt_geometry_metrics": {
+        "file": "skirt/skirt_geometry_metrics.py", "runner": "lib",
+        "digest": ("裙", "几何量"),
+        "purpose": "面几何量（面积/边长/1 环邻面一致性）逐帧计算，零 bpy 纯 numpy",
+    },
+    "skirt_temporal_analysis": {
+        "file": "skirt/skirt_temporal_analysis.py", "runner": "lib",
+        "digest": ("裙", "时序"),
+        "purpose": "判档 + 时间维度聚合（峰值/持续帧数/抖动），把逐帧读数收成一句判词",
+    },
+    "skirt_report": {
+        "file": "skirt/skirt_report.py", "runner": "lib",
+        "digest": ("裙", "报告"),
+        "purpose": "裙读数的报告装配与渲染（Markdown/JSON），零 bpy",
     },
     "skirt_name_override": {
         "file": "skirt/skirt_name_override.py", "runner": "lib",

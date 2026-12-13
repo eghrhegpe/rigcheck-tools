@@ -1,4 +1,4 @@
-"""geometry_metrics.py — 面几何量与 1 环邻面一致性的逐帧计算。零 bpy，纯 numpy。
+"""skirt_geometry_metrics.py — 面几何量与 1 环邻面一致性的逐帧计算。零 bpy，纯 numpy。
 
 只做「算」，不做「判」：这里不出现阈值语义，判档在 temporal_analysis.py，阈值在
 thresholds.py。这样同一套量可以拿去画图、做回归、换门。

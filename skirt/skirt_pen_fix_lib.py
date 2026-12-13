@@ -16,7 +16,7 @@ import bpy
 import numpy as np
 
 import skirt_pen_core as core
-import thresholds as TH
+import skirt_thresholds as TH
 
 WELD = float(os.environ.get("WELD", str(core.WELD_DEFAULT)))
 # 超阈点数的门限（mm）：默认取 `thresholds.DEFAULT_PEN`（≤10mm / ≤20 点），环境变量可覆盖。

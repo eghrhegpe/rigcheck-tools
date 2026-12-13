@@ -43,6 +43,12 @@ EXPLICIT = {
     "UNDECIDED": "SKIP", "UNKNOWN": "SKIP", "RETIRE": "SKIP",
     "TOO_BIG": "SKIP", "NO_ARM": "SKIP", "NO_UV": "SKIP",
     "REPORT": "SKIP", "REPORT_NO_FRAME_CHECK": "SKIP",
+    # —— 拉伸退化判据（ADR-013 五态；比值/绝对双门 + 口径不可比）——
+    "REGRESSION": "FAIL",                 # 绝对+比值同时恶化且扩散佐证成立
+    "NO_CONFIRMED_REGRESSION": "PASS",    # 未确认回退（含 absolute_only 单维恶化）
+    "MEASUREMENT_SENSITIVE": "WARN",      # 比值恶化、绝对未恶化——尺子换了不是东西坏了
+    "INCOMPARABLE": "ERROR",              # 口径不同（rest/边集/采样/统计任一）→ 不许判 PASS
+    "LEGACY_READONLY": "SKIP",            # v1 历史读数只读复现旧口径，不参与新判词
     # —— 工具拒绝执行（fail-closed）——
     "GUARD_BLOCKED": "ERROR", "REFUSED": "ERROR",
 }

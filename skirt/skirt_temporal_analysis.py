@@ -1,4 +1,4 @@
-"""temporal_analysis.py — 判档 + 时间维度聚合。零 bpy。
+"""skirt_temporal_analysis.py — 判档 + 时间维度聚合。零 bpy。
 
 逐帧判档（classify）与跨帧聚合（episodes）分开：前者每帧一次、向量化；后者只对
 被标到的面做连续区间统计——不能因为某一帧出现一次 cos=-0.999 就判失败，也不能把
@@ -9,9 +9,9 @@ from __future__ import annotations
 import numpy as np
 
 try:
-    from . import thresholds as TH
+    from . import skirt_thresholds as TH
 except ImportError:  # blender -P 单文件入口时是平铺模块
-    import thresholds as TH
+    import skirt_thresholds as TH
 
 LABELS = (TH.SEVERE, TH.SUSPECT, TH.COLLAPSE_ONLY, TH.UNRELIABLE, TH.NONE)
 CODE = {name: i for i, name in enumerate(LABELS)}

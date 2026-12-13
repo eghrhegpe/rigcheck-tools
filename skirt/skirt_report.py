@@ -1,4 +1,4 @@
-"""report.py — 报告装配与渲染。零 bpy。
+"""skirt_report.py — 报告装配与渲染。零 bpy。
 
 一次求解产出一份 JSON（可复算、可 diff）+ 一份 Markdown（给人看）。
 质量检查失败**不删求解结果**：这里只写报告，不改 blend、不动产物。
@@ -8,9 +8,9 @@ from __future__ import annotations
 import json
 
 try:
-    from . import thresholds as TH
+    from . import skirt_thresholds as TH
 except ImportError:  # blender -P 单文件入口时是平铺模块
-    import thresholds as TH
+    import skirt_thresholds as TH
 
 
 def build(tag, blend, frame_start, frame_end, step, thr, objs, status="shadow"):
