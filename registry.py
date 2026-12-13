@@ -175,7 +175,7 @@ def family_dirs(here, *, include_partial: bool = False) -> list[Path]:
 
     include_partial=True 是 2026-12-13 加的「覆盖档」，与命名不变量分开：
     严格档要求全员合前缀，于是混进 1-2 个杂件就让整族消失。实测 skirt/ 有
-    78/80 合前缀，两个杂件（dump_coords.py / render_zoom.py）让它掉出严格档，
+    78/80 合前缀，两个杂件（dump_coords.py / render_zoom.py，已改名 skirt_*）让它掉出严格档，
     `script_paths` 因此只报 0/80 —— **整族从工具索引里静默消失**，比报红严重得多。
     覆盖必须宽松（过半即纳入），命名是否干净交给 family-health 判（它报 stray）。
     实测全仓分布：21 个严格族 100%、skirt 97.5%、其余目录（core/tests/probes/

@@ -1042,7 +1042,8 @@ def check_family_health(here: Path):
         return res
     # 族目录取「覆盖档」而不是严格档：严格档要求目录里**所有** py 都合前缀，
     # 混进 1-2 个杂件就让整族消失。2026-12-13 实测 skirt/ 混入
-    # dump_coords.py 与 render_zoom.py（78/80 合前缀），整族掉出判定 →
+    # dump_coords.py 与 render_zoom.py（78/80 合前缀），整族掉出判定
+    #（2026-12-13 已改名 skirt_dump_coords.py / skirt_render_zoom.py）→
     # family-health 的 checked 从 380 掉到 300，79 个合规件的卫生检查静默消失。
     # 覆盖面必须宽松（过半即纳入），命名是否干净由下面的 stray 单独判。
     fams = [d.name for d in registry.family_dirs(here, include_partial=True)]
