@@ -21,6 +21,7 @@ import math
 import os
 import numpy as np
 from mathutils import Vector, Matrix
+from core.pose import pose_hinge
 from mathutils.bvhtree import BVHTree
 
 import rigcheck_util as ru  # noqa: E402
@@ -65,15 +66,8 @@ MW = obj.matrix_world.copy()
 
 # ── 世界轴姿势原语（本资产 前=+X 上=+Z）──────────────────────────────
 def rot_w(name, ax, deg):
-    pb = arm.pose.bones.get(name)
-    if pb is None:
-        return
-    M = arm.matrix_world @ pb.matrix
-    h = M.translation.copy()
-    M2 = (Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, ax)
-          @ Matrix.Translation(-h) @ M)
-    pb.matrix = arm.matrix_world.inverted() @ M2
-    bpy.context.view_layer.update()
+    """世界系铰链（唯一实现 core.pose.pose_hinge，2026-12-14 收敛）。"""
+    pose_hinge(arm, name, deg, ax)
 
 
 def shift_w(name, d):

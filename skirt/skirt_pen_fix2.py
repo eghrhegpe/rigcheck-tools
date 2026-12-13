@@ -13,13 +13,14 @@ import os
 import sys
 
 import addon_utils
-import bmesh
 import bpy
 import numpy as np
 from mathutils import Quaternion, Vector
-from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import skirt_pen_core as core  # noqa: E402  几何核唯一实现（2026-12-14 收敛）
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 out = argv[0]
@@ -41,49 +42,6 @@ LEGNAMES = ["L_Thigh", "L_ThighTwist01", "L_ThighTwist02", "L_CalfTwist01", "L_C
 KEYS = [(1, 0.0), (12, 0.0), (34, DEG), (52, DEG), (60, 0.0)]
 
 
-def _closed_tree(vi, fi, h, d):
-    me = bpy.data.meshes.new("tmp")
-    me.from_pydata([tuple(x) for x in vi], [], [list(map(int, t)) for t in fi])
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=WELD)
-    hv, dv = Vector(tuple(h)), Vector(tuple(d))
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if (v.co - hv).dot(dv) < 0], context="VERTS")
-    bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    VV = [v.co.copy() for v in bm.verts]
-    FF = [[v.index for v in f.verts] for f in bm.faces]
-    bm.free()
-    bpy.data.meshes.remove(me)
-    return BVHTree.FromPolygons(VV, FF, all_triangles=False)
-
-
-def _depth(trees, p):
-    votes = 0
-    for dv in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
-        d = Vector(dv)
-        o, n, cur = Vector(p), 0, 0.0
-        for _ in range(48):
-            best = None
-            for t in trees:
-                hh = t.ray_cast(o + d * cur, d, 60.0 - cur)
-                if hh[0] is not None and (best is None or hh[3] < best[3]):
-                    best = hh
-            if best is None:
-                break
-            n += 1
-            cur += best[3] + 1e-5
-        votes += (n % 2)
-    if votes < 1.5:
-        return 0.0
-    dep = None
-    for t in trees:
-        hh = t.find_nearest(Vector(p))
-        if hh[3] is not None:
-            dep = hh[3] if dep is None else min(dep, hh[3])
-    return dep or 0.0
-
-
 arm.animation_data_clear()
 for pb in arm.pose.bones:
     pb.matrix_basis.identity()
@@ -99,12 +57,7 @@ HIP_AX = (_M.inverted() @ Vector((0, -1, 0))).normalized()
 
 
 def set_thigh(f):
-    ang = KEYS[-1][1]
-    for (f0, a0), (f1, a1) in zip(KEYS, KEYS[1:]):
-        if f0 <= f <= f1:
-            ang = a0 + (a1 - a0) * (f - f0) / float(f1 - f0)
-            break
-    TH.rotation_quaternion = Quaternion(HIP_AX, math.radians(ang))
+    core.set_thigh(arm, "L_Thigh", HIP_AX, KEYS, f)
 
 
 sc.frame_start, sc.frame_end = 1, 60
@@ -113,48 +66,18 @@ CHAIN = [pb for pb in arm.pose.bones if pb.name.startswith("SKIRT-") and pb.name
 for pb in CHAIN:
     pb.rotation_mode = "QUATERNION"
 
-GRP = {}
-for ob in SKIRT_OBJS:
-    gi = {g.index: g.name for g in ob.vertex_groups}
-    mw = ob.matrix_world
-    tbl = []
-    for v in ob.data.vertices:
-        best, bw = None, 0.0
-        for g in v.groups:
-            nm = gi[g.group]
-            if nm in {pb.name for pb in CHAIN} and g.weight > bw:
-                best, bw = nm, g.weight
-        tbl.append((best, bw, (mw @ v.co).z))
-    GRP[ob.name] = tbl
-CAND = [(ob, [i for i, (b, w, z) in enumerate(GRP[ob.name]) if b and z < 0.56 and w > 0.05])
-        for ob in SKIRT_OBJS]
+GRP = core.bone_vertex_table(SKIRT_OBJS, [pb.name for pb in CHAIN])
+CAND = core.candidate_table(SKIRT_OBJS, GRP)
 GRPIDX = {ob.name: [i for i, _ in enumerate(GRP[ob.name])] for ob in SKIRT_OBJS}
 EIDX = [np.array([list(e.vertices) for e in ob.data.edges], dtype=np.int64) for ob in SKIRT_OBJS]
 REST_E = [np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices]) for ob in SKIRT_OBJS]
 
 
 def measure():
-    dg = bpy.context.evaluated_depsgraph_get()
-    dg.update()
-    skirt, legs = [], []
-    for ob, _ in CAND:
-        ev = ob.evaluated_get(dg)
-        me = ev.to_mesh()
-        mw = ev.matrix_world
-        skirt.append(np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64))
-        ev.to_mesh_clear()
-    for ob in LEG_OBJS:
-        ev = ob.evaluated_get(dg)
-        me = ev.to_mesh()
-        mw = ev.matrix_world
-        V = np.array([(mw @ v.co)[:] for v in me.vertices], dtype=np.float64)
-        F = np.array([list(p.vertices) for p in me.polygons], dtype=np.int64)
-        ev.to_mesh_clear()
-        legs.append((V, F))
-    hp = arm.matrix_world @ arm.pose.bones["L_Thigh"].head
-    hd = arm.matrix_world @ arm.pose.bones["L_Thigh"].tail - hp
-    hd.normalize()
-    trees = [_closed_tree(V, F, hp, hd) for V, F in legs]
+    skirt = core.snap([ob for ob, _ in CAND])
+    legs = core.legs_snapshot(LEG_OBJS)
+    hp, hd = core.hip_plane(core.leg_segments(arm, LEGNAMES))
+    trees = [core.closed_tree(V, F, hp, hd, WELD) for V, F in legs]
     mx, n = 0.0, 0
     per_bone = {}
     for k, (ob, cand) in enumerate(CAND):
@@ -164,7 +87,7 @@ def measure():
             near = min((t.find_nearest(pv)[3] or 9.9) for t in trees)
             if near > 0.045:
                 continue
-            d = _depth(trees, pv) * 1000.0
+            d = core.depth(trees, pv) * 1000.0
             if d > THRESH:
                 n += 1
                 mx = max(mx, d)

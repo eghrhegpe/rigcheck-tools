@@ -126,12 +126,19 @@ def pose_one_bone(arm, name="DEF-thigh.L", deg=0.0):
 
 
 def pose_hinge(arm, name, deg, axis):
-    """绕骨头自身 head、绕世界轴 `axis` 转 `deg` 度（世界系铰链，保持 head 不动）。"""
+    """绕骨头自身 head、绕世界轴 `axis` 转 `deg` 度（世界系铰链，保持 head 不动）。
+
+    `axis` 收 "X" / "Y" / "Z" 字符串或三元组——`skirt_cascade_probe` 的用例表用字符串，
+    原来各自抄了一份 `rot_w`；字符串归一在这里做，避免调用方再分叉。
+    """
     import bpy
     from mathutils import Matrix
     pb = arm.pose.bones.get(name)
     if not pb:
         return
+    if isinstance(axis, str):
+        axis = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0),
+                "Z": (0.0, 0.0, 1.0)}[axis.upper()]
     mw = arm.matrix_world @ pb.matrix
     hw = mw.to_translation()
     rot = Matrix.Rotation(math.radians(deg), 4, Vector(tuple(axis)))

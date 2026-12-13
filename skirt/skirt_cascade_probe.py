@@ -36,6 +36,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 import numpy as np
 from mathutils import Matrix
+from core.pose import pose_hinge
 
 import rigcheck_util as ru
 import skirt_metrics as SM
@@ -66,14 +67,8 @@ def reset_pose():
 
 
 def rot_w(name, ax, deg):
-    pb = arm.pose.bones.get(name)
-    if pb is None:
-        return
-    M = arm.matrix_world @ pb.matrix
-    h = M.translation.copy()
-    M2 = (Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, ax) @ Matrix.Translation(-h) @ M)
-    pb.matrix = arm.matrix_world.inverted() @ M2
-    bpy.context.view_layer.update()
+    """世界系铰链（唯一实现 core.pose.pose_hinge，2026-12-14 收敛）。"""
+    pose_hinge(arm, name, deg, ax)
 
 
 def eval_world():

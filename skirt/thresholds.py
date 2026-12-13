@@ -53,3 +53,22 @@ SUSPECT = "SUSPECT_OPPOSITION"
 COLLAPSE_ONLY = "COLLAPSE_ONLY"
 UNRELIABLE = "NORMAL_UNRELIABLE"
 NONE = "NO_OPPOSITION"
+
+
+@dataclass(frozen=True)
+class PenGate:
+    """裙穿透验收门（mm）。
+
+    与上面 `Thresholds`（几何质量门）分开：那边判「面塌/反目」，这边判「顶点陷进腿多深」。
+    历史口径写在 `skirt_pen_fix_lib` 的注释里（≤10mm / ≤20 点），2026-12-14 收进这里，
+    求解器与验收件不再各写一个默认值；环境变量 `PEN_THRESH_MM` 仍可覆盖。
+    """
+
+    max_mm: float = 10.0
+    max_points: int = 20
+
+    def meta(self):
+        return asdict(self)
+
+
+DEFAULT_PEN = PenGate()

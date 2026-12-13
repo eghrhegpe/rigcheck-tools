@@ -151,10 +151,14 @@ ck("未出现的面按 NO_OPPOSITION 比对，全对即 0 差异", len(diffs) ==
 diffs2 = RP.compare(rep, {"expect": {"tripo_part_7": {"425": TH.SUSPECT}}})
 ck("标签不符能被抓出", len(diffs2) == 1 and diffs2[0][3] == TH.SEVERE, str(diffs2))
 
-print()
-print("FAILED:", FAIL if FAIL else "无")
-raise SystemExit(1 if FAIL else 0)
-
 # ---------- 6. 采样护栏 ----------
 ck("0.5 步长不算欠采样", not (0.5 > TH.DEFAULT.recommended_step + 1e-9))
 ck("2.0 步长判为欠采样", 2.0 > TH.DEFAULT.recommended_step + 1e-9)
+
+# ---------- 8. 穿透门单源 ----------
+ck("PenGate 默认 10mm/20 点", TH.DEFAULT_PEN.max_mm == 10.0 and TH.DEFAULT_PEN.max_points == 20,
+   str(TH.DEFAULT_PEN.meta()))
+
+print()
+print("FAILED:", FAIL if FAIL else "无")
+raise SystemExit(1 if FAIL else 0)
