@@ -57,9 +57,9 @@ class TestWhere(unittest.TestCase):
         self.assertEqual(w.get("bones"), ["demo_joint_a"])
 
     def test_empty_chain_names_family_bones(self):
-        f = self.by_code.get("EMPTY_CHAIN")
-        if not f:                                  # 样例若哪天改成有完整链，这条自然跳过
-            self.skipTest("样例没有 EMPTY_CHAIN")
+        # 不写条件 skip：样例里没有 EMPTY_CHAIN 就说明夹具退化了，
+        # 契约不可验要红，而不是静默跳过（静默跳过会让这条测试永远不跑）。
+        f = self.by_code["EMPTY_CHAIN"]
         w = f.get("where") or {}
         # 族名一定要在（定位到哪条链）；骨名列表可能为空——骨架里本来就没有该族的骨，
         # 这时「没有可高亮的骨」是事实，不该编造骨名。
