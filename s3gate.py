@@ -48,13 +48,29 @@ _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 _LEVEL_ALIAS = {"OK": "PASS", "WARN": "PASS_WITH_LIMITS"}
 
 
-def _row(checks, code, level, detail, action=""):
+# 执行状态（与 verdict 正交：verdict 说「资产如何」，exec 说「这项检查到底跑成没跑成」）
+#   OK          检查完成、结论可信
+#   UNVERIFIED  检查没完成或结果不可信 —— **不得判 PASS**（由 _row 强制，不靠自觉）
+#   SKIPPED     按设计不适用（如零 vt 的件不做岛数判定），detail 必须说明原因
+_EXEC = {"OK": 0, "UNVERIFIED": 1, "SKIPPED": 0}
+
+
+def _row(checks, code, level, detail, action="", exec="OK"):
     """level 在入口就归一到三态：JSON/判词/下游 manifest 都只该见到 PASS｜PASS_WITH_LIMITS｜BLOCKED。
-    例外：未知等级是编程错误，宁可当场炸，不要静默降级成提醒。"""
+    例外：未知等级是编程错误，宁可当场炸，不要静默降级成提醒。
+
+    2026-12-13 加 exec：检查抛异常却判 PASS，等于「没验证」冒充「验过了」。
+    不变式写在**这一个函数里**——散在各分支的 if 迟早会漏一处，这里漏不了。
+    """
     level = _LEVEL_ALIAS.get(level, level)
     if level not in _ORDER:
         raise ValueError(f"[s3gate] 未知判定等级 {level!r}（{code}）：只许 PASS / PASS_WITH_LIMITS / BLOCKED")
-    checks.append({"code": code, "level": level, "detail": detail, "action": action})
+    if exec not in _EXEC:
+        raise ValueError(f"[s3gate] 未知执行状态 {exec!r}（{code}）：只许 OK / UNVERIFIED / SKIPPED")
+    if exec == "UNVERIFIED" and level == "PASS":
+        raise ValueError(f"[s3gate] {code}: 检查未验证（{exec}）却判 PASS —— 未验证不得冒充通过")
+    checks.append({"code": code, "level": level, "detail": detail,
+                   "action": action, "exec": exec})
 
 
 def _escalate(worst, level):
@@ -259,8 +275,12 @@ def gate_obj(path, intent="bind"):
                 lvl = "PASS_WITH_LIMITS"
                 det += f"（>{UV_ISLAND_GATE} 禁采样型取色/反投）"
         except Exception as e:
-            det += f"；岛数异常 {type(e).__name__}"
-        _row(checks, "UV_GATE", lvl, det)
+            # 岛数没算出来 ⇒ UV_GATE 未验证。原先这里 lvl 仍是 PASS，等于没检查也算通过。
+            lvl, ex = "PASS_WITH_LIMITS", "UNVERIFIED"
+            det += f"；岛数未验证 {type(e).__name__}（UV 岛闸门不适用，本件不得按已验证上报）"
+        else:
+            ex = "OK"
+        _row(checks, "UV_GATE", lvl, det, exec=ex)
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
     import rigfit
@@ -320,7 +340,11 @@ def gate_glb(path, intent="bind"):
                  f"已绑（skin {g.get('skins', 0)} / joints {g.get('joints', 0)}）",
                  "有权重禁焊/改拓扑（耀星教训）；交付判定走 deliver + glb_probe，别用 s3gate")
     except Exception as e:
-        _row(checks, "GLB_GATE_READ", "PASS_WITH_LIMITS", f"绑定事实读取异常 {type(e).__name__}")
+        # 绑定事实（skins/joints）没读到 ⇒ 判不出「已绑则禁焊/禁改拓扑」这条约束。
+        # 面数判定不受影响，所以不 BLOCKED；但必须标 UNVERIFIED，别让下游当成「确认未绑」。
+        _row(checks, "GLB_GATE_READ", "PASS_WITH_LIMITS",
+             f"绑定事实读取异常 {type(e).__name__}（未验证，**不得**据此判定可否焊接/改拓扑）",
+             "先跑 glb_probe / deliver 拿绑定事实再决定破坏性操作", exec="UNVERIFIED")
 
     try:
         from glb import glb_uv_peek
@@ -338,7 +362,8 @@ def gate_glb(path, intent="bind"):
             det = f"UV 岛 {isl}（判读 {rep.get('verdict_code')}）"
         _row(checks, "UV_GATE", lvl, det)
     except Exception as e:
-        _row(checks, "UV_GATE", "PASS_WITH_LIMITS", f"岛数读数异常 {type(e).__name__}: {e}")
+        _row(checks, "UV_GATE", "PASS_WITH_LIMITS", f"岛数读数异常 {type(e).__name__}: {e}",
+             exec="UNVERIFIED")
     return checks, r
 
 
@@ -375,7 +400,10 @@ def self_intersect_row(path, checks):
 
     note = ""
     if r.get("candidate_overflow"):
-        note = "（候选超上限，结果不完整）"
+        note = (f"（候选超上限：总 {r['candidate_pairs_total']} 对，"
+                f"只测 {r['candidate_pairs_tested']} 对，未处理 {r['unprocessed_pairs']} 对，结果不完整）")
+    if r.get("degenerate_faces"):
+        note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"
     if r["status"] == "FAIL":
         _row(checks, "SELF_INTERSECT", "BLOCKED",
              f"真穿模 {r['intersection_pairs']} 处{note}", "按 evidence 的 face_a/face_b 定位后改模或重生成")
@@ -386,7 +414,7 @@ def self_intersect_row(path, checks):
              "通常是该焊该删的重叠薄片，不是穿模；逐件复核后决定")
     else:
         _row(checks, "SELF_INTERSECT", "PASS",
-             f"无自交（{r['triangles']} 面，候选 {r['candidate_pairs']} 对）{note}")
+             f"无自交（{r['triangles']} 面，候选 {r['candidate_pairs_tested']}/{r['candidate_pairs_total']} 对）{note}")
 
 
 def gate(path, intent="bind"):
@@ -408,6 +436,9 @@ def gate(path, intent="bind"):
     verdict = "PASS"
     for c in checks:
         verdict = _escalate(verdict, c["level"])
+    # 未验证项单独列出：下游（交付判定 / manifest）要能一眼看出「哪几条没跑成」，
+    # 而不是从 level 里反推。verdict 保持三态兼容，不引入第四态。
+    r["unverified"] = [c["code"] for c in checks if c.get("exec") == "UNVERIFIED"]
     r.update(verdict=verdict, rc=RC[verdict], checks=checks)
     return r
 
@@ -416,7 +447,8 @@ def render(r):
     lines = [f"== s3gate {r['file']}（{r['ext']}, src={r['src_sha']}, rev={r['s3gate_rev']}） =="]
     mark = {"PASS": "√", "PASS_WITH_LIMITS": "!", "BLOCKED": "×"}
     for c in r["checks"]:
-        lines.append(f" {mark[c['level']]} {c['code']:16s} {c['detail']}")
+        flag = "?" if c.get("exec") == "UNVERIFIED" else mark[c["level"]]
+        lines.append(f" {flag} {c['code']:16s} {c['detail']}")
         if c["action"]:
             lines.append(f"     -> {c['action']}")
     n_b = sum(1 for c in r["checks"] if c["level"] == "BLOCKED")

@@ -6515,6 +6515,43 @@ class TestHookIntegrity(unittest.TestCase):
         self.assertFalse(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
 
+class TestS3GateExecStatus(unittest.TestCase):
+    """s3gate 的 exec 不变式：检查没跑成，不得判 PASS。
+
+    2026-12-13 事故：OBJ 分支 UV 岛数抛异常，lvl 仍是 "PASS"，只在 detail 里加了
+    「岛数异常」。等于「没验证」冒充「验过了」——与 unverified 不得冒充 PASS 冲突。
+    修法不是在每个 except 里记得改 lvl（那样迟早漏），而是把这个不变式压进 _row。
+    """
+
+    def setUp(self):
+        import s3gate
+        self.m = s3gate
+
+    def test_unverified_cannot_be_pass(self):
+        checks = []
+        with self.assertRaises(ValueError) as cm:
+            self.m._row(checks, "UV_GATE", "PASS", "岛数没算出来", exec="UNVERIFIED")
+        self.assertIn("未验证", str(cm.exception))
+        self.assertEqual([], checks)          # 抛错前不许落盘半条
+
+    def test_unverified_with_limits_is_allowed(self):
+        checks = []
+        self.m._row(checks, "UV_GATE", "PASS_WITH_LIMITS", "岛数未验证", exec="UNVERIFIED")
+        self.assertEqual("UNVERIFIED", checks[0]["exec"])
+
+    def test_unknown_exec_rejected(self):
+        with self.assertRaises(ValueError):
+            self.m._row([], "X", "PASS", "d", exec="MAYBE")
+
+    def test_render_marks_unverified(self):
+        r = {"file": "a.obj", "ext": ".obj", "src_sha": "0" * 16, "s3gate_rev": 0,
+             "checks": [{"code": "UV_GATE", "level": "PASS_WITH_LIMITS",
+                         "detail": "岛数未验证", "action": "", "exec": "UNVERIFIED"}],
+             "readouts": {}, "verdict": "PASS_WITH_LIMITS", "rc": 0}
+        out = "\n".join(self.m.render(r))
+        self.assertIn("?", out)               # ? = 未验证，与 ! 有提醒区分开
+
+
 class TestRuleContract(unittest.TestCase):
     """规则契约表必须覆盖全部 `check_*`，且分层预算不能腐化（2026-12-13）。
 
