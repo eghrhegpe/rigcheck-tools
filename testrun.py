@@ -556,9 +556,6 @@ def main():
     ap.add_argument("files", nargs="*")
     ap.add_argument("--single")
     ap.add_argument("--timeout", type=int, default=90)
-    ap.add_argument("--no-retry-timeouts", action="store_true",
-                    help="--jobs>1 时不给 TIMEOUT 做单跑复核（默认复核一次：预算 3×，"
-                         "过的记 PASS_RETRY 并写单跑秒数）")
     ap.add_argument("--known-fails", action="store_true",
                     help="baseline 里登记为 known_fail 的不计红，新增失败才红")
     ap.add_argument("--fast", action="store_true",
@@ -650,31 +647,6 @@ def main():
                 continue
             report.append(_one(p))
 
-    # 并行下的 TIMEOUT 多半是抢核：90s 墙钟对本来 20–30s 的测试，4 并发也会破。
-    # 直接记 TIMEOUT 等于把「机器忙」写进账里，久了这一栏就没人再看（12-13 实测 6 条，
-    # 其中 test_deliver_rc 单跑 16s / test_riglib_single_def 26s，全是被 4 路并发拖过线）。
-    # 处理：每个 TIMEOUT 串行复核一次（预算 3×），过了记 PASS_RETRY 并保留单跑秒数；
-    # 复核仍超时才留 TIMEOUT。两种结果在汇总里分开，不合并成一个绿。
-    retried = []
-    if a.jobs > 1 and not a.no_retry_timeouts:
-        for rep, p in zip(report, paths):
-            if rep.get("status") != "TIMEOUT":
-                continue
-            to = SLOW_TIMEOUT.get(p.name, a.timeout) * 3
-            t0 = time.time()
-            again = (_run_script(p, to) if is_script_style(p) else _run_isolated(p, to))
-            secs = round(time.time() - t0, 2)
-            if again.get("status") in ("PASS", "PASS_INLINE"):
-                rep.update(again)
-                rep["status"] = "PASS_RETRY"
-                rep["_secs"] = secs
-                rep["why"] = f"并行 >{SLOW_TIMEOUT.get(p.name, a.timeout)}s，单跑 {secs}s 过"
-                retried.append(rep)
-            else:
-                rep["why"] = (f"并行超时 → 单跑复核仍 {again.get('status')}（{secs}s）")
-                rep["_secs"] = secs
-                retried.append(rep)
-
     for p, rep in zip(paths, report):
         r = rep.get("status", "ERROR")
         if a.known_fails and r in ("FAIL", "ERROR") and p.name in known:
@@ -722,15 +694,6 @@ def main():
         print(f"预算耗尽：{len(budgeted)} 个未跑（--budget {a.budget:g}s）")
     if heavy_skipped:
         print(f"HEAVY 未跑：{len(heavy_skipped)} 个（--quick；默认层与 CI 照跑，占全量约 66% 耗时）")
-    if retried:
-        _over = [r for r in retried if r.get("status") == "PASS_RETRY"]
-        _still = [r for r in retried if r.get("status") == "TIMEOUT"]
-        if _over:
-            print(f"TIMEOUT 复核：{len(_over)} 个单跑过 → PASS_RETRY"
-                  f"（{' '.join(sorted(r['file'] for r in _over))}；并行抢核，非真超时）")
-        if _still:
-            print(f"TIMEOUT 复核仍超时：{len(_still)} 个"
-                  f"（{' '.join(sorted(r['file'] for r in _still))}）")
     if wallclock_skipped:
         print(f"WALLCLOCK 未跑：{len(wallclock_skipped)} 个（{', '.join(p.name for p in wallclock_skipped)}；"
               "断言墙钟耗时，--jobs>1 抢核必然红，串行照跑）")
