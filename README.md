@@ -1,10 +1,14 @@
-# 图生 3D 模型体检工具（Tripo / 混元 · 千余脚本 + 网页控制台）
+# 图生 3D 模型体检工具（Tripo / 混元 · 数百个专项检查脚本 + 网页控制台）
 
-<!-- 别在这里写绝对数字：2026-12-11 实测这行写「120+」时盘上已是 1129 个脚本。
-     实时数以 `python _rigcheck\run.py toollint` 的 `toollint/index` 行为准。 -->
+<!-- 别在这里写绝对数字：脚本数每天在涨，实时数以 `python3 _rigcheck/run.py toollint` 的 toollint/index 行为准。 -->
 
-花 100 积分智能拓扑 / 50 积分高精度生成之后、花钱绑骨之前——先把会让你返工的硬伤查出来。
-每项检查都给下一步动作，不只报数字。
+花积分生成、花钱绑骨之前，先把会让你返工的硬伤查出来。
+每项检查都给下一步动作，不只报数字；跑不了的检查会明写「跳过」，不会被当成通过。
+
+> **本仓只是代码**。操作手册、判据证据、逐资产验收记录都在主仓
+> [`AI-3d-model-library`](https://github.com/eghrhegpe/AI-3d-model-library) 的 `docs/`；
+> 读数与台账在账仓 [`rigcheck-data`](https://github.com/eghrhegpe/rigcheck-data)。
+> 只看代码不看手册，能把命令跑起来，但判不出结论对不对。
 
 ## 能查出什么
 
@@ -22,11 +26,100 @@
 | **朝向** | 导入引擎面朝后，动画全反 | 不靠眼睛猜前后，用骨骼 / GLB 矩阵判 |
 | **骨-网格兼容** | 某根骨头空转，蒙皮没跟上 | 每根 DEF 骨的空骨 / 自身权重顶点最近距离 / 凸包 / 覆盖比。**定位：体检报告，非闸门**——`REVIEW` 由人工摘进 `known_limits`，不阻塞交付 |
 
-最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 `_rigcheck/fit_probe.py` 的 docstring，接入位置见 `.agents/skills/3d-asset-pipeline/references/s6-delivery.md`。
+最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 [`fit_probe.py`](fit_probe.py) 的 docstring，接入位置见主仓 [`s6-delivery.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/.agents/skills/3d-asset-pipeline/references/s6-delivery.md)。
 
-## 口径规约：面集为权威，启发式只做体检
+## 快速开始
 
-部件范围（头发集、贴片组、拆分账）一律落成**可版本化的面集清单**（`_rigcheck/fixtures/*.json`），
+**以下命令都在资产根目录执行**（clone 完成后 `cd` 到仓根；路径统一用 `/`，Windows 下同样可用）。
+
+### 先试一个模型（零配置，不用 Blender）
+
+```bash
+pip install -e _rigcheck                             # 装出 rigcheck 命令；也可直接 python3 _rigcheck/run.py
+python3 _rigcheck/fixtures/demo/make_demo_glb.py     # 270 KB 样例，已入库，跳过也行
+rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
+```
+
+样例故意埋了三种常见病（权重和 0.5 / 8 个顶点权重全零 / 7,938 面超 quest 档）：
+
+```
+结论        FAIL
+面数        7,938 / 7,500  超 438：引擎压力上升…
+  [FAIL] UNWEIGHTED_VERTS  有顶点完全没被骨骼影响
+        → 这些点会钉在原地：在 Blender 里逐个查权重
+  [FAIL] WEIGHT_SUM  顶点权重和不是 1
+        → 导出前归一化权重（Normalize All），否则形变会缩
+跳过        形变探针｜截图回归｜动作可用性（需 Blender）
+```
+
+退出码：`0` 过 / `1` 没过 / `2` 没跑成（路径、格式、探针崩溃）。接 CI 加 `--strict` 把 WARN 也算失败；机器可读报告在 `./.quickcheck/quickcheck.json`。
+
+### 跑整仓（需要资源区或成品区仓）
+
+```bash
+git clone https://github.com/eghrhegpe/rigcheck-assets.git
+cd rigcheck-assets
+git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
+git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
+
+python3 _rigcheck/run.py status                 # 秒级刷状态（权威台账在 rigcheck-dist）
+python3 _rigcheck/run.py brief . --asset 资产名  # 单个资产
+python3 _rigcheck/run.py doctor --public        # 公开 clone 形态体检（见下）
+python3 _rigcheck/run.py serve --port 9000      # 网页控制台（浏览器打开提示地址）
+```
+
+**工具+账两仓缺一不可**：本仓只放代码，读数与台账在账仓，各仓的生成块与 `status` 都从它取数。
+想看完整工程（`.blend`）而不是只有台账，再 clone 成品区 `rigcheck-dist` 与绑定工作区 `rigcheck-binding`；
+落点表见主仓 [`REPO_MAP.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/REPO_MAP.md)。
+
+### 公开 clone 上 `doctor` 为什么会红
+
+公开仓只收 `*.md` + `asset.json`，模型二进制、`.work/` 与「料」（探针可重跑的 png/dump）都不进任何库。
+所以 `status`/`docslint`/`table`/`critique` 在无件 clone 上**必然红**，红项与真回归混在一起，闸门就没有信号了。
+
+`doctor --public` 把这些**已登记**的缺件条降级成 `·` 并标注 `[public] 预期缺件：原因`，单列豁免计数；
+**没登记的 red 一律照红**（例如「命名不合规」、以及账仓没 clone 到位时的「真源塌缩」——后者是装错，不是缺件）。
+登记表在 `run.py` 的 `PUBLIC_EXPECTED`，新增类别要写进那里并配回归用例。有二进制的机器请跑不带 `--public` 的 `doctor`，两种模式不互相代替。
+
+## 缺陷查看器（defect_viewer）
+
+`defect_viewer/` 是本仓的网页控制台：读 `reports/` 下的 JSON 与图片，用缩略图墙 + 3D 舞台看缺陷分布，点进单个资产能逐条看警告。
+工具页把全部脚本按能力域、文档热度、台账登记情况列成一张可搜索的表：
+
+![工具清单页：脚本按能力域与台账状态分档](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/assets/viewer-tools.png?raw=true)
+
+```bash
+python3 _rigcheck/run.py serve --port 9000     # 在资产根执行
+```
+
+警告分三档：红 = 关键错误（如交付件缺失）、黄 = 可操作警告（如冻结指纹不一致）、灰 = 信息级（存量件普遍缺、不是坏件）。
+
+改警告配色、严重度判定或概览页布局之前，先读
+[`defect_viewer/OPTIMIZATION_LOG.md`](defect_viewer/OPTIMIZATION_LOG.md)——那里记了每一档为什么这么分、哪些代码是「规则未记/未冻结」这类**存量普遍缺**，以及 2026-12-10 那轮验证过的 bug。别把灰色调回黄色：12 个资产 8 个超线时，「满屏警报」等于「没有警报」。
+
+## 目录地图（改哪类逻辑去哪找）
+
+| 目录 / 文件 | 职责 |
+|---|---|
+| `run.py` | 唯一编排入口：约百个子命令，串闸门与出库链路，不含判据 |
+| `core/` | 跨脚本共用的原子能力：取参、几何域、动作闸、判据契约 |
+| `glb/` | GLB/VRM 容器：结构闸门、导出、UV/贴图/动画探针 |
+| `weight/` · `bind/` · `rig/` | 权重体检、绑前适配、骨架读数与骨族判词 |
+| `part/` · `uv/` · `head/` · `hair/` | 拆件、UV 岛与面集、头部对齐、发束 |
+| `anim/` · `pose/` · `hand/` · `skirt/` | 动作探针、姿态重生、手部验收、裙骨 |
+| `probes/` · `shot/` | Blender 侧读数探针、渲染与取景 |
+| `tests/` | 全部单测（`run.py selftest` 唯一执行入口） |
+| `fixtures/` | 面集 / 金值 / 公开样例（`fixtures/demo/`） |
+| `defect_viewer/` | 网页控制台前端 + 契约 |
+| `reports/` | 账仓挂载点：读数 JSON 与渲染 png（不在本仓 git 里） |
+
+按名字找脚本：`run.py tools`；按符号反查：`run.py symbols <函数名>`；按引用反查：`run.py refs <脚本名>`。
+
+## 工程规范（维护者 / 贡献者）
+
+### 口径规约：面集为权威，启发式只做体检
+
+部件范围（头发集、贴片组、拆分账）一律落成**可版本化的面集清单**（`fixtures/*.json`），
 manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair + body = total）。
 
 - 任何"按高度 / 面积 / 壳数 / UV 岛"的自动规则只能当体检，**不能当作部件口径**，
@@ -36,7 +129,7 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
   独角兽常服没有独立贴片组（眼睛画在 2,991 面脸壳的贴图上），拿 442 去断言会永远失败。
 - 清单缺失时断言必须写 `unverified`，不许用启发式凑一个通过。
 
-### 破坏性动作要过拓扑守卫
+#### 破坏性动作要过拓扑守卫
 
 针类缺陷默认建议「删面重建」，但**建议不是许可**。`core/actiongate.py` 在动手前判三件事：
 
@@ -46,10 +139,9 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 
 全库 3395 个待删面实测：**3346（98.6%）可安全删，49 必须拒，0 件未判定**。
 检出精度（`quadq`，对负例分离 449 倍）与操作许可是两回事，分别验收。
+判据与回放在主仓 [`845-action_safety_gate`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/845-action_safety_gate_2026-12-13.md)；负控 [`tests/test_actiongate.py`](tests/test_actiongate.py)（8 组，<1s）。
 
-判据与回放在 `../docs/845`；负控 `tests/test_actiongate.py`（8 组，<1s）。
-
-### 夹具清单（互不可混用）
+#### 夹具清单（互不可混用）
 
 | 夹具 | 资产 | 面数 | 说明 |
 |---|---|---|---|
@@ -59,7 +151,7 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 **禁止混用**：`fanai_face_442_faces.json` 只能配私服合并体（29,807 面 / 65 壳），
 拿去断言独角兽会永远 fail —— 独角兽没有独立贴片组，眼睛画在 2,991 面脸壳的贴图上。
 
-## 出图取景统一入口
+### 出图取景统一入口
 
 **渲染不是调相机，是先把坐标烘对。** 模型在 Blender 里常带一个不显示的 `matrix_world`（缩放/旋转），
 你直接量 `me.vertices` 拿到的是局部坐标，跟世界坐标对不上——同一个月踩过两次：一次让球穿出画面 2cm，一次让相机对着空气拍。
@@ -67,21 +159,22 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 正确顺序就三步：`bake_world(obj)` 把 `matrix_world` 烘进网格 → `world_bounds()` 取真实 bbox → `ortho_setup()` + `shot()` 对准。
 **不要用 `me.vertices` 直接算 bbox，也不要手写相机欧拉角。** 12 条单测钉住朝向、取景与守门。
 
-出图之后还有四道闸（空图 / 裁边 / 基线冻结 / 同帧+N视图），一页纸见主仓 `docs/1166-shot_pipeline_onepager`；
-哪些出图点该接、哪些不接，见 `docs/1167-render_site_triage`。三种入口：
+出图之后还有四道闸（空图 / 裁边 / 基线冻结 / 同帧+N视图），一页纸见主仓
+[`1166-shot_pipeline_onepager`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/1166-shot_pipeline_onepager_2026-12-08.md)；
+哪些出图点该接、哪些不接，见主仓 [`1167-render_site_triage`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/1167-render_site_triage_2026-12-08.md)。三种入口：
 
 - 单帧成品：`render_common.render_to(scene, path)`——特写/局部图显式 `guard=False`
 - 剪影链：`shotlib.render()` 自带 alpha 全 0 自检（只判有没有东西）
 - 序列：`shot_util.assert_sequence_samples(首/中/尾)`——只判空，不判构图（绕圈贴边合法）
 
-## 门禁分层：两层职责 + 三级执行
+### 门禁分层：两层职责 + 三级执行
 
 门禁分为**两层**，它们是不同职责边界，**不是包含关系**，也不能互相塞规则：
 
 | 层 | 规则数 | 管什么 | 怎么跑 |
 |---|---|---|---|
 | 基础层 `run_tree` | 9 | 一棵工具树是否满足**项目无关**的完整性要求（入口能跑、引导块不重复、公共层不断供…） | `toollint.py --tree <目录>`，可量任意第三方树 |
-| 项目层 | 30 | rigcheck-tools **自身**的资产、索引、报告与仓库约定（016 收录、基线增量、stdio 兜底…） | `toollint.py` / `--tier fast\|full` |
+| 项目层 | 30 | rigcheck-tools **自身**的资产、索引、报告与仓库约定（016 收录、基线增量、stdio 兜底…） | `toollint.py --tier fast\|full` |
 
 项目层内部再按**执行时机**分三级 —— 这是工程取舍，不是严格性取舍：
 
@@ -97,84 +190,43 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 
 关于「判定输入可信性」——`run_tier` 会在扫描前后各取一次收据（`workspace_stability_check`：git 视图 + 被扫文件内容摘要）。有变化即 `rc=2`，明说结论不可信。**它的边界要记住**：前后摘要相同不代表扫描期间没发生「改了又改回」，真正的原子保证只能对固定 git tree / 独立 worktree 跑门禁。所以它叫 stability，不叫 atomic。
 
-## 快速开始
+### 本地启用 hooks（clone 后一次）
 
-工具仓要作为 `_rigcheck` 子目录放进工作根（手册 `docs/` 在主仓 `AI-3d-model-library`，不在本仓）。**工具+账两仓缺一不可**：
-本仓只放代码，读数与台账在账仓 `rigcheck-data` 里，各仓的生成块与 `status` 都从它取数。
-
-```bash
-git clone https://github.com/eghrhegpe/AI-3d-model-library.git
-cd AI-3d-model-library
-git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
-git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
-```
-
-资产工作以**资源区 `rigcheck-assets`（或成品区 `rigcheck-dist`）为工作根**——仓根即资产根，工具链直接在里面跑：
+`.githooks/` 是版本化钩子入口，不随 clone 自动生效：
 
 ```bash
-git clone https://github.com/eghrhegpe/rigcheck-assets.git ../rigcheck-assets
-cd ../rigcheck-assets
-git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
-git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
-python _rigcheck/run.py status                 # 秒级刷状态（权威台账在 rigcheck-dist）
-python _rigcheck/run.py brief . --asset 资产名  # 单个资产
-python _rigcheck/run.py doctor --public        # 公开 clone 形态体检（见下）
-python _rigcheck/run.py serve --port 9000      # 网页控制台：7 个页签（含台账）
+git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、工具仓、账仓）
 ```
 
-### 公开 clone 上 `doctor` 为什么会红
+挂上后 pre-commit 做本次 staged 的定向检查，pre-push 跑 `--tier fast`。要临时放过用 `SKIP_PRECOMMIT=1`（会记进 `.git/precommit_skips.log`，不会静默），别用 `--no-verify`。
 
-公开仓只收 `*.md` + `asset.json`，模型二进制、`.work/` 与「料」（探针可重跑的 png/dump）都不进任何库。
-所以 `status`/`docslint`/`table`/`critique` 在无件 clone 上**必然红**，红项与真回归混在一起，闸门就没有信号了。
+## 文档在哪
 
-`doctor --public` 把这些**已登记**的缺件条降级成 `·` 并标注 `[public] 预期缺件：原因`，单列豁免计数；
-**没登记的 red 一律照红**（例如「命名不合规」、以及账仓没 clone 到位时的「真源塌缩」——后者是装错，不是缺件）。
-判据放宽到「已知缺件」，不放宽到「所有红」。登记表在 `run.py` 的 `PUBLIC_EXPECTED`，新增类别要写进那里并配回归用例。
+本仓 `*.md` 只保留这一份 README；判断「为什么这么判、当时踩了什么坑」都在主仓 `docs/`，GitHub 上直接点：
 
-有二进制的机器请跑不带 `--public` 的 `doctor`，两种模式不互相代替。
+| 你想要的 | 链接 |
+|---|---|
+| 闸门手册、`run.py` 子命令说明 | [`001-RIGCHECK.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/001-RIGCHECK.md) |
+| 工具全景索引（逐脚本用途） | [`016-tool_index`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/016-tool_index_2026-11-29.md) |
+| 死路总表（同一坑不踩第二遍） | [`149-agents_slim`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/149-agents_slim_2026-11-30.md) |
+| 出图链路一页纸 / 渲染接入取舍 | [`1166`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/1166-shot_pipeline_onepager_2026-12-08.md) · [`1167`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/1167-render_site_triage_2026-12-08.md) |
+| 拓扑安全守卫（删面许可判据） | [`845`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/845-action_safety_gate_2026-12-13.md) |
+| 全库文档总索引 | [`docs/README.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/docs/README.md) |
+| 入口宪法（预算 / 目录约定 / 十条红线） | [`AGENTS.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/AGENTS.md) |
 
-读数全部落盘为 JSON，可脚本直读。给 AI 用：三仓都在时，`../docs/` 就是操作手册，它能自己跑检查、按台账出结论。
-
-## 缺陷查看器（defect_viewer）
-
-`defect_viewer/` 是本仓的网页控制台：读 `reports/` 下的 JSON 与图片，用缩略图墙 + 3D 舞台看缺陷分布，点进单个资产能逐条看警告。
-
-```sh
-python3 run.py serve      # 起本地服务，浏览器打开提示的地址
-```
-
-警告分三档：红 = 关键错误（如交付件缺失）、黄 = 可操作警告（如冻结指纹不一致）、灰 = 信息级（存量件普遍缺、不是坏件）。
-
-改警告配色、严重度判定或概览页布局之前，先读
-[`defect_viewer/OPTIMIZATION_LOG.md`](defect_viewer/OPTIMIZATION_LOG.md)——那里记了每一档为什么这么分、哪些代码是「规则未记/未冻结」这类**存量普遍缺**，以及 2026-12-10 那轮验证过的 bug。别把灰色调回黄色：12 个资产 8 个超线时，「满屏警报」等于「没有警报」。
+读数与台账不住在本仓：`reports/` 是账仓 [`rigcheck-data`](https://github.com/eghrhegpe/rigcheck-data) 的挂载点，clone 到位才有数。
 
 ## 兼容性
 
-支持 Tripo / 混元生成的 OBJ / GLB 模型，按项目分类存放。本机需装 Python 3 + Blender 5.x（只在某些渲染 / 探针里用）；Blender 不在 PATH 就设 `RIGCHECK_BLENDER`。
+- **Python 3.10+**；`status` / `doctor` / `gate` / `quickcheck` / `toollint` 为纯标准库，**不需要 Blender**。
+- **Blender 5.x 仅渲染 / 形变 / 动作探针需要**（当前基线 5.2.5）。查找顺序：`RIGCHECK_BLENDER` → `BLENDER_EXE` → `PATH` → `~/dev/_tools/blender*` → `~/opt/blender*` → `/opt/blender*` → `/usr/local/bin`·`/snap/bin`。没装不影响 quickcheck，相关检查会明写「跳过」。
+- 输入：Tripo / 混元生成的 OBJ / GLB，以及 VRM 1.0（容器即 glTF 二进制，读数口径不变）。
+- `numpy` 可选：装了加速权重扫描，没装走 struct 慢路径，**读数语义不变**。
 
 ## 不做什么
 
 不自动修模、不替你绑骨、不判美丑。只回答「哪里有问题、该往哪走」；生成阶段就缺件 / 坏拓扑的，回生成端局部重绘。
 
+## 许可
 
-
-**说明手册已迁到 `docs/001-RIGCHECK.md`**（2026-11-28）。为什么要迁：经验写在 `_rigcheck/reports/*.md` 里没人会去翻，
-同一条结论被两路各自重验了一遍；现在**所有 `*.md` 一律进 `docs/`**，这里只留脚本和数据。
-
-| 你想要的 | 去哪 |
-|---|---|
-| 怎么跑闸门、判据口径、五条检测、基线、坑 | `docs/001-RIGCHECK.md` |
-| 每条结论的原始读数（`*_gate.json` / `*_seam_slip.json` / `*_obj_peek.json`） | 本目录 `reports/` |
-| 目检渲染（`*.png`） | 本目录 `reports/`（含 `reports/honami/`、`reports/luhua/`、`reports/ds/`） |
-| 项目级标准与决策记录 | `../docs/` |
-| 入口宪法（死路表 / 预算 / 目录约定） | `../AGENTS.md` |
-
-一条命令出结果（cwd 在资产根目录）：
-
-```powershell
-python _rigcheck\run.py deliver --asset ch_x --blend x.blend --glb x.glb --out 资产目录\asset.json
-python _rigcheck\run.py budget .          # 入场预算
-python _rigcheck\run.py gate .            # 整棵树结构闸门
-```
-
-新写文档请直接写进 `../docs/`，不要在本目录留 `*.md`（本文件是唯一的例外，因为它必须对得上目录名）。
+本仓暂未声明许可证（无 `LICENSE`），按「保留所有权利」理解：引用方法与结论请注明出处，复用代码前先联系作者。
