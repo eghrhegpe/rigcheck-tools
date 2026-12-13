@@ -1,0 +1,14 @@
+{
+ "_note": "拉伸退化判据的数值门槛（2026-12-13 Task #8）。与 configs/metric_gates.json 同规矩：每个数必须说明它由什么数据夹出来、哪部分没验。代码里不写默认值，缺这个文件就抛错。",
+ "abs_margin_mm": 0.3,
+ "what_abs_margin": "绝对伸长 p95 的可容忍变化量（mm）。小于它视为「没变」，不据此判恶化。",
+ "evidence_domain": "本资产（koharu_dessert）60° 两版本：3.060×/11.34mm → 3.232×/11.14mm，实测差 -0.20mm；给 0.3mm 是让 0.2mm 量级的波动不被读成改变。",
+ "basis": "同资产同动作段（f26–f55）读数；该段 p95 的逐帧跳变未单独统计。",
+ "unverified": "跨资产未验证：不同网格密度下 p95 对采样极敏感（这正是比值门的病）。迁移到芳乃/丛雨前必须重夹，不可照搬。",
+ "ratio_margin": 1.02,
+ "what_ratio_margin": "伸长比值（L_new/L_old）的相对门槛倍数：current > baseline × 该值才算比值恶化。",
+ "ratio_margin_basis": "同一组数据：3.232/3.060 = +5.6%。取 1.02（2%）让它落在门槛之上，属于「比值确实动了」而不是浮点噪声；但它现在只是辅助判据。",
+ "ratio_margin_unverified": "没有做重复测量的方差统计；2% 是工程判断，不是夹逼出来的。",
+ "spatial_rule": "超阈边条数增、且 affected_span_mm 不减，才算扩散；条数增但跨度缩 = 局部尖刺，不升判词。",
+ "spatial_unverified": "affected_span_mm 目前按超阈边所涉 z 跨度记；尚未验证它对「两片裙不同岛同时异常」的表述能力。"
+}
