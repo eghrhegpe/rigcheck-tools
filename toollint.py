@@ -3565,11 +3565,15 @@ def check_guard_wiring(here: Path) -> dict:
                   capture_output=True).stdout
     rels = [x.decode("utf-8", "replace") for x in raw.split(b"\0") if x]
     corpus = {}
+    unreadable = []
     for rel in rels:
         try:
             corpus[rel] = (here / rel).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            pass
+        except OSError as e:
+            # 读不了的件不进语料，但**要记账**：静默跳过会让「声明了却查不到调用者」失真
+            unreadable.append(f"{rel}（{type(e).__name__}）")
+    if unreadable:
+        res["unreadable"] = unreadable[:5] + ([f"… 共 {len(unreadable)} 件"] if len(unreadable) > 5 else [])
     decl = [r for r, t in corpus.items()
             if _re.search(r"^SAFETY_BOUNDARY\s*=", t, _re.M)]
     if not decl:

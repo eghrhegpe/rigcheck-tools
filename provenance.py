@@ -141,7 +141,7 @@ def report(paths, root=None, ci=None, out=print) -> int:
             try:
                 name = Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
             except ValueError:
-                pass
+                name = str(path)      # 不在 root 内：显示绝对路径，不是错误
         print_label = label(name, r)
         out("  · " + print_label)
         rc = max(rc, strict_rc(r["state"], ci))
