@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-from shell_bbox_match import load_obj, match, shells
+from shell.shell_bbox_match import load_obj, match, shells
 
 # 夹具在工具仓自己的 .work 里（不入库）：按模块位置解析，不依赖 cwd
 FIXTURE = Path(__file__).resolve().parent.parent / ".work/trials/t3_features/b1_features.obj"

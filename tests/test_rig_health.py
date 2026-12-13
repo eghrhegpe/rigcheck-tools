@@ -9,7 +9,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from rig_health import (INF_MAX, VOL_DROP, classify_orphans, health_issues, is_fk_prop,
+from rig.rig_health import (INF_MAX, VOL_DROP, classify_orphans, health_issues, is_fk_prop,
                         mask_diff, scan_all, silhouette_grid, spread_ratio, volume_ratio,
                         weights_stats)
 from rigcheck_util import ensure_utf8_stdio, fixture_snapshot, rebind_snapshots
