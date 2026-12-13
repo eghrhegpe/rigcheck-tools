@@ -86,6 +86,8 @@ def is_blender(meta):
 
 
 TOOLS = {
+    "hook_integrity_check": {"file": "hook_integrity_check.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "门禁真的在 Git 执行路径里：resolved/installed/executable/invoked 四级，抓「装了但没被调用」"},
     "cleanroom_audit": {"file": "cleanroom_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "干净检出三判据：第三方 import 须 requirements 声明 / 测试裸名 import 须自举 / 依赖件须入库；--check 供 CI，--write 下调基线"},
     "shot_report": {"file": "shot/shot_report.py", "runner": "py", "digest": None, "entry": "raw",
