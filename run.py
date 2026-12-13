@@ -2727,6 +2727,16 @@ def cmd_overlay(a) -> int:
     return rc
 
 
+def cmd_quickcheck(a) -> int:
+    """单模型零配置体检：实现体在 core/quickcheck.py（纯 Python，不开 Blender）。
+
+    与 `budget`/`rigfit` 的区别只有一条：**输入是单个模型文件，不是资产目录**——
+    判据仍走 glb_gate 与 BUDGET_TIERS，不在这里另立阈值。
+    """
+    from core.quickcheck import check as _qc_check
+    return _qc_check(a.model, a.target, a.out or None, bool(a.json), bool(a.strict))
+
+
 def cmd_rigfit(a) -> int:
     """绑前适配度预检：判定与动作清单来自实测墙（详见 rigfit.py 头注）。"""
     import rigfit
@@ -6431,6 +6441,17 @@ def _parse_bind(sub, common):
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
     rf.add_argument("--json", default="", help="机读判定落盘（R41-F2：S4 入口证据可固化，不再只靠 stdout）")
     rf.set_defaults(func=cmd_rigfit)
+
+    qc = sub.add_parser("quickcheck",
+                        help="单模型零配置体检：结构 + 面/骨预算（不要资产根、不要 asset.json、不要 Blender；装成包后是 `rigcheck quickcheck`）",
+                        parents=[common])
+    qc.add_argument("model", help="模型文件 .glb / .vrm")
+    qc.add_argument("--target", default="pc", choices=sorted(BUDGET_TIERS),
+                    help="目标平台预算档（与 budget/rigfit 同一套 BUDGET_TIERS）")
+    qc.add_argument("--out", default="", help="报告目录（默认 ./.quickcheck）")
+    qc.add_argument("--json", action="store_true", help="机读报告打到 stdout（同时照旧落盘）")
+    qc.add_argument("--strict", action="store_true", help="WARN 也算失败（退出码 1，接 CI 用）")
+    qc.set_defaults(func=cmd_quickcheck)
 
     hd = sub.add_parser("hand", help="手部验收一条命令（指数量/蹼比/跨链串/覆盖/动作档）",
                         parents=[common])

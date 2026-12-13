@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rigcheck-tools"
+version = "0.1.0"
+description = "3D 角色资产体检闸门：GLB 结构 / 面骨预算 / 权重解剖（纯 Python，Blender 可选）"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+rigcheck = "rigcheck_cli:main"
+
+[tool.setuptools]
+# 只装这一个转发包：真正的实现在仓库里原地跑（可编辑安装），
+# 避免把 1500 个脚本打成一个巨大 wheel 再和源码分叉。
+packages = ["rigcheck_cli"]
