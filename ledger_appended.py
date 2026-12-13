@@ -105,6 +105,11 @@ def apply(T):
         "purpose": "测试生命周期审计：skip 分 environmental/temporary/obsolete，"
                    "temporary 必须带 skip-until；伪 skip（print+return）单列；基线只拦新增"}
 
+    T["gate_mutation_probe"] = {"file": "gate_mutation_probe.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "判据变异探针：每条判据喂一个确定违规的最小坏例，断言必须叫。"
+                   "回答「判据是不是活的」，不是「覆盖够不够」；不跑的显式 SKIP 不计通过"}
+
     T["fuzz_census"] = {"file": "fuzz_census.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "动态攻击：畸形参数喂非 bpy CLI，数 traceback；基线 22/167，只拦新增"}
