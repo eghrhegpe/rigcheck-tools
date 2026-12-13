@@ -1797,7 +1797,11 @@ def _collect_reports(ctx):
     rec["bone_axis"] = dp.get("bone_axis_outside") or []
     # ② 结构闸门明细（R24-F3）：glb_gate findings 原来只进 asset.json、控制台只见三态字母；
     # 只摘 verdict+code+msg，不搬全量 findings 原文（status.json 保持摘要口径）。
+    # 绑定产物被删走后，asset.json 里的旧 checks 仍会留一份「当日 PASS/WARN」；
+    # GLB 不在就不透出闸门明细，免得控制台拿已不存在的件当现状（2026-12-14 重绑前清场）。
     gg = checks.get("glb_gate") or {}
+    if not (((rec.get("files") or {}).get("glb") or {}).get("exists")):
+        gg = {}
     rec["glb_gate_brief"] = ({"verdict": gg.get("verdict"),
                               "findings": [{"level": f.get("level"), "code": f.get("code"),
                                             "msg": (f.get("msg") or "")[:200]}
