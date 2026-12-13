@@ -23,6 +23,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+_TRACKED_CACHE: dict = {}
+
+
 def tracked_rels(here):
     """HEAD 里每个脚本的**相对路径**（根级 `foo.py`；族目录 `fam/foo.py`）。
 
@@ -30,12 +33,20 @@ def tracked_rels(here):
     「同名同干」的根件与族件在列表里变成两行完全相同的裸名（`docs/016` 实测
     每个 glb 件印两遍）。命名要路径，覆盖要词干——两件事分开给。
     """
+    # 进程内缓存（2026-12-13 实测）：`_scripts(here)` 一次 run 被调 4+ 次，
+    # 每次都是一整遍 `git ls-tree -r HEAD`（输出上万行），占掉 run 的十几秒未归因时间。
+    # 一个进程内 HEAD 不会变；需要时调 invalidate()。
+    _key = str(Path(here).resolve())
+    if _key in _TRACKED_CACHE:
+        return _TRACKED_CACHE[_key]
     try:
         cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
                             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
+        _TRACKED_CACHE[_key] = None
         return None
     if cp is None or cp.returncode != 0:
+        _TRACKED_CACHE[_key] = None
         return None
     fams = {d.name for d in family_dirs(here)}
     out = set()
@@ -47,7 +58,8 @@ def tracked_rels(here):
             out.add(n)
         elif len(parts) == 2 and parts[0] in fams:
             out.add(n)                     # 族目录件：保留前缀，避免与根件撞行
-    return sorted(out)
+    _TRACKED_CACHE[_key] = sorted(out)
+    return _TRACKED_CACHE[_key]
 
 
 def tracked_stems(here):
@@ -62,9 +74,10 @@ _FAMILY_STEMS: dict = {}
 
 
 def invalidate():
-    """清空族目录缓存（长驻进程里改了目录结构时用；测试进程不需要）。"""
+    """清空族目录与 git 清单缓存（长驻进程里改了目录结构 / 提交后要重读时用）。"""
     _FAMILY_CACHE.clear()
     _FAMILY_STEMS.clear()
+    _TRACKED_CACHE.clear()
 
 
 def family_stems(here) -> dict:
@@ -179,7 +192,6 @@ def family_dirs(here) -> list[Path]:
             out.append(d)
     _FAMILY_CACHE[key] = out
     return out
-
 
 def script_paths(root=None):
     """根级脚本（Path 列表，已排序，排除 __init__.py）。**盘上有的都算**，含未提交新件。"""
