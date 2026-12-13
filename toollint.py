@@ -109,8 +109,12 @@ RE_BLENDER_PATH = re.compile(
     r"|[\"'][^\"'\n]*/blender[\"']"                                # 引号内绝对/相对安装路径
 )
 SHIM_MARK = "runpy.run_path"
-SKIP_DIRS = {".git", "upstream", "node_modules", "__pycache__", "legacy", "papers", "reference", "vendor"}
+SKIP_DIRS = {".git", "upstream", "node_modules", "__pycache__", "legacy", "papers", "reference",
+             "vendor", ".venv"}   # .venv：3116 行的第二份定义被并进来（2026-12-13）
 SKIP_DIRS.add(SNAPSHOT_BACKUP_DIR)   # 快照夹整夹退出版本控制，.work 影子副本扫描别把它当第二份（149）
+# ⚠ 本名字只许在这一处赋值：原先 3116 行还有一份（含 .work），静默覆盖了这份，
+# 导致 check_shim_copies 看不到任何 `.work` 影子副本、恒绿（2026-12-13 实测）。
+# 引用索引那条另有口径，叫 REF_SKIP_DIRS，不要复用本名。
 
 # 读盘缓存：27 条规则各自 glob 再读一遍，同一份文件被开 2~4 次；实测 7933 次 open / 42s，
 # 其中约 2/3 是重复读。本闸是一次性 CLI、进程即退，所以直接给 Path.read_text 挂一层缓存，
@@ -3113,7 +3117,7 @@ def _prune_text(src: str, block, key: str, value):
     return src[:m.end()] + nb + src[i:], True
 
 
-SKIP_DIRS = {".git", ".work", "upstream", "node_modules", "__pycache__", ".venv", "legacy"}
+REF_SKIP_DIRS = {".git", ".work", "upstream", "node_modules", "__pycache__", ".venv", "legacy"}
 
 
 def _refs_index(root: Path, suffixes=(".py", ".md")) -> list:
@@ -3124,7 +3128,7 @@ def _refs_index(root: Path, suffixes=(".py", ".md")) -> list:
     """
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        dirnames[:] = [d for d in dirnames if d not in REF_SKIP_DIRS]
         for fn in filenames:
             if not fn.endswith(suffixes):
                 continue
