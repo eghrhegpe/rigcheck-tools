@@ -813,6 +813,11 @@ TOOLS = {
         "digest": ("裙", "度量"),
         "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
     },
+    "skirt_name_override": {
+        "file": "skirt/skirt_name_override.py", "runner": "lib",
+        "digest": ("裙", "名字"),
+        "purpose": "按显式对象/骨名重建候选集（SKIRT_OBJS/LEG_OBJS/LEGNAMES/GRP/CAND），边界层名字归一化的第一步；被 cloth_long / miko 放行共用",
+    },
     "units_contract": {
         "file": "units_contract.py", "runner": "blender", "digest": ("HEIGHT ", "MATH", "JSON"),
         "entry": "raw",

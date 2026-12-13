@@ -2466,7 +2466,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/vcorr":
             # GLB 顶点号 vs defect 读数顶点序的对拍（P0 接线）：按 (glb, data) 的
             # mtime+size 缓存，重复开同一资产不再重算（单件 ~4s，只读文件）。
-            from urllib.parse import parse_qs
+            # parse_qs 已在模块顶 import —— 这里再写局部 import 会把它变成 do_GET 的
+            # 局部名，之前所有分支的 parse_qs 全都 UnboundLocalError（R38-F91）。
             qs = parse_qs(urlparse(self.path).query)
             def _r(raw):
                 """站内 URL 路径（/_rigcheck/...）或仓库相对路径，都落到真实文件；不在就空。"""

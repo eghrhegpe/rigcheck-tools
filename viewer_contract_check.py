@@ -65,6 +65,16 @@ def main():
             sys.exit(f"--fixture 夹具目录下没有 defect/<资产>/：{froot}")
         a.asset = dirs[0]
         print(f"[contract_check] 夹具模式：合成读数 {a.asset}（真实 reports/defect 为空也能跑完四页）")
+        # 锐评台账页（/api/critique）读 reports/critique/ledger.json，而 reports/ 在 .gitignore 里
+        # → CI 新 clone 一定没有它，第 10 步会红在「台账不可达」。
+        # 夹具模式补一份种子台账（真件的裁剪副本，结构/引用完整），只补不覆盖。
+        led = os.path.join(HERE, "reports", "critique", "ledger.json")
+        seed = os.path.join(froot, "critique", "ledger.json")
+        if os.path.isfile(seed) and not os.path.exists(led):
+            os.makedirs(os.path.dirname(led), exist_ok=True)
+            import shutil
+            shutil.copyfile(seed, led)
+            print(f"[contract_check] 夹具模式：补种子台账 → {os.path.relpath(led, HERE)}")
 
     contract = read_json(os.path.join(HERE, "defect_viewer", "contract.json"))
     # 启动冒烟：注入最早期的错误采集（addScriptToEvaluateOnNewDocument 在页面脚本前执行，
