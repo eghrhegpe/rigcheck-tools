@@ -1026,11 +1026,31 @@ def check_family_health(here: Path):
         res["error"] = f"无法 import registry：{e}"
         return res
     fams = [d.name for d in registry.family_dirs(here)]
-    if not fams:
+
+    # 疑似族：严格族目录判定要求「目录里**所有** py 都以 <目录名>_ 开头」，
+    # 于是混进 1-2 个杂件就会让整族掉出判定——2026-12-13 实测：skirt/ 多了
+    # dump_coords.py 与 render_zoom.py，族目录从 22 掉到 21，
+    # 79 个合规件的卫生检查**静默消失**，而门禁只表现为「checked 少了」。
+    # 静默缩小覆盖面比报红糟得多，所以这里补一层：过半合规就仍纳入检查，并把杂件报出来。
+    res["stray"] = []
+    extra = []
+    for d in sorted(here.iterdir()):
+        if not d.is_dir() or d.name.startswith((".", "_")) or d.name in fams:
+            continue
+        pys = [p for p in d.glob("*.py") if p.name != "__init__.py"]
+        if len(pys) < 5:
+            continue
+        okn = [p for p in pys if p.name.startswith(d.name + "_")]
+        if len(okn) * 2 >= len(pys):
+            extra.append(d.name)
+            for p in pys:
+                if not p.name.startswith(d.name + "_"):
+                    res["stray"].append(f"{d.name}/{p.name}")
+    if not fams and not extra:
         res["skipped"] = "无族目录：分层尚未开始"
         return res
     files = []
-    for fam in fams:
+    for fam in fams + sorted(extra):
         files += [p for p in sorted((here / fam).glob("*.py")) if p.name != "__init__.py"]
     if not files:
         return res
@@ -3435,6 +3455,10 @@ def _tier_verdict(name, res):
             return 0, f"跳过（{res['skipped']}）"
         if res.get("error"):
             return 2, "判不了：" + res["error"]
+        stray = res.get("stray") or []
+        if stray:
+            return 1, (f"族目录混入不合前缀件 {len(stray)}：{'、'.join(stray[:3])}"
+                       "（会让该族掉出判定，其余件检查静默消失）")
         bad = len(res["dup_boot"]) + len(res["boot_before_doc"]) + len(res["f821"])
         return (1 if bad else 0), (f"卫生问题 {bad} 处" if bad
                                    else f"{res['checked']} 件引导唯一/位置正确/无未定义名")

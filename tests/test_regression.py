@@ -6515,6 +6515,37 @@ class TestHookIntegrity(unittest.TestCase):
         self.assertFalse(h.prove_invocation(self.root, names=("pre-push",))["proven"])
 
 
+class TestFamilyStray(unittest.TestCase):
+    """族目录混入杂件时：不许把整族排除（那会让合规件的检查静默消失）。
+
+    2026-12-13 实测：skirt/ 多了 dump_coords.py 与 render_zoom.py，
+    严格族判定要求全员合前缀 ⇒ skirt 整族掉出 ⇒ checked 从 380 掉到 300，
+    79 个合规件的卫生检查**静默消失**，门禁只表现为「数字少了」。
+    """
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path as P
+        self._td = tempfile.mkdtemp(prefix="fam_")
+        self.root = P(self._td)
+        fam = self.root / "fam"
+        fam.mkdir()
+        for i in range(5):
+            (fam / f"fam_a{i}.py").write_text("import os as _os, sys as _sys\nX = 1\n",
+                                              encoding="utf-8")
+        (fam / "other.py").write_text("import os as _os, sys as _sys\nY = 2\n", encoding="utf-8")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self._td, ignore_errors=True)
+
+    def test_stray_reported_and_family_still_checked(self):
+        import toollint
+        res = toollint.check_family_health(self.root)
+        self.assertIn("fam/other.py", res.get("stray") or [])
+        self.assertGreaterEqual(res["checked"], 6, "合规件不该因杂件被排除在检查之外")
+
+
 class TestGuardWiring(unittest.TestCase):
     """规则 37：自称安全边界的模块必须真被调用。
 
