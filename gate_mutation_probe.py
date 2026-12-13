@@ -326,8 +326,6 @@ GATE_COVERAGE: dict[str, dict] = {
     "check_mixed_return":         dict(state="not_implemented", requires=(),
                                        reason="同一函数混用 return 与 return None 的判定形态未枚举",
                                        owner=""),
-    "check_readout_fingerprints": dict(state="not_implemented", requires=("asset_snapshot",),
-                                       reason="缺指纹要拿真实读数当输入", owner=""),
     "check_accounts_missing":     dict(state="not_implemented", requires=("asset_snapshot",),
                                        reason="账目缺失对照，需要账仓",
                                        owner=""),
