@@ -54,7 +54,7 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 
 退出码：`0` 过 / `1` 没过 / `2` 没跑成（路径、格式、探针崩溃）。接 CI 加 `--strict` 把 WARN 也算失败；机器可读报告在 `./.quickcheck/quickcheck.json`。
 
-改完文档、样例或打包配置，跑一条 `python3 _rigcheck/run.py pkgcheck` 自检：它会重新核依赖声明、console 入口、样例 sha、样例真跑结果，以及本 README 里命令指向的文件是否还在。红项会直接砸掉上面这段快速开始。
+改完文档、样例或打包配置，跑一条 `python3 _rigcheck/run.py pkgcheck` 自检：它会重新核依赖声明、console 入口、样例 sha、样例真跑结果，以及本 README 里命令指向的文件是否还在。红项会直接砸掉上面这段快速开始。加 `--venv` 更狠：现建一个空 venv、`pip install -e` 装一遍、再用装出来的 `rigcheck` 跑样例（需联网，约半分钟）。
 
 ### 跑整仓（需要资源区或成品区仓）
 

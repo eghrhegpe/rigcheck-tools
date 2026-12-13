@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,23 @@ class TestSelfCheck(unittest.TestCase):
             rep = self_check(root)
             row = [c for c in rep["checks"] if c["id"] == "demo.sha"][0]
             self.assertFalse(row["ok"])
+
+
+class TestVenvOptIn(unittest.TestCase):
+
+    def test_default_has_no_venv_checks(self):
+        # 默认不带 --venv：干净 venv 要联网装 numpy，不能让它成为离线环境的硬门槛
+        rep = self_check(HERE)
+        self.assertFalse([c for c in rep["checks"] if c["id"].startswith("venv.")])
+
+    @unittest.skipUnless(os.environ.get("PKGCHECK_VENV") == "1",
+                         "真建 venv 需联网，设 PKGCHECK_VENV=1 才跑")
+    def test_venv_install_and_help(self):
+        r = subprocess.run([sys.executable, str(HERE / "run.py"), "pkgcheck", "--venv"],
+                           cwd=str(HERE.parent), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("venv.help", r.stdout)
 
 
 class TestCli(unittest.TestCase):

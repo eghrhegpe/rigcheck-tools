@@ -29,7 +29,7 @@ def _check(root: Path, cid: str, fn) -> dict:
     return {"id": cid, "ok": bool(ok), "detail": str(detail)}
 
 
-def self_check(root: Path) -> dict:
+def self_check(root: Path, venv: bool = False) -> dict:
     root = Path(root)
 
     def deps():
@@ -91,8 +91,47 @@ def self_check(root: Path) -> dict:
         _check(root, "readme.demo_cmd", readme_demo),
         _check(root, "readme.run_cmd", readme_run),
     ]
+    if venv:
+        checks.extend(venv_checks(root))
     ok = all(c["ok"] for c in checks)
     return {"tool": "pkgcheck", "verdict": "PASS" if ok else "FAIL", "checks": checks}
+
+
+def _run(cmd, cwd=None, timeout=300):
+    import subprocess
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=timeout)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def venv_checks(root: Path) -> list:
+    """真建一个空 venv、pip install -e 工具仓、再照 README 跑两条命令。
+
+    联网装 numpy/setuptools，所以只在 --venv 时跑；离线环境不传这个开关就不受影响。
+    """
+    import tempfile
+    root = Path(root).resolve()
+    checks = []
+    with tempfile.TemporaryDirectory() as d:
+        v = Path(d, "venv")
+        rc, out = _run([sys.executable, "-m", "venv", str(v)], timeout=120)
+        if rc != 0:
+            return [{"id": "venv.create", "ok": False, "detail": out[-200:]}]
+        py = v / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        rc, out = _run([str(py), "-m", "pip", "install", "-e", str(root), "-q"], timeout=600)
+        checks.append({"id": "venv.install", "ok": rc == 0, "detail": "pip install -e" if rc == 0 else out[-300:]})
+        if rc != 0:
+            return checks
+        rig = v / ("Scripts/rigcheck.exe" if sys.platform == "win32" else "bin/rigcheck")
+        rc, out = _run([str(rig), "--help"], timeout=120)
+        checks.append({"id": "venv.help", "ok": rc == 0 and "quickcheck" in out,
+                       "detail": f"rc={rc}" + ("" if rc == 0 else f" {out[-200:]}")})
+        fx = root / "fixtures" / "demo" / "demo_bad_rig.glb"
+        rc, out = _run([str(rig), "quickcheck", str(fx), "--target", "quest"],
+                       cwd=d, timeout=180)
+        ok = rc == 1 and "UNWEIGHTED_VERTS" in out and "WEIGHT_SUM" in out
+        checks.append({"id": "venv.demo", "ok": ok, "detail": f"rc={rc} 判词{'齐' if ok else '缺'}"})
+    return checks
 
 
 def render(rep: dict) -> str:
@@ -108,13 +147,15 @@ def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="pkgcheck", description="干净环境能装能跑的自检")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--venv", action="store_true",
+                    help="真建空 venv + pip install -e 再跑 README 两条命令（需联网，约 1 分钟）")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
     a = ap.parse_args(argv)
     root = Path(a.root)
     if not root.is_dir():
         print(f"× 找不到工具仓根：{root}", file=sys.stderr)
         return 2
-    rep = self_check(root)
+    rep = self_check(root, venv=a.venv)
     if a.json:
         print(json.dumps(rep, ensure_ascii=False, indent=1))
     else:

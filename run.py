@@ -2730,7 +2730,8 @@ def cmd_overlay(a) -> int:
 def cmd_pkgcheck(a) -> int:
     """「干净环境能装能跑」自检：pyproject/入口/样例/README 命令是否一致。"""
     from core.pkgcheck import main as pkg_main
-    return pkg_main(["--json"] if getattr(a, "json", False) else [])
+    argv = (["--json"] if getattr(a, "json", False) else []) + (["--venv"] if getattr(a, "venv", False) else [])
+    return pkg_main(argv)
 
 
 def cmd_quickcheck(a) -> int:
@@ -6463,6 +6464,8 @@ def _parse_bind(sub, common):
                         help="干净环境能装能跑的自检：依赖声明 / console 入口 / 公开样例 / README 命令",
                         parents=[common])
     pk.add_argument("--json", action="store_true", help="机读结果打到 stdout")
+    pk.add_argument("--venv", action="store_true",
+                    help="真建空 venv + pip install -e 再跑 README 两条命令（需联网，约 1 分钟）")
     pk.set_defaults(func=cmd_pkgcheck)
 
     hd = sub.add_parser("hand", help="手部验收一条命令（指数量/蹼比/跨链串/覆盖/动作档）",
