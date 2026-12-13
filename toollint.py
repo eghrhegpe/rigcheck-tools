@@ -3551,13 +3551,16 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     _t2 = _time.perf_counter()
     rc = 0
+    _per = {}
     for n in names:
+        _tr = _time.perf_counter()
         try:
             res = _tier_call(n, root, here)
         except CheckUnavailable as e:
             print(f"× {_TIER_TAG[n]}：无法执行（{e}）")
             rc = 2
             continue
+        _per[_TIER_TAG[n]] = _time.perf_counter() - _tr
         r, msg = _tier_verdict(n, res)
         if r > rc:
             rc = r
@@ -3581,6 +3584,8 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     # 账单只报实测，不含推断：先有数再谈优化，别把 65s 当成不可解释的黑箱。
     print("[tier-timing] " + " ".join(f"{k}={v:.2f}s" for k, v in _t.items())
           + f" (files={len(rels)})")
+    _rank = sorted(_per.items(), key=lambda kv: -kv[1])
+    print("[tier-rules] " + " ".join(f"{k}={v:.2f}s" for k, v in _rank))
     print(f"toollint({tier})：{'OK' if rc == 0 else ('FAIL' if rc == 1 else 'UNJUDGED')}")
     return rc
 
