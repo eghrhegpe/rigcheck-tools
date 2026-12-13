@@ -104,6 +104,8 @@ TOOLS = {
         "purpose": "skirt_weight_smooth.py — 对裙摆区域做权重拉普拉斯平滑（改变应变场的唯一便宜杠杆）"},
     "skirt_wpattern": {"file": "skirt/skirt_wpattern.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "链内纵向权重图案重设计（低维乘性因子，不跨链、不新增骨骼）。"},
+    "skirt_zero_cross": {"file": "skirt/skirt_zero_cross.py", "runner": "blender_file", "digest": ("ZERO|", "Traceback"),
+        "purpose": "穿零检查：面被压穿过零面积且与 1 环邻面反目（相对自法线过 90° 不够，整片一起转会假阳）"},
     "mutation": {"file": "mutation.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "注入式反证守卫：证明「注入真的发生过」——防止改错位置后测试仍绿，把空转读成反证通过"},
     "import_smoke": {"file": "import_smoke.py", "runner": "py", "digest": None, "entry": "raw",
