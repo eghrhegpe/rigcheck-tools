@@ -14,11 +14,21 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
 
-from skirt_pen_fix_lib import depths, snap  # noqa: E402
+from skirt_pen_fix_lib import CAND, CHAIN, SKIRT_OBJS, arm, depths, snap  # noqa: E402
+from skirt_guard import measure_guard  # noqa: E402
 
 TAG = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "x"
 TH = 1.0
 sc = bpy.context.scene
+
+# 量不到就别跑：否则 60 帧 "0.000 0" 会被读成"零穿深、全帧通过"
+_ok, _why = measure_guard([pb.name for pb in CHAIN], [len(c) for _, c in CAND])
+if not _ok:
+    print(
+        "NO_MEASURE reason=%s arm=%s n_bones=%d n_skirts=%d skirt_names=%s"
+        % (_why, arm.name, len(arm.pose.bones), len(SKIRT_OBJS), [o.name for o in SKIRT_OBJS])
+    )
+    sys.exit(2)
 rows = []
 for f in range(1, 61):
     sc.frame_set(f)
