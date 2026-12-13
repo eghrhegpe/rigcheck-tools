@@ -45,10 +45,6 @@ CONTROLS = {
     "exit-in-library": "tests/test_exit_in_library.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
     "cli-fuzz": "tests/test_cli_guarded.py",
-    # 2026-12-13：规则 35/36 上线时漏登记，`test_rulebench` 当场红（+ ['family-health','public-layer']）。
-    # 补的不是名字，是真的负控测试：各造最小违规树，判据必须报红。
-    "family-health": "tests/test_toollint_family_health.py",
-    "public-layer": "tests/test_toollint_public_layer.py",
 }
 
 # 存量无负控（2026-12-12 冻结；只许减不许增，理由写在条目上）

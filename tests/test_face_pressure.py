@@ -62,8 +62,8 @@ from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.p
 def tri_row(tri, intent):
     fake = {"parts": [], "faces": tri, "verts": 10, "shells": 1, "shell_merges": {}}
     with mock.patch.object(part_peek, "analyze", return_value=fake), \
-         mock.patch("glb.glb_gate.gate", side_effect=RuntimeError("stub")), \
-         mock.patch("glb.glb_uv_peek.main", side_effect=RuntimeError("stub")):
+         mock.patch("glb_gate.gate", side_effect=RuntimeError("stub")), \
+         mock.patch("glb_uv_peek.main", side_effect=RuntimeError("stub")):
         checks, _r = s3gate.gate_glb(__file__, intent)
     return {c["code"]: c for c in checks}["TRI_BUDGET"]
 

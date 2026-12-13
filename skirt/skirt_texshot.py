@@ -26,12 +26,14 @@ os.makedirs(outd, exist_ok=True)
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 sc = bpy.context.scene
 arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-if arm.animation_data:
+KEEP = os.environ.get("KEEP_ANIM") == "1"
+if arm.animation_data and not KEEP:
     arm.animation_data.action = None
     for tr in list(arm.animation_data.nla_tracks):
         arm.animation_data.nla_tracks.remove(tr)
 for pb in arm.pose.bones:
-    pb.matrix_basis.identity()
+    if not KEEP:
+        pb.matrix_basis.identity()
 try:
     arm.data.vrm_addon_extension.spring_bone1.enable_animation = True
 except Exception:
@@ -39,7 +41,9 @@ except Exception:
 
 th = arm.pose.bones["L_Thigh"]
 KEYS = [(1, 0), (12, 0), (34, deg), (52, deg), (60, 0)]
-if AXIS == "hip":
+if KEEP:
+    pass
+elif AXIS == "hip":
     from mathutils import Matrix
     M = (arm.matrix_world @ arm.data.bones["L_Thigh"].matrix_local).to_3x3()
     ax = (M.inverted() @ Vector((0, -1, 0))).normalized()

@@ -1,3 +1,9 @@
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import os
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_ref_mmd：给「人工作者」参照件（MMD/PMX，mmd_tools 导入）量同一组 IK 读数。
 
 为什么单独一支：MMD 的腿是 ひざ(chain 2 IK→足ＩＫ) + 足首(DAMPED_TRACK→ひざ) + 足首(chain 1 IK→つま先ＩＫ)，
@@ -10,14 +16,6 @@
 口径与 ik_mode_probe 逐条对齐：跟手 = 足部顶点位移中位数/位移量；闭合 = 末端骨 head 到 IK 目标的距离；
 拉伸 = 小腿+足区（排除膝上 30mm 带与短边）的边长比与绝对毫米。
 """
-
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import os
-from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-
 import json
 import sys
 

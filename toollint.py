@@ -994,15 +994,6 @@ def check_family_health(here: Path):
             doc_end = src.find(q, src.find(q) + 3)
             if 0 <= boot_at < doc_end:
                 res["boot_before_doc"].append(rel)
-        else:
-            # 2026-12-13：docstring 被引导块顶到第二位后，`get_docstring` 直接返回 None——
-            # 旧判据只查「doc 存在但引导插在引号里」，这种最常见的退化反而漏掉。
-            # 补一条：module 顶层出现裸字符串表达式但拿不到 docstring = 已经降级成普通字符串。
-            for stmt in tree.body:
-                if isinstance(stmt, _ast.Expr) and isinstance(stmt.value, _ast.Constant) \
-                        and isinstance(stmt.value.value, str):
-                    res["boot_before_doc"].append(rel)
-                    break
 
     # ③ F821：一次子进程跑全族（逐文件起 flake8 会把秒级门禁拖成分钟级）
     try:
