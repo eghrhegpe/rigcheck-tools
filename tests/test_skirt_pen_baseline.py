@@ -32,20 +32,10 @@ def _blend():
 
 
 def _blender():
+    # 路径唯一来源是 blender_path.py（toollint/blender-path 规则）；找不到就 SKIP
     sys.path.insert(0, str(HERE))
-    try:
-        import blender_path
-        p = blender_path.try_find()
-        if p:
-            return str(p)
-    except Exception:
-        pass
-    for c in ("/home/user/dev/_tools/blender-5.2.5-linux-x64/blender", "blender"):
-        if c.startswith("/") and Path(c).is_file():
-            return c
-        if not c.startswith("/"):
-            return c
-    return None
+    import blender_path
+    return blender_path.try_find()
 
 
 class PenBaseline(unittest.TestCase):
@@ -54,7 +44,8 @@ class PenBaseline(unittest.TestCase):
         if blend is None:
             self.skipTest("资产不在本机（_archive 不入 git）：%s" % BASE["asset"])
         bl = _blender()
-        self.assertTrue(bl, "找不到 Blender 可执行")
+        if not bl:
+            self.skipTest("blender_path.try_find() 没找到 Blender")
         with tempfile.TemporaryDirectory() as td:
             cmd = [bl, "-b", str(blend), "--factory-startup",
                    "-P", str(HERE / "skirt" / "skirt_pose_frames.py"), "--",
