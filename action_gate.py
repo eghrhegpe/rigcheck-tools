@@ -27,7 +27,9 @@ from core import topo          # noqa: E402
 
 def _read_obj(path):
     V, F, vt = [], [], []
-    for line in open(path, encoding="utf-8", errors="ignore"):
+    with open(path, encoding="utf-8", errors="ignore") as fh:
+        lines = fh.read().splitlines()
+    for line in lines:
         if line.startswith("v "):
             p = line.split()
             V.append((float(p[1]), float(p[2]), float(p[3])))
@@ -107,7 +109,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.plan:
-        plan = json.load(open(a.plan, encoding="utf-8"))
+        with open(a.plan, encoding="utf-8") as fh:
+            plan = json.load(fh)
         res = gate_plan(plan, a.tree)
         sm = [v.get("summary") for v in res.values() if v.get("summary")]
         tc = sum(x["candidates"] for x in sm)
@@ -129,8 +132,8 @@ def main(argv=None):
         print("（只给拓扑快照；候选面清单请用 --plan，或用 `run.py topofl` 先出蝶形清单）")
 
     if a.json_out:
-        json.dump(res, open(a.json_out, "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=1)
+        import rigcheck_util as ru
+        ru.write_json(a.json_out, res)
         print("写到", a.json_out)
     return 0
 
