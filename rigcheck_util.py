@@ -18,7 +18,10 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
 
 import slots
 
-import numpy as _np
+try:                       # numpy 只加速大数组；纯 stdlib 环境必须能跑（README「numpy 可选」）
+    import numpy as _np
+except ImportError:        # noqa: BLE001 - 缺 numpy 不是错，走下面的纯 Python 兜底
+    _np = None
 
 import contextlib
 import hashlib
@@ -1328,6 +1331,8 @@ def stretch_stats(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
 
     全短边（keep 为空）时回退全量并置 `fell_back`，不静默 NaN。
     """
+    if _np is None:                       # 纯 stdlib 兜底：语义逐字对齐 numpy 分支
+        return _stretch_stats_py(l0, l1, min_edge_mm, rel)
     l0 = _np.asarray(l0, dtype=float)
     l1 = _np.asarray(l1, dtype=float)
     if l0.size == 0:
@@ -1352,6 +1357,49 @@ def stretch_stats(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
         "abs_max_lt_thr": 0.0 if (fell_back or not drop.any()) else float(dmm[drop].max()),
         "abs_p99_mm": float(_np.quantile(dmm[keep], 0.99)),
         "abs_max_mm": float(dmm.max()),
+        "fell_back": fell_back,
+    }
+
+
+def _stretch_stats_py(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
+    """`stretch_stats` 的无 numpy 实现（读数是契约，两条路径必须同值）。
+
+    quantile 用线性插值（与 numpy 默认 method='linear' 同式）：
+    位置 h=(n-1)*q，取 floor/ceil 两点线性插值。
+    """
+    a0 = [float(x) for x in l0]
+    a1 = [float(x) for x in l1]
+    n = len(a0)
+    if n == 0:
+        return {"stretch_p99": float("nan"), "stretch_max": float("nan"),
+                "short_edge_mm": 0.0, "edges_ge_thr": 0, "edges_lt_thr": 0,
+                "abs_max_lt_thr": 0.0, "abs_p99_mm": float("nan"),
+                "abs_max_mm": float("nan"), "fell_back": True}
+
+    def q(vals, frac):
+        sv = sorted(vals)
+        h = (len(sv) - 1) * frac
+        lo, hi = int(h), min(int(h) + 1, len(sv) - 1)
+        return sv[lo] + (sv[hi] - sv[lo]) * (h - lo)
+
+    med = q(a0, 0.5)
+    thr = max(min_edge_mm / 1000.0, rel * med)
+    keep = [i for i, v in enumerate(a0) if v >= thr]
+    fell_back = not keep
+    if fell_back:
+        keep = list(range(n))
+    ratios = [a1[i] / max(a0[i], 1e-9) for i in keep]
+    dmm = [(a1[i] - a0[i]) * 1000.0 for i in range(n)]
+    dropped = [i for i in range(n) if i not in keep]
+    return {
+        "stretch_p99": float(q(ratios, 0.99)),
+        "stretch_max": float(max(ratios)),
+        "short_edge_mm": round(thr * 1000, 2),
+        "edges_ge_thr": len(keep),
+        "edges_lt_thr": 0 if fell_back else len(dropped),
+        "abs_max_lt_thr": 0.0 if (fell_back or not dropped) else float(max(dmm[i] for i in dropped)),
+        "abs_p99_mm": float(q([dmm[i] for i in keep], 0.99)),
+        "abs_max_mm": float(max(dmm)),
         "fell_back": fell_back,
     }
 

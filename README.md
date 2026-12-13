@@ -57,16 +57,20 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 ### 跑整仓（需要资源区或成品区仓）
 
 ```bash
-git clone https://github.com/eghrhegpe/rigcheck-assets.git
-cd rigcheck-assets
+git clone https://github.com/eghrhegpe/AI-3d-model-library.git
+cd AI-3d-model-library
 git clone https://github.com/eghrhegpe/rigcheck-tools.git _rigcheck
 git clone https://github.com/eghrhegpe/rigcheck-data.git  _rigcheck/reports
+git clone https://github.com/eghrhegpe/rigcheck-assets.git ../rigcheck-assets   # 资产根（平级）
+git clone https://github.com/eghrhegpe/rigcheck-dist.git   ../rigcheck-dist     # 成品区 / 权威台账
 
 python3 _rigcheck/run.py status                 # 秒级刷状态（权威台账在 rigcheck-dist）
 python3 _rigcheck/run.py brief . --asset 资产名  # 单个资产
 python3 _rigcheck/run.py doctor --public        # 公开 clone 形态体检（见下）
 python3 _rigcheck/run.py serve --port 9000      # 网页控制台（浏览器打开提示地址）
 ```
+
+只想跑 `status` / `brief` 的话，在资源区仓根 clone 工具仓与账仓即可；**`doctor` 会读主仓 `docs/`（docslint / entrycheck），单靠资源区仓跑必然红那几项**——那不是坏件，是没 clone 主仓。
 
 **工具+账两仓缺一不可**：本仓只放代码，读数与台账在账仓，各仓的生成块与 `status` 都从它取数。
 想看完整工程（`.blend`）而不是只有台账，再 clone 成品区 `rigcheck-dist` 与绑定工作区 `rigcheck-binding`；
@@ -221,7 +225,7 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 - **Python 3.10+**；`status` / `doctor` / `gate` / `quickcheck` / `toollint` 为纯标准库，**不需要 Blender**。
 - **Blender 5.x 仅渲染 / 形变 / 动作探针需要**（当前基线 5.2.5）。查找顺序：`RIGCHECK_BLENDER` → `BLENDER_EXE` → `PATH` → `~/dev/_tools/blender*` → `~/opt/blender*` → `/opt/blender*` → `/usr/local/bin`·`/snap/bin`。没装不影响 quickcheck，相关检查会明写「跳过」。
 - 输入：Tripo / 混元生成的 OBJ / GLB，以及 VRM 1.0（容器即 glTF 二进制，读数口径不变）。
-- `numpy` 可选：装了加速权重扫描，没装走 struct 慢路径，**读数语义不变**。
+- **`numpy` 是运行依赖**（`pip install -e` 会自动装）：全链路几何与权重扫描都要它；`rigcheck_util` 对缺少 numpy 的环境做了兜底，保证报错出现在真正用到它的功能上，而不是启动期。`glb` 单文件闸门本身不依赖 numpy。
 
 ## 不做什么
 

@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "3D 角色资产体检闸门：GLB 结构 / 面骨预算 / 权重解剖（纯 Python，Blender 可选）"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["numpy>=1.24"]
 
 [project.scripts]
 rigcheck = "rigcheck_cli:main"
