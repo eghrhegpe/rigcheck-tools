@@ -213,14 +213,22 @@ def scan_test_bootstrap(root: Path) -> list[dict]:
 
 
 def _tracked(root: Path) -> set[str]:
-    try:
-        cp = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True,
-                            text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    if cp.returncode != 0:
-        return set()
-    return {ln.strip() for ln in (cp.stdout or "").splitlines() if ln.strip()}
+    """「别人 clone 会拿到什么」= HEAD tree ∪ index。
+
+    只读 `git ls-files`（index）不够：用临时索引提交后 index 仍是旧的（本仓的
+    提交纪律就是 `GIT_INDEX_FILE=/tmp/idx`），会把刚提交的件报成未入库。
+    只读 HEAD 也不够：新 `git add` 未提交的件已经「可被 clone 到」（若随后提交）。
+    """
+    names: set[str] = set()
+    for args in (["ls-tree", "-r", "--name-only", "HEAD"], ["ls-files"]):
+        try:
+            cp = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                                text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if cp.returncode == 0:
+            names |= {ln.strip() for ln in (cp.stdout or "").splitlines() if ln.strip()}
+    return names
 
 
 def scan_untracked(root: Path, tracked: set[str] | None = None) -> list[dict]:
