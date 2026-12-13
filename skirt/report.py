@@ -63,12 +63,12 @@ def markdown(rep):
             lines.append("")
             continue
         lines.append("")
-        lines.append("| 面 | 档 | 帧段 | 采样数 | 谷底比 | 最小 cos |")
-        lines.append("|---|---|---|---|---|---|")
+        lines.append("| 面 | 档 | 帧段 | 采样数 | 区间谷底 | 面级谷底 | 最小 cos |")
+        lines.append("|---|---|---|---|---|---|---|")
         for e in ob["episodes"]:
-            lines.append("| %d | %s | f%.2f–f%.2f | %d | %.1f%% | %s |" % (
+            lines.append("| %d | %s | f%.2f–f%.2f | %d | %.1f%% | %.1f%% | %s |" % (
                 e["face"], e["label"], e["start_frame"], e["end_frame"], e["n_samples"],
-                e["min_ratio"] * 100,
+                e["min_ratio"] * 100, e.get("face_min_ratio", e["min_ratio"]) * 100,
                 "—" if e["min_cos"] is None else "%.3f" % e["min_cos"]))
         lines.append("")
         if ob["clusters"]:

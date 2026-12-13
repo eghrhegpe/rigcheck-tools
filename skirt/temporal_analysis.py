@@ -94,6 +94,7 @@ def episodes(codes, ratio, cos_new, frames, thr=TH.DEFAULT):
                 "end_frame": float(frames[e]),
                 "n_samples": int(e - s + 1),
                 "min_ratio": round(float(np.nanmin(seg_ratio)), 4),
+                "face_min_ratio": round(float(np.nanmin(ratio[:, f])), 4),
                 "min_cos": round(float(np.nanmin(seg_cos)), 3) if np.any(np.isfinite(seg_cos)) else None,
                 "worst_frame": float(frames[s + k]) if len(seg_cos) else float(frames[s]),
             })
