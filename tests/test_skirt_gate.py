@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
 from skirt import geometry_metrics as GM
-from skirt import topology as TP
+from skirt import skirt_topology as TP
 from skirt import temporal_analysis as TA
 from skirt import thresholds as TH
 from skirt import report as RP
