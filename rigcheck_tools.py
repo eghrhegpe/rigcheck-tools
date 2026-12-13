@@ -816,6 +816,11 @@ TOOLS = {
         "entry": "raw",
         "purpose": "单位/身高契约：骨锚点量 Head-脚身高（避开撑盒占位体），audit 出各骨 frac 表；1 单位/厘米制判死而非静默算错",
     },
+    "minwarp_glb": {
+        "file": "minwarp_glb.py", "runner": "blender", "digest": ("MWG|out", "MWG|"),
+        "entry": "raw",
+        "purpose": "obj→glb 前用 MIN_WARP 定死四边面对角线（导出器 calc_loop_triangles 近半选差），拆边后写回原顶点法线保住着色",
+    },
     "weld_part4": {
         "file": "weld_part4.py", "runner": "blender", "digest": ("WELD ", "WELDED"),
         "entry": "raw",
