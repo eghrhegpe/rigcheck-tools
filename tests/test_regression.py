@@ -6365,6 +6365,52 @@ class TestPublicLayerGate(unittest.TestCase):
         self.assertIn(victim, res["boot_missing"])
 
 
+class TestRuleContract(unittest.TestCase):
+    """规则契约表必须覆盖全部 `check_*`，且分层预算不能腐化（2026-12-13）。
+
+    为什么是测试而不是文档：30 条规则混在一个 run() 里，没人答得出「这条读什么 / 属于哪层 /
+    为什么慢」。表一旦和代码脱钩（新增规则没登记、fast 里塞进全局扫描），这里必须红。
+    """
+
+    KIND_OK = {"static-analysis", "repo-discipline", "asset-state",
+               "report-hygiene", "test-contract"}
+
+    def _checks(self):
+        import toollint
+        return {n for n in vars(toollint) if n.startswith("check_") and callable(getattr(toollint, n))}
+
+    def test_covers_every_check(self):
+        import rule_contract
+        checks = self._checks()
+        table = set(rule_contract.RULES)
+        self.assertEqual(set(), checks - table,
+                         "有 check_* 没进 rule_contract（新增规则必须写契约）")
+        self.assertEqual(set(), table - checks, "契约表里有已不存在的规则")
+
+    def test_fields_valid(self):
+        import rule_contract
+        for name, entry in rule_contract.RULES.items():
+            kind, tier, cost, dep, why = entry
+            self.assertIn(kind, self.KIND_OK, f"{name}: kind 非法")
+            self.assertIn(tier, {"fast", "full"}, f"{name}: tier 非法")
+            self.assertGreater(cost, 0, f"{name}: cost_s 必须为正（实测值）")
+            self.assertTrue(dep, f"{name}: 必须写明依赖的输入面")
+            if tier == "full" and cost >= 0.5:
+                self.assertTrue(why, f"{name}: 进 full 且不便宜，必须写清为什么不能进 fast")
+
+    def test_fast_budget(self):
+        import rule_contract as rc
+        self.assertLess(rc.fast_budget(), rc.FAST_BUDGET_S,
+                        f"fast 层合计 {rc.fast_budget()}s 超预算 {rc.FAST_BUDGET_S}s"
+                        "——往提交路径塞了全局扫描")
+
+    def test_tier_split_is_meaningful(self):
+        import rule_contract as rc
+        self.assertGreaterEqual(len(rc.fast_rules()), 6, "fast 层规则太少，提交期等于没闸")
+        full = set(rc.RULES) - rc.fast_rules()
+        self.assertGreaterEqual(len(full), 6, "full 层规则太少，分层没意义")
+
+
 if __name__ == "__main__":
     import os as _os, sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉

@@ -1,0 +1,86 @@
+# -*- coding: utf-8 -*-
+"""rule_contract.py — 门禁规则的**契约表**（2026-12-13，回应「规则没有边界」的审查）。
+
+问题不是 60 秒。问题是：30 条规则混在一个 `run()` 里，没人能回答
+「这条规则读什么、依赖什么、属于哪一层、为什么这么慢」。
+表里每行必须给出四件事，缺一件测试就红：
+
+  kind    规则性质（static-analysis / asset-state / report-hygiene / repo-discipline / test-contract）
+          —— 「资产状态」和「代码正确性」不是同一类事，混在一张账单里就没人分得清哪条该快。
+  tier    `fast`（提交期必须挡）/ `full`（推送期 / CI）。fast 合计预算 < 10s，由测试守着。
+  cost_s  最近一次实测耗时（`RIGCHECK_PROFILE=1 python3 toollint.py` 的账单）。
+  dep     依赖的输入面（TOOLS 台账 / 根级 *.py / 族目录 / reports/ / 资产仓 …）。
+          「改一个 py 函数为什么要遍历三个资产仓」——看这一列就知道答案。
+
+这张表**不是**运行时的规则注册表（run() 仍是手写顺序，改动风险大于收益）。
+它是契约：测试断言 30 个 `check_*` 全部在表里、tier 合法、full 必须写明为什么不能进 fast、
+fast 的耗时合计不超预算。新增规则没登记，测试直接红。
+
+2026-12-13 实测（RIGCHECK_PROFILE=1，本机，含并行 Blender 会话干扰）：规则合计 44.3s / 30 项。
+"""
+
+# tier=fast 的合计预算（秒）。超了说明有人往提交路径塞了全局扫描。
+FAST_BUDGET_S = 10.0
+
+# 每条：check_ 函数名 -> (kind, tier, cost_s, dep, why_full)
+RULES = {
+    # ── 代码静态分析（读源码，判「会不会炸」）──
+    "check_family_health":        ("static-analysis", "fast", 3.80, "22 族 *.py + flake8 F821", ""),
+    "check_def_drift":            ("static-analysis", "fast", 1.18, "根级 + 族 *.py", ""),
+    "check_public_layer":         ("static-analysis", "full", 1.20, "PUBLIC_LAYER + run.py 顶层 import",
+                                   "结构契约型判据：公共层名单与启动闭包不会在单次提交里变，"
+                                   "推送前查足够；挪进 fast 会把提交预算顶穿"),
+    "check_blender_dep":          ("static-analysis", "full", 4.61, "TOOLS 台账 + 根级 *.py",
+                                   "541 件都要判「碰不碰 bpy」，是逐文件全量，没有局部化余地"),
+    "check_blender_bypass":       ("static-analysis", "full", 3.11, "根级 *.py 全文",
+                                   "找「绕开 blender_path 硬拼路径」，要读全文正文"),
+    "check_unbound_names":        ("static-analysis", "full", 3.71, "根级 + 族 *.py",
+                                   "作用域分析要建符号表，按文件全量"),
+    "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级 *.py", ""),
+    "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级 *.py", ""),
+    "check_stdio_guard":          ("static-analysis", "fast", 0.13, "根级 *.py", ""),
+    "check_uv_threshold_names":   ("static-analysis", "full", 0.02, "uv/", ""),
+    "check_uv_threshold_mirror":  ("static-analysis", "full", 0.03, "uv/ + rigcheck_util", ""),
+    "check_uv_code_tables":       ("static-analysis", "full", 0.02, "uv/", ""),
+    "check_flag_spec_mirror":     ("static-analysis", "full", 0.02, "根级 + spec.py", ""),
+    "check_render_common_mirror": ("static-analysis", "full", 0.02, "render_common.py 消费方", ""),
+    "check_outfit_source_alignment": ("static-analysis", "full", 0.05, "根级 *.py", ""),
+
+    # ── 仓库账目（台账 / 索引 / 收编；读的都是仓自身元数据）──
+    "check_tools_registry":       ("repo-discipline", "fast", 2.52, "rigcheck_tools.TOOLS + 根级 *.py", ""),
+    "check_index":                ("repo-discipline", "fast", 1.67, "TOOLS + docs/016", ""),
+    "check_index_coverage":       ("repo-discipline", "fast", 0.13, "docs/016 + 盘上 *.py", ""),
+    "check_scripts_increment":    ("repo-discipline", "fast", 0.09, "scripts_root_baseline + staged", ""),
+    "check_manifest_ref_surgical": ("repo-discipline", "full", 1.07, "manifest + 资产 json",
+                                    "要逐条核对 manifest 引用是否仍指向存在的件"),
+    "check_rc_wording":           ("repo-discipline", "fast", 0.07, "根级 *.py", ""),
+    "check_visible_banner":       ("repo-discipline", "full", 0.01, "根级 *.py", ""),
+
+    # ── 资产状态（读的是资产仓，不是代码）──
+    "check_three_cache_freshness": ("asset-state", "full", 5.88, "reports/status.json + 各资产目录",
+                                    "要 stat 全部活跃变体的 three.json 与源 OBJ mtime，是资产面不是代码面"),
+    "check_accounts_missing":     ("asset-state", "full", 0.83, "资产仓目录",
+                                   "要遍历资产仓目录结构找缺件，是资产面不是代码面"),
+    "check_reports_root_growth":  ("asset-state", "full", 0.02, "reports/", ""),
+
+    # ── 报告卫生（读的是 reports/ 里的产物）──
+    "check_readout_abs_paths":    ("report-hygiene", "full", 2.86, "reports/ 全树",
+                                   "扫全部报告里的绝对路径，报告数量决定耗时"),
+    "check_readout_fingerprints": ("report-hygiene", "full", 1.51, "reports/ 全树",
+                                   "逐份报告核指纹，报告数量决定耗时"),
+    "check_docs_work_refs":       ("report-hygiene", "full", 1.96, "docs/ 全树",
+                                   "要扫 docs 全树找失效的 .work 引用，文档数量决定耗时"),
+    "check_docs_refs":            ("report-hygiene", "full", 0.26, "docs/ 全树", ""),
+
+    # ── 文件一致性（.work 影子副本）──
+    "check_shim_copies":          ("repo-discipline", "full", 4.51, "全树 .work/*.py",
+                                   "要遍历到各仓 .work 目录；已跳过三个资产仓，剩余仍是全树走查"),
+}
+
+
+def fast_rules():
+    return {k for k, v in RULES.items() if v[1] == "fast"}
+
+
+def fast_budget():
+    return round(sum(RULES[k][2] for k in fast_rules()), 2)
