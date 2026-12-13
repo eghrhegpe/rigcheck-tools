@@ -105,6 +105,11 @@ def apply(T):
         "purpose": "测试生命周期审计：skip 分 environmental/temporary/obsolete，"
                    "temporary 必须带 skip-until；伪 skip（print+return）单列；基线只拦新增"}
 
+    T["self_intersect"] = {"file": "self_intersect.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "通用网格自交检测：空间哈希粗筛 + 边-三角精判；件内与件间分报；"
+                   "穿模(TRANSVERSE)才 FAIL，重叠/扎边/接触归 WARN；证据带 bary/line_len/via"}
+
     T["gate_mutation_probe"] = {"file": "gate_mutation_probe.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "判据变异探针：每条判据喂一个确定违规的最小坏例，断言必须叫。"

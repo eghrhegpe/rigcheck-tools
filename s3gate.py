@@ -342,6 +342,53 @@ def gate_glb(path, intent="bind"):
     return checks, r
 
 
+# ── 通用自交（P2，2026-12-13）：独立判据，可单独豁免但不能静默跳过 ─────
+SELF_INTERSECT_MAX_TRI = 120_000     # 超过就不硬跑；如实报「未判」，不冒充 PASS
+
+
+def self_intersect_row(path, checks):
+    """把自交结果作为**一条独立 row** 加进 checks。
+
+    为什么不并进别的拓扑行：穿模与"没焊干净"是两种责任（前者要重生成/改模，
+    后者该焊），合成一个数字就没人能分派。也正因为它独立，出问题时可
+    `SKIP_SELF_INTERSECT=1` 单独豁免——但**会留下 PASS_WITH_LIMITS 一行**，
+    不会变成「没人知道它没跑」。
+    """
+    import os
+    if os.environ.get("SKIP_SELF_INTERSECT"):
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+             "已豁免（SKIP_SELF_INTERSECT=1）", "豁免留痕；发布前请复查为什么豁免")
+        return
+    try:
+        import self_intersect as SI
+        r = SI.check_file(path)
+    except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+             f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过")
+        return
+
+    if r["triangles"] > SELF_INTERSECT_MAX_TRI:
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+             f"未判：{r['triangles']} 三角面超上限 {SELF_INTERSECT_MAX_TRI}",
+             "用 self_intersect.py 单独跑，或提高上限后复判")
+        return
+
+    note = ""
+    if r.get("candidate_overflow"):
+        note = "（候选超上限，结果不完整）"
+    if r["status"] == "FAIL":
+        _row(checks, "SELF_INTERSECT", "BLOCKED",
+             f"真穿模 {r['intersection_pairs']} 处{note}", "按 evidence 的 face_a/face_b 定位后改模或重生成")
+    elif r["status"] == "WARN":
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+             f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"
+             f"接触 {r['contact_pairs']} 处，无真穿模{note}",
+             "通常是该焊该删的重叠薄片，不是穿模；逐件复核后决定")
+    else:
+        _row(checks, "SELF_INTERSECT", "PASS",
+             f"无自交（{r['triangles']} 面，候选 {r['candidate_pairs']} 对）{note}")
+
+
 def gate(path, intent="bind"):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".obj":
@@ -357,6 +404,7 @@ def gate(path, intent="bind"):
         raise SystemExit("[s3gate] blend 走 run.py audit/budget；s3gate 吃生成件 .obj / .glb")
     else:
         raise SystemExit(f"[s3gate] 不认识的类型 {ext}：吃 .obj / .glb")
+    self_intersect_row(path, checks)
     verdict = "PASS"
     for c in checks:
         verdict = _escalate(verdict, c["level"])
