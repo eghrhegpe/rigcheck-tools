@@ -30,8 +30,17 @@ _TREES: dict = {}
 
 
 def _tree_of(p):
-    """`ast.parse(p.read_text(...))` 的记忆版；语法错的文件记 None（与 fastast.parse 一致）。"""
-    key = str(p)
+    """`ast.parse(p.read_text(...))` 的记忆版；语法错的文件记 None（与 fastast.parse 一致）。
+
+    key 必须带 mtime+size（2026-12-13 实测）：只按路径记，同进程里「先扫、改文件、再扫」
+    会拿回旧 AST，测试 test_baseline_only_blocks_increase 因此假红（改完仍是旧结果）；
+    推而广之，任何「先扫后改再扫」的用例都可能假绿——尺子自己会撒谎，比判据错更危险。
+    """
+    try:
+        st = p.stat()
+        key = (str(p), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
     if key in _TREES:
         return _TREES[key]
     try:
@@ -158,6 +167,8 @@ def check_exit_code_contract(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except (OSError, SyntaxError):
             continue
         vis = _SystemExitStrVisitor()
@@ -211,6 +222,8 @@ def check_test_exit_code(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except (OSError, SyntaxError):
             continue
         main_block = None
@@ -357,6 +370,8 @@ def check_dead_fallback(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except (OSError, SyntaxError):
             continue
         for node in fastast.walk(tree):
@@ -424,6 +439,8 @@ def check_polygon_area_fan(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except (OSError, SyntaxError):
             continue
         for node in fastast.walk(tree):
@@ -493,6 +510,8 @@ def check_atomic_tmp_unique(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except (OSError, SyntaxError):
             continue
         for node in fastast.walk(tree):
@@ -735,6 +754,8 @@ def check_hardcoded_asset_name(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="ignore")
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         lines = src.splitlines()
@@ -820,6 +841,8 @@ def check_import_order(here: Path, only=None):
         try:
             src = p.read_text(encoding="utf-8", errors="ignore")
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         body = tree.body
@@ -887,6 +910,8 @@ def open_without_with(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         parents = {}
@@ -949,6 +974,8 @@ def inline_json_dump(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         for n in _wnodes(tree):
@@ -999,6 +1026,8 @@ def except_pass(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         for h in [x for x in _wnodes(tree) if isinstance(x, ast.ExceptHandler)]:
@@ -1045,6 +1074,8 @@ def dead_defs(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         try:
@@ -1090,6 +1121,8 @@ def open_no_encoding(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         try:
@@ -1145,6 +1178,8 @@ def mixed_return(here: Path, only=None):
             continue
         try:
             tree = _tree_of(p)
+            if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+                continue
         except SyntaxError:
             continue
         try:
@@ -1195,6 +1230,8 @@ def exit_in_library(here: Path, only=None):
     imported = set()
     for p in files:
         tree = _tree_of(p)
+        if tree is None:      # 语法错/读不了：本判据判不了这个文件，跳过而不是崩
+            continue
         if tree is None:
             continue
         trees[p] = tree
