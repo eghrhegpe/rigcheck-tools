@@ -187,7 +187,7 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 | 时机 | 跑什么 | 代价 | 为什么装在这里 |
 |---|---|---|---|
 | pre-commit | 只跑本次 staged 的定向检查（bypass 留痕 / `testrun --staged` / 路径归属） | 秒级 | 提交要快，否则人学会 `--no-verify` |
-| **pre-push** | **`--tier fast`：项目层 9 条**（契约 `tier=fast`，合计约 9.7s 边际 / 独立跑约 21s） | 十秒级 | push 是「这段代码要出去了」的第一个真实出口 |
+| **pre-push** | **`--tier fast`：项目层 9 条** + `pkgcheck` 6 项 | 十秒级 | push 是「这段代码要出去了」的第一个真实出口 |
 | 定时任务 / CI | `--tier full`：项目层 30 条全部 | 约 60s | 慢检查按天跑；CI 建好后再叠一层集成验证 |
 
 规则集合**只从 `rule_contract.py` 取**（`tier` 是唯一分层来源）。契约里登记了却没接上入口 ⇒ `rc=2`，**不许静默跳过**——漏跑一条比跑得慢严重得多。
@@ -204,7 +204,7 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、工具仓、账仓）
 ```
 
-挂上后 pre-commit 做本次 staged 的定向检查，pre-push 跑 `--tier fast`。要临时放过用 `SKIP_PRECOMMIT=1`（会记进 `.git/precommit_skips.log`，不会静默），别用 `--no-verify`。
+挂上后 pre-commit 做本次 staged 的定向检查，pre-push 跑 `--tier fast`，再跟一条 `run.py pkgcheck`（判 README 快速开始、依赖声明、公开样例三者是否还自洽）。要临时放过用 `SKIP_PRECOMMIT=1`（会记进 `.git/precommit_skips.log`，不会静默），别用 `--no-verify`。
 
 ## 文档在哪
 

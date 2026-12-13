@@ -29,4 +29,16 @@ if [ "$rc" -ne 0 ]; then
   echo "pre-push：fast 层未过（rc=$rc）。修掉再推；确需放行用 SKIP_PREPUSH=1（留痕）。" >&2
   exit 1
 fi
+
+# ── 打包/文档自检（2026-12-13）── 只判「能不能装、能不能照 README 跑」，约 3s。
+# 这把尺子会被 README / pyproject / 公开样例的改动弄失效，所以在推送时（不是每次提交）复核。
+pk="$root/_rigcheck/run.py"; [ -f "$pk" ] || pk="$root/run.py"
+if [ -f "$pk" ]; then
+  if ! python3 "$pk" pkgcheck >/tmp/_pkgcheck_prepush.log 2>&1; then
+    cat /tmp/_pkgcheck_prepush.log >&2
+    echo "" >&2
+    echo "pre-push：pkgcheck 红（README 快速开始或打包声明与仓库状态脱节）。修掉再推。" >&2
+    exit 1
+  fi
+fi
 exit 0
