@@ -11,7 +11,7 @@ family: vrm1 | mmd | unity（槽名原样 camelCase）
 import sys, os, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
-from rig_name_map import SLOTS, map_names
+from rig.rig_name_map import SLOTS, map_names
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 ap = argparse.ArgumentParser()
