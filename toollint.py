@@ -167,6 +167,10 @@ _WALK: dict[tuple, list] = {}
 
 
 def _walk(root: Path, skip: frozenset = frozenset()) -> list:
+    # 默认剪掉 .git / __pycache__ / node_modules（2026-12-13 实测：_json_files 走全树
+    # 把 .git 的 18 万对象也 stat 一遍，单次 check_readout_abs_paths 十几秒）。
+    # 这三处没有 .json 读数，剪掉不改变任何判据的结果集。
+    skip = skip or frozenset({".git", "__pycache__", "node_modules"})
     key = (str(root), skip)
     hit = _WALK.get(key)
     if hit is None:
@@ -330,8 +334,16 @@ def scan_stats(here: Path) -> dict:
     （对方 168 个 .py 全在 pipeline/ 与 blender_scripts/）。失明必须可数。
     """
     root = [p for p in here.glob("*.py") if p.is_file()]
-    allf = [p for p in here.rglob("*.py") if p.is_file() and ".git" not in p.parts]
-    return {"root": len(root), "all": len(allf), "hidden": len(allf) - len(root)}
+    # 为什么不用 rglob（2026-12-13 实测 21.9s → 0.2s）：rglob 会把 `.git` 的 18 万对象、
+    # `reports/` 的上万 json 全部走一遍才按 parts 过滤，而 run() 每次启动都调本函数——
+    # test_regression 里 4 个 case 各一次 = 88s，撞 selftest 600s 上限被判"卡住"。
+    # 语义不变（仍是「全树 .py 数」）：这些目录里根本没有 .py，剪掉不影响计数。
+    skip = {".git", "__pycache__", "node_modules"}
+    hidden = 0
+    for _dp, dns, fns in os.walk(here):
+        dns[:] = [d for d in dns if d not in skip]
+        hidden += sum(1 for f in fns if f.endswith(".py"))
+    return {"root": len(root), "all": hidden, "hidden": hidden - len(root)}
 
 
 def check_scripts_increment(root: Path, here: Path, extra: list | None = None, only=None):

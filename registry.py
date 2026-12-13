@@ -58,6 +58,25 @@ def tracked_stems(here):
     return sorted({r.rsplit("/", 1)[-1][:-3] for r in rels})
 
 
+_FAMILY_STEMS: dict = {}
+
+
+def invalidate():
+    """清空族目录缓存（长驻进程里改了目录结构时用；测试进程不需要）。"""
+    _FAMILY_CACHE.clear()
+    _FAMILY_STEMS.clear()
+
+
+def family_stems(here) -> dict:
+    """族目录名 → 该目录内的 py 词干集合（进程内缓存；script_file 靠它免掉逐条 exists）。"""
+    key = str(Path(here).resolve())
+    hit = _FAMILY_STEMS.get(key)
+    if hit is None:
+        hit = {d.name: {q.stem for q in d.glob("*.py")} for d in family_dirs(here)}
+        _FAMILY_STEMS[key] = hit
+    return hit
+
+
 def script_file(root, name):
     """脚本的真实路径：根级 → 显式相对路径 → 族目录 → tests/（2026-12-12 分层后的唯一入口）。
 
@@ -71,10 +90,9 @@ def script_file(root, name):
     rel = root / name
     if "/" in name and rel.exists():
         return rel
-    for d in family_dirs(root):
-        f = d / f"{stem}.py"
-        if f.exists():
-            return f
+    for dname, stems in family_stems(root).items():
+        if stem in stems:
+            return root / dname / f"{stem}.py"
     t = root / "tests" / f"{stem}.py"
     return t if t.exists() else p
 
@@ -131,6 +149,9 @@ def find_script(here, name: str) -> Path:
     return here / name
 
 
+_FAMILY_CACHE: dict = {}   # (根, 一级子目录名+mtime) -> 族目录列表
+
+
 def family_dirs(here) -> list[Path]:
     """「族目录」：一级子目录里**文件全以 `<目录名>_` 开头**的那些（2026-12-12 分层前提）。
 
@@ -139,13 +160,24 @@ def family_dirs(here) -> list[Path]:
     `probes/`（内含 `probe_*.py`）因此**不算**族目录——多一个 s，规则不匹配，保持原状。
     """
     here = Path(here)
+    # 为什么缓存（2026-12-13 实测）：toollint 的 648 条台账每条都问一次族目录，
+    # 每次都 iterdir+逐目录 glob，单次 `toollint.run` 因此 90s+，
+    # test_regression 撞 selftest 的 600s 上限被判"卡住"。
+    # key 只用根路径：一个进程内（run.py 一次 / 一个测试进程）族目录集合不会变；
+    # 曾用「子目录 mtime」做 key，结果 648×20 次 stat 成了新的热点。需要时调 invalidate()。
+    key = str(Path(here).resolve())
+    hit = _FAMILY_CACHE.get(key)
+    if hit is not None:
+        return hit
+    subs = sorted(p for p in here.iterdir() if p.is_dir() and not p.name.startswith("."))
     out = []
-    for d in sorted(p for p in here.iterdir() if p.is_dir() and not p.name.startswith(".")):
+    for d in subs:
         pys = [q for q in d.glob("*.py") if q.name != "__init__.py"]
         if not pys:
             continue
         if all(q.stem.startswith(d.name + "_") for q in pys):
             out.append(d)
+    _FAMILY_CACHE[key] = out
     return out
 
 
