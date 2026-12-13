@@ -187,6 +187,34 @@ def scan_deps(root: Path) -> list[dict]:
     return hits
 
 
+def _boot_dirs(src: str) -> set[str]:
+    """文件里 sys.path 自举时塞进去的路径片段（字符串常量）。
+
+    为什么必须解析参数：`sys.path.insert(0, ROOT)` 只能解析根级件；族件
+    （`import mesh_tint`）要 `ROOT/"mesh"` 才行。只看「有没有 sys.path.insert」
+    会把「插了根、import 族件」判成已自举——CI 实测就是这么假绿的。
+    """
+    frags: set[str] = set()
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return frags
+    def take(node):
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                frags.add(sub.value)
+        frags.add(ast.unparse(node))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
+                and n.func.attr in ("insert", "append") and n.args:
+            take(n.args[-1])
+        elif isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Subscript):
+                    take(n.value)
+    return frags
+
+
 def scan_test_bootstrap(root: Path) -> list[dict]:
     """A2：tests 里用**裸顶层名** import 族件时必须自举路径。
 
@@ -202,13 +230,36 @@ def scan_test_bootstrap(root: Path) -> list[dict]:
     fam_mods = (mods - root_mods) - set(sys.stdlib_module_names)  # `import io` 是 stdlib，不是 io/ 族
     boot_rx = re.compile(r"sys\.path\s*(?:\.insert\(|\.append\(|\[)")
     hits = []
+    fam_of = {}
+    fam_members: dict[str, set] = {}
+    for d in root.iterdir():
+        if d.is_dir() and d.name not in SKIP_PARTS and not d.name.startswith(".") \
+                and d.name != "tests":
+            for q in d.glob("*.py"):
+                fam_of.setdefault(q.stem, d.name)
+                fam_members.setdefault(d.name, set()).add(q.stem)
     for p in sorted(tests.glob("test_*.py")):
         src = _read(str(p))
+        frags = _boot_dirs(src)
         bare = sorted({n for n, _ in _imports_of(str(p))
                        if n in fam_mods and n not in pkgs and n not in root_mods})
-        # 自举不止 insert 一种：`sys.path[:0] = [...]` / `sys.path.append` 同样算
-        if bare and not boot_rx.search(src):
-            hits.append({"file": f"tests/{p.name}", "mods": bare})
+        # 放行条件：自举里**真的出现了该族目录名**（`ROOT/"head"`、`sys.path[:0]=[...]`）。
+        # 只插根不算——`import mesh_tint` 在只插根的路径里仍然 ImportError。
+        # 第三种合法写法：`registry.find_script(..., "x.py").parent` 动态插族目录。
+        # 判据认不出族名，但认得出 `<件>.py` 字样——那是按真实位置解析，不靠 cwd。
+        def _inserted(n: str) -> bool:
+            fam = fam_of.get(n)
+            if not fam:
+                return True
+            if fam in frags or n in frags:
+                return True
+            # 插的是「族里另一件」的父目录（`find_script(..., "head_anchor_core.py").parent`）
+            # ——等价于插了族目录，同族裸名都能解析。
+            return any(f"{m}.py" in frags for m in fam_members.get(fam, ()))
+
+        missing = [n for n in bare if not _inserted(n)]
+        if missing:
+            hits.append({"file": f"tests/{p.name}", "mods": missing})
     return hits
 
 
