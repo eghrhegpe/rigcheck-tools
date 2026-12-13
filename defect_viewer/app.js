@@ -1742,6 +1742,25 @@ function renderAssetLevel() {
     tr.addEventListener('click', act);
     tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
   });
+  loadAssetWhere(a);
+}
+
+/* 存量 asset.json 的 findings 冻结时没有 where：按当前 GLB 现算一次 code→where，
+   合并后重画资产级块，可点行才出现。每个资产只问一次；算不出来就不加，不瞎指。 */
+async function loadAssetWhere(a) {
+  if (!a || a.__whereAsked) return;
+  const gp = a.files && a.files.glb && a.files.glb.path;
+  if (!gp) return;
+  a.__whereAsked = true;
+  try {
+    const r = await fetch(`/api/gate_where?path=${encodeURIComponent(gp)}`).then(x => x.json());
+    if (!r || !r.ok || !r.where) return;
+    let changed = false;
+    for (const f of ((a.glb_gate_brief && a.glb_gate_brief.findings) || [])) {
+      if (!f.where && r.where[f.code]) { f.where = r.where[f.code]; changed = true; }
+    }
+    if (changed && curAsset === a) renderAssetLevel(a);
+  } catch (_) { /* 端点不通就保持不可点 */ }
 }
 
 

@@ -28,7 +28,15 @@
 实测：4,096 顶点 demo 的合成 defect 读数 → `SAFE`、误差 0；交换两个顶点坐标 → `REJECT`、
 `同索引坐标不一致`；文件缺失 → `UNKNOWN`。截图 `vcorr.png` 里胶囊为「映射已固化 · SAFE」。
 
-**没做的（留口）**：存量 `asset.json` 的 findings 无 `where`，行不可点，需重跑 deliver。
+**存量 where 懒回填（同日第四轮）**：`asset.json` 的 findings 是 12-13 前冻结的、没有 `where`。
+新增 `GET /api/gate_where?path=<glb>`：按当前 GLB 现算一次 `glb.glb_gate.gate()`，只回
+`code→where` 映射（64/128 条 mtime 缓存，不改任何资产文件）；前端 `loadAssetWhere()` 每资产只问一次，
+合并进 `glb_gate_brief.findings` 后重画资产级块，可点行才出现。算不出来/GLB 不在就保持不可点，不瞎指。
+
+**验证**：demo `demo_bad_rig.glb` → `{UNWEIGHTED_VERTS:{verts:[0..7]}, WEIGHT_SUM:{rows:[0..]}}`，200 返回。
+本 checkout 里真资产的 GLB 均不在库（白名单只收 md/json），所以 UI 合并只在此类环境保持"不可点"。
+
+**没做的（留口）**：存量 `asset.json` 想永久带 `where`，仍需重跑 deliver 或 glb_gate 重固化。
 
 ## 2026-12-13 结构判词白话层
 

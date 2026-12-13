@@ -115,6 +115,7 @@ python3 _rigcheck/viewer/vertex_correspondence.py x.glb --stage x.obj --json
 `vertex_mapping_safe === false` 或索引越界一律不画，追溯块写明拒绝原因。
 判据由 `GET /api/vcorr?path=<glb>&data=<读数>` 现算：核 GLB 与 defect 读数的顶点数、逐索引坐标、
 `meshes` 分段；结果按文件 mtime 缓存，缺数据回 UNKNOWN（前端保持「未固化」）。
+存量 findings 没有 `where` 时，前端按 GLB 现算一次 `GET /api/gate_where`（只回 code→where，不改资产文件），合并后行才可点。
 
 判读：`SAFE`（可点顶点）/ `REJECT`（号空间不同，别映射）/ `UNKNOWN`（sparse 顶点或舞台生成失败，**不默认通过**）。实测：公开样例 4,096 顶点、真资产 54,464 顶点均 SAFE，最大归一误差 7.5e-5（float32 打包精度内）。
 

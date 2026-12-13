@@ -2319,7 +2319,23 @@ def _post_jobs(h, req):
     return h._json({"ok": True, "job": job}, 202)
 
 
+def _resolve_any(raw):
+    """站内 URL 路径（/_rigcheck/...）或仓库相对路径 → 真实文件；找不到返回空。"""
+    raw = (raw or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("/"):
+        raw = raw[1:]
+    for base in (HERE, ROOT, os.getcwd()):
+        for c in (raw, os.path.join("_rigcheck", raw)):
+            q = os.path.normpath(os.path.join(base, c))
+            if os.path.isfile(q):
+                return q
+    return ""
+
+
 _VCORR_CACHE = {}
+_GW_CACHE = {}
 _VCORR_LOCK = threading.Lock()
 
 _POST_ROUTES = {
@@ -2463,27 +2479,41 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if p == "/api/gate_where":
+            # 存量 asset.json 的 findings 是 12-13 前冻结的，没有 where；这里按当前 GLB
+            # 现算一次闸门，只回 code→where 映射（不改任何资产文件），前端合并后才可点。
+            from urllib.parse import parse_qs
+            qs = parse_qs(urlparse(self.path).query)
+            raw = (qs.get("path") or [""])[0]
+            gp = _resolve_any(raw)
+            if not gp or not os.path.isfile(gp):
+                return self._json({"ok": False, "where": {}, "reason": "GLB 不存在"}, 200)
+            try:
+                st = os.stat(gp)
+                with _VCORR_LOCK:
+                    hit = _GW_CACHE.get((gp, st.st_mtime_ns, st.st_size))
+                if hit is None:
+                    import glb.glb_gate as gg
+                    rep = gg.gate(gp)
+                    where = {}
+                    for f in rep.get("findings") or []:
+                        if f.get("where") and f.get("code") not in where:
+                            where[f["code"]] = f["where"]
+                    hit = {"ok": True, "verdict": rep.get("verdict"), "where": where}
+                    with _VCORR_LOCK:
+                        if len(_GW_CACHE) > 128: _GW_CACHE.clear()
+                        _GW_CACHE[(gp, st.st_mtime_ns, st.st_size)] = hit
+                return self._json(hit, 200)
+            except Exception as e:              # noqa: BLE001 - 算不出来=空，不瞎给索引
+                return self._json({"ok": False, "where": {}, "reason": f"{type(e).__name__}: {e}"}, 200)
         if p == "/api/vcorr":
             # GLB 顶点号 vs defect 读数顶点序的对拍（P0 接线）：按 (glb, data) 的
             # mtime+size 缓存，重复开同一资产不再重算（单件 ~4s，只读文件）。
             # parse_qs 已在模块顶 import —— 这里再写局部 import 会把它变成 do_GET 的
             # 局部名，之前所有分支的 parse_qs 全都 UnboundLocalError（R38-F91）。
             qs = parse_qs(urlparse(self.path).query)
-            def _r(raw):
-                """站内 URL 路径（/_rigcheck/...）或仓库相对路径，都落到真实文件；不在就空。"""
-                raw = (raw or "").strip()
-                if not raw:
-                    return ""
-                if raw.startswith("/"):
-                    raw = raw[1:]
-                for base in (HERE, ROOT, os.getcwd()):
-                    for c in (raw, os.path.join("_rigcheck", raw)):
-                        p_ = os.path.normpath(os.path.join(base, c))
-                        if os.path.isfile(p_):
-                            return p_
-                return ""
-            gp = _r((qs.get("path") or [""])[0])
-            dp = _r((qs.get("data") or [""])[0])
+            gp = _resolve_any((qs.get("path") or [""])[0])
+            dp = _resolve_any((qs.get("data") or [""])[0])
             if not gp or not dp or not os.path.isfile(gp) or not os.path.isfile(dp):
                 return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
                                    "reason": "缺 GLB 或读数文件，未对拍"}, 200)
