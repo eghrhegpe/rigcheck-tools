@@ -51,6 +51,11 @@ MAX_CANDIDATES = 4_000_000 # 同桶候选总对预算：超出即报不完整。
 DEFAULT_EPS_REL = 1e-6     # 容差 = 包围盒对角线 × 该系数
 BARY_INSIDE = 0.01         # 交线落点距三角形边界的最小重心距离（低于此算「扎在边上」）
 DEGENERATE_RATIO = 1e-12   # 2*面积/最长边² 低于此视为共线（退化），不参与精判
+# 风险分级阈值（占包围盒对角线的比例）。**临时值，资产侧未拍板**：
+# 外部评审建议不要用固定 1% 做通用标准，还应考虑局部面片尺度、可见性、
+# 是否处于形变区。这里只在证据上加 severity 字段，**不改 status**——
+# 避免「判定」和「风险画像」互相污染。
+SHALLOW_DEPTH_REL = 1e-3
 # 判据是「max(重心A, 重心B) > BARY_INSIDE」而不是「两者都 >」：
 # 三角-三角相交时，交线天然会落在**一个三角形的内部、另一个的边上**（因为交线是边界切出来的）。
 # 要求两者都在内部，会把绝大多数真实穿模降级成「扎边」——2026-12-13 用尖刺穿面例实测撞到。
@@ -127,6 +132,61 @@ def _bary_min(pt, tri):
     return min(parts) / total
 
 
+def _in_tri(pt, tri, eps=1e-12):
+    """点（须已投影到三角形平面）是否在三角形内。
+
+    不能用 `_bary_min` 判：它对子三角形面积取**绝对值**，所以「离边界多远」
+    是对的，「在不在里面」是错的——外部的点三块面积和大于总面积，最小值仍可能为正。
+    这里用 2D 有符号叉积：三点同号才在内。
+    """
+    n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+    ln = float(np.linalg.norm(n))
+    if ln <= 0:
+        return False
+    drop = int(np.argmax(np.abs(n)))
+    p2 = np.delete(pt, drop)
+    t2 = np.delete(tri, drop, axis=1)
+
+    def c2(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    s = [c2(t2[i], t2[(i + 1) % 3], p2) for i in range(3)]
+    tol = eps * max(ln, 1.0)
+    return all(x >= -tol for x in s) or all(x <= tol for x in s)
+
+
+def _penetration_depth(pa, pb, eps):
+    """沿法线方向的最大穿透深度（长度量纲）。
+
+    **不是** `line_len`。`line_len` 是交线几何长度，两片平行的薄片斜着插进
+    对方时，交线可以很长而穿透很浅；反过来一条细杆扎进薄壳，交线极短但
+    法向深度可以很深。两者是不同的量，混用会给出错误的严重度画像
+    （2026-12-13 外部评审明确指出）。
+
+    定义：取 A 的顶点到 B 所在平面的有符号距离；只有「两侧都有顶点」时
+    才算真正穿越，此时最深的那个绝对距离就是穿透深度。双向取大。
+    """
+    def _into(t_from, t_plane):
+        n = np.cross(t_plane[1] - t_plane[0], t_plane[2] - t_plane[0])
+        ln = float(np.linalg.norm(n))
+        if ln <= 0:
+            return 0.0
+        u = n / ln
+        d = (t_from - t_plane[0]) @ u
+        if not (d.min() < -eps and d.max() > eps):
+            return 0.0                     # 不跨越平面，就不是穿透
+        # 只看平面不够：无限平面会让「在旁边但同样跨 z=0」的片也算进深度。
+        # 必须把顶点投影到平面后**落在三角形内**才算真正扎进去。
+        best = 0.0
+        for i in range(3):
+            proj = t_from[i] - d[i] * u
+            if _in_tri(proj, t_plane, eps):
+                best = max(best, abs(float(d[i])))
+        return best
+
+    return max(_into(pa, pb), _into(pb, pa))
+
+
 def _pair_kind(pa, pb, eps):
     """一对不相邻三角形的关系判定。返回 (kind, pos)。
 
@@ -166,6 +226,7 @@ def _pair_kind(pa, pb, eps):
         d, _seg = _farthest([pt for _, pt in hits_pts])
         ex = dict(bary=round(float(bx), 4),
                   line_len=round(d, 6) if d > eps else 0.0,
+                  depth=round(_penetration_depth(pa, pb, eps), 6),
                   via="edge" if d <= eps else "edge_segment",
                   hits=len(hits_pts))
         return ("TRANSVERSE" if bx > BARY_INSIDE else "EDGE_PIERCE"), ref, ex
@@ -194,6 +255,7 @@ def _pair_kind(pa, pb, eps):
         # 临界量必须进证据：「正好越过 0.01」与「整条边扎透」在报告里要能分开看，
         # 否则阈值一改，穿模数的来源就查不清了（不调阈值让自己好看，把分布摆出来）。
         ex = dict(bary=round(float(max(bxa, bxb)), 4), line_len=round(ll, 6),
+                  depth=round(_penetration_depth(pa, pb, eps), 6),
                   via="segment", hits=len(hits_pts))
         return ("TRANSVERSE" if max(bxa, bxb) > BARY_INSIDE else "EDGE_PIERCE"), mid, ex
     return "CONTACT", touches[0], dict(bary=0.0, line_len=None, via="point", hits=len(hits_pts))
@@ -223,6 +285,54 @@ def _tri2d_overlap(a2, b2, eps):
             return False
     return True
 
+
+def _poly_area2d(poly):
+    """2D 多边形面积（鞋带公式），返回绝对值。"""
+    x, y = poly[:, 0], poly[:, 1]
+    return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+
+
+def _clip2d_overlap_area(a2, b2):
+    """两 2D 三角形重叠面积（Sutherland–Hodgman 裁剪）。
+
+    存在的理由：共面重叠原先只有「有没有重叠」的布尔 + 一个位置。
+    「叠了 1% 还是 90%」这个量级直接决定处置（微重叠可以留、大面重叠必须删）——
+    只给布尔值是又一种「分类对、证据缺」。
+    """
+    def clip(subject, clipper):
+        out = list(subject)
+        n = len(clipper)
+        for i in range(n):
+            if not out:
+                return np.zeros((0, 2))
+            a, b = clipper[i], clipper[(i + 1) % n]
+            e = b - a
+            side = lambda pt: e[0] * (pt[1] - a[1]) - e[1] * (pt[0] - a[0])   # noqa: E731
+            out2 = []
+            m = len(out)
+            for j in range(m):
+                cur, nxt = out[j], out[(j + 1) % m]
+                sc, sn = side(cur), side(nxt)
+                if sc >= 0:
+                    out2.append(cur)
+                if (sc >= 0) != (sn >= 0):
+                    t = sc / (sc - sn)
+                    out2.append(cur + (nxt - cur) * t)
+            out = out2
+        return np.array(out) if out else np.zeros((0, 2))
+
+    # 统一成逆时针，否则裁剪方向会把结果裁空
+    def ccw(p):
+        return p if _signed2d(p) > 0 else p[::-1].copy()
+
+    def _signed2d(p):
+        x, y = p[:, 0], p[:, 1]
+        return float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2
+
+    inter = clip(ccw(np.asarray(a2, float)), ccw(np.asarray(b2, float)))
+    if len(inter) < 3:
+        return 0.0
+    return _poly_area2d(inter)
 
 # ── 单件/多件检测 ────────────────────────────────────────────────────────
 def _as_xyz(verts):
@@ -262,6 +372,57 @@ def _degen_reason(p, eps):
     if min(lens) < eps:
         return "duplicate_vertex"
     return "collinear"
+
+
+def validate_finding(f):
+    """一条缺陷记录的证据完整性。返回问题列表；空列表 = 合规。
+
+    ## 为什么需要它
+
+    2026-12-13 事故：259 处 TRANSVERSE 的 `line_len` 全部是 None，分类结果对、
+    证据字段根本没生成。测试只验了「分类对不对」，没验「证据在不在」——
+    于是 `kind` 和 `evidence` 走的是两条不同的路径，而没人发现。
+
+    规则：**`kind` 与它引用的证据必须由同一次精判产出**，不能一个来自分类分支、
+    另一个靠事后猜补。所以这里查的是「该有的字段在不在、值是不是 None」。
+
+    `None` 和 `0` 必须分开：`line_len=0` 表示「测了，长度是 0（单点扎入）」，
+    `None` 表示「没测/不适用」。前者是证据，后者是缺失。
+    """
+    t = f.get("type")
+    p = []
+    if f.get("face_a") is None:
+        p.append("face_a 缺失")
+
+    if t in ("TRANSVERSE", "EDGE_PIERCE"):
+        if not f.get("via"):
+            p.append("via 缺失（无法判断是 edge 还是 segment 路径出的结论）")
+        if "line_len" not in f:
+            p.append("line_len 字段不存在")
+        elif f["line_len"] is None:
+            p.append("line_len=None：分类说穿透/扎边，证据却没给长度")
+        if f.get("bary") is None:
+            p.append("bary 缺失（无法复核是否只差一点越过阈值）")
+        if "depth" not in f:
+            p.append("depth 缺失（line_len 是交线长度，不是穿透深度，两者不能互替）")
+
+    elif t == "COPLANAR_OVERLAP":
+        # 共面重叠的证据是「平面距离 + 2D 投影重叠量」，不是 bary/line_len
+        if f.get("bary") is None and f.get("overlap_measure") is None:
+            p.append("共面重叠缺证据（bary 与 overlap_measure 都空）")
+
+    elif t == "CONTACT":
+        if not f.get("via"):
+            p.append("via 缺失（接触点还是接触线？）")
+
+    elif t == "DEGENERATE_GEOMETRY":
+        if not f.get("reason"):
+            p.append("reason 缺失（duplicate_vertex 和 collinear 修法不同）")
+        if f.get("face_b") is not None:
+            p.append("退化面是「单面自身」的问题，不该有 face_b")
+    else:
+        p.append(f"未知类型 {t!r}")
+    return p
 
 
 def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=200,
@@ -383,15 +544,37 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
                         dist = abs(float(np.dot(pb[0] - pa[0], na / lna)))
                         if cosang > 0.9999 and dist < eps:
                             drop = int(np.argmax(np.abs(na)))
-                            if _tri2d_overlap(_proj2d(pa, drop), _proj2d(pb, drop), eps):
+                            a2 = _proj2d(pa, drop)
+                            b2 = _proj2d(pb, drop)
+                            if _tri2d_overlap(a2, b2, eps):
                                 kind = "COPLANAR_OVERLAP"
                                 pos = (pa.mean(0) + pb.mean(0)) / 2
+                                # 「有没有重叠」不够：叠 1% 可以留，叠 90% 必须删。
+                                # 比值分母取两者中较小的面积，=1 表示小面被整片覆盖。
+                                ov = _clip2d_overlap_area(a2, b2)
+                                aa, bb = _poly_area2d(a2), _poly_area2d(b2)
+                                den = min(aa, bb)
+                                ex = dict(overlap_measure=round(ov / den, 6) if den > 0 else None,
+                                          plane_dist=round(float(dist), 10))
                 if kind:
                     hits.append(dict(face_a=int(a), face_b=int(b), type=kind,
                                      position=[round(float(x), 6) for x in pos], **(ex or {})))
 
     unprocessed = total_cand - tested - skipped_adj - skipped_aabb
     overflow = unprocessed > 0
+
+    # 风险分级：只加字段，不改 status。
+    # 259 处穿模里 depth p50 只有对角线的 6e-5——不分级的话「259」会被当成
+    # 「259 个必须重生成的缺陷」。分级让人能按深度分派，同时判定仍是二元的。
+    for h in hits:
+        if h.get("depth") is not None and diag > 0:
+            rel = float(h["depth"]) / diag
+            h["depth_rel"] = round(rel, 10)
+            if h["type"] in ("TRANSVERSE", "EDGE_PIERCE"):
+                h["severity"] = ("SHALLOW_INTERSECTION" if rel < SHALLOW_DEPTH_REL
+                                 else "SIGNIFICANT_INTERSECTION")
+        elif h["type"] in ("TRANSVERSE", "EDGE_PIERCE"):
+            h["severity"] = "UNCLASSIFIED"       # 没深度就没法分级，不许猜
 
     # 证据按严重度排序后再截断：最严重的必须在前，否则 max_report 会把真缺陷挡在报告外
     hits.sort(key=lambda h: (_sev[h["type"]], h["face_a"], h["face_b"]))
@@ -418,6 +601,19 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     # 0.03 单位的微穿（缝合误差）和 0.9 单位的深穿（模型卷了）处置完全不同。
     # 只报分布，不改判定；阈值要改是业务侧的决定。
     depths = sorted(float(h["line_len"]) / diag for h in trans if h.get("line_len") is not None) if diag > 0 else []
+    pen_depths = sorted(float(h["depth"]) / diag for h in trans if h.get("depth") is not None) if diag > 0 else []
+
+    # 自检：**全量** hits 与退化项都必须证据完整（不只是被 max_report 截断的前 200 条）。
+    # 这是「kind 与 evidence 必须来自同一条路径」的机器化检查。
+    ev_problems = []
+    for h in hits:
+        pr = validate_finding(h)
+        if pr:
+            ev_problems.append(f"{h['type']} face_a={h['face_a']} face_b={h['face_b']}: {'; '.join(pr)}")
+    for d in degen_ev:
+        pr = validate_finding(d)
+        if pr:
+            ev_problems.append(f"DEGENERATE face_a={d['face_a']}: {'; '.join(pr)}")
 
     def _q(a, p):
         return round(a[min(len(a) - 1, int(p * (len(a) - 1)))], 8) if a else None
@@ -446,10 +642,16 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
         depth_rel_p50=_q(depths, 0.50),
         depth_rel_p90=_q(depths, 0.90),
         depth_rel_max=_q(depths, 1.0),
+        # 法向穿透深度（真深度）：与 line_len 是两个量，分开报
+        penetration_depth_rel_p50=_q(pen_depths, 0.50),
+        penetration_depth_rel_p90=_q(pen_depths, 0.90),
+        penetration_depth_rel_max=_q(pen_depths, 1.0),
         eps=float(eps),
         eps_rel=eps_rel,
         diag=float(diag),
         cell=float(cell),
+        evidence_defect_count=len(ev_problems),
+        evidence_problems=ev_problems[:5],
         evidence=(degen_ev + hits)[:max_report],
         evidence_truncated=(len(degen_ev) + len(hits)) > max_report,
     )

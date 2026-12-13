@@ -412,9 +412,13 @@ def self_intersect_row(path, checks):
     if r.get("degenerate_faces"):
         note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"
     depth = ""
-    if r.get("depth_rel_p50") is not None:
-        depth = (f"；穿透深度 p50 {r['depth_rel_p50']*100:.3f}% 对角线、"
-                 f"p90 {r['depth_rel_p90']*100:.3f}%、max {r['depth_rel_max']*100:.3f}%")
+    if r.get("penetration_depth_rel_max") is not None:
+        # 报**法向深度**，不是交线长度——两者量级可差 3-4 倍（实测 259 处：
+        # line_len max 0.68% 对角线，法向深度 max 只有 0.20%）。
+        depth = (f"；法向穿透 p50 {r['penetration_depth_rel_p50']*100:.3f}% 对角线、"
+                 f"max {r['penetration_depth_rel_max']*100:.3f}%")
+        if r.get("depth_rel_max") is not None:
+            depth += f"（交线长 max {r['depth_rel_max']*100:.3f}%，不是深度）"
     if r["status"] == "FAIL":
         _row(checks, "SELF_INTERSECT", "BLOCKED",
              f"真穿模 {r['intersection_pairs']} 处{depth}{note}",

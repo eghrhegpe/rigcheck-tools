@@ -274,6 +274,133 @@ class T(unittest.TestCase):
         self.assertFalse(r["candidate_overflow"])
 
 
+    # ── 桶坐标 ↔ AABB 相交：差分对照 ────────────────────────────────
+    @staticmethod
+    def _brute_same_bucket(tri_pts, cell, dead):
+        """独立实现：O(n^2) 逐对判定「两 AABB 是否共享至少一个格」。
+
+        与生产实现（最小共现桶 = 逐轴 max 下界）是完全不同的算法路径：
+        这里直接算区间之交是否非空。两者结果必须一致，否则「唯一归属」
+        在某个轴上就有漏或重。
+        """
+        k = np.floor(tri_pts.min(1) / cell).astype(np.int64)
+        k2 = np.floor(tri_pts.max(1) / cell).astype(np.int64)
+        n = len(tri_pts)
+        out = set()
+        for a in range(n):
+            if a in dead:
+                continue
+            for b in range(a + 1, n):
+                if b in dead:
+                    continue
+                if all(max(int(k[a, i]), int(k[b, i])) <= min(int(k2[a, i]), int(k2[b, i]))
+                       for i in range(3)):
+                    out.add((a, b))
+        return out
+
+    def _check_against_brute(self, v, f, note=""):
+        r = SI.check_mesh(v, f, max_candidates=None)
+        tp = SI._as_xyz(v)[SI.triangulate(f)]
+        bad = SI._degenerate_mask(tp, r["eps"])
+        dead = set(np.flatnonzero(bad).tolist())
+        brute = self._brute_same_bucket(tp, r["cell"], dead)
+        self.assertEqual(len(brute), r["candidate_pairs_total"],
+                         f"{note}: 生产实现 {r['candidate_pairs_total']} 对，"
+                         f"暴力实现 {len(brute)} 对——候选枚举漏或重")
+        return r
+
+    def test_bucket_boundary_differential(self):
+        """边界 / 负坐标 / 极小跨桶 / 浮点近整数，全部与暴力实现对齐。"""
+        # ① AABB 恰落在桶边界（min 是 cell 的整数倍）
+        v1, f1 = cat(tri((0, 0, 0), (2, 0, 0), (0, 2, 0)),
+                     tri((2, 0, 0), (2, 2, 0), (0, 2, 0)))
+        self._check_against_brute(v1, f1, "AABB 恰在边界")
+
+        # ② 两 AABB 仅在边界接触
+        v2, f2 = cat(tri((0, 0, 0), (1, 0, 0), (0, 1, 0)),
+                     tri((1, 0, 0), (2, 0, 0), (1, 1, 0)))
+        self._check_against_brute(v2, f2, "仅边界接触")
+
+        # ③ 负坐标（floor 对负数是向下取整，容易和 int() 截断混）
+        v3, f3 = cat(tri((-4, -4, -4), (-2, -4, -4), (-4, -2, -4)),
+                     tri((-3, -3, -4), (-3, -3, -2), (-2, -2, -3)))
+        self._check_against_brute(v3, f3, "负坐标")
+
+        # ④ 极小范围跨桶：面积极小但骑在格边界上
+        v4, f4 = cat(tri((1.999, 1.999, 0), (0.001 + 2, 1.999, 0), (1.999, 0.001 + 2, 0)),
+                     tri((2.0001, 2.0001, 0), (2.0002, 2.0001, 0), (2.0001, 2.0002, 0)))
+        self._check_against_brute(v4, f4, "极小范围骑边界")
+
+        # ⑤ 浮点近整数：min 略小于 2.0，floor 会不会掉到上一格
+        v5, f5 = cat(tri((1.9999999999999, 0, 0), (3, 0, 0), (1.9999999999999, 3, 0)),
+                     tri((2.0000000000001, 0, 0), (4, 0, 0), (2.0000000000001, 4, 0)))
+        self._check_against_brute(v5, f5, "浮点近整数")
+
+    def test_bucket_differential_random(self):
+        """随机几何（含负坐标、大跨度）也必须与暴力实现逐对一致。"""
+        rng = np.random.default_rng(20261213)
+        for trial in range(4):
+            verts = rng.uniform(-10, 10, size=(30, 3))
+            faces = [(3 * i + 1, 3 * i + 2, 3 * i + 3) for i in range(10)]
+            self._check_against_brute(verts, faces, f"随机 #{trial}")
+
+    # ── 证据完整性：kind 与 evidence 必须同源 ────────────────────────
+    def test_validate_rejects_transverse_without_line_len(self):
+        """复现 2026-12-13 事故：分类对、line_len 是 None。校验器必须报出来。"""
+        bad = dict(type="TRANSVERSE", face_a=1, face_b=2, via="edge", line_len=None, bary=0.2)
+        self.assertTrue(any("line_len" in m for m in SI.validate_finding(bad)))
+        good = dict(bad, line_len=0.0, depth=0.0)   # 0 是「测了，值 0」，不是缺失
+        self.assertEqual([], SI.validate_finding(good))
+
+    def test_depth_and_line_len_are_different_quantities(self):
+        """细杆扎薄壳：交线可以很短，法向深度可以很长。两者不可互替。
+
+        2026-12-13 外部评审指出：line_len 只是交线几何尺度，不是穿透深度。
+        """
+        flat = tri((-10, -10, 0), (10, -10, 0), (0, 10, 0))
+        rod = tri((0.9, 0.9, -5), (1.1, 0.9, -5), (1.0, 0.9, 5))     # 极细、极长
+        v, f = cat(flat, rod)
+        r = SI.check_mesh(v, f)
+        tr = [e for e in r["evidence"] if e["type"] == "TRANSVERSE"]
+        self.assertEqual(1, len(tr), r["evidence"][:3])
+        e = tr[0]
+        self.assertGreater(e["depth"], 4.0, "法向深度应约 5（杆伸到平面另一侧 5 单位）")
+        self.assertLess(e["line_len"], 1.0, "交线应该很短（杆很细）")
+        self.assertGreater(e["depth"], e["line_len"] * 5, "两者量级必须能分开")
+
+    def test_validate_rejects_coplanar_without_measure(self):
+        """共面重叠原先只给位置，没有重叠量——叠 1% 和 90% 分不开。"""
+        bad = dict(type="COPLANAR_OVERLAP", face_a=0, face_b=1, position=[0, 0, 0])
+        self.assertTrue(any("缺证据" in m for m in SI.validate_finding(bad)))
+
+    def test_validate_rejects_degenerate_with_face_b(self):
+        """退化面是单面自身的问题，带 face_b 说明证据串了路径。"""
+        bad = dict(type="DEGENERATE_GEOMETRY", face_a=0, face_b=3, reason="collinear")
+        self.assertTrue(any("face_b" in m for m in SI.validate_finding(bad)))
+
+    def test_validate_rejects_unknown_type(self):
+        self.assertTrue(SI.validate_finding(dict(type="SOMETHING_NEW", face_a=0)))
+
+    def test_all_findings_pass_validation_on_real_shapes(self):
+        """正向：正常件产出的每一条证据都必须过校验，且自检计数为 0。"""
+        outer = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))
+        inner = tri((0.5, 0.5, 0), (0.5, 1.5, 0), (1.5, 0.5, 0))
+        spike = tri((1, 1, -1), (1, 1, 1), (2, 1, 0))
+        v, f = cat(outer, inner, spike)
+        r = SI.check_mesh(v, f)
+        self.assertGreater(len(r["evidence"]), 0)
+        self.assertEqual(0, r["evidence_defect_count"], r["evidence_problems"])
+
+    def test_coplanar_overlap_measure_is_ratio(self):
+        """小面被大面完全覆盖 → overlap_measure 必须是 1.0，不是 0 也不是 bool。"""
+        outer = tri((0, 0, 0), (4, 0, 0), (0, 4, 0))
+        inner = tri((0.5, 0.5, 0), (1.5, 0.5, 0), (0.5, 1.5, 0))
+        v, f = cat(outer, inner)
+        r = SI.check_mesh(v, f)
+        cop = [e for e in r["evidence"] if e["type"] == "COPLANAR_OVERLAP"]
+        self.assertEqual(1, len(cop))
+        self.assertAlmostEqual(1.0, cop[0]["overlap_measure"], places=6)
+
     # ── 跨桶去重：同一对不许被多个桶各判一次 ────────────────────────
     def test_cross_bucket_pair_counts_once(self):
         """一对三角形共现多个桶时，必须只计一次。
