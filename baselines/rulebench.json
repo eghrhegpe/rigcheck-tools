@@ -5,13 +5,10 @@
   "atomic-tmp",
   "blender-dep",
   "dead-fallback",
-  "docs-refs",
-  "docs-work-refs",
   "entry-conv",
   "exit-code",
   "flag-spec-mirror",
   "hardcoded-asset-name",
-  "import-order",
   "index-coverage",
   "manifest-ref-safety",
   "outfit-source",
@@ -19,7 +16,6 @@
   "pose-mode",
   "render-common-mirror",
   "shim-copies",
-  "silent-broad-except",
   "test-exit",
   "three-cache-fresh",
   "tools-registry",
@@ -27,5 +23,5 @@
   "uv-code-tables",
   "uv-mirror"
  ],
- "min_coverage": 0.4348
+ "min_coverage": 0.5217
 }

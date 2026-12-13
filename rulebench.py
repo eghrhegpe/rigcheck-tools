@@ -56,14 +56,17 @@ CONTROLS = {
     "def-drift": "tests/test_def_drift.py",
     "banner-visible": "tests/test_toollint_banner.py",
     "readout-abs-path": "tests/test_path_portability.py",
+    # 2026-12-13 第三轮：真缺的 4 条，新写负控（先红后绿，各 4–5 用例，含「不许误报」半边）。
+    "silent-broad-except": "tests/test_silent_broad_except.py",
+    "import-order": "tests/test_import_order.py",
+    "docs-refs": "tests/test_docs_refs.py",
+    "docs-work-refs": "tests/test_docs_work_refs.py",
 }
 
 # 存量无负控（2026-12-12 冻结；只许减不许增，理由写在条目上）
 NO_CONTROL = {
     "accounts-missing": "靠账仓真树，负控要造一个独立 git 仓（未做）",
     "blender-dep": "台账宿主声明分叉，负控要造 ledger 假条目（未做）",
-    "docs-refs": "悬空引用，负控可造（待补）",
-    "docs-work-refs": "文档引用 .work，负控可造（待补）",
     "entry-conv": "入口契约，负控要造 run.py 假 entry（未做）",
     "flag-spec-mirror": "旗标镜像，负控可造（待补）",
     "hardcoded-asset-name": "资产名写死，负控可造（待补）",
@@ -84,8 +87,6 @@ NO_CONTROL = {
     "dead-fallback": "两种兜底形状，负控可造（待补）",
     "polygon-fan": "多边形面积三角扇，负控可造（待补）",
     "atomic-tmp": "原子写临时名唯一，负控可造（待补）",
-    "import-order": "仓内 import 早于路径自举，负控可造（待补）",
-    "silent-broad-except": "静默吞异常，负控可造（待补）",
     "asset-name": "同 hardcoded-asset-name（钩子里用短名），负控可造（待补）",
 }
 
