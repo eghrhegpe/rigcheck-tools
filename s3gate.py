@@ -55,6 +55,36 @@ _LEVEL_ALIAS = {"OK": "PASS", "WARN": "PASS_WITH_LIMITS"}
 _EXEC = {"OK": 0, "UNVERIFIED": 1, "SKIPPED": 0}
 
 
+# ── 「鼠标该点哪」的唯一真源 ───────────────────────────────────────────
+# `detail` 回答「发生了什么」（给复核者看数字），`action` 回答「往哪个方向走」
+# （给熟悉管线的人看），这里回答「在 Blender 里点哪个键」（给第一次用的人看）。
+#
+# 2026-12-13 加：外部评审指出 detail 是 TA 黑话——「跨关节长壳要热权重+吸附」
+# 「单骨 ±45° 接缝滑移」——创作者读完不知道从哪下手。detail 不该为此变模糊
+# （那会毁掉复核性），所以单独加这一层，只在**阻断项**展开：
+# 提醒项用户可以先不管，阻断项他必须做点什么，这时候最容易卡住。
+HOWTO = {
+    "SELF_INTERSECT": [
+        "Blender 打开这个文件 → 选中模型 → Tab 进编辑模式",
+        "右侧 N 面板 → 视图 → 把「3D 游标」坐标设成 evidence 里第一条的 position（三个数），游标就落在穿模点上",
+        "看那一块：两片布/发丝/裙摆叠住了 → 全选按 Ctrl+M「按距离合并」，距离先填 0.001",
+        "是主体自己卷进去了（不是薄片压薄片）→ 不要手补，回 Tripo/混元重生成；手补的模型绑骨时会炸",
+        "把 Blender 界面上看到的编号设成 face_a + 1：evidence 的编号是三角化后从 0 开始，界面从 1 开始",
+    ],
+    "WELD_STUCK": [
+        "别在这个文件上硬缝——连通块多说明生成端就吐出了多个壳，缝合只会把它们粘成一个假壳",
+        "回 Tripo/混元把「件数」调低一档，或提高面数重出（docs/400、705）",
+        "重出后重跑本命令，连通块数应该 ≤ 你设的件数",
+    ],
+    "TRI_BUDGET": [
+        "别在本地减面：减面会一起丢掉 UV 和贴图（docs/119 §二），贴图重做比面数超预算贵得多",
+        "回生成端调「面数」档位重出；如果已经是最高档，改走拆分路线（每件单独控预算）",
+        "绑骨前就把面数定下来——绑完再减面会把权重全部打乱",
+    ],
+}
+_DEFAULT_HOWTO = ["本项无预置操作步骤：先看 -> 那行的建议，或查 docs/ 下对应编号"]
+
+
 def _row(checks, code, level, detail, action="", exec="OK"):
     """level 在入口就归一到三态：JSON/判词/下游 manifest 都只该见到 PASS｜PASS_WITH_LIMITS｜BLOCKED。
     例外：未知等级是编程错误，宁可当场炸，不要静默降级成提醒。
@@ -370,6 +400,7 @@ def gate_glb(path, intent="bind"):
 # ── 通用自交（P2，2026-12-13）：独立判据，可单独豁免但不能静默跳过 ─────
 SELF_INTERSECT_MAX_TRI = 120_000     # 面数闸门：超过就不硬跑；如实报「未判」，不冒充 PASS
 SELF_INTERSECT_MAX_CAND = 4_000_000  # 同桶候选预算：超过不报数字（11% 采样值会误导）
+SELF_INTERSECT_QUICK_CAND = 400_000  # --quick 用：约 10s 出「未判」，适合批量筛一遍
 
 
 def self_intersect_row(path, checks):
@@ -467,6 +498,9 @@ def render(r):
         lines.append(f" {flag} {c['code']:16s} {c['detail']}")
         if c["action"]:
             lines.append(f"     -> {c['action']}")
+        if c["level"] == "BLOCKED":
+            for step in HOWTO.get(c["code"], _DEFAULT_HOWTO):
+                lines.append(f"        · {step}")
     n_b = sum(1 for c in r["checks"] if c["level"] == "BLOCKED")
     n_w = sum(1 for c in r["checks"] if c["level"] == "PASS_WITH_LIMITS")
     sb = r["readouts"].get("strata")
@@ -519,6 +553,13 @@ def main(argv=None):
     if intent not in ("bind", "static"):
         print("--bind-intent 只认 bind|static")
         return 2
+    global SELF_INTERSECT_MAX_CAND
+    if "--quick" in argv:
+        # 90k 件全量自交约 57s，绑骨前跑一次可以接受；批量筛 200 件就受不了。
+        # --quick 把预算压到 40 万，**结果会明确写「未判」而不是给个采样数**——
+        # 快，但绝不用快出来的假数字冒充结论。
+        argv.remove("--quick")
+        SELF_INTERSECT_MAX_CAND = SELF_INTERSECT_QUICK_CAND
     if "--json" in argv:
         i = argv.index("--json")
         if i + 1 >= len(argv):

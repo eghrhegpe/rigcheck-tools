@@ -111,6 +111,11 @@ def apply(T):
                    "穿模(TRANSVERSE)才 FAIL，重叠/扎边/接触归 WARN，退化面单列 DEGENERATE_GEOMETRY；"
                    "证据带 bary/line_len/via；报告候选总数/已测/未处理与穿透深度分位"}
 
+    T["dir_hygiene"] = {"file": "dir_hygiene.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "目录健康读数：平铺/目录数、单复数命名分裂、根目录 .py 三档存活"
+                   "（import / 带引号引用 / 仅裸文本或完全无引用）——只给读数不动文件"}
+
     T["mutation"] = {"file": "mutation.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "注入式反证的守卫：目标必须存在、替换后 sha 必须变、退出必须复原原 sha。"
