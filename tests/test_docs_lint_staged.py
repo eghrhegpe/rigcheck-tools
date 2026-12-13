@@ -70,7 +70,9 @@ class StagedOnly(unittest.TestCase):
         pr, _ = self._staged()
         joined = "\n".join(pr)
         self.assertIn("`999`", joined)
-        self.assertIn("nope.json", joined)
+        # 死证据不拦：430c577「死证据指针回体检口径（不判红）」——存量太多，判红等于拦所有人。
+        # 存量清单归 dead_evidence_report.py，这里显式锁住这个决定，防止有人"顺手加回来"。
+        self.assertNotIn("nope.json", joined)
 
     def test_new_doc_must_be_indexed(self):
         (self.tmp / "docs" / "003-new.md").write_text(HEAD_OK.replace("001-ok", "003-new"),
