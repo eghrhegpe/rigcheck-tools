@@ -31,8 +31,20 @@ class TestSelfCheck(unittest.TestCase):
         self.assertEqual(rep["verdict"], "PASS")
         ids = {c["id"] for c in rep["checks"]}
         for need in ("pyproject.deps", "console.entry", "demo.sha", "demo.run",
-                     "readme.demo_cmd", "readme.run_cmd"):
+                     "readme.demo_cmd", "readme.run_cmd", "license.file"):
             self.assertIn(need, ids)
+
+    def test_declared_license_without_file_is_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "pyproject.toml").write_text(
+                '[project]\nname="x"\nversion="0"\ndependencies=["numpy>=1.24"]\n'
+                'license={text="MIT"}\n', encoding="utf-8")
+            (root / "README.md").write_text(
+                "rigcheck quickcheck fixtures/demo/demo_bad_rig.glb\n", encoding="utf-8")
+            rep = self_check(root)
+            row = [c for c in rep["checks"] if c["id"] == "license.file"][0]
+            self.assertFalse(row["ok"])
 
     def test_missing_numpy_dep_is_red(self):
         with tempfile.TemporaryDirectory() as d:

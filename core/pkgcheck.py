@@ -38,6 +38,22 @@ def self_check(root: Path, venv: bool = False) -> dict:
         d = " ".join(py["project"].get("dependencies", []))
         return ("numpy" in d), (d or "（无依赖声明）")
 
+    def license_file():
+        import tomllib
+        py = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        lic = py["project"].get("license", "")
+        if isinstance(lic, dict):
+            # PEP 639：license 必须是 SPDX 表达式字符串；表格式写法在 setuptools>=77 直接构建失败
+            return False, "license 写成表（{text=...}）了，setuptools>=77 会拒绝构建"
+        text = str(lic)
+        if not text:
+            return True, "未声明协议（保留所有权利）"
+        f = root / "LICENSE"
+        if not f.is_file():
+            return False, f"声明了 {text} 但没有 LICENSE 文件"
+        body = f.read_text(encoding="utf-8")
+        return (("MIT" in body) if text.upper().startswith("MIT") else True), f"{text} / {len(body)} B"
+
     def entry():
         import importlib
         mod = importlib.import_module("rigcheck_cli")
@@ -85,6 +101,7 @@ def self_check(root: Path, venv: bool = False) -> dict:
 
     checks = [
         _check(root, "pyproject.deps", deps),
+        _check(root, "license.file", license_file),
         _check(root, "console.entry", entry),
         _check(root, "demo.sha", demo_sha),
         _check(root, "demo.run", demo_run),
