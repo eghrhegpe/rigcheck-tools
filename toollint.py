@@ -897,44 +897,60 @@ _BPY_CACHE: dict = {}
 _BPY_TOP_CACHE: dict = {}
 
 
+def _file_sig(path) -> tuple | None:
+    """文件指纹（路径, mtime_ns, size）；拿不到 stat 时返回 None = **不许缓存**。
+
+    为什么必须带指纹（2026-12-13）：只按路径做 key 的缓存，在同一进程里
+    「读→改文件→再读」会拿回旧结论。`_TREES`、判据缓存、`_BPY_CACHE` 全部踩过。
+    负缓存尤其危险：文件当时不存在被记成 False，后来出现了也永远 False。
+    """
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (str(path), st.st_mtime_ns, st.st_size)
+
+
 def _imports_bpy(path: Path) -> bool:
     # 2026-12-08 根修：口径并入 `fastast.uses_bpy`（AST 真 import + runpy 包装器回退，
     # 含 12-02 的 glb_probe 注记），与 script_kind/_entry_kind 同源，不再各扫各的全文。
-    key = str(path)
-    if key in _BPY_CACHE:
+    key = _file_sig(path)
+    if key is not None and key in _BPY_CACHE:
         return _BPY_CACHE[key]
     try:
         raw = path.read_bytes()
     except OSError:
-        _BPY_CACHE[key] = False
-        return False
+        return False          # 读不到：不写缓存（负缓存会让"文件后来出现"永远 False）
     # 负向快筛：全文没有 `bpy` 也没有 `runpy` 三个字母，就不可能有 import bpy 节点，
     # 也不走 runpy 包装器回退（uses_bpy 对 `import runpy` 直接判 True）。
     # 541 件里 289 件能这样跳过 parse——不是近似，是「连字面都没有」的必否。
     if b"bpy" not in raw and b"runpy" not in raw:
-        _BPY_CACHE[key] = False
+        if key is not None:
+            _BPY_CACHE[key] = False
         return False
     v = fastast.uses_bpy(raw.decode("utf-8", "replace"), str(path))
-    _BPY_CACHE[key] = v
+    if key is not None:
+        _BPY_CACHE[key] = v
     return v
 
 
 def _imports_bpy_top(path: Path) -> bool:
     """顶层口径（`fastast.uses_bpy_top`）：runner 说「不开 Blender」= 被进程内 import 时不碰
     bpy；函数内延迟 import 是双模安全写法，不算分叉（2026-12-12 分层修）。"""
-    key = str(path)
-    if key in _BPY_TOP_CACHE:
+    key = _file_sig(path)
+    if key is not None and key in _BPY_TOP_CACHE:
         return _BPY_TOP_CACHE[key]
     try:
         raw = path.read_bytes()
     except OSError:
-        _BPY_TOP_CACHE[key] = False
-        return False
+        return False          # 同上：负结果不缓存
     if b"bpy" not in raw:      # 顶层口径不看 runpy（只在模块 body 找 import bpy）
-        _BPY_TOP_CACHE[key] = False
+        if key is not None:
+            _BPY_TOP_CACHE[key] = False
         return False
     v = fastast.uses_bpy_top(raw.decode("utf-8", "replace"), str(path))
-    _BPY_TOP_CACHE[key] = v
+    if key is not None:
+        _BPY_TOP_CACHE[key] = v
     return v
 
 
@@ -3441,6 +3457,25 @@ def _tier_verdict(name, res):
     raise KeyError(name)
 
 
+def _tier_scan_paths(root: Path, here: Path) -> list:
+    """门禁这一次真正会读到的文件（相对仓库根）。
+
+    stability check 只认这些：对全仓做摘要没有必要，对「判定依据」做才成立。
+    """
+    out = []
+    for p in sorted(here.rglob("*.py")):
+        if ".git" in p.parts or "__pycache__" in p.parts:
+            continue
+        try:
+            out.append(str(p.relative_to(root)))
+        except ValueError:
+            pass
+    for rel in ("docs/016-tool_index_2026-11-29.md",):
+        if (root / rel).exists():
+            out.append(rel)
+    return out
+
+
 def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     """按 `rule_contract` 的 tier 跑一个子集（`--tier fast` / `--tier full`）。
 
@@ -3455,6 +3490,13 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
         return 2
     st = scan_stats(here)
     print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+
+    # 判定输入可信性：扫前/扫后各取一次收据。扫描期间工作树变了 ⇒ 结果不可信。
+    # 边界：前后相同**不证明**没发生过「改了又改回」；本检查叫 stability，不叫 atomic。
+    import workspace_stability_check as _wsc
+    rels = _tier_scan_paths(root, here)
+    before = _wsc.snapshot(root, rels)
+
     rc = 0
     for n in names:
         try:
@@ -3468,6 +3510,15 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
             rc = r
         print(f"{'×' if r == 1 else ('!!' if r == 2 else '·')} "
               f"toollint({tier})/{_TIER_TAG[n]}：{msg}")
+    after = _wsc.snapshot(root, rels)
+    why = _wsc.diff_snapshots(before, after)
+    if why:
+        for w in why:
+            print(f"!! 扫描期工作区变动：{w}")
+        print("!! workspace_stability_check：判定输入不原子，本次结论不可信（rc=2）。"
+              "要真正原子，得对固定 git tree / 独立 worktree 跑。")
+        rc = 2
+
     print(f"toollint({tier})：{'OK' if rc == 0 else ('FAIL' if rc == 1 else 'UNJUDGED')}")
     return rc
 

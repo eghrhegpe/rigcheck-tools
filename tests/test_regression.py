@@ -6365,6 +6365,56 @@ class TestPublicLayerGate(unittest.TestCase):
         self.assertIn(victim, res["boot_missing"])
 
 
+class TestStabilityCheck(unittest.TestCase):
+    """workspace_stability_check：负控必须会红。
+
+    门禁的可信性取决于「判定输入没被中途换掉」。这里只测**能发现变化**，
+    不宣称原子快照——改了又改回是测不出来的，那是该方法已知边界。
+    """
+
+    def setUp(self):
+        import subprocess, tempfile
+        self._td = tempfile.mkdtemp(prefix="wsc_")
+        self.root = Path(self._td)
+        g = lambda *a: subprocess.run(["git", "-C", self._td, *a],
+                                      capture_output=True, text=True)
+        g("init", "-q")
+        g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
+          "--allow-empty", "-m", "init")
+        (self.root / "a.py").write_text("x = 1\n", encoding="utf-8")
+        (self.root / "b.py").write_text("y = 2\n", encoding="utf-8")
+        g("add", "-A")
+        g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "add")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self._td, ignore_errors=True)
+
+    def test_stable_returns_empty(self):
+        import workspace_stability_check as w
+        rels = ["a.py", "b.py"]
+        self.assertEqual([], w.diff_snapshots(w.snapshot(self.root, rels),
+                                              w.snapshot(self.root, rels)))
+
+    def test_mutation_between_snapshots_is_caught(self):
+        """已 modified 的文件再被改：git status 前后一样，只有内容摘要能抓到。"""
+        import workspace_stability_check as w
+        rels = ["a.py"]
+        (self.root / "a.py").write_text("x = 1\n# dirty\n", encoding="utf-8")
+        before = w.snapshot(self.root, rels)          # 进来就是 modified
+        (self.root / "a.py").write_text("x = 1\n# dirty 2\n", encoding="utf-8")
+        after = w.snapshot(self.root, rels)           # 出去还是 modified
+        why = w.diff_snapshots(before, after)
+        self.assertTrue(any("内容变了" in x for x in why), why)
+
+    def test_untracked_appearing_is_caught(self):
+        import workspace_stability_check as w
+        rels = ["a.py"]
+        before = w.snapshot(self.root, rels)
+        (self.root / "new.py").write_text("z = 3\n", encoding="utf-8")
+        self.assertTrue(w.diff_snapshots(before, w.snapshot(self.root, rels)))
+
+
 class TestRuleContract(unittest.TestCase):
     """规则契约表必须覆盖全部 `check_*`，且分层预算不能腐化（2026-12-13）。
 
