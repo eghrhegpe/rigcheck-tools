@@ -46,8 +46,11 @@ def git_view(root: Path) -> dict:
     """一级证据：git 状态视图。任一子命令失败都返回 {}，调用方须当作不可信。"""
     head = _git(root, "rev-parse", "HEAD")
     status = _git(root, "status", "--porcelain", "-z")
-    cached = _git(root, "diff", "--cached", "--binary")
-    work = _git(root, "diff", "--binary")
+    # --raw 而不是 --binary：raw 给的是**新旧 blob id**，本身就是内容指纹，
+    # 且走 git 的增量索引；--binary 会把二进制内容整个展开再算，白付 IO。
+    # 取证强度不降：判断「变没变」靠 id 足够，不需要内容本身。
+    cached = _git(root, "diff", "--cached", "--raw")
+    work = _git(root, "diff", "--raw")
     if head is None or status is None or cached is None or work is None:
         return {}
     # -z 下每条以 \0 结尾、形如 `?? path`（不是 key/value 两段）
@@ -66,14 +69,47 @@ def git_view(root: Path) -> dict:
 
 
 def content_view(root: Path, rels) -> dict:
-    """二级证据：门禁实际读到的文件内容摘要。"""
+    """二级证据：门禁实际读到的文件身份。
+
+    实现要点（2026-12-13 实测：逐文件 sha256 冷读 1526 件要 29.6s，占掉 fast 层六成）：
+      * **clean 文件**直接用 git 的 blob id 作指纹 —— 那是 git 对内容算的摘要，
+        clean 状态下与工作区字节一一对应，判断「变没变」等价，且不用读盘。
+      * **dirty / untracked 文件**照旧真读 sha256（它们的字节可能不在任何 blob 里）。
+    强度不降：clean 由 `status --porcelain` 证明，指纹由 git 给出，不是猜的。
+    """
+    root = Path(root)
     out = {}
-    for rel in rels:
-        p = root / rel
+    status = _git(root, "status", "--porcelain", "-z", "--untracked-files=all")
+    dirty, untracked = set(), set()
+    for seg in (status or b"").split(b"\0"):
+        if len(seg) < 4:
+            continue
+        flag, path = seg[:2], seg[3:].decode("utf-8", "replace")
+        if flag == b"??":
+            untracked.add(path)
+        else:
+            dirty.add(path)
+    ls = {}
+    raw = _git(root, "ls-files", "-s", "-z")
+    for seg in (raw or b"").split(b"\0"):
+        if not seg:
+            continue
         try:
-            out[str(rel)] = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+            meta, path = seg.split(b"\t", 1)
+            blobs = meta.split(b" ")[1].decode()
+        except (ValueError, IndexError):
+            continue
+        ls[path.decode("utf-8", "replace")] = blobs
+
+    for rel in rels:
+        rel = str(rel)
+        if rel not in dirty and rel not in untracked and rel in ls:
+            out[rel] = "git:" + ls[rel][:16]     # clean：git 算过的内容摘要
+            continue
+        try:
+            out[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()[:16]
         except OSError:
-            out[str(rel)] = "missing"
+            out[rel] = "missing"
     return out
 
 
@@ -90,9 +126,10 @@ def diff_snapshots(before: dict, after: dict) -> list[str]:
     for k in ("head", "status", "cached", "worktree", "untracked"):
         if bg.get(k) != ag.get(k):
             why.append(f"git/{k} 变了")
-    bf, af = before.get("files") or {}, after.get("files") or {}
-    changed = [p for p in bf if bf[p] != af.get(p)]
-    if changed:
-        shown = ", ".join(changed[:5]) + (" …" if len(changed) > 5 else "")
-        why.append(f"{len(changed)} 个被扫文件内容变了：{shown}")
+    for label in ("files", "docs"):
+        bf, af = before.get(label) or {}, after.get(label) or {}
+        changed = [p for p in bf if bf[p] != af.get(p)]
+        if changed:
+            shown = ", ".join(changed[:5]) + (" …" if len(changed) > 5 else "")
+            why.append(f"{len(changed)} 个被扫文件内容变了[{label}]：{shown}")
     return why

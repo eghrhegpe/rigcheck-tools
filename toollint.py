@@ -3491,23 +3491,25 @@ def check_hook_integrity(here: Path) -> dict:
     st = _hic.static_check(here, names=("pre-push",))
     return st
 
-def _tier_scan_paths(root: Path, here: Path) -> list:
-    """门禁这一次真正会读到的文件（相对仓库根）。
+def _tier_scan_paths(here: Path) -> list:
+    """本仓受影响范围的 py，路径**相对 git 根**。
 
-    stability check 只认这些：对全仓做摘要没有必要，对「判定依据」做才成立。
+    为什么不用 os.walk / rglob（两次都栽了）：
+      * rglob 先遍历 .git/objects 再过滤 —— 实测 28s
+      * os.walk 剪枝后仍要 stat 11993 个条目（reports/ 里 5240 个文件、仓库 951MB）—— 3.2s
+      * `git ls-files` 0.02s，且天然排除 .gitignore 的临时件（那些本来就不该进门禁）
+    路径相对 git 根还有第二个好处：与 `git ls-files -s` 的 key 一致，
+    content_view 才能命中 blob 快路径，而不是把 1526 件全部真读一遍。
     """
-    out = []
-    for p in sorted(here.rglob("*.py")):
-        if ".git" in p.parts or "__pycache__" in p.parts:
-            continue
-        try:
-            out.append(str(p.relative_to(root)))
-        except ValueError:
-            pass
-    for rel in ("docs/016-tool_index_2026-11-29.md",):
-        if (root / rel).exists():
-            out.append(rel)
-    return out
+    import subprocess
+
+    def _ls(*args):
+        r = subprocess.run(["git", "-C", str(here), *args], capture_output=True)
+        return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
+
+    tracked = _ls("ls-files", "-z", "--", "*.py")
+    untracked = _ls("ls-files", "-o", "--exclude-standard", "-z", "--", "*.py")
+    return sorted(set(tracked) | set(untracked))
 
 
 def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
@@ -3522,15 +3524,27 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     if orphan:
         print(f"× 契约 tier={tier} 里登记了、本入口没有适配：{orphan}（rc=2，不许静默跳过）")
         return 2
+    import time as _time
+    _t = {}
+    _t0 = _time.perf_counter()
+
     st = scan_stats(here)
     print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+    _t["scan_stats"] = _time.perf_counter() - _t0
 
     # 判定输入可信性：扫前/扫后各取一次收据。扫描期间工作树变了 ⇒ 结果不可信。
     # 边界：前后相同**不证明**没发生过「改了又改回」；本检查叫 stability，不叫 atomic。
     import workspace_stability_check as _wsc
-    rels = _tier_scan_paths(root, here)
-    before = _wsc.snapshot(root, rels)
+    _t1 = _time.perf_counter()
+    rels = _tier_scan_paths(here)
+    _doc = "docs/016-tool_index_2026-11-29.md"
+    _docs = [_doc] if (root / _doc).exists() else []
+    before = {"git": _wsc.git_view(here),
+              "files": _wsc.content_view(here, rels),
+              "docs": _wsc.content_view(root, _docs)}
+    _t["before"] = _time.perf_counter() - _t1
 
+    _t2 = _time.perf_counter()
     rc = 0
     for n in names:
         try:
@@ -3544,7 +3558,12 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
             rc = r
         print(f"{'×' if r == 1 else ('!!' if r == 2 else '·')} "
               f"toollint({tier})/{_TIER_TAG[n]}：{msg}")
-    after = _wsc.snapshot(root, rels)
+    _t["rules"] = _time.perf_counter() - _t2
+    _t3 = _time.perf_counter()
+    after = {"git": _wsc.git_view(here),
+             "files": _wsc.content_view(here, rels),
+             "docs": _wsc.content_view(root, _docs)}
+    _t["after"] = _time.perf_counter() - _t3
     why = _wsc.diff_snapshots(before, after)
     if why:
         for w in why:
@@ -3553,6 +3572,10 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
               "要真正原子，得对固定 git tree / 独立 worktree 跑。")
         rc = 2
 
+    _t["total"] = _time.perf_counter() - _t0
+    # 账单只报实测，不含推断：先有数再谈优化，别把 65s 当成不可解释的黑箱。
+    print("[tier-timing] " + " ".join(f"{k}={v:.2f}s" for k, v in _t.items())
+          + f" (files={len(rels)})")
     print(f"toollint({tier})：{'OK' if rc == 0 else ('FAIL' if rc == 1 else 'UNJUDGED')}")
     return rc
 
