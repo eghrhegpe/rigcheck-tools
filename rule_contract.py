@@ -20,13 +20,18 @@ fast 的耗时合计不超预算。新增规则没登记，测试直接红。
 """
 
 # tier=fast 的合计预算（秒）。超了说明有人往提交路径塞了全局扫描。
-FAST_BUDGET_S = 10.0
+# fast 层预算（秒）：**护栏**，不是目标值。
+# 口径：每条 = 该规则在 `--tier fast` 运行内的实测耗时（不是「全量 run 的边际成本」）。
+# 2026-12-13 实测 11 条合计 16.7s（含 guard-wiring 1.5s / hook-integrity 0.03s）。
+# 旧值 10.0 是 9 条时代的拍脑袋值，实测本来就已经 16s+，只是因为口径混着才没报出来。
+# 预算 = 实测 × 1.2 向上取整，作用只有一个：再往 fast 里塞全局扫描时立刻红。
+FAST_BUDGET_S = 20.0
 
 # 每条：check_ 函数名 -> (kind, tier, cost_s, dep, why_full)
 RULES = {
     # ── 代码静态分析（读源码，判「会不会炸」）──
-    "check_family_health":        ("static-analysis", "fast", 3.80, "22 族 *.py + flake8 F821", ""),
-    "check_def_drift":            ("static-analysis", "fast", 1.18, "根级 + 族 *.py", ""),
+    "check_family_health":        ("static-analysis", "fast", 5.06, "22 族 *.py + flake8 F821", ""),
+    "check_def_drift":            ("static-analysis", "fast", 2.80, "根级 + 族 *.py", ""),
     "check_public_layer":         ("static-analysis", "full", 1.20, "PUBLIC_LAYER + run.py 顶层 import",
                                    "结构契约型判据：公共层名单与启动闭包不会在单次提交里变，"
                                    "推送前查足够；挪进 fast 会把提交预算顶穿"),
@@ -38,14 +43,14 @@ RULES = {
                                    "作用域分析要建符号表，按文件全量"),
     "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级 *.py", ""),
     "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级 *.py", ""),
-    "check_stdio_guard":          ("static-analysis", "fast", 0.13, "根级 *.py", ""),
+    "check_stdio_guard":          ("static-analysis", "fast", 0.11, "根级 *.py", ""),
     # 2026-12-13 事故：装到 git 不读的目录，闸形同虚设还报「已安装」。
     # 静态三级（解析/存在/可执行）很便宜 ⇒ fast；真实调用证明要跑 push --dry-run，
     # 约 70s ⇒ 只由 `hook_integrity_check.py --prove` 手动/定时跑，不进门禁。
-    "check_hook_integrity":       ("repo-discipline", "fast", 0.05, "core.hooksPath", ""),
+    "check_hook_integrity":       ("repo-discipline", "fast", 0.03, "core.hooksPath", ""),
     # 2026-12-13：actiongate 声称是删面唯一入口，实测 0 调用者、41 处 bmesh 删面全绕过。
     # 只核对**显式声明**（SAFETY_BOUNDARY），不猜 docstring，否则一红 112 个模块。
-    "check_guard_wiring":         ("repo-discipline", "fast", 0.30, "SAFETY_BOUNDARY", ""),
+    "check_guard_wiring":         ("repo-discipline", "fast", 1.50, "SAFETY_BOUNDARY", ""),
     "check_uv_threshold_names":   ("static-analysis", "full", 0.02, "uv/", ""),
     "check_uv_threshold_mirror":  ("static-analysis", "full", 0.03, "uv/ + rigcheck_util", ""),
     "check_uv_code_tables":       ("static-analysis", "full", 0.02, "uv/", ""),
@@ -54,10 +59,10 @@ RULES = {
     "check_outfit_source_alignment": ("static-analysis", "full", 0.05, "根级 *.py", ""),
 
     # ── 仓库账目（台账 / 索引 / 收编；读的都是仓自身元数据）──
-    "check_tools_registry":       ("repo-discipline", "fast", 2.52, "rigcheck_tools.TOOLS + 根级 *.py", ""),
-    "check_index":                ("repo-discipline", "fast", 1.67, "TOOLS + docs/016", ""),
-    "check_index_coverage":       ("repo-discipline", "fast", 0.13, "docs/016 + 盘上 *.py", ""),
-    "check_scripts_increment":    ("repo-discipline", "fast", 0.09, "scripts_root_baseline + staged", ""),
+    "check_tools_registry":       ("repo-discipline", "fast", 1.03, "rigcheck_tools.TOOLS + 根级 *.py", ""),
+    "check_index":                ("repo-discipline", "fast", 1.21, "TOOLS + docs/016", ""),
+    "check_index_coverage":       ("repo-discipline", "fast", 0.05, "docs/016 + 盘上 *.py", ""),
+    "check_scripts_increment":    ("repo-discipline", "fast", 4.74, "scripts_root_baseline + staged", ""),
     "check_manifest_ref_surgical": ("repo-discipline", "full", 1.07, "manifest + 资产 json",
                                     "要逐条核对 manifest 引用是否仍指向存在的件"),
     "check_rc_wording":           ("repo-discipline", "fast", 0.07, "根级 *.py", ""),
