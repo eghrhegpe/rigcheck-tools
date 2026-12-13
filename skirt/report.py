@@ -47,6 +47,12 @@ def markdown(rep):
     lines.append("- blend：`%s`" % rep["blend"])
     lines.append("- 帧：%g–%g，步长 %g；模式：%s" % (
         rep["frames"][0], rep["frames"][1], rep["step"], rep["status"]))
+    sc = rep.get("scope")
+    if sc:
+        lines.append("- 范围：%s（%s）→ %s" % (
+            sc["mode"], sc["rule"], ", ".join(sc["objects"])))
+    if rep.get("undersampled"):
+        lines.append("- ⚠ 步长粗于 %.1f，瞬态翻转可能被跳过（本报告只作旁证）" % 0.5)
     t = rep["thresholds"]
     lines.append("- 阈值：面积 %g/%g/%g，cos %g/%g，邻面翻转比例 >=%g 算整体转动，"
                  "持续 %d 采样，法线下限 ratio<%g" % (
