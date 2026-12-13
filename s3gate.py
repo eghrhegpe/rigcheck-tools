@@ -368,7 +368,8 @@ def gate_glb(path, intent="bind"):
 
 
 # ── 通用自交（P2，2026-12-13）：独立判据，可单独豁免但不能静默跳过 ─────
-SELF_INTERSECT_MAX_TRI = 120_000     # 超过就不硬跑；如实报「未判」，不冒充 PASS
+SELF_INTERSECT_MAX_TRI = 120_000     # 面数闸门：超过就不硬跑；如实报「未判」，不冒充 PASS
+SELF_INTERSECT_MAX_CAND = 4_000_000  # 同桶候选预算：超过不报数字（11% 采样值会误导）
 
 
 def self_intersect_row(path, checks):
@@ -386,7 +387,7 @@ def self_intersect_row(path, checks):
         return
     try:
         import self_intersect as SI
-        r = SI.check_file(path)
+        r = SI.check_file(path, max_candidates=SELF_INTERSECT_MAX_CAND)
     except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过")
@@ -401,10 +402,13 @@ def self_intersect_row(path, checks):
     note = ""
     tip_full = ""
     if r.get("candidate_overflow"):
-        note = (f"（候选超上限：总 {r['candidate_pairs_total']} 对，"
-                f"只测 {r['candidate_pairs_tested']} 对，未处理 {r['unprocessed_pairs']} 对，结果不完整）")
-        tip_full = (f"；全量复判：python3 self_intersect.py {path} --max-candidates=0"
-                    "（90k 面约 60s，实测 27→259 差 9.6 倍，不要拿截断值当结论）")
+        # 超预算时**不报穿模数字**。
+        # 报一个只测了 11% 候选得出的「22 处」，比报「未判」更容易误导：
+        # 实测同件全量是 259 处，差 9.6 倍，且换枚举顺序还会变成 27。
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+             f"未判：同桶候选 {r['candidate_pairs_total']} 对超预算（预算 {SELF_INTERSECT_MAX_CAND}）",
+             f"全量复判：python3 self_intersect.py {path} --max-candidates=0")
+        return
     if r.get("degenerate_faces"):
         note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"
     depth = ""

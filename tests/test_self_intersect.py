@@ -274,5 +274,68 @@ class T(unittest.TestCase):
         self.assertFalse(r["candidate_overflow"])
 
 
+    # ── 跨桶去重：同一对不许被多个桶各判一次 ────────────────────────
+    def test_cross_bucket_pair_counts_once(self):
+        """一对三角形共现多个桶时，必须只计一次。
+
+        构造：20 个孤立小三角形把 cell 压到 ~2，再用两个边长 100 的大三角形，
+        让它们的 AABB 覆盖 600+ 个桶。去重失效的话这一对会被计 600+ 次。
+
+        2026-12-13 说明：本用例存在之前，关掉去重 24 个测试**全绿**——
+        去重逻辑当时完全没有保护。
+        """
+        smalls = [tri((1000 + i * 100, 0, 1000), (1001 + i * 100, 0, 1000), (1000 + i * 100, 0, 1001))
+                  for i in range(20)]
+        # 两片都必须**三轴**跨多桶，否则关掉单轴去重也不会暴露
+        A = tri((0, 0, 0), (100, 0, 10), (0, 100, 10))
+        B = tri((10, 10, -5), (10, 10, 15), (60, 60, 10))
+        v, f = cat(A, B, *smalls)
+        r = SI.check_mesh(v, f, max_candidates=None)
+        self.assertEqual(1, r["candidate_pairs_total"],
+                         f"只有 A-B 一对相交，实际计了 {r['candidate_pairs_total']} 对"
+                         "（>1 说明同一对被多个桶重复计数）")
+        self.assertEqual(1, r["candidate_pairs_tested"])
+        self.assertGreaterEqual(r["intersection_pairs"], 1)
+
+    # ── 超预算：不许报采样数字 ──────────────────────────────────────
+    def test_over_budget_says_undefined_not_a_number(self):
+        """超预算必须报「未判」，不许报一个 11% 采样得出的穿模数。
+
+        实测同件：只测 11% 候选报 22 处，全量 259 处，差 9.6 倍；
+        换个枚举顺序还会变成 27。所以「N 处」这个形式本身会误导。
+        """
+        import os
+        import shutil
+        import tempfile
+
+        import s3gate
+
+        flat = tri((-10, -10, 0), (10, -10, 0), (0, 10, 0))
+        spikes = [tri((i * 0.5, 0, -1), (i * 0.5, 0, 1), (i * 0.5 + 0.2, 0, 0)) for i in range(6)]
+        v, f = cat(flat, *spikes)
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "m.obj")
+        with open(path, "w", encoding="utf-8") as fh:
+            for x, y, z in v:
+                fh.write("v %.6f %.6f %.6f\n" % (x, y, z))
+            for a, b, c in f:
+                fh.write("f %d %d %d\n" % (a, b, c))
+
+        old = s3gate.SELF_INTERSECT_MAX_CAND
+        s3gate.SELF_INTERSECT_MAX_CAND = 3
+        try:
+            rows = []
+            s3gate.self_intersect_row(path, rows)
+        finally:
+            s3gate.SELF_INTERSECT_MAX_CAND = old
+            shutil.rmtree(d, ignore_errors=True)
+
+        row = rows[-1]
+        self.assertEqual("PASS_WITH_LIMITS", row["level"], "超预算必须留一行可见，不能静默通过")
+        self.assertIn("未判", row["detail"])
+        self.assertNotIn("真穿模", row["detail"], "超预算时不许给穿模数字——那是采样值")
+        self.assertIn("--max-candidates=0", row["action"], "必须给出全量复判入口")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
