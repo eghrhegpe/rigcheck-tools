@@ -132,6 +132,36 @@ def _preload(files) -> None:
         list(ex.map(lambda f: _safe_read(str(f)), files))
 
 
+_REQ_NAME = re.compile(r"[<>=!~;\[\s]")
+# 依赖 spec 到包名的切分：`requests[socks]==2.31.0 ; python_version >= '3.8'` → requests
+#                          `tomli>=2 ; python_version < '3.11'`          → tomli
+
+
+def _pyproject_declared(path: Path) -> set[str]:
+    """读 pyproject 的 project.dependencies / optional-dependencies。
+
+    这条必须存在：本仓用 pyproject 作唯一依赖清单，没有 requirements*.txt；
+    只扫 requirements 会让 pyproject 里声明过的包被误判成「未声明」。
+    pyproject 解析失败 → 返回空集（按「没声明」处理，A1 会照常报，不吞异常）。
+    """
+    from core.pkgcheck import _toml_loader
+    try:
+        data = _toml_loader().loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return set()
+    deps = list((data.get("project") or {}).get("dependencies") or [])
+    for extra in ((data.get("project") or {}).get("optional-dependencies") or {}).values():
+        deps.extend(extra or [])
+    names: set[str] = set()
+    for spec in deps:
+        if not isinstance(spec, str):
+            continue
+        head = _REQ_NAME.split(spec.strip())[0]
+        if head:
+            names.add(head.lower().replace("-", "_"))
+    return names
+
+
 def _declared(root: Path) -> set[str]:
     names: set[str] = set()
     for f in sorted(root.glob("requirements*.txt")):
@@ -140,6 +170,9 @@ def _declared(root: Path) -> set[str]:
             m = re.match(r"([A-Za-z0-9_.\-]+)", ln)
             if m:
                 names.add(m.group(1).lower().replace("-", "_"))
+    py = Path(root) / "pyproject.toml"
+    if py.is_file():
+        names |= _pyproject_declared(py)
     return names
 
 
