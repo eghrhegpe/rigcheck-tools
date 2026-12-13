@@ -188,6 +188,8 @@ def _load_base() -> dict:
 
 
 def main() -> int:
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--check", action="store_true")
