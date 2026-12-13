@@ -74,6 +74,44 @@ def probe(path: str | Path, root: str | Path | None = None) -> dict:
             "head_blob": head, "work_blob": work, "rel": rel, "top": top}
 
 
+def count(root, pathspec: str = "*.py") -> dict:
+    """一个 pathspec 的扫描面成分：tracked / untracked / dirty。
+
+    给「读工作树的读数」用：fast 层扫 `ls-files` ∪ `ls-files -o`，
+    CI 检出后后者恒空，于是本地多出来的件会让同一读数在两边不同。
+    非 git 树返回 ok=False，调用方须降级为「无法判定」，不许冒充 0。
+    """
+    def _ls(*args):
+        try:
+            r = subprocess.run(["git", "-C", str(root), *args],
+                               capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
+
+    if _ls("rev-parse", "--show-toplevel") is None:
+        return {"ok": False, "why": "不是 git 仓库（读数来源无法判定）",
+                "pathspec": pathspec}
+    return {"ok": True, "pathspec": pathspec,
+            "tracked": len(_ls("ls-files", "-z", "--", pathspec) or []),
+            "untracked": len(_ls("ls-files", "-o", "--exclude-standard", "-z", "--", pathspec) or []),
+            "dirty": len(_ls("diff", "--name-only", "-z", "HEAD", "--", pathspec) or [])}
+
+
+def count_label(r: dict, what: str = "") -> str:
+    """一行门牌；non-zero 未入库件时明说。"""
+    head = "读数门牌" + (f"({what})" if what else "")
+    if not r.get("ok"):
+        return f"{head}：" + str(r.get("why") or "无法判定")
+    s = f"{head}：tracked {r['tracked']} / untracked {r['untracked']} / dirty {r['dirty']}"
+    n = r["untracked"] + r["dirty"]
+    if n:
+        s += f" —— 本机读数含 {n} 个未入库件（CI 检出后不会有）"
+    return s
+
+
 def strict_rc(state: str, ci: bool | None = None) -> int:
     """CI 里非 commit-backed 一律 2；本地永不阻断；非 git 树不判。"""
     if ci is None:

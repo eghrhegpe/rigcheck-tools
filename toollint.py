@@ -353,40 +353,18 @@ def scan_stats(here: Path) -> dict:
 
 
 def scan_provenance(here: Path) -> dict:
-    """读数门牌：这次扫描面里，多少件已入库 / 未跟踪 / 已改未提交。
+    """读数门牌：这次扫描面里多少件已入库 / 未跟踪 / 已改未提交。
 
-    fast 层扫的是 `ls-files` ∪ `ls-files -o`，CI 检出后后者恒为空。
-    于是同一个「新增 3 处」在本地可能是别人未提交的新文件（CI 永远看不到），
-    在 CI 才是真要修。读数必须自报成分，否则两种红长得一模一样。
+    口径单源在 `provenance.count`（2026-12-13 收口）：fast 层扫的是
+    `ls-files` ∪ `ls-files -o`，CI 检出后后者恒为空，同一读数在两边不同。
     """
-    def _ls(*args):
-        try:
-            r = subprocess.run(["git", "-C", str(here), *args],
-                               capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if r.returncode != 0:
-            return None
-        return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
-
-    top = _ls("rev-parse", "--show-toplevel")
-    if top is None:
-        return {"ok": False, "why": "不是 git 仓库（读数来源无法判定）"}
-    tracked = len(_ls("ls-files", "-z", "--", "*.py") or [])
-    untracked = len(_ls("ls-files", "-o", "--exclude-standard", "-z", "--", "*.py") or [])
-    dirty = len(_ls("diff", "--name-only", "-z", "HEAD", "--", "*.py") or [])
-    return {"ok": True, "tracked": tracked, "untracked": untracked, "dirty": dirty}
+    import provenance as _pv
+    return _pv.count(here, "*.py")
 
 
 def provenance_label(r: dict) -> str:
-    if not r.get("ok"):
-        return "读数门牌：" + str(r.get("why") or "无法判定")
-    s = (f"读数门牌：tracked {r['tracked']} / untracked {r['untracked']}"
-         f" / dirty {r['dirty']}")
-    n = r["untracked"] + r["dirty"]
-    if n:
-        s += f" —— 本机读数含 {n} 个未入库件（CI 检出后不会有）"
-    return s
+    import provenance as _pv
+    return _pv.count_label(r)
 
 
 def check_scripts_increment(root: Path, here: Path, extra: list | None = None, only=None):

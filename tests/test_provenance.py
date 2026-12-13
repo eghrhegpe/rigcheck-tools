@@ -37,6 +37,7 @@ def _repo(files: dict) -> Path:
     d = Path(tempfile.mkdtemp(prefix="prov_"))
     _git(d, "init", "-q")
     for name, text in files.items():
+        (d / name).parent.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(text, encoding="utf-8")
     _git(d, "add", "-A")
     _git(d, "commit", "-q", "-m", "base")
@@ -106,6 +107,44 @@ class StrictInCI(unittest.TestCase):
 
     def test_not_a_repo_is_unknown_not_fail(self):
         self.assertEqual(P.strict_rc("not-a-repo", ci=True), 0)
+
+
+class CountSpec(unittest.TestCase):
+    """`count(pathspec)` 是 toollint / docs_lint 共用的扫描面成分。"""
+
+    def test_counts_py_only(self):
+        d = _repo({"a.py": "x = 1\n", "b.md": "# x\n"})
+        r = P.count(d, "*.py")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["tracked"], 1)
+        self.assertEqual(r["untracked"], 0)
+        self.assertEqual(r["dirty"], 0)
+
+    def test_counts_untracked_and_dirty(self):
+        d = _repo({"a.py": "x = 1\n"})
+        (d / "new.py").write_text("y = 2\n", encoding="utf-8")
+        (d / "a.py").write_text("x = 9\n", encoding="utf-8")
+        r = P.count(d, "*.py")
+        self.assertEqual(r["tracked"], 1)
+        self.assertEqual(r["untracked"], 1)
+        self.assertEqual(r["dirty"], 1)
+
+    def test_pathspec_scopes(self):
+        d = _repo({"a.py": "x = 1\n", "docs/x.md": "hi\n"})
+        self.assertEqual(P.count(d, "docs/*.md")["tracked"], 1)
+        self.assertEqual(P.count(d, "*.py")["tracked"], 1)     # 只有 a.py
+        self.assertEqual(P.count(d, "docs/*.py")["tracked"], 0)
+
+    def test_not_repo_degrades(self):
+        d = Path(tempfile.mkdtemp(prefix="prov_"))
+        self.assertFalse(P.count(d, "*.py")["ok"])
+
+    def test_label_nonzero_says_uncommitted(self):
+        d = _repo({"a.py": "x = 1\n"})
+        (d / "new.py").write_text("y\n", encoding="utf-8")
+        s = P.count_label(P.count(d, "*.py"), "py")
+        self.assertIn("untracked 1", s)
+        self.assertIn("未入库", s)
 
 
 class Labels(unittest.TestCase):
