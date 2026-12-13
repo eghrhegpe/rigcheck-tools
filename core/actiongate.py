@@ -32,6 +32,9 @@ from . import topo
 # 声明了却零调用者 = 门是开着的，必须红，而不是让人以为「我们有 actiongate」。
 # 移除或改写这一行，等于撤回这条声明，规则就不再为它报警。
 SAFETY_BOUNDARY = "删面重建"
+# 对外入口（不是所有 def 都算）：safe_delete / snapshot 等是内部实现，
+# 由入口函数调用，外部不需要直接碰。规则只核对这里列出的名字。
+SAFETY_ENTRY = ("permit_delete", "commit_delete")
 
 SAFE_ACTIONS = frozenset({"翻回或删重叠半", "局部重试", "保留待人工"})
 GUARDED_ACTIONS = frozenset({"删面重建"})

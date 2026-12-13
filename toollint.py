@@ -3547,6 +3547,12 @@ def check_guard_wiring(here: Path) -> dict:
     res["checked"] = len(decl)
     for rel in sorted(decl):
         names = _re.findall(r"^def ([a-z]\w*)\(", corpus[rel], _re.M)
+        # 有 SAFETY_ENTRY 就只查入口：把内部 helper 也算成「必须被外部调用」是误报，
+        # safe_delete 由 permit_delete 调，天经地义没有外部调用者。
+        m_entry = _re.search(r"^SAFETY_ENTRY\s*=\s*\(([^)]*)\)", corpus[rel], _re.M)
+        if m_entry:
+            listed = _re.findall(r"[\"']([A-Za-z_]\w*)[\"']", m_entry.group(1))
+            names = [n for n in names if n in listed]
         res["declared"].append({"module": rel, "names": names})
         dead = []
         for n in names:

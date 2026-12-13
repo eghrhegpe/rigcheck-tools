@@ -6569,6 +6569,24 @@ class TestGuardWiring(unittest.TestCase):
         res = toollint.check_guard_wiring(self.root)
         self.assertEqual(1, len(res["unwired"]))
 
+    def test_internal_helper_is_not_required_to_be_called(self):
+        """SAFETY_ENTRY 收窄：内部 helper（由入口调）不该被要求外部调用。
+
+        现实样本：actiongate.safe_delete 由 permit_delete 调用，天经地义没有外部调用者。
+        把所有 def 都当入口会让规则永远红，那规则的信用就没了。
+        """
+        import toollint
+        self._write("core/guard.py",
+                    'SAFETY_BOUNDARY = "删面重建"\n'
+                    'SAFETY_ENTRY = ("permit",)\n'
+                    'def helper(a):\n    return a\n'
+                    'def permit(a):\n    return helper(a)\n')
+        self._write("user.py", "from core.guard import permit\npermit(1)\n")
+        self.g("add", "-A")
+        res = toollint.check_guard_wiring(self.root)
+        self.assertEqual(["permit"], [d["names"] for d in res["declared"]][0])
+        self.assertEqual([], res["unwired"])
+
     def test_no_declaration_is_skipped(self):
         import toollint
         self._write("plain.py", "def f():\n    return 1\n")

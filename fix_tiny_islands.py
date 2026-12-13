@@ -14,8 +14,15 @@ import argparse
 import json
 import sys
 
+import os
+
 import bmesh
 import bpy
+
+# Blender 的 -P 不会把脚本目录放进 sys.path，直跑时 core/ 会 import 不到
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core import actiongate_blender
 
 
 def parse():
@@ -85,12 +92,20 @@ def main():
         n_tiny_faces = sum(len(fs) for fs in tiny)
 
         if not a.dry:
-            if tiny:
-                bmesh.ops.delete(bm, geom=[f for fs in tiny for f in fs], context="FACES")
-            if zero:
-                alive = [f for f in zero if f.is_valid]
-                if alive:
-                    bmesh.ops.delete(bm, geom=alive, context="FACES")
+            # 接线（2026-12-13 试点）：领域判据仍在本脚本（单面孤岛 + 面积阈值），
+            # 「准不准删 / 怎么落盘」交给 actiongate + Blender 事务层。
+            # 失败不提交：guarded_delete_faces 在副本上做，拒绝时原 bm 一个面都不动。
+            drop_faces = [f for fs in tiny for f in fs] + [f for f in zero if f.is_valid]
+            if drop_faces:
+                bm.faces.index_update()
+                new_bm, why, _info = actiongate_blender.guarded_delete_faces(
+                    bm, [f.index for f in drop_faces], note=o.name)
+                if new_bm is None:
+                    stats.setdefault("guard_rejected", []).append(
+                        {"obj": o.name, "reason": why})
+                else:
+                    bm.free()
+                    bm = new_bm
             if a.drop_loose_verts:
                 loose = [e for e in bm.edges if e.is_valid and not e.link_faces]
                 if loose:
