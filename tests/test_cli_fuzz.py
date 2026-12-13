@@ -31,6 +31,17 @@ HOSTILE_ARGS = [
 ]
 
 
+def _run(p: Path, args: list, timeout: int):
+    """跑一次候选；超时返回 "TIMEOUT:<秒>"，正常返回 CompletedProcess。"""
+    try:
+        return subprocess.run(
+            [sys.executable, str(p), *args],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return f"TIMEOUT:{timeout}"
+
+
 def _no_bpy(p: Path) -> bool:
     try:
         head = p.read_text(encoding="utf-8", errors="replace")[:4000]
@@ -55,13 +66,14 @@ class CliFuzz(unittest.TestCase):
                 continue
             for args in HOSTILE_ARGS:
                 ran += 1
-                try:
-                    r = subprocess.run(
-                        [sys.executable, str(p), *args],
-                        cwd=str(ROOT), capture_output=True, text=True, timeout=30,
-                    )
-                except subprocess.TimeoutExpired:
-                    offenders.append(f"{name} {args} → 超时 30s（卡住）")
+                r = _run(p, args, 30)
+                if isinstance(r, str) and r.startswith("TIMEOUT"):
+                    # 并发负载下 30s 会把"跑得慢"误判成"卡住"（2026-12-13 实测：并发会话跑
+                    # 全量测试时本用例红、单跑 95s 全绿）。超时先判嫌疑，单跑复核 60s：
+                    # 真卡住（死循环/等输入）两次都会超；只是被挤慢的，复核能过。
+                    r = _run(p, args, 60)
+                if isinstance(r, str) and r.startswith("TIMEOUT"):
+                    offenders.append(f"{name} {args} → 超时（30s + 复核 60s，卡住）")
                     continue
                 err = r.stderr or ""
                 if "Traceback (most recent call last)" in err:
