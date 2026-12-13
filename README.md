@@ -188,7 +188,7 @@ manifest 记 sha16 与数量；工具按清单切，切完必须过面账（hair
 |---|---|---|---|
 | pre-commit | 只跑本次 staged 的定向检查（bypass 留痕 / `testrun --staged` / 路径归属） | 秒级 | 提交要快，否则人学会 `--no-verify` |
 | **pre-push** | **`--tier fast`：项目层 9 条** + `pkgcheck` 6 项 | 十秒级 | push 是「这段代码要出去了」的第一个真实出口 |
-| 定时任务 / CI | `--tier full`：项目层 30 条全部 | 约 60s | 慢检查按天跑；CI 建好后再叠一层集成验证 |
+| 定时任务 / CI | `--tier full`：项目层 30 条全部 | 约 60s | 慢检查按天跑，CI 另叠 `pkg` 作业：`pip install -e .` 装一遍再跑 `pkgcheck` |
 
 规则集合**只从 `rule_contract.py` 取**（`tier` 是唯一分层来源）。契约里登记了却没接上入口 ⇒ `rc=2`，**不许静默跳过**——漏跑一条比跑得慢严重得多。
 

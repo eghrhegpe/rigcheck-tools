@@ -455,3 +455,53 @@ jobs:
             fi
           done < bpy_tests.txt
           exit $fails
+
+  # 「按 README 装一遍」的独立证据（12-13 建）。gate 里跑的是源码树 PYTHONPATH，
+  # 而外部用户走的是 `pip install -e .` —— 这两条路径的差别正是 12-13 干净 venv
+  # 实测里唯一砸掉 quickstart 的坑（pyproject dependencies=[]，numpy 没装）。
+  # 所以这里不插 PYTHONPATH、不跑 testrun，只做三件事：装、--help、跑公开样例。
+  pkg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        # requires-python >=3.10；3.10 是最低承诺，3.12 是日常环境，两头都保。
+        python-version: ["3.10", "3.12"]
+    steps:
+      - name: 工具仓（本仓）
+        uses: actions/checkout@v4
+        with:
+          repository: eghrhegpe/rigcheck-tools
+          path: rigcheck
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 按 README 安装（pip install -e .，不许靠源码路径）
+        run: |
+          python -m pip install --upgrade pip -q
+          python -m pip install -e rigcheck
+
+      - name: --help 与子命令在盘（console script 真装出来了）
+        run: |
+          rigcheck --help
+          rigcheck quickcheck --help
+
+      - name: 公开样例跑一遍（必须 FAIL、必须判出权重问题）
+        run: |
+          set +e
+          rigcheck quickcheck rigcheck/fixtures/demo/demo_bad_rig.glb --target quest | tee /tmp/qc.log
+          rc=${PIPESTATUS[0]}
+          # rc=1 是「查出了缺陷」，不是失败；rc=2 才是没跑成。
+          if [ "$rc" -eq 1 ] && grep -q 'UNWEIGHTED_VERTS' /tmp/qc.log && grep -q 'WEIGHT_SUM' /tmp/qc.log; then
+            echo "✓ quickcheck 判出坏样例（rc=1，判词齐）"
+            exit 0
+          fi
+          echo "::error::quickcheck 未按预期判出（rc=$rc）"
+          exit 1
+
+      - name: pkgcheck（打包/README/样例 三者自洽）
+        run: python run.py pkgcheck
+        working-directory: rigcheck
