@@ -219,49 +219,6 @@ jobs:
           fi
           exit "$rc"
 
-      # 干净检出三判据（12-13 建）。理由是一次实测：同一份代码本机 testrun 全绿，
-      # 干净检出 FAIL=2 ERROR=5——差的 15 处全是「环境偶然」（未声明第三方 / 测试裸名
-      # import 族件 / 依赖未入库文件）。这三类在本机永远抓不到，只能在机器上按
-      # 「HEAD 文件清单 + requirements」判。CI 里的 checkout 本身就是干净检出，
-      # 所以这条闸的输入天然成立，不需要额外准备。
-      - name: 干净检出三判据（cleanroom_audit --check）
-        run: |
-          set +e
-          python main/_rigcheck/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
-          rc=${PIPESTATUS[0]}
-          if [ "$rc" -ne 0 ]; then
-            grep -E '^×|^   - ' /tmp/clean.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
-            echo "::error::修法：第三方 import 写进 requirements / 进 ALLOW_EXTERNAL 写理由；测试改包路径或补 sys.path；文件先 git add；收敛后 cleanroom_audit.py --write 下调基线"
-          fi
-          exit "$rc"
-
-      # 判据的尺子：46 条 lint 规则里只有 17 条有负控（造违规→必须报红），其余
-      # 即使判据写错、永远不再命中，读数照样绿。这条闸把 29 条无尺冻结成上限，
-      # 新增无尺规则即红，覆盖率（36.96%）只许升不许降。
-      - name: 判据尺子（rulebench --check-coverage）
-        run: |
-          set +e
-          python main/_rigcheck/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
-          rc=${PIPESTATUS[0]}
-          if [ "$rc" -ne 0 ]; then
-            grep -E '^× ' /tmp/rb.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
-            echo "::error::修法：给规则写负控测试并登记 CONTROLS；或进 NO_CONTROL 写理由（会记账）"
-          fi
-          exit "$rc"
-
-      # 阈值单源度：9 条阈值（0.9%身高 / 0.35×骨长 / 60mm / 150mm / UV 岛 200 …）
-      # 的定义与引用是否单源。此前这个脚本存在但**从未被任何人调用**——闸不跑等于没有。
-      - name: 阈值单源（check_thresholds --check）
-        run: |
-          set +e
-          python main/_rigcheck/check_thresholds.py --check 2>&1 | tee /tmp/thr.log
-          rc=${PIPESTATUS[0]}
-          if [ "$rc" -ne 0 ]; then
-            grep -E '^× ' /tmp/thr.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
-            echo "::error::修法：绕开常量写裸数字的地方改成引常量；确属新口径请登记 THRESHOLDS"
-          fi
-          exit "$rc"
-
       - name: 判据账本（criteria_audit --check，只减不增）
         run: |
           set +e

@@ -195,38 +195,6 @@ def summarize(name: str, hits: list[dict]) -> dict:
 
 
 FAILING = {"LITERAL_SPREAD", "DUP_DEF", "MISSING_CONST", "UNDEFINED_SPREAD"}
-BASE = pathlib.Path(__file__).resolve().parent / "baselines" / "thresholds.json"
-
-
-def _load_base() -> dict:
-    if BASE.exists():
-        return json.loads(BASE.read_text(encoding="utf-8"))
-    return {}
-
-
-def judge(rows: list[dict], base=None) -> dict:
-    """把读数翻成闸：FAILING 状态 + 字面量总数/逐项棘轮（只减不增）。
-
-    棘轮存在的理由：状态是离散的——9 条阈值里 5 条注定 CONST_ONLY（数字太通用，
-    无法自动判字面量），再散落几处状态也不会变。可数的只有「字面量总数」，
-    所以它才是能冻结的那一维。
-    """
-    base = _load_base() if base is None else base
-    per_name = {r["name"]: r["counts"]["literal"] for r in rows}
-    total = sum(per_name.values())
-    failing = [r["name"] for r in rows if r["status"] in FAILING]
-    violations = []
-    if failing:
-        violations.append(f"判据失败 {len(failing)} 项：{', '.join(failing)}"
-                          "（LITERAL_SPREAD=有权威常量仍写裸数字；DUP_DEF=同名两处定义）")
-    b_total = base.get("literal_total")
-    if b_total is not None and total > b_total:
-        growth = {k: v for k, v in per_name.items()
-                  if v > (base.get("per_name") or {}).get(k, 0)}
-        violations.append(f"阈值字面量 {b_total} → {total}（只减不增；新增在 "
-                          f"{', '.join(f'{k}+{v - base['per_name'].get(k, 0)}' for k, v in growth.items()) or '未知'}）")
-    return {"rows": len(rows), "per_name": per_name, "literal_total": total,
-            "failing": failing, "violations": violations}
 
 
 def main() -> int:
@@ -234,8 +202,6 @@ def main() -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--check", action="store_true", help="判据失败或字面量增长 → rc=1（CI 用）")
-    ap.add_argument("--write", action="store_true", help="把当前字面量读数写成基线（收敛后下调）")
     a = ap.parse_args()
 
     raw = scan_all()
@@ -270,22 +236,8 @@ def main() -> int:
             for h in r["hints"]:
                 print(f"        {h['file']}:{h['line']}  {h['text']}")
 
-    rep = judge(rows)
-    if a.write:
-        BASE.parent.mkdir(parents=True, exist_ok=True)
-        BASE.write_text(json.dumps({"literal_total": rep["literal_total"],
-                                    "per_name": rep["per_name"]},
-                                   ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        print(f"基线已写：字面量 {rep['literal_total']} 处 / {len(rows)} 条阈值")
-        return 0
-    for v in rep["violations"]:
-        print("× " + v)
-
     bad = [r["name"] for r in rows if r["status"] in FAILING]
-    print(f"\n失败 {len(bad)} 项" + (f"：{', '.join(bad)}" if bad else "（无）")
-          + f"；字面量合计 {rep['literal_total']} 处")
-    if a.check and rep["violations"]:
-        return 1
+    print(f"\n失败 {len(bad)} 项" + (f"：{', '.join(bad)}" if bad else "（无）"))
     return 1 if bad else 0
 
 

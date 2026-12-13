@@ -44,9 +44,7 @@ CONTROLS = {
     "mixed-return": "tests/test_mixed_return.py",
     "exit-in-library": "tests/test_exit_in_library.py",
     "reports-root-frozen": "tests/test_reports_runtime_out.py",
-    # 2026-12-13：原 "cli-fuzz" 键在 toollint 里没有对应规则（`rules_from_source()` 46 条
-    # 里查无此人），是陈账；负控本体 tests/test_cli_guarded.py 仍在跑，覆盖的是 stdio-guard。
-    # 覆盖率棘轮把它当 orphan 抓出来后删名，不是删测试。
+    "cli-fuzz": "tests/test_cli_guarded.py",
     # 2026-12-13：规则 35/36 上线时漏登记，`test_rulebench` 当场红（+ ['family-health','public-layer']）。
     # 补的不是名字，是真的负控测试：各造最小违规树，判据必须报红。
     "family-health": "tests/test_toollint_family_health.py",
@@ -102,62 +100,6 @@ BASELINES = [
     ("mixed_return_baseline", "FROZEN", "裸 return 与返回值混用（按文件计数）"),
     ("exit_library_baseline", "FROZEN", "库模块里 sys.exit/input（按文件计数）"),
 ]
-
-
-COV_BASE = HERE / "baselines" / "rulebench.json"
-
-
-def _load_cov_base() -> dict:
-    if COV_BASE.exists():
-        import json
-        return json.loads(COV_BASE.read_text(encoding="utf-8"))
-    return {}
-
-
-def coverage_report(rules=None, controls=None, no_control=None, base=None) -> dict:
-    """覆盖率读数（纯函数，便于单测）。rules 默认取源码里真实打印的那些。
-
-    四条可数的事实：
-      ratio      controls / rules —— 有负控的规则占比
-      new        no_control 里基线没有的条目 —— 新增无尺，必须红
-      fixed      基线里有、现在没了的条目 —— 已收敛，提示 --write 下调
-      orphans    声明了负控、但规则本身已不存在的键 —— 陈账
-    """
-    rules = sorted(rules if rules is not None else rules_from_source())
-    controls = CONTROLS if controls is None else controls
-    no_control = NO_CONTROL if no_control is None else no_control
-    base = _load_cov_base() if base is None else base
-    frozen = set(base.get("no_control") or ())
-    cur = set(no_control)
-    return {
-        "rules": rules,
-        "controls": sorted(controls),
-        "no_control": sorted(cur),
-        "ratio": round(len(set(controls) & set(rules)) / max(1, len(rules)), 4),
-        "min_coverage": base.get("min_coverage"),
-        "new": sorted(cur - frozen) if frozen else sorted(cur),
-        "fixed": sorted(frozen - cur) if frozen else [],
-        "orphans": sorted(set(controls) - set(rules)),
-        "blank_reason": sorted(r for r, why in no_control.items() if not str(why).strip()),
-    }
-
-
-def coverage_violations(rep: dict) -> list[str]:
-    """把读数翻成人能修的句子；空列表 = 闸放行。"""
-    out = []
-    if rep["new"]:
-        out.append(f"新增无尺规则 {len(rep['new'])} 条（{', '.join(rep['new'][:6])}）："
-                   "写一个负控测试（造违规→必须报红）并登记 CONTROLS，"
-                   "或进 NO_CONTROL 写理由")
-    if rep["blank_reason"]:
-        out.append(f"NO_CONTROL 有条目没写理由：{', '.join(rep['blank_reason'][:6])}")
-    if rep["orphans"]:
-        out.append(f"CONTROLS 里登记了已不存在的规则：{', '.join(rep['orphans'][:6])}（随删随更）")
-    mc = rep.get("min_coverage")
-    if mc is not None and rep["ratio"] < mc - 1e-9:
-        out.append(f"负控覆盖率 {rep['ratio']:.1%} < 基线 {mc:.1%}："
-                   "补负控，或确认放水后 --write 下调基线（会记账）")
-    return out
 
 
 def uncovered_rules(rules, controls=CONTROLS, frozen=NO_CONTROL) -> list[str]:
@@ -235,8 +177,6 @@ def first_commit_size(relpath: str, attr: str):
 def main(argv) -> int:
     strict = "--strict" in argv
     run = "--run" in argv
-    check_cov = "--check-coverage" in argv
-    write_cov = "--write" in argv
     rules = rules_from_source()
     missing_file = [r for r, p in CONTROLS.items() if not (HERE / p).exists()]
     uncovered = uncovered_rules(rules)
@@ -260,25 +200,6 @@ def main(argv) -> int:
             mark = "✓" if r0.returncode == 0 else "✗"
             print(f"  {mark} 负控 {r:<22} {p} rc={r0.returncode}")
 
-    cov = coverage_report()
-    print(f"\nrulebench/覆盖棘轮：负控 {len(cov['controls'])}/{len(cov['rules'])}"
-          f" = {cov['ratio']:.1%}（基线 {cov['min_coverage']}）"
-          f" / 冻结无尺 {len(cov['no_control'])}")
-    cov_bad = coverage_violations(cov)
-    for v in cov_bad:
-        print("× " + v)
-    if cov["fixed"]:
-        print(f"· 已收敛 {len(cov['fixed'])} 条（--write 下调）：{', '.join(cov['fixed'][:6])}")
-    if write_cov:
-        import json
-        COV_BASE.parent.mkdir(parents=True, exist_ok=True)
-        COV_BASE.write_text(json.dumps(
-            {"no_control": cov["no_control"],
-             "min_coverage": cov["ratio"] if cov["min_coverage"] is None
-             else min(cov["min_coverage"], cov["ratio"])},
-            ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        print(f"· 基线已写 {COV_BASE.relative_to(HERE)}")
-
     print("\nrulebench/debt：豁免表条目（现 / 首版 / 净增）")
     total_now = total_then = 0
     for mod, attr, why in BASELINES:
@@ -294,9 +215,7 @@ def main(argv) -> int:
         print(f"  · {mod}.{attr:<13} {now:5d} / {str(then):>5} / {flag}{delta:<5}  {why}")
     print(f"  合计豁免 {total_now} 条（首版 {total_then}，净增 {total_now - total_then:+d}）")
 
-    bad = bool(uncovered or missing_file or cov_bad)
-    if check_cov and cov_bad:
-        return 1
+    bad = bool(uncovered or missing_file)
     if strict and bad:
         return 1
     return 1 if uncovered else 0

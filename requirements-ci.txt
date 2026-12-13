@@ -20,6 +20,3 @@ trimesh>=4
 scipy>=1.10        # b1probe_metrics/repack/atlas 的 KD 树与重采样（CI 12-12 首次全跑：3 件 ERROR）
 xatlas>=0.0.9      # test_xatlas_pack 模块级 import（12-12 CI：ModuleNotFoundError）
 pyyaml>=6          # test_shot_shadow / test_shot_contract import yaml（12-12 CI：同上）
-# trimesh.proximity 的最近点查询要 rtree（12-13 CI 实测：test_proximity 唯一 FAIL，
-# ModuleNotFoundError: No module named 'rtree'；本机装过所以从来没露头）。
-rtree>=1.0

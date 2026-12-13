@@ -65,7 +65,14 @@ def snapshot(n_verts, faces, focus_verts=None):
     if focus_verts is not None:
         fv = {remap[int(v)] for v in focus_verts if int(v) in remap}
         nm_local = int(sum(1 for a, b in bad if int(a) in fv or int(b) in fv))
-    _, sizes = topo.components(len(used), E)
+    labels, sizes = topo.components(len(used), E)
+    # 壳大小按**面数**统计：顶点维度会被「删一个面顺带带走几个顶点」污染，
+    # 2 面夹具删 1 面就报最大壳 6→4，其实只是那 2 个顶点变孤立了。
+    per_shell = {}
+    for f in local:
+        lb = int(labels[f[0]])
+        per_shell[lb] = per_shell.get(lb, 0) + 1
+    max_shell_faces = max(per_shell.values()) if per_shell else 0
     return {
         "n_verts": int(n_verts),
         "n_verts_used": len(used),
@@ -75,6 +82,8 @@ def snapshot(n_verts, faces, focus_verts=None):
         "nonmanifold": nonmanifold,
         "nonmanifold_local": nm_local,
         "components": int(len(sizes)),
+        "max_shell": int(sizes.max()) if len(sizes) else 0,
+        "max_shell_faces": int(max_shell_faces),
         "watertight": bool(boundary == 0 and nonmanifold == 0),
     }
 
@@ -139,9 +148,17 @@ def safe_delete(n_verts, faces, drop_ids):
     if after["nonmanifold"] > before["nonmanifold"]:
         return False, (f"非流形边 {before['nonmanifold']}→{after['nonmanifold']}，"
                        f"拒绝提交"), None
-    if after["components"] > before["components"]:
-        return False, (f"连通分量 {before['components']}→{after['components']}，"
-                       f"删面把壳劈开了，拒绝提交"), None
+    # 判「主体有没有被切开」，不判「壳数涨没涨」（2026-12-13 四审实测）：
+    # 49 个曾因「壳数增加」被拒的面里，48 个删后最大壳面数完全不变——
+    # 只是让一个孤立碎面脱离，壳 +1 但主体没伤。壳数在 1400 壳的碎片网格上是噪声。
+    # 只有当最大壳真的掉下来（>1%）才算撕裂。
+    mb, ma = before["max_shell_faces"], after["max_shell_faces"]
+    drop = mb - ma
+    # 两个条件同时满足才算撕裂：绝对降 ≥2 面（排除小夹具的 2→1）
+    # 且相对降 >1%（排除 3 万面件删 1 面）
+    if mb and drop >= 2 and drop / mb > 0.01:
+        return False, (f"最大壳 {mb}→{ma} 面（−{drop}，{100*drop/mb:.1f}%），"
+                       f"主体被切开"), None
     return True, (f"提交：面 {before['n_faces']}→{after['n_faces']}，"
                   f"边界 +{after['boundary'] - before['boundary']}，"
                   f"壳 {before['components']}→{after['components']}"), cand
