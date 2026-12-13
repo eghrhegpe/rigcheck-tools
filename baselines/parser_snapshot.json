@@ -3261,6 +3261,15 @@
   {
    "action": "_StoreTrueAction",
    "const": true,
+   "dest": "venv",
+   "flags": [
+    "--venv"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
    "dest": "verbose",
    "flags": [
     "-v",

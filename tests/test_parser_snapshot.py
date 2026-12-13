@@ -166,4 +166,7 @@ if __name__ == "__main__":
         print(("  OK " if ok else "  FAIL ") + name)
         bad += 0 if ok else 1
     print("parser 快照判据 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
+    if bad:
+        print(f"  改了 run.py 的 add_argument 就要更新基线，并把结果一起提交：\n"
+              f"  {UPDATE_ENV}=1 python3 tests/test_parser_snapshot.py")
     sys.exit(1 if bad else 0)
