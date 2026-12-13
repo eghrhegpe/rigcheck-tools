@@ -33,6 +33,10 @@ SKIP_FILES = {"criteria.py", "criteria_audit.py", "toollint.py",
 
 CMP_RE = re.compile(r"(>=|<=|==|!=|>|<)\s*-?\d+(?:\.\d+)?")
 VERDICT_RE = re.compile(r"WARN|FAIL")
+# 「读结论」≠「产出结论」：`verdict in ("WARN", "BLOCKED")` / `== "FAIL"` 只是把
+# 已有判词转发成显示分支或退出码，里面没有阈值，不该记成「又写死一条判据」。
+# 2026-12-13 实测：core/quickcheck.py 的渲染分支就是这么被误记成新增 1 行的。
+VERDICT_CMP_RE = re.compile(r"(?:in\s*\(\s*|==\s*|!=\s*)[\"'](?:WARN|FAIL|BLOCKED)[\"']")
 WINDOW = 2
 
 
@@ -77,7 +81,8 @@ def scan_file(path: Path, lines=None) -> list:
         if re.search(r"[!=]=\s*[01]\b", code):
             continue                      # ==0 / !=1 是布尔与退出码判断，不是阈值
         lo, hi = max(0, i - WINDOW), min(len(lines), i + WINDOW + 1)
-        if not any(VERDICT_RE.search(lines[j]) for j in range(lo, hi)):
+        if not any(VERDICT_RE.search(VERDICT_CMP_RE.sub('""', lines[j]))
+                   for j in range(lo, hi)):
             continue
         hits.append(i + 1)
     return hits

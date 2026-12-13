@@ -99,13 +99,9 @@
   "uv/uv_verdict.py": [
    172
   ],
-  "verdict_map.py": [
-   122,
-   124
-  ],
   "vmode_check.py": [
    120
   ]
  },
- "total": 38
+ "total": 36
 }
