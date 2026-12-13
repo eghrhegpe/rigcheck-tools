@@ -2727,6 +2727,12 @@ def cmd_overlay(a) -> int:
     return rc
 
 
+def cmd_pkgcheck(a) -> int:
+    """「干净环境能装能跑」自检：pyproject/入口/样例/README 命令是否一致。"""
+    from core.pkgcheck import main as pkg_main
+    return pkg_main(["--json"] if getattr(a, "json", False) else [])
+
+
 def cmd_quickcheck(a) -> int:
     """单模型零配置体检：实现体在 core/quickcheck.py（纯 Python，不开 Blender）。
 
@@ -6452,6 +6458,12 @@ def _parse_bind(sub, common):
     qc.add_argument("--json", action="store_true", help="机读报告打到 stdout（同时照旧落盘）")
     qc.add_argument("--strict", action="store_true", help="WARN 也算失败（退出码 1，接 CI 用）")
     qc.set_defaults(func=cmd_quickcheck)
+
+    pk = sub.add_parser("pkgcheck",
+                        help="干净环境能装能跑的自检：依赖声明 / console 入口 / 公开样例 / README 命令",
+                        parents=[common])
+    pk.add_argument("--json", action="store_true", help="机读结果打到 stdout")
+    pk.set_defaults(func=cmd_pkgcheck)
 
     hd = sub.add_parser("hand", help="手部验收一条命令（指数量/蹼比/跨链串/覆盖/动作档）",
                         parents=[common])

@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""test_pkgcheck.py — 「干净环境能装能跑」的自检契约。
+
+读 README 的快速开始，最怕的是命令和仓库状态脱节（2026-12-13 实测：干净 venv 里
+`rigcheck --help` 因缺 numpy 直接崩，而 README 写着「numpy 可选」）。pkgcheck 把这组
+事实变成一条可跑的命令，改 README 或改打包就当场红。
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "core"))
+
+from pkgcheck import self_check   # noqa: E402
+
+
+class TestSelfCheck(unittest.TestCase):
+
+    def test_repo_is_green(self):
+        rep = self_check(HERE)
+        failing = [c for c in rep["checks"] if not c["ok"]]
+        self.assertEqual(failing, [], f"仓库自检红项：{failing}")
+        self.assertEqual(rep["verdict"], "PASS")
+        ids = {c["id"] for c in rep["checks"]}
+        for need in ("pyproject.deps", "console.entry", "demo.sha", "demo.run",
+                     "readme.demo_cmd", "readme.run_cmd"):
+            self.assertIn(need, ids)
+
+    def test_missing_numpy_dep_is_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "pyproject.toml").write_text(
+                '[project]\nname="x"\nversion="0"\ndependencies=[]\n', encoding="utf-8")
+            rep = self_check(root)
+            dep = [c for c in rep["checks"] if c["id"] == "pyproject.deps"][0]
+            self.assertFalse(dep["ok"])
+
+    def test_readme_without_demo_line_is_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "pyproject.toml").write_text(
+                '[project]\nname="x"\nversion="0"\ndependencies=["numpy>=1.24"]\n',
+                encoding="utf-8")
+            (root / "README.md").write_text("# 空\n", encoding="utf-8")
+            rep = self_check(root)
+            row = [c for c in rep["checks"] if c["id"] == "readme.demo_cmd"][0]
+            self.assertFalse(row["ok"])
+
+    def test_demo_sha_mismatch_is_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "fixtures" / "demo").mkdir(parents=True)
+            (root / "fixtures" / "demo" / "demo_bad_rig.glb").write_bytes(b"not a glb")
+            (root / "fixtures" / "demo" / "demo_manifest.json").write_text(
+                json.dumps({"sha256": "0" * 64}), encoding="utf-8")
+            rep = self_check(root)
+            row = [c for c in rep["checks"] if c["id"] == "demo.sha"][0]
+            self.assertFalse(row["ok"])
+
+
+class TestCli(unittest.TestCase):
+
+    def test_run_py_subcommand(self):
+        r = subprocess.run([sys.executable, str(HERE / "run.py"), "pkgcheck"],
+                           cwd=str(HERE.parent), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=180)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("pkgcheck", r.stdout)
+        self.assertIn("PASS", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
