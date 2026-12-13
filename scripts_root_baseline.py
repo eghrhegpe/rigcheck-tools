@@ -218,4 +218,11 @@ def _extra_frozen() -> frozenset:
                      if ln.strip() and not ln.lstrip().startswith("#"))
 
 
+# ── 2026-12-13 追加：兄弟会话写的件，承认存在但不冒充「已收编」──────────────
+# Legacy inventory only.
+# skirt_fix_smooth.py is intentionally NOT registered in TOOLS.
+# Promotion requires separate ownership and review.
+# 语义边界：FROZEN = 「允许存在、不代表正式收编」。它不是长期逃避审查的垃圾桶——
+#   条目只减不增（新增件必须收编或挂子命令），且每季度由 doctor 报一次存量数。
+FROZEN = FROZEN | {"skirt_fix_smooth"}
 FROZEN = FROZEN | _extra_frozen()
