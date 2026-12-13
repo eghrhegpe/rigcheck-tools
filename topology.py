@@ -13,20 +13,21 @@ SHELL_DEFS = ("face", "vertex")
 
 
 def union_find(n):
-    par = list(range(n))
+    """→ `(find, union)`；根挂向 `parent[ra]=rb`（历史口径，与 `lazy` / `list` 一致）。
 
-    def find(a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
+    实现委托 `core.topo.UnionFind`（并查集唯一实现，2026-12-11 `131affc` 声称转发但没落，
+    2026-12-14 补）。`root_of_a=True` 是硬约束不是风格：`preview_parts` 把 root 当稳定 ID
+    打印，换成 `rb→ra` 读数会整片变（连通块本身相同，只差根编号）。
+
+    `union` **不返回 bool**：旧实现返回 None，调用方 `if union(a, b)` 恒假；
+    暴露 bool 会把一条死分支变成活分支（不是等价迁移）。
+    """
+    uf = topo.UnionFind(n, root_of_a=True)
 
     def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[ra] = rb
+        uf.union(a, b)
 
-    return find, union
+    return uf.find, union
 
 
 def _poly_edges(p):

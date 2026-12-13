@@ -1,4 +1,5 @@
 """并查集：UnionFind 与仓内手写版必须逐位同根（含 quad_seam 的「重赋 parent」场景）。"""
+import itertools
 import random
 import unittest
 
@@ -106,6 +107,80 @@ class LazyTest(unittest.TestCase):
         _find, union, _c = lazy_union_find()
         self.assertTrue(union(0, 1))
         self.assertFalse(union(0, 1))
+
+
+# ---- 冻结参考：迁移前的 topology.union_find（ra→rb 挂向，union 返回 None）----
+def _legacy_ra_to_rb(n, edges):
+    par = list(range(n))
+
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            par[ra] = rb
+
+    for a, b in edges:
+        union(a, b)
+    return [find(i) for i in range(n)]
+
+
+class ExhaustiveContractTest(unittest.TestCase):
+    """穷举 n≤5 的全部简单图 × 三种插入顺序：根编号逐位 + union 返回值同时钉死。
+
+    随机图只能抽样；这条证明的是「所有边子集、所有常见顺序」上等价。
+    """
+
+    def test_all_simple_graphs_up_to_5_vertices(self):
+        import topology
+        for n in range(0, 6):
+            pairs = list(itertools.combinations(range(n), 2))
+            for mask in range(1 << len(pairs)):
+                edges = [pairs[k] for k in range(len(pairs)) if mask >> k & 1]
+                for order in (edges, list(reversed(edges)),
+                              sorted(edges, key=lambda e: (e[1], e[0]))):
+                    find, union = topology.union_find(n)
+                    rets = [union(a, b) for a, b in order]
+                    self.assertEqual([find(i) for i in range(n)],
+                                     _legacy_ra_to_rb(n, order), f"n={n} edges={order}")
+                    self.assertEqual(rets, [None] * len(order), f"union 返回值变了 n={n}")
+
+    def test_self_loops_and_duplicate_edges(self):
+        import topology
+        e = [(0, 0), (1, 2), (1, 2), (3, 3), (2, 1), (4, 5), (5, 4)]
+        find, union = topology.union_find(6)
+        for a, b in e:
+            union(a, b)
+        self.assertEqual([find(i) for i in range(6)], _legacy_ra_to_rb(6, e))
+
+    def test_empty_set(self):
+        import topology
+        topology.union_find(0)          # 构造不抛（空集合没有可 find 的键）
+        self.assertEqual(_legacy_ra_to_rb(0, []), [])
+
+
+class ForwardingTest(unittest.TestCase):
+    """漂移守卫：topology.union_find 不得再长出手写并查集（131affc 的账）。"""
+
+    def test_no_local_union_find_loop(self):
+        import inspect
+        import topology
+        src = inspect.getsource(topology.union_find)
+        self.assertIn("UnionFind", src)
+        self.assertNotIn("def find", src)
+        self.assertNotIn("while par", src)
+
+    def test_root_ids_match_frozen(self):
+        import topology
+        e = [(0, 1), (3, 4), (4, 5)]
+        find, _union = topology.union_find(7)
+        for a, b in e:
+            _union(a, b)
+        self.assertEqual([find(i) for i in range(7)], _legacy_ra_to_rb(7, e))
 
 
 if __name__ == "__main__":
