@@ -27,7 +27,7 @@ import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
 from rigcheck_util import write_json, read_json  # noqa: E402
-from mesh_topo import union_find
+from mesh.mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
 # 上轴自动判：包围盒最长轴。z-up（Blender 常规导入）与 y-up（OBJ 空间）都覆盖。

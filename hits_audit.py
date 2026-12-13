@@ -42,7 +42,7 @@ LEGACY_SYM = "shot_turnaround"
 
 # 这些文件的工作就是**点名**读数路径（豁免名单 / 基线声明），不是把台账路径当 API 用。
 # 2026-12-12：reports_root_baseline.py 承载「绝对路径豁免」名单，被 A1 误报。
-_ALLOW_HIT_FILE = {"shot.py", "reports_root_baseline.py"}
+_ALLOW_HIT_FILE = {"shot_root.py", "shot.py", "reports_root_baseline.py"}
 
 
 def _py_files(root: Path):
@@ -94,7 +94,7 @@ def audit(root=None, ledger=None):
                 and LEGACY_SYM not in body and "_script(" not in body):
             fails.append("A2b %s:%d 声明 legacy，但所在函数没有 legacy 入口符号" % (name, i))
 
-    shot_py = Path(root) / "shot.py"
+    shot_py = Path(root) / "shot_root.py"   # 2026-12-13 改名（原 shot.py 与包同名互遮）
     if shot_py.exists():
         src = shot_py.read_text(encoding="utf-8", errors="replace")
         if "def hits_summary(" in src and "def cmd_hits(" in src:
