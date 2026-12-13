@@ -352,6 +352,43 @@ def scan_stats(here: Path) -> dict:
     return {"root": len(root), "all": hidden, "hidden": hidden - len(root)}
 
 
+def scan_provenance(here: Path) -> dict:
+    """读数门牌：这次扫描面里，多少件已入库 / 未跟踪 / 已改未提交。
+
+    fast 层扫的是 `ls-files` ∪ `ls-files -o`，CI 检出后后者恒为空。
+    于是同一个「新增 3 处」在本地可能是别人未提交的新文件（CI 永远看不到），
+    在 CI 才是真要修。读数必须自报成分，否则两种红长得一模一样。
+    """
+    def _ls(*args):
+        try:
+            r = subprocess.run(["git", "-C", str(here), *args],
+                               capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
+
+    top = _ls("rev-parse", "--show-toplevel")
+    if top is None:
+        return {"ok": False, "why": "不是 git 仓库（读数来源无法判定）"}
+    tracked = len(_ls("ls-files", "-z", "--", "*.py") or [])
+    untracked = len(_ls("ls-files", "-o", "--exclude-standard", "-z", "--", "*.py") or [])
+    dirty = len(_ls("diff", "--name-only", "-z", "HEAD", "--", "*.py") or [])
+    return {"ok": True, "tracked": tracked, "untracked": untracked, "dirty": dirty}
+
+
+def provenance_label(r: dict) -> str:
+    if not r.get("ok"):
+        return "读数门牌：" + str(r.get("why") or "无法判定")
+    s = (f"读数门牌：tracked {r['tracked']} / untracked {r['untracked']}"
+         f" / dirty {r['dirty']}")
+    n = r["untracked"] + r["dirty"]
+    if n:
+        s += f" —— 本机读数含 {n} 个未入库件（CI 检出后不会有）"
+    return s
+
+
 def check_scripts_increment(root: Path, here: Path, extra: list | None = None, only=None):
     """规则 17：脚本收编**只拦增量**（docs/738 方案 C / R39-F4）。
 
@@ -2277,6 +2314,7 @@ def run(root: Path, here: Path) -> int:
     st = scan_stats(here)
     print(f"[scope] 根级 {st['root']} 个 .py / 全树 {st['all']} 个"
           + (f"／{st['hidden']} 个在子目录，默认视野外（TOOLLINT_SCOPE=all 递归）" if st['hidden'] else ""))
+    print("· " + provenance_label(scan_provenance(here)))
     doc_name, scripts, missing, temps = check_index(root, here)
     if doc_name is None:
         # 两种「没有 docs/」要分开（12-06 测试 vs 12-01 SKIP 的长期红，2026-12-12 收口）：
@@ -3374,6 +3412,7 @@ def run_tree(path: Path) -> int:
     st = scan_stats(path)
     print(f"[tree] {path}")
     print(f"  视野：根级 {st['root']} / 全树 {st['all']} 个 .py（递归）")
+    print("· " + provenance_label(scan_provenance(path)))
     total = 0
     for key, why, fn in TREE_RULES:
         try:
@@ -3618,6 +3657,7 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
 
     st = scan_stats(here)
     print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+    print("· " + provenance_label(scan_provenance(here)))
     _t["scan_stats"] = _time.perf_counter() - _t0
 
     # 判定输入可信性：扫前/扫后各取一次收据。扫描期间工作树变了 ⇒ 结果不可信。
