@@ -1,0 +1,1353 @@
+{
+ "actions": [
+  "skirt_correction.001"
+ ],
+ "armature": {
+  "bones": "1c6feea9e40869a4",
+  "constraints": 0,
+  "n_bones": 73,
+  "name": "Armature"
+ },
+ "objects": {
+  "tripo_part_0": {
+   "co": "368d06dea964323d",
+   "f": 8010,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 8661,
+   "wt": "2b56b5018f7a444c"
+  },
+  "tripo_part_1": {
+   "co": "d4a43e0c19ba9670",
+   "f": 5479,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 4393,
+   "wt": "a0c8346b9abdb48c"
+  },
+  "tripo_part_10": {
+   "co": "b8cdf05b6dad7400",
+   "f": 862,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1404,
+   "wt": "6a9d08dfacd20efd"
+  },
+  "tripo_part_101": {
+   "co": "0ade1c34aa6d3ac9",
+   "f": 2,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 6,
+   "wt": "d5e5ef1ecf1cc0cf"
+  },
+  "tripo_part_102": {
+   "co": "ac54781eb76972b9",
+   "f": 2,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 4,
+   "wt": "0e98940a4375cc31"
+  },
+  "tripo_part_103": {
+   "co": "eb3fa4f3fa3e6506",
+   "f": 2,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 4,
+   "wt": "83513241832b9bff"
+  },
+  "tripo_part_105": {
+   "co": "9fdb08924c003eb1",
+   "f": 1,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3,
+   "wt": "b5e119c07cc3171b"
+  },
+  "tripo_part_106": {
+   "co": "0cff4780d19b6d52",
+   "f": 1,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3,
+   "wt": "b5e119c07cc3171b"
+  },
+  "tripo_part_108": {
+   "co": "8dcdd06cfb7f1f53",
+   "f": 1,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3,
+   "wt": "b5e119c07cc3171b"
+  },
+  "tripo_part_109": {
+   "co": "8488e215c77be510",
+   "f": 1,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3,
+   "wt": "66e67114afef1999"
+  },
+  "tripo_part_11": {
+   "co": "7becfc8ffb7db966",
+   "f": 147,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 233,
+   "wt": "0a77c6778dc3ea04"
+  },
+  "tripo_part_12": {
+   "co": "accdd76f88faf285",
+   "f": 803,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 965,
+   "wt": "556af983b37ea1d8"
+  },
+  "tripo_part_13": {
+   "co": "011ff396fc7cc951",
+   "f": 803,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 933,
+   "wt": "900a52a35e25b1fa"
+  },
+  "tripo_part_14": {
+   "co": "6423341d61a7a27d",
+   "f": 396,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 483,
+   "wt": "6d42cf1a275c3019"
+  },
+  "tripo_part_15": {
+   "co": "e09fe677320d0805",
+   "f": 396,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 423,
+   "wt": "2ca3a6d30fd2e981"
+  },
+  "tripo_part_16": {
+   "co": "7b1a16e32f81611f",
+   "f": 2342,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 2602,
+   "wt": "d5b1336d909541e9"
+  },
+  "tripo_part_17": {
+   "co": "0e9a9ef24d492fb7",
+   "f": 1039,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1574,
+   "wt": "0349d1fc1616ee6d"
+  },
+  "tripo_part_18": {
+   "co": "e56853b12f6a4f2d",
+   "f": 1026,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1625,
+   "wt": "9fca272abecd1ae1"
+  },
+  "tripo_part_19": {
+   "co": "4da845ecaf8efda8",
+   "f": 878,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1090,
+   "wt": "ac3522435b6d5245"
+  },
+  "tripo_part_2": {
+   "co": "357dbbcf26b6a5d4",
+   "f": 5005,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3951,
+   "wt": "60674dd88d8a6fe9"
+  },
+  "tripo_part_20": {
+   "co": "f46f5cd31ec6a1b3",
+   "f": 595,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 721,
+   "wt": "4bee153e3b09c0bd"
+  },
+  "tripo_part_21": {
+   "co": "2c7b47c2a15a5b3b",
+   "f": 346,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 500,
+   "wt": "61260bbf61e52436"
+  },
+  "tripo_part_22": {
+   "co": "e1415856e7f301ec",
+   "f": 342,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 415,
+   "wt": "86d2b0cea7f0ab7b"
+  },
+  "tripo_part_23": {
+   "co": "cfa9db4ad054685c",
+   "f": 353,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 317,
+   "wt": "c31fd0811ce4b361"
+  },
+  "tripo_part_24": {
+   "co": "570318a043e1ec77",
+   "f": 338,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 296,
+   "wt": "f54a2b40d2534471"
+  },
+  "tripo_part_25": {
+   "co": "eedfa9e6c1a84bda",
+   "f": 324,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 454,
+   "wt": "9faa5b846a93a2d4"
+  },
+  "tripo_part_26": {
+   "co": "b6c1c0e85f12e755",
+   "f": 259,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 268,
+   "wt": "404e98ef8df22d17"
+  },
+  "tripo_part_27": {
+   "co": "7a03f220b11ec130",
+   "f": 256,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 335,
+   "wt": "0698004869151f08"
+  },
+  "tripo_part_28": {
+   "co": "48f62c0784c474fd",
+   "f": 208,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 353,
+   "wt": "31e31214abbabb91"
+  },
+  "tripo_part_29": {
+   "co": "db9a6c23739682d6",
+   "f": 200,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 227,
+   "wt": "be5c90084837211d"
+  },
+  "tripo_part_3": {
+   "co": "495ff0b80dcc5d1c",
+   "f": 4215,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 4024,
+   "wt": "f264225417192839"
+  },
+  "tripo_part_30": {
+   "co": "6451c84dceaedad7",
+   "f": 184,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 237,
+   "wt": "6e4a172dc82d4f3b"
+  },
+  "tripo_part_31": {
+   "co": "dc3d6904673e228c",
+   "f": 180,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 220,
+   "wt": "1b508dfc05b6c6e1"
+  },
+  "tripo_part_32": {
+   "co": "73efd2e8b478580e",
+   "f": 163,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 254,
+   "wt": "032723f2f0adb0f6"
+  },
+  "tripo_part_33": {
+   "co": "afab61c34c38544c",
+   "f": 159,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 215,
+   "wt": "5b9b9ff7f47d4697"
+  },
+  "tripo_part_34": {
+   "co": "c5619594b62f0306",
+   "f": 145,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 227,
+   "wt": "ba2edcbbe7628422"
+  },
+  "tripo_part_35": {
+   "co": "474d7575c08ed6a5",
+   "f": 149,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 180,
+   "wt": "abe092a40180b1c7"
+  },
+  "tripo_part_36": {
+   "co": "4ab6f6534e4c1f85",
+   "f": 128,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 160,
+   "wt": "85f07fa1dfbb3012"
+  },
+  "tripo_part_37": {
+   "co": "c413f51810ed6e66",
+   "f": 128,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 192,
+   "wt": "fc4e42035137cb98"
+  },
+  "tripo_part_38": {
+   "co": "7dae658594de7228",
+   "f": 124,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 183,
+   "wt": "e4b89855e780551d"
+  },
+  "tripo_part_39": {
+   "co": "d7e30f89bc66c176",
+   "f": 114,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 167,
+   "wt": "9a2cd70ddad31b98"
+  },
+  "tripo_part_4": {
+   "co": "390fa3feed1e2c80",
+   "f": 3085,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3577,
+   "wt": "fd7d2ca1f0e58d45"
+  },
+  "tripo_part_40": {
+   "co": "0b2a6df32e7dccfa",
+   "f": 115,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 161,
+   "wt": "d17a18463c12e3c7"
+  },
+  "tripo_part_41": {
+   "co": "e6484464b5db1513",
+   "f": 111,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 145,
+   "wt": "fca80267dbfb3446"
+  },
+  "tripo_part_42": {
+   "co": "7b87db324867be14",
+   "f": 98,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 151,
+   "wt": "9beca518bf544c38"
+  },
+  "tripo_part_43": {
+   "co": "53fb542a4df5300c",
+   "f": 98,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 135,
+   "wt": "5ec759d3770d9360"
+  },
+  "tripo_part_44": {
+   "co": "034d5eb2661f995e",
+   "f": 92,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 161,
+   "wt": "f6b26871abdea26f"
+  },
+  "tripo_part_45": {
+   "co": "7721e4f29e63d29a",
+   "f": 92,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 149,
+   "wt": "9ccef501b21474b2"
+  },
+  "tripo_part_46": {
+   "co": "17effea4562b30f6",
+   "f": 89,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 100,
+   "wt": "cc8737f6c4e0b9de"
+  },
+  "tripo_part_47": {
+   "co": "116888736f81fd62",
+   "f": 88,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 108,
+   "wt": "a71eb9042302709b"
+  },
+  "tripo_part_48": {
+   "co": "0033e5fddd917265",
+   "f": 81,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 86,
+   "wt": "445fde5431123b33"
+  },
+  "tripo_part_49": {
+   "co": "92a58c0984d7f7c2",
+   "f": 80,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 108,
+   "wt": "2bc507943fa4b797"
+  },
+  "tripo_part_5": {
+   "co": "c950e37e3288db06",
+   "f": 1348,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1913,
+   "wt": "e8e195c30baf9fe4"
+  },
+  "tripo_part_50": {
+   "co": "159ab8fbd150bd49",
+   "f": 78,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 131,
+   "wt": "6c020f1773466178"
+  },
+  "tripo_part_51": {
+   "co": "a59aa2dfe5963fa9",
+   "f": 76,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 128,
+   "wt": "d2f632846b2daac3"
+  },
+  "tripo_part_52": {
+   "co": "e9dac1f0bd8a4694",
+   "f": 76,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 84,
+   "wt": "2782121a8395ab58"
+  },
+  "tripo_part_53": {
+   "co": "4d9c11cd3edd4059",
+   "f": 74,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 115,
+   "wt": "7e881bd787e416d6"
+  },
+  "tripo_part_54": {
+   "co": "7e94207aae83aa63",
+   "f": 72,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 108,
+   "wt": "6a0897c049fbb811"
+  },
+  "tripo_part_55": {
+   "co": "6312bc0507796408",
+   "f": 70,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 127,
+   "wt": "b1323ddc9b2914b1"
+  },
+  "tripo_part_56": {
+   "co": "13813f8e5be4019e",
+   "f": 70,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 95,
+   "wt": "a67957139ec3cf3b"
+  },
+  "tripo_part_57": {
+   "co": "1cbf5b0ba20e6f0c",
+   "f": 70,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 131,
+   "wt": "6c020f1773466178"
+  },
+  "tripo_part_58": {
+   "co": "19ac22aa7e940bf0",
+   "f": 80,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 116,
+   "wt": "7fd738ab8da7eb69"
+  },
+  "tripo_part_59": {
+   "co": "9ed5c290e49fde41",
+   "f": 66,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 83,
+   "wt": "116103fbcf2cd0c2"
+  },
+  "tripo_part_6": {
+   "co": "77dde0457555496a",
+   "f": 1336,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1917,
+   "wt": "52cfd891b71d6012"
+  },
+  "tripo_part_60": {
+   "co": "d25b0cacbdc0ee83",
+   "f": 66,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 117,
+   "wt": "2ee1cf6a9e44fafd"
+  },
+  "tripo_part_61": {
+   "co": "23fc426f4c884037",
+   "f": 62,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 83,
+   "wt": "6ef2e5dcc1b96f9c"
+  },
+  "tripo_part_62": {
+   "co": "e83ffe03994e2dc2",
+   "f": 60,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 134,
+   "wt": "0faefab32e243419"
+  },
+  "tripo_part_63": {
+   "co": "85207e920eedbc6a",
+   "f": 58,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 80,
+   "wt": "20519780e735b761"
+  },
+  "tripo_part_64": {
+   "co": "0b2a9a03bc06f18e",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 74,
+   "wt": "e292639eb9f4fde9"
+  },
+  "tripo_part_65": {
+   "co": "0d0707d1c9bb4af6",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 86,
+   "wt": "ef2c43441ba0b425"
+  },
+  "tripo_part_66": {
+   "co": "e5da8160fe594a58",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 77,
+   "wt": "2c98adccb330cc29"
+  },
+  "tripo_part_67": {
+   "co": "3039515a5ed65fcb",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 82,
+   "wt": "65e3f5c138caea27"
+  },
+  "tripo_part_68": {
+   "co": "22b8857f3b8cf15d",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 75,
+   "wt": "885cd2f6b1c35067"
+  },
+  "tripo_part_69": {
+   "co": "72202e9ecbe39cdd",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 89,
+   "wt": "5ea3a9e0231a42bc"
+  },
+  "tripo_part_7": {
+   "co": "a5ca15bc52fcc3ee",
+   "f": 1480,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1866,
+   "wt": "d1aa0bc4aa680c0b"
+  },
+  "tripo_part_70": {
+   "co": "d46d215a3a0a2be5",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 82,
+   "wt": "a0eb0f2aa25a3c4f"
+  },
+  "tripo_part_71": {
+   "co": "d27e9cda9c5dba69",
+   "f": 48,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 96,
+   "wt": "7c31e224f3738ab7"
+  },
+  "tripo_part_72": {
+   "co": "4a4bb40814f9e250",
+   "f": 40,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 53,
+   "wt": "edda0a2978f449b0"
+  },
+  "tripo_part_73": {
+   "co": "dffd2a90f49f12a4",
+   "f": 40,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 57,
+   "wt": "c976eaa93a0b94f1"
+  },
+  "tripo_part_74": {
+   "co": "3168a50d50895eb4",
+   "f": 32,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 46,
+   "wt": "30513177c8b5adf0"
+  },
+  "tripo_part_75": {
+   "co": "92ca9972cfc0aa8a",
+   "f": 30,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 44,
+   "wt": "483c41e18882bb1e"
+  },
+  "tripo_part_76": {
+   "co": "02516b29715ffa57",
+   "f": 28,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 36,
+   "wt": "935d79aac25429b9"
+  },
+  "tripo_part_77": {
+   "co": "b83bd6a5fd440863",
+   "f": 26,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 35,
+   "wt": "a17b1369777898af"
+  },
+  "tripo_part_78": {
+   "co": "1c717a176117e30f",
+   "f": 18,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 17,
+   "wt": "00e239f0d92475c8"
+  },
+  "tripo_part_79": {
+   "co": "2132a5f046fd78a0",
+   "f": 16,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 21,
+   "wt": "1f3b00ed4b89608a"
+  },
+  "tripo_part_8": {
+   "co": "41ed87a6c029f2f7",
+   "f": 1146,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1479,
+   "wt": "eb25976811ba92a4"
+  },
+  "tripo_part_80": {
+   "co": "30c0bd35c51fbafb",
+   "f": 12,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 20,
+   "wt": "2c08bad4a29abc7f"
+  },
+  "tripo_part_81": {
+   "co": "82b32f895f67535d",
+   "f": 11,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 17,
+   "wt": "00e239f0d92475c8"
+  },
+  "tripo_part_82": {
+   "co": "8ddd2dba1592e179",
+   "f": 23,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 43,
+   "wt": "107c7fd149e6f7d7"
+  },
+  "tripo_part_83": {
+   "co": "07b2e712d87cdc56",
+   "f": 10,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 16,
+   "wt": "e0897b3708292f29"
+  },
+  "tripo_part_86": {
+   "co": "2566e0cd29e9e0b3",
+   "f": 28,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 34,
+   "wt": "82eac3f29e881ac4"
+  },
+  "tripo_part_87": {
+   "co": "b2aee65f2206d137",
+   "f": 8,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 18,
+   "wt": "e034eb75f74977bf"
+  },
+  "tripo_part_88": {
+   "co": "d3a007352e7ad28d",
+   "f": 5,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 11,
+   "wt": "33da072102de7ca0"
+  },
+  "tripo_part_89": {
+   "co": "502d8868a6fe8851",
+   "f": 5,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 11,
+   "wt": "ab21385c7bbbe3d7"
+  },
+  "tripo_part_9": {
+   "co": "87f74ca8f9a389da",
+   "f": 1108,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 1380,
+   "wt": "c5aa7f5d4a39aacb"
+  },
+  "tripo_part_90": {
+   "co": "a8a9a22cd157e19b",
+   "f": 1,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 3,
+   "wt": "7e8272b1a419d21a"
+  },
+  "tripo_part_91": {
+   "co": "1000bd6f8083651a",
+   "f": 6,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 16,
+   "wt": "88697bf5b43d86b4"
+  },
+  "tripo_part_92": {
+   "co": "d65d2fa9f4b761dc",
+   "f": 4,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 12,
+   "wt": "c40f0c7153bf4f06"
+  },
+  "tripo_part_93": {
+   "co": "1c9e865cc36b402c",
+   "f": 4,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 7,
+   "wt": "65498e65dc958969"
+  },
+  "tripo_part_96": {
+   "co": "36c90db026c56967",
+   "f": 3,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 5,
+   "wt": "d6197dbaa816d849"
+  },
+  "tripo_part_97": {
+   "co": "c0faa1ab77368e67",
+   "f": 3,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 7,
+   "wt": "65498e65dc958969"
+  },
+  "tripo_part_98": {
+   "co": "862db444ce6c6a1a",
+   "f": 3,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 7,
+   "wt": "100b66791285d72a"
+  },
+  "tripo_part_99": {
+   "co": "c3857ffb43c2c7b1",
+   "f": 2,
+   "mods": [
+    [
+     "ARMATURE",
+     "Armature"
+    ]
+   ],
+   "parent": "OBJECT",
+   "v": 4,
+   "wt": "83513241832b9bff"
+  }
+ },
+ "spring": {}
+}

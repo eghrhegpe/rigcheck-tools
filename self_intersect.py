@@ -313,14 +313,33 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
                 for iz in range(keys[i, 2], keys2[i, 2] + 1):
                     buckets.setdefault((ix, iy, iz), []).append(i)
 
-    # ── 候选枚举：逐桶组合 + 全局去重，不再一次性建全集 ──
-    # 一个三角形可能覆盖多个桶，同一对会在多个桶里重复出现。用 `seen`（pair 编码成
-    # int64）去重，而不是先 `set((a,b))` 再截断——后者在大件上必须截断 89% 才能跑完，
-    # 截断掉的候选就永久沉默了。逐桶枚举没有这个中间态。
-    pairs = []
-    seen = set()
-    n64 = n
-    for members in buckets.values():
+    # ── 候选枚举与精判合一：逐桶处理，用「字典序最小共现桶」去重 ──
+    # 不建全局 pair 表，也不建全局 seen。
+    #
+    # 依据：一对三角形的共现桶 = 两 AABB 逐轴区间之交的笛卡尔积；
+    # 该积的**字典序最小元素** = 逐轴 max(min格[a], min格[b])。
+    # 于是同一对只会在它自己的最小共现桶里被处理一次，O(1) 判定，无表。
+    #
+    # 2026-12-13 实测（90k 面件，364 万候选）：
+    #   pairs 列表 + seen set 版峰值 +676MB；
+    #   本版无全局对表，内存增量归零。
+    cap = int(max_candidates) if max_candidates is not None else None
+    kx = keys[:, 0].tolist()
+    ky = keys[:, 1].tolist()
+    kz = keys[:, 2].tolist()
+    tset = [frozenset(t) for t in T.tolist()]          # 邻接判定用，比每对建 set 快
+    aminx = aabb_min[:, 0].tolist(); amaxx = aabb_max[:, 0].tolist()
+    aminy = aabb_min[:, 1].tolist(); amaxy = aabb_max[:, 1].tolist()
+    aminz = aabb_min[:, 2].tolist(); amaxz = aabb_max[:, 2].tolist()
+
+    hits = []
+    total_cand = 0          # 桶内去重后的全部对
+    skipped_adj = 0         # 共享顶点（正常拓扑，不是缺陷）
+    skipped_aabb = 0        # AABB 不相交
+    tested = 0              # 真做了精判
+    _sev = {"TRANSVERSE": 0, "EDGE_PIERCE": 1, "COPLANAR_OVERLAP": 2, "CONTACT": 3}
+
+    for (ix, iy, iz), members in buckets.items():
         m = len(members)
         if m < 2:
             continue
@@ -328,49 +347,50 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
             a = members[ii]
             for jj in range(ii + 1, m):
                 b = members[jj]
-                k = a * n64 + b if a < b else b * n64 + a
-                if k in seen:
+                # 只在该对的最小共现桶处理（否则同一对会被多个桶各判一次）
+                if ix != (kx[a] if kx[a] >= kx[b] else kx[b]):
                     continue
-                seen.add(k)
-                pairs.append((a, b) if a < b else (b, a))
-    total_cand = len(pairs)
-    cap = int(max_candidates) if max_candidates is not None else len(pairs)
-    overflow = total_cand > cap
-    if overflow:
-        # 这是**时间**保险丝，不是正确性的一部分：超限即只测前 cap 对，
-        # 但把「未处理多少」原样报出去，绝不假装查完。
-        # 2026-12-13 实测：90k 面件 cap=400k 时 trans=27；cap=∞ 全量 364 万对
-        # 时 trans=259——**低估 9.6 倍**。所以「不完整」这三个字必须加重，不是免责声明。
-        pairs = pairs[:cap]
+                if iy != (ky[a] if ky[a] >= ky[b] else ky[b]):
+                    continue
+                if iz != (kz[a] if kz[a] >= kz[b] else kz[b]):
+                    continue
+                total_cand += 1
 
-    hits = []
-    for a, b in pairs:
-        ta, tb = T[a], T[b]
-        if set(ta.tolist()) & set(tb.tolist()):
-            continue                                   # 邻接：共享顶点，正常
-        if np.any(aabb_max[a] < aabb_min[b] - eps) or np.any(aabb_max[b] < aabb_min[a] - eps):
-            continue                                   # AABB 不相交
-        pa, pb = tri_pts[a], tri_pts[b]
-        kind, pos, ex = _pair_kind(pa, pb, eps)
-        if kind is None:
-            # 共面重叠：法线平行 + 平面距离 < eps
-            na = np.cross(pa[1] - pa[0], pa[2] - pa[0])
-            nb = np.cross(pb[1] - pb[0], pb[2] - pb[0])
-            lna, lnb = np.linalg.norm(na), np.linalg.norm(nb)
-            if lna > 1e-30 and lnb > 1e-30:
-                cosang = abs(float(np.dot(na, nb)) / (lna * lnb))
-                dist = abs(float(np.dot(pb[0] - pa[0], na / lna)))
-                if cosang > 0.9999 and dist < eps:
-                    drop = int(np.argmax(np.abs(na)))
-                    if _tri2d_overlap(_proj2d(pa, drop), _proj2d(pb, drop), eps):
-                        kind = "COPLANAR_OVERLAP"
-                        pos = (pa.mean(0) + pb.mean(0)) / 2
-        if kind:
-            hits.append(dict(face_a=int(a), face_b=int(b), type=kind,
-                             position=[round(float(x), 6) for x in pos], **(ex or {})))
+                if not tset[a].isdisjoint(tset[b]):         # 邻接：共享顶点
+                    skipped_adj += 1
+                    continue
+                if (amaxx[a] < aminx[b] - eps or amaxx[b] < aminx[a] - eps
+                        or amaxy[a] < aminy[b] - eps or amaxy[b] < aminy[a] - eps
+                        or amaxz[a] < aminz[b] - eps or amaxz[b] < aminz[a] - eps):
+                    skipped_aabb += 1
+                    continue
+                if cap is not None and tested >= cap:       # 时间保险丝：只数不再判
+                    continue
+                tested += 1
+
+                pa, pb = tri_pts[a], tri_pts[b]
+                kind, pos, ex = _pair_kind(pa, pb, eps)
+                if kind is None:
+                    # 共面重叠：法线平行 + 平面距离 < eps
+                    na = np.cross(pa[1] - pa[0], pa[2] - pa[0])
+                    nb = np.cross(pb[1] - pb[0], pb[2] - pb[0])
+                    lna, lnb = np.linalg.norm(na), np.linalg.norm(nb)
+                    if lna > 1e-30 and lnb > 1e-30:
+                        cosang = abs(float(np.dot(na, nb)) / (lna * lnb))
+                        dist = abs(float(np.dot(pb[0] - pa[0], na / lna)))
+                        if cosang > 0.9999 and dist < eps:
+                            drop = int(np.argmax(np.abs(na)))
+                            if _tri2d_overlap(_proj2d(pa, drop), _proj2d(pb, drop), eps):
+                                kind = "COPLANAR_OVERLAP"
+                                pos = (pa.mean(0) + pb.mean(0)) / 2
+                if kind:
+                    hits.append(dict(face_a=int(a), face_b=int(b), type=kind,
+                                     position=[round(float(x), 6) for x in pos], **(ex or {})))
+
+    unprocessed = total_cand - tested - skipped_adj - skipped_aabb
+    overflow = unprocessed > 0
 
     # 证据按严重度排序后再截断：最严重的必须在前，否则 max_report 会把真缺陷挡在报告外
-    _sev = {"TRANSVERSE": 0, "EDGE_PIERCE": 1, "COPLANAR_OVERLAP": 2, "CONTACT": 3}
     hits.sort(key=lambda h: (_sev[h["type"]], h["face_a"], h["face_b"]))
 
     trans = [h for h in hits if h["type"] == "TRANSVERSE"]
@@ -407,10 +427,12 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
         degenerate_faces=n_bad,
         # ── 完整性指标：即使资源不足，也要能算出「扫了多少、还剩多少」──
         candidate_pairs_total=int(total_cand),
-        candidate_pairs_tested=int(len(pairs)),
-        unprocessed_pairs=int(total_cand - len(pairs)),
+        candidate_pairs_tested=int(tested),
+        skipped_adjacent_pairs=int(skipped_adj),
+        skipped_aabb_pairs=int(skipped_aabb),
+        unprocessed_pairs=int(unprocessed),
         unique_intersections=int(len(hits)),
-        candidate_pairs=int(len(pairs)),
+        candidate_pairs=int(tested),
         candidate_overflow=bool(overflow),
         intersection_pairs=len(trans),
         edge_pierce_pairs=len(pierce),

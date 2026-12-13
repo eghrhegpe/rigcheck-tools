@@ -63,6 +63,17 @@ class FamilyHealthTest(unittest.TestCase):
         res = toollint.check_family_health(self.root)
         self.assertEqual(res["dup_boot"], [], res)
 
+    def test_live_tree_has_no_docstring_degradation(self):
+        """真树守卫：本仓族目录里不许再出现「引导块顶掉 docstring」。
+
+        2026-12-13 实测过一次回退事故：兄弟会话用**旧快照**整文件提交，
+        把 10 件已修好的头部又写回 `import os` 在前（`toollint` 只有人手动跑，
+        所以当时没人发现）。这条进 testrun 之后，回退会当场红。
+        """
+        res = toollint.check_family_health(HERE)
+        self.assertEqual(res["boot_before_doc"], [], res)
+        self.assertEqual(res["dup_boot"], [], res)
+
 
 if __name__ == "__main__":
     unittest.main()

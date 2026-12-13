@@ -83,3 +83,24 @@ BYPASS _rigcheck flipped 只是冰山一角：折叠面（warp>90°）逐面定�
 SKIP_PRECOMMIT=1 _rigcheck skirt_cut: 程序化裁短/单侧开衩（验证可行域）；tools 收编 2026-12-12T21:04:20+08:00 staged=2
 SKIP_PRECOMMIT=1 _rigcheck skirt_lateral/skirt_rigid: 伪造横向关节与刚体薄板两种 PMX 设计（均无效）+ 收编 2026-12-12T21:16:53+08:00 staged=3
 BYPASS _rigcheck 真蝶形判据：前两个指标都只是代理量 2026-12-12T22:18:51+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 蝶形加面积口径：个数排序会骗人 2026-12-12T22:24:06+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 蝶形热点坐标：面号 + 质心(mm)，可直接贴回 blender 2026-12-12T22:31:19+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck 分层：rig / mesh 两族 37 件迁入族目录（含热点区），渲染消费者登记改族路径 2026-12-12T22:38:32+08:00 staged=40
+BYPASS _rigcheck 修 bug：bowtie_hot.face 给的是 quad 下标，不是原文件面号 2026-12-13T00:33:41+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck bowtie 加「针 vs 洞」两个读数，并修正 face 号 bug 2026-12-13T00:37:50+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck bowtie 加「针 vs 洞」两个读数，并修正 face 号 bug 2026-12-13T00:37:53+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck bowtie 加「针 vs 洞」两个读数 2026-12-13T00:37:57+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck bowtie_items 从「按宽度分三档」改成「按形状分四类」 2026-12-13T01:06:19+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 测试跟随四分类：洞 → 补面，并补 _kind_of 四条 fixture 2026-12-13T01:06:38+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck 删掉「洞」这一类：25 个候选逐个渲出来全是折片 2026-12-13T02:07:43+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck fix(docslint): staged 闸与'死证据不判红'口径对齐（430c577 为据） 2026-12-13T08:16:24+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck fix(cache): _BPY_CACHE/_BPY_TOP_CACHE 带指纹 + 禁负缓存；缓存契约回归 7 例 2026-12-13T12:09:57+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck feat(skip_audit): 测试生命周期审计——skip 三分类 + 期限 + 伪 skip（P1） 2026-12-13T12:18:38+08:00 staged=5
+BYPASS _rigcheck fix(actiongate): 收紧许可语义——三态分类、三态输出、陈旧许可作废 2026-12-13T12:48:00+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck feat(actiongate): 批次级验证、双档指纹、一次性票据 2026-12-13T12:58:30+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck perf: scan_stats 剪 reports/.work（5.0→0.59s）；tracked_rels 进程内缓存；PROFILE 打 wall/未归 2026-12-13T13:03:25+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck feat: gate_mutation_probe —— 判据变异探针，回答「判据是不是活的」 2026-12-13T13:10:54+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck feat: 探针补齐——polygon 按来源识别、46 项登记、环境能力升级、selftest 接入 2026-12-13T13:43:40+08:00 staged=7
+SKIP_PRECOMMIT=1 _rigcheck feat: 通用网格自交检测（self_intersect）+ 接入 S3 Gate 2026-12-13T14:01:47+08:00 staged=4
+BYPASS _rigcheck feat: 通用网格自交检测（self_intersect）+ 接入 S3 Gate 2026-12-13T14:02:16+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck feat: 反证守卫 mutation.py + 退化面 + 截断真值 27→259 2026-12-13T14:25:47+08:00 staged=6

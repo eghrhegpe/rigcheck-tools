@@ -254,9 +254,13 @@ class T(unittest.TestCase):
 
         cut = SI.check_mesh(v, f, max_candidates=8)
         self.assertEqual(8, cut["candidate_pairs_tested"])
+        self.assertGreater(cut["unprocessed_pairs"], 0)
         self.assertGreater(cut["unprocessed_pairs"], 0, "截断必须报出还剩多少没测")
+        # 候选四分账：每个同桶对必须落在且只落在一个桶里
         self.assertEqual(cut["candidate_pairs_total"],
-                         cut["candidate_pairs_tested"] + cut["unprocessed_pairs"])
+                         cut["candidate_pairs_tested"] + cut["skipped_adjacent_pairs"]
+                         + cut["skipped_aabb_pairs"] + cut["unprocessed_pairs"],
+                         "候选数必须四分账成立，否则「扫了多少」无法复核")
         self.assertLess(cut["intersection_pairs"], full["intersection_pairs"],
                         "截断必须真的漏——否则本测试无法证明「不完整」有实质风险")
 

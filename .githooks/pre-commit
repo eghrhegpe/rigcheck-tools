@@ -1,10 +1,125 @@
 #!/bin/sh
-# 转发壳（ADR-009 §二十.224）：唯一实现是版本化的 _rigcheck/hooks/pre-commit。
-# 起因：.git/hooks 里的手装副本与源已分叉（主仓 2983B / 工具仓 3152B / 源 3152B+），
-# 克隆新机器更没有 hook —— 于是把"入口"也纳入版本控制，实现只留一份。
+# 提交期旁路提醒：staged 路径是否都在本会话 .session_paths 里（docs/1126 §十一）。
+# 第二道：新增根级 .py 是否形成「未收编」增量（只罚增量；默认提示，INVENTORY_GATE=1 才拦）。
+# 第三道：定向测试（staged .py 同名的 test_*.py + 三个核心；默认提示，TEST_GATE=1 才拦）。
+# 装法：sh hooks/install.sh（工具仓）或 sh _rigcheck/hooks/install.sh（主仓）
 root=$(git rev-parse --show-toplevel) || exit 0
-for src in "$root/_rigcheck/hooks/pre-commit" "$root/hooks/pre-commit"; do
-    [ -f "$src" ] && exec sh "$src"
-done
-echo "pre-commit: 找不到实现（_rigcheck/hooks/pre-commit），本次跳过" >&2
+
+# 后门留痕（ADR-009 §二十.226）：SKIP_PRECOMMIT=1 与 --no-verify 都记一笔（后者由 post-commit 反查）
+_bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/bypass_log.py"
+[ -f "$_bl" ] && python3 "$_bl" pre --root "$root" --log "$root/precommit_skips.log" >/dev/null 2>&1
+
+# ── 定向测试（2026-12-11）── 放在拦截段之前：否则 toollint 一红就 exit，测试永远跑不到
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '\.py$'; then
+  tr="$root/_rigcheck/testrun.py"
+  [ -f "$tr" ] || tr="$root/testrun.py"
+  if [ -f "$tr" ]; then
+    tout=$(python3 "$tr" --staged --known-fails --timeout 30 2>&1)
+    trc=$?
+    [ -n "$tout" ] && echo "$tout"
+    if [ "$trc" -ne 0 ] && [ "${TEST_GATE:-0}" = "1" ]; then
+      echo "TEST_GATE: 定向测试有红。修掉或 SKIP_PRECOMMIT=1 放行。" >&2
+      exit 2
+    fi
+  fi
+fi
+
+tool="$root/_rigcheck/precommit_paths.py"
+[ -f "$tool" ] || tool="$root/precommit_paths.py"
+if [ -f "$tool" ]; then
+  python3 "$tool" "$root" || exit 1
+fi
+
+# ── 启动冒烟（2026-12-11）──
+# 规则 26 是静态判据（看 import 位置），冒烟是动态兜底：传递依赖要 bpy、
+# 运行期才算的 sys.path、docstring 之外的各种起不来都只有真跑才看得见。
+# 只跑 staged 的 _rigcheck/*.py，timeout 6 / jobs 4（本机 4 核），通常 10~15s。
+# 以 smoke_start.py 所在目录为基准取 staged 文件：主仓里路径带 `_rigcheck/` 前缀，
+# _rigcheck 独立仓库里没有，硬编码任一种都会在另一种布局下静默失效（实测踩过）。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '\.py$'; then
+  ss="$root/_rigcheck/smoke_start.py"
+  [ -f "$ss" ] || ss="$root/smoke_start.py"
+  if [ -f "$ss" ]; then
+    ss_dir=$(cd "$(dirname "$ss")" && pwd)
+    files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.py$' | grep -v '^test_' \
+      | while IFS= read -r f; do
+          abs="$root/$f"
+          case "$abs" in "$ss_dir"/*) printf '%s,' "${abs#$ss_dir/}" ;; esac
+        done | sed 's/,$//')
+    if [ -n "$files" ]; then
+      sout=$(cd "$ss_dir" && python3 "$ss" --files "$files" --blender --jobs 4 --timeout 6 2>&1)
+      src=$?
+      printf '%s\n' "$sout" | grep -E "IMPORT_FAIL|SYNTAX_FAIL|SMOKESTART"
+      if [ "$src" -ne 0 ] && [ "${SMOKE_GATE:-0}" = "1" ]; then
+        echo "SMOKE_GATE: staged 文件起不来（上面 IMPORT_FAIL 那条）。修掉或 SKIP_PRECOMMIT=1 放行。" >&2
+        exit 2
+      fi
+    fi
+  fi
+fi
+
+# ── 生成块新鲜度（2026-12-12）──
+# 工具仓每加一件根级脚本，主仓 docs/016 的工具索引就过期一次；以前只在 CI 里发现，
+# 一次 run 十五分钟，还常常被下一条提交盖掉，看着像「CI 随机红」。搬到提交期：
+# 只在「本次增删了根级 .py」时查，默认只提示，TABLE_GATE=1 才拦。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=AD | grep -qE '^[^/]+\.py$'; then
+  main=""
+  [ -d "$root/../docs" ] && main=$(cd "$root/.." && pwd)
+  [ -z "$main" ] && [ -d "$root/docs" ] && main="$root"
+  table_py="$root/_rigcheck/run.py"
+  [ -f "$table_py" ] || table_py="$root/run.py"
+  if [ -n "$main" ] && [ -f "$table_py" ]; then
+    tout=$(python3 "$table_py" table "$main" --check 2>&1 | grep -E '^× ' | head -5)
+    if [ -n "$tout" ]; then
+      echo "生成块过期（工具仓增删了根级脚本，主仓文档没跟上）：" >&2
+      printf '%s\n' "$tout" >&2
+      echo "修：cd $main && python _rigcheck/run.py table --write，再把改动的 docs 一起提交；急用 SKIP_PRECOMMIT=1。" >&2
+      [ "${TABLE_GATE:-0}" = "1" ] && exit 2
+    fi
+  fi
+fi
+
+inv="$root/_rigcheck/script_inventory.py"
+[ -f "$inv" ] || inv="$root/script_inventory.py"
+if [ -f "$inv" ] && git diff --cached --name-only --diff-filter=A | grep -qE '^[^/]+\.py$'; then
+  out=$(python3 "$inv" --check-baseline --quiet 2>&1)
+  rc=$?
+  if [ -n "$out" ]; then
+    echo "$out"
+    # 2026-12-11 统一 rc 语义：1 = 有违规（新增未收编），2 = 清单工具没跑成（拒判）。
+    # 过去两者都写 2，于是「工具崩了」和「你有新脚本没登记」提示同一句话。
+    if [ "$rc" -eq 2 ]; then
+      echo "INVENTORY_GATE: 清单工具拒判（rc=2）—— 这是工具没跑成，不是「你有新脚本没登记」。看上面报错。" >&2
+      [ "${INVENTORY_GATE:-0}" = "1" ] && exit 2
+    elif [ "$rc" -eq 1 ] && [ "${INVENTORY_GATE:-0}" = "1" ]; then
+      echo "INVENTORY_GATE: 新增未收编脚本。先登记 ledger_appended.apply / docs016，或 SKIP_PRECOMMIT=1 放行。" >&2
+      exit 2
+    fi
+  fi
+fi
+
+# ── 阈值散落（2026-12-12）──
+# 0.9% / 0.35 / 1e-3 这类数字绕开权威常量自己写一遍，改一处漏一处，两条判据就悄悄分叉。
+# 只报不改；默认提示，THRESHOLD_GATE=1 才拦。只在 staged 有 .py 时跑（约 3s，单次 walk）。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM | grep -qE '\.py$'; then
+  ct="$root/_rigcheck/check_thresholds.py"
+  [ -f "$ct" ] || ct="$root/check_thresholds.py"
+  if [ -f "$ct" ]; then
+    tout=$(python3 "$ct" 2>&1)
+    trc=$?
+    if [ "$trc" -ne 0 ]; then
+      hits=$(printf '%s\n' "$tout" | grep -c '  ✗')
+      if [ "$hits" -gt 0 ]; then
+        printf '%s\n' "$tout" | grep -E '^(×|  ✗|失败)' | head -12
+        if [ "${THRESHOLD_GATE:-0}" = "1" ]; then
+          echo "THRESHOLD_GATE: 有阈值绕开权威常量（上面 ✗ 那几行）。收敛或 THRESHOLD_GATE=0 放行。" >&2
+          exit 3
+        fi
+      else
+        echo "check_thresholds 没跑成（rc=$trc），阈值散落这关拒判。" >&2
+      fi
+    fi
+  fi
+fi
+
 exit 0

@@ -1,0 +1,14 @@
+{
+ "literal_total": 0,
+ "per_name": {
+  "gate_pct": 0,
+  "bone_len_far_ratio": 0,
+  "long_bone_share": 0,
+  "leg_face_weight": 0,
+  "far_mm_60": 0,
+  "cover_far_mm": 0,
+  "uv_island_gate": 0,
+  "crop_min_w": 0,
+  "probe_min_w": 0
+ }
+}

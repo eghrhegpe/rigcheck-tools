@@ -52,7 +52,7 @@ FROZEN = {
     'seam_real_probe.py': 1,
     'sheet.py': 1,
     'sheet_usage.py': 1,
-    'shot.py': 1,
+    'shot_root.py': 1,
     'shot_manifest.py': 1,
     'skirt_topo_pipeline.py': 2,
     'skirt_vol.py': 1,

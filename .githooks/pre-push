@@ -1,0 +1,32 @@
+#!/bin/sh
+# push 前跑**契约 fast 层**（rule_contract tier=fast，2026-12-13）。
+# 与 pre-commit 分工：提交时只跑增量定向检查（秒级），推送时跑 fast 全量（约 20s），
+# 全量 60s 留给定时任务/CI——门禁装在正确的时刻，才不会逼人学会 SKIP。
+# 失败必须**阻止 push**：只打印警告等于没装。
+root=$(git rev-parse --show-toplevel) || exit 0
+# 探针：证明这条 hook **被 Git 调用过**（hook_integrity_check --prove 靠它）。
+# 它证明的是「进没进执行路径」，不是「检查过没过」，所以打在 SKIP 判断之前。
+if [ -n "${RIGCHECK_HOOK_NONCE:-}" ]; then
+  # --prove 注入的本次 nonce：唯一证据，别的脚本打不出来
+  echo "[RIGCHECK_HOOK_PROBE:${RIGCHECK_HOOK_NONCE}]" >&2
+else
+  # 普通 push：固定串，只用于人工排查，**不参与判定**
+  echo "[RIGCHECK_HOOK_PROBE] pre-push v1" >&2
+fi
+if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
+  echo "SKIP_PREPUSH=1：fast 层已显式跳过（会记入 precommit_skips.log）"
+  bl="$root/_rigcheck/hooks/bypass_log.py"
+  [ -f "$bl" ] && python3 "$bl" prepush --root "$root" --log "$root/precommit_skips.log" >/dev/null 2>&1
+  exit 0
+fi
+tool="$root/_rigcheck/toollint.py"
+[ -f "$tool" ] || tool="$root/toollint.py"
+[ -f "$tool" ] || exit 0
+python3 "$tool" --tier fast
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "" >&2
+  echo "pre-push：fast 层未过（rc=$rc）。修掉再推；确需放行用 SKIP_PREPUSH=1（留痕）。" >&2
+  exit 1
+fi
+exit 0
