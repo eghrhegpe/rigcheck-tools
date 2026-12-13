@@ -150,5 +150,19 @@ ck("radial_plus_x", abs(rd[0] - 1.0) < 1e-6 and abs(rd[1]) < 1e-6,
 segs = core.leg_segments(arm, L.LEGNAMES)
 ck("leg_segments_only_existing", len(segs) == 1, "%d（夹具只建了 L_Thigh）" % len(segs))
 
+# ---- 6) 名字层：改名后重建候选集，读数不塌
+import skirt_name_override as NO
+_before = [len(c) for _, c in L.CAND]
+bpy.data.objects["tripo_part_7"].name = "cloth_long"
+bpy.data.objects["tripo_part_4"].name = "cloth_top"
+bpy.data.objects["tripo_part_1"].name = "leg_L"
+bpy.data.objects["tripo_part_2"].name = "leg_R"
+chain, cand = NO.apply(L, bpy, ["cloth_long", "cloth_top"], ["leg_L", "leg_R"], ["L_Thigh"])
+ck("names_rebuild_same", cand == _before, "%s vs %s" % (cand, _before))
+_opts, _tag, _kv = NO.parse_argv(["TAGX", "THRESH=2.5", "--objs", "a,b"], ("--objs", "--legs"))
+ck("parse_argv", _tag == "TAGX" and _kv["THRESH"] == "2.5" and _opts["--objs"] == "a,b" and _opts["--legs"] is None)
+_keep, _fo = NO.pop_flags(["/tmp/o.blend", "45", "3", "3", "1", "--legs", "leg_L,leg_R"])
+ck("pop_flags", _keep == ["/tmp/o.blend", "45", "3", "3", "1"] and _fo["--legs"] == "leg_L,leg_R")
+
 print("RESULT", "PASS" if not FAIL else "FAIL", len(FAIL))
 sys.exit(0 if not FAIL else 1)

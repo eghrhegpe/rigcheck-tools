@@ -20,33 +20,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
 
 import skirt_pen_fix_lib as L  # noqa: E402
-from skirt_name_override import apply as apply_names  # noqa: E402
+from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
 from skirt_guard import measure_guard  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-OPTS = {"--objs": None, "--legs": None, "--legbones": None}
-TAG = "x"
-TH = 1.0
-_i = 0
-while _i < len(ARGV):
-    a = ARGV[_i]
-    if a in OPTS and _i + 1 < len(ARGV):
-        OPTS[a] = ARGV[_i + 1]
-        _i += 2
-        continue
-    if a.startswith("THRESH="):
-        TH = float(a.split("=", 1)[1])
-    elif not a.startswith("--"):
-        TAG = a
-    _i += 1
+OPTS, _tag, KV = parse_argv(ARGV)
+TAG = _tag or "x"
+TH = float(KV.get("THRESH", 1.0))
 
 if OPTS["--objs"]:
-    chain, cand = apply_names(
-        L, bpy,
-        [x for x in OPTS["--objs"].split(",") if x],
-        [x for x in (OPTS["--legs"] or "").split(",") if x],
-        [x for x in (OPTS["--legbones"] or "").split(",") if x] or None,
-    )
+    _sk, _lg, _lb = split_names(OPTS)
+    chain, cand = apply_names(L, bpy, _sk, _lg, _lb or None)
 else:
     chain = [pb.name for pb in L.CHAIN]
     cand = [len(c) for _, c in L.CAND]

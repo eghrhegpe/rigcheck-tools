@@ -1,6 +1,6 @@
 """skirt_pen_fix.py — 逐帧反解裙骨旋转，把穿透点推出去，再烘焙成关键帧
 
-    blender -b <in.blend> --factory-startup -P skirt/skirt_pen_fix.py -- <out.blend> [DEG=90] [ITERS=3] [MARGIN=3] [MEASURE=0]
+    blender -b <in.blend> --factory-startup -P skirt/skirt_pen_fix.py -- <out.blend> [DEG=90] [ITERS=3] [MARGIN=3] [MEASURE=0] [--objs a,b] [--legs a,b] [--legbones a,b]
 
 思路：不靠弹簧、不靠改几何。每帧评估一次，量出被腿吞进去的裙顶点，
 按它们的主导裙骨累积一个「把点推出去」的小旋转，迭代几次，然后把所有裙骨关节
@@ -25,8 +25,9 @@ from mathutils import Quaternion, Vector
 WELD = float(os.environ.get("WELD", "5e-5"))
 
 import skirt_pen_core as core  # noqa: E402  几何核唯一实现（2026-12-14 收敛）
+from skirt_name_override import pop_flags, split_names  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv, _NAME = pop_flags(sys.argv[sys.argv.index("--") + 1:])
 out = argv[0]
 DEG = float(argv[1]) if len(argv) > 1 else 90.0
 ITERS = int(argv[2]) if len(argv) > 2 else 3
@@ -44,6 +45,9 @@ SKIRT_OBJS = [bpy.data.objects[n] for n in ("tripo_part_7", "tripo_part_4") if n
 LEG_OBJS = [bpy.data.objects[n] for n in ("tripo_part_1", "tripo_part_2") if n in bpy.data.objects]
 BAND_Z = 0.545
 
+LEGNAMES = ["L_Thigh", "L_ThighTwist01", "L_ThighTwist02", "L_CalfTwist01", "L_CalfTwist02"]
+THIGH = LEGNAMES[0]          # 求解器驱动骨：默认 L_Thigh，换名后取 --legbones 第一个
+
 if not MEASURE:
     arm.animation_data_clear()          # 求解期完全脱离动画系统，姿态只由脚本驱动
     for pb in arm.pose.bones:
@@ -53,27 +57,33 @@ if not MEASURE:
     except Exception:
         pass
     KEYS = [(1, 0.0), (12, 0.0), (34, DEG), (52, DEG), (60, 0.0)]
-    TH = arm.pose.bones["L_Thigh"]
+    TH = arm.pose.bones[THIGH]
     TH.rotation_mode = "QUATERNION"
-    _M = (arm.matrix_world @ arm.data.bones["L_Thigh"].matrix_local).to_3x3()
+    _M = (arm.matrix_world @ arm.data.bones[THIGH].matrix_local).to_3x3()
     HIP_AX = (_M.inverted() @ Vector((0, -1, 0))).normalized() if AXIS == "hip" else Vector((1, 0, 0))
 
 sc.frame_start, sc.frame_end = 1, 60
 
 
 def set_thigh(f):
-    core.set_thigh(arm, "L_Thigh", HIP_AX, KEYS, f)
+    core.set_thigh(arm, THIGH, HIP_AX, KEYS, f)
 
 # 裙骨关节（不含 SKIRT-ROOT）
 CHAIN = [pb for pb in arm.pose.bones if pb.name.startswith("SKIRT-") and pb.name != "SKIRT-ROOT"]
 for pb in CHAIN:
     pb.rotation_mode = "QUATERNION"
 
+if _NAME["--objs"]:
+    _sk, _lg, _lb = split_names(_NAME)
+    SKIRT_OBJS = [bpy.data.objects[n] for n in _sk if n in bpy.data.objects]
+    LEG_OBJS = [bpy.data.objects[n] for n in _lg if n in bpy.data.objects]
+    if _lb:
+        LEGNAMES = _lb
+        THIGH = LEGNAMES[0]
+
 # 顶点 → 主导裙骨（一次性）
 GRP = core.bone_vertex_table(SKIRT_OBJS, [pb.name for pb in CHAIN])
 CAND = core.candidate_table(SKIRT_OBJS, GRP)
-
-LEGNAMES = ["L_Thigh", "L_ThighTwist01", "L_ThighTwist02", "L_CalfTwist01", "L_CalfTwist02"]
 
 
 def leg_segments():
@@ -196,7 +206,7 @@ for f, qs in BAKED.items():
         pb.keyframe_insert("rotation_quaternion", frame=f)
 for f, a in KEYS:
     set_thigh(f)
-    pb = arm.pose.bones["L_Thigh"]
+    pb = arm.pose.bones[THIGH]
     pb.rotation_quaternion = Quaternion(HIP_AX, math.radians(a))
     pb.keyframe_insert("rotation_quaternion", frame=f)
 

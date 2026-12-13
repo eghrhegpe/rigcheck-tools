@@ -6,7 +6,15 @@
 miko 那件（.work/tripo_h35_miko_2026-12-08/card1_chain_skirt.blend）实测：
   skirt=cloth_long, legs=leg_L,leg_R, legbones=DEF-thigh.L,DEF-shin.L,...
   换名后 REST 4.47mm/12 点、左大腿抬 45° 19.47mm/114 点；不换名则 n_skirts=0 → NO_MEASURE。
+
+GRP/CAND 的建表口径只在 `skirt_pen_core` 一处（2026-12-14 收敛），这里不再抄一份。
 """
+import os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import skirt_pen_core as core
 
 
 def apply(libmod, bpy, skirt_names, leg_names, legbones=None):
@@ -17,23 +25,55 @@ def apply(libmod, bpy, skirt_names, leg_names, legbones=None):
         libmod.LEGNAMES = [b for b in legbones if b]
 
     chain = libmod.CHAIN
-    chain_names = {pb.name for pb in chain}
-    grp = {}
-    for ob in libmod.SKIRT_OBJS:
-        gi = {g.index: g.name for g in ob.vertex_groups}
-        mw = ob.matrix_world
-        tbl = []
-        for v in ob.data.vertices:
-            best, bw = None, 0.0
-            for g in v.groups:
-                nm = gi[g.group]
-                if nm in chain_names and g.weight > bw:
-                    best, bw = nm, g.weight
-            tbl.append((best, bw, (mw @ v.co).z))
-        grp[ob.name] = tbl
-    libmod.GRP = grp
-    libmod.CAND = [
-        (ob, [i for i, (b, w, z) in enumerate(grp[ob.name]) if b and z < 0.56 and w > 0.05])
-        for ob in libmod.SKIRT_OBJS
-    ]
+    libmod.GRP = core.bone_vertex_table(libmod.SKIRT_OBJS, [pb.name for pb in chain])
+    libmod.CAND = core.candidate_table(libmod.SKIRT_OBJS, libmod.GRP)
     return [pb.name for pb in chain], [len(c) for _, c in libmod.CAND]
+
+
+def parse_argv(argv, flags=("--objs", "--legs", "--legbones")):
+    """解析 `<tag> [KEY=value] [--flag value]`。
+
+    返回 `(opts, tag, kv)`：`opts` 只含声明的 flag（缺省 None），`kv` 是等号键原样字符串，
+    由调用方按自己的类型转（THRESH 是 float、BONE 是 str，混在一个解析器里更难读）。
+    """
+    opts = {f: None for f in flags}
+    tag, kv, i = None, {}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a in opts and i + 1 < len(argv):
+            opts[a] = argv[i + 1]
+            i += 2
+            continue
+        if not a.startswith("--") and "=" in a:
+            k, v = a.split("=", 1)
+            kv[k] = v
+        elif not a.startswith("--"):
+            tag = a
+        i += 1
+    return opts, tag, kv
+
+
+def split_names(opts):
+    """`--objs / --legs / --legbones` 三串逗号名 → 三个 list（空项丢掉）。"""
+    def _sp(x):
+        return [s for s in (x or "").split(",") if s]
+
+    return _sp(opts.get("--objs")), _sp(opts.get("--legs")), _sp(opts.get("--legbones"))
+
+
+def pop_flags(argv, flags=("--objs", "--legs", "--legbones")):
+    """把 `--flag value` 从位置参数里摘出来，返回 `(剩余位置参数, opts)`。
+
+    求解器（`skirt_pen_fix`）的入参是「out.blend DEG ITERS ...」的顺序表，
+    不能套 `parse_argv` 的 `<tag>` 语义，所以单独给一个非破坏性摘取。
+    """
+    keep, opts, i = [], {f: None for f in flags}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a in opts and i + 1 < len(argv):
+            opts[a] = argv[i + 1]
+            i += 2
+            continue
+        keep.append(a)
+        i += 1
+    return keep, opts
