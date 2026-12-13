@@ -110,6 +110,10 @@ python3 _rigcheck/viewer/vertex_correspondence.py x.glb            # 同源：GL
 python3 _rigcheck/viewer/vertex_correspondence.py x.glb --stage x.obj --json
 ```
 
+查看器里，带 `where` 的判词行可点：点一下在「3D 定位」页用点云标出异常顶点，并出追溯块
+（读数 / 显示前 N 个 · 实际异常数 / 全局索引口径 / 数据来源 / 映射判据）；再点取消。
+`vertex_mapping_safe === false` 或索引越界一律不画，追溯块写明拒绝原因。
+
 判读：`SAFE`（可点顶点）/ `REJECT`（号空间不同，别映射）/ `UNKNOWN`（sparse 顶点或舞台生成失败，**不默认通过**）。实测：公开样例 4,096 顶点、真资产 54,464 顶点均 SAFE，最大归一误差 7.5e-5（float32 打包精度内）。
 
 结构闸门的判词已经过一层白话（`js/finding_glossary.js`）：每条显示「出了什么事 → 下一步去哪做什么 → 原始读数」。`WEIGHT_SUM` 不再只写“权重和偏离 1.0”，而是“权重和不是 1：形变会缩小 → 导出前 Normalize All”，数字仍原样留在读数行；词条未收录的码按原 msg 回落，不硬翻。

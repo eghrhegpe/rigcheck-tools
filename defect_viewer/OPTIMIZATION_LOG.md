@@ -1,5 +1,23 @@
 # 查看器 UI 优化记录
 
+## 2026-12-13 结构判词点选 → 3D 顶点高亮
+
+**问题**：判词只会说「32 行权重和偏离 1.0」，不告诉你在模型哪个位置；要定位只能回 Blender 逐顶点查。
+
+**做法**：`js/finding_highlight.js`（纯函数）把 `finding.where.verts` 建成 `THREE.Points` 叠加层——
+只读 position 缓冲、不动原网格材质/UV/法线，点大 7px 且关掉 sizeAttenuation，密集网格上也看得见；
+按错误码配色（`UNWEIGHTED_VERTS` 红、`WEIGHT_SUM` 橙、`MAX_INFLUENCES` 紫、其余蓝）。闸门三重：
+无几何 / 无 verts / `vertex_mapping_safe === false` / 索引越界或非整数 一律拒建，追溯块写明原因。
+点「概览」判词行自动切到「3D 定位」页并出追溯块（读数、显示前 N 个 / 实际异常数、全局索引口径、
+数据来源 asset.json、映射判据三态：SAFE｜REJECT｜未固化）。再点同一行取消。
+
+**验证**：`js/finding_highlight.test.mjs` 18 例（配色表、越界/非整数/未映射/几何不符拒绝、截断文案）；
+`viewer_contract_check.py --fixture` 新增两条断言（`__V.highlight()` 建点云 + 出追溯块、再点取消 hidden）；
+截图 `hl5.png` 实测 8 顶点资产上 4 个角点被橙色点云标出。
+
+**没做的（留口）**：`vertex_mapping_safe` 尚未接入 `/api/defect`（P0 单件 4s，缓存策略未定），
+前端目前显示「未固化（仅越界保护）」；存量 `asset.json` 的 findings 无 `where`，行不可点，需重跑 deliver。
+
 ## 2026-12-13 结构判词白话层
 
 **问题**：结构闸门那一列红/黄只写 `CODE + msg`（`WEIGHT_SUM / 32 行权重和偏离 1.0`）。

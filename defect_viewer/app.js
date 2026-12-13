@@ -37,6 +37,7 @@ import { poseOrder, poseRowView, poseMatches } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
+import { buildHighlightPoints, traceHtml, hlStyle } from './js/finding_highlight.js';
 import { statsEmpty } from './js/empty_stats.js';
 import { multipartRow, flagChipsHtml, multipartSummaryHtml, semTargetIndex } from './js/multipart_join.js';
 import { createDefectTabs } from './js/defect_tabs.js';
@@ -1575,6 +1576,7 @@ let pos = null, posAttr = null, geo = null, heatAttr = null, compAttr = null, su
     flagsAttr = null, bandAttr = null, uvDensityAttr = null, area3dAttr = null;
 let mesh = null, wire = null, posed = null, posedGeo = null, posedAttr = null, marker = null;
 let defLines = null, seamLines = null, seamPoints = null, edgeLines = null, current = [];
+let hlPts = null, hlKey = '';   // finding → 顶点高亮叠加层（独立 Points，不碰原网格）
 let posedSrc = -1, linePosArr = null, selPose = 0, uvDrawnKey = '';
 
 const gateAsset = () => curAsset || _urlAsset;
@@ -1733,6 +1735,13 @@ function renderAssetLevel() {
   box.innerHTML = `<div class="dsec-head" style="margin-top:10px"><span>资产级判定 · ${esc(a.dir)}</span>`
     + `<span style="color:var(--dim)">报告项，不进 pass/fail（docs/703 / 149 §一）</span></div>`
     + structNote + blocks.join('');
+  // 结构闸门的可点行：按显示序取同一份筛选结果，索引不会错位
+  const badFind = (a.glb_gate_brief && a.glb_gate_brief.findings || []).filter(x => x.level !== 'INFO');
+  box.querySelectorAll('tr[data-find-idx]').forEach(tr => {
+    const act = () => toggleFindingHighlight(badFind[+tr.dataset.findIdx]);
+    tr.addEventListener('click', act);
+    tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+  });
 }
 
 
@@ -2636,14 +2645,52 @@ function disposeObj(o) {
 }
 
 function dropDataObjects() {
-  for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints, edgeLines]) {
+  for (const o of [mesh, wire, posed, defLines, seamLines, seamPoints, edgeLines, hlPts]) {
     if (!o) continue;
     scene.remove(o);
     disposeObj(o);
   }
-  mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = null;
+  mesh = wire = posed = defLines = seamLines = seamPoints = edgeLines = hlPts = null;
+  hlKey = '';
+  const tr = $('hlTrace'); if (tr) { tr.hidden = true; tr.innerHTML = ''; }
   posedAttr = null;
   susAttr = flagsAttr = bandAttr = null;
+}
+
+/* finding 高亮：只读 where.verts / where.rows（GLB 全局索引），建独立 Points 叠加层。
+   不碰原网格的 position / UV / 法线 / 材质；索引越界或对拍 REJECT 一律拒涂并在追溯块写原因。 */
+function clearFindingHighlight() {
+  if (hlPts) { scene.remove(hlPts); disposeObj(hlPts); hlPts = null; }
+  hlKey = '';
+  const t = $('hlTrace'); if (t) { t.hidden = true; t.innerHTML = ''; }
+}
+
+function toggleFindingHighlight(f) {
+  if (!f) return;
+  const key = (f.code || '') + '|' + (f.msg || '');
+  if (hlKey === key) { clearFindingHighlight(); return; }
+  clearFindingHighlight();
+  const t = $('hlTrace');
+  const box = (f.where || {});
+  const mapSafe = (typeof D.vertex_mapping_safe === 'boolean') ? D.vertex_mapping_safe : undefined;
+  const r = buildHighlightPoints(pos, D.n_verts, box.verts || box.rows, mapSafe);
+  if (!r.ok) {
+    if (t) { t.hidden = false; t.innerHTML = `<div class="hl-t-bad">× 高亮未启用：${esc(r.reason)}</div>`
+      + traceHtml(f, { mappingSafe: mapSafe }); }
+    return;
+  }
+  const st = hlStyle(f.code);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(r.points, 3));
+  hlPts = new THREE.Points(g, new THREE.PointsMaterial({
+    color: st.hex, size: 7, sizeAttenuation: false, transparent: true, opacity: .95 }));
+  hlPts.renderOrder = 3;
+  scene.add(hlPts);
+  hlKey = key;
+  if (t) { t.hidden = false; t.innerHTML = traceHtml(f, { mappingSafe: mapSafe }); }
+  // 行在「概览」、画布在「3D 定位」：点高亮后直接切过去，否则涂了也看不见
+  const tab3d = $('dTab3D');
+  if (tab3d && $('dViewStage') && $('dViewStage').hidden) tab3d.click();
 }
 
 /* 叠加层：超线边画线、接缝画点，需要时才建。 */
@@ -3807,6 +3854,13 @@ window.__V = {
     return window.__viewerState;
   },
   testids: () => [...document.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')),
+  // P1 高亮的脚本出口：给契约测试与自动化用，不暴露内部对象
+  highlight: (f) => {
+    toggleFindingHighlight(f);
+    const t = $('hlTrace');
+    return { hidden: !!t?.hidden, text: t?.textContent || '', points: hlPts ? hlPts.geometry.attributes.position.count : 0 };
+  },
+  clearHighlight: () => { clearFindingHighlight(); return { hidden: !!$('hlTrace')?.hidden }; },
 };
 
 /* 首屏：数据到了再建数据层，之后换读数走 switchData。 */

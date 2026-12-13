@@ -231,6 +231,19 @@ def main():
                   after.get("sel_pose") == tgt and f"pose={tgt}" in (url_after or ""),
                   f"sel_pose={after.get('sel_pose')} url={url_after}")
 
+            # P1：finding → 顶点高亮。用合成 finding 打 0/1 两个合法索引，验「点云建出来 +
+            # 追溯块有数 + 再点取消」；不依赖任何资产真的带 where（存量读数还没有这字段）。
+            hl = json.loads(await ev("JSON.stringify(window.__V.highlight("
+                                     "{code:'WEIGHT_SUM',msg:'合成判词',where:{verts:[0,1],count:2}}))"))
+            check("__V.highlight() 建点云并出追溯块",
+                  (hl.get("points") or 0) == 2 and not hl.get("hidden")
+                  and "实际异常数量" in (hl.get("text") or ""),
+                  f"points={hl.get('points')} text={hl.get('text','')[:80]!r}")
+            hl2 = json.loads(await ev("JSON.stringify(window.__V.highlight("
+                                      "{code:'WEIGHT_SUM',msg:'合成判词',where:{verts:[0,1],count:2}}))"))
+            check("再点一次取消高亮", hl2.get("hidden") is True and (hl2.get("points") or 0) == 0,
+                  f"hidden={hl2.get('hidden')} points={hl2.get('points')}")
+
             # ── UV 页（139 五轮）：三问块是进页才渲染的生成式 DOM，静态清单只证明源码在，
             #    这里证明「页面上真找得到 + 岛分色图真取得到 + 点行真会换读数」。
             uv_url = f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=uv"

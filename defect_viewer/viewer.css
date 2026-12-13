@@ -1204,3 +1204,15 @@ table.pt.tools-table td { text-align:left; vertical-align:top; }
 /* 语义色工具类——JS 模板里 style="color:#…" 一律改走 class（改主题/调对比一处收口）。 */
   .warn-tx { color:var(--warn-tx); }
   .ok-tx { color:#7bd88f; }
+
+/* finding → 顶点高亮的追溯块（P1）：只做说明，不参与判定 */
+.hl-trace { position:absolute; left:266px; bottom:44px; z-index:6; max-width:420px;
+  margin: 0; padding: 8px 10px; border-left: 3px solid #59c3ff;
+  background: rgba(89,195,255,.06); font-size: 12px; line-height: 1.55; border-radius: 4px; }
+.hl-trace[hidden] { display: none; }
+.hl-t-head { font-size: 13px; margin-bottom: 4px; }
+.hl-t-row { color: var(--fg, #dfe8f2); }
+.hl-t-row.dim { color: var(--dim, #8a95a3); }
+.hl-t-bad { color: #ff6b81; font-weight: 600; margin-bottom: 4px; }
+tr.hl-row { cursor: pointer; }
+tr.hl-row:hover td, tr.hl-row:focus td { background: rgba(89,195,255,.10); }

@@ -152,7 +152,7 @@ export function glbGateBriefHtml(gg, opts = {}) {
   if (!bad.length)
     return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
     + `<div class="dlvl-ok">无 FAIL/WARN findings</div>${note}</div>`;
-  const rows = bad.map(f => {
+  const rows = bad.map((f, bi) => {
     const p = findingParts(f.code, f.msg);
     // 白话层在前、原始读数在后：读数里的数字（8 个顶点 / 47.5%）不能被翻译吃掉，
     // 但要先让人看懂「这行红意味着什么、下一步去哪点哪」。
@@ -161,7 +161,12 @@ export function glbGateBriefHtml(gg, opts = {}) {
         + (p.raw ? `<div class="dlvl-note">读数：${esc(p.raw)}</div>` : '')
         + `<div class="dlvl-note">→ ${esc(p.act)}</div>`
       : esc(f.msg || '');
-    return `<tr class="row"><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${body}</td></tr>`;
+    // 带 where 的行可点：点一次在 3D 里高亮对应顶点/骨，再点取消（事件绑定在 app.js）。
+    const canHl = !!(p && f.where);
+    const attrs = canHl
+      ? ` class="row hl-row" data-find-idx="${bi}" title="点这行在 3D 里高亮" tabindex="0"`
+      : ' class="row"';
+    return `<tr${attrs}><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${body}</td></tr>`;
   }).join('');
   return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
     + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>${note}`
