@@ -1,0 +1,156 @@
+"""裙几何质量门：纯 numpy 的正控 / 负控（不需要 bpy）。
+
+覆盖：共边 1 环（只共顶点不算）、面积分档、反目分档、强反目但面积只塌两成要降级、
+单帧不判硬失败、两段异常不能合并、法线不可靠要压掉、rest 本来就夹紧的褶皱不算新反目、
+空间聚类、报告回归对照。
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import numpy as np
+
+from skirt import geometry_metrics as GM
+from skirt import topology as TP
+from skirt import temporal_analysis as TA
+from skirt import thresholds as TH
+from skirt import report as RP
+
+FAIL = []
+
+
+def ck(name, cond, extra=""):
+    if cond:
+        print(f"PASS {name}  {extra}")
+    else:
+        print(f"FAIL {name}  {extra}")
+        FAIL.append(name)
+
+
+# ---------- 1. 拓扑：共边才算 1 环 ----------
+tri = [(0, 1, 2), (1, 3, 2)]
+pairs = GM.face_geometry  # 占位，避免 lint 未用
+tp = TP.build(np.array(tri), np.array([1.0, 1.0]))
+ck("两三角共享一边：配对 1 条", len(tp["pairs"][0]) == 1)
+ck("边界边 4", tp["boundary_edges"] == 4, str(tp["boundary_edges"]))
+ck("非流形 0", tp["nonmanifold_edges"] == 0)
+
+three = [(0, 1, 2), (0, 1, 3), (0, 1, 4)]
+tp3 = TP.build(np.array(three), np.array([1.0, 1.0, 1.0]))
+ck("三面共一边：非流形 1", tp3["nonmanifold_edges"] == 1, str(tp3))
+
+# 只共顶点：不应进 1 环
+vertex_only = TP.build(np.array([(0, 1, 2), (0, 3, 4)]), np.array([1.0, 1.0]))
+ck("只共顶点不成邻面", len(vertex_only["pairs"][0]) == 0)
+
+# rest 退化面标记
+deg = TP.build(np.array(tri), np.array([1.0e-4, 1.0]))
+ck("rest 退化面被标出", deg["rest_degenerate"][0] and not deg["rest_degenerate"][1])
+
+# ---------- 2. 度量：翻转一面时 cos 的符号 ----------
+co = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float)
+tri2 = np.array([(0, 1, 2), (1, 3, 2)])
+A, N, _ = GM.face_geometry(co, tri2)
+ck("共面两三角 cos=+1", abs(float(GM.edge_cos(N, tp["pairs"])[0]) - 1.0) < 1e-9,
+   str(GM.edge_cos(N, tp["pairs"])))
+co_flip = co.copy()
+co_flip[2] = [10, 10, 0]          # 把面 0 折到对面去
+A2, N2, _ = GM.face_geometry(co_flip, tri2)
+ck("折过去 cos<0", float(GM.edge_cos(N2, tp["pairs"])[0]) < 0,
+   "%.3f" % GM.edge_cos(N2, tp["pairs"])[0])
+mn, cnt = GM.face_min_cos(GM.edge_cos(N2, tp["pairs"]), tp["pairs"], 2)
+ck("每面都能拿到邻面最小 cos", np.isfinite(mn).all() and cnt.sum() == 2, str(mn))
+
+# ---------- 3. 判档 ----------
+f = 5
+ratio = np.array([0.03, 0.20, 0.10, 0.001, 0.99])
+cos_self = np.array([-0.99, -0.90, np.nan, -1.0, np.nan])
+frac = np.zeros(f)
+face_min = np.array([0.03, 0.20, 0.10, 0.001, 0.99])
+unrel = np.zeros(f, dtype=bool)
+dc = np.zeros(f)
+codes = TA.classify(ratio, cos_self, frac, face_min, dc, unrel)
+ck("严重塌缩+强反目 → SEVERE", codes[0] == TA.CODE[TH.SEVERE], TA.LABELS[codes[0]])
+ck("强反目但只塌两成 → 降级 SUSPECT", codes[1] == TA.CODE[TH.SUSPECT], TA.LABELS[codes[1]])
+ck("只塌不反目 → COLLAPSE_ONLY", codes[2] == TA.CODE[TH.COLLAPSE_ONLY], TA.LABELS[codes[2]])
+ck("面积近零 → NORMAL_UNRELIABLE", codes[3] == TA.CODE[TH.UNRELIABLE], TA.LABELS[codes[3]])
+ck("正常面 → NO_OPPOSITION", codes[4] == TA.CODE[TH.NONE], TA.LABELS[codes[4]])
+
+# 整片一起翻：自己也翻了，但邻面同样在翻 → 不能算局部反目
+rigid = TA.classify(np.array([0.11]), np.array([-0.99]), np.array([0.9]), np.array([0.11]),
+                    np.array([0.0]), np.zeros(1, dtype=bool))
+ck("整体刚性转动不算反目（只剩塌缩档）", rigid[0] == TA.CODE[TH.COLLAPSE_ONLY], TA.LABELS[rigid[0]])
+
+# 邻居翻了、自己没翻：不能被连坐
+neighbor = TA.classify(np.array([0.9]), np.array([0.95]), np.array([0.8]), np.array([0.9]),
+                       np.array([-1.9]), np.zeros(1, dtype=bool))
+ck("邻面翻了但自己没翻 → NO_OPPOSITION", neighbor[0] == TA.CODE[TH.NONE], TA.LABELS[neighbor[0]])
+
+# 过渡面（1765 实测读数）：自身 cos +0.045 没翻过 90°，但边上 Δc -1.87、面积剩 22.7%
+collar = TA.classify(np.array([0.254]), np.array([0.045]), np.array([0.0]), np.array([0.227]),
+                     np.array([-1.874]), np.zeros(1, dtype=bool))
+ck("过渡面 → SUSPECT（只预警、不与真翻同级）", collar[0] == TA.CODE[TH.SUSPECT], TA.LABELS[collar[0]])
+# 424/427：边上 Δc 也很负，但自身 cos 还有 +0.93
+nos = TA.classify(np.array([0.653]), np.array([0.932]), np.array([0.0]), np.array([0.653]),
+                  np.array([-1.997]), np.zeros(1, dtype=bool))
+ck("自身没动、只有邻居翻 → NO_OPPOSITION", nos[0] == TA.CODE[TH.NONE], TA.LABELS[nos[0]])
+
+# ---------- 4. 持续性：单帧不算，两段不合并 ----------
+frames = np.arange(10.0, 12.0 + 1e-9, 0.5)      # 5 个采样
+codes_seq = np.full((len(frames), 1), TA.CODE[TH.NONE], dtype=np.int8)
+codes_seq[1, 0] = TA.CODE[TH.SEVERE]             # 单帧 → 不硬失败
+r_seq = np.array([[1.0], [0.02], [1.0], [1.0], [1.0]])
+c_seq = np.array([[np.nan], [-0.99], [np.nan], [np.nan], [np.nan]])
+epi = TA.episodes(codes_seq, r_seq, c_seq, frames)
+verd, hard, warn, _ = TA.verdict(epi)
+ck("单帧 SEVERE 不判 FAILED", verd != "FAILED" and len(hard) == 0, verd)
+
+codes_seq2 = np.full((len(frames), 1), TA.CODE[TH.NONE], dtype=np.int8)
+codes_seq2[0:2, 0] = TA.CODE[TH.SEVERE]
+codes_seq2[3:5, 0] = TA.CODE[TH.SEVERE]           # 中间隔一帧正常
+epi2 = TA.episodes(codes_seq2, np.ones((len(frames), 1)) * 0.03,
+                   np.ones((len(frames), 1)) * -0.99, frames)
+ck("两段异常拆成两个区间", len(epi2) == 2, str([(e["start_frame"], e["end_frame"]) for e in epi2]))
+verd2, hard2, _, _ = TA.verdict(epi2)
+ck("两段各 2 采样 → 各算硬失败", verd2 == "FAILED" and len(hard2) == 2, str(verd2))
+
+# ---------- 5. 口径自检 ----------
+ck("邻面翻转比例阈值存在", "neighbor_flip_frac" in TH.DEFAULT.meta())
+ck("不再有 rest_aligned_min（已被相对自身 rest 取代）",
+   "rest_aligned_min" not in TH.DEFAULT.meta())
+ck("有符号面积换号式的判据已被弃用", not hasattr(TH.DEFAULT, "zero_cross_deg"))
+frac_map = GM.neighbor_flag_frac(np.array([True, False]), (np.array([0]), np.array([1])), 2)
+ck("邻面翻转比例算对（各 1 个邻居）", np.allclose(frac_map, [0.0, 1.0]), str(frac_map))
+
+# ---------- 6. 聚类 ----------
+tri_cl = np.array([(0, 1, 2), (1, 3, 2), (4, 5, 6), (5, 7, 6)])
+tp_cl = TP.build(tri_cl, np.ones(4))
+seed = np.array([True, True, False, False])
+comps = TP.components(seed, tp_cl["pairs"], 4)
+ck("相邻两面并成一区", len(comps) == 1 and comps[0][1] == [0, 1], str(comps))
+seed2 = np.array([True, False, True, False])
+comps2 = TP.components(seed2, tp_cl["pairs"], 4)
+ck("不相邻两面拆成两区", len(comps2) == 2, str(comps2))
+
+# ---------- 7. 报告与回归对照 ----------
+rep = RP.build("t", "x.blend", 1, 60, 0.5, TH.DEFAULT, {}, "shadow")
+tp_s = TP.build(np.array(tri), np.array([1.0, 1.0]))
+RP.add_object(rep, "tripo_part_7", tp_s,
+              [{"face": 425, "label": TH.SEVERE, "start_frame": 27.5, "end_frame": 30.0,
+                "n_samples": 6, "min_ratio": 0.03, "min_cos": -0.999, "worst_frame": 27.5}],
+              [{"id": 0, "n_faces": 1, "faces": [425], "worst_face": 425, "min_ratio": 0.03}],
+              "FAILED", {}, None)
+md = RP.markdown(rep)
+ck("Markdown 里有面号与判词", "425" in md and "FAILED" in md)
+diffs = RP.compare(rep, {"expect": {"tripo_part_7": {"425": TH.SEVERE, "426": TH.NONE}}})
+ck("未出现的面按 NO_OPPOSITION 比对，全对即 0 差异", len(diffs) == 0, str(diffs))
+diffs2 = RP.compare(rep, {"expect": {"tripo_part_7": {"425": TH.SUSPECT}}})
+ck("标签不符能被抓出", len(diffs2) == 1 and diffs2[0][3] == TH.SEVERE, str(diffs2))
+
+print()
+print("FAILED:", FAIL if FAIL else "无")
+raise SystemExit(1 if FAIL else 0)

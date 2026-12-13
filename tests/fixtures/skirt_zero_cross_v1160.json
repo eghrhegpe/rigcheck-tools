@@ -1,0 +1,20 @@
+{
+ "asset": "release/v1_1/LIN_skirt_authored_60_v1.1.blend",
+ "frames": [1, 60],
+ "step": 0.5,
+ "_note": "expect 抄自用户评审的 EXPECTED 表（425 SEVERE / 426 无 / 1765 预警 / 1766 SEVERE / 1777 预警）。424/427/1778 作为防空报的锚点：邻面翻了但它们自己没动。",
+ "expect": {
+  "tripo_part_7": {
+   "425": "SEVERE_OPPOSITION",
+   "426": "NO_OPPOSITION",
+   "424": "NO_OPPOSITION",
+   "427": "NO_OPPOSITION"
+  },
+  "tripo_part_4": {
+   "1765": "SUSPECT_OPPOSITION",
+   "1766": "SEVERE_OPPOSITION",
+   "1777": "SUSPECT_OPPOSITION",
+   "1778": "NO_OPPOSITION"
+  }
+ }
+}
