@@ -854,31 +854,6 @@ TOOLS = {
         "digest": ("裙", "度量"),
         "purpose": "裙绑定共用度量（骨局部系穿透 / 边长伸长 / 位移），被 clearance_probe 与 verdict 共用，避免两套实现漂移",
     },
-    "skirt_thresholds": {
-        "file": "skirt/skirt_thresholds.py", "runner": "lib",
-        "digest": ("裙", "阈值"),
-        "purpose": "裙几何质量门的唯一阈值来源（THR.*），穿深/邻面/时序判据共读，避免多点写死",
-    },
-    "skirt_geometry_metrics": {
-        "file": "skirt/skirt_geometry_metrics.py", "runner": "lib",
-        "digest": ("裙", "几何量"),
-        "purpose": "面几何量（面积/边长/1 环邻面一致性）逐帧计算，零 bpy 纯 numpy",
-    },
-    "skirt_temporal_analysis": {
-        "file": "skirt/skirt_temporal_analysis.py", "runner": "lib",
-        "digest": ("裙", "时序"),
-        "purpose": "判档 + 时间维度聚合（峰值/持续帧数/抖动），把逐帧读数收成一句判词",
-    },
-    "skirt_report": {
-        "file": "skirt/skirt_report.py", "runner": "lib",
-        "digest": ("裙", "报告"),
-        "purpose": "裙读数的报告装配与渲染（Markdown/JSON），零 bpy",
-    },
-    "skirt_name_override": {
-        "file": "skirt/skirt_name_override.py", "runner": "lib",
-        "digest": ("裙", "名字"),
-        "purpose": "按显式对象/骨名重建候选集（SKIRT_OBJS/LEG_OBJS/LEGNAMES/GRP/CAND），边界层名字归一化的第一步；被 cloth_long / miko 放行共用",
-    },
     "units_contract": {
         "file": "units_contract.py", "runner": "blender", "digest": ("HEIGHT ", "MATH", "JSON"),
         "entry": "raw",

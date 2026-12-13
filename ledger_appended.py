@@ -93,6 +93,24 @@ def _normalize_files(T) -> None:
 
 
 def apply(T):
+
+    # —— 裙族四件 + 名字归一（2026-12-13 补前缀改名后登记；写法与字面量区一致，
+    #    但不再回填 rigcheck_tools.py——test_ledger_split 卡 1350 行）——
+    T["skirt_thresholds"] = {"file": "skirt/skirt_thresholds.py", "runner": "lib",
+        "digest": ("裙", "阈值"), "entry": None,
+        "purpose": "裙几何质量门的唯一阈值来源（THR.*），穿深/邻面/时序判据共读，避免多点写死"}
+    T["skirt_geometry_metrics"] = {"file": "skirt/skirt_geometry_metrics.py", "runner": "lib",
+        "digest": ("裙", "几何量"), "entry": None,
+        "purpose": "面几何量（面积/边长/1 环邻面一致性）逐帧计算，零 bpy 纯 numpy"}
+    T["skirt_temporal_analysis"] = {"file": "skirt/skirt_temporal_analysis.py", "runner": "lib",
+        "digest": ("裙", "时序"), "entry": None,
+        "purpose": "判档 + 时间维度聚合（峰值/持续帧数/抖动），把逐帧读数收成一句判词"}
+    T["skirt_report"] = {"file": "skirt/skirt_report.py", "runner": "lib",
+        "digest": ("裙", "报告"), "entry": None,
+        "purpose": "裙读数的报告装配与渲染（Markdown/JSON），零 bpy"}
+    T["skirt_name_override"] = {"file": "skirt/skirt_name_override.py", "runner": "lib",
+        "digest": ("裙", "名字"), "entry": None,
+        "purpose": "按显式对象/骨名重建候选集（SKIRT_OBJS/LEG_OBJS/LEGNAMES/GRP/CAND），边界层名字归一化的第一步"}
     for _stem, _purpose in _BUCKET_CLI_12_05.items():
         T.setdefault(_stem, {"file": _script_rel(_stem), "runner": "py",
                                 "digest": None, "entry": None, "purpose": _purpose})
