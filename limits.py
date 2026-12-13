@@ -24,10 +24,19 @@ _CACHE: dict = {}
 
 
 def crit(name: str, path=None) -> C.Criteria:
-    key = str(path or (DIR / (name + ".json")))
-    if key not in _CACHE:
-        _CACHE[key] = C.load(key)
-    return _CACHE[key]
+    # 同 anim_verdict：key 带 mtime+size，避免「改判据再读」拿回旧对象。
+    p = str(path or (DIR / (name + ".json")))
+    try:
+        _st = os.stat(p)
+        key = (p, _st.st_mtime_ns, _st.st_size)
+    except OSError:
+        key = None
+    if key is not None and key in _CACHE:
+        return _CACHE[key]
+    _v = C.load(p)
+    if key is not None:
+        _CACHE[key] = _v
+    return _v
 
 
 def rule(name: str, rule_id: str, path=None) -> C.Rule:

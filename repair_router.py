@@ -30,11 +30,19 @@ _CACHE: dict = {}
 
 
 def table(path=None) -> dict:
+    # key 带 mtime+size（同 _TREES 那类坑）：只按路径记，改完路由表再读会拿回旧表。
     p = Path(path or ROUTES)
-    key = str(p)
-    if key not in _CACHE:
-        _CACHE[key] = json.loads(p.read_text(encoding="utf-8"))
-    return _CACHE[key]
+    try:
+        _st = os.stat(p)
+        key = (str(p), _st.st_mtime_ns, _st.st_size)
+    except OSError:
+        key = None
+    if key is not None and key in _CACHE:
+        return _CACHE[key]
+    _v = json.loads(p.read_text(encoding="utf-8"))
+    if key is not None:
+        _CACHE[key] = _v
+    return _v
 
 
 def route_ids(sig: str, path=None) -> list:

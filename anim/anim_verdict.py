@@ -33,10 +33,20 @@ _CACHE: dict = {}
 
 
 def crit(path=None) -> C.Criteria:
-    key = str(path or CRIT_PATH)
-    if key not in _CACHE:
-        _CACHE[key] = C.load(key)
-    return _CACHE[key]
+    # key 带 mtime+size（2026-12-13，同 _TREES 那类坑）：只按路径记的话，
+    # 同进程里改完判据再读会拿回旧对象——测试「改阈值再验」就变成假绿。
+    p = str(path or CRIT_PATH)
+    try:
+        _st = os.stat(p)
+        key = (p, _st.st_mtime_ns, _st.st_size)
+    except OSError:
+        key = None
+    if key is not None and key in _CACHE:
+        return _CACHE[key]
+    _v = C.load(p)
+    if key is not None:
+        _CACHE[key] = _v
+    return _v
 
 
 def metrics(*, rom: dict, bob: float, head_disp: float, stride: float, phase_corr: float,
