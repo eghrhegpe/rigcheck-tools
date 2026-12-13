@@ -39,6 +39,10 @@ RULES = {
     "check_pose_mode_on_save":    ("static-analysis", "full", 0.07, "根级 *.py", ""),
     "check_entry_convention":     ("static-analysis", "fast", 0.06, "根级 *.py", ""),
     "check_stdio_guard":          ("static-analysis", "fast", 0.13, "根级 *.py", ""),
+    # 2026-12-13 事故：装到 git 不读的目录，闸形同虚设还报「已安装」。
+    # 静态三级（解析/存在/可执行）很便宜 ⇒ fast；真实调用证明要跑 push --dry-run，
+    # 约 70s ⇒ 只由 `hook_integrity_check.py --prove` 手动/定时跑，不进门禁。
+    "check_hook_integrity":       ("repo-discipline", "fast", 0.05, "core.hooksPath", ""),
     "check_uv_threshold_names":   ("static-analysis", "full", 0.02, "uv/", ""),
     "check_uv_threshold_mirror":  ("static-analysis", "full", 0.03, "uv/ + rigcheck_util", ""),
     "check_uv_code_tables":       ("static-analysis", "full", 0.02, "uv/", ""),

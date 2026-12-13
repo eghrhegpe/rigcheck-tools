@@ -8,12 +8,10 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(git rev-parse --show-toplevel)
 
-hdir=$(git -C "$root" config --get core.hooksPath 2>/dev/null || true)
-case "$hdir" in
-  "") hdir="$root/.git/hooks" ;;
-  /*) : ;;
-  *)  hdir="$root/$hdir" ;;
-esac
+# 落点解析**只在 hook_integrity_check.py 一处**——sh 里再抄一遍解析规则，
+# 就是「清单多处手抄」那个病根的第 N 次复发。
+hdir=$(python3 "$root/hook_integrity_check.py" --root "$root" --print-dir 2>/dev/null || true)
+[ -n "$hdir" ] || hdir="$root/.git/hooks"   # python 不可用时退回默认，但会走静态自检报警
 mkdir -p "$hdir"
 
 if [ "$(cd "$(dirname "$here")" && pwd)" != "$root" ] && [ ! -f "$root/_rigcheck/hooks/pre-commit" ]; then

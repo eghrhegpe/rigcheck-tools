@@ -3378,6 +3378,7 @@ _TIER_TAG = {
     "check_entry_convention": "entry-conv",
     "check_stdio_guard": "stdio-guard",
     "check_rc_wording": "rc-wording",
+    "check_hook_integrity": "hook-integrity",
 }
 
 
@@ -3400,6 +3401,8 @@ def _tier_call(name, root: Path, here: Path):
         return check_stdio_guard(here)
     if name == "check_rc_wording":
         return check_rc_wording(here)
+    if name == "check_hook_integrity":
+        return check_hook_integrity(here)
     raise KeyError(name)
 
 
@@ -3454,8 +3457,24 @@ def _tier_verdict(name, res):
         return (1 if res else 0), f"缺兜底 {len(res)}"
     if name == "check_rc_wording":
         return 0, f"{len(res)} 处待改（只告警）"
+    if name == "check_hook_integrity":
+        f = res.get("findings") or []
+        return (1 if f else 0), (f"门禁不在执行路径 {len(f)} 处：{f[0]}" if f
+                                 else f"hooks 目录 {res['dir'].rsplit('/', 1)[-1]}（{res['kind']}）/ 存在且可执行")
     raise KeyError(name)
 
+
+def check_hook_integrity(here: Path) -> dict:
+    """门禁自身是否真的在 Git 的执行路径里（静态三级；--prove 另跑）。
+
+    2026-12-13：core.hooksPath=.githooks 而装到 .git/hooks ⇒ 文件在、权限对、
+    install 报「已安装」，Git 从没读过。故本规则只认「问 git 得到的有效目录」。
+    """
+    import hook_integrity_check as _hic
+    # hook 属于**这个仓**（_rigcheck 自己是独立 git 根），不是主仓。
+    # 主仓的 core.hooksPath 是它自己的事，不由本规则代管。
+    st = _hic.static_check(here, names=("pre-push",))
+    return st
 
 def _tier_scan_paths(root: Path, here: Path) -> list:
     """门禁这一次真正会读到的文件（相对仓库根）。

@@ -6415,6 +6415,85 @@ class TestStabilityCheck(unittest.TestCase):
         self.assertTrue(w.diff_snapshots(before, w.snapshot(self.root, rels)))
 
 
+class TestHookIntegrity(unittest.TestCase):
+    """hook_integrity_check：**不许**用「文件存在」当安装成功。
+
+    2026-12-13 事故就是文件存在、权限 755、install 打印"已安装"，而 Git 从未读过它。
+    因此这里一律用**真实 git push**（到临时 bare remote）观测探针，
+    不直接执行 hook 文件——直接跑只能证明脚本能跑，证明不了它在 Git 的执行路径里。
+    """
+
+    def setUp(self):
+        import subprocess, tempfile
+        self._td = tempfile.mkdtemp(prefix="hook_")
+        self.base = Path(self._td)
+        self.remote = self.base / "remote.git"
+        self.root = self.base / "work"
+        g = lambda *a, cwd=self.base: subprocess.run(["git", *a], cwd=cwd,
+                                                     capture_output=True, text=True)
+        g("init", "-q", "--bare", str(self.remote))
+        g("init", "-q", str(self.root))
+        self.g = lambda *a: subprocess.run(["git", "-C", str(self.root), *a],
+                                           capture_output=True, text=True)
+        self.g("config", "user.email", "t@t")
+        self.g("config", "user.name", "t")
+        self.g("commit", "-q", "--allow-empty", "-m", "init")
+        self.g("remote", "add", "origin", str(self.remote))
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self._td, ignore_errors=True)
+
+    def _install(self, rel):
+        """在指定目录装一条带探针的 pre-push（expire 也要可执行）。"""
+        d = self.root / rel if not Path(rel).is_absolute() else Path(rel)
+        d.mkdir(parents=True, exist_ok=True)
+        h = d / "pre-push"
+        h.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE] t" >&2\nexit 1\n', encoding="utf-8")
+        h.chmod(0o755)
+        self.g("config", "core.hooksPath", str(rel))
+        return h
+
+    def test_relative_hooks_path_is_invoked(self):
+        import hook_integrity_check as h
+        self._install("hooks")
+        self.assertEqual("relative", h.resolve_hooks_dir(self.root)[1])
+        self.assertFalse(h.static_check(self.root, ("pre-push",))["findings"])
+        self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
+
+    def test_absolute_hooks_path_is_invoked(self):
+        import hook_integrity_check as h
+        d = self.base / "abs hooks"          # 顺便覆盖「路径含空格」
+        self._install(str(d))
+        self.assertEqual("absolute", h.resolve_hooks_dir(self.root)[1])
+        self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
+
+    def test_default_hooks_dir_when_unset(self):
+        import hook_integrity_check as h
+        self.g("config", "--unset", "core.hooksPath")
+        d = self.root / ".git" / "hooks"
+        h_ = d / "pre-push"
+        h_.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE] t" >&2\nexit 1\n', encoding="utf-8")
+        h_.chmod(0o755)
+        self.assertEqual("default", h.resolve_hooks_dir(self.root)[1])
+        self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
+
+    def test_relative_path_resolves_against_worktree_not_cwd(self):
+        """实测行为：从子目录 push，相对 hooksPath 仍按工作树顶层解析。"""
+        import hook_integrity_check as h
+        self._install("hooks")
+        self.assertEqual((self.root / "hooks").resolve(), h.resolve_hooks_dir(self.root)[0])
+
+    def test_non_executable_hook_is_caught(self):
+        """负控（对应实测 D）：无 x 位时 Git **静默忽略**、rc 仍 0 —— 必须报红。"""
+        import hook_integrity_check as h
+        hp = self._install("hooks")
+        hp.chmod(0o644)
+        st = h.static_check(self.root, ("pre-push",))
+        self.assertTrue(any("执行权限" in f for f in st["findings"]), st["findings"])
+        self.assertFalse(h.prove_invocation(self.root, names=("pre-push",))["proven"])
+
+
 class TestRuleContract(unittest.TestCase):
     """规则契约表必须覆盖全部 `check_*`，且分层预算不能腐化（2026-12-13）。
 

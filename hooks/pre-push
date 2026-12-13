@@ -4,6 +4,9 @@
 # 全量 60s 留给定时任务/CI——门禁装在正确的时刻，才不会逼人学会 SKIP。
 # 失败必须**阻止 push**：只打印警告等于没装。
 root=$(git rev-parse --show-toplevel) || exit 0
+# 探针：证明这条 hook **被 Git 调用过**（hook_integrity_check --prove 靠它）。
+# 它证明的是「进没进执行路径」，不是「检查过没过」，所以打在 SKIP 判断之前。
+echo "[RIGCHECK_HOOK_PROBE] pre-push v1" >&2
 if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
   echo "SKIP_PREPUSH=1：fast 层已显式跳过（会记入 precommit_skips.log）"
   bl="$root/_rigcheck/hooks/bypass_log.py"
