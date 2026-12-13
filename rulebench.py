@@ -63,6 +63,13 @@ CONTROLS = {
     "docs-work-refs": "tests/test_docs_work_refs.py",
     # 2026-12-13 第四轮：写这条负控时才发现规则恒绿（SKIP_DIRS 被二次定义覆盖）。
     "shim-copies": "tests/test_shim_copies.py",
+    # 2026-12-13 第五轮：fast 层 5 条「从未报过一次」的规则，各补负控（共 16 用例）。
+    # 这 5 条都跑在每次 commit 的 fast 层；原先真树读数 新增0/存量0 + 无负控 = 双盲。
+    "exit-code": "tests/test_fast_tier_negative_controls.py",
+    "test-exit": "tests/test_fast_tier_negative_controls.py",
+    "dead-fallback": "tests/test_fast_tier_negative_controls.py",
+    "atomic-tmp": "tests/test_fast_tier_negative_controls.py",
+    "polygon-fan": "tests/test_fast_tier_negative_controls.py",
 }
 
 # 存量无负控（2026-12-12 冻结；只许减不许增，理由写在条目上）
@@ -83,11 +90,6 @@ NO_CONTROL = {
     "uv-code-tables": "UV 码表，负控可造（待补）",
     "uv-mirror": "镜像值，负控可造（待补）",
     # ── 钩子（run_fast）独有的 9 条：2026-12-12 补登记，此前连同量程都没进账 ──
-    "exit-code": "SystemExit(字符串) 契约，负控可造（待补）",
-    "test-exit": "test_*.py 的 __main__ 退码，负控可造（待补）",
-    "dead-fallback": "两种兜底形状，负控可造（待补）",
-    "polygon-fan": "多边形面积三角扇，负控可造（待补）",
-    "atomic-tmp": "原子写临时名唯一，负控可造（待补）",
     "asset-name": "同 hardcoded-asset-name（钩子里用短名），负控可造（待补）",
 }
 
@@ -252,6 +254,8 @@ def first_commit_size(relpath: str, attr: str):
 
 
 def main(argv) -> int:
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()   # 判词里有 → / ✓（GBK 外），直跑管道时缺兜底会 UnicodeEncodeError
     strict = "--strict" in argv
     run = "--run" in argv
     check_cov = "--check-coverage" in argv

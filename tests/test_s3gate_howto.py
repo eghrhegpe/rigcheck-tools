@@ -95,7 +95,7 @@ class T(unittest.TestCase):
         import subprocess
         f = "/home/user/dev/AI-3d-model-library/.work/tripo_h35_miko_2026-12-08/uvcheck/src_h31.obj"
         if not os.path.exists(f):
-            self.skipTest("测试件不在盘上")
+            self.skipTest("测试件不在盘上")  # skip-until: 2026-12-31（临时：等本地资产回盘或改用夹具）
         env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/rig")
         r = subprocess.run([sys.executable, str(ROOT / "s3gate.py"), f, "--quick"],
                            capture_output=True, text=True, env=env, timeout=280)
