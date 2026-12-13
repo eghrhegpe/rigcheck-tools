@@ -3355,4 +3355,15 @@ if __name__ == "__main__":
         print(f"written {write_viewer_contract(_here)}")
         sys.exit(0)
     if "--triage-reports" in _sys.argv:
-        sys.exit(triage_reports_root(_here.parent
+        sys.exit(triage_reports_root(_here.parent, write="--write" in _sys.argv))
+    if "--prune" in _sys.argv:
+        sys.exit(prune_baselines(_here, write="--write" in _sys.argv))
+    if "--fast" in _sys.argv:
+        sys.exit(run_fast(_here.parent, _here))
+    if "--since" in _sys.argv:
+        i = _sys.argv.index("--since")
+        rev = _sys.argv[i + 1] if i + 1 < len(_sys.argv) else ""
+        if not rev:
+            sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
+        sys.exit(run_fast(_here.parent, _here, since=rev))
+    sys.exit(main_rc(_here.parent, _here))

@@ -24,6 +24,46 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
 
 
+# ── parse 缓存：walk 缓存按 tree 对象认，parse 不缓存的话每条规则都造新 tree，
+# walk 缓存必然全 miss（实测第二次跑反而更慢：旧条目堆积 + 重新遍历）。
+_TREES: dict = {}
+
+
+def _tree_of(p):
+    """`ast.parse(p.read_text(...))` 的记忆版；语法错的文件记 None（与 fastast.parse 一致）。"""
+    key = str(p)
+    if key in _TREES:
+        return _TREES[key]
+    try:
+        src = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        tree = None
+    _TREES[key] = tree
+    return tree
+
+
+# ── AST 遍历缓存（2026-12-13）：门禁里 8 条规则各自 ast.walk 同一批 1137 个文件，
+# 实测 1369 万次节点访问 / 220s。同一个 tree 对象的 walk 结果只算一次。
+# key 用 id(tree) 但**必须**校验对象同一性：id 会被复用，单靠 id 会读到已释放对象的条目。
+_WNODES: dict = {}
+
+
+def _wnodes(tree):
+    """`list(ast.walk(tree))` 的记忆版：同一个 tree 对象只真正遍历一次。"""
+    key = id(tree)
+    got = _WNODES.get(key)
+    if got is not None and got[0] is tree:
+        return got[1]
+    nodes = list(ast.walk(tree))
+    _WNODES[key] = (tree, nodes)
+    return nodes
+
+
+
 def _scan(here: Path, pattern: str, only=None):
     """判据扫描的文件集：`only` 给文件名集合时只扫这些（pre-commit 只判本次，D7-7c）。
 
@@ -117,7 +157,7 @@ def check_exit_code_contract(here: Path, only=None):
             continue   # 独立 CLI，不参与子进程约定 → 豁免
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except (OSError, SyntaxError):
             continue
         vis = _SystemExitStrVisitor()
@@ -170,7 +210,7 @@ def check_test_exit_code(here: Path, only=None):
     for p in _scan(here, "test_*.py", only):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except (OSError, SyntaxError):
             continue
         main_block = None
@@ -183,7 +223,7 @@ def check_test_exit_code(here: Path, only=None):
         if main_block is None:
             continue
         has_exit = False
-        for sub in ast.walk(main_block):
+        for sub in _wnodes(main_block):
             if isinstance(sub, ast.Call):
                 f = sub.func
                 if isinstance(f, ast.Name) and f.id == "exit":
@@ -225,29 +265,29 @@ def _test_calls_exit(tree, main_block) -> bool:
     - `__main__` 块里只要有 try（不论 handler 写什么），一律不豁免——怕失败被吞成 0；
     - 函数体内的 assert/raise 若在某个 try 里，且该 try 的任一 handler 不含 raise，判为可被吞。
     """
-    for sub in ast.walk(main_block):
+    for sub in _wnodes(main_block):
         if isinstance(sub, ast.Try):
             return False
     # 泛化：__main__ 里直接调用的**本文件函数**都算（不止 test_* —— test_shell_key.py 是 main()）。
     # 循环形态（`for k,v in fns: v()`，函数由 globals() 过滤 test_ 前缀得来）单独认：
     # 块里出现 globals() 且伴随 "test_" 字面量 ⇒ 等价于直接调用本文件 test_*。
-    for sub in ast.walk(main_block):
+    for sub in _wnodes(main_block):
         if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "globals":
             if any(isinstance(x, ast.Constant) and isinstance(x.value, str) and "test_" in x.value
-                   for x in ast.walk(main_block)):
+                   for x in _wnodes(main_block)):
                 return True
-    called = {sub.func.id for sub in ast.walk(main_block)
+    called = {sub.func.id for sub in _wnodes(main_block)
               if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name)}
     if not called:
         return False
-    parents = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+    parents = {id(c): n for n in _wnodes(tree) for c in ast.iter_child_nodes(n)}
 
     def swallowed(node) -> bool:
         p = parents.get(id(node))
         while p is not None:
             if isinstance(p, ast.Try):
                 for h in p.handlers:
-                    if not any(isinstance(x, ast.Raise) for x in ast.walk(h)):
+                    if not any(isinstance(x, ast.Raise) for x in _wnodes(h)):
                         return True
             p = parents.get(id(p))
         return False
@@ -255,7 +295,7 @@ def _test_calls_exit(tree, main_block) -> bool:
     for node in tree.body:
         if not isinstance(node, ast.FunctionDef) or node.name not in called:
             continue
-        for sub in ast.walk(node):
+        for sub in _wnodes(node):
             if isinstance(sub, (ast.Assert, ast.Raise)) and not swallowed(sub):
                 return True
     return False
@@ -269,7 +309,7 @@ def _func_exits(tree, name: str) -> bool:
     for node in tree.body:
         if not isinstance(node, ast.FunctionDef) or node.name != name:
             continue
-        for sub in ast.walk(node):
+        for sub in _wnodes(node):
             if isinstance(sub, ast.Raise) and isinstance(sub.exc, ast.Call) \
                     and isinstance(sub.exc.func, ast.Name) and sub.exc.func.id == "SystemExit":
                 return True
@@ -316,7 +356,7 @@ def check_dead_fallback(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except (OSError, SyntaxError):
             continue
         for node in fastast.walk(tree):
@@ -383,7 +423,7 @@ def check_polygon_area_fan(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except (OSError, SyntaxError):
             continue
         for node in fastast.walk(tree):
@@ -411,7 +451,7 @@ def check_polygon_area_fan(here: Path, only=None):
                 continue
             # 内层循环体里有 cross(...)
             has_cross = any(isinstance(s, ast.Call) and isinstance(s.func, ast.Attribute)
-                            and s.func.attr == "cross" for s in ast.walk(inner))
+                            and s.func.attr == "cross" for s in _wnodes(inner))
             if not has_cross:
                 continue
             # 三角扇写法：内层体里用 pts[i + 1]（相邻对）
@@ -420,7 +460,7 @@ def check_polygon_area_fan(here: Path, only=None):
                 and isinstance(s.slice.op, ast.Add)
                 and isinstance(s.slice.left, ast.Name) and s.slice.left.id == "i"
                 and isinstance(s.slice.right, ast.Constant) and s.slice.right.value == 1
-                for s in ast.walk(inner))
+                for s in _wnodes(inner))
             if has_adjacent:
                 continue
             hits.append((p.name, node.lineno,
@@ -452,7 +492,7 @@ def check_atomic_tmp_unique(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8", errors="replace")   # 非 UTF-8 文件不许把闸门打死（rc=2=没判）
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except (OSError, SyntaxError):
             continue
         for node in fastast.walk(tree):
@@ -464,7 +504,7 @@ def check_atomic_tmp_unique(here: Path, only=None):
             val = node.value
             has_tmp_lit = any(
                 isinstance(s, ast.Constant) and isinstance(s.value, str) and s.value.endswith(".tmp")
-                for s in ast.walk(val))
+                for s in _wnodes(val))
             if not has_tmp_lit:
                 continue
             uniq = any(
@@ -473,7 +513,7 @@ def check_atomic_tmp_unique(here: Path, only=None):
                 (isinstance(s, ast.Attribute) and s.attr in ("pid", "getpid", "uuid1", "uuid4", "mkstemp"))
                 or (isinstance(s, ast.Name) and s.id in ("getpid", "uuid1", "uuid4", "mkstemp",
                                                          "NamedTemporaryFile", "time_ns", "monotonic_ns"))
-                for s in ast.walk(val))
+                for s in _wnodes(val))
             if uniq:
                 continue
             # 该变量被喂给 os.replace / .replace(...) 吗？——「写临时再改名」的铁证
@@ -694,7 +734,7 @@ def check_hardcoded_asset_name(here: Path, only=None):
             continue
         try:
             src = p.read_text(encoding="utf-8", errors="ignore")
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except SyntaxError:
             continue
         lines = src.splitlines()
@@ -779,7 +819,7 @@ def check_import_order(here: Path, only=None):
     for p in _scan(here, "*.py", only):
         try:
             src = p.read_text(encoding="utf-8", errors="ignore")
-            tree = fastast.parse(src)
+            tree = _tree_of(p)
         except SyntaxError:
             continue
         body = tree.body
@@ -846,14 +886,14 @@ def open_without_with(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            tree = _ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = _tree_of(p)
         except SyntaxError:
             continue
         parents = {}
-        for node in _ast.walk(tree):
+        for node in _wnodes(tree):
             for child in _ast.iter_child_nodes(node):
                 parents[child] = node
-        for n in _ast.walk(tree):
+        for n in _wnodes(tree):
             if not (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name) and n.func.id == "open"):
                 continue
             in_with, q = False, n
@@ -908,10 +948,10 @@ def inline_json_dump(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            tree = _ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = _tree_of(p)
         except SyntaxError:
             continue
-        for n in _ast.walk(tree):
+        for n in _wnodes(tree):
             if not (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Attribute)
                     and n.func.attr in ("dump", "dump_json")):
                 continue
@@ -958,10 +998,10 @@ def except_pass(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = _tree_of(p)
         except SyntaxError:
             continue
-        for h in [x for x in ast.walk(tree) if isinstance(x, ast.ExceptHandler)]:
+        for h in [x for x in _wnodes(tree) if isinstance(x, ast.ExceptHandler)]:
             if len(h.body) == 1 and isinstance(h.body[0], ast.Pass):
                 try:
                     rel = p.relative_to(here).as_posix()
@@ -1004,21 +1044,21 @@ def dead_defs(here: Path, only=None):
     STOP = (ast.Return, ast.Raise, ast.Continue, ast.Break)
     for p in _scan(here, "*.py", only):
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = _tree_of(p)
         except SyntaxError:
             continue
         try:
             rel = p.relative_to(here).as_posix()
         except ValueError:
             rel = p.name
-        for scope in [tree] + [x for x in ast.walk(tree) if isinstance(x, ast.ClassDef)]:
+        for scope in [tree] + [x for x in _wnodes(tree) if isinstance(x, ast.ClassDef)]:
             seen = {}
             for st in getattr(scope, "body", []):
                 if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     if st.name in seen:
                         hits.append((rel, st.lineno, f"dup-def：{st.name}() 覆盖第 {seen[st.name]} 行的同名 def"))
                     seen[st.name] = st.lineno
-        for node in ast.walk(tree):
+        for node in _wnodes(tree):
             body = getattr(node, "body", None)
             if not isinstance(body, list):
                 continue
@@ -1049,14 +1089,14 @@ def open_no_encoding(here: Path, only=None):
     hits = []
     for p in _scan(here, "*.py", only):
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = _tree_of(p)
         except SyntaxError:
             continue
         try:
             rel = p.relative_to(here).as_posix()
         except ValueError:
             rel = p.name
-        for n in ast.walk(tree):
+        for n in _wnodes(tree):
             if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open"):
                 continue
             mode = "r"
@@ -1104,16 +1144,16 @@ def mixed_return(here: Path, only=None):
         if p.name.startswith("test_"):
             continue
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = _tree_of(p)
         except SyntaxError:
             continue
         try:
             rel = p.relative_to(here).as_posix()
         except ValueError:
             rel = p.name
-        for fn in [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]:
-            bare = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is None]
-            val = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is not None]
+        for fn in [x for x in _wnodes(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            bare = [r for r in _wnodes(fn) if isinstance(r, ast.Return) and r.value is None]
+            val = [r for r in _wnodes(fn) if isinstance(r, ast.Return) and r.value is not None]
             if bare and val:
                 hits.append((rel, bare[0].lineno,
                              f"{fn.name}()：{len(val)} 处 return 值 / {len(bare)} 处裸 return"))
@@ -1154,11 +1194,11 @@ def exit_in_library(here: Path, only=None):
     trees = {}
     imported = set()
     for p in files:
-        try:
-            trees[p] = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+        tree = _tree_of(p)
+        if tree is None:
             continue
-        for n in ast.walk(trees[p]):
+        trees[p] = tree
+        for n in _wnodes(trees[p]):
             if isinstance(n, ast.Import):
                 imported.update(a.name.split(".")[0] for a in n.names)
             elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
@@ -1168,15 +1208,15 @@ def exit_in_library(here: Path, only=None):
         if p.stem not in imported:
             continue
         mains = set()
-        for n in ast.walk(tree):
+        for n in _wnodes(tree):
             if isinstance(n, ast.If) and "main" in ast.unparse(n.test):
-                for sub in ast.walk(n):
+                for sub in _wnodes(n):
                     mains.add(id(sub))
         try:
             rel = p.relative_to(here).as_posix()
         except ValueError:
             rel = p.name
-        for n in ast.walk(tree):
+        for n in _wnodes(tree):
             if not isinstance(n, ast.Call):
                 continue
             name = None
