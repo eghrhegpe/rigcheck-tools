@@ -100,6 +100,11 @@ def apply(T):
     T["json_atomic_baseline"] = {"file": "json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
 
+    T["skip_audit"] = {"file": "skip_audit.py", "runner": "py", "digest": None,
+        "entry": None,
+        "purpose": "测试生命周期审计：skip 分 environmental/temporary/obsolete，"
+                   "temporary 必须带 skip-until；伪 skip（print+return）单列；基线只拦新增"}
+
     T["fuzz_census"] = {"file": "fuzz_census.py", "runner": "py", "digest": None,
         "entry": None,
         "purpose": "动态攻击：畸形参数喂非 bpy CLI，数 traceback；基线 22/167，只拦新增"}

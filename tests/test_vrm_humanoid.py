@@ -29,8 +29,9 @@ DELIVERY = ROOT / "rigcheck-binding/千恋万花-常陆茉子/制服/绑定输�
 class TestVrmHumanBones(unittest.TestCase):
     def test_mixamo_delivery_covers_all_required(self):
         if not DELIVERY.exists():
-            print(f"[skip] 交付件不在盘：{DELIVERY}")
-            return
+            # skipTest 而非 print+return（2026-12-13）：后者在 unittest 报告里算「通过」，
+            # 交付件删掉一年也没人发现——伪 skip 由 skip_audit 的 pseudo-skip 判据兜。
+            self.skipTest(f"交付件不在盘：{DELIVERY}")
         gltf = _read_glb(DELIVERY)[0]
         human, mapped, missing = build_human_bones(gltf)
         self.assertEqual(missing, [], f"必需骨仍缺：{missing}")
