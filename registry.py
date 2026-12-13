@@ -48,7 +48,7 @@ def tracked_rels(here):
     if cp is None or cp.returncode != 0:
         _TRACKED_CACHE[_key] = None
         return None
-    fams = {d.name for d in family_dirs(here)}
+    fams = {d.name for d in family_dirs(here, include_partial=True)}
     out = set()
     for n in cp.stdout.splitlines():
         if not n.endswith(".py") or n.split("/")[-1] == "__init__.py":
@@ -85,7 +85,8 @@ def family_stems(here) -> dict:
     key = str(Path(here).resolve())
     hit = _FAMILY_STEMS.get(key)
     if hit is None:
-        hit = {d.name: {q.stem for q in d.glob("*.py")} for d in family_dirs(here)}
+        hit = {d.name: {q.stem for q in d.glob("*.py")}
+               for d in family_dirs(here, include_partial=True)}
         _FAMILY_STEMS[key] = hit
     return hit
 
@@ -155,7 +156,7 @@ def find_script(here, name: str) -> Path:
     for cand in (here / name, here / "legacy" / name):
         if cand.exists():
             return cand
-    for d in family_dirs(here):
+    for d in family_dirs(here, include_partial=True):
         f = d / name
         if f.exists():
             return f
@@ -165,12 +166,21 @@ def find_script(here, name: str) -> Path:
 _FAMILY_CACHE: dict = {}   # (根, 一级子目录名+mtime) -> 族目录列表
 
 
-def family_dirs(here) -> list[Path]:
+def family_dirs(here, *, include_partial: bool = False) -> list[Path]:
     """「族目录」：一级子目录里**文件全以 `<目录名>_` 开头**的那些（2026-12-12 分层前提）。
 
     为什么用命名自证而不是白名单：白名单要维护，新族要改门禁；命名自证让
     「移进 pmx/ 的件必须都叫 pmx_*.py」变成可机械检查的不变量。
     `probes/`（内含 `probe_*.py`）因此**不算**族目录——多一个 s，规则不匹配，保持原状。
+
+    include_partial=True 是 2026-12-13 加的「覆盖档」，与命名不变量分开：
+    严格档要求全员合前缀，于是混进 1-2 个杂件就让整族消失。实测 skirt/ 有
+    78/80 合前缀，两个杂件（dump_coords.py / render_zoom.py）让它掉出严格档，
+    `script_paths` 因此只报 0/80 —— **整族从工具索引里静默消失**，比报红严重得多。
+    覆盖必须宽松（过半即纳入），命名是否干净交给 family-health 判（它报 stray）。
+    实测全仓分布：21 个严格族 100%、skirt 97.5%、其余目录（core/tests/probes/
+    parts/papers/scripts/hooks/legacy/fixtures/b1probe/probe）全 0%，
+    所以「过半」这一档不会误纳任何非族目录。
     """
     here = Path(here)
     # 为什么缓存（2026-12-13 实测）：toollint 的 648 条台账每条都问一次族目录，
@@ -178,7 +188,7 @@ def family_dirs(here) -> list[Path]:
     # test_regression 撞 selftest 的 600s 上限被判"卡住"。
     # key 只用根路径：一个进程内（run.py 一次 / 一个测试进程）族目录集合不会变；
     # 曾用「子目录 mtime」做 key，结果 648×20 次 stat 成了新的热点。需要时调 invalidate()。
-    key = str(Path(here).resolve())
+    key = (str(Path(here).resolve()), bool(include_partial))
     hit = _FAMILY_CACHE.get(key)
     if hit is not None:
         return hit
@@ -188,7 +198,8 @@ def family_dirs(here) -> list[Path]:
         pys = [q for q in d.glob("*.py") if q.name != "__init__.py"]
         if not pys:
             continue
-        if all(q.stem.startswith(d.name + "_") for q in pys):
+        ok = [q for q in pys if q.stem.startswith(d.name + "_")]
+        if len(ok) == len(pys) or (include_partial and len(ok) * 2 >= len(pys)):
             out.append(d)
     _FAMILY_CACHE[key] = out
     return out
@@ -197,7 +208,7 @@ def script_paths(root=None):
     """根级脚本（Path 列表，已排序，排除 __init__.py）。**盘上有的都算**，含未提交新件。"""
     here = Path(root) if root else HERE
     out = [p for p in here.glob("*.py") if p.name != "__init__.py"]
-    for d in family_dirs(here):
+    for d in family_dirs(here, include_partial=True):
         out += [q for q in d.glob("*.py") if q.name != "__init__.py"]
     return sorted(out)
 

@@ -1025,33 +1025,23 @@ def check_family_health(here: Path):
     except Exception as e:  # noqa: BLE001
         res["error"] = f"无法 import registry：{e}"
         return res
-    fams = [d.name for d in registry.family_dirs(here)]
-
-    # 疑似族：严格族目录判定要求「目录里**所有** py 都以 <目录名>_ 开头」，
-    # 于是混进 1-2 个杂件就会让整族掉出判定——2026-12-13 实测：skirt/ 多了
-    # dump_coords.py 与 render_zoom.py，族目录从 22 掉到 21，
-    # 79 个合规件的卫生检查**静默消失**，而门禁只表现为「checked 少了」。
-    # 静默缩小覆盖面比报红糟得多，所以这里补一层：过半合规就仍纳入检查，并把杂件报出来。
-    res["stray"] = []
-    extra = []
-    for d in sorted(here.iterdir()):
-        if not d.is_dir() or d.name.startswith((".", "_")) or d.name in fams:
-            continue
-        pys = [p for p in d.glob("*.py") if p.name != "__init__.py"]
-        if len(pys) < 5:
-            continue
-        okn = [p for p in pys if p.name.startswith(d.name + "_")]
-        if len(okn) * 2 >= len(pys):
-            extra.append(d.name)
-            for p in pys:
-                if not p.name.startswith(d.name + "_"):
-                    res["stray"].append(f"{d.name}/{p.name}")
-    if not fams and not extra:
+    # 族目录取「覆盖档」而不是严格档：严格档要求目录里**所有** py 都合前缀，
+    # 混进 1-2 个杂件就让整族消失。2026-12-13 实测 skirt/ 混入
+    # dump_coords.py 与 render_zoom.py（78/80 合前缀），整族掉出判定 →
+    # family-health 的 checked 从 380 掉到 300，79 个合规件的卫生检查静默消失。
+    # 覆盖面必须宽松（过半即纳入），命名是否干净由下面的 stray 单独判。
+    fams = [d.name for d in registry.family_dirs(here, include_partial=True)]
+    if not fams:
         res["skipped"] = "无族目录：分层尚未开始"
         return res
+    res["stray"] = []
     files = []
-    for fam in fams + sorted(extra):
-        files += [p for p in sorted((here / fam).glob("*.py")) if p.name != "__init__.py"]
+    for fam in fams:
+        pys = [p for p in sorted((here / fam).glob("*.py")) if p.name != "__init__.py"]
+        files += pys
+        for p in pys:
+            if not p.name.startswith(fam + "_"):
+                res["stray"].append(f"{fam}/{p.name}")
     if not files:
         return res
     import ast as _ast
