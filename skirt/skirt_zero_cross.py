@@ -16,6 +16,9 @@
 也会换号而面积一点没塌（426 就是反例）。
 
 默认 `--status shadow`：写报告、打判词，但退出码恒 0、不阻断求解。接门禁时改 `--status gate`。
+
+gate 退出码：0 通过 / 1 FAILED / 2 --expect 不符 / 3 UNDERSAMPLED / 4 NO_MEASURE。
+NO_MEASURE 指 `--objs` 里一个对象都没找到（全 SKIP）——此时没有几何可判，不能算通过。
 """
 from __future__ import annotations
 
@@ -82,12 +85,14 @@ def snap(ob, f):
 frames = np.arange(F0, F1 + 1e-9, STEP)
 rep = RP.build(TAG, bpy.data.filepath, F0, F1, STEP, THR, {}, STATUS)
 overall = "PASSED"
+tested = 0  # 真正进入几何判定的对象数；全 SKIP 必须转 NO_MEASURE，不能留 PASSED
 
 for name in [x for x in OPTS["--objs"].split(",") if x]:
     ob = bpy.data.objects.get(name)
     if ob is None:
         print("ZERO|%s|SKIP|no such object: %s" % (TAG, name))
         continue
+    tested += 1
     co, tri = snap(ob, F0)
     rest_area, rest_n, _ = GM.face_geometry(co, tri)
     topo = topology.build(tri, rest_area * 1e6, THR.rest_area_min_mm2)
@@ -154,7 +159,10 @@ for name in [x for x in OPTS["--objs"].split(",") if x]:
             ("…" if c["n_faces"] > 8 else ""), c["worst_face"], c["min_ratio"]))
     del codes, ratios, cos_self_series, dc_series
 
-print("ZERO|%s|RESULT|%s|status=%s" % (TAG, overall, STATUS))
+if tested == 0:
+    # 对象名对不上时全部 SKIP，overall 仍是初值 PASSED —— 这是假灯，转成未判
+    overall = "NO_MEASURE"
+print("ZERO|%s|RESULT|%s|tested=%d|status=%s" % (TAG, overall, tested, STATUS))
 
 # 采样护栏：425 的翻转只持续 f26–28.5。step=1.0 时它只剩 3 采样（降到 SUSPECT）、
 # step=2.0 时只剩 1 采样且面级谷底从 3.1% 变成 21.4%，part_7 整体判 PASSED。
@@ -185,4 +193,6 @@ if STATUS == "gate" and UNDERSAMPLED:
     rc = rc or 3
 if STATUS == "gate" and overall == "FAILED":
     rc = rc or 1
+if STATUS == "gate" and overall == "NO_MEASURE":
+    rc = rc or 4  # 一个对象都没量到 = 未判，不能当通过
 raise SystemExit(rc)
