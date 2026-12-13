@@ -313,7 +313,9 @@ class OutdirResolve(unittest.TestCase):
     def test_relative_writings_agree(self):
         import os
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 仓库根
-        outs = {S.resolve_outdir(x) for x in ("reports/x", "./reports/x", str(Path("reports/x")))} if (Path := __import__("pathlib").Path) else set()
+        # 这里的 "reports/x" 是**被测输入**（验证 resolve_outdir 把相对写法统一成仓库根绝对路径），
+        # 不是拿它去找文件 —— 故 cwd-relative 判据放行本行。
+        outs = {S.resolve_outdir(x) for x in ("reports/x", "./reports/x", str(Path("reports/x")))} if (Path := __import__("pathlib").Path) else set()  # noqa: cwd-relative
         self.assertEqual(outs, {os.path.join(root, "reports/x")})
 
     def test_cwd_independent(self):

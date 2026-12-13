@@ -22,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from vrm_inject import REQUIRED_BONES, build_human_bones, _read_glb
 
-DELIVERY = Path("rigcheck-binding/千恋万花-常陆茉子/制服/绑定输出/常陆茉子-制服-绑定-v2.glb")
+ROOT = Path(__file__).resolve().parents[2]   # 主仓根：rigcheck-binding 在这一层
+DELIVERY = ROOT / "rigcheck-binding/千恋万花-常陆茉子/制服/绑定输出/常陆茉子-制服-绑定-v2.glb"
 
 
 class TestVrmHumanBones(unittest.TestCase):

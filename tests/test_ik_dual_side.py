@@ -27,7 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from rigcheck_util import dual_worst
 
-SNAPSHOT = Path(".work/tripo_image_mode_2026-12-09/knee_rebind/ik_targets.json")
+ROOT = Path(__file__).resolve().parents[1]   # _rigcheck：.work 住这里，别依赖 cwd
+SNAPSHOT = ROOT / ".work/tripo_image_mode_2026-12-09/knee_rebind/ik_targets.json"
 
 
 class TestDualWorst(unittest.TestCase):
@@ -60,8 +61,9 @@ class TestDualWorst(unittest.TestCase):
 
     def test_snapshot_counts(self):
         if not SNAPSHOT.exists():
-            print(f"[skip] 快照不在盘：{SNAPSHOT}（.work 已清）")
-            return
+            # 必须走 skipTest 而不是 print+return：后者在报告里是「通过」，
+            # 等于把这个用例变成永远绿的装饰（2026-12-13 实测）。
+            self.skipTest(f"快照不在盘：{SNAPSHOT}（.work 已清）")
         data = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
         counts = {"PASS": 0, "FAIL": 0, "NA": 0}
         got = {}
