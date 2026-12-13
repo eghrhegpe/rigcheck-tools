@@ -2482,7 +2482,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/gate_where":
             # 存量 asset.json 的 findings 是 12-13 前冻结的，没有 where；这里按当前 GLB
             # 现算一次闸门，只回 code→where 映射（不改任何资产文件），前端合并后才可点。
-            from urllib.parse import parse_qs
+            # parse_qs 模块顶已 import；函数内再 import 同名会把它变成局部名，
+            # 本函数里 import 之前的调用（/api/jobs 等）全 UnboundLocalError（见 shadow_import_gate）。
             qs = parse_qs(urlparse(self.path).query)
             raw = (qs.get("path") or [""])[0]
             gp = _resolve_any(raw)

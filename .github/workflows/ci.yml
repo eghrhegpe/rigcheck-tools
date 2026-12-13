@@ -242,6 +242,17 @@ jobs:
 
       # 导入可达性：cleanroom 的 A1/A2 是静态判据（声明了 / 插了路径），
       # 这条真的把每个族包 import 一遍。bpy 家族缺失按设计 SKIP，其余任何异常都红。
+      - name: 函数内 import 遮蔽（shadow_import_gate --check；UnboundLocalError 静默 500 的根因）
+        run: |
+          set +e
+          python main/_rigcheck/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::函数内 import 遮蔽模块级同名绑定（引用在 import 之前 → 必 UnboundLocalError）："
+            grep -E '^× ' /tmp/shadow.log | head -10 | while IFS= read -r l; do echo "::error::$l"; done
+            exit "$rc"
+          fi
+
       - name: 导入可达性（import_smoke --check）
         run: |
           set +e
