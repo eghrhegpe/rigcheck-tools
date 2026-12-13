@@ -132,6 +132,8 @@ for name in names:
     ratios = np.zeros((len(frames), n_faces))
     cos_self_series = np.full((len(frames), n_faces), np.nan)
     dc_series = np.full((len(frames), n_faces), np.nan)
+    motion = np.zeros(len(frames))
+    co_prev = None
 
     for fi, f in enumerate(frames):
         co_f, tri_now = snap(ob, f)
@@ -143,6 +145,9 @@ for name in names:
         cos_self_series[fi] = (nu * rest_n).sum(1)          # 相对自己 rest 朝向
         dc_series[fi] = GM.face_min_dc(GM.edge_cos(nu, topo["pairs"]), rest_edge_cos,
                                        topo["pairs"], n_faces)
+        if fi:
+            motion[fi] = float(np.abs(co_f - co_prev).max()) * 1e3   # 本对象当帧最大顶点位移 mm（co 是米）
+        co_prev = co_f
 
     face_min_ratio = ratios.min(0)
     for fi in range(len(frames)):
@@ -151,7 +156,7 @@ for name in names:
         codes[fi] = TA.classify(ratios[fi], cos_self_series[fi], frac, face_min_ratio,
                                 dc_series[fi], unreliable_face=topo["rest_degenerate"], thr=THR)
 
-    epi = TA.episodes(codes, ratios, cos_self_series, frames, THR)
+    epi = TA.episodes(codes, ratios, cos_self_series, frames, THR, motion)
     verd, hard, warn, collapse = TA.verdict(epi, THR)
     if verd == "FAILED":
         overall = "FAILED"

@@ -70,13 +70,17 @@ def markdown(rep):
             lines.append("")
             continue
         lines.append("")
-        lines.append("| 面 | 档 | 帧段 | 采样数 | 区间谷底 | 面级谷底 | 最小 cos |")
-        lines.append("|---|---|---|---|---|---|---|")
+        lines.append("| 面 | 档 | 帧段 | 采样数 | 区间谷底 | 面级谷底 | 最小 cos | 段内位移 | 静止占比 |")
+        lines.append("|---|---|---|---|---|---|---|---|---|")
         for e in ob["episodes"]:
-            lines.append("| %d | %s | f%.2f–f%.2f | %d | %.1f%% | %.1f%% | %s |" % (
+            mm = e.get("motion_mm")
+            lines.append("| %d | %s | f%.2f–f%.2f | %d | %.1f%% | %.1f%% | %s | %s | %s |" % (
                 e["face"], e["label"], e["start_frame"], e["end_frame"], e["n_samples"],
                 e["min_ratio"] * 100, e.get("face_min_ratio", e["min_ratio"]) * 100,
-                "—" if e["min_cos"] is None else "%.3f" % e["min_cos"]))
+                "—" if e["min_cos"] is None else "%.3f" % e["min_cos"],
+                ("0.000 mm" if mm is not None and mm < 1e-6 else
+                 ("%.3f mm" % mm) if mm is not None else "—"),
+                ("%.0f%%" % (e.get("static_frac", 0) * 100)) if e.get("static_frac") is not None else "—"))
         lines.append("")
         if ob["clusters"]:
             lines.append("异常区域：")

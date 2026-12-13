@@ -72,7 +72,7 @@ def _runs(mask):
     return list(zip(starts.tolist(), ends.tolist()))
 
 
-def episodes(codes, ratio, cos_new, frames, thr=TH.DEFAULT):
+def episodes(codes, ratio, cos_new, frames, thr=TH.DEFAULT, motion=None):
     """跨帧聚合：只对出现过 SEVERE/SUSPECT 的面做连续区间统计。
 
     返回 [{face, label, start_frame, end_frame, n_samples, min_ratio, min_cos, ...}]。
@@ -97,6 +97,10 @@ def episodes(codes, ratio, cos_new, frames, thr=TH.DEFAULT):
                 "face_min_ratio": round(float(np.nanmin(ratio[:, f])), 4),
                 "min_cos": round(float(np.nanmin(seg_cos)), 3) if np.any(np.isfinite(seg_cos)) else None,
                 "worst_frame": float(frames[s + k]) if len(seg_cos) else float(frames[s]),
+                "motion_mm": (round(float(np.max(motion[s:e + 1])), 4)
+                              if motion is not None else None),
+                "static_frac": (round(float(np.mean(motion[s:e + 1] < 1e-6)), 3)
+                                if motion is not None else None),
             })
     return out
 
