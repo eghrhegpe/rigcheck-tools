@@ -1,10 +1,3 @@
-import os
-# -*- coding: utf-8 -*-
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_cross_audit.py — 抬脚时「跨侧边」全量审计：左右骨各占一端的边有多少、落在哪
 
 ik_edge_field 的 top N 显示榜首全是 DEF-thigh.L|DEF-thigh.R、DEF-thigh.L|DEF-pelvis.L，
@@ -15,6 +8,15 @@ ik_edge_field 的 top N 显示榜首全是 DEF-thigh.L|DEF-thigh.R、DEF-thigh.L
 用法：blender -b --factory-startup -P ik_cross_audit.py -- <blend> [--mm 40] [--side L]
 输出：CROSS {json}
 """
+
+import os
+# -*- coding: utf-8 -*-
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+
 import bpy
 import sys
 import json
