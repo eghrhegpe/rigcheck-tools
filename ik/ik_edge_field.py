@@ -1,10 +1,3 @@
-import os
-# -*- coding: utf-8 -*-
-import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
-_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 """ik_edge_field.py — IK 抬脚 40mm 后，全网格边长变化的边级定位（不预设区域）
 
 ik_worst_edges 只看 shin/foot 权重带内部（band），带内近乎刚体（最差 0.06mm），
@@ -13,6 +6,15 @@ ik_worst_edges 只看 shin/foot 权重带内部（band），带内近乎刚体�
 
 用法：blender -b --factory-startup -P ik_edge_field.py -- <blend> [--mm 40] [--side L] [--top 12]
 """
+
+import os
+# -*- coding: utf-8 -*-
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+__import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+
 import bpy
 import sys
 import json

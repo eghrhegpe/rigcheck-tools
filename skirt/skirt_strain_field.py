@@ -1,4 +1,3 @@
-from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+replace / 显式 UTF-8 读回）
 """skirt_strain_field.py — 裙「受力场」检测：逐顶点边长增量 + 空间染色 + gate 判词
 
     blender -b --factory-startup -P skirt_strain_field.py -- <blend> <outdir>
@@ -26,6 +25,9 @@ from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+repl
   <outdir>/strain_field.json     逐姿态读数 + 分位数 + 栅格 + 每顶点色值 + 判词
   <outdir>/strain_<bone>_<ax><deg>.png   TOP 张姿态的染色三视（Workbench 顶点色，无需 PIL）
 """
+
+from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+replace / 显式 UTF-8 读回）
+
 
 import json
 import math

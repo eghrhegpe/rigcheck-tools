@@ -1,4 +1,3 @@
-from rigcheck_util import read_json  # noqa: E402
 """从连通壳建手臂链（M0 路线，§二十.161）。
 
 用于"手臂是独立壳"的件（莲系）。与 UV 岛版的差异：
@@ -16,6 +15,9 @@ from rigcheck_util import read_json  # noqa: E402
   blender -b --factory-startup -P rig_from_shell.py -- <in.glb> [--shoulder-d 0.075] \
           [--render dir] [--save out.blend]
 """
+
+from rigcheck_util import read_json  # noqa: E402
+
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引

@@ -39,7 +39,16 @@ def main():
               "模块 docstring 未改名（仍写 b1probe.metrics）")
 
     stale = []
-    for p in HERE.rglob("*.py"):
+    # 2026-12-13：原先 HERE.rglob("*.py") 会走进 reports/ 与大目录（并行跑时 >60s 超时）。
+    # 只扫「代码可能在的地方」：根级 + 一层族目录 + tests/，并剪掉 __pycache__/.git/archive。
+    def _py_files():
+        yield from sorted(HERE.glob("*.py"))
+        for d in sorted(HERE.iterdir()):
+            if d.is_dir() and d.name not in ("__pycache__", ".git", "reports", "archive", "tests"):
+                yield from sorted(d.glob("*.py"))
+        yield from sorted((HERE / "tests").glob("*.py"))
+
+    for p in _py_files():
         s = str(p)
         if ".git" in s or "archive" in s or p.name == Path(__file__).name:
             continue

@@ -1,5 +1,3 @@
-from rigcheck_util import write_json, read_json
-# -*- coding: utf-8 -*-
 """skirt_schematic.py — 裙骨示意图（三视图：正视 / 侧视 / 俯视）
 
 为什么要有它（2026-12-11）：裙骨是一圈"竖着挂下来的链"，单看 3D 截图会被裙面挡住，
@@ -11,6 +9,10 @@ from rigcheck_util import write_json, read_json
   blender -b --factory-startup <blend> -P skirt_schematic.py -- <part> <out.json>
   python3 skirt_schematic.py --draw <out.json> <out.png>
 """
+
+from rigcheck_util import write_json, read_json
+# -*- coding: utf-8 -*-
+
 import json
 import sys
 

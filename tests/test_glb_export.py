@@ -85,8 +85,9 @@ class GlbExport(unittest.TestCase):
         sys.modules["riglib"] = riglib
         sys.path.insert(0, str(HERE))
         try:
-            sys.modules.pop("glb_export", None)
-            mod = importlib.import_module("glb_export")
+            sys.modules.pop("glb.glb_export", None)
+            # 2026-12-13：根件 glb_export.py 已并入 glb/ 族（同名收口），按包路径导入
+            mod = importlib.import_module("glb.glb_export")
             old = sys.argv
             sys.argv = ["glb_export.py", "--", str(tmp / "out.glb")] + argv
             buf = io.StringIO()
@@ -113,8 +114,9 @@ class GlbExport(unittest.TestCase):
         sys.modules["riglib"] = riglib
         sys.path.insert(0, str(HERE))
         try:
-            sys.modules.pop("glb_export", None)
-            mod = importlib.import_module("glb_export")
+            sys.modules.pop("glb.glb_export", None)
+            # 2026-12-13：根件 glb_export.py 已并入 glb/ 族（同名收口），按包路径导入
+            mod = importlib.import_module("glb.glb_export")
             old = sys.argv
             sys.argv = ["glb_export.py", "--", str(tmp / "out.glb")] + argv
             buf = io.StringIO()
