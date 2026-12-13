@@ -247,6 +247,14 @@ def _pair_kind(pa, pb, eps):
 
     if _crosses(pa, pb) and _crosses(pb, pa):
         ll, seg = _farthest(touches)
+        # 门槛（2026-12-13 字段普查实测）：90k 件 11 012 条 EDGE_PIERCE 里
+        # **10 909 条（99.1%）交线长度 = 0**——两片在同一点相切，不是穿透。
+        # `_crosses` 只证明「两平面互相切割」，不证明「交线有长度」。
+        # 这个门槛在补 line_len 字段之前立不起来（那时 line_len 恒 None，判据
+        # 没法用）；补了字段却没补门槛，于是 99.1% 的数一直是假的。
+        if ll <= eps:
+            return "CONTACT", touches[0], dict(bary=0.0, line_len=0.0,
+                                               via="tangent", hits=len(hits_pts))
         mid = (seg[0] + seg[1]) / 2
         # 交线必须**真的从两个三角形内部穿过**。仅落在边界（重心坐标 ≈0）时
         # 是「边扎进面」——Tripo 直出件里大量重叠薄片，这一档算 WARN 不算穿模。
@@ -405,6 +413,13 @@ def validate_finding(f):
             p.append("bary 缺失（无法复核是否只差一点越过阈值）")
         if "depth" not in f:
             p.append("depth 缺失（line_len 是交线长度，不是穿透深度，两者不能互替）")
+        # 门槛（2026-12-13 字段普查）：EDGE_PIERCE 说「边真的穿进去了」，那就必须
+        # 有穿透量。line_len=0 且 depth=0 意味着「在一点相切」——那是 CONTACT。
+        # 90k 件改前 11 012 条 EDGE_PIERCE 里 10 909 条踩这条，99.1% 是假的。
+        # 只对 EDGE_PIERCE 报：TRANSVERSE 另有 bary>BARY_INSIDE 的门槛，
+        # 这里是补 EDGE_PIERCE 的「零门槛」缺口，不越界改 TRANSVERSE 的口径。
+        if (t == "EDGE_PIERCE" and f.get("line_len") == 0 and f.get("depth") == 0):
+            p.append("line_len 与 depth 都是 0：一点相切不是穿透（应判 CONTACT）")
 
     elif t == "COPLANAR_OVERLAP":
         # 共面重叠的证据是「平面距离 + 2D 投影重叠量」，不是 bary/line_len

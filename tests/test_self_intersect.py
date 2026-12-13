@@ -509,6 +509,47 @@ class T(unittest.TestCase):
                         "不能继续拿这个 cap 当「快速体检」")
         self.assertNotIn("3.5", str(cx), "极端兜底：x=3.5 那团是另一端的代表")
 
+    def test_shared_vertex_with_duplicate_index_is_contact(self):
+        """真实件切出来的那一对（src_h31 三角化后 face 3 / face 4）。
+
+        它们**共享同一个位置 (4.883758, 90.336769, 7.919635)**，但那个点在索引上
+        属于两个不同顶点——于是「按索引判邻接」的剔除没拦住，进了精判。
+
+        几何上它们只在这一点相切：交线长度 0、穿透深度 0。改前判 EDGE_PIERCE，
+        正是这 10 909 条把 11 012 这个数撑到真值（40）的 275 倍。归 CONTACT。
+
+        若哪天有人把邻接剔除改成「按位置判」，这对会从精判里消失（那也对）——
+        但断言不变：它不许被判成穿透。
+        """
+        ta = [[4.883758, 90.336769, 7.919635],
+              [5.239158, 90.173759, 8.524962],
+              [4.709108, 90.266182, 7.998281]]
+        tb = [[4.883758, 90.336769, 7.919635],
+              [5.230765, 89.967552, 7.657411],
+              [5.296459, 90.622765, 7.644354]]
+        V = ta + tb
+        F = [(1, 2, 3), (4, 5, 6)]
+        r = SI.check_mesh(V, F, max_report=10)
+        types = [e["type"] for e in r["evidence"]]
+        self.assertIn("CONTACT", types, "一点相切必须判接触")
+        self.assertNotIn("EDGE_PIERCE", types, "交线长 0、深度 0 不许判穿透")
+        self.assertNotIn("TRANSVERSE", types, "更不许升级成真穿模")
+
+    def test_validate_finding_rejects_zero_pierce(self):
+        """护栏本身：一条「说穿透、却零长零深」的证据必须被判缺陷。
+
+        90k 件改前 11 012 条 EDGE_PIERCE 里 10 909 条长这样——只加字段不加门槛，
+        报告里就会出现「设备说穿了，证据说只碰了一下」。
+        """
+        bad = dict(type="EDGE_PIERCE", face_a=3, face_b=4, via="segment",
+                   line_len=0.0, depth=0.0, bary=0.0)
+        self.assertTrue(SI.validate_finding(bad), "零长零深的穿透必须报缺陷")
+
+        ok = dict(type="EDGE_PIERCE", face_a=3, face_b=4, via="segment",
+                  line_len=0.0, depth=0.3, bary=0.0)
+        self.assertFalse([x for x in SI.validate_finding(ok) if "相切" in x],
+                         "深度 > 0 是「单点扎入」，不是相切，不许误报")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
