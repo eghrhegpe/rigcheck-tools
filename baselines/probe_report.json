@@ -1,0 +1,401 @@
+{
+ "summary": {
+  "hit": 12,
+  "fail": 0,
+  "clean": 6,
+  "gap": 0,
+  "skip": 0,
+  "active": 11,
+  "not_implemented": 35,
+  "unregistered": 0,
+  "integrity": 0
+ },
+ "env": {
+  "repository_tree": true,
+  "asset_snapshot": true,
+  "git": true,
+  "bpy": false
+ },
+ "gates": {
+  "check_except_pass": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "except_pass",
+    "_clean_except_ok"
+   ]
+  },
+  "check_inline_json_dump": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "inline_json_dump"
+   ]
+  },
+  "check_open_without_with": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "open_without_with",
+    "_clean_open_ok"
+   ]
+  },
+  "check_open_no_encoding": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "open_no_encoding",
+    "_clean_encoding_ok"
+   ]
+  },
+  "check_dead_defs": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "dead_defs"
+   ]
+  },
+  "check_dead_fallback": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "dead_fallback"
+   ]
+  },
+  "check_polygon_area_fan": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "polygon_area_fan",
+    "polygon_area_bare_cross",
+    "_clean_custom_cross",
+    "_clean_unproven_cross"
+   ]
+  },
+  "check_atomic_tmp_unique": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "atomic_tmp_unique"
+   ]
+  },
+  "check_silent_broad_except": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "silent_broad_except"
+   ]
+  },
+  "check_test_exit_code": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [],
+   "cases": [
+    "test_exit_code"
+   ]
+  },
+  "check_hardcoded_asset_name": {
+   "state": "active",
+   "reason": "",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": [
+    "hardcoded_asset_name",
+    "_clean_hardcoded_asset_name"
+   ]
+  },
+  "check_scripts_increment": {
+   "state": "not_implemented",
+   "reason": "坏例要造「基线外新增根级脚本」，需要 git ls-tree 的已提交快照才有对照面",
+   "owner": "",
+   "requires": [
+    "git"
+   ],
+   "cases": []
+  },
+  "check_index_coverage": {
+   "state": "not_implemented",
+   "reason": "覆盖率要跟 docs/016 索引比对，空目录上分母为 0，任何输入都是「全覆盖」",
+   "owner": "",
+   "requires": [
+    "git"
+   ],
+   "cases": []
+  },
+  "check_tools_registry": {
+   "state": "not_implemented",
+   "reason": "台账对照盘上真实脚本集，需要仓库树而非单个坏例",
+   "owner": "",
+   "requires": [
+    "git"
+   ],
+   "cases": []
+  },
+  "check_family_health": {
+   "state": "not_implemented",
+   "reason": "族目录引导唯一性/未定义名，需要能构造出完整族结构的合成树（未写）",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_public_layer": {
+   "state": "not_implemented",
+   "reason": "公共层扇入/启动闭包，需要合成 15 件依赖图（未写）",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_blender_dep": {
+   "state": "not_implemented",
+   "reason": "台账宿主声明与 import bpy 的对照，需要 blender 环境才能判定哪些算真依赖",
+   "owner": "",
+   "requires": [
+    "bpy"
+   ],
+   "cases": []
+  },
+  "check_blender_bypass": {
+   "state": "not_implemented",
+   "reason": "绕过封装直调 blender 的形态未枚举（AST 可做，坏例未写）",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_three_cache_freshness": {
+   "state": "not_implemented",
+   "reason": "三处缓存新鲜度要读真实读数文件的时间戳，空快照上恒绿",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_readout_abs_paths": {
+   "state": "not_implemented",
+   "reason": "要扫 reports 下 json 里的绝对路径；无账仓则无对象",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_readout_fingerprints": {
+   "state": "not_implemented",
+   "reason": "缺指纹要拿真实读数当输入",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_reports_root_growth": {
+   "state": "not_implemented",
+   "reason": "账仓根层增长是历史累积量，单次空目录无法构造",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_manifest_ref_surgical": {
+   "state": "not_implemented",
+   "reason": "要一份真实 manifest + 交付件指针才有「外科式改动」的对照",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_outfit_source_alignment": {
+   "state": "not_implemented",
+   "reason": "服装层与源件对齐，需要真实资产目录结构",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_uv_code_tables": {
+   "state": "not_implemented",
+   "reason": "UV 码表一致性，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_uv_threshold_names": {
+   "state": "not_implemented",
+   "reason": "阈值命名镜像，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_uv_threshold_mirror": {
+   "state": "not_implemented",
+   "reason": "阈值三处镜像，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_flag_spec_mirror": {
+   "state": "not_implemented",
+   "reason": "flag 规格镜像，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_pose_mode_on_save": {
+   "state": "not_implemented",
+   "reason": "存盘时 pose mode，只能在 blender 内构造",
+   "owner": "",
+   "requires": [
+    "bpy"
+   ],
+   "cases": []
+  },
+  "check_def_drift": {
+   "state": "not_implemented",
+   "reason": "def 漂移要对照历史签名，需要 git 或签名基线",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_entry_convention": {
+   "state": "not_implemented",
+   "reason": "入口约定，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_rc_wording": {
+   "state": "not_implemented",
+   "reason": "rc 措辞对照，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_stdio_guard": {
+   "state": "not_implemented",
+   "reason": "stdio 兜底，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_visible_banner": {
+   "state": "not_implemented",
+   "reason": "可见横幅，需要「跑起来看得见」的判据，空目录无从谈起",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_docs_refs": {
+   "state": "not_implemented",
+   "reason": "文档引用，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_docs_work_refs": {
+   "state": "not_implemented",
+   "reason": "文档 work 引用，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_index": {
+   "state": "not_implemented",
+   "reason": "索引页一致性，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_shim_copies": {
+   "state": "not_implemented",
+   "reason": "转发层副本一致，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_unbound_names": {
+   "state": "not_implemented",
+   "reason": "未绑定名分析，坏例形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_render_common_mirror": {
+   "state": "not_implemented",
+   "reason": "三脚本口径同源，要三个真脚本同时在场才判得出分叉",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_asset_ptr_canonical": {
+   "state": "not_implemented",
+   "reason": "资产指针形态（仓根相对 vs 资产目录相对）要真实 manifest 才判得出",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  },
+  "check_exit_code_contract": {
+   "state": "not_implemented",
+   "reason": "要造「被 run.py 子进程调用的脚本里 raise SystemExit(str)」，而 called 集合由 run.py 的 subprocess 调用点决定，空目录上恒跳过",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_exit_in_library": {
+   "state": "not_implemented",
+   "reason": "库内 sys.exit 判定依赖「什么算库文件」的目录口径，坏例未定",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_import_order": {
+   "state": "not_implemented",
+   "reason": "导入序规则的分组口径未枚举，坏例未写",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_mixed_return": {
+   "state": "not_implemented",
+   "reason": "同一函数混用 return 与 return None 的判定形态未枚举",
+   "owner": "",
+   "requires": [],
+   "cases": []
+  },
+  "check_accounts_missing": {
+   "state": "not_implemented",
+   "reason": "账目缺失对照，需要账仓",
+   "owner": "",
+   "requires": [
+    "asset_snapshot"
+   ],
+   "cases": []
+  }
+ },
+ "at": "2026-12-13T13:41:43+0800"
+}

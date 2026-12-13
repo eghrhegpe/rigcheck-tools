@@ -421,6 +421,30 @@ def check_dead_fallback(here: Path, only=None):
 # 口径：抓「对顶点列表做双重循环 + 每对算一个叉积面积」的形态。
 # 这是形状判据，不是数值判据 —— 只能抓明显的那一类。
 
+def _numpy_cross_refs(tree):
+    """本模块里**能证明**指向 numpy.cross 的引用。
+
+    返回 `(attr_owners, bare_names)`：
+      · `attr_owners` —— 可当 numpy 模块用的标识符（`import numpy` / `import numpy as np`）
+      · `bare_names`  —— `from numpy import cross [as c]` 引进来的裸名
+
+    为什么只认能证明来源的形态：本仓 `eyediag_core.py:126` 就有裸调
+    `cross(lo[-2], lo[-1], p)`，那是**自定义的 3 参叉积判定**，不是 numpy。
+    把「所有叫 cross 的函数」都当 NumPy cross 是误报机器——补漏不能靠放宽到误报。
+    """
+    attr_owners, bare = set(), set()
+    for n in fastast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name == "numpy":
+                    attr_owners.add(a.asname or "numpy")
+        elif isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "numpy":
+            for a in n.names:
+                if a.name == "cross":
+                    bare.add(a.asname or "cross")
+    return attr_owners, bare
+
+
 def check_polygon_area_fan(here: Path, only=None):
     """规则 21：多边形面积必须用三角扇（相邻顶点对），不许对全部顶点对求和。
 
@@ -466,9 +490,22 @@ def check_polygon_area_fan(here: Path, only=None):
             if not (isinstance(outer_it, ast.Call) and isinstance(outer_it.func, ast.Name)
                     and outer_it.func.id == "range" and len(outer_it.args) == 1):
                 continue
-            # 内层循环体里有 cross(...)
-            has_cross = any(isinstance(s, ast.Call) and isinstance(s.func, ast.Attribute)
-                            and s.func.attr == "cross" for s in _wnodes(inner))
+            # 内层循环体里有 numpy 叉积（2026-12-13：补裸调用与别名；只认能证明是 numpy 的形态）
+            np_owners, np_bare = _numpy_cross_refs(tree)
+
+            def _is_np_cross(s):
+                if not isinstance(s, ast.Call):
+                    return False
+                f = s.func
+                if isinstance(f, ast.Attribute) and f.attr == "cross":
+                    # `np.cross` / `numpy.cross`：属性宿主必须是本模块 import 过的 numpy 名
+                    return isinstance(f.value, ast.Name) and f.value.id in np_owners
+                if isinstance(f, ast.Name):
+                    # `cross(...)`：只有在 `from numpy import cross` 成立的模块里才算
+                    return f.id in np_bare
+                return False
+
+            has_cross = any(_is_np_cross(s) for s in _wnodes(inner))
             if not has_cross:
                 continue
             # 三角扇写法：内层体里用 pts[i + 1]（相邻对）

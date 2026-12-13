@@ -55,11 +55,12 @@ CASES: list[dict] = []
 
 
 def case(rule: str, fn: str, desc: str, body: str, expect: str = "hit",
-         skip: str = "", files: dict | None = None, name: str = "") -> None:
+         skip: str = "", files: dict | None = None, name: str = "",
+         requires: tuple = ()) -> None:
     """`name` 覆盖坏例文件名（默认 `_mutprobe_<rule>.py`）——判据按 `test_*.py` 筛的必须用它。"""
     CASES.append(dict(rule=rule, fn=fn, desc=desc, body=body, expect=expect,
                       skip=skip, files=files or {},
-                      name=name or f"_mutprobe_{rule}.py"))
+                      name=name or f"_mutprobe_{rule}.py", requires=requires))
 
 
 # 规则 26：except X: pass
@@ -97,12 +98,12 @@ case("dead_fallback", "check_dead_fallback",
 # 规则 21：多边形面积对全部顶点对求和
 case("polygon_area_fan", "check_polygon_area_fan",
      "双层 for + range(i+1, len(pts)) + cross(...)：把对角线项也算进面积",
+     'import numpy as np\n\n'
      'def area(pts):\n    s = 0.0\n'
      '    for i in range(len(pts)):\n'
      '        for j in range(i + 1, len(pts)):\n'
      '            s += np.cross(pts[i], pts[j])\n'
-     '    return s\n',
-     files={"dummy_helper.py": "def cross(a, b):\n    return a[0] * b[1] - a[1] * b[0]\n"})
+     '    return s\n')
 
 # 规则 22：固定 .tmp 名喂给 os.replace
 case("atomic_tmp_unique", "check_atomic_tmp_unique",
@@ -124,16 +125,34 @@ case("test_exit_code", "check_test_exit_code",
      'if __name__ == "__main__":\n    run_all()\n',
      name="test_mutprobe_exit.py")
 
-# 已知盲区（expect=gap）：判据识别形态窄于缺陷形态，坏例不命中是**已知**的。
-# 不记为失败（否则闸门永远红），也不记为通过——它进 GAP 清单，逼人决定补判据还是接受窄化。
+# 2026-12-13 补判据后由 gap 升为 hit：按 numpy 来源识别，不靠「叫 cross 就算」
 case("polygon_area_bare_cross", "check_polygon_area_fan",
-     "裸调用 cross(...)（from numpy import cross）：判据只认 xx.cross()，此处漏判",
+     "裸调用 cross(...)（from numpy import cross）：按导入来源识别为 numpy 叉积",
      'from numpy import cross\n\ndef area(pts):\n    s = 0.0\n'
      '    for i in range(len(pts)):\n'
      '        for j in range(i + 1, len(pts)):\n'
      '            s += cross(pts[i], pts[j])\n'
+     '    return s\n')
+
+# 负控（clean）：补判据不能靠放宽到误报 —— 这两条一旦命中就是误报机器
+case("_clean_custom_cross", "check_polygon_area_fan",
+     "clean：自定义 cross()（本仓 eyediag_core.py 就有），不是 numpy，不该命中",
+     'def cross(a, b):\n    return 0\n\n'
+     'def area(pts):\n    s = 0.0\n'
+     '    for i in range(len(pts)):\n'
+     '        for j in range(i + 1, len(pts)):\n'
+     '            s += cross(pts[i], pts[j])\n'
      '    return s\n',
-     expect="gap")
+     expect="clean")
+
+case("_clean_unproven_cross", "check_polygon_area_fan",
+     "clean：np.cross() 但模块里没有 import numpy —— 来源无法证明，不判",
+     'def area(pts):\n    s = 0.0\n'
+     '    for i in range(len(pts)):\n'
+     '        for j in range(i + 1, len(pts)):\n'
+     '            s += np.cross(pts[i], pts[j])\n'
+     '    return s\n',
+     expect="clean")
 
 # 反例：干净文件必须不命中（防判据「无条件报红」）
 case("_clean_open_ok", "check_open_without_with",
@@ -153,9 +172,166 @@ case("_clean_encoding_ok", "check_open_no_encoding",
 
 # 需要外部环境的判据：显式 SKIP，写清原因，不计通过
 case("hardcoded_asset_name", "check_hardcoded_asset_name",
-     "代码字面量里出现资产名（需要账仓快照才能枚举资产名）",
-     'X = "char_lian_default"\n',
-     skip="需要 reports/ 账仓快照解析出资产名；空目录上 asset_names() 返回空，判据按设计自跳过")
+     "代码字面量里写死资产名（用例自带迷你账仓快照，不依赖真实 reports）",
+     'X = "丛雨"\n',
+     files={"reports/status.json":
+            '{"assets":[{"dir":"千恋万花-丛雨","asset_id":"A01","primary_outfit":"常服"}]}'})
+case("_clean_hardcoded_asset_name", "check_hardcoded_asset_name",
+     "clean：字面量不是任何资产名，不该命中",
+     'X = "完全无关的字符串"\n',
+     files={"reports/status.json":
+            '{"assets":[{"dir":"千恋万花-丛雨","asset_id":"A01","primary_outfit":"常服"}]}'},
+     expect="clean")
+
+
+# ── 环境能力清单 ───────────────────────────────────────────────────────────
+# 一次进程内检测，**全部探针共享同一份结论**。
+# 不让每条用例自己 try import bpy 决定跳不跳：同一轮里出现「这条认为 bpy 可用、
+# 那条认为不可用」的报告，比缺能力本身更难排查。
+CAPS_ALL = ("repository_tree", "asset_snapshot", "bpy", "git")
+
+
+def detect_environment(root: Path | None = None) -> dict:
+    """返回能力布尔表。`SKIP` 是这次运行的结论，不是判据的永久属性。"""
+    root = Path(root or ROOT)
+    caps = {"repository_tree": True,
+            "asset_snapshot": (root / "reports").is_dir() and any((root / "reports").glob("*/")),
+            "git": (root / ".git").exists()}
+    try:
+        import bpy  # noqa: F401   —— 只探测可导入性
+        caps["bpy"] = True
+    except Exception:                              # noqa: BLE001 —— 探测失败就是 False，不吞业务
+        caps["bpy"] = False
+    return caps
+
+
+# ── 30 项判据的探针覆盖登记 ────────────────────────────────────────────────
+# state=active        有可执行的坏例（可能因环境缺失在运行时降级为 SKIP）
+# state=not_implemented 尚未写出坏例，**必须**写原因；owner 由人指派，代码不猜
+#   用户的验收口径：P0 不是「30 项全做完」，而是「30 项都有明确的有效性状态，
+#   可执行的全部通过，不可执行的全部有可追踪原因和责任人」。
+GATE_COVERAGE: dict[str, dict] = {
+    "check_except_pass":          dict(state="active", requires=(), owner=""),
+    "check_inline_json_dump":     dict(state="active", requires=(), owner=""),
+    "check_open_without_with":    dict(state="active", requires=(), owner=""),
+    "check_open_no_encoding":     dict(state="active", requires=(), owner=""),
+    "check_dead_defs":            dict(state="active", requires=(), owner=""),
+    "check_dead_fallback":        dict(state="active", requires=(), owner=""),
+    "check_polygon_area_fan":     dict(state="active", requires=(), owner=""),
+    "check_atomic_tmp_unique":    dict(state="active", requires=(), owner=""),
+    "check_silent_broad_except":  dict(state="active", requires=(), owner=""),
+    "check_test_exit_code":       dict(state="active", requires=(), owner=""),
+    "check_hardcoded_asset_name": dict(state="active", requires=("asset_snapshot",), owner=""),
+    "check_scripts_increment":    dict(state="not_implemented",
+                                       requires=("git",),
+                                       reason="坏例要造「基线外新增根级脚本」，需要 git ls-tree 的已提交快照才有对照面",
+                                       owner=""),
+    "check_index_coverage":       dict(state="not_implemented", requires=("git",),
+                                       reason="覆盖率要跟 docs/016 索引比对，空目录上分母为 0，任何输入都是「全覆盖」",
+                                       owner=""),
+    "check_tools_registry":       dict(state="not_implemented", requires=("git",),
+                                       reason="台账对照盘上真实脚本集，需要仓库树而非单个坏例",
+                                       owner=""),
+    "check_family_health":        dict(state="not_implemented", requires=(),
+                                       reason="族目录引导唯一性/未定义名，需要能构造出完整族结构的合成树（未写）",
+                                       owner=""),
+    "check_public_layer":         dict(state="not_implemented", requires=(),
+                                       reason="公共层扇入/启动闭包，需要合成 15 件依赖图（未写）",
+                                       owner=""),
+    "check_blender_dep":          dict(state="not_implemented", requires=("bpy",),
+                                       reason="台账宿主声明与 import bpy 的对照，需要 blender 环境才能判定哪些算真依赖",
+                                       owner=""),
+    "check_blender_bypass":       dict(state="not_implemented", requires=(),
+                                       reason="绕过封装直调 blender 的形态未枚举（AST 可做，坏例未写）",
+                                       owner=""),
+    "check_three_cache_freshness": dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="三处缓存新鲜度要读真实读数文件的时间戳，空快照上恒绿",
+                                       owner=""),
+    "check_readout_abs_paths":    dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="要扫 reports 下 json 里的绝对路径；无账仓则无对象",
+                                       owner=""),
+    "check_readout_fingerprints": dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="同上：缺指纹要拿真实读数当输入",
+                                       owner=""),
+    "check_reports_root_growth":  dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="账仓根层增长是历史累积量，单次空目录无法构造",
+                                       owner=""),
+    "check_manifest_ref_surgical": dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="要一份真实 manifest + 交付件指针才有「外科式改动」的对照",
+                                       owner=""),
+    "check_outfit_source_alignment": dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="服装层与源件对齐，需要真实资产目录结构",
+                                       owner=""),
+    "check_uv_code_tables":       dict(state="not_implemented", requires=(),
+                                       reason="UV 码表一致性，坏例形态未枚举",
+                                       owner=""),
+    "check_uv_threshold_names":   dict(state="not_implemented", requires=(),
+                                       reason="阈值命名镜像，坏例形态未枚举",
+                                       owner=""),
+    "check_uv_threshold_mirror":  dict(state="not_implemented", requires=(),
+                                       reason="阈值三处镜像，坏例形态未枚举",
+                                       owner=""),
+    "check_flag_spec_mirror":     dict(state="not_implemented", requires=(),
+                                       reason="flag 规格镜像，坏例形态未枚举",
+                                       owner=""),
+    "check_pose_mode_on_save":    dict(state="not_implemented", requires=("bpy",),
+                                       reason="存盘时 pose mode，只能在 blender 内构造",
+                                       owner=""),
+    "check_def_drift":            dict(state="not_implemented", requires=(),
+                                       reason="def 漂移要对照历史签名，需要 git 或签名基线",
+                                       owner=""),
+    "check_entry_convention":     dict(state="not_implemented", requires=(),
+                                       reason="入口约定，坏例形态未枚举",
+                                       owner=""),
+    "check_rc_wording":           dict(state="not_implemented", requires=(),
+                                       reason="rc 措辞对照，坏例形态未枚举",
+                                       owner=""),
+    "check_stdio_guard":          dict(state="not_implemented", requires=(),
+                                       reason="stdio 兜底，坏例形态未枚举",
+                                       owner=""),
+    "check_visible_banner":       dict(state="not_implemented", requires=(),
+                                       reason="可见横幅，需要「跑起来看得见」的判据，空目录无从谈起",
+                                       owner=""),
+    "check_docs_refs":            dict(state="not_implemented", requires=(),
+                                       reason="文档引用，坏例形态未枚举",
+                                       owner=""),
+    "check_docs_work_refs":       dict(state="not_implemented", requires=(),
+                                       reason="文档 work 引用，坏例形态未枚举",
+                                       owner=""),
+    "check_index":                dict(state="not_implemented", requires=(),
+                                       reason="索引页一致性，坏例形态未枚举",
+                                       owner=""),
+    "check_shim_copies":          dict(state="not_implemented", requires=(),
+                                       reason="转发层副本一致，坏例形态未枚举",
+                                       owner=""),
+    "check_unbound_names":        dict(state="not_implemented", requires=(),
+                                       reason="未绑定名分析，坏例形态未枚举",
+                                       owner=""),
+    "check_render_common_mirror":  dict(state="not_implemented", requires=(),
+                                       reason="三脚本口径同源，要三个真脚本同时在场才判得出分叉",
+                                       owner=""),
+    "check_asset_ptr_canonical":  dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="资产指针形态（仓根相对 vs 资产目录相对）要真实 manifest 才判得出",
+                                       owner=""),
+    "check_exit_code_contract":   dict(state="not_implemented", requires=(),
+                                       reason="要造「被 run.py 子进程调用的脚本里 raise SystemExit(str)」，"
+                                              "而 called 集合由 run.py 的 subprocess 调用点决定，空目录上恒跳过",
+                                       owner=""),
+    "check_exit_in_library":      dict(state="not_implemented", requires=(),
+                                       reason="库内 sys.exit 判定依赖「什么算库文件」的目录口径，坏例未定",
+                                       owner=""),
+    "check_import_order":         dict(state="not_implemented", requires=(),
+                                       reason="导入序规则的分组口径未枚举，坏例未写",
+                                       owner=""),
+    "check_mixed_return":         dict(state="not_implemented", requires=(),
+                                       reason="同一函数混用 return 与 return None 的判定形态未枚举",
+                                       owner=""),
+    "check_readout_fingerprints": dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="缺指纹要拿真实读数当输入", owner=""),
+    "check_accounts_missing":     dict(state="not_implemented", requires=("asset_snapshot",),
+                                       reason="账目缺失对照，需要账仓",
+                                       owner=""),
+}
 
 
 def _hit(res, badname: str) -> bool:
@@ -172,13 +348,21 @@ def _hit(res, badname: str) -> bool:
     return False
 
 
-def run_case(c: dict, fn_obj=None) -> dict:
-    """`fn_obj` 用于自证测试注入假判据（不碰 toollint_rules 真身）。"""
+def run_case(c: dict, fn_obj=None, env: dict | None = None) -> dict:
+    """`fn_obj` 注入假判据供自证；`env` 是共享能力表，缺能力即降级为 SKIP。"""
     out = dict(rule=c["rule"], fn=c["fn"], desc=c["desc"], expect=c["expect"],
-               ok=False, skip=c["skip"], ms=0.0, detail="")
-    if c["skip"]:
+               ok=False, skip=c.get("skip", ""), ms=0.0, detail="",
+               missing=[])
+    if c.get("requires"):
+        env = env if env is not None else detect_environment()
+        missing = [x for x in c["requires"] if not env.get(x)]
+        if missing:
+            out["ok"] = True
+            out["missing"] = missing
+            out["skip"] = "缺能力：" + ", ".join(missing)
+            return out
+    if out["skip"]:
         out["ok"] = True
-        out["skip"] = c["skip"]
         return out
 
     import toollint_rules as R
@@ -192,6 +376,7 @@ def run_case(c: dict, fn_obj=None) -> dict:
     try:
         (tmp / badname).write_text(c["body"], encoding="utf-8")
         for name, text in c["files"].items():
+            (tmp / name).parent.mkdir(parents=True, exist_ok=True)   # 支持 reports/status.json 这类子路径
             (tmp / name).write_text(text, encoding="utf-8")
         t = time.perf_counter()
         try:
@@ -219,56 +404,197 @@ def run_case(c: dict, fn_obj=None) -> dict:
     return out
 
 
+def registered_gates(root: Path | None = None) -> set[str]:
+    """`toollint.run` 真正调用的判据集——从源码 AST 取，不手抄。
+
+    2026-12-13 的两个口径修正都发生在这条上：
+      · 只认 `Call(func=Name)` 时漏掉 `_trules.check_xxx()` 的 11 条（规则 18–30）；
+      · 漏掉它们的原因与「未归因 15.2s」是同一个：`_prof_wrap` 只包了本模块 globals。
+    所以这里的口径必须是 46（= toollint 30 + toollint_rules 17 中实际被调用的），
+    不是早先账单上的 30。
+    """
+    import ast as _ast
+    t = _ast.parse((Path(root or ROOT) / "toollint.py").read_text(encoding="utf-8"))
+    for n in t.body:
+        if isinstance(n, _ast.FunctionDef) and n.name == "run":
+            got = set()
+            for c in _ast.walk(n):
+                if not isinstance(c, _ast.Call):
+                    continue
+                f = c.func
+                if isinstance(f, _ast.Name) and f.id.startswith("check_"):
+                    got.add(f.id)
+                elif isinstance(f, _ast.Attribute) and f.attr.startswith("check_"):
+                    got.add(f.attr)
+            return got
+    return set()
+
+
+def gate_table() -> dict:
+    """判据 → 登记项 + 用例清单（完整性检查的输入）。"""
+    by_fn: dict = {}
+    for c in CASES:
+        by_fn.setdefault(c["fn"], []).append(c)
+    out = {}
+    for gate, meta in GATE_COVERAGE.items():
+        out[gate] = dict(state=meta["state"], reason=meta.get("reason", ""),
+                         owner=meta.get("owner", ""),
+                         requires=list(meta.get("requires", ())),
+                         cases=[c["rule"] for c in by_fn.pop(gate, [])])
+    for gate, cases in by_fn.items():          # 有坏例但没登记
+        out[gate] = dict(state="unregistered", reason="有坏例但没进 GATE_COVERAGE",
+                         owner="", requires=[], cases=[c["rule"] for c in cases])
+    return out
+
+
+def integrity(gates: dict) -> list[str]:
+    """完整性缺口：登记不全、active 却无坏例、not_implemented 无原因。
+
+    这三类都**不算运行失败**，但它们让「30 项都有明确状态」这句话变假，
+    所以 --strict 下必须拦住。
+    """
+    bad = []
+    reg = registered_gates()
+    for gate in sorted(reg - set(gates)):
+        bad.append(f"{gate}: 判据已在 run() 里执行，但没有任何有效性登记")
+    for gate in sorted(set(gates) - reg):
+        bad.append(f"{gate}: 登记了但 run() 不调用（陈旧登记）")
+    for gate, g in sorted(gates.items()):
+        if g["state"] == "unregistered":
+            bad.append(f"{gate}: 有坏例但未登记")
+        elif g["state"] == "active" and not g["cases"]:
+            bad.append(f"{gate}: 登记 active 但没有可执行坏例")
+        elif g["state"] == "not_implemented" and not g["reason"]:
+            bad.append(f"{gate}: not_implemented 未写原因")
+    return bad
+
+
+def _append_history(rec: dict) -> None:
+    """历史有效性：只记摘要，同摘要 1 小时内不重复写（防每次 selftest 都涨一行）。"""
+    import datetime as _dt
+    hp = ROOT / "baselines" / "probe_history.jsonl"
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        last = hp.read_text(encoding="utf-8").strip().splitlines()[-1] if hp.exists() else ""
+        prev = _json.loads(last) if last else None
+    except Exception:                          # noqa: BLE001 —— 历史坏了不影响本次判定
+        prev = None
+    now = _dt.datetime.now().astimezone()
+    if prev and prev.get("summary") == rec["summary"]:
+        try:
+            age = now - _dt.datetime.fromisoformat(prev["at"])
+            if age.total_seconds() < 3600:
+                return
+        except Exception:                      # noqa: BLE001
+            pass
+    with hp.open("a", encoding="utf-8") as fp:
+        fp.write(_json.dumps(rec, ensure_ascii=False) + "\n")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="判据变异探针")
-    ap.add_argument("--only", default="", help="只跑名字含该子串的用例")
-    ap.add_argument("--json", default="", help="结果另存为 JSON")
-    ap.add_argument("-q", "--quiet", action="store_true", help="只打表格与总判词")
+    ap.add_argument("--only", default="", help="只跑名字含该子串的判据或用例")
+    ap.add_argument("--json", default="", help="明细另存为 JSON")
+    ap.add_argument("--strict", action="store_true",
+                    help="完整性/盲区/失败任一存在即 rc=1（发布前用）")
+    ap.add_argument("--no-report", action="store_true", help="不写 baselines/probe_report.json")
+    ap.add_argument("-q", "--quiet", action="store_true")
     a = ap.parse_args(argv[1:])
 
-    picked = [c for c in CASES if a.only in c["rule"]] if a.only else list(CASES)
+    env = detect_environment()
+    picked = [c for c in CASES if (a.only in c["rule"] or a.only in c["fn"])] if a.only else list(CASES)
     if not picked:
         print(f"没有匹配 {a.only!r} 的用例")
         return 1
 
     t0 = time.perf_counter()
-    rows = [run_case(c) for c in picked]
+    rows = [run_case(c, env=env) for c in picked]
     total = time.perf_counter() - t0
 
     if not a.quiet:
-        print(f"{'判据':<26}{'用例':<26}{'预期':<8}{'实测':<8}{'耗时':>8}  说明")
-        print("-" * 104)
-    for r in rows:
-        got = "SKIP" if r["skip"] else ("命中" if r["ok"] and r["expect"] == "hit" else
-                                        "未命中" if r["expect"] == "hit" else
-                                        "盲区" if r["expect"] == "gap" else
-                                        "干净")
-        if not r["ok"]:
-            got = "✗ 失败"
-        print(f"{r['fn']:<26}{r['rule']:<26}{r['expect']:<8}{got:<8}{r['ms']:>7.0f}ms  {r['detail']}")
+        print(f"{'判据':<30}{'用例':<26}{'预期':<7}{'实测':<7}{'耗时':>8}  说明")
+        print("-" * 112)
+    for r in (rows if not a.quiet else []):
+        if r["skip"]:
+            got = "SKIP"
+        elif r["expect"] == "hit":
+            got = "命中" if r["ok"] else "✗ 失败"
+        elif r["expect"] == "gap":
+            got = "盲区"
+        else:
+            got = "干净" if r["ok"] else "✗ 误报"
+        print(f"{r['fn']:<30}{r['rule']:<26}{r['expect']:<7}{got:<7}{r['ms']:>7.0f}ms  {r['detail']}")
 
     bad = [r for r in rows if not r["ok"]]
     skipped = [r for r in rows if r["skip"]]
     gaps = [r for r in rows if r["expect"] == "gap" and not r["skip"]]
-    hits_n = len([r for r in rows if r["ok"] and r["expect"] == "hit" and not r["skip"]])
+    hit_n = len([r for r in rows if r["ok"] and r["expect"] == "hit" and not r["skip"]])
+    clean_n = len([r for r in rows if r["ok"] and r["expect"] == "clean" and not r["skip"]])
+
+    gates = gate_table()
+    gaps_reg = integrity(gates)
+    active = len([g for g in gates.values() if g["state"] == "active"])
+    ni = len([g for g in gates.values() if g["state"] == "not_implemented"])
+
     print()
-    print(f"判据变异探针：{hits_n} 命中 / {len(bad)} 失败 / {len(gaps)} 已知盲区 / "
-          f"{len(skipped)} SKIP，{total:.1f}s")
+    print(f"判据变异探针：{hit_n} 命中 / {len(bad)} 失败 / {clean_n} 负控放行 / "
+          f"{len(gaps)} 已知盲区 / {len(skipped)} SKIP，{total:.2f}s")
+    envline = ", ".join("%s=%s" % (k, "Y" if v else "N") for k, v in env.items())
+    print(f"判据覆盖：{len(gates)} 项登记 = {active} active + {ni} not_implemented；本轮环境 {envline}")
+    if gaps_reg:
+        print("完整性缺口：")
+        for x in gaps_reg:
+            print("  - " + x)
     if skipped:
-        print("SKIP（不计通过，只记原因）：")
+        print("SKIP（运行时能力结论，不计通过）：")
         for r in skipped:
-            print(f"  - {r['rule']}: {r['skip']}")
+            print(f"  - {r['rule']}：{r['skip']}")
     if gaps:
-        print("已知盲区（判据抓不到，待决定补判据或接受窄化）：")
+        print("已知盲区：")
         for r in gaps:
-            print(f"  - {r['rule']}（{r['fn']}）：{r['desc']}")
+            print(f"  - {r['rule']}：{r['desc']}")
     if bad:
         print("失败项：")
         for r in bad:
             print(f"  - {r['rule']}（{r['fn']}）：{r['detail']}")
+    unowned = [g for g, v in gates.items() if v["state"] == "not_implemented" and not v["owner"]]
+    if unowned:
+        print(f"待指派责任人：{len(unowned)} 项 not_implemented（owner 不自动猜）")
 
+    summary = dict(hit=hit_n, fail=len(bad), clean=clean_n, gap=len(gaps),
+                   skip=len(skipped), active=active, not_implemented=ni,
+                   unregistered=len([g for g in gates.values() if g["state"] == "unregistered"]),
+                   integrity=len(gaps_reg))
+    rec = dict(version=1, at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+               env=env, summary=summary,
+               failing=[r["rule"] for r in bad])
     if a.json:
-        Path(a.json).write_text(_json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        Path(a.json).write_text(_json.dumps(dict(summary=summary, rows=rows, gates=gates),
+                                            ensure_ascii=False, indent=1), encoding="utf-8")
+    if not a.no_report:
+        rp = ROOT / "baselines" / "probe_report.json"
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(_json.dumps(dict(summary=summary, env=env, gates=gates,
+                                       at=rec["at"]), ensure_ascii=False, indent=1), encoding="utf-8")
+        _append_history(rec)
+
+    if a.strict:
+        blockers = []
+        if bad:
+            blockers.append(f"失败 {len(bad)}")
+        if gaps_reg:
+            blockers.append(f"完整性缺口 {len(gaps_reg)}")
+        if gaps:
+            blockers.append(f"盲区 {len(gaps)}")
+        if skipped:
+            blockers.append(f"SKIP {len(skipped)}")
+        if unowned:
+            # 用户的验收口径：不可执行项必须有可追踪原因**和责任人**。
+            # 只登记不指派人 = 另一种假绿（46 项都登记、35 项永远不跑）。
+            blockers.append(f"无责任人 {len(unowned)}")
+        if blockers:
+            print("严格模式阻断：" + " / ".join(blockers) + " → rc=1")
+            return 1
     return 1 if bad else 0
 
 

@@ -2217,23 +2217,28 @@ def _prof_wrap() -> None:
     2026-12-13 实测账单：three_cache 14.1s / tools_registry 7.6s / blender_bypass 5.7s /
     readout_abs_paths 5.5s / blender_dep 4.3s / scan_stats 4.1s，总 90.9s。
     """
-    g = globals()
-    for n in [x for x in list(g)
-              if (x.startswith("check_") or x == "scan_stats") and callable(g[x])]:
-        f = g[n]
-        if getattr(f, "_prof_wrapped", False):
-            continue
+    import toollint_rules as _tr
 
-        def mk(f, n):
-            def wrapped(*a, **k):
-                t = __import__("time").perf_counter()
-                try:
-                    return f(*a, **k)
-                finally:
-                    _PROF_ROWS.append((n, __import__("time").perf_counter() - t))
-            wrapped._prof_wrapped = True
-            return wrapped
-        g[n] = mk(f, n)
+    def mk(f, n):
+        def wrapped(*a, **k):
+            t = __import__("time").perf_counter()
+            try:
+                return f(*a, **k)
+            finally:
+                _PROF_ROWS.append((n, __import__("time").perf_counter() - t))
+        wrapped._prof_wrapped = True
+        return wrapped
+
+    # 两个模块都要包。2026-12-13 定位「未归因 15.2s」时发现：规则 18–30 的实现体在
+    # `toollint_rules` 里，run 通过 `_trules.check_xxx()` 调用，只包本模块 globals 时
+    # 它们**照跑但从不计时**——账单因此系统性漏掉 11 条规则，而账单是性能决定的唯一依据。
+    for g in (globals(), vars(_tr)):
+        for n in [x for x in list(g)
+                  if (x.startswith("check_") or x == "scan_stats") and callable(g[x])]:
+            f = g[n]
+            if getattr(f, "_prof_wrapped", False):
+                continue
+            g[n] = mk(f, n)
 
 
 def _prof_report() -> None:
@@ -2242,7 +2247,7 @@ def _prof_report() -> None:
     wall = __import__("time").perf_counter() - _PROF_T0 if _PROF_T0 else 0.0
     print(f"[profile] 计到 {accounted:.1f}s / {len(rows)} 项；"
           f"wall {wall:.1f}s；未归因 {max(wall - accounted, 0):.1f}s")
-    for n, v in rows[:15]:
+    for n, v in rows:          # 全打：藏掉第 16 项以后的会让「30 项」这个数字无法复核
         print(f"[profile] {v:6.2f}s {n}")
 
 

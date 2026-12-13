@@ -1,0 +1,1 @@
+{"version": 1, "at": "2026-12-13T13:40:22+0800", "env": {"repository_tree": true, "asset_snapshot": true, "git": true, "bpy": false}, "summary": {"hit": 12, "fail": 0, "clean": 6, "gap": 0, "skip": 0, "active": 11, "not_implemented": 35, "unregistered": 0, "integrity": 0}, "failing": []}

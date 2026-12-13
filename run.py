@@ -4337,6 +4337,27 @@ def _selftest_verdict(total: int, bad, envmiss):
     return 0, line
 
 
+def _run_probe(strict: bool = False) -> int:
+    """跑 gate_mutation_probe（子进程，隔离子进程级缓存与 sw），落 baselines/probe_report.json。
+
+    为什么单独起进程而不是 import：探针要动 `toollint_rules` 的模块级缓存与
+    `_TRACKED_CACHE` 之类的进程内状态，跟 selftest 同一进程跑会互相污染观测值。
+    """
+    cmd = [sys.executable, str(HERE / "gate_mutation_probe.py"), "-q"]
+    if strict:
+        cmd.append("--strict")
+    try:
+        r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300)
+    except subprocess.TimeoutExpired:
+        print("  × 探针超时 >300s")
+        return 124
+    tail = [ln for ln in ((r.stdout or "") + (r.stderr or "")).splitlines() if ln.strip()]
+    for ln in tail[-8:]:
+        print("  " + ln)
+    return r.returncode
+
+
 def cmd_selftest(a) -> int:
     """跑 `_rigcheck/test_*.py`（R31-F3：这批件此前只在注释里被引用，没有任何执行入口）。
 
@@ -4394,6 +4415,15 @@ def cmd_selftest(a) -> int:
               + ", ".join(f"{n}（{m}）" for n, m in envmiss))
     if bad:
         print("× 未通过：" + ", ".join(bad))
+
+    # 判据变异探针：测试件里已含探针**自证**（探针会不会抓死判据/误报），
+    # 这里是另一层——跑一遍真实探针并落机器可读报告，回答「46 项判据今天的有效性状态」。
+    # 不放进 pre-commit：pre-commit 的职责是拦住本次提交引入的已知问题，
+    # 探针的职责是证明检查体系本身还有效，两者节拍不同（用户 2026-12-13 拍板）。
+    print()
+    prc = _run_probe(a.probe_strict)
+    if bad or prc:
+        return 1 if bad else prc
     return rc
 
 
@@ -6201,6 +6231,8 @@ def _parse_gate(sub, common):
     st = sub.add_parser("selftest", help="跑 _rigcheck/test_*.py（cwd 固定主仓根，一次跑全并汇总）",
                         parents=[common])
     st.add_argument("--only", default="", help="只跑名字含此子串的测试件")
+    st.add_argument("--probe-strict", action="store_true",
+                    help="跑完测试后再以严格模式跑判据变异探针：存在盲区/SKIP/失败即 rc=1（发布前用）")
     st.set_defaults(func=cmd_selftest)
 
 

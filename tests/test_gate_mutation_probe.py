@@ -88,6 +88,53 @@ class T(unittest.TestCase):
         hit = [r for r in rows if r["ok"] and r["expect"] == "hit" and not r["skip"]]
         self.assertGreaterEqual(len(hit), 10, "命中的判据数太少，可能大批判据都是死的")
 
+    # ── 7. 能力升级：SKIP 是运行时结论，不是判据的永久属性 ────────────
+    def test_capability_gate_upgrades_on_env_recovery(self):
+        """同一用例：缺能力时 SKIP，能力恢复后必须真跑并命中。
+
+        这条防的是一种很隐蔽的假绿：把「没能力」写成用例的永久 skip 文案，
+        以后环境好了也再没人跑它，报告上永远显示「已处理」。
+        """
+        c = dict(rule="t", fn="check_except_pass", desc="t",
+                 body='def f():\n    try:\n        g()\n    except ValueError:\n        pass\n',
+                 expect="hit", skip="", files={}, name="_mutprobe_t.py",
+                 requires=("asset_snapshot",))
+        off = {"repository_tree": True, "asset_snapshot": False, "git": True, "bpy": False}
+        r1 = G.run_case(c, env=off)
+        self.assertTrue(r1["skip"], "缺 asset_snapshot 却没降级为 SKIP")
+        self.assertIn("asset_snapshot", r1["skip"])
+
+        on = dict(off, asset_snapshot=True)
+        r2 = G.run_case(c, env=on)
+        self.assertEqual("", r2["skip"], "能力恢复后仍在 SKIP——SKIP 被写成了永久属性")
+        self.assertTrue(r2["ok"], "能力恢复后没跑出命中")
+        self.assertEqual([], r2["missing"])
+
+    # ── 8. 完整性：46 项判据全部有明确状态 ────────────────────────────
+    def test_integrity_has_no_gap(self):
+        gates = G.gate_table()
+        self.assertEqual([], G.integrity(gates),
+                         "有判据没有有效性登记，或登记了但 run() 不调用")
+
+    def test_registered_gate_count_matches_run(self):
+        """口径钉死：run() 实际调用 46 项。
+
+        这个数字曾经是 30，因为 `_prof_wrap` 只包本模块 globals、漏了
+        `_trules.check_*` 的 11 条——账单上的「30 项」本身就是漏计时的产物。
+        数字变化时必须有人明确改这一行，而不是悄悄漂移。
+        """
+        reg = G.registered_gates()
+        self.assertGreaterEqual(len(reg), 40, f"注册判据数异常偏少：{len(reg)}")
+        self.assertEqual(set(), reg - set(G.GATE_COVERAGE), "有判据在 run() 里执行但没有登记")
+        self.assertEqual(set(), set(G.GATE_COVERAGE) - reg, "有登记项 run() 根本不调用")
+
+    def test_active_gates_all_have_executable_case(self):
+        for gate, g in G.gate_table().items():
+            if g["state"] == "active":
+                self.assertTrue(g["cases"], f"{gate} 登记 active 却没有坏例")
+            else:
+                self.assertTrue(g["reason"], f"{gate} 不是 active，但没写原因")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
