@@ -89,6 +89,7 @@
   "symbols",
   "table",
   "task",
+  "texaudit",
   "texlink",
   "texprobe",
   "texstamp",
@@ -5300,6 +5301,61 @@
    "dest": "no_cache",
    "flags": [
     "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "texaudit": [
+  {
+   "action": "_StoreAction",
+   "default": "<root>/_rigcheck/reports/texture/textures.json",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "md",
+   "flags": [
+    "--md"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "only",
+   "flags": [
+    "--only"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "quiet",
+   "flags": [
+    "--quiet"
    ],
    "nargs": 0
   },

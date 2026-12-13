@@ -19,6 +19,10 @@ import numpy as _np
 def components(n, edges):
     """并查集求连通分量。返回 (labels, sizes)，labels ∈ [0, k)，按壳体积从大到小重编号。"""
     n = int(n)
+    # set/frozenset 不能直接 np.asarray（TypeError: ... not 'set'，rigfit 读数踩过）。
+    # 排序只为了跨调用稳定，并查集结果与顺序无关。
+    if isinstance(edges, (set, frozenset)):
+        edges = sorted(tuple(e) for e in edges)
     uf = UnionFind(n)
     for a, b in _np.asarray(edges, dtype=_np.int64).reshape(-1, 2):
         uf.union(int(a), int(b))
