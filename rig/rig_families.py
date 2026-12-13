@@ -147,7 +147,9 @@ def verdict(mass: dict, total: float | None = None, names=None) -> dict:
     """mass = {bone_name: 权重质量}；names = 骨架里的全部骨名（缺省就用 mass 的键）。
 
     `names` 要全：0 权重的骨不在 mass 里，但它们决定脊柱链的长度与头颈回退判定。
-    返回 families / flags / verdict / findings。findings 是给闸门用的 [(level, code, msg)]。
+    返回 families / flags / verdict / findings。findings 是给闸门用的
+    [(level, code, msg)] 或 [(level, code, msg, where)]——where 只放「哪根骨/哪条链」，
+    让下游（查看器 / 报告）能把判词定位到 3D 里的骨，而不是只有一句人话。
     """
     total = sum(mass.values()) if total is None else total
     cls = classify_all(list(names) if names is not None else list(mass.keys()))
@@ -175,16 +177,23 @@ def verdict(mass: dict, total: float | None = None, names=None) -> dict:
             # 整族在这张网格上没有任何权重：骨不存在，或存在但一个顶点都没分到
             lvl = "FAIL" if fam in CORE else "WARN"
             flags.append(f"EMPTY_CHAIN:{fam}（整族 0 权重）")
-            findings.append((lvl, "EMPTY_CHAIN", f"{fam} 整族 0 权重：这条链在引擎里不会动"))
+            fam_bones = sorted(b for b in (names or mass)
+                               if (cls.get(b, family_of(b))[0]) == fam)
+            findings.append((lvl, "EMPTY_CHAIN", f"{fam} 整族 0 权重：这条链在引擎里不会动",
+                             {"family": fam, "bones": fam_bones}))
         elif own < 1.0 and hlp > 5.0:
             # 主骨贡献几乎为零，形变全靠同族 twist/tweak 子骨（Tripo 的典型病灶）。
             # R38-F66：阈值按口径 >5%（原实现 >0 会把 0.9% 的正常微量 twist 承重判成失能）；
             # FAIL 只属 CORE 铰链，其余族只 WARN——与 docstring 的级别表一致。
             lvl = "FAIL" if fam in CORE else "WARN"
             flags.append(f"TWIST_FED:{fam}（主骨 {own}% / twist 子骨 {hlp}%）")
+            main_b = max((b for b in (names or mass)
+                          if (cls.get(b, family_of(b))[0]) == fam and b in mass),
+                         key=lambda b: mass[b], default=None)
             findings.append((lvl, "TWIST_FED",
                              f"{fam} 主骨自身仅 {own}%，同族 twist 子骨吃 {hlp}%——"
-                             "主骨转动不直接驱动形变，铰链处没有权重过渡（整条肢体刚性平移）"))
+                             "主骨转动不直接驱动形变，铰链处没有权重过渡（整条肢体刚性平移）",
+                             {"bones": [main_b] if main_b else []}))
         elif own < 1.0 and fam in CORE:
             # 主骨几乎不承重、又没有替代骨 —— 只记录不判定。
             # 实测这条在自家件上是纯噪声：丛雨的颈 0.24%、碧蓝独角兽的髋 0.28%，
@@ -199,11 +208,11 @@ def verdict(mass: dict, total: float | None = None, names=None) -> dict:
             flags.append(f"TOO_DOMINANT:{b} {pct:.1f}%")
             findings.append(("WARN", "TOO_DOMINANT",
                              f"{b} 单骨吃 {pct:.1f}% 权重（>{TOO_DOMINANT_PCT:.0f}%）："
-                             "整片糊在一根骨上，弯曲会整块拖动"))
+                             "整片糊在一根骨上，弯曲会整块拖动", {"bones": [b]}))
 
     # R38-F66：verdict 只跟 findings 的**级别**走（FAIL 才算硬伤）。
     # 旧写法按 flag 文本前缀判，非 CORE 的 WARN 也会把整副骨架打成 SUSPECT。
-    hard = any(lvl == "FAIL" for lvl, _, _ in findings)
+    hard = any(f[0] == "FAIL" for f in findings)
     return {
         "families": rows,
         "flags": flags,

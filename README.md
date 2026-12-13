@@ -52,6 +52,8 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 跳过        形变探针｜截图回归｜动作可用性（需 Blender）
 ```
 
+判词带**定位**：能指到具体位置的 finding 会多一个 `where` 字段（`{"verts":[顶点号],"count":8}` / `{"rows":[...]}` / `{"joint":i}` / `{"bones":["Head"]}`），样例只存前 64 个、总数在 `count`——给查看器/自动化留高亮入口，又不把报告撑大。指数是全件全局索引（多 primitive 不重号），算不出来就没有 `where`，不编占位。
+
 退出码：`0` 过 / `1` 没过 / `2` 没跑成（路径、格式、探针崩溃）。接 CI 加 `--strict` 把 WARN 也算失败；机器可读报告在 `./.quickcheck/quickcheck.json`。
 
 改完文档、样例或打包配置，跑一条 `python3 _rigcheck/run.py pkgcheck` 自检：它会重新核依赖声明、console 入口、样例 sha、样例真跑结果，以及本 README 里命令指向的文件是否还在。红项会直接砸掉上面这段快速开始。加 `--venv` 更狠：现建一个空 venv、`pip install -e` 装一遍、再用装出来的 `rigcheck` 跑样例（需联网，约半分钟）。

@@ -151,8 +151,13 @@ def gate(path, edge_mm=0.0, reports_dir=None):
         rec["verdict"] = "FAIL"
         return rec
 
-    def add(level, code, msg):
-        rec["findings"].append({"level": level, "code": code, "msg": msg})
+    def add(level, code, msg, where=None):
+        # where = 可选定位：{"verts": [...]} / {"rows": [...]} / {"joint": i} / {"bones": [...]}。
+        # 只放能证明的坐标，算不出来就不放——下游（查看器高亮）按「有就画、没有就不画」处理。
+        f = {"level": level, "code": code, "msg": msg}
+        if where:
+            f["where"] = where
+        rec["findings"].append(f)
 
     meshes = g.get("meshes", [])
     skins = g.get("skins", [])
@@ -182,6 +187,9 @@ def gate(path, edge_mm=0.0, reports_dir=None):
     prim_with_weight_no_skin = 0
     prim_j_no_w = prim_w_no_j = 0   # R38-F12：结构对必须逐 primitive 判（文件级 OR 会洗绿）
     weights_unread = 0
+    # 判词定位样本：只存前 WHERE_CAP 个索引，总数留在 count 里，避免一条病把 JSON 撑大。
+    WHERE_CAP = 64
+    zero_ids, wsum_ids, infl_vid = [], [], None
 
     # 权重解剖：joint 索引 → 骨名（取第一个 skin 的调色板；本项目资产均单 skin）
     joint_names = []
@@ -193,6 +201,7 @@ def gate(path, edge_mm=0.0, reports_dir=None):
     for mi, m in enumerate(meshes):
         for pi, p in enumerate(m.get("primitives", [])):
             at = p.get("attributes", {})
+            vert_base = total_verts          # 多 primitive 时索引必须接续，不能从 0 重来
             morph += len(p.get("targets") or [])
             if "POSITION" in at:
                 acc = g["accessors"][at["POSITION"]]
@@ -245,8 +254,16 @@ def gate(path, edge_mm=0.0, reports_dir=None):
                         wsum_max = fmax if wsum_max is None else max(wsum_max, fmax)
                         wsum_bad += int(_np.count_nonzero(_np.abs(s - 1.0) > 0.01))
                         zero_w += int(_np.count_nonzero(s < 1e-6))
-                        max_infl = max(max_infl,
-                                       int(_np.count_nonzero(w64 > 1e-6, axis=1).max()))
+                        if len(zero_ids) < WHERE_CAP:
+                            zero_ids.extend(int(vert_base + i)
+                                            for i in _np.flatnonzero(s < 1e-6)[:WHERE_CAP - len(zero_ids)])
+                        if len(wsum_ids) < WHERE_CAP:
+                            wsum_ids.extend(int(vert_base + i) for i in
+                                            _np.flatnonzero(_np.abs(s - 1.0) > 0.01)[:WHERE_CAP - len(wsum_ids)])
+                        row_infl = _np.count_nonzero(w64 > 1e-6, axis=1)
+                        if cnt_n and int(row_infl.max()) > max_infl:
+                            infl_vid = int(vert_base + int(row_infl.argmax()))
+                        max_infl = max(max_infl, int(row_infl.max()))
                         if joint_names and fast_j is not None:
                             nrow = min(cnt_n, fast_j.shape[0])  # JOINTS 较短时按原 ri<len(jrows) 截断
                             if nrow:
@@ -272,9 +289,15 @@ def gate(path, edge_mm=0.0, reports_dir=None):
                             wsum_max = s if wsum_max is None else max(wsum_max, s)
                             if abs(s - 1.0) > 0.01:
                                 wsum_bad += 1
+                                if len(wsum_ids) < WHERE_CAP:
+                                    wsum_ids.append(vert_base + ri)
                             if s < 1e-6:
                                 zero_w += 1
-                            max_infl = max(max_infl, sum(1 for x in row if x > 1e-6))
+                                if len(zero_ids) < WHERE_CAP:
+                                    zero_ids.append(vert_base + ri)
+                            n_infl = sum(1 for x in row if x > 1e-6)
+                            if n_infl > max_infl:
+                                max_infl, infl_vid = n_infl, vert_base + ri
                             # 权重解剖：按骨累加质量（顺带，不额外遍历）
                             if jrows and ri < len(jrows) and joint_names:
                                 for ji, wv in zip(jrows[ri], row):
@@ -346,11 +369,14 @@ def gate(path, edge_mm=0.0, reports_dir=None):
         add("FAIL", "RIG_EMPTY_SKIN", "skin 存在但 joints 为空")
     if skins and jmax >= joint_total:
         add("FAIL", "JOINT_INDEX_OOR",
-            f"JOINTS_0 里出现索引 {jmax}，但 skin 只有 {joint_total} 个 joints")
+            f"JOINTS_0 里出现索引 {jmax}，但 skin 只有 {joint_total} 个 joints",
+            {"joint": int(jmax)})
     if zero_w:
-        add("FAIL", "UNWEIGHTED_VERTS", f"{zero_w} 个顶点权重全 0（会被甩到原点）")
+        add("FAIL", "UNWEIGHTED_VERTS", f"{zero_w} 个顶点权重全 0（会被甩到原点）",
+            {"verts": zero_ids, "count": zero_w})
     if wsum_bad:
-        add("FAIL", "WEIGHT_SUM", f"{wsum_bad} 行权重和偏离 1.0 超过 0.01")
+        add("FAIL", "WEIGHT_SUM", f"{wsum_bad} 行权重和偏离 1.0 超过 0.01",
+            {"rows": wsum_ids, "count": wsum_bad})
 
     if has_j1:
         add("WARN", "JOINTS_1",
@@ -358,7 +384,8 @@ def gate(path, edge_mm=0.0, reports_dir=None):
             "但导入/运行支持不一——glTFast/UE Interchange 截断到 4，Godot 丢弃第二组；"
             "当前交付链路按 4，多组只为探针留档")
     if LIM.over("glb_gate", "influences", max_infl):
-        add("WARN", "MAX_INFLUENCES", f"单顶点最多 {max_infl} 骨影响（目标 ≤4）")
+        add("WARN", "MAX_INFLUENCES", f"单顶点最多 {max_infl} 骨影响（目标 ≤4）",
+            {"verts": [infl_vid], "count": 1} if infl_vid is not None else None)
     # Unity 单个 skinned mesh 的 skin 调色板上限 256（超出会拆分或直接报错）；UE 更高、
     # glTF 本身不设限，所以只 WARN。这条是真踩到的：ARP 导了 339 joint，其中 310 个空组。
     if LIM.over("glb_gate", "joints", joint_total):
@@ -438,8 +465,9 @@ def gate(path, edge_mm=0.0, reports_dir=None):
             "top_bones": [{"bone": b, "pct": round(100 * w / total_mass, 2)}
                           for b, w in bone_mass.most_common(5)],
         }
-        for lvl, code, msg in anat["findings"]:
-            add(lvl, code, msg)
+        for f in anat["findings"]:
+            lvl, code, msg = f[0], f[1], f[2]
+            add(lvl, code, msg, f[3] if len(f) > 3 else None)
 
     levels = {f["level"] for f in rec["findings"]}
     rec["verdict"] = "FAIL" if "FAIL" in levels else ("WARN" if "WARN" in levels else "PASS")
