@@ -338,7 +338,9 @@ def scan_stats(here: Path) -> dict:
     # `reports/` 的上万 json 全部走一遍才按 parts 过滤，而 run() 每次启动都调本函数——
     # test_regression 里 4 个 case 各一次 = 88s，撞 selftest 600s 上限被判"卡住"。
     # 语义不变（仍是「全树 .py 数」）：这些目录里根本没有 .py，剪掉不影响计数。
-    skip = {".git", "__pycache__", "node_modules"}
+    # reports 是账仓（独立 git）的读数，5240 个文件里只有 2 个 py，也都不是判据对象；
+    # 遍历它要 3.1s（2026-12-13 实测 5.04s → 1.90s）。排除不缩小任何判据的视野。
+    skip = {".git", "__pycache__", "node_modules", "reports", ".work"}
     hidden = 0
     for _dp, dns, fns in os.walk(here):
         dns[:] = [d for d in dns if d not in skip]
@@ -2204,6 +2206,7 @@ def main_rc(root: Path, here: Path, runner=None) -> int:
 
 _PROF = os.environ.get("RIGCHECK_PROFILE") == "1"
 _PROF_ROWS: list = []
+_PROF_T0: float = 0.0
 
 
 def _prof_wrap() -> None:
@@ -2215,7 +2218,8 @@ def _prof_wrap() -> None:
     readout_abs_paths 5.5s / blender_dep 4.3s / scan_stats 4.1s，总 90.9s。
     """
     g = globals()
-    for n in [x for x in list(g) if x.startswith("check_") and callable(g[x])]:
+    for n in [x for x in list(g)
+              if (x.startswith("check_") or x == "scan_stats") and callable(g[x])]:
         f = g[n]
         if getattr(f, "_prof_wrapped", False):
             continue
@@ -2234,13 +2238,18 @@ def _prof_wrap() -> None:
 
 def _prof_report() -> None:
     rows = sorted(_PROF_ROWS, key=lambda r: -r[1])
-    print(f"[profile] 计到 {sum(v for _n, v in rows):.1f}s / {len(rows)} 项")
+    accounted = sum(v for _n, v in rows)
+    wall = __import__("time").perf_counter() - _PROF_T0 if _PROF_T0 else 0.0
+    print(f"[profile] 计到 {accounted:.1f}s / {len(rows)} 项；"
+          f"wall {wall:.1f}s；未归因 {max(wall - accounted, 0):.1f}s")
     for n, v in rows[:15]:
         print(f"[profile] {v:6.2f}s {n}")
 
 
 def run(root: Path, here: Path) -> int:
+    global _PROF_T0
     if _PROF:
+        _PROF_T0 = __import__("time").perf_counter()
         _prof_wrap()
     rc = 0
     refused = False   # rc=2「没法判」优先于任何「有违规」：后面分项再把 rc 拍成 1 不能盖掉拒跑
@@ -3458,9 +3467,15 @@ def _tier_verdict(name, res):
     if name == "check_rc_wording":
         return 0, f"{len(res)} 处待改（只告警）"
     if name == "check_hook_integrity":
-        f = res.get("findings") or []
-        return (1 if f else 0), (f"门禁不在执行路径 {len(f)} 处：{f[0]}" if f
-                                 else f"hooks 目录 {res['dir'].rsplit('/', 1)[-1]}（{res['kind']}）/ 存在且可执行")
+        # 三态：已证实违反 → 1（违规）；证明不了 → 2（没判成，不许当通过）。
+        # 这条规则对自己的失败**没有豁免**：integrity 坏了就是红了，不降级放行。
+        st = res.get("status")
+        if st in ("POLICY", "INTEGRITY"):
+            f = res.get("findings") or ["未知"]
+            return 1, f"门禁不在执行路径 {len(f)} 处：{f[0]}"
+        if st == "UNPROVEN":
+            return 2, "无法证明被调用（远端不可达/超时），不按通过处理"
+        return 0, f"hooks 目录 {res['dir'].rsplit('/', 1)[-1]}（{res['kind']}）/ 存在且可执行"
     raise KeyError(name)
 
 

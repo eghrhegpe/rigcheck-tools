@@ -6449,7 +6449,8 @@ class TestHookIntegrity(unittest.TestCase):
         d = self.root / rel if not Path(rel).is_absolute() else Path(rel)
         d.mkdir(parents=True, exist_ok=True)
         h = d / "pre-push"
-        h.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE] t" >&2\nexit 1\n', encoding="utf-8")
+        h.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE:${RIGCHECK_HOOK_NONCE:-none}]" >&2\nexit 1\n',
+                     encoding="utf-8")
         h.chmod(0o755)
         self.g("config", "core.hooksPath", str(rel))
         return h
@@ -6473,7 +6474,8 @@ class TestHookIntegrity(unittest.TestCase):
         self.g("config", "--unset", "core.hooksPath")
         d = self.root / ".git" / "hooks"
         h_ = d / "pre-push"
-        h_.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE] t" >&2\nexit 1\n', encoding="utf-8")
+        h_.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE:${RIGCHECK_HOOK_NONCE:-none}]" >&2\nexit 1\n',
+                      encoding="utf-8")
         h_.chmod(0o755)
         self.assertEqual("default", h.resolve_hooks_dir(self.root)[1])
         self.assertTrue(h.prove_invocation(self.root, names=("pre-push",))["proven"])
@@ -6483,6 +6485,25 @@ class TestHookIntegrity(unittest.TestCase):
         import hook_integrity_check as h
         self._install("hooks")
         self.assertEqual((self.root / "hooks").resolve(), h.resolve_hooks_dir(self.root)[0])
+
+    def test_fixed_probe_is_not_evidence(self):
+        """探针必须带**本次 nonce**。固定串会被别的脚本偶然打出，那是假阳性。"""
+        import hook_integrity_check as h
+        self._install("hooks")
+        hp = self.root / "hooks" / "pre-push"
+        hp.write_text('#!/bin/sh\necho "[RIGCHECK_HOOK_PROBE]" >&2\nexit 1\n', encoding="utf-8")
+        hp.chmod(0o755)
+        p = h.prove_invocation(self.root, names=("pre-push",))
+        self.assertFalse(p["proven"], p)
+        self.assertEqual(h.UNPROVEN, p["status"])
+        self.assertTrue(p["nonce"])
+
+    def test_missing_hooks_dir_is_policy(self):
+        import hook_integrity_check as h
+        self.g("config", "core.hooksPath", "no/such/dir")
+        st = h.static_check(self.root, ("pre-push",))
+        self.assertEqual(h.POLICY, st["status"])
+        self.assertEqual(1, {h.PASS: 0, h.POLICY: 1, h.INTEGRITY: 2, h.UNPROVEN: 3}[st["status"]])
 
     def test_non_executable_hook_is_caught(self):
         """负控（对应实测 D）：无 x 位时 Git **静默忽略**、rc 仍 0 —— 必须报红。"""

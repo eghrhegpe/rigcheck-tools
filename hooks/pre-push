@@ -6,7 +6,13 @@
 root=$(git rev-parse --show-toplevel) || exit 0
 # 探针：证明这条 hook **被 Git 调用过**（hook_integrity_check --prove 靠它）。
 # 它证明的是「进没进执行路径」，不是「检查过没过」，所以打在 SKIP 判断之前。
-echo "[RIGCHECK_HOOK_PROBE] pre-push v1" >&2
+if [ -n "${RIGCHECK_HOOK_NONCE:-}" ]; then
+  # --prove 注入的本次 nonce：唯一证据，别的脚本打不出来
+  echo "[RIGCHECK_HOOK_PROBE:${RIGCHECK_HOOK_NONCE}]" >&2
+else
+  # 普通 push：固定串，只用于人工排查，**不参与判定**
+  echo "[RIGCHECK_HOOK_PROBE] pre-push v1" >&2
+fi
 if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
   echo "SKIP_PREPUSH=1：fast 层已显式跳过（会记入 precommit_skips.log）"
   bl="$root/_rigcheck/hooks/bypass_log.py"
