@@ -6316,7 +6316,10 @@ class TestPublicLayerGate(unittest.TestCase):
         self.assertEqual([], res["missing"], "登记的公共层在盘上找不到")
         self.assertEqual([], res["doc"], "公共层用途首句缺失或过短")
         self.assertEqual([], res["fanin"], "公共层生产扇入腰斩")
+        self.assertEqual([], res.get("boot_missing"), "run.py 顶层依赖有未登记的（隐形单点）")
         self.assertEqual(len(rigcheck_tools.PUBLIC_LAYER), res["checked"])
+        self.assertGreaterEqual(res.get("boot_n", 0), 10,
+                                "启动闭包件数异常，_boot_deps 可能没跑起来")
 
     def test_table_shape(self):
         import rigcheck_tools
@@ -6345,6 +6348,21 @@ class TestPublicLayerGate(unittest.TestCase):
         self.assertIn("__no_such_public_lib__", res["missing"])
         self.assertTrue(any(s.startswith("rigcheck_util:") for s in res["fanin"]))
         self.assertEqual([], res["doc"])
+
+    def test_boot_closure_can_fail(self):
+        """把一件真正的启动依赖从表里摘掉，第四判据必须报它（闭包方向反过来查）。"""
+        import toollint
+        import rigcheck_tools
+        table = rigcheck_tools.PUBLIC_LAYER
+        boot = sorted(toollint._boot_deps(HERE))
+        self.assertTrue(boot, "启动闭包为空，判据无从验证")
+        victim = "paths" if "paths" in boot else boot[0]
+        backup = table.pop(victim)
+        try:
+            res = toollint.check_public_layer(HERE)
+        finally:
+            table[victim] = backup
+        self.assertIn(victim, res["boot_missing"])
 
 
 if __name__ == "__main__":

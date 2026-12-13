@@ -1078,4 +1078,15 @@ PUBLIC_LAYER = {
     "measure_metrics": ("薄壳：实现在 core.metrics", 7),
     "slots":           ("槽位名单一事实源（纯 stdlib、零依赖）", 8),
     "obj_facing":      ("无骨架白模 OBJ 的几何朝向判据", 6),
+    # ── 环 1/2：run.py 一启动就 import 的（断供半径 1-2；扇入低，但坏了每条子命令全挂）──
+    # 这批不是靠扇入抓出来的——从 run.py 的顶层 import 图 BFS 才看得见（904 件里只 17 件可达）。
+    # 规则 36 第四判据自动断言「run.py 顶层 import 的仓内件必须都在本表」，新增即红。
+    "paths":           ("资产/证据路径唯一解析层", 6),
+    "paths_hash":      ("仓库路径语义与文件哈希（只依赖 stdlib）", 1),
+    "proc_io":         ("进程 / 文件 IO 的最底层原语（零内部依赖）", 1),
+    "gate_cache":      ("闸门判词缓存：工作树没动则判词不变", 1),
+    "code_index":      ("代码级反查：符号在哪 / 谁引用了它", 1),
+    "layout_scan":     ("存放规范闸门的实现体", 1),
+    "stage_docs":      ("阶段 → 该读文档表的唯一数据源", 1),
+    "ledger_appended": ("台账尾部追加区（新条目写这里；被 rigcheck_tools 顶层拉进启动闭包）", 1),
 }

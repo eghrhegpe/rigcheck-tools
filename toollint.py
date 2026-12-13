@@ -1071,7 +1071,87 @@ def check_public_layer(here: Path):
         prod = len({c for c in fan.get(stem, ()) if not c.startswith("test_") and c != stem})
         if prod < floor:
             res["fanin"].append(f"{stem}: 生产扇入 {prod} < 登记下界 {floor}（依赖被切断？）")
+    # ④ 启动闭包：run.py 顶层 import 的仓内件必须全部登记（2026-12-13）
+    # 前三条靠「登记了才检查」，漏掉的是「新增一个启动依赖却没登记」——那件从此是
+    # 单点，却没人知道。这条把闭包方向反过来：从 run.py 出发，谁没在表里谁红。
+    try:
+        boot = _boot_deps(here)
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"_boot_deps 失败：{e}"
+        return res
+    res["boot_n"] = len(boot)
+    res["boot_missing"] = sorted(s for s in boot if s not in table and s != "run")
     return res
+
+
+def _boot_imports_of(here: Path, stem: str):
+    """某个脚本**顶层** import 的仓内件（`If`/`Try`/`With` 块内算，函数体内不算）。
+
+    为什么单独量：`run.py` 是唯一入口，它的 module 级 import 就是「开机即依赖」。
+    2026-12-13 实测全树 904 件里只有 17 件能被它走到——断供半径 1-2 的那 15 件里，
+    扇入低的像 `code_index` 只有 1，可它一坏，run.py 每条子命令全挂。
+    """
+    import ast as _ast
+    import registry
+    p = registry.script_file(here, stem)
+    if p is None or not Path(p).exists():
+        return set()
+    try:
+        tree = _ast.parse(Path(p).read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return set()
+    names: set = set()
+
+    def walk(body):
+        for n in body:
+            if isinstance(n, _ast.Import):
+                for a in n.names:
+                    names.add(a.name.split(".")[0])
+            elif isinstance(n, _ast.ImportFrom):
+                if n.module and not n.level:
+                    names.add(n.module.split(".")[0])
+                for a in n.names:
+                    names.add(a.name)
+            elif isinstance(n, (_ast.If, _ast.Try, _ast.With)):
+                walk(n.body)
+                walk(getattr(n, "orelse", []))
+                walk(getattr(n, "finalbody", []))
+                for h in getattr(n, "handlers", []):
+                    walk(h.body)
+    walk(tree.body)
+    out = set()
+    for n in names:
+        q = registry.script_file(here, n)
+        if q is None or not Path(q).exists():
+            continue
+        if (here / "tests") in Path(q).parents:      # 测试件不是启动依赖
+            continue
+        out.add(n)
+    return out
+
+
+def _boot_deps(here: Path, depth: int = 2):
+    """`run` 的启动闭包（深度 ≤depth）—— 见 `_boot_closure`。"""
+    return _boot_closure(here, depth)
+
+
+def _boot_closure(here: Path, depth: int = 2):
+    """`run` 的**启动闭包**：深度 ≤depth 的顶层 import 传递闭包（不含 run 自己）。
+
+    为什么取 2 而不是 1：环 1 的 11 件自己也有顶层 import（`ledger_appended` 被
+    `rigcheck_tools` 顶层拉进来，`riglib` 被 `status_scan` 拉进来）。断在环 2 上，
+    run.py 一样起不来——闭包必须把这一跳算进去。
+    """
+    seen = {"run"}
+    frontier = {"run"}
+    for _ in range(depth):
+        nxt = set()
+        for s in frontier:
+            nxt |= _boot_imports_of(here, s)
+        nxt -= seen
+        seen |= nxt
+        frontier = nxt
+    return seen - {"run"}
 
 
 def check_index_coverage(root: Path, here: Path):
@@ -2306,8 +2386,15 @@ def run(root: Path, here: Path) -> int:
                   "（调用方被改掉 / 库被从生产路径摘除）：")
             for s in pl["fanin"][:10]:
                 print("   - " + s)
-        if not (pl["missing"] or pl["doc"] or pl["fanin"]):
-            print(f"toollint/public-layer：{pl['checked']} 件公共层在位、用途可读、扇入未腰斩")
+        if pl.get("boot_missing"):
+            rc = 1
+            print(f"× 启动依赖未登记 {len(pl['boot_missing'])} 个"
+                  "（run.py 顶层 import 的件必须是公共层：新增即须登记，否则是隐形单点）：")
+            for s in pl["boot_missing"][:10]:
+                print("   - " + s)
+        if not (pl["missing"] or pl["doc"] or pl["fanin"] or pl.get("boot_missing")):
+            print(f"toollint/public-layer：{pl['checked']} 件公共层在位、用途可读、扇入未腰斩、"
+                  f"启动闭包完整（run.py 顶层依赖 {pl.get('boot_n', 0)} 件）")
 
     # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
     icov = check_index_coverage(root, here)
