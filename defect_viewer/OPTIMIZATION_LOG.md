@@ -1,5 +1,18 @@
 # 查看器 UI 优化记录
 
+## 2026-12-13 结构判词白话层
+
+**问题**：结构闸门那一列红/黄只写 `CODE + msg`（`WEIGHT_SUM / 32 行权重和偏离 1.0`）。
+TA 看得懂，独立开发者看不懂「这意味着什么、下一步去哪点哪」——与「每条警告都给下一步动作」的定位相悖。
+
+**做法**：新增 `js/finding_glossary.js`，`glbGateBriefHtml` 的每条 finding 渲染成三段：
+人话（出了什么事）→ 原始读数（数字原样）→ 动作（在 Blender 里做什么）。未知码返回 `null`，
+整行回落原 msg——**宁可没翻，不可译错**；新增码只补词条，不改渲染。
+
+**验证**：`js/finding_glossary.test.mjs`（词条两段齐全、20 个闸门码全覆盖、未知码回落、占位键检查）
++ `js/glbgate_brief.test.mjs`（三段顺序、数字不丢、未知码不伪造读数段）+ 全套 js 单测与
+`viewer_contract_check.py --boot-only/--fixture` 复跑通过。
+
 ## 2026-12-10 优化内容
 
 ### 1. 警告严重度分层（已完成）

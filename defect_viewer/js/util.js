@@ -1,6 +1,7 @@
 /* 通用小工具：格式化、判词、色阶、判定块与销账队列，都是纯函数。 */
 
 import { SEV_HEX } from './configs.js';
+import { findingParts } from './finding_glossary.js';
 
 export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
   .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -151,8 +152,17 @@ export function glbGateBriefHtml(gg, opts = {}) {
   if (!bad.length)
     return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
     + `<div class="dlvl-ok">无 FAIL/WARN findings</div>${note}</div>`;
-  const rows = bad.map(f =>
-    `<tr class="row"><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${esc(f.msg || '')}</td></tr>`).join('');
+  const rows = bad.map(f => {
+    const p = findingParts(f.code, f.msg);
+    // 白话层在前、原始读数在后：读数里的数字（8 个顶点 / 47.5%）不能被翻译吃掉，
+    // 但要先让人看懂「这行红意味着什么、下一步去哪点哪」。
+    const body = p
+      ? `<b>${esc(p.what)}</b>`
+        + (p.raw ? `<div class="dlvl-note">读数：${esc(p.raw)}</div>` : '')
+        + `<div class="dlvl-note">→ ${esc(p.act)}</div>`
+      : esc(f.msg || '');
+    return `<tr class="row"><td class="lbl ${f.level === 'FAIL' ? 'bad' : ''}">${esc(f.level)} · ${esc(f.code || '')}</td><td>${body}</td></tr>`;
+  }).join('');
   return `<div class="dlvl-sec" data-testid="vw-glbgate"><span class="dlvl-sec-k">结构闸门（glb_gate · ${esc(gg.verdict || '?')}）</span>`
     + `<table class="dlvl-tab"><tbody>${rows}</tbody></table>${note}`
     + `<div class="dlvl-note">结构病不进形变判词但决定引擎侧可用性（RIG_NO_SKIN = 引擎里是静态模型）；明细口径见 glb_gate.py</div>`;
