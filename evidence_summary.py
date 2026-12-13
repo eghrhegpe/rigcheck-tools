@@ -115,6 +115,12 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
                   and any(getattr(t, "id", None) == "SKIP_DIRS" for t in n.targets))
     except SyntaxError:
         _sd = -1
+    # L02d 的探测：三个账本工具是否都把读数接上了 provenance（HEAD vs 工作树）。
+    # 只数「真的调 PR.report」的，光 import 不算接上。
+    _prov = 0
+    for _f in ("rulebench.py", "criteria_audit.py", "skip_audit.py"):
+        _t = (HERE / _f).read_text(encoding="utf-8", errors="replace")
+        _prov += int("import provenance as PR" in _t and "PR.report(" in _t)
     items = [
         {"id": "L01", "claim": "同一份代码在干净检出里可重复",
          "limitation": "静态三判据通过 ≠ 运行时导入可达",
@@ -142,6 +148,12 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
          "state": "EXECUTED" if _sd == 1 else "FAILED",
          "metric": {"name": "SKIP_DIRS 顶层赋值", "current": _sd, "target": 1},
          "status": "ENFORCED"},
+        {"id": "L02d", "claim": "账本读数自报门牌（HEAD 与工作树同 blob 才算已入库）",
+         "limitation": "只比 HEAD 与工作树；index 自身的陈旧不参与判定（它本来就会撒假 MM）",
+         "gate": "provenance.py", "owner": "tools",
+         "state": "EXECUTED" if _prov >= 3 else "FAILED",
+         "metric": {"name": "接入 provenance 的账本工具", "current": _prov, "target": 3},
+         "status": "MEASURED"},
         {"id": "L03", "claim": "阈值只有一个权威定义",
          "limitation": "字面量 0 只覆盖 9 条登记口径；CONST_ONLY 不代表语义单源",
          "gate": "check_thresholds.py", "owner": "tools",
