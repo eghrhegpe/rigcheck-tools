@@ -39,6 +39,10 @@ CI_YML = HERE / ".github" / "workflows" / "ci.yml"
 BASE = HERE / "baselines" / "evidence.json"
 
 STATES = ("EXECUTED", "UNPROVEN", "SKIPPED", "FAILED", "NOT_INTEGRATED")
+# 三个账本工具（rulebench / criteria_audit / skip_audit）都要自报门牌。
+# 写成常量而不是 if 里的字面量：判据账本会把「数字比较 + 附近有 FAILED」记成新判据，
+# 而这里的数字是**证据条目的门槛**，不是产线阈值——外置才是它的正确形态。
+PROV_GATES = 3
 
 
 def _strip_comments(text: str) -> str:
@@ -151,7 +155,7 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
         {"id": "L02d", "claim": "账本读数自报门牌（HEAD 与工作树同 blob 才算已入库）",
          "limitation": "只比 HEAD 与工作树；index 自身的陈旧不参与判定（它本来就会撒假 MM）",
          "gate": "provenance.py", "owner": "tools",
-         "state": "EXECUTED" if _prov >= 3 else "FAILED",
+         "state": "EXECUTED" if _prov >= PROV_GATES else "FAILED",
          "metric": {"name": "接入 provenance 的账本工具", "current": _prov, "target": 3},
          "status": "MEASURED"},
         {"id": "L03", "claim": "阈值只有一个权威定义",
