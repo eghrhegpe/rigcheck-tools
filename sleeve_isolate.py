@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy
 from core.geom import seg_dist as _dist  # noqa: E402  （唯一实现：core/geom.py）
-from mesh.mesh_topo import component_labels
+from mesh_topo import component_labels
 
 ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand"}
 

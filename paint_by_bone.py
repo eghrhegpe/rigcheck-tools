@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from weight.weight_util import dominant, group_names  # noqa: E402
 
-from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
+from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
 

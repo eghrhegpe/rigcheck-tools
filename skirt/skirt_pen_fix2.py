@@ -189,37 +189,28 @@ def upd():
     bpy.context.view_layer.update()
 
 
+
 BAKED = {}
 PREV_Q, PREV_L = {}, {}
-for f in [int(x) for x in os.environ.get('FRAMES','1-60').split(',')] if os.environ.get('FRAMES') else range(1,61):
-    set_thigh(f)
+IDQ = {pb.name: Quaternion((1, 0, 0, 0)) for pb in CHAIN}
+IDL = {pb.name: Vector((0, 0, 0)) for pb in CHAIN}
+
+
+def apply_pose(q, l):
+    for nm in q:
+        pb = arm.pose.bones[nm]
+        pb.rotation_quaternion = q[nm]
+        pb.location = l[nm]
     upd()
+
+
+def solve_from(budget):
+    """当前姿态即起点；返回 (q, l, mx, n, stE, e150, score)"""
+    cur_q = {pb.name: pb.rotation_quaternion.copy() for pb in CHAIN}
+    cur_l = {pb.name: pb.location.copy() for pb in CHAIN}
     s0, mx0, n0, _, st0, e0 = measure()
-    base = {pb.name: (pb.rotation_quaternion.copy(), pb.location.copy()) for pb in CHAIN}
-    IDQ = {pb.name: Quaternion((1, 0, 0, 0)) for pb in CHAIN}
-    IDL = {pb.name: Vector((0, 0, 0)) for pb in CHAIN}
-    for nm in IDQ:
-        arm.pose.bones[nm].rotation_quaternion = IDQ[nm]
-        arm.pose.bones[nm].location = IDL[nm]
-    upd()
-    s0, mx0, n0, _, st0, e0 = measure()          # 单位姿态基准（真值）
-    cur_q, cur_l = dict(IDQ), dict(IDL)
-    if PREV_Q:
-        for nm in PREV_Q:
-            arm.pose.bones[nm].rotation_quaternion = PREV_Q[nm]
-            arm.pose.bones[nm].location = PREV_L[nm]
-        upd()
-        s_w, mx_w, n_w, _, st_w, e_w = measure()
-        if s_w < s0 - 1e-9:
-            cur_q, cur_l = dict(PREV_Q), dict(PREV_L)
-            s0, mx0, n0, st0, e0 = s_w, mx_w, n_w, st_w, e_w
-        else:
-            for nm in IDQ:
-                arm.pose.bones[nm].rotation_quaternion = IDQ[nm]
-                arm.pose.bones[nm].location = IDL[nm]
-            upd()
     best = s0
-    for step in range(STEPS):
+    for step in range(budget):
         _, _, _, per_bone, _st, _e = measure()
         if not per_bone:
             break
@@ -229,15 +220,14 @@ for f in [int(x) for x in os.environ.get('FRAMES','1-60').split(',')] if os.envi
             if pb and pb.parent and pb.parent.name.startswith("SKIRT-") and pb.parent.name != "SKIRT-ROOT":
                 if pb.parent.name not in bones:
                     bones.append(pb.parent.name)
-        # 1) 解析先验：把该骨名下的穿透点沿径向推出去
-        skirt, legs = None, None
         dg = bpy.context.evaluated_depsgraph_get()
         dg.update()
         segs = []
         for nm in ("L_Thigh", "L_ThighTwist01", "L_ThighTwist02", "L_CalfTwist01"):
             pb2 = arm.pose.bones.get(nm)
             if pb2:
-                segs.append((np.array((arm.matrix_world @ pb2.head)[:]), np.array((arm.matrix_world @ pb2.tail)[:])))
+                segs.append((np.array((arm.matrix_world @ pb2.head)[:]),
+                             np.array((arm.matrix_world @ pb2.tail)[:])))
         VS = []
         for ob, cand in CAND:
             ev = ob.evaluated_get(dg)
@@ -256,18 +246,16 @@ for f in [int(x) for x in os.environ.get('FRAMES','1-60').split(',')] if os.envi
                     if GRP[ob.name][i][0] != bone:
                         continue
                     p0 = V[i]
-                    # 只看超阈点：局部重测一次代价高，用上一轮 measure 的 per_bone 仅作粗筛
-                    rd, dd = np.zeros(3), 0.0
-                    bd = 1e9
+                    rd, bd = np.zeros(3), 1e9
                     for h, t in segs:
                         u = t - h
-                        L = np.linalg.norm(u)
-                        if L < 1e-9:
+                        Ln = np.linalg.norm(u)
+                        if Ln < 1e-9:
                             continue
-                        u = u / L
-                        sc_ = float(np.clip((p0 - h) @ u, 0, L))
-                        q = h + u * sc_
-                        dv = p0 - q
+                        u = u / Ln
+                        s_ = float(np.clip((p0 - h) @ u, 0, Ln))
+                        q_ = h + u * s_
+                        dv = p0 - q_
                         nd = np.linalg.norm(dv)
                         if nd < bd:
                             bd, rd = nd, dv / max(nd, 1e-9)
@@ -289,7 +277,6 @@ for f in [int(x) for x in os.environ.get('FRAMES','1-60').split(',')] if os.envi
                 moves.append((bone, "rot", acc_r / cnt))
                 if STEP_LOC > 0:
                     moves.append((bone, "loc", acc_t / cnt))
-        # 2) 模式搜索兜底（只动最靠前的骨）
         for bone in bones[:2]:
             for ax in range(3):
                 for sg in (1, -1):
@@ -343,10 +330,42 @@ for f in [int(x) for x in os.environ.get('FRAMES','1-60').split(',')] if os.envi
         if measure()[1] <= 0.8:
             break
     s1, mx1, n1, _, st1, e1 = measure()
-    BAKED[f] = ({k: v.copy() for k, v in cur_q.items()}, {k: v.copy() for k, v in cur_l.items()})
-    PREV_Q, PREV_L = dict(cur_q), dict(cur_l)
-    print("FIX2 f%02d %.2f/%d/%.2fx/%d -> %.2f/%d/%.2fx/%d"
-          % (f, mx0, n0, st0, e0, mx1, n1, st1, e1), flush=True)
+    return cur_q, cur_l, mx1, n1, st1, e1, s1
+
+
+for f in range(1, 61):
+    set_thigh(f)
+    upd()
+    apply_pose(IDQ, IDL)                       # 冷起点
+    upd()
+    # 冷起点只测一次，用于比较
+    s_id, mx_id, n_id, _, st_id, e_id = measure()
+    best_pack = (IDQ, IDL, mx_id, n_id, st_id, e_id, s_id)
+
+    if PREV_Q:                                 # 热起点
+        apply_pose(PREV_Q, PREV_L)
+        upd()
+        s_w, mx_w, n_w, _, st_w, e_w = measure()
+        if s_w < s_id:
+            q_w, l_w, mx_w, n_w, st_w, e_w, s_w = solve_from(STEPS)
+            best_pack = (q_w, l_w, mx_w, n_w, st_w, e_w, s_w)
+
+    # 没达标就用冷起点再解一遍，取更好的
+    if best_pack[2] > 8.0 and (PREV_Q or STEPS > 0):
+        apply_pose(IDQ, IDL)
+        upd()
+        q_c2, l_c2, mx_c2, n_c2, st_c2, e_c2, s_c2 = solve_from(STEPS)
+        if s_c2 < best_pack[6]:
+            best_pack = (q_c2, l_c2, mx_c2, n_c2, st_c2, e_c2, s_c2)
+
+    q, l, mx1, n1, st1, e1, s1 = best_pack
+    apply_pose(q, l)
+    upd()
+    BAKED[f] = ({k: v.copy() for k, v in q.items()}, {k: v.copy() for k, v in l.items()})
+    PREV_Q, PREV_L = dict(q), dict(l)
+    print("FIX2 f%02d id=%.1f/%d -> %.2f/%d/%.2fx/%d"
+          % (f, mx_id, n_id, mx1, n1, st1, e1), flush=True)
+
 
 arm.animation_data_create()
 act = bpy.data.actions.new("skirt_correction")

@@ -8,7 +8,7 @@
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
+from mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
 
@@ -18,7 +18,7 @@ from mathutils import Vector
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
-from mesh.mesh_topo import component_labels  # noqa: E402
+from mesh_topo import component_labels  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
