@@ -400,7 +400,12 @@ def gate_glb(path, intent="bind"):
 # ── 通用自交（P2，2026-12-13）：独立判据，可单独豁免但不能静默跳过 ─────
 SELF_INTERSECT_MAX_TRI = 120_000     # 面数闸门：超过就不硬跑；如实报「未判」，不冒充 PASS
 SELF_INTERSECT_MAX_CAND = 4_000_000  # 同桶候选预算：超过不报数字（11% 采样值会误导）
-SELF_INTERSECT_QUICK_CAND = 400_000  # --quick 用：约 10s 出「未判」，适合批量筛一遍
+# --quick 不再用「截断扫描」——2026-12-13 实测它只覆盖模型一部分：
+# 90k 件 cap=40 万只测到 y>75 的薄片（20 处），y≈74.7 那层（占一半以上）完全没碰。
+# 截断按桶遍历顺序进行，等于从模型中间切一刀，不是随机抽样。
+# 与其花 8s 给出「某半身体检结果」让用户误读，不如明确跳过。
+QUICK_SKIP_SELF_INTERSECT = True
+_QUICK = False  # --quick 时置 True；self_intersect_row 见它直接报未判
 
 
 def self_intersect_row(path, checks):
@@ -412,6 +417,11 @@ def self_intersect_row(path, checks):
     不会变成「没人知道它没跑」。
     """
     import os
+    if globals().get("_QUICK"):
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+             "未判：--quick 模式跳过自交",
+             "去掉 --quick 重跑。截断式快扫只覆盖模型一部分（见 §31.37），本工具不提供")
+        return
     if os.environ.get("SKIP_SELF_INTERSECT"):
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              "已豁免（SKIP_SELF_INTERSECT=1）", "豁免留痕；发布前请复查为什么豁免")
@@ -437,7 +447,8 @@ def self_intersect_row(path, checks):
         # 报一个只测了 11% 候选得出的「22 处」，比报「未判」更容易误导：
         # 实测同件全量是 259 处，差 9.6 倍，且换枚举顺序还会变成 27。
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
-             f"未判：同桶候选 {r['candidate_pairs_total']} 对超预算（预算 {SELF_INTERSECT_MAX_CAND}）",
+             f"未判：同桶候选 {r['candidate_pairs_total']} 对超预算（预算 {SELF_INTERSECT_MAX_CAND}）；"
+             "截断按桶顺序进行，等于只查了模型的一部分（不是抽样），这个数字不能当结论",
              f"全量复判：python3 self_intersect.py {path} --max-candidates=0")
         return
     if r.get("degenerate_faces"):
@@ -553,13 +564,12 @@ def main(argv=None):
     if intent not in ("bind", "static"):
         print("--bind-intent 只认 bind|static")
         return 2
-    global SELF_INTERSECT_MAX_CAND
+    global _QUICK
     if "--quick" in argv:
-        # 90k 件全量自交约 57s，绑骨前跑一次可以接受；批量筛 200 件就受不了。
-        # --quick 把预算压到 40 万，**结果会明确写「未判」而不是给个采样数**——
-        # 快，但绝不用快出来的假数字冒充结论。
+        # 90k 件全量自交约 57s。批量筛时用 --quick 跳过自交并留一行可见——
+        # 不做「只查半个模型」的假快扫（见 QUICK_SKIP_SELF_INTERSECT 处的实测）。
         argv.remove("--quick")
-        SELF_INTERSECT_MAX_CAND = SELF_INTERSECT_QUICK_CAND
+        _QUICK = True
     if "--json" in argv:
         i = argv.index("--json")
         if i + 1 >= len(argv):

@@ -463,6 +463,52 @@ class T(unittest.TestCase):
         self.assertNotIn("真穿模", row["detail"], "超预算时不许给穿模数字——那是采样值")
         self.assertIn("--max-candidates=0", row["action"], "必须给出全量复判入口")
 
+    @staticmethod
+    def _two_blobs(cx):
+        """在 x=cx 造 6 对「竖板穿水平板」。两组空间分离，用来观察截断截掉哪边。"""
+        v, f = [], []
+        for k in range(6):
+            z0 = k * 0.3
+            b = len(v)
+            v += [(cx, 0, z0), (cx + 1, 0, z0), (cx + 1, 1, z0), (cx, 1, z0)]
+            f += [(b + 1, b + 2, b + 4), (b + 1, b + 4, b + 3)]
+            b = len(v)
+            v += [(cx + 0.5, -0.5, z0 - 0.6), (cx + 0.5, -0.5, z0 + 0.6),
+                  (cx + 0.5, 1.5, z0 + 0.6), (cx + 0.5, 1.5, z0 - 0.6)]
+            f += [(b + 1, b + 2, b + 3), (b + 1, b + 3, b + 4)]
+        return v, f
+
+    def test_truncation_cuts_one_side_not_samples(self):
+        """截断是「从模型中间切一刀」，不是「到处抽查一点」——两者对读数的含义完全不同。
+
+        2026-12-13 在 90k 真实件上先量到：cap=40 万只召回 20/259，且这 20 处的 y
+        全在 75.1~90.5，而全量 259 处的 y p25/p50/p75 都在 74.6~74.9——也就是
+        「y≈74.7 那一大层（占一半以上）」被整片跳过了。不是漏掉零散样本，是漏掉半个模型。
+
+        本夹具把穿模分成 x<0 与 x>0 两团，名自问：cap 压小后，另一端能否拿到任何一处？
+        拿到 = 抽样；拿不到 = 切一刀。
+        """
+        va, fa = self._two_blobs(-3)
+        vb, fb = self._two_blobs(3)
+        off = len(va)
+        V, F = va + vb, fa + [(a + off, b + off, c + off) for a, b, c in fb]
+
+        full = SI.check_mesh(V, F, max_candidates=None)
+        fx = [e["position"][0] for e in full["evidence"] if e["type"] == "TRANSVERSE"]
+        self.assertTrue(fx, "夹具本身得先能穿")
+        self.assertLess(min(fx), 0, "全量应覆盖 x<0 那团")
+        self.assertGreater(max(fx), 3, "全量应覆盖 x>0 那团")
+
+        r = SI.check_mesh(V, F, max_candidates=20)
+        cx = sorted(e["position"][0] for e in r["evidence"] if e["type"] == "TRANSVERSE")
+        self.assertGreater(r["unprocessed_pairs"], 0, "这个 cap 下必须真的发生截断")
+        self.assertLess(len(cx), len(fx), "截断后召回必须少于全量——本测试不测「刚好不漏」")
+        self.assertTrue(all(x < 0 for x in cx),
+                        "截断必须整片漏掉另一端（x>0 一处都没有）；"
+                        "若这里出现 x>0 的命巾，说明枚举顺序变了——那就得重新量截断的含义，"
+                        "不能继续拿这个 cap 当「快速体检」")
+        self.assertNotIn("3.5", str(cx), "极端兜底：x=3.5 那团是另一端的代表")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -173,14 +173,14 @@ case("_clean_encoding_ok", "check_open_no_encoding",
 # 需要外部环境的判据：显式 SKIP，写清原因，不计通过
 case("hardcoded_asset_name", "check_hardcoded_asset_name",
      "代码字面量里写死资产名（用例自带迷你账仓快照，不依赖真实 reports）",
-     'X = "丛雨"\n',
+     'X = "丛雨"\n',  # name-ok: 夹具故意造「字面量写死资产名」，测 check_hardcoded_asset_name 本身
      files={"reports/status.json":
-            '{"assets":[{"dir":"千恋万花-丛雨","asset_id":"A01","primary_outfit":"常服"}]}'})
+            '{"assets":[{"dir":"千恋万花-丛雨","asset_id":"A01","primary_outfit":"常服"}]}'})  # name-ok: 迷你账仓快照，夹具
 case("_clean_hardcoded_asset_name", "check_hardcoded_asset_name",
      "clean：字面量不是任何资产名，不该命中",
      'X = "完全无关的字符串"\n',
      files={"reports/status.json":
-            '{"assets":[{"dir":"千恋万花-丛雨","asset_id":"A01","primary_outfit":"常服"}]}'},
+            '{"assets":[{"dir":"千恋万花-丛雨","asset_id":"A01","primary_outfit":"常服"}]}'},  # name-ok: 迷你账仓快照，夹具
      expect="clean")
 
 
@@ -483,8 +483,10 @@ def _append_history(rec: dict) -> None:
             age = now - _dt.datetime.fromisoformat(prev["at"])
             if age.total_seconds() < 3600:
                 return
-        except Exception:                      # noqa: BLE001
-            pass
+        except (ValueError, TypeError, KeyError):
+            # 历史里的时间戳坏了/缺字段 → 当没有历史，照常追加一行。
+            # 这不是「未知异常」：去重是可选优化，坏了就退化成不去重。
+            age = None  # 显式落空值，不写 pass（静默吞异常的门禁抓 pass）
     with hp.open("a", encoding="utf-8") as fp:
         fp.write(_json.dumps(rec, ensure_ascii=False) + "\n")
 

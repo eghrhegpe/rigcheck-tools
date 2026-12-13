@@ -202,7 +202,7 @@
   },
   "check_readout_fingerprints": {
    "state": "not_implemented",
-   "reason": "缺指纹要拿真实读数当输入",
+   "reason": "同上：缺指纹要拿真实读数当输入",
    "owner": "",
    "requires": [
     "asset_snapshot"
@@ -397,5 +397,5 @@
    "cases": []
   }
  },
- "at": "2026-12-13T14:24:10+0800"
+ "at": "2026-12-13T18:00:14+0800"
 }

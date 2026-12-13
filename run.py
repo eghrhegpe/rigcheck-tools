@@ -7100,9 +7100,34 @@ def _parse_misc(sub, common):
     it.add_argument("--loop", type=int, default=0, metavar="SEC", help="常驻轮询秒数（与 cron 二选一）")
     it.set_defaults(func=cmd_intake)
 
+def _entry_guide() -> str:
+    """裸跑 `rigcheck`（不带子命令）时给的分流。100+ 子命令是给本项目内部的，
+    外部用户只需要知道「我手上这个文件该跑哪条」——所以按**文件类型**分，
+    不按「阶段」分：阶段是黑话，文件类型是用户攥在手里的东西。
+    """
+    return "\n".join([
+        "rigcheck —— AI 生成模型绑骨前/出库前的排雷工具",
+        "",
+        "你手上是什么文件、到哪一步了，就跑哪条：",
+        "  还没绑的白模（.obj / 生成件 .glb）        →  rigcheck s3gate 模型.obj",
+        "  有骨架、还没绑皮（想先验骨架摆位对不对）  →  rigcheck prebind 模型.blend",
+        "  已经绑好皮、要导进引擎                    →  rigcheck quickcheck 模型.glb --target quest",
+        "",
+        "先拿样例试（不用自己的模型）：",
+        "  rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest",
+        "",
+        "全部子命令（100+，多为项目内部用）：rigcheck -h",
+        "各条判据到底在查什么：README「30 秒试一下」",
+    ])
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()  # GBK 控制台重定向时防 ✓/✅/→ 崩溃（run.py + 进程内 docgen/flowcheck 全覆盖）
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        # 裸跑不报 usage error：那等于把人推到 100 个命令前面自己猜。
+        print(_entry_guide())
+        return 0
     if argv and argv[0] == "raw":
         if len(argv) > 1 and argv[1] in ("-h", "--help"):
             pass   # 帮助交给下面 parser
