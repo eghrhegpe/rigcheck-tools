@@ -93,6 +93,42 @@ class TestHumanReport(unittest.TestCase):
         self.assertEqual(res["budget"]["tri_limit"], QC.BUDGET_TIERS["quest"]["tri"])
 
 
+class TestAnatomyPrune(unittest.TestCase):
+    """解剖层降噪：只放掉「族里没有骨」的 EMPTY_CHAIN，别动真判据。"""
+
+    def test_prune_drops_only_absent_families(self):
+        fs = [{"level": "FAIL", "code": "EMPTY_CHAIN", "msg": "upperarm 整族 0 权重：…"},
+              {"level": "FAIL", "code": "EMPTY_CHAIN", "msg": "head 整族 0 权重：…"},
+              {"level": "FAIL", "code": "WEIGHT_SUM", "msg": "x"}]
+        keep, dropped = QC.prune_anatomy(fs, {"upperarm"})
+        self.assertEqual(dropped, 1)
+        self.assertEqual([f["code"] for f in keep], ["EMPTY_CHAIN", "WEIGHT_SUM"])
+        self.assertIn("upperarm", keep[0]["msg"])
+
+    def test_families_present_recognizes_standard_names(self):
+        self.assertIn("upperarm", QC.families_present(["DEF-upperarm.L", "DEF-thigh.L"]))
+        self.assertEqual(QC.families_present(["demo_joint_a"]), set())
+
+    def test_demo_model_no_empty_chain_noise(self):
+        demo = Path(__file__).resolve().parent.parent / "fixtures" / "demo" / "demo_bad_rig.glb"
+        self.assertTrue(demo.is_file(), "缺 demo 样例：先跑 fixtures/demo/make_demo_glb.py")
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, str(HERE / "core" / "quickcheck.py"),
+                                str(demo), "--target", "quest", "--out", d],
+                               cwd=d, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=120)
+            j = json.loads((Path(d) / "quickcheck.json").read_text(encoding="utf-8"))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("[FAIL] EMPTY_CHAIN", r.stdout)   # 12 条噪声已收起
+        self.assertNotIn("[WARN] EMPTY_CHAIN", r.stdout)
+        self.assertIn("解剖层跳过", r.stdout)
+        self.assertIn("WEIGHT_SUM", r.stdout)
+        self.assertIn("UNWEIGHTED_VERTS", r.stdout)
+        self.assertEqual(j["structure"]["pruned_empty_chain"], 12)
+        self.assertIn("EMPTY_CHAIN", [f["code"] for f in j["structure"]["raw_findings"]])
+        self.assertEqual(j["verdict"], "FAIL")
+
+
 class TestStrictAndWiring(unittest.TestCase):
     """--strict 与 run.py 子命令注册：CI 接得进、口径不分裂。"""
 

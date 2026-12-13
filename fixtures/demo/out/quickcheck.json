@@ -1,0 +1,304 @@
+{
+ "tool": "quickcheck",
+ "tool_rev": 1,
+ "generated": "2026-12-13T16:55:56+08:00",
+ "target": "quest",
+ "model": {
+  "name": "demo_bad_rig.glb",
+  "path": "/home/user/dev/AI-3d-model-library/_rigcheck/fixtures/demo/demo_bad_rig.glb",
+  "sha256": "aa8daa5191d0d5ec",
+  "bytes": 276572
+ },
+ "verdict": "FAIL",
+ "structure": {
+  "verdict": "FAIL",
+  "findings": [
+   {
+    "level": "FAIL",
+    "code": "UNWEIGHTED_VERTS",
+    "msg": "8 个顶点权重全 0（会被甩到原点）"
+   },
+   {
+    "level": "FAIL",
+    "code": "WEIGHT_SUM",
+    "msg": "32 行权重和偏离 1.0 超过 0.01"
+   },
+   {
+    "level": "WARN",
+    "code": "TOO_DOMINANT",
+    "msg": "demo_joint_a 单骨吃 99.9% 权重（>40%）：整片糊在一根骨上，弯曲会整块拖动"
+   }
+  ],
+  "anatomy_note": "解剖层跳过 12 条 EMPTY_CHAIN：骨架里没有这些族的骨（自造骨名，分类器认不出）",
+  "pruned_empty_chain": 12,
+  "raw_findings": [
+   {
+    "level": "FAIL",
+    "code": "UNWEIGHTED_VERTS",
+    "msg": "8 个顶点权重全 0（会被甩到原点）"
+   },
+   {
+    "level": "FAIL",
+    "code": "WEIGHT_SUM",
+    "msg": "32 行权重和偏离 1.0 超过 0.01"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "hip 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "spine 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "neck 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "head 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "clavicle 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "upperarm 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "forearm 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "hand 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "thigh 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "calf 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "foot 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "toe 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "TOO_DOMINANT",
+    "msg": "demo_joint_a 单骨吃 99.9% 权重（>40%）：整片糊在一根骨上，弯曲会整块拖动"
+   }
+  ]
+ },
+ "budget": {
+  "tri": 7938,
+  "tri_limit": 7500,
+  "verdict": "WARN",
+  "detail": "三角 7,938（quest 档 7,500）",
+  "action": "引擎压力上升：拆件后逐件核算，热权重开始不稳；先确认这件要不要绑",
+  "bones": 2,
+  "bones_limit": 75,
+  "bones_verdict": "INFO",
+  "bones_detail": "骨 2 < 60（合规下限；该补手指链一类的骨）"
+ },
+ "facts": {
+  "triangles": 7938,
+  "vertices": 4096,
+  "joints": 2,
+  "skins": 1,
+  "materials": 0,
+  "height": 1.0,
+  "animations": [],
+  "skinned": true
+ },
+ "skipped": [
+  "形变探针（单骨 ±45°）：需 Blender",
+  "截图 / 视觉回归：需 Blender",
+  "动作可用性（IK_FK / 位移）：需 Blender"
+ ],
+ "next_actions": [
+  "这些点会钉在原地：在 Blender 里逐个查权重",
+  "导出前归一化权重（Normalize All），否则形变会缩",
+  "引擎压力上升：拆件后逐件核算，热权重开始不稳；先确认这件要不要绑"
+ ],
+ "source_record": {
+  "file": "_rigcheck/fixtures/demo/demo_bad_rig.glb",
+  "src_sha256": "aa8daa5191d0d5ec",
+  "findings": [
+   {
+    "level": "FAIL",
+    "code": "UNWEIGHTED_VERTS",
+    "msg": "8 个顶点权重全 0（会被甩到原点）"
+   },
+   {
+    "level": "FAIL",
+    "code": "WEIGHT_SUM",
+    "msg": "32 行权重和偏离 1.0 超过 0.01"
+   },
+   {
+    "level": "INFO",
+    "code": "NO_ANIM",
+    "msg": "有骨架但无动画（静态绑定交付，正常）"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "hip 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "spine 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "neck 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "head 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "clavicle 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "upperarm 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "forearm 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "hand 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "thigh 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "FAIL",
+    "code": "EMPTY_CHAIN",
+    "msg": "calf 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "foot 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "EMPTY_CHAIN",
+    "msg": "toe 整族 0 权重：这条链在引擎里不会动"
+   },
+   {
+    "level": "WARN",
+    "code": "TOO_DOMINANT",
+    "msg": "demo_joint_a 单骨吃 99.9% 权重（>40%）：整片糊在一根骨上，弯曲会整块拖动"
+   }
+  ],
+  "bytes": 276572,
+  "meshes": 1,
+  "primitives": 1,
+  "materials": 0,
+  "images": 0,
+  "skins": 1,
+  "joints": 2,
+  "animations": [],
+  "extensionsUsed": [],
+  "vertices": 4096,
+  "triangles": 7938,
+  "morph_targets": 0,
+  "has_JOINTS_0": true,
+  "has_WEIGHTS_0": true,
+  "has_JOINTS_1": false,
+  "primitives_j_no_w": 0,
+  "primitives_w_no_j": 0,
+  "max_influences": 2,
+  "joint_index_max": 1,
+  "weight_sum_range": [
+   0.0,
+   1.0
+  ],
+  "weight_sum_bad_rows": 32,
+  "unweighted_vertices": 8,
+  "bbox": {
+   "min": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    0.0
+   ]
+  },
+  "height": 1.0,
+  "up_extent": [
+   1.0,
+   1.0,
+   0.0
+  ],
+  "skinned": true,
+  "anatomy": {
+   "verdict": "SUSPECT",
+   "flags": [
+    "EMPTY_CHAIN:hip（整族 0 权重）",
+    "EMPTY_CHAIN:spine（整族 0 权重）",
+    "EMPTY_CHAIN:neck（整族 0 权重）",
+    "EMPTY_CHAIN:head（整族 0 权重）",
+    "EMPTY_CHAIN:clavicle（整族 0 权重）",
+    "EMPTY_CHAIN:upperarm（整族 0 权重）",
+    "EMPTY_CHAIN:forearm（整族 0 权重）",
+    "EMPTY_CHAIN:hand（整族 0 权重）",
+    "EMPTY_CHAIN:thigh（整族 0 权重）",
+    "EMPTY_CHAIN:calf（整族 0 权重）",
+    "EMPTY_CHAIN:foot（整族 0 权重）",
+    "EMPTY_CHAIN:toe（整族 0 权重）",
+    "TOO_DOMINANT:demo_joint_a 99.9%"
+   ],
+   "bones_weighted": 2,
+   "families": [],
+   "top_bones": [
+    {
+     "bone": "demo_joint_a",
+     "pct": 99.85
+    },
+    {
+     "bone": "demo_joint_b",
+     "pct": 0.15
+    }
+   ]
+  },
+  "verdict": "FAIL"
+ }
+}

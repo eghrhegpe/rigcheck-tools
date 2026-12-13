@@ -1,0 +1,13 @@
+{
+ "file": "demo_bad_rig.glb",
+ "sha256": "aa8daa5191d0d5ecfd0fa4d0f8322e6759c0c9fe4beac85a7369771b05d48939",
+ "bytes": 276572,
+ "vertices": 4096,
+ "triangles": 7938,
+ "planted": [
+  "WEIGHT_SUM（前 32 行权重和 0.5）",
+  "UNWEIGHTED_VERTS（前 8 行权重全 0）",
+  "TRI_BUDGET（7,938 > quest 7,500，只 WARN）"
+ ],
+ "regen": "python make_demo_glb.py"
+}

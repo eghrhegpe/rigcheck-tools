@@ -87,8 +87,59 @@ def structure_probe(model: Path) -> dict:
     return gate(str(model))
 
 
-def build_report(rec: dict, target: str, model: Path, sha: str = "") -> dict:
-    """记录 + 预算 → 对外报告（人话层与 JSON 层共用这一份，避免两处各算一遍）。"""
+def joint_names(model: Path) -> list:
+    """骨架里的骨名（只读 JSON 块，不读 bin）。拿不到就回空表，调用方降级。"""
+    try:
+        from glbchunk import parse_strict
+        g, _binc, _n = parse_strict(str(model))
+    except Exception:                # noqa: BLE001 - 名字读不出=解剖层不可用，不是判词
+        return []
+    nodes = g.get("nodes", [])
+    out = []
+    for sk in g.get("skins", [])[:1]:          # 与 glb_gate 一致：只认第一副 skin
+        for i in sk.get("joints") or []:
+            if 0 <= i < len(nodes):
+                out.append(nodes[i].get("name", f"#{i}"))
+    return out
+
+
+def families_present(names: list) -> set:
+    """骨架里**真的有骨**的族。没有骨的族不该被说成「这条链不会动」——链根本不存在。"""
+    if not names:
+        return set()
+    try:
+        from rig.rig_families import classify_all
+        cls = classify_all(list(names))
+    except Exception:                # noqa: BLE001 - 分类器不在=不做该层降噪
+        return set()
+    return {fam for fam, _h in cls.values() if fam}
+
+
+def prune_anatomy(findings: list, families: set) -> tuple:
+    """丢掉「族里根本没有骨」的 EMPTY_CHAIN（其余原样保留，不判、不改级）。
+
+    返回 (保留的 findings, 被丢掉的族数)。真资产（Rigify DEF 链）不受影响：
+    那些族分类器都认得出来，保留原判；只有「骨架全是自造名」时才整批放掉。
+    """
+    keep, dropped = [], 0
+    for f in findings:
+        if f.get("code") == "EMPTY_CHAIN":
+            fam = str(f.get("msg", "")).split(" 整族", 1)[0].strip()
+            if fam and fam not in families:
+                dropped += 1
+                continue
+        keep.append(f)
+    return keep, dropped
+
+
+def build_report(rec: dict, target: str, model: Path, sha: str = "",
+                 families=None) -> dict:
+    """记录 + 预算 → 对外报告（人话层与 JSON 层共用这一份，避免两处各算一遍）。
+
+    `families`：骨架里真的有骨的族（None = 不做解剖层降噪，保持闸门原判）。
+    降噪只动「链根本不存在」的 EMPTY_CHAIN，不改任何一条真判据的级别；
+    原始判词仍在 `raw_findings` 里，专业层随时可查。
+    """
     tri = int(rec.get("triangles") or 0)
     bones = int(rec.get("joints") or 0)
     tier = BUDGET_TIERS[target]
@@ -106,7 +157,18 @@ def build_report(rec: dict, target: str, model: Path, sha: str = "") -> dict:
         budget["bones_verdict"] = "INFO"
         budget["bones_detail"] = f"骨 {bones} < {BONES_MIN}（合规下限；该补手指链一类的骨）"
 
-    struct_v = rec.get("verdict", "PASS")
+    raw = [f for f in rec.get("findings", []) if f.get("level") in ("FAIL", "WARN")]
+    findings, dropped = (raw, 0)
+    anatomy_note = ""
+    if families is not None:
+        findings, dropped = prune_anatomy(raw, families)
+        if dropped:
+            anatomy_note = (f"解剖层跳过 {dropped} 条 EMPTY_CHAIN：骨架里没有这些族的骨"
+                            "（自造骨名，分类器认不出）")
+    levels = {f.get("level") for f in findings}
+    struct_v = "FAIL" if "FAIL" in levels else ("WARN" if "WARN" in levels
+                                                else ("WARN" if rec.get("verdict") in ("WARN", "FAIL")
+                                                      else "PASS"))
     if struct_v == "FAIL" or budget["verdict"] == "BLOCKED":
         verdict = "FAIL"
     elif struct_v == "WARN" or budget["verdict"] == "WARN" or budget["bones_verdict"] == "WARN":
@@ -114,7 +176,6 @@ def build_report(rec: dict, target: str, model: Path, sha: str = "") -> dict:
     else:
         verdict = "PASS"
 
-    findings = [f for f in rec.get("findings", []) if f.get("level") in ("FAIL", "WARN")]
     actions = []
     for f in findings:
         code = f.get("code", "?")
@@ -133,7 +194,10 @@ def build_report(rec: dict, target: str, model: Path, sha: str = "") -> dict:
         "model": {"name": model.name, "path": str(model.resolve()), "sha256": sha,
                   "bytes": rec.get("bytes")},
         "verdict": verdict,
-        "structure": {"verdict": struct_v, "findings": findings},
+        "structure": {"verdict": struct_v, "findings": findings,
+                      "anatomy_note": anatomy_note,
+                      "pruned_empty_chain": dropped,
+                      "raw_findings": raw},
         "budget": budget,
         "facts": {k: rec.get(k) for k in
                   ("triangles", "vertices", "joints", "skins", "materials",
@@ -144,9 +208,9 @@ def build_report(rec: dict, target: str, model: Path, sha: str = "") -> dict:
 
 
 def render_human(rec: dict, target: str, report_path: Path | None = None,
-                 model: Path | None = None, sha: str = "") -> str:
+                 model: Path | None = None, sha: str = "", families=None) -> str:
     model = model or Path(rec.get("file", "model.glb"))
-    rep = build_report(rec, target, model, sha)
+    rep = build_report(rec, target, model, sha, families)
     b = rep["budget"]
     lines = [f"quickcheck  {rep['model']['name']}",
              f"目标        {target}（三角 ≤{_fmt(b['tri_limit'])} / 骨 ≤{_fmt(b['bones_limit']) or '不查'}）",
@@ -161,6 +225,8 @@ def render_human(rec: dict, target: str, report_path: Path | None = None,
                  f"{(_fmt(b['bones_limit']) if b['bones_limit'] else '不查')}  "
                  f"{b['bones_detail'] or 'OK'}")
     lines.append(f"结构        {rep['structure']['verdict']}")
+    if rep["structure"]["anatomy_note"]:
+        lines.append(f"解剖        {rep['structure']['anatomy_note']}")
 
     for f in rep["structure"]["findings"]:
         code = f.get("code", "?")
@@ -192,7 +258,8 @@ def check(model_path, target: str = "pc", out=None, as_json: bool = False,
         return 2
 
     sha = rec.get("src_sha256", "")
-    rep = build_report(rec, target, model, sha)
+    fams = families_present(joint_names(model)) if rec.get("skins") else set()
+    rep = build_report(rec, target, model, sha, fams)
 
     out_dir = Path(out) if out else (Path.cwd() / ".quickcheck")
     try:
@@ -208,7 +275,8 @@ def check(model_path, target: str = "pc", out=None, as_json: bool = False,
     if as_json:
         print(json.dumps(rep, ensure_ascii=False, indent=1))
     else:
-        print(render_human(rec, target, report_path=report_path, model=model, sha=sha))
+        print(render_human(rec, target, report_path=report_path, model=model, sha=sha,
+                           families=fams))
         if rep["next_actions"]:
             print("下一步")
             for act in rep["next_actions"]:
