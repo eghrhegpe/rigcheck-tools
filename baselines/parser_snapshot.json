@@ -52,8 +52,10 @@
   "objface",
   "overlay",
   "partsplit",
+  "pkgcheck",
   "playback",
   "prebind",
+  "quickcheck",
   "raw",
   "rebuild-lian",
   "refs",
@@ -3237,6 +3239,36 @@
    "nargs": 0
   }
  ],
+ "pkgcheck": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "json",
+   "flags": [
+    "--json"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
  "playback": [
   {
    "action": "_StoreAction",
@@ -3340,6 +3372,68 @@
     "--strict"
    ],
    "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "quickcheck": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "json",
+   "flags": [
+    "--json"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "strict",
+   "flags": [
+    "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "mobile",
+    "pc",
+    "prop",
+    "quest",
+    "vrchat-pc"
+   ],
+   "default": "pc",
+   "dest": "target",
+   "flags": [
+    "--target"
+   ]
   },
   {
    "action": "_StoreTrueAction",
@@ -4120,6 +4214,15 @@
    "flags": [
     "--only"
    ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "probe_strict",
+   "flags": [
+    "--probe-strict"
+   ],
+   "nargs": 0
   },
   {
    "action": "_StoreTrueAction",
