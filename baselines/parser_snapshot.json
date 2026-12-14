@@ -55,6 +55,7 @@
   "partclassify",
   "partmanifest",
   "partregion",
+  "partreview",
   "partsplit",
   "pkgcheck",
   "playback",
@@ -3307,6 +3308,83 @@
    "flags": [
     "--overrides"
    ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "partreview": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "audit",
+   "flags": [
+    "--audit"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "proxy",
+   "flags": [
+    "--proxy"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "reconciled",
+   "flags": [
+    "--reconciled"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 100,
+   "dest": "sample",
+   "flags": [
+    "--sample"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "seed",
+   "flags": [
+    "--seed"
+   ],
+   "type": "int"
   },
   {
    "action": "_StoreTrueAction",
