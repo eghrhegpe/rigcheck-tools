@@ -5210,6 +5210,26 @@ def cmd_texnormalize(a) -> int:
     return tex_normalize.main(argv)
 
 
+def cmd_partregion(a) -> int:
+    """GSD 阶段三：语义区域层（region）与人工裁决合并（只读资产）。
+
+    为什么（docs/905）：壳 ≠ 语义。蕾娜 1 壳有多个语义区，百可花多壳同属一个裙身，
+    唯一公共锚点是原始面索引；region 只由人工/视觉裁决产生，几何候选仅作证据。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_region
+    if getattr(a, "check", False):
+        argv = [a.path, "--manifest", a.manifest, "--check"]
+    else:
+        argv = [a.path, "--overrides", a.overrides]
+        if getattr(a, "out", None):
+            argv += ["--out", a.out]
+    if getattr(a, "candidates", None):
+        argv += ["--candidates", a.candidates]
+    return part_region.main(argv)
+
+
 def cmd_partclassify(a) -> int:
     """GSD 阶段二：几何候选规则（只提候选、不写结论，manifest 保持 unknown）。
 
@@ -6778,6 +6798,16 @@ def _parse_tex(sub, common):
     tn.add_argument("--only", default="", help="只处理这些资产（逗号分隔）")
     tn.add_argument("--out", default=None, help="计划 JSON 落盘路径")
     tn.set_defaults(func=cmd_texnormalize)
+
+    pr = sub.add_parser("partregion", parents=[common],
+                         help="GSD 阶段三：region 层 + 人工裁决合并（G3 覆盖/冲突/版本/父子）")
+    pr.add_argument("path", help="manifest.json（--check 时给 reconciled.json）")
+    pr.add_argument("--overrides", default=None, help="人工标注 manual_override.json（非 --check 时必填）")
+    pr.add_argument("--candidates", default=None, help="几何候选 candidates.json（只作证据）")
+    pr.add_argument("--manifest", default=None, help="--check 时用于比对的 manifest.json")
+    pr.add_argument("--out", default=None, help="reconciled.json 落盘路径")
+    pr.add_argument("--check", action="store_true", help="校验 reconciled（G3）")
+    pr.set_defaults(func=cmd_partregion)
 
     pc = sub.add_parser("partclassify", parents=[common],
                          help="GSD 阶段二：几何候选规则（只提候选不写结论，方向性语义禁止）")

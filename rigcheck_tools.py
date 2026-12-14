@@ -509,6 +509,13 @@ TOOLS = {
         "purpose": "GSD 第一阶段：证明每个原始面去了哪里、记录属于哪个版本；不做语义推断（初始全 unknown）",
         "entry": "partmanifest",
     },
+    "part_region": {
+        "file": "part/part_region.py", "runner": "python", "digest": ("G3 PASS", "region "),
+        "doc": "docs/905",
+        "what": "语义区域层：人工/视觉裁决 → region 面集（多对多壳关系），未认领面自动进 region_unknown",
+        "purpose": "G3：证明单壳可切多语义、多壳可归一语义，且面索引/SHA/覆盖率/冲突都可查",
+        "entry": "partregion",
+    },
     "part_classify": {
         "file": "part/part_classify.py", "runner": "python", "digest": ("G2 PASS", "候选 "),
         "doc": "docs/904",
