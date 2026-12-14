@@ -1,0 +1,26 @@
+{
+ "schema": "skirt_freeze/1",
+ "round": "SKIRT-FOLLOW-GATE-V1 / P2a-1",
+ "purpose": "把本轮读到的代码与证据钉到哈希上：之后任何数字要复核，先核对这里",
+ "items": {
+  "skirt/skirt_binding_gate.py": "d4d059705361426a206980e1b34dc4a1b993e503a578cde750cc0a2f0ec1b730",
+  "skirt/skirt_residual_audit.py": "7798c8b525a87f08d5743d8744a56f5ea24d529f2d4c41f2f89b0d870b3ed100",
+  "skirt/skirt_abduction_diag.py": "7b296d0ac7b4b5f020fbbebc36a3dab99fa26797d3d2d773fc228e7164236e2a",
+  "skirt/skirt_pose_frames.py": "eee8d8d536c6e4be59f0fd45d1343efaa280d6a170211d745a009e9873b38a8b",
+  "skirt/skirt_follow.py": "a79147cb5281b6ed120e607f2e7c7ac65293b459ae031781ee901e6ce3202b39",
+  "skirt/skirt_protocol.py": "1ded91e25e4b31bc23de7974d64add40dbe653c5e284eed5f169c87da7ccd13c",
+  "baselines/skirt_follow_experiment.json": "3a8a7df5215bdbc7159ba50ef876962c7e6a9d2c792d838dea17dfe258370da1",
+  "baselines/skirt_column_gap.json": "c39ee5ab7fb9310d2b438a8faba3250fb6122e514e88f5d16bca06125cc5e5ab",
+  "baselines/skirt_pen_cause.json": "e45e698fe6a259d0204f291ffdd219acc7d4d517b578c94d6eea74900afa4f72",
+  "baselines/skirt_pen_localization.json": "d43044040cfe81074d72b6c63d9171089991724866e879a87001e48c3c339250",
+  "baselines/skirt_calib_matrix.json": "f2041a69c00a2b5ba7d5c2f47a25d754bd075f067542b6d4ddfd99a7b14bdff3",
+  "configs/skirt_calib_matrix.json": "db029bfccc6e90d9bbc7ecfef05155c3e930ac15ca22230bdea1360603b246b1",
+  "asset:card2_chain_skirt.blend": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb"
+ },
+ "not_frozen": [
+  "阈值（仍是 null）",
+  "外展族读数（侧映射未修）",
+  "P2a-2 A/B/C/D（未开工）",
+  "P3 物理参数（只留 schema）"
+ ]
+}

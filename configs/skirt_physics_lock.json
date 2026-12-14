@@ -1,0 +1,18 @@
+{
+ "schema": "skirt_physics_lock/1",
+ "status": "draft_unlocked",
+ "note": "P3 只做锁定方案，不含任何 mm 阈值；null = 尚未实测，绝不可当默认值。任何物理读数必须带本件 fingerprint 才能与别的工况区分。",
+ "engine": {"engine": null, "engine_version": null,
+            "candidates": ["physbones", "kawaiiphysics", "manual_key"]},
+ "params": {"stiffness": null, "damping": null, "mass": null, "radius": null,
+            "gravity": null, "drag": null},
+ "solver": {"step_s": null, "substeps": null, "iterations": null, "solver_name": null},
+ "determinism": {"seed": null, "warmup_frames": null,
+                 "reset_policy": null, "initial_state": null,
+                 "note": "同一姿态两次数值不同即不得计入稳定性判据"},
+ "identity": {"driver_revision": "bf-2", "follow_config_id": "7fb0f07055166269",
+              "collision_mode": "none"},
+ "stability": {"metric": "per_frame_max_pen_mm + point_count", "tolerance": null,
+               "max_frames": null},
+ "blocked_by": ["侧映射缺陷未修（骨名侧与网格侧相反）", "外展族动作身份未定"]
+}

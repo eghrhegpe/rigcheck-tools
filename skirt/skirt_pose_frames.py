@@ -38,6 +38,7 @@ import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
 from skirt_guard import measure_guard  # noqa: E402
 import skirt_follow as FOLLOW  # noqa: E402
+from dep_meta import rest_and_edge_hashes, write_dep  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _tag, KV = parse_argv(ARGV, ("--objs", "--legs", "--legbones", "--bone", "--angle", "--axis",
@@ -47,11 +48,12 @@ TH = float(KV.get("THRESH", 1.0))
 BONE = OPTS["--bone"] or "DEF-thigh.L"
 ANGLE = float(OPTS["--angle"]) if OPTS["--angle"] else 45.0
 AXIS_NAME = OPTS["--axis"] or "world_y"
-AXIS_WORLD = {"world_y": (0.0, -1.0, 0.0),    # 兼容历史：几何上是外展
+AXIS_WORLD = {"world_y": (0.0, -1.0, 0.0),    # 兼容历史：右侧几何上是**内收**，左侧是外展
               "lat": (1.0, 0.0, 0.0),         # 屈曲（左右髋连线）
-              "up": (0.0, 0.0, 1.0)}          # 内旋（近似）
+              "up": (0.0, 0.0, 1.0),          # 内旋（近似）
+              "abduct": None}                 # 外展：按驱动骨侧别镜像（见下），右侧 +Y / 左侧 -Y
 if AXIS_NAME not in AXIS_WORLD:
-    print("BAD_AXIS %s（只收 world_y / lat / up）" % AXIS_NAME)
+    print("BAD_AXIS %s（只收 world_y / lat / up / abduct）" % AXIS_NAME)
     sys.exit(2)
 AXIS2_NAME = OPTS["--axis2"] or None
 ANGLE2 = float(OPTS["--angle2"]) if OPTS["--angle2"] else 0.0
@@ -82,7 +84,10 @@ if not _ok:
 pb = L.arm.pose.bones[BONE]
 pb.rotation_mode = "QUATERNION"
 _M = (L.arm.matrix_world @ L.arm.data.bones[BONE].matrix_local).to_3x3()
-HIP_AX = (_M.inverted() @ Vector(AXIS_WORLD[AXIS_NAME])).normalized()
+_axw = AXIS_WORLD[AXIS_NAME]
+if _axw is None:                       # abduct：绕 +Y 右腿向外、左腿向外需 -Y
+    _axw = (0.0, 1.0, 0.0) if BONE.endswith(".R") else (0.0, -1.0, 0.0)
+HIP_AX = (_M.inverted() @ Vector(_axw)).normalized()
 
 KEYS = [(1, 0.0), (12, 0.0), (34, ANGLE), (52, ANGLE), (60, 0.0)]
 # 第二轴用同一时间曲线：两条轴同时到达、同时回落（组合运动，不是先后两段）
@@ -114,8 +119,18 @@ for f in range(1, 61):
     n = sum(int((d > TH).sum()) for d in ds)
     rows.append({"f": f, "depth": round(float(mx), 3), "n": int(n)})
     print("DEP %d %.3f %d" % (f, mx, n))
-json.dump(rows, open("dep_%s.json" % TAG, "w"), indent=1)
-print("DEPJSON dep_%s.json" % TAG)
+_rest_sha, _edge_sha = rest_and_edge_hashes(L.SKIRT_OBJS, L.arm)
+write_dep(
+    rows, "dep_%s.json" % TAG,
+    rest_sha=_rest_sha, edge_set_sha=_edge_sha, unit="mm",
+    stat={"frames": len(rows), "nonzero_frames": sum(1 for r in rows if r["n"] > 0),
+          "depth_max": max(r["depth"] for r in rows), "threshold_mm": TH},
+    sample={"frames": [1, 60], "stride": 1, "space": "object_local",
+            "condition": {"kind": "posed_swing", "axis": AXIS_NAME, "angle": ANGLE,
+                          "axis2": AXIS2_NAME, "angle2": ANGLE2,
+                          "follow": FOLLOW_MODE, "follow_config": FOLLOW.config_id()}},
+)
+print("DEPJSON dep_%s.json (+meta rest=%s edge=%s)" % (TAG, _rest_sha[:12], _edge_sha[:12]))
 print("FOLLOW mode=%s config=%s" % (FOLLOW_MODE, FOLLOW.config_id()))
 print("PEAK max=%.2fmm f=%d axis=%s angle=%.1f axis2=%s angle2=%.1f" % (
     max(r["depth"] for r in rows), max(rows, key=lambda r: r["depth"])["f"],

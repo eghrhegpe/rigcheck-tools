@@ -1,0 +1,334 @@
+{
+ "schema": "skirt_abduction_diag/1",
+ "question": "外展 severe 右 34.02mm 是不是「方向响应错了」",
+ "answer": "不是方向响应错，而是**动作身份错**：world_y 轴对右腿（骨 R 在 x=-0.031）几何上是内收朝中线摆，对左腿才是外展。同一 axis 名在两侧是两种解剖动作，因此左右不可比，34.02mm 也不能当「外展」读数引用。",
+ "axis_semantics": {
+  "facing": "+Y（趾尖 y∈[0.06,0.10]、头部 +Y 侧更凸）⇒ 解剖左 = -X",
+  "world_y": "两侧同为绕世界 -Y；右腿 = 内收、左腿 = 外展",
+  "abduct": "新增 auto 口径：右腿绕 +Y、左腿绕 -Y，才是两侧都「离中线」",
+  "bone_head_x_m": {
+   "L": 0.0308,
+   "R": -0.0308
+  }
+ },
+ "world_y_50deg_bone_follow": {
+  "R": {
+   "asset": "card2_chain_skirt.blend",
+   "bone": "DEF-thigh.R",
+   "axis": "world_y",
+   "angle_deg": 50.0,
+   "follow_mode": "bone_follow",
+   "travel_dir_deg": 0.0,
+   "travel_len_mm": 145.5,
+   "columns": [
+    {
+     "col": 0,
+     "azimuth_deg": 0.0,
+     "col_dir": [
+      1.0,
+      0.0
+     ],
+     "dot_travel": 1.0,
+     "w_side": 1.0,
+     "deg_hem": 22.5
+    },
+    {
+     "col": 1,
+     "azimuth_deg": 45.0,
+     "col_dir": [
+      0.707,
+      0.707
+     ],
+     "dot_travel": 0.707,
+     "w_side": 0.5,
+     "deg_hem": 11.25
+    },
+    {
+     "col": 2,
+     "azimuth_deg": 90.0,
+     "col_dir": [
+      0.0,
+      1.0
+     ],
+     "dot_travel": 0.0,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 3,
+     "azimuth_deg": 135.0,
+     "col_dir": [
+      -0.707,
+      0.707
+     ],
+     "dot_travel": -0.707,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 4,
+     "azimuth_deg": 180.0,
+     "col_dir": [
+      -1.0,
+      0.0
+     ],
+     "dot_travel": -1.0,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 5,
+     "azimuth_deg": 225.0,
+     "col_dir": [
+      -0.707,
+      -0.707
+     ],
+     "dot_travel": -0.707,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 6,
+     "azimuth_deg": 270.0,
+     "col_dir": [
+      0.0,
+      -1.0
+     ],
+     "dot_travel": 0.0,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 7,
+     "azimuth_deg": 315.0,
+     "col_dir": [
+      0.707,
+      -0.707
+     ],
+     "dot_travel": 0.707,
+     "w_side": 0.5,
+     "deg_hem": 11.25
+    }
+   ],
+   "points_over_10mm": 36,
+   "points_per_column": {
+    "0": 36
+   },
+   "max_mm": 18.68,
+   "top_points": [
+    {
+     "idx": 8420,
+     "depth_mm": 18.68,
+     "col": 0,
+     "z_below_hip_mm": -90.0
+    },
+    {
+     "idx": 8415,
+     "depth_mm": 17.17,
+     "col": 0,
+     "z_below_hip_mm": -87.0
+    },
+    {
+     "idx": 8418,
+     "depth_mm": 16.83,
+     "col": 0,
+     "z_below_hip_mm": -97.0
+    },
+    {
+     "idx": 8419,
+     "depth_mm": 16.43,
+     "col": 0,
+     "z_below_hip_mm": -81.0
+    },
+    {
+     "idx": 8423,
+     "depth_mm": 16.41,
+     "col": 0,
+     "z_below_hip_mm": -77.0
+    },
+    {
+     "idx": 8429,
+     "depth_mm": 15.76,
+     "col": 0,
+     "z_below_hip_mm": -98.0
+    }
+   ],
+   "response_flags": {
+    "cols_following_with_points": [
+     0
+    ],
+    "cols_zero_follow_with_points": []
+   }
+  },
+  "L": {
+   "asset": "card2_chain_skirt.blend",
+   "bone": "DEF-thigh.L",
+   "axis": "world_y",
+   "angle_deg": 50.0,
+   "follow_mode": "bone_follow",
+   "travel_dir_deg": 0.0,
+   "travel_len_mm": 145.5,
+   "columns": [
+    {
+     "col": 0,
+     "azimuth_deg": 0.0,
+     "col_dir": [
+      1.0,
+      0.0
+     ],
+     "dot_travel": 1.0,
+     "w_side": 1.0,
+     "deg_hem": 22.5
+    },
+    {
+     "col": 1,
+     "azimuth_deg": 45.0,
+     "col_dir": [
+      0.707,
+      0.707
+     ],
+     "dot_travel": 0.707,
+     "w_side": 0.5,
+     "deg_hem": 11.25
+    },
+    {
+     "col": 2,
+     "azimuth_deg": 90.0,
+     "col_dir": [
+      0.0,
+      1.0
+     ],
+     "dot_travel": 0.0,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 3,
+     "azimuth_deg": 135.0,
+     "col_dir": [
+      -0.707,
+      0.707
+     ],
+     "dot_travel": -0.707,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 4,
+     "azimuth_deg": 180.0,
+     "col_dir": [
+      -1.0,
+      0.0
+     ],
+     "dot_travel": -1.0,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 5,
+     "azimuth_deg": 225.0,
+     "col_dir": [
+      -0.707,
+      -0.707
+     ],
+     "dot_travel": -0.707,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 6,
+     "azimuth_deg": 270.0,
+     "col_dir": [
+      0.0,
+      -1.0
+     ],
+     "dot_travel": -0.0,
+     "w_side": 0.0,
+     "deg_hem": 0.0
+    },
+    {
+     "col": 7,
+     "azimuth_deg": 315.0,
+     "col_dir": [
+      0.707,
+      -0.707
+     ],
+     "dot_travel": 0.707,
+     "w_side": 0.5,
+     "deg_hem": 11.25
+    }
+   ],
+   "points_over_10mm": 0,
+   "points_per_column": {},
+   "max_mm": 0.85,
+   "top_points": [],
+   "response_flags": {
+    "cols_following_with_points": [],
+    "cols_zero_follow_with_points": []
+   }
+  },
+  "note": "travel_dir 已归一到 [0,360)：360.0 与 0.0 是同一方向，不是两侧反号"
+ },
+ "sign_check": {
+  "R": {
+   "hip_x_m": -0.0308,
+   "travel_dir_deg": 0.0,
+   "travel_len_mm": 145.5,
+   "anatomical": "内收（朝身体中线）",
+   "points_over_10mm": 36,
+   "max_mm": 18.68
+  },
+  "L": {
+   "hip_x_m": 0.0308,
+   "travel_dir_deg": 0.0,
+   "travel_len_mm": 145.5,
+   "anatomical": "外展（离身体中线）",
+   "points_over_10mm": 0,
+   "max_mm": 0.85
+  }
+ },
+ "abduct_50deg_bone_follow": {
+  "R": {
+   "max_mm": 21.75,
+   "peak_frame": 24,
+   "axis": "abduct",
+   "angle_deg": 50.0,
+   "follow_mode": "bone_follow",
+   "source": "pose_frames PEAK 行解析"
+  },
+  "L": {
+   "max_mm": 12.83,
+   "peak_frame": 23,
+   "axis": "abduct",
+   "angle_deg": 50.0,
+   "follow_mode": "bone_follow",
+   "source": "pose_frames PEAK 行解析"
+  },
+  "note": "同一 50°、同一跟随配置，只把轴换成 auto 外展：右 21.75mm / 左 12.83mm"
+ },
+ "matrix_cell_note": "36 格表里的「外展 severe 右 34.02mm / 29 点」来自 world_y 轴，实际是内收工况，且采样在关键帧曲线峰；与本次固定 50° 单帧不同源，不可混引。",
+ "rig_defect": {
+  "finding": "骨名侧与网格侧相反：DEF-thigh.R 头在 x=-0.031，却驱动质心 x=+0.048 的 leg_R",
+  "evidence": "摆 DEF-thigh.R 20°：leg_R 质心位移 (−6.0, +23.6, 0)mm，leg_L 位移 (0,0,0)mm；反向亦然",
+  "impact": "绕 Y 轴（外展/内收）时旋转中心离被驱动腿 79mm，等于给动作加了额外力臂；绕 X 轴（屈曲）时偏移落在轴向，几乎不受影响 —— 与「屈曲能收敛、外展异常」一致",
+  "must_fix_before": "任何外展/内收族数字在修好侧映射前都不可引用"
+ },
+ "not_concluded": [
+  "不给阈值",
+  "不解剖学判读左右优劣（左右不对称只作 DIAGNOSTIC_ONLY）"
+ ],
+ "provenance": {
+  "raw": [
+   "abd_R.json",
+   "abd_L.json",
+   "abduct_R.json",
+   "abduct_L.json"
+  ],
+  "sha256": {
+   "abd_R.json": "6132b792eb11872c0c49361f7b88b368a5560d8759fb31f6e19ef23757b99176",
+   "abd_L.json": "f8edbd27c635462c0de5a3860ac5a5f78e4affa2bc9114777b56b358e4552a3c",
+   "abduct_R.json": "df6a277b432b40cf7a15480530c7fe79910ad63c5ac4cda7013d62d9714c3ead",
+   "abduct_L.json": "2a3f6b734eec6db5ff1a4c8e5b217a92ba4465d1fc4b32a6f27e998476d49201"
+  }
+ }
+}

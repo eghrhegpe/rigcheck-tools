@@ -167,6 +167,21 @@ def apply(T):
     T["skirt_column_gap"] = {"file": "skirt/skirt_column_gap.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "穿透点方位归桶：落在裙骨列上、中间带还是列间缝（8 列 45° 等分），验证残余穿透是否集中在缝"}
+    T["skirt_residual_audit"] = {"file": "skirt/skirt_residual_audit.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "残余穿透点归属审计：R1 最近列 / R2 主导权重 / R3 方位扇区三规则并列，显式报分歧；附深度分布与逐帧持续性"}
+    T["skirt_abduction_diag"] = {"file": "skirt/skirt_abduction_diag.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "外展方向响应诊断：腿末端 travel 方向 vs 各列径向点积、施加角、逐列残余点，用于分辨方向错/覆盖空/几何硬顶"}
+    T["skirt_binding_gate"] = {"file": "skirt/skirt_binding_gate.py", "runner": "both",
+        "digest": None, "entry": "raw",
+        "purpose": "BindingGate v1：绑定结构门禁（对象/骨链/顶点组/权重和/影响数/跟随身份/侧映射），四态 PASS-FAIL-SKIP-UNVERIFIED，不含 mm 阈值"}
+    T["skirt_physics_lock"] = {"file": "skirt/skirt_physics_lock.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "P3 物理参数锁定 schema：必需声明块校验 + 参数指纹；null 必须显式声明且不得当默认值，出现阈值字段即非法"}
+    T["skirt_round7_assemble"] = {"file": "skirt/skirt_round7_assemble.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "第七轮证据装订：把审计/外展诊断/BindingGate 原始输出装成 baselines 并生成冻结哈希清单，装订期做计数自洽断言"}
     T["skirt_calib_audit"] = {"file": "skirt/skirt_calib_audit.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "标定资格审计：独立性六态、姿势覆盖、单元标签校验、左右不对称诊断（DIAGNOSTIC_ONLY）、四态状态机"}

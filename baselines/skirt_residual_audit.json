@@ -1,0 +1,400 @@
+{
+ "schema": "skirt_residual_audit/1",
+ "question": "「30/32 集中在正前 2 号列」能否作为「2 号列覆盖不足」的证据",
+ "answer": "不能。三套归属规则里几何/扇区判 2 号列、权重判 1 号列，仅 2/32 一致；残余带位于 2 号列扇区内、但被 1 号列主导，属于「几何扇区 — 权重场」错位带，不是「某根列骨没覆盖到」。",
+ "measurement": {
+  "asset": "card2_chain_skirt.blend",
+  "bone": "DEF-thigh.R",
+  "axis": "lat",
+  "angle_deg": 43.0,
+  "follow_mode": "bone_follow",
+  "frames": [
+   1,
+   60
+  ],
+  "sample_frame": 52,
+  "threshold_mm": 10.0,
+  "command": "blender -b --factory-startup -P skirt/skirt_residual_audit.py -- <card2_chain_skirt.blend> --angle 43 --follow bone_follow"
+ },
+ "attribution": {
+  "rule_geometry": {
+   "2": 30,
+   "1": 1,
+   "0": 1
+  },
+  "rule_weight": {
+   "1": 31,
+   "0": 1
+  },
+  "rule_sector": {
+   "2": 30,
+   "1": 1,
+   "0": 1
+  },
+  "seam_points": 0,
+  "seam_pairs": [],
+  "agree_all_three": 2,
+  "agree_geometry_weight": 2,
+  "disagree_count": 30,
+  "disagree_pairs": [
+   "2|1|2"
+  ]
+ },
+ "headline": {
+  "sample_points": 32,
+  "geometry_rule": "nearest column tip (plan view, ignores z)",
+  "weight_rule": "dominant SKIRT-c-l vertex group",
+  "sector_rule": "45° azimuth sector around root",
+  "agree_all_three": 2,
+  "dominant_disagreement": "2|1|2 × 30"
+ },
+ "geometry": {
+  "columns": {
+   "0": {
+    "azimuth_deg": 0.0,
+    "tip_xy_mm": [
+     151.0,
+     0.0
+    ]
+   },
+   "1": {
+    "azimuth_deg": 45.0,
+    "tip_xy_mm": [
+     107.0,
+     107.0
+    ]
+   },
+   "2": {
+    "azimuth_deg": 90.0,
+    "tip_xy_mm": [
+     -0.0,
+     151.0
+    ]
+   },
+   "3": {
+    "azimuth_deg": 135.0,
+    "tip_xy_mm": [
+     -107.0,
+     107.0
+    ]
+   },
+   "4": {
+    "azimuth_deg": 180.0,
+    "tip_xy_mm": [
+     -151.0,
+     0.0
+    ]
+   },
+   "5": {
+    "azimuth_deg": 225.0,
+    "tip_xy_mm": [
+     -107.0,
+     -107.0
+    ]
+   },
+   "6": {
+    "azimuth_deg": 270.0,
+    "tip_xy_mm": [
+     -0.0,
+     -151.0
+    ]
+   },
+   "7": {
+    "azimuth_deg": 315.0,
+    "tip_xy_mm": [
+     107.0,
+     -107.0
+    ]
+   }
+  },
+  "column_rest_spacing_mm": {
+   "0-1": 115.5,
+   "1-2": 115.5,
+   "2-3": 115.5
+  },
+  "residual_height_range_mm": [
+   -309.0,
+   -52.0
+  ],
+  "residual_azimuth_deg": [
+   7.6,
+   63.4,
+   76.5,
+   76.7,
+   77.3,
+   77.8,
+   78.0,
+   78.2
+  ],
+  "residual_azimuth_in_col2_sector": 6,
+  "residual_azimuth_sample": 8,
+  "residual_azimuth_note": "top 采样里 6/8 落在 2 号列扇区（67.5–112.5°），另 2 个离群点就是三规则一致的那 2 个（7.6° / 63.4°）",
+  "leg_width_mm_note": "card2 受驱动腿 bbox 宽 89mm（前轮），列间距 115.5mm > 89mm ⇒ 腿在几何上有条件从两列之间穿过"
+ },
+ "depth_distribution": {
+  "max": 16.57,
+  "median": 11.7,
+  "p90": 13.49,
+  "min": 10.02
+ },
+ "persistence": {
+  "per_frame_points": [
+   {
+    "f": 1,
+    "points": 2
+   },
+   {
+    "f": 2,
+    "points": 2
+   },
+   {
+    "f": 3,
+    "points": 2
+   },
+   {
+    "f": 4,
+    "points": 2
+   },
+   {
+    "f": 5,
+    "points": 2
+   },
+   {
+    "f": 6,
+    "points": 2
+   },
+   {
+    "f": 7,
+    "points": 2
+   },
+   {
+    "f": 8,
+    "points": 2
+   },
+   {
+    "f": 9,
+    "points": 2
+   },
+   {
+    "f": 10,
+    "points": 2
+   },
+   {
+    "f": 11,
+    "points": 2
+   },
+   {
+    "f": 12,
+    "points": 2
+   },
+   {
+    "f": 13,
+    "points": 0
+   },
+   {
+    "f": 14,
+    "points": 0
+   },
+   {
+    "f": 15,
+    "points": 0
+   },
+   {
+    "f": 16,
+    "points": 2
+   },
+   {
+    "f": 17,
+    "points": 7
+   },
+   {
+    "f": 18,
+    "points": 9
+   },
+   {
+    "f": 19,
+    "points": 10
+   },
+   {
+    "f": 20,
+    "points": 11
+   },
+   {
+    "f": 21,
+    "points": 11
+   },
+   {
+    "f": 22,
+    "points": 11
+   },
+   {
+    "f": 23,
+    "points": 11
+   },
+   {
+    "f": 24,
+    "points": 10
+   },
+   {
+    "f": 25,
+    "points": 10
+   },
+   {
+    "f": 26,
+    "points": 10
+   },
+   {
+    "f": 27,
+    "points": 9
+   },
+   {
+    "f": 28,
+    "points": 9
+   },
+   {
+    "f": 29,
+    "points": 12
+   },
+   {
+    "f": 30,
+    "points": 15
+   },
+   {
+    "f": 31,
+    "points": 26
+   },
+   {
+    "f": 32,
+    "points": 26
+   },
+   {
+    "f": 33,
+    "points": 23
+   },
+   {
+    "f": 34,
+    "points": 32
+   },
+   {
+    "f": 35,
+    "points": 32
+   },
+   {
+    "f": 36,
+    "points": 32
+   },
+   {
+    "f": 37,
+    "points": 32
+   },
+   {
+    "f": 38,
+    "points": 32
+   },
+   {
+    "f": 39,
+    "points": 32
+   },
+   {
+    "f": 40,
+    "points": 32
+   },
+   {
+    "f": 41,
+    "points": 32
+   },
+   {
+    "f": 42,
+    "points": 32
+   },
+   {
+    "f": 43,
+    "points": 32
+   },
+   {
+    "f": 44,
+    "points": 32
+   },
+   {
+    "f": 45,
+    "points": 32
+   },
+   {
+    "f": 46,
+    "points": 32
+   },
+   {
+    "f": 47,
+    "points": 32
+   },
+   {
+    "f": 48,
+    "points": 32
+   },
+   {
+    "f": 49,
+    "points": 32
+   },
+   {
+    "f": 50,
+    "points": 32
+   },
+   {
+    "f": 51,
+    "points": 32
+   },
+   {
+    "f": 52,
+    "points": 32
+   },
+   {
+    "f": 53,
+    "points": 28
+   },
+   {
+    "f": 54,
+    "points": 11
+   },
+   {
+    "f": 55,
+    "points": 10
+   },
+   {
+    "f": 56,
+    "points": 11
+   },
+   {
+    "f": 57,
+    "points": 11
+   },
+   {
+    "f": 58,
+    "points": 8
+   },
+   {
+    "f": 59,
+    "points": 0
+   },
+   {
+    "f": 60,
+    "points": 2
+   }
+  ],
+  "peak_points": 32,
+  "plateau_frames": [
+   34,
+   52
+  ],
+  "plateau_len": 19,
+  "verdict": "持续性：从 f34 起 32 点一直维持到 f52，不是单帧闪烁"
+ },
+ "not_concluded": [
+  "不判合格，不给阈值",
+  "R1 忽略 z，单独不能当覆盖边界证据",
+  "本审计只测 2 号列相关区域，不外推到整圈"
+ ],
+ "provenance": {
+  "raw": "audit4.json",
+  "raw_sha256": "d5fc1b324248ad0e5c98a11f88507c05c06d4f6951740662a6a38e51669c2a8e"
+ }
+}
