@@ -26,6 +26,7 @@ import argparse
 import ast
 import hashlib
 import json
+import subprocess
 import sys
 import warnings
 from collections import defaultdict
@@ -60,9 +61,13 @@ def walk_with_path(node, prefix=""):
 # 为什么另开一本账：`--nested` 只回答「有几份同形副本」，不回答「每处是谁、该不该迁、
 # 迁到哪」。2026-12-14 实测教训是**行号被手抄进文档**：`core/topo` 一个 +4 行就逼着
 # 同时改 JSON 与文档表格（两处、两文件），而这两个数字本可以现算。
-# 口径：行号只存这里的 `sites`（唯一载体，`--uf-ledger write` 现算）；
-# 文档只写 `文件::函数`（稳定身份，行号挪了不用动文档）；`notes` 是人工语义归属，
-# 按 `文件::外层.内层` 键，扫描**永不覆盖**——语义判不了，只能人写一次。
+# 口径：行号只存 `sites`（唯一载体，`--uf-ledger write` 现算）；文档只写 `文件::函数`
+# （稳定身份，挪行不动文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，
+# 扫描**永不覆盖**——语义判不了，只能人写一次。
+#
+# `--index`（2026-12-14 加）：读 **git index** 而不是工作区。提交期要判的是「这次要
+# 提交的快照」，不是磁盘现状：工作区没暂存的新实现不该红着拦人，暂存了但工作区删掉的
+# 也不该判绿。默认工作区；pre-commit 一律加 `--index`。
 UF_LEDGER = HERE / "topo_uf_sites.json"
 UF_SKIP = {"tests", "archive", "reports", "__pycache__", ".git"}
 UF_STATUS = ["pending", "pending-batchcopy", "pending-uv", "pending-key",
@@ -108,56 +113,160 @@ def _uf_collect(node, stack, out) -> None:
             _uf_collect(ch, stack, out)
 
 
-def uf_scan() -> list:
-    """现算全仓站点。行号随代码走，不缓存、不手抄。"""
-    from rigcheck_util import iter_files
-    out = []
-    for p, _ in iter_files(HERE):
-        rel = p.relative_to(HERE).as_posix()
-        if any(part in UF_SKIP for part in rel.split("/")):
+def _uf_git(args, binary=False):
+    r = subprocess.run(["git", "-C", str(HERE)] + args, capture_output=True)
+    if r.returncode != 0:
+        return None
+    return r.stdout if binary else r.stdout.decode("utf-8", "replace")
+
+
+def uf_index_sources():
+    """→ [(rel, text)]：git index 里的 .py（口径过滤同工作区扫描）。读不到返回 None。"""
+    ls = _uf_git(["ls-files", "-s", "-z"], binary=True)
+    if not ls:
+        return None
+    recs = []
+    for rec in ls.split(b"\0"):
+        if not rec:
             continue
+        meta, _, path = rec.partition(b"\t")
+        if not path:
+            continue
+        try:
+            _mode, sha, stage = meta.split(b" ")
+        except ValueError:
+            continue
+        if stage != b"0":
+            continue                         # 冲突条目没有「提交内容」可判
+        rel = path.decode()
+        if not rel.endswith(".py"):
+            continue
+        if any(seg in UF_SKIP for seg in rel.split("/")):
+            continue
+        recs.append((rel, sha.decode()))
+    shas = sorted({sha for _, sha in recs})
+    # 一次 cat-file --batch 取全部 blob：逐文件 `git show` 在 600 文件时约慢 20 倍。
+    # **按字节切**：size 是字节数，先 decode 再按字符切会在中文注释处错位（实测丢成 0 站点）。
+    r = subprocess.run(["git", "-C", str(HERE), "cat-file", "--batch"],
+                       input=("\n".join(shas) + "\n").encode(), capture_output=True)
+    data, i, blobs = r.stdout, 0, {}
+    while i < len(data):
+        nl = data.find(b"\n", i)
+        if nl < 0:
+            break
+        head = data[i:nl].split()
+        if len(head) < 3 or not head[2].isdigit():
+            break
+        size = int(head[2])
+        blobs[head[0].decode()] = data[nl + 1:nl + 1 + size].decode("utf-8", "replace")
+        i = nl + 1 + size + 1
+    return [(rel, blobs[sha]) for rel, sha in recs if sha in blobs]
+
+
+def uf_scan(index=False) -> tuple:
+    """→ (sites, failed)。`failed` 是解析失败的文件清单：
+    扫描失败不能伪装成「这里没有实现」，那会让总数悄悄变少还判绿。"""
+    out, failed = [], []
+    if index:
+        pair = uf_index_sources()
+        if pair is None:
+            return [], ["<git index 不可用>"]
+    else:
+        from rigcheck_util import iter_files
+        pair = []
+        for p, _ in iter_files(HERE):
+            rel = p.relative_to(HERE).as_posix()
+            if any(seg in UF_SKIP for seg in rel.split("/")):
+                continue
+            pair.append((rel, p.read_text(encoding="utf-8", errors="replace")))
+    for rel, text in pair:
         try:
             with warnings.catch_warnings():      # 库里 `'\p'` 这类坏转义会喷 SyntaxWarning
                 warnings.simplefilter("ignore")
-                t = ast.parse(p.read_text(encoding="utf-8"))
+                tree = ast.parse(text)
         except (SyntaxError, UnicodeDecodeError, ValueError):
+            failed.append(rel)
             continue
         frag = []
-        _uf_collect(t, [], frag)
+        _uf_collect(tree, [], frag)
         out += [dict(site=rel, func=f["func"], line=f["line"]) for f in frag]
     out.sort(key=lambda r: (r["site"], r["func"]))
-    return out
+    return out, failed
 
 
-def uf_load() -> dict:
-    if not UF_LEDGER.is_file():
-        return {"sites": [], "notes": {}}
-    return json.loads(UF_LEDGER.read_text(encoding="utf-8"))
+def uf_load(index=False) -> dict:
+    """`index=True` 读暂存区那份台账（提交判词必须对着要提交的快照）。"""
+    raw = None
+    if index:
+        raw = _uf_git(["show", ":" + UF_LEDGER.name])
+    if raw is None:
+        if not UF_LEDGER.is_file():
+            return {"sites": [], "notes": {}}
+        raw = UF_LEDGER.read_text(encoding="utf-8")
+    return json.loads(raw)
 
 
 def uf_key(site: str, func: str) -> str:
     return f"{site}::{func}"
 
 
-def uf_check(sites, doc) -> tuple:
-    """→ (errors, infos)。errors 是硬红（未登记 / 已迁回潮 / 实现消失未记账），
-    infos 只提醒行号漂移（不是错误，`write` 一次就同步）。"""
+def uf_check(sites, doc, failed=()) -> tuple:
+    """→ (errors, infos)。错误 = 硬红：
+    未登记 / 已迁回潮 / 消失未记账 / 重复登记 / 解析失败。
+    提醒 = 行号漂移（不阻断，`write` 一次同步）。"""
     notes, err, info = doc.get("notes", {}), [], []
     seen = {uf_key(s["site"], s["func"]) for s in sites}
-    old = {uf_key(s["site"], s["func"]): s["line"] for s in doc.get("sites", [])}
+    old, dup = {}, []
+    for s in doc.get("sites", []):
+        k = uf_key(s["site"], s["func"])
+        if k in old:
+            dup.append(k)
+        old[k] = s["line"]
+    for f in failed:
+        err.append(f"解析失败：{f}（扫描失败不能当 0 站点，先修语法）")
+    for k in sorted(set(dup)):
+        err.append(f"重复登记：{k}（sites 里有两条同身份，write 重算一次）")
     for s in sites:
         k = uf_key(s["site"], s["func"])
         if k not in notes:
             err.append(f"未登记：{k}:{s['line']}（新实现，先在 notes 写归属）")
-        elif old.get(k) != s["line"]:
-            info.append(f"行号漂移：{k} {old.get(k)} → {s['line']}（--uf-ledger write 刷新）")
+        elif k in old and old[k] != s["line"]:
+            info.append(f"行号漂移：{k} {old[k]} → {s['line']}（--uf-ledger write 刷新）")
     for k, v in notes.items():
         if v.get("status") == "migrated":
             if k in seen:
-                err.append(f"已迁回潮：{k}（notes 标 migrated，盘上还有实现）")
+                err.append(f"已迁回潮：{k}（notes 标 migrated，实现还在）")
         elif k not in seen:
             err.append(f"消失未记账：{k}（盘上已无实现，状态仍 {v.get('status')}）")
+    # 改名提示：同一文件里「旧键没了 + 新键出现」最常见的原因是函数改名/搬家，
+    # 这时不该新登记一条、留一条死账，而应把 notes 键迁过去。
+    lost = {k.split("::", 1)[0] for k in notes if k not in seen
+            and notes[k].get("status") != "migrated"}
+    new = {s["site"] for s in sites if uf_key(s["site"], s["func"]) not in notes}
+    for site in sorted(lost & new):
+        info.append(f"疑似改名/搬家：{site}（旧键消失且新键未登记，改 notes 键而不是新开一条）")
     return err, info
+
+
+def uf_stats(sites, doc) -> str:
+    """迁移完成度读数：`pending`（有计划保留）与 `unregistered`（未经授权）分开计。"""
+    notes = doc.get("notes", {})
+    by = {st: [k for k, v in notes.items() if v.get("status", "pending") == st]
+          for st in UF_STATUS}
+    active = {uf_key(s["site"], s["func"]) for s in sites}
+    unreg = sorted(active - set(notes))
+    err, info = uf_check(sites, doc)
+    rows = [("active（盘上实现）", len(sites)), ("pending（待迁，有计划）", len(by["pending"])
+            + len(by["pending-batchcopy"]) + len(by["pending-uv"]) + len(by["pending-key"]))]
+    rows += [(f"  · {UF_HEAD[st]}", len(by[st])) for st in UF_STATUS
+             if st.startswith("pending")]
+    rows += [("migrated（已迁留档）", len(by["migrated"]),
+              ), ("exception（登记例外）", len(by["exception"]))]
+    rows += [("unregistered（未授权）", len(unreg)), ("stale（死账）", len(err))]
+    out = ["| 指标 | 数 |", "|---|---|"] + [f"| {n} | {c} |" for n, c in rows]
+    if unreg:
+        out += ["", "未登记："] + [f"  - {k}" for k in unreg]
+    return "\n".join(out)
 
 
 def uf_write(sites, doc) -> int:
@@ -183,7 +292,6 @@ def uf_render(sites, doc) -> str:
                 continue
             if st != "migrated" and k not in have:
                 continue
-            site, func = k.split("::", 1)
             rows.append("| `{}` | {} | {} | {} | {} | {} |".format(
                 k, v.get("key_space", "—"), v.get("semantic", "—"),
                 v.get("target_api", "—"), v.get("root_policy", "—"),
@@ -199,13 +307,39 @@ def uf_render(sites, doc) -> str:
 UF_BEGIN, UF_END = "<!-- uf-ledger -->", "<!-- /uf-ledger -->"
 
 
-def uf_doc_problem(path, text) -> str:
-    """文档块与现算不一致 → 返回问题描述；一致/无标记 → 空串。"""
+def uf_doc_text(path, index=False) -> str:
+    """读文档正文：`index=True` 读该文件所属仓库的暂存区版本。
+
+    台账工具在工具仓里跑，文档在主仓里——两个 git 仓，不能拿本仓 `git show` 去取。
+    工作区与暂存区不一致时（改了没暂存），按暂存区判会误红，所以这种情况返回空串
+    由调用方跳过比对，并在输出里说明。
+    """
+    p = Path(path)
+    if not index:
+        return p.read_text(encoding="utf-8") if p.is_file() else ""
+    r = subprocess.run(["git", "-C", str(p.parent.resolve()),
+                        "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return p.read_text(encoding="utf-8") if p.is_file() else ""
+    root = Path(r.stdout.strip())
+    rel = p.resolve().relative_to(root).as_posix()
+    idx = subprocess.run(["git", "-C", str(root), "show", ":" + rel],
+                         capture_output=True, text=True)
+    if idx.returncode != 0:
+        return ""                            # 文档还没进 index：无从比对
+    work = p.read_text(encoding="utf-8") if p.is_file() else ""
+    if work and work != idx.stdout:
+        return ""                            # 有未暂存修改：跳过，别拿两种版本互判
+    return idx.stdout
+
+
+def uf_doc_problem(path, text, index=False) -> str:
+    """文档块与现算不一致 → 返回问题描述；一致/无标记/版本不可判 → 空串。"""
     try:
-        src = Path(path).read_text(encoding="utf-8")
+        src = uf_doc_text(path, index)
     except OSError as e:
         return f"读不到 {path}（{e}）"
-    if UF_BEGIN not in src or UF_END not in src:
+    if not src or UF_BEGIN not in src or UF_END not in src:
         return ""
     block = src.split(UF_BEGIN, 1)[1].split(UF_END, 1)[0].strip()
     if block != text.strip():
@@ -228,26 +362,30 @@ def uf_apply(path, text) -> bool:
     return True
 
 
-def uf_ledger(mode: str, apply_to=None, doc_path=None) -> int:
-    sites, doc = uf_scan(), uf_load()
+def uf_ledger(mode: str, apply_to=None, doc_path=None, index=False) -> int:
+    sites, failed = uf_scan(index)
+    doc = uf_load(index)
     if mode == "write":
         uf_write(sites, doc)
-        print(f"topo_uf_sites.json：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件")
+        print(f"topo_uf_sites.json：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件"
+              + (f"；解析失败 {len(failed)}" if failed else ""))
         return 0
-    err, info = uf_check(sites, doc)
+    if mode == "stats":
+        print(uf_stats(sites, doc))
+        return 0
+    err, info = uf_check(sites, doc, failed)
     text = uf_render(sites, doc)
     if doc_path:
-        bad = uf_doc_problem(doc_path, text)
+        bad = uf_doc_problem(doc_path, text, index)
         if bad:
             err.append(bad)
     for e in err:
         print("× " + e)
-    print(f"uf-ledger：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件；"
+    src = "index" if index else "工作区"
+    print(f"uf-ledger（{src}）：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件；"
           f"错误 {len(err)} / 漂移 {len(info)}")
     for i in info[:5]:
         print("  ~ " + i)
-    if info and info[0].startswith("行号漂移"):
-        pass                      # 漂移只报数，不阻断：写文档的人不该被行号逼着改
     if mode == "render":
         if apply_to:
             return 0 if uf_apply(apply_to, text) else 1
@@ -262,15 +400,17 @@ def main():
     ap.add_argument("--min", type=int, default=2)
     ap.add_argument("--nested", action="store_true",
                     help="连嵌套函数一起收（站点记 文件::外层.内层）")
-    ap.add_argument("--uf-ledger", choices=["write", "check", "render"],
+    ap.add_argument("--uf-ledger", choices=["write", "check", "render", "stats"],
                     help="并查集站点台账：write 现算行号入 JSON / check 判未登记与回潮 / "
                          "render 出文档块（配 --apply 写回）")
     ap.add_argument("--apply", help="render 的目标文档（需含 <!-- uf-ledger --> 标记）")
     ap.add_argument("--doc", help="check 时顺带比对的目标文档（块 != 现算即红）")
+    ap.add_argument("--index", action="store_true",
+                    help="读 git index 而不是工作区（提交判词对着要提交的快照）")
     a = ap.parse_args()
 
     if a.uf_ledger:
-        return uf_ledger(a.uf_ledger, a.apply, a.doc)
+        return uf_ledger(a.uf_ledger, a.apply, a.doc, a.index)
 
     groups = defaultdict(list)
     bad = 0

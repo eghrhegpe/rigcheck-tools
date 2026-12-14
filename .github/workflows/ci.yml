@@ -306,6 +306,21 @@ jobs:
           fi
           exit "$rc"
 
+      # 并查集站点台账（2026-12-14）：42 处实现只允许两种状态——`notes` 里有归属，
+      # 或已迁并留档。本地 pre-commit 已有同一道闸（UF_GATE），但本地闸能被
+      # SKIP_PRECOMMIT=1 绕过、也可能根本没装；这里不吃任何本地跳过标志，是最终边界。
+      - name: 并查集台账（dupfunc_scan --uf-ledger check）
+        run: |
+          set +e
+          doc=$(ls main/docs/1204-*.md 2>/dev/null | head -1)
+          python main/_rigcheck/dupfunc_scan.py --uf-ledger check --index --doc "$doc" 2>&1 | tee /tmp/uf.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^× ' /tmp/uf.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
+            echo "::error::修法：新实现先在 topo_uf_sites.json 写 notes 归属；迁完改 migrated 并删旧实现；文档块跑 --uf-ledger render --apply"
+          fi
+          exit "$rc"
+
       # 证据摘要（五态）：把「CI 绿」能证明什么写清楚。
       # EXECUTED / UNPROVEN / SKIPPED / FAILED / NOT_INTEGRATED 五态并存，
       # 状态由探测得出（ci.yml 里的真实调用 + rulebench 读数 + bpy 可用性）。

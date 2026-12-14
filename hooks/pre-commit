@@ -31,6 +31,7 @@ fi
 # 文档块与现算不一致 = 红。**行号漂移只报数不拦**：行号只住
 # `_rigcheck/topo_uf_sites.json`，跑 `--uf-ledger write` 刷新即可，不该逼人改文档。
 # 只在「本次动了 .py / 台账 JSON / 台账文档」时跑（全仓 AST，约 2s）。
+# `--index`：判词对着**要提交的快照**，工作区里没暂存的实现不该拦人（2026-12-14 复核 P0）。
 if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM \
      | grep -qE '(\.py$|topo_uf_sites\.json|docs/1204-)'; then
   uf="$root/_rigcheck/dupfunc_scan.py"
@@ -43,9 +44,9 @@ if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-fil
     ufdoc=""
     [ -n "$ufmain" ] && for f in "$ufmain"/docs/1204-*.md; do [ -f "$f" ] && ufdoc="$f" && break; done
     if [ -n "$ufdoc" ]; then
-      ufout=$(cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --doc "$ufdoc" 2>&1)
+      ufout=$(cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc" 2>&1)
     else
-      ufout=$(cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check 2>&1)
+      ufout=$(cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --index 2>&1)
     fi
     ufrc=$?
     printf '%s\n' "$ufout" | grep -E 'uf-ledger|^× |行号漂移' | head -12
