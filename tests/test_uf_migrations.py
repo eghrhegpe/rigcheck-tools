@@ -466,3 +466,107 @@ def test_bindlab_source_guards():
     src = (HERE / "bindlab.py").read_text(encoding="utf-8")
     assert "while par[x]" not in src
     assert "from core.topo import components as _components" in src
+
+
+# ---------------- B2-6 试点：uv_seam_metrics.chart_id（面空间 + UV 判据）
+def legacy_chart_id(F, UV, UVp, E, e2f):
+    """迁移前原样：par 在面数组上，共享边两端 UV 全等则并面。"""
+    n = len(F)
+    par = list(range(n))
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            par[rb] = ra
+
+    corner = []
+    for fi, f in enumerate(F):
+        corner.append({int(v): k for k, v in enumerate(f)})
+    eps = 1e-9
+    for ei, (a, b) in enumerate(E):
+        fs = e2f[ei]
+        if len(fs) != 2:
+            continue
+        f0, f1 = fs
+        k0a, k0b = corner[f0][int(a)], corner[f0][int(b)]
+        k1a, k1b = corner[f1][int(a)], corner[f1][int(b)]
+        same = (np.allclose(UVp[UV[f0, k0a]], UVp[UV[f1, k1a]], atol=eps)
+                and np.allclose(UVp[UV[f0, k0b]], UVp[UV[f1, k1b]], atol=eps))
+        if same:
+            union(f0, f1)
+    roots = {}
+    out = np.zeros(n, int)
+    for fi in range(n):
+        r = find(fi)
+        if r not in roots:
+            roots[r] = len(roots)
+        out[fi] = roots[r]
+    return out
+
+
+def _uv_chart_case(seed):
+    rnd = random.Random(seed)
+    nv = rnd.randint(3, 8)
+    F = [[rnd.randrange(nv) for _ in range(3)] for _ in range(rnd.randint(0, 24))]
+    # UV 索引：每个角随机指到少数几个 UV 坐标，制造「同边两侧 UV 等/不等」两态
+    K = 6
+    UV = np.array([[rnd.randrange(K) for _ in range(3)] for _ in F], dtype=int) \
+        if F else np.zeros((0, 3), dtype=int)
+    UVp = np.array([[i * 0.5, (i % 3) * 0.25] for i in range(K)], dtype=float)
+    return F, UV, UVp
+
+
+def test_uv_chart_id_exact_ids_and_consumer():
+    """输出必须**逐位相同**（片号=fi 升序首见），nchart/色相索引才不漂。"""
+    import uv.uv_seam_metrics as M
+    for seed in range(80):
+        F, UV, UVp = _uv_chart_case(seed)
+        if not F:
+            continue
+        E, e2f = M.build_edges(F)
+        old = legacy_chart_id(F, UV, UVp, E, e2f)
+        new = M.chart_id(F, UV, UVp, E, e2f)
+        assert np.array_equal(old, new), (seed, old.tolist(), new.tolist())
+        assert int(new.max()) + 1 == int(old.max()) + 1        # nchart
+
+
+def test_uv_chart_id_invariants():
+    """同一条共享边上两侧 UV 全等 ⇒ 两个面必须同片；不同片的面必有 UV 不等隔开。"""
+    import uv.uv_seam_metrics as M
+    for seed in range(40):
+        F, UV, UVp = _uv_chart_case(seed)
+        if not F:
+            continue
+        E, e2f = M.build_edges(F)
+        out = M.chart_id(F, UV, UVp, E, e2f)
+        corner = [{int(v): k for k, v in enumerate(f)} for f in F]
+        eps = 1e-9
+        for ei, (a, b) in enumerate(E):
+            fs = e2f[ei]
+            if len(fs) != 2:
+                continue
+            f0, f1 = fs
+            same = (np.allclose(UVp[UV[f0, corner[f0][int(a)]]], UVp[UV[f1, corner[f1][int(a)]]], atol=eps)
+                    and np.allclose(UVp[UV[f0, corner[f0][int(b)]]], UVp[UV[f1, corner[f1][int(b)]]], atol=eps))
+            if same:
+                assert out[f0] == out[f1], (seed, ei)
+
+
+def test_uv_chart_id_seam_fixture():
+    """手工夹具：两三角共享边；UV 一致→同片，把一角改成别的 UV→分两片。"""
+    import uv.uv_seam_metrics as M
+    F = [[0, 1, 2], [0, 2, 3]]
+    UVp = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [9.0, 9.0]])
+    UV = np.array([[0, 1, 2], [0, 2, 3]])
+    E, e2f = M.build_edges(F)
+    out = M.chart_id(F, UV, UVp, E, e2f)
+    assert out.tolist() == [0, 0], out.tolist()
+    UV2 = np.array([[0, 1, 2], [0, 3, 3]])       # 面1 的两个角都换了 UV 坐标
+    out2 = M.chart_id(F, UV2, UVp, E, e2f)
+    assert out2.tolist() == [0, 1], out2.tolist()

@@ -91,11 +91,6 @@
    "line": 45
   },
   {
-   "site": "uv/uv_seam_metrics.py",
-   "func": "chart_id.find",
-   "line": 91
-  },
-  {
    "site": "uv/uv_swap_core.py",
    "func": "chart_ids_of_faces.find",
    "line": 68
@@ -461,13 +456,14 @@
    "status": "pending-uv"
   },
   "uv/uv_seam_metrics.py::chart_id.find": {
-   "key_space": "uv-corner",
-   "semantic": "角键",
+   "key_space": "face-space（判据：共享边两端 UV 全等）",
+   "semantic": "面→面连通；判据是 UV 角坐标，不是网格边本身",
    "target_api": "lazy_union_find",
    "root_policy": "ra→rb",
    "output_policy": "需定契约",
-   "compatibility": "需定契约",
-   "status": "pending-uv"
+   "compatibility": "E2 + E3：输出逐位相同（片号=fi 升序首见，显式重映射），nchart 与色相索引不变",
+   "status": "migrated",
+   "why": "消费者 uv_seam_atlas 只用 cid 取 cols[cid] 与 nchart=max+1；测试 80 组随机面集 + 手工缝夹具逐位比对"
   },
   "uv/uv_swap_core.py::chart_ids_of_faces.find": {
    "key_space": "uv-corner",

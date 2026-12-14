@@ -86,18 +86,8 @@ def build_edges(F):
 def chart_id(F, UV, UVp, E, e2f):
     """并查集：共享边两端 UV 相等则同片。"""
     n = len(F)
-    par = list(range(n))
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[rb] = ra
+    pairs = []
 
     # 面内角索引：顶点 -> 该面里的 loop 位置
     corner = []
@@ -114,14 +104,19 @@ def chart_id(F, UV, UVp, E, e2f):
         same = (np.allclose(UVp[UV[f0, k0a]], UVp[UV[f1, k1a]], atol=eps)
                 and np.allclose(UVp[UV[f0, k0b]], UVp[UV[f1, k1b]], atol=eps))
         if same:
-            union(f0, f1)
-    roots = {}
+            pairs.append((f0, f1))
+    # 面空间的连通：委托 core.topo.components（唯一实现源）。
+    # 编号契约保住：旧实现按「fi 升序首见」给片号，这里对标签做同序重映射，
+    # 输出逐位相同（E2 + E3），下游色相索引不受影响。
+    from core.topo import components
+    labels, _sizes = components(n, pairs)
+    remap = {}
     out = np.zeros(n, int)
     for fi in range(n):
-        r = find(fi)
-        if r not in roots:
-            roots[r] = len(roots)
-        out[fi] = roots[r]
+        lab = int(labels[fi])
+        if lab not in remap:
+            remap[lab] = len(remap)
+        out[fi] = remap[lab]
     return out
 
 
