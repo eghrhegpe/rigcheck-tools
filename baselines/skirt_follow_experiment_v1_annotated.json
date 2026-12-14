@@ -1,0 +1,1733 @@
+{
+ "schema": "skirt_motion_validity/1",
+ "source": {
+  "file": "skirt_follow_experiment.json",
+  "sha256": "3a8a7df5215bdbc7159ba50ef876962c7e6a9d2c792d838dea17dfe258370da1"
+ },
+ "policy": {
+  "scope": "per_case_record",
+  "codes": [
+   "MOTION_IDENTITY_INVALID"
+  ],
+  "keeps": [
+   "原始数据",
+   "原始 digest",
+   "原始判定"
+  ],
+  "forbids": [
+   "覆盖原文件",
+   "混入新协议统计"
+  ],
+  "meaning": "旧结果在原协议下可复核，但不能作为新运动身份下的比较证据"
+ },
+ "assets": [
+  {
+   "asset_id": "miko_full_body_skirt",
+   "cells": [
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 19.675,
+       "peak_frame": 32,
+       "points_at_peak": 12,
+       "max_points": 29,
+       "max_points_frame": 34,
+       "delta_mm": 15.202,
+       "protocol_id": "cec25de091cbca39",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 12.989,
+       "peak_frame": 34,
+       "points_at_peak": 3,
+       "max_points": 3,
+       "max_points_frame": 34,
+       "delta_mm": 8.516,
+       "protocol_id": "e2a7d73da16b8eaa",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 6.686,
+      "reduction_pct": 34.0,
+      "points_delta": -9,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 21.986,
+       "peak_frame": 22,
+       "points_at_peak": 6,
+       "max_points": 8,
+       "max_points_frame": 21,
+       "delta_mm": 17.513,
+       "protocol_id": "2f33a4305b442d45",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 14.596,
+       "peak_frame": 26,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 24,
+       "delta_mm": 10.123,
+       "protocol_id": "822bcecdcfdbc8a2",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 7.39,
+      "reduction_pct": 33.6,
+      "points_delta": -4,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 22.512,
+       "peak_frame": 34,
+       "points_at_peak": 51,
+       "max_points": 51,
+       "max_points_frame": 31,
+       "delta_mm": 18.039,
+       "protocol_id": "9b7f8e2cdeaf2ab5",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 20.815,
+       "peak_frame": 54,
+       "points_at_peak": 9,
+       "max_points": 46,
+       "max_points_frame": 34,
+       "delta_mm": 16.342,
+       "protocol_id": "caced5c155453835",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 1.697,
+      "reduction_pct": 7.5,
+      "points_delta": -42,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 23.011,
+       "peak_frame": 30,
+       "points_at_peak": 9,
+       "max_points": 27,
+       "max_points_frame": 34,
+       "delta_mm": 18.538,
+       "protocol_id": "aac47d8d30018ec3",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 14.596,
+       "peak_frame": 20,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 19,
+       "delta_mm": 10.123,
+       "protocol_id": "aa8af881da36b727",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 8.415,
+      "reduction_pct": 36.6,
+      "points_delta": -7,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 21.856,
+       "peak_frame": 27,
+       "points_at_peak": 47,
+       "max_points": 62,
+       "max_points_frame": 29,
+       "delta_mm": 17.383,
+       "protocol_id": "19b190fc1ff2e548",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.803,
+       "peak_frame": 31,
+       "points_at_peak": 58,
+       "max_points": 70,
+       "max_points_frame": 32,
+       "delta_mm": 17.33,
+       "protocol_id": "2a18d8dae6c52e43",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.053,
+      "reduction_pct": 0.2,
+      "points_delta": 11,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 22.339,
+       "peak_frame": 24,
+       "points_at_peak": 5,
+       "max_points": 56,
+       "max_points_frame": 30,
+       "delta_mm": 17.866,
+       "protocol_id": "d696ba7154f9f6e8",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.642,
+       "peak_frame": 53,
+       "points_at_peak": 8,
+       "max_points": 9,
+       "max_points_frame": 32,
+       "delta_mm": 17.169,
+       "protocol_id": "a1252f3a3f0229b0",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.697,
+      "reduction_pct": 3.1,
+      "points_delta": 3,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 20.366,
+       "peak_frame": 53,
+       "points_at_peak": 99,
+       "max_points": 99,
+       "max_points_frame": 53,
+       "delta_mm": 15.893,
+       "protocol_id": "fd6bd302c1ca74e2",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 17.391,
+       "peak_frame": 27,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 15,
+       "delta_mm": 12.918,
+       "protocol_id": "b85786e825ca945c",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.975,
+      "reduction_pct": 14.6,
+      "points_delta": -97,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 10.592,
+       "peak_frame": 24,
+       "points_at_peak": 1,
+       "max_points": 1,
+       "max_points_frame": 24,
+       "delta_mm": 6.119,
+       "protocol_id": "f722a9ff7711ba37",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 4.473,
+       "peak_frame": 1,
+       "points_at_peak": 0,
+       "max_points": 0,
+       "max_points_frame": 1,
+       "delta_mm": 0.0,
+       "protocol_id": "72dc4bca57710814",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 6.119,
+      "reduction_pct": 57.8,
+      "points_delta": -1,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 23.525,
+       "peak_frame": 30,
+       "points_at_peak": 17,
+       "max_points": 106,
+       "max_points_frame": 27,
+       "delta_mm": 19.052,
+       "protocol_id": "38896ef097491816",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 17.998,
+       "peak_frame": 53,
+       "points_at_peak": 8,
+       "max_points": 14,
+       "max_points_frame": 34,
+       "delta_mm": 13.525,
+       "protocol_id": "1766c6185b91ccb4",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 5.527,
+      "reduction_pct": 23.5,
+      "points_delta": -9,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 19.627,
+       "peak_frame": 28,
+       "points_at_peak": 3,
+       "max_points": 10,
+       "max_points_frame": 32,
+       "delta_mm": 15.154,
+       "protocol_id": "e58fbc00a773b40c",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 9.234,
+       "peak_frame": 32,
+       "points_at_peak": 0,
+       "max_points": 0,
+       "max_points_frame": 1,
+       "delta_mm": 4.761,
+       "protocol_id": "2c03a311c5e5b03a",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 10.393,
+      "reduction_pct": 53.0,
+      "points_delta": -3,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 21.315,
+       "peak_frame": 54,
+       "points_at_peak": 10,
+       "max_points": 96,
+       "max_points_frame": 20,
+       "delta_mm": 16.842,
+       "protocol_id": "e846e9b5d50fa789",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 19.21,
+       "peak_frame": 34,
+       "points_at_peak": 18,
+       "max_points": 19,
+       "max_points_frame": 33,
+       "delta_mm": 14.737,
+       "protocol_id": "519b82d7aad707d5",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.105,
+      "reduction_pct": 9.9,
+      "points_delta": 8,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 19.025,
+       "peak_frame": 23,
+       "points_at_peak": 3,
+       "max_points": 10,
+       "max_points_frame": 26,
+       "delta_mm": 14.552,
+       "protocol_id": "e71a5e5a5349236b",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 18.084,
+       "peak_frame": 33,
+       "points_at_peak": 10,
+       "max_points": 15,
+       "max_points_frame": 34,
+       "delta_mm": 13.611,
+       "protocol_id": "fffcdc1e37735ccd",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.941,
+      "reduction_pct": 4.9,
+      "points_delta": 7,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 10,
+     "modes": {
+      "static": {
+       "peak_mm": 19.238,
+       "peak_frame": 33,
+       "points_at_peak": 13,
+       "max_points": 19,
+       "max_points_frame": 34,
+       "delta_mm": 14.765,
+       "protocol_id": "8098d7d5e9575f1c",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 18.676,
+       "peak_frame": 30,
+       "points_at_peak": 13,
+       "max_points": 14,
+       "max_points_frame": 33,
+       "delta_mm": 14.203,
+       "protocol_id": "89fbd654191c1b0d",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.562,
+      "reduction_pct": 2.9,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 10,
+     "modes": {
+      "static": {
+       "peak_mm": 19.222,
+       "peak_frame": 57,
+       "points_at_peak": 4,
+       "max_points": 4,
+       "max_points_frame": 18,
+       "delta_mm": 14.749,
+       "protocol_id": "ea51ef01dd9f388a",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 4.685,
+       "peak_frame": 57,
+       "points_at_peak": 0,
+       "max_points": 0,
+       "max_points_frame": 1,
+       "delta_mm": 0.212,
+       "protocol_id": "989a02092aaa74fd",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 14.537,
+      "reduction_pct": 75.6,
+      "points_delta": -4,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 20,
+     "modes": {
+      "static": {
+       "peak_mm": 21.958,
+       "peak_frame": 34,
+       "points_at_peak": 43,
+       "max_points": 83,
+       "max_points_frame": 55,
+       "delta_mm": 17.485,
+       "protocol_id": "d286f8e30164601f",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 23.336,
+       "peak_frame": 29,
+       "points_at_peak": 17,
+       "max_points": 20,
+       "max_points_frame": 34,
+       "delta_mm": 18.863,
+       "protocol_id": "76af8e80913e279a",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": -1.378,
+      "reduction_pct": -6.3,
+      "points_delta": -26,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 20,
+     "modes": {
+      "static": {
+       "peak_mm": 21.213,
+       "peak_frame": 30,
+       "points_at_peak": 29,
+       "max_points": 34,
+       "max_points_frame": 31,
+       "delta_mm": 16.74,
+       "protocol_id": "efee7d3af34ed59b",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 13.443,
+       "peak_frame": 54,
+       "points_at_peak": 2,
+       "max_points": 3,
+       "max_points_frame": 34,
+       "delta_mm": 8.97,
+       "protocol_id": "1b310f9c258bf008",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 7.77,
+      "reduction_pct": 36.6,
+      "points_delta": -27,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 27,
+     "modes": {
+      "static": {
+       "peak_mm": 22.606,
+       "peak_frame": 31,
+       "points_at_peak": 34,
+       "max_points": 74,
+       "max_points_frame": 22,
+       "delta_mm": 18.133,
+       "protocol_id": "308f29ece0e3c240",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 23.828,
+       "peak_frame": 30,
+       "points_at_peak": 33,
+       "max_points": 33,
+       "max_points_frame": 30,
+       "delta_mm": 19.355,
+       "protocol_id": "70a8c85aeadabfe0",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": -1.222,
+      "reduction_pct": -5.4,
+      "points_delta": -1,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 27,
+     "modes": {
+      "static": {
+       "peak_mm": 21.146,
+       "peak_frame": 25,
+       "points_at_peak": 33,
+       "max_points": 33,
+       "max_points_frame": 25,
+       "delta_mm": 16.673,
+       "protocol_id": "5a62748ffccff7de",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 18.897,
+       "peak_frame": 30,
+       "points_at_peak": 5,
+       "max_points": 12,
+       "max_points_frame": 34,
+       "delta_mm": 14.424,
+       "protocol_id": "34d681ef0add43fc",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.249,
+      "reduction_pct": 10.6,
+      "points_delta": -28,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    }
+   ]
+  },
+  {
+   "asset_id": "miko_card2_full_body_skirt",
+   "cells": [
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 27.086,
+       "peak_frame": 57,
+       "points_at_peak": 1,
+       "max_points": 38,
+       "max_points_frame": 34,
+       "delta_mm": 16.454,
+       "protocol_id": "e978137b89efeeb2",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 27.086,
+       "peak_frame": 57,
+       "points_at_peak": 1,
+       "max_points": 12,
+       "max_points_frame": 32,
+       "delta_mm": 16.454,
+       "protocol_id": "358d1cb7335a1785",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 21.317,
+       "peak_frame": 22,
+       "points_at_peak": 4,
+       "max_points": 28,
+       "max_points_frame": 34,
+       "delta_mm": 10.685,
+       "protocol_id": "85e4e92b6c24f987",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.995,
+       "peak_frame": 32,
+       "points_at_peak": 11,
+       "max_points": 11,
+       "max_points_frame": 29,
+       "delta_mm": 11.363,
+       "protocol_id": "4a00a40cd5af589a",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": -0.678,
+      "reduction_pct": -3.2,
+      "points_delta": 7,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 22.642,
+       "peak_frame": 31,
+       "points_at_peak": 60,
+       "max_points": 62,
+       "max_points_frame": 29,
+       "delta_mm": 12.01,
+       "protocol_id": "7825b4cbd4b6bb87",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 20.44,
+       "peak_frame": 30,
+       "points_at_peak": 6,
+       "max_points": 11,
+       "max_points_frame": 22,
+       "delta_mm": 9.808,
+       "protocol_id": "ef62db766c0c8f76",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.202,
+      "reduction_pct": 9.7,
+      "points_delta": -54,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 27.833,
+       "peak_frame": 30,
+       "points_at_peak": 65,
+       "max_points": 71,
+       "max_points_frame": 28,
+       "delta_mm": 17.201,
+       "protocol_id": "61deecb3bb9558fb",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 22.472,
+       "peak_frame": 54,
+       "points_at_peak": 8,
+       "max_points": 14,
+       "max_points_frame": 34,
+       "delta_mm": 11.84,
+       "protocol_id": "4dd32516900ca589",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 5.361,
+      "reduction_pct": 19.3,
+      "points_delta": -57,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 22.519,
+       "peak_frame": 27,
+       "points_at_peak": 49,
+       "max_points": 69,
+       "max_points_frame": 30,
+       "delta_mm": 11.887,
+       "protocol_id": "c220e255b00d28ee",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 20.072,
+       "peak_frame": 24,
+       "points_at_peak": 8,
+       "max_points": 33,
+       "max_points_frame": 34,
+       "delta_mm": 9.44,
+       "protocol_id": "e17fdc4fda2e5c7a",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.447,
+      "reduction_pct": 10.9,
+      "points_delta": -41,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 89.067,
+       "peak_frame": 31,
+       "points_at_peak": 24,
+       "max_points": 70,
+       "max_points_frame": 24,
+       "delta_mm": 78.435,
+       "protocol_id": "5dba339f8985a46b",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.995,
+       "peak_frame": 20,
+       "points_at_peak": 11,
+       "max_points": 42,
+       "max_points_frame": 32,
+       "delta_mm": 11.363,
+       "protocol_id": "078a9741a3e278d4",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 67.072,
+      "reduction_pct": 75.3,
+      "points_delta": -13,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "VALID",
+      "code": null,
+      "reason": null
+     },
+     "historical_evidence": false
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 13.638,
+       "peak_frame": 30,
+       "points_at_peak": 3,
+       "max_points": 3,
+       "max_points_frame": 30,
+       "delta_mm": 3.006,
+       "protocol_id": "a81e17031cf5ace4",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 13.638,
+       "peak_frame": 30,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 3.006,
+       "protocol_id": "e7db4f9643ac6ff4",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": -1,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 40.061,
+       "peak_frame": 30,
+       "points_at_peak": 6,
+       "max_points": 33,
+       "max_points_frame": 34,
+       "delta_mm": 29.429,
+       "protocol_id": "98cceb979ff7e176",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 13.718,
+       "peak_frame": 24,
+       "points_at_peak": 1,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 3.086,
+       "protocol_id": "5befe599f6334eb0",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 26.343,
+      "reduction_pct": 65.8,
+      "points_delta": -5,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 11.92,
+       "peak_frame": 26,
+       "points_at_peak": 1,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 1.288,
+       "protocol_id": "08cc1e6eccef4e75",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 11.517,
+       "peak_frame": 21,
+       "points_at_peak": 1,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 0.885,
+       "protocol_id": "086ea55f49103a21",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.403,
+      "reduction_pct": 3.4,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 38.846,
+       "peak_frame": 22,
+       "points_at_peak": 1,
+       "max_points": 43,
+       "max_points_frame": 55,
+       "delta_mm": 28.214,
+       "protocol_id": "1e4fd0549406c8a8",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 28.915,
+       "peak_frame": 34,
+       "points_at_peak": 6,
+       "max_points": 6,
+       "max_points_frame": 34,
+       "delta_mm": 18.283,
+       "protocol_id": "bfceb484b8c375f6",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 9.931,
+      "reduction_pct": 25.6,
+      "points_delta": 5,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 19.626,
+       "peak_frame": 34,
+       "points_at_peak": 14,
+       "max_points": 16,
+       "max_points_frame": 32,
+       "delta_mm": 8.994,
+       "protocol_id": "672505974a365784",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 12.828,
+       "peak_frame": 23,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 2.196,
+       "protocol_id": "0ccaf5441799525a",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 6.798,
+      "reduction_pct": 34.6,
+      "points_delta": -12,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "peak_mm": 38.846,
+       "peak_frame": 19,
+       "points_at_peak": 1,
+       "max_points": 42,
+       "max_points_frame": 23,
+       "delta_mm": 28.214,
+       "protocol_id": "8266735a7da55bcb",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 34.023,
+       "peak_frame": 29,
+       "points_at_peak": 29,
+       "max_points": 52,
+       "max_points_frame": 33,
+       "delta_mm": 23.391,
+       "protocol_id": "d672327c9bc3c862",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 4.823,
+      "reduction_pct": 12.4,
+      "points_delta": 28,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "MOTION_AXIS_SEMANTICS_CHANGED",
+      "detail": "外展族原用 world_y，对右腿实为内收；左右运动身份不一致"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 用 abduct 重采后回填 protocol_id"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 10,
+     "modes": {
+      "static": {
+       "peak_mm": 21.036,
+       "peak_frame": 33,
+       "points_at_peak": 11,
+       "max_points": 23,
+       "max_points_frame": 34,
+       "delta_mm": 10.404,
+       "protocol_id": "5a88a2d1142b7bd3",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.036,
+       "peak_frame": 33,
+       "points_at_peak": 11,
+       "max_points": 11,
+       "max_points_frame": 33,
+       "delta_mm": 10.404,
+       "protocol_id": "2ea9ef8cfa48ec39",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 10,
+     "modes": {
+      "static": {
+       "peak_mm": 22.384,
+       "peak_frame": 23,
+       "points_at_peak": 6,
+       "max_points": 37,
+       "max_points_frame": 32,
+       "delta_mm": 11.752,
+       "protocol_id": "4198a27705a69d7d",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.801,
+       "peak_frame": 33,
+       "points_at_peak": 8,
+       "max_points": 10,
+       "max_points_frame": 34,
+       "delta_mm": 11.169,
+       "protocol_id": "d30b26d37b0eaa3d",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.583,
+      "reduction_pct": 2.6,
+      "points_delta": 2,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 20,
+     "modes": {
+      "static": {
+       "peak_mm": 22.788,
+       "peak_frame": 34,
+       "points_at_peak": 43,
+       "max_points": 53,
+       "max_points_frame": 25,
+       "delta_mm": 12.156,
+       "protocol_id": "2864616390ab4ce5",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 21.286,
+       "peak_frame": 24,
+       "points_at_peak": 10,
+       "max_points": 11,
+       "max_points_frame": 25,
+       "delta_mm": 10.654,
+       "protocol_id": "4d44ac9b4cab721e",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 1.502,
+      "reduction_pct": 6.6,
+      "points_delta": -33,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 20,
+     "modes": {
+      "static": {
+       "peak_mm": 22.982,
+       "peak_frame": 58,
+       "points_at_peak": 5,
+       "max_points": 112,
+       "max_points_frame": 32,
+       "delta_mm": 12.35,
+       "protocol_id": "464555c7197e9981",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 22.38,
+       "peak_frame": 24,
+       "points_at_peak": 8,
+       "max_points": 20,
+       "max_points_frame": 31,
+       "delta_mm": 11.748,
+       "protocol_id": "eae231a6e6f62cef",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.602,
+      "reduction_pct": 2.6,
+      "points_delta": 3,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 27,
+     "modes": {
+      "static": {
+       "peak_mm": 24.607,
+       "peak_frame": 20,
+       "points_at_peak": 8,
+       "max_points": 51,
+       "max_points_frame": 22,
+       "delta_mm": 13.975,
+       "protocol_id": "283c7790c330130b",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 24.607,
+       "peak_frame": 20,
+       "points_at_peak": 8,
+       "max_points": 17,
+       "max_points_frame": 34,
+       "delta_mm": 13.975,
+       "protocol_id": "73f6966373bbea3b",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 27,
+     "modes": {
+      "static": {
+       "peak_mm": 22.637,
+       "peak_frame": 16,
+       "points_at_peak": 5,
+       "max_points": 101,
+       "max_points_frame": 26,
+       "delta_mm": 12.005,
+       "protocol_id": "3bb88c86a95352c3",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "peak_mm": 22.352,
+       "peak_frame": 22,
+       "points_at_peak": 12,
+       "max_points": 73,
+       "max_points_frame": 53,
+       "delta_mm": 11.72,
+       "protocol_id": "9200b27359548f4b",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.285,
+      "reduction_pct": 1.3,
+      "points_delta": 7,
+      "protocol_id_changed": true
+     },
+     "validity": {
+      "status": "INVALID",
+      "code": "MOTION_IDENTITY_INVALID",
+      "reason": "INHERITED_AXIS_AND_SIDE_MAPPING_ERRORS",
+      "detail": "第二轴继承 world_y（内收），并继承同版侧别映射错误"
+     },
+     "superseded_by": {
+      "motion_axis": "abduct",
+      "protocol_id": null,
+      "note": "第十轮 P5 与 abduct 一并重采，保留屈曲/外展分量证据"
+     },
+     "historical_evidence": true
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "cells": 36,
+  "invalid": 24,
+  "valid": 12
+ },
+ "note": "带 validity 的副本；原文件未改动。新协议统计只许用 validity=VALID 的工况，INVALID 的只作历史证据。"
+}

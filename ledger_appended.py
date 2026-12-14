@@ -205,6 +205,15 @@ def apply(T):
     T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
+    T["skirt_experiment_identity"] = {"file": "skirt/skirt_experiment_identity.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "实验身份门禁：11 个必需身份字段的严格校验（缺/null/格式/值不符分别出码），static⇔follow_config_id 语义自洽检查，hip_abduction 用 world_y 直接拒；配合实验脚本的 --require-identity 把不符实验标 IDENTITY_REJECTED"}
+    T["skirt_proxy_metrics"] = {"file": "skirt/skirt_proxy_metrics.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "代理指标口径：真值/代理的 TP/FP/FN 与 Recall/Precision（分母=真值点数/代理命中数），跨角度一致率用稳定 sample_id 匹配（mesh+topology+顶点或面+重心+区域），UNMATCHED 不硬配、INVALID 不算 miss，汇总用合并分母"}
+    T["skirt_motion_validity"] = {"file": "skirt/skirt_motion_validity.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "旧工况退场标记：在单条工况记录上加 validity/superseded_by/historical_evidence（world_y 外展族=轴语义变更、组合族=继承轴与侧别错误），只写带注释副本并核对源文件 sha 未变"}
     T["skirt_binding_identity"] = {"file": "skirt/skirt_binding_identity.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "三身份分离：skeleton（骨名/层级/签名）/ geometry（网格+拓扑）/ weight（逐顶点组权重）各自哈希，合成 binding_revision；支持 --check 与 lock 冻结比对，不符即非零退出"}

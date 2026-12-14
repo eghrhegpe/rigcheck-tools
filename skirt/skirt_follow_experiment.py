@@ -27,11 +27,15 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import skirt_calib_matrix as M  # noqa: E402
+import skirt_experiment_identity as XI  # noqa: E402
 import skirt_follow as F        # noqa: E402
 import skirt_protocol as P      # noqa: E402
 
 DEFAULT_OUT = ROOT / "baselines" / "skirt_follow_experiment.json"
+DEFAULT_LOCK = ROOT / "baselines" / "skirt_identity_lock_v3.json"
 MODES = ("static", "bone_follow")
+DRIVER_REVISION = "bf-2"
+COLLISION_MODE = "none"
 
 
 def _rest_mm(blender, blend, asset, plan, frame):
@@ -39,6 +43,46 @@ def _rest_mm(blender, blend, asset, plan, frame):
                                         0.0, "fx_rest_%s" % asset["asset_id"]),
                   "fx_rest_%s" % asset["asset_id"])
     return next(r["depth"] for r in rows if r["f"] == frame)
+
+
+def asset_identity(blender, blend):
+    """用 blender 侧的三身份脚本取 skeleton/geometry/weight/binding_revision。"""
+    import subprocess
+    import tempfile
+    tmp = Path(tempfile.mkdtemp()) / "id.json"
+    subprocess.run([str(blender), "-b", "--factory-startup",
+                    "-P", str(HERE / "skirt_binding_identity.py"), "--",
+                    str(blend), "--json", str(tmp)], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    d = json.loads(tmp.read_text(encoding="utf-8"))
+    return {"skeleton_identity": d["skeleton"]["identity"],
+            "geometry_identity": d["geometry"]["identity"],
+            "weight_identity": d["weight"]["identity"],
+            "binding_revision": d["binding_revision"],
+            "asset_sha256": XI.sha256_file(blend)}
+
+
+def _cell_identity(lock, ident, proto_id, fam_id, mode, follow_id, axis):
+    """单格运行时身份快照 + 严格比对。返回 (snapshot, status, error)。"""
+    actual = dict(ident)
+    actual.update({
+        "driver_revision": DRIVER_REVISION,
+        "follow_config_id": None if mode == "static" else follow_id,
+        "collision_mode": COLLISION_MODE,
+        "baseline_class": "static_diagnostic" if mode == "static" else "runtime",
+        "protocol_id": proto_id,
+        "family_id": fam_id,
+        "motion_axis": axis,
+    })
+    expected = XI.expected_from_lock(lock, proto_id, fam_id, mode,
+                                     driver_revision=DRIVER_REVISION,
+                                     collision_mode=COLLISION_MODE,
+                                     follow_config_id=follow_id)
+    try:
+        XI.validate_identity(expected, actual)
+        return actual, "OK", None
+    except XI.IdentityError as e:
+        return actual, "IDENTITY_REJECTED", {"code": e.code, "key": e.key, "detail": e.detail}
 
 
 def _cell(blender, blend, asset, plan, fam, pose, d, mode):
@@ -49,8 +93,9 @@ def _cell(blender, blend, asset, plan, fam, pose, d, mode):
     return rows
 
 
-def run(plan, blender, only_asset=None, log=print):
+def run(plan, blender, only_asset=None, log=print, identity_lock=None, require_identity=False):
     follow_id = F.config_id()
+    lock = XI.load_lock(identity_lock) if require_identity else None
     out = {"schema": "skirt_follow_experiment/1",
            "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
            "drive_script_sha256": P.sha256_file(M.POSE_FRAMES),
@@ -66,9 +111,11 @@ def run(plan, blender, only_asset=None, log=print):
             log("SKIP %s" % aid)
             continue
         rest_frame = int(plan["reference_rule"]["frames"][0])
+        ident = asset_identity(blender, blend) if require_identity else None
         rest = _rest_mm(blender, blend, a, plan, rest_frame)
         rec = {"asset_id": aid, "blend": a["blend"], "mesh_fingerprint": a.get("mesh_fingerprint"),
                "skeleton_signature": a.get("skeleton_signature"),
+               "identity": ident,
                "rest_ref_mm": round(rest, 3), "rest_frame": rest_frame, "cells": []}
         for fam in plan["motion_families"]:
             for pose in fam["pose_levels"]:
@@ -88,7 +135,12 @@ def run(plan, blender, only_asset=None, log=print):
                             follow_mode=mode,
                             follow_config_id=None if mode == "static" else follow_id),
                             schema=P.SCHEMA_V2)
+                        snap, st, err = (None, "UNCHECKED", None)
+                        if require_identity:
+                            snap, st, err = _cell_identity(lock, ident, proto["protocol_id"],
+                                                           fam["id"], mode, follow_id, fam["axis"])
                         modes[mode] = {
+                            "status": st, "identity": snap, "identity_error": err,
                             "peak_mm": sm["peak_mm"], "peak_frame": sm["peak_frame"],
                             "points_at_peak": sm["peak_point_count"],
                             "max_points": sm["max_points"],
@@ -109,10 +161,41 @@ def run(plan, blender, only_asset=None, log=print):
                         "points_delta": b["points_at_peak"] - s["points_at_peak"],
                         "protocol_id_changed": s["protocol_id"] != b["protocol_id"],
                     }
+                    if require_identity:
+                        rej = [m for m in modes.values() if m.get("status") == "IDENTITY_REJECTED"]
+                        if rej:
+                            cell["status"] = "IDENTITY_REJECTED"
+                            cell["identity_error"] = rej[0]["identity_error"]
                     rec["cells"].append(cell)
         out["assets"].append(rec)
+    out["identity_gate"] = {
+        "required": bool(require_identity),
+        "lock": (XI.sha256_file(identity_lock) if require_identity else None),
+        "lock_path": (str(identity_lock) if require_identity else None),
+    }
     out["summary"] = _summary(out)
+    out["summary"]["status"] = _status(out)
+    out["summary"]["reproducibility"] = _repro_digest(out)
     return out
+
+
+def _status(exp):
+    cells = [c for a in exp["assets"] for c in a["cells"]]
+    if any(c.get("status") == "IDENTITY_REJECTED" for c in cells):
+        return "IDENTITY_REJECTED"
+    return "MEASURED"
+
+
+def _repro_digest(exp):
+    """重跑校验用：只吃数值与身份，不吃时间戳。"""
+    payload = {"cells": [{"asset": a["asset_id"], "fam": c["motion_family"],
+                          "pose": c["pose_class"], "dir": c["direction"],
+                          "peak": {m: c["modes"][m]["peak_mm"] for m in MODES},
+                          "pts": {m: c["modes"][m]["points_at_peak"] for m in MODES},
+                          "proto": {m: c["modes"][m]["protocol_id"] for m in MODES}}
+                         for a in exp["assets"] for c in a["cells"]],
+               "identity": [{"asset": a["asset_id"], "id": a.get("identity")} for a in exp["assets"]]}
+    return {"digest": XI.digest(payload), "how": "同参重跑必须得到同一 digest；不同即实验不可复现"}
 
 
 def _summary(exp):
@@ -150,6 +233,12 @@ def main(argv=None):
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--asset", default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--require-identity", action="store_true",
+                    help="严格身份门禁：缺字段/null/格式坏/值不符都失败，实验标 IDENTITY_REJECTED")
+    ap.add_argument("--identity-lock", default=str(DEFAULT_LOCK),
+                    help="绑定身份锁（默认第九轮 v3）")
+    ap.add_argument("--expect-digest", default=None,
+                    help="重跑校验：给定 digest 必须复现，否则退出码 4")
     a = ap.parse_args(argv)
     plan = M.load_plan(a.plan)
     errs = M.plan_errors(plan)
@@ -173,14 +262,31 @@ def main(argv=None):
                                 "dry", axis=fam["axis"], axis2=fam.get("axis2"),
                                 angle2=pose.get("angle2_deg"), follow=mode)))
         return 0
-    exp = run(plan, bl, only_asset=a.asset)
+    lock = a.identity_lock
+    if a.require_identity and not Path(lock).is_file():
+        print("× 身份锁不存在：%s（拒绝在无锁情况下做身份门禁实验）" % lock)
+        return 2
+    exp = run(plan, bl, only_asset=a.asset, require_identity=a.require_identity,
+              identity_lock=(lock if a.require_identity else None))
     out = Path(a.out)
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(exp, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     tmp.replace(out)
-    print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f" % (
+    print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f status=%s digest=%s" % (
         out, exp["summary"].get("cells", 0),
-        exp["summary"]["worst_static"]["peak_mm"], exp["summary"]["worst_bone_follow"]["peak_mm"]))
+        exp["summary"]["worst_static"]["peak_mm"], exp["summary"]["worst_bone_follow"]["peak_mm"],
+        exp["summary"]["status"], exp["summary"]["reproducibility"]["digest"]))
+    if env_digest := a.expect_digest:
+        got = exp["summary"]["reproducibility"]["digest"]
+        if got != env_digest:
+            print("× 重跑不可复现：期望 %s，实得 %s" % (env_digest, got))
+            return 4
+    if exp["summary"]["status"] == "IDENTITY_REJECTED":
+        bad = [(c["motion_family"], c["pose_class"], c["direction"], c.get("identity_error"))
+               for aa in exp["assets"] for c in aa["cells"] if c.get("status") == "IDENTITY_REJECTED"]
+        for b in bad[:5]:
+            print("× IDENTITY_REJECTED %s" % (b,))
+        return 3
     return 0
 
 

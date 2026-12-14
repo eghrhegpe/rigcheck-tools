@@ -1,0 +1,1575 @@
+{
+ "schema": "skirt_follow_experiment/1",
+ "generated_at": "2026-12-14T23:22:39",
+ "drive_script_sha256": "eee8d8d536c6e4be59f0fd45d1343efaa280d6a170211d745a009e9873b38a8b",
+ "follow": {
+  "driver": "skirt_follow.apply",
+  "params": {
+   "mode": "bone_follow",
+   "driver": "thigh",
+   "include_shin": false,
+   "falloff": "cos2",
+   "layer_gain": [
+    0.2,
+    0.35,
+    0.45
+   ],
+   "gain_side_min": 0.0,
+   "prefix": "SKIRT-",
+   "root": "SKIRT-ROOT",
+   "revision": "bf-2"
+  },
+  "config_id": "7fb0f07055166269",
+  "modes": [
+   "static",
+   "bone_follow"
+  ]
+ },
+ "assets": [
+  {
+   "asset_id": "miko_card2_full_body_skirt",
+   "blend": "_archive/work-2026-12-10/.work/tripo_h35_miko_2026-12-08/card2_chain_skirt.blend",
+   "mesh_fingerprint": "79fb8535d13ef2b8d5d78a74a868f15561bde013aaa99438ec962f8d0920ff49",
+   "skeleton_signature": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+   "identity": {
+    "skeleton_identity": "4a3ba07337112d04",
+    "geometry_identity": "f3616e21144478e5",
+    "weight_identity": "b6edf8e68904a00f",
+    "binding_revision": "2309323c2313f9fc",
+    "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb"
+   },
+   "rest_ref_mm": 10.632,
+   "rest_frame": 1,
+   "cells": [
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "74bd936d041db6b4",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 27.086,
+       "peak_frame": 57,
+       "points_at_peak": 1,
+       "max_points": 38,
+       "max_points_frame": 34,
+       "delta_mm": 16.454,
+       "protocol_id": "74bd936d041db6b4",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "d2dbe7ffbe1a742f",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 27.086,
+       "peak_frame": 57,
+       "points_at_peak": 1,
+       "max_points": 12,
+       "max_points_frame": 32,
+       "delta_mm": 16.454,
+       "protocol_id": "d2dbe7ffbe1a742f",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "0d83bbb82f43ee1a",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.317,
+       "peak_frame": 22,
+       "points_at_peak": 4,
+       "max_points": 28,
+       "max_points_frame": 34,
+       "delta_mm": 10.685,
+       "protocol_id": "0d83bbb82f43ee1a",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "bce91b41bd088f17",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.995,
+       "peak_frame": 32,
+       "points_at_peak": 11,
+       "max_points": 11,
+       "max_points_frame": 29,
+       "delta_mm": 11.363,
+       "protocol_id": "bce91b41bd088f17",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": -0.678,
+      "reduction_pct": -3.2,
+      "points_delta": 7,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "de734b6fba4289e1",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.642,
+       "peak_frame": 31,
+       "points_at_peak": 60,
+       "max_points": 62,
+       "max_points_frame": 29,
+       "delta_mm": 12.01,
+       "protocol_id": "de734b6fba4289e1",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "8686632083f9ffc8",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 20.44,
+       "peak_frame": 30,
+       "points_at_peak": 6,
+       "max_points": 11,
+       "max_points_frame": 22,
+       "delta_mm": 9.808,
+       "protocol_id": "8686632083f9ffc8",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.202,
+      "reduction_pct": 9.7,
+      "points_delta": -54,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "4706d496ecb0a1dd",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 27.833,
+       "peak_frame": 30,
+       "points_at_peak": 65,
+       "max_points": 71,
+       "max_points_frame": 28,
+       "delta_mm": 17.201,
+       "protocol_id": "4706d496ecb0a1dd",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "8689860126cf6e1f",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.472,
+       "peak_frame": 54,
+       "points_at_peak": 8,
+       "max_points": 14,
+       "max_points_frame": 34,
+       "delta_mm": 11.84,
+       "protocol_id": "8689860126cf6e1f",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 5.361,
+      "reduction_pct": 19.3,
+      "points_delta": -57,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "39bf117b56f75a6d",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.519,
+       "peak_frame": 27,
+       "points_at_peak": 49,
+       "max_points": 69,
+       "max_points_frame": 30,
+       "delta_mm": 11.887,
+       "protocol_id": "39bf117b56f75a6d",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "145e727418827404",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 20.072,
+       "peak_frame": 24,
+       "points_at_peak": 8,
+       "max_points": 33,
+       "max_points_frame": 34,
+       "delta_mm": 9.44,
+       "protocol_id": "145e727418827404",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 2.447,
+      "reduction_pct": 10.9,
+      "points_delta": -41,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_flexion",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "9b993a0e18a85091",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 89.067,
+       "peak_frame": 31,
+       "points_at_peak": 24,
+       "max_points": 70,
+       "max_points_frame": 24,
+       "delta_mm": 78.435,
+       "protocol_id": "9b993a0e18a85091",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "8d32af57d85c6992",
+        "family_id": "hip_flexion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.995,
+       "peak_frame": 20,
+       "points_at_peak": 11,
+       "max_points": 42,
+       "max_points_frame": 32,
+       "delta_mm": 11.363,
+       "protocol_id": "8d32af57d85c6992",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 67.072,
+      "reduction_pct": 75.3,
+      "points_delta": -13,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "fb2298fd0f83f309",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 13.638,
+       "peak_frame": 30,
+       "points_at_peak": 3,
+       "max_points": 3,
+       "max_points_frame": 30,
+       "delta_mm": 3.006,
+       "protocol_id": "fb2298fd0f83f309",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "9d60359399fa914e",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 13.638,
+       "peak_frame": 30,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 3.006,
+       "protocol_id": "9d60359399fa914e",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": -1,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "f930556dad876729",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 40.061,
+       "peak_frame": 30,
+       "points_at_peak": 6,
+       "max_points": 33,
+       "max_points_frame": 34,
+       "delta_mm": 29.429,
+       "protocol_id": "f930556dad876729",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "2a54903a569b6aa2",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 13.718,
+       "peak_frame": 24,
+       "points_at_peak": 1,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 3.086,
+       "protocol_id": "2a54903a569b6aa2",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 26.343,
+      "reduction_pct": 65.8,
+      "points_delta": -5,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "db75825cdf5ac812",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 11.92,
+       "peak_frame": 26,
+       "points_at_peak": 1,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 1.288,
+       "protocol_id": "db75825cdf5ac812",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "857c9130968508c5",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 11.517,
+       "peak_frame": 21,
+       "points_at_peak": 1,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 0.885,
+       "protocol_id": "857c9130968508c5",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.403,
+      "reduction_pct": 3.4,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "c5137d834bf805e1",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 38.846,
+       "peak_frame": 22,
+       "points_at_peak": 1,
+       "max_points": 43,
+       "max_points_frame": 55,
+       "delta_mm": 28.214,
+       "protocol_id": "c5137d834bf805e1",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "dffe5116e9376581",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 28.915,
+       "peak_frame": 34,
+       "points_at_peak": 6,
+       "max_points": 6,
+       "max_points_frame": 34,
+       "delta_mm": 18.283,
+       "protocol_id": "dffe5116e9376581",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 9.931,
+      "reduction_pct": 25.6,
+      "points_delta": 5,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "64bac17b26e8cceb",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 19.626,
+       "peak_frame": 34,
+       "points_at_peak": 14,
+       "max_points": 16,
+       "max_points_frame": 32,
+       "delta_mm": 8.994,
+       "protocol_id": "64bac17b26e8cceb",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "e37ec870b0085517",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 12.828,
+       "peak_frame": 23,
+       "points_at_peak": 2,
+       "max_points": 2,
+       "max_points_frame": 1,
+       "delta_mm": 2.196,
+       "protocol_id": "e37ec870b0085517",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 6.798,
+      "reduction_pct": 34.6,
+      "points_delta": -12,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "hip_abduction",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "world_y",
+     "axis2": null,
+     "angle2_deg": null,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "7c6d3aa8ee0d9c70",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 38.846,
+       "peak_frame": 19,
+       "points_at_peak": 1,
+       "max_points": 42,
+       "max_points_frame": 23,
+       "delta_mm": 28.214,
+       "protocol_id": "7c6d3aa8ee0d9c70",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "4fc13b34d3e57ff8",
+        "family_id": "hip_abduction",
+        "motion_axis": "world_y"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 34.023,
+       "peak_frame": 29,
+       "points_at_peak": 29,
+       "max_points": 52,
+       "max_points_frame": 33,
+       "delta_mm": 23.391,
+       "protocol_id": "4fc13b34d3e57ff8",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 4.823,
+      "reduction_pct": 12.4,
+      "points_delta": 28,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "mild",
+     "direction": "left",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 10,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "d7120efbcf26141b",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.036,
+       "peak_frame": 33,
+       "points_at_peak": 11,
+       "max_points": 23,
+       "max_points_frame": 34,
+       "delta_mm": 10.404,
+       "protocol_id": "d7120efbcf26141b",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "7bbab381a5a6c1fe",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.036,
+       "peak_frame": 33,
+       "points_at_peak": 11,
+       "max_points": 11,
+       "max_points_frame": 33,
+       "delta_mm": 10.404,
+       "protocol_id": "7bbab381a5a6c1fe",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "mild",
+     "direction": "right",
+     "angle_deg": 20,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 10,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "1ba504289de88258",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.384,
+       "peak_frame": 23,
+       "points_at_peak": 6,
+       "max_points": 37,
+       "max_points_frame": 32,
+       "delta_mm": 11.752,
+       "protocol_id": "1ba504289de88258",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "c008a8eead7e52e9",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.801,
+       "peak_frame": 33,
+       "points_at_peak": 8,
+       "max_points": 10,
+       "max_points_frame": 34,
+       "delta_mm": 11.169,
+       "protocol_id": "c008a8eead7e52e9",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.583,
+      "reduction_pct": 2.6,
+      "points_delta": 2,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "medium",
+     "direction": "left",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 20,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "1e899cbfc962c3ff",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.788,
+       "peak_frame": 34,
+       "points_at_peak": 43,
+       "max_points": 53,
+       "max_points_frame": 25,
+       "delta_mm": 12.156,
+       "protocol_id": "1e899cbfc962c3ff",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "ea9e5731b90775b5",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 21.286,
+       "peak_frame": 24,
+       "points_at_peak": 10,
+       "max_points": 11,
+       "max_points_frame": 25,
+       "delta_mm": 10.654,
+       "protocol_id": "ea9e5731b90775b5",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 1.502,
+      "reduction_pct": 6.6,
+      "points_delta": -33,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "medium",
+     "direction": "right",
+     "angle_deg": 35,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 20,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "eca4214f0f0ddc02",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.982,
+       "peak_frame": 58,
+       "points_at_peak": 5,
+       "max_points": 112,
+       "max_points_frame": 32,
+       "delta_mm": 12.35,
+       "protocol_id": "eca4214f0f0ddc02",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "b8c14ade02c4db31",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.38,
+       "peak_frame": 24,
+       "points_at_peak": 8,
+       "max_points": 20,
+       "max_points_frame": 31,
+       "delta_mm": 11.748,
+       "protocol_id": "b8c14ade02c4db31",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.602,
+      "reduction_pct": 2.6,
+      "points_delta": 3,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "severe",
+     "direction": "left",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 27,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "4ad47c1c87b62151",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 24.607,
+       "peak_frame": 20,
+       "points_at_peak": 8,
+       "max_points": 51,
+       "max_points_frame": 22,
+       "delta_mm": 13.975,
+       "protocol_id": "4ad47c1c87b62151",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "e22dbfff9af945ce",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 24.607,
+       "peak_frame": 20,
+       "points_at_peak": 8,
+       "max_points": 17,
+       "max_points_frame": 34,
+       "delta_mm": 13.975,
+       "protocol_id": "e22dbfff9af945ce",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.0,
+      "reduction_pct": 0.0,
+      "points_delta": 0,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    },
+    {
+     "motion_family": "combined_motion",
+     "pose_class": "severe",
+     "direction": "right",
+     "angle_deg": 50,
+     "axis": "lat",
+     "axis2": "world_y",
+     "angle2_deg": 27,
+     "modes": {
+      "static": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": null,
+        "collision_mode": "none",
+        "baseline_class": "static_diagnostic",
+        "protocol_id": "2f3ebf0ac3a95c36",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.637,
+       "peak_frame": 16,
+       "points_at_peak": 5,
+       "max_points": 101,
+       "max_points_frame": 26,
+       "delta_mm": 12.005,
+       "protocol_id": "2f3ebf0ac3a95c36",
+       "follow_config_id": null
+      },
+      "bone_follow": {
+       "status": "IDENTITY_REJECTED",
+       "identity": {
+        "skeleton_identity": "4a3ba07337112d04",
+        "geometry_identity": "f3616e21144478e5",
+        "weight_identity": "b6edf8e68904a00f",
+        "binding_revision": "2309323c2313f9fc",
+        "asset_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+        "driver_revision": "bf-2",
+        "follow_config_id": "7fb0f07055166269",
+        "collision_mode": "none",
+        "baseline_class": "runtime",
+        "protocol_id": "2f94b088fe6acefb",
+        "family_id": "combined_motion",
+        "motion_axis": "lat"
+       },
+       "identity_error": {
+        "code": "IDENTITY_MISMATCH",
+        "key": "asset_sha256",
+        "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+       },
+       "peak_mm": 22.352,
+       "peak_frame": 22,
+       "points_at_peak": 12,
+       "max_points": 73,
+       "max_points_frame": 53,
+       "delta_mm": 11.72,
+       "protocol_id": "2f94b088fe6acefb",
+       "follow_config_id": "7fb0f07055166269"
+      }
+     },
+     "effect": {
+      "reduction_mm": 0.285,
+      "reduction_pct": 1.3,
+      "points_delta": 7,
+      "protocol_id_changed": true
+     },
+     "status": "IDENTITY_REJECTED",
+     "identity_error": {
+      "code": "IDENTITY_MISMATCH",
+      "key": "asset_sha256",
+      "detail": "'8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb' != '6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2'"
+     }
+    }
+   ]
+  }
+ ],
+ "identity_gate": {
+  "required": true,
+  "lock": "42a12ead6e3dd0962f29a51dee0dda0d2c2e98e83c395f4f8e4a6e5f519d650f",
+  "lock_path": "baselines/skirt_identity_lock_v3.json"
+ },
+ "summary": {
+  "cells": 18,
+  "cells_all_changed_protocol": true,
+  "reduction_pct_min": -3.2,
+  "reduction_pct_median": 6.6,
+  "reduction_pct_max": 75.3,
+  "worst_static": {
+   "asset_id": "miko_card2_full_body_skirt",
+   "motion_family": "hip_flexion",
+   "pose_class": "severe",
+   "direction": "right",
+   "peak_mm": 89.067,
+   "points": 24
+  },
+  "worst_bone_follow": {
+   "asset_id": "miko_card2_full_body_skirt",
+   "motion_family": "hip_abduction",
+   "pose_class": "severe",
+   "direction": "right",
+   "peak_mm": 34.023,
+   "points": 29
+  },
+  "note": "只做对照：本文件不产生阈值。static 格是 static_diagnostic，bone_follow 格是 runtime；两者 protocol_id 必须不同。",
+  "status": "IDENTITY_REJECTED",
+  "reproducibility": {
+   "digest": "0786cc3c4b5b55c5",
+   "how": "同参重跑必须得到同一 digest；不同即实验不可复现"
+  }
+ }
+}

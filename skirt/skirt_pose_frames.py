@@ -84,16 +84,22 @@ if not _ok:
 pb = L.arm.pose.bones[BONE]
 pb.rotation_mode = "QUATERNION"
 _M = (L.arm.matrix_world @ L.arm.data.bones[BONE].matrix_local).to_3x3()
-_axw = AXIS_WORLD[AXIS_NAME]
-if _axw is None:                       # abduct：绕 +Y 右腿向外、左腿向外需 -Y
-    _axw = (0.0, 1.0, 0.0) if BONE.endswith(".R") else (0.0, -1.0, 0.0)
+def _world_axis(name, bone):
+    """轴名 → 世界方向。abduct 按驱动骨侧别镜像（右 +Y / 左 -Y），其余是固定向量。"""
+    v = AXIS_WORLD[name]
+    if v is not None:
+        return v
+    return (0.0, 1.0, 0.0) if bone.endswith(".R") else (0.0, -1.0, 0.0)
+
+
+_axw = _world_axis(AXIS_NAME, BONE)
 HIP_AX = (_M.inverted() @ Vector(_axw)).normalized()
 
 KEYS = [(1, 0.0), (12, 0.0), (34, ANGLE), (52, ANGLE), (60, 0.0)]
 # 第二轴用同一时间曲线：两条轴同时到达、同时回落（组合运动，不是先后两段）
 AX2 = None
 if AXIS2_NAME:
-    AX2 = (_M.inverted() @ Vector(AXIS_WORLD[AXIS2_NAME])).normalized()
+    AX2 = (_M.inverted() @ Vector(_world_axis(AXIS2_NAME, BONE))).normalized()
 
 
 def angle_at(f):
