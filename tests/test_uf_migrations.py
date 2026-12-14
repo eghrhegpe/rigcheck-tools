@@ -904,3 +904,174 @@ def test_uv_area_budget_real_mesh_bitwise():
     new_isl = AB.face_uv_islands(faces, vts, n_v, n_vt, remap)
     assert len(set(new_isl.values())) == 408, len(set(new_isl.values()))
     assert old_isl == new_isl
+
+# ================= B2-6 第四站（R4）：uv_swap_core.chart_ids_of_faces
+# 节点空间=面；邻接判据=「共享量化 UV 位置」（round(u,nd),round(v,nd)），只要一个角撞上就连，
+# 不要求共享边/顶点/3D 接触。判据由调用方（这个函数）声明，连通由 face_components 算。
+# 兼容等级 E2：旧版返回并查集根下标，新版返回块大小降序标签 → 只比划分，不比标签值。
+# 消费链已审：owner[pix]=cid，下游只有 `o != owner`，无按标签索引、无序列化。
+def legacy_chart_ids_of_faces(dst_uv, nd=5):
+    """迁移前实现（原样抄自 uv/uv_swap_core.py，别"顺手优化"）。"""
+    n = len(dst_uv)
+    par = list(range(n))
+
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    seen = {}
+    for fi in range(n):
+        t = dst_uv[fi]
+        for k in range(3):
+            key = (round(float(t[k, 0]), nd), round(float(t[k, 1]), nd))
+            j = seen.setdefault(key, fi)
+            ra, rb = find(fi), find(j)
+            if ra != rb:
+                par[ra] = rb
+    return np.array([find(i) for i in range(n)], int)
+
+
+def _chart_case(n, seed, grid=6):
+    """把 UV 压到粗网格上，保证一定有键碰撞（纯随机浮点几乎撞不上）。"""
+    rng = np.random.default_rng(seed)
+    return np.round(rng.random((n, 3, 2)), 2) if grid is None else \
+        np.round(rng.integers(0, grid, size=(n, 3, 2)) / grid, 6)
+
+
+def test_chart_ids_partition_random_grids():
+    import uv.uv_swap_core as C
+    for seed in range(60):
+        for n in (0, 1, 2, 5, 17, 40):
+            uv = _chart_case(n, seed) if n else np.zeros((0, 3, 2))
+            old = legacy_chart_ids_of_faces(uv)
+            new = C.chart_ids_of_faces(uv)
+            assert partition(old.tolist()) == partition(new.tolist()), (seed, n, uv)
+            assert len(new) == n and new.dtype == np.int64
+            # 标签必须是稠密 0..k-1（face_components 契约），旧版是稀疏根下标
+            assert set(new.tolist()) == set(range(len(set(new.tolist()))))
+    # 重复面 / 完全重叠角：同一面三连也只有一个群
+    dup = np.repeat(np.array([[[0., 0.], [1., 0.], [0., 1.]]]), 4, axis=0)
+    assert partition(C.chart_ids_of_faces(dup).tolist()) == partition(legacy_chart_ids_of_faces(dup).tolist())
+    assert len(set(C.chart_ids_of_faces(dup).tolist())) == 1
+
+
+def test_chart_ids_single_corner_collision_beats_edge_adjacency():
+    """同一夹具两口径分裂：面空间共享边 → 2 壳；共享一个 UV 角 → 1 岛。
+
+    3D 顶点两组完全分离、面之间不共享边也不共享顶点；唯一联系是一个量化后相同的 UV 角。
+    这条夹具守的是「不许把关系收紧成共享边」。
+    """
+    import core.topo as T
+    import uv.uv_swap_core as C
+    import uv.uv_topology as UT
+    V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.],          # 体块 A
+                  [9., 9., 9.], [10., 9., 9.], [9., 10., 9.]])       # 体块 B，离得很远
+    F = np.array([[0, 1, 2], [3, 4, 5]])
+    dst_uv = np.array([[[0.25, 0.25], [0.30, 0.25], [0.25, 0.30]],   # 只有 (0.25,0.25) 相同
+                       [[0.25, 0.25], [0.90, 0.80], [0.85, 0.90]]])
+    # 共享边口径：两面无公共边 → 2 壳（同一夹具，两种关系结论不同）
+    assert len(UT.face_shells(F, uv_edge_table(F))) == 2
+    assert len(T.face_components(2, [])) == 2
+    # UV 角口径：1 岛
+    assert partition(legacy_chart_ids_of_faces(dst_uv).tolist()) == frozenset({frozenset({0, 1})})
+    assert partition(C.chart_ids_of_faces(dst_uv).tolist()) == frozenset({frozenset({0, 1})})
+    # 把那个重合角挪开 → 立刻分裂，证明合并确实来自那一处碰撞而不是别的巧合
+    moved = dst_uv.copy()
+    moved[1, 0] = [0.251, 0.249]
+    assert partition(C.chart_ids_of_faces(moved).tolist()) == \
+        partition(legacy_chart_ids_of_faces(moved).tolist()) == \
+        frozenset({frozenset({0}), frozenset({1})})
+
+
+def test_chart_ids_nd_parameter_still_matters():
+    """nd 在 golden 上 4 位/5 位同划分，但参数不是常量：第 5 位差异在 nd=4 下会并、nd=5 下会分。"""
+    import uv.uv_swap_core as C
+    dst_uv = np.array([[[0.100011, 0.2], [0.3, 0.2], [0.3, 0.4]],
+                       [[0.100021, 0.2], [0.5, 0.2], [0.5, 0.4]]])
+    for nd in (4, 5):
+        old, new = legacy_chart_ids_of_faces(dst_uv, nd), C.chart_ids_of_faces(dst_uv, nd)
+        assert partition(old.tolist()) == partition(new.tolist()), nd
+    assert len(set(C.chart_ids_of_faces(dst_uv, 4).tolist())) == 1      # 4 位：0.1 == 0.1
+    assert len(set(C.chart_ids_of_faces(dst_uv, 5).tolist())) == 2      # 5 位：0.10001 != 0.10002
+    assert len(set(legacy_chart_ids_of_faces(dst_uv, 4).tolist())) == 1
+    assert len(set(legacy_chart_ids_of_faces(dst_uv, 5).tolist())) == 2
+
+
+def _chart_outcome(fn, *args, **kw):
+    try:
+        r = fn(*args, **kw)
+    except Exception as e:      # 旧实现的异常行为就是契约，别在迁移里改
+        return ("raise", type(e).__name__)
+    return ("ok", partition(np.asarray(r).ravel().tolist()))
+
+
+def test_chart_ids_exception_parity():
+    """异常/退化输入：新旧必须同生同死、同划分。NaN 不并（nan != nan），Inf 照常并。"""
+    import uv.uv_swap_core as C
+    nan = float("nan")
+    inf = float("inf")
+    cases = {
+        "empty": (np.zeros((0, 3, 2)), {}),
+        "one": (np.array([[[0., 0.], [1., 0.], [0., 1.]]]), {}),
+        # 三面只共享一个 NaN 角，其余角各不相同 → NaN 不构成链接（NaN != NaN）
+        "nan_corner": (np.array([[[nan, 0.], [1., 0.], [0., 1.]],
+                                 [[nan, 0.], [2., 3.], [0.5, 1.5]],
+                                 [[nan, 0.], [4., 5.], [0.7, 1.9]]]), {}),
+        "inf_corner": (np.array([[[inf, 0.], [1., 0.], [0., 1.]],
+                                 [[inf, 0.], [2., 3.], [0.5, 1.5]]]), {}),
+        "bad_nd": (np.array([[[0., 0.], [1., 0.], [0., 1.]]]), {"nd": "x"}),
+        "neg_nd": (np.array([[[0., 0.], [1., 0.], [0., 1.]]]), {"nd": -5}),
+        "short_corner": (np.zeros((2, 2, 2)), {}),      # 每面只有 2 个角 → IndexError
+        "list_input": ([[[0., 0.], [1., 0.], [0., 1.]],
+                        [[0., 0.], [5., 5.], [6., 6.]]], {}),
+    }
+    for name, (uv, kw) in cases.items():
+        old = _chart_outcome(legacy_chart_ids_of_faces, uv, **kw)
+        new = _chart_outcome(C.chart_ids_of_faces, uv, **kw)
+        assert old == new, (name, old, new)
+    # NaN 角不构成链接（float NaN != NaN → 每次 setdefault 落新键）；Inf 角照常连
+    assert len(set(C.chart_ids_of_faces(cases["nan_corner"][0]).tolist())) == 3
+    assert len(set(C.chart_ids_of_faces(cases["inf_corner"][0]).tolist())) == 1
+
+
+def test_owner_label_invariance_of_seam_consumers():
+    """E2 的直接证据：owner 的标签值换成任意双射，seam 消费方输出逐位不变。"""
+    import uv.uv_swap_core as C
+    rng = np.random.default_rng(7)
+    h, w = 12, 14
+    out = rng.random((h, w, 3)).astype(np.float32)
+    mask = rng.random((h, w)) > 0.35
+    roots = np.array([0, 7, 13, 42, 99], dtype=np.int64)
+    owner = np.where(mask, roots[rng.integers(0, len(roots), size=(h, w))], -1)
+    relabel = {-1: -1, 0: 500, 7: 3, 13: 77, 42: 1, 99: 26}
+    owner2 = np.vectorize(relabel.get)(owner).astype(np.int64)
+    assert np.array_equal(C.border_distance(owner, mask), C.border_distance(owner2, mask))
+    a1, f1 = C._nearest_other(out, mask, owner, hops=4)
+    a2, f2 = C._nearest_other(out, mask, owner2, hops=4)
+    assert np.array_equal(f1, f2) and np.array_equal(a1, a2)
+
+
+def test_chart_ids_real_mesh_golden():
+    """真实件：396 岛，逐面划分与冻结实现相同；标签值不同（E2，不比较标签）。"""
+    import hashlib
+    import uv.uv_seam_metrics as M
+    import uv.uv_swap_core as C
+    p = HERE / GOLDEN_OBJ
+    if not p.is_file():
+        print("skip: 基线 obj 不在")
+        return
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == GOLDEN_SHA256, \
+        "基线资产变了：先确认 golden 再更新 GOLDEN_SHA256"
+    _P, F, UVi, UVc = M.load_obj(str(p))
+    assert (UVi >= 0).all(), "有面缺 vt 索引，golden 不适合当本夹具"
+    dst_uv = UVc[UVi]
+    assert dst_uv.shape == (len(F), 3, 2) and len(F) == 49895
+    old = legacy_chart_ids_of_faces(dst_uv)
+    new = C.chart_ids_of_faces(dst_uv)
+    assert len(set(old.tolist())) == 396, len(set(old.tolist()))
+    assert len(set(new.tolist())) == 396, len(set(new.tolist()))
+    assert partition(old.tolist()) == partition(new.tolist())
+    # 标签确实换了值（否则这条测试没证明 E2 的必要性，只证明了两份相同代码）
+    assert not np.array_equal(old, new)

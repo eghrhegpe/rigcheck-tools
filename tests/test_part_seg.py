@@ -83,6 +83,19 @@ def main() -> int:
     check(w["params"]["up_axis"] == "x" and abs(w["focus"]["up_mm"][1] - 500.0) < 1e-6,
           f"S-04 换个朝向的模型不能被写死成 y（实得 {w['params']['up_axis']} / {w['focus']['up_mm']}）")
 
+    # S-04b T-pose 横向开臂：x 跨度大于身高时，仍必须认出 y 是上方向（不能只看最大跨度）
+    tpose = Path(tmp) / "tpose.obj"
+    tpose.write_text("v -0.8 0 0\nv 0.8 0 0\nv 0.8 0 0.05\nv -0.8 0 0.05\n"
+                     "v 0 1.0 0\nv 0 1.0 0.05\n"
+                     "f 1 2 3 4\nf 5 2 3 6\n", encoding="utf-8")
+    tp = PS.segment(tpose, crease_deg=120.0, min_faces=1)
+    check(tp["params"]["up_axis"] == "y",
+          f"S-04b 开臂宽 1.6m / 高 1.0m 仍判 y（实得 {tp['params']['up_axis']}）")
+    au = tp["params"]["axis_audit"]
+    check(au["inferred_up_axis"] == "y" and au["inferred_method"] == "min_plane_asymmetry"
+          and au["vertical_extent_mm"] == 1000.0 and au["ground_coordinate_mm"] == 0.0,
+          f"S-04b axis_audit 六字段（{au['inferred_method']} / {au['vertical_extent_mm']}mm / ground {au['ground_coordinate_mm']}）")
+
     # S-05 外观模式：两块相接、颜色不同的面，折角阈值放宽到 120° 也必须被颜色分成 2 块
     from PIL import Image
     tex = Path(tmp) / "two.png"

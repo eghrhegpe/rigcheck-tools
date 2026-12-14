@@ -161,9 +161,17 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None, focus=None, ring=6, c
     # 上方向轴（docs/913 实测）：五套生成源全部是 **Y-up**（y 跨 1000–1170mm，脚底 y=0），
     # z 只是前后深度（327–878mm）。此前 height_band/touches_ground 按 z 算，量的是深度不是高度，
     # 读数作废。判据不再硬编码轴：取跨度最大的轴为上方向（脚底为 min，五套实测 min≈0）。
-    exts = [max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)]
-    up_i = max(range(3), key=lambda i: exts[i])
-    up = (xs, ys, zs)
+    # 判据换成「脚踩在 min 平面上」的对称性，而不是最大跨度：T-pose 横向开臂时
+    # x 跨度可能大于身高，max_extent 会指错轴（用户 12-14 指出）。站姿资产的
+    # 上方向轴 min 贴地、中心偏在一侧（|center| / 半跨度 ≈ 1），另外两轴大致居中（≈0）。
+    axes = (xs, ys, zs)
+    exts = [max(a) - min(a) for a in axes]
+    asym = []
+    for i in range(3):
+        half = exts[i] / 2.0
+        asym.append(abs((min(axes[i]) + max(axes[i])) / 2.0) / half if half else 0.0)
+    up_i = max(range(3), key=lambda i: (asym[i], exts[i]))
+    up = axes
     upv = up[up_i]
     up_lo, up_hi = min(upv), max(upv)
     up_h = (up_hi - up_lo) or 1.0
@@ -348,6 +356,13 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None, focus=None, ring=6, c
         "asset": repo_rel(obj), "sha256": PM.sha256_of(obj), "faces": nf,
         "params": {"crease_deg": crease_deg, "min_faces": min_faces, "weld_mm": PM.WELD_MM,
                    "up_axis": "xyz"[up_i], "height_mm": round(up_h * 1000, 1),
+                   "axis_audit": {"declared_up_axis": (color or {}).get("declared_up") if color else None,
+                                  "inferred_up_axis": "xyz"[up_i],
+                                  "inferred_method": "min_plane_asymmetry",
+                                  "asymmetry": {xyz: round(asym[i], 3) for i, xyz in enumerate("xyz")},
+                                  "ground_coordinate_mm": round(up_lo * 1000, 1),
+                                  "vertical_extent_mm": round(up_h * 1000, 1),
+                                  "confidence": "heuristic_5_asset_agreement"},
                    "seam_source": "appearance" if labels is not None else "crease",
                    "texture": (color or {}).get("texture") if labels is not None else None,
                    "color_k": int((color or {}).get("k", 6)) if labels is not None else None,

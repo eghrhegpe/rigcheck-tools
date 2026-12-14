@@ -61,26 +61,29 @@ def checker_image(res, cells=8):
 
 
 def chart_ids_of_faces(dst_uv, nd=5):
-    """按 UV 角位置把面并成岛：同一 UV 位置的角必属同一岛（xatlas/OptCuts 都不会让两岛共享角）"""
+    """按 UV 角位置把面并成岛（R4）：共享任一**量化 UV 位置**的两张面必属同一岛。
+
+    节点空间 = 面（完整域 0..nf-1）；邻接判据由本函数自己声明：每个面的三个角各自量化成
+    `(round(u, nd), round(v, nd))`，两个不同面只要有一个键相同就连一条无向边。
+    只要一个角撞上就并——**不要求**共享边、共享顶点或 3D 接触；键可以传递（xatlas/OptCuts
+    不会让两岛共享角，所以这条判据在正常资产上不会误并）。
+
+    连通分量交给 `core.topo.face_components`；返回分区标签，**标签值不是业务编号**
+    （旧版返回并查集根下标，值必然不同；消费者只做相等比较，见 UF-03）。
+    """
+    from core.topo import face_components
+
     n = len(dst_uv)
-    par = list(range(n))
-
-    def find(a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
-
-    seen = {}
+    first = {}
+    pairs = []
     for fi in range(n):
         t = dst_uv[fi]
         for k in range(3):
             key = (round(float(t[k, 0]), nd), round(float(t[k, 1]), nd))
-            j = seen.setdefault(key, fi)
-            ra, rb = find(fi), find(j)
-            if ra != rb:
-                par[ra] = rb
-    return np.array([find(i) for i in range(n)], int)
+            j = first.setdefault(key, fi)   # 每个键只记首面，后续面与首面连即可
+            if j != fi:
+                pairs.append((fi, j))
+    return face_components(n, pairs)[0]
 
 
 def _grow(out, mask, owner, steps, iters):
