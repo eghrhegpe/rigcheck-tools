@@ -176,7 +176,7 @@ class ProtocolAudit(unittest.TestCase):
         base = json.loads((HERE / "baselines" / "skirt_pen_miko.json").read_text(encoding="utf-8"))
         a, b = _clone(base["protocol"]), _clone(base["protocol"])
         b["parts"]["drive_script_sha256"] = "0" * 64
-        b["family_id"] = P.family_of(b["parts"])
+        b["family_id"] = P.family_of(b["parts"])["family_id"]
         self.assertEqual(P.classify_pair(a, b), "INCOMPARABLE")
 
     def test_matrix_and_baseline_share_family(self):
@@ -195,48 +195,75 @@ class ProtocolAudit(unittest.TestCase):
 
 
 class AssetIndependence(unittest.TestCase):
-    """P1：五件资产必须真的是五件，不许改名重复计数。"""
+    """P1（第三轮口径）：几何不同 ≠ 来源独立。只有来源核验过才 INDEPENDENT。"""
 
     def setUp(self):
         self.reg = _clone(PLAN["registry"])
         self.base = {"asset_id": "new_asset",
                      "skeleton_signature": self.reg["target_skeleton"],
                      "file_sha256": "f" * 64, "mesh_fingerprint": "a" * 64,
-                     "source_geometry_id": None}
+                     "source_geometry_id": None, "provenance_status": "pending"}
 
-    def test_new_geometry_is_independent(self):
-        self.assertEqual(A.classify_asset_independence(_clone(self.base), self.reg)[0], A.INDEPENDENT)
+    def _cls(self, a):
+        return A.classify_asset_independence(a, self.reg)
 
-    def test_same_file_sha_is_duplicate(self):
+    def test_new_geometry_without_provenance_is_only_distinct(self):
+        geom, prov, _ = self._cls(_clone(self.base))
+        self.assertEqual(geom, A.GEOMETRY_DISTINCT)
+        self.assertEqual(prov, A.PROVENANCE_UNKNOWN,
+                         "缺来源证据只能算几何不同，不许当独立资产计数")
+
+    def test_null_source_id_blocks_provenance(self):
+        a = _clone(self.base)
+        a["provenance_status"] = "human_verified"
+        a["provenance_evidence"] = {"kind": "generation_record"}
+        geom, prov, why = self._cls(a)
+        self.assertEqual(prov, A.PROVENANCE_UNKNOWN)
+        self.assertIn("source_geometry_id", why)
+
+    def test_verified_with_evidence_is_independent(self):
+        a = _clone(self.base)
+        a["source_geometry_id"] = "src_new"
+        a["provenance_status"] = "human_verified"
+        a["provenance_evidence"] = {"kind": "generation_record", "ref": "task:abc"}
+        self.assertEqual(self._cls(a)[1], A.INDEPENDENT)
+
+    def test_verified_without_evidence_rejected(self):
+        a = _clone(self.base)
+        a["source_geometry_id"] = "src_new"
+        a["provenance_status"] = "human_verified"
+        self.assertEqual(self._cls(a)[1], A.PROVENANCE_UNKNOWN)
+
+    def test_same_file_is_duplicate(self):
         a = _clone(self.base)
         a["file_sha256"] = self.reg["assets"][0]["file_sha256"]
-        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.SAME_GEOMETRY)
+        self.assertEqual(self._cls(a)[0], A.SAME_FILE)
 
     def test_same_mesh_fingerprint_is_duplicate(self):
         a = _clone(self.base)
         a["mesh_fingerprint"] = self.reg["assets"][1]["mesh_fingerprint"]
-        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.SAME_GEOMETRY)
+        self.assertEqual(self._cls(a)[0], A.SAME_GEOMETRY)
 
     def test_declared_shared_source_is_derivative(self):
         self.reg["assets"][0]["source_geometry_id"] = "src_001"
         a = _clone(self.base)
         a["source_geometry_id"] = "src_001"
-        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.SAME_DERIVATIVE)
+        self.assertEqual(self._cls(a)[0], A.SAME_DERIVATIVE)
 
     def test_missing_fingerprint_is_unknown(self):
         a = _clone(self.base)
         a["mesh_fingerprint"] = None
-        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.UNKNOWN)
+        self.assertEqual(self._cls(a)[0], A.UNKNOWN)
 
     def test_other_skeleton_rejected(self):
         a = _clone(self.base)
         a["skeleton_signature"] = "CharaKit|32|SkirtF/B/L/R"
-        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.OTHER_SKELETON)
+        self.assertEqual(self._cls(a)[0], A.OTHER_SKELETON)
 
     def test_missing_blend_is_missing(self):
         a = _clone(self.base)
         a["exists"] = False
-        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.MISSING)
+        self.assertEqual(self._cls(a)[0], A.MISSING)
 
 
 class CellLabels(unittest.TestCase):
@@ -272,15 +299,18 @@ class ReadinessStateMachine(unittest.TestCase):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         rep = A.assess_readiness(m, PLAN)
         self.assertEqual(rep["calibration_status"], A.INSUFFICIENT)
-        self.assertEqual(rep["assets_sampled"], 2)
+        self.assertEqual(rep["assets_sampled"], 0,
+                         "第三轮裁决：来源未核验前，两件都不计入五件")
+        self.assertEqual(rep["assets_geometry_distinct"], 2)
+        self.assertEqual(rep["assets_provenance_unknown"], 2)
         self.assertLess(rep["assets_sampled"], rep["assets_required"])
 
     def test_counts_assets_not_frames(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         rep = A.assess_readiness(m, PLAN)
-        self.assertEqual(rep["assets_sampled"],
+        self.assertEqual(rep["assets_geometry_distinct"],
                          sum(len(a["cells"]) for a in m["assets"]) // 6,
-                         "覆盖率按资产算，不许拿 12 个格子当 12 个样本")
+                         "几何覆盖按资产算，不许拿 12 个格子当 12 个样本")
 
     def test_calibrated_gate_with_bad_matrix_goes_review_required(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
@@ -318,6 +348,86 @@ class AsymmetryDiagnosticOnly(unittest.TestCase):
         self.assertIsNone(m["thresholds"]["max_delta_mm"])
         self.assertIsNone(m["thresholds"]["max_absolute_mm"])
         self.assertEqual(m["calibration_status"], A.INSUFFICIENT)
+
+
+class PendingLabelIsLegal(unittest.TestCase):
+    """pending 是合法状态：不许为了满足 schema 把空标签写成 human_reviewed。"""
+
+    def test_pending_is_not_complete(self):
+        pending = {"review_status": "pending", "initial_fit": None,
+                   "animation_result": None, "reviewer": None, "reviewed_at": None}
+        self.assertTrue(A.validate_cell_label(pending), "pending 不得通过完整性校验")
+
+    def test_human_reviewed_with_empty_fields_rejected(self):
+        fake = {"review_status": "human_reviewed", "initial_fit": None,
+                "animation_result": None, "reviewer": None, "reviewed_at": None}
+        self.assertTrue(A.validate_cell_label(fake), "空字段+human_reviewed 属于伪造审查")
+
+
+class ProbeScope(unittest.TestCase):
+    def test_scope_declared(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        sc = m["scope"]
+        self.assertEqual(sc["motion_families"], ["hip_flexion"])
+        self.assertIn("hip_abduction", sc["excluded_motion_families"])
+        self.assertEqual(sc["status_by_motion"]["hip_abduction"], "NOT_SAMPLED")
+
+    def test_per_motion_evidence_not_merged(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        ev = m["calibration_evidence"]
+        self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
+        self.assertEqual(ev["hip_abduction"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["hip_flexion"]["assets"], [])
+
+    def test_count_semantics_pinned(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        for a in m["assets"]:
+            self.assertEqual(a["reference"]["protocol"]["parts"]["count_semantics"],
+                             P.COUNT_SEMANTICS)
+            for c in a["cells"]:
+                self.assertEqual(c["protocol"]["parts"]["count_semantics"], P.COUNT_SEMANTICS)
+        self.assertIn("count_semantics", P.FAMILY_KEYS,
+                      "换计数对象/去重口径必须换 family")
+
+    def test_max_depth_and_extent_separate(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        card1 = [a for a in m["assets"] if "card2" not in a["asset_id"]][0]
+        med = next(c for c in card1["cells"]
+                   if c["pose_class"] == "medium" and c["direction"] == "left")
+        self.assertEqual(med["max_depth"]["frame"], 30)
+        self.assertEqual(med["max_extent"]["frame"], 27)
+        self.assertEqual(med["max_extent"]["point_count"], 106)
+
+
+class EligibilityGate(unittest.TestCase):
+    def test_current_assets_not_eligible(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        for a in m["assets"]:
+            r = A.eligible_for_calibration(a, m)
+            self.assertFalse(r["eligible"])
+            self.assertFalse(r["checks"]["provenance_verified"])
+            self.assertFalse(r["checks"]["quality_review_complete"])
+
+    def test_fully_labelled_verified_asset_is_eligible(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        a = _clone(m["assets"][0])
+        a["provenance_status"] = "human_verified"
+        a["independence"] = A.INDEPENDENT
+        a["quality_label"] = {"overall": "needs_review", "reviewer": "human"}
+        for c in a["cells"]:
+            c["quality_label"] = {"initial_fit": "acceptable", "animation_result": "needs_review",
+                                  "review_status": "human_reviewed", "reviewer": "human",
+                                  "reason": "占位：仅验资格逻辑"}
+        r = A.eligible_for_calibration(a, m)
+        self.assertTrue(r["eligible"], r["checks"])
+
+    def test_protocol_incompatible_blocks(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        a = _clone(m["assets"][0])
+        a["cells"][0]["protocol"] = _clone(a["cells"][0]["protocol"])
+        a["cells"][0]["protocol"]["parts"]["drive_script_sha256"] = "0" * 64
+        a["cells"][0]["protocol"]["family_id"] = P.family_of(a["cells"][0]["protocol"]["parts"])["family_id"]
+        self.assertFalse(A.eligible_for_calibration(a, m)["checks"]["protocol_compatible"])
 
 
 if __name__ == "__main__":

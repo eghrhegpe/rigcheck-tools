@@ -111,6 +111,18 @@ def plan_errors(plan):
         errs.append(f"protocol 缺字段 {miss}（协议不完整就不许采）")
     if not (isinstance(proto.get("frame_range"), (list, tuple)) and len(proto.get("frame_range") or []) == 2):
         errs.append("protocol.frame_range 必须是 [start, end]")
+    sc = plan.get("scope") or {}
+    if not sc.get("motion_families"):
+        errs.append("scope.motion_families 缺失：不许把读数隐含成覆盖全部运动类别")
+    if not sc.get("excluded_motion_families"):
+        errs.append("scope.excluded_motion_families 必须显式列出（空列表也要写），未采样 ≠ 不需要")
+    for a in plan.get("assets", []):
+        if a.get("geometry_status") != "GEOMETRY_DISTINCT":
+            errs.append("资产 %s 缺 geometry_status=GEOMETRY_DISTINCT（几何不同才有资格谈独立）"
+                        % a.get("asset_id"))
+        if "provenance_status" not in a:
+            errs.append("资产 %s 缺 provenance_status（pending/human_verified；来源核验是独立资格闸）"
+                        % a.get("asset_id"))
     reg = plan["registry"]
     if not reg.get("target_skeleton"):
         errs.append("registry.target_skeleton 缺失：独立性判定没有基准体系")
@@ -144,6 +156,9 @@ def summarize(rows, rest_mm, rest_frame=1):
         "max_point_count_frame": mx_pts["f"],
         "max_points": mx_pts["n"],
         "points_at_peak_frame": peak["n"],
+        "max_depth": {"value_mm": round(peak["depth"], 3), "frame": peak["f"],
+                      "point_count": peak["n"]},
+        "max_extent": {"point_count": mx_pts["n"], "frame": mx_pts["f"]},
         "delta_mm": round(peak["depth"] - rest_mm, 3),
         "absolute_curve": [round(r["depth"], 3) for r in rows],
         "delta_curve": [round(r["depth"] - rest_mm, 3) for r in rows],
@@ -180,6 +195,7 @@ def _protocol_parts(plan, asset, bone, angle):
         "measurement_version": proto["measurement_version"],
         "thresh_mm": _legacy_gate_mm(),
         "coordinate": proto["coordinate"],
+        "count_semantics": P.COUNT_SEMANTICS,
         "skeleton_fingerprint": asset.get("skeleton_signature"),
         "mesh_fingerprint": asset.get("mesh_fingerprint"),
         "angle_deg": angle, "bone": bone,
@@ -222,6 +238,11 @@ def build_matrix(plan, blender, only_asset=None, log=print):
             "evidence": a.get("evidence"),
             "file_sha256": a.get("file_sha256"),
             "mesh_fingerprint": a.get("mesh_fingerprint"),
+            "geometry_status": a.get("geometry_status"),
+            "provenance_status": a.get("provenance_status"),
+            "independence": a.get("independence"),
+            "provenance_evidence": a.get("provenance_evidence"),
+            "provenance_note": a.get("provenance_note"),
             "skeleton_signature": a.get("skeleton_signature"),
             "source_geometry_id": a.get("source_geometry_id"),
             "quality_label": a.get("quality_label"),
@@ -286,6 +307,13 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         "measurements": plan["measurements"],
         "quality_labels": plan["quality_labels"],
         "reference_rule": rr,
+        "scope": plan.get("scope"),
+        "calibration_evidence": {
+            fam: {"status": (plan.get("scope", {}).get("status_by_motion", {}).get(fam)
+                             or "NOT_SAMPLED"), "assets": []}
+            for fam in (plan.get("scope", {}).get("motion_families", []) or [])
+            + (plan.get("scope", {}).get("excluded_motion_families", []) or [])
+        },
         "protocol_spec": plan["protocol"],
         "registry": plan["registry"],
         "assets": out_assets,
@@ -297,6 +325,8 @@ def build_matrix(plan, blender, only_asset=None, log=print):
     audit = A.assess_readiness(matrix, plan)
     matrix["audit"] = audit
     matrix["coverage"] = {"assets_sampled": audit["assets_sampled"],
+                          "assets_geometry_distinct": audit["assets_geometry_distinct"],
+                          "assets_provenance_unknown": audit["assets_provenance_unknown"],
                           "assets_required": audit["assets_required"],
                           "pose_classes": len(plan["pose_classes"]),
                           "directions": len(plan["directions"]),

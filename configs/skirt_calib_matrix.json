@@ -4,21 +4,23 @@
  "schema_version": 2,
  "skeleton_family": "RIG-geo/DEF-*+SKIRT-8x3",
  "skeleton_family_note": "同一骨架体系才可并入同一矩阵。骨架签名不同（如茉子 SkirtF/B/L/R + mixamo）必须另开矩阵，不许混在一张表里取分布。",
-
  "min_assets_for_calibration": 5,
  "min_assets_note": "2026-12-14 裁决：同骨架体系至少 5 件几何独立资产、4 档姿势强度、左右双侧，才启动正式标定讨论。5 件是启动线，不是发布阈值的充分条件。",
  "quality_label_rule": "两级标签：资产级 overall + 逐姿势单元 initial_fit / animation_result / review_status / reason。标签只能人给，数字可以提示去哪查，不能自动生成标签。禁止按读数分布取 P95/最大值/均值当标准。",
-
  "protocol": {
-  "frame_range": [1, 60],
+  "frame_range": [
+   1,
+   60
+  ],
   "frame_step": 1,
   "measurement_version": "skirt_pen_core.depths/vertex-normal/v1",
   "coordinate": "blender-scene-world/+Z-up/meters",
   "drive_script": "skirt/skirt_pose_frames.py",
   "drive_note": "KEYS [(1,0),(12,0),(34,ANGLE),(52,ANGLE),(60,0)]，单骨铰链。协议指纹另含驱动脚本 sha256 与骨架/网格指纹，见 skirt_protocol。",
-  "note": "角度进 pose 部分：20/35/50 是不同 protocol，不是同一协议的不同强度。基线（固定 45°）与矩阵单元因此不可直接换算——峰值帧 23.525@f26 vs 23.52@f30 就是两个协议。"
+  "note": "角度进 pose 部分：20/35/50 是不同 protocol，不是同一协议的不同强度。基线（固定 45°）与矩阵单元因此不可直接换算——峰值帧 23.525@f26 vs 23.52@f30 就是两个协议。",
+  "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
+  "count_note": "n 的计数对象：每件裙对象中穿深>计数线的候选裙顶点数，按对象求和；不跨对象去重，不是射线命中/面数/穿模事件数。"
  },
-
  "registry": {
   "target_skeleton": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
   "assets": [
@@ -37,22 +39,41 @@
   ],
   "note": "指纹由 skirt/skirt_asset_fingerprint.py 实算（排序坐标 + 面数 + 面积和 + 包围盒）。判重看指纹，不看名字/顶点数；source_geometry_id 为 null 表示派生关系未声明，判不出就报 UNKNOWN 让人复核。"
  },
-
  "pose_classes": [
-  {"id": "rest", "angle_deg": 0, "note": "未驱动基准；只取声明过的未驱动帧"},
-  {"id": "mild", "angle_deg": 20, "note": "髋屈约 20°"},
-  {"id": "medium", "angle_deg": 35, "note": "髋屈约 35°"},
-  {"id": "severe", "angle_deg": 50, "note": "髋屈约 50°"}
+  {
+   "id": "rest",
+   "angle_deg": 0,
+   "note": "未驱动基准；只取声明过的未驱动帧"
+  },
+  {
+   "id": "mild",
+   "angle_deg": 20,
+   "note": "髋屈约 20°"
+  },
+  {
+   "id": "medium",
+   "angle_deg": 35,
+   "note": "髋屈约 35°"
+  },
+  {
+   "id": "severe",
+   "angle_deg": 50,
+   "note": "髋屈约 50°"
+  }
  ],
  "pose_class_note": "角度是采样设计，不是合格阈值。髋屈、侧抬腿、髋旋转等不同运动方向必须作为独立姿势类别记录，不许折算成同一个角度。",
-
  "directions": [
-  {"id": "left", "bone": "DEF-thigh.L"},
-  {"id": "right", "bone": "DEF-thigh.R"}
+  {
+   "id": "left",
+   "bone": "DEF-thigh.L"
+  },
+  {
+   "id": "right",
+   "bone": "DEF-thigh.R"
+  }
  ],
  "rest_direction_independent": true,
  "rest_direction_note": "rest 与驱动骨无关，每件资产只采一次；其余档位左右各采一次。",
-
  "measurements": [
   "rest_ref_mm",
   "rest_ref_consistency_mm",
@@ -67,15 +88,22 @@
   "point_curve"
  ],
  "measurement_note": "深度（Δ / 绝对峰值）与范围（点数）是两个维度：峰值帧的点数不一定等于全段最大点数（card1 mild 左向 99 点出现在 f53）。三条曲线全存，便于后查发生段与持续时间。",
-
- "quality_labels": ["acceptable", "unacceptable", "needs_review"],
-
+ "quality_labels": [
+  "acceptable",
+  "unacceptable",
+  "needs_review"
+ ],
  "modalities": {
-  "covered": ["hip_flexion"],
-  "unverified": ["hip_abduction", "hip_rotation", "combined_step"],
+  "covered": [
+   "hip_flexion"
+  ],
+  "unverified": [
+   "hip_abduction",
+   "hip_rotation",
+   "combined_step"
+  ],
   "note": "现有驱动只有髋屈一档；其余运动方向没有采样，标定前必须补齐或明确声明不覆盖。"
  },
-
  "assets": [
   {
    "asset_id": "miko_full_body_skirt",
@@ -90,7 +118,12 @@
    "source_geometry_id": null,
    "quality_label": null,
    "quality_note": "待人工判断：静止 4.473mm 属于设计贴合还是建模缺陷。",
-   "cell_quality_labels": {}
+   "cell_quality_labels": {},
+   "geometry_status": "GEOMETRY_DISTINCT",
+   "provenance_status": "pending",
+   "independence": "PROVENANCE_UNKNOWN",
+   "provenance_evidence": null,
+   "provenance_note": "源 glb 与另一件哈希不同（card1 4707b1cc… / card2 92cd6912…），且 card3.glb 与 card1.glb 哈希完全相同；但两件无生成任务 id、无 source_geometry_id，是否同源派生仍待人工核验。"
   },
   {
    "asset_id": "miko_card2_full_body_skirt",
@@ -105,18 +138,86 @@
    "source_geometry_id": null,
    "quality_label": null,
    "quality_note": "待人工判断：静止 10.632mm 是「开叉短裙本来就压腿」还是建模缺陷；左右不对称（右向 Δ28.2 / 左向最高 8.99）需要可视化复核。",
-   "cell_quality_labels": {}
+   "cell_quality_labels": {},
+   "geometry_status": "GEOMETRY_DISTINCT",
+   "provenance_status": "pending",
+   "independence": "PROVENANCE_UNKNOWN",
+   "provenance_evidence": null,
+   "provenance_note": "源 glb 与另一件哈希不同（card1 4707b1cc… / card2 92cd6912…），且 card3.glb 与 card1.glb 哈希完全相同；但两件无生成任务 id、无 source_geometry_id，是否同源派生仍待人工核验。"
   }
  ],
  "asset_slots_note": "还差 3 件几何独立资产才到 5 件启动线；候选：莲（需先绑定）、丛雨（有 Rigify 但 0 裙骨）、茉子（另一骨架体系，须另开矩阵）。新条目必须带 file_sha256 / mesh_fingerprint / skeleton_signature，否则独立性判定只能是 UNKNOWN。",
-
  "reference_rule": {
   "source": "undriven_pose",
-  "frames": [1, 12],
+  "frames": [
+   1,
+   12
+  ],
   "selection_rule": "declared_undriven_frames",
   "max_spread_mm": 0.15,
   "on_mismatch": "report_difference",
   "all_frames_min_is_diagnostic_only": true,
   "note": "2026-12-14 裁决：rest_ref_mm 只取声明过的未驱动帧；f1/f12 互校，超 max_spread_mm 必须报差异、禁止挑较小值；全段最小值只进诊断字段；peak 必须带帧号。"
+ },
+ "scope": {
+  "skeleton_family": "RIG-geo/SKIRT-8x3",
+  "motion_families": [
+   "hip_flexion"
+  ],
+  "directions": [
+   "left",
+   "right"
+  ],
+  "pose_levels": [
+   "mild",
+   "medium",
+   "severe"
+  ],
+  "excluded_motion_families": [
+   "hip_abduction",
+   "hip_rotation",
+   "combined_motion",
+   "walking_cycle"
+  ],
+  "note": "当前证据只覆盖 hip_flexion。excluded 项是尚未采样，不代表一定纳入最终标准——按实际动画使用范围再定。不同运动类别独立保留结果，不许塞进 hip_flexion 的统计集合。",
+  "status_by_motion": {
+   "hip_flexion": "INSUFFICIENT_EVIDENCE",
+   "hip_abduction": "NOT_SAMPLED",
+   "hip_rotation": "NOT_SAMPLED",
+   "combined_motion": "NOT_SAMPLED"
+  }
+ },
+ "provenance_rule": {
+  "require": "human_verified + evidence",
+  "evidence_kinds": [
+   "原始建模工程文件指纹",
+   "独立生成任务记录",
+   "不同源资产记录",
+   "人工核验的来源说明"
+  ],
+  "forbidden": [
+   "仅凭顶点坐标不同",
+   "仅凭拓扑不同",
+   "仅凭生成时间不同",
+   "仅凭文件名/路径不同"
+  ],
+  "note": "几何不同 = GEOMETRY_DISTINCT；来源独立 = PROVENANCE_INDEPENDENT。五件计数只认后者。"
+ },
+ "cell_quality_label_rule": {
+  "default": {
+   "review_status": "pending",
+   "initial_fit": null,
+   "animation_result": null,
+   "reviewer": null,
+   "reviewed_at": null
+  },
+  "complete": {
+   "review_status": "human_reviewed",
+   "initial_fit": "acceptable|unacceptable|needs_review",
+   "animation_result": "acceptable|unacceptable|needs_review",
+   "reviewer": "<name>",
+   "reviewed_at": "<date>"
+  },
+  "note": "pending 是合法状态；禁止为了满足 schema 把空标签写成 human_reviewed。"
  }
 }

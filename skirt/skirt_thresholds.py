@@ -228,7 +228,8 @@ class AssetRecord:
             v = proto[k]
             if not (isinstance(v, str) and len(v) == 16 and all(c in "0123456789abcdef" for c in v)):
                 raise ConfigError(f"protocol.{k} 必须是 16 位十六进制（{p}）：协议无法追溯的读数不许入标定域")
-        _need(proto["parts"], ("skeleton_fingerprint", "angle_deg", "thresh_mm"), "protocol.parts", str(p))
+        _need(proto["parts"], ("skeleton_fingerprint", "angle_deg", "thresh_mm", "count_semantics"),
+              "protocol.parts", str(p))
         if proto["parts"]["skeleton_fingerprint"] != sig:
             raise ConfigError(f"protocol.parts.skeleton_fingerprint 与证据骨架签名不符（{p}）："
                               "换骨架后必须换协议，不能沿用旧 protocol_id")

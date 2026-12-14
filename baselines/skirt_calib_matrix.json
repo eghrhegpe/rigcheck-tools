@@ -2,7 +2,7 @@
  "_note": "标定采样矩阵（观测值，不是合格线）。阈值仍在 configs/skirt_pen_gate.json。",
  "schema_version": 2,
  "name": "skirt_calib_matrix",
- "generated_at": "2026-12-14T11:50:11",
+ "generated_at": "2026-12-14T12:22:24",
  "plan": "configs/skirt_calib_matrix.json",
  "skeleton_family": "RIG-geo/DEF-*+SKIRT-8x3",
  "pose_classes": [
@@ -67,6 +67,56 @@
   "all_frames_min_is_diagnostic_only": true,
   "note": "2026-12-14 裁决：rest_ref_mm 只取声明过的未驱动帧；f1/f12 互校，超 max_spread_mm 必须报差异、禁止挑较小值；全段最小值只进诊断字段；peak 必须带帧号。"
  },
+ "scope": {
+  "skeleton_family": "RIG-geo/SKIRT-8x3",
+  "motion_families": [
+   "hip_flexion"
+  ],
+  "directions": [
+   "left",
+   "right"
+  ],
+  "pose_levels": [
+   "mild",
+   "medium",
+   "severe"
+  ],
+  "excluded_motion_families": [
+   "hip_abduction",
+   "hip_rotation",
+   "combined_motion",
+   "walking_cycle"
+  ],
+  "note": "当前证据只覆盖 hip_flexion。excluded 项是尚未采样，不代表一定纳入最终标准——按实际动画使用范围再定。不同运动类别独立保留结果，不许塞进 hip_flexion 的统计集合。",
+  "status_by_motion": {
+   "hip_flexion": "INSUFFICIENT_EVIDENCE",
+   "hip_abduction": "NOT_SAMPLED",
+   "hip_rotation": "NOT_SAMPLED",
+   "combined_motion": "NOT_SAMPLED"
+  }
+ },
+ "calibration_evidence": {
+  "hip_flexion": {
+   "status": "INSUFFICIENT_EVIDENCE",
+   "assets": []
+  },
+  "hip_abduction": {
+   "status": "NOT_SAMPLED",
+   "assets": []
+  },
+  "hip_rotation": {
+   "status": "NOT_SAMPLED",
+   "assets": []
+  },
+  "combined_motion": {
+   "status": "NOT_SAMPLED",
+   "assets": []
+  },
+  "walking_cycle": {
+   "status": "NOT_SAMPLED",
+   "assets": []
+  }
+ },
  "protocol_spec": {
   "frame_range": [
    1,
@@ -77,7 +127,9 @@
   "coordinate": "blender-scene-world/+Z-up/meters",
   "drive_script": "skirt/skirt_pose_frames.py",
   "drive_note": "KEYS [(1,0),(12,0),(34,ANGLE),(52,ANGLE),(60,0)]，单骨铰链。协议指纹另含驱动脚本 sha256 与骨架/网格指纹，见 skirt_protocol。",
-  "note": "角度进 pose 部分：20/35/50 是不同 protocol，不是同一协议的不同强度。基线（固定 45°）与矩阵单元因此不可直接换算——峰值帧 23.525@f26 vs 23.52@f30 就是两个协议。"
+  "note": "角度进 pose 部分：20/35/50 是不同 protocol，不是同一协议的不同强度。基线（固定 45°）与矩阵单元因此不可直接换算——峰值帧 23.525@f26 vs 23.52@f30 就是两个协议。",
+  "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
+  "count_note": "n 的计数对象：每件裙对象中穿深>计数线的候选裙顶点数，按对象求和；不跨对象去重，不是射线命中/面数/穿模事件数。"
  },
  "registry": {
   "target_skeleton": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
@@ -104,6 +156,11 @@
    "evidence": "baselines/skirt_pen_miko.json",
    "file_sha256": "c9a1eda7e1c89d6472e20cfeccca98af3b9779f4b222e3586e6e3ab639f67282",
    "mesh_fingerprint": "2c880500922610b16f3db40d185c9f01e4319f8590d54fc8ff772cb27de880c5",
+   "geometry_status": "GEOMETRY_DISTINCT",
+   "provenance_status": "pending",
+   "independence": "PROVENANCE_UNKNOWN",
+   "provenance_evidence": null,
+   "provenance_note": "源 glb 与另一件哈希不同（card1 4707b1cc… / card2 92cd6912…），且 card3.glb 与 card1.glb 哈希完全相同；但两件无生成任务 id、无 source_geometry_id，是否同源派生仍待人工核验。",
    "skeleton_signature": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
    "source_geometry_id": null,
    "quality_label": null,
@@ -132,8 +189,8 @@
     "selected_frame": 1,
     "selected_mm": 4.473,
     "protocol": {
-     "family_id": "e02cf72d8c57f560",
-     "protocol_id": "c1e3c4dd3cff09af",
+     "family_id": "7fcfade9aae07481",
+     "protocol_id": "7b1a9c1aefb6150e",
      "parts": {
       "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
       "frame_range": [
@@ -145,6 +202,7 @@
       "thresh_mm": 10.0,
       "coordinate": "blender-scene-world/+Z-up/meters",
       "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+      "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
       "angle_deg": 0,
       "bone": "DEF-thigh.L",
       "objs": "cloth_long,cloth_top",
@@ -164,6 +222,15 @@
      "max_point_count_frame": 53,
      "max_points": 99,
      "points_at_peak_frame": 99,
+     "max_depth": {
+      "value_mm": 20.366,
+      "frame": 53,
+      "point_count": 99
+     },
+     "max_extent": {
+      "point_count": 99,
+      "frame": 53
+     },
      "delta_mm": 15.893,
      "absolute_curve": [
       4.473,
@@ -361,14 +428,14 @@
      "direction": "left",
      "status": "MEASURED",
      "rest_ref_mm": 4.473,
-     "protocol_id": "173305a734bdda7d",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "a2a72bdbc3f247d9",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 20,
      "bone": "DEF-thigh.L",
      "reference_id": "miko_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "173305a734bdda7d",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "a2a72bdbc3f247d9",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -380,6 +447,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 20,
        "bone": "DEF-thigh.L",
        "objs": "cloth_long,cloth_top",
@@ -398,6 +466,15 @@
      "max_point_count_frame": 24,
      "max_points": 1,
      "points_at_peak_frame": 1,
+     "max_depth": {
+      "value_mm": 10.592,
+      "frame": 24,
+      "point_count": 1
+     },
+     "max_extent": {
+      "point_count": 1,
+      "frame": 24
+     },
      "delta_mm": 6.119,
      "absolute_curve": [
       4.473,
@@ -595,14 +672,14 @@
      "direction": "right",
      "status": "MEASURED",
      "rest_ref_mm": 4.473,
-     "protocol_id": "0085b1c74be00ed1",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "76ba9b601728ce9e",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 20,
      "bone": "DEF-thigh.R",
      "reference_id": "miko_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "0085b1c74be00ed1",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "76ba9b601728ce9e",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -614,6 +691,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 20,
        "bone": "DEF-thigh.R",
        "objs": "cloth_long,cloth_top",
@@ -632,6 +710,15 @@
      "max_point_count_frame": 27,
      "max_points": 106,
      "points_at_peak_frame": 17,
+     "max_depth": {
+      "value_mm": 23.525,
+      "frame": 30,
+      "point_count": 17
+     },
+     "max_extent": {
+      "point_count": 106,
+      "frame": 27
+     },
      "delta_mm": 19.052,
      "absolute_curve": [
       4.473,
@@ -829,14 +916,14 @@
      "direction": "left",
      "status": "MEASURED",
      "rest_ref_mm": 4.473,
-     "protocol_id": "bbb475baf444d9ec",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "a3c8c8b1927cae62",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 35,
      "bone": "DEF-thigh.L",
      "reference_id": "miko_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "bbb475baf444d9ec",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "a3c8c8b1927cae62",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -848,6 +935,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 35,
        "bone": "DEF-thigh.L",
        "objs": "cloth_long,cloth_top",
@@ -866,6 +954,15 @@
      "max_point_count_frame": 32,
      "max_points": 10,
      "points_at_peak_frame": 3,
+     "max_depth": {
+      "value_mm": 19.627,
+      "frame": 28,
+      "point_count": 3
+     },
+     "max_extent": {
+      "point_count": 10,
+      "frame": 32
+     },
      "delta_mm": 15.154,
      "absolute_curve": [
       4.473,
@@ -1063,14 +1160,14 @@
      "direction": "right",
      "status": "MEASURED",
      "rest_ref_mm": 4.473,
-     "protocol_id": "75035ed100ea2c42",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "d4dcbf595a816d31",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 35,
      "bone": "DEF-thigh.R",
      "reference_id": "miko_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "75035ed100ea2c42",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "d4dcbf595a816d31",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -1082,6 +1179,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 35,
        "bone": "DEF-thigh.R",
        "objs": "cloth_long,cloth_top",
@@ -1100,6 +1198,15 @@
      "max_point_count_frame": 20,
      "max_points": 96,
      "points_at_peak_frame": 10,
+     "max_depth": {
+      "value_mm": 21.315,
+      "frame": 54,
+      "point_count": 10
+     },
+     "max_extent": {
+      "point_count": 96,
+      "frame": 20
+     },
      "delta_mm": 16.842,
      "absolute_curve": [
       4.473,
@@ -1297,14 +1404,14 @@
      "direction": "left",
      "status": "MEASURED",
      "rest_ref_mm": 4.473,
-     "protocol_id": "8af0611a6314679b",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "8b267f87a5652294",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 50,
      "bone": "DEF-thigh.L",
      "reference_id": "miko_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "8af0611a6314679b",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "8b267f87a5652294",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -1316,6 +1423,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 50,
        "bone": "DEF-thigh.L",
        "objs": "cloth_long,cloth_top",
@@ -1334,6 +1442,15 @@
      "max_point_count_frame": 26,
      "max_points": 10,
      "points_at_peak_frame": 3,
+     "max_depth": {
+      "value_mm": 19.025,
+      "frame": 23,
+      "point_count": 3
+     },
+     "max_extent": {
+      "point_count": 10,
+      "frame": 26
+     },
      "delta_mm": 14.552,
      "absolute_curve": [
       4.473,
@@ -1531,14 +1648,14 @@
      "direction": "right",
      "status": "MEASURED",
      "rest_ref_mm": 4.473,
-     "protocol_id": "e2de4380adac3d5b",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "1fdecf86dff6a2bf",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 50,
      "bone": "DEF-thigh.R",
      "reference_id": "miko_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "e2de4380adac3d5b",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "1fdecf86dff6a2bf",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -1550,6 +1667,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 50,
        "bone": "DEF-thigh.R",
        "objs": "cloth_long,cloth_top",
@@ -1609,6 +1727,11 @@
    "evidence": "baselines/skirt_pen_card2.json",
    "file_sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
    "mesh_fingerprint": "79fb8535d13ef2b8d5d78a74a868f15561bde013aaa99438ec962f8d0920ff49",
+   "geometry_status": "GEOMETRY_DISTINCT",
+   "provenance_status": "pending",
+   "independence": "PROVENANCE_UNKNOWN",
+   "provenance_evidence": null,
+   "provenance_note": "源 glb 与另一件哈希不同（card1 4707b1cc… / card2 92cd6912…），且 card3.glb 与 card1.glb 哈希完全相同；但两件无生成任务 id、无 source_geometry_id，是否同源派生仍待人工核验。",
    "skeleton_signature": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
    "source_geometry_id": null,
    "quality_label": null,
@@ -1637,8 +1760,8 @@
     "selected_frame": 1,
     "selected_mm": 10.632,
     "protocol": {
-     "family_id": "e02cf72d8c57f560",
-     "protocol_id": "58d9c74f8de6c711",
+     "family_id": "7fcfade9aae07481",
+     "protocol_id": "0006e160077f72f9",
      "parts": {
       "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
       "frame_range": [
@@ -1650,6 +1773,7 @@
       "thresh_mm": 10.0,
       "coordinate": "blender-scene-world/+Z-up/meters",
       "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+      "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
       "angle_deg": 0,
       "bone": "DEF-thigh.L",
       "objs": "cloth_long,cloth_top",
@@ -1669,6 +1793,15 @@
      "max_point_count_frame": 30,
      "max_points": 3,
      "points_at_peak_frame": 3,
+     "max_depth": {
+      "value_mm": 13.638,
+      "frame": 30,
+      "point_count": 3
+     },
+     "max_extent": {
+      "point_count": 3,
+      "frame": 30
+     },
      "delta_mm": 3.006,
      "absolute_curve": [
       10.632,
@@ -1866,14 +1999,14 @@
      "direction": "left",
      "status": "MEASURED",
      "rest_ref_mm": 10.632,
-     "protocol_id": "9476880a573e0ab7",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "bdcf71076a898463",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 20,
      "bone": "DEF-thigh.L",
      "reference_id": "miko_card2_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "9476880a573e0ab7",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "bdcf71076a898463",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -1885,6 +2018,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 20,
        "bone": "DEF-thigh.L",
        "objs": "cloth_long,cloth_top",
@@ -1903,6 +2037,15 @@
      "max_point_count_frame": 34,
      "max_points": 33,
      "points_at_peak_frame": 6,
+     "max_depth": {
+      "value_mm": 40.061,
+      "frame": 30,
+      "point_count": 6
+     },
+     "max_extent": {
+      "point_count": 33,
+      "frame": 34
+     },
      "delta_mm": 29.429,
      "absolute_curve": [
       10.632,
@@ -2100,14 +2243,14 @@
      "direction": "right",
      "status": "MEASURED",
      "rest_ref_mm": 10.632,
-     "protocol_id": "c389e429909a2f80",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "7bc9e5c79149db17",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 20,
      "bone": "DEF-thigh.R",
      "reference_id": "miko_card2_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "c389e429909a2f80",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "7bc9e5c79149db17",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -2119,6 +2262,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 20,
        "bone": "DEF-thigh.R",
        "objs": "cloth_long,cloth_top",
@@ -2137,6 +2281,15 @@
      "max_point_count_frame": 1,
      "max_points": 2,
      "points_at_peak_frame": 1,
+     "max_depth": {
+      "value_mm": 11.92,
+      "frame": 26,
+      "point_count": 1
+     },
+     "max_extent": {
+      "point_count": 2,
+      "frame": 1
+     },
      "delta_mm": 1.288,
      "absolute_curve": [
       10.632,
@@ -2334,14 +2487,14 @@
      "direction": "left",
      "status": "MEASURED",
      "rest_ref_mm": 10.632,
-     "protocol_id": "60038e5418ac7efd",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "3fb92e651c1195e3",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 35,
      "bone": "DEF-thigh.L",
      "reference_id": "miko_card2_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "60038e5418ac7efd",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "3fb92e651c1195e3",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -2353,6 +2506,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 35,
        "bone": "DEF-thigh.L",
        "objs": "cloth_long,cloth_top",
@@ -2371,6 +2525,15 @@
      "max_point_count_frame": 55,
      "max_points": 43,
      "points_at_peak_frame": 1,
+     "max_depth": {
+      "value_mm": 38.846,
+      "frame": 22,
+      "point_count": 1
+     },
+     "max_extent": {
+      "point_count": 43,
+      "frame": 55
+     },
      "delta_mm": 28.214,
      "absolute_curve": [
       10.632,
@@ -2568,14 +2731,14 @@
      "direction": "right",
      "status": "MEASURED",
      "rest_ref_mm": 10.632,
-     "protocol_id": "5ad7ebe2fa9db140",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "d9df3ef6c6dedeec",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 35,
      "bone": "DEF-thigh.R",
      "reference_id": "miko_card2_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "5ad7ebe2fa9db140",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "d9df3ef6c6dedeec",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -2587,6 +2750,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 35,
        "bone": "DEF-thigh.R",
        "objs": "cloth_long,cloth_top",
@@ -2605,6 +2769,15 @@
      "max_point_count_frame": 32,
      "max_points": 16,
      "points_at_peak_frame": 14,
+     "max_depth": {
+      "value_mm": 19.626,
+      "frame": 34,
+      "point_count": 14
+     },
+     "max_extent": {
+      "point_count": 16,
+      "frame": 32
+     },
      "delta_mm": 8.994,
      "absolute_curve": [
       10.632,
@@ -2802,14 +2975,14 @@
      "direction": "left",
      "status": "MEASURED",
      "rest_ref_mm": 10.632,
-     "protocol_id": "53f0a3d3e1e58019",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "bf54d7b44cdaf32b",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 50,
      "bone": "DEF-thigh.L",
      "reference_id": "miko_card2_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "53f0a3d3e1e58019",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "bf54d7b44cdaf32b",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -2821,6 +2994,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 50,
        "bone": "DEF-thigh.L",
        "objs": "cloth_long,cloth_top",
@@ -2839,6 +3013,15 @@
      "max_point_count_frame": 23,
      "max_points": 42,
      "points_at_peak_frame": 1,
+     "max_depth": {
+      "value_mm": 38.846,
+      "frame": 19,
+      "point_count": 1
+     },
+     "max_extent": {
+      "point_count": 42,
+      "frame": 23
+     },
      "delta_mm": 28.214,
      "absolute_curve": [
       10.632,
@@ -3036,14 +3219,14 @@
      "direction": "right",
      "status": "MEASURED",
      "rest_ref_mm": 10.632,
-     "protocol_id": "fe4b384afb74fff2",
-     "protocol_family_id": "e02cf72d8c57f560",
+     "protocol_id": "d89e2e9e39a3d397",
+     "protocol_family_id": "7fcfade9aae07481",
      "angle_deg": 50,
      "bone": "DEF-thigh.R",
      "reference_id": "miko_card2_full_body_skirt_rest_v1",
      "protocol": {
-      "family_id": "e02cf72d8c57f560",
-      "protocol_id": "fe4b384afb74fff2",
+      "family_id": "7fcfade9aae07481",
+      "protocol_id": "d89e2e9e39a3d397",
       "parts": {
        "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
        "frame_range": [
@@ -3055,6 +3238,7 @@
        "thresh_mm": 10.0,
        "coordinate": "blender-scene-world/+Z-up/meters",
        "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+       "count_semantics": "skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe/thresh_mm=10.0",
        "angle_deg": 50,
        "bone": "DEF-thigh.R",
        "objs": "cloth_long,cloth_top",
@@ -3117,13 +3301,25 @@
   "note": "本表不产生阈值，也不从读数分布取 P95/均值。"
  },
  "audit": {
-  "assets_sampled": 2,
+  "assets_sampled": 0,
+  "assets_geometry_distinct": 2,
+  "assets_provenance_unknown": 2,
   "assets_required": 5,
-  "independent_assets": [
-   "miko_full_body_skirt",
-   "miko_card2_full_body_skirt"
+  "independent_assets": [],
+  "rejected_assets": [
+   {
+    "asset_id": "miko_full_body_skirt",
+    "class": "PROVENANCE_UNKNOWN",
+    "geometry": "GEOMETRY_DISTINCT",
+    "reason": "几何不同，但 source_geometry_id 未声明：来源关系无证据"
+   },
+   {
+    "asset_id": "miko_card2_full_body_skirt",
+    "class": "PROVENANCE_UNKNOWN",
+    "geometry": "GEOMETRY_DISTINCT",
+    "reason": "几何不同，但 source_geometry_id 未声明：来源关系无证据"
+   }
   ],
-  "rejected_assets": [],
   "pose_coverage": {
    "miko_full_body_skirt": {
     "expected": 6,
@@ -3167,7 +3363,7 @@
    }
   },
   "protocol_families": [
-   "e02cf72d8c57f560"
+   "7fcfade9aae07481"
   ],
   "protocol_mismatches": [],
   "reference_failures": [],
@@ -3175,7 +3371,9 @@
   "status_note": "证据不足：资产/姿势/标签/协议任一不齐，保持 UNVERIFIED。"
  },
  "coverage": {
-  "assets_sampled": 2,
+  "assets_sampled": 0,
+  "assets_geometry_distinct": 2,
+  "assets_provenance_unknown": 2,
   "assets_required": 5,
   "pose_classes": 4,
   "directions": 2,

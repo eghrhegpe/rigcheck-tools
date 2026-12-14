@@ -19,9 +19,14 @@ from pathlib import Path
 # 测量实现版本：改 `skirt_pen_core.depths` 的口径（法线方向/符号/单位）必须改这里。
 MEASUREMENT_VERSION = "skirt_pen_core.depths/vertex-normal/v1"
 COORDINATE = "blender-scene-world/+Z-up/meters"
+COUNT_SEMANTICS = ("skirt_vertex_over_thresh/per_object_sum/no_cross_object_dedupe"
+                   "/thresh_mm=10.0")
+COUNT_NOTE = ("n = 每件裙对象中「穿透深度 > 计数线」的候选裙顶点数，按对象求和；"
+              "不跨对象去重、不是射线命中数、不是面数、不是穿模事件数。"
+              "换计数对象/去重口径必须换 family。")
 
 FAMILY_KEYS = ("drive_script_sha256", "frame_range", "frame_step", "measurement_version",
-               "thresh_mm", "coordinate", "skeleton_fingerprint")
+               "thresh_mm", "coordinate", "skeleton_fingerprint", "count_semantics")
 POSE_KEYS = ("angle_deg", "bone", "objs", "legs", "legbones", "mesh_fingerprint")
 
 
