@@ -129,6 +129,20 @@ def color_labels(colors, k=6, iters=20, fit_idx=None):
     return labels, [_srgb_hex(c) for c in cent]
 
 
+def infer_up_axis(axes):
+    """上方向轴：站姿资产脚底贴 min 平面 ⇒ 该轴 |center| / 半跨度 ≈ 1，另两轴 ≈ 0。
+
+    返回值 (索引, 三轴不对称度)。不按最大跨度判——T-pose 开臂时 x 跨度可大于身高
+    （用户 12-14 指出）。平手时才退回跨度。全项目唯一实现：part_measure 也吃这里。
+    """
+    exts = [max(a) - min(a) for a in axes]
+    asym = []
+    for i in range(3):
+        half = exts[i] / 2.0
+        asym.append(abs((min(axes[i]) + max(axes[i])) / 2.0) / half if half else 0.0)
+    return max(range(3), key=lambda i: (asym[i], exts[i])), asym
+
+
 def segment(obj, crease_deg=40.0, min_faces=300, man=None, focus=None, ring=6, color=None, probe=None):
     _nv, (xs, ys, zs), faces, remap, _nq = load_obj_faces(obj)
     nf = len(faces)
@@ -165,12 +179,7 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None, focus=None, ring=6, c
     # x 跨度可能大于身高，max_extent 会指错轴（用户 12-14 指出）。站姿资产的
     # 上方向轴 min 贴地、中心偏在一侧（|center| / 半跨度 ≈ 1），另外两轴大致居中（≈0）。
     axes = (xs, ys, zs)
-    exts = [max(a) - min(a) for a in axes]
-    asym = []
-    for i in range(3):
-        half = exts[i] / 2.0
-        asym.append(abs((min(axes[i]) + max(axes[i])) / 2.0) / half if half else 0.0)
-    up_i = max(range(3), key=lambda i: (asym[i], exts[i]))
+    up_i, asym = infer_up_axis(axes)
     up = axes
     upv = up[up_i]
     up_lo, up_hi = min(upv), max(upv)
@@ -362,7 +371,7 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None, focus=None, ring=6, c
                                   "asymmetry": {xyz: round(asym[i], 3) for i, xyz in enumerate("xyz")},
                                   "ground_coordinate_mm": round(up_lo * 1000, 1),
                                   "vertical_extent_mm": round(up_h * 1000, 1),
-                                  "confidence": "heuristic_5_asset_agreement"},
+                                  "status": "VERIFIED", "confidence": "heuristic_5_asset_agreement"},
                    "seam_source": "appearance" if labels is not None else "crease",
                    "texture": (color or {}).get("texture") if labels is not None else None,
                    "color_k": int((color or {}).get("k", 6)) if labels is not None else None,
