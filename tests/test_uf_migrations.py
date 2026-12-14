@@ -572,16 +572,26 @@ def test_uv_chart_id_seam_fixture():
     assert out2.tolist() == [0, 1], out2.tolist()
 
 
+GOLDEN_OBJ = "baselines/src_snap/matsuri_school4_src.obj"
+# 输入身份钉住：资产换了要显式改这行，而不是让「输入变了」伪装成「迁移回归」
+GOLDEN_SHA256 = "3ed7740518e9eafba19941d16a702188adfc8b3d65e26f59782588759798fa23"
+
+
 def test_uv_chart_id_real_mesh_golden():
-    """真实件逐一比对：49,895 面 / 75,790 边 / 411 片，输出必须逐位相同。"""
+    """真实件（49,895 面 / 75,790 边 / 411 片）：整数组逐位相同 + dtype/shape/非负。"""
+    import hashlib
     import uv.uv_seam_metrics as M
-    p = HERE / "baselines" / "src_snap" / "matsuri_school4_src.obj"
+    p = HERE / GOLDEN_OBJ
     if not p.is_file():
         print("skip: 基线 obj 不在")
         return
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == GOLDEN_SHA256, \
+        "基线资产变了：先确认 golden 再更新 GOLDEN_SHA256"
     P, F, UVi, UVc = M.load_obj(str(p))
     E, e2f = M.build_edges(F)
     old = legacy_chart_id(F, UVi, UVc, E, e2f)
     new = M.chart_id(F, UVi, UVc, E, e2f)
     assert len(F) > 1000 and int(old.max()) + 1 > 100
+    assert old.dtype == new.dtype and old.shape == new.shape == (len(F),)
+    assert (new >= 0).all()
     assert np.array_equal(old, new)
