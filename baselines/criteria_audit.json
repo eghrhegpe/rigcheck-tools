@@ -64,6 +64,9 @@
   "multipart_audit.py": [
    141
   ],
+  "part/part_adjudicate.py": [
+   461
+  ],
   "part/part_peek.py": [
    207
   ],
@@ -85,7 +88,7 @@
    154
   ],
   "run.py": [
-   1833
+   1847
   ],
   "semantic_bind_audit.py": [
    30
@@ -103,5 +106,5 @@
    120
   ]
  },
- "total": 36
+ "total": 37
 }
