@@ -127,3 +127,92 @@ def test_big_component_threshold_same():
         old_big = {frozenset(v) for v in old_comps.values() if len(v) >= 5}
         new_big = {frozenset(v) for v in new_comps.values() if len(v) >= 5}
         assert old_big == new_big, (nv, edges)
+
+
+# ---------------- B2-2：面共享顶点口径（OBJ/bmesh 面，不是 me.edges）
+def face_cases():
+    for seed in range(120):
+        rnd = random.Random(seed + 1000)
+        nv = rnd.randint(3, 30)
+        F = []
+        for _ in range(rnd.randint(1, 20)):
+            k = rnd.choice((3, 3, 4))
+            F.append([rnd.randrange(nv) for _ in range(k)])
+        yield nv, F
+
+
+def face_edges(F):
+    return [(ids[0], ids[i]) for ids in F for i in range(1, len(ids))]
+
+
+def legacy_face_shells(nv, F, root_of="a"):
+    """冻结：head_align_apply.shells_of / repack 的面内 union（f[0] 与其余逐个并）。"""
+    par = list(range(nv))
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    for ids in F:
+        for i in range(1, len(ids)):
+            a, b = find(ids[0]), find(ids[i])
+            if a != b:
+                if root_of == "a":
+                    par[a] = b
+                else:
+                    par[b] = a
+    return [find(i) for i in range(nv)]
+
+
+def test_head_shells_order_is_stable():
+    """shells_of 返回壳列表，顺序被 skin_idx 直接索引：必须逐位同序同内容。"""
+    for nv, F in face_cases():
+        old = legacy_face_shells(nv, F, "a")
+        old_groups = {}
+        for i, r in enumerate(old):
+            old_groups.setdefault(r, []).append(i)
+        old_list = sorted(old_groups.values(), key=lambda v: -len(v))
+        labels, _ = components(nv, face_edges(F))
+        new_groups = {}
+        for i, lab in enumerate(labels.tolist()):
+            new_groups.setdefault(lab, []).append(i)
+        new_list = sorted(new_groups.values(), key=lambda v: -len(v))
+        assert old_list == new_list, (nv, F)
+
+
+def test_repack_face_partition():
+    """repack：每个 face 归到哪个壳。壳的编号顺序不影响结果（下游按几何距离配 part）。"""
+    for nv, F in face_cases():
+        old = legacy_face_shells(nv, F, "b")
+        old_comps = {}
+        for fi, ids in enumerate(F):
+            old_comps.setdefault(old[ids[0]], []).append(fi)
+        labels, _ = components(nv, face_edges(F))
+        new_comps = {}
+        for fi, ids in enumerate(F):
+            new_comps.setdefault(int(labels[ids[0]]), []).append(fi)
+        assert {frozenset(v) for v in old_comps.values()} == \
+               {frozenset(v) for v in new_comps.values()}, (nv, F)
+
+
+def test_crop_shell_size_choice():
+    """part_join 裁剪选壳：按「顶点数最接近 --crop-shell-n」挑。
+
+    编号换了没法比壳 id，比的是**选出来的大小**；并列时谁被选中由遍历顺序定，
+    所以只要求「与目标的距离」相同（这正是选壳的语义）。
+    """
+    for target in (3, 7, 12, 25):
+        for nv, F in face_cases():
+            old = legacy_face_shells(nv, F, "b")
+            old_sizes = {}
+            for r in old:
+                old_sizes[r] = old_sizes.get(r, 0) + 1
+            old_val = old_sizes[min(old_sizes, key=lambda r: abs(old_sizes[r] - target))]
+            labels, sizes = components(nv, face_edges(F))
+            sizes = [int(x) for x in sizes]
+            new_val = sizes[min(range(len(sizes)), key=lambda i: abs(sizes[i] - target))] \
+                if sizes else 0
+            assert abs(old_val - target) == abs(new_val - target), \
+                (nv, F, target, old_val, new_val)

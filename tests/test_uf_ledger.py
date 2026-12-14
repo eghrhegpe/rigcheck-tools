@@ -246,7 +246,8 @@ def test_git_env_pollution_does_not_break_index_scan():
         os.environ["GIT_DIR"] = str(HERE / ".." / ".git")
         os.environ["GIT_WORK_TREE"] = str(HERE / "..")
         sites, failed = D.uf_scan(index=True)
-        assert len(sites) == 42 and not failed, (len(sites), failed)
+        want = _sites()[0]
+        assert len(sites) == len(want) and not failed, (len(sites), len(want), failed)
     finally:
         for k, v in old.items():
             if v is None:

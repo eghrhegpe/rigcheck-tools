@@ -1,11 +1,6 @@
 {
  "sites": [
   {
-   "site": "b1probe/repack.py",
-   "func": "_assign_components.find",
-   "line": 82
-  },
-  {
    "site": "bindlab.py",
    "func": "bone_coverage._find",
    "line": 243
@@ -71,29 +66,9 @@
    "line": 59
   },
   {
-   "site": "head/head_align_apply.py",
-   "func": "shells_of.find",
-   "line": 78
-  },
-  {
    "site": "papers/sleeve_seam_probe.py",
    "func": "uv_islands.find",
    "line": 85
-  },
-  {
-   "site": "part/part_join.py",
-   "func": "main._f",
-   "line": 284
-  },
-  {
-   "site": "part/part_join.py",
-   "func": "main.f",
-   "line": 402
-  },
-  {
-   "site": "part/part_join.py",
-   "func": "obj_stats.f",
-   "line": 88
   },
   {
    "site": "part/part_split.py",
@@ -199,7 +174,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-2 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
   "bindlab.py::bone_coverage._find": {
    "key_space": "vertex(焊后)",
@@ -347,7 +324,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-2 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
   "mesh/mesh_health.py::main.find": {
    "key_space": "vertex",
@@ -387,7 +366,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-2 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
   "part/part_join.py::main.f": {
    "key_space": "vertex",
@@ -396,7 +377,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-2 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
   "part/part_join.py::obj_stats.f": {
    "key_space": "vertex",
@@ -405,7 +388,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-2 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（面共享顶点口径：随机面集 + 壳序/选壳/面归属）"
   },
   "part/part_split.py::weld_material_aware.find": {
    "key_space": "vertex",

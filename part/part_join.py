@@ -21,6 +21,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import limits as LIM
+from core.topo import components as _components   # 并查集唯一实现（2026-12-14 收编）
 import json
 import math
 import os
@@ -81,25 +82,12 @@ def import_obj(path, scale=1.0, dz=0.0, dx=0.0, dy=0.0):
 
 
 def obj_stats(ob):
+    """壳数 / 最大壳占比（2026-12-14：并查集改走 core.topo，只用计数不用编号）。"""
     me = ob.data
     n = len(me.vertices)
-    parent = list(range(n))
-
-    def f(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e in me.edges:
-        u, v = f(e.vertices[0]), f(e.vertices[1])
-        if u != v:
-            parent[v] = u
-    grp = defaultdict(int)
-    for i in range(n):
-        grp[f(i)] += 1
-    big = max(grp.values()) if grp else 0
-    return dict(verts=n, faces=len(me.polygons), shells=len(grp), max_shell=big,
+    _lab, _sz = _components(n, [(e.vertices[0], e.vertices[1]) for e in me.edges])
+    big = int(_sz.max()) if len(_sz) else 0
+    return dict(verts=n, faces=len(me.polygons), shells=len(_sz), max_shell=big,
                 max_shell_share=round(big / n, 4) if n else 0)
 
 
@@ -279,26 +267,17 @@ def main():
             min(part_loops, key=lambda l: l["centroid"].z)
         # 2) 该环所属壳的所有几何
         n_all = len(bm.verts)
-        par = list(range(n_all))
-
-        def _f(x):
-            while par[x] != x:
-                par[x] = par[par[x]]
-                x = par[x]
-            return x
-        for e in bm.edges:
-            u, v = _f(e.verts[0].index), _f(e.verts[1].index)
-            if u != v:
-                par[v] = u
+        # 2026-12-14：改走 core.topo。labels 只在**本次调用内**当壳键（f.verts 同一张表），
+        # 不再有 `_f` 这种"跨 3 处调用"的根编号；选壳仍按「顶点数最接近 --crop-shell-n」。
+        _lab, _sz = _components(n_all, [(e.verts[0].index, e.verts[1].index) for e in bm.edges])
+        _lab = _lab.tolist()
         if a.crop_shell_n:
-            sizes = defaultdict(int)
-            for v in bm.verts:
-                sizes[_f(v.index)] += 1
+            sizes = {i: int(c) for i, c in enumerate(_sz)}
             root = min(sizes, key=lambda r: abs(sizes[r] - a.crop_shell_n))
             roots = {root}
         else:
-            roots = {_f(v.index) for v in target["verts"]}
-        shell_faces = [f for f in bm.faces if all(_f(v.index) in roots for v in f.verts)]
+            roots = {_lab[v.index] for v in target["verts"]}
+        shell_faces = [f for f in bm.faces if all(_lab[v.index] in roots for v in f.verts)]
         geom = list({v for f in shell_faces for v in f.verts}) + \
                list({e for f in shell_faces for e in f.edges}) + shell_faces
         res = bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6,
@@ -397,22 +376,8 @@ def main():
     boundary_after = sum(1 for e in bm.edges if len(e.link_faces) == 1)
 
     n = len(bm.verts)
-    parent = list(range(n))
-
-    def f(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for e in bm.edges:
-        u, v = f(e.verts[0].index), f(e.verts[1].index)
-        if u != v:
-            parent[v] = u
-    grp = defaultdict(int)
-    for i in range(n):
-        grp[f(i)] += 1
-    max_shell = max(grp.values())
+    _lab, _sz = _components(n, [(e.verts[0].index, e.verts[1].index) for e in bm.edges])
+    max_shell = int(_sz.max()) if len(_sz) else 0
 
     # 释放 bmesh 前把环坐标固化下来（图与报告都靠它）
     ring_snap = []

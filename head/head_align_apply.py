@@ -25,6 +25,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
+from core.topo import components as _components   # 并查集唯一实现（2026-12-14 收编）
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -74,22 +75,13 @@ def shells_of(path):
         elif ln.startswith("f "):
             F.append([int(t.split("/")[0]) - 1 for t in ln.split()[1:]])
     V = np.array(V)
-    par = list(range(len(V)))
-    def find(a):
-        while par[a] != a:
-            par[a] = par[par[a]]; a = par[a]
-        return a
-    def uni(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[ra] = rb
-    for f in F:
-        for i in range(1, len(f)):
-            uni(f[0], f[i])
-    roots = {}
-    for i in range(len(V)):
-        roots.setdefault(find(i), []).append(i)
-    return V, sorted(roots.values(), key=lambda v: -len(v))
+    # 2026-12-14：面共享顶点 → core.topo。壳顺序仍是「顶点数降序、并列按首个顶点出现顺序」，
+    # 与旧实现一致（下游 `skin_idx` 直接索引这个顺序，不能换序）。
+    _lab, _ = _components(len(V), [(f[0], f[i]) for f in F for i in range(1, len(f))])
+    groups = {}
+    for i, lab in enumerate(_lab.tolist()):
+        groups.setdefault(lab, []).append(i)
+    return V, sorted(groups.values(), key=lambda v: -len(v))
 
 
 def geometry_route(obj, skin_idx, scale, hscale, ppw, crown_row, hair_idx, ap=None):

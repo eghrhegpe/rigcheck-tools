@@ -18,7 +18,12 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+import sys as _sys
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in _sys.path:
+    _sys.path.insert(0, str(_ROOT))
+from core.topo import components as _components  # noqa: E402  并查集唯一实现
+from PIL import Image  # noqa: E402
 
 from . import atlas as atlas_mod
 
@@ -77,28 +82,14 @@ def _find_part(centroid, parts):
 def _assign_components(v, f, parts):
     """按顶点连通域切 12 壳，再按壳中心匹配 part；返回每个 face 的 part 名。"""
     n = len(v)
-    parent = list(range(n))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
+    # 2026-12-14：面内顶点成对 union → core.topo（面共享顶点口径，不是 me.edges）。
     face_v = []
     for face in f:
-        ids = [int(t.split("/")[0]) - 1 for t in face]
-        face_v.append(ids)
-        for a, b in zip(ids, ids[1:]):
-            union(a, b)
+        face_v.append([int(t.split("/")[0]) - 1 for t in face])
+    _lab, _ = _components(n, [(a, b) for ids in face_v for a, b in zip(ids, ids[1:])])
     comps = {}
     for fi, ids in enumerate(face_v):
-        comps.setdefault(find(ids[0]), []).append(fi)
+        comps.setdefault(int(_lab[ids[0]]), []).append(fi)
     shells = []
     for root, fs in comps.items():
         ids = sorted({i for fi in fs for i in face_v[fi]})
