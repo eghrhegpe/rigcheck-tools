@@ -140,7 +140,9 @@ class RightSideExposedAsymmetry(unittest.TestCase):
 
     def test_asymmetry_is_visible(self):
         if not MATRIX_P.is_file():
-            self.skipTest("矩阵还没跑过")
+            # 矩阵读数在 reports/（独立账仓，CI 只 clone 数据仓到 main/_rigcheck/reports，
+            # 本步的单仓 checkout 里没有）——属 environmental，不是待办 temporary。
+            self.skipTest("矩阵读数不在本次 checkout 里（reports/ 未检出）")
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         card2 = [a for a in m["assets"] if "card2" in a["asset_id"]][0]
         right = max(c["peak_mm"] for c in card2["cells"] if c["direction"] == "right")
