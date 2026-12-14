@@ -16,7 +16,8 @@ Precision 只有在存在**独立负样本候选集**时才算；没有就返回
 import json
 import math
 
-SCHEMA = "skirt_proxy_coverage/1"
+SCHEMA = "skirt_proxy_coverage/2"
+NEG_SCHEMA = "skirt_negative_set/1"
 SPEC_SCHEMA = "skirt_proxy_spec/1"
 TRUTH_SCHEMA = "skirt_ground_truth/1"
 
@@ -83,8 +84,23 @@ def _validate_truth(gt):
             raise ValueError("BAD_SAMPLE_ID:%s" % p.get("sample_id"))
 
 
-def evaluate(truth, spec, proxies=None):
-    """主评估。返回覆盖率文档；不做阈值判定（两条裙摆阈值仍 null）。"""
+def _catch_hits(points, caps):
+    """对一批点跑所有胶囊，返回 {proxy_id: {点索引}}（用于负样本上的 FP 计数）。"""
+    hits = {c["id"]: set() for c in caps}
+    for i, p in enumerate(points):
+        for c in caps:
+            cls, _d, _s = capsule_query(_vec(p), c)
+            if cls == HIT:
+                hits[c["id"]].add(i)
+    return hits
+
+
+def evaluate(truth, spec, proxies=None, negatives=None, driver_side=None):
+    """主评估。返回覆盖率文档；不做阈值判定（两条裙摆阈值仍 null）。
+
+    negatives 给定时才计算 Precision：FP = 被代理判 HIT 的负样本点。
+    driver_side 给定时额外统计同侧/跨侧命中（用于审查 hip 双代理命中）。
+    """
     _validate_truth(truth)
     _validate_spec(spec)
     caps = [c for c in spec.get("proxies", []) if c["type"] == "capsule"]
@@ -110,6 +126,50 @@ def evaluate(truth, spec, proxies=None):
                                           "why": aid.get("reason", "GEOMETRY_ABSENT")}
         per_point.append(rec)
 
+    # ---- Precision（仅在负样本集合合法时）----
+    precision = None
+    precision_status = "NO_NEGATIVE_SET"
+    precision_by_region = {}
+    if negatives is not None:
+        if negatives.get("schema") != NEG_SCHEMA:
+            precision_status = "INVALID_NEGATIVE_SET"
+        else:
+            neg_all = [n for n in negatives.get("points", []) if n.get("validity", "VALID") == "VALID"]
+            neg_by_region = {}
+            for n in neg_all:
+                neg_by_region.setdefault(n["region"], []).append(n["world_position"])
+            precision_by_region = {}
+            for region, row in matrix.items():
+                npts = neg_by_region.get(region, [])
+                hits = _catch_hits(npts, caps) if npts else {c["id"]: set() for c in caps}
+                precision_by_region[region] = {}
+                for pid, cnt in row.items():
+                    tp = cnt[HIT]
+                    fp = len(hits.get(pid, ()))
+                    precision_by_region[region][pid] = (tp / (tp + fp)) if (tp + fp) else None
+            precision_status = "COMPUTED" if neg_all else "EMPTY_NEGATIVE_SET"
+
+    # ---- 同侧/跨侧（解剖侧身份）----
+    side_stats = None
+    if driver_side:
+        sides = {c["id"]: c.get("anatomical_side") for c in caps}
+        same = cross = both = 0
+        cross_only = []
+        for rec in per_point:
+            hit_ids = [pid for pid, v in rec["by_proxy"].items() if v.get("hit") is True]
+            hs = [pid for pid in hit_ids if sides.get(pid) == driver_side]
+            cs = [pid for pid in hit_ids if sides.get(pid) not in (driver_side, None, "MIDLINE")]
+            same += 1 if hs else 0
+            cross += 1 if cs else 0
+            both += 1 if (hs and cs) else 0
+            if cs:
+                cross_only.append({"sample_id": rec["sample_id"], "region": rec["region"],
+                                   "same_side": hs, "cross_side": cs})
+        side_stats = {"driver_side": driver_side, "points": len(per_point),
+                      "hit_by_same_side": same, "hit_by_cross_side": cross,
+                      "hit_by_both": both, "cross_side_examples": cross_only[:10],
+                      "note": "跨侧命中既可能是几何重叠，也可能是侧别映射错误，不得直接当成覆盖能力"}
+
     recalls = {}
     for region, row in matrix.items():
         recalls[region] = {}
@@ -126,9 +186,15 @@ def evaluate(truth, spec, proxies=None):
                     "spec_provenance": {c["id"]: c["provenance"] for c in caps}},
         "matrix": matrix,
         "recall_by_region": recalls,
-        "precision": None,
-        "precision_why": ("没有独立负样本候选集：真实穿透点集合只含真穿透位置，"
-                          "无法定义 FP。代理体积/表面点数不是 Precision"),
+        "precision": (None if precision_status in ("NO_NEGATIVE_SET", "EMPTY_NEGATIVE_SET",
+                                                   "INVALID_NEGATIVE_SET") else precision_by_region),
+        "precision_status": precision_status,
+        "precision_by_region": precision_by_region or None,
+        "precision_why": ("没有独立负样本候选集：真实穿透点集合只含真穿透位置，无法定义 FP。"
+                          "代理体积/表面点数不是 Precision"
+                          if precision_status == "NO_NEGATIVE_SET" else
+                          "负样本集合状态：%s" % precision_status),
+        "side_stats": side_stats,
         "separation_note": ("覆盖 ≠ 求解：代理能查到穿透点，不代表求解器能把它推出去；"
                             "覆盖率不替代求解效果"),
         "per_point": per_point,
@@ -142,16 +208,25 @@ def main(argv=None):
     ap.add_argument("--spec", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--proxies", default=None, help="逗号分隔的代理 id 过滤")
+    ap.add_argument("--negatives", default=None, help="负样本集合 JSON（给了才算 Precision）")
+    ap.add_argument("--driver-side", default=None, help="旋转驱动骨的解剖侧 LEFT/RIGHT，给了才算同侧/跨侧")
     a = ap.parse_args(argv)
     truth = json.loads(open(a.truth, encoding="utf-8").read())
     spec = json.loads(open(a.spec, encoding="utf-8").read())
-    doc = evaluate(truth, spec, a.proxies.split(",") if a.proxies else None)
+    neg = json.loads(open(a.negatives, encoding="utf-8").read()) if a.negatives else None
+    doc = evaluate(truth, spec, a.proxies.split(",") if a.proxies else None,
+                   negatives=neg, driver_side=a.driver_side)
     open(a.out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
     flat = {}
     for r, row in doc["recall_by_region"].items():
         for pid, v in row.items():
             flat["%s/%s" % (r, pid)] = None if v is None else round(v, 3)
-    print("COVERAGE %s points=%d recall=%s precision=None" % (a.out, doc["truth"]["points"], flat))
+    print("COVERAGE %s points=%d recall=%s precision_status=%s" % (
+        a.out, doc["truth"]["points"], flat, doc["precision_status"]))
+    if doc.get("side_stats"):
+        st = doc["side_stats"]
+        print("SIDE driver=%s same=%d cross=%d both=%d of %d" % (
+            st["driver_side"], st["hit_by_same_side"], st["hit_by_cross_side"], st["hit_by_both"], st["points"]))
     return 0
 
 

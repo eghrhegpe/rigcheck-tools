@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import skirt_calib_matrix as M  # noqa: E402
+import skirt_anatomical_side as AS  # noqa: E402
 import skirt_experiment_identity as XI  # noqa: E402
 import skirt_follow as F        # noqa: E402
 import skirt_protocol as P      # noqa: E402
@@ -93,9 +94,11 @@ def _cell(blender, blend, asset, plan, fam, pose, d, mode):
     return rows
 
 
-def run(plan, blender, only_asset=None, log=print, identity_lock=None, require_identity=False):
+def run(plan, blender, only_asset=None, log=print, identity_lock=None, require_identity=False,
+        side_table=None):
     follow_id = F.config_id()
     lock = XI.load_lock(identity_lock) if require_identity else None
+    sides = AS.load(side_table) if side_table else None
     out = {"schema": "skirt_follow_experiment/1",
            "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
            "drive_script_sha256": P.sha256_file(M.POSE_FRAMES),
@@ -139,6 +142,14 @@ def run(plan, blender, only_asset=None, log=print, identity_lock=None, require_i
                         if require_identity:
                             snap, st, err = _cell_identity(lock, ident, proto["protocol_id"],
                                                            fam["id"], mode, follow_id, fam["axis"])
+                            if sides is not None and st == "OK":
+                                try:
+                                    sf = AS.identity_side_fields(sides, d["id"])
+                                    AS.check_identity(sf, dict(sf))
+                                    snap = dict(snap, **sf)
+                                except AS.SideError as se:
+                                    st = "IDENTITY_REJECTED"
+                                    err = {"code": se.code, "key": "anatomical_side", "detail": str(se)}
                         modes[mode] = {
                             "status": st, "identity": snap, "identity_error": err,
                             "peak_mm": sm["peak_mm"], "peak_frame": sm["peak_frame"],
@@ -237,6 +248,8 @@ def main(argv=None):
                     help="严格身份门禁：缺字段/null/格式坏/值不符都失败，实验标 IDENTITY_REJECTED")
     ap.add_argument("--identity-lock", default=str(DEFAULT_LOCK),
                     help="绑定身份锁（默认第九轮 v3）")
+    ap.add_argument("--side-table", default=None,
+                    help="静置几何审计得到的侧别表；给了就在每格身份块里带 direction_id+anatomical_side")
     ap.add_argument("--expect-digest", default=None,
                     help="重跑校验：给定 digest 必须复现，否则退出码 4")
     a = ap.parse_args(argv)
@@ -267,7 +280,7 @@ def main(argv=None):
         print("× 身份锁不存在：%s（拒绝在无锁情况下做身份门禁实验）" % lock)
         return 2
     exp = run(plan, bl, only_asset=a.asset, require_identity=a.require_identity,
-              identity_lock=(lock if a.require_identity else None))
+              identity_lock=(lock if a.require_identity else None), side_table=a.side_table)
     out = Path(a.out)
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(exp, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

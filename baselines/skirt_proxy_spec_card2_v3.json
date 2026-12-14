@@ -23,7 +23,15 @@
    "tol_mm": 0.0,
    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_L:group=DEF-thigh.R:n=291:rest_pose",
    "approx": true,
-   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体"
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "LEFT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-thigh.R",
+   "proxy_axis_source": "BONE_HEAD_TAIL/rest_pose",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=291)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters"
   },
   {
    "id": "shin_leg_L",
@@ -45,7 +53,15 @@
    "tol_mm": 0.0,
    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_L:group=DEF-shin.R:n=182:rest_pose",
    "approx": true,
-   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体"
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "LEFT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-shin.R",
+   "proxy_axis_source": "BONE_HEAD_TAIL/rest_pose",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=182)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters"
   },
   {
    "id": "thigh_leg_R",
@@ -67,7 +83,15 @@
    "tol_mm": 0.0,
    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:group=DEF-thigh.L:n=251:rest_pose",
    "approx": true,
-   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体"
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "RIGHT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-thigh.L",
+   "proxy_axis_source": "BONE_HEAD_TAIL/rest_pose",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=251)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters"
   },
   {
    "id": "shin_leg_R",
@@ -89,7 +113,15 @@
    "tol_mm": 0.0,
    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:group=DEF-shin.L:n=184:rest_pose",
    "approx": true,
-   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体"
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "RIGHT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-shin.L",
+   "proxy_axis_source": "BONE_HEAD_TAIL/rest_pose",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=184)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters"
   }
  ],
  "absent": [

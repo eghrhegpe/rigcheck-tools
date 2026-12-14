@@ -90,6 +90,8 @@ def main(argv):
                                "bone": bone, "mesh": mesh_name})
                 continue
             r = float(np.percentile(dists, RADIUS_PCT))
+            mcx = sum((ob.matrix_world @ v.co).x for v in ob.data.vertices) / len(ob.data.vertices)
+            side = "MIDLINE" if abs(mcx) < 0.005 else ("LEFT" if mcx < 0 else "RIGHT")
             proxies.append({
                 "id": "%s_%s" % (kind, mesh_name),
                 "type": "capsule", "bone": bone, "segment": kind, "mesh": mesh_name,
@@ -99,6 +101,14 @@ def main(argv):
                                % (mesh_name, bone, len(dists))),
                 "approx": True,
                 "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+                "anatomical_side": side,
+                "anatomical_side_source": "REST_MESH_CENTROID_X",
+                "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+                "proxy_geometry_type": "CAPSULE",
+                "proxy_driver_bone": bone,
+                "proxy_axis_source": "BONE_HEAD_TAIL/rest_pose",
+                "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=%d)" % len(dists),
+                "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
             })
     # 臀部团块：资产里没有这块碰撞网格，如实报缺，不顶替
     has_glute = any(o.type == "MESH" and ("glute" in o.name.lower() or "pelvis" in o.name.lower()

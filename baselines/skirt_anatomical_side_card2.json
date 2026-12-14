@@ -1,0 +1,74 @@
+{
+ "schema": "skirt_anatomical_side/1",
+ "side_rule": "sign(x) at rest pose；|x|<0.005 判 MIDLINE",
+ "rest_frame": 1,
+ "bones": {
+  "DEF-thigh.L": {
+   "head_x": 0.030762,
+   "anatomical_side": "RIGHT",
+   "bone_name_side": "LEFT"
+  },
+  "DEF-thigh.R": {
+   "head_x": -0.030762,
+   "anatomical_side": "LEFT",
+   "bone_name_side": "RIGHT"
+  },
+  "DEF-shin.L": {
+   "head_x": 0.030762,
+   "anatomical_side": "RIGHT",
+   "bone_name_side": "LEFT"
+  },
+  "DEF-shin.R": {
+   "head_x": -0.030762,
+   "anatomical_side": "LEFT",
+   "bone_name_side": "RIGHT"
+  },
+  "DEF-foot.L": {
+   "head_x": 0.030762,
+   "anatomical_side": "RIGHT",
+   "bone_name_side": "LEFT"
+  },
+  "DEF-foot.R": {
+   "head_x": -0.030762,
+   "anatomical_side": "LEFT",
+   "bone_name_side": "RIGHT"
+  }
+ },
+ "meshes": {
+  "leg_L": {
+   "centroid_x": -0.047946,
+   "anatomical_side": "LEFT"
+  },
+  "leg_R": {
+   "centroid_x": 0.048143,
+   "anatomical_side": "RIGHT"
+  },
+  "cloth_long": {
+   "centroid_x": 0.014513,
+   "anatomical_side": "RIGHT"
+  },
+  "cloth_top": {
+   "centroid_x": 0.002772,
+   "anatomical_side": "MIDLINE"
+  }
+ },
+ "directions": {
+  "left": {
+   "direction_id": "left",
+   "driver_bone": "DEF-thigh.L",
+   "anatomical_side": "RIGHT",
+   "bone_name_side": "LEFT",
+   "source": "REST_GEOMETRY_AUDIT",
+   "note": "direction_id 只是实验标签；解剖侧来自静置几何 x 符号"
+  },
+  "right": {
+   "direction_id": "right",
+   "driver_bone": "DEF-thigh.R",
+   "anatomical_side": "LEFT",
+   "bone_name_side": "RIGHT",
+   "source": "REST_GEOMETRY_AUDIT",
+   "note": "direction_id 只是实验标签；解剖侧来自静置几何 x 符号"
+  }
+ },
+ "revision": "2e7df24d62fa022b"
+}

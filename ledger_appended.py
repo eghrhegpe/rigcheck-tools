@@ -205,6 +205,15 @@ def apply(T):
     T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
+    T["skirt_anatomical_side"] = {"file": "skirt/skirt_anatomical_side.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "解剖侧身份协议：direction_id（实验标签）与 anatomical_side（静置几何 x 符号审计）分离，两者都进身份块；driver_bone 与解剖侧交叉校验，UNKNOWN 不得进正式身份，交换侧别必须被拒"}
+    T["skirt_anatomical_side_probe"] = {"file": "skirt/skirt_anatomical_side_probe.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "静置姿态解剖侧审计：量骨 head x 与腿/裙网格质心 x（frame 1、无驱动），连同配置 directions 交由 build() 生成侧别表；不改场景、不驱动、不量穿透"}
+    T["skirt_negatives"] = {"file": "skirt/skirt_negatives.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "负样本集合生成：裙表面 depth==0 顶点，排除腿表面容差带(<15mm)、真值邻域(<20mm)与非 scope 区域；全量确定性、按 sample_id 去重；0<depth<=TH 的擦边点单独计数不进负样本"}
     T["skirt_ground_truth"] = {"file": "skirt/skirt_ground_truth.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "GroundTruthSet 导出：逐顶点精确穿深超阈点带稳定 sample_id（mesh|topology|v|region），区域按静置姿态解剖带固定，角度按驱动曲线 KEYS 插值（不手摆角度，否则同名姿态实为不同姿态）"}

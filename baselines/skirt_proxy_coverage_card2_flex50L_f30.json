@@ -1,5 +1,5 @@
 {
- "schema": "skirt_proxy_coverage/1",
+ "schema": "skirt_proxy_coverage/2",
  "truth": {
   "points": 26,
   "threshold_mm": 10.0,
@@ -142,8 +142,74 @@
    "pelvis_glute": null
   }
  },
- "precision": null,
- "precision_why": "没有独立负样本候选集：真实穿透点集合只含真穿透位置，无法定义 FP。代理体积/表面点数不是 Precision",
+ "precision": {
+  "thigh": {
+   "thigh_leg_L": 0.0,
+   "shin_leg_L": null,
+   "thigh_leg_R": 0.022727272727272728,
+   "shin_leg_R": 0.0,
+   "pelvis_glute": null
+  },
+  "knee": {
+   "thigh_leg_L": 0.0,
+   "shin_leg_L": null,
+   "thigh_leg_R": 0.0,
+   "shin_leg_R": null,
+   "pelvis_glute": null
+  },
+  "hip": {
+   "thigh_leg_L": 0.010752688172043012,
+   "shin_leg_L": null,
+   "thigh_leg_R": 0.004424778761061947,
+   "shin_leg_R": null,
+   "pelvis_glute": null
+  }
+ },
+ "precision_status": "COMPUTED",
+ "precision_by_region": {
+  "thigh": {
+   "thigh_leg_L": 0.0,
+   "shin_leg_L": null,
+   "thigh_leg_R": 0.022727272727272728,
+   "shin_leg_R": 0.0,
+   "pelvis_glute": null
+  },
+  "knee": {
+   "thigh_leg_L": 0.0,
+   "shin_leg_L": null,
+   "thigh_leg_R": 0.0,
+   "shin_leg_R": null,
+   "pelvis_glute": null
+  },
+  "hip": {
+   "thigh_leg_L": 0.010752688172043012,
+   "shin_leg_L": null,
+   "thigh_leg_R": 0.004424778761061947,
+   "shin_leg_R": null,
+   "pelvis_glute": null
+  }
+ },
+ "precision_why": "负样本集合状态：COMPUTED",
+ "side_stats": {
+  "driver_side": "RIGHT",
+  "points": 26,
+  "hit_by_same_side": 10,
+  "hit_by_cross_side": 1,
+  "hit_by_both": 1,
+  "cross_side_examples": [
+   {
+    "sample_id": "cloth_long|f3616e21144478e5|v:14213|r:hip",
+    "region": "hip",
+    "same_side": [
+     "thigh_leg_R"
+    ],
+    "cross_side": [
+     "thigh_leg_L"
+    ]
+   }
+  ],
+  "note": "跨侧命中既可能是几何重叠，也可能是侧别映射错误，不得直接当成覆盖能力"
+ },
  "separation_note": "覆盖 ≠ 求解：代理能查到穿透点，不代表求解器能把它推出去；覆盖率不替代求解效果",
  "per_point": [
   {
