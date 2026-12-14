@@ -68,6 +68,47 @@ def main() -> int:
     r2 = PS.segment(obj, crease_deg=40.0, min_faces=1)
     check(r1["candidates"] == r2["candidates"], "S-03 同输入同输出（确定性）")
 
+    # S-04 上方向轴：y 跨 1000mm、z 只跨 40mm 的模型，上方向必须是 y（五套生成源全 Y-up）
+    tall = Path(tmp) / "tall.obj"
+    tall.write_text("v 0 0 0\nv 0.4 0 0\nv 0.4 1 0\nv 0 1 0\n"
+                    "f 1 2 3 4\n", encoding="utf-8")
+    wide = Path(tmp) / "wide.obj"
+    wide.write_text("v 0 0 0\nv 1 0 0\nv 1 0.02 0\nv 0 0.02 0\n"
+                    "f 1 2 3 4\n", encoding="utf-8")
+    t = PS.segment(tall, crease_deg=120.0, min_faces=1, focus=(0.0, 0.05))
+    check(t["params"]["up_axis"] == "y", f"S-04 上方向轴取跨度最大轴（实得 {t['params']['up_axis']}）")
+    check(t["focus"]["up_axis"] == "y" and abs(t["focus"]["up_mm"][1] - 50.0) < 1e-6,
+          f"S-04 观察窗按上方向轴切（实得 {t['focus']['up_mm']} mm）")
+    w = PS.segment(wide, crease_deg=120.0, min_faces=1, focus=(0.0, 0.5))
+    check(w["params"]["up_axis"] == "x" and abs(w["focus"]["up_mm"][1] - 500.0) < 1e-6,
+          f"S-04 换个朝向的模型不能被写死成 y（实得 {w['params']['up_axis']} / {w['focus']['up_mm']}）")
+
+    # S-05 外观模式：两块相接、颜色不同的面，折角阈值放宽到 120° 也必须被颜色分成 2 块
+    from PIL import Image
+    tex = Path(tmp) / "two.png"
+    im = Image.new("RGB", (64, 8), (200, 20, 20))
+    for x in range(32, 64):
+        for y in range(8):
+            im.putpixel((x, y), (20, 20, 200))
+    im.save(tex)
+    col_obj = Path(tmp) / "colored.obj"
+    col_obj.write_text("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 2 0 0\nv 2 1 0\n"
+                       "vt 0.1 0.5\nvt 0.4 0.5\nvt 0.4 0.6\nvt 0.1 0.6\n"
+                       "vt 0.6 0.5\nvt 0.9 0.5\nvt 0.9 0.6\nvt 0.6 0.6\n"
+                       "f 1/1 2/2 3/3 4/4\nf 2/5 5/6 6/7 3/8\n", encoding="utf-8")
+    ap = PS.segment(col_obj, crease_deg=120.0, min_faces=1, color={"texture": str(tex), "k": 2})
+    check(len(ap["candidates"]) == 2, f"S-05 颜色不同的相接面切成 2 块（实得 {len(ap['candidates'])}）")
+    check(ap["params"]["seam_source"] == "appearance", "S-05 params 标明缝源是外观")
+    check(all(c["appearance_hex"] for c in ap["candidates"]), "S-05 每块带平均外观色，便于人复核")
+
+    # S-06 颜色旁证：折角模式加 probe 时，块边界要能量出「多少长度同时是颜色边界」
+    pr = PS.segment(col_obj, crease_deg=120.0, min_faces=1,
+                    probe={"texture": str(tex), "k": 2})
+    check(len(pr["candidates"]) == 1, "S-06 probe 不改变折角结果（仍是 1 块）")
+    c0 = pr["candidates"][0]
+    check(c0["boundary_on_color_edge_share"] is not None and len(c0["appearance_mix"] or {}) == 2,
+          f"S-06 probe 给出颜色旁证（mix={c0['appearance_mix']}, share={c0['boundary_on_color_edge_share']}）")
+
     print(("\nPART SEG：全部通过" if not bad else f"\nPART SEG：{len(bad)} 项失败"))
     return 0 if not bad else 1
 
