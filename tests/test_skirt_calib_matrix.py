@@ -430,5 +430,32 @@ class EligibilityGate(unittest.TestCase):
         self.assertFalse(A.eligible_for_calibration(a, m)["checks"]["protocol_compatible"])
 
 
+class ProvenanceRecord(unittest.TestCase):
+    """P0 第三轮：card1/card2 来源关系核验记录必须与矩阵登记一致。"""
+
+    def test_record_matches_matrix(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        rec = json.loads((HERE / "baselines" / "skirt_pen_provenance.json").read_text(encoding="utf-8"))
+        for aid, v in rec["verdict"].items():
+            asset = next(a for a in m["assets"] if a["asset_id"] == aid)
+            self.assertEqual(asset["geometry_status"], v["geometry_status"])
+            self.assertEqual(asset["provenance_status"], v["declared_provenance_status"])
+            self.assertEqual(asset["independence"], v["evaluated_independence"])
+            self.assertFalse(v["counts_toward_five"])
+            self.assertFalse(v["counts_toward_five"] and asset["provenance_status"] == "human_verified")
+
+    def test_card3_is_named_duplicate_not_source(self):
+        rec = json.loads((HERE / "baselines" / "skirt_pen_provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["sources"]["card1.glb"]["sha256"], rec["sources"]["card3.glb"]["sha256"],
+                         "card3 与 card1 同哈希：文件名不能当来源证据")
+        self.assertNotEqual(rec["sources"]["card1.glb"]["sha256"], rec["sources"]["card2.glb"]["sha256"])
+
+    def test_upgrade_requires_evidence_not_geometry(self):
+        rec = json.loads((HERE / "baselines" / "skirt_pen_provenance.json").read_text(encoding="utf-8"))
+        self.assertTrue(rec["upgrade_conditions"])
+        for bad in ("顶点坐标不同", "拓扑不同", "生成时间相近或不同", "文件名/路径不同（card3==card1 已证反例）"):
+            self.assertIn(bad, rec["not_evidence"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

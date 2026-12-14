@@ -1,0 +1,86 @@
+{
+ "_note": "card1/card2 来源关系核验记录（第三轮 P0）。结论：几何不同已证实，来源独立未证实。测量证据不受影响。",
+ "schema": "skirt_pen_provenance/1",
+ "checked_at": "2026-12-14",
+ "method": [
+  "源 glb 全文件 sha256（card1.glb / card2.glb / card3.glb）",
+  "blend 文件 sha256 与 mtime（card1.blend → card1_chain_skirt.blend 链）",
+  "Blender 内自定义属性探针（scene/objects/meshes 的 keys，找 source_geometry_id / tripo task id）",
+  "目录内生成记录检索（*.json / inspect_tripo.py / breadth_manifest）"
+ ],
+ "sources": {
+  "card1.glb": {
+   "sha256": "4707b1ccc044155117d9580441e0d00e85374f921e359c097e278f56fa6b2154",
+   "size": 1587248,
+   "mtime": "2026-12-08T11:54:17"
+  },
+  "card2.glb": {
+   "sha256": "92cd6912987f50efd82d9bcc27958ed098405089a63fab8fcafb82cbab9c1b81",
+   "size": 1603872,
+   "mtime": "2026-12-08T11:54:18"
+  },
+  "card3.glb": {
+   "sha256": "4707b1ccc044155117d9580441e0d00e85374f921e359c097e278f56fa6b2154",
+   "size": 1587248,
+   "mtime": "2026-12-08T11:54:18"
+  }
+ },
+ "derived_blends": {
+  "card1.blend": {
+   "sha256_prefix": "a2d4b6cfae8f1dcf",
+   "mtime": "2026-12-08T12:40:10"
+  },
+  "card2.blend": {
+   "sha256_prefix": "c38ba21bcd563b3d",
+   "mtime": "2026-12-08T12:40:14"
+  },
+  "card1_chain_skirt.blend": {
+   "sha256_prefix": "c9a1eda7e1c89d64",
+   "mtime": "2026-12-08T17:25:27"
+  },
+  "card2_chain_skirt.blend": {
+   "sha256_prefix": "8d969a6525f02e6b",
+   "mtime": "2026-12-08T17:26:08"
+  }
+ },
+ "findings": [
+  "card1 与 card2 的源 glb 哈希不同、体积不同（1587248 / 1603872），几何不同成立",
+  "card3.glb 与 card1.glb 哈希完全相同：同目录内存在命名不同的同一份源网格，说明文件名不能当来源证据",
+  "两件 blend 内 scene/objects/meshes 均无 source_geometry_id / 生成任务 id 类自定义属性（只有 source_shell/source_bone/source_verts 这类绑定中间量）",
+  "目录内无两件的生成任务记录（无 task id、无 tripo 返回 json 指向 card1/card2 分别生成）",
+  "两件由同一批脚本在同一时段派生（card1 12:40:10 → 17:25:27；card2 12:40:14 → 17:26:08），派生流程相同，但派生流程相同不等于同源"
+ ],
+ "limitations": [
+  "源 glb 哈希不同只能排除「同一文件」，不能排除「同一生成任务的两个输出」或「同一源网格的两次导出」",
+  "卡内自定属性无来源标识，无法从资产自身反推上游",
+  "无 Tripo 任务记录/原建模工程指纹，来源链在 glb 处断掉"
+ ],
+ "verdict": {
+  "miko_full_body_skirt": {
+   "geometry_status": "GEOMETRY_DISTINCT",
+   "counts_toward_five": false,
+   "reason": "源 glb 与另一件不同，但无生成任务记录、无 source_geometry_id；同源派生未被排除",
+   "declared_provenance_status": "pending",
+   "evaluated_independence": "PROVENANCE_UNKNOWN"
+  },
+  "miko_card2_full_body_skirt": {
+   "geometry_status": "GEOMETRY_DISTINCT",
+   "counts_toward_five": false,
+   "reason": "同上",
+   "declared_provenance_status": "pending",
+   "evaluated_independence": "PROVENANCE_UNKNOWN"
+  }
+ },
+ "upgrade_conditions": [
+  "拿到两件各自的生成任务 id / 原始建模工程文件指纹，且互不相同",
+  "或人工核验的资产来源说明，明确声明不存在共同源网格派生关系",
+  "或 source_geometry_id 分属不同来源记录",
+  "满足其一时把 provenance_status 改 human_verified 并补 provenance_evidence，才计入五件"
+ ],
+ "not_evidence": [
+  "顶点坐标不同",
+  "拓扑不同",
+  "生成时间相近或不同",
+  "文件名/路径不同（card3==card1 已证反例）"
+ ]
+}
