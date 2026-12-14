@@ -291,6 +291,20 @@ jobs:
           fi
           exit "$rc"
 
+      # 纯几何合同：不依赖 bpy、不读真实资产，先把「判得对」钉住。
+      # 7 个夹具每个都是已知缺陷（非流形边 / 共线退化面 / 9 条 60° 折边 /
+      # 1.9× 拉伸 / 缩放烘进坐标），判词必须点出来；判据判错了 CI 立刻红。
+      - name: 纯几何合同（geom_contract --check：7 个已知缺陷夹具）
+        run: |
+          set +e
+          python main/_rigcheck/geom_contract.py --check 2>&1 | tee /tmp/geom.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^× ' /tmp/geom.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
+            echo "::error::修法：判据或夹具写错了；阈值在 configs/geom_contract.json，不许写死在代码里"
+          fi
+          exit "$rc"
+
       # 读数契约：dep_*.json 必须带同指纹的旁挂 meta（2026-12-14，Expand 期）。
       # PASS = 主文件与 meta 的 data_sha256 对得上；LEGACY = 历史件命中「路径 + 原 sha256」
       # 白名单；其余全红——包括脱钩、孤立 meta、未知版本、非法 stat/unit/sample。

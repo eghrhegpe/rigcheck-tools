@@ -1,0 +1,8 @@
+{
+  "why": "纯几何合同的阈值外置位（docs/909 第二轮 level 1）。改口径必须改这里，不许在代码里写裸数字。",
+  "stretch_ratio_max": 1.5,
+  "over_angle_deg": 45.0,
+  "over_angle_max_edges": 5,
+  "bbox_tol_frac": 0.01,
+  "degenerate_area_eps": 1e-6
+}

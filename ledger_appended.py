@@ -94,6 +94,13 @@ def _normalize_files(T) -> None:
 
 def apply(T):
 
+    # —— 纯几何合同（2026-12-15，docs/909 第二轮 level 1）——
+    T["geom_contract"] = {
+        "file": "geom_contract.py", "runner": "python", "digest": ("7/7", "夹具 "),
+        "doc": "docs/909",
+        "what": "纯几何合同：非流形/退化面/超阈折边/拉伸 p95/包围盒合同，含 7 个已知缺陷夹具",
+        "purpose": "把几何判据本身钉住（不依赖 bpy、不读真实资产），先证明判得对再谈判资产",
+    }
     # —— 读数旁挂元数据协议（2026-12-14，Expand 期）——
     T["dep_contract"] = {
         "file": "dep_contract.py", "runner": "python", "digest": ("LEGACY 5", "读数 "),
