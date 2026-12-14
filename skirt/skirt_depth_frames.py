@@ -22,6 +22,7 @@ sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
 from skirt_guard import measure_guard  # noqa: E402
+from dep_meta import rest_and_edge_hashes, write_dep  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _tag, KV = parse_argv(ARGV)
@@ -54,5 +55,13 @@ for f in range(1, 61):
     n = sum(int((d > TH).sum()) for d in ds)
     rows.append({"f": f, "depth": round(float(mx), 3), "n": int(n)})
     print("DEP %d %.3f %d" % (f, mx, n))
-json.dump(rows, open("dep_%s.json" % TAG, "w"), indent=1)
-print("DEPJSON dep_%s.json" % TAG)
+_rest_sha, _edge_sha = rest_and_edge_hashes(L.SKIRT_OBJS, L.arm)
+write_dep(
+    rows, "dep_%s.json" % TAG,
+    rest_sha=_rest_sha, edge_set_sha=_edge_sha, unit="mm",
+    stat={"frames": len(rows), "nonzero_frames": sum(1 for r in rows if r["n"] > 0),
+          "depth_max": max(r["depth"] for r in rows), "threshold_mm": TH},
+    sample={"frames": [1, 60], "stride": 1, "space": "object_local",
+            "condition": {"kind": "rest_pose_static"}},
+)
+print("DEPJSON dep_%s.json (+meta rest=%s edge=%s)" % (TAG, _rest_sha[:12], _edge_sha[:12]))

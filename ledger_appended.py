@@ -94,6 +94,14 @@ def _normalize_files(T) -> None:
 
 def apply(T):
 
+    # —— 读数旁挂元数据协议（2026-12-14，Expand 期）——
+    T["dep_meta"] = {
+        "file": "dep_meta.py", "runner": "python", "digest": ("v2", "meta "),
+        "doc": "docs/909",
+        "what": "旁挂 meta 的写与判：原子写主文件→算 sha→写 meta；inspect_pair 判 PASS/LEGACY/FAIL",
+        "purpose": "不改主文件形状与四个读者，先把口径身份落到盘上；删 meta 即回滚",
+    }
+
     # —— GSD 阶段一~三的 4 件 part_*（2026-12-14 搬出字面量区：1370 → 1342）——
     T["part_manifest"] = {
         "file": "part/part_manifest.py", "runner": "python", "digest": ("G1 PASS", "壳 "),
