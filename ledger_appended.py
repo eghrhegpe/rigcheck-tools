@@ -95,6 +95,12 @@ def _normalize_files(T) -> None:
 def apply(T):
 
     # —— 读数旁挂元数据协议（2026-12-14，Expand 期）——
+    T["dep_contract"] = {
+        "file": "dep_contract.py", "runner": "python", "digest": ("LEGACY 5", "读数 "),
+        "doc": "docs/909",
+        "what": "读数契约闸：dep_*.json 必须带同指纹 meta（data_sha256 + rest/edge + stat/unit/sample）",
+        "purpose": "让「两次读数同一口径」可机器证明；历史件走精确白名单，脱钩/伪造/中断一律判红",
+    }
     T["dep_meta"] = {
         "file": "dep_meta.py", "runner": "python", "digest": ("v2", "meta "),
         "doc": "docs/909",
