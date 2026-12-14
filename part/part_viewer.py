@@ -290,11 +290,15 @@ function pick(e){
     if(!vis(S[t])) continue;
     const p0=proj(T[t*3]),p1=proj(T[t*3+1]),p2=proj(T[t*3+2]);
     const ax=OX+p0[0]*SC,ay=OY-p0[1]*SC,bx=OX+p1[0]*SC,by=OY-p1[1]*SC,cx2=OX+p2[0]*SC,cy2=OY-p2[1]*SC;
-    if(mx<Math.min(ax,bx,cx2)||mx>Math.max(ax,bx,cx2)||my<Math.min(ay,by,cy2)||my>Math.max(ay,by,cy2)) continue;
-    const d=(bx-ax)*(my-ay)-(by-ay)*(mx-ax), f=(cx2-bx)*(my-by)-(cy2-by)*(mx-bx), g=(ax-cx2)*(my-cy2)-(ay-cy2)*(mx-cx2);
-    const neg=(d<0)||(f<0)||(g<0), pos=(d>0)||(f>0)||(g>0);
-    if(neg&&pos) continue;
-    const dep=(p0[2]+p1[2]+p2[2])/3;
+    if(mx<Math.min(ax,bx,cx2)-1||mx>Math.max(ax,bx,cx2)+1||my<Math.min(ay,by,cy2)-1||my>Math.max(ay,by,cy2)+1) continue;
+    /* 重心坐标判定 + 按重心插值出「该像素处的深度」——用三角形质心深度会让大三角在重叠处判错远近 */
+    const den=(by-cy2)*(ax-cx2)+(cx2-bx)*(ay-cy2);
+    if(Math.abs(den)<1e-12) continue;
+    const w0=((by-cy2)*(mx-cx2)+(cx2-bx)*(my-cy2))/den;
+    const w1=((cy2-ay)*(mx-cx2)+(ax-cx2)*(my-cy2))/den;
+    const w2=1-w0-w1;
+    if(w0<-1e-9||w1<-1e-9||w2<-1e-9) continue;
+    const dep=w0*p0[2]+w1*p1[2]+w2*p2[2];
     if(dep>bd){bd=dep;best=t}
   }
   if(best<0){                       /* 点到空处：必须清空面板，否则会留着上一次的面号当成本次结果 */

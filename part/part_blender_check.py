@@ -196,6 +196,34 @@ for name, yaw, pitch in VIEWS:
     bpy.ops.render.render(write_still=True)
     meta["views"][name] = {"yaw": yaw, "pitch": pitch, "file": name + ".png"}
 
+# 边界边独立复算：region 不同的相邻面 + 非流形边（>2 面共用）
+def border(use_weld):
+    vid = {}
+    def key_of(i):
+        if not use_weld:
+            return i
+        if i not in vid:
+            co = me.vertices[i].co
+            vid[i] = (round(co.x * 10000), round(co.y * 10000), round(co.z * 10000))
+        return vid[i]
+    ef = {}
+    for i, p in enumerate(me.polygons):
+        vs = [key_of(v) for v in p.vertices]
+        for k in range(len(vs)):
+            a, b = vs[k], vs[(k + 1) % len(vs)]
+            if a == b:
+                continue
+            ef.setdefault((a, b) if a < b else (b, a), []).append(i)
+    n = 0
+    for owners in ef.values():
+        if len(owners) > 2:
+            n += 1
+        elif len(owners) == 2 and me.polygons[owners[0]].material_index != me.polygons[owners[1]].material_index:
+            n += 1
+    return n
+
+meta["border_edges_welded"] = border(True)
+meta["border_edges_raw"] = border(False)
 meta["regions"] = [{"region_id": r["region_id"], "material": mat_slot[r["region_id"]]}
                    for r in rec["regions"]]
 json.dump(meta, open(out_dir.rstrip("/") + "/render_meta.json", "w"), ensure_ascii=False)
