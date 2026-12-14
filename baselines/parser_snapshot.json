@@ -5319,7 +5319,7 @@
  "texaudit": [
   {
    "action": "_StoreAction",
-   "default": "<root>/sp_rigcheck/reports/texture/textures.json",
+   "default": "<root>/_rigcheck/reports/texture/textures.json",
    "dest": "json",
    "flags": [
     "--json"

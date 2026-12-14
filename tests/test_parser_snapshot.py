@@ -152,9 +152,31 @@ def case_key_args_present():
     return True
 
 
+def case_no_machine_paths():
+    """基线里不许出现生成时那台机器的路径（worktree 名 / 临时目录）。
+
+    2026-12-14 实测：在 /tmp/sp_rigcheck 的 worktree 里 `RIGCHECK_UPDATE_PARSER_SNAPSHOT=1`
+    生成基线，_portable 只把 root（那时是 /tmp）替换成 `<root>`，于是落下了
+    `<root>/sp_rigcheck/reports/...` 与 `/tmp/relink_out`——CI 在 main/_rigcheck 里现算
+    是 `<root>/_rigcheck/reports/...`，两条默认值当场不一致，红的是机器路径不是参数。
+    """
+    want = json.loads(BASE.read_text(encoding="utf-8"))
+    bad = []
+    for k, specs in want.items():
+        if k.startswith("__"):
+            continue
+        for spec in specs:
+            for name, v in spec.items():
+                if isinstance(v, str) and ("sp_rigcheck" in v or v.startswith("/tmp/")):
+                    bad.append(f"{k} {spec.get('flags')} {name}={v}")
+    for line in bad[:5]:
+        print("    " + line)
+    return not bad
+
 CASES = [("参数表与基线逐条一致", case_matches),
          ("子命令数不少于 100", case_commands_nonempty),
-         ("关键参数仍在", case_key_args_present)]
+         ("关键参数仍在", case_key_args_present),
+         ("基线不含机器路径", case_no_machine_paths)]
 
 if __name__ == "__main__":
     bad = 0
