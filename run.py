@@ -5210,6 +5210,33 @@ def cmd_texnormalize(a) -> int:
     return tex_normalize.main(argv)
 
 
+def cmd_partreview(a) -> int:
+    """GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（不焊接/不重排/不三角化）。
+
+    为什么（docs/906）：人工签署语义的全部价值压在 `region.source_faces → 原始面号` 上；
+    Blender 导入顺序若错一位，确认就变成确认一份错的图。本机无 Blender，先把不依赖它的半段焊死。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_review
+    argv = [a.path]
+    if getattr(a, "reconciled", None):
+        argv += ["--reconciled", a.reconciled]
+    if getattr(a, "check", False):
+        argv += ["--check"]
+    if getattr(a, "proxy", None):
+        argv += ["--proxy", a.proxy]
+    if getattr(a, "audit", False):
+        argv += ["--audit"]
+    if getattr(a, "sample", None):
+        argv += ["--sample", str(a.sample)]
+    if getattr(a, "seed", None) is not None:
+        argv += ["--seed", str(a.seed)]
+    if getattr(a, "out", None):
+        argv += ["--out", a.out]
+    return part_review.main(argv)
+
+
 def cmd_partregion(a) -> int:
     """GSD 阶段三：语义区域层（region）与人工裁决合并（只读资产）。
 
@@ -6798,6 +6825,18 @@ def _parse_tex(sub, common):
     tn.add_argument("--only", default="", help="只处理这些资产（逗号分隔）")
     tn.add_argument("--out", default=None, help="计划 JSON 落盘路径")
     tn.set_defaults(func=cmd_texnormalize)
+
+    rv = sub.add_parser("partreview", parents=[common],
+                          help="GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（面号即原始 OBJ 面）")
+    rv.add_argument("path", help="OBJ（或 proxy.json 配 --check）")
+    rv.add_argument("--reconciled", default=None, help="reconciled.json（面→region 唯一来源）")
+    rv.add_argument("--audit", action="store_true", help="跑 P0 门（全文件 + 100 面抽样）")
+    rv.add_argument("--proxy", default=None, help="生成只读 proxy.json")
+    rv.add_argument("--sample", type=int, default=100, help="抽样面数（默认 100）")
+    rv.add_argument("--seed", type=int, default=None, help="抽样种子（固定可复现）")
+    rv.add_argument("--check", action="store_true", help="校验已有 proxy")
+    rv.add_argument("--out", default=None, help="P0 报告落盘")
+    rv.set_defaults(func=cmd_partreview)
 
     pr = sub.add_parser("partregion", parents=[common],
                          help="GSD 阶段三：region 层 + 人工裁决合并（G3 覆盖/冲突/版本/父子）")

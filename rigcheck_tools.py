@@ -509,6 +509,13 @@ TOOLS = {
         "purpose": "GSD 第一阶段：证明每个原始面去了哪里、记录属于哪个版本；不做语义推断（初始全 unknown）",
         "entry": "partmanifest",
     },
+    "part_review": {
+        "file": "part/part_review.py", "runner": "python", "digest": ("P0 PASS", "面 "),
+        "doc": "docs/906",
+        "what": "审核工作台 P0/P1：原始文本↔加载器↔proxy↔region 四处逐面对齐 + 只读 proxy（face_id=原始面号）",
+        "purpose": "证明人看到的每个面就是资产里的那个面；proxy 不焊接/不重排/不三角化，绝不写回资产",
+        "entry": "partreview",
+    },
     "part_region": {
         "file": "part/part_region.py", "runner": "python", "digest": ("G3 PASS", "region "),
         "doc": "docs/905",
