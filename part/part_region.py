@@ -33,6 +33,46 @@ REVIEW_STATUS = {"draft", "in_review", "confirmed", "rejected",
                  "needs_split", "needs_merge", "superseded"}
 METHODS = {"manual", "visual", "geometry_demo", "migrated"}
 
+#: v1 → v2 迁移（docs/912）：只补 layer=unknown，绝不按 semantic 反推 garment。
+REGION_SCHEMA_VERSION = 2
+
+
+def ontology_layers(onto=None) -> set:
+    onto = onto or PC.load_ontology()
+    return set(onto.get("layers") or ["unknown"])
+
+
+def ontology_semantics(onto=None) -> set:
+    """三个层级的全部合法语义（服装 parts ∪ body/hair/footwear/accessory）。"""
+    onto = onto or PC.load_ontology()
+    out = set(onto["parts"].keys())
+    for _, sems in (onto.get("layer_semantics") or {}).items():
+        out |= set(sems)
+    return out
+
+
+def migrate_layers(rec) -> tuple:
+    """v1 → v2：补齐 layer 字段，记录迁移痕迹。返回 (rec, migrated_ids)。
+
+    为什么不能按 semantic 推：`front_panel` 在 v1 里默认是服装件，但 v1 从未验证过
+    输入对象是不是纯服装。按名字反推 garment 等于把「未验证的前提」写成事实。
+    """
+    rec["region_schema_version"] = REGION_SCHEMA_VERSION
+    migrated = []
+    for r in rec.get("regions", []):
+        if "layer" not in r:
+            r["layer"] = "unknown"
+            r["layer_migrated_from"] = "absent"
+            migrated.append(r.get("region_id"))
+    for h in rec.get("history") or []:
+        if "layer" not in h:
+            h["layer"] = "unknown"
+            h["layer_migrated_from"] = "absent"
+    rec.setdefault("schema_migrations", []).append(
+        {"to": REGION_SCHEMA_VERSION, "rule": "缺失 layer → unknown；不推断 garment",
+         "regions": migrated})
+    return rec, migrated
+
 
 def _source_changed(man) -> bool:
     """源文件还在就比真哈希（不是只比 manifest 自己写的字段——那永远相等）。"""
@@ -99,7 +139,8 @@ def reconcile(man, overrides, cands=None, strict=True):
                    for s in shells if s in cand_by_shell]
         regions.append(dict(
             region_id=rid, source_faces=ann.get("source_faces"), face_count=len(faces),
-            semantic=ann.get("semantic"), parent=ann.get("parent"),
+            semantic=ann.get("semantic"), layer=ann.get("layer") or "unknown",
+            parent=ann.get("parent"),
             confidence=ann.get("confidence"), binding_role=ann.get("binding_role", "unknown"),
             shells=shells, shell_count=len(shells),
             evidence=ev, geometry_candidates=cand_ev,
@@ -160,6 +201,9 @@ def check_reconciled(rec, man, cands=None) -> list:
     onto = PC.load_ontology()
     parts = onto["parts"]
     roles = set(onto["binding_roles"])
+    layers = ontology_layers(onto)
+    layer_sems = onto.get("layer_semantics") or {}
+    garment_sems = set(layer_sems.get("garment") or [])
     total = man["asset"]["source_face_count"] or 0
     f2s = face_to_shell(man)
     if rec.get("schema_version") != 1:
@@ -195,8 +239,28 @@ def check_reconciled(rec, man, cands=None) -> list:
         if r.get("face_count") != len(faces):
             probs.append(("COUNT", f"{rid}: face_count={r.get('face_count')} ≠ {len(faces)}"))
         sem = r.get("semantic")
-        if sem not in parts:
+        if sem not in parts and sem not in ontology_semantics(onto):
             probs.append(("ONTOLOGY", f"{rid}: {sem} 不在词典"))
+        # LAYER_SEMANTIC_COMPATIBILITY（docs/912）：层与部件必须同类，且 unknown 层不得 confirmed
+        lay = r.get("layer")
+        if isinstance(lay, (list, tuple, set)):
+            probs.append(("LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: layer 只能是单值，不能是 {type(lay).__name__}"))
+        elif lay is None:
+            probs.append(("LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: 缺 layer（v1 文件未迁移？）"))
+        elif lay not in layers:
+            probs.append(("LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: layer={lay} 不在 {sorted(layers)}"))
+        else:
+            # 兼容性只对「要签字/已签字」的 region 硬判：draft 允许暂挂（layer=unknown + 旧语义），
+            # 但它永远进不了 confirmed —— 这条正是 docs/912 的约束。
+            st = ((r.get("review") or {}).get("status")
+                  or (r.get("evidence") or {}).get("review_status") or "draft")
+            if st == "confirmed":
+                allowed = set(layer_sems.get(lay) or []) | {"unknown"}
+                if sem not in allowed:
+                    probs.append(("LAYER_SEMANTIC_COMPATIBILITY",
+                                  f"{rid}: layer={lay} 不允许语义 {sem}（允许 {sorted(allowed)}）"))
+                if lay == "unknown":
+                    probs.append(("LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: layer=unknown 不得 confirmed"))
         if r.get("binding_role") not in roles:
             probs.append(("BINDING_ROLE", f"{rid}: binding_role={r.get('binding_role')} 不在 {sorted(roles)}"))
         if r.get("parent") and r["parent"] not in ids and r["parent"] != "region_unknown":

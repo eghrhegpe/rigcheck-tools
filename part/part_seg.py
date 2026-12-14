@@ -114,6 +114,8 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None):
 
     f2s = PR.face_to_shell(man) if man else {}
     total_area = sum(areas) or 1.0
+    gz = [min(zs), max(zs)]
+    gh = (gz[1] - gz[0]) or 1.0
     out, tiny = [], []
     for fs in comps:
         if len(fs) < min_faces:
@@ -149,6 +151,12 @@ def segment(obj, crease_deg=40.0, min_faces=300, man=None):
             "centroid_mm": [round(sum(centers[f][a] for f in fs) / len(fs) * 1000, 2) for a in range(3)],
             "shells": shells, "shell_count": len(shells),
             "open_boundary_mm": round(shared * 1000, 1),
+            # 只给结构读数，不给层：块可能同时盖住皮肤与布（docs/911 cand_0001 就是）
+            "z_mm": [round(box[2][0] * 1000, 1), round(box[2][1] * 1000, 1)],
+            "height_band": [round((box[2][0] - gz[0]) / gh, 3), round((box[2][1] - gz[0]) / gh, 3)],
+            "touches_ground": bool(box[2][0] - gz[0] < 0.02 * gh),
+            "layer": "unknown",
+            "layer_hint_note": "块跨皮肤/头发/布时不得猜层；层由人工按视觉证据给（docs/912）",
         })
     for i, c in enumerate(out, 1):
         c["candidate_id"] = f"cand_{i:04d}"

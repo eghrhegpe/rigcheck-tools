@@ -36,9 +36,9 @@ def _man(total=10):
 
 
 def _rec():
-    def reg(rid, faces, sem):
+    def reg(rid, faces, sem, layer="garment"):
         return {"region_id": rid, "source_faces": PM.encode_runs(faces), "face_count": len(faces),
-                "semantic": sem, "parent": None, "confidence": 0.2, "binding_role": "unknown",
+                "semantic": sem, "layer": layer, "parent": None, "confidence": 0.2, "binding_role": "unknown",
                 "shells": ["shell_0001"], "shell_count": 1,
                 "review": {"status": "draft"}, "evidence": {"method": "manual", "review_status": "draft"}}
     return {"schema_version": 1, "version": 1, "manifest_sha256": SHA,
@@ -158,13 +158,14 @@ def main() -> int:
     # A-08 add_region：全 unknown 切两块（蕾娜重划的真实形态）
     allunk = {"schema_version": 1, "version": 1, "manifest_sha256": SHA, "history": [], "decisions": [],
               "regions": [{"region_id": "region_unknown", "source_faces": PM.encode_runs(range(10)),
-                           "face_count": 10, "semantic": "unknown", "parent": None, "confidence": 0.0,
+                           "face_count": 10, "semantic": "unknown", "layer": "unknown",
+                           "parent": None, "confidence": 0.0,
                            "binding_role": "unknown", "shells": ["shell_0001"], "shell_count": 1,
                            "review": {"status": "draft"}, "evidence": {"review_status": "draft"}}],
               "metrics": {"face_coverage": 1.0, "unknown_rate": 1.0}}
     carve = _dec(action="add_region", region_ids=[], regions=[
-        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]]},
-        {"region_id": "region_0002", "semantic": "back_panel", "source_faces": [[5, 9]]}])
+        {"region_id": "region_0001", "semantic": "front_panel", "layer": "garment", "source_faces": [[0, 4]]},
+        {"region_id": "region_0002", "semantic": "back_panel", "layer": "garment", "source_faces": [[5, 9]]}])
     v8, p8 = _apply(allunk, man, carve)
     ids8 = [(r["region_id"], r["semantic"], r["face_count"]) for r in v8["regions"]]
     check(not p8 and ids8 == [("region_0001", "front_panel", 5), ("region_0002", "back_panel", 5)],
@@ -174,32 +175,32 @@ def main() -> int:
 
     # A-09 借用别人的面
     v9, p9 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
-        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]],
-         "from_region": "region_9999"}]))
+        {"region_id": "region_0001", "semantic": "front_panel", "layer": "garment",
+         "source_faces": [[0, 4]], "from_region": "region_9999"}]))
     check(any(c == "DECISION" for c, _ in p9), "A-09 from_region 不存在判 DECISION")
 
     # A-10 语义不得是 unknown；A-11 id 不得复用
     _, p10 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
-        {"region_id": "region_0001", "semantic": "unknown", "source_faces": [[0, 4]]}]))
+        {"region_id": "region_0001", "semantic": "unknown", "layer": "unknown", "source_faces": [[0, 4]]}]))
     check(any(c == "DECISION" for c, _ in p10), "A-10 新 region 语义 unknown 判 DECISION")
     _, p11 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
-        {"region_id": "region_unknown", "semantic": "front_panel", "source_faces": [[0, 4]]}]))
+        {"region_id": "region_unknown", "semantic": "front_panel", "layer": "garment", "source_faces": [[0, 4]]}]))
     check(any(c == "DECISION" for c, _ in p11), "A-11 复用已存在 region id 判 DECISION")
 
     # A-12 confirm=true 缺视图 → 一条都不加
     v12, p12 = _apply(allunk, man, _dec(action="add_region", region_ids=[], views=[], regions=[
-        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]], "confirm": True}]))
+        {"region_id": "region_0001", "semantic": "front_panel", "layer": "garment", "source_faces": [[0, 4]], "confirm": True}]))
     check(any(c == "REVIEW_EVIDENCE" for c, _ in p12) and len(v12["regions"]) == 1,
           "A-12 想直接 confirmed 但缺视图 → 整条不加")
     v12b, p12b = _apply(allunk, man, _dec(action="add_region", region_ids=[], views=["+X", "−X"], regions=[
-        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]], "confirm": True}]))
+        {"region_id": "region_0001", "semantic": "front_panel", "layer": "garment", "source_faces": [[0, 4]], "confirm": True}]))
     r12 = [r for r in v12b["regions"] if r["region_id"] == "region_0001"]
     check(not p12b and bool(r12) and r12[0]["review"]["status"] == "confirmed",
           "A-12 证据齐全可一步 confirm（front_panel 5 面）")
 
     # A-13 只切一部分 → 剩余面留在 unknown
     v13, p13 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
-        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 3]]}]))
+        {"region_id": "region_0001", "semantic": "front_panel", "layer": "garment", "source_faces": [[0, 3]]}]))
     unk13 = [r for r in v13["regions"] if r["region_id"] == "region_unknown"]
     check(not p13 and len(unk13) == 1 and unk13[0]["face_count"] == 6,
           "A-13 只切 4 面 → unknown 保留剩余 6 面")

@@ -33,7 +33,7 @@ from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 #: 允许的状态迁移。起点 → 可去往。
 TRANSITIONS = {
-    "draft": {"in_review", "confirmed", "rejected"},   # 允许人工直接确认（跳过排队），但证据一条不能少
+    "draft": {"in_review", "confirmed", "rejected", "needs_split", "needs_merge"},   # 允许人工直接确认/直接判拆，但证据一条不能少
     "in_review": {"confirmed", "rejected", "needs_split", "needs_merge"},
     "needs_split": {"draft"},
     "needs_merge": {"draft"},
@@ -49,6 +49,14 @@ REJECT_REASONS = {
     "WRONG_SHELL_SCOPE",         # 壳范围取错（漏壳/多壳）
     "STALE_PROVENANCE",          # 绑定的是一个已失效的旧版本
     "OTHER",                     # 必须配 note 写清
+}
+
+#: needs_split / needs_merge 也必须给原因码（docs/912：跨层不是「拆一下」而是对象层判错）
+SPLIT_REASONS = {
+    "CROSS_LAYER_REGION",   # 一条 region 同时盖住 body 与 garment（或 hair/footwear）
+    "MIXED_STRUCTURE",      # 结构上不连续、被强行聚成一块
+    "SIZE_TOO_LARGE",       # 粒度太粗，无法支撑单向绑定
+    "OTHER",
 }
 
 #: 进 G4 也读不到的角色（confirmed 且 none 才是「明确不绑」）
@@ -89,8 +97,30 @@ def review_problems(region, asset_sha) -> list:
                 probs.append((rid, "REVIEW_EVIDENCE", f"{rid}: rejected 缺 review.{f}"))
     if st == "superseded" and not rv.get("superseded_by"):
         probs.append((rid, "SUPERSEDED_LINK", f"{rid}: superseded 未指向接替者"))
-    if st in ("needs_split", "needs_merge") and not rv.get("note"):
-        probs.append((rid, "REVIEW_EVIDENCE", f"{rid}: {st} 必须写 note 说明要拆/并什么"))
+    if st in ("needs_split", "needs_merge"):
+        if not rv.get("note"):
+            probs.append((rid, "REVIEW_EVIDENCE", f"{rid}: {st} 必须写 note 说明要拆/并什么"))
+        if rv.get("reason") not in SPLIT_REASONS:
+            probs.append((rid, "SPLIT_REASON", f"{rid}: {st} 原因 {rv.get('reason')} 不在封闭表"))
+
+    # LAYER_SEMANTIC_COMPATIBILITY（docs/912）：层是对象层，部件是部件，两者必须同类
+    onto = PC.load_ontology()
+    layers = set(onto.get("layers") or ["unknown"])
+    lay = region.get("layer")
+    if isinstance(lay, (list, tuple, set)):
+        probs.append((rid, "LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: layer 必须是单值"))
+    elif lay is None:
+        probs.append((rid, "LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: 缺 layer（未迁移）"))
+    elif lay not in layers:
+        probs.append((rid, "LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: layer={lay} 不在 {sorted(layers)}"))
+    elif st == "confirmed":
+        allowed = set((onto.get("layer_semantics") or {}).get(lay) or []) | {"unknown"}
+        sem = region.get("semantic")
+        if sem not in allowed:
+            probs.append((rid, "LAYER_SEMANTIC_COMPATIBILITY",
+                          f"{rid}: layer={lay} 不允许语义 {sem}"))
+        if lay == "unknown":
+            probs.append((rid, "LAYER_SEMANTIC_COMPATIBILITY", f"{rid}: layer=unknown 不得 confirmed"))
     if st != "confirmed" and region.get("binding_role") not in (None, "unknown"):
         probs.append((rid, "PREMATURE_BINDING", f"{rid}: 未 confirmed 却已给 binding_role={region.get('binding_role')}"))
     return probs
@@ -104,7 +134,8 @@ def _unknown_region(faces, f2s):
     shells = sorted({f2s[f] for f in faces if f in f2s})
     return {
         "region_id": "region_unknown", "source_faces": PM.encode_runs(faces),
-        "face_count": len(faces), "semantic": "unknown", "parent": None, "confidence": 0.0,
+        "face_count": len(faces), "semantic": "unknown", "layer": "unknown",
+        "parent": None, "confidence": 0.0,
         "binding_role": "unknown", "shells": shells, "shell_count": len(shells),
         "review": {"status": "draft", "note": "未被任何 region 认领的面（自动兜底）"},
         "evidence": {"method": "auto", "review_status": "draft",
@@ -126,6 +157,11 @@ def apply_decision(rec, man, decision, history=None) -> tuple:
     history = history if history is not None else (rec.setdefault("history", []))
 
     action = decision.get("action")
+    if action == "migrate_schema":
+        _, migrated = PR.migrate_layers(rec)
+        rec["metrics"] = _metrics(rec.get("regions", []), total, man)
+        rec.setdefault("decisions", []).append(dict(decision, migrated=migrated))
+        return rec, probs
     if action == "add_region":
         # 从无到有地切出语义区域（蕾娜 v2 全 unknown，重划走这条路）：
         # 只允许从某条既有 region 里「借」面，借不到就是 DECISION 错，绝不凭空造面。
@@ -134,7 +170,7 @@ def apply_decision(rec, man, decision, history=None) -> tuple:
     rv = {k: v for k, v in decision.items()
           if k in ("reviewer", "at", "views", "note", "reason", "superseded_by", "source_sha256")}
     rv.setdefault("source_sha256", asset_sha)
-    if not ids:
+    if not ids and action != "migrate_schema":
         probs.append(("DECISION", f"{action}: region_ids 为空"))
     if decision.get("source_sha256") and decision["source_sha256"] != asset_sha:
         probs.append(("DECISION", f"{action}: 裁决绑的 sha 与当前资产不符（旧裁决不得复用）"))
@@ -197,12 +233,12 @@ def apply_decision(rec, man, decision, history=None) -> tuple:
             history.append(hist)
             rec["regions"] = [x for x in rec["regions"] if x.get("region_id") != rid]
 
-    # 面集重算：任何被判走的面回到 unknown
+    # 面集重算：任何被判走的面回到 unknown（兜底桶自身不算「已认领」，否则余面被它自己吃掉）
+    rec["regions"] = [x for x in rec["regions"] if x.get("region_id") != "region_unknown"]
     claimed = {}
     for r in rec["regions"]:
         for f in PM.decode_runs(r.get("source_faces") or []):
             claimed[f] = r["region_id"]
-    rec["regions"] = [x for x in rec["regions"] if x.get("region_id") != "region_unknown"]
     rest = [f for f in range(total) if f not in claimed]
     if rest:                      # 全覆盖时不硬留一个 0 面兜底桶
         rec["regions"].append(_unknown_region(rest, f2s))
@@ -272,9 +308,18 @@ def _apply_add_region(rec, man, decision, f2s, total, probs):
             probs.append(("DECISION", f"add_region {rid}: {len(stolen)} 个面不属于 {from_rid}"))
             continue
         shells = sorted({f2s[f] for f in faces if f in f2s})
+        lay = spec.get("layer") or "unknown"
+        onto = PC.load_ontology()
+        if lay not in set(onto.get("layers") or ["unknown"]):
+            probs.append(("DECISION", f"add_region {rid}: layer={lay} 不在层词表"))
+            continue
+        allowed = set((onto.get("layer_semantics") or {}).get(lay) or []) | {"unknown"}
+        if sem not in allowed:
+            probs.append(("DECISION", f"add_region {rid}: layer={lay} 不允许语义 {sem}"))
+            continue
         new = {
             "region_id": rid, "source_faces": PM.encode_runs(sorted(faces)),
-            "face_count": len(faces), "semantic": sem,
+            "face_count": len(faces), "semantic": sem, "layer": lay,
             "parent": spec.get("parent"), "confidence": spec.get("confidence"),
             "binding_role": spec.get("binding_role", "unknown"),
             "shells": shells, "shell_count": len(shells),
@@ -381,15 +426,18 @@ def main(argv=None) -> int:
             print(f"   - {code}: {msg}")
         return 0 if not bad else 1
 
-    need = [f for f in ("--decision", "--manifest", "--out", "--history-dir") if f not in argv]
+    dry = "--dry-run" in argv
+    need = [f for f in ("--decision", "--manifest") if f not in argv]
+    if not dry:
+        need += [f for f in ("--out", "--history-dir") if f not in argv]
     if need:
         print("缺少参数：" + " ".join(need))
         return 2
     dec_path = Path(argv[argv.index("--decision") + 1])
     man = json.loads(Path(argv[argv.index("--manifest") + 1]).read_text(encoding="utf-8"))
-    out = Path(argv[argv.index("--out") + 1])
-    hist_dir = Path(argv[argv.index("--history-dir") + 1])
-    if out.exists():
+    out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else None
+    hist_dir = Path(argv[argv.index("--history-dir") + 1]) if "--history-dir" in argv else None
+    if out is not None and out.exists():
         print(f"[G3.1 拒绝] {out} 已存在：裁决只能新增版本，不得覆盖")
         return 3
 
@@ -409,9 +457,17 @@ def main(argv=None) -> int:
     probs += PR.check_reconciled(new, man)
     if probs:
         print(f"[G3.1 FAIL] {len(probs)} 项")
-        for _, c, m in probs[:12]:
+        for p in probs[:12]:
+            rid, c, m = p if len(p) == 3 else (None, p[0], p[1])
             print(f"   - {c}: {m}")
         return 1
+
+    if dry:
+        print(f"[G3.1 DRY-RUN OK] v{ver} → v{ver + 1} · {decision.get('action')} · "
+              f"region {len(new.get('regions', []))}（未知率 {new['metrics'].get('unknown_rate')}）· 未写盘")
+        for r in new.get("regions", []):
+            print(f"   {r['region_id']:14s} {r['semantic']:12s} {r['face_count']:6d} 面  {status_of(r)}")
+        return 0
 
     hist_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, hist_dir / f"{src.stem}_v{ver}{src.suffix}")

@@ -45,9 +45,10 @@ def _w(path, offsets=((0, 0, 0),), names=None, dup=False):
     return path
 
 
-def _ann(rid, faces, sem, sha, status="confirmed", parent=None, method="manual", role="unknown"):
+def _ann(rid, faces, sem, sha, status="confirmed", parent=None, method="manual", role="unknown",
+         layer="garment"):
     return dict(region_id=rid, source_faces=PM.encode_runs(faces), semantic=sem, parent=parent,
-                confidence=1.0, binding_role=role,
+                layer=layer, confidence=1.0, binding_role=role,
                 evidence=dict(method=method, review_status=status, reviewer_note="测试"))
 
 
