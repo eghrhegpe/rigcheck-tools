@@ -11,6 +11,9 @@
   python3 dupfunc_scan.py --json out.json
   python3 dupfunc_scan.py --min 3        # 只看 3 份以上
   python3 dupfunc_scan.py --nested       # 连定义在别的函数体里的也算（默认只看模块顶层）
+  python3 dupfunc_scan.py --uf-ledger check     # 并查集站点台账：未登记/回潮 硬红，行号漂移只报数
+  python3 dupfunc_scan.py --uf-ledger write     # 现算行号写入 topo_uf_sites.json（唯一载体）
+  python3 dupfunc_scan.py --uf-ledger render --apply docs/1204-*.md   # 文档块写回
 
 为什么要有 --nested：顶层 `t.body` 看得见的是「各脚本各抄一份」，看不见的是
 **嵌在别的函数里**的那类。core/topo.components() 内联的 find/union 就是这么漏的 ——
@@ -24,6 +27,7 @@ import ast
 import hashlib
 import json
 import sys
+import warnings
 from collections import defaultdict
 from pathlib import Path
 
@@ -52,13 +56,202 @@ def walk_with_path(node, prefix=""):
             yield from walk_with_path(child, prefix)
 
 
+# --------------------------------------------------------------- 并查集站点台账
+# 为什么另开一本账：`--nested` 只回答「有几份同形副本」，不回答「每处是谁、该不该迁、
+# 迁到哪」。2026-12-14 实测教训是**行号被手抄进文档**：`core/topo` 一个 +4 行就逼着
+# 同时改 JSON 与文档表格（两处、两文件），而这两个数字本可以现算。
+# 口径：行号只存这里的 `sites`（唯一载体，`--uf-ledger write` 现算）；
+# 文档只写 `文件::函数`（稳定身份，行号挪了不用动文档）；`notes` 是人工语义归属，
+# 按 `文件::外层.内层` 键，扫描**永不覆盖**——语义判不了，只能人写一次。
+UF_LEDGER = HERE / "topo_uf_sites.json"
+UF_SKIP = {"tests", "archive", "reports", "__pycache__", ".git"}
+UF_STATUS = ["pending", "pending-batchcopy", "pending-uv", "pending-key",
+             "exception", "canonical", "migrated"]
+UF_HEAD = {"pending": "顶点空间待迁", "pending-batchcopy": "冻结批次副本",
+           "pending-uv": "UV / face 角键", "pending-key": "量化坐标键",
+           "exception": "登记例外", "canonical": "权威本尊", "migrated": "已迁"}
+
+
+def _uf_while(test) -> bool:
+    """只认 `while par[v] != v`（路径折半找根）。
+
+    比「任意 Compare 里带 Subscript」窄一档：2026-12-14 在盘上两种判据都给 42/36，
+    取窄的是为了不把 `while a[i] != b[j]` 这种无关比较吃进来（宽判据下它会误红）。
+    """
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return False
+    if not isinstance(test.ops[0], ast.NotEq):
+        return False
+    for sub, other in ((test.left, test.comparators[0]),
+                       (test.comparators[0], test.left)):
+        if (isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Name)
+                and isinstance(other, ast.Name) and sub.slice.id == other.id
+                and not (isinstance(sub.value, ast.Name) and sub.value.id == other.id)):
+            return True
+    return False
+
+
+def _uf_has(node) -> bool:
+    return any(isinstance(x, ast.While) and _uf_while(x.test) for x in ast.walk(node))
+
+
+def _uf_collect(node, stack, out) -> None:
+    """收「最内层 def」：外层 def 里若嵌着含并查集循环的 def，归更深那层。"""
+    for ch in ast.iter_child_nodes(node):
+        if isinstance(ch, ast.FunctionDef):
+            if _uf_has(ch) and not any(
+                    _uf_has(g) for g in ast.walk(ch)
+                    if isinstance(g, ast.FunctionDef) and g is not ch):
+                out.append({"func": ".".join(stack + [ch.name]), "line": ch.lineno})
+            _uf_collect(ch, stack + [ch.name], out)
+        else:
+            _uf_collect(ch, stack, out)
+
+
+def uf_scan() -> list:
+    """现算全仓站点。行号随代码走，不缓存、不手抄。"""
+    from rigcheck_util import iter_files
+    out = []
+    for p, _ in iter_files(HERE):
+        rel = p.relative_to(HERE).as_posix()
+        if any(part in UF_SKIP for part in rel.split("/")):
+            continue
+        try:
+            with warnings.catch_warnings():      # 库里 `'\p'` 这类坏转义会喷 SyntaxWarning
+                warnings.simplefilter("ignore")
+                t = ast.parse(p.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError, ValueError):
+            continue
+        frag = []
+        _uf_collect(t, [], frag)
+        out += [dict(site=rel, func=f["func"], line=f["line"]) for f in frag]
+    out.sort(key=lambda r: (r["site"], r["func"]))
+    return out
+
+
+def uf_load() -> dict:
+    if not UF_LEDGER.is_file():
+        return {"sites": [], "notes": {}}
+    return json.loads(UF_LEDGER.read_text(encoding="utf-8"))
+
+
+def uf_key(site: str, func: str) -> str:
+    return f"{site}::{func}"
+
+
+def uf_check(sites, doc) -> tuple:
+    """→ (errors, infos)。errors 是硬红（未登记 / 已迁回潮 / 实现消失未记账），
+    infos 只提醒行号漂移（不是错误，`write` 一次就同步）。"""
+    notes, err, info = doc.get("notes", {}), [], []
+    seen = {uf_key(s["site"], s["func"]) for s in sites}
+    old = {uf_key(s["site"], s["func"]): s["line"] for s in doc.get("sites", [])}
+    for s in sites:
+        k = uf_key(s["site"], s["func"])
+        if k not in notes:
+            err.append(f"未登记：{k}:{s['line']}（新实现，先在 notes 写归属）")
+        elif old.get(k) != s["line"]:
+            info.append(f"行号漂移：{k} {old.get(k)} → {s['line']}（--uf-ledger write 刷新）")
+    for k, v in notes.items():
+        if v.get("status") == "migrated":
+            if k in seen:
+                err.append(f"已迁回潮：{k}（notes 标 migrated，盘上还有实现）")
+        elif k not in seen:
+            err.append(f"消失未记账：{k}（盘上已无实现，状态仍 {v.get('status')}）")
+    return err, info
+
+
+def uf_write(sites, doc) -> int:
+    doc["sites"] = sites                    # 行号唯一载体
+    doc.setdefault("notes", {})
+    doc["_doc"] = ("并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` "
+                   "现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，"
+                   "按 `文件::外层.内层` 键，扫描不覆盖。")
+    UF_LEDGER.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return 0
+
+
+def uf_render(sites, doc) -> str:
+    """渲染文档块：只写 `文件::函数`，不写行号（行号在 JSON，挪行不动文档）。"""
+    notes = doc.get("notes", {})
+    have = {uf_key(s["site"], s["func"]) for s in sites}
+    lines = [f"共 **{len(sites)}** 站点 / **{len({s['site'] for s in sites})}** 文件"
+             f"（AST 现算；行号在 `_rigcheck/topo_uf_sites.json`）。"]
+    for st in UF_STATUS:
+        rows = []
+        for k, v in sorted(notes.items()):
+            if v.get("status", "pending") != st:
+                continue
+            if st != "migrated" and k not in have:
+                continue
+            site, func = k.split("::", 1)
+            rows.append("| `{}` | {} | {} | {} | {} | {} |".format(
+                k, v.get("key_space", "—"), v.get("semantic", "—"),
+                v.get("target_api", "—"), v.get("root_policy", "—"),
+                v.get("output_policy", "—")))
+        if not rows:
+            continue
+        lines += ["", f"### {UF_HEAD[st]}（{len(rows)}）", "",
+                  "| 站点 | 键空间 | 连通语义 | 迁移目标 | 根策略 | 输出契约 |",
+                  "|---|---|---|---|---|---|"] + rows
+    return "\n".join(lines)
+
+
+UF_BEGIN, UF_END = "<!-- uf-ledger -->", "<!-- /uf-ledger -->"
+
+
+def uf_apply(path, text) -> bool:
+    p = Path(path)
+    src = p.read_text(encoding="utf-8")
+    if UF_BEGIN not in src or UF_END not in src:
+        print(f"× {path} 缺 {UF_BEGIN} / {UF_END} 标记")
+        return False
+    head, rest = src.split(UF_BEGIN, 1)
+    _, tail = rest.split(UF_END, 1)
+    new = f"{head}{UF_BEGIN}\n{text}\n{UF_END}{tail}"
+    if new == src:
+        return True
+    p.write_text(new, encoding="utf-8")
+    return True
+
+
+def uf_ledger(mode: str, apply_to=None) -> int:
+    sites, doc = uf_scan(), uf_load()
+    if mode == "write":
+        uf_write(sites, doc)
+        print(f"topo_uf_sites.json：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件")
+        return 0
+    err, info = uf_check(sites, doc)
+    for e in err:
+        print("× " + e)
+    print(f"uf-ledger：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件；"
+          f"错误 {len(err)} / 漂移 {len(info)}")
+    for i in info[:5]:
+        print("  ~ " + i)
+    if info and info[0].startswith("行号漂移"):
+        pass                      # 漂移只报数，不阻断：写文档的人不该被行号逼着改
+    if mode == "render":
+        text = uf_render(sites, doc)
+        if apply_to:
+            return 0 if uf_apply(apply_to, text) else 1
+        print(text)
+        return 0
+    return 1 if err else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json")
     ap.add_argument("--min", type=int, default=2)
     ap.add_argument("--nested", action="store_true",
                     help="连嵌套函数一起收（站点记 文件::外层.内层）")
+    ap.add_argument("--uf-ledger", choices=["write", "check", "render"],
+                    help="并查集站点台账：write 现算行号入 JSON / check 判未登记与回潮 / "
+                         "render 出文档块（配 --apply 写回）")
+    ap.add_argument("--apply", help="render 的目标文档（需含 <!-- uf-ledger --> 标记）")
     a = ap.parse_args()
+
+    if a.uf_ledger:
+        return uf_ledger(a.uf_ledger, a.apply)
 
     groups = defaultdict(list)
     bad = 0

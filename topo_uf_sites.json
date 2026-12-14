@@ -1,0 +1,613 @@
+{
+ "sites": [
+  {
+   "site": "b1probe/repack.py",
+   "func": "_assign_components.find",
+   "line": 82
+  },
+  {
+   "site": "bindlab.py",
+   "func": "bone_coverage._find",
+   "line": 243
+  },
+  {
+   "site": "bleed_diag.py",
+   "func": "islands.find",
+   "line": 73
+  },
+  {
+   "site": "component_audit.py",
+   "func": "components.find",
+   "line": 33
+  },
+  {
+   "site": "core/domain.py",
+   "func": "components.find",
+   "line": 22
+  },
+  {
+   "site": "core/topo.py",
+   "func": "find",
+   "line": 169
+  },
+  {
+   "site": "core/topo.py",
+   "func": "lazy_union_find.find",
+   "line": 211
+  },
+  {
+   "site": "core/topo.py",
+   "func": "uf_find",
+   "line": 134
+  },
+  {
+   "site": "core/uv_island.py",
+   "func": "_raw_islands.find",
+   "line": 44
+  },
+  {
+   "site": "coverage_lian.py",
+   "func": "hair_facts.fin",
+   "line": 165
+  },
+  {
+   "site": "deform_edge_forensics.py",
+   "func": "shells_of.find",
+   "line": 108
+  },
+  {
+   "site": "dojo.py",
+   "func": "count_shells.find",
+   "line": 175
+  },
+  {
+   "site": "hair/hair_cloth_ref.py",
+   "func": "main._find",
+   "line": 117
+  },
+  {
+   "site": "hair/hair_cloth_ref.py",
+   "func": "pick_tip.find",
+   "line": 49
+  },
+  {
+   "site": "hair/hair_seam.py",
+   "func": "run_inside.find",
+   "line": 35
+  },
+  {
+   "site": "hair/hair_wind_test.py",
+   "func": "run_inside.find",
+   "line": 59
+  },
+  {
+   "site": "head/head_align_apply.py",
+   "func": "shells_of.find",
+   "line": 78
+  },
+  {
+   "site": "mesh/mesh_health.py",
+   "func": "main.find",
+   "line": 51
+  },
+  {
+   "site": "mesh/mesh_hygiene.py",
+   "func": "_shells.find",
+   "line": 48
+  },
+  {
+   "site": "papers/sleeve_seam_probe.py",
+   "func": "uv_islands.find",
+   "line": 85
+  },
+  {
+   "site": "part/part_join.py",
+   "func": "main._f",
+   "line": 284
+  },
+  {
+   "site": "part/part_join.py",
+   "func": "main.f",
+   "line": 402
+  },
+  {
+   "site": "part/part_join.py",
+   "func": "obj_stats.f",
+   "line": 88
+  },
+  {
+   "site": "part/part_split.py",
+   "func": "weld_material_aware.find",
+   "line": 359
+  },
+  {
+   "site": "piece_texture.py",
+   "func": "shells.f",
+   "line": 74
+  },
+  {
+   "site": "pixlib.py",
+   "func": "components.find",
+   "line": 76
+  },
+  {
+   "site": "pmx/pmx_peek.py",
+   "func": "_uv_shell_stats.find",
+   "line": 255
+  },
+  {
+   "site": "seam/seam_budget.py",
+   "func": "run_inside.find",
+   "line": 59
+  },
+  {
+   "site": "seam/seam_zones.py",
+   "func": "_main_component.find",
+   "line": 50
+  },
+  {
+   "site": "shell/shell_bbox_match.py",
+   "func": "shells.find",
+   "line": 39
+  },
+  {
+   "site": "shell/shell_key.py",
+   "func": "shells.find",
+   "line": 29
+  },
+  {
+   "site": "skin_classify.py",
+   "func": "cluster.find",
+   "line": 57
+  },
+  {
+   "site": "skirt/skirt_cloth_ref.py",
+   "func": "find",
+   "line": 85
+  },
+  {
+   "site": "uv/uv_area_budget.py",
+   "func": "find",
+   "line": 64
+  },
+  {
+   "site": "uv/uv_probe.py",
+   "func": "_islands.find",
+   "line": 45
+  },
+  {
+   "site": "uv/uv_seam_metrics.py",
+   "func": "chart_id.find",
+   "line": 91
+  },
+  {
+   "site": "uv/uv_swap_core.py",
+   "func": "chart_ids_of_faces.find",
+   "line": 68
+  },
+  {
+   "site": "uv/uv_topology.py",
+   "func": "bowties.find",
+   "line": 164
+  },
+  {
+   "site": "uv/uv_topology.py",
+   "func": "face_shells.find",
+   "line": 68
+  },
+  {
+   "site": "weight/weight_ops.py",
+   "func": "islands.find",
+   "line": 61
+  },
+  {
+   "site": "weight/weight_rebind.py",
+   "func": "vertex_islands.find",
+   "line": 320
+  },
+  {
+   "site": "weld_remap.py",
+   "func": "distance_remap.find",
+   "line": 60
+  }
+ ],
+ "notes": {
+  "b1probe/repack.py::_assign_components.find": {
+   "key_space": "vertex",
+   "semantic": "面共享顶点",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "bindlab.py::bone_coverage._find": {
+   "key_space": "vertex(焊后)",
+   "semantic": "边连通",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "bleed_diag.py::islands.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components_map",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "component_audit.py::components.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "roots 数组",
+   "compatibility": "roots 数组",
+   "status": "pending"
+  },
+  "core/domain.py::components.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "core/topo.py::find": {
+   "key_space": "core",
+   "semantic": "vertex",
+   "target_api": "UnionFind.find",
+   "root_policy": "本文件",
+   "output_policy": "root_of_a 可配置",
+   "compatibility": "root_of_a 可配置",
+   "status": "canonical"
+  },
+  "core/topo.py::lazy_union_find.find": {
+   "key_space": "core",
+   "semantic": "任何可哈希键",
+   "target_api": "未知键并查集",
+   "root_policy": "本文件",
+   "output_policy": "ra→rb",
+   "compatibility": "ra→rb",
+   "status": "canonical"
+  },
+  "core/topo.py::uf_find": {
+   "key_space": "core",
+   "semantic": "vertex",
+   "target_api": "路径折半找根（列表式 API）",
+   "root_policy": "本文件",
+   "output_policy": "rb→ra",
+   "compatibility": "rb→ra",
+   "status": "canonical"
+  },
+  "core/uv_island.py::_raw_islands.find": {
+   "key_space": "uv-corner",
+   "semantic": "(vi,round(u),round(v)) 角键",
+   "target_api": "lazy_union_find + UV 岛 id 规则",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "coverage_lian.py::hair_facts.fin": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components_map",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "deform_edge_forensics.py::shells_of.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "UnionFind(root_of_a=True)（roots 进 JSON）",
+   "root_policy": "ra→rb",
+   "output_policy": "root ids",
+   "compatibility": "root ids",
+   "status": "pending"
+  },
+  "dojo.py::count_shells.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "components → len(sizes)",
+   "root_policy": "rb→ra",
+   "output_policy": "只看块数",
+   "compatibility": "只看块数",
+   "status": "pending"
+  },
+  "hair/hair_cloth_ref.py::main._find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "components_map",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "hair/hair_cloth_ref.py::pick_tip.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "components_map",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "hair/hair_seam.py::run_inside.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "UnionFind(root_of_a=True)（批量模板副本，冻结中）",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending-batchcopy"
+  },
+  "hair/hair_wind_test.py::run_inside.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "UnionFind(root_of_a=True)（同上）",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending-batchcopy"
+  },
+  "head/head_align_apply.py::shells_of.find": {
+   "key_space": "vertex",
+   "semantic": "面共享顶点（OBJ 索引）",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "mesh/mesh_health.py::main.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "块数",
+   "compatibility": "块数",
+   "status": "pending"
+  },
+  "mesh/mesh_hygiene.py::_shells.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "labels 数组",
+   "compatibility": "labels 数组",
+   "status": "pending"
+  },
+  "papers/sleeve_seam_probe.py::uv_islands.find": {
+   "key_space": "uv-corner",
+   "semantic": "圆整 UV 键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "part/part_join.py::main._f": {
+   "key_space": "vertex",
+   "semantic": "边连通（bm）",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "part/part_join.py::main.f": {
+   "key_space": "vertex",
+   "semantic": "边连通（bm）",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "part/part_join.py::obj_stats.f": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "part/part_split.py::weld_material_aware.find": {
+   "key_space": "vertex",
+   "semantic": "材质+坐标键",
+   "target_api": "components（在焊后索引上）",
+   "root_policy": "rb→ra",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "piece_texture.py::shells.f": {
+   "key_space": "quantized-vertex",
+   "semantic": "round(V/eps) 量化键去重后的顶点",
+   "target_api": "components（在去重索引上）",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending-key"
+  },
+  "pixlib.py::components.find": {
+   "key_space": "pixel",
+   "semantic": "像素掩膜 4/8 邻接",
+   "target_api": "保留本地（掩膜连通块口径含 bbox/长宽比）",
+   "root_policy": "—",
+   "output_policy": "ra→rb",
+   "compatibility": "ra→rb",
+   "status": "exception"
+  },
+  "pmx/pmx_peek.py::_uv_shell_stats.find": {
+   "key_space": "vertex+uv",
+   "semantic": "posmap 与 uv 双 parent",
+   "target_api": "lazy_union_find（两套键各自）",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "seam/seam_budget.py::run_inside.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "UnionFind(root_of_a=True)（同上）",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending-batchcopy"
+  },
+  "seam/seam_zones.py::_main_component.find": {
+   "key_space": "vertex",
+   "semantic": "面环（逐面 union）",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "主壳选择",
+   "compatibility": "主壳选择",
+   "status": "pending"
+  },
+  "shell/shell_bbox_match.py::shells.find": {
+   "key_space": "quantized-coord",
+   "semantic": "round(V,4) 坐标键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "分组+匹配",
+   "compatibility": "分组+匹配",
+   "status": "pending-key"
+  },
+  "shell/shell_key.py::shells.find": {
+   "key_space": "quantized-coord",
+   "semantic": "round(V,4) 坐标键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "分组+签名字典",
+   "compatibility": "分组+签名字典",
+   "status": "pending-key"
+  },
+  "skin_classify.py::cluster.find": {
+   "key_space": "spatial",
+   "semantic": "网格哈希邻域聚类",
+   "target_api": "保留本地（按空间距离合并，不是边连通）",
+   "root_policy": "—",
+   "output_policy": "ra→rb",
+   "compatibility": "ra→rb",
+   "status": "exception"
+  },
+  "skirt/skirt_cloth_ref.py::find": {
+   "key_space": "vertex",
+   "semantic": "边连通（模块级）",
+   "target_api": "core.topo.components_map",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending"
+  },
+  "uv/uv_area_budget.py::find": {
+   "key_space": "uv-corner",
+   "semantic": "角键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "uv/uv_probe.py::_islands.find": {
+   "key_space": "uv-corner",
+   "semantic": "角键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "uv/uv_seam_metrics.py::chart_id.find": {
+   "key_space": "uv-corner",
+   "semantic": "角键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "uv/uv_swap_core.py::chart_ids_of_faces.find": {
+   "key_space": "uv-corner",
+   "semantic": "角键",
+   "target_api": "lazy_union_find",
+   "root_policy": "ra→rb",
+   "output_policy": "需定契约",
+   "compatibility": "需定契约",
+   "status": "pending-uv"
+  },
+  "uv/uv_topology.py::bowties.find": {
+   "key_space": "vertex",
+   "semantic": "顶点扇面分叉聚类",
+   "target_api": "components_map",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending-uv"
+  },
+  "uv/uv_topology.py::face_shells.find": {
+   "key_space": "face",
+   "semantic": "面-边连通",
+   "target_api": "core.topo.components（顶点空间）/ 面级需单独 API",
+   "root_policy": "ra→rb",
+   "output_policy": "分组 only",
+   "compatibility": "分组 only",
+   "status": "pending-uv"
+  },
+  "weight/weight_ops.py::islands.find": {
+   "key_space": "vertex",
+   "semantic": "边连通",
+   "target_api": "core.topo.components_map（同形）",
+   "root_policy": "ra→rb",
+   "output_policy": "root→[v] 字典",
+   "compatibility": "root→[v] 字典",
+   "status": "pending"
+  },
+  "weight/weight_rebind.py::vertex_islands.find": {
+   "key_space": "vertex",
+   "semantic": "边连通（三段路径压缩变体）",
+   "target_api": "core.topo.components",
+   "root_policy": "rb→ra",
+   "output_policy": "root ids",
+   "compatibility": "root ids",
+   "status": "pending"
+  },
+  "weld_remap.py::distance_remap.find": {
+   "key_space": "vertex",
+   "semantic": "距离 ≤ tol 合并（O(n²) 对照用）",
+   "target_api": "UnionFind 直接用（不是 components：按距离不按边）",
+   "root_policy": "ra→rb",
+   "output_policy": "test-only",
+   "compatibility": "test-only",
+   "status": "pending-key"
+  },
+  "topology.py::union_find": {
+   "key_space": "vertex",
+   "semantic": "壳（face/vertex 口径入口）",
+   "target_api": "core.topo.UnionFind(n, root_of_a=True)",
+   "root_policy": "ra→rb",
+   "output_policy": "union 仍返回 None",
+   "compatibility": "逐位根编号",
+   "status": "migrated"
+  },
+  "rigcheck_util.py::components": {
+   "key_space": "vertex",
+   "semantic": "稠密 id + 块数",
+   "target_api": "core.topo.components + 最小下标重映射",
+   "root_policy": "id 按壳内最小顶点下标",
+   "output_policy": "int32 / (ids, 块数)",
+   "compatibility": "逐位 ids",
+   "status": "migrated"
+  }
+ },
+ "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。"
+}
