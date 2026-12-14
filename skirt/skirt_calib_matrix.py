@@ -1,12 +1,17 @@
 """skirt_calib_matrix.py — 标定采样矩阵的编排器（纯 python，不 import bpy）
 
-它只做三件事：读计划 → 按格调 `skirt_pose_frames.py`（测量口径仍是那一个实现）→ 汇总成矩阵表。
-**不做判定**：矩阵里的 delta_mm / max_points 是观测值，不是合格线；阈值仍在
+只做四件事：读计划 → 按格调 `skirt_pose_frames.py` → 汇总（L3 测量，单一实现）→ 出证据报告。
+**不做判定**：矩阵里的 delta_mm / 点数是观测值，不是合格线；阈值仍在
 `configs/skirt_pen_gate.json`，本文件一个阈值字面量都不写。
 
+四层结构（2026-12-14 裁决）：
+  L1 资产身份：plan.registry（骨架目标 + 已知资产指纹），独立性判定见 skirt_calib_audit
+  L2 协议：skirt_protocol 出 family_id / protocol_id，逐格记录，禁止跨协议摊平
+  L3 测量：每格都调同一个 skirt_pose_frames.py，rest 与运动格同函数
+  L4 证据：asset/pose-cell 两级质量标签 + 左右诊断 + 资格审计（INSUFFICIENT/READY/…）
+
 用法:
-    python3 skirt/skirt_calib_matrix.py                       # 用默认计划，写默认落点
-    python3 skirt/skirt_calib_matrix.py --dry-run             # 只打印将要跑的命令
+    python3 skirt/skirt_calib_matrix.py --dry-run
     python3 skirt/skirt_calib_matrix.py --plan <plan.json> --out <matrix.json>
     python3 skirt/skirt_calib_matrix.py --asset miko_full_body_skirt
 
@@ -33,9 +38,11 @@ DEFAULT_OUT = ROOT / "baselines" / "skirt_calib_matrix.json"
 POSE_FRAMES = HERE / "skirt_pose_frames.py"
 
 REQUIRED_PLAN_KEYS = ("skeleton_family", "min_assets_for_calibration", "pose_classes",
-                      "directions", "measurements", "quality_labels", "assets", "reference_rule")
+                      "directions", "measurements", "quality_labels", "assets",
+                      "reference_rule", "protocol", "registry")
 REQUIRED_POSE_IDS = ("rest", "mild", "medium", "severe")
 REQUIRED_DIRECTIONS = ("left", "right")
+REQUIRED_PROTOCOL_KEYS = ("frame_range", "frame_step", "measurement_version", "coordinate")
 
 
 class PlanError(ValueError):
@@ -93,30 +100,54 @@ def plan_errors(plan):
         errs.append("reference_rule 必须声明 all_frames_min_is_diagnostic_only=true（全段最小值只作诊断）")
     if rr.get("on_mismatch") != "report_difference":
         errs.append("reference_rule.on_mismatch 必须是 report_difference（不许静默挑较小值）")
+    if not isinstance(rr.get("max_spread_mm"), (int, float)):
+        errs.append("reference_rule.max_spread_mm 必须是数字（不给代码默认放行）")
     frames = rr.get("frames") or []
     if len(frames) < 2:
         errs.append("reference_rule.frames 至少要两帧（f1/f12 互校）")
+    proto = plan["protocol"]
+    miss = [k for k in REQUIRED_PROTOCOL_KEYS if k not in proto]
+    if miss:
+        errs.append(f"protocol 缺字段 {miss}（协议不完整就不许采）")
+    if not (isinstance(proto.get("frame_range"), (list, tuple)) and len(proto.get("frame_range") or []) == 2):
+        errs.append("protocol.frame_range 必须是 [start, end]")
+    reg = plan["registry"]
+    if not reg.get("target_skeleton"):
+        errs.append("registry.target_skeleton 缺失：独立性判定没有基准体系")
+    if not isinstance(reg.get("assets"), list):
+        errs.append("registry.assets 必须是列表（可为空，表示还没登记过已知资产）")
     return errs
 
 
 def command_for(blender, blend, asset, bone, angle, tag):
     """一格一条命令：测量口径全部交给 skirt_pose_frames，编排层不碰几何。"""
     return [blender, "-b", str(blend), "--factory-startup", "-P", str(POSE_FRAMES), "--",
-            tag, "THRESH=10.0", "--objs", asset["objs"], "--legs", asset["legs"],
-            "--legbones", asset["legbones"], "--bone", bone, "--angle", str(angle)]
+            tag, "THRESH=%.1f" % _legacy_gate_mm(), "--objs", asset["objs"],
+            "--legs", asset["legs"], "--legbones", asset["legbones"],
+            "--bone", bone, "--angle", str(angle)]
 
 
 def summarize(rows, rest_mm, rest_frame=1):
-    """把 60 帧读数压成矩阵单元：峰值、峰值帧、Δ、点数、两条曲线。"""
+    """把 60 帧读数压成矩阵单元：峰值、峰值帧、Δ、点数（峰值帧 / 全段最大分开）、三曲线。
+
+    深度与范围是两个维度：峰值帧的点数 ≠ 全段最大点数（card1 mild 左向 99 点出现在 f53，
+    峰值帧不是它）。只存一个数就会漏证据，所以两个都记，且都带帧号。
+    """
     peak = max(rows, key=lambda r: r["depth"])
     low = min(rows, key=lambda r: r["depth"])
+    mx_pts = max(rows, key=lambda r: r["n"])
     return {
         "peak_mm": round(peak["depth"], 3),
         "peak_frame": peak["f"],
-        "max_points": peak["n"],
+        "peak_point_count": peak["n"],
+        "max_point_count": mx_pts["n"],
+        "max_point_count_frame": mx_pts["f"],
+        "max_points": mx_pts["n"],
+        "points_at_peak_frame": peak["n"],
         "delta_mm": round(peak["depth"] - rest_mm, 3),
         "absolute_curve": [round(r["depth"], 3) for r in rows],
         "delta_curve": [round(r["depth"] - rest_mm, 3) for r in rows],
+        "point_curve": [int(r["n"]) for r in rows],
         "diagnostic_all_frames_min": {"f": low["f"], "depth_mm": round(low["depth"], 3),
                                       "note": "只作诊断：全段最小值不是 rest 基准"},
         "frames_sampled": len(rows),
@@ -133,9 +164,34 @@ def _run(blender, cmd, tag, timeout=900):
         return json.loads(dep.read_text(encoding="utf-8"))
 
 
+def _legacy_gate_mm():
+    """计数线只许来自 PenGate 的 legacy 单点线——矩阵不另设阈值。"""
+    import skirt_thresholds as TH
+    return float(TH.pen_gate().max_mm)
+
+
+def _protocol_parts(plan, asset, bone, angle):
+    import skirt_protocol as P
+    proto = plan["protocol"]
+    return {
+        "drive_script_sha256": P.sha256_file(POSE_FRAMES),
+        "frame_range": list(proto["frame_range"]),
+        "frame_step": proto["frame_step"],
+        "measurement_version": proto["measurement_version"],
+        "thresh_mm": _legacy_gate_mm(),
+        "coordinate": proto["coordinate"],
+        "skeleton_fingerprint": asset.get("skeleton_signature"),
+        "mesh_fingerprint": asset.get("mesh_fingerprint"),
+        "angle_deg": angle, "bone": bone,
+        "objs": asset["objs"], "legs": asset["legs"], "legbones": asset["legbones"],
+    }
+
+
 def build_matrix(plan, blender, only_asset=None, log=print):
+    import skirt_protocol as P
+    import skirt_calib_audit as A
     rr = plan["reference_rule"]
-    tol = float(rr.get("consistency_tolerance_mm", 0.15))
+    tol = float(rr["max_spread_mm"])
     rest_frames = [int(f) for f in rr["frames"]]
     rest_cls = [c for c in plan["pose_classes"] if c["id"] == "rest"][0]
     cells_plan = [c for c in plan["pose_classes"] if c["id"] != "rest"]
@@ -149,7 +205,9 @@ def build_matrix(plan, blender, only_asset=None, log=print):
             skipped.append({"asset_id": aid, "reason": "blend 不可访问：%s" % a["blend"]})
             log("SKIP %s（%s）" % (aid, a["blend"]))
             continue
+        asset_meta = dict(a, exists=True)
         bone_rest = plan["directions"][0]["bone"]
+        rest_proto = P.build(_protocol_parts(plan, asset_meta, bone_rest, rest_cls["angle_deg"]))
         rows = _run(blender, command_for(blender, blend, a, bone_rest, rest_cls["angle_deg"],
                                         "calib_%s_rest" % aid), "calib_%s_rest" % aid)
         reads = [{"f": f, "depth_mm": next(r["depth"] for r in rows if r["f"] == f)}
@@ -157,50 +215,68 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         spread = max(x["depth_mm"] for x in reads) - min(x["depth_mm"] for x in reads)
         consistent = spread <= tol
         rest_mm = next(x["depth_mm"] for x in reads if x["f"] == rest_frames[0])
+        diag = summarize(rows, rest_mm)["diagnostic_all_frames_min"]
         rec = {
             "asset_id": aid,
             "blend": a["blend"],
             "evidence": a.get("evidence"),
+            "file_sha256": a.get("file_sha256"),
+            "mesh_fingerprint": a.get("mesh_fingerprint"),
+            "skeleton_signature": a.get("skeleton_signature"),
+            "source_geometry_id": a.get("source_geometry_id"),
             "quality_label": a.get("quality_label"),
+            "reference_id": "%s_rest_v1" % aid,
             "reference": {
+                "reference_id": "%s_rest_v1" % aid,
                 "source": rr["source"],
                 "frames": rest_frames,
                 "selection_rule": rr["selection_rule"],
                 "reads": reads,
                 "spread_mm": round(spread, 3),
+                "max_spread_mm": tol,
                 "consistent": consistent,
                 "selected_frame": rest_frames[0],
                 "selected_mm": round(rest_mm, 3),
+                "protocol": rest_proto,
                 "note": ("两帧未驱动读数不一致 → 只报告差异，不选较小值，本资产不参与 Δ 计算"
-                         if not consistent else "f%d/f%d 互校一致" % tuple(rest_frames[:2]))
+                         if not consistent else "f%d/f%d 互校一致（容差 %.2fmm）"
+                         % (rest_frames[0], rest_frames[1], tol)),
             },
             "cells": [],
-            "diagnostic_all_frames_min": summarize(rows, rest_mm)["diagnostic_all_frames_min"],
+            "diagnostic_all_frames_min": diag,
         }
         if not consistent:
             rec["status"] = "reference_inconsistent"
             out_assets.append(rec)
             log("!! %s 未驱动帧读数不一致：%s" % (aid, reads))
             continue
+        cell_labels = (a.get("cell_quality_labels") or {})
         for pose in cells_plan:
             for d in plan["directions"]:
                 tag = "calib_%s_%s_%s" % (aid, pose["id"], d["id"])
                 rows_c = _run(blender, command_for(blender, blend, a, d["bone"],
                                                   pose["angle_deg"], tag), tag)
                 cell = summarize(rows_c, rest_mm)
+                proto = P.build(_protocol_parts(plan, asset_meta, d["bone"], pose["angle_deg"]))
                 cell.update({"pose_class": pose["id"], "direction": d["id"],
-                             "angle_deg": pose["angle_deg"], "bone": d["bone"]})
+                             "status": "MEASURED",
+                             "rest_ref_mm": round(rest_mm, 3),
+                             "protocol_id": proto["protocol_id"], "protocol_family_id": proto["family_id"],
+                             "angle_deg": pose["angle_deg"], "bone": d["bone"],
+                             "reference_id": rec["reference_id"],
+                             "protocol": proto,
+                             "quality_label": cell_labels.get("%s/%s" % (pose["id"], d["id"]))})
                 rec["cells"].append(cell)
-                log("CELL %s %-6s %-5s peak=%.2f@f%d Δ=%.2f pts=%d" % (
+                log("CELL %s %-6s %-5s peak=%.2f@f%d Δ=%.2f pts=%d/%d" % (
                     aid, pose["id"], d["id"], cell["peak_mm"], cell["peak_frame"],
-                    cell["delta_mm"], cell["max_points"]))
+                    cell["delta_mm"], cell["peak_point_count"], cell["max_point_count"]))
+        rec["asymmetry"] = A.analyze_direction_asymmetry(rec["cells"])
         rec["status"] = "sampled"
         out_assets.append(rec)
 
-    filled = len([x for x in out_assets if x.get("status") == "sampled"])
-    need = int(plan["min_assets_for_calibration"])
-    return {
+    matrix = {
         "_note": "标定采样矩阵（观测值，不是合格线）。阈值仍在 configs/skirt_pen_gate.json。",
+        "schema_version": 2,
         "name": plan["name"],
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "plan": "configs/skirt_calib_matrix.json",
@@ -210,20 +286,25 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         "measurements": plan["measurements"],
         "quality_labels": plan["quality_labels"],
         "reference_rule": rr,
+        "protocol_spec": plan["protocol"],
+        "registry": plan["registry"],
         "assets": out_assets,
         "skipped_assets": skipped,
-        "coverage": {"assets_sampled": filled, "assets_required": need,
-                     "pose_classes": len(plan["pose_classes"]),
-                     "directions": len(plan["directions"]),
-                     "cells_expected": filled * len(cells_plan) * len(plan["directions"])},
-        "calibration_status": "insufficient_evidence" if filled < need else "ready_for_review",
-        "calibration_status_note": ("未达 %d 件独立资产：矩阵只作证据积累，不进入阈值标定讨论。"
-                                    % need if filled < need else
-                                    "已达启动线：仍需每件资产的人工质量标签，才可讨论阈值。"),
         "thresholds": {"source": "configs/skirt_pen_gate.json",
                        "max_delta_mm": None, "max_absolute_mm": None,
-                       "note": "本表不产生阈值，也不从读数分布取 P95/均值。"}
+                       "note": "本表不产生阈值，也不从读数分布取 P95/均值。"},
     }
+    audit = A.assess_readiness(matrix, plan)
+    matrix["audit"] = audit
+    matrix["coverage"] = {"assets_sampled": audit["assets_sampled"],
+                          "assets_required": audit["assets_required"],
+                          "pose_classes": len(plan["pose_classes"]),
+                          "directions": len(plan["directions"]),
+                          "cells_measured": sum(len(a["cells"]) for a in out_assets),
+                          "protocol_families": len(audit["protocol_families"])}
+    matrix["calibration_status"] = audit["calibration_status"]
+    matrix["calibration_status_note"] = audit["status_note"]
+    return matrix
 
 
 def main(argv=None):
@@ -256,9 +337,9 @@ def main(argv=None):
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     os.replace(tmp, out)
-    print("MATRIX %s assets=%d/%d status=%s" % (
+    print("MATRIX %s assets=%d/%d status=%s families=%d" % (
         out, m["coverage"]["assets_sampled"], m["coverage"]["assets_required"],
-        m["calibration_status"]))
+        m["calibration_status"], m["coverage"]["protocol_families"]))
     return 0 if m["coverage"]["assets_sampled"] else 1
 
 

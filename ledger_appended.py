@@ -116,6 +116,15 @@ def apply(T):
     T["skirt_calib_matrix"] = {"file": "skirt/skirt_calib_matrix.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "标定采样矩阵编排：按 plan 逐格调 skirt_pose_frames（测量口径单一），汇总 rest/peak/Δ/点数与两条曲线；只出观测值，不产生阈值"}
+    T["skirt_protocol"] = {"file": "skirt/skirt_protocol.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "采样协议指纹：family（尺子+骨架）/ protocol（family+姿势+网格），classify_pair 区分 IDENTICAL/SAME_FAMILY_DIFFERENT_POSE/INCOMPARABLE"}
+    T["skirt_asset_fingerprint"] = {"file": "skirt/skirt_asset_fingerprint.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "资产几何指纹：排序坐标+面数+面积和+包围盒哈希，区分同文件/同几何/派生/独立，供五件资产覆盖率判重"}
+    T["skirt_calib_audit"] = {"file": "skirt/skirt_calib_audit.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "标定资格审计：独立性六态、姿势覆盖、单元标签校验、左右不对称诊断（DIAGNOSTIC_ONLY）、四态状态机"}
     T["skirt_action_util"] = {"file": "skirt/skirt_action_util.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "分层 action（5.x）的 fcurve 展平唯一实现：blend_actions / bridge_edges 共用"}

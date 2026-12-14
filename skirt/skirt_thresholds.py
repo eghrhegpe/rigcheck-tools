@@ -75,7 +75,8 @@ PEN_CONFIG_PATH = PEN_ROOT / "configs" / "skirt_pen_gate.json"
 
 _EVIDENCE_KEYS = ("asset_id", "asset", "asset_fingerprint", "skeleton_signature",
                   "rest_ref", "peak", "delta_mm", "measurement_params",
-                  "calibrated_at", "status", "reference", "diagnostic_all_frames_min")
+                  "calibrated_at", "status", "reference", "diagnostic_all_frames_min",
+                  "protocol")
 _REFERENCE_KEYS = ("source", "frames", "reads", "consistent", "selection_rule",
                    "all_frames_min_is_diagnostic_only", "tolerance_mm")
 
@@ -221,6 +222,16 @@ class AssetRecord:
         if not isinstance(ev["status"], str) or not ev["status"].strip():
             raise ConfigError(f"证据文件 status 必须是非空说明（{p}）")
         ref = cls.check_reference(ev["reference"], rest, r_mm, str(p))
+        proto = ev["protocol"]
+        _need(proto, ("family_id", "protocol_id", "parts"), "protocol", str(p))
+        for k in ("family_id", "protocol_id"):
+            v = proto[k]
+            if not (isinstance(v, str) and len(v) == 16 and all(c in "0123456789abcdef" for c in v)):
+                raise ConfigError(f"protocol.{k} 必须是 16 位十六进制（{p}）：协议无法追溯的读数不许入标定域")
+        _need(proto["parts"], ("skeleton_fingerprint", "angle_deg", "thresh_mm"), "protocol.parts", str(p))
+        if proto["parts"]["skeleton_fingerprint"] != sig:
+            raise ConfigError(f"protocol.parts.skeleton_fingerprint 与证据骨架签名不符（{p}）："
+                              "换骨架后必须换协议，不能沿用旧 protocol_id")
         diag = ev["diagnostic_all_frames_min"]
         _need(diag, ("f", "depth_mm", "note"), "diagnostic_all_frames_min", str(p))
         return cls(asset_id=declared_id, asset_path=str(ev["asset"]), evidence=str(p),

@@ -110,5 +110,28 @@
   "depth_mm": 4.473,
   "coincides_with_rest": true,
   "note": "miko 的全段最小值恰好等于未驱动静止值（f1），所以旧口径没踩坑；这只说明该资产没暴露问题，不构成「最小值可以当 rest」的证据。"
+ },
+ "protocol": {
+  "family_id": "e02cf72d8c57f560",
+  "protocol_id": "6a27bb10cdd7dc70",
+  "parts": {
+   "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
+   "frame_range": [
+    1,
+    60
+   ],
+   "frame_step": 1,
+   "measurement_version": "skirt_pen_core.depths/vertex-normal/v1",
+   "thresh_mm": 10.0,
+   "coordinate": "blender-scene-world/+Z-up/meters",
+   "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+   "angle_deg": 45,
+   "bone": "DEF-thigh.L",
+   "objs": "cloth_long,cloth_top",
+   "legs": "leg_L,leg_R",
+   "legbones": "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L",
+   "mesh_fingerprint": "2c880500922610b16f3db40d185c9f01e4319f8590d54fc8ff772cb27de880c5"
+  },
+  "note": "基线是固定 45° 单腿 clip；矩阵单元 20/35/50 是另外的 protocol。同 family 可并列逐格看，禁止把 45° 基线与某档矩阵格当成同一读数。"
  }
 }

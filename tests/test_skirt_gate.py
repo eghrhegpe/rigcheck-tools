@@ -255,6 +255,12 @@ _reject_evidence(lambda e: e["rest_ref"].update(depth_mm=2.797),
                  "rest_ref_mm 与声明帧读数对不上必须抛 ConfigError（全段最小值不许当基准）")
 _reject_evidence(lambda e: e["reference"].update(frames=[12, 13]),
                  "rest_ref.f 不在声明帧内必须抛 ConfigError")
+# 协议块（2026-12-14 P0）：读数不可追溯就不许入标定域
+_reject_evidence(lambda e: e.pop("protocol"), "证据缺 protocol 块必须抛 ConfigError")
+_reject_evidence(lambda e: e["protocol"].update(family_id="xx"),
+                 "family_id 非 16 位十六进制必须抛 ConfigError")
+_reject_evidence(lambda e: e["protocol"]["parts"].update(skeleton_fingerprint="RIG-geo|52|X"),
+                 "protocol 骨架指纹与证据签名不符必须抛 ConfigError")
 
 ck("缺配置文件时抛 ConfigError 而不是猜默认",
    _pl.Path("/tmp/definitely-no-such-pen-gate.json").is_file() is False)

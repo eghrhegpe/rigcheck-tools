@@ -113,7 +113,7 @@ class LandedMatrix(unittest.TestCase):
         self.assertEqual(cov["directions"], 2)
         self.assertLess(cov["assets_sampled"], cov["assets_required"],
                         "当前应低于 5 件启动线；一旦达到要显式改状态而不是悄悄变绿")
-        self.assertEqual(m["calibration_status"], "insufficient_evidence")
+        self.assertEqual(m["calibration_status"], A.INSUFFICIENT)
         self.assertIsNone(m["thresholds"]["max_delta_mm"])
         self.assertIsNone(m["thresholds"]["max_absolute_mm"])
 
@@ -147,6 +147,175 @@ class RightSideExposedAsymmetry(unittest.TestCase):
         left = max(c["peak_mm"] for c in card2["cells"] if c["direction"] == "left")
         self.assertGreater(right, left + 10,
                            "card2 右向峰值应显著高于左向（实测 38.85 vs 19.63）：%s / %s" % (right, left))
+
+
+import skirt_calib_audit as A  # noqa: E402
+import skirt_protocol as P  # noqa: E402
+
+
+class ProtocolAudit(unittest.TestCase):
+    """P0：协议可追溯。角度不同 = protocol 不同，不许拼成一条曲线。"""
+
+    def test_family_key_excludes_mesh(self):
+        self.assertNotIn("mesh_fingerprint", P.FAMILY_KEYS,
+                         "网格指纹进 family 会把 card1/card2 拆成两个体系，五件资产永远拼不成一组")
+        self.assertIn("mesh_fingerprint", P.POSE_KEYS)
+
+    def test_same_ruler_different_angle_is_not_identical(self):
+        base = json.loads((HERE / "baselines" / "skirt_pen_miko.json").read_text(encoding="utf-8"))
+        proto = _clone(base["protocol"])
+        other = _clone(proto)
+        other["parts"]["angle_deg"] = 35
+        other["protocol_id"] = P.build(other["parts"])["protocol_id"]
+        self.assertEqual(P.classify_pair(proto, proto), "IDENTICAL")
+        self.assertEqual(P.classify_pair(proto, other), "SAME_FAMILY_DIFFERENT_POSE")
+
+    def test_family_change_is_incomparable(self):
+        base = json.loads((HERE / "baselines" / "skirt_pen_miko.json").read_text(encoding="utf-8"))
+        a, b = _clone(base["protocol"]), _clone(base["protocol"])
+        b["parts"]["drive_script_sha256"] = "0" * 64
+        b["family_id"] = P.family_of(b["parts"])
+        self.assertEqual(P.classify_pair(a, b), "INCOMPARABLE")
+
+    def test_matrix_and_baseline_share_family(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        fams = {c["protocol_family_id"] for a in m["assets"] for c in a["cells"]}
+        self.assertEqual(len(fams), 1, "同骨架同尺子，矩阵内只该有一个 family")
+
+    def test_every_cell_carries_protocol(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        for a in m["assets"]:
+            self.assertEqual(len(a["reference"]["protocol"]["protocol_id"]), 16)
+            for c in a["cells"]:
+                self.assertEqual(c["status"], "MEASURED")
+                self.assertEqual(len(c["protocol_id"]), 16)
+                self.assertIn("angle_deg", c["protocol"]["parts"])
+
+
+class AssetIndependence(unittest.TestCase):
+    """P1：五件资产必须真的是五件，不许改名重复计数。"""
+
+    def setUp(self):
+        self.reg = _clone(PLAN["registry"])
+        self.base = {"asset_id": "new_asset",
+                     "skeleton_signature": self.reg["target_skeleton"],
+                     "file_sha256": "f" * 64, "mesh_fingerprint": "a" * 64,
+                     "source_geometry_id": None}
+
+    def test_new_geometry_is_independent(self):
+        self.assertEqual(A.classify_asset_independence(_clone(self.base), self.reg)[0], A.INDEPENDENT)
+
+    def test_same_file_sha_is_duplicate(self):
+        a = _clone(self.base)
+        a["file_sha256"] = self.reg["assets"][0]["file_sha256"]
+        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.SAME_GEOMETRY)
+
+    def test_same_mesh_fingerprint_is_duplicate(self):
+        a = _clone(self.base)
+        a["mesh_fingerprint"] = self.reg["assets"][1]["mesh_fingerprint"]
+        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.SAME_GEOMETRY)
+
+    def test_declared_shared_source_is_derivative(self):
+        self.reg["assets"][0]["source_geometry_id"] = "src_001"
+        a = _clone(self.base)
+        a["source_geometry_id"] = "src_001"
+        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.SAME_DERIVATIVE)
+
+    def test_missing_fingerprint_is_unknown(self):
+        a = _clone(self.base)
+        a["mesh_fingerprint"] = None
+        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.UNKNOWN)
+
+    def test_other_skeleton_rejected(self):
+        a = _clone(self.base)
+        a["skeleton_signature"] = "CharaKit|32|SkirtF/B/L/R"
+        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.OTHER_SKELETON)
+
+    def test_missing_blend_is_missing(self):
+        a = _clone(self.base)
+        a["exists"] = False
+        self.assertEqual(A.classify_asset_independence(a, self.reg)[0], A.MISSING)
+
+
+class CellLabels(unittest.TestCase):
+    """P3：标签两层、人判、不自动生成。"""
+
+    GOOD = {"initial_fit": "acceptable", "animation_result": "needs_review",
+            "review_status": "human_reviewed", "reason": "右向新增穿透需可视化复核"}
+
+    def test_complete_label_passes(self):
+        self.assertEqual(A.validate_cell_label(self.GOOD), [])
+
+    def test_fit_and_animation_are_separate(self):
+        bad = dict(self.GOOD)
+        bad["initial_fit"] = "pass"          # 非法值
+        self.assertTrue(A.validate_cell_label(bad))
+
+    def test_auto_generated_label_rejected(self):
+        bad = dict(self.GOOD, review_status="auto_from_measurement")
+        self.assertTrue(any("human_reviewed" in e for e in A.validate_cell_label(bad)))
+
+    def test_matrix_labels_are_empty_until_human(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        for a in m["assets"]:
+            self.assertIsNone(a["quality_label"])
+            self.assertTrue(all(c["quality_label"] is None for c in a["cells"]))
+        audit = m["audit"]
+        self.assertFalse(all(v["ok"] for v in audit["quality_label_coverage"].values()))
+        self.assertEqual(audit["calibration_status"], A.INSUFFICIENT)
+
+
+class ReadinessStateMachine(unittest.TestCase):
+    def test_insufficient_when_assets_below_minimum(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        rep = A.assess_readiness(m, PLAN)
+        self.assertEqual(rep["calibration_status"], A.INSUFFICIENT)
+        self.assertEqual(rep["assets_sampled"], 2)
+        self.assertLess(rep["assets_sampled"], rep["assets_required"])
+
+    def test_counts_assets_not_frames(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        rep = A.assess_readiness(m, PLAN)
+        self.assertEqual(rep["assets_sampled"],
+                         sum(len(a["cells"]) for a in m["assets"]) // 6,
+                         "覆盖率按资产算，不许拿 12 个格子当 12 个样本")
+
+    def test_calibrated_gate_with_bad_matrix_goes_review_required(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        self.assertEqual(A.assess_readiness(m, PLAN, gate_status=A.CALIBRATED)["calibration_status"],
+                         A.REVIEW_REQUIRED)
+
+    def test_reference_failure_blocks_readiness(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        bad = _clone(m)
+        bad["assets"][0]["reference"]["consistent"] = False
+        rep = A.assess_readiness(bad, PLAN)
+        self.assertTrue(rep["reference_failures"])
+        self.assertEqual(rep["calibration_status"], A.INSUFFICIENT)
+
+
+class AsymmetryDiagnosticOnly(unittest.TestCase):
+    def test_peaks_and_range_differ(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        card1 = [a for a in m["assets"] if "card2" not in a["asset_id"]][0]
+        med = next(c for c in card1["cells"]
+                   if c["pose_class"] == "medium" and c["direction"] == "left")
+        self.assertEqual((med["peak_point_count"], med["max_point_count"]), (17, 106),
+                         "峰值帧点数 ≠ 全段最大点数（f30 17 点 / f54 106 点）")
+        self.assertNotEqual(med["max_point_count_frame"], med["peak_frame"])
+
+    def test_asymmetry_is_labelled_diagnostic(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        for a in m["assets"]:
+            for row in a["asymmetry"]:
+                self.assertEqual(row["status"], "DIAGNOSTIC_ONLY")
+                self.assertNotIn("threshold", row, "不对称只诊断，不进 PenGate")
+
+    def test_uncertainty_fields_not_thresholds(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        self.assertIsNone(m["thresholds"]["max_delta_mm"])
+        self.assertIsNone(m["thresholds"]["max_absolute_mm"])
+        self.assertEqual(m["calibration_status"], A.INSUFFICIENT)
 
 
 if __name__ == "__main__":

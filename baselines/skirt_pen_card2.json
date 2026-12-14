@@ -142,5 +142,28 @@
   "depth_mm": 2.797,
   "coincides_with_rest": false,
   "note": "card2 全段最小 2.797mm@f26 远低于静止 10.632mm：拿它当 rest 会把 Δ 从 7.34 抬到 15.18。只作诊断，禁止入基准。"
+ },
+ "protocol": {
+  "family_id": "e02cf72d8c57f560",
+  "protocol_id": "d3ce822627f34d5b",
+  "parts": {
+   "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
+   "frame_range": [
+    1,
+    60
+   ],
+   "frame_step": 1,
+   "measurement_version": "skirt_pen_core.depths/vertex-normal/v1",
+   "thresh_mm": 10.0,
+   "coordinate": "blender-scene-world/+Z-up/meters",
+   "skeleton_fingerprint": "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391",
+   "angle_deg": 45,
+   "bone": "DEF-thigh.L",
+   "objs": "cloth_long,cloth_top",
+   "legs": "leg_L,leg_R",
+   "legbones": "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L",
+   "mesh_fingerprint": "79fb8535d13ef2b8d5d78a74a868f15561bde013aaa99438ec962f8d0920ff49"
+  },
+  "note": "基线是固定 45° 单腿 clip；矩阵单元 20/35/50 是另外的 protocol。同 family 可并列逐格看，禁止把 45° 基线与某档矩阵格当成同一读数。"
  }
 }
