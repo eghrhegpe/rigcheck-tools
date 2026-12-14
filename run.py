@@ -5210,6 +5210,27 @@ def cmd_texnormalize(a) -> int:
     return tex_normalize.main(argv)
 
 
+def cmd_partblender(a) -> int:
+    """GSD 审核工作台 P0-b / P2：用本机 Blender 真导入一遍，逐面核对面号，并出六向正交渲染。
+
+    为什么（docs/908）：906 的面号门全在纯 Python 自证；真正被人工拿来看图的是 Blender/第三方 loader。
+    它一旦导入时三角化、合并顶点、按 `o` 段重排，面号整体错位，确认就变成确认一份错的图。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_blender_check
+    argv = [a.path]
+    for flag in ("manifest", "reconciled", "render", "out"):
+        v = getattr(a, flag, None)
+        if v:
+            argv += ["--" + flag, str(v)]
+    if getattr(a, "sample", None) is not None:
+        argv += ["--sample", str(a.sample)]
+    if getattr(a, "seed", None) is not None:
+        argv += ["--seed", str(a.seed)]
+    return part_blender_check.main(argv)
+
+
 def cmd_partreview(a) -> int:
     """GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（不焊接/不重排/不三角化）。
 
@@ -6837,6 +6858,17 @@ def _parse_tex(sub, common):
     rv.add_argument("--check", action="store_true", help="校验已有 proxy")
     rv.add_argument("--out", default=None, help="P0 报告落盘")
     rv.set_defaults(func=cmd_partreview)
+
+    pb = sub.add_parser("partblender", parents=[common],
+                         help="GSD P0-b/P2：Blender 逐面核对面号 + 六向正交渲染（region 上色）")
+    pb.add_argument("path", help="OBJ")
+    pb.add_argument("--manifest", default=None, help="manifest.json（对壳数）")
+    pb.add_argument("--reconciled", default=None, help="reconciled.json（渲染用面→region）")
+    pb.add_argument("--render", default=None, help="渲染输出目录")
+    pb.add_argument("--sample", type=int, default=100, help="抽样面数（默认 100）")
+    pb.add_argument("--seed", type=int, default=20261214, help="抽样种子")
+    pb.add_argument("--out", default=None, help="报告落盘")
+    pb.set_defaults(func=cmd_partblender)
 
     pr = sub.add_parser("partregion", parents=[common],
                          help="GSD 阶段三：region 层 + 人工裁决合并（G3 覆盖/冲突/版本/父子）")

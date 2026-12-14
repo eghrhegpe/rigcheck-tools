@@ -183,7 +183,8 @@ const DIM=Math.max(bb[3]-bb[0],bb[4]-bb[1],bb[5]-bb[2])||1;
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let yaw=0,pitch=0,zoom=1,mode='region',sel=-1,pickT=-1;
 const MODES=[['region','Region 分区'],['border','Region 边界'],['isolate','单区隔离'],['unknown','只看 UNKNOWN'],['flat','灰模']];
-const VIEWS=[['前',0,0],['后',Math.PI,0],['左',-Math.PI/2,0],['右',Math.PI/2,0],['顶',0,-Math.PI/2],['底',0,Math.PI/2],['透视',-0.45,-0.32]];
+/* 视角按「相机所在的轴」命名，不猜哪个方向算「正面」（不同资产朝向不同，猜错就会把左右判反） */
+const VIEWS=[['+X',-Math.PI/2,0],['−X',Math.PI/2,0],['+Z',0,0],['−Z',Math.PI,0],['+Y 顶',0,Math.PI/2],['−Y 底',0,-Math.PI/2],['透视',-0.45,-0.32]];
 
 document.getElementById('meta').textContent =
   META.asset.split('/').slice(-1)[0]+' · 面 '+META.faces+' / 三角 '+META.tris+
@@ -219,7 +220,7 @@ function draw(){
     cache[t]=[OX+p0[0]*SC,OY-p0[1]*SC,OX+p1[0]*SC,OY-p1[1]*SC,OX+p2[0]*SC,OY-p2[1]*SC,(p0[2]+p1[2]+p2[2])/3];
     order.push(t);
   }
-  order.sort((a,b)=>cache[b][6]-cache[a][6]);
+  order.sort((a,b)=>cache[a][6]-cache[b][6]);
   let nv=0;
   for(const t of order) if(vis(S[t])) nv++;
   const vb=document.getElementById('vis');
@@ -284,7 +285,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*0.00
 
 function pick(e){
   const r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
-  let best=-1,bd=1e9;
+  let best=-1,bd=-1e9;
   for(let t=0;t<T.length/3;t++){
     if(!vis(S[t])) continue;
     const p0=proj(T[t*3]),p1=proj(T[t*3+1]),p2=proj(T[t*3+2]);
@@ -294,9 +295,14 @@ function pick(e){
     const neg=(d<0)||(f<0)||(g<0), pos=(d>0)||(f>0)||(g>0);
     if(neg&&pos) continue;
     const dep=(p0[2]+p1[2]+p2[2])/3;
-    if(dep<bd){bd=dep;best=t}
+    if(dep>bd){bd=dep;best=t}
   }
-  if(best<0) return;
+  if(best<0){                       /* 点到空处：必须清空面板，否则会留着上一次的面号当成本次结果 */
+    pickT=-1; sel=-1;
+    const b=document.getElementById('info'); b.classList.add('small');
+    b.innerHTML='<div style="color:#8f8c83">此处没有面（背景或镂空）。面板已清空，勿把上一次读数当本次。</div>';
+    markRows(); draw(); return;
+  }
   pickT=best; const fi=S[best], ri=R[fi];
   sel=(ri===0xffff)?-1:ri;
   showFace(fi,ri); markRows(); draw();
