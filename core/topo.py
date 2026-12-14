@@ -62,9 +62,20 @@ def face_components(nf, face_pairs):
     返回契约与 `components` 逐位相同（labels ∈ [0,k)，按块大小降序重编号；sizes 降序计数；
     dtype int64；空输入返回空数组）。本函数不改变、不补充、不校验那个契约。
 
+    三条容易踩的语义边界：
+      1) `face_pairs` 语义上是**无向**邻接：`(2,5)` 与 `(5,2)` 给出同一划分、同一 sizes。
+         但 label 的**值**会随对的方向变（块的根取哪个端点、并列块按根下标排），
+         实测 `[(2,5)]`→[1,2,0,3,4,0]，`[(5,2)]`→[1,3,0,2,4,0]。所以只能信划分，不能信标签。
+         有向的面关系（如"朝向下游邻面"）不能用本入口表达。
+      2) `nf` 就是完整节点域。`nf=5, face_pairs=[(0,1)]` 的结果是 3 块 `{[0,1],[2],[3],[4]}`——
+         没被任何对引用到的面仍是独立分量，不会被丢弃。传小 `nf` 会静默切掉后面的面。
+      3) labels 是分量标签，不是业务编号。同一划分换个算法就能换一套标签（UF-03，
+         docs/1204）：消费者只依赖划分就走 E2，依赖旧编号必须显式重映射。
+
     已知调用口径（对账用，见 reports/uf_scan_2026-14/bfs_candidates.json）：
-      全重数共享边  uv_topology.face_shells、uv_area_budget 岛段
-      仅 2 面共享边 defect_inv._shell_count（走 trimesh，未收编，测 158 壳 vs 62 壳）
+      全重数共享边  uv_topology.face_shells
+      仅 2 面共享边 defect_inv._shell_count（走 trimesh，未收编；golden 上 158 壳 vs 本口径 62 壳，
+                    该断开行为是本仓实测，不是 trimesh 的文档化保证，见 BFS-005 的版本记录）
     """
     return components(nf, face_pairs)
 

@@ -8,17 +8,17 @@
   {
    "site": "core/topo.py",
    "func": "find",
-   "line": 202
+   "line": 213
   },
   {
    "site": "core/topo.py",
    "func": "lazy_union_find.find",
-   "line": 244
+   "line": 255
   },
   {
    "site": "core/topo.py",
    "func": "uf_find",
-   "line": 167
+   "line": 178
   },
   {
    "site": "core/uv_island.py",
@@ -39,6 +39,11 @@
    "site": "papers/sleeve_seam_probe.py",
    "func": "uv_islands.find",
    "line": 85
+  },
+  {
+   "site": "part/part_seg.py",
+   "func": "segment.find",
+   "line": 95
   },
   {
    "site": "part/part_split.py",
@@ -532,6 +537,16 @@
    "output_policy": "int32 / (ids, 块数)",
    "compatibility": "逐位 ids",
    "status": "migrated"
+  },
+  "part/part_seg.py::segment.find": {
+   "key_space": "face",
+   "semantic": "按共享边分面块，但折痕边/边界边/非流形边一律当缝（不是纯共享边连通）",
+   "target_api": "face_components（构对由本处给：只对 len(fl)==2 且法线夹角未过 crease_deg 的边出对）",
+   "root_policy": "ra→rb（parent[rb]=ra）",
+   "output_policy": "分组 + 顺序 (-len, 首面)，与 face_shells 同",
+   "compatibility": "分组 + 块顺序；块内成员序未排序，消费者按块做 bbox/周长/剔小块",
+   "status": "pending-uv",
+   "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",

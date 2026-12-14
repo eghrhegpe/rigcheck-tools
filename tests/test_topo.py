@@ -175,6 +175,42 @@ lm_, sm_ = fc(3, pairs_man)
 ck("face_components 全重数构对=1 块", sa_.tolist() == [3], str(sa_.tolist()))
 ck("face_components 仅两面构对=2 块（非流形处断开）", sm_.tolist() == [2, 1], str(sm_.tolist()))
 
+# 边界 1：face_pairs 语义上无向——(2,5) 与 (5,2) 的**划分**与 sizes 必须相同。
+# 但 label 值会变：块的根取哪个端点取决于对的方向，并列块按根下标排，
+# 实测 [(2,5)] → [1,2,0,3,4,0]，[(5,2)] → [1,3,0,2,4,0]。所以只断划分，不断标签。
+def _part(labels):
+    g = {}
+    for i, lb in enumerate(labels.tolist()):
+        g.setdefault(lb, []).append(i)
+    return sorted(g.values())
+
+
+_l_ab, _s_ab = fc(6, [(2, 5)])
+_l_ba, _s_ba = fc(6, [(5, 2)])
+ck("face_components 邻接对无向（划分与 sizes 相同）",
+   _part(_l_ab) == _part(_l_ba) == [[0], [1], [2, 5], [3], [4]]
+   and np.array_equal(_s_ab, _s_ba), f"{_s_ab.tolist()}")
+ck("face_components 对的方向会改 label 值（故 label 不可当业务编号）",
+   _l_ab.tolist() != _l_ba.tolist(), f"{_l_ab.tolist()} vs {_l_ba.tolist()}")
+
+# 边界 2：nf 是完整节点域，没被任何对引用到的面仍是独立分量
+_l_dom, _s_dom = fc(5, [(0, 1)])
+_dom = {}
+for _i, _lb in enumerate(_l_dom.tolist()):
+    _dom.setdefault(_lb, []).append(_i)
+ck("face_components nf 之外的孤立面不丢（nf=5, 一对）",
+   sorted(_dom.values()) == [[0, 1], [2], [3], [4]] and _s_dom.tolist() == [2, 1, 1, 1],
+   f"{sorted(_dom.values())}")
+# 反证：传小 nf 会静默切掉后面的面（不会报错，所以 nf 必须由调用方给准）
+_l_cut, _s_cut = fc(2, [(0, 1)])
+ck("face_components 小 nf 静默截断（不报错，靠调用方给准）",
+   _s_cut.tolist() == [2] and _l_cut.shape == (2,), str(_s_cut.tolist()))
+
+# 边界 3：label 不是业务编号，也不是首见序——面 0 是最小下标，标签却是 1（UF-03）
+ck("face_components label 不是首见序（当前实现：按块大小+根下标）",
+   int(_l_ab[0]) != 0 and int(_l_ab[2]) == 0,
+   f"面0→{int(_l_ab[0])}，面2→{int(_l_ab[2])}，面5→{int(_l_ab[5])}")
+
 # 漂移守卫：具名入口不能再长出第二份算法
 _src_fc = inspect.getsource(fc)
 ck("face_components 无手写并查集循环", "def find" not in _src_fc and "while " not in _src_fc)
