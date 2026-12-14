@@ -170,25 +170,24 @@ def degenerate_faces(V, F):
 
 
 def count_shells(V, F):
-    parent = {}
+    """壳数（量化到 1e-4 的坐标键上做面→顶点连通）。只有计数，E1。
 
-    def find(a):
-        parent.setdefault(a, a)
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
-    keys = [tuple(np.round(V[i], 4).tolist()) for i in range(len(V))]
+    口径保住两件事：① 键是 `np.round(V, 4)` 后的坐标（先焊后连通）；② 只数**有面的**
+    连通块——孤立顶点不被算成壳（旧实现只从 `F` 里的首顶点取根）。
+    """
+    from core.topo import components
+    if not len(F):
+        return 0
+    V = np.asarray(V)
+    _, inv = np.unique(np.round(V, 4), axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    edges = []
     for t in F:
-        union(keys[int(t[0])], keys[int(t[1])])
-        union(keys[int(t[1])], keys[int(t[2])])
-    return len({find(keys[int(t[0])]) for t in F}) if len(F) else 0
+        a, b, c = (int(inv[int(t[0])]), int(inv[int(t[1])]), int(inv[int(t[2])]))
+        edges.append((a, b))
+        edges.append((b, c))
+    labels, _ = components(int(inv.max()) + 1 if len(inv) else 0, edges)
+    return int(np.unique(labels[inv[np.asarray(F)[:, :3].reshape(-1).astype(np.int64)]]).size)
 
 
 def grade_mesh(V, F, truth, evidence=None):

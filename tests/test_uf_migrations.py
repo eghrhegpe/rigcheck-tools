@@ -249,3 +249,73 @@ def test_skirt_cloth_ref_uses_shared_primitive():
     src = (HERE / "skirt" / "skirt_cloth_ref.py").read_text(encoding="utf-8")
     assert "while par[" not in src
     assert "components_map(" in src
+
+
+# ---------------- B2-4（1/3）：component_audit / dojo / coverage_lian
+def legacy_component_audit(n, edges):
+    parent = list(range(n))
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for a, b in edges:
+        ra, rb = find(int(a)), find(int(b))
+        if ra != rb:
+            parent[rb] = ra
+    return [find(i) for i in range(n)]
+
+
+def legacy_count_shells(V, F):
+    parent = {}
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    keys = [tuple(np.round(V[i], 4).tolist()) for i in range(len(V))]
+    for t in F:
+        for x, y in ((t[0], t[1]), (t[1], t[2])):
+            a, b = keys[int(x)], keys[int(y)]
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+    return len({find(keys[int(t[0])]) for t in F}) if len(F) else 0
+
+
+def test_component_audit_partition_and_sizes():
+    """标签从「顶点下标根」换成体积降序编号：比划分 + 每壳计数多重集（消费者只做 np.unique）。"""
+    import component_audit as ca
+    for nv, edges in cases():
+        old = legacy_component_audit(nv, edges)
+        new = ca.components(nv, edges).tolist()
+        assert len(new) == nv
+        assert partition(new) == partition(old), (nv, edges)
+        from collections import Counter
+        assert sorted(Counter(new).values()) == sorted(Counter(old).values())
+
+
+def test_dojo_count_shells_quantized():
+    """量化到 1e-4 的坐标键：计数必须与旧实现逐例相同（含恰好落在舍入边界的坐标）。"""
+    import dojo
+    rnd = random.Random(7)
+    for _ in range(60):
+        nv = rnd.randint(3, 30)
+        xs = [rnd.choice([0.0, 0.00004, 0.00005, 0.00006, 0.0001, 0.00014]) for _ in range(nv)]
+        V = np.array([[x, 0.0, 0.0] for x in xs])
+        F = [[rnd.randrange(nv) for _ in range(3)] for _ in range(rnd.randint(0, 20))]
+        assert dojo.count_shells(V, F) == legacy_count_shells(V, F), (nv, xs, F)
+
+
+def test_coverage_lian_shell_partition():
+    """发丝壳：键只做分组（n/大壳数/片内占比），比划分即可。"""
+    from core.topo import components_map
+    for nv, edges in cases():
+        m = components_map(nv, edges)
+        got = {}
+        for k, vs in m.items():
+            for v in vs:
+                got[v] = k
+        assert len(got) == nv
+        assert partition([got[i] for i in range(nv)]) == partition(legacy_roots(nv, edges, "a"))

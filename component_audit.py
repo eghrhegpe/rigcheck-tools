@@ -27,21 +27,15 @@ from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （�
 
 
 def components(n, edges):
-    """并查集，返回每个顶点的根标签（纯 numpy+list，不依赖 scipy）"""
-    parent = list(range(n))
+    """每个顶点的连通标签（int64，0..k-1，按壳体积降序编号）。
 
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for a, b in edges:
-        ra, rb = find(int(a)), find(int(b))
-        if ra != rb:
-            parent[rb] = ra
-    roots = np.array([find(i) for i in range(n)], dtype=np.int64)
-    return roots
+    委托 `core.topo.components`（唯一实现源）。调用方（main）只把标签喂
+    `np.unique(return_inverse/return_counts)` 分组，不依赖标签值——旧实现给的是
+    「顶点下标根」，编号本身不可比，属于 E2。
+    """
+    from core.topo import components as _components
+    labels, _sizes = _components(int(n), edges)
+    return labels
 
 
 def main():

@@ -11,11 +11,6 @@
    "line": 73
   },
   {
-   "site": "component_audit.py",
-   "func": "components.find",
-   "line": 33
-  },
-  {
    "site": "core/domain.py",
    "func": "components.find",
    "line": 22
@@ -41,19 +36,9 @@
    "line": 44
   },
   {
-   "site": "coverage_lian.py",
-   "func": "hair_facts.fin",
-   "line": 165
-  },
-  {
    "site": "deform_edge_forensics.py",
    "func": "shells_of.find",
    "line": 108
-  },
-  {
-   "site": "dojo.py",
-   "func": "count_shells.find",
-   "line": 175
   },
   {
    "site": "hair/hair_seam.py",
@@ -187,8 +172,9 @@
    "target_api": "core.topo.components",
    "root_policy": "rb→ra",
    "output_policy": "roots 数组",
-   "compatibility": "roots 数组",
-   "status": "pending"
+   "compatibility": "E2（划分 + 每壳计数多重集）；标签编号不可比",
+   "status": "migrated",
+   "why": "唯一消费方 main 只把标签喂 np.unique(return_inverse/return_counts) 分组与排序打印，不读标签值；旧=顶点下标根，新=体积降序编号"
   },
   "core/domain.py::components.find": {
    "key_space": "vertex",
@@ -241,8 +227,9 @@
    "target_api": "core.topo.components_map",
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending"
+   "compatibility": "E2（划分）；键只做分组",
+   "status": "migrated",
+   "why": "读数只有 n / big(>=40 顶点) / mixed(片内权重占比)，全部由壳成员与大小算出，不读根值"
   },
   "deform_edge_forensics.py::shells_of.find": {
    "key_space": "vertex",
@@ -254,13 +241,14 @@
    "status": "pending"
   },
   "dojo.py::count_shells.find": {
-   "key_space": "vertex",
+   "key_space": "quantized-coord",
    "semantic": "边连通",
    "target_api": "components → len(sizes)",
    "root_policy": "rb→ra",
    "output_policy": "只看块数",
-   "compatibility": "只看块数",
-   "status": "pending"
+   "compatibility": "E1（计数逐例相同，含 1e-4 舍入边界）",
+   "status": "migrated",
+   "why": "键是 np.round(V,4) 的坐标（先焊后连通），不是网格边；只数含面的连通块，孤立顶点不算壳。迁到 components 后 dtype/计数不变"
   },
   "hair/hair_cloth_ref.py::main._find": {
    "key_space": "vertex",

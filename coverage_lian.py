@@ -160,21 +160,10 @@ def hair_facts(arm, axes):
     res["stability"] = {"base": base, "rotated": rot_face, "ok": base == rot_face}
     # 片内一致性：发丝是独立薄片（中位 5 顶点），一片里只要一部分挂发链，摆起来就撕。
     # 这条不用渲染、不用物理，纯拓扑 + 权重就能判（2026-12-11：12 个壳半链，涉 451 顶点）。
-    par = list(range(len(hair.data.vertices)))
-
-    def fin(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    for e in hair.data.edges:
-        a, b = fin(e.vertices[0]), fin(e.vertices[1])
-        if a != b:
-            par[a] = b
-    shells = {}
-    for v in hair.data.vertices:
-        shells.setdefault(fin(v.index), []).append(v.index)
+    # 发丝壳：边连通。键（旧=顶点下标根）只当分组用，读数只有 n/大壳数/片内权重占比。
+    from core.topo import components_map
+    shells = components_map(len(hair.data.vertices),
+                            [tuple(e.vertices) for e in hair.data.edges])
     mixed = []
     for root, vs in shells.items():
         frac = sum(1 for i in vs
