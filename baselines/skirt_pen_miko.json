@@ -10,21 +10,48 @@
  "skeleton_signature": {
   "armature": "RIG-geo",
   "bones": 52,
-  "skirt_chain": {"cols": 8, "layers": 3, "bones": 24, "root": "SKIRT-ROOT"},
+  "skirt_chain": {
+   "cols": 8,
+   "layers": 3,
+   "bones": 24,
+   "root": "SKIRT-ROOT"
+  },
   "sorted_bone_name_sha1_16": "a9f53c38267f9391",
   "series_note": "与 card2 排序骨名 sha1 相同：同一骨架体系、不同几何。"
  },
  "invocation": [
-  "blender", "-b", "<asset>", "--factory-startup", "-P", "skirt/skirt_pose_frames.py", "--",
-  "miko_pose", "THRESH=10.0",
-  "--objs", "cloth_long,cloth_top", "--legs", "leg_L,leg_R",
-  "--legbones", "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L"
+  "blender",
+  "-b",
+  "<asset>",
+  "--factory-startup",
+  "-P",
+  "skirt/skirt_pose_frames.py",
+  "--",
+  "miko_pose",
+  "THRESH=10.0",
+  "--objs",
+  "cloth_long,cloth_top",
+  "--legs",
+  "leg_L,leg_R",
+  "--legbones",
+  "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L"
  ],
  "names": {
   "armature": "RIG-geo",
-  "skirt_objects": ["cloth_long", "cloth_top"],
-  "leg_objects": ["leg_L", "leg_R"],
-  "leg_bones": ["DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-toe.L"],
+  "skirt_objects": [
+   "cloth_long",
+   "cloth_top"
+  ],
+  "leg_objects": [
+   "leg_L",
+   "leg_R"
+  ],
+  "leg_bones": [
+   "DEF-thigh.L",
+   "DEF-shin.L",
+   "DEF-foot.L",
+   "DEF-toe.L"
+  ],
   "why": "这套资产不带 tripo_part_*/L_Thigh* 名；必须用 --objs/--legs/--legbones 覆盖，否则 leg_segments 为空 → IndexError（2026-12-14 实踩）。"
  },
  "measurement_params": {
@@ -40,7 +67,11 @@
   "same_at_f": 60,
   "why_this_frame": "f1/f12 驱动角 0°，是未驱动静止态；f60 回零后同为 4.473mm。"
  },
- "peak": {"f": 26, "depth_mm": 23.525, "over_thresh_points": 17},
+ "peak": {
+  "f": 26,
+  "depth_mm": 23.525,
+  "over_thresh_points": 17
+ },
  "tolerance_mm": 0.15,
  "delta_mm": 19.052,
  "delta_note": "Δ = 23.525 − 4.473 = 19.052mm。这个数说明「把旧的 10mm 绝对线直接搬成增量线」会让 miko 自己判红——增量阈值必须另标，不能照搬。",
@@ -49,5 +80,35 @@
  "calibrated_at": "2026-12-14",
  "status": "calibrated",
  "status_note": "已标定：这一档几何上的读数已经实跑复现多次，可作为回归基线；不等于门槛数值本身是统计标定出来的。",
- "unverified": "只覆盖这一个资产、这一档角度（--bone 默认 DEF-thigh.L、--angle 45°）。莲/芳乃/丛雨的峰值未测。"
+ "unverified": "只覆盖这一个资产、这一档角度（--bone 默认 DEF-thigh.L、--angle 45°）。莲/芳乃/丛雨的峰值未测。",
+ "reference": {
+  "source": "undriven_pose",
+  "frames": [
+   1,
+   12
+  ],
+  "selection_rule": "declared_undriven_frames",
+  "reads": [
+   {
+    "f": 1,
+    "depth_mm": 4.473
+   },
+   {
+    "f": 12,
+    "depth_mm": 4.473
+   }
+  ],
+  "spread_mm": 0.0,
+  "consistent": true,
+  "all_frames_min_is_diagnostic_only": true,
+  "note": "2026-12-14 裁决：rest_ref 只取声明过的未驱动帧；f1/f12 互校，不一致必须报告差异；全段最小值只作诊断。",
+  "tolerance_mm": 0.15
+ },
+ "diagnostic_all_frames_min": {
+  "scope": "45° baseline clip (frames 1-60)",
+  "f": 1,
+  "depth_mm": 4.473,
+  "coincides_with_rest": true,
+  "note": "miko 的全段最小值恰好等于未驱动静止值（f1），所以旧口径没踩坑；这只说明该资产没暴露问题，不构成「最小值可以当 rest」的证据。"
+ }
 }

@@ -113,6 +113,9 @@ def apply(T):
         "purpose": "skirt_edge_attr.py — 异常边归因（哪层 / 哪骨 / 权重边界 / 是否连续 / 哪帧）"}
 
     # —— 897b6e3 的 17 件 skirt 登记（2026-12-14 从字面量区搬出：TOOLS 区撞 1350 行）——
+    T["skirt_calib_matrix"] = {"file": "skirt/skirt_calib_matrix.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "标定采样矩阵编排：按 plan 逐格调 skirt_pose_frames（测量口径单一），汇总 rest/peak/Δ/点数与两条曲线；只出观测值，不产生阈值"}
     T["skirt_action_util"] = {"file": "skirt/skirt_action_util.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "分层 action（5.x）的 fcurve 展平唯一实现：blend_actions / bridge_edges 共用"}

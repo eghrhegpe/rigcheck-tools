@@ -1,0 +1,79 @@
+{
+ "_note": "PenGate 标定采样矩阵（计划文件）。这里只写「怎么采样、采哪些格、谁来判合格」——不写任何阈值。阈值仍只在 configs/skirt_pen_gate.json 里；本文件的 measurements 是观测项，不是合格线。",
+ "name": "skirt_calib_matrix",
+ "skeleton_family": "RIG-geo/DEF-*+SKIRT-8x3",
+ "skeleton_family_note": "同一骨架体系才可并入同一矩阵。骨架签名不同（如茉子 SkirtF/B/L/R + mixamo）必须另开矩阵，不许混在一张表里取分布。",
+
+ "min_assets_for_calibration": 5,
+ "min_assets_note": "2026-12-14 用户裁决：同骨架体系至少 5 件几何独立资产、4 档姿势强度、左右双侧，才启动正式标定讨论。5 件是启动线，不是发布阈值的充分条件；没有明确的合格/不合格案例就继续积累。",
+ "quality_label_rule": "每件资产必须先有人工质量判断（acceptable / unacceptable / needs_review）并写清「哪些是建模阶段就有的设计贴合、哪些是动画新增」，才能讨论 max_delta_mm / max_absolute_mm。禁止只按读数分布取 P95/最大值/均值——那是样本分布，不是质量标准。",
+
+ "pose_classes": [
+  {"id": "rest", "angle_deg": 0, "note": "未驱动基准；只取声明过的未驱动帧"},
+  {"id": "mild", "angle_deg": 20, "note": "髋屈约 20°"},
+  {"id": "medium", "angle_deg": 35, "note": "髋屈约 35°"},
+  {"id": "severe", "angle_deg": 50, "note": "髋屈约 50°"}
+ ],
+ "pose_class_note": "角度是采样设计，不是合格阈值。髋屈、侧抬腿、髋旋转等不同运动方向必须作为独立姿势类别记录，不许折算成同一个角度。",
+
+ "directions": [
+  {"id": "left", "bone": "DEF-thigh.L"},
+  {"id": "right", "bone": "DEF-thigh.R"}
+ ],
+ "rest_direction_independent": true,
+ "rest_direction_note": "rest 与驱动骨无关，每件资产只采一次；其余档位左右各采一次。",
+
+ "measurements": [
+  "rest_ref_mm",
+  "rest_ref_consistency_mm",
+  "peak_mm",
+  "peak_frame",
+  "delta_mm",
+  "max_points",
+  "absolute_curve",
+  "delta_curve"
+ ],
+ "measurement_note": "delta_mm / max_points 在本表里是**观测值**，不代表合格上限。absolute_curve / delta_curve 保留 60 帧全曲线，便于后查峰值、发生帧、持续段。",
+
+ "quality_labels": ["acceptable", "unacceptable", "needs_review"],
+
+ "modalities": {
+  "covered": ["hip_flexion"],
+  "unverified": ["hip_abduction", "hip_rotation", "combined_step"],
+  "note": "现有驱动只有髋屈一档；其余运动方向没有采样，标定前必须补齐或明确声明不覆盖。"
+ },
+
+ "assets": [
+  {
+   "asset_id": "miko_full_body_skirt",
+   "blend": "_archive/work-2026-12-10/.work/tripo_h35_miko_2026-12-08/card1_chain_skirt.blend",
+   "objs": "cloth_long,cloth_top",
+   "legs": "leg_L,leg_R",
+   "legbones": "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L,DEF-thigh.R,DEF-shin.R,DEF-foot.R,DEF-toe.R",
+   "evidence": "baselines/skirt_pen_miko.json",
+   "quality_label": null,
+   "quality_note": "待人工判断：静止 4.473mm 属于设计贴合还是建模缺陷。"
+  },
+  {
+   "asset_id": "miko_card2_full_body_skirt",
+   "blend": "_archive/work-2026-12-10/.work/tripo_h35_miko_2026-12-08/card2_chain_skirt.blend",
+   "objs": "cloth_long,cloth_top",
+   "legs": "leg_L,leg_R",
+   "legbones": "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L,DEF-thigh.R,DEF-shin.R,DEF-foot.R,DEF-toe.R",
+   "evidence": "baselines/skirt_pen_card2.json",
+   "quality_label": null,
+   "quality_note": "待人工判断：静止 10.632mm 是「开叉短裙本来就压腿」还是建模缺陷。"
+  }
+ ],
+ "asset_slots_note": "还差 3 件几何独立资产才到 5 件启动线；候选：莲（需先绑定）、丛雨（有 Rigify 但 0 裙骨）、茉子（另一骨架体系，须另开矩阵）。填入新条目时同时给 evidence 与 quality_label。",
+
+ "reference_rule": {
+  "source": "undriven_pose",
+  "frames": [1, 12],
+  "selection_rule": "declared_undriven_frames",
+  "consistency_tolerance_mm": 0.15,
+  "on_mismatch": "report_difference",
+  "all_frames_min_is_diagnostic_only": true,
+  "note": "2026-12-14 裁决：rest_ref_mm 只允许取自声明过的未驱动帧；f1/f12 作为重复测量互校，不一致必须报告差异、禁止静默挑较小值；全段最小值只作诊断，禁止进入基准计算；peak_mm 必须带帧号。"
+ }
+}

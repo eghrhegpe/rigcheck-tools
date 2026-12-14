@@ -219,6 +219,43 @@ _reject(lambda c: c["calibrated_for"][1].update(skeleton_signature="RIG-geo|52|S
 _reject(lambda c: c["calibrated_for"].append(_cp.deepcopy(c["calibrated_for"][0])),
         "标定域内 asset_id 重复必须抛 ConfigError")
 
+# 证据文件里的 reference 规则（2026-12-14 裁决的机器化）
+EV_SRC = TH.PEN_ROOT / "baselines" / "skirt_pen_card2.json"
+EV_SIG = "RIG-geo|52|SKIRT-8x3|sha1:a9f53c38267f9391"
+
+
+def _reject_evidence(mutate, why):
+    raw = _json.loads(EV_SRC.read_text(encoding="utf-8"))
+    mutate(raw)
+    with _tf.TemporaryDirectory() as td:
+        evp = _pl.Path(td) / "ev.json"
+        evp.write_text(_json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+        cfg = _cp.deepcopy(GOOD)
+        cfg["calibrated_for"] = [{"asset_id": raw["asset_id"], "evidence": str(evp),
+                                 "skeleton_signature": EV_SIG,
+                                 "status": raw["status"]}]
+        with _tf.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fp:
+            _json.dump(cfg, fp, ensure_ascii=False)
+            path = fp.name
+        try:
+            TH.PenGate.load(path, evidence_root=TH.PEN_ROOT)
+            ck(why, False)
+        except TH.ConfigError:
+            ck(why, True)
+
+
+_reject_evidence(lambda e: e.pop("reference"), "证据缺 reference 块必须抛 ConfigError")
+_reject_evidence(lambda e: e["reference"].update(source="driven_frame"),
+                 "reference.source 非 undriven_pose 必须抛 ConfigError")
+_reject_evidence(lambda e: e["reference"].update(all_frames_min_is_diagnostic_only=False),
+                 "允许全段最小值进基准必须抛 ConfigError")
+_reject_evidence(lambda e: e["reference"].update(consistent=False),
+                 "两帧未驱动读数不一致必须抛 ConfigError（禁止静默挑较小值）")
+_reject_evidence(lambda e: e["rest_ref"].update(depth_mm=2.797),
+                 "rest_ref_mm 与声明帧读数对不上必须抛 ConfigError（全段最小值不许当基准）")
+_reject_evidence(lambda e: e["reference"].update(frames=[12, 13]),
+                 "rest_ref.f 不在声明帧内必须抛 ConfigError")
+
 ck("缺配置文件时抛 ConfigError 而不是猜默认",
    _pl.Path("/tmp/definitely-no-such-pen-gate.json").is_file() is False)
 try:

@@ -75,7 +75,9 @@ PEN_CONFIG_PATH = PEN_ROOT / "configs" / "skirt_pen_gate.json"
 
 _EVIDENCE_KEYS = ("asset_id", "asset", "asset_fingerprint", "skeleton_signature",
                   "rest_ref", "peak", "delta_mm", "measurement_params",
-                  "calibrated_at", "status")
+                  "calibrated_at", "status", "reference", "diagnostic_all_frames_min")
+_REFERENCE_KEYS = ("source", "frames", "reads", "consistent", "selection_rule",
+                   "all_frames_min_is_diagnostic_only", "tolerance_mm")
 
 
 def _need(obj, keys, what, source):
@@ -132,6 +134,7 @@ class AssetRecord:
     sample_points: int
     calibrated_at: str
     status: str
+    reference: dict
 
     def meta(self):
         return {"asset_id": self.asset_id, "asset_path": self.asset_path,
@@ -141,7 +144,41 @@ class AssetRecord:
                 "peak_mm": self.peak_mm, "peak_frame": self.peak_frame,
                 "delta_mm": self.delta_mm, "sample_frames": self.sample_frames,
                 "sample_points": self.sample_points, "evidence": self.evidence,
-                "calibrated_at": self.calibrated_at, "status": self.status}
+                "calibrated_at": self.calibrated_at, "status": self.status,
+                "reference": self.reference}
+
+    @staticmethod
+    def check_reference(ref, rest, rest_mm, source):
+        """rest 基准的出身校验（2026-12-14 裁决的机器化）。
+
+        只允许取自声明过的未驱动帧；两帧互校不一致必须报错（禁止静默挑较小值）；
+        全段最小值只能当诊断；读数必须能对上 rest_ref_mm 本身。
+        """
+        _need(ref, _REFERENCE_KEYS, "reference", source)
+        if ref["source"] != "undriven_pose":
+            raise ConfigError(f"reference.source 必须是 undriven_pose，实际 {ref['source']!r}（{source}）"
+                              "：驱动帧算出来的最小值不是静止基准")
+        if not ref["all_frames_min_is_diagnostic_only"]:
+            raise ConfigError(f"reference 必须声明 all_frames_min_is_diagnostic_only=true（{source}）"
+                              "：全段最小值是动画过程中的读数，不能进基准计算")
+        if ref["consistent"] is not True:
+            raise ConfigError(f"两帧未驱动读数不一致（{source}）：必须报告差异并重新确认基准，"
+                              "禁止静默挑其中一个值；该资产暂不入标定域")
+        frames = [int(f) for f in ref["frames"]]
+        reads = {int(x["f"]): float(x["depth_mm"]) for x in ref["reads"]}
+        if set(reads) != set(frames):
+            raise ConfigError(f"reference.reads 的帧号必须与 frames 一致：{sorted(reads)} vs {frames}（{source}）")
+        if int(rest["f"]) not in frames:
+            raise ConfigError(f"rest_ref.f={rest['f']} 不在声明的未驱动帧 {frames} 里（{source}）")
+        gap = abs(reads[int(rest["f"])] - rest_mm)
+        if gap > float(ref["tolerance_mm"]):
+            raise ConfigError(f"rest_ref_mm={rest_mm} 与 reference.reads 同帧读数差 {gap:.3f}mm 超容差（{source}）："
+                              "基准值必须能从声明帧复算出来")
+        return {"source": ref["source"], "frames": frames, "reads": reads,
+                "spread_mm": float(ref.get("spread_mm", 0.0)),
+                "consistent": True, "selection_rule": ref["selection_rule"],
+                "all_frames_min_is_diagnostic_only": True}
+
 
     @classmethod
     def from_evidence(cls, path, declared_id, declared_sig, source="<evidence>"):
@@ -183,12 +220,16 @@ class AssetRecord:
             raise ConfigError(f"calibrated_at 必须是 ISO 日期（YYYY-MM-DD）：{ev['calibrated_at']!r}（{p}）")
         if not isinstance(ev["status"], str) or not ev["status"].strip():
             raise ConfigError(f"证据文件 status 必须是非空说明（{p}）")
+        ref = cls.check_reference(ev["reference"], rest, r_mm, str(p))
+        diag = ev["diagnostic_all_frames_min"]
+        _need(diag, ("f", "depth_mm", "note"), "diagnostic_all_frames_min", str(p))
         return cls(asset_id=declared_id, asset_path=str(ev["asset"]), evidence=str(p),
                    asset_sha256=sha, asset_size=int(fg["size_bytes"]),
                    skeleton_signature=sig, rest_ref_mm=r_mm, rest_frame=int(rest["f"]),
                    peak_mm=p_mm, peak_frame=int(peak["f"]), delta_mm=delta,
                    sample_frames=frames, sample_points=pts,
-                   calibrated_at=str(ev["calibrated_at"]), status=ev["status"].strip())
+                   calibrated_at=str(ev["calibrated_at"]), status=ev["status"].strip(),
+                   reference=dict(ref, diagnostic=diag))
 
 
 @dataclass(frozen=True)
