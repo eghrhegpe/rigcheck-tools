@@ -43,19 +43,15 @@ INWARD_MAX = 0.02        # 判据：朝内面积占比 ≤ 2%
 
 
 def _shells(me):
-    par = list(range(len(me.vertices)))
+    """每顶点所属壳编号——2026-12-14 改走 core.topo.components（唯一实现）。
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    for e in me.edges:
-        a, b = find(e.vertices[0]), find(e.vertices[1])
-        if a != b:
-            par[a] = b
-    return [find(i) for i in range(len(me.vertices))]
+    只作分组键（`sh[顶点]` 当 dict key / set 成员），**不解读编号含义**：
+    旧实现用顶点下标当代表元，新实现是体积降序标签，两者互不可比。
+    """
+    from core.topo import components
+    labels, _ = components(len(me.vertices),
+                           [(e.vertices[0], e.vertices[1]) for e in me.edges])
+    return labels.tolist()
 
 
 def measure(ob, ref=None):

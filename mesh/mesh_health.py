@@ -6,6 +6,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy,sys,json,os,math
 import limits as LIM
+from core.topo import components as _components   # 并查集唯一实现（2026-12-14 收编）
 
 def _argv():
     a=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
@@ -43,21 +44,14 @@ def main():
             else: grid[k]=1
             grid[k]+=0
     dup_v=dup_pairs
-    # 连通岛（边并查集，跨对象不合并）
+    # 连通岛（边并查集，跨对象不合并）——2026-12-14 改走 core.topo.components（唯一实现）。
+    # 旧实现自写 find/union；这里只用「壳数 / 各壳顶点数」，两种根编号（旧=顶点下标、
+    # 新=按体积重编号）互不可比，但计数与大小逐位相同（tests/test_uf_migrations.py 帧住）。
     isl_counts=[]; isl_sizes=[]
     for o in meshes:
         me=o.data; n=len(me.vertices)
-        par=list(range(n))
-        def find(a):
-            while par[a]!=a: par[a]=par[par[a]]; a=par[a]
-            return a
-        for e in me.edges:
-            a,b=e.vertices; ra,rb=find(a),find(b)
-            if ra!=rb: par[rb]=ra
-        roots={}
-        for i in range(n):
-            r=find(i); roots[r]=roots.get(r,0)+1
-        isl_counts.append(len(roots)); isl_sizes.extend(roots.values())
+        _lab, _sizes = _components(n, [(e.vertices[0], e.vertices[1]) for e in me.edges])
+        isl_counts.append(len(_sizes)); isl_sizes.extend(int(x) for x in _sizes)
     isl_counts_total=sum(isl_counts)
     isl_sizes.sort()
     med=isl_sizes[len(isl_sizes)//2] if isl_sizes else 0

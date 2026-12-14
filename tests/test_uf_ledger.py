@@ -33,8 +33,13 @@ def _sites():
 def test_scan_shape():
     sites, failed = _sites()
     assert failed == [], failed
-    assert len(sites) == 42, f"站点数变了：{len(sites)}（先确认是新增实现还是判据变了）"
-    assert len({s["site"] for s in sites}) == 36
+    # 不写死 42：站点数随迁移下降是正常的。锚是「扫描结果 == 台账 sites」，
+    # 判据本身对不对由下面的夹具用例独立验（两条都在，才不会既漂判据又漂台账）。
+    ledger = D.uf_load()
+    assert len(sites) == len(ledger["sites"]), (len(sites), len(ledger["sites"]))
+    assert {D.uf_key(s["site"], s["func"]) for s in sites} \
+        == {D.uf_key(s["site"], s["func"]) for s in ledger["sites"]}
+    assert len({s["site"] for s in sites}) == len({s["site"] for s in ledger["sites"]})
     for s in sites:
         assert set(s) == {"site", "func", "line"}
         assert s["site"].endswith(".py") and "/" not in s["func"]
@@ -139,24 +144,66 @@ def test_parse_failure_is_error():
     assert any("解析失败" in e for e in err), err
 
 
-def test_index_mode_ignores_untracked():
-    """P0：工作区里没暂存的新实现不该让提交判红；暂存了才红。"""
-    probe = HERE / "_uf_probe_tmp.py"
-    probe.write_text("def find(p, x):\n    while p[x] != x:\n        p[x] = p[p[x]]\n"
-                     "        x = p[x]\n    return x\n", encoding="utf-8")
+def test_criterion_fixture():
+    """判据夹具：三个正例（顶层/嵌套/懒式），两个反例（无关比较、非同名索引）。"""
+    text = """
+def a(par, v):
+    while par[v] != v:
+        par[v] = par[par[v]]; v = par[v]
+    return v
+
+def outer(par, v):
+    def find(x):
+        while par[x] != x:
+            x = par[x]
+    return find(v)
+
+def lazy():
+    def find(a):
+        while P[a] != a:
+            a = P[a]
+    return find
+
+def neg1(x, y):
+    while x[0] != y[0]:          # 两边索引不同 → 不是找根
+        break
+
+def neg2(a):
+    while a[0] != 0:             # 右侧不是同名索引
+        break
+"""
+    got = D.uf_sites_in_text(text)
+    assert {g["func"] for g in got} == {"a", "outer.find", "lazy.find"}, got
+
+
+def test_index_mode_reads_git_index():
+    """P0：判词读的是 git index，不是磁盘。
+
+    以前靠「脏树时跳过」验这条，等于常年不跑。改成临时仓：a.py 已提交、b.py 未跟踪，
+    index 只该看见 a.py；工作区两个都看得见。
+    """
+    import subprocess, tempfile
+    repo = Path(tempfile.mkdtemp())
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t")
+    (repo / "a.py").write_text("def find(p, x):\n    while p[x] != x:\n        x = p[x]\n"
+                              "    return x\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "add", "a.py"], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "x"], check=True, env=env)
+    (repo / "b.py").write_text("def find2(p, x):\n    while p[x] != x:\n        x = p[x]\n"
+                               "    return x\n", encoding="utf-8")
+    old_here = D.HERE
     try:
-        work, wfail = D.uf_scan()
+        D.HERE = repo
         idx, ifail = D.uf_scan(index=True)
-        assert len(work) == len(idx) + 1, (len(work), len(idx))
-        assert "_uf_probe_tmp.py" in {s["site"] for s in work}
-        assert "_uf_probe_tmp.py" not in {s["site"] for s in idx}
-        assert idx and {D.uf_key(s["site"], s["func"]) for s in idx} \
-            == {D.uf_key(s["site"], s["func"]) for s in D.uf_scan()[0]
-               if s["site"] != "_uf_probe_tmp.py"}
-        err, _ = D.uf_check(idx, D.uf_load(index=True), ifail)
-        assert err == [], err
+        work, wfail = D.uf_scan()
+        assert {s["site"] for s in idx} == {"a.py"}, (idx, ifail)
+        assert {s["site"] for s in work} == {"a.py", "b.py"}, work
+        assert not ifail and not wfail
     finally:
-        probe.unlink(missing_ok=True)
+        D.HERE = old_here
 
 
 def test_stats_splits_pending_and_unregistered():

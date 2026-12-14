@@ -61,16 +61,6 @@
    "line": 175
   },
   {
-   "site": "hair/hair_cloth_ref.py",
-   "func": "main._find",
-   "line": 117
-  },
-  {
-   "site": "hair/hair_cloth_ref.py",
-   "func": "pick_tip.find",
-   "line": 49
-  },
-  {
    "site": "hair/hair_seam.py",
    "func": "run_inside.find",
    "line": 35
@@ -84,16 +74,6 @@
    "site": "head/head_align_apply.py",
    "func": "shells_of.find",
    "line": 78
-  },
-  {
-   "site": "mesh/mesh_health.py",
-   "func": "main.find",
-   "line": 51
-  },
-  {
-   "site": "mesh/mesh_hygiene.py",
-   "func": "_shells.find",
-   "line": 48
   },
   {
    "site": "papers/sleeve_seam_probe.py",
@@ -327,7 +307,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-1 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
   },
   "hair/hair_cloth_ref.py::pick_tip.find": {
    "key_space": "vertex",
@@ -336,7 +318,9 @@
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-1 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
   },
   "hair/hair_seam.py::run_inside.find": {
    "key_space": "vertex",
@@ -372,7 +356,9 @@
    "root_policy": "rb→ra",
    "output_policy": "块数",
    "compatibility": "块数",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-1 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
   },
   "mesh/mesh_hygiene.py::_shells.find": {
    "key_space": "vertex",
@@ -381,7 +367,9 @@
    "root_policy": "rb→ra",
    "output_policy": "labels 数组",
    "compatibility": "labels 数组",
-   "status": "pending"
+   "status": "migrated",
+   "migrated": "B2-1 / 2026-12-14",
+   "oracle": "tests/test_uf_migrations.py（冻结旧内联 find vs core.topo，随机图+夹具）"
   },
   "papers/sleeve_seam_probe.py::uv_islands.find": {
    "key_space": "uv-corner",

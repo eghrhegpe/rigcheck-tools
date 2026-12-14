@@ -176,12 +176,22 @@ def uf_index_sources():
 _UF_INDEX_CACHE = None
 
 
+def uf_sites_in_text(text):
+    """单段源码 → 站点 [{func, line}]；解析失败抛 SyntaxError（调用方决定怎么记账）。"""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(text)
+    frag = []
+    _uf_collect(tree, [], frag)
+    return frag
+
+
 def uf_scan(index=False) -> tuple:
     """→ (sites, failed)。`failed` 是解析失败的文件清单：
     扫描失败不能伪装成「这里没有实现」，那会让总数悄悄变少还判绿。"""
     global _UF_INDEX_CACHE
-    if index and _UF_INDEX_CACHE is not None:
-        return _UF_INDEX_CACHE
+    if index and _UF_INDEX_CACHE and _UF_INDEX_CACHE[0] == str(HERE):
+        return _UF_INDEX_CACHE[1]
     out, failed = [], []
     if index:
         pair = uf_index_sources()
@@ -210,7 +220,7 @@ def uf_scan(index=False) -> tuple:
         out += [dict(site=rel, func=f["func"], line=f["line"]) for f in frag]
     out.sort(key=lambda r: (r["site"], r["func"]))
     if index:
-        _UF_INDEX_CACHE = (out, failed)
+        _UF_INDEX_CACHE = (str(HERE), (out, failed))   # 键带 HERE：测试会换仓库根，别串味
     return out, failed
 
 

@@ -19,6 +19,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
+from core.topo import components_map   # 并查集唯一实现（2026-12-14 收编）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -44,20 +45,9 @@ def pick_tip(hair):
     挑到碎渣就量不到真实发梢（实测那片整片只有 20 顶点、无根，会自由落体）。
     """
     me = hair.data
-    par = list(range(len(me.vertices)))
-
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-    for e in me.edges:
-        a, b = find(e.vertices[0]), find(e.vertices[1])
-        if a != b:
-            par[a] = b
-    comps = {}
-    for i in range(len(me.vertices)):
-        comps.setdefault(find(i), []).append(i)
+    # 2026-12-14：连通块改走 core.topo.components_map（唯一实现），只按「哪些顶点在一壳」用。
+    comps = components_map(len(me.vertices),
+                           [(e.vertices[0], e.vertices[1]) for e in me.edges])
     big = [v for v in comps.values() if len(v) >= 200]
     bn = {vg.name: vg.index for vg in hair.vertex_groups}
     hb = set(bn[n] for n in bn if n.startswith("hairB"))
@@ -112,20 +102,8 @@ def main():
         # （实测被跟踪的那片只有 20 顶点、0 个 pin，整片自由落体到 z −21）。
         # 每个连通块若一个 pin 都没有，就把它最靠上的顶点 pin 住。
         me0 = hair.data
-        par = list(range(len(me0.vertices)))
-
-        def _find(x):
-            while par[x] != x:
-                par[x] = par[par[x]]
-                x = par[x]
-            return x
-        for e in me0.edges:
-            a, b = _find(e.vertices[0]), _find(e.vertices[1])
-            if a != b:
-                par[a] = b
-        comps = {}
-        for i in range(len(me0.vertices)):
-            comps.setdefault(_find(i), []).append(i)
+        comps = components_map(len(me0.vertices),
+                               [(e.vertices[0], e.vertices[1]) for e in me0.edges])
         pinset = set(pin_ids)
         added = 0
         for root, idxs in comps.items():
