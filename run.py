@@ -5273,6 +5273,27 @@ def cmd_partbinding(a) -> int:
     return part_binding.main(argv)
 
 
+def cmd_partseg(a) -> int:
+    """结构候选切分（不命名）：折角+连通性切块，给人工一个可指着说的边界。
+
+    为什么（docs/911）：蕾娜 z=0 对切被否之后，正确分界不能再用另一个坐标平面去猜；
+    折角缝是网格自身的结构事实，块内无 >crease_deg 的折角，边界可以指着说。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_seg
+    argv = [str(a.path)]
+    for flag in ("manifest", "out"):
+        v = getattr(a, flag, None)
+        if v:
+            argv += ["--" + flag, str(v)]
+    if getattr(a, "crease", None) is not None:
+        argv += ["--crease", str(a.crease)]
+    if getattr(a, "min_faces", None) is not None:
+        argv += ["--min-faces", str(a.min_faces)]
+    return part_seg.main(argv)
+
+
 def cmd_partreview(a) -> int:
     """GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（不焊接/不重排/不三角化）。
 
@@ -6923,6 +6944,16 @@ def _parse_tex(sub, common):
     pa_.add_argument("--out", help="新版本输出（已存在则拒写）")
     pa_.add_argument("--history-dir", dest="history_dir", help="旧版留档目录")
     pa_.set_defaults(func=cmd_partadjudicate)
+
+    ps = sub.add_parser("partseg", parents=[common],
+                        help="结构候选切分（折角+连通性，不产出语义名）")
+    ps.add_argument("path", help="obj")
+    ps.add_argument("--crease", type=float, default=40.0, help="折角阈值（度），默认 40")
+    ps.add_argument("--min-faces", dest="min_faces", type=int, default=500,
+                    help="小于该面数的块记碎片，不做候选")
+    ps.add_argument("--manifest")
+    ps.add_argument("--out", help="候选 json 落盘")
+    ps.set_defaults(func=cmd_partseg)
 
     pg = sub.add_parser("partbinding", parents=[common],
                         help="G4 硬门禁：绑定计划反查 confirmed region / 面集 / SHA")
