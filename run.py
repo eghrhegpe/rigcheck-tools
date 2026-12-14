@@ -5317,6 +5317,25 @@ def cmd_partmeasure(a) -> int:
     return part_measure.main(argv)
 
 
+def cmd_partsymmetry(a) -> int:
+    """左右不对称读数：面积 delta + 镜像形状远点占比（不命名、不下语义结论）。
+
+    为什么（docs/917）：AI 生成网格左右不对称是常态，难点在**发现**而不是解释。
+    合成夹具定真值（tests/fixtures/symmetry），真实资产只给带级线索。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_symmetry
+    argv = [str(a.path)]
+    if getattr(a, "bands", None):
+        argv += ["--bands", a.bands]
+    if getattr(a, "flag", None) is not None:
+        argv += ["--flag", str(a.flag)]
+    if getattr(a, "out", None):
+        argv += ["--out", str(a.out)]
+    return part_symmetry.main(argv)
+
+
 def cmd_partaxis(a) -> int:
     """旧 z 轴读数失效闸：只有 axis_audit.status=='VERIFIED' 的记录可被下游消费。
 
@@ -7008,6 +7027,15 @@ def _parse_tex(sub, common):
                      help="接地块最小顶点数，默认 30")
     pm_.add_argument("--out", help="读数 json 落盘")
     pm_.set_defaults(func=cmd_partmeasure)
+
+    ps_ = sub.add_parser("partsymmetry", parents=[common],
+                        help="左右不对称读数（面积 delta + 镜像形状远点占比）")
+    ps_.add_argument("path", help="obj")
+    ps_.add_argument("--bands", default="0-15,15-30,30-45,45-60,60-80,80-110",
+                     help="高度带 mm，逗号分隔，默认脚部 0–110")
+    ps_.add_argument("--flag", type=float, default=None, help="面积 delta 的 FLAG 阈值")
+    ps_.add_argument("--out", help="读数 json 落盘")
+    ps_.set_defaults(func=cmd_partsymmetry)
 
     pg = sub.add_parser("partbinding", parents=[common],
                         help="G4 硬门禁：绑定计划反查 confirmed region / 面集 / SHA")
