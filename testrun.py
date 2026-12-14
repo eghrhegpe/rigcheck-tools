@@ -275,7 +275,12 @@ def _run_main(path, report, n, timeout=60):
     if env:
         report.append({"file": path.name, "status": "ENV", "n": n, "mode": "main", "why": env})
         return "ENV"
-    tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
+    lines = [l.strip() for l in (cp.stdout or "").strip().split("\n") if l.strip()]
+    # 2026-12-14：只留末 3 行会把「判据自己打出来的差异行」挤掉——parser 快照的 _diff
+    # 输出是 `+`/`-`/`~` 开头的行，末尾却总跟着「改了 add_argument 就更新基线」的提示，
+    # 于是 CI 的 job summary 永远只看到那句提示，看不出到底哪条参数不同。
+    diag = [l for l in lines if l.startswith(("+", "-", "~", "×", "*"))][:4]
+    tail = diag or lines[-3:]
     report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "main", "detail": tail})
     return "FAIL"
 
