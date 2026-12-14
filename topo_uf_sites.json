@@ -438,13 +438,14 @@
    "why": "domain 必须只含面引用顶点（全顶点→44 壳，多 3 个空壳）；壳号必须按首见重排（components 体积降序仅 2/41 同号，33/41 会挂错存量色）。测试：随机 120 组 + 边界 + 真实件；CLI 输出与迁移前 cmp 逐字节一致"
   },
   "uv/uv_probe.py::_islands.find": {
-   "key_space": "uv-corner",
-   "semantic": "角键",
-   "target_api": "lazy_union_find",
-   "root_policy": "ra→rb",
-   "output_policy": "需定契约",
-   "compatibility": "需定契约",
-   "status": "pending-uv"
+   "key_space": "uv-corner（R2：纯量化坐标键，无顶点身份）",
+   "semantic": "角键 = (round(u/eps), round(v/eps))，eps 默认 1e-4，调用点未显式传；同面角相连 + 同键角相连。与 R1 差在丢掉顶点身份 → 把 UV 重叠当连通",
+   "target_api": "core.topo.components（仅当口径改为 R1 时）",
+   "root_policy": "—",
+   "output_policy": "只返回岛数（int）；asset_profile 跨对象累加后写 uv.islands",
+   "compatibility": "待业务口径确认（**禁止并入 R1**）：R2 粗于 R1（golden 396 vs 408，全差集中在一个 15 面 UV 退化区被并成 1 块），方向对 >200 闸门是少报",
+   "status": "pending-uv",
+   "why": "消费方只有 asset_profile.py:107，输出 x.profile.json 全仓无读取方；文档（docs/002 >200 闸门、docs/723 双口径、e1_gate 只认 uv_islands_welded）都指向 R1，无一处提到这个字段 → 不是有意接受的口径。审计见 reports/asset_profile_r2_audit_2026-12-14.md，定性后再决定迁/改名/删"
   },
   "uv/uv_seam_metrics.py::chart_id.find": {
    "key_space": "face-space（判据：共享边两端 UV 全等）",
