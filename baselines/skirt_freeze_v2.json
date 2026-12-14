@@ -15,8 +15,7 @@
   "baselines/skirt_side_fix_card2.json": "a3c3df72dce1fa39cf32c38fc9586e3f4878f85415378f08a309f8e4fb598b2f",
   "baselines/skirt_weight_trim_card2.json": "143f43fc83091396043e7c275211bb2b2d5c5f11c3eef85e57d01a04d51d9f44",
   "baselines/skirt_residual_audit.json": "8b2057fe6567691bb57a65c6af4271147d769a382df4bfbcf60348e058921f8e",
-  "baselines/skirt_abduction_diag.json": "47554f9ee86d24dc4aa65a76c9462e9feb5ccfe534381c2426be95e81d5a33ff",
-  "asset:card2_repaired": "7fabec7566f703316bc7e644660d1238be748526a37a0115675722c5f5c0028f"
+  "baselines/skirt_abduction_diag.json": "47554f9ee86d24dc4aa65a76c9462e9feb5ccfe534381c2426be95e81d5a33ff"
  },
  "identity_change": {
   "skeleton_signature": "未变（骨名未改）",

@@ -1,0 +1,92 @@
+{
+ "gate": "BindingGate",
+ "gate_rev": 1,
+ "verdict": "PASS",
+ "verdict_reason": "blocking 规则全部通过",
+ "rules": [
+  {
+   "rule": "B01_objects_present",
+   "status": "PASS",
+   "detail": "网格/骨架齐",
+   "evidence": {
+    "armature": "RIG-geo",
+    "cloth": [
+     "cloth_long",
+     "cloth_top"
+    ]
+   }
+  },
+  {
+   "rule": "B02_skirt_chain",
+   "status": "PASS",
+   "detail": "8 列 × 3 层齐全",
+   "evidence": {
+    "root_parent": "DEF-pelvis.L"
+   }
+  },
+  {
+   "rule": "B03_required_groups",
+   "status": "PASS",
+   "detail": "必需顶点组齐",
+   "evidence": {}
+  },
+  {
+   "rule": "B04_weight_finite",
+   "status": "PASS",
+   "detail": "非有限 0 / 负权重 0",
+   "evidence": {
+    "nonfinite": 0,
+    "negative": 0
+   }
+  },
+  {
+   "rule": "B05_weight_normalized",
+   "status": "PASS",
+   "detail": "越界顶点 0（容差 0.010）",
+   "evidence": {
+    "nonnormalized": 0,
+    "tol": 0.01
+   }
+  },
+  {
+   "rule": "B06_max_influences",
+   "status": "PASS",
+   "detail": "超 4 影响顶点 0 / 实测最大 4",
+   "evidence": {
+    "over4": 0,
+    "max_influences": 4,
+    "per_object": {}
+   }
+  },
+  {
+   "rule": "B07_follow_declared",
+   "status": "PASS",
+   "detail": "bone_follow / 7fb0f07055166269",
+   "evidence": {
+    "driver_bones": [
+     "DEF-thigh.L",
+     "DEF-thigh.R"
+    ]
+   }
+  },
+  {
+   "rule": "B08_side_binding",
+   "status": "PASS",
+   "detail": "跨侧驱动网格：无",
+   "evidence": {
+    "mismatched": [],
+    "bone_head_x": {
+     "DEF-thigh.L": 0.0308,
+     "DEF-thigh.R": -0.0308
+    },
+    "detail": {}
+   }
+  }
+ ],
+ "counts": {
+  "PASS": 8,
+  "FAIL": 0,
+  "SKIP": 0,
+  "UNVERIFIED": 0
+ }
+}

@@ -1,0 +1,53 @@
+{
+ "schema": "skirt_binding_identity_doc/1",
+ "purpose": "三种身份分开管理；binding_revision 可直接进工况身份块",
+ "original": {
+  "schema": "skirt_binding_identity/1",
+  "asset": "card2_chain_skirt.blend",
+  "sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+  "skeleton": {
+   "identity": "4a3ba07337112d04",
+   "bones": 52
+  },
+  "geometry": {
+   "identity": "f3616e21144478e5",
+   "vertices": 48873,
+   "meshes": 11
+  },
+  "weight": {
+   "identity": "b6edf8e68904a00f",
+   "meshes": 11
+  },
+  "binding_revision": "2309323c2313f9fc",
+  "policy": "side_fix+trim4:protect_thigh",
+  "note": "skeleton 不变不代表协议兼容；权重变过就必须重测读数"
+ },
+ "repaired": {
+  "schema": "skirt_binding_identity/1",
+  "asset": "card2_v3_trim4_protect_thigh.blend",
+  "sha256": "6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2",
+  "skeleton": {
+   "identity": "4a3ba07337112d04",
+   "bones": 52
+  },
+  "geometry": {
+   "identity": "f3616e21144478e5",
+   "vertices": 48873,
+   "meshes": 11
+  },
+  "weight": {
+   "identity": "65960b9435ac2fcc",
+   "meshes": 11
+  },
+  "binding_revision": "6e782c6305cca391",
+  "policy": "side_fix+trim4:protect_thigh",
+  "note": "skeleton 不变不代表协议兼容；权重变过就必须重测读数"
+ },
+ "comparison": {
+  "skeleton": "SAME（骨名/层级/静置头尾未动）",
+  "geometry": "SAME（顶点数 48873、包围盒、顶点和一致）",
+  "weight": "CHANGED（组归属交换 + 交叉清除 + 4 影响裁剪）",
+  "binding_revision": "2309323c2313f9fc → 6e782c6305cca391"
+ },
+ "rule": "skeleton 不变 ≠ 协议兼容：权重变过，旧 36 格只能作历史证据"
+}

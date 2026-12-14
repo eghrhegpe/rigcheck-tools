@@ -1,0 +1,29 @@
+{
+ "schema": "skirt_freeze/1",
+ "round": "可逆性 + 指标语义 + 三身份",
+ "items": {
+  "skirt/skirt_side_fix.py": "5e5e9ed4e3654f0542fd8a7ad620f3213ef16a019090ecfe9f85e597bf48bcb7",
+  "skirt/skirt_weight_trim.py": "39c067bf5413033ca2dfb9719ccb89477d929871b0645225360268298446a88a",
+  "skirt/skirt_binding_identity.py": "b36ac8172f5959aafc41eea4b80b42cbd480aac03498d29dd30696a4d09ddea9",
+  "skirt/skirt_binding_gate.py": "e89665eb2aebd5049c949513edf6d4617601dbe95554f53c52618eefd197c347",
+  "baselines/skirt_side_fix_card2_v2.json": "95cfe77155ca939cfa18cf7a36863ca9b493ec0a177deca8444c4d6664ff8d33",
+  "baselines/skirt_weight_trim_card2_v2.json": "608635e0837ee40cbff705bac2340595a58181a21bfc0039e445571ca1afb52c",
+  "baselines/skirt_binding_identity.json": "b84a150afc9ad4b7970fcc3abf1c38747d46f77ba868c337225e612b723308ac",
+  "baselines/skirt_identity_lock_v3.json": "42a12ead6e3dd0962f29a51dee0dda0d2c2e98e83c395f4f8e4a6e5f519d650f",
+  "asset:card2_repaired_v2": "6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2"
+ },
+ "supersedes": {
+  "skirt_freeze_v2.json": "v2 冻结的是上一版修复资产；本轮修复脚本重写后另冻结 v3"
+ },
+ "identity": {
+  "skeleton": "4a3ba07337112d04",
+  "geometry": "f3616e21144478e5",
+  "weight": "65960b9435ac2fcc",
+  "binding_revision": "6e782c6305cca391"
+ },
+ "not_frozen": [
+  "穿透阈值（仍 null）",
+  "外展族读数",
+  "P2a-2 角度扫描"
+ ]
+}

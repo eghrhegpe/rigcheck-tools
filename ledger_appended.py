@@ -198,6 +198,12 @@ def apply(T):
     T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
+    T["skirt_binding_identity"] = {"file": "skirt/skirt_binding_identity.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "三身份分离：skeleton（骨名/层级/签名）/ geometry（网格+拓扑）/ weight（逐顶点组权重）各自哈希，合成 binding_revision；支持 --check 与 lock 冻结比对，不符即非零退出"}
+    T["skirt_round9_assemble"] = {"file": "skirt/skirt_round9_assemble.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "第九轮证据装订：四态侧别+可逆审计报告、三项 thigh 指标对照、三身份与 binding_revision、identity_lock_v3 与 freeze_v3，装订期逐项断言"}
     T["skirt_residual_audit"] = {"file": "skirt/skirt_residual_audit.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "残余穿透点归属审计：R1 最近列 / R2 主导权重 / R3 方位扇区三规则并列，显式报分歧；附深度分布与逐帧持续性"}

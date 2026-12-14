@@ -1,0 +1,14 @@
+{
+ "schema": "skirt_identity_lock/1",
+ "purpose": "下一轮 36 格重跑 / 角度扫描开工前必须逐项核对；任何一项不符不得静默继续",
+ "asset": "card2_v3_trim4_protect_thigh.blend",
+ "sha256": "6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2",
+ "skeleton_identity": "4a3ba07337112d04",
+ "geometry_identity": "f3616e21144478e5",
+ "weight_identity": "65960b9435ac2fcc",
+ "binding_revision": "6e782c6305cca391",
+ "driver_revision": "bf-2",
+ "follow_config_id": "7fb0f07055166269",
+ "protocol_expected": "v2（POSE_KEYS 含 follow_mode / follow_config_id / collision_mode）",
+ "how": "blender -b --factory-startup -P skirt/skirt_binding_identity.py -- <blend> --check baselines/skirt_identity_lock_v3.json"
+}

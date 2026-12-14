@@ -1,0 +1,242 @@
+{
+ "schema": "skirt_side_fix/2",
+ "asset": "card2_chain_skirt.blend",
+ "side_classes": [
+  "left",
+  "right",
+  "midline",
+  "unknown"
+ ],
+ "midline_rule": "|骨 x| < 15mm 判中线；中线与 unknown 都不得进入交换",
+ "midline_excluded": [
+  "DEF-breast.L",
+  "DEF-breast.R",
+  "DEF-pelvis.L",
+  "DEF-pelvis.R",
+  "DEF-shoulder.L",
+  "DEF-shoulder.R"
+ ],
+ "mesh_vs_vertex_rule": "侧别按网格判，不按顶点判 —— 腿件内侧顶点会越过 x=0，按顶点判会把 47.8 的质量误报成跨侧",
+ "primary_side_mapping": {
+  "arm_L": {
+   "mesh_side": "left",
+   "dominant": {
+    "DEF-upper_arm.R": "left"
+   }
+  },
+  "arm_R": {
+   "mesh_side": "right",
+   "dominant": {
+    "DEF-upper_arm.L": "right"
+   }
+  },
+  "foot_L": {
+   "mesh_side": "left",
+   "dominant": {
+    "DEF-toe.R": "left",
+    "DEF-foot.R": "left",
+    "DEF-shin.R": "left"
+   }
+  },
+  "foot_R": {
+   "mesh_side": "right",
+   "dominant": {
+    "DEF-foot.L": "right",
+    "DEF-toe.L": "right",
+    "DEF-shin.L": "right"
+   }
+  },
+  "hand_L": {
+   "mesh_side": "left",
+   "dominant": {
+    "DEF-forearm.R": "left",
+    "DEF-hand.R": "left"
+   }
+  },
+  "hand_R": {
+   "mesh_side": "right",
+   "dominant": {
+    "DEF-forearm.L": "right",
+    "DEF-hand.L": "right"
+   }
+  },
+  "leg_L": {
+   "mesh_side": "left",
+   "dominant": {
+    "DEF-shin.R": "left",
+    "DEF-thigh.R": "left",
+    "DEF-foot.R": "left",
+    "DEF-toe.R": "left"
+   }
+  },
+  "leg_R": {
+   "mesh_side": "right",
+   "dominant": {
+    "DEF-foot.L": "right",
+    "DEF-shin.L": "right",
+    "DEF-toe.L": "right",
+    "DEF-thigh.L": "right"
+   }
+  }
+ },
+ "swaps": [
+  {
+   "mesh": "arm_L",
+   "base": "DEF-upper_arm",
+   "action": "L->R"
+  },
+  {
+   "mesh": "arm_R",
+   "base": "DEF-upper_arm",
+   "action": "R->L"
+  },
+  {
+   "mesh": "foot_L",
+   "base": "DEF-toe",
+   "action": "L->R"
+  },
+  {
+   "mesh": "foot_L",
+   "base": "DEF-foot",
+   "action": "L->R"
+  },
+  {
+   "mesh": "foot_L",
+   "base": "DEF-shin",
+   "action": "L->R"
+  },
+  {
+   "mesh": "foot_R",
+   "base": "DEF-foot",
+   "action": "R->L"
+  },
+  {
+   "mesh": "foot_R",
+   "base": "DEF-toe",
+   "action": "R->L"
+  },
+  {
+   "mesh": "foot_R",
+   "base": "DEF-shin",
+   "action": "R->L"
+  },
+  {
+   "mesh": "hand_L",
+   "base": "DEF-forearm",
+   "action": "L->R"
+  },
+  {
+   "mesh": "hand_L",
+   "base": "DEF-hand",
+   "action": "L->R"
+  },
+  {
+   "mesh": "hand_R",
+   "base": "DEF-forearm",
+   "action": "R->L"
+  },
+  {
+   "mesh": "hand_R",
+   "base": "DEF-hand",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-shin",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-thigh",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-foot",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-toe",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-foot",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-shin",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-toe",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-thigh",
+   "action": "R->L"
+  }
+ ],
+ "dropped_cross_mass": {},
+ "cross_side_residual_before": {
+  "arm_L": 593.42,
+  "arm_R": 567.41,
+  "foot_L": 609.0,
+  "foot_R": 351.0,
+  "hand_L": 870.0,
+  "hand_R": 727.0,
+  "leg_L": 861.49,
+  "leg_R": 1121.87
+ },
+ "cross_side_residual_after": {
+  "arm_L": 0.0,
+  "arm_R": 0.0,
+  "foot_L": 0.0,
+  "foot_R": 0.0,
+  "hand_L": 0.0,
+  "hand_R": 0.0,
+  "leg_L": 0.0,
+  "leg_R": 0.0
+ },
+ "garment_or_midline_skips": [
+  {
+   "mesh": "cloth_long",
+   "skip_reason": "WRAPPED_GARMENT_MULTI_SIDE_DRIVE",
+   "sided_mass": 1812.83,
+   "why": "跨两侧的包裹件，中线附近被两条腿同时驱动；不按 x 判侧、不交换"
+  }
+ ],
+ "single_bone_isolation": {
+  "DEF-thigh.L": {
+   "moved_mesh": "leg_R",
+   "moved_mm": 6.2,
+   "idle_mesh": "leg_L",
+   "idle_mm": 0.0
+  },
+  "DEF-thigh.R": {
+   "moved_mesh": "leg_L",
+   "moved_mm": 5.33,
+   "idle_mesh": "leg_R",
+   "idle_mm": 0.0
+  }
+ },
+ "reversibility": {
+  "entries_compared": 48873,
+  "mismatch_count": 0,
+  "max_abs_diff": 0.0,
+  "forward_changed_entries": 43322,
+  "pass": true,
+  "note": "快照→交换→逆交换→逐顶点逐组名比较；误差必须 0，且正向必须真的改过东西"
+ },
+ "status": "PASS",
+ "skip_reason_codes": {
+  "WRAPPED_GARMENT_MULTI_SIDE_DRIVE": "包裹件绕一圈，中线附近两腿同时驱动，结构而非缺陷",
+  "MIDLINE_BONE_NO_SIDE": "中线骨侧别无定义",
+  "BONE_ABSENT": "网格上没有成对的同名组（不再因此跳过判定，仅记录）"
+ },
+ "saved": "/home/user/dev/AI-3d-model-library/_archive/work-2026-12-10/.work/side_fix_2026-12-14/card2_v3_sidefix.blend"
+}

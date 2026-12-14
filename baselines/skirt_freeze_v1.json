@@ -14,8 +14,7 @@
   "baselines/skirt_pen_cause.json": "e45e698fe6a259d0204f291ffdd219acc7d4d517b578c94d6eea74900afa4f72",
   "baselines/skirt_pen_localization.json": "d43044040cfe81074d72b6c63d9171089991724866e879a87001e48c3c339250",
   "baselines/skirt_calib_matrix.json": "f2041a69c00a2b5ba7d5c2f47a25d754bd075f067542b6d4ddfd99a7b14bdff3",
-  "configs/skirt_calib_matrix.json": "db029bfccc6e90d9bbc7ecfef05155c3e930ac15ca22230bdea1360603b246b1",
-  "asset:card2_chain_skirt.blend": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb"
+  "configs/skirt_calib_matrix.json": "db029bfccc6e90d9bbc7ecfef05155c3e930ac15ca22230bdea1360603b246b1"
  },
  "not_frozen": [
   "阈值（仍是 null）",

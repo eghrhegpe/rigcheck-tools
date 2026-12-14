@@ -1,0 +1,281 @@
+{
+ "schema": "skirt_binding_report/1",
+ "asset": {
+  "blend": "card2_v3_trim4_protect_thigh.blend",
+  "sha256": "6640e82884c767207f1e0c4bc4b6b9009f3f767f069e023a9c52c74843d3f2b2"
+ },
+ "objects": {
+  "armature": "RIG-geo",
+  "cloth": {
+   "cloth_long": {
+    "verts": 15654
+   },
+   "cloth_top": {
+    "verts": 12327
+   }
+  },
+  "missing": []
+ },
+ "bones": {
+  "root": "SKIRT-ROOT",
+  "root_parent": "DEF-pelvis.L",
+  "columns": [
+   {
+    "col": 0,
+    "layers": [
+     "SKIRT-0-0",
+     "SKIRT-0-1",
+     "SKIRT-0-2"
+    ]
+   },
+   {
+    "col": 1,
+    "layers": [
+     "SKIRT-1-0",
+     "SKIRT-1-1",
+     "SKIRT-1-2"
+    ]
+   },
+   {
+    "col": 2,
+    "layers": [
+     "SKIRT-2-0",
+     "SKIRT-2-1",
+     "SKIRT-2-2"
+    ]
+   },
+   {
+    "col": 3,
+    "layers": [
+     "SKIRT-3-0",
+     "SKIRT-3-1",
+     "SKIRT-3-2"
+    ]
+   },
+   {
+    "col": 4,
+    "layers": [
+     "SKIRT-4-0",
+     "SKIRT-4-1",
+     "SKIRT-4-2"
+    ]
+   },
+   {
+    "col": 5,
+    "layers": [
+     "SKIRT-5-0",
+     "SKIRT-5-1",
+     "SKIRT-5-2"
+    ]
+   },
+   {
+    "col": 6,
+    "layers": [
+     "SKIRT-6-0",
+     "SKIRT-6-1",
+     "SKIRT-6-2"
+    ]
+   },
+   {
+    "col": 7,
+    "layers": [
+     "SKIRT-7-0",
+     "SKIRT-7-1",
+     "SKIRT-7-2"
+    ]
+   }
+  ],
+  "missing": []
+ },
+ "groups": {
+  "required": [
+   "SKIRT-ROOT",
+   "SKIRT-0-0",
+   "SKIRT-0-1",
+   "SKIRT-0-2",
+   "SKIRT-1-0",
+   "SKIRT-1-1",
+   "SKIRT-1-2",
+   "SKIRT-2-0",
+   "SKIRT-2-1",
+   "SKIRT-2-2",
+   "SKIRT-3-0",
+   "SKIRT-3-1",
+   "SKIRT-3-2",
+   "SKIRT-4-0",
+   "SKIRT-4-1",
+   "SKIRT-4-2",
+   "SKIRT-5-0",
+   "SKIRT-5-1",
+   "SKIRT-5-2",
+   "SKIRT-6-0",
+   "SKIRT-6-1",
+   "SKIRT-6-2",
+   "SKIRT-7-0",
+   "SKIRT-7-1",
+   "SKIRT-7-2"
+  ],
+  "missing": []
+ },
+ "weights": {
+  "vertices_checked": 48873,
+  "nonfinite": 0,
+  "negative": 0,
+  "nonnormalized": 0,
+  "over4": 0,
+  "max_influences": 4,
+  "sum_tol": 0.01,
+  "per_object": {
+   "arm_L": {
+    "verts": 4503,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": -0.2352,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "arm_R": {
+    "verts": 4225,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.2368,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "cloth_long": {
+    "verts": 15654,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.0145,
+    "thigh_L": 962.8,
+    "thigh_R": 908.7,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   },
+   "cloth_top": {
+    "verts": 12327,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.0028,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "foot_L": {
+    "verts": 609,
+    "over4": 0,
+    "max_influences": 3,
+    "centroid_x": -0.0672,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "foot_R": {
+    "verts": 351,
+    "over4": 0,
+    "max_influences": 3,
+    "centroid_x": 0.079,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "hand_L": {
+    "verts": 870,
+    "over4": 0,
+    "max_influences": 2,
+    "centroid_x": -0.2997,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "hand_R": {
+    "verts": 727,
+    "over4": 0,
+    "max_influences": 2,
+    "centroid_x": 0.3001,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "head": {
+    "verts": 7090,
+    "over4": 0,
+    "max_influences": 3,
+    "centroid_x": 0.0002,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "leg_L": {
+    "verts": 1209,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": -0.0479,
+    "thigh_L": 0.0,
+    "thigh_R": 388.3,
+    "dominant_thigh": "DEF-thigh.R",
+    "side_ok": true
+   },
+   "leg_R": {
+    "verts": 1308,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.0481,
+    "thigh_L": 326.1,
+    "thigh_R": 0.0,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   }
+  }
+ },
+ "follow": {
+  "follow_mode": "bone_follow",
+  "follow_config_id": "7fb0f07055166269",
+  "driver_bones": [
+   "DEF-thigh.L",
+   "DEF-thigh.R"
+  ],
+  "driver_present": true
+ },
+ "side_binding": {
+  "bone_head_x": {
+   "DEF-thigh.L": 0.0308,
+   "DEF-thigh.R": -0.0308
+  },
+  "facing": "+Y（趾尖与头部同时朝 +Y）→ 解剖左 = -X",
+  "meshes": {
+   "cloth_long": {
+    "centroid_x": 0.0145,
+    "thigh_L": 962.8,
+    "thigh_R": 908.7,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   },
+   "leg_L": {
+    "centroid_x": -0.0479,
+    "thigh_L": 0.0,
+    "thigh_R": 388.3,
+    "dominant_thigh": "DEF-thigh.R",
+    "side_ok": true
+   },
+   "leg_R": {
+    "centroid_x": 0.0481,
+    "thigh_L": 326.1,
+    "thigh_R": 0.0,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   }
+  },
+  "mismatched": []
+ }
+}

@@ -58,6 +58,21 @@ def _r(rid, status, detail, evidence=None):
     return {"rule": rid, "status": status, "detail": detail, "evidence": evidence or {}}
 
 
+def sum_mass(rows, prefix):
+    """纯函数：跨顶点累加某前缀的权重质量。
+
+    单独拎出来是因为曾经把累计写进顶点循环、每点被重置，
+    把 cloth_long 的 932.7 报成 0.1 —— 这种统计器错误只能靠单元测试拦，不能靠业务断言碰巧发现。
+    rows: 可迭代，元素是 [(组名, 权重), ...]
+    """
+    total = 0.0
+    for row in rows:
+        for name, w in row:
+            if name.startswith(prefix):
+                total += w
+    return total
+
+
 def judge(report):
     """报告 → 逐规则四态 + 总判决。缺字段一律 UNVERIFIED，不猜。"""
     if not isinstance(report, dict) or report.get("schema") != SCHEMA:
@@ -211,13 +226,15 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
         gname = {vg.index: vg.name for vg in o.vertex_groups}
         o_over4 = 0
         o_max = 0
-        o_wL = o_wR = 0.0      # 必须按件累计：放在顶点循环里会被每点重置（曾因此把 932 报成 0.1）
+        # 按件累计：由 sum_mass 统一算，避免「放进顶点循环被每点重置」的历史 bug
+        mass_rows = []
         # 网格侧别按几何质心 x 的符号判（不靠名字；名字层在本仓已出过错）
         mw = o.matrix_world
         cx = sum((mw @ v.co).x for v in o.data.vertices) / max(len(o.data.vertices), 1)
         mesh_is_left = cx > 0
         for v in o.data.vertices:
             checked += 1
+            row = []
             s = 0.0
             n_inf = 0
             wL = wR = 0.0
@@ -234,10 +251,11 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
                 nm = gname.get(g.group, "")
                 if nm == "DEF-thigh.R":
                     wR += wv
-                    o_wR += wv
                 elif nm == "DEF-thigh.L":
                     wL += wv
-                    o_wL += wv
+                if nm:
+                    row.append((nm, wv))
+            mass_rows.append(row)
             max_inf = max(max_inf, n_inf)
             o_max = max(o_max, n_inf)
             if n_inf > MAX_INFLUENCES:
@@ -250,6 +268,8 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
             if (not mesh_is_left) and wL > 1e-4 and wR <= 1e-4:
                 cross_R += 1
             max_cross = max(max_cross, min(wL, wR))
+        o_wL = sum_mass(mass_rows, "DEF-thigh.L")
+        o_wR = sum_mass(mass_rows, "DEF-thigh.R")
         dom = "DEF-thigh.L" if o_wL > o_wR else ("DEF-thigh.R" if o_wR > o_wL else None)
         wL, wR = o_wL, o_wR
         per_obj[o.name] = {"verts": len(o.data.vertices), "over4": o_over4, "max_influences": o_max,

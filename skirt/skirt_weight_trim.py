@@ -59,6 +59,8 @@ def _rank(name, weight, protect):
 
 
 def trim(o, n, protect=()):
+    """返回 (changed, removed_sum, max_err, thigh_sums)。thigh_sums 把「原始保留」与「归一后」分开：
+    raw_before / raw_after / norm_after 三个数各自可解释，不再让一个 retention 同时表达两件事。"""
     """保留前 n 个有效影响并归一；返回 (changed_verts, removed_weights_sum, max_sum_err).
 
     protect：按前缀保护（"DEF-thigh." / "SKIRT-"）。naive 策略下只按权重排——
@@ -69,25 +71,33 @@ def trim(o, n, protect=()):
     changed = 0
     removed = 0.0
     max_err = 0.0
+    sums = {"raw_before": 0.0, "raw_after": 0.0, "norm_after": 0.0, "removed_total": 0.0}
+    is_thigh = lambda gi: gname.get(gi, "").startswith("DEF-thigh.")
     for v in list(o.data.vertices):
         ws = [(g.group, g.weight) for g in v.groups if g.weight > 0]
+        sums["raw_before"] += sum(w for gi, w in ws if is_thigh(gi))
         if len(ws) <= n:
             s = sum(w for _, w in ws)
             max_err = max(max_err, abs(s - 1.0))
+            sums["raw_after"] += sum(w for gi, w in ws if is_thigh(gi))
+            sums["norm_after"] += sum(w for gi, w in ws if is_thigh(gi))
             continue
         ws.sort(key=lambda t: _rank(gname.get(t[0], ""), t[1], protect), reverse=True)
         keep, kill = ws[:n], ws[n:]
         for gi, w in kill:
             removed += w
+            sums["removed_total"] += w
             o.vertex_groups[gi].remove([v.index])
         s = sum(w for _, w in keep)
         if s <= 1e-12:
             continue
+        sums["raw_after"] += sum(w for gi, w in keep if is_thigh(gi))
+        sums["norm_after"] += sum(w for gi, w in keep if is_thigh(gi)) / s
         for gi, w in keep:
             o.vertex_groups[gi].add([v.index], w / s, "REPLACE")
         max_err = max(max_err, abs(sum(w for _, w in keep) / s - 1.0))
         changed += 1
-    return changed, removed, max_err
+    return changed, removed, max_err, sums
 
 
 def _eval_positions(objs, dg):
@@ -132,9 +142,15 @@ def main():
     before_top = {o.name: _top_groups(o) for o in orig}
     stats = {}
     for o, d in zip(orig, dups):
-        c, rem, err = trim(d, a.max_influences, PROTECT_POLICY[a.policy])
+        c, rem, err, sums = trim(d, a.max_influences, PROTECT_POLICY[a.policy])
         stats[o.name] = {"changed_verts": c, "removed_weight_sum": round(rem, 2),
-                         "max_sum_err": err, "verts": len(o.data.vertices)}
+                         "max_sum_err": err, "verts": len(o.data.vertices),
+                         "thigh_weight_raw_before": round(sums["raw_before"], 2),
+                         "thigh_weight_raw_after": round(sums["raw_after"], 2),
+                         "thigh_weight_normalized_after": round(sums["norm_after"], 2),
+                         "thigh_mass_retention_raw": (round(sums["raw_after"] / sums["raw_before"], 4)
+                                                      if sums["raw_before"] else None),
+                         "thigh_mass_delta_normalized": round(sums["norm_after"] - sums["raw_after"], 2)}
     after_top = {d.name: _top_groups(d) for d in dups}
 
     dg = bpy.context.evaluated_depsgraph_get()

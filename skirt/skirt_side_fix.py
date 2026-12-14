@@ -1,26 +1,26 @@
-"""skirt_side_fix.py — B08 侧映射修复（交换肢体网格的 L/R 顶点组归属）+ 单骨隔离验证
+"""skirt_side_fix.py — B08 侧映射修复：侧别分类 → 组交换 → 交叉残差清理 → 可逆性审计
 
-    # ① 只诊断，不写盘
-    blender -b --factory-startup -P skirt/skirt_side_fix.py -- <blend> --dry-run --out side_report.json
-    # ② 修：写到新文件，绝不覆盖源资产
+    blender -b --factory-startup -P skirt/skirt_side_fix.py -- <blend> --dry-run --report r.json
     blender -b --factory-startup -P skirt/skirt_side_fix.py -- <blend> --out fixed.blend --report r.json
 
-判据（为什么是「换组」而不是「改骨名」）：
-    · 布片 cloth_long 的 thigh 权重落在**同名骨所在的那一侧**（空间正确）；
-    · 四肢网格（leg/arm/hand/foot）的权重落在**同名骨的对侧**（镜像正确、空间错误）。
-    两套口径不同源，所以缺陷在四肢的组归属，不在骨名。改骨名会把布片一起推翻，
-    而且会让历史上所有以骨名为键的读数失去物理可复现性（旧读数仍是「那根骨」，新名字指另一个位置）。
-    因此：保留骨名与层级，交换四肢网格的 L/R 组归属，并把「骨名侧 ≠ 解剖侧」写进约定。
+侧别是四态，不是两态（评审要求）：
+    LEFT / RIGHT / MIDLINE / UNKNOWN
+    · MIDLINE：|骨 x| < 15mm（shoulder / pelvis / breast 都在 x=0）——**不得进入交换**
+    · UNKNOWN：骨表里查不到——同样不得进入交换
+    · 朝向 +Y（趾尖与头部都在 +Y 侧，已实测）⇒ 解剖左 = −X
 
-交换规则（数据驱动，不按名字猜）：
-    对一个网格上的每个 (base.L, base.R) 组对，统计权重质量落在「同名骨侧」还是「对侧」；
-    对侧质量 > 同侧质量 × 2 才交换（避免把躯干类双片衣物误换）。
-    DEF-breast 不参与（躯干衣物左右可混合，且与 B08 无关），只在报告里列出。
+判定链（每层都留证据）：
+    ① 骨侧 / 网格侧（anatomical_side）
+    ② 主归属是否一致（primary_side_mapping）
+    ③ 交换（只对「单侧件 + 两侧骨都在 + 对侧质量 > 同侧 × 2」）
+    ④ 交叉残差清理（交换只改主归属，小权重不会自己消失；两遍执行）
+    ⑤ 单骨隔离（摆一侧，另一侧位移 ≈ 0）
+    ⑥ 可逆性（快照 → 交换 → 逆交换 → 逐顶点逐组名比较，误差必须 0，且正向必须真改动过）
 
-修完必须过（--verify 段，不通过 rc=1）：
-    · 每个肢体网格的主导 thigh/arm/foot 组所对应的骨，x 符号与网格质心 x 符号一致；
-    · 交叉质量 = 0（对侧骨权重总和 < 1e-6）；
-    · 单骨隔离：把一侧 thigh 摆 20°，另一侧腿件质心位移 < 0.5mm。
+SKIP 必须带原因码：
+    WRAPPED_GARMENT_MULTI_SIDE_DRIVE   包裹件（cloth_long 绕一圈，中线附近两腿同时驱动）
+    MIDLINE_BONE_NO_SIDE               中线骨，侧别无定义
+    BONE_ABSENT                        网格上没有成对的同名组
 """
 import argparse
 import json
@@ -30,18 +30,54 @@ import sys
 SIDED_BASES = ("DEF-thigh", "DEF-shin", "DEF-foot", "DEF-toe",
                "DEF-upper_arm", "DEF-forearm", "DEF-hand", "DEF-shoulder")
 SKIP_BASES = ("DEF-breast",)
-MIDLINE_TOL_M = 0.015   # |骨 x| < 15mm 视为中线骨（shoulder/pelvis/breast 都在 x=0），侧别无定义，不参与交换
+MIDLINE_TOL_M = 0.015
+# 顶点侧别带：|x| < 20mm 的顶点不按 x 判侧（内腿贴中线），计为 ambiguous 而不是 cross
+MIDLINE_VERTEX_TOL_M = 0.02
 SWAP_RATIO = 2.0
 ISOLATION_TOL_MM = 0.5
 ISOLATION_ANGLE_DEG = 20.0
+REVERSIBLE_TOL = 1e-9
+
+LEFT, RIGHT, MIDLINE, UNKNOWN = "left", "right", "midline", "unknown"
 
 
-def _bone_x(arm):
-    return {b.name: (arm.matrix_world @ b.matrix_local).to_translation().x for b in arm.data.bones}
+def anatomical_side(x, tol=MIDLINE_TOL_M):
+    """朝向 +Y 时解剖左 = −X；|x| < tol 判中线。"""
+    if x is None:
+        return UNKNOWN
+    if abs(x) < tol:
+        return MIDLINE
+    return LEFT if x < 0 else RIGHT
 
 
-def _mesh_stats(o, bx):
-    """→ {group: {"agree": mass, "wrong": mass}}，只统计 SIDED_BASES 里的组。"""
+def bone_side_table(arm):
+    tbl = {}
+    for b in arm.data.bones:
+        x = (arm.matrix_world @ b.matrix_local).to_translation().x
+        tbl[b.name] = {"x": round(x, 4), "side": anatomical_side(x)}
+    return tbl
+
+
+def _centroid(o):
+    vs = o.data.vertices
+    n = max(len(vs), 1)
+    return tuple(sum((o.matrix_world @ v.co)[i] for v in vs) / n for i in range(3))
+
+
+def mesh_side(o):
+    return anatomical_side(_centroid(o)[0])
+
+
+def group_mass(o, bside):
+    """→ {组名: {agree, wrong, side, bone_x}}。
+
+    侧别按**网格**判，不按顶点判：腿件本来就贴着中线，其内侧顶点会越过 x=0，
+    若按顶点 x 判侧，会把同一条腿的内侧判成「跨侧」（实测 47.8 全是这种假阳性）。
+    所以：单侧件整件算一侧，只有「骨侧 ≠ 网格侧」的组才算交叉质量。
+    """
+    mside = mesh_side(o)
+    if mside in (MIDLINE, UNKNOWN):
+        return {}
     gname = {vg.index: vg.name for vg in o.vertex_groups}
     out = {}
     for vg in o.vertex_groups:
@@ -49,109 +85,158 @@ def _mesh_stats(o, bx):
         if not n.endswith((".L", ".R")):
             continue
         base = n.rsplit(".", 1)[0]
-        if base not in SIDED_BASES or n not in bx:
+        info = bside.get(n)
+        if base not in SIDED_BASES or not info or info["side"] in (MIDLINE, UNKNOWN):
             continue
-        if abs(bx[n]) < MIDLINE_TOL_M:      # 中线骨：左右同名同位置，侧别无定义
-            continue
-        agree = wrong = 0.0
+        m = 0.0
         for v in o.data.vertices:
             for g in v.groups:
-                if gname.get(g.group) != n:
-                    continue
-                x = (o.matrix_world @ v.co).x
-                if (x > 0) == (bx[n] > 0):
-                    agree += g.weight
-                else:
-                    wrong += g.weight
-        out[n] = {"agree": round(agree, 2), "wrong": round(wrong, 2), "bone_x": round(bx[n], 4)}
+                if gname.get(g.group) == n:
+                    m += g.weight
+        same = (info["side"] == mside)
+        out[n] = {"agree": round(m if same else 0.0, 2), "wrong": round(0.0 if same else m, 2),
+                  "side": info["side"], "bone_x": info["x"]}
     return out
 
 
-def _centroid_x(o):
-    vs = o.data.vertices
-    return sum((o.matrix_world @ v.co).x for v in vs) / max(len(vs), 1)
+def sided_mass_any(o, bside):
+    """某件上所有「有侧别骨」组的权重总和（不看对错），用于识别包裹件。"""
+    gname = {vg.index: vg.name for vg in o.vertex_groups}
+    tot = 0.0
+    for v in o.data.vertices:
+        for g in v.groups:
+            n = gname.get(g.group, "")
+            base = n.rsplit(".", 1)[0] if n.endswith((".L", ".R")) else ""
+            if base in SIDED_BASES and bside.get(n, {}).get("side") in (LEFT, RIGHT):
+                tot += g.weight
+    return tot
 
 
-def probe(objs, bx):
+def probe(objs, bside):
     rep = {}
     for o in objs:
-        st = _mesh_stats(o, bx)
-        bases = {}
-        for n, d in st.items():
-            base, side = n.rsplit(".", 1)
-            bases.setdefault(base, {})[side] = d
-        decisions = {}
-        for base, sides in bases.items():
+        gm = group_mass(o, bside)
+        bybase = {}
+        for n, d in gm.items():
+            base, s = n.rsplit(".", 1)
+            bybase.setdefault(base, {})[s] = d
+        decisions, skips = {}, {}
+        for base, sides in bybase.items():
+            if base in SKIP_BASES:
+                skips[base] = "MIDLINE_BONE_NO_SIDE"
+                continue
+            if len(sides) < 2:
+                # 单侧同名组是常见形态（leg_L 只有 thigh.L）：照样按质量判，
+                # 只要质量落在对侧就必须改名，不能因为「没有成对」就跳过。
+                pass
             agree = sum(d["agree"] for d in sides.values())
             wrong = sum(d["wrong"] for d in sides.values())
-            decisions[base] = {"agree_side_mass": round(agree, 2), "wrong_side_mass": round(wrong, 2),
+            decisions[base] = {"agree_side_mass": round(agree, 2),
+                               "wrong_side_mass": round(wrong, 2),
                                "swap": wrong > agree * SWAP_RATIO}
-        rep[o.name] = {"centroid_x": round(_centroid_x(o), 4), "groups": st, "decisions": decisions}
+        rep[o.name] = {"centroid": [round(v, 4) for v in _centroid(o)],
+                       "mesh_side": mesh_side(o), "groups": gm,
+                       "decisions": decisions, "skips": skips}
     return rep
 
 
-def apply_swaps(objs, rep):
-    """按 decisions 交换组名；先改临时名，避免 L↔R 互相覆盖。"""
+def _snapshot(objs):
+    """逐顶点逐**组名**快照——用名字而非组索引，交换出错才看得出来。"""
+    snap = {}
+    for o in objs:
+        gname = {vg.index: vg.name for vg in o.vertex_groups}
+        rows = []
+        for v in o.data.vertices:
+            rows.append({gname.get(g.group, "?"): round(g.weight, 9)
+                         for g in v.groups if g.weight > 0})
+        snap[o.name] = rows
+    return snap
+
+
+def _compare(a, b):
+    bad, worst = 0, 0.0
+    for name, rows in a.items():
+        other = b.get(name, [])
+        for i, row in enumerate(rows):
+            o2 = other[i] if i < len(other) else {}
+            for k in set(row) | set(o2):
+                d = abs(row.get(k, 0.0) - o2.get(k, 0.0))
+                if d > REVERSIBLE_TOL:
+                    bad += 1
+                    worst = max(worst, d)
+    return bad, worst
+
+
+def swap_pairs(objs, rep):
+    import bpy  # 显式：本模块顶层不 import bpy，保证 gate/测试侧可纯 py 使用
     log = []
     for o in objs:
         for base, d in rep[o.name]["decisions"].items():
             if not d["swap"]:
                 continue
             gl, gr = base + ".L", base + ".R"
-            has_l = gl in o.vertex_groups
-            has_r = gr in o.vertex_groups
-            if not (has_l or has_r):
-                continue
+            has_l, has_r = gl in o.vertex_groups, gr in o.vertex_groups
             if has_l and has_r:
                 o.vertex_groups[gl].name = "__tmp__" + gl
                 o.vertex_groups[gr].name = gl
                 o.vertex_groups["__tmp__" + gl].name = gr
                 log.append({"mesh": o.name, "base": base, "action": "swap"})
             elif has_l:
-                if gr not in o.vertex_groups:
-                    o.vertex_groups[gl].name = gr
-                    log.append({"mesh": o.name, "base": base, "action": "L->R"})
-            else:
-                if gl not in o.vertex_groups:
-                    o.vertex_groups[gr].name = gl
-                    log.append({"mesh": o.name, "base": base, "action": "R->L"})
+                o.vertex_groups[gl].name = gr
+                log.append({"mesh": o.name, "base": base, "action": "L->R"})
+            elif has_r:
+                o.vertex_groups[gr].name = gl
+                log.append({"mesh": o.name, "base": base, "action": "R->L"})
     return log
 
 
-def _is_single_sided(o):
-    return abs(_centroid_x(o)) > 0.03
+def undo(objs, log):
+    """逆交换：swap 再做一次即还原；单向改名反向改回。"""
+    import bpy
+    for item in reversed(log):
+        o = bpy.data.objects[item["mesh"]]
+        base, act = item["base"], item["action"]
+        gl, gr = base + ".L", base + ".R"
+        if act == "swap":
+            o.vertex_groups[gl].name = "__tmp__" + gl
+            o.vertex_groups[gr].name = gl
+            o.vertex_groups["__tmp__" + gl].name = gr
+        elif act == "L->R":
+            o.vertex_groups[gr].name = gl
+        elif act == "R->L":
+            o.vertex_groups[gl].name = gr
 
 
-def drop_cross(objs, bx):
-    """单侧件上删掉对侧骨权重并重新归一 —— 交换组名只能改「主归属」，
-    残留的对侧小权重（leg_R 里 8.8%）不会自己消失。包裹件不动。
+def drop_cross(objs, bside):
+    """单侧件清掉「骨侧 ≠ 网格侧」的整组权重并逐点归一。
 
-    两遍：先算出每个顶点要删什么、剩下怎么归一，再统一落盘。
-    一边遍历 v.groups 一边 remove/add 会让读数错乱（实测 leg_R 权重和误差 0.41）。
+    两遍执行：边遍历 v.groups 边 remove 会让读数错乱（实测权重和误差 0.41）。
     """
     dropped = {}
     for o in objs:
-        if not _is_single_sided(o):
+        mside = mesh_side(o)
+        if mside in (MIDLINE, UNKNOWN):
+            continue
+        dead = {vg.index for vg in o.vertex_groups
+                if vg.name.endswith((".L", ".R"))
+                and bside.get(vg.name, {}).get("side") in (LEFT, RIGHT)
+                and bside[vg.name]["side"] != mside}
+        if not dead:
             continue
         gname = {vg.index: vg.name for vg in o.vertex_groups}
         plan, mass = [], 0.0
         for v in o.data.vertices:
-            x = (o.matrix_world @ v.co).x
-            kill, keep = [], []
-            for g in v.groups:
-                n = gname.get(g.group, "")
-                if n.endswith((".L", ".R")) and n in bx and abs(bx[n]) >= MIDLINE_TOL_M \
-                        and (x > 0) != (bx[n] > 0):
-                    kill.append(g.group)
-                    mass += g.weight
-                elif g.weight > 0:
-                    keep.append((g.group, g.weight))
+            kill = [g.group for g in v.groups if g.group in dead]
             if not kill:
                 continue
-            s = sum(w for _, w in keep)
-            if s <= 1e-9:
-                continue
-            plan.append((v.index, kill, [(gi, w / s) for gi, w in keep]))
+            keep = [(g.group, g.weight) for g in v.groups if g.group not in dead and g.weight > 0]
+            s_keep = sum(w for _, w in keep)
+            for g in v.groups:
+                if g.group in dead:
+                    mass += g.weight
+            if s_keep <= 1e-9:
+                continue                      # 全是对侧权重：交给上游，不在这里清零
+            plan.append((v.index, kill, [(gi, w / s_keep) for gi, w in keep]))
         for vi, kill, keep in plan:
             for gi in kill:
                 o.vertex_groups[gi].remove([vi])
@@ -162,31 +247,10 @@ def drop_cross(objs, bx):
     return dropped
 
 
-def verify(arm, objs, bx):
-    """三件事：主导组侧、交叉质量、单骨隔离。
-
-    单侧件（|质心 x| > 30mm 的肢体网格）要求交叉质量 = 0；
-    包裹件（cloth_long 跨两侧）只报交叉占比，判 SKIP —— 衣服本身就是绕一圈的，
-    前后中线附近被两条腿同时驱动是结构而非缺陷。
-    """
+def isolation(arm, objs):
     import bpy
     from mathutils import Quaternion
 
-    # 1) 主导组侧
-    dom_ok, dom_bad = [], []
-    for o in objs:
-        st = _mesh_stats(o, bx)
-        if not st:
-            continue
-        cx = _centroid_x(o)
-        for n, d in st.items():
-            if d["agree"] >= 1.0 and abs(cx) > 0.03:
-                (dom_ok if (cx > 0) == (bx[n] > 0) else dom_bad).append("%s:%s" % (o.name, n))
-    # 2) 交叉质量
-    cross = {o.name: round(sum(d["wrong"] for d in _mesh_stats(o, bx).values()), 3) for o in objs}
-    mixed = {o.name: not _is_single_sided(o) for o in objs}
-
-    # 3) 单骨隔离
     for pb in arm.pose.bones:
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
@@ -199,39 +263,71 @@ def verify(arm, objs, bx):
             ev = o.evaluated_get(dg)
             me = ev.to_mesh()
             vs = [ev.matrix_world @ v.co for v in me.vertices]
-            out[o.name] = [sum(p.x for p in vs) / len(vs), sum(p.y for p in vs) / len(vs),
-                           sum(p.z for p in vs) / len(vs)]
+            out[o.name] = [sum(p[i] for p in vs) / len(vs) for i in range(3)]
             ev.to_mesh_clear()
         return out
 
+    legs = [o.name for o in objs if o.name.startswith("leg")]
     res = {}
     for bone in ("DEF-thigh.L", "DEF-thigh.R"):
         for pb in arm.pose.bones:
             pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         base = cents()
-        arm.pose.bones[bone].rotation_quaternion = Quaternion((0.0, -1.0, 0.0),
-                                                             ISOLATION_ANGLE_DEG * 3.141592653589793 / 180)
+        arm.pose.bones[bone].rotation_quaternion = Quaternion(
+            (0.0, -1.0, 0.0), ISOLATION_ANGLE_DEG * 3.141592653589793 / 180)
         now = cents()
-        moves = {n: round(((now[n][0] - base[n][0]) ** 2 + (now[n][1] - base[n][1]) ** 2
-                           + (now[n][2] - base[n][2]) ** 2) ** 0.5 * 1000, 2) for n in base}
-        res[bone] = moves
+        moved = {n: round(sum((now[n][i] - base[n][i]) ** 2 for i in range(3)) ** 0.5 * 1000, 2)
+                 for n in base}
+        top = max(legs, key=lambda n: moved[n])
+        low = min(legs, key=lambda n: moved[n])
+        res[bone] = {"moved_mesh": top, "moved_mm": moved[top],
+                     "idle_mesh": low, "idle_mm": moved[low]}
     for pb in arm.pose.bones:
         pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+    return res
 
-    legs = [n for n in res["DEF-thigh.L"] if n.startswith("leg")]
-    iso_ok = True
-    detail = {}
-    for bone, other in (("DEF-thigh.L", "DEF-thigh.R"), ("DEF-thigh.R", "DEF-thigh.L")):
-        moved = max(legs, key=lambda n: res[bone][n])
-        rest = min(legs, key=lambda n: res[bone][n])
-        detail[bone] = {"moved_mesh": moved, "moved_mm": res[bone][moved],
-                        "idle_mesh": rest, "idle_mm": res[bone][rest]}
-        iso_ok = iso_ok and res[bone][rest] < ISOLATION_TOL_MM
-    bad_cross = {k: v for k, v in cross.items() if v >= 1e-6 and not mixed[k]}
-    return {"dominant_side_ok": len(dom_ok), "dominant_side_bad": dom_bad,
-            "cross_mass": cross, "garment_mixed_skip": sorted([k for k, v in mixed.items() if v]),
-            "bad_cross": bad_cross, "isolation": detail, "isolation_ok": iso_ok,
-            "pass": (not dom_bad) and (not bad_cross) and iso_ok}
+
+def verify(arm, objs, bside):
+    import bpy
+
+    dom_bad, residual, skips = [], {}, []
+    mapping = {}
+    for o in objs:
+        gm = group_mass(o, bside)
+        if not gm:
+            continue
+        mside = mesh_side(o)
+        wrong = round(sum(d["wrong"] for d in gm.values()), 3)
+        residual[o.name] = wrong
+        mapping[o.name] = {"mesh_side": mside,
+                           "dominant": {n: d["side"] for n, d in gm.items()
+                                        if d["agree"] >= d["wrong"]}}
+        for n, d in gm.items():
+            if d["agree"] >= 1.0 and mside in (LEFT, RIGHT) and d["side"] != mside:
+                dom_bad.append("%s:%s" % (o.name, n))
+        if wrong > 1e-6:
+            skips.append({"mesh": o.name,
+                          "skip_reason": "WRAPPED_GARMENT_MULTI_SIDE_DRIVE"
+                          if mside in (MIDLINE, UNKNOWN) else None,
+                          "cross_mass": wrong})
+    for o in objs:
+        if mesh_side(o) in (MIDLINE, UNKNOWN):
+            m = sided_mass_any(o, bside)
+            if m > 1e-6:
+                skips.append({"mesh": o.name, "skip_reason": "WRAPPED_GARMENT_MULTI_SIDE_DRIVE",
+                              "sided_mass": round(m, 2),
+                              "why": "跨两侧的包裹件，中线附近被两条腿同时驱动；不按 x 判侧、不交换"})
+    iso = isolation(arm, objs)
+    iso_ok = all(v["idle_mm"] < ISOLATION_TOL_MM for v in iso.values())
+    single_bad = {k: v for k, v in residual.items()
+                  if v >= 1e-6 and mesh_side(bpy.data.objects[k]) in (LEFT, RIGHT)}
+    return {"primary_side_mapping": mapping,
+            "cross_side_residual_after": residual,
+            "dominant_side_violations": dom_bad,
+            "garment_or_midline_skips": [s for s in skips if s.get("skip_reason")],
+            "single_bone_isolation": iso,
+            "isolation_ok": iso_ok,
+            "pass": (not dom_bad) and iso_ok and (not single_bad)}
 
 
 def main():
@@ -246,28 +342,61 @@ def main():
     bpy.ops.wm.open_mainfile(filepath=a.blend)
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     objs = [o for o in bpy.data.objects if o.type == "MESH"]
-    bx = _bone_x(arm)
+    bside = bone_side_table(arm)
 
-    before = probe(objs, bx)
+    before = probe(objs, bside)
+    midline = sorted([n for n, v in bside.items() if v["side"] == MIDLINE and n.endswith((".L", ".R"))])
+    unknown = sorted([n for n, v in bside.items() if v["side"] == UNKNOWN])
+
     report = {"asset": os.path.basename(a.blend), "mode": "dry-run" if a.dry_run else "apply",
-              "before": before, "swaps": [], "after": None, "verify": None}
+              "bone_side_table": bside, "midline_excluded": midline, "unknown_bones": unknown,
+              "before": before, "swaps": [], "dropped_cross_mass": {},
+              "reversibility": None, "cross_side_residual_before": {}, "after": None,
+              "verify": None, "saved": None}
+
+    for o in objs:
+        gm = group_mass(o, bside)
+        if gm:
+            report["cross_side_residual_before"][o.name] = round(sum(d["wrong"] for d in gm.values()), 3)
+
     if not a.dry_run:
-        report["swaps"] = apply_swaps(objs, before)
-        report["dropped_cross_mass"] = drop_cross(objs, bx)
-        report["after"] = probe(objs, bx)
-        report["verify"] = verify(arm, objs, bx)
+        snap0 = _snapshot(objs)
+        log = swap_pairs(objs, before)
+        snap1 = _snapshot(objs)
+        undo(objs, log)
+        snap2 = _snapshot(objs)
+        bad, worst = _compare(snap0, snap2)
+        fwd_bad, _ = _compare(snap0, snap1)
+        report["reversibility"] = {
+            "entries_compared": sum(len(r) for r in snap0.values()),
+            "mismatch_count": bad, "max_abs_diff": worst,
+            "forward_changed_entries": fwd_bad,
+            "pass": bad == 0 and fwd_bad > 0,
+            "note": "快照→交换→逆交换→逐顶点逐组名比较；误差必须 0，且正向必须真的改过东西",
+        }
+        # 可逆性测试把改动撤回去了，这里必须重新施加，否则后面验的是原样资产
+        log = swap_pairs(objs, before)
+        report["swaps"] = log
+        report["dropped_cross_mass"] = drop_cross(objs, bside)
+        report["after"] = probe(objs, bside)
+        report["verify"] = verify(arm, objs, bside)
+
+    if a.out and not a.dry_run:
+        report["saved"] = os.path.abspath(a.out)
+        bpy.ops.wm.save_as_mainfile(filepath=report["saved"])
     if a.report:
         open(a.report, "w", encoding="utf-8").write(json.dumps(report, ensure_ascii=False, indent=1))
-    if a.out and not a.dry_run:
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out))
-        report["saved"] = os.path.abspath(a.out)
+
+    v = report["verify"] or {}
     print("SIDEFIX %s" % json.dumps({
-        "swaps": len(report["swaps"]), "meshes": sorted({s["mesh"] for s in report["swaps"]}),
-        "verify": (report["verify"] or {}).get("pass"),
-        "cross_mass": (report["verify"] or {}).get("cross_mass"),
-        "dropped": report.get("dropped_cross_mass"),
-        "isolation": (report["verify"] or {}).get("isolation")}, ensure_ascii=False))
-    return 0 if (a.dry_run or (report["verify"] or {}).get("pass")) else 1
+        "swaps": len(report["swaps"]),
+        "reversible": (report["reversibility"] or {}).get("pass"),
+        "reversibility_entries": (report["reversibility"] or {}).get("entries_compared"),
+        "verify": v.get("pass"),
+        "cross_after": v.get("cross_side_residual_after"),
+        "midline_excluded": len(midline),
+        "isolation": v.get("single_bone_isolation")}, ensure_ascii=False))
+    return 0 if (a.dry_run or (v.get("pass") and (report["reversibility"] or {}).get("pass"))) else 1
 
 
 if __name__ == "__main__":
