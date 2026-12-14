@@ -73,6 +73,7 @@ def _audit(raw):
             "residual_azimuth_in_col2_sector": sum(1 for p in d["top_points"]
                                                    if 67.5 <= p["azimuth_deg"] <= 112.5),
             "residual_azimuth_sample": len(d["top_points"]),
+            "top_points": d["top_points"],
             "residual_azimuth_note": "top 采样里 6/8 落在 2 号列扇区（67.5–112.5°），"
                                      "另 2 个离群点就是三规则一致的那 2 个（7.6° / 63.4°）",
             "leg_width_mm_note": "card2 受驱动腿 bbox 宽 89mm（前轮），列间距 115.5mm > 89mm "
