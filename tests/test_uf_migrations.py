@@ -733,3 +733,174 @@ def test_face_shells_real_mesh_golden():
     random.Random(11).shuffle(keys)
     sc = {k: ef[k] for k in keys}
     assert UT.face_shells(vi, sc) == old
+
+
+# ================= B2-6 第三站：uv_area_budget 的壳段与岛段
+# 一个文件里两种关系、两种契约强度：
+#   壳段 shell_of_vertices —— 顶点空间 / 面共享顶点；壳号=首见序，跨版本硬契约（对存量 JSON）
+#   岛段 face_uv_islands   —— uv-corner / (焊后 id, round4 uv)；只进 set/计数，划分正确即可
+# 冻结副本自带 _LegacyUF，不依赖被测模块内是否还留着那个类。
+class _LegacyUF:
+    def __init__(self):
+        self.p = []
+
+    def new(self):
+        self.p.append(len(self.p))
+        return len(self.p) - 1
+
+    def find(self, a):
+        while self.p[a] != a:
+            self.p[a] = self.p[self.p[a]]
+            a = self.p[a]
+        return a
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[rb] = ra
+
+
+def legacy_shell_of_vertices(faces, remap):
+    """冻结：uv_area_budget.shell_of_vertices 迁移前实现。"""
+    uf = _LegacyUF()
+    vmap = {}
+
+    def shell_of(v1b):
+        if v1b not in vmap:
+            vmap[v1b] = uf.new()
+        return vmap[v1b]
+
+    for vi, _ti in faces:
+        base = remap.get(vi[0], vi[0])
+        for v in vi[1:]:
+            b = remap.get(v, v)
+            a_id, b_id = shell_of(base), shell_of(b)
+            if a_id != b_id:
+                uf.union(a_id, b_id)
+    root_new = {}
+    for v1b, sid in list(vmap.items()):
+        r = uf.find(sid)
+        if r not in root_new:
+            root_new[r] = len(root_new)
+        vmap[v1b] = root_new[r]
+    return vmap, len(root_new)
+
+
+def legacy_face_uv_islands(faces, vts, n_v, n_vt, remap):
+    """冻结：main() 里那段内联岛并查集（迁移前实现）。"""
+    def norm(i, n):
+        return i - 1 if i > 0 else n + i
+
+    loop_uf = _LegacyUF()
+    loop_key = {}
+    face_meta = {}
+    for k, (vi, ti) in enumerate(faces):
+        if len(ti) < 3 or any(t is None for t in ti):
+            continue
+        ids, keys = [], []
+        for v, t in zip(vi, ti):
+            v0 = norm(v, n_v)
+            t0 = norm(t, n_vt)
+            coord = (round(vts[t0][0], 4), round(vts[t0][1], 4)) if 0 <= t0 < n_vt else None
+            wk = remap.get(v0 + 1, v0 + 1)
+            ids.append(loop_uf.new())
+            keys.append((wk, coord))
+        for i in range(len(ids)):
+            loop_uf.union(ids[i], ids[(i + 1) % len(ids)])
+        for i, k2 in enumerate(keys):
+            if k2 in loop_key:
+                loop_uf.union(loop_key[k2], ids[i])
+            else:
+                loop_key[k2] = ids[i]
+        face_meta[k] = ids[0]
+    isl_lab = {}
+    for loop_id in face_meta.values():
+        r = loop_uf.find(loop_id)
+        if r not in isl_lab:
+            isl_lab[r] = len(isl_lab)
+    return {k: isl_lab[loop_uf.find(loop_id)] for k, loop_id in face_meta.items()}
+
+
+def uv_ab_cases(n=120):
+    """随机 (faces, vts, n_v, n_vt, remap)：含 None vt、越界 vt、负索引、焊后折叠。"""
+    rnd = random.Random(20261215)
+    for _ in range(n):
+        nv = rnd.randint(1, 8)
+        nvt = rnd.randint(0, 8)
+        vts = [(round(rnd.random(), 3), round(rnd.random(), 3)) for _ in range(nvt)]
+        faces = []
+        for _ in range(rnd.randint(0, 10)):
+            k = rnd.choice([3, 3, 3, 4])
+            if rnd.random() < 0.15:
+                vi = [-rnd.randint(1, nv) for _ in range(k)]          # OBJ 负索引
+            else:
+                vi = [rnd.randint(1, nv) for _ in range(k)]
+            ti = [None if rnd.random() < 0.15 else rnd.randint(0, nvt + 1) for _ in range(k)]
+            faces.append((vi, ti))
+        remap = {}
+        for i in range(1, nv + 1):
+            remap[i] = rnd.randint(1, i)                              # 只向小号折叠 = 焊接
+        yield faces, vts, nv, nvt, remap
+
+
+def test_uv_area_budget_shells_random_bitwise():
+    """壳段：vmap 字典与壳数都要逐位相同（壳号=首见序，换序会挂错存量的颜色）。"""
+    import uv.uv_area_budget as AB
+    for faces, _vts, _nv, _nvt, remap in uv_ab_cases():
+        old = legacy_shell_of_vertices(faces, remap)
+        new = AB.shell_of_vertices(faces, remap)
+        assert old == new, (faces, old, new)
+
+
+def test_uv_area_budget_islands_random_bitwise():
+    """岛段：面→岛号与岛数逐位相同（划分正确即可，但这里连编号也复刻了）。"""
+    import uv.uv_area_budget as AB
+    for faces, vts, nv, nvt, remap in uv_ab_cases():
+        old = legacy_face_uv_islands(faces, vts, nv, nvt, remap)
+        new = AB.face_uv_islands(faces, vts, nv, nvt, remap)
+        assert old == new, (faces, vts, old, new)
+
+
+def test_uv_area_budget_boundaries():
+    """空网格 / 全无 vt / 未引用顶点 / 只共享顶点 —— 与旧实现逐位一致。"""
+    import uv.uv_area_budget as AB
+    assert AB.shell_of_vertices([], {}) == legacy_shell_of_vertices([], {}) == ({}, 0)
+    assert AB.face_uv_islands([], [], 3, 0, {}) == {}
+    # 全部 vt=None：旧实现一个面都不收 → 空岛表
+    none_vt = [([1, 2, 3], [None, None, None])]
+    assert AB.face_uv_islands(none_vt, [(0.0, 0.0)], 3, 1, {}) == legacy_face_uv_islands(
+        none_vt, [(0.0, 0.0)], 3, 1, {}) == {}
+    # 未引用顶点：不进 vmap（否则会多出空壳）
+    one = [([1, 2, 3], [1, 2, 3])]
+    vmap, n = AB.shell_of_vertices(one, {4: 4, 5: 5})
+    assert n == 1 and set(vmap) == {1, 2, 3}, (vmap, n)
+    # 两面只共享一个顶点 → 面共享顶点口径下是 1 壳（边连通会给 2）
+    corner = [([1, 2, 3], [1, 2, 3]), ([3, 4, 5], [3, 4, 5])]
+    assert AB.shell_of_vertices(corner, {})[1] == 1
+    assert legacy_shell_of_vertices(corner, {})[1] == 1
+
+
+def test_uv_area_budget_real_mesh_bitwise():
+    """真实件：壳段 41 壳 / 岛段 408 岛，vmap 与面→岛表都要与冻结实现完全相同。"""
+    import hashlib
+    import rigcheck_util
+    import uv.uv_area_budget as AB
+    p = HERE / GOLDEN_OBJ
+    if not p.is_file():
+        print("skip: 基线 obj 不在")
+        return
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == GOLDEN_SHA256, \
+        "基线资产变了：先确认 golden 再更新 GOLDEN_SHA256"
+    _verts, vts, faces = AB.parse_obj(str(p))
+    n_v, _coords, _fs, remap, _nw = rigcheck_util.load_obj_faces(str(p))
+    n_vt = len(vts)
+
+    old_vmap, old_n = legacy_shell_of_vertices(faces, remap)
+    new_vmap, new_n = AB.shell_of_vertices(faces, remap)
+    assert old_n == new_n == 41, (old_n, new_n)
+    assert old_vmap == new_vmap
+
+    old_isl = legacy_face_uv_islands(faces, vts, n_v, n_vt, remap)
+    new_isl = AB.face_uv_islands(faces, vts, n_v, n_vt, remap)
+    assert len(set(new_isl.values())) == 408, len(set(new_isl.values()))
+    assert old_isl == new_isl

@@ -81,11 +81,6 @@
    "line": 57
   },
   {
-   "site": "uv/uv_area_budget.py",
-   "func": "find",
-   "line": 64
-  },
-  {
    "site": "uv/uv_probe.py",
    "func": "_islands.find",
    "line": 45
@@ -433,13 +428,14 @@
    "why": "本次只当 comps 分组键；下游 per-comp 找最高点补 pin，比的是划分不是编号"
   },
   "uv/uv_area_budget.py::find": {
-   "key_space": "uv-corner",
-   "semantic": "角键",
-   "target_api": "lazy_union_find",
-   "root_policy": "ra→rb",
-   "output_policy": "需定契约",
-   "compatibility": "需定契约",
-   "status": "pending-uv"
+   "key_space": "两种关系：vertex（壳段）/ uv-corner（岛段）",
+   "semantic": "原 class UF —— 动态开点的通用并查集，被 shell_of_vertices（面共享顶点）与 UV 岛段（焊后 id + round4 uv）共用；迁移后整个类删除，两段各自委派 core.topo.components",
+   "target_api": "core.topo.components（两段各自）",
+   "root_policy": "—（两段都按首见序重排，不读代表元）",
+   "output_policy": "壳段：vmap{焊后1-based顶点: 壳号}，壳号=面遍历首见序（跨版本硬契约，对存量 JSON）；岛段：{面下标: 岛号}，岛号只进 set/计数",
+   "compatibility": "E2 + E3：CLI JSON 逐字节相同（41 壳 / 408 岛）；golden vmap 与面→岛表与冻结实现完全相等",
+   "status": "migrated",
+   "why": "domain 必须只含面引用顶点（全顶点→44 壳，多 3 个空壳）；壳号必须按首见重排（components 体积降序仅 2/41 同号，33/41 会挂错存量色）。测试：随机 120 组 + 边界 + 真实件；CLI 输出与迁移前 cmp 逐字节一致"
   },
   "uv/uv_probe.py::_islands.find": {
    "key_space": "uv-corner",

@@ -53,55 +53,100 @@ def parse_obj(path):
     return rigcheck_util.load_obj_vt(path)
 
 
-class UF:
-    def __init__(self):
-        self.p = []
-
-    def new(self):
-        self.p.append(len(self.p))
-        return len(self.p) - 1
-
-    def find(self, a):
-        while self.p[a] != a:
-            self.p[a] = self.p[self.p[a]]
-            a = self.p[a]
-        return a
-
-    def union(self, a, b):
-        ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.p[rb] = ra
-
-
 def shell_of_vertices(faces, remap):
-    """0.1mm 焊后 3D 连通壳的唯一实现 → (vmap, n_shell)。
+    """0.1mm 焊后 3D 连通壳 → (vmap, n_shell)。
 
     vmap 键是 1-based 焊后代表顶点，值是 0..n_shell-1 的壳号。CLI 与 /api/area3d
     必须共用这一份：两处各写 union-find，壳号会漂移（实测与 part_peek 的 component
     同数量但顶点匹配仅 18%），颜色就会挂到错误的壳上——比没有图更糟。
+
+    key_space=vertex（域=面引用到的焊后顶点）；relation=**面共享顶点**（面内星形
+    union，共享一个顶点即同壳，**不是**边连通）；连通划分委托 core.topo.components。
+
+    **壳号 = 面遍历首见序**，这是跨版本硬契约：viewer_serve 拿现算壳号去对存量
+    area_budget JSON 的 shells[i]（颜色由 area_share 现算），换序等于给错壳上色。
+    components 给的是体积降序标签，所以这里必须显式按首见重排：域内顶点先按面遍历
+    编号，壳号 = 该壳最小节点下标升序，与旧实现逐位相同。域只含面引用到的顶点，
+    未引用顶点不进 components，否则会多出空壳（golden 实测 41 → 44）。
     """
-    uf = UF()
-    vmap = {}
+    from core.topo import components   # 局部导入：与本文件其他迁移点同惯例
 
-    def shell_of(v1b):
-        if v1b not in vmap:
-            vmap[v1b] = uf.new()
-        return vmap[v1b]
-
+    rank, order, star = {}, [], []
     for vi, _ti in faces:
-        base = remap.get(vi[0], vi[0])
-        for v in vi[1:]:
+        ids = []
+        for v in vi:
             b = remap.get(v, v)
-            a_id, b_id = shell_of(base), shell_of(b)
-            if a_id != b_id:
-                uf.union(a_id, b_id)
-    root_new = {}
-    for v1b, sid in list(vmap.items()):
-        r = uf.find(sid)
-        if r not in root_new:
-            root_new[r] = len(root_new)
-        vmap[v1b] = root_new[r]
-    return vmap, len(root_new)
+            r = rank.get(b)
+            if r is None:
+                r = rank[b] = len(order)
+                order.append(b)
+            ids.append(r)
+        star.extend((ids[0], x) for x in ids[1:])
+
+    if not order:                      # 没有面：旧实现同样返回空映射
+        return {}, 0
+    labels, _sizes = components(len(order), star)
+    lab, vmap = {}, {}
+    for b in order:                    # 首见序遍历 → 壳号 0,1,2… 与旧 root_new 同序
+        r = int(labels[rank[b]])
+        if r not in lab:
+            lab[r] = len(lab)
+        vmap[b] = lab[r]
+    return vmap, len(lab)
+
+
+def face_uv_islands(faces, vts, n_v, n_vt, remap):
+    """UV 岛标签：{面下标: 岛号}，岛号 0 起、按面遍历首见编号。
+
+    只返回「有完整 vt」的面；无 vt 或角数 <3 的面不出现——调用方按 dict 取，天然对位
+    （R38-F41 的教训：别用「有效面计数器」按下标取，会整体错位）。
+
+    key_space=uv-corner；relation=(0.1mm 焊后代表顶点, round4 uv) —— 与 uv_peek 的
+    R1 同义：同面相邻角相连、同键角相连。连通划分委托 core.topo.components。
+    岛号只被「每壳岛数 / 全局岛数 / 面→岛」消费，不进配色，所以只需划分正确；
+    这里仍按首见重排，让同一件在新旧实现下拿到逐位相同的岛号。
+    """
+    from core.topo import components
+
+    def norm(i, n):
+        return i - 1 if i > 0 else n + i
+
+    keys_of_face, offset, n_corner = {}, {}, 0
+    for k, (vi, ti) in enumerate(faces):
+        if len(ti) < 3 or any(t is None for t in ti):
+            continue
+        offset[k] = n_corner
+        ks = []
+        for v, t in zip(vi, ti):
+            v0 = norm(v, n_v)
+            t0 = norm(t, n_vt)
+            coord = (round(vts[t0][0], 4), round(vts[t0][1], 4)) if 0 <= t0 < n_vt else None
+            ks.append((remap.get(v0 + 1, v0 + 1), coord))
+            n_corner += 1
+        keys_of_face[k] = ks
+
+    if not keys_of_face:
+        return {}
+
+    pairs, first = [], {}
+    for k, ks in keys_of_face.items():
+        base = offset[k]
+        ids = [base + i for i in range(len(ks))]
+        for i in range(len(ids)):                 # 同面相邻角成环相连
+            pairs.append((ids[i], ids[(i + 1) % len(ids)]))
+        for i, key in enumerate(ks):              # 同 (顶点, uv) 角相连
+            j = first.setdefault(key, ids[i])
+            if j != ids[i]:
+                pairs.append((j, ids[i]))
+
+    labels, _sizes = components(n_corner, pairs)
+    lab, out = {}, {}
+    for k in sorted(keys_of_face):                # 面序遍历 → 岛号首见序
+        r = int(labels[offset[k]])
+        if r not in lab:
+            lab[r] = len(lab)
+        out[k] = lab[r]
+    return out
 
 
 def vertex_shell_map(src):
@@ -218,45 +263,14 @@ def main():
     vmap, n_shell = shell_of_vertices(faces, remap)
 
     # ---------------- 岛（UV 空间连通块，坐标键口径，与 uv_peek 对齐）----------------
-    loop_uf = UF()
-    loop_key = {}
     # R38-F41/F47：face_meta 用**面索引**做键（dict），不用 list append ——
     # 原实现只给「有完整 vt 的面」append，三角化却按全部面 enumerate：
     # 前面夹一个无 vt 面 → 下标整体错位（合法面拿到别的面的 sh/isl，尾部还会漏），
     # 且错位后 ti 里是 None → norm(None) 抛 TypeError。dict 键对位，天然免疫。
-    face_meta = {}  # 面索引 k -> (shell, 该面首个 loop id)；岛标签在所有 union 之后再解析
-    for k, (vi, ti) in enumerate(faces):
-        if len(ti) < 3 or any(t is None for t in ti):
-            continue
-        ids, keys = [], []
-        for v, t in zip(vi, ti):
-            v0 = norm(v, n_v)
-            t0 = norm(t, n_vt)
-            coord = (round(vts[t0][0], 4), round(vts[t0][1], 4)) if 0 <= t0 < n_vt else None
-            wk = remap.get(v0 + 1, v0 + 1)
-            ids.append(loop_uf.new())
-            keys.append((wk, coord))
-        for i in range(len(ids)):
-            loop_uf.union(ids[i], ids[(i + 1) % len(ids)])
-        for i, k2 in enumerate(keys):
-            if k2 in loop_key:
-                loop_uf.union(loop_key[k2], ids[i])
-            else:
-                loop_key[k2] = ids[i]
-        face_meta[k] = (vmap[remap.get(vi[0], vi[0])], ids[0])
-
-    # 岛标签必须在**所有 union 结束后**再解析（中途的 root 会随后续 union 失效，
-    # 提前记 root 会把同一个岛数成多个——与 uv_peek 的 415 口径对不上的根因）
-    isl_lab = {}
-    for _sh, loop_id in face_meta.values():
-        r = loop_uf.find(loop_id)
-        if r not in isl_lab:
-            isl_lab[r] = len(isl_lab)
-    n_island = len(isl_lab)
-    # R38-F47：这里一次性把 root 换成**岛标签**并存回；下游只读标签，不再二次解析
-    # （原实现把已解析的标签又当 root 键查 isl_lab，命中别的岛就把面归错）。
-    face_meta = {k: (sh, isl_lab[loop_uf.find(loop_id)])
-                 for k, (sh, loop_id) in face_meta.items()}
+    isl_of_face = face_uv_islands(faces, vts, n_v, n_vt, remap)
+    face_meta = {k: (vmap[remap.get(faces[k][0][0], faces[k][0][0])], isl)
+                 for k, isl in isl_of_face.items()}   # 面索引 k -> (shell, 岛号)
+    n_island = len(set(isl_of_face.values()))
 
     # ---------------- 三角化 + 面积 ----------------
     P = np.array(verts, dtype=np.float64)
