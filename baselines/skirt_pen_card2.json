@@ -1,0 +1,68 @@
+{
+ "_note": "裙穿透第二资产证据冻结（card2）：静止态、峰值、60 帧曲线、两种姿态的 pose_sweep 读数，全部为本机实跑。只做记录，不改判据——A1 阶段不参与任何 PASS/FAIL 判定。",
+ "asset_id": "miko_card2_full_body_skirt",
+ "asset": "_archive/work-2026-12-10/.work/tripo_h35_miko_2026-12-08/card2_chain_skirt.blend",
+ "asset_note": "资产在 _archive 里（不入 git）。找不到时测试 SKIP 并打印原因；文件存在但 sha256 对不上必须 FAIL（防止同路径换件后仍显示已标定）。",
+ "asset_fingerprint": {
+  "sha256": "8d969a6525f02e6b2cfc9802213b935a7e2c9cae02cd1cfd126de59bb4cf2efb",
+  "size_bytes": 4028976,
+  "mtime_note": "mtime 不入指纹：拷贝/恢复会改 mtime 而不改几何，sha256 才代表内容。"
+ },
+ "skeleton_signature": {
+  "armature": "RIG-geo",
+  "bones": 52,
+  "skirt_chain": {"cols": 8, "layers": 3, "bones": 24, "root": "SKIRT-ROOT"},
+  "leg_bones": ["DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-toe.L"],
+  "sorted_bone_name_sha1_16": "a9f53c38267f9391",
+  "series_note": "与 card1（miko 基线）排序骨名 sha1 完全相同：同一骨架体系、不同几何。它检验的是「换几何」，不是「换骨架体系」。"
+ },
+ "invocation": [
+  "blender", "-b", "<asset>", "--factory-startup", "-P", "skirt/skirt_pose_frames.py", "--",
+  "card2_pose", "THRESH=10.0",
+  "--objs", "cloth_long,cloth_top", "--legs", "leg_L,leg_R",
+  "--legbones", "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L"
+ ],
+ "measurement_params": {
+  "thresh_mm": 10.0,
+  "drive": "KEYS [(1,0),(12,0),(34,45),(52,45),(60,0)] 度，绕 DEF-thigh.L 髋轴，60 帧",
+  "depth_definition": "skirt_pen_core.depths 逐顶点沿腿面法线口径；n = 该帧超 thresh 的顶点数",
+  "frames_sampled": 60,
+  "gate_source": "L.PEN_GATE（configs/skirt_pen_gate.json），本记录只读不改"
+ },
+ "rest_ref": {
+  "f": 1,
+  "depth_mm": 10.632,
+  "over_thresh_points": 2,
+  "why_this_frame": "f1/f12 驱动角为 0°，是未驱动静止态；fix_verify 静态读数同为 10.63mm，两条独立路径互证。"
+ },
+ "peak": {"f": 34, "depth_mm": 17.972, "over_thresh_points": 15},
+ "tolerance_mm": 0.15,
+ "delta_mm": 7.340,
+ "delta_note": "Δ = peak 17.972 − rest 10.632 = 7.340mm。与 miko 的 Δ 19.052mm 不是同一量级，正说明「绝对阈值同时混算了静止贴合与动画新增」这件事。",
+ "nonmonotonic_note": "曲线非单调：f26 出现全段最小 2.797mm/0 点（腿摆到该角度时腿面从裙内侧让开），f34 才是峰值。所以「用全段最小值当 rest」是错的，rest 只能取未驱动的 f1。",
+ "static_cross_check": {
+  "fix_verify": "max=10.63mm@f1 n_peak=7 edges150_max=0 stretch_max=1.00x disp_max=0.0mm frames_over=60",
+  "note": "frames_over=60 指 60 帧全部超过 legacy 单点线 10mm。这是记录事实，不在 A1 阶段据此改判据。"
+ },
+ "pose_sweep": {
+  "script": "skirt/skirt_pose_sweep.py（第二探测器口径，不与上方 pen 口径并排比较）",
+  "gather": {"skirt_faces": 25669, "leg_verts": 2949},
+  "rest": {"pen": 173, "max_mm": 29.37, "zones": {"DEF-thigh.R": 98, "DEF-shin.R": 2, "DEF-thigh.L": 70, "DEF-shin.L": 3}},
+  "hip_45": {"pen": 455, "max_mm": 116.73, "zones": {"DEF-shin.L": 162, "DEF-thigh.L": 199, "DEF-thigh.R": 94}}
+ },
+ "asset_space": {
+  "cloth_long_verts": 15654,
+  "cloth_long_z": [-0.384, 0.271],
+  "cloth_top_verts": 12327,
+  "height_m": 0.271
+ },
+ "calibrated_at": "2026-12-14",
+ "status": "evidence_frozen_only",
+ "status_note": "证据已冻结，判据未标定。此条目不等于「card2 已通过 PenGate」，也不等于「10mm 对 card2 有效」。",
+ "compared_to_miko": {
+  "rest_mm": 4.473,
+  "peak_mm": 23.525,
+  "delta_mm": 19.052,
+  "evidence": "baselines/skirt_pen_miko.json"
+ }
+}

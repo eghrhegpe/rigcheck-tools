@@ -1,7 +1,18 @@
 {
  "_note": "裙穿透回归钉子：miko（L07）裙卡 60 帧抬腿摆动的逐帧峰值与静止读数。数值由本机实跑得到，用于改名层/几何核/门槛改动后的等价回归。",
  "asset": "_archive/work-2026-12-10/.work/tripo_h35_miko_2026-12-08/card1_chain_skirt.blend",
- "asset_note": "资产在 _archive 里（不入 git）。找不到时测试 SKIP 并打印原因，不假绿。",
+ "asset_note": "资产在 _archive 里（不入 git）。找不到时测试 SKIP 并打印原因，不假绿；文件存在但 sha256 对不上必须 FAIL。",
+ "asset_fingerprint": {
+  "sha256": "c9a1eda7e1c89d6472e20cfeccca98af3b9779f4b222e3586e6e3ab639f67282",
+  "size_bytes": 3997976
+ },
+ "skeleton_signature": {
+  "armature": "RIG-geo",
+  "bones": 52,
+  "skirt_chain": {"cols": 8, "layers": 3, "bones": 24, "root": "SKIRT-ROOT"},
+  "sorted_bone_name_sha1_16": "a9f53c38267f9391",
+  "series_note": "与 card2 排序骨名 sha1 相同：同一骨架体系、不同几何。"
+ },
  "invocation": [
   "blender", "-b", "<asset>", "--factory-startup", "-P", "skirt/skirt_pose_frames.py", "--",
   "miko_pose", "THRESH=10.0",

@@ -10,6 +10,7 @@
     资产在 _archive（不入 git）——找不到就 SKIP 并以 0 退出，不假绿；
     显式指定：RK_MIKO_BLEND=/path/to/card1_chain_skirt.blend
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -39,6 +40,19 @@ def _blender():
 
 
 class PenBaseline(unittest.TestCase):
+    def test_fingerprint(self):
+        blend = _blend()
+        if blend is None:
+            self.skipTest("资产不在本机（_archive 不入 git）：%s" % BASE["asset"])
+        want = BASE["asset_fingerprint"]["sha256"]
+        h = hashlib.sha256()
+        with open(blend, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        got = h.hexdigest()
+        self.assertEqual(got, want, "资产指纹不符：同路径换件后基线不能继续宣称覆盖（%s… vs %s…）"
+                         % (got[:12], want[:12]))
+
     def test_miko_peak(self):
         blend = _blend()
         if blend is None:
