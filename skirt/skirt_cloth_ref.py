@@ -19,6 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, math
 import numpy as np
+from core.topo import components_map
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outd = argv[0], argv[1]
@@ -81,19 +82,7 @@ real.hide_render = True
 # ── 腰口 pin：整圈 z ≥ 0.515 权重 1；另外每个连通块各自的最上沿也 pin 住
 #    （两层裙 + 缝断开后会有多个岛，没 pin 到的岛会整片掉下去）──
 me = sim.data
-par = list(range(len(me.vertices)))
-def find(x):
-    while par[x] != x:
-        par[x] = par[par[x]]
-        x = par[x]
-    return x
-for e in me.edges:
-    a, b = find(e.vertices[0]), find(e.vertices[1])
-    if a != b:
-        par[a] = b
-comps = {}
-for v in me.vertices:
-    comps.setdefault(find(v.index), []).append(v.index)
+comps = components_map(len(me.vertices), [tuple(e.vertices) for e in me.edges])
 vg = sim.vertex_groups.new(name="PIN_WAIST")
 pins = set()
 PIN_TOP = float(os.environ.get("PIN_TOP", "0.515"))

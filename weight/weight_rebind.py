@@ -313,26 +313,16 @@ def mix_share(z, z0, z1, power=1.0):
 
 
 def vertex_islands(nverts, edges):
-    """连通分量（并查集，纯 python 够快：25k 顶点/50k 边毫秒级）。返回每个顶点的岛根 id。"""
+    """连通分量 → 每顶点的岛标签（np.int32，长度 = 顶点数）。
+
+    实现走 `core.topo.components`（唯一实现源）。**标签是体积降序编号，不是稳定身份**：
+    同一岛内标签相同、不同岛不同，但编号本身跨轮次/跨网格不可比——`island_signature`
+    就是为此存在的（顶点数 + z/x 范围）。现存消费方（`leak_preview._island_rows` 只拿
+    标签当 `ids == r` 的掩码，行序按 flagged/nv 排）不依赖编号值。
+    """
     import numpy as np
-    parent = list(range(int(nverts)))
-
-    def find(x):
-        root = x
-        while parent[root] != root:
-            root = parent[root]
-        while parent[x] != root:
-            parent[x], x = root, parent[x]
-        return root
-
-    for a, b in edges:
-        ra, rb = find(int(a)), find(int(b))
-        if ra != rb:
-            parent[ra] = rb
-    out = np.empty(int(nverts), dtype=np.int32)
-    for i in range(int(nverts)):
-        out[i] = find(i)
-    return out
+    from core.topo import components
+    return components(int(nverts), edges)[0].astype(np.int32)
 
 
 def island_signature(nv, bb_mm):

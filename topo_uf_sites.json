@@ -116,11 +116,6 @@
    "line": 57
   },
   {
-   "site": "skirt/skirt_cloth_ref.py",
-   "func": "find",
-   "line": 85
-  },
-  {
    "site": "uv/uv_area_budget.py",
    "func": "find",
    "line": 64
@@ -149,16 +144,6 @@
    "site": "uv/uv_topology.py",
    "func": "face_shells.find",
    "line": 68
-  },
-  {
-   "site": "weight/weight_ops.py",
-   "func": "islands.find",
-   "line": 61
-  },
-  {
-   "site": "weight/weight_rebind.py",
-   "func": "vertex_islands.find",
-   "line": 320
   },
   {
    "site": "weld_remap.py",
@@ -479,8 +464,9 @@
    "target_api": "core.topo.components_map",
    "root_policy": "ra→rb",
    "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending"
+   "compatibility": "分组等价：只比划分（键未被消费）",
+   "status": "migrated",
+   "why": "本次只当 comps 分组键；下游 per-comp 找最高点补 pin，比的是划分不是编号"
   },
   "uv/uv_area_budget.py::find": {
    "key_space": "uv-corner",
@@ -542,8 +528,9 @@
    "target_api": "core.topo.components_map（同形）",
    "root_policy": "ra→rb",
    "output_policy": "root→[v] 字典",
-   "compatibility": "root→[v] 字典",
-   "status": "pending"
+   "compatibility": "仅划分等价 + 值升序；键编号不可比",
+   "status": "migrated",
+   "why": "现存唯一消费方 back_panel_fix 只取 .values() 看岛大小（<8 顶点小岛计数），不读键"
   },
   "weight/weight_rebind.py::vertex_islands.find": {
    "key_space": "vertex",
@@ -551,8 +538,9 @@
    "target_api": "core.topo.components",
    "root_policy": "rb→ra",
    "output_policy": "root ids",
-   "compatibility": "root ids",
-   "status": "pending"
+   "compatibility": "划分等价 + dtype int32 + 形状不变；编号不可比",
+   "status": "migrated",
+   "why": "leak_preview 只用 ids==r 做掩码、行序按 flagged/nv 排，稳定身份走 island_signature(nv,bbox)；tests 只断言同岛同 id"
   },
   "weld_remap.py::distance_remap.find": {
    "key_space": "vertex",

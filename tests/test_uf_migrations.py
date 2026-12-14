@@ -216,3 +216,36 @@ def test_crop_shell_size_choice():
                 if sizes else 0
             assert abs(old_val - target) == abs(new_val - target), \
                 (nv, F, target, old_val, new_val)
+
+
+# ---------------- B2-3（weight 2 + skirt 1）：ra→rb 反向族
+def test_weight_ops_islands_partition_and_order():
+    """`islands` 的键换成了体积降序标签（旧=顶点下标），只比划分；组内下标必须升序。"""
+    import weight.weight_ops as wo
+    for nv, edges in cases():
+        isl = wo.islands(nv, edges)
+        got = {}
+        for k, vs in isl.items():
+            assert vs == sorted(vs), (nv, k, vs)
+            for v in vs:
+                got[v] = k
+        assert len(got) == nv
+        old = legacy_roots(nv, edges, "a")
+        assert partition([got[i] for i in range(nv)]) == partition(old), (nv, edges)
+
+
+def test_weight_rebind_vertex_islands_partition_and_dtype():
+    """`vertex_islands` 的 docstring 说「根 id」，实际消费方只当掩码用；契约钉 dtype/形状 + 划分。"""
+    import weight.weight_rebind as wr
+    for nv, edges in cases():
+        ids = wr.vertex_islands(nv, edges)
+        assert ids.shape == (nv,), (nv, ids.shape)
+        assert ids.dtype == np.int32, ids.dtype
+        assert partition(ids.tolist()) == partition(legacy_roots(nv, edges, "a")), (nv, edges)
+
+
+def test_skirt_cloth_ref_uses_shared_primitive():
+    """bpy 脚本不能 import（无 blender），退一步钉源码：内联并查集不许回潮。"""
+    src = (HERE / "skirt" / "skirt_cloth_ref.py").read_text(encoding="utf-8")
+    assert "while par[" not in src
+    assert "components_map(" in src

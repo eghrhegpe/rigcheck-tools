@@ -55,23 +55,15 @@ def adjacency(me):
 
 
 def islands(n, edges):
-    """并查集分岛 → {根: [顶点下标...]}（下标升序，稳定）。"""
-    par = list(range(n))
+    """分岛 → {岛标签: [顶点下标...]}（组内下标升序）。
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    for a, b in edges:
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[ra] = rb
-    out = defaultdict(list)
-    for i in range(n):
-        out[find(i)].append(i)
-    return dict(out)
+    实现走 `core.topo.components_map`（唯一实现源）。**标签是体积降序编号，不是稳定身份**：
+    只保证「同岛同键、异岛异键」；要跨轮次比岛请用顶点数/包围盒这类签名（见
+    `weight_rebind.island_signature`）。现存调用方（`back_panel_fix.py`）只取 `.values()`
+    看大小，不依赖键值。
+    """
+    from core.topo import components_map
+    return components_map(n, edges)
 
 
 # ── 权重 ─────────────────────────────────────────────────────────────────────
