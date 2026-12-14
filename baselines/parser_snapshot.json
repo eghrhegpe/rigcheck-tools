@@ -53,10 +53,12 @@
   "objface",
   "overlay",
   "partadjudicate",
+  "partaxis",
   "partbinding",
   "partblender",
   "partclassify",
   "partmanifest",
+  "partmeasure",
   "partregion",
   "partreview",
   "partseg",
@@ -3252,6 +3254,34 @@
    "nargs": 0
   }
  ],
+ "partaxis": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
  "partbinding": [
   {
    "action": "_StoreAction",
@@ -3423,6 +3453,60 @@
    "dest": "out",
    "flags": [
     "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "partmeasure": [
+  {
+   "action": "_StoreAction",
+   "default": 30,
+   "dest": "min_verts",
+   "flags": [
+    "--min-verts"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 5.0,
+   "dest": "step",
+   "flags": [
+    "--step"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreAction",
+   "default": "0.50,0.75",
+   "dest": "waist_band",
+   "flags": [
+    "--waist-band"
    ]
   },
   {
