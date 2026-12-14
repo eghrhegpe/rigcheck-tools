@@ -76,14 +76,27 @@ def classify_asset_independence(asset, registry):
 
 
 def validate_pose_coverage(cells, pose_classes=("mild", "medium", "severe"),
-                           directions=("left", "right")):
-    """四档覆盖：rest 由 reference 单独记，运动格必须 3 档 × 双侧齐全。"""
-    have = {(c.get("pose_class"), c.get("direction")) for c in cells}
+                           directions=("left", "right"), motion_family=None):
+    """覆盖检查：rest 由 reference 单独记；运动格按 (运动类别, 档位, 方向) 三键齐全。
+
+    `motion_family` 给定时只查该类；不给就按 cells 里出现的类别逐个查（不合并统计）。
+    """
+    pool = [c for c in cells if motion_family is None or c.get("motion_family") == motion_family]
+    fams = sorted({c.get("motion_family") for c in pool if c.get("motion_family")})
+    if motion_family is None and len(fams) > 1:
+        subs = [validate_pose_coverage(cells, pose_classes, directions, f) for f in fams]
+        missing = [m for sub in subs for m in sub["missing"]]
+        dup = sum(sub["duplicates"] for sub in subs)
+        return {"expected": sum(sub["expected"] for sub in subs),
+                "measured": sum(sub["measured"] for sub in subs),
+                "missing": missing, "duplicates": dup, "families": fams,
+                "ok": not missing and dup == 0}
+    have = {(c.get("pose_class"), c.get("direction")) for c in pool}
     missing = ["%s/%s" % (p, d) for p in pose_classes for d in directions if (p, d) not in have]
-    dup = len(cells) - len(have)
+    dup = len(pool) - len(have)
     return {"expected": len(pose_classes) * len(directions),
             "measured": len(have), "missing": missing,
-            "duplicates": dup, "ok": not missing and dup == 0}
+            "duplicates": dup, "families": fams, "ok": not missing and dup == 0}
 
 
 def validate_cell_label(label):
@@ -103,8 +116,13 @@ def validate_cell_label(label):
     return errs
 
 
-def analyze_direction_asymmetry(cells):
-    """左右不对称诊断：只报差异，不参与 PASS/FAIL，也不新增 asymmetry 阈值。"""
+def analyze_direction_asymmetry(cells, motion_family=None):
+    """左右不对称诊断：只报差异，不参与 PASS/FAIL，也不新增 asymmetry 阈值。
+
+    `motion_family` 给定时只比同类运动的左右；屈曲与外展不许互相顶替。
+    """
+    if motion_family is not None:
+        cells = [c for c in cells if c.get("motion_family") == motion_family]
     out = []
     for pose in ("mild", "medium", "severe"):
         left = next((c for c in cells if c.get("pose_class") == pose and c.get("direction") == "left"), None)

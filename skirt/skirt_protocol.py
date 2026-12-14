@@ -6,7 +6,8 @@
 
 两级指纹：
   family_id    —— 尺子 + 骨架体系：驱动脚本哈希、帧范围/步长、测量实现版本、阈值、坐标系、骨架指纹
-  protocol_id  —— family + 本次姿势参数（角度、驱动骨、对象/腿/腿骨表）+ 资产网格指纹
+  protocol_id  —— family + 本次姿势参数（角度、驱动骨、轴、运动类别、对象/腿/腿骨表）+ 资产网格指纹
+                  `axis` 必须在 pose 里：同一 35° 绕 X 是屈曲、绕 Y 是外展，读数不可互换。
 
 网格指纹刻意放在 protocol 而不是 family：同一骨架体系下比较「不同几何」正是矩阵的目的，
 若把网格指纹并进 family，card1 与 card2 会被判成两个 family，五件资产永远拼不成一组。
@@ -27,7 +28,8 @@ COUNT_NOTE = ("n = 每件裙对象中「穿透深度 > 计数线」的候选裙�
 
 FAMILY_KEYS = ("drive_script_sha256", "frame_range", "frame_step", "measurement_version",
                "thresh_mm", "coordinate", "skeleton_fingerprint", "count_semantics")
-POSE_KEYS = ("angle_deg", "bone", "objs", "legs", "legbones", "mesh_fingerprint")
+POSE_KEYS = ("angle_deg", "bone", "objs", "legs", "legbones", "mesh_fingerprint",
+             "axis", "motion_family")
 
 
 class ProtocolError(ValueError):

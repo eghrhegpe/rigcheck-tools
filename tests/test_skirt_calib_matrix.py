@@ -124,7 +124,7 @@ class LandedMatrix(unittest.TestCase):
             self.assertEqual(ref["source"], "undriven_pose")
             self.assertTrue(ref["consistent"], a["asset_id"])
             self.assertEqual(len(ref["frames"]), 2)
-            self.assertEqual(len(a["cells"]), 6, "3 档 × 2 侧")
+            self.assertEqual(len(a["cells"]), 12, "2 类别 × 3 档 × 2 侧")
             for c in a["cells"]:
                 self.assertIn("peak_frame", c)
                 self.assertGreater(c["absolute_curve"][c["peak_frame"] - 1], 0)
@@ -145,8 +145,9 @@ class RightSideExposedAsymmetry(unittest.TestCase):
             self.skipTest("矩阵读数不在本次 checkout 里（reports/ 未检出）")
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         card2 = [a for a in m["assets"] if "card2" in a["asset_id"]][0]
-        right = max(c["peak_mm"] for c in card2["cells"] if c["direction"] == "right")
-        left = max(c["peak_mm"] for c in card2["cells"] if c["direction"] == "left")
+        abd = [c for c in card2["cells"] if c["motion_family"] == "hip_abduction"]
+        right = max(c["peak_mm"] for c in abd if c["direction"] == "right")
+        left = max(c["peak_mm"] for c in abd if c["direction"] == "left")
         self.assertGreater(right, left + 10,
                            "card2 右向峰值应显著高于左向（实测 38.85 vs 19.63）：%s / %s" % (right, left))
 
@@ -309,7 +310,7 @@ class ReadinessStateMachine(unittest.TestCase):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         rep = A.assess_readiness(m, PLAN)
         self.assertEqual(rep["assets_geometry_distinct"],
-                         sum(len(a["cells"]) for a in m["assets"]) // 6,
+                         sum(len(a["cells"]) for a in m["assets"]) // 12,
                          "几何覆盖按资产算，不许拿 12 个格子当 12 个样本")
 
     def test_calibrated_gate_with_bad_matrix_goes_review_required(self):
@@ -330,8 +331,8 @@ class AsymmetryDiagnosticOnly(unittest.TestCase):
     def test_peaks_and_range_differ(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         card1 = [a for a in m["assets"] if "card2" not in a["asset_id"]][0]
-        med = next(c for c in card1["cells"]
-                   if c["pose_class"] == "medium" and c["direction"] == "left")
+        med = next(c for c in card1["cells"] if c["pose_class"] == "medium"
+                   and c["direction"] == "left" and c["motion_family"] == "hip_abduction")
         self.assertEqual((med["peak_point_count"], med["max_point_count"]), (17, 106),
                          "峰值帧点数 ≠ 全段最大点数（f30 17 点 / f54 106 点）")
         self.assertNotEqual(med["max_point_count_frame"], med["peak_frame"])
@@ -339,9 +340,10 @@ class AsymmetryDiagnosticOnly(unittest.TestCase):
     def test_asymmetry_is_labelled_diagnostic(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         for a in m["assets"]:
-            for row in a["asymmetry"]:
-                self.assertEqual(row["status"], "DIAGNOSTIC_ONLY")
-                self.assertNotIn("threshold", row, "不对称只诊断，不进 PenGate")
+            for rows in a["asymmetry"].values():
+                for row in rows:
+                    self.assertEqual(row["status"], "DIAGNOSTIC_ONLY")
+                    self.assertNotIn("threshold", row, "不对称只诊断，不进 PenGate")
 
     def test_uncertainty_fields_not_thresholds(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
@@ -368,15 +370,19 @@ class ProbeScope(unittest.TestCase):
     def test_scope_declared(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         sc = m["scope"]
-        self.assertEqual(sc["motion_families"], ["hip_flexion"])
-        self.assertIn("hip_abduction", sc["excluded_motion_families"])
-        self.assertEqual(sc["status_by_motion"]["hip_abduction"], "NOT_SAMPLED")
+        self.assertEqual(sc["motion_families"], ["hip_flexion", "hip_abduction"],
+                         "2026-12-14 复查：旧矩阵的轴实际是外展，两类都要采")
+        self.assertEqual(sc["excluded_motion_families"],
+                         ["hip_abduction", "hip_rotation", "combined_motion", "walking_cycle"])
+        self.assertEqual(sc["status_by_motion"]["hip_rotation"], "NOT_SAMPLED")
+        self.assertEqual(sc["status_by_motion"]["hip_flexion"], "INSUFFICIENT_EVIDENCE")
 
     def test_per_motion_evidence_not_merged(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         ev = m["calibration_evidence"]
         self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
-        self.assertEqual(ev["hip_abduction"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["hip_rotation"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["combined_motion"]["status"], "NOT_SAMPLED")
         self.assertEqual(ev["hip_flexion"]["assets"], [])
 
     def test_count_semantics_pinned(self):
@@ -392,8 +398,8 @@ class ProbeScope(unittest.TestCase):
     def test_max_depth_and_extent_separate(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         card1 = [a for a in m["assets"] if "card2" not in a["asset_id"]][0]
-        med = next(c for c in card1["cells"]
-                   if c["pose_class"] == "medium" and c["direction"] == "left")
+        med = next(c for c in card1["cells"] if c["pose_class"] == "medium"
+                   and c["direction"] == "left" and c["motion_family"] == "hip_abduction")
         self.assertEqual(med["max_depth"]["frame"], 30)
         self.assertEqual(med["max_extent"]["frame"], 27)
         self.assertEqual(med["max_extent"]["point_count"], 106)
@@ -472,17 +478,92 @@ class MotionUsage(unittest.TestCase):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         sc = m["scope"]
         self.assertEqual(sc["usage_evidence"], "baselines/skirt_motion_usage.json")
-        self.assertEqual(sc["priority"]["hip_abduction"], "REQUIRED_NOT_SAMPLED")
+        self.assertEqual(sc["priority"]["hip_abduction"], "COVERED_20_35_50")
         self.assertEqual(sc["priority"]["combined_motion"], "REQUIRED_NOT_SAMPLED")
         ev = m["calibration_evidence"]
         self.assertEqual(ev["hip_abduction"]["observed_max_deg"], 27.7)
-        self.assertEqual(ev["hip_abduction"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["hip_abduction"]["status"], A.INSUFFICIENT)
         self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
 
     def test_no_threshold_leaks_from_motion(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         self.assertIsNone(m["thresholds"]["max_delta_mm"])
         self.assertNotIn("threshold", json.dumps(m["scope"], ensure_ascii=False))
+
+
+class MotionFamilyIsNotInterchangeable(unittest.TestCase):
+    """2026-12-14 复查：旧矩阵的 20/35/50 实际绕 world_y = 外展，标签错写成屈曲。
+
+    这条钉子守住三件事：
+    1. 两个轴必须产生不同 protocol_id（读数不许跨轴比较）；
+    2. 外展格必须逐项复现历史读数（证明识别没错，证据没被洗）；
+    3. 屈曲侧存在更大的极端值，旧结论「最差 40mm」是被单轴采样骗出来的。
+    """
+
+    def setUp(self):
+        self.m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+
+    def _cells(self, fam, asset=None):
+        out = []
+        for a in self.m["assets"]:
+            if asset and a["asset_id"] != asset:
+                continue
+            out += [c for c in a["cells"] if c["motion_family"] == fam]
+        return out
+
+    def test_axes_have_disjoint_protocols(self):
+        flex = {c["protocol_id"] for c in self._cells("hip_flexion")}
+        abd = {c["protocol_id"] for c in self._cells("hip_abduction")}
+        self.assertEqual(len(flex), 12)
+        self.assertEqual(len(abd), 12)
+        self.assertEqual(flex & abd, set(), "同角度不同轴必须是不同 protocol")
+        for c in self._cells("hip_flexion"):
+            self.assertEqual(c["axis"], "lat")
+        for c in self._cells("hip_abduction"):
+            self.assertEqual(c["axis"], "world_y")
+
+    def test_abduction_reproduces_history(self):
+        """外展格必须与 2026-12-14 首轮读数逐项一致（否则是测量口径变了，不是发现新事实）。"""
+        hist = {
+            ("mi", "l"): 20.366, ("mi", "r"): 10.592, ("me", "l"): 23.525,
+            ("me", "r"): 19.627, ("se", "l"): 21.315, ("se", "r"): 19.025,
+        }
+        card1 = self._cells("hip_abduction", "miko_full_body_skirt")
+        got = {(c["pose_class"][:2], c["direction"][0]): c["peak_mm"] for c in card1}
+        for k, v in hist.items():
+            self.assertAlmostEqual(got[k], v, places=3, msg="外展 %s 与历史读数不符" % (k,))
+
+    def test_flexion_differs_from_abduction(self):
+        flex = self._cells("hip_flexion", "miko_full_body_skirt")
+        abd = self._cells("hip_abduction", "miko_full_body_skirt")
+        gf = {(c["pose_class"], c["direction"]): c["peak_mm"] for c in flex}
+        ga = {(c["pose_class"], c["direction"]): c["peak_mm"] for c in abd}
+        diffs = [abs(gf[k] - ga[k]) for k in gf]
+        self.assertGreater(max(diffs), 2.0, "同角度换轴应当产生明显不同的读数")
+
+    def test_flexion_holds_the_real_extremum(self):
+        self.m and None
+        card2 = self._cells("hip_flexion", "miko_card2_full_body_skirt")
+        worst = max(card2, key=lambda c: c["peak_mm"])
+        self.assertEqual((worst["pose_class"], worst["direction"]), ("severe", "right"))
+        self.assertGreater(worst["peak_mm"], 80, "屈曲 severe 右向实测 89.067mm，远高于外展最高 40.06mm")
+        abd_max = max(c["peak_mm"] for c in self._cells("hip_abduction"))
+        self.assertGreater(worst["peak_mm"], abd_max * 2,
+                           "只看外展会低估最坏情况一倍以上")
+
+    def test_asymmetry_sign_depends_on_family(self):
+        card1 = [a for a in self.m["assets"] if "card2" not in a["asset_id"]][0]
+        abd_mild = next(r for r in card1["asymmetry"]["hip_abduction"] if r["pose_class"] == "mild")
+        flex_mild = next(r for r in card1["asymmetry"]["hip_flexion"] if r["pose_class"] == "mild")
+        self.assertLess(abd_mild["delta_difference_mm"], 0, "外展：左向更差")
+        self.assertGreater(flex_mild["delta_difference_mm"], 0, "屈曲：右向更差（方向相反的结论）")
+
+    def test_per_family_status_not_merged(self):
+        ev = self.m["calibration_evidence"]
+        self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
+        self.assertEqual(ev["hip_abduction"]["status"], A.INSUFFICIENT)
+        self.assertEqual(ev["combined_motion"]["status"], "NOT_SAMPLED")
+        self.assertIsNone(self.m["thresholds"]["max_delta_mm"])
 
 
 if __name__ == "__main__":

@@ -6,7 +6,14 @@
 用法:
   blender -b <blend> --factory-startup -P skirt/skirt_pose_frames.py -- <tag> \
       [--objs cloth_long] [--legs leg_L,leg_R] [--legbones DEF-thigh.L,DEF-shin.L,...] \
-      [--bone DEF-thigh.L] [--angle 45]
+      [--bone DEF-thigh.L] [--angle 45] [--axis world_y|lat|up]
+
+`--axis` 说明（2026-12-14 查出来的坑）：
+  默认 `world_y` 沿世界 -Y（= 角色正前方是 +Y）转，几何上是**外展**（侧抬腿）——
+  历史矩阵的 20/35/50 全是这个轴，当年却被标成 hip_flexion。
+  `lat` 沿世界 X（左右髋连线）转，才是**屈曲**（前后摆腿）。
+  `up` 沿 Z 转 = 内旋/外旋（方向向量上退化，只能近似）。
+  轴进协议：换轴 = 换 motion_family = 换 protocol_id，读数不许跨轴比较。
 
 输出: DEP f depth n（60 帧）+ dep_<tag>.json
 """
@@ -26,11 +33,18 @@ from skirt_name_override import apply as apply_names, parse_argv, split_names  #
 from skirt_guard import measure_guard  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-OPTS, _tag, KV = parse_argv(ARGV, ("--objs", "--legs", "--legbones", "--bone", "--angle"))
+OPTS, _tag, KV = parse_argv(ARGV, ("--objs", "--legs", "--legbones", "--bone", "--angle", "--axis"))
 TAG = _tag or "x"
 TH = float(KV.get("THRESH", 1.0))
 BONE = OPTS["--bone"] or "DEF-thigh.L"
 ANGLE = float(OPTS["--angle"]) if OPTS["--angle"] else 45.0
+AXIS_NAME = OPTS["--axis"] or "world_y"
+AXIS_WORLD = {"world_y": (0.0, -1.0, 0.0),    # 兼容历史：几何上是外展
+              "lat": (1.0, 0.0, 0.0),         # 屈曲（左右髋连线）
+              "up": (0.0, 0.0, 1.0)}          # 内旋（近似）
+if AXIS_NAME not in AXIS_WORLD:
+    print("BAD_AXIS %s（只收 world_y / lat / up）" % AXIS_NAME)
+    sys.exit(2)
 
 if OPTS["--objs"]:
     _sk, _lg, _lb = split_names(OPTS)
@@ -47,7 +61,7 @@ if not _ok:
 pb = L.arm.pose.bones[BONE]
 pb.rotation_mode = "QUATERNION"
 _M = (L.arm.matrix_world @ L.arm.data.bones[BONE].matrix_local).to_3x3()
-HIP_AX = (_M.inverted() @ Vector((0, -1, 0))).normalized()
+HIP_AX = (_M.inverted() @ Vector(AXIS_WORLD[AXIS_NAME])).normalized()
 
 KEYS = [(1, 0.0), (12, 0.0), (34, ANGLE), (52, ANGLE), (60, 0.0)]
 
@@ -71,4 +85,5 @@ for f in range(1, 61):
     print("DEP %d %.3f %d" % (f, mx, n))
 json.dump(rows, open("dep_%s.json" % TAG, "w"), indent=1)
 print("DEPJSON dep_%s.json" % TAG)
-print("PEAK max=%.2fmm f=%d" % (max(r["depth"] for r in rows), max(rows, key=lambda r: r["depth"])["f"]))
+print("PEAK max=%.2fmm f=%d axis=%s angle=%.1f" % (
+    max(r["depth"] for r in rows), max(rows, key=lambda r: r["depth"])["f"], AXIS_NAME, ANGLE))

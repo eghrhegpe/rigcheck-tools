@@ -131,12 +131,16 @@ def plan_errors(plan):
     return errs
 
 
-def command_for(blender, blend, asset, bone, angle, tag):
-    """一格一条命令：测量口径全部交给 skirt_pose_frames，编排层不碰几何。"""
+def command_for(blender, blend, asset, bone, angle, tag, axis="world_y"):
+    """一格一条命令：测量口径全部交给 skirt_pose_frames，编排层不碰几何。
+
+    `axis` 必须显式传给驱动件：默认 world_y 几何上是外展，`lat` 才是屈曲。
+    轴变了就是另一类运动，读数不许跨轴比较。
+    """
     return [blender, "-b", str(blend), "--factory-startup", "-P", str(POSE_FRAMES), "--",
             tag, "THRESH=%.1f" % _legacy_gate_mm(), "--objs", asset["objs"],
             "--legs", asset["legs"], "--legbones", asset["legbones"],
-            "--bone", bone, "--angle", str(angle)]
+            "--bone", bone, "--angle", str(angle), "--axis", axis]
 
 
 def summarize(rows, rest_mm, rest_frame=1):
@@ -185,7 +189,7 @@ def _legacy_gate_mm():
     return float(TH.pen_gate().max_mm)
 
 
-def _protocol_parts(plan, asset, bone, angle):
+def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None):
     import skirt_protocol as P
     proto = plan["protocol"]
     return {
@@ -198,7 +202,8 @@ def _protocol_parts(plan, asset, bone, angle):
         "count_semantics": P.COUNT_SEMANTICS,
         "skeleton_fingerprint": asset.get("skeleton_signature"),
         "mesh_fingerprint": asset.get("mesh_fingerprint"),
-        "angle_deg": angle, "bone": bone,
+        "angle_deg": angle, "bone": bone, "axis": axis,
+        "motion_family": motion_family,
         "objs": asset["objs"], "legs": asset["legs"], "legbones": asset["legbones"],
     }
 
@@ -210,7 +215,7 @@ def build_matrix(plan, blender, only_asset=None, log=print):
     tol = float(rr["max_spread_mm"])
     rest_frames = [int(f) for f in rr["frames"]]
     rest_cls = [c for c in plan["pose_classes"] if c["id"] == "rest"][0]
-    cells_plan = [c for c in plan["pose_classes"] if c["id"] != "rest"]
+    families = plan["motion_families"]
     out_assets, skipped = [], []
     for a in plan["assets"]:
         aid = a["asset_id"]
@@ -223,9 +228,11 @@ def build_matrix(plan, blender, only_asset=None, log=print):
             continue
         asset_meta = dict(a, exists=True)
         bone_rest = plan["directions"][0]["bone"]
-        rest_proto = P.build(_protocol_parts(plan, asset_meta, bone_rest, rest_cls["angle_deg"]))
+        rest_proto = P.build(_protocol_parts(plan, asset_meta, bone_rest, rest_cls["angle_deg"],
+                                             axis="none", motion_family="rest"))
         rows = _run(blender, command_for(blender, blend, a, bone_rest, rest_cls["angle_deg"],
-                                        "calib_%s_rest" % aid), "calib_%s_rest" % aid)
+                                        "calib_%s_rest" % aid, axis="world_y"),
+                    "calib_%s_rest" % aid)
         reads = [{"f": f, "depth_mm": next(r["depth"] for r in rows if r["f"] == f)}
                  for f in rest_frames]
         spread = max(x["depth_mm"] for x in reads) - min(x["depth_mm"] for x in reads)
@@ -272,26 +279,32 @@ def build_matrix(plan, blender, only_asset=None, log=print):
             log("!! %s 未驱动帧读数不一致：%s" % (aid, reads))
             continue
         cell_labels = (a.get("cell_quality_labels") or {})
-        for pose in cells_plan:
-            for d in plan["directions"]:
-                tag = "calib_%s_%s_%s" % (aid, pose["id"], d["id"])
-                rows_c = _run(blender, command_for(blender, blend, a, d["bone"],
-                                                  pose["angle_deg"], tag), tag)
-                cell = summarize(rows_c, rest_mm)
-                proto = P.build(_protocol_parts(plan, asset_meta, d["bone"], pose["angle_deg"]))
-                cell.update({"pose_class": pose["id"], "direction": d["id"],
-                             "status": "MEASURED",
-                             "rest_ref_mm": round(rest_mm, 3),
-                             "protocol_id": proto["protocol_id"], "protocol_family_id": proto["family_id"],
-                             "angle_deg": pose["angle_deg"], "bone": d["bone"],
-                             "reference_id": rec["reference_id"],
-                             "protocol": proto,
-                             "quality_label": cell_labels.get("%s/%s" % (pose["id"], d["id"]))})
-                rec["cells"].append(cell)
-                log("CELL %s %-6s %-5s peak=%.2f@f%d Δ=%.2f pts=%d/%d" % (
-                    aid, pose["id"], d["id"], cell["peak_mm"], cell["peak_frame"],
-                    cell["delta_mm"], cell["peak_point_count"], cell["max_point_count"]))
-        rec["asymmetry"] = A.analyze_direction_asymmetry(rec["cells"])
+        for fam in families:
+            for pose in fam["pose_levels"]:
+                for d in plan["directions"]:
+                    tag = "calib_%s_%s_%s_%s" % (aid, fam["id"], pose["id"], d["id"])
+                    rows_c = _run(blender, command_for(blender, blend, a, d["bone"],
+                                                      pose["angle_deg"], tag, axis=fam["axis"]), tag)
+                    cell = summarize(rows_c, rest_mm)
+                    proto = P.build(_protocol_parts(plan, asset_meta, d["bone"], pose["angle_deg"],
+                                                    axis=fam["axis"], motion_family=fam["id"]))
+                    key = "%s/%s/%s" % (fam["id"], pose["id"], d["id"])
+                    cell.update({"motion_family": fam["id"], "axis": fam["axis"],
+                                 "pose_class": pose["id"], "direction": d["id"],
+                                 "status": "MEASURED",
+                                 "rest_ref_mm": round(rest_mm, 3),
+                                 "protocol_id": proto["protocol_id"],
+                                 "protocol_family_id": proto["family_id"],
+                                 "angle_deg": pose["angle_deg"], "bone": d["bone"],
+                                 "reference_id": rec["reference_id"],
+                                 "protocol": proto,
+                                 "quality_label": cell_labels.get(key)})
+                    rec["cells"].append(cell)
+                    log("CELL %s %-13s %-6s %-5s peak=%.2f@f%d Δ=%.2f pts=%d/%d" % (
+                        aid, fam["id"], pose["id"], d["id"], cell["peak_mm"], cell["peak_frame"],
+                        cell["delta_mm"], cell["peak_point_count"], cell["max_point_count"]))
+        rec["asymmetry"] = {fam["id"]: A.analyze_direction_asymmetry(rec["cells"], fam["id"])
+                            for fam in families}
         rec["status"] = "sampled"
         out_assets.append(rec)
 
@@ -303,6 +316,7 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         "plan": "configs/skirt_calib_matrix.json",
         "skeleton_family": plan["skeleton_family"],
         "pose_classes": plan["pose_classes"],
+        "motion_families": plan["motion_families"],
         "directions": plan["directions"],
         "measurements": plan["measurements"],
         "quality_labels": plan["quality_labels"],
