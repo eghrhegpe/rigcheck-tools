@@ -152,6 +152,11 @@ def case_key_args_present():
     return True
 
 
+# run.py 里真实写死的默认值（relink --out-dir 就是 /tmp/relink_out，"不动资产"的设计），
+# 不能当生成机污染误杀；除它以外的 /tmp/ 与 worktree 名都算污染。
+_MACHINE_ALLOWED = ("/tmp/relink_out",)
+
+
 def case_no_machine_paths():
     """基线里不许出现生成时那台机器的路径（worktree 名 / 临时目录）。
 
@@ -167,7 +172,9 @@ def case_no_machine_paths():
             continue
         for spec in specs:
             for name, v in spec.items():
-                if isinstance(v, str) and ("sp_rigcheck" in v or v.startswith("/tmp/")):
+                if isinstance(v, str) and ("sp_rigcheck" in v
+                                            or (v.startswith("/tmp/")
+                                                and v not in _MACHINE_ALLOWED)):
                     bad.append(f"{k} {spec.get('flags')} {name}={v}")
     for line in bad[:5]:
         print("    " + line)

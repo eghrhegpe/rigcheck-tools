@@ -3653,7 +3653,7 @@
   },
   {
    "action": "_StoreAction",
-   "default": "<root>/relink_out",
+   "default": "/tmp/relink_out",
    "dest": "out_dir",
    "flags": [
     "--out-dir"
