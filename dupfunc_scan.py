@@ -521,21 +521,25 @@ def main():
                     groups[(n.name, h)].append(str(rel))
 
     hoisted = set()
+    _unparsed = []          # 解析失败不许静默：算 hoisted 集时漏文件会让 HOISTED/OPEN 判反
     for src in ("core", "riglib.py"):
         q = HERE / src
         if q.is_file():
             try:
                 t = ast.parse(q.read_text(encoding="utf-8"))
                 hoisted |= {n.name for n in ast.walk(t) if isinstance(n, ast.FunctionDef)}
-            except (SyntaxError, UnicodeDecodeError, ValueError):
-                pass
+            except (SyntaxError, UnicodeDecodeError, ValueError) as e:
+                _unparsed.append(f"{src}: {type(e).__name__}")
         elif q.is_dir():
             for f in q.glob("*.py"):
                 try:
                     t = ast.parse(f.read_text(encoding="utf-8"))
                     hoisted |= {n.name for n in ast.walk(t) if isinstance(n, ast.FunctionDef)}
-                except (SyntaxError, UnicodeDecodeError, ValueError):
-                    pass
+                except (SyntaxError, UnicodeDecodeError, ValueError) as e:
+                    _unparsed.append(f"{f.name}: {type(e).__name__}")
+    if _unparsed:
+        print(f"! hoisted 集少算了 {len(_unparsed)} 个文件（解析失败）：{', '.join(_unparsed[:5])}",
+              file=sys.stderr)
 
     rows = []
     for (name, h), files in groups.items():
