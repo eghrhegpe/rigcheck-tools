@@ -1,0 +1,10 @@
+# 只在**本机**跑的真浏览器闸门依赖；CI 不装、也不该装（runner 上没有 chromium）。
+#
+# 为什么单列一份而不是塞进 requirements-ci.txt：cleanroom_audit 的 A1 只要求
+# 「第三方 import 有声明」，并不要求 CI 装它。塞进 CI 那份会让每次 gate 多下一个
+# 40MB 的包，且 CI 上仍然跑不起来（testrun 默认不收 tests/part_viewer/ 这类嵌套件，
+# 这份依赖在 CI 里是纯负担）。
+#
+# 用法（本机）：pip install -r requirements-local.txt && 已有 /usr/local/bin/chromium
+#   python3 testrun.py tests/part_viewer/test_selection_interaction.py
+playwright>=1.40
