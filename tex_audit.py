@@ -393,6 +393,105 @@ def scan_outfit(outfit_dir: Path, sibling_outfits):
     return packs, mesh_names
 
 
+# ---------------------------------------------------------------- 身份：名字 vs 内容
+# 为什么（2026-12-14 芳乃私服）：`贴图生成（4Kpbr）/` 里那件名叫「居家服-v4_4K」，
+# 文件名说它是寝衣装，但逐顶点比对 / 基色签名 / 历史 A/B 都说它是私服。
+# 名字只是**命名意图**，不是身份；判身份必须看内容。所以 CROSS_OUTFIT 不再一步定案，
+# 先验内容：与自身网格同 → NAME_MISMATCH（名字撒谎，内容对）；与对家网格同 → CROSS_OUTFIT（真错放）；
+# 两边都不像 → IDENTITY_UNKNOWN（证据不足，留着别猜）。
+
+def _obj_sig(path: Path):
+    """(顶点数, bbox)。bbox 取 0.1mm 三位小数，避开浮点抖动。"""
+    n = 0
+    lo = [1e9, 1e9, 1e9]
+    hi = [-1e9, -1e9, -1e9]
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("v "):
+                    parts = line.split()
+                    if len(parts) < 4:
+                        continue
+                    n += 1
+                    for i in range(3):
+                        x = float(parts[1 + i])
+                        if x < lo[i]:
+                            lo[i] = x
+                        if x > hi[i]:
+                            hi[i] = x
+    except OSError:
+        return None
+    if not n:
+        return None
+    return (n, tuple(round(x, 3) for x in lo + hi))
+
+
+def _glb_sig(path: Path):
+    """glTF 的 POSITION accessor 自带 min/max，不用解 BIN。"""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+            if head[:4] != b"glTF":
+                return None
+            jlen = struct.unpack("<I", head[12:16])[0]
+            doc = json.loads(f.read(jlen).decode("utf-8"))
+    except Exception:
+        return None
+    lo = [1e9] * 3
+    hi = [-1e9] * 3
+    seen = 0
+    for mesh in doc.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            idx = (prim.get("attributes") or {}).get("POSITION")
+            if idx is None or idx >= len(doc.get("accessors", [])):
+                continue
+            acc = doc["accessors"][idx]
+            mn, mx = acc.get("min"), acc.get("max")
+            if not mn or not mx:
+                continue
+            seen = max(seen, acc.get("count", 0))
+            for i in range(3):
+                lo[i] = min(lo[i], mn[i])
+                hi[i] = max(hi[i], mx[i])
+    if not seen:
+        return None
+    return (None, tuple(round(x, 3) for x in lo + hi))    # glb 的 count 是索引级，不与 obj 顶点数比
+
+
+def _sig(path: Path):
+    ext = path.suffix.lower()
+    if ext == ".obj":
+        return _obj_sig(path)
+    if ext == ".glb":
+        return _glb_sig(path)
+    return None
+
+
+def _bbox_close(a, b, tol=0.002):
+    """只看 bbox，容差 2mm（4K/2K 导出的顶点合并方式不同，顶点数会差一倍）。"""
+    if not a or not b:
+        return False
+    return all(abs(x - y) <= tol for x, y in zip(a[1], b[1]))
+
+
+def _dir_sigs(d: Path, skip_texture_packs: bool = True):
+    """一件服装自身的网格签名。贴图包里附带的 obj/glb 不算自身网格——
+    否则「拿包里的件和自身比」永远相等，等于没验（2026-12-14 实测踩到）。"""
+    out = []
+    for q in sorted(d.rglob("*")):
+        if skip_texture_packs and any(part.startswith("贴图") for part in q.parts):
+            continue
+        if q.suffix.lower() in (".obj", ".glb") and not any(s in str(q) for s in SKIP_DIRS):
+            sg = _sig(q)
+            if sg:
+                out.append((q, sg))
+    return out
+
+
+def _pack_sig(pack_dir: Path):
+    return _dir_sigs(pack_dir, skip_texture_packs=False)
+
+
 def _make_pack(outfit_dir: Path, pack_dir: Path, key: str, channels, sibling_outfits):
     rel = os.path.relpath(str(pack_dir), str(outfit_dir))
     comps = rel.split(os.sep)
@@ -412,7 +511,7 @@ def _make_pack(outfit_dir: Path, pack_dir: Path, key: str, channels, sibling_out
     if label is None and form == "native":
         label = None
 
-    flags = []
+    flags, cross = [], None
     if form == "pack" and label is None:
         flags.append("NAKED_NAME")
     extras = {CH_CN.get(m.group(1), m.group(1)): int(m.group(2)) * 1024
@@ -436,6 +535,7 @@ def _make_pack(outfit_dir: Path, pack_dir: Path, key: str, channels, sibling_out
         names = (other,) + OUTFIT_ALIAS.get(other, ())
         if any(n in key for n in names):
             flags.append("CROSS_OUTFIT")
+            cross = other
             break
 
     return {
@@ -448,6 +548,7 @@ def _make_pack(outfit_dir: Path, pack_dir: Path, key: str, channels, sibling_out
         "res_label": label,
         "versions": ver,
         "flags": flags,
+        "cross_named": cross,
         "complete": not [c for c in CHANNELS if c not in channels],
     }
 
@@ -460,6 +561,7 @@ def audit_root(root: Path, only=None):
         outfits = [d for d in sorted(adir.iterdir())
                    if d.is_dir() and not d.name.startswith(".") and d.name not in OUTFIT_SKIP]
         sib = [d.name for d in outfits]
+        own_sigs = {}           # outfit 名 → 自身网格签名（懒算，只在需要验身份时用）
         rows = []
         for odir in outfits:
             packs, mesh_names = scan_outfit(odir, sib)
@@ -483,6 +585,28 @@ def audit_root(root: Path, only=None):
                     seen_mismatch.add(sig)
                     reds.append({"code": "VERSION_MISMATCH",
                                  "msg": f"贴图 {p['versions']} 与网格 {mv}（{p['key']}）无交集"})
+            # 名字说你是别人——先验内容，再定罪（2026-12-14 芳乃私服）
+            for p in packs:
+                if "CROSS_OUTFIT" not in p["flags"]:
+                    continue
+                def _sigs(name):
+                    if name not in own_sigs:
+                        d = adir / name
+                        own_sigs[name] = _dir_sigs(d) if d.is_dir() else []
+                    return own_sigs[name]
+                pack_sigs = _pack_sig(odir / p["dir"]) if (odir / p["dir"]).is_dir() else []
+                hit_self = any(_bbox_close(ps, os_sig) for _, ps in pack_sigs for _, os_sig in _sigs(odir.name))
+                hit_other = any(_bbox_close(ps, os_sig) for _, ps in pack_sigs
+                                for _, os_sig in _sigs(p["cross_named"])) if p["cross_named"] else False
+                if hit_self and not hit_other:
+                    p["identity"] = "content_matches_self"
+                    p["flags"] = [f for f in p["flags"] if f != "CROSS_OUTFIT"] + ["NAME_MISMATCH"]
+                elif hit_other:
+                    p["identity"] = "content_matches_other"
+                else:
+                    p["identity"] = "unverified"
+                    p["flags"] = [f for f in p["flags"] if f != "CROSS_OUTFIT"] + ["IDENTITY_UNKNOWN"]
+
             for p in packs:
                 for f in p["flags"]:
                     if f == "NO_VERSION_TOKEN" and p["form"] == "glb_embedded":
@@ -500,13 +624,15 @@ def audit_root(root: Path, only=None):
                 "status": "RED" if reds else ("YELLOW" if yellows else "OK"),
             })
         assets.append({"asset": adir.name, "outfits": rows})
-    summary = {"outfits": 0, "OK": 0, "YELLOW": 0, "RED": 0,
+    summary = {"outfits": 0, "OK": 0, "YELLOW": 0, "RED": 0, "identity_review": [],
                "no_texture": [], "incomplete": [], "version_mismatch": []}
     for a in assets:
         for o in a["outfits"]:
             summary["outfits"] += 1
             summary[o["status"]] += 1
             key = f"{a['asset']}/{o['outfit']}"
+            if any(p.get("identity") in ("unverified", "content_matches_self") for p in o["packs"]):
+                summary["identity_review"].append(key)
             for r in o["red"]:
                 c = r["code"].lower()
                 summary[{"no_texture": "no_texture", "incomplete": "incomplete",
@@ -517,7 +643,9 @@ def audit_root(root: Path, only=None):
 def _flag_msg(flag, pack):
     return {
         "LABEL_MISMATCH": f"标注 {pack['res_label']}px，实际 {pack['size_px']}",
-        "CROSS_OUTFIT": f"文件名指向本资产另一套服装（{pack['key']}）",
+        "CROSS_OUTFIT": f"文件名指向本资产另一套服装（{pack['key']}），且内容确实是对家的网格",
+        "NAME_MISMATCH": f"文件名指向另一套服装（{pack['key']}），但内容与自己网格一致——名字撒谎，内容可用（改名前别当身份）",
+        "IDENTITY_UNKNOWN": f"文件名指向另一套服装（{pack['key']}），内容与两边都对不上——证据不足，先人工复核",
         "NAKED_NAME": "目录名不含分辨率标注",
         "NO_VERSION_TOKEN": "贴图文件名无 vN，无法对版本",
     }.get(flag, flag)
@@ -540,6 +668,8 @@ def render_table(res) -> str:
                 flag = " ".join(p["flags"])
                 lines.append(f"  {'·' if p['complete'] else '!'}     {a['asset']} / {o['outfit']} "
                              f":: {p['dir']} [{p['form']}] {size}px {ch} {','.join(p['versions']) or '-'} {flag}")
+            if any(p.get("identity") in ("unverified", "content_matches_self") for p in o["packs"]):
+                summary["identity_review"].append(key)
             for r in o["red"]:
                 lines.append(f"  RED   {a['asset']} / {o['outfit']}: {r['code']} — {r['msg']}")
     s = res["summary"]
@@ -555,6 +685,8 @@ def render_md(res) -> str:
     if red_rows:
         md += ["## 红项（现在拿不出可交付贴图）", "", "| 角色 | 服装 | 判词 | 细节 |", "|---|---|---|---|"]
         for asset, o in red_rows:
+            if any(p.get("identity") in ("unverified", "content_matches_self") for p in o["packs"]):
+                summary["identity_review"].append(key)
             for r in o["red"]:
                 md.append(f"| {asset} | {o['outfit']} | {r['code']} | {r['msg']} |")
         md.append("")
@@ -575,6 +707,38 @@ def render_md(res) -> str:
     return "\n".join(md)
 
 
+def _verify_pair(a: Path, b: Path) -> int:
+    """逐顶点比：同顶点数才比坐标（0.1µm 级），否则退到 bbox。"""
+    va, vb = _obj_verts(a), _obj_verts(b)
+    if not va or not vb:
+        print(f"× 读不到顶点：{a} / {b}", file=sys.stderr)
+        return 2
+    print(f"A {a.name}: {len(va)} v | B {b.name}: {len(vb)} v")
+    if len(va) == len(vb):
+        import math
+        mx = max(math.dist(p, q) for p, q in zip(va, vb))
+        print(f"逐顶点最大偏差 {mx:.6f} m → {'同一件' if mx < 0.0001 else '不同件'}")
+        return 0 if mx < 0.0001 else 1
+    sa, sb = _obj_sig(a), _obj_sig(b)
+    same = _bbox_close(sa, sb)
+    print(f"顶点数不同，退 bbox：{'bbox 一致（可能是同一件的不同导出）' if same else 'bbox 不一致（不同件）'}")
+    return 0 if same else 1
+
+
+def _obj_verts(path: Path):
+    out = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("v "):
+                    parts = line.split()
+                    if len(parts) >= 4:
+                        out.append((float(parts[1]), float(parts[2]), float(parts[3])))
+    except OSError:
+        return []
+    return out
+
+
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="贴图库存审计：版本/分辨率/通道，只认字节不认目录名")
@@ -583,7 +747,12 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default="")
     ap.add_argument("--md", default="")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--verify-pair", nargs=2, metavar=("A", "B"),
+                    help="两件网格是不是同一件：obj 逐顶点偏差 + bbox；用于「名字说 A、内容是 B」的身份争议")
     a = ap.parse_args(argv)
+
+    if a.verify_pair:
+        return _verify_pair(Path(a.verify_pair[0]), Path(a.verify_pair[1]))
 
     root = Path(a.root)
     if not root.is_dir():

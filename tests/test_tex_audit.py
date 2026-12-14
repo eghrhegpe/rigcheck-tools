@@ -173,18 +173,44 @@ def main() -> int:
     res = T.audit_root(root, only={"角色G"})
     check(res["assets"][0]["outfits"][0]["red"][0]["code"] == "INCOMPLETE", "只有基色的 GLB → INCOMPLETE")
 
-    # 6) 跨服装别名：私服里的包叫「居家服」，本资产另一套叫「寝衣装」
+    # 6) 跨服装别名：名字说你是「居家服」（=寝衣装），内容才是判据（2026-12-14 芳乃私服）
+    def _box_obj(path, half_x, half_z, n=4):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["o x"]
+        for i in range(n):
+            sx = -half_x if i % 2 == 0 else half_x
+            sz = -half_z if i < 2 else half_z
+            lines.append(f"v {sx:.4f} 0.0 {sz:.4f}")
+        lines.append("f 1 2 3")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # 6a) 名字撒谎、内容是自己：名字「居家服」但网格与私服一致 → NAME_MISMATCH
     o = _outfit(root, "角色H", "寝衣装")
-    (o / "生成源（tripo3d-p2）" / "智能网格").mkdir(parents=True, exist_ok=True)
-    (o / "生成源（tripo3d-p2）" / "智能网格" / "H-寝衣装-v4.obj").write_text("o x\n", encoding="utf-8")
+    _box_obj(o / "生成源（tripo3d-p2）" / "智能网格" / "H-寝衣装-v4.obj", 0.164, 0.395)
     o2 = _outfit(root, "角色H", "私服")
+    _box_obj(o2 / "生成源（tripo3d-p2）" / "智能网格" / "H-私服-v4.obj", 0.150, 0.372)
+    _box_obj(o2 / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）" / "H-居家服-v4-4k.obj", 0.150, 0.372)
     for chan in ("basecolor", "normal", "roughness", "metallic"):
         _write_png(o2 / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）" / f"H-居家服-v4_{chan}.jpg", 4096)
-    (o2 / "生成源（tripo3d-p2）" / "智能网格").mkdir(parents=True, exist_ok=True)
-    (o2 / "生成源（tripo3d-p2）" / "智能网格" / "H-私服-v4.obj").write_text("o x\n", encoding="utf-8")
     res = T.audit_root(root, only={"角色H"})
     row = next(r for r in res["assets"][0]["outfits"] if r["outfit"] == "私服")
-    check(any(y["code"] == "CROSS_OUTFIT" for y in row["yellow"]), "居家服/寝衣装别名 → CROSS_OUTFIT")
+    p4k = next(p for p in row["packs"] if p["form"] == "pack" and "4Kpbr" in p["dir"])
+    check(p4k["identity"] == "content_matches_self", "网格与自身一致 → content_matches_self")
+    check(any(y["code"] == "NAME_MISMATCH" for y in row["yellow"]), "名字撒谎不判错放，改判 NAME_MISMATCH")
+
+    # 6b) 内容真是对家：网格与寝衣装一致 → CROSS_OUTFIT
+    _box_obj(o2 / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）" / "H-居家服-v4-4k.obj", 0.164, 0.395)
+    res = T.audit_root(root, only={"角色H"})
+    row = next(r for r in res["assets"][0]["outfits"] if r["outfit"] == "私服")
+    check(any(y["code"] == "CROSS_OUTFIT" for y in row["yellow"]), "网格与对家一致 → CROSS_OUTFIT")
+
+    # 6c) 两边都不像 → IDENTITY_UNKNOWN（证据不足不硬判）
+    _box_obj(o2 / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）" / "H-居家服-v4-4k.obj", 0.200, 0.450)
+    res = T.audit_root(root, only={"角色H"})
+    row = next(r for r in res["assets"][0]["outfits"] if r["outfit"] == "私服")
+    p4k = next(p for p in row["packs"] if p["form"] == "pack" and "4Kpbr" in p["dir"])
+    check(p4k["identity"] == "unverified", "两边都不像 → unverified")
+    check(any(y["code"] == "IDENTITY_UNKNOWN" for y in row["yellow"]), "证据不足报 IDENTITY_UNKNOWN")
 
     # 7) .fbm 副本不重复计
     o = _outfit(root, "角色I", "制服")
@@ -193,6 +219,16 @@ def main() -> int:
         _write_png(o / "生成源（tripo3d-p2）" / "贴图生成（2Kpbr）" / "tripo_convert_x.fbm" / f"I-校服-v1_{chan}.jpg", 2048)
     res = T.audit_root(root, only={"角色I"})
     check(len(res["assets"][0]["outfits"][0]["packs"]) == 1, ".fbm 副本只算一包")
+
+    # 7b) verify-pair：逐顶点判同一件（身份争议的复核入口）
+    same_a = root / "角色K" / "a.obj"
+    same_b = root / "角色K" / "b.obj"
+    other = root / "角色K" / "c.obj"
+    _box_obj(same_a, 0.150, 0.372)
+    _box_obj(same_b, 0.150, 0.372)
+    _box_obj(other, 0.200, 0.450)
+    check(T._verify_pair(same_a, same_b) == 0, "verify-pair：同件 rc=0")
+    check(T._verify_pair(same_a, other) == 1, "verify-pair：异件 rc=1")
 
     # 8) 退出码：有红项 → 1
     rc = T.main(["--root", str(root), "--quiet"])
@@ -203,7 +239,7 @@ def main() -> int:
     if bad:
         print(f"\nFAIL：{len(bad)} 条不成立")
         return 1
-    print("\nPASS：原生/GLB 内嵌/标注撒谎/版本错配/别名/副本 六类都能判")
+    print("\nPASS：原生/GLB 内嵌/标注撒谎/版本错配/别名/身份三判/副本 都能判")
     return 0
 
 

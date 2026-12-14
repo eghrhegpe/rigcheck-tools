@@ -5086,6 +5086,8 @@ def cmd_texaudit(a) -> int:
         argv += ["--md", str(Path(a.json).with_suffix(".md"))]
     if getattr(a, "quiet", False):
         argv += ["--quiet"]
+    if getattr(a, "verify_pair", None):
+        argv = ["--verify-pair", *a.verify_pair]
     return tex_audit.main(argv)
 
 
@@ -6626,6 +6628,8 @@ def _parse_tex(sub, common):
                     help="机读读数落盘（默认账仓 reports/texture/）")
     ta.add_argument("--md", action="store_true", help="同时写同名 .md 可读版")
     ta.add_argument("--quiet", action="store_true", help="只落盘不打印明细")
+    ta.add_argument("--verify-pair", nargs=2, metavar=("A", "B"),
+                    help="两件网格逐顶点比：判「名字说 A、内容是 B」的身份争议")
     ta.set_defaults(func=cmd_texaudit)
 
     tn = sub.add_parser("texnormalize", help="贴图存放/命名收敛：plan/apply/check（不开 Blender，docs/901）",
