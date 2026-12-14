@@ -1111,3 +1111,198 @@ def test_seam_step_bitwise_same_under_label_relabel():
     assert m_old.tobytes() == m_new.tobytes()
     assert fe_old.tobytes() == fe_new.tobytes() and n_old == n_new
     assert step_old == step_new, (step_old, step_new)
+
+
+# ---------------- pmx_peek._uv_shell_stats：双域迁移（2026-12-15）
+# 两个域各迁各的：3D 壳 → UnionFind(root_of_a=True)，UV 岛 → lazy_union_find。
+# 输出契约 E1（只有计数/直方图/比值），所以差分判据是**整字典逐位相同**。
+def legacy_uv_shell_stats(verts, uvs, faces):
+    """迁移前实现的原样冻结副本（两个手写 parent，别"顺手优化"）。"""
+    posmap = {}
+    rep = [0] * len(verts)
+    for i, (x, y, z) in enumerate(verts):
+        k = (round(x, 4), round(y, 4), round(z, 4))
+        r = posmap.get(k)
+        if r is None:
+            r = len(posmap)
+            posmap[k] = r
+        rep[i] = r
+    uv_keys = []
+    posmap2 = {}
+    for (x, y, z), (u, v) in zip(verts, uvs):
+        pk = (round(x, 4), round(y, 4), round(z, 4))
+        pid = posmap2.get(pk)
+        if pid is None:
+            pid = len(posmap2)
+            posmap2[pk] = pid
+        uv_keys.append((pid, round(u, 4), round(v, 4)))
+
+    ppar = list(range(len(posmap)))
+    upar = {}
+
+    def find(par, a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    def find_u(a):
+        upar.setdefault(a, a)
+        return find(upar, a)
+
+    def union(par, find_fn, a, b):
+        ra, rb = find_fn(a), find_fn(b)
+        if ra != rb:
+            par[ra] = rb
+
+    for i in range(0, len(faces) - 2, 3):
+        a, b, c = faces[i], faces[i + 1], faces[i + 2]
+        union(ppar, lambda x: find(ppar, x), rep[a], rep[b])
+        union(ppar, lambda x: find(ppar, x), rep[b], rep[c])
+        union(upar, find_u, uv_keys[a], uv_keys[b])
+        union(upar, find_u, uv_keys[b], uv_keys[c])
+
+    used_shell = {find(ppar, rep[v]) for v in faces}
+    used_island = {find_u(uv_keys[v]) for v in faces}
+    shell_islands = {}
+    for i in range(0, len(faces) - 2, 3):
+        sh = find(ppar, rep[faces[i]])
+        il = find_u(uv_keys[faces[i]])
+        shell_islands.setdefault(sh, set()).add(il)
+    bins = {"1": 0, "2-4": 0, ">=5": 0}
+    for isls in shell_islands.values():
+        n = len(isls)
+        bins["1" if n == 1 else "2-4" if n <= 4 else ">=5"] += 1
+    shells = len(used_shell)
+    islands = len(used_island)
+    return {
+        "islands": islands,
+        "shells": shells,
+        "shell_island_bins": bins,
+        "single_island_shell_pct": round(100.0 * bins["1"] / shells, 1) if shells else None,
+    }
+
+
+def test_pmx_shell_stats_random_parity():
+    """随机夹具：新实现与冻结旧实现整字典逐位相同（含 bins 与 pct）。"""
+    from pmx import pmx_peek as P
+    random.seed(20261215)
+    for case in range(150):
+        n = random.randint(3, 36)
+        grid = [(i % 3 * 1.0, i // 3 * 1.0, 0.0) for i in range(n)]
+        verts = [random.choice(grid) if random.random() < 0.5
+                 else (random.random(), random.random(), random.random()) for _ in range(n)]
+        uvs = [(round(random.random(), 2), round(random.random(), 2)) for _ in range(n)]
+        faces = [random.randrange(n) for _ in range(random.randint(0, 12) * 3)]
+        assert P._uv_shell_stats(verts, uvs, list(faces)) == legacy_uv_shell_stats(verts, uvs, list(faces)), \
+            f"case {case} 计数不一致"
+
+
+def test_pmx_two_domains_are_independent():
+    """两域独立的四个夹具：壳不看 UV，岛既看 UV 也看位置身份。
+
+    这条测试的用途是防止将来"为了统一 API"把两域合并成一张图——合并后
+    A（同位置异 UV）会变成 1 壳 1 岛，与现有对外读数不符。
+    """
+    from pmx import pmx_peek as P
+    fa = list(range(6))
+    # A 同位置异 UV → 1 壳 2 岛
+    vA = [(0, 0, 0), (1, 0, 0), (0, 1, 0)] * 2
+    uA = [(0.1, 0.1), (0.2, 0.1), (0.1, 0.2), (0.6, 0.6), (0.7, 0.6), (0.6, 0.7)]
+    sA = P._uv_shell_stats(vA, uA, fa)
+    assert (sA["islands"], sA["shells"]) == (2, 1), sA
+    # B 异位置同 UV → 2 壳 2 岛（岛键含位置 id，纯 UV 相同不连通）
+    vB = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (5, 0, 0), (6, 0, 0), (5, 1, 0)]
+    uB = [(0.1, 0.1)] * 6
+    sB = P._uv_shell_stats(vB, uB, fa)
+    assert (sB["islands"], sB["shells"]) == (2, 2), sB
+    # D 共享位置边 + UV 缝 → 1 壳 2 岛
+    vD = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 0, 0), (0, -1, 0), (1, 1, 0)]
+    uD = [(0.1, 0.1), (0.2, 0.1), (0.1, 0.2), (0.5, 0.5), (0.6, 0.5), (0.5, 0.6)]
+    sD = P._uv_shell_stats(vD, uD, fa)
+    assert (sD["islands"], sD["shells"]) == (2, 1), sD
+
+
+def _grid_half(nx, ny, x0, u0, y0=0.0):
+    """一块 (nx+1)x(ny+1) 网格；u 从 u0 起算。返回局部 (verts, uvs, faces)。"""
+    V, U, F = [], [], []
+    for y in range(ny + 1):
+        for x in range(nx + 1):
+            V.append((float(x0 + x), float(y0 + y), 0.0))
+            U.append((u0 + x / nx, y / ny))
+    w = nx + 1
+    for y in range(ny):
+        for x in range(nx):
+            a = y * w + x
+            b, c, d = a + 1, a + w, a + w + 1
+            F += [a, b, d, a, d, c]
+    return V, U, F
+
+
+def _two_half_shell(nx=6, ny=3):
+    """左右两半**位置相同、顶点各自复制、UV 各自起算** → 1 壳 2 岛。
+
+    这就是真实 UV 缝的拓扑：位置焊在一起（壳不裂），顶点被复制（岛裂开）。
+    """
+    V1, U1, F1 = _grid_half(nx, ny, 0, 0.0)
+    V2, U2, F2 = _grid_half(nx, ny, 0, 0.5)
+    off = len(V1)
+    return V1 + V2, U1 + U2, F1 + [i + off for i in F2]
+
+
+def _two_shells(nx=4, ny=2):
+    """两块完全分离的网格（第二块 y 偏移 50）→ 2 壳 2 岛。"""
+    V1, U1, F1 = _grid_half(nx, ny, 0, 0.0)
+    V2, U2, F2 = _grid_half(nx, ny, 0, 0.0, y0=50.0)
+    off = len(V1)
+    return V1 + V2, U1 + U2, F1 + [i + off for i in F2]
+
+
+def test_pmx_output_is_order_insensitive():
+    """E1 的实证：先钉死绝对读数（1 壳 2 岛），再要求三种面序扰动逐位相同。
+
+    只比"扰动前后相等"是死断言——实现整体算错时两边一起错，仍然相等。
+    """
+    from pmx import pmx_peek as P
+    verts, uvs, faces = _two_half_shell()
+    base = P._uv_shell_stats(verts, uvs, faces)
+    assert (base["islands"], base["shells"]) == (2, 1), base
+    assert base["shell_island_bins"] == {"1": 0, "2-4": 1, ">=5": 0}, base
+    tris = [tuple(faces[i:i + 3]) for i in range(0, len(faces) - 2, 3)]
+    rnd = tris[:]
+    random.seed(3)
+    random.shuffle(rnd)
+    variants = {
+        "反转": [v for t in reversed(tris) for v in t],
+        "打乱": [v for t in rnd for v in t],
+        "面内旋转": [v for t in tris for v in (t[1], t[2], t[0])],
+    }
+    for name, fl in variants.items():
+        got = P._uv_shell_stats(verts, uvs, fl)
+        assert got == base, f"{name} 改变了输出：{got} != {base}"
+
+
+def test_pmx_pos_ids_single_source():
+    """posmap 只有一处构造：_uv_keys 的位置分量必须等于 _pos_ids 的返回值，
+    且显式传入 pos_ids 与不传得到同一读数（防止两处各建一份后静默错位）。"""
+    from pmx import pmx_peek as P
+    verts, uvs, faces = _two_shells()
+    pos_ids, n_pos = P._pos_ids(verts)
+    assert n_pos == len(set(pos_ids))
+    keys = P._uv_keys(verts, uvs)
+    assert [k[0] for k in keys] == pos_ids
+    a = P._uv_shell_stats(verts, uvs, faces, pos_ids)
+    assert (a["islands"], a["shells"]) == (2, 2), a
+    assert a == P._uv_shell_stats(verts, uvs, faces), "传入 pos_ids 与不传结果不同"
+
+
+def test_pmx_unreferenced_vertices_not_counted():
+    """未引用顶点不进两域计数（旧实现用 used_* 过滤，迁移必须保住）。"""
+    from pmx import pmx_peek as P
+    verts, uvs, faces = _two_half_shell()
+    base = P._uv_shell_stats(verts, uvs, faces)
+    assert (base["islands"], base["shells"]) == (2, 1), base
+    v2 = verts + [(99.0, 99.0, 99.0)] * 3
+    u2 = uvs + [(0.9, 0.9)] * 3
+    got = P._uv_shell_stats(v2, u2, faces)
+    assert got == base, f"未引用顶点改变了读数：{got} != {base}"

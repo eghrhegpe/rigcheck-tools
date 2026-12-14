@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 族目录：上提一层
-from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集（与 uv_peek/uv_conncomp 同源）
+from core.topo import UnionFind, lazy_union_find  # noqa: E402  并查集原语真源（与 uv_peek/uv_conncomp 同源）
 
 WEIGHT_NAMES = {0: "BDEF1", 1: "BDEF2", 2: "BDEF4", 3: "SDEF", 4: "QDEF"}
 MORPH_NAMES = {
@@ -202,22 +202,34 @@ def _img_size(p: Path):
     return None
 
 
-def _uv_keys(verts, uvs):
+def _pos_ids(verts):
+    """顶点位置 → (每顶点量化 id, 不同位置数)。`round(...,4)` 的**唯一**构造点。
+
+    两个节点域共用这张表：3D 壳的节点是位置 id，UV 岛键的第一个分量也是位置 id。
+    早先两处各建一份 posmap，改一处量化位数就会让两域静默错位（壳数/岛数都不报错，只是变错）。
+    """
+    posmap = {}
+    ids = []
+    for x, y, z in verts:
+        k = (round(x, 4), round(y, 4), round(z, 4))
+        r = posmap.get(k)
+        if r is None:
+            r = len(posmap)
+            posmap[k] = r
+        ids.append(r)
+    return ids, len(posmap)
+
+
+def _uv_keys(verts, uvs, pos_ids=None):
     """每个顶点的 UV 角键 = (3D 焊后位置 id, round(u,4), round(v,4))。
 
     PMX 顶点同时存位置/法线/UV，硬边与 UV 缝都会复制顶点——只用顶点索引会
     把硬边也数成 UV 岛。用「位置 + UV」做键，与 OBJ 侧 uv_peek 的焊后口径同义。
+    位置 id 由 `_pos_ids` 统一给（不在这里另建一份量化表）。
     """
-    posmap = {}
-    keys = []
-    for (x, y, z), (u, v) in zip(verts, uvs):
-        pk = (round(x, 4), round(y, 4), round(z, 4))
-        pid = posmap.get(pk)
-        if pid is None:
-            pid = len(posmap)
-            posmap[pk] = pid
-        keys.append((pid, round(u, 4), round(v, 4)))
-    return keys
+    if pos_ids is None:
+        pos_ids, _ = _pos_ids(verts)
+    return [(pid, round(u, 4), round(v, 4)) for pid, (u, v) in zip(pos_ids, uvs)]
 
 
 def _uv_islands_range(faces, start: int, end: int, keys) -> int:
@@ -231,54 +243,39 @@ def _uv_islands_range(faces, start: int, end: int, keys) -> int:
     return count()
 
 
-def _uv_shell_stats(verts, uvs, faces) -> dict:
+def _uv_shell_stats(verts, uvs, faces, pos_ids=None) -> dict:
     """焊后 3D 壳与 UV 岛的联合统计：岛数、壳数、每壳几个岛。
 
-    - 3D 壳：顶点位置 4 位小数（PMX 单位，约 0.008mm）量化后按面连通。
-    - UV 岛：_uv_keys 的 (位置, UV) 角键按面连通。
+    **两个独立的关系，不是同一关系的两阶段**（审计 2026-12-15）：
+      · 3D 壳：节点 = 量化位置 id（全表预分配），不看 UV。
+      · UV 岛：节点 = `_uv_keys` 的 (位置 id, round4 u, round4 v)，键懒建；既看 UV 也看位置身份。
+    两者互不读写代表元，只在末尾 `shell_islands[sh].add(il)` 处做联合统计。
+    两域都只统计**被面引用**的根（未引用顶点不计入），与旧实现逐位一致。
+    输出契约 E1：只有基数/直方图/比值、无编号——面序反转/打乱/面内旋转实测四项全等。
+
     - 一壳多岛 = 同一块连续表面被 UV 缝切成多片；这是「UV 碎」的量化口径。
     """
-    posmap = {}
-    rep = [0] * len(verts)
-    for i, (x, y, z) in enumerate(verts):
-        k = (round(x, 4), round(y, 4), round(z, 4))
-        r = posmap.get(k)
-        if r is None:
-            r = len(posmap)
-            posmap[k] = r
-        rep[i] = r
-    uv_keys = _uv_keys(verts, uvs)
+    if pos_ids is None:
+        pos_ids, n_pos = _pos_ids(verts)
+    else:
+        n_pos = max(pos_ids) + 1 if pos_ids else 0
+    uv_keys = _uv_keys(verts, uvs, pos_ids)
 
-    ppar = list(range(len(posmap)))
-    upar = {}
-
-    def find(par, a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
-
-    def find_u(a):
-        upar.setdefault(a, a)
-        return find(upar, a)
-
-    def union(par, find_fn, a, b):
-        ra, rb = find_fn(a), find_fn(b)
-        if ra != rb:
-            par[ra] = rb
+    shell_uf = UnionFind(n_pos, root_of_a=True)   # ra→rb，与旧实现同向（只影响根编号，不影响计数）
+    find_u, union_u, _ = lazy_union_find()
 
     for i in range(0, len(faces) - 2, 3):
         a, b, c = faces[i], faces[i + 1], faces[i + 2]
-        union(ppar, lambda x: find(ppar, x), rep[a], rep[b])
-        union(ppar, lambda x: find(ppar, x), rep[b], rep[c])
-        union(upar, find_u, uv_keys[a], uv_keys[b])
-        union(upar, find_u, uv_keys[b], uv_keys[c])
+        shell_uf.union(pos_ids[a], pos_ids[b])
+        shell_uf.union(pos_ids[b], pos_ids[c])
+        union_u(uv_keys[a], uv_keys[b])
+        union_u(uv_keys[b], uv_keys[c])
 
-    used_shell = {find(ppar, rep[v]) for v in faces}
+    used_shell = {shell_uf.find(pos_ids[v]) for v in faces}
     used_island = {find_u(uv_keys[v]) for v in faces}
     shell_islands = {}
     for i in range(0, len(faces) - 2, 3):
-        sh = find(ppar, rep[faces[i]])
+        sh = shell_uf.find(pos_ids[faces[i]])
         il = find_u(uv_keys[faces[i]])
         shell_islands.setdefault(sh, set()).add(il)
     bins = {"1": 0, "2-4": 0, ">=5": 0}
@@ -298,7 +295,8 @@ def _uv_shell_stats(verts, uvs, faces) -> dict:
 def _analyze_textures(path: Path, verts, uvs, faces, tex_paths, mat_tris, mat_tex) -> dict:
     """贴图与 UV 形态统计（--tex 用）：材质/贴图对应、尺寸、岛数/壳数。"""
     base = path.parent
-    uv_keys = _uv_keys(verts, uvs)
+    pos_ids, _ = _pos_ids(verts)
+    uv_keys = _uv_keys(verts, uvs, pos_ids)
     starts = []
     acc = 0
     for n in mat_tris:
@@ -310,7 +308,7 @@ def _analyze_textures(path: Path, verts, uvs, faces, tex_paths, mat_tris, mat_te
         for st, n in zip(starts, mat_tris)
     ]
     uv_total = sum(islands_by_mat)
-    shell_stat = _uv_shell_stats(verts, uvs, faces)
+    shell_stat = _uv_shell_stats(verts, uvs, faces, pos_ids)
     uv_global = shell_stat["islands"]
     shells = shell_stat["shells"]
 

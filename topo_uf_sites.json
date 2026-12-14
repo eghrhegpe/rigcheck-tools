@@ -61,11 +61,6 @@
    "line": 76
   },
   {
-   "site": "pmx/pmx_peek.py",
-   "func": "_uv_shell_stats.find",
-   "line": 255
-  },
-  {
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 59
@@ -366,11 +361,13 @@
   "pmx/pmx_peek.py::_uv_shell_stats.find": {
    "key_space": "双域：quantized-position（3D 壳 ppar）+ (position-id, round4 u, round4 v)（UV 岛 upar）",
    "semantic": "两个独立关系各算一遍：ppar 全表预分配、upar 懒建；互不读写代表元，只在末尾做 shell→island 集合统计（bins / single_island_shell_pct）；两域都只数被面引用的根，未引用顶点不计入",
-   "target_api": "两域各自迁（ppar→components/UnionFind 于位置 id；upar→lazy_union_find 于复合键）；不合并成一个函数",
+   "target_api": "3D 壳→core.topo.UnionFind(n_pos, root_of_a=True)；UV 岛→core.topo.lazy_union_find；两域分别迁、不合并成一个函数",
    "root_policy": "ra→rb（两域同）；路径减半",
    "output_policy": "E1：只出 uv_islands_total / welded_shells / bins / pct / 两个比值，无编号、无成员表；实测面序反转·打乱·面内旋转四项全等 → 顺序不敏感",
-   "compatibility": "本地 5 语料计数快照 reports/uf_scan_2026-14/pmx_shell_snapshot_2026-12-15.json；双读数 uv_islands_total(167) 与 uv_islands_material_sum(174) 都须保留；迁移前置条件：posmap 被 _uv_keys 与 _uv_shell_stats 各建一份，量化位数必须收敛为单一源",
-   "status": "pending-uv"
+   "compatibility": "5 语料计数逐字段相同（167/246/169/396/566 岛，77/50/81/186/240 壳，bins 全等）；同件全流程 1.20s→0.93s；双读数 uv_islands_total 与 uv_islands_material_sum 都保留",
+   "status": "migrated",
+   "migrated": "B2-6 / 2026-12-15",
+   "oracle": "tests/test_uf_migrations.py（冻结旧实现 150 组随机整字典逐位 diff + 两域独立四夹具 + 面序三扰动 + pos_ids 单一源 + 未引用顶点不计入）"
   },
   "seam/seam_budget.py::run_inside.find": {
    "key_space": "vertex",
