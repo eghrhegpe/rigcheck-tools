@@ -1,0 +1,192 @@
+{
+ "schema": "skirt_pen_cause/1",
+ "_note": "第五轮：解释「为什么这么深」。只记结构与实测事实 + 外部资料，不改阈值（两条仍 null）。本文件不判合格/不合格。",
+ "checked_at": "2026-12-14",
+ "probes": {
+  "promoted": "skirt/skirt_pen_cause.py（--mode structure|frozen|sweep|attrib，本文件 structure/frozen/sweep 由它复算）",
+  "one_off": [
+   "/tmp/attrib.py（cell 峰帧上的深点归属：card2 f31 / card1 f24）",
+   "/tmp/verify.py（深点暴力最近面复核）",
+   "/tmp/impossible.py（深点 / 局部肢半径比）",
+   "/tmp/legsym.py（左右腿网格对称性）",
+   "/tmp/chain_geo.py（裙骨列/层几何，已由 promoted 的 structure 覆盖）"
+  ]
+ },
+
+ "skirt_skeleton": {
+  "columns": 8,
+  "layers_per_column": 3,
+  "bone_count": 25,
+  "root": "SKIRT-ROOT",
+  "root_parent": "DEF-pelvis.L",
+  "rest_root_z_m": 0.271,
+  "hem_z_m": {"card1_chain_skirt": -0.5, "card2_chain_skirt": -0.384},
+  "tip_radius_m": {"card1_chain_skirt": 0.137, "card2_chain_skirt": 0.159},
+  "tip_radius_spread_m": 0.0,
+  "tip_angles_deg": [-135.0, -90.0, -45.0, 0.0, 45.0, 90.0, 135.0, 180.0],
+  "angular_gap_deg": 45.0,
+  "constraints_on_skirt_chain": [],
+  "has_action": false,
+  "reading": "8 列等距 45°、每列 3 层、列尖半径零散差——标准「绕裙一周的链式裙骨」；链上无 constraint、无 action，本体系里没有任何东西会驱动它"
+ },
+
+ "weights": {
+  "cloth_long": {
+   "card1_chain_skirt": {
+    "verts": 15591,
+    "groups": 27,
+    "share_pct": {"SKIRT": 88.9, "DEF-thigh": 11.1, "DEF-shin": 0.0, "hips_spine": 0.0},
+    "per_side_thigh": {"L": {"verts_gt_0.05": 8284, "share_sum_pct": 5.7, "share_max": 0.156},
+                       "R": {"verts_gt_0.05": 8322, "share_sum_pct": 5.4, "share_max": 0.156}},
+    "band_z_below_hip_mm_at_0.05": [-450.0, 70.0]
+   },
+   "card2_chain_skirt": {
+    "verts": 15654,
+    "groups": 27,
+    "share_pct": {"SKIRT": 88.4, "DEF-thigh": 11.6, "DEF-shin": 0.0, "hips_spine": 0.0},
+    "per_side_thigh": {"L": {"verts_gt_0.05": 8914, "share_sum_pct": 6.0, "share_max": 0.151},
+                       "R": {"verts_gt_0.05": 8878, "share_sum_pct": 5.6, "share_max": 0.152}},
+    "band_z_below_hip_mm_at_0.05": [-384.0, 70.0]
+   }
+  },
+  "cloth_top": {
+   "card1_chain_skirt": {"verts": 10724, "groups": 7, "share_pct": {"SKIRT": 0.0, "DEF-thigh": 0.0, "hips_spine": 87.2}},
+   "card2_chain_skirt": {"verts": 12327, "groups": 7, "share_pct": {"SKIRT": 0.0, "DEF-thigh": 0.0, "hips_spine": 87.8}},
+   "hips_spine_includes_pelvis": true,
+   "reading": "上衣完全不吃裙骨，也不吃大腿：跟着 spine/pelvis 走，和裙摆是两套互不相干的控制"
+  },
+  "modifiers": ["ARMATURE"],
+  "parent": {"object": "RIG-geo", "type": "OBJECT"},
+  "reading": "裙摆 88%+ 归裙骨、11% 归大腿，单侧大腿权重峰值只有 0.15——没有任何一根骨能主导整片裙子：靠近腿的那条带被腿带走两成，其余八成原地不动"
+ },
+
+ "frozen_test": {
+  "probe": "skirt/skirt_pen_cause.py --mode frozen",
+  "pose": {"motion_family": "hip_flexion", "axis": "lat", "bone": "DEF-thigh.R", "angle_deg": 50.0},
+  "definition": "顶点的大腿权重份额 < 0.05 即「不吃腿的带」，量该带在摆动前后位移",
+  "card1_chain_skirt": {"blind_verts": 4936, "total_verts": 15591, "blind_median_disp_mm": 0.0, "blind_p95_disp_mm": 0.38, "blind_max_disp_mm": 3.68},
+  "card2_chain_skirt": {"blind_verts": 5354, "total_verts": 15654, "blind_median_disp_mm": 0.0, "blind_p95_disp_mm": 0.22, "blind_max_disp_mm": 1.48},
+  "reading": "腿摆了 50°，88% 的裙摆几乎没动（中位数 0.00mm、p95 0.22–0.38mm、最大 1.5–3.7mm）——「裙子让没让开」这一项在本体系里恒等于「没让」。现行读数因此是零跟随工况的读数，不是发货形态的读数"
+ },
+
+ "penetration_attribution": {
+  "card2_chain_skirt": {
+   "pose": {"motion_family": "hip_flexion", "axis": "lat", "bone": "DEF-thigh.R", "frame": 31, "angle_at_frame_deg": 43.18},
+   "points_over_10mm": 24,
+   "deepest": {"depth_mm": 89.1, "thigh_weight_share": 0.206, "z_below_hip_mm": -291.0, "limb_radius_mm": 113.4, "depth_over_limb_radius": 0.81, "edge_stretch_max": 0.99, "edge_stretch_p95": 0.99},
+   "pen_thigh_share_avg": 0.211,
+   "mesh_thigh_share_avg": 0.116,
+   "brute_force_check": {"reported_mm": 93.74, "nearest_surface_mm": 93.7, "note": "在 40° 固定角上复核：报告值 = 暴力最近面距离，说明深点确实落在腿体内部（且已接近肢半径的 0.83）"},
+   "reading": "深点全部落在「21% 吃腿、79% 吃裙骨」的边界带上，邻边拉伸约 1.00（没有撕裂、没有爆炸）——不是权重画坏，是这张片子被腿带走两成、剩下八成不动，整片被吞进腿里"
+  },
+  "card1_chain_skirt": {
+   "pose": {"motion_family": "hip_flexion", "axis": "lat", "bone": "DEF-thigh.R", "frame": 24, "angle_at_frame_deg": 27.27},
+   "points_over_10mm": 5,
+   "deepest": {"depth_mm": 22.3, "thigh_weight_share": 0.215, "z_below_hip_mm": -169.0, "edge_stretch_max": 1.01},
+   "pen_thigh_share_avg": 0.22,
+   "mesh_thigh_share_avg": 0.111,
+   "reading": "同样的 21% 边界带，最深只到 22mm——差在几何容得下多少，不在权重"
+  },
+  "at_fixed_50deg": {
+   "card1_chain_skirt": {"points_over_10mm": 34, "deepest_mm": 18.5, "deepest_thigh_share": 0.122, "deepest_z_below_hip_mm": -77.0},
+   "card2_chain_skirt": {"points_over_10mm": 10, "deepest_mm": 51.85, "deepest_thigh_share": 0.208, "deepest_z_below_hip_mm": -248.0},
+   "reading": "固定 50° 反而比峰帧浅（card2 89.1@43°→51.9@50°）：深度不是角度的单调函数，档位数字不能当严重度"
+  }
+ },
+
+ "angle_sweep": {
+  "probe": "skirt/skirt_pen_cause.py --mode sweep",
+  "method": "单侧单轴，固定角度（不跑关键帧插值），逐角量 max 与超阈点数",
+  "card2_chain_skirt": {
+   "right": [
+    {"deg": 20, "max_mm": 13.89, "points": 28},
+    {"deg": 30, "max_mm": 31.08, "points": 58},
+    {"deg": 37, "max_mm": 30.43, "points": 27},
+    {"deg": 40, "max_mm": 93.74, "points": 28},
+    {"deg": 43, "max_mm": 92.29, "points": 27},
+    {"deg": 46, "max_mm": 84.29, "points": 27},
+    {"deg": 50, "max_mm": 51.85, "points": 10}
+   ],
+   "left": [
+    {"deg": 20, "max_mm": 18.21, "points": 38},
+    {"deg": 30, "max_mm": 22.45, "points": 58},
+    {"deg": 37, "max_mm": 22.0, "points": 54},
+    {"deg": 40, "max_mm": 20.2, "points": 64},
+    {"deg": 43, "max_mm": 20.67, "points": 58},
+    {"deg": 46, "max_mm": 20.47, "points": 51},
+    {"deg": 50, "max_mm": 19.67, "points": 38}
+   ],
+   "right_jump": {"from_deg": 37, "to_deg": 40, "delta_mm": 63.31, "vertex_switch": [2696, 4879],
+                  "from_z_below_hip_mm": 138, "to_z_below_hip_mm": 311,
+                  "depth_over_local_limb_radius": 0.83},
+   "reading": "右腿在 37→40° 之间不是「更深一点」，是换了一组顶点被整段吞掉（髋下 138mm → 311mm），63mm 跳变发生在 3° 内；40° 之后随角度继续推进反而变浅（93.7→51.9），因为腿已经扫过去了。左腿全段 18–22mm，没有这个跳变"
+  },
+  "card1_chain_skirt": {
+   "right": [
+    {"deg": 20, "max_mm": 6.28, "points": 0},
+    {"deg": 30, "max_mm": 20.28, "points": 9},
+    {"deg": 37, "max_mm": 20.2, "points": 44},
+    {"deg": 40, "max_mm": 20.1, "points": 54},
+    {"deg": 43, "max_mm": 20.43, "points": 51},
+    {"deg": 46, "max_mm": 19.26, "points": 46},
+    {"deg": 50, "max_mm": 18.49, "points": 34}
+   ],
+   "reading": "同一张表在 card1 上是 6→20mm 的单台阶后走平：它也会被腿压住，但没有「塞进缝里整段吞掉」这一档"
+  }
+ },
+
+ "left_right_asymmetry_source": {
+  "weights": {"card2_chain_skirt": {"L_share_sum_pct": 6.0, "R_share_sum_pct": 5.6, "L_share_max": 0.151, "R_share_max": 0.152}},
+  "legs": {
+   "card2_chain_skirt": {"leg_L": {"verts": 1209, "bbox_mm": [90.0, 164.0, 504.0]},
+                         "leg_R": {"verts": 1308, "bbox_mm": [89.0, 210.0, 512.0]},
+                         "bbox_delta_mm": [-1.0, 46.0, 8.0], "vert_delta": 99},
+   "card1_chain_skirt": {"leg_L": {"verts": 1291, "bbox_mm": [95.0, 156.0, 478.0]},
+                         "leg_R": {"verts": 534, "bbox_mm": [88.0, 114.0, 232.0]},
+                         "bbox_delta_mm": [-7.0, -42.0, -246.0], "vert_delta": -757}
+  },
+  "reading": "权重两侧几乎镜像（6.0/5.6%、0.151/0.152），腿网格不镜像：card2 右腿比左腿多 46mm 前后厚度、99 个顶点。左右差在「腿有多胖、能不能塞进两列裙骨之间」，不在权重；只作 DIAGNOSTIC_ONLY，不进 PenGate"
+ },
+
+ "external_refs": [
+  {"url": "https://superhivemarket.com/products/swayrig",
+   "claim": "同类裙骨方案（8 链 × 3 骨、绕裙一周、挂在 hips 下）的官方说明：『腿动裙子动 0mm，转髋才带得走』；并明确『照抄腿的权重不是答案——测试步幅里把百褶裙拉了 62 倍』",
+   "supports": "与本体系 8×3 列状裙骨 + 腰带走 hips 的结构一致；「腿动裙不动」是该结构的设计结果，不是绑坏",
+   "not_proof": "不是对本资产的质量判定，也不代表本项目应照抄其方案"},
+  {"url": "https://pafuhana1213.github.io/KawaiiPhysics-Portal/en/docs/faq",
+   "claim": "裙类布料『只靠碰撞时，腿会从列与列的缝里钻过去』；对策是 Sync Bone（把腿骨运动同步到裙骨让它跟随）+ Bone Subdivision（列间插代理点）+ Bone Constraint",
+   "supports": "解释为什么 45° 列距下腿能整段穿过而不是被挡在裙外；也说明「跟随」需要额外驱动层",
+   "not_proof": "不证明本项目必须接物理，只说明现行测量缺的不是权重而是跟随层"},
+  {"url": "https://pafuhana1213.github.io/KawaiiPhysics-Portal/en/docs/features/bone-subdivision",
+   "claim": "Bone Subdivision 在真实骨骼之间插入虚拟代理点，提高碰撞分辨率，专治「小碰撞体从骨间缝里滑过去」",
+   "supports": "列间 45° 缝隙是几何事实（0.137/0.159m 半径、8 列），不是权重问题",
+   "not_proof": "不构成本项目要加代理骨的要求"},
+  {"url": "https://bbs.vrcd.org.cn/d/47",
+   "claim": "动骨裙：裙骨不可能覆盖裙子每一处，骨与骨之间总有缝，摆起来会与大腿碰撞体错开而穿模；对策是加密裙骨、限制向腿内的折角、用 Inside Bounds 内吸碰撞体",
+   "supports": "「缝」是这类裙骨的固有代价，穿模位置落在列间可预期",
+   "not_proof": "论坛经验，非量化依据"},
+  {"url": "https://app.cinevva.com/zh-CN/guides/automatic-rigging-explained",
+   "claim": "自动绑定失败清单里『服装是独立壳体 → 裙子或外套穿过双腿，原因：衣物与身体拿到略有不同的权重，因此逐渐错位』；另列『不对称 → 模板绑定镜像一侧，明显不对称会让镜像失效』",
+   "supports": "把「独立壳体的裙 vs 身体」与「左右不对称来自镜像失效」两条都点到了，与实测的 21% 边界带、右腿胖 46mm 对得上",
+   "not_proof": "通用清单，不对应本资产的实际绑定流程"},
+  {"url": "https://view.inews.qq.com/a/20250825A0997300",
+   "claim": "业内访谈：穿模多因蒙皮权重；衣服最难，多层时内层运动大于外层就会跳出来；裙摆动起来复杂，大幅动作下变形严重",
+   "supports": "「内层比外层动得多就穿出来」与本体系「腿（内层）动、裙（外层）不动」是同一类问题",
+   "not_proof": "定性描述，无读数"}
+ ],
+
+ "measurement_condition": {
+  "follow_mode": "static",
+  "meaning": "被测裙摆没有任何跟随腿的驱动：裙骨无 constraint / 无 action / 关键帧只转大腿",
+  "implication": "现行 36 格读数是「零跟随」工况的读数。资产若最终接物理或腿跟随驱动，读数不可与这批直接比较——协议里必须先声明 follow_mode，再谈读数可比性",
+  "decision_needed": "两件事要人裁决：①这批裙摆最终是否接跟随驱动（PhysBones / KawaiiPhysics / 手 K）；②若接，PenGate 量的是绑定质量还是运行时形态"
+ },
+
+ "conclusion": {
+  "primary_cause": "裙骨没有任何驱动（无 constraint、无 action、关键帧只转大腿），88% 的裙摆是冻结的；腿一摆就是「穿过一张不动的片子」",
+  "secondary_cause": "11% 的大腿权重让靠近腿的一条带被带走两成、其余八成不动，边界带上出现 21%/79% 的夹心位移（但邻边拉伸约 1，是整体平移不是撕裂）",
+  "why_card2_deeper_than_card1": "同样的权重结构，card2 右腿网格比左腿厚 46mm、也比 card1 的腿胖；腿能整段塞进两列裙骨之间的 45° 缝里，在 37→40° 之间从「压住」跳到「整段吞掉」",
+  "why_not_monotonic": "腿扫过之后深点退出，40° 之后读数反而下降（93.7→51.9）；「角度越大越深」不成立，单角度档位不能代表最坏情况",
+  "status": "不改变 PenGate 判定：max_delta_mm / max_absolute_mm 仍为 null，state 仍 INSUFFICIENT_EVIDENCE"
+ }
+}
