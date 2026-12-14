@@ -908,6 +908,58 @@ class TestProbeFailedPoses(unittest.TestCase):
         self.assertEqual(rigcheck_util.probe_failed_poses({"deform_verdict": {}}), 0)
 
 
+class TestUvPbrResFromFolder(unittest.TestCase):
+    """分辨率只写在**目录名**（贴图生成（2Kpbr）/）时也要读出 res。
+
+    背景（2026-12-14）：新铺的 Tripo3D p2 散图把规格写进目录名，文件名只有
+    `某某-私服-v4_basecolor.png`。修前 `_uv_pbr_maps` 只看文件名 → res=""，
+    `test_source_finds_complete_2k_pbr_group` 在真资产树上红（CI 因无散图 skip 未暴露）。
+    另锁一处作用域 bug：best 返回时必须用**best 自己的** cand_res，不能复用循环
+    最后一次的键（曾出现 2K 目录被标成 4K 且 complete=True）。
+    """
+
+    ADIR = "千恋万花-朝武芳乃"
+    STEM = "某某-私服-v4"
+
+    def _mk(self, root, folder, stem=None, with_metallic=True):
+        d = os.path.join(root, self.ADIR, "私服", folder)
+        os.makedirs(d, exist_ok=True)
+        slots = ["basecolor", "normal", "roughness"] + (["metallic"] if with_metallic else [])
+        for s in slots:
+            with open(os.path.join(d, f"{stem or self.STEM}_{s}.png"), "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n")
+        return d
+
+    def _maps(self, root, stem):
+        with mock.patch.object(viewer_serve, "_asset_bases", lambda: (root,)):
+            return viewer_serve._uv_pbr_maps(self.ADIR, stem)
+
+    def test_res_from_folder_name(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._mk(td, "贴图生成（2Kpbr）")
+            p = self._maps(td, self.STEM + "-uv")
+            self.assertIsNotNone(p)
+            self.assertEqual(p["res"], "2K")
+            self.assertTrue(p["complete"], p.get("missing"))
+            self.assertEqual(set(p["slots"]), {"basecolor", "normal", "roughness", "metallic"})
+
+    def test_res_prefers_stem_over_folder(self):
+        """文件名带键时以文件名为准，不被目录名带偏。"""
+        with tempfile.TemporaryDirectory() as td:
+            self._mk(td, "贴图生成（2Kpbr）", stem=self.STEM + "-4k")
+            p = self._maps(td, self.STEM + "-4k")
+            self.assertEqual(p["res"], "4K")
+
+    def test_best_res_not_stolen_by_last_candidate(self):
+        """2K 组胜出时 res 必须是 2K：循环里还有 4K 组，不能把它的键带回来。"""
+        with tempfile.TemporaryDirectory() as td:
+            self._mk(td, "贴图生成（2Kpbr）")
+            self._mk(td, "贴图生成（4Kpbr）", stem=self.STEM + "-4k")
+            p = self._maps(td, self.STEM + "-uv")
+            self.assertEqual(p["res"], "2K")
+            self.assertIn("2Kpbr", p["folder"])
+
+
 class TestVerdictWiring(unittest.TestCase):
     """判词接线：manifest 的 PASS 与 status 首屏都读同一个数（2026-12-06）。
 
