@@ -73,15 +73,15 @@ class PenBaseline(unittest.TestCase):
                 r.returncode, (r.stdout or "")[-400:] + (r.stderr or "")[-400:]))
             rows = json.loads(rows_p.read_text())
         peak = max(rows, key=lambda x: x["depth"])
-        tol = float(BASE["peak_tolerance_mm"])
+        tol = float(BASE["tolerance_mm"])
         self.assertEqual(peak["f"], BASE["peak"]["f"], "峰值帧漂了：%s vs %s" % (peak, BASE["peak"]))
         self.assertLessEqual(abs(peak["depth"] - BASE["peak"]["depth_mm"]), tol,
                              "峰值深度漂了：%.3f vs %.3f±%.2f" % (
                                  peak["depth"], BASE["peak"]["depth_mm"], tol))
         self.assertEqual(peak["n"], BASE["peak"]["over_thresh_points"],
                          "峰值帧超阈点数漂了：%s" % peak)
-        rest = [x for x in rows if x["f"] == BASE["rest"]["f"]][0]
-        self.assertLessEqual(abs(rest["depth"] - BASE["rest"]["depth_mm"]), tol, "静止读数漂了：%s" % rest)
+        rest = [x for x in rows if x["f"] == BASE["rest_ref"]["f"]][0]
+        self.assertLessEqual(abs(rest["depth"] - BASE["rest_ref"]["depth_mm"]), tol, "静止读数漂了：%s" % rest)
 
 
 if __name__ == "__main__":

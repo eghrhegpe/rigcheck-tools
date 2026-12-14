@@ -1,5 +1,6 @@
 {
- "_note": "裙穿透回归钉子：miko（L07）裙卡 60 帧抬腿摆动的逐帧峰值与静止读数。数值由本机实跑得到，用于改名层/几何核/门槛改动后的等价回归。",
+ "_note": "裙穿透回归钉子：miko（L07）裙卡 60 帧抬腿摆动的逐帧峰值与静止读数。数值由本机实跑得到，用于改名层/几何核/门槛改动后的等价回归；也是 PenGate 第一个标定条目的证据文件。",
+ "asset_id": "miko_full_body_skirt",
  "asset": "_archive/work-2026-12-10/.work/tripo_h35_miko_2026-12-08/card1_chain_skirt.blend",
  "asset_note": "资产在 _archive 里（不入 git）。找不到时测试 SKIP 并打印原因，不假绿；文件存在但 sha256 对不上必须 FAIL。",
  "asset_fingerprint": {
@@ -26,10 +27,27 @@
   "leg_bones": ["DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-toe.L"],
   "why": "这套资产不带 tripo_part_*/L_Thigh* 名；必须用 --objs/--legs/--legbones 覆盖，否则 leg_segments 为空 → IndexError（2026-12-14 实踩）。"
  },
+ "measurement_params": {
+  "thresh_mm": 10.0,
+  "frames_sampled": 60,
+  "drive": "KEYS [(1,0),(12,0),(34,45),(52,45),(60,0)] 度，绕 DEF-thigh.L 髋轴，60 帧",
+  "depth_definition": "skirt_pen_core.depths 逐顶点沿腿面法线口径；n = 该帧超 thresh 的顶点数"
+ },
+ "rest_ref": {
+  "f": 1,
+  "depth_mm": 4.473,
+  "over_thresh_points": 0,
+  "same_at_f": 60,
+  "why_this_frame": "f1/f12 驱动角 0°，是未驱动静止态；f60 回零后同为 4.473mm。"
+ },
  "peak": {"f": 26, "depth_mm": 23.525, "over_thresh_points": 17},
- "peak_tolerance_mm": 0.15,
- "rest": {"f": 60, "depth_mm": 4.473, "over_thresh_points": 0},
+ "tolerance_mm": 0.15,
+ "delta_mm": 19.052,
+ "delta_note": "Δ = 23.525 − 4.473 = 19.052mm。这个数说明「把旧的 10mm 绝对线直接搬成增量线」会让 miko 自己判红——增量阈值必须另标，不能照搬。",
  "rest_static_note": "静态量（不摆腿）时每帧 4.473mm / 12 点，与历史「换名后 REST 4.47mm/12 点」一致。",
  "pinned_by": "2026-12-14，pen_fix 三份收敛（47a88d9）+ 名字层收口（022b504）之后的回归钉子。",
- "unverified": "只覆盖这一个资产、这一档角度（--bone 默认 DEF-thigh.L、--angle 默认值）。莲/芳乃/丛雨的峰值未测。"
+ "calibrated_at": "2026-12-14",
+ "status": "calibrated",
+ "status_note": "已标定：这一档几何上的读数已经实跑复现多次，可作为回归基线；不等于门槛数值本身是统计标定出来的。",
+ "unverified": "只覆盖这一个资产、这一档角度（--bone 默认 DEF-thigh.L、--angle 45°）。莲/芳乃/丛雨的峰值未测。"
 }

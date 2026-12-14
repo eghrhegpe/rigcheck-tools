@@ -155,37 +155,70 @@ ck("标签不符能被抓出", len(diffs2) == 1 and diffs2[0][3] == TH.SEVERE, s
 ck("0.5 步长不算欠采样", not (0.5 > TH.DEFAULT.recommended_step + 1e-9))
 ck("2.0 步长判为欠采样", 2.0 > TH.DEFAULT.recommended_step + 1e-9)
 
-# ---------- 8. 穿透门：数值外置、带标定域 ----------
+# ---------- 8. 穿透门 v2：口径分开、阈值外置、标定域可追溯 ----------
 g = TH.pen_gate()
-ck("PenGate 数值来自 configs/skirt_pen_gate.json", g.max_mm == 10.0 and g.max_points == 20,
-   str(g.meta()))
-ck("PenGate 带标定域（不许空）", bool(g.calibrated_for) and bool(g.evidence_domain), str(g.meta()))
+ck("gate_rev >= 2 且判据口径显式声明", g.gate_rev >= 2 and g.criteria_mode in TH.PEN_MODES,
+   str(g.criteria_mode))
+ck("legacy 单点线仍是 10.0（miko 历史读数不漂）",
+   g.max_mm == 10.0 and g.max_points == 20, str({k: g.meta()[k] for k in ("max_delta_mm", "max_absolute_mm", "max_points", "legacy_single_point_mm")}))
+ck("标定域非空且每条都能指到证据文件",
+   len(g.calibrated_for) == 2 and all(a.evidence and a.asset_sha256 for a in g.assets),
+   str(g.calibrated_for))
+ck("覆盖率按骨架体系记：2 资产 / 1 体系（card2 与 card1 同签名不算新体系）",
+   g.coverage() == {"assets": 2, "calibrated": 1, "skeletons": 1}, str(g.coverage()))
+ck("阈值未标定 → 两条判据都 UNVERIFIED，绝不返回 PASS",
+   all(g.judge(a)["overall"] == "UNVERIFIED" for a in g.calibrated_for), str(g.judge(g.calibrated_for[0])))
+ck("legacy 线只作参考读数，不参与 overall",
+   g.judge("miko_full_body_skirt")["legacy_single_point_verdict"] == "FAIL"
+   and g.judge("miko_full_body_skirt")["overall"] == "UNVERIFIED")
+ck("不在标定域的资产必须抛 ConfigError", True)
+try:
+    g.judge("some_other_asset")
+    ck("不在标定域的资产必须抛 ConfigError", False)
+except TH.ConfigError:
+    pass
 try:
     TH.PenGate()
     ck("PenGate 无参构造应报 TypeError", False)
 except TypeError:
     ck("PenGate 无参构造应报 TypeError", True)
 
-# 缺键必须抛错，不许静默回落到某个默认值
-import json as _json, tempfile as _tf, pathlib as _pl
-bad = {"max_mm": 10.0, "max_points": 20, "evidence_domain": "x"}   # 少 calibrated_for
-with _tf.NamedTemporaryFile("w", suffix=".json", delete=False) as fp:
-    _json.dump(bad, fp)
-    bad_path = fp.name
-try:
-    TH.PenGate.load(bad_path)
-    ck("缺 calibrated_for 的配置必须抛 ConfigError", False)
-except TH.ConfigError:
-    ck("缺 calibrated_for 的配置必须抛 ConfigError", True)
-empty = dict(bad, calibrated_for=[])
-with _tf.NamedTemporaryFile("w", suffix=".json", delete=False) as fp:
-    _json.dump(empty, fp)
-    empty_path = fp.name
-try:
-    TH.PenGate.load(empty_path)
-    ck("空标定域必须抛 ConfigError（不能当全局真理）", False)
-except TH.ConfigError:
-    ck("空标定域必须抛 ConfigError（不能当全局真理）", True)
+import json as _json, tempfile as _tf, pathlib as _pl, copy as _cp
+GOOD = _json.loads(TH.PEN_CONFIG_PATH.read_text(encoding="utf-8"))
+
+
+def _reject(mutate, why):
+    """把真实配置改一处，必须抛 ConfigError；没抛就是判据漏了。"""
+    cfg = _cp.deepcopy(GOOD)
+    mutate(cfg)
+    with _tf.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fp:
+        _json.dump(cfg, fp, ensure_ascii=False)
+        path = fp.name
+    try:
+        TH.PenGate.load(path, evidence_root=TH.PEN_ROOT)
+        ck(why, False)
+    except TH.ConfigError:
+        ck(why, True)
+
+
+def _drop(k):
+    return lambda c: c.pop(k)
+
+
+_reject(_drop("max_delta_mm"), "缺 max_delta_mm 键必须抛 ConfigError（null 才是未标定）")
+_reject(_drop("calibrated_for"), "缺 calibrated_for 必须抛 ConfigError")
+_reject(lambda c: c.update(threshold_status="calibrated"),
+        "status=calibrated 但阈值仍 null 必须抛 ConfigError")
+_reject(lambda c: c.update(threshold_status="uncalibrated", max_delta_mm=12.0, max_absolute_mm=30.0),
+        "status=uncalibrated 却给了阈值必须抛 ConfigError（状态与数值不许矛盾）")
+_reject(lambda c: c.update(calibrated_for=[]), "空标定域必须抛 ConfigError")
+_reject(lambda c: c.update(calibrated_for=["miko_full_body_skirt"]),
+        "字符串式标定域必须抛 ConfigError（升级后只收结构体）")
+_reject(lambda c: c["calibrated_for"][1].update(skeleton_signature="RIG-geo|52|SKIRT-8x3|sha1:deadbeefdeadbeef"),
+        "骨架签名与证据文件不符必须抛 ConfigError")
+_reject(lambda c: c["calibrated_for"].append(_cp.deepcopy(c["calibrated_for"][0])),
+        "标定域内 asset_id 重复必须抛 ConfigError")
+
 ck("缺配置文件时抛 ConfigError 而不是猜默认",
    _pl.Path("/tmp/definitely-no-such-pen-gate.json").is_file() is False)
 try:

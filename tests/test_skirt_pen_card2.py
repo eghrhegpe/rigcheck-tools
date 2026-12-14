@@ -55,6 +55,23 @@ def _sha256(p):
 
 
 class Card2PenEvidence(unittest.TestCase):
+    def test_pen_gate_record(self):
+        """card2 必须在标定域里、且判据返回 UNVERIFIED（证据冻结 ≠ 判据通过）。"""
+        sys.path.insert(0, str(HERE / "skirt"))
+        import skirt_thresholds as TH
+        g = TH.pen_gate()
+        self.assertIn(BASE["asset_id"], g.calibrated_for)
+        rec = g.asset(BASE["asset_id"])
+        self.assertEqual(rec.rest_ref_mm, BASE["rest_ref"]["depth_mm"])
+        self.assertEqual(rec.peak_mm, BASE["peak"]["depth_mm"])
+        self.assertEqual(rec.asset_sha256, BASE["asset_fingerprint"]["sha256"])
+        self.assertEqual(rec.status, "evidence_frozen_only")
+        j = g.judge(BASE["asset_id"])
+        self.assertEqual(j["overall"], "UNVERIFIED",
+                         "阈值未标定时不许给出 PASS/FAIL：%s" % j)
+        self.assertEqual(g.coverage(), {"assets": 2, "calibrated": 1, "skeletons": 1},
+                         "覆盖率口径变了：%s" % g.coverage())
+
     def test_fingerprint(self):
         blend = _blend()
         if blend is None:
