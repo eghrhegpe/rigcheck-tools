@@ -26,6 +26,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import warnings
@@ -113,8 +114,16 @@ def _uf_collect(node, stack, out) -> None:
             _uf_collect(ch, stack, out)
 
 
+def _git_env():
+    """钩子环境里 git 会导出 GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE（指向**调用方仓库**）。
+    台账工具跑在工具仓里，带着这些变量再去 `git -C 工具仓` 会读到主仓的索引
+    ——2026-12-14 主仓提交实测：42 站点直接变 0，满屏「消失未记账」。一律剥掉。"""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def _uf_git(args, binary=False):
-    r = subprocess.run(["git", "-C", str(HERE)] + args, capture_output=True)
+    r = subprocess.run(["git", "-C", str(HERE)] + args, capture_output=True,
+                       env=_git_env())
     if r.returncode != 0:
         return None
     return r.stdout if binary else r.stdout.decode("utf-8", "replace")
@@ -148,7 +157,8 @@ def uf_index_sources():
     # 一次 cat-file --batch 取全部 blob：逐文件 `git show` 在 600 文件时约慢 20 倍。
     # **按字节切**：size 是字节数，先 decode 再按字符切会在中文注释处错位（实测丢成 0 站点）。
     r = subprocess.run(["git", "-C", str(HERE), "cat-file", "--batch"],
-                       input=("\n".join(shas) + "\n").encode(), capture_output=True)
+                       input=("\n".join(shas) + "\n").encode(), capture_output=True,
+                       env=_git_env())
     data, i, blobs = r.stdout, 0, {}
     while i < len(data):
         nl = data.find(b"\n", i)
@@ -163,9 +173,15 @@ def uf_index_sources():
     return [(rel, blobs[sha]) for rel, sha in recs if sha in blobs]
 
 
+_UF_INDEX_CACHE = None
+
+
 def uf_scan(index=False) -> tuple:
     """→ (sites, failed)。`failed` 是解析失败的文件清单：
     扫描失败不能伪装成「这里没有实现」，那会让总数悄悄变少还判绿。"""
+    global _UF_INDEX_CACHE
+    if index and _UF_INDEX_CACHE is not None:
+        return _UF_INDEX_CACHE
     out, failed = [], []
     if index:
         pair = uf_index_sources()
@@ -180,6 +196,8 @@ def uf_scan(index=False) -> tuple:
                 continue
             pair.append((rel, p.read_text(encoding="utf-8", errors="replace")))
     for rel, text in pair:
+        if "while" not in text:          # 预筛：无 while 不可能有找根循环，省掉 90% 的 AST
+            continue
         try:
             with warnings.catch_warnings():      # 库里 `'\p'` 这类坏转义会喷 SyntaxWarning
                 warnings.simplefilter("ignore")
@@ -191,6 +209,8 @@ def uf_scan(index=False) -> tuple:
         _uf_collect(tree, [], frag)
         out += [dict(site=rel, func=f["func"], line=f["line"]) for f in frag]
     out.sort(key=lambda r: (r["site"], r["func"]))
+    if index:
+        _UF_INDEX_CACHE = (out, failed)
     return out, failed
 
 
@@ -318,13 +338,14 @@ def uf_doc_text(path, index=False) -> str:
     if not index:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     r = subprocess.run(["git", "-C", str(p.parent.resolve()),
-                        "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+                        "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                       env=_git_env())
     if r.returncode != 0:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     root = Path(r.stdout.strip())
     rel = p.resolve().relative_to(root).as_posix()
     idx = subprocess.run(["git", "-C", str(root), "show", ":" + rel],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, env=_git_env())
     if idx.returncode != 0:
         return ""                            # 文档还没进 index：无从比对
     work = p.read_text(encoding="utf-8") if p.is_file() else ""

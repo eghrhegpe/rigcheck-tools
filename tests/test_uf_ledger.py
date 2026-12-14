@@ -20,8 +20,18 @@ import dupfunc_scan as D
 DOC = HERE.parent / "docs" / "1204-重复收敛台账_2026-12-11.md"
 
 
+_CACHE = {}
+
+
+def _sites():
+    """整份测试共用一次扫描：每次 5s 的 AST 会让 16 例撞 90s 超时。"""
+    if "w" not in _CACHE:
+        _CACHE["w"] = D.uf_scan()
+    return _CACHE["w"]
+
+
 def test_scan_shape():
-    sites, failed = D.uf_scan()
+    sites, failed = _sites()
     assert failed == [], failed
     assert len(sites) == 42, f"站点数变了：{len(sites)}（先确认是新增实现还是判据变了）"
     assert len({s["site"] for s in sites}) == 36
@@ -31,7 +41,7 @@ def test_scan_shape():
 
 
 def test_ledger_clean():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     err, info = D.uf_check(sites, doc)
     assert err == [], err
@@ -40,7 +50,7 @@ def test_ledger_clean():
 
 
 def test_doc_block_in_sync():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     src = DOC.read_text(encoding="utf-8")
     block = src.split(D.UF_BEGIN, 1)[1].split(D.UF_END, 1)[0].strip()
@@ -48,7 +58,7 @@ def test_doc_block_in_sync():
 
 
 def test_unregistered_is_error():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = {k: v for k, v in D.uf_load().items() if k == "notes"}
     fake = sites + [{"site": "made_up.py", "func": "x.find", "line": 9}]
     err, _ = D.uf_check(fake, doc)
@@ -56,7 +66,7 @@ def test_unregistered_is_error():
 
 
 def test_migrated_regression_is_error():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     k = D.uf_key(sites[0]["site"], sites[0]["func"])
     doc["notes"][k]["status"] = "migrated"
@@ -65,7 +75,7 @@ def test_migrated_regression_is_error():
 
 
 def test_vanished_not_booked_is_error():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = {k: v for k, v in D.uf_load().items() if k == "notes"}
     doc["notes"]["ghost.py::gone.find"] = {"status": "pending"}
     err, _ = D.uf_check(sites, doc)
@@ -73,7 +83,7 @@ def test_vanished_not_booked_is_error():
 
 
 def test_line_drift_is_info_only():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     doc["sites"] = [dict(s, line=s["line"] + 4) for s in doc["sites"]]
     err, info = D.uf_check(sites, doc)
@@ -81,7 +91,7 @@ def test_line_drift_is_info_only():
 
 
 def test_doc_stale_is_error():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     text = D.uf_render(sites, doc)
     tmp = Path(tempfile.mkdtemp()) / "d.md"
@@ -106,7 +116,7 @@ def test_cli_check_rc():
 
 def test_carrier_roundtrip():
     """write 只动 sites，notes 与手写字段一字不动。"""
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     before = json.dumps(doc["notes"], ensure_ascii=False, sort_keys=True)
     tmp = Path(tempfile.mkdtemp()) / "sites.json"
@@ -124,7 +134,7 @@ def test_carrier_roundtrip():
 
 def test_parse_failure_is_error():
     """扫描失败不能伪装成 0 站点。"""
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     err, _ = D.uf_check(sites, D.uf_load(), ["bad_syntax.py"])
     assert any("解析失败" in e for e in err), err
 
@@ -150,13 +160,13 @@ def test_index_mode_ignores_untracked():
 
 
 def test_stats_splits_pending_and_unregistered():
-    text = D.uf_stats(*[x for x in (D.uf_scan()[0], D.uf_load())])
+    text = D.uf_stats(*[x for x in (_sites()[0], D.uf_load())])
     assert "unregistered" in text and "pending" in text
     assert "| unregistered（未授权） | 0 |" in text
 
 
 def test_duplicate_sites_is_error():
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = {k: v for k, v in D.uf_load().items() if k == "notes"}
     doc["sites"] = list(D.uf_load()["sites"]) + [dict(D.uf_load()["sites"][0])]
     err, _ = D.uf_check(sites, doc)
@@ -165,7 +175,7 @@ def test_duplicate_sites_is_error():
 
 def test_rename_hint():
     """同文件旧键消失 + 新键未登记 → 提示改 notes 键，而不是新开一条。"""
-    sites, _ = D.uf_scan()
+    sites, _ = _sites()
     doc = D.uf_load()
     victim = sites[0]
     doc["notes"][D.uf_key(victim["site"], victim["func"])]["status"] = "pending"
@@ -174,3 +184,25 @@ def test_rename_hint():
     rest = [s for s in sites if not (s["site"] == victim["site"] and s["func"] == victim["func"])]
     err, info = D.uf_check(rest + [moved], doc)
     assert any("疑似改名" in i for i in info), (err, info)
+
+
+def test_git_env_pollution_does_not_break_index_scan():
+    """钩子会导出 GIT_DIR/GIT_WORK_TREE 指向**调用方仓库**；工具不能跟着跑偏。
+
+    2026-12-14 主仓提交实测：带着主仓 GIT_DIR 去 `git -C 工具仓`，读到主仓索引，
+    42 站点直接变 0，满屏「消失未记账」，主仓文档提交被自己误拦。
+    """
+    import os
+    keys = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+    old = {k: os.environ.get(k) for k in keys}
+    try:
+        os.environ["GIT_DIR"] = str(HERE / ".." / ".git")
+        os.environ["GIT_WORK_TREE"] = str(HERE / "..")
+        sites, failed = D.uf_scan(index=True)
+        assert len(sites) == 42 and not failed, (len(sites), failed)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
