@@ -457,5 +457,33 @@ class ProvenanceRecord(unittest.TestCase):
             self.assertIn(bad, rec["not_evidence"])
 
 
+class MotionUsage(unittest.TestCase):
+    """P3：采样范围由实际动画决定，不靠猜。"""
+
+    def test_evidence_measured(self):
+        rec = json.loads((HERE / "baselines" / "skirt_motion_usage.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(rec["max"]["max_flex_abs"], 50)
+        self.assertGreaterEqual(rec["max"]["max_abduct_abs"], 20,
+                                "实际动画外展 ≥20°：只采屈曲会漏掉真实运动")
+        self.assertLess(rec["max"]["max_twist_abs"], 5, "内旋几乎不用：暂不优先")
+        self.assertEqual(len(rec["clips"]), 3)
+
+    def test_matrix_declares_scope_and_priority(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        sc = m["scope"]
+        self.assertEqual(sc["usage_evidence"], "baselines/skirt_motion_usage.json")
+        self.assertEqual(sc["priority"]["hip_abduction"], "REQUIRED_NOT_SAMPLED")
+        self.assertEqual(sc["priority"]["combined_motion"], "REQUIRED_NOT_SAMPLED")
+        ev = m["calibration_evidence"]
+        self.assertEqual(ev["hip_abduction"]["observed_max_deg"], 27.7)
+        self.assertEqual(ev["hip_abduction"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
+
+    def test_no_threshold_leaks_from_motion(self):
+        m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        self.assertIsNone(m["thresholds"]["max_delta_mm"])
+        self.assertNotIn("threshold", json.dumps(m["scope"], ensure_ascii=False))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

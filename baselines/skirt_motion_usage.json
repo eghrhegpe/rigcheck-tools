@@ -1,0 +1,51 @@
+{
+ "schema": "skirt_motion_usage/1",
+ "_note": "第三轮 P3：实际动画里髋到底用了哪些自由度。只作采样范围证据，不是阈值。",
+ "checked_at": "2026-12-14",
+ "probe": "skirt/skirt_hip_dof.py",
+ "clips": {
+  "朝武芳乃-校服-动作带贴图::Armature|afraid.001": {
+   "fbx": "朝武芳乃-校服-动作带贴图.fbx",
+   "frames": [
+    1,
+    63
+   ],
+   "max_flex_abs": 26.1,
+   "max_abduct_abs": 16.3,
+   "max_twist_abs": 1.1
+  },
+  "丛雨-和服-动作带贴图::Armature|angry_01.001": {
+   "fbx": "丛雨-和服-动作带贴图.fbx",
+   "frames": [
+    1,
+    85
+   ],
+   "max_flex_abs": 53.1,
+   "max_abduct_abs": 27.7,
+   "max_twist_abs": 0.1
+  },
+  "常陆茉子-校服4动作带贴图::Armature|afraid.001": {
+   "fbx": "常陆茉子-校服4动作带贴图.fbx",
+   "frames": [
+    1,
+    63
+   ],
+   "max_flex_abs": 34.3,
+   "max_abduct_abs": 14.9,
+   "max_twist_abs": 1.3
+  }
+ },
+ "max": {
+  "max_flex_abs": 53.1,
+  "max_abduct_abs": 27.7,
+  "max_twist_abs": 1.3
+ },
+ "conclusion": {
+  "hip_flexion": "REQUIRED（峰值 53.1°，已覆盖 20/35/50° 三档）",
+  "hip_abduction": "REQUIRED（峰值 27.7°，与 mild/medium 屈曲同量级；现有矩阵未采样）",
+  "hip_rotation": "LOW（峰值 1.3°，当前动画几乎不用内旋）",
+  "combined_motion": "IMPLIED（同帧同时出现屈曲与外展，单骨铰链 20/35/50 不能代替）",
+  "walking_cycle": "UNCLEAR（手写 walk/idle 未纳入本次探针；需 anim_ik_walk 产物再量）",
+  "note": "采样范围据此把 hip_abduction 与 combined_motion 列为必须补；hip_rotation 暂列低优先，不因此断言永远不需要。"
+ }
+}

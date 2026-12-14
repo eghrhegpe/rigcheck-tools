@@ -2,7 +2,7 @@
  "_note": "标定采样矩阵（观测值，不是合格线）。阈值仍在 configs/skirt_pen_gate.json。",
  "schema_version": 2,
  "name": "skirt_calib_matrix",
- "generated_at": "2026-12-14T12:22:24",
+ "generated_at": "2026-12-14T12:51:59",
  "plan": "configs/skirt_calib_matrix.json",
  "skeleton_family": "RIG-geo/DEF-*+SKIRT-8x3",
  "pose_classes": [
@@ -87,33 +87,57 @@
    "combined_motion",
    "walking_cycle"
   ],
-  "note": "当前证据只覆盖 hip_flexion。excluded 项是尚未采样，不代表一定纳入最终标准——按实际动画使用范围再定。不同运动类别独立保留结果，不许塞进 hip_flexion 的统计集合。",
+  "note": "当前证据只覆盖 hip_flexion。excluded 项是尚未采样，不代表一定纳入最终标准——按实际动画使用范围再定。不同运动类别独立保留结果，不许塞进 hip_flexion 的统计集合。 2026-12-14 实测三份 Tripo 动作 FBX（芳乃 afraid / 丛雨 angry_01 / 茉子 afraid）：髋屈曲峰值 53.1°、外展 27.7°、内旋 1.3° → hip_abduction 与 combined_motion 必须补，hip_rotation 暂低优先。读数在 baselines/skirt_motion_usage.json。",
   "status_by_motion": {
    "hip_flexion": "INSUFFICIENT_EVIDENCE",
    "hip_abduction": "NOT_SAMPLED",
    "hip_rotation": "NOT_SAMPLED",
-   "combined_motion": "NOT_SAMPLED"
+   "combined_motion": "NOT_SAMPLED",
+   "walking_cycle": "NOT_SAMPLED"
+  },
+  "usage_evidence": "baselines/skirt_motion_usage.json",
+  "observed_max_deg": {
+   "hip_flexion": 53.1,
+   "hip_abduction": 27.7,
+   "hip_rotation": 1.3
+  },
+  "priority": {
+   "hip_flexion": "COVERED_20_35_50",
+   "hip_abduction": "REQUIRED_NOT_SAMPLED",
+   "hip_rotation": "LOW_NOT_SAMPLED",
+   "combined_motion": "REQUIRED_NOT_SAMPLED",
+   "walking_cycle": "UNASSESSED"
   }
  },
  "calibration_evidence": {
   "hip_flexion": {
    "status": "INSUFFICIENT_EVIDENCE",
+   "priority": "COVERED_20_35_50",
+   "observed_max_deg": 53.1,
    "assets": []
   },
   "hip_abduction": {
    "status": "NOT_SAMPLED",
+   "priority": "REQUIRED_NOT_SAMPLED",
+   "observed_max_deg": 27.7,
    "assets": []
   },
   "hip_rotation": {
    "status": "NOT_SAMPLED",
+   "priority": "LOW_NOT_SAMPLED",
+   "observed_max_deg": 1.3,
    "assets": []
   },
   "combined_motion": {
    "status": "NOT_SAMPLED",
+   "priority": "REQUIRED_NOT_SAMPLED",
+   "observed_max_deg": null,
    "assets": []
   },
   "walking_cycle": {
    "status": "NOT_SAMPLED",
+   "priority": "UNASSESSED",
+   "observed_max_deg": null,
    "assets": []
   }
  },

@@ -310,7 +310,10 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         "scope": plan.get("scope"),
         "calibration_evidence": {
             fam: {"status": (plan.get("scope", {}).get("status_by_motion", {}).get(fam)
-                             or "NOT_SAMPLED"), "assets": []}
+                             or "NOT_SAMPLED"),
+                  "priority": plan.get("scope", {}).get("priority", {}).get(fam),
+                  "observed_max_deg": plan.get("scope", {}).get("observed_max_deg", {}).get(fam),
+                  "assets": []}
             for fam in (plan.get("scope", {}).get("motion_families", []) or [])
             + (plan.get("scope", {}).get("excluded_motion_families", []) or [])
         },
