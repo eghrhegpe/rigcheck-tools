@@ -16,24 +16,13 @@ TOPK = 12
 
 
 def components(me):
-    n = len(me.vertices)
-    par = list(range(n))
+    """{标签: [顶点下标...]}（组内升序）。委托 `core.topo.components_map`。
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    for e in me.edges:
-        a, b = e.vertices
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[rb] = ra
-    out = {}
-    for i in range(n):
-        out.setdefault(find(i), []).append(i)
-    return out
+    键只在进程内当字典键用（`pick_hand_component` → `comps[comp_root]`），
+    编号本身不跨轮稳定；`reach_mm` 的距离是几何量，不受编号影响（E2）。
+    """
+    from core.topo import components_map
+    return components_map(len(me.vertices), [tuple(e.vertices) for e in me.edges])
 
 
 def _sample(pts, k=80):

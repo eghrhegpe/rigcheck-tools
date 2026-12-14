@@ -44,23 +44,26 @@ BODY_ZONES = ["领口", "胸前", "胸后", "腹前", "腹后", "髋前", "髋�
 
 
 def _main_component(P, F):
-    """head 里挂着两片发饰（±380mm），分区只在主壳上做"""
-    par = list(range(len(P)))
+    """head 里挂着两片发饰（±380mm），分区只在主壳上做。
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
+    面共享顶点连通（`f0-f1`、`f1-f2` 两条边即串起整面）。主壳取最大；**并列时按顶点下标
+    升序第一支**——与旧实现「Counter 按根插入顺序、max 取首个」对齐，避免并列壳翻面。
+    """
+    from core.topo import components
+    F = np.asarray(F)
+    edges = []
     for f in F:
-        for a, b in ((f[0], f[1]), (f[1], f[2])):
-            ra, rb = find(int(a)), find(int(b))
-            if ra != rb:
-                par[rb] = ra
-    cnt = collections.Counter(find(i) for i in range(len(P)))
-    main = max(cnt, key=cnt.get)
-    keep = np.array([find(int(f[0])) == main for f in F])
+        edges.append((int(f[0]), int(f[1])))
+        edges.append((int(f[1]), int(f[2])))
+    labels, sizes = components(len(P), edges)
+    sizes = np.asarray(sizes)
+    top = int(sizes.max())
+    cand = np.flatnonzero(sizes == top)
+    first = None
+    for i in range(len(P)):                     # 找「第一个出现的最大壳」
+        if labels[i] in cand:
+            first = int(labels[i]); break
+    keep = np.array([bool(first is not None and labels[int(f[0])] == first) for f in F])
     return F[keep], np.unique(F[keep]), int(keep.sum()), len(F)
 
 

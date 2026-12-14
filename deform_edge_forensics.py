@@ -102,22 +102,15 @@ def rot_axis(axis, deg):
 
 
 def shells_of(nv, edges):
-    """连通壳 id（并查集）；返回 length-nv 的数组。"""
-    par = np.arange(nv, dtype=np.int64)
+    """连通壳标签（int64，0..k-1）；返回 length-nv 的数组。
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    for a, b in edges:
-        ra, rb = find(int(a)), find(int(b))
-        if ra != rb:
-            par[ra] = rb
-    roots = np.array([find(i) for i in range(nv)])
-    _, ids = np.unique(roots, return_inverse=True)
-    return ids
+    委托 `core.topo.components`。**编号契约变了**：旧 = `np.unique` 按根值升序排出的
+    inverse（壳号 ∝ 代表元），新 = 体积降序标签。壳号只进证据 JSON 的 shell0/shell1，
+    跨轮不可比；数量、`cross_shell` 布尔、`shells.max()+1` 都不变（E2 + E4/dtype）。
+    """
+    from core.topo import components as _components
+    labels, _sizes = _components(int(nv), edges)
+    return labels
 
 
 def load_skinned(path):

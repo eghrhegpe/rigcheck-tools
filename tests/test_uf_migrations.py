@@ -319,3 +319,81 @@ def test_coverage_lian_shell_partition():
                 got[v] = k
         assert len(got) == nv
         assert partition([got[i] for i in range(nv)]) == partition(legacy_roots(nv, edges, "a"))
+
+
+# ---------------- B2-4（2/3）：forensics / domain / seam_zones
+def test_forensics_shells_partition_and_count():
+    """壳标签从 np.unique(root) 换成体积降序：划分/壳数/dtype 必须一致。"""
+    import deform_edge_forensics as fx
+    for nv, edges in cases():
+        if nv == 0:
+            continue
+        old = legacy_roots(nv, edges, "b")
+        new = fx.shells_of(nv, np.array(edges, dtype=np.int64)).tolist()
+        assert len(new) == nv and all(isinstance(x, int) for x in new)
+        assert partition(new) == partition(old)
+        assert max(new) + 1 == len(set(new)), (nv, new)      # 标签紧致 0..k-1
+        assert max(new) + 1 == len(set(old))                 # 壳数（消费者用它算 shells）
+
+
+class _V:
+    def __init__(self, i):
+        self.index = i
+
+
+class _E:
+    def __init__(self, a, b):
+        self.vertices = (a, b)
+
+
+class _Mesh:
+    def __init__(self, nv, edges):
+        self.vertices = [_V(i) for i in range(nv)]
+        self.edges = [_E(a, b) for a, b in edges]
+
+
+def test_domain_components_partition():
+    from core.domain import components
+    for nv, edges in cases():
+        comps = components(_Mesh(nv, edges))
+        got = {}
+        for k, vs in comps.items():
+            assert vs == sorted(vs)
+            for v in vs:
+                got[v] = k
+        assert len(got) == nv
+        assert partition([got[i] for i in range(nv)]) == partition(legacy_roots(nv, edges, "b"))
+
+
+def legacy_main_component(P, F):
+    par = list(range(len(P)))
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+    for f in F:
+        for a, b in ((f[0], f[1]), (f[1], f[2])):
+            ra, rb = find(int(a)), find(int(b))
+            if ra != rb:
+                par[rb] = ra
+    cnt = {}
+    for i in range(len(P)):
+        cnt[find(i)] = cnt.get(find(i), 0) + 1
+    main = max(cnt, key=cnt.get)
+    keep = np.array([find(int(f[0])) == main for f in F])
+    return np.asarray(F)[keep], int(keep.sum())
+
+
+def test_seam_zones_main_component_faceshared():
+    """面共享顶点：保留面集合必须逐位相同；并列壳按顶点下标升序取第一支。"""
+    from seam.seam_zones import _main_component
+    rnd = random.Random(11)
+    for _ in range(60):
+        nv = rnd.randint(3, 24)
+        F = [[rnd.randrange(nv) for _ in range(3)] for _ in range(rnd.randint(1, 14))]
+        P = np.zeros((nv, 3))
+        old_f, old_n = legacy_main_component(P, F)
+        new_f, _mv, new_n, nall = _main_component(P, F)
+        assert new_n == old_n == len(old_f)
+        assert np.array_equal(np.asarray(new_f), old_f), (F, old_f.tolist(), np.asarray(new_f).tolist())

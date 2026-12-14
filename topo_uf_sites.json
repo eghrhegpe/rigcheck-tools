@@ -11,11 +11,6 @@
    "line": 73
   },
   {
-   "site": "core/domain.py",
-   "func": "components.find",
-   "line": 22
-  },
-  {
    "site": "core/topo.py",
    "func": "find",
    "line": 169
@@ -34,11 +29,6 @@
    "site": "core/uv_island.py",
    "func": "_raw_islands.find",
    "line": 44
-  },
-  {
-   "site": "deform_edge_forensics.py",
-   "func": "shells_of.find",
-   "line": 108
   },
   {
    "site": "hair/hair_seam.py",
@@ -79,11 +69,6 @@
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
    "line": 59
-  },
-  {
-   "site": "seam/seam_zones.py",
-   "func": "_main_component.find",
-   "line": 50
   },
   {
    "site": "shell/shell_bbox_match.py",
@@ -182,8 +167,9 @@
    "target_api": "core.topo.components",
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending"
+   "compatibility": "E2（划分）；标签只当进程内字典键",
+   "status": "migrated",
+   "why": "rig_arm_build 把 pick_hand_component 返回的 root 存进 plan 再回查 comps[root]，同一进程内自洽；reach_mm 走几何距离，与编号无关"
   },
   "core/topo.py::find": {
    "key_space": "core",
@@ -237,8 +223,9 @@
    "target_api": "UnionFind(root_of_a=True)（roots 进 JSON）",
    "root_policy": "ra→rb",
    "output_policy": "root ids",
-   "compatibility": "root ids",
-   "status": "pending"
+   "compatibility": "E2 + E3 声明：划分、壳数、dtype(int64) 不变；壳号从「根值升序 inverse」变为「体积降序」，仅写入证据 JSON shell0/shell1，跨轮不可比，cross_shell 布尔不变",
+   "status": "migrated",
+   "why": "唯一消费方是本文件的报告生成：shells[a]/shells[b] 只判 equal、shells.max()+1 取壳数，无跨轮编号依赖"
   },
   "dojo.py::count_shells.find": {
    "key_space": "quantized-coord",
@@ -416,8 +403,9 @@
    "target_api": "core.topo.components",
    "root_policy": "rb→ra",
    "output_policy": "主壳选择",
-   "compatibility": "主壳选择",
-   "status": "pending"
+   "compatibility": "E2 + E3：保留面集合逐位相同（含并列壳首支）；只取最大壳",
+   "status": "migrated",
+   "why": "面共享顶点连通（f0-f1/f1-f2）。主壳并列时旧实现按「顶点下标升序首个出现的根」取，新实现显式复刻同一 tie-break"
   },
   "shell/shell_bbox_match.py::shells.find": {
    "key_space": "quantized-coord",
