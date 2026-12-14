@@ -94,5 +94,36 @@ class T(unittest.TestCase):
         self.assertRegex(ts, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
 
 
+    def test_uf_gate_off_recorded_distinctly(self):
+        """关单个闸（UF_GATE=0）也要留痕，且**不能**伪装成 SKIP_PRECOMMIT。"""
+        self.commit("关台账闸", env={"UF_GATE": "0"})
+        ls = self.lines()
+        self.assertEqual(len(ls), 1, ls)
+        self.assertTrue(ls[0].startswith("GATE-OFF UF_GATE=0 "), ls[0])
+        self.assertIn("gate=uf-ledger 台账闸", ls[0])
+        self.assertIn("关台账闸", ls[0])
+        self.assertRegex(ls[0], r"staged=1$")
+        self.assertNotIn("SKIP_PRECOMMIT", ls[0])
+
+    def test_precommit_gate_off_recorded(self):
+        self.commit("整体关闸", env={"PRECOMMIT_GATE": "off"})
+        ls = self.lines()
+        self.assertEqual(len(ls), 1, ls)
+        self.assertTrue(ls[0].startswith("GATE-OFF PRECOMMIT_GATE=off "), ls[0])
+
+    def test_two_gates_off_two_lines(self):
+        """SKIP 与 UF_GATE 同时关：两行，SKIP 那行仍是老格式。"""
+        self.commit("双关", env={"UF_GATE": "0"}, skip=True)
+        ls = self.lines()
+        self.assertEqual(len(ls), 2, ls)
+        self.assertTrue(any(x.startswith("SKIP_PRECOMMIT=1 ") for x in ls), ls)
+        self.assertTrue(any(x.startswith("GATE-OFF UF_GATE=0 ") for x in ls), ls)
+
+    def test_gate_on_leaves_no_trace(self):
+        """UF_GATE=1（默认值）不算关闭：零写入。"""
+        self.commit("闸开着", env={"UF_GATE": "1"})
+        self.assertEqual(self.lines(), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

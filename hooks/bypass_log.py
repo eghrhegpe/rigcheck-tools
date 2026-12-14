@@ -10,7 +10,15 @@
 
 日志格式沿用既有 `precommit_skips.log` 的行式：
     SKIP_PRECOMMIT=1 <仓> <提交标题> <ISO8601> staged=<n>
+    GATE-OFF <VAR>=<值> <仓> <提交标题> <ISO8601> gate=<闸名> staged=<n>
     BYPASS <仓> <提交标题> <ISO8601> <无 pre-commit 记录的推断原因>
+
+`SKIP_PRECOMMIT=1` 的行格式**不变**（历史日志要能连着读）；其余「默认是拦、被显式关掉」的
+入口各记一行 `GATE-OFF`，写清变量名与值，便于区分「人为跳过」与「测试环境关掉」。
+默认就不拦的闸（TEST_GATE / SMOKE_GATE / TABLE_GATE / INVENTORY_GATE / THRESHOLD_GATE
+默认 0）不在表里：记它们等于每次提交都写噪音，且「显式设为 0」与「没设」不可区分。
+
+**留痕不是许可**：日志只证明"有人关过闸"，CI 仍要对提交树独立判一次。
 """
 from __future__ import annotations
 
@@ -22,6 +30,23 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 WINDOW = 600   # 秒：pre-commit 到 post-commit 的正常耗时上限
+
+# 关闭闸门的入口表：只收「默认是拦」的那些。键是环境变量，值是 (关闭值, 闸名)。
+GATE_OFF = {
+    "SKIP_PRECOMMIT": ("1", "pre-commit（整条）"),
+    "PRECOMMIT_GATE": ("off", "pre-commit（整条）"),
+    "UF_GATE": ("0", "uf-ledger 台账闸"),
+}
+
+
+def _gate_offs():
+    """本次提交里被显式关掉的闸。返回 [{var, value, gate}]，按 GATE_OFF 声明序。"""
+    out = []
+    for var, (off, gate) in GATE_OFF.items():
+        val = os.environ.get(var)
+        if val is not None and val.strip().lower() == off:
+            out.append({"var": var, "value": val, "gate": gate})
+    return out
 
 
 def _git(root, *args):
@@ -70,8 +95,10 @@ def do_pre(root, log):
         head = ""
     _, staged = _git(root, "diff", "--cached", "--name-only")
     n = len([x for x in staged.splitlines() if x.strip()])
+    offs = _gate_offs()
     json.dump({"head": head, "ts": _now().timestamp(),
-               "skip": os.environ.get("SKIP_PRECOMMIT", "0") == "1", "staged": n},
+               "skip": any(o["var"] in ("SKIP_PRECOMMIT", "PRECOMMIT_GATE") for o in offs),
+               "gate_off": offs, "staged": n},
               open(_marker_path(root), "w", encoding="utf-8"))
     return 0
 
@@ -96,8 +123,16 @@ def do_post(root, log):
     subject = (subject or "(no-msg)")[:80]
     ts = _now().isoformat(timespec="seconds")
     if ran:
-        if marker.get("skip"):
-            _append(log, f"SKIP_PRECOMMIT=1 {repo} {subject} {ts} staged={marker.get('staged', 0)}")
+        offs = marker.get("gate_off") or (
+            [{"var": "SKIP_PRECOMMIT", "value": "1", "gate": "pre-commit（整条）"}]
+            if marker.get("skip") else [])          # 兼容旧 marker：只有 skip 布尔
+        for o in offs:
+            if o["var"] == "SKIP_PRECOMMIT":
+                # 老格式不动：历史日志要能连着读
+                _append(log, f"SKIP_PRECOMMIT=1 {repo} {subject} {ts} staged={marker.get('staged', 0)}")
+            else:
+                _append(log, f"GATE-OFF {o['var']}={o['value']} {repo} {subject} {ts} "
+                             f"gate={o['gate']} staged={marker.get('staged', 0)}")
         return 0
     why = "无 pre-commit marker（hooksPath 未生效/从没跑过闸）" if not marker else \
         "本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）"

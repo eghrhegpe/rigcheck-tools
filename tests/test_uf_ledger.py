@@ -422,3 +422,92 @@ def test_index_scope_registration_closes_the_red(tmp_path):
     (d / "topo_uf_sites.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
     r = _ufcheck(d, "--index")
     assert r.returncode == 0, r.stdout
+
+
+# ---- 端到端：本地显式跳过 ≠ 远端放行 ----
+# 串起四个行为：跳过能成功提交、留痕、对**提交树**的独立扫描仍红、登记后回绿。
+# 关键在第三步——扫描对象是从 `git archive HEAD` 解出来的树，不读开发者的 index 或工作区，
+# 所以「本地跳过了」这件事对 CI 不可见，也不该被当成豁免凭据。
+
+_HOOK_SHIM = """#!/bin/sh
+root=$(git rev-parse --show-toplevel)
+log="$root/skips.log"
+python3 "$root/hooks_bl.py" pre --root "$root" --log "$log" >/dev/null 2>&1
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ]; then
+  python3 "$root/dupfunc_scan.py" --uf-ledger check --index >/dev/null 2>&1 || {
+    python3 "$root/hooks_bl.py" post --root "$root" --log "$log" >/dev/null 2>&1
+    exit 4
+  }
+fi
+python3 "$root/hooks_bl.py" post --root "$root" --log "$log" >/dev/null 2>&1
+"""
+
+
+def _gate_repo(tmp_path):
+    import shutil
+
+    d = _mini_repo(tmp_path)
+    shutil.copy(HERE / "hooks" / "bypass_log.py", d / "hooks_bl.py")
+    (d / "bad.py").write_text(_UF_SRC, encoding="utf-8")
+    for ph in ("pre-commit", "post-commit"):
+        p = d / ".git" / "hooks" / ph
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(_HOOK_SHIM if ph == "pre-commit" else
+                     '#!/bin/sh\nroot=$(git rev-parse --show-toplevel)\n'
+                     'python3 "$root/hooks_bl.py" post --root "$root" --log "$root/skips.log"'
+                     ' >/dev/null 2>&1\n', encoding="utf-8")
+        p.chmod(0o755)
+    for k, v in (("user.email", "t@t"), ("user.name", "t")):
+        subprocess.run(["git", "config", k, v], cwd=d, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=d, check=True)
+    # 首提交用 SKIP：把坏文件与基础设施一起落盘，且不触发闸
+    subprocess.run(["git", "commit", "-q", "-m", "init"],
+                   cwd=d, check=True, env={**__import__("os").environ, "SKIP_PRECOMMIT": "1"})
+    return d
+
+
+def _tree_of_head(d, dest):
+    """把 HEAD 的树解到 dest —— 等价 CI 的 checkout，不读本地 index/工作区。"""
+    import io
+    import tarfile
+
+    tar = subprocess.run(["git", "archive", "--format=tar", "HEAD"],
+                         cwd=d, capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar)) as tf:
+        tf.extractall(dest)
+    return dest
+
+
+def test_local_skip_does_not_excuse_ci_tree_scan(tmp_path):
+    import os
+
+    d = _gate_repo(tmp_path)
+    log = d / "skips.log"
+    assert "SKIP_PRECOMMIT=1" in log.read_text(encoding="utf-8")
+
+    # 再提交一次（新增一个未登记实现），模拟"本地跳过闸把违规提交推上去"
+    (d / "bad2.py").write_text(_UF_SRC.replace("def f(", "def g("), encoding="utf-8")
+    subprocess.run(["git", "add", "bad2.py"], cwd=d, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "带违规的提交"], cwd=d, check=True,
+                   env={**os.environ, "SKIP_PRECOMMIT": "1"})
+    assert "带违规的提交" in log.read_text(encoding="utf-8")
+
+    # CI 等价：对提交树独立扫一遍 → 必须红
+    tree = _tree_of_head(d, tmp_path / "ci_tree")
+    r = subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check"],
+                       cwd=str(tree), capture_output=True, text=True)
+    assert r.returncode != 0, r.stdout
+    assert "bad2.py::g.find" in r.stdout, r.stdout
+
+    # 登记后同一棵树上重扫 → 绿（放行路径真实存在，且不需要改提交）
+    led = json.loads((tree / "topo_uf_sites.json").read_text(encoding="utf-8"))
+    led["notes"]["bad.py::f.find"] = {
+        "key_space": "vertex", "semantic": "夹具", "target_api": "components",
+        "root_policy": "ra→rb", "output_policy": "分组 only",
+        "compatibility": "分组 only", "status": "pending",
+    }
+    led["notes"]["bad2.py::g.find"] = dict(led["notes"]["bad.py::f.find"])
+    (tree / "topo_uf_sites.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
+    r2 = subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check"],
+                        cwd=str(tree), capture_output=True, text=True)
+    assert r2.returncode == 0, r2.stdout
