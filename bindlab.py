@@ -238,23 +238,18 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
     _u, _i, inv_p = np.unique(_q, axis=0, return_index=True, return_inverse=True)
     inv_p = inv_p.reshape(-1)
     n_u = int(inv_p.max() + 1) if n_all else 0
-    par = np.arange(max(n_u, 1), dtype=np.int32)
-
-    def _find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
-    for e in mesh.data.edges:
-        a, b = int(inv_p[e.vertices[0]]), int(inv_p[e.vertices[1]])
-        ra, rb = _find(a), _find(b)
-        if ra != rb:
-            par[ra] = rb
-    roots_u = np.array([_find(i) for i in range(n_u)], dtype=np.int32) if n_u else np.zeros(0, np.int32)
-    sizes_u = np.bincount(roots_u, minlength=max(n_u, 1))
+    # 焊后（unique 顶点）空间上求壳：委托 core.topo.components（唯一实现源）。
+    # 编号只用于「同壳/异壳」与尺寸查表；旧根=unique 下标，新=体积降序标签，跨轮不可比（E2）。
+    # dtype 保 int32（下游 np.bincount/比较都按 32 位数组写），尺寸表保 int64（bincount 口径）。
+    from core.topo import components as _components
+    wed = [(int(inv_p[e.vertices[0]]), int(inv_p[e.vertices[1]]))
+           for e in mesh.data.edges]
+    labels_u, sizes_u = _components(n_u, wed) if n_u else (np.zeros(0, np.int64),
+                                                           np.zeros(0, np.int64))
+    roots_u = labels_u.astype(np.int32)
+    sizes_u = np.asarray(sizes_u, dtype=np.int64)
     roots = roots_u[inv_p] if n_u else np.zeros(n_all, np.int32)
-    sizes = sizes_u[roots] if n_u else np.zeros(n_all, np.int32)
+    sizes = sizes_u[roots] if n_u else np.zeros(n_all, np.int64)
     big_min = max(200, int(0.01 * n_all))
     in_big = sizes[roots] >= big_min
     counted = max(int(in_big.sum()), 1)

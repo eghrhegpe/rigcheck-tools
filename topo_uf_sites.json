@@ -1,11 +1,6 @@
 {
  "sites": [
   {
-   "site": "bindlab.py",
-   "func": "bone_coverage._find",
-   "line": 243
-  },
-  {
    "site": "bleed_diag.py",
    "func": "islands.find",
    "line": 73
@@ -139,17 +134,19 @@
    "target_api": "core.topo.components",
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending"
+   "compatibility": "E2 + E4：划分一致、每顶点 sizes 逐位同、roots int32、sizes int64；根编号不可比",
+   "status": "migrated",
+   "why": "焊后 unique 顶点空间上求壳（0.1e-5 量化→unique→inv_p），只喂 in_big 掩码与 detail_shells 计数，不读根值"
   },
   "bleed_diag.py::islands.find": {
-   "key_space": "vertex",
-   "semantic": "边连通",
-   "target_api": "core.topo.components_map",
+   "key_space": "uv-corner",
+   "semantic": "UV 角键连通（面内 ti 成链）",
+   "target_api": "core.topo.lazy_union_find（待 B2-6 定契约）",
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "pending-uv",
+   "why": "并的是 faces 里的**纹理角标 ti**（vt 空间），不是网格顶点；归 B2-6 UV 角键族，不在 B2-4"
   },
   "component_audit.py::components.find": {
    "key_space": "vertex",
@@ -354,12 +351,13 @@
   },
   "part/part_split.py::weld_material_aware.find": {
    "key_space": "vertex",
-   "semantic": "材质+坐标键",
+   "semantic": "空间近邻焊接（dist + 材质组 + 法线 thin 保护）",
    "target_api": "components（在焊后索引上）",
    "root_policy": "rb→ra",
    "output_policy": "分组 only",
    "compatibility": "分组 only",
-   "status": "pending"
+   "status": "exception",
+   "why": "空间近邻合并（KDTree dist 内成对 union，且同材质组 gkey），不是边/面连通；代表元直接作 bmesh.weld_verts 的 targetmap 目标，属几何焊接契约，不能换成 components 标签"
   },
   "piece_texture.py::shells.f": {
    "key_space": "quantized-vertex",

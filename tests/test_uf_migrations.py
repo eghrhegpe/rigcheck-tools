@@ -397,3 +397,72 @@ def test_seam_zones_main_component_faceshared():
         new_f, _mv, new_n, nall = _main_component(P, F)
         assert new_n == old_n == len(old_f)
         assert np.array_equal(np.asarray(new_f), old_f), (F, old_f.tolist(), np.asarray(new_f).tolist())
+
+
+# ---------------- B2-4（3/3）：bindlab（焊后顶点空间）
+def legacy_weld_shells(co, edges):
+    q = np.round(co / 1e-5).astype(np.int64)
+    _u, _i, inv_p = np.unique(q, axis=0, return_index=True, return_inverse=True)
+    inv_p = inv_p.reshape(-1)
+    n_all, n_u = len(co), (int(inv_p.max()) + 1 if len(co) else 0)
+    par = np.arange(max(n_u, 1), dtype=np.int32)
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    for a, b in edges:
+        x, y = int(inv_p[a]), int(inv_p[b])
+        ra, rb = find(x), find(y)
+        if ra != rb:
+            par[ra] = rb
+    roots_u = np.array([find(i) for i in range(n_u)], dtype=np.int32) if n_u \
+        else np.zeros(0, np.int32)
+    sizes_u = np.bincount(roots_u, minlength=max(n_u, 1))
+    roots = roots_u[inv_p] if n_u else np.zeros(n_all, np.int32)
+    sizes = sizes_u[roots] if n_u else np.zeros(n_all, np.int32)
+    return roots, sizes, inv_p
+
+
+def new_weld_shells(co, edges):
+    """与 bindlab `bone_coverage` 中「焊后求壳」段等价（该段逻辑同步抄这里）。"""
+    from core.topo import components
+    q = np.round(co / 1e-5).astype(np.int64)
+    _u, _i, inv_p = np.unique(q, axis=0, return_index=True, return_inverse=True)
+    inv_p = inv_p.reshape(-1)
+    n_all, n_u = len(co), (int(inv_p.max()) + 1 if len(co) else 0)
+    wed = [(int(inv_p[a]), int(inv_p[b])) for a, b in edges]
+    labels_u, sizes_u = components(n_u, wed) if n_u else (np.zeros(0, np.int64),
+                                                          np.zeros(0, np.int64))
+    roots_u = labels_u.astype(np.int32)
+    sizes_u = np.asarray(sizes_u, dtype=np.int64)
+    roots = roots_u[inv_p] if n_u else np.zeros(n_all, np.int32)
+    sizes = sizes_u[roots] if n_u else np.zeros(n_all, np.int64)
+    return roots, sizes, inv_p
+
+
+def test_bindlab_weld_shell_pipeline():
+    """焊后壳：划分一致；每顶点 sizes 逐位相同；big_min 判定的 in_big 掩码一致。"""
+    rnd = random.Random(13)
+    for _ in range(50):
+        n = rnd.randint(0, 24)
+        co = np.array([[rnd.choice([0.0, 0.000004, 0.000006, 0.00001, 0.00002]),
+                        rnd.choice([0.0, 0.00001]), 0.0] for _ in range(n)], dtype=float)
+        edges = [(rnd.randrange(n), rnd.randrange(n))
+                 for _ in range(rnd.randint(0, 3 * n))] if n else []
+        ro, so, inv = legacy_weld_shells(co, edges)
+        rn, sn, _ = new_weld_shells(co, edges)
+        assert rn.dtype == np.int32 and sn.dtype == np.int64
+        assert partition(ro.tolist()) == partition(rn.tolist())
+        assert so.tolist() == sn.tolist()
+        big_min = max(200, int(0.01 * n))
+        assert (so >= big_min).tolist() == (sn >= big_min).tolist()
+
+
+def test_bindlab_source_guards():
+    """bindlab 要 blender 才能 import：退一步钉源码，内联并查集不许回潮。"""
+    src = (HERE / "bindlab.py").read_text(encoding="utf-8")
+    assert "while par[x]" not in src
+    assert "from core.topo import components as _components" in src
