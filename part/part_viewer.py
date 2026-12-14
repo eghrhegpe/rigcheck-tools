@@ -119,7 +119,8 @@ def render_html(payload) -> str:
             .replace("__T__", payload["T"])
             .replace("__S__", payload["S"])
             .replace("__R__", payload["R"])
-            .replace("__B__", payload["B"]))
+            .replace("__B__", payload["B"])
+            .replace("__PRE__", json.dumps(payload.get("preload") or {}, ensure_ascii=False)))
 
 
 _TEMPLATE = r"""<!doctype html>
@@ -169,6 +170,7 @@ canvas{display:block;width:100%;height:100%;cursor:grab}
 </div>
 <script>
 const META = __META__;
+const PRE = __PRE__;
 const B64 = {V:"__V__",T:"__T__",S:"__S__",R:"__R__",B:"__B__"};
 function dec(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const V=new Float32Array(dec(B64.V).buffer);
@@ -186,7 +188,9 @@ const DIM=Math.max(bb[3]-bb[0],bb[4]-bb[1],bb[5]-bb[2])||1;
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let yaw=0,pitch=0,zoom=1,mode='region',sel=-1,pickT=-1;
 /* 选择模式：只存原始面号，不生成第二套索引；Proxy 的拓扑/三角化/顶点顺序一律冻结 */
-const SEL=new Set(); let selHide=false;
+const SEL=new Set((PRE.preselect||[])); let selHide=false;
+const REF=new Set((PRE.reference||[]));
+if(SEL.size) mode='select';
 const MODES=[['region','Region 分区'],['border','Region 边界'],['isolate','单区隔离'],['unknown','只看 UNKNOWN'],['flat','灰模'],['select','选择模式']];
 /* 视角按「相机所在的轴」命名，不猜哪个方向算「正面」（不同资产朝向不同，猜错就会把左右判反） */
 const VIEWS=[['+X',-Math.PI/2,0],['−X',Math.PI/2,0],['+Z',0,0],['−Z',Math.PI,0],['+Y 顶',0,Math.PI/2],['−Y 底',0,-Math.PI/2],['透视',-0.45,-0.32]];
@@ -236,9 +240,9 @@ function draw(){
     if(!vis(S[t])) continue;
     const c=cache[t], fi=S[t], ri=R[fi];
     if(mode==='select'){
-      const on=SEL.has(fi);
+      const on=SEL.has(fi), ref=REF.has(fi);
       ctx.globalAlpha = on?1:(selHide?0:0.16);
-      ctx.fillStyle = on?'#e8873d':(ri===0xffff?'#8d8a84':REG[ri].color);
+      ctx.fillStyle = on?'#e8873d':(ref?'#5f8fc4':(selHide?'#000':(ri===0xffff?'#8d8a84':REG[ri].color)));
     } else {
       ctx.fillStyle = (mode==='flat'||mode==='border') ? '#d3cdbf' : (ri===0xffff?'#8d8a84':REG[ri].color);
     }
@@ -322,7 +326,7 @@ function pick(e){
   }
   pickT=best; const fi=S[best], ri=R[fi];
   if(mode==='select'){
-    const drop=e.shiftKey||e.altKey;
+    const drop=e.altKey;   /* Shift=加选（默认），Alt=减选 */
     if(drop) SEL.delete(fi); else SEL.add(fi);
     showSel(fi,drop);
     draw(); return;
@@ -354,7 +358,7 @@ function showSel(fi,drop){
    '<button id="ovcopy">复制 Override JSON</button>'+
    '<button id="ovclear">清空选择</button>'+
    '<button id="ovhide">'+(selHide?'显示全部':'只看选中')+'</button></div>'+
-   '<div style="color:#8f8c83;font-size:11px;margin-top:6px">Shift/Alt 点击 = 减选；Esc 清空并退出选择模式</div>';
+   '<div style="color:#8f8c83;font-size:11px;margin-top:6px">点击=加选，Alt 点击=减选，Shift 点击=加选；Esc 清空并退出选择模式</div>';
   document.getElementById('ovclear').onclick=()=>{SEL.clear();showSel(-1,false);draw()};
   document.getElementById('ovhide').onclick=()=>{selHide=!selHide;showSel(-1,false);draw()};
   document.getElementById('ovcopy').onclick=()=>overrideText();
@@ -415,6 +419,45 @@ addEventListener('keydown',e=>{
 });
 function boxHint(){const b=document.getElementById('info');b.classList.add('small');
   b.innerHTML='<div style="color:#8f8c83">UNKNOWN 面：未认领，任何语义都还没落。这些面现在是灰的。</div>'}
+
+/* —— 只读测试钩子（供 Playwright 夹具取坐标/断言状态；不提供任何改状态入口） —— */
+window.__gsd = {
+  mode: () => mode,
+  selection: () => [...SEL].sort((a,b)=>a-b),
+  visibleFaces: () => { const s=new Set(); for(let t=0;t<T.length/3;t++) if(vis(S[t])) s.add(S[t]); return [...s].sort((a,b)=>a-b); },
+  /* 某原始面首个三角的重心 → 客户端坐标（CSS px）；用于夹具确定点击位置 */
+  project: (fi) => {
+    const r = cv.getBoundingClientRect();
+    for(let t=0;t<T.length/3;t++){
+      if(S[t]!==fi) continue;
+      const p0=proj(T[t*3]),p1=proj(T[t*3+1]),p2=proj(T[t*3+2]);
+      const cx=(p0[0]+p1[0]+p2[0])/3, cy=(p0[1]+p1[1]+p2[1])/3;
+      return {x: r.left + OX + cx*SC, y: r.top + OY - cy*SC};
+    }
+    return null;
+  },
+  /* 只读拾取：与 pick() 同一套三角/深度判据，但不改选择状态 */
+  pickClient: (cx, cy) => {
+    const r = cv.getBoundingClientRect(), mx = cx - r.left, my = cy - r.top;
+    let best=-1, bd=-1e9;
+    for(let t=0;t<T.length/3;t++){
+      if(!vis(S[t])) continue;
+      const p0=proj(T[t*3]),p1=proj(T[t*3+1]),p2=proj(T[t*3+2]);
+      const ax=OX+p0[0]*SC, ay=OY-p0[1]*SC, bx=OX+p1[0]*SC, by=OY-p1[1]*SC, cx2=OX+p2[0]*SC, cy2=OY-p2[1]*SC;
+      if(mx<Math.min(ax,bx,cx2)-1||mx>Math.max(ax,bx,cx2)+1||my<Math.min(ay,by,cy2)-1||my>Math.max(ay,by,cy2)+1) continue;
+      const den=(by-cy2)*(ax-cx2)+(cx2-bx)*(ay-cy2);
+      if(Math.abs(den)<1e-12) continue;
+      const w0=((by-cy2)*(mx-cx2)+(cx2-bx)*(my-cy2))/den;
+      const w1=((cy2-ay)*(mx-cx2)+(ax-cx2)*(my-cy2))/den;
+      const w2=1-w0-w1;
+      if(w0<-1e-9||w1<-1e-9||w2<-1e-9) continue;
+      const dep=w0*p0[2]+w1*p1[2]+w2*p2[2];
+      if(dep>bd){bd=dep;best=t}
+    }
+    return best<0 ? -1 : S[best];
+  },
+  canvasRect: () => { const r = cv.getBoundingClientRect(); return {left:r.left, top:r.top, width:r.width, height:r.height}; },
+};
 syncModes();
 resize();
 </script>
@@ -431,6 +474,19 @@ def main(argv=None) -> int:
     rec = json.loads(Path(argv[argv.index("--reconciled") + 1]).read_text(encoding="utf-8"))
     out = Path(argv[argv.index("--html") + 1])
     payload = build_payload(obj, rec)
+    import part_override as OV
+    nf = payload["meta"]["faces"]
+    sha = payload["meta"]["sha256"]
+    pre = {}
+    for flag, key in (("--reference", "reference"), ("--preselect", "preselect")):
+        if flag in argv:
+            ovp = Path(argv[argv.index(flag) + 1])
+            ov = json.loads(ovp.read_text(encoding="utf-8"))
+            errs = OV.validate(ov, face_count=nf, source_sha256=sha)
+            if errs:
+                raise SystemExit(f"[VIEWER] {flag} 拒绝：" + " ".join(errs))
+            pre[key] = OV.final_faces(ov)
+    payload["preload"] = pre
     html = render_html(payload)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

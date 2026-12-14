@@ -1,0 +1,37 @@
+{
+ "schema_version": 1,
+ "asset": "rigcheck-assets/千恋万花-蕾娜/当地服饰/生成源（混元3d-3.0）/蕾娜-混元v1.obj",
+ "source_sha256": "195b4cc9bc840c1021a582b031e93de342ab4441aa3863e01280357b6a8d023c",
+ "candidate_version": "crease25-min60",
+ "viewport": {
+  "width": 1280,
+  "height": 900,
+  "device_scale_factor": 1
+ },
+ "camera": {
+  "view_button": "−Z",
+  "note": "点该视角按钮后的固定相机；坐标由页面 __gsd.pickClient 网格扫描确定"
+ },
+ "expected_face_ids": {
+  "click_a": 64,
+  "click_b": 13753
+ },
+ "screen": {
+  "A": [
+   202,
+   250
+  ],
+  "B": [
+   514,
+   826
+  ],
+  "empty": [
+   4,
+   4
+  ]
+ },
+ "derived": {
+  "faces_scanned": 262,
+  "note": "坐标来自实际投影（非目测），扫描步长 24px，空点取画布左上角无面区域"
+ }
+}
