@@ -3653,7 +3653,7 @@
   },
   {
    "action": "_StoreAction",
-   "default": "/tmp/relink_out",
+   "default": "<root>/relink_out",
    "dest": "out_dir",
    "flags": [
     "--out-dir"
@@ -5319,7 +5319,7 @@
  "texaudit": [
   {
    "action": "_StoreAction",
-   "default": "<root>/_rigcheck/reports/texture/textures.json",
+   "default": "<root>/sp_rigcheck/reports/texture/textures.json",
    "dest": "json",
    "flags": [
     "--json"
@@ -5359,6 +5359,14 @@
     "--quiet"
    ],
    "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "verify_pair",
+   "flags": [
+    "--verify-pair"
+   ],
+   "nargs": 2
   },
   {
    "action": "_StoreTrueAction",
