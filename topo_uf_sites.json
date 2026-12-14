@@ -98,12 +98,7 @@
   {
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
-   "line": 164
-  },
-  {
-   "site": "uv/uv_topology.py",
-   "func": "face_shells.find",
-   "line": 68
+   "line": 167
   },
   {
    "site": "weld_remap.py",
@@ -484,13 +479,14 @@
    "status": "pending-uv"
   },
   "uv/uv_topology.py::face_shells.find": {
-   "key_space": "face",
-   "semantic": "面-边连通",
-   "target_api": "core.topo.components（顶点空间）/ 面级需单独 API",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending-uv"
+   "key_space": "face-space（判据：共享边，任意重数全并；与共享顶点无关）",
+   "semantic": "面→面连通；ef 由调用方传入，是契约的一部分，不从 vi 重建",
+   "target_api": "core.topo.components",
+   "root_policy": "—（标签由 components 定，不读代表元）",
+   "output_policy": "list[list[int]]，块内升序，顺序 (-len(块), 首面下标)",
+   "compatibility": "E2 + E3：划分与顺序逐位相同（主壳读数 main_shell_faces/main_shell_loops 不变）；空桶仍抛 IndexError；负下标/越界属未定义输入，不承诺",
+   "status": "migrated",
+   "why": "消费者 report() 的 shell_detail[0] 与 uv_verdict.py:129-130 的主壳面数/环数；golden 49,895 面→62 壳、主壳 11871 面/19 环，逐位 diff=0；打乱 ef 插入顺序 900 例 0 差异，已固化为回归用例"
   },
   "weight/weight_ops.py::islands.find": {
    "key_space": "vertex",

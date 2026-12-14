@@ -595,3 +595,141 @@ def test_uv_chart_id_real_mesh_golden():
     assert old.dtype == new.dtype and old.shape == new.shape == (len(F),)
     assert (new >= 0).all()
     assert np.array_equal(old, new)
+
+# ================= B2-6 第二站：uv_topology.face_shells（面空间 / 共享边）
+# 语义：节点=面，判据=共享边（任意重数全并）；输出顺序 (-len(块), min(块)) 是旧契约，
+# 因为 uv_verdict.read_part 直接把 shell_detail[0] 当主壳。冻结副本必须是「迁移前那段
+# 内联并查集」的原文，不要顺手改进（它就是要用来抓回归的）。
+def legacy_uv_face_shells(vi, ef):
+    """冻结：uv_topology.face_shells 迁移前实现（f[0] union 其余面 + 按 fi 建桶）。"""
+    nf = len(vi)
+    par = list(range(nf))
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    for fs in ef.values():
+        r0 = find(fs[0])
+        for j in fs[1:]:
+            rj = find(j)
+            if rj != r0:
+                par[rj] = r0
+                r0 = find(r0)
+    buckets = {}
+    for fi in range(nf):
+        buckets.setdefault(find(fi), []).append(fi)
+    return sorted(buckets.values(), key=len, reverse=True)
+
+
+def uv_edge_table(vi):
+    """与 uv_topology.edge_table 同形态的确定性边表（测试自带，不依赖被测模块）。"""
+    ef = {}
+    for fi in range(len(vi)):
+        a, b, c = int(vi[fi, 0]), int(vi[fi, 1]), int(vi[fi, 2])
+        for e in ((a, b), (b, c), (c, a)):
+            k = (e[0], e[1]) if e[0] < e[1] else (e[1], e[0])
+            ef.setdefault(k, []).append(fi)
+    return ef
+
+
+def uv_mesh_cases(n=160):
+    rng = random.Random(20261214)
+    for _ in range(n):
+        nv = rng.randint(1, 10)
+        nf = rng.randint(0, 14)
+        vi = np.array([[rng.randrange(nv) for _ in range(3)] for _ in range(nf)], dtype=np.int64)
+        yield vi.reshape(nf, 3)
+
+
+def test_face_shells_random_bitwise():
+    """随机网格（含退化面 / 非流形边 / 孤立面）：逐块、逐成员顺序相同。"""
+    import uv.uv_topology as UT
+    for vi in uv_mesh_cases():
+        ef = uv_edge_table(vi)
+        old = legacy_uv_face_shells(vi, ef)
+        new = UT.face_shells(vi, ef)
+        assert old == new, (vi.tolist(), old, new)
+
+
+def test_face_shells_ef_insertion_order_is_contract():
+    """ef 的键插入顺序被消费者间接依赖过：打乱后新旧都必须不变（永久回归）。"""
+    import uv.uv_topology as UT
+    rng = random.Random(7)
+    for vi in uv_mesh_cases(80):
+        ef = uv_edge_table(vi)
+        base_old = legacy_uv_face_shells(vi, ef)
+        for _ in range(3):
+            keys = list(ef.keys())
+            rng.shuffle(keys)
+            sc = {k: ef[k] for k in keys}
+            assert legacy_uv_face_shells(vi, sc) == base_old
+            assert UT.face_shells(vi, sc) == base_old
+
+
+def test_face_shells_boundaries():
+    """空网格 / 空 ef / 重复面下标 / 空桶 / 越界：异常类型与输出都要同旧实现。"""
+    import uv.uv_topology as UT
+    empty = np.zeros((0, 3), dtype=np.int64)
+    assert legacy_uv_face_shells(empty, {}) == UT.face_shells(empty, {}) == []
+    vi3 = np.array([[0, 1, 2], [1, 0, 3], [0, 1, 4]], dtype=np.int64)
+    assert UT.face_shells(vi3, {}) == [[0], [1], [2]]          # 孤立面
+    dup = {(0, 1): [0, 0, 2], (1, 2): [1]}
+    assert legacy_uv_face_shells(vi3, dup) == UT.face_shells(vi3, dup) == [[0, 2], [1]]
+    for bad in ({(0, 1): [], (1, 2): [0, 1]}, {(0, 1): [0, 7]}):
+        for fn in (legacy_uv_face_shells, UT.face_shells):
+            try:
+                fn(vi3, bad)
+            except IndexError:
+                pass
+            else:
+                raise AssertionError(f"{fn.__name__} 未抛 IndexError：{bad}")
+    # 负下标属未定义输入（旧实现会静默别名到 nf-1），不作为契约断言 —— 见台账 notes
+
+
+def test_face_shells_nonmanifold_and_invariants():
+    """三面共边 → 同壳；只共享顶点 → 异壳（共享顶点不是判据）。"""
+    import uv.uv_topology as UT
+    fan = np.array([[0, 1, 2], [1, 0, 3], [0, 1, 4]], dtype=np.int64)
+    out = UT.face_shells(fan, uv_edge_table(fan))
+    assert [len(g) for g in out] == [3], out
+    corner = np.array([[0, 1, 2], [2, 3, 4]], dtype=np.int64)
+    out2 = UT.face_shells(corner, uv_edge_table(corner))
+    assert [len(g) for g in out2] == [1, 1], out2
+
+
+def test_face_shells_output_contract():
+    """顺序 = (-len, 首面下标)；块内成员升序 —— 消费者用 shells[0] 当主壳。"""
+    import uv.uv_topology as UT
+    for vi in uv_mesh_cases(60):
+        out = UT.face_shells(vi, uv_edge_table(vi))
+        assert out == sorted(out, key=lambda g: (-len(g), g[0]))
+        assert all(g == sorted(g) for g in out)
+
+
+def test_face_shells_real_mesh_golden():
+    """真实件（49,895 面 / 62 壳 / 前五 [11871,7400,5487,3817,2812]）：完整输出逐位相同。"""
+    import hashlib
+    import uv.uv_seam_metrics as M
+    import uv.uv_topology as UT
+    p = HERE / GOLDEN_OBJ
+    if not p.is_file():
+        print("skip: 基线 obj 不在")
+        return
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == GOLDEN_SHA256, \
+        "基线资产变了：先确认 golden 再更新 GOLDEN_SHA256"
+    _P, F, _UVi, _UVc = M.load_obj(str(p))
+    vi = np.array(F, dtype=np.int64).reshape(len(F), 3)
+    ef = uv_edge_table(vi)
+    old = legacy_uv_face_shells(vi, ef)
+    new = UT.face_shells(vi, ef)
+    assert len(vi) == 49895 and len(old) == 62, (len(vi), len(old))
+    assert [len(g) for g in old[:5]] == [11871, 7400, 5487, 3817, 2812]
+    assert old == new
+    # ef 打乱后仍然逐位相同（旧契约特征，不是 edge_table 的巧合）
+    keys = list(ef.keys())
+    random.Random(11).shuffle(keys)
+    sc = {k: ef[k] for k in keys}
+    assert UT.face_shells(vi, sc) == old

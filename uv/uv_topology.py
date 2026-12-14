@@ -61,27 +61,30 @@ def edge_table(vi):
 
 
 def face_shells(vi, ef):
-    """按「共享一条边」把面并成壳，返回 [[face,...], ...]（大壳在前）。"""
+    """按「共享一条边」把面并成壳，返回 [[face,...], ...]（大壳在前）。
+
+    key_space=face，relation=edge-shared（任意重数都并，与「共享顶点」无关）；
+    `ef` 由调用方传入，是契约的一部分，不在这里从 `vi` 重建。
+    连通划分委托 core.topo.components（唯一实现源），顺序在两个实现里都是旧契约：
+    `(-len(块), min(块))` —— 旧实现靠「按 fi 升序建桶 + 稳定排序」得到它，
+    这里显式写出来，不依赖字典插入顺序。
+    负下标/越界属未定义输入（旧实现会静默别名或抛 IndexError），不承诺兼容。
+    """
     nf = len(vi)
-    par = list(range(nf))
+    from core.topo import components   # 局部导入：与 uv_seam_metrics.chart_id 同惯例
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-
+    pairs = []
     for fs in ef.values():
-        r0 = find(fs[0])
-        for j in fs[1:]:
-            rj = find(j)
-            if rj != r0:
-                par[rj] = r0
-                r0 = find(r0)
-    buckets = {}
+        if not fs:
+            # 旧实现 fs[0] 必抛；空桶不是合法输入，但异常类型要保留，别静默放过
+            raise IndexError("face_shells: 空的边桶（ef 值必须是面列表）")
+        pairs.extend((fs[0], j) for j in fs[1:])
+
+    labels, _ = components(nf, pairs)
+    groups = {}
     for fi in range(nf):
-        buckets.setdefault(find(fi), []).append(fi)
-    return sorted(buckets.values(), key=len, reverse=True)
+        groups.setdefault(int(labels[fi]), []).append(fi)
+    return sorted(groups.values(), key=lambda g: (-len(g), g[0]))
 
 
 def boundary_loops(sub):
