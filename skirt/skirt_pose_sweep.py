@@ -9,7 +9,11 @@ Skirt and legs live in several meshes here (tripo_part_*), so faces/vertices are
 per object and merged in world space.
 
 usage:
-  blender -b --factory-startup <blend> -P skirt_pose_sweep.py -- <out.json> [RENDER] [POSES=a,b]
+  blender -b --factory-startup <blend> -P skirt_pose_sweep.py -- <out.json> [RENDER] [POSES=a,b] \
+      [--legbones DEF-thigh.L,DEF-shin.L,...] [--bones L_Thigh=DEF-thigh.L,R_Thigh=DEF-thigh.R,...]
+
+换名件（miko 的 DEF-* 骨）靠 --legbones（射线来源骨表）与 --bones（姿态表骨名映射）跑通；
+都不传时沿用 tripo_part / L_Thigh* 的历史默认。
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
@@ -19,24 +23,29 @@ import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
-from core.pose import pose_hinge  # noqa: E402  世界系铰链唯一实现
+from core.pose import is_leg_group, pose_hinge  # noqa: E402  铰链 + 腿骨名判定（唯一实现）
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
-OUT = _os.path.abspath(argv[0])
-kv = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
+from skirt_name_override import parse_argv  # noqa: E402
+
+ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+OUT = _os.path.abspath(ARGV[0])
+OPTS, _tag, kv = parse_argv(ARGV[1:], ("--legbones", "--bones"))
 WANT = set(kv["POSES"].split(",")) if "POSES" in kv else None
-RENDER = "RENDER" in argv
+RENDER = any(a == "RENDER" for a in ARGV)
+# 姿态表里的骨名 → 本资产的实际骨名（不给映射就不翻译）
+BONE_MAP = dict(kv_pair.split("=", 1) for kv_pair in (OPTS["--bones"] or "").split(",") if "=" in kv_pair)
 
 arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
 for pb in arm.pose.bones:
     pb.rotation_mode = "XYZ"
 MESHES = [o for o in bpy.data.objects if o.type == "MESH"]
-LEG_BONES = ["L_Thigh", "L_Calf", "L_Foot", "R_Thigh", "R_Calf", "R_Foot"]
+LEG_BONES = ([b for b in OPTS["--legbones"].split(",") if b]
+             or ["L_Thigh", "L_Calf", "L_Foot", "R_Thigh", "R_Calf", "R_Foot"])
 
 
 def rot_w(name, ax, deg):
     # 世界系铰链只留 core.pose.pose_hinge 一份实现（2026-12-14；本件原来是第三份副本）。
-    pose_hinge(arm, name, deg, ax)
+    pose_hinge(arm, BONE_MAP.get(name, name), deg, ax)
 
 
 def reset_pose():
@@ -60,8 +69,7 @@ SK_OBJ, LEG_OBJ = [], []
 for ob in MESHES:
     vg = {g.name: g.index for g in ob.vertex_groups}
     sk_ids = {i for n, i in vg.items() if n.startswith("SKIRT-")}
-    lg_ids = {i for n, i in vg.items()
-              if any(k in n for k in ("Thigh", "Calf", "Foot", "ToeBase")) and n[0] in "LR"}
+    lg_ids = {i for n, i in vg.items() if is_leg_group(n, LEG_BONES)}
     w_sk = np.zeros(len(ob.data.vertices))
     w_lg = np.zeros(len(ob.data.vertices))
     for v in ob.data.vertices:
@@ -110,6 +118,11 @@ def world_geo():
         V = np.array([tuple(mw @ v.co) for v in m.vertices])
         ev.to_mesh_clear()
         Lv.append(V[legi])
+    if not Vs or not Lv:
+        # 空集不是「零穿透」，是「根本没量到」——不抛 ValueError 冒充读数
+        print("NO_MEASURE geometry：skirt_objs=%d leg_objs=%d leg_bones=%s"
+              % (len(SK_OBJ), len(LEG_OBJ), LEG_BONES), flush=True)
+        raise SystemExit(2)
     return np.vstack(Vs), np.vstack(Fs), np.vstack(Lv)
 
 

@@ -44,5 +44,35 @@ class NameOverrideConsumers(unittest.TestCase):
         self.assertIn("L.PEN_GATE.max_mm", self._read("skirt_fix_verify.py"))
 
 
+
+class LegGroupRule(unittest.TestCase):
+    """core.pose.is_leg_group：换名件与历史件的腿顶点组都要认，别认头/裙。"""
+
+    def _read(self, name):
+        return (SRC / name).read_text(encoding="utf-8")
+
+    def test_table(self):
+        import sys
+        sys.path.insert(0, str(HERE))
+        from core.pose import is_leg_group
+        cases = [("L_Thigh", True), ("L_Calf", True), ("L_Foot", True), ("L_ToeBase", True),
+                 ("DEF-thigh.L", True), ("DEF-shin.L", True), ("DEF-foot.L", True),
+                 ("DEF-toe.R", True),
+                 ("SKIRT-0-0", False), ("head", False), ("tripo_part_7", False), ("Thigh", False)]
+        for name, want in cases:
+            self.assertEqual(is_leg_group(name), want, name)
+
+    def test_explicit_bone_list_wins(self):
+        import sys
+        sys.path.insert(0, str(HERE))
+        from core.pose import is_leg_group
+        self.assertTrue(is_leg_group("weird_leg_bone", ["weird_leg_bone"]))
+        self.assertFalse(is_leg_group("weird_leg_bone"))
+
+    def test_pose_sweep_uses_shared_rule(self):
+        s = self._read("skirt_pose_sweep.py")
+        self.assertIn("is_leg_group", s)
+        self.assertNotIn("def is_leg_group", s, "pose_sweep 又抄了一份腿名判定")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

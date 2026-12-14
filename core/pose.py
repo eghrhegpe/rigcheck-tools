@@ -125,6 +125,21 @@ def pose_one_bone(arm, name="DEF-thigh.L", deg=0.0):
     set_bone_euler(arm, name, deg)
 
 
+def is_leg_group(name, leg_bones=()):
+    """这个顶点组名是不是「腿」。先认显式腿骨名，再退回历史关键词（大小写不敏感）。
+
+    历史件（tripo_part）：`L_Thigh` / `L_Calf` / `L_Foot` / `L_ToeBase`（首字母 L/R）；
+    换名件（miko）：`DEF-thigh.L` / `DEF-shin.L` / `DEF-foot.L` / `DEF-toe.L`（后缀 .L/.R）。
+    2026-12-14 从 pose_sweep 提出来：第二探测器原来只认大驼峰，换名件腿顶点集为空 → 量不到。
+    """
+    if name in set(leg_bones):
+        return True
+    n = name.lower()
+    if not any(k in n for k in ("thigh", "calf", "shin", "foot", "toe")):
+        return False
+    return name[:1] in "LR" or ".L" in name or ".R" in name
+
+
 def pose_hinge(arm, name, deg, axis):
     """绕骨头自身 head、绕世界轴 `axis` 转 `deg` 度（世界系铰链，保持 head 不动）。
 
