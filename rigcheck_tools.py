@@ -509,6 +509,13 @@ TOOLS = {
         "purpose": "GSD 第一阶段：证明每个原始面去了哪里、记录属于哪个版本；不做语义推断（初始全 unknown）",
         "entry": "partmanifest",
     },
+    "part_classify": {
+        "file": "part/part_classify.py", "runner": "python", "digest": ("G2 PASS", "候选 "),
+        "doc": "docs/904",
+        "what": "几何候选规则：结构读数（环状/薄/贴合度/有向体积）→ 候选语义 + 置信度 + 证据，独立 candidates.json",
+        "purpose": "GSD 阶段二：方向性语义（前后/左右/内外）禁止几何下结论；宁可 unknown 也不冒充",
+        "entry": "partclassify",
+    },
     "part_peek": {
         "file": "part/part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",

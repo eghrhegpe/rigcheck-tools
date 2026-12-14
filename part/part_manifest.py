@@ -124,9 +124,14 @@ def build_manifest(path, asset_id=None) -> dict:
     assigned = sum(c["face_count"] for c in comps)
     unknown_faces = sum(c["face_count"] for c in comps if c["semantic"] == "unknown")
     if asset_id is None:
-        # 路径派生标签（不是跨版本身份，见约束 5）；供人对账用
+        # 路径派生标签（不是跨版本身份，见约束 5）；取「资产/服装」两级，供人对账用
         parts = path.parts
-        asset_id = "/".join(parts[-3:-1]) if len(parts) >= 3 else path.stem
+        for i, seg in enumerate(parts):
+            if seg == "rigcheck-assets" and len(parts) >= i + 3:
+                asset_id = "/".join(parts[i + 1:i + 3])
+                break
+        else:
+            asset_id = "/".join(parts[-4:-2]) if len(parts) >= 4 else path.stem
     return {
         "schema_version": SCHEMA_VERSION,
         "generator": "part_manifest.py",

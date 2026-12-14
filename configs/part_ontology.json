@@ -1,0 +1,36 @@
+{
+  "_note": "服装语义词典（GSD 阶段二起点）。语义只描述「是什么」，绑定策略在 binding_role 单独表达；任何层都允许 unknown。",
+  "version": 1,
+  "garment_classes": {
+    "dress":    {"cn": "连衣裙/长衫", "typical": ["waist", "body", "hem", "aux"], "bind_default": "cloth_sim"},
+    "skirt":    {"cn": "半身裙",     "typical": ["waist", "body", "hem", "aux"], "bind_default": "cloth_sim"},
+    "kimono":   {"cn": "和服",       "typical": ["waist", "body", "hem", "aux"], "bind_default": "cloth_sim"},
+    "top":      {"cn": "上衣",       "typical": ["torso", "sleeve", "collar", "aux"], "bind_default": "deform"},
+    "coat":     {"cn": "外套",       "typical": ["torso", "sleeve", "hem", "aux"], "bind_default": "cloth_sim"},
+    "unknown":  {"cn": "未定类",     "typical": [], "bind_default": "unknown"}
+  },
+  "parts": {
+    "waist_band":  {"cn": "腰带/腰头", "parent": "waist", "role": "primary", "allow_geometry_only": true},
+    "front_panel": {"cn": "前片",      "parent": "body",  "role": "primary", "allow_geometry_only": false},
+    "back_panel":  {"cn": "后片",      "parent": "body",  "role": "primary", "allow_geometry_only": false},
+    "left_panel":  {"cn": "左侧片",    "parent": "body",  "role": "primary", "allow_geometry_only": false},
+    "right_panel": {"cn": "右侧片",    "parent": "body",  "role": "primary", "allow_geometry_only": false},
+    "body_ring":   {"cn": "裙身（环状整段）", "parent": "body", "role": "primary", "allow_geometry_only": true},
+    "hem":         {"cn": "裙摆",      "parent": "body",  "role": "primary", "allow_geometry_only": false},
+    "hem_trim":    {"cn": "下摆装饰边", "parent": "hem",   "role": "decor",   "allow_geometry_only": true},
+    "lining":      {"cn": "内衬",      "parent": "body",  "role": "lining",  "allow_geometry_only": true},
+    "ribbon":      {"cn": "飘带/系带", "parent": "aux",   "role": "decor",   "allow_geometry_only": true},
+    "lace":        {"cn": "蕾丝/花边", "parent": "aux",   "role": "decor",   "allow_geometry_only": false},
+    "torso":       {"cn": "躯干主体",  "parent": "torso", "role": "primary", "allow_geometry_only": true},
+    "sleeve":      {"cn": "袖子",      "parent": "torso", "role": "primary", "allow_geometry_only": false},
+    "collar":      {"cn": "领口",      "parent": "torso", "role": "primary", "allow_geometry_only": false},
+    "unknown":     {"cn": "未识别",    "parent": null,    "role": "unknown",  "allow_geometry_only": true}
+  },
+  "binding_roles": ["deform", "cloth_sim", "rigid_attach", "none", "unknown"],
+  "policy": {
+    "geometry_may_name": ["waist_band", "body_ring", "hem_trim", "lining", "ribbon", "torso"],
+    "visual_required": ["front_panel", "back_panel", "left_panel", "right_panel", "hem", "lace", "sleeve", "collar"],
+    "max_confidence_geometry_only": 0.55,
+    "note": "前后/左右/内外这类方向性语义，纯几何不可断定（OBJ 没有观察方向），必须走路径 B 或人工；geometry 只能给结构候选。"
+  }
+}

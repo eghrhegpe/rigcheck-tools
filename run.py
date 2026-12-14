@@ -5210,6 +5210,22 @@ def cmd_texnormalize(a) -> int:
     return tex_normalize.main(argv)
 
 
+def cmd_partclassify(a) -> int:
+    """GSD 阶段二：几何候选规则（只提候选、不写结论，manifest 保持 unknown）。
+
+    为什么单开一层（docs/904）：语义结论必须能被推翻，所以候选落在**独立文件**
+    candidates.json，绑 manifest 的 sha；方向性语义（前后/左右/内外）几何层一律不准出。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_classify
+    if getattr(a, "check", False):
+        argv = [a.path, "--check"] + ([a.manifest] if getattr(a, "manifest", None) else [])
+    else:
+        argv = [a.path] + (["--out", a.out] if getattr(a, "out", None) else [])
+    return part_classify.main(argv)
+
+
 def cmd_partmanifest(a) -> int:
     """GSD 第一阶段面级基线：obj → manifest + G1 覆盖率断言（只读，不改资产，不开 Blender）。
 
@@ -6762,6 +6778,14 @@ def _parse_tex(sub, common):
     tn.add_argument("--only", default="", help="只处理这些资产（逗号分隔）")
     tn.add_argument("--out", default=None, help="计划 JSON 落盘路径")
     tn.set_defaults(func=cmd_texnormalize)
+
+    pc = sub.add_parser("partclassify", parents=[common],
+                         help="GSD 阶段二：几何候选规则（只提候选不写结论，方向性语义禁止）")
+    pc.add_argument("path", help="manifest.json（--check 时给 candidates.json）")
+    pc.add_argument("--manifest", default=None, help="--check 时用于比对的 manifest.json")
+    pc.add_argument("--out", default=None, help="candidates.json 落盘路径")
+    pc.add_argument("--check", action="store_true", help="校验 candidates（G2）")
+    pc.set_defaults(func=cmd_partclassify)
 
     pm = sub.add_parser("partmanifest", parents=[common],
                         help="GSD 第一阶段面级基线：obj → manifest + G1 覆盖率断言（只读，不开 Blender）")
