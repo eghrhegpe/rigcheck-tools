@@ -5089,6 +5089,25 @@ def cmd_texaudit(a) -> int:
     return tex_audit.main(argv)
 
 
+def cmd_texnormalize(a) -> int:
+    """贴图存放/命名收敛：把 22 套服装的贴图目录与文件名压回唯一规则（不开 Blender）。
+
+    唯一规则（docs/901）：`<服装>/生成源（<来源>）/贴图生成（<最小>Kpbr[-<通道><更大>K][-<变体>]）/`
+    + `<件>-v<n>_<basecolor|normal|roughness|metallic>.<ext>`。三个动作分开跑：
+    `--plan` 只出账、`--apply` 执行并落改名账、`--check` 只判违规（能进闸门）。
+    """
+    import tex_normalize
+    argv = ["--root", str(a.path)]
+    for flag in ("plan", "apply", "check"):
+        if getattr(a, flag, False):
+            argv.append(f"--{flag}")
+    if getattr(a, "only", ""):
+        argv += ["--only", a.only]
+    if getattr(a, "out", None):
+        argv += ["--plan-out", str(a.out)]
+    return tex_normalize.main(argv)
+
+
 def gen_source_of(asset_dir: Path):
     """找一件资产的「可绑定生成源」：生成源目录里的 .obj/.fbx/.glb（排除绑定工作区）。
 
@@ -6608,6 +6627,16 @@ def _parse_tex(sub, common):
     ta.add_argument("--md", action="store_true", help="同时写同名 .md 可读版")
     ta.add_argument("--quiet", action="store_true", help="只落盘不打印明细")
     ta.set_defaults(func=cmd_texaudit)
+
+    tn = sub.add_parser("texnormalize", help="贴图存放/命名收敛：plan/apply/check（不开 Blender，docs/901）",
+                        parents=[common])
+    tn.add_argument("path", nargs="?", default="rigcheck-assets", help="资产树根")
+    tn.add_argument("--plan", action="store_true", help="只出账不改盘")
+    tn.add_argument("--apply", action="store_true", help="执行并把全量 op 落改名账")
+    tn.add_argument("--check", action="store_true", help="只判违规（rc=1 可进闸门）")
+    tn.add_argument("--only", default="", help="只处理这些资产（逗号分隔）")
+    tn.add_argument("--out", default=None, help="计划 JSON 落盘路径")
+    tn.set_defaults(func=cmd_texnormalize)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")

@@ -502,6 +502,13 @@ TOOLS = {
                 "只认字节（mtl + 图像头 + GLB material→texture→image）",
         "entry": "texaudit",
     "purpose": "把目录名从贴图判据里删掉：原生贴图、GLB 内嵌、标注撒谎三类都能数到"},
+    "tex_normalize": {
+        "file": "tex_normalize.py", "runner": "python", "digest": ("计划：", "→ 改名账"),
+        "doc": "docs/016",
+        "what": "贴图存放/命名收敛：22 套服装的贴图目录与文件名收敛到唯一规则；"
+                "plan 只出账、apply 落改名账、check 只判违规（幂等，可反复跑）",
+        "entry": "texnormalize",
+    "purpose": "让「贴图在哪、叫什么」不再靠记性：目录名只描述来源与分辨率，文件名只描述件与通道（规则见 docs/901）"},
     "part_peek": {
         "file": "part/part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",

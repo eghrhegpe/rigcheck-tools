@@ -83,6 +83,9 @@ CH_STRIP = re.compile(
 )
 VER = re.compile(r"v(\d+)(su)?", re.I)
 RES_LABEL = re.compile(r"(\d)K", re.I)
+# tex_normalize 的标签语法：贴图生成（2Kpbr-基色4K-沟槽padding）
+CH_CN = {"基色": "basecolor", "法线": "normal", "粗糙": "roughness", "金属": "metallic"}
+RES_EXTRA = re.compile(r"(基色|法线|粗糙|金属)(\d)K")
 
 
 # ---------------------------------------------------------------- 图像尺寸
@@ -335,6 +338,7 @@ def scan_outfit(outfit_dir: Path, sibling_outfits):
                 loose[key]["names"].append(f)
         for mtl in mtls:
             chans = parse_mtl(mtl)
+            chans = {c: i for c, i in chans.items() if Path(i["path"]).parent == r}
             if not chans:
                 continue
             key = (str(r), mtl.stem)
@@ -411,8 +415,19 @@ def _make_pack(outfit_dir: Path, pack_dir: Path, key: str, channels, sibling_out
     flags = []
     if form == "pack" and label is None:
         flags.append("NAKED_NAME")
-    if label and sizes and any(s and s != label for s in sizes):
-        flags.append("LABEL_MISMATCH")
+    extras = {CH_CN.get(m.group(1), m.group(1)): int(m.group(2)) * 1024
+              for m in RES_EXTRA.finditer(next((c for c in comps if c.startswith("贴图")), ""))}
+    if label and sizes:
+        bad = []
+        for chan, info in channels.items():
+            if chan not in CHANNELS:
+                continue
+            side = max(info["w"], info["h"])
+            want = extras.get(chan, label)
+            if side and side != want:
+                bad.append(f"{chan}={side}")
+        if bad:
+            flags.append("LABEL_MISMATCH")
     if not ver:
         flags.append("NO_VERSION_TOKEN")
     for other in sibling_outfits:
@@ -456,11 +471,16 @@ def audit_root(root: Path, only=None):
                 reds.append({"code": "NO_TEXTURE", "msg": "四通道一张都没有"})
             elif not complete:
                 reds.append({"code": "INCOMPLETE", "msg": "有图但凑不齐四通道（只到基色）"})
+            seen_mismatch = set()
             for p in use:
                 if p["form"] == "hunyuan" or "混元" in p["key"]:
                     continue        # 混元源自带贴图，网格不是 Tripo 网格，版本不可比
                 mv = _mesh_versions_for(p["key"], mesh_names)
                 if p["versions"] and mv and not set(p["versions"]) & set(mv):
+                    sig = (tuple(p["versions"]), tuple(mv))
+                    if sig in seen_mismatch:
+                        continue
+                    seen_mismatch.add(sig)
                     reds.append({"code": "VERSION_MISMATCH",
                                  "msg": f"贴图 {p['versions']} 与网格 {mv}（{p['key']}）无交集"})
             for p in packs:
