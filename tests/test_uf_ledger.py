@@ -254,3 +254,103 @@ def test_git_env_pollution_does_not_break_index_scan():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+# ---------------- UF-02：新实现登记闸门（W1 ∪ W2）
+def test_uf02_criterion_variants():
+    """dict 型、不同名索引、单趟压缩都要认；二维索引比较/常量比较不许误报。"""
+    text = """
+def dict_parent(n, edges):
+    par = {}
+    def find(x):
+        while par[x] != x:
+            x = par[x]
+        return x
+    return find
+
+def different_name(parent, cur, prev):
+    while cur != parent[prev]:
+        cur = parent[cur]
+    return cur
+
+def single_pass(parent2, a, b):
+    while parent2[a] != a:
+        parent2[a] = parent2[parent2[a]]
+        a = parent2[a]
+    return a
+
+def neg_two_sub(x, y):
+    while x[0] != y[0]:
+        break
+
+def neg_const(a):
+    while a[0] != 0:
+        break
+"""
+    got = {g["func"] for g in D.uf_sites_in_text(text)}
+    assert got == {"dict_parent.find", "different_name", "single_pass"}, got
+
+
+def test_uf02_new_site_message_has_location():
+    """未登记必须给出 文件::函数:行，否则没法定位。"""
+    doc = {"sites": [], "notes": {}}
+    sites = [{"site": "newfile.py", "func": "f.find", "line": 12}]
+    err, _ = D.uf_check(sites, doc)
+    assert any("未登记" in e and "newfile.py::f.find:12" in e for e in err), err
+
+
+def test_uf02_synthetic_file_end_to_end():
+    """合成源码 → 扫描 → check 红；删掉站点 → 恢复绿。"""
+    src = ("def find(parent, x):\n    while x != parent[x]:\n"
+           "        x = parent[x]\n    return x\n")
+    sites = [dict(s, site="brand_new.py") for s in D.uf_sites_in_text(src)]
+    assert sites and sites[0]["func"] == "find"
+    doc = {"sites": [], "notes": {}}
+    err, _ = D.uf_check(sites, doc)
+    assert any("brand_new.py::find" in e for e in err), err
+    err2, _ = D.uf_check([], doc)
+    assert err2 == [], err2
+
+
+def test_non_python_exception_is_registered():
+    """前端 JS 并查集：allowed because ADR-011，但必须在账上，且文件真的在。"""
+    doc = D.uf_load()
+    ents = doc.get("non_python", [])
+    assert ents and ents[0]["file"] == "defect_viewer/js/uv_islands.js"
+    assert ents[0]["status"] == "exception" and ents[0]["language"] == "javascript"
+    assert "ADR-011" in ents[0]["reference"]
+    sites, _ = _sites()
+    err, _ = D.uf_check(sites, doc)
+    assert not any("例外" in e for e in err), err
+
+
+def test_non_python_exception_validation():
+    bad = {"file": "nope/missing.js", "language": "javascript", "key_space": "uv-corner",
+           "status": "exception", "why": "x", "reference": "ADR-011"}
+    err, _ = D.uf_check([], {"sites": [], "notes": {}, "non_python": [bad]})
+    assert any("例外文件不存在" in e for e in err), err
+    ok = dict(bad, file="defect_viewer/js/uv_islands.js", why="")
+    err2, _ = D.uf_check([], {"sites": [], "notes": {}, "non_python": [ok]})
+    assert any("缺字段" in e and "why" in e for e in err2), err2
+
+
+def test_git_index_file_only_kept_for_this_repo():
+    """`commit --only` 给钩子的是本仓临时索引，要认；父仓/外部索引要剥。"""
+    import os
+    saved = {k: os.environ.get(k) for k in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE")}
+    try:
+        inside = str(D.HERE / ".git" / "next-index-test")
+        os.environ["GIT_INDEX_FILE"] = inside
+        assert D._git_env().get("GIT_INDEX_FILE") == inside
+        os.environ["GIT_INDEX_FILE"] = "/tmp/other_repo/.git/index"
+        assert "GIT_INDEX_FILE" not in D._git_env()
+        os.environ["GIT_DIR"] = "/tmp/other_repo/.git"
+        os.environ["GIT_WORK_TREE"] = "/tmp/other_repo"
+        env = D._git_env()
+        assert "GIT_DIR" not in env and "GIT_WORK_TREE" not in env
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
