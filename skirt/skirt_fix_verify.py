@@ -1,6 +1,7 @@
 """skirt_fix_verify.py — 烘焙件的独立验收：逐帧穿深 / 撕边 / 位移
 
-    blender -b <baked.blend> --factory-startup -P skirt/skirt_fix_verify.py -- <tag>
+    blender -b <baked.blend> --factory-startup -P skirt/skirt_fix_verify.py -- <tag> \
+        [--objs cloth_long,cloth_top] [--legs leg_L,leg_R] [--legbones DEF-thigh.L,...]
 
 输出：
   VERIFY <tag> max=<mm>@f<n> n=<count> edges150=<count> stretch=<max> disp=<mm>
@@ -17,13 +18,19 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-argv = sys.argv[sys.argv.index("--") + 1:]
-TAG = argv[0] if argv else "x"
-THRESH = float(os.environ.get("THRESH", "1.0"))
+from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
+
+ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OPTS, _tag, KV = parse_argv(ARGV)
+TAG = _tag or os.environ.get("TAG", "x")
+THRESH = float(KV.get("THRESH", os.environ.get("THRESH", "1.0")))
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 
 import skirt_pen_fix_lib as L  # noqa: E402  （不主动清动画，所以能读到烘焙 action）
+
+if OPTS["--objs"]:
+    apply_names(L, bpy, *split_names(OPTS))
 
 sc = bpy.context.scene
 sc.frame_start, sc.frame_end = 1, 60
@@ -72,7 +79,7 @@ print("VERIFY %s max=%.2fmm@f%d n_peak=%d  edges150_max=%d stretch_max=%.2fx dis
       % (TAG, pk["max_mm"], pk["f"], pk["n"],
          max(r["edges150"] for r in rows), max(r["stretch"] for r in rows),
          max(r["disp_mm"] for r in rows),
-         sum(1 for r in rows if r["max_mm"] > 10.0)), flush=True)
+         sum(1 for r in rows if r["max_mm"] > L.PEN_GATE.max_mm)), flush=True)
 print("VERIFY_TOTAL n_sum=%d" % sum(r["n"] for r in rows), flush=True)
 
 out = os.path.join(os.path.dirname(bpy.data.filepath), "verify_%s.json" % TAG)

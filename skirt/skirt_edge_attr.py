@@ -1,6 +1,7 @@
 """skirt_edge_attr.py — 异常边归因（哪层 / 哪骨 / 权重边界 / 是否连续 / 哪帧）
 
-    blender -b <baked.blend> --factory-startup -P skirt/skirt_edge_attr.py -- <tag> [THR=1.5]
+    blender -b <baked.blend> --factory-startup -P skirt/skirt_edge_attr.py -- <tag> [THR=1.5] \
+        [--objs cloth_long,cloth_top] [--legs leg_L,leg_R] [--legbones DEF-thigh.L,...]
 
 对每个对象、每条边、每一帧算 边长比 l1/l0（l0 取 bind 位置），
 把 >THR 的边记录下来并归因：
@@ -27,12 +28,18 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-argv = sys.argv[sys.argv.index("--") + 1:]
-TAG = argv[0] if argv else "x"
-THR = float(argv[1]) if len(argv) > 1 else 1.5
+from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
+
+ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OPTS, _tag, KV = parse_argv(ARGV)
+TAG = _tag or "x"
+THR = float(KV.get("THR", 1.5))
 
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 import skirt_pen_fix_lib as L  # noqa: E402
+
+if OPTS["--objs"]:
+    apply_names(L, bpy, *split_names(OPTS))
 
 sc = bpy.context.scene
 arm = L.arm
@@ -178,12 +185,16 @@ print("  成片(相邻边>=50%%也超阈)=%d/%d (%.0f%%)" % (cont, len(rows), 10
 print("  权重和异常=%d" % wsum_bad, flush=True)
 absl = sorted(r["dabs_mm"] for r in rows)
 l0s = sorted(r["l0_mm"] for r in rows)
-print("  绝对拉伸(mm): p50=%.2f p90=%.2f max=%.2f" % (absl[len(absl)//2], absl[int(len(absl)*0.9)], absl[-1]), flush=True)
-print("  原边长(mm): p50=%.2f p10=%.2f min=%.2f" % (l0s[len(l0s)//2], l0s[int(len(l0s)*0.1)], l0s[0]), flush=True)
+if absl:   # 空集不是"零拉伸"，是"没有一条边超阈"——2026-12-14 实踩：miko 静止段直接 IndexError
+    print("  绝对拉伸(mm): p50=%.2f p90=%.2f max=%.2f" % (absl[len(absl)//2], absl[int(len(absl)*0.9)], absl[-1]), flush=True)
+    print("  原边长(mm): p50=%.2f p10=%.2f min=%.2f" % (l0s[len(l0s)//2], l0s[int(len(l0s)*0.1)], l0s[0]), flush=True)
+else:
+    print("  绝对拉伸/原边长: 无超阈边（THR=%.2f），跳过分位读数" % THR, flush=True)
 ns = [r["nskirt"] for r in rows]
 print("  端点非裙骨权重: 均值=%.2f  >0.2 的行=%d/%d" % (sum(ns)/max(1,len(ns)), sum(1 for x in ns if x > 0.2), len(ns)), flush=True)
 di = [r["dihedral"] for r in rows]
-print("  二面角(deg): p50=%.0f  >45°的行=%d/%d (>60°=%d)" % (sorted(di)[len(di)//2], sum(1 for x in di if x > 45), len(di), sum(1 for x in di if x > 60)), flush=True)
+if di:
+    print("  二面角(deg): p50=%.0f  >45°的行=%d/%d (>60°=%d)" % (sorted(di)[len(di)//2], sum(1 for x in di if x > 45), len(di), sum(1 for x in di if x > 60)), flush=True)
 print("  帧分布 top: " + "  ".join("f%d=%d" % (k, v) for k, v in frames_hit.most_common(6)), flush=True)
 print("  峰值边 top5:", flush=True)
 for k, r in sorted(peaks.items(), key=lambda kv: -kv[1]["ratio"])[:5]:
@@ -192,11 +203,14 @@ for k, r in sorted(peaks.items(), key=lambda kv: -kv[1]["ratio"])[:5]:
              r["level"], r["wdist"], r["disp_mm"], r["frame"]), flush=True)
 
 out = os.path.join(os.path.dirname(bpy.data.filepath), "%s_edges.csv" % TAG)
-with open(out, "w", newline="") as fh:
-    w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
-    w.writeheader()
-    w.writerows(rows)
-print("ATTR_CSV", out, flush=True)
+if rows:
+    with open(out, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    print("ATTR_CSV", out, flush=True)
+else:
+    print("ATTR_CSV 跳过：无超阈边（THR=%.2f），不产空表（空表会被下游当「零异常」读）" % THR, flush=True)
 
 # 顶点级：整段动画里该顶点涉及的最大拉伸率（给热图用）
 vmax = defaultdict(float)
