@@ -160,7 +160,8 @@
   "skeleton_family": "RIG-geo/SKIRT-8x3",
   "motion_families": [
    "hip_flexion",
-   "hip_abduction"
+   "hip_abduction",
+   "combined_motion"
   ],
   "directions": [
    "left",
@@ -172,17 +173,15 @@
    "severe"
   ],
   "excluded_motion_families": [
-   "hip_abduction",
    "hip_rotation",
-   "combined_motion",
    "walking_cycle"
   ],
-  "note": "当前证据只覆盖 hip_flexion。excluded 项是尚未采样，不代表一定纳入最终标准——按实际动画使用范围再定。不同运动类别独立保留结果，不许塞进 hip_flexion 的统计集合。 2026-12-14 实测三份 Tripo 动作 FBX（芳乃 afraid / 丛雨 angry_01 / 茉子 afraid）：髋屈曲峰值 53.1°、外展 27.7°、内旋 1.3° → hip_abduction 与 combined_motion 必须补，hip_rotation 暂低优先。读数在 baselines/skirt_motion_usage.json。 2026-12-14 复查轴定义：旧 12 格实际是外展（world_y），标签错写成 flexion。现已按 lat/world_y 两个轴各采一遍，两个类别分开存。",
+  "note": "当前证据只覆盖 hip_flexion。excluded 项是尚未采样，不代表一定纳入最终标准——按实际动画使用范围再定。不同运动类别独立保留结果，不许塞进 hip_flexion 的统计集合。 2026-12-14 实测三份 Tripo 动作 FBX（芳乃 afraid / 丛雨 angry_01 / 茉子 afraid）：髋屈曲峰值 53.1°、外展 27.7°、内旋 1.3° → hip_abduction 与 combined_motion 必须补，hip_rotation 暂低优先。读数在 baselines/skirt_motion_usage.json。 2026-12-14 复查轴定义：旧 12 格实际是外展（world_y），标签错写成 flexion。现已按 lat/world_y 两个轴各采一遍，两个类别分开存。 combined_motion 已按 (20,10)/(35,20)/(50,27) 三档组合采样，角度对来自实测动画峰值配比，不是合格线。",
   "status_by_motion": {
    "hip_flexion": "INSUFFICIENT_EVIDENCE",
    "hip_abduction": "INSUFFICIENT_EVIDENCE",
    "hip_rotation": "NOT_SAMPLED",
-   "combined_motion": "NOT_SAMPLED",
+   "combined_motion": "INSUFFICIENT_EVIDENCE",
    "walking_cycle": "NOT_SAMPLED"
   },
   "usage_evidence": "baselines/skirt_motion_usage.json",
@@ -195,7 +194,7 @@
    "hip_flexion": "COVERED_20_35_50",
    "hip_abduction": "COVERED_20_35_50",
    "hip_rotation": "LOW_NOT_SAMPLED",
-   "combined_motion": "REQUIRED_NOT_SAMPLED",
+   "combined_motion": "COVERED_20_10__35_20__50_27",
    "walking_cycle": "UNASSESSED"
   }
  },
@@ -272,6 +271,30 @@
     }
    ],
    "evidence": "实际动画峰值 27.7°（丛雨 angry_01），20/35/50 覆盖 mild–medium 偏上"
+  },
+  {
+   "id": "combined_motion",
+   "axis": "lat",
+   "axis2": "world_y",
+   "axis_note": "绕 X 屈曲 + 同帧绕 -Y 外展，q = q2 @ q1（先主后次，顺序进协议）",
+   "pose_levels": [
+    {
+     "id": "mild",
+     "angle_deg": 20,
+     "angle2_deg": 10
+    },
+    {
+     "id": "medium",
+     "angle_deg": 35,
+     "angle2_deg": 20
+    },
+    {
+     "id": "severe",
+     "angle_deg": 50,
+     "angle2_deg": 27
+    }
+   ],
+   "evidence": "实测动画同帧同时出现屈曲(≤53.1°)与外展(≤27.7°)，单轴采样不能代表"
   }
  ],
  "motion_family_note": "2026-12-14 实测修正：旧矩阵用 world_y 轴，几何上是外展，标签写的是 hip_flexion。现在两个类别各采一遍，各自独立成集、独立记状态；跨类别禁止比较、禁止合并统计。"

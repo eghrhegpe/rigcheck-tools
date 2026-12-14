@@ -29,7 +29,7 @@ COUNT_NOTE = ("n = 每件裙对象中「穿透深度 > 计数线」的候选裙�
 FAMILY_KEYS = ("drive_script_sha256", "frame_range", "frame_step", "measurement_version",
                "thresh_mm", "coordinate", "skeleton_fingerprint", "count_semantics")
 POSE_KEYS = ("angle_deg", "bone", "objs", "legs", "legbones", "mesh_fingerprint",
-             "axis", "motion_family")
+             "axis", "motion_family", "axis2", "angle2_deg")
 
 
 class ProtocolError(ValueError):

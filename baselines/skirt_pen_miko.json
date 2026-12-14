@@ -113,7 +113,7 @@
  },
  "protocol": {
   "family_id": "7fcfade9aae07481",
-  "protocol_id": "ad4b0072f795146b",
+  "protocol_id": "b168cbc7547cd8c3",
   "parts": {
    "drive_script_sha256": "052791a410f457e3c825ca127737e8d647151413e989ab69a8cea0dc8e53a0be",
    "frame_range": [
@@ -133,7 +133,9 @@
    "legbones": "DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L",
    "mesh_fingerprint": "2c880500922610b16f3db40d185c9f01e4319f8590d54fc8ff772cb27de880c5",
    "axis": "world_y",
-   "motion_family": "hip_abduction"
+   "motion_family": "hip_abduction",
+   "axis2": null,
+   "angle2_deg": 0.0
   },
   "count_note": "n = 每件裙对象中「穿透深度 > 计数线」的候选裙顶点数，按对象求和；不跨对象去重、不是射线命中数、不是面数、不是穿模事件数。换计数对象/去重口径必须换 family。",
   "note": "基线是固定 45° 单腿 clip；矩阵单元 20/35/50 是另外的 protocol。同 family 可并列逐格看，禁止把 45° 基线与某档矩阵格当成同一读数。",

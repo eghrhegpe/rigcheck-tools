@@ -124,7 +124,7 @@ class LandedMatrix(unittest.TestCase):
             self.assertEqual(ref["source"], "undriven_pose")
             self.assertTrue(ref["consistent"], a["asset_id"])
             self.assertEqual(len(ref["frames"]), 2)
-            self.assertEqual(len(a["cells"]), 12, "2 类别 × 3 档 × 2 侧")
+            self.assertEqual(len(a["cells"]), 18, "3 类别 × 3 档 × 2 侧")
             for c in a["cells"]:
                 self.assertIn("peak_frame", c)
                 self.assertGreater(c["absolute_curve"][c["peak_frame"] - 1], 0)
@@ -310,7 +310,7 @@ class ReadinessStateMachine(unittest.TestCase):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         rep = A.assess_readiness(m, PLAN)
         self.assertEqual(rep["assets_geometry_distinct"],
-                         sum(len(a["cells"]) for a in m["assets"]) // 12,
+                         sum(len(a["cells"]) for a in m["assets"]) // 18,
                          "几何覆盖按资产算，不许拿 12 个格子当 12 个样本")
 
     def test_calibrated_gate_with_bad_matrix_goes_review_required(self):
@@ -370,10 +370,10 @@ class ProbeScope(unittest.TestCase):
     def test_scope_declared(self):
         m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
         sc = m["scope"]
-        self.assertEqual(sc["motion_families"], ["hip_flexion", "hip_abduction"],
-                         "2026-12-14 复查：旧矩阵的轴实际是外展，两类都要采")
-        self.assertEqual(sc["excluded_motion_families"],
-                         ["hip_abduction", "hip_rotation", "combined_motion", "walking_cycle"])
+        self.assertEqual(sc["motion_families"],
+                         ["hip_flexion", "hip_abduction", "combined_motion"],
+                         "2026-12-14 复查：旧矩阵的轴实际是外展；屈曲与外展组合另成一类")
+        self.assertEqual(sc["excluded_motion_families"], ["hip_rotation", "walking_cycle"])
         self.assertEqual(sc["status_by_motion"]["hip_rotation"], "NOT_SAMPLED")
         self.assertEqual(sc["status_by_motion"]["hip_flexion"], "INSUFFICIENT_EVIDENCE")
 
@@ -382,7 +382,7 @@ class ProbeScope(unittest.TestCase):
         ev = m["calibration_evidence"]
         self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
         self.assertEqual(ev["hip_rotation"]["status"], "NOT_SAMPLED")
-        self.assertEqual(ev["combined_motion"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["combined_motion"]["status"], A.INSUFFICIENT)
         self.assertEqual(ev["hip_flexion"]["assets"], [])
 
     def test_count_semantics_pinned(self):
@@ -479,7 +479,8 @@ class MotionUsage(unittest.TestCase):
         sc = m["scope"]
         self.assertEqual(sc["usage_evidence"], "baselines/skirt_motion_usage.json")
         self.assertEqual(sc["priority"]["hip_abduction"], "COVERED_20_35_50")
-        self.assertEqual(sc["priority"]["combined_motion"], "REQUIRED_NOT_SAMPLED")
+        self.assertEqual(sc["priority"]["combined_motion"], "COVERED_20_10__35_20__50_27")
+        self.assertEqual(sc["priority"]["hip_rotation"], "LOW_NOT_SAMPLED")
         ev = m["calibration_evidence"]
         self.assertEqual(ev["hip_abduction"]["observed_max_deg"], 27.7)
         self.assertEqual(ev["hip_abduction"]["status"], A.INSUFFICIENT)
@@ -562,8 +563,43 @@ class MotionFamilyIsNotInterchangeable(unittest.TestCase):
         ev = self.m["calibration_evidence"]
         self.assertEqual(ev["hip_flexion"]["status"], A.INSUFFICIENT)
         self.assertEqual(ev["hip_abduction"]["status"], A.INSUFFICIENT)
-        self.assertEqual(ev["combined_motion"]["status"], "NOT_SAMPLED")
+        self.assertEqual(ev["combined_motion"]["status"], A.INSUFFICIENT)
         self.assertIsNone(self.m["thresholds"]["max_delta_mm"])
+
+
+class LocalizationMatchesMatrix(unittest.TestCase):
+    """定位记录必须与矩阵读数对得上；深度与范围反向的事实要被钉住。"""
+
+    def setUp(self):
+        self.m = json.loads(MATRIX_P.read_text(encoding="utf-8"))
+        self.loc = json.loads((HERE / "baselines" / "skirt_pen_localization.json").read_text(encoding="utf-8"))
+
+    def test_peak_matches_matrix(self):
+        for case in self.loc["cases"]:
+            asset = next(a for a in self.m["assets"] if a["asset_id"] == case["asset"])
+            cell = next(c for c in asset["cells"]
+                        if c["motion_family"] == case["motion_family"]
+                        and c["pose_class"] == case["pose"]
+                        and c["direction"] == case["direction"])
+            self.assertAlmostEqual(cell["peak_mm"], case["max_mm"], places=2)
+            self.assertEqual(cell["peak_frame"], case["frame"])
+
+    def test_extremum_sits_below_the_hips(self):
+        sev = next(c for c in self.loc["cases"] if c["pose"] == "severe" and c["motion_family"] == "hip_flexion")
+        self.assertGreater(sev["below_hip_mm"], 250,
+                           "89mm 的位置在髋下 291mm：是裙摆下段被小腿穿过，不是腰部贴合")
+
+    def test_depth_and_extent_run_opposite(self):
+        sev = next(c for c in self.loc["cases"] if c["pose"] == "severe" and c["motion_family"] == "hip_flexion")
+        med = next(c for c in self.loc["cases"] if c["pose"] == "medium" and c["motion_family"] == "hip_flexion")
+        self.assertGreater(sev["max_mm"], med["max_mm"] * 2)
+        self.assertGreater(med["points_over_10mm"], sev["points_over_10mm"] * 2,
+                           "角度加大是点变深面变窄：单一 max_points 阈值覆盖不了两种形态")
+
+    def test_localization_makes_no_quality_claim(self):
+        self.assertIn("不判定", " ".join(self.loc["conclusion"]))
+        for c in self.loc["cases"]:
+            self.assertNotIn("acceptable", json.dumps(c, ensure_ascii=False))
 
 
 if __name__ == "__main__":

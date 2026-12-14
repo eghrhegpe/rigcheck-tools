@@ -1,0 +1,65 @@
+{
+ "schema": "skirt_pen_localization/1",
+ "_note": "第三轮复查：89.067mm 这个极值落在哪里？只作定位证据，不改任何阈值。",
+ "checked_at": "2026-12-14",
+ "probe": "/tmp/deep_probe.py（一次性探针）+ pen_shot 渲染对照",
+ "cases": [
+  {
+   "asset": "miko_card2_full_body_skirt",
+   "motion_family": "hip_flexion",
+   "pose": "severe",
+   "direction": "right",
+   "frame": 31,
+   "max_mm": 89.07,
+   "points_over_10mm": 24,
+   "deepest_object": "cloth_long",
+   "deepest_world": [
+    0.058,
+    0.124,
+    -0.341
+   ],
+   "below_hip_mm": 290.8,
+   "reading": "最深点在小腿/裙摆下段（髋下 291mm），不是腰部贴合：前摆 50° 时大腿带小腿穿出前片，裙摆挂在小腿后侧"
+  },
+  {
+   "asset": "miko_card2_full_body_skirt",
+   "motion_family": "hip_flexion",
+   "pose": "medium",
+   "direction": "right",
+   "frame": 30,
+   "max_mm": 27.83,
+   "points_over_10mm": 65,
+   "deepest_object": "cloth_long",
+   "deepest_world": [
+    0.041,
+    0.045,
+    -0.208
+   ],
+   "below_hip_mm": 158.5,
+   "reading": "深度只有 severe 的三分之一，但超阈点数近 3 倍（65 vs 24）：角度加大是「点变深、面变窄」"
+  },
+  {
+   "asset": "miko_card2_full_body_skirt",
+   "motion_family": "hip_abduction",
+   "pose": "severe",
+   "direction": "right",
+   "frame": 19,
+   "max_mm": 38.85,
+   "points_over_10mm": 1,
+   "deepest_object": "cloth_long",
+   "deepest_world": [
+    0.043,
+    0.034,
+    -0.212
+   ],
+   "below_hip_mm": 161.9,
+   "reading": "外展只在侧片顶出一个孤立深点（1 个点），与前摆的整段穿越不同机制"
+  }
+ ],
+ "conclusion": [
+  "屈曲极值发生在裙摆下段（小腿穿过前片），属动画驱动新增，不是腰部建模贴合",
+  "同一姿势档内深度与范围反向：severe 24 点/89mm vs medium 65 点/27.8mm",
+  "外展与外展的机制不同（孤立深点 vs 整段穿越），不能用一个点数阈值覆盖",
+  "此结论只写定位事实，不判定 acceptable/unacceptable——标签仍须人给"
+ ]
+}

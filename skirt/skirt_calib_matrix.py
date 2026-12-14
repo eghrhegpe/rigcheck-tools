@@ -131,7 +131,7 @@ def plan_errors(plan):
     return errs
 
 
-def command_for(blender, blend, asset, bone, angle, tag, axis="world_y"):
+def command_for(blender, blend, asset, bone, angle, tag, axis="world_y", axis2=None, angle2=None):
     """一格一条命令：测量口径全部交给 skirt_pose_frames，编排层不碰几何。
 
     `axis` 必须显式传给驱动件：默认 world_y 几何上是外展，`lat` 才是屈曲。
@@ -140,7 +140,8 @@ def command_for(blender, blend, asset, bone, angle, tag, axis="world_y"):
     return [blender, "-b", str(blend), "--factory-startup", "-P", str(POSE_FRAMES), "--",
             tag, "THRESH=%.1f" % _legacy_gate_mm(), "--objs", asset["objs"],
             "--legs", asset["legs"], "--legbones", asset["legbones"],
-            "--bone", bone, "--angle", str(angle), "--axis", axis]
+            "--bone", bone, "--angle", str(angle), "--axis", axis] + (
+        ["--axis2", axis2, "--angle2", str(angle2)] if axis2 else [])
 
 
 def summarize(rows, rest_mm, rest_frame=1):
@@ -189,7 +190,8 @@ def _legacy_gate_mm():
     return float(TH.pen_gate().max_mm)
 
 
-def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None):
+def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None,
+                    axis2=None, angle2=None):
     import skirt_protocol as P
     proto = plan["protocol"]
     return {
@@ -203,7 +205,7 @@ def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None
         "skeleton_fingerprint": asset.get("skeleton_signature"),
         "mesh_fingerprint": asset.get("mesh_fingerprint"),
         "angle_deg": angle, "bone": bone, "axis": axis,
-        "motion_family": motion_family,
+        "motion_family": motion_family, "axis2": axis2, "angle2_deg": angle2 or 0.0,
         "objs": asset["objs"], "legs": asset["legs"], "legbones": asset["legbones"],
     }
 
@@ -284,12 +286,17 @@ def build_matrix(plan, blender, only_asset=None, log=print):
                 for d in plan["directions"]:
                     tag = "calib_%s_%s_%s_%s" % (aid, fam["id"], pose["id"], d["id"])
                     rows_c = _run(blender, command_for(blender, blend, a, d["bone"],
-                                                      pose["angle_deg"], tag, axis=fam["axis"]), tag)
+                                                      pose["angle_deg"], tag, axis=fam["axis"],
+                                                      axis2=fam.get("axis2"),
+                                                      angle2=pose.get("angle2_deg")), tag)
                     cell = summarize(rows_c, rest_mm)
                     proto = P.build(_protocol_parts(plan, asset_meta, d["bone"], pose["angle_deg"],
-                                                    axis=fam["axis"], motion_family=fam["id"]))
+                                                    axis=fam["axis"], motion_family=fam["id"],
+                                                    axis2=fam.get("axis2"),
+                                                    angle2=pose.get("angle2_deg")))
                     key = "%s/%s/%s" % (fam["id"], pose["id"], d["id"])
                     cell.update({"motion_family": fam["id"], "axis": fam["axis"],
+                                 "axis2": fam.get("axis2"), "angle2_deg": pose.get("angle2_deg"),
                                  "pose_class": pose["id"], "direction": d["id"],
                                  "status": "MEASURED",
                                  "rest_ref_mm": round(rest_mm, 3),

@@ -6,7 +6,8 @@
 用法:
   blender -b <blend> --factory-startup -P skirt/skirt_pose_frames.py -- <tag> \
       [--objs cloth_long] [--legs leg_L,leg_R] [--legbones DEF-thigh.L,DEF-shin.L,...] \
-      [--bone DEF-thigh.L] [--angle 45] [--axis world_y|lat|up]
+      [--bone DEF-thigh.L] [--angle 45] [--axis world_y|lat|up] \
+      [--axis2 lat|world_y|up] [--angle2 20]
 
 `--axis` 说明（2026-12-14 查出来的坑）：
   默认 `world_y` 沿世界 -Y（= 角色正前方是 +Y）转，几何上是**外展**（侧抬腿）——
@@ -33,7 +34,8 @@ from skirt_name_override import apply as apply_names, parse_argv, split_names  #
 from skirt_guard import measure_guard  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-OPTS, _tag, KV = parse_argv(ARGV, ("--objs", "--legs", "--legbones", "--bone", "--angle", "--axis"))
+OPTS, _tag, KV = parse_argv(ARGV, ("--objs", "--legs", "--legbones", "--bone", "--angle", "--axis",
+                                   "--axis2", "--angle2"))
 TAG = _tag or "x"
 TH = float(KV.get("THRESH", 1.0))
 BONE = OPTS["--bone"] or "DEF-thigh.L"
@@ -44,6 +46,14 @@ AXIS_WORLD = {"world_y": (0.0, -1.0, 0.0),    # 兼容历史：几何上是外�
               "up": (0.0, 0.0, 1.0)}          # 内旋（近似）
 if AXIS_NAME not in AXIS_WORLD:
     print("BAD_AXIS %s（只收 world_y / lat / up）" % AXIS_NAME)
+    sys.exit(2)
+AXIS2_NAME = OPTS["--axis2"] or None
+ANGLE2 = float(OPTS["--angle2"]) if OPTS["--angle2"] else 0.0
+if AXIS2_NAME and AXIS2_NAME not in AXIS_WORLD:
+    print("BAD_AXIS2 %s" % AXIS2_NAME)
+    sys.exit(2)
+if AXIS2_NAME and ANGLE2 == 0.0:
+    print("BAD_COMBINED 指定 --axis2 却给 --angle2 0：组合运动必须有第二个角度")
     sys.exit(2)
 
 if OPTS["--objs"]:
@@ -64,6 +74,10 @@ _M = (L.arm.matrix_world @ L.arm.data.bones[BONE].matrix_local).to_3x3()
 HIP_AX = (_M.inverted() @ Vector(AXIS_WORLD[AXIS_NAME])).normalized()
 
 KEYS = [(1, 0.0), (12, 0.0), (34, ANGLE), (52, ANGLE), (60, 0.0)]
+# 第二轴用同一时间曲线：两条轴同时到达、同时回落（组合运动，不是先后两段）
+AX2 = None
+if AXIS2_NAME:
+    AX2 = (_M.inverted() @ Vector(AXIS_WORLD[AXIS2_NAME])).normalized()
 
 
 def angle_at(f):
@@ -75,7 +89,10 @@ def angle_at(f):
 
 rows = []
 for f in range(1, 61):
-    pb.rotation_quaternion = Quaternion(HIP_AX, math.radians(angle_at(f)))
+    q = Quaternion(HIP_AX, math.radians(angle_at(f)))
+    if AX2 is not None:                      # 先主后次：q = q2 @ q1，顺序进协议
+        q = Quaternion(AX2, math.radians(angle_at(f) * ANGLE2 / ANGLE if ANGLE else 0.0)) @ q
+    pb.rotation_quaternion = q
     bpy.context.view_layer.update()
     skirt, legs = L.snap()
     ds = L.depths(skirt, legs)
@@ -85,5 +102,6 @@ for f in range(1, 61):
     print("DEP %d %.3f %d" % (f, mx, n))
 json.dump(rows, open("dep_%s.json" % TAG, "w"), indent=1)
 print("DEPJSON dep_%s.json" % TAG)
-print("PEAK max=%.2fmm f=%d axis=%s angle=%.1f" % (
-    max(r["depth"] for r in rows), max(rows, key=lambda r: r["depth"])["f"], AXIS_NAME, ANGLE))
+print("PEAK max=%.2fmm f=%d axis=%s angle=%.1f axis2=%s angle2=%.1f" % (
+    max(r["depth"] for r in rows), max(rows, key=lambda r: r["depth"])["f"],
+    AXIS_NAME, ANGLE, AXIS2_NAME or "-", ANGLE2))
