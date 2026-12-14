@@ -10,10 +10,13 @@
 
 判词口径
   rest    静止 30 帧后顶点相对 T-pose 的最大位移（无输入却在动 = 违背）
-  drag    45° 位移 / 30° 位移 的近线性度（>1.6 视为"跟腿走"）
-  stiff   末节位移占比 = 峰值顶点位移 / 髋位移（<0.5 视为"僵"）
-  tear    边长伸长 p99 / max（p99>2% 或 max>8% 判 FAIL）
-  poke    骨局部系穿透 >2mm 的点数（30 点以上记 WARN，50 以上 FAIL）
+  drag    45° 位移 / 30° 位移 的近线性度（>1.6 记 WARN，>1.9 判 FAIL）
+  stiff   身体转 35° 时裙摆的独立位移（<3.0mm 记 WARN，<1.5mm 判 FAIL；无 spring 时 N/A）
+  tear    max<=gate PASS；<=1.5×gate 且超阈边占比<=0.5% WARN；其余 FAIL
+  poke    骨局部系穿透 >2mm 的点数（>30 记 WARN，>50 判 FAIL）
+
+  以上数值全部来自 `criteria/skirt_verdict.json`（本文件只写读数与出图，不写判据）；
+  gate 走 `rigcheck_util.gate_mm`（身高 × 0.9%）。
 """
 from __future__ import annotations
 

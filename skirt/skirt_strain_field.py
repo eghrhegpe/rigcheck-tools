@@ -1,7 +1,7 @@
 """skirt_strain_field.py — 裙「受力场」检测：逐顶点边长增量 + 空间染色 + gate 判词
 
     blender -b --factory-startup -P skirt_strain_field.py -- <blend> <outdir>
-            [DEGS=20,45] [AXES=X,Z] [BONES=auto] [GATE=9.0] [TOP=4] [NO_RENDER]
+            [DEGS=20,45] [AXES=X,Z] [BONES=auto] [GATE=auto] [TOP=4] [NO_RENDER]
 
 回答的问题
   单一 max_mm 只能告诉你「最坏一条边多长」，答不了「力集中在哪里、是不是可接受」。
@@ -25,6 +25,10 @@
   <outdir>/strain_field.json     逐姿态读数 + 分位数 + 栅格 + 每顶点色值 + 判词
   <outdir>/strain_<bone>_<ax><deg>.png   TOP 张姿态的染色三视（Workbench 顶点色，无需 PIL）
 """
+
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-14）：原来在 sys.path 之前 import，直跑必崩
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 from rigcheck_util import write_json, read_json  # noqa: E402  （tmp+fsync+replace / 显式 UTF-8 读回）
 
@@ -103,7 +107,7 @@ import skirt_metrics as SM  # 共用 edge_delta_mm / per_vertex_max / verdict_of
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:
-    print("用法: skirt_strain_field.py <blend> <outdir> [DEGS=20,45] [AXES=X,Z] [BONES=auto] [GATE=9.0] [TOP=4]")
+    print("用法: skirt_strain_field.py <blend> <outdir> [DEGS=20,45] [AXES=X,Z] [BONES=auto] [GATE=auto] [TOP=4]")
     raise SystemExit(2)
 
 SRC, OUTD = argv[0], argv[1]
@@ -116,7 +120,7 @@ def arg(name, default):
 
 DEGS = [float(x) for x in str(arg("DEGS", "45")).split(",")]
 AXES = str(arg("AXES", "X,Z")).split(",")
-GATE = float(arg("GATE", 9.0))
+GATE_ARG = str(arg("GATE", "")).strip()   # 空 = 不写死，按 rigcheck_util.gate_mm(身高) 取
 TOP = int(arg("TOP", 4))
 NO_RENDER = "--NO_RENDER" in argv or "NO_RENDER" in argv
 BONES_ARG = str(arg("BONES", "auto"))
@@ -148,8 +152,9 @@ if not len(E):
     raise SystemExit(2)
 
 HEIGHT = float(max((obj.matrix_world @ v.co).z for v in me.vertices))
-if GATE == 9.0 and abs(HEIGHT - 1.0) > 0.02:
-    GATE = round(HEIGHT * 9.0, 2)
+# 单源口径（2026-12-14）：原来默认 9.0 + 「身高≠1 就乘 9.0」两份写法，
+# 与 rigcheck_util.gate_mm（身高×0.9%，下限 1mm）数值等价，收敛到后者。
+GATE = float(GATE_ARG) if GATE_ARG else round(ru.gate_mm(HEIGHT), 2)
 
 # ── 选骨：默认全部 SKIRT-*，超过 14 根时按层抽（-0/-1/-2 各取全部，仍太多则只取 -0 与末层代表）──
 SKB = [b.name for b in arm.data.bones if b.name.startswith("SKIRT-")]
