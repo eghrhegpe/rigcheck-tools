@@ -297,5 +297,16 @@
    "evidence": "实测动画同帧同时出现屈曲(≤53.1°)与外展(≤27.7°)，单轴采样不能代表"
   }
  ],
- "motion_family_note": "2026-12-14 实测修正：旧矩阵用 world_y 轴，几何上是外展，标签写的是 hip_flexion。现在两个类别各采一遍，各自独立成集、独立记状态；跨类别禁止比较、禁止合并统计。"
+ "motion_family_note": "2026-12-14 实测修正：旧矩阵用 world_y 轴，几何上是外展，标签写的是 hip_flexion。现在两个类别各采一遍，各自独立成集、独立记状态；跨类别禁止比较、禁止合并统计。",
+ "follow": {
+  "modes": [
+   "static",
+   "bone_follow"
+  ],
+  "default_mode": "static",
+  "note": "SKIRT-FOLLOW-GATE-V1 裁决：static 是历史口径（裙骨无驱动，只作 static_diagnostic），bone_follow 是确定性跟随层（runtime）。两者 protocol_id 必须不同，读数不许互相顶替。",
+  "config_source": "skirt/skirt_follow.py",
+  "config_id_rule": "sha256(canonical(params))[:16]",
+  "collision_mode": "none"
+ }
 }

@@ -28,8 +28,21 @@ COUNT_NOTE = ("n = 每件裙对象中「穿透深度 > 计数线」的候选裙�
 
 FAMILY_KEYS = ("drive_script_sha256", "frame_range", "frame_step", "measurement_version",
                "thresh_mm", "coordinate", "skeleton_fingerprint", "count_semantics")
-POSE_KEYS = ("angle_deg", "bone", "objs", "legs", "legbones", "mesh_fingerprint",
-             "axis", "motion_family", "axis2", "angle2_deg")
+
+# v1 口径（历史）：只看姿势与几何。2026-12-14 之前的所有证据都是这个口径。
+POSE_KEYS_V1 = ("angle_deg", "bone", "objs", "legs", "legbones", "mesh_fingerprint",
+                "axis", "motion_family", "axis2", "angle2_deg")
+
+# v2 口径（SKIRT-FOLLOW-GATE-V1 裁决）：把「工况身份」并进协议。
+# 同一姿势、static 与 bone_follow 的读数不是同一种东西，必须换 protocol_id。
+FOLLOW_MODES = ("static", "bone_follow", "physbones", "kawaiiphysics", "manual_key")
+COLLISION_MODES = ("none", "bone_follow_columns", "capsule", "full")
+BASELINE_CLASSES = ("static_diagnostic", "runtime")
+FOLLOW_KEYS = ("follow_mode", "follow_config_id", "collision_mode", "driver_revision",
+               "baseline_class")
+POSE_KEYS = POSE_KEYS_V1 + FOLLOW_KEYS
+SCHEMA_V1 = "skirt_pen_protocol/1"
+SCHEMA_V2 = "skirt_pen_protocol/2"
 
 
 class ProtocolError(ValueError):
@@ -66,18 +79,87 @@ def family_of(parts):
     return {"family_id": _hash(fam)[:16], "parts": fam}
 
 
-def build(parts):
-    """→ {family_id, protocol_id, parts}。pose 参数缺一即报错（角度不同不是同一个协议）。"""
+def _check_follow(pose):
+    """v2 工况字段的类型/取值校验：名字对不上就不许当同一个协议。"""
+    if pose["follow_mode"] not in FOLLOW_MODES:
+        raise ProtocolError("follow_mode 只收 %s" % (FOLLOW_MODES,))
+    if pose["collision_mode"] not in COLLISION_MODES:
+        raise ProtocolError("collision_mode 只收 %s" % (COLLISION_MODES,))
+    if pose["baseline_class"] not in BASELINE_CLASSES:
+        raise ProtocolError("baseline_class 只收 %s" % (BASELINE_CLASSES,))
+    fcid = pose["follow_config_id"]
+    if pose["follow_mode"] == "static":
+        if fcid is not None:
+            raise ProtocolError("static 工况的 follow_config_id 必须是 null（没驱动就没有配置）")
+        if pose["baseline_class"] != "static_diagnostic":
+            raise ProtocolError("static 工况只能是 static_diagnostic，不许冒充 runtime 基线")
+    else:
+        if not isinstance(fcid, str) or len(fcid) != 16:
+            raise ProtocolError("非 static 工况必须给 16 位 follow_config_id（参数不同 = 身份不同）")
+        if pose["baseline_class"] != "runtime":
+            raise ProtocolError("非 static 工况必须是 runtime 基线")
+
+
+def build(parts, schema=None):
+    """→ {family_id, protocol_id, parts, schema}。
+
+    `schema=SCHEMA_V1` 只给历史证据复核用：不含 follow 字段，哈希与当年一致。
+    新测量一律 v2：缺 follow 字段直接报错，不许拿半个工况当可追溯。
+    """
     fam = family_of(parts)
-    missing = [k for k in POSE_KEYS if k not in parts]
+    if schema is None:                      # 没声明就按字段判：v1 证据缺 follow 字段
+        schema = SCHEMA_V2 if any(k in parts for k in FOLLOW_KEYS) else SCHEMA_V1
+    keys = POSE_KEYS_V1 if schema == SCHEMA_V1 else POSE_KEYS
+    missing = [k for k in keys if k not in parts]
     if missing:
         raise ProtocolError("协议 pose 缺字段 %s" % missing)
-    pose = {k: parts[k] for k in POSE_KEYS}
+    pose = {k: parts[k] for k in keys}
     if not isinstance(pose["angle_deg"], (int, float)):
         raise ProtocolError("angle_deg 必须是数字")
-    pid = _hash({"family": fam["parts"], "pose": pose})[:16]
-    return {"family_id": fam["family_id"], "protocol_id": pid,
+    if schema != SCHEMA_V1:
+        _check_follow(pose)
+    payload = {"schema": schema, "family": fam["parts"], "pose": pose}
+    pid = _hash(payload)[:16]
+    return {"family_id": fam["family_id"], "protocol_id": pid, "schema": schema,
             "parts": dict(fam["parts"], **pose)}
+
+
+def schema_of(block):
+    """一份已存证据走哪套口径：显式 schema 优先，否则按有无 follow 字段判。"""
+    if block.get("schema") in (SCHEMA_V1, SCHEMA_V2):
+        return block["schema"]
+    parts = block.get("parts") or {}
+    return SCHEMA_V2 if any(k in parts for k in FOLLOW_KEYS) else SCHEMA_V1
+
+
+def verify(block):
+    """重算一份已存协议的 family/protocol，返回差异列表（空 = 自洽）。"""
+    schema = schema_of(block)
+    rebuilt = build(block["parts"], schema=schema)
+    out = []
+    if rebuilt["family_id"] != block.get("family_id"):
+        out.append(("family_id", block.get("family_id"), rebuilt["family_id"]))
+    if rebuilt["protocol_id"] != block.get("protocol_id"):
+        out.append(("protocol_id", block.get("protocol_id"), rebuilt["protocol_id"]))
+    return out
+
+
+def identity(payload):
+    """基线强制身份块（裁决 §6）：换骨架/换物理/换轴都不会混在一起。
+
+    `payload` 至少要给 asset_identity / geometry_revision / skeleton_revision /
+    weight_revision / pose_protocol / motion_family / coordinate_axis / follow_mode /
+    follow_config_id / collision_mode / measurement_revision。
+    """
+    keys = ("asset_identity", "geometry_revision", "skeleton_revision", "weight_revision",
+            "pose_protocol", "motion_family", "coordinate_axis", "follow_mode",
+            "follow_config_id", "collision_mode", "measurement_revision")
+    missing = [k for k in keys if k not in payload]
+    if missing:
+        raise ProtocolError("基线身份缺字段 %s" % missing)
+    blk = {k: payload[k] for k in keys}
+    blk["identity_id"] = _hash(blk)[:16]
+    return blk
 
 
 def diff(a, b):

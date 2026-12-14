@@ -123,6 +123,16 @@ def plan_errors(plan):
         if "provenance_status" not in a:
             errs.append("资产 %s 缺 provenance_status（pending/human_verified；来源核验是独立资格闸）"
                         % a.get("asset_id"))
+    fl = plan.get("follow")
+    if fl is not None:
+        import skirt_protocol as _P
+        bad = [m for m in (fl.get("modes") or []) if m not in _P.FOLLOW_MODES]
+        if bad:
+            errs.append(f"follow.modes 含未知模式 {bad}（只收 {list(_P.FOLLOW_MODES)}）")
+        if fl.get("default_mode") not in _P.FOLLOW_MODES:
+            errs.append("follow.default_mode 必须是 FOLLOW_MODES 之一")
+        if not fl.get("config_id_rule"):
+            errs.append("follow.config_id_rule 必须声明（参数不同 = 协议身份不同）")
     reg = plan["registry"]
     if not reg.get("target_skeleton"):
         errs.append("registry.target_skeleton 缺失：独立性判定没有基准体系")
@@ -131,7 +141,8 @@ def plan_errors(plan):
     return errs
 
 
-def command_for(blender, blend, asset, bone, angle, tag, axis="world_y", axis2=None, angle2=None):
+def command_for(blender, blend, asset, bone, angle, tag, axis="world_y", axis2=None, angle2=None,
+                follow="static"):
     """一格一条命令：测量口径全部交给 skirt_pose_frames，编排层不碰几何。
 
     `axis` 必须显式传给驱动件：默认 world_y 几何上是外展，`lat` 才是屈曲。
@@ -140,7 +151,8 @@ def command_for(blender, blend, asset, bone, angle, tag, axis="world_y", axis2=N
     return [blender, "-b", str(blend), "--factory-startup", "-P", str(POSE_FRAMES), "--",
             tag, "THRESH=%.1f" % _legacy_gate_mm(), "--objs", asset["objs"],
             "--legs", asset["legs"], "--legbones", asset["legbones"],
-            "--bone", bone, "--angle", str(angle), "--axis", axis] + (
+            "--bone", bone, "--angle", str(angle), "--axis", axis,
+            "--follow", follow] + (
         ["--axis2", axis2, "--angle2", str(angle2)] if axis2 else [])
 
 
@@ -191,7 +203,7 @@ def _legacy_gate_mm():
 
 
 def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None,
-                    axis2=None, angle2=None):
+                    axis2=None, angle2=None, follow_mode="static", follow_config_id=None):
     import skirt_protocol as P
     proto = plan["protocol"]
     return {
@@ -207,6 +219,12 @@ def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None
         "angle_deg": angle, "bone": bone, "axis": axis,
         "motion_family": motion_family, "axis2": axis2, "angle2_deg": angle2 or 0.0,
         "objs": asset["objs"], "legs": asset["legs"], "legbones": asset["legbones"],
+        # v2 工况身份：历史 36 格是 static_diagnostic，不许悄悄升级成 runtime
+        "follow_mode": follow_mode,
+        "follow_config_id": follow_config_id,
+        "collision_mode": "none",
+        "driver_revision": "none" if follow_mode == "static" else "bf-2",
+        "baseline_class": "runtime" if follow_mode != "static" else "static_diagnostic",
     }
 
 
@@ -231,7 +249,8 @@ def build_matrix(plan, blender, only_asset=None, log=print):
         asset_meta = dict(a, exists=True)
         bone_rest = plan["directions"][0]["bone"]
         rest_proto = P.build(_protocol_parts(plan, asset_meta, bone_rest, rest_cls["angle_deg"],
-                                             axis="none", motion_family="rest"))
+                                             axis="none", motion_family="rest"),
+                             schema=P.SCHEMA_V2)
         rows = _run(blender, command_for(blender, blend, a, bone_rest, rest_cls["angle_deg"],
                                         "calib_%s_rest" % aid, axis="world_y"),
                     "calib_%s_rest" % aid)
@@ -293,7 +312,8 @@ def build_matrix(plan, blender, only_asset=None, log=print):
                     proto = P.build(_protocol_parts(plan, asset_meta, d["bone"], pose["angle_deg"],
                                                     axis=fam["axis"], motion_family=fam["id"],
                                                     axis2=fam.get("axis2"),
-                                                    angle2=pose.get("angle2_deg")))
+                                                    angle2=pose.get("angle2_deg")),
+                                    schema=P.SCHEMA_V2)
                     key = "%s/%s/%s" % (fam["id"], pose["id"], d["id"])
                     cell.update({"motion_family": fam["id"], "axis": fam["axis"],
                                  "axis2": fam.get("axis2"), "angle2_deg": pose.get("angle2_deg"),

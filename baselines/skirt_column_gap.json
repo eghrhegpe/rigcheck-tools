@@ -1,0 +1,84 @@
+{
+ "schema": "skirt_column_gap/1",
+ "_note": "穿透点落在裙骨列上还是列间缝里。只作结构证据：跟随层消掉深度之后，残余是否集中在列间。不判合格。",
+ "checked_at": "2026-12-14",
+ "probe": "skirt/skirt_column_gap.py（方位角以 SKIRT-ROOT 为心、XY 平面计；列方位取各列末层骨 rest）",
+ "asset": "miko_card2_full_body_skirt",
+ "pose": {
+  "motion_family": "hip_flexion",
+  "axis": "lat",
+  "bone": "DEF-thigh.R",
+  "angle_deg": 43.0,
+  "note": "取 static 工况的最深角（矩阵峰帧 f31=43.18°），两工况同角对照"
+ },
+ "columns": {
+  "count": 8,
+  "gap_deg": 45.0,
+  "azimuth_deg": [
+   0.0,
+   45.0,
+   90.0,
+   135.0,
+   180.0,
+   225.0,
+   270.0,
+   315.0
+  ]
+ },
+ "bucket_rule": {
+  "on_column": "|偏移| <= 11.25°（列中线 ±1/4 列距）",
+  "between": "11.25° < |偏移| <= 16.875°",
+  "in_gap": "|偏移| > 16.875°（靠近列间缝中线）"
+ },
+ "cases": [
+  {
+   "follow_mode": "static",
+   "points_over_10mm": 27,
+   "bucket": {
+    "on_column": 7,
+    "between": 5,
+    "in_gap": 15
+   },
+   "bucket_pct": {
+    "on_column": 25.9,
+    "between": 18.5,
+    "in_gap": 55.6
+   },
+   "points_per_column": {
+    "0": 1,
+    "1": 26
+   },
+   "max_abs_offset_deg": 22.4
+  },
+  {
+   "follow_mode": "bone_follow",
+   "points_over_10mm": 32,
+   "bucket": {
+    "on_column": 3,
+    "between": 23,
+    "in_gap": 6
+   },
+   "bucket_pct": {
+    "on_column": 9.4,
+    "between": 71.9,
+    "in_gap": 18.8
+   },
+   "points_per_column": {
+    "0": 1,
+    "1": 1,
+    "2": 30
+   },
+   "max_abs_offset_deg": 22.1
+  }
+ ],
+ "reading": [
+  "static：27 点里 55.6% 落在列间缝（|偏移|>16.875°），只 25.9% 贴在列上，点分散在多列——穿的是「缝」",
+  "bone_follow：32 点里 71.9% 落在列与缝中间带，30/32 集中在 2 号列（方位 90°=正前方）及两侧邻缝——跟随把「整片吞掉」变成「正前一条带浅浅压住」",
+  "残余不再是全局深度问题，而是「正前单列覆盖不足」：下一步是列密度/代理点，不是整圈碰撞",
+  "两工况点数接近（27→32）但深度差 5.6 倍（92.29→16.57mm）：范围没变、深度塌了，深度与范围仍是两个维度"
+ ],
+ "limits": [
+  "固定角 43° 对照，不代表全段最大；全段峰值见 skirt_follow_experiment.json",
+  "bucket 边界按 8 列 45° 等分推得，非人工标定"
+ ]
+}

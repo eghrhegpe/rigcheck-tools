@@ -7,7 +7,7 @@
   blender -b <blend> --factory-startup -P skirt/skirt_pose_frames.py -- <tag> \
       [--objs cloth_long] [--legs leg_L,leg_R] [--legbones DEF-thigh.L,DEF-shin.L,...] \
       [--bone DEF-thigh.L] [--angle 45] [--axis world_y|lat|up] \
-      [--axis2 lat|world_y|up] [--angle2 20]
+      [--axis2 lat|world_y|up] [--angle2 20] [--follow static|bone_follow]
 
 `--axis` 说明（2026-12-14 查出来的坑）：
   默认 `world_y` 沿世界 -Y（= 角色正前方是 +Y）转，几何上是**外展**（侧抬腿）——
@@ -15,6 +15,11 @@
   `lat` 沿世界 X（左右髋连线）转，才是**屈曲**（前后摆腿）。
   `up` 沿 Z 转 = 内旋/外旋（方向向量上退化，只能近似）。
   轴进协议：换轴 = 换 motion_family = 换 protocol_id，读数不许跨轴比较。
+
+`--follow` 说明（2026-12-14 裁决 P1）：
+  默认 `static` = 历史口径：只转大腿，裙骨一动不动（88% 裙摆冻结）。
+  `bone_follow` = 转完大腿后调 `skirt_follow.apply`，把腿的旋转确定性分发到 8 列裙骨。
+  follow_mode 与 follow_config_id 必须进协议：两者读数不是同一种工况。
 
 输出: DEP f depth n（60 帧）+ dep_<tag>.json
 """
@@ -32,10 +37,11 @@ sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names, parse_argv, split_names  # noqa: E402
 from skirt_guard import measure_guard  # noqa: E402
+import skirt_follow as FOLLOW  # noqa: E402
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _tag, KV = parse_argv(ARGV, ("--objs", "--legs", "--legbones", "--bone", "--angle", "--axis",
-                                   "--axis2", "--angle2"))
+                                   "--axis2", "--angle2", "--follow"))
 TAG = _tag or "x"
 TH = float(KV.get("THRESH", 1.0))
 BONE = OPTS["--bone"] or "DEF-thigh.L"
@@ -54,6 +60,11 @@ if AXIS2_NAME and AXIS2_NAME not in AXIS_WORLD:
     sys.exit(2)
 if AXIS2_NAME and ANGLE2 == 0.0:
     print("BAD_COMBINED 指定 --axis2 却给 --angle2 0：组合运动必须有第二个角度")
+    sys.exit(2)
+
+FOLLOW_MODE = OPTS["--follow"] or "static"
+if FOLLOW_MODE not in ("static", "bone_follow"):
+    print("BAD_FOLLOW %s（只收 static / bone_follow）" % FOLLOW_MODE)
     sys.exit(2)
 
 if OPTS["--objs"]:
@@ -94,6 +105,9 @@ for f in range(1, 61):
         q = Quaternion(AX2, math.radians(angle_at(f) * ANGLE2 / ANGLE if ANGLE else 0.0)) @ q
     pb.rotation_quaternion = q
     bpy.context.view_layer.update()
+    if FOLLOW_MODE == "bone_follow":
+        FOLLOW.apply(L.arm)
+        bpy.context.view_layer.update()
     skirt, legs = L.snap()
     ds = L.depths(skirt, legs)
     mx = max((d.max() if len(d) else 0.0) for d in ds)
@@ -102,6 +116,7 @@ for f in range(1, 61):
     print("DEP %d %.3f %d" % (f, mx, n))
 json.dump(rows, open("dep_%s.json" % TAG, "w"), indent=1)
 print("DEPJSON dep_%s.json" % TAG)
+print("FOLLOW mode=%s config=%s" % (FOLLOW_MODE, FOLLOW.config_id()))
 print("PEAK max=%.2fmm f=%d axis=%s angle=%.1f axis2=%s angle2=%.1f" % (
     max(r["depth"] for r in rows), max(rows, key=lambda r: r["depth"])["f"],
     AXIS_NAME, ANGLE, AXIS2_NAME or "-", ANGLE2))
