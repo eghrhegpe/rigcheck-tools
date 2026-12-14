@@ -103,6 +103,9 @@ def run(docs: Path, moved: dict, write: bool) -> tuple:
         occ += len(gone)
         if write:
             p.write_text(new, encoding="utf-8")
+        elif occ <= 10:   # 检查模式也点名：CI 上只有汇总行时，无法知道是哪几处
+            for stem in gone:
+                print(f"  · {p.relative_to(docs.parent).as_posix()}：{stem} → {moved[stem]}")
     return files, occ
 
 
