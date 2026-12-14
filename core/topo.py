@@ -1,9 +1,17 @@
 """拓扑原语单一实现。连通壳 / 边界边 / 非流形边 / 度数 / 环距全仓唯一来源。
 
 约定：只吃 numpy 数组，不 import bpy，不做 object 变换（调用方给世界坐标）。
-现有 `asset_contract.islands_of` / `body_metrics.islands` / `component_audit.components`
-/ `defect_inv._shell_count` / `bone_inside.island_of_faces` 五处同义实现待逐个收编到本模块，
-在收编完成前它们的结果应与本模块逐位一致（tests/test_topo.py 用同一夹具交叉验算）。
+`components(n, edges)` 的节点空间由调用方决定：顶点、面、UV 角都可以，只要 edges 与节点同域
+（面空间传 (fi, fj) 对即得面壳，见 uv_topology.face_shells、uv_area_budget）。
+
+收编进度，2026-12-14 盘上核对（改这份清单前先重扫，别凭记忆）：
+  已委派   component_audit.components、bone_inside.island_of_faces（经 mesh_topo.component_labels）
+  面空间   已迁 uv_topology.face_shells、uv_area_budget 两段；仍自写 BFS 的有
+           head_split.face_shells、asset_contract.islands_of、fix_tiny_islands.island_faces
+  顶点空间 body_metrics.islands 自写 BFS
+  口径差   defect_inv._shell_count 借 trimesh.graph，只连"恰好 2 面共享"的边，
+           非流形边处断开：同件 golden 它为 158 壳，本模块口径为 62 壳。不是重复实现，别顺手合并。
+  未收编清单与证据见 reports/uf_scan_2026-14/bfs_candidates.json（BFS-001~005）。
 
 术语：
   壳(shell)    = 通过边连通的顶点集合，即连通分量
