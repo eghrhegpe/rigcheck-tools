@@ -45,8 +45,8 @@ def _resolve_glb(root: Path, rel: str) -> Path:
 # 9 件可补（GLB 在盘、缺 front.png），来自 docs/754 §二的盘点。
 # 路径为「rigcheck-assets/」下的仓内相对路径；由 --root 解析成物理路径。
 ITEMS = [
-    ("朝武芳乃-居家服-v4_4K",
-     "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4Kpbr）/朝武芳乃-居家服-v4_4K.glb"),
+    ("朝武芳乃-私服-v4-4k-pbr",
+     "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（4Kpbr）/朝武芳乃-私服-v4-4k.glb"),
     ("朝武芳乃-私服-v4-2k",
      "千恋万花-朝武芳乃/私服/生成源（tripo3d-p2）/贴图生成（2Kpbr）/朝武芳乃-私服-v4_2K.glb"),
     ("朝武芳乃-私服-v4-4k",
