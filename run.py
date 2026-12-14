@@ -5231,6 +5231,46 @@ def cmd_partblender(a) -> int:
     return part_blender_check.main(argv)
 
 
+def cmd_partadjudicate(a) -> int:
+    """G3.1 人工语义裁决：把一次人工结论按状态机落成新版本，旧版留档、绝不覆盖。
+
+    为什么（docs/909）：只靠 draft/confirmed 两态，审核者发现错分区只能直接改语义，
+    历史被抹掉，等于把「曾经确认过一个错方案」的证据销毁。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_adjudicate
+    argv = []
+    if getattr(a, "queue", False):
+        argv += ["--queue"]
+    if getattr(a, "decision", None):
+        argv += ["--decision", str(a.decision)]
+    for flag in ("manifest", "out", "history_dir"):
+        v = getattr(a, flag, None)
+        if v:
+            argv += ["--" + flag.replace("_", "-"), str(v)]
+    if getattr(a, "path", None):
+        argv.insert(0, str(a.path))
+    return part_adjudicate.main(argv)
+
+
+def cmd_partbinding(a) -> int:
+    """G4 硬门禁：绑定计划必须逐条反查到 confirmed region + 完全相等的原始面集 + 同一资产 SHA。
+
+    为什么（docs/909 §五）：「计划里没有 unknown」不等于覆盖完整，也不等于绑对了；
+    错绑在渲染里只表现为「某块布跟着错骨头动」，事后极难反查。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_binding
+    argv = [str(a.path)]
+    for flag in ("reconciled", "manifest"):
+        v = getattr(a, flag, None)
+        if v:
+            argv += ["--" + flag, str(v)]
+    return part_binding.main(argv)
+
+
 def cmd_partreview(a) -> int:
     """GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（不焊接/不重排/不三角化）。
 
@@ -6869,6 +6909,23 @@ def _parse_tex(sub, common):
     pb.add_argument("--seed", type=int, default=20261214, help="抽样种子")
     pb.add_argument("--out", default=None, help="报告落盘")
     pb.set_defaults(func=cmd_partblender)
+
+    pa_ = sub.add_parser("partadjudicate", parents=[common],
+                         help="G3.1 人工语义裁决（--queue 看队列 / --decision 落新版本）")
+    pa_.add_argument("path", nargs="?", help="reconciled json")
+    pa_.add_argument("--queue", action="store_true", help="只打印审核队列")
+    pa_.add_argument("--decision", help="裁决 json")
+    pa_.add_argument("--manifest")
+    pa_.add_argument("--out", help="新版本输出（已存在则拒写）")
+    pa_.add_argument("--history-dir", dest="history_dir", help="旧版留档目录")
+    pa_.set_defaults(func=cmd_partadjudicate)
+
+    pg = sub.add_parser("partbinding", parents=[common],
+                        help="G4 硬门禁：绑定计划反查 confirmed region / 面集 / SHA")
+    pg.add_argument("path", help="binding plan json")
+    pg.add_argument("--reconciled", required=True)
+    pg.add_argument("--manifest")
+    pg.set_defaults(func=cmd_partbinding)
 
     pr = sub.add_parser("partregion", parents=[common],
                          help="GSD 阶段三：region 层 + 人工裁决合并（G3 覆盖/冲突/版本/父子）")

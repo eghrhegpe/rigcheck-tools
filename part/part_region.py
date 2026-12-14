@@ -27,7 +27,10 @@ import part_manifest as PM  # noqa: E402
 import part_classify as PC  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
-REVIEW_STATUS = {"draft", "confirmed", "rejected"}
+#: G3.1 状态机（docs/909）：三态不够用——审核中、待拆、待并、被接替都必须能被表达，
+#: 否则审核者只能「把错的直接改成另一个语义」，历史被覆盖。
+REVIEW_STATUS = {"draft", "in_review", "confirmed", "rejected",
+                 "needs_split", "needs_merge", "superseded"}
 METHODS = {"manual", "visual", "geometry_demo", "migrated"}
 
 
@@ -168,6 +171,12 @@ def check_reconciled(rec, man, cands=None) -> list:
     if cands is not None and rec.get("candidates_sha256") != cands.get("based_on", {}).get("source_sha256"):
         probs.append(("PROVENANCE", "reconciled 绑的 candidates sha 与 candidates 不一致"))
     seen, ids = {}, set()
+    for h in rec.get("history") or []:
+        st = (h.get("review") or {}).get("status")
+        if st not in ("rejected", "superseded"):
+            probs.append(("HISTORY", f"{h.get('region_id')}: history 里的状态只能是 rejected/superseded，实为 {st}"))
+        if not h.get("source_faces"):
+            probs.append(("HISTORY", f"{h.get('region_id')}: history 条目缺原面集（历史必须可复核）"))
     for r in rec.get("regions", []):
         rid = r.get("region_id")
         if rid in ids:
