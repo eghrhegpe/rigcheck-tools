@@ -5294,6 +5294,29 @@ def cmd_partseg(a) -> int:
     return part_seg.main(argv)
 
 
+def cmd_partmeasure(a) -> int:
+    """身体尺寸读数（不命名）：腰围/腿长/脚长的可复算代理量。
+
+    为什么（docs/914）：人工签 region 要用独立物理量纲做旁证——带子多厚、脚多长、
+    鞋口高度合不合理。读数只给数，不给 semantics。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_measure
+    argv = [str(a.path)]
+    for flag in ("out",):
+        v = getattr(a, flag, None)
+        if v:
+            argv += ["--" + flag, str(v)]
+    if getattr(a, "step", None) is not None:
+        argv += ["--step", str(a.step)]
+    if getattr(a, "waist_band", None):
+        argv += ["--waist-band", a.waist_band]
+    if getattr(a, "min_verts", None) is not None:
+        argv += ["--min-verts", str(a.min_verts)]
+    return part_measure.main(argv)
+
+
 def cmd_partreview(a) -> int:
     """GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（不焊接/不重排/不三角化）。
 
@@ -6954,6 +6977,17 @@ def _parse_tex(sub, common):
     ps.add_argument("--manifest")
     ps.add_argument("--out", help="候选 json 落盘")
     ps.set_defaults(func=cmd_partseg)
+
+    pm_ = sub.add_parser("partmeasure", parents=[common],
+                         help="身体尺寸读数（腰围/腿长/脚长代理量，不命名）")
+    pm_.add_argument("path", help="obj")
+    pm_.add_argument("--step", type=float, default=5.0, help="剖面步长 mm，默认 5")
+    pm_.add_argument("--waist-band", dest="waist_band", default="0.50,0.75",
+                     help="腰段归一化高度区间，默认 0.50,0.75")
+    pm_.add_argument("--min-verts", dest="min_verts", type=int, default=30,
+                     help="接地块最小顶点数，默认 30")
+    pm_.add_argument("--out", help="读数 json 落盘")
+    pm_.set_defaults(func=cmd_partmeasure)
 
     pg = sub.add_parser("partbinding", parents=[common],
                         help="G4 硬门禁：绑定计划反查 confirmed region / 面集 / SHA")
