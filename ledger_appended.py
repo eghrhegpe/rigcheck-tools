@@ -155,6 +155,18 @@ def apply(T):
     T["skirt_hip_dof"] = {"file": "skirt/skirt_hip_dof.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "髋自由度实测：按 rest 骨架定义屈曲/外展/内旋三轴，量实际动画用过多少度，定采样范围"}
+    T["skirt_pen_cause"] = {"file": "skirt/skirt_pen_cause.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "穿透原因探针：structure（权重份额/裙骨列几何）、frozen（不吃腿带位移）、sweep（角度扫描）、attrib（深点权重与拉伸）"}
+    T["skirt_follow"] = {"file": "skirt/skirt_follow.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "确定性裙骨跟随层：按「列径向 vs 腿末端位移」cos² 分发腿旋转到 8 列裙骨，层增益 0.20/0.35/0.45，参数进 follow_config_id"}
+    T["skirt_follow_experiment"] = {"file": "skirt/skirt_follow_experiment.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "static vs bone_follow 对照实验：同 36 格动作只换跟随层，逐格出降幅与点数变化；只做对照，不产生阈值"}
+    T["skirt_column_gap"] = {"file": "skirt/skirt_column_gap.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "穿透点方位归桶：落在裙骨列上、中间带还是列间缝（8 列 45° 等分），验证残余穿透是否集中在缝"}
     T["skirt_calib_audit"] = {"file": "skirt/skirt_calib_audit.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "标定资格审计：独立性六态、姿势覆盖、单元标签校验、左右不对称诊断（DIAGNOSTIC_ONLY）、四态状态机"}
