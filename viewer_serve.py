@@ -1443,7 +1443,10 @@ def _uv_pbr_maps(adir, stem):
     for (dirpath, cand_stem), slots in groups.items():
         if _pbr_base_key(cand_stem) != want:
             continue
-        cand_res = re.search(r"(2k|4k|8k)", cand_stem.lower())
+        # 盘侧新铺的 Tripo3D p2 散图把分辨率写在**目录名**（贴图生成（2Kpbr））而不是文件名里，
+        # 只看 stem 会得到 res=""；目录名兜底，stem 命中仍优先。
+        cand_res = (re.search(r"(2k|4k|8k)", cand_stem.lower())
+                    or re.search(r"(2k|4k|8k)", dirpath.lower()))
         if want_res and (not cand_res or cand_res.group(1) != want_res.group(1)):
             continue
         score = len(slots) * 10 + (25 if "pbr" in dirpath.lower() else 0)
@@ -1454,12 +1457,14 @@ def _uv_pbr_maps(adir, stem):
     if not best:
         return None
     _, dirpath, cand_stem, slots = best
+    # 注意：不能复用循环里最后那次 cand_res——它属于最后一个候选，不一定是 best。
+    cand_res = (re.search(r"(2k|4k|8k)", cand_stem.lower())
+                or re.search(r"(2k|4k|8k)", dirpath.lower()))
     missing = [s for s in ("basecolor", "normal", "roughness", "metallic") if s not in slots]
     return {
         "stem": cand_stem,
         "folder": repo_rel(dirpath),
-        "res": (re.search(r"(2k|4k|8k)", cand_stem.lower()).group(1).upper()
-                if re.search(r"(2k|4k|8k)", cand_stem.lower()) else ""),
+        "res": (cand_res.group(1).upper() if cand_res else ""),
         "slots": {k: _asset_rel_url(adir, os.path.relpath(v, root)) for k, v in slots.items()},
         "complete": not missing,
         "missing": missing,

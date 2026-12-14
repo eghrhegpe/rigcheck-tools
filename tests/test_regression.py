@@ -260,7 +260,7 @@ class TestRigFamilies(unittest.TestCase):
                 "DEF-thigh.L": 25, "DEF-calf.L": 25}
         # names 里没有 hand/foot/toe 等末梢骨 → 它们整族 0 权重
         v = rig_families.verdict(mass, names=self._CORE_NAMES)
-        w = [m for lvl, c, m in v["findings"] if c == "EMPTY_CHAIN" and lvl == "WARN"]
+        w = [m for lvl, c, m, *_ in v["findings"] if c == "EMPTY_CHAIN" and lvl == "WARN"]
         self.assertTrue(any("hand" in m or "toe" in m or "foot" in m for m in w),
                         f"末梢空族应为 WARN，findings={v['findings']}")
         self.assertNotIn("FAIL", self._levels(v["findings"], "EMPTY_CHAIN"))
@@ -366,7 +366,7 @@ class TestRigFamilies(unittest.TestCase):
                 "mixamorig:LeftFoot": 100, "mixamorig:RightUpLeg": 400,
                 "mixamorig:RightLeg": 300, "mixamorig:RightFoot": 100}
         v = rig_families.verdict(mass, names=names)
-        core_empty = [f for lvl, code, _ in v["findings"]
+        core_empty = [f for lvl, code, _, *_ in v["findings"]
                       if code == "EMPTY_CHAIN" and lvl == "FAIL"]
         self.assertEqual(core_empty, [], f"正常 Mixamo 骨架被误判：{v['findings']}")
         self.assertEqual(v["verdict"], "OK")
