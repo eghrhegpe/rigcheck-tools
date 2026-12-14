@@ -5243,6 +5243,8 @@ def cmd_partadjudicate(a) -> int:
     argv = []
     if getattr(a, "queue", False):
         argv += ["--queue"]
+    if getattr(a, "dry_run", False):
+        argv += ["--dry-run"]
     if getattr(a, "decision", None):
         argv += ["--decision", str(a.decision)]
     for flag in ("manifest", "out", "history_dir"):
@@ -6914,6 +6916,8 @@ def _parse_tex(sub, common):
                          help="G3.1 人工语义裁决（--queue 看队列 / --decision 落新版本）")
     pa_.add_argument("path", nargs="?", help="reconciled json")
     pa_.add_argument("--queue", action="store_true", help="只打印审核队列")
+    pa_.add_argument("--dry-run", dest="dry_run", action="store_true",
+                     help="只算不写：应用裁决并跑 G3 契约，打印结果后退出")
     pa_.add_argument("--decision", help="裁决 json")
     pa_.add_argument("--manifest")
     pa_.add_argument("--out", help="新版本输出（已存在则拒写）")
