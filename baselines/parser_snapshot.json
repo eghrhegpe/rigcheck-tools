@@ -1,6 +1,7 @@
 {
  "__commands__": [
   "archive",
+  "assetgate",
   "audit",
   "bindchain",
   "bindgate",
@@ -51,6 +52,9 @@
   "objdiff",
   "objface",
   "overlay",
+  "partclassify",
+  "partmanifest",
+  "partregion",
   "partsplit",
   "pkgcheck",
   "playback",
@@ -148,6 +152,35 @@
     "--no-cache"
    ],
    "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "assetgate": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": ".",
+   "dest": "path",
+   "flags": [
+    "--path"
+   ]
   },
   {
    "action": "_StoreTrueAction",
@@ -3147,6 +3180,145 @@
    "nargs": 0
   }
  ],
+ "partclassify": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "manifest",
+   "flags": [
+    "--manifest"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "partmanifest": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "partregion": [
+  {
+   "action": "_StoreAction",
+   "dest": "candidates",
+   "flags": [
+    "--candidates"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "manifest",
+   "flags": [
+    "--manifest"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "overrides",
+   "flags": [
+    "--overrides"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
  "partsplit": [
   {
    "action": "_StoreAction",
@@ -5359,6 +5531,14 @@
     "--quiet"
    ],
    "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "verify_pair",
+   "flags": [
+    "--verify-pair"
+   ],
+   "nargs": 2
   },
   {
    "action": "_StoreTrueAction",
