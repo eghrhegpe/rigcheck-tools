@@ -90,3 +90,10 @@ def test_m04_leg_merge_height_is_grid_fact():
     assert h is not None
     assert abs(h - 1200.0) < 20.0
     assert len(sizes) == 2
+
+def test_m05_cross_section_real_plane():
+    """M-05 单层真实截面：直方体 10mm 处周长 1040mm；高过盒顶（1m 盒取 1100mm） → None（不插值补造）。"""
+    v, f = box(0, 0.5, 0, 1, 0, 0.02)
+    cs = MM.cross_section(v, f, up_i=1, height_mm=10.0)
+    assert cs is not None and abs(cs["perimeter_mm"] - 1040.0) < 1.0
+    assert MM.cross_section(v, f, up_i=1, height_mm=1100.0) is None

@@ -74,6 +74,9 @@ def build_payload(obj, rec):
         "meta": {
             "asset": repo_rel(obj),
             "sha": PM.sha256_of(obj)[:12],
+            "sha256": PM.sha256_of(obj),
+            "candidate_version": str((rec.get("params") or {}).get("candidate_version")
+                                     or rec.get("candidate_version") or "unversioned"),
             "faces": len(faces),
             "unknown": (len(faces) - sum(1 for i in range(len(faces)) if rid_idx.get(f2r.get(i)) is not None)),
             "attributed": sum(1 for i in range(len(faces)) if rid_idx.get(f2r.get(i)) is not None),
@@ -161,7 +164,7 @@ canvas{display:block;width:100%;height:100%;cursor:grab}
     <h1>Region 清单</h1><div class="sub" id="sha"></div>
     <div id="legend"></div>
     <div id="info" class="small"><div style="color:#8f8c83">点网格或清单查看证据</div></div>
-    <div id="note">只读审查：本页不写文件。语义结论落 manual_override.json → reconciled.json。</div>
+    <div id="note">审查 + 选择模式：本页不写文件；选择模式只产出原始面号集合，导出 Override JSON 由 CLI 校验后落盘。</div>
   </div>
 </div>
 <script>
@@ -182,7 +185,9 @@ const DIM=Math.max(bb[3]-bb[0],bb[4]-bb[1],bb[5]-bb[2])||1;
 
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let yaw=0,pitch=0,zoom=1,mode='region',sel=-1,pickT=-1;
-const MODES=[['region','Region 分区'],['border','Region 边界'],['isolate','单区隔离'],['unknown','只看 UNKNOWN'],['flat','灰模']];
+/* 选择模式：只存原始面号，不生成第二套索引；Proxy 的拓扑/三角化/顶点顺序一律冻结 */
+const SEL=new Set(); let selHide=false;
+const MODES=[['region','Region 分区'],['border','Region 边界'],['isolate','单区隔离'],['unknown','只看 UNKNOWN'],['flat','灰模'],['select','选择模式']];
 /* 视角按「相机所在的轴」命名，不猜哪个方向算「正面」（不同资产朝向不同，猜错就会把左右判反） */
 const VIEWS=[['+X',-Math.PI/2,0],['−X',Math.PI/2,0],['+Z',0,0],['−Z',Math.PI,0],['+Y 顶',0,Math.PI/2],['−Y 底',0,-Math.PI/2],['透视',-0.45,-0.32]];
 
@@ -205,6 +210,7 @@ function proj(i){
 let SC=1,OX=0,OY=0;
 
 function vis(fi){
+  if(mode==='select') return selHide ? SEL.has(fi) : true;
   const ri=R[fi];
   if(mode==='unknown') return ri===0xffff;
   if(mode==='isolate'&&sel>=0) return ri===sel;
@@ -229,9 +235,16 @@ function draw(){
   for(const t of order){
     if(!vis(S[t])) continue;
     const c=cache[t], fi=S[t], ri=R[fi];
-    ctx.fillStyle = (mode==='flat'||mode==='border') ? '#d3cdbf' : (ri===0xffff?'#8d8a84':REG[ri].color);
+    if(mode==='select'){
+      const on=SEL.has(fi);
+      ctx.globalAlpha = on?1:(selHide?0:0.16);
+      ctx.fillStyle = on?'#e8873d':(ri===0xffff?'#8d8a84':REG[ri].color);
+    } else {
+      ctx.fillStyle = (mode==='flat'||mode==='border') ? '#d3cdbf' : (ri===0xffff?'#8d8a84':REG[ri].color);
+    }
     ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(c[2],c[3]);ctx.lineTo(c[4],c[5]);ctx.closePath();ctx.fill();
   }
+  ctx.globalAlpha=1;
   if(nv===0){
     ctx.fillStyle='#6b6862';ctx.font='13px sans-serif';ctx.textAlign='center';
     ctx.fillText('当前模式筛掉了全部 '+n+' 个三角（无可见面）',W/2,H/2);
@@ -308,6 +321,12 @@ function pick(e){
     markRows(); draw(); return;
   }
   pickT=best; const fi=S[best], ri=R[fi];
+  if(mode==='select'){
+    const drop=e.shiftKey||e.altKey;
+    if(drop) SEL.delete(fi); else SEL.add(fi);
+    showSel(fi,drop);
+    draw(); return;
+  }
   sel=(ri===0xffff)?-1:ri;
   showFace(fi,ri); markRows(); draw();
 }
@@ -322,6 +341,33 @@ function showFace(fi,ri){
    '<tr><td>face_count</td><td>'+(r?r.count:'—')+'</td></tr>'+
    '<tr><td>关联壳</td><td>'+(r?r.shells.join(', '):'—')+'</td></tr>'+
    '<tr><td>资产 sha</td><td>'+META.sha+'</td></tr></table>';
+}
+function showSel(fi,drop){
+  const b=document.getElementById('info'); b.classList.remove('small');
+  const ids=[...SEL].sort((a,b)=>a-b);
+  b.innerHTML='<table>'+
+   '<tr><td>本次</td><td>'+(fi<0?'（无操作）':((drop?'减选':'加选')+' 面 '+fi))+'</td></tr>'+
+   '<tr><td>选中面数</td><td id="selcnt">'+ids.length+'</td></tr>'+
+   '<tr><td>面号范围</td><td>'+(ids.length?ids[0]+' … '+ids[ids.length-1]:'—')+'</td></tr>'+
+   '<tr><td>资产 sha</td><td>'+META.sha+'</td></tr></table>'+
+   '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+
+   '<button id="ovcopy">复制 Override JSON</button>'+
+   '<button id="ovclear">清空选择</button>'+
+   '<button id="ovhide">'+(selHide?'显示全部':'只看选中')+'</button></div>'+
+   '<div style="color:#8f8c83;font-size:11px;margin-top:6px">Shift/Alt 点击 = 减选；Esc 清空并退出选择模式</div>';
+  document.getElementById('ovclear').onclick=()=>{SEL.clear();showSel(-1,false);draw()};
+  document.getElementById('ovhide').onclick=()=>{selHide=!selHide;showSel(-1,false);draw()};
+  document.getElementById('ovcopy').onclick=()=>overrideText();
+}
+function overrideText(){
+  const ov={source_sha256:META.sha256,candidate_version:META.candidate_version,
+            selected_face_ids:[...SEL].sort((a,b)=>a-b),
+            boundary_method:'manual_face_selection',boundary_evidence:[],boundary_confidence:'pending'};
+  const txt=JSON.stringify(ov,null,1);
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt)}
+  const b=document.getElementById('info');
+  b.innerHTML='<div style="font-size:11px;color:#8f8c83">已生成（并尝试复制）· 面 '+SEL.size+'</div>'+
+              '<textarea style="width:100%;height:190px;margin-top:6px;font:11px/1.4 monospace" spellcheck="false">'+txt+'</textarea>';
 }
 function showRegion(i){
   const r=REG[i],box=document.getElementById('info');box.classList.remove('small');
@@ -363,7 +409,7 @@ VIEWS.forEach(([label,y,p])=>{
   vb.appendChild(b);
 });
 addEventListener('keydown',e=>{
-  if(e.key==='Escape'){sel=-1;mode='region';markRows();syncModes();draw()}
+  if(e.key==='Escape'){sel=-1;if(mode==='select'){SEL.clear()}mode='region';markRows();syncModes();draw()}
   if(e.key==='u'||e.key==='U'){mode='unknown';syncModes();draw()}
   if(e.key==='b'||e.key==='B'){mode='border';syncModes();draw()}
 });

@@ -134,6 +134,37 @@ def slice_profile(verts, faces, up_i=1, step_mm=5.0):
     return rows
 
 
+def cross_section(verts, faces, up_i=1, height_mm=0.0):
+    """原始网格在「离地 height_mm」处的真实截面（水平平面与边求交）。
+
+    为什么单独成函数（用户 12-15 裁决）：`ground_contact` 是**实际接触面**，`cross_section(h)`
+    是**该高度的真实截面**，两者不能互相冒充。向上扩张接地块会造出一个随参数变化的体积，
+    测到的就不再是原始网格。
+    无交（镂空/该高度以上没有几何）→ None，绝不插值补造。
+    """
+    v = np.asarray(verts, dtype=float) * 1000.0
+    up = v[:, up_i]
+    lo = float(up.min())
+    yv = lo + float(height_mm)
+    hz = [i for i in range(3) if i != up_i]
+    E = _edges(faces)
+    n1, n2 = up[E[:, 0]], up[E[:, 1]]
+    m = (np.minimum(n1, n2) <= yv) & (np.maximum(n1, n2) > yv)
+    if not m.any():
+        return None
+    i0, i1 = E[m, 0], E[m, 1]
+    ta, tb = up[i0], up[i1]
+    t = (yv - ta) / np.where(tb - ta == 0, 1e-12, tb - ta)
+    p = v[i0] + (v[i1] - v[i0]) * t[:, None]
+    pts = [(float(p[k, hz[0]]), float(p[k, hz[1]])) for k in range(len(p))]
+    per, area = _hull_perim_area(_hull(pts))
+    gx = [q[0] for q in pts]
+    gy = [q[1] for q in pts]
+    return {"height_mm": round(float(height_mm), 1), "points": len(pts),
+            "perimeter_mm": round(per, 1), "area_mm2": round(area, 1),
+            "width_mm": round(max(gx) - min(gx), 1), "depth_mm": round(max(gy) - min(gy), 1)}
+
+
 def _below_components(faces, upv, level, min_verts=30):
     """高度 level 以下的顶点连通块（网格连通，不是空间距离）。返回 [[顶点索引…]…]。
 
@@ -192,7 +223,35 @@ def leg_merge_height(faces, upv, lo, hi, min_verts=30):
     return (b - lo) * 1000.0, [len(A), len(B)]
 
 
-def measure(obj, step_mm=5.0, waist_band=(0.50, 0.75), min_verts=30):
+_MERGE_NOTE = {
+    "OK": "",
+    "NOT_APPLICABLE_MULTISHELL": "两脚属于不同壳（多壳资产把腿做成独立件），合流高度不适用",
+    "NO_VALID_INTERSECTION": "测量范围内没有可用的双脚截面（脚不接地或低于最小顶点数）",
+    "NOT_MERGING_IN_RANGE": "两脚同壳，但在 2%–65% 高度内始终未连通（中间有断开或极细连接）",
+}
+
+
+def _merge_failure(faces, upv, lo, hi, min_verts):
+    """合流高度为 None 时给原因码，不把几种失败都压成一个 null（用户 12-15 裁决）。
+
+    判据：2% 高度处有没有两个脚块 → 有则再看它们是否**同壳**（同一全局连通块）。
+    """
+    base = lo + 0.02 * (hi - lo)
+    small = _below_components(faces, upv, base, min_verts)
+    if len(small) < 2:
+        return "NO_VALID_INTERSECTION"
+    whole = _below_components(faces, upv, hi, 1)
+    whole.sort(key=lambda g: -len(g))
+    lab = {}
+    for i, g in enumerate(whole):
+        for v in g:
+            lab[v] = i
+    a = lab.get(min(small[0]), -1)
+    b = lab.get(min(small[1]), -2)
+    return "NOT_APPLICABLE_MULTISHELL" if a != b else "NOT_MERGING_IN_RANGE"
+
+
+def measure(obj, step_mm=5.0, waist_band=(0.50, 0.75), min_verts=30, sections_mm=None):
     nv, (xs, ys, zs), faces, _remap, _nq = load_obj_faces(obj)
     axes = (xs, ys, zs)
     up_i, asym = PS.infer_up_axis(axes)
@@ -215,6 +274,14 @@ def measure(obj, step_mm=5.0, waist_band=(0.50, 0.75), min_verts=30):
     feet.sort(key=lambda d: -d["verts"])
 
     split, foot_sizes = leg_merge_height(faces, upv, lo, hi, min_verts)
+    merge_status = "OK"
+    if split is None:
+        merge_status = _merge_failure(faces, upv, lo, hi, min_verts)
+
+    secs = []
+    for hh in sections_mm or ():
+        cs = cross_section(verts, faces, up_i, hh)
+        secs.append({"height_mm": hh, "section": cs})
 
     b0, b1 = waist_band[0] * h, waist_band[1] * h
     band = [r for r in rows if b0 <= r["up_mm"] <= b1 and r.get("perimeter_mm")]
@@ -233,11 +300,13 @@ def measure(obj, step_mm=5.0, waist_band=(0.50, 0.75), min_verts=30):
         "params": {"step_mm": step_mm, "min_verts": min_verts, "waist_band": list(waist_band),
                    "note": "切面周长/面积为整层轮廓凸包（手贴腿时会把手算进去）；"
                            "分腿高度是「下层网格何时连通」的二分结果，不是关节位置"},
-        "ground_patches": feet,
+        "ground_contact": [{**f, "definition": "GROUND_CONTACT_ONLY"} for f in feet],
+        "ground_patches": feet,          # 旧名保留（历史读数对齐），语义同 ground_contact
         "leg_merge_height_mm": round(split, 1) if split is not None else None,
         "foot_patch_verts": foot_sizes,
         "leg_length_proxy_mm": round(h - split, 1) if split is not None else None,
-        "merge_note": ("两脚在 65% 高度内始终不连通：多壳资产把腿做成独立件" if split is None else ""),
+        "merge_status": merge_status,
+        "merge_note": _MERGE_NOTE.get(merge_status, ""),
         "foot": {"note": "接地块长短边 = 最低 2% 高度处连通块 bbox；厚底鞋这里只量到接触面"},
         "narrowest_in_band": ({"up_mm": narrow["up_mm"], "perimeter_mm": narrow["perimeter_mm"],
                                "width_mm": narrow["width_mm"], "depth_mm": narrow["depth_mm"]}
@@ -245,6 +314,7 @@ def measure(obj, step_mm=5.0, waist_band=(0.50, 0.75), min_verts=30):
         "narrowest_below_split": ({"up_mm": low["up_mm"], "perimeter_mm": low["perimeter_mm"],
                                    "width_mm": low["width_mm"], "depth_mm": low["depth_mm"]}
                                   if low else None),
+        "sections": secs,
         "profile": rows,
     }
 
@@ -263,6 +333,15 @@ def report(rep) -> str:
         lines.append(f"  band 内最窄：{n['up_mm']} mm 处 周长 {n['perimeter_mm']} mm（宽 {n['width_mm']} / 深 {n['depth_mm']}）")
     if s:
         lines.append(f"  腿段最窄（20mm–合流高度）：{s['up_mm']} mm 处 周长 {s['perimeter_mm']} mm")
+    if rep.get("merge_status") and rep["merge_status"] != "OK":
+        lines.append(f"  合流状态 {rep['merge_status']}：{rep.get('merge_note')}")
+    for sec in rep.get("sections") or []:
+        cs = sec["section"]
+        if cs is None:
+            lines.append(f"  截面 {sec['height_mm']} mm：无交（null，不插值）")
+        else:
+            lines.append(f"  截面 {sec['height_mm']} mm：周长 {cs['perimeter_mm']} / 面积 {cs['area_mm2']} / "
+                         f"宽 {cs['width_mm']} 深 {cs['depth_mm']}（{cs['points']} 交点）")
     return "\n".join(lines)
 
 
@@ -278,7 +357,8 @@ def main(argv=None) -> int:
         return argv[argv.index(flag) + 1] if flag in argv else default
 
     wb = tuple(float(x) for x in opt("--waist-band", "0.50,0.75").split(","))
-    rep = measure(obj, float(opt("--step", 5.0)), wb, int(opt("--min-verts", 30)))
+    secs = [float(x) for x in opt("--sections", "").split(",") if x.strip()]
+    rep = measure(obj, float(opt("--step", 5.0)), wb, int(opt("--min-verts", 30)), secs)
     print(report(rep))
     if opt("--out"):
         Path(opt("--out")).parent.mkdir(parents=True, exist_ok=True)
