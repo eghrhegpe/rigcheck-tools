@@ -5210,6 +5210,22 @@ def cmd_texnormalize(a) -> int:
     return tex_normalize.main(argv)
 
 
+def cmd_partmanifest(a) -> int:
+    """GSD 第一阶段面级基线：obj → manifest + G1 覆盖率断言（只读，不改资产，不开 Blender）。
+
+    为什么（2026-12-14，docs/903）：绑定真正的前置不是「怎么拆」，而是
+    「每个原始面去了哪里、属于哪个版本」。本命令只回答这个，不做任何语义推断：
+    壳体一律 semantic=unknown / confidence=0 / binding_role=null，等识别器来填。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_manifest
+    argv = [a.path, "--check"] if getattr(a, "check", False) else [a.path]
+    if getattr(a, "out", None) and not getattr(a, "check", False):
+        argv += ["--out", a.out]
+    return part_manifest.main(argv)
+
+
 def gen_source_of(asset_dir: Path):
     """找一件资产的「可绑定生成源」：生成源目录里的 .obj/.fbx/.glb（排除绑定工作区）。
 
@@ -6746,6 +6762,13 @@ def _parse_tex(sub, common):
     tn.add_argument("--only", default="", help="只处理这些资产（逗号分隔）")
     tn.add_argument("--out", default=None, help="计划 JSON 落盘路径")
     tn.set_defaults(func=cmd_texnormalize)
+
+    pm = sub.add_parser("partmanifest", parents=[common],
+                        help="GSD 第一阶段面级基线：obj → manifest + G1 覆盖率断言（只读，不开 Blender）")
+    pm.add_argument("path", help="obj 路径（配 --check 时给 manifest.json）")
+    pm.add_argument("--out", default=None, help="manifest 落盘路径（不给只打印）")
+    pm.add_argument("--check", action="store_true", help="把 path 当 manifest 校验 G1（含 STALE 版本绑定）")
+    pm.set_defaults(func=cmd_partmanifest)
 
     tp = sub.add_parser("texprobe", help="blend 里的贴图还在不在（重导前门禁，docs/808）", parents=[common])
     tp.add_argument("blend")

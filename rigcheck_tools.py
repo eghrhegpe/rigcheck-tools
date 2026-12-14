@@ -502,6 +502,13 @@ TOOLS = {
                 "只认字节（mtl + 图像头 + GLB material→texture→image）",
         "entry": "texaudit",
     "purpose": "把目录名从贴图判据里删掉：原生贴图、GLB 内嵌、标注撒谎三类都能数到"},
+    "part_manifest": {
+        "file": "part/part_manifest.py", "runner": "python", "digest": ("G1 PASS", "壳 "),
+        "doc": "docs/903",
+        "what": "面级资产基线：原始面 →(weld_remap)→ 焊接壳 → manifest，附 G1 六项断言（只读）",
+        "purpose": "GSD 第一阶段：证明每个原始面去了哪里、记录属于哪个版本；不做语义推断（初始全 unknown）",
+        "entry": "partmanifest",
+    },
     "part_peek": {
         "file": "part/part_peek.py", "runner": "python", "digest": ("可疑件", "v="),
         "doc": "docs/751", "what": "OBJ/GLB 逐件结构：件数/材质/岛/UV（技能包 s3 检查在直调）",

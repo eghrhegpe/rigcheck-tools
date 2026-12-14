@@ -42,7 +42,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json  # noqa: E402
 
 REV = "texaudit=1"
 
@@ -697,7 +697,7 @@ def audit_root(root: Path, only=None):
                 c = r["code"].lower()
                 summary[{"no_texture": "no_texture", "incomplete": "incomplete",
                          "version_mismatch": "version_mismatch"}[c]].append(key)
-    return {"rev": REV, "root": str(root), "assets": assets, "summary": summary}
+    return {"rev": REV, "root": repo_rel(root), "assets": assets, "summary": summary}
 
 
 def _flag_msg(flag, pack):
