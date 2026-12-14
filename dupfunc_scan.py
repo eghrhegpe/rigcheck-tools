@@ -97,28 +97,67 @@ def _uf_while(test) -> bool:
     return False
 
 
-def _uf_has(node) -> bool:
-    return any(isinstance(x, ast.While) and _uf_while(x.test) for x in ast.walk(node))
+def _uf_while_wide(test) -> bool:
+    """W2 宽判据：`while` 的 Compare(NotEq) 一侧是 Name、另一侧是 Subscript，且下标名不同。
+
+    W1 只认「同索引自比」（`while x != par[x]`）；W2 补上「根变量与下标变量不同名」的
+    变体（`while cur != par[prev]`、`while p != parent[q]`）。刻意**不收**「两侧都是
+    Subscript」的形态（`while x[0] != y[0]`）：那是二维索引比较，不是找根，收了就是纯误报。
+    2026-12-14 实测：W1=30、W1∪W2=30，盘上零增量。
+    """
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return False
+    if not isinstance(test.ops[0], ast.NotEq):
+        return False
+    for sub, other in ((test.left, test.comparators[0]),
+                       (test.comparators[0], test.left)):
+        if (isinstance(sub, ast.Subscript) and isinstance(other, ast.Name)
+                and not (isinstance(sub.slice, ast.Name) and sub.slice.id == other.id)):
+            return True
+    return False
 
 
-def _uf_collect(node, stack, out) -> None:
+def _uf_pred(test) -> bool:
+    """UF-02 判据：W1 ∪ W2。"""
+    return _uf_while(test) or _uf_while_wide(test)
+
+
+def _uf_has(node, pred=_uf_pred) -> bool:
+    return any(isinstance(x, ast.While) and pred(x.test) for x in ast.walk(node))
+
+
+def _uf_collect(node, stack, out, pred=_uf_pred) -> None:
     """收「最内层 def」：外层 def 里若嵌着含并查集循环的 def，归更深那层。"""
     for ch in ast.iter_child_nodes(node):
         if isinstance(ch, ast.FunctionDef):
-            if _uf_has(ch) and not any(
-                    _uf_has(g) for g in ast.walk(ch)
+            if _uf_has(ch, pred) and not any(
+                    _uf_has(g, pred) for g in ast.walk(ch)
                     if isinstance(g, ast.FunctionDef) and g is not ch):
                 out.append({"func": ".".join(stack + [ch.name]), "line": ch.lineno})
-            _uf_collect(ch, stack + [ch.name], out)
+            _uf_collect(ch, stack + [ch.name], out, pred)
         else:
-            _uf_collect(ch, stack, out)
+            _uf_collect(ch, stack, out, pred)
 
 
 def _git_env():
     """钩子环境里 git 会导出 GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE（指向**调用方仓库**）。
     台账工具跑在工具仓里，带着这些变量再去 `git -C 工具仓` 会读到主仓的索引
-    ——2026-12-14 主仓提交实测：42 站点直接变 0，满屏「消失未记账」。一律剥掉。"""
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    ——2026-12-14 主仓提交实测：42 站点直接变 0，满屏「消失未记账」。GIT_DIR/WORK_TREE 一律剥掉。
+
+    GIT_INDEX_FILE 例外：`git commit --only <paths>` 会给钩子一个**本仓**临时索引，
+    那才是这次提交真正的内容；全剥掉会让判词对着完整 index，把别人 staged 的东西算进来。
+    只保留解析后落在本仓 .git 内的路径，外部（父仓）的一律丢。"""
+    base = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    idx = os.environ.get("GIT_INDEX_FILE")
+    if idx:
+        try:
+            gitdir = (HERE / ".git").resolve()
+            p = Path(idx).resolve()
+            if gitdir == p or gitdir in p.parents:
+                base["GIT_INDEX_FILE"] = idx
+        except OSError:
+            pass
+    return base
 
 
 def _uf_git(args, binary=False):
@@ -254,6 +293,15 @@ def uf_check(sites, doc, failed=()) -> tuple:
         old[k] = s["line"]
     for f in failed:
         err.append(f"解析失败：{f}（扫描失败不能当 0 站点，先修语法）")
+    # 跨语言例外（浏览器侧实现）：Python 扫描看不见，它们的「还在不在」也必须有人管，
+    # 否则文件被删了、账上仍写着 exception，等于又一次死账。
+    for ent in doc.get("non_python", []):
+        f = ent.get("file", "")
+        if not f or not (HERE / f).is_file():
+            err.append(f"例外文件不存在：{f}（non_python 登记不能悬空）")
+        for req in ("language", "key_space", "status", "why", "reference"):
+            if not ent.get(req):
+                err.append(f"例外登记缺字段：{f} 缺 {req}")
     for k in sorted(set(dup)):
         err.append(f"重复登记：{k}（sites 里有两条同身份，write 重算一次）")
     for s in sites:
@@ -292,7 +340,8 @@ def uf_stats(sites, doc) -> str:
              if st.startswith("pending")]
     rows += [("migrated（已迁留档）", len(by["migrated"]),
               ), ("exception（登记例外）", len(by["exception"]))]
-    rows += [("unregistered（未授权）", len(unreg)), ("stale（死账）", len(err))]
+    rows += [("exception（跨语言登记）", len(doc.get("non_python", []))),
+             ("unregistered（未授权）", len(unreg)), ("stale（死账）", len(err))]
     out = ["| 指标 | 数 |", "|---|---|"] + [f"| {n} | {c} |" for n, c in rows]
     if unreg:
         out += ["", "未登记："] + [f"  - {k}" for k in unreg]
