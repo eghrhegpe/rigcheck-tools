@@ -1,0 +1,42 @@
+{
+  "schema_version": "v2",
+  "why": "2026-12-13 之前写的三份穿深读数没有旁挂 meta（当时协议还没定）。Expand 期先按「路径 + 原字节 sha256」放行，只读、不参与新判词。",
+  "exit_when": "重跑 skirt_depth_frames / skirt_pose_frames 并写出 meta 后，逐条删掉本文件里的对应行；删空即可删文件（收缩期完成）。",
+  "legacy": [
+    {
+      "path": "dep_m45.json",
+      "sha256": "f62ffcc2c52a7dfb84bfa1c65acffe0f821a6f52e6b4fdf54f3075bbaca18e57",
+      "why": "45° 深度帧历史读数（60 帧全 0，当年无 meta）",
+      "owner": "skirt 线",
+      "exit_when": "用 skirt_depth_frames 重跑并落 meta"
+    },
+    {
+      "path": "dep_miko14.json",
+      "sha256": "74a15720c96357330e51f15a3f984ff2b7e0cb441b86d336866012e1c57d712c",
+      "why": "miko 14 号工况逐帧读数（depth 4.473 恒值，历史口径）",
+      "owner": "skirt 线",
+      "exit_when": "用 skirt_pose_frames 重跑并落 meta"
+    },
+    {
+      "path": "dep_miko_pose.json",
+      "sha256": "f890e35970e306bfc81814b02efa6c313210c13a10b26e7f7c62f6e910ccefdd",
+      "why": "miko 静态姿态逐帧读数（n 全 0，历史口径）",
+      "owner": "skirt 线",
+      "exit_when": "用 skirt_pose_frames 重跑并落 meta"
+    },
+    {
+      "path": "dep_ab_L.json",
+      "sha256": "179902b4bb89c73be12e7e7ef6749b05beabca6aad7ccc534fc184033998c2e2",
+      "why": "A/B 左腿摆幅逐帧读数（历史口径，无 meta）",
+      "owner": "skirt 线",
+      "exit_when": "用 skirt_pose_frames 重跑并落 meta"
+    },
+    {
+      "path": "dep_ab_R.json",
+      "sha256": "60ed46b8564a419af81f639f4e83338fa2e999f6e044e0d07dcbeca6c5af8246",
+      "why": "A/B 右腿摆幅逐帧读数（历史口径，无 meta）",
+      "owner": "skirt 线",
+      "exit_when": "用 skirt_pose_frames 重跑并落 meta"
+    }
+  ]
+}

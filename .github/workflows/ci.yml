@@ -291,6 +291,22 @@ jobs:
           fi
           exit "$rc"
 
+      # 读数契约：dep_*.json 必须带同指纹的旁挂 meta（2026-12-14，Expand 期）。
+      # PASS = 主文件与 meta 的 data_sha256 对得上；LEGACY = 历史件命中「路径 + 原 sha256」
+      # 白名单；其余全红——包括脱钩、孤立 meta、未知版本、非法 stat/unit/sample。
+      # 为什么要有这一道：口径（rest/边集/单位/统计/采样）过去只写在文档里，
+      # 于是「两次读数是否可比」只能靠人记；进闸之后脱钩会自己红。
+      - name: 读数契约（dep_contract --check：主文件与旁挂 meta 必须同指纹）
+        run: |
+          set +e
+          python main/_rigcheck/dep_contract.py --check 2>&1 | tee /tmp/dep.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E '^× ' /tmp/dep.log | head -10 | while IFS= read -r l; do echo "::error::${l}"; done
+            echo "::error::修法：读数用 skirt 侧 dep_meta.write_dep 写（主文件 + meta 同批）；历史件进 baselines/readout_legacy.json 必须带原 sha256"
+          fi
+          exit "$rc"
+
       # skip 债：skip 不是通过。skip_audit 把 51 处 skip 分成 environmental /
       # temporary / obsolete，要求 temporary 带 `# skip-until:` 期限，并抓
       # 「print skip + return」的伪 skip。工具 12-13 就写好了，但没接流水线
