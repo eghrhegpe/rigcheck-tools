@@ -94,6 +94,73 @@ def _normalize_files(T) -> None:
 
 def apply(T):
 
+    # —— 同为备用 entry=raw 的 3 件（1357 → 目标 ≤1350，按最新追加优先搬）——
+    T["skirt_audit_chain"] = {"file": "skirt/skirt_audit_chain.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "逐帧形变连续性审计：速度 / 加速度 / 法线角变化（世界空间，裙件）。"}
+    T["skirt_audit_props"] = {"file": "skirt/skirt_audit_props.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "属性完整性快照：几何 / 权重 / 修改器 / 骨骼 / 弹簧参数，输出 JSON 供跨版本 diff。"}
+    T["skirt_edge_attr"] = {"file": "skirt/skirt_edge_attr.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "skirt_edge_attr.py — 异常边归因（哪层 / 哪骨 / 权重边界 / 是否连续 / 哪帧）"}
+
+    # —— 897b6e3 的 17 件 skirt 登记（2026-12-14 从字面量区搬出：TOOLS 区撞 1350 行）——
+    T["skirt_action_util"] = {"file": "skirt/skirt_action_util.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "分层 action（5.x）的 fcurve 展平唯一实现：blend_actions / bridge_edges 共用"}
+    T["skirt_audit_normals"] = {"file": "skirt/skirt_audit_normals.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "法线异常定位：区分「几何真的翻了」与「法线计算不稳定」"}
+    T["skirt_blend_actions"] = {"file": "skirt/skirt_blend_actions.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "两套裙修正 action 逐帧四元数插值混合（姿势连续，非逐点拷贝）"}
+    T["skirt_bridge_edges"] = {"file": "skirt/skirt_bridge_edges.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "穿透修复桥接：把修正量按渐变摊到相邻帧，避免帧间硬跳"}
+    T["skirt_budget_sweep"] = {"file": "skirt/skirt_budget_sweep.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "预算投影：无约束解按位移预算逐帧缩回，产出 (Δdisp, 穿透) Pareto"}
+    T["skirt_copy_keys"] = {"file": "skirt/skirt_copy_keys.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "跨帧搬运裙骨键值（诊断用）：src 帧的 q/l 拷到 dst 帧"}
+    T["skirt_disp_delta"] = {"file": "skirt/skirt_disp_delta.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "跨版本局部位移：候选件 vs 基线件的裙顶点位移（相对基线）"}
+    T["skirt_disp_heat"] = {"file": "skirt/skirt_disp_heat.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "位移热力渲染：按相对基线件的位移着色，看布面被推出多少、推在哪"}
+    T["skirt_dump_coords"] = {"file": "skirt/skirt_dump_coords.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "导出指定帧裙件世界坐标（npz），供跨版本比对"}
+    T["skirt_dump_keys"] = {"file": "skirt/skirt_dump_keys.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "导出裙骨动画键值到 JSON，供跨版本逐帧插值 / 预算投影"}
+    T["skirt_flip_detail"] = {"file": "skirt/skirt_flip_detail.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "翻转面细节：定位相邻帧间方向反转的面，输出面积/位置/邻域一致性"}
+    T["skirt_flip_visible"] = {"file": "skirt/skirt_flip_visible.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "翻转面可见性判定：双向射线判断该面是否被其他几何包住"}
+    T["skirt_key_shift"] = {"file": "skirt/skirt_key_shift.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "裙键前移（anticipation）：键值整体提前 k 帧，让裙比腿先抬到位"}
+    T["skirt_leg_timing"] = {"file": "skirt/skirt_leg_timing.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "抬腿时序 A/B：只改大腿屈曲角速度曲线，几何/权重/裙键全不动"}
+    T["skirt_pose_sweep"] = {"file": "skirt/skirt_pose_sweep.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "独立指标姿态扫描（第二探测器）：不复用 pen 口径，防两份求解器互相掩盖"}
+    T["skirt_render_silh"] = {"file": "skirt/skirt_render_silh.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "正交轮廓渲染（透明底、只留裙件），跨版本轮廓叠图"}
+    T["skirt_render_zoom"] = {"file": "skirt/skirt_render_zoom.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "局部特写渲染：正交相机对准指定点，Workbench 实体着色（法线异常显暗斑）"}
+    T["skirt_temporal_reconcile"] = {"file": "skirt/skirt_temporal_reconcile.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "时序协调原型：边界窗口姿态平滑 + 逐帧坐标下降压穿透，约束「不得比原帧更深」"}
+
     # —— 裙族四件 + 名字归一（2026-12-13 补前缀改名后登记；写法与字面量区一致，
     #    但不再回填 rigcheck_tools.py——test_ledger_split 卡 1350 行）——
     T["skirt_thresholds"] = {"file": "skirt/skirt_thresholds.py", "runner": "lib",
