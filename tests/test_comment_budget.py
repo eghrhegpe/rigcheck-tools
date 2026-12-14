@@ -39,6 +39,26 @@ tot = {k: sum(r[k] for r in _rows) for k in ("comment_lines", "comment_chars", "
 # 降为每次打印的欠账目标，不判红。refs=0、单块 ≤100、每文件有头仍是硬规则。
 BASE = HERE / "comment_budget_baseline.json"
 _base = json.loads(BASE.read_text(encoding="utf-8")) if BASE.exists() else {"files": {}}
+
+# 重基线入口（2026-12-14 加）：注释是作者的知识资产，新功能必然带来新注释；
+# 没有合法上调路径时，作者只能手改 JSON（不可审计）或者让门一直红着——
+# 两种都比「允许带理由上调」差。所以给一条显式入口，但**必须记账**：
+#   RIGCHECK_UPDATE_COMMENT_BUDGET=1 RIGCHECK_BUDGET_REASON="<为什么变多>" python3 tests/test_comment_budget.py
+# history 里 reason 为空即红（防无声上调）。总量/单文件 cap 仍只认最新一条。
+import os as _os
+import datetime as _dt
+if _os.environ.get("RIGCHECK_UPDATE_COMMENT_BUDGET") == "1":
+    _reason = (_os.environ.get("RIGCHECK_BUDGET_REASON") or "").strip()
+    if not _reason:
+        print("重基线需要 RIGCHECK_BUDGET_REASON=<理由>（记账用，禁无声上调）")
+        raise SystemExit(emit_rc(1) if "emit_rc" in dir() else 1)
+    _new = {"total_chars": tot["comment_chars"],
+            "files": {r["file"]: r["comment_chars"] for r in rows},
+            "history": (_base.get("history") or []) + [
+                {"date": _dt.date.today().isoformat(), "total": tot["comment_chars"], "reason": _reason}]}
+    BASE.write_text(json.dumps(_new, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"注释预算基线已更新：{tot['comment_chars']} 字 / {len(rows)} 个文件（reason：{_reason}）")
+    raise SystemExit(0)
 _files = _base.get("files") or {}
 for r in rows:
     cap = _files.get(r["file"])
@@ -46,6 +66,9 @@ for r in rows:
        f"现在 {r['comment_chars']}")
 ok(f"总字数不回涨（≤ {_base.get('total_chars')}）", tot["comment_chars"] <= _base.get("total_chars", 0),
    f"现在 {tot['comment_chars']}（超 {tot['comment_chars'] - _base.get('total_chars', 0)}）")
+for h in (_base.get("history") or []):
+    ok(f"重基线记账有理由（{h.get('date')}）", bool((h.get("reason") or "").strip()),
+       "history 里有一条空理由")
 ok("不再引用 docs/R 编号", tot["refs"] == 0, f"还有 {tot['refs']} 处")
 ok("没有超过 100 字的注释块", tot["long"] == 0, f"还有 {tot['long']} 块")
 _avg = tot["comment_chars"] / max(tot["comment_lines"], 1)

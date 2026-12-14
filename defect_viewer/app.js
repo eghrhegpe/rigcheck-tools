@@ -2704,8 +2704,8 @@ async function loadMappingGate() {
   }
 }
 
-/* finding 高亮：只读 where.verts / where.rows（GLB 全局索引），建独立 Points 叠加层。
-   不碰原网格的 position / UV / 法线 / 材质；索引越界或对拍 REJECT 一律拒涂并在追溯块写原因。 */
+/* finding 高亮：只读 where.verts/rows（GLB 全局索引），独立 Points 叠加层，不动原网格；
+   越界或对拍 REJECT 拒涂，原因写进追溯块。 */
 function clearFindingHighlight() {
   if (hlPts) { scene.remove(hlPts); disposeObj(hlPts); hlPts = null; }
   hlKey = '';
