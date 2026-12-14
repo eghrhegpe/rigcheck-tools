@@ -126,11 +126,12 @@
   "bleed_diag.py::islands.find": {
    "key_space": "vt-index",
    "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成岛并占号",
-   "target_api": "保留本地（编号是合并顺序产物，迁 components 后无法复现）",
+   "target_api": "none",
    "root_policy": "ra→rb（parent[ra]=rb，后出现的角胜出）",
    "output_policy": "编号即对外接口：rasterize 写进 own 栅格、pick_face_island 按 range(N) 取值且并列时大编号优先、CLI --island 是选择器、bleed_diag.json 落 face_island、docs/721 有 island 164 的读数 → E3；直接迁 components 划分相同但标签 30,650/30,742 位不同",
-   "compatibility": "E3（若迁需重放合并顺序复现编号，或改编号规则并重录 --island 与 docs/721）",
-   "status": "pending-uv"
+   "compatibility": "E3：编号是 --island 选择器 / bleed_diag.json face_island / docs/721 的 164；迁 components 划分相同但标签 30,650/30,742 位不同，重放合并顺序可复现但净收益为负",
+   "status": "exception",
+   "exception_reason": "E3 business identifiers depend on union order; migration offers no net benefit without an explicit identifier-versioning decision"
   },
   "component_audit.py::components.find": {
    "key_space": "vertex",
@@ -181,12 +182,13 @@
   },
   "core/uv_island.py::_raw_islands.find": {
    "key_space": "uv-corner",
-   "semantic": "(vi,round(u),round(v)) 角键",
+   "semantic": "R1 顶点×量化 UV：节点 key=(vertex_index, round(u,4), round(v,4))；同面内星形并到首角、跨面传递。不做坐标焊接、不按 vt 索引判等（同坐标异 vt 且异顶点才算不同 key）",
    "target_api": "lazy_union_find + UV 岛 id 规则",
    "root_policy": "ra→rb",
-   "output_policy": "需定契约",
-   "compatibility": "需定契约",
-   "status": "pending-uv"
+   "output_policy": "输出 root→顶点集合（不是顶点划分：key 折成顶点后 2,906 个顶点跨多岛、最多 13 个）；对外编号 L01/R01 = side + 顶点数降序 + 并列按 root（root 是合并顺序产物，E 级未裁）",
+   "compatibility": "未定：算法层已证与 uv_peek.uv_island_labels 逐块相同（golden 408/408、对称差 0）；输入层（bpy 面序/角序/顶点索引）无 bpy 不可验，见 audits/uv_island_r1_entry_audit_2026-12-15.md",
+   "status": "pending-uv",
+   "baseline": "golden 408 岛 / key 30,775 / 前五 956,904,862,826,769 / 输入指纹 b37349b9…；复现 uv_island_entry_probe.py"
   },
   "coverage_lian.py::hair_facts.fin": {
    "key_space": "vertex",
