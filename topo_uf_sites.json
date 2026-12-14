@@ -570,5 +570,15 @@
    "status": "migrated"
   }
  },
- "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。"
+ "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
+ "non_python": [
+  {
+   "file": "defect_viewer/js/uv_islands.js",
+   "language": "javascript",
+   "key_space": "uv-corner",
+   "status": "exception",
+   "why": "浏览器侧独立实现：前端拿不到 core.topo，按 ADR-011 与后端 glb_uv_peek 同口径（共享 UV 顶点）故意保留两份；不迁移",
+   "reference": "docs/decisions/ADR-011-UV岛定义以glb_uv_peek共享UV顶点为准.md"
+  }
+ ]
 }
