@@ -354,3 +354,71 @@ def test_git_index_file_only_kept_for_this_repo():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+# ---- 反向治理：任何进了 index 的新实现都要被审，工作区未暂存的不拦 ----
+# 2026-12-14 取证（18eda3a 漏检）之后补：漏检真因是 SKIP_PRECOMMIT=1，不是索引范围。
+# 这几例把「判词对着 index」这件事钉住，免得将来有人为了「别拦我」把 --index 摘了。
+
+_UF_SRC = (
+    "def f(n):\n"
+    "    p = list(range(n))\n"
+    "\n"
+    "    def find(x):\n"
+    "        while p[x] != x:\n"
+    "            p[x] = p[p[x]]\n"
+    "            x = p[x]\n"
+    "        return x\n"
+    "\n"
+    "    return find\n"
+)
+
+
+def _mini_repo(tmp_path):
+    """最小可审仓：只有扫描器 + 空台账，避免依赖真仓 1900 个文件。"""
+    import shutil
+
+    shutil.copy(HERE / "dupfunc_scan.py", tmp_path / "dupfunc_scan.py")
+    (tmp_path / "topo_uf_sites.json").write_text(
+        '{"schema": 1, "sites": [], "notes": {}}', encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "."], cwd=tmp_path, check=True)
+    return tmp_path
+
+
+def _ufcheck(root, *args):
+    return subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check", *args],
+                          cwd=str(root), capture_output=True, text=True)
+
+
+def test_index_scope_audits_staged_and_ignores_worktree(tmp_path):
+    d = _mini_repo(tmp_path)
+    (d / "bad.py").write_text(_UF_SRC, encoding="utf-8")
+
+    # 没暂存：工作区红、index 绿。这正是 `commit --only` 不会误伤别人的根据。
+    r_tree = _ufcheck(d)
+    r_idx = _ufcheck(d, "--index")
+    assert r_tree.returncode != 0 and "bad.py::f.find" in r_tree.stdout, r_tree.stdout
+    assert r_idx.returncode == 0, r_idx.stdout
+
+    # 暂存即红：进 index 的实现一律审（`--only` 的临时索引也是 index）。
+    subprocess.run(["git", "add", "bad.py"], cwd=d, check=True)
+    r_idx2 = _ufcheck(d, "--index")
+    assert r_idx2.returncode != 0 and "未登记" in r_idx2.stdout, r_idx2.stdout
+
+
+def test_index_scope_registration_closes_the_red(tmp_path):
+    """登记 notes 是唯一放行方式；写完 must 立刻回绿（否则闸门会逼人用 SKIP）。"""
+    d = _mini_repo(tmp_path)
+    (d / "bad.py").write_text(_UF_SRC, encoding="utf-8")
+    subprocess.run(["git", "add", "bad.py"], cwd=d, check=True)
+    assert _ufcheck(d, "--index").returncode != 0
+
+    led = json.loads((d / "topo_uf_sites.json").read_text(encoding="utf-8"))
+    led["notes"]["bad.py::f.find"] = {
+        "key_space": "vertex", "semantic": "夹具", "target_api": "components",
+        "root_policy": "ra→rb", "output_policy": "分组 only",
+        "compatibility": "分组 only", "status": "pending",
+    }
+    (d / "topo_uf_sites.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
+    r = _ufcheck(d, "--index")
+    assert r.returncode == 0, r.stdout
