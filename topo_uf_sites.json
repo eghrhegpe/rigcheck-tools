@@ -43,7 +43,7 @@
   {
    "site": "part/part_seg.py",
    "func": "segment.find",
-   "line": 231
+   "line": 240
   },
   {
    "site": "part/part_split.py",
@@ -124,14 +124,13 @@
    "why": "焊后 unique 顶点空间上求壳（0.1e-5 量化→unique→inv_p），只喂 in_big 掩码与 detail_shells 计数，不读根值"
   },
   "bleed_diag.py::islands.find": {
-   "key_space": "uv-corner",
-   "semantic": "UV 角键连通（面内 ti 成链）",
-   "target_api": "core.topo.lazy_union_find（待 B2-6 定契约）",
-   "root_policy": "rb→ra",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending-uv",
-   "why": "并的是 faces 里的**纹理角标 ti**（vt 空间），不是网格顶点；归 B2-6 UV 角键族，不在 B2-4"
+   "key_space": "vt-index",
+   "semantic": "R3 vt 索引空间：节点=OBJ vt 表条目（len(vt)），判据=同一面内共现（星形并到首角，可跨面传递）。不做坐标量化、不做焊接——两条坐标相同但索引不同的 vt 不连；未引用 vt 自成岛并占号",
+   "target_api": "保留本地（编号是合并顺序产物，迁 components 后无法复现）",
+   "root_policy": "ra→rb（parent[ra]=rb，后出现的角胜出）",
+   "output_policy": "编号即对外接口：rasterize 写进 own 栅格、pick_face_island 按 range(N) 取值且并列时大编号优先、CLI --island 是选择器、bleed_diag.json 落 face_island、docs/721 有 island 164 的读数 → E3；直接迁 components 划分相同但标签 30,650/30,742 位不同",
+   "compatibility": "E3（若迁需重放合并顺序复现编号，或改编号规则并重录 --island 与 docs/721）",
+   "status": "pending-uv"
   },
   "component_audit.py::components.find": {
    "key_space": "vertex",
