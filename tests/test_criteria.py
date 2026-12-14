@@ -283,3 +283,32 @@ class ThreeLevel(unittest.TestCase):
     def test_missing_key_yields_na_not_fail(self):
         s = {r["id"]: r["state"] for r in C.states(self.crit, dict(drag_ratio=1.0))}
         self.assertEqual(s["stiff"], "N/A")
+
+
+class LoadCachedTest(unittest.TestCase):
+    """criteria.load_cached：同路径同版本共享、文件一改就换对象（skirt_eval/gt 共用）。"""
+
+    DOC = {"name": "t", "pass_score": 90, "rules": [
+        {"id": "r", "op": "max", "terms": [{"key": "x", "limit": 1}]}]}
+
+    def test_hit_then_invalidate(self):
+        import os, time
+        cache = {}
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "c.json"
+            p.write_text(json.dumps(self.DOC), encoding="utf-8")
+            a = C.load_cached(p, cache)
+            b = C.load_cached(p, cache)
+            self.assertIs(a, b, "同路径同版本必须命中缓存（否则每帧都重读文件）")
+            doc2 = dict(self.DOC, name="t2")
+            time.sleep(0.01)
+            p.write_text(json.dumps(doc2), encoding="utf-8")
+            os.utime(p)          # 保证 mtime_ns 前进（同秒写两次也能区分）
+            c = C.load_cached(p, cache)
+            self.assertIsNot(a, c, "文件改动后必须重新加载，不许拿回旧对象（假绿来源）")
+            self.assertEqual(c.name, "t2")
+
+    def test_missing_file_raises_not_cached(self):
+        cache = {}
+        with self.assertRaises(Exception):
+            C.load_cached("/tmp/no-such-criteria-file.json", cache)

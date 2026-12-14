@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 CMP = {
@@ -147,8 +148,27 @@ def load(path) -> Criteria:
     return load_json(json.loads(path.read_text(encoding="utf-8")), str(path))
 
 
-def dump(crit: Criteria, path) -> None:
-    Path(path).write_text(json.dumps(crit.to_doc(), ensure_ascii=False, indent=2) + "\n",
+def load_cached(path, cache: dict) -> Criteria:
+    """按 (路径, mtime_ns, size) 缓存加载 —— 同进程里改完判据再读不会拿回旧对象。
+
+    2026-12-13 的坑：只按路径记缓存，测试「改阈值再验」变成假绿。
+    `skirt_eval` / `skirt_gt` 原来各抄一份 12 行 loader，现在共用这里。
+    """
+    p = str(path)
+    try:
+        st = os.stat(p)
+        key = (p, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key is not None and key in cache:
+        return cache[key]
+    v = load(p)
+    if key is not None:
+        cache[key] = v
+    return v
+
+
+def dump(crit: Criteria, path) -> None:    Path(path).write_text(json.dumps(crit.to_doc(), ensure_ascii=False, indent=2) + "\n",
                           encoding="utf-8")
 
 

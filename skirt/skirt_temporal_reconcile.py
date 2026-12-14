@@ -19,7 +19,7 @@ from mathutils import Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
-from skirt_pen_fix_lib import depths, snap  # noqa: E402
+from skirt_pen_fix_lib import depths, measure as _measure, snap  # noqa: E402
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 OUT = ARGS[0]
@@ -46,12 +46,8 @@ def pose_at(f):
 
 
 def measure():
-    bpy.context.view_layer.update()
-    skirt, legs = snap()
-    ds = depths(skirt, legs)
-    mx = max((d.max() if len(d) else 0.0) for d in ds)
-    n = sum(int((d > 1.0).sum()) for d in ds)
-    return mx, n
+    # 计数线与 body 共享一份实现（2026-12-14）：原来三处各抄一遍，1.0mm 是谁的默认没人说得清
+    return _measure(1.0)
 
 
 import numpy as _np  # noqa: E402

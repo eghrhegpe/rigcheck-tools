@@ -19,6 +19,8 @@ import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
+from core.pose import pose_hinge  # noqa: E402  世界系铰链唯一实现
+
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 OUT = _os.path.abspath(argv[0])
 kv = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
@@ -33,15 +35,8 @@ LEG_BONES = ["L_Thigh", "L_Calf", "L_Foot", "R_Thigh", "R_Calf", "R_Foot"]
 
 
 def rot_w(name, ax, deg):
-    pb = arm.pose.bones.get(name)
-    if pb is None:
-        return
-    M = arm.matrix_world @ pb.matrix
-    h = M.translation.copy()
-    M2 = (Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, ax)
-          @ Matrix.Translation(-h) @ M)
-    pb.matrix = arm.matrix_world.inverted() @ M2
-    bpy.context.view_layer.update()
+    # 世界系铰链只留 core.pose.pose_hinge 一份实现（2026-12-14；本件原来是第三份副本）。
+    pose_hinge(arm, name, deg, ax)
 
 
 def reset_pose():

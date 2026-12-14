@@ -5,22 +5,17 @@ w=0 -> build A, w=1 -> build B. Geometry/weights/rig untouched.
 
 usage: blender -b <A.blend> -P skirt_blend_actions.py -- <out.blend> <B.blend> <w>
 """
-import bpy, sys
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-14）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import bpy, sys    # noqa: E402
+from skirt_action_util import fcurves_of  # noqa: E402  唯一实现（2026-12-14）
 from mathutils import Quaternion
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, BB, W = argv[0], argv[1], float(argv[2])
 
 
-def fcurves_of(act):
-    out = []
-    for lay in act.layers:
-        for st in lay.strips:
-            for slot in act.slots:
-                cb = st.channelbag(slot)
-                if cb:
-                    out += list(cb.fcurves)
-    return out
 
 
 def act_of():

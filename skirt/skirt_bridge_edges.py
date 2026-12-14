@@ -9,7 +9,11 @@ onto the neighbour frame. Geometry, weights, rig and spring params untouched.
 
 usage: blender -b <base.blend> -P skirt_bridge_edges.py -- <out.blend> <corr.blend> "b:n:w,b:n:w,..."
 """
-import bpy, sys
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-14）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import bpy, sys    # noqa: E402
+from skirt_action_util import fcurves_of  # noqa: E402  唯一实现（2026-12-14）
 from mathutils import Quaternion
 
 argv = sys.argv[sys.argv.index('--') + 1:]
@@ -18,15 +22,6 @@ PAIRS = [tuple(int(x) if i < 2 else float(x) for i, x in enumerate(it.split(':')
          for it in SPEC.split(',')]
 
 
-def fcurves_of(act):
-    out = []
-    for lay in act.layers:
-        for st in lay.strips:
-            for slot in act.slots:
-                cb = st.channelbag(slot)
-                if cb:
-                    out += list(cb.fcurves)
-    return out
 
 
 def get_action():

@@ -69,6 +69,21 @@ def report(tag, ds):
     return core.report(tag, ds, THRESH)
 
 
+def measure(thresh):
+    """当前帧的 (最大穿深, 超阈点数)。
+
+    `thresh` 是「算超阈」的计数线（不是验收门；验收门在 PenGate/PEN_GATE）。
+    阈值必传——三个实验件（budget_sweep / temporal_reconcile / 旧副本）各抄过一份，
+    默认值一隐，谁也不知道对方按什么数数。
+    """
+    bpy.context.view_layer.update()
+    skirt, legs = snap()
+    ds = depths(skirt, legs)
+    mx = max((d.max() if len(d) else 0.0) for d in ds)
+    n = sum(int((d > thresh).sum()) for d in ds)
+    return mx, n
+
+
 # 旧名下划线名的别名（历史调用方可能按 `L._closed_tree` / `L._depth` 取）
 def _closed_tree(vi, fi, h, d):
     return core.closed_tree(vi, fi, h, d, WELD)
