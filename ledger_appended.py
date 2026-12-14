@@ -109,6 +109,13 @@ def apply(T):
         "what": "平台侧执行权：branch protection + rulesets 九项判据（受保护/要求PR/必需gate/最新/禁force/禁删/管理员不豁免/无绕过名单）",
         "purpose": "本地留痕只到「能发现」，这一步才回答「违规进不进得了 master」；未授权返回 2，绝不把未核验说成达标",
     }
+    # —— 并发提交归属（2026-12-14，GIT-ISOLATION-001）——
+    T["attrib_scope"] = {
+        "file": "attrib_scope.py", "runner": "python", "digest": None,
+        "doc": "docs/decisions/ADR-015",
+        "what": "归属作用域：claim（一人一份清单）/ check（staged 越界与「已被别人提交」）/ commit（只提交认领路径并核 HEAD）/ drift（base..HEAD 里我方文件落在无标记提交）",
+        "purpose": "precommit_paths 只拦下一个提交，救不了正在发生的那次；这一步让「内容在、归属丢」变成可查记录，而不是靠人记得",
+    }
     T["dep_meta"] = {
         "file": "dep_meta.py", "runner": "python", "digest": ("v2", "meta "),
         "doc": "docs/909",
