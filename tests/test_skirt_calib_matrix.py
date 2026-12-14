@@ -70,7 +70,7 @@ class PlanDesign(unittest.TestCase):
 class CommandShape(unittest.TestCase):
     def test_cell_command_uses_shared_measurement(self):
         asset = PLAN["assets"][0]
-        cmd = M.command_for("/blender", Path("/x.blend"), asset, "DEF-thigh.R", 35, "t")
+        cmd = M.command_for("fake-blender", Path("/x.blend"), asset, "DEF-thigh.R", 35, "t")
         self.assertIn(str(M.POSE_FRAMES), cmd, "每格必须走同一个测量实现")
         self.assertEqual(cmd[cmd.index("--bone") + 1], "DEF-thigh.R")
         self.assertEqual(cmd[cmd.index("--angle") + 1], "35")
