@@ -94,36 +94,6 @@ def _normalize_files(T) -> None:
 
 def apply(T):
 
-    # —— GSD 阶段一~三的 4 件 part_*（2026-12-14 搬出字面量区：1370 → 1342）——
-    T["part_manifest"] = {
-        "file": "part/part_manifest.py", "runner": "python", "digest": ("G1 PASS", "壳 "),
-        "doc": "docs/903",
-        "what": "面级资产基线：原始面 →(weld_remap)→ 焊接壳 → manifest，附 G1 六项断言（只读）",
-        "purpose": "GSD 第一阶段：证明每个原始面去了哪里、记录属于哪个版本；不做语义推断（初始全 unknown）",
-        "entry": "partmanifest",
-    }
-    T["part_review"] = {
-        "file": "part/part_review.py", "runner": "python", "digest": ("P0 PASS", "面 "),
-        "doc": "docs/906",
-        "what": "审核工作台 P0/P1：原始文本↔加载器↔proxy↔region 四处逐面对齐 + 只读 proxy（face_id=原始面号）",
-        "purpose": "证明人看到的每个面就是资产里的那个面；proxy 不焊接/不重排/不三角化，绝不写回资产",
-        "entry": "partreview",
-    }
-    T["part_region"] = {
-        "file": "part/part_region.py", "runner": "python", "digest": ("G3 PASS", "region "),
-        "doc": "docs/905",
-        "what": "语义区域层：人工/视觉裁决 → region 面集（多对多壳关系），未认领面自动进 region_unknown",
-        "purpose": "G3：证明单壳可切多语义、多壳可归一语义，且面索引/SHA/覆盖率/冲突都可查",
-        "entry": "partregion",
-    }
-    T["part_classify"] = {
-        "file": "part/part_classify.py", "runner": "python", "digest": ("G2 PASS", "候选 "),
-        "doc": "docs/904",
-        "what": "几何候选规则：结构读数（环状/薄/贴合度/有向体积）→ 候选语义 + 置信度 + 证据，独立 candidates.json",
-        "purpose": "GSD 阶段二：方向性语义（前后/左右/内外）禁止几何下结论；宁可 unknown 也不冒充",
-        "entry": "partclassify",
-    }
-
     # —— 7f744c0 texnormalize（2026-12-14 搬出字面量区：TOOLS 区 7 行撞 1350）——
     T["tex_normalize"] = {"file": "tex_normalize.py", "runner": "python",
         "digest": ("计划：", "→ 改名账"), "doc": "docs/016", "entry": "texnormalize",
