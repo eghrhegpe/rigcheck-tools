@@ -220,6 +220,38 @@ def main() -> int:
     res = T.audit_root(root, only={"角色I"})
     check(len(res["assets"][0]["outfits"][0]["packs"]) == 1, ".fbm 副本只算一包")
 
+    # 6d) 两边都落在容差内 → IDENTITY_AMBIGUOUS（bbox 不是指纹，不二选一）
+    # 单独一套 角色M，避免前面 6a–6c 改写同一文件造成的顺序耦合
+    mo = _outfit(root, "角色M", "寝衣装")
+    mo2 = _outfit(root, "角色M", "私服")
+    _box_obj(mo / "生成源（tripo3d-p2）" / "智能网格" / "M-寝衣装-v4.obj", 0.1515, 0.3735)
+    _box_obj(mo2 / "生成源（tripo3d-p2）" / "智能网格" / "M-私服-v4.obj", 0.150, 0.372)
+    _box_obj(mo2 / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）" / "M-居家服-v4-4k.obj", 0.150, 0.372)
+    for chan in ("basecolor", "normal", "roughness", "metallic"):
+        _write_png(mo2 / "生成源（tripo3d-p2）" / "贴图生成（4Kpbr）" / f"M-居家服-v4_{chan}.jpg", 4096)
+    res = T.audit_root(root, only={"角色M"})
+    row = next(r for r in res["assets"][0]["outfits"] if r["outfit"] == "私服")
+    p4k = next(p for p in row["packs"] if p["form"] == "pack" and "4Kpbr" in p["dir"])
+    check(p4k["identity"] == "ambiguous", "两边都在 2mm 内 → ambiguous")
+    check(any(y["code"] == "IDENTITY_AMBIGUOUS" for y in row["yellow"]), "报 IDENTITY_AMBIGUOUS，要求逐顶点比")
+
+    # 6e) 贴图自带件有 UV、其余网格没有 → MESH_NO_UV，不判版本错配（百可花真实形态）
+    o = _outfit(root, "角色L", "和服")
+    gen = o / "生成源（tripo3d-p2）"
+    _box_obj(gen / "智能网格" / "L-和服-v1.obj", 0.299, 0.358, n=8)      # 无 vt 行
+    _box_obj(gen / "智能网格" / "L-和服-v3.obj", 0.282, 0.375, n=8)
+    uvlines = "o x\n" + "".join(f"v 0.0 0.0 0.0\nvt {i/10:.2f} {i/10:.2f}\n" for i in range(8)) + "f 1 2 3\n"
+    uv_obj = gen / "贴图" / "L-和服-v2.obj"
+    uv_obj.parent.mkdir(parents=True, exist_ok=True)
+    uv_obj.write_text(uvlines, encoding="utf-8")
+    for chan in ("basecolor", "normal", "roughness", "metallic"):
+        _write_png(gen / "贴图生成（8Kpbr）" / f"L-和服-v2_{chan}.jpg", 8192)
+    res = T.audit_root(root, only={"角色L"})
+    row = res["assets"][0]["outfits"][0]
+    check(row["status"] == "YELLOW", "无 UV 不判红（不是版本错配）")
+    check(any(y["code"] == "MESH_NO_UV" for y in row["yellow"]), "报 MESH_NO_UV")
+    check(not any(r["code"] == "VERSION_MISMATCH" for r in row["red"]), "不再判 VERSION_MISMATCH")
+
     # 7b) verify-pair：逐顶点判同一件（身份争议的复核入口）
     same_a = root / "角色K" / "a.obj"
     same_b = root / "角色K" / "b.obj"

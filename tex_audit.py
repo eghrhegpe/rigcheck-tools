@@ -302,7 +302,7 @@ def _droppable(dirname: str) -> bool:
 def scan_outfit(outfit_dir: Path, sibling_outfits):
     """一套服装 → (packs, 网格版本)。packs 是「同一目录 + 同一 item key」的一组四通道。"""
     packs = []
-    mesh_names, glb_by_dir = [], {}
+    mesh_names, glb_by_dir, mesh_uv = [], {}, {}
 
     for root, dirs, files in os.walk(outfit_dir):
         dirs[:] = [d for d in dirs if not _droppable(d)]
@@ -314,6 +314,8 @@ def scan_outfit(outfit_dir: Path, sibling_outfits):
                 continue
             if in_mesh:
                 mesh_names.append(f)
+                if ext == ".obj":
+                    mesh_uv[f] = _uv_sig(r / f)
             if ext == ".glb":
                 glb_by_dir.setdefault(str(r), []).append(r / f)
 
@@ -390,7 +392,7 @@ def scan_outfit(outfit_dir: Path, sibling_outfits):
         pk["glb_extra"] = [c[0].name for c in cands[1:]]
         packs.append(pk)
 
-    return packs, mesh_names
+    return packs, mesh_names, mesh_uv
 
 
 # ---------------------------------------------------------------- 身份：名字 vs 内容
@@ -467,7 +469,7 @@ def _sig(path: Path):
     return None
 
 
-def _bbox_close(a, b, tol=0.002):
+def _bbox_close(a, b, tol=0.0025):
     """只看 bbox，容差 2mm（4K/2K 导出的顶点合并方式不同，顶点数会差一倍）。"""
     if not a or not b:
         return False
@@ -486,6 +488,53 @@ def _dir_sigs(d: Path, skip_texture_packs: bool = True):
             if sg:
                 out.append((q, sg))
     return out
+
+
+def _uv_sig(path: Path):
+    """UV 是否存在的硬证据：vt 行数 + UV bbox。没 UV 的网格根本谈不上套贴图。"""
+    vt, us, vs = 0, [], []
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("vt "):
+                    parts = line.split()
+                    if len(parts) >= 3:
+                        vt += 1
+                        us.append(float(parts[1]))
+                        vs.append(float(parts[2]))
+    except OSError:
+        return None
+    if not vt:
+        return None
+    return {"vt": vt, "bbox": [round(min(us), 3), round(max(us), 3), round(min(vs), 3), round(max(vs), 3)]}
+
+
+def _pack_uv(pack_dir: Path, key: str = ""):
+    """包自带那件的 UV。贴图目录里通常没有 obj（Tripo 把 obj 放在同源别的目录），
+    所以要回到 `生成源（…）/` 一层找件名对得上的 obj——否则永远读到 None，判据形同虚设。"""
+    cand = []
+    if pack_dir.is_dir():
+        cand += sorted(pack_dir.glob("*.obj"))
+    gen = None
+    for q in [pack_dir, *pack_dir.parents]:
+        if q.name.startswith("生成源"):
+            gen = q
+            break
+    if gen:
+        # 这里不排除「贴图*」目录：百可花-v2.obj 就躺在 贴图/ 里，排除掉就永远读不到 UV
+        cand += sorted(gen.rglob("*.obj"))
+    base = _base_key(key) if key else ""
+    for q in cand:
+        if base and base not in q.stem.replace("-", "").replace("_", ""):
+            continue
+        sg = _uv_sig(q)
+        if sg:
+            return sg
+    for q in cand:
+        sg = _uv_sig(q)
+        if sg:
+            return sg
+    return None
 
 
 def _pack_sig(pack_dir: Path):
@@ -564,7 +613,7 @@ def audit_root(root: Path, only=None):
         own_sigs = {}           # outfit 名 → 自身网格签名（懒算，只在需要验身份时用）
         rows = []
         for odir in outfits:
-            packs, mesh_names = scan_outfit(odir, sib)
+            packs, mesh_names, mesh_uv = scan_outfit(odir, sib)
             reds, yellows = [], []
             complete = [p for p in packs if p["complete"]]
             loose = [p for p in complete if p["form"] != "glb_embedded"]
@@ -583,8 +632,16 @@ def audit_root(root: Path, only=None):
                     if sig in seen_mismatch:
                         continue
                     seen_mismatch.add(sig)
-                    reds.append({"code": "VERSION_MISMATCH",
-                                 "msg": f"贴图 {p['versions']} 与网格 {mv}（{p['key']}）无交集"})
+                    pack_uv = _pack_uv(odir / p["dir"], p["key"]) if (odir / p["dir"]).is_dir() else None
+                    others_uv = [mesh_uv.get(n) for n in mesh_names]
+                    if pack_uv and not any(others_uv):
+                        # 贴图配的那件自带 UV，其余世代一根 vt 都没有 → 不是版本错配，是「没 UV 就套不上」
+                        yellows.append({"code": "MESH_NO_UV", "pack": p["dir"],
+                                        "msg": (f"贴图 {p['versions']} 只为 {p['key']}（vt={pack_uv['vt']}）展过 UV；"
+                                                f"网格 {mv} 无 UV，套不上——先展 UV 或只用贴图自带那件")})
+                    else:
+                        reds.append({"code": "VERSION_MISMATCH",
+                                     "msg": f"贴图 {p['versions']} 与网格 {mv}（{p['key']}）无交集"})
             # 名字说你是别人——先验内容，再定罪（2026-12-14 芳乃私服）
             for p in packs:
                 if "CROSS_OUTFIT" not in p["flags"]:
@@ -598,7 +655,10 @@ def audit_root(root: Path, only=None):
                 hit_self = any(_bbox_close(ps, os_sig) for _, ps in pack_sigs for _, os_sig in _sigs(odir.name))
                 hit_other = any(_bbox_close(ps, os_sig) for _, ps in pack_sigs
                                 for _, os_sig in _sigs(p["cross_named"])) if p["cross_named"] else False
-                if hit_self and not hit_other:
+                if hit_self and hit_other:
+                    p["identity"] = "ambiguous"
+                    p["flags"] = [f for f in p["flags"] if f != "CROSS_OUTFIT"] + ["IDENTITY_AMBIGUOUS"]
+                elif hit_self and not hit_other:
                     p["identity"] = "content_matches_self"
                     p["flags"] = [f for f in p["flags"] if f != "CROSS_OUTFIT"] + ["NAME_MISMATCH"]
                 elif hit_other:
@@ -631,7 +691,7 @@ def audit_root(root: Path, only=None):
             summary["outfits"] += 1
             summary[o["status"]] += 1
             key = f"{a['asset']}/{o['outfit']}"
-            if any(p.get("identity") in ("unverified", "content_matches_self") for p in o["packs"]):
+            if any(p.get("identity") in ("unverified", "content_matches_self", "ambiguous") for p in o["packs"]):
                 summary["identity_review"].append(key)
             for r in o["red"]:
                 c = r["code"].lower()
@@ -646,6 +706,8 @@ def _flag_msg(flag, pack):
         "CROSS_OUTFIT": f"文件名指向本资产另一套服装（{pack['key']}），且内容确实是对家的网格",
         "NAME_MISMATCH": f"文件名指向另一套服装（{pack['key']}），但内容与自己网格一致——名字撒谎，内容可用（改名前别当身份）",
         "IDENTITY_UNKNOWN": f"文件名指向另一套服装（{pack['key']}），内容与两边都对不上——证据不足，先人工复核",
+        "IDENTITY_AMBIGUOUS": f"文件名指向另一套服装（{pack['key']}），bbox 与两边都落在容差内——bbox 不是指纹，别二选一，逐顶点比",
+        "MESH_NO_UV": "网格无 UV：贴图套不上，不存在「版本错配」这回事",
         "NAKED_NAME": "目录名不含分辨率标注",
         "NO_VERSION_TOKEN": "贴图文件名无 vN，无法对版本",
     }.get(flag, flag)
@@ -668,7 +730,7 @@ def render_table(res) -> str:
                 flag = " ".join(p["flags"])
                 lines.append(f"  {'·' if p['complete'] else '!'}     {a['asset']} / {o['outfit']} "
                              f":: {p['dir']} [{p['form']}] {size}px {ch} {','.join(p['versions']) or '-'} {flag}")
-            if any(p.get("identity") in ("unverified", "content_matches_self") for p in o["packs"]):
+            if any(p.get("identity") in ("unverified", "content_matches_self", "ambiguous") for p in o["packs"]):
                 summary["identity_review"].append(key)
             for r in o["red"]:
                 lines.append(f"  RED   {a['asset']} / {o['outfit']}: {r['code']} — {r['msg']}")
@@ -685,7 +747,7 @@ def render_md(res) -> str:
     if red_rows:
         md += ["## 红项（现在拿不出可交付贴图）", "", "| 角色 | 服装 | 判词 | 细节 |", "|---|---|---|---|"]
         for asset, o in red_rows:
-            if any(p.get("identity") in ("unverified", "content_matches_self") for p in o["packs"]):
+            if any(p.get("identity") in ("unverified", "content_matches_self", "ambiguous") for p in o["packs"]):
                 summary["identity_review"].append(key)
             for r in o["red"]:
                 md.append(f"| {asset} | {o['outfit']} | {r['code']} | {r['msg']} |")
@@ -714,6 +776,9 @@ def _verify_pair(a: Path, b: Path) -> int:
         print(f"× 读不到顶点：{a} / {b}", file=sys.stderr)
         return 2
     print(f"A {a.name}: {len(va)} v | B {b.name}: {len(vb)} v")
+    for tag, q in (("A", a), ("B", b)):
+        uv = _uv_sig(q)
+        print(f"  {tag} UV: " + (f"vt={uv['vt']} bbox={uv['bbox']}" if uv else "无（套不上任何贴图）"))
     if len(va) == len(vb):
         import math
         mx = max(math.dist(p, q) for p, q in zip(va, vb))

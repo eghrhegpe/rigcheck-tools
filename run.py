@@ -5091,6 +5091,106 @@ def cmd_texaudit(a) -> int:
     return tex_audit.main(argv)
 
 
+def cmd_assetgate(a) -> int:
+    """资产闸门：把「改名/贴图/工具/结论」四道现成检查收成一个入口（不开 Blender）。
+
+    为什么（2026-12-14）：四仓各自提交成功 ≠ 语义一致。一次改名要连带 MTL、工具路径、
+    审计基线、文档、结论台账；让每个人记 4 条命令，就等于没人跑。
+    分级（别让历史债卡住无关提交）：
+      BLOCK  贴图布局违规、工具台账红、结论台账错 —— 都是「这次改动造成的」
+      WARN   贴图审计的既有红项；只有**新增**红项才升级 BLOCK
+    """
+    import subprocess, sys as _sys
+    ok, blocks, warns = True, [], []
+
+    def _run(label, argv, timeout=900):
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+    root = Path(a.path).resolve()
+    here = Path(__file__).parent
+
+    # 1) 贴图布局（改名闸）
+    rc, out = _run("texnormalize", [_sys.executable, str(here / "tex_normalize.py"),
+                                    "--root", str(root / "rigcheck-assets"), "--check"])
+    if rc:
+        ok = False
+        blocks.append(("texnormalize", out.strip().splitlines()[-1] if out.strip() else f"rc={rc}"))
+        print(f"[FAIL] texnormalize\n       {out.strip().splitlines()[-1] if out.strip() else ''}")
+    else:
+        print("[PASS] texnormalize")
+
+    # 2) 工具台账（收编闸）
+    rc, out = _run("toollint", [_sys.executable, str(here / "run.py"), "toollint", str(root)])
+    if rc:
+        ok = False
+        blocks.append(("toollint", "见上方明细"))
+        print("[FAIL] toollint")
+    else:
+        print("[PASS] toollint")
+
+    # 3) 结论台账（证据闸）
+    rc, out = _run("claim_ledger", [_sys.executable, str(here / "claim_ledger.py"), "check",
+                                   "--file", str(root / "docs" / "claims" / "claims.jsonl"),
+                                   "--md", str(root / "docs" / "claims" / "CLAIMS.md")])
+    if rc:
+        ok = False
+        blocks.append(("claim_ledger", "结论台账有错（DUP/NO_REPLAY/STALE…）"))
+        print("[FAIL] claim_ledger")
+    else:
+        print("[PASS] claim_ledger")
+
+    # 4) 贴图审计：只把「新增红项」当阻断
+    prev = set()
+    prev_file = here / "reports" / "texture" / "textures.json"
+    if prev_file.exists():
+        try:
+            import json as _json
+            d = _json.loads(prev_file.read_text(encoding="utf-8"))
+            for as_ in d.get("assets", []):
+                for o in as_.get("outfits", []):
+                    for r_ in o.get("red", []):
+                        prev.add((as_["asset"], o["outfit"], r_["code"]))
+        except Exception:
+            prev = set()
+    rc, out = _run("texaudit", [_sys.executable, str(here / "tex_audit.py"),
+                                "--root", str(root / "rigcheck-assets"), "--quiet",
+                                "--json", str(here / "reports" / "texture" / "textures.json")])
+    cur = set()
+    try:
+        import json as _json
+        d = _json.loads(prev_file.read_text(encoding="utf-8"))
+        for as_ in d.get("assets", []):
+            for o in as_.get("outfits", []):
+                for r_ in o.get("red", []):
+                    cur.add((as_["asset"], o["outfit"], r_["code"]))
+    except Exception:
+        cur = set()
+    new_reds = sorted(cur - prev)
+    kept = sorted(cur & prev)
+    if new_reds:
+        ok = False
+        blocks.append(("texaudit", f"新增红项 {len(new_reds)}"))
+        print(f"[FAIL] texaudit  新增红项 {len(new_reds)}：")
+        for t in new_reds:
+            print("       " + " / ".join(t))
+    else:
+        print(f"[PASS] texaudit  既有红项 {len(kept)} 条（记着不阻断）")
+    if kept:
+        warns.append(("texaudit", f"既有红项 {len(kept)} 条"))
+
+    print("-" * 30)
+    if ok:
+        print("Asset Gate: PASS" + (f"（{len(warns)} 条告警）" if warns else ""))
+        for w in warns:
+            print(f"  WARN {w[0]}: {w[1]}")
+        return 0
+    print("Asset Gate: BLOCKED")
+    for b in blocks:
+        print(f"  BLOCK {b[0]}: {b[1]}")
+    return 1
+
+
 def cmd_texnormalize(a) -> int:
     """贴图存放/命名收敛：把 22 套服装的贴图目录与文件名压回唯一规则（不开 Blender）。
 
@@ -6631,6 +6731,11 @@ def _parse_tex(sub, common):
     ta.add_argument("--verify-pair", nargs=2, metavar=("A", "B"),
                     help="两件网格逐顶点比：判「名字说 A、内容是 B」的身份争议")
     ta.set_defaults(func=cmd_texaudit)
+
+    ag = sub.add_parser("assetgate", help="资产闸门：texnormalize/toollint/claim_ledger/texaudit 一个入口（不开 Blender）",
+                        parents=[common])
+    ag.add_argument("--path", default=".", help="主仓根（默认当前目录）")
+    ag.set_defaults(func=cmd_assetgate)
 
     tn = sub.add_parser("texnormalize", help="贴图存放/命名收敛：plan/apply/check（不开 Blender，docs/901）",
                         parents=[common])

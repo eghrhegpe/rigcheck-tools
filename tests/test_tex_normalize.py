@@ -140,7 +140,22 @@ def main() -> int:
     again = N.plan_root(root)
     check(again["ops"] == [], "二次 plan 是 0 op")
 
-    # 7) 归一后四通道仍齐（不是搬丢了）
+    # 7) 中断恢复：只执行前一半 op（模拟 apply 被杀），再跑一次必须能收敛
+    #    幂等不只是「连跑两次一样」，还包括「半途而死能接着走」（2026-12-14 两次回滚的教训）
+    for chan in CH:
+        _write_png(root / "角色F" / "制服" / "生成源（tripo3d-p2）" / "贴图" / f"F-制服_副本-v6_{chan}.jpg", 2048)
+    plan_f = N.plan_root(root, only={"角色F"})
+    check(len(plan_f["ops"]) >= 2, "半途用例本身要有多条 op")
+    half = dict(plan_f)
+    half["ops"] = plan_f["ops"][: max(1, len(plan_f["ops"]) // 2)]
+    N.apply_plan(half)                       # 半途
+    mid = N.plan_root(root, only={"角色F"})
+    check(mid["ops"], "半途后还剩没做的 op（不会假装完成）")
+    N.apply_plan(N.plan_root(root, only={"角色F"}))   # 接着走
+    check(N.plan_root(root, only={"角色F"})["ops"] == [], "中断后重跑能收敛到 0 op")
+    check(N.check_root(root) == [], "中断恢复后 check 0 违规")
+
+    # 8) 归一后四通道仍齐（不是搬丢了）
     row = T.audit_root(root)["assets"]
     check(row, "归一后还能审计出服装")
 
