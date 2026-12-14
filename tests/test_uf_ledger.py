@@ -73,6 +73,22 @@ def test_line_drift_is_info_only():
     assert err == [] and info, (err, info)
 
 
+def test_doc_stale_is_error():
+    sites, doc = D.uf_scan(), D.uf_load()
+    text = D.uf_render(sites, doc)
+    tmp = Path(tempfile.mkdtemp()) / "d.md"
+    tmp.write_text(f"x\n{D.UF_BEGIN}\n手改过的块\n{D.UF_END}\n", encoding="utf-8")
+    assert "过期" in D.uf_doc_problem(tmp, text)
+    tmp.write_text(f"x\n{D.UF_BEGIN}\n{text}\n{D.UF_END}\n", encoding="utf-8")
+    assert D.uf_doc_problem(tmp, text) == ""
+
+
+def test_doc_problem_no_marker():
+    tmp = Path(tempfile.mkdtemp()) / "d.md"
+    tmp.write_text("没有标记\n", encoding="utf-8")
+    assert D.uf_doc_problem(tmp, "任意") == ""
+
+
 def test_cli_check_rc():
     r = subprocess.run([sys.executable, "dupfunc_scan.py", "--uf-ledger", "check"],
                        cwd=HERE, capture_output=True, text=True)

@@ -199,6 +199,20 @@ def uf_render(sites, doc) -> str:
 UF_BEGIN, UF_END = "<!-- uf-ledger -->", "<!-- /uf-ledger -->"
 
 
+def uf_doc_problem(path, text) -> str:
+    """文档块与现算不一致 → 返回问题描述；一致/无标记 → 空串。"""
+    try:
+        src = Path(path).read_text(encoding="utf-8")
+    except OSError as e:
+        return f"读不到 {path}（{e}）"
+    if UF_BEGIN not in src or UF_END not in src:
+        return ""
+    block = src.split(UF_BEGIN, 1)[1].split(UF_END, 1)[0].strip()
+    if block != text.strip():
+        return f"文档块过期：{path}（跑 --uf-ledger render --apply 刷新）"
+    return ""
+
+
 def uf_apply(path, text) -> bool:
     p = Path(path)
     src = p.read_text(encoding="utf-8")
@@ -214,13 +228,18 @@ def uf_apply(path, text) -> bool:
     return True
 
 
-def uf_ledger(mode: str, apply_to=None) -> int:
+def uf_ledger(mode: str, apply_to=None, doc_path=None) -> int:
     sites, doc = uf_scan(), uf_load()
     if mode == "write":
         uf_write(sites, doc)
         print(f"topo_uf_sites.json：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件")
         return 0
     err, info = uf_check(sites, doc)
+    text = uf_render(sites, doc)
+    if doc_path:
+        bad = uf_doc_problem(doc_path, text)
+        if bad:
+            err.append(bad)
     for e in err:
         print("× " + e)
     print(f"uf-ledger：{len(sites)} 站点 / {len({s['site'] for s in sites})} 文件；"
@@ -230,7 +249,6 @@ def uf_ledger(mode: str, apply_to=None) -> int:
     if info and info[0].startswith("行号漂移"):
         pass                      # 漂移只报数，不阻断：写文档的人不该被行号逼着改
     if mode == "render":
-        text = uf_render(sites, doc)
         if apply_to:
             return 0 if uf_apply(apply_to, text) else 1
         print(text)
@@ -248,10 +266,11 @@ def main():
                     help="并查集站点台账：write 现算行号入 JSON / check 判未登记与回潮 / "
                          "render 出文档块（配 --apply 写回）")
     ap.add_argument("--apply", help="render 的目标文档（需含 <!-- uf-ledger --> 标记）")
+    ap.add_argument("--doc", help="check 时顺带比对的目标文档（块 != 现算即红）")
     a = ap.parse_args()
 
     if a.uf_ledger:
-        return uf_ledger(a.uf_ledger, a.apply)
+        return uf_ledger(a.uf_ledger, a.apply, a.doc)
 
     groups = defaultdict(list)
     bad = 0

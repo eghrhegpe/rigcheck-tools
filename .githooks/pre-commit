@@ -24,6 +24,38 @@ if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-fil
   fi
 fi
 
+
+# ── 并查集台账（2026-12-14）──
+# 42 处并查集站点只允许两种状态：`notes` 里有归属，或已迁并留档（migrated）。
+# 新抄一份 find/union 不登记 = 红；迁走后实现没删干净（migrated 回潮）= 红；
+# 文档块与现算不一致 = 红。**行号漂移只报数不拦**：行号只住
+# `_rigcheck/topo_uf_sites.json`，跑 `--uf-ledger write` 刷新即可，不该逼人改文档。
+# 只在「本次动了 .py / 台账 JSON / 台账文档」时跑（全仓 AST，约 2s）。
+if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-filter=ACM \
+     | grep -qE '(\.py$|topo_uf_sites\.json|docs/1204-)'; then
+  uf="$root/_rigcheck/dupfunc_scan.py"
+  [ -f "$uf" ] || uf="$root/dupfunc_scan.py"
+  if [ -f "$uf" ]; then
+    ufdir=$(cd "$(dirname "$uf")" && pwd)
+    ufmain=""
+    [ -d "$ufdir/../docs" ] && ufmain=$(cd "$ufdir/.." && pwd)
+    [ -z "$ufmain" ] && [ -d "$root/docs" ] && ufmain="$root"
+    ufdoc=""
+    [ -n "$ufmain" ] && for f in "$ufmain"/docs/1204-*.md; do [ -f "$f" ] && ufdoc="$f" && break; done
+    if [ -n "$ufdoc" ]; then
+      ufout=$(cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check --doc "$ufdoc" 2>&1)
+    else
+      ufout=$(cd "$ufdir" && python3 dupfunc_scan.py --uf-ledger check 2>&1)
+    fi
+    ufrc=$?
+    printf '%s\n' "$ufout" | grep -E 'uf-ledger|^× |行号漂移' | head -12
+    if [ "$ufrc" -ne 0 ] && [ "${UF_GATE:-1}" = "1" ]; then
+      echo "UF_GATE: 并查集台账有未登记/回潮/文档过期（上面 × 那行）。先登记 notes、迁移或 render --apply；急用 SKIP_PRECOMMIT=1。" >&2
+      exit 4
+    fi
+  fi
+fi
+
 tool="$root/_rigcheck/precommit_paths.py"
 [ -f "$tool" ] || tool="$root/precommit_paths.py"
 if [ -f "$tool" ]; then
