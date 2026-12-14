@@ -1,0 +1,31 @@
+{
+ "schema": "skirt_freeze/1",
+ "round": "B08+B06 修复轮",
+ "purpose": "新绑定身份的哈希清单；任何读数要复核先核这里",
+ "items": {
+  "skirt/skirt_binding_gate.py": "d5f663a2d5b601f33c16c6d58f6b5a976aa957dc88d202164431ef75c4e23418",
+  "skirt/skirt_side_fix.py": "0429d50bf029b42e5a82f4893ca30c4044ff31ba9cdc7ad91f6792b7c7a5af51",
+  "skirt/skirt_weight_trim.py": "a046789a9d1b5cc83629b8382b8e1cee84c62becacfe140140923cc8b9d0b7f9",
+  "skirt/skirt_residual_audit.py": "7798c8b525a87f08d5743d8744a56f5ea24d529f2d4c41f2f89b0d870b3ed100",
+  "skirt/skirt_abduction_diag.py": "7b296d0ac7b4b5f020fbbebc36a3dab99fa26797d3d2d773fc228e7164236e2a",
+  "skirt/skirt_pose_frames.py": "eee8d8d536c6e4be59f0fd45d1343efaa280d6a170211d745a009e9873b38a8b",
+  "skirt/skirt_follow.py": "a79147cb5281b6ed120e607f2e7c7ac65293b459ae031781ee901e6ce3202b39",
+  "baselines/skirt_binding_gate_card2.json": "12eaf1829872ce22097cfc96614890ac32b9aa3f25d8875af9545b8bafd29a5a",
+  "baselines/skirt_binding_gate_card2_fixed.json": "b31c51e8da49dc87826ae6f13a7f7a3dc2e9e3edaee1ec79e1f227617b694733",
+  "baselines/skirt_side_fix_card2.json": "a3c3df72dce1fa39cf32c38fc9586e3f4878f85415378f08a309f8e4fb598b2f",
+  "baselines/skirt_weight_trim_card2.json": "143f43fc83091396043e7c275211bb2b2d5c5f11c3eef85e57d01a04d51d9f44",
+  "baselines/skirt_residual_audit.json": "8b2057fe6567691bb57a65c6af4271147d769a382df4bfbcf60348e058921f8e",
+  "baselines/skirt_abduction_diag.json": "47554f9ee86d24dc4aa65a76c9462e9feb5ccfe534381c2426be95e81d5a33ff",
+  "asset:card2_repaired": "7fabec7566f703316bc7e644660d1238be748526a37a0115675722c5f5c0028f"
+ },
+ "identity_change": {
+  "skeleton_signature": "未变（骨名未改）",
+  "weight_revision": "已变（四肢组归属交换 + 交叉权重清除 + 4 影响裁剪）",
+  "consequence": "36 格旧读数属于旧权重身份，只作历史；新读数必须在新身份上重跑"
+ },
+ "not_frozen": [
+  "穿透阈值（仍 null）",
+  "外展族读数（待 abduct 轴重采）",
+  "P2a-2 角度扫描（未做）"
+ ]
+}

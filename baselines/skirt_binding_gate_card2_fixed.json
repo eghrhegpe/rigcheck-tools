@@ -1,0 +1,261 @@
+{
+ "schema": "skirt_binding_gate_card2/1",
+ "gate": "BindingGate",
+ "gate_rev": 1,
+ "state": "repaired_asset",
+ "asset": {
+  "blend": "card2_sided_trim4_protect_thigh.blend",
+  "sha256": "7fabec7566f703316bc7e644660d1238be748526a37a0115675722c5f5c0028f"
+ },
+ "verdict": "PASS",
+ "counts": {
+  "PASS": 8,
+  "FAIL": 0,
+  "SKIP": 0,
+  "UNVERIFIED": 0
+ },
+ "rules": [
+  {
+   "rule": "B01_objects_present",
+   "status": "PASS",
+   "detail": "网格/骨架齐",
+   "evidence": {
+    "armature": "RIG-geo",
+    "cloth": [
+     "cloth_long",
+     "cloth_top"
+    ]
+   }
+  },
+  {
+   "rule": "B02_skirt_chain",
+   "status": "PASS",
+   "detail": "8 列 × 3 层齐全",
+   "evidence": {
+    "root_parent": "DEF-pelvis.L"
+   }
+  },
+  {
+   "rule": "B03_required_groups",
+   "status": "PASS",
+   "detail": "必需顶点组齐",
+   "evidence": {}
+  },
+  {
+   "rule": "B04_weight_finite",
+   "status": "PASS",
+   "detail": "非有限 0 / 负权重 0",
+   "evidence": {
+    "nonfinite": 0,
+    "negative": 0
+   }
+  },
+  {
+   "rule": "B05_weight_normalized",
+   "status": "PASS",
+   "detail": "越界顶点 0（容差 0.010）",
+   "evidence": {
+    "nonnormalized": 0,
+    "tol": 0.01
+   }
+  },
+  {
+   "rule": "B06_max_influences",
+   "status": "PASS",
+   "detail": "超 4 影响顶点 0 / 实测最大 4",
+   "evidence": {
+    "over4": 0,
+    "max_influences": 4,
+    "per_object": {}
+   }
+  },
+  {
+   "rule": "B07_follow_declared",
+   "status": "PASS",
+   "detail": "bone_follow / 7fb0f07055166269",
+   "evidence": {
+    "driver_bones": [
+     "DEF-thigh.L",
+     "DEF-thigh.R"
+    ]
+   }
+  },
+  {
+   "rule": "B08_side_binding",
+   "status": "PASS",
+   "detail": "跨侧驱动网格：无",
+   "evidence": {
+    "mismatched": [],
+    "bone_head_x": {
+     "DEF-thigh.L": 0.0308,
+     "DEF-thigh.R": -0.0308
+    },
+    "detail": {}
+   }
+  }
+ ],
+ "weights": {
+  "vertices_checked": 48873,
+  "nonfinite": 0,
+  "negative": 0,
+  "nonnormalized": 0,
+  "over4": 0,
+  "max_influences": 4,
+  "sum_tol": 0.01,
+  "per_object": {
+   "arm_L": {
+    "verts": 4503,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": -0.2352,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "arm_R": {
+    "verts": 4225,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.2368,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "cloth_long": {
+    "verts": 15654,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.0145,
+    "thigh_L": 962.8,
+    "thigh_R": 908.7,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   },
+   "cloth_top": {
+    "verts": 12327,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.0028,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "foot_L": {
+    "verts": 609,
+    "over4": 0,
+    "max_influences": 3,
+    "centroid_x": -0.0672,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "foot_R": {
+    "verts": 351,
+    "over4": 0,
+    "max_influences": 3,
+    "centroid_x": 0.079,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "hand_L": {
+    "verts": 870,
+    "over4": 0,
+    "max_influences": 2,
+    "centroid_x": -0.2997,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "hand_R": {
+    "verts": 727,
+    "over4": 0,
+    "max_influences": 2,
+    "centroid_x": 0.3001,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "head": {
+    "verts": 7090,
+    "over4": 0,
+    "max_influences": 3,
+    "centroid_x": 0.0002,
+    "thigh_L": 0.0,
+    "thigh_R": 0.0,
+    "dominant_thigh": null,
+    "side_ok": null
+   },
+   "leg_L": {
+    "verts": 1209,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": -0.0479,
+    "thigh_L": 0.0,
+    "thigh_R": 385.5,
+    "dominant_thigh": "DEF-thigh.R",
+    "side_ok": true
+   },
+   "leg_R": {
+    "verts": 1308,
+    "over4": 0,
+    "max_influences": 4,
+    "centroid_x": 0.0481,
+    "thigh_L": 304.6,
+    "thigh_R": 0.0,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   }
+  }
+ },
+ "side_binding": {
+  "bone_head_x": {
+   "DEF-thigh.L": 0.0308,
+   "DEF-thigh.R": -0.0308
+  },
+  "facing": "+Y（趾尖与头部同时朝 +Y）→ 解剖左 = -X",
+  "meshes": {
+   "cloth_long": {
+    "centroid_x": 0.0145,
+    "thigh_L": 962.8,
+    "thigh_R": 908.7,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   },
+   "leg_L": {
+    "centroid_x": -0.0479,
+    "thigh_L": 0.0,
+    "thigh_R": 385.5,
+    "dominant_thigh": "DEF-thigh.R",
+    "side_ok": true
+   },
+   "leg_R": {
+    "centroid_x": 0.0481,
+    "thigh_L": 304.6,
+    "thigh_R": 0.0,
+    "dominant_thigh": "DEF-thigh.L",
+    "side_ok": true
+   }
+  },
+  "mismatched": []
+ },
+ "pipeline": [
+  "skirt_side_fix.py --out sided.blend",
+  "skirt_weight_trim.py --policy protect_thigh --out trimmed.blend",
+  "skirt_binding_gate.py --probe / --report"
+ ],
+ "headline": [
+  "B01–B08 全 PASS",
+  "最大影响数 4，超限 0",
+  "跨侧驱动 0",
+  "cloth_long thigh 质量 962.8 / 908.7（未塌）"
+ ],
+ "note": "新绑定身份；旧身份判定同样保留，不许覆盖"
+}

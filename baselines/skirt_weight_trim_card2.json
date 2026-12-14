@@ -1,0 +1,792 @@
+{
+ "schema": "skirt_weight_trim/1",
+ "question": "满足 4 影响上限的裁剪，会不会顺手改掉裙摆的受力关系",
+ "answer": "主导组一个没变（11 个网格全 0 变化），但形变确实变了；两条策略差一倍：naive 最大 9.96mm / p99 5.90mm，protect_thigh 最大 5.98mm / p99 2.51mm。默认采用 protect_thigh。",
+ "metric_definition": {
+  "pose_delta": "同一骨架、同一姿态下，裁剪件与原件逐顶点世界坐标差的 max/mean/p99",
+  "dominant_changed": "主导组（权重最大的组）改变的顶点数，要求 0",
+  "thigh_mass_retained": "cloth_long 上 DEF-thigh.* 权重总和保留比例"
+ },
+ "policies": {
+  "naive": {
+   "stats": {
+    "arm_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 4503
+    },
+    "arm_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 4225
+    },
+    "cloth_long": {
+     "changed_verts": 4878,
+     "removed_weight_sum": 97.58,
+     "max_sum_err": 9.97638562694192e-06,
+     "verts": 15654
+    },
+    "cloth_top": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 12327
+    },
+    "foot_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 609
+    },
+    "foot_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 3.725290298461914e-08,
+     "verts": 351
+    },
+    "hand_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 2.9802322387695312e-08,
+     "verts": 870
+    },
+    "hand_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 2.9802322387695312e-08,
+     "verts": 727
+    },
+    "head": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 7090
+    },
+    "leg_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 1209
+    },
+    "leg_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 1308
+    }
+   },
+   "pose_delta": {
+    "rest": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    },
+    "flex43": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 8.463,
+      "mean_mm": 0.183,
+      "p99_mm": 3.783
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    },
+    "flex43_L": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 7.475,
+      "mean_mm": 0.177,
+      "p99_mm": 4.35
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    },
+    "abduct50": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 9.961,
+      "mean_mm": 0.305,
+      "p99_mm": 5.897
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    }
+   },
+   "dominant_changed": {
+    "arm_L": 0,
+    "arm_R": 0,
+    "cloth_long": 0,
+    "cloth_top": 0,
+    "foot_L": 0,
+    "foot_R": 0,
+    "hand_L": 0,
+    "hand_R": 0,
+    "head": 0,
+    "leg_L": 0,
+    "leg_R": 0
+   },
+   "thigh_mass": {
+    "arm_L": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "arm_R": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "cloth_long": {
+     "before": 1812.8,
+     "after": 1720.7,
+     "retained_pct": 94.9
+    },
+    "cloth_top": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "foot_L": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "foot_R": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "hand_L": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "hand_R": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "head": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "leg_L": {
+     "before": 385.5,
+     "after": 385.5,
+     "retained_pct": 100.0
+    },
+    "leg_R": {
+     "before": 304.6,
+     "after": 304.6,
+     "retained_pct": 100.0
+    }
+   },
+   "max_influences_after": {
+    "arm_L": 4,
+    "arm_R": 4,
+    "cloth_long": 4,
+    "cloth_top": 4,
+    "foot_L": 3,
+    "foot_R": 3,
+    "hand_L": 2,
+    "hand_R": 2,
+    "head": 3,
+    "leg_L": 4,
+    "leg_R": 4
+   },
+   "pass": true
+  },
+  "protect_thigh": {
+   "stats": {
+    "arm_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 4503
+    },
+    "arm_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 4225
+    },
+    "cloth_long": {
+     "changed_verts": 4878,
+     "removed_weight_sum": 620.54,
+     "max_sum_err": 9.97638562694192e-06,
+     "verts": 15654
+    },
+    "cloth_top": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 12327
+    },
+    "foot_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 609
+    },
+    "foot_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 3.725290298461914e-08,
+     "verts": 351
+    },
+    "hand_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 2.9802322387695312e-08,
+     "verts": 870
+    },
+    "hand_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 2.9802322387695312e-08,
+     "verts": 727
+    },
+    "head": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 7090
+    },
+    "leg_L": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 1209
+    },
+    "leg_R": {
+     "changed_verts": 0,
+     "removed_weight_sum": 0.0,
+     "max_sum_err": 4.470348358154297e-08,
+     "verts": 1308
+    }
+   },
+   "pose_delta": {
+    "rest": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    },
+    "flex43": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 5.157,
+      "mean_mm": 0.095,
+      "p99_mm": 1.748
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    },
+    "flex43_L": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 4.786,
+      "mean_mm": 0.102,
+      "p99_mm": 2.157
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    },
+    "abduct50": {
+     "arm_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "arm_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "cloth_long": {
+      "max_mm": 5.981,
+      "mean_mm": 0.141,
+      "p99_mm": 2.507
+     },
+     "cloth_top": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "foot_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "hand_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "head": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_L": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     },
+     "leg_R": {
+      "max_mm": 0.0,
+      "mean_mm": 0.0,
+      "p99_mm": 0.0
+     }
+    }
+   },
+   "dominant_changed": {
+    "arm_L": 0,
+    "arm_R": 0,
+    "cloth_long": 0,
+    "cloth_top": 0,
+    "foot_L": 0,
+    "foot_R": 0,
+    "hand_L": 0,
+    "hand_R": 0,
+    "head": 0,
+    "leg_L": 0,
+    "leg_R": 0
+   },
+   "thigh_mass": {
+    "arm_L": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "arm_R": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "cloth_long": {
+     "before": 1812.8,
+     "after": 1871.5,
+     "retained_pct": 103.2
+    },
+    "cloth_top": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "foot_L": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "foot_R": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "hand_L": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "hand_R": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "head": {
+     "before": 0,
+     "after": 0,
+     "retained_pct": null
+    },
+    "leg_L": {
+     "before": 385.5,
+     "after": 385.5,
+     "retained_pct": 100.0
+    },
+    "leg_R": {
+     "before": 304.6,
+     "after": 304.6,
+     "retained_pct": 100.0
+    }
+   },
+   "max_influences_after": {
+    "arm_L": 4,
+    "arm_R": 4,
+    "cloth_long": 4,
+    "cloth_top": 4,
+    "foot_L": 3,
+    "foot_R": 3,
+    "hand_L": 2,
+    "hand_R": 2,
+    "head": 3,
+    "leg_L": 4,
+    "leg_R": 4
+   },
+   "pass": true
+  }
+ },
+ "chosen": "protect_thigh",
+ "caveat": "裁剪只解决导出/运行时兼容；穿透读数必须在裁剪后的新身份上重测，不许沿用旧值",
+ "provenance": {
+  "raw": [
+   "trim_naive.json",
+   "trim_protect_thigh.json"
+  ],
+  "sha256": {
+   "trim_naive.json": "ce10173ae3172b5e53ca9f19fe1c8ebba0a323f20083ab2940a70c837068f0ff",
+   "trim_protect_thigh.json": "c7570c01c70c1fe05975e05879627280e4ad5f93186c1ac0db3f2576f407c46b"
+  }
+ }
+}

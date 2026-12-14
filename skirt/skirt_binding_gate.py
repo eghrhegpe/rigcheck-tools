@@ -211,6 +211,7 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
         gname = {vg.index: vg.name for vg in o.vertex_groups}
         o_over4 = 0
         o_max = 0
+        o_wL = o_wR = 0.0      # 必须按件累计：放在顶点循环里会被每点重置（曾因此把 932 报成 0.1）
         # 网格侧别按几何质心 x 的符号判（不靠名字；名字层在本仓已出过错）
         mw = o.matrix_world
         cx = sum((mw @ v.co).x for v in o.data.vertices) / max(len(o.data.vertices), 1)
@@ -233,8 +234,10 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
                 nm = gname.get(g.group, "")
                 if nm == "DEF-thigh.R":
                     wR += wv
+                    o_wR += wv
                 elif nm == "DEF-thigh.L":
                     wL += wv
+                    o_wL += wv
             max_inf = max(max_inf, n_inf)
             o_max = max(o_max, n_inf)
             if n_inf > MAX_INFLUENCES:
@@ -247,7 +250,8 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
             if (not mesh_is_left) and wL > 1e-4 and wR <= 1e-4:
                 cross_R += 1
             max_cross = max(max_cross, min(wL, wR))
-        dom = "DEF-thigh.L" if wL > wR else ("DEF-thigh.R" if wR > wL else None)
+        dom = "DEF-thigh.L" if o_wL > o_wR else ("DEF-thigh.R" if o_wR > o_wL else None)
+        wL, wR = o_wL, o_wR
         per_obj[o.name] = {"verts": len(o.data.vertices), "over4": o_over4, "max_influences": o_max,
                            "centroid_x": round(cx, 4), "thigh_L": round(wL, 1), "thigh_R": round(wR, 1),
                            "dominant_thigh": dom,

@@ -181,6 +181,15 @@ def apply(T):
     T["skirt_column_gap"] = {"file": "skirt/skirt_column_gap.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "穿透点方位归桶：落在裙骨列上、中间带还是列间缝（8 列 45° 等分），验证残余穿透是否集中在缝"}
+    T["skirt_side_fix"] = {"file": "skirt/skirt_side_fix.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "B08 侧映射修复：按权重质量数据驱动交换肢体网格 L/R 顶点组 + 清除跨侧残留 + 单骨隔离验证；中线骨与包裹件显式跳过"}
+    T["skirt_weight_trim"] = {"file": "skirt/skirt_weight_trim.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "B06 四影响裁剪：naive / protect_thigh 两策略，逐姿态量几何位移差、主导组变化、thigh 质量保留；只解兼容性不谈穿透"}
+    T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
     T["skirt_residual_audit"] = {"file": "skirt/skirt_residual_audit.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "残余穿透点归属审计：R1 最近列 / R2 主导权重 / R3 方位扇区三规则并列，显式报分歧；附深度分布与逐帧持续性"}

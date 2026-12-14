@@ -1,0 +1,169 @@
+{
+ "schema": "skirt_side_fix/1",
+ "decision": "换顶点组归属，不改骨名",
+ "why_not_rename": [
+  "blend 内无 action / constraint / driver 引用骨名（n_actions=0）——不是不能改，是改了会破坏可追溯性",
+  "布片 cloth_long 的 thigh 权重本来落在同名骨那一侧（空间正确），四肢落在对侧（镜像正确）",
+  "改骨名会把布片一起推翻，且历史上所有以骨名为键的读数会指向另一根骨"
+ ],
+ "bone_naming_convention": {
+  "finding": "骨名侧 = 解剖侧的反面：DEF-thigh.L 在 x=+0.031，朝向 +Y ⇒ 解剖左 = −X",
+  "mesh_naming": "网格名与解剖一致（leg_L 在 −X）",
+  "rule": "报告里写 side 必须同时写 bone 名与几何侧；外展族旧读数因此不可引用"
+ },
+ "swaps": [
+  {
+   "mesh": "arm_L",
+   "base": "DEF-upper_arm",
+   "action": "L->R"
+  },
+  {
+   "mesh": "arm_R",
+   "base": "DEF-upper_arm",
+   "action": "R->L"
+  },
+  {
+   "mesh": "foot_L",
+   "base": "DEF-toe",
+   "action": "L->R"
+  },
+  {
+   "mesh": "foot_L",
+   "base": "DEF-foot",
+   "action": "L->R"
+  },
+  {
+   "mesh": "foot_L",
+   "base": "DEF-shin",
+   "action": "L->R"
+  },
+  {
+   "mesh": "foot_R",
+   "base": "DEF-foot",
+   "action": "R->L"
+  },
+  {
+   "mesh": "foot_R",
+   "base": "DEF-toe",
+   "action": "R->L"
+  },
+  {
+   "mesh": "foot_R",
+   "base": "DEF-shin",
+   "action": "R->L"
+  },
+  {
+   "mesh": "hand_L",
+   "base": "DEF-forearm",
+   "action": "L->R"
+  },
+  {
+   "mesh": "hand_L",
+   "base": "DEF-hand",
+   "action": "L->R"
+  },
+  {
+   "mesh": "hand_R",
+   "base": "DEF-forearm",
+   "action": "R->L"
+  },
+  {
+   "mesh": "hand_R",
+   "base": "DEF-hand",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-shin",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-thigh",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-foot",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_L",
+   "base": "DEF-toe",
+   "action": "L->R"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-foot",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-shin",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-toe",
+   "action": "R->L"
+  },
+  {
+   "mesh": "leg_R",
+   "base": "DEF-thigh",
+   "action": "R->L"
+  }
+ ],
+ "dropped_cross_mass": {
+  "leg_L": 2.83,
+  "leg_R": 28.65
+ },
+ "verify": {
+  "dominant_side_ok": 20,
+  "dominant_side_bad": [],
+  "cross_mass": {
+   "arm_L": 0.0,
+   "arm_R": 0.0,
+   "cloth_long": 657.01,
+   "cloth_top": 0,
+   "foot_L": 0.0,
+   "foot_R": 0.0,
+   "hand_L": 0.0,
+   "hand_R": 0.0,
+   "head": 0,
+   "leg_L": 0.0,
+   "leg_R": 0.0
+  },
+  "garment_mixed_skip": [
+   "cloth_long",
+   "cloth_top",
+   "head"
+  ],
+  "bad_cross": {},
+  "isolation": {
+   "DEF-thigh.L": {
+    "moved_mesh": "leg_R",
+    "moved_mm": 6.64,
+    "idle_mesh": "leg_L",
+    "idle_mm": 0.0
+   },
+   "DEF-thigh.R": {
+    "moved_mesh": "leg_L",
+    "moved_mm": 5.36,
+    "idle_mesh": "leg_R",
+    "idle_mm": 0.0
+   }
+  },
+  "isolation_ok": true,
+  "pass": true
+ },
+ "garment_exception": {
+  "mesh": "cloth_long",
+  "cross_mass": 657.01,
+  "why": "包裹件绕一圈，前后中线附近被两条腿同时驱动是结构而非缺陷；判 SKIP 并记录占比"
+ },
+ "saved": null,
+ "provenance": {
+  "raw": "side_apply4.json",
+  "raw_sha256": "07d09b8d39a62a0408b61bd4f091169e0d9ea4e33ae1ebebb410504039708366"
+ }
+}
