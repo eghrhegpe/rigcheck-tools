@@ -1,0 +1,393 @@
+{
+ "schema": "skirt_ground_truth/1",
+ "frame": 30,
+ "pose": {
+  "bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "angle_amplitude_deg": 50.0,
+  "axis": "lat",
+  "follow_mode": "static",
+  "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]"
+ },
+ "threshold_mm": 10.0,
+ "sampling": {
+  "rule": "all_candidate_vertices/exact_depth_vs_leg_mesh",
+  "topology": "f3616e21144478e5",
+  "region_rule": "rest_pose_anatomical_band/thigh_head=hip,thigh_tail=knee,shin_tail=ankle",
+  "below_threshold": 27955
+ },
+ "landmarks_z": {
+  "hip_z": -0.05,
+  "knee_z": -0.2168,
+  "ankle_z": -0.3836
+ },
+ "counts": {
+  "points": 26
+ },
+ "points": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2621|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2621,
+   "region": "thigh",
+   "world_position": [
+    0.066633,
+    0.059037,
+    -0.166252
+   ],
+   "depth_mm": 22.859,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2625|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2625,
+   "region": "thigh",
+   "world_position": [
+    0.063217,
+    0.061131,
+    -0.163237
+   ],
+   "depth_mm": 18.835,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2632|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2632,
+   "region": "thigh",
+   "world_position": [
+    0.058695,
+    0.062066,
+    -0.169774
+   ],
+   "depth_mm": 21.805,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2636|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2636,
+   "region": "thigh",
+   "world_position": [
+    0.053502,
+    0.062754,
+    -0.166031
+   ],
+   "depth_mm": 18.967,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2663|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2663,
+   "region": "thigh",
+   "world_position": [
+    0.042217,
+    0.061955,
+    -0.149516
+   ],
+   "depth_mm": 10.974,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2667|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2667,
+   "region": "thigh",
+   "world_position": [
+    0.044184,
+    0.059976,
+    -0.173645
+   ],
+   "depth_mm": 27.418,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2696|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2696,
+   "region": "thigh",
+   "world_position": [
+    0.041011,
+    0.05666,
+    -0.182465
+   ],
+   "depth_mm": 35.876,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2700|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2700,
+   "region": "thigh",
+   "world_position": [
+    0.038998,
+    0.059795,
+    -0.153542
+   ],
+   "depth_mm": 16.312,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2701|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 2701,
+   "region": "thigh",
+   "world_position": [
+    0.035541,
+    0.05715,
+    -0.153186
+   ],
+   "depth_mm": 19.231,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 4881,
+   "region": "knee",
+   "world_position": [
+    0.05653,
+    0.128013,
+    -0.354781
+   ],
+   "depth_mm": 89.709,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 4884,
+   "region": "knee",
+   "world_position": [
+    0.058643,
+    0.13231,
+    -0.354885
+   ],
+   "depth_mm": 86.546,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 4887,
+   "region": "knee",
+   "world_position": [
+    0.058162,
+    0.135598,
+    -0.353793
+   ],
+   "depth_mm": 83.463,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 4918,
+   "region": "knee",
+   "world_position": [
+    0.053887,
+    0.142595,
+    -0.354257
+   ],
+   "depth_mm": 79.156,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 4921,
+   "region": "knee",
+   "world_position": [
+    0.052895,
+    0.136133,
+    -0.353394
+   ],
+   "depth_mm": 83.304,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6611|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6611,
+   "region": "thigh",
+   "world_position": [
+    0.067306,
+    0.119419,
+    -0.169335
+   ],
+   "depth_mm": 10.191,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6613|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6613,
+   "region": "thigh",
+   "world_position": [
+    0.066301,
+    0.119171,
+    -0.170057
+   ],
+   "depth_mm": 11.39,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6616|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6616,
+   "region": "thigh",
+   "world_position": [
+    0.066409,
+    0.115899,
+    -0.173432
+   ],
+   "depth_mm": 12.209,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6618|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6618,
+   "region": "thigh",
+   "world_position": [
+    0.067247,
+    0.11534,
+    -0.175366
+   ],
+   "depth_mm": 11.603,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6625|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6625,
+   "region": "thigh",
+   "world_position": [
+    0.061602,
+    0.120024,
+    -0.195082
+   ],
+   "depth_mm": 12.079,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6627|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6627,
+   "region": "thigh",
+   "world_position": [
+    0.050259,
+    0.118282,
+    -0.170579
+   ],
+   "depth_mm": 17.721,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6644|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6644,
+   "region": "thigh",
+   "world_position": [
+    0.05153,
+    0.121397,
+    -0.189132
+   ],
+   "depth_mm": 12.53,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6645|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6645,
+   "region": "thigh",
+   "world_position": [
+    0.049968,
+    0.120945,
+    -0.187292
+   ],
+   "depth_mm": 12.189,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6646|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6646,
+   "region": "thigh",
+   "world_position": [
+    0.05024,
+    0.120124,
+    -0.180828
+   ],
+   "depth_mm": 14.66,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6647|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6647,
+   "region": "thigh",
+   "world_position": [
+    0.048881,
+    0.119009,
+    -0.176853
+   ],
+   "depth_mm": 14.573,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6766|r:thigh",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 6766,
+   "region": "thigh",
+   "world_position": [
+    0.048033,
+    0.117188,
+    -0.170029
+   ],
+   "depth_mm": 15.647,
+   "validity": "VALID"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:14213|r:hip",
+   "mesh": "cloth_long",
+   "topology": "f3616e21144478e5",
+   "vertex_id": 14213,
+   "region": "hip",
+   "world_position": [
+    0.040803,
+    0.007394,
+    -0.100738
+   ],
+   "depth_mm": 11.422,
+   "validity": "VALID"
+  }
+ ]
+}

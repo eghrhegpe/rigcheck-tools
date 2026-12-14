@@ -205,6 +205,15 @@ def apply(T):
     T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
+    T["skirt_ground_truth"] = {"file": "skirt/skirt_ground_truth.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "GroundTruthSet 导出：逐顶点精确穿深超阈点带稳定 sample_id（mesh|topology|v|region），区域按静置姿态解剖带固定，角度按驱动曲线 KEYS 插值（不手摆角度，否则同名姿态实为不同姿态）"}
+    T["skirt_proxy_spec"] = {"file": "skirt/skirt_proxy_spec.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "ProxyGeometry 规格推导：按网格上累计权重最大的 thigh/shin 组反查驱动骨生成解析胶囊（半径=P90 径向，provenance 记录推导式），无 pelvis-glute 碰撞网格时如实报 GEOMETRY_ABSENT_IN_ASSET 而不拿肢体胶囊顶替"}
+    T["skirt_proxy_coverage"] = {"file": "skirt/skirt_proxy_coverage.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "ProxyCoverageEvaluator：对每个真值点做确定性几何查询（胶囊点-线段距离 vs 半径+容差），输出 区域×代理 的 HIT/MISS/UNQUERYABLE 矩阵与 Recall；无独立负样本集时 Precision 返回 None，不拿代理体积冒充"}
     T["skirt_experiment_identity"] = {"file": "skirt/skirt_experiment_identity.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "实验身份门禁：11 个必需身份字段的严格校验（缺/null/格式/值不符分别出码），static⇔follow_config_id 语义自洽检查，hip_abduction 用 world_y 直接拒；配合实验脚本的 --require-identity 把不符实验标 IDENTITY_REJECTED"}

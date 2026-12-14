@@ -1,0 +1,1086 @@
+{
+ "schema": "skirt_proxy_coverage/1",
+ "truth": {
+  "points": 26,
+  "threshold_mm": 10.0,
+  "sampling": {
+   "rule": "all_candidate_vertices/exact_depth_vs_leg_mesh",
+   "topology": "f3616e21144478e5",
+   "region_rule": "rest_pose_anatomical_band/thigh_head=hip,thigh_tail=knee,shin_tail=ankle",
+   "below_threshold": 27955
+  },
+  "pose": {
+   "bone": "DEF-thigh.L",
+   "angle_deg": 40.909,
+   "angle_amplitude_deg": 50.0,
+   "axis": "lat",
+   "follow_mode": "static",
+   "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]"
+  },
+  "frame": 30
+ },
+ "proxies": {
+  "capsules": [
+   "thigh_leg_L",
+   "shin_leg_L",
+   "thigh_leg_R",
+   "shin_leg_R"
+  ],
+  "absent": [
+   "pelvis_glute"
+  ],
+  "spec_provenance": {
+   "thigh_leg_L": "DERIVED_P90_RADIAL_FROM_MESH:leg_L:group=DEF-thigh.R:n=291:rest_pose",
+   "shin_leg_L": "DERIVED_P90_RADIAL_FROM_MESH:leg_L:group=DEF-shin.R:n=182:rest_pose",
+   "thigh_leg_R": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:group=DEF-thigh.L:n=251:rest_pose",
+   "shin_leg_R": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:group=DEF-shin.L:n=184:rest_pose"
+  }
+ },
+ "matrix": {
+  "thigh": {
+   "thigh_leg_L": {
+    "HIT": 0,
+    "MISS": 20,
+    "UNQUERYABLE": 0
+   },
+   "shin_leg_L": {
+    "HIT": 0,
+    "MISS": 20,
+    "UNQUERYABLE": 0
+   },
+   "thigh_leg_R": {
+    "HIT": 9,
+    "MISS": 11,
+    "UNQUERYABLE": 0
+   },
+   "shin_leg_R": {
+    "HIT": 0,
+    "MISS": 20,
+    "UNQUERYABLE": 0
+   },
+   "pelvis_glute": {
+    "HIT": 0,
+    "MISS": 0,
+    "UNQUERYABLE": 20
+   }
+  },
+  "knee": {
+   "thigh_leg_L": {
+    "HIT": 0,
+    "MISS": 5,
+    "UNQUERYABLE": 0
+   },
+   "shin_leg_L": {
+    "HIT": 0,
+    "MISS": 5,
+    "UNQUERYABLE": 0
+   },
+   "thigh_leg_R": {
+    "HIT": 0,
+    "MISS": 5,
+    "UNQUERYABLE": 0
+   },
+   "shin_leg_R": {
+    "HIT": 0,
+    "MISS": 5,
+    "UNQUERYABLE": 0
+   },
+   "pelvis_glute": {
+    "HIT": 0,
+    "MISS": 0,
+    "UNQUERYABLE": 5
+   }
+  },
+  "hip": {
+   "thigh_leg_L": {
+    "HIT": 1,
+    "MISS": 0,
+    "UNQUERYABLE": 0
+   },
+   "shin_leg_L": {
+    "HIT": 0,
+    "MISS": 1,
+    "UNQUERYABLE": 0
+   },
+   "thigh_leg_R": {
+    "HIT": 1,
+    "MISS": 0,
+    "UNQUERYABLE": 0
+   },
+   "shin_leg_R": {
+    "HIT": 0,
+    "MISS": 1,
+    "UNQUERYABLE": 0
+   },
+   "pelvis_glute": {
+    "HIT": 0,
+    "MISS": 0,
+    "UNQUERYABLE": 1
+   }
+  }
+ },
+ "recall_by_region": {
+  "thigh": {
+   "thigh_leg_L": 0.0,
+   "shin_leg_L": 0.0,
+   "thigh_leg_R": 0.45,
+   "shin_leg_R": 0.0,
+   "pelvis_glute": null
+  },
+  "knee": {
+   "thigh_leg_L": 0.0,
+   "shin_leg_L": 0.0,
+   "thigh_leg_R": 0.0,
+   "shin_leg_R": 0.0,
+   "pelvis_glute": null
+  },
+  "hip": {
+   "thigh_leg_L": 1.0,
+   "shin_leg_L": 0.0,
+   "thigh_leg_R": 1.0,
+   "shin_leg_R": 0.0,
+   "pelvis_glute": null
+  }
+ },
+ "precision": null,
+ "precision_why": "没有独立负样本候选集：真实穿透点集合只含真穿透位置，无法定义 FP。代理体积/表面点数不是 Precision",
+ "separation_note": "覆盖 ≠ 求解：代理能查到穿透点，不代表求解器能把它推出去；覆盖率不替代求解效果",
+ "per_point": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2621|r:thigh",
+   "region": "thigh",
+   "depth_mm": 22.859,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 113.891,
+     "signed_mm": 30.793
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 135.683,
+     "signed_mm": 84.186
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 69.08,
+     "signed_mm": -19.685
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 101.049,
+     "signed_mm": 50.12
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2625|r:thigh",
+   "region": "thigh",
+   "depth_mm": 18.835,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 112.112,
+     "signed_mm": 29.014
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 135.874,
+     "signed_mm": 84.377
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 69.212,
+     "signed_mm": -19.553
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 103.358,
+     "signed_mm": 52.429
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2632|r:thigh",
+   "region": "thigh",
+   "depth_mm": 21.805,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 108.879,
+     "signed_mm": 25.781
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 129.562,
+     "signed_mm": 78.065
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 68.062,
+     "signed_mm": -20.703
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 97.796,
+     "signed_mm": 46.867
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2636|r:thigh",
+   "region": "thigh",
+   "depth_mm": 18.967,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 105.064,
+     "signed_mm": 21.966
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 128.491,
+     "signed_mm": 76.994
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 66.747,
+     "signed_mm": -22.018
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 99.632,
+     "signed_mm": 48.703
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2663|r:thigh",
+   "region": "thigh",
+   "depth_mm": 10.974,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 95.731,
+     "signed_mm": 12.633
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 131.726,
+     "signed_mm": 80.229
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 63.005,
+     "signed_mm": -25.76
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 110.259,
+     "signed_mm": 59.33
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2667|r:thigh",
+   "region": "thigh",
+   "depth_mm": 27.418,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 95.99,
+     "signed_mm": 12.892
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 116.692,
+     "signed_mm": 65.195
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 61.46,
+     "signed_mm": -27.305
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 90.445,
+     "signed_mm": 39.516
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2696|r:thigh",
+   "region": "thigh",
+   "depth_mm": 35.876,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 91.442,
+     "signed_mm": 8.344
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 108.037,
+     "signed_mm": 56.54
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 57.579,
+     "signed_mm": -31.186
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 81.398,
+     "signed_mm": 30.469
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2700|r:thigh",
+   "region": "thigh",
+   "depth_mm": 16.312,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 91.88,
+     "signed_mm": 8.782
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 126.162,
+     "signed_mm": 74.665
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 60.36,
+     "signed_mm": -28.405
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 105.443,
+     "signed_mm": 54.514
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2701|r:thigh",
+   "region": "thigh",
+   "depth_mm": 19.231,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 87.534,
+     "signed_mm": 4.436
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 123.284,
+     "signed_mm": 71.787
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 57.349,
+     "signed_mm": -31.416
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 104.046,
+     "signed_mm": 53.117
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "region": "knee",
+   "depth_mm": 89.709,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 192.826,
+     "signed_mm": 109.728
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 154.943,
+     "signed_mm": 103.446
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 173.856,
+     "signed_mm": 85.091
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 130.581,
+     "signed_mm": 79.652
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "region": "knee",
+   "depth_mm": 86.546,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 196.717,
+     "signed_mm": 113.619
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 159.685,
+     "signed_mm": 108.188
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 177.431,
+     "signed_mm": 88.666
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 135.216,
+     "signed_mm": 84.287
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "region": "knee",
+   "depth_mm": 83.463,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 198.099,
+     "signed_mm": 115.001
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 162.155,
+     "signed_mm": 110.658
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 179.127,
+     "signed_mm": 90.362
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 138.339,
+     "signed_mm": 87.41
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "region": "knee",
+   "depth_mm": 79.156,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 201.379,
+     "signed_mm": 118.281
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 165.828,
+     "signed_mm": 114.331
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 184.181,
+     "signed_mm": 95.416
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 144.458,
+     "signed_mm": 93.529
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "region": "knee",
+   "depth_mm": 83.304,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 195.931,
+     "signed_mm": 112.833
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 159.783,
+     "signed_mm": 108.286
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 178.55,
+     "signed_mm": 89.785
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 137.92,
+     "signed_mm": 86.991
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6611|r:thigh",
+   "region": "thigh",
+   "depth_mm": 10.191,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 154.526,
+     "signed_mm": 71.428
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 169.917,
+     "signed_mm": 118.42
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 124.885,
+     "signed_mm": 36.12
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 143.492,
+     "signed_mm": 92.563
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6613|r:thigh",
+   "region": "thigh",
+   "depth_mm": 11.39,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 153.698,
+     "signed_mm": 70.6
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 168.864,
+     "signed_mm": 117.367
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 124.357,
+     "signed_mm": 35.592
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 142.677,
+     "signed_mm": 91.748
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6616|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.209,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 151.244,
+     "signed_mm": 68.146
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 165.246,
+     "signed_mm": 113.749
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 121.257,
+     "signed_mm": 32.492
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 138.328,
+     "signed_mm": 87.399
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6618|r:thigh",
+   "region": "thigh",
+   "depth_mm": 11.603,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 151.357,
+     "signed_mm": 68.259
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 164.58,
+     "signed_mm": 113.083
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 120.973,
+     "signed_mm": 32.208
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 137.157,
+     "signed_mm": 86.228
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6625|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.079,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 151.449,
+     "signed_mm": 68.351
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 157.97,
+     "signed_mm": 106.473
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 123.923,
+     "signed_mm": 35.158
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 131.812,
+     "signed_mm": 80.883
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6627|r:thigh",
+   "region": "thigh",
+   "depth_mm": 17.721,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 143.37,
+     "signed_mm": 60.272
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 159.293,
+     "signed_mm": 107.796
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 119.878,
+     "signed_mm": 31.113
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 138.528,
+     "signed_mm": 87.599
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6644|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.53,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 146.66,
+     "signed_mm": 63.562
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 155.231,
+     "signed_mm": 103.734
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 123.161,
+     "signed_mm": 34.396
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 133.252,
+     "signed_mm": 82.323
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6645|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.189,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 145.413,
+     "signed_mm": 62.315
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 154.671,
+     "signed_mm": 103.174
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 122.46,
+     "signed_mm": 33.695
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 133.322,
+     "signed_mm": 82.393
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6646|r:thigh",
+   "region": "thigh",
+   "depth_mm": 14.66,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 144.883,
+     "signed_mm": 61.785
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 156.501,
+     "signed_mm": 105.004
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 121.693,
+     "signed_mm": 32.928
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 135.316,
+     "signed_mm": 84.387
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6647|r:thigh",
+   "region": "thigh",
+   "depth_mm": 14.573,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 143.2,
+     "signed_mm": 60.102
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 156.505,
+     "signed_mm": 105.008
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 120.38,
+     "signed_mm": 31.615
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 135.937,
+     "signed_mm": 85.008
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6766|r:thigh",
+   "region": "thigh",
+   "depth_mm": 15.647,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 141.215,
+     "signed_mm": 58.117
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 157.6,
+     "signed_mm": 106.103
+    },
+    "thigh_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 118.454,
+     "signed_mm": 29.689
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 137.576,
+     "signed_mm": 86.647
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:14213|r:hip",
+   "region": "hip",
+   "depth_mm": 11.422,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 71.946,
+     "signed_mm": -11.152
+    },
+    "shin_leg_L": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 156.749,
+     "signed_mm": 105.252
+    },
+    "thigh_leg_R": {
+     "hit": true,
+     "class": "HIT",
+     "distance_mm": 12.47,
+     "signed_mm": -76.295
+    },
+    "shin_leg_R": {
+     "hit": false,
+     "class": "MISS",
+     "distance_mm": 139.819,
+     "signed_mm": 88.89
+    },
+    "pelvis_glute": {
+     "hit": null,
+     "class": "UNQUERYABLE",
+     "why": "GEOMETRY_ABSENT_IN_ASSET"
+    }
+   }
+  }
+ ]
+}
