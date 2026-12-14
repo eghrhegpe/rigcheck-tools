@@ -370,6 +370,11 @@ jobs:
               echo "::error::table --check 没有输出 × 行——按崩溃处理，末 15 行："
               tail -15 /tmp/table.log | while IFS= read -r l; do echo "::error::$l"; done
             fi
+            # 2026-12-14：只报「过期」看不出差在哪（本地同版本、同输入却 0 过期，CI 却红）。
+            # 失败时在 CI 自己的 checkout 里跑一次 --write，把真实 diff 打进注解。
+            python main/_rigcheck/run.py table main --write >/dev/null 2>&1 || true
+            git -C main --no-pager diff -- docs/_archive/INDEX.md 2>/dev/null | head -60 \
+              | while IFS= read -r l; do echo "::error::DIFF $l"; done
             echo "::error::生成块过期：本地跑 python _rigcheck/run.py table --write 后一起提交"
           fi
           exit "$rc"
