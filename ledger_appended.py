@@ -94,6 +94,13 @@ def _normalize_files(T) -> None:
 
 def apply(T):
 
+    # —— 7f744c0 texnormalize（2026-12-14 搬出字面量区：TOOLS 区 7 行撞 1350）——
+    T["tex_normalize"] = {"file": "tex_normalize.py", "runner": "python",
+        "digest": ("计划：", "→ 改名账"), "doc": "docs/016", "entry": "texnormalize",
+        "what": "贴图存放/命名收敛：22 套服装的贴图目录与文件名收敛到唯一规则；"
+                "plan 只出账、apply 落改名账、check 只判违规（幂等，可反复跑）",
+        "purpose": "让「贴图在哪、叫什么」不再靠记性：目录名只描述来源与分辨率，文件名只描述件与通道（规则见 docs/901）"}
+
     # —— 同为备用 entry=raw 的 3 件（1357 → 目标 ≤1350，按最新追加优先搬）——
     T["skirt_audit_chain"] = {"file": "skirt/skirt_audit_chain.py", "runner": "blender_script",
         "digest": None, "entry": "raw",

@@ -91,6 +91,7 @@
   "task",
   "texaudit",
   "texlink",
+  "texnormalize",
   "texprobe",
   "texstamp",
   "texture",
@@ -5410,6 +5411,69 @@
    "dest": "strict",
    "flags": [
     "--strict"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "texnormalize": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "apply",
+   "flags": [
+    "--apply"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "check",
+   "flags": [
+    "--check"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "only",
+   "flags": [
+    "--only"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "plan",
+   "flags": [
+    "--plan"
    ],
    "nargs": 0
   },
