@@ -125,5 +125,60 @@ _src = inspect.getsource(ru_components)
 ck("rigcheck_util.components 无手写并查集循环", "def find" not in _src and "while parent" not in _src)
 ck("rigcheck_util.components 委托 core.topo", "_topo_components" in _src, "")
 
+# ---- face_components：面空间具名入口，只声明节点空间，不替调用方决定邻接判据 ----
+# 契约要求：与 components 逐位相同（labels/sizes 的值、dtype、shape、块序、孤立节点、空输入）。
+# 这里测的是「委派没有偷偷加语义」；邻接怎么造（共享边/共享顶点/非流形是否断）不在本函数的
+# 责任范围，放到下面两个构对用例里，由调用方口径各自的夹具断言。
+fc = topo.face_components
+
+rng_fc = np.random.default_rng(20261214)
+for t in range(120):
+    nf = int(rng_fc.integers(0, 40))
+    m = int(rng_fc.integers(0, 60))
+    pr = (rng_fc.integers(0, nf, size=(m, 2)).astype(np.int64).reshape(-1, 2) if nf else [])
+    la, sa = topo.components(nf, pr)
+    lb, sb = fc(nf, pr)
+    same = (np.array_equal(la, lb) and np.array_equal(sa, sb)
+            and la.dtype == lb.dtype and sa.dtype == sb.dtype
+            and la.shape == lb.shape and sb.shape == sa.shape)
+    if not same:
+        ck(f"face_components 与 components 逐位一致 #{t}", False, f"nf={nf} m={m}")
+        break
+else:
+    ck("face_components 与 components 逐位一致（120 组随机）", True)
+
+# 空输入：nf=0 与 nf>0 无邻接对，都要与 components 同形同 dtype
+l0, s0 = fc(0, [])
+ck("face_components 空图返回空数组", l0.size == 0 and s0.size == 0
+   and l0.dtype == np.int64 and s0.dtype == np.int64, f"{l0.shape}/{s0.shape}")
+l_iso, s_iso = fc(5, [])
+ck("face_components 全孤立面=5 块，标签按块大小降序退化", s_iso.tolist() == [1, 1, 1, 1, 1]
+   and l_iso.tolist() == [0, 1, 2, 3, 4], f"{l_iso.tolist()}")
+
+# 重复邻接对 / 自环：并查集应无副作用（不重复计数、不自增块）。
+# 只断划分与块大小，不断标签值——大小并列时标签序由根下标决定，那是实现细节（UF-03）。
+pr_dup = [(0, 1), (0, 1), (1, 0), (2, 2), (3, 4)]
+l_d, s_d = fc(5, pr_dup)
+_g = {}
+for _i, _lb in enumerate(l_d.tolist()):
+    _g.setdefault(_lb, []).append(_i)
+ck("face_components 重复对/自环不改划分",
+   sorted(_g.values()) == [[0, 1], [2], [3, 4]] and s_d.tolist() == [2, 2, 1],
+   f"{sorted(_g.values())}/{s_d.tolist()}")
+
+# 非流形：三面共享一条边。入口本身两种口径都能表达，差别在调用方给的 face_pairs。
+# 三张面 (a,b,c) 共用边 a-b；全重数口径给 2 条连接 → 1 块；只连 2 面口径给 1 条连接 → 2 块。
+pairs_all = [(0, 1), (0, 2), (1, 2)]
+pairs_man = [(0, 1)]
+la_, sa_ = fc(3, pairs_all)
+lm_, sm_ = fc(3, pairs_man)
+ck("face_components 全重数构对=1 块", sa_.tolist() == [3], str(sa_.tolist()))
+ck("face_components 仅两面构对=2 块（非流形处断开）", sm_.tolist() == [2, 1], str(sm_.tolist()))
+
+# 漂移守卫：具名入口不能再长出第二份算法
+_src_fc = inspect.getsource(fc)
+ck("face_components 无手写并查集循环", "def find" not in _src_fc and "while " not in _src_fc)
+ck("face_components 直接委派 components", "return components(" in _src_fc, "")
+
 print(("ALL PASS" if not FAIL else "FAILED: " + ", ".join(FAIL)))
 raise SystemExit(emit_rc(1 if FAIL else 0))

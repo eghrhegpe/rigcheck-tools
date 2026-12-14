@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+import part_classify as PC  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_region as PR  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
@@ -125,6 +126,10 @@ def apply_decision(rec, man, decision, history=None) -> tuple:
     history = history if history is not None else (rec.setdefault("history", []))
 
     action = decision.get("action")
+    if action == "add_region":
+        # 从无到有地切出语义区域（蕾娜 v2 全 unknown，重划走这条路）：
+        # 只允许从某条既有 region 里「借」面，借不到就是 DECISION 错，绝不凭空造面。
+        return _apply_add_region(rec, man, decision, f2s, total, probs)
     ids = decision.get("region_ids") or []
     rv = {k: v for k, v in decision.items()
           if k in ("reviewer", "at", "views", "note", "reason", "superseded_by", "source_sha256")}
@@ -199,10 +204,115 @@ def apply_decision(rec, man, decision, history=None) -> tuple:
             claimed[f] = r["region_id"]
     rec["regions"] = [x for x in rec["regions"] if x.get("region_id") != "region_unknown"]
     rest = [f for f in range(total) if f not in claimed]
-    rec["regions"].append(_unknown_region(rest, f2s))
+    if rest:                      # 全覆盖时不硬留一个 0 面兜底桶
+        rec["regions"].append(_unknown_region(rest, f2s))
     rec["metrics"] = _metrics(rec["regions"], total, man)
     rec["shell_region_map"] = PR._shell_region_map(rec["regions"])
     rec.setdefault("decisions", []).append(dict(decision))
+    return rec, probs
+
+
+def _faces_of_spec(spec):
+    """region 面集允许 runs（[[a,b],…]）或展开（[0,1,2]）两种写法。"""
+    fs = spec.get("source_faces") or []
+    if fs and isinstance(fs[0], (list, tuple)):
+        return list(PM.decode_runs(fs))
+    return list(fs)
+
+
+def _apply_add_region(rec, man, decision, f2s, total, probs):
+    """add_region：人工从既有 region 里切出新语义区域。
+
+    规则（每条都对应一种会被渲染掩盖的错）：
+      · 新 id 不能与现存 region 冲突——重划蕾娜必须用回 region_0001/0002 这类干净 id；
+      · 面只能从 from_region（默认 region_unknown）借，借到别人的面一律 DECISION；
+      · 语义不得是 unknown（那样等于把兜底桶换个名字）；
+      · 想直接 confirmed 就必须带齐 reviewer/at/views/sha，缺一条不加。
+    """
+    asset_sha = man["asset"]["source_sha256"]
+    regions = rec.setdefault("regions", [])
+    rid_map = {r.get("region_id"): r for r in regions}
+    specs = decision.get("regions") or []
+    if not specs:
+        probs.append(("DECISION", "add_region: regions 为空"))
+        return rec, probs
+    added = 0
+    for i, spec in enumerate(specs, 1):
+        label = spec.get("region_id") or f"#{i}"
+        rid = spec.get("region_id")
+        if not rid:
+            probs.append(("DECISION", f"add_region {label}: 必须给 region_id（新身份要可读）"))
+            continue
+        if rid in rid_map:
+            probs.append(("DECISION", f"add_region {rid}: id 已存在，重划要用新身份"))
+            continue
+        sem = spec.get("semantic")
+        if not sem or sem == "unknown":
+            probs.append(("DECISION", f"add_region {rid}: semantic 不得为空或 unknown"))
+            continue
+        if sem not in PC.load_ontology()["parts"]:
+            probs.append(("DECISION", f"add_region {rid}: semantic={sem} 不在词典"))
+            continue
+        faces = _faces_of_spec(spec)
+        if not faces:
+            probs.append(("DECISION", f"add_region {rid}: source_faces 为空"))
+            continue
+        bad = [f for f in faces if f < 0 or f >= total]
+        if bad:
+            probs.append(("DECISION", f"add_region {rid}: {len(bad)} 个面号越界（0..{total - 1}）"))
+            continue
+        from_rid = spec.get("from_region") or "region_unknown"
+        src = rid_map.get(from_rid)
+        if src is None:
+            probs.append(("DECISION", f"add_region {rid}: from_region={from_rid} 不存在"))
+            continue
+        src_faces = set(PM.decode_runs(src.get("source_faces") or []))
+        stolen = [f for f in faces if f not in src_faces]
+        if stolen:
+            probs.append(("DECISION", f"add_region {rid}: {len(stolen)} 个面不属于 {from_rid}"))
+            continue
+        shells = sorted({f2s[f] for f in faces if f in f2s})
+        new = {
+            "region_id": rid, "source_faces": PM.encode_runs(sorted(faces)),
+            "face_count": len(faces), "semantic": sem,
+            "parent": spec.get("parent"), "confidence": spec.get("confidence"),
+            "binding_role": spec.get("binding_role", "unknown"),
+            "shells": shells, "shell_count": len(shells),
+            "review": {"status": "draft", "note": spec.get("note") or "人工新切"},
+            "evidence": {"method": spec.get("method", "manual"), "review_status": "draft"},
+            "geometry_candidates": [],
+        }
+        if spec.get("confirm"):
+            new["review"] = {"status": "confirmed", "reviewer": decision.get("reviewer"),
+                             "at": decision.get("at"), "source_sha256": asset_sha,
+                             "views": decision.get("views") or [], "note": spec.get("note")}
+            new["evidence"]["review_status"] = "confirmed"
+            rp = review_problems(new, asset_sha)
+            if rp:
+                probs.extend([(c, m) for _rid, c, m in rp])   # 统一成 apply 的 (code,msg) 两元组
+                continue
+        # 从来源区域扣掉这些面（来源自己空了就整体消失，不留 0 面壳）
+        remain = sorted(src_faces - set(faces))
+        if remain:
+            src["source_faces"] = PM.encode_runs(remain)
+            src["face_count"] = len(remain)
+            sh = sorted({f2s[f] for f in remain if f in f2s})
+            src["shells"], src["shell_count"] = sh, len(sh)
+        else:
+            regions.remove(src)
+            rid_map.pop(from_rid, None)
+        regions.append(new)
+        rid_map[rid] = new
+        added += 1
+    if added:
+        regions[:] = [x for x in regions if x.get("region_id") != "region_unknown"]
+        claimed = {f: r["region_id"] for r in regions for f in PM.decode_runs(r.get("source_faces") or [])}
+        rest = [f for f in range(total) if f not in claimed]
+        if rest:
+            regions.append(_unknown_region(rest, f2s))
+        rec["metrics"] = _metrics(regions, total, man)
+        rec["shell_region_map"] = PR._shell_region_map(regions)
+        rec.setdefault("decisions", []).append(dict(decision))
     return rec, probs
 
 

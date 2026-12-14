@@ -65,13 +65,14 @@ def face_shells(vi, ef):
 
     key_space=face，relation=edge-shared（任意重数都并，与「共享顶点」无关）；
     `ef` 由调用方传入，是契约的一部分，不在这里从 `vi` 重建。
-    连通划分委托 core.topo.components（唯一实现源），顺序在两个实现里都是旧契约：
+    连通划分走 `core.topo.face_components`（面空间具名入口），二者都是 `components` 的委派，
+    所以标签/块大小与原语逐位同源；顺序在两个实现里都是旧契约：
     `(-len(块), min(块))` —— 旧实现靠「按 fi 升序建桶 + 稳定排序」得到它，
     这里显式写出来，不依赖字典插入顺序。
     负下标/越界属未定义输入（旧实现会静默别名或抛 IndexError），不承诺兼容。
     """
     nf = len(vi)
-    from core.topo import components   # 局部导入：与 uv_seam_metrics.chart_id 同惯例
+    from core.topo import face_components   # 局部导入：与 uv_seam_metrics.chart_id 同惯例
 
     pairs = []
     for fs in ef.values():
@@ -80,7 +81,7 @@ def face_shells(vi, ef):
             raise IndexError("face_shells: 空的边桶（ef 值必须是面列表）")
         pairs.extend((fs[0], j) for j in fs[1:])
 
-    labels, _ = components(nf, pairs)
+    labels, _ = face_components(nf, pairs)
     groups = {}
     for fi in range(nf):
         groups.setdefault(int(labels[fi]), []).append(fi)

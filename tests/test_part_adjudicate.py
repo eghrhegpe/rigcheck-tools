@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
 import part_adjudicate as PA  # noqa: E402
 import part_manifest as PM  # noqa: E402
+import part_region as PR  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402
 
 SHA = "a" * 64
@@ -153,6 +154,55 @@ def main() -> int:
         {"region_id": "x", "binding_role": "cloth_sim", "review": {"status": "draft"},
          "semantic": "skirt"}, SHA)]
     check("PREMATURE_BINDING" in codes7, "A-07 draft 带 binding_role 判 PREMATURE_BINDING")
+
+    # A-08 add_region：全 unknown 切两块（蕾娜重划的真实形态）
+    allunk = {"schema_version": 1, "version": 1, "manifest_sha256": SHA, "history": [], "decisions": [],
+              "regions": [{"region_id": "region_unknown", "source_faces": PM.encode_runs(range(10)),
+                           "face_count": 10, "semantic": "unknown", "parent": None, "confidence": 0.0,
+                           "binding_role": "unknown", "shells": ["shell_0001"], "shell_count": 1,
+                           "review": {"status": "draft"}, "evidence": {"review_status": "draft"}}],
+              "metrics": {"face_coverage": 1.0, "unknown_rate": 1.0}}
+    carve = _dec(action="add_region", region_ids=[], regions=[
+        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]]},
+        {"region_id": "region_0002", "semantic": "back_panel", "source_faces": [[5, 9]]}])
+    v8, p8 = _apply(allunk, man, carve)
+    ids8 = [(r["region_id"], r["semantic"], r["face_count"]) for r in v8["regions"]]
+    check(not p8 and ids8 == [("region_0001", "front_panel", 5), ("region_0002", "back_panel", 5)],
+          f"A-08 全 unknown 切两块 = {ids8}")
+    check(v8["metrics"]["unknown_rate"] == 0.0, "A-08 切满后 unknown 归零（不留 0 面兜底桶）")
+    check(not PR.check_reconciled(v8, man), "A-08 切完直接过 G3 契约")
+
+    # A-09 借用别人的面
+    v9, p9 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
+        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]],
+         "from_region": "region_9999"}]))
+    check(any(c == "DECISION" for c, _ in p9), "A-09 from_region 不存在判 DECISION")
+
+    # A-10 语义不得是 unknown；A-11 id 不得复用
+    _, p10 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
+        {"region_id": "region_0001", "semantic": "unknown", "source_faces": [[0, 4]]}]))
+    check(any(c == "DECISION" for c, _ in p10), "A-10 新 region 语义 unknown 判 DECISION")
+    _, p11 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
+        {"region_id": "region_unknown", "semantic": "front_panel", "source_faces": [[0, 4]]}]))
+    check(any(c == "DECISION" for c, _ in p11), "A-11 复用已存在 region id 判 DECISION")
+
+    # A-12 confirm=true 缺视图 → 一条都不加
+    v12, p12 = _apply(allunk, man, _dec(action="add_region", region_ids=[], views=[], regions=[
+        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]], "confirm": True}]))
+    check(any(c == "REVIEW_EVIDENCE" for c, _ in p12) and len(v12["regions"]) == 1,
+          "A-12 想直接 confirmed 但缺视图 → 整条不加")
+    v12b, p12b = _apply(allunk, man, _dec(action="add_region", region_ids=[], views=["+X", "−X"], regions=[
+        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 4]], "confirm": True}]))
+    r12 = [r for r in v12b["regions"] if r["region_id"] == "region_0001"]
+    check(not p12b and bool(r12) and r12[0]["review"]["status"] == "confirmed",
+          "A-12 证据齐全可一步 confirm（front_panel 5 面）")
+
+    # A-13 只切一部分 → 剩余面留在 unknown
+    v13, p13 = _apply(allunk, man, _dec(action="add_region", region_ids=[], regions=[
+        {"region_id": "region_0001", "semantic": "front_panel", "source_faces": [[0, 3]]}]))
+    unk13 = [r for r in v13["regions"] if r["region_id"] == "region_unknown"]
+    check(not p13 and len(unk13) == 1 and unk13[0]["face_count"] == 6,
+          "A-13 只切 4 面 → unknown 保留剩余 6 面")
 
     print(("\nPART ADJUDICATE：全部通过" if not bad else f"\nPART ADJUDICATE：{len(bad)} 项失败"))
     return 0 if not bad else 1

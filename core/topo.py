@@ -1,8 +1,11 @@
 """拓扑原语单一实现。连通壳 / 边界边 / 非流形边 / 度数 / 环距全仓唯一来源。
 
 约定：只吃 numpy 数组，不 import bpy，不做 object 变换（调用方给世界坐标）。
-`components(n, edges)` 的节点空间由调用方决定：顶点、面、UV 角都可以，只要 edges 与节点同域
-（面空间传 (fi, fj) 对即得面壳，见 uv_topology.face_shells、uv_area_budget）。
+节点空间分三种，入口和语义边界不同，别混：
+  顶点空间 `components(n, vertex_pairs)`
+  面空间   `face_components(nf, face_pairs)` —— 只声明"节点是面"，邻接判据由调用方给
+  UV 角空间 各站点自建角键后仍调 `components`，因为角键的构造与 UV 口径强绑定，不上提到本模块
+邻接判据（共享边/共享顶点/UV 相等/非流形是否断开）一律由调用方决定，本模块不猜。
 
 收编进度，2026-12-14 盘上核对（改这份清单前先重扫，别凭记忆）：
   已委派   component_audit.components、bone_inside.island_of_faces（经 mesh_topo.component_labels）
@@ -42,6 +45,28 @@ def components(n, edges):
     labels = remap[inv]
     sizes = cnt[order]
     return labels, sizes
+
+
+def face_components(nf, face_pairs):
+    """面空间的连通分量入口。节点是面下标 [0, nf)，`face_pairs` 是调用方定义的面邻接。
+
+    只做一件事：把「节点集合 = 面」这件事在 API 上说出来，然后原样委派 `components`。
+    刻意**不**做这些（做了就是把拓扑判据偷偷写死在本模块）：
+      · 不读 Mesh / 不接 bpy 对象
+      · 不建边表、不推断共享边、不推断共享顶点
+      · 不处理 UV 相等、不处理几何焊接
+      · 不决定非流形边是否断开——两面对 `(fi, fj)` 的含义由调用方负责
+    因此「共享边全重数」「只连恰好 2 面共享的边」「共享顶点」「UV 判据」都能用同一入口，
+    差别只在调用方怎么造 `face_pairs`。想知道某处用的哪种口径，看它的构对代码，不看函数名。
+
+    返回契约与 `components` 逐位相同（labels ∈ [0,k)，按块大小降序重编号；sizes 降序计数；
+    dtype int64；空输入返回空数组）。本函数不改变、不补充、不校验那个契约。
+
+    已知调用口径（对账用，见 reports/uf_scan_2026-14/bfs_candidates.json）：
+      全重数共享边  uv_topology.face_shells、uv_area_budget 岛段
+      仅 2 面共享边 defect_inv._shell_count（走 trimesh，未收编，测 158 壳 vs 62 壳）
+    """
+    return components(nf, face_pairs)
 
 
 def face_edge_counts(faces):
