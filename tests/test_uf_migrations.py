@@ -570,3 +570,18 @@ def test_uv_chart_id_seam_fixture():
     UV2 = np.array([[0, 1, 2], [0, 3, 3]])       # 面1 的两个角都换了 UV 坐标
     out2 = M.chart_id(F, UV2, UVp, E, e2f)
     assert out2.tolist() == [0, 1], out2.tolist()
+
+
+def test_uv_chart_id_real_mesh_golden():
+    """真实件逐一比对：49,895 面 / 75,790 边 / 411 片，输出必须逐位相同。"""
+    import uv.uv_seam_metrics as M
+    p = HERE / "baselines" / "src_snap" / "matsuri_school4_src.obj"
+    if not p.is_file():
+        print("skip: 基线 obj 不在")
+        return
+    P, F, UVi, UVc = M.load_obj(str(p))
+    E, e2f = M.build_edges(F)
+    old = legacy_chart_id(F, UVi, UVc, E, e2f)
+    new = M.chart_id(F, UVi, UVc, E, e2f)
+    assert len(F) > 1000 and int(old.max()) + 1 > 100
+    assert np.array_equal(old, new)
