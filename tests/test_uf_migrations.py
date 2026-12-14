@@ -1075,3 +1075,39 @@ def test_chart_ids_real_mesh_golden():
     assert partition(old.tolist()) == partition(new.tolist())
     # 标签确实换了值（否则这条测试没证明 E2 的必要性，只证明了两份相同代码）
     assert not np.array_equal(old, new)
+
+
+def test_seam_step_bitwise_same_under_label_relabel():
+    """业务回归：把模块里的 chart_ids_of_faces 换成冻结旧版，重跑整条 image 通路，
+    输出必须逐字节相同（owner 标签换了值也不许动一个像素）。"""
+    import uv.uv_swap_core as C
+    h = w = 256
+    yy, xx = np.mgrid[0:h, 0:w]
+    img = np.zeros((h, w, 3), np.float32)
+    st = ((xx // 5) % 2).astype(np.float32)
+    img[..., 0] = st
+    img[..., 1] = 1 - st
+    img[..., 2] = 0.5
+    pos = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                    [[1, 0, 0], [1, 1, 0], [0, 1, 0]]], np.float32)
+    src = np.array([[[0, 0], [1, 0], [0, 1]],
+                    [[1, 0], [1, 1], [0, 1]]], np.float32)
+    dst = np.array([[[0, 0], [0.48, 0], [0, 0.48]],
+                    [[0.52, 0], [0.52, 0.48], [0.04, 0.48]]], np.float32)
+    res = 96
+    new_fn = C.chart_ids_of_faces
+    try:
+        C.chart_ids_of_faces = legacy_chart_ids_of_faces
+        a_old, m_old = C.bake_by_faces(src, dst, img, res, pad_iters=3)
+        step_old = C.seam_step(a_old, dst, pos, res, 0.5)
+        fe_old, n_old = C.feather_across_seams(a_old.copy(), src, dst, img, pos, res, blend_px=3)
+        C.chart_ids_of_faces = new_fn
+        a_new, m_new = C.bake_by_faces(src, dst, img, res, pad_iters=3)
+        step_new = C.seam_step(a_new, dst, pos, res, 0.5)
+        fe_new, n_new = C.feather_across_seams(a_new.copy(), src, dst, img, pos, res, blend_px=3)
+    finally:
+        C.chart_ids_of_faces = new_fn
+    assert a_old.tobytes() == a_new.tobytes()
+    assert m_old.tobytes() == m_new.tobytes()
+    assert fe_old.tobytes() == fe_new.tobytes() and n_old == n_new
+    assert step_old == step_new, (step_old, step_new)

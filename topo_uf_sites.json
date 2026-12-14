@@ -43,7 +43,7 @@
   {
    "site": "part/part_seg.py",
    "func": "segment.find",
-   "line": 95
+   "line": 231
   },
   {
    "site": "part/part_split.py",
@@ -89,11 +89,6 @@
    "site": "uv/uv_probe.py",
    "func": "_islands.find",
    "line": 45
-  },
-  {
-   "site": "uv/uv_swap_core.py",
-   "func": "chart_ids_of_faces.find",
-   "line": 68
   },
   {
    "site": "uv/uv_topology.py",
@@ -463,13 +458,13 @@
    "why": "消费者 uv_seam_atlas 只用 cid 取 cols[cid] 与 nchart=max+1；测试 80 组随机面集 + 手工缝夹具逐位比对"
   },
   "uv/uv_swap_core.py::chart_ids_of_faces.find": {
-   "key_space": "uv-corner",
-   "semantic": "角键",
-   "target_api": "lazy_union_find",
-   "root_policy": "ra→rb",
-   "output_policy": "需定契约",
-   "compatibility": "需定契约",
-   "status": "pending-uv"
+   "key_space": "face",
+   "semantic": "R4 面空间：邻接判据=共享任一量化 UV 位置 round(u,nd),round(v,nd)（nd 默认 5，调用点无覆盖）；一个角撞上即连，不要求共享边/共享顶点/3D 接触；键可传递。不是 R2 的角空间口径",
+   "target_api": "face_components",
+   "root_policy": "ra→rb（旧），委托后标签=块大小降序",
+   "output_policy": "分区 only（E2）：消费链 owner[pix]=cid，下游只做 `o != owner` 相等比较，无按标签索引、无序列化；标签值必然与旧根下标不同",
+   "compatibility": "E2",
+   "status": "migrated"
   },
   "uv/uv_topology.py::bowties.find": {
    "key_space": "vertex",
