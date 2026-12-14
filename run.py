@@ -5317,6 +5317,20 @@ def cmd_partmeasure(a) -> int:
     return part_measure.main(argv)
 
 
+def cmd_partaxis(a) -> int:
+    """旧 z 轴读数失效闸：只有 axis_audit.status=='VERIFIED' 的记录可被下游消费。
+
+    为什么（docs/913/914）：作废≠删除；文件留档，但旧高度/接地/观察窗读数不得再被引用。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_axis
+    argv = ["--scan", str(a.path)]
+    if getattr(a, "out", None):
+        argv += ["--out", str(a.out)]
+    return part_axis.main(argv)
+
+
 def cmd_partreview(a) -> int:
     """GSD 审核工作台 P0/P1：面号保真门 + 只读 proxy（不焊接/不重排/不三角化）。
 
@@ -6977,6 +6991,12 @@ def _parse_tex(sub, common):
     ps.add_argument("--manifest")
     ps.add_argument("--out", help="候选 json 落盘")
     ps.set_defaults(func=cmd_partseg)
+
+    px = sub.add_parser("partaxis", parents=[common],
+                        help="旧 z 轴读数失效闸（VERIFIED 之外一律 INVALIDATED_AXIS_ERROR）")
+    px.add_argument("path", help="候选 json 目录或单文件")
+    px.add_argument("--out", help="失效台账 json 落盘")
+    px.set_defaults(func=cmd_partaxis)
 
     pm_ = sub.add_parser("partmeasure", parents=[common],
                          help="身体尺寸读数（腰围/腿长/脚长代理量，不命名）")
