@@ -71,8 +71,12 @@ def analyze_file(path, top=12):
     legacy_neg = legacy < 0
     new_neg = np.asarray(r["negative_samples_per_quad"]) > 0
 
-    # 面积口径的「元素级倒置」：负面积占比过半才算整片翻，单点小负数只算噪声
-    nar = np.asarray(r["neg_area_ratio"], dtype=float)
+    # 契约口径（3A-v2）：9 点内点 + 面积加权；5 点只作历史对照
+    nar = np.asarray(r["neg_area_ratio_g9"], dtype=float)
+    nar5 = np.asarray(r["neg_area_ratio_p5"], dtype=float)
+    trust = np.asarray(r["reference_valid"])[qid] if qid.size else np.zeros(0, dtype=bool)
+    anti = np.asarray(r["corner_antiparallel"])[qid] if qid.size else np.zeros(0, dtype=np.int64)
+    k_hist = {int(k): int((anti == k).sum()) for k in range(5)}
     # 双层面（薄片正反两层在接缝焊死）的参考方向本身是偏的：单列，不混进倒置统计
     inverted_quads = int(np.nansum((nar >= 0.5) & ~dl))
     partial = int(np.nansum((nar > 0.05) & (nar < 0.5) & ~dl))
@@ -118,12 +122,21 @@ def analyze_file(path, top=12):
     meas = {
         "quads": int(len(qid)),
         "samples": int(pop.size),
-        "scaled_jacobian_oriented_p1": round(float(r["sample_p1"]), 4) if r["sample_p1"] is not None else None,
+        "measurement_contract": r["measurement_contract"],
+        "scaled_jacobian_oriented_p1_area_weighted": (round(float(r["sample_p1_g9_area_weighted"]), 4)
+                                                      if r["sample_p1_g9_area_weighted"] is not None else None),
+        "scaled_jacobian_oriented_p1_p5": round(float(r["sample_p1"]), 4) if r["sample_p1"] is not None else None,
         "negative_samples": neg_samples,
         "oriented_negative_quads": int(new_neg.sum()),
         "oriented_inverted_quads_area_ge50pct": inverted_quads,
         "oriented_partial_5to50pct": partial,
         "neg_area_ratio_p50": (round(float(np.nanpercentile(nar, 50)), 4) if np.isfinite(nar).any() else None),
+        "inverted_quads_by_legacy_p5": int(np.nansum((nar5 >= 0.5) & ~dl)),
+        "corner_antiparallel_histogram": k_hist,
+        "inversion_candidates_k4": int(np.nansum(np.asarray(r["inversion_candidate"])[qid] & ~dl)),
+        "reference_trusted_quads": int(trust.sum()),
+        "reason4_crosses_fold": int(r["unverified_reason4_crosses_fold"]),
+        "reason5_mixed": int(r["unverified_reason5_mixed"]),
         "double_layer_quads": int(dl.sum()),
         "inverted_on_double_layer": inverted_on_double_layer,
         "legacy_flipped_quads": int(legacy_neg.sum()),
@@ -133,6 +146,8 @@ def analyze_file(path, top=12):
             "no_neighbour": int((np.asarray(r["reference_reason"]) == 1).sum()),
             "cancelled": int((np.asarray(r["reference_reason"]) == 2).sum()),
             "on_nonmanifold_edge": int((np.asarray(r["reference_reason"]) == 3).sum()),
+            "crosses_fold": int((np.asarray(r["reference_reason"]) == 4).sum()),
+            "reference_mixed": int((np.asarray(r["reference_reason"]) == 5).sum()),
         },
         "winding_flipped_faces": int(r["winding_flipped_faces"]),
         "orientation_conflicts": int(r["orientation_conflicts"]),
@@ -163,7 +178,9 @@ def analyze_file(path, top=12):
             "status": "ok" if meas["quads"] else "NO_QUADS",
             "verdict": "MEASURED_ONLY" if meas["quads"] else "UNVERIFIED",
             "measurements": meas, "compare": cmp_, "evidence": {"worst": worst},
-            "note": "3A 只修测量：参考方向取自该面之外（角点法向），不可信时报 UNVERIFIED，不退回 Newell"}
+            "note": ("3A-v2 测量契约 %s：读数用 3×3 内点 + 面积加权；参考方向按四角一致性分级"
+                     "（k=0 一致 / k=4 倒置候选 / k=1,2,3 一律 UNVERIFIED，原因 4=跨折缝、5=局部不一致）；"
+                     "5 点口径只作历史对照，不退回 Newell" % r["measurement_contract"])}
 
 
 def parse_argv(argv=None):
@@ -207,19 +224,25 @@ def main(argv=None):
         r = analyze_file(p, top=int(kv.get("top", 12)))
         results.append(r)
         m, c = r["measurements"], r["compare"]
-        print("QO %-30s %s | 四边 %d | sj_p1 %s（旧 %s）| 负采样面 新 %d / 旧 %d | 新抓 %d | 仅旧有 %d"
+        print("QO %-30s %s | 四边 %d | sj_p1 %s（5 点 %s，旧口径 %s）| 负采样面 新 %d / 旧 %d | 新抓 %d | 仅旧有 %d"
               % (os.path.basename(p), r["verdict"], m["quads"],
-                 m["scaled_jacobian_oriented_p1"], m["legacy_sj_min_p1"],
+                 m["scaled_jacobian_oriented_p1_area_weighted"], m["scaled_jacobian_oriented_p1_p5"],
+                 m["legacy_sj_min_p1"],
                  m["oriented_negative_quads"], m["legacy_flipped_quads"],
                  c["newly_negative"], c["only_legacy"]))
-        print("        面积口径：整片翻（负面积≥50%%）%d 张 / 局部（5–50%%）%d 张 / 负面积比 p50 %s"
+        print("        契约口径（9 点）：整片翻 %d 张 / 5–50%% %d 张 / p50 %s ｜ 5 点历史：整片翻 %d 张"
               % (m["oriented_inverted_quads_area_ge50pct"], m["oriented_partial_5to50pct"],
-                 m["neg_area_ratio_p50"]))
-        print("        参考不可信 %d（邻面不足 %d / 相消 %d / 非流形边 %d）| 绕向修正 %d | 组件 %d（闭合 %d，反向 %d）"
+                 m["neg_area_ratio_p50"], m["inverted_quads_by_legacy_p5"]))
+        print("        k 分布（0/1/2/3/4）%s ｜ k=4 倒置候选 %d 张 ｜ 参考可信 %d 张"
+              % (m["corner_antiparallel_histogram"], m["inversion_candidates_k4"],
+                 m["reference_trusted_quads"]))
+        print("        参考不可信 %d（邻面不足 %d / 相消 %d / 非流形边 %d / 跨折缝 %d / 局部不一致 %d）| 绕向修正 %d | 组件 %d（闭合 %d，反向 %d）"
               % (m["reference_unavailable"],
                  m["reference_unavailable_by_reason"]["no_neighbour"],
                  m["reference_unavailable_by_reason"]["cancelled"],
                  m["reference_unavailable_by_reason"]["on_nonmanifold_edge"],
+                 m["reference_unavailable_by_reason"]["crosses_fold"],
+                 m["reference_unavailable_by_reason"]["reference_mixed"],
                  m["winding_flipped_faces"], m["components"],
                  m["closed_components"], m["inverted_components"]))
         prof = c["newly_negative_profile"]

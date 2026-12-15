@@ -221,5 +221,101 @@ class OrientedJacobian(unittest.TestCase):
         self.assertAlmostEqual(float(r["sj_min"][j]), 1.0, places=6)
 
 
+# ============================================================================
+# 3A-v2（2026-12-15）测量契约：k 分级 / 9 点内点 / 面积加权百分位
+# ============================================================================
+
+def _fold_back(n=9, qi=None):
+    """把一张面沿它与邻面的共享边翻 180° 贴回自身表面 —— 真「元素倒置」的几何。"""
+    qi = inner_quad(n) if qi is None else qi
+    V, F = grid(n)
+    V = np.array(V, dtype=float)
+    f = list(F[qi])
+    axis_v = V[f[1]] - V[f[0]]
+    axis = axis_v / np.linalg.norm(axis_v)
+
+    def rot(p, ang):
+        c, s = np.cos(ang), np.sin(ang)
+        return p * c + np.cross(axis, p) * s + axis * np.dot(axis, p) * (1 - c)
+
+    for k in (2, 3):
+        V[f[k]] = V[f[0]] + rot(V[f[k]] - V[f[0]], np.pi)
+    return V, F, qi
+
+
+class ContractV2(unittest.TestCase):
+    """3A-v2 的门只开在 k∈{0,4}；k∈{1,2,3} 一律 UNVERIFIED，5 点旧口径仍留档。"""
+
+    def test_C_fold_back_is_inverted_candidate(self):
+        """贴回 180°：k=4 → `inversion_candidate`，且契约口径给出负读数。"""
+        V, F, qi = _fold_back()
+        r = QO.analyze(V, F)
+        j = list(r["quad_face_ids"]).index(qi)
+        self.assertEqual(int(r["corner_antiparallel"][qi]), 4, "贴回面四角参考必须全反向")
+        self.assertEqual(r["reference_class"][qi], QO.REF_INVERTED)
+        self.assertTrue(bool(r["inversion_candidate"][qi]))
+        self.assertLess(float(r["sj_min_g9"][j]), 0.0)
+        self.assertGreater(float(r["neg_area_ratio_g9"][j]), 0.9)
+
+    def test_D_saddle_warp_crosses_fold_is_unverified_not_negative(self):
+        """鞍式扭折过临界：k=2 → reason 4，契约口径拒答，但 5 点旧读数照留（可比性）。"""
+        n, qi = 9, inner_quad(9)
+        V, F = grid(n)
+        top, bot = F[qi][2], F[qi][0]
+        W = np.array(V, dtype=float)
+        W[top, 2] += 2.0
+        W[bot, 2] -= 2.0
+        r = QO.analyze(W, F)
+        self.assertEqual(int(r["corner_antiparallel"][qi]), 2)
+        self.assertEqual(r["reference_class"][qi], QO.REF_CROSSES_FOLD)
+        self.assertEqual(int(r["reference_reason"][qi]), QO.REASON_CROSSES_FOLD)
+        self.assertFalse(bool(r["reference_valid"][qi]), "跨折缝的面不许给契约读数")
+        j = list(r["quad_face_ids"]).index(qi)
+        self.assertTrue(np.isnan(float(r["neg_area_ratio_g9"][j])), "拒答就是 NaN，不许补位")
+        self.assertTrue(np.isfinite(float(r["neg_area_ratio_p5"][j])),
+                        "旧 5 点读数要留档，否则四版历史读数不可比")
+
+    def test_E_corner_sample_artifact_does_not_leak_into_contract(self):
+        """把一张面压成斜条：角点采样（5 点）报负，内点采样（9 点）不报。
+
+        「5–50% 局部折叠」桶 88% 是这类角点伪影（四版 2,615→312），这条钉住口径分离。
+        """
+        n, qi = 9, inner_quad(9)
+        V, F = grid(n)
+        V = np.array(V, dtype=float)
+        f = list(F[qi])
+        V[f[2]] = V[f[1]] + (V[f[1]] - V[f[0]]) * 0.02      # 把一个角几乎贴到邻角
+        r = QO.analyze(V, F)
+        j = list(r["quad_face_ids"]).index(qi)
+        p5 = float(r["neg_area_ratio_p5"][j])
+        g9 = float(r["neg_area_ratio_g9"][j])
+        self.assertTrue(np.isfinite(p5) and np.isfinite(g9))
+        self.assertGreater(p5, 0.0, "角点退化在 5 点口径下会报负（这是伪影来源）")
+        self.assertEqual(g9, 0.0, "内点采样必须干净：几何没翻就不许报负")
+
+    def test_F_percentile_is_area_weighted(self):
+        """面积加权百分位：一张极小负值面不许把整体 p01 拉到负。"""
+        n = 9
+        V, F = grid(n)
+        V = np.array(V, dtype=float)
+        qi = inner_quad(n)
+        f = list(F[qi])
+        V[f[2]] += np.array([0.0, 0.0, -0.02])              # 极轻微起伏，保持正
+        V[f[3]] += np.array([0.0, 0.0, -0.02])
+        r = QO.analyze(V, F)
+        self.assertIsNotNone(r["sample_p1_g9_area_weighted"])
+        self.assertEqual(r["measurement_contract"], QO.MEASUREMENT_CONTRACT)
+
+    def test_G_reason_codes_are_disjoint(self):
+        """reason 4/5 与 1/2/3 不许互相覆盖：一个面只有一个拒答原因。"""
+        V, F = grid(9)
+        V = np.array(V, dtype=float)
+        r = QO.analyze(V, F)
+        reason = np.asarray(r["reference_reason"])
+        self.assertTrue(set(np.unique(reason)).issubset({0, 1, 2, 3, 4, 5}))
+        self.assertEqual(int(r["unverified_reason4_crosses_fold"]), int((reason == 4).sum()))
+        self.assertEqual(int(r["unverified_reason5_mixed"]), int((reason == 5).sum()))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

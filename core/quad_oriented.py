@@ -36,6 +36,29 @@ MIN_RING = 3         # 环内至少这么多张邻面，否则参考方向不可
 DEFAULT_RING = 2
 SAMPLES = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.5, 0.5))
 
+# ---- 3A-v2 测量契约（2026-12-15）----
+# 5 点采样把四个**角点**当样本，而角点正是双线性导数的单向端点：斜四边形在角上
+# cross(du,dv) 会翻号，实测「5–50% 局部折叠」桶里 88% 在 9 点内点采样下归零
+# （四版 2,615/1,687/2,327/2,486 → 312/163/200/241）。所以口径定死：
+#   · 读数用 3×3 高斯**内点**（`*_g9`），5 点值保留为 `*_p5` 只作历史对照；
+#   · 百分位按采样格面积加权（小碎块不许和大面同权）；
+#   · 参考方向四角一致性单独成字段（`corner_antiparallel` / `reference_class`）。
+MEASUREMENT_CONTRACT = "g9-area-weighted/2026-12-15"
+_G = 0.5 + 0.5 * float(np.sqrt(3.0 / 5.0))
+SAMPLES_G9 = tuple((u, v) for v in (0.5 - _G, 0.5, _G) for u in (0.5 - _G, 0.5, _G))
+
+REF_CONSISTENT = "consistent"          # k=0：四角参考与面同向
+REF_MINOR = "minor_conflict"           # k=1：单角反向
+REF_CROSSES_FOLD = "crosses_fold"      # k=2：骑折缝 —— 强判据的典型假报来源
+REF_MAJOR = "major_conflict"           # k=3：三角反向
+REF_INVERTED = "inverted_candidate"    # k=4：四角全反向 —— 倒置候选，仍需独立证据
+
+REASON_RING = 1                        # 邻面不足
+REASON_CANCEL = 2                      # 法向相消
+REASON_NONMANIFOLD = 3                 # 碰非流形边
+REASON_CROSSES_FOLD = 4                # REFERENCE_CROSSES_FOLD（k=2）
+REASON_MIXED = 5                       # 参考局部不一致（k=1 或 3）
+
 
 def _newell_area(P):
     """单个多边形的面积向量（Newell）。P: (k,3) → (3,)。"""
@@ -191,9 +214,12 @@ def analyze(V, faces, ring=DEFAULT_RING):
         double_layer[fi] = hits >= 2
 
     ref = np.zeros((nf, 3))
+    anti = np.full(nf, -1, dtype=np.int64)     # 四角参考中与面反向的角数
+    ref_class = np.array([""] * nf, dtype=object)
     agree = np.zeros(nf)
     ring_n = np.zeros(nf, dtype=np.int64)
-    valid = np.zeros(nf, dtype=bool)
+    valid = np.zeros(nf, dtype=bool)      # 「旧 5 点口径可采样」——只为历史对照保留
+    trust = np.zeros(nf, dtype=bool)      # 「参考方向可用于强判据」——契约口径的门
     reason = np.zeros(nf, dtype=np.int64)     # 1=邻面不足 2=法向相消 3=碰非流形边
     corner_ref = {}
 
@@ -230,7 +256,33 @@ def analyze(V, faces, ring=DEFAULT_RING):
         mnorm = float(np.linalg.norm(m))
         if mnorm > 1e-12:
             ref[fi] = m / mnorm
-        valid[fi] = True
+
+        # ---- 四角一致性（3A-v2）：参考平均掉不了「跨折缝」----
+        #
+        # 角点参考是**同顶点扇区**的面积和。扇区跨度 >90° 时（锐折、薄边），参考会指到
+        # 折缝另一侧，于是四角里恰好一半与面反向（k=2）——四版「负面积≥50%」有 85–90%
+        # 出自这一类，而它们的 1 环最大二面角 p50≈115–124°、100% 凸：几何没翻。
+        # k 就是这件事的读数，所以按 k 分级，不把 k∈{1,2,3} 当可用参考。
+        An = Anorm[fi]
+        if An > 1e-12:
+            own = A[fi] / An
+            k = sum(1 for u in corner_ref[fi].values() if float(np.dot(u, own)) < 0.0)
+        else:
+            k = -1
+        anti[fi] = k
+        valid[fi] = True                      # 5 点历史口径照算，读法不同
+        if k == 0:
+            ref_class[fi] = REF_CONSISTENT
+            trust[fi] = True
+        elif k == 4:
+            ref_class[fi] = REF_INVERTED      # 倒置候选：读数照给，但不据此裁决
+            trust[fi] = True
+        elif k == 2:
+            ref_class[fi] = REF_CROSSES_FOLD
+            reason[fi] = REASON_CROSSES_FOLD
+        else:
+            ref_class[fi] = REF_MINOR if k == 1 else REF_MAJOR
+            reason[fi] = REASON_MIXED
 
     # ---- 逐四边面采样 ----
     qidx = [fi for fi, f in enumerate(faces) if len(f) == 4]
@@ -241,7 +293,13 @@ def analyze(V, faces, ring=DEFAULT_RING):
     # 元素上 Jacobian 的**符号分布**，不是某一点的最小值。所以再给两个面积加权读数。
     neg_area_ratio = np.full(len(qidx), np.nan)
     sj_area_mean = np.full(len(qidx), np.nan)
+    nar_p5 = np.full(len(qidx), np.nan)
+    sjmin_p5 = np.full(len(qidx), np.nan)
+    neg_p5 = np.zeros(len(qidx), dtype=np.int64)
+    nar_g9 = np.full(len(qidx), np.nan)
+    sjmin_g9 = np.full(len(qidx), np.nan)
     all_vals = []
+    all_pairs = []
     for j, fi in enumerate(qidx):
         if not valid[fi]:
             continue
@@ -274,14 +332,45 @@ def analyze(V, faces, ring=DEFAULT_RING):
             vals = np.array([x[0] for x in samp], dtype=float)
             wts = np.array([x[1] for x in samp], dtype=float)
             sj_min[j] = float(vals.min())
+            sjmin_p5[j] = float(vals.min())
             neg_cnt[j] = int((vals <= 0).sum())
+            neg_p5[j] = int((vals <= 0).sum())
             all_vals.append(vals)
             tot = float(wts.sum())
             if tot > 0:
                 sj_area_mean[j] = float((vals * wts).sum() / tot)
-                neg_area_ratio[j] = float(wts[vals <= 0].sum() / tot)
+                nar_p5[j] = float(wts[vals <= 0].sum() / tot)
+                neg_area_ratio[j] = nar_p5[j]
+
+        # ---- 契约口径：3×3 高斯内点 ----
+        if trust[fi] and float(np.linalg.norm(ref[fi])) > 1e-12:
+            vals9 = []
+            wts9 = []
+            for u, v in SAMPLES_G9:
+                du = (1.0 - v) * (p10 - p00) + v * (p11 - p01)
+                dv = (1.0 - u) * (p01 - p00) + u * (p11 - p10)
+                den = float(np.linalg.norm(du) * np.linalg.norm(dv))
+                if den <= 1e-30:
+                    continue
+                vals9.append(float(np.dot(np.cross(du, dv), ref[fi]) / den))
+                wts9.append(den / 4.0)
+            if vals9:
+                v9 = np.array(vals9)
+                w9 = np.array(wts9)
+                sjmin_g9[j] = float(v9.min())
+                if float(w9.sum()) > 0:
+                    nar_g9[j] = float(w9[v9 <= 0].sum() / w9.sum())
+                all_pairs.append((v9, w9))
 
     pop = np.concatenate(all_vals) if all_vals else np.zeros(0)
+    if all_pairs:
+        vv = np.concatenate([a for a, _ in all_pairs])
+        ww = np.concatenate([b for _, b in all_pairs])
+        order = np.argsort(vv)
+        cw = np.cumsum(ww[order]) / float(ww.sum())
+        p1_g9 = float(vv[order][int(np.searchsorted(cw, 0.01))]) if ww.sum() > 0 else None
+    else:
+        p1_g9 = None
     return {
         "faces": nf, "quads": len(qidx), "quad_face_ids": quad_id,
         "flip": flip, "winding_flipped_faces": int(flip.sum()),
@@ -289,12 +378,24 @@ def analyze(V, faces, ring=DEFAULT_RING):
         "component_closed": comp_closed, "component_inverted": comp_inverted,
         "orientation_conflicts": int(conflicts),
         "nonmanifold_edges": int(nm_edges), "boundary_edges": int(boundary_edges),
-        "reference_valid": valid, "reference_reason": reason,
+        "reference_valid": trust, "legacy_samplable": valid, "reference_reason": reason,
         "double_layer": double_layer,
         "ring_faces": ring_n, "agreement": agree,
         "ref_normal": ref,
+        "measurement_contract": MEASUREMENT_CONTRACT,
+        # 契约口径（g9）：报告主读数用这三个
+        "neg_area_ratio_g9": nar_g9, "sj_min_g9": sjmin_g9,
+        "sample_p1_g9_area_weighted": p1_g9,
+        # 历史 5 点口径：只作对照，不许和 g9 混着报
         "sj_min": sj_min, "negative_samples_per_quad": neg_cnt,
-        "neg_area_ratio": neg_area_ratio, "sj_area_mean": sj_area_mean,
+        "neg_area_ratio": nar_p5, "sj_area_mean": sj_area_mean,
+        "sj_min_p5": sjmin_p5, "negative_samples_p5": neg_p5,
+        "neg_area_ratio_p5": nar_p5,
         "sample_population": pop,
         "sample_p1": float(np.percentile(pop, 1)) if pop.size else None,
+        # 参考方向可信度分级（3A-v2）
+        "corner_antiparallel": anti, "reference_class": ref_class,
+        "inversion_candidate": anti == 4,
+        "unverified_reason4_crosses_fold": int((reason == REASON_CROSSES_FOLD).sum()),
+        "unverified_reason5_mixed": int((reason == REASON_MIXED).sum()),
     }
