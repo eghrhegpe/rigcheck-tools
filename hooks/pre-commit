@@ -136,9 +136,14 @@ STAGES="testrun uf paths smoke table inventory thresholds"
 
 run_stage() {
   # 收到 $tmp 里：stdout+stderr 全文 + 退出码。阶段之间互不干扰输出。
+  # 顺便记耗时（毫秒）：`PRECOMMIT_TIMING=1` 时打完汇总，谁最慢一眼看见——不然并行之后
+  # 「总墙钟」只剩一个数字，下次想再优化还得重新埋点。
   s=$1
+  _t0=$(date +%s%N)
   "stage_$s" >"$tmp/$s.out" 2>&1
   echo $? >"$tmp/$s.rc"
+  _t1=$(date +%s%N)
+  echo $(( (_t1 - _t0) / 1000000 )) >"$tmp/$s.ms"
 }
 
 rc_of() { cat "$tmp/$1.rc" 2>/dev/null || echo 0; }
@@ -221,14 +226,26 @@ report_thresholds() {
   return 0
 }
 
+print_timing() {
+  [ "${PRECOMMIT_TIMING:-0}" = "1" ] || return 0
+  _wall=$(( ($(date +%s%N) - _wall0) / 1000000 ))
+  _det=""
+  for s in $STAGES; do _det="$_det $s=$(cat "$tmp/$s.ms" 2>/dev/null || echo 0)ms"; done
+  echo "PRECOMMIT_TIMING: 墙钟 ${_wall}ms |$_det | 模式=$([ "${PRECOMMIT_SERIAL:-0}" = "1" ] && echo serial || echo parallel)" >&2
+}
+
+_wall0=$(date +%s%N)
 if [ "${PRECOMMIT_SERIAL:-0}" = "1" ]; then
   for s in $STAGES; do
     run_stage "$s"
     "report_$s"
   done
+  print_timing
 else
   for s in $STAGES; do run_stage "$s" & done
   wait
+  # 报时放在闸断**之前**：红了也一样要看见「这次到底慢在哪」，报时不拦人
+  print_timing
   for s in $STAGES; do "report_$s"; done
 fi
 
