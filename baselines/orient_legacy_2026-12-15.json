@@ -1,0 +1,20 @@
+{
+ "note": "3A-1 冻结：面级新口径之前的三种「翻转」读数，禁止与新口径直接相减",
+ "frozen_at": "2026-12-15",
+ "asset": "犹格索托斯的庭院-特莉波卡 / 夏日装扮 v1-v4",
+ "legacy_numbers": {
+  "v3": {
+   "flip_edges": 46,
+   "polys_touched": 76,
+   "nonmanifold_edges": 310,
+   "topo_flow_faces": 11
+  },
+  "note": "46 = 恰好 2 面且绕向相同的边；76 = 这些边涉及的多边形；11 = topo_flow 面级判据；三者非同一对象"
+ },
+ "evidence": {
+  "all_46_flip_edges_within_mm_of_nonmanifold_vertex": 0.1,
+  "p50_mm": 0.02,
+  "max_mm": 0.1,
+  "conclusion": "46 是交汇点伴随读数，不是 46 个倒置面"
+ }
+}
