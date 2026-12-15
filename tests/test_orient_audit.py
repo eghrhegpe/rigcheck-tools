@@ -366,6 +366,23 @@ class OrientAuditSubshell(unittest.TestCase):
         self.assertEqual(d["orient_rev"], OA.ORIENT_REV)
         self.assertEqual(set(d["face_codes"]) <= set(OA.CODE_OF_CLASS.values()), True)
 
+    def test_T26_intersect_counts_only_agreed_faces(self):
+        """`intersect=True` 只数两口径都判倒置的面。
+
+        背景：v4 的 3A 777 / 3B 773 差 4，交集却只有 475——302 平反 + 298 新判对冲。
+        所以「硬证据」必须按交集算，不能按任一总数算。
+        """
+        v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        path = os.path.join(self.tmp, "cube_flip1.obj")
+        _write(path, v, [tuple(reversed(CUBE_F[0]))] + CUBE_F[1:])
+        r = OA.face_codes(path, intersect=True)
+        d = r["inverted_by_confidence"]
+        self.assertEqual(d["both"], 1, d)                 # 单面反绕两口径都该看到
+        self.assertEqual(r["inverted_intersect_count"], 1)
+        self.assertAlmostEqual(r["inverted_intersect_ratio"], 1 / 6, places=5)
+        self.assertEqual(d["both"] + d["only_3a"] + d["only_3b"],
+                         max(r["classes"][OA.C_INVERT], 0) + d["only_3a"])
+
     def test_T22b_codes_match_classes(self):
         """逐面码与 classes 计数必须自洽：I 的个数 == classes['INVERTED_FACE']。"""
         v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]

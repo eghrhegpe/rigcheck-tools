@@ -669,7 +669,7 @@ def _audit_subshell(path, evidence=8, faces_out=False):
     return r
 
 
-def face_codes(path, evidence=0):
+def face_codes(path, evidence=0, intersect=False):
     """**公开契约**：3B 面级分类结果，返回体保证带 `face_codes` 与 `orient_rev`。
 
     为什么要有这层包装（而不是让下游直接调 `_audit_subshell(faces_out=True)`）：
@@ -694,6 +694,22 @@ def face_codes(path, evidence=0):
     bad = set(codes) - set(CODE_OF_CLASS.values())
     if bad:
         raise RuntimeError("[orient_audit] face_codes 出现未登记字符 %r（码表被改而契约没跟）" % sorted(bad))
+    if intersect:
+        # 两口径交集：只有 3A（件含交汇面）与 3B（先摘交汇面）**都判倒置**的面才算硬证据。
+        # 实测 v4：777 / 773 两个总数只差 4，但交集只有 475——302 被 3B 平反、298 被 3B 新判，
+        # 两个大数对冲成一个小差。所以「两边总数接近」根本不是稳定性证据（矩阵 §5.10）。
+        a = audit(path, evidence=0, faces_out=True)["face_codes"]
+        if len(a) != len(codes):
+            raise RuntimeError("[orient_audit] 3A/3B 面数不一致（%d vs %d）：两口径不可比"
+                               % (len(a), len(codes)))
+        both = sum(1 for x, y in zip(a, codes) if x == "I" and y == "I")
+        r["inverted_by_confidence"] = {
+            "both": both,
+            "only_3a": sum(1 for x, y in zip(a, codes) if x == "I" and y != "I"),
+            "only_3b": sum(1 for x, y in zip(a, codes) if x != "I" and y == "I"),
+        }
+        r["inverted_intersect_count"] = both
+        r["inverted_intersect_ratio"] = round(both / max(len(codes), 1), 6)
     return r
 
 def _argv(argv):
@@ -732,7 +748,8 @@ def main(argv=None):
         return 2
     _fo = bool(kv.get("faces_json"))
     if kv.get("subshell"):
-        r = _audit_subshell(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=_fo)
+        r = face_codes(path, evidence=int(kv.get("evidence", 8) or 8),
+                       intersect=bool(kv.get("intersect")))
     else:
         r = audit(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=_fo)
     if kv.get("json"):
@@ -758,6 +775,11 @@ def main(argv=None):
     print("        闭合壳 %d（里朝外 %d）｜ 非流形边 %d ｜ 参考冲突 %d ｜ 四边面折面 %d/%d"
           % (r["closed_components"], r["shell_inside_out_count"], r["nonmanifold_edges"],
              r["reference_conflict_count"], r["jacobian"]["folded_quads"], r["quads"]))
+    if r.get("inverted_by_confidence"):
+        d = r["inverted_by_confidence"]
+        print("        硬证据（3A∩3B 都判倒置）%d 面 = 全模 %.2f%%｜仅 3A %d｜仅 3B %d｜参考强度 %s"
+              % (d["both"], 100 * r["inverted_intersect_ratio"], d["only_3a"], d["only_3b"],
+                 r.get("reference_scope")))
     return 0
 
 
