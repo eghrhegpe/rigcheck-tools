@@ -226,6 +226,72 @@ def uf_sites_in_text(text):
     return frag
 
 
+def uf_index_records():
+    """→ [(rel, blob_sha)]：git index 里的 .py 名单与 blob 哈希（**不读内容**）。
+
+    与 `uf_index_sources` 的区别只是「不顺手把 blob 取回来」：名单+sha 一次 `ls-files -s`
+    就够（毫秒级），而取内容要 `cat-file --batch` 把全部 blob 灌进来（6s 量级）。
+    有了 sha 就能按内容寻址缓存——sha 没变 = 内容没变，连读都不用读。
+    """
+    ls = _uf_git(["ls-files", "-s", "-z"], binary=True)
+    if not ls:
+        return None
+    recs = []
+    for rec in ls.split(b"\0"):
+        if not rec:
+            continue
+        meta, _, path = rec.partition(b"\t")
+        if not path:
+            continue
+        try:
+            _mode, sha, stage = meta.split(b" ")
+        except ValueError:
+            continue
+        if stage != b"0":
+            continue
+        rel = path.decode()
+        if not rel.endswith(".py") or any(seg in UF_SKIP for seg in rel.split("/")):
+            continue
+        recs.append((rel, sha.decode()))
+    return recs
+
+
+def uf_fetch_texts(shas):
+    """按 sha 批量取 blob 文本（一次 cat-file --batch；按字节切，不用字符切）。"""
+    if not shas:
+        return {}
+    r = subprocess.run(["git", "-C", str(HERE), "cat-file", "--batch"],
+                       input=("\n".join(shas) + "\n").encode(), capture_output=True,
+                       env=_git_env())
+    data, i, out = r.stdout, 0, {}
+    while i < len(data):
+        nl = data.find(b"\n", i)
+        if nl < 0:
+            break
+        head = data[i:nl].split()
+        if len(head) < 3 or not head[2].isdigit():
+            break
+        size = int(head[2])
+        out[head[0].decode()] = data[nl + 1:nl + 1 + size].decode("utf-8", "replace")
+        i = nl + 1 + size + 1
+    return out
+
+
+def _uf_one(rel, text):
+    """单文件 → {"sites": [...], "bad": bool}（解析失败算 bad，不当「没有实现」）。"""
+    if "while" not in text:          # 预筛：无 while 不可能有找根循环，省掉 90% 的 AST
+        return {"sites": [], "bad": False}
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, UnicodeDecodeError, ValueError):
+        return {"sites": [], "bad": True}
+    frag = []
+    _uf_collect(tree, [], frag)
+    return {"sites": [{"func": f["func"], "line": f["line"]} for f in frag], "bad": False}
+
+
 def uf_scan(index=False) -> tuple:
     """→ (sites, failed)。`failed` 是解析失败的文件清单：
     扫描失败不能伪装成「这里没有实现」，那会让总数悄悄变少还判绿。"""
@@ -234,9 +300,37 @@ def uf_scan(index=False) -> tuple:
         return _UF_INDEX_CACHE[1]
     out, failed = [], []
     if index:
-        pair = uf_index_sources()
-        if pair is None:
+        # 2026-12-15：原来每次提交都 `cat-file --batch` 把全仓 blob 灌一遍再逐个 AST，6s。
+        # 改成「只问名单+sha，内容按 sha 命中缓存」：sha 没变就是没改，连读都不读。
+        import gate_cache
+        recs = uf_index_records()
+        if recs is None:
             return [], ["<git index 不可用>"]
+        miss = []
+        for rel, sha in recs:
+            hit = gate_cache.facts_get("uf_sites", rel, (sha,))
+            if hit is None:
+                miss.append((rel, sha))
+                continue
+            out += [dict(site=rel, **site) for site in hit["sites"]]
+            if hit["bad"]:
+                failed.append(rel)
+        texts = uf_fetch_texts(sorted({sha for _, sha in miss}))
+        for rel, sha in miss:
+            text = texts.get(sha)
+            if text is None:
+                failed.append(rel)          # 取不到内容 ≠ 这里没有实现
+                continue
+            one = _uf_one(rel, text)
+            gate_cache.facts_put("uf_sites", rel, (sha,), one)
+            out += [dict(site=rel, **site) for site in one["sites"]]
+            if one["bad"]:
+                failed.append(rel)
+        gate_cache.facts_flush()
+        out.sort(key=lambda r: (r["site"], r["func"]))
+        if _UF_INDEX_CACHE is None or _UF_INDEX_CACHE[0] != str(HERE):
+            _UF_INDEX_CACHE = (str(HERE), (out, failed))
+        return out, failed
     else:
         from rigcheck_util import iter_files
         pair = []
