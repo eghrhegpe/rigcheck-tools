@@ -16,8 +16,9 @@
   T3 双轴错位与旋转互穿都能报出 → 证明 T2 不是阈值问题，是构型问题（自测纠错）
   T5b 重复壳（同坐标面片写两遍）→ DUP_SHELL 阻断
   T4b 内含闭合壳 → INNER_SHELL 提醒
-  T4 完全内含的壳（盒中盒）无任何判据 → 「看不见的重复壳」能过闸
-  T5 两个完全重合的壳（重复面 12 片）能过闸
+  T4b/T5b 盒中盒、重合壳 → INNER_SHELL / DUP_SHELL（本轮已转正）
+  T6a 开放片横穿闭合盒（两端都在体外）→ BURIED_SHEET 报出面积占比
+  T6b 开放片整个在盒内 → 100% 面积；T6c 片在盒外 → 不报
   T6 单面翻向只报数不阻断 → 翻转不是出口条件
   T7 零 UV 不阻断 → 矩阵 L3-01 写「硬」，闸门实际 rc=0
   T8 完美立方体 + 结构严格模式 → BLOCKED：结构层对几何零检查
@@ -184,6 +185,53 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertIn("重复面", self._row(r, "DUP_SHELL")["detail"])
         self.assertNotEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED",
                             "自交按定义不该抓重合壳——这一条是 DUP_SHELL 存在的理由")
+
+    # ── T6 开放片穿进闭合体（夹墙）：自交看不见、内含壳也不管 ──────
+    def _sheet_in_box(self, name, quad, off=(0.0, 0.0, 0.0), s=0.1):
+        """闭合盒（件 0）+ 一张开放四边片（件 1，不与盒子共享顶点）。"""
+        p = os.path.join(self.tmp, name)
+        box = p + ".box"
+        _box(box, s=s)
+        lb = Path(box).read_text(encoding="utf-8").strip().splitlines()
+        nv = sum(1 for x in lb if x.startswith("v "))
+        out = list(lb)
+        for x, y, z in quad:
+            out.append("v %.6f %.6f %.6f" % (x, y, z))
+        out.append("f %d %d %d %d" % (nv + 1, nv + 2, nv + 3, nv + 4))
+        Path(p).write_text("\n".join(out) + "\n", encoding="utf-8")
+        return name
+
+    def test_T6a_sheet_through_box_reports_area_fraction(self):
+        """片横穿盒、两端都在体外：自交只报接触，内含壳要求整件被包（不成立）。
+
+        这是「两端全开放的体内夹墙」——本轮新增 BURIED_SHEET 判据的对象。
+        """
+        # z 只取 ±0.05（盒的 z 半宽 0.1）→ 体内面积 = 0.2×0.1 / 0.6×0.1 = 33%
+        # 早先取了 ±0.25 时读 13%，是工具对的（盒同时限制了 z），不是漏报
+        q = [(-0.3, 0.0, -0.05), (0.3, 0.0, -0.05), (0.3, 0.0, 0.05), (-0.3, 0.0, 0.05)]
+        n = self._sheet_in_box("cut.obj", q)
+        r = self._gate(n)
+        row = self._row(r, "BURIED_SHEET")
+        self.assertEqual(row["level"], "PASS_WITH_LIMITS")
+        self.assertIn("件 #1", row["detail"])
+        # 盒 x 半宽 0.1 / 片 x 跨 0.6 → 真值 33.3%；抽样分辨率 1/512，实测落在 30–37%
+        import re
+        pct = float(re.search(r"([0-9.]+)%", row["detail"]).group(1))
+        self.assertGreaterEqual(pct, 30.0, row["detail"])
+        self.assertLessEqual(pct, 37.0, row["detail"])
+
+    def test_T6b_sheet_inside_box_is_full_coverage(self):
+        q = [(-0.05, 0.0, -0.05), (0.05, 0.0, -0.05), (0.05, 0.0, 0.05), (-0.05, 0.0, 0.05)]
+        n = self._sheet_in_box("inside.obj", q)
+        r = self._gate(n)
+        self.assertIn("100%", self._row(r, "BURIED_SHEET")["detail"])
+
+    def test_T6c_sheet_outside_box_is_quiet(self):
+        q = [(-0.3, 0.5, -0.25), (0.3, 0.5, -0.25), (0.3, 0.5, 0.25), (-0.3, 0.5, 0.25)]
+        n = self._sheet_in_box("out.obj", q)
+        r = self._gate(n)
+        row = self._row(r, "BURIED_SHEET")
+        self.assertEqual(row["level"], "PASS", row["detail"])
 
     # ── T6 / T7 翻向与零 UV 不阻断 ───────────────────────────────
     def test_T6_flipped_face_reports_but_does_not_block(self):
