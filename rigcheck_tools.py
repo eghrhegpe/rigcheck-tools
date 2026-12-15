@@ -169,6 +169,18 @@ TOOLS = {
         "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
+    "nonmanifold_vertex": {
+        "file": "nonmanifold_vertex.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "L0-06 非流形顶点（真 bowtie vertex）：判据在 core.topo.vertex_link_stats（link 连通 + 邻居 degree≤2）。"
+                   "边诱发的分叉与 ≥3 面共边是同一事实，去重归 s3gate 的 MANIFOLD 行，不重复计缺陷；"
+                   "碰非流形边的面判 UNVERIFIED。退出码不表 pass/fail",
+    },
+    "quad_orient": {
+        "file": "quad_orient.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "3A 有向 scaled Jacobian 基线（ADR-017）：参考方向取自该面之外的角点法向，不再用本面的 Newell；"
+                   "旧口径沿用 quadq.sj_min 作 legacy 对照；绕向修正与几何倒置分开报；双层面（薄片正反两层焊接）单列；"
+                   "参考不可信按 no_neighbour/cancelled/on_nonmanifold_edge 分因报 UNVERIFIED。verdict 恒 MEASURED_ONLY，不接门禁",
+    },
     "s3_pick": {
         "file": "s3_pick.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
