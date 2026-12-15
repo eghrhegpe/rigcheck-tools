@@ -1595,3 +1595,110 @@ def test_shell_key_cap_top_members_unchanged():
     Fpairs = [(t, [0, 1, 2]) for t in tris]
     assert shell_key.cap_top(V, Fpairs) == legacy_cap_top(V, Fpairs)
     assert len(shell_key.cap_top(V, Fpairs)) == 2
+
+
+# ================= B2-7 D-family：shell/shell_groups.groups（共享分组核心）
+def _sg_fixtures():
+    """(名字, V, F, 期望壳数, 期望 sid)；一律三角输入（GEO-001 不进契约）。"""
+    out = []
+    out.append(("shared_edge", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]),
+                np.array([[0, 1, 2], [1, 3, 2]], dtype=np.int64), 1, [0, 0]))
+    out.append(("separate", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0],
+                                      [9., 0, 0], [10, 0, 0], [9, 1, 0]]),
+                np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), 2, [0, 1]))
+    out.append(("dup_position_diff_index", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0],
+                                                     [1., 0, 0], [0, 1, 0], [1, 1, 0]]),
+                np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), 1, [0, 0]))
+    out.append(("unreferenced_vertex", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [99., 99, 99]]),
+                np.array([[0, 1, 2]], dtype=np.int64), 1, [0]))
+    out.append(("round4_boundary", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0],
+                                             [0.000051, 0, 0], [1.000051, 0, 0], [0.000051, 1, 0]]),
+                np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), 2, [0, 1]))
+    out.append(("vertex_shared_at_t2", np.array([[0., 0, 0], [1, 0, 0], [5, 5, 0], [6, 0, 0], [5, 6, 0]]),
+                np.array([[0, 1, 2], [2, 3, 4]], dtype=np.int64), 1, [0, 0]))
+    V, F = _sk_first_seen_fixture()
+    out.append(("first_seen_order", V, F, 3, [0, 0, 0, 1, 1, 1, 1, 1, 2]))
+    return out
+
+
+def assert_shell_groups_contract(impl):
+    """对任意 `groups` 型实现跑绝对夹具：n、逐面 sid、dtype、返回形态。负向控制复用本函数。"""
+    for name, V, F, want_n, want_sid in _sg_fixtures():
+        res = impl(V, F)
+        assert isinstance(res, tuple) and len(res) == 2, f"{name}: 返回形态必须是 (sid, n)"
+        sid, n = res
+        assert n == want_n, f"{name}: n {n} != {want_n}"
+        assert list(map(int, sid)) == want_sid, f"{name}: sid {list(map(int, sid))} != {want_sid}"
+        assert sid.dtype == np.int64, f"{name}: dtype {sid.dtype}"
+        assert sid.shape == (len(F),), f"{name}: shape {sid.shape}"
+
+
+def test_shell_groups_absolute_fixtures():
+    """7 条夹具的 n 与逐面 sid 是绝对读数（不是"与旧实现相等"）。"""
+    from shell.shell_groups import groups
+    assert_shell_groups_contract(groups)
+
+
+def test_shell_groups_only_returns_grouping():
+    """共享层不碰装配：不返回 verts / bbox / 不做类型转换。"""
+    from shell.shell_groups import groups
+    from shell import shell_key
+    V, F = _sk_first_seen_fixture()
+    sid, n = groups(V, F)
+    assert isinstance(sid, np.ndarray) and sid.dtype == np.int64 and n == 3
+    assert [s['faces'] for s in shell_key.shells(V, F)] == [3, 5, 1]
+
+
+def test_shell_groups_partition_parity_random():
+    """120 组随机三角网格：分区指纹与冻结旧实现全等（编号不可比）。"""
+    from shell.shell_groups import groups
+    rng = np.random.default_rng(20261215)
+    for t in range(120):
+        n_tri = int(rng.integers(1, 6))
+        V = np.round(rng.choice([0.0, 0.5, 1.0, 1e-5, 2e-5], size=(n_tri * 3, 3)), 6)
+        F = np.asarray([list(map(int, rng.integers(0, len(V), size=3))) for _ in range(n_tri)],
+                       dtype=np.int64)
+        sid, n = groups(V, F)
+        assert n == len(set(sid.tolist())), f"case {t}: n 与 sid 不一致"
+        assert list(map(int, sid))[:1] == [0] and (n == 0 or max(sid) == n - 1)
+        # 分区指纹：按 (壳, 面数) 的组合比对旧实现
+        assert sorted((s['faces'],) for s in
+                      [{'faces': int((sid == k).sum())} for k in range(n)]) == \
+               sorted((s['faces'],) for s in _legacy_shell_key_shells(V, F)), f"case {t}"
+
+
+def test_shell_bbox_match_adapter_contract():
+    """适配层回归：字段集合/类型/verts/round4 + match() 输入不变（match 本身不动）。"""
+    from shell import shell_bbox_match as B
+    V = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+                  [0., 5, 0], [1, 5, 0], [0, 6, 0], [1, 6, 0]])
+    F = np.array([[0, 1, 2], [1, 3, 2], [4, 5, 6], [5, 7, 6]], dtype=np.int64)
+    ss = B.shells(V, F)
+    assert len(ss) == 2
+    assert set(ss[0]) == {"shell", "faces", "verts", "bbox_min", "bbox_max", "centroid"}, set(ss[0])
+    for s in ss:
+        assert isinstance(s["shell"], int) and isinstance(s["faces"], int) and isinstance(s["verts"], int)
+        for k in ("bbox_min", "bbox_max", "centroid"):
+            assert isinstance(s[k], list) and len(s[k]) == 3 and all(isinstance(x, float) for x in s[k])
+        # round4 装配：值必须等于 np.round(...,4) 的结果
+        assert s["bbox_min"] == np.asarray(s["bbox_min"], float).round(4).tolist()
+        assert 0 < s["verts"] <= 3 * s["faces"]
+    pairs, us, ud = B.match(ss, ss)
+    assert len(pairs) == 2 and us == [] and ud == []
+
+
+def test_shell_bbox_match_shares_first_seen_numbering():
+    """golden：两站 faces 序列逐项相等 → 证明共享层给了同一套首见序编号。"""
+    import hashlib
+    from shell import shell_key, shell_bbox_match as B
+    p = HERE / GOLDEN_OBJ
+    if not p.is_file():
+        print("skip: 基线 obj 不在")
+        return
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == GOLDEN_SHA256
+    V, F = shell_key.load_obj(str(p))
+    a = [s['faces'] for s in shell_key.shells(V, F)]
+    b = [s['faces'] for s in B.shells(V, F)]
+    assert len(a) == len(b) == 41
+    assert a == b, "两站编号口径不一致"
+    assert sum(s['verts'] for s in B.shells(V, F)) >= 41

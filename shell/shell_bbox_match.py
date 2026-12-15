@@ -18,6 +18,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
+from shell.shell_groups import groups  # noqa: E402
 
 
 def load_obj(path):
@@ -34,31 +35,15 @@ def load_obj(path):
 
 
 def shells(V, F):
-    parent = {}
+    """按 round4 量化位置连壳。分组走 `shell.shell_groups.groups`（面首见序编号），
+    本函数只负责装配：`verts` 数 + bbox/centroid 的 round4 + list（JSON 友好）。
 
-    def find(a):
-        parent.setdefault(a, a)
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
-    # round4 量化后再连通，避免 Tripo 导出重复顶点把每个面算成一壳
-    keys = [tuple(np.round(V[i], 4).tolist()) for i in range(len(V))]
-    for tri in F:
-        union(keys[int(tri[0])], keys[int(tri[1])])
-        union(keys[int(tri[1])], keys[int(tri[2])])
-    roots = [find(keys[int(t[0])]) for t in F]
-    uniq = {r for r in roots}
-    ids = {r: i for i, r in enumerate(uniq)}
-    sid = np.asarray([ids[r] for r in roots], dtype=np.int64)
+    `shell` 只在本次运行内有效；`pairs[].src/dst` / `unmatched_*` 都是本次运行的下标，
+    不是持久身份（docs/1204 R7/R8）。
+    """
+    sid, n = groups(V, F)
     out = []
-    for s in range(len(ids)):
+    for s in range(n):
         tris = F[sid == s]
         pts = V[tris.reshape(-1)]
         out.append({
