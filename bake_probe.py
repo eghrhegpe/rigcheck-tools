@@ -98,6 +98,8 @@ def smart_uv(ob):
 def _bake_to(ob, img, samples, sc_engine, path):
     """烘进调用方已经挂在材质节点上的那张图（自己新建一张读不到结果——上一版就栽在这）。"""
     sc = bpy.context.scene
+    if sc.world is None:  # AO 烘焙类型的 reach 读 World；缺对象会被静默跳过
+        sc.world = bpy.data.worlds.new("ao_probe_world")
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
     sc.cycles.samples = 1 if sc_engine == "EMIT" else samples
@@ -116,7 +118,8 @@ def _bake_to(ob, img, samples, sc_engine, path):
 
 
 def bake_ao(ob, res, samples, dist, path):
-    """AO 距离走 AO 节点（`world.light_settings.distance` 对 Cycles 烘焙无效，实测 md5 相同）。"""
+    """AO 距离走 AO 节点（显式且不依赖 World；更正：`world.light_settings.distance` 并非无效，
+    早前 md5 相同是因为 `use_empty=True` 后 `scene.world is None`、赋值被静默跳过）。"""
     me = ob.data
     me.materials.clear()
     mat = bpy.data.materials.new("bake")

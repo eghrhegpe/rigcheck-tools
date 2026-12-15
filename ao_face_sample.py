@@ -96,10 +96,15 @@ def smart_uv(ob, margin=0.001):
 
 
 def bake_ao(ob, res, samples, dist, path):
-    """AO 距离必须用 AO 节点的 Distance 输入。
+    """AO 距离走 AO 节点的 Distance 输入（显式、可审计、不依赖 World 是否存在）。
 
-    踩过的坑：`scene.world.light_settings.distance` 对 Cycles 的 AO 烘焙**完全无效**——
-    5 mm 与 500 mm 烘出来的 PNG md5 一模一样。用 AO 节点才能真把距离当条件扫。
+    踩过的坑（已更正）：早前以为 `scene.world.light_settings.distance` 对 Cycles 烘焙
+    「完全无效」，理由是 5 mm 与 500 mm 的 PNG md5 逐位相同。真因是
+    `read_factory_settings(use_empty=True)` 之后 `scene.world is None`，
+    `getattr(None, "light_settings", ...)` 把赋值整句跳过、`except: pass` 又吞掉异常。
+    补上 World 之后 5 mm 与 500 mm 结果明显不同（md5 4fd59ae96b vs 562009cfcb）。
+    两条路径（AO 烘焙类型 vs AO 节点→EMIT）在同一 30 mm 下**不等价**（相关 0.876、
+    p95 差 0.388），本工具统一走节点路径，勿混用两套读数。
     """
     me = ob.data
     me.materials.clear()
@@ -124,6 +129,8 @@ def bake_ao(ob, res, samples, dist, path):
     nt.nodes.active = tex
 
     sc = bpy.context.scene
+    if sc.world is None:  # AO 烘焙类型的 reach 读 World；缺对象会被静默跳过
+        sc.world = bpy.data.worlds.new("ao_probe_world")
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
     sc.cycles.samples = 1          # AO 节点自己做 hemisphere 采样，不用再叠一遍路径采样
