@@ -677,8 +677,12 @@ def check_rc_wording(here: Path):
 
 
 # ------------------------------------------------------------------ 规则 4
-def check_entry_convention(here: Path):
-    """`def main():` 且紧后函数体（2KB 窗口）内摸 sys.argv → 无法脱离进程测试。"""
+def check_entry_convention(here: Path, only=None):
+    """`def main():` 且紧后函数体（2KB 窗口）内摸 sys.argv → 无法脱离进程测试。
+
+    `only`（2026-12-15）：提交期只关心**本次新增**的文件；给名字列表时只读这些，
+    判据一字未改。
+    """
     if not (here / "run.py").exists():
         return Skipped("无 run.py：入口契约不适用")
     hits = []
