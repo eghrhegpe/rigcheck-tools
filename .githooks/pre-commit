@@ -102,7 +102,10 @@ if [ "${SKIP_PRECOMMIT:-0}" != "1" ] && git diff --cached --name-only --diff-fil
   table_py="$root/_rigcheck/run.py"
   [ -f "$table_py" ] || table_py="$root/run.py"
   if [ -n "$main" ] && [ -f "$table_py" ]; then
-    tout=$(python3 "$table_py" table "$main" --check 2>&1 | grep -E '^× ' | head -5)
+    # 本段只在「新增/删除根级 .py」时触发，此时可能变的只有脚本清单与计数三块；
+    # 收窄后 59.6s → 11.8s（2026-12-15 实测）。docs 改动走 precommit_paths 的全量那条。
+    tout=$(python3 "$table_py" table "$main" --check \
+             --only tool-index,tool-count,tool-count-short 2>&1 | grep -E '^× ' | head -5)
     if [ -n "$tout" ]; then
       echo "生成块过期（工具仓增删了根级脚本，主仓文档没跟上）：" >&2
       printf '%s\n' "$tout" >&2

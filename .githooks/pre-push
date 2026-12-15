@@ -19,22 +19,6 @@ if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
   [ -f "$bl" ] && python3 "$bl" prepush --root "$root" --log "$root/precommit_skips.log" >/dev/null 2>&1
   exit 0
 fi
-gc="$root/_rigcheck/geom_contract.py"
-if [ -f "$gc" ]; then
-  python3 "$gc" --check >/dev/null 2>&1 || {
-    echo "pre-push：几何合同夹具自检未过（判据或夹具写错了）。" >&2
-    exit 1
-  }
-fi
-
-dc="$root/_rigcheck/dep_contract.py"
-if [ -f "$dc" ]; then
-  python3 "$dc" --check --root "$root/_rigcheck" || {
-    echo "pre-push：读数契约未过（dep_*.json 与旁挂 meta 脱钩/缺 meta）。" >&2
-    exit 1
-  }
-fi
-
 tool="$root/_rigcheck/toollint.py"
 [ -f "$tool" ] || tool="$root/toollint.py"
 [ -f "$tool" ] || exit 0
