@@ -292,7 +292,7 @@ def main(argv=None) -> int:
     if a.report:
         rp = Path(a.report)
         if not rp.is_absolute():
-            rp = root / rp
+            rp = lp.parent / rp          # 相对路径落在台账旁（账仓 critique/），不落在主仓根
         rp.parent.mkdir(parents=True, exist_ok=True)
         rp.write_text(json.dumps({
             "date": "2026-12-15",
