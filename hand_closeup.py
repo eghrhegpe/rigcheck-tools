@@ -19,6 +19,7 @@
 
 不判指头数：那是 `finger_count`（绑骨后）与 `hand_views --mode wire` 的活。
 """
+import json
 import os
 import sys
 
@@ -28,13 +29,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import bpy                      # noqa: E402
-from mathutils import Vector    # noqa: E402
+try:                              # 纯 Python 下 import 即失败：空参调用要能干净退出
+    import bpy                    # noqa: E402
+    from mathutils import Vector  # noqa: E402
+except ModuleNotFoundError:       # pragma: no cover
+    bpy = None
+    Vector = None
 
 import render_common            # noqa: E402
 import riglib                   # noqa: E402
-from rigcheck_util import parse_kv_argv as opts, ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import (parse_kv_argv as opts, ensure_utf8_stdio,     # noqa: E402
+                           sha256_of)
 
+REV = 1               # 取景/产物口径版本；改视角或画幅规则必须 +1
 MIN_VERTS = 100       # 流浪碎屑不参与取景（同 view_compare 教训）
 
 
@@ -76,6 +83,9 @@ def hand_center(W, hi, spans, up, arm, depth, sign, inward_frac=0.0):
 
 def main():
     ensure_utf8_stdio()
+    if bpy is None:
+        print("HC SKIP 需在 blender 下运行（本机无 bpy）")
+        return 0
     o = opts()
     src = o.get("src")
     if not src:
@@ -85,7 +95,7 @@ def main():
     tag = o.get("tag", os.path.splitext(os.path.basename(src))[0])
     res = int(o.get("res", 1200))
     side = o.get("side", "both")
-    ortho_k = float(o.get("ortho", 0.170))
+    ortho_k = float(o.get("ortho", 0.200))
     os.makedirs(outdir, exist_ok=True)
 
     meshes, _, _ = riglib.import_model(src)
@@ -112,19 +122,38 @@ def main():
 
     sides = {"L": 1, "R": -1} if side == "both" else {side: 1 if side == "L" else -1}
     out = []
+    manifest = {"src": os.path.abspath(src), "src_sha16": sha256_of(src, short=16),
+                "tag": tag, "tool": "hand_closeup", "rev": REV,
+                "objects": [{"name": ob.name, "verts": len(ob.data.vertices),
+                             "faces": len(ob.data.polygons)} for ob in meshes],
+                "axes": {"up": up, "arm": arm, "depth": depth,
+                         "spans": [round(float(s), 4) for s in spans]},
+                "res": res, "ortho": round(ortho, 4), "mm_per_px": round(ortho / res * 1000, 4),
+                "views": {}, "note": "只出证据，不判手指数/指间分离是否合格"}
     for sname, sign in sides.items():
         c = hand_center(W, hi, spans, up, arm, depth, sign)
+        # 极值带只框到指尖：沿手臂轴往体内退 0.42 画幅，指尖与腕口才同框
+        c[arm] -= sign * ortho * 0.20
         cv = Vector(tuple(c))
         d = np.zeros(3)
         d[depth] = 1.0
-        for view, dv, up_hint in (("front", d, "Z"), ("top", np.array([0.0, 0.0, 1.0]), "X")):
+        # 手背（+up）/ 掌面（-up）/ 侧向（深度轴正）——固定三视角，掌背两张是判指缝的主力
+        for view, dv, up_hint in (("back", np.array([0.0, 0.0, 1.0]), "X"),
+                                  ("palm", np.array([0.0, 0.0, -1.0]), "X"),
+                                  ("side", d, "Z")):
             cam.location = cv + Vector(tuple(dv)) * float(spans.max()) * 2.5
             cam.rotation_euler = (cv - cam.location).to_track_quat("-Z", up_hint).to_euler()
             cd.ortho_scale = ortho
-            out.append(riglib.render_still(outdir, "%s_hand_%s" % (tag, sname), view))
+            path = riglib.render_still(outdir, "%s_hand_%s" % (tag, sname), view)
+            out.append(path)
+            manifest["views"]["%s_%s" % (sname, view)] = os.path.basename(path)
+        manifest["views"].setdefault("center_" + sname, [round(float(v), 4) for v in c])
         print("HC %s side=%s center=%s ortho=%.4f mm/px=%.3f" %
               (tag, sname, tuple(round(float(v), 3) for v in c), ortho, ortho / res * 1000))
-    print("HC DONE %d 张" % len(out))
+    jp = o.get("json") or os.path.join(outdir, "%s_hand.json" % tag)
+    with open(jp, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    print("HC DONE %d 张 → %s" % (len(out), jp))
     return 0
 
 
