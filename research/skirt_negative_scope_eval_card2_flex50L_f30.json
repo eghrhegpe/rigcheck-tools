@@ -1,0 +1,185 @@
+{
+ "schema": "skirt_negative_scope_eval/1",
+ "readonly": true,
+ "decision": "RESEARCH_ONLY",
+ "status": "DIAGNOSTIC_ONLY",
+ "why_diagnostic_only": "负样本代表性尚未证明；不得作为代理质量结论或 PenGate 依据",
+ "tol_mm": 10.0,
+ "tol_declared_not_fitted": true,
+ "negatives": {
+  "source": "baselines/skirt_negative_scope_card2_flex50L_f30.json",
+  "rule_revision": "ecac1228398c52de",
+  "counts_raw": {
+   "CONFIRMED_NEGATIVE": 27773,
+   "NEAR_SURFACE_UNCERTAIN": 182,
+   "CONFIRMED_POSITIVE": 26
+  },
+  "counts_dedup": {
+   "CONFIRMED_NEGATIVE": 2819,
+   "NEAR_SURFACE_UNCERTAIN": 61,
+   "CONFIRMED_POSITIVE": 11
+  },
+  "confirmed_negative_dedup": 2819,
+  "near_surface_uncertain_dedup": 61,
+  "unclassified_dedup": 0,
+  "unclassified_rate": 0.0211,
+  "weights": {
+   "micro": "sample_level",
+   "macro": "EQUAL_WEIGHT_PER_REGION_WITH_CONFIRMED_NEGATIVES",
+   "area": "VERTEX_INCIDENT_FACE_AREA_MM2"
+  }
+ },
+ "denominator": "CONFIRMED_NEGATIVE（20mm 栅格去重后）",
+ "families": {
+  "posed_capsules": {
+   "hits": 566,
+   "negatives": 2819,
+   "rate_micro": 0.20078,
+   "rate_macro_region": 0.34072,
+   "rate_area_weighted": 0.24074,
+   "by_region": {
+    "waist": {
+     "hits": 116,
+     "negatives": 1611,
+     "rate": 0.072
+    },
+    "hip": {
+     "hits": 160,
+     "negatives": 273,
+     "rate": 0.58608
+    },
+    "thigh": {
+     "hits": 208,
+     "negatives": 372,
+     "rate": 0.55914
+    },
+    "knee": {
+     "hits": 82,
+     "negatives": 563,
+     "rate": 0.14565
+    }
+   },
+   "by_side": {
+    "RIGHT": {
+     "hits": 335,
+     "negatives": 1476,
+     "rate": 0.22696
+    },
+    "LEFT": {
+     "hits": 231,
+     "negatives": 1343,
+     "rate": 0.172
+    }
+   },
+   "by_pose": {
+    "card2|f30|DEF-thigh.L|40.909|lat": 0.20078
+   }
+  },
+  "knee_band_patch": {
+   "hits": 16,
+   "negatives": 2819,
+   "rate_micro": 0.00568,
+   "rate_macro_region": 0.01052,
+   "rate_area_weighted": 0.00873,
+   "by_region": {
+    "waist": {
+     "hits": 0,
+     "negatives": 1611,
+     "rate": 0.0
+    },
+    "hip": {
+     "hits": 0,
+     "negatives": 273,
+     "rate": 0.0
+    },
+    "thigh": {
+     "hits": 15,
+     "negatives": 372,
+     "rate": 0.04032
+    },
+    "knee": {
+     "hits": 1,
+     "negatives": 563,
+     "rate": 0.00178
+    }
+   },
+   "by_side": {
+    "RIGHT": {
+     "hits": 16,
+     "negatives": 1476,
+     "rate": 0.01084
+    },
+    "LEFT": {
+     "hits": 0,
+     "negatives": 1343,
+     "rate": 0.0
+    }
+   },
+   "by_pose": {
+    "card2|f30|DEF-thigh.L|40.909|lat": 0.00568
+   }
+  },
+  "knee_band_simplified": {
+   "hits": 21,
+   "negatives": 2819,
+   "rate_micro": 0.00745,
+   "rate_macro_region": 0.0132,
+   "rate_area_weighted": 0.01097,
+   "by_region": {
+    "waist": {
+     "hits": 0,
+     "negatives": 1611,
+     "rate": 0.0
+    },
+    "hip": {
+     "hits": 0,
+     "negatives": 273,
+     "rate": 0.0
+    },
+    "thigh": {
+     "hits": 17,
+     "negatives": 372,
+     "rate": 0.0457
+    },
+    "knee": {
+     "hits": 4,
+     "negatives": 563,
+     "rate": 0.0071
+    }
+   },
+   "by_side": {
+    "RIGHT": {
+     "hits": 21,
+     "negatives": 1476,
+     "rate": 0.01423
+    },
+    "LEFT": {
+     "hits": 0,
+     "negatives": 1343,
+     "rate": 0.0
+    }
+   },
+   "by_pose": {
+    "card2|f30|DEF-thigh.L|40.909|lat": 0.00745
+   }
+  }
+ },
+ "uncertain_reported_separately": {
+  "posed_capsules": {
+   "hits": 61,
+   "negatives": 61,
+   "rate": 1.0
+  },
+  "knee_band_patch": {
+   "hits": 20,
+   "negatives": 61,
+   "rate": 0.32787
+  },
+  "knee_band_simplified": {
+   "hits": 21,
+   "negatives": 61,
+   "rate": 0.34426
+  }
+ },
+ "note": "误覆盖率 = 误命中 / 确认负样本；微平均、宏平均（等权区域）、面积加权三条口径同时给；原始顶点级与 20mm 去重级分开，避免顶点密度当独立样本数"
+}

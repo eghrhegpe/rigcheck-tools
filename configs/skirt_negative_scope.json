@@ -1,0 +1,31 @@
+{
+ "schema": "skirt_negative_scope/1",
+ "status": "FROZEN",
+ "proposition": "在声明的评价空间与姿态下，该位置不属于应被代理命中的真实穿越事件，但仍是代理可能误覆盖的有效查询对象",
+ "classes": {
+  "CONFIRMED_POSITIVE": "depth > positive_thresh_mm（真实穿透）",
+  "CONFIRMED_NEGATIVE": "depth == 0 且到人体表面距离 >= margin_mm（明确在体外，代理不得判为命中）",
+  "NEAR_SURFACE_UNCERTAIN": "depth == 0 且到人体表面距离 < margin_mm（可能接触，不进分母）",
+  "UNCLASSIFIED": "距离/深度不可用（不进分母）"
+ },
+ "positive_thresh_mm": 10.0,
+ "margin_mm": 5.0,
+ "cell_mm": 20.0,
+ "sampling": "SKIRT_SURFACE_VERTEX_FULL_DETERMINISTIC",
+ "dedup": "CELL_GRID_GREEDY_BY_MIN_VERTEX_ID",
+ "weights": {
+  "micro": "sample_level",
+  "macro": "EQUAL_WEIGHT_PER_REGION_WITH_CONFIRMED_NEGATIVES",
+  "area": "VERTEX_INCIDENT_FACE_AREA_MM2"
+ },
+ "independence": {
+  "not_from_proxy_hits": true,
+  "not_from_event_tolerance": true,
+  "weights_frozen_before_proxy_results": true
+ },
+ "notes": [
+  "负样本真值只用人体系几何（depth 与到表面距离），不看任何代理命中，也不看事件邻域",
+  "不确定样本单独报告，不得静默塞进分母",
+  "网格顶点密度偏差用 20mm 单元去重与面积权重两条独立口径对冲"
+ ]
+}

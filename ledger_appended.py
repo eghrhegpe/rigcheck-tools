@@ -226,6 +226,69 @@ def apply(T):
     T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
+    T["skirt_negatives_v2"] = {"file": "skirt/skirt_negatives_v2.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "负样本资格集合（P0.1/P0.2）：只用人体系几何（depth + 到表面距离）分四类，20mm 栅格去重与顶点面积权重，规则先于代理结果冻结"}
+    T["skirt_negative_scope_eval"] = {"file": "skirt/skirt_negative_scope_eval.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "负样本误覆盖重放（P0.3）：三家族同一分母，微平均/宏平均/面积加权 + 分区域分侧别，全部标 DIAGNOSTIC_ONLY"}
+    T["skirt_event_eligibility"] = {"file": "skirt/skirt_event_eligibility.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "事件资格分类（P1.2）：只看事件位置与姿态关节；膝带轴向偏移 ±60mm 内为 ELIGIBLE，超出 OUT_OF_SCOPE，缺关节 UNCLASSIFIED；规则冻结在 configs"}
+    T["skirt_event_metrics"] = {"file": "skirt/skirt_event_metrics.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "膝部有效事件 Recall 重算（P1.3）：分母只含 ELIGIBLE，范围外/未分类单列，全场景仅参考，Precision 固定 NOT_ESTABLISHED"}
+    T["skirt_event_cluster_audit"] = {"file": "skirt/skirt_event_cluster_audit.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "聚类与身份审计（P1.4）：成员映射、纯函数复算 event_id、面上距离；压缩率不当正确性证明"}
+    T["skirt_event_identity"] = {"file": "skirt/skirt_event_identity.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "事件身份与算法 revision 的纯函数口（无 bpy）：event_id / algorithm_revision 可脱离 Blender 复算"}
+    T["skirt_event_truth"] = {"file": "skirt/skirt_event_truth.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "表面穿越事件提取（只读）：裙布边与人体三角面的真实交点作事件位置，去重、关联深埋样本、记录面上距离与侧别区域"}
+    T["skirt_event_eval"] = {"file": "skirt/skirt_event_eval.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "事件级三家族对照：event_recall / miss / 分区 FP / precision（分母无效返回 None）/ 容差敏感性；deep 仍 UNSUPPORTED_CAPABILITY"}
+    T["skirt_truth_protocol"] = {"file": "skirt/skirt_truth_protocol.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "真值分类协议冻结读取口：只从 configs/skirt_truth_classification.json 取值，缺键抛错，不写代码默认值"}
+    T["skirt_mesh_proxy_research"] = {"file": "skirt/skirt_mesh_proxy_research.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "局部网格代理候选（RESEARCH ONLY）：膝带原始补片 + 8mm 栅格确定性简化；带 geometry/topology digest，声明 MESH_SURFACE_PROXIMITY、不声明体积能力"}
+    T["skirt_mesh_proxy_eval"] = {"file": "skirt/skirt_mesh_proxy_eval.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "网格代理离线评估：逐点距离/命中、分区域 FP、查询成本；deep 能力返回 UNSUPPORTED_CAPABILITY，不接生产"}
+    T["skirt_truth_semantics_audit"] = {"file": "skirt/skirt_truth_semantics_audit.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "真值语义逐点审计（只读）：复用 core.depth 同源体内判定，给最近表面点/法线、裙布跨越边证据、局部拓扑质量，不重采样不改 depth"}
+    T["skirt_truth_semantics_report"] = {"file": "skirt/skirt_truth_semantics_report.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "真值语义分类报告：surface/deep/both/unclassified 分母对照、双轨 Recall（deep 返回 UNSUPPORTED_CAPABILITY）、DEEP_MM 敏感性；不改正式口径"}
+    T["skirt_truth_tags"] = {"file": "skirt/skirt_truth_tags.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "真值双标签规则：surface_crossing / deep_interior 各自 True/False/None，UNCLASSIFIED 不进任何已确认分母"}
+    T["skirt_knee_proxy_research"] = {"file": "skirt/skirt_knee_proxy_research.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "膝部代理候选（RESEARCH ONLY）：从当前帧膝带顶点沿关节角平分线轴构造单胶囊/双胶囊链，同时给 P50 半径诊断变体；不写 baselines、不接求解器"}
+    T["skirt_knee_research_eval"] = {"file": "skirt/skirt_knee_research_eval.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "膝部候选离线对照：膝 Recall / 膝以外误覆盖 / 体积变化 / 跨侧命中四项分列，并量出覆盖膝点所需半径"}
+    T["skirt_proxy_pose_capsules"] = {"file": "skirt/skirt_proxy_pose_capsules.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "代理几何姿态身份：从当前帧求值后的 pose_bone.head/tail 重算胶囊端点（世界坐标），半径冻结，输出 pose_transform_digest / proxy_geometry_digest / proxy_radius_revision"}
+    T["skirt_proxy_remeasure"] = {"file": "skirt/skirt_proxy_remeasure.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "姿态身份修正后的重算装配：姿态/半径硬校验（POSE_IDENTITY_MISMATCH、RADIUS_CHANGED）、旧结果标 INVALID_POSE_MISMATCH、按代理作用域报告 Precision（waist 单列）、膝部缺口复核"}
+    T["skirt_proxy_radius_audit"] = {"file": "skirt/skirt_proxy_radius_audit.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "半径审计（只读）：逐代理重算参与顶点到骨轴的径向距离分布 P50/P75/P90/P95 与基线半径对照，标出最远顶点，用于判定 P90 是否被髋部顶点抬高"}
+    T["skirt_proxy_audit"] = {"file": "skirt/skirt_proxy_audit.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "ProxyShapeAudit（只读）：miss_audit（未覆盖点到各胶囊轴/端点/表面距离与代理侧别）+ radius_audit 透传 + negative_audit（负样本区域分布与 FP 身份）；不含 candidate_radius、不改 spec"}
+    T["skirt_miss_leg_probe"] = {"file": "skirt/skirt_miss_leg_probe.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "未覆盖点归属诊断：逐腿重算体内深度与最近表面距离，并把胶囊端点按当前姿态驱动骨重算做对照，用于区分『代理形状不对』与『代理没跟着姿态走』"}
     T["skirt_anatomical_side"] = {"file": "skirt/skirt_anatomical_side.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "解剖侧身份协议：direction_id（实验标签）与 anatomical_side（静置几何 x 符号审计）分离，两者都进身份块；driver_bone 与解剖侧交叉校验，UNKNOWN 不得进正式身份，交换侧别必须被拒"}
