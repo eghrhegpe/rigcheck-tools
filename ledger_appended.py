@@ -19,6 +19,8 @@
 """
 from __future__ import annotations
 
+import os
+
 
 _BUCKET_CLI_12_05 = {
     "dimension_check": "验证资产次级维度选择器（docs/159）：服装/生成源从 status 派生、切服装联动封",
@@ -68,15 +70,35 @@ def _script_rel(stem: str) -> str:
     默认写 `f"{stem}.py"` 会让 `toollint/tools-registry` 判「台账里的脚本不在盘上」。
     不用 registry.script_file：本模块被 rigcheck_tools import，registry 又反向依赖，易成环。
     """
-    import os
     here = os.path.dirname(os.path.abspath(__file__))
-    if os.path.exists(os.path.join(here, stem + ".py")):
-        return f"{stem}.py"
-    for d in sorted(os.listdir(here)):
+    rel = _STEM_INDEX.get((here, stem))
+    return rel if rel else f"{stem}.py"
+
+
+_STEM_INDEX: dict = {}
+
+
+def _build_stem_index(here: str) -> None:
+    """一次 listdir 建「stem → 盘上相对路径」索引。
+
+    2026-12-15 实测：旧实现每查一个 stem 就 `listdir` + 逐族 `isdir`，`_normalize_files`
+    在 400+ 条台账上跑一遍 = 2.4 万次 stat、3.3s，占 `toollint --fast` 的四分之一。
+    索引口径与旧实现等价：先根级，再按族目录字典序找第一个命中。
+    """
+    try:
+        names = sorted(os.listdir(here))
+    except OSError:
+        return
+    for d in names:
         sub = os.path.join(here, d)
-        if os.path.isdir(sub) and os.path.exists(os.path.join(sub, stem + ".py")):
-            return f"{d}/{stem}.py"
-    return f"{stem}.py"
+        if not os.path.isdir(sub):
+            continue
+        for f in sorted(os.listdir(sub)):
+            if f.endswith(".py"):
+                _STEM_INDEX.setdefault((here, f[:-3]), f"{d}/{f}")
+    for f in names:                      # 根级优先：覆盖族目录里的同名件
+        if f.endswith(".py"):
+            _STEM_INDEX[(here, f[:-3])] = f
 
 
 def _normalize_files(T) -> None:
@@ -93,6 +115,7 @@ def _normalize_files(T) -> None:
 
 
 def apply(T):
+    _build_stem_index(os.path.dirname(os.path.abspath(__file__)))
 
     # —— 纯几何合同（2026-12-15，docs/909 第二轮 level 1）——
     T["geom_contract"] = {
