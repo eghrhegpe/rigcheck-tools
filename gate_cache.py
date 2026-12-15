@@ -30,8 +30,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPOS = (".", "_rigcheck", "_rigcheck/reports") + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
-REV = "3"                      # 缓存格式版本：改缓存键语义时抬这个数
+REV = "4"                      # 缓存格式版本：改缓存键语义时抬这个数
                                # 3 (2026-12-09)：脏文件补 (size, mtime_ns)，同一批脏文件的再次改动不再复用旧判词
+                               # 4 (2026-12-15)：table 闸只对 docs/ 与 _rigcheck/ 取指纹（见 GATE_PATHS），键语义变了
 
 # 每条闸门真正读的仓：范围越窄，缓存越容易命中，也不会被无关仓的改动误伤。
 # `_rigcheck` 里新冒出的脚本会改 toollint 判词，所以它必须整仓算；assets/dist 只与
@@ -50,13 +51,24 @@ GATE_SCOPE = {
     "doctor": REPOS,
 }
 
+# 每条闸门真正会**读盘**的路径（相对各仓根）。给了就不再整仓 `git status`：
+# 2026-12-15 实测并行会话一直往 `baselines/`、`rigcheck-assets/` 里写，整树指纹每跑一次都变，
+# 于是缓存等于白建（每次提交都重算 96s 的 table）。table 闸只读 docs/ 与工具仓脚本，
+# 别让无关仓的改动把它打穿。
+# 约束：**列进来的路径必须覆盖这条闸门所有读盘入口**，漏一个就是拿旧判词冒充新结果。
+# 漏了的表现是「改了但没红」，所以加路径时配一条负控（tests/test_gate_cache_scope.py）。
+GATE_PATHS = {
+    # table 渲染/校验：docs/ 下全部生成块 + 根 README 的行内计数 + 工具仓 HEAD/脚本（仓 HEAD 已在键里）
+    "table": {".": ("docs", "README.md"), "_rigcheck": (".",)},
+}
+
 
 # 这些仓的 .gitignore 藏了闸门会读的盘面文件（reports/legacy/*.json 被 rule 13 扫），
 # 所以要连 `--ignored=matching` 一起摘；其余仓开这个开关是整树重扫（assets 0.14s→1.9s），不开。
 IGNORED_REPOS = ("_rigcheck/reports",)
 
 
-def _dirsig(p: Path) -> str:
+def _dirsig(p: Path, only=None) -> str:
     """顶层子目录名 + mtime 的摘要。
 
     git 不记空目录：新建一个还没放文件的资产目录，`status --porcelain` 一声不吭，
@@ -67,6 +79,10 @@ def _dirsig(p: Path) -> str:
         with os.scandir(p) as it:
             for e in it:
                 if e.name in (".git", ".gate_cache", "__pycache__"):
+                    continue
+                # 窄化口径（GATE_PATHS）下只认列出来的顶层项：否则无关目录一建文件，
+                # 它的 mtime 就把整条闸门的判词打穿——缓存等于白建。
+                if only and "." not in only and e.name not in only:
                     continue
                 try:
                     if not e.is_dir(follow_symlinks=False):
@@ -110,7 +126,7 @@ def _dirty_sig(base: Path, raw: str) -> str:
     return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()
 
 
-def tree_key(scope=None) -> str | None:
+def tree_key(scope=None, paths=None) -> str | None:
     """六仓 (HEAD, status) 的摘要；任一仓读不到就返回 None（调用方按未命中处理）。
 
      六个 `git status` 里 assets 1.8s、dist 1.0s（2.4GB 仓要 stat 每个跟踪文件）。
@@ -129,10 +145,12 @@ def tree_key(scope=None) -> str | None:
         if not head:
             return None
         extra = ["--ignored=matching"] if repo in IGNORED_REPOS else []
-        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", "-z", *extra)
+        lim = (paths or {}).get(repo)
+        tail = ["--", *lim] if lim else []
+        dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", "-z", *extra, *tail)
         # -z 输出不带引号转义，路径能直接 stat；文本摘要与脏文件 sig 都用这一份输出
         return (f"{repo}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
-                f"|{_dirty_sig(p, dirt)}|{_dirsig(p)}")
+                f"|{_dirty_sig(p, dirt)}|{_dirsig(p, lim)}")
 
     try:
         with ThreadPoolExecutor(max_workers=len(repos)) as ex:
@@ -200,7 +218,7 @@ def save(name: str, key: str, rc: int, text: str) -> None:
 
 def cached(name: str, fn) -> int:
     """跑一条闸门：指纹命中就打旧判词，未命中就跑一遍并存下来。"""
-    key = tree_key(GATE_SCOPE.get(name))
+    key = tree_key(GATE_SCOPE.get(name), GATE_PATHS.get(name))
     if key:
         hit = load(name, key)
         if hit:

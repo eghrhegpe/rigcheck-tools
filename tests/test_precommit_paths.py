@@ -15,6 +15,10 @@ import precommit_paths as P
 for _k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
            "GIT_COMMON_DIR", "GIT_PREFIX"):
     os.environ.pop(_k, None)
+# 提交期这个变量是钩子给的（= 正在提交的那个会话名），会把「无身份 → 并集」这条
+# 判据整段换掉（tier 2 认领口径），于是同一个 fixture 从「1 条越界」变成「2 条」。
+# 本文件测的是清单匹配本身，不测会话归属，起手一律清掉（2026-12-15 实测：只有钩子里红）。
+os.environ.pop("PRECOMMIT_SESSION", None)
 
 FAIL = []
 

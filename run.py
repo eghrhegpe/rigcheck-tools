@@ -3170,7 +3170,7 @@ def _table_body(a) -> int:
             print(f"docs 同时提示：{len(pend)} 篇 docs 有盘上改动/新增未提交"
                   f"（如 {pend[0]}）——INDEX 只描述 HEAD，先 commit 再跑一遍 --write")
         return 1 if skipped else 0
-    problems, infos = docgen.check(root)
+    problems, infos = docgen.check(root, only=getattr(a, "only", None))
     for p in problems:
         print("× " + p)
     for i in infos:

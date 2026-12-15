@@ -1131,8 +1131,14 @@ def _index_names(text: str) -> list[str]:
     return out
 
 
-def check(root: Path) -> tuple[list[str], list[str]]:
-    """比对磁盘上的生成块与现算的块。返回 (problems, infos)。"""
+def check(root: Path, only=None) -> tuple[list[str], list[str]]:
+    """比对磁盘上的生成块与现算的块。返回 (problems, infos)。
+
+    `only`：只查这些**块名**（与 `--write --only` 同义）。不给 = 全库。
+    提交期用它把「只增删了根级脚本」的提交收窄到 tool-index / tool-count 三块，
+    省掉 661 篇文档逐个读全文（实测 8s 起）。**别用它当默认**：收窄就是少查，
+    少查的必须由调用方保证「这些块不可能受影响」，所以只在 staged 只有脚本时用。
+    """
     root = Path(root).resolve()
     _SKIPPED_BLOCKS.clear()
     truth = _truth(root)
@@ -1215,7 +1221,7 @@ def check(root: Path) -> tuple[list[str], list[str]]:
                     infos.append(f"    首个不同行 L{i + 1}: 盘上 {hl[i][:70]!r} / 现算 {wl[i][:70]!r}")
                     break
 
-    for doc in _targets(root):
+    for doc in _targets(root, only):
         try:
             text = _normalize(_read(doc))
         except (OSError, UnicodeDecodeError):

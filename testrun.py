@@ -318,7 +318,12 @@ def _run_main(path, report, n, timeout=60):
     if env:
         report.append({"file": path.name, "status": "ENV", "n": n, "mode": "main", "why": env})
         return "ENV"
-    tail = [l for l in (cp.stdout or "").strip().split("\n") if l.strip()][-3:]
+    lines = [l.strip() for l in (cp.stdout or "").strip().split("\n") if l.strip()]
+    # 2026-12-14：只留末 3 行会把「判据自己打出来的差异行」挤掉——parser 快照的 _diff
+    # 输出是 `+`/`-`/`~` 开头的行，末尾却总跟着「改了 add_argument 就更新基线」的提示，
+    # 于是 CI 的 job summary 永远只看到那句提示，看不出到底哪条参数不同。
+    diag = [l for l in lines if l.startswith(("+", "-", "~", "×", "*"))][:4]
+    tail = diag or lines[-3:]
     report.append({"file": path.name, "status": "FAIL", "n": n, "mode": "main", "detail": tail})
     return "FAIL"
 
@@ -544,10 +549,17 @@ CORE_TESTS = ("test_geo_readout", "test_uv_parity", "test_split_gate")
 _PYPATH = [str(ROOT), str(ROOT / "tests")]
 if os.environ.get("PYTHONPATH"):
     _PYPATH.append(os.environ["PYTHONPATH"])
-_CHILD_ENV = {**os.environ, "PYTHONPATH": os.pathsep.join(_PYPATH)}
+# 提交期跑测试时，git 会往环境里塞 GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE。
+# 子测试若自己 `git -C <tmp> add/commit`，这些变量会**盖掉** -C，写进正在提交的那个仓的 index ——
+# 2026-12-15 实测：测试建了临时仓，结果本仓 index 里多出一条 `baselines/big.json` 指向不存在对象，
+# 提交当场报 `error: invalid object ... Error building trees`。测试只该改自己的临时仓。
+_GIT_ENV_LEAK = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_COMMON_DIR")
+_CHILD_ENV = {k: v for k, v in {**os.environ, "PYTHONPATH": os.pathsep.join(_PYPATH)}.items()
+              if k not in _GIT_ENV_LEAK}
 
 
-SLOW_TIMEOUT = {"test_side.py": 180, "test_regression.py": 600, "test_archive.py": 240,
+SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression.py": 600, "test_archive.py": 240,
                 # 真 blender 起子进程 + 多视图回放：--jobs 4 下实测 >60s（12-12 TIMEOUT）
                 "test_gate_regression.py": 300,
                 "test_baseline_store.py": 240, "test_code_index.py": 240,

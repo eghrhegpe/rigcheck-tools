@@ -103,6 +103,13 @@ def claimed_by_others(cached: list, lists: dict, me: str) -> list:
     return out
 
 
+def _as_text(x) -> str:
+    """条目 → 文本。路径 + 归属的二元组常见（互扫越界），这里统一收口。"""
+    if isinstance(x, (tuple, list)):
+        return " ".join(str(i) for i in x)
+    return str(x)
+
+
 def _log_skip(repo: str, reason: str, paths: list) -> None:
     """把 SKIP_PRECOMMIT=1 放行的事件写进 .git/precommit_skips.log（本地审计用）。
 
@@ -116,10 +123,14 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
             return
         log = os.environ.get("PRECOMMIT_SKIP_LOG") or os.path.join(repo, gd, "precommit_skips.log")
         with open(log, "a", encoding="utf-8") as f:
+            # 条目可能是 (路径, 归属) 二元组（互扫越界那种），一律按字符串落，别让日志函数
+            # 自己抛 TypeError 把整条闸打成 ERROR（2026-12-15 实测：提交期 tests 报
+            # `TypeError: sequence item 0: expected str instance, tuple found`，卡在 import 期）。
             f.write("%s | %s | %s\n" % (datetime.datetime.now().isoformat(timespec="seconds"),
-                                        reason, ",".join(paths[:12])))
-    except OSError:
-        pass
+                                        reason, ",".join(_as_text(x) for x in paths[:12])))
+    except OSError as e:
+        # 日志写不进不影响判定，但要留痕，别把「没记」与「记失败」混成一种
+        sys.stderr.write("[precommit] 跳过日志写不进（%s）\n" % e)
 
 
 SKILL_ENTRY_PATHS = (".agents/skills/", "AGENTS.md")
@@ -245,8 +256,15 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
                 for p in cached)
     if not touch:
         return False, ""
-    r = subprocess.run([sys.executable, os.path.join(repo, "_rigcheck", "run.py"), "table"],
-                       cwd=repo, capture_output=True, text=True)
+    # 只动了脚本（根级 *.py / _rigcheck/*.py）时，生成块里只可能变这三块：
+    # tool-index（脚本清单）与两处 tool-count（计数）。收窄后 59.6s → 11.8s（2026-12-15 实测），
+    # 且不会漏判——全量扫描留给「staged 里有 docs」的提交。
+    only_scripts = all(p.endswith(".py") and ("/" not in p or p.startswith("_rigcheck/"))
+                       for p in cached)
+    args = [sys.executable, os.path.join(repo, "_rigcheck", "run.py"), "table"]
+    if only_scripts:
+        args += ["--only", "tool-index,tool-count,tool-count-short"]
+    r = subprocess.run(args, cwd=repo, capture_output=True, text=True)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -424,7 +442,8 @@ def main(repo: str = ".") -> int:
     if os.environ.get("SKIP_PRECOMMIT") == "1":
         print(f"[precommit] 已按 SKIP_PRECOMMIT=1 放行，越界 {len(bad)} 条：")
         for p in bad:
-            print(f"  - {p}")
+            # 互扫档的条目是 (路径, 归属)：显示要带上归属，不然「谁认领了」这条线索丢了
+            print(f"  - {_as_text(p)}" + (f"（认领：{p[1]}）" if isinstance(p, (tuple, list)) else ""))
         _log_skip(repo, "path_scope", bad)
         return 0
     if tier == 1:
@@ -433,7 +452,7 @@ def main(repo: str = ".") -> int:
         print(f"[precommit] staged 里有 {len(bad)} 条按【{basis}】判越界：")
         print(f"  并集来自：{', '.join(sorted(lists))}")
     for p in bad:
-        print(f"  - {p}")
+        print(f"  - {_as_text(p)}" + (f"（认领：{p[1]}）" if isinstance(p, (tuple, list)) else ""))
     if tier == 2:
         print(f"  要收紧：把 {me!r} 写进清单名（{LIST_NAME}.{me}）。")
     elif tier == 1:
