@@ -77,6 +77,12 @@ def analyze_file(path, top=12):
     trust = np.asarray(r["reference_valid"])[qid] if qid.size else np.zeros(0, dtype=bool)
     anti = np.asarray(r["corner_antiparallel"])[qid] if qid.size else np.zeros(0, dtype=np.int64)
     k_hist = {int(k): int((anti == k).sum()) for k in range(5)}
+    # 原因 4/5 是「全部面」口径（analyze 的循环覆盖三角面），k_hist 只数四边面。
+    # 两者不同分母，差额正好是三角面里 k=2 / k∈{1,3} 的张数（本资产 108–295 / 374–448）；
+    # 因此另给一份四边面口径，报告里引用时说明用的是哪一套。
+    rr = np.asarray(r["reference_reason"])
+    reason4_q = int((rr[qid] == 4).sum()) if qid.size else 0
+    reason5_q = int((rr[qid] == 5).sum()) if qid.size else 0
     # 双层面（薄片正反两层在接缝焊死）的参考方向本身是偏的：单列，不混进倒置统计
     inverted_quads = int(np.nansum((nar >= 0.5) & ~dl))
     partial = int(np.nansum((nar > 0.05) & (nar < 0.5) & ~dl))
@@ -136,7 +142,9 @@ def analyze_file(path, top=12):
         "inversion_candidates_k4": int(np.nansum(np.asarray(r["inversion_candidate"])[qid] & ~dl)),
         "reference_trusted_quads": int(trust.sum()),
         "reason4_crosses_fold": int(r["unverified_reason4_crosses_fold"]),
+        "reason4_crosses_fold_quads": reason4_q,
         "reason5_mixed": int(r["unverified_reason5_mixed"]),
+        "reason5_mixed_quads": reason5_q,
         "double_layer_quads": int(dl.sum()),
         "inverted_on_double_layer": inverted_on_double_layer,
         "legacy_flipped_quads": int(legacy_neg.sum()),
