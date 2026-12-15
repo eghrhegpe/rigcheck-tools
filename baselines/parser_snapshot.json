@@ -63,6 +63,7 @@
   "partreview",
   "partseg",
   "partsplit",
+  "partsymmetry",
   "pkgcheck",
   "playback",
   "prebind",
@@ -3790,6 +3791,50 @@
     "--segments"
    ],
    "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "partsymmetry": [
+  {
+   "action": "_StoreAction",
+   "default": "0-15,15-30,30-45,45-60,60-80,80-110",
+   "dest": "bands",
+   "flags": [
+    "--bands"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "flag",
+   "flags": [
+    "--flag"
+   ],
+   "type": "float"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "out",
+   "flags": [
+    "--out"
+   ]
   },
   {
    "action": "_StoreTrueAction",
