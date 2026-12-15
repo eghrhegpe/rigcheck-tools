@@ -71,10 +71,11 @@ def walk_with_path(node, prefix=""):
 # 也不该判绿。默认工作区；pre-commit 一律加 `--index`。
 UF_LEDGER = HERE / "topo_uf_sites.json"
 UF_SKIP = {"tests", "archive", "reports", "__pycache__", ".git"}
-UF_STATUS = ["pending", "pending-batchcopy", "pending-uv", "pending-key",
+UF_STATUS = ["pending", "pending-batchcopy", "pending-uv", "pending-key", "pending-face",
              "exception", "canonical", "migrated"]
 UF_HEAD = {"pending": "顶点空间待迁", "pending-batchcopy": "冻结批次副本",
-           "pending-uv": "UV / face 角键", "pending-key": "量化坐标键",
+           "pending-uv": "UV 角键", "pending-key": "量化坐标键",
+           "pending-face": "面空间邻接（节点=面）",
            "exception": "登记例外", "canonical": "权威本尊", "migrated": "已迁"}
 
 
