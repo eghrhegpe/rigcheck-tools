@@ -169,6 +169,10 @@ TOOLS = {
         "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
+    "hand_closeup": {
+        "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
+    },
     "hand_views": {
         "file": "hand_views.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部取景+分指构造：PCA法线环拍 8 方位，四通道剪影/线框/测地/分区，出 sheet 与分区计数 JSON（不可达顶点不计入分区）",
@@ -1037,6 +1041,10 @@ TOOLS = {
     "render_ortho_views": {
         "file": "render_ortho_views.py", "runner": "blender_script", "digest": ("RV",),
         "purpose": "四向正交渲染（所有像素尺的取景器）：bbox 用 p1–p99 不用 min/max（min/max 会被游离顶点/薄片撑开，head 曾被 169 顶点腕端片从 262mm 撑到 380mm）；--focus head 取顶部 0.11H、正交宽 max(0.26H, 0.5×水平跨度)；四向 ny/py/nx/px 固定、不猜朝向（人形 glb 的臂展轴与朝向轴会互换，猜错就拿侧影当正影）；FORCETEX 换图集 / NOTEX 出剪影 / FLIPV 翻 V。stdout 一行 RV 带 ortho 与 mm/px，供下游换算",
+    },
+    "quad_paint": {
+        "file": "quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按面顶点数逐面上色（四边绿/三角红/n-gon蓝）：material_index 直上，不渗色（preview_parts --faceset 走顶点色，三角件会整车染红）；打 QP 行带三色计数/quad_pct/tri_eq，与 topo_flow 同判据可对拍",
     },
     "claim_ledger": {
         "file": "claim_ledger.py", "runner": "python", "digest": ("CLAIM",),
