@@ -218,9 +218,25 @@ def load(name: str, key: str) -> tuple[int, str] | None:
 
 
 def save(name: str, key: str, rc: int, text: str) -> None:
+    """写判词缓存。**原子落盘**（tmp + os.replace）：
+
+    提交期多条闸并行跑（2026-12-15 hook 并行化），两个进程同时写同一目录时，
+    直接 `write_text` 会让另一个进程读到半截文件——`load` 会当未命中（不误判），
+    但缓存从此长期失效，等于白建。rename 在同一文件系统上是原子的。
+    """
+    import os
+    import tempfile
     try:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        _path(name, key).write_text(f"rc={rc}\n{text}", encoding="utf-8")
+        dst = _path(name, key)
+        fd, tmp = tempfile.mkstemp(dir=str(CACHE_DIR), prefix=".tmp-", suffix=".partial")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"rc={rc}\n{text}")
+            os.replace(tmp, dst)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     except OSError:
         pass
 

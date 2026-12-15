@@ -812,7 +812,9 @@ def _save_facts() -> None:
         p = _facts_path()
         p.parent.mkdir(parents=True, exist_ok=True)
         keep = dict(sorted(_FACTS.items())[-4000:])   # 内容键会随改文件累积，留最近 4000 条
-        p.write_text(json.dumps(keep, ensure_ascii=False), encoding="utf-8")
+        tmp = p.with_suffix(f".{os.getpid()}.partial")
+        tmp.write_text(json.dumps(keep, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)          # 原子：提交期可能两个闸同时渲染索引
         _FACTS_DIRTY[0] = False
     except OSError as e:
         print(f"docgen/ast_facts：缓存写不进去（{e}），本轮结果照用、下次重算", file=sys.stderr)
@@ -1082,6 +1084,48 @@ def _md_walk(root: Path, skip: set[str]) -> list[Path]:
     return sorted(out)
 
 
+def _md_candidates(root: Path, skip_parts: set) -> list[Path]:
+    """含生成块记号的 md 候选：先问 `git grep`，问不到才全树走。
+
+    2026-12-15 实测：兜底那一遍要把 661 篇 md 全读进内存再逐篇 `"auto:" not in raw`
+    （8s 量级），而这批文档里真正带 `auto:`/`fact:` 记号的只有二十来篇。
+    `git grep -l` 走同一份工作树内容，一次索引查询就能给出名单；未跟踪的新文档
+    （还没进 index，grep 看不见）用 `ls-files -o` 补上，保证「刚写的文档」不被漏检。
+
+    退回全树的两条路：不在 git 仓里、或 git 调不动。判据不因为提速而少查——
+    名单一定是「grep 命中 ∪ glob 命中」，宁可多读不该读的，不可少读。
+    """
+    import subprocess
+    pats = ["*.md"]
+    hits: list[Path] = []
+    got = False
+    try:
+        r = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "grep", "-l", "-I", "-E",
+                            "auto:|fact:", "--", *pats],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode in (0, 1):           # 0=有命中 1=没命中，都算「问到了」
+            got = True
+            hits += [root / ln for ln in r.stdout.splitlines() if ln.strip()]
+            r2 = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "-o",
+                                 "--exclude-standard", "--", *pats],
+                                capture_output=True, text=True, timeout=60)
+            if r2.returncode == 0:
+                hits += [root / ln for ln in r2.stdout.splitlines() if ln.strip()]
+    except (OSError, subprocess.SubprocessError):
+        got = False
+    if not got:
+        return list(_md_walk(root, skip_parts))
+    out, seen = [], set()
+    for p in hits:
+        if skip_parts & set(p.relative_to(root).parts):
+            continue
+        if p in seen:
+            continue
+        seen.add(p)
+        out.append(p)
+    return out
+
+
 def _targets(root: Path, only=None) -> list[Path]:
     """所有可能含生成块的文档（按 GENERATORS 的 glob 命中 + 全库扫一遍兜底）。
 
@@ -1113,7 +1157,7 @@ def _targets(root: Path, only=None) -> list[Path]:
     # 判的是副本而不是活文档，且副本随工具数变化永远追不上 HEAD。
     skip_parts = {"_rigcheck", ".git", ".work", "upstream", "node_modules", "venv", ".venv",
                   "rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "rigcheck-open"}
-    for p in _md_walk(root, skip_parts):
+    for p in _md_candidates(root, skip_parts):
         # 相对 root 判跳过：root 本身就在 rigcheck-dist/ 里时，绝对路径 parts 必含
         # "rigcheck-dist" ⇒ 整棵树被判「嵌套仓」跳过，各仓自己的 说明.md 永远没人查
         # （2026-12-05 实测：table rigcheck-dist 报 0，实际 127 个 fact 里 25 个已漂）。
