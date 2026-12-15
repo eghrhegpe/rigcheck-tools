@@ -3073,6 +3073,18 @@ def cmd_table(a) -> int:
     return _gate("table", a, lambda: _table_body(a))
 
 
+def _pending_docs(root: Path) -> list:
+    """盘上相对 HEAD 有改动/新增的 docs 文稿（只用于提示两遍陷阱，不参与渲染）。"""
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", "docs"],
+                             capture_output=True, timeout=20).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = [ln[3:].strip().strip('"') for ln in out.splitlines() if ln.strip()]
+    return [r for r in rows if r.endswith(".md")]
+
+
 def _table_body(a) -> int:
     """手写文档里的「机器可导出片段」生成 / 校验（docgen）。
 
@@ -3088,8 +3100,10 @@ def _table_body(a) -> int:
     import docgen
     root = Path(a.path).resolve()
     if getattr(a, "write", False):
-        n, skipped = docgen.write(root, allow_shrink=bool(getattr(a, "allow_shrink", False)))
-        print(f"\ntable --write：重写 {n} 个文档")
+        only = getattr(a, "only", None)
+        n, skipped = docgen.write(root, allow_shrink=bool(getattr(a, "allow_shrink", False)),
+                                  only=only)
+        print(f"\ntable --write：重写 {n} 个文档" + (f"（only={'/'.join(only)}）" if only else ""))
         for s in skipped:
             print(f"  跳过（真源塌缩）: {s}")
         if skipped:
@@ -3097,14 +3111,23 @@ def _table_body(a) -> int:
         # 一条命令收口：生成块重写后，散文里的旧脚本名也一起改到族路径。
         # 拆成两条命令时谁先谁后都会互相打回（2026-12-12 实测：修 159 处 → table 重生成
         # → 又 9 处，因为兄弟在两步之间又搬了一族）。搬族是常态，就别让人记顺序。
-        try:
-            import docs_pointer_fix as _dpf
-            moved = _dpf.table()
-            ch, occ = _dpf.run(root / "docs", moved, write=True)
-            if ch:
-                print(f"docs 指针：顺带改了 {ch} 个文件（{occ} 处旧名）")
-        except Exception as e:            # 指针同步失败不该吃掉生成块的结果
-            print(f"docs 指针：跳过（{type(e).__name__}: {e}）")
+        if getattr(a, "skip_pointer", False):
+            print("docs 指针：按 --skip-pointer 跳过（散文旧名重写实测常 0 处）")
+        else:
+            try:
+                import docs_pointer_fix as _dpf
+                moved = _dpf.table()
+                ch, occ = _dpf.run(root / "docs", moved, write=True)
+                if ch:
+                    print(f"docs 指针：顺带改了 {ch} 个文件（{occ} 处旧名）")
+            except Exception as e:            # 指针同步失败不该吃掉生成块的结果
+                print(f"docs 指针：跳过（{type(e).__name__}: {e}）")
+        # 两遍陷阱：INDEX 只描述 HEAD，盘上未提交的新文档永远进不去索引，
+        # 而 docslint 同时判「未收录」。把沉默的红提前说清，别让人靠踩坑记住顺序。
+        pend = _pending_docs(root)
+        if pend:
+            print(f"docs 同时提示：{len(pend)} 篇 docs 有盘上改动/新增未提交"
+                  f"（如 {pend[0]}）——INDEX 只描述 HEAD，先 commit 再跑一遍 --write")
         return 1 if skipped else 0
     problems, infos = docgen.check(root)
     for p in problems:
@@ -7287,6 +7310,13 @@ def _parse_docs(sub, common):
                       help="只比对不写（CI 用；默认行为，显式给出便于流水线自证）")
     tb.add_argument("--allow-shrink", action="store_true",
                     help="允许「数据行数掉一半以上/真源不在盘」的覆盖（仅资产退役时用，默认拒写）")
+    # 增量：只重算指定块（可重复）。213s 的全量 --write 里 tool-index 56s / docs-index 8.8s，
+    # 改一行文档头时只该付那 8.8s，不该陪跑全树扫描。
+    tb.add_argument("--only", action="append", default=None, metavar="BLOCK",
+                    help="只重算指定生成块（如 --only docs-index，可重复）")
+    # 指针重写实测 122s 且通常 0 处改动；块重写与指针修正是两件事，给个显式退出口。
+    tb.add_argument("--skip-pointer", action="store_true",
+                    help="跳过散文里的旧脚本名重写（实测常 0 处，122s）")
     tb.set_defaults(func=cmd_table)
 
     hl = sub.add_parser("health", help="入口网格健康检查（只读）：3F/V、重复顶点率、连通岛中位；只建议 weld 不执行（docs/1071）",
