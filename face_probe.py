@@ -171,6 +171,72 @@ def aim(cam, center, direction, radius, margin=1.45):
     cam.data.ortho_scale = max(radius * 2.0 * margin, 1e-3)
 
 
+
+def _bbox(verts, face_ids, faces):
+    lo = Vector((1e9, 1e9, 1e9))
+    hi = Vector((-1e9, -1e9, -1e9))
+    for fi in face_ids:
+        for vi in faces[fi]:
+            v = Vector(verts[vi])
+            for k in range(3):
+                lo[k] = min(lo[k], v[k])
+                hi[k] = max(hi[k], v[k])
+    return lo, hi
+
+
+def main_block(kv, verts, faces, res_x, res_y):
+    """整块一图：红/蓝两色标出同一张片的两侧，四视图 + 块特写。"""
+    outdir = kv["outdir"]
+    tag = kv.get("tag", "block")
+    with open(kv["faces_file"], "r", encoding="utf-8") as f:
+        sel = json.load(f)
+    set_a = [int(x) for x in sel.get("faces", [])]
+    set_b = [int(x) for x in sel.get("faces2", [])]
+    if not set_a:
+        print("face_probe --block: faces 为空")
+        return 2
+    red, blue, grey = (0.95, 0.15, 0.15), (0.20, 0.45, 0.95), (0.62, 0.62, 0.65)
+    colors = [grey] * len(faces)
+    for fi in set_a:
+        if 0 <= fi < len(faces):
+            colors[fi] = red
+    for fi in set_b:
+        if 0 <= fi < len(faces):
+            colors[fi] = blue
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    cam = setup_render(res_x, res_y)
+    obj = make_mesh(verts, faces, colors)
+
+    lo, hi = _bbox(verts, set_a, faces)
+    c = (lo + hi) * 0.5
+    radius = max((hi - lo).length * 0.5, 1e-3)
+    mlo, mhi = _bbox(verts, range(len(faces)), faces)
+    mc = (mlo + mhi) * 0.5
+    mradius = max((mhi - mlo).length * 0.5, 1e-3)
+
+    views = {"front": Vector((1, 0, 0)), "back": Vector((-1, 0, 0)),
+             "left": Vector((0, 0, 1)), "right": Vector((0, 0, -1)),
+             "top": Vector((0, 1, 0)), "bottom": Vector((0, -1, 0))}
+    out = []
+    for name, d in views.items():
+        for frame, (cc, rr) in (("whole", (mc, mradius)), ("block", (c, radius))):
+            aim(cam, cc, d, rr, margin=1.25)
+            path = os.path.join(outdir, "%s_%s_%s.png" % (tag, frame, name))
+            bpy.context.scene.render.filepath = path
+            bpy.ops.render.render(write_still=True)
+            out.append(os.path.basename(path))
+    report = {"src": os.path.abspath(kv["src"]), "tag": tag, "mode": "block",
+              "faces": len(set_a), "faces2": len(set_b), "obj_faces": len(faces),
+              "block_center": [round(x, 4) for x in c], "block_radius": round(radius, 5),
+              "images": out}
+    with open(os.path.join(outdir, "%s_probe.json" % tag), "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False, indent=1)
+    print("face_probe --block: %d 张（红 %d / 蓝 %d）→ %s"
+          % (len(out), len(set_a), len(set_b), outdir))
+    return 0
+
+
 def main():
     kv = _kv(_argv_after_ddash())
     src = kv.get("src")
@@ -190,6 +256,9 @@ def main():
     with open(faces_file, "r", encoding="utf-8") as f:
         sel = json.load(f)
     seeds = [int(x) for x in sel.get("faces", [])][:maxn]
+
+    if kv.get("block"):
+        return main_block(kv, verts, faces, res_x, res_y)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     cam = setup_render(res_x, res_y)
