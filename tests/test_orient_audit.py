@@ -122,6 +122,99 @@ class OrientAudit(unittest.TestCase):
         self.assertLess(r["coverage_ratio"], 1.0)
         self.assertAlmostEqual(r["coverage_ratio"], 6 / 8, places=6)
 
+def _grid(n, m, z=0.0, step=1.0):
+    """n×m 四边面网格（开放片），顶点按行优先，面绕序统一为 +Z。"""
+    v, f = [], []
+    for j in range(m + 1):
+        for i in range(n + 1):
+            v.append((i * step, j * step, z))
+    for j in range(m):
+        for i in range(n):
+            a = j * (n + 1) + i
+            f.append((a, a + 1, a + n + 2, a + n + 1))
+    return v, f
+
+
+class OrientAuditFixtures(unittest.TestCase):
+    """T9–T13：这一组不是四分类的口径题，而是**这套读数能不能被信**的题。
+
+    起因：v4 报出 777 面倒置、5 块连片，而它的闭合壳「里朝外」是 0。要么是整片反绕，
+    要么是判据在开放片上不成立。要分辨，只能拿已知真值的夹具把判据本身按住。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="oaf_")
+
+    def _audit(self, verts, faces, name="t.obj"):
+        _write(os.path.join(self.tmp, name), verts, faces)
+        return OA.audit(os.path.join(self.tmp, name))
+
+    def test_T9_seed_order_never_changes_the_answer(self):
+        """面序/顶点序换一遍，结论必须逐位相同——种子由「faces[0]」定，但规范化只能认体积。
+
+        这条防的是最阴的一类误报：倒置块占到壳的 44% 时，播种落在块内还是块外，
+        传播出来的「翻哪边」正好相反；若没有体积兜底，读数会随文件里面的排列漂移。
+        """
+        f = [tuple(reversed(x)) for x in CUBE_F[1:]] + [CUBE_F[0]]   # 5 面反 + 1 面正
+        base = self._audit(CUBE_V, f, "a.obj")
+        rot = f[3:] + f[:3]                                          # 换种子
+        rot = [tuple(list(x)[k:] + list(x)[:k]) for k, x in enumerate(rot)]  # 换面内起点
+        other = self._audit(CUBE_V, rot, "b.obj")
+        self.assertEqual(base["classes"][OA.C_INVERT], other["classes"][OA.C_INVERT])
+        self.assertEqual(base["classes"][OA.C_INVERT], 5, base["classes"])
+        self.assertEqual(base["shell_inside_out_count"], other["shell_inside_out_count"])
+
+    def test_T10_open_sheet_block_reversal_is_counted_exactly(self):
+        """开放片里翻一块（3×3 于 6×6）：必须正好 9 面，且判据只能给「相对」结论。
+
+        这是 v4 那种形态的等价夹具：整片不是闭合壳，绝对朝向无定义，
+        能说的只有「这 9 面与同片其余面相反」。9 面必须是 9，不能是「整片 36 面」。
+        """
+        v, f = _grid(6, 6)
+        for j in range(1, 4):
+            for i in range(1, 4):
+                k = j * 6 + i
+                f[k] = tuple(reversed(f[k]))
+        r = self._audit(v, f, "sheet.obj")
+        self.assertEqual(r["classes"][OA.C_INVERT], 9, r["classes"])
+        self.assertEqual(r["inverted_patches"]["max"], 9, r["inverted_patches"])
+        self.assertEqual(r["shell_inside_out_count"], 0)
+        self.assertEqual(r["coverage_ratio"], 1.0)
+
+    def test_T11_consistent_open_sheet_has_zero_inverted(self):
+        v, f = _grid(6, 6)
+        r = self._audit(v, f, "ok.obj")
+        self.assertEqual(r["classes"][OA.C_INVERT], 0, r["classes"])
+        self.assertEqual(r["classes"][OA.C_VALID], 36)
+
+    def test_T12_exact_half_is_unresolved_not_majority(self):
+        """开放片 2 面里 1 面反：多数票没有意义，必须判不了，而不是随便挑一边。"""
+        v, f = _grid(2, 1)
+        f[0] = tuple(reversed(f[0]))
+        r = self._audit(v, f, "half.obj")
+        self.assertEqual(r["classes"][OA.C_UNRESOLVED], 2, r["classes"])
+        self.assertEqual(r["classes"][OA.C_INVERT], 0)
+        self.assertEqual(r["coverage_ratio"], 0.0)
+
+    def test_T13_closed_shell_with_fin_keeps_volume_judgement(self):
+        """已知缺口：闭合壳带非流形鳍片 + 整壳反绕 → 当前读不出来（钉现状）。
+
+        为什么明知有缺口还保留降级：交汇点上的面「哪面是参考」不唯一（用户裁决），
+        让体积判据覆盖它们会把 AT_JUNC 改判成 INVERTED（T4 实测误转 5 面）。
+        两条诉求冲突，3A 取保守侧；3B 要的是「先按件剔掉交汇面，再对余下纯流形子壳
+        算体积」——那才是既不错判也不漏判的写法。
+        """
+        v = list(CUBE_V) + [(2, 0, 0), (2, 1, 0), (2, 1, 1), (2, 0, 1)]      # 8..11 鳍片
+        f = [tuple(reversed(x)) for x in CUBE_F]                              # 整壳反绕
+        f += [(1, 2, 9, 8), (2, 6, 10, 9), (6, 5, 11, 10), (5, 1, 8, 11), (8, 9, 10, 11)]
+        r = self._audit(v, f, "fin.obj")
+        self.assertGreater(r["nonmanifold_edges"], 0, r)
+        # 已知缺口（3B 待办，不是合格证明）：闭合壳一旦碰非流形边就降级成多数票，
+        # 于是「整壳反绕」会被读成「多数正常」。这里把现状钉住，等哪天补上体积判据，
+        # 这条会红——红才是进步。
+        self.assertEqual(r["classes"][OA.C_INVERT], 0, r["classes"])
+        self.assertEqual(r["shell_inside_out_count"], 0, r)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

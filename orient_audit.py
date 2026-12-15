@@ -50,7 +50,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-ORIENT_REV = 1
+ORIENT_REV = 2
 JUNCTION_EPS_MM = 0.1      # 仅记录用：交汇点候选与顶点的最近距离（不参与分类）
 
 C_VALID = "ORIENTED_VALID"
@@ -196,8 +196,12 @@ def quad_jacobian(P):
     return best
 
 
-def audit(path, evidence=8):
-    """跑一遍面级朝向审计。返回 dict（可 JSON 序列化）。"""
+def audit(path, evidence=8, faces_out=False):
+    """跑一遍面级朝向审计。返回 dict（可 JSON 序列化）。
+
+    `faces_out=True` 追加 `face_codes`：逐面类别的单字符串（V/I/J/U），供交叉校验
+    与人工目检定位——只给计数的话，任何独立复核都要重写一遍分类逻辑。
+    """
     V, F, FN = load_obj(path)
     nf = len(F)
     r = {"file": path, "orient_rev": ORIENT_REV, "faces": nf, "verts": int(len(V))}
@@ -247,6 +251,10 @@ def audit(path, evidence=8):
     comp_closed = {}
     ambiguous = set()
     for c, faces in by_comp.items():
+        # 闭合 = 无自由边 且 不碰非流形面。第二个条件**是用户的裁决**：交汇点上的
+        # 面本来就「哪面是参考」不唯一（FLIP_AT_JUNCTION 的由来），让体积判据去给它们
+        # 定全局朝向，会把交汇点候选改判成 INVERTED（T4 实测 5 面误转正）。
+        # 代价是「闭合壳带鳍片 + 整壳反绕」这类会被降级成多数票（T13 记为已知缺口）。
         closed = not any(f in bnd_faces for f in faces) and not any(f in nm_faces for f in faces)
         comp_closed[c] = closed
         n_flip = sum(1 for f in faces if flip[f] == 1)
@@ -255,7 +263,9 @@ def audit(path, evidence=8):
                 for f in faces:
                     flip[f] = 1 - flip[f] if flip[f] != -1 else -1
                 n_flip = sum(1 for f in faces if flip[f] == 1)
-            inside_out[c] = n_flip > len(faces) / 2
+            # 「整壳里朝外」= 每一面都要翻才得到正体积。用 >半 会把「5 面反、1 面正」
+            # 的壳报成整壳里朝外（6 面全红），把大块反绕和全局反向混为一谈（T9）。
+            inside_out[c] = n_flip == len(faces)
         else:
             inside_out[c] = False
             if n_flip == len(faces) / 2 and len(faces) > 1:
@@ -358,6 +368,9 @@ def audit(path, evidence=8):
     inv = [fi for fi in range(nf) if cls[fi] == C_INVERT]
     jnc = [fi for fi in range(nf) if cls[fi] == C_AT_JUNC]
     unr = [fi for fi in range(nf) if cls[fi] == C_UNRESOLVED]
+    if faces_out:
+        _ch = {C_VALID: "V", C_INVERT: "I", C_AT_JUNC: "J", C_UNRESOLVED: "U"}
+        r["face_codes"] = "".join(_ch[cls[fi]] for fi in range(nf))
     r["evidence"] = {
         "inverted": [_ev(fi) for fi in inv[:evidence]],
         "at_junction": [_ev(fi) for fi in jnc[:evidence]],
@@ -401,7 +414,7 @@ def main(argv=None):
     if not os.path.exists(path):
         print("orient_audit: 找不到 %s" % path)
         return 2
-    r = audit(path, evidence=int(kv.get("evidence", 8) or 8))
+    r = audit(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=bool(kv.get("faces_json")))
     if kv.get("json"):
         with open(kv["json"], "w", encoding="utf-8") as f:
             json.dump(r, f, ensure_ascii=False, indent=1)
