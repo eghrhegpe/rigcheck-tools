@@ -169,6 +169,10 @@ TOOLS = {
         "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
+    "s3_pick": {
+        "file": "s3_pick.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
+    },
     "si_split": {
         "file": "si_split.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 s3gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",

@@ -1,0 +1,256 @@
+# -*- coding: utf-8 -*-
+"""s3_pick.py — S3 选版指标卡：硬裁 → 支配分析 → 不可逆性 tiebreak（只读，纯 Python）
+
+## 这张卡解决什么
+
+`s3-variant-selection` 给的是五要素清单（人读的），`s3gate` 给的是单版 pass/fail。
+**没有一件东西回答「这几版里哪版当基准版，凭什么」**——于是每次选版都靠翻一堆读数手工比，
+2026-12-15 就这么错过一次：v2 的「最大件占比 34.1% 全仓最低」被当成「拆得最干净」，
+实际是**身体被劈成两件**（腿 `#1` / 躯干 `#0`，腰线断开）。指标本身没错，错在拿它单独下结论。
+
+本卡把选版拆成三步，每步都能被脚本判、也能被人复核：
+
+1. **硬裁（H1–H3）**——结构连通性，任一不过该版不能当基准版。理由：结构错是**不可逆**的
+   （断腰要焊、脚粘身要切），拓扑与贴图都能修。
+2. **支配分析**——八条软指标逐条比，A 支配 B 当且仅当 A 在每条上都不差且至少一条更好。
+   不用加权总分：权重得人给，给了就会被数字牵着走（ADR-013 的教训）。
+3. **tiebreak**——若出现环（互不支配），按「返工代价」排序：自卷 > 深穿 > 蝶形 > 翻转 >
+   奇异点 > 面积比 > quad > 件数占比。前两项出在权重扩散与变形上，后四项多在 UV/手工修阶段被吸收。
+
+## 硬裁判据（为什么是这三条）
+
+取四个高度点的 `vertex_comp` 件号（脚 0.04H / 膝 0.25H / 腰 0.55H / 胸 0.62H）与指尖件比：
+
+- **H1 身体完整**：膝件 == 腰件。不是同一件 = 身体断腰（v2 实测），绑骨后抬腿/扭腰在腰线撕开。
+- **H2 脚/鞋独立**：脚件 != 膝件。同件 = 足部权重隔离要人工切（v1/v4 实测），多一道不可逆操作。
+- **H3 手与躯干同件**：指尖件 == 腰件。分离成浮件 = 臂长对齐与权重都要跨件补（v2 实测臂是独立壳）。
+
+## 用法
+
+    python _rigcheck/s3_pick.py a.obj b.obj c.obj [--si-dir DIR] [--json out.json]
+
+`--si-dir` 里有 `<stem>_si_split.json` 就并入自卷/深穿两列（那两列要跑 40s/版的自交，)
+本卡不重复算：缺就标 `NA`，不猜 0。
+
+输出：一版一行 + 硬裁结果 + 被支配关系 + 结论（基准版 / 需人定）。
+退出码：0 跑通；2 参数错。**不表达 pass/fail**——选版是人的决定，本卡只把依据摆齐。
+"""
+from __future__ import annotations
+
+import collections
+import json
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (_HERE, os.path.join(_HERE, "part")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+REV = 1
+BANDS = {"foot": (0.02, 0.07), "knee": (0.20, 0.30), "skirt": (0.48, 0.56), "chest": (0.64, 0.72)}
+MIN_BAND_VERTS = 5          # 一条带里少于 5 个顶点就不算「这件覆盖了这条带」，防边缘擦到
+# 软指标：(键, 方向, 中文名)；方向 +1 = 越大越好，-1 = 越小越好
+AXES = (
+    ("same", -1, "同件自卷"), ("deep_cross", -1, "深穿(跨件)"),
+    ("bowtie", -1, "蝶形"), ("flipped", -1, "翻转四边"), ("singular", -1, "奇异点"),
+    ("area_p95", -1, "面积比 p95"), ("quad_pct", +1, "四边占比"), ("largest_share", -1, "最大件占比"),
+)
+# 环状互不支配时的裁决顺序（返工代价从高到低）
+TIEBREAK = ("same", "deep_cross", "bowtie", "flipped", "singular", "area_p95", "quad_pct")
+
+
+def parse_argv(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    pos, kv = [], {}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--"):
+            k = a[2:]
+            if "=" in k:
+                k, v = k.split("=", 1)
+            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+                v = argv[i + 1]
+                i += 1
+            else:
+                v = "1"
+            kv[k.replace("-", "_")] = v
+        else:
+            pos.append(a)
+        i += 1
+    return pos, kv
+
+
+def _structure(pk):
+    """结构连通性：以「最大件」为身体，看四条高度带归谁（比定点取最近顶点稳，避开衣层遮挡）。
+
+    定点法在腰高会采到裙子（裙在体外）→ 误判「身体不完整」；改按带统计：一条带里某件占
+    ≥MIN_BAND_VERTS 个顶点即算覆盖该带，再比件号。2026-12-15 四版实测，这套判法与人工目检一致。
+    """
+    co, vc = pk["coords"], pk["vertex_comp"]
+    up = {"X": 0, "Y": 1, "Z": 2}.get(str(pk["up_axis"]).upper(), 1)
+    H = max(c[up] for c in co) or 1.0
+    parts = pk["parts"]
+    body = max(range(len(parts)), key=lambda i: parts[i]["faces"])
+    band_cnt = {}
+    for name, (lo, hi) in BANDS.items():
+        cnt = collections.Counter()
+        for k, c in enumerate(co):
+            if lo * H <= c[up] <= hi * H and k < len(vc):
+                cnt[vc[k]] += 1
+        band_cnt[name] = cnt
+    dom = {n: (c.most_common(1)[0][0] if c and c.most_common(1)[0][1] >= MIN_BAND_VERTS else None)
+           for n, c in band_cnt.items()}
+    # 臂轴 = 除身高轴外跨度最大那根；把身高轴排除，否则永远选到身高
+    lateral = max([i for i in range(3) if i != up],
+                  key=lambda i: max(c[i] for c in co) - min(c[i] for c in co))
+    tip = max(range(len(co)), key=lambda k: abs(co[k][lateral]))
+    return {
+        "body": body, "dom": dom,
+        "fingertip_part": vc[tip] if tip < len(vc) else None,
+        "H1_body_whole": body in (dom.get("knee"), dom.get("chest")) and body == dom.get("knee"),
+        "H2_foot_loose": dom.get("foot") is not None and dom.get("foot") != body,
+        "H3_hand_on_body": (vc[tip] if tip < len(vc) else None) == body,
+        "skirt_loose": dom.get("skirt") is not None and dom.get("skirt") != body,
+    }
+
+
+def measure(path, si_dir=None):
+    import part_peek
+    import topo_flow
+
+    pk = part_peek.analyze(path, vertex_maps=True)
+    st = _structure(pk)
+    parts = pk["parts"]
+    tot = sum(x["faces"] for x in parts) or 1
+    big = max(parts, key=lambda x: x["faces"])
+    tf = topo_flow.measure(path)                      # 同一套布线判据，与 run.py topofl 同源
+    q, t, ng = tf["faces_quad"], tf["faces_tri"], tf["faces_ngon"]
+
+    m = {
+        "file": path, "stem": os.path.splitext(os.path.basename(path))[0],
+        "verts": pk["verts"], "faces": pk["faces"], "parts": len(parts),
+        "quad_pct": round(100.0 * tf["quad_ratio"], 1),
+        "tri_budget": int(q * 2 + t + ng * 3),
+        "largest_share": round(100.0 * big["faces"] / tot, 1),
+        "largest_span": round(100.0 * (big["bbox"][3] - big["bbox"][2]), 0),
+        "body_part": st["body"], "band_parts": st["dom"],
+        "fingertip_part": st["fingertip_part"], "skirt_loose": st["skirt_loose"],
+        "H1_body_whole": st["H1_body_whole"],
+        "H2_foot_loose": st["H2_foot_loose"],
+        "H3_hand_on_body": st["H3_hand_on_body"],
+        "bowtie": tf["quad"]["bowtie"], "flipped": tf["quad"]["flipped"],
+        "singular": tf["singular"]["count"],
+        "area_p95": tf["density"]["area_ratio_p95"],
+        "edge_cv": tf["edge_length_cv"],
+        "same": None, "deep_cross": None, "si_src": None,
+    }
+    if si_dir:
+        # 文件名两种常见写法都认：全名 `<stem>_si_split.json`、短名 `<尾段>_si_split.json`（v3 这种）
+        cand = None
+        for name in ("%s_si_split.json" % m["stem"], "%s_si_split.json" % m["stem"].split("-")[-1]):
+            cand = os.path.join(si_dir, name)
+            if os.path.exists(cand):
+                break
+        if cand and os.path.exists(cand):
+            with open(cand, encoding="utf-8") as f:
+                d = json.load(f)
+            m["same"] = d.get("same")
+            m["deep_cross"] = d.get("deep_cross")
+            m["cross"] = d.get("cross")
+            m["si_src"] = cand
+    return m
+
+
+def dominated(a, b):
+    """b 是否支配 a（每条软指标 b 不差且至少一条更好；NA 不参与也不阻断）。"""
+    better = False
+    for key, sign in ((k, s) for k, s, _ in AXES):
+        va, vb = a.get(key), b.get(key)
+        if va is None or vb is None:
+            continue
+        if sign > 0:
+            if vb < va:
+                return False
+            better = better or vb > va
+        else:
+            if vb > va:
+                return False
+            better = better or vb < va
+    return better
+
+
+def render(rows):
+    hdr = ("%-6s %7s %6s %5s %6s %6s %6s %7s %6s %6s %6s   H1 H2 H3" %
+           ("版本", "三角", "quad%", "件数", "最大件", "跨高%", "蝶形", "翻转", "奇异", "面积比", "自卷/深穿"))
+    print(hdr)
+    for r in rows:
+        si = "NA" if r["same"] is None else "%d/%d" % (r["same"], r["deep_cross"])
+        print("%-6s %7s %6s %5d %6.1f %6.0f %6s %6s %6s %6s %11s   %s %s %s" % (
+            r["stem"], r.get("tri_budget") or "-", r["quad_pct"], r["parts"],
+            r["largest_share"], r["largest_span"], r["bowtie"], r["flipped"], r["singular"],
+            ("%.2f" % r["area_p95"]) if r["area_p95"] is not None else "-", si,
+            "OK" if r["H1_body_whole"] else "×", "OK" if r["H2_foot_loose"] else "×",
+            "OK" if r["H3_hand_on_body"] else "×"))
+    print("  件号 身体/脚/膝/裙/胸/指尖：" + "；".join(
+        "%s=%s/%s/%s/%s/%s/%s" % (r["stem"], r["body_part"], r["band_parts"]["foot"],
+                                  r["band_parts"]["knee"], r["band_parts"]["skirt"],
+                                  r["band_parts"]["chest"], r["fingertip_part"]) for r in rows))
+
+
+def main(argv=None):
+    from rigcheck_util import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    pos, kv = parse_argv(argv)
+    if not pos:
+        print(__doc__.strip().splitlines()[0])
+        print("用法：python _rigcheck/s3_pick.py a.obj b.obj [--si-dir DIR] [--json out.json]")
+        return 2
+    rows = [measure(p, kv.get("si_dir")) for p in pos]
+    render(rows)
+
+    dead = [r["stem"] for r in rows if not (r["H1_body_whole"] and r["H2_foot_loose"] and r["H3_hand_on_body"])]
+    alive = [r for r in rows if r["stem"] not in dead]
+    print("\n硬裁：%s" % ("全部通过" if not dead else "不能当基准版 → " + ", ".join(
+        "%s(%s)" % (r["stem"], "/".join([n for n, ok in (("H1", r["H1_body_whole"]),
+                                                        ("H2", r["H2_foot_loose"]),
+                                                        ("H3", r["H3_hand_on_body"])) if not ok]))
+        for r in rows if r["stem"] in dead)))
+    if alive:
+        dom = [(a["stem"], b["stem"]) for a in alive for b in alive
+               if a is not b and dominated(a, b)]
+        undom = [r["stem"] for r in alive if not any(x[0] == r["stem"] for x in dom)]
+        if dom:
+            print("被支配：" + "；".join("%s ← %s" % (x, y) for x, y in dom))
+        if len(undom) == 1:
+            print("结论：%s 不被任何版支配 → 基准版" % undom[0])
+        else:
+            print("结论：%s 并列不被支配，按返工代价 tiebreak（%s）→ %s"
+                  % ("/".join(undom), " > ".join(TIEBREAK), _tiebreak([r for r in alive if r["stem"] in undom])))
+    if kv.get("json"):
+        out = os.path.abspath(kv["json"])
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump({"tool": "s3_pick", "rev": REV, "rows": rows,
+                       "dead": dead, "tiebreak_order": list(TIEBREAK)}, f, ensure_ascii=False, indent=1)
+        print("→ %s" % out)
+    return 0
+
+
+def _tiebreak(rows):
+    """按 TIEBREAK 顺序逐条比，谁先赢谁出；NA 跳过该条。"""
+    for key in TIEBREAK:
+        sign = dict((k, s) for k, s, _ in AXES)[key]
+        vals = [(r["stem"], r.get(key)) for r in rows if r.get(key) is not None]
+        if not vals:
+            continue
+        best = max(vals, key=lambda t: t[1] * sign)[1]
+        win = [s for s, v in vals if v == best]
+        if len(win) == 1:
+            return win[0]
+    return "无法裁决"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
