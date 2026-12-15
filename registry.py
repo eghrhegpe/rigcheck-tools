@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 
 
 _TRACKED_CACHE: dict = {}
+_CACHE_ERRORS: list = []      # tracked_texts 缓存写失败的痕迹（仅供排查，不参与判定）
 
 
 def tracked_rels(here):
@@ -213,6 +214,18 @@ def script_paths(root=None):
     return sorted(out)
 
 
+def _head_sha(here):
+    """当前 HEAD（拿不到 → None）。只用于缓存键：HEAD 不变 → blob 内容不变。"""
+    try:
+        cp = subprocess.run(["git", "-C", str(here), "rev-parse", "HEAD"],
+                            capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if cp.returncode != 0:
+        return None
+    return cp.stdout.decode("utf-8", "replace").strip() or None
+
+
 def tracked_texts(here, names):
     """`{文件名: 源码}`，**取自 git HEAD 的 blob**，不是工作区文件；拿不到 git → None。
 
@@ -224,6 +237,27 @@ def tracked_texts(here, names):
     names = [n for n in names if n]
     if not names:
         return {}
+    # 磁盘缓存，键 = (HEAD, 名单摘要)。2026-12-15：`table --check` 一次 96s，其中
+    # `tracked_texts` 占 57.7s —— 它按 `HEAD:path` 逐条查 blob，1150 条 = 1150 次树遍历。
+    # 而 HEAD 不变时同一份名单的正文必然不变（docstring 首句、形态判定都来自 blob），
+    # 所以缓存键只挂 HEAD，不挂工作树：一次提交里 pre-commit 会跑两遍（paths 闸 + 生成块闸），
+    # 第二遍直接命中。**注意**：这不是"读盘"，仍是 HEAD 正文，只是把同一 HEAD 的结果留用。
+    sha = _head_sha(here)
+    cache_path = None
+    if sha:
+        import hashlib
+        import json as _json
+        import os as _os
+        base = _os.path.join(str(here), ".gate_cache")
+        key = hashlib.sha1(("\n".join(sorted(names))).encode("utf-8")).hexdigest()[:16]
+        cache_path = _os.path.join(base, "tracked_texts_%s_%s.json" % (sha[:12], key))
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                cache = _json.load(f)
+            if isinstance(cache, dict) and set(cache) == set(names):
+                return cache
+        except (OSError, ValueError):
+            cache_path = cache_path        # 缺失/坏掉都重算，不静默当命中
     try:
         cp = subprocess.run(["git", "-C", str(here), "cat-file", "--batch"],
                             input="".join(f"HEAD:{n}\n" for n in names).encode(),
@@ -245,6 +279,18 @@ def tracked_texts(here, names):
         size = int(parts[2])
         out[n] = buf[i:i + size].decode("utf-8", "ignore")
         i += size + 1               # blob 后跟一个换行
+    if cache_path:
+        try:
+            import json as _json
+            import os as _os
+            _os.makedirs(_os.path.dirname(cache_path), exist_ok=True)
+            tmp = cache_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                _json.dump(out, f, ensure_ascii=False)
+            _os.replace(tmp, cache_path)
+        except (OSError, ValueError) as e:
+            # 缓存写不进不影响正确性，但也不吞掉：留一行痕迹，免得「没缓存」与「缓存坏了」看起来一样
+            _CACHE_ERRORS.append("%s: %s" % (type(e).__name__, e))
     return out
 
 
