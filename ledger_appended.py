@@ -101,6 +101,13 @@ def apply(T):
         "what": "纯几何合同：非流形/退化面/超阈折边/拉伸 p95/包围盒合同，含 7 个已知缺陷夹具",
         "purpose": "把几何判据本身钉住（不依赖 bpy、不读真实资产），先证明判得对再谈判资产",
     }
+    # —— 输入来源指纹（2026-12-15，共享索引假绿治本）——
+    T["input_provenance"] = {
+        "file": "input_provenance.py", "runner": "python", "digest": ("9/9", "单测 "),
+        "doc": "docs/918",
+        "what": "给一次判定的输入打指纹：HEAD + 每个输入的 sha256 + 实际读模式（worktree/index/committed）；复核时 HEAD 变或读不到即 UNJUDGED",
+        "purpose": "两次假绿同一根因是「本机读的树与 CI 不同」；把输入身份写进结论，才谈得上可复核",
+    }
     # —— 锐评台账路径修复（2026-12-15，918 P0）——
     T["critique_path_fix"] = {
         "file": "critique_path_fix.py", "runner": "python", "digest": ("10/10", "单测 "),

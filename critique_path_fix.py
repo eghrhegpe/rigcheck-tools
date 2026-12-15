@@ -37,6 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import critique_log as CL  # noqa: E402
+import input_provenance as PV  # noqa: E402
 
 RULES = {
     "family": "脚本进族目录：_rigcheck/<名> → _rigcheck/<族>/<名>",
@@ -180,6 +181,17 @@ def audit_landed(before: dict, after: dict, changes: list[dict]) -> list[str]:
     return bad
 
 
+def _provenance(lp: Path) -> dict | None:
+    """台账所在仓（账仓）的 HEAD + 台账字节 sha256；打不出来就返回 None，不许冒充。"""
+    try:
+        repo = PV.repo_root(lp)
+        if repo is None:
+            return None
+        return PV.stamp(repo, [lp.relative_to(repo).as_posix()], mode="worktree")
+    except Exception:
+        return None
+
+
 def apply_changes(ledger: dict, changes: list[dict]) -> dict:
     """按 finding 精确替换；只碰 evidence 里的字符串。"""
     by_finding: dict[str, dict[str, str]] = {}
@@ -246,13 +258,17 @@ def main(argv=None) -> int:
     raw = lp.read_text(encoding="utf-8")
     ledger = json.loads(raw)
 
-    changes, unresolved = propose(root, ledger)
-    l_changes, l_unres = ([], [])
+    changes, unresolved_evidence = propose(root, ledger)
+    l_changes, unresolved_landed = ([], [])
     if a.include_landed:
-        l_changes, l_unres = propose_landed(root, ledger)
-        unresolved = unresolved + l_unres
+        l_changes, unresolved_landed = propose_landed(root, ledger)
+    # 两类分开记：evidence 是「已验证有效的证据路径」，landed 是「正文里的旁引」，
+    # 混成一个 unresolved 会让人分不清哪些该进闸、哪些只是文档简称。
+    unresolved = unresolved_evidence + unresolved_landed
     if a.json:
-        print(json.dumps({"changes": changes, "unresolved": unresolved},
+        print(json.dumps({"changes": changes,
+                          "unresolved_evidence": unresolved_evidence,
+                          "unresolved_landed": unresolved_landed},
                          ensure_ascii=False, indent=1))
     else:
         print("可修 %d 处（evidence %d + landed %d）/ 不可解析 %d 处（台账 %s）"
@@ -300,7 +316,9 @@ def main(argv=None) -> int:
             "rules": RULES,
             "n_changes": len(changes) + len(l_changes),
             "changes": changes + l_changes,
-            "unresolved": unresolved,
+            "unresolved_evidence": unresolved_evidence,
+            "unresolved_landed": unresolved_landed,
+            "provenance": _provenance(lp),
         }, ensure_ascii=False, indent=1), encoding="utf-8")
         print("映射记录：%s" % rp)
     print("已修 %d 处；请重跑 `python _rigcheck/run.py critique .` 复核" % (len(changes) + len(l_changes)))
