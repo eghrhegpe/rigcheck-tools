@@ -229,25 +229,220 @@ def topk(parts, lin, k=TOPK_N):
 
 
 def _suspect_rows(checks, parts):
-    """part_peek 的 suspect → S3 口径两行（docs/704 §八：处置候选 ≠ 必须重生成）。"""
-    sus = [p for p in parts if p.get("suspect")]
-    if not sus:
-        _row(checks, "PARTS_OK", "PASS", f"焊后 {len(parts)} 件全部健康（无可疑件）")
+    """part_peek 的逐件健康 → S3 口径两行（docs/704 §八：处置候选 ≠ 必须重生成）。
+
+    2026-12-15 口径对齐（矩阵 §5.1 洞⑤）：旧版按 `suspect`（比例法）数可疑件——
+    实测四版 22 件里 **16 件是「仅非流形」**，且文案自己写着「接缝读数」（开放薄面的
+    边界与接缝），等于给每条裙褶/发片记一笔缺陷，可疑件比例被结构性抬高。
+    现在按 `severity`（part_peek.severity_of 的单一事实源）分三级：
+      ERR  真缺陷（闭合件负体积等）      → PART_SUSPECT
+      WARN 需目检（碎件 / 非流形条数与顶点数同时过线 / 翻转≥阈值）→ PART_WARN
+      INFO 读数（接缝 / 薄壳 / 开放薄面）→ 不计数，只在文案里报个数
+    判级阈值不在这里定，读 part_peek；本函数只负责「把哪一级放进行，哪一级只报数」。
+    """
+    if not parts:
+        _row(checks, "PARTS_OK", "PASS", "焊后 0 件（空网格？先看 obj_peek）")
         return
-    cats = {}
-    for q in sus:
-        for w in q["suspect"].split():
-            k = "".join(ch for ch in w if not ch.isdigit() and ch != "%")
-            cats[k] = cats.get(k, 0) + 1
-    detail = f"可疑件 {len(sus)}/{len(parts)}（" + " ".join(f"{k}{v}" for k, v in cats.items()) + "）"
-    hard = [q for q in sus if "碎" in q["suspect"] or "开壳" in q["suspect"]]
-    if hard:
-        _row(checks, "PART_SUSPECT", "PASS_WITH_LIMITS", detail,
-             "碎/开壳件先 mesh_render/变体页目检定夺，确认缺面才送生成端局部重建"
+    err = [q for q in parts if q.get("severity") == "ERR"]
+    warn = [q for q in parts if q.get("severity") == "WARN"]
+    seam = [q for q in parts if "接缝" in (q.get("severity_reason") or "")]
+
+    def _cats(lst):
+        """按已知缺陷词计数（每件每类只记一次）。不去解析整句——文案随时会改。"""
+        keys = ("碎", "非流形", "翻转", "负体积", "薄壳", "开放薄面")
+        cnt = {}
+        for q in lst:
+            txt = (q.get("severity_reason") or "") + " " + (q.get("suspect") or "")
+            for k in keys:
+                if k in txt:
+                    cnt[k] = cnt.get(k, 0) + 1
+        return " ".join("%s%d" % (k, v) for k, v in cnt.items())
+
+    tail = f"；另有接缝读数 {len(seam)} 件（INFO，开放薄面正常结构，不计缺陷）" if seam else ""
+    if err:
+        _row(checks, "PART_SUSPECT", "PASS_WITH_LIMITS",
+             f"真缺陷件 {len(err)}/{len(parts)}（{_cats(err)}）{tail}",
+             "ERR 件逐件出图定夺（mesh_render/变体页）；确认缺面才送生成端局部重建"
              "（docs/704 §八：非流形/边界边多不是重生成理由）")
+    elif warn:
+        _row(checks, "PART_WARN", "PASS_WITH_LIMITS",
+             f"需目检件 {len(warn)}/{len(parts)}（{_cats(warn)}）{tail}",
+             "WARN 件按 s3-white-model-check 清单逐件看；碎件先定夺是否缺面")
     else:
-        _row(checks, "PART_WARN", "PASS_WITH_LIMITS", detail,
-             "薄壳/非流形占比级提醒：裙片发片属正常开放薄面（docs/712），目检定夺")
+        _row(checks, "PARTS_OK", "PASS",
+             f"焊后 {len(parts)} 件：0 ERR / 0 WARN{tail}")
+
+
+def dup_shell_rows(path, checks):
+    """重复面 / 重复壳——独立一行（矩阵 §5.1 洞③）。
+
+    为什么单列：完全重合的壳在 `SELF_INTERSECT` 里只是「共面 N / 接触 M」（按定义没有
+    穿透，面贴面），在逐件健康里也不一定命中——于是同一块几何被写两遍的件可以一路绿灯
+    到贴图（z-fighting、双份面数、绑骨双份权重）。
+
+    为什么按**面**指纹而不是按件：`part_peek` 是焊后口径，两个顶点完全重合的壳焊完就是
+    一件（实测：重合两盒 → 连通块 2、焊后 1），件级看不见。面指纹（顶点坐标量化 1e-5
+    后排序）在焊前就成立，且对「重复面」同样有效。
+
+    读 OBJ 的 v/f 两行是本函数唯一自己做解析的地方（与 `si_split` 同口径）；切分/健康
+    仍走 `part_peek`，不重写。
+    """
+    try:
+        import hashlib
+        coords, faces = [], []
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("v "):
+                    t = ln.split()
+                    coords.append((float(t[1]), float(t[2]), float(t[3])))
+                elif ln.startswith("f "):
+                    faces.append([int(x.split("/")[0]) for x in ln.split()[1:]])
+        if not faces:
+            _row(checks, "DUP_SHELL", "PASS", "无面可查")
+            return
+        seen, dup_faces = {}, 0
+        example = None
+        for fi, fv in enumerate(faces):
+            pts = tuple(sorted((int(round(coords[v - 1][0] * 1e5)),
+                                int(round(coords[v - 1][1] * 1e5)),
+                                int(round(coords[v - 1][2] * 1e5)))
+                               for v in fv if 0 < v <= len(coords)))
+            if len(pts) < 3:
+                continue
+            h = hashlib.sha1(("%d|" % len(pts) + "|".join("%d,%d,%d" % q for q in pts)).encode()).hexdigest()
+            if h in seen:
+                dup_faces += 1
+                if example is None:
+                    example = (seen[h], fi)
+            else:
+                seen[h] = fi
+    except (OSError, ValueError, IndexError) as e:   # 只捕解析类失败；读不到就标未验证
+        _row(checks, "DUP_SHELL_READ", "PASS_WITH_LIMITS",
+             f"重复面判据异常 {type(e).__name__}: {e}（未验证）", exec="UNVERIFIED")
+        return
+    if dup_faces:
+        _row(checks, "DUP_SHELL", "BLOCKED",
+             f"重复面 {dup_faces} 片 / 共 {len(faces)} 片（例：面 #{example[0]} 与 #{example[1]} 顶点集完全重合）",
+             "删掉重复的那份（坐标完全相同的面/壳）——它不是「该焊」，是同一块几何被写了两遍："
+             "z-fighting、双份面数、绑骨双份权重都从这里来")
+    else:
+        _row(checks, "DUP_SHELL", "PASS", f"{len(faces)} 片无重复面（坐标指纹量化 1e-5）")
+
+
+def inner_shell_rows(path, checks):
+    """内含壳：一个件的全部几何被另一个**闭合**件包在体积里——没有任何判据管它（矩阵 §5.1 洞②）。
+
+    为什么只能管「闭合件包住」这一半：判「点在体内」要有内外面，闭合壳才成立；开放薄片
+    （裙摆/发片/荷叶边）本来就只覆盖半张皮，射线奇偶没有意义。所以本行**只判可判的那半**，
+    并且明确写出「开放壳不参与」——不做那种「样本不够也报个数」的假读数。
+
+    实测背景（2026-12-15）：两个盒单轴错位时 `SELF_INTERSECT` 只报 contact/coplanar——
+    **这是对的**（面共面、边贴边，没有横向穿模）；但被埋进去的那道夹墙（A 的 +x 面整个在
+    B 体内）此前没有任何行说话。这就是本行要补的缺口。
+
+    判法：候选条件 bbox 严格内含（留 1 mm 余量）→ 取内件顶点均值当测试点 → 对外件三角形
+    做三轴射线奇偶投票（单轴在轴对齐件上必打到面片对角线，两片各记一次=偶数会误判体外）。
+    三轴里 ≥2 判「在体内」。只报计数与一例，供人定夺（不自动回生成端）。
+    """
+    try:
+        import numpy as np
+        from part import part_peek
+        pa = part_peek.analyze(path, vertex_maps=True)
+        vc = pa.get("vertex_comp") or []
+        coords = pa.get("coords") or []
+        parts = pa.get("parts") or []
+        if not vc or not coords or len(parts) < 2:
+            return []
+        faces = []
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if ln.startswith("f "):
+                    faces.append([int(x.split("/")[0]) for x in ln.split()[1:]])
+        # 件 → 顶点列表（0-based）
+        bins = {}
+        for vi, ci in enumerate(vc):
+            if 0 <= vi < len(coords):
+                bins.setdefault(ci, []).append(vi)
+        pts = {ci: np.array([coords[v] for v in vs], dtype=float) for ci, vs in bins.items()}
+
+        def closed(ci):
+            p = parts[ci]
+            return (p.get("boundary_loops") or 0) == 0 and (p.get("volume") or 0) > 0
+
+        def tris_of(ci):
+            out = []
+            for fv in faces:
+                vs = [v - 1 for v in fv if 0 < v <= len(coords)]
+                if not vs or vc[vs[0]] != ci:
+                    continue
+                for k in range(1, len(vs) - 1):
+                    out.append((coords[vs[0]], coords[vs[k]], coords[vs[k + 1]]))
+            return np.array(out, dtype=float) if out else None
+
+        def inside_axis(pt, tris, ax):
+            """沿 +ax 射线的奇偶（Möller–Trumbore，双面）。"""
+            d = np.zeros(3)
+            d[ax] = 1.0
+            v0 = tris[:, 0]
+            e1 = tris[:, 1] - v0
+            e2 = tris[:, 2] - v0
+            h = np.cross(d, e2)
+            a = np.einsum("ij,ij->i", e1, h)
+            ok = np.abs(a) > 1e-12
+            f = np.zeros_like(a)
+            f[ok] = 1.0 / a[ok]
+            s = pt - v0
+            u = f * np.einsum("ij,ij->i", s, h)
+            q = np.cross(s, e1)
+            v = f * np.einsum("j,ij->i", d, q)     # d 是 (3,)，q 是 (N,3)
+            t = f * np.einsum("ij,ij->i", e2, q)
+            hit = ok & (u >= 0) & (u <= 1) & (v >= 0) & (u + v <= 1) & (t > 1e-9)
+            return int(np.count_nonzero(hit)) % 2 == 1
+
+        def inside(pt, tris, diag):
+            """三轴投票 + 微抖：轴对齐几何上单条射线必然打到面片对角线上（两片各记一次=偶数），
+            单轴判奇偶会把「正在体内」判成「体外」——这一条是 2026-12-15 实测踩到的。"""
+            jit = np.array([0.000317, 0.000211, 0.000113]) * diag
+            q = pt + jit
+            votes = sum(1 for ax in range(3) if inside_axis(q, tris, ax))
+            return votes >= 2
+
+        found = []
+        for j, pj in enumerate(parts):
+            if j not in pts or len(pts[j]) == 0:
+                continue
+            bj = pj.get("bbox")
+            if not bj:
+                continue
+            for i, pi in enumerate(parts):
+                if i == j or i not in pts or not closed(i):
+                    continue
+                bi = pi.get("bbox")
+                if not bi:
+                    continue
+                # bbox 顺序：x0,x1,y0,y1,z0,z1（part_peek 口径）
+                if not (bi[0] + 0.001 < bj[0] and bj[1] < bi[1] - 0.001 and
+                        bi[2] + 0.001 < bj[2] and bj[3] < bi[3] - 0.001 and
+                        bi[4] + 0.001 < bj[4] and bj[5] < bi[5] - 0.001):
+                    continue
+                tris = tris_of(i)
+                if tris is None or len(tris) < 4:
+                    continue
+                if inside(pts[j].mean(axis=0), tris, float(pi.get("thickness_m") or 0.1)):
+                    found.append((j, i, len(pts[j])))
+                    break
+    except (OSError, ValueError, IndexError, KeyError) as e:
+        _row(checks, "INNER_SHELL_READ", "PASS_WITH_LIMITS",
+             f"内含壳判据异常 {type(e).__name__}: {e}（未验证）", exec="UNVERIFIED")
+        return []
+    if found:
+        j, i, nv = found[0]
+        _row(checks, "INNER_SHELL", "PASS_WITH_LIMITS",
+             f"内含壳 {len(found)} 件（例：件 #{j}（{nv} 顶点）整个在闭合件 #{i} 体积内）",
+             "被包住的壳看不见但照样吃面数/绑骨双份权重：确认无用就删，确认有用（内衬/眼球）"
+             "记 known_limits。开放薄片不参与本判据（射线奇偶对半张皮无意义）")
+    else:
+        _row(checks, "INNER_SHELL", "PASS", "无「闭合件包住整件」的情况（开放薄片不参与）")
 
 
 def gate_obj(path, intent="bind"):
@@ -297,6 +492,8 @@ def gate_obj(path, intent="bind"):
         ro["strata"] = _sb
     r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
+    dup_shell_rows(path, checks)
+    inner_shell_rows(path, checks)
 
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:

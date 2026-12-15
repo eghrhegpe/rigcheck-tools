@@ -12,8 +12,10 @@
 
 清单（2026-12-15 审计，对应矩阵 L2-04 / L3-01 与 §五）：
   T1 面骨比在 S3 只是 tri÷常数，与 TRI_BUDGET 共线 → 不是独立判据
-  T2 轴对齐深互穿 5 cm 被漏报（旋转 17° 就报）→ 硬边件的结构盲区
-  T3 旋转 30° 互穿能报出 → 证明 T2 是退化盲区，不是全坏
+  T2 单轴错位（共面/边贴边）→ trans=0 是**对的**；真正的盲区是「埋进体内的夹墙」
+  T3 双轴错位与旋转互穿都能报出 → 证明 T2 不是阈值问题，是构型问题（自测纠错）
+  T5b 重复壳（同坐标面片写两遍）→ DUP_SHELL 阻断
+  T4b 内含闭合壳 → INNER_SHELL 提醒
   T4 完全内含的壳（盒中盒）无任何判据 → 「看不见的重复壳」能过闸
   T5 两个完全重合的壳（重复面 12 片）能过闸
   T6 单面翻向只报数不阻断 → 翻转不是出口条件
@@ -128,48 +130,60 @@ class DiscriminationAudit(unittest.TestCase):
         first_warn_at_pc_bones = u.RATIO_BAND_DOABLE * u.BUDGET_TIERS["pc"]["bones"]
         self.assertGreater(first_warn_at_pc_bones, u.BUDGET_TIERS["pc"]["tri"])
 
-    # ── T2 / T3 自交的退化盲区 ────────────────────────────────────
-    @unittest.expectedFailure
-    def test_T2_axis_aligned_deep_intersection_is_detected(self):
-        """轴对齐两盒互穿 5 cm（真穿模 12 处）——实测只报 contact，status=WARN。"""
+    # ── T2 / T3 自交：构型问题，不是漏报（自测纠错） ──────────────
+    def test_T2_single_axis_offset_has_no_transverse_by_construction(self):
+        """两盒只在一个轴上错位、另两轴等长 → 面共面、边贴边，**几何上确实没有横向穿模**。
+
+        2026-12-15 曾把这一条当成「轴对齐漏报」报出去，复核后撤回：`self_intersect`
+        报 contact 40 / coplanar 12 / trans 0 是对的。真正的缺口是「被埋进另一件体内的
+        夹墙」，它由 T4b（内含壳）与 known_limits 承担，不是自交的锅。
+        """
         _two_boxes(os.path.join(self.tmp, "ax.obj"), rot=0.0)
         r = self._gate("ax.obj")
+        self.assertNotEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED")
+        self.assertIn("接触", self._row(r, "SELF_INTERSECT")["detail"])
+
+    def test_T3_two_axis_offset_is_detected(self):
+        """两个轴都错位（面真的互相穿过）→ 立刻 TRANSVERSE；转角只是加速退化的手段。"""
+        _two_boxes(os.path.join(self.tmp, "xy.obj"), rot=0.0, off=(0.05, 0.03, 0.0))
+        r = self._gate("xy.obj")
         self.assertEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED")
 
-    def test_T3_rotated_overlap_is_detected(self):
-        """同样 5 cm 互穿，绕 Z 转 30° 后立刻 12 处 TRANSVERSE → 证明 T2 是退化盲区。"""
+    def test_T3b_rotated_overlap_is_detected(self):
         _two_boxes(os.path.join(self.tmp, "rt.obj"), rot=math.radians(30))
         r = self._gate("rt.obj")
-        row = self._row(r, "SELF_INTERSECT")
-        self.assertEqual(row["level"], "BLOCKED", row["detail"])
-        self.assertIn("真穿模", row["detail"])
+        self.assertEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED",
+                         self._row(r, "SELF_INTERSECT")["detail"])
 
     # ── T4 / T5 内含壳与重复壳 ───────────────────────────────────
-    @unittest.expectedFailure
-    def test_T4_fully_nested_shell_is_flagged(self):
-        """盒中盒：小盒完全包在大盒内，表面零相交 → 现无任何判据，白送面数与绑骨风险。"""
-        tmp_a = os.path.join(self.tmp, "big.obj")
-        _box(tmp_a, s=0.2)
-        la = Path(tmp_a).read_text(encoding="utf-8").strip().splitlines()
-        tmp_b = os.path.join(self.tmp, "small.obj")
-        _box(tmp_b, s=0.05)
-        lb = Path(tmp_b).read_text(encoding="utf-8").strip().splitlines()
+    def _nested(self, name, outer=0.2, inner=0.05):
+        p = os.path.join(self.tmp, name)
+        big, small = p + ".a", p + ".b"
+        _box(big, s=outer)
+        _box(small, s=inner)
+        la = Path(big).read_text(encoding="utf-8").strip().splitlines()
+        lb = Path(small).read_text(encoding="utf-8").strip().splitlines()
         nv = sum(1 for x in la if x.startswith("v "))
         out = list(la) + [ln if ln.startswith("v ") else
                           "f " + " ".join(str(int(t) + nv) for t in ln.split()[1:]) for ln in lb]
-        p = os.path.join(self.tmp, "nest.obj")
         Path(p).write_text("\n".join(out) + "\n", encoding="utf-8")
-        r = self._gate("nest.obj")
-        codes = {c["code"] for c in r["checks"]}
-        self.assertTrue({"INNER_SHELL", "SHELL_INSIDE"} & codes,
-                        "没有任何一行在管「壳被整个包住」；现有行：%s" % sorted(codes))
+        return name
 
-    @unittest.expectedFailure
+    def test_T4b_fully_nested_shell_is_flagged(self):
+        """盒中盒：小盒完全包在大盒体积里 → INNER_SHELL 必须报出来（本轮新增判据）。"""
+        n = self._nested("nest.obj")
+        r = self._gate(n)
+        row = self._row(r, "INNER_SHELL")
+        self.assertIn("内含壳 1 件", row["detail"])
+
     def test_T5_coincident_duplicate_shell_is_blocked(self):
-        """两个完全重合的壳（12 片重复面）：实测 PASS_WITH_LIMITS + 共面 12 处，不进阻断。"""
+        """两个完全重合的壳 → DUP_SHELL 阻断；同时留一句「自交看不见它」（面贴面没有穿透）。"""
         _two_boxes(os.path.join(self.tmp, "dup.obj"), rot=0.0, off=(0.0, 0.0, 0.0))
         r = self._gate("dup.obj")
-        self.assertEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED")
+        self.assertEqual(self._row(r, "DUP_SHELL")["level"], "BLOCKED")
+        self.assertIn("重复面", self._row(r, "DUP_SHELL")["detail"])
+        self.assertNotEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED",
+                            "自交按定义不该抓重合壳——这一条是 DUP_SHELL 存在的理由")
 
     # ── T6 / T7 翻向与零 UV 不阻断 ───────────────────────────────
     def test_T6_flipped_face_reports_but_does_not_block(self):
