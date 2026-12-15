@@ -51,6 +51,17 @@ CAVEAT = ("同批互比，不对其他资产外推；碎≠碎，可疑件多为
 
 FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew", "rev_retyped")
 
+# ── 归口 sidecar 读数（2026-12-15 起）────────────────────────────────────────────
+# 选版早先只吃 part_peek 五项（焊接/碎件类），看不到「深穿」「布线」「结构层」——
+# 而 ADR-016 把顺序定成 P0 结构 → P1 几何 → P2 拓扑 → P3 迁移。这里补三条 sidecar 通道，
+# 目录约定与 part/uv 同级：reports/gate|topo|si/<资产>/<stem>_<suffix>.json。
+SIDECARS = {"gate": ("gate", "_s3gate.json"), "topo": ("topo", "_topoflow.json"),
+            "si": ("si", "_si_split.json")}
+
+LAYERS = None      # 延迟绑定（fn 定义在下方），见 _layers()
+
+INF = float("inf")
+
 
 def readout_freshness(rep: dict, cur_rev: int) -> tuple:
     """part_peek 读数 vs 盘上源件的关系——只描述，不改排名、不改指针（docs/720）。
@@ -91,6 +102,155 @@ def aggregate(rep: dict) -> dict:
         "verts": int(rep.get("verts") or 0),
         "faces": int(rep.get("faces") or 0),
     }
+
+
+def sidecar_load(base: Path, stem: str, suffix: str, src_path=None):
+    """读一条 sidecar 读数并判新鲜度——返回 (dict|None, freshness, note)。
+
+    新鲜度只认「源件字节对得上」：sidecar 里的 `src_sha`/`src_sha16`/`glb_sha256` 与盘上
+    源件比对；不符 → `stale`（不进排序），无指纹 → `unpinned`（进排序但标 partial：判不了
+    新鲜，docs/720）。缺文件 → `missing`，不编造。
+    """
+    jp = base / (stem + suffix)
+    if not jp.is_file():
+        return None, "missing", ""
+    try:
+        d = json.loads(jp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, "missing", "读数解析失败（当缺件处理，不猜）"
+    if not isinstance(d, dict):
+        return None, "missing", "读数不是对象"
+    sha = d.get("src_sha") or d.get("src_sha16") or d.get("glb_sha256")
+    if not sha:
+        return d, "unpinned", "存量读数无源件指纹"
+    if not (src_path and Path(src_path).is_file()):
+        return d, "missing", "源件不在盘"
+    if sha256_of(Path(src_path), short=16) != str(sha)[:16]:
+        return d, "stale", "源件已换（sha 不符），读数是旧件的"
+    return d, "fresh", ""
+
+
+def gate_facts(d: dict) -> dict:
+    """从 s3gate JSON 取：verdict / 阻断代码 / 结构层三行的 exec / 结构签收数。"""
+    from s3gate import STRUCT_CODES          # 单源：别在选版里手抄代码表
+    checks = d.get("checks") or []
+    struct = {c.get("code"): c.get("exec") for c in checks if c.get("code") in STRUCT_CODES}
+    return {
+        "gate_verdict": d.get("verdict"),
+        "gate_blocked": [c.get("code") for c in checks if c.get("level") == "BLOCKED"],
+        "struct": struct,
+        "struct_signed": sum(1 for e in struct.values() if e == "OK"),
+    }
+
+
+def si_facts(d: dict) -> dict:
+    """从 si_split JSON 取自交拆账：同件自卷 / 跨件层叠 / 超深度线计数。"""
+    return {"si_same": d.get("same"), "si_cross": d.get("cross"),
+            "si_deep_same": d.get("deep_same"), "si_deep_cross": d.get("deep_cross")}
+
+
+def topo_facts(d: dict) -> dict:
+    """从 topo_flow JSON 取布线四项 + 面积比/边长变异（键名以 topo_flow 嵌套结构为准）。"""
+    q = d.get("quad") or {}
+    sg = d.get("singular") or {}
+    dn = d.get("density") or {}
+    qr = d.get("quad_ratio")
+    return {"quad_pct": round(100 * qr, 2) if isinstance(qr, (int, float)) else None,
+            "bowtie": q.get("bowtie"), "flip_quad": q.get("flipped"),
+            "singular": sg.get("count"), "area_p95": dn.get("area_ratio_p95"),
+            "edge_cv": d.get("edge_length_cv")}
+
+
+def _k_p0(v):
+    """P0：非自交类硬阻断数 → 结构层签收数（`OK` 越多越靠前）→ 有无 gate 读数。"""
+    if v.get("gate_verdict") is None:
+        return (INF, 0, 1)
+    hard = len([c for c in (v.get("gate_blocked") or []) if c != "SELF_INTERSECT"])
+    return (hard, -int(v.get("struct_signed") or 0), 0)
+
+
+def _k_p1(v):
+    """P1 几何可用性：深穿 → 非流形边 → 绕向冲突边（矩阵 L2-04/L0-05）。
+
+    深度线以上的穿模是真缺陷，非流形与绕向是「面本身站不住」（翻面/负体积/开缝），
+    三者都回答「这版能不能用」，故同层；碎件数量属于可迁移性，放 P3。
+    缺 sidecar 深穿读数时退化为「只看非流形/绕向」，并在 trace 里点名。
+    """
+    m = v["metrics"]
+    deep = INF if v.get("si_deep_same") is None else (
+        int(v["si_deep_same"]) + int(v.get("si_deep_cross") or 0))
+    return (deep, int(m["nonmanifold"]), int(m["flip"]))
+
+
+def _k_p2(v):
+    """P2：奇异点 → 蝶形 → 四边翻转 → 面积比 p95 → 四边占比（越高越好，取负）。"""
+    if v.get("singular") is None:
+        return (INF,) * 5
+    return (int(v["singular"]), int(v.get("bowtie") or 0), int(v.get("flip_quad") or 0),
+            float(v["area_p95"]) if v.get("area_p95") is not None else INF,
+            -float(v.get("quad_pct") or 0))
+
+
+def _k_p3(v):
+    """P3 可迁移性：可疑件 → 焊后块 → 边界边（拆得开不开、碎到什么程度，docs/119 §五.2）。"""
+    m = v["metrics"]
+    return (int(m["n_suspect"]), int(m["components"]), int(m["boundary"]))
+
+
+def _layers():
+    return (("P0", "结构层/硬阻断", _k_p0),
+            ("P1", "几何可用性（深穿/非流形/绕向）", _k_p1),
+            ("P2", "布线拓扑", _k_p2),
+            ("P3", "可迁移性（碎件/块/边界）", _k_p3))
+
+
+def layered_order(pool):
+    """按 ADR-016 的 P0→P3 硬次序做**字典序**排序，不产生任何加权分。
+
+    层内是既有读数比大小，层间是矩阵规定的优先级；缺读数的版本在该层取 `INF` 沉底并在
+    trace 里点名（「没有读数」不等于「读数好」，见 docs/720）。
+    """
+    def key(v):
+        out = []
+        for _tag, _label, fn in _layers():
+            out.extend(fn(v))
+        return tuple(out) + (v["name"],)
+
+    ordered = sorted(pool, key=key)
+    trace = []
+    for tag, label, fn in _layers():
+        got = [(v, fn(v)) for v in ordered if fn(v)[0] != INF]
+        if not got:
+            trace.append(f"{tag} {label}：全组无读数，本层未参与")
+            continue
+        best = min(k for _, k in got)
+        wins = [os.path.splitext(os.path.basename(v["name"]))[0] for v, k in got if k == best]
+        miss = len(ordered) - len(got)
+        trace.append(f"{tag} {label}：最优 {'、'.join(wins)}" + (f"（{miss} 版缺读数，沉底）" if miss else ""))
+    return ordered, trace
+
+
+def dimension_winners(pool):
+    """逐维度冠军——用来显式暴露「不同维度指向不同版本」，不合成总分（docs/717）。"""
+    dims = []
+
+    def add(label, fn, fmt):
+        # 只有 ≥2 版有读数时「冠军」才有意义（单版算不出分歧）；写成 if 块而不是早退，
+        # 免得与外层 `return [...]` 混成 toollint mixed-return。
+        got = [(v, fn(v)) for v in pool if fn(v)[0] != INF]
+        if len(got) >= 2:
+            best = min(k for _, k in got)
+            wins = [os.path.splitext(os.path.basename(v["name"]))[0] for v, k in got if k == best]
+            dims.append({"dimension": label, "winner": "、".join(wins), "value": fmt(best)})
+
+    add("结构与硬阻断", _k_p0, lambda k: "非自交阻断 %d 项、结构签收 %d 条" % (k[0], -k[1]))
+    add("几何可用性", _k_p1,
+        lambda k: ("超深度线 %s 处 / 非流形 %d / 绕向 %d"
+                   % ("—" if k[0] == INF else int(k[0]), k[1], k[2])))
+    add("布线拓扑", _k_p2, lambda k: "奇异 %d / 蝶形 %d / 翻转 %d" % (k[0], k[1], k[2]))
+    add("可迁移性", _k_p3, lambda k: "可疑 %d / 块 %d / 边界 %d" % (k[0], k[1], k[2]))
+    # 并列（全组最优）不是冲突：四版一样好时没有分歧可言
+    return [d for d in dims if len(pool) > len(d["winner"].split("、"))]
 
 
 def uv_islands_of(udir: Path, read_stem: str, src_path=None):
@@ -184,6 +344,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
     rep = reports_root(tool_root or root)
     pdir = rep / "part" / adir
     udir = rep / "uv" / adir
+    sdir = {k: rep / v[0] / adir for k, v in SIDECARS.items()}   # gate / topo / si
     from part import part_peek    # TOOL_REV 单源：判据版本从探针本体读，别在这里手抄（docs/720）
     cur_rev = part_peek.TOOL_REV
 
@@ -226,12 +387,39 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             # 混元批与 Tripo 批有无 UV 的组合差太大，硬排序会把零 UV 件全排到尾部假赢。
             # 带新鲜度（uv_uv freshness）：旧口径/缺指纹的岛数标注 unpinned/rev_skew/rev_retyped，
             # **跨源比岛数是不同量纲**（评审 B4-#3），同源内比较才有效。
-            src_full = root / md["dir"] / n   # 源件盘上路径：n 相对 md["dir"]，拼出真源件给 src_sha 判据
+            # 源件盘上路径：**以 part_peek 自己写进读数的 `file` 为准**（它知道六仓落点），
+            # 不再用 root/md["dir"]/n 硬拼——资产在 rigcheck-assets 里时那条路径根本不存在，
+            # gate/si 的 sha 判据会一律判 missing（2026-12-15 实测：topo 无 sha 反而"加载成功"，
+            # 于是 P2 有读数、P0/P1 全缺，看起来像"没跑过"）。
+            # resolve() 只做「仓库落点映射」，不保证文件存在（无扩展名的历史写法则必然落空），
+            # 所以还要再判一次 is_file；落空就退回按 model_dir 拼。
+            src_full = resolve(str(rep.get("file") or ""))
+            if not (src_full and Path(src_full).is_file()):
+                src_full = root / md["dir"] / n
             isl, isl_fresh, isl_basis = uv_islands_of(udir, read_stem, src_full)
             if isl is not None:
                 variants[-1]["uv_islands"] = isl
                 variants[-1]["uv_freshness"] = isl_fresh
                 variants[-1]["uv_islands_basis"] = isl_basis
+            src_path = src_full
+            sidecar_missing = []
+            for kind, (sub, suffix) in SIDECARS.items():
+                d, fr, note = sidecar_load(sdir[kind], read_stem, suffix, src_path)
+                setattr_key = {"gate": "gate_freshness", "topo": "topo_freshness",
+                               "si": "si_freshness"}[kind]
+                variants[-1][setattr_key] = fr
+                if d is None or fr in ("stale", "missing"):
+                    sidecar_missing.append(kind)
+                    if note:
+                        variants[-1].setdefault("sidecar_notes", []).append(f"{kind}: {note}")
+                    continue
+                if kind == "gate":
+                    variants[-1].update(gate_facts(d))
+                elif kind == "topo":
+                    variants[-1].update(topo_facts(d))
+                else:
+                    variants[-1].update(si_facts(d))
+            variants[-1]["sidecar_missing"] = sidecar_missing
             variants[-1]["freshness"], variants[-1]["freshness_note"] = _fresh(rep)
     if not variants:
         return None
@@ -240,9 +428,14 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         groups.setdefault(v["group"], []).append(v)
     pointer = registered_baseline(root, adir)
     warn = []
+    recommendations = {}
     for group in groups:
-        ordered = sorted(groups[group], key=lambda v: tuple(
+        # 旧口径名次留档（焊接/碎件五项的字典序），不删——它是 P3 那一层的输入，
+        # 也是老前端/老结论的对照基线；新名次按 ADR-016 的 P0→P3 分层。
+        legacy = sorted(groups[group], key=lambda v: tuple(
             [v["metrics"][k] for k in ORDER] + [v["metrics"]["boundary"], v["name"]]))
+        legacy_rank = {id(v): i for i, v in enumerate(legacy, 1)}
+        ordered, layer_trace = layered_order(groups[group])
         cand = os.path.splitext(os.path.basename(ordered[0]["name"]))[0]
         # 可信子集 = 读数额与盘上源件指纹对得上（fresh）。存量全是 unpinned，
         # 重跑 part_peek 才会转 fresh——这是「名次能不能信」的唯一判别路径（docs/720）。
@@ -272,18 +465,53 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         # 指针只属于某生成源：gen_fbx 路径里没有该源目录就不标它（多服饰防串）
         hit = any(pointer and os.path.splitext(pointer)[0] ==
                   os.path.splitext(os.path.basename(v["name"]))[0] for v in ordered)
+        dims = dimension_winners(groups[group])
         for i, v in enumerate(ordered, 1):
             v["rank"] = i
+            v["legacy_rank"] = legacy_rank.get(id(v), 0)
             v["is_baseline"] = (i == 1)
             v["rank_trusted"] = trusted.get(id(v), 0)
             v["trusted"] = id(v) in trusted
             v["registered_baseline"] = pointer if hit else ""
             v["pointer_matches"] = bool(hit and v["is_baseline"] and cand == pointer)
-            v["basis"] = "按 docs/119 §五.2 焊接健康次序：非流形→绕向→碎裂率→焊后块（同批互比，无质量分）"
+            v["basis"] = ("按 ADR-016 分层：P0 结构/硬阻断 → P1 自交深穿 → P2 布线拓扑 → "
+                          "P3 焊接/碎件（同批互比，无加权分）；缺读数的层取 INF 沉底并标注")
+        # 结论对象：只有 P0 齐、读数不残时才是「推荐」，否则一律「候选基准版」并写清为什么
+        top = ordered[0]
+        why = []
+        p0_block = [c for c in (top.get("gate_blocked") or []) if c != "SELF_INTERSECT"]
+        if p0_block:
+            why.append("P0 有非自交硬阻断：" + "、".join(p0_block))
+        if top.get("gate_verdict") is None:
+            why.append("缺 s3gate 读数（reports/gate/ 无此版），P0 只能按旧口径判")
+        elif not top.get("struct"):
+            why.append("s3gate 读数里没有结构层三行（旧 rev 产物）——P0 实际未覆盖，重跑 s3gate 再选")
+        elif not top.get("struct_signed"):
+            why.append("结构层三行未签收（P0 未完成，ADR-016）：" +
+                       "、".join(f"{k}={v}" for k, v in sorted(top["struct"].items())))
+        lack = [k for k in ("si_deep_same", "singular") if top.get(k) is None]
+        if lack:
+            why.append("缺 " + "、".join(lack) + " 读数，该层未参与比较")
+        # 冲突 = 某维度的冠军集合里没有当选版（并列冠军不算：四版同好没有分歧）
+        conflicts = [d for d in dims if cand not in d["winner"].split("、")]
+        rec = {
+            "stem": cand,
+            "wording": (f"推荐 {cand} 作为基准版" if not why
+                        else f"候选基准版 {cand}（不构成推荐）"),
+            "reasons": why,
+            "layers": layer_trace,
+            "dimensions": dims,
+            "conflicts": [f"{d['dimension']} 指向 {d['winner']}（{d['value']}）" for d in conflicts],
+            "needs_human": bool(why or conflicts),
+        }
+        recommendations.update({group: rec})
+        warn.extend(f"{group}: {c}" for c in rec["conflicts"])
     return {
-        "schema": 2,
+        "schema": 3,
         "asset": adir,
         "level": "topology",
+        "layers": [{"id": t, "label": lb} for t, lb, _ in _layers()],
+        "recommendations": recommendations,
         "freshness_tally": {s: sum(1 for v in variants if v["freshness"] == s)
                             for s in FRESH_STATES},
         "warn": warn,
@@ -334,11 +562,24 @@ def main(argv=None) -> int:
         if vs[0]["registered_baseline"]:
             note = (" ✓与指针一致" if vs[0]["pointer_matches"]
                     else f" ⚠已登记指针={vs[0]['registered_baseline']}（读数候选分叉，未改指针）")
-        print(f"[variant_select] {md['dir']}：候选基准版 {vs[0]['name']}{note}")
+        grec = (sel.get("recommendations") or {}).get(md["dir"]) or {}
+        print(f"[variant_select] {md['dir']}：{grec.get('wording') or ('候选基准版 ' + vs[0]['name'])}{note}")
+        for line in grec.get("layers") or []:
+            print("    · " + line)
+        for c in grec.get("conflicts") or []:
+            print("    ! 维度冲突：" + c)
+        for r in grec.get("reasons") or []:
+            print("    ? 不构成推荐：" + r)
         for v in vs:
             m = v["metrics"]
-            print(f"  #{v['rank']} {v['name']}: 可疑{m['n_suspect']} 非流形{m['nonmanifold']} "
-                  f"绕向{m['flip']} 焊后块{m['components']} 边界{m['boundary']}")
+            si = ("深穿%d（同件%d/跨件%d）" % (v["si_deep_same"] + v["si_deep_cross"],
+                                                v["si_deep_same"], v["si_deep_cross"])
+                  if v.get("si_deep_same") is not None else "深穿—")
+            tp = ("四边%.1f%%/奇%d/蝶%d" % (v["quad_pct"], v["singular"], v["bowtie"])
+                  if v.get("singular") is not None else "布线—")
+            print(f"  #{v['rank']}（旧 #{v['legacy_rank']}）{v['name']}: 可疑{m['n_suspect']} "
+                  f"非流形{m['nonmanifold']} 绕向{m['flip']} 焊后块{m['components']} "
+                  f"边界{m['boundary']} | {si} | {tp}")
     if a.write:
         dst = write_selection(root, rec, tool_root=ROOT)
         print(f"[variant_select] 已落盘 {dst}")
