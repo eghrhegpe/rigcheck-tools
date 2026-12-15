@@ -21,7 +21,9 @@
 
 取四个高度点的 `vertex_comp` 件号（脚 0.04H / 膝 0.25H / 腰 0.55H / 胸 0.62H）与指尖件比：
 
-- **H1 身体完整**：膝件 == 腰件。不是同一件 = 身体断腰（v2 实测），绑骨后抬腿/扭腰在腰线撕开。
+- **H1 身体完整**：最大件在膝带（0.20–0.30H）与胸带（0.64–0.72H）**都有自己的顶点**。
+  身体不覆盖膝带 = 腿在别的壳里 = 断腰（v2 实测），绑骨后抬腿/扭腰在腰线撕开。
+  这里看「它在带里有没有顶点」，不看「谁是该带主导件」——胸带常被上衣壳主导。
 - **H2 脚/鞋独立**：脚件 != 膝件。同件 = 足部权重隔离要人工切（v1/v4 实测），多一道不可逆操作。
 - **H3 手与躯干同件**：指尖件 == 腰件。分离成浮件 = 臂长对齐与权重都要跨件补（v2 实测臂是独立壳）。
 
@@ -55,6 +57,7 @@ AXES = (
     ("same", -1, "同件自卷"), ("deep_cross", -1, "深穿(跨件)"),
     ("bowtie", -1, "蝶形"), ("flipped", -1, "翻转四边"), ("singular", -1, "奇异点"),
     ("area_p95", -1, "面积比 p95"), ("quad_pct", +1, "四边占比"), ("largest_share", -1, "最大件占比"),
+    ("joint_quad_min", +1, "关节带最差 quad%"), ("joint_thru_min", +1, "关节带最差贯通"),
 )
 # 环状互不支配时的裁决顺序（返工代价从高到低）
 TIEBREAK = ("same", "deep_cross", "bowtie", "flipped", "singular", "area_p95", "quad_pct")
@@ -102,14 +105,17 @@ def _structure(pk):
         band_cnt[name] = cnt
     dom = {n: (c.most_common(1)[0][0] if c and c.most_common(1)[0][1] >= MIN_BAND_VERTS else None)
            for n, c in band_cnt.items()}
+    # 身体是否「覆盖」某条带：看它自己在该带里的顶点数，不看谁是该带主导件——
+    # 胸带常被上衣/胸饰壳主导（v4 实测），拿主导件比会把「身体在衣服下连着」误判成断腰。
+    covers = {n: band_cnt[n][body] >= MIN_BAND_VERTS for n in band_cnt}
     # 臂轴 = 除身高轴外跨度最大那根；把身高轴排除，否则永远选到身高
     lateral = max([i for i in range(3) if i != up],
                   key=lambda i: max(c[i] for c in co) - min(c[i] for c in co))
     tip = max(range(len(co)), key=lambda k: abs(co[k][lateral]))
     return {
-        "body": body, "dom": dom,
+        "body": body, "dom": dom, "covers": covers,
         "fingertip_part": vc[tip] if tip < len(vc) else None,
-        "H1_body_whole": body in (dom.get("knee"), dom.get("chest")) and body == dom.get("knee"),
+        "H1_body_whole": covers["knee"] and covers["chest"],
         "H2_foot_loose": dom.get("foot") is not None and dom.get("foot") != body,
         "H3_hand_on_body": (vc[tip] if tip < len(vc) else None) == body,
         "skirt_loose": dom.get("skirt") is not None and dom.get("skirt") != body,
@@ -156,7 +162,22 @@ def measure(path, si_dir=None):
         "area_p95": tf["density"]["area_ratio_p95"],
         "edge_cv": tf["edge_length_cv"],
         "same": None, "deep_cross": None, "si_src": None,
+        "joint_quad_min": None, "joint_thru_min": None, "joint_worst": None,
+        "joint_note": None,
     }
+    # 关节带（变形准备度）：八条软指标原先全是「整模统计」，没有一条看关节——
+    # 而绑骨后出问题的位置恰好是膝/肘/肩。joint_loops 是纯 Python，几秒可跑，直接接。
+    try:
+        import joint_loops
+        jl = joint_loops.analyze(path)
+        js = jl.get("joints") or []
+        if js:
+            m["joint_quad_min"] = round(min(float(j["quad_ratio"]) for j in js), 3)
+            m["joint_thru_min"] = round(min(float(j["ring_throughput"]) for j in js), 3)
+            m["joint_worst"] = jl.get("worst")
+    except (ImportError, ValueError, KeyError) as e:
+        # 关节带定位失败（没识别出膝/肘/肩）= 该列记 NA，不猜 0；失败原因随行带出，免得看着像"没跑"。
+        m["joint_note"] = "%s: %s" % (type(e).__name__, e)
     if si_dir:
         # 文件名两种常见写法都认：全名 `<stem>_si_split.json`、短名 `<尾段>_si_split.json`（v3 这种）
         cand = None
@@ -193,15 +214,18 @@ def dominated(a, b):
 
 
 def render(rows):
-    hdr = ("%-6s %7s %6s %5s %6s %6s %6s %7s %6s %6s %6s   H1 H2 H3" %
-           ("版本", "三角", "quad%", "件数", "最大件", "跨高%", "蝶形", "翻转", "奇异", "面积比", "自卷/深穿"))
+    hdr = ("%-6s %7s %6s %5s %6s %5s %5s %5s %6s %6s %6s %7s %6s    H1 H2 H3" %
+           ("版本", "三角", "quad%", "件数", "最大件", "跨高%", "蝶形", "翻转", "奇异", "面积比",
+            "关节q%", "关节贯通", "自卷/深穿"))
     print(hdr)
     for r in rows:
         si = "NA" if r["same"] is None else "%d/%d" % (r["same"], r["deep_cross"])
-        print("%-6s %7s %6s %5d %6.1f %6.0f %6s %6s %6s %6s %11s   %s %s %s" % (
+        jq = "-" if r.get("joint_quad_min") is None else "%.0f" % (100 * r["joint_quad_min"])
+        jt = "-" if r.get("joint_thru_min") is None else "%.2f" % r["joint_thru_min"]
+        print("%-6s %7s %6s %5d %6.1f %5.0f %5s %5s %6s %6s %6s %7s %11s    %s %s %s" % (
             r["stem"], r.get("tri_budget") or "-", r["quad_pct"], r["parts"],
             r["largest_share"], r["largest_span"], r["bowtie"], r["flipped"], r["singular"],
-            ("%.2f" % r["area_p95"]) if r["area_p95"] is not None else "-", si,
+            ("%.2f" % r["area_p95"]) if r["area_p95"] is not None else "-", jq, jt, si,
             "OK" if r["H1_body_whole"] else "×", "OK" if r["H2_foot_loose"] else "×",
             "OK" if r["H3_hand_on_body"] else "×"))
     print("  件号 身体/脚/膝/裙/胸/指尖：" + "；".join(

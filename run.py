@@ -2790,6 +2790,11 @@ def cmd_s3gate(a) -> int:
     argv = [str(p)] + (["--json", str(Path(a.json).resolve())] if a.json else [])
     if getattr(a, "bind_intent", "bind") == "static":
         argv += ["--bind-intent", "static"]
+    # 结构层（S3GATE_REV=3）：flag 不转发 = 文档写的命令跑不通，所以这两条必须直通
+    if getattr(a, "require_structure", False):
+        argv += ["--require-structure"]
+    if getattr(a, "accept_struct", ""):
+        argv += ["--accept-struct", a.accept_struct]
     return s3gate.main(argv)
 
 
@@ -5417,6 +5422,24 @@ def cmd_partsymmetry(a) -> int:
     return part_symmetry.main(argv)
 
 
+def cmd_partsymmissing(a) -> int:
+    """镜像缺失候选：把一侧已选面镜像到对侧，产出**待人工审查**的原始面号集合。
+
+    注意：不认领。3.5mm 只是候选对应阈值，结果必须过六视图逐面判定。
+    """
+    import sys as _sys
+    _sys.path.insert(0, str(HERE / "part"))
+    import part_sym_missing
+    argv = [str(a.path), str(a.override)]
+    if getattr(a, "band", None):
+        argv += ["--band", a.band]
+    if getattr(a, "tol", None) is not None:
+        argv += ["--tol", str(a.tol)]
+    if getattr(a, "out", None):
+        argv += ["--out", str(a.out)]
+    return part_sym_missing.main(argv)
+
+
 def cmd_partaxis(a) -> int:
     """旧 z 轴读数失效闸：只有 axis_audit.status=='VERIFIED' 的记录可被下游消费。
 
@@ -6622,6 +6645,10 @@ def _parse_gate(sub, common):
     s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/s3gate/<件名>.json）")
     s3.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                     help="这件要不要绑：bind（默认，超 100 万面关绑定路线）/ static（静态高模，不判绑定死线）")
+    s3.add_argument("--require-structure", dest="require_structure", action="store_true",
+                    help="结构层（L1）三行无证据即 BLOCKED：S3 出口真闸；缺省只提醒不拦")
+    s3.add_argument("--accept-struct", dest="accept_struct", default="",
+                    help="逗号分隔的 STRUCT_* 代码：人工签收，签字进 JSON（配合 --require-structure）")
     s3.set_defaults(func=cmd_s3gate)
 
     of = sub.add_parser("objface",
@@ -7117,6 +7144,15 @@ def _parse_tex(sub, common):
     ps_.add_argument("--flag", type=float, default=None, help="面积 delta 的 FLAG 阈值")
     ps_.add_argument("--out", help="读数 json 落盘")
     ps_.set_defaults(func=cmd_partsymmetry)
+
+    psm = sub.add_parser("partsymmissing", parents=[common],
+                         help="镜像缺失候选（对侧未选面，待人工审查，不认领）")
+    psm.add_argument("path", help="obj")
+    psm.add_argument("override", help="已选面集 json（含 selected_face_ids）")
+    psm.add_argument("--band", default="15-60", help="高度带 mm，默认 15-60")
+    psm.add_argument("--tol", type=float, default=3.5, help="候选对应阈值 mm，默认 3.5")
+    psm.add_argument("--out", help="候选 json 落盘")
+    psm.set_defaults(func=cmd_partsymmissing)
 
     pg = sub.add_parser("partbinding", parents=[common],
                         help="G4 硬门禁：绑定计划反查 confirmed region / 面集 / SHA")
