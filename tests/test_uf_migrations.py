@@ -1306,3 +1306,118 @@ def test_pmx_unreferenced_vertices_not_counted():
     u2 = uvs + [(0.9, 0.9)] * 3
     got = P._uv_shell_stats(v2, u2, faces)
     assert got == base, f"未引用顶点改变了读数：{got} != {base}"
+
+
+# ---------------- weld_remap.distance_remap（第 1 类：距离阈值的传递闭包）
+def _legacy_distance_remap(verts, tol):
+    """迁移前实现，原样冻结（`parent[ra] = rb`、路径减半、无跃迁）。勿优化。"""
+    parent = list(range(len(verts)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    tol2 = tol * tol
+    for i in range(len(verts)):
+        for j in range(i + 1, len(verts)):
+            dx = verts[i][0] - verts[j][0]
+            dy = verts[i][1] - verts[j][1]
+            dz = verts[i][2] - verts[j][2]
+            if dx * dx + dy * dy + dz * dz <= tol2:
+                union(i, j)
+    remap = [find(i) for i in range(len(verts))]
+    return remap, len({find(i) for i in range(len(verts))})
+
+
+_NAN = float("nan")
+_INF = float("inf")
+
+# (名字, 顶点, tol, 期望 remap, 期望类数) —— 绝对读数，由冻结旧实现算出，不是"新旧相等"
+DISTANCE_CASES = [
+    # 非传递：A-B、B-C 近，A-C 远（0.12 > tol）→ 仍 1 类，证明取的是传递闭包
+    ("chain", [(0, 0, 0), (0.06, 0, 0), (0.12, 0, 0)], 0.1, [2, 2, 2], 1),
+    # 多对一：两点共用一个邻居 → 全并，无占用集合
+    ("multi_to_one", [(0, 0, 0), (0.05, 0, 0), (-0.05, 0, 0)], 0.1, [2, 2, 2], 1),
+    # 等距：中间点等距两端 → 无需 tie-break
+    ("equidistant", [(-0.05, 0, 0), (0, 0, 0), (0.05, 0, 0)], 0.1, [2, 2, 2], 1),
+    # 两簇，根号 = 类内后并入者（下标大者），不是最小下标
+    ("two_clusters", [(0, 0, 0), (0.06, 0, 0), (5, 0, 0), (5.06, 0, 0)], 0.1, [1, 1, 3, 3], 2),
+    # 恰好等于阈值 → 合并（判据是 <=，不是 <）
+    ("exact_tol", [(0, 0, 0), (0.1, 0, 0)], 0.1, [1, 1], 1),
+    ("over_tol", [(0, 0, 0), (0.1 + 1e-9, 0, 0)], 0.1, [0, 1], 2),
+    ("tol0_dup", [(1, 2, 3), (1, 2, 3)], 0.0, [1, 1], 1),
+    ("tol0_tiny", [(0, 0, 0), (1e-12, 0, 0)], 0.0, [0, 1], 2),
+    ("empty", [], 0.1, [], 0),
+    ("single", [(0, 0, 0)], 0.1, [0], 1),
+    # 非有限坐标：NaN 不参与任何合并；0 与 0.01 仍按有限距离合并
+    ("nan_mix", [(0, 0, 0), (_NAN, 0, 0), (0.01, 0, 0)], 0.1, [2, 1, 2], 2),
+    ("inf_one", [(0, 0, 0), (_INF, 0, 0)], 0.1, [0, 1], 2),
+    # inf - inf = nan，两个 inf 也各自成类
+    ("inf_two", [(_INF, 0, 0), (_INF, 0, 0)], 0.1, [0, 1], 2),
+    ("neginf", [(0, 0, 0), (-_INF, 0, 0)], 0.1, [0, 1], 2),
+]
+
+
+def assert_distance_remap_contract(impl):
+    """对任意 `distance_remap` 型实现跑全部绝对夹具。负向控制直接复用本函数。"""
+    for name, verts, tol, want_remap, want_count in DISTANCE_CASES:
+        got_remap, got_count = impl(verts, tol)
+        assert got_remap == want_remap, f"{name}: remap {got_remap} != {want_remap}"
+        assert got_count == want_count, f"{name}: count {got_count} != {want_count}"
+        assert isinstance(got_remap, list) and all(isinstance(v, int) for v in got_remap), \
+            f"{name}: remap 必须是 list[int]，实际 {type(got_remap)}/{got_remap}"
+
+
+def test_distance_remap_absolute_fixtures():
+    from weld_remap import distance_remap
+    assert_distance_remap_contract(distance_remap)
+
+
+def test_distance_remap_root_bit_exact_parity():
+    """硬门禁：`remap` 必须**逐位**相同，不是分区相同。
+
+    改并查集根方向（root_of_a=False）时分区仍等价、remap 会整片变——这个测试必须红。
+    """
+    from weld_remap import distance_remap
+    rnd = random.Random(20261215)
+    for t in range(200):
+        n = rnd.randint(0, 9)
+        verts = []
+        for _ in range(n):
+            base = rnd.choice([0.0, 0.05, 0.1, 1.0])
+            verts.append((
+                base + rnd.choice([0.0, 0.0, 1e-12, 0.049, 0.051]),
+                rnd.choice([0.0, 0.05]),
+                rnd.choice([0.0, 0.05]),
+            ))
+        tol = rnd.choice([0.0, 1e-12, 0.05, 0.1, 0.2])
+        assert distance_remap(verts, tol) == _legacy_distance_remap(verts, tol), \
+            f"case {t}: verts={verts} tol={tol}"
+
+
+def test_distance_remap_nonfinite_compat_frozen():
+    """兼容层：NaN / ±inf 各自成类（旧行为逐位钉死，防迁移静默改变）。"""
+    from weld_remap import distance_remap
+    two_nan = distance_remap([(_NAN, 0, 0), (0, 0, 0)], 0.1)
+    assert two_nan == ([0, 1], 2), two_nan
+    three_inf = distance_remap([(_INF, 0, 0), (-_INF, 0, 0), (0, 0, 0)], 0.1)
+    assert three_inf == ([0, 1, 2], 3), three_inf
+
+
+def test_distance_remap_nonfinite_is_unguarded_not_recommended():
+    """输入有效性层：当前实现**不拒绝**非有限坐标，只是它们比较恒 False。
+
+    这条记录的是"没有守卫"这一事实，不是把「静默成类」当推荐输入规范。
+    将来若要拒绝，属于独立行为变更，走单独裁决 + 单独测试，不混进等价迁移。
+    """
+    from weld_remap import distance_remap
+    for bad in ((_NAN, 0, 0), (_INF, 0, 0), (-_INF, 0, 0)):
+        got = distance_remap([bad, (0, 0, 0)], 0.1)  # 不抛异常
+        assert got == ([0, 1], 2), (bad, got)

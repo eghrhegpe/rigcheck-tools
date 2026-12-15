@@ -15,6 +15,7 @@ import math
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import weld_key
+from core.topo import UnionFind
 
 
 def round4_remap_obj(path):
@@ -54,27 +55,21 @@ def distance_remap(verts, tol):
 
     O(n²) 只适合小样本；生产路径不要用。距离 ≤ tol 合并，语义对齐
     `bmesh.ops.remove_doubles(dist=tol)`。
+
+    并查集走 `core.topo.UnionFind(n, root_of_a=True)`：旧实现是 `parent[ra] = rb`，
+    必须用这个方向才能让 `remap` 里的根号**逐位相同**（`root_of_a=False` 分区相同但根号全变）。
+    边表**不物化**——本函数的意义就在于 O(n²) 里只做比较，物化就是 3 亿条边。
     """
-    parent = list(range(len(verts)))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
+    n = len(verts)
+    uf = UnionFind(n, root_of_a=True)
 
     tol2 = tol * tol
-    for i in range(len(verts)):
-        for j in range(i + 1, len(verts)):
+    for i in range(n):
+        for j in range(i + 1, n):
             dx = verts[i][0] - verts[j][0]
             dy = verts[i][1] - verts[j][1]
             dz = verts[i][2] - verts[j][2]
             if dx * dx + dy * dy + dz * dz <= tol2:
-                union(i, j)
-    remap = [find(i) for i in range(len(verts))]
-    return remap, len({find(i) for i in range(len(verts))})
+                uf.union(i, j)
+    remap = [uf.find(i) for i in range(n)]
+    return remap, len(set(remap))

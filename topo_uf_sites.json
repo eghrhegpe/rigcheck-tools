@@ -89,11 +89,6 @@
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
    "line": 168
-  },
-  {
-   "site": "weld_remap.py",
-   "func": "distance_remap.find",
-   "line": 60
   }
  ],
  "notes": {
@@ -505,13 +500,16 @@
    "why": "leak_preview 只用 ids==r 做掩码、行序按 flagged/nv 排，稳定身份走 island_signature(nv,bbox)；tests 只断言同岛同 id"
   },
   "weld_remap.py::distance_remap.find": {
-   "key_space": "vertex",
-   "semantic": "距离 ≤ tol 合并（O(n²) 对照用）",
-   "target_api": "UnionFind 直接用（不是 components：按距离不按边）",
-   "root_policy": "ra→rb",
-   "output_policy": "test-only",
-   "compatibility": "test-only",
-   "status": "pending-key"
+   "key_space": "vertex（无键层）",
+   "semantic": "距离 ≤ tol 合并的传递闭包（O(n²) 只做比较，不物化边表）",
+   "target_api": "UnionFind(n, root_of_a=True) 直接用（不是 components：物化边表要 3 亿条）",
+   "root_policy": "ra→rb（必须保持，否则 remap 逐位变）",
+   "output_policy": "remap=list[int]（根号=顶点下标）+ 类数；顺序、类型、长度不变",
+   "compatibility": "E1 + 逐位根编号（硬门禁）：golden 子集 n=1000/3000/8000 旧新 remap 与类数逐位相同；200 组随机含 NaN/inf/重复点 逐位相同",
+   "status": "migrated",
+   "migrated": "B2-7 / 2026-12-15",
+   "oracle": "tests/test_uf_migrations.py（14 条绝对夹具含 NaN/±inf/tol=0/恰好阈值/空输入 + 200 组逐位差分 + 非有限坐标两层测试）；负向控制 reports/uf_scan_2026-14/distance_remap_negctl.py（根翻转/严格小于/过滤非有限 3 变体全被抓出）",
+   "why": "唯一调用方 tests/test_weld_remap.py 只断言类数、不断言 remap 值；它是对照口径实现，被检验性质是距离 vs 量化格，不是并查集本身，故共享原语不削弱对照"
   },
   "topology.py::union_find": {
    "key_space": "vertex",
