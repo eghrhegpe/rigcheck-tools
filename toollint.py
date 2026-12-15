@@ -260,7 +260,21 @@ def _mentions_of(p: Path, gate_cache) -> set:
     return mentioned
 
 
-def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:
+def _entry_index(refs: dict) -> dict[str, set]:
+    """`{被提到的名字: {提到它的脚本}}` —— `has_entry` 的反查表。
+
+    2026-12-15 实测：判 1597 个脚本有没有入口，原来对每个 stem 都把整张 refs 扫一遍
+    （`any(stem in ms for src, ms in refs.items())`），1597×1597 次子串判断 ≈ 2s，
+    占 `toollint --fast` 的三分之一。倒排一次，之后每次 O(1)。
+    """
+    idx: dict[str, set] = {}
+    for src, ms in refs.items():
+        for m in ms:
+            idx.setdefault(m, set()).add(src)
+    return idx
+
+
+def has_entry(stem: str, refs: dict, tool_stems: set[str], index=None) -> bool:
     """脚本「有没有入口」的唯一口径（规则 17 与 `run.py tools --register` 共用）。
 
     别在这里之外再写一份判断——2026-12-09 登记动作上线时，两处口径不一致会
@@ -272,6 +286,8 @@ def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:
         return True
     if stem.startswith("viewer_") and stem.endswith("_check"):
         return True
+    if index is not None:
+        return any(src != stem for src in index.get(stem, ()))
     return any(stem in ms for src, ms in refs.items() if src != stem)
 
 
@@ -451,7 +467,8 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
             continue
         reachable |= {m for m in mentioned if m in set(scripts)}
 
-    unregistered = {s for s in scripts if not has_entry(s, refs, tool_stems)}
+    idx = _entry_index(refs)
+    unregistered = {s for s in scripts if not has_entry(s, refs, tool_stems, index=idx)}
     res["buckets"] = {s: script_kind(here, s) for s in sorted(unregistered)}
     frozen = set(FROZEN)
     if only is not None:
@@ -665,8 +682,12 @@ def check_entry_convention(here: Path):
     if not (here / "run.py").exists():
         return Skipped("无 run.py：入口契约不适用")
     hits = []
-    for p in sorted(here.glob("*.py")):
-        if p.name == "toollint.py":
+    # `only`（2026-12-15）：提交期只关心**本次新增**的文件，而这里原来把全仓 586 个 .py
+    # 读一遍再交给调用方 `if n in newf` 过滤——1.5s 里 99% 是读完就扔。
+    # 判据一个字没改，只是不再算用不上的那些。
+    cand = [here / n for n in sorted(only)] if only is not None else sorted(here.glob("*.py"))
+    for p in cand:
+        if p.name == "toollint.py" or not p.is_file():
             continue
         t = p.read_text(encoding="utf-8", errors="replace")
         m = re.search(r"^def main\(\):\s*$", t, re.M)
@@ -835,7 +856,8 @@ BPY_RE = re.compile(r"^\s*(import .*\bbpy\b|from mathutils)", re.M)
 PRINT_RE = re.compile(r"\b(?:print|sys\.stdout\.write)\s*\((?:[^()]|\([^()]*\))*\)", re.S)
 
 
-def check_stdio_guard(here: Path):
+
+def check_stdio_guard(here: Path, only=None):
     """纯 Python 直跑件（有 `__main__` 入口）打印 GBK 之外的符号 → 必须兜底 stdout 编码。
 
     成因（docs/143 修复 #6、docs/146 §四-2）：`python _rigcheck\\x.py | tail` 时子进程 stdout
@@ -3040,7 +3062,7 @@ def run_fast(root: Path, here: Path, since: str = "") -> int:
         else:
             print("toollint(fast)/scripts-increment：本次无新增根级脚本（跳）")
 
-    stdio = [n for n in check_stdio_guard(here) if n in newf]
+    stdio = [n for n in check_stdio_guard(here, only=newf) if n in newf]
     if stdio:
         rc = 1
         print(f"× 本次新增的直跑件打印 ✓⚠→ 却没有 stdio 兜底 {len(stdio)} 个（入口加 rigcheck_util.ensure_utf8_stdio()）：")
