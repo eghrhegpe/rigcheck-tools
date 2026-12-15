@@ -162,6 +162,8 @@ def analyze_file(path, top=12):
         "reason5_mixed_quads": n_reason_q[5],
         "reference_invalid_faces": int((rr > 0).sum()),
         "reference_invalid_quads": int((rq > 0).sum()),
+        # 不变量：四边面口径下 可信 + 不可用 == 四边面总数（reason==0 ⟺ k∈{0,4} 对四边面成立）
+        "quad_partition_ok": bool(int(trust.sum()) + int((rq > 0).sum()) == int(len(qid))),
         "double_layer_quads": int(dl.sum()),
         "inverted_on_double_layer_quads": inverted_on_double_layer,
         "legacy_flipped_quads": int(legacy_neg.sum()),
