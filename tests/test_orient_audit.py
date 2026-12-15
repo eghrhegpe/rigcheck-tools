@@ -215,6 +215,83 @@ class OrientAuditFixtures(unittest.TestCase):
         self.assertEqual(r["classes"][OA.C_INVERT], 0, r["classes"])
         self.assertEqual(r["shell_inside_out_count"], 0, r)
 
+class OrientAuditSubshell(unittest.TestCase):
+    """T14–T19：3B（先摘交汇面、再按纯流形子壳定参考）的验收条件。
+
+    与 3A 的区别只有一处，但它在根上：3A 的「件」把交汇面也算进去，带非流形边的闭合壳
+    只能降级成多数票（T13 缺口）；3B 把交汇面整件摘掉，剩下的纯流形子壳闭合的才用体积。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="oas_")
+
+    def _audit(self, verts, faces, name="t.obj"):
+        _write(os.path.join(self.tmp, name), verts, faces)
+        return OA._audit_subshell(os.path.join(self.tmp, name))
+
+    def test_T14_reversed_closed_shell_is_global(self):
+        """闭合壳整体反绕 + 远处一张独立鳍片：壳判"整壳里朝外"，鳍片单独判，互不牵连。"""
+        v = list(CUBE_V) + [(5, 0, 0), (6, 0, 0), (6, 1, 0), (5, 1, 0)]
+        f = [tuple(reversed(x)) for x in CUBE_F] + [(8, 9, 10, 11)]
+        r = self._audit(v, f)
+        self.assertEqual(r["shell_inside_out_count"], 1, r)
+        self.assertEqual(r["classes"][OA.C_INVERT], 6, r["classes"])
+        self.assertEqual(r["junction_candidate_count"], 0)
+        self.assertEqual(r["verdict"], "MEASURED_ONLY")
+
+    def test_T15_open_patch_five_of_six_never_says_shell_inside_out(self):
+        """开放片 5 面反、1 面正：只能按多数票报那 1 面，绝不能报「整壳反向」。"""
+        v, f = _grid(6, 1)
+        for k in range(5):
+            f[k] = tuple(reversed(f[k]))
+        r = self._audit(v, f, "open.obj")
+        self.assertEqual(r["shell_inside_out_count"], 0, r)
+        self.assertEqual(r["classes"][OA.C_INVERT], 1, r["classes"])
+
+    def test_T16_tie_is_unresolved_not_valid_not_inverted(self):
+        """参考方向平局（开放片 2 面各占一半）→ FLIP_UNRESOLVED。
+
+        它是「判不了」，既不许算正常，也不许算倒置。合成夹具暂时只能造平局，
+        真实冲突样本用 v4（84 处参考冲突）做集成核对，见矩阵 §5.4c。
+        """
+        v, f = _grid(2, 1)
+        f[0] = tuple(reversed(f[0]))
+        r = self._audit(v, f, "tie.obj")
+        self.assertEqual(r["classes"][OA.C_UNRESOLVED], 2, r["classes"])
+        self.assertEqual(r["classes"][OA.C_INVERT], 0)
+        self.assertEqual(r["classes"][OA.C_VALID], 0)
+
+    def test_T17_distance_is_not_junction(self):
+        """两壳相距 0.05 mm 但无共享顶点：junction 计数必须为 0，第二壳的倒置照样报。"""
+        v = list(CUBE_V) + [(x + 2.00005, y, z) for x, y, z in CUBE_V]
+        f = list(CUBE_F)
+        f2 = [(a + 8, b + 8, c + 8, d + 8) for a, b, c, d in CUBE_F]
+        f2[0] = tuple(reversed(f2[0]))
+        r = self._audit(v, f + f2, "near.obj")
+        self.assertEqual(r["junction_candidate_count"], 0, r)
+        self.assertEqual(r["classes"][OA.C_INVERT], 1, r["classes"])
+
+    def test_T18_junction_faces_are_isolated_not_converted(self):
+        """立方体带一张鳍片（非流形边）：交汇面必须被摘成 AT_JUNC，不许转成 INVERTED。
+
+        3A 的老写法让体积判据覆盖带非流形边的件，实测把 5 面误转成 INVERTED（T4）；
+        3B 先摘后判，这里要求 INVERTED 归零、交汇面留下计数。
+        """
+        v = list(CUBE_V) + [(2, 0, 0), (2, 1, 0), (2, 1, 1), (2, 0, 1)]
+        f = [tuple(reversed(x)) for x in CUBE_F]
+        f += [(1, 2, 9, 8), (2, 6, 10, 9), (6, 5, 11, 10), (5, 1, 8, 11), (8, 9, 10, 11)]
+        r = self._audit(v, f, "fin.obj")
+        self.assertGreater(r["nonmanifold_edges"], 0, r)
+        self.assertGreaterEqual(r["classes"][OA.C_AT_JUNC], 4, r["classes"])
+        self.assertEqual(r["classes"][OA.C_INVERT], 0, r["classes"])
+        self.assertEqual(r["shell_inside_out_count"], 0, r)
+
+    def test_T19_bowtie_still_caught_in_subshell_mode(self):
+        """蝴蝶结面在 3B 下仍靠 3×3 采样抓到，不因「换个管线」漏掉几何折面。"""
+        v = [(0, 0, 0), (1, 1, 0), (1, 0, 0), (0, 1, 0)]
+        r = self._audit(v, [(0, 1, 2, 3)], "bow.obj")
+        self.assertEqual(r["jacobian"]["folded_quads"], 1, r["jacobian"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

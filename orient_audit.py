@@ -107,7 +107,7 @@ def _components(nf, edges):
     return [find(i) for i in range(nf)]
 
 
-def _propagate(nf, edges, comp_of):
+def _propagate(nf, edges, comp_of, skip=None):
     """沿流形边传播绕向 → flip[i] ∈ {0,1}，无法判定为 -1；返回冲突面集合。
 
     符号约定：一致相邻的两面对共享边必须**反向**遍历。若同向，说明必有一面翻——
@@ -116,6 +116,8 @@ def _propagate(nf, edges, comp_of):
     adj = defaultdict(list)
     for (a, b), refs in edges.items():
         if len(refs) != 2:
+            continue
+        if skip and (refs[0][0] in skip or refs[1][0] in skip):
             continue
         (f1, d1), (f2, d2) = refs
         adj[f1].append((f2, d1 != d2))
@@ -359,7 +361,7 @@ def audit(path, evidence=8, faces_out=False):
                      "min_det": None if best is None else round(best, 6)}
 
     def _ev(fi):
-        c = V[F[fi]].mean(axis=0)
+        c = V[F[int(fi)]].mean(axis=0)
         d = {"face": fi, "position": [round(float(x), 4) for x in c], "reason": reason.get(fi, "")}
         if face_nm_edges.get(fi):
             d["nm_edges"] = face_nm_edges[fi]
@@ -377,6 +379,258 @@ def audit(path, evidence=8, faces_out=False):
         "unresolved": [_ev(fi) for fi in unr[:evidence]],
         "folded_quads": folded[:evidence],
     }
+    return r
+
+
+def _junction_faces(F, edges):
+    """拓扑意义下的交汇面：贴着 >2 面共享边，或贴着这种边的端点。
+
+    非流形连通块按「共用非流形顶点」并查，只用来**报数**（`nonmanifold_blocks`），
+    不往外扩——顶点共享在稠密网格里会一步吞掉整模，那等于把所有面都判成交汇面。
+    """
+    nm_edges = [(a, b) for (a, b), refs in edges.items() if len(refs) > 2]
+    nm_verts = set()
+    for a, b in nm_edges:
+        nm_verts.add(a)
+        nm_verts.add(b)
+    junction = set()
+    for fi, f in enumerate(F):
+        if any(v in nm_verts for v in f):
+            junction.add(fi)
+    return junction, nm_edges, nm_verts
+
+
+def _audit_subshell(path, evidence=8, faces_out=False):
+    """3B：先把交汇面摘出去，再按**纯流形子壳**定参考方向。
+
+    与 3A 的差别只有一处，但它是根上的：3A 的「件」包含交汇面，于是带非流形边的闭合壳
+    整体降级成多数票（T13 缺口）；3B 把交汇面整件摘掉后再并查，剩下的是纯流形子壳，
+    闭合的就能用有向体积，交汇面单独记 FLIP_AT_JUNCTION，两边都不冤枉。
+    """
+    V, F, FN = load_obj(path)
+    nf = len(F)
+    r = {"file": path, "orient_rev": ORIENT_REV, "mode": "subshell",
+         "faces": nf, "verts": int(len(V))}
+    if nf == 0:
+        r.update(classes={c: 0 for c in CLASSES}, coverage_ratio=0.0,
+                 verdict="MEASURED_ONLY")
+        return r
+    edges = build_edges(F)
+    r["boundary_edges"] = sum(1 for refs in edges.values() if len(refs) == 1)
+    r["nonmanifold_edges"] = sum(1 for refs in edges.values() if len(refs) > 2)
+
+    junction, nm_edges, nm_verts = _junction_faces(F, edges)
+    # 交汇连通块只报数：以非流形顶点为桥，把交汇面并起来
+    from topology import union_find as _uf0
+    _jf, _jun = _uf0(nf)
+    by_v = defaultdict(list)
+    for fi in junction:
+        for v in F[fi]:
+            if v in nm_verts:
+                by_v[v].append(fi)
+    for _, fs in by_v.items():
+        for g in fs[1:]:
+            _jun(fs[0], g)
+    r["junction_candidate_count"] = len(junction)
+    r["nonmanifold_blocks"] = len({_jf(f) for f in junction})
+
+    # 纯流形子壳：只用「两个面都不是交汇面」的 2 面边并查
+    _fp, _un = _uf0(nf)
+    for (a, b), refs in edges.items():
+        if len(refs) != 2:
+            continue
+        f1, f2 = refs[0][0], refs[1][0]
+        if f1 in junction or f2 in junction:
+            continue
+        _un(f1, f2)
+    comp = [(-1 if i in junction else _fp(i)) for i in range(nf)]
+    by_comp = defaultdict(list)
+    for i, c in enumerate(comp):
+        if c != -1:
+            by_comp[c].append(i)
+
+    flip, conflicts, deg = _propagate(nf, edges, comp, skip=junction)
+    bnd_faces = {refs[0][0] for refs in edges.values() if len(refs) == 1}
+
+    # 参考方向的三档来源（这一档决定「能不能说绝对内外」）：
+    #   volume          严格闭合（每条边 2 面且两面都在本子壳内）→ 有向体积，可判绝对朝向
+    #   volume_sealed   摘掉交汇面后剩下「被交汇面包边」的壳：无自由边、但有环状口子。
+    #                   体量大的壳缺口占比小，体积符号仍可用；必须同时报 `hole_edge_ratio`。
+    #   majority        开放片 → 只表示同片相对一致性，**不表示绝对内外**
+    # 但 volume_sealed 有一类真实结构会被它误伤：双壁件（内壁+外壁在口沿被交汇面焊住）。
+    # 内壁法向朝腔里是结构使然，剥掉外壁后它就是个「整壳朝内」的假像（v1 实测 406 面全红）。
+    # 所以再加一道 partner 判据：本壳的边界面在 2 mm 内有别壳的反平行面 → 判为双壁内壁，
+    # 退回 majority，不做绝对朝向结论。
+    edge_of_face = defaultdict(list)
+    for key, refs in edges.items():
+        for fi, _ in refs:
+            edge_of_face[fi].append(key)
+
+    def _face_normal(fi):
+        n = _newell_normal([V[v] for v in F[fi]])
+        ln = float(np.linalg.norm(n))
+        return n / ln if ln > 0 else np.zeros(3)
+
+    cent = [V[F[i]].mean(axis=0) for i in range(nf)]
+    comp_of_face = comp
+    ref_mode, hole_ratio = {}, {}
+    lining = set()
+    inside_out, comp_closed, ambiguous = {}, {}, set()
+    for c, faces in by_comp.items():
+        n_edges = sum(len(edge_of_face[f]) for f in faces)
+        rim = set()
+        free = 0
+        for f in faces:
+            for key in edge_of_face[f]:
+                refs = edges[key]
+                if len(refs) == 1:
+                    free += 1
+                    rim.add(key)
+                elif any(g in junction for g, _ in refs):
+                    rim.add(key)
+        hole_ratio[c] = round(len(rim) / max(n_edges, 1), 4)
+        if free:
+            mode = "majority"
+        elif not rim:
+            mode = "volume"
+        else:
+            # 双壁内壁检测：边界面 → 别的子壳里 2 mm 内的反平行面
+            border = [f for f in faces
+                      if any(any(g in junction for g, _ in edges[key]) for key in edge_of_face[f])]
+            sample = border if len(border) <= 24 else border[::max(1, len(border) // 24)][:24]
+            partners = 0
+            for f in sample:
+                nf_ = _face_normal(f)
+                best = None
+                for g in range(nf):
+                    if comp_of_face[g] == c:
+                        continue
+                    d = float(np.linalg.norm(cent[g] - cent[f]))
+                    if best is None or d < best[0]:
+                        best = (d, g)
+                if best and best[0] < 0.002 and float(np.dot(nf_, _face_normal(best[1]))) < -0.5:
+                    partners += 1
+            if sample and partners >= 0.5 * len(sample):
+                lining.add(c)
+                mode = "majority"
+            else:
+                # 曾经想用「缺口占比小就仍算体积」，实测否掉：剥掉交汇面后双壁件的内壁会剩成
+                # 一张无自由边的假闭合壳，体积判据一上去就整壳全红（v1 406 面）。缺口占比不是
+                # 结构证据，判不了就说判不了。
+                mode = "majority"
+        ref_mode[c] = mode
+        comp_closed[c] = mode.startswith("volume")
+        n_flip = sum(1 for f in faces if flip[f] == 1)
+        if mode.startswith("volume"):
+            if _signed_volume(V, F, faces, flip) < 0:
+                for f in faces:
+                    flip[f] = 1 - flip[f] if flip[f] != -1 else -1
+                n_flip = sum(1 for f in faces if flip[f] == 1)
+            inside_out[c] = n_flip == len(faces)
+        else:
+            inside_out[c] = False
+            if n_flip == len(faces) / 2 and len(faces) > 1:
+                ambiguous.add(c)
+            elif n_flip > len(faces) / 2:
+                for f in faces:
+                    flip[f] = 1 - flip[f] if flip[f] != -1 else -1
+
+    cls, reason = {}, {}
+    for fi in range(nf):
+        if fi in junction:
+            cls[fi], reason[fi] = C_AT_JUNC, "贴着非流形边/顶点（拓扑判据），方向歧义不裁决"
+            continue
+        c = comp[fi]
+        if fi in conflicts:
+            cls[fi], reason[fi] = C_UNRESOLVED, "纯流形子壳内参考方向传播冲突"
+        elif c in ambiguous:
+            cls[fi], reason[fi] = C_UNRESOLVED, "开放子壳翻转与未翻各占一半"
+        elif flip[fi] == -1:
+            cls[fi], reason[fi] = C_UNRESOLVED, "孤立面（子壳内无流形邻面）"
+        elif deg[fi] == 0:
+            cls[fi], reason[fi] = C_UNRESOLVED, "子壳内没有可对照的邻面"
+        elif inside_out.get(c):
+            cls[fi], reason[fi] = C_INVERT, "纯流形闭合子壳整体里朝外（有向体积<0）"
+        elif flip[fi] == 1:
+            cls[fi], reason[fi] = C_INVERT, "与同子壳邻面绕向相反"
+        else:
+            cls[fi], reason[fi] = C_VALID, ""
+
+    counts = {c: 0 for c in CLASSES}
+    for fi in range(nf):
+        counts[cls[fi]] += 1
+    r["classes"] = counts
+    r["coverage_ratio"] = round((nf - counts[C_UNRESOLVED]) / nf, 6)
+    r["reference_conflict_count"] = len(conflicts)
+    r["shell_inside_out_count"] = sum(1 for c, v in inside_out.items() if v)
+    r["closed_components"] = sum(1 for v in comp_closed.values() if v)
+    r["reference_sources"] = {m: sum(1 for v in ref_mode.values() if v == m)
+                              for m in ("volume", "majority")}
+    # AT_JUNC 只是「归类了」，不是「裁决了」：coverage_ratio 沿用 3A 的同一分母（同一口径才可比），
+    # 另给一条把 J 也当未裁定的严格覆盖率，防止「覆盖率上升只是因为把判不了的都塞进交汇点」。
+    r["coverage_strict_ratio"] = round((nf - counts[C_UNRESOLVED] - counts[C_AT_JUNC]) / nf, 6)
+    r["lining_pairs"] = len(lining)
+    r["max_hole_edge_ratio"] = round(max(hole_ratio.values()), 4) if hole_ratio else 0.0
+    r["components"] = len(by_comp)
+
+    inv_set = [fi for fi in range(nf) if cls[fi] == C_INVERT]
+    inv_idx = {f: k for k, f in enumerate(inv_set)}
+    from topology import union_find as _uf
+    _p2, _u2 = _uf(len(inv_set))
+    for (a, b), refs in edges.items():
+        if len(refs) != 2:
+            continue
+        f1, f2 = refs[0][0], refs[1][0]
+        if f1 in inv_idx and f2 in inv_idx:
+            _u2(inv_idx[f1], inv_idx[f2])
+    patches = defaultdict(int)
+    groups_dbg = defaultdict(list)
+    for f in inv_set:
+        patches[_p2(inv_idx[f])] += 1
+        groups_dbg[_p2(inv_idx[f])].append(f)
+    sizes = sorted(patches.values(), reverse=True)
+    r["inverted_patches"] = {"max": sizes[0] if sizes else 0, "count": len(sizes),
+                             "ge10": sum(1 for x in sizes if x >= 10)}
+    r["largest_inverted_block"] = r["inverted_patches"]["max"]
+    # 每个倒置块占它所在子壳多大：接近一半时「多数票」本身没有意义，读数会随着
+    # 交互面摘取方式翻边（v4 实测同一张 689 面片，3A 说 302 面反，3B 说另 298 面反）。
+    splits = []
+    for g, fs in sorted(groups_dbg.items(), key=lambda kv: -len(kv[1]))[:5]:
+        c0 = comp[fs[0]]
+        fam = len(by_comp[c0])
+        splits.append({"block": len(fs), "subshell": fam,
+                       "ratio": round(len(fs) / max(fam, 1), 4),
+                       "near_tie": abs(len(fs) / max(fam, 1) - 0.5) < 0.1})
+    r["inverted_block_ratio"] = splits
+    r["inverted_block_count"] = r["inverted_patches"]["count"]
+
+    folded, best, quads = [], None, 0
+    for fi, f in enumerate(F):
+        if len(f) != 4:
+            continue
+        quads += 1
+        det = quad_jacobian(V[f])
+        if det is None:
+            continue
+        best = det if best is None else min(best, det)
+        if det <= 0:
+            folded.append(fi)
+    r["quads"] = quads
+    r["jacobian"] = {"folded_quads": len(folded),
+                     "min_det": None if best is None else round(best, 6)}
+
+    if faces_out:
+        _ch = {C_VALID: "V", C_INVERT: "I", C_AT_JUNC: "J", C_UNRESOLVED: "U"}
+        r["face_codes"] = "".join(_ch[cls[fi]] for fi in range(nf))
+
+    def _ev(fi):
+        c = V[F[int(fi)]].mean(axis=0)
+        return {"face": fi, "position": [round(float(x), 4) for x in c],
+                "reason": reason.get(fi, "")}
+    r["evidence"] = {"inverted": [_ev(fi) for fi in inv_set[:evidence]],
+                     "at_junction": [_ev(fi) for fi in range(nf) if cls[fi] == C_AT_JUNC][:evidence],
+                     "folded_quads": folded[:evidence]}
+    r["verdict"] = "MEASURED_ONLY"
     return r
 
 
@@ -414,7 +668,11 @@ def main(argv=None):
     if not os.path.exists(path):
         print("orient_audit: 找不到 %s" % path)
         return 2
-    r = audit(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=bool(kv.get("faces_json")))
+    _fo = bool(kv.get("faces_json"))
+    if kv.get("subshell"):
+        r = _audit_subshell(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=_fo)
+    else:
+        r = audit(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=_fo)
     if kv.get("json"):
         with open(kv["json"], "w", encoding="utf-8") as f:
             json.dump(r, f, ensure_ascii=False, indent=1)
