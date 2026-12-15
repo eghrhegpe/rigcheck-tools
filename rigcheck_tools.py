@@ -201,6 +201,10 @@ TOOLS = {
         "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
     },
+    "backface_probe": {
+        "file": "backface_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "可见性判外露面朝向（唯一不依赖邻域/角点的判据）：8 方向射线，第一个命中面=外露面，dot(n,-d)>0 记「外露却背面」按面积加权；--render 出开/关背面剔除四视图做像素对比；--pair 沿±法向找最近面判双层配对（只证「贴着东西」，不证是什么）",
+    },
     "orient_components": {
         "file": "orient_components.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "3B 证据融合层：绕向块（调 orient_audit._audit_subshell 的 face_codes，不重写分类）\u00d7双层面\u00d7Jacobian 交叉，按块出 face_count/area/bbox/闭合性/非流形/镜像配对/置信；verdict 恒 MEASURED_ONLY；--flip-probe 只反绕序写副本做 T21（拓扑指纹必须不变）",
