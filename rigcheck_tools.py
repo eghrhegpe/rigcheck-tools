@@ -169,6 +169,10 @@ TOOLS = {
         "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
+    "si_split": {
+        "file": "si_split.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 s3gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
+    },
     "hand_closeup": {
         "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
