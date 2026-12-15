@@ -26,6 +26,7 @@ import bpy
 import numpy as np
 
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from core.topo import lazy_union_find  # noqa: E402  连通机制唯一实现（键语义仍在本文件）
 
 UV_PROBE_REV = 1
 
@@ -39,40 +40,34 @@ def _loop_uv(me, layer=0):
 
 
 def _islands(me, uv, eps=1e-4):
-    """按 UV 坐标连通（接缝两侧重复坐标算连通），返回岛数。"""
-    par = {}
+    """按 UV 坐标连通（接缝两侧重复坐标算连通），返回岛数。
 
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
+    键是 `(round(u/eps), round(v/eps))` —— **纯坐标键**，不带顶点、也不带 vt 身份：
+    同坐标不同顶点**会**合并（接缝），同顶点不同 UV **会**分开。
+    这与 `core.uv_island._raw_islands` 的角键 `(vi, round4 u, round4 v)` 不是同一种等价关系，
+    两站只是共用 `core.topo.lazy_union_find` 的连通机制，键构造各自在自己的模块里（E2 成立、E3 不合并）。
 
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            par[rb] = ra
-
-    key_of = {}
-    for li, (u, v) in enumerate(uv):
-        k = (round(float(u) / eps), round(float(v) / eps))
-        if k not in key_of:
-            key_of[k] = k
-            par[k] = k
-        union(key_of[k], key_of[k])
-    vert_key = {}
-    for p in me.polygons:
-        ks = []
-        for li in p.loop_indices:
-            u, v = uv[li]
-            k = (round(float(u) / eps), round(float(v) / eps))
-            ks.append(k)
-            if k not in par:
-                par[k] = k
+    迁移记录（2026-12-15，B2-7 之后）：旧内联并查集换成 `lazy_union_find()`，接口只借
+    `find/union/count` 三个函数，不传键语义。旧代码里 `union(key_of[k], key_of[k])` 是**自并空操作**，
+    它的唯一作用是把每个 loop 的键先注册成节点；这里保留同一行为的显式 `find(k)`（少一个键就会少一个岛）。
+    """
+    find, union, count = lazy_union_find()
+    for li in range(len(uv)):                 # 先注册每个 loop 的键（等价于旧实现在 enumerate 里建节点）
+        find(uv_key(uv[li], eps))
+    for p in me.polygons:                     # 面内星形并到首角，跨面传递
+        ks = [uv_key(uv[li], eps) for li in p.loop_indices]
+        if not ks:
+            continue
         for k in ks[1:]:
             union(ks[0], k)
-    roots = {find(k) for k in par}
-    return len(roots)
+    return count()
+
+
+def uv_key(uv_pair, eps=1e-4):
+    """UV 坐标 → 量化网格键。**这个表达式是契约**：`round(u/eps)` 不是 `round(u, 4)`
+    （0.00005 在前者是 `round(0.5)=0`、在后者是 0.0001），改写法会挪动岛边界。"""
+    u, v = uv_pair
+    return (round(float(u) / eps), round(float(v) / eps))
 
 
 def _tri_areas_3d(me):

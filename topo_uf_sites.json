@@ -71,11 +71,6 @@
    "line": 57
   },
   {
-   "site": "uv/uv_probe.py",
-   "func": "_islands.find",
-   "line": 45
-  },
-  {
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
    "line": 168
@@ -431,12 +426,14 @@
   "uv/uv_probe.py::_islands.find": {
    "key_space": "uv-corner（R2：纯量化坐标键，无顶点身份）",
    "semantic": "角键 = (round(u/eps), round(v/eps))，eps 默认 1e-4，调用点未显式传；同面角相连 + 同键角相连。与 R1 差在丢掉顶点身份 → 把 UV 重叠当连通",
-   "target_api": "core.topo.components（仅当口径改为 R1 时）",
-   "root_policy": "—",
+   "target_api": "core.topo.lazy_union_find（只借 find/union/count；键仍是本文件的 round(u/eps)）",
+   "root_policy": "ra→rb（由 lazy_union_find 给，方向不影响岛数）",
    "output_policy": "只返回岛数（int）；asset_profile 跨对象累加后写 uv.islands",
-   "compatibility": "待业务口径确认（**禁止并入 R1**）：R2 粗于 R1（golden 396 vs 408，全差集中在一个 15 面 UV 退化区被并成 1 块），方向对 >200 闸门是少报",
-   "status": "pending-uv",
-   "why": "消费方只有 asset_profile.py:107，输出 x.profile.json 全仓无读取方；文档（docs/002 >200 闸门、docs/723 双口径、e1_gate 只认 uv_islands_welded）都指向 R1，无一处提到这个字段 → 不是有意接受的口径。审计见 reports/asset_profile_r2_audit_2026-12-14.md，定性后再决定迁/改名/删"
+   "compatibility": "迁移等价：旧内联并查集 vs lazy_union_find，8 条夹具逐例同、golden 396/396（eps=1e-4/1e-3/1e-5 三档同）。口径不变：仍是 R2 纯坐标键（396 < R1 的 408），**没有并入 R1**",
+   "status": "migrated",
+   "why": "消费方只有 asset_profile.py:107，输出 x.profile.json 全仓无读取方；文档（docs/002 >200 闸门、docs/723 双口径、e1_gate 只认 uv_islands_welded）都指向 R1，无一处提到这个字段 → 不是有意接受的口径。2026-12-15：连通机制已收到 lazy_union_find（这站无编号身份，是最小代价的 E2 验证）；**键语义仍与 R1 不同**，业务口径待定（R2 粗于 R1），不要因为共用原语就把它当 R1",
+   "migrated": "E2 首次落地 / 2026-12-15",
+   "oracle": "tests/test_uv_probe_islands.py（冻结旧实现 + 8 夹具 + 2 负向控制：round(u,4) 写法、省掉 loop 预注册）；Blender 5.2.5 golden 396/396"
   },
   "uv/uv_seam_metrics.py::chart_id.find": {
    "key_space": "face-space（判据：共享边两端 UV 全等）",
@@ -534,8 +531,8 @@
    "root_policy": "ra→rb（parent[rb]=ra）",
    "output_policy": "分组 + 顺序 (-len, 首面)，与 face_shells 同",
    "compatibility": "分组 + 块顺序；块内成员序未排序，消费者按块做 bbox/周长/剔小块",
-   "status": "pending-uv",
-   "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建"
+   "status": "pending-face",
+   "why": "面空间第三种邻接策略：节点是面，但判据是「共享边 ∧ 恰好两面 ∧ 二面角未过 crease_deg」，边界与非流形边也算缝。它证明同一节点空间可以有多套邻接口径，正是 face_components 不替调用方定邻接的理由。本轮只登记不迁（属并发线 G3.1 的在途文件）；迁时须由构对代码保留 crease 判据，且顺序契约 (-len, 首面) 要显式重建 2026-12-15 修标签：节点是面、判据是二面角/颜色，**不是 UV 角键**，原先跟着 pending-uv 归类是错的（E2/E3 裁决表 §5）。"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
