@@ -331,6 +331,22 @@ class OrientAuditSubshell(unittest.TestCase):
         self.assertEqual(r2["absolute_reference_face_ratio"], 0.0)
         self.assertEqual(r2["reference_faces"]["majority"], 1)
 
+    def test_T24_reference_scope_marks_relative_only(self):
+        """绝对参考占比为 0 时结论强度必须降为 RELATIVE_ONLY。
+
+        实测背景：丛雨校服/神刀服、茉子校服 4 都是 0.000（一个闭合纯流形子壳都没有），
+        特莉波卡四版 0.0766–0.1220。0 的件里「倒置 0 个」只能读成「没有线索」，
+        不能读成「朝向正确」——所以这个标签不是修饰，它决定结论能怎么写。
+        """
+        q = os.path.join(self.tmp, "open_scope.obj")
+        _write(q, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)])
+        r = OA.face_codes(q)
+        self.assertEqual(r["reference_scope"], "RELATIVE_ONLY")
+        v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        c = os.path.join(self.tmp, "closed_scope.obj")
+        _write(c, v, CUBE_F)
+        self.assertEqual(OA.face_codes(c)["reference_scope"], "ABSOLUTE_AVAILABLE")
+
     def test_T22b_codes_match_classes(self):
         """逐面码与 classes 计数必须自洽：I 的个数 == classes['INVERTED_FACE']。"""
         v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]

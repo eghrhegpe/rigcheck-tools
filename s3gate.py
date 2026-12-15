@@ -50,6 +50,8 @@ _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # （丛雨和服 262/50,956）。0.1% 取两者之间的量级中点，属**项目自定**（ADR-016 阈值来源第三级），
 # 只出 PASS_WITH_LIMITS，不阻断：塌陷面能不能接受取决于用途（平涂可忍、采样取色不可忍）。
 UV_DEGENERATE_WARN = 0.001
+# 只出读数、不许阻断的行（依据见 docs 验收矩阵 §5.8：面骨比被预算严格支配、关节带四版零区分）。
+_READOUT_ONLY = {"面骨比", "关节带"}
 # 上游（rigcheck_util.face_pressure）用 OK/WARN/BLOCKED 三态；OBJ 分支手写了映射，
 # GLB 分支漏了 → 三角落在 pc 档预算(80k)之上的 GLB 直接 KeyError 'WARN'（2026-12-08 实跑撞到，
 # 96,429 tri 必现）。教训写在这里不写在提交里：**闸自己崩掉比漏报更难发现**——
@@ -742,6 +744,14 @@ def gate_obj(path, intent="bind"):
         if "判不出" in detail or "预测" in detail:
             _ex = "UNVERIFIED"
         _lv = {"OK": "PASS", "WARN": "PASS_WITH_LIMITS", "BLOCKED": "BLOCKED"}[lv]
+        if title in _READOUT_ONLY:
+            # 读数行：这一档判据在这个管线上不可能先于别的闸触发，或者根本没有区分力。
+            #   · 面骨比：WARN 需 face/60 > 2,000（>120,000 面），BLOCKED 需 >600,000 面，
+            #     而 pc 预算 80,000 —— 能触发它的件早被 TRI_BUDGET 拦了，等级是死代码。
+            #   · 关节带：四版实测 worst=OK / WARN 0，且自述「圈数数不了」只判连通与密度。
+            # 处理方式：保留读数（它们是有效信息），但不许它们把 verdict 推到 BLOCKED。
+            _lv = "PASS" if _lv == "PASS" else "PASS_WITH_LIMITS"
+            detail = f"{detail}｜读数行（不阻断）"
         if _ex == "UNVERIFIED" and _lv == "PASS":
             # 不变式：UNVERIFIED 不得配 PASS（`_row()` 会直接抛）。判不出/预测的行降到
             # PASS_WITH_LIMITS——上限是"提醒"，不是"通过"；真要当门槛仍走结构层/出口闸。

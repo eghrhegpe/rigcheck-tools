@@ -578,6 +578,12 @@ def _audit_subshell(path, evidence=8, faces_out=False):
                             for m in ("volume", "volume_sealed", "majority")}
     r["absolute_reference_face_ratio"] = round(
         (_rf.get("volume", 0) + _rf.get("volume_sealed", 0)) / nf, 6)
+    # 结论强度标签：**不是质量阈值，是「有没有绝对证据」的分界**。实测两簇——
+    # 丛雨校服/神刀服、茉子校服 4 全为 0.000（一个闭合纯流形子壳都没有），
+    # 特莉波卡四版 0.0766–0.1220。两簇之间没有中间样本，所以 2% 只用来分开它们。
+    # 为 0 时面级倒置数只能读成「相对读数」，任何「整壳反绕 / 朝向错误」的结论都不成立。
+    r["reference_scope"] = ("ABSOLUTE_AVAILABLE"
+                            if r["absolute_reference_face_ratio"] >= 0.02 else "RELATIVE_ONLY")
     # AT_JUNC 只是「归类了」，不是「裁决了」：coverage_ratio 沿用 3A 的同一分母（同一口径才可比），
     # 另给一条把 J 也当未裁定的严格覆盖率，防止「覆盖率上升只是因为把判不了的都塞进交汇点」。
     r["coverage_strict_ratio"] = round((nf - counts[C_UNRESOLVED] - counts[C_AT_JUNC]) / nf, 6)
