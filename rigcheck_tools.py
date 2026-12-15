@@ -203,7 +203,11 @@ TOOLS = {
     },
     "backface_probe": {
         "file": "backface_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
-        "purpose": "可见性判外露面朝向（唯一不依赖邻域/角点的判据）：8 方向射线，第一个命中面=外露面，dot(n,-d)>0 记「外露却背面」按面积加权；--render 出开/关背面剔除四视图做像素对比；--pair 沿±法向找最近面判双层配对（只证「贴着东西」，不证是什么）",
+        "purpose": "可见性判外露面朝向（唯一不依赖邻域/角点的判据）：8 方向射线，第一个命中面=外露面，dot(n,-d)>0 记「外露却背面」按面积加权；--render 出开/关背面剔除四视图做像素对比；--pair 沿±法向找最近面判双层配对（只证「贴着东西」，不证是什么）；机位按包围盒定轴（最长=身高/次长=臂展/最短=厚度，面朝+厚度轴）+显式上方向矩阵，alpha 当剪影",
+    },
+    "normal_path_probe": {
+        "file": "normal_path_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "T21-b 法线路径归因：A原/Ap对照组(钉自己法线)/B翻绕序+重算法线/Bp翻绕序+钉旧法线 四个体，量顶点法线夹角 p50/p95/max 与平滑着色像素差；--cull 切双面/单面口径（双面会把背面法线翻回来，只测单口径会误判「翻不翻都行」）",
     },
     "orient_components": {
         "file": "orient_components.py", "runner": "cli", "digest": None, "entry": "raw",

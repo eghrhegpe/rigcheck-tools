@@ -99,8 +99,10 @@ def face_area(V, f):
     return s
 
 
-def probe(src, outdir, tag, dirs=12, codes=None, render=False):
+def probe(src, outdir, tag, dirs=12, codes=None, render=False, zup=True):
     V, F = load_obj(src)
+    if zup:                     # OBJ 是 Y-up（Tripo 导出未转轴）：转到 Z-up，身高才在 Z 上
+        V = [Vector((v.x, -v.z, v.y)) for v in V]
     if not V or not F:
         print("backface_probe: 空网格")
         return 2
@@ -183,8 +185,46 @@ def probe(src, outdir, tag, dirs=12, codes=None, render=False):
     return 0
 
 
+def view_setup(V):
+    """按包围盒定轴出机位：最长轴=身高(up)、次长=臂展(span)、最短=身体厚度(depth)。
+
+    角色面朝 +depth。旧版把 +Z 当 front，出的图其实是**顶视图**——名字错、读数也跟着错。
+    """
+    lo = Vector((min(v.x for v in V), min(v.y for v in V), min(v.z for v in V)))
+    hi = Vector((max(v.x for v in V), max(v.y for v in V), max(v.z for v in V)))
+    c = (lo + hi) / 2.0
+    ext = hi - lo
+    order = sorted(range(3), key=lambda i: -ext[i])
+    ax = []
+    for pos in range(3):
+        v = Vector((0.0, 0.0, 0.0))
+        v[order[pos]] = 1.0
+        ax.append(v)
+    up, span, depth = ax
+    views = {"front": depth, "back": -depth, "left": span,
+             "right": -span, "top": up, "bottom": -up}
+    return c, ext[order[0]], views, up
+
+
+def place_cam(cam, c, d, dist, up):
+    """机位：相机沿 +d 方向放到 c+d*dist，光轴指向 c，图像上方向 = 世界 +Z（顶/底视图改 +Y）。
+
+    不用 to_track_quat 猜 up：直接搭旋转矩阵，图像是否竖着由 up 决定，先钉死再出图。
+    """
+    from mathutils import Matrix
+    zc = d.normalized()                       # 相机 +Z（朝后）
+    up = Vector(up)
+    if abs(zc.dot(up)) > 0.99:                # 顶/底视图：换一根与光轴不平行的上方向
+        up = Vector((0.0, 1.0, 0.0)) if abs(zc.y) < 0.9 else Vector((1.0, 0.0, 0.0))
+    xc = up.cross(zc).normalized()
+    yc = zc.cross(xc).normalized()
+    m = Matrix((xc, yc, zc)).transposed().to_4x4()
+    m.translation = c + zc * dist
+    cam.matrix_world = m
+
+
 def _render(src, V, F, outdir, tag):
-    """开/关背面剔除各出两组视图，供像素级对比（只做证据，不判）。"""
+    """开/关背面剔除各出一组视图，供像素级对比（只做证据，不判）。"""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     me = bpy.data.meshes.new("bf")
     me.from_pydata([tuple(v) for v in V], [], [tuple(f) for f in F])
@@ -200,7 +240,7 @@ def _render(src, V, F, outdir, tag):
     sc.display.shading.color_type = "SINGLE"
     sc.display.shading.single_color = (0.75, 0.75, 0.78)
     sc.render.resolution_x, sc.render.resolution_y = 640, 640
-    sc.render.film_transparent = False
+    sc.render.film_transparent = True        # alpha 当剪影，像素差只算角色
     w = bpy.data.worlds.new("w")
     w.color = (0.10, 0.10, 0.12)
     sc.world = w
@@ -213,25 +253,15 @@ def _render(src, V, F, outdir, tag):
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
 
-    lo = Vector((min(v.x for v in V), min(v.y for v in V), min(v.z for v in V)))
-    hi = Vector((max(v.x for v in V), max(v.y for v in V), max(v.z for v in V)))
-    c = (lo + hi) / 2.0
-    size = max((hi - lo).x, (hi - lo).y, (hi - lo).z)
-    cam_d.ortho_scale = size * 1.25
-
-    views = {"front": Vector((0, 0, 1)), "back": Vector((0, 0, -1)),
-             "left": Vector((-1, 0, 0)), "right": Vector((1, 0, 0))}
+    c, size, views, up = view_setup(V)
+    cam_d.ortho_scale = size * 1.15
     for name, d in views.items():
-        cam.location = c + d * size * 3.0
-        cam.rotation_mode = "QUATERNION"
-        cam.rotation_quaternion = (-d).to_track_quat("-Z", "Y")
+        place_cam(cam, c, d, size * 3.0, up)
         for tag2, on in (("cull_on", True), ("cull_off", False)):
             sc.display.shading.show_backface_culling = on
             sc.render.filepath = os.path.join(outdir, "%s_%s_%s.png" % (tag, name, tag2))
             bpy.ops.render.render(write_still=True)
-    print("BF 渲染 → %s（front/back/left/right × cull_on/off）" % outdir)
-
-
+    print("BF 渲染 → %s（%s × cull_on/off）" % (outdir, "/".join(views)))
 
 
 def pair_probe(src, faces_json, outdir, tag, reach_mm=6.0):
