@@ -163,7 +163,7 @@ def measure(path, si_dir=None):
         "edge_cv": tf["edge_length_cv"],
         "same": None, "deep_cross": None, "si_src": None,
         "joint_quad_min": None, "joint_thru_min": None, "joint_worst": None,
-        "joint_note": None,
+        "joint_note": None, "si_line": None,
     }
     # 关节带（变形准备度）：八条软指标原先全是「整模统计」，没有一条看关节——
     # 而绑骨后出问题的位置恰好是膝/肘/肩。joint_loops 是纯 Python，几秒可跑，直接接。
@@ -188,8 +188,16 @@ def measure(path, si_dir=None):
         if cand and os.path.exists(cand):
             with open(cand, encoding="utf-8") as f:
                 d = json.load(f)
-            m["same"] = d.get("same")
-            m["deep_cross"] = d.get("deep_cross")
+            # 优先吃「1× 中位边长」这条几何可见线（si_split rev>=2）；老 json 没有就退回 1% 对角线口径，
+            # 并在读数里标出来源，免得两个口径的数混在一张表里比。
+            if d.get("cross_gt1edge") is not None:
+                m["same"] = d.get("same_gt1edge")
+                m["deep_cross"] = d.get("cross_gt1edge")
+                m["si_line"] = "1x_median_edge"
+            else:
+                m["same"] = d.get("same")
+                m["deep_cross"] = d.get("deep_cross")
+                m["si_line"] = "1pct_diag"
             m["cross"] = d.get("cross")
             m["si_src"] = cand
     return m
