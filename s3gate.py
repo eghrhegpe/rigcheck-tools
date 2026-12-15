@@ -35,9 +35,13 @@ from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # n
 rigcheck_util.ensure_utf8_stdio()
 
 # 判定规则版本（≠ part_peek.TOOL_REV：那是读数口径，这是总判定合成规则）。改规则必须 +1。
+# 2026-12-15 +1：SELF_INTERSECT 的 check 行开始带 evidence（前 5 处 face_a/face_b/position）——
+#   判定与退出码不变，补的是判词引用过却从未输出的定位数据。
 # 2026-12-08 +1：输出契约新增 lineage_guess / strata（同线分位）/ topk（前 3 件带位置）。
 # 判定与退出码不变——这一版只让读数被记下来，不是新判据。
-S3GATE_REV = 2
+# 2026-12-15 +1：新增结构层（L1）三行 STRUCT_*，默认 PASS_WITH_LIMITS（不改存量判定），
+#   `--require-structure` 才把它们升成 BLOCKED。理由见 structure_rows() 与 docs 验收矩阵。
+S3GATE_REV = 3
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 上游（rigcheck_util.face_pressure）用 OK/WARN/BLOCKED 三态；OBJ 分支手写了映射，
@@ -85,12 +89,16 @@ HOWTO = {
 _DEFAULT_HOWTO = ["本项无预置操作步骤：先看 -> 那行的建议，或查 docs/ 下对应编号"]
 
 
-def _row(checks, code, level, detail, action="", exec="OK"):
+def _row(checks, code, level, detail, action="", exec="OK", evidence=None):
     """level 在入口就归一到三态：JSON/判词/下游 manifest 都只该见到 PASS｜PASS_WITH_LIMITS｜BLOCKED。
     例外：未知等级是编程错误，宁可当场炸，不要静默降级成提醒。
 
     2026-12-13 加 exec：检查抛异常却判 PASS，等于「没验证」冒充「验过了」。
     不变式写在**这一个函数里**——散在各分支的 if 迟早会漏一处，这里漏不了。
+
+    2026-12-15 加 evidence：BLOCKED 判词的 action 写着「按 evidence 的 face_a/face_b 定位」，
+    但 SELF_INTERSECT 分支从没把 `SI.check_file` 已经算出来的 evidence 递出来（实测 v2 有
+    6,731 处穿模、JSON 里一个坐标都没有），照着判词找位置的人只能空手。
     """
     level = _LEVEL_ALIAS.get(level, level)
     if level not in _ORDER:
@@ -99,8 +107,10 @@ def _row(checks, code, level, detail, action="", exec="OK"):
         raise ValueError(f"[s3gate] 未知执行状态 {exec!r}（{code}）：只许 OK / UNVERIFIED / SKIPPED")
     if exec == "UNVERIFIED" and level == "PASS":
         raise ValueError(f"[s3gate] {code}: 检查未验证（{exec}）却判 PASS —— 未验证不得冒充通过")
-    checks.append({"code": code, "level": level, "detail": detail,
-                   "action": action, "exec": exec})
+    row = {"code": code, "level": level, "detail": detail, "action": action, "exec": exec}
+    if evidence:
+        row["evidence"] = evidence
+    checks.append(row)
 
 
 def _escalate(worst, level):
@@ -408,6 +418,42 @@ QUICK_SKIP_SELF_INTERSECT = True
 _QUICK = False  # --quick 时置 True；self_intersect_row 见它直接报未判
 
 
+STRUCT_CODES = ("STRUCT_PARTS_PRESENT", "STRUCT_HAND_COUNT", "STRUCT_HAND_SPLIT")
+
+
+def structure_rows(checks):
+    """结构层（L1）三行：人体语义完整性——白模阶段**没有任何机器判据**能判的项。
+
+    为什么单列一层（2026-12-15，用户点名「手指数没进验收清单」）：
+    本闸门此前只覆盖 L0（可读/焊接）、L2（拓扑/预算）、L3（UV），L1 结构完整性
+    只活在 `s3-white-model-check` 的可勾选目检清单里，**不进退出码、不进 JSON**——
+    于是「拓扑数字越来越细，结构常识没人验」：一个白模可以 TRI_BUDGET 过、蝶形 17 个、
+    却没人问过它是不是五指。这一层的诚实表达只能是三态：
+
+      SKIPPED    当前阶段不具备检测条件（白模无 DEF-hand.* 权重 → 指管数不可测）
+      UNVERIFIED 应当检测，但只有人工证据（指间分离、部件齐全）
+
+    两种都**不是 PASS**：默认给 PASS_WITH_LIMITS（不把存量资产一夜判死），
+    要真当门槛就加 `--require-structure`，把它们升成 BLOCKED，或用
+    `--accept-struct <code>` 逐条签收。缺省不动 = 不冒充通过，只是不拦。
+    """
+    _row(checks, "STRUCT_PARTS_PRESENT", "PASS_WITH_LIMITS",
+         "部件齐全（五官/耳/发饰/服饰）：无机器判据——读数只能证明「测到了什么」，"
+         "证明不了「该有的件没生成」",
+         "灰模正/背与参考图逐件对照（s3-white-model-check 清单 #1–#3 + viewcompare），"
+         "缺肢缺件才回生成端（docs/704 §八）", exec="UNVERIFIED")
+    _row(checks, "STRUCT_HAND_COUNT", "PASS_WITH_LIMITS",
+         "手指数：白模无 DEF-hand.* 权重，finger_count/hand_views 两件都 SKIP → 本项不可测"
+         "（SKIP ≠ PASS，别当已验过）",
+         "U2 绑骨后 python _rigcheck/run.py raw finger_count -- <绑定.blend> --side both；"
+         "S3 阶段只能出证据不能出结论", exec="SKIPPED")
+    _row(checks, "STRUCT_HAND_SPLIT", "PASS_WITH_LIMITS",
+         "指间分离：无机器判据（截面连通块/目视都只是旁证，判不了长短与关节）",
+         "blender -b --factory-startup -P _rigcheck/hand_closeup.py -- --src <件> "
+         "--outdir <dir> --tag <版本> --json <dir>/hand.json；按清单 #2 记 完整/有嫌疑/不确定",
+         exec="UNVERIFIED")
+
+
 def self_intersect_row(path, checks):
     """把自交结果作为**一条独立 row** 加进 checks。
 
@@ -461,10 +507,22 @@ def self_intersect_row(path, checks):
                  f"max {r['penetration_depth_rel_max']*100:.3f}%")
         if r.get("depth_rel_max") is not None:
             depth += f"（交线长 max {r['depth_rel_max']*100:.3f}%，不是深度）"
+    # 前 5 处穿模坐标（`SI.check_file` 早就算好了，此前一直没递出来）：判词让复核者
+    # 「按 evidence 定位」，没有坐标就只能空手。只放 5 条——它回答「去哪看」，
+    # 不承担分布统计；要全量用 `python3 self_intersect.py <file> --max-candidates=0`.
+    # evidence 里先混着 DEGENERATE_GEOMETRY（face_b=None）——它不是穿模，却因为排序靠前
+    # 占据了「首处位置」，照着去找只会找到一条退化棱。先挑成对的穿模记录，再退回全量。
+    _all_ev = [e for e in (r.get("evidence") or []) if e.get("face_b") is not None] \
+        or list(r.get("evidence") or [])
+    ev = [{"face_a": e.get("face_a"), "face_b": e.get("face_b"), "type": e.get("type"),
+           "position": e.get("position")} for e in _all_ev[:5]]
+    ev = [e for e in ev if e["face_a"] is not None
+          and e["type"] != "DEGENERATE_GEOMETRY"] or ev
     if r["status"] == "FAIL":
         _row(checks, "SELF_INTERSECT", "BLOCKED",
-             f"真穿模 {r['intersection_pairs']} 处{depth}{note}",
-             "按 evidence 的 face_a/face_b 定位后改模或重生成" + tip_full)
+             f"真穿模 {r['intersection_pairs']} 处{depth}{note}"
+             + (f"；首处位置 {ev[0]['position']}（face_a={ev[0]['face_a']}）" if ev else ""),
+             "按 evidence 的 face_a/face_b 定位后改模或重生成" + tip_full, evidence=ev)
     elif r["status"] == "WARN":
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"
@@ -491,12 +549,14 @@ def gate(path, intent="bind"):
     else:
         raise SystemExit(f"[s3gate] 不认识的类型 {ext}：吃 .obj / .glb")
     self_intersect_row(path, checks)
+    structure_rows(checks)
     verdict = "PASS"
     for c in checks:
         verdict = _escalate(verdict, c["level"])
     # 未验证项单独列出：下游（交付判定 / manifest）要能一眼看出「哪几条没跑成」，
     # 而不是从 level 里反推。verdict 保持三态兼容，不引入第四态。
     r["unverified"] = [c["code"] for c in checks if c.get("exec") == "UNVERIFIED"]
+    r["skipped"] = [c["code"] for c in checks if c.get("exec") == "SKIPPED"]
     r.update(verdict=verdict, rc=RC[verdict], checks=checks)
     return r
 
@@ -547,7 +607,39 @@ def render(r):
     lines.append("人工出口（工具不判）：灰模正/背目视完整 + 三视角并排对照 参考图/views/ 无面桥嫌疑"
                  "（s3-inspection §对照闸；白模对照已接——离线等价物 _rigcheck/view_compare.py --mode gray，"
                  "叠加尺子 run.py overlay）")
+    if r.get("structure_required"):
+        lines.append("结构层严格模式（--require-structure）：STRUCT_PARTS_PRESENT / STRUCT_HAND_COUNT / "
+                     "STRUCT_HAND_SPLIT 无证据即阻断；人工签字放行走 --accept-struct <code>[,<code>]")
     return "\n".join(lines)
+
+
+def _escalate_structure(r, accept_struct=""):
+    """`--require-structure`：把结构层里「没证据」的行升成阻断。
+
+    SKIPPED 与 UNVERIFIED 同等对待——一个「这阶段测不了」、一个「只有人工证据」，
+    对下游都是「不知道」。想放行只能逐条签收（`--accept-struct`），签收条写进
+    `r["struct_accepted"]`，manifest / known_limits 才有痕；不签收就当场 BLOCKED。
+    只读改写现有行，不新增判据（S3GATE_REV 3 的语义就是「同一批行、两种严格度」）。
+    """
+    acc = [s.strip() for s in (accept_struct or "").split(",") if s.strip()]
+    unknown = [s for s in acc if s not in STRUCT_CODES]
+    if unknown:
+        print("（--accept-struct 忽略不认的代码：%s；只认 %s）"
+              % (", ".join(unknown), "/".join(STRUCT_CODES)))
+    for c in r["checks"]:
+        if c["code"] in STRUCT_CODES and c.get("exec") != "OK" and c["code"] not in acc:
+            c["level"] = "BLOCKED"
+            c["detail"] += "（--require-structure：无证据即按未通过处理）"
+    verdict = "PASS"
+    for c in r["checks"]:
+        verdict = _escalate(verdict, c["level"])
+    r.update(verdict=verdict, rc=RC[verdict], struct_accepted=acc, structure_required=True)
+    blocked = [c["code"] for c in r["checks"]
+               if c["code"] in STRUCT_CODES and c["level"] == "BLOCKED"]
+    if blocked:
+        print("（结构层严格模式：%s 未验证即阻断；人工签字后加 --accept-struct 放行）"
+              % "/".join(blocked))
+    return r
 
 
 def main(argv=None):
@@ -577,6 +669,17 @@ def main(argv=None):
             return 2
         out = argv[i + 1]
         del argv[i:i + 2]
+    require_struct = "--require-structure" in argv
+    if require_struct:
+        argv.remove("--require-structure")
+    accept_struct = ""
+    if "--accept-struct" in argv:
+        i = argv.index("--accept-struct")
+        if i + 1 >= len(argv):
+            print("--accept-struct 需要逗号分隔的 STRUCT_* 代码列表")
+            return 2
+        accept_struct = argv[i + 1]
+        del argv[i:i + 2]
     if not argv:
         print(__doc__)
         return 2
@@ -585,6 +688,8 @@ def main(argv=None):
         raise SystemExit(f"找不到 {p}")
     t0 = time.time()
     r = gate(p, intent)
+    if require_struct:
+        _escalate_structure(r, accept_struct)
     print(render(r))
     print(f"（耗时 {time.time() - t0:.1f}s）")
     if out:
