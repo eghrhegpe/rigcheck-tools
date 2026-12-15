@@ -178,19 +178,62 @@ def _judgement_counts(path):
         score = {k: funcs[k][0] + sum(score.get(c, 0) for c in funcs[k][1] if c != k)
                  for k in funcs}
 
-    def _block(nodes):
+    # 2026-12-15 修假绿：原来 `len(live)` 把「模块级调了本文件里任意一个函数」当判据入口，
+    # 于是造夹具的 `V(...)` / `png(...)` / `case(...)` 也能顶替一个真判据 → mod_n≥1 →
+    # 走 PASS_INLINE 不重跑，而断言全在 main() 里由 `if __name__` 调起，一条都没执行
+    # （实测 8 个文件：test_image_size 改期望值直接跑 rc=1，门禁仍报 PASS_INLINE=1）。
+    # 现在只有「能产生判定后果」的被调函数才算入口：
+    #   assert / 判据名调用 / exit|SystemExit / 往 FAIL|BAD|WRONG|ERR 列表累积。
+    # 判据助手常被包装两层（main → check_all → assert），所以仍做两跳闭包；
+    # 内嵌函数（main() 里定义的 t_*）原来是漏算的，这里一并展开。
+    _LIST_SUFFIX = ("FAIL", "BAD", "WRONG", "ERR")
+
+    def _judging_body(fn):
+        for sub in ast.walk(fn):
+            if isinstance(sub, ast.Assert):
+                return True
+            if isinstance(sub, ast.Raise) and "SystemExit" in ast.unparse(sub):
+                return True
+            if isinstance(sub, ast.Call):
+                f = sub.func
+                nm = getattr(f, "id", "") or getattr(f, "attr", "")
+                if nm in _MAIN_JUDGE or nm == "exit":
+                    return True
+                tgt = (getattr(getattr(f, "value", None), "id", "") or "").upper()
+                if nm in ("append", "add", "extend") and tgt.endswith(_LIST_SUFFIX):
+                    return True
+        return False
+
+    _all_fn = {}
+    for node in ast.walk(t):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _all_fn.setdefault(node.name, node)          # 内嵌同名取第一处，够用
+    judging = {n for n, fn in _all_fn.items() if _judging_body(fn)}
+    for _ in range(2):                                   # main → helper → 判据，两跳
+        judging |= {n for n, fn in _all_fn.items()
+                    if any(c in judging for c in _calls([fn]))}
+
+    def _block(nodes, strict=False):
         # 「调了东西」也算判据入口：test_toollint_banner 是 `ok = fn()` 自己累加 bad，
         # 既无 assert 也无 check()，只看那两样会误判成 NOTEST（2026-12-11 实测）。
-        # 只放行纯输出/纯 IO 的调用——那种文件才真的不是测试。
-        live = [c for c in _calls(nodes) if c in funcs]        # 调本文件里的函数
+        # 但入口必须真有判定后果（见上），否则造夹具的函数会把文件顶成 inline 假绿。
+        live = [c for c in _calls(nodes) if c in judging]      # 调本文件的判据函数
+        bare = [c for c in _calls(nodes) if c in funcs and c not in judging]
         loops = sum(1 for n in nodes for _ in ast.walk(n) if isinstance(n, ast.For))
         # `testkit.sweep(globals(), …)` 第三种约定：扫本模块所有函数跑（test_body_meter 7 例
         # 21 个 assert 就藏在 t_* 里，既不是 test_ 前缀也没有循环——只数前三种会误判 NOTEST）
+        # 但必须真的是 sweep：`rebind_snapshots(globals())` 也收 globals()，它只重绑夹具路径，
+        # 一条判据都不跑（test_bone_census / test_rig_health 5 个文件就靠它顶成 inline 假绿）。
         sweeps = sum(1 for n in nodes for c in ast.walk(n)
-                     if isinstance(c, ast.Call)
+                     if isinstance(c, ast.Call) and "sweep" in (
+                         (getattr(c.func, "id", "") or getattr(c.func, "attr", "")).lower())
                      for a in c.args if isinstance(a, ast.Call)
                      and getattr(a.func, "id", "") == "globals")
-        return _direct(nodes) + len(live) + sum(score.get(c, 0) for c in live) + loops + sweeps
+        # strict：模块级「只调了非判据函数」不算判据。module 侧用 strict，__main__ 侧不用——
+        # `main()` 里 `for fn in [...]: fn()` 这种动态调用 AST 认不出判据，只有真跑才知道，
+        # 而 __main__ 块本来就是「退子进程真跑」的依据，宁可多跑一次也不能判成 NOTEST。
+        return (_direct(nodes) + len(live) + sum(score.get(c, 0) for c in live)
+                + loops + sweeps + (0 if strict else len(bare)))
 
     mod, in_main = 0, 0
     for node in t.body:
@@ -204,7 +247,7 @@ def _judgement_counts(path):
                 continue
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
-        mod += _block([node])
+        mod += _block([node], strict=True)
     return mod, in_main
 
 
