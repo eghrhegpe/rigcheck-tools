@@ -777,6 +777,16 @@ def gate_glb(path, intent="bind"):
 # ── 通用自交（P2，2026-12-13）：独立判据，可单独豁免但不能静默跳过 ─────
 SELF_INTERSECT_MAX_TRI = 120_000     # 面数闸门：超过就不硬跑；如实报「未判」，不冒充 PASS
 SELF_INTERSECT_MAX_CAND = 4_000_000  # 同桶候选预算：超过不报数字（11% 采样值会误导）
+SELF_INTERSECT_MAX_EV = 60_000       # 深度分档要逐对深度 → 证据条数上限必须放开（四版实测 ≤9k）
+
+# 穿透深度四档（2026-12-15）：**绝对毫米**，不是相对对角线。
+# 依据（docs 验收矩阵 §六·五）：Style3D 衣物碰撞 Object Distance 2–3 mm 起步、自碰撞 1.5 mm；
+# 研究级工作把接触分 >20 mm 深穿 / <5 mm 浅叠。DCC 工具本身不给阈值（Blender 只有开/关），
+# 所以这里的三条线是「行业量级锚 + 本项目取值」，写进 ADR-016，不是抄来的标准。
+SI_DEEP_MM = 20.0     # ≥ 此值：必修（布料/皮肤穿透到这个深度，任何姿态都会穿出来）
+SI_MID_MM = 5.0       # 5–20 mm：需目检（可能是层叠，也可能被遮住）
+SI_SHALLOW_MM = 2.0   # 2–5 mm：读数（比布料碰撞厚度还浅，多为缝合级）
+UNIT_MM = 1000.0      # 模型单位 = 米（四版 diag 1330 mm 实测印证）
 # --quick 不再用「截断扫描」——2026-12-13 实测它只覆盖模型一部分：
 # 90k 件 cap=40 万只测到 y>75 的薄片（20 处），y≈74.7 那层（占一半以上）完全没碰。
 # 截断按桶遍历顺序进行，等于从模型中间切一刀，不是随机抽样。
@@ -821,6 +831,51 @@ def structure_rows(checks):
          exec="UNVERIFIED")
 
 
+def _si_y_txt(bands):
+    """深穿的高度分布：集中一处 vs 散在全身，处置完全不同，所以判词里必须给。"""
+    if not bands.get("deep_y"):
+        return ""
+    lo, hi = bands["deep_y"]
+    return f"；深穿高度 y {lo:g}–{hi:g}（中位 {bands['deep_y_med']:g}）"
+
+
+def _si_depth_bands(r):
+    """按绝对毫米给穿模对分档（逐对深度，不靠分位数的平均数）。
+
+    分位数会掩盖形状：p50 1.2 mm 的同一份资产，可能同时有 40 mm 的深穿；
+    只报 p50/max 会让「37 处深穿」藏在「max 40.9mm」一个数字里。分档就是把形状说出来。
+    """
+    ev = [e for e in (r.get("evidence") or [])
+          if e.get("face_b") is not None and e.get("depth") is not None
+          and e.get("type") in ("TRANSVERSE", "EDGE_PIERCE")]
+    b = {"deep": 0, "mid": 0, "shallow": 0, "touch": 0, "max_mm": 0.0}
+    ys = []
+    for e in ev:
+        d = float(e["depth"]) * UNIT_MM
+        b["max_mm"] = max(b["max_mm"], d)
+        if d >= SI_DEEP_MM:
+            b["deep"] += 1
+            if e.get("position"):
+                ys.append(float(e["position"][1]))
+        elif d >= SI_MID_MM:
+            b["mid"] += 1
+        elif d >= SI_SHALLOW_MM:
+            b["shallow"] += 1
+        else:
+            b["touch"] += 1
+    # 深穿落在哪一段高度：集中在一处（如脚/鞋内外层）与散在全身，处理方式完全不同
+    if ys:
+        ys.sort()
+        b["deep_y"] = (round(ys[0], 3), round(ys[-1], 3))
+        b["deep_y_med"] = round(ys[len(ys) // 2], 3)
+    else:
+        b["deep_y"] = None
+        b["deep_y_med"] = None
+    # 证据被截断时不能说「没有深穿」——如实标注
+    b["incomplete"] = bool(r.get("evidence_truncated"))
+    return b
+
+
 def self_intersect_row(path, checks):
     """把自交结果作为**一条独立 row** 加进 checks。
 
@@ -841,7 +896,8 @@ def self_intersect_row(path, checks):
         return
     try:
         import self_intersect as SI
-        r = SI.check_file(path, max_candidates=SELF_INTERSECT_MAX_CAND)
+        r = SI.check_file(path, max_candidates=SELF_INTERSECT_MAX_CAND,
+                          max_report=SELF_INTERSECT_MAX_EV)
     except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过")
@@ -885,11 +941,49 @@ def self_intersect_row(path, checks):
            "position": e.get("position")} for e in _all_ev[:5]]
     ev = [e for e in ev if e["face_a"] is not None
           and e["type"] != "DEGENERATE_GEOMETRY"] or ev
+    _ev_depth = {id(e): float(e.get("depth") or 0) for e in _all_ev if isinstance(e, dict)}
+    _all_ev = sorted(_all_ev, key=lambda e: -_ev_depth.get(id(e), 0.0))
     if r["status"] == "FAIL":
-        _row(checks, "SELF_INTERSECT", "BLOCKED",
-             f"真穿模 {r['intersection_pairs']} 处{depth}{note}"
-             + (f"；首处位置 {ev[0]['position']}（face_a={ev[0]['face_a']}）" if ev else ""),
-             "按 evidence 的 face_a/face_b 定位后改模或重生成" + tip_full, evidence=ev)
+        bands = _si_depth_bands(r)
+        top_deep = [{"face_a": e.get("face_a"), "face_b": e.get("face_b"),
+                     "type": e.get("type"), "position": e.get("position"),
+                     "depth_mm": round(float(e.get("depth") or 0) * UNIT_MM, 2)}
+                    for e in (r.get("evidence") or [])
+                    if e.get("face_b") is not None and e.get("depth") is not None
+                    and float(e["depth"]) * UNIT_MM >= SI_MID_MM]
+        top_deep.sort(key=lambda e: -e["depth_mm"])
+        top_deep = top_deep[:5]
+        if ev and top_deep:
+            ev = top_deep
+        band_txt = (f"≥{SI_DEEP_MM:g}mm {bands['deep']} 处 / "
+                    f"{SI_MID_MM:g}–{SI_DEEP_MM:g}mm {bands['mid']} 处 / "
+                    f"{SI_SHALLOW_MM:g}–{SI_MID_MM:g}mm {bands['shallow']} 处 / "
+                    f"<{SI_SHALLOW_MM:g}mm {bands['touch']} 处")
+        if bands["deep"]:
+            _row(checks, "SELF_INTERSECT", "BLOCKED",
+                 f"深穿 {bands['deep']} 处（≥{SI_DEEP_MM:g}mm，最深 {bands['max_mm']:.1f}mm）；"
+                 f"分档：{band_txt}{_si_y_txt(bands)}{depth}{note}"
+                 + (f"；首处位置 {ev[0]['position']}（face_a={ev[0]['face_a']}）" if ev else ""),
+                 f"先修深穿那 {bands['deep']} 处（evidence 已按深度排序），"
+                 f"5–20mm 的 {bands['mid']} 处目检后记 known_limits" + tip_full,
+                 evidence=ev)
+        elif bands["mid"]:
+            _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+                 f"无 ≥{SI_DEEP_MM:g}mm 深穿；中档 {bands['mid']} 处需目检（{SI_MID_MM:g}–{SI_DEEP_MM:g}mm，"
+                 f"最深 {bands['max_mm']:.1f}mm）；分档：{band_txt}{_si_y_txt(bands)}{depth}{note}",
+                 "中档逐处出图目检：被遮住的记 known_limits，露在外面的修" + tip_full,
+                 evidence=ev)
+        elif bands["incomplete"]:
+            # 证据被截断时不能说「没有深穿」：截断发生在排序之后，理论上深的不该被切掉，
+            # 但上限是人设的，一旦撞上就如实降级，不给 PASS。
+            _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+                 f"证据被截断（上限 {SELF_INTERSECT_MAX_EV} 对）：已见最高 {bands['max_mm']:.1f}mm，"
+                 "深穿是否为零无法确认", "提高 SELF_INTERSECT_MAX_EV 或独立跑 self_intersect.py 复判",
+                 exec="UNVERIFIED")
+        else:
+            _row(checks, "SELF_INTERSECT", "PASS",
+                 f"无 ≥{SI_MID_MM:g}mm 穿透；全部 {bands['shallow'] + bands['touch']} 处 ≤{SI_MID_MM:g}mm"
+                 f"（比布料碰撞厚度还浅）；分档：{band_txt}{depth}{note}")
     elif r["status"] == "WARN":
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"

@@ -233,6 +233,33 @@ class DiscriminationAudit(unittest.TestCase):
         row = self._row(r, "BURIED_SHEET")
         self.assertEqual(row["level"], "PASS", row["detail"])
 
+    # ── T7 穿透深度四档（2/5/20 mm，矩阵 L2-04）───────────────
+    def test_T7_band_classifier_counts_exactly(self):
+        """档位是闭开区间：[20,∞) 深 / [5,20) 中 / [2,5) 浅 / [0,2) 接触级。
+
+        边界值最容易写错，所以逐个钉：1.9 落 touch、2.0 落 shallow、5.0 落 mid、20.0 落 deep。
+        单位是米（模型 1.0 = 1 m，四版 diag 1330 mm 印证），所以 evidence 里写 0.0019 = 1.9 mm。
+        """
+        r = {"evidence": [
+            {"face_a": i, "face_b": i + 1, "type": "TRANSVERSE", "depth": d}
+            for i, d in enumerate([0.0019, 0.0020, 0.0049, 0.0050, 0.0199, 0.0200])
+        ], "evidence_truncated": False}
+        b = s3gate._si_depth_bands(r)
+        self.assertEqual(b["touch"], 1, b)      # 1.9mm
+        self.assertEqual(b["shallow"], 2, b)    # 2.0 / 4.9mm
+        self.assertEqual(b["mid"], 2, b)        # 5.0 / 19.9mm
+        self.assertEqual(b["deep"], 1, b)       # 20.0mm
+        self.assertAlmostEqual(b["max_mm"], 20.0, places=6)
+
+    def test_T7b_deep_pair_blocks_and_names_the_count(self):
+        _two_boxes(os.path.join(self.tmp, "deep.obj"), rot=0.0, off=(0.15, 0.15, 0.0))
+        r = self._gate("deep.obj")
+        row = self._row(r, "SELF_INTERSECT")
+        self.assertEqual(row["level"], "BLOCKED")
+        self.assertIn("深穿", row["detail"])
+        self.assertIn("≥20mm", row["detail"])
+
+
     # ── T6 / T7 翻向与零 UV 不阻断 ───────────────────────────────
     def test_T6_flipped_face_reports_but_does_not_block(self):
         p = os.path.join(self.tmp, "flip.obj")
