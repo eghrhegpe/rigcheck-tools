@@ -10,6 +10,7 @@
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +33,32 @@ def _clean_env():
 def _git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, env=_clean_env(),
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class SaveKeyMatchesLookupTest(unittest.TestCase):
+    """查表键与落盘键必须同口径：漏传 paths 时命中率恒 0，而单看一次运行看不出来。"""
+
+    def test_second_call_hits_with_paths(self):
+        tmp = Path(tempfile.mkdtemp())
+        old_dir = GC.CACHE_DIR
+        GC.CACHE_DIR = tmp
+        GC.GATE_SCOPE["zz_probe"] = ["_rigcheck"]
+        GC.GATE_PATHS["zz_probe"] = {"_rigcheck": (":(top,glob)*.py",)}
+        calls = []
+        try:
+            def fn():
+                calls.append(1)
+                print("body-ok")
+                return 0
+            rc1 = GC.cached("zz_probe", fn)
+            rc2 = GC.cached("zz_probe", fn)
+        finally:
+            GC.CACHE_DIR = old_dir
+            GC.GATE_SCOPE.pop("zz_probe", None)
+            GC.GATE_PATHS.pop("zz_probe", None)
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual((rc1, rc2), (0, 0))
+        self.assertEqual(len(calls), 1, "第二次没命中：落盘键与查表键不同口径")
 
 
 class ScopeKeyTest(unittest.TestCase):
@@ -99,12 +126,68 @@ class ScopeKeyTest(unittest.TestCase):
         self.assertNotEqual(before, self.key({"_rigcheck": (".",)}), "本仓没被限定时不该窄化")
 
 
+class ToolRepoNarrowTest(unittest.TestCase):
+    """工具仓的路径表必须是 `*.py` 而不是 `.`：子目录脚本改动不该让 table 判词失效。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "docs").mkdir()
+        (root / "bind").mkdir()
+        (root / "docs" / "016.md").write_text("v1\n", encoding="utf-8")
+        (root / "run.py").write_text("x=1\n", encoding="utf-8")
+        (root / "bind" / "views.py").write_text("y=1\n", encoding="utf-8")
+        _git(root, "init", "-q")
+        _git(root, "add", "-A")
+        _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
+        self.root = root
+        self._old_root = GC.ROOT
+        GC.ROOT = root
+        self._old_env = {k: os.environ.get(k) for k in _LEAK}
+        for k in _LEAK:
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        GC.ROOT = self._old_root
+        for k, v in self._old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.tmp.cleanup()
+
+    def key(self):
+        return GC.tree_key(scope=(".",), paths={".": GC.GATE_PATHS["table"]["_rigcheck"]})
+
+    def test_subdir_script_change_does_not_invalidate(self):
+        before = self.key()
+        (self.root / "bind" / "views.py").write_text("y=2\n", encoding="utf-8")
+        self.assertEqual(before, self.key(), "子目录脚本改动不该让 table 判词失效")
+
+    def test_root_script_change_does_invalidate(self):
+        before = self.key()
+        (self.root / "run.py").write_text("x=2\n", encoding="utf-8")
+        self.assertNotEqual(before, self.key(), "根级脚本一改，tool-index 必须重算")
+
+
 class ScopeTableTest(unittest.TestCase):
     def test_table_paths_cover_all_read_entries(self):
         """table 闸的路径表必须把 docs 与根 README 都列进来（加块进了根 README 就会漏）。"""
         lim = GC.GATE_PATHS["table"]["."]
         self.assertIn("docs", lim)
         self.assertIn("README.md", lim)
+
+    def test_reports_paths_cover_block_sources(self):
+        """账仓窄化必须覆盖 docgen.SOURCES 里引用的每个 reports 路径，漏一个就是静默旧判词。"""
+        import re
+        src = (Path(GC.HERE) / "docgen.py").read_text(encoding="utf-8")
+        need = set(re.findall(r'"_rigcheck/reports/([A-Za-z0-9_\-./*]+)"', src))
+        tops = {n.split("/")[0] for n in need if not n.endswith("*")} | \
+               {n.split("/")[0] for n in need if n.endswith("*")}
+        tops = {t for t in tops if t and "*" not in t}
+        lim = set(GC.GATE_PATHS["table"]["_rigcheck/reports"])
+        missing = {t for t in tops if t not in lim}
+        self.assertFalse(missing, "账仓窄化漏了真源：%r" % sorted(missing))
 
     def test_table_scope_includes_tool_repo(self):
         """table 读工具仓 HEAD 与脚本：scope 里没有 _rigcheck 就永远不失效。"""

@@ -59,7 +59,16 @@ GATE_SCOPE = {
 # 漏了的表现是「改了但没红」，所以加路径时配一条负控（tests/test_gate_cache_scope.py）。
 GATE_PATHS = {
     # table 渲染/校验：docs/ 下全部生成块 + 根 README 的行内计数 + 工具仓 HEAD/脚本（仓 HEAD 已在键里）
-    "table": {".": ("docs", "README.md"), "_rigcheck": (".",)},
+    # 工具仓只读「根级 *.py 的盘上计数」（wip 提示）与 HEAD blob；子目录脚本由 HEAD 覆盖，
+    # 盘上改动影响不到 table 的判词。给 "." 等于没窄化——并行会话一改 bind/*.py 就全 miss。
+    # `:(top,glob)*.py`：只认工具仓**根级**脚本。裸 `*.py` 会递归匹配 bind/、core/ 下的件，
+    # 并行会话改一个子目录脚本就把 table 判词打穿（2026-12-15 实测）。
+    # 账仓只列 table 真正读的三个真源：`status.json`、`critique/ledger.json`、`uv/`。
+    # 其余（gate/ si/ topo/ 等读数）不是生成块的真源，却由各工具持续写入——
+    # 2026-12-15 实测：不窄化时账仓 status 68KB、几秒一变，table 判词永远命中不了。
+    "table": {".": ("docs", "README.md"),
+              "_rigcheck": (":(top,glob)*.py",),
+              "_rigcheck/reports": ("status.json", "critique", "uv")},
 }
 
 
@@ -234,5 +243,7 @@ def cached(name: str, fn) -> int:
     if key:
         # 闸门自己会写账（doctor 里的 status 就改写 reports/status.json）：按**跑完**的
         # 指纹落盘，否则每次冷跑都把「下一次的键」写坏 → 永远只能命中一次
-        save(name, tree_key(GATE_SCOPE.get(name)) or key, rc, text)
+        # 落盘键必须与查表键同口径（带 paths）——2026-12-15 修：这里漏传 paths，
+        # 窄化后存的是「整仓指纹」，查的是「窄化指纹」，两者永不相等 → 命中率 0%。
+        save(name, tree_key(GATE_SCOPE.get(name), GATE_PATHS.get(name)) or key, rc, text)
     return rc
