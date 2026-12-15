@@ -201,6 +201,10 @@ TOOLS = {
         "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
     },
+    "face_probe": {
+        "file": "face_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按面号出局部补丁证据图（红=靶面/浅灰=1环/深灰=2环，沿法向正视+偏40°斜视，WORKBENCH 材质色）：自己解析 OBJ 保面号逐位一致（导入器会重排），只出图不判 pass/fail；clip_start 必须压到 1e-5 否则毫米级补丁被裁掉",
+    },
     "hand_views": {
         "file": "hand_views.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手部取景+分指构造：PCA法线环拍 8 方位，四通道剪影/线框/测地/分区，出 sheet 与分区计数 JSON（不可达顶点不计入分区）",
