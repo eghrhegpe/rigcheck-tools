@@ -376,9 +376,9 @@ class OrientAuditSubshell(unittest.TestCase):
         path = os.path.join(self.tmp, "cube_flip1.obj")
         _write(path, v, [tuple(reversed(CUBE_F[0]))] + CUBE_F[1:])
         r = OA.face_codes(path, intersect=True)
-        d = r["inverted_by_confidence"]
+        d = r["inverted_by_confidence_faces"]
         self.assertEqual(d["both"], 1, d)                 # 单面反绕两口径都该看到
-        self.assertEqual(r["inverted_intersect_count"], 1)
+        self.assertEqual(r["inverted_intersect_faces"], 1)
         self.assertAlmostEqual(r["inverted_intersect_ratio"], 1 / 6, places=5)
         self.assertEqual(d["both"] + d["only_3a"] + d["only_3b"],
                          max(r["classes"][OA.C_INVERT], 0) + d["only_3a"])

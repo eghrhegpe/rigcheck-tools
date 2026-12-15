@@ -703,12 +703,12 @@ def face_codes(path, evidence=0, intersect=False):
             raise RuntimeError("[orient_audit] 3A/3B 面数不一致（%d vs %d）：两口径不可比"
                                % (len(a), len(codes)))
         both = sum(1 for x, y in zip(a, codes) if x == "I" and y == "I")
-        r["inverted_by_confidence"] = {
+        r["inverted_by_confidence_faces"] = {
             "both": both,
             "only_3a": sum(1 for x, y in zip(a, codes) if x == "I" and y != "I"),
             "only_3b": sum(1 for x, y in zip(a, codes) if x != "I" and y == "I"),
         }
-        r["inverted_intersect_count"] = both
+        r["inverted_intersect_faces"] = both
         r["inverted_intersect_ratio"] = round(both / max(len(codes), 1), 6)
     return r
 
@@ -775,8 +775,8 @@ def main(argv=None):
     print("        闭合壳 %d（里朝外 %d）｜ 非流形边 %d ｜ 参考冲突 %d ｜ 四边面折面 %d/%d"
           % (r["closed_components"], r["shell_inside_out_count"], r["nonmanifold_edges"],
              r["reference_conflict_faces"], r["jacobian"]["folded_quads"], r["quads"]))
-    if r.get("inverted_by_confidence"):
-        d = r["inverted_by_confidence"]
+    if r.get("inverted_by_confidence_faces"):
+        d = r["inverted_by_confidence_faces"]
         print("        硬证据（3A∩3B 都判倒置）%d 面 = 全模 %.2f%%｜仅 3A %d｜仅 3B %d｜参考强度 %s"
               % (d["both"], 100 * r["inverted_intersect_ratio"], d["only_3a"], d["only_3b"],
                  r.get("reference_scope")))
