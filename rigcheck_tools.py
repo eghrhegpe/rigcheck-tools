@@ -209,6 +209,10 @@ TOOLS = {
         "file": "normal_path_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "T21-b 法线路径归因：A原/Ap对照组(钉自己法线)/B翻绕序+重算法线/Bp翻绕序+钉旧法线 四个体，量顶点法线夹角 p50/p95/max 与平滑着色像素差；--cull 切双面/单面口径（双面会把背面法线翻回来，只测单口径会误判「翻不翻都行」）",
     },
+    "ao_face_sample": {
+        "file": "ao_face_sample.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "AO 条件扫描：UV 展开一次后换 AO 距离/面组重烘，逐面在 UV 三角形内取 3 内点采 AO（不栅格化）；AO 距离必须走 AO 节点 Distance（world.light_settings.distance 对 Cycles 烘焙无效，实测 md5 相同）；--flip 给翻面副本出前后对照",
+    },
     "uv_fill_audit": {
         "file": "uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "UV 口径审计：解析 fill（Σ逐面UV三角形面积）＋UV bbox＋岛数（共享边且两侧UV对得上才并）＋塌陷面＋uv/3d 畸变，并用全白 EMIT 烘焙数实占 texel 与 fill 互校（texel/fill≈1 才说明面积算法与 UV 应用都对）；用来判「低填充率是 bug 还是岛太多」",

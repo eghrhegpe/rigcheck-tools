@@ -100,7 +100,7 @@ def _bake_to(ob, img, samples, sc_engine, path):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
-    sc.cycles.samples = samples
+    sc.cycles.samples = 1 if sc_engine == "EMIT" else samples
     sc.cycles.seed = 0
     sc.render.bake.margin = 4
     sc.render.bake.use_clear = True
@@ -116,6 +116,7 @@ def _bake_to(ob, img, samples, sc_engine, path):
 
 
 def bake_ao(ob, res, samples, dist, path):
+    """AO 距离走 AO 节点（`world.light_settings.distance` 对 Cycles 烘焙无效，实测 md5 相同）。"""
     me = ob.data
     me.materials.clear()
     mat = bpy.data.materials.new("bake")
@@ -124,18 +125,19 @@ def bake_ao(ob, res, samples, dist, path):
     for n in list(nt.nodes):
         nt.nodes.remove(n)
     out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    ao_node = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao_node.inputs["Distance"].default_value = dist
+    ao_node.samples = max(1, min(16, samples))
     tex = nt.nodes.new("ShaderNodeTexImage")
     img = bpy.data.images.new("slot", res, res, alpha=False, float_buffer=False)
     tex.image = img
-    nt.links.new(tex.outputs["Color"], out.inputs["Surface"])
+    nt.links.new(ao_node.outputs["AO"], em.inputs["Color"])
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
     me.materials.append(mat)
     nt.nodes.active = tex
-    ls = getattr(bpy.context.scene.world, "light_settings", None)
-    applied = bool(ls is not None and hasattr(ls, "distance"))
-    if applied:
-        ls.distance = dist
-    AO_DIST_OK[0] = applied
-    return _bake_to(ob, img, samples, "AO", path)
+    AO_DIST_OK[0] = True
+    return _bake_to(ob, img, samples, "EMIT", path)
 
 
 def bake_emit_mask(ob, flipped, res, path):
