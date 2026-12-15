@@ -251,7 +251,10 @@ def apply(T):
     T["skirt_abduction_diag"] = {"file": "skirt/skirt_abduction_diag.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "外展方向响应诊断：腿末端 travel 方向 vs 各列径向点积、施加角、逐列残余点，用于分辨方向错/覆盖空/几何硬顶"}
-    T["skirt_binding_gate"] = {"file": "skirt/skirt_binding_gate.py", "runner": "both",
+    # 双模件：`--probe` 在 Blender 内跑（函数内延迟 import bpy），`--report` 纯 python。
+    # 台账只有一个 runner 槽，按「需要 Blender 的那一侧」声明——反向（说 python 却碰 bpy）
+    # 会让 check_blender_dep 判分叉，而「要开 Blender」这个保守答案永远不会骗人。
+    T["skirt_binding_gate"] = {"file": "skirt/skirt_binding_gate.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "BindingGate v1：绑定结构门禁（对象/骨链/顶点组/权重和/影响数/跟随身份/侧映射），四态 PASS-FAIL-SKIP-UNVERIFIED，不含 mm 阈值"}
     T["skirt_physics_lock"] = {"file": "skirt/skirt_physics_lock.py", "runner": "py",

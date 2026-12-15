@@ -49,6 +49,10 @@ EXPLICIT = {
     "MEASUREMENT_SENSITIVE": "WARN",      # 比值恶化、绝对未恶化——尺子换了不是东西坏了
     "INCOMPARABLE": "ERROR",              # 口径不同（rest/边集/采样/统计任一）→ 不许判 PASS
     "LEGACY_READONLY": "SKIP",            # v1 历史读数只读复现旧口径，不参与新判词
+    # —— 证据不足：跑没跑成 ≠ 通过（BindingGate v1 四态的第四态）——
+    # 语义是「数据不够 / 报告缺字段 / 工具没跑」，绝不能并进 PASS，也不能当 SKIP
+    # （SKIP = 该工况不适用，这里恰恰是适用但没证成），故与 INCOMPARABLE 同归 fail-closed。
+    "UNVERIFIED": "ERROR",
     # —— 工具拒绝执行（fail-closed）——
     "GUARD_BLOCKED": "ERROR", "REFUSED": "ERROR",
 }
