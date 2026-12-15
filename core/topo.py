@@ -110,6 +110,86 @@ def nonmanifold_edges(faces):
     return E[C >= 3]
 
 
+def vertex_link_stats(faces, nv=None):
+    """每个顶点的 **link（一环邻域）** 形态——非流形顶点的唯一判据来源（矩阵 L0-06）。
+
+    口径：把过 v 的面摊成一张图——
+      节点 = v 的邻居顶点（不含 v）
+      边   = 每个过 v 的多边形，取「去掉 v 之后」的边界路径（三角 1 条、四边 2 条、n 边 n−1 条）
+    流形条件：link **连通**且每个节点 **degree ≤ 2**：
+      · 闭合环（degree 全 2）  = 内部流形点
+      · 开放链（两个 degree 1）= 边界流形点
+      · 多个连通块（comp ≥ 2）  = 面扇断裂：两个面扇只在 v 处相接（真正的 bowtie vertex）
+      · 某节点 degree ≥ 3      = link 在该邻居处**分叉**（书脊式三面共边、共点多扇）
+
+    **不要**用「过 v 的面之间共享边就相邻」的面图来判：三张面共一条边时，面图是个三角环
+    （每个面节点 degree 都是 2，看着完全正常），真正的分叉出现在那根边的**另一个端点**上，
+    只有 link 图能看见。这是 2026-12-15 设计时踩过的坑，写在这里免得后人再想一遍。
+
+    退化面（同一个面里 v 出现两次）不参与该顶点的 link 构造，只在 `dup_face_at_vertex` 计数，
+    否则会把「面自身退化」算成「顶点拓扑坏」。
+
+    返回 dict（全部是长度 nv 的 int64 数组，除最后一项）：
+      link_components  连通块数（0 = 孤立顶点，没有面）
+      link_max_degree  link 上最大节点度（>2 即分叉）
+      link_edges       link 的边数（诊断用，闭合环 = 节点数）
+      fan_faces        过该顶点的有效面数
+      dup_face_at_vertex  该顶点上「自身退化」的面出现次数（标量）
+    """
+    faces = [list(p) for p in faces]
+    n = int(nv) if nv is not None else (1 + max((max(p) for p in faces if p), default=-1))
+    inc = {}
+    for fi, poly in enumerate(faces):
+        k = len(poly)
+        for i in range(k):
+            inc.setdefault(int(poly[i]), []).append((fi, i, poly))
+
+    link_comp = _np.zeros(n, dtype=_np.int64)
+    link_deg = _np.zeros(n, dtype=_np.int64)
+    link_edges = _np.zeros(n, dtype=_np.int64)
+    fan_faces = _np.zeros(n, dtype=_np.int64)
+    dup_faces = 0
+
+    for v, items in inc.items():
+        adj = {}
+        used = 0
+        for _fi, i, poly in items:
+            if poly.count(v) > 1:
+                dup_faces += 1          # 面自身绕了两圈，不是顶点的拓扑问题
+                continue
+            used += 1
+            seq = poly[i + 1:] + poly[:i]      # 从 v 的下一个顶点绕回到 v 的前一个
+            for a, b in zip(seq, seq[1:]):
+                if a == b:
+                    continue
+                adj.setdefault(a, set()).add(b)
+                adj.setdefault(b, set()).add(a)
+        fan_faces[v] = used
+        if not adj:
+            continue
+        seen = set()
+        comps = 0
+        for s0 in adj:
+            if s0 in seen:
+                continue
+            comps += 1
+            stack = [s0]
+            seen.add(s0)
+            while stack:
+                x = stack.pop()
+                for y in adj[x]:
+                    if y not in seen:
+                        seen.add(y)
+                        stack.append(y)
+        link_comp[v] = comps
+        link_deg[v] = max(len(s) for s in adj.values())
+        link_edges[v] = sum(len(s) for s in adj.values()) // 2
+
+    return {"link_components": link_comp, "link_max_degree": link_deg,
+            "link_edges": link_edges, "fan_faces": fan_faces,
+            "dup_face_at_vertex": int(dup_faces)}
+
+
 def valence(n, edges):
     """每顶点度数。返回长度 n 的 int 数组。"""
     e = _np.asarray(edges, dtype=_np.int64).reshape(-1, 2)

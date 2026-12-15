@@ -80,8 +80,22 @@ def quad_fields(V, Q):
             "opp_edge_ratio": opp_ratio}
 
 
-def bowtie_mask(V, Q):
-    """→ bool(q)：四边形是否为「真蝶形」（投影后自交）。
+def warped_quad_mask(V, Q):
+    """→ bool(q)：四边形投影后是否自交（扭面 / warped quad）。
+
+    **术语更正（2026-12-15）**：本函数原名 `bowtie_mask`，与图论/网格修复文献里的
+    «bowtie vertex» 撞名，但两者不是一件事——
+
+      · 文献的 bowtie vertex = **非流形顶点**：两个面扇共用同一顶点、umbrella 断裂
+        （见 Autodesk Alias《Mesh Repair》、mesh repairing 综述的 umbrella 定义）。
+        拓扑性质，与几何无关，本函数判不了。
+      · 本函数判的是**几何畸变**：把四边形投到自己的主平面上，两条对边是否相交。
+        凸四边形永远不相交；自交说明这张「面」已经不是简单四边形（折叠/扭结）。
+
+    真正的非流形顶点检测见 `core/topo.vertex_link_stats` + `nonmanifold_vertex.py`（L0-06）。
+    `bowtie_mask` 作为兼容别名保留（读数 JSON 里的键 `quad.bowtie` 也照旧），
+    但新代码、新文档、新结论一律用 `warped_quad` / `WARPED_QUAD`。
+
 
     判据必须用**边**相交（ab×cd 或 bc×da），不能用对角线：凸四边形的两条对角线
     本来就相交，用对角线判会把 99% 的正常面打成蝶形（踩过）。
@@ -113,6 +127,10 @@ def bowtie_mask(V, Q):
                (cross2(p1, p2, p3) * cross2(p1, p2, p4) < 0)
 
     return seg_hit(a, b, c, d) | seg_hit(b, c, d, a)
+
+
+# 兼容别名：老调用方（tests/test_quadq.py、旧读数脚本）不用改；新代码用 warped_quad_mask。
+bowtie_mask = warped_quad_mask
 
 
 def bowtie_stats(qf, bt, face_idx=None, V=None, Q=None):
@@ -368,7 +386,7 @@ def summarize(V, faces):
     qf = quad_fields(V, Q)
     st = vertex_stats(n, faces, E)
     sing = singular_clusters(n, E, st["valence"], st["boundary"])
-    bst = (bowtie_stats(qf, bowtie_mask(V, Q), qi, V, Q) if qi.size
+    bst = (bowtie_stats(qf, warped_quad_mask(V, Q), qi, V, Q) if qi.size
            else {"bowtie": 0, "bowtie_area_pct": None, "bowtie_big": None,
                  "bowtie_needle": None, "bowtie_widest": None, "bowtie_hot": []})
     arr95 = area_ratio_p95(V, faces, E)
