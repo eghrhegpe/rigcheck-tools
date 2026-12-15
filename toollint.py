@@ -219,20 +219,45 @@ def _script_refs(here: Path):
         _d = here / _sub
         if _d.is_dir():
             _roots += sorted(_d.glob("test_*.py"))
+    import gate_cache                  # 按文件事实的通用小缓存（mtime+size 键）
     for p in _roots:
         if p.name == "__init__.py":
             continue
-        t = p.read_text(encoding="utf-8", errors="replace")
-        mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
-        # 族目录写法（2026-12-12 分层）：`from uv.uv_x import a` 的模块是 `uv.uv_x`，
-        # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖
-        for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+([A-Za-z0-9_]+)", t, re.M):
-            mentioned.add(_m.group(1).split(".")[-1])
-            mentioned.add(_m.group(2))
-        mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
-        refs[p.stem] = mentioned
+        entry = _mentions_of(p, gate_cache)
+        refs[p.stem] = entry
+    gate_cache.facts_flush()
     _REFS_CACHE[_key] = refs
     return refs
+
+
+def _mentions_of(p: Path, gate_cache) -> set:
+    """单个文件「提到了哪些 stem」。
+
+    抽出来只为挂缓存：2026-12-15 实测 `--fast` 每次提交都把 1070 个 .py（9MB）读一遍
+    再跑三条正则，5s 有 2.7s 是纯读盘——而一次提交改不了几个文件。
+    键是 (相对路径, mtime_ns, size)，正则口径一个字没动。
+    """
+    rel = p.as_posix()               # 绝对路径当键：同一个文件在不同仓根下不会串味
+    try:
+        st = p.stat()
+    except OSError:
+        st = None
+    sig = (st.st_mtime_ns, st.st_size) if st else None
+    if sig is not None:
+        hit = gate_cache.facts_get("toollint_mentions", rel, sig)
+        if hit is not None:
+            return set(hit)
+    t = p.read_text(encoding="utf-8", errors="replace")
+    mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
+    # 族目录写法（2026-12-12 分层）：`from uv.uv_x import a` 的模块是 `uv.uv_x`，
+    # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖
+    for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+([A-Za-z0-9_]+)", t, re.M):
+        mentioned.add(_m.group(1).split(".")[-1])
+        mentioned.add(_m.group(2))
+    mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
+    if sig is not None:
+        gate_cache.facts_put("toollint_mentions", rel, sig, sorted(mentioned))
+    return mentioned
 
 
 def has_entry(stem: str, refs: dict, tool_stems: set[str]) -> bool:

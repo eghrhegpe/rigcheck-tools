@@ -28,6 +28,8 @@
 from __future__ import annotations
 
 import argparse
+
+import gate_cache
 import json
 import os
 import pathlib
@@ -122,23 +124,44 @@ def scan_all() -> dict[str, list[dict]]:
             if not fn.endswith(".py"):
                 continue
             p = pathlib.Path(root) / fn
+            rel = str(p.relative_to(ROOT))
             try:
-                lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+                st = p.stat()
             except OSError:
                 continue
-            rel = str(p.relative_to(ROOT))
-            for i, raw in enumerate(lines, 1):
-                if not raw.strip():
-                    continue
-                for name, (crx, lrx, hrx) in rxs.items():
-                    hc = bool(crx and crx.search(raw))
-                    hl = bool(lrx and lrx.search(raw))
-                    hh = bool(hrx and hrx.search(raw))
-                    if hc or hl or hh:
-                        rows[name].append({"file": rel, "line": i, "raw": raw,
-                                           "text": raw.strip()[:96],
-                                           "has_const": hc, "has_lit": hl, "has_hint": hh})
+            sig = (st.st_mtime_ns, st.st_size)
+            # 按文件缓存命中：这份扫描是「逐行 × 每条阈值 × 3 条正则」的纯 CPU 活，
+            # 2026-12-15 实测全仓 5s；一次提交改不了几个 .py，命中率接近 100%。
+            hit = gate_cache.facts_get("thresholds", rel, sig)
+            if hit is None:
+                hit = _scan_file(p, rel, rxs)
+                gate_cache.facts_put("thresholds", rel, sig, hit)
+            for name, items in hit.items():
+                if items:
+                    rows[name].extend(items)
+    gate_cache.facts_flush()
     return rows
+
+
+def _scan_file(p: pathlib.Path, rel: str, rxs) -> dict:
+    """单文件逐行套阈值正则，返回 {阈值名: [命中行]}（空名也留着，缓存才有意义）。"""
+    out: dict[str, list[dict]] = {n: [] for n in rxs}
+    try:
+        lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return out
+    for i, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        for name, (crx, lrx, hrx) in rxs.items():
+            hc = bool(crx and crx.search(raw))
+            hl = bool(lrx and lrx.search(raw))
+            hh = bool(hrx and hrx.search(raw))
+            if hc or hl or hh:
+                out[name].append({"file": rel, "line": i, "raw": raw,
+                                  "text": raw.strip()[:96],
+                                  "has_const": hc, "has_lit": hl, "has_hint": hh})
+    return out
 
 
 def const_value(name: str):

@@ -20,9 +20,11 @@ from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（
 
 import hashlib
 import io
+import json
 import contextlib
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -263,3 +265,65 @@ def cached(name: str, fn) -> int:
         # 窄化后存的是「整仓指纹」，查的是「窄化指纹」，两者永不相等 → 命中率 0%。
         save(name, tree_key(GATE_SCOPE.get(name), GATE_PATHS.get(name)) or key, rc, text)
     return rc
+
+# ── 按文件事实的通用小缓存（2026-12-15）──
+# 背景：`toollint --fast` 的 `_script_refs`（读 1070 个 .py 找 import/字面量引用，5s）与
+# `check_thresholds.scan_all`（逐行套 3 条正则，5s）**各自把整棵工具仓读了一遍**，
+# 而这两份事实只跟单个文件的内容有关。这里按 (相对路径, mtime_ns, size) 记下来：
+# 只重算改过的文件，命中率在提交期接近 100%（一个提交动不了几个 .py）。
+#
+# 为什么用 mtime+size 而不是内容 sha：算 sha 要先读文件，省下的正是那次读。
+# 代价是「同 size 同 mtime 的内容替换」认不出来——那是 cp -p / 时间戳手术才会出现的形状，
+# 本仓没有这种写法；真要防，删掉 `.gate_cache/facts_*.json` 即可让缓存从零建。
+_FACTS: dict[str, dict] = {}
+_FACTS_DIRTY: set[str] = set()
+
+
+def _facts_path(tag: str):
+    return CACHE_DIR / f"facts_{tag}.json"
+
+
+def facts_load(tag: str) -> dict:
+    if tag not in _FACTS:
+        try:
+            _FACTS[tag] = json.loads(_facts_path(tag).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _FACTS[tag] = {}
+    return _FACTS[tag]
+
+
+def facts_get(tag: str, rel: str, sig: tuple):
+    """命中的缓存值；未命中返回 None（调用方自己算，再 `facts_put`）。"""
+    hit = facts_load(tag).get(rel)
+    if not hit:
+        return None
+    if tuple(hit.get("sig") or ()) != tuple(sig):
+        return None
+    return hit.get("v")
+
+
+def facts_put(tag: str, rel: str, sig: tuple, value) -> None:
+    facts_load(tag)[rel] = {"sig": list(sig), "v": value}
+    _FACTS_DIRTY.add(tag)
+
+
+def facts_flush() -> None:
+    """落盘。原子替换：提交期多条闸并行，同一 tag 可能被两个进程同时写。"""
+    import os
+    import tempfile
+    for tag in list(_FACTS_DIRTY):
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            dst = _facts_path(tag)
+            fd, tmp = tempfile.mkstemp(dir=str(CACHE_DIR), prefix=".tmp-", suffix=".partial")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(_FACTS[tag], f, ensure_ascii=False)
+                os.replace(tmp, dst)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+            _FACTS_DIRTY.discard(tag)
+        except OSError as e:
+            # 写不进去只是「下次重算」，但要说出来——静默失败会让缓存永远建不起来还没人知道
+            print(f"gate_cache/facts_{tag}：缓存写不进去（{e}），本轮结果照用", file=sys.stderr)
