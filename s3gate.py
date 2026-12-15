@@ -334,8 +334,19 @@ def gate_obj(path, intent="bind"):
     for lv, title, detail, action in rows:
         if title in _skip:
             continue
-        _row(checks, _code.get(title, title),
-             {"OK": "PASS", "WARN": "PASS_WITH_LIMITS", "BLOCKED": "BLOCKED"}[lv], detail, action or "")
+        # 两种「不是测量」的行必须在 exec 上说出来（2026-12-15 区分力审计）：
+        #   · 判不出 —— 样本太小/判据不适用，原来记 OK，下游读起来跟"已验证"没差别；
+        #   · 预测   —— 面骨比在白模阶段没有骨数，是 tri÷常数（rigfit 自己写着"预测"）。
+        # 只改标签不改判定等级：这一层是"诚实"，不是"加闸"。
+        _ex = "OK"
+        if "判不出" in detail or "预测" in detail:
+            _ex = "UNVERIFIED"
+        _lv = {"OK": "PASS", "WARN": "PASS_WITH_LIMITS", "BLOCKED": "BLOCKED"}[lv]
+        if _ex == "UNVERIFIED" and _lv == "PASS":
+            # 不变式：UNVERIFIED 不得配 PASS（`_row()` 会直接抛）。判不出/预测的行降到
+            # PASS_WITH_LIMITS——上限是"提醒"，不是"通过"；真要当门槛仍走结构层/出口闸。
+            _lv = "PASS_WITH_LIMITS"
+        _row(checks, _code.get(title, title), _lv, detail, action or "", exec=_ex)
 
     return checks, r
 

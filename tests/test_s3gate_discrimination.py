@@ -1,0 +1,261 @@
+"""test_s3gate_discrimination.py — 白模闸门的「区分力」审计：用合成件去对付每一条判据。
+
+不是再验一遍闸门写得对不对（那是 `test_s3gate_structure.py` 的事），而是问三件更难听的问题：
+
+  ① **它能红吗**（有负控吗）——一条永远不红/永远红的判据，等于没有判据；
+  ② **它红对人了吗**（有没有假红/结构盲区）——几何退化、轴对齐、内含壳这类；
+  ③ **它红得准吗**（分级还是二值）——0.1 mm 接触和 5 cm 深穿都算同一档，就分不了责任。
+
+做法：纯 stdlib 写几个几十面的合成件，`s3gate.gate()` 直接吃（s3gate 链路不依赖 Blender）。
+**约定**：`@unittest.expectedFailure` 的那些是「闸门宣称能判，但实测判不出/判过严」的已知洞；
+哪天补上，这行会变成 `unexpected success`，正好提醒来改本文与矩阵。
+
+清单（2026-12-15 审计，对应矩阵 L2-04 / L3-01 与 §五）：
+  T1 面骨比在 S3 只是 tri÷常数，与 TRI_BUDGET 共线 → 不是独立判据
+  T2 轴对齐深互穿 5 cm 被漏报（旋转 17° 就报）→ 硬边件的结构盲区
+  T3 旋转 30° 互穿能报出 → 证明 T2 是退化盲区，不是全坏
+  T4 完全内含的壳（盒中盒）无任何判据 → 「看不见的重复壳」能过闸
+  T5 两个完全重合的壳（重复面 12 片）能过闸
+  T6 单面翻向只报数不阻断 → 翻转不是出口条件
+  T7 零 UV 不阻断 → 矩阵 L3-01 写「硬」，闸门实际 rc=0
+  T8 完美立方体 + 结构严格模式 → BLOCKED：结构层对几何零检查
+  T9 「判不出」的行没标 UNVERIFIED → 下游读起来像「已验证」
+  T10 si_split 能把同件自卷/跨件层叠分开（这一件是能用的）
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import rigcheck_util  # noqa: E402
+
+rigcheck_util.ensure_utf8_stdio()
+import s3gate  # noqa: E402
+
+BOX_V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
+         (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
+BOX_F = [(1, 4, 3, 2), (5, 6, 7, 8), (1, 2, 6, 5), (2, 3, 7, 6), (3, 4, 8, 7), (4, 1, 5, 8)]
+
+
+def _box(path, s=0.1, off=(0.0, 0.0, 0.0), rot=0.0, flip=0, uv=False):
+    c, sn = math.cos(rot), math.sin(rot)
+    lines, faces = [], [list(q) for q in BOX_F]
+    if flip:
+        faces[flip - 1] = list(reversed(faces[flip - 1]))
+    for x, y, z in BOX_V:
+        X, Y = x * s, y * s
+        X, Y = X * c - Y * sn, X * sn + Y * c
+        lines.append("v %.6f %.6f %.6f" % (X + off[0], Y + off[1], z * s + off[2]))
+    if uv:                     # 6 面各占一块 UV 岛（做「有 UV」正控用）
+        for i in range(6):
+            u, v = (i % 3) * 0.33, (i // 3) * 0.5
+            lines += ["vt %.4f %.4f" % (u, v), "vt %.4f %.4f" % (u + 0.33, v),
+                      "vt %.4f %.4f" % (u + 0.33, v + 0.5), "vt %.4f %.4f" % (u, v + 0.5)]
+    for i, q in enumerate(faces):
+        if uv:
+            b = i * 4
+            lines.append("f " + " ".join("%d/%d" % (vi, b + k + 1) for k, vi in enumerate(q)))
+        else:
+            lines.append("f " + " ".join(str(vi) for vi in q))
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _two_boxes(path, rot=0.0, off=(0.05, 0.0, 0.0), s1=0.1, s2=0.1):
+    """一个 OBJ 里两个连通件；rot=0 时是「轴对齐退化构型」，rot≠0 是普通构型。"""
+    tmp_a, tmp_b = path + ".a", path + ".b"
+    _box(tmp_a, s=s1)
+    _box(tmp_b, s=s2, off=off, rot=rot)
+    la = Path(tmp_a).read_text(encoding="utf-8").strip().splitlines()
+    lb = Path(tmp_b).read_text(encoding="utf-8").strip().splitlines()
+    nv = sum(1 for x in la if x.startswith("v "))
+    out = list(la)
+    for ln in lb:
+        if ln.startswith("v "):
+            out.append(ln)
+        elif ln.startswith("f "):
+            idx = [int(t) + nv for t in ln.split()[1:]]
+            out.append("f " + " ".join(str(i) for i in idx))
+    Path(path).write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.remove(tmp_a)
+    os.remove(tmp_b)
+
+
+class DiscriminationAudit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="s3gate_disc_")
+
+    def _gate(self, name):
+        return s3gate.gate(os.path.join(self.tmp, name))
+
+    def _row(self, r, code):
+        for c in r["checks"]:
+            if c["code"] == code:
+                return c
+        self.fail("缺 %s 行" % code)
+
+    # ── T1 面骨比在 S3 不是独立判据 ───────────────────────────────
+    def test_T1_face_bone_ratio_is_tri_over_constant(self):
+        """面骨比 = tri ÷ BONES_MIN：白模没有骨，这一行是面数的另一种写法。"""
+        p = os.path.join(self.tmp, "b.obj")
+        _box(p)
+        r = self._gate("b.obj")
+        got = self._row(r, "FACE_BONE_RATIO")
+        self.assertIn("预测", got["detail"])           # 自己承认是预测值
+        expect = 12 / float(rigcheck_util.BONES_MIN)
+        self.assertIn("%d" % round(expect, 2) if expect >= 0.01 else "0", got["detail"])
+
+    def test_T1b_ratio_cannot_fire_before_tri_budget(self):
+        """可证：面骨比第一次转 WARN 需要 tri > 2000×BONES_MIN = 120,000，
+
+        而 pc 档预算 80,000 就先 BLOCKED 了——**白模阶段这一行永远不会先红**。
+        也就是说它不是第二条防线，是面数那条的复述（@150 骨那档更远：tri > 300,000）。
+        等 U2 有真骨数走「实测」分支，这条才重新有意义。
+        """
+        u = rigcheck_util
+        first_warn = u.RATIO_BAND_DOABLE * u.BONES_MIN
+        for tier in ("pc", "mobile", "vrchat-pc", "quest"):
+            self.assertGreater(first_warn, u.BUDGET_TIERS[tier]["tri"],
+                               "%s 档预算先红，面骨比才有独立意义" % tier)
+        first_warn_at_pc_bones = u.RATIO_BAND_DOABLE * u.BUDGET_TIERS["pc"]["bones"]
+        self.assertGreater(first_warn_at_pc_bones, u.BUDGET_TIERS["pc"]["tri"])
+
+    # ── T2 / T3 自交的退化盲区 ────────────────────────────────────
+    @unittest.expectedFailure
+    def test_T2_axis_aligned_deep_intersection_is_detected(self):
+        """轴对齐两盒互穿 5 cm（真穿模 12 处）——实测只报 contact，status=WARN。"""
+        _two_boxes(os.path.join(self.tmp, "ax.obj"), rot=0.0)
+        r = self._gate("ax.obj")
+        self.assertEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED")
+
+    def test_T3_rotated_overlap_is_detected(self):
+        """同样 5 cm 互穿，绕 Z 转 30° 后立刻 12 处 TRANSVERSE → 证明 T2 是退化盲区。"""
+        _two_boxes(os.path.join(self.tmp, "rt.obj"), rot=math.radians(30))
+        r = self._gate("rt.obj")
+        row = self._row(r, "SELF_INTERSECT")
+        self.assertEqual(row["level"], "BLOCKED", row["detail"])
+        self.assertIn("真穿模", row["detail"])
+
+    # ── T4 / T5 内含壳与重复壳 ───────────────────────────────────
+    @unittest.expectedFailure
+    def test_T4_fully_nested_shell_is_flagged(self):
+        """盒中盒：小盒完全包在大盒内，表面零相交 → 现无任何判据，白送面数与绑骨风险。"""
+        tmp_a = os.path.join(self.tmp, "big.obj")
+        _box(tmp_a, s=0.2)
+        la = Path(tmp_a).read_text(encoding="utf-8").strip().splitlines()
+        tmp_b = os.path.join(self.tmp, "small.obj")
+        _box(tmp_b, s=0.05)
+        lb = Path(tmp_b).read_text(encoding="utf-8").strip().splitlines()
+        nv = sum(1 for x in la if x.startswith("v "))
+        out = list(la) + [ln if ln.startswith("v ") else
+                          "f " + " ".join(str(int(t) + nv) for t in ln.split()[1:]) for ln in lb]
+        p = os.path.join(self.tmp, "nest.obj")
+        Path(p).write_text("\n".join(out) + "\n", encoding="utf-8")
+        r = self._gate("nest.obj")
+        codes = {c["code"] for c in r["checks"]}
+        self.assertTrue({"INNER_SHELL", "SHELL_INSIDE"} & codes,
+                        "没有任何一行在管「壳被整个包住」；现有行：%s" % sorted(codes))
+
+    @unittest.expectedFailure
+    def test_T5_coincident_duplicate_shell_is_blocked(self):
+        """两个完全重合的壳（12 片重复面）：实测 PASS_WITH_LIMITS + 共面 12 处，不进阻断。"""
+        _two_boxes(os.path.join(self.tmp, "dup.obj"), rot=0.0, off=(0.0, 0.0, 0.0))
+        r = self._gate("dup.obj")
+        self.assertEqual(self._row(r, "SELF_INTERSECT")["level"], "BLOCKED")
+
+    # ── T6 / T7 翻向与零 UV 不阻断 ───────────────────────────────
+    def test_T6_flipped_face_reports_but_does_not_block(self):
+        p = os.path.join(self.tmp, "flip.obj")
+        _box(p, flip=1)
+        r = self._gate("flip.obj")
+        row = self._row(r, "FLIP_SHEET")
+        self.assertIn("绕向冲突边", row["detail"])
+        self.assertNotIn("<", row["detail"])           # 4 条冲突边，已数出来
+        self.assertNotEqual(row["level"], "BLOCKED")
+
+    def test_T7_zero_uv_does_not_block(self):
+        """矩阵 L3-01 写「硬」，闸门实测只给 PASS_WITH_LIMITS —— 两处口径不一致，以闸门为准记录。"""
+        p = os.path.join(self.tmp, "nouv.obj")
+        _box(p)
+        r = self._gate("nouv.obj")
+        self.assertEqual(self._row(r, "UV_ABSENT")["level"], "PASS_WITH_LIMITS")
+        self.assertEqual(r["rc"], 0)
+
+    def test_T7b_has_uv_positive_control(self):
+        """有 UV 时该行不再报「零 vt」——证明 T7 不是「永远报同一句」。"""
+        p = os.path.join(self.tmp, "uv.obj")
+        _box(p, uv=True)
+        r = self._gate("uv.obj")
+        self.assertNotIn("零 vt", self._row(r, "UV_ABSENT")["detail"]
+                         if any(c["code"] == "UV_ABSENT" for c in r["checks"]) else "")
+
+    # ── T8 结构层对几何零检查 ────────────────────────────────────
+    def test_T8_structure_gate_is_geometry_blind(self):
+        """完美立方体 + --require-structure 也 BLOCKED：它查的是「有没有签字」，不是几何。"""
+        p = os.path.join(self.tmp, "perfect.obj")
+        _box(p)
+        r = self._gate("perfect.obj")
+        before = r["verdict"]
+        s3gate._escalate_structure(r, "")
+        after = "BLOCKED"
+        for c in r["checks"]:
+            after = s3gate._escalate(after, c["level"]) if hasattr(s3gate, "_escalate") else after
+        self.assertNotEqual(before, "BLOCKED")
+        self.assertEqual(r["verdict"], "BLOCKED", "结构严格模式没生效")
+
+    # ── T9 「判不出」与「预测」必须可区分于「已验证」 ─────────────
+    def test_T9_unjudgeable_rows_are_marked_unverified(self):
+        """8 个顶点的件：FACING / JOINT_LOOPS 明确写「判不出」→ exec 必须是 UNVERIFIED。
+
+        （2026-12-15 审计先测出这条是红的，随后把 s3gate 的 rigfit 映射改成按文案判
+        exec=UNVERIFIED，本条由 expectedFailure 转正——这就是审计闭环的样子。）
+        """
+        p = os.path.join(self.tmp, "tiny.obj")
+        _box(p)
+        r = self._gate("tiny.obj")
+        hit = 0
+        for code in ("FACING", "JOINT_LOOPS"):
+            row = self._row(r, code)
+            if "判不出" in row["detail"]:
+                hit += 1
+                self.assertEqual(row["exec"], "UNVERIFIED",
+                                 "%s 判不出却记 exec=%s" % (code, row["exec"]))
+        self.assertGreater(hit, 0, "这件本应触发「判不出」，判据口径变了要重看")
+        self.assertIn("FACING", r["unverified"])
+
+    def test_T9b_predicted_rows_are_marked_unverified(self):
+        """面骨比写「预测」→ 不能记成已验证（白模没有骨数，这是算术不是测量）。"""
+        p = os.path.join(self.tmp, "pred.obj")
+        _box(p)
+        r = self._gate("pred.obj")
+        row = self._row(r, "FACE_BONE_RATIO")
+        self.assertIn("预测", row["detail"])
+        self.assertEqual(row["exec"], "UNVERIFIED")
+        self.assertIn("FACE_BONE_RATIO", r["unverified"])
+
+    # ── T10 si_split 这件是能用的 ────────────────────────────────
+    def test_T10_si_split_separates_same_from_cross(self):
+        import contextlib
+        import io
+        import si_split
+        p = os.path.join(self.tmp, "sp.obj")
+        _two_boxes(p, rot=math.radians(30))
+        out = os.path.join(self.tmp, "sp.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            si_split.main([p, "--json", out])
+        j = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertGreater(j["cross"], 0)
+        self.assertEqual(j["same"], 0)
+        self.assertTrue(0.0 <= j["depth_rel_p50"] <= j["depth_rel_rel_max"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
