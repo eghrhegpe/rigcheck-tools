@@ -2918,6 +2918,33 @@ def cmd_toollint(a) -> int:
     return _gate("toollint", a, lambda: _toollint_body(a))
 
 
+_PROV_PATTERNS = {"toollint": ("_rigcheck/*.py", "docs/016-*.md"),
+                  "critique": ("_rigcheck/reports/critique/*.json", "_rigcheck/critique_log.py")}
+
+
+def _provenance_record(root: Path, consumer: str, mode: str) -> dict:
+    """一次判定的输入来源：整份 digest + 三种读数差异（工作树/索引/HEAD）。
+
+    为什么必须给差异：本机读工作树、CI 读干净检出，两边都绿不代表读的是同一批字节
+    （2026-12-15 两次假绿就是这个）。差异为 0 才允许把本机结论当 CI 结论。
+    """
+    import input_provenance as IP
+    rels = IP.corpus(root, list(_PROV_PATTERNS[consumer]))
+    prov = IP.bulk_stamp(root, rels, mode)
+    dm = IP.diff_modes(root, rels)
+    prov["consumer"] = consumer
+    prov["divergence"] = dm
+    return prov
+
+
+def _print_provenance(prov: dict) -> None:
+    dm = prov["divergence"]
+    pairs = " / ".join("%s:%d" % (k, v["count"]) for k, v in dm["pairs"].items())
+    print("来源：%s 读模式=%s 输入=%d digest=%s；三读数差异 %s（%s）"
+          % (prov["consumer"], prov["mode"], prov["count"], prov["digest"], pairs,
+             "可比" if dm["comparable"] else "不可比"))
+
+
 def _toollint_body(a) -> int:
     """工具索引覆盖率：`_rigcheck/*.py` 是否都在 `docs/016-*.md` 正文里挂过一行。
 
@@ -2931,7 +2958,16 @@ def _toollint_body(a) -> int:
     here = root / "_rigcheck"
     if not here.is_dir():
         here = HERE
-    return toollint.run(root, here)
+    rc = toollint.run(root, here)
+    mode = getattr(a, "read_mode", None) or "worktree"
+    prov = _provenance_record(root, "toollint", mode)
+    _print_provenance(prov)
+    out = getattr(a, "provenance_out", None)
+    if out:
+        Path(out).write_text(json.dumps({"consumer": "toollint", "rc": rc, "provenance": prov},
+                                        ensure_ascii=False, indent=1), encoding="utf-8")
+        print("来源指纹：%s" % out)
+    return rc
 
 
 def cmd_docdup(a) -> int:
@@ -3161,13 +3197,35 @@ def cmd_critique(a) -> int:
     否则下一轮就没人知道当初提过什么、实现了没有。
     """
     import critique_log
+    import input_provenance as IP
     root = Path(a.path).resolve()
     problems, infos = critique_log.check(root)
     for i in infos:
         print("· " + i)
     for p in problems:
         print("× " + p)
+    mode = getattr(a, "read_mode", None) or "worktree"
+    prov = _provenance_record(root, "critique", mode)
     print(f"\ncritique-check：{len(problems)} 个问题")
+    _print_provenance(prov)
+    if getattr(a, "provenance_out", None):
+        Path(a.provenance_out).write_text(
+            json.dumps({"consumer": "critique", "rc": 1 if problems else 0,
+                        "problems": len(problems), "provenance": prov},
+                       ensure_ascii=False, indent=1), encoding="utf-8")
+        print("来源指纹：%s" % a.provenance_out)
+    # 棘轮门槛：没有来源、来源变了、或拿工作树的绿去当 CI 基线 —— 一律不采纳
+    if getattr(a, "baseline", None):
+        base = json.loads(Path(a.baseline).read_text(encoding="utf-8"))
+        base_rels = IP.corpus(root, list(_PROV_PATTERNS["critique"]))
+        ok, why = IP.accept_baseline(root, base.get("provenance") or {},
+                                     require_mode=mode, rels=base_rels)
+        for w in why:
+            print(("· " if ok else "× ") + w)
+        if not ok:
+            print("\ncritique 棘轮：拒绝采纳该基线为证据")
+            return IP.UNJUDGED
+        print("critique 棘轮：基线来源一致，可作为对比基准")
     return 1 if problems else 0
 
 
@@ -7296,6 +7354,9 @@ def _parse_docs(sub, common):
     tl = sub.add_parser("toollint", help="工具索引覆盖率：_rigcheck/*.py 是否都在 docs/016 挂过一行",
                         parents=[common])
     tl.add_argument("path", nargs="?", default=".", help="仓库根")
+    tl.add_argument("--provenance-out", default=None, help="把结论 + 输入来源指纹落成 json")
+    tl.add_argument("--read-mode", default="worktree", choices=("worktree", "index", "committed"),
+                    help="声明本次实际读的是哪棵树（CI 用 committed）")
     tl.set_defaults(func=cmd_toollint)
 
     tb = sub.add_parser("table", help="文档生成块：机器可导出片段的生成/校验（--write 重写 / 默认只报）",
@@ -7374,6 +7435,11 @@ def _parse_docs(sub, common):
     cr = sub.add_parser("critique", help="锐评结论台账校验：预先声明的主题域 + 三档 + 证据必挂 + 落地必填",
                         parents=[common])
     cr.add_argument("path", nargs="?", default=".", help="仓库根")
+    cr.add_argument("--provenance-out", default=None, help="把本次结论 + 来源指纹落成 json")
+    cr.add_argument("--read-mode", default="worktree", choices=("worktree", "index", "committed"),
+                    help="声明本次实际读的是哪棵树（不许猜）")
+    cr.add_argument("--baseline", default=None,
+                    help="棘轮基线 json：来源指纹不一致/缺失则拒绝采纳（退出码 3）")
     cr.set_defaults(func=cmd_critique)
 
     fc = sub.add_parser("flowcheck", help="单资产 S0–S6 流程完整性体检（抓漏步骤/带病前进；全树请逐个资产跑）",

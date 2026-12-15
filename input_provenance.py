@@ -29,6 +29,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
@@ -139,6 +140,189 @@ def verify(root: Path, prov: dict) -> tuple[int, list[str]]:
             for it in prov.get("inputs", [])):
         msgs.append("注意：有输入是按 index 读的，与 HEAD 不一致——这类通过只在「索引即快照」时成立")
     return rc, msgs
+
+
+def corpus(root: Path, patterns: list[str]) -> list[str]:
+    """按 glob 收集相对路径（排序、去重）。供批量清单用。"""
+    root = Path(root)
+    out: list[str] = []
+    for pat in patterns:
+        for p in sorted(root.glob(pat)):
+            if p.is_file():
+                rel = p.relative_to(root).as_posix()
+                if rel not in out:
+                    out.append(rel)
+    return out
+
+
+@lru_cache(maxsize=8192)
+def _repo_of_dir(d: str) -> str | None:
+    """按**目录**缓存仓根：`provenance.probe` 一次要跑三条 git，566 个文件逐个问会拖到分钟级。"""
+    b = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True)
+    if b.returncode != 0:
+        return None
+    return b.stdout.decode("utf-8", "replace").strip() or None
+
+
+def _repo_of(p: Path) -> str | None:
+    return _repo_of_dir(str(Path(p).resolve().parent))
+
+
+def _group_by_repo(root: Path, rels: list[str]) -> dict:
+    """按「输入所在仓」分组：账仓嵌在工具仓里时，用外层仓问 `_rigcheck/x.py` 会一条都问不到。
+
+    这正是本工具当初要治的两个假绿之一（2026-12-15），所以分组必须在这里做，
+    不能指望调用方把仓拼对。
+    """
+    groups: dict = {}
+    base = Path(root)
+    for rel in rels:
+        rr = _repo_of(base / rel)
+        groups.setdefault(rr, []).append(rel)
+    return groups
+
+
+def _oids_git(root: Path, rels: list[str], mode: str) -> dict:
+    """一次 git 调用取一批 blob oid（index / committed）。"""
+    out: dict = {}
+    for repo, group in _group_by_repo(Path(root), rels).items():
+        if not repo:                        # 不在任何仓里：该模式下无身份
+            continue
+        repo = Path(repo)
+        # 子路径按「相对该仓根」算，不能靠前缀猜：账仓、嵌套工具仓、主仓三种情形前缀都不同
+        sub = []
+        for rel in group:
+            try:
+                sub.append((Path(root) / rel).resolve().relative_to(repo).as_posix())
+            except ValueError:
+                sub.append(rel)
+        if mode == "index":
+            b = subprocess.run(["git", "-C", str(repo), "ls-files", "-s", "--"] + sub,
+                               capture_output=True)
+            got = {}
+            for line in b.stdout.decode("utf-8", "replace").splitlines():
+                parts = line.split("\t")
+                if len(parts) == 2:
+                    got[parts[1]] = parts[0].split()[1]
+        else:
+            b = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", "HEAD", "--"] + sub,
+                               capture_output=True)
+            got = {}
+            for line in b.stdout.decode("utf-8", "replace").splitlines():
+                meta, _, path = line.partition("\t")
+                bits = meta.split()
+                if len(bits) >= 3 and bits[1] == "blob":
+                    got[path] = bits[2]
+        for rel, subrel in zip(group, sub):
+            if subrel in got:
+                out[rel] = got[subrel]
+    return out
+
+
+def _oids_worktree(root: Path, rels: list[str]) -> dict:
+    """工作树字节 → blob oid（与 index/HEAD 同一坐标，才可比）。`git hash-object` 一次问完。"""
+    out: dict = {}
+    for repo, group in _group_by_repo(Path(root), rels).items():
+        if not repo:
+            continue
+        repo = Path(repo)
+        b = subprocess.run(["git", "-C", str(repo), "hash-object", "--"] +
+                           [str(Path(root) / rel) for rel in group], capture_output=True)
+        for rel, oid in zip(group, b.stdout.decode("utf-8", "replace").split()):
+            out[rel] = oid
+    return out
+
+
+def oids(root: Path, rels: list[str], mode: str) -> dict:
+    if mode not in READ_MODES:
+        raise ValueError("读模式必须是 %s 之一，收到 %r" % ("/".join(READ_MODES), mode))
+    root = Path(root)
+    if mode == "worktree":
+        return _oids_worktree(root, rels)
+    return _oids_git(root, rels, mode)
+
+
+def manifest(root: Path, rels: list[str], mode: str = "worktree") -> dict:
+    """一批输入的整体身份：`{模式, 条数, digest}`。
+
+    为什么用 blob oid 而不是各自 sha256：worktree 用 `git hash-object`、index 用
+    `git ls-files -s`、HEAD 用 `git ls-tree` 都产出同一种 oid，三种读数才**能互相比较**；
+    各算一份 sha256 的话，「工作树 vs 索引」这种差异永远说不清。
+    """
+    o = oids(root, rels, mode)
+    payload = "\n".join("%s\t%s" % (k, o[k]) for k in sorted(o))
+    return {"mode": mode, "count": len(o),
+            "missing": sorted(set(rels) - set(o)),
+            "digest": hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]}
+
+
+def diff_modes(root: Path, rels: list[str], modes=READ_MODES) -> dict:
+    """同一批输入在三种读数下的差异（这就是「本机绿 vs CI 绿」能不能互认的判据）。"""
+    got = {m: oids(root, rels, m) for m in modes}
+    pairs = {}
+    for i, a in enumerate(modes):
+        for b in modes[i + 1:]:
+            only_a = sorted(set(got[a]) - set(got[b]))
+            only_b = sorted(set(got[b]) - set(got[a]))
+            diff = sorted(k for k in set(got[a]) & set(got[b]) if got[a][k] != got[b][k])
+            pairs["%s_vs_%s" % (a, b)] = {"only_%s" % a: only_a, "only_%s" % b: only_b,
+                                          "different": diff,
+                                          "count": len(only_a) + len(only_b) + len(diff)}
+    return {"counts": {m: len(v) for m, v in got.items()}, "pairs": pairs,
+            "comparable": sum(p["count"] for p in pairs.values()) == 0}
+
+
+def bulk_stamp(root: Path, rels: list[str], mode: str = "worktree") -> dict:
+    """一批输入的整份指纹（700+ 脚本不能逐个 `state()`：那是 1400 次 git 调用）。"""
+    m = manifest(root, rels, mode)
+    return {"head": head(Path(root)), "mode": m["mode"], "count": m["count"],
+            "digest": m["digest"], "missing": m["missing"][:20],
+            "inputs_sample": sorted(rels)[:5], "schema": "v1-bulk",
+            "tool": "input_provenance.py"}
+
+
+def verify_bulk_with(root: Path, prov: dict, rels: list[str]) -> tuple[int, list[str]]:
+    if not prov or prov.get("schema") != "v1-bulk":
+        return UNJUDGED, ["UNJUDGED 不是 v1-bulk 指纹"]
+    root = Path(root)
+    cur = head(root)
+    if not prov.get("head") or cur != prov["head"]:
+        return UNJUDGED, ["UNJUDGED HEAD 已变：%s → %s" % (str(prov.get("head"))[:8], str(cur)[:8])]
+    m = manifest(root, rels, prov.get("mode", "worktree"))
+    if m["digest"] != prov.get("digest") or m["count"] != prov.get("count"):
+        return MISMATCH, ["MISMATCH 输入集合/内容变了（%s）：%s/%s → %s/%s"
+                          % (prov.get("mode"), prov.get("count"), prov.get("digest"),
+                             m["count"], m["digest"])]
+    return OK, []
+
+
+def accept_baseline(root: Path, prov: dict, require_mode: str | None = None,
+                    rels: list[str] | None = None) -> tuple[bool, list[str]]:
+    """棘轮能不能采纳这份结论当基线：**没有来源或来源不可比 → 不许采纳**。
+
+    判据只有两条，都来自已冻结的口径：
+      1. `verify()` 必须 VERIFIED（HEAD 没变、输入没变）；
+      2. 声明读模式若与要求不符（例如拿 worktree 的通过去当 CI 基线）→ 拒绝。
+    """
+    why: list[str] = []
+    if not prov or ("inputs" not in prov and prov.get("schema") != "v1-bulk"):
+        return False, ["拒绝：结论没有来源指纹（provenance 缺失），不得作为棘轮基线"]
+    if prov.get("schema") == "v1-bulk":
+        if rels is None:
+            rc, msgs = UNJUDGED, ["UNJUDGED 整份指纹未给同批 rels，无法复核内容"]
+        else:
+            rc, msgs = verify_bulk_with(root, prov, rels)
+    else:
+        rc, msgs = verify(root, prov)
+    why.extend(msgs)
+    ok = rc == OK
+    if not ok:
+        why.insert(0, "拒绝：来源指纹未通过（%s）" % ("MISMATCH" if rc == MISMATCH else "UNJUDGED"))
+    if require_mode and prov.get("mode") != require_mode:
+        ok = False
+        why.insert(0, "拒绝：读模式是 %s，基线要求 %s（结论不可比）"
+                   % (prov.get("mode"), require_mode))
+    return ok, why
 
 
 def main(argv=None) -> int:
