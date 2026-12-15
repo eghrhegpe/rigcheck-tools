@@ -41,9 +41,15 @@ rigcheck_util.ensure_utf8_stdio()
 # 判定与退出码不变——这一版只让读数被记下来，不是新判据。
 # 2026-12-15 +1：新增结构层（L1）三行 STRUCT_*，默认 PASS_WITH_LIMITS（不改存量判定），
 #   `--require-structure` 才把它们升成 BLOCKED。理由见 structure_rows() 与 docs 验收矩阵。
-S3GATE_REV = 3
+# 2026-12-16 +1：UV 闸门补第二行 UV_DEGENERATE（源 UV 塌陷面），并把零 vt 的 UV_ABSENT
+#   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
+S3GATE_REV = 4
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
+# 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
+# （丛雨和服 262/50,956）。0.1% 取两者之间的量级中点，属**项目自定**（ADR-016 阈值来源第三级），
+# 只出 PASS_WITH_LIMITS，不阻断：塌陷面能不能接受取决于用途（平涂可忍、采样取色不可忍）。
+UV_DEGENERATE_WARN = 0.001
 # 上游（rigcheck_util.face_pressure）用 OK/WARN/BLOCKED 三态；OBJ 分支手写了映射，
 # GLB 分支漏了 → 三角落在 pc 档预算(80k)之上的 GLB 直接 KeyError 'WARN'（2026-12-08 实跑撞到，
 # 96,429 tri 必现）。教训写在这里不写在提交里：**闸自己崩掉比漏报更难发现**——
@@ -657,7 +663,8 @@ def gate_obj(path, intent="bind"):
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
         _row(checks, "UV_ABSENT", "PASS_WITH_LIMITS", "零 vt（当前件未带 UV）",
-             "单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S5a（s4a-smart-uv/docs/730）")
+             "单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S5a（s4a-smart-uv/docs/730）",
+             exec="SKIPPED")
     else:
         det = f"{pk['uv']:,} 条 vt"
         lvl = "PASS"
@@ -667,7 +674,16 @@ def gate_obj(path, intent="bind"):
             isl = uv_peek.uv_island_count(fvs, fvts, vt, vc)
             ro["uv_islands"] = isl
             det += f"；UV 岛 {isl:,}"
-            if isl > UV_ISLAND_GATE:
+            _ntri = int(len(fvs))
+            # 岛数 ≈ 三角数 是另一件事：UV 逐面切开（每个三角三个角互不共享 UV 角点），
+            # 不是「缝多」。两者的处置完全不同——缝多可以 padding 补，逐面切开等于整张图
+            # 都是接缝，采样取色会逐面漏色。实测：芳乃 2K 49,833/49,833、丛雨 2K 50,956/50,956，
+            # 茉子 4K 1,568/48,895（正常 atlas）。判据只看比值，不看绝对岛数。
+            if _ntri and isl / _ntri > 0.9:
+                lvl = "PASS_WITH_LIMITS"
+                det += f"；**UV 逐面切开**（岛 {isl:,} ≈ 三角 {_ntri:,}，比值 {isl / _ntri:.2f}）" \
+                       "——接缝在每一条边上，采样取色/反投整件不可用，非 padding 能补"
+            elif isl > UV_ISLAND_GATE:
                 lvl = "PASS_WITH_LIMITS"
                 det += f"（>{UV_ISLAND_GATE} 禁采样型取色/反投）"
         except Exception as e:
@@ -677,6 +693,34 @@ def gate_obj(path, intent="bind"):
         else:
             ex = "OK"
         _row(checks, "UV_GATE", lvl, det, exec=ex)
+
+        # ③b 源 UV 塌陷：只读文件里的 vt，不 unwrap、不进 Blender。
+        #     与 `uv_fill_audit` 的区别必须写在这里——那个工具自己 unwrap 后量「重展开的 UV」，
+        #     回答的是「换一种展开方案质量如何」，不能拿来判一份已贴图件的 UV。
+        try:
+            from uv import uv_seam_metrics as _usm
+            _P, _F2, _UV, _UVp = _usm.load_obj(path)
+            _novt = int((_UV < 0).any(axis=1).sum())   # 混合件：部分面无 vt，-1 会索引到别的角，先剔
+            _keep = ~(_UV < 0).any(axis=1)
+            _a2 = _usm.face_areas2(_UVp, _F2[_keep], _UV[_keep])
+            _a3 = _usm.face_areas3(_P, _F2[_keep])
+            _col = int(((_a2 <= 1e-9) & (_a3 > 1e-6)).sum())
+            _tot = int(len(_a2))
+            _ratio = (_col / _tot) if _tot else 0.0
+            ro["uv_degenerate"] = {"collapsed": _col, "faces": _tot, "ratio": round(_ratio, 6),
+                                   "warn_at": UV_DEGENERATE_WARN, "faces_without_vt": _novt}
+            if _col and _ratio > UV_DEGENERATE_WARN:
+                _row(checks, "UV_DEGENERATE", "PASS_WITH_LIMITS",
+                     f"源 UV 塌陷面 {_col:,}/{_tot:,}（{_ratio:.2%} >{UV_DEGENERATE_WARN:.1%}）："
+                     "这些面在贴图上没有任何纹素",
+                     "平涂可忍；采样型取色/反投前先修（挑面后在 UV 编辑器里重展该岛）")
+            else:
+                _row(checks, "UV_DEGENERATE", "PASS",
+                     f"源 UV 塌陷面 {_col:,}/{_tot:,}（{_ratio:.3%}）")
+        except Exception as e:
+            # 算不出来 ⇒ 这一行不适用，但必须说出来；不许静默当 PASS（同 UV_GATE 的教训）。
+            _row(checks, "UV_DEGENERATE", "PASS_WITH_LIMITS",
+                 f"源 UV 塌陷未验证 {type(e).__name__}：{e}", exec="UNVERIFIED")
 
     # ④ rigfit 直搬（预算/面骨比/翻面/材质/朝向/关节带；焊接/UV/逐件三行已由 ①②③ 出，跳过防重复）
     import rigfit

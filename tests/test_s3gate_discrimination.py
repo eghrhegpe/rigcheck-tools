@@ -72,6 +72,31 @@ def _box(path, s=0.1, off=(0.0, 0.0, 0.0), rot=0.0, flip=0, uv=False):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _box_uv_split(path, collapse=0, s=0.1):
+    """逐三角切开 UV 的盒：每个三角三个角点各给独立 UV 坐标（岛数≈三角数）。
+
+    collapse>0 时把前 N 个三角的三个角点都压到同一点 —— 这就是「3D 有面积、UV 塌成一条线」，
+    贴图在这些面上没有任何纹素。
+    """
+    lines = ["v %.6f %.6f %.6f" % (x * s, y * s, z * s) for x, y, z in BOX_V]
+    tris = []
+    for f in BOX_F:
+        a, b, c, d = (i - 1 for i in f)
+        tris += [[a, b, c], [a, c, d]]
+    uv = []
+    for ti, tri in enumerate(tris):
+        u, v = (ti % 4) / 4.0, (ti // 4) / 4.0
+        for k, _ in enumerate(tri):
+            if ti < collapse:
+                uv.append((0.0, 0.0))          # 三角压成一点：3D 有面积、UV 无面积
+            else:
+                uv.append((u + (0.01, 0.08, 0.01)[k], v + (0.0, 0.01, 0.08)[k]))
+    lines += ["vt %.6f %.6f" % p_ for p_ in uv]
+    for ti, tri in enumerate(tris):
+        lines.append("f " + " ".join("%d/%d" % (vi + 1, ti * 3 + k + 1) for k, vi in enumerate(tri)))
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _two_boxes(path, rot=0.0, off=(0.05, 0.0, 0.0), s1=0.1, s2=0.1):
     """一个 OBJ 里两个连通件；rot=0 时是「轴对齐退化构型」，rot≠0 是普通构型。"""
     tmp_a, tmp_b = path + ".a", path + ".b"
@@ -285,6 +310,54 @@ class DiscriminationAudit(unittest.TestCase):
         r = self._gate("uv.obj")
         self.assertNotIn("零 vt", self._row(r, "UV_ABSENT")["detail"]
                          if any(c["code"] == "UV_ABSENT" for c in r["checks"]) else "")
+
+
+    # ── T11/T12 源 UV 两行（2026-12-16 新增，S3GATE_REV=4）────────────────
+    def test_T11_per_face_uv_split_is_named_as_such(self):
+        """逐三角切开的 UV 不能只报「岛数超线」——那是两件事，处置完全不同。
+
+        岛数≈三角数 = 每条边都是接缝（采样取色逐面漏色，padding 补不了）；
+        岛数超线但远小于三角数 = 缝多（padding 能补）。判据只看比值。
+        """
+        p = os.path.join(self.tmp, "split.obj")
+        _box_uv_split(p, collapse=0)
+        row = self._row(self._gate("split.obj"), "UV_GATE")
+        self.assertIn("逐面切开", row["detail"])
+        self.assertIn("比值", row["detail"])
+
+    def test_T11b_clean_unwrap_is_not_called_split(self):
+        """反控：正常 atlas（岛数远小于三角数）不许被扣上「逐面切开」。"""
+        p = os.path.join(self.tmp, "uvok.obj")
+        _box(p, uv=True)
+        row = self._row(self._gate("uvok.obj"), "UV_GATE")
+        self.assertNotIn("逐面切开", row["detail"])
+
+    def test_T12_collapsed_uv_faces_warn_but_do_not_block(self):
+        """UV 塌陷面超线 → PASS_WITH_LIMITS（不 BLOCKED）：塌陷能不能接受取决于用途。"""
+        p = os.path.join(self.tmp, "collapse.obj")
+        _box_uv_split(p, collapse=2)          # 2/12 = 16.7% ≫ 0.1%
+        r = self._gate("collapse.obj")
+        row = self._row(r, "UV_DEGENERATE")
+        self.assertEqual(row["level"], "PASS_WITH_LIMITS")
+        self.assertIn("塌陷面 2/12", row["detail"])
+        self.assertNotIn("12/12", row["detail"])
+        self.assertEqual(r["rc"], 0)
+        self.assertAlmostEqual(r["readouts"]["uv_degenerate"]["ratio"], 2 / 12, places=4)
+
+    def test_T12b_no_collapse_reads_zero_not_missing(self):
+        """没有塌陷时必须显式报 0，不能整行缺席——缺席和 0 在下游长得一样。"""
+        p = os.path.join(self.tmp, "nocollapse.obj")
+        _box_uv_split(p, collapse=0)
+        row = self._row(self._gate("nocollapse.obj"), "UV_DEGENERATE")
+        self.assertEqual(row["level"], "PASS")
+        self.assertIn("塌陷面 0/12", row["detail"])
+
+    def test_T12c_zero_vt_is_skipped_not_ok(self):
+        """零 vt 的 UV_ABSENT 必须是 exec=SKIPPED：白模不是「UV 通过」，是没有 UV 可查。"""
+        p = os.path.join(self.tmp, "nouv2.obj")
+        _box(p)
+        row = self._row(self._gate("nouv2.obj"), "UV_ABSENT")
+        self.assertEqual(row["exec"], "SKIPPED")
 
     # ── T8 结构层对几何零检查 ────────────────────────────────────
     def test_T8_structure_gate_is_geometry_blind(self):

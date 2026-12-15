@@ -7,11 +7,11 @@
 
 | 线 | 测什么 | 单源 |
 |---|---|---|
-| 拓扑绕向 | 面与邻域的绕向关系 | `orient_audit._audit_subshell`（唯一分类源） |
+| 拓扑绕向 | 面与邻域的绕向关系 | `orient_audit.face_codes`（唯一分类源，公开契约） |
 | 双层面 / 贴回 | 几何上的自贴合与薄片两层 | `core/quad_oriented.py`（`double_layer`） |
 | 参数化质量 | 面内局部 Jacobian | `core/quad_oriented.py`（契约口径 g9，只做辅助） |
 
-本工具**不重写**上面任何一条：绕向分类调用 `_audit_subshell` 的 `face_codes`，
+本工具**不重写**上面任何一条：绕向分类调用 `face_codes()`（公开契约，返回体带 `orient_rev`），
 双层面与 k 分级调用 `quad_oriented.analyze`。它只做三件在单源工具里做不到的事：
 
 1. 把「面」升级成「连通块」：`orientation_component_report`（T20 的闭合性/非流形/镜像配对）；
@@ -99,7 +99,7 @@ def _block_of(codes, F, code="I"):
 
 
 def report(path, blocks=3):
-    subs = OA._audit_subshell(path, faces_out=True)
+    subs = OA.face_codes(path)
     codes = subs["face_codes"]
     V, F, _ = OA.load_obj(path)
     V = np.asarray(V, dtype=float)
@@ -169,7 +169,8 @@ def report(path, blocks=3):
 
     return {
         "file": os.path.abspath(path),
-        "topology_source": "orient_audit._audit_subshell",
+        "topology_source": "orient_audit.face_codes",
+        "orient_rev": subs["orient_rev"],
         "measurement_contract": r["measurement_contract"],
         "readouts": {
             "classes": subs["classes"],
@@ -199,7 +200,7 @@ def flip_probe(path, outdir, comp_ids, rep):
     """
     V, F, _ = OA.load_obj(path)
     V = np.asarray(V, dtype=float)
-    codes = OA._audit_subshell(path, faces_out=True)["face_codes"]
+    codes = OA.face_codes(path)["face_codes"]
     blocks, _ = _block_of(codes, F, "I")
     picked = []
     for cid in comp_ids:
@@ -227,7 +228,7 @@ def flip_probe(path, outdir, comp_ids, rep):
         for face in F2:
             f.write("f " + " ".join(str(i + 1) for i in face) + "\n")
 
-    subs2 = OA._audit_subshell(out, faces_out=True)
+    subs2 = OA.face_codes(out)
     r1 = QO.analyze(V, F2)
     neg1 = int(np.nansum(np.asarray(r1["neg_area_ratio_g9"]) > 0))
     dl1 = int(np.asarray(r1["double_layer"]).sum())

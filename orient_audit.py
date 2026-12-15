@@ -58,6 +58,9 @@ C_INVERT = "INVERTED_FACE"
 C_AT_JUNC = "FLIP_AT_JUNCTION"
 C_UNRESOLVED = "FLIP_UNRESOLVED"
 CLASSES = (C_VALID, C_INVERT, C_AT_JUNC, C_UNRESOLVED)
+# 逐面码的唯一映射：`face_codes()` 的返回契约、`--faces-json` 落盘、融合层读码都走这张表。
+CODE_OF_CLASS = {C_VALID: "V", C_INVERT: "I", C_AT_JUNC: "J", C_UNRESOLVED: "U"}
+CLASS_OF_CODE = {v: k for k, v in CODE_OF_CLASS.items()}
 
 
 def load_obj(path):
@@ -371,8 +374,7 @@ def audit(path, evidence=8, faces_out=False):
     jnc = [fi for fi in range(nf) if cls[fi] == C_AT_JUNC]
     unr = [fi for fi in range(nf) if cls[fi] == C_UNRESOLVED]
     if faces_out:
-        _ch = {C_VALID: "V", C_INVERT: "I", C_AT_JUNC: "J", C_UNRESOLVED: "U"}
-        r["face_codes"] = "".join(_ch[cls[fi]] for fi in range(nf))
+        r["face_codes"] = "".join(CODE_OF_CLASS[cls[fi]] for fi in range(nf))
     r["evidence"] = {
         "inverted": [_ev(fi) for fi in inv[:evidence]],
         "at_junction": [_ev(fi) for fi in jnc[:evidence]],
@@ -638,8 +640,7 @@ def _audit_subshell(path, evidence=8, faces_out=False):
                      "min_det": None if best is None else round(best, 6)}
 
     if faces_out:
-        _ch = {C_VALID: "V", C_INVERT: "I", C_AT_JUNC: "J", C_UNRESOLVED: "U"}
-        r["face_codes"] = "".join(_ch[cls[fi]] for fi in range(nf))
+        r["face_codes"] = "".join(CODE_OF_CLASS[cls[fi]] for fi in range(nf))
 
     def _ev(fi):
         c = V[F[int(fi)]].mean(axis=0)
@@ -651,6 +652,33 @@ def _audit_subshell(path, evidence=8, faces_out=False):
     r["verdict"] = "MEASURED_ONLY"
     return r
 
+
+def face_codes(path, evidence=0):
+    """**公开契约**：3B 面级分类结果，返回体保证带 `face_codes` 与 `orient_rev`。
+
+    为什么要有这层包装（而不是让下游直接调 `_audit_subshell(faces_out=True)`）：
+
+    1. `_audit_subshell` 默认 `faces_out=False`，忘传就静默少一个字段——`orient_components`
+       是跨文件调用方，靠「记得传参」不叫契约。这里把 `faces_out` 钉死，字段缺失当场抛。
+    2. 逐面码的字符集与 `CODE_OF_CLASS` 同源，长度必须等于面数。两者之一被改动而没同步，
+       下游的块分类会**静默错位**（码位整体位移，块边界全错），比抛异常危险得多。
+    3. `orient_rev` 随结果返回。口径一改（`ORIENT_REV` 升版），旧快照与旧报告的逐面码
+       就不能和新代码混用；调用方拿到 rev 才能拒绝陈旧数据，而不是比数字大小。
+
+    返回：`_audit_subshell` 的完整结果（含 classes / coverage_ratio / measurement_contract /
+    sheet_splits / verdict=MEASURED_ONLY 等），加 `face_codes`。
+    """
+    r = _audit_subshell(path, evidence=evidence, faces_out=True)
+    codes = r.get("face_codes")
+    if codes is None:
+        raise RuntimeError("[orient_audit] face_codes 缺失：_audit_subshell 的 faces_out 语义被改动了")
+    if len(codes) != int(r.get("faces") or 0):
+        raise RuntimeError("[orient_audit] face_codes 长度 %d ≠ 面数 %r：码表与面序不同步"
+                           % (len(codes), r.get("faces")))
+    bad = set(codes) - set(CODE_OF_CLASS.values())
+    if bad:
+        raise RuntimeError("[orient_audit] face_codes 出现未登记字符 %r（码表被改而契约没跟）" % sorted(bad))
+    return r
 
 def _argv(argv):
     """→ (位置参数, {键: 值})。`--k=v` 与 `--k v` 都认。"""

@@ -292,6 +292,34 @@ class OrientAuditSubshell(unittest.TestCase):
         r = self._audit(v, [(0, 1, 2, 3)], "bow.obj")
         self.assertEqual(r["jacobian"]["folded_quads"], 1, r["jacobian"])
 
+    # ── T22 公开契约：face_codes() 的返回体不许悄悄变形 ──
+    def test_T22_face_codes_contract(self):
+        """`face_codes()` 是跨文件契约（orient_components 吃它分块）。
+
+        钉三件事：① 必带 face_codes，长度等于面数（码位错位会让块边界整体位移，比抛错危险）；
+        ② 字符集只许 V/I/J/U（码表改了而契约没跟 = 下游静默读错）；③ 带 orient_rev，
+        口径一升版，下游能拒绝旧快照而不是「拿新代码解释旧数」。
+        """
+        v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        path = os.path.join(self.tmp, "cube_contract.obj")
+        _write(path, v, CUBE_F)
+        r = OA.face_codes(path)
+        self.assertEqual(len(r["face_codes"]), r["faces"])
+        self.assertTrue(set(r["face_codes"]) <= set(OA.CODE_OF_CLASS.values()))
+        self.assertEqual(r["orient_rev"], OA.ORIENT_REV)
+        self.assertEqual(r["verdict"], "MEASURED_ONLY")
+        # 码表与类名一一对应，反向表不许漏项
+        self.assertEqual(set(OA.CLASS_OF_CODE.values()), set(OA.CLASSES))
+
+    def test_T22b_codes_match_classes(self):
+        """逐面码与 classes 计数必须自洽：I 的个数 == classes['INVERTED_FACE']。"""
+        v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        path = os.path.join(self.tmp, "cube_codes.obj")
+        _write(path, v, [tuple(reversed(CUBE_F[0]))] + CUBE_F[1:])
+        r = OA.face_codes(path)
+        self.assertEqual(r["face_codes"].count("I"), r["classes"][OA.C_INVERT])
+        self.assertEqual(r["face_codes"].count("V"), r["classes"][OA.C_VALID])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
