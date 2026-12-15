@@ -990,8 +990,23 @@ def _md_walk(root: Path, skip: set[str]) -> list[Path]:
     return sorted(out)
 
 
-def _targets(root: Path) -> list[Path]:
-    """所有可能含生成块的文档（按 GENERATORS 的 glob 命中 + 全库扫一遍兜底）。"""
+def _targets(root: Path, only=None) -> list[Path]:
+    """所有可能含生成块的文档（按 GENERATORS 的 glob 命中 + 全库扫一遍兜底）。
+
+    `only` 给了块名时只取这些块声明的 glob——全库兜底要走 661 篇文档、逐个读全文才能
+    找到"auto:"，实测 8s；`--only docs-index` 只关心 1 篇，没必要陪跑。
+    """
+    if only:
+        out: list[Path] = []
+        for name in only:
+            g = GENERATORS.get(name)
+            if not g:
+                continue
+            for pat in g[1]:
+                for p in sorted(root.glob(pat)):
+                    if p not in out:
+                        out.append(p)
+        return out
     out: list[Path] = []
     for pats in GENERATORS.values():
         for pat in pats[1]:
@@ -1294,21 +1309,64 @@ def _is_root_dup(doc: Path, root: Path, text: str) -> bool:
     return _normalize(_read(twin)) == text
 
 
-def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
+class _LazyTruth(dict):
+    """真源按需加载：`_truth()` 实测 9.75s，而 `docs-index` 这类块根本不读它。
+    `--only docs-index` 时不该为一次用不到的账本扫描买单。只实现只读接口。"""
+
+    def __init__(self, root):
+        super().__init__()
+        self._root = root
+        self._loaded = False
+
+    def _ensure(self):
+        if not self._loaded:
+            dict.update(self, _truth(self._root))     # 走 dict.update，避免递归
+            self._loaded = True
+        return self
+
+    def __getitem__(self, k):
+        return dict.__getitem__(self._ensure(), k)
+
+    def get(self, k, d=None):
+        return dict.get(self._ensure(), k, d)
+
+    def __contains__(self, k):
+        return dict.__contains__(self._ensure(), k)
+
+    def __iter__(self):
+        return dict.__iter__(self._ensure())
+
+    def __len__(self):
+        return dict.__len__(self._ensure())
+
+    def keys(self):
+        return dict.keys(self._ensure())
+
+    def items(self):
+        return dict.items(self._ensure())
+
+    def values(self):
+        return dict.values(self._ensure())
+
+
+def write(root: Path, allow_shrink: bool = False, only=None) -> tuple[int, list[str]]:
     """把所有生成块按现算结果重写。返回 (改动的文件数, 因真源塌缩被跳过的块)。
 
     `allow_shrink=True` 才允许「数据行数掉一半以上」的覆盖——留给真正的资产退役，默认拒。
     """
     root = Path(root).resolve()
-    truth = _truth(root)
+    truth = _LazyTruth(root) if only else _truth(root)
     changed = 0
     skipped: list[str] = []
-    for doc in _targets(root):
+    for doc in _targets(root, only):
         try:
             raw = _read(doc)
         except (OSError, UnicodeDecodeError):
             continue
         if "auto:" not in raw and "fact:" not in raw:
+            continue
+        # 增量：只重算指定块。没提到任何目标块的文档直接跳过，省掉重算与比对。
+        if only and not any(f"auto:{b}" in raw or f"fact:{b}" in raw for b in only):
             continue
         # 根级副本不维护（2026-12-11 实测）：仓库根曾出现 `016-tool_index_2026-11-29.md`
         # （与 `docs/` 下同名的逐字副本），`_md_walk` 兜底扫到它 ⇒ 每跑一次 `table --write`
@@ -1324,7 +1382,7 @@ def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
 
         def _block_repl(m):
             gen = GENERATORS.get(m.group("name"))
-            if gen is None:
+            if gen is None or (only and m.group("name") not in only):
                 return None
             body = gen[0](root, truth)
             why = block_guard(root, m.group("name"),
@@ -1337,7 +1395,7 @@ def write(root: Path, allow_shrink: bool = False) -> tuple[int, list[str]]:
 
         def _inline_repl(m):
             gen = GENERATORS.get(m.group("name"))
-            if gen is None:
+            if gen is None or (only and m.group("name") not in only):
                 return None
             body = gen[0](root, truth)
             why = block_guard(root, m.group("name"),
