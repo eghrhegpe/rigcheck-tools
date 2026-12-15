@@ -602,6 +602,24 @@ def _audit_subshell(path, evidence=8, faces_out=False):
                        "ratio": round(len(fs) / max(fam, 1), 4),
                        "near_tie": abs(len(fs) / max(fam, 1) - 0.5) < 0.1})
     r["inverted_block_ratio"] = splits
+    # 「分裂面数」不随多数票方向变：一张片里反对票永远等于少数那一侧。
+    # 这是唯一能跨口径搬的字段——3A/3B 对同一张片可能各指一侧（302 vs 298），
+    # 但「少数侧有多少面」是可比的（差值即两边对交汇面的处理差异）。
+    disag = []
+    for c0, faces in sorted(by_comp.items(), key=lambda kv: -len(kv[1]))[:8]:
+        n_inv = sum(1 for f in faces if cls[f] == C_INVERT)
+        n = len(faces)
+        if n >= 20 and min(n_inv, n - n_inv) >= 10:
+            disag.append({"subshell_faces": n, "inverted": n_inv,
+                          "disagreement": min(n_inv, n - n_inv),
+                          "split_ratio": round(min(n_inv, n - n_inv) / n, 4),
+                          "reference": ref_mode.get(c0)})
+    r["sheet_splits"] = disag[:8]
+    # 焊接口径前置：判绕向靠的是「面与面共边」。单面件占比过高时，网格其实没焊起来，
+    # 这时的 0 倒置不代表资产干净，只代表没有邻面可对照。
+    lone = sum(1 for f in range(nf) if deg[f] == 0)
+    r["faces_without_manifold_neighbor"] = lone
+    r["mesh_welded_ratio"] = round(1 - lone / nf, 6) if nf else 0.0
     r["inverted_block_count"] = r["inverted_patches"]["count"]
 
     folded, best, quads = [], None, 0
