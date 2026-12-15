@@ -725,6 +725,99 @@ def _index_pairs(here: Path):
     return pairs
 
 
+_FACTS: dict = {}
+_FACTS_DIRTY = [False]
+
+
+def _facts_path():
+    import gate_cache
+    return gate_cache.CACHE_DIR / "ast_facts.json"
+
+
+def _load_facts() -> None:
+    import json
+    if _FACTS:
+        return
+    try:
+        _FACTS.update(json.loads(_facts_path().read_text(encoding="utf-8")))
+    except (OSError, ValueError) as e:
+        # 缓存读不了只是「本轮重算」，不是判据失效——但要说出来，否则缓存坏了永远静默全量
+        print(f"docgen/ast_facts：缓存读不了，本轮重算（{e.__class__.__name__}: {e}）", file=sys.stderr)
+
+
+def _ast_facts(src: str, path: str = "<src>") -> dict:
+    """一次 parse 一次 walk，同时拿到「docstring 首段 / 是否真依赖 bpy / 有无 def main」。
+
+    2026-12-15 实测：`_render_tool_index` 对 1024 个脚本各做两遍完整 parse
+    （`_ast.get_docstring(_ast.parse())` 一遍、`fastast.uses_bpy` 再一遍），
+    11.5s 全花在这里 —— 而两者要的是同一棵树。改成一遍并用内容 sha 落盘缓存，
+    第二遍起（同一份脚本内容）零解析。
+
+    口径与拆开时**逐字等价**：docstring 仍走 `ast.get_docstring`；bpy 仍按「真 import
+    节点（含函数内延迟导入）+ runpy 包装器」判，SyntaxError 回退旧正则；main 仍按
+    `^def main(` 正则（不是 AST——存量有 `def main():` 裸摸 argv 的形态，正则口径更宽）。
+    """
+    import ast as _ast
+    import hashlib
+    import re
+    _load_facts()
+    sha = hashlib.sha1(src.encode("utf-8", "replace")).hexdigest()[:20]
+    hit = _FACTS.get(sha)
+    if hit is not None:
+        return hit
+    doc, is_bpy = "", False
+    try:
+        tree = fastast.parse(src, path)
+    except SyntaxError:
+        tree = None
+        is_bpy = bool(re.search(r"\bimport\s+bpy\b", src))
+    if tree is not None:
+        try:
+            doc = _ast.get_docstring(tree) or ""
+        except TypeError:
+            doc = ""
+        has_runpy = False
+        for n in fastast.walk(tree):
+            if isinstance(n, _ast.Import):
+                for a in n.names:
+                    if a.name == "bpy" or a.name.startswith("bpy."):
+                        is_bpy = True
+                        break
+                    if a.name == "runpy":
+                        has_runpy = True
+            elif isinstance(n, _ast.ImportFrom):
+                mod = n.module or ""
+                if mod == "bpy" or mod.startswith("bpy."):
+                    is_bpy = True
+                elif mod == "runpy":
+                    has_runpy = True
+        is_bpy = is_bpy or has_runpy
+    first = ""
+    for ln in doc.splitlines():
+        ln = ln.strip()
+        if ln:
+            first = re.sub(r"^[\w./-]+\.py\s*[—-]\s*", "", ln)
+            break
+    v = {"doc": first, "bpy": bool(is_bpy), "main": bool(re.search(r"^\s*def\s+main\s*\(", src, re.M))}
+    _FACTS[sha] = v
+    _FACTS_DIRTY[0] = True
+    return v
+
+
+def _save_facts() -> None:
+    if not _FACTS_DIRTY[0]:
+        return
+    import json
+    try:
+        p = _facts_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        keep = dict(sorted(_FACTS.items())[-4000:])   # 内容键会随改文件累积，留最近 4000 条
+        p.write_text(json.dumps(keep, ensure_ascii=False), encoding="utf-8")
+        _FACTS_DIRTY[0] = False
+    except OSError as e:
+        print(f"docgen/ast_facts：缓存写不进去（{e}），本轮结果照用、下次重算", file=sys.stderr)
+
+
 def _render_tool_index(root: Path, truth: dict) -> str:
     """`docs/016` 附录：盘上每个脚本一行（名字 / 形态 / docstring 首句）。
 
@@ -759,10 +852,8 @@ def _render_tool_index(root: Path, truth: dict) -> str:
                 src = p.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-        try:
-            doc = _ast.get_docstring(_ast.parse(src)) or ""
-        except SyntaxError:
-            doc = ""
+        f = _ast_facts(src, str(p))
+        doc, is_bpy, has_main = f["doc"], f["bpy"], f["main"]
         first = ""
         for ln in doc.splitlines():
             ln = ln.strip()
@@ -774,9 +865,9 @@ def _render_tool_index(root: Path, truth: dict) -> str:
                 break
         if name.startswith("test_"):
             kind = "test"
-        elif fastast.uses_bpy(src, str(p)):
+        elif is_bpy:
             kind = "blender"
-        elif re.search(r"^\s*def\s+main\s*\(", src, re.M):
+        elif has_main:
             kind = "cli"
         else:
             kind = "lib"
@@ -799,6 +890,7 @@ def _render_tool_index(root: Path, truth: dict) -> str:
         rows.append(f"| `{name}` | {kind} | {cap} | {use} | {first[:100] or '—'} |")
         n += 1
     rows.append(f"| （共 {n} 个） | — | — | — | 本块由 `python _rigcheck/run.py table --write` 生成，手改即红 |")
+    _save_facts()
     return "\n".join(rows)
 
 
@@ -1141,7 +1233,7 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
     """
     root = Path(root).resolve()
     _SKIPPED_BLOCKS.clear()
-    truth = _truth(root)
+    truth = _LazyTruth(root)
     problems, infos = [], []
     # 台账坏 = 三个 critique 生成块的现算内容必然是「读不了」，此时「已过期」是连坐而非文档漂了；
     # 先单独报一条，省得有人去跑 table --write 把三张表真写成警告（修好 JSON 再写才复原）。
