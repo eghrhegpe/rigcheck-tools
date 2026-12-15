@@ -733,14 +733,20 @@ def load(path):
     return load_mesh(path)
 
 
-def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES):
+def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
+               max_report=200):
     """单文件入口：返回单件自交报告（含文件路径与容差）。
 
     `max_candidates=None` 表示**不限**，全量精判。大件会慢（90k 面约 60s），
     但结果完整；默认值保留保险丝，报告里写明「未处理多少」。
+
+    `max_report` 是**证据条数**上限（默认 200，按严重度排序后截断）。要统计分布
+    就必须放开它——只取前 200 条数「集中在哪一段」，数到的其实是「最严重的 200 处
+    在哪」，不是分布（2026-12-15 实测踩过：前 200 条 94% 落在同一高度带，全量只有 7.5%）。
     """
     nv, (xs, ys, zs), faces = load(path)
-    r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates)
+    r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates,
+                   max_report=max_report)
     r["file"] = str(path)
     return r
 
@@ -751,16 +757,22 @@ def main(argv):
     args = [a for a in argv[1:] if not a.startswith("--")]
     eps_rel = DEFAULT_EPS_REL
     max_cand = MAX_CANDIDATES
+    max_report = 200
     for a in argv[1:]:
         if a.startswith("--eps-rel="):
             eps_rel = float(a.split("=", 1)[1])
         elif a.startswith("--max-candidates="):
             v = a.split("=", 1)[1]
             max_cand = None if v.lower() in ("0", "none", "inf", "all") else int(v)
+        elif a.startswith("--max-report="):
+            # 0/all 表示全量证据：分布统计必须用它，否则数到的是「最严重的前 N 处」
+            v = a.split("=", 1)[1]
+            max_report = 10 ** 9 if v.lower() in ("0", "none", "inf", "all") else int(v)
     if not args:
-        print("用法：python3 self_intersect.py <x.obj|x.glb> [--eps-rel=1e-6] [--max-candidates=N|0]")
+        print("用法：python3 self_intersect.py <x.obj|x.glb> [--eps-rel=1e-6] "
+              "[--max-candidates=N|0] [--max-report=N|0]")
         return 2
-    r = check_file(args[0], eps_rel=eps_rel, max_candidates=max_cand)
+    r = check_file(args[0], eps_rel=eps_rel, max_candidates=max_cand, max_report=max_report)
     print(json.dumps(r, ensure_ascii=False, indent=1))
     return 0 if r["status"] in ("PASS", "WARN") else 1
 
