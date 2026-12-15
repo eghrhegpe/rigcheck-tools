@@ -189,6 +189,14 @@ TOOLS = {
         "file": "si_split.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 s3gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
     },
+    "orient_audit": {
+        "file": "orient_audit.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "面级朝向审计（3A）：把「翻转」从边级候选拆成 ORIENTED_VALID / INVERTED_FACE / FLIP_AT_JUNCTION / FLIP_UNRESOLVED 四类，另单列闭合壳里朝外与四边面 Jacobian 折面，并给 coverage_ratio 防「靠排除降数」；分类只认拓扑关联不认距离。起因：同一 v3 有 46 边 / 76 面 / 11 面三套翻转数，且 46 条翻转边 100% 落在非流形顶点 0.1mm 内",
+    },
+    "si_cluster": {
+        "file": "si_cluster.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "跨件层叠按「高度带 × 件对 × 空间连通簇」聚类：原始对与去重簇两个数一起给（相邻三角形重复命中不许当独立缺陷）；按 0.5×/1×/2× 边长的 5mm 起修线走；附带按壳聚合（身体主件之外的维修单位），裁决 A 局部/B 分批/C 扩散；只读不改模，退出码不表 pass/fail",
+    },
     "hand_closeup": {
         "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
