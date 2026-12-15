@@ -101,6 +101,13 @@ def apply(T):
         "what": "纯几何合同：非流形/退化面/超阈折边/拉伸 p95/包围盒合同，含 7 个已知缺陷夹具",
         "purpose": "把几何判据本身钉住（不依赖 bpy、不读真实资产），先证明判得对再谈判资产",
     }
+    # —— 锐评台账路径修复（2026-12-15，918 P0）——
+    T["critique_path_fix"] = {
+        "file": "critique_path_fix.py", "runner": "python", "digest": ("10/10", "单测 "),
+        "doc": "docs/918",
+        "what": "台账证据路径的批量修复：脚本进族目录 / 文档归档两类规则，只改路径不改证据含义，写盘前查结构不变量与 landed 可逆性",
+        "purpose": "把 131 条路径漂移从人工逐条改成可机械复核，并留下可逆的映射记录",
+    }
     # —— 读数旁挂元数据协议（2026-12-14，Expand 期）——
     T["dep_contract"] = {
         "file": "dep_contract.py", "runner": "python", "digest": ("LEGACY 5", "读数 "),
