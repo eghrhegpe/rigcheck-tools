@@ -12,6 +12,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import argparse, json
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402
+from core.topo import lazy_union_find  # noqa: E402
 
 def load_obj(path):
     vs, fs = [], []
@@ -25,20 +26,21 @@ def load_obj(path):
     return np.asarray(vs, float), np.asarray(fs, np.int64)
 
 def shells(V, F):
-    parent = {}
-    def find(a):
-        parent.setdefault(a, a)
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]; a = parent[a]
-        return a
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb: parent[rb] = ra
+    """面共享「量化位置」的连通壳。键 = round(V[i],4) 三元组，节点懒建（未引用顶点不建节点）。
+
+    编号 = **面首见序**（遍历 F，某个壳第一次出现时领下一个号）。旧实现把根塞进 set 再枚举，
+    得到的是哈希序——同输入换个 Python 进程都可能变，跨版本更不可比。本次迁移不兼容旧号，
+    也不重放旧顺序；需要旧号的下游必须显式重映射（见 docs/1204 R7）。`shell` 只在本次运行内有效。
+    """
+    find, union, _ = lazy_union_find()
     keys = [tuple(np.round(V[i], 4).tolist()) for i in range(len(V))]
     for t in F:
         union(keys[int(t[0])], keys[int(t[1])]); union(keys[int(t[1])], keys[int(t[2])])
     roots = [find(keys[int(t[0])]) for t in F]
-    ids = {r: i for i, r in enumerate({r for r in roots})}
+    ids = {}
+    for r in roots:                     # 面首见序：不排序、不枚举 set
+        if r not in ids:
+            ids[r] = len(ids)
     sid = np.asarray([ids[r] for r in roots])
     out = []
     for s in range(len(ids)):

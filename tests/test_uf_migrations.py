@@ -1421,3 +1421,177 @@ def test_distance_remap_nonfinite_is_unguarded_not_recommended():
     for bad in ((_NAN, 0, 0), (_INF, 0, 0), (-_INF, 0, 0)):
         got = distance_remap([bad, (0, 0, 0)], 0.1)  # 不抛异常
         assert got == ([0, 1], 2), (bad, got)
+
+
+# ================= B2-7 第二步：shell_key.shells（量化坐标键 / 星形并 / 首见序编号）
+def _legacy_shell_key_shells(V, F):
+    """迁移前实现（哈希序编号 + parent[rb]=ra），原样冻结。勿优化。"""
+    parent = {}
+
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb: parent[rb] = ra
+
+    keys = [tuple(np.round(V[i], 4).tolist()) for i in range(len(V))]
+    for t in F:
+        union(keys[int(t[0])], keys[int(t[1])]); union(keys[int(t[1])], keys[int(t[2])])
+    roots = [find(keys[int(t[0])]) for t in F]
+    ids = {r: i for i, r in enumerate({r for r in roots})}
+    sid = np.asarray([ids[r] for r in roots])
+    out = []
+    for s in range(len(ids)):
+        tris = F[sid == s]; pts = V[tris.reshape(-1)]
+        out.append({'shell': s, 'faces': int(len(tris)),
+                    'centroid': pts.mean(0), 'bbox_min': pts.min(0), 'bbox_max': pts.max(0)})
+    return out
+
+
+def _sk_aggregate(out):
+    """与编号无关的分区指纹：每壳 (faces, centroid, bbox_min, bbox_max) 的多重集。"""
+    return sorted((s['faces'], s['centroid'].tobytes(), s['bbox_min'].tobytes(), s['bbox_max'].tobytes())
+                  for s in out)
+
+
+def _sk_fixtures():
+    """(名字, V, F, 期望壳数, 期望 faces 首见序序列)；一律三角输入（GEO-001 未修）。"""
+    fx = []
+    fx.append(("shared_edge", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]),
+               np.array([[0, 1, 2], [1, 3, 2]], dtype=np.int64), 1, [2]))
+    fx.append(("separate", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0],
+                                     [9., 0, 0], [10, 0, 0], [9, 1, 0]]),
+               np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), 2, [1, 1]))
+    # 不同顶点索引、相同坐标 → 量化键相同 → 1 壳
+    fx.append(("dup_position_diff_index", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0],
+                                                    [1., 0, 0], [0, 1, 0], [1, 1, 0]]),
+               np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), 1, [2]))
+    # 未引用顶点不建节点、不占壳号
+    fx.append(("unreferenced_vertex", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [99., 99, 99]]),
+               np.array([[0, 1, 2]], dtype=np.int64), 1, [1]))
+    # 量化格边界：几何只差 5.1e-5（<1e-4，按距离会焊），round4 落不同格 → 2 壳
+    fx.append(("round4_boundary", np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0],
+                                            [0.000051, 0, 0], [1.000051, 0, 0], [0.000051, 1, 0]]),
+               np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), 2, [1, 1]))
+    # 只共享一个顶点位置，且它在第一个三角里是 t[2] → 星形并的第二条边必须在
+    fx.append(("vertex_shared_at_t2", np.array([[0., 0, 0], [1, 0, 0], [5, 5, 0], [6, 0, 0], [5, 6, 0]]),
+               np.array([[0, 1, 2], [2, 3, 4]], dtype=np.int64), 1, [2]))
+    return fx
+
+
+def _sk_first_seen_fixture():
+    """三壳，面序上的出现顺序是 3 面 / 5 面 / 1 面（与「按大小排」故意相反）。"""
+    V = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+         [5, 0, 0], [6, 0, 0], [5, 1, 0], [6, 1, 0], [5.5, 2, 0], [6.5, 2, 0],
+         [20, 0, 0], [21, 0, 0], [20, 1, 0]]
+    F = [[0, 1, 2], [1, 3, 2], [0, 1, 3],
+         [4, 5, 6], [5, 7, 6], [6, 7, 8], [7, 9, 8], [6, 8, 7],
+         [10, 11, 12]]
+    return np.asarray(V, float), np.asarray(F, np.int64)
+
+
+def assert_shell_key_shells_contract(impl):
+    """对任意 `shells` 型实现跑全套绝对夹具 + 首见序编号 + 分区指纹。负向控制复用本函数。"""
+    for name, V, F, want_n, want_faces in _sk_fixtures():
+        got = impl(V, F)
+        assert len(got) == want_n, f"{name}: 壳数 {len(got)} != {want_n}"
+        assert [s['faces'] for s in got] == want_faces, \
+            f"{name}: faces {[s['faces'] for s in got]} != {want_faces}"
+        assert [s['shell'] for s in got] == list(range(want_n)), f"{name}: 编号不是 0..k-1"
+        assert _sk_aggregate(got) == _sk_aggregate(_legacy_shell_key_shells(V, F)), \
+            f"{name}: 分区指纹与冻结旧实现不同"
+    V, F = _sk_first_seen_fixture()
+    out = impl(V, F)
+    assert [s['faces'] for s in out] == [3, 5, 1], f"首见序失败：{[s['faces'] for s in out]}"
+
+
+def test_shell_key_shells_absolute_fixtures():
+    """六条夹具的壳数 / faces 首见序序列是绝对读数；分区指纹与冻结旧实现相同。"""
+    from shell import shell_key
+    assert_shell_key_shells_contract(shell_key.shells)
+
+
+def test_shell_key_shells_first_seen_numbering():
+    """编号 = 面首见序，不是面数排序、不是哈希序。"""
+    from shell import shell_key
+    V, F = _sk_first_seen_fixture()
+    out = shell_key.shells(V, F)
+    assert [s['shell'] for s in out] == [0, 1, 2]
+    assert [s['faces'] for s in out] == [3, 5, 1], [s['faces'] for s in out]
+
+
+def test_shell_key_shells_ids_are_not_stable_identity():
+    """面序一变，编号就变（分区不变）——证明 `shell` 不是跨运行身份，只能本次运行内用。"""
+    from shell import shell_key
+    V, F = _sk_first_seen_fixture()
+    a = shell_key.shells(V, F)
+    b = shell_key.shells(V, F[::-1].copy())
+    assert [s['faces'] for s in a] != [s['faces'] for s in b], "面序反转后编号没变，首见序断言失效"
+    assert _sk_aggregate(a) == _sk_aggregate(b), "面序反转改变了分区"
+
+
+def test_shell_key_shells_partition_parity_random():
+    """150 组随机三角网格：与冻结旧实现的分区指纹全等（编号不可比，不比编号）。"""
+    from shell import shell_key
+    rng = np.random.default_rng(20261215)
+    for t in range(150):
+        n_tri = int(rng.integers(1, 7))
+        V = rng.choice([0.0, 0.5, 1.0, 1e-5, 2e-5], size=(n_tri * 3, 3))
+        V = np.round(V, 6)
+        F = np.asarray([list(map(int, rng.integers(0, len(V), size=3))) for _ in range(n_tri)],
+                       dtype=np.int64)
+        assert _sk_aggregate(shell_key.shells(V, F)) == _sk_aggregate(_legacy_shell_key_shells(V, F)), \
+            f"case {t}: V={V.tolist()} F={F.tolist()}"
+
+
+def test_shell_key_shells_golden_absolute():
+    """真实件 41 壳，每壳面数按编号顺序钉死（41 个数，绝对真值）。"""
+    import hashlib
+    from shell import shell_key
+    p = HERE / GOLDEN_OBJ
+    if not p.is_file():
+        print("skip: 基线 obj 不在")
+        return
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == GOLDEN_SHA256, \
+        "基线资产变了：先确认 golden 再更新 GOLDEN_SHA256"
+    V, F = shell_key.load_obj(str(p))
+    out = shell_key.shells(V, F)
+    want = [2085, 51, 49, 48, 914, 5563, 2812, 2460, 306, 7706, 13493, 76, 70, 488, 76, 78, 76,
+            3936, 30, 238, 376, 29, 30, 178, 328, 986, 2144, 48, 50, 871, 2463, 78, 30, 29, 30,
+            330, 134, 331, 661, 82, 132]
+    assert len(out) == 41, len(out)
+    assert [s['faces'] for s in out] == want, [s['faces'] for s in out]
+    assert sum(want) == len(F) == 49895
+    # 分区指纹也要与冻结旧实现一致（旧编号是哈希序，不参与比较）
+    assert _sk_aggregate(out) == _sk_aggregate(_legacy_shell_key_shells(V, F))
+
+
+def test_shell_key_cap_top_members_unchanged():
+    """cap_top 的成员集合逐面相同（旧用旧 shells、新用新 shells，编号变化不影响成员）。"""
+    from shell import shell_key
+
+    def legacy_cap_top(V, Fpairs, y_min=0.70):
+        G = []
+        for vi, _ in Fpairs:
+            for k in range(1, len(vi) - 1):
+                G.append([vi[0], vi[k], vi[k + 1]])
+        ss = _legacy_shell_key_shells(V, np.asarray(G))
+        keep = {s['shell'] for s in ss if s['bbox_min'][1] >= y_min}
+        res = []
+        for f in Fpairs:
+            c = V[f[0]].mean(0)
+            j = min(range(len(ss)), key=lambda i: np.linalg.norm(ss[i]['centroid'] - c))
+            if ss[j]['shell'] in keep:
+                res.append(f)
+        return res
+
+    V = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],      # 低位壳
+                  [0., 5, 0], [1, 5, 0], [0, 6, 0], [1, 6, 0]])     # 高位壳（y>=0.70）
+    tris = [[0, 1, 2], [1, 3, 2], [4, 5, 6], [5, 7, 6]]
+    Fpairs = [(t, [0, 1, 2]) for t in tris]
+    assert shell_key.cap_top(V, Fpairs) == legacy_cap_top(V, Fpairs)
+    assert len(shell_key.cap_top(V, Fpairs)) == 2

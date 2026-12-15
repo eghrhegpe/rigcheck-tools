@@ -71,11 +71,6 @@
    "line": 39
   },
   {
-   "site": "shell/shell_key.py",
-   "func": "shells.find",
-   "line": 29
-  },
-  {
    "site": "skin_classify.py",
    "func": "cluster.find",
    "line": 57
@@ -337,12 +332,14 @@
   },
   "piece_texture.py::shells.f": {
    "key_space": "quantized-vertex",
-   "semantic": "round(V/eps) 量化键去重后的顶点",
-   "target_api": "components（在去重索引上）",
-   "root_policy": "ra→rb",
-   "output_policy": "分组 only",
-   "compatibility": "分组 only",
-   "status": "pending-key"
+   "semantic": "round(V/eps) 量化键去重后的唯一位置（eps 默认 1e-4、`--eps` 可配）；面→唯一位置连通",
+   "target_api": "不迁（exception）：编号即用户输入契约",
+   "root_policy": "ra→rb（保持原样，不为了统一而改）",
+   "output_policy": "第二返回值是**唯一位置数**不是壳数，且计入未引用顶点；壳号随合并顺序，CLI `--shells 16401,22986` 直接吃这串号",
+   "compatibility": "不适用（不迁移）",
+   "status": "exception",
+   "why": "① 量化式 `round(V/eps)` 与 `round(V,4)` 不是同一函数（x=2.5e-4→2 vs 0.0003；3.5e-4→4 vs 0.0003；5e-5→0 vs 0.0001），键语义不可互换；② 合并方向 ra→rb 与 shell_key 相反，根号行为不同；③ 关键区别是 **ID 是用户手输选择器**（CLI `--shells` 与 JSON `shell` 字段是人会抄的号），不是一次运行内的临时标签。故不迁移、不为减少站点数改动，也不强行兼容其它站点的编号。",
+   "future": "若将来要迁，必须先设计编号映射/版本化方案（旧号→新号的显式映射表 + 存量 JSON/脚本兼容期），不得只换原语。"
   },
   "pixlib.py::components.find": {
    "key_space": "pixel",
@@ -393,13 +390,16 @@
    "status": "pending-key"
   },
   "shell/shell_key.py::shells.find": {
-   "key_space": "quantized-coord",
-   "semantic": "round(V,4) 坐标键",
-   "target_api": "lazy_union_find",
-   "root_policy": "ra→rb",
-   "output_policy": "分组+签名字典",
-   "compatibility": "分组+签名字典",
-   "status": "pending-key"
+   "key_space": "quantized-coord（round(V[i],4) 三元组；节点懒建，未引用顶点不建节点）",
+   "semantic": "面共享量化位置的连通壳；三角内星形并（0-1、1-2）。键语义与 piece_texture 的 round(V/eps) 不同，两者不可互换",
+   "target_api": "lazy_union_find()（键集合边扫边建，最小替换；不走 components，边不预存）",
+   "root_policy": "ra→rb（lazy_union_find 内置；根号不外露）",
+   "output_policy": "list[dict] 结构/字段/类型不变（shell/faces/centroid/bbox_min/bbox_max）；`shell` 改为**面首见序**密集编号",
+   "compatibility": "E2：分区 + 每壳 faces/centroid/bbox 逐位相同（golden 41 壳、cap_top 成员逐面相同、match 配对映射后相同）；E3 不兼容：旧编号是 set 枚举的哈希序，golden 上 38/41 个号变，本就不稳",
+   "status": "migrated",
+   "migrated": "B2-7 / 2026-12-15",
+   "oracle": "tests/test_uf_migrations.py（7 条绝对夹具 + 首见序 [3,5,1] + 面序反转改号不改分区 + 150 组随机分区指纹 + golden 41 壳面数表 + cap_top 成员）；负向控制 reports/uf_scan_2026-14/shell_key_negctl.py（哈希序/缺一条星形边/round3/未引用顶点占号 4 变体全被抓出）",
+   "why": "唯一消费链 main→match→JSON 只把 shell 当本次运行内的列表下标：`pairs[].src/dst` 是 src/dst 列表下标，`unmatched_src/dst` 是下标，全仓无消费者读取、唯一存档是 v0 计数无 pairs。故允许改换编号口径，并在 docstring + docs/1204 R7 声明「shell id 仅本次运行内有效」。"
   },
   "skin_classify.py::cluster.find": {
    "key_space": "spatial",
