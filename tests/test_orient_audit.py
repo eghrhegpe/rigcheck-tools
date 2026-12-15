@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -346,6 +347,24 @@ class OrientAuditSubshell(unittest.TestCase):
         c = os.path.join(self.tmp, "closed_scope.obj")
         _write(c, v, CUBE_F)
         self.assertEqual(OA.face_codes(c)["reference_scope"], "ABSOLUTE_AVAILABLE")
+
+    def test_T25_faces_json_path_is_really_written(self):
+        """`--faces-json out.json` 必须真的写出那个文件。
+
+        曾经的实现只把参数当布尔开关（逐面码跟着 `--json` 落盘），名字写着路径、行为是布尔。
+        这类「名不副实」在 CLI 上最贵：脚本里写完就去读文件，读到的是上一次的旧内容。
+        """
+        v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        src = os.path.join(self.tmp, "cube_cli.obj")
+        _write(src, v, CUBE_F)
+        full = os.path.join(self.tmp, "full.json")
+        codes = os.path.join(self.tmp, "codes.json")
+        rc = OA.main([src, "--subshell", "--json", full, "--faces-json", codes])
+        self.assertEqual(rc, 0)
+        d = json.loads(Path(codes).read_text(encoding="utf-8"))
+        self.assertEqual(len(d["face_codes"]), d["faces"])
+        self.assertEqual(d["orient_rev"], OA.ORIENT_REV)
+        self.assertEqual(set(d["face_codes"]) <= set(OA.CODE_OF_CLASS.values()), True)
 
     def test_T22b_codes_match_classes(self):
         """逐面码与 classes 计数必须自洽：I 的个数 == classes['INVERTED_FACE']。"""

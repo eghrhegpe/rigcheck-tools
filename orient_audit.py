@@ -738,6 +738,19 @@ def main(argv=None):
     if kv.get("json"):
         with open(kv["json"], "w", encoding="utf-8") as f:
             json.dump(r, f, ensure_ascii=False, indent=1)
+    # `--faces-json` 曾经**只当开关用**：给了 `-faces-json out.json` 也不写那个文件，
+    # 逐面码只跟着 `--json` 一起落盘。名字写着路径、行为却是布尔，属于同一类
+    # 「名不副实」问题（矩阵 §5.8 第三条）。现在两种用法都认：
+    #   `--faces-json`            → 只在 --json 里带 face_codes（旧行为）
+    #   `--faces-json out.json`   → 另写一份只含逐面码的轻文件（几万面时省掉整份读数）
+    _fj = kv.get("faces_json")
+    if _fj and _fj not in ("1", "true", "yes") and (str(_fj).endswith(".json") or os.sep in str(_fj)):
+        payload = {"file": r.get("file"), "orient_rev": r.get("orient_rev"),
+                   "mode": r.get("mode"), "faces": r.get("faces"),
+                   "classes": r.get("classes"), "face_codes": r.get("face_codes")}
+        with open(_fj, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        print("逐面码 → %s" % _fj)
     c = r["classes"]
     print("ORIENT %s：%d 面 / %d 件" % (os.path.basename(path), r["faces"], r["components"]))
     print("        有效 %d ｜ 真倒置 %d ｜ 交汇点候选 %d ｜ 判不了 %d ｜ 覆盖率 %.1f%%"
