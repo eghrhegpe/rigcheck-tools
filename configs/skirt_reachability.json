@@ -1,0 +1,42 @@
+{
+ "schema": "skirt_reachability/1",
+ "status": "FROZEN",
+ "distinction": {
+  "OBSERVED_OCCUPANCY": "当前资产/姿态/帧中裙面实际占据的空间（等于测量姿态的顶点体素）",
+  "DECLARED_REACHABILITY": "由裙面拓扑、绑定/权重、驱动链与声明姿态包络决定的潜在空间范围（扫掠并集）",
+  "not_substitutable": "观测占据域不可替代声明可达域；反之亦然"
+ },
+ "identities": {
+  "asset": "card2_v3_trim4_protect_thigh",
+  "geometry_identity": "f3616e21144478e5",
+  "skeleton_identity": "4a3ba07337112d04",
+  "weight_identity": "65960b9435ac2fcc",
+  "binding_revision": "6e782c6305cca391",
+  "driver_revision": "bf-2",
+  "follow_config_id": "7fb0f07055166269",
+  "skirt_objects": ["cloth_long", "cloth_top"]
+ },
+ "declared_envelope": {
+  "motion_axes": ["lat", "abduct"],
+  "sides": ["L", "R"],
+  "angles_deg": [25.0, 50.0],
+  "note": "只声明本资产驱动链实际支持的两族单轴运动，不含多轴组合、不含物理求解；超出的姿态一律视为未声明"
+ },
+ "algorithm": {
+  "id": "REST_TO_SWEPT_VOXEL_UNION",
+  "cell_mm": 25.0,
+  "dilation_cells": 1,
+  "dilation_semantics": "紧邻 concrete 单元之外的一圈标为 REACHABILITY_UNKNOWN（插值/边界不确定），不并入可达",
+  "sampling": "每个声明姿态取驱动峰值帧求值后裙面顶点全量体素化，取并集",
+  "holdout_check": "留出一段未参与并集的姿态，检查其占据单元被并集覆盖的比例"
+ },
+ "classes": {
+  "REACHABLE_CONFIRMED_NEGATIVE": "人工体几何确认非穿越，且落在声明可达域 concrete 单元",
+  "REACHABILITY_UNKNOWN": "落在可达域边界不确定圈内",
+  "UNREACHABLE": "明确不在声明可达域（超出声明包络）",
+  "NEAR_SURFACE_UNCERTAIN": "距人体表面 < margin（沿用负样本规则）",
+  "CONFIRMED_POSITIVE": "已确认真实穿越/深埋"
+ },
+ "independence": {"independent_of_proxy": true, "independent_of_proxy_radius": true,
+                   "independent_of_proxy_hits": true, "computed_before_any_family_rerun": true}
+}

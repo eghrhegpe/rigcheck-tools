@@ -226,6 +226,12 @@ def apply(T):
     T["skirt_round8_assemble"] = {"file": "skirt/skirt_round8_assemble.py", "runner": "py",
         "digest": None, "entry": "raw",
         "purpose": "第八轮证据装订：修复前后两份 BindingGate 判定 + 侧映射记录 + 裁剪对照 + 新绑定身份冻结哈希"}
+    T["skirt_reachability"] = {"file": "skirt/skirt_reachability.py", "runner": "blender_script",
+        "digest": None, "entry": "raw",
+        "purpose": "声明可达域（P0.1）：冻结姿态包络内扫掠体素并集 + 边界不确定圈 + 留出姿态覆盖率自检；与观测占据域严格分离"}
+    T["skirt_reachability_audit"] = {"file": "skirt/skirt_reachability_audit.py", "runner": "py",
+        "digest": None, "entry": "raw",
+        "purpose": "负样本资格按可达域重分配（P0.2）：REACHABLE_CONFIRMED_NEGATIVE / REACHABILITY_UNKNOWN / UNREACHABLE 三态，只改分母不改几何"}
     T["skirt_negatives_v2"] = {"file": "skirt/skirt_negatives_v2.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "负样本资格集合（P0.1/P0.2）：只用人体系几何（depth + 到表面距离）分四类，20mm 栅格去重与顶点面积权重，规则先于代理结果冻结"}
