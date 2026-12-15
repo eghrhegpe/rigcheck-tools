@@ -128,6 +128,8 @@ def report(path, blocks=3):
         nm = sum(1 for fi in mem for i in range(len(F[fi]))
                  if len(em[(min(F[fi][i], F[fi][(i + 1) % len(F[fi])]),
                              max(F[fi][i], F[fi][(i + 1) % len(F[fi])]))]) > 2)
+        # 块内「四角参考不一致」的**四边面**数（k∈{1,2,3}：局部不一致/跨折缝/多数反向）。
+        # 三角面 anti=-1 不计 → 口径是 quads 不是 faces，键名必须带 _quads。
         kbad = sum(1 for fi in mem if int(anti[fi]) in (1, 2, 3))
         recs.append({
             "component_id": bi, "face_count": len(mem),
@@ -135,7 +137,7 @@ def report(path, blocks=3):
             "bbox": bbox, "centroid": cent,
             "spatial_region": "%s（y %.2f）" % (_band(h), h),
             "winding_consistency": 1.0,
-            "reference_conflict_count": kbad,
+            "reference_conflict_quads": kbad,
             "double_layer_overlap": int(sum(1 for fi in mem if dl[fi])),
             "uv_island_overlap": None,
             "uv_note": "OBJ 无 vt 通道，UV 岛边界对不上",
@@ -175,7 +177,8 @@ def report(path, blocks=3):
         "readouts": {
             "classes": subs["classes"],
             "coverage_ratio": subs["coverage_ratio"],
-            "reference_conflict_count": subs["reference_conflict_count"],
+            # 口径是 faces（orient_audit 的传播冲突面集合，全模）；与块内的 _quads 不是同一个量
+            "reference_conflict_faces": subs["reference_conflict_faces"],
             "shell_inside_out_count": subs["shell_inside_out_count"],
             "inverted_blocks": len(inv_blocks),
             "inverted_blocks_ge10": sum(1 for b in inv_blocks if len(b) >= 10),
@@ -324,10 +327,10 @@ def main(argv=None):
                  rd["classes"]["FLIP_AT_JUNCTION"], rd["classes"]["FLIP_UNRESOLVED"],
                  rd["inverted_blocks"], rd["inverted_blocks_ge10"]))
         for c in rep["components"]:
-            print("   #%d %5d 面 %9.1f mm² %-12s 闭合 %-5s 碰非流形 %-5s 置信 %-6s 镜像 %s 参考冲突 %d 双层面 %d"
+            print("   #%d %5d 面 %9.1f mm² %-12s 闭合 %-5s 碰非流形 %-5s 置信 %-6s 镜像 %s 参考冲突(四边) %d 双层面 %d"
                   % (c["component_id"], c["face_count"], c["area_mm2"], c["spatial_region"],
                      c["closed_subshell"], c["touch_nonmanifold"], c["confidence"],
-                     c["mirror_partner"], c["reference_conflict_count"], c["double_layer_overlap"]))
+                     c["mirror_partner"], c["reference_conflict_quads"], c["double_layer_overlap"]))
         out.append(rep)
         if kv.get("flip_probe"):
             ids = [int(x) for x in kv.get("flip_components", "0").split(",")]

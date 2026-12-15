@@ -307,7 +307,7 @@ def audit(path, evidence=8, faces_out=False):
         counts[cls[fi]] += 1
     r["classes"] = counts
     r["coverage_ratio"] = round((nf - counts[C_UNRESOLVED]) / nf, 6) if nf else 0.0
-    r["reference_conflict_count"] = len(conflicts)
+    r["reference_conflict_faces"] = len(conflicts)
     r["shell_inside_out_count"] = sum(1 for c, v in inside_out.items() if v)
     r["closed_components"] = sum(1 for v in comp_closed.values() if v)
     r["components"] = len(by_comp)
@@ -563,7 +563,7 @@ def _audit_subshell(path, evidence=8, faces_out=False):
         counts[cls[fi]] += 1
     r["classes"] = counts
     r["coverage_ratio"] = round((nf - counts[C_UNRESOLVED]) / nf, 6)
-    r["reference_conflict_count"] = len(conflicts)
+    r["reference_conflict_faces"] = len(conflicts)
     r["shell_inside_out_count"] = sum(1 for c, v in inside_out.items() if v)
     r["closed_components"] = sum(1 for v in comp_closed.values() if v)
     r["reference_sources"] = {m: sum(1 for v in ref_mode.values() if v == m)
@@ -774,7 +774,7 @@ def main(argv=None):
           % (c[C_VALID], c[C_INVERT], c[C_AT_JUNC], c[C_UNRESOLVED], 100 * r["coverage_ratio"]))
     print("        闭合壳 %d（里朝外 %d）｜ 非流形边 %d ｜ 参考冲突 %d ｜ 四边面折面 %d/%d"
           % (r["closed_components"], r["shell_inside_out_count"], r["nonmanifold_edges"],
-             r["reference_conflict_count"], r["jacobian"]["folded_quads"], r["quads"]))
+             r["reference_conflict_faces"], r["jacobian"]["folded_quads"], r["quads"]))
     if r.get("inverted_by_confidence"):
         d = r["inverted_by_confidence"]
         print("        硬证据（3A∩3B 都判倒置）%d 面 = 全模 %.2f%%｜仅 3A %d｜仅 3B %d｜参考强度 %s"
