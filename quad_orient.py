@@ -15,7 +15,7 @@
 | `legacy_flipped_quads` | 旧口径 sj<0 的面数 | 欠计（参考自指） |
 | `oriented_negative_quads` | 新口径下有负采样点的面数 | 变大是**修好**的迹象，不是资产变差 |
 | `newly_negative` | 新抓、旧口径没抓到的面（按面号列） | 要逐面看落在哪：折叠带 / 接缝 / 部件边界 |
-| `reference_unavailable` | 参考方向不可信的面（按原因分） | **不是通过**；`1`=邻面不足 `2`=法向相消 `3`=碰非流形边 |
+| `reference_invalid_faces` / `_quads` | 参考方向不可信的面（按原因分；两套面口径都出） | **不是通过**；`1`=邻面不足 `2`=法向相消 `3`=碰非流形边 |
 
 `verdict` 恒为 `MEASURED_ONLY`——3A 不产生验收结论（3B 才谈 `INVERTED_FACE` 门禁）。
 
@@ -125,43 +125,52 @@ def analyze_file(path, top=12):
 
     pop = r["sample_population"]
     neg_samples = int(r["negative_samples_per_quad"].sum())
+    # 面口径分清：*_quads 只数四边面；*_faces 数全部面（含三角）。两套分母不同，不可相减。
+    rr = np.asarray(r["reference_reason"])
+    rq = rr[qid] if qid.size else np.zeros(0, dtype=np.int64)
+    n_reason = {k: int((rr == k).sum()) for k in range(1, 6)}
+    n_reason_q = {k: int((rq == k).sum()) for k in range(1, 6)}
     meas = {
-        "quads": int(len(qid)),
+        "schema": "quad-orient/2",
+        "field_scope": {"*_quads": "只数四边面", "*_faces": "全部面（含三角）",
+                        "*_count": "计数，不分面型"},
+        "face_count": int(len(faces)),
+        "quad_count": int(len(qid)),
         "samples": int(pop.size),
         "measurement_contract": r["measurement_contract"],
         "scaled_jacobian_oriented_p1_area_weighted": (round(float(r["sample_p1_g9_area_weighted"]), 4)
                                                       if r["sample_p1_g9_area_weighted"] is not None else None),
         "scaled_jacobian_oriented_p1_p5": round(float(r["sample_p1"]), 4) if r["sample_p1"] is not None else None,
-        "negative_samples": neg_samples,
+        "negative_samples_total": neg_samples,
         "oriented_negative_quads": int(new_neg.sum()),
         "oriented_inverted_quads_area_ge50pct": inverted_quads,
         "oriented_partial_5to50pct": partial,
         "neg_area_ratio_p50": (round(float(np.nanpercentile(nar, 50)), 4) if np.isfinite(nar).any() else None),
         "inverted_quads_by_legacy_p5": int(np.nansum((nar5 >= 0.5) & ~dl)),
-        "corner_antiparallel_histogram": k_hist,
-        "inversion_candidates_k4": int(np.nansum(np.asarray(r["inversion_candidate"])[qid] & ~dl)),
+        "corner_antiparallel_hist_quads": k_hist,
+        "inversion_candidates_k4_quads": int(np.nansum(np.asarray(r["inversion_candidate"])[qid] & ~dl)),
         "reference_trusted_quads": int(trust.sum()),
-        "reason4_crosses_fold": int(r["unverified_reason4_crosses_fold"]),
-        "reason4_crosses_fold_quads": reason4_q,
-        "reason5_mixed": int(r["unverified_reason5_mixed"]),
-        "reason5_mixed_quads": reason5_q,
+        "reason1_no_neighbour_faces": n_reason[1],
+        "reason2_cancelled_faces": n_reason[2],
+        "reason3_nonmanifold_faces": n_reason[3],
+        "reason4_crosses_fold_faces": n_reason[4],
+        "reason5_mixed_faces": n_reason[5],
+        "reason1_no_neighbour_quads": n_reason_q[1],
+        "reason2_cancelled_quads": n_reason_q[2],
+        "reason3_nonmanifold_quads": n_reason_q[3],
+        "reason4_crosses_fold_quads": n_reason_q[4],
+        "reason5_mixed_quads": n_reason_q[5],
+        "reference_invalid_faces": int((rr > 0).sum()),
+        "reference_invalid_quads": int((rq > 0).sum()),
         "double_layer_quads": int(dl.sum()),
-        "inverted_on_double_layer": inverted_on_double_layer,
+        "inverted_on_double_layer_quads": inverted_on_double_layer,
         "legacy_flipped_quads": int(legacy_neg.sum()),
         "legacy_sj_min_p1": round(float(np.percentile(legacy, 1)), 4) if legacy.size else None,
-        "reference_unavailable": int((~np.asarray(r["reference_valid"])).sum()),
-        "reference_unavailable_by_reason": {
-            "no_neighbour": int((np.asarray(r["reference_reason"]) == 1).sum()),
-            "cancelled": int((np.asarray(r["reference_reason"]) == 2).sum()),
-            "on_nonmanifold_edge": int((np.asarray(r["reference_reason"]) == 3).sum()),
-            "crosses_fold": int((np.asarray(r["reference_reason"]) == 4).sum()),
-            "reference_mixed": int((np.asarray(r["reference_reason"]) == 5).sum()),
-        },
         "winding_flipped_faces": int(r["winding_flipped_faces"]),
-        "orientation_conflicts": int(r["orientation_conflicts"]),
-        "components": int(r["components"]),
-        "closed_components": int(sum(1 for v in r["component_closed"].values() if v)),
-        "inverted_components": int(sum(1 for v in r["component_inverted"].values() if v is True)),
+        "orientation_conflicts_faces": int(r["orientation_conflicts"]),
+        "component_count": int(r["components"]),
+        "closed_component_count": int(sum(1 for v in r["component_closed"].values() if v)),
+        "inverted_component_count": int(sum(1 for v in r["component_inverted"].values() if v is True)),
     }
     cmp_ = {
         "both": int(both.size), "newly_negative": int(only_new.size),
@@ -183,8 +192,8 @@ def analyze_file(path, top=12):
 
     return {"detector_id": DETECTOR_ID, "revision": REVISION,
             "file": os.path.abspath(path), "src_sha16": sha256_of(path, short=16),
-            "status": "ok" if meas["quads"] else "NO_QUADS",
-            "verdict": "MEASURED_ONLY" if meas["quads"] else "UNVERIFIED",
+            "status": "ok" if meas["quad_count"] else "NO_QUADS",
+            "verdict": "MEASURED_ONLY" if meas["quad_count"] else "UNVERIFIED",
             "measurements": meas, "compare": cmp_, "evidence": {"worst": worst},
             "note": ("3A-v2 测量契约 %s：读数用 3×3 内点 + 面积加权；参考方向按四角一致性分级"
                      "（k=0 一致 / k=4 倒置候选 / k=1,2,3 一律 UNVERIFIED，原因 4=跨折缝、5=局部不一致）；"
@@ -233,7 +242,7 @@ def main(argv=None):
         results.append(r)
         m, c = r["measurements"], r["compare"]
         print("QO %-30s %s | 四边 %d | sj_p1 %s（5 点 %s，旧口径 %s）| 负采样面 新 %d / 旧 %d | 新抓 %d | 仅旧有 %d"
-              % (os.path.basename(p), r["verdict"], m["quads"],
+              % (os.path.basename(p), r["verdict"], m["quad_count"],
                  m["scaled_jacobian_oriented_p1_area_weighted"], m["scaled_jacobian_oriented_p1_p5"],
                  m["legacy_sj_min_p1"],
                  m["oriented_negative_quads"], m["legacy_flipped_quads"],
@@ -241,18 +250,19 @@ def main(argv=None):
         print("        契约口径（9 点）：整片翻 %d 张 / 5–50%% %d 张 / p50 %s ｜ 5 点历史：整片翻 %d 张"
               % (m["oriented_inverted_quads_area_ge50pct"], m["oriented_partial_5to50pct"],
                  m["neg_area_ratio_p50"], m["inverted_quads_by_legacy_p5"]))
-        print("        k 分布（0/1/2/3/4）%s ｜ k=4 倒置候选 %d 张 ｜ 参考可信 %d 张"
-              % (m["corner_antiparallel_histogram"], m["inversion_candidates_k4"],
-                 m["reference_trusted_quads"]))
-        print("        参考不可信 %d（邻面不足 %d / 相消 %d / 非流形边 %d / 跨折缝 %d / 局部不一致 %d）| 绕向修正 %d | 组件 %d（闭合 %d，反向 %d）"
-              % (m["reference_unavailable"],
-                 m["reference_unavailable_by_reason"]["no_neighbour"],
-                 m["reference_unavailable_by_reason"]["cancelled"],
-                 m["reference_unavailable_by_reason"]["on_nonmanifold_edge"],
-                 m["reference_unavailable_by_reason"]["crosses_fold"],
-                 m["reference_unavailable_by_reason"]["reference_mixed"],
-                 m["winding_flipped_faces"], m["components"],
-                 m["closed_components"], m["inverted_components"]))
+        print("        k 分布_四边面（0/1/2/3/4）%s ｜ k=4 倒置候选 %d 张 ｜ 参考可信 %d / %d 四边面"
+              % (m["corner_antiparallel_hist_quads"], m["inversion_candidates_k4_quads"],
+                 m["reference_trusted_quads"], m["quad_count"]))
+        print("        参考不可用 %d 面（含三角；四边面口径 %d）"
+              "：邻面不足 %d / 相消 %d / 非流形边 %d / 跨折缝 %d（四边 %d）/ 局部不一致 %d（四边 %d）"
+              % (m["reference_invalid_faces"], m["reference_invalid_quads"],
+                 m["reason1_no_neighbour_faces"], m["reason2_cancelled_faces"],
+                 m["reason3_nonmanifold_faces"], m["reason4_crosses_fold_faces"],
+                 m["reason4_crosses_fold_quads"], m["reason5_mixed_faces"],
+                 m["reason5_mixed_quads"]))
+        print("        绕向修正 %d 面 ｜ 朝向冲突 %d 面 ｜ 组件 %d（闭合 %d，反向 %d）"
+              % (m["winding_flipped_faces"], m["orientation_conflicts_faces"],
+                 m["component_count"], m["closed_component_count"], m["inverted_component_count"]))
         prof = c["newly_negative_profile"]
         if prof["count"]:
             print("        新抓落点：碰开口边 %d/%d，高度十分位 %s"
