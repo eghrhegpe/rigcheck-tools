@@ -193,6 +193,12 @@ TOOLS = {
         "file": "orient_audit.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "面级朝向审计（3A）：把「翻转」从边级候选拆成 ORIENTED_VALID / INVERTED_FACE / FLIP_AT_JUNCTION / FLIP_UNRESOLVED 四类，另单列闭合壳里朝外与四边面 Jacobian 折面，并给 coverage_ratio 防「靠排除降数」；分类只认拓扑关联不认距离。起因：同一 v3 有 46 边 / 76 面 / 11 面三套翻转数，且 46 条翻转边 100% 落在非流形顶点 0.1mm 内",
     },
+    "clearance_apply": {
+        "file": "clearance_apply.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "按件做 clearance 位移：取一个连通壳按 away/radial±/translate 整体移动顶点，"
+                   "只改坐标不改拓扑（面表、件数、UV 状态写回后自验）；单次上限 15mm，"
+                   "批 D 禁区的深穿须 --force；对应 S3d 卡第 0 步「方向筛选」",
+    },
     "si_cluster": {
         "file": "si_cluster.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "跨件层叠按「高度带 × 件对 × 空间连通簇」聚类：原始对与去重簇两个数一起给（相邻三角形重复命中不许当独立缺陷）；按 0.5×/1×/2× 边长的 5mm 起修线走；附带按壳聚合（身体主件之外的维修单位），裁决 A 局部/B 分批/C 扩散；只读不改模，退出码不表 pass/fail",

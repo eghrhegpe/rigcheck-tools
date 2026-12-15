@@ -88,5 +88,59 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(SC._verdict(0, 0, 0.0, 0)[0], "NONE")
 
 
+class ShellAggregationTest(unittest.TestCase):
+    """两套壳口径（2026-12-15 实测教训）。
+
+    v3 的 #18 在「只算身体」口径里是 1 簇 44 对、看着最好修；
+    实际外推 2 mm 后与头发 #11 新生成 2 对、最深 21.5 mm——身体口径里**根本看不见**。
+    所以聚合必须同时给「只算身体」与「全伙伴」两列，排批看后者。
+    """
+
+    def _parts(self):
+        # 0 身体最大件；1/2/3 三个外来壳
+        return [
+            dict(faces=1000, bbox=[0, 0, 0.0, 1.0]),
+            dict(faces=300, bbox=[0, 0, 0.8, 0.9]),
+            dict(faces=200, bbox=[0, 0, 0.8, 0.9]),
+            dict(faces=100, bbox=[0, 0, 0.4, 0.5]),
+        ]
+
+    def _clusters(self):
+        return [
+            dict(part_ids=[0, 1], raw_pairs=10, depth_max=12.0, band="头/发饰"),
+            dict(part_ids=[0, 2], raw_pairs=5, depth_max=8.0, band="头/发饰"),
+            dict(part_ids=[2, 3], raw_pairs=7, depth_max=6.0, band="腰腹/裙"),  # 不碰身体
+        ]
+
+    def test_body_only_column_ignores_non_body_pairs(self):
+        rows, buckets, buckets_all = SC.aggregate_shells(self._clusters(), self._parts(), 0)
+        by = {r["part"]: r for r in rows}
+        self.assertEqual(by[1]["pairs"], 10)
+        self.assertEqual(by[1]["pairs_all"], 10)
+        self.assertEqual(by[2]["pairs"], 5)              # 只算身体
+        self.assertEqual(by[2]["pairs_all"], 12)         # 5 + 7（还有一笔是 2×3）
+        self.assertEqual(by[3]["pairs"], 0)              # 不碰身体 → 身体口径 0
+        self.assertEqual(by[3]["pairs_all"], 7)
+
+    def test_shell_without_body_contact_still_listed(self):
+        rows, buckets, buckets_all = SC.aggregate_shells(self._clusters(), self._parts(), 0)
+        self.assertIn(3, [r["part"] for r in rows])      # 不能因为不碰身体就消失
+        self.assertEqual(buckets["1 簇"]["shells"], 2)    # 身体口径：1、2 号壳各 1 簇
+        self.assertEqual(buckets["0 簇"]["shells"], 1)    # 3 号壳不碰身体，单列一档
+        self.assertEqual(buckets_all["1 簇"]["shells"], 2)  # 全伙伴：2 号壳有 2 簇
+        self.assertEqual(buckets_all["2–4 簇"]["shells"], 1)
+
+    def test_partners_listed_for_each_shell(self):
+        rows, _, _ = SC.aggregate_shells(self._clusters(), self._parts(), 0)
+        by = {r["part"]: r for r in rows}
+        self.assertEqual(by[2]["partners"], [0, 3])
+        self.assertEqual(by[2]["partner_count"], 2)
+        self.assertEqual(by[3]["partners"], [2])
+
+    def test_body_itself_not_a_repair_unit(self):
+        rows, _, _ = SC.aggregate_shells(self._clusters(), self._parts(), 0)
+        self.assertNotIn(0, [r["part"] for r in rows])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

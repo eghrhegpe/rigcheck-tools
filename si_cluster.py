@@ -137,6 +137,80 @@ def _read_obj(path):
     return verts, faces
 
 
+BUCKET_NAMES = ("0 簇", "1 簇", "2–4 簇", "5–11 簇", "12+ 簇")
+
+
+def _bucket_of(n):
+    """0 簇 = 该口径下没命中（典型：只算身体时，这壳压根不碰身体）。单列一档，
+    不许并进「2–4 簇」——那会把「不碰身体」读成「碰了 2–4 处」。"""
+    if n <= 0:
+        return "0 簇"
+    return "1 簇" if n == 1 else ("2–4 簇" if n <= 4 else ("5–11 簇" if n <= 11 else "12+ 簇"))
+
+
+def aggregate_shells(clusters, parts, body):
+    """按「壳」聚合，**两套口径并列**（2026-12-15 补，实测教训见下方注释）。
+
+    1. `pairs` / `clusters` / `depth_max` —— **只数「该壳 × 身体」**的簇。
+       身体是 13k 面的大壳，跟 24 个外来壳各成一对；若只看「件对 48」，
+       「身体 × 24 壳」会被读成 48 个互不相干的问题，工作量被放大约 2 倍。
+    2. `pairs_all` / `clusters_all` / `partners` —— **数该壳与所有件的簇**。
+       这一列是排期前必须看的：只按身体口径排批，会漏掉「推开身体之后
+       撞上第三个件」的情况。实测 v3 的 #18（身体口径 1 簇 44 对）外推 2 mm
+       后，与头发 #11 新生成 2 对、最深 21.5 mm——**身体口径里看不见**。
+
+    两套口径的对数都不能直接相加：全伙伴口径里一对会被两个壳各记一次。
+    """
+    g_body = collections.defaultdict(lambda: dict(pairs=0, clusters=0, depth_max=0.0, bands=set()))
+    g_all = collections.defaultdict(lambda: dict(pairs=0, clusters=0, depth_max=0.0, bands=set(),
+                                                 partners=set()))
+    for c in clusters:
+        a, b = c["part_ids"]
+        for p, o in ((a, b), (b, a)):
+            if p == body or p < 0:
+                continue
+            ga = g_all[p]
+            ga["pairs"] += c["raw_pairs"]
+            ga["clusters"] += 1
+            ga["depth_max"] = max(ga["depth_max"], c["depth_max"])
+            ga["bands"].add(c["band"])
+            ga["partners"].add(o)
+            if o == body:
+                gb = g_body[p]
+                gb["pairs"] += c["raw_pairs"]
+                gb["clusters"] += 1
+                gb["depth_max"] = max(gb["depth_max"], c["depth_max"])
+                gb["bands"].add(c["band"])
+
+    shell_rows = []
+    for pid in sorted(g_all, key=lambda k: -g_all[k]["pairs"]):
+        ga, gb = g_all[pid], g_body[pid]
+        b = parts[pid]["bbox"] if pid < len(parts) else [0, 0, 0, 0]
+        shell_rows.append(dict(
+            part=pid,
+            faces=parts[pid]["faces"] if pid < len(parts) else None,
+            y=[round(b[2], 2), round(b[3], 2)],
+            pairs=gb["pairs"], clusters=gb["clusters"],
+            depth_max=round(gb["depth_max"], 2), bands=sorted(gb["bands"]),
+            pairs_all=ga["pairs"], clusters_all=ga["clusters"],
+            depth_max_all=round(ga["depth_max"], 2), bands_all=sorted(ga["bands"]),
+            partners=sorted(ga["partners"]), partner_count=len(ga["partners"]),
+        ))
+
+    def buckets_of(key_pairs, key_clusters, key_depth):
+        out = collections.OrderedDict((k, dict(shells=0, pairs=0, depth_max=0.0)) for k in BUCKET_NAMES)
+        for row in shell_rows:
+            k = _bucket_of(row[key_clusters])
+            out[k]["shells"] += 1
+            out[k]["pairs"] += row[key_pairs]
+            out[k]["depth_max"] = max(out[k]["depth_max"], row[key_depth])
+        return out
+
+    return (shell_rows,
+            buckets_of("pairs", "clusters", "depth_max"),
+            buckets_of("pairs_all", "clusters_all", "depth_max_all"))
+
+
 def _edge_scale_mm(verts, faces):
     """中位边长（mm），供簇半径默认值与报告对照。"""
     seen, L = set(), []
@@ -277,39 +351,9 @@ def audit(path, line_mm=DEFAULT_LINE_MM, radius_mm=DEFAULT_RADIUS_MM):
             bands=sorted({band_of(r["y"]) for r in sub}),
         ))
 
-    # ---- 按「壳」聚合：件对里有一侧是身体主件时，另一侧才是维修单位 ----
-    # 身体是 13k 面的大壳，它跟 24 个外来壳各成一对；若只看「件对 48」，会把
-    # 「身体 × 24 个壳」读成 48 个互不相干的问题，工作量被放大约 2 倍。
+    # ---- 按「壳」聚合 ----
     body = max(range(len(parts)), key=lambda i: parts[i].get("faces") or 0) if parts else -1
-    shell = collections.defaultdict(lambda: dict(pairs=0, clusters=0, depth_max=0.0, bands=set()))
-    for c in clusters:
-        a, b = c["part_ids"]
-        other = b if a == body else (a if b == body else None)
-        if other is None:
-            continue
-        g = shell[other]
-        g["pairs"] += c["raw_pairs"]
-        g["clusters"] += 1
-        g["depth_max"] = max(g["depth_max"], c["depth_max"])
-        g["bands"].add(c["band"])
-    shell_rows = []
-    for pid in sorted(shell, key=lambda k: -shell[k]["pairs"]):
-        g = shell[pid]
-        b = parts[pid]["bbox"]
-        shell_rows.append(dict(
-            part=pid, faces=parts[pid]["faces"],
-            y=[round(b[2], 2), round(b[3], 2)],
-            pairs=g["pairs"], clusters=g["clusters"], depth_max=round(g["depth_max"], 2),
-            bands=sorted(g["bands"]),
-        ))
-    buckets = collections.OrderedDict((k, dict(shells=0, pairs=0, depth_max=0.0))
-                                     for k in ("1 簇", "2–4 簇", "5–11 簇", "12+ 簇"))
-    for row in shell_rows:
-        n = row["clusters"]
-        k = "1 簇" if n == 1 else ("2–4 簇" if n <= 4 else ("5–11 簇" if n <= 11 else "12+ 簇"))
-        buckets[k]["shells"] += 1
-        buckets[k]["pairs"] += row["pairs"]
-        buckets[k]["depth_max"] = max(buckets[k]["depth_max"], row["depth_max"])
+    shell_rows, buckets, buckets_all = aggregate_shells(clusters, parts, body)
     for k in buckets:
         buckets[k]["depth_max"] = round(buckets[k]["depth_max"], 2)
 
@@ -328,6 +372,7 @@ def audit(path, line_mm=DEFAULT_LINE_MM, radius_mm=DEFAULT_RADIUS_MM):
         band_distribution=band_dist, band_clusters=band_clusters,
         verdict=code, verdict_reason=why,
         body_part=body, shell_rows=shell_rows, shell_buckets=buckets,
+        shell_buckets_all=buckets_all,
         depth_note="penetration_depth 是顶点到对面平面的有符号距离，非 SDF 真深度；分档只表严重度",
         cluster_rows=clusters, pair_rows=pair_rank,
     )
@@ -356,6 +401,20 @@ def write_outputs(r, outdir):
                         row["part_y"][0], row["part_y"][1], row["raw_pairs"], row["clusters"],
                         row["depth_p50"], row["depth_p95"], row["depth_max"], "|".join(row["bands"])])
     paths["part_pair_ranking"] = p
+
+    p = os.path.join(outdir, "shell_repair_units.csv")
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["part", "faces", "y0", "y1", "bands", "partner_count", "partners",
+                    "clusters_all", "pairs_all", "depth_max_all_mm",
+                    "clusters_body", "pairs_body", "depth_max_body_mm"])
+        for row in r.get("shell_rows") or []:
+            w.writerow([row["part"], row.get("faces"), row["y"][0], row["y"][1],
+                        "|".join(row.get("bands_all") or row["bands"]),
+                        row.get("partner_count"), "|".join("#%d" % x for x in (row.get("partners") or [])),
+                        row.get("clusters_all"), row.get("pairs_all"), row.get("depth_max_all"),
+                        row["clusters"], row["pairs"], row["depth_max"]])
+    paths["shell_repair_units"] = p
 
     p = os.path.join(outdir, "spatial_clusters.csv")
     with open(p, "w", encoding="utf-8", newline="") as f:
@@ -420,17 +479,28 @@ def render_report(r):
     lines.append("下面这张表才是工作量口径：身体（#%d）与 %d 个外来壳相碰，不是 48 个互不相干的问题。"
                  % (r.get("body_part"), len(r.get("shell_rows") or [])))
     lines.append("")
-    lines.append("| 簇数档 | 壳数 | 原始对 | 最深 |")
-    lines.append("|---|---|---|---|")
-    for k, v in (r.get("shell_buckets") or {}).items():
-        lines.append("| %s | %d | %d | %.1f mm |" % (k, v["shells"], v["pairs"], v["depth_max"]))
+    lines.append("两套口径并列（同一批簇，两种分账）：**只算身体** = 「该壳 × 身体」；"
+                 "**全伙伴** = 该壳与所有件的簇——排批前看后者，否则会漏掉「推开身体撞上第三个件」。")
     lines.append("")
-    lines.append("| 壳 | 面数 | y | 高度带 | 原始对 | 簇数 | 最深 |")
-    lines.append("|---|---|---|---|---|---|---|")
-    for row in (r.get("shell_rows") or [])[:16]:
-        lines.append("| #%d | %d | %.2f–%.2f | %s | %d | %d | %.1f |" % (
-            row["part"], row["faces"], row["y"][0], row["y"][1], "/".join(row["bands"]),
-            row["pairs"], row["clusters"], row["depth_max"]))
+    lines.append("| 簇数档 | 壳数（全伙伴） | 全伙伴对数 | 壳数（仅身体） | 仅身体对数 | 最深 |")
+    lines.append("|---|---|---|---|---|---|")
+    for k, v in (r.get("shell_buckets_all") or {}).items():
+        v0 = (r.get("shell_buckets") or {}).get(k) or dict(shells=0, pairs=0, depth_max=0.0)
+        if not v["shells"] and not v0["shells"]:
+            continue
+        lines.append("| %s | %d | %d | %d | %d | %.1f mm |" % (
+            k, v["shells"], v["pairs"], v0["shells"], v0["pairs"], v["depth_max"]))
+    lines.append("")
+    lines.append("| 壳 | 面数 | y | 高度带 | 伙伴 | 全簇 | 全对数 | 身体簇 | 身体对数 | 最深 |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|")
+    for row in (r.get("shell_rows") or [])[:20]:
+        lines.append("| #%d | %s | %.2f–%.2f | %s | %s | %d | %d | %d | %d | %.1f |" % (
+            row["part"], row.get("faces"), row["y"][0], row["y"][1],
+            "/".join(row.get("bands_all") or row["bands"]),
+            ",".join("#%d" % p for p in (row.get("partners") or [])) or "—",
+            row.get("clusters_all", row["clusters"]), row.get("pairs_all", row["pairs"]),
+            row["clusters"], row["pairs"],
+            max(row.get("depth_max_all") or 0, row["depth_max"])))
     lines.append("")
     lines.append("## 裁决")
     lines.append("")
