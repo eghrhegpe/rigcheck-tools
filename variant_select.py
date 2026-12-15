@@ -161,12 +161,41 @@ def topo_facts(d: dict) -> dict:
             "edge_cv": d.get("edge_length_cv")}
 
 
+STRUCT_KEYS = ("H1_body_whole", "H2_foot_loose", "H3_hand_on_body")
+
+
+def structure_facts(src_path):
+    """P0 结构连通性（矩阵 L1-08）：H1 身体完整 / H2 脚鞋独立 / H3 手在躯干上。
+
+    **现算，不吃 sidecar**：`s3_pick.structure_of` 是这件事的单一实现（`part_peek` 的
+    `vertex_comp` + 四条高度带），盘上这点字节就是证据，谈不上「读数过期」。
+    算不出来（源件不在盘 / 探针抛异常）返回 `{"err": ...}`——记「未算」，不记「通过」。
+    """
+    if not (src_path and Path(src_path).is_file()):
+        return {"err": "源件不在盘"}
+    try:
+        import s3_pick
+        return s3_pick.structure_of(str(src_path))
+    except (OSError, ImportError, KeyError, IndexError, ValueError, TypeError,
+            RuntimeError, AttributeError) as exc:
+        return {"err": f"{type(exc).__name__}: {exc}"}
+
+
 def _k_p0(v):
-    """P0：非自交类硬阻断数 → 结构层签收数（`OK` 越多越靠前）→ 有无 gate 读数。"""
-    if v.get("gate_verdict") is None:
-        return (INF, 0, 1)
-    hard = len([c for c in (v.get("gate_blocked") or []) if c != "SELF_INTERSECT"])
-    return (hard, -int(v.get("struct_signed") or 0), 0)
+    """P0：结构硬裁（H1 身体完整 → H2 脚鞋独立 → H3 手在躯干）→ 非自交阻断 → 结构签收数。
+
+    顺序理由：H1 断了要焊（腰线撕开不可逆），H2/H3 要人工切件补权重，都在改拓扑之前发生；
+    `s3gate` 的硬阻断（自交以外）同级但更晚（那是网格自身错，修）——所以结构先、阻断后。
+    结构算不出来取 INF 沉底（缺读数 ≠ 通过），并在 trace/结论里点名。
+    """
+    st = v.get("struct_h") or {}
+    hard = INF if v.get("gate_verdict") is None else len(
+        [c for c in (v.get("gate_blocked") or []) if c != "SELF_INTERSECT"])
+    signed = -int(v.get("struct_signed") or 0)
+    if "err" in st:
+        return (INF, INF, INF, hard, signed, 1)
+    return (int(not st.get("H1_body_whole")), int(not st.get("H2_foot_loose")),
+            int(not st.get("H3_hand_on_body")), hard, signed, 0)
 
 
 def _k_p1(v):
@@ -243,7 +272,11 @@ def dimension_winners(pool):
             wins = [os.path.splitext(os.path.basename(v["name"]))[0] for v, k in got if k == best]
             dims.append({"dimension": label, "winner": "、".join(wins), "value": fmt(best)})
 
-    add("结构与硬阻断", _k_p0, lambda k: "非自交阻断 %d 项、结构签收 %d 条" % (k[0], -k[1]))
+    add("结构与硬阻断", _k_p0,
+        lambda k: ("结构未算" if k[0] == INF else
+                   "结构 %s / 非自交阻断 %s 项 / 签收 %d 条"
+                   % ("".join("×" if k[i] else "OK" for i in range(3)),
+                      "—" if k[3] == INF else int(k[3]), -k[4])))
     add("几何可用性", _k_p1,
         lambda k: ("超深度线 %s 处 / 非流形 %d / 绕向 %d"
                    % ("—" if k[0] == INF else int(k[0]), k[1], k[2])))
@@ -402,6 +435,8 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
                 variants[-1]["uv_freshness"] = isl_fresh
                 variants[-1]["uv_islands_basis"] = isl_basis
             src_path = src_full
+            # P0 结构硬裁（L1-08）现算：与 s3_pick 共用一份实现，避免选版与指标卡两套结论
+            variants[-1]["struct_h"] = structure_facts(src_path)
             sidecar_missing = []
             for kind, (sub, suffix) in SIDECARS.items():
                 d, fr, note = sidecar_load(sdir[kind], read_stem, suffix, src_path)
@@ -465,6 +500,17 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         # 指针只属于某生成源：gen_fbx 路径里没有该源目录就不标它（多服饰防串）
         hit = any(pointer and os.path.splitext(pointer)[0] ==
                   os.path.splitext(os.path.basename(v["name"]))[0] for v in ordered)
+        # 结构硬裁未过的版本要逐个点名：它可能在后三层样样更优，却按 L1-08 根本不能当基准版
+        for v in ordered:
+            sth = v.get("struct_h") or {}
+            vs_stem = os.path.splitext(os.path.basename(v["name"]))[0]
+            if "err" in sth:
+                warn.append(f"{group}: {vs_stem} 结构硬裁未算（{sth['err']}）——该版按结构层沉底，判不了不等于合格")
+            else:
+                bad = [n for n in STRUCT_KEYS if not sth.get(n)]
+                if bad:
+                    warn.append(f"{group}: {vs_stem} 结构硬裁未过 {'、'.join(bad)}"
+                                "——按 L1-08 不能当基准版（焊腰/切脚这类操作不可逆，须先做）")
         dims = dimension_winners(groups[group])
         for i, v in enumerate(ordered, 1):
             v["rank"] = i
@@ -489,6 +535,14 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         elif not top.get("struct_signed"):
             why.append("结构层三行未签收（P0 未完成，ADR-016）：" +
                        "、".join(f"{k}={v}" for k, v in sorted(top["struct"].items())))
+        sth = top.get("struct_h") or {}
+        if "err" in sth:
+            why.append(f"P0 结构硬裁未算（{sth['err']}）——这一层没有证据，不能算通过")
+        else:
+            dead = [n for n in STRUCT_KEYS if not sth.get(n)]
+            if dead:
+                why.append("P0 结构硬裁未过（L1-08，s3_pick 口径）：" + "、".join(dead)
+                           + "——按矩阵此版不能当基准版，须先焊/切件再比")
         lack = [k for k in ("si_deep_same", "singular") if top.get(k) is None]
         if lack:
             why.append("缺 " + "、".join(lack) + " 读数，该层未参与比较")
@@ -577,7 +631,10 @@ def main(argv=None) -> int:
                   if v.get("si_deep_same") is not None else "深穿—")
             tp = ("四边%.1f%%/奇%d/蝶%d" % (v["quad_pct"], v["singular"], v["bowtie"])
                   if v.get("singular") is not None else "布线—")
-            print(f"  #{v['rank']}（旧 #{v['legacy_rank']}）{v['name']}: 可疑{m['n_suspect']} "
+            sth = v.get("struct_h") or {}
+            st = ("结构未算" if "err" in sth else
+                  "结构 " + "".join("×" if not sth.get(n) else "OK" for n in STRUCT_KEYS))
+            print(f"  #{v['rank']}（旧 #{v['legacy_rank']}）{v['name']}: {st} | 可疑{m['n_suspect']} "
                   f"非流形{m['nonmanifold']} 绕向{m['flip']} 焊后块{m['components']} "
                   f"边界{m['boundary']} | {si} | {tp}")
     if a.write:

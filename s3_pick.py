@@ -116,6 +116,15 @@ def _structure(pk):
     }
 
 
+def structure_of(path):
+    """对外入口：结构连通性四项（H1/H2/H3 + 裙是否独立），`variant_select` 的 P0 复用这一份实现。
+
+    单源理由：选版脚本与指标卡若各算一遍「腰断没断」，两个数字迟早对不上（ADR-013 工具重复建设的教训）。
+    """
+    import part_peek
+    return _structure(part_peek.analyze(path, vertex_maps=True))
+
+
 def measure(path, si_dir=None):
     import part_peek
     import topo_flow
@@ -128,8 +137,10 @@ def measure(path, si_dir=None):
     tf = topo_flow.measure(path)                      # 同一套布线判据，与 run.py topofl 同源
     q, t, ng = tf["faces_quad"], tf["faces_tri"], tf["faces_ngon"]
 
+    from rigcheck_util import sha256_of
     m = {
         "file": path, "stem": os.path.splitext(os.path.basename(path))[0],
+        "src_sha16": sha256_of(path, short=16),
         "verts": pk["verts"], "faces": pk["faces"], "parts": len(parts),
         "quad_pct": round(100.0 * tf["quad_ratio"], 1),
         "tri_budget": int(q * 2 + t + ng * 3),

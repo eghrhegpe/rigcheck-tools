@@ -66,6 +66,7 @@ class Fixture:
             (self.tool_root / "_rigcheck" / "reports" / sub / ASSET).mkdir(parents=True)
         from part import part_peek
         self.variants = variants
+        self.struct_map = {}          # 结构硬裁（H1/H2/H3）按文件名注入，默认全过
         for v in variants:
             obj = self.asset_dir / "夏日装扮" / "生成源（test）" / v["name"]
             obj.write_text("v 0 0 0\n", encoding="utf-8")
@@ -103,11 +104,22 @@ class Fixture:
             "deep_same": deep_same, "deep_cross": deep_cross,
         }, ensure_ascii=False), encoding="utf-8")
 
+    def struct(self, v, h1=True, h2=True, h3=True):
+        self.struct_map[v["name"]] = {"H1_body_whole": h1, "H2_foot_loose": h2,
+                                      "H3_hand_on_body": h3}
+
     def rec(self):
         return {"dir": ASSET, "model_dirs": [{"dir": MD, "objs": [v["name"] for v in self.variants]}]}
 
     def build(self):
-        return V.build(self.root, self.rec(), tool_root=self.tool_root)
+        """P0 结构硬裁走 s3_pick.structure_of（要真网格），测试里换成注入值。"""
+        ok = {"H1_body_whole": True, "H2_foot_loose": True, "H3_hand_on_body": True}
+        orig = V.structure_facts
+        V.structure_facts = lambda p: dict(self.struct_map.get(Path(p).name, ok))
+        try:
+            return V.build(self.root, self.rec(), tool_root=self.tool_root)
+        finally:
+            V.structure_facts = orig
 
 
 class LayeredRanking(unittest.TestCase):
@@ -178,6 +190,22 @@ class LayeredRanking(unittest.TestCase):
         rec2 = fx.build()["recommendations"][MD]
         self.assertEqual(rec2["wording"], "推荐 A-v1 作为基准版")
         self.assertEqual(rec2["reasons"], [])
+
+    def test_structure_hardcut_beats_everything(self):
+        """P0 结构硬裁先于 P1/P2：脚没从身上切开的版本，布线再好也不能当基准版（L1-08）。"""
+        fx, a, b = self._two()
+        fx.topo(a, singular=20, bowtie=8, flipped=5, quad_pct=82.0)   # A 布线全面更优
+        fx.topo(b, singular=70, bowtie=28, flipped=19, quad_pct=74.0)
+        fx.si(a, deep_same=2, deep_cross=2)                            # A 深穿也更少
+        fx.si(b, deep_same=80, deep_cross=80)
+        fx.struct(a, h2=False)                                        # 但 A 脚与身体同件
+        sel = fx.build()
+        self.assertEqual(sel["recommendations"][MD]["stem"], "B-v1",
+                         "结构硬裁未过的版本不许夺冠，哪怕它在后面的每一层都更优")
+        rec = sel["recommendations"][MD]
+        self.assertTrue(any("H2_foot_loose" in w for w in sel["warn"]),
+                        "结构未过的版本必须被点名（它可能是后面每层都更优的那版）")
+        self.assertIn("候选基准版", rec["wording"])
 
     def test_write_uses_asset_record(self):
         """回归：main --write 必须把**资产 rec** 交给 write_selection（曾被 grec 顶掉）。"""
