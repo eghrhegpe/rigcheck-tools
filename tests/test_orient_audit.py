@@ -311,6 +311,26 @@ class OrientAuditSubshell(unittest.TestCase):
         # 码表与类名一一对应，反向表不许漏项
         self.assertEqual(set(OA.CLASS_OF_CODE.values()), set(OA.CLASSES))
 
+    # ── T23 参考强度：覆盖率 ≠ 绝对参考覆盖 ──
+    def test_T23_absolute_reference_ratio_separates_volume_from_majority(self):
+        """闭合壳能给绝对朝向，开放片只能给相对一致——这两个数必须分开报。
+
+        起因：四版 coverage_ratio 都在 99.7%，读者会以为「几乎全部有绝对参考」；
+        实测只有 7.7–12.2% 的面拿到体积参考。把两个数合成一个就是这次要防的事。
+        """
+        v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+        path = os.path.join(self.tmp, "cube_ref.obj")
+        _write(path, v, CUBE_F)
+        r = OA.face_codes(path)
+        self.assertEqual(r["absolute_reference_face_ratio"], 1.0, r["reference_faces"])
+        self.assertEqual(r["reference_faces"]["volume"], 6)
+
+        q = os.path.join(self.tmp, "quad_ref.obj")
+        _write(q, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)])
+        r2 = OA.face_codes(q)
+        self.assertEqual(r2["absolute_reference_face_ratio"], 0.0)
+        self.assertEqual(r2["reference_faces"]["majority"], 1)
+
     def test_T22b_codes_match_classes(self):
         """逐面码与 classes 计数必须自洽：I 的个数 == classes['INVERTED_FACE']。"""
         v = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]

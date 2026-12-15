@@ -567,7 +567,17 @@ def _audit_subshell(path, evidence=8, faces_out=False):
     r["shell_inside_out_count"] = sum(1 for c, v in inside_out.items() if v)
     r["closed_components"] = sum(1 for v in comp_closed.values() if v)
     r["reference_sources"] = {m: sum(1 for v in ref_mode.values() if v == m)
-                              for m in ("volume", "majority")}
+                              for m in ("volume", "volume_sealed", "majority")}
+    # 参考强度必须按**面**再报一次，否则 coverage_ratio 会被读成「99.7% 都很确定」。
+    # 实测四版：能拿绝对朝向（volume / volume_sealed）的面只占 8–13%，其余靠多数票——
+    # 多数票只说明「同片内部一致」，方向本身随「件里掺不掺交汇面」整体翻边（跨资产标定已证）。
+    _rf = defaultdict(int)
+    for c, faces in by_comp.items():
+        _rf[ref_mode.get(c, "none")] += len(faces)
+    r["reference_faces"] = {m: int(_rf.get(m, 0))
+                            for m in ("volume", "volume_sealed", "majority")}
+    r["absolute_reference_face_ratio"] = round(
+        (_rf.get("volume", 0) + _rf.get("volume_sealed", 0)) / nf, 6)
     # AT_JUNC 只是「归类了」，不是「裁决了」：coverage_ratio 沿用 3A 的同一分母（同一口径才可比），
     # 另给一条把 J 也当未裁定的严格覆盖率，防止「覆盖率上升只是因为把判不了的都塞进交汇点」。
     r["coverage_strict_ratio"] = round((nf - counts[C_UNRESOLVED] - counts[C_AT_JUNC]) / nf, 6)
