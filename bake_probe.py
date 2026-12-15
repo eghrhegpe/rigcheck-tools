@@ -28,6 +28,11 @@ import os
 import sys
 
 import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from core.aobake_blender import bake_ao as _shared_bake_ao
 import numpy as np
 
 MARGIN = ["0.001"]
@@ -118,30 +123,8 @@ def _bake_to(ob, img, samples, sc_engine, path):
 
 
 def bake_ao(ob, res, samples, dist, path):
-    """AO 距离走 AO 节点（显式且不依赖 World；更正：`world.light_settings.distance` 并非无效，
-    早前 md5 相同是因为 `use_empty=True` 后 `scene.world is None`、赋值被静默跳过）。"""
-    me = ob.data
-    me.materials.clear()
-    mat = bpy.data.materials.new("bake")
-    mat.use_nodes = True
-    nt = mat.node_tree
-    for n in list(nt.nodes):
-        nt.nodes.remove(n)
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    em = nt.nodes.new("ShaderNodeEmission")
-    ao_node = nt.nodes.new("ShaderNodeAmbientOcclusion")
-    ao_node.inputs["Distance"].default_value = dist
-    ao_node.samples = max(1, min(16, samples))
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    img = bpy.data.images.new("slot", res, res, alpha=False, float_buffer=False)
-    tex.image = img
-    nt.links.new(ao_node.outputs["AO"], em.inputs["Color"])
-    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
-    me.materials.append(mat)
-    nt.nodes.active = tex
-    AO_DIST_OK[0] = True
-    return _bake_to(ob, img, samples, "EMIT", path)
-
+    """委托 `core.aobake_blender`：T23 保留 margin=4（历史口径，掩膜即由此外扩）。"""
+    return _shared_bake_ao(ob, res, samples, dist, path, margin=4)
 
 def bake_emit_mask(ob, flipped, res, path):
     """EMIT 烘「被翻面片 = 白、其余 = 黑」，用 Blender 自己的光栅器。"""
