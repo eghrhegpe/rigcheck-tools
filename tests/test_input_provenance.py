@@ -92,6 +92,16 @@ def test_missing_input_is_unjudged():
     assert rc == P.UNJUDGED and any("不可读" in m for m in msgs)
 
 
+def test_prov_state_reuses_provenance_six_states():
+    """六态口径不另立一份：分类必须与 provenance.probe 同源。"""
+    d = _repo()
+    assert P.state(d, "data.json")["prov_state"] == "commit-backed"
+    (d / "data.json").write_text('{"n": 7}\n', encoding="utf-8")
+    assert P.state(d, "data.json")["prov_state"] == "worktree-differs"
+    (d / "new.json").write_text("{}\n", encoding="utf-8")
+    assert P.state(d, "new.json")["prov_state"] == "untracked"
+
+
 def test_unknown_mode_refused():
     d = _repo()
     try:

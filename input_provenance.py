@@ -31,32 +31,23 @@ import subprocess
 import sys
 from pathlib import Path
 
+import provenance as PR   # 已有件：六态分类（commit-backed / worktree-differs / …）与 CI strict_rc
+
 READ_MODES = ("worktree", "index", "committed")
 OK, MISMATCH, UNJUDGED = 0, 1, 3
 
 
-def _git(root: Path, *args: str) -> str | None:
-    try:
-        r = subprocess.run(["git", "-C", str(root), *args],
-                           capture_output=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode != 0:
-        return None
-    return r.stdout.decode("utf-8", "replace")
-
-
 def repo_root(p: Path) -> Path | None:
-    """文件所在的 git 仓根（账仓嵌在工具仓里时必须用它，不能用外层仓）。"""
-    d = Path(p)
-    d = d if d.is_dir() else d.parent
-    out = _git(d, "rev-parse", "--show-toplevel")
-    return Path(out.strip()) if out else None
+    """文件所在的 git 仓根（账仓嵌在工具仓里时必须用它，不能用外层仓）。
+
+    仓根判定沿用 provenance.probe 的同一口径（`rev-parse --show-toplevel`）。
+    """
+    r = PR.probe(p if p.is_file() else p / "x")
+    return Path(r["top"]) if r.get("top") else None
 
 
 def head(root: Path) -> str | None:
-    out = _git(root, "rev-parse", "HEAD")
-    return out.strip() if out else None
+    return PR._git(Path(root), "rev-parse", "HEAD")     # 同一 git 调用口径，不另写一份
 
 
 def file_sha256(path: Path) -> str | None:
@@ -83,12 +74,18 @@ def rev_sha256(root: Path, rel: str, rev: str) -> str | None:
 
 
 def state(root: Path, rel: str) -> dict:
-    """同一路径三种读数 + 「谁跟谁不一样」。"""
+    """同一路径三种读数 + 「谁跟谁不一样」。
+
+    `worktree` / `committed` 的**归哪一态**交给 `provenance.probe`（六态口径已冻结），
+    本函数只补两件它没有的：`index` 读数（共享 index 事故的取证口）与 sha256（可跨机比对）。
+    """
     root = Path(root)
+    pr = PR.probe(root / rel, root=root)
     wt = file_sha256(root / rel)
     ix = rev_sha256(root, rel, ":index")
     cm = rev_sha256(root, rel, "HEAD")
     return {"path": rel, "worktree": wt, "index": ix, "committed": cm,
+            "prov_state": pr["state"],
             "diverged": sorted({k for k, v in
                                 (("worktree", wt), ("index", ix), ("committed", cm))
                                 if v and v != (wt or cm)})}

@@ -103,7 +103,7 @@ def apply(T):
     }
     # —— 输入来源指纹（2026-12-15，共享索引假绿治本）——
     T["input_provenance"] = {
-        "file": "input_provenance.py", "runner": "python", "digest": ("9/9", "单测 "),
+        "file": "input_provenance.py", "runner": "python", "digest": ("10/10", "单测 "),
         "doc": "docs/918",
         "what": "给一次判定的输入打指纹：HEAD + 每个输入的 sha256 + 实际读模式（worktree/index/committed）；复核时 HEAD 变或读不到即 UNJUDGED",
         "purpose": "两次假绿同一根因是「本机读的树与 CI 不同」；把输入身份写进结论，才谈得上可复核",
