@@ -349,7 +349,7 @@ class T(unittest.TestCase):
         """复现 2026-12-13 事故：分类对、line_len 是 None。校验器必须报出来。"""
         bad = dict(type="TRANSVERSE", face_a=1, face_b=2, via="edge", line_len=None, bary=0.2)
         self.assertTrue(any("line_len" in m for m in SI.validate_finding(bad)))
-        good = dict(bad, line_len=0.0, depth=0.0)   # 0 是「测了，值 0」，不是缺失
+        good = dict(bad, line_len=0.0, depth=0.0, pen_depth=0.0, out_depth=0.0)   # 0 是「测了，值 0」，不是缺失
         self.assertEqual([], SI.validate_finding(good))
 
     def test_depth_and_line_len_are_different_quantities(self):
@@ -542,13 +542,42 @@ class T(unittest.TestCase):
         报告里就会出现「设备说穿了，证据说只碰了一下」。
         """
         bad = dict(type="EDGE_PIERCE", face_a=3, face_b=4, via="segment",
-                   line_len=0.0, depth=0.0, bary=0.0)
+                   line_len=0.0, depth=0.0, pen_depth=0.0, out_depth=0.0, bary=0.0)
         self.assertTrue(SI.validate_finding(bad), "零长零深的穿透必须报缺陷")
 
         ok = dict(type="EDGE_PIERCE", face_a=3, face_b=4, via="segment",
-                  line_len=0.0, depth=0.3, bary=0.0)
+                  line_len=0.0, depth=0.3, pen_depth=0.0, out_depth=0.3, bary=0.0)
         self.assertFalse([x for x in SI.validate_finding(ok) if "相切" in x],
                          "深度 > 0 是「单点扎入」，不是相切，不许误报")
+
+    # ── pen / out 有符号分量（2026-12-16）────────────────────────────
+    def test_pen_and_out_are_split(self):
+        """跨越平面：负侧=真穿透 pen，正侧=外凸 out；depth=max(pen,out) 保持不变。"""
+        flat = tri((0, 0, 0), (10, 0, 0), (0, 10, 0))          # z=0，法线 +z
+        # 尖刺三角：一个顶点在 -2（扎进），一个在 +5（凸出），一个在 +0.5
+        spike = tri((1, 1, -2), (1, 1, 5), (2, 1, 0.5))
+        v, f = cat(flat, spike)
+        r = SI.check_mesh(v, f)
+        tr = [e for e in r["evidence"] if e["type"] == "TRANSVERSE"]
+        self.assertEqual(1, len(tr), r["evidence"][:3])
+        e = tr[0]
+        self.assertAlmostEqual(5.0, e["depth"], 6)
+        self.assertAlmostEqual(2.0, e["pen_depth"], 6)
+        self.assertAlmostEqual(5.0, e["out_depth"], 6)
+        self.assertIn("pen_depth_rel", e)
+        self.assertIn("out_depth_rel", e)
+        # 汇总：pen 自己一列，不再被外凸顶高
+        self.assertAlmostEqual(e["pen_depth_rel"], r["pen_depth_rel_max"], 8)
+        self.assertLessEqual(r["pen_depth_rel_max"], r["penetration_depth_rel_max"])
+
+    def test_validate_rejects_missing_or_inconsistent_components(self):
+        base = dict(type="TRANSVERSE", face_a=1, face_b=2, via="edge",
+                    line_len=0.2, bary=0.3, depth=2.0, pen_depth=2.0, out_depth=1.0)
+        self.assertEqual([], SI.validate_finding(base))
+        no_pen = {k: v for k, v in base.items() if k != "pen_depth"}
+        self.assertTrue(SI.validate_finding(no_pen), "缺 pen_depth 必须报")
+        bad_sum = dict(base, depth=3.0)
+        self.assertTrue(any("不一致" in m for m in SI.validate_finding(bad_sum)))
 
 
 if __name__ == "__main__":

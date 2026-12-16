@@ -155,36 +155,60 @@ def _in_tri(pt, tri, eps=1e-12):
     return all(x >= -tol for x in s) or all(x <= tol for x in s)
 
 
+def _penetration_components(pa, pb, eps):
+    """沿法线方向的有符号穿透分量：→ (depth, pen, out)。
+
+    `depth` 是历史口径 = max(pen, out)：取 A 的顶点到 B 所在平面的有符号距离，
+    双向取绝对值最大。**它把「扎进对方体内」(pen, 负侧) 与「凸出到对方外侧」
+    (out, 正侧) 混在同一个数里**——2026-12-16 特莉波卡袜壳实测：#0×#15 53 对
+    reported>5 mm 里 48 对由外凸顶点主导，真穿透 pen<5 mm。`pen` 才是「穿进
+    别人体内多深」，`out` 是「从对方平面向外凸出多少」。
+
+    门槛与旧实现一致：只有「两侧都有顶点」才算真正跨越（d.min() < -eps 且
+    d.max() > eps），且顶点投影须落在三角形内（`_in_tri`）。
+    """
+    best_depth = 0.0
+    best_pen = 0.0
+    best_out = 0.0
+
+    def _into(t_from, t_plane):
+        nonlocal best_depth, best_pen, best_out
+        n = np.cross(t_plane[1] - t_plane[0], t_plane[2] - t_plane[0])
+        ln = float(np.linalg.norm(n))
+        if ln <= 0:
+            return None
+        u = n / ln
+        d = (t_from - t_plane[0]) @ u
+        if not (d.min() < -eps and d.max() > eps):
+            return None                     # 不跨越平面，就不是穿透
+        # 只看平面不够：无限平面会让「在旁边但同样跨 z=0」的片也算进深度。
+        # 必须把顶点投影到平面后**落在三角形内**才算真正扎进去。
+        for i in range(3):
+            proj = t_from[i] - d[i] * u
+            if _in_tri(proj, t_plane, eps):
+                val = float(d[i])
+                best_depth = max(best_depth, abs(val))
+                if val < 0:
+                    best_pen = max(best_pen, -val)
+                elif val > 0:
+                    best_out = max(best_out, val)
+
+    _into(pa, pb)
+    _into(pb, pa)
+    return best_depth, best_pen, best_out
+
+
 def _penetration_depth(pa, pb, eps):
-    """沿法线方向的最大穿透深度（长度量纲）。
+    """沿法线方向的最大穿透深度（长度量纲，历史口径 max(pen,out)）。
 
     **不是** `line_len`。`line_len` 是交线几何长度，两片平行的薄片斜着插进
     对方时，交线可以很长而穿透很浅；反过来一条细杆扎进薄壳，交线极短但
     法向深度可以很深。两者是不同的量，混用会给出错误的严重度画像
     （2026-12-13 外部评审明确指出）。
 
-    定义：取 A 的顶点到 B 所在平面的有符号距离；只有「两侧都有顶点」时
-    才算真正穿越，此时最深的那个绝对距离就是穿透深度。双向取大。
+    要分开真穿透与外凸时用 `_penetration_components`（本函数只返回其第一项）。
     """
-    def _into(t_from, t_plane):
-        n = np.cross(t_plane[1] - t_plane[0], t_plane[2] - t_plane[0])
-        ln = float(np.linalg.norm(n))
-        if ln <= 0:
-            return 0.0
-        u = n / ln
-        d = (t_from - t_plane[0]) @ u
-        if not (d.min() < -eps and d.max() > eps):
-            return 0.0                     # 不跨越平面，就不是穿透
-        # 只看平面不够：无限平面会让「在旁边但同样跨 z=0」的片也算进深度。
-        # 必须把顶点投影到平面后**落在三角形内**才算真正扎进去。
-        best = 0.0
-        for i in range(3):
-            proj = t_from[i] - d[i] * u
-            if _in_tri(proj, t_plane, eps):
-                best = max(best, abs(float(d[i])))
-        return best
-
-    return max(_into(pa, pb), _into(pb, pa))
+    return _penetration_components(pa, pb, eps)[0]
 
 
 def _pair_kind(pa, pb, eps):
@@ -224,9 +248,11 @@ def _pair_kind(pa, pb, eps):
         ref = through[0]
         bx = max(_bary_min(ref, pa), _bary_min(ref, pb))
         d, _seg = _farthest([pt for _, pt in hits_pts])
+        depth, pen, out = _penetration_components(pa, pb, eps)
         ex = dict(bary=round(float(bx), 4),
                   line_len=round(d, 6) if d > eps else 0.0,
-                  depth=round(_penetration_depth(pa, pb, eps), 6),
+                  depth=round(depth, 6),
+                  pen_depth=round(pen, 6), out_depth=round(out, 6),
                   via="edge" if d <= eps else "edge_segment",
                   hits=len(hits_pts))
         return ("TRANSVERSE" if bx > BARY_INSIDE else "EDGE_PIERCE"), ref, ex
@@ -262,8 +288,10 @@ def _pair_kind(pa, pb, eps):
         bxb = _bary_min(mid, pb)
         # 临界量必须进证据：「正好越过 0.01」与「整条边扎透」在报告里要能分开看，
         # 否则阈值一改，穿模数的来源就查不清了（不调阈值让自己好看，把分布摆出来）。
+        depth, pen, out = _penetration_components(pa, pb, eps)
         ex = dict(bary=round(float(max(bxa, bxb)), 4), line_len=round(ll, 6),
-                  depth=round(_penetration_depth(pa, pb, eps), 6),
+                  depth=round(depth, 6),
+                  pen_depth=round(pen, 6), out_depth=round(out, 6),
                   via="segment", hits=len(hits_pts))
         return ("TRANSVERSE" if max(bxa, bxb) > BARY_INSIDE else "EDGE_PIERCE"), mid, ex
     return "CONTACT", touches[0], dict(bary=0.0, line_len=None, via="point", hits=len(hits_pts))
@@ -413,6 +441,20 @@ def validate_finding(f):
             p.append("bary 缺失（无法复核是否只差一点越过阈值）")
         if "depth" not in f:
             p.append("depth 缺失（line_len 是交线长度，不是穿透深度，两者不能互替）")
+        # 2026-12-16：depth=max(pen,out) 把真穿透与外凸混在一起（#0×#15 53 对里
+        # 48 对由外凸主导）。证据必须把两个有符号分量分开给，且 depth 必须与
+        # max(pen,out) 自洽——缺一个就退回「一个数说不清是哪一侧」。
+        if f.get("pen_depth") is None:
+            p.append("pen_depth 缺失（真穿透与外凸必须分开）")
+        if f.get("out_depth") is None:
+            p.append("out_depth 缺失（真穿透与外凸必须分开）")
+        try:
+            dd, pp_, oo_ = float(f.get("depth")), float(f.get("pen_depth")), float(f.get("out_depth"))
+            if abs(dd - max(pp_, oo_)) > 1e-5:
+                p.append("depth 与 max(pen_depth,out_depth) 不一致")
+        except (TypeError, ValueError):
+            if f.get("pen_depth") is not None and f.get("out_depth") is not None:
+                p.append("depth/pen_depth/out_depth 非数值")
         # 门槛（2026-12-13 字段普查）：EDGE_PIERCE 说「边真的穿进去了」，那就必须
         # 有穿透量。line_len=0 且 depth=0 意味着「在一点相切」——那是 CONTACT。
         # 90k 件改前 11 012 条 EDGE_PIERCE 里 10 909 条踩这条，99.1% 是假的。
@@ -585,6 +627,10 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
         if h.get("depth") is not None and diag > 0:
             rel = float(h["depth"]) / diag
             h["depth_rel"] = round(rel, 10)
+            if h.get("pen_depth") is not None:
+                h["pen_depth_rel"] = round(float(h["pen_depth"]) / diag, 10)
+            if h.get("out_depth") is not None:
+                h["out_depth_rel"] = round(float(h["out_depth"]) / diag, 10)
             if h["type"] in ("TRANSVERSE", "EDGE_PIERCE"):
                 h["severity"] = ("SHALLOW_INTERSECTION" if rel < SHALLOW_DEPTH_REL
                                  else "SIGNIFICANT_INTERSECTION")
@@ -617,6 +663,9 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
     # 只报分布，不改判定；阈值要改是业务侧的决定。
     depths = sorted(float(h["line_len"]) / diag for h in trans if h.get("line_len") is not None) if diag > 0 else []
     pen_depths = sorted(float(h["depth"]) / diag for h in trans if h.get("depth") is not None) if diag > 0 else []
+    # 真穿透（负侧）与外凸（正侧）分开汇总：depth 会把外凸算进「穿透深度」。
+    pen_only = sorted(float(h["pen_depth"]) / diag for h in trans if h.get("pen_depth") is not None) if diag > 0 else []
+    out_only = sorted(float(h["out_depth"]) / diag for h in trans if h.get("out_depth") is not None) if diag > 0 else []
 
     # 自检：**全量** hits 与退化项都必须证据完整（不只是被 max_report 截断的前 200 条）。
     # 这是「kind 与 evidence 必须来自同一条路径」的机器化检查。
@@ -661,6 +710,12 @@ def check_mesh(verts, faces, *, eps_rel=DEFAULT_EPS_REL, only=None, max_report=2
         penetration_depth_rel_p50=_q(pen_depths, 0.50),
         penetration_depth_rel_p90=_q(pen_depths, 0.90),
         penetration_depth_rel_max=_q(pen_depths, 1.0),
+        # 有符号分量（2026-12-16）：pen=扎进对方体内（负侧），out=凸出到对方外侧（正侧）。
+        # 历史 penetration_depth_rel_* 仍为 max(pen,out)，两者并排便于对照旧读数。
+        pen_depth_rel_p50=_q(pen_only, 0.50),
+        pen_depth_rel_p90=_q(pen_only, 0.90),
+        pen_depth_rel_max=_q(pen_only, 1.0),
+        out_depth_rel_max=_q(out_only, 1.0),
         eps=float(eps),
         eps_rel=eps_rel,
         diag=float(diag),

@@ -99,56 +99,10 @@ def _read_obj_polys(path):
 
 
 def _closest_on_tris(p, A, B, C):
-    """p:(c,3) 三角 A/B/C:(m,3) → (c,3) 最近点。Ericson 区域法，numpy 向量化。"""
-    import numpy as np
-    p = p[:, None, :]
-    ab = (B - A)[None]
-    ac = (C - A)[None]
-    ap = p - A[None]
-    d1 = (ab * ap).sum(-1)
-    d2 = (ac * ap).sum(-1)
-    bp = p - B[None]
-    d3 = (ab * bp).sum(-1)
-    d4 = (ac * bp).sum(-1)
-    cp = p - C[None]
-    d5 = (ab * cp).sum(-1)
-    d6 = (ac * cp).sum(-1)
-    va = d3 * d6 - d5 * d4
-    vb = d5 * d2 - d1 * d6
-    vc = d1 * d4 - d3 * d2
-    den = va + vb + vc
-    with np.errstate(divide="ignore", invalid="ignore"):
-        vv = np.where(den != 0, vb / np.where(den != 0, den, 1.0), 0.0)
-        ww = np.where(den != 0, vc / np.where(den != 0, den, 1.0), 0.0)
-    u = 1.0 - vv - ww
-    v = vv.copy()
-    w = ww.copy()
-
-    def _set(mask, uu, vv_, ww_):
-        u[mask] = uu[mask] if hasattr(uu, "shape") else uu
-        v[mask] = vv_[mask] if hasattr(vv_, "shape") else vv_
-        w[mask] = ww_[mask] if hasattr(ww_, "shape") else ww_
-
-    m = (d1 <= 0) & (d2 <= 0)
-    _set(m, 1.0, 0.0, 0.0)
-    m = (d3 >= 0) & (d4 <= d3)
-    _set(m, 0.0, 1.0, 0.0)
-    m = (vc <= 0) & (d1 >= 0) & (d3 <= 0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t = d1 / np.where((d1 - d3) != 0, d1 - d3, 1.0)
-    _set(m, 1.0 - t, t, 0.0)
-    m = (d6 >= 0) & (d5 <= d6)
-    _set(m, 0.0, 0.0, 1.0)
-    m = (vb <= 0) & (d2 >= 0) & (d6 <= 0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t = d2 / np.where((d2 - d6) != 0, d2 - d6, 1.0)
-    _set(m, 1.0 - t, 0.0, t)
-    m = (va <= 0) & ((d4 - d3) >= 0) & ((d5 - d6) >= 0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        den2 = (d4 - d3) + (d5 - d6)
-        t = (d4 - d3) / np.where(den2 != 0, den2, 1.0)
-    _set(m, 0.0, 1.0 - t, t)
-    return (u[..., None] * A[None] + v[..., None] * B[None] + w[..., None] * C[None])
+    """到三角形最近点（Ericson 区域法）。实现收口在 core.si_geom.closest_on_tris；
+    旧名 `_closest_on_tris` 保留为薄别名（attr 探针与历史脚本仍按此名调用）。"""
+    from core.si_geom import closest_on_tris
+    return closest_on_tris(p, A, B, C)
 
 
 def _nearest_partner_dirs(coords, moved_ids, part, vc, polys, chunk=24,

@@ -203,6 +203,18 @@ TOOLS = {
         "file": "si_cluster.py", "runner": "cli", "digest": None, "entry": "raw",
         "purpose": "跨件层叠按「高度带 × 件对 × 空间连通簇」聚类：原始对与去重簇两个数一起给（相邻三角形重复命中不许当独立缺陷）；按 0.5×/1×/2× 边长的 5mm 起修线走；附带按壳聚合（身体主件之外的维修单位），裁决 A 局部/B 分批/C 扩散；只读不改模，退出码不表 pass/fail",
     },
+    "selfint_true_depth": {
+        "file": "selfint_true_depth.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：候选对取 si 跨件旧口径 > --line-mm，每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含指纹）；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
+    },
+    "clearance_screen": {
+        "file": "clearance_screen.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测、落 screen.csv+screen.json；不表 pass/fail",
+    },
+    "selfint_visibility": {
+        "file": "selfint_visibility.py", "runner": "cli", "digest": None, "entry": "raw",
+        "purpose": "自交簇代表面「看不看得见」（升格自 .work/visibility_check）：读 cluster_evidence.json 的 cluster_rows，球面均布方向射线第一命中判外露面，R 从 bbox 对角线导出，随机 800 面标定可给 --calib-ref 判标定容差；输出 visibility.json（calibration/clusters/pairs 聚合）；不改模",
+    },
     "hand_closeup": {
         "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
