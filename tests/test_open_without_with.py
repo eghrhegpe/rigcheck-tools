@@ -31,6 +31,14 @@ class OpenWithoutWith(unittest.TestCase):
     def tearDown(self):
         self.td.cleanup()
 
+    def test_six_levels_and_async_with(self):
+        probe = self.root / "depth.py"
+        probe.write_text("async def f():\n    async with manager():\n"
+                         "        a(b(c(d(open('near')))))\n"
+                         "        a(b(c(d(e(open('far'))))))\n", encoding="utf-8")
+        hits = T.open_without_with(self.root, only={probe.name})
+        self.assertEqual([(p, line) for p, line, _ in hits], [(probe.name, 4)])
+
     def test_detects_bare_open_only(self):
         hits = T.open_without_with(self.root)
         self.assertEqual([h[0] for h in hits], ["leak.py"])

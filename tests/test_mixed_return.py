@@ -17,6 +17,13 @@ class MixedReturn(unittest.TestCase):
     def w(self, name, text):
         (self.root / name).write_text(text, encoding="utf-8")
 
+    def test_nested_returns_belong_only_to_the_inner_scope(self):
+        self.w("nested.py", "def outer():\n    async def inner(x):\n"
+               "        if x:\n            return 1\n        return\n    return\n")
+        hits = T.mixed_return(self.root)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertIn("inner()", hits[0][2])
+
     def test_mixed_flagged(self):
         self.w("a.py", "def f(x):\n    if not x:\n        return\n    return 1.0\n")
         hits = T.mixed_return(self.root)

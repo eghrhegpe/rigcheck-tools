@@ -161,7 +161,8 @@ def main():
         return 2
     os.makedirs(outdir, exist_ok=True)
 
-    groups = json.load(open(groups_path, encoding="utf-8"))
+    with open(groups_path, encoding="utf-8") as stream:
+        groups = json.load(stream)
     V, F = load_obj(src)
     Vf, Ff = (load_obj(flip) if flip else (None, None))
 

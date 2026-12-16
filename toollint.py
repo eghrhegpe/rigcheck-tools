@@ -621,7 +621,7 @@ def check_def_drift(here: Path):
             files += sorted((here / sub).glob("*.py"))
     for f in files:
         try:
-            tree = ast.parse(f.read_text(encoding="utf-8", errors="replace"))
+            tree = fastast.parse(f.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError as e:
             unparsed.append(f"{f.relative_to(here)}:{e.lineno} {e.msg}")
             continue
@@ -1041,7 +1041,7 @@ def _self_spawns_blender(path: Path) -> bool:
     更常见的写法（实测 `hair_wind_test.py` 就是这么被漏判的，2026-12-11 第二版判据）。
     """
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        tree = fastast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, SyntaxError):
         return False
     has_spawn = False
@@ -1121,7 +1121,7 @@ def check_family_health(here: Path):
         if sum(1 for ln in src.splitlines() if ln.startswith(BOOT)) > 1:
             res["dup_boot"].append(rel)
         try:
-            tree = _ast.parse(src)
+            tree = fastast.parse(src)
         except SyntaxError:
             continue
         res["checked"] += 1
@@ -1208,7 +1208,7 @@ def check_public_layer(here: Path):
             continue
         res["checked"] += 1
         try:
-            doc = _ast.get_docstring(_ast.parse(p.read_text(encoding="utf-8", errors="replace"))) or ""
+            doc = _ast.get_docstring(fastast.parse(p.read_text(encoding="utf-8", errors="replace"))) or ""
         except SyntaxError as e:
             res["doc"].append(f"{stem}: 解析失败（{e.strmsg if hasattr(e, 'strmsg') else e}）")
             continue
@@ -1244,7 +1244,7 @@ def _boot_imports_of(here: Path, stem: str):
     if p is None or not Path(p).exists():
         return set()
     try:
-        tree = _ast.parse(Path(p).read_text(encoding="utf-8", errors="replace"))
+        tree = fastast.parse(Path(p).read_text(encoding="utf-8", errors="replace"))
     except SyntaxError:
         return set()
     names: set = set()

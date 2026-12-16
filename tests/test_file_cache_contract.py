@@ -5,7 +5,7 @@
 反过来，任何"先扫后改再扫"的用例都会静默通过。尺子自己撒谎比判据错更危险。
 
 契约三条：
-  A. key 必须含 (路径, mtime_ns, size)——内容或时间任一变化都要失效；
+  A. 按文件元数据或内容摘要缓存，AST 必须识别保留时间戳的等长编辑；
   B. 读不到的文件**不许写负缓存**（否则文件后来出现永远读不到）；
   C. 不得只按路径做 key（本条由 A 的行为用例反证，不做 AST 扫描，避免误报）。
 """
@@ -55,7 +55,17 @@ class BpyCache(unittest.TestCase):
 
 
 class TreeCache(unittest.TestCase):
-    """toollint_rules._TREES：先扫、改、再扫。"""
+    """toollint_rules._tree_of：先扫、改、再扫。"""
+
+    def test_equal_length_edit_with_restored_timestamp(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "probe.py"
+            p.write_text("open('x')", encoding="utf-8")
+            before = p.stat()
+            self.assertEqual(len(R.open_without_with(p.parent)), 1)
+            p.write_text("read('x')", encoding="utf-8")
+            os.utime(p, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(R.open_without_with(p.parent), [])
 
     def test_tree_refreshed_after_edit(self):
         with tempfile.TemporaryDirectory() as d:
