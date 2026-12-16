@@ -121,6 +121,8 @@ TOOLS = {
         "purpose": "导入可达性：逐个 import 族包，区分 OK / SKIP(needs bpy) / FAIL（AST 证明不了装没装上）"},
     "evidence_summary": {"file": "evidence_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "证据摘要五态（EXECUTED/UNPROVEN/SKIPPED/FAILED/NOT_INTEGRATED），状态由探测得出，棘轮防新增未接入"},
+    "term_lint": {"file": "term_lint.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "术语歧义 lint：裸「岛」/裸 canonical 只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"},
     "skip_audit": {"file": "skip_audit.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "skip 债四分类（environmental/temporary/obsolete/unclassified）+ skip-until 期限 + 伪 skip 检出"},
     "hook_integrity_check": {"file": "hook_integrity_check.py", "runner": "py", "digest": None, "entry": "raw",
