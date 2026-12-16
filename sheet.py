@@ -611,8 +611,8 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
     台账是 append-only 的 jsonl，渲染失败不记（不是「用过」，是「试过」）。
     路径可用 RIGCHECK_SHEET_USAGE 覆盖（测试/临时跑不污染生产账）。
     """
-    path = Path(os.environ.get("RIGCHECK_SHEET_USAGE")
-                or (Path(__file__).resolve().parent / "reports" / "sheet_usage.jsonl"))
+    from sheet_usage import DEFAULT
+    path = Path(os.environ.get("RIGCHECK_SHEET_USAGE") or DEFAULT)
     root = Path(__file__).resolve().parent.parent
     try:
         inside = Path(out).resolve().is_relative_to(root)

@@ -23,6 +23,18 @@ FIXTURE = HERE / "reports" / "fixtures" / "shots" / "contact_test" / "contact_in
 
 
 class Record(unittest.TestCase):
+    def test_default_location_and_legacy_checkout(self):
+        with tempfile.TemporaryDirectory() as td:
+            reports = Path(td)
+            new = reports / "sheet" / "usage.jsonl"
+            old = reports / "sheet_usage.jsonl"
+            self.assertEqual(U.usage_path(reports), new)
+            old.touch()
+            self.assertEqual(U.usage_path(reports), old)
+            new.parent.mkdir()
+            new.touch()
+            self.assertEqual(U.usage_path(reports), new)
+
     def test_success_row(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "sheet.png"

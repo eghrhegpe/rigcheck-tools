@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """sheet_usage.py — 拼图版式的用量台账：谁在调、调多少、还活着没有
 
-    python _rigcheck/sheet_usage.py                 # 汇总（默认读 reports/sheet_usage.jsonl）
+    python _rigcheck/sheet_usage.py                 # 汇总（默认读 reports/sheet/usage.jsonl）
     python _rigcheck/sheet_usage.py --json out.json # 机读版
     python _rigcheck/sheet_usage.py --path X.jsonl   # 临时/测试账
 
@@ -17,7 +17,16 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT = HERE / "reports" / "sheet_usage.jsonl"
+
+
+def usage_path(reports: Path) -> Path:
+    """Keep older checkouts on their existing log until the data repo migrates."""
+    current = reports / "sheet" / "usage.jsonl"
+    legacy = reports / "sheet_usage.jsonl"
+    return legacy if legacy.exists() and not current.exists() else current
+
+
+DEFAULT = usage_path(HERE / "reports")
 
 
 def load(path: Path = DEFAULT) -> list[dict]:
