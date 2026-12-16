@@ -220,6 +220,26 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     return True, (r.stdout or "") + (r.stderr or "")
 
 
+def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
+    """术语歧义闸：本次 staged 的 md「+」行里有裸「岛」/裸 canonical/旧别名「指针件」就拦（017/1069）。
+
+    只判新增行（term_lint.py --staged），存量基线不连坐；引用旧词用「」/反引号/围栏代码块即可。
+    关：TERM_GATE=off。
+    """
+    if os.environ.get("TERM_GATE", "staged") == "off":
+        return False, ""
+    if not any(p.endswith((".md", ".markdown")) for p in cached):
+        return False, ""
+    tool = os.path.join(repo, "_rigcheck", "term_lint.py")
+    if not os.path.exists(tool):
+        return False, ""
+    r = subprocess.run([sys.executable, tool, repo, "--staged"],
+                       cwd=repo, capture_output=True, text=True)
+    if r.returncode == 0:
+        return False, ""
+    return True, (r.stdout or "") + (r.stderr or "")
+
+
 def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
     """本次 staged 有**根级**脚本改动时跑 `toollint --fast`（D7-7c，实测约 2.9s）。
 
@@ -374,6 +394,15 @@ def main(repo: str = ".") -> int:
         if os.environ.get("SKIP_PRECOMMIT") != "1":
             return 1
         _log_skip(repo, "doc_refs", cached)
+    termbad, msg = term_lint_gate(repo, cached)
+    if termbad:
+        print("[precommit] 本次新增正文有歧义术语（裸岛/裸canonical/指针件；存量不拦）：")
+        print(msg.strip()[-700:])
+        print("修：按上面每条改写成规范词；只是引用旧词就用「」或反引号包起来。"
+              "急用 SKIP_PRECOMMIT=1（会记 precommit_skips.log）。整体关：TERM_GATE=off。")
+        if os.environ.get("SKIP_PRECOMMIT") != "1":
+            return 1
+        _log_skip(repo, "term_ambiguous", cached)
     llbad, msg = toollint_gate(repo, cached)
     if llbad:
         print("[precommit] 本次 staged 的根级脚本有新件卫生问题（toollint --fast，存量不连坐）：")

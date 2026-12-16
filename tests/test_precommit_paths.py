@@ -104,5 +104,23 @@ with tempfile.TemporaryDirectory() as td:
     ok("空/全注释清单不算一份", "empty" not in P.session_path_lists(repo), str(P.session_path_lists(repo)))
     os.remove(os.path.join(repo, ".session_paths.empty"))
 
+# ── 术语歧义闸（2026-12-16）：只判新增行，规范写法放行 ──
+    import shutil
+    os.makedirs(os.path.join(repo, "_rigcheck"), exist_ok=True)
+    src_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    shutil.copy(os.path.join(src_dir, "term_lint.py"), os.path.join(repo, "_rigcheck", "term_lint.py"))
+    with open(os.path.join(repo, "_rigcheck", "rigcheck_util.py"), "w", encoding="utf-8") as f:
+        f.write("def ensure_utf8_stdio():\n    pass\n")   # 临时仓只要启动壳，公共层本体不搬
+    os.makedirs(os.path.join(repo, "docs"), exist_ok=True)
+    with open(os.path.join(repo, "docs", "new.md"), "w", encoding="utf-8") as f:
+        f.write("# 新页\n\n这里有岛，裸写。\n")
+    git(repo, "add", "docs/new.md")
+    tbad, tmsg = P.term_lint_gate(repo, P.staged_paths(repo))
+    ok("术语闸：裸岛命中 → 拦", tbad and "裸「岛」" in tmsg, tmsg[:120])
+    with open(os.path.join(repo, "docs", "new.md"), "w", encoding="utf-8") as f:
+        f.write("# 新页\n\n这里写 UV 岛。\n")
+    git(repo, "add", "docs/new.md")
+    ok("术语闸：规范写法 → 放行", P.term_lint_gate(repo, P.staged_paths(repo))[0] is False)
+
 print(f"{len(FAIL)} 失败" if FAIL else "precommit_paths 全部通过")
 sys.exit(1 if FAIL else 0)
