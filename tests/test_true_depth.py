@@ -186,6 +186,11 @@ class T(unittest.TestCase):
             stale_verts={8, 9, 10}, stale_targets={1})
         self.assertEqual(cold_rows, warm_rows)
         self.assertEqual(cold_vr, warm_vr)
+        st = {}
+        TD.measure_pairs(V, tris, tri_part, pairs, warm_cache=cache0,
+                         stale_verts=set(), stale_targets={0}, cache_stats=st)
+        self.assertGreater(st["hits"], 0, "未失效壳应命中缓存")
+        self.assertGreaterEqual(st["misses"], 0)
 
     def test_classify_visible_marks_interior_plate_hidden(self):
         """--classify-visible：埋在立方体中心的三角顶点邻接面被立方体挡住 → visible=False。"""

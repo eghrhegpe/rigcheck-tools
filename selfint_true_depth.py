@@ -200,7 +200,7 @@ def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode
 
 def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="winding",
                   chunk=None, progress=None, cache_out=None, warm_cache=None,
-                  stale_verts=None, stale_targets=None):
+                  stale_verts=None, stale_targets=None, cache_stats=None):
     """对候选对列表测真深度（两阶段：按目标壳批量求值 → 按原顺序组装）。
 
     pairs: list[dict(face_a, face_b, part_a, part_b, old_depth_mm, ...)]
@@ -253,6 +253,11 @@ def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="
             for key, _pt in hit:
                 cache[key] = warm_cache[key]
             items = [it for it in items if it[0] not in cache]
+            if cache_stats is not None:
+                cache_stats["hits"] = int(cache_stats.get("hits", 0)) + len(hit)
+                cache_stats["misses"] = int(cache_stats.get("misses", 0)) + len(items)
+        elif cache_stats is not None:
+            cache_stats["misses"] = int(cache_stats.get("misses", 0)) + len(items)
         if not items:
             continue
         P = np.stack([pt for _, pt in items])

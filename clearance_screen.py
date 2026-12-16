@@ -244,6 +244,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     diag_mm = float(si_base.get("diag", 0.0)) * 1000.0
     base_true = None
     base_cache = {}
+    cache_stats = {"hits": 0, "misses": 0}
     if not skip_true_depth:
         bpairs, _cmeta = TD.collect_candidates(si_base, tri_part0, line_mm, False, candidate_mode)
         if bpairs:
@@ -337,7 +338,8 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
                         Vt, tris1, tri_part0, tpairs, samples=samples,
                         warm_cache=base_cache if reuse_cache else None,
                         stale_verts=moved_ids if reuse_cache else None,
-                        stale_targets={shell} if reuse_cache else None)
+                        stale_targets={shell} if reuse_cache else None,
+                        cache_stats=cache_stats)
                 else:
                     trows, tvrows = [], []
                 row["true_gt"] = {("%g" % t): int(sum(1 for r in trows if r["true_depth_w_mm"] > t)) for t in thresholds}
@@ -358,6 +360,10 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     result = dict(tool=TOOL, rev=REV, base_path=base, src_sha16=_sha16(base), outdir=str(out),
                   line_mm=line_mm, thresholds=list(thresholds), samples=samples,
                   candidate_mode=candidate_mode,
+                  cache=dict(reuse=bool(reuse_cache), key="(vertex_idx,target_shell)",
+                             invalidation="stale_verts(norm move>1e-9)+stale_targets={shell}",
+                             base_sha16=_sha16(base), true_depth_rev=TD.REV,
+                             hits=int(cache_stats["hits"]), misses=int(cache_stats["misses"])),
                   base_stats=dict(pairs_all=bcounts["pairs_all"], same=bcounts["same"],
                                   cross=bcounts["cross"],
                                   gt_line_cross=bcounts["gt_line_cross"],
