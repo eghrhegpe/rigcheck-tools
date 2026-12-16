@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""mcp_serve 的回归：工具检索 / evidence 表查询 / 出图转调 / 桥转调 / 内存 MCP 客户端。
+"""mcp_serve 的回归：工具检索 / evidence 表查询 / 出图转调 / 桥转调 / 注解与结构化输出 / 内存 MCP 客户端。
 
 负控重点：
-  · 空关键词 / 无命中要给用法而不是抛错；
-  · 缺列的表头要拒答（不能把「列名不对」当成 0 对命中悄悄放行）；
+  · 空关键词 / 无命中 / 缺文件 / 缺列都要 ok=False + error 文案（MCP 层转成 ToolError），不抛裸异常；
   · 阈值是严格大于（>13 不含 13.000）；
+  · 分页 offset 与 truncated 一致；
+  · 四个工具都带注释且 readOnlyHint 与「会不会写盘/改场景」一致（前两个只读，mesh_figure 只写 --out，桥可改场景）；
   · 未知 bridge 子命令与断连路径都返回可读文字，不抛 traceback。
 """
 import asyncio
@@ -41,55 +42,109 @@ _ROWS = [
 
 class TestToolsSearch(unittest.TestCase):
     def test_hit(self):
-        out = M.tools_search("mesh_figure", limit=5)
-        self.assertIn("mesh_figure", out.splitlines()[1])
+        o = M.tools_search("mesh_figure", limit=5)
+        self.assertTrue(o["ok"])
+        self.assertIn("mesh_figure", [h["name"] for h in o["hits"]])
 
     def test_and_tokens(self):
-        out = M.tools_search("截面 高亮", limit=5)
-        self.assertIn("mesh_figure", out)
+        o = M.tools_search("截面 高亮", limit=5)
+        self.assertTrue(o["ok"])
+        self.assertIn("mesh_figure", [h["name"] for h in o["hits"]])
 
     def test_empty_and_miss(self):
-        self.assertIn("用法", M.tools_search(""))
-        self.assertIn("无命中", M.tools_search("绝不存在的词条zzz"))
+        o = M.tools_search("")
+        self.assertFalse(o["ok"])
+        self.assertIn("用法", o["error"])
+        o2 = M.tools_search("绝不存在的词条zzz")
+        self.assertFalse(o2["ok"])
+        self.assertIn("无命中", o2["error"])
+
+    def test_pagination(self):
+        o = M.tools_search("mesh", limit=2, offset=0)
+        self.assertTrue(o["ok"])
+        self.assertLessEqual(o["shown"], 2)
+        self.assertEqual(o["truncated"], o["shown"] < o["total"])
+        if o["total"] > 2:
+            o2 = M.tools_search("mesh", limit=2, offset=2)
+            self.assertEqual(o2["offset"], 2)
+            self.assertNotEqual(o["hits"][0]["name"], o2["hits"][0]["name"])
 
 
 class TestClearancePairs(unittest.TestCase):
     def test_filter_and_percentiles(self):
-        import json
         with tempfile.TemporaryDirectory() as d:
             p = _write_csv(d, _ROWS)
-            o = json.loads(M.clearance_pairs(p, part=4, min_w_mm=13.0, limit=5))
+            o = M.clearance_pairs(p, part=4, min_w_mm=13.0, limit=5)
+            self.assertTrue(o["ok"])
             self.assertEqual(o["matched_pairs"], 2)
             self.assertAlmostEqual(o["w_max_mm"], 21.5)
             self.assertEqual(o["top"][0]["face_a"], 10)
-            o2 = json.loads(M.clearance_pairs(p, part=None, min_w_mm=13.0, limit=5))
+            o2 = M.clearance_pairs(p, part=None, min_w_mm=13.0, limit=5)
             self.assertEqual(o2["matched_pairs"], 2)   # 13.0 被严格大于排除
-            o3 = json.loads(M.clearance_pairs(p, part=0, min_w_mm=0.0, limit=5))
+            o3 = M.clearance_pairs(p, part=0, min_w_mm=0.0, limit=5)
             self.assertEqual(o3["matched_pairs"], 3)
+            o4 = M.clearance_pairs(p, min_w_mm=0.0, limit=1, offset=2)
+            self.assertEqual(o4["offset"], 2)
+            self.assertEqual(len(o4["top"]), 1)
+            self.assertTrue(o4["truncated"])
 
     def test_missing_file_and_columns(self):
-        self.assertIn("找不到", M.clearance_pairs("/no/such/file.csv"))
+        o = M.clearance_pairs("/no/such/file.csv")
+        self.assertFalse(o["ok"])
+        self.assertIn("找不到", o["error"])
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "bad.csv")
             with open(p, "w", encoding="utf-8") as fh:
                 fh.write("a,b\n1,2\n")
-            self.assertIn("表头缺列", M.clearance_pairs(p))
+            o2 = M.clearance_pairs(p)
+            self.assertFalse(o2["ok"])
+            self.assertIn("表头缺列", o2["error"])
 
 
 class TestTransitive(unittest.TestCase):
     def test_mesh_figure_usage(self):
-        self.assertIn("用法", M.mesh_figure(""))
+        o = M.mesh_figure("")
+        self.assertFalse(o["ok"])
+        self.assertIn("用法", o["error"])
+
+    def test_mesh_figure_help(self):
+        o = M.mesh_figure("--help")
+        self.assertIn("rc", o)
 
     def test_bridge_unknown(self):
-        self.assertIn("未知", M.blender_bridge("nope"))
+        o = M.blender_bridge("nope")
+        self.assertFalse(o["ok"])
+        self.assertIn("未知", o["error"])
 
     def test_bridge_down(self):
-        out = M.blender_bridge("ping", timeout=0.3)
-        self.assertTrue(("连不上" in out) or ("status" in out))
+        o = M.blender_bridge("ping", timeout=0.3)
+        self.assertFalse(o["ok"])
+        self.assertIn("连不上", o["error"])
 
 
-class TestMcpInMemory(unittest.TestCase):
-    def test_list_and_call(self):
+class TestSpecsAndServer(unittest.TestCase):
+    def test_annotations_shape(self):
+        specs = M.tool_specs()
+        self.assertEqual(len(specs), 4)
+        for s in specs:
+            for k in ("title", "readOnlyHint", "openWorldHint"):
+                self.assertIn(k, s["annotations"])
+        by = {s["name"]: s["annotations"] for s in specs}
+        self.assertTrue(by["rigcheck_tools_search"]["readOnlyHint"])
+        self.assertTrue(by["rigcheck_clearance_pairs"]["readOnlyHint"])
+        self.assertFalse(by["rigcheck_mesh_figure"]["readOnlyHint"])
+        self.assertFalse(by["rigcheck_mesh_figure"]["destructiveHint"])
+        self.assertFalse(by["rigcheck_blender_bridge"]["readOnlyHint"])
+        self.assertTrue(by["rigcheck_blender_bridge"]["destructiveHint"])
+
+    def test_ledger_resource_is_json(self):
+        import json
+        d = json.loads(M.ledger_resource())
+        self.assertGreater(d["count"], 500)
+        s = json.loads(M.ledger_summary())
+        self.assertEqual(s["count"], d["count"])
+
+    def test_in_memory_client(self):
         try:
             from fastmcp import Client
         except Exception:
@@ -98,11 +153,25 @@ class TestMcpInMemory(unittest.TestCase):
 
         async def run():
             async with Client(srv) as c:
-                names = sorted(t.name for t in await c.list_tools())
-                self.assertEqual(names, ["rigcheck_blender_bridge", "rigcheck_clearance_pairs",
-                                         "rigcheck_mesh_figure", "rigcheck_tools_search"])
+                tools = await c.list_tools()
+                self.assertEqual(sorted(t.name for t in tools),
+                                 ["rigcheck_blender_bridge", "rigcheck_clearance_pairs",
+                                  "rigcheck_mesh_figure", "rigcheck_tools_search"])
+                byname = {t.name: t for t in tools}
+                self.assertTrue(byname["rigcheck_tools_search"].annotations.readOnlyHint)
+                self.assertFalse(byname["rigcheck_blender_bridge"].annotations.readOnlyHint)
+                self.assertTrue(byname["rigcheck_tools_search"].outputSchema)
                 r = await c.call_tool("rigcheck_tools_search", {"keyword": "mesh_figure", "limit": 3})
+                self.assertIn("mesh_figure", str(r.structured_content))
                 self.assertIn("mesh_figure", str(r.content))
+                # 失败路径：应抛 ToolError（isError），不是空结果
+                with self.assertRaises(Exception) as ctx:
+                    await c.call_tool("rigcheck_clearance_pairs", {"csv_path": "/no/such.csv"})
+                self.assertIn("找不到", str(ctx.exception))
+                res = await c.list_resources()
+                self.assertIn("rigcheck://ledger/summary", [str(x.uri) for x in res])
+                pr = await c.list_prompts()
+                self.assertIn("clearance_review", [x.name for x in pr])
         asyncio.run(run())
 
 
