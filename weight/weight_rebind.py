@@ -1194,6 +1194,24 @@ def reheat(arm, meshes, out_path, normalize=True, keep_hair=False) -> dict:
     print(f"→ {out_path}")
     return stat
 
+def envelope(arm, meshes, out_path, smooth_iters=8, max_inf=4) -> dict:
+    """公共候选后端：壳分类包络权重（多壳/多层服装无法 heat 时的兜底）。
+
+    只生成确定性权重并写回场景；不替代绑定/动态验收，也不改变默认距离后端。
+    """
+    from weight.weight_shell_envelope import apply_shell_envelope, SHELL_ENVELOPE_SOURCE
+    stats = {}
+    for m in meshes:
+        if len(m.data.vertices) == 0:
+            continue
+        stats[m.name] = apply_shell_envelope(arm, m, smooth_iters=smooth_iters, max_inf=max_inf)
+    _stamp_source(arm, SHELL_ENVELOPE_SOURCE)
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
+    print(f"壳分类包络权重 {stats.get(meshes[0].name, {}).get('envelope', {}) if meshes else {}}")
+    print(f"→ {out_path}")
+    return stats
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     arm = _pick_arm()
@@ -1201,7 +1219,7 @@ def main(argv=None) -> int:
         print("NO_ARMATURE")
         return 2
     meshes = _meshes()
-    if not meshes and any(o.get(key) for key in ("rebuild", "reheat", "keep", "fix")):
+    if not meshes and any(o.get(key) for key in ("rebuild", "reheat", "keep", "fix", "envelope")):
         print("NO_SKIN_MESH：场景有骨架，但无带 Armature 修改器的网格；先关联网格，再计算权重。", file=sys.stderr)
         return 2
     if o.get("semantic-rig"):
@@ -1210,7 +1228,7 @@ def main(argv=None) -> int:
         if mismatched:
             print(f"AMBIGUOUS_SKIN_RIG：下列网格并非只连选定骨架：{mismatched[:8]}", file=sys.stderr)
             return 2
-    if o.get("report") or (not o.get("fix") and not o.get("audit-contract")):
+    if o.get("report") or not any(o.get(key) for key in ("fix", "audit-contract", "envelope")):
         report(arm, meshes, o.get("json"))
     if o.get("reheat"):
         out = o.get("out")
@@ -1218,6 +1236,16 @@ def main(argv=None) -> int:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("envelope"):
+        out = o.get("out")
+        if not out:
+            print("--envelope 需要 --out", file=sys.stderr)
+            return 2
+        st = envelope(arm, meshes, out, smooth_iters=int(o.get("smooth", 8) or 8),
+                      max_inf=int(o.get("k", 4) or 4))
+        if o.get("json"):
+            write_json(o["json"], st)
+        return 0
     if o.get("audit-contract"):
         from weight.weight_bind_contract import audit, mesh_plan
         deform = {b.name for b in arm.data.bones if b.use_deform}
