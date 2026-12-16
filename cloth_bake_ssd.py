@@ -3,7 +3,7 @@
 
 ⚠ 2026-12-12 实测：按「旋转+平移+权重」交替最小二乘解不出可用结果——
 45° 段重建误差 190–220mm（逐骨旋转拟合是 19mm），比被替代的方案更差。
-根因：缺「按运动聚类再配骨」这一步，光有 Kabsch 和权重最小二乘不收敛。
+待验证因素：运动聚类与配骨；焊点中心旧版误用坐标和，修正后尚未复跑整段。
 保留作负向记录，不要当交付工具用。
  — 布料解算 → 骨骼动画，用 SSD（Smooth Skinning Decomposition）联合求解
 
@@ -124,11 +124,11 @@ def weld(ob, tol=5e-5):
     me = ob.data
     co = np.array([v.co[:] for v in me.vertices])
     key = np.round(co / tol).astype(np.int64)
-    _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    _u, inv, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     inv = inv.ravel()
-    n = len(first)
-    centers = np.zeros((n, 3))
+    centers = np.zeros((len(counts), 3))
     np.add.at(centers, inv, co)
+    centers /= counts[:, None]  # 缝上的重复顶点用组均值，不能把坐标相加后当位置。
     members = {}
     for vi, wi in enumerate(inv):
         members.setdefault(int(wi), []).append(vi)
