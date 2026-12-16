@@ -325,3 +325,37 @@ def git_out(repo, *args, timeout=30):
     except (OSError, _sp.SubprocessError):
         return ""
     return cp.stdout if cp.returncode == 0 else ""
+
+
+def record_cli_call(kind, name, invoke):
+    """Optionally append a local invocation outcome without recording arguments."""
+    destination = os.environ.get("RIGCHECK_USAGE_LOG")
+    if not destination:
+        return invoke()
+    import json
+    from datetime import datetime, timezone
+
+    started = datetime.now(timezone.utc).isoformat()
+    begin = time.monotonic()
+    status = "exception"
+    exit_code = None
+    try:
+        result = invoke()
+        status = "returned"
+        exit_code = result if isinstance(result, int) else 0 if result is None else None
+        return result
+    except SystemExit as exc:
+        status = "exited"
+        exit_code = exc.code if isinstance(exc.code, int) else 0 if exc.code is None else 1
+        raise
+    finally:
+        event = dict(version=1, started=started, kind=kind, name=name,
+                     status=status, exit_code=exit_code,
+                     duration_ms=round((time.monotonic() - begin) * 1000))
+        with contextlib.suppress(OSError, ValueError):
+            payload = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(fd, payload)
+            finally:
+                os.close(fd)

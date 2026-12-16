@@ -4404,15 +4404,19 @@ def cmd_raw(a) -> int:
         # runner_kind 改成未知值直接 raise 之后，这里没接住，29 个半出口之外又漏了一个边界。
         print(f"× {a.tool} 的 runner={meta.get('runner')!r} 无法识别（{e}）")
         return 2
-    if kind == "python":
-        p = run_py(a.tool, rest, label=a.tool, verbose=a.verbose)   # run_py 自己按 TOOLS 名解析文件
-    elif kind in BLENDER_KINDS:
-        p = run_blender(meta["file"], rest, blend=a.blend, label=a.tool, verbose=a.verbose)
-    else:
+    from proc_io import record_cli_call
+
+    def invoke():
+        if kind == "python":
+            return run_py(a.tool, rest, label=a.tool, verbose=a.verbose).returncode
+        return run_blender(meta["file"], rest, blend=a.blend, label=a.tool,
+                           verbose=a.verbose).returncode
+
+    if kind != "python" and kind not in BLENDER_KINDS:
         print(f"× {a.tool} 的 runner={meta.get('runner')!r}（kind={kind}）不是可直跑的命令行工具"
               f"（raw 只认 python / blender_file / blender_script）")
         return 2
-    return p.returncode
+    return record_cli_call("tool", a.tool, invoke)
 
 
 def _res_rank(dirname: str) -> int:
@@ -7144,6 +7148,13 @@ def main(argv=None) -> int:
         if _bad:
             print(f"[hooks] 这些仓的版本化 hook 没生效：{'、'.join(_bad)} → "
                   f"python3 {Path(__file__).name} hooks --fix", file=sys.stderr)
+    from proc_io import record_cli_call
+    if a.cmd == "raw":  # raw records the registered tool after validation.
+        return a.func(a)
+    return record_cli_call("command", a.cmd, lambda: _dispatch_command(a))
+
+
+def _dispatch_command(a):
     # 交付熔断：同一资产 + 同一范围 + 同一份 run.py + 连续 3 次同退出码 → 第 4 次启动前就拒绝。
     # deliver 一次约 5 分钟，红了顺手「再跑一次看看」是最大的时间黑洞；代码没变，结果不会变。
     # 拒绝本身不计数（否则熔断会自我续期，永远解不开）。RIGCHECK_NO_FUSE=1 整条关掉。
