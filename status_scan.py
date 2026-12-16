@@ -1032,12 +1032,9 @@ def _collect_ledger(ctx):
                         flag("yellow", "VRM_MISSING",
                              f"{label}.vrm → {ent['path']} 不存在：重跑 "
                              f"python _rigcheck\\run.py vrm <glb> --out {ent['path']}")
-                    elif key == "glb" and (
-                            (rec["files"].get("blend") or {}).get("exists") is True
-                            or (out.get("blend") or {}).get("exists") is True):
-                        # 12-04 拍板（docs/742 云开）：glb 是 blend 的派生产物（blend→导出），
-                        # 工程源 blend 在库时 glb 缺失 = 待重建而非交付丢失 → 降黄旗，
-                        # 重建通道 run.py glb-export（只导主网格+骨架，不重跑 deliver/不洗 known_limits）
+                    elif key == "glb" and (out.get("blend") or {}).get("exists") is True:
+                        # 工程和导出件须来自同一台账块；主块或其它服装有 blend 不代表本件有源。
+                        # docs/742：有本件工程源才可重建；轻导出保留既有 known_limits。
                         flag("yellow", "GLB_REBUILDABLE",
                              f"{label}.glb → {ent['path']} 不存在但 blend 工程源在库：glb 为派生件，"
                              f"重建 python _rigcheck\\run.py glb-export <blend> <该路径>；"
@@ -1949,23 +1946,14 @@ def _collect_actions(ctx):
             else:
                 rec["actions"].append("S0 待生成：参考图合规 → Tripo 重生成带 UV/贴图的权威源（AGENTS 生成侧入口）")
     else:
-        _missing_deliv = any(rec["files"][k]["exists"] is False for k in ("blend", "glb"))
-        _missing_deliv = _missing_deliv or any(
-            ent["exists"] is False
-            for block in rec["outfit_files"].values() for ent in block.values())
-        if _missing_deliv:
-            # 12-04 拍板（docs/742 云开）：有 blend 工程源 = glb 可重建，动作指向 deliver；
-            # 连 blend 也没了才是真丢失，回 S2 重出。主块任一 blend 在、或任一服装块
-            # 自带 blend 在，都算「有源」——别让服装块缺 blend 误指主块 blend 重建
-            _blend_avail = ((rec["files"].get("blend") or {}).get("exists") is True
-                            or any((b.get("blend") or {}).get("exists") is True
-                                   for b in rec["outfit_files"].values()))
-            if _blend_avail:
-                rec["actions"].append("glb 缺失（派生件，blend 工程源在库）："
-                                      "重跑 deliver --poses（完整验收，固化指针 sha）；"
-                                      "仅预览可 glb-export 快导")
-            else:
-                rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
+        # 判定只在 _scan_file_block 做，行动清单消费判词，不跨服装重算。
+        delivery_flags = {f["code"] for f in rec["flags"]}
+        if "DELIVERABLE_MISSING" in delivery_flags:
+            rec["actions"].append("交付成品丢失：找回原文件，或回 S2 重出（deliver --poses + --note）")
+        if "GLB_REBUILDABLE" in delivery_flags:
+            rec["actions"].append("有同块工程源的 glb 可重建："
+                                  "重跑 deliver --poses（完整验收，固化指针 sha）；"
+                                  "仅预览可 glb-export 快导")
 
     # ── 渲染落点单一事实源（docs/158）：前端只读此清单，不再各页硬编码路径 ──
     rec["renders"] = _renders_for(root, d, data, tool_root)
@@ -2477,15 +2465,13 @@ def render(doc: dict) -> str:
         ofexp = a.get("outfit_files") or {}
         _slots = [fexp.get(k) or {} for k in ("blend", "glb")]
         _slots += [slot for block in ofexp.values() for slot in block.values()]
-        # 12-04 拍板（docs/742 云开）：交付列区分「可重建」（glb 缺但 blend 工程源在库）
-        # 与「缺」（blend 也没了 = 真丢失）——与 GLB_REBUILDABLE 黄旗同判据
-        _glb_missing = any((s or {}).get("exists") is False and (s or {}).get("layer") != "out"
-                          for s in [fexp.get("glb")] + [b.get("glb") for b in ofexp.values()])
-        _blend_present = ((fexp.get("blend") or {}).get("exists") is True
-                          or any((b.get("blend") or {}).get("exists") is True for b in ofexp.values()))
+        # 交付列复用扫描判词；任一真实缺件都优先于另一套服装可重建。
+        delivery_flags = {f["code"] for f in a["flags"]}
         if not any(_slot.get("raw") for _slot in _slots):
             deliv = "—"
-        elif _glb_missing and _blend_present:
+        elif "DELIVERABLE_MISSING" in delivery_flags:
+            deliv = "缺"
+        elif "GLB_REBUILDABLE" in delivery_flags:
             deliv = "可重建"
         elif any(_slot.get("exists") is False and _slot.get("layer") != "out"
                  for _slot in _slots):
