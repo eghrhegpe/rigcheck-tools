@@ -26,6 +26,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
+from core.cloth_weld import weld_for_cloth
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -164,30 +165,8 @@ if arg("reweight", 0):
 # ---------- 焊点 + 权重映射（自己聚类，保留对应关系）----------
 def weld_with_map(ob, tol=5e-5):
     me = ob.data
-    co = np.array([v.co[:] for v in me.vertices], dtype=np.float64)
-    key = np.round(co / tol).astype(np.int64)
-    _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    inv = inv.ravel()
-    n = len(first)
-    centers = np.zeros((n, 3))
-    cnt = np.zeros(n)
-    np.add.at(centers, inv, co)
-    np.add.at(cnt, inv, 1.0)
-    centers /= cnt[:, None]
-    members = [[] for _ in range(n)]
-    for vi, wi in enumerate(inv):
-        members[wi].append(vi)
-    faces = []
-    for p in me.polygons:
-        f = [int(inv[i]) for i in p.vertices]
-        if len(set(f)) >= 3:
-            faces.append(f)
-    newme = bpy.data.meshes.new(ob.name + "_weld")
-    newme.from_pydata([tuple(c) for c in centers], [], faces)
-    newme.update()
-    new = bpy.data.objects.new(ob.name + "_WELD", newme)
-    new.matrix_world = ob.matrix_world.copy()
-    sc.collection.objects.link(new)
+    new, centers, inv = weld_for_cloth(ob, sc.collection, tol, average=True)
+    n = len(centers)
     # 权重聚合
     gidx = {g.index: g.name for g in ob.vertex_groups}
     W = {b: np.zeros(n) for b in SKIRT_BONES}

@@ -20,6 +20,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
+from core.cloth_weld import weld_for_cloth
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -52,27 +53,7 @@ ROOTB = "SKIRT-ROOT"
 
 
 def weld(ob, tol=5e-5):
-    me = ob.data
-    co = np.array([v.co[:] for v in me.vertices])
-    key = np.round(co / tol).astype(np.int64)
-    _u, _first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    inv = inv.ravel()
-    centers = np.zeros((len(_first), 3))
-    np.add.at(centers, inv, co)
-    cnt = np.zeros(len(_first))
-    np.add.at(cnt, inv, 1.0)
-    centers /= cnt[:, None]          # 除以成员数（漏了这步会把坐标放大到成员数倍：z 从 0.53 变成 4.19）
-    faces = []
-    for p in me.polygons:
-        f = [int(inv[i]) for i in p.vertices]
-        if len(set(f)) >= 3:
-            faces.append(f)
-    nm = bpy.data.meshes.new(ob.name + "_weld")
-    nm.from_pydata([tuple(c) for c in centers], [], faces)
-    nm.update()
-    new = bpy.data.objects.new(ob.name + "_WELD", nm)
-    new.matrix_world = ob.matrix_world.copy()
-    sc.collection.objects.link(new)
+    new, centers, _ = weld_for_cloth(ob, sc.collection, tol, average=True)
     return new, centers
 
 
