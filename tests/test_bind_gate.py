@@ -86,6 +86,20 @@ check("G7 可关", '"pen-check"' in _src)
 check("穿透前提不成立时 SKIP 而不是 OK",
       'return "SKIP"' in _pu and "件间无贴合面" in _pu and "无 hair 类件" in _pu)
 
+# Explicitly test coverage, not just the presence of "SKIP" in the script.
+import penetration_util as _penetration
+_cell = {"bone": "DEF-upper_arm.L", "x": 60, "z": 0, "by_klass": {"hair": 0},
+         "flips": 0, "max_mm": 0.0}
+check("G7 no executed probes is not green",
+      _penetration.verdict([], n_links=3, n_hair_pieces=1, n_hair_links=3)[0] == "SKIP")
+check("G7 body-only links cannot support hair QA",
+      _penetration.verdict([_cell], n_links=3, n_hair_pieces=1, n_hair_links=0)[0] == "SKIP")
+check("G7 measured directional hair links with no flips keep OK",
+      _penetration.verdict([_cell], n_links=3, n_hair_pieces=1, n_hair_links=1)[0] == "OK")
+_cell_bad = _cell | {"by_klass": {"hair": 4}, "flips": 4}
+check("G7 four flips still fail at the same threshold",
+      _penetration.verdict([_cell_bad], n_links=8, n_hair_pieces=1, n_hair_links=4)[0] == "FAIL")
+
 # T1 动作烟测前置（docs/1108）+ 同件指纹（docs/1109 §二）：U2 没跑烟测 → 不许进 U3/U4
 import hashlib as _hashlib  # noqa: E402
 import shutil as _shutil  # noqa: E402
@@ -141,6 +155,30 @@ check("G6t 角度正负都扫", _dg == [-30, 30, -45, 45], str(_dg))
 _tb2, _ = bg.torso_spec("DEF-spine.002,DEF-nope", "45", {"DEF-spine.002"})
 check("G6t 剔掉不存在的骨（不许静默放过）", _tb2 == ["DEF-spine.002"], str(_tb2))
 check("G6t 坏角度被忽略", bg.torso_spec("", "abc,45", set(bg.TORSO_BONES))[1] == [-45, 45])
+from rig.rig_bind_semantics import Bone as _TorsoBone, inspect as _inspect_torso
+
+for _names in [
+    ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck"),
+    ("mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Neck"),
+    ("Hip", "Spine01", "Spine02", "Neck"),
+]:
+    _rig = _inspect_torso([_TorsoBone(n, _names[i - 1] if i else None, (0, 0, i / 10))
+                          for i, n in enumerate(_names)])
+    check("Generic torso uses deform ancestry", bg.torso_spec(None, "30", set(_names), rig=_rig)[0]
+          == list(_names[1:3]), str(_names))
+    check("Explicit missing request never falls back",
+          bg.torso_spec("no_such_bone", "30", set(_names), rig=_rig)[0] == [])
+    _broken = _inspect_torso([_TorsoBone(_names[1], None, (0, 0, 0)),
+                             _TorsoBone(_names[2], None, (0, 0, 1))])
+    check("Unrelated spine names are not a chain",
+          bg.torso_spec(None, "30", set(_names), rig=_broken)[0] == [])
+check("Arm-only green is not torso coverage", bg.torso_coverage("OK", [], [-30, 30], 0)[0] == "SKIP")
+check("Arm-only red remains red", bg.torso_coverage("FAIL CLOTH", [], [-30, 30], 0)[0] == "FAIL CLOTH")
+check("Named probes with no measured rows do not pass",
+      bg.torso_coverage("OK", ["DEF-spine"], [-30, 30], 0)[1]["reason"] == "no_torso_rows")
+check("Measured rows retain the verdict",
+      bg.torso_coverage("OK", ["DEF-spine"], [-30, 30], 2)[0] == "OK")
+
 # 落点判据本体（纯函数，不经 Blender）
 check("读数在 reports/bindgate/ → 收", u.is_reports_under("reports/bindgate/a.json", "bindgate"))
 check("_rigcheck 前缀也认", u.is_reports_under("_rigcheck/reports/bindgate/a.json", "bindgate"))

@@ -150,32 +150,81 @@ def part_side(points, name, rig, eps=0.005):
             "side_conflict": bool(named and geom in ("L", "R") and named != geom)}
 
 
-def expand(tag, side, rig):
-    """Resolve the existing role vocabulary against non-numbered skeletons.
+def spine_chain(rig):
+    """Ordered central deform spine, or empty if branched or cyclic."""
+    ancestry = {}
+    for name, row in rig["bones"].items():
+        if row["family"] != "spine" or row["name_side"] is not None:
+            continue
+        current, chain = name, set()
+        while (parent := rig["parents"].get(current)) is not None:
+            if parent == name or parent in chain:
+                return ()
+            chain.add(parent)
+            current = parent
+        ancestry[name] = chain
+    chain = tuple(sorted(ancestry, key=lambda n: (len(ancestry[n]), n)))
+    return chain if all(a in ancestry[b] for a, b in zip(chain, chain[1:])) else ()
 
-    Region-specific torso tags use the available spine chain, not an invented
-    numbered-joint mapping. This adapter does not change the old Rigify profile.
+
+def small_piece_region(name, hint, points, segments, rig, height, *, split_surface=False):
+    """Corroborate a hinted surface role before the unweighted-small-part policy.
+
+    This is a role check, not point-to-bone assignment. Unlabeled, detached or
+    side-ambiguous fragments remain unresolved. Coordinates follow the binding
+    stage's upright asset frame, as for the other part features.
     """
+    p = np.asarray(points, dtype=float)
+    if (not split_surface or not height > 0 or name.lower().startswith("wgt")
+            or p.ndim != 2 or p.shape[1] != 3 or not len(p) or not np.isfinite(p).all()):
+        return None
+    rows = rig["bones"]
+
+    def near(names, radius):
+        d = np.full(len(p), np.inf)
+        for key in names:
+            if key not in segments:
+                continue
+            a, b = np.asarray(segments[key], dtype=float)
+            along = b - a
+            length2 = float(along @ along)
+            closest = a + np.clip((p - a) @ along / length2, 0, 1)[:, None] * along if length2 else a
+            d = np.minimum(d, np.linalg.norm(p - closest, axis=1))
+        return np.quantile(d, .9) <= radius * height
+
+    if hint == "skin_head":
+        heads = [n for n, row in rows.items() if row["family"] == "head"
+                 and row["name_side"] is None and n in segments]
+        for n in heads:
+            anchor = np.asarray(segments[n][0], dtype=float)
+            z = p[:, 2] - anchor[2]
+            if (np.quantile(z, .1) >= -.035 * height and np.quantile(z, .9) <= .21 * height
+                    and np.quantile(np.linalg.norm(p[:, :2] - anchor[:2], axis=1), .9) <= .13 * height):
+                return "head"
+    if hint in ("cloth_upper", "cloth_coat", "accessory_waist") and spine_chain(rig):
+        center = [n for n, row in rows.items() if row["name_side"] is None
+                  and row["family"] in ("spine", "neck", "pelvis")]
+        if near(center, .12):
+            return "torso"
+    if hint == "shoe" or (hint == "skin_leg" and name.lower().startswith("foot")):
+        side = part_side(p, name, rig)["geometry"]
+        if side in rig["capabilities"]["leg_chain"]:
+            distal = [n for n, row in rows.items()
+                      if row["name_side"] == side and row["family"] in ("foot", "toe")]
+            if near(distal, .06):
+                return "foot"
+    return None
+
+
+def expand(tag, side, rig):
+    """Resolve the role vocabulary against a non-numbered skeleton."""
     rows = rig["bones"]
     if tag == "ALL":
         return set(rows)
-    spine = [n for n, r in rows.items() if r["family"] == "spine" and r["name_side"] is None]
-    # Order by ancestry, not world height (the rest pose can be tilted).
-    def ancestors(n):
-        seen = {n}
-        chain = set()
-        while n in rig["parents"] and rig["parents"][n] not in seen | {None}:
-            n = rig["parents"][n]
-            chain.add(n)
-            seen.add(n)
-        return chain
-    spine = sorted(spine, key=lambda n: (len(ancestors(n)), n))
-    coherent = all(a in ancestors(b) for a, b in zip(spine, spine[1:]))
     if tag == "spine_noroot":
-        return set(spine) if coherent else set()
+        return set(spine_chain(rig))
     if tag in ("spine_low", "spine_12", "spine_4", "spine_34", "spine_345"):
-        if not coherent:
-            return set()
+        spine = spine_chain(rig)
         ix = max(1, (len(spine) + 1) // 2)
         if tag in ("spine_low", "spine_12"):
             return set(spine[:ix])

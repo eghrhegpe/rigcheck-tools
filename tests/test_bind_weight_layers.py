@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rig.rig_bind_semantics import Bone, inspect, part_side
+from rig.rig_bind_semantics import Bone, inspect, part_side, small_piece_region
 from weight.weight_bind_contract import audit, constrain, trace_part
 from part.part_roles import propose, zone_for
 
@@ -72,6 +72,49 @@ def test_small_part_is_not_control_with_head_hint_and_spatial_evidence():
     assert propose(feature | {"name": "spare"}, head_region=True)["role"] == "control"
 
 
+def test_small_surface_candidates_require_region_and_split_provenance():
+    def check_family(prefix, labels):
+        names = ["DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "DEF-head",
+                 *labels]
+        pts = [(0, 0, .5), (0, 0, .58), (0, 0, .68), (0, 0, .75), (0, 0, .8),
+               (.05, 0, .5), (.06, 0, .25), (.06, 0, .03), (.06, -.03, .02),
+               (-.05, 0, .5), (-.06, 0, .25), (-.06, 0, .03), (-.06, -.03, .02)]
+        parents = [None, 0, 1, 2, 3, 0, 5, 6, 7, 0, 9, 10, 11]
+        import numpy as np
+        rig = inspect([Bone(n, names[j] if j is not None else None, p)
+                       for n, j, p in zip(names, parents, pts)])
+        tail = [pts[1], pts[2], pts[3], pts[4], (0, 0, .82),
+                pts[6], pts[7], pts[8], (.06, -.06, .02), pts[10], pts[11], pts[12], (-.06, -.06, .02)]
+        segments = dict(zip(names, zip(pts, tail)))
+        good = [("head_19", (.015, .035, .963), "skin_head"),
+                ("cloth_top_17", (.009, .005, .832), "cloth_upper"),
+                ("foot_R_03", (.068, -.02, .035), "skin_leg")]
+        for name, point, role in good:
+            feature = dict(name=name, verts=30, zspan=.02, side="L")
+            # A small part on the wrong side of the model's bounding box or without
+            # source-index provenance is not evidence for any new bone assignment.
+            cloud = np.array([point] * 30)
+            yes = small_piece_region(name, role, cloud, segments, rig, 1., split_surface=True)
+            assert yes and propose(feature, small_region=yes)["role"] == role, (prefix, name)
+            no = small_piece_region(name, role, cloud, segments, rig, 1., split_surface=False)
+            assert no is None and propose(feature, small_region=no)["role"] == "control"
+            assert small_piece_region(name, role, cloud + [0, 0, 2], segments, rig, 1.,
+                                      split_surface=True) is None
+            assert propose(feature | {"name": "WGT-" + name}, small_region=yes)["role"] == "control"
+        assert small_piece_region("foot_X", "skin_leg", np.array([[0, 0, .04]] * 10),
+                                  segments, rig, 1., split_surface=True) is None
+
+    for labels in [
+        ["DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-toe.L",
+         "DEF-thigh.R", "DEF-shin.R", "DEF-foot.R", "DEF-toe.R"],
+        ["mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot", "mixamorig:LeftToeBase",
+         "mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot", "mixamorig:RightToeBase"],
+        ["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToe",
+         "RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToe"],
+    ]:
+        check_family(labels[0], labels)
+
+
 def test_contract_distinguishes_zero_coverage_illegal_scope_and_density():
     plan = [[], [("missing", 0.25), ("a", 0.25)], [(n, 0.2) for n in "abcde"],
             [("a", 1), ("b", float("nan"))]]
@@ -112,7 +155,7 @@ def test_trace_separates_filter_solver_and_postprocess_losses():
 
 
 if __name__ == "__main__":
-    for name, test in list(globals().items()):
-        if name.startswith("test_"):
-            test()
-    print("7 bind layer tests passed")
+    tests = [test for name, test in list(globals().items()) if name.startswith("test_")]
+    for test in tests:
+        test()
+    print(f"{len(tests)} bind layer tests passed")

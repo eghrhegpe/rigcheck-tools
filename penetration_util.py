@@ -10,7 +10,10 @@
 判别力全在 **hair**（好件 1 对 / 坏件 16–17 对）。
 """
 import numpy as np
-from mathutils import Vector, kdtree, bvhtree
+try:
+    from mathutils import Vector, kdtree, bvhtree
+except ModuleNotFoundError:  # pure verdict tests, not the Blender evaluator
+    Vector = kdtree = bvhtree = None
 
 from pose import pose_sweep as ps
 
@@ -135,7 +138,7 @@ def hair_parts(arm, meshes):
     return [n for n, b in dom.items() if ps.klass(n) == "hair" and b in hb]
 
 
-def cells(arm, meshes, L, T, plan, stuck=None):
+def cells(arm, meshes, L, T, plan, stuck=None, *, hair_names=None):
     """plan: [(骨名, x°, z°)]；返回每格的统计（含按件类分账）。
 
     stuck：{件名: 权重和<0.9 的 bool 数组}。用来把 hair 变号拆成
@@ -143,6 +146,13 @@ def cells(arm, meshes, L, T, plan, stuck=None):
     在变形里的表现，不该让 G7 二次记账（芦花 2026-12-07 实测：hair 5 对全是卡住的）。
     """
     res = []
+    hair_names = set(hair_parts(arm, meshes) if hair_names is None else hair_names)
+    kl = np.array([ps.klass(n) for n in L["A"]])
+    # Keep the same directed-source accounting, but classify this scene only.
+    # Caching on the function contaminated comparisons in a persistent process.
+    for nm in set(L["A"].tolist()):
+        if ps.klass(nm) == "hair" and nm not in hair_names:
+            kl[L["A"] == nm] = "skin"
     for bone, ax, az in plan:
         if not ps._pose2(arm, bone, ax, az):
             continue
@@ -161,18 +171,6 @@ def cells(arm, meshes, L, T, plan, stuck=None):
             sd1[i] = float(np.dot(cur[an][L["AI"][i]] - q, n))
         flip = np.sign(sd1) != np.sign(L["SD"])
         depth = np.where(flip, np.abs(sd1) * 1000.0, 0.0)
-        kl = np.array([ps.klass(n) for n in L["A"]])
-        # 件名冒充头发（ADR §二十.32）：matsuri 的 `hair_long_R` 里装的是**脸/口腔内壳**
-        # （主导骨 spine.006 / tongue / cheek.B.R），变号会把「脸颊自穿」记成头发撕裂。
-        # 真头发件的判据改成**主导骨是头发骨**，不是名字前缀。
-        if not hasattr(cells, "_dom"):
-            dom = _dominant(meshes)
-            hair_bones = {b.name for b in arm.data.bones if "hair" in b.name.lower()}
-            cells._dom = (dom, hair_bones)
-        dom, hair_bones = cells._dom
-        for nm in set(L["A"].tolist()):
-            if ps.klass(nm) == "hair" and dom.get(nm) not in hair_bones:
-                kl[L["A"] == nm] = "skin"
         is_stuck = np.zeros(len(L["A"]), dtype=bool)
         if stuck:
             for nm, mask in stuck.items():
@@ -193,7 +191,7 @@ def cells(arm, meshes, L, T, plan, stuck=None):
     return res
 
 
-def verdict(cell_rows, hair_max=3, n_links=None, n_hair_pieces=None):
+def verdict(cell_rows, hair_max=3, n_links=None, n_hair_pieces=None, n_hair_links=None):
     """hair 类变号对 > hair_max → FAIL；skin/cloth 只记账。
 
     前提不成立时返回 SKIP，**不是 OK**：单件/件间无贴合面（n_links=0）时没有可观测对象，
@@ -209,17 +207,18 @@ def verdict(cell_rows, hair_max=3, n_links=None, n_hair_pieces=None):
     # SKIP 也要把观测到的数量带出去（total/worst/cells），否则「没有可判对象」会连
     # 「实际有多少 self-intersection」一起吞掉（ADR §二十.32）。
     base = {"hair": hair, "hair_dragged": dragged, "hair_stuck": n_stuck,
-            "total": total, "limit": hair_max, "cells": cells_doc, "worst": worst}
+            "total": total, "limit": hair_max, "cells": cells_doc, "worst": worst,
+            "hair_links": n_hair_links}
     if n_links == 0:
         return "SKIP", dict(base, reason="件间无贴合面（未拆件？），穿透无从测", cells={}, worst=None)
     if n_hair_pieces == 0:
         return "SKIP", dict(base, reason="无 hair 类件（无头发骨/无真头发件），判据无处落")
+    if not cell_rows:
+        return "SKIP", dict(base, reason="没有成功执行的姿态探针")
+    if n_hair_links == 0:
+        return "SKIP", dict(base, reason="有 hair 类件，但没有以发件为起点的贴合探针")
     # 判词用 hair 变号总数：实测「拖/卡」拆分**会漏报**——verU2 的坏头发正是
     # 「一半有权重一半没有」的剪切边界，flip 多发生在卡住的那半边，按「拖」判会漏
     # （2026-12-07 回测：verU2 hair 16 → 拖 2，判成 OK）。所以拆出来的两个数只作诊断，
     # 判词仍用总数；「卡住」的那部分属于 G2 的洞，两闸同时报不算重复记账，是同一个病的两面。
-    return ("FAIL" if hair > hair_max else "OK"), {
-        "hair": hair, "hair_dragged": dragged, "hair_stuck": n_stuck,
-        "total": total, "limit": hair_max,
-        "cells": {("%s|%+.0f|%+.0f" % (c["bone"], c["x"], c["z"])): c for c in cell_rows},
-        "worst": worst}
+    return ("FAIL" if hair > hair_max else "OK"), base

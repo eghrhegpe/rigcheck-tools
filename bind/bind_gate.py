@@ -507,23 +507,38 @@ TORSO_BONES = ("DEF-spine.002", "DEF-spine.003", "DEF-spine.004")
 TORSO_DEG = "30,45,70"
 
 
-def torso_spec(bones_arg, deg_arg, have):
+def torso_spec(bones_arg, deg_arg, have, *, rig=None):
     """G6t 的探针规格（纯函数）：返回 (存在的骨, [−d,+d,−D,+D])。
 
     角度正负都扫：脊柱局部 X 的正负在左右/前後约定上可能相反，只扫一边会漏
     （card1 修前只有 +70° 到 5.65×，−70° 是 1.0×）。不存在的骨直接剔掉，闸门不许因
     骨架没这段就静默放过。
     """
-    bones = [b.strip() for b in str(bones_arg or ",".join(TORSO_BONES)).split(",") if b.strip()]
-    bones = [b for b in bones if b in have]
+    explicit = bool(bones_arg and str(bones_arg).strip())
+    names = [b.strip() for b in str(bones_arg if explicit else ",".join(TORSO_BONES)).split(",")]
+    bones = list(dict.fromkeys(b for b in names if b and b in have))
+    if not explicit and not bones and rig is not None:
+        from rig.rig_bind_semantics import spine_chain
+        chain = [b for b in spine_chain(rig) if b in have]
+        bones = chain if len(chain) <= 3 else [chain[0], chain[len(chain) // 2], chain[-1]]
     degs = []
     for d in str(deg_arg or TORSO_DEG).split(","):
         try:
             v = float(d)
         except (TypeError, ValueError):
             continue
-        degs += [-v, v]
+        if math.isfinite(v) and v != 0:
+            degs += [-abs(v), abs(v)]
     return bones, degs
+
+
+def torso_coverage(verdict, bones, angles, rows, *, enabled=True):
+    """Arm-only rows may reveal a failure but cannot certify torso motion."""
+    reason = ("disabled" if not enabled else "no_torso_bones" if not bones else
+              "no_angles" if not angles else "no_torso_rows" if not rows else "")
+    return ("SKIP" if reason and verdict == "OK" else verdict,
+            {"bones": list(bones), "angles": list(angles), "rows": int(rows),
+             "status": "unmeasured" if reason else "measured", "reason": reason})
 
 
 def resolve_deform_model(requested: str, n_multi: int) -> str:
@@ -1083,14 +1098,19 @@ def main(argv=None) -> int:
     pb_all, arm_b = _part_probes(meshes), []
     arm_parts, rows_arm = [], []
     tb, degs = [], []
+    _, torso_probe = torso_coverage("SKIP", [], [], 0, enabled=False)
     if do_deform and do_torso:
-        tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()))
+        from rig.rig_bind_semantics import Bone, inspect
+        rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
+                            tuple(b.head_local), b.use_deform) for b in arm.data.bones])
+        tb, degs = torso_spec(o.get("torso-bones"), o.get("torso-deg"), set(arm.pose.bones.keys()), rig=rig)
         rows_t = ([r for r in ps.sweep_union(arm, meshes, tb, degs, (0,),
                                              klass_override=(union_class if union_all else None))
                    if r["class"] in tclasses]
                   if union else
                   [r for r in ps.sweep(arm, meshes, tb, degs, (0,)) if r["class"] in tclasses]) \
             if tb and degs else []
+        torso_rows = len(rows_t)
         # 臂探针档（ADR §二十）：白名单含臂骨的布件（袖口/袖段）在只有脊柱探针时是
         # 「不撕但不动」的假绿——A/B 已经用臂探针量过，整链必须同一把尺。
         pb_all = _part_probes(meshes)
@@ -1142,6 +1162,7 @@ def main(argv=None) -> int:
         if g6t.startswith("FAIL") and _exceed == ["skin"] \
                 and str(o.get("torso-skin", "warn")).lower() != "fail":
             g6t = "WARN SKIN"
+        g6t, torso_probe = torso_coverage(g6t, tb, degs, torso_rows)
         if g6t.startswith("FAIL") and g6 != "FAIL":
             g6 = "FAIL"
         # 打印要落在**真正越线的类别**上：cloth 干净但 skin 越线时，别拿 cloth 的 1.58 去配 FAIL
@@ -1167,6 +1188,8 @@ def main(argv=None) -> int:
                      if wt.get("ratio") else "-")) if wt else "无 %s 件" % "/".join(sorted(tclasses)),
                  "/".join("%s≤%.2f" % (c, lim_t[c]) for c in sorted(tclasses)),
                  100 * float(o.get("torso-spike-rate", 0.005))))
+        if torso_probe["reason"]:
+            print("GATE G6t torso_unmeasured %s" % torso_probe["reason"])
         # 判红就出图：刀面取热边高度，往下 1 px 都不猜（ADR §二十.16）
         if g6t.startswith("FAIL") and wt and not ("no-section" in o):
             from pathlib import Path as _P
@@ -1212,8 +1235,10 @@ def main(argv=None) -> int:
                 ("DEF-upper_arm.R", 60.0, 0.0), ("DEF-thigh.L", 45.0, 0.0)]
         # 真头发件按**主导骨**算（ADR §二十.32）：只按名字会把「上衣侧片」当头发，
         # 也会让「资产没有头发骨」的情况假 OK；没有真头发件时 G7 应 SKIP。
-        n_hair = len(pu.hair_parts(arm, meshes))
-        rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck) if len(L["A"]) else []
+        hair_names = set(pu.hair_parts(arm, meshes))
+        n_hair_links = sum(name in hair_names for name in L["A"])
+        rows7 = pu.cells(arm, meshes, L, T, plan, stuck=stuck,
+                         hair_names=hair_names) if len(L["A"]) else []
         # G7 口径扩展（opt-in，默认关）：长发件若与臂骨**完全无权重往来**，手臂格里的 hair 变号
         # 是「抬手扫进静态长发」的姿势碰撞，不是权重缺陷（unicorn hair_long_L 臂骨权重 0 条、
         # 父链根在 DEF-spine.006）。默认不做，历史判词可复现；`--hair-arm-exempt auto` 显式开。
@@ -1235,7 +1260,8 @@ def main(argv=None) -> int:
                 if n_ex:
                     print("GATE  note hair-arm-collision 豁免 %d（长发件对臂骨权重和 %.2f<0.5）"
                           % (n_ex, w_arm))
-        g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]), n_hair_pieces=n_hair)
+        g7, pen = pu.verdict(rows7, pen_hair_max, n_links=len(L["A"]),
+                             n_hair_pieces=len(hair_names), n_hair_links=n_hair_links)
         pen["hair_exempt"] = n_ex
         w = pen.get("worst") or {}
         print("GATE G7 deform_penetration %s｜贴合点对 %d｜hair 变号 %d（拖 %d/卡 %d，限 %d）｜总变号 %d"
@@ -1361,6 +1387,7 @@ def main(argv=None) -> int:
                       "cells": len(rows6),
                       "parts": [] if union else _by_part(rows6)},
                "g6t": {"verdict": g6t,
+                       "torso_probe": torso_probe,
                        "classes": sorted(tclasses),
                        "worst": (None if not worst_t else
                                  {"p999": round(wt["p999"], 3),
@@ -1382,7 +1409,7 @@ def main(argv=None) -> int:
                "g7": ({"verdict": g7, "hair_dragged": pen.get("hair_dragged"),
                        "hair_stuck": pen.get("hair_stuck"), "cells": pen.get("cells", {}),
                        "worst": pen.get("worst")} |
-                      ({"hair": pen.get("hair"), "total": pen.get("total"),
+                      ({"hair": pen.get("hair"), "total": pen.get("total"), "hair_links": pen.get("hair_links"),
                         "limit": pen.get("limit"), "reason": pen.get("reason")} if pen else {})),
                "motion_smoke": {"ran": bool(rows6 or clip_info.get("clips")),
                                 "g6": g6, "g8": g8,

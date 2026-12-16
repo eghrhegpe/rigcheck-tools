@@ -545,7 +545,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
                     np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
     if trace_path or semantic:
-        from rig.rig_bind_semantics import Bone, inspect, part_side
+        from rig.rig_bind_semantics import Bone, inspect, part_side, small_piece_region
         from weight.weight_bind_contract import audit, mesh_plan, trace_part
         rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
                             tuple(mw_a @ b.head_local), b.use_deform) for b in arm.data.bones])
@@ -575,11 +575,24 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             if f:
                 raw_feats[m.name] = f
                 head_region = False
+                small_region = None
                 if head_segments and pr.name_hint(m.name) == "skin_head" and f["verts"] < 64:
                     bb = f["bbox"]
                     center = np.array([(bb[i] + bb[i + 1]) * 0.5 for i in (0, 2, 4)])
                     head_region = min(_pdist(center, a, b) for a, b in head_segments) <= 0.10 * H
-                feats[m.name] = pr.propose(f, head_region=head_region)
+                if semantic and not f["top_bones"] and pr.is_small_fragment(f):
+                    lineage = m.get("source_verts")
+                    try:
+                        ids = tuple(lineage) if not isinstance(lineage, (str, bytes)) else ()
+                    except TypeError:
+                        ids = ()
+                    if (len(m.data.polygons) and len(ids) == f["verts"]
+                            and all(type(idx) is int and idx >= 0 for idx in ids)
+                            and len(set(ids)) == len(ids)):
+                        pts = [(m.matrix_world @ v.co)[:] for v in m.data.vertices]
+                        small_region = small_piece_region(m.name, pr.name_hint(m.name), pts, seg,
+                                                          rig, H, split_surface=True)
+                feats[m.name] = pr.propose(f, head_region=head_region, small_region=small_region)
         stat["roles"] = {n: p["role"] for n, p in feats.items()}
         stat["role_conf"] = {c: sum(1 for p in feats.values() if p["conf"] == c)
                             for c in ("high", "mid", "low")}

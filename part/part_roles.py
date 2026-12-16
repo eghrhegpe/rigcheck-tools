@@ -59,7 +59,11 @@ def _bones_fam(f: dict, fam: str) -> float:
     return sum(w for n, w in f.get("top_bones", []) if family(n) == fam)
 
 
-def propose(f: dict, *, head_region=False) -> dict:
+def is_small_fragment(f: dict) -> bool:
+    return f["verts"] < 64 and f["zspan"] < .05
+
+
+def propose(f: dict, *, head_region=False, small_region=None) -> dict:
     """特征 → (role, conf, why)。几何与权重的「矛盾」显式写进 why，不静默选一边。"""
     n = f["name"]
     v = f["verts"]
@@ -67,9 +71,13 @@ def propose(f: dict, *, head_region=False) -> dict:
     hint = name_hint(n)
     why = []
     has_w = bool(f.get("top_bones"))
-    small_fragment = v < 64 and zs < 0.05
-    if not has_w and (n.lower().startswith("wgt")
-                      or (small_fragment and not (hint == "skin_head" and head_region))):
+    small_fragment = is_small_fragment(f)
+    supported_role = (
+        (hint == "skin_head" and (head_region or small_region == "head"))
+        or (hint in ("cloth_upper", "cloth_coat", "accessory_waist") and small_region == "torso")
+        or (hint in ("shoe", "skin_leg") and small_region == "foot")
+    )
+    if not has_w and (n.lower().startswith("wgt") or (small_fragment and not supported_role)):
         return dict(role="control", conf="high", why=["控件件（WGT 命名或无权重小件）"],
                     families={}, side=f.get("side", "L"))
 
@@ -77,7 +85,9 @@ def propose(f: dict, *, head_region=False) -> dict:
     role, conf = (hint or "unknown"), ("mid" if hint else "low")
     if hint:
         why.append("名提示 %s → %s" % (n, hint))
-        if hint == "skin_head" and head_region and small_fragment:
+        if small_fragment and supported_role and small_region:
+            why.append("小件的拆分来源、名称和解剖区域一致（%s）；保留骨族候选" % small_region)
+        elif hint == "skin_head" and head_region and small_fragment:
             why.append("小件有头部命名和头骨近邻证据，不按尺寸视为控件")
     if hint:
         # 几何校验：名字说「上衣」却纵跨 0.7H，就是裙子/连体衣
