@@ -37,14 +37,16 @@
         [--thresholds 5,13] [--samples vertices|full] [--inside winding|parity]
         [--include-same] [--audit] [--si-json pre.json] [--max-pairs N]
         [--candidates all_cross|old_gt_line] [--classify-visible]
+        [--vis-dirs 64] [--boundary-near-mm 20]
 
 输出到 `--outdir`（默认 `<obj 同目录>/selfint_true_depth/`）：
     true_depth_pairs.csv    每对一行（新旧口径 + pen/out + 绕数/奇偶/法线）
     true_depth_vertices.csv 每个采样点一行（距离/绕数/奇偶/法线）
     true_depth_summary.json 计数、阈值线、审计（--audit）、指纹（src_sha16 + rev）
     buried_vertices.csv    去重埋入点清单（顶点/源件/目标壳/距离/绕数/奇偶/法线/坐标 mm，按深度降序）；
-                           --classify-visible 追加 visible/n_faces/n_visible_faces/vis_frac（源件邻接面 8 向射线外露，
-                           强外露 = vis_frac ≥ 0.25；vis_frac 仅 1-2/8 属擦边/开壳漏光）
+                           --classify-visible 追加 visible/n_faces/n_visible_faces/vis_dirs/vis_frac/boundary_mm
+                           （源件邻接面 --vis-dirs 向射线外露，默认 64；强外露 = vis_frac≥0.15，
+                           strong_exposed 再排除离目标壳边界 ≤20 mm 的开口漏光；水密壳 boundary_mm 留空）
 """
 from __future__ import annotations
 
@@ -358,12 +360,50 @@ def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w", vpart=
                      "vertex 为空的面心/边中点不参与去重")
 
 
-def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=8, eps=1e-4, min_dist=5.0):
+def boundary_edge_distance_mm(points_mm, targets, V, tris, tri_part):
+    """点到目标壳边界边（壳内只出现一次的无向边）的最近距离 mm；水密壳返回 None。
+
+    points_mm: (K,3) mm；targets: 与 points 等长的壳号序列。按壳分组只构建一次边界边。
+    """
+    need = sorted({int(t) for t in targets})
+    segs = {}
+    Vmm = np.asarray(V, dtype=np.float64) * 1000.0
+    for p in need:
+        sel = np.where(np.asarray(tri_part) == int(p))[0]
+        cnt = collections.Counter()
+        for fi in sel:
+            t = tris[fi]
+            for a, b in ((int(t[0]), int(t[1])), (int(t[1]), int(t[2])), (int(t[2]), int(t[0]))):
+                cnt[(a, b) if a < b else (b, a)] += 1
+        be = [e for e, c in cnt.items() if c == 1]
+        if be:
+            idx = np.asarray(be, dtype=np.int64)
+            segs[p] = (Vmm[idx[:, 0]], Vmm[idx[:, 1]])
+        else:
+            segs[p] = None
+    out = []
+    for k in range(len(points_mm)):
+        sg = segs.get(int(targets[k]))
+        if sg is None:
+            out.append(None)
+            continue
+        A, B = sg
+        P = np.asarray(points_mm[k], dtype=np.float64)
+        AB = B - A
+        t = np.clip(((P - A) * AB).sum(1) / ((AB * AB).sum(1) + 1e-18), 0.0, 1.0)
+        Q = A + t[:, None] * AB
+        out.append(float(np.sqrt(((Q - P) ** 2).sum(1).min())))
+    return out
+
+
+def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=64, eps=1e-4, min_dist=5.0,
+                               boundary_near_mm=20.0):
     """给埋入深度 > min_dist 的埋点标注「源件上邻接面是否外露」（球面 dirs_n 向射线，BVH）。
 
     外露判定与 `selfint_visibility` 同口径：任一方向第一命中为该面即外露；顶点只要有一个
-    邻接面外露就记 visible=True。用于把「外观可见缺陷」与「内侧/内衬隐藏深穿」分列。
-    其余行 visible 留空（None），不参与计数。
+    邻接面外露就记 visible=True，并记 `vis_dirs`（最外露面可见方向数）、`vis_frac`
+    （= vis_dirs/dirs_n，默认 64 向；强外露阈值 0.15 ≈ 10/64），以及埋点到目标壳最近
+    边界边的距离 `boundary_mm`（水密壳留空）。其余行不填，不参与计数。
     """
     import selfint_visibility as SV
     need_v = {int(r["vertex"]) for r in brows if float(r["dist_mm"]) > float(min_dist)}
@@ -391,18 +431,22 @@ def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=8, eps=1e-4, min
     prep = si_geom.ray_prep(V, tris)
     fl = sorted(need_f)
     vis = SV.visible_faces(V, tris, fl, dirs, R, eps=eps, prep=prep)
-    fany = {f: bool(vis[k].any()) for k, f in enumerate(fl)}
-    ffrac = {f: float(vis[k].mean()) if len(dirs) else 0.0 for k, f in enumerate(fl)}
-    for r in brows:
-        if float(r["dist_mm"]) <= float(min_dist):
-            continue
+    fcount = {f: int(vis[k].sum()) for k, f in enumerate(fl)}
+    rows_sel = [r for r in brows if float(r["dist_mm"]) > float(min_dist)]
+    pts_mm = [[float(r["x_mm"]), float(r["y_mm"]), float(r["z_mm"])] for r in rows_sel]
+    bd = boundary_edge_distance_mm(pts_mm, [int(r["target_shell"]) for r in rows_sel],
+                                   V, tris, tri_part)
+    for r, d in zip(rows_sel, bd):
         vi, sp = int(r["vertex"]), int(r["source_part"])
         fs = vf.get((vi, sp), [])
-        nseen = int(sum(1 for f in fs if fany.get(f, False)))
+        nseen = int(sum(1 for f in fs if fcount.get(f, 0) > 0))
+        cnt = max((fcount.get(f, 0) for f in fs), default=0)
         r["n_faces"] = len(fs)
         r["n_visible_faces"] = nseen
-        r["visible"] = bool(nseen > 0)
-        r["vis_frac"] = round(max((ffrac.get(f, 0.0) for f in fs), default=0.0), 3)
+        r["visible"] = bool(cnt > 0)
+        r["vis_dirs"] = int(cnt)
+        r["vis_frac"] = round(cnt / float(max(1, len(dirs))), 3)
+        r["boundary_mm"] = None if d is None else round(float(d), 2)
     return brows
 
 
@@ -424,7 +468,8 @@ def audit_winding(vrows, thresholds=(5.0, 13.0)):
 def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THRESHOLDS,
             samples="vertices", inside_mode="winding", include_same=False, audit=False,
             si_json=None, max_pairs=None, write=True, progress=None,
-            candidate_mode="all_cross", classify_visible=False):
+            candidate_mode="all_cross", classify_visible=False, vis_dirs=64,
+            boundary_near_mm=20.0):
     import self_intersect as SI
     import part_peek
 
@@ -486,18 +531,31 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
 
     brows = buried_table(vrows, V, vc, "inside_w") if (write and outdir) else []
     if classify_visible:
-        brows = annotate_buried_visibility(brows, V, tris, tri_part, min_dist=min(thresholds))
+        brows = annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=vis_dirs,
+                                           min_dist=min(thresholds),
+                                           boundary_near_mm=boundary_near_mm)
         if brows:
-            cls = {("%g" % t): dict(visible=0, hidden=0, strong=0) for t in thresholds}
+            cls = {("%g" % t): dict(visible=0, hidden=0, strong=0, near_boundary=0,
+                                   strong_exposed=0) for t in thresholds}
             for r in brows:
                 if r.get("visible") is None:
                     continue
+                frac = float(r.get("vis_frac") or 0.0)
+                bd = r.get("boundary_mm")
+                near = bd is not None and float(bd) <= float(boundary_near_mm)
                 for t in thresholds:
                     if float(r["dist_mm"]) > float(t):
-                        cls["%g" % t]["visible" if r["visible"] else "hidden"] += 1
-                        if float(r.get("vis_frac") or 0.0) >= 0.25:
-                            cls["%g" % t]["strong"] += 1
+                        c = cls["%g" % t]
+                        c["visible" if r["visible"] else "hidden"] += 1
+                        if frac >= 0.15:
+                            c["strong"] += 1
+                            if not near:
+                                c["strong_exposed"] += 1
+                        if r["visible"] and near:
+                            c["near_boundary"] += 1
             summ["buried_w"]["visibility_gt"] = cls
+            summ["buried_w"]["visibility_cfg"] = dict(dirs=int(vis_dirs), strong_frac=0.15,
+                                                      boundary_near_mm=float(boundary_near_mm))
     if write and outdir:
         os.makedirs(outdir, exist_ok=True)
         with open(os.path.join(outdir, "true_depth_pairs.csv"), "w", encoding="utf-8", newline="") as f:
@@ -522,7 +580,8 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             cols = ["vertex", "source_part", "target_shell", "dist_mm", "winding",
                     "inside_p", "inside_n", "x_mm", "y_mm", "z_mm"]
             if classify_visible:
-                cols += ["visible", "n_faces", "n_visible_faces", "vis_frac"]
+                cols += ["visible", "n_faces", "n_visible_faces", "vis_dirs", "vis_frac",
+                         "boundary_mm"]
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for r in brows:
@@ -555,6 +614,8 @@ def main(argv=None):
                 inside_mode=kv.get("inside", "winding"),
                 candidate_mode=kv.get("candidates", "all_cross"),
                 classify_visible="classify_visible" in kv,
+                vis_dirs=int(kv.get("vis_dirs", 64)),
+                boundary_near_mm=float(kv.get("boundary_near_mm", 20.0)),
                 include_same="include_same" in kv,
                 audit="audit" in kv,
                 si_json=kv.get("si_json"),
@@ -586,9 +647,13 @@ def main(argv=None):
                   % ",".join("%s:%d" % (k, v) for k, v in list(bst.items())[:8]))
         vg = bw.get("visibility_gt")
         if vg:
-            print("  外露分层（>=最小阈值埋点所在面 可见/隐藏/强外露≥0.25）：%s"
-                  % "；".join("%s mm 可见%d/隐藏%d/强%d" % (k, v["visible"], v["hidden"], v.get("strong", 0))
-                              for k, v in vg.items()))
+            cfg = bw.get("visibility_cfg") or {}
+            print("  外露分层（%d 向，强外露≥0.15，近边界≤%g mm）：%s"
+                  % (int(cfg.get("dirs", 64)), float(cfg.get("boundary_near_mm", 20.0)),
+                     "；".join("%s mm 可见%d/隐藏%d/强%d(其中离边界远%d)/近边界%d"
+                              % (k, v["visible"], v["hidden"], v.get("strong", 0),
+                                 v.get("strong_exposed", 0), v.get("near_boundary", 0))
+                              for k, v in vg.items())))
     if "audit_winding" in s:
         for k, v in s["audit_winding"].items():
             print("  阈值敏感性 %s：%s max %.2f" % (k, v["gt"], v["max_mm"]))

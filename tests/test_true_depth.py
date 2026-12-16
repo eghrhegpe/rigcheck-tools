@@ -204,8 +204,31 @@ class T(unittest.TestCase):
         self.assertEqual(0, vg["5"]["visible"])
         self.assertGreaterEqual(vg["5"]["hidden"], 1)
         self.assertIn("strong", vg["5"])
-        self.assertIn("vis_frac", top)
+        self.assertIn("strong_exposed", vg["5"])
         self.assertEqual(0.0, float(top["vis_frac"]))
+        self.assertEqual("0", top["vis_dirs"])
+        self.assertEqual("", top["boundary_mm"], "闭合立方体无边界边 → 留空")
+        self.assertEqual(64, r["summary"]["buried_w"]["visibility_cfg"]["dirs"])
+
+    def test_boundary_mm_open_cube_and_near_boundary(self):
+        """开口立方体（缺顶面）：体内薄片从顶口漏光 visible=True，boundary_mm 等于到顶口边的距离。"""
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        d = tempfile.mkdtemp(prefix="td_open_")
+        p = os.path.join(d, "open.obj")
+        faces = [f for i, f in enumerate(_CUBE_F) if i not in (2, 3)] + [(9, 10, 11)]
+        _write_obj(p, _CUBE_V + extra_v, faces)
+        out = tempfile.mkdtemp(prefix="tdout_")
+        r = TD.analyze(p, outdir=out, line_mm=5.0, thresholds=(5.0, 13.0),
+                       classify_visible=True)
+        with open(os.path.join(out, "buried_vertices.csv"), encoding="utf-8") as f:
+            brows = list(csv.DictReader(f))
+        top = max(brows, key=lambda x: float(x["dist_mm"]))
+        # 到顶口边（z=20 的四条棱）最近距离 = sqrt(10^2+10^2) ≈ 14.14 mm
+        self.assertAlmostEqual(14.14, float(top["boundary_mm"]), 1)
+        self.assertEqual("True", top["visible"], "顶面开口 → 向上射线漏光")
+        vg = r["summary"]["buried_w"]["visibility_gt"]["5"]
+        self.assertGreaterEqual(vg["near_boundary"], 1)
+        self.assertEqual(0, vg["strong_exposed"], "擦边可见不算强外露")
 
     def test_full_samples_catches_vertex_blind_spot(self):
         """大三角穿过立方体、三个顶点全在外：顶点采样=0，满采样（面心）>0。"""
