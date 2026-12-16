@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""term_lint.py — 术语歧义 lint：裸「岛」/ 裸 canonical 只拦新增行（017 / 1069 的机检落地）。
+"""term_lint.py — 术语歧义 lint：裸「岛」/ 裸「canonical」只拦新增行（017 / 1069 的机检落地）。
 
 为什么存在：`docs/017-GLOSSARY.md` 定了规范词与别名映射，`docs/1069` 写了「壳 / UV 岛」
 的写作规则，但两张表都只是文档——新写的句子照样会把「UV 岛」写成裸「岛」、把
