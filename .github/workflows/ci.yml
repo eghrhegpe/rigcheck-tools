@@ -75,11 +75,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 工具开发预检（与本地同一入口）
+      - name: 工具开发准备和预检（与本地同一入口）
         run: |
-          python -m pip install -r main/_rigcheck/requirements-ci.txt
-          python main/_rigcheck/devcheck.py tools
-          python main/_rigcheck/tests/test_devcheck.py
+          python -m venv "$RUNNER_TEMP/rigcheck-venv"
+          py="$RUNNER_TEMP/rigcheck-venv/bin/python"
+          "$py" main/_rigcheck/devcheck.py tools --install
+          "$py" main/_rigcheck/tests/test_devcheck.py
+          echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
 
       - name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
         run: |

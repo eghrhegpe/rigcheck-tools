@@ -348,8 +348,11 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
 
 
 def find_blender() -> str:
-    """兼容旧调用名；实现已收进 blender_path.py（RIGCHECK_BLENDER / BLENDER_EXE 都认）。"""
-    return blender_path.find()
+    """资产命令与 devcheck 用同一选择器，进入 Blender 前拒绝旧版本。"""
+    exe, why = blender_path.asset_runtime()
+    if not exe:
+        _die(why)
+    return exe
 
 
 def run(cmd: list[str], label: str, keep=None, verbose=False, env=None) -> subprocess.CompletedProcess:

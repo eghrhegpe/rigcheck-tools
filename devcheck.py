@@ -1,21 +1,17 @@
-"""本地和 CI 共用的只读开发环境预检。只报告，不安装、不拉仓、不修资产。"""
+"""本地和 CI 共用的只读开发环境预检。默认只报告；显式 --install 只安装到所选虚拟环境。"""
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from importlib import metadata
 from pathlib import Path
 
-from blender_path import try_find
-from rigcheck_util import ALL_VOLUMES
+from blender_path import asset_runtime
 
 TOOLS = Path(__file__).resolve().parent
 PROFILES = ("demo", "tools", "assets")
-# 成品工程写入格式为 5.2；README 的验收基线是 5.2.5。
-MIN_BLEND = (5, 2, 0)
 
 
 def run(argv, cwd=None, timeout=15):
@@ -79,6 +75,8 @@ def repo_state(path):
 
 
 def workspace(tools):
+    # 延迟导入：空 venv 的 --install 必须先启动，不能先 import NumPy。
+    from rigcheck_util import ALL_VOLUMES
     root = tools.parent
     nested = {name: root / name for name in ALL_VOLUMES}
     sibling = {name: root.parent / name for name in ALL_VOLUMES}
@@ -90,21 +88,15 @@ def workspace(tools):
 
 
 def blender_status():
-    exe = try_find()
-    if not exe:
-        return False, "未找到 Blender 可执行文件；可设置 RIGCHECK_BLENDER"
-    try:
-        p = run([exe, "--version"])
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, f"Blender 版本查询失败：{exc}"
-    m = re.search(r"(?m)^Blender (\d+)\.(\d+)\.(\d+)\b", p.stdout)
-    if p.returncode != 0 or not m:
-        return False, f"无法识别版本：{exe}"
-    version = tuple(map(int, m.groups()))
-    label = f"Blender {m[1]}.{m[2]}.{m[3]} ({exe})"
-    if version < MIN_BLEND:
-        return False, f"{label}；需要 5.2+ 可执行文件（RIGCHECK_BLENDER），bpy 不替代 CLI"
-    return True, label
+    exe, detail = asset_runtime()
+    return exe is not None, detail
+
+
+def install_argv(profile, tools=TOOLS):
+    cmd = [sys.executable, "-m", "pip", "--require-virtualenv", "install"]
+    if profile != "demo":
+        cmd += ["-r", str(tools / "requirements-ci.txt")]
+    return cmd + ["-e", str(tools)]
 
 
 def has_payload(path, suffixes):
@@ -161,6 +153,7 @@ def check(profile, expected=None):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("profile", choices=PROFILES)
+    p.add_argument("--install", action="store_true", help="先在当前虚拟环境安装 Python 依赖，再跑预检")
     p.add_argument("--json", action="store_true", help="包含每个已就绪仓的完整提交 SHA")
     p.add_argument("--expect", type=Path, help="assets 档：比对之前 --json 的六仓 SHA，拒绝脏树")
     args = p.parse_args(argv)
@@ -175,6 +168,13 @@ def main(argv=None):
             expected = {name: row["commit"] for name, row in old["repositories"].items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             p.error(f"读取快照失败：{exc}")
+    if args.install:
+        if sys.prefix == sys.base_prefix:
+            p.error("--install 只允许在虚拟环境中运行：先用 python -m venv 创建环境")
+        # pip 输出走 stderr，避免污染 --json，失败不应继续报告就绪。
+        installed = subprocess.call(install_argv(args.profile), stdout=sys.stderr, cwd=TOOLS)
+        if installed:
+            return installed
     report = check(args.profile, expected)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))

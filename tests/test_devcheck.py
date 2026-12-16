@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import devcheck as D
+import blender_path as BP
 
 
 class DevcheckTests(unittest.TestCase):
@@ -39,15 +40,56 @@ class DevcheckTests(unittest.TestCase):
             (root / "y.blend").write_bytes(b"BLENDER17-01v0502")
             self.assertTrue(D.has_payload(root, {".blend"}))
 
-    def test_checks_the_chosen_executable_not_bpy(self):
-        with patch.object(D, "try_find", return_value="picked-blender"), patch.object(D, "run") as run:
+    def test_auto_selection_skips_old_executable_and_deduplicates(self):
+        old = "/old/blender"
+        good = "/workspace-new/blender"
+        with patch.dict(BP.os.environ, {}, clear=True), \
+                patch.object(BP, "_auto_cands", return_value=iter([old, old, good])), \
+                patch.object(BP, "_probe_version", side_effect=[
+                    ((4, 3, 2), "Blender 4.3.2"), ((5, 2, 5), "Blender 5.2.5")]) as probe:
+            self.assertEqual(BP.asset_runtime(), (good, "Blender 5.2.5"))
+            self.assertEqual([c.args[0] for c in probe.call_args_list], [old, good])
+
+    def test_explicit_old_executable_does_not_silently_fall_back(self):
+        old = "/old/blender"
+        with patch.dict(BP.os.environ, {"RIGCHECK_BLENDER": old}, clear=True), \
+                patch.object(BP, "_auto_cands") as auto, \
+                patch.object(BP.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, "Blender 4.3.2\n", "")
-            self.assertFalse(D.blender_status()[0])
-            run.assert_called_with(["picked-blender", "--version"])
-            run.return_value = subprocess.CompletedProcess([], 0, "Blender 5.2.5\n", "")
-            self.assertTrue(D.blender_status()[0])
+            exe, why = BP.asset_runtime()
+            self.assertIsNone(exe)
+            self.assertIn("RIGCHECK_BLENDER", why)
+            self.assertIn("4.3.2", why)
+            auto.assert_not_called()
+            self.assertEqual(run.call_args.args[0], [old, "--version"])
+
+    def test_unrecognized_binary_is_not_a_runtime(self):
+        with patch.dict(BP.os.environ, {}, clear=True), \
+                patch.object(BP, "_auto_cands", return_value=iter(["fake-blender"])), \
+                patch.object(BP.subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, "not Blender\n", "")
             self.assertFalse(D.blender_status()[0])
+
+    def test_preparation_uses_current_environment_and_profile(self):
+        demo = D.install_argv("demo")
+        tools = D.install_argv("tools")
+        self.assertEqual(demo[:5], [sys.executable, "-m", "pip", "--require-virtualenv", "install"])
+        self.assertNotIn("-r", demo)
+        self.assertIn(str(D.TOOLS / "requirements-ci.txt"), tools)
+        self.assertEqual(demo[-2:], ["-e", str(D.TOOLS)])
+
+    def test_bootstrap_starts_without_third_party_packages(self):
+        p = subprocess.run([sys.executable, "-S", str(D.TOOLS / "devcheck.py"), "--help"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--install", p.stdout)
+
+    def test_install_refuses_base_interpreter(self):
+        with patch.object(D.sys, "prefix", D.sys.base_prefix), patch.object(D.subprocess, "call") as call:
+            with self.assertRaises(SystemExit) as result:
+                D.main(["tools", "--install"])
+            self.assertEqual(result.exception.code, 2)
+            call.assert_not_called()
 
     def test_expected_shas_reject_dirty_and_drift(self):
         paths = dict(main=Path("main"), tools=Path("tools"))
