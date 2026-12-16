@@ -165,6 +165,32 @@ def _cached_write_bytes(self, *a, **kw):
 Path.write_text = _cached_write_text
 Path.write_bytes = _cached_write_bytes
 
+# ── facts 缓存 + racy 守卫（2026-12-17）────────────────────────────────────
+# gate_cache.facts_* 用 (mtime_ns, size) 当签名，命中就不读盘/不 parse（省掉每条规则
+# 全量读 478~700 个文件 + AST 的 2~4s）。但实测本机文件系统 mtime 精度是「同一时刻
+# 两次写同尺寸文件 mtime_ns 完全相同」——直接用会读到旧结论。照 git 的 racy-git 思路：
+# 文件 mtime 距现在 <2s 视为「刚改过」，不信任缓存也不写缓存；旧文件才走缓存。
+_RACY_NS = 2_000_000_000
+
+
+def _facts_get(tag, key, sig, mtime_ns, gc=None):
+    import time
+    if abs(time.time_ns() - mtime_ns) < _RACY_NS:
+        return None
+    if gc is None:
+        import gate_cache as gc
+    return gc.facts_get(tag, key, sig)
+
+
+def _facts_put(tag, key, sig, mtime_ns, val, gc=None):
+    import time
+    if abs(time.time_ns() - mtime_ns) < _RACY_NS:
+        return
+    if gc is None:
+        import gate_cache as gc
+    gc.facts_put(tag, key, sig, val)
+
+
 # 一次遍历、多条规则共用：规则 3 走全树、规则 13/16 各自 rglob 一遍 reports，
 # 本机每次 stat ~2ms，同一棵树走三遍就是三倍盘耗。缓存键带 skip 集，语义与各自口径一致。
 _WALK: dict[tuple, list] = {}
@@ -214,7 +240,10 @@ def _script_refs(here: Path):
     import registry                     # 族目录判定单源（2026-12-12 分层）
     refs = {}
     _roots = sorted(here.glob("*.py"))
-    _roots += [q for d in registry.family_dirs(here) for q in sorted(d.glob("*.py"))]
+    # 覆盖档（include_partial=True）：族目录里混进一个不合前缀的杂件时，整族仍要被扫；
+    # 否则杂件会让同族合规脚本的 import 全部从引用表里消失，把旧库误报成「新增未收编」。
+    # 命名不干净由 family-health 单独报红，不该连坐引用扫描（2026-12-17 实测）。
+    _roots += [q for d in registry.family_dirs(here, include_partial=True) for q in sorted(d.glob("*.py"))]
     for _sub in ("tests",):
         _d = here / _sub
         if _d.is_dir():
@@ -315,16 +344,31 @@ def _entry_kind(here: Path, stem: str) -> str:
         # 2026-12-12 实测两次：并发会话提交 phantom_calib 台账条目时，toollint 直接
         # FileNotFoundError（rc=2「没判」），tools-registry 的「缺文件 N」永远印不出来。
         return "missing"
+    # 2026-12-17：分桶要 parse 每个孤儿脚本（fastast.uses_bpy 走 AST）；200 个文件实测占
+    # tools-registry 1.2~3s。按 (mtime_ns, size) 挂 facts，命中直接给结论。
+    try:
+        st = path.stat()
+    except OSError:
+        return "missing"
+    import gate_cache
+    key = str(path.resolve())
+    sig = (st.st_mtime_ns, st.st_size)
+    got = _facts_get("entry_kind_v2", key, sig, st.st_mtime_ns, gate_cache)
+    if got is not None:
+        return got
     text = path.read_text(encoding="utf-8", errors="replace")
     if stem.startswith("test_"):
-        return "test"
-    if stem.startswith("viewer_") and stem.endswith("_check"):
-        return "viewer"
-    if fastast.uses_bpy(text, stem):
-        return "blender"
-    if re.search(r"^if __name__\s*==\s*['\"]__main__['\"]", text, re.M):
-        return "cli"
-    return "lib"
+        kind = "test"
+    elif stem.startswith("viewer_") and stem.endswith("_check"):
+        kind = "viewer"
+    elif fastast.uses_bpy(text, stem):
+        kind = "blender"
+    elif re.search(r"^if __name__\s*==\s*['\"]__main__['\"]", text, re.M):
+        kind = "cli"
+    else:
+        kind = "lib"
+    _facts_put("entry_kind_v2", key, sig, st.st_mtime_ns, kind, gate_cache)
+    return kind
 
 
 # ------------------------------------------------------------------ 规则 1
@@ -517,13 +561,17 @@ def check_index(root: Path, here: Path):
         return None, [], [], []   # 工具仓单独 checkout，属正常
     text = doc.read_text(encoding="utf-8", errors="replace")
     scripts = _scripts(here)
+    # 2026-12-17：旧写法对 1070 个 stem 各跑一次全文正则（实测 1.1s）。按边界定义，
+    # `(?<![A-Za-z0-9_])stem(?![A-Za-z0-9_])` 等价于「stem 是全文某个 [A-Za-z0-9_]+ 词元」，
+    # 一次分词成集合再查成员即可（O(n)）。大小写等语义完全一致。
+    tokens = set(re.findall(r"[A-Za-z0-9_]+", text))
     missing, temps = [], []
     for stem in scripts:
         if stem.startswith("_") or stem.startswith("."):
             # 点开头同样是临时件（本仓约定 `_rigcheck/.x.py` 放一次性补丁脚本）：
             # 它们 glob `*.py` 命中却不该进工具索引——按「临时」报出来，而不是把工具计数顶高。
             temps.append(stem)
-        elif not re.search(rf"(?<![A-Za-z0-9_]){re.escape(stem)}(?![A-Za-z0-9_])", text):
+        elif stem not in tokens:
             missing.append(stem)
     return doc.name, scripts, missing, temps
 
@@ -613,26 +661,49 @@ def check_def_drift(here: Path):
     for sub in ("core", "probes"):
         if (here / sub).is_dir():
             files += sorted((here / sub).glob("*.py"))
+    # 2026-12-17：按 (mtime_ns, size) + racy 守卫挂 facts 缓存；AST parse + walk 实测
+    # 3~6s（含全量读盘），文件没改就复用上次算出的顶层 def/class 签名表。
+    import gate_cache
     for f in files:
+        rel = str(f.relative_to(here))
         try:
-            tree = fastast.parse(f.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError as e:
-            unparsed.append(f"{f.relative_to(here)}:{e.lineno} {e.msg}")
+            st = f.stat()
+        except OSError:
             continue
-        seen = {}
-        for node in tree.body:                    # 只扫模块级直接子节点
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                kind, sig = "def", _def_sig(node)
-            elif isinstance(node, ast.ClassDef):
-                kind, sig = "class", ""
+        key = str(f.resolve())
+        sig = (st.st_mtime_ns, st.st_size)
+        got = _facts_get("def_drift_v2", key, sig, st.st_mtime_ns, gate_cache)
+        if got is None:
+            src = f.read_text(encoding="utf-8", errors="replace")
+            try:
+                tree = fastast.parse(src)
+            except SyntaxError as e:
+                got = {"unparsed": {"lineno": e.lineno, "msg": e.msg}}
             else:
-                continue
-            prev = seen.get(node.name)
-            if prev and (prev[3] != kind or prev[2] != sig):
-                hits.append({"file": str(f.relative_to(here)), "name": node.name,
-                             "first": prev[1], "second": node.lineno,
-                             "sig_first": prev[2] or prev[3], "sig_second": sig or kind})
-            seen[node.name] = (kind, node.lineno, sig, kind)
+                seen = {}
+                local_hits = []
+                for node in tree.body:                    # 只扫模块级直接子节点
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        kind, sig_d = "def", _def_sig(node)
+                    elif isinstance(node, ast.ClassDef):
+                        kind, sig_d = "class", ""
+                    else:
+                        continue
+                    prev = seen.get(node.name)
+                    if prev and (prev[3] != kind or prev[2] != sig_d):
+                        local_hits.append({"file": rel, "name": node.name,
+                                           "first": prev[1], "second": node.lineno,
+                                           "sig_first": prev[2] or prev[3],
+                                           "sig_second": sig_d or kind})
+                    seen[node.name] = (kind, node.lineno, sig_d, kind)
+                got = {"hits": local_hits}
+            _facts_put("def_drift_v2", key, sig, st.st_mtime_ns, got, gate_cache)
+        if "unparsed" in got:
+            u = got["unparsed"]
+            unparsed.append(f"{rel}:{u['lineno']} {u['msg']}")
+        else:
+            hits.extend(got["hits"])
+    gate_cache.facts_flush()
     return hits, unparsed
 
 
@@ -655,18 +726,32 @@ def check_rc_wording(here: Path):
     """
     bad = []
     files = sorted(here.glob("*.py")) + sorted((here / "core").glob("*.py")) if (here / "core").is_dir() else sorted(here.glob("*.py"))
+    # 2026-12-17：读全根级 591 件≈1.5s；按文件挂 racy 缓存（命中只 stat，不读）。
+    import gate_cache
     for f in files:
         try:
-            text = f.read_text(encoding="utf-8", errors="replace")
+            st = f.stat()
         except OSError:
             continue
-        for no, line in enumerate(text.splitlines(), 1):
-            if "rc=2" not in line and "rc 2" not in line:
+        key = str(f.resolve())
+        sig = (st.st_mtime_ns, st.st_size)
+        got = _facts_get("rc_wording_v2", key, sig, st.st_mtime_ns, gate_cache)
+        if got is None:
+            try:
+                text = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
                 continue
-            if any(w in line for w in _RC_OK_WORDS):
-                continue
-            if any(w in line for w in _RC_BAD_WORDS):
-                bad.append((f.name, no, line.strip()[:90]))
+            got = []
+            for no, line in enumerate(text.splitlines(), 1):
+                if "rc=2" not in line and "rc 2" not in line:
+                    continue
+                if any(w in line for w in _RC_OK_WORDS):
+                    continue
+                if any(w in line for w in _RC_BAD_WORDS):
+                    got.append((f.name, no, line.strip()[:90]))
+            _facts_put("rc_wording_v2", key, sig, st.st_mtime_ns, got, gate_cache)
+        bad.extend(got)
+    gate_cache.facts_flush()
     return bad
 
 
@@ -684,13 +769,33 @@ def check_entry_convention(here: Path, only=None):
     # 读一遍再交给调用方 `if n in newf` 过滤——1.5s 里 99% 是读完就扔。
     # 判据一个字没改，只是不再算用不上的那些。
     cand = [here / n for n in sorted(only)] if only is not None else sorted(here.glob("*.py"))
+    # 2026-12-17：读 591 个根级脚本≈1.3s（本机单次 open ~2ms）。按文件挂 racy 缓存，
+    # 未改文件只花 stat 费。判据不变。
+    import gate_cache
+    _pending = []
     for p in cand:
         if p.name == "toollint.py" or not p.is_file():
             continue
-        t = p.read_text(encoding="utf-8", errors="replace")
-        m = re.search(r"^def main\(\):\s*$", t, re.M)
-        if m and re.search(r"sys\.argv", t[m.end():m.end() + 2000]):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        key = str(p.resolve())
+        sig = (st.st_mtime_ns, st.st_size)
+        got = _facts_get("entry_conv_v2", key, sig, st.st_mtime_ns, gate_cache)
+        if got is None:
+            _pending.append((p, st, key, sig))
+        elif got:
             hits.append(p.name)
+    if _pending:
+        for p, st, key, sig in _pending:
+            t = p.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"^def main\(\):\s*$", t, re.M)
+            hit = bool(m and re.search(r"sys\.argv", t[m.end():m.end() + 2000]))
+            _facts_put("entry_conv_v2", key, sig, st.st_mtime_ns, hit, gate_cache)
+            if hit:
+                hits.append(p.name)
+        gate_cache.facts_flush()
     return hits
 
 
@@ -863,24 +968,38 @@ def check_stdio_guard(here: Path, only=None):
     `✓/⚠/→` 不在 GBK 里 → UnicodeEncodeError 直接把工具打断。
     Blender 侧脚本（import bpy）不在名单里：它们的输出走 Blender 自己的 stdio。"""
     hits = []
+    # 2026-12-17：同 rc-wording，读全根级 591 件；按文件挂 racy 缓存，命中不读盘。
+    import gate_cache
+    _dirty = False
     for p in sorted(here.glob("*.py")):
         if p.name == "toollint.py":
             continue
-        t = p.read_text(encoding="utf-8", errors="replace")
-        # 「有 __main__ 入口」要认**真正的入口块**，不是文件里出现过这个字符串——
-        # 讲这条规则的模块（toollint_rules.py 的 docstring 引用了 `if __name__ == "__main__":`）
-        # 会被子串判据误判成直跑件（R38 新规则接入时实测）。
-        if not re.search(r"(?m)^if\s+__name__\s*==", t) or not any(c in t for c in NONGBK):
+        try:
+            st = p.stat()
+        except OSError:
             continue
-        # 只认**真的打印出去**的 GBK 外字符：注释/断言里的 →×✓ 不会进 stdout
-        # （2026-12-06 假红：test_clav_yoke.py 的注释写「z=0.70 切一刀 → 24.98×」被当成直跑打印）
-        if not any(c in m.group(0) for m in PRINT_RE.finditer(t) for c in NONGBK):
-            continue
-        if BPY_RE.search(t):
-            continue
-        if "ensure_utf8_stdio" in t or "reconfigure(" in t:
-            continue
-        hits.append(p.name)
+        key = str(p.resolve())
+        sig = (st.st_mtime_ns, st.st_size)
+        got = _facts_get("stdio_guard_v2", key, sig, st.st_mtime_ns, gate_cache)
+        if got is None:
+            t = p.read_text(encoding="utf-8", errors="replace")
+            hit = False
+            # 「有 __main__ 入口」要认**真正的入口块**，不是文件里出现过这个字符串——
+            # 讲这条规则的模块（toollint_rules.py 的 docstring 引用了 `if __name__ == "__main__":`）
+            # 会被子串判据误判成直跑件（R38 新规则接入时实测）。
+            if re.search(r"(?m)^if\s+__name__\s*==", t) and any(c in t for c in NONGBK):
+                # 只认**真的打印出去**的 GBK 外字符：注释/断言里的 →×✓ 不会进 stdout
+                # （2026-12-06 假红：test_clav_yoke.py 的注释写「z=0.70 切一刀 → 24.98×」被当成直跑打印）
+                if any(c in m.group(0) for m in PRINT_RE.finditer(t) for c in NONGBK):
+                    if not BPY_RE.search(t) and "ensure_utf8_stdio" not in t and "reconfigure(" not in t:
+                        hit = True
+            got = hit
+            _facts_put("stdio_guard_v2", key, sig, st.st_mtime_ns, got, gate_cache)
+            _dirty = True
+        if got:
+            hits.append(p.name)
+    if _dirty:
+        gate_cache.facts_flush()
     return hits
 
 
@@ -949,6 +1068,8 @@ def check_tools_registry(root: Path, here: Path):
             if other != stem and len(other) >= 4 and (stem.startswith(other) or other.startswith(stem)):
                 res["dup_candidates"].append(f"{stem}（疑似 {other} 的变体/副本）")
                 break
+    import gate_cache
+    gate_cache.facts_flush()
     return res
 
 
@@ -1106,50 +1227,95 @@ def check_family_health(here: Path):
     if not files:
         return res
     import ast as _ast
+    import gate_cache
     BOOT = "import os as _os, sys as _sys"
+    abs_to_rel = {}
+    pending = []
     for p in files:
-        src = p.read_text(encoding="utf-8", errors="replace")
         rel = str(p.relative_to(here))
-        # 只数**顶格**的：函数内的 `    import os as _os …` 是自包含引导（该函数被单独拷出去跑
-        # 时的依赖），不是重复插入。2026-12-12 实测 4 件都是这种合法写法。
-        if sum(1 for ln in src.splitlines() if ln.startswith(BOOT)) > 1:
-            res["dup_boot"].append(rel)
         try:
-            tree = fastast.parse(src)
-        except SyntaxError:
+            st = p.stat()
+        except OSError:
             continue
-        res["checked"] += 1
-        doc = _ast.get_docstring(tree)
-        if doc:
-            boot_at = src.find(BOOT)
-            q = '"""' if '"""' in src else "'''"
-            doc_end = src.find(q, src.find(q) + 3)
-            if 0 <= boot_at < doc_end:
-                res["boot_before_doc"].append(rel)
-        else:
-            # 2026-12-13：docstring 被引导块顶到第二位后，`get_docstring` 直接返回 None——
-            # 旧判据只查「doc 存在但引导插在引号里」，这种最常见的退化反而漏掉。
-            # 补一条：module 顶层出现裸字符串表达式但拿不到 docstring = 已经降级成普通字符串。
-            for stmt in tree.body:
-                if isinstance(stmt, _ast.Expr) and isinstance(stmt.value, _ast.Constant) \
-                        and isinstance(stmt.value.value, str):
+        key = str(p.resolve())
+        abs_to_rel[key] = rel
+        sig = (st.st_mtime_ns, st.st_size)
+        got = _facts_get("family_health_v2", key, sig, st.st_mtime_ns, gate_cache)
+        if got is None:
+            pending.append((p, rel, st, key, sig))
+            continue
+        if got.get("dup"):
+            res["dup_boot"].append(rel)
+        if got.get("boot_bad"):
+            res["boot_before_doc"].append(rel)
+        if got.get("checked"):
+            res["checked"] += 1
+        res["f821"].extend(got.get("f821") or [])
+    if pending:
+        # ①② 只对缓存未命中的文件读盘/parse；③ F821 一次 flake8 批量跑这批
+        metas = []
+        for p, rel, st, key, sig in pending:
+            src = p.read_text(encoding="utf-8", errors="replace")
+            rec = {"dup": False, "boot_bad": False, "checked": False, "f821": []}
+            # 只数**顶格**的：函数内的 `    import os as _os …` 是自包含引导（该函数被单独拷出去跑
+            # 时的依赖），不是重复插入。2026-12-12 实测 4 件都是这种合法写法。
+            if sum(1 for ln in src.splitlines() if ln.startswith(BOOT)) > 1:
+                rec["dup"] = True
+                res["dup_boot"].append(rel)
+            try:
+                tree = fastast.parse(src)
+            except SyntaxError:
+                metas.append((p, rel, st, key, sig, rec))
+                continue
+            rec["checked"] = True
+            res["checked"] += 1
+            doc = _ast.get_docstring(tree)
+            if doc:
+                boot_at = src.find(BOOT)
+                q = '"""' if '"""' in src else "'''"
+                doc_end = src.find(q, src.find(q) + 3)
+                if 0 <= boot_at < doc_end:
+                    rec["boot_bad"] = True
                     res["boot_before_doc"].append(rel)
-                    break
-
-    # ③ F821：一次子进程跑全族（逐文件起 flake8 会把秒级门禁拖成分钟级）
-    try:
-        cp = subprocess.run([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
-                             "--max-line-length=200", *[str(p) for p in files]],
-                            capture_output=True, text=True, timeout=180)
-    except (OSError, subprocess.SubprocessError):
-        res["skipped"] = "flake8 不可用：未定义名判据跳过"
-        return res
-    if cp.returncode not in (0, 1):        # 1 = 有发现；其它 = 工具本身没跑成
-        res["skipped"] = f"flake8 返回 {cp.returncode}：判据跳过"
-        return res
-    for ln in (cp.stdout or "").splitlines():
-        if "F821" in ln:
-            res["f821"].append(ln.strip())
+            else:
+                # 2026-12-13：docstring 被引导块顶到第二位后，`get_docstring` 直接返回 None——
+                # 旧判据只查「doc 存在但引导插在引号里」，这种最常见的退化反而漏掉。
+                # 补一条：module 顶层出现裸字符串表达式但拿不到 docstring = 已经降级成普通字符串。
+                for stmt in tree.body:
+                    if isinstance(stmt, _ast.Expr) and isinstance(stmt.value, _ast.Constant) \
+                            and isinstance(stmt.value.value, str):
+                        rec["boot_bad"] = True
+                        res["boot_before_doc"].append(rel)
+                        break
+            metas.append((p, rel, st, key, sig, rec))
+        # ③ F821：一次子进程跑这批（逐文件起 flake8 会把秒级门禁拖成分钟级）
+        try:
+            cp = subprocess.run([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
+                                 "--max-line-length=200", *[str(m[0]) for m in metas]],
+                                capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.SubprocessError):
+            res["skipped"] = "flake8 不可用：未定义名判据跳过"
+            return res
+        if cp.returncode not in (0, 1):        # 1 = 有发现；其它 = 工具本身没跑成
+            res["skipped"] = f"flake8 返回 {cp.returncode}：判据跳过"
+            return res
+        by_rel = {}
+        for ln in (cp.stdout or "").splitlines():
+            if "F821" not in ln:
+                continue
+            line = ln.strip()
+            path_part = line.split(":", 1)[0]
+            try:
+                rel = abs_to_rel.get(str(Path(path_part).resolve()), path_part)
+            except OSError:
+                rel = path_part
+            by_rel.setdefault(rel, []).append(line)
+        for p, rel, st, key, sig, rec in metas:
+            rec["f821"] = by_rel.get(rel, [])
+            res["f821"].extend(rec["f821"])
+            _facts_put("family_health_v2", key, sig, st.st_mtime_ns, rec, gate_cache)
+        gate_cache.facts_flush()
+    res["f821"] = sorted(res["f821"])
     return res
 
 
@@ -3480,6 +3646,18 @@ _TIER_TAG = {
 }
 
 
+# 每条失败规则对应的「怎么修」——fast 层红的时候给人一句可执行的下一步，而不是只报数字。
+_TIER_FIX = {
+    "check_family_health": "族目录文件必须以 <族名>_ 开头：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用",
+    "check_def_drift": "同一模块顶层有同名但签名不同的 def/class：删掉被覆盖的那份或改名",
+    "check_tools_registry": "修 _rigcheck/rigcheck_tools.py 的 file/entry：文件不存在就改名/补件，entry 不是真子命令就改对",
+    "check_index": "在主仓跑 python3 _rigcheck/run.py table --write，然后提交 docs/016-*.md",
+    "check_index_coverage": "在主仓跑 python3 _rigcheck/run.py table --write，然后提交 docs/016-*.md",
+    "check_scripts_increment": "把新脚本登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import",
+    "check_hook_integrity": "把 .githooks 钩子按 _rigcheck/hooks/install.sh 装到 core.hooksPath 指向的目录并加可执行位",
+}
+
+
 def _tier_call(name, root: Path, here: Path):
     if name == "check_family_health":
         return check_family_health(here)
@@ -3516,11 +3694,20 @@ def _tier_verdict(name, res):
             return 2, "判不了：" + res["error"]
         stray = res.get("stray") or []
         if stray:
-            return 1, (f"族目录混入不合前缀件 {len(stray)}：{'、'.join(stray[:3])}"
-                       "（会让该族掉出判定，其余件检查静默消失）")
+            return 1, (f"族目录混入不合前缀件 {len(stray)}：{'、'.join(stray)}"
+                       "（会让该族掉出判定，其余件检查静默消失）"
+                       " → 修：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用")
         bad = len(res["dup_boot"]) + len(res["boot_before_doc"]) + len(res["f821"])
-        return (1 if bad else 0), (f"卫生问题 {bad} 处" if bad
-                                   else f"{res['checked']} 件引导唯一/位置正确/无未定义名")
+        if bad:
+            detail = []
+            if res["dup_boot"]:
+                detail.append("引导块重复：" + "、".join(res["dup_boot"]))
+            if res["boot_before_doc"]:
+                detail.append("引导块在 docstring 之前：" + "、".join(res["boot_before_doc"]))
+            if res["f821"]:
+                detail.append("F821 未定义名 " + str(len(res["f821"])) + " 处（首条：" + res["f821"][0][:120] + "）")
+            return 1, f"卫生问题 {bad} 处：" + "；".join(detail)
+        return 0, f"{res['checked']} 件引导唯一/位置正确/无未定义名"
     if name == "check_def_drift":
         drift, unparsed = res
         rc = 1 if drift else (2 if unparsed else 0)
@@ -3538,21 +3725,28 @@ def _tier_verdict(name, res):
         if doc_name is None:
             return 0, "无 docs/016（工具仓单独 checkout 属正常）"
         return (1 if missing else 0), (f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
-                                       + (f"（{'、'.join(missing[:3])}…）" if missing else ""))
+                                       + (f"（{'、'.join(missing)}）" if missing else "")
+                                       + (" → 修：在主仓跑 python3 _rigcheck/run.py table --write 再提交 docs/016-*.md"
+                                          if missing else ""))
     if name == "check_index_coverage":
         if res.get("skipped"):
             return 0, f"跳过（{res['skipped']}）"
         if res.get("error"):
             return 2, "判不了：" + res["error"]
         n, m = res["n_scripts"], len(res["missing"])
-        return (1 if m else 0), f"覆盖 {n - m} / {n}"
+        return (1 if m else 0), (f"覆盖 {n - m} / {n}"
+                                 + (f"，缺：{'、'.join(res['missing'])}"
+                                    " → 修：在主仓跑 python3 _rigcheck/run.py table --write" if m else ""))
     if name == "check_scripts_increment":
         if res.get("skipped"):
             return 0, f"跳过（{res['skipped']}）"
         if res.get("error"):
             return 1, res["error"]
         nu = res["new_unregistered"]
-        return (1 if nu else 0), f"新增未收编 {len(nu)} / 存量 {len(res['stock_unregistered'])}"
+        if nu:
+            return 1, (f"新增未收编 {len(nu)}：{'、'.join(nu)} / 存量 {len(res['stock_unregistered'])}"
+                       " → 修：登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import")
+        return 0, f"新增未收编 0 / 存量 {len(res['stock_unregistered'])}"
     if name == "check_entry_convention":
         if getattr(res, "get", None) and res.get("skipped"):
             return 0, f"跳过（{res['skipped']}）"
@@ -3616,6 +3810,27 @@ def check_guard_wiring(here: Path) -> dict:
     raw = _sp.run(["git", "-C", str(here), "ls-files", "-z", "--", "*.py"],
                   capture_output=True).stdout
     rels = [x.decode("utf-8", "replace") for x in raw.split(b"\0") if x]
+    # 2026-12-17：整份语料（全仓 tracked py 读入内存）随文件数线性变慢（1.8~4.4s）。
+    # 用「路径+大小+mtime_ns」摘要作整规则缓存键：任一被读文件变了/增删了就重算，
+    # 否则直接复用上次结果。键里带仓根绝对路径，临时测试仓互不串味。
+    import hashlib as _hashlib
+    import gate_cache
+    import time as _time
+    _h = _hashlib.sha1(str(here.resolve()).encode("utf-8"))
+    _racy_any = False
+    for _rel in sorted(rels):
+        try:
+            _st = (here / _rel).stat()
+            _h.update(f"{_rel}|{_st.st_size}|{_st.st_mtime_ns}\n".encode("utf-8"))
+            if abs(_time.time_ns() - _st.st_mtime_ns) < _RACY_NS:
+                _racy_any = True
+        except OSError:
+            _h.update(f"{_rel}|missing\n".encode("utf-8"))
+    _wkey = str(here.resolve())
+    _wsig = (_h.hexdigest(),)
+    _hit = None if _racy_any else gate_cache.facts_get("guard_wiring_v2", _wkey, _wsig)
+    if _hit is not None:
+        return _hit
     corpus = {}
     unreadable = []
     for rel in rels:
@@ -3649,6 +3864,9 @@ def check_guard_wiring(here: Path) -> dict:
                 dead.append(n)
         if dead:
             res["unwired"].append({"module": rel, "names": dead})
+    if not _racy_any:
+        gate_cache.facts_put("guard_wiring_v2", _wkey, _wsig, res)
+        gate_cache.facts_flush()
     return res
 
 
@@ -3689,45 +3907,64 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     _t = {}
     _t0 = _time.perf_counter()
 
-    st = scan_stats(here)
-    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
-    print("· " + provenance_label(scan_provenance(here)))
-    _t["scan_stats"] = _time.perf_counter() - _t0
-
     # 判定输入可信性：扫前/扫后各取一次收据。扫描期间工作树变了 ⇒ 结果不可信。
     # 边界：前后相同**不证明**没发生过「改了又改回」；本检查叫 stability，不叫 atomic。
     import workspace_stability_check as _wsc
     _t1 = _time.perf_counter()
-    rels = _tier_scan_paths(here)
     _doc = "docs/016-tool_index_2026-11-29.md"
     _docs = [_doc] if (root / _doc).exists() else []
-    before = {"git": _wsc.git_view(here),
-              "files": _wsc.content_view(here, rels),
-              "docs": _wsc.content_view(root, _docs)}
+    # 2026-12-17：合并取证——原来 git_view + content_view(files) + content_view(docs)
+    # 每个快照 8 个 git 子进程（×2 快照 = 16 个，实测 ~4.8s）。现在一次取齐并共用
+    # 同一次 git status，只有 5 个 git 子进程，且 rels 也直接从这份输出导出（省 2 次 ls-files）。
+    before, rels, _meta = _wsc.snapshot_with_rels(here, root, _docs)
     _t["before"] = _time.perf_counter() - _t1
+    # 2026-12-17：banner 的根级/全树/门牌数原来另起 os.walk + 3 个 git 子进程（~1.4s），
+    # 数字与刚取到的快照完全同源（实测 root 592 / all 1835 / tracked 1834 / untracked 1 / dirty 2），
+    # 改为直接从快照派生；非 git 树回退旧路径。
+    if before.get("git"):
+        st = {"root": _meta["root"], "all": len(rels), "hidden": len(rels) - _meta["root"]}
+        prov = {"ok": True, "pathspec": "*.py", "tracked": _meta["tracked"],
+                "untracked": _meta["untracked"], "dirty": _meta["dirty"]}
+    else:
+        st = scan_stats(here)
+        prov = scan_provenance(here)
+    print(f"[tier={tier}] 规则 {len(names)} 条 / 根级 {st['root']} 个 .py / 全树 {st['all']} 个")
+    print("· " + provenance_label(prov))
+    _t["scan_stats"] = _time.perf_counter() - _t0 - _t["before"]
 
     _t2 = _time.perf_counter()
     rc = 0
     _per = {}
+    _fails = []
     for n in names:
         _tr = _time.perf_counter()
         try:
             res = _tier_call(n, root, here)
         except CheckUnavailable as e:
             print(f"× {_TIER_TAG[n]}：无法执行（{e}）")
+            _fails.append(n)
             rc = 2
             continue
         _per[_TIER_TAG[n]] = _time.perf_counter() - _tr
         r, msg = _tier_verdict(n, res)
         if r > rc:
             rc = r
+        if r > 0:
+            _fails.append(n)
         print(f"{'×' if r == 1 else ('!!' if r == 2 else '·')} "
               f"toollint({tier})/{_TIER_TAG[n]}：{msg}")
+    if _fails:
+        print("[tier-hint] 怎么修（逐条处理后重跑本命令即可）：")
+        for n in _fails:
+            hint = _TIER_FIX.get(n)
+            print(f"  - {_TIER_TAG[n]}：{hint or '看上面这条规则的输出，把违规项修掉后重跑'}")
     _t["rules"] = _time.perf_counter() - _t2
     _t3 = _time.perf_counter()
-    after = {"git": _wsc.git_view(here),
-             "files": _wsc.content_view(here, rels),
-             "docs": _wsc.content_view(root, _docs)}
+    after, rels_after, _ = _wsc.snapshot_with_rels(here, root, _docs)
+    if rels_after != rels:
+        extra = sorted(set(rels_after) ^ set(rels))
+        print(f"!! 扫描期受监视 .py 清单变了（{len(extra)} 项，如 {extra[:3]}）")
+        rc = 2
     _t["after"] = _time.perf_counter() - _t3
     why = _wsc.diff_snapshots(before, after)
     if why:

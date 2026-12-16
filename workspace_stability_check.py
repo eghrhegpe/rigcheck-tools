@@ -133,3 +133,80 @@ def diff_snapshots(before: dict, after: dict) -> list[str]:
             shown = ", ".join(changed[:5]) + (" …" if len(changed) > 5 else "")
             why.append(f"{len(changed)} 个被扫文件内容变了[{label}]：{shown}")
     return why
+
+def snapshot_with_rels(root: Path, docs_root: Path | None = None, docs=()):
+    """run_tier 专用：一次取齐 等价 snapshot(root, rels) 的证据 + rels（受影响 .py 清单）。
+
+    之前每个快照要跑 8 个 git 子进程：git_view 4 个 + content_view(files) 2 个
+    + content_view(docs) 2 个；run_tier 前后各一次 = 16 个（实测 ~4.8s）。
+    这里共用同一次 `git status --untracked-files=all`，只跑 5 个 git 子进程：
+      rev-parse HEAD / status / diff --cached --raw / diff --raw / ls-files -s
+    rels 也从 status+ls-files 直接导出，省掉 _tier_scan_paths 的 2 次 ls-files。
+    docs 用普通 sha256（它们可能不在工具仓的 git 索引里，不能套 blob 快路径）。
+    取证强度不低于旧实现：dirty/untracked 真读 sha256，clean 用 git blob id。
+    """
+    root = Path(root)
+    rels_arg = None
+    head = _git(root, "rev-parse", "HEAD")
+    status = _git(root, "status", "--porcelain", "-z", "--untracked-files=all")
+    cached = _git(root, "diff", "--cached", "--raw")
+    work = _git(root, "diff", "--raw")
+    raw = _git(root, "ls-files", "-s", "-z")
+    dirty, untracked = set(), set()
+    untracked_all = []
+    for seg in (status or b"").split(b"\0"):
+        if len(seg) < 4:
+            continue
+        flag, path = seg[:2], seg[3:].decode("utf-8", "replace")
+        if flag == b"??":
+            untracked.add(path)
+            untracked_all.append(path)
+        else:
+            dirty.add(path)
+    ls = {}
+    for seg in (raw or b"").split(b"\0"):
+        if not seg:
+            continue
+        try:
+            meta, path = seg.split(b"\t", 1)
+            blob = meta.split(b" ")[1].decode()
+        except (ValueError, IndexError):
+            continue
+        ls[path.decode("utf-8", "replace")] = blob
+    rels = sorted({p for p in ls if p.endswith(".py")}
+                  | {p for p in untracked if p.endswith(".py")})
+    if head is None or status is None or cached is None or work is None:
+        git = {}
+    else:
+        git = {
+            "head": head.decode().strip(),
+            "status": _digest(status),
+            "cached": _digest(cached),
+            "worktree": _digest(work),
+            "untracked": _digest("\n".join(sorted(untracked_all)).encode()),
+        }
+    files = {}
+    for rel in rels:
+        if rel not in dirty and rel not in untracked and rel in ls:
+            files[rel] = "git:" + ls[rel][:16]
+            continue
+        try:
+            files[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()[:16]
+        except OSError:
+            files[rel] = "missing"
+    docs_map = {}
+    if docs_root is not None:
+        for d in docs:
+            p = Path(docs_root) / d
+            try:
+                docs_map[d] = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+            except OSError:
+                docs_map[d] = "missing"
+    meta = {
+        "tracked": sum(1 for p in ls if p.endswith(".py")),
+        "untracked": sum(1 for p in untracked if p.endswith(".py")),
+        "dirty": sum(1 for p in dirty if p.endswith(".py")),
+        "root": sum(1 for p in rels if "/" not in p),
+    }
+    return {"git": git, "files": files, "docs": docs_map}, rels, meta
+
