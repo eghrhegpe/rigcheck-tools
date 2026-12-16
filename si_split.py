@@ -61,7 +61,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 _PARTS = os.path.join(_HERE, "part")
 if _PARTS not in sys.path:
-    sys.path.insert(0, _PARTS)
+    sys.path.insert(0, os.path.join(_HERE, "part"))
 
 from core.cli import parse_probe_args as parse_kv_argv
 

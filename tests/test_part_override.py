@@ -21,7 +21,7 @@ import part_override as OV  # noqa: E402
 
 from rigcheck_util import default_asset_root
 
-OBJ = default_asset_root() / Path("千恋万花-蕾娜/当地服饰/"
+OBJ = default_asset_root() / Path("千恋万花-蕾娜/当地服饰/"  # noqa: cwd-relative
            "生成源（混元3d-3.0）/蕾娜-混元v1.obj")
 SHA = "0" * 64
 

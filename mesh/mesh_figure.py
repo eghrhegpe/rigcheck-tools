@@ -42,9 +42,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 _RIG = HERE.parent
-for _p in (str(_RIG), str(_RIG / "part")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if str(_RIG) not in sys.path:
+    sys.path.insert(0, str(_RIG))
+if str(_RIG / "part") not in sys.path:
+    sys.path.insert(0, str(_RIG / "part"))
 
 BG = (18, 20, 24)
 BASE = (168, 174, 186)

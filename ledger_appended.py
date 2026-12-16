@@ -1432,6 +1432,103 @@ def apply(T):
     T["agent_cli"] = {"file": "agent/agent_cli.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "AI 接入层命令行镜像（与 mcp_serve 共用 agent_api.py）：search 搜工具台账 / pairs 查 clearance 真深度证据 / evidence 列证据目录 / specs 列工具注解；不启 MCP 客户端也能按同一套接口查"}
 
+    # —— 2026-12-17：12-15/12-16 写进字面量区的条目搬回追加区（字面量区 1444 → 1349；判据不变，仅换落点）——
+    T["ao_face_sample"] = {
+        "file": "ao_face_sample.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "AO 条件扫描：UV 展开一次后换 AO 距离/面组重烘，逐面在 UV 三角形内取 3 内点采 AO（不栅格化）；AO 距离必须走 AO 节点 Distance（world.light_settings.distance 对 Cycles 烘焙无效，实测 md5 相同）；--flip 给翻面副本出前后对照",
+    }
+    T["backface_probe"] = {
+        "file": "backface_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "可见性判外露面朝向（唯一不依赖邻域/角点的判据）：8 方向射线，第一个命中面=外露面，dot(n,-d)>0 记「外露却背面」按面积加权；--render 出开/关背面剔除四视图做像素对比；--pair 沿±法向找最近面判双层配对（只证「贴着东西」，不证是什么）；机位按包围盒定轴（最长=身高/次长=臂展/最短=厚度，面朝+厚度轴）+显式上方向矩阵，alpha 当剪影",
+    }
+    T["bake_probe"] = {
+        "file": "bake_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "T23 烘焙口径：Smart UV（诊断用）同构到 A/B/M 三体，Cycles 烘 AO 对比翻面前后；掩膜用 EMIT 烘（自写栅格化在亚像素三角上只剩 1/15 面积）；记录 UV 填充率与翻面区 AO 绝对值，回答「翻面会不会毁贴图」",
+    }
+    T["clearance_apply"] = {
+        "file": "clearance_apply.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "按件做 clearance 位移：取一个连通壳按 away/radial±/translate 整体移动顶点，"
+                   "只改坐标不改拓扑（面表、件数、UV 状态写回后自验）；单次上限 15mm，"
+                   "批 D 禁区的深穿须 --force；对应 S3d 卡第 0 步「方向筛选」",
+    }
+    T["clearance_screen"] = {
+        "file": "clearance_screen.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测（默认 all_cross 候选 + buried_gt/buried_delta_gt 去重埋点）、落 screen.csv+screen.json；不表 pass/fail",
+    }
+    T["devcheck"] = {
+        "file": "devcheck.py", "runner": "python", "entry": "raw", "digest": None,
+        "purpose": "开发环境只读预检：按试用、工具开发、全资产列出缺项；资产档回报六仓提交和 Blender 版本。",
+    }
+    T["doc_scale"] = {"file": "doc_scale.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "文档规模预算：docs+skills 总行数/现役行数只减不增棘轮，超基线退 1；--write-baseline 重冻"}
+    T["face_probe"] = {
+        "file": "face_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按面号出局部补丁证据图（红=靶面/浅灰=1环/深灰=2环，沿法向正视+偏40°斜视，WORKBENCH 材质色）：自己解析 OBJ 保面号逐位一致（导入器会重排），只出图不判 pass/fail；clip_start 必须压到 1e-5 否则毫米级补丁被裁掉",
+    }
+    T["hand_closeup"] = {
+        "file": "hand_closeup.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "白模手部特写取景（无骨可跑）：手臂轴极值带∩身高66-84%带定中心，p1-p99 bbox，俯视 up 用 +X（沿-Z时 up=+Y 会退化），画幅 0.17×臂展≈13cm，打 HC 行带 ortho/mm-per-px；不判指头数（那是 finger_count/hand_views 的活）",
+    }
+    T["heat_legend"] = {
+        "file": "heat_legend.py", "runner": "python", "digest": ("LEGEND ",),
+        "doc": "1003",
+        "what": "位移热力图色标条（图例），直接 import core/heat_palette，确保与 bind_views 热力同源",
+        "purpose": "位移热力图色标条（图例）：与 core/heat_palette 同源"}
+    T["nonmanifold_vertex"] = {
+        "file": "nonmanifold_vertex.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "L0-06 非流形顶点（真 bowtie vertex）：判据在 core.topo.vertex_link_stats（link 连通 + 邻居 degree≤2）。"
+                   "边诱发的分叉与 ≥3 面共边是同一事实，去重归 s3gate 的 MANIFOLD 行，不重复计缺陷；"
+                   "碰非流形边的面判 UNVERIFIED。退出码不表 pass/fail",
+    }
+    T["normal_path_probe"] = {
+        "file": "normal_path_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "T21-b 法线路径归因：A原/Ap对照组(钉自己法线)/B翻绕序+重算法线/Bp翻绕序+钉旧法线 四个体，量顶点法线夹角 p50/p95/max 与平滑着色像素差；--cull 切双面/单面口径（双面会把背面法线翻回来，只测单口径会误判「翻不翻都行」）",
+    }
+    T["orient_audit"] = {
+        "file": "orient_audit.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "面级朝向审计（3A）：把「翻转」从边级候选拆成 ORIENTED_VALID / INVERTED_FACE / FLIP_AT_JUNCTION / FLIP_UNRESOLVED 四类，另单列闭合壳里朝外与四边面 Jacobian 折面，并给 coverage_ratio 防「靠排除降数」；分类只认拓扑关联不认距离。起因：同一 v3 有 46 边 / 76 面 / 11 面三套翻转数，且 46 条翻转边 100% 落在非流形顶点 0.1mm 内",
+    }
+    T["orient_components"] = {
+        "file": "orient_components.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "3B 证据融合层：绕向块（调 orient_audit._audit_subshell 的 face_codes，不重写分类）\u00d7双层面\u00d7Jacobian 交叉，按块出 face_count/area/bbox/闭合性/非流形/镜像配对/置信；verdict 恒 MEASURED_ONLY；--flip-probe 只反绕序写副本做 T21（拓扑指纹必须不变）",
+    }
+    T["quad_orient"] = {
+        "file": "quad_orient.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "3A 有向 scaled Jacobian 基线（ADR-017）：参考方向取自该面之外的角点法向，不再用本面的 Newell；"
+                   "旧口径沿用 quadq.sj_min 作 legacy 对照；绕向修正与几何倒置分开报；双层面（薄片正反两层焊接）单列；"
+                   "参考不可信按 no_neighbour/cancelled/on_nonmanifold_edge 分因报 UNVERIFIED。verdict 恒 MEASURED_ONLY，不接门禁",
+    }
+    T["quad_paint"] = {
+        "file": "quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "按面顶点数逐面上色（四边绿/三角红/n-gon蓝）：material_index 直上，不渗色（preview_parts --faceset 走顶点色，三角件会整车染红）；打 QP 行带三色计数/quad_pct/tri_eq，与 topo_flow 同判据可对拍",
+    }
+    T["s3_pick"] = {
+        "file": "s3_pick.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
+    }
+    T["selfint_true_depth"] = {
+        "file": "selfint_true_depth.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：默认 --candidates all_cross 取 si 全部跨件候选（old_gt_line 可复现旧过滤口径），每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含 buried_w 去重埋点、shell_audit 水密账、指纹）；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
+    }
+    T["selfint_visibility"] = {
+        "file": "selfint_visibility.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "自交簇代表面「看不看得见」（升格自 .work/visibility_check）：读 cluster_evidence.json 的 cluster_rows，球面均布方向射线第一命中判外露面，R 从 bbox 对角线导出，随机 800 面标定可给 --calib-ref 判标定容差；输出 visibility.json（calibration/clusters/pairs 聚合）；不改模",
+    }
+    T["si_cluster"] = {
+        "file": "si_cluster.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "跨件层叠按「高度带 × 件对 × 空间连通簇」聚类：原始对与去重簇两个数一起给（相邻三角形重复命中不许当独立缺陷）；按 0.5×/1×/2× 边长的 5mm 起修线走；附带按壳聚合（身体主件之外的维修单位），裁决 A 局部/B 分批/C 扩散；只读不改模，退出码不表 pass/fail",
+    }
+    T["si_split"] = {
+        "file": "si_split.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 s3gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
+    }
+    T["term_lint"] = {"file": "term_lint.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "术语歧义 lint：裸「岛」/裸「canonical」/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"}
+    T["uv_fill_audit"] = {
+        "file": "uv_fill_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "UV 口径审计：解析 fill（Σ逐面UV三角形面积）＋UV bbox＋岛数（共享边且两侧UV对得上才并）＋塌陷面＋uv/3d 畸变，并用全白 EMIT 烘焙数实占 texel 与 fill 互校（texel/fill≈1 才说明面积算法与 UV 应用都对）；用来判「低填充率是 bug 还是岛太多」",
+    }
+
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

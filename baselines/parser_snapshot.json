@@ -352,6 +352,15 @@
    ]
   },
   {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "semantic_rig",
+   "flags": [
+    "--semantic-rig"
+   ],
+   "nargs": 0
+  },
+  {
    "action": "_StoreAction",
    "default": 8,
    "dest": "smooth",
@@ -411,6 +420,15 @@
    "flags": [
     "--union"
    ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "weight_trace",
+   "flags": [
+    "--weight-trace"
+   ],
+   "nargs": 0
   },
   {
    "action": "_StoreTrueAction",
@@ -577,6 +595,17 @@
    "dest": "register",
    "flags": [
     "--register"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "0",
+    "1"
+   ],
+   "dest": "section_matrix",
+   "flags": [
+    "--section-matrix"
    ]
   },
   {
