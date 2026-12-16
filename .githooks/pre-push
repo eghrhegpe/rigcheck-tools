@@ -16,9 +16,39 @@ fi
 if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
   echo "SKIP_PREPUSH=1：fast 层已显式跳过（会记入 precommit_skips.log）"
   bl="$root/_rigcheck/hooks/bypass_log.py"
+  [ -f "$bl" ] || bl="$root/hooks/bypass_log.py"
   [ -f "$bl" ] && python3 "$bl" prepush --root "$root" --log "$root/precommit_skips.log" >/dev/null 2>&1
   exit 0
 fi
+
+# ── 补 pre-commit 能被 SKIP 掉的三道（2026-12-17 找回；单道都 <1s）──
+# 分工：pre-commit 判「这次暂存了什么」（可被 SKIP_PRECOMMIT=1 跳过），
+#       push 侧再判一次工具树的**已提交状态**，跳过提交闸 ≠ 跳过 push 闸。
+# 为什么 dep_contract 能回来：枚举从两次 rglob（48s）改成 git ls-files（0.4s）。
+run_gate() {  # $1=根级脚本名，其余=参数
+  f="$1"; shift
+  tool="$root/_rigcheck/$f"; [ -f "$tool" ] || tool="$root/$f"
+  [ -f "$tool" ] || return 0
+  if ! python3 "$tool" "$@" >/tmp/_prepush_last.log 2>&1; then
+    tail -12 /tmp/_prepush_last.log >&2
+    echo "" >&2
+    echo "pre-push：$f 未过。修掉再推；确需放行用 SKIP_PREPUSH=1（留痕）。" >&2
+    exit 1
+  fi
+}
+run_gate geom_contract.py --check
+run_gate dep_contract.py --check
+ufdoc=$(ls "$root"/../docs/1204-*.md "$root"/docs/1204-*.md 2>/dev/null | head -1)
+if [ -n "$ufdoc" ]; then
+  run_gate dupfunc_scan.py --uf-ledger check --index --doc "$ufdoc"
+else
+  run_gate dupfunc_scan.py --uf-ledger check --index
+fi
+# 术语歧义（全量棘轮，~0.2s）：只判工具仓自己的 .md；主仓文档由主仓的 pre-push 判。
+if [ -f "$root/term_lint.py" ]; then
+  run_gate term_lint.py "$root"
+fi
+
 tool="$root/_rigcheck/toollint.py"
 [ -f "$tool" ] || tool="$root/toollint.py"
 [ -f "$tool" ] || exit 0

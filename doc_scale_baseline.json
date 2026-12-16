@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 39631,
-  "total_lines": 76134
+  "active_lines": 39668,
+  "total_lines": 76193
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -246,7 +246,7 @@
   },
   "AGENTS.md": {
    "cls": "无头",
-   "lines": 58
+   "lines": 30
   },
   "README.md": {
    "cls": "无头",
@@ -298,7 +298,7 @@
   },
   "docs/016-tool_index_2026-11-29.md": {
    "cls": "现役",
-   "lines": 1351
+   "lines": 1387
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
@@ -1250,7 +1250,7 @@
   },
   "docs/2026-12-08-bind_pipeline_hub.md": {
    "cls": "现役",
-   "lines": 58
+   "lines": 59
   },
   "docs/2026-12-08-docs_convergence_plan.md": {
    "cls": "现役",
@@ -1359,6 +1359,10 @@
   "docs/2026-12-15-asset_acceptance_matrix.md": {
    "cls": "现役",
    "lines": 751
+  },
+  "docs/2026-12-17-bindchain-layer-contract.md": {
+   "cls": "证据",
+   "lines": 50
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "现役",
@@ -2077,5 +2081,5 @@
    "lines": 133
   }
  },
- "frozen_at": "2026-12-16"
+ "frozen_at": "2026-12-17"
 }

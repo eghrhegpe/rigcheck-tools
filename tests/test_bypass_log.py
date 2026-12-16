@@ -124,6 +124,53 @@ class T(unittest.TestCase):
         self.commit("闸开着", env={"UF_GATE": "1"})
         self.assertEqual(self.lines(), [])
 
+    def test_term_gate_off_recorded(self):
+        """TERM_GATE=off / CLAIMS_GATE=off 也是关闸，同样要留痕。"""
+        self.commit("关术语闸", env={"TERM_GATE": "off"})
+        self.commit("关结论闸", env={"CLAIMS_GATE": "off"})
+        ls = self.lines()
+        self.assertEqual(len(ls), 2, ls)
+        self.assertTrue(ls[0].startswith("GATE-OFF TERM_GATE=off "), ls[0])
+        self.assertTrue(ls[1].startswith("GATE-OFF CLAIMS_GATE=off "), ls[1])
+
+
+class PrePushT(unittest.TestCase):
+    """SKIP_PREPUSH=1 的留痕：此前调 `prepush` 子命令是 argparse 不认的（rc=2 被吞）。"""
+
+    def test_prepush_phase_logs_skip_line(self):
+        d, log = mkrepo()
+        if os.path.exists(log):
+            os.remove(log)
+        r = subprocess.run([sys.executable, BL, "prepush", "--root", d, "--log", log],
+                           capture_output=True, text=True, env=clean_env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ls = open(log, encoding="utf-8").read().splitlines()
+        self.assertEqual(len(ls), 1, ls)
+        self.assertTrue(ls[0].startswith("SKIP_PREPUSH=1 "), ls[0])
+        self.assertIn("init", ls[0])                       # 最近一条提交标题来自 HEAD
+        self.assertRegex(ls[0], r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+
+    def test_real_pre_push_hook_calls_prepush(self):
+        """真钩子端到端：SKIP_PREPUSH=1 git push --dry-run 必须写出 SKIP_PREPUSH 行。"""
+        d, log = mkrepo()
+        if os.path.exists(log):
+            os.remove(log)
+        hook = os.path.join(d, ".git", "hooks", "pre-push")
+        with open(hook, "w") as f:
+            f.write('#!/bin/sh\n[ "${SKIP_PREPUSH:-0}" = "1" ] || exit 0\n'
+                    'exec %s %s prepush --root "$(git rev-parse --show-toplevel)" --log "%s" >/dev/null 2>&1\n'
+                    % (sys.executable, BL, log))
+        os.chmod(hook, 0o755)
+        bare = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", "--bare", bare], capture_output=True, env=clean_env())
+        subprocess.run(["git", "remote", "add", "origin", bare], cwd=d, capture_output=True, env=clean_env())
+        e = clean_env({"SKIP_PREPUSH": "1"})
+        subprocess.run(["git", "push", "--dry-run", "origin", "HEAD"], cwd=d,
+                       capture_output=True, text=True, env=e)
+        ls = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
+        self.assertEqual(len(ls), 1, ls)
+        self.assertTrue(ls[0].startswith("SKIP_PREPUSH=1 "), ls[0])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

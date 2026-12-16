@@ -36,6 +36,12 @@ GATE_OFF = {
     "SKIP_PRECOMMIT": ("1", "pre-commit（整条）"),
     "PRECOMMIT_GATE": ("off", "pre-commit（整条）"),
     "UF_GATE": ("0", "uf-ledger 台账闸"),
+    "TERM_GATE": ("off", "term-lint 术语歧义闸"),
+    "CLAIMS_GATE": ("off", "claims 结论台账闸"),
+    "TEST_GATE": ("0", "testrun 定向测试闸"),
+    "TABLE_GATE": ("0", "table 生成块新鲜度闸"),
+    "INVENTORY_GATE": ("0", "inventory 新脚本收编闸"),
+    "THRESHOLD_GATE": ("0", "thresholds 阈值散落闸"),
 }
 
 
@@ -140,12 +146,28 @@ def do_post(root, log):
     return 0
 
 
+def do_prepush(root, log):
+    """SKIP_PREPUSH=1：pre-push 整条被显式跳过，直接记一行（push 没有「提交后回查」点）。
+
+    2026-12-17 修：钩子一直调 `bypass_log.py prepush`，但 argparse 只认 pre/post →
+    rc=2 被 `>/dev/null` 吞掉，所谓「会记入 precommit_skips.log」从来没写成过。
+    """
+    repo = os.path.basename(root.rstrip("/")) or root
+    _, subject = _git(root, "log", "-1", "--pretty=%s")
+    subject = (subject or "(no-msg)")[:80]
+    ts = _now().isoformat(timespec="seconds")
+    _append(log, f"SKIP_PREPUSH=1 {repo} {subject} {ts}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("phase", choices=["pre", "post"])
+    ap.add_argument("phase", choices=["pre", "post", "prepush"])
     ap.add_argument("--root", required=True)
     ap.add_argument("--log", required=True)
     a = ap.parse_args(argv)
+    if a.phase == "prepush":
+        return do_prepush(a.root, a.log)
     return do_pre(a.root, a.log) if a.phase == "pre" else do_post(a.root, a.log)
 
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,12 +44,44 @@ def load_whitelist(path) -> dict:
     return out
 
 
-def find_readouts(root: Path) -> list:
+def _git_ls(root: Path):
+    """git 视角的 dep_* 文件（已跟踪 + 未忽略的未跟踪）；不是 git 树返回 None。"""
     out = []
-    for p in root.rglob("dep_*.json"):
+    for argv in (["ls-files", "-z", "--", "dep_*.json", "dep_*.meta.json"],
+                 ["ls-files", "-z", "--others", "--exclude-standard", "--",
+                  "dep_*.json", "dep_*.meta.json"]):
+        try:
+            r = subprocess.run(["git", "-C", str(root)] + argv,
+                               capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        out += [x for x in r.stdout.split("\0") if x]
+    return out
+
+
+def _all_dep_files(root: Path) -> list:
+    """git 树走 `git ls-files`（~0.1s）；非 git 树退回 rglob。
+
+    2026-12-17：两次 rglob 在 6000+ 文件的工具仓实测 48s（每个目录项都要 stat），
+    pre-push 因此放不回去。判据不变：仍按 SKIP_DIRS 过滤，仍只看盘上真有的件。
+    """
+    names = _git_ls(root)
+    if names is not None:
+        return [root / x for x in names]
+    return list(root.rglob("dep_*.json")) + list(root.rglob("dep_*" + D.META_SUFFIX))
+
+
+def find_readouts(root: Path) -> list:
+    root = Path(root)
+    out = []
+    for p in _all_dep_files(root):
         if p.name.endswith(D.META_SUFFIX):
             continue
         if SKIP_DIRS & set(p.parts):
+            continue
+        if not p.is_file():
             continue
         out.append(p)
     return sorted(out)
@@ -62,7 +95,8 @@ def run(root, whitelist) -> dict:
         r["rel"] = str(p.relative_to(root))
         rows.append(r)
     # 孤立 meta：主文件不在、meta 还在 —— 不能因为「没有主文件」就从扫描里消失
-    for m in sorted(root.rglob("dep_*" + D.META_SUFFIX)):
+    metas = [p for p in _all_dep_files(root) if p.name.endswith(D.META_SUFFIX)]
+    for m in sorted(metas):
         if SKIP_DIRS & set(m.parts):
             continue
         main = m.with_name(m.name[: -len(D.META_SUFFIX)] + ".json")

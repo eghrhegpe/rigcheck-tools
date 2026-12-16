@@ -7,14 +7,15 @@
 # 为什么能并行：七个阶段读的是同一份 **已暂存快照**（git 在 pre-commit 期间不让改 index），
 # 互相不传数据；唯一共享的是 `.gate_cache/`，写入已改原子替换（gate_cache.save / ast_facts）。
 #
-# 各阶段与闸门（顺序即汇报顺序，退出码沿用原值）：
-#   1 testrun    定向测试           TEST_GATE=1      → exit 2
+# 各阶段与闸门（顺序即汇报顺序，退出码沿用原值；括号内是默认值，2026-12-17 起由「只打印」翻成「拦」）：
+#   1 testrun    定向测试           TEST_GATE 默认 1  → exit 2   （实测 1.5~9s，并行后不加墙钟）
 #   2 uf         并查集台账          UF_GATE 默认 1    → exit 4
 #   3 paths      staged 路径归属     恒拦              → exit 1
-#   4 smoke      启动冒烟            SMOKE_GATE=1     → exit 2
-#   5 table      生成块新鲜度         TABLE_GATE=1     → exit 2
-#   6 inventory  新增未收编           INVENTORY_GATE=1 → exit 2
-#   7 thresholds 阈值散落            THRESHOLD_GATE=1 → exit 3
+#   4 smoke      启动冒烟            SMOKE_GATE 默认 0 → exit 2   （要真起 Blender，留 CI/人工）
+#   5 table      生成块新鲜度         TABLE_GATE 默认 1 → exit 2   （只在增删根级脚本时触发，3.3s）
+#   6 inventory  新增未收编           INVENTORY_GATE 默认 1 → exit 2 （只在新增根级脚本时触发，4.9s）
+#   7 thresholds 阈值散落            THRESHOLD_GATE 默认 1 → exit 3 （1.4s）
+# 嫌慢就设对应 GATE=0 或 SKIP_PRECOMMIT=1（都留痕）；默认 0 的只有 smoke。
 # 装法：sh hooks/install.sh（工具仓）或 sh _rigcheck/hooks/install.sh（主仓）
 root=$(git rev-parse --show-toplevel) || exit 0
 
@@ -154,7 +155,7 @@ has_out() { [ -s "$tmp/$1.out" ]; }
 
 report_testrun() {
   if has_out testrun; then printf '%s\n' "$(out_of testrun)"; fi
-  if [ "$(rc_of testrun)" -ne 0 ] && [ "${TEST_GATE:-0}" = "1" ]; then
+  if [ "$(rc_of testrun)" -ne 0 ] && [ "${TEST_GATE:-1}" = "1" ]; then
     echo "TEST_GATE: 定向测试有红。修掉或 SKIP_PRECOMMIT=1 放行。" >&2
     exit 2
   fi
@@ -188,7 +189,7 @@ report_table() {
     echo "生成块过期（工具仓增删了根级脚本，主仓文档没跟上）：" >&2
     printf '%s\n' "$tout" >&2
     echo "修：cd $main && python _rigcheck/run.py table --write，再把改动的 docs 一起提交；急用 SKIP_PRECOMMIT=1。" >&2
-    [ "${TABLE_GATE:-0}" = "1" ] && exit 2
+    [ "${TABLE_GATE:-1}" = "1" ] && exit 2
   fi
   return 0
 }
@@ -200,8 +201,8 @@ report_inventory() {
     # 统一 rc 语义：1 = 有违规（新增未收编），2 = 清单工具没跑成（拒判）。
     if [ "$rc" -eq 2 ]; then
       echo "INVENTORY_GATE: 清单工具拒判（rc=2）—— 这是工具没跑成，不是「你有新脚本没登记」。看上面报错。" >&2
-      [ "${INVENTORY_GATE:-0}" = "1" ] && exit 2
-    elif [ "$rc" -eq 1 ] && [ "${INVENTORY_GATE:-0}" = "1" ]; then
+      [ "${INVENTORY_GATE:-1}" = "1" ] && exit 2
+    elif [ "$rc" -eq 1 ] && [ "${INVENTORY_GATE:-1}" = "1" ]; then
       echo "INVENTORY_GATE: 新增未收编脚本。先登记 ledger_appended.apply / docs016，或 SKIP_PRECOMMIT=1 放行。" >&2
       exit 2
     fi
@@ -215,7 +216,7 @@ report_thresholds() {
     hits=$(printf '%s\n' "$(out_of thresholds)" | grep -c '  ✗')
     if [ "$hits" -gt 0 ]; then
       printf '%s\n' "$(out_of thresholds)" | grep -E '^(×|  ✗|失败)' | head -12
-      if [ "${THRESHOLD_GATE:-0}" = "1" ]; then
+      if [ "${THRESHOLD_GATE:-1}" = "1" ]; then
         echo "THRESHOLD_GATE: 有阈值绕开权威常量（上面 ✗ 那几行）。收敛或 THRESHOLD_GATE=0 放行。" >&2
         exit 3
       fi

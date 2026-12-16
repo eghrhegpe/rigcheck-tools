@@ -104,6 +104,21 @@ def test_whitelist_file_itself_is_not_scanned():
     assert not any("legacy" in n for n in names), names
 
 
+def test_git_tree_enumeration_matches_rglob():
+    """git 树用 ls-files 枚举（48s→0.4s）：新增/未跟踪的件都要看得见，被删的不算。"""
+    import subprocess
+    with tempfile.TemporaryDirectory() as d:
+        g = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, text=True)
+        g("init", "-q", ".")
+        _good(d)
+        g("add", "-A")
+        assert [p.name for p in C.find_readouts(Path(d))] == ["dep_a.json"], C.find_readouts(Path(d))
+        (Path(d) / "dep_b.json").write_text("[]", encoding="utf-8")     # 未跟踪的新件也要判
+        assert sorted(p.name for p in C.find_readouts(Path(d))) == ["dep_a.json", "dep_b.json"]
+        (Path(d) / "dep_a.json").unlink()                                # index 里还在、盘上没了 → 不判
+        assert [p.name for p in C.find_readouts(Path(d))] == ["dep_b.json"]
+
+
 if __name__ == "__main__":
     fns = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     bad = 0

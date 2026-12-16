@@ -99,7 +99,7 @@ def write_baseline(root: Path) -> int:
     files = scan(root)
     tot = totals(files)
     data = {
-        "frozen_at": "2026-12-16",
+        "frozen_at": __import__("datetime").date.today().isoformat(),
         "budget": {"total_lines": tot["total_lines"], "active_lines": tot["active_lines"]},
         "files": files,
     }

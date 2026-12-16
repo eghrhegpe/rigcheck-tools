@@ -202,6 +202,42 @@ jobs:
           fi
           exit "$rc"
 
+      # 2026-12-16 新接的三道本地闸此前只活在 pre-commit 的 paths 段：SKIP_PRECOMMIT=1 一过
+      # 就没人再查（doc_scale 12-17 已在 master 上红着没人看见）。补进 CI，本地可跳过 ≠ 线上可跳过。
+      # 耗时：term_lint ~1.8s / doc_scale ~1.5s / entry_check ~18s。
+      - name: term_lint（术语歧义全量棘轮：裸「岛」/裸 canonical/旧别名「指针件」）
+        run: |
+          set +e
+          python main/_rigcheck/term_lint.py main 2>&1 | tee /tmp/term_lint.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::term_lint rc=$rc（新增歧义术语；引用旧词用「」/反引号包起来）："
+            grep -E '^× ' /tmp/term_lint.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
+          fi
+          exit "$rc"
+
+      - name: doc_scale（文档规模预算棘轮：总行数/现役行数只减不增）
+        run: |
+          set +e
+          python main/_rigcheck/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::doc_scale 超预算（删/归档，或写明理由重冻：python _rigcheck/doc_scale.py main --write-baseline）："
+            grep -E '^× ' /tmp/doc_scale.log | while IFS= read -r l; do echo "::error::${l}"; done
+          fi
+          exit "$rc"
+
+      - name: entry_check（技能入口契约：AGENTS 行数/skill 声明/链接闭合/禁令句）
+        run: |
+          set +e
+          ( cd main && python _rigcheck/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::entry_check 判词=$(grep -oE 'ENTRY_[A-Z]+' /tmp/entry_check.log | tail -1)："
+            grep -E '\[FAIL\]' /tmp/entry_check.log | head -20 | while IFS= read -r l; do echo "::error::${l}"; done
+          fi
+          exit "$rc"
+
       # 判据外置账本（2026-12-12 第二批）：把「还写在 if 链里的阈值」按文件数出来冻结。
       # 只减不增：搬完一批就 `python _rigcheck/criteria_audit.py --write` 下调基线，
       # 否则「100% 重构」永远说不清还剩多少。新增即红——新工具请直接走 criteria/*.json。
