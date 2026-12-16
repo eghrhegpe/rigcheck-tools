@@ -959,6 +959,9 @@ def _arg_parser():
     ap.add_argument("--check", metavar="ASSET_JSON", default="",
                     help="只读审计：按字段契约校一本现有 asset.json，不写盘。"
                          "errors → rc 2，提醒 → ·，全过 → rc 0")
+    ap.add_argument("--repair-notes", action="store_true",
+                    help="存量账修复（只动 checks 段）：把 *_note 的字符串值包成 {\"note\": ...}（契约要求 dict），"
+                         "然后原子落盘；不能与其他重建/ref 参数同用")
     ap.add_argument("--kind", default="character")
     ap.add_argument("--source", default="")
     ap.add_argument("--blend")
@@ -1421,10 +1424,46 @@ def main():
             print("· " + w)
         for e in errs:
             print("× " + e)
+        if any("checks." in e and "期望 dict" in e for e in errs):
+            print("提示：checks.*_note 为 str 时可用 --repair-notes 修复（只动这一形状）。")
         print(f"账本契约：{len(errs)} 错 / {len(warns)} 条提醒（{args.check}）")
         raise SystemExit(2 if errs else 0)
     if not args.asset or not args.out:
         ap.error("--asset 与 --out 必填（除非用 --check 只读审计）")
+    if args.repair_notes:
+        _rp_conf = [flag for flag, val in (
+            ("--blend", args.blend), ("--glb", args.glb), ("--gate", args.gate),
+            ("--probe", args.probe), ("--anim", args.anim), ("--split", args.split),
+            ("--selfcheck", args.selfcheck), ("--s3gate", args.s3gate), ("--shots", args.shots),
+            ("--note", args.note), ("--reset-limits", args.reset_limits),
+            ("--backfill-verdict", args.backfill_verdict), ("--backfill-over", args.backfill_over),
+            ("--stamp-sha", args.stamp_sha), ("--gen", args.gen),
+            ("--gen-variant", args.gen_variant), ("--outfit", args.outfit),
+            ("--primary-outfit", args.primary_outfit), ("--stage", args.stage),
+            ("--stage-gen", args.stage_gen), ("--ref-art", args.ref_art),
+            ("--ref-view", args.ref_view),
+        ) if val]
+        if args.bind != "-":
+            _rp_conf.append("--bind")
+        if _rp_conf:
+            _die("--repair-notes 只修 checks.*_note，不能和重建/ref 参数同用："
+                 + "、".join(_rp_conf))
+        if not os.path.exists(args.out):
+            _die(f"--repair-notes 需要已有 asset.json：{args.out} 不存在")
+        _fixed = []
+
+        def _wrap_notes(doc):
+            checks = doc.get("checks")
+            if not isinstance(checks, dict):
+                _die("asset.json 的 checks 不是 dict，--repair-notes 拒绝处理")
+            for k in [k for k, v in checks.items() if isinstance(v, str) and k.endswith("_note")]:
+                checks[k] = {"note": checks[k]}
+                _fixed.append(k)
+
+        _rewrite_preserving(args.out, _wrap_notes)
+        print(f"REPAIR_NOTES {args.out}：包装 {len(_fixed)} 个 checks.*_note"
+              + (f"（{', '.join(_fixed)}）" if _fixed else "（无需修复，仅过契约校验）"))
+        raise SystemExit(0)
     if (args.outfit or "").strip() and (args.primary_outfit or "").strip():
         _die("--outfit 与 --primary-outfit 不要同用：前者写服装子块，后者改顶层归属")
     if args.primary_outfit:

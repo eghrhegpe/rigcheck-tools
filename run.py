@@ -4355,6 +4355,23 @@ def cmd_newasset(a) -> int:
     return new_asset.main(argv)
 
 
+def cmd_outfit_new(a) -> int:
+    """新增服装层脚手架（138 / S0 收件前）：建槽位 + 归位权威源立绘 + 登记 refs。"""
+    import outfit_new
+    argv = [a.asset, a.outfit]
+    if a.art:
+        argv += ["--art", a.art]
+    for x in (a.extra or []):
+        argv += ["--extra", x]
+    if a.root:
+        argv += ["--root", str(a.root)]
+    if a.ledger:
+        argv += ["--ledger", str(a.ledger)]
+    if a.write:
+        argv += ["--write"]
+    return outfit_new.main(argv)
+
+
 def cmd_material(a) -> int:
     """标素材 / 摘素材标记（A7，docs/1006 §四）：写/删资产根 素材.json。
 
@@ -7320,6 +7337,19 @@ def _parse_deliver(sub, common):
                     help="资产根（默认自动探测资源区 rigcheck-assets；嵌套 B / 平级 A 都认）")
     na.add_argument("--dry", action="store_true", help="只打印将建什么，不落盘")
     na.set_defaults(func=cmd_newasset)
+
+    on = sub.add_parser("outfit-new",
+                        help="给已有资产新增服装层（S0 收件前）：建槽位 + 归位权威源立绘 + 登记 refs；默认干跑加 --write 落盘",
+                        parents=[common])
+    on.add_argument("asset", help="资产目录名或路径")
+    on.add_argument("outfit", help="新服装名")
+    on.add_argument("--art", default=None, help="权威源立绘（相对资产目录或绝对路径）")
+    on.add_argument("--extra", action="append", default=[],
+                    help="补充参考图（可重复），落 参考图/补充参考/")
+    on.add_argument("--root", default=None, help="资产根（默认探测资源区 rigcheck-assets）")
+    on.add_argument("--ledger", default=None, help="asset.json 路径（默认自动探测成品区）")
+    on.add_argument("--write", action="store_true", help="落盘（默认干跑）")
+    on.set_defaults(func=cmd_outfit_new)
 
     vm = sub.add_parser("vrm",
                         help="VRM 1.0 骨名映射注入（ADR-001 样板，docs/728）：rigged GLB → 加 VRMC_vrm 扩展，"
