@@ -4,14 +4,15 @@
     python _rigcheck/mcp_serve.py
     python _rigcheck/mcp_serve.py --selftest      # 不启服务，打印工具清单与注解
 
-对外 6 个工具（全部返回结构化 dict：structuredContent + 文本双份；判据一律转调既有模块，本文件不新增判据）：
+对外 7 个工具 + 3 个资源 + 1 个提示模板（工具返回结构化 dict：structuredContent + 文本双份；判据一律转调既有模块，本文件不新增判据）：
   · rigcheck_tools_search   780 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
   · rigcheck_clearance_pairs 读 true_depth_pairs.csv 口径证据表：按件/阈值过滤 + P50/P95 + 最深对
   · rigcheck_mesh_figure     转调 mesh/mesh_figure.py（区域特写 / 任意平面截面，纯 PIL）
   · rigcheck_blender_bridge  转调 bl_bridge.py 的 socket 协议（GUI Blender 里的 dsh 桥）
   · rigcheck_si_split        转调 si_split.py：自交拆同件自卷/跨件层叠 + 深度线分档（v3 约 40 s）
   · rigcheck_si_cluster      转调 si_cluster.py：件对×高度带×空间簇，原始对数与去重簇数同时给
-另带 1 个资源（rigcheck://ledger/tools.json 全量台账）和 1 个提示模板（clearance_review）。
+  · rigcheck_run             跑 run.py 的只读子命令（白名单：status/brief/symbols/refs/tools/stages/spec/ledger）
+另带 3 个资源（ledger/tools.json、ledger/summary、evidence/index）和 1 个提示模板（clearance_review）。
 
 为什么不搬进门禁：s3gate / si_cluster 的判词与退出码留在 CLI（run.py）与 pre-commit / CI；
 这里只是 AI 的只读查询与出图口。客户端配置示例见模块底部 `CLIENT_CONFIG_HINT`。
@@ -55,6 +56,8 @@ _ANN = {
                  "idempotentHint": True, "openWorldHint": False},
     "si_cluster": {"title": "跨件层叠聚类（件对×高度带×空间簇）", "readOnlyHint": False, "destructiveHint": False,
                    "idempotentHint": True, "openWorldHint": False},
+    "run_subcmd": {"title": "跑 run.py 只读子命令（白名单）", "readOnlyHint": True, "openWorldHint": False,
+                   "idempotentHint": True},
 }
 
 
@@ -125,6 +128,15 @@ class SiClusterResult(TypedDict):
     summary: dict[str, Any]
     clusters_top: list[dict[str, Any]]
     stdout: str
+    error: NotRequired[str]
+
+
+class RunResult(TypedDict):
+    ok: bool
+    subcmd: str
+    rc: int
+    stdout: str
+    stderr: NotRequired[str]
     error: NotRequired[str]
 
 
@@ -347,6 +359,64 @@ def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, out
             "clusters_top": rows[:8], "stdout": (cp.stdout or "")[-1500:]}
 
 
+# run.py 只读子命令白名单：会改盘/会起服务/要 Blender 的子命令一律不收（门禁判词留在 CLI）
+RUN_WHITELIST = {
+    "status": "全树资产状态表（约 13 s，不开 Blender）",
+    "brief": "单资产简报：args 传 '--asset <名字> [path]'",
+    "symbols": "符号反查：args 传 '<名字正则> [--json]'",
+    "refs": "引用反查：args 传 '<脚本名或词干> [--json]'",
+    "tools": "脚本登记检查（台账 vs 盘上）",
+    "stages": "阶段编号表",
+    "spec": "判据口径唯一出口（args 可传 --md/--check）",
+    "ledger": "台账核对（args 可传 --check/--growth）",
+}
+
+
+def run_subcmd(subcmd: str, args: str = "", timeout: float = 180.0) -> dict:
+    """跑 run.py 的只读子命令（白名单 RUN_WHITELIST）；非白名单直接拒答。"""
+    name = str(subcmd).strip()
+    if name not in RUN_WHITELIST:
+        return _fail("子命令 %r 不在只读白名单：只收 %s（门禁/改盘类请走 CLI）" % (name, ", ".join(sorted(RUN_WHITELIST))))
+    extra = shlex.split(str(args)) if str(args).strip() else []
+    cmd = [sys.executable, str(HERE / "run.py"), name] + extra
+    try:
+        cp = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return _fail("run.py %s 超时（%g s）" % (name, timeout))
+    res = {"ok": True, "subcmd": name, "rc": cp.returncode,
+           "stdout": (cp.stdout or "")[-MAX_OUT:]}
+    if cp.stderr:
+        res["stderr"] = cp.stderr[-2000:]
+    if cp.returncode != 0:
+        res["error"] = "run.py %s 退出码 %d：%s" % (name, cp.returncode, (cp.stderr or cp.stdout or "")[-300:])
+    return res
+
+
+def evidence_index() -> dict:
+    """扫 rigcheck-assets 下两级 .work 目录：按证据目录汇总文件计数与代表文件（只读，给 AI 找证据用）。"""
+    out = []
+    for pat in ("rigcheck-assets/*/.work", "rigcheck-assets/*/*/.work"):
+        for wd in sorted((ROOT / ".").glob(pat)):
+            if not wd.is_dir():
+                continue
+            for d in sorted(p for p in wd.iterdir() if p.is_dir()):
+                name = d.name
+                if not any(k in name.lower() for k in ("clearance", "depth", "s3", "audit", "probe", "viewcompare", "blender")):
+                    continue
+                cnt = {"csv": 0, "json": 0, "png": 0, "md": 0}
+                key_files = []
+                for f in sorted(d.iterdir()):
+                    if not f.is_file():
+                        continue
+                    ext = f.suffix.lower().lstrip(".")
+                    if ext in cnt:
+                        cnt[ext] += 1
+                    if ext in ("csv", "json", "md") and len(key_files) < 6:
+                        key_files.append(f.name)
+                out.append({"dir": str(d.relative_to(ROOT)), "counts": cnt, "key_files": key_files})
+    return {"ok": True, "count": len(out), "entries": out}
+
+
 def blender_bridge(cmd: str, code: str = "", out: str = "", timeout: float = 60.0) -> dict:
     """转调 bl_bridge 的 socket 协议：cmd ∈ ping / info / exec（--code）/ shot（--out）。GUI Blender 没开时返回引导。"""
     import bl_bridge
@@ -418,6 +488,7 @@ def tool_specs() -> list[dict]:
         {"name": "rigcheck_blender_bridge", "annotations": _ANN["blender_bridge"]},
         {"name": "rigcheck_si_split", "annotations": _ANN["si_split"]},
         {"name": "rigcheck_si_cluster", "annotations": _ANN["si_cluster"]},
+        {"name": "rigcheck_run", "annotations": _ANN["run_subcmd"]},
     ]
 
 
@@ -497,6 +568,16 @@ def build_server():
         """
         return _wrap(si_cluster, obj_path, line_mm=line_mm, radius_mm=radius_mm, outdir=outdir)
 
+    @mcp.tool(name="rigcheck_run", annotations=_ANN["run_subcmd"])
+    def rigcheck_run(subcmd: str, args: str = "") -> RunResult:
+        """跑 run.py 的只读子命令（白名单：status/brief/symbols/refs/tools/stages/spec/ledger）。
+
+        args 是该子命令的命令行参数串（如 subcmd='brief', args='--asset 特莉波卡'；'symbols', args='mesh_figure --json'）。
+        返回 {ok, subcmd, rc, stdout(≤6000 字), stderr?, error?}；status 约 13 s；非白名单子命令报错并列出白名单。
+        门禁（s3gate/gate/deliver 等）不在白名单——它们要退出码与 CI 同步，走 CLI。
+        """
+        return _wrap(run_subcmd, subcmd, args=args)
+
     @mcp.resource("rigcheck://ledger/tools.json")
     def rigcheck_ledger_tools() -> str:
         """_rigcheck 全量工具台账（JSON：count + tools[{name,file,runner,purpose}]）。"""
@@ -506,6 +587,11 @@ def build_server():
     def rigcheck_ledger_summary() -> str:
         """_rigcheck 台账摘要：总数与按 runner 的计数。"""
         return ledger_summary()
+
+    @mcp.resource("rigcheck://evidence/index")
+    def rigcheck_evidence_index() -> str:
+        """rigcheck-assets 下 evidence 目录清单（按目录汇总 csv/json/png/md 计数与代表文件）。"""
+        return json.dumps(evidence_index(), ensure_ascii=False)
 
     @mcp.prompt()
     def clearance_review(csv_path: str) -> str:

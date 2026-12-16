@@ -168,10 +168,33 @@ class TestSiTools(unittest.TestCase):
         self.assertFalse(o2["ok"])
 
 
+class TestRunAndEvidence(unittest.TestCase):
+    def test_run_whitelist_reject(self):
+        for bad in ("deliver", "gate", "s3gate", "serve"):
+            o = M.run_subcmd(bad)
+            self.assertFalse(o["ok"])
+            self.assertIn("白名单", o["error"])
+
+    def test_run_subcmd_readonly(self):
+        o = M.run_subcmd("symbols", "mesh_figure --json")
+        self.assertTrue(o["ok"])
+        self.assertEqual(o["rc"], 0)
+        self.assertIn("mesh_figure", o["stdout"])
+
+    def test_evidence_index(self):
+        o = M.evidence_index()
+        self.assertTrue(o["ok"])
+        self.assertGreaterEqual(o["count"], 1)
+        for e in o["entries"]:
+            self.assertIn("dir", e)
+            self.assertEqual(set(e["counts"]), {"csv", "json", "png", "md"})
+            self.assertIsInstance(e["key_files"], list)
+
+
 class TestSpecsAndServer(unittest.TestCase):
     def test_annotations_shape(self):
         specs = M.tool_specs()
-        self.assertEqual(len(specs), 6)
+        self.assertEqual(len(specs), 7)
         for s in specs:
             for k in ("title", "readOnlyHint", "openWorldHint"):
                 self.assertIn(k, s["annotations"])
@@ -202,8 +225,9 @@ class TestSpecsAndServer(unittest.TestCase):
                 tools = await c.list_tools()
                 self.assertEqual(sorted(t.name for t in tools),
                                  ["rigcheck_blender_bridge", "rigcheck_clearance_pairs",
-                                  "rigcheck_mesh_figure", "rigcheck_si_cluster",
-                                  "rigcheck_si_split", "rigcheck_tools_search"])
+                                  "rigcheck_mesh_figure", "rigcheck_run",
+                                  "rigcheck_si_cluster", "rigcheck_si_split",
+                                  "rigcheck_tools_search"])
                 byname = {t.name: t for t in tools}
                 self.assertTrue(byname["rigcheck_tools_search"].annotations.readOnlyHint)
                 self.assertFalse(byname["rigcheck_blender_bridge"].annotations.readOnlyHint)
@@ -217,6 +241,7 @@ class TestSpecsAndServer(unittest.TestCase):
                 self.assertIn("找不到", str(ctx.exception))
                 res = await c.list_resources()
                 self.assertIn("rigcheck://ledger/summary", [str(x.uri) for x in res])
+                self.assertIn("rigcheck://evidence/index", [str(x.uri) for x in res])
                 pr = await c.list_prompts()
                 self.assertIn("clearance_review", [x.name for x in pr])
         asyncio.run(run())
