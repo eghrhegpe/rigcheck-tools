@@ -33,6 +33,8 @@ def _print_search(res: dict, as_json: bool) -> None:
         "，还有更多" if res.get("truncated") else ""))
     for h in res.get("hits", []):
         print("%-24s [%s · %s]  %s" % (h["name"], h["file"], h["runner"], h["purpose"]))
+    for d in res.get("docs", []):
+        print("  [文档] %s — %s" % (d["path"], d["title"]))
 
 
 def _print_pairs(res: dict, as_json: bool) -> None:
@@ -72,8 +74,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="agent_cli.py", description="AI 接入层 CLI（与 MCP 同实现）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("search", help="按关键词检索 780 条工具台账（空格分词 AND）")
+    s = sub.add_parser("search", help="按关键词检索 780 条工具台账 + 文档标题（-词 排除，中文扩同义词）")
     s.add_argument("keyword", nargs="+")
+    s.add_argument("--family", default=None, help="只查某个一级子目录族（如 skirt / uv / agent）")
+    s.add_argument("--exclude", action="append", default=None,
+                   help="排除词（可多次）；也可把 -词 写在同一引号串里：search \"穿模 -层叠\"")
     s.add_argument("--limit", type=int, default=15)
     s.add_argument("--offset", type=int, default=0)
     s.add_argument("--json", action="store_true")
@@ -94,7 +99,8 @@ def main(argv=None) -> int:
 
     a = ap.parse_args(argv)
     if a.cmd == "search":
-        res = API.tools_search(" ".join(a.keyword), limit=a.limit, offset=a.offset)
+        q = " ".join(a.keyword) + "".join(" -" + x for x in (a.exclude or []))
+        res = API.tools_search(q, limit=a.limit, offset=a.offset, family=a.family)
         if res.get("ok"):
             _print_search(res, a.json)
         else:

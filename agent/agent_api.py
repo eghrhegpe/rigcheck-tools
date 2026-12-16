@@ -17,9 +17,11 @@ import argparse
 import csv
 import json
 import math
+import re
 import shlex
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
@@ -64,6 +66,11 @@ class ToolHit(TypedDict):
     purpose: str
 
 
+class DocHit(TypedDict):
+    path: str
+    title: str
+
+
 class ToolsSearchResult(TypedDict):
     ok: bool
     total: int
@@ -71,6 +78,7 @@ class ToolsSearchResult(TypedDict):
     shown: int
     truncated: bool
     hits: list[ToolHit]
+    docs: list[DocHit]
     error: NotRequired[str]
 
 
@@ -148,27 +156,182 @@ def _fail(msg: str) -> dict:
     return {"ok": False, "error": msg}
 
 
-def tools_search(keyword: str, limit: int = 15, offset: int = 0) -> dict:
-    """按关键词（空格分词的 AND，大小写不敏感）检索 rigcheck_tools.TOOLS。
+# 中文常用说法 → 英文/缩写（只扩大「查」的召回，不改台账）
+_SYN = {
+    "截面": ("section", "slice"), "切面": ("section", "slice"), "切片": ("slice", "section"),
+    "出图": ("figure", "render", "plot", "png"), "截图": ("shot", "render", "png"),
+    "穿模": ("clearance", "intersect", "penetration"), "穿透": ("clearance", "penetration", "intersect"),
+    "穿深": ("clearance", "penetration", "depth"), "自交": ("self", "intersect"),
+    "层叠": ("clearance", "cluster", "overlap"), "门禁": ("gate", "s3gate", "guard"),
+    "权重": ("weight",), "骨骼": ("rig", "bone", "skel"), "骨架": ("rig", "skel", "bone"),
+    "蒙皮": ("bind", "skin", "weight", "rig"), "贴图": ("texture", "tex"), "材质": ("material", "mat"),
+    "裙摆": ("skirt",), "裙": ("skirt",), "头发": ("hair",), "手": ("hand",),
+    "脚": ("foot", "feet", "footwear", "sock"), "鞋": ("footwear", "shoe"), "袜": ("sock",),
+    "眼": ("eye",), "脸": ("face", "head"), "头": ("head",), "渲染": ("render", "shot"),
+    "预览": ("preview", "render", "view"), "检查": ("check", "audit", "probe"),
+    "验收": ("gate", "accept", "check"), "导出": ("export", "glb"), "拓扑": ("topo", "topology"),
+    "布线": ("loop", "topo"), "聚类": ("cluster",), "去重": ("dedup", "uniq"),
+}
+_SEP_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
+_EXT_RE = re.compile(r"\.[a-z0-9]{2,4}(?![a-z0-9])")
 
-    返回 {ok, total, offset, shown, truncated, hits:[{name,file,runner,purpose}]}。
-    keyword 为空或全不命中时 ok=False 并带用法提示。
+
+def _desep(s: str) -> str:
+    return _SEP_RE.sub("", str(s).lower())
+
+
+def _field_hit(v: str, name_l: str, file_l: str, purpose_l: str) -> float:
+    """单个变体在一个条目上的命中强度（0=未命中；name 3 / file 1.5 / purpose 1）。"""
+    if not v:
+        return 0.0
+    ascii_short = len(v) <= 3 and not any("\u4e00" <= ch <= "\u9fff" for ch in v)
+    if ascii_short:
+        pat = re.compile(r"(?<![a-z0-9])" + re.escape(v))
+        if pat.search(name_l):
+            return 3.0
+        if pat.search(file_l):
+            return 1.5
+        return 1.0 if pat.search(purpose_l) else 0.0
+    if v in name_l:
+        return 3.0
+    if v in file_l:
+        return 1.5
+    return 1.0 if v in purpose_l else 0.0
+
+
+def _variant_hit(v: str, e: dict) -> float:
+    return _field_hit(v, e["name_l"], e["file_l"], e["purpose_l"])
+
+
+def _variants(tok: str) -> tuple[str, ...]:
+    seen = [tok]
+    for alt in _SYN.get(tok, ()):
+        if alt not in seen:
+            seen.append(alt)
+    return tuple(seen)
+
+
+def _prep_entry(name: str, meta: dict) -> dict:
+    f = str(meta.get("file", "")).replace("\\", "/").lower()
+    file_l = _EXT_RE.sub("", f)
+    purpose = _EXT_RE.sub(" ", str(meta.get("purpose", "")).lower().replace("\n", " "))
+    return {"name": name, "meta": meta, "file_stem": file_l,
+            "name_l": name.lower(), "file_l": file_l, "purpose_l": purpose,
+            "name_d": _desep(name)}
+
+
+@lru_cache(maxsize=1)
+def _doc_index() -> tuple[tuple[str, str], ...]:
+    """docs/*.md 与 .agents/skills/**/*.md 的 (相对路径, 标题) 索引（只读文件头部）。"""
+    out = []
+    bases = [(ROOT / "docs", "*.md"), (ROOT / ".agents" / "skills", "**/*.md")]
+    for base, pat in bases:
+        if not base.is_dir():
+            continue
+        for f in sorted(base.glob(pat)):
+            title = ""
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    for _ in range(12):
+                        line = fh.readline(300)
+                        if not line:
+                            break
+                        if line.lstrip().startswith("# "):
+                            title = line.lstrip()[2:].strip()
+                            break
+            except OSError:
+                continue
+            try:
+                rel = str(f.relative_to(ROOT))
+            except ValueError:
+                rel = str(f)
+            out.append((rel, title or f.stem))
+    return tuple(out)
+
+
+def _docs_search(toks: list[str], exclude: list[str], limit: int = 5) -> list[dict]:
+    idx = _doc_index()
+    scored = []
+    for rel, title in idx:
+        hay = (title + " " + rel).lower()
+        hay_d = _desep(hay)
+        ok = True
+        sc = 0.0
+        for t in toks:
+            best = 0.0
+            for v in _variants(t):
+                vd = _desep(v)
+                if v in hay or (len(vd) >= 2 and vd in hay_d):
+                    best = max(best, 2.0 if v in title.lower() else 1.0)
+            if best <= 0:
+                ok = False
+                break
+            sc += best
+        if not ok:
+            continue
+        if any(any(v in hay for v in _variants(x)) for x in exclude):
+            continue
+        scored.append((-sc, rel, title))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    return [{"path": rel, "title": title} for _s, rel, title in scored[:limit]]
+
+
+def tools_search(keyword: str, limit: int = 15, offset: int = 0,
+                 family: str | None = None) -> dict:
+    """按关键词（空格分词的 AND，大小写不敏感，支持 -词 排除、中文同义词扩展）检索 TOOLS 台账。
+
+    · 检索面：工具名 / 文件路径（去扩展名）/ purpose + 文档标题（docs/*.md 与 skills，另见 docs 字段）
+    · 防干扰：短 ASCII 词按词边界匹配、.py 等扩展名不参与匹配、按 IDF×字段权重排序、-词 排除、
+      family='skirt' 只查某个子目录族
+    返回 {ok, total, offset, shown, truncated, hits:[{name,file,runner,purpose}], docs:[{path,title}]}。
     """
     from rigcheck_tools import TOOLS
-    toks = [t.lower() for t in str(keyword).split() if t.strip()]
+    raw = [t.strip() for t in str(keyword).split() if t.strip()]
+    exclude = [t[1:].lower() for t in raw if t.startswith("-") and len(t) > 1]
+    toks = [t.lower() for t in raw if not t.startswith("-")]
+    toks = [t for t in toks if not (len(t) == 1 and t.isascii() and t.isalnum())]
     if not toks:
-        return _fail("用法：rigcheck_tools_search(keyword='截面 高亮')——空格分隔的多个词须全部命中；可再传 limit/offset 翻页")
-    hits = []
+        return _fail("用法：rigcheck_tools_search(keyword='截面 高亮 -legacy')——空格分隔的多个词须全部命中；"
+                     "可用 -词 排除、family='skirt' 限定族；单字符 ASCII 词会被忽略")
+    entries = []
     for name, meta in TOOLS.items():
         if not isinstance(meta, dict):
             continue
-        hay = " ".join(str(x) for x in (name, meta.get("file", ""), meta.get("purpose", ""))).lower()
-        if all(t in hay for t in toks):
-            score = sum(hay.count(t) for t in toks)
-            hits.append((-score, name, meta))
-    hits.sort(key=lambda x: (x[0], x[1]))
+        e = _prep_entry(name, meta)
+        if family:
+            fam = family.strip().strip("/").lower()
+            if not (e["file_stem"].startswith(fam + "/") or e["file_stem"].startswith(fam + "_")):
+                continue
+        entries.append(e)
+    if not entries:
+        return _fail("无命中：family=%r 下没有工具（family 用一级子目录名，如 skirt / uv / agent）" % family)
+    # 每个词在候选集里的文档频率 → IDF 权重（越常见的词越轻）
+    idf = {}
+    for t in toks:
+        df = 0
+        for e in entries:
+            if any(_variant_hit(v, e) > 0 for v in _variants(t)):
+                df += 1
+        idf[t] = math.log((len(entries) + 1) / (df + 1)) + 0.05
+    q_desep = _desep(" ".join(toks))
+    hits = []
+    for e in entries:
+        scores = []
+        for t in toks:
+            best = max(_variant_hit(v, e) for v in _variants(t))
+            scores.append(best)
+        if min(scores) <= 0:
+            continue
+        if exclude and any(any(_variant_hit(v, e) > 0 for v in _variants(x)) for x in exclude):
+            continue
+        score = sum(sc * idf[t] for sc, t in zip(scores, toks))
+        if q_desep and q_desep == e["name_d"]:
+            score += 50.0
+        hits.append((-score, e["name"], e["meta"]))
     if not hits:
-        return _fail("无命中：%s（换短一点的词；purpose 是中文的，试试单个名词）" % " ".join(toks))
+        hint = "；可去掉某个词或 -排除词 再试" if len(toks) > 1 or exclude else "；换短一点的词，purpose 是中文的"
+        return _fail("无命中：%s（%s）" % (" ".join(toks), hint.strip("；")))
+    hits.sort(key=lambda x: (x[0], x[1]))
     off = max(0, int(offset))
     lim = max(1, int(limit))
     page = hits[off:off + lim]
@@ -177,8 +340,9 @@ def tools_search(keyword: str, limit: int = 15, offset: int = 0) -> dict:
         purpose = str(meta.get("purpose", "")).replace("\n", " ").strip()
         rows.append({"name": name, "file": meta.get("file", "?"), "runner": meta.get("runner", "?"),
                      "purpose": purpose[:150] + ("…" if len(purpose) > 150 else "")})
+    docs = _docs_search(toks, exclude)
     return {"ok": True, "total": len(hits), "offset": off, "shown": len(rows),
-            "truncated": off + len(rows) < len(hits), "hits": rows}
+            "truncated": off + len(rows) < len(hits), "hits": rows, "docs": docs}
 
 
 def _pct(sorted_vals, q):

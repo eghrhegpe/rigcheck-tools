@@ -42,6 +42,19 @@ class TestAgentCli(unittest.TestCase):
         self.assertTrue(d["ok"])
         self.assertEqual(d["hits"][0]["name"], "mesh_figure")
 
+    def test_search_family_and_negation(self):
+        rc, out = _run(["search", "cluster", "--family", "skirt", "--limit", "3", "--json"])
+        self.assertEqual(rc, 0)
+        d = json.loads(out)
+        self.assertTrue(d["ok"])
+        self.assertTrue(all(h["file"].startswith("skirt/") for h in d["hits"]))
+        rc2, out2 = _run(["search", "穿模", "--exclude", "层叠", "--limit", "3"])
+        self.assertEqual(rc2, 0)
+        self.assertIn("命中", out2)
+        rc3, out3 = _run(["search", "穿模 -层叠", "--limit", "2", "--json"])
+        self.assertEqual(rc3, 0)
+        self.assertTrue(all("层叠" not in h["purpose"] for h in json.loads(out3)["hits"]))
+
     def test_search_miss_rc1(self):
         rc, out = _run(["search", "绝不存在的词条zzz"])
         self.assertEqual(rc, 1)

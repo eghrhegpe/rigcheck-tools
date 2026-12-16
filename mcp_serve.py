@@ -42,14 +42,17 @@ def build_server():
         return res
 
     @mcp.tool(name="rigcheck_tools_search", annotations=_ANN["tools_search"])
-    def rigcheck_tools_search(keyword: str, limit: int = 15, offset: int = 0) -> ToolsSearchResult:
-        """检索 _rigcheck 的 780 条工具台账：找「哪件工具干这件事」时先用它。
+    def rigcheck_tools_search(keyword: str, limit: int = 15, offset: int = 0,
+                              family: str | None = None) -> ToolsSearchResult:
+        """检索 _rigcheck 的 780 条工具台账 + 文档标题（docs/ 与 skills）：找「哪件工具/哪篇文档」时先用它。
 
-        keyword 用空格分隔多个词（全部命中才算，中文名词最好用）；limit/offset 翻页。
-        返回 {ok, total, offset, shown, truncated, hits:[{name,file,runner,purpose}]}。
-        例：keyword='截面 高亮' → mesh_figure。keyword 为空或无命中时报错并给用法。
+        keyword 空格分隔多词（全部命中，中文可用且自动扩英文同义词）；支持 -词 排除；
+        family='skirt' 只查某子目录族；短 ASCII 词按词边界匹配、.py 不参与匹配、按 IDF 排序防干扰；
+        limit/offset 翻页。
+        返回 {ok, total, offset, shown, truncated, hits:[{name,file,runner,purpose}], docs:[{path,title}]}。
+        例：keyword='截面 高亮' → mesh_figure；'穿模 -层叠' → self_intersect 等。
         """
-        return _wrap(tools_search, keyword, limit=limit, offset=offset)
+        return _wrap(tools_search, keyword, limit=limit, offset=offset, family=family)
 
     @mcp.tool(name="rigcheck_clearance_pairs", annotations=_ANN["clearance_pairs"])
     def rigcheck_clearance_pairs(csv_path: str, part: int | None = None, min_w_mm: float = 0.0,

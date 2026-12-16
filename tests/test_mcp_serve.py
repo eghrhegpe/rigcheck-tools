@@ -62,7 +62,7 @@ class TestToolsSearch(unittest.TestCase):
     def test_hit(self):
         o = A.tools_search("mesh_figure", limit=5)
         self.assertTrue(o["ok"])
-        self.assertIn("mesh_figure", [h["name"] for h in o["hits"]])
+        self.assertEqual(o["hits"][0]["name"], "mesh_figure")
 
     def test_and_tokens(self):
         o = A.tools_search("截面 高亮", limit=5)
@@ -76,6 +76,24 @@ class TestToolsSearch(unittest.TestCase):
         o2 = A.tools_search("绝不存在的词条zzz")
         self.assertFalse(o2["ok"])
         self.assertIn("无命中", o2["error"])
+
+    def test_synonym_negation_family_docs(self):
+        # 同义词扩展 + 排除词：穿模→clearance/intersect；-层叠 滤掉层叠相关
+        o = A.tools_search("穿模 -层叠", limit=10)
+        self.assertTrue(o["ok"])
+        self.assertIn("self_intersect", [h["name"] for h in o["hits"]])
+        self.assertTrue(all("层叠" not in h["purpose"] for h in o["hits"]))
+        # 文档标题也进检索面（docs 字段）
+        self.assertTrue(o.get("docs"))
+        self.assertTrue(all(d["path"].endswith(".md") for d in o["docs"]))
+        # family 限定族
+        o2 = A.tools_search("cluster", family="skirt", limit=30)
+        self.assertTrue(o2["ok"])
+        self.assertTrue(all(h["file"].startswith("skirt/") for h in o2["hits"]))
+        # 防干扰：短 ASCII 'py' 不再把全仓 .py 工具全召回
+        o3 = A.tools_search("py", limit=100)
+        if o3["ok"]:
+            self.assertLess(o3["total"], 100)
 
     def test_pagination(self):
         o = A.tools_search("mesh", limit=2, offset=0)
