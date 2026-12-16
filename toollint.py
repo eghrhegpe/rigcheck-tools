@@ -1209,7 +1209,7 @@ def check_public_layer(here: Path):
         first = (doc.strip().splitlines() or [""])[0].strip()
         if len(first) < 8:
             res["doc"].append(f"{stem}: 首句{'为空' if not first else '过短'}（{first[:30] or '…'}）")
-        prod = len({c for c in fan.get(stem, ()) if not c.startswith("test_") and c != stem})
+        prod = len({c for c in fan.get(Path(stem).name, ()) if not c.startswith("test_") and c != stem})
         if prod < floor:
             res["fanin"].append(f"{stem}: 生产扇入 {prod} < 登记下界 {floor}（依赖被切断？）")
     # ④ 启动闭包：run.py 顶层 import 的仓内件必须全部登记（2026-12-13）
@@ -1246,13 +1246,19 @@ def _boot_imports_of(here: Path, stem: str):
     def walk(body):
         for n in body:
             if isinstance(n, _ast.Import):
-                for a in n.names:
-                    names.add(a.name.split(".")[0])
+                names.update(a.name.replace(".", "/") for a in n.names)
             elif isinstance(n, _ast.ImportFrom):
-                if n.module and not n.level:
-                    names.add(n.module.split(".")[0])
-                for a in n.names:
-                    names.add(a.name)
+                base = Path(p).relative_to(here).parts[:-n.level] if n.level else ()
+                module = "/".join((*base, *(n.module or "").split("."))).rstrip("/")
+                if module:
+                    names.add(module)
+                # Importing a function from a module does not load the root
+                # script with the same name. A package can expose submodules.
+                if (here / module).is_dir():
+                    for a in n.names:
+                        child = (Path(module) / a.name).as_posix()
+                        if (here / (child + ".py")).is_file():
+                            names.add(child)
             elif isinstance(n, (_ast.If, _ast.Try, _ast.With)):
                 walk(n.body)
                 walk(getattr(n, "orelse", []))
@@ -1263,7 +1269,7 @@ def _boot_imports_of(here: Path, stem: str):
     out = set()
     for n in names:
         q = registry.script_file(here, n)
-        if q is None or not Path(q).exists():
+        if q is None or not Path(q).is_file():
             continue
         if (here / "tests") in Path(q).parents:      # 测试件不是启动依赖
             continue

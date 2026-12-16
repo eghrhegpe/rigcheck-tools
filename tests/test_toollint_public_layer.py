@@ -33,6 +33,14 @@ class PublicLayerTest(unittest.TestCase):
         with mock.patch.object(rigcheck_tools, "PUBLIC_LAYER", table):
             return toollint.check_public_layer(self.root)
 
+    def test_imported_function_is_not_a_same_named_root_script(self):
+        (self.root / "app.py").write_text("from core.mesh_io import weld_remap\n", encoding="utf-8")
+        (self.root / "weld_remap.py").touch()
+        (self.root / "core").mkdir()
+        (self.root / "core/mesh_io.py").write_text("def weld_remap(): return 1\n", encoding="utf-8")
+        deps = toollint._boot_imports_of(self.root, "app")
+        self.assertEqual(deps, {"core/mesh_io"})
+
     def test_missing_registered_stem_is_flagged(self):
         res = self._run({"ghost_lib": (ROLE, 0)})
         self.assertIn("ghost_lib", res["missing"], res)

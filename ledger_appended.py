@@ -1450,6 +1450,11 @@ apply_normalize = True   # 标记：apply 内部已包含 file 归一（测试�
 #     单次与多次重构对 fan-in 的净影响可忽略，拿它当改善指标是错用。
 # 新登记一件时：先跑盘点脚本量出生产扇入，写下界 = max(1, 值 // 2)。
 PUBLIC_LAYER = {
+    "core/mesh_io": ("网格读取、焊接映射与坐标转换", 3),
+    "core/geom": ("点到骨段距离等几何原语", 3),
+    "core/verdict": ("统一判定词表与结果出口", 3),
+    "part/part_commands": ("拆件命令参数适配", 1),
+    "viewer/viewer_checks": ("查看器自动化契约检查", 1),
     "rigcheck_util":   ("纯 stdlib 共用小工具（不开 Blender，任何脚本都能用）", 200),
     "riglib":          ("几个 Blender 探针共用的小工具", 60),
     "run":             ("一条命令跑完整条出库链路（编排层，不含判据）", 9),
