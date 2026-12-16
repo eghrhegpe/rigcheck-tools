@@ -11,6 +11,7 @@
   · 岛      → 写「UV 岛」（UV 单位）或「壳」（几何单位）；孤岛/半岛/岛屿等词与引号内引用除外
   · canonical → 写「朝向轴合规」（facing_spec_ok）或「左右标注」（l_side）；
                 `canonical_facing` 等标识符不算
+  · 指针件  → 写「交付指针」（asset.json 的 files.glb / files.blend）；旧别名（017 §一）
 
 口径（学本项目既有棘轮，不做全仓一次性改写——历史文档 = 证据快照，017 用法明确不改）：
   · `--staged`         只判本次 staged 的 md `+` 行：有命中即报，rc=1
@@ -46,12 +47,17 @@ RULES = {
         "label": "canonical",
         "hint": "写「朝向轴合规」（facing_spec_ok）或「左右标注」（l_side）；裸 canonical 分不清两个正交量（017 §七）",
     },
+    "pointer_alias": {
+        "label": "指针件",
+        "hint": "写「交付指针」（asset.json 的 files.glb / files.blend）；指针件是旧别名（017 §一）",
+    },
 }
 
 # 岛 的合法复合词 / 已带限定写法（落在这些 span 内的「岛」不判）
 _ALLOW_ISLAND = re.compile(r"UV ?岛|孤岛|半岛|岛屿|岛链|岛国|岛民|海岛|冰岛|群岛|安全岛|人工岛")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _CANONICAL = re.compile(r"(?<![A-Za-z0-9_])canonical(?![A-Za-z0-9_])")
+_POINTER_ALIAS = re.compile(r"指针件")
 _QUOTES_OPEN = "「『“\"'‘"
 _QUOTES_CLOSE = "」』”\"'’"
 
@@ -89,6 +95,10 @@ def scan_line(line: str) -> list[dict]:
         if _quoted(masked, m.start(), m.end()):
             continue
         hits.append({"rule": "canonical", "term": "canonical", "col": m.start() + 1})
+    for m in _POINTER_ALIAS.finditer(masked):
+        if _quoted(masked, m.start(), m.end()):
+            continue
+        hits.append({"rule": "pointer_alias", "term": "指针件", "col": m.start() + 1})
     hits.sort(key=lambda h: h["col"])
     return hits
 

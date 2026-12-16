@@ -50,6 +50,13 @@ class ScanLineTest(unittest.TestCase):
                      "代码 `canonical` 不是叙述", "引号里的 “canonical” 是引用"):
             self.assertEqual(term_lint.scan_line(line), [], line)
 
+    def test_pointer_alias_hits_and_canonical_name_passes(self):
+        self.assertEqual([h["rule"] for h in term_lint.scan_line("拿指针件去跑探针。")],
+                         ["pointer_alias"])
+        for line in ("拿交付指针去跑探针。", "阶段指针写在说明.md。", "写成「指针件」是引用",
+                     "代码 `指针件` 是旧字段名"):
+            self.assertEqual(term_lint.scan_line(line), [], line)
+
     def test_fenced_code_block_skipped(self):
         text = "正常。\n```json\n{\"name\": \"岛\"}\ncanonical\n```\n结束 UV 岛。\n"
         self.assertEqual([h for h in term_lint.scan_text(text)], [])
