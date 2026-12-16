@@ -26,9 +26,14 @@ from pathlib import Path
 
 import numpy as np
 
-import part_symmetry as S
-from part_measure import repo_rel
-from part_manifest import sha256_of
+if __package__:
+    from . import part_symmetry as S
+    from .part_measure import repo_rel
+    from .part_manifest import sha256_of
+else:
+    import part_symmetry as S
+    from part_measure import repo_rel
+    from part_manifest import sha256_of
 from rigcheck_util import load_obj_faces
 
 TOL_MM = 3.5

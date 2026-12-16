@@ -63,6 +63,8 @@ _PARTS = os.path.join(_HERE, "part")
 if _PARTS not in sys.path:
     sys.path.insert(0, _PARTS)
 
+from core.cli import parse_probe_args as parse_kv_argv
+
 import numpy as np
 
 from core import si_geom
@@ -72,27 +74,6 @@ REV = 2
 DEFAULT_LINE_MM = 5.0
 DEFAULT_THRESHOLDS = (5.0, 13.0)
 
-
-def parse_kv_argv(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    pos, kv = [], {}
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a.startswith("--"):
-            k = a[2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            kv[k.replace("-", "_")] = v
-        else:
-            pos.append(a)
-        i += 1
-    return pos, kv
 
 
 def _sha16(path):

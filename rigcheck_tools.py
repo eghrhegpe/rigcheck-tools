@@ -179,49 +179,49 @@ TOOLS = {
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
     "nonmanifold_vertex": {
-        "file": "nonmanifold_vertex.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "nonmanifold_vertex.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "L0-06 非流形顶点（真 bowtie vertex）：判据在 core.topo.vertex_link_stats（link 连通 + 邻居 degree≤2）。"
                    "边诱发的分叉与 ≥3 面共边是同一事实，去重归 s3gate 的 MANIFOLD 行，不重复计缺陷；"
                    "碰非流形边的面判 UNVERIFIED。退出码不表 pass/fail",
     },
     "quad_orient": {
-        "file": "quad_orient.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "quad_orient.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "3A 有向 scaled Jacobian 基线（ADR-017）：参考方向取自该面之外的角点法向，不再用本面的 Newell；"
                    "旧口径沿用 quadq.sj_min 作 legacy 对照；绕向修正与几何倒置分开报；双层面（薄片正反两层焊接）单列；"
                    "参考不可信按 no_neighbour/cancelled/on_nonmanifold_edge 分因报 UNVERIFIED。verdict 恒 MEASURED_ONLY，不接门禁",
     },
     "s3_pick": {
-        "file": "s3_pick.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "s3_pick.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
     },
     "si_split": {
-        "file": "si_split.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "si_split.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 s3gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
     },
     "orient_audit": {
-        "file": "orient_audit.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "orient_audit.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "面级朝向审计（3A）：把「翻转」从边级候选拆成 ORIENTED_VALID / INVERTED_FACE / FLIP_AT_JUNCTION / FLIP_UNRESOLVED 四类，另单列闭合壳里朝外与四边面 Jacobian 折面，并给 coverage_ratio 防「靠排除降数」；分类只认拓扑关联不认距离。起因：同一 v3 有 46 边 / 76 面 / 11 面三套翻转数，且 46 条翻转边 100% 落在非流形顶点 0.1mm 内",
     },
     "clearance_apply": {
-        "file": "clearance_apply.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "clearance_apply.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "按件做 clearance 位移：取一个连通壳按 away/radial±/translate 整体移动顶点，"
                    "只改坐标不改拓扑（面表、件数、UV 状态写回后自验）；单次上限 15mm，"
                    "批 D 禁区的深穿须 --force；对应 S3d 卡第 0 步「方向筛选」",
     },
     "si_cluster": {
-        "file": "si_cluster.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "si_cluster.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "跨件层叠按「高度带 × 件对 × 空间连通簇」聚类：原始对与去重簇两个数一起给（相邻三角形重复命中不许当独立缺陷）；按 0.5×/1×/2× 边长的 5mm 起修线走；附带按壳聚合（身体主件之外的维修单位），裁决 A 局部/B 分批/C 扩散；只读不改模，退出码不表 pass/fail",
     },
     "selfint_true_depth": {
-        "file": "selfint_true_depth.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "selfint_true_depth.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：默认 --candidates all_cross 取 si 全部跨件候选（old_gt_line 可复现旧过滤口径），每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含 buried_w 去重埋点、shell_audit 水密账、指纹）；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
     },
     "clearance_screen": {
-        "file": "clearance_screen.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "clearance_screen.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测（默认 all_cross 候选 + buried_gt/buried_delta_gt 去重埋点）、落 screen.csv+screen.json；不表 pass/fail",
     },
     "selfint_visibility": {
-        "file": "selfint_visibility.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "selfint_visibility.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "自交簇代表面「看不看得见」（升格自 .work/visibility_check）：读 cluster_evidence.json 的 cluster_rows，球面均布方向射线第一命中判外露面，R 从 bbox 对角线导出，随机 800 面标定可给 --calib-ref 判标定容差；输出 visibility.json（calibration/clusters/pairs 聚合）；不改模",
     },
     "hand_closeup": {
@@ -249,7 +249,7 @@ TOOLS = {
         "purpose": "T23 烘焙口径：Smart UV（诊断用）同构到 A/B/M 三体，Cycles 烘 AO 对比翻面前后；掩膜用 EMIT 烘（自写栅格化在亚像素三角上只剩 1/15 面积）；记录 UV 填充率与翻面区 AO 绝对值，回答「翻面会不会毁贴图」",
     },
     "orient_components": {
-        "file": "orient_components.py", "runner": "cli", "digest": None, "entry": "raw",
+        "file": "orient_components.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "3B 证据融合层：绕向块（调 orient_audit._audit_subshell 的 face_codes，不重写分类）\u00d7双层面\u00d7Jacobian 交叉，按块出 face_count/area/bbox/闭合性/非流形/镜像配对/置信；verdict 恒 MEASURED_ONLY；--flip-probe 只反绕序写副本做 T21（拓扑指纹必须不变）",
     },
     "face_probe": {

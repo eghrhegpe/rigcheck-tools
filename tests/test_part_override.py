@@ -19,7 +19,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
 
 import part_override as OV  # noqa: E402
 
-OBJ = Path("/home/user/dev/AI-3d-model-library/rigcheck-assets/千恋万花-蕾娜/当地服饰/"
+from rigcheck_util import default_asset_root
+
+OBJ = default_asset_root() / Path("千恋万花-蕾娜/当地服饰/"
            "生成源（混元3d-3.0）/蕾娜-混元v1.obj")
 SHA = "0" * 64
 
@@ -77,7 +79,7 @@ def test_o01_pick_faithful_to_source_faces():
     """O-01 数据级：payload 的每个三角都必须是其 `S[t]` 原始面的顶点子集（面号不漂移）。"""
     import part_viewer as PV
     from rigcheck_util import load_obj_faces
-    rec = json.loads(Path("/home/user/dev/AI-3d-model-library/_rigcheck/reports/part/"
+    rec = json.loads((Path(__file__).resolve().parents[1] / "reports/part/"
                           "reconciled/蕾娜_当地服饰_v3.json").read_text(encoding="utf-8"))
     payload = PV.build_payload(str(OBJ), rec)
     import base64

@@ -36,6 +36,8 @@ for _p in (_HERE, os.path.join(_HERE, "part"), os.path.join(_HERE, "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from core.cli import parse_probe_args as parse_argv
+
 DETECTOR_ID = "L2-02b_ORIENTED_JACOBIAN"
 REVISION = "qo_v1"
 
@@ -201,27 +203,6 @@ def analyze_file(path, top=12):
                      "（k=0 一致 / k=4 倒置候选 / k=1,2,3 一律 UNVERIFIED，原因 4=跨折缝、5=局部不一致）；"
                      "5 点口径只作历史对照，不退回 Newell" % r["measurement_contract"])}
 
-
-def parse_argv(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    pos, kv = [], {}
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a.startswith("--"):
-            k = a[2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            kv[k.replace("-", "_")] = v
-        else:
-            pos.append(a)
-        i += 1
-    return pos, kv
 
 
 def main(argv=None):

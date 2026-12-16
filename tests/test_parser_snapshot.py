@@ -57,6 +57,9 @@ def _portable(v):
     红的是机器路径，不是参数。比较口径改成与 checkout 位置无关。
     """
     root = HERE.parent                      # 主仓根（本文件在 _rigcheck/tests 下）
+    # The sibling and nested layouts both refer to the same asset checkout.
+    if v == str(root.parent / "rigcheck-assets"):
+        return "<root>/rigcheck-assets"
     if isinstance(v, str) and str(root) in v:
         return v.replace(str(root), "<root>")
     return v

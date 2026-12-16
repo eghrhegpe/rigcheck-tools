@@ -50,6 +50,8 @@ for _p in (_HERE, os.path.join(_HERE, "part"), os.path.join(_HERE, "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from core.cli import parse_probe_args as parse_argv
+
 DETECTOR_ID = "L0-06_NONMANIFOLD_VERTEX"
 REVISION = "nmv_v1"
 TOP_N = 20
@@ -166,27 +168,6 @@ def analyze_file(path, top_n=TOP_N):
     out["src_sha16"] = sha256_of(path, short=16)
     return out
 
-
-def parse_argv(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    pos, kv = [], {}
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a.startswith("--"):
-            k = a[2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            kv[k.replace("-", "_")] = v
-        else:
-            pos.append(a)
-        i += 1
-    return pos, kv
 
 
 def main(argv=None):

@@ -193,3 +193,26 @@ def opt_auto(argv, name, default):
             v = a.split("=", 1)[1]
             return float(v) if "." in v else int(v)
     return default
+
+
+def parse_probe_args(argv=None):
+    """Parse positional probe inputs and long options without a Blender separator."""
+    argv = list(_sys.argv[1:] if argv is None else argv)
+    pos, kv = [], {}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--"):
+            k = a[2:]
+            if "=" in k:
+                k, v = k.split("=", 1)
+            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+                v = argv[i + 1]
+                i += 1
+            else:
+                v = "1"
+            kv[k.replace("-", "_")] = v
+        else:
+            pos.append(a)
+        i += 1
+    return pos, kv
