@@ -174,15 +174,56 @@ def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode
 
 
 def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="winding",
-                  chunk=12, progress=None):
-    """对候选对列表测真深度。
+                  chunk=None, progress=None):
+    """对候选对列表测真深度（两阶段：按目标壳批量求值 → 按原顺序组装）。
 
     pairs: list[dict(face_a, face_b, part_a, part_b, old_depth_mm, ...)]
     返回 (rows, vertex_rows, diag)。rows 每对一行；vertex_rows 每采样点一行。
+
+    优化（数值与逐点口径一致）：先把所有 (采样点, 目标壳) 查询去重收集，按目标壳
+    分组后用 `si_geom` 的批量 closest_dists / winding_numbers / ray_parity_inside
+    一次算一批；最后按 pairs / sides / tags 原顺序写回。批量大小由 si_geom 按
+    「点×三角」元素预算自适应。
     """
     shells = {p: tris[tri_part == p] for p in sorted(set(tri_part.tolist())) if p >= 0}
-    # 查询缓存：顶点（同一顶点对同一目标壳只需测一次）
+    first = {}      # (pair_idx, side) -> face
+    # ── 阶段 1：收集查询（去重 key = 顶点×目标壳，或 坐标×目标壳）────────────────
+    queries = {}    # key -> [target, point]
+    rec_plan = collections.defaultdict(list)   # pair_idx -> [(side, tag, vid, target, key)]
+    for i, p in enumerate(pairs):
+        fa, fb = int(p["face_a"]), int(p["face_b"])
+        pa, pb = int(p["part_a"]), int(p["part_b"])
+        for side, face, target in (("a", fa, pb), ("b", fb, pa)):
+            if target not in shells:
+                continue
+            tpts = V[tris[face]]
+            for tag, pt in _samples_of_tri(tpts, samples):
+                if tag.startswith("v"):
+                    vi = int(tris[face][int(tag[1:])])
+                    vid = vi
+                    key = ("v", vi, target)
+                else:
+                    vid = ""
+                    key = ("p", target, float(pt[0]), float(pt[1]), float(pt[2]))
+                if key not in queries:
+                    queries[key] = (target, pt)
+                rec_plan[i].append((side, tag, vid, target, key))
+    # ── 阶段 2：按目标壳批量求值 ────────────────────────────────────────────
+    by_target = collections.defaultdict(list)
+    for key, (target, pt) in queries.items():
+        by_target[target].append((key, pt))
     cache = {}
+    for target, items in by_target.items():
+        T = shells[target]
+        P = np.stack([pt for _, pt in items])
+        kw = {} if chunk is None else {"chunk": int(chunk)}
+        d, j, q, n = si_geom.closest_dists(P, V, T, **kw)
+        w = si_geom.winding_numbers(P, V, T, **kw)
+        inr = si_geom.ray_parity_inside(P, V, T, **kw)
+        inn = ((P - q) * n).sum(1) < 0
+        for k, (key, _pt) in enumerate(items):
+            cache[key] = (float(d[k]), float(w[k]), bool(inr[k]), bool(inn[k]))
+    # ── 阶段 3：按原顺序组装（每对 / 每采样点一行）──────────────────────────
     rows = []
     vrows = []
     for i, p in enumerate(pairs):
@@ -193,36 +234,12 @@ def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="
                    pen_depth_mm=round(float(p.get("pen_depth_mm", 0.0)), 3),
                    out_depth_mm=round(float(p.get("out_depth_mm", 0.0)), 3))
         agg = {"a": [], "b": []}
-        for side, face, target in (("a", fa, pb), ("b", fb, pa)):
-            if target not in shells:
-                continue
-            T = shells[target]
-            tpts = V[tris[face]]
-            for tag, pt in _samples_of_tri(tpts, samples):
-                if tag.startswith("v"):
-                    vi = int(tris[face][int(tag[1:])])
-                    key = (vi, target)
-                    if key in cache:
-                        d_m, w, inr, inn = cache[key]
-                    else:
-                        d, j, q, n = si_geom.closest_dists(pt[None, :], V, T, chunk=1)
-                        w = float(si_geom.winding_numbers(pt[None, :], V, T)[0])
-                        inr = bool(si_geom.ray_parity_inside(pt[None, :], V, T)[0])
-                        inn = bool(((pt - q[0]) * n[0]).sum() < 0)
-                        d_m = float(d[0])
-                        cache[key] = (d_m, w, inr, inn)
-                    vid = vi
-                else:
-                    d, j, q, n = si_geom.closest_dists(pt[None, :], V, T, chunk=1)
-                    w = float(si_geom.winding_numbers(pt[None, :], V, T)[0])
-                    inr = bool(si_geom.ray_parity_inside(pt[None, :], V, T)[0])
-                    inn = bool(((pt - q[0]) * n[0]).sum() < 0)
-                    d_m = float(d[0])
-                    vid = ""
-                agg[side].append((d_m * 1000.0, w, inr, inn))
-                vrows.append(dict(pair=i, side=side, tag=tag, vertex=vid, part_other=target,
-                                  dist_mm=round(d_m * 1000.0, 3), winding=round(w, 4),
-                                  inside_w=bool(w > 0.5), inside_p=bool(inr), inside_n=bool(inn)))
+        for side, tag, vid, target, key in rec_plan.get(i, []):
+            d_m, w, inr, inn = cache[key]
+            agg[side].append((d_m * 1000.0, w, inr, inn))
+            vrows.append(dict(pair=i, side=side, tag=tag, vertex=vid, part_other=target,
+                              dist_mm=round(d_m * 1000.0, 3), winding=round(w, 4),
+                              inside_w=bool(w > 0.5), inside_p=bool(inr), inside_n=bool(inn)))
         allv = agg["a"] + agg["b"]
         # 主口径：绕数（默认）或奇偶；另一口径也报，便于对照
         cw = [d for d, w, _, _ in allv if w > 0.5]

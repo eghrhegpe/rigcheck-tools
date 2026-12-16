@@ -73,32 +73,29 @@ def parse_kv_argv(argv=None):
     return pos, kv
 
 
-def visible_faces(V, T, face_ids, dirs, radius, eps=1e-4):
-    """返回 bool 矩阵 (len(face_ids), len(dirs))：该方向第一命中是否为自己。"""
-    v0, v1, v2 = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
-    e1, e2 = v1 - v0, v2 - v0
-    centers = (v0 + v1 + v2) / 3.0
-    res = np.zeros((len(face_ids), len(dirs)), dtype=bool)
-    for fi, fid in enumerate(face_ids):
-        if fid < 0 or fid >= len(T):
-            continue
-        c = centers[fid]
-        for di, d in enumerate(dirs):
-            o = c - d * radius
-            h = np.cross(np.broadcast_to(d, e2.shape), e2)
-            a = np.einsum("ij,ij->i", e1, h)
-            ok = np.abs(a) > 1e-12
-            f = np.where(ok, 1.0 / np.where(ok, a, 1.0), 0.0)
-            s = o - v0
-            u = f * np.einsum("ij,ij->i", s, h)
-            q = np.cross(s, e1)
-            v = f * (q @ d)
-            t = f * np.einsum("ij,ij->i", e2, q)
-            hit = ok & (u >= -1e-9) & (u <= 1 + 1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9) & (t > eps)
-            if not hit.any():
-                continue
-            idx = int(np.argmin(np.where(hit, t, np.inf)))
-            res[fi, di] = (idx == fid)
+def visible_faces(V, T, face_ids, dirs, radius, eps=1e-4, prep=None, chunk=16):
+    """返回 bool 矩阵 (len(face_ids), len(dirs))：该方向第一命中是否为自己。
+
+    加速：所有 (面, 方向) 射线一次性交给 `core.si_geom.rays_first_hit` 批量算
+    （AABB slab 筛候选 + 候选内 Möller–Trumbore 取最近）；`prep` 可跨调用复用。
+    """
+    if prep is None:
+        prep = si_geom.ray_prep(V, T)
+    dirs = np.asarray(dirs, dtype=np.float64)
+    nf, nd = len(face_ids), len(dirs)
+    if nf == 0 or nd == 0:
+        return np.zeros((nf, nd), dtype=bool)
+    centers = (V[T[:, 0]] + V[T[:, 1]] + V[T[:, 2]]) / 3.0
+    fid_arr = np.asarray(face_ids, dtype=np.int64)
+    okf = (fid_arr >= 0) & (fid_arr < len(T))
+    c = np.zeros((nf, 3))
+    c[okf] = centers[fid_arr[okf]]
+    origins = (c[:, None, :] - dirs[None, :, :] * radius).reshape(nf * nd, 3)
+    dirs_flat = np.broadcast_to(dirs[None, :, :], (nf, nd, 3)).reshape(nf * nd, 3)
+    owner = np.repeat(fid_arr, nd)
+    idx, _t = si_geom.rays_first_hit(prep, origins, dirs_flat, eps=eps, chunk=chunk)
+    res = (idx == owner).reshape(nf, nd)
+    res[~okf] = False
     return res
 
 
@@ -109,13 +106,14 @@ def analyze(obj, clusters_json, *, outdir=None, min_depth_mm=13.0, all_clusters=
     diag = float(np.linalg.norm(bbox))
     R = 1.1 * diag if diag > 0 else 1.0
     dirs = si_geom.sphere_dirs(int(dirs_n))
+    prep = si_geom.ray_prep(V, tris)
 
     calib = None
     if calib_faces and calib_faces > 0:
         n = min(int(calib_faces), len(tris))
         rng = np.random.default_rng(int(seed))
         sample = rng.choice(len(tris), size=n, replace=False)
-        sv = visible_faces(V, tris, sample, dirs, R, eps=eps)
+        sv = visible_faces(V, tris, sample, dirs, R, eps=eps, prep=prep)
         ratio = float(sv.any(axis=1).mean())
         calib = dict(sample=int(n), seen_ratio=round(ratio, 3), dirs=int(dirs_n), seed=int(seed),
                      radius=round(R, 4), reference=(None if calib_ref is None else float(calib_ref)))
@@ -134,7 +132,7 @@ def analyze(obj, clusters_json, *, outdir=None, min_depth_mm=13.0, all_clusters=
         faces = sorted({int(f) for pair in r.get("representative_faces", []) for f in pair})
         if not faces:
             continue
-        vis = visible_faces(V, tris, faces, dirs, R, eps=eps)
+        vis = visible_faces(V, tris, faces, dirs, R, eps=eps, prep=prep)
         any_seen = vis.any(axis=1)
         rows.append(dict(cid=r.get("cid"), part_ids=r.get("part_ids"), band=r.get("band"),
                          raw_pairs=int(r.get("raw_pairs", 0)), depth_max=r.get("depth_max"),

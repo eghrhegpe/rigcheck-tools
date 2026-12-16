@@ -88,6 +88,40 @@ class T(unittest.TestCase):
         vc = np.zeros(len(V), dtype=np.int64)
         self.assertEqual([0], sorted(set(si_geom.tri_part_ids(tris, vc, len(V)).tolist())))
 
+    # ── 加速路径与暴力基准逐位一致 ────────────────────────────────────
+    def test_closest_dists_pruned_matches_brute(self):
+        rng = np.random.default_rng(11)
+        V = rng.normal(size=(40, 3))
+        T = rng.integers(0, 40, size=(80, 3))
+        T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+        P = rng.normal(size=(60, 3))
+        # 加几个恰好在顶点/边上的点（最近距离 0、多三角平票）
+        P[:4] = V[T[:4, 0]]
+        a = si_geom._closest_dists_brute(P, V, T)
+        b = si_geom.closest_dists(P, V, T)
+        self.assertTrue(np.array_equal(a[1], b[1]), "最近三角下标（含平票）逐位一致")
+        self.assertTrue(np.allclose(a[0], b[0], atol=1e-12))
+        self.assertTrue(np.allclose(a[2], b[2], atol=1e-12))
+        self.assertTrue(np.array_equal(a[3], b[3]))
+
+    def test_bvh_ray_first_hit_matches_brute(self):
+        rng = np.random.default_rng(5)
+        V = rng.normal(size=(30, 3))
+        T = rng.integers(0, 30, size=(50, 3))
+        T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+        prep = si_geom.ray_prep(V, T)
+        self.assertIn("bvh", prep)
+        prep_brute = {k: v for k, v in prep.items() if k != "bvh"}
+        O = rng.normal(size=(120, 3))
+        D = rng.normal(size=(120, 3))
+        D[::9, 0] = 0.0                       # 轴平行射线（dir 分量=0，slab 边界）
+        D[1::13] = [0.0, 0.0, 1.0]
+        i1, t1 = si_geom.rays_first_hit(prep_brute, O, D, eps=1e-9, chunk=8)
+        i2, t2 = si_geom.rays_first_hit(prep, O, D, eps=1e-9)
+        self.assertTrue(np.array_equal(i1, i2), "BVH 与全三角粗筛命中同一三角")
+        m = i1 >= 0
+        self.assertTrue(np.allclose(t1[m], t2[m], atol=1e-12))
+
     # ── 真深度主行为 ──────────────────────────────────────────────────
     def test_true_depth_vertex_inside_cube(self):
         """三角形一个顶点在立方体中心（距壳面 10 mm），另两点在外。"""
