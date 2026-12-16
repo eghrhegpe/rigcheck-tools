@@ -504,8 +504,7 @@ def check_invariants(summ, brows, thresholds):
     vis = bw.get("visibility_gt") or {}
     for t in thresholds:
         k = "%g" % t
-        n_expect = int(sum(1 for r in brows if r.get("visible") is not None
-                           and float(r["dist_mm"]) > float(t)))
+        n_expect = int(sum(1 for r in brows if float(r["dist_mm"]) > float(t)))
         c = vis.get(k) or {}
         if int(c.get("total", -1)) != n_expect:
             failed.append("total[%s]=%s != 行数 %d" % (k, c.get("total"), n_expect))
@@ -625,8 +624,6 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                                    strong=0, near_boundary=0, opening_excluded=0,
                                    strong_exposed=0) for t in thresholds}
             for r in brows:
-                if r.get("visible") is None:
-                    continue
                 frac = float(r.get("vis_frac") or 0.0)
                 bd = r.get("boundary_mm")
                 near = bd is not None and float(bd) <= float(boundary_near_mm)
@@ -634,6 +631,10 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                     if float(r["dist_mm"]) > float(t):
                         c = cls["%g" % t]
                         c["total"] += 1
+                        if r.get("visible") is None:
+                            # 没标注/标注失败不默认成隐藏，单列为无法判定并留在分母里
+                            c["undetermined"] += 1
+                            continue
                         c["visible" if r["visible"] else "hidden"] += 1
                         if frac >= 0.15:
                             c["strong"] += 1

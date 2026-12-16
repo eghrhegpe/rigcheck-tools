@@ -330,6 +330,23 @@ class T(unittest.TestCase):
             self.assertIn(x["convergence_status"], ("single_density",))
         self.assertEqual(len(vis_rows), s["buried_w"]["rows_n"])
 
+    def test_undetermined_kept_in_denominator(self):
+        """无法判定的点不默认成隐藏：单列 undetermined 且计入 total，守恒仍成立。"""
+        brows = [dict(dist_mm=6.0, visible=True, vis_dirs=8, vis_frac=0.125, boundary_mm=50.0),
+                 dict(dist_mm=7.0, visible=False, vis_dirs=0, vis_frac=0.0, boundary_mm=50.0),
+                 dict(dist_mm=8.0)]      # 未标注可见性
+        summ = dict(buried_w=dict(gt={"5": 3, "13": 0}, rows_n=3))
+        cls = {"5": dict(total=3, visible=1, hidden=1, undetermined=1, strong=0, strong_exposed=0),
+               "13": dict(total=0, visible=0, hidden=0, undetermined=0, strong=0, strong_exposed=0)}
+        # 用 analyze 的同一段逻辑复算：这里直接校验 check_invariants 对未标注行的分母口径
+        summ["buried_w"]["visibility_gt"] = cls
+        inv = TD.check_invariants(summ, brows, (5.0, 13.0))
+        self.assertTrue(inv["ok"], inv["failed"])
+        cls_bad = {"5": dict(total=2, visible=1, hidden=1, undetermined=0, strong=0, strong_exposed=0),
+                   "13": dict(total=0, visible=0, hidden=0, undetermined=0, strong=0, strong_exposed=0)}
+        summ["buried_w"]["visibility_gt"] = cls_bad
+        self.assertFalse(TD.check_invariants(summ, brows, (5.0, 13.0))["ok"])
+
     def test_invariants_reject_bad_counts(self):
         summ = dict(buried_w=dict(gt={"5": 3, "13": 5},
                                   visibility_gt={"5": dict(total=2, visible=2, hidden=0, undetermined=0, strong=1, strong_exposed=2)},
