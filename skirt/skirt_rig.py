@@ -470,7 +470,7 @@ def main() -> int:
                 print("SKIRT detach %s z=[%.3f,%.3f] 摘大腿 %d 顶点 -> %s"
                       % (ob.name, d0, d1, moved, wname))
     if o.get("strict-weight-budget"):
-        from weight.bind_contract import constrain
+        from weight.weight_bind_contract import constrain
         from rig.rig_profile import WEIGHT_MAX_INFLUENCES
         deform = {b.name for b in arm.data.bones if b.use_deform}
         for ob, sel in zip(parts, SEL):

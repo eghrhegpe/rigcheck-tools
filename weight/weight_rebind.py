@@ -545,8 +545,8 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
                     np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
     if trace_path or semantic:
-        from rig.bind_semantics import Bone, inspect, part_side
-        from weight.bind_contract import audit, mesh_plan, trace_part
+        from rig.rig_bind_semantics import Bone, inspect, part_side
+        from weight.weight_bind_contract import audit, mesh_plan, trace_part
         rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
                             tuple(mw_a @ b.head_local), b.use_deform) for b in arm.data.bones])
         trace_rows = {}
@@ -1219,7 +1219,7 @@ def main(argv=None) -> int:
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
     if o.get("audit-contract"):
-        from weight.bind_contract import audit, mesh_plan
+        from weight.weight_bind_contract import audit, mesh_plan
         deform = {b.name for b in arm.data.bones if b.use_deform}
         write_json(o["audit-contract"], {"rev": 1, "parts": {
             mesh.name: {"vertices": len(mesh.data.vertices)} | audit(mesh_plan(mesh), deform)

@@ -4,8 +4,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rig.bind_semantics import Bone, inspect, part_side
-from weight.bind_contract import audit, constrain, trace_part
+from rig.rig_bind_semantics import Bone, inspect, part_side
+from weight.weight_bind_contract import audit, constrain, trace_part
 from part.part_roles import propose, zone_for
 
 

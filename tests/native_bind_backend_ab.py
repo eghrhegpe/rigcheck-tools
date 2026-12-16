@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rigcheck_util import write_json  # noqa: E402
-from weight.bind_contract import audit, constrain, mesh_plan  # noqa: E402
+from weight.weight_bind_contract import audit, constrain, mesh_plan  # noqa: E402
 from weight.weight_rebind import _pick_arm, plan_part  # noqa: E402
 
 

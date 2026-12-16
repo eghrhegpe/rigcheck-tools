@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pose import pose_sweep as ps  # noqa: E402
 import measure_metrics as mm  # noqa: E402
 from rig import rig_profile as rp  # noqa: E402
-from weight.bind_contract import mesh_plan  # noqa: E402
+from weight.weight_bind_contract import mesh_plan  # noqa: E402
 
 
 def main():
