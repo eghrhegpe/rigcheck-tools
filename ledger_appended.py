@@ -1419,6 +1419,11 @@ def apply(T):
         "purpose": "带白名单的取证渲染会把刚拆出的件挡在外面，看不到它跟不跟得动"}
 
 
+        # 2026-12-16：判据出图（纯 PIL 区域特写 + 任意平面截面）——无 Blender 的云主机上把 S3/S3d 数字核对画出来
+    T["mesh_figure"] = {"file": "mesh/mesh_figure.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "纯 PIL 判据出图（无 Blender）：区域特写（任意视角/放大/按件涂色/面高亮/标点/线框）"
+                   "＋任意平面截面（交线按件分色、点/线段标注、比例尺）。只读 OBJ，只写 --out PNG"}
+
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
