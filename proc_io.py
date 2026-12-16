@@ -203,47 +203,37 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool 
     `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）。
     """
     import json
-    import os as _os
+    with _text_output(path, atomic=atomic) as stream:
+        if indent:
+            json.dump(obj, stream, ensure_ascii=False, indent=indent, allow_nan=allow_nan)
+        else:
+            json.dump(obj, stream, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan)
+    return os.fspath(path)
+
+
+@contextlib.contextmanager
+def _text_output(path, *, atomic, newline=None):
+    """Stream UTF-8 to the destination or replace it only after a successful write."""
     import uuid
-
-    p = _os.fspath(path)
-    d = _os.path.dirname(p)
-    if d:
-        _os.makedirs(d, exist_ok=True)
-
-    def _dump(target):
-        with open(target, "w", encoding="utf-8") as f:
-            # allow_nan=False：NaN/Infinity 不是合法 JSON（RFC 8259）。Python 的 json 默认放行，
-            # 写出来浏览器 / jq / Go / Rust 一律解析失败，而本仓读侧也是 Python —— 永远看不见。
-            # 2026-12-12 攻击实测：`{"gap":NaN}` 进账仓只有换语言读才会炸。要写就显式 allow_nan=True。
-            if indent:
-                json.dump(obj, f, ensure_ascii=False, indent=indent, allow_nan=allow_nan)
-            else:
-                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan)
-            f.flush()
-            try:
-                _os.fsync(f.fileno())
-            except OSError:
-                pass
-
-    if not atomic:
-        _dump(p)
-    else:
-        # R38-F1：临时名必须唯一——固定 ".tmp" 让并发写同一路径的两方抢同一个临时文件
-        # （Windows PermissionError；4 线程 × 150 次实测 397 次失败）。viewer_serve 是
-        # ThreadingHTTPServer ⇒ 光带 pid 不够，必须带 uuid 才达到线程级唯一。
-        tmp = f"{p}.tmp.{_os.getpid()}.{uuid.uuid4().hex[:8]}"
-        try:
-            _dump(tmp)
-            _os.replace(tmp, p)
-            _fsync_dir(d)
-        finally:
-            if _os.path.exists(tmp):      # _dump/替换失败都不留半截临时件
-                try:
-                    _os.unlink(tmp)
-                except OSError:
-                    pass
-    return p
+    target = os.fspath(path)
+    directory = os.path.dirname(target)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    # Threads share the PID, so concurrent writers also need a unique suffix.
+    tmp = f"{target}.tmp.{os.getpid()}.{uuid.uuid4().hex}" if atomic else target
+    try:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as stream:
+            yield stream
+            stream.flush()
+            with contextlib.suppress(OSError):  # best effort on unsupported filesystems
+                os.fsync(stream.fileno())
+        if atomic:
+            os.replace(tmp, target)
+            _fsync_dir(directory)
+    finally:
+        if atomic and os.path.exists(tmp):
+            with contextlib.suppress(OSError):  # preserve the original write exception
+                os.unlink(tmp)
 
 
 # ── 跨进程锁 / 原子文本写（R43-F3：共享状态件「读-改-写」防多会话丢更新）────────────
@@ -264,15 +254,13 @@ def _lock_acquire(fh) -> bool:
 
 def _lock_release(fh) -> None:
     fh.seek(0)
-    try:
+    with contextlib.suppress(OSError):  # the caller closes the descriptor next
         if os.name == "nt":
             import msvcrt
             msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-    except OSError:
-        pass
 
 
 @contextlib.contextmanager
@@ -318,29 +306,9 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
       ③ **掉电后仍在新内容** —— 靠 flush + fsync(文件) 争取，目录项再 fsync 一次尽力而为
          （`_fsync_dir`，Windows 无此概念）。② 与 ③ 不是一回事，别把「原子写」当「持久化」。
     """
-    import uuid
-    p = os.fspath(path)
-    d = os.path.dirname(p)
-    if d:
-        os.makedirs(d, exist_ok=True)
-    tmp = f"{p}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-    try:
-        with open(tmp, "w", encoding="utf-8", newline=newline) as f:
-            f.write(text)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-        os.replace(tmp, p)
-        _fsync_dir(d)
-    finally:
-        if os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-    return p
+    with _text_output(path, atomic=True, newline=newline) as stream:
+        stream.write(text)
+    return os.fspath(path)
 
 
 def git_out(repo, *args, timeout=30):
