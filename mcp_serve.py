@@ -4,11 +4,13 @@
     python _rigcheck/mcp_serve.py
     python _rigcheck/mcp_serve.py --selftest      # 不启服务，打印工具清单与注解
 
-对外 4 个工具（全部返回结构化 dict：structuredContent + 文本双份；判据一律转调既有模块，本文件不新增判据）：
+对外 6 个工具（全部返回结构化 dict：structuredContent + 文本双份；判据一律转调既有模块，本文件不新增判据）：
   · rigcheck_tools_search   780 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
   · rigcheck_clearance_pairs 读 true_depth_pairs.csv 口径证据表：按件/阈值过滤 + P50/P95 + 最深对
   · rigcheck_mesh_figure     转调 mesh/mesh_figure.py（区域特写 / 任意平面截面，纯 PIL）
   · rigcheck_blender_bridge  转调 bl_bridge.py 的 socket 协议（GUI Blender 里的 dsh 桥）
+  · rigcheck_si_split        转调 si_split.py：自交拆同件自卷/跨件层叠 + 深度线分档（v3 约 40 s）
+  · rigcheck_si_cluster      转调 si_cluster.py：件对×高度带×空间簇，原始对数与去重簇数同时给
 另带 1 个资源（rigcheck://ledger/tools.json 全量台账）和 1 个提示模板（clearance_review）。
 
 为什么不搬进门禁：s3gate / si_cluster 的判词与退出码留在 CLI（run.py）与 pre-commit / CI；
@@ -41,7 +43,7 @@ CLIENT_CONFIG_HINT = {
     }
 }
 
-# 四个工具的注解（MCP spec：readOnlyHint / destructiveHint / idempotentHint / openWorldHint）
+# 六个工具的注解（MCP spec：readOnlyHint / destructiveHint / idempotentHint / openWorldHint）
 _ANN = {
     "tools_search": {"title": "检索 rigcheck 工具台账", "readOnlyHint": True, "openWorldHint": False, "idempotentHint": True},
     "clearance_pairs": {"title": "查询 clearance 真深度证据", "readOnlyHint": True, "openWorldHint": False, "idempotentHint": True},
@@ -49,6 +51,10 @@ _ANN = {
                     "idempotentHint": True, "openWorldHint": False},
     "blender_bridge": {"title": "驱动 GUI Blender（dsh 桥）", "readOnlyHint": False, "destructiveHint": True,
                        "idempotentHint": False, "openWorldHint": False},
+    "si_split": {"title": "自交拆分（同件自卷 / 跨件层叠）", "readOnlyHint": False, "destructiveHint": False,
+                 "idempotentHint": True, "openWorldHint": False},
+    "si_cluster": {"title": "跨件层叠聚类（件对×高度带×空间簇）", "readOnlyHint": False, "destructiveHint": False,
+                   "idempotentHint": True, "openWorldHint": False},
 }
 
 
@@ -101,6 +107,24 @@ class MeshFigureResult(TypedDict):
     stderr: str
     out_file: NotRequired[str]
     out_bytes: NotRequired[int]
+    error: NotRequired[str]
+
+
+class SiSplitResult(TypedDict):
+    ok: bool
+    rc: int
+    summary: dict[str, Any]
+    stdout: str
+    error: NotRequired[str]
+
+
+class SiClusterResult(TypedDict):
+    ok: bool
+    rc: int
+    outdir: str
+    summary: dict[str, Any]
+    clusters_top: list[dict[str, Any]]
+    stdout: str
     error: NotRequired[str]
 
 
@@ -240,6 +264,89 @@ def mesh_figure(args: str) -> dict:
     return res
 
 
+def _resolve(path: str) -> Path:
+    p = Path(str(path))
+    return p if p.is_absolute() else (ROOT / p)
+
+
+def si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = "", timeout: float = 900.0) -> dict:
+    """转调 si_split.py：自交拆「同件自卷 / 跨件层叠」并按深度线分档（只读 OBJ，JSON 写临时文件后读回删）。"""
+    import tempfile
+    p = _resolve(obj_path)
+    if not p.exists():
+        return _fail("找不到 OBJ：%s" % obj_path)
+    fd, jp = tempfile.mkstemp(prefix="si_split_", suffix=".json")
+    import os
+    os.close(fd)
+    cmd = [sys.executable, str(HERE / "si_split.py"), str(p), "--json", jp]
+    if min_depth_rel is not None:
+        cmd.append("--min-depth-rel=%g" % float(min_depth_rel))
+    if str(lines_mm).strip():
+        cmd.append("--lines-mm=%s" % str(lines_mm).strip())
+    try:
+        try:
+            cp = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return _fail("si_split 超时（%g s）" % timeout)
+        summary: dict[str, Any] = {}
+        if Path(jp).exists() and Path(jp).stat().st_size > 0:
+            with open(jp, encoding="utf-8") as fh:
+                raw = json.load(fh)
+            for k in ("pairs", "same", "cross", "deep_same", "deep_cross", "diag_mm", "median_edge_mm",
+                      "mean_edge_mm", "min_depth_rel", "depth_rel_p50", "depth_rel_p90", "depth_rel_rel_max",
+                      "same_gt1edge", "cross_gt1edge", "parts", "depth_lines", "note"):
+                if k in raw:
+                    summary[k] = raw[k]
+            if "top_pairs" in raw:
+                summary["top_pairs"] = raw["top_pairs"][:6]
+        res = {"ok": cp.returncode == 0 and bool(summary), "rc": cp.returncode, "summary": summary,
+               "stdout": (cp.stdout or "")[-2000:]}
+        if not res["ok"]:
+            res["error"] = ("si_split 失败 rc=%d：%s" % (cp.returncode, (cp.stderr or cp.stdout or "")[-400:])).strip()
+        return res
+    finally:
+        if os.path.exists(jp):
+            try:
+                os.remove(jp)
+            except OSError as ex:
+                print("si_split 临时文件清理失败：%s" % ex, file=sys.stderr)
+
+
+def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, outdir: str = "",
+               timeout: float = 900.0) -> dict:
+    """转调 si_cluster.py：跨件层叠按「件对 × 高度带 × 空间连通簇」聚类。outdir 空则写系统临时目录。"""
+    import os
+    import tempfile
+    p = _resolve(obj_path)
+    if not p.exists():
+        return _fail("找不到 OBJ：%s" % obj_path)
+    out = Path(outdir) if str(outdir).strip() else Path(tempfile.mkdtemp(prefix="rigcheck_si_cluster_"))
+    if not out.is_absolute():
+        out = ROOT / out
+    out.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, str(HERE / "si_cluster.py"), str(p),
+           "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", str(out)]
+    try:
+        cp = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return _fail("si_cluster 超时（%g s）" % timeout)
+    ev = out / "cluster_evidence.json"
+    if cp.returncode != 0 or not ev.exists():
+        return _fail("si_cluster 失败 rc=%d：%s" % (cp.returncode, (cp.stderr or cp.stdout or "")[-400:]))
+    with open(ev, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    summary = {k: raw.get(k) for k in ("tool", "rev", "line_mm", "radius_mm", "diag_mm", "median_edge_mm",
+                                       "raw_pairs", "self_pairs_over_line", "unclassified", "part_pairs",
+                                       "clusters", "top3_share") if k in raw}
+    rows = []
+    for c in (raw.get("cluster_rows") or [])[:400]:
+        rows.append({k: c.get(k) for k in ("cid", "part_ids", "band", "y_min", "y_max", "raw_pairs",
+                                           "depth_p50", "depth_p95", "depth_max") if k in c})
+    rows.sort(key=lambda r: -(float(r.get("depth_max") or 0.0)))
+    return {"ok": True, "rc": cp.returncode, "outdir": str(out), "summary": summary,
+            "clusters_top": rows[:8], "stdout": (cp.stdout or "")[-1500:]}
+
+
 def blender_bridge(cmd: str, code: str = "", out: str = "", timeout: float = 60.0) -> dict:
     """转调 bl_bridge 的 socket 协议：cmd ∈ ping / info / exec（--code）/ shot（--out）。GUI Blender 没开时返回引导。"""
     import bl_bridge
@@ -309,6 +416,8 @@ def tool_specs() -> list[dict]:
         {"name": "rigcheck_clearance_pairs", "annotations": _ANN["clearance_pairs"]},
         {"name": "rigcheck_mesh_figure", "annotations": _ANN["mesh_figure"]},
         {"name": "rigcheck_blender_bridge", "annotations": _ANN["blender_bridge"]},
+        {"name": "rigcheck_si_split", "annotations": _ANN["si_split"]},
+        {"name": "rigcheck_si_cluster", "annotations": _ANN["si_cluster"]},
     ]
 
 
@@ -366,6 +475,27 @@ def build_server():
         例：cmd='exec', code='print(len(bpy.data.objects))'；cmd='shot', out='/tmp/view.png'。
         """
         return _wrap(blender_bridge, cmd, code=code, out=out)
+
+    @mcp.tool(name="rigcheck_si_split", annotations=_ANN["si_split"])
+    def rigcheck_si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = "") -> SiSplitResult:
+        """自交拆分（纯 Python，转调 si_split.py）：同件自卷 vs 跨件层叠，并按深度线分档。
+
+        obj_path 可为相对仓库根路径；lines_mm 例如 '5,13'（逗号分隔，空=默认 0.5×/1×/2× 中位边长）。
+        返回 {ok, rc, summary:{pairs,same,cross,deep_same,deep_cross,depth_lines,top_pairs…}, stdout}；
+        耗时可达分钟级（大 OBJ）；找不到文件或失败时报错。
+        """
+        return _wrap(si_split, obj_path, min_depth_rel=min_depth_rel, lines_mm=lines_mm)
+
+    @mcp.tool(name="rigcheck_si_cluster", annotations=_ANN["si_cluster"])
+    def rigcheck_si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0,
+                            outdir: str = "") -> SiClusterResult:
+        """跨件层叠聚类（转调 si_cluster.py）：件对 × 高度带 × 空间连通簇，原始对数与去重簇数同时给。
+
+        outdir 空则落系统临时目录；返回 {ok, rc, outdir, summary:{raw_pairs,clusters,part_pairs,unclassified…},
+        clusters_top:[{cid,part_ids,band,raw_pairs,depth_p50,depth_p95,depth_max}], stdout}。
+        注意：penetration_depth 是到平面有符号距离，不是 SDF；对数不等于独立缺陷数。
+        """
+        return _wrap(si_cluster, obj_path, line_mm=line_mm, radius_mm=radius_mm, outdir=outdir)
 
     @mcp.resource("rigcheck://ledger/tools.json")
     def rigcheck_ledger_tools() -> str:

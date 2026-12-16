@@ -1426,8 +1426,8 @@ def apply(T):
 
         # 2026-12-16：给 AI 的只读 MCP 入口（stdio）：工具检索 / clearance 证据查询 / mesh_figure 转调 / GUI Blender 桥
     T["mcp_serve"] = {"file": "mcp_serve.py", "runner": "python", "digest": None, "entry": "raw",
-        "purpose": "只读 MCP 服务（stdio，fastmcp）：tools_search 检索 780 条台账、clearance_pairs 查真深度 evidence 表、"
-                   "mesh_figure 出图转调、blender_bridge 连 GUI Blender 的 dsh 桥。不承载门禁判词，判据全转调既有模块"}
+        "purpose": "只读 MCP 服务（stdio，fastmcp，6 工具）：tools_search 检索台账、clearance_pairs 查真深度 evidence 表、"
+                   "mesh_figure 出图、si_split 自交拆分、si_cluster 跨件聚类、blender_bridge 连 GUI 桥。不承载门禁判词，判据全转调既有模块"}
 
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 

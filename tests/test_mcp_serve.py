@@ -31,6 +31,23 @@ def _write_csv(d, rows, name="pairs.csv"):
     return p
 
 
+_V = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0), (0, 0, 10), (10, 0, 10), (10, 10, 10), (0, 10, 10)]
+_Q = [(1, 4, 3, 2), (5, 6, 7, 8), (1, 2, 6, 5), (2, 3, 7, 6), (3, 4, 8, 7), (4, 1, 5, 8)]
+
+
+def _write_two_cube_obj(d):
+    """两个相交立方体（错位 5mm）：两个壳 → si_split 应给出 cross>0。"""
+    p = os.path.join(d, "two.obj")
+    with open(p, "w", encoding="utf-8") as fh:
+        for off in ((0, 0, 0), (5, 5, 5)):
+            for x, y, z in _V:
+                fh.write("v %.6f %.6f %.6f\n" % ((x + off[0]) * 0.001, (y + off[1]) * 0.001, (z + off[2]) * 0.001))
+        for base in (0, 8):
+            for q in _Q:
+                fh.write("f " + " ".join(str(i + base) for i in q) + "\n")
+    return p
+
+
 _ROWS = [
     # part_a, part_b, face_a, face_b, old, w
     (4, 0, 10, 11, 22.0, 21.5),
@@ -122,10 +139,39 @@ class TestTransitive(unittest.TestCase):
         self.assertIn("连不上", o["error"])
 
 
+class TestSiTools(unittest.TestCase):
+    def test_si_split_cross_positive(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _write_two_cube_obj(d)
+            o = M.si_split(p)
+            self.assertTrue(o["ok"], o.get("error"))
+            self.assertEqual(o["rc"], 0)
+            self.assertGreater(o["summary"].get("cross", 0), 0)
+            self.assertIn("top_pairs", o["summary"])
+
+    def test_si_cluster_structure(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = _write_two_cube_obj(d)
+            out = os.path.join(d, "out")
+            o = M.si_cluster(p, outdir=out)
+            self.assertTrue(o["ok"], o.get("error"))
+            self.assertEqual(o["outdir"], out)
+            for k in ("raw_pairs", "clusters", "part_pairs", "unclassified"):
+                self.assertIn(k, o["summary"])
+            self.assertTrue(os.path.exists(os.path.join(out, "cluster_evidence.json")))
+
+    def test_missing_obj(self):
+        o = M.si_split("/no/such.obj")
+        self.assertFalse(o["ok"])
+        self.assertIn("找不到 OBJ", o["error"])
+        o2 = M.si_cluster("/no/such.obj")
+        self.assertFalse(o2["ok"])
+
+
 class TestSpecsAndServer(unittest.TestCase):
     def test_annotations_shape(self):
         specs = M.tool_specs()
-        self.assertEqual(len(specs), 4)
+        self.assertEqual(len(specs), 6)
         for s in specs:
             for k in ("title", "readOnlyHint", "openWorldHint"):
                 self.assertIn(k, s["annotations"])
@@ -156,7 +202,8 @@ class TestSpecsAndServer(unittest.TestCase):
                 tools = await c.list_tools()
                 self.assertEqual(sorted(t.name for t in tools),
                                  ["rigcheck_blender_bridge", "rigcheck_clearance_pairs",
-                                  "rigcheck_mesh_figure", "rigcheck_tools_search"])
+                                  "rigcheck_mesh_figure", "rigcheck_si_cluster",
+                                  "rigcheck_si_split", "rigcheck_tools_search"])
                 byname = {t.name: t for t in tools}
                 self.assertTrue(byname["rigcheck_tools_search"].annotations.readOnlyHint)
                 self.assertFalse(byname["rigcheck_blender_bridge"].annotations.readOnlyHint)
