@@ -143,29 +143,40 @@ def shell_audit(tris, tri_part):
                 all_watertight=not shells, nonwatertight=shells)
 
 
-def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode="old_gt_line"):
+CANDIDATE_MODES = ("all_cross", "old_gt_line")
+CANDIDATE_RULE = ("all_cross: 收 si 证据里全部有对面三角形的跨件对（默认，完整候选集）；"
+                  "old_gt_line: 只看旧平面口径 depth_rel×diag > line_mm 的对（显式预过滤，会漏深埋点，不进正式统计）")
+
+
+def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode="all_cross"):
     """把 si 证据转成候选对列表。
 
     candidate_mode:
-      · old_gt_line（默认）：只要旧口径 depth_rel×diag > line_mm 的跨件对（与历史探针同口径）；
-      · all_cross：si 证据里所有有对面三角形的跨件对，不管旧口径深度——用于检验
-        「旧口径预过滤是否漏掉真深穿」（旧平面距离小但真深度大的对）。
-    返回 (pairs, meta)，meta 记 old_below_line（被 all_cross 收进来但旧口径 ≤ line 的对数）。
+      · all_cross（默认，固定口径）：si 证据里所有有对面三角形的跨件对，不管旧口径深度；
+      · old_gt_line（显式预过滤）：只要旧口径 depth_rel×diag > line_mm 的跨件对，必须显式传参。
+    返回 (pairs, meta)。meta 记候选生成模式、过滤前后数量、是否完整候选集；
+    old_below_line = 被 all_cross 收进来但旧口径 ≤ line 的对数。
     """
+    if candidate_mode not in CANDIDATE_MODES:
+        raise ValueError("candidate_mode 只认 all_cross / old_gt_line")
     diag_mm = float(si.get("diag", 0.0)) * 1000.0
     pairs = []
     below = 0
+    n_missing = 0
+    n_same = 0
     for e in si.get("evidence") or []:
         if e.get("face_b") is None or e.get("depth_rel") is None:
+            n_missing += 1
             continue
         dmm = float(e["depth_rel"]) * diag_mm
-        if candidate_mode == "old_gt_line" and dmm <= line_mm:
-            continue
         fa, fb = int(e["face_a"]), int(e["face_b"])
         pa, pb = int(tri_part[fa]), int(tri_part[fb])
         if pa < 0 or pb < 0:
             continue
         if (not include_same) and pa == pb:
+            n_same += 1
+            continue
+        if candidate_mode == "old_gt_line" and dmm <= line_mm:
             continue
         if dmm <= line_mm:
             below += 1
@@ -175,7 +186,16 @@ def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode
                           pen_depth_mm=float(e.get("pen_depth") or 0.0) * 1000.0,
                           out_depth_mm=float(e.get("out_depth") or 0.0) * 1000.0,
                           position_mm=[1000.0 * float(x) for x in pos] if pos else None))
-    return pairs, dict(old_below_line=int(below))
+    meta = dict(candidate_mode=candidate_mode,
+                filter_declared=bool(candidate_mode != "all_cross"),
+                filter_rule=("depth_rel*diag_mm > line_mm" if candidate_mode == "old_gt_line" else "none"),
+                evidence_total=int(len(si.get("evidence") or [])),
+                candidates_before_filter=int(len(si.get("evidence") or []) - n_missing - n_same),
+                candidates_eligible=int(len(si.get("evidence") or []) - n_missing - n_same),
+                candidates_after_filter=int(len(pairs)),
+                same_part_excluded=int(n_same), missing_face_or_depth=int(n_missing),
+                complete=(candidate_mode == "all_cross"), old_below_line=int(below))
+    return pairs, meta
 
 
 def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="winding",
@@ -447,6 +467,13 @@ def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=64, eps=1e-4, mi
         r["vis_dirs"] = int(cnt)
         r["vis_frac"] = round(cnt / float(max(1, len(dirs))), 3)
         r["boundary_mm"] = None if d is None else round(float(d), 2)
+        near = d is not None and float(d) <= float(boundary_near_mm)
+        # 采样状态只陈述「这组方向里有没有命中」，不写成绝对可见/不可见
+        r["visibility_status"] = "sampled_visible" if r["visible"] else "sampled_hidden"
+        r["sampling_directions"] = int(len(dirs))
+        r["boundary_ambiguous"] = bool(near)
+        r["opening_excluded"] = bool(r["visible"] and near)
+        r["convergence_status"] = "single_density"
     return brows
 
 
@@ -463,6 +490,36 @@ def audit_winding(vrows, thresholds=(5.0, 13.0)):
             ds.append(max(c) if c else 0.0)
         out["w>%.2f" % t] = {"gt": _counts(ds, thresholds), "max_mm": round(max(ds) if ds else 0.0, 3)}
     return out
+
+
+def check_invariants(summ, brows, thresholds):
+    """统计口径自校验：守恒、子集、单调；任一失败即拒绝出报告。"""
+    failed = []
+    bw = summ.get("buried_w") or {}
+    vis = bw.get("visibility_gt") or {}
+    for t in thresholds:
+        k = "%g" % t
+        n_expect = int(sum(1 for r in brows if r.get("visible") is not None
+                           and float(r["dist_mm"]) > float(t)))
+        c = vis.get(k) or {}
+        if int(c.get("total", -1)) != n_expect:
+            failed.append("total[%s]=%s != 行数 %d" % (k, c.get("total"), n_expect))
+        if int(c.get("visible", 0)) + int(c.get("hidden", 0)) + int(c.get("undetermined", 0)) != int(c.get("total", -1)):
+            failed.append("visible+hidden+undetermined != total [%s]" % k)
+        if int(c.get("strong", 0)) > int(c.get("visible", 0)):
+            failed.append("strong > visible [%s]" % k)
+        if int(c.get("strong_exposed", 0)) > int(c.get("strong", 0)):
+            failed.append("strong_exposed > strong [%s]" % k)
+    ts = sorted(float(t) for t in thresholds)
+    gt = bw.get("gt") or {}
+    for a, b_ in zip(ts, ts[1:]):
+        if int(gt.get("%g" % b_, 0)) > int(gt.get("%g" % a, 0)):
+            failed.append("阈值单调性破坏：N(d>%g) > N(d>%g)" % (b_, a))
+    if brows and int(bw.get("rows_n")) is not None and int(bw.get("rows_n")) != len(brows):
+        failed.append("rows_n %s != 明细行数 %d" % (bw.get("rows_n"), len(brows)))
+    return dict(ok=not failed, failed=failed,
+                checks=["visible+hidden+undetermined=total", "strong_exposed<=strong<=visible",
+                        "threshold_monotone", "rows_n==brows"])
 
 
 def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THRESHOLDS,
@@ -485,6 +542,10 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     else:
         si = SI.check_file(str(obj), max_candidates=None, max_report=10 ** 9)
     V, faces, tris, t2p = si_geom.load_obj_tris(obj)
+    health = si_geom.mesh_health(V, tris)
+    if health["nonfinite_vertices"] or health["nonfinite_tris"]:
+        raise SystemExit("selfint_true_depth: 网格含 NaN/Inf（顶点 %d、三角 %d），拒绝给出结论"
+                         % (health["nonfinite_vertices"], health["nonfinite_tris"]))
     if len(tris) != int(si.get("triangles", -1)):
         raise SystemExit("selfint_true_depth: 三角数对不上（%d vs %s）——三角化顺序变了，先修口径"
                          % (len(tris), si.get("triangles")))
@@ -494,8 +555,26 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     diag_mm = float(si.get("diag", 0.0)) * 1000.0
 
     pairs, cmeta = collect_candidates(si, tri_part, line_mm, include_same, candidate_mode)
+    n_before_cap = len(pairs)
+    truncated = bool(max_pairs and n_before_cap > int(max_pairs))
     if max_pairs:
         pairs = pairs[:int(max_pairs)]
+    complete = bool(cmeta["complete"] and not truncated)
+    cand_gen = dict(mode=candidate_mode, filter_declared=cmeta["filter_declared"],
+                    filter_rule=cmeta["filter_rule"],
+                    evidence_total=cmeta["evidence_total"],
+                    candidates_before_filter=cmeta["candidates_before_filter"],
+                    candidates_eligible=cmeta["candidates_eligible"],
+                    candidates_after_filter=cmeta["candidates_after_filter"],
+                    same_part_excluded=cmeta["same_part_excluded"],
+                    missing_face_or_depth=cmeta["missing_face_or_depth"],
+                    truncated=truncated, complete=complete,
+                    formal_statistics_eligible=complete)
+    if not complete:
+        import sys as _sys
+        _sys.stderr.write("selfint_true_depth: 警告：候选集不完整（mode=%s, truncated=%s），"
+                          "本结果不得混入正式统计，只能标注为旧口径/截断对照\n"
+                          % (candidate_mode, truncated))
     if not pairs:
         rows, vrows = [], []
     else:
@@ -510,6 +589,8 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
         line_mm=float(line_mm), thresholds=[float(t) for t in thresholds],
         samples=samples, inside_mode=inside_mode, include_same=bool(include_same),
         candidate_mode=candidate_mode, old_below_line=cmeta["old_below_line"],
+        candidate_generation=cand_gen,
+        geometry_health=si_geom.mesh_health(V, tris),
         shell_audit=shell_audit(tris, tri_part),
         diag_mm=round(diag_mm, 3), pairs=len(rows),
         old_mm=_counts([r["old_depth_mm"] for r in rows], thresholds),
@@ -535,7 +616,8 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                                            min_dist=min(thresholds),
                                            boundary_near_mm=boundary_near_mm)
         if brows:
-            cls = {("%g" % t): dict(visible=0, hidden=0, strong=0, near_boundary=0,
+            cls = {("%g" % t): dict(total=0, visible=0, hidden=0, undetermined=0,
+                                   strong=0, near_boundary=0, opening_excluded=0,
                                    strong_exposed=0) for t in thresholds}
             for r in brows:
                 if r.get("visible") is None:
@@ -546,6 +628,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                 for t in thresholds:
                     if float(r["dist_mm"]) > float(t):
                         c = cls["%g" % t]
+                        c["total"] += 1
                         c["visible" if r["visible"] else "hidden"] += 1
                         if frac >= 0.15:
                             c["strong"] += 1
@@ -553,9 +636,15 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                                 c["strong_exposed"] += 1
                         if r["visible"] and near:
                             c["near_boundary"] += 1
+                            c["opening_excluded"] += 1
             summ["buried_w"]["visibility_gt"] = cls
             summ["buried_w"]["visibility_cfg"] = dict(dirs=int(vis_dirs), strong_frac=0.15,
                                                       boundary_near_mm=float(boundary_near_mm))
+            summ["buried_w"]["rows_n"] = len(brows)
+            inv = check_invariants(summ, brows, thresholds)
+            summ["invariants"] = inv
+            if not inv["ok"]:
+                raise SystemExit("selfint_true_depth: 统计不变量失败，拒绝出报告：%s" % inv["failed"])
     if write and outdir:
         os.makedirs(outdir, exist_ok=True)
         with open(os.path.join(outdir, "true_depth_pairs.csv"), "w", encoding="utf-8", newline="") as f:
@@ -580,8 +669,10 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             cols = ["vertex", "source_part", "target_shell", "dist_mm", "winding",
                     "inside_p", "inside_n", "x_mm", "y_mm", "z_mm"]
             if classify_visible:
-                cols += ["visible", "n_faces", "n_visible_faces", "vis_dirs", "vis_frac",
-                         "boundary_mm"]
+                cols += ["visible", "visibility_status", "vis_frac", "vis_dirs",
+                         "sampling_directions", "boundary_mm", "boundary_ambiguous",
+                         "opening_excluded", "convergence_status",
+                         "n_faces", "n_visible_faces"]
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for r in brows:

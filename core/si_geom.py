@@ -53,6 +53,35 @@ def load_obj_tris(path):
             np.asarray(t2p, dtype=np.int64))
 
 
+def mesh_health(V, T):
+    """网格数值健康检查（几何可信边界）：非有限坐标、零面积退化三角。
+
+    退化判定用尺度相关容差：0.5*|cross| <= 1e-12 * diag^2 记退化（diag=包围盒对角线）。
+    只报事实，不改几何；调用方决定是否拒算或降级。
+    """
+    V = np.asarray(V, dtype=np.float64)
+    T = np.asarray(T, dtype=np.int64)
+    finite_v = np.isfinite(V).all(axis=1)
+    nonfinite_v = int((~finite_v).sum())
+    nonfinite_t = 0
+    degenerate = 0
+    diag = 1.0
+    if len(V):
+        ext = V[finite_v].max(axis=0) - V[finite_v].min(axis=0) if finite_v.any() else np.zeros(3)
+        diag = float(np.linalg.norm(ext)) or 1.0
+    if len(T):
+        tri_ok = finite_v[T].all(axis=1)
+        nonfinite_t = int((~tri_ok).sum())
+        if tri_ok.any():
+            A, B, C = V[T[tri_ok, 0]], V[T[tri_ok, 1]], V[T[tri_ok, 2]]
+            area2 = np.linalg.norm(np.cross(B - A, C - A), axis=1)  # 2*面积
+            degenerate = int((0.5 * area2 <= 1e-12 * diag * diag).sum())
+    return dict(n_verts=int(len(V)), n_tris=int(len(T)),
+                nonfinite_vertices=nonfinite_v, nonfinite_tris=nonfinite_t,
+                degenerate_tris=degenerate, diag=diag,
+                note="degenerate=0.5*|cross| <= 1e-12*diag^2；数值不确定只报事实，不默认成 0")
+
+
 def tri_part_ids(tris, vertex_comp, n_verts=None):
     """每个三角的连通件号（行内 3 个顶点的多数票；平票取先出现者）。
 

@@ -258,14 +258,102 @@ class T(unittest.TestCase):
         ]}
         tri_part = np.asarray([0, 0, 1, 1], dtype=np.int64)
         p_def, m_def = TD.collect_candidates(si, tri_part, 5.0)
+        p_old, m_old = TD.collect_candidates(si, tri_part, 5.0, candidate_mode="old_gt_line")
         p_all, m_all = TD.collect_candidates(si, tri_part, 5.0, candidate_mode="all_cross")
-        self.assertEqual(1, len(p_def))
-        self.assertEqual(0, m_def["old_below_line"])
+        self.assertEqual(2, len(p_def), "默认候选口径固定为 all_cross")
+        self.assertEqual("all_cross", m_def["candidate_mode"])
+        self.assertTrue(m_def["complete"])
+        self.assertFalse(m_def["filter_declared"])
+        self.assertEqual(2, m_def["candidates_after_filter"])
+        self.assertEqual(1, len(p_old), "旧预过滤必须显式声明")
+        self.assertTrue(m_old["filter_declared"])
+        self.assertFalse(m_old["complete"])
+        self.assertEqual(2, m_old["candidates_before_filter"])
+        self.assertEqual(1, m_old["candidates_after_filter"])
         self.assertEqual(2, len(p_all), "all_cross 收齐旧口径在线上下的跨件对")
         self.assertEqual(1, m_all["old_below_line"])
         with self.assertRaises(ValueError):
             TD.analyze(self._obj_with([], []), outdir=None, write=False,
                        candidate_mode="whatever")
+
+    def test_candidate_gate_marks_prefilter_not_formal(self):
+        """非 all_cross 或截断的结果：标记 formal_statistics_eligible=False，不得混入正式统计。"""
+        si = {"diag": 0.1, "triangles": 4, "evidence": [
+            {"face_a": 0, "face_b": 2, "depth_rel": 0.01},
+            {"face_a": 1, "face_b": 3, "depth_rel": 0.01},
+        ]}
+        tp = np.asarray([0, 0, 1, 1], dtype=np.int64)
+        pairs, meta = TD.collect_candidates(si, tp, 5.0, candidate_mode="old_gt_line")
+        self.assertEqual([], pairs)
+        self.assertFalse(meta["complete"])
+        self.assertTrue(meta["filter_declared"])
+        self.assertEqual(2, meta["candidates_before_filter"])
+        self.assertEqual(0, meta["candidates_after_filter"])
+        p_all, meta_all = TD.collect_candidates(si, tp, 5.0)
+        self.assertEqual(2, len(p_all))
+        self.assertTrue(meta_all["complete"])
+
+    def test_mesh_health_flags_nan_and_degenerate(self):
+        V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+        T = np.array([[0, 1, 2], [0, 1, 3], [0, 0, 1]], dtype=np.int64)  # 最后一枚零面积
+        h = si_geom.mesh_health(V, T)
+        self.assertEqual(0, h["nonfinite_vertices"])
+        self.assertEqual(1, h["degenerate_tris"])
+        V2 = V.copy(); V2[0, 0] = float("nan")
+        h2 = si_geom.mesh_health(V2, T[:2])
+        self.assertGreaterEqual(h2["nonfinite_vertices"], 1)
+
+    def test_classify_visible_records_explicit_states_and_invariants(self):
+        """可见性写出 sampled_visible/sampled_hidden、边界与开口排除状态；守恒不变量通过。"""
+        d = tempfile.mkdtemp()
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        p = self._obj_with(extra_v, [(9, 10, 11)])
+        od = os.path.join(d, "out")
+        r = TD.analyze(p, outdir=od, write=True, classify_visible=True, vis_dirs=16)
+        s = r["summary"]
+        self.assertTrue(s["invariants"]["ok"], s["invariants"]["failed"])
+        self.assertTrue(s["candidate_generation"]["complete"])
+        self.assertTrue(s["candidate_generation"]["formal_statistics_eligible"])
+        for k, c in s["buried_w"]["visibility_gt"].items():
+            self.assertEqual(c["total"], c["visible"] + c["hidden"] + c["undetermined"])
+            self.assertLessEqual(c["strong_exposed"], c["strong"])
+        with open(os.path.join(od, "buried_vertices.csv"), encoding="utf-8") as f:
+            rd = list(csv.DictReader(f))
+        vis_rows = [x for x in rd if x.get("visibility_status")]
+        for x in vis_rows:
+            self.assertIn(x["visibility_status"], ("sampled_visible", "sampled_hidden"))
+            self.assertIn(x["convergence_status"], ("single_density",))
+        self.assertEqual(len(vis_rows), s["buried_w"]["rows_n"])
+
+    def test_invariants_reject_bad_counts(self):
+        summ = dict(buried_w=dict(gt={"5": 3, "13": 5},
+                                  visibility_gt={"5": dict(total=2, visible=2, hidden=0, undetermined=0, strong=1, strong_exposed=2)},
+                                  rows_n=2),
+                    )
+        brows = [dict(dist_mm=6.0, visible=True), dict(dist_mm=7.0, visible=True)]
+        inv = TD.check_invariants(summ, brows, (5.0, 13.0))
+        self.assertFalse(inv["ok"])
+        self.assertTrue(any("单调" in x for x in inv["failed"]))
+        self.assertTrue(any("strong" in x for x in inv["failed"]))
+
+    def test_adversarial_deep_buried_caught_only_by_all_cross(self):
+        """对抗性回归：旧平面口径预过滤会丢的深埋对，all_cross 仍收进并量出 ~10 mm 真深度。"""
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        p = self._obj_with(extra_v, [(9, 10, 11)])
+        V, faces, tris, _ = si_geom.load_obj_tris(p)
+        tp = np.zeros(len(tris), dtype=np.int64)
+        tp[12] = 1                     # 立方体 0..11 为件 0，内部三角 12 为件 1
+        diag = float(np.linalg.norm(V.max(axis=0) - V.min(axis=0)))
+        si = {"diag": diag, "triangles": len(tris), "evidence": [
+            {"face_a": 12, "face_b": 0, "depth_rel": 0.0001 / max(diag * 1000.0, 1e-9),
+             "pen_depth": 0.0001, "out_depth": 0.0, "position": [0.01, 0.01, 0.01]},
+        ]}
+        p_old, m_old = TD.collect_candidates(si, tp, 5.0, candidate_mode="old_gt_line")
+        p_all, m_all = TD.collect_candidates(si, tp, 5.0)
+        self.assertEqual(0, len(p_old), "旧预过滤按平面距离 <= 5 mm 会漏掉")
+        self.assertEqual(1, len(p_all), "默认 all_cross 必须收进该对")
+        rows, _ = TD.measure_pairs(V, tris, tp, p_all)
+        self.assertAlmostEqual(10.0, rows[0]["true_depth_w_mm"], 1)
 
     def test_buried_vertices_dedup_fanout(self):
         """同一顶点对同一目标壳的多条 pair 只算一次，取最大距离；换目标壳另算；非顶点采样各自算。"""
