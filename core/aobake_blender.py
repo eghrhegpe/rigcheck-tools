@@ -83,3 +83,18 @@ def bake_ao(ob, res, samples, dist_m, path, *, margin=0, inside=False, only_loca
     img.file_format = "PNG"
     img.save()
     return np.array(img.pixels[:], dtype=np.float32).reshape(res, res, 4)[..., 0]
+
+
+def build_uv_mesh(name, vertices, faces, uv=None):
+    """Create the AO probes’ Blender mesh with one UV layer in loop order."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], [tuple(face) for face in faces])
+    mesh.validate()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    layer = mesh.uv_layers.new(name="UVMap")
+    if uv is not None:
+        for i, value in enumerate(uv):
+            layer.data[i].uv = value
+    mesh.update()
+    return obj

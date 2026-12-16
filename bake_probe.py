@@ -32,7 +32,7 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from core.aobake_blender import bake_ao as _shared_bake_ao
+from core.aobake_blender import bake_ao as _shared_bake_ao, build_uv_mesh
 import numpy as np
 
 MARGIN = ["0.001"]
@@ -43,17 +43,8 @@ from core.mesh_io import load_probe_obj as load_obj
 
 
 def build(name, V, F, uv=None):
-    me = bpy.data.meshes.new(name)
-    me.from_pydata(V, [], [tuple(f) for f in F])
-    me.validate()
-    ob = bpy.data.objects.new(name, me)
-    bpy.context.collection.objects.link(ob)
-    lay = me.uv_layers.new(name="UVMap")
-    if uv is not None:
-        for i, val in enumerate(uv):
-            lay.data[i].uv = val
-    me.update()
-    return ob, me
+    obj = build_uv_mesh(name, V, F, uv)
+    return obj, obj.data
 
 
 def smart_uv(ob):
