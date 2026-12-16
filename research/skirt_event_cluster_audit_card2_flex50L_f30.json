@@ -1,0 +1,643 @@
+{
+ "schema": "skirt_event_cluster_audit/1",
+ "readonly": true,
+ "compression": {
+  "raw_intersections": 136,
+  "events": 62,
+  "ratio": 2.194,
+  "compression_is_not_correctness": true
+ },
+ "identity": {
+  "recomputed_mismatch": 0,
+  "all_ids_recomputable_offline": true,
+  "algorithm_revision": "b060641e7c546583"
+ },
+ "on_surface": {
+  "max_mm": 2.1e-05,
+  "all_on_body_surface": true
+ },
+ "clusters": [
+  {
+   "event_id": "01b43a508d93ddfa",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 1.739
+  },
+  {
+   "event_id": "04498ef736da874e",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 2e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "05c466f58886cfcd",
+   "members": 4,
+   "member_ids_unique": 4,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 7.276
+  },
+  {
+   "event_id": "06130c87608cb265",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 1.619
+  },
+  {
+   "event_id": "0703509cf9a468e1",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 8.458
+  },
+  {
+   "event_id": "0b96e4c51dd38c58",
+   "members": 4,
+   "member_ids_unique": 4,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 0.509
+  },
+  {
+   "event_id": "0c8bf806c587f2d3",
+   "members": 5,
+   "member_ids_unique": 5,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 7e-06,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 0.308
+  },
+  {
+   "event_id": "0d7394875a3196b5",
+   "members": 4,
+   "member_ids_unique": 4,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 2.1e-05,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 1.922
+  },
+  {
+   "event_id": "0dfcf4e901720c90",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "16a64ef913cc576b",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "17faec9cc633a647",
+   "members": 4,
+   "member_ids_unique": 4,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "1b4c9930752f595f",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 1.739
+  },
+  {
+   "event_id": "1bfc29e39d160e52",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 4.358
+  },
+  {
+   "event_id": "1fc942272341d1bd",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 7e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "1fe4bc95d51c809f",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 12.079
+  },
+  {
+   "event_id": "2090487ad6080663",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 2e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "220c7a59e16c55b6",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "22bd6daf233edd28",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1.1e-05,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 8.417
+  },
+  {
+   "event_id": "275a3b1272019cf2",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 3.329
+  },
+  {
+   "event_id": "280aa1dd1bccff82",
+   "members": 4,
+   "member_ids_unique": 4,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1.7e-05,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "2a5a4c5911177d0f",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "2af3977f09e3017e",
+   "members": 4,
+   "member_ids_unique": 4,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "2c0f6a370aa5961f",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 7.399
+  },
+  {
+   "event_id": "2d15a1319109ee95",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "2e6a9fd02d090136",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 3.96
+  },
+  {
+   "event_id": "2e71f16250bcd5e6",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 1.387
+  },
+  {
+   "event_id": "3421cc6ee230ffa0",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 7.511
+  },
+  {
+   "event_id": "3601ac151e67bcf6",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 2.989
+  },
+  {
+   "event_id": "3f38fb4fedfd9354",
+   "members": 5,
+   "member_ids_unique": 5,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "3fbb7d0153ca6d4a",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "481e2656f7cfd381",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "4c7229f1b4ecf879",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 2e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "5246d09511c8b978",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 2.755
+  },
+  {
+   "event_id": "586e6f9086f4122f",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 2.508
+  },
+  {
+   "event_id": "5b6dd74aba192bba",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 2.508
+  },
+  {
+   "event_id": "62b178e6804e5d24",
+   "members": 7,
+   "member_ids_unique": 7,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1.5e-05,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 3.06
+  },
+  {
+   "event_id": "6427da54d53a6da3",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 2e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "6ef903ad337c2e2e",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "6fb2952df7e86d3a",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "6fbc32c4ad37f2eb",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 8e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 2.057
+  },
+  {
+   "event_id": "7a770cdba9b555db",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "7b93e75248e54a04",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 4e-06,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 3.329
+  },
+  {
+   "event_id": "7c35c261848351e5",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 7e-06,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 5.455
+  },
+  {
+   "event_id": "7c9a84260766cf3c",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 8e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 2.4
+  },
+  {
+   "event_id": "7d36a729973c24e7",
+   "members": 3,
+   "member_ids_unique": 3,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 1.17
+  },
+  {
+   "event_id": "81c26093896dd5f6",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 1.883
+  },
+  {
+   "event_id": "8db1296a1a7e9384",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 1.619
+  },
+  {
+   "event_id": "94f070543e1a7059",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 2e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "a35a8c518846700e",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "a51589e11268bf5b",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 4.358
+  },
+  {
+   "event_id": "ab891e1e0ab612f1",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 7e-06,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 1.619
+  },
+  {
+   "event_id": "b9392bc23c0be327",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "cdcd8ba3ed5170c6",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1.8e-05,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 2.057
+  },
+  {
+   "event_id": "d16fbc0caf3093e7",
+   "members": 2,
+   "member_ids_unique": 2,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 5.474
+  },
+  {
+   "event_id": "d228ee3169d4de61",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 2.755
+  },
+  {
+   "event_id": "db2100d705f1d4f3",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 7.511
+  },
+  {
+   "event_id": "e2f77c5c7242a3fa",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 1.8e-05,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 2.989
+  },
+  {
+   "event_id": "e5fb1f3bc912db89",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 2.4
+  },
+  {
+   "event_id": "f11f19b6a71773d7",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "f2a14abe47651a9d",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "f595e28cd44dc56b",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "UNASSOCIATED",
+   "depth_mm": 0.0
+  },
+  {
+   "event_id": "fef7dd36700a6973",
+   "members": 1,
+   "member_ids_unique": 1,
+   "recomputed_id_matches": true,
+   "on_surface_distance_mm": 0.0,
+   "has_barycentric": true,
+   "region": "knee",
+   "depth_mm": 3.96
+  }
+ ],
+ "more_than_one_member": 38,
+ "note": "去重规则是 5mm 贪心聚类，按 event_id 排序，确定性；成员映射全量保留在 events 文件的 member_event_ids 里"
+}

@@ -1,0 +1,116 @@
+{
+ "schema": "skirt_truth_semantics_report/1",
+ "readonly": true,
+ "region": "knee",
+ "truth_identity": {
+  "points": 5,
+  "source": "audit 逐点复核，未重采样、未移动点",
+  "depth_consistency_mm": 0.001
+ },
+ "denominators": {
+  "all_points": 5,
+  "surface_crossing_denominator": 5,
+  "deep_interior_denominator": 5,
+  "both": 5,
+  "surface_only": 0,
+  "deep_only": 0,
+  "unclassified": 0,
+  "unclassified_never_in_denominator": true
+ },
+ "recall_surface": 0.0,
+ "recall_surface_detail": {
+  "tp": 0,
+  "fn": 5,
+  "denominator": 5
+ },
+ "recall_deep": "UNSUPPORTED_CAPABILITY",
+ "recall_deep_why": "当前代理只声明表面覆盖查询能力，深埋检测没有对应代理/判据；记 0 会伪造缺陷，记 1 会伪造能力，因此返回 UNSUPPORTED_CAPABILITY",
+ "deep_interior_count": 5,
+ "deep_interior_max_depth_mm": 89.708,
+ "sensitivity_deep_mm": {
+  "20mm": {
+   "deep_interior_denominator": 5,
+   "both": 5,
+   "deep_only": 0
+  },
+  "30mm": {
+   "deep_interior_denominator": 5,
+   "both": 5,
+   "deep_only": 0
+  },
+  "50mm": {
+   "deep_interior_denominator": 5,
+   "both": 5,
+   "deep_only": 0
+  }
+ },
+ "rows": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "region": "knee",
+   "inside_depth_mm": 89.708,
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "covered": false,
+   "counts_in_surface": true,
+   "counts_in_deep": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "region": "knee",
+   "inside_depth_mm": 86.546,
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "covered": false,
+   "counts_in_surface": true,
+   "counts_in_deep": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "region": "knee",
+   "inside_depth_mm": 83.463,
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "covered": false,
+   "counts_in_surface": true,
+   "counts_in_deep": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "region": "knee",
+   "inside_depth_mm": 79.157,
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "covered": false,
+   "counts_in_surface": true,
+   "counts_in_deep": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "region": "knee",
+   "inside_depth_mm": 83.304,
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "covered": false,
+   "counts_in_surface": true,
+   "counts_in_deep": true
+  }
+ ],
+ "formal_recall_untouched": true,
+ "note": "本报告只给分母对照与分类证据，不改变正式 Recall 口径；分类变更需人工审查后另行冻结"
+}

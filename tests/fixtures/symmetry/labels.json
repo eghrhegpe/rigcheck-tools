@@ -1,11 +1,11 @@
 {
- "note": "真值只描述几何：哪一带左右面积明显不等量。不给语义。",
+ "note": "真值只描述几何。SCREEN_* 只表示筛查结论，不给语义、不代表对称已确认。",
  "sym.obj": {
-  "verdict": "BILATERAL_OK",
+  "verdict": "SCREEN_PASS",
   "flagged_bands_mm": []
  },
  "asym_upper.obj": {
-  "verdict": "BILATERAL_ASYMMETRIC",
+  "verdict": "SCREEN_FLAG",
   "flagged_bands_mm": [
    [
     15,
@@ -14,7 +14,7 @@
   ]
  },
  "asym_rot90.obj": {
-  "verdict": "BILATERAL_ASYMMETRIC",
+  "verdict": "SCREEN_FLAG",
   "flagged_bands_mm": [
    [
     15,
@@ -24,7 +24,7 @@
   "side_axis": "z"
  },
  "asym_equiv_area.obj": {
-  "verdict": "BILATERAL_ASYMMETRIC",
+  "verdict": "SCREEN_FLAG",
   "flagged_bands_mm": [
    [
     15,
@@ -34,14 +34,14 @@
   "why": "两侧侧面积相同、形状不同：面积 delta 应小，形状远点应大"
  },
  "one_side.obj": {
-  "verdict": "BILATERAL_ASYMMETRIC",
-  "flagged_bands_mm": [
-   [
-    0,
-    15
-   ]
-  ],
-  "why": "单体网格用 bbox 中线切，必然跨中线；只要求不崩、不判 OK"
+  "verdict": "SCREEN_FLAG",
+  "flagged_bands_mm": []
+ },
+ "ambiguous_axis.obj": {
+  "verdict": "SCREEN_INDETERMINATE",
+  "flagged_bands_mm": [],
+  "side_axis": null,
+  "why": "左右/前后跨度 80 vs 79，差 1.3% <5%，不许强猜轴"
  },
  "bands": [
   [

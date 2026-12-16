@@ -198,15 +198,26 @@ def _status(exp):
 
 
 def _repro_digest(exp):
-    """重跑校验用：只吃数值与身份，不吃时间戳。"""
-    payload = {"cells": [{"asset": a["asset_id"], "fam": c["motion_family"],
-                          "pose": c["pose_class"], "dir": c["direction"],
-                          "peak": {m: c["modes"][m]["peak_mm"] for m in MODES},
-                          "pts": {m: c["modes"][m]["points_at_peak"] for m in MODES},
-                          "proto": {m: c["modes"][m]["protocol_id"] for m in MODES}}
-                         for a in exp["assets"] for c in a["cells"]],
-               "identity": [{"asset": a["asset_id"], "id": a.get("identity")} for a in exp["assets"]]}
-    return {"digest": XI.digest(payload), "how": "同参重跑必须得到同一 digest；不同即实验不可复现"}
+    """两个 digest 各证一件事，不合并：
+      measurement_digest = 数值（峰值/点数/protocol_id）→ 证明「测出来的数没变」
+      identity_digest    = 身份块（资产三身份 + 逐格工况身份 + 侧别字段）→ 证明「测的是同一件东西」
+    只加身份字段时：measurement 不变、identity 必变；这才是正确的组合。
+    """
+    measurement = {"cells": [{"asset": a["asset_id"], "fam": c["motion_family"],
+                              "pose": c["pose_class"], "dir": c["direction"],
+                              "peak": {m: c["modes"][m]["peak_mm"] for m in MODES},
+                              "pts": {m: c["modes"][m]["points_at_peak"] for m in MODES},
+                              "proto": {m: c["modes"][m]["protocol_id"] for m in MODES}}
+                             for a in exp["assets"] for c in a["cells"]]}
+    identity = {"assets": [{"asset": a["asset_id"], "id": a.get("identity")} for a in exp["assets"]],
+                "cells": [{"asset": a["asset_id"], "fam": c["motion_family"],
+                           "pose": c["pose_class"], "dir": c["direction"],
+                           "ident": {m: c["modes"][m].get("identity") for m in MODES}}
+                          for a in exp["assets"] for c in a["cells"]]}
+    return {"measurement_digest": XI.digest(measurement),
+            "identity_digest": XI.digest(identity),
+            "how": ("同参重跑：measurement_digest 必须相同；换身份（含侧别字段）时 identity_digest 必须变。"
+                    "两个 digest 不许互相顶替")}
 
 
 def _summary(exp):
@@ -250,6 +261,8 @@ def main(argv=None):
                     help="绑定身份锁（默认第九轮 v3）")
     ap.add_argument("--side-table", default=None,
                     help="静置几何审计得到的侧别表；给了就在每格身份块里带 direction_id+anatomical_side")
+    ap.add_argument("--expect-identity-digest", default=None,
+                    help="给了就要求 identity_digest 与之一致（换身份时应当不同，故意用来看差异）")
     ap.add_argument("--expect-digest", default=None,
                     help="重跑校验：给定 digest 必须复现，否则退出码 4")
     a = ap.parse_args(argv)
@@ -285,15 +298,20 @@ def main(argv=None):
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(exp, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     tmp.replace(out)
-    print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f status=%s digest=%s" % (
+    rep = exp["summary"]["reproducibility"]
+    print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f status=%s measurement=%s identity=%s" % (
         out, exp["summary"].get("cells", 0),
         exp["summary"]["worst_static"]["peak_mm"], exp["summary"]["worst_bone_follow"]["peak_mm"],
-        exp["summary"]["status"], exp["summary"]["reproducibility"]["digest"]))
+        exp["summary"]["status"], rep["measurement_digest"], rep["identity_digest"]))
     if env_digest := a.expect_digest:
-        got = exp["summary"]["reproducibility"]["digest"]
+        got = exp["summary"]["reproducibility"]["measurement_digest"]
         if got != env_digest:
             print("× 重跑不可复现：期望 %s，实得 %s" % (env_digest, got))
             return 4
+    if a.expect_identity_digest and exp["summary"]["reproducibility"]["identity_digest"] != a.expect_identity_digest:
+        print("× 身份 digest 不符：期望 %s，实得 %s" % (
+            a.expect_identity_digest, exp["summary"]["reproducibility"]["identity_digest"]))
+        return 4
     if exp["summary"]["status"] == "IDENTITY_REJECTED":
         bad = [(c["motion_family"], c["pose_class"], c["direction"], c.get("identity_error"))
                for aa in exp["assets"] for c in aa["cells"] if c.get("status") == "IDENTITY_REJECTED"]

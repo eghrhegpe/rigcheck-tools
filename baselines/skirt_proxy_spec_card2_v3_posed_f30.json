@@ -1,0 +1,238 @@
+{
+ "schema": "skirt_proxy_spec/1",
+ "armature": "RIG-geo",
+ "armature_world_z": -0.03,
+ "proxies": [
+  {
+   "id": "thigh_leg_L",
+   "type": "capsule",
+   "bone": "DEF-thigh.R",
+   "segment": "thigh",
+   "mesh": "leg_L",
+   "a": [
+    -0.030762,
+    -0.0,
+    -0.05
+   ],
+   "b": [
+    -0.030762,
+    -0.0,
+    -0.24
+   ],
+   "radius_m": 0.083098,
+   "tol_mm": 0.0,
+   "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_L:group=DEF-thigh.R:n=291:rest_pose",
+   "approx": true,
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "LEFT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-thigh.R",
+   "proxy_axis_source": "BONE_HEAD_TAIL/posed_frame",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=291)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+   "rest_a": [
+    -0.030762,
+    -0.0,
+    -0.05
+   ],
+   "rest_b": [
+    -0.030762,
+    -0.0,
+    -0.24
+   ],
+   "pose_endpoint_shift_mm": {
+    "a": 0.0,
+    "b": 0.0
+   },
+   "proxy_pose_identity": {
+    "frame": 30,
+    "bone": "DEF-thigh.L",
+    "angle_deg": 40.909,
+    "axis": "lat",
+    "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat"
+   }
+  },
+  {
+   "id": "shin_leg_L",
+   "type": "capsule",
+   "bone": "DEF-shin.R",
+   "segment": "shin",
+   "mesh": "leg_L",
+   "a": [
+    -0.030762,
+    -0.0,
+    -0.24
+   ],
+   "b": [
+    -0.030762,
+    -0.0,
+    -0.43
+   ],
+   "radius_m": 0.051497,
+   "tol_mm": 0.0,
+   "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_L:group=DEF-shin.R:n=182:rest_pose",
+   "approx": true,
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "LEFT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-shin.R",
+   "proxy_axis_source": "BONE_HEAD_TAIL/posed_frame",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=182)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+   "rest_a": [
+    -0.030762,
+    -0.0,
+    -0.24
+   ],
+   "rest_b": [
+    -0.030762,
+    -0.0,
+    -0.43
+   ],
+   "pose_endpoint_shift_mm": {
+    "a": 0.0,
+    "b": 0.0
+   },
+   "proxy_pose_identity": {
+    "frame": 30,
+    "bone": "DEF-thigh.L",
+    "angle_deg": 40.909,
+    "axis": "lat",
+    "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat"
+   }
+  },
+  {
+   "id": "thigh_leg_R",
+   "type": "capsule",
+   "bone": "DEF-thigh.L",
+   "segment": "thigh",
+   "mesh": "leg_R",
+   "a": [
+    0.030762,
+    -0.0,
+    -0.05
+   ],
+   "b": [
+    0.030762,
+    0.124424,
+    -0.193592
+   ],
+   "radius_m": 0.088765,
+   "tol_mm": 0.0,
+   "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:group=DEF-thigh.L:n=251:rest_pose",
+   "approx": true,
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "RIGHT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-thigh.L",
+   "proxy_axis_source": "BONE_HEAD_TAIL/posed_frame",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=251)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+   "rest_a": [
+    0.030762,
+    -0.0,
+    -0.05
+   ],
+   "rest_b": [
+    0.030762,
+    -0.0,
+    -0.24
+   ],
+   "pose_endpoint_shift_mm": {
+    "a": 0.0,
+    "b": 132.797
+   },
+   "proxy_pose_identity": {
+    "frame": 30,
+    "bone": "DEF-thigh.L",
+    "angle_deg": 40.909,
+    "axis": "lat",
+    "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat"
+   }
+  },
+  {
+   "id": "shin_leg_R",
+   "type": "capsule",
+   "bone": "DEF-shin.L",
+   "segment": "shin",
+   "mesh": "leg_R",
+   "a": [
+    0.030762,
+    0.124424,
+    -0.193592
+   ],
+   "b": [
+    0.030762,
+    0.248847,
+    -0.337185
+   ],
+   "radius_m": 0.050929,
+   "tol_mm": 0.0,
+   "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:group=DEF-shin.L:n=184:rest_pose",
+   "approx": true,
+   "approx_note": "胶囊是腿网格的解析近似（P90 半径），不是资产自带碰撞体",
+   "anatomical_side": "RIGHT",
+   "anatomical_side_source": "REST_MESH_CENTROID_X",
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_geometry_type": "CAPSULE",
+   "proxy_driver_bone": "DEF-shin.L",
+   "proxy_axis_source": "BONE_HEAD_TAIL/posed_frame",
+   "proxy_radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=184)",
+   "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+   "rest_a": [
+    0.030762,
+    -0.0,
+    -0.24
+   ],
+   "rest_b": [
+    0.030762,
+    -0.0,
+    -0.43
+   ],
+   "pose_endpoint_shift_mm": {
+    "a": 132.797,
+    "b": 265.593
+   },
+   "proxy_pose_identity": {
+    "frame": 30,
+    "bone": "DEF-thigh.L",
+    "angle_deg": 40.909,
+    "axis": "lat",
+    "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat"
+   }
+  }
+ ],
+ "absent": [
+  {
+   "id": "pelvis_glute",
+   "reason": "GEOMETRY_ABSENT_IN_ASSET",
+   "note": "对象清单里无 pelvis/glute/hip 网格；腰臀真值目前没有代理可查，不得用肢体胶囊替代"
+  }
+ ],
+ "derivation": {
+  "radius_percentile": 90.0,
+  "weight_threshold": 0.5,
+  "pose": "rest（frame 1，未驱动）"
+ },
+ "pose_binding": {
+  "frame": 30,
+  "driver_bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "angle_amplitude_deg": 50.0,
+  "axis": "lat",
+  "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]",
+  "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat",
+  "endpoint_source": "EVALUATED_POSE_BONE_HEAD_TAIL_IN_WORLD",
+  "coordinate_frame": "blender-scene-world/+Z-up/meters",
+  "radius_policy": "FROZEN_FROM_REST_SPEC（本轮只更新轴线端点）",
+  "pose_transform_digest": "9105cc682dbad9bf",
+  "proxy_geometry_digest": "5c4fa689fe7ed922",
+  "proxy_radius_revision": "406c7141b767bbf5"
+ }
+}

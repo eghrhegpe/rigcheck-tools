@@ -1,0 +1,1450 @@
+{
+ "schema": "skirt_proxy_shape_audit/1",
+ "readonly": true,
+ "note": "只读形状诊断：不含 candidate_radius，不修改 spec；用于区分『形状错』与『构造规则/负样本定义错』",
+ "miss_audit": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2621|r:thigh",
+   "region": "thigh",
+   "depth_mm": 22.859,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 113.89,
+     "surface_signed_mm": 30.79,
+     "endpoint_a_mm": 162.74,
+     "endpoint_b_mm": 135.68,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 135.68,
+     "surface_signed_mm": 84.19,
+     "endpoint_a_mm": 135.68,
+     "endpoint_b_mm": 287.29,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 69.08,
+     "surface_signed_mm": -19.68,
+     "endpoint_a_mm": 135.23,
+     "endpoint_b_mm": 101.05,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 101.05,
+     "surface_signed_mm": 50.12,
+     "endpoint_a_mm": 101.05,
+     "endpoint_b_mm": 272.64,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -19.68,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2625|r:thigh",
+   "region": "thigh",
+   "depth_mm": 18.835,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 112.11,
+     "surface_signed_mm": 29.01,
+     "endpoint_a_mm": 159.35,
+     "endpoint_b_mm": 135.87,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 135.87,
+     "surface_signed_mm": 84.38,
+     "endpoint_a_mm": 135.87,
+     "endpoint_b_mm": 289.36,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 69.21,
+     "surface_signed_mm": -19.55,
+     "endpoint_a_mm": 132.71,
+     "endpoint_b_mm": 103.36,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 103.36,
+     "surface_signed_mm": 52.43,
+     "endpoint_a_mm": 103.36,
+     "endpoint_b_mm": 275.6,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -19.55,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2632|r:thigh",
+   "region": "thigh",
+   "depth_mm": 21.805,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 108.88,
+     "surface_signed_mm": 25.78,
+     "endpoint_a_mm": 161.87,
+     "endpoint_b_mm": 129.56,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 129.56,
+     "surface_signed_mm": 78.07,
+     "endpoint_a_mm": 129.56,
+     "endpoint_b_mm": 282.09,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 68.06,
+     "surface_signed_mm": -20.7,
+     "endpoint_a_mm": 137.76,
+     "endpoint_b_mm": 97.8,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 97.8,
+     "surface_signed_mm": 46.87,
+     "endpoint_a_mm": 97.8,
+     "endpoint_b_mm": 268.98,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -20.7,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2636|r:thigh",
+   "region": "thigh",
+   "depth_mm": 18.967,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 105.06,
+     "surface_signed_mm": 21.97,
+     "endpoint_a_mm": 156.53,
+     "endpoint_b_mm": 128.49,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 128.49,
+     "surface_signed_mm": 76.99,
+     "endpoint_a_mm": 128.49,
+     "endpoint_b_mm": 284.11,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 66.75,
+     "surface_signed_mm": -22.02,
+     "endpoint_a_mm": 133.86,
+     "endpoint_b_mm": 99.63,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 99.63,
+     "surface_signed_mm": 48.7,
+     "endpoint_a_mm": 99.63,
+     "endpoint_b_mm": 272.28,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -22.02,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2663|r:thigh",
+   "region": "thigh",
+   "depth_mm": 10.974,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 95.73,
+     "surface_signed_mm": 12.63,
+     "endpoint_a_mm": 138.09,
+     "endpoint_b_mm": 131.73,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 131.73,
+     "surface_signed_mm": 80.23,
+     "endpoint_a_mm": 131.73,
+     "endpoint_b_mm": 296.37,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 63.01,
+     "surface_signed_mm": -25.76,
+     "endpoint_a_mm": 117.78,
+     "endpoint_b_mm": 110.26,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 110.26,
+     "surface_signed_mm": 59.33,
+     "endpoint_a_mm": 110.26,
+     "endpoint_b_mm": 287.47,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -25.76,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2667|r:thigh",
+   "region": "thigh",
+   "depth_mm": 27.418,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 95.99,
+     "surface_signed_mm": 12.89,
+     "endpoint_a_mm": 156.53,
+     "endpoint_b_mm": 116.69,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 116.69,
+     "surface_signed_mm": 65.19,
+     "endpoint_a_mm": 116.69,
+     "endpoint_b_mm": 273.74,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 61.46,
+     "surface_signed_mm": -27.31,
+     "endpoint_a_mm": 138.08,
+     "endpoint_b_mm": 90.44,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 90.44,
+     "surface_signed_mm": 39.52,
+     "endpoint_a_mm": 90.44,
+     "endpoint_b_mm": 263.62,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -27.31,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2696|r:thigh",
+   "region": "thigh",
+   "depth_mm": 35.876,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 91.44,
+     "surface_signed_mm": 8.34,
+     "endpoint_a_mm": 160.96,
+     "endpoint_b_mm": 108.04,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 108.04,
+     "surface_signed_mm": 56.54,
+     "endpoint_a_mm": 108.04,
+     "endpoint_b_mm": 263.89,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 57.58,
+     "surface_signed_mm": -31.19,
+     "endpoint_a_mm": 144.44,
+     "endpoint_b_mm": 81.4,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 81.4,
+     "surface_signed_mm": 30.47,
+     "endpoint_a_mm": 81.4,
+     "endpoint_b_mm": 254.14,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -31.19,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2700|r:thigh",
+   "region": "thigh",
+   "depth_mm": 16.312,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 91.88,
+     "surface_signed_mm": 8.78,
+     "endpoint_a_mm": 138.43,
+     "endpoint_b_mm": 126.16,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 126.16,
+     "surface_signed_mm": 74.67,
+     "endpoint_a_mm": 126.16,
+     "endpoint_b_mm": 291.33,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 60.36,
+     "surface_signed_mm": -28.41,
+     "endpoint_a_mm": 119.85,
+     "endpoint_b_mm": 105.44,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 105.44,
+     "surface_signed_mm": 54.51,
+     "endpoint_a_mm": 105.44,
+     "endpoint_b_mm": 282.97,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -28.41,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:2701|r:thigh",
+   "region": "thigh",
+   "depth_mm": 19.231,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 87.53,
+     "surface_signed_mm": 4.44,
+     "endpoint_a_mm": 135.31,
+     "endpoint_b_mm": 123.28,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 123.28,
+     "surface_signed_mm": 71.79,
+     "endpoint_a_mm": 123.28,
+     "endpoint_b_mm": 290.32,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 57.35,
+     "surface_signed_mm": -31.42,
+     "endpoint_a_mm": 118.05,
+     "endpoint_b_mm": 104.05,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 104.05,
+     "surface_signed_mm": 53.12,
+     "endpoint_a_mm": 104.05,
+     "endpoint_b_mm": 282.69,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -31.42,
+   "covered_by_any": true
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "region": "knee",
+   "depth_mm": 89.709,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 192.83,
+     "surface_signed_mm": 109.73,
+     "endpoint_a_mm": 341.9,
+     "endpoint_b_mm": 192.83,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 154.94,
+     "surface_signed_mm": 103.45,
+     "endpoint_a_mm": 192.83,
+     "endpoint_b_mm": 172.24,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 173.86,
+     "surface_signed_mm": 85.09,
+     "endpoint_a_mm": 331.58,
+     "endpoint_b_mm": 173.86,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 130.58,
+     "surface_signed_mm": 79.65,
+     "endpoint_a_mm": 173.86,
+     "endpoint_b_mm": 150.7,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "shin_leg_R",
+   "nearest_signed_mm": 79.65,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "region": "knee",
+   "depth_mm": 86.546,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 196.72,
+     "surface_signed_mm": 113.62,
+     "endpoint_a_mm": 344.17,
+     "endpoint_b_mm": 196.72,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 159.68,
+     "surface_signed_mm": 108.19,
+     "endpoint_a_mm": 196.72,
+     "endpoint_b_mm": 176.47,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 177.43,
+     "surface_signed_mm": 88.67,
+     "endpoint_a_mm": 333.52,
+     "endpoint_b_mm": 177.43,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 135.22,
+     "surface_signed_mm": 84.29,
+     "endpoint_a_mm": 177.43,
+     "endpoint_b_mm": 154.68,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "shin_leg_R",
+   "nearest_signed_mm": 84.29,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "region": "knee",
+   "depth_mm": 83.463,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 198.1,
+     "surface_signed_mm": 115.0,
+     "endpoint_a_mm": 344.36,
+     "endpoint_b_mm": 198.1,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 162.16,
+     "surface_signed_mm": 110.66,
+     "endpoint_a_mm": 198.1,
+     "endpoint_b_mm": 179.17,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 179.13,
+     "surface_signed_mm": 90.36,
+     "endpoint_a_mm": 333.81,
+     "endpoint_b_mm": 179.13,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 138.34,
+     "surface_signed_mm": 87.41,
+     "endpoint_a_mm": 179.13,
+     "endpoint_b_mm": 157.94,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "shin_leg_R",
+   "nearest_signed_mm": 87.41,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "region": "knee",
+   "depth_mm": 79.156,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 201.38,
+     "surface_signed_mm": 118.28,
+     "endpoint_a_mm": 346.51,
+     "endpoint_b_mm": 201.38,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 165.83,
+     "surface_signed_mm": 114.33,
+     "endpoint_a_mm": 201.38,
+     "endpoint_b_mm": 182.31,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 184.18,
+     "surface_signed_mm": 95.42,
+     "endpoint_a_mm": 336.81,
+     "endpoint_b_mm": 184.18,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 144.46,
+     "surface_signed_mm": 93.53,
+     "endpoint_a_mm": 184.18,
+     "endpoint_b_mm": 163.11,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "shin_leg_R",
+   "nearest_signed_mm": 93.53,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "region": "knee",
+   "depth_mm": 83.304,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 195.93,
+     "surface_signed_mm": 112.83,
+     "endpoint_a_mm": 342.9,
+     "endpoint_b_mm": 195.93,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 159.78,
+     "surface_signed_mm": 108.29,
+     "endpoint_a_mm": 195.93,
+     "endpoint_b_mm": 177.2,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 178.55,
+     "surface_signed_mm": 89.79,
+     "endpoint_a_mm": 333.27,
+     "endpoint_b_mm": 178.55,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 137.92,
+     "surface_signed_mm": 86.99,
+     "endpoint_a_mm": 178.55,
+     "endpoint_b_mm": 157.77,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "shin_leg_R",
+   "nearest_signed_mm": 86.99,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6611|r:thigh",
+   "region": "thigh",
+   "depth_mm": 10.191,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 154.53,
+     "surface_signed_mm": 71.43,
+     "endpoint_a_mm": 195.24,
+     "endpoint_b_mm": 169.92,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 169.92,
+     "surface_signed_mm": 118.42,
+     "endpoint_a_mm": 169.92,
+     "endpoint_b_mm": 303.03,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 124.89,
+     "surface_signed_mm": 36.12,
+     "endpoint_a_mm": 172.73,
+     "endpoint_b_mm": 143.49,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 143.49,
+     "surface_signed_mm": 92.56,
+     "endpoint_a_mm": 143.49,
+     "endpoint_b_mm": 289.04,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 36.12,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6613|r:thigh",
+   "region": "thigh",
+   "depth_mm": 11.39,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 153.7,
+     "surface_signed_mm": 70.6,
+     "endpoint_a_mm": 195.03,
+     "endpoint_b_mm": 168.86,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 168.86,
+     "surface_signed_mm": 117.37,
+     "endpoint_a_mm": 168.86,
+     "endpoint_b_mm": 301.98,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 124.36,
+     "surface_signed_mm": 35.59,
+     "endpoint_a_mm": 172.85,
+     "endpoint_b_mm": 142.68,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 142.68,
+     "surface_signed_mm": 91.75,
+     "endpoint_a_mm": 142.68,
+     "endpoint_b_mm": 288.16,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 35.59,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6616|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.209,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 151.24,
+     "surface_signed_mm": 68.15,
+     "endpoint_a_mm": 195.22,
+     "endpoint_b_mm": 165.25,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 165.25,
+     "surface_signed_mm": 113.75,
+     "endpoint_a_mm": 165.25,
+     "endpoint_b_mm": 297.83,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 121.26,
+     "surface_signed_mm": 32.49,
+     "endpoint_a_mm": 173.03,
+     "endpoint_b_mm": 138.33,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 138.33,
+     "surface_signed_mm": 87.4,
+     "endpoint_a_mm": 138.33,
+     "endpoint_b_mm": 283.78,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 32.49,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6618|r:thigh",
+   "region": "thigh",
+   "depth_mm": 11.603,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 151.36,
+     "surface_signed_mm": 68.26,
+     "endpoint_a_mm": 196.53,
+     "endpoint_b_mm": 164.58,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 164.58,
+     "surface_signed_mm": 113.08,
+     "endpoint_a_mm": 164.58,
+     "endpoint_b_mm": 296.22,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 120.97,
+     "surface_signed_mm": 32.21,
+     "endpoint_a_mm": 174.22,
+     "endpoint_b_mm": 137.16,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 137.16,
+     "surface_signed_mm": 86.23,
+     "endpoint_a_mm": 137.16,
+     "endpoint_b_mm": 281.91,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 32.21,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6625|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.079,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 151.45,
+     "surface_signed_mm": 68.35,
+     "endpoint_a_mm": 209.73,
+     "endpoint_b_mm": 157.97,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 157.97,
+     "surface_signed_mm": 106.47,
+     "endpoint_a_mm": 157.97,
+     "endpoint_b_mm": 279.51,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 123.92,
+     "surface_signed_mm": 35.16,
+     "endpoint_a_mm": 190.8,
+     "endpoint_b_mm": 131.81,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 131.81,
+     "surface_signed_mm": 80.88,
+     "endpoint_a_mm": 131.81,
+     "endpoint_b_mm": 265.6,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 35.16,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6627|r:thigh",
+   "region": "thigh",
+   "depth_mm": 17.721,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 143.37,
+     "surface_signed_mm": 60.27,
+     "endpoint_a_mm": 187.33,
+     "endpoint_b_mm": 159.29,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 159.29,
+     "surface_signed_mm": 107.8,
+     "endpoint_a_mm": 159.29,
+     "endpoint_b_mm": 296.4,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 119.88,
+     "surface_signed_mm": 31.11,
+     "endpoint_a_mm": 170.03,
+     "endpoint_b_mm": 138.53,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 138.53,
+     "surface_signed_mm": 87.6,
+     "endpoint_a_mm": 138.53,
+     "endpoint_b_mm": 285.78,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 31.11,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6644|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.53,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 146.66,
+     "surface_signed_mm": 63.56,
+     "endpoint_a_mm": 202.16,
+     "endpoint_b_mm": 155.23,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 155.23,
+     "surface_signed_mm": 103.73,
+     "endpoint_a_mm": 155.23,
+     "endpoint_b_mm": 282.0,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 123.16,
+     "surface_signed_mm": 34.4,
+     "endpoint_a_mm": 185.81,
+     "endpoint_b_mm": 133.25,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 133.25,
+     "surface_signed_mm": 82.32,
+     "endpoint_a_mm": 133.25,
+     "endpoint_b_mm": 270.53,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 34.4,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6645|r:thigh",
+   "region": "thigh",
+   "depth_mm": 12.189,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 145.41,
+     "surface_signed_mm": 62.32,
+     "endpoint_a_mm": 199.99,
+     "endpoint_b_mm": 154.67,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 154.67,
+     "surface_signed_mm": 103.17,
+     "endpoint_a_mm": 154.67,
+     "endpoint_b_mm": 282.93,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 122.46,
+     "surface_signed_mm": 33.7,
+     "endpoint_a_mm": 183.97,
+     "endpoint_b_mm": 133.32,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 133.32,
+     "surface_signed_mm": 82.39,
+     "endpoint_a_mm": 133.32,
+     "endpoint_b_mm": 271.85,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 33.7,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6646|r:thigh",
+   "region": "thigh",
+   "depth_mm": 14.66,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 144.88,
+     "surface_signed_mm": 61.79,
+     "endpoint_a_mm": 195.21,
+     "endpoint_b_mm": 156.5,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 156.5,
+     "surface_signed_mm": 105.0,
+     "endpoint_a_mm": 156.5,
+     "endpoint_b_mm": 288.23,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 121.69,
+     "surface_signed_mm": 32.93,
+     "endpoint_a_mm": 178.68,
+     "endpoint_b_mm": 135.32,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 135.32,
+     "surface_signed_mm": 84.39,
+     "endpoint_a_mm": 135.32,
+     "endpoint_b_mm": 277.3,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 32.93,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6647|r:thigh",
+   "region": "thigh",
+   "depth_mm": 14.573,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 143.2,
+     "surface_signed_mm": 60.1,
+     "endpoint_a_mm": 191.31,
+     "endpoint_b_mm": 156.5,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 156.5,
+     "surface_signed_mm": 105.01,
+     "endpoint_a_mm": 156.5,
+     "endpoint_b_mm": 290.84,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 120.38,
+     "surface_signed_mm": 31.62,
+     "endpoint_a_mm": 174.88,
+     "endpoint_b_mm": 135.94,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 135.94,
+     "surface_signed_mm": 85.01,
+     "endpoint_a_mm": 135.94,
+     "endpoint_b_mm": 280.31,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 31.62,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:6766|r:thigh",
+   "region": "thigh",
+   "depth_mm": 15.647,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 141.22,
+     "surface_signed_mm": 58.12,
+     "endpoint_a_mm": 185.33,
+     "endpoint_b_mm": 157.6,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "shin_leg_L": {
+     "axis_mm": 157.6,
+     "surface_signed_mm": 106.1,
+     "endpoint_a_mm": 157.6,
+     "endpoint_b_mm": 295.85,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 118.45,
+     "surface_signed_mm": 29.69,
+     "endpoint_a_mm": 168.64,
+     "endpoint_b_mm": 137.58,
+     "proxy_side": "RIGHT",
+     "hit": false
+    },
+    "shin_leg_R": {
+     "axis_mm": 137.58,
+     "surface_signed_mm": 86.65,
+     "endpoint_a_mm": 137.58,
+     "endpoint_b_mm": 285.69,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": 29.69,
+   "covered_by_any": false
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:14213|r:hip",
+   "region": "hip",
+   "depth_mm": 11.422,
+   "by_proxy": {
+    "thigh_leg_L": {
+     "axis_mm": 71.95,
+     "surface_signed_mm": -11.15,
+     "endpoint_a_mm": 88.04,
+     "endpoint_b_mm": 156.75,
+     "proxy_side": "LEFT",
+     "hit": true
+    },
+    "shin_leg_L": {
+     "axis_mm": 156.75,
+     "surface_signed_mm": 105.25,
+     "endpoint_a_mm": 156.75,
+     "endpoint_b_mm": 337.03,
+     "proxy_side": "LEFT",
+     "hit": false
+    },
+    "thigh_leg_R": {
+     "axis_mm": 12.47,
+     "surface_signed_mm": -76.3,
+     "endpoint_a_mm": 52.25,
+     "endpoint_b_mm": 139.82,
+     "proxy_side": "RIGHT",
+     "hit": true
+    },
+    "shin_leg_R": {
+     "axis_mm": 139.82,
+     "surface_signed_mm": 88.89,
+     "endpoint_a_mm": 139.82,
+     "endpoint_b_mm": 329.5,
+     "proxy_side": "RIGHT",
+     "hit": false
+    }
+   },
+   "nearest_proxy": "thigh_leg_R",
+   "nearest_signed_mm": -76.3,
+   "covered_by_any": true
+  }
+ ],
+ "radius_audit": {
+  "schema": "skirt_proxy_radius_audit/1",
+  "weight_threshold": 0.5,
+  "note": "只读审计：baseline_radius 来自 spec，distribution 由本次重新统计给出",
+  "proxies": [
+   {
+    "proxy_id": "thigh_leg_L",
+    "mesh": "leg_L",
+    "bone": "DEF-thigh.R",
+    "anatomical_side": "LEFT",
+    "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+    "baseline_radius_mm": 83.1,
+    "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=291)",
+    "n_vertices": 291,
+    "weight_threshold": 0.5,
+    "distribution_mm": {
+     "p50": 42.96,
+     "p75": 55.53,
+     "p90": 83.1,
+     "p95": 89.14,
+     "max": 98.52,
+     "mean": 43.62
+    },
+    "largest_vertices": [
+     {
+      "vertex_id": 327,
+      "radial_mm": 98.5
+     },
+     {
+      "vertex_id": 328,
+      "radial_mm": 98.0
+     },
+     {
+      "vertex_id": 326,
+      "radial_mm": 96.8
+     }
+    ],
+    "status": "OK"
+   },
+   {
+    "proxy_id": "shin_leg_L",
+    "mesh": "leg_L",
+    "bone": "DEF-shin.R",
+    "anatomical_side": "LEFT",
+    "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+    "baseline_radius_mm": 51.5,
+    "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=182)",
+    "n_vertices": 182,
+    "weight_threshold": 0.5,
+    "distribution_mm": {
+     "p50": 36.06,
+     "p75": 46.9,
+     "p90": 51.5,
+     "p95": 52.39,
+     "max": 53.51,
+     "mean": 33.71
+    },
+    "largest_vertices": [
+     {
+      "vertex_id": 940,
+      "radial_mm": 53.5
+     },
+     {
+      "vertex_id": 923,
+      "radial_mm": 53.4
+     },
+     {
+      "vertex_id": 942,
+      "radial_mm": 53.2
+     }
+    ],
+    "status": "OK"
+   },
+   {
+    "proxy_id": "thigh_leg_R",
+    "mesh": "leg_R",
+    "bone": "DEF-thigh.L",
+    "anatomical_side": "RIGHT",
+    "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+    "baseline_radius_mm": 88.77,
+    "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=251)",
+    "n_vertices": 251,
+    "weight_threshold": 0.5,
+    "distribution_mm": {
+     "p50": 46.29,
+     "p75": 82.25,
+     "p90": 88.77,
+     "p95": 93.4,
+     "max": 99.05,
+     "mean": 51.1
+    },
+    "largest_vertices": [
+     {
+      "vertex_id": 788,
+      "radial_mm": 99.1
+     },
+     {
+      "vertex_id": 774,
+      "radial_mm": 98.1
+     },
+     {
+      "vertex_id": 789,
+      "radial_mm": 97.7
+     }
+    ],
+    "status": "OK"
+   },
+   {
+    "proxy_id": "shin_leg_R",
+    "mesh": "leg_R",
+    "bone": "DEF-shin.L",
+    "anatomical_side": "RIGHT",
+    "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+    "baseline_radius_mm": 50.93,
+    "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=184)",
+    "n_vertices": 184,
+    "weight_threshold": 0.5,
+    "distribution_mm": {
+     "p50": 34.03,
+     "p75": 46.29,
+     "p90": 50.93,
+     "p95": 52.04,
+     "max": 53.55,
+     "mean": 32.78
+    },
+    "largest_vertices": [
+     {
+      "vertex_id": 1017,
+      "radial_mm": 53.5
+     },
+     {
+      "vertex_id": 1018,
+      "radial_mm": 53.3
+     },
+     {
+      "vertex_id": 1013,
+      "radial_mm": 53.3
+     }
+    ],
+    "status": "OK"
+   }
+  ]
+ },
+ "negative_audit": {
+  "rules": {
+   "domain": "cloth_surface_vertices",
+   "meshes": [
+    "cloth_long",
+    "cloth_top"
+   ],
+   "regions_in_scope": [
+    "thigh",
+    "hip",
+    "knee",
+    "waist"
+   ],
+   "qualify": "depth == 0（不在腿网格体内）",
+   "exclude": [
+    "near_leg_surface<15.0mm",
+    "near_truth_point<20.0mm",
+    "region_not_in_scope"
+   ],
+   "sampling": "deterministic_all_qualifying/no_seed",
+   "dedupe": "by_sample_id",
+   "unknown_policy": "0<depth<=10.0mm 的擦边点单独计数，不进负样本"
+  },
+  "counts_by_region": {
+   "knee": {
+    "count": 4019
+   },
+   "thigh": {
+    "count": 2652
+   },
+   "waist": {
+    "count": 18704
+   },
+   "hip": {
+    "count": 1472
+   }
+  },
+  "fp_by_region": {
+   "knee": {
+    "thigh_leg_L": {
+     "fp": 52,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:5020|r:knee",
+      "cloth_long|f3616e21144478e5|v:5021|r:knee",
+      "cloth_long|f3616e21144478e5|v:5022|r:knee",
+      "cloth_long|f3616e21144478e5|v:5024|r:knee",
+      "cloth_long|f3616e21144478e5|v:5026|r:knee"
+     ]
+    },
+    "thigh_leg_R": {
+     "fp": 108,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:2681|r:knee",
+      "cloth_long|f3616e21144478e5|v:2682|r:knee",
+      "cloth_long|f3616e21144478e5|v:2686|r:knee",
+      "cloth_long|f3616e21144478e5|v:3889|r:knee",
+      "cloth_long|f3616e21144478e5|v:3891|r:knee"
+     ]
+    }
+   },
+   "thigh": {
+    "thigh_leg_L": {
+     "fp": 194,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:4181|r:thigh",
+      "cloth_long|f3616e21144478e5|v:4183|r:thigh",
+      "cloth_long|f3616e21144478e5|v:4187|r:thigh",
+      "cloth_long|f3616e21144478e5|v:4189|r:thigh",
+      "cloth_long|f3616e21144478e5|v:4207|r:thigh"
+     ]
+    },
+    "thigh_leg_R": {
+     "fp": 387,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:2498|r:thigh",
+      "cloth_long|f3616e21144478e5|v:2500|r:thigh",
+      "cloth_long|f3616e21144478e5|v:2502|r:thigh",
+      "cloth_long|f3616e21144478e5|v:2504|r:thigh",
+      "cloth_long|f3616e21144478e5|v:2506|r:thigh"
+     ]
+    },
+    "shin_leg_R": {
+     "fp": 1,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:2691|r:thigh"
+     ]
+    }
+   },
+   "waist": {
+    "thigh_leg_L": {
+     "fp": 138,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:4438|r:waist",
+      "cloth_long|f3616e21144478e5|v:4440|r:waist",
+      "cloth_long|f3616e21144478e5|v:4450|r:waist",
+      "cloth_long|f3616e21144478e5|v:4451|r:waist",
+      "cloth_long|f3616e21144478e5|v:4452|r:waist"
+     ]
+    },
+    "thigh_leg_R": {
+     "fp": 313,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:6141|r:waist",
+      "cloth_long|f3616e21144478e5|v:6370|r:waist",
+      "cloth_long|f3616e21144478e5|v:6371|r:waist",
+      "cloth_long|f3616e21144478e5|v:6372|r:waist",
+      "cloth_long|f3616e21144478e5|v:6373|r:waist"
+     ]
+    }
+   },
+   "hip": {
+    "thigh_leg_L": {
+     "fp": 92,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:2722|r:hip",
+      "cloth_long|f3616e21144478e5|v:2723|r:hip",
+      "cloth_long|f3616e21144478e5|v:2725|r:hip",
+      "cloth_long|f3616e21144478e5|v:2726|r:hip",
+      "cloth_long|f3616e21144478e5|v:2730|r:hip"
+     ]
+    },
+    "thigh_leg_R": {
+     "fp": 225,
+     "examples": [
+      "cloth_long|f3616e21144478e5|v:2450|r:hip",
+      "cloth_long|f3616e21144478e5|v:2452|r:hip",
+      "cloth_long|f3616e21144478e5|v:2453|r:hip",
+      "cloth_long|f3616e21144478e5|v:2454|r:hip",
+      "cloth_long|f3616e21144478e5|v:2455|r:hip"
+     ]
+    }
+   }
+  },
+  "precision_ref": {
+   "thigh": {
+    "thigh_leg_L": 0.0,
+    "shin_leg_L": null,
+    "thigh_leg_R": 0.022727272727272728,
+    "shin_leg_R": 0.0,
+    "pelvis_glute": null
+   },
+   "knee": {
+    "thigh_leg_L": 0.0,
+    "shin_leg_L": null,
+    "thigh_leg_R": 0.0,
+    "shin_leg_R": null,
+    "pelvis_glute": null
+   },
+   "hip": {
+    "thigh_leg_L": 0.010752688172043012,
+    "shin_leg_L": null,
+    "thigh_leg_R": 0.004424778761061947,
+    "shin_leg_R": null,
+    "pelvis_glute": null
+   }
+  },
+  "density_note": "负样本密度参照 = 各区域负样本数 / 该区域真值点数；密度本身不参与 Precision 公式，只用于判断区域间是否失衡"
+ },
+ "proxies": [
+  {
+   "proxy_id": "thigh_leg_L",
+   "anatomical_side": "LEFT",
+   "baseline_radius_mm": 83.1,
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_driver_bone": "DEF-thigh.R",
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=291)",
+   "candidate_radius_mm": null
+  },
+  {
+   "proxy_id": "shin_leg_L",
+   "anatomical_side": "LEFT",
+   "baseline_radius_mm": 51.5,
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_driver_bone": "DEF-shin.R",
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=182)",
+   "candidate_radius_mm": null
+  },
+  {
+   "proxy_id": "thigh_leg_R",
+   "anatomical_side": "RIGHT",
+   "baseline_radius_mm": 88.77,
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_driver_bone": "DEF-thigh.L",
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=251)",
+   "candidate_radius_mm": null
+  },
+  {
+   "proxy_id": "shin_leg_R",
+   "anatomical_side": "RIGHT",
+   "baseline_radius_mm": 50.93,
+   "proxy_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "proxy_driver_bone": "DEF-shin.L",
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=184)",
+   "candidate_radius_mm": null
+  }
+ ],
+ "summary": {
+  "truth_points": 26,
+  "uncovered": 16,
+  "uncovered_by_region": {
+   "knee": 5,
+   "thigh": 11
+  },
+  "uncovered_nearest": {
+   "shin_leg_R": 5,
+   "thigh_leg_R": 11
+  }
+ }
+}

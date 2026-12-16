@@ -86,6 +86,11 @@ def is_blender(meta):
 
 
 TOOLS = {
+    "heat_legend": {
+        "file": "heat_legend.py", "runner": "python", "digest": ("LEGEND ",),
+        "doc": "1003",
+        "what": "位移热力图色标条（图例），直接 import core/heat_palette，确保与 bind_views 热力同源",
+        "purpose": "位移热力图色标条（图例）：与 core/heat_palette 同源"},
 
 
     "skirt_densify_hem": {"file": "skirt/skirt_densify_hem.py", "runner": "blender_script", "digest": None, "entry": "raw",

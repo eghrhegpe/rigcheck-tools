@@ -99,3 +99,32 @@ def test_o01_pick_faithful_to_source_faces():
         assert tri <= face, f"tri {t} 的顶点不属于面 {fi}"
     # 点击空处必须清空：模板里存在显式清空分支（不是留着上次面号）
     assert "此处没有面" in PV._TEMPLATE
+
+def O_08_candidate_source_is_not_boundary_method():
+    """boundary_method 不许出现 symmetry_missing_candidate（12-15 裁决：两个维度）。"""
+    ov = OV.build(source_sha256="a"*64, candidate_version="v", ids=[1, 2],
+                  method="symmetry_missing_candidate", evidence=[])
+    errs = OV.validate(ov, face_count=10, source_sha256="a"*64)
+    assert "OVERRIDE_METHOD_UNKNOWN" in errs, errs
+    assert OV.METHODS == ("manual_face_selection",)
+
+
+def O_09_candidate_source_must_be_pending():
+    """带 candidate_source 的 override 只能 pending；候选集本身用 validate_candidate。"""
+    base = dict(source_sha256="b"*64, candidate_version="v", selected_face_ids=[1, 2],
+                candidate_source="symmetry_missing_candidate")
+    assert OV.validate_candidate(base, face_count=10, source_sha256="b"*64) == []
+    bad = dict(base, boundary_confidence="checked")
+    assert "OVERRIDE_CANDIDATE_MUST_BE_PENDING" in OV.validate_candidate(bad, face_count=10)
+    unknown = dict(base, candidate_source="手工挑的")
+    assert "OVERRIDE_CANDIDATE_SOURCE_UNKNOWN" in OV.validate_candidate(unknown, face_count=10)
+
+
+def O_10_candidate_set_needs_no_boundary_method():
+    """候选集不带 boundary_method 也能过校验；面号越界 / sha 不符仍然拦。"""
+    cand = dict(source_sha256="c"*64, candidate_version="v", selected_face_ids=[3, 1],
+                candidate_source="symmetry_missing_candidate")
+    assert "boundary_method" not in cand
+    assert OV.validate_candidate(cand, face_count=5, source_sha256="c"*64) == []
+    assert "OVERRIDE_FACE_OUT_OF_RANGE" in OV.validate_candidate(dict(cand, selected_face_ids=[9]), face_count=5)
+    assert "OVERRIDE_SHA_MISMATCH" in OV.validate_candidate(cand, face_count=5, source_sha256="d"*64)

@@ -1,0 +1,141 @@
+{
+ "schema": "skirt_knee_candidate_eval/1",
+ "readonly": true,
+ "decision": "RESEARCH_ONLY",
+ "knee_points_required_radius": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "depth_mm": 89.709,
+   "dist_to_knee_axis_mm": 124.32,
+   "required_radius_mm": 124.32,
+   "gap_vs_p90_mm": 24.89
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "depth_mm": 86.546,
+   "dist_to_knee_axis_mm": 123.72,
+   "required_radius_mm": 123.72,
+   "gap_vs_p90_mm": 24.3
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "depth_mm": 83.463,
+   "dist_to_knee_axis_mm": 121.8,
+   "required_radius_mm": 121.8,
+   "gap_vs_p90_mm": 22.38
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "depth_mm": 79.156,
+   "dist_to_knee_axis_mm": 119.95,
+   "required_radius_mm": 119.95,
+   "gap_vs_p90_mm": 20.53
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "depth_mm": 83.304,
+   "dist_to_knee_axis_mm": 120.22,
+   "required_radius_mm": 120.22,
+   "gap_vs_p90_mm": 20.8
+  }
+ ],
+ "pose_binding": {
+  "frame": 30,
+  "driver_bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "angle_amplitude_deg": 50.0,
+  "axis": "lat",
+  "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]",
+  "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat",
+  "endpoint_source": "EVALUATED_POSE_BONE_HEAD_TAIL_IN_WORLD",
+  "coordinate_frame": "blender-scene-world/+Z-up/meters",
+  "radius_policy": "FROZEN_FROM_REST_SPEC（本轮只更新轴线端点）",
+  "pose_transform_digest": "9105cc682dbad9bf",
+  "proxy_geometry_digest": "5c4fa689fe7ed922",
+  "proxy_radius_revision": "406c7141b767bbf5"
+ },
+ "candidate_spec_digest": "5b980cb1897ffbd7",
+ "base_volume_mm3": 18414690.4,
+ "comparison": {
+  "C0_posed_base": {
+   "candidate_ids": [],
+   "knee_truth_points": 5,
+   "knee_covered_by_candidate": 0,
+   "knee_recall_candidate_only": 0.0,
+   "knee_covered_by_any": 0,
+   "knee_recall_total": 0.0,
+   "extra_false_positive_outside_knee": {},
+   "candidate_volume_mm3": 0,
+   "volume_vs_base_pct": 0.0,
+   "cross_side_hits": 1,
+   "radius_mm": {}
+  },
+  "knee_mesh_capsule_p90": {
+   "candidate_ids": [
+    "knee_mesh_capsule_p90"
+   ],
+   "knee_truth_points": 5,
+   "knee_covered_by_candidate": 0,
+   "knee_recall_candidate_only": 0.0,
+   "knee_covered_by_any": 0,
+   "knee_recall_total": 0.0,
+   "extra_false_positive_outside_knee": {
+    "waist": 0,
+    "thigh": 101,
+    "hip": 6
+   },
+   "candidate_volume_mm3": 7817954.1,
+   "volume_vs_base_pct": 42.45,
+   "cross_side_hits": 1,
+   "radius_mm": {
+    "knee_mesh_capsule_p90": 99.4
+   }
+  },
+  "knee_mesh_capsule_p50_DIAGNOSTIC": {
+   "candidate_ids": [
+    "knee_mesh_capsule_p50_DIAGNOSTIC"
+   ],
+   "knee_truth_points": 5,
+   "knee_covered_by_candidate": 0,
+   "knee_recall_candidate_only": 0.0,
+   "knee_covered_by_any": 0,
+   "knee_recall_total": 0.0,
+   "extra_false_positive_outside_knee": {
+    "waist": 0,
+    "thigh": 0,
+    "hip": 0
+   },
+   "candidate_volume_mm3": 1127255.8,
+   "volume_vs_base_pct": 6.12,
+   "cross_side_hits": 1,
+   "radius_mm": {
+    "knee_mesh_capsule_p50_DIAGNOSTIC": 44.8
+   }
+  },
+  "knee_mesh_chain2": {
+   "candidate_ids": [
+    "knee_mesh_chain2_a",
+    "knee_mesh_chain2_b"
+   ],
+   "knee_truth_points": 5,
+   "knee_covered_by_candidate": 0,
+   "knee_recall_candidate_only": 0.0,
+   "knee_covered_by_any": 0,
+   "knee_recall_total": 0.0,
+   "extra_false_positive_outside_knee": {
+    "waist": 0,
+    "thigh": 109,
+    "hip": 12
+   },
+   "candidate_volume_mm3": 10785341.7,
+   "volume_vs_base_pct": 58.57,
+   "cross_side_hits": 1,
+   "radius_mm": {
+    "knee_mesh_chain2_a": 101.7,
+    "knee_mesh_chain2_b": 89.0
+   }
+  }
+ },
+ "verdict_rule": "任何候选只要把膝部 recall 从 0 提上去、同时把 waist/thigh/hip 误覆盖推高，就不能算改进；radius 口径敏感性（p50）只用于判断 P90 是否被异常宽顶点抬高",
+ "note": "研究副本，不接求解器、不改基线；正式接入需单独批准"
+}

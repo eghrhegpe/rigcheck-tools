@@ -43,6 +43,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 
 import palette_util as pu  # noqa: E402
+from core import heat_palette  # noqa: E402  热力色标唯一实现（图例脚本共用同一份）
 from pose import pose_util    # noqa: E402
 import render_common  # noqa: E402  出图守门单源（docs/1164）
 import shotlib as S  # noqa: E402  （相机/采样唯一实现）
@@ -112,11 +113,8 @@ def _paint_heat(objs, posed, rest, vmax_mm):
             attr = me.color_attributes.new(name="heat", type="FLOAT_COLOR", domain="POINT")
         d = np.linalg.norm(np.asarray(p1) - np.asarray(p0), axis=1) * 1000.0
         t = np.clip(d / max(1e-6, vmax_mm), 0, 1)
-        col = np.zeros((len(d), 4), dtype=np.float32)
-        col[:, 3] = 1.0
-        col[:, 0] = np.clip(t * 2, 0, 1)                       # R 后半段起
-        col[:, 1] = np.clip(1 - np.abs(t - 0.45) * 2.2, 0, 1)   # G 中段
-        col[:, 2] = np.clip(1 - t * 2, 0, 1)                    # B 前半段
+        # 色标唯一实现在 core/heat_palette.py（图例脚本要 import 同一份，否则图与图例不同源）
+        col = heat_palette.heat_color_rgba(t).astype(np.float32)
         attr.data.foreach_set("color", col.ravel())
         me.color_attributes.active_color = attr
 

@@ -1,0 +1,211 @@
+{
+ "schema": "skirt_truth_semantics/1",
+ "readonly": true,
+ "pose": {
+  "frame": 30,
+  "bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "axis": "lat",
+  "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]"
+ },
+ "containment_source": "skirt_pen_core.depth（髋平面闭合体 + 三轴奇偶投票，与真值同源）",
+ "region": "knee",
+ "thresholds": {
+  "quality_radius_mm": 25.0,
+  "neighbor_radius_mm": 80.0,
+  "deep_mm": 30.0
+ },
+ "rule": "surface_crossing 需邻域内裙布边跨越人体表面（符号翻转）≥1；查不到且邻域网格合格才记 False；邻域有边界/非流形则记 None。deep_interior 按声明常量 DEEP_MM，不按读数分布拟合",
+ "depth_consistency": {
+  "max_abs_delta_mm": 0.001
+ },
+ "points": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.05653,
+    0.128013,
+    -0.354781
+   ],
+   "truth_depth_mm": 89.709,
+   "inside_depth_mm": 89.708,
+   "truth_depth_delta_mm": -0.001,
+   "depth_equals_nearest_distance": "DEFINITIONAL",
+   "anatomical_side": "RIGHT",
+   "nearest_surface_point": [
+    0.06396,
+    0.192225,
+    -0.292578
+   ],
+   "surface_normal": [
+    -0.107795,
+    -0.712979,
+    -0.69285
+   ],
+   "distance_to_surface_mm": 89.708,
+   "nearest_normal_signed_mm": 89.68,
+   "crossing_edges": 48,
+   "nearest_crossing_mm": 37.36,
+   "bad_topology_verts_nearby": 0,
+   "local_surface_quality": "CLEAN",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.058643,
+    0.13231,
+    -0.354885
+   ],
+   "truth_depth_mm": 86.546,
+   "inside_depth_mm": 86.546,
+   "truth_depth_delta_mm": -0.0,
+   "depth_equals_nearest_distance": "DEFINITIONAL",
+   "anatomical_side": "RIGHT",
+   "nearest_surface_point": [
+    0.064157,
+    0.194417,
+    -0.294865
+   ],
+   "surface_normal": [
+    -0.107795,
+    -0.712979,
+    -0.69285
+   ],
+   "distance_to_surface_mm": 86.546,
+   "nearest_normal_signed_mm": 86.461,
+   "crossing_edges": 46,
+   "nearest_crossing_mm": 39.13,
+   "bad_topology_verts_nearby": 0,
+   "local_surface_quality": "CLEAN",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.058162,
+    0.135598,
+    -0.353793
+   ],
+   "truth_depth_mm": 83.463,
+   "inside_depth_mm": 83.463,
+   "truth_depth_delta_mm": -0.0,
+   "depth_equals_nearest_distance": "DEFINITIONAL",
+   "anatomical_side": "RIGHT",
+   "nearest_surface_point": [
+    0.064247,
+    0.195422,
+    -0.295913
+   ],
+   "surface_normal": [
+    -0.107795,
+    -0.712979,
+    -0.69285
+   ],
+   "distance_to_surface_mm": 83.463,
+   "nearest_normal_signed_mm": 83.412,
+   "crossing_edges": 48,
+   "nearest_crossing_mm": 39.32,
+   "bad_topology_verts_nearby": 0,
+   "local_surface_quality": "CLEAN",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.053887,
+    0.142595,
+    -0.354257
+   ],
+   "truth_depth_mm": 79.156,
+   "inside_depth_mm": 79.157,
+   "truth_depth_delta_mm": 0.001,
+   "depth_equals_nearest_distance": "DEFINITIONAL",
+   "anatomical_side": "RIGHT",
+   "nearest_surface_point": [
+    0.061287,
+    0.19954,
+    -0.299775
+   ],
+   "surface_normal": [
+    -0.09348,
+    -0.719398,
+    -0.688279
+   ],
+   "distance_to_surface_mm": 79.157,
+   "nearest_normal_signed_mm": 79.157,
+   "crossing_edges": 54,
+   "nearest_crossing_mm": 42.594,
+   "bad_topology_verts_nearby": 0,
+   "local_surface_quality": "CLEAN",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.052895,
+    0.136133,
+    -0.353394
+   ],
+   "truth_depth_mm": 83.304,
+   "inside_depth_mm": 83.304,
+   "truth_depth_delta_mm": 0.0,
+   "depth_equals_nearest_distance": "DEFINITIONAL",
+   "anatomical_side": "RIGHT",
+   "nearest_surface_point": [
+    0.060682,
+    0.196062,
+    -0.296058
+   ],
+   "surface_normal": [
+    -0.09348,
+    -0.719398,
+    -0.688279
+   ],
+   "distance_to_surface_mm": 83.304,
+   "nearest_normal_signed_mm": 83.304,
+   "crossing_edges": 58,
+   "nearest_crossing_mm": 38.506,
+   "bad_topology_verts_nearby": 0,
+   "local_surface_quality": "CLEAN",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+  }
+ ],
+ "counts": {
+  "points": 5,
+  "surface_crossing_true": 5,
+  "surface_crossing_none": 0,
+  "deep_interior_true": 5,
+  "unclassified": 0
+ }
+}

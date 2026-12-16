@@ -1,0 +1,2738 @@
+{
+ "schema": "skirt_surface_event/1",
+ "readonly": true,
+ "joints_world": {
+  "RIGHT": {
+   "thigh_head": [
+    0.030762,
+    -0.0,
+    -0.05
+   ],
+   "knee": [
+    0.030762,
+    0.124424,
+    -0.193592
+   ],
+   "ankle": [
+    0.030762,
+    0.248847,
+    -0.337185
+   ]
+  },
+  "LEFT": {
+   "thigh_head": [
+    -0.030762,
+    -0.0,
+    -0.05
+   ],
+   "knee": [
+    -0.030762,
+    -0.0,
+    -0.24
+   ],
+   "ankle": [
+    -0.030762,
+    -0.0,
+    -0.43
+   ]
+  }
+ },
+ "deep_sample_linkage": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "nearest_event_id": "0d7394875a3196b5",
+   "nearest_event_mm": 133.583,
+   "events_within_80mm": 0,
+   "events_within_200mm": 24
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "nearest_event_id": "0d7394875a3196b5",
+   "nearest_event_mm": 133.842,
+   "events_within_80mm": 0,
+   "events_within_200mm": 24
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "nearest_event_id": "0d7394875a3196b5",
+   "nearest_event_mm": 132.933,
+   "events_within_80mm": 0,
+   "events_within_200mm": 24
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "nearest_event_id": "0d7394875a3196b5",
+   "nearest_event_mm": 134.06,
+   "events_within_80mm": 0,
+   "events_within_200mm": 23
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "nearest_event_id": "0d7394875a3196b5",
+   "nearest_event_mm": 132.583,
+   "events_within_80mm": 0,
+   "events_within_200mm": 24
+  }
+ ],
+ "pose": {
+  "frame": 30,
+  "bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "axis": "lat"
+ },
+ "algorithm_revision": "b060641e7c546583",
+ "algorithm": "SKIRT_EDGE_BODY_TRIANGLE_INTERSECTION/v1",
+ "params": {
+  "scope_mm": 100000.0,
+  "association_mm": 200.0,
+  "dedup_mm": 5.0
+ },
+ "containment_source": "skirt_pen_core.depth（与真值同源）",
+ "source_deep_samples": [
+  "cloth_long|f3616e21144478e5|v:4881|r:knee",
+  "cloth_long|f3616e21144478e5|v:4884|r:knee",
+  "cloth_long|f3616e21144478e5|v:4887|r:knee",
+  "cloth_long|f3616e21144478e5|v:4918|r:knee",
+  "cloth_long|f3616e21144478e5|v:4921|r:knee"
+ ],
+ "event_count": 62,
+ "raw_intersections": 136,
+ "points": [
+  {
+   "event_id": "01b43a508d93ddfa",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2480,
+    2548
+   ],
+   "crossing_position": [
+    0.07385,
+    0.089591,
+    -0.136507
+   ],
+   "surface_normal": [
+    0.998312,
+    0.025163,
+    0.052342
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 881,
+   "body_barycentric": [
+    0.127697,
+    0.846075,
+    0.026228
+   ],
+   "crossing_depth_mm": 1.739,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00173891,
+    "b": 0.00306749
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "01b43a508d93ddfa"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "04498ef736da874e",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2436,
+    2487
+   ],
+   "crossing_position": [
+    0.027183,
+    0.099102,
+    -0.129368
+   ],
+   "surface_normal": [
+    -0.964351,
+    0.258922,
+    0.054651
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1125,
+   "body_barycentric": [
+    0.629342,
+    0.357141,
+    0.013517
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 2e-06,
+   "sign_change": {
+    "a": 0.00131152,
+    "b": -0.01007668
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "04498ef736da874e",
+    "3472bc006d23ac9c"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "05c466f58886cfcd",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6633,
+    6638
+   ],
+   "crossing_position": [
+    0.051613,
+    0.124444,
+    -0.216102
+   ],
+   "surface_normal": [
+    -0.556366,
+    -0.619727,
+    -0.553531
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 2072,
+   "body_barycentric": [
+    0.345545,
+    0.086705,
+    0.56775
+   ],
+   "crossing_depth_mm": 7.276,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00018442,
+    "b": -0.00727631
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "05c466f58886cfcd",
+    "656696e4e94cae1c",
+    "cd47177dc1576721",
+    "f58a4d88e4a54d27"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 137.795,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "06130c87608cb265",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2591,
+    2598
+   ],
+   "crossing_position": [
+    0.073329,
+    0.055166,
+    -0.0995
+   ],
+   "surface_normal": [
+    0.966471,
+    0.198041,
+    0.163444
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 875,
+   "body_barycentric": [
+    0.167,
+    0.354911,
+    0.478089
+   ],
+   "crossing_depth_mm": 1.619,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.0024093,
+    "b": -0.00161872
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "06130c87608cb265",
+    "101f317d75a89a5e"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "0703509cf9a468e1",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6636,
+    6640
+   ],
+   "crossing_position": [
+    0.047082,
+    0.118866,
+    -0.205699
+   ],
+   "surface_normal": [
+    -0.599135,
+    -0.627192,
+    -0.497662
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1040,
+   "body_barycentric": [
+    0.588725,
+    0.382776,
+    0.028498
+   ],
+   "crossing_depth_mm": 8.458,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.0036353,
+    "b": -0.00845783
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "0703509cf9a468e1",
+    "7e5df61bf4b749e7"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 148.814,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "0b96e4c51dd38c58",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6605,
+    6608
+   ],
+   "crossing_position": [
+    0.078559,
+    0.113843,
+    -0.184079
+   ],
+   "surface_normal": [
+    0.74805,
+    -0.543827,
+    -0.38036
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 804,
+   "body_barycentric": [
+    0.12127,
+    0.588078,
+    0.290652
+   ],
+   "crossing_depth_mm": 0.509,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00050921,
+    "b": 0.00242972
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "0b96e4c51dd38c58",
+    "a7af75008bf90a6e",
+    "b3c22b6355b1eef5",
+    "cfe8658761f02246"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 172.314,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "0c8bf806c587f2d3",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    4969,
+    4970
+   ],
+   "crossing_position": [
+    0.061272,
+    0.124493,
+    -0.219651
+   ],
+   "surface_normal": [
+    -0.086792,
+    -0.700161,
+    -0.70869
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 2056,
+   "body_barycentric": [
+    0.497826,
+    0.204126,
+    0.298048
+   ],
+   "crossing_depth_mm": 0.308,
+   "on_surface_distance_mm": 7e-06,
+   "sign_change": {
+    "a": 0.01603235,
+    "b": -0.00030781
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "0c8bf806c587f2d3",
+    "69da5269c3494970",
+    "8a69b28d35431820",
+    "bf8357ccc457404c",
+    "d280985e2c1edc89"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 134.51,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "0d7394875a3196b5",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14032,
+    14035
+   ],
+   "crossing_position": [
+    0.055772,
+    0.126234,
+    -0.221212
+   ],
+   "surface_normal": [
+    0.01179,
+    -0.713598,
+    -0.700457
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 2061,
+   "body_barycentric": [
+    0.056323,
+    0.224074,
+    0.719604
+   ],
+   "crossing_depth_mm": 1.922,
+   "on_surface_distance_mm": 2.1e-05,
+   "sign_change": {
+    "a": 0.00745386,
+    "b": -0.00192161
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "0d7394875a3196b5",
+    "46f02989b1dd8319",
+    "78488d3787a17dcc",
+    "c010cfcff2fca4b1"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 132.583,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "0dfcf4e901720c90",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6669,
+    6670
+   ],
+   "crossing_position": [
+    0.029912,
+    0.112621,
+    -0.14712
+   ],
+   "surface_normal": [
+    -0.963161,
+    0.2661,
+    0.038888
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1116,
+   "body_barycentric": [
+    0.358956,
+    0.304563,
+    0.336482
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00024476,
+    "b": -0.00484679
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "0dfcf4e901720c90",
+    "74e2c0c4ddae6395",
+    "f37cd6aaad5f659b"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "16a64ef913cc576b",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14550,
+    14551
+   ],
+   "crossing_position": [
+    0.000243,
+    -0.051858,
+    -0.114852
+   ],
+   "surface_normal": [
+    -0.759918,
+    -0.585697,
+    -0.28193
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1460,
+   "body_barycentric": [
+    0.303073,
+    0.063911,
+    0.633017
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 1e-06,
+   "sign_change": {
+    "a": -0.00287574,
+    "b": 0.00328386
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "16a64ef913cc576b",
+    "6a5691a1169e5453",
+    "b8778d3cbfba342a"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "17faec9cc633a647",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2661,
+    2663
+   ],
+   "crossing_position": [
+    0.039103,
+    0.062847,
+    -0.131261
+   ],
+   "surface_normal": [
+    -0.562253,
+    -0.531224,
+    -0.633777
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1162,
+   "body_barycentric": [
+    0.408149,
+    0.267547,
+    0.324305
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.0043708,
+    "b": 0.01092651
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "17faec9cc633a647",
+    "5abe78baa00d76cb",
+    "a34f0286201de20f",
+    "a45076cd1444d956"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "1b4c9930752f595f",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2480,
+    2549
+   ],
+   "crossing_position": [
+    0.071402,
+    0.087191,
+    -0.123536
+   ],
+   "surface_normal": [
+    0.910458,
+    0.267514,
+    0.315441
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 868,
+   "body_barycentric": [
+    0.499912,
+    0.449762,
+    0.050325
+   ],
+   "crossing_depth_mm": 1.739,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00173891,
+    "b": 0.00726965
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "1b4c9930752f595f",
+    "5740a409eda7fe3c"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "1bfc29e39d160e52",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2398,
+    2404
+   ],
+   "crossing_position": [
+    0.048666,
+    0.105006,
+    -0.190634
+   ],
+   "surface_normal": [
+    -0.501308,
+    -0.708266,
+    -0.49704
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1034,
+   "body_barycentric": [
+    0.102663,
+    0.560215,
+    0.337122
+   ],
+   "crossing_depth_mm": 4.358,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": 0.00207821,
+    "b": -0.00435843
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "1bfc29e39d160e52"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 165.764,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "1fc942272341d1bd",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2437,
+    2443
+   ],
+   "crossing_position": [
+    0.027776,
+    0.097581,
+    -0.120143
+   ],
+   "surface_normal": [
+    -0.904353,
+    0.382941,
+    0.188421
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1119,
+   "body_barycentric": [
+    0.045057,
+    0.403376,
+    0.551567
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 7e-06,
+   "sign_change": {
+    "a": 0.00046578,
+    "b": -0.01123178
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "1fc942272341d1bd",
+    "81f85e802ba4035c",
+    "df021e34bde38a74"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "1fe4bc95d51c809f",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6623,
+    6625
+   ],
+   "crossing_position": [
+    0.069476,
+    0.121421,
+    -0.213688
+   ],
+   "surface_normal": [
+    0.447643,
+    -0.735927,
+    -0.507964
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1919,
+   "body_barycentric": [
+    0.213483,
+    0.527316,
+    0.259201
+   ],
+   "crossing_depth_mm": 12.079,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00509602,
+    "b": -0.01207899
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "1fe4bc95d51c809f"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 141.274,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "2090487ad6080663",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14547,
+    14548
+   ],
+   "crossing_position": [
+    0.014835,
+    -0.051791,
+    -0.11713
+   ],
+   "surface_normal": [
+    -0.051358,
+    -0.950843,
+    -0.305385
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1661,
+   "body_barycentric": [
+    0.015668,
+    0.565255,
+    0.419077
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 2e-06,
+   "sign_change": {
+    "a": -0.00397591,
+    "b": 0.00267963
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "2090487ad6080663"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "220c7a59e16c55b6",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14210,
+    14213
+   ],
+   "crossing_position": [
+    0.037765,
+    0.004676,
+    -0.071937
+   ],
+   "surface_normal": [
+    -0.235995,
+    -0.907141,
+    -0.348427
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1174,
+   "body_barycentric": [
+    0.258553,
+    0.11482,
+    0.626627
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 1e-06,
+   "sign_change": {
+    "a": -0.00148727,
+    "b": 0.01039267
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "220c7a59e16c55b6",
+    "98648ce8da9fc25b",
+    "cc62983a3cdc42c1"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "22bd6daf233edd28",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6604,
+    6827
+   ],
+   "crossing_position": [
+    0.073876,
+    0.114599,
+    -0.152583
+   ],
+   "surface_normal": [
+    0.864716,
+    0.323426,
+    0.384267
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 837,
+   "body_barycentric": [
+    0.053168,
+    0.117399,
+    0.829433
+   ],
+   "crossing_depth_mm": 8.417,
+   "on_surface_distance_mm": 1.1e-05,
+   "sign_change": {
+    "a": 0.00268959,
+    "b": -0.00841679
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "22bd6daf233edd28",
+    "e0a340f3798c967b",
+    "e5970cfe3e7f2d80"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "275a3b1272019cf2",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2433,
+    2488
+   ],
+   "crossing_position": [
+    0.030187,
+    0.102737,
+    -0.155437
+   ],
+   "surface_normal": [
+    -0.83838,
+    -0.392151,
+    -0.378598
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1076,
+   "body_barycentric": [
+    0.433779,
+    0.51475,
+    0.05147
+   ],
+   "crossing_depth_mm": 3.329,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00239998,
+    "b": -0.00332938
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "275a3b1272019cf2",
+    "ef0f27f232cb9ecb"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "280aa1dd1bccff82",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2627,
+    2630
+   ],
+   "crossing_position": [
+    0.061108,
+    0.063247,
+    -0.138975
+   ],
+   "surface_normal": [
+    0.270693,
+    -0.617977,
+    -0.738126
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1203,
+   "body_barycentric": [
+    0.124912,
+    0.416283,
+    0.458805
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 1.7e-05,
+   "sign_change": {
+    "a": -0.00603641,
+    "b": 0.00727592
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "280aa1dd1bccff82",
+    "3e64e6a5f06e9614",
+    "45724cec218f249e",
+    "76ab2bd84ae375c9"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "2a5a4c5911177d0f",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2743,
+    2744
+   ],
+   "crossing_position": [
+    0.01443,
+    0.036261,
+    -0.079464
+   ],
+   "surface_normal": [
+    -0.79815,
+    -0.29593,
+    -0.524768
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1134,
+   "body_barycentric": [
+    0.753685,
+    0.009517,
+    0.236798
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 1e-06,
+   "sign_change": {
+    "a": -0.00239579,
+    "b": 0.01100035
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "2a5a4c5911177d0f",
+    "5b71486ed88ecb47"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "2af3977f09e3017e",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2637,
+    2664
+   ],
+   "crossing_position": [
+    0.048455,
+    0.06464,
+    -0.139082
+   ],
+   "surface_normal": [
+    -0.345187,
+    -0.597879,
+    -0.723455
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1180,
+   "body_barycentric": [
+    0.093388,
+    0.396984,
+    0.509628
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": -0.00982711,
+    "b": 0.00504267
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "2af3977f09e3017e",
+    "2e21c81a090f8c7c",
+    "b4d040755c3b9a0e",
+    "d454235af4a49d0e"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "2c0f6a370aa5961f",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2388,
+    2390
+   ],
+   "crossing_position": [
+    0.052941,
+    0.107054,
+    -0.196362
+   ],
+   "surface_normal": [
+    -0.218596,
+    -0.737738,
+    -0.638716
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1027,
+   "body_barycentric": [
+    0.025319,
+    0.74489,
+    0.229791
+   ],
+   "crossing_depth_mm": 7.399,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00433899,
+    "b": -0.0073994
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "2c0f6a370aa5961f",
+    "d8ba0fe475e949f3",
+    "f145282daec606e3"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 159.702,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "2d15a1319109ee95",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14544,
+    14547
+   ],
+   "crossing_position": [
+    0.020716,
+    -0.051224,
+    -0.117846
+   ],
+   "surface_normal": [
+    0.042431,
+    -0.893979,
+    -0.446095
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1662,
+   "body_barycentric": [
+    0.573661,
+    0.225064,
+    0.201275
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.0014174,
+    "b": -0.00397591
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "2d15a1319109ee95",
+    "472dcf9726fdb0f4"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "2e6a9fd02d090136",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6661,
+    6665
+   ],
+   "crossing_position": [
+    0.032208,
+    0.116348,
+    -0.175214
+   ],
+   "surface_normal": [
+    -0.860077,
+    -0.374907,
+    -0.345995
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1089,
+   "body_barycentric": [
+    0.536668,
+    0.319418,
+    0.143915
+   ],
+   "crossing_depth_mm": 3.96,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": -0.00395967,
+    "b": 0.00760443
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "2e6a9fd02d090136"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee"
+   ],
+   "nearest_sample_mm": 180.465,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "2e71f16250bcd5e6",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2385,
+    2386
+   ],
+   "crossing_position": [
+    0.05827,
+    0.107506,
+    -0.198576
+   ],
+   "surface_normal": [
+    -0.35712,
+    -0.712582,
+    -0.603898
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 995,
+   "body_barycentric": [
+    0.348364,
+    0.451744,
+    0.199892
+   ],
+   "crossing_depth_mm": 1.387,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00138723,
+    "b": 0.00264563
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "2e71f16250bcd5e6",
+    "453d4a78dd9b8cce",
+    "81ddc62a4519e34e"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 157.534,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "3421cc6ee230ffa0",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6617,
+    6621
+   ],
+   "crossing_position": [
+    0.07532,
+    0.117298,
+    -0.199036
+   ],
+   "surface_normal": [
+    0.725219,
+    -0.591958,
+    -0.351628
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 980,
+   "body_barycentric": [
+    0.629358,
+    0.317395,
+    0.053247
+   ],
+   "crossing_depth_mm": 7.511,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00751091,
+    "b": 0.00024953
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "3421cc6ee230ffa0",
+    "9eaabf0a9f6bd028"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 156.777,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "3601ac151e67bcf6",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2373,
+    2377
+   ],
+   "crossing_position": [
+    0.071178,
+    0.101104,
+    -0.18315
+   ],
+   "surface_normal": [
+    0.513514,
+    -0.678973,
+    -0.52469
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 978,
+   "body_barycentric": [
+    0.230276,
+    0.701107,
+    0.068617
+   ],
+   "crossing_depth_mm": 2.989,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00795862,
+    "b": -0.00298931
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "3601ac151e67bcf6",
+    "c55b71d3c7a9cff9"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 174.344,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "3f38fb4fedfd9354",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14539,
+    14540
+   ],
+   "crossing_position": [
+    0.043137,
+    -0.046659,
+    -0.119248
+   ],
+   "surface_normal": [
+    -0.430453,
+    -0.806962,
+    -0.40438
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1637,
+   "body_barycentric": [
+    0.032425,
+    0.421829,
+    0.545747
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": -0.01097333,
+    "b": 0.000575
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "3f38fb4fedfd9354",
+    "abf98203504e6512",
+    "b626a923ee8bcb78",
+    "c9d59425330dd3b8",
+    "d45cd759d910d91f"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "3fbb7d0153ca6d4a",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2738,
+    2739
+   ],
+   "crossing_position": [
+    0.016798,
+    0.042232,
+    -0.086613
+   ],
+   "surface_normal": [
+    -0.81982,
+    -0.290468,
+    -0.493481
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1136,
+   "body_barycentric": [
+    0.135777,
+    0.474668,
+    0.389555
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00716911,
+    "b": 0.00589491
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "3fbb7d0153ca6d4a"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "481e2656f7cfd381",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2708,
+    2714
+   ],
+   "crossing_position": [
+    0.031744,
+    0.059721,
+    -0.120781
+   ],
+   "surface_normal": [
+    -0.679872,
+    -0.429702,
+    -0.594248
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1157,
+   "body_barycentric": [
+    0.04954,
+    0.833255,
+    0.117206
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00624766,
+    "b": -0.00363544
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "481e2656f7cfd381",
+    "917dc282394193b6",
+    "9422b402308db229"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "4c7229f1b4ecf879",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2709,
+    2711
+   ],
+   "crossing_position": [
+    0.025322,
+    0.055049,
+    -0.108294
+   ],
+   "surface_normal": [
+    -0.790974,
+    -0.355197,
+    -0.498191
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1151,
+   "body_barycentric": [
+    0.307883,
+    0.462428,
+    0.229689
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 2e-06,
+   "sign_change": {
+    "a": 0.0018257,
+    "b": -0.00574884
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "4c7229f1b4ecf879",
+    "51f994ef0ae81c92"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "5246d09511c8b978",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2709,
+    2733
+   ],
+   "crossing_position": [
+    0.023273,
+    0.053067,
+    -0.103628
+   ],
+   "surface_normal": [
+    -0.790974,
+    -0.355197,
+    -0.498191
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1151,
+   "body_barycentric": [
+    0.073188,
+    0.825632,
+    0.10118
+   ],
+   "crossing_depth_mm": 2.755,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": 0.0018257,
+    "b": -0.00275543
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "5246d09511c8b978"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "586e6f9086f4122f",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2403,
+    2409
+   ],
+   "crossing_position": [
+    0.042624,
+    0.102993,
+    -0.180344
+   ],
+   "surface_normal": [
+    -0.617444,
+    -0.637754,
+    -0.460471
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1036,
+   "body_barycentric": [
+    0.079524,
+    0.03426,
+    0.886216
+   ],
+   "crossing_depth_mm": 2.508,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.0016304,
+    "b": -0.0025084
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "586e6f9086f4122f",
+    "74959d8e8a5b992f",
+    "969bdb02c5e27c7b"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 176.494,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "5b6dd74aba192bba",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2409,
+    2414
+   ],
+   "crossing_position": [
+    0.036694,
+    0.103701,
+    -0.170734
+   ],
+   "surface_normal": [
+    -0.793823,
+    -0.472784,
+    -0.382518
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1053,
+   "body_barycentric": [
+    0.38249,
+    0.406328,
+    0.211182
+   ],
+   "crossing_depth_mm": 2.508,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": -0.0025084,
+    "b": 0.00619811
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "5b6dd74aba192bba",
+    "6ce4639b8df0c2cb",
+    "b43fd257422511a9"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 186.223,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "62b178e6804e5d24",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6641,
+    6650
+   ],
+   "crossing_position": [
+    0.043606,
+    0.116942,
+    -0.199225
+   ],
+   "surface_normal": [
+    -0.564457,
+    -0.644735,
+    -0.515466
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1041,
+   "body_barycentric": [
+    0.500148,
+    0.13362,
+    0.366233
+   ],
+   "crossing_depth_mm": 3.06,
+   "on_surface_distance_mm": 1.5e-05,
+   "sign_change": {
+    "a": 0.00595266,
+    "b": -0.00306042
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "62b178e6804e5d24",
+    "6505308539ea2e13",
+    "7559711808fe8251",
+    "930ff0e923b03518",
+    "aed8ec326916afca",
+    "ddb2825a00caa841",
+    "ec4867b5f31dfb45"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 155.636,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "6427da54d53a6da3",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2712,
+    2738
+   ],
+   "crossing_position": [
+    0.018886,
+    0.046592,
+    -0.092526
+   ],
+   "surface_normal": [
+    -0.809897,
+    -0.296712,
+    -0.505993
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1143,
+   "body_barycentric": [
+    0.216266,
+    0.4197,
+    0.364035
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 2e-06,
+   "sign_change": {
+    "a": 0.00242935,
+    "b": -0.00716911
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "6427da54d53a6da3"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "6ef903ad337c2e2e",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2713,
+    2714
+   ],
+   "crossing_position": [
+    0.035019,
+    0.061347,
+    -0.125897
+   ],
+   "surface_normal": [
+    -0.678114,
+    -0.463274,
+    -0.57056
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1072,
+   "body_barycentric": [
+    0.196943,
+    0.161866,
+    0.641191
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": 0.00222058,
+    "b": -0.00363544
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "6ef903ad337c2e2e"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "6fb2952df7e86d3a",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2481,
+    2548
+   ],
+   "crossing_position": [
+    0.074111,
+    0.091025,
+    -0.142317
+   ],
+   "surface_normal": [
+    0.991467,
+    -0.118799,
+    -0.053673
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 835,
+   "body_barycentric": [
+    0.415794,
+    0.468845,
+    0.115362
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00619164,
+    "b": 0.00306749
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "6fb2952df7e86d3a"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "6fbc32c4ad37f2eb",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2615,
+    2622
+   ],
+   "crossing_position": [
+    0.06732,
+    0.060043,
+    -0.132326
+   ],
+   "surface_normal": [
+    0.688188,
+    -0.458458,
+    -0.562329
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 944,
+   "body_barycentric": [
+    0.02927,
+    0.183247,
+    0.787482
+   ],
+   "crossing_depth_mm": 2.057,
+   "on_surface_distance_mm": 8e-06,
+   "sign_change": {
+    "a": -0.00205697,
+    "b": 0.00285203
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "6fbc32c4ad37f2eb",
+    "e78235a67c7fdc91",
+    "eba54d5446b860b4"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "7a770cdba9b555db",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2631,
+    2633
+   ],
+   "crossing_position": [
+    0.055699,
+    0.064437,
+    -0.140785
+   ],
+   "surface_normal": [
+    -0.01584,
+    -0.6457,
+    -0.763427
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1200,
+   "body_barycentric": [
+    0.016247,
+    0.796456,
+    0.187297
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.01356679,
+    "b": 0.00180064
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "7a770cdba9b555db",
+    "94a3635e2c937355",
+    "ddcbb5e6d4dcc597"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "7b93e75248e54a04",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2414,
+    2488
+   ],
+   "crossing_position": [
+    0.03338,
+    0.103459,
+    -0.163163
+   ],
+   "surface_normal": [
+    -0.815264,
+    -0.452478,
+    -0.361398
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1061,
+   "body_barycentric": [
+    0.275891,
+    0.613636,
+    0.110474
+   ],
+   "crossing_depth_mm": 3.329,
+   "on_surface_distance_mm": 4e-06,
+   "sign_change": {
+    "a": 0.00619811,
+    "b": -0.00332938
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "7b93e75248e54a04"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 194.001,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "7c35c261848351e5",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2378,
+    2380
+   ],
+   "crossing_position": [
+    0.06404,
+    0.106308,
+    -0.197361
+   ],
+   "surface_normal": [
+    0.146898,
+    -0.747664,
+    -0.647625
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 991,
+   "body_barycentric": [
+    0.12588,
+    0.668038,
+    0.206082
+   ],
+   "crossing_depth_mm": 5.455,
+   "on_surface_distance_mm": 7e-06,
+   "sign_change": {
+    "a": 0.01064912,
+    "b": -0.00545479
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "7c35c261848351e5",
+    "a4f5e649c93c32b6"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 159.087,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "7c9a84260766cf3c",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14542,
+    14544
+   ],
+   "crossing_position": [
+    0.026704,
+    -0.050511,
+    -0.118642
+   ],
+   "surface_normal": [
+    0.053865,
+    -0.891099,
+    -0.450602
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1340,
+   "body_barycentric": [
+    0.177185,
+    0.157031,
+    0.665784
+   ],
+   "crossing_depth_mm": 2.4,
+   "on_surface_distance_mm": 8e-06,
+   "sign_change": {
+    "a": -0.00239959,
+    "b": 0.0014174
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "7c9a84260766cf3c",
+    "b761e278a932442a"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "7d36a729973c24e7",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2381,
+    2547
+   ],
+   "crossing_position": [
+    0.073846,
+    0.095225,
+    -0.159617
+   ],
+   "surface_normal": [
+    0.951872,
+    -0.304526,
+    -0.034694
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 813,
+   "body_barycentric": [
+    0.066405,
+    0.346255,
+    0.587341
+   ],
+   "crossing_depth_mm": 1.17,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00116957,
+    "b": 0.00843669
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "7d36a729973c24e7",
+    "9b427de483ffd280",
+    "a263d037c1e4c49d"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee"
+   ],
+   "nearest_sample_mm": 198.655,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "81c26093896dd5f6",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6601,
+    6602
+   ],
+   "crossing_position": [
+    0.079333,
+    0.116763,
+    -0.177569
+   ],
+   "surface_normal": [
+    0.982133,
+    -0.187289,
+    0.01838
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 800,
+   "body_barycentric": [
+    0.062027,
+    0.292664,
+    0.64531
+   ],
+   "crossing_depth_mm": 1.883,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.0018834,
+    "b": 0.00250027
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "81c26093896dd5f6",
+    "9eacd712f519970d"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 178.488,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "8db1296a1a7e9384",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2598,
+    2599
+   ],
+   "crossing_position": [
+    0.072661,
+    0.055667,
+    -0.119152
+   ],
+   "surface_normal": [
+    0.90336,
+    -0.272603,
+    -0.331101
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 927,
+   "body_barycentric": [
+    0.838324,
+    0.078828,
+    0.082848
+   ],
+   "crossing_depth_mm": 1.619,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00161872,
+    "b": 0.00641328
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "8db1296a1a7e9384"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "94f070543e1a7059",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14245,
+    14248
+   ],
+   "crossing_position": [
+    -0.000264,
+    0.021224,
+    -0.043517
+   ],
+   "surface_normal": [
+    0.11413,
+    -0.535982,
+    -0.836479
+   ],
+   "body_mesh": "leg_L",
+   "body_face_id": 1233,
+   "body_barycentric": [
+    0.049913,
+    0.011336,
+    0.938751
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 2e-06,
+   "sign_change": {
+    "a": 0.00011852,
+    "b": -0.0002462
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "94f070543e1a7059",
+    "cbea13e4032965b3"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "a35a8c518846700e",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    14547,
+    14549
+   ],
+   "crossing_position": [
+    0.009054,
+    -0.051868,
+    -0.115919
+   ],
+   "surface_normal": [
+    -0.051358,
+    -0.950843,
+    -0.305385
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1661,
+   "body_barycentric": [
+    0.198248,
+    0.713677,
+    0.088075
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 1e-06,
+   "sign_change": {
+    "a": -0.00397591,
+    "b": 0.0023339
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "a35a8c518846700e"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "a51589e11268bf5b",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2403,
+    2404
+   ],
+   "crossing_position": [
+    0.045674,
+    0.103405,
+    -0.185014
+   ],
+   "surface_normal": [
+    -0.617204,
+    -0.638947,
+    -0.459137
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1037,
+   "body_barycentric": [
+    0.595623,
+    0.221771,
+    0.182606
+   ],
+   "crossing_depth_mm": 4.358,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.0016304,
+    "b": -0.00435843
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "a51589e11268bf5b"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 171.683,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "ab891e1e0ab612f1",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2596,
+    2598
+   ],
+   "crossing_position": [
+    0.073581,
+    0.05435,
+    -0.112952
+   ],
+   "surface_normal": [
+    0.977897,
+    -0.134232,
+    -0.160308
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 922,
+   "body_barycentric": [
+    0.460927,
+    0.089303,
+    0.44977
+   ],
+   "crossing_depth_mm": 1.619,
+   "on_surface_distance_mm": 7e-06,
+   "sign_change": {
+    "a": 0.00129421,
+    "b": -0.00161872
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "ab891e1e0ab612f1"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "b9392bc23c0be327",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2707,
+    2711
+   ],
+   "crossing_position": [
+    0.027879,
+    0.057128,
+    -0.113836
+   ],
+   "surface_normal": [
+    -0.790974,
+    -0.355197,
+    -0.498191
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1151,
+   "body_barycentric": [
+    0.612529,
+    0.008441,
+    0.37903
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00655077,
+    "b": -0.00574884
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "b9392bc23c0be327"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "cdcd8ba3ed5170c6",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2599,
+    2615
+   ],
+   "crossing_position": [
+    0.070325,
+    0.057617,
+    -0.126218
+   ],
+   "surface_normal": [
+    0.824371,
+    -0.35815,
+    -0.438338
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 933,
+   "body_barycentric": [
+    0.420332,
+    0.007133,
+    0.572536
+   ],
+   "crossing_depth_mm": 2.057,
+   "on_surface_distance_mm": 1.8e-05,
+   "sign_change": {
+    "a": 0.00641328,
+    "b": -0.00205697
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "cdcd8ba3ed5170c6",
+    "e1fc9493f4fe9fa9"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "d16fbc0caf3093e7",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6598,
+    6603
+   ],
+   "crossing_position": [
+    0.078276,
+    0.115247,
+    -0.170417
+   ],
+   "surface_normal": [
+    0.986414,
+    -0.015687,
+    0.163527
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 822,
+   "body_barycentric": [
+    0.204072,
+    0.530696,
+    0.265232
+   ],
+   "crossing_depth_mm": 5.474,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00044695,
+    "b": -0.00547398
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "d16fbc0caf3093e7",
+    "d265c47084bd938f"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 185.595,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "d228ee3169d4de61",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2712,
+    2733
+   ],
+   "crossing_position": [
+    0.020791,
+    0.049674,
+    -0.097382
+   ],
+   "surface_normal": [
+    -0.809897,
+    -0.296712,
+    -0.505993
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1143,
+   "body_barycentric": [
+    0.055456,
+    0.217977,
+    0.726567
+   ],
+   "crossing_depth_mm": 2.755,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00242935,
+    "b": -0.00275543
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "d228ee3169d4de61"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "db2100d705f1d4f3",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6608,
+    6617
+   ],
+   "crossing_position": [
+    0.077585,
+    0.115025,
+    -0.18942
+   ],
+   "surface_normal": [
+    0.940752,
+    -0.30178,
+    -0.154643
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 808,
+   "body_barycentric": [
+    0.368332,
+    0.596329,
+    0.035339
+   ],
+   "crossing_depth_mm": 7.511,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00242972,
+    "b": -0.00751091
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "db2100d705f1d4f3"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 166.79,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "e2f77c5c7242a3fa",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2376,
+    2377
+   ],
+   "crossing_position": [
+    0.072305,
+    0.099527,
+    -0.177944
+   ],
+   "surface_normal": [
+    0.740217,
+    -0.619499,
+    -0.261341
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 966,
+   "body_barycentric": [
+    0.174648,
+    0.270243,
+    0.55511
+   ],
+   "crossing_depth_mm": 2.989,
+   "on_surface_distance_mm": 1.8e-05,
+   "sign_change": {
+    "a": 0.00462687,
+    "b": -0.00298931
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "e2f77c5c7242a3fa"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 179.81,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  },
+  {
+   "event_id": "e5fb1f3bc912db89",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    9157,
+    9158
+   ],
+   "crossing_position": [
+    0.032679,
+    -0.04951,
+    -0.11963
+   ],
+   "surface_normal": [
+    0.060143,
+    -0.886821,
+    -0.458183
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1338,
+   "body_barycentric": [
+    0.458525,
+    0.463593,
+    0.077882
+   ],
+   "crossing_depth_mm": 2.4,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00622492,
+    "b": -0.00239959
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "e5fb1f3bc912db89"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "f11f19b6a71773d7",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6670,
+    6688
+   ],
+   "crossing_position": [
+    0.03083,
+    0.110308,
+    -0.131807
+   ],
+   "surface_normal": [
+    -0.889608,
+    0.407322,
+    0.206609
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1117,
+   "body_barycentric": [
+    0.468184,
+    0.235006,
+    0.29681
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00484679,
+    "b": 0.00173781
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "f11f19b6a71773d7"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "f2a14abe47651a9d",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    2662,
+    2663
+   ],
+   "crossing_position": [
+    0.043127,
+    0.06382,
+    -0.135297
+   ],
+   "surface_normal": [
+    -0.510915,
+    -0.54351,
+    -0.666005
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1167,
+   "body_barycentric": [
+    0.378694,
+    0.069972,
+    0.551334
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00770802,
+    "b": 0.01092651
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "f2a14abe47651a9d"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "f595e28cd44dc56b",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6604,
+    6832
+   ],
+   "crossing_position": [
+    0.07193,
+    0.114455,
+    -0.147326
+   ],
+   "surface_normal": [
+    0.818467,
+    0.398209,
+    0.414176
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 850,
+   "body_barycentric": [
+    0.138118,
+    0.855134,
+    0.006748
+   ],
+   "crossing_depth_mm": 0.0,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": 0.00268959,
+    "b": -0.00274259
+   },
+   "inside_vertex": "b",
+   "member_event_ids": [
+    "f595e28cd44dc56b"
+   ],
+   "source_sample_ids": [],
+   "nearest_sample_mm": null,
+   "anatomical_region": "UNASSOCIATED",
+   "anatomical_side": "UNKNOWN"
+  },
+  {
+   "event_id": "fef7dd36700a6973",
+   "cloth_mesh": "cloth_long",
+   "cloth_edge": [
+    6661,
+    6662
+   ],
+   "crossing_position": [
+    0.036784,
+    0.117401,
+    -0.187196
+   ],
+   "surface_normal": [
+    -0.831902,
+    -0.407698,
+    -0.376459
+   ],
+   "body_mesh": "leg_R",
+   "body_face_id": 1048,
+   "body_barycentric": [
+    0.453146,
+    0.24968,
+    0.297174
+   ],
+   "crossing_depth_mm": 3.96,
+   "on_surface_distance_mm": 0.0,
+   "sign_change": {
+    "a": -0.00395967,
+    "b": 0.00077138
+   },
+   "inside_vertex": "a",
+   "member_event_ids": [
+    "fef7dd36700a6973"
+   ],
+   "source_sample_ids": [
+    "cloth_long|f3616e21144478e5|v:4921|r:knee",
+    "cloth_long|f3616e21144478e5|v:4887|r:knee",
+    "cloth_long|f3616e21144478e5|v:4881|r:knee",
+    "cloth_long|f3616e21144478e5|v:4884|r:knee",
+    "cloth_long|f3616e21144478e5|v:4918|r:knee"
+   ],
+   "nearest_sample_mm": 168.024,
+   "anatomical_region": "knee",
+   "anatomical_side": "RIGHT"
+  }
+ ],
+ "note": "事件位置来自边与人体三角面的真实交点，未把深埋顶点投影到表面；跨多条边的同一处穿越按 dedup_mm 聚类"
+}

@@ -74,6 +74,11 @@ def build_one_side():
     return merge([box(40, 100, 0, 60, -30, 30)])
 
 
+def build_ambiguous():
+    """左右与前后跨度几乎相等（80×79）：轴推断应返回 INDETERMINATE_AXIS，不许强行选。"""
+    return merge([box(-80, 0, 0, 60, -79, 0)])
+
+
 def write_obj(path, verts, faces):
     with open(path, "w", encoding="utf-8") as fh:
         for x, y, z in verts:
@@ -89,19 +94,23 @@ def main():
         "asym_rot90.obj": build(False, 90.0),
         "asym_equiv_area.obj": build_equiv_area(),
         "one_side.obj": build_one_side(),
+        "ambiguous_axis.obj": build_ambiguous(),
     }
     for name, (v, f) in cases.items():
         write_obj(HERE / name, v, f)
         print(name, len(v), "verts", len(f), "faces")
     labels = {
-        "note": "真值只描述几何：哪一带左右面积明显不等量。不给语义。",
-        "sym.obj": {"verdict": "BILATERAL_OK", "flagged_bands_mm": []},
-        "asym_upper.obj": {"verdict": "BILATERAL_ASYMMETRIC", "flagged_bands_mm": [[15, 45]]},
-        "asym_rot90.obj": {"verdict": "BILATERAL_ASYMMETRIC", "flagged_bands_mm": [[15, 45]],
+        "note": "真值只描述几何。SCREEN_* 只表示筛查结论，不给语义、不代表对称已确认。",
+        "sym.obj": {"verdict": "SCREEN_PASS", "flagged_bands_mm": []},
+        "asym_upper.obj": {"verdict": "SCREEN_FLAG", "flagged_bands_mm": [[15, 45]]},
+        "asym_rot90.obj": {"verdict": "SCREEN_FLAG", "flagged_bands_mm": [[15, 45]],
                            "side_axis": "z"},
-        "asym_equiv_area.obj": {"verdict": "BILATERAL_ASYMMETRIC", "flagged_bands_mm": [[15, 45]],
+        "asym_equiv_area.obj": {"verdict": "SCREEN_FLAG", "flagged_bands_mm": [[15, 45]],
                                 "why": "两侧侧面积相同、形状不同：面积 delta 应小，形状远点应大"},
-        "one_side.obj": {"verdict": "BILATERAL_INDETERMINATE", "flagged_bands_mm": []},
+        "one_side.obj": {"verdict": "SCREEN_FLAG", "flagged_bands_mm": []},
+        "ambiguous_axis.obj": {"verdict": "SCREEN_INDETERMINATE", "flagged_bands_mm": [],
+                               "side_axis": None,
+                               "why": "左右/前后跨度 80 vs 79，差 1.3% <5%，不许强猜轴"},
         "bands": [[0, 15], [15, 30], [30, 45], [45, 60]],
     }
     (HERE / "labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

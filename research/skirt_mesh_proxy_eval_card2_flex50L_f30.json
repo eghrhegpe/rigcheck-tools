@@ -1,0 +1,183 @@
+{
+ "schema": "skirt_mesh_proxy_eval/1",
+ "readonly": true,
+ "decision": "RESEARCH_ONLY",
+ "tol_mm": 10.0,
+ "tol_declared_not_fitted": true,
+ "truth": {
+  "source": "baselines/skirt_truth_classification_frozen_knee_v1.json",
+  "points": 5,
+  "classes": [
+   "SURFACE_CROSSING+DEEP_INTERIOR"
+  ]
+ },
+ "negatives": {
+  "source": "baselines/skirt_negative_set_card2_flex50L_f30.json",
+  "points": 26847,
+  "fingerprint": null
+ },
+ "candidates": {
+  "knee_band_patch": {
+   "geometry_digest": "7bf66eeddb9c8129",
+   "topology_digest": "20f03fe8e49191ec",
+   "declared_capability": "MESH_SURFACE_PROXIMITY",
+   "closed": false,
+   "vertex_count": 315,
+   "face_count": 422,
+   "knee_points": 5,
+   "knee_hits": 0,
+   "knee_surface_recall": 0.0,
+   "deep_recall": "UNSUPPORTED_CAPABILITY",
+   "false_positive_by_region": {
+    "waist": {
+     "hits": 0,
+     "negatives": 18704,
+     "fp_rate": 0.0
+    },
+    "thigh": {
+     "hits": 0,
+     "negatives": 2652,
+     "fp_rate": 0.0
+    },
+    "knee": {
+     "hits": 0,
+     "negatives": 4019,
+     "fp_rate": 0.0
+    },
+    "hip": {
+     "hits": 0,
+     "negatives": 1472,
+     "fp_rate": 0.0
+    }
+   },
+   "query_cost_ms_per_1000_points": 0.195557,
+   "per_point": [
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 104.882,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 108.14,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 109.426,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 112.094,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 108.546,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    }
+   ]
+  },
+  "knee_band_simplified": {
+   "geometry_digest": "a422092dde530b2b",
+   "topology_digest": "d8160e1723028a9f",
+   "declared_capability": "MESH_SURFACE_PROXIMITY",
+   "closed": false,
+   "vertex_count": 224,
+   "face_count": 362,
+   "knee_points": 5,
+   "knee_hits": 0,
+   "knee_surface_recall": 0.0,
+   "deep_recall": "UNSUPPORTED_CAPABILITY",
+   "false_positive_by_region": {
+    "waist": {
+     "hits": 0,
+     "negatives": 18704,
+     "fp_rate": 0.0
+    },
+    "thigh": {
+     "hits": 0,
+     "negatives": 2652,
+     "fp_rate": 0.0
+    },
+    "knee": {
+     "hits": 0,
+     "negatives": 4019,
+     "fp_rate": 0.0
+    },
+    "hip": {
+     "hits": 0,
+     "negatives": 1472,
+     "fp_rate": 0.0
+    }
+   },
+   "query_cost_ms_per_1000_points": 0.152408,
+   "per_point": [
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 107.481,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 109.501,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 107.948,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 108.199,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    },
+    {
+     "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+     "region": "knee",
+     "distance_to_proxy_mm": 108.28,
+     "hit_at_tol10": false,
+     "hit_at_tol0": false,
+     "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR"
+    }
+   ]
+  }
+ },
+ "comparison_note": "表面邻近命中 ≠ 事件级检出：真值点是深埋顶点，表面代理负责的是「该处是否发生了穿越事件」，两者不是同一个查询",
+ "capability_table": {
+  "CAPSULE_SURFACE": "已实现，膝部 0/5（posed）",
+  "MESH_SURFACE_PROXIMITY": "本轮候选，逐点距离见 per_point",
+  "DEEP_INTERIOR": "UNSUPPORTED_CAPABILITY",
+  "PELVIS_GLUTE": "UNQUERYABLE"
+ },
+ "production_integration": "NOT_APPROVED"
+}

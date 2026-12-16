@@ -594,9 +594,12 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         # 记「这件实际用了哪个档」：跨尺交叉验证必须知道链用的是哪一档，
         # 否则会把「档不同」误判成「尺差」（kimono_01/02、unicorn 就是这么误判的）
         o["rig_breadth"] = bdec
-        if wl is None:
+        if wl is None or len(wl) == 0:
+            # 空集不是「白名单为空」而是「白名单里的骨这具骨架一个都没有」（rig_stub 的
+            # 19 骨没有 DEF-spine.001..004 这族名字，`head` 档就返回空集）。按「无档」处理，
+            # 否则下一行 sorted(wl)[0] 直接 IndexError（2026-12-14 芳乃实测）。
             wl = set(bones)
-            stat["no_zone"].append(o.name)
+            stat.setdefault("no_zone", []).append(o.name)
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
         wl = strip_arm_bones(o.name, wl, _role,
                              allow_arm=((_role == "cloth_upper" and arm_reach(
@@ -607,8 +610,13 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
         if len(pts) <= RIGID_MAX_VERTS:
             ctr = pts.mean(axis=0)
-            near = min(((n, _pdist(ctr, *seg[n])) for n in wl if n in seg),
-                       key=lambda t: t[1], default=(sorted(wl)[0], 0.0))[0]
+            cands = [(n, _pdist(ctr, *seg[n])) for n in wl if n in seg]
+            if cands:
+                near = min(cands, key=lambda t: t[1])[0]
+            elif wl:
+                near = sorted(wl)[0]
+            else:
+                near = sorted(seg)[0]      # 白名单被 strip 空：退回最近骨，别崩
             plan = [[(near, 1.0)] for _ in pts]
             stat["rigid"] += 1
             rigid_names.add(o.name)
@@ -795,7 +803,7 @@ def fix(arm, meshes, out_path, smooth=WEIGHT_SMOOTH_ITERS, max_inf=WEIGHT_MAX_IN
                 cand = sorted(((n, _pdist(p, *seg[n])) for n in wl if n in seg),
                               key=lambda t: t[1])[:max_inf]
                 if not cand:
-                    keep = [(sorted(wl)[0], 1.0)]
+                    keep = [(sorted(wl)[0] if wl else sorted(seg)[0], 1.0)]
                 else:
                     inv = [(n, 1.0 / max(d, 0.005) ** 4) for n, d in cand]
                     s0 = sum(w for _, w in inv) or 1.0

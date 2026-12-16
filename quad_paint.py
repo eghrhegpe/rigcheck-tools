@@ -22,8 +22,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import bpy                      # noqa: E402
-from mathutils import Vector    # noqa: E402
+try:                              # 纯 Python 下 import 即失败：空参调用要能干净退出
+    import bpy                    # noqa: E402
+    from mathutils import Vector  # noqa: E402
+except ModuleNotFoundError:       # pragma: no cover
+    bpy = None
+    Vector = None
 
 import render_common            # noqa: E402
 import riglib                   # noqa: E402
@@ -57,6 +61,9 @@ def paint(objs):
 
 def main():
     ensure_utf8_stdio()
+    if bpy is None:
+        print("QP SKIP 需在 blender 下运行（本机无 bpy）")
+        return 0
     o = opts()
     src = o.get("src")
     if not src:

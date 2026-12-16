@@ -1,0 +1,14 @@
+{
+ "schema": "skirt_event_eligibility/1",
+ "status": "FROZEN",
+ "rule": "KNEE_BAND_ALONG_LIMB_AXIS",
+ "knee_band_mm": 60.0,
+ "band_source": "与裙骨膝带代理同宽（knee_band_mm=60），不是按命中结果调出来的",
+ "side_rule": "NEAREST_POSED_LEG_AXIS",
+ "eligibility": ["ELIGIBLE", "OUT_OF_SCOPE", "UNCLASSIFIED"],
+ "notes": [
+  "资格规则只吃事件位置与姿态关节，不看任何代理命中、半径或容差",
+  "UNCLASSIFIED 单独报告，不得静默丢弃，也不得算作漏检",
+  "范围外事件不进膝部代理 Recall 分母"
+ ]
+}

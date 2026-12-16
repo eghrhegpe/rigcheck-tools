@@ -29,6 +29,60 @@ def _b64(arr_bytes):
     return base64.b64encode(arr_bytes).decode("ascii")
 
 
+def _face_texture_colors(obj, faces):
+    """按 UV 质心采 basecolor，得到每面一个近似颜色（3 字节/面）。
+
+    审查页只有 Canvas 2D 画家算法，没有贴图管线；纯灰模看不住「这是袜口/鞋带/木底/腿」。
+    每面一个平均色足够在 x-ray 下辨认表面语义，也不引入第二套索引。
+    返回 None 表示没有贴图或解析失败，调用方退回灰模。
+    """
+    p = Path(obj)
+    mtl = None
+    for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.startswith("mtllib "):
+            mtl = p.parent / line.split(None, 1)[1].strip()
+            break
+    tex = None
+    if mtl and mtl.exists():
+        for line in mtl.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip().startswith("map_Kd"):
+                cand = mtl.parent / line.split()[-1]
+                if cand.exists():
+                    tex = cand
+                break
+    if tex is None:
+        return None
+    try:
+        from PIL import Image
+        im = Image.open(tex).convert("RGB")
+    except Exception:
+        return None
+    W, H = im.size
+    px = im.load()
+
+    uvs, vt_of_faces = [], []
+    for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.startswith("vt "):
+            parts = line.split()
+            uvs.append((float(parts[1]), float(parts[2])))
+        elif line.startswith("f "):
+            vt_of_faces.append([(int(t.split("/")[1]) - 1) if len(t.split("/")) >= 2 and t.split("/")[1] else -1
+                                for t in line.split()[1:]])
+
+    out = bytearray()
+    for i, idx in enumerate(faces):
+        vt = vt_of_faces[i] if i < len(vt_of_faces) else []
+        if len(vt) != len(idx) or any(v < 0 or v >= len(uvs) for v in vt):
+            out += b"\x80\x80\x80"
+            continue
+        u = sum(uvs[j][0] for j in vt) / len(vt)
+        v = sum(uvs[j][1] for j in vt) / len(vt)
+        x = min(W - 1, max(0, int((u % 1.0) * W)))
+        y = min(H - 1, max(0, int((1.0 - (v % 1.0)) * H)))
+        out += bytes(px[x, y])
+    return bytes(out) if len(out) == len(faces) * 3 else None
+
+
 def build_payload(obj, rec):
     nv, (xs, ys, zs), faces, remap, _nq = load_obj_faces(obj)
     f2r = RV.region_map(rec)
@@ -70,6 +124,7 @@ def build_payload(obj, rec):
             border += [a - 1, b - 1]
 
     verts = array_f(verts_flat(xs, ys, zs))
+    fcol = _face_texture_colors(obj, faces)
     return {
         "meta": {
             "asset": repo_rel(obj),
@@ -85,9 +140,11 @@ def build_payload(obj, rec):
             "border_edges": len(border) // 2,
             "regions": regions,
             "weld_mm": 10 ** (3 - 4),
+            "tex_colored": bool(fcol),
         },
         "V": _b64(verts), "T": _b64(array_u32(tris)), "S": _b64(array_u32(tri_src)),
         "R": _b64(array_u16([rid_idx.get(f2r.get(i), 0xffff) for i in range(len(faces))])),
+        "C": _b64(fcol) if fcol else "",
         "B": _b64(array_u32(border)),
     }
 
@@ -120,6 +177,7 @@ def render_html(payload) -> str:
             .replace("__S__", payload["S"])
             .replace("__R__", payload["R"])
             .replace("__B__", payload["B"])
+            .replace("__C__", payload.get("C") or "")
             .replace("__PRE__", json.dumps(payload.get("preload") or {}, ensure_ascii=False)))
 
 
@@ -171,13 +229,25 @@ canvas{display:block;width:100%;height:100%;cursor:grab}
 <script>
 const META = __META__;
 const PRE = __PRE__;
-const B64 = {V:"__V__",T:"__T__",S:"__S__",R:"__R__",B:"__B__"};
+const B64 = {V:"__V__",T:"__T__",S:"__S__",R:"__R__",B:"__B__",C:"__C__"};
 function dec(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
 const V=new Float32Array(dec(B64.V).buffer);
 const T=new Uint32Array(dec(B64.T).buffer);
 const S=new Uint32Array(dec(B64.S).buffer);
 const R=new Uint16Array(dec(B64.R).buffer);
 const B=new Uint32Array(dec(B64.B).buffer);
+/* 每面贴图近似色（3 字节/面），只有审查页需要区分材质时才用 */
+const FC=(B64.C? dec(B64.C) : null);
+const FCSS=new Array(FC? FC.length/3 : 0);
+if(FC){ for(let i=0;i<FCSS.length;i++){ const r=FC[i*3],g=FC[i*3+1],b=FC[i*3+2];
+  FCSS[i]='rgb('+r+','+g+','+b+')'; } }
+function faceColor(fi){ return FCSS.length? FCSS[fi] : '#8d8a84'; }
+/* 压暗版贴图色：背景表面用，保留色相便于认材质 */
+function faceColorDim(fi,k){
+  if(!FCSS.length) return '#6e6b66';
+  const r=Math.round(FC[fi*3]*0.5*k*1.6), g=Math.round(FC[fi*3+1]*0.5*k*1.6), b=Math.round(FC[fi*3+2]*0.5*k*1.6);
+  return 'rgb('+Math.min(255,r)+','+Math.min(255,g)+','+Math.min(255,b)+')';
+}
 const REG=META.regions;
 
 let bb=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
@@ -191,7 +261,7 @@ let yaw=0,pitch=0,zoom=1,mode='region',sel=-1,pickT=-1;
 const SEL=new Set((PRE.preselect||[])); let selHide=false;
 const REF=new Set((PRE.reference||[]));
 if(SEL.size) mode='select';
-const MODES=[['region','Region 分区'],['border','Region 边界'],['isolate','单区隔离'],['unknown','只看 UNKNOWN'],['flat','灰模'],['select','选择模式']];
+const MODES=[['region','Region 分区'],['border','Region 边界'],['isolate','单区隔离'],['unknown','只看 UNKNOWN'],['flat','灰模'],['select','选择模式'],['inspect','单面检查']];
 /* 视角按「相机所在的轴」命名，不猜哪个方向算「正面」（不同资产朝向不同，猜错就会把左右判反） */
 const VIEWS=[['+X',-Math.PI/2,0],['−X',Math.PI/2,0],['+Z',0,0],['−Z',Math.PI,0],['+Y 顶',0,Math.PI/2],['−Y 底',0,-Math.PI/2],['透视',-0.45,-0.32]];
 
@@ -200,6 +270,7 @@ document.getElementById('meta').textContent =
   ' / 已认领 '+META.attributed+' / UNKNOWN '+META.unknown+' / 边界边 '+META.border_edges;
 document.getElementById('sha').textContent='sha '+META.sha+' · 顶点 '+META.vertices;
 
+function calcYmin(){let m=1e9;for(let i=1;i<V.length;i+=3){if(V[i]<m)m=V[i];}return m===1e9?0:m;}
 function resize(){const dpr=Math.min(devicePixelRatio||1,2);cv.width=Math.max(1,cv.clientWidth*dpr);cv.height=Math.max(1,cv.clientHeight*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 addEventListener('resize',resize);
 
@@ -212,6 +283,40 @@ function proj(i){
   return [x1,y2,z2];
 }
 let SC=1,OX=0,OY=0;
+let FOCUS=-1, FOCUS_NB=new Set(), FOCUS_NB2=new Set(), PATCH=new Set(), PANX=0, PANY=0;
+let XRAY=true, showPatch=true, showRing=true, LOCAL=null;   /* 单面检查：X-ray 开=焦点叠画置顶；关=参与正常遮挡排序 */
+let YMIN=0;
+/* 面邻接：按三角边建一次（单面检查要同时显示"这个面和它挨着的面"） */
+let NB=null;
+function buildNB(){
+  const em=new Map();
+  for(let t=0;t<T.length/3;t++){
+    const v=[T[t*3],T[t*3+1],T[t*3+2]];
+    for(let k=0;k<3;k++){
+      const a=v[k],b=v[(k+1)%3],key=a<b?a*262144+b:b*262144+a;
+      const cur=em.get(key);
+      if(cur===undefined) em.set(key,t);
+      else if(cur>=0){ em.set(key,-1); NB===null; }
+    }
+  }
+  NB=new Map();
+  const key2=new Map();
+  for(let t=0;t<T.length/3;t++){
+    const v=[T[t*3],T[t*3+1],T[t*3+2]];
+    for(let k=0;k<3;k++){
+      const a=v[k],b=v[(k+1)%3],key=a<b?a*262144+b:b*262144+a;
+      if(!key2.has(key)) key2.set(key,[]);
+      key2.get(key).push(t);
+    }
+  }
+  for(const [,ts] of key2){
+    if(ts.length!==2) continue;
+    const f0=S[ts[0]], f1=S[ts[1]];
+    if(f0===f1) continue;
+    if(!NB.has(f0)) NB.set(f0,new Set()); NB.get(f0).add(f1);
+    if(!NB.has(f1)) NB.set(f1,new Set()); NB.get(f1).add(f0);
+  }
+}
 
 function vis(fi){
   if(mode==='select') return selHide ? SEL.has(fi) : true;
@@ -222,7 +327,7 @@ function vis(fi){
 }
 function draw(){
   const W=cv.clientWidth,H=cv.clientHeight;
-  SC=Math.min(W,H)/DIM*0.86*zoom; OX=W/2; OY=H/2;
+  SC=Math.min(W,H)/DIM*0.86*zoom; OX=W/2+PANX*SC; OY=H/2+PANY*SC;
   ctx.fillStyle='#f4f1ea';ctx.fillRect(0,0,W,H);
   const n=T.length/3, cache=new Array(n), order=[];
   for(let t=0;t<n;t++){
@@ -239,7 +344,16 @@ function draw(){
   for(const t of order){
     if(!vis(S[t])) continue;
     const c=cache[t], fi=S[t], ri=R[fi];
-    if(mode==='select'){
+    if(mode==='inspect'){
+      /* 焦点面最后单画（实色+白描边）；这里画其余表面，X-ray 开关决定半透明还是实体 */
+      if(fi===FOCUS) continue;
+      if(LOCAL && !LOCAL.has(fi)) continue;   /* 局部裁剪：只保留 28mm 内表面 */
+      const k=shade(triNormal(t));
+      ctx.globalAlpha = XRAY? 0.34 : 1;
+      if(FOCUS_NB.has(fi)){ ctx.fillStyle = XRAY? 'rgba(240,192,74,0.50)' : '#f0c24a'; }
+      else if(FCSS.length){ ctx.fillStyle=faceColorDim(fi, XRAY?1.45:1.0); }
+      else { const g=Math.round(70+70*k); ctx.fillStyle='rgb('+g+','+g+','+(g-4)+')'; }
+    } else if(mode==='select'){
       const on=SEL.has(fi), ref=REF.has(fi);
       ctx.globalAlpha = on?1:(selHide?0:0.16);
       ctx.fillStyle = on?'#e8873d':(ref?'#5f8fc4':(selHide?'#000':(ri===0xffff?'#8d8a84':REG[ri].color)));
@@ -249,10 +363,56 @@ function draw(){
     ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(c[2],c[3]);ctx.lineTo(c[4],c[5]);ctx.closePath();ctx.fill();
   }
   ctx.globalAlpha=1;
+  if(mode==='inspect'&&FOCUS>=0){
+    /* 证据增强：10mm 斑块只做淡底（可关）→ 1 环只描边 → 焦点面实色填充 + 白描边 */
+    if(showPatch){
+      for(const t of order){
+        if(!PATCH.has(S[t])||S[t]===FOCUS) continue;
+        const c=cache[t];
+        ctx.globalAlpha=0.10; ctx.fillStyle='#4f8f5c';
+        ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(c[2],c[3]);ctx.lineTo(c[4],c[5]);ctx.closePath();ctx.fill();
+      }
+    }
+    if(showRing){
+      for(const t of order){
+        if(!FOCUS_NB.has(S[t])) continue;
+        const c=cache[t];
+        ctx.globalAlpha=1; ctx.strokeStyle='#e0a92c'; ctx.lineWidth=1.6;
+        ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(c[2],c[3]);ctx.lineTo(c[4],c[5]);ctx.closePath();ctx.stroke();
+      }
+    }
+    for(const t of order){
+      if(S[t]!==FOCUS) continue;
+      const c=cache[t];
+      ctx.globalAlpha=1; ctx.fillStyle='#e5271b';
+      ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(c[2],c[3]);ctx.lineTo(c[4],c[5]);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=2.2; ctx.stroke();
+    }
+    const ct=faceCentroid(FOCUS);
+    if(ct){
+      const p=proj(0); /* placeholder */
+      const pp=projPoint(ct);
+      const sx=OX+pp[0]*SC, sy=OY-pp[1]*SC;
+      ctx.fillStyle='#c0392b'; ctx.beginPath(); ctx.arc(sx,sy,4,0,7); ctx.fill();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+    }
+  }
   if(nv===0){
     ctx.fillStyle='#6b6862';ctx.font='13px sans-serif';ctx.textAlign='center';
     ctx.fillText('当前模式筛掉了全部 '+n+' 个三角（无可见面）',W/2,H/2);
     ctx.textAlign='start';
+  }
+  if(mode==='inspect'&&FOCUS>=0){
+    /* 10 mm 比例尺：模型单位为米 */
+    const barPx=0.010*SC;
+    if(barPx>8&&barPx<W*0.6){
+      const bx=18, by=H-26;
+      ctx.strokeStyle='#3a3a3a'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx+barPx,by);
+      ctx.moveTo(bx,by-5); ctx.lineTo(bx,by+5);
+      ctx.moveTo(bx+barPx,by-5); ctx.lineTo(bx+barPx,by+5); ctx.stroke();
+      ctx.fillStyle='#3a3a3a'; ctx.font='11px sans-serif'; ctx.fillText('10 mm',bx+barPx+6,by+4);
+    }
   }
   if(mode==='border'||mode==='isolate'){
     ctx.strokeStyle=mode==='border'?'rgba(34,34,34,.55)':'rgba(196,58,48,.9)';ctx.lineWidth=1;
@@ -300,6 +460,121 @@ addEventListener('mousemove',e=>{
 });
 cv.addEventListener('wheel',e=>{e.preventDefault();zoom*=Math.exp(-e.deltaY*0.0012);zoom=Math.max(0.25,Math.min(8,zoom));draw()},{passive:false});
 
+/* 面法线（世界坐标），用于局部表面明暗，让曲面起伏可读 */
+function triNormal(t){
+  const a=T[t*3],b=T[t*3+1],c=T[t*3+2];
+  const ux=V[b*3]-V[a*3],uy=V[b*3+1]-V[a*3+1],uz=V[b*3+2]-V[a*3+2];
+  const vx=V[c*3]-V[a*3],vy=V[c*3+1]-V[a*3+1],vz=V[c*3+2]-V[a*3+2];
+  let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+  const L=Math.hypot(nx,ny,nz)||1; return [nx/L,ny/L,nz/L];
+}
+/* 光随相机走：朝屏幕左上前方打光 */
+function shade(n){
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  let lx=-0.45,ly=0.55,lz=0.70;
+  let x1=lx*cy+lz*sy, z1=-lx*sy+lz*cy;
+  let y2=ly*cp-z1*sp, z2=ly*sp+z1*cp;
+  const d=Math.abs(n[0]*x1+n[1]*y2+n[2]*z2);
+  return 0.35+0.65*d;
+}
+/* 面质心缓存：一张表算一次，之后 O(1)。单面检查要按距离筛面，逐个重扫 6 万三角会卡死。 */
+let CENT=null;
+function buildCent(){
+  const n=META.faces; CENT=new Float32Array(n*3);
+  const cnt=new Uint32Array(n);
+  for(let t=0;t<T.length/3;t++){
+    const fi=S[t];
+    for(let k=0;k<3;k++){ const i=T[t*3+k];
+      CENT[fi*3]+=V[i*3]; CENT[fi*3+1]+=V[i*3+1]; CENT[fi*3+2]+=V[i*3+2]; cnt[fi]+=1; }
+  }
+  for(let f=0;f<n;f++){ const c=cnt[f]||1; CENT[f*3]/=c; CENT[f*3+1]/=c; CENT[f*3+2]/=c; }
+}
+function faceCentroid(fi){
+  if(!CENT) buildCent();
+  return [CENT[fi*3],CENT[fi*3+1],CENT[fi*3+2]];
+}
+function inspectFace(fi, close){
+  if(!NB) buildNB();
+  FOCUS=fi; FOCUS_NB=NB.get(fi)||new Set();
+  FOCUS_NB2=new Set();
+  PATCH=buildPatch(fi,0.010);
+  LOCAL=localSet(fi,0.028);   /* 只画 28mm 内的表面：否则几万面叠加半透明会糊成一片 */   /* 10mm 局部斑块：人类判读需要一定面积的连续表面 */
+  FOCUS_NB2=new Set();
+  for(const g of PATCH) if(g!==fi&&!FOCUS_NB.has(g)) FOCUS_NB2.add(g);
+  mode='inspect'; syncModes();
+  const c=faceCentroid(fi);
+  if(c){
+    const p=projPoint(c);
+    PANX=-p[0]; PANY=p[1];   /* 屏幕 y 向下，proj 的 y 向上，符号相反 */
+    if(close){
+      /* 自适应：让「检查面 + 邻接面」的包围盒约占画面 22%，既看得清局部也留得住上下文 */
+      const box=localBox(fi);
+      if(box){
+        const d=Math.hypot(box[3]-box[0],box[4]-box[1],box[5]-box[2])||0.004;
+        zoom=Math.max(2,Math.min(60, 0.55*DIM/(0.86*d)));
+      }
+    }
+  }
+  const b=document.getElementById('info'); b.classList.remove('small');
+  const nb=[...FOCUS_NB].sort((x,y)=>x-y);
+  const c0=faceCentroid(fi);
+  if(!YMIN) YMIN=calcYmin();
+  const hm=c0? (c0[1]-YMIN)*1000 : 0;
+  b.innerHTML='<table>'+
+   '<tr><td>检查面</td><td><b>'+fi+'</b>（0-based 原始面号）</td></tr>'+
+   '<tr><td>高度</td><td>'+hm.toFixed(1)+' mm（相对最低点）</td></tr>'+
+   '<tr><td>1 环邻接</td><td>'+(nb.length?nb.length+' 面：'+nb.slice(0,10).join(' ')+(nb.length>10?' …':''):'无（孤面/边界）')+'</td></tr>'+
+   '<tr><td>10mm 斑块</td><td>'+PATCH.size+' 面（浅绿，含 1 环）</td></tr>'+
+   '<tr><td>颜色</td><td>红=当前面 · 深绿=1 环 · 浅绿=10mm 斑块 · 橙半透明=候选集 · 蓝半透明=v2</td></tr>'+
+   '<tr><td>操作</td><td>拖拽旋转 · 滚轮缩放 · Esc 退出</td></tr></table>';
+  draw();
+}
+function buildPatch(fi,R){
+  const c=faceCentroid(fi); if(!c) return new Set();
+  const out=new Set([fi]); const q=[fi];
+  while(q.length){
+    const g=q.shift();
+    for(const h of (NB.get(g)||new Set())){
+      if(out.has(h)) continue;
+      const hc=faceCentroid(h); if(!hc) continue;
+      if(Math.hypot(hc[0]-c[0],hc[1]-c[1],hc[2]-c[2])>R) continue;
+      out.add(h); q.push(h);
+    }
+  }
+  return out;
+}
+function localSet(fi,R){
+  if(!CENT) buildCent();
+  const c=faceCentroid(fi), n=META.faces, R2=R*R;
+  const out=new Set();
+  for(let f=0;f<n;f++){
+    const dx=CENT[f*3]-c[0], dy=CENT[f*3+1]-c[1], dz=CENT[f*3+2]-c[2];
+    if(dx*dx+dy*dy+dz*dz<=R2) out.add(f);
+  }
+  out.add(fi);
+  return out;
+}
+function localBox(fi){
+  let mn=[1e9,1e9,1e9], mx=[-1e9,-1e9,-1e9], hit=false;
+  const want=(g)=>g===fi||PATCH.has(g);
+  for(let t=0;t<T.length/3;t++){
+    if(!want(S[t])) continue;
+    for(let k=0;k<3;k++){ const i=T[t*3+k];
+      for(let a=0;a<3;a++){ const x=V[i*3+a]; if(x<mn[a])mn[a]=x; if(x>mx[a])mx[a]=x; }
+      hit=true;
+    }
+  }
+  return hit?[mn[0],mn[1],mn[2],mx[0],mx[1],mx[2]]:null;
+}
+function projPoint(v){
+  const x=v[0]-CEN[0],y=v[1]-CEN[1],z=v[2]-CEN[2];
+  const cy=Math.cos(yaw),sy=Math.sin(yaw);
+  const x1=x*cy+z*sy, z1=-x*sy+z*cy;
+  const cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const y2=y*cp-z1*sp;
+  return [x1,y2];
+}
+
 function pick(e){
   const r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
   let best=-1,bd=-1e9;
@@ -330,6 +605,9 @@ function pick(e){
     if(drop) SEL.delete(fi); else SEL.add(fi);
     showSel(fi,drop);
     draw(); return;
+  }
+  if(mode==='inspect'){      /* 单面检查：点哪个面就聚焦哪个面 */
+    inspectFace(fi,true); markRows(); return;
   }
   sel=(ri===0xffff)?-1:ri;
   showFace(fi,ri); markRows(); draw();
@@ -409,11 +687,12 @@ function syncModes(){[...mb.children].forEach(b=>b.classList.toggle('on',b.datas
 const vb=document.getElementById('views');
 VIEWS.forEach(([label,y,p])=>{
   const b=document.createElement('button');b.textContent=label;
-  b.onclick=()=>{yaw=y;pitch=p;zoom=1;draw()};
+  b.onclick=()=>{yaw=y;pitch=p;if(mode!=='inspect') zoom=1;draw()};
   vb.appendChild(b);
 });
 addEventListener('keydown',e=>{
-  if(e.key==='Escape'){sel=-1;if(mode==='select'){SEL.clear()}mode='region';markRows();syncModes();draw()}
+  if(e.key==='Escape'){sel=-1;if(mode==='select'){SEL.clear()}FOCUS=-1;FOCUS_NB=new Set();PANX=0;PANY=0;mode='region';markRows();syncModes();draw()}
+  if(e.key==='x'||e.key==='X'){XRAY=!XRAY;draw()}
   if(e.key==='u'||e.key==='U'){mode='unknown';syncModes();draw()}
   if(e.key==='b'||e.key==='B'){mode='border';syncModes();draw()}
 });
@@ -437,6 +716,9 @@ window.__gsd = {
     return null;
   },
   /* 只读拾取：与 pick() 同一套三角/深度判据，但不改选择状态 */
+  inspect: (fi, close=true) => { inspectFace(fi, close); return {face:fi, neighbors:[...FOCUS_NB].sort((a,b)=>a-b)}; },
+  inspectNeighbors: () => [...FOCUS_NB].sort((a,b)=>a-b),
+  focus: () => FOCUS,
   pickClient: (cx, cy) => {
     const r = cv.getBoundingClientRect(), mx = cx - r.left, my = cy - r.top;
     let best=-1, bd=-1e9;
@@ -482,7 +764,11 @@ def main(argv=None) -> int:
         if flag in argv:
             ovp = Path(argv[argv.index(flag) + 1])
             ov = json.loads(ovp.read_text(encoding="utf-8"))
-            errs = OV.validate(ov, face_count=nf, source_sha256=sha)
+            # 候选面集不是 override：没有 boundary_method，走独立校验（12-15 裁决）
+            if "candidate_source" in ov and "boundary_method" not in ov:
+                errs = OV.validate_candidate(ov, face_count=nf, source_sha256=sha)
+            else:
+                errs = OV.validate(ov, face_count=nf, source_sha256=sha)
             if errs:
                 raise SystemExit(f"[VIEWER] {flag} 拒绝：" + " ".join(errs))
             pre[key] = OV.final_faces(ov)

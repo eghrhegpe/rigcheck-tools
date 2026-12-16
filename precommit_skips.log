@@ -108,3 +108,55 @@ SKIP_PRECOMMIT=1 _rigcheck fix: EDGE_PIERCE 11 012 → 40（99.1% 是「一点�
 SKIP_PRECOMMIT=1 _rigcheck skirt: 逐帧穿深加前置守卫，量不到时报 NO_MEASURE 而非输出 60 帧 0.000 2026-12-13T21:28:26+08:00 staged=3
 SKIP_PRECOMMIT=1 _rigcheck skirt(gate): 全 SKIP 转 NO_MEASURE，gate 模式零对象不再放行（rc=4） 2026-12-13T22:31:57+08:00 staged=2
 SKIP_PRECOMMIT=1 _rigcheck skirt: 逐帧穿深支持 --objs/--legs/--legbones 显式名字，真资产 miko 可放行 2026-12-13T22:55:20+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck test(skirt): 姿态驱动逐帧曲线 2 例（miko 峰值 23.52mm@f26） 2026-12-13T23:06:01+08:00 staged=1
+BYPASS _rigcheck texnormalize：贴图存放/命名收敛 + 测试 + 子命令 + 台账（docs/901） 2026-12-14T08:50:32+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck fix(refs): 居家服-v4_4K 错名件改名后的字面量同步（batch_shots_backfill / name_lint_baseline） 2026-12-14T10:14:29+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck fix(refs): 居家服-v4_4K 错名件改名后的字面量同步（batch_shots_backfill / name_lint_baseline） 2026-12-14T10:14:51+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck texaudit: 身份不再由名字定案（NAME_MISMATCH / CROSS_OUTFIT / IDENTITY_UNKNOWN 三判）+ --verif 2026-12-14T10:25:59+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck texaudit: UV 成独立判据 + 身份四判 + verify-pair 打 UV；run.py assetgate 一道闸 2026-12-14T10:40:19+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck GSD-1 面级基线：part_manifest（原始面→焊0.1mm壳→manifest + G1 七项）+ run.py partmanifest + 16 2026-12-14T11:17:10+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck GSD-2 语义词典+几何候选：part_classify（候选独立文件/G2 18 条契约/方向性语义禁止）+ asset_id 修正；ribbon 规则经实 2026-12-14T11:36:13+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck GSD-3 region 层：part_region（多对多壳映射/人工裁决只作证据/未认领→unknown）+ G3 19 条契约 + run.py part 2026-12-14T11:52:48+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck GSD 审核工作台 P0/P1：part_review（面号四处对齐 + 只读 proxy，不焊不重排不三角化）+ 17 条契约 + run.py partre 2026-12-14T12:26:05+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+BYPASS _rigcheck GSD 审核工作台 P0/P1：part_review（面号四处对齐 + 只读 proxy，不焊不重排不三角化）+ 17 条契约 + run.py partre 2026-12-14T12:28:04+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck G3.1 人工语义裁决：七态状态机 + 版本化落地 + G4 反查门禁 2026-12-14T21:11:51+08:00 staged=6
+SKIP_PRECOMMIT=1 _rigcheck G3.1: add_region 动作（从既有 region 借面切新语义） 2026-12-14T21:25:11+08:00 staged=5
+SKIP_PRECOMMIT=1 _rigcheck run.py: partadjudicate --dry-run（只算不写，先看切完的 region 表再落盘） 2026-12-14T21:26:07+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck part_seg：折角+连通性结构候选（只给块，不给名） 2026-12-14T21:33:40+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck layer ontology v2：对象层/部件/绑定角色三轴 + LAYER_SEMANTIC_COMPATIBILITY 2026-12-14T21:56:27+08:00 staged=9
+SKIP_PRECOMMIT=1 _rigcheck layer ontology v2：对象层/部件/绑定角色三轴 + LAYER_SEMANTIC_COMPATIBILITY 2026-12-14T21:56:38+08:00 staged=7
+SKIP_PRECOMMIT=1 _rigcheck gate_audit: 平台侧执行权核验（P1 工具），未核验返回 2 而不是 0 2026-12-14T23:05:06+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck feat(part): part_measure 尺寸读数（腰围/腿长/脚长代理量）+ M-01..M-04 + run.py partmeasure 2026-12-14T23:43:53+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck part_seg: infer_up_axis 抽成唯一实现 + axis_audit.status=VERIFIED（用户 12-14 冻结轴审计方案） 2026-12-14T23:44:16+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck feat(part): part_axis 旧 z 轴读数失效闸 + A-01..A-04 + run.py partaxis 2026-12-14T23:46:37+08:00 staged=5
+SKIP_PRECOMMIT=1 _rigcheck feat(part): part_presence 资产级 layer 存在性（absent 必须可审）+ P-01..P-03 2026-12-14T23:47:10+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck feat(part): Selection Mode P0（复用 part_viewer）+ part_override + 真实截面 2026-12-15T00:41:15+08:00 staged=6
+SKIP_PRECOMMIT=1 _rigcheck feat(part): Selection Mode P0（复用 part_viewer）+ part_override + 真实截面 2026-12-15T00:41:22+08:00 staged=5
+SKIP_PRECOMMIT=1 _rigcheck test(viewer): Playwright UI-01..UI-06 真实点击回放 + 只读钩子 + reference/preselect 2026-12-15T01:51:51+08:00 staged=4
+SKIP_PRECOMMIT=1 _rigcheck test(viewer): Playwright UI-01..UI-06 真实点击回放 + 只读钩子 + reference/preselect 2026-12-15T01:52:01+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck feat(part): 左右不对称检测 + 可判定合成夹具 S-01..S-07 2026-12-15T07:26:23+08:00 staged=10
+SKIP_PRECOMMIT=1 _rigcheck skirt: ProxyShapeAudit P0（只读）+ digest 拆 measurement/identity 2026-12-15T08:39:30+08:00 staged=8
+SKIP_PRECOMMIT=1 _rigcheck fix(part): 回退 boundary_method 枚举扩展，改用 candidate_source 2026-12-15T09:09:48+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck test(part): O-08..O-10 守 candidate_source 维度与枚举回退 2026-12-15T09:10:14+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck fix(part): 多对一只在候选面内计数 2026-12-15T09:10:51+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck refactor(part): 候选集术语改 RIGHT_SIDE_UNSELECTED_MIRROR_CANDIDATES 2026-12-15T09:21:26+08:00 staged=4
+SKIP_PRECOMMIT=1 _rigcheck refactor(part): 候选集术语改 RIGHT_SIDE_UNSELECTED_MIRROR_CANDIDATES 2026-12-15T09:21:35+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck part_viewer: 单面检查模式（按面号 x-ray 聚焦 + 邻接/斑块 + 贴图近似色 + 10mm 比例尺） 2026-12-15T09:46:49+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck part_viewer: 第二版证据层（面片本体实色 + 局部裁剪 + X-ray 开关） 2026-12-15T10:11:40+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck skirt: NegativeSampleScopeAudit P0 负样本资格集合与三家族同分母重放（precommit 因 index 含并行会话 stag 2026-12-15T10:47:37+08:00 staged=7
+SKIP_PRECOMMIT=1 _rigcheck skirt: ProxyReachabilityAudit P0 声明可达域冻结 + 负样本资格重分配（index 含并行会话改动，precommit 跳过，已 2026-12-15T10:57:30+08:00 staged=7
+SKIP_PRECOMMIT=1 _rigcheck docgen: table --write 增量（--only/--skip-pointer）+ 指针扫描合并正则，213s→100s / docs-index 2026-12-15T11:26:55+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck run: table --write 增 --only / --skip-pointer，并在有未提交 docs 时点明两遍陷阱 2026-12-15T11:27:37+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck provenance 接线 P0：critique 棘轮与 toollint 报告携带输入来源（worktree/index/committed 三读数 + 整 2026-12-15T12:09:49+08:00 staged=3
+BYPASS _rigcheck s3gate: SELF_INTERSECT 输出 evidence；同文件夹带另一路会话未提交的结构层（一并入库，归属分开记） 2026-12-15T12:49:36+08:00 本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）
+SKIP_PRECOMMIT=1 _rigcheck quad: 3A 有向 sj（参考方向取自面外、绕向与倒置分离、双层面单列、11 条负控）+ quad_orient 基线 CLI 2026-12-15T16:29:48+08:00 staged=3
+GATE-OFF PRECOMMIT_GATE=off _rigcheck gate_cache: 按文件事实的通用缓存（mtime+size 键），toollint/thresholds 各接一处 2026-12-15T20:37:02+08:00 gate=pre-commit（整条） staged=4
+GATE-OFF PRECOMMIT_GATE=off _rigcheck toollint: 入口判定倒排 + stdio 规则只扫本次新增件 2026-12-15T20:39:35+08:00 gate=pre-commit（整条） staged=1
+GATE-OFF PRECOMMIT_GATE=off _rigcheck dupfunc_scan: uf 台账按 blob sha 命中缓存（只问名单，不再灌全仓 blob） 2026-12-15T20:40:52+08:00 gate=pre-commit（整条） staged=1
+SKIP_PRECOMMIT=1 _rigcheck ao_face_sample: AO 条件扫描（逐面采样）；bake_probe: AO 距离改走 AO 节点——light_settings.distance 2026-12-15T20:52:58+08:00 staged=3
+SKIP_PRECOMMIT=1 _rigcheck term_lint: 术语歧义 lint（裸 岛 / 裸 canonical 只拦新增（staged）与全量棘轮），基线 149 文件/1753 处，12 例单 2026-12-16T18:08:59+08:00 staged=4
+SKIP_PRECOMMIT=1 _rigcheck doc_scale: 文档规模预算棘轮（总行数/现役行数只减不增，基线 521 篇/76660 行）；term_lint 增第三条规则「指针件」→交付指针（基线 2026-12-16T18:17:22+08:00 staged=7
+SKIP_PRECOMMIT=1 _rigcheck termlint_baseline: 723 归档后重冻（164 文件/1774 处；-37 处岛） 2026-12-16T19:05:21+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck termlint_baseline: 1019/tripo3d 规划归档后重冻（163 文件/1757 处） 2026-12-16T19:12:40+08:00 staged=1
+SKIP_PRECOMMIT=1 _rigcheck precommit: 接入 term_lint 术语歧义闸（只判 staged + 行：裸岛/裸canonical/指针件；TERM_GATE=off 可关）+ 2026-12-16T19:14:07+08:00 staged=2
+SKIP_PRECOMMIT=1 _rigcheck doc_scale_baseline: 三篇日志型改判证据后重冻（总行数上限 76660→76134，现役上限 47862→39631） 2026-12-16T19:17:56+08:00 staged=1

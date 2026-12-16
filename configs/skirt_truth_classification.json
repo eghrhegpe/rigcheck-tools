@@ -1,0 +1,31 @@
+{
+ "schema": "skirt_truth_classification/1",
+ "status": "FROZEN",
+ "frozen_by": "第十四轮用户裁决（P0 PASS — CLASSIFICATION APPROVED）",
+ "surface_crossing": {
+  "criterion": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+  "minimum_edges": 1,
+  "neighborhood_radius_mm": 80.0,
+  "unknown_on_unreliable_topology": true,
+  "unreliable_topology": "BOUNDARY_OR_NONMANIFOLD_NEARBY"
+ },
+ "deep_interior": {
+  "criterion": "CLOSED_BODY_DEPTH",
+  "deep_mm": 30.0,
+  "containment_source": "skirt_pen_core.depth（髋平面闭合体 + 三轴奇偶投票）",
+  "deep_mm_is_protocol_constant": true,
+  "not_fitted_from_distribution": true
+ },
+ "independence": {
+  "labels_may_coexist": true,
+  "mutually_derivable": false,
+  "none_does_not_copy_the_other": true
+ },
+ "recall_semantics": {
+  "surface": "TP_surface/(TP_surface+FN_surface)",
+  "deep": "UNSUPPORTED_CAPABILITY when proxy declares no deep capability; never 0 or 1",
+  "unclassified_enters_no_confirmed_denominator": true
+ },
+ "sensitivity_retained": {"deep_mm_tested": [20.0, 30.0, 50.0],
+                          "note": "冻结 30mm 不代表其它阈值无研究价值"}
+}

@@ -102,7 +102,7 @@ def test_s05_equal_area_different_shape():
     assert b[(30, 45)]["delta"] < 0.01, b[(30, 45)]["delta"]
     assert b[(30, 45)]["far_frac"] > 0.35, b[(30, 45)]["far_frac"]
     assert b[(30, 45)]["status"] == "FLAG"
-    assert rep["verdict"] == "BILATERAL_ASYMMETRIC"
+    assert rep["verdict"] == "SCREEN_FLAG"
 
 
 def test_s06_one_sided_geometry_not_reported_symmetric():
@@ -118,6 +118,99 @@ def test_s07_one_sided_content_keeps_side_axis():
     up_i, side_i, _asym = S.bilateral_axis(tuple(V[:, i] for i in range(3)), V, F)
     assert up_i == 1
     assert side_i == 0, S.__name__
+
+
+
+def test_s08_axis_stable_under_local_asymmetry():
+    """删掉一侧鞋面后，左右轴与置信度不能变——局部几何改动不许改坐标系。"""
+    V, F, _ = _load("sym.obj")
+    base = S.infer_side_axis(V, F)[2]
+    Va, Fa, _ = _load("asym_upper.obj")
+    after = S.infer_side_axis(Va, Fa)[2]
+    assert after["side_axis"] == base["side_axis"] == "x"
+    assert after["status"] == base["status"] == "OK"
+    assert after["confidence"] >= S.MIN_AXIS_CONFIDENCE
+
+
+def test_s09_rotation_keeps_lateral_axis():
+    """绕 Y 转 30°：左右轴仍是 x（跨度判据应当容忍旋转）。绕 Z 转 90°：上方向变 x，左右轴变 y。"""
+    V, F, _ = _load("sym.obj")
+    a = np.radians(30.0)
+    R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+    V30 = V @ R.T
+    info = S.infer_side_axis(V30, F)[2]
+    assert info["side_axis"] == "x", info
+    Rz = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]], dtype=float)
+    V90 = V @ Rz.T
+    info2 = S.infer_side_axis(V90, F)[2]
+    assert info2["up_axis"] == "x", info2
+    assert info2["side_axis"] == "y", info2
+
+
+def test_s10_ambiguous_span_returns_indeterminate():
+    """跨度差 <5%：不许强行选轴，整份报 SCREEN_INDETERMINATE。"""
+    V, F, labels = _load("ambiguous_axis.obj")
+    rep = S.scan(V, F, BANDS, up_i=1)
+    assert rep["verdict"] == labels["ambiguous_axis.obj"]["verdict"], rep["verdict"]
+    assert rep["side_axis"] is None
+    assert rep["axis"]["status"] == "INDETERMINATE_AXIS"
+    assert all(r["status"] == "INDETERMINATE_AXIS" for r in rep["bands"])
+
+
+def test_s11_translation_keeps_plane_half_width():
+    """平移后左右平面跟着走，两侧到中线的距离分布不变。"""
+    V, F, _ = _load("sym.obj")
+    mid0 = 0.5 * (V[:, 0].min() + V[:, 0].max())
+    V2 = V.copy()
+    V2[:, 0] += 500.0
+    mid1 = 0.5 * (V2[:, 0].min() + V2[:, 0].max())
+    assert abs((mid1 - mid0) - 500.0) < 1e-6
+    r0 = S.scan(V, F, BANDS)
+    r1 = S.scan(V2, F, BANDS)
+    assert r0["verdict"] == r1["verdict"] == "SCREEN_PASS"
+
+
+def test_s12_policy_frozen_as_screening_only():
+    """阈值定位：只做候选筛查，不承担语义裁决。"""
+    pol = S.SYMMETRY_SCREENING_POLICY
+    assert pol["purpose"] == "candidate_screening"
+    assert pol["may_confirm_semantic"] is False
+    assert pol["may_reject_asset_asymmetry"] is False
+    assert pol["area_delta_threshold"] == 0.35
+    assert pol["mirror_far_point_ratio_threshold"] == 0.35
+    assert "multi_layer_same_place" in pol["does_not_cover"]
+
+
+
+
+def test_s13_missing_candidates_ground_truth():
+    """用夹具真值检验「缺失候选」生成器：给定左侧已选 + 两脚，候选必须正好是右鞋面。
+
+    asym_upper 的右鞋面是被人为删掉的，真值已知：15–45mm 右半侧、且属于鞋壳的面。
+    指标：召回（真值面被收进候选的比例）与精确率（候选里真值面的比例）。
+    """
+    sys.path.insert(0, str(ROOT / "part"))
+    import part_sym_missing as M  # noqa: E402
+
+    V, F, _ = _load("asym_upper.obj")
+    cen, _area = S._face_centroid_area(V, F)
+    # 左侧鞋面 + 两侧鞋底（0–15mm）作为「已选」，右侧鞋面为真值缺失
+    left_upper = [i + 1 for i, c in enumerate(cen) if c[0] < 0 and 15 <= c[1] < 45]
+    soles = [i + 1 for i, c in enumerate(cen) if c[1] < 15]
+    selected = sorted(set(left_upper + soles))
+    truth = {i + 1 for i, c in enumerate(cen) if c[0] > 0 and 15 <= c[1] < 45}
+
+    obj = FIX / "asym_upper.obj"
+    rep = M.build_missing_candidates(str(obj), selected, band=(15, 45))
+    cand = set(rep["candidate_face_ids"])
+    recall = len(truth & cand) / len(truth)
+    precision = len(truth & cand) / max(1, len(cand))
+    assert recall >= 0.95, f"召回不足 {recall:.2f}"
+    assert precision >= 0.95, f"精确率不足 {precision:.2f}"
+    # 夹具里右鞋面是**真的没有几何**，所以左侧镜像过去有 41% 的点落不到任何右侧表面；
+    # 对照组蕾娜同一带是 0.0%（右侧表面本来就在，只是没被选）。
+    assert rep["unmatched_point_frac"] > 0.25, rep["unmatched_point_frac"]
+    assert rep["match_distance"]["p95"] > 8.0, rep["match_distance"]
 
 
 if __name__ == "__main__":

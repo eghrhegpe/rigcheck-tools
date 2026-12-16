@@ -1,0 +1,161 @@
+{
+ "schema": "skirt_truth_classification_frozen/1",
+ "status": "FROZEN",
+ "revision": "114ab84f25354c02",
+ "protocol": {
+  "schema": "skirt_truth_classification/1",
+  "status": "FROZEN",
+  "frozen_by": "第十四轮用户裁决（P0 PASS — CLASSIFICATION APPROVED）",
+  "surface_crossing": {
+   "criterion": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+   "minimum_edges": 1,
+   "neighborhood_radius_mm": 80.0,
+   "unknown_on_unreliable_topology": true,
+   "unreliable_topology": "BOUNDARY_OR_NONMANIFOLD_NEARBY"
+  },
+  "deep_interior": {
+   "criterion": "CLOSED_BODY_DEPTH",
+   "deep_mm": 30.0,
+   "containment_source": "skirt_pen_core.depth（髋平面闭合体 + 三轴奇偶投票）",
+   "deep_mm_is_protocol_constant": true,
+   "not_fitted_from_distribution": true
+  },
+  "independence": {
+   "labels_may_coexist": true,
+   "mutually_derivable": false,
+   "none_does_not_copy_the_other": true
+  },
+  "recall_semantics": {
+   "surface": "TP_surface/(TP_surface+FN_surface)",
+   "deep": "UNSUPPORTED_CAPABILITY when proxy declares no deep capability; never 0 or 1",
+   "unclassified_enters_no_confirmed_denominator": true
+  },
+  "sensitivity_retained": {
+   "deep_mm_tested": [
+    20.0,
+    30.0,
+    50.0
+   ],
+   "note": "冻结 30mm 不代表其它阈值无研究价值"
+  }
+ },
+ "source_audit": "baselines/skirt_truth_semantics_knee_card2_flex50L_f30.json",
+ "pose": {
+  "frame": 30,
+  "bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "axis": "lat",
+  "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]"
+ },
+ "region": "knee",
+ "counts": {
+  "points": 5,
+  "surface_crossing": 5,
+  "deep_interior": 5,
+  "both": 5,
+  "unclassified": 0
+ },
+ "note": "原始 sample_id 与世界坐标一字未改；分类由冻结协议裁决，改分类必须出新 revision",
+ "points": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.05653,
+    0.128013,
+    -0.354781
+   ],
+   "inside_depth_mm": 89.708,
+   "anatomical_side": "RIGHT",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "crossing_edges": 48,
+   "nearest_crossing_mm": 37.36,
+   "local_surface_quality": "CLEAN"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.058643,
+    0.13231,
+    -0.354885
+   ],
+   "inside_depth_mm": 86.546,
+   "anatomical_side": "RIGHT",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "crossing_edges": 46,
+   "nearest_crossing_mm": 39.13,
+   "local_surface_quality": "CLEAN"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.058162,
+    0.135598,
+    -0.353793
+   ],
+   "inside_depth_mm": 83.463,
+   "anatomical_side": "RIGHT",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "crossing_edges": 48,
+   "nearest_crossing_mm": 39.32,
+   "local_surface_quality": "CLEAN"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.053887,
+    0.142595,
+    -0.354257
+   ],
+   "inside_depth_mm": 79.157,
+   "anatomical_side": "RIGHT",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "crossing_edges": 54,
+   "nearest_crossing_mm": 42.594,
+   "local_surface_quality": "CLEAN"
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.052895,
+    0.136133,
+    -0.353394
+   ],
+   "inside_depth_mm": 83.304,
+   "anatomical_side": "RIGHT",
+   "truth_tags": {
+    "surface_crossing": true,
+    "deep_interior": true
+   },
+   "truth_class": "SURFACE_CROSSING+DEEP_INTERIOR",
+   "crossing_edges": 58,
+   "nearest_crossing_mm": 38.506,
+   "local_surface_quality": "CLEAN"
+  }
+ ]
+}

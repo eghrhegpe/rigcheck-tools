@@ -1,0 +1,37 @@
+{
+ "schema": "skirt_measurement_validity/1",
+ "entries": [
+  {
+   "artifact": "baselines/skirt_proxy_coverage_card2_flex50L_f30.json",
+   "measurement_validity": "INVALID_POSE_MISMATCH",
+   "invalid_reason": "TRUTH_PROXY_POSE_MISMATCH",
+   "superseded_by": "baselines/skirt_proxy_coverage_card2_flex50L_f30_posed.json",
+   "evidence": {
+    "truth_frame": 30,
+    "driver": "DEF-thigh.L",
+    "angle_deg": 40.909,
+    "endpoint_shift_mm": {
+     "thigh_leg_R_b": 132.8,
+     "shin_leg_R_a": 132.8,
+     "shin_leg_R_b": 265.6,
+     "thigh_leg_L_b": 0.0
+    },
+    "recall_change": {
+     "thigh/thigh_leg_R": [
+      0.45,
+      1.0
+     ],
+     "thigh/shin_leg_R": [
+      0.0,
+      0.55
+     ]
+    },
+    "uncovered_change": [
+     16,
+     5
+    ]
+   },
+   "note": "失效的是旧数值作为代理形状证据的资格；原文件保持字节不变，不改写"
+  }
+ ]
+}

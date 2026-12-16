@@ -1,0 +1,602 @@
+{
+ "schema": "skirt_event_eligibility_result/1",
+ "rule_revision": "9883132a038a4c5e",
+ "knee_band_mm": 60.0,
+ "rule": "KNEE_BAND_ALONG_LIMB_AXIS",
+ "counts": {
+  "ELIGIBLE": 29,
+  "OUT_OF_SCOPE": 33,
+  "UNCLASSIFIED": 0
+ },
+ "eligible_event_ids": [
+  "05c466f58886cfcd",
+  "0703509cf9a468e1",
+  "0b96e4c51dd38c58",
+  "0c8bf806c587f2d3",
+  "0d7394875a3196b5",
+  "0dfcf4e901720c90",
+  "1bfc29e39d160e52",
+  "1fe4bc95d51c809f",
+  "22bd6daf233edd28",
+  "275a3b1272019cf2",
+  "2c0f6a370aa5961f",
+  "2e6a9fd02d090136",
+  "2e71f16250bcd5e6",
+  "3421cc6ee230ffa0",
+  "3601ac151e67bcf6",
+  "586e6f9086f4122f",
+  "5b6dd74aba192bba",
+  "62b178e6804e5d24",
+  "7b93e75248e54a04",
+  "7c35c261848351e5",
+  "7d36a729973c24e7",
+  "81c26093896dd5f6",
+  "a51589e11268bf5b",
+  "d16fbc0caf3093e7",
+  "db2100d705f1d4f3",
+  "e2f77c5c7242a3fa",
+  "f11f19b6a71773d7",
+  "f595e28cd44dc56b",
+  "fef7dd36700a6973"
+ ],
+ "events": [
+  {
+   "event_id": "01b43a508d93ddfa",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 65.953,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "04498ef736da874e",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 65.12,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "05c466f58886cfcd",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 17.025,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "06130c87608cb265",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 116.464,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "0703509cf9a468e1",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 5.51,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "0b96e4c51dd38c58",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 14.119,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "0c8bf806c587f2d3",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 19.739,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "0d7394875a3196b5",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 22.059,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "0dfcf4e901720c90",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 42.851,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "16a64ef913cc576b",
+   "anatomical_side": "LEFT",
+   "axial_offset_from_knee_mm": 125.148,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "17faec9cc633a647",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 87.431,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "1b4c9930752f595f",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 77.327,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "1bfc29e39d160e52",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 14.952,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "1fc942272341d1bd",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 73.087,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "1fe4bc95d51c809f",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 13.221,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2090487ad6080663",
+   "anatomical_side": "LEFT",
+   "axial_offset_from_knee_mm": 122.87,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "220c7a59e16c55b6",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 170.359,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "22bd6daf233edd28",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 37.427,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "275a3b1272019cf2",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 43.038,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "280aa1dd1bccff82",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 81.339,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2a5a4c5911177d0f",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 143.987,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2af3977f09e3017e",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 80.346,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2c0f6a370aa5961f",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 9.281,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2d15a1319109ee95",
+   "anatomical_side": "LEFT",
+   "axial_offset_from_knee_mm": 122.154,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2e6a9fd02d090136",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 19.178,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "2e71f16250bcd5e6",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 7.312,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "3421cc6ee230ffa0",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 0.552,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "3601ac151e67bcf6",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 23.163,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "3f38fb4fedfd9354",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 168.221,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "3fbb7d0153ca6d4a",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 134.674,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "481e2656f7cfd381",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 97.398,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "4c7229f1b4ecf879",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 109.895,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "5246d09511c8b978",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 114.719,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "586e6f9086f4122f",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 24.046,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "5b6dd74aba192bba",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 30.846,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "62b178e6804e5d24",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 0.643,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "6427da54d53a6da3",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 127.35,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "6ef903ad337c2e2e",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 92.467,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "6fb2952df7e86d3a",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 60.623,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "6fbc32c4ad37f2eb",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 88.462,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "7a770cdba9b555db",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 79.192,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "7b93e75248e54a04",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 36.726,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "7c35c261848351e5",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 9.015,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "7c9a84260766cf3c",
+   "anatomical_side": "LEFT",
+   "axial_offset_from_knee_mm": 121.358,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "7d36a729973c24e7",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 44.798,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "81c26093896dd5f6",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 17.126,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "8db1296a1a7e9384",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 101.284,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "94f070543e1a7059",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 181.001,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "a35a8c518846700e",
+   "anatomical_side": "LEFT",
+   "axial_offset_from_knee_mm": 124.081,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "a51589e11268bf5b",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 20.247,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "ab891e1e0ab612f1",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 106.832,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "b9392bc23c0be327",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 104.345,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "cdcd8ba3ed5170c6",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 94.667,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "d16fbc0caf3093e7",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 23.524,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "d228ee3169d4de61",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 121.662,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "db2100d705f1d4f3",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 9.308,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "e2f77c5c7242a3fa",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 28.13,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "e5fb1f3bc912db89",
+   "anatomical_side": "LEFT",
+   "axial_offset_from_knee_mm": 120.37,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "f11f19b6a71773d7",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 55.938,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "f2a14abe47651a9d",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 83.744,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "OUT_OF_SCOPE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "f595e28cd44dc56b",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 41.494,
+   "anatomical_region": "UNASSOCIATED",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  },
+  {
+   "event_id": "fef7dd36700a6973",
+   "anatomical_side": "RIGHT",
+   "axial_offset_from_knee_mm": 9.433,
+   "anatomical_region": "knee",
+   "knee_proxy_scope": "KNEE_BAND_60MM",
+   "eligibility_status": "ELIGIBLE",
+   "rule_revision": "9883132a038a4c5e"
+  }
+ ]
+}

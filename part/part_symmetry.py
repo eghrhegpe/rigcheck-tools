@@ -32,8 +32,25 @@ from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E
 FLAG = 0.35      # delta 超过该值判「明显不等量」
 WARN = 0.15
 SHAPE_TOL = 3.5
+
+# 12-15 用户裁决：这两条阈值只做候选筛查，不承担语义裁决。
+# `SCREEN_PASS` 绝不等于 `SYMMETRIC_CONFIRMED`；`SCREEN_FLAG` 也不等于资产缺陷。
+SYMMETRY_SCREENING_POLICY = {
+    "area_delta_threshold": 0.35,
+    "mirror_far_point_ratio_threshold": 0.35,
+    "purpose": "candidate_screening",
+    "authority": "non_semantic",
+    "may_confirm_semantic": False,
+    "may_reject_asset_asymmetry": False,
+    "covers": ["band_area_delta", "mirror_shape_far_ratio", "one_sided_geometry"],
+    "does_not_cover": ["multi_layer_same_place", "inner_outer_skin", "hidden_shell_count",
+                       "material_or_semantic_assignment"],
+    "known_blind_spot": "鞋壳与脚面共面时（蕾娜 15–60mm，p95 2.5mm）镜像判据看不见「被裸足顶替」",
+}
 SHAPE_FLAG = 0.35
 SHAPE_WARN = 0.15
+MIN_SPAN_RATIO = 1.05      # 全身跨度差不足 5% 视为左右/前后轴有歧义
+MIN_AXIS_CONFIDENCE = 0.05
 
 
 def _tri_areas(pts):
@@ -59,6 +76,68 @@ def _face_centroid_area(V, faces):
         wsum = a.sum()
         cen[fi] = (tri.mean(axis=1) * a[:, None]).sum(axis=0) / wsum if wsum > 0 else p.mean(axis=0)
     return cen, area
+
+
+def side_mid(V, side_i):
+    """左右分界的座标：取该轴 bbox 中点。
+
+    不能用世界原点：丛雨网格整体落在 x>0（偏移约百毫米级），以原点作平面会把全部面判到一侧，
+    得到「左侧 0 面积」的假象。
+    """
+    return 0.5 * (float(V[:, side_i].min()) + float(V[:, side_i].max()))
+
+
+def _axis_ground_delta(V, faces, up_i, cand_i, band_top):
+    """候选左右轴在「接地带」上的面积 delta——接地带通常最能代表左右对称性。"""
+    cen, area = _face_centroid_area(V, faces)
+    mid = side_mid(V, cand_i)
+    m = cen[:, up_i] < band_top
+    if not m.any():
+        return 1.0, 0.0
+    left = float(area[m & (cen[:, cand_i] < mid)].sum())
+    right = float(area[m & (cen[:, cand_i] >= mid)].sum())
+    big = max(left, right)
+    return (abs(left - right) / big if big > 0 else 1.0), big
+
+
+def infer_side_axis(V, faces=None, up_i=None, ground_mm=None):
+    """推断上方向与左右轴，并把置信度、依据、歧义状态一起返回。
+
+    左右轴 = 水平方向里全身跨度更大那条（站立类人形臂展 > 厚度）。五套实测 5/5，
+    但这是推断，不是承诺：跨度差 <5% 时返回 `INDETERMINATE_AXIS`，不强行选轴。
+    两种旧判据的反例见 docs/917 §四。
+    """
+    V = np.asarray(V, dtype=np.float64)
+    if up_i is None:
+        up_i, asym = PS.infer_up_axis(tuple(V[:, i] for i in range(3)))
+    else:
+        asym = None
+    horiz = [i for i in range(3) if i != up_i]
+    span = {}
+    for i in horiz:
+        lo, hi = np.percentile(V[:, i], [0.5, 99.5])
+        span[i] = float(hi - lo)
+    order = sorted(horiz, key=lambda i: -span[i])
+    a, b = order[0], order[1]
+    ratio = span[a] / max(span[b], 1e-9)
+    info = {"up_axis": "xyz"[up_i], "span_mm": {("xyz"[k]): round(v, 1) for k, v in span.items()},
+            "span_ratio": round(ratio, 3), "basis": "full_body_span", "asymmetry": asym}
+    if faces is None or ratio >= MIN_SPAN_RATIO:
+        info.update({"side_axis": "xyz"[a], "confidence": round(ratio - 1.0, 3), "status": "OK"})
+    else:
+        info.update({"side_axis": None, "confidence": round(ratio - 1.0, 3),
+                     "status": "INDETERMINATE_AXIS"})
+    return up_i, (a if info["side_axis"] else None), info
+
+
+def bilateral_axis(axes, V=None, faces=None, ground_mm=None):
+    """兼容旧调用：只要 (up_i, side_i, asym)。歧义时 side_i 返回 None。"""
+    if V is None:
+        up_i, asym = PS.infer_up_axis(axes)
+        horiz = [i for i in range(3) if i != up_i]
+        return up_i, min(horiz, key=lambda i: asym[i]), asym
+    up_i, side_i, info = infer_side_axis(V, faces, ground_mm=ground_mm)
+    return up_i, side_i, info.get("asymmetry")
 
 
 def side_mid(V, side_i):
@@ -203,22 +282,35 @@ def _band_shape(P, lo, hi, up_i, side_i, tol=SHAPE_TOL):
             "points": int(len(d))}
 
 
+def _screen_verdict(rows):
+    """三态：SCREEN_FLAG > SCREEN_INDETERMINATE > SCREEN_PASS。
+
+    PASS 只表示「没触发筛查阈值」，不代表左右对称已确认，更不授权任何面集操作。
+    """
+    if any(r.get("status") == "FLAG" for r in rows):
+        return "SCREEN_FLAG"
+    if any(str(r.get("status", "")).startswith("INDETERMINATE") for r in rows):
+        return "SCREEN_INDETERMINATE"
+    if any(r.get("status") == "WARN" for r in rows):
+        return "SCREEN_FLAG"
+    return "SCREEN_PASS"
+
+
 def scan(verts_mm, faces, bands, up_i=None, side_i=None, flag=FLAG):
     V = np.asarray(verts_mm, dtype=np.float64)
-    axes = tuple(V[:, i] for i in range(3))
+    _up, _side, axis_info = infer_side_axis(V, faces, up_i=up_i)
+    if side_i is None:
+        side_i = _side
     if up_i is None:
-        up_i, side_i, asym = bilateral_axis(axes, V, faces)
-    elif side_i is None:
-        span = {}
-        for i in range(3):
-            if i == up_i:
-                continue
-            lo, hi = np.percentile(V[:, i], [0.5, 99.5])
-            span[i] = float(hi - lo)
-        side_i = max(span, key=lambda k: span[k])
-        asym = None
-    else:
-        asym = None
+        up_i = _up
+    asym = axis_info.get("asymmetry")
+    if side_i is None:
+        # 跨度歧义：不强行选轴，整份报 INDETERMINATE，把选择权交回人工
+        rows = [{"band_mm": [lo, hi], "status": "INDETERMINATE_AXIS"} for lo, hi in bands]
+        return {"up_axis": "xyz"[up_i], "side_axis": None, "side_mid_mm": None,
+                "axis": axis_info, "asymmetry": None, "shape_tol_mm": SHAPE_TOL,
+                "bands": rows, "verdict": _screen_verdict(rows),
+                "policy": SYMMETRY_SCREENING_POLICY, "flagged_bands": []}
     cen, area = _face_centroid_area(V, faces)
     mid = side_mid(V, side_i)
     h = cen[:, up_i]
@@ -265,13 +357,12 @@ def scan(verts_mm, faces, bands, up_i=None, side_i=None, flag=FLAG):
     flagged = [r for r in rows if r.get("status") == "FLAG"]
     return {"up_axis": "xyz"[up_i], "side_axis": "xyz"[side_i],
             "side_mid_mm": round(mid, 1),
+            "axis": axis_info,
             "asymmetry": (None if asym is None else {k: round(a, 3) for k, a in zip("xyz", asym)}),
             "shape_tol_mm": SHAPE_TOL,
             "bands": rows,
-            "verdict": ("BILATERAL_ASYMMETRIC" if flagged else
-                        ("BILATERAL_WARN" if any(r.get("status") == "WARN" for r in rows) else
-                         ("BILATERAL_INDETERMINATE" if any(str(r.get("status", "")).startswith("INDETERMINATE") for r in rows)
-                          else "BILATERAL_OK"))),
+            "verdict": _screen_verdict(rows),
+            "policy": SYMMETRY_SCREENING_POLICY,
             "flagged_bands": [r["band_mm"] for r in flagged]}
 
 

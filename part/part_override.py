@@ -13,7 +13,7 @@
 失败码是闭表（不要压成一个 False）：
   OVERRIDE_MISSING_FIELD / OVERRIDE_BAD_TYPE / OVERRIDE_FACE_OUT_OF_RANGE /
   OVERRIDE_SHA_MISMATCH / OVERRIDE_CANDIDATE_VERSION_MISSING / OVERRIDE_METHOD_UNKNOWN /
-  OVERRIDE_CONFIDENCE_UNKNOWN / OVERRIDE_EXCLUDED_CONFLICT / OVERRIDE_NOT_OBJECT
+  OVERRIDE_CONFIDENCE_UNKNOWN / OVERRIDE_CANDIDATE_MUST_BE_PENDING / OVERRIDE_CANDIDATE_SOURCE_UNKNOWN / OVERRIDE_EXCLUDED_CONFLICT / OVERRIDE_NOT_OBJECT
 """
 from __future__ import annotations
 
@@ -26,6 +26,9 @@ FIELDS = ("source_sha256", "candidate_version", "selected_face_ids",
           "boundary_method", "boundary_evidence", "boundary_confidence")
 OPTIONAL = ("excluded_face_ids", "note")
 METHODS = ("manual_face_selection",)
+# 12-15 用户裁决：候选来源不是「边界如何确定」，不放进 boundary_method。
+# boundary_method 只描述最终边界是怎么定的；候选从哪来用 candidate_source（可选字段）。
+CANDIDATE_SOURCES = ("symmetry_missing_candidate",)
 CONFIDENCE = ("pending", "checked", "rejected")
 
 
@@ -66,6 +69,11 @@ def validate(ov, face_count=None, source_sha256=None):
         errs.append("OVERRIDE_METHOD_UNKNOWN")
     if ov["boundary_confidence"] not in CONFIDENCE:
         errs.append("OVERRIDE_CONFIDENCE_UNKNOWN")
+    if "candidate_source" in ov:
+        if ov["candidate_source"] not in CANDIDATE_SOURCES:
+            errs.append("OVERRIDE_CANDIDATE_SOURCE_UNKNOWN")
+        elif ov.get("boundary_confidence") != "pending":
+            errs.append("OVERRIDE_CANDIDATE_MUST_BE_PENDING")
     if not ov.get("candidate_version"):
         errs.append("OVERRIDE_CANDIDATE_VERSION_MISSING")
     if source_sha256 and ov["source_sha256"] != source_sha256:
@@ -90,6 +98,33 @@ def validate(ov, face_count=None, source_sha256=None):
         exc.add(i)
     if sel & exc:
         errs.append("OVERRIDE_EXCLUDED_CONFLICT")
+    return errs
+
+
+CAND_FIELDS = ("source_sha256", "candidate_version", "selected_face_ids", "candidate_source")
+
+
+def validate_candidate(ov, face_count=None, source_sha256=None):
+    """校验「候选面集」（不是 override）：只查追溯三要素 + 面号范围。
+
+    候选集没有 boundary_method，因为它还没构成边界；boundary_confidence 只能是 pending。
+    """
+    errs = [f"CANDIDATE_MISSING_FIELD:{k}" for k in CAND_FIELDS if k not in ov]
+    if errs:
+        return errs
+    if ov["candidate_source"] not in CANDIDATE_SOURCES:
+        errs.append("OVERRIDE_CANDIDATE_SOURCE_UNKNOWN")
+    if ov.get("boundary_confidence") not in (None, "pending"):
+        errs.append("OVERRIDE_CANDIDATE_MUST_BE_PENDING")
+    ids = ov.get("selected_face_ids")
+    if not isinstance(ids, list):
+        errs.append("OVERRIDE_BAD_TYPE:selected_face_ids")
+    elif face_count is not None:
+        bad = [i for i in ids if not isinstance(i, int) or not (1 <= i <= face_count)]
+        if bad:
+            errs.append("OVERRIDE_FACE_OUT_OF_RANGE")
+    if source_sha256 is not None and ov.get("source_sha256") != source_sha256:
+        errs.append("OVERRIDE_SHA_MISMATCH")
     return errs
 
 

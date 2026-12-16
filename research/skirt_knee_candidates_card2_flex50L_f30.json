@@ -1,0 +1,196 @@
+{
+ "schema": "skirt_knee_candidates/1",
+ "readonly": true,
+ "candidates": {
+  "knee_mesh_capsule_p90": [
+   {
+    "id": "knee_mesh_capsule_p90",
+    "type": "capsule",
+    "bone": "DEF-thigh.L",
+    "segment": "knee",
+    "mesh": "leg_R",
+    "a": [
+     0.030762,
+     0.08519,
+     -0.148315
+    ],
+    "b": [
+     0.030762,
+     0.163228,
+     -0.238375
+    ],
+    "radius_m": 0.099426,
+    "tol_mm": 0.0,
+    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:knee_band=60mm:n=316:posed_frame",
+    "approx": true,
+    "approx_note": "候选几何，仅离线研究；未接入求解器，未进 baselines",
+    "anatomical_side": "RIGHT",
+    "proxy_source": "INFERRED_FROM_MESH_GEOMETRY",
+    "proxy_geometry_type": "CAPSULE",
+    "proxy_driver_bone": "DEF-thigh.L",
+    "proxy_axis_source": "JOINT_BISECTOR/posed_frame",
+    "proxy_radius_method": "MESH_VERTEX_RADIAL_P90(knee_band)",
+    "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+    "radius_distribution_mm": {
+     "p50": 44.787,
+     "p75": 52.938,
+     "p90": 99.426,
+     "p95": 103.275
+    },
+    "vertex_count": 316,
+    "radius_slack_mm": null
+   }
+  ],
+  "knee_mesh_capsule_p50_DIAGNOSTIC": [
+   {
+    "id": "knee_mesh_capsule_p50_DIAGNOSTIC",
+    "type": "capsule",
+    "bone": "DEF-thigh.L",
+    "segment": "knee",
+    "mesh": "leg_R",
+    "a": [
+     0.030762,
+     0.08519,
+     -0.148315
+    ],
+    "b": [
+     0.030762,
+     0.163228,
+     -0.238375
+    ],
+    "radius_m": 0.044787,
+    "tol_mm": 0.0,
+    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:knee_band=60mm:n=316:posed_frame:p50_diagnostic_only",
+    "approx": true,
+    "approx_note": "候选几何，仅离线研究；未接入求解器，未进 baselines",
+    "anatomical_side": "RIGHT",
+    "proxy_source": "INFERRED_FROM_MESH_GEOMETRY",
+    "proxy_geometry_type": "CAPSULE",
+    "proxy_driver_bone": "DEF-thigh.L",
+    "proxy_axis_source": "JOINT_BISECTOR/posed_frame",
+    "proxy_radius_method": "MESH_VERTEX_RADIAL_P90(knee_band)",
+    "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+    "radius_distribution_mm": {
+     "p50": 44.787,
+     "p75": 52.938,
+     "p90": 99.426,
+     "p95": 103.275
+    },
+    "vertex_count": 316,
+    "radius_slack_mm": null
+   }
+  ],
+  "knee_mesh_chain2": [
+   {
+    "id": "knee_mesh_chain2_a",
+    "type": "capsule",
+    "bone": "DEF-thigh.L",
+    "segment": "knee",
+    "mesh": "leg_R",
+    "a": [
+     0.030762,
+     0.08519,
+     -0.148315
+    ],
+    "b": [
+     0.030762,
+     0.124424,
+     -0.193592
+    ],
+    "radius_m": 0.101704,
+    "tol_mm": 0.0,
+    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:knee_band=60mm:n=170:posed_frame",
+    "approx": true,
+    "approx_note": "候选几何，仅离线研究；未接入求解器，未进 baselines",
+    "anatomical_side": "RIGHT",
+    "proxy_source": "INFERRED_FROM_MESH_GEOMETRY",
+    "proxy_geometry_type": "CAPSULE",
+    "proxy_driver_bone": "DEF-thigh.L",
+    "proxy_axis_source": "JOINT_BISECTOR/posed_frame",
+    "proxy_radius_method": "MESH_VERTEX_RADIAL_P90(knee_band)",
+    "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+    "radius_distribution_mm": {
+     "p50": 46.179,
+     "p75": 88.839,
+     "p90": 101.704,
+     "p95": 103.849
+    },
+    "vertex_count": 170,
+    "radius_slack_mm": null
+   },
+   {
+    "id": "knee_mesh_chain2_b",
+    "type": "capsule",
+    "bone": "DEF-thigh.L",
+    "segment": "knee",
+    "mesh": "leg_R",
+    "a": [
+     0.030762,
+     0.124424,
+     -0.193592
+    ],
+    "b": [
+     0.030762,
+     0.163228,
+     -0.238375
+    ],
+    "radius_m": 0.089033,
+    "tol_mm": 0.0,
+    "provenance": "DERIVED_P90_RADIAL_FROM_MESH:leg_R:knee_band=60mm:n=146:posed_frame",
+    "approx": true,
+    "approx_note": "候选几何，仅离线研究；未接入求解器，未进 baselines",
+    "anatomical_side": "RIGHT",
+    "proxy_source": "INFERRED_FROM_MESH_GEOMETRY",
+    "proxy_geometry_type": "CAPSULE",
+    "proxy_driver_bone": "DEF-thigh.L",
+    "proxy_axis_source": "JOINT_BISECTOR/posed_frame",
+    "proxy_radius_method": "MESH_VERTEX_RADIAL_P90(knee_band)",
+    "proxy_coordinate_frame": "blender-scene-world/+Z-up/meters",
+    "radius_distribution_mm": {
+     "p50": 41.542,
+     "p75": 51.534,
+     "p90": 89.033,
+     "p95": 95.787
+    },
+    "vertex_count": 146,
+    "radius_slack_mm": null
+   }
+  ]
+ },
+ "band_mm": 60.0,
+ "band_vertices": 316,
+ "joints_world": {
+  "hip": [
+   0.030762,
+   -0.0,
+   -0.05
+  ],
+  "knee": [
+   0.030762,
+   0.124424,
+   -0.193592
+  ],
+  "ankle": [
+   0.030762,
+   0.248847,
+   -0.337185
+  ]
+ },
+ "pose_binding": {
+  "frame": 30,
+  "driver_bone": "DEF-thigh.L",
+  "angle_deg": 40.909,
+  "angle_amplitude_deg": 50.0,
+  "axis": "lat",
+  "driver_curve": "KEYS=[(1,0),(12,0),(34,A),(52,A),(60,0)]",
+  "pose_frame_id": "asset|f:30|DEF-thigh.L|40.909|lat",
+  "endpoint_source": "EVALUATED_POSE_BONE_HEAD_TAIL_IN_WORLD",
+  "coordinate_frame": "blender-scene-world/+Z-up/meters",
+  "radius_policy": "FROZEN_FROM_REST_SPEC（本轮只更新轴线端点）",
+  "pose_transform_digest": "9105cc682dbad9bf",
+  "proxy_geometry_digest": "5c4fa689fe7ed922",
+  "proxy_radius_revision": "406c7141b767bbf5"
+ },
+ "candidate_geometry_digest": "5b980cb1897ffbd7",
+ "note": "研究用候选：不改 spec、不进求解器、不写 baselines"
+}

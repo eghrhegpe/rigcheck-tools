@@ -1,0 +1,141 @@
+{
+ "schema": "skirt_truth_classification_frozen/1",
+ "status": "PROPOSED",
+ "revision": "82048f56f4c8adbd",
+ "supersedes": "114ab84f25354c02",
+ "reason": "事件级真值显示：v1 的 surface_crossing 依据（符号翻转边）与真实交点不一致——全场景 2799 条符号翻转边只对应 136 个真实交点；5 个深埋点 80mm 内 0 个真实事件，最近 132.6–134.1mm",
+ "changes": [
+  "surface_crossing: True -> None（证据不足，不改成 False）",
+  "deep_interior 保持 True，坐标/身份不变"
+ ],
+ "points": [
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4881|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.05653,
+    0.128013,
+    -0.354781
+   ],
+   "inside_depth_mm": 89.708,
+   "anatomical_side": "RIGHT",
+   "truth_class": "DEEP_INTERIOR",
+   "truth_tags": {
+    "surface_crossing": null,
+    "deep_interior": true
+   },
+   "surface_crossing_evidence": {
+    "criterion_used_in_v1": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+    "events_within_80mm": 0,
+    "nearest_event_mm": 133.583,
+    "nearest_event_id": "0d7394875a3196b5",
+    "verdict": "NO_REAL_INTERSECTION_WITHIN_DECLARED_NEIGHBORHOOD"
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4884|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.058643,
+    0.13231,
+    -0.354885
+   ],
+   "inside_depth_mm": 86.546,
+   "anatomical_side": "RIGHT",
+   "truth_class": "DEEP_INTERIOR",
+   "truth_tags": {
+    "surface_crossing": null,
+    "deep_interior": true
+   },
+   "surface_crossing_evidence": {
+    "criterion_used_in_v1": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+    "events_within_80mm": 0,
+    "nearest_event_mm": 133.842,
+    "nearest_event_id": "0d7394875a3196b5",
+    "verdict": "NO_REAL_INTERSECTION_WITHIN_DECLARED_NEIGHBORHOOD"
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4887|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.058162,
+    0.135598,
+    -0.353793
+   ],
+   "inside_depth_mm": 83.463,
+   "anatomical_side": "RIGHT",
+   "truth_class": "DEEP_INTERIOR",
+   "truth_tags": {
+    "surface_crossing": null,
+    "deep_interior": true
+   },
+   "surface_crossing_evidence": {
+    "criterion_used_in_v1": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+    "events_within_80mm": 0,
+    "nearest_event_mm": 132.933,
+    "nearest_event_id": "0d7394875a3196b5",
+    "verdict": "NO_REAL_INTERSECTION_WITHIN_DECLARED_NEIGHBORHOOD"
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4918|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.053887,
+    0.142595,
+    -0.354257
+   ],
+   "inside_depth_mm": 79.157,
+   "anatomical_side": "RIGHT",
+   "truth_class": "DEEP_INTERIOR",
+   "truth_tags": {
+    "surface_crossing": null,
+    "deep_interior": true
+   },
+   "surface_crossing_evidence": {
+    "criterion_used_in_v1": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+    "events_within_80mm": 0,
+    "nearest_event_mm": 134.06,
+    "nearest_event_id": "0d7394875a3196b5",
+    "verdict": "NO_REAL_INTERSECTION_WITHIN_DECLARED_NEIGHBORHOOD"
+   }
+  },
+  {
+   "sample_id": "cloth_long|f3616e21144478e5|v:4921|r:knee",
+   "region": "knee",
+   "mesh": "cloth_long",
+   "world_position": [
+    0.052895,
+    0.136133,
+    -0.353394
+   ],
+   "inside_depth_mm": 83.304,
+   "anatomical_side": "RIGHT",
+   "truth_class": "DEEP_INTERIOR",
+   "truth_tags": {
+    "surface_crossing": null,
+    "deep_interior": true
+   },
+   "surface_crossing_evidence": {
+    "criterion_used_in_v1": "NEIGHBORHOOD_SIGN_FLIP_EDGES",
+    "events_within_80mm": 0,
+    "nearest_event_mm": 132.583,
+    "nearest_event_id": "0d7394875a3196b5",
+    "verdict": "NO_REAL_INTERSECTION_WITHIN_DECLARED_NEIGHBORHOOD"
+   }
+  }
+ ],
+ "counts": {
+  "points": 5,
+  "surface_crossing_true": 0,
+  "surface_crossing_none": 5,
+  "deep_interior": 5,
+  "unclassified": 0
+ },
+ "note": "这是提案，未生效；v1 保持 FROZEN，等人工批准后再替换"
+}

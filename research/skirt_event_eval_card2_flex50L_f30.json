@@ -1,0 +1,1429 @@
+{
+ "schema": "skirt_event_eval/1",
+ "readonly": true,
+ "decision": "RESEARCH_ONLY",
+ "tol_mm": 10.0,
+ "tol_declared_not_fitted": true,
+ "events": {
+  "source": "baselines/skirt_surface_events_card2_flex50L_f30.json",
+  "count": 62,
+  "algorithm_revision": "b060641e7c546583",
+  "pose": {
+   "frame": 30,
+   "bone": "DEF-thigh.L",
+   "angle_deg": 40.909,
+   "axis": "lat"
+  }
+ },
+ "truth_note": "事件位置是边与人体三角面的真实交点；深埋顶点只经 source_sample_ids 关联，不作为事件坐标",
+ "families": {
+  "posed_capsules": {
+   "event_count": 62,
+   "event_hits": 62,
+   "event_recall": 1.0,
+   "event_miss_count": 0,
+   "event_false_positive_by_region": {
+    "waist": {
+     "hits": 1027,
+     "negatives": 18704
+    },
+    "thigh": {
+     "hits": 1224,
+     "negatives": 2652
+    },
+    "knee": {
+     "hits": 355,
+     "negatives": 4019
+    },
+    "hip": {
+     "hits": 686,
+     "negatives": 1472
+    }
+   },
+   "event_precision": 0.0185,
+   "event_precision_status": "COMPUTED",
+   "tolerance_sensitivity_hits": {
+    "5mm": 62,
+    "10mm": 62,
+    "20mm": 62
+   },
+   "per_event": [
+    {
+     "event_id": "01b43a508d93ddfa",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.739,
+     "distance_mm": -44.281,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "04498ef736da874e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -65.566,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "05c466f58886cfcd",
+     "region": "knee",
+     "crossing_depth_mm": 7.276,
+     "distance_mm": -58.082,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "06130c87608cb265",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": -45.199,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0703509cf9a468e1",
+     "region": "knee",
+     "crossing_depth_mm": 8.458,
+     "distance_mm": -67.698,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0b96e4c51dd38c58",
+     "region": "knee",
+     "crossing_depth_mm": 0.509,
+     "distance_mm": -40.935,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0c8bf806c587f2d3",
+     "region": "knee",
+     "crossing_depth_mm": 0.308,
+     "distance_mm": -48.641,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0d7394875a3196b5",
+     "region": "knee",
+     "crossing_depth_mm": 1.922,
+     "distance_mm": -51.46,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0dfcf4e901720c90",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -67.235,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "16a64ef913cc576b",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -22.678,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "17faec9cc633a647",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -78.652,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "1b4c9930752f595f",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.739,
+     "distance_mm": -44.422,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "1bfc29e39d160e52",
+     "region": "knee",
+     "crossing_depth_mm": 4.358,
+     "distance_mm": -66.792,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "1fc942272341d1bd",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -60.793,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "1fe4bc95d51c809f",
+     "region": "knee",
+     "crossing_depth_mm": 12.079,
+     "distance_mm": -45.043,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2090487ad6080663",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -14.095,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "220c7a59e16c55b6",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -75.867,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "22bd6daf233edd28",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 8.417,
+     "distance_mm": -41.475,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "275a3b1272019cf2",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 3.329,
+     "distance_mm": -80.149,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "280aa1dd1bccff82",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -56.664,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2a5a4c5911177d0f",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -70.531,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2af3977f09e3017e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -68.69,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2c0f6a370aa5961f",
+     "region": "knee",
+     "crossing_depth_mm": 7.399,
+     "distance_mm": -62.023,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2d15a1319109ee95",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -10.476,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2e6a9fd02d090136",
+     "region": "knee",
+     "crossing_depth_mm": 3.96,
+     "distance_mm": -82.66,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2e71f16250bcd5e6",
+     "region": "knee",
+     "crossing_depth_mm": 1.387,
+     "distance_mm": -56.917,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3421cc6ee230ffa0",
+     "region": "knee",
+     "crossing_depth_mm": 7.511,
+     "distance_mm": -43.317,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3601ac151e67bcf6",
+     "region": "knee",
+     "crossing_depth_mm": 2.989,
+     "distance_mm": -46.935,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3f38fb4fedfd9354",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -7.21,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3fbb7d0153ca6d4a",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -72.701,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "481e2656f7cfd381",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -87.201,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "4c7229f1b4ecf879",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -82.335,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "5246d09511c8b978",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.755,
+     "distance_mm": -79.768,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "586e6f9086f4122f",
+     "region": "knee",
+     "crossing_depth_mm": 2.508,
+     "distance_mm": -74.72,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "5b6dd74aba192bba",
+     "region": "knee",
+     "crossing_depth_mm": 2.508,
+     "distance_mm": -82.793,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "62b178e6804e5d24",
+     "region": "knee",
+     "crossing_depth_mm": 3.06,
+     "distance_mm": -72.882,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6427da54d53a6da3",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -74.792,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6ef903ad337c2e2e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -83.355,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6fb2952df7e86d3a",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -44.622,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6fbc32c4ad37f2eb",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.057,
+     "distance_mm": -51.224,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7a770cdba9b555db",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -61.608,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7b93e75248e54a04",
+     "region": "knee",
+     "crossing_depth_mm": 3.329,
+     "distance_mm": -83.915,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7c35c261848351e5",
+     "region": "knee",
+     "crossing_depth_mm": 5.455,
+     "distance_mm": -51.771,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7c9a84260766cf3c",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.4,
+     "distance_mm": -6.589,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7d36a729973c24e7",
+     "region": "knee",
+     "crossing_depth_mm": 1.17,
+     "distance_mm": -45.681,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "81c26093896dd5f6",
+     "region": "knee",
+     "crossing_depth_mm": 1.883,
+     "distance_mm": -39.967,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "8db1296a1a7e9384",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": -46.743,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "94f070543e1a7059",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -51.696,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "a35a8c518846700e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -17.71,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "a51589e11268bf5b",
+     "region": "knee",
+     "crossing_depth_mm": 4.358,
+     "distance_mm": -70.66,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "ab891e1e0ab612f1",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": -45.946,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "b9392bc23c0be327",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -85.573,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "cdcd8ba3ed5170c6",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.057,
+     "distance_mm": -48.693,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "d16fbc0caf3093e7",
+     "region": "knee",
+     "crossing_depth_mm": 5.474,
+     "distance_mm": -40.542,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "d228ee3169d4de61",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.755,
+     "distance_mm": -76.856,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "db2100d705f1d4f3",
+     "region": "knee",
+     "crossing_depth_mm": 7.511,
+     "distance_mm": -41.738,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "e2f77c5c7242a3fa",
+     "region": "knee",
+     "crossing_depth_mm": 2.989,
+     "distance_mm": -46.348,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "e5fb1f3bc912db89",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.4,
+     "distance_mm": -5.728,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "f11f19b6a71773d7",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -58.972,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "f2a14abe47651a9d",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -74.237,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "f595e28cd44dc56b",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": -41.722,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "fef7dd36700a6973",
+     "region": "knee",
+     "crossing_depth_mm": 3.96,
+     "distance_mm": -82.64,
+     "hit_at_declared_tol": true
+    }
+   ],
+   "deep_penetration_count": 5,
+   "deep_recall": "UNSUPPORTED_CAPABILITY"
+  },
+  "knee_band_patch": {
+   "event_count": 62,
+   "event_hits": 31,
+   "event_recall": 0.5,
+   "event_miss_count": 31,
+   "event_false_positive_by_region": {
+    "waist": {
+     "hits": 0,
+     "negatives": 18704
+    },
+    "thigh": {
+     "hits": 0,
+     "negatives": 2652
+    },
+    "knee": {
+     "hits": 0,
+     "negatives": 4019
+    },
+    "hip": {
+     "hits": 0,
+     "negatives": 1472
+    }
+   },
+   "event_precision": 1.0,
+   "event_precision_status": "COMPUTED",
+   "tolerance_sensitivity_hits": {
+    "5mm": 28,
+    "10mm": 31,
+    "20mm": 34
+   },
+   "per_event": [
+    {
+     "event_id": "01b43a508d93ddfa",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.739,
+     "distance_mm": 8.809,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "04498ef736da874e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 10.722,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "05c466f58886cfcd",
+     "region": "knee",
+     "crossing_depth_mm": 7.276,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "06130c87608cb265",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": 58.305,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "0703509cf9a468e1",
+     "region": "knee",
+     "crossing_depth_mm": 8.458,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0b96e4c51dd38c58",
+     "region": "knee",
+     "crossing_depth_mm": 0.509,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0c8bf806c587f2d3",
+     "region": "knee",
+     "crossing_depth_mm": 0.308,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0d7394875a3196b5",
+     "region": "knee",
+     "crossing_depth_mm": 1.922,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0dfcf4e901720c90",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "16a64ef913cc576b",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 116.758,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "17faec9cc633a647",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 31.597,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "1b4c9930752f595f",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.739,
+     "distance_mm": 19.012,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "1bfc29e39d160e52",
+     "region": "knee",
+     "crossing_depth_mm": 4.358,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "1fc942272341d1bd",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 19.593,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "1fe4bc95d51c809f",
+     "region": "knee",
+     "crossing_depth_mm": 12.079,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2090487ad6080663",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 115.62,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "220c7a59e16c55b6",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 112.267,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "22bd6daf233edd28",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 8.417,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "275a3b1272019cf2",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 3.329,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "280aa1dd1bccff82",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 23.608,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2a5a4c5911177d0f",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 85.669,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2af3977f09e3017e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 21.66,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2c0f6a370aa5961f",
+     "region": "knee",
+     "crossing_depth_mm": 7.399,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2d15a1319109ee95",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 115.563,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2e6a9fd02d090136",
+     "region": "knee",
+     "crossing_depth_mm": 3.96,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2e71f16250bcd5e6",
+     "region": "knee",
+     "crossing_depth_mm": 1.387,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3421cc6ee230ffa0",
+     "region": "knee",
+     "crossing_depth_mm": 7.511,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3601ac151e67bcf6",
+     "region": "knee",
+     "crossing_depth_mm": 2.989,
+     "distance_mm": 0.001,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3f38fb4fedfd9354",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 110.607,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "3fbb7d0153ca6d4a",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 76.164,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "481e2656f7cfd381",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 40.536,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "4c7229f1b4ecf879",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 51.584,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "5246d09511c8b978",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.755,
+     "distance_mm": 56.175,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "586e6f9086f4122f",
+     "region": "knee",
+     "crossing_depth_mm": 2.508,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "5b6dd74aba192bba",
+     "region": "knee",
+     "crossing_depth_mm": 2.508,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "62b178e6804e5d24",
+     "region": "knee",
+     "crossing_depth_mm": 3.06,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6427da54d53a6da3",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 68.727,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "6ef903ad337c2e2e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 35.91,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "6fb2952df7e86d3a",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 6.433,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6fbc32c4ad37f2eb",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.057,
+     "distance_mm": 29.762,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "7a770cdba9b555db",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 20.394,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "7b93e75248e54a04",
+     "region": "knee",
+     "crossing_depth_mm": 3.329,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7c35c261848351e5",
+     "region": "knee",
+     "crossing_depth_mm": 5.455,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7c9a84260766cf3c",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.4,
+     "distance_mm": 114.743,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "7d36a729973c24e7",
+     "region": "knee",
+     "crossing_depth_mm": 1.17,
+     "distance_mm": 0.001,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "81c26093896dd5f6",
+     "region": "knee",
+     "crossing_depth_mm": 1.883,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "8db1296a1a7e9384",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": 42.781,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "94f070543e1a7059",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 124.677,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "a35a8c518846700e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 116.132,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "a51589e11268bf5b",
+     "region": "knee",
+     "crossing_depth_mm": 4.358,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "ab891e1e0ab612f1",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": 48.649,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "b9392bc23c0be327",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 46.607,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "cdcd8ba3ed5170c6",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.057,
+     "distance_mm": 35.911,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "d16fbc0caf3093e7",
+     "region": "knee",
+     "crossing_depth_mm": 5.474,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "d228ee3169d4de61",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.755,
+     "distance_mm": 63.004,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "db2100d705f1d4f3",
+     "region": "knee",
+     "crossing_depth_mm": 7.511,
+     "distance_mm": 0.001,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "e2f77c5c7242a3fa",
+     "region": "knee",
+     "crossing_depth_mm": 2.989,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "e5fb1f3bc912db89",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.4,
+     "distance_mm": 112.591,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "f11f19b6a71773d7",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 6.946,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "f2a14abe47651a9d",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 26.467,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "f595e28cd44dc56b",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "fef7dd36700a6973",
+     "region": "knee",
+     "crossing_depth_mm": 3.96,
+     "distance_mm": 0.0,
+     "hit_at_declared_tol": true
+    }
+   ],
+   "deep_penetration_count": 5,
+   "deep_recall": "UNSUPPORTED_CAPABILITY"
+  },
+  "knee_band_simplified": {
+   "event_count": 62,
+   "event_hits": 32,
+   "event_recall": 0.5161,
+   "event_miss_count": 30,
+   "event_false_positive_by_region": {
+    "waist": {
+     "hits": 0,
+     "negatives": 18704
+    },
+    "thigh": {
+     "hits": 0,
+     "negatives": 2652
+    },
+    "knee": {
+     "hits": 0,
+     "negatives": 4019
+    },
+    "hip": {
+     "hits": 0,
+     "negatives": 1472
+    }
+   },
+   "event_precision": 1.0,
+   "event_precision_status": "COMPUTED",
+   "tolerance_sensitivity_hits": {
+    "5mm": 29,
+    "10mm": 32,
+    "20mm": 35
+   },
+   "per_event": [
+    {
+     "event_id": "01b43a508d93ddfa",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.739,
+     "distance_mm": 6.69,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "04498ef736da874e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 7.984,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "05c466f58886cfcd",
+     "region": "knee",
+     "crossing_depth_mm": 7.276,
+     "distance_mm": 0.352,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "06130c87608cb265",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": 54.785,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "0703509cf9a468e1",
+     "region": "knee",
+     "crossing_depth_mm": 8.458,
+     "distance_mm": 0.144,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0b96e4c51dd38c58",
+     "region": "knee",
+     "crossing_depth_mm": 0.509,
+     "distance_mm": 1.441,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0c8bf806c587f2d3",
+     "region": "knee",
+     "crossing_depth_mm": 0.308,
+     "distance_mm": 0.595,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0d7394875a3196b5",
+     "region": "knee",
+     "crossing_depth_mm": 1.922,
+     "distance_mm": 0.228,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "0dfcf4e901720c90",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 2.088,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "16a64ef913cc576b",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 117.533,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "17faec9cc633a647",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 31.778,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "1b4c9930752f595f",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.739,
+     "distance_mm": 15.274,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "1bfc29e39d160e52",
+     "region": "knee",
+     "crossing_depth_mm": 4.358,
+     "distance_mm": 0.666,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "1fc942272341d1bd",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 16.377,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "1fe4bc95d51c809f",
+     "region": "knee",
+     "crossing_depth_mm": 12.079,
+     "distance_mm": 0.232,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2090487ad6080663",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 116.492,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "220c7a59e16c55b6",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 111.428,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "22bd6daf233edd28",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 8.417,
+     "distance_mm": 1.876,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "275a3b1272019cf2",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 3.329,
+     "distance_mm": 1.813,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "280aa1dd1bccff82",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 21.417,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2a5a4c5911177d0f",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 82.805,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2af3977f09e3017e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 21.441,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2c0f6a370aa5961f",
+     "region": "knee",
+     "crossing_depth_mm": 7.399,
+     "distance_mm": 0.781,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2d15a1319109ee95",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 116.494,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "2e6a9fd02d090136",
+     "region": "knee",
+     "crossing_depth_mm": 3.96,
+     "distance_mm": 0.208,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "2e71f16250bcd5e6",
+     "region": "knee",
+     "crossing_depth_mm": 1.387,
+     "distance_mm": 0.129,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3421cc6ee230ffa0",
+     "region": "knee",
+     "crossing_depth_mm": 7.511,
+     "distance_mm": 1.64,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3601ac151e67bcf6",
+     "region": "knee",
+     "crossing_depth_mm": 2.989,
+     "distance_mm": 0.822,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "3f38fb4fedfd9354",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 115.312,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "3fbb7d0153ca6d4a",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 73.362,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "481e2656f7cfd381",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 40.097,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "4c7229f1b4ecf879",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 49.461,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "5246d09511c8b978",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.755,
+     "distance_mm": 53.775,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "586e6f9086f4122f",
+     "region": "knee",
+     "crossing_depth_mm": 2.508,
+     "distance_mm": 1.19,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "5b6dd74aba192bba",
+     "region": "knee",
+     "crossing_depth_mm": 2.508,
+     "distance_mm": 0.959,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "62b178e6804e5d24",
+     "region": "knee",
+     "crossing_depth_mm": 3.06,
+     "distance_mm": 1.189,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6427da54d53a6da3",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 66.01,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "6ef903ad337c2e2e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 37.306,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "6fb2952df7e86d3a",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 5.16,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "6fbc32c4ad37f2eb",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.057,
+     "distance_mm": 28.22,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "7a770cdba9b555db",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 19.185,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "7b93e75248e54a04",
+     "region": "knee",
+     "crossing_depth_mm": 3.329,
+     "distance_mm": 1.38,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7c35c261848351e5",
+     "region": "knee",
+     "crossing_depth_mm": 5.455,
+     "distance_mm": 0.04,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "7c9a84260766cf3c",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.4,
+     "distance_mm": 116.684,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "7d36a729973c24e7",
+     "region": "knee",
+     "crossing_depth_mm": 1.17,
+     "distance_mm": 0.136,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "81c26093896dd5f6",
+     "region": "knee",
+     "crossing_depth_mm": 1.883,
+     "distance_mm": 0.667,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "8db1296a1a7e9384",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": 40.884,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "94f070543e1a7059",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 121.381,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "a35a8c518846700e",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 116.972,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "a51589e11268bf5b",
+     "region": "knee",
+     "crossing_depth_mm": 4.358,
+     "distance_mm": 1.138,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "ab891e1e0ab612f1",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 1.619,
+     "distance_mm": 46.746,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "b9392bc23c0be327",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 44.915,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "cdcd8ba3ed5170c6",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.057,
+     "distance_mm": 34.184,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "d16fbc0caf3093e7",
+     "region": "knee",
+     "crossing_depth_mm": 5.474,
+     "distance_mm": 1.724,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "d228ee3169d4de61",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.755,
+     "distance_mm": 60.397,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "db2100d705f1d4f3",
+     "region": "knee",
+     "crossing_depth_mm": 7.511,
+     "distance_mm": 0.012,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "e2f77c5c7242a3fa",
+     "region": "knee",
+     "crossing_depth_mm": 2.989,
+     "distance_mm": 0.305,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "e5fb1f3bc912db89",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 2.4,
+     "distance_mm": 116.528,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "f11f19b6a71773d7",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 4.67,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "f2a14abe47651a9d",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 26.58,
+     "hit_at_declared_tol": false
+    },
+    {
+     "event_id": "f595e28cd44dc56b",
+     "region": "UNASSOCIATED",
+     "crossing_depth_mm": 0.0,
+     "distance_mm": 2.028,
+     "hit_at_declared_tol": true
+    },
+    {
+     "event_id": "fef7dd36700a6973",
+     "region": "knee",
+     "crossing_depth_mm": 3.96,
+     "distance_mm": 0.705,
+     "hit_at_declared_tol": true
+    }
+   ],
+   "deep_penetration_count": 5,
+   "deep_recall": "UNSUPPORTED_CAPABILITY"
+  }
+ },
+ "production_integration": "NOT_APPROVED"
+}

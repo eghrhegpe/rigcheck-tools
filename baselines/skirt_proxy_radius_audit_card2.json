@@ -1,0 +1,143 @@
+{
+ "schema": "skirt_proxy_radius_audit/1",
+ "weight_threshold": 0.5,
+ "note": "只读审计：baseline_radius 来自 spec，distribution 由本次重新统计给出",
+ "proxies": [
+  {
+   "proxy_id": "thigh_leg_L",
+   "mesh": "leg_L",
+   "bone": "DEF-thigh.R",
+   "anatomical_side": "LEFT",
+   "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "baseline_radius_mm": 83.1,
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=291)",
+   "n_vertices": 291,
+   "weight_threshold": 0.5,
+   "distribution_mm": {
+    "p50": 42.96,
+    "p75": 55.53,
+    "p90": 83.1,
+    "p95": 89.14,
+    "max": 98.52,
+    "mean": 43.62
+   },
+   "largest_vertices": [
+    {
+     "vertex_id": 327,
+     "radial_mm": 98.5
+    },
+    {
+     "vertex_id": 328,
+     "radial_mm": 98.0
+    },
+    {
+     "vertex_id": 326,
+     "radial_mm": 96.8
+    }
+   ],
+   "status": "OK"
+  },
+  {
+   "proxy_id": "shin_leg_L",
+   "mesh": "leg_L",
+   "bone": "DEF-shin.R",
+   "anatomical_side": "LEFT",
+   "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "baseline_radius_mm": 51.5,
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=182)",
+   "n_vertices": 182,
+   "weight_threshold": 0.5,
+   "distribution_mm": {
+    "p50": 36.06,
+    "p75": 46.9,
+    "p90": 51.5,
+    "p95": 52.39,
+    "max": 53.51,
+    "mean": 33.71
+   },
+   "largest_vertices": [
+    {
+     "vertex_id": 940,
+     "radial_mm": 53.5
+    },
+    {
+     "vertex_id": 923,
+     "radial_mm": 53.4
+    },
+    {
+     "vertex_id": 942,
+     "radial_mm": 53.2
+    }
+   ],
+   "status": "OK"
+  },
+  {
+   "proxy_id": "thigh_leg_R",
+   "mesh": "leg_R",
+   "bone": "DEF-thigh.L",
+   "anatomical_side": "RIGHT",
+   "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "baseline_radius_mm": 88.77,
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=251)",
+   "n_vertices": 251,
+   "weight_threshold": 0.5,
+   "distribution_mm": {
+    "p50": 46.29,
+    "p75": 82.25,
+    "p90": 88.77,
+    "p95": 93.4,
+    "max": 99.05,
+    "mean": 51.1
+   },
+   "largest_vertices": [
+    {
+     "vertex_id": 788,
+     "radial_mm": 99.1
+    },
+    {
+     "vertex_id": 774,
+     "radial_mm": 98.1
+    },
+    {
+     "vertex_id": 789,
+     "radial_mm": 97.7
+    }
+   ],
+   "status": "OK"
+  },
+  {
+   "proxy_id": "shin_leg_R",
+   "mesh": "leg_R",
+   "bone": "DEF-shin.L",
+   "anatomical_side": "RIGHT",
+   "geometry_source": "INFERRED_FROM_SKIN_WEIGHTS",
+   "baseline_radius_mm": 50.93,
+   "radius_method": "WEIGHTED_VERTEX_RADIAL_P90(weight>0.5,n=184)",
+   "n_vertices": 184,
+   "weight_threshold": 0.5,
+   "distribution_mm": {
+    "p50": 34.03,
+    "p75": 46.29,
+    "p90": 50.93,
+    "p95": 52.04,
+    "max": 53.55,
+    "mean": 32.78
+   },
+   "largest_vertices": [
+    {
+     "vertex_id": 1017,
+     "radial_mm": 53.5
+    },
+    {
+     "vertex_id": 1018,
+     "radial_mm": 53.3
+    },
+    {
+     "vertex_id": 1013,
+     "radial_mm": 53.3
+    }
+   ],
+   "status": "OK"
+  }
+ ]
+}
