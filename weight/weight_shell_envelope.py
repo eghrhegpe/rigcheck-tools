@@ -12,7 +12,7 @@ HEAT_EMPTY；该后端按“连通壳类别 + 骨架距离包络 + 邻接平滑 
 from __future__ import annotations
 import numpy as np
 
-SHELL_ENVELOPE_VERSION = 1
+SHELL_ENVELOPE_VERSION = 2
 SHELL_ENVELOPE_SOURCE = "shell_envelope"
 
 
@@ -59,21 +59,28 @@ def classify_shells(co, edges, cx, zmin, H):
     return roots, vcls
 
 
-def solve_shell_envelope(co, edges, bones, *, smooth_iters=8, max_inf=4, top_pre=8):
+def envelope_frame(co):
+    """World-space character origin/height shared by all mesh parts."""
+    co = np.asarray(co, dtype=np.float64)
+    lower, upper = co.min(axis=0), co.max(axis=0)
+    return (float(lower[2]), max(float(upper[2] - lower[2]), 1e-6),
+            float((lower[0] + upper[0]) / 2), float(np.median(co[:, 1])))
+
+
+def solve_shell_envelope(co, edges, bones, *, smooth_iters=8, max_inf=4, top_pre=8,
+                         frame=None):
     """返回 (W, stats)。
 
     co: (N,3) 世界系坐标（Z 向上、X 左右、Y 前后）
     edges: (E,2) 网格边索引
     bones: [(name, head(3), tail(3))] 变形骨
+    frame: envelope_frame(整份资产的点)；共享坐标尺，不跨件扩散/焊接。
     W: (N, n_bones) float32，已 top_inf 归一（默认 4 影响），权重和 1（零权重行除外）。
     """
     co = np.asarray(co, dtype=np.float64)
     edges = np.asarray(edges, dtype=np.int64)
     n = len(co)
-    zmin, zmax = float(co[:, 2].min()), float(co[:, 2].max())
-    H = max(zmax - zmin, 1e-6)
-    cx = float((co[:, 0].min() + co[:, 0].max()) / 2)
-    cy = float(np.median(co[:, 1]))
+    zmin, H, cx, cy = envelope_frame(co) if frame is None else frame
     roots, vcls = classify_shells(co, edges, cx, zmin, H)
 
     # 软组织掩码（相对身高归一，避免宽裙与手高耦合）
@@ -197,7 +204,8 @@ def solve_shell_envelope(co, edges, bones, *, smooth_iters=8, max_inf=4, top_pre
     return W, stats
 
 
-def apply_shell_envelope(rig, ob, *, smooth_iters=8, max_inf=4, stamp_source=True):
+def apply_shell_envelope(rig, ob, *, smooth_iters=8, max_inf=4, stamp_source=True,
+                         frame=None):
     """把 solve_shell_envelope 结果写到 ob（vertex groups + Armature modifier），返回 stats。"""
     import bpy
     me = ob.data
@@ -207,7 +215,8 @@ def apply_shell_envelope(rig, ob, *, smooth_iters=8, max_inf=4, stamp_source=Tru
     bones = [(b.name, np.array((mw @ b.head_local)[:], dtype=float),
               np.array((mw @ b.tail_local)[:], dtype=float))
              for b in rig.data.bones if b.use_deform]
-    W, stats = solve_shell_envelope(co, edges, bones, smooth_iters=smooth_iters, max_inf=max_inf)
+    W, stats = solve_shell_envelope(co, edges, bones, smooth_iters=smooth_iters,
+                                     max_inf=max_inf, frame=frame)
     for vg in list(ob.vertex_groups):
         ob.vertex_groups.remove(vg)
     for j, (nm, _h, _t) in enumerate(bones):

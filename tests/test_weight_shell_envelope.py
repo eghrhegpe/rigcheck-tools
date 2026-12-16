@@ -127,6 +127,7 @@ def test_tall_main_shell_not_misclassified_as_head_hair():
     assert np.all(vcls == 0), vcls
 
 
+
 def test_v3_real_main_shell_fixture_not_head_hair():
     """真实资产回归：莲 v3 e4 主壳（3577 顶点）不能整壳判成 head_hair。
 
@@ -141,3 +142,68 @@ def test_v3_real_main_shell_fixture_not_head_hair():
     roots, vcls = se.classify_shells(co, edges, float(data["cx"]), float(data["zmin"]), float(data["H"]))
     assert len(np.unique(roots)) == 1
     assert np.all(vcls == 0), f"v3 主壳被误分类: classes={np.unique(vcls).tolist()}"
+
+def test_multipart_envelope_is_invariant_to_disconnected_shell_packaging():
+    """Split hands, legs, head and skirt must use the character frame, not their own bounds."""
+    from core.topo import components
+
+    xyz, edges, old_bones = _scene()
+    # Rotate the bone layout only by translation/scale, preserving the documented Z-up/X-side frame.
+    for scale, offset in [(1., (0., 0., 0.)), (.64, (.14, -.09, .25)), (1.7, (-.31, .24, -.2))]:
+        co = scale * xyz + offset
+        bones = [(n, scale * np.asarray(h) + offset, scale * np.asarray(t) + offset)
+                 for n, h, t in old_bones]
+        full, whole = se.solve_shell_envelope(co, edges, bones, smooth_iters=3)
+        labels, _ = components(len(co), edges)
+        rows = np.asarray(labels)
+        parts = [np.flatnonzero(rows == label) for label in np.unique(rows)]
+        # The packed fixture has no co-located vertices across shells. A match means we
+        # used the same frame without introducing inter-object edges or transfers.
+        frame = se.envelope_frame(np.concatenate([co[p] for p in parts]))
+        assert frame == se.envelope_frame(co)
+        wrong_frame_reproduced = 0
+        for p in parts:
+            lookup = np.full(len(co), -1)
+            lookup[p] = np.arange(len(p))
+            sub_edges = lookup[edges]
+            sub_edges = sub_edges[np.all(sub_edges >= 0, axis=1)]
+            wrong, _ = se.solve_shell_envelope(co[p], sub_edges, bones, smooth_iters=3)
+            wrong_frame_reproduced += int(not np.allclose(wrong, full[p], atol=1e-6))
+            sub, info = se.solve_shell_envelope(co[p], sub_edges, bones, smooth_iters=3, frame=frame)
+            assert info["height"] == whole["height"]
+            assert np.allclose(sub, full[p], atol=1e-6)
+        assert wrong_frame_reproduced >= 3
+
+
+def test_shared_envelope_frame_does_not_stitch_independent_objects():
+    """Sampling one common frame must not cause snapping weights across object boundaries."""
+    co, edges, bones = _scene()
+    frame = se.envelope_frame(co)
+    separate_a, _ = se.solve_shell_envelope(co, edges, bones, smooth_iters=3, frame=frame)
+    touching = co[:4].copy()
+    # A tiny separate part can share locations but must never mutate another part's result.
+    se.solve_shell_envelope(touching, np.array([[0, 1], [1, 2], [2, 3]]), bones, frame=frame)
+    separate_b, _ = se.solve_shell_envelope(co, edges, bones, smooth_iters=3, frame=frame)
+    assert np.array_equal(separate_a, separate_b)
+
+
+def test_rebind_envelope_adapter_shares_frame_but_keeps_mesh_calls():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from weight import weight_rebind
+
+    def mesh(name, xyz):
+        return SimpleNamespace(name=name, matrix_world=np.eye(3),
+                               data=SimpleNamespace(vertices=[SimpleNamespace(co=np.array(x)) for x in xyz]))
+
+    a = mesh("left", [(3., 0., 1.), (4., 0., 1.2)])
+    b = mesh("right", [(-4., 0., .1), (-3., 0., .2)])
+    empty = mesh("empty", [])
+    fake_bpy = SimpleNamespace(ops=SimpleNamespace(wm=SimpleNamespace(save_as_mainfile=lambda **_: None)))
+    with patch.object(weight_rebind, "bpy", fake_bpy), patch.object(se, "apply_shell_envelope") as apply:
+        got = weight_rebind.envelope({}, [a, empty, b], "unused.blend")
+    assert list(got) == ["left", "right"]
+    assert [c.args[1] for c in apply.call_args_list] == [a, b]
+    assert [c.kwargs["frame"] for c in apply.call_args_list] == [se.envelope_frame([(3., 0., 1.), (4., 0., 1.2), (-4., 0., .1), (-3., 0., .2)])] * 2
+

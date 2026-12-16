@@ -1199,12 +1199,13 @@ def envelope(arm, meshes, out_path, smooth_iters=8, max_inf=4) -> dict:
 
     只生成确定性权重并写回场景；不替代绑定/动态验收，也不改变默认距离后端。
     """
-    from weight.weight_shell_envelope import apply_shell_envelope, SHELL_ENVELOPE_SOURCE
+    from weight.weight_shell_envelope import apply_shell_envelope, envelope_frame, SHELL_ENVELOPE_SOURCE
+    meshes = [m for m in meshes if len(m.data.vertices)]
+    frame = envelope_frame([(m.matrix_world @ v.co)[:] for m in meshes for v in m.data.vertices]) if meshes else None
     stats = {}
     for m in meshes:
-        if len(m.data.vertices) == 0:
-            continue
-        stats[m.name] = apply_shell_envelope(arm, m, smooth_iters=smooth_iters, max_inf=max_inf)
+        stats[m.name] = apply_shell_envelope(arm, m, smooth_iters=smooth_iters,
+                                             max_inf=max_inf, frame=frame)
     _stamp_source(arm, SHELL_ENVELOPE_SOURCE)
     bpy.ops.wm.save_as_mainfile(filepath=str(out_path))
     print(f"壳分类包络权重 {stats.get(meshes[0].name, {}).get('envelope', {}) if meshes else {}}")
