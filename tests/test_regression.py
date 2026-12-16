@@ -3731,7 +3731,7 @@ class TestViewerThreeVersion(unittest.TestCase):
         # 就变成拿环境当判据。跳过这一条（testrun 记 SKIP），别让它冒充红。
         vendor = Path(__file__).resolve().parents[1] / "defect_viewer" / "vendor"
         if not any((vendor / name).exists() for name in ("three.core.js", "three.module.js")):
-            self.skipTest("缺 Three.js（前端依赖步才装）")
+            self.skipTest("缺 Three.js（前端依赖步才装，CI 的 gate job 没装）")
         import run as run_mod
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

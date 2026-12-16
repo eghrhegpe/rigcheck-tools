@@ -236,7 +236,7 @@ class TestSpecsAndServer(unittest.TestCase):
         try:
             from fastmcp import Client
         except Exception:
-            self.skipTest("fastmcp 不可用")
+            self.skipTest("fastmcp 未安装（可选本地依赖 requirements-local，CI 没装）")
         srv = SRV.build_server()
 
         async def run():

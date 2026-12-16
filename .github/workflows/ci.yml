@@ -98,6 +98,8 @@ jobs:
              "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
 
       - name: 真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调用）
+        id: g01
+        continue-on-error: true
         run: |
           echo "python $(python -V 2>&1) | uid=$(id -u) | shm=$(df -h /dev/shm | tail -1)"
           python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
@@ -113,6 +115,8 @@ jobs:
           exit "$rc"
 
       - name: 查看器完整契约（夹具读数：四页 24 项，含深链/图层/边表/写回/台账筛选）
+        id: g02
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/viewer_contract_check.py --fixture 2>&1 | tee /tmp/contract.log
@@ -127,12 +131,16 @@ jobs:
           exit "$rc"
 
       - name: 查看器 JS 单测（node 直跑，6 个测试件）
+        id: g03
+        continue-on-error: true
         run: |
           for f in main/_rigcheck/defect_viewer/js/*.test.mjs; do
             echo "── $f"; node "$f" || exit 1
           done
 
       - name: toollint（只判本分支相对基线的增量；存量另跑不阻塞）
+        id: g04
+        continue-on-error: true
         # 2026-12-11：全量口径在这棵树上必红——基线是几周前的，几个会话并行加了两百多个
         # 新件没登记，CI 又从来没跑到过这一步。闸的职责是拦本次提交带进来的东西，
         # 所以改用 --since（与 pre-commit 的 --staged 同一套判据、同一份 TOOLS 台账）。
@@ -166,6 +174,8 @@ jobs:
       # （旧正则写 `/auto:NAME`，仓库里 0 个真块匹配，块内裸名一直被当散文）；
       # ② `registry.tracked_rels` 给路径、`_index_pairs` 一词干一行，生成物不再回写裸名。
       - name: docs 指针（docs_pointer_fix --check；搬家后必跑）
+        id: g05
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
@@ -177,6 +187,8 @@ jobs:
           exit "$rc"
 
       - name: docs_lint（文档闸：问题必须 0；13 条提醒是基线，不判红）
+        id: g06
+        continue-on-error: true
         # 这一步是 12-05 补的，补的理由就是它缺席的代价：docs_lint 一直只在
         # `run.py doctor` 里跑，从没人每天跑 doctor → 12-02 把 42 条死指针销成 0，
         # 12-05 再扫又是 42（同数巧合：同一批文档、同一批料又被清了）。
@@ -206,6 +218,8 @@ jobs:
       # 就没人再查（doc_scale 12-17 已在 master 上红着没人看见）。补进 CI，本地可跳过 ≠ 线上可跳过。
       # 耗时：term_lint ~1.8s / doc_scale ~1.5s / entry_check ~18s。
       - name: term_lint（术语歧义全量棘轮：裸「岛」/裸 canonical/旧别名「指针件」）
+        id: g07
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/term_lint.py main 2>&1 | tee /tmp/term_lint.log
@@ -217,6 +231,8 @@ jobs:
           exit "$rc"
 
       - name: doc_scale（文档规模预算棘轮：总行数/现役行数只减不增）
+        id: g08
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
@@ -228,6 +244,8 @@ jobs:
           exit "$rc"
 
       - name: entry_check（技能入口契约：AGENTS 行数/skill 声明/链接闭合/禁令句）
+        id: g09
+        continue-on-error: true
         run: |
           set +e
           ( cd main && python _rigcheck/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
@@ -244,6 +262,8 @@ jobs:
       # 目标交接账：任一已开工目标有未提交改动 / 证据提交失联 → 红。
       # 未开工目标（files 与 evidence 都空）只登记进 pending，不判红。
       - name: 目标交接账（goal_ledger check all）
+        id: g10
+        continue-on-error: true
         run: |
           set +e
           ( cd main/_rigcheck && python goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
@@ -257,6 +277,8 @@ jobs:
       # 台账登记表的 file 字段：它是「工具索引表」的唯一真源。错一条，文档里就重新长出
       # 一个裸文件名，docs 指针闸修完又红——所以这条放在文档闸之后、账本之前。
       - name: 台账路径（ledger_paths --check：file 必须指向真实文件）
+        id: g11
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/ledger_paths.py --check 2>&1 | tee /tmp/lp.log
@@ -273,6 +295,8 @@ jobs:
       # 「HEAD 文件清单 + requirements」判。CI 里的 checkout 本身就是干净检出，
       # 所以这条闸的输入天然成立，不需要额外准备。
       - name: 干净检出三判据（cleanroom_audit --check）
+        id: g12
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
@@ -286,6 +310,8 @@ jobs:
       # 导入可达性：cleanroom 的 A1/A2 是静态判据（声明了 / 插了路径），
       # 这条真的把每个族包 import 一遍。bpy 家族缺失按设计 SKIP，其余任何异常都红。
       - name: 函数内 import 遮蔽（shadow_import_gate --check；UnboundLocalError 静默 500 的根因）
+        id: g13
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
@@ -297,6 +323,8 @@ jobs:
           fi
 
       - name: 导入可达性（import_smoke --check）
+        id: g14
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
@@ -311,6 +339,8 @@ jobs:
       # 即使判据写错、永远不再命中，读数照样绿。这条闸把 29 条无尺冻结成上限，
       # 新增无尺规则即红，覆盖率（36.96%）只许升不许降。
       - name: 判据尺子（rulebench --check-coverage）
+        id: g15
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
@@ -324,6 +354,8 @@ jobs:
       # 阈值单源度：9 条阈值（0.9%身高 / 0.35×骨长 / 60mm / 150mm / UV 岛 200 …）
       # 的定义与引用是否单源。此前这个脚本存在但**从未被任何人调用**——闸不跑等于没有。
       - name: 阈值单源（check_thresholds --check）
+        id: g16
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/check_thresholds.py --check 2>&1 | tee /tmp/thr.log
@@ -338,6 +370,8 @@ jobs:
       # 7 个夹具每个都是已知缺陷（非流形边 / 共线退化面 / 9 条 60° 折边 /
       # 1.9× 拉伸 / 缩放烘进坐标），判词必须点出来；判据判错了 CI 立刻红。
       - name: 纯几何合同（geom_contract --check：7 个已知缺陷夹具）
+        id: g17
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/geom_contract.py --check 2>&1 | tee /tmp/geom.log
@@ -354,6 +388,8 @@ jobs:
       # 为什么要有这一道：口径（rest/边集/单位/统计/采样）过去只写在文档里，
       # 于是「两次读数是否可比」只能靠人记；进闸之后脱钩会自己红。
       - name: 读数契约（dep_contract --check：主文件与旁挂 meta 必须同指纹）
+        id: g18
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/dep_contract.py --check 2>&1 | tee /tmp/dep.log
@@ -369,6 +405,8 @@ jobs:
       # 「print skip + return」的伪 skip。工具 12-13 就写好了，但没接流水线
       # ——docs/024 的 L9 正是「分了类但没进闸」。
       - name: skip 债（skip_audit，obsolete/unclassified/超期即红）
+        id: g19
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/skip_audit.py main/_rigcheck 2>&1 | tee /tmp/skip.log
@@ -383,6 +421,8 @@ jobs:
       # 或已迁并留档。本地 pre-commit 已有同一道闸（UF_GATE），但本地闸能被
       # SKIP_PRECOMMIT=1 绕过、也可能根本没装；这里不吃任何本地跳过标志，是最终边界。
       - name: 并查集台账（dupfunc_scan --uf-ledger check）
+        id: g20
+        continue-on-error: true
         run: |
           set +e
           doc=$(ls main/docs/1204-*.md 2>/dev/null | head -1)
@@ -399,6 +439,8 @@ jobs:
       # 状态由探测得出（ci.yml 里的真实调用 + rulebench 读数 + bpy 可用性）。
       # 放最后一步：前面的闸都已跑过，它读到的才是本次流水线的真实形态。
       - name: 证据摘要（evidence_summary --check，五态 + 棘轮）
+        id: g21
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/evidence_summary.py --check 2>&1 | tee /tmp/ev.log
@@ -410,6 +452,8 @@ jobs:
           exit "$rc"
 
       - name: 判据账本（criteria_audit --check，只减不增）
+        id: g22
+        continue-on-error: true
         run: |
           set +e
           echo "::notice::审计根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) 跟踪py $(git -C main/_rigcheck ls-tree -r --name-only HEAD 2>/dev/null | grep -c '\.py$')"
@@ -424,6 +468,8 @@ jobs:
       # 同名模块双份账：同一 basename 在根与族目录各存一份时，import 到底用哪份
       # 就成了隐性约定；内容一旦分叉，绿的是 A、跑的是 B。棘轮只减不增。
       - name: 同名模块双份账（dup_gate --check，只减不增）
+        id: g23
+        continue-on-error: true
         run: |
           set +e
           python main/_rigcheck/dup_gate.py --check 2>&1 | tee /tmp/dup.log
@@ -441,6 +487,8 @@ jobs:
       # 冲突解决法只有一条：`python _rigcheck/run.py table --write` 后提交——
       # 别手工合那些行，它们是生成物。
       - name: 生成块新鲜度（run.py table --check）
+        id: g24
+        continue-on-error: true
         env:
           # 同 docs_lint 的理由：uv-census / critique-* 的真源在 `_rigcheck/reports/`，
           # CI 的数据克隆里没有 → 现算缩水 → 判「已过期」，而 --write 只会把缩水的表写回去。
@@ -468,6 +516,8 @@ jobs:
           exit "$rc"
 
       - name: 回归（testrun 全域：312 个文件逐件跑，约 8-10 分钟）
+        id: g25
+        continue-on-error: true
         # 2026-12-06（docs/1044）：此前只跑 `test_regression.py`（290 条），而仓里另有
         # 82 个 `test_*.py`（383 条）**从未在 CI 里跑过**——它们只在有人手工 discover 时
         # 才执行，等于「测试写了但闸门不看」。改成 discover 全域（test_regression 自身也在其中）。
@@ -497,6 +547,34 @@ jobs:
           fi
           exit "$rc"
 
+
+      # ── 全量报告汇总（2026-12-17）──
+      # 此前 31 次连续失败、每次只见第一个红（562 死在 cleanroom 跳过 13 步；修完 563 又死在
+      # skip_audit 跳过 7 步）——串联 fail-fast 把下游错误全藏起来。现在闸步骤各自 continue-on-error，
+      # 全部跑完由本步统一判红；本步就是分支保护该 required 的那个稳定判词。
+      # 不进入本步统计的：checkout/准备/依赖安装（基础设施，仍 fail-fast）与「存量体检」（已是不阻塞项）。
+      - name: 汇总裁定（全量报告：任一闸红 → 本 job 红；前面已全部跑完）
+        if: always()
+        env:
+          GATE_OUTCOMES: >-
+            g01=${{ steps.g01.outcome }} g02=${{ steps.g02.outcome }} g03=${{ steps.g03.outcome }} g04=${{ steps.g04.outcome }} g05=${{ steps.g05.outcome }} g06=${{ steps.g06.outcome }} g07=${{ steps.g07.outcome }} g08=${{ steps.g08.outcome }} g09=${{ steps.g09.outcome }} g10=${{ steps.g10.outcome }} g11=${{ steps.g11.outcome }} g12=${{ steps.g12.outcome }} g13=${{ steps.g13.outcome }} g14=${{ steps.g14.outcome }} g15=${{ steps.g15.outcome }} g16=${{ steps.g16.outcome }} g17=${{ steps.g17.outcome }} g18=${{ steps.g18.outcome }} g19=${{ steps.g19.outcome }} g20=${{ steps.g20.outcome }} g21=${{ steps.g21.outcome }} g22=${{ steps.g22.outcome }} g23=${{ steps.g23.outcome }} g24=${{ steps.g24.outcome }} g25=${{ steps.g25.outcome }}
+          GATE_NAMES: "g01=真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调;g02=查看器完整契约（夹具读数_四页 24 项，含深链/图层/边表/写回/台账筛选）;g03=查看器 JS 单测（node 直跑，6 个测试件）;g04=toollint（只判本分支相对基线的增量_存量另跑不阻塞）;g05=docs 指针（docs_pointer_fix --check_搬家后必跑）;g06=docs_lint（文档闸_问题必须 0_13 条提醒是基线，不判红）;g07=term_lint（术语歧义全量棘轮_裸「岛」/裸 canonical/旧别名「;g08=doc_scale（文档规模预算棘轮_总行数/现役行数只减不增）;g09=entry_check（技能入口契约_AGENTS 行数/skill 声明/链接;g10=目标交接账（goal_ledger check all）;g11=台账路径（ledger_paths --check_file 必须指向真实文件）;g12=干净检出三判据（cleanroom_audit --check）;g13=函数内 import 遮蔽（shadow_import_gate --check;g14=导入可达性（import_smoke --check）;g15=判据尺子（rulebench --check-coverage）;g16=阈值单源（check_thresholds --check）;g17=纯几何合同（geom_contract --check_7 个已知缺陷夹具）;g18=读数契约（dep_contract --check_主文件与旁挂 meta 必须;g19=skip 债（skip_audit，obsolete/unclassified/;g20=并查集台账（dupfunc_scan --uf-ledger check）;g21=证据摘要（evidence_summary --check，五态 + 棘轮）;g22=判据账本（criteria_audit --check，只减不增）;g23=同名模块双份账（dup_gate --check，只减不增）;g24=生成块新鲜度（run.py table --check）;g25=回归（testrun 全域_312 个文件逐件跑，约 8-10 分钟）"
+        run: |
+          fail=0; total=0
+          for kv in $GATE_OUTCOMES; do
+            total=$((total+1))
+            k=${kv%%=*}; v=${kv#*=}
+            case "$v" in success|skipped) ;; *)
+              fail=$((fail+1))
+              nm=$(echo "$GATE_NAMES" | tr ';' '\n' | grep "^$k=" | cut -d= -f2-)
+              echo "::error::闸红：$k（$nm）判词=$v"
+            ;; esac
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::全量报告：${fail}/${total} 道闸红（每条已各自给出注解/summary；其余照跑，未被跳过）"
+            exit 1
+          fi
+          echo "全量报告：${total} 道闸全部绿"
   bpy-bind:
     runs-on: ubuntu-latest
     timeout-minutes: 25

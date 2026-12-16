@@ -60,6 +60,23 @@ def main():
             fails.append("钩子两份副本不一致：%s vs %s" % (a.name, b.name))
     if "schedule:" not in text:
         fails.append("缺夜间定时：主仓单独提交不触发本仓 CI，文档漂了没人看")
+    # 全量报告（2026-12-17）：31 次连败每次只见第一个红 —— 闸步骤必须 continue-on-error，
+    # 且最后要有一个 if: always() 的汇总裁定，否则又会退回「修一个露一个」。
+    import yaml
+    wf = yaml.safe_load(text)
+    gsteps = wf["jobs"]["gate"]["steps"]
+    gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
+    if len(gated) < 20:
+        fails.append("gate job 带 id 的闸步骤只有 %d 步（continue-on-error 被删？）" % len(gated))
+    for s in gated:
+        if s.get("continue-on-error") is not True:
+            fails.append("闸步骤 %s 缺 continue-on-error: true" % s.get("id"))
+    tailstep = gsteps[-1]
+    if tailstep.get("if") != "always()" or "GATE_OUTCOMES" not in (tailstep.get("env") or {}):
+        fails.append("gate job 末尾缺全量报告汇总裁定（if: always() + GATE_OUTCOMES）")
+    for s in gated:
+        if "steps.%s.outcome" % s["id"] not in str(tailstep.get("env", {}).get("GATE_OUTCOMES", "")):
+            fails.append("汇总裁定没有盯 %s 的 outcome" % s["id"])
     if fails:
         print("FAIL %d" % len(fails))
         for f in fails:
