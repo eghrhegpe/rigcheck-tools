@@ -8,3 +8,7 @@
 # 用法（本机）：pip install -r requirements-local.txt && 已有 /usr/local/bin/chromium
 #   python3 testrun.py tests/part_viewer/test_selection_interaction.py
 playwright>=1.40
+# mcp_serve.build_server() 与 tests/test_mcp_serve.py 的内存客户端用（12-17 CI 第 22 步 cleanroom 报
+#「第三方 import 未声明 3 处：fastmcp」）。不装也能 import mcp_serve（build_server 内延迟导入）
+# 且测试走 skipTest；CI 不装，所以放 local 不进 ci。
+fastmcp>=2
