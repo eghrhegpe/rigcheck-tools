@@ -17,7 +17,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-import mcp_serve as M  # noqa: E402
+from agent import agent_api as A  # noqa: E402
+import mcp_serve as SRV  # noqa: E402
 
 
 def _write_csv(d, rows, name="pairs.csv"):
@@ -59,30 +60,30 @@ _ROWS = [
 
 class TestToolsSearch(unittest.TestCase):
     def test_hit(self):
-        o = M.tools_search("mesh_figure", limit=5)
+        o = A.tools_search("mesh_figure", limit=5)
         self.assertTrue(o["ok"])
         self.assertIn("mesh_figure", [h["name"] for h in o["hits"]])
 
     def test_and_tokens(self):
-        o = M.tools_search("截面 高亮", limit=5)
+        o = A.tools_search("截面 高亮", limit=5)
         self.assertTrue(o["ok"])
         self.assertIn("mesh_figure", [h["name"] for h in o["hits"]])
 
     def test_empty_and_miss(self):
-        o = M.tools_search("")
+        o = A.tools_search("")
         self.assertFalse(o["ok"])
         self.assertIn("用法", o["error"])
-        o2 = M.tools_search("绝不存在的词条zzz")
+        o2 = A.tools_search("绝不存在的词条zzz")
         self.assertFalse(o2["ok"])
         self.assertIn("无命中", o2["error"])
 
     def test_pagination(self):
-        o = M.tools_search("mesh", limit=2, offset=0)
+        o = A.tools_search("mesh", limit=2, offset=0)
         self.assertTrue(o["ok"])
         self.assertLessEqual(o["shown"], 2)
         self.assertEqual(o["truncated"], o["shown"] < o["total"])
         if o["total"] > 2:
-            o2 = M.tools_search("mesh", limit=2, offset=2)
+            o2 = A.tools_search("mesh", limit=2, offset=2)
             self.assertEqual(o2["offset"], 2)
             self.assertNotEqual(o["hits"][0]["name"], o2["hits"][0]["name"])
 
@@ -91,50 +92,50 @@ class TestClearancePairs(unittest.TestCase):
     def test_filter_and_percentiles(self):
         with tempfile.TemporaryDirectory() as d:
             p = _write_csv(d, _ROWS)
-            o = M.clearance_pairs(p, part=4, min_w_mm=13.0, limit=5)
+            o = A.clearance_pairs(p, part=4, min_w_mm=13.0, limit=5)
             self.assertTrue(o["ok"])
             self.assertEqual(o["matched_pairs"], 2)
             self.assertAlmostEqual(o["w_max_mm"], 21.5)
             self.assertEqual(o["top"][0]["face_a"], 10)
-            o2 = M.clearance_pairs(p, part=None, min_w_mm=13.0, limit=5)
+            o2 = A.clearance_pairs(p, part=None, min_w_mm=13.0, limit=5)
             self.assertEqual(o2["matched_pairs"], 2)   # 13.0 被严格大于排除
-            o3 = M.clearance_pairs(p, part=0, min_w_mm=0.0, limit=5)
+            o3 = A.clearance_pairs(p, part=0, min_w_mm=0.0, limit=5)
             self.assertEqual(o3["matched_pairs"], 3)
-            o4 = M.clearance_pairs(p, min_w_mm=0.0, limit=1, offset=2)
+            o4 = A.clearance_pairs(p, min_w_mm=0.0, limit=1, offset=2)
             self.assertEqual(o4["offset"], 2)
             self.assertEqual(len(o4["top"]), 1)
             self.assertTrue(o4["truncated"])
 
     def test_missing_file_and_columns(self):
-        o = M.clearance_pairs("/no/such/file.csv")
+        o = A.clearance_pairs("/no/such/file.csv")
         self.assertFalse(o["ok"])
         self.assertIn("找不到", o["error"])
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "bad.csv")
             with open(p, "w", encoding="utf-8") as fh:
                 fh.write("a,b\n1,2\n")
-            o2 = M.clearance_pairs(p)
+            o2 = A.clearance_pairs(p)
             self.assertFalse(o2["ok"])
             self.assertIn("表头缺列", o2["error"])
 
 
 class TestTransitive(unittest.TestCase):
     def test_mesh_figure_usage(self):
-        o = M.mesh_figure("")
+        o = A.mesh_figure("")
         self.assertFalse(o["ok"])
         self.assertIn("用法", o["error"])
 
     def test_mesh_figure_help(self):
-        o = M.mesh_figure("--help")
+        o = A.mesh_figure("--help")
         self.assertIn("rc", o)
 
     def test_bridge_unknown(self):
-        o = M.blender_bridge("nope")
+        o = A.blender_bridge("nope")
         self.assertFalse(o["ok"])
         self.assertIn("未知", o["error"])
 
     def test_bridge_down(self):
-        o = M.blender_bridge("ping", timeout=0.3)
+        o = A.blender_bridge("ping", timeout=0.3)
         self.assertFalse(o["ok"])
         self.assertIn("连不上", o["error"])
 
@@ -143,7 +144,7 @@ class TestSiTools(unittest.TestCase):
     def test_si_split_cross_positive(self):
         with tempfile.TemporaryDirectory() as d:
             p = _write_two_cube_obj(d)
-            o = M.si_split(p)
+            o = A.si_split(p)
             self.assertTrue(o["ok"], o.get("error"))
             self.assertEqual(o["rc"], 0)
             self.assertGreater(o["summary"].get("cross", 0), 0)
@@ -153,7 +154,7 @@ class TestSiTools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = _write_two_cube_obj(d)
             out = os.path.join(d, "out")
-            o = M.si_cluster(p, outdir=out)
+            o = A.si_cluster(p, outdir=out)
             self.assertTrue(o["ok"], o.get("error"))
             self.assertEqual(o["outdir"], out)
             for k in ("raw_pairs", "clusters", "part_pairs", "unclassified"):
@@ -161,28 +162,28 @@ class TestSiTools(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(out, "cluster_evidence.json")))
 
     def test_missing_obj(self):
-        o = M.si_split("/no/such.obj")
+        o = A.si_split("/no/such.obj")
         self.assertFalse(o["ok"])
         self.assertIn("找不到 OBJ", o["error"])
-        o2 = M.si_cluster("/no/such.obj")
+        o2 = A.si_cluster("/no/such.obj")
         self.assertFalse(o2["ok"])
 
 
 class TestRunAndEvidence(unittest.TestCase):
     def test_run_whitelist_reject(self):
         for bad in ("deliver", "gate", "s3gate", "serve"):
-            o = M.run_subcmd(bad)
+            o = A.run_subcmd(bad)
             self.assertFalse(o["ok"])
             self.assertIn("白名单", o["error"])
 
     def test_run_subcmd_readonly(self):
-        o = M.run_subcmd("symbols", "mesh_figure --json")
+        o = A.run_subcmd("symbols", "mesh_figure --json")
         self.assertTrue(o["ok"])
         self.assertEqual(o["rc"], 0)
         self.assertIn("mesh_figure", o["stdout"])
 
     def test_evidence_index(self):
-        o = M.evidence_index()
+        o = A.evidence_index()
         self.assertTrue(o["ok"])
         self.assertGreaterEqual(o["count"], 1)
         for e in o["entries"]:
@@ -193,7 +194,7 @@ class TestRunAndEvidence(unittest.TestCase):
 
 class TestSpecsAndServer(unittest.TestCase):
     def test_annotations_shape(self):
-        specs = M.tool_specs()
+        specs = A.tool_specs()
         self.assertEqual(len(specs), 7)
         for s in specs:
             for k in ("title", "readOnlyHint", "openWorldHint"):
@@ -208,9 +209,9 @@ class TestSpecsAndServer(unittest.TestCase):
 
     def test_ledger_resource_is_json(self):
         import json
-        d = json.loads(M.ledger_resource())
+        d = json.loads(A.ledger_resource())
         self.assertGreater(d["count"], 500)
-        s = json.loads(M.ledger_summary())
+        s = json.loads(A.ledger_summary())
         self.assertEqual(s["count"], d["count"])
 
     def test_in_memory_client(self):
@@ -218,7 +219,7 @@ class TestSpecsAndServer(unittest.TestCase):
             from fastmcp import Client
         except Exception:
             self.skipTest("fastmcp 不可用")
-        srv = M.build_server()
+        srv = SRV.build_server()
 
         async def run():
             async with Client(srv) as c:
