@@ -7,7 +7,9 @@
 3) 仅顶点接触且共享该顶点 UV → 不并岛（必须共享网格边）；
 4) 逐岛平移/缩放（模拟 pack）不改变拓扑岛数与 packed 口径；
 5) uv_peek JSON 同时输出 chart_count / uv_topo_island_count / packed_island_count /
-   overlap_component_count。
+   overlap_component_count；
+6) 同岛自重叠不计入 overlap_component_count（与栅格重叠率口径不同）；
+7) 两岛仅边界接触不计入重叠连通区域。
 """
 import contextlib
 import io
@@ -116,13 +118,42 @@ def t_peek_json_contract_fields():
         assert d["tool_rev"] == uv_peek.UV_TOOL_REV
 
 
+def t_same_island_self_overlap():
+    # 同一拓扑岛内两三角 UV 自重叠（共享网格边且共享边 UV 连续，第三角落入对方内部）
+    verts = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0.4, 0.4, 0.1)]
+    uvs = [(0, 0), (1, 0), (0, 1), (0.5, 0.5)]
+    faces = [[(1, 1), (2, 2), (3, 3)], [(2, 2), (3, 3), (4, 4)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "self_overlap.obj", verts, uvs, faces)
+        fv, fvt, vt, nv = parse_arrays(p)
+        # 共享边 (2,3) 两侧 UV 一致 → 同一拓扑岛
+        assert uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1] == 1
+        # 契约明确排除同岛内部重叠；与 1024 栅格重叠率并非同一口径
+        assert uv_peek.overlap_component_count(fv, fvt, vt, nv) == 0
+
+
+def t_boundary_touch_not_overlap():
+    # 两个独立壳的 UV 方块仅共享边界 x=1，无正面积重叠 → 0 个重叠连通区域
+    verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+             (10, 0, 0), (11, 0, 0), (11, 1, 0), (10, 1, 0)]
+    uvs = [(0, 0), (1, 0), (1, 1), (0, 1),
+           (1, 0), (2, 0), (2, 1), (1, 1)]
+    faces = [[(1, 1), (2, 2), (3, 3), (4, 4)],
+             [(5, 5), (6, 6), (7, 7), (8, 8)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "boundary_touch.obj", verts, uvs, faces)
+        fv, fvt, vt, nv = parse_arrays(p)
+        assert uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1] == 2
+        assert uv_peek.overlap_component_count(fv, fvt, vt, nv) == 0
+
 def main():
     for fn in (t_coincident_shells_overlap, t_mirror_and_uv_discontinuous_edge,
                t_vertex_touch_not_merged, t_pack_preserves_topo,
-               t_peek_json_contract_fields):
+               t_peek_json_contract_fields, t_same_island_self_overlap,
+               t_boundary_touch_not_overlap):
         fn()
         print("PASS %s" % fn.__name__)
-    print("5/5 PASS")
+    print("7/7 PASS")
     return 0
 
 
