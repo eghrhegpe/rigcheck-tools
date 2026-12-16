@@ -288,6 +288,15 @@ def tracked_texts(here, names):
             with open(tmp, "w", encoding="utf-8") as f:
                 _json.dump(out, f, ensure_ascii=False)
             _os.replace(tmp, cache_path)
+            # 只留当前 HEAD 的快照：旧 HEAD 的 tracked_texts 每个 8-11MB，换一次提交就多一份，
+            # 实测两个仓累积到 ~600MB（2026-12-17 清理）。按 sha 前缀保留同 HEAD 的其他名单键。
+            keep_prefix = "tracked_texts_%s_" % sha[:12]
+            for fn in _os.listdir(base):
+                if fn.startswith("tracked_texts_") and fn.endswith(".json") and not fn.startswith(keep_prefix):
+                    try:
+                        _os.remove(_os.path.join(base, fn))
+                    except OSError as e:
+                        _CACHE_ERRORS.append("%s: %s" % (type(e).__name__, e))
         except (OSError, ValueError) as e:
             # 缓存写不进不影响正确性，但也不吞掉：留一行痕迹，免得「没缓存」与「缓存坏了」看起来一样
             _CACHE_ERRORS.append("%s: %s" % (type(e).__name__, e))
