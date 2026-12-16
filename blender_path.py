@@ -34,7 +34,8 @@ _OPT_PATTERNS = ("opt/blender*/blender", "blender*/blender", "opt/Blender*/blend
 # 把可执行文件放在 `~/dev/_tools/blender-*`，探测顺序也放到 ~/opt 之前——显眼位置即当前版本。
 _DEV_PATTERNS = ("dev/_tools/blender*/blender", "dev/blender*/blender")
 _OPT_ROOTS = (Path("/opt"),)
-_WORKSPACE = Path(__file__).resolve().parent.parent / ".rigcheck-runtime"
+WORKSPACE_RUNTIME_DIR = ".rigcheck-runtime"
+_WORKSPACE = Path(__file__).resolve().parent.parent / WORKSPACE_RUNTIME_DIR
 MIN_ASSET_VERSION = (5, 2, 0)
 
 # 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。

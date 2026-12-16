@@ -32,6 +32,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分块读，防大文件爆内存）
 
 EXTS = {".blend", ".glb", ".fbx", ".npz"}
@@ -40,7 +41,8 @@ EXCLUDE_DIRS = ("node_modules", ".git", "upstream")
 # 路径前缀不收：账仓产物。`_rigcheck/reports/` 是现行账仓（REPO_MAP:29）；
 # 主仓根的 `reports/` 是六仓分治前的历史残留（REPO_MAP 已不认它，但盘上还有 4.9MB 读数），
 # 里面的 glb 同样是派生物（如 reports/gen/fangnai_fbx44.glb = 芳乃 FBX 转换产物）。
-EXCLUDE_PREFIXES = ("_rigcheck/reports/", "reports/")
+# 项目本地便携运行时是可重新下载的依赖；Blender 自带的示例也不是资产。
+EXCLUDE_PREFIXES = ("_rigcheck/reports/", "reports/", f"{WORKSPACE_RUNTIME_DIR}/")
 
 
 def _excluded_by_rule(rel: str) -> bool:
@@ -76,6 +78,7 @@ def _collect(root: str) -> list:
             continue
         # 补尾斜杠再比：否则目录「reports」本身（rel_dp 无尾斜杠）漏过前缀判定
         if f"{rel_dp}/".startswith(EXCLUDE_PREFIXES):
+            dns[:] = []
             continue
         for fn in fns:
             if os.path.splitext(fn)[1].lower() in EXTS:

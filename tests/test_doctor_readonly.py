@@ -77,6 +77,20 @@ class TestBackupZone(unittest.TestCase):
         self.assertNotIn(".work", body)
         self.assertEqual(len(body.strip().splitlines()), 1)
 
+    def test_便携运行时自带模型不进资产备份(self):
+        rel = ".rigcheck-runtime/blender-example/demo.blend"
+        model = self.root / rel
+        model.parent.mkdir(parents=True)
+        model.write_bytes(b"third-party example")
+        with self.man.open("a", encoding="utf-8") as f:
+            f.write(_manifest_line(self.root, rel))
+        rc, out = self._run([])
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"[规则排除] {rel}", out)
+        body = self.man.read_text(encoding="utf-8")
+        self.assertNotIn(rel, body)
+        self.assertIn("作品-甲/模型.blend", body)
+
     def test_目录在件没了仍是丢件(self):
         (self.root / "作品-乙").mkdir()
         (self.root / "作品-乙" / "模型.blend").write_bytes(b"BLEND-B")
