@@ -88,47 +88,73 @@ def _seg_tri_hit(p1, p2, v0, v1, v2, eps_len, tol_dim=1e-9):
     返回 (kind, t, point)：kind ∈ {"through", "touch", None}
       through —— 交点严格在三角形内部且在线段内部
       touch   —— 落在三角形边界或线段端点（单独的 touch 不足以定穿透，见 check_mesh）
+
+    性能（2026-12-16）：逐分量纯 Python 浮点，与原 np.cross/np.dot 版逐式相同。
+    v3 上 si_split 的 profile 里本函数占 64.9/95.2 s，大头是 np.cross 对 3 维向量的
+    moveaxis / normalize_axis_tuple 调度开销（12M 次），不是算术本身。
     """
-    d = p2 - p1
-    e1 = v1 - v0
-    e2 = v2 - v0
-    n1 = float(np.linalg.norm(e1))
-    n2 = float(np.linalg.norm(e2))
+    p1x, p1y, p1z = float(p1[0]), float(p1[1]), float(p1[2])
+    p2x, p2y, p2z = float(p2[0]), float(p2[1]), float(p2[2])
+    v0x, v0y, v0z = float(v0[0]), float(v0[1]), float(v0[2])
+    v1x, v1y, v1z = float(v1[0]), float(v1[1]), float(v1[2])
+    v2x, v2y, v2z = float(v2[0]), float(v2[1]), float(v2[2])
+    dx, dy, dz = p2x - p1x, p2y - p1y, p2z - p1z
+    e1x, e1y, e1z = v1x - v0x, v1y - v0y, v1z - v0z
+    e2x, e2y, e2z = v2x - v0x, v2y - v0y, v2z - v0z
+    n1 = (e1x * e1x + e1y * e1y + e1z * e1z) ** 0.5
+    n2 = (e2x * e2x + e2y * e2y + e2z * e2z) ** 0.5
     if n1 <= 0 or n2 <= 0:
         return None, 0.0, None
-    h = np.cross(d, e2)
-    det = np.dot(e1, h)
+    hx = dy * e2z - dz * e2y
+    hy = dz * e2x - dx * e2z
+    hz = dx * e2y - dy * e2x
+    det = e1x * hx + e1y * hy + e1z * hz
     # |det|/(n1·n2) = 两三角形相对姿态的尺度（长度量纲），与 eps_len 同量纲才可比
     if abs(det) / (n1 * n2) < eps_len:
         return None, 0.0, None
     inv = 1.0 / det
-    svec = p1 - v0
-    u = np.dot(svec, h) * inv
+    sx, sy, sz = p1x - v0x, p1y - v0y, p1z - v0z
+    u = (sx * hx + sy * hy + sz * hz) * inv
     if u < -tol_dim or u > 1 + tol_dim:
         return None, 0.0, None
-    q = np.cross(svec, e1)
-    v = np.dot(d, q) * inv
+    qx = sy * e1z - sz * e1y
+    qy = sz * e1x - sx * e1z
+    qz = sx * e1y - sy * e1x
+    v = (dx * qx + dy * qy + dz * qz) * inv
     if v < -tol_dim or u + v > 1 + tol_dim:
         return None, 0.0, None
-    t = np.dot(e2, q) * inv
+    t = (e2x * qx + e2y * qy + e2z * qz) * inv
     if t < -tol_dim or t > 1 + tol_dim:
         return None, 0.0, None
-    pt = p1 + t * d
+    pt = np.array([p1x + t * dx, p1y + t * dy, p1z + t * dz])
     on_edge = (u <= tol_dim or v <= tol_dim or u + v >= 1 - tol_dim
                or t <= tol_dim or t >= 1 - tol_dim)
     return ("touch" if on_edge else "through"), float(t), pt
 
 
+def _cross_norm(ax, ay, az, bx, by, bz):
+    """|a×b| 的逐分量标量实现（3 维小向量的 np.cross 调度开销远大于算术本身）。"""
+    cx = ay * bz - az * by
+    cy = az * bx - ax * bz
+    cz = ax * by - ay * bx
+    return (cx * cx + cy * cy + cz * cz) ** 0.5
+
+
 def _bary_min(pt, tri):
     """点到三角形的重心坐标最小值：≈0 表示落在边上，1/3 表示在正中心。"""
     v0, v1, v2 = tri
-    n = np.cross(v1 - v0, v2 - v0)
-    total = float(np.linalg.norm(n)) / 2
+    px, py, pz = float(pt[0]), float(pt[1]), float(pt[2])
+    v0x, v0y, v0z = float(v0[0]), float(v0[1]), float(v0[2])
+    v1x, v1y, v1z = float(v1[0]), float(v1[1]), float(v1[2])
+    v2x, v2y, v2z = float(v2[0]), float(v2[1]), float(v2[2])
+    total = _cross_norm(v1x - v0x, v1y - v0y, v1z - v0z, v2x - v0x, v2y - v0y, v2z - v0z) / 2
     if total <= 0:
         return 0.0
-    parts = [float(np.linalg.norm(np.cross(v1 - pt, v2 - pt))) / 2,
-             float(np.linalg.norm(np.cross(v2 - pt, v0 - pt))) / 2,
-             float(np.linalg.norm(np.cross(v0 - pt, v1 - pt))) / 2]
+    parts = [
+        _cross_norm(v1x - px, v1y - py, v1z - pz, v2x - px, v2y - py, v2z - pz) / 2,
+        _cross_norm(v2x - px, v2y - py, v2z - pz, v0x - px, v0y - py, v0z - pz) / 2,
+        _cross_norm(v0x - px, v0y - py, v0z - pz, v1x - px, v1y - py, v1z - pz) / 2,
+    ]
     return min(parts) / total
 
 
@@ -139,13 +165,29 @@ def _in_tri(pt, tri, eps=1e-12):
     是对的，「在不在里面」是错的——外部的点三块面积和大于总面积，最小值仍可能为正。
     这里用 2D 有符号叉积：三点同号才在内。
     """
-    n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
-    ln = float(np.linalg.norm(n))
+    v0, v1, v2 = tri
+    px, py, pz = float(pt[0]), float(pt[1]), float(pt[2])
+    v0x, v0y, v0z = float(v0[0]), float(v0[1]), float(v0[2])
+    v1x, v1y, v1z = float(v1[0]), float(v1[1]), float(v1[2])
+    v2x, v2y, v2z = float(v2[0]), float(v2[1]), float(v2[2])
+    e1x, e1y, e1z = v1x - v0x, v1y - v0y, v1z - v0z
+    e2x, e2y, e2z = v2x - v0x, v2y - v0y, v2z - v0z
+    nx = e1y * e2z - e1z * e2y
+    ny = e1z * e2x - e1x * e2z
+    nz = e1x * e2y - e1y * e2x
+    ln = (nx * nx + ny * ny + nz * nz) ** 0.5
     if ln <= 0:
         return False
-    drop = int(np.argmax(np.abs(n)))
-    p2 = np.delete(pt, drop)
-    t2 = np.delete(tri, drop, axis=1)
+    ax, ay, az = abs(nx), abs(ny), abs(nz)
+    if ax >= ay and ax >= az:                 # 与 np.argmax 同：并列取先出现的最大分量
+        p2 = (py, pz)
+        t2 = ((v0y, v0z), (v1y, v1z), (v2y, v2z))
+    elif ay >= az:
+        p2 = (px, pz)
+        t2 = ((v0x, v0z), (v1x, v1z), (v2x, v2z))
+    else:
+        p2 = (px, py)
+        t2 = ((v0x, v0y), (v1x, v1y), (v2x, v2y))
 
     def c2(a, b, c):
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -173,20 +215,32 @@ def _penetration_components(pa, pb, eps):
 
     def _into(t_from, t_plane):
         nonlocal best_depth, best_pen, best_out
-        n = np.cross(t_plane[1] - t_plane[0], t_plane[2] - t_plane[0])
-        ln = float(np.linalg.norm(n))
+        ax, ay, az = float(t_plane[0][0]), float(t_plane[0][1]), float(t_plane[0][2])
+        bx, by, bz = float(t_plane[1][0]), float(t_plane[1][1]), float(t_plane[1][2])
+        cx, cy, cz = float(t_plane[2][0]), float(t_plane[2][1]), float(t_plane[2][2])
+        e1x, e1y, e1z = bx - ax, by - ay, bz - az
+        e2x, e2y, e2z = cx - ax, cy - ay, cz - az
+        nx = e1y * e2z - e1z * e2y
+        ny = e1z * e2x - e1x * e2z
+        nz = e1x * e2y - e1y * e2x
+        ln = (nx * nx + ny * ny + nz * nz) ** 0.5
         if ln <= 0:
             return None
-        u = n / ln
-        d = (t_from - t_plane[0]) @ u
-        if not (d.min() < -eps and d.max() > eps):
+        ux, uy, uz = nx / ln, ny / ln, nz / ln
+        vals = []
+        for i in range(3):
+            rx, ry, rz = float(t_from[i][0]) - ax, float(t_from[i][1]) - ay, float(t_from[i][2]) - az
+            vals.append(rx * ux + ry * uy + rz * uz)
+        if not (min(vals) < -eps and max(vals) > eps):
             return None                     # 不跨越平面，就不是穿透
         # 只看平面不够：无限平面会让「在旁边但同样跨 z=0」的片也算进深度。
         # 必须把顶点投影到平面后**落在三角形内**才算真正扎进去。
         for i in range(3):
-            proj = t_from[i] - d[i] * u
+            di = vals[i]
+            px, py, pz = float(t_from[i][0]), float(t_from[i][1]), float(t_from[i][2])
+            proj = (px - di * ux, py - di * uy, pz - di * uz)
             if _in_tri(proj, t_plane, eps):
-                val = float(d[i])
+                val = di
                 best_depth = max(best_depth, abs(val))
                 if val < 0:
                     best_pen = max(best_pen, -val)
@@ -235,7 +289,8 @@ def _pair_kind(pa, pb, eps):
     def _farthest(ps):
         best_d, best = 0.0, None
         for p, q in itertools.combinations(ps, 2):
-            d = float(np.linalg.norm(p - q))
+            ex_, ey_, ez_ = float(p[0]) - float(q[0]), float(p[1]) - float(q[1]), float(p[2]) - float(q[2])
+            d = (ex_ * ex_ + ey_ * ey_ + ez_ * ez_) ** 0.5
             if best is None or d > best_d:      # 注意 sum==0 时也必须取到一对
                 best_d, best = d, (p, q)
         return best_d, best
@@ -264,12 +319,19 @@ def _pair_kind(pa, pb, eps):
     # 反例（2026-12-13 实测）：竖直三角形的最低边贴在平面上，交线长 1.0，
     # 只看线段长度会把它判成穿透——它是面贴合，不是穿模。
     def _crosses(pa_, pb_):
-        n = np.cross(pb_[1] - pb_[0], pb_[2] - pb_[0])
-        ln = float(np.linalg.norm(n))
+        ax, ay, az = float(pb_[0][0]), float(pb_[0][1]), float(pb_[0][2])
+        e1x, e1y, e1z = float(pb_[1][0]) - ax, float(pb_[1][1]) - ay, float(pb_[1][2]) - az
+        e2x, e2y, e2z = float(pb_[2][0]) - ax, float(pb_[2][1]) - ay, float(pb_[2][2]) - az
+        nx = e1y * e2z - e1z * e2y
+        ny = e1z * e2x - e1x * e2z
+        nz = e1x * e2y - e1y * e2x
+        ln = (nx * nx + ny * ny + nz * nz) ** 0.5
         if ln <= 0:
             return False
-        d = (pa_ - pb_[0]) @ (n / ln)
-        return bool(d.min() < -eps and d.max() > eps)
+        ux, uy, uz = nx / ln, ny / ln, nz / ln
+        vals = [((float(pa_[i][0]) - ax) * ux + (float(pa_[i][1]) - ay) * uy + (float(pa_[i][2]) - az) * uz)
+                for i in range(3)]
+        return bool(min(vals) < -eps and max(vals) > eps)
 
     if _crosses(pa, pb) and _crosses(pb, pa):
         ll, seg = _farthest(touches)
