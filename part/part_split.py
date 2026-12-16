@@ -31,6 +31,7 @@
 """
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -189,6 +190,11 @@ def head_gap_of(co_a, co_head) -> float:
     top = co_a[m]
     d2 = ((top[:, None, :] - co_head[None, :, :]) ** 2).sum(-1)
     return float(np.sqrt(d2.min()))
+
+
+def _head_gap_readout_mm(gap: float) -> float | None:
+    """没找到头壳时保留未测，不输出 JSON 无法编码的 inf。"""
+    return round(gap * 1000.0, 1) if math.isfinite(gap) else None
 
 
 _LR_SIGN = -1   # 由 main() 按骨架覆盖（.L 在 +x 还是 −x）
@@ -596,7 +602,7 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         made.append((ob, dict(name=name, zone=zone, side=side, bone=bone,
                               verts=int(len(gidx)), faces=len(polys),
                               z_lo=round(zl, 4), z_hi=round(zh, 4),
-                              head_gap_mm=round(gap * 1000.0, 1))))
+                              head_gap_mm=_head_gap_readout_mm(gap))))
         if not quiet:
             print(f"PART {name:22s} v={len(gidx):6d} f={len(polys):5d} "
                   f"z={zl:.3f}–{zh:.3f} 骨={bone or '-'}")
