@@ -1131,6 +1131,9 @@ def main(argv=None) -> int:
         print("NO_ARMATURE")
         return 2
     meshes = _meshes()
+    if not meshes and any(o.get(key) for key in ("rebuild", "reheat", "keep", "fix")):
+        print("NO_SKIN_MESH：场景有骨架，但无带 Armature 修改器的网格；先关联网格，再计算权重。", file=sys.stderr)
+        return 2
     if o.get("report") or not o.get("fix"):
         report(arm, meshes, o.get("json"))
     if o.get("reheat"):

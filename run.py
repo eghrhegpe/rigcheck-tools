@@ -791,11 +791,10 @@ def cmd_bindchain(a) -> int:
         if getattr(a, "torso_classes", None):
             gate_args += ["--torso-classes", str(a.torso_classes)]
         sm = str(getattr(a, "section_matrix", "auto") or "auto")
-        if sm == "0":
-            gate_args += ["--section-matrix", "0"]
-        else:
-            # 交付自检要有证据文件：判词/切面/矩阵都落在 <dst>.gate.json 旁边
-            gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
+        # 关闭矩阵只影响附图，判词与 JSON 证据仍须保留。
+        if sm != "auto":
+            gate_args += ["--section-matrix", sm]
+        gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
         return subprocess.run(gate_args).returncode
     return 0
 
@@ -6212,6 +6211,8 @@ def cmd_bindgate(a) -> int:
         argv += ["--torso-skin", str(a.torso_skin)]
     if getattr(a, "no_section", False):
         argv += ["--no-section"]
+    if getattr(a, "section_matrix", None) is not None:
+        argv += ["--section-matrix", str(a.section_matrix)]
     if getattr(a, "hair_arm_exempt", None):
         argv += ["--hair-arm-exempt", str(a.hair_arm_exempt)]
     p = in_blender(str(blend), _script("bind_gate"), argv, verbose=a.verbose)
@@ -6555,6 +6556,8 @@ def _parse_gate(sub, common):
                     help="并集口径：全资产同类件的边合成一套 p99.9/尖刺（拆件前后可比，ADR §二十.24）")
     pg.add_argument("--no-section", dest="no_section", action="store_true",
                     help="判红不自动出横切面图（默认 G6t FAIL 时出 *_section.png）")
+    pg.add_argument("--section-matrix", choices=["0", "1"], default=None,
+                    help="失败时是否生成切面矩阵；不改变判词或 JSON")
     pg.add_argument("--register", default=None, help="把 verdict/motion_smoke 落进 asset.json 的 checks.bindgate（U3 准入证据）")
     pg.set_defaults(func=cmd_bindgate)
 
