@@ -43,7 +43,8 @@
     true_depth_vertices.csv 每个采样点一行（距离/绕数/奇偶/法线）
     true_depth_summary.json 计数、阈值线、审计（--audit）、指纹（src_sha16 + rev）
     buried_vertices.csv    去重埋入点清单（顶点/源件/目标壳/距离/绕数/奇偶/法线/坐标 mm，按深度降序）；
-                           --classify-visible 追加 visible/n_faces/n_visible_faces（源件邻接面 8 向射线外露）
+                           --classify-visible 追加 visible/n_faces/n_visible_faces/vis_frac（源件邻接面 8 向射线外露，
+                           强外露 = vis_frac ≥ 0.25；vis_frac 仅 1-2/8 属擦边/开壳漏光）
 """
 from __future__ import annotations
 
@@ -390,16 +391,18 @@ def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=8, eps=1e-4, min
     prep = si_geom.ray_prep(V, tris)
     fl = sorted(need_f)
     vis = SV.visible_faces(V, tris, fl, dirs, R, eps=eps, prep=prep)
-    fmap = {f: bool(vis[k].any()) for k, f in enumerate(fl)}
+    fany = {f: bool(vis[k].any()) for k, f in enumerate(fl)}
+    ffrac = {f: float(vis[k].mean()) if len(dirs) else 0.0 for k, f in enumerate(fl)}
     for r in brows:
         if float(r["dist_mm"]) <= float(min_dist):
             continue
         vi, sp = int(r["vertex"]), int(r["source_part"])
         fs = vf.get((vi, sp), [])
-        nseen = int(sum(1 for f in fs if fmap.get(f, False)))
+        nseen = int(sum(1 for f in fs if fany.get(f, False)))
         r["n_faces"] = len(fs)
         r["n_visible_faces"] = nseen
         r["visible"] = bool(nseen > 0)
+        r["vis_frac"] = round(max((ffrac.get(f, 0.0) for f in fs), default=0.0), 3)
     return brows
 
 
@@ -485,13 +488,15 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     if classify_visible:
         brows = annotate_buried_visibility(brows, V, tris, tri_part, min_dist=min(thresholds))
         if brows:
-            cls = {("%g" % t): dict(visible=0, hidden=0) for t in thresholds}
+            cls = {("%g" % t): dict(visible=0, hidden=0, strong=0) for t in thresholds}
             for r in brows:
                 if r.get("visible") is None:
                     continue
                 for t in thresholds:
                     if float(r["dist_mm"]) > float(t):
                         cls["%g" % t]["visible" if r["visible"] else "hidden"] += 1
+                        if float(r.get("vis_frac") or 0.0) >= 0.25:
+                            cls["%g" % t]["strong"] += 1
             summ["buried_w"]["visibility_gt"] = cls
     if write and outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -517,7 +522,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             cols = ["vertex", "source_part", "target_shell", "dist_mm", "winding",
                     "inside_p", "inside_n", "x_mm", "y_mm", "z_mm"]
             if classify_visible:
-                cols += ["visible", "n_faces", "n_visible_faces"]
+                cols += ["visible", "n_faces", "n_visible_faces", "vis_frac"]
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for r in brows:
@@ -581,8 +586,8 @@ def main(argv=None):
                   % ",".join("%s:%d" % (k, v) for k, v in list(bst.items())[:8]))
         vg = bw.get("visibility_gt")
         if vg:
-            print("  外露分层（>=最小阈值埋点所在面 可见/隐藏）：%s"
-                  % "；".join("%s mm 可见%d/隐藏%d" % (k, v["visible"], v["hidden"])
+            print("  外露分层（>=最小阈值埋点所在面 可见/隐藏/强外露≥0.25）：%s"
+                  % "；".join("%s mm 可见%d/隐藏%d/强%d" % (k, v["visible"], v["hidden"], v.get("strong", 0))
                               for k, v in vg.items()))
     if "audit_winding" in s:
         for k, v in s["audit_winding"].items():

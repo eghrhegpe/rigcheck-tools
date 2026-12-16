@@ -203,6 +203,9 @@ class T(unittest.TestCase):
         self.assertIn("5", vg)
         self.assertEqual(0, vg["5"]["visible"])
         self.assertGreaterEqual(vg["5"]["hidden"], 1)
+        self.assertIn("strong", vg["5"])
+        self.assertIn("vis_frac", top)
+        self.assertEqual(0.0, float(top["vis_frac"]))
 
     def test_full_samples_catches_vertex_blind_spot(self):
         """大三角穿过立方体、三个顶点全在外：顶点采样=0，满采样（面心）>0。"""
