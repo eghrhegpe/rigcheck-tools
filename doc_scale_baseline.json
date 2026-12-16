@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 39669,
-  "total_lines": 61788
+  "active_lines": 35281,
+  "total_lines": 57400
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -440,10 +440,6 @@
    "cls": "证据",
    "lines": 40
   },
-  "docs/1030-viewer_dock_consolidation_2026-12-06.md": {
-   "cls": "现役",
-   "lines": 324
-  },
   "docs/1031-判据选择表_2026-12-06.md": {
    "cls": "现役",
    "lines": 248
@@ -606,7 +602,7 @@
   },
   "docs/1071-骨骼映射五层判据.md": {
    "cls": "现役",
-   "lines": 2953
+   "lines": 112
   },
   "docs/1072-viewer_status_cache_flush_2026-12-06.md": {
    "cls": "现役",
@@ -1104,10 +1100,6 @@
    "cls": "现役",
    "lines": 66
   },
-  "docs/1198-screenshot_tooling_semantic_audit_2026-12-09.md": {
-   "cls": "现役",
-   "lines": 413
-  },
   "docs/1199-绑定阶段共享脚本清单.md": {
    "cls": "现役",
    "lines": 63
@@ -1403,10 +1395,6 @@
   "docs/736-eye_pixel_budget_hair_face_split_2026-12-02.md": {
    "cls": "现役",
    "lines": 154
-  },
-  "docs/739-script_defect_audit_2026-12-03.md": {
-   "cls": "现役",
-   "lines": 810
   },
   "docs/740-dist_deliverable_split_2026-12-04.md": {
    "cls": "现役",
