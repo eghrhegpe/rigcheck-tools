@@ -7,12 +7,9 @@
 是先 dump 一眼猜出来的；这种取数方式每猜一次就多一处隐性耦合。
 
 **契约怎么来的**
-不是拍脑袋写的，是从当前产物反推的（12 件资产逐个统计类型、出现次数、空值数），
-规则只有三条：
-
-1. 12/12 件都有且非空 → 必填；
-2. 12/12 件都有但出现过空 → 必填、可空（`str|null`）；
-3. 只在部分资产出现（`gate_mm`/`height_m`/`deform_summary` 为 8/12）→ 可选。
+早期从交付快照提取字段，现以生产端的已交付、未交付和标记素材分支为准。
+固定输出的键保持必填；缺台账或读数时保留 null，不用 0 或空串伪造结论。
+只在实测后输出的字段（如 `deform_summary`）才可缺键。
 
 **最重要的一条规则**
 `strict=True` 时**未知键即违规**。生产端加一个键，必须同步改这里，否则 doctor 红——
@@ -60,12 +57,13 @@ TOP = {
     "generated": "str",
     "root": "str",
     "invar": "bool",
-    "binding_root": "str",
+    "binding_root": "str|null",  # 未配置、也未发现成品区
     "assets": ("list", ("obj", None)),      # 元素 spec 下面单独给（ASSET）
     "other_dirs": ("list", None),
     "md_dangling": ("list", None),
     "red": "int",
     "yellow": "int",
+    "partial": "bool",          # 单资产扫描；汇总项不是全树结论
     "pending_adrs": ("list", None),
     "global_adrs": ("list", None),
     # 2026-12-08：缝判据的豁免登记（texture_sources.py 生产）。不可判 ≠ 红，也 ≠ 合格。
@@ -83,19 +81,19 @@ ASSET = {
     "actions": ("list", None),
     "out_of_layer": "int",
     "asset_id": "str",
-    "status": "str",
-    "generated": "str",
-    "known_limits_n": "int",
+    "status": "str|null",
+    "generated": "str|null",
+    "known_limits_n": "int|null",
     "tri": "int|null",
     "joints": "int|null",
     "morph": "int|null",
     "refs": "dict|null",             # 4/12 件无 asset.json → null
-    "material": "null",              # 恒空（12/12 null）：历史遗留，别再往里写
+    "material": "dict|null",       # 本地素材标记；未标记时为 null
     "primary_outfit": "str|null",
     "files": ("dict", "dict"),
     "outfit_files": ("dict", "dict"),
     "outfit_limits_n": ("dict", "int"),
-    "outfit_stages": ("dict", "str"),
+    "outfit_stages": ("dict", "str|null"),  # 服装已登记、但阶段尚未固化
     "gate_verdict": "str",
     "gate_checks": ("dict", "str"),
     "versions": ("list", None),
@@ -122,7 +120,7 @@ ASSET = {
     "diary": "str",
     "ledger": "str",
     "stage_gen": "str|null",
-    "stage_ledger": "str",
+    "stage_ledger": "str|null",
     "gate_mm": _opt("float"),        # 只在测过形变的资产上出现（8/12）
     "height_m": _opt("float"),
     "evidence": ("list", None),
@@ -323,7 +321,11 @@ def validate(doc, *, strict: bool = True, require_all: bool = True) -> list:
                            require_all=require_all)
             continue
         _check(spec, doc[k], k, errs, require_all=require_all)
-    if not strict:
+    if strict:
+        for k in doc:
+            if k not in TOP:
+                errs.append(f"顶层: 未知键 {k}（生产端加了字段就必须同步 status_schema.py）")
+    else:
         errs = [e for e in errs if "未知键" not in e]
     return errs
 

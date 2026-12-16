@@ -178,9 +178,9 @@ def _print_topofl_summary():
 
 
 def cmd_status(a, json_out=_UNSET, write=True) -> int:
-    if write:
-        return _status_body(a, json_out, write)   # 会写 status.json，不缓存
-    return _gate("status", a, lambda: _status_body(a, json_out, write))
+    # status 交给下一道 schema 检查的是现算文档，不只是 rc/日志。
+    # doctor 整体仍可缓存；单独缓存 status 会让下游退回旧快照。
+    return _status_body(a, json_out, write)
 
 
 def _status_body(a, json_out=_UNSET, write=True) -> int:
@@ -189,6 +189,8 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     `write=False`：只算不落盘（doctor 默认走这条）。体检是「看」不是「记账」——
     每台机器体检完各写一份 status.json，六仓分治辛苦统一的账又会分叉（R44-F1）。
     """
+    global _LAST_STATUS_DOC
+    _LAST_STATUS_DOC = None  # 参数错误时不能让 schema 误认上一次扫描的产物
     if json_out is _UNSET:
         json_out = getattr(a, "json", None)
     root = Path(a.path)
@@ -203,8 +205,6 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
         print(f"× --binding-root 不是目录：{bind_root}")
         return 2
     doc = status_scan.scan_tree(root, invar=invar, bind_root=bind_root)
-    global _LAST_STATUS_DOC
-    _LAST_STATUS_DOC = doc      # doctor 的 status_schema 校验这份现算 doc，不读盘上旧快照（D8）
     # 缝判据豁免登记（2026-12-08）：重采样贴图的跨岛不连续是构造性质，判据对它们必然恒红。
     # 单列成 unjudgeable：不记红、也不记合格——免得红条被学会忽略。登记册见 texture_sources.py。
     try:
@@ -213,6 +213,7 @@ def _status_body(a, json_out=_UNSET, write=True) -> int:
     except Exception as e:                       # 登记册坏了不该拖垮 status
         doc["unjudgeable"] = []
         print(f"  ⚠ texture_sources 不可用：{type(e).__name__}: {e}")
+    _LAST_STATUS_DOC = doc      # status_schema 校验本次完整产物，而非盘上旧快照
     print(status_scan.render(doc))
     if write:                     # doctor（write=False）不打印，免输出膨胀
         _print_topofl_summary()

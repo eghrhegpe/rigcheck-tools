@@ -4332,7 +4332,7 @@ class TestStatusSchema(unittest.TestCase):
         return {"generated": "x", "root": ".", "invar": False, "binding_root": "d",
                 "assets": [self._asset()], "other_dirs": [], "md_dangling": [],
                 "red": 0, "yellow": 0, "pending_adrs": [], "global_adrs": [],
-                "unjudgeable": []}
+                "unjudgeable": [], "partial": False}
 
     def _asset(self):
         """合成一件**schema 完备**的资产，而不是拿账仓快照当夹具。
@@ -4393,20 +4393,14 @@ class TestStatusSchema(unittest.TestCase):
             self.skipTest("账仓快照早于当前生产端；本地跑 run.py status . 后重跑即严查")
         self.assertEqual(errs, [], "\n".join(errs[:10]))
 
-    def test_snapshot_has_no_anonymous_asset(self):
-        """账里不许有「匿名资产」：asset 为空 / asset_id 为 '-' 的条目。
-
-        2026-12-06 事故：主仓根冒出一个未跟踪的 work/（三只 koharu_split_*.blend 散件），
-        `_is_asset_dir` 见顶层有 .blend 就判成资产，于是账里多了一条
-        `{dir:'work', asset_id:'-', status:null}`（`assets[]` 的身份字段是 asset_id，不是 asset）——
-        ①schema 快照两条红（status 期望 str 实得 null）
-        ②短名 `work` 进了规则 25 名字表，`joints_symcheck` / `tripo_anim_apply` 里
-          `.work` 这类路径字面量**一行未改**就假红。
-        散件已挪进 `.work/`；这条测试守住「匿名条目不许再进账」。
-        """
-        bad = [a.get("dir") for a in self._snapshot().get("assets", [])
-               if str(a.get("asset_id") or "-").strip() in ("", "-")]
-        self.assertEqual(bad, [], f"账里有匿名资产条目（dir 像资产但无账无 id）：{bad}")
+    def test_snapshot_excludes_scratch_and_does_not_mark_anonymous_as_delivered(self):
+        """试验目录不进账；未交付的真实资产可以没有台账 ID，但不能冒充已交付。"""
+        from status_scan import SCRATCH_DIRS
+        for a in self._snapshot().get("assets", []):
+            self.assertNotIn(a["dir"].lower(), SCRATCH_DIRS)
+            if str(a.get("asset_id") or "-").strip() in ("", "-"):
+                self.assertEqual(a["status_class"], "NOT_EVALUATED", a["dir"])
+                self.assertIsNone(a["status"], a["dir"])
 
     def test_missing_required_key(self):
         doc = self._doc()
@@ -4419,6 +4413,21 @@ class TestStatusSchema(unittest.TestCase):
         doc["assets"][0]["brand_new_field"] = 1
         errs = self.sch.validate(doc)
         self.assertTrue(any("未知键 brand_new_field" in e for e in errs), errs)
+
+    def test_top_level_unknown_key_is_an_error(self):
+        doc = self._doc()
+        doc["brand_new_field"] = 1
+        self.assertTrue(any("未知键 brand_new_field" in e for e in self.sch.validate(doc)))
+        self.assertEqual(self.sch.validate(doc, strict=False), [])
+
+    def test_nullable_fields_still_require_keys_and_types(self):
+        doc = self._doc()
+        doc["assets"][0]["known_limits_n"] = "0"
+        del doc["assets"][0]["stage_ledger"]
+        doc["partial"] = "yes"
+        errs = self.sch.validate(doc)
+        for key in ("known_limits_n", "stage_ledger", "partial"):
+            self.assertTrue(any(key in e for e in errs), errs)
 
     def test_no_strict_allows_unknown_key(self):
         doc = self._doc()

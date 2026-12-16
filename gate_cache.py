@@ -49,7 +49,6 @@ GATE_SCOPE = {
     # status 输出里带工具仓 HEAD（「守卫缓存对应 HEAD」那行），工具仓必须算进指纹
     # 顺序与旧字面量一致（"rigcheck-assets", "rigcheck-dist" 原在 _rigcheck/reports 之前）——
     # 顺序进指纹，改了会让所有缓存无条件 miss 一次。
-    "status": ("_rigcheck",) + ASSET_VOLUMES + ("_rigcheck/reports",),
     "doctor": REPOS,
 }
 
