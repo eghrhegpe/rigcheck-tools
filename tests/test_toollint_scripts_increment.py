@@ -23,6 +23,16 @@ import toollint  # noqa: E402
 
 
 class ScriptsIncrementOnly(unittest.TestCase):
+    def test_parenthesized_family_import(self):
+        import tempfile
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "caller.py"
+            path.write_text("from family.helper import (\n    dispatch,\n)\n", encoding="utf-8")
+            cache = Mock()
+            cache.facts_get.return_value = None
+            self.assertIn("helper", toollint._mentions_of(path, cache))
+
     def test_full_tree_still_sees_the_gap(self):
         res = toollint.check_scripts_increment(HERE.parent, HERE)
         self.assertEqual(res["error"], "")

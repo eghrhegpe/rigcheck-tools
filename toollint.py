@@ -235,7 +235,7 @@ def _mentions_of(p: Path, gate_cache) -> set:
 
     抽出来只为挂缓存：2026-12-15 实测 `--fast` 每次提交都把 1070 个 .py（9MB）读一遍
     再跑三条正则，5s 有 2.7s 是纯读盘——而一次提交改不了几个文件。
-    键是 (相对路径, mtime_ns, size)，正则口径一个字没动。
+    键是 (相对路径, mtime_ns, size)，v2 同时识别带括号的多行导入。
     """
     rel = p.as_posix()               # 绝对路径当键：同一个文件在不同仓根下不会串味
     try:
@@ -244,19 +244,19 @@ def _mentions_of(p: Path, gate_cache) -> set:
         st = None
     sig = (st.st_mtime_ns, st.st_size) if st else None
     if sig is not None:
-        hit = gate_cache.facts_get("toollint_mentions", rel, sig)
+        hit = gate_cache.facts_get("toollint_mentions_v2", rel, sig)
         if hit is not None:
             return set(hit)
     t = p.read_text(encoding="utf-8", errors="replace")
     mentioned = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", t, re.M))
     # 族目录写法（2026-12-12 分层）：`from uv.uv_x import a` 的模块是 `uv.uv_x`，
     # 取末段才是被引用的脚本名；`from uv import uv_x` 由下面一条覆盖
-    for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+([A-Za-z0-9_]+)", t, re.M):
+    for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+(?:\(\s*)?([A-Za-z0-9_]+|\*)", t, re.M):
         mentioned.add(_m.group(1).split(".")[-1])
         mentioned.add(_m.group(2))
     mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
     if sig is not None:
-        gate_cache.facts_put("toollint_mentions", rel, sig, sorted(mentioned))
+        gate_cache.facts_put("toollint_mentions_v2", rel, sig, sorted(mentioned))
     return mentioned
 
 
@@ -461,12 +461,6 @@ def check_scripts_increment(root: Path, here: Path, extra: list | None = None, o
     res["n_scripts"] = len(scripts)
     tool_stems = {Path(m["file"]).stem for m in rigcheck_tools.TOOLS.values()}   # 族目录下 file 带子路径，不能切片
     refs = _script_refs(here)
-    reachable = set(tool_stems)
-    for stem, mentioned in refs.items():
-        if stem in tool_stems:
-            continue
-        reachable |= {m for m in mentioned if m in set(scripts)}
-
     idx = _entry_index(refs)
     unregistered = {s for s in scripts if not has_entry(s, refs, tool_stems, index=idx)}
     res["buckets"] = {s: script_kind(here, s) for s in sorted(unregistered)}
