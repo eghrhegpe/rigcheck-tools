@@ -139,14 +139,33 @@ class T(unittest.TestCase):
         self.assertEqual(s["tool"], "selfint_true_depth")
         self.assertEqual(s["rev"], TD.REV)
         self.assertTrue(s["src_sha16"])
-        # 落盘件
-        for fn in ("true_depth_pairs.csv", "true_depth_vertices.csv", "true_depth_summary.json"):
+        # 落盘件（含去重埋点 CSV）
+        for fn in ("true_depth_pairs.csv", "true_depth_vertices.csv",
+                   "true_depth_summary.json", "buried_vertices.csv"):
             self.assertTrue(os.path.exists(os.path.join(out, fn)), fn)
         with open(os.path.join(out, "true_depth_vertices.csv"), encoding="utf-8") as f:
             nv = sum(1 for _ in csv.DictReader(f))
         self.assertGreater(nv, 0)
         with open(os.path.join(out, "true_depth_summary.json"), encoding="utf-8") as f:
             self.assertEqual(TD.TOOL, json.load(f)["tool"])
+
+    def test_buried_table_source_part_and_csv(self):
+        """buried_table：按 (顶点,壳) 取最深一行，带源件号/坐标；by_source_target 只数 >最小阈值。"""
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        p = self._obj_with(extra_v, [(9, 10, 11)])
+        out = tempfile.mkdtemp(prefix="tdout_")
+        r = TD.analyze(p, outdir=out, line_mm=5.0, thresholds=(5.0, 13.0))
+        s = r["summary"]
+        self.assertIn("by_source_target", s["buried_w"])
+        self.assertEqual("buried_vertices.csv", s["buried_w"]["rows_csv"])
+        with open(os.path.join(out, "buried_vertices.csv"), encoding="utf-8") as f:
+            brows = list(csv.DictReader(f))
+        self.assertGreater(len(brows), 0)
+        top = max(brows, key=lambda x: float(x["dist_mm"]))
+        self.assertAlmostEqual(10.0, float(top["dist_mm"]), 2)
+        self.assertGreaterEqual(int(top["source_part"]), 0)
+        self.assertEqual(int(top["target_shell"]), 0, "埋入立方体壳 0")
+        self.assertAlmostEqual(10.0, float(top["x_mm"]), 1, "埋入顶点坐标 = (10,10,10) mm")
 
     def test_full_samples_catches_vertex_blind_spot(self):
         """大三角穿过立方体、三个顶点全在外：顶点采样=0，满采样（面心）>0。"""

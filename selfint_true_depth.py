@@ -42,6 +42,7 @@
     true_depth_pairs.csv    每对一行（新旧口径 + pen/out + 绕数/奇偶/法线）
     true_depth_vertices.csv 每个采样点一行（距离/绕数/奇偶/法线）
     true_depth_summary.json 计数、阈值线、审计（--audit）、指纹（src_sha16 + rev）
+    buried_vertices.csv    去重埋入点清单（顶点/源件/目标壳/距离/绕数/奇偶/法线/坐标 mm，按深度降序）
 """
 from __future__ import annotations
 
@@ -264,16 +265,46 @@ def _counts(vals, thresholds):
     return {("%g" % t): int(sum(1 for v in vals if v > t)) for t in thresholds}
 
 
-def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w"):
+def buried_table(vrows, V, vpart, inside_key="inside_w"):
+    """去重后的埋入点清单：按 (顶点, 目标壳) 取最大距离那一行，带源件号与坐标（mm）。
+
+    vpart: 顶点→件号数组（vertex_comp）；V 用模型单位，导出坐标 ×1000 = mm。
+    """
+    best = {}
+    for r in vrows:
+        if not r.get("vertex") or not r.get(inside_key):
+            continue
+        vi = int(r["vertex"])
+        tgt = int(r["part_other"])
+        key = (vi, tgt)
+        d = float(r["dist_mm"])
+        if key not in best or d > float(best[key]["dist_mm"]):
+            best[key] = r
+    out = []
+    for (vi, tgt), r in best.items():
+        sp = int(vpart[vi]) if vi < len(vpart) else -1
+        xyz = (V[vi] * 1000.0) if vi < len(V) else np.zeros(3)
+        out.append(dict(vertex=vi, source_part=sp, target_shell=tgt,
+                        dist_mm=round(float(r["dist_mm"]), 3),
+                        winding=round(float(r["winding"]), 4),
+                        inside_p=bool(r.get("inside_p")), inside_n=bool(r.get("inside_n")),
+                        x_mm=round(float(xyz[0]), 1), y_mm=round(float(xyz[1]), 1),
+                        z_mm=round(float(xyz[2]), 1)))
+    out.sort(key=lambda x: -x["dist_mm"])
+    return out
+
+
+def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w", vpart=None):
     """按「(顶点, 目标壳)」去重的埋入统计。
 
     pair 级计数有扇出：一个深埋顶点会与目标壳上多个三角成对，报「多少对」会放大；
     缺陷本体是「哪个顶点埋进哪个壳多深」。顶点采样按 (vertex, part_other) 去重取最大
     距离；非顶点采样（full 的面心/边中点，vertex 为空）按 (pair, side, tag, part_other)
-    各自独立，不参与去重合并。
+    各自独立，不参与去重合并。给了 vpart（顶点→件号）时另出 by_source_target（仅 >最小阈值）。
     """
     best = {}
     target_of = {}
+    vert_of = {}
     for r in vrows:
         if not r.get(inside_key):
             continue
@@ -281,6 +312,7 @@ def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w"):
         tgt = int(r["part_other"])
         if r.get("vertex"):
             key = ("v", str(r["vertex"]), tgt)
+            vert_of[key] = int(r["vertex"])
         else:
             key = ("s", int(r["pair"]), r.get("side"), r.get("tag"), tgt)
         target_of[key] = tgt
@@ -289,11 +321,21 @@ def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w"):
     vals = list(best.values())
     lo = float(min(thresholds)) if thresholds else 0.0
     above = [k for k, d in best.items() if d > lo]
+    by_st = {}
+    if vpart is not None:
+        cnt = collections.Counter()
+        for k in above:
+            if k[0] == "v":
+                vi = vert_of[k]
+                sp = int(vpart[vi]) if vi < len(vpart) else -1
+                cnt["%d->%d" % (sp, target_of[k])] += 1
+        by_st = {kk: int(v) for kk, v in cnt.most_common()}
     return dict(unique_above_lo=len(above), gt=_counts(vals, thresholds),
                 max_mm=round(max(vals), 3) if vals else 0.0,
                 by_target_shell={str(k): int(v) for k, v in collections.Counter(
                     target_of[k] for k in above).most_common()},
-                note="按 (顶点,目标壳) 去重取最大距离；gt 为各阈值计数；by_target_shell 只数 >最小阈值；"
+                by_source_target=by_st,
+                note="按 (顶点,目标壳) 去重取最大距离；gt 为各阈值计数；by_target_shell/by_source_target 只数 >最小阈值；"
                      "vertex 为空的面心/边中点不参与去重")
 
 
@@ -367,8 +409,8 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
         true_p_max_mm=round(max(_vals("true_depth_p_mm")), 3) if rows else 0.0,
         parity_vs_winding_diff=int(sum(1 for r in rows
                                        if abs(r["true_depth_w_mm"] - r["true_depth_p_mm"]) > 0.05)),
-        buried_w=buried_vertices(vrows, thresholds, "inside_w"),
-        buried_p=buried_vertices(vrows, thresholds, "inside_p"),
+        buried_w=buried_vertices(vrows, thresholds, "inside_w", vpart=vc),
+        buried_p=buried_vertices(vrows, thresholds, "inside_p", vpart=vc),
         note="true_depth = 采样点到对方件壳面最近距离的最大值（在对方壳内才计）；0=只是擦过；mm=模型单位×1000；"
              "pair 计数有扇出：一个深埋顶点会连到对方多个三角，缺陷数以 buried_w（去重顶点）为准",
     )
@@ -395,6 +437,16 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                 w.writerow(r)
         with open(os.path.join(outdir, "true_depth_summary.json"), "w", encoding="utf-8") as f:
             json.dump(summ, f, ensure_ascii=False, indent=2)
+        brows = buried_table(vrows, V, vc, "inside_w")
+        with open(os.path.join(outdir, "buried_vertices.csv"), "w", encoding="utf-8", newline="") as f:
+            cols = ["vertex", "source_part", "target_shell", "dist_mm", "winding",
+                    "inside_p", "inside_n", "x_mm", "y_mm", "z_mm"]
+            w = csv.DictWriter(f, fieldnames=cols)
+            w.writeheader()
+            for r in brows:
+                w.writerow(r)
+        summ["buried_w"]["rows_csv"] = "buried_vertices.csv"
+        summ["buried_w"]["rows_n"] = len(brows)
     return dict(summary=summ, rows=rows, vertex_rows=vrows)
 
 
@@ -445,6 +497,10 @@ def main(argv=None):
         print("  去重埋入顶点（顶点×目标壳，pair 扇出已消除）：>阈值 %s（最深 %.2f mm，涉及目标壳 %s）"
               % (bw["gt"], bw["max_mm"],
                  ",".join("%s:%d" % (k, v) for k, v in list(bw["by_target_shell"].items())[:8])))
+        bst = bw.get("by_source_target") or {}
+        if bst:
+            print("  埋入来源（源件->目标壳: >最小阈值个数）%s"
+                  % ",".join("%s:%d" % (k, v) for k, v in list(bst.items())[:8]))
     if "audit_winding" in s:
         for k, v in s["audit_winding"].items():
             print("  阈值敏感性 %s：%s max %.2f" % (k, v["gt"], v["max_mm"]))
