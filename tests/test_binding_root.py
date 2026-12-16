@@ -105,6 +105,31 @@ class T2_跨根解析(unittest.TestCase):
         self.assertEqual(a.get("out_of_layer"), 0)
 
 
+    def test_workspace_relative_pointer_uses_dist_prefix_once(self):
+        from rigcheck_util import VOLUME_DIST
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            assets = root / "rigcheck-assets"
+            directory = assets / ASSET
+            directory.mkdir(parents=True)
+            dist = root / VOLUME_DIST
+            dist.mkdir()
+            raw = f"{VOLUME_DIST}/{ASSET}/{slots.DELIVER_CANON}/v4.glb"
+            expected = root / raw
+            for scan_root in (root, assets):
+                with self.subTest(scan_root=scan_root):
+                    missing_path, hit = status_scan._resolve_ptr(
+                        scan_root, directory, raw, dist, ledger_home=dist)
+                    self.assertIsNone(hit)
+                    self.assertEqual(missing_path, expected.as_posix())
+
+            expected.parent.mkdir(parents=True)
+            expected.write_bytes(b"glTF" + b"\0" * 8)
+            path, hit = status_scan._resolve_ptr(assets, directory, raw, dist, ledger_home=dist)
+            self.assertEqual(hit, expected)
+            self.assertEqual(path, expected.as_posix())
+
+
 class T3_跨根不是免检(unittest.TestCase):
     def test_wrong_binding_root_still_red(self):
         ta, ra = _assets_tree()
