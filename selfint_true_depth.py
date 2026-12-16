@@ -6,17 +6,25 @@
 
 `self_intersect` 的 `depth` 是「顶点到对面三角所在平面的有符号距离」双向取绝对值最大
 （= max(pen, out)）：它把「扎进对方体内」(pen) 与「从对方平面向外凸出」(out) 混在一个数里，
-又受粗三角面的平面放大。2026-12-16 特莉波卡白模实测：旧口径 892 对跨件 >5 mm 里
+又受粗三角面的平面放大。2026-12-16 特莉波卡白模实测：旧口径预过滤的 892 对跨件 >5 mm 里
 真穿透（顶点在对方壳内、到壳面最近距离）>5 mm 的只有 409 对——袜口 142 个顶点只有 2 个
-真陷进腿面。本工具把「顶点到对面三角平面」换成「顶点到对方壳面的最近距离 + 绕数判内外」，
-并保留旧口径逐对对照。
+真陷进腿面；而放开候选到 all_cross（5879 对）后，去重埋点（顶点×目标壳）>5 mm 有 301 个、
+>13 mm 有 64 个（旧预过滤只捞到 145 / 11）。本工具把「顶点到对面三角平面」换成
+「顶点到对方壳面的最近距离 + 绕数判内外」，并保留旧口径逐对对照。
 
-## 口径（与 `.work` 探针逐位对齐，已升格为工具）
+## 口径（v2：候选召回改为 all_cross，按去重埋点报缺陷）
 
-- 候选对 = `self_intersect` 证据里跨件且旧口径 depth_mm > `--line-mm`（默认 5 mm）的对；
+- 候选对（`--candidates all_cross`，默认）= `self_intersect` 证据里所有跨件、有对面三角形的对；
+  `--candidates old_gt_line` 才只看旧口径 depth_mm > `--line-mm` 的对（= 2026-12-16 首版探针口径，
+  会漏深埋顶点：v3 实测旧预过滤 892 对只捞到去重 >13 mm 埋点 11 个，all_cross 5879 对捞到 64 个）。
   加 `--include-same` 也收同件自卷对。
+- **缺陷数看 `buried_w`，不看 pair 数**：一个深埋顶点会与对方壳上多个三角成对，pair 计数有扇出
+  （v3：>13 mm 280 对 vs 去重 64 个顶点×壳）。`buried_w.gt` = 按 (顶点, 目标壳) 去重、取最大距离后
+  超 `--thresholds` 的个数；`by_target_shell` 只数 > 最小阈值；面心/边中点（vertex 为空）不参与去重。
 - 每个候选面取顶点（默认 6 个：两面各 3 顶点）对「对方所属件」的壳面测最近距离；
   `--samples full` 追加每面的面心与三条边中点（每面 7 个采样点）。
+- 壳水密性审计：`shell_audit` 报每件边界边/非流形边数；非水密壳上绕数/奇偶只是近似
+  （v3 85 件里 63 件有边界边；64 个深埋点中奇偶同判 61/64、法线同判 64/64）。
 - 内外：默认 `winding`（广义绕数 w > 0.5，对非水密壳平滑）；同时输出 `parity`（射线奇偶）
   与法线符号两列对照。`true_depth_mm` 默认 = 绕数口径；`--inside parity` 可切主口径。
 - 壳面 = 与顶点所属件不同的「对方件」全部三角（`vertex_comp` 连通件号，多数票归属）。
@@ -28,6 +36,7 @@
     python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT [--line-mm 5]
         [--thresholds 5,13] [--samples vertices|full] [--inside winding|parity]
         [--include-same] [--audit] [--si-json pre.json] [--max-pairs N]
+        [--candidates all_cross|old_gt_line]
 
 输出到 `--outdir`（默认 `<obj 同目录>/selfint_true_depth/`）：
     true_depth_pairs.csv    每对一行（新旧口径 + pen/out + 绕数/奇偶/法线）
@@ -54,7 +63,7 @@ import numpy as np
 from core import si_geom
 
 TOOL = "selfint_true_depth"
-REV = 1
+REV = 2
 DEFAULT_LINE_MM = 5.0
 DEFAULT_THRESHOLDS = (5.0, 13.0)
 
@@ -102,6 +111,66 @@ def _samples_of_tri(tri_pts, mode):
         for k in range(3):
             out.append(("m%d%d" % (k, (k + 1) % 3), 0.5 * (tri_pts[k] + tri_pts[(k + 1) % 3])))
     return out
+
+
+def shell_audit(tris, tri_part):
+    """各件壳的水密性：边界边（只被 1 个面用）与非流形边（>2 个面共用）数。
+
+    广义绕数在闭合壳上严格取 0/1；开壳（缺面/破洞）或非流形边的壳只能近似，
+    读数要打「绕数不可靠」标记；奇偶口径对开壳同样不严格。
+    """
+    shells = {}
+    for part in sorted(set(int(x) for x in tri_part.tolist())):
+        if part < 0:
+            continue
+        T = tris[tri_part == part]
+        edges = {}
+        for tri in T:
+            a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
+            for u, v in ((a, b), (b, c), (c, a)):
+                key = (u, v) if u < v else (v, u)
+                edges[key] = edges.get(key, 0) + 1
+        bnd = sum(1 for n in edges.values() if n == 1)
+        nm = sum(1 for n in edges.values() if n > 2)
+        if bnd or nm:
+            shells[str(part)] = dict(faces=int(len(T)), boundary_edges=int(bnd), nonmanifold_edges=int(nm))
+    return dict(n_parts=int(sum(1 for x in set(int(x) for x in tri_part.tolist()) if x >= 0)),
+                all_watertight=not shells, nonwatertight=shells)
+
+
+def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode="old_gt_line"):
+    """把 si 证据转成候选对列表。
+
+    candidate_mode:
+      · old_gt_line（默认）：只要旧口径 depth_rel×diag > line_mm 的跨件对（与历史探针同口径）；
+      · all_cross：si 证据里所有有对面三角形的跨件对，不管旧口径深度——用于检验
+        「旧口径预过滤是否漏掉真深穿」（旧平面距离小但真深度大的对）。
+    返回 (pairs, meta)，meta 记 old_below_line（被 all_cross 收进来但旧口径 ≤ line 的对数）。
+    """
+    diag_mm = float(si.get("diag", 0.0)) * 1000.0
+    pairs = []
+    below = 0
+    for e in si.get("evidence") or []:
+        if e.get("face_b") is None or e.get("depth_rel") is None:
+            continue
+        dmm = float(e["depth_rel"]) * diag_mm
+        if candidate_mode == "old_gt_line" and dmm <= line_mm:
+            continue
+        fa, fb = int(e["face_a"]), int(e["face_b"])
+        pa, pb = int(tri_part[fa]), int(tri_part[fb])
+        if pa < 0 or pb < 0:
+            continue
+        if (not include_same) and pa == pb:
+            continue
+        if dmm <= line_mm:
+            below += 1
+        pos = e.get("position")
+        pairs.append(dict(face_a=fa, face_b=fb, part_a=pa, part_b=pb,
+                          old_depth_mm=dmm,
+                          pen_depth_mm=float(e.get("pen_depth") or 0.0) * 1000.0,
+                          out_depth_mm=float(e.get("out_depth") or 0.0) * 1000.0,
+                          position_mm=[1000.0 * float(x) for x in pos] if pos else None))
+    return pairs, dict(old_below_line=int(below))
 
 
 def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="winding",
@@ -178,6 +247,39 @@ def _counts(vals, thresholds):
     return {("%g" % t): int(sum(1 for v in vals if v > t)) for t in thresholds}
 
 
+def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w"):
+    """按「(顶点, 目标壳)」去重的埋入统计。
+
+    pair 级计数有扇出：一个深埋顶点会与目标壳上多个三角成对，报「多少对」会放大；
+    缺陷本体是「哪个顶点埋进哪个壳多深」。顶点采样按 (vertex, part_other) 去重取最大
+    距离；非顶点采样（full 的面心/边中点，vertex 为空）按 (pair, side, tag, part_other)
+    各自独立，不参与去重合并。
+    """
+    best = {}
+    target_of = {}
+    for r in vrows:
+        if not r.get(inside_key):
+            continue
+        d = float(r["dist_mm"])
+        tgt = int(r["part_other"])
+        if r.get("vertex"):
+            key = ("v", str(r["vertex"]), tgt)
+        else:
+            key = ("s", int(r["pair"]), r.get("side"), r.get("tag"), tgt)
+        target_of[key] = tgt
+        if key not in best or d > best[key]:
+            best[key] = d
+    vals = list(best.values())
+    lo = float(min(thresholds)) if thresholds else 0.0
+    above = [k for k, d in best.items() if d > lo]
+    return dict(unique_above_lo=len(above), gt=_counts(vals, thresholds),
+                max_mm=round(max(vals), 3) if vals else 0.0,
+                by_target_shell={str(k): int(v) for k, v in collections.Counter(
+                    target_of[k] for k in above).most_common()},
+                note="按 (顶点,目标壳) 去重取最大距离；gt 为各阈值计数；by_target_shell 只数 >最小阈值；"
+                     "vertex 为空的面心/边中点不参与去重")
+
+
 def audit_winding(vrows, thresholds=(5.0, 13.0)):
     """绕数阈值敏感性：每对取 w>t 的采样点最大距离（按对汇总）。"""
     bypair = collections.defaultdict(list)
@@ -195,7 +297,8 @@ def audit_winding(vrows, thresholds=(5.0, 13.0)):
 
 def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THRESHOLDS,
             samples="vertices", inside_mode="winding", include_same=False, audit=False,
-            si_json=None, max_pairs=None, write=True, progress=None):
+            si_json=None, max_pairs=None, write=True, progress=None,
+            candidate_mode="all_cross"):
     import self_intersect as SI
     import part_peek
 
@@ -203,6 +306,8 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
         raise ValueError("samples 只认 vertices / full")
     if inside_mode not in ("winding", "parity"):
         raise ValueError("inside_mode 只认 winding / parity")
+    if candidate_mode not in ("old_gt_line", "all_cross"):
+        raise ValueError("candidate_mode 只认 old_gt_line / all_cross")
     if si_json:
         with open(si_json, encoding="utf-8") as f:
             si = json.load(f)
@@ -217,25 +322,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     tri_part = si_geom.tri_part_ids(tris, vc, n_verts=len(V))
     diag_mm = float(si.get("diag", 0.0)) * 1000.0
 
-    pairs = []
-    for e in si.get("evidence") or []:
-        if e.get("face_b") is None or e.get("depth_rel") is None:
-            continue
-        dmm = float(e["depth_rel"]) * diag_mm
-        if dmm <= line_mm:
-            continue
-        fa, fb = int(e["face_a"]), int(e["face_b"])
-        pa, pb = int(tri_part[fa]), int(tri_part[fb])
-        if pa < 0 or pb < 0:
-            continue
-        if (not include_same) and pa == pb:
-            continue
-        pos = e.get("position")
-        pairs.append(dict(face_a=fa, face_b=fb, part_a=pa, part_b=pb,
-                          old_depth_mm=dmm,
-                          pen_depth_mm=float(e.get("pen_depth") or 0.0) * 1000.0,
-                          out_depth_mm=float(e.get("out_depth") or 0.0) * 1000.0,
-                          position_mm=[1000.0 * float(x) for x in pos] if pos else None))
+    pairs, cmeta = collect_candidates(si, tri_part, line_mm, include_same, candidate_mode)
     if max_pairs:
         pairs = pairs[:int(max_pairs)]
     if not pairs:
@@ -251,6 +338,8 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
         tool=TOOL, rev=REV, obj=str(obj), src_sha16=_sha16(obj),
         line_mm=float(line_mm), thresholds=[float(t) for t in thresholds],
         samples=samples, inside_mode=inside_mode, include_same=bool(include_same),
+        candidate_mode=candidate_mode, old_below_line=cmeta["old_below_line"],
+        shell_audit=shell_audit(tris, tri_part),
         diag_mm=round(diag_mm, 3), pairs=len(rows),
         old_mm=_counts([r["old_depth_mm"] for r in rows], thresholds),
         true_w_mm=_counts(_vals("true_depth_w_mm"), thresholds),
@@ -261,7 +350,10 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
         true_p_max_mm=round(max(_vals("true_depth_p_mm")), 3) if rows else 0.0,
         parity_vs_winding_diff=int(sum(1 for r in rows
                                        if abs(r["true_depth_w_mm"] - r["true_depth_p_mm"]) > 0.05)),
-        note="true_depth = 采样点到对方件壳面最近距离的最大值（在对方壳内才计）；0=只是擦过；mm=模型单位×1000",
+        buried_w=buried_vertices(vrows, thresholds, "inside_w"),
+        buried_p=buried_vertices(vrows, thresholds, "inside_p"),
+        note="true_depth = 采样点到对方件壳面最近距离的最大值（在对方壳内才计）；0=只是擦过；mm=模型单位×1000；"
+             "pair 计数有扇出：一个深埋顶点会连到对方多个三角，缺陷数以 buried_w（去重顶点）为准",
     )
     if audit:
         summ["audit_winding"] = audit_winding(vrows, thresholds)
@@ -296,7 +388,8 @@ def main(argv=None):
     if not pos:
         print(__doc__.strip().splitlines()[0])
         print("用法：python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT "
-              "[--line-mm 5] [--thresholds 5,13] [--samples vertices|full] [--audit]")
+              "[--line-mm 5] [--thresholds 5,13] [--samples vertices|full] [--audit] "
+              "[--candidates old_gt_line|all_cross]")
         return 2
     obj = pos[0]
     if not os.path.exists(obj):
@@ -309,19 +402,32 @@ def main(argv=None):
                 thresholds=thr,
                 samples=kv.get("samples", "vertices"),
                 inside_mode=kv.get("inside", "winding"),
+                candidate_mode=kv.get("candidates", "all_cross"),
                 include_same="include_same" in kv,
                 audit="audit" in kv,
                 si_json=kv.get("si_json"),
                 max_pairs=int(kv["max_pairs"]) if kv.get("max_pairs") else None,
                 progress=lambda a, b: print("  … %d/%d 对" % (a, b), flush=True))
     s = r["summary"]
-    print("TRUE-DEPTH %s：候选跨件对(旧>%.1f mm) %d 对（对角线 %.0f mm）"
-          % (os.path.basename(obj), s["line_mm"], s["pairs"], s["diag_mm"]))
+    tag = "旧>%.1f mm" % s["line_mm"] if s["candidate_mode"] == "old_gt_line" else "all_cross"
+    print("TRUE-DEPTH %s：候选跨件对(%s) %d 对（旧口径≤线 %d 对，对角线 %.0f mm）"
+          % (os.path.basename(obj), tag, s["pairs"], s["old_below_line"], s["diag_mm"]))
+    sa = s.get("shell_audit") or {}
+    if not sa.get("all_watertight", True):
+        print("  ⚠ 非水密壳 %d 个（绕数/奇偶仅近似）：%s"
+              % (len(sa.get("nonwatertight") or {}),
+                 ", ".join("件%s(边%d)" % (k, v["boundary_edges"])
+                           for k, v in (sa.get("nonwatertight") or {}).items())[:160]))
     print("  旧口径 >阈值 mm：%s" % s["old_mm"])
     print("  真深度 绕数>5/13 mm：%s（=0 %d 对，最深 %.2f mm）"
           % (s["true_w_mm"], s["true_w_zero"], s["true_w_max_mm"]))
     print("  真深度 奇偶口径：%s（最深 %.2f mm，与绕数不一致 %d 对）"
           % (s["true_p_mm"], s["true_p_max_mm"], s["parity_vs_winding_diff"]))
+    bw = s.get("buried_w") or {}
+    if bw:
+        print("  去重埋入顶点（顶点×目标壳，pair 扇出已消除）：>阈值 %s（最深 %.2f mm，涉及目标壳 %s）"
+              % (bw["gt"], bw["max_mm"],
+                 ",".join("%s:%d" % (k, v) for k, v in list(bw["by_target_shell"].items())[:8])))
     if "audit_winding" in s:
         for k, v in s["audit_winding"].items():
             print("  阈值敏感性 %s：%s max %.2f" % (k, v["gt"], v["max_mm"]))

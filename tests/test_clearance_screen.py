@@ -65,6 +65,21 @@ class T(unittest.TestCase):
         self.assertEqual("clearance_screen", js["tool"])
         self.assertTrue(os.path.exists(row["trial"]), "默认保留试件 OBJ")
 
+    def test_true_depth_buried_fields(self):
+        """开真深度路径：行里必带 buried_gt/buried_delta_gt，base 记 buried_gt，候选口径默认 all_cross。"""
+        d = tempfile.mkdtemp(prefix="cs_")
+        base = _write_syn(d)
+        out = tempfile.mkdtemp(prefix="csout_")
+        r = CS.screen(base, out, shells=[1], dirs=[("away", 2.0)], from_part=0,
+                      skip_true_depth=False, drop_trials=True)
+        self.assertEqual("all_cross", r["candidate_mode"])
+        b = r["base_stats"]["true"]
+        self.assertIn("buried_gt", b)
+        row = r["rows"][0]
+        self.assertIn("buried_gt", row)
+        self.assertEqual(set(row["buried_gt"]), set(row["buried_delta_gt"]))
+        self.assertFalse(os.path.exists(row["trial"]), "drop_trials 应删试件")
+
     def test_bad_dir_spec_rejected(self):
         with self.assertRaises(ValueError):
             CS.parse_dirs("away")

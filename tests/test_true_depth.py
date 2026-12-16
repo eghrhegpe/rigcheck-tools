@@ -133,6 +133,63 @@ class T(unittest.TestCase):
         self.assertIn("w>0.50", au)
         self.assertIn("w>1.00", au)
 
+    def test_candidate_mode_all_cross_and_prefilter_count(self):
+        """候选口径：默认只收旧口径 > line 的对；all_cross 把旧口径 ≤ line 的也收进来并计数。"""
+        si = {"diag": 0.1, "triangles": 4, "evidence": [
+            {"face_a": 0, "face_b": 2, "depth_rel": 0.10},    # 10 mm > 5
+            {"face_a": 1, "face_b": 3, "depth_rel": 0.01},    # 1 mm <= 5
+            {"face_a": 0, "face_b": 1, "depth_rel": 0.10},    # 同件，应排除
+        ]}
+        tri_part = np.asarray([0, 0, 1, 1], dtype=np.int64)
+        p_def, m_def = TD.collect_candidates(si, tri_part, 5.0)
+        p_all, m_all = TD.collect_candidates(si, tri_part, 5.0, candidate_mode="all_cross")
+        self.assertEqual(1, len(p_def))
+        self.assertEqual(0, m_def["old_below_line"])
+        self.assertEqual(2, len(p_all), "all_cross 收齐旧口径在线上下的跨件对")
+        self.assertEqual(1, m_all["old_below_line"])
+        with self.assertRaises(ValueError):
+            TD.analyze(self._obj_with([], []), outdir=None, write=False,
+                       candidate_mode="whatever")
+
+    def test_buried_vertices_dedup_fanout(self):
+        """同一顶点对同一目标壳的多条 pair 只算一次，取最大距离；换目标壳另算；非顶点采样各自算。"""
+        vrows = [
+            dict(pair=0, side="a", tag="v0", vertex="7", part_other=0, dist_mm=8.0, inside_w=True),
+            dict(pair=1, side="b", tag="v1", vertex="7", part_other=0, dist_mm=21.5, inside_w=True),
+            dict(pair=2, side="a", tag="v0", vertex="7", part_other=1, dist_mm=6.0, inside_w=True),
+            dict(pair=3, side="a", tag="centroid", vertex="", part_other=0, dist_mm=14.0, inside_w=True),
+            dict(pair=4, side="a", tag="v0", vertex="8", part_other=0, dist_mm=30.0, inside_w=False),
+        ]
+        b = TD.buried_vertices(vrows, (5.0, 13.0), "inside_w")
+        self.assertEqual(3, b["unique_above_lo"], "顶点7对壳0只一次 + 顶点7对壳1 + 面心")
+        self.assertEqual({"5": 3, "13": 2}, b["gt"], "壳0:21.5 与面心14.0 过13；壳1:6.0 只过5")
+        self.assertEqual({"0": 2, "1": 1}, b["by_target_shell"])
+        self.assertAlmostEqual(21.5, b["max_mm"])
+        # analyze 默认候选口径 = all_cross（召回优先）
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        r = TD.analyze(self._obj_with(extra_v, [(9, 10, 11)]), outdir=None, write=False)
+        self.assertEqual("all_cross", r["summary"]["candidate_mode"])
+        self.assertIn("buried_w", r["summary"])
+
+    def test_shell_audit_flags_open_shell(self):
+        """闭合立方体 all_watertight；删一片成为开壳 → boundary_edges=3 并列出该件。"""
+        V, _, tris = _cube_arrays()
+        tp = np.zeros(len(tris), dtype=np.int64)
+        a_closed = TD.shell_audit(tris, tp)
+        self.assertTrue(a_closed["all_watertight"])
+        self.assertEqual(1, a_closed["n_parts"])
+        a_open = TD.shell_audit(tris[:-1], tp[:-1])
+        self.assertFalse(a_open["all_watertight"])
+        self.assertEqual(3, a_open["nonwatertight"]["0"]["boundary_edges"])
+        # 真实 analyze 的 summary 带水密账
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        p = self._obj_with(extra_v, [(9, 10, 11)])
+        r = TD.analyze(p, outdir=None, write=False)
+        sa = r["summary"]["shell_audit"]
+        self.assertFalse(sa["all_watertight"], "额外薄片是单三角开壳，必须被标出")
+        self.assertTrue(any(v["boundary_edges"] == 3 for v in sa["nonwatertight"].values()))
+        self.assertGreaterEqual(sa["n_parts"], 1)
+
     def test_scale_invariance(self):
         """整体放大 1000 倍（mm→µm 口径的极端）：mm 读数随单位线性走，不因 eps 失效。"""
         extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]

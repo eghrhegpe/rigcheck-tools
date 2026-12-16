@@ -205,11 +205,11 @@ TOOLS = {
     },
     "selfint_true_depth": {
         "file": "selfint_true_depth.py", "runner": "cli", "digest": None, "entry": "raw",
-        "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：候选对取 si 跨件旧口径 > --line-mm，每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含指纹）；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
+        "purpose": "自交对的真穿透深度重测（升格自 2026-12-16 .work 探针）：默认 --candidates all_cross 取 si 全部跨件候选（old_gt_line 可复现旧过滤口径），每个采样点（默认 6 顶点，--samples full 加面心/边中点）对对方壳面测最近距离并用广义绕数判内外（奇偶/法线两列对照）；输出逐对 CSV、逐采样点 CSV、summary（含 buried_w 去重埋点、shell_audit 水密账、指纹）；0=只是擦过；附 --audit 绕数阈值敏感性；只读，不改模",
     },
     "clearance_screen": {
         "file": "clearance_screen.py", "runner": "cli", "digest": None, "entry": "raw",
-        "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测、落 screen.csv+screen.json；不表 pass/fail",
+        "purpose": "壳×方向 clearance 试件统一筛选驱动器（合并批 A screen / 批 B true_depth_trials / eval_true_depth_p2）：调 clearance_apply 生成试件并读其 --json、位移向量账（moved/幅度/dx·dy·dz/平均方向/最近伙伴法线点积）、全量重跑 si 重新分类含新增对与消失对、真深度复测（默认 all_cross 候选 + buried_gt/buried_delta_gt 去重埋点）、落 screen.csv+screen.json；不表 pass/fail",
     },
     "selfint_visibility": {
         "file": "selfint_visibility.py", "runner": "cli", "digest": None, "entry": "raw",

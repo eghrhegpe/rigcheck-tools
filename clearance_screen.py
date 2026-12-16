@@ -216,7 +216,8 @@ def _run_clearance_apply(base, dst, args_list, json_path):
 def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
            thresholds=(5.0, 13.0), samples="vertices", cid=None, evidence=None,
            cluster_dir="normal", rings=3, seeds="rep+bbox", bbox_margin_mm=3,
-           max_mm=None, skip_true_depth=False, drop_trials=False, progress=None):
+           max_mm=None, skip_true_depth=False, drop_trials=False, progress=None,
+           candidate_mode="all_cross"):
     """对每个（壳, 方向）生成试件并写一行结果。返回 dict(base, rows)。"""
     import self_intersect as SI
     import part_peek
@@ -239,25 +240,15 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     diag_mm = float(si_base.get("diag", 0.0)) * 1000.0
     base_true = None
     if not skip_true_depth:
-        bpairs = []
-        for e in si_base.get("evidence") or []:
-            if e.get("face_b") is None or e.get("depth_rel") is None:
-                continue
-            dmm = float(e["depth_rel"]) * diag_mm
-            if dmm <= line_mm:
-                continue
-            fa, fb = int(e["face_a"]), int(e["face_b"])
-            pa, pb = int(tri_part0[fa]), int(tri_part0[fb])
-            if pa == pb:
-                continue
-            bpairs.append(dict(face_a=fa, face_b=fb, part_a=pa, part_b=pb, old_depth_mm=dmm))
+        bpairs, _cmeta = TD.collect_candidates(si_base, tri_part0, line_mm, False, candidate_mode)
         if bpairs:
-            rows_b, _ = TD.measure_pairs(V0, tris0, tri_part0, bpairs, samples=samples)
+            rows_b, vrows_b = TD.measure_pairs(V0, tris0, tri_part0, bpairs, samples=samples)
         else:
-            rows_b = []
+            rows_b, vrows_b = [], []
         base_true = dict(
             gt={("%g" % t): int(sum(1 for r in rows_b if r["true_depth_w_mm"] > t)) for t in thresholds},
             max_mm=round(max([r["true_depth_w_mm"] for r in rows_b], default=0.0), 3),
+            buried_gt=TD.buried_vertices(vrows_b, thresholds, "inside_w")["gt"],
         )
 
     rows = []
@@ -333,25 +324,17 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
                 gt_line_cross_delta=tcounts["gt_line_cross"] - bcounts["gt_line_cross"],
             )
             if not skip_true_depth:
-                tpairs = []
-                for e in si_t.get("evidence") or []:
-                    if e.get("face_b") is None or e.get("depth_rel") is None:
-                        continue
-                    dmm = float(e["depth_rel"]) * diag_mm
-                    if dmm <= line_mm:
-                        continue
-                    fa, fb = int(e["face_a"]), int(e["face_b"])
-                    pa, pb = int(tri_part0[fa]), int(tri_part0[fb])
-                    if pa == pb:
-                        continue
-                    tpairs.append(dict(face_a=fa, face_b=fb, part_a=pa, part_b=pb, old_depth_mm=dmm))
+                tpairs, _tcmeta = TD.collect_candidates(si_t, tri_part0, line_mm, False, candidate_mode)
                 if tpairs:
-                    trows, _ = TD.measure_pairs(Vt, tris1, tri_part0, tpairs, samples=samples)
+                    trows, tvrows = TD.measure_pairs(Vt, tris1, tri_part0, tpairs, samples=samples)
                 else:
-                    trows = []
+                    trows, tvrows = [], []
                 row["true_gt"] = {("%g" % t): int(sum(1 for r in trows if r["true_depth_w_mm"] > t)) for t in thresholds}
                 row["true_max_mm"] = round(max([r["true_depth_w_mm"] for r in trows], default=0.0), 3)
                 row["true_delta_max_mm"] = round(row["true_max_mm"] - base_true["max_mm"], 3)
+                bgt = TD.buried_vertices(tvrows, thresholds, "inside_w")["gt"]
+                row["buried_gt"] = bgt
+                row["buried_delta_gt"] = {k: int(bgt[k]) - int(base_true["buried_gt"][k]) for k in bgt}
             rows.append(row)
             if drop_trials:
                 try:
@@ -363,6 +346,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
 
     result = dict(tool=TOOL, rev=REV, base_path=base, src_sha16=_sha16(base), outdir=str(out),
                   line_mm=line_mm, thresholds=list(thresholds), samples=samples,
+                  candidate_mode=candidate_mode,
                   base_stats=dict(pairs_all=bcounts["pairs_all"], same=bcounts["same"],
                                   cross=bcounts["cross"],
                                   gt_line_cross=bcounts["gt_line_cross"],
@@ -416,7 +400,8 @@ def main(argv=None):
                rings=int(kv.get("rings", 3)), seeds=kv.get("seeds", "rep+bbox"),
                bbox_margin_mm=float(kv.get("bbox_margin_mm", 3)),
                max_mm=float(kv["max_mm"]) if kv.get("max_mm") else None,
-               skip_true_depth="skip_true_depth" in kv, drop_trials="drop_trials" in kv)
+               skip_true_depth="skip_true_depth" in kv, drop_trials="drop_trials" in kv,
+               candidate_mode=kv.get("candidates", "all_cross"))
     b = r["base_stats"]
     print("SCREEN %s：基线 同件 %d / 跨件 %d（>%.1f mm 跨件 %d，真深度 %s）"
           % (os.path.basename(base), b["same"], b["cross"], r["line_mm"], b["gt_line_cross"],
@@ -426,10 +411,11 @@ def main(argv=None):
             print("  ✗ 壳%-3d %-16s mm=%+g：%s" % (x["shell"], x["mode"], x["mm"], x["error"]))
             continue
         dn = x.get("dot_normal") or {}
-        print("  壳%-3d %-16s mm=%+g | 动 %3d 最大%.2f | 跨件 %d(%+d) 过线跨件 %d(%+d) 新增%d 消失%d | 真%s max %.2f(%+.2f) | 法线点积 p50 %s"
+        print("  壳%-3d %-16s mm=%+g | 动 %3d 最大%.2f | 跨件 %d(%+d) 过线跨件 %d(%+d) 新增%d 消失%d | 真%s 埋点(去重)%s max %.2f(%+.2f) | 法线点积 p50 %s"
               % (x["shell"], x["mode"], x["mm"], x["moved"], x["mag_max_mm"],
                  x["cross"], x["cross_delta"], x["gt_line_cross"], x["gt_line_cross_delta"],
-                 x["new_pairs"], x["resolved_pairs"], x.get("true_gt"), x.get("true_max_mm", 0.0),
+                 x["new_pairs"], x["resolved_pairs"], x.get("true_gt"), x.get("buried_gt"),
+                 x.get("true_max_mm", 0.0),
                  x.get("true_delta_max_mm", 0.0), dn.get("p50")))
     print("  → %s" % (Path(kv["outdir"]) / "screen.csv"))
     return 0
