@@ -36,41 +36,8 @@ if _HERE not in sys.path:
 
 from core.uv_island import islands as uv_island_list   # noqa: E402  唯一 UV 岛实现，禁写第二份并查集
 
-
-def _argv():
-    a = sys.argv
-    return a[a.index("--") + 1:] if "--" in a else []
-
-
-def _kv(argv):
-    out, i = {}, 0
-    while i < len(argv):
-        if argv[i].startswith("--"):
-            k = argv[i][2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            out[k.replace("-", "_")] = v
-        i += 1
-    return out
-
-
-def load_obj(path, zup=True):
-    vs, fs = [], []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("v "):
-                p = line.split()
-                vs.append((float(p[1]), float(p[2]), float(p[3])))
-            elif line.startswith("f "):
-                fs.append([int(t.split("/")[0]) - 1 for t in line.split()[1:]])
-    if zup:
-        vs = [(x, -z, y) for (x, y, z) in vs]
-    return vs, fs
+from core.cli import payload as _argv, probe_options as _kv
+from core.mesh_io import load_probe_obj as load_obj
 
 
 def build(name, V, F):

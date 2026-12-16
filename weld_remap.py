@@ -14,40 +14,21 @@ import math
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import weld_key
+from core.mesh_io import weld_key, weld_vertices
 from core.topo import UnionFind
 
 
 def round4_remap_obj(path):
     """读 OBJ 的 `v` 行，返回 (顶点数, 1-based remap, 焊后顶点数)。"""
-    qmap, remap = {}, {}
-    n = 0
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if not line.startswith("v "):
-                continue
-            p = line.split()
-            n += 1
-            key = weld_key(float(p[1]), float(p[2]), float(p[3]))
-            if key in qmap:
-                remap[n] = qmap[key]
-            else:
-                qmap[key] = n
-                remap[n] = n
-    return n, remap, len(qmap)
+        vertices = (tuple(map(float, line.split()[1:4])) for line in f if line.startswith("v "))
+        remap, count = weld_vertices(vertices, one_based=True)
+    return len(remap), remap, count
 
 
 def round4_remap(verts):
     """0-based 顶点列表 → 0-based remap 列表（代表序号）与焊后数。"""
-    qmap, remap = {}, []
-    for i, (x, y, z) in enumerate(verts):
-        key = weld_key(x, y, z)
-        if key in qmap:
-            remap.append(qmap[key])
-        else:
-            qmap[key] = i
-            remap.append(i)
-    return remap, len(qmap)
+    return weld_vertices(verts, one_based=False)
 
 
 def distance_remap(verts, tol):

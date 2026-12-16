@@ -9,7 +9,6 @@
   3. 域 = 该块 ∩ 圆柱（轴/尺度沿用 MASK-v2）；
   4. 离体判据：骨 head 到该块最近顶点距离 > OFFBODY_MM 直接判 UNREACHABLE。
 """
-from mathutils import Vector
 
 OFFBODY_MM = 30.0
 TOPK = 12

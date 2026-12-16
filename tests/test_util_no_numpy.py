@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import random
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -23,6 +24,12 @@ from rigcheck_util import _stretch_stats_py, stretch_stats   # noqa: E402
 
 
 class TestStretchParity(unittest.TestCase):
+
+    def test_help_without_site_packages(self):
+        result = subprocess.run([sys.executable, "-S", str(HERE / "run.py"), "--help"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("quickcheck", result.stdout)
 
     def test_random_edges_agree(self):
         rng = random.Random(20261213)

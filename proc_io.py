@@ -18,7 +18,9 @@
 """
 from __future__ import annotations
 
+import contextlib
 import os
+import time
 
 _UNSET = object()
 
@@ -242,3 +244,116 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool 
                 except OSError:
                     pass
     return p
+
+
+# ── 跨进程锁 / 原子文本写（R43-F3：共享状态件「读-改-写」防多会话丢更新）────────────
+def _lock_acquire(fh) -> bool:
+    """对已打开的锁文件 fh 加**非阻塞**排他锁；成功 True，被别人占用 False。"""
+    fh.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _lock_release(fh) -> None:
+    fh.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+@contextlib.contextmanager
+def file_lock(target, timeout: float = 10.0, poll: float = 0.05):
+    """跨进程排他锁（建议锁，旁路文件 `<target>.lock`）。
+
+    用途：共享状态件的「读-改-写」事务（锐评 ledger、asset.json），防 AGENTS 明确警告的
+    「同工作区多会话并行」互相丢更新（最后写者覆盖）。**只保护走本锁的写者**——绕过它直接
+    write_text 的代码不在保护内，所以共享件写路径要「本锁 + 原子写」一起用。
+    Windows 用 msvcrt.locking（按字节区间加锁，故锁文件先写满 1 字节），POSIX 用 fcntl.flock。
+    拿不到锁按 poll 重试，超 timeout 秒抛 TimeoutError（不无限挂）。
+    """
+    target = os.fspath(target)
+    lock_path = target + ".lock"
+    d = os.path.dirname(lock_path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(lock_path, "a+b") as fh:
+        if os.name == "nt":
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() == 0:           # 锁区域需有 1 字节可锁
+                fh.write(b"\0"); fh.flush()
+        deadline = time.monotonic() + timeout
+        while not _lock_acquire(fh):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"拿不到文件锁：{lock_path}（{timeout}s 超时）")
+            time.sleep(poll)
+        try:
+            yield fh
+        finally:
+            _lock_release(fh)
+
+
+def atomic_write_text(path, text: str, newline: str | None = None) -> str:
+    """原子写文本：唯一临时名 → flush+fsync → os.replace（并发读侧永远读不到半截件）。
+
+    newline 传 None 用默认翻译；传 "" 则不做行尾翻译（manifest 的 CRLF 保真靠这个）。
+    与 write_json 同款「唯一临时名 + replace」纪律（R38-F1 并发写同一路径抢临时文件）。
+
+    边界（2026-12-11 census §十七 校准）：这里给的是**命名原子性**，
+      ① 并发读者看不到半截件 —— 有；
+      ② 进程被杀后不留半截目标件 —— 有（临时件在 finally 里清）；
+      ③ **掉电后仍在新内容** —— 靠 flush + fsync(文件) 争取，目录项再 fsync 一次尽力而为
+         （`_fsync_dir`，Windows 无此概念）。② 与 ③ 不是一回事，别把「原子写」当「持久化」。
+    """
+    import uuid
+    p = os.fspath(path)
+    d = os.path.dirname(p)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    tmp = f"{p}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as f:
+            f.write(text)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, p)
+        _fsync_dir(d)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return p
+
+
+def git_out(repo, *args, timeout=30):
+    """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
+
+    读文件名必须由调用方加 -z：不带 -z 时非 ASCII 名会被引号化成
+    "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
+    """
+    import subprocess as _sp
+    try:
+        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
+                     capture_output=True, text=True, encoding="utf-8",
+                     errors="replace", timeout=timeout)
+    except (OSError, _sp.SubprocessError):
+        return ""
+    return cp.stdout if cp.returncode == 0 else ""

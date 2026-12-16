@@ -11,8 +11,6 @@
 """
 import sys
 
-import bpy
-
 import numpy as np
 
 
@@ -39,6 +37,7 @@ def components(n, edges):
 
 
 def main():
+    import bpy  # Blender is required for the live scene, not the component calculation.
     o = opts()
     tol = float(o.get("tol", 0.08))
     top = int(o.get("top", 15))

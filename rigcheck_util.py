@@ -6,8 +6,14 @@
 """
 from __future__ import annotations
 
+# Keep legacy imports working as consumers migrate to core.mesh_io.
+from core.mesh_io import (
+    WELD_TOL_DIGITS, weld_key, weld_remap, uf_find, uf_union, components_from_faces,
+    load_obj_faces, load_obj_vt, components, to_gltf, stitch,
+)
 from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里 re-export，老调用点不改
     ensure_utf8_stdio, parse_kv_argv, argv_after_ddash, read_json, write_json,
+    file_lock, atomic_write_text, _lock_acquire, _lock_release,
     cliop, _UNSET, _fsync_dir, exit_cli,
 )
 
@@ -18,16 +24,9 @@ from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-1
 
 import slots
 
-try:                       # numpy 只加速大数组；纯 stdlib 环境必须能跑（README「numpy 可选」）
-    import numpy as _np
-except ImportError:        # noqa: BLE001 - 缺 numpy 不是错，走下面的纯 Python 兜底
-    _np = None
-
-import contextlib
 import hashlib
 import re
 import os
-import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -214,7 +213,6 @@ FLAG_CODE_UNKNOWN = 6
 # 此前这些阈值逐字散写在 part_peek / obj_peek / rigfit 三处：同一判据改一处漏两处，
 # 且「suspect 文案」成为事实契约（FLAG_SPEC 按子串反推类别码）。数值一律与旧内联版
 # 逐字相同——本轮只收口不改判据；改任何一条 = 判据变更，须带 docs 证据并 TOOL_REV+1。
-WELD_TOL_DIGITS = 4            # 0.1mm 网格量化：round(coord, 4)（米制下即 0.1mm）
 S3_ZERO_VOL_EPS = 1e-8         # 旧口径「对原点的签名体积≈0」；只留给历史读数对照，判据已换
 SHEET_THICK_EPS = 1e-4         # 无厚度片阈值：顶点最小主轴展布 < 0.1mm（与原点/朝向/绕向无关）
 S3_HOLE_RATIO = 0.5            # multi 件破口占比红线（docs/712：只有 multi 才走此判据）
@@ -229,37 +227,6 @@ S3_SEV_STRUCT_NM = 20      # WARN 细分 STRUCTURAL：非流形边 ≥20 且 nm_
 S3_SEV_STRUCT_NMV = 10
 S3_COMPONENT_GATE = 100        # 未焊连通块红线（rigfit ③；docs/400 存量 929–1,073 块）
 S3_WELDED_OK_GATE = 100        # 焊后仍 >100 块 = 焊救不动，回生成端降件数（rigfit ③）
-
-
-def weld_key(x: float, y: float, z: float) -> tuple[int, int, int]:
-    """焊接量化键（唯一实现）。改 WELD_TOL_DIGITS 只改这里，别在调用方各写 round()。"""
-    return (round(x, WELD_TOL_DIGITS), round(y, WELD_TOL_DIGITS), round(z, WELD_TOL_DIGITS))
-
-
-def uf_find(parent: list, a: int) -> int:
-    """委托 `core.topo.uf_find`（并查集唯一实现在那边）。"""
-    from core.topo import uf_find as f
-    return f(parent, a)
-
-
-def uf_union(parent: list, a: int, b: int) -> None:
-    """委托 `core.topo.uf_union`。"""
-    from core.topo import uf_union as f
-    f(parent, a, b)
-
-
-def components_from_faces(faces, capacity: int):
-    """面共享顶点 → 连通块分组。并查集表按 capacity 开（调用方传 nv+1，覆盖 remap 值域与
-    未被面引用的孤立顶点）。返回 (parent, {root: 顶点集合})；调用方用 uf_find(parent, v) 取根。"""
-    parent = list(range(capacity))
-    for idx in faces:
-        for v in idx:
-            uf_union(parent, idx[0], v)
-    groups: dict[int, set] = {}
-    for idx in faces:
-        for v in idx:
-            groups.setdefault(uf_find(parent, v), set()).add(v)
-    return parent, groups
 
 
 def flag_of(suspect: str) -> int:
@@ -784,286 +751,6 @@ def refused_empty_deform(mode: str, n_selected: int, n_poses: int) -> bool:
     return mode == "deform" and int(n_selected) > 0 and int(n_poses) == 0
 
 
-# ── 跨进程锁 / 原子文本写（R43-F3：共享状态件「读-改-写」防多会话丢更新）────────────
-def _lock_acquire(fh) -> bool:
-    """对已打开的锁文件 fh 加**非阻塞**排他锁；成功 True，被别人占用 False。"""
-    fh.seek(0)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except OSError:
-        return False
-
-
-def _lock_release(fh) -> None:
-    fh.seek(0)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-    except OSError:
-        pass
-
-
-@contextlib.contextmanager
-def file_lock(target, timeout: float = 10.0, poll: float = 0.05):
-    """跨进程排他锁（建议锁，旁路文件 `<target>.lock`）。
-
-    用途：共享状态件的「读-改-写」事务（锐评 ledger、asset.json），防 AGENTS 明确警告的
-    「同工作区多会话并行」互相丢更新（最后写者覆盖）。**只保护走本锁的写者**——绕过它直接
-    write_text 的代码不在保护内，所以共享件写路径要「本锁 + 原子写」一起用。
-    Windows 用 msvcrt.locking（按字节区间加锁，故锁文件先写满 1 字节），POSIX 用 fcntl.flock。
-    拿不到锁按 poll 重试，超 timeout 秒抛 TimeoutError（不无限挂）。
-    """
-    target = os.fspath(target)
-    lock_path = target + ".lock"
-    d = os.path.dirname(lock_path)
-    if d:
-        os.makedirs(d, exist_ok=True)
-    fh = open(lock_path, "a+b")
-    try:
-        if os.name == "nt":
-            fh.seek(0, os.SEEK_END)
-            if fh.tell() == 0:           # 锁区域需有 1 字节可锁
-                fh.write(b"\0"); fh.flush()
-        deadline = time.monotonic() + timeout
-        while not _lock_acquire(fh):
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"拿不到文件锁：{lock_path}（{timeout}s 超时）")
-            time.sleep(poll)
-        try:
-            yield fh
-        finally:
-            _lock_release(fh)
-    finally:
-        fh.close()
-
-
-def atomic_write_text(path, text: str, newline: str | None = None) -> str:
-    """原子写文本：唯一临时名 → flush+fsync → os.replace（并发读侧永远读不到半截件）。
-
-    newline 传 None 用默认翻译；传 "" 则不做行尾翻译（manifest 的 CRLF 保真靠这个）。
-    与 write_json 同款「唯一临时名 + replace」纪律（R38-F1 并发写同一路径抢临时文件）。
-
-    边界（2026-12-11 census §十七 校准）：这里给的是**命名原子性**，
-      ① 并发读者看不到半截件 —— 有；
-      ② 进程被杀后不留半截目标件 —— 有（临时件在 finally 里清）；
-      ③ **掉电后仍在新内容** —— 靠 flush + fsync(文件) 争取，目录项再 fsync 一次尽力而为
-         （`_fsync_dir`，Windows 无此概念）。② 与 ③ 不是一回事，别把「原子写」当「持久化」。
-    """
-    import uuid
-    p = os.fspath(path)
-    d = os.path.dirname(p)
-    if d:
-        os.makedirs(d, exist_ok=True)
-    tmp = f"{p}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-    try:
-        with open(tmp, "w", encoding="utf-8", newline=newline) as f:
-            f.write(text)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-        os.replace(tmp, p)
-        _fsync_dir(d)
-    finally:
-        if os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-    return p
-
-
-def load_obj_faces(path, with_meta=False):
-    """读 OBJ 的 v/f 两类行，返回 (nv, (xs, ys, zs), faces)；顶点 1-based。
-
-    with_meta=True 时多返回 (nvt, nvn, mtllib)，来自同一遍文本扫描；供 mesh_topology
-    建拓扑时顺手取 vt/vn/mtllib，避免为三个计数再开一次文件（2026-12-06）。
-
-    焊 0.1mm 映射（round4 量化 + qmap/remap）也在这里：weld_remap[i] = i 或更小的代表序号。
-    R16-F6：obj_peek.peek 与 part_peek.load_obj 两份逐字实现（含焊接映射）收敛到此；
-    uv_peek 不走这里——它读 vt 坐标本体与 v/vt 双索引，字段不同不算同一段逻辑。
-    """
-    nv = 0
-    nvt = nvn = 0
-    mtllib = None
-    xs, ys, zs = [], [], []
-    faces = []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("v "):
-                nv += 1
-                p = line.split()
-                xs.append(float(p[1]))
-                ys.append(float(p[2]))
-                zs.append(float(p[3]))
-            elif line.startswith("f "):
-                # R38-F45：OBJ 负索引是「相对当前顶点数」的引用（-1 = 最后写入的 v），
-                # 原样透传会得到 ≤0 的下标 → 下游按 v-1 取坐标直接 IndexError 或读错件。
-                # 出现即归一成 1-based 正索引（nv 即当前已读顶点数）。
-                idx = []
-                for t in line.split()[1:]:
-                    v = int(t.split("/")[0])
-                    idx.append(v if v > 0 else nv + v + 1)
-                faces.append(idx)
-            elif with_meta:
-                if line.startswith("vt "):
-                    nvt += 1
-                elif line.startswith("vn "):
-                    nvn += 1
-                elif line.startswith("mtllib"):
-                    mtllib = line.split(None, 1)[1].strip() if " " in line else ""
-    qmap, remap = {}, {}
-    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = weld_key(x, y, z)
-        if key in qmap:
-            remap[i] = qmap[key]
-        else:
-            qmap[key] = i
-            remap[i] = i
-    if with_meta:
-        return nv, (xs, ys, zs), faces, remap, len(qmap), (nvt, nvn, mtllib)
-    return nv, (xs, ys, zs), faces, remap, len(qmap)
-
-
-def load_obj_vt(path):
-    """读 OBJ 的 v / vt / f 三类行，返回 (verts, vts, faces)。
-
-    verts=[(x,y,z)...]（0-based 列表，按出现顺序）；vts=[(u,v)...]；
-    faces=[(vi, ti)]，vi/ti 均为 **1-based 正索引**（负索引在读该行时按当前元素数归一，见
-    R38-F45；事后再归一已拿不到当时的 nv/nvt），ti 缺 vt 的位置为 None。
-
-    为什么单独一个、不复用 load_obj_faces：这里需要 vt 坐标本体与 v/vt 双索引，和
-    load_obj_faces 的「v/f + 焊接映射」是不同契约（uv_peek 同理不走 load_obj_faces）。
-    R43-F6：uv_area_budget.parse_obj 与 face_crop.parse 两份逐字实现收敛到此。
-    """
-    verts, vts, faces = [], [], []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("v "):
-                p = line.split()
-                verts.append((float(p[1]), float(p[2]), float(p[3])))
-            elif line.startswith("vt "):
-                p = line.split()
-                vts.append((float(p[1]), float(p[2])))
-            elif line.startswith("f "):
-                vi, ti = [], []
-                nv_now, nvt_now = len(verts), len(vts)
-                for tok in line.split()[1:]:
-                    parts = tok.split("/")
-                    v = int(parts[0])
-                    vi.append(v if v > 0 else nv_now + v + 1)
-                    if len(parts) > 1 and parts[1]:
-                        t = int(parts[1])
-                        ti.append(t if t > 0 else nvt_now + t + 1)
-                    else:
-                        ti.append(None)
-                faces.append((vi, ti))
-    return verts, vts, faces
-
-
-def components(nv: int, edges):
-    """顶点连通块 id（并查集）。返回 (ids: int32 数组, 块数)。
-
-    碎块诊断用：生成 OBJ 未焊时这个数就是 obj_peek 的连通块数。
-    2026-11-29 锐评 R9-F3：defect_export 与 anim_defect_export 曾逐字复制 22 行，收敛到这里。
-    2026-12-14：本体改委托 `core.topo.components`（并查集唯一实现）；**id 编号口径必须
-    自己重映射**——`core.topo` 按壳体积降序编号，本函数历史口径是「逐顶点 find，首次出现
-    即编号」= 按壳内最小顶点下标升序。直接返回会让所有 ids 整片变（读数、JSON 都变）。
-    """
-    import numpy as np
-
-    from core.topo import components as _topo_components
-
-    if nv <= 0:
-        return np.empty(0, dtype=np.int32), 0
-    labels, sizes = _topo_components(nv, edges)
-    first = np.full(len(sizes), nv, dtype=np.int64)
-    np.minimum.at(first, labels.astype(np.int64), np.arange(nv, dtype=np.int64))
-    order = np.argsort(first, kind="stable")
-    remap = np.empty(len(sizes), dtype=np.int32)
-    remap[order] = np.arange(len(sizes), dtype=np.int32)
-    return remap[labels], int(len(sizes))
-
-
-def to_gltf(w):
-    """Blender Z-up 世界坐标 → glTF 口径：(x, y, z) → (x, z, -y)。
-
-    读数与 viewer 都按 Y-up 存，凡写进 defect JSON 的位置数组一律走这里（别手抄一遍置换）。
-    """
-    return w[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
-
-
-def stitch(rest, tris=None):
-    """逐件静息快照 → 全局索引空间（顶点/边/三角拼接 + Z-up→Y-up）。
-
-    `rest` = `{name: (co Nx3, edges Mx2)}`（riglib.sample_world 的输出）。
-    返回 names/voff/eoff/nv/ne/pos/edges/owner/height；给了 `tris` 就再带拼接好的全局三角。
-    坐标一律转成 glTF 口径：引擎和 defect_viewer 读的都是 Y-up。
-    2026-12-01：defect_export 与 anim_defect_export 此前各写一遍同款 20 行。
-    """
-    import numpy as np
-
-    names = list(rest.keys())
-    voff, eoff = {}, {}
-    nv = ne = 0
-    for n in names:
-        w, ev = rest[n]
-        voff[n] = nv
-        nv += len(w)
-        eoff[n] = ne
-        ne += len(ev)
-    owner = np.empty(nv, dtype=np.int64)
-    pos = np.empty((nv, 3))
-    edges_g = np.empty((ne, 2), dtype=np.int64)
-    lo = np.array([1e9] * 3)
-    hi = np.array([-1e9] * 3)
-    for k, n in enumerate(names):
-        w, ev = rest[n]
-        owner[voff[n]:voff[n] + len(w)] = k
-        pos[voff[n]:voff[n] + len(w)] = to_gltf(w)
-        edges_g[eoff[n]:eoff[n] + len(ev)] = ev + voff[n]
-        lo = np.minimum(lo, w.min(axis=0))
-        hi = np.maximum(hi, w.max(axis=0))
-    out = {
-        "names": names, "voff": voff, "eoff": eoff, "nv": nv, "ne": ne,
-        "pos": pos, "edges": edges_g, "owner": owner,
-        "height": float(hi[2] - lo[2]),   # Blender 场景 Z 向上，身高取 Z 跨度
-    }
-    if tris is not None:
-        g = [t + voff[n] for n, t in ((n, tris.get(n)) for n in names) if t is not None]
-        out["tris"] = np.concatenate(g) if g else np.empty((0, 3), dtype=np.int64)
-    return out
-
-def weld_remap(xs, ys, zs):
-    """焊接模拟的量化重映射：0.1mm 网格量化坐标 → {1-based 顶点号: 合并后代表顶点号}。
-
-    R17-F5（R16-F6 的正确收敛物）：obj_peek 与 part_peek 的 qmap/remap 段逐字重复；
-    `components()` 是边列表并查集，与「按量化键合并重复坐标」不是一件事，别混用。
-    两消费方拿到 remap 后各自重建面拓扑（消费形态不同，不强并）。
-    量化键单源 weld_key（2026-12-02 P2 收口，round(x,4) 不再逐处硬写）。
-    """
-    qmap, remap = {}, {}
-    for i, (x, y, z) in enumerate(zip(xs, ys, zs), 1):
-        key = weld_key(x, y, z)
-        if key in qmap:
-            remap[i] = qmap[key]
-        else:
-            qmap[key] = i
-            remap[i] = i
-    return remap
-
-
 def emit_json(obj, path=None, echo=True):
     """检查脚本的标准出口：stdout 一份给人看，给了 `--json` 再落一份给机器读。
 
@@ -1325,7 +1012,9 @@ def stretch_stats(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
 
     全短边（keep 为空）时回退全量并置 `fell_back`，不静默 NaN。
     """
-    if _np is None:                       # 纯 stdlib 兜底：语义逐字对齐 numpy 分支
+    try:
+        import numpy as _np
+    except ImportError:
         return _stretch_stats_py(l0, l1, min_edge_mm, rel)
     l0 = _np.asarray(l0, dtype=float)
     l1 = _np.asarray(l1, dtype=float)

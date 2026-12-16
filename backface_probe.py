@@ -36,27 +36,11 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
-def _argv():
-    a = sys.argv
-    return a[a.index("--") + 1:] if "--" in a else []
-
-
-def _kv(argv):
-    out, i = {}, 0
-    while i < len(argv):
-        if argv[i].startswith("--"):
-            k = argv[i][2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            out[k.replace("-", "_")] = v
-        i += 1
-    return out
+from core.cli import payload as _argv, probe_options as _kv
 
 
 def load_obj(path):

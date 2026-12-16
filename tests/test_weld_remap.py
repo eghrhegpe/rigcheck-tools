@@ -17,6 +17,24 @@ BODY = Path(__file__).resolve().parent.parent / ".work/trials/t3_shells/fanai_�
 
 
 class TestWeldRemap(unittest.TestCase):
+    def test_shared_readers_keep_index_and_axis_conventions(self):
+        from core import mesh_io
+        import rigcheck_util
+        self.assertIs(rigcheck_util.load_obj_faces, mesh_io.load_obj_faces)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "small.obj"
+            path.write_text("mtllib m.mtl\nv 1 2 3\nv 0 0 1\nv 1 2 3\n"
+                            "vt 0 1\nvn 0 1 0\nf 1/1/1 2 3\n", encoding="utf-8")
+            nv, coords, faces, remap, count, meta = mesh_io.load_obj_faces(path, True)
+            self.assertEqual((nv, faces, count, meta), (3, [[1, 2, 3]], 2, (1, 1, "m.mtl")))
+            self.assertEqual(remap, {1: 1, 2: 2, 3: 1})
+            self.assertEqual(round4_remap_obj(path), (nv, remap, count))
+            self.assertEqual(round4_remap(zip(*coords)), ([0, 1, 0], 2))
+            verts, triangles = mesh_io.load_probe_obj(path)
+            self.assertEqual(verts[0], (1, -3, 2))
+            self.assertEqual(triangles, [[0, 1, 2]])
+            self.assertEqual(mesh_io.load_probe_obj(path, False)[0][0], (1, 2, 3))
+
     def test_round4_vs_distance_on_quantization_boundary(self):
         # 距离 2e-6 << 0.0001，但 round4 键分别是 0.0000 / 0.0001
         verts = [(0.000049, 0.0, 0.0), (0.000051, 0.0, 0.0)]

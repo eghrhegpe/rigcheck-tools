@@ -41,41 +41,12 @@ from mathutils import Vector
 VIEW_NAMES = ("front", "back", "left", "right")
 CULL = ["0"]       # 背面剔除开关（--cull 1 时开；双面着色会翻转背面法线，两种口径必须分开量）
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
-def _argv():
-    a = sys.argv
-    return a[a.index("--") + 1:] if "--" in a else []
-
-
-def _kv(argv):
-    out, i = {}, 0
-    while i < len(argv):
-        if argv[i].startswith("--"):
-            k = argv[i][2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            out[k.replace("-", "_")] = v
-        i += 1
-    return out
-
-
-def load_obj(path, zup=True):
-    vs, fs = [], []
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if line.startswith("v "):
-                p = line.split()
-                vs.append((float(p[1]), float(p[2]), float(p[3])))
-            elif line.startswith("f "):
-                fs.append([int(t.split("/")[0]) - 1 for t in line.split()[1:]])
-    if zup:                                # OBJ 是 Y-up，转到 Z-up 才立得正
-        vs = [(x, -z, y) for (x, y, z) in vs]
-    return vs, fs
+from core.cli import payload as _argv, probe_options as _kv
+from core.mesh_io import load_probe_obj as load_obj
 
 
 def view_setup(V):

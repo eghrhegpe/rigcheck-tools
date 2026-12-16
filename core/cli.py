@@ -216,3 +216,8 @@ def parse_probe_args(argv=None):
             pos.append(a)
         i += 1
     return pos, kv
+
+
+def probe_options(argv):
+    """Only named probe options, preserving the original last-value-wins behavior."""
+    return parse_probe_args(argv)[1]

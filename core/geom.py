@@ -4,8 +4,6 @@
 """
 import math
 
-import numpy as _np
-
 
 def seg_dist(p, a, b):
     """点到**骨线段**的距离（全仓唯一实现；单位跟随输入，米 / mm 都行）。
@@ -14,6 +12,7 @@ def seg_dist(p, a, b):
     退化骨（a==b）按点距算，不除零。float64 与 `rigcheck_util` 旧实现逐位一致
     （阈值都按它标定过，换算法等于换所有阈值）。
     """
+    import numpy as _np
     pp = _np.asarray(p, dtype=_np.float64)
     aa = _np.asarray(a, dtype=_np.float64)
     bb = _np.asarray(b, dtype=_np.float64)

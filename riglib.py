@@ -11,6 +11,7 @@ import os
 
 import numpy as np
 from limb_geom import side_of
+from proc_io import git_out  # legacy import path
 
 
 def mesh_children(arm):
@@ -837,22 +838,6 @@ def git_run(repo, *args, timeout=30):
         return cp.returncode, (cp.stdout or "").strip(), (cp.stderr or "").strip()
     except (OSError, _sp.SubprocessError) as exc:
         return 127, "", str(exc)
-
-
-def git_out(repo, *args, timeout=30):
-    """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
-
-    读文件名必须由调用方加 -z：不带 -z 时非 ASCII 名会被引号化成
-    "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
-    """
-    import subprocess as _sp
-    try:
-        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
-                     capture_output=True, text=True, encoding="utf-8",
-                     errors="replace", timeout=timeout)
-    except (OSError, _sp.SubprocessError):
-        return ""
-    return cp.stdout if cp.returncode == 0 else ""
 
 
 def read_json_or(p, default=None):
