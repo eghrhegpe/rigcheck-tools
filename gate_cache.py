@@ -15,7 +15,7 @@
 """
 from __future__ import annotations
 
-import riglib
+from proc_io import git_out as _git
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
 
 import hashlib
@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPOS = (".", "_rigcheck", "_rigcheck/reports") + ALL_VOLUMES
 CACHE_DIR = Path(os.environ.get("GATE_CACHE_DIR") or (HERE / ".gate_cache"))
-REV = "4"                      # 缓存格式版本：改缓存键语义时抬这个数
+REV = "5"                      # 缓存格式版本：改缓存键语义时抬这个数
                                # 3 (2026-12-09)：脏文件补 (size, mtime_ns)，同一批脏文件的再次改动不再复用旧判词
                                # 4 (2026-12-15)：table 闸只对 docs/ 与 _rigcheck/ 取指纹（见 GATE_PATHS），键语义变了
 
@@ -79,6 +79,16 @@ GATE_PATHS = {
 IGNORED_REPOS = ("_rigcheck/reports",)
 
 
+def repo_path(repo: str) -> Path:
+    """Resolve the documented nested or sibling asset repositories consistently."""
+    nested = ROOT / repo
+    if repo in ALL_VOLUMES and not nested.exists():
+        sibling = ROOT.parent / repo
+        if sibling.exists():
+            return sibling
+    return nested
+
+
 def _dirsig(p: Path, only=None) -> str:
     """顶层子目录名 + mtime 的摘要。
 
@@ -104,10 +114,6 @@ def _dirsig(p: Path, only=None) -> str:
     except OSError:
         return ""
     return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()[:12]
-
-
-def _git(repo, *args, **kw):
-    return riglib.git_out(repo, *args, **kw)
 
 
 def _dirty_sig(base: Path, raw: str) -> str:
@@ -149,7 +155,7 @@ def tree_key(scope=None, paths=None) -> str | None:
     repos = tuple(scope or REPOS)
 
     def one(repo: str):
-        p = ROOT / repo
+        p = repo_path(repo)
         if not (p / ".git").exists():
             return None
         head = _git(p, "rev-parse", "HEAD").strip()
@@ -160,7 +166,7 @@ def tree_key(scope=None, paths=None) -> str | None:
         tail = ["--", *lim] if lim else []
         dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", "-z", *extra, *tail)
         # -z 输出不带引号转义，路径能直接 stat；文本摘要与脏文件 sig 都用这一份输出
-        return (f"{repo}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
+        return (f"{repo}|{p}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
                 f"|{_dirty_sig(p, dirt)}|{_dirsig(p, lim)}")
 
     try:
@@ -186,7 +192,7 @@ def audit() -> list[str]:
         if "_rigcheck" not in scope:
             errs.append(f"{name}: 指纹不含 _rigcheck —— 改判据代码后仍会复用旧判词")
         for repo in scope:
-            p = ROOT / repo
+            p = repo_path(repo)
             if not p.exists():
                 continue                    # 没 clone：见 docstring，不算缺陷
             if not (p / ".git").exists():
@@ -199,7 +205,7 @@ def audit_missing() -> list[str]:
     out = []
     for _, scope in GATE_SCOPE.items():
         for repo in scope:
-            if not (ROOT / repo).exists() and repo not in out:
+            if not repo_path(repo).exists() and repo not in out:
                 out.append(repo)
     return out
 

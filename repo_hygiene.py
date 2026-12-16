@@ -19,7 +19,7 @@
     python repo_hygiene.py D:\\GameDev --json out.json # 机读
 """
 from __future__ import annotations
-import riglib
+from proc_io import git_out as _git
 
 import argparse
 import json
@@ -39,10 +39,6 @@ BIN = {".blend", ".blend1", ".glb", ".gltf", ".fbx", ".obj", ".mtl", ".vrm",
        ".psd", ".exr", ".hdr", ".wav", ".mp3", ".ogg", ".mp4", ".zip", ".7z",
        ".rar", ".bundle", ".sha256"}
 SKIP_DIR = {".git", "node_modules", "__pycache__", ".work"}
-
-
-def _git(repo, *args, **kw):
-    return riglib.git_out(repo, *args, **kw)
 
 
 def remote_of(repo: Path) -> str:

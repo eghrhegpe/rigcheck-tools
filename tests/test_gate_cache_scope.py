@@ -194,5 +194,23 @@ class ScopeTableTest(unittest.TestCase):
         self.assertIn("_rigcheck", GC.GATE_SCOPE["table"])
 
 
+class VolumeLayoutTest(unittest.TestCase):
+    def test_prefer_nested_then_sibling_and_keep_missing_distinct(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old_root = GC.ROOT
+            self.addCleanup(setattr, GC, "ROOT", old_root)
+            GC.ROOT = Path(tmp) / "main"
+            GC.ROOT.mkdir()
+            sibling = GC.ROOT.parent / "rigcheck-dist"
+            nested = GC.ROOT / sibling.name
+            self.assertEqual(GC.repo_path(sibling.name), nested)
+            sibling.mkdir()
+            self.assertEqual(GC.repo_path(sibling.name), sibling)
+            self.assertIsNone(GC.tree_key(scope=(sibling.name,)))
+            nested.mkdir()
+            self.assertEqual(GC.repo_path(sibling.name), nested)
+            self.assertEqual(GC.repo_path("_rigcheck"), GC.ROOT / "_rigcheck")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

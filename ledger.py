@@ -22,7 +22,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
-import riglib
+from proc_io import git_out as _git
 
 import argparse
 import json
@@ -36,10 +36,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 YELLOW_DIRTY = 150
 RED_DIRTY = 400
-
-
-def _git(repo, *args, **kw):
-    return riglib.git_out(repo, *args, **kw)
 
 
 def ledger_root(root: Path | None = None) -> Path:

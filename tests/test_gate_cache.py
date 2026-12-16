@@ -25,7 +25,7 @@ ROOT = gc.ROOT
 
 
 def _dirt(repo: str) -> str:
-    p = ROOT / repo
+    p = gc.repo_path(repo)
     extra = ["--ignored=matching"] if repo in gc.IGNORED_REPOS else []
     out = gc._git(p, "status", "--porcelain", *extra)
     return hashlib.sha1(out.encode("utf-8")).hexdigest()
@@ -33,7 +33,7 @@ def _dirt(repo: str) -> str:
 
 def _sig(repo: str) -> tuple[str, str]:
     """(工作树摘要, 顶层目录签名) —— 都是 HEAD 无关的。"""
-    return _dirt(repo), gc._dirsig(ROOT / repo)
+    return _dirt(repo), gc._dirsig(gc.repo_path(repo))
 
 
 def test_audit_has_no_gap():
@@ -64,17 +64,12 @@ def test_gate_code_change_is_visible_to_every_scope():
 
 def test_empty_dir_is_visible():
     """空目录 git 看不见、盘面看得见，dirsig 必须把它掀翻。"""
-    probe = ROOT / "rigcheck-dist" / "zz_空目录探针"
+    import tempfile
     sig_before = _sig("rigcheck-dist")
-    if probe.exists():                       # 上次跑崩留下的探针：先清，测试要幂等
-        probe.rmdir()
-    probe.mkdir(exist_ok=False)
-    try:
+    with tempfile.TemporaryDirectory(dir=gc.repo_path("rigcheck-dist"), prefix="zz_空目录探针"):
         sig_after = _sig("rigcheck-dist")
         assert sig_after[0] == sig_before[0], "空目录居然进了 git status（测不下去了）"
         assert sig_after[1] != sig_before[1], "空目录没进 dirsig——新资产目录会被判「没变化」"
-    finally:
-        probe.rmdir()
     assert _sig("rigcheck-dist") == sig_before, "空目录删掉后指纹没复原"
 
 
