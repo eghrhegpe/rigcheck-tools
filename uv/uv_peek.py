@@ -38,11 +38,16 @@ from mesh.mesh_topo import list_union_find, union_find  # noqa: E402
 # 贴图识别补 map_Ns/map_refl/map_d（Blender 重导出 MTL 用这两个键，曾少计 2 张 ⇒ textures_found=2）。
 # rev4（2026-12-03）：负索引归一修到 weld_shell_count（原先壳数恒 0），岛标签抽
 # uv_island_labels 单源（uv_island_stats 收编）；读数口径变更 → 旧读数按 revision 重算。
-UV_TOOL_REV = 4
+# rev5（2026-12-17）：UV 岛计数契约修复——改为「共享网格边 + 两端 UV 坐标连续」判连通；
+# 仅顶点接触、不同壳 UV 坐标重合、仅坐标相同的独立图块不再被并成一个岛。
+UV_TOOL_REV = 5
 
 # 换义的版本（不是修 bug）：跨过它的旧读数与现在的不可比，别只标"旧"。
 # r3 把岛数换成焊后口径（uv_islands_welded），原始岛数会因同坐标重复顶点虚高。
-UV_SEMANTIC_REVS = {3: "岛数改用焊后口径（uv_islands_welded），原始岛数不可与焊后并排"}
+UV_SEMANTIC_REVS = {
+    3: "岛数改用焊后口径（uv_islands_welded），原始岛数不可与焊后并排",
+    5: "UV 岛改为共享网格边+UV 端点连续口径（仅顶点接触/坐标重合不再并岛）",
+}
 
 
 def uv_semantic_gap(old_rev: int) -> list:
@@ -51,78 +56,153 @@ def uv_semantic_gap(old_rev: int) -> list:
             if old_rev < r <= UV_TOOL_REV]
 
 
-def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
-    """UV 岛角标签（岛口径唯一实现；R38-F43 把 uv_island_stats 收编到同源）。
-
-    口径：loop 邻接合并——
-    ①同面相邻角合并；②**同一网格顶点上 UV 坐标相同**的角合并（跨面共享同一
-    (顶点, round(uv,4)) 即同岛；坐标不同 = 缝，分成两岛）。
-    与 flowcheck（Blender 侧 round(uv,4) 坐标键）/ glb_uv_peek（round(uv,5)+世界坐标）
-    的坐标判等口径对齐，不再按 vt 索引判等——否则「同坐标、异 vt 索引」的重复 vt
-    会多分岛，AGENTS 的岛数闸门（>200）就会在缝多的资产上误判一档。
-    负索引（OBJ 相对索引，-1=末顶点）先按元素数归一再判等，避免 -1 与 +N 同实体被分到两岛。
-    2026-11-29 R10-F6 补上数岛；R11-F1 归一负索引并改坐标键。
-
-    weld_remap（可选）: {1-based 顶点 → 1-based 代表顶点}，来自
-    rigcheck_util.load_obj_faces 的 0.1mm 量化映射。给了就按「焊后顶点」数岛
-    （虚拟焊接，不改文件）；不给就是导出件原始索引口径。两个口径都要报，
-    因为未焊件的同坐标重复顶点会把岛数切碎虚高（v1su 1,408 → 278，v3 1,568 → 432），
-    而消费端只拿一个数时无法判断该跟哪个基准比。2026-12-02。
-
-    返回 (face_corners, count)：
-      face_corners 与 faces_v 同序；有效面是「逐角根 id」列表（根 id 在所有 union
-      结束后解析，可直接相等比较），被跳过的面（vt 缺失或角数 <3）为 None——
-      **按下标取、不要用「有效面计数器」错位**（R38-F41 同族教训）。
-      count = 去重根数 = 岛数。
-    """
+def _uv_face_loops(faces_v, faces_vt, vt, n_v, weld_remap=None):
+    """归一化逐面角点：返回与 faces_v 同序的 [(weld_v, (u4, v4)), ...] 或 None。"""
     n_vt = len(vt)
 
     def norm(idx, n):
-        # OBJ 正索引 1-based；负索引相对当前元素总数（-1 = 最后一个）
         return idx - 1 if idx > 0 else n + idx
 
-    face_loops = []
-    loops = []
+    out = []
     for fv, ft in zip(faces_v, faces_vt):
         if len(ft) < 3 or any(t is None for t in ft):
-            face_loops.append(None)
+            out.append(None)
             continue
-        ids = []
+        loops = []
+        ok = True
         for vi, ti in zip(fv, ft):
             v0 = norm(vi, n_v)
             if weld_remap:
-                # remap 的键是 1-based；归一后的 v0 是 0-based，换回再换出
                 v0 = weld_remap.get(v0 + 1, v0 + 1) - 1
             t0 = norm(ti, n_vt)
-            coord = (round(vt[t0][0], 4), round(vt[t0][1], 4)) if 0 <= t0 < n_vt else None
-            idx = len(loops)          # 角键编号与 loops 同步增长，等价旧的 len(parent)
-            loops.append((v0, coord))
-            ids.append(idx)
-        face_loops.append(ids)
+            if not (0 <= t0 < n_vt):
+                ok = False
+                break
+            u, v = vt[t0]
+            if not (math.isfinite(u) and math.isfinite(v)):
+                ok = False
+                break
+            loops.append((v0, (round(u, 4), round(v, 4))))
+        out.append(loops if ok else None)
+    return out
 
-    # 角键编号在 loops 里连续（0..len(loops)-1），建完再开数组并查集：
-    # 旧 lazy 字典每次 find 都 setdefault，60 万次多出 0.06s；这里根归并方向保持不变。
-    find, union = list_union_find(len(loops))
 
-    for ids in face_loops:
-        if not ids:
+def uv_topo_face_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
+    """拓扑 UV 岛逐面根标签：共享网格边且两端 UV 坐标连续才算同岛。
+
+    这是 UV 岛计数的唯一拓扑口径（rev5）：
+    - 只共享一个顶点、但无共享网格边的面，不并岛（仅顶点接触）；
+    - 不同独立壳即使 UV 坐标完全重合，也不并岛（不按坐标全局并查集）；
+    - 非流形共享边按 UV 端点坐标区分：UV 不同即分属不同岛。
+    返回 (face_root, count)；无效面（缺 vt/角数<3）为 None。
+    """
+    loops = _uv_face_loops(faces_v, faces_vt, vt, n_v, weld_remap)
+    nf = len(loops)
+    find, union = list_union_find(nf)
+    edge_owner = {}
+    for fi, lp in enumerate(loops):
+        if not lp:
             continue
-        for i in range(len(ids)):
-            union(ids[i], ids[(i + 1) % len(ids)])
-    corner_key = {}
-    for idx, key in enumerate(loops):
-        if key in corner_key:
-            union(corner_key[key], idx)
-        else:
-            corner_key[key] = idx
-    roots = [[find(i) for i in ids] if ids else None for ids in face_loops]
-    count = len({find(i) for i in range(len(loops))}) if loops else 0
+        n = len(lp)
+        for k in range(n):
+            a, b = lp[k], lp[(k + 1) % n]
+            (va, ca), (vb, cb) = a, b
+            if va == vb:
+                continue
+            if va < vb:
+                key = (va, vb, ca, cb)
+            else:
+                key = (vb, va, cb, ca)
+            if key in edge_owner:
+                union(fi, edge_owner[key])
+            else:
+                edge_owner[key] = fi
+    roots = [find(fi) if loops[fi] else None for fi in range(nf)]
+    count = len({r for r in roots if r is not None})
     return roots, count
+
+
+def uv_topo_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
+    """拓扑 UV 岛角标签（返回与旧 uv_island_labels 同形的 face_corners, count）。"""
+    roots, count = uv_topo_face_labels(faces_v, faces_vt, vt, n_v, weld_remap)
+    corners = []
+    for fi, lp in enumerate(_uv_face_loops(faces_v, faces_vt, vt, n_v, weld_remap)):
+        corners.append([roots[fi]] * len(lp) if lp else None)
+    return corners, count
+
+
+def uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap=None):
+    """UV 岛角标签（公共唯一实现；rev5 起按共享网格边 + UV 端点连续）。"""
+    return uv_topo_island_labels(faces_v, faces_vt, vt, n_v, weld_remap)
 
 
 def uv_island_count(faces_v, faces_vt, vt, n_v, weld_remap=None):
     """UV 岛数（薄包装；口径与签名说明见 uv_island_labels 单源实现）。"""
     return uv_island_labels(faces_v, faces_vt, vt, n_v, weld_remap)[1]
+
+
+def overlap_component_count(faces_v, faces_vt, vt, n_v, weld_remap=None, grid=64):
+    """UV 空间重叠连通区域数（近似：同栅格内不同 UV 岛的三角被并查集连起来）。
+
+    返回重叠连通区域数量（0 表示未发现不同岛之间的 UV 重叠）。
+    只统计不同拓扑岛的互相重叠；同一岛内相邻面共边不算重叠。
+    """
+    roots, _n = uv_topo_face_labels(faces_v, faces_vt, vt, n_v, weld_remap)
+    nf = len(faces_v)
+    loops = _uv_face_loops(faces_v, faces_vt, vt, n_v, weld_remap)
+    if grid <= 0:
+        return 0
+    cell_faces = {}
+    for fi, lp in enumerate(loops):
+        if not lp or roots[fi] is None:
+            continue
+        uv = [c for _v, c in lp]
+        # fan triangulation (quads/ngons)
+        for k in range(1, len(uv) - 1):
+            tri = [uv[0], uv[k], uv[k + 1]]
+            minx = min(p[0] for p in tri); maxx = max(p[0] for p in tri)
+            miny = min(p[1] for p in tri); maxy = max(p[1] for p in tri)
+            x0 = max(0, int(math.floor(minx * grid)))
+            x1 = min(grid - 1, int(math.floor(maxx * grid)))
+            y0 = max(0, int(math.floor(miny * grid)))
+            y1 = min(grid - 1, int(math.floor(maxy * grid)))
+            if x1 < x0 or y1 < y0:
+                continue
+            a, b, c = tri
+            for gx in range(x0, x1 + 1):
+                px = (gx + 0.5) / grid
+                for gy in range(y0, y1 + 1):
+                    py = (gy + 0.5) / grid
+                    d = ((b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]))
+                    if abs(d) < 1e-14:
+                        continue
+                    w1 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / d
+                    w2 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / d
+                    w3 = 1.0 - w1 - w2
+                    if w1 < -1e-9 or w2 < -1e-9 or w3 < -1e-9:
+                        continue
+                    key = (gx, gy)
+                    lst = cell_faces.get(key)
+                    if lst is None:
+                        cell_faces[key] = [fi]
+                    else:
+                        if fi not in lst:
+                            lst.append(fi)
+    # union faces sharing a raster cell with a different UV island root
+    find, union = union_find(nf)
+    involved = set()
+    for lst in cell_faces.values():
+        if len(lst) < 2:
+            continue
+        for i in range(len(lst)):
+            fi = lst[i]
+            for j in range(i + 1, len(lst)):
+                fj = lst[j]
+                if roots[fi] == roots[fj]:
+                    continue
+                involved.add(fi); involved.add(fj)
+                union(fi, fj)
+    return len({find(f) for f in involved})
 
 
 def weld_shell_count(faces_v, remap):
@@ -246,6 +326,10 @@ def main(path, json_out=None):
     nv3, _, faces3d, remap, weld_nv = rigcheck_util.load_obj_faces(path)
     weld_shells = weld_shell_count(faces3d, remap)
     islands_welded = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
+    # rev5 UV 岛计数契约：四类计数分开落盘，最终产物以 packed OBJ 拓扑口径为准。
+    raw_topo = uv_island_count(faces_v, faces_vt, vt, v_count)
+    welded_topo = uv_island_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
+    overlap_components = overlap_component_count(faces_v, faces_vt, vt, v_count, weld_remap=remap)
     dup_verts = nv3 - weld_nv
     dup_vert_pct = round(100.0 * dup_verts / max(1, nv3), 1)
     # rev2 的 islands/weld_shells>=10 通道会误报已焊件（v1su 278/26=10.7、dup 0.0%，
@@ -293,6 +377,7 @@ def main(path, json_out=None):
     print(f"  degenerate_vt={degenerate}   塌缩成一点的 UV 坐标数；>0 = 贴图上会出现细条纹")
     print(f"  uv_islands={islands}   UV 岛数；>{rigcheck_util.UV_ISLAND_GATE} = 岛太碎，不能按岛取色、不能按岛拆件")
     print(f"  uv_islands_welded={islands_welded}   把重合顶点焊起来后的岛数（判闸门用这个，防碎片虚高）")
+    print(f"  uv_topo_island_count={welded_topo}  packed_island_count={welded_topo}  overlap_component_count={overlap_components}  chart_count=None")
     print(f"  weld_shells={weld_shells}  dup_vert={dup_vert_pct}%   "
           f"(壳 = 3D 上连在一起的整块；壳少岛多 = 只是 UV 缝多，正常)")
     print(f"  mtllib={mtllib}  textures_found={tex_found}")
@@ -340,6 +425,12 @@ def main(path, json_out=None):
             # 焊后口径（虚拟焊接，不改文件）：消费端比较岛数用这个；`uv_islands` 保留
             # 原始导出口径供对账。两者差 = 同坐标重复顶点造成的虚高（rev3，2026-12-02）。
             "uv_islands_welded": islands_welded,
+            "chart_count": None,
+            "uv_topo_island_count": welded_topo,
+            "uv_topo_island_count_raw": raw_topo,
+            "packed_island_count": welded_topo,
+            "overlap_component_count": overlap_components,
+            "island_contract_rev": 1,
             "per_face_uv": per_face_uv,
             "weld_shells": weld_shells, "dup_vert_pct": dup_vert_pct,
             "weld_hint": island_inflated,

@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""test_uv_island_contract.py — UV 岛计数契约回归（rev5）。
+
+钉住：
+1) 不同独立壳 UV 坐标完全重合 → 2 个拓扑岛，但 1 个空间重叠连通区域；
+2) 镜像 UV / 同壳共边但 UV 不连续 → 2 个拓扑岛；
+3) 仅顶点接触且共享该顶点 UV → 不并岛（必须共享网格边）；
+4) 逐岛平移/缩放（模拟 pack）不改变拓扑岛数与 packed 口径；
+5) uv_peek JSON 同时输出 chart_count / uv_topo_island_count / packed_island_count /
+   overlap_component_count。
+"""
+import contextlib
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from uv import uv_peek  # noqa: E402
+
+
+def write_obj(path, verts, uvs, faces):
+    lines = [f"v {x} {y} {z}" for x, y, z in verts]
+    lines += [f"vt {u} {v}" for u, v in uvs]
+    lines += [f"f {' '.join(f'{vi}/{ti}' for vi, ti in f)}" for f in faces]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def parse_arrays(path):
+    fv, fvt, vt, nv, _mtl, _tex = uv_peek.parse_uv(str(path))
+    return fv, fvt, vt, nv
+
+
+def t_coincident_shells_overlap():
+    # 两块独立壳的四边面，3D 位置分开，UV 完全重合
+    verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+             (10, 0, 0), (11, 0, 0), (11, 1, 0), (10, 1, 0)]
+    uvs = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    faces = [[(1, 1), (2, 2), (3, 3), (4, 4)],
+             [(5, 1), (6, 2), (7, 3), (8, 4)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "coincident.obj", verts, uvs, faces)
+        fv, fvt, vt, nv = parse_arrays(p)
+        assert uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1] == 2
+        assert uv_peek.overlap_component_count(fv, fvt, vt, nv) == 1
+
+
+def t_mirror_and_uv_discontinuous_edge():
+    # 两块四边面共享网格边（3D 连续），但共享边两侧 UV 不连续（镜像 UV 各占同一方块）→ 2 岛
+    verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+             (2, 0, 0), (2, 1, 0)]
+    # 左面用 vt1-4；右面另用一套 vt5-8（共享边顶点2/3 的 UV 与左面不同 → 强制分岛）
+    uvs = [(0, 0), (1, 0), (1, 1), (0, 1),
+           (0, 0), (-1, 0), (-1, 1), (0, 1)]
+    faces = [[(1, 1), (2, 2), (3, 3), (4, 4)],
+             [(2, 5), (5, 6), (6, 7), (3, 8)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "mirror.obj", verts, uvs, faces)
+        fv, fvt, vt, nv = parse_arrays(p)
+        assert uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1] == 2
+
+
+def t_vertex_touch_not_merged():
+    # 两个三角形只共享顶点 0，且在该顶点使用同一 vt，但无共享网格边 → 仍 2 岛
+    verts = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0)]
+    uvs = [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)]
+    faces = [[(1, 1), (2, 2), (3, 3)], [(1, 1), (4, 4), (5, 5)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "vertex_touch.obj", verts, uvs, faces)
+        fv, fvt, vt, nv = parse_arrays(p)
+        assert uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1] == 2
+
+
+def t_pack_preserves_topo():
+    # 两个岛（2 个四边面共边但 UV 不连续）；把第二岛平移/缩放模拟 pack，岛数不变
+    verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+             (2, 0, 0), (2, 1, 0)]
+    uvs = [(0, 0), (1, 0), (1, 1), (0, 1),
+           (1.1, 0), (2.1, 0), (2.1, 1), (1.1, 1)]
+    faces = [[(1, 1), (2, 2), (3, 3), (4, 4)],
+             [(2, 5), (5, 6), (6, 7), (3, 8)]]
+    with tempfile.TemporaryDirectory() as td:
+        p1 = write_obj(Path(td) / "pre.obj", verts, uvs, faces)
+        fv, fvt, vt, nv = parse_arrays(p1)
+        c1 = uv_peek.uv_topo_island_labels(fv, fvt, vt, nv)[1]
+        # 对第二岛用的 vt（索引 5,6）做整体平移/缩放
+        vt2 = list(vt)
+        for idx in (4, 5, 6, 7):
+            u, v = vt2[idx]
+            vt2[idx] = (u * 0.5 + 0.25, v * 0.5 + 0.25)
+        p2 = write_obj(Path(td) / "post.obj", verts, vt2, faces)
+        fv2, fvt2, vt3, nv2 = parse_arrays(p2)
+        c2 = uv_peek.uv_topo_island_labels(fv2, fvt2, vt3, nv2)[1]
+        assert c1 == 2 and c2 == 2, (c1, c2)
+
+
+def t_peek_json_contract_fields():
+    verts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+             (10, 0, 0), (11, 0, 0), (11, 1, 0), (10, 1, 0)]
+    uvs = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    faces = [[(1, 1), (2, 2), (3, 3), (4, 4)],
+             [(5, 1), (6, 2), (7, 3), (8, 4)]]
+    with tempfile.TemporaryDirectory() as td:
+        p = write_obj(Path(td) / "contract.obj", verts, uvs, faces)
+        jp = p.with_suffix(".json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            uv_peek.main(str(p), json_out=str(jp))
+        d = json.loads(jp.read_text(encoding="utf-8"))
+        assert d["chart_count"] is None
+        assert d["uv_topo_island_count"] == 2
+        assert d["packed_island_count"] == 2
+        assert d["overlap_component_count"] == 1
+        assert d["island_contract_rev"] == 1
+        assert d["tool_rev"] == uv_peek.UV_TOOL_REV
+
+
+def main():
+    for fn in (t_coincident_shells_overlap, t_mirror_and_uv_discontinuous_edge,
+               t_vertex_touch_not_merged, t_pack_preserves_topo,
+               t_peek_json_contract_fields):
+        fn()
+        print("PASS %s" % fn.__name__)
+    print("5/5 PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
