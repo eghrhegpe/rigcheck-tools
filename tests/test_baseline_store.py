@@ -13,11 +13,18 @@ from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.p
 
 
 def _require_fixture():
-    """these two tests need real masks under reports/fixtures（280MB，料不进库）。"""
+    """these two tests need real masks under reports/fixtures（280MB，料不进库）。
+
+    只查目录存在不够：CI 上 manifest/sidecar 入了库、PNG mask 未入（大件料），
+    目录在但图缺 → record_views 回 missing 而不是跳过。必须查真实 mask 文件。
+    """
     fx = paths.fixture_root("pose_std_left1024")
-    if not fx.exists():
-        print(f"跳过（不算通过）：缺 {fx}（大件料不进库）")
-        raise __import__("unittest").SkipTest("缺 fixtures/shots/pose_std_left1024")
+    masks = V.resolve_views(fx)[0] if fx.exists() else {}
+    need = ("front", "back", "right")
+    if not all(k in masks and Path(masks[k]).is_file() for k in need):
+        missing = [k for k in need if k not in masks or not Path(masks[k]).is_file()]
+        print(f"跳过（不算通过）：{fx} 缺 mask {missing}（大件料不进库）")
+        raise __import__("unittest").SkipTest("缺 fixtures/shots/pose_std_left1024 的 PNG mask")
 
 
 def test_stable_hash_ignores_float_jitter():

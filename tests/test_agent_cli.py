@@ -84,9 +84,24 @@ class TestAgentCli(unittest.TestCase):
         self.assertIn("找不到", out)
 
     def test_evidence_and_specs(self):
-        rc, out = _run(["evidence", "--json"])
+        # 用临时 rigcheck-assets 树测口径（CI 资源区是 --sparse 只落 说明.md，没有 .work）
+        import shutil
+        from pathlib import Path
+        root = tempfile.mkdtemp()
+        old = CLI.API.ROOT
+        try:
+            d = os.path.join(root, "rigcheck-assets", "char", ".work", "s3_probe_demo")
+            os.makedirs(d)
+            for n in ("a.csv", "b.json", "c.png", "d.md"):
+                with open(os.path.join(d, n), "w", encoding="utf-8") as fh:
+                    fh.write("x")
+            CLI.API.ROOT = Path(root)
+            rc, out = _run(["evidence", "--json"])
+        finally:
+            CLI.API.ROOT = old
+            shutil.rmtree(root, ignore_errors=True)
         self.assertEqual(rc, 0)
-        self.assertGreaterEqual(json.loads(out)["count"], 1)
+        self.assertEqual(json.loads(out)["count"], 1)
         rc2, out2 = _run(["specs", "--json"])
         self.assertEqual(rc2, 0)
         rows = json.loads(out2)

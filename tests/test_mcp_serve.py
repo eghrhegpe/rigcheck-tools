@@ -201,13 +201,29 @@ class TestRunAndEvidence(unittest.TestCase):
         self.assertIn("mesh_figure", o["stdout"])
 
     def test_evidence_index(self):
-        o = A.evidence_index()
+        # 用临时 rigcheck-assets 树测口径（CI 资源区是 --sparse 只落 说明.md，没有 .work）
+        import shutil
+        from pathlib import Path
+        root = tempfile.mkdtemp()
+        old = A.ROOT
+        try:
+            d = os.path.join(root, "rigcheck-assets", "char", ".work", "s3_probe_demo")
+            os.makedirs(d)
+            for n in ("a.csv", "b.json", "c.png", "d.md", "e.txt"):
+                with open(os.path.join(d, n), "w", encoding="utf-8") as fh:
+                    fh.write("x")
+            os.makedirs(os.path.join(root, "rigcheck-assets", "char", ".work", "unrelated"))
+            A.ROOT = Path(root)
+            o = A.evidence_index()
+        finally:
+            A.ROOT = old
+            shutil.rmtree(root, ignore_errors=True)
         self.assertTrue(o["ok"])
-        self.assertGreaterEqual(o["count"], 1)
+        self.assertEqual(o["count"], 1)
         for e in o["entries"]:
             self.assertIn("dir", e)
-            self.assertEqual(set(e["counts"]), {"csv", "json", "png", "md"})
-            self.assertIsInstance(e["key_files"], list)
+            self.assertEqual(e["counts"], {"csv": 1, "json": 1, "png": 1, "md": 1})
+            self.assertEqual(e["key_files"], ["a.csv", "b.json", "d.md"])
 
 
 class TestSpecsAndServer(unittest.TestCase):
