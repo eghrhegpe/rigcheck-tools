@@ -61,10 +61,16 @@ for name, meta in RT.TOOLS.items():
 ok("台账 entry 全部合法", not bad, "；".join(bad[:6]))
 
 # 反向：raw 只该给「真能直跑」的 runner
-kinds = {k: RT.runner_kind(m) for k, m in RT.TOOLS.items()}
+kinds, unknown = {}, []
+for name, meta in RT.TOOLS.items():
+    try:
+        kinds[name] = RT.runner_kind(meta)
+    except ValueError:
+        unknown.append(f"{name}={meta.get('runner')!r}")
+ok("台账 runner 全部合法", not unknown, "；".join(unknown))
 wrong_raw = [k for k, m in RT.TOOLS.items()
-             if m.get("entry") == "raw" and kinds[k] not in
-             ("python", "blender_file", "blender_script")]
+             if m.get("entry") == "raw" and kinds.get(k) not in
+             ("python", *RT.BLENDER_KINDS)]
 ok("raw 只挂在可直跑的 runner 上", not wrong_raw, "；".join(wrong_raw[:6]))
 
 print("%d/%d" % (N[0] - len(FAIL), N[0]))

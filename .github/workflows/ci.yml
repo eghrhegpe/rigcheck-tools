@@ -75,6 +75,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 工具开发预检（与本地同一入口）
+        run: |
+          python -m pip install -r main/_rigcheck/requirements-ci.txt
+          python main/_rigcheck/devcheck.py tools
+          python main/_rigcheck/tests/test_devcheck.py
+
       - name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
         run: |
           THREE_VERSION=$(cat main/_rigcheck/defect_viewer/THREE_VERSION | tr -d '[:space:]')
@@ -91,7 +97,6 @@ jobs:
 
       - name: 真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调用）
         run: |
-          python -m pip install -r main/_rigcheck/requirements-ci.txt
           echo "python $(python -V 2>&1) | uid=$(id -u) | shm=$(df -h /dev/shm | tail -1)"
           python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
           set +e
@@ -568,6 +573,6 @@ jobs:
           echo "::error::quickcheck 未按预期判出（rc=$rc）"
           exit 1
 
-      - name: pkgcheck（打包/README/样例 三者自洽）
-        run: python run.py pkgcheck
+      - name: 单仓试用预检（与本地同一入口）
+        run: python devcheck.py demo
         working-directory: rigcheck

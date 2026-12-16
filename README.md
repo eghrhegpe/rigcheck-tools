@@ -58,6 +58,20 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 
 改完文档、样例或打包配置，跑一条 `python3 _rigcheck/run.py pkgcheck` 自检：它会重新核依赖声明、console 入口、样例 sha、样例真跑结果，以及本 README 里命令指向的文件是否还在。红项会直接砸掉上面这段快速开始。加 `--venv` 更狠：现建一个空 venv、`pip install -e` 装一遍、再用装出来的 `rigcheck` 跑样例（需联网，约半分钟）。
 
+### 换机器开发：先跑所需档位
+
+在工具仓目录，用实际开发的 Python 执行。只预检，不替你安装、拉仓或修改读数；退出 1 表示所选档位缺前置。
+
+| 我要做什么 | 启动前跑什么 |
+|---|---|
+| 单仓试用 | `python devcheck.py demo`：公开样例与打包 |
+| 改工具并跑专项 | 装 `requirements-ci.txt` 后跑 `python devcheck.py tools`：依赖版本和完整工具注册表；和 CI 同入口 |
+| 跨仓跑真实资产 | 六仓按 REPO_MAP 选 A 或 B，然后跑 `python devcheck.py assets`：另核独立仓、模型字节和实际选中的 Blender 5.2+ 可执行文件 |
+
+复现交给下一台机器时，用 `python devcheck.py assets --json > workspace.json` 保存六仓 HEAD；
+换机检出相同提交后用 `python devcheck.py assets --expect workspace.json` 拒绝缺仓、SHA 漂移或脏树。
+这不是整仓质量验收，后续仍按需要跑 `doctor` 或资产闸门。`bpy` 环境能读工程并不代表 `blender -b` 可执行文件到位。
+
 ### 跑整仓（需要资源区或成品区仓）
 
 ```bash
