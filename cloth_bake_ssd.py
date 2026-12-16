@@ -3,7 +3,7 @@
 
 ⚠ 2026-12-12 实测：按「旋转+平移+权重」交替最小二乘解不出可用结果——
 45° 段重建误差 190–220mm（逐骨旋转拟合是 19mm），比被替代的方案更差。
-根因：缺「按运动聚类再配骨」这一步，光有 Kabsch 和权重最小二乘不收敛。
+待验证因素：运动聚类与配骨；焊点中心旧版误用坐标和，修正后尚未复跑整段。
 保留作负向记录，不要当交付工具用。
  — 布料解算 → 骨骼动画，用 SSD（Smooth Skinning Decomposition）联合求解
 
@@ -26,7 +26,6 @@ import numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
-from core.cloth_weld import weld_for_cloth
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -122,10 +121,28 @@ print("BONES", len(BONES))
 
 # ---------- 焊点 + 权重映射 ----------
 def weld(ob, tol=5e-5):
-    new, centers, inv = weld_for_cloth(ob, sc.collection, tol, average=False)
+    me = ob.data
+    co = np.array([v.co[:] for v in me.vertices])
+    key = np.round(co / tol).astype(np.int64)
+    _u, inv, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    centers = np.zeros((len(counts), 3))
+    np.add.at(centers, inv, co)
+    centers /= counts[:, None]  # 缝上的重复顶点用组均值，不能把坐标相加后当位置。
     members = {}
     for vi, wi in enumerate(inv):
         members.setdefault(int(wi), []).append(vi)
+    faces = []
+    for p in me.polygons:
+        f = [int(inv[i]) for i in p.vertices]
+        if len(set(f)) >= 3:
+            faces.append(f)
+    nm = bpy.data.meshes.new(ob.name + "_weld")
+    nm.from_pydata([tuple(c) for c in centers], [], faces)
+    nm.update()
+    new = bpy.data.objects.new(ob.name + "_WELD", nm)
+    new.matrix_world = ob.matrix_world.copy()
+    sc.collection.objects.link(new)
     return new, centers, members
 
 

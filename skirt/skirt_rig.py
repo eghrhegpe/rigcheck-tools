@@ -469,6 +469,30 @@ def main() -> int:
                     moved += 1
                 print("SKIRT detach %s z=[%.3f,%.3f] 摘大腿 %d 顶点 -> %s"
                       % (ob.name, d0, d1, moved, wname))
+    if o.get("strict-weight-budget"):
+        from weight.bind_contract import constrain
+        from rig.rig_profile import WEIGHT_MAX_INFLUENCES
+        deform = {b.name for b in arm.data.bones if b.use_deform}
+        for ob, sel in zip(parts, SEL):
+            groups = {g.index: g for g in ob.vertex_groups if g.name in deform}
+            by_name = {g.name: g for g in groups.values()}
+            for v in ob.data.vertices:
+                if sel is not None and v.index not in sel:
+                    continue
+                groups_here = [groups[g.group] for g in v.groups if g.group in groups]
+                weights = [(groups[g.group].name, g.weight) for g in v.groups
+                           if g.group in groups and g.weight > 0]
+                thigh_mass = sum(w for n, w in weights if n in thigh_names)
+                if len(weights) <= WEIGHT_MAX_INFLUENCES and thigh_mass <= follow_front + 1e-6:
+                    continue
+                fixed = constrain([weights], deform, mass_cap=(thigh_names, follow_front))[0]
+                if weights and not fixed:
+                    print(f"SKIRT WEIGHT_BUDGET_INFEASIBLE {ob.name} v{v.index}", file=sys.stderr)
+                    return 2
+                for g in groups_here:
+                    g.remove([v.index])
+                for name, value in fixed:
+                    by_name[name].add([v.index], value, "REPLACE")
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print(f"SKIRT chains={chains_n} segs={segs_n} bones={chains_n * segs_n + 1} "
           f"parts={len(parts)} verts={sum(len(x.data.vertices) for x in parts)} "

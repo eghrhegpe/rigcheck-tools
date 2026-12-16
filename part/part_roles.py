@@ -38,30 +38,6 @@ _NAME_HINTS = (
     ("lash", "skin_head"), ("glint", "skin_head"), ("mouth", "skin_head"),
 )
 
-_FAMILY = (
-    ("head", ("DEF-spine.005", "DEF-spine.006")),
-    ("spine", ("DEF-spine", "DEF-spine.001", "DEF-spine.002",
-               "DEF-spine.003", "DEF-spine.004")),
-    ("pelvis", ("DEF-pelvis",)),
-    ("thigh", ("DEF-thigh",)),
-    ("shin", ("DEF-shin",)),
-    ("foot", ("DEF-foot", "DEF-toe")),
-    ("breast", ("DEF-breast",)),
-    ("shoulder", ("DEF-shoulder",)),
-    ("upper_arm", ("DEF-upper_arm",)),
-    ("forearm", ("DEF-forearm",)),
-    ("hand", ("DEF-hand", "DEF-palm")),
-    ("finger", ("DEF-thumb", "DEF-f_index", "DEF-f_middle", "DEF-f_ring", "DEF-f_pinky")),
-    ("hair", ("DEF-hair_",)),
-)
-
-
-def family(bone: str) -> str:
-    for fam, prefixes in _FAMILY:
-        for p in prefixes:
-            if bone == p or bone.startswith(p):     # DEF-hair_ 这类前缀本身带下划线，别再补
-                return fam
-    return "other"
 
 
 def bone_families(bones) -> dict:
@@ -83,7 +59,7 @@ def _bones_fam(f: dict, fam: str) -> float:
     return sum(w for n, w in f.get("top_bones", []) if family(n) == fam)
 
 
-def propose(f: dict) -> dict:
+def propose(f: dict, *, head_region=False) -> dict:
     """特征 → (role, conf, why)。几何与权重的「矛盾」显式写进 why，不静默选一边。"""
     n = f["name"]
     v = f["verts"]
@@ -91,7 +67,9 @@ def propose(f: dict) -> dict:
     hint = name_hint(n)
     why = []
     has_w = bool(f.get("top_bones"))
-    if (not has_w) and (n.lower().startswith("wgt") or (v < 64 and f.get("zspan", 1) < 0.05)):
+    small_fragment = v < 64 and zs < 0.05
+    if not has_w and (n.lower().startswith("wgt")
+                      or (small_fragment and not (hint == "skin_head" and head_region))):
         return dict(role="control", conf="high", why=["控件件（WGT 命名或无权重小件）"],
                     families={}, side=f.get("side", "L"))
 
@@ -99,6 +77,8 @@ def propose(f: dict) -> dict:
     role, conf = (hint or "unknown"), ("mid" if hint else "low")
     if hint:
         why.append("名提示 %s → %s" % (n, hint))
+        if hint == "skin_head" and head_region and small_fragment:
+            why.append("小件有头部命名和头骨近邻证据，不按尺寸视为控件")
     if hint:
         # 几何校验：名字说「上衣」却纵跨 0.7H，就是裙子/连体衣
         if hint == "cloth_upper" and zs >= 0.60 and f["bbox"][4] < 0.30 * f.get("height", 1):
@@ -192,6 +172,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import re as _re
 
+from rig.bind_semantics import legacy_family as family  # noqa: E402
+
 
 try:                                      # 唯一口径（core/side.py）；族目录引导没跑时回退同款正则
     from core.side import side_of_name as _side_of_name
@@ -257,13 +239,18 @@ def _expand(tag: str, side: str, fams: dict, bones) -> set:
     return out
 
 
-def zone_for(role: str, side: str, bones) -> set | None:
+def zone_for(role: str, side: str, bones, *, rig=None) -> set | None:
     """角色 → 骨集合。允许两侧的族（肩/臂/腿）两侧都给：顶点自己的距离会选对边
     （芦花外套实测：只给一侧时右袖 529 顶点被拉成三角披风）。"""
     tags = _ROLE_FAMILIES.get(role)
     if tags is None or not tags:
         return None
-    fams = bone_families(bones)
+    from rig.bind_semantics import expand
+    use_normalized = rig is not None and rig["profile"] != "numbered"
+    fams = {} if use_normalized else bone_families(bones)
+
+    def resolve(tag, sd):
+        return expand(tag, sd, rig) if use_normalized else _expand(tag, sd, fams, bones)
     # 哪些骨族「两侧都给」：合并成一件的布件必须给（裙子要两条腿、外套要两只袖），
     # 但**上衣的臂骨只给本侧**——card1 cloth_top 实测两侧全给会把胸前顶点分给对侧
     # 上臂，G6t 从 1.72× 抬到 2.58×（ADR §十八）。
@@ -272,9 +259,9 @@ def zone_for(role: str, side: str, bones) -> set | None:
     for t in tags:
         if t in both_tags:
             for sd in ("L", "R"):
-                out |= _expand(t, sd, fams, bones)
+                out |= resolve(t, sd)
         else:
-            out |= _expand(t, side, fams, bones)
+            out |= resolve(t, side)
     return {b for b in out if b in set(bones)} or None
 
 

@@ -405,7 +405,8 @@ def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30):
     return (max(xs) - min(xs)) >= ratio * char_h
 
 
-def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False):
+def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False,
+                    *, semantic_bones=None):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
 
     为什么（card1 H3.5 实测）：比例骨架的上臂骨从肩点斜穿胸腔内侧，胸/腰顶点到骨段
@@ -414,6 +415,8 @@ def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False)
     """
     if part_name.startswith("hand"):
         # 手件只许臂链：手上被平均进来的脊柱权重会让「手随躯干、腕随手」撕开
+        if semantic_bones is not None:
+            return {n for n in wl if semantic_bones[n]["family"] != "spine"}
         return {n for n in wl if not n.startswith("DEF-spine")}
     if allow_arm:
         # 只对「几何上真包住手臂」的上衣放行（arm_reach 判定），不对整类放行
@@ -422,6 +425,9 @@ def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False)
         # 袖类必须留臂骨：按名字一刀切会把 `sleeve_trim_*` 的臂骨摘掉，
         # 袖口只剩 spine.003/.004 → 抬臂不动（跟随 105mm 的来源，ADR §二十）。
         return set(wl)
+    if semantic_bones is not None:
+        arms = {"shoulder", "upper_arm", "forearm", "hand", "finger"}
+        return {n for n in wl if semantic_bones[n]["family"] not in arms}
     return {n for n in wl if not n.startswith(ARM_BONE_PREF)}
 
 
@@ -521,7 +527,7 @@ def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
 
 
 def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
-            roles=False, autobreadth=False, manifest=None, fold_bbones="") -> dict:
+            roles=False, autobreadth=False, manifest=None, fold_bbones="", trace_path=None, semantic=False) -> dict:
     """把所有网格的权重**清空重建**，落盘。
 
     `stitch` 默认 **关**：card1 H3.5 实测「同位置跨件取平均」反而更坏（1.09× → 122×）——
@@ -538,6 +544,12 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     #  WGT 控件 32 顶点件一进整模重建就 AttributeError）
     seg = {b.name: (np.array((mw_a @ b.head_local)[:], dtype=float),
                     np.array((mw_a @ b.tail_local)[:], dtype=float)) for b in arm.data.bones}
+    if trace_path or semantic:
+        from rig.bind_semantics import Bone, inspect, part_side
+        from weight.bind_contract import audit, mesh_plan, trace_part
+        rig = inspect([Bone(b.name, b.parent.name if b.parent else None,
+                            tuple(mw_a @ b.head_local), b.use_deform) for b in arm.data.bones])
+        trace_rows = {}
     rigid_names = set()
     stat = {"breadth": {}, "parts": 0, "rigid": 0, "verts": 0, "zero": 0, "min_sum": 1.0,
             "no_zone": [], "max_inf": 0, "stitched": 0}
@@ -556,11 +568,18 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         allz = [(m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices]
         H = (max(allz) - min(allz)) if allz else 1.0
         feats, raw_feats = {}, {}
+        head_segments = ([seg[n] for n, row in rig["bones"].items() if row["family"] == "head"]
+                         if semantic else [])
         for m in meshes:
             f = pf.features_for(m, H, bones)
             if f:
                 raw_feats[m.name] = f
-                feats[m.name] = pr.propose(f)
+                head_region = False
+                if head_segments and pr.name_hint(m.name) == "skin_head" and f["verts"] < 64:
+                    bb = f["bbox"]
+                    center = np.array([(bb[i] + bb[i + 1]) * 0.5 for i in (0, 2, 4)])
+                    head_region = min(_pdist(center, a, b) for a, b in head_segments) <= 0.10 * H
+                feats[m.name] = pr.propose(f, head_region=head_region)
         stat["roles"] = {n: p["role"] for n, p in feats.items()}
         stat["role_conf"] = {c: sum(1 for p in feats.values() if p["conf"] == c)
                             for c in ("high", "mid", "low")}
@@ -571,19 +590,27 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
     _char_h = float(_allz.max() - _allz.min())
     for o in meshes:
         bdec = "role"
+        pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
+        side_check = part_side(pts, o.name, rig) if trace_path or semantic else None
         if feats is not None:
             p = feats.get(o.name) or {}
-            wl = pr.zone_for(p.get("role", "unknown"), p.get("side", "L"), bones) if p else None
+            chosen_side = p.get("side", "L")
+            if semantic and side_check["geometry"] in ("L", "R"):
+                capability = {"shoe": "leg_chain", "skin_leg": "leg_chain", "skin_arm": "arm_chain"}
+                cap = capability.get(p.get("role"))
+                if cap and side_check["geometry"] in rig["capabilities"][cap]:
+                    chosen_side = side_check["geometry"]
+            wl = pr.zone_for(p.get("role", "unknown"), chosen_side, bones, rig=rig if semantic else None) if p else None
             if mrows:
                 import breadth_manifest as bm
                 fp = bm.fingerprint(raw_feats.get(o.name, {}), len(o.data.vertices))
                 row = bm.match(mrows, o.name, fp)
                 bdec = bm.decide(row)
-                if bdec == "broad" and wl:
+                if bdec == "broad" and wl and not semantic:
                     role_b = ("cloth_coat" if p.get("role") in ("cloth_upper", "cloth_coat")
                               else p.get("role"))
                     wl = pr.mirrored(pr.zone_for(role_b, p.get("side", "L"), bones) or wl, bones)
-                elif bdec == "legacy":
+                elif bdec == "legacy" and not semantic:
                     lw = zone_bones(o.name, bones)
                     if lw:
                         wl = lw
@@ -594,21 +621,29 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         # 记「这件实际用了哪个档」：跨尺交叉验证必须知道链用的是哪一档，
         # 否则会把「档不同」误判成「尺差」（kimono_01/02、unicorn 就是这么误判的）
         o["rig_breadth"] = bdec
+        if trace_path:
+            requested = None if wl is None else set(wl)
         if wl is None or len(wl) == 0:
             # 空集不是「白名单为空」而是「白名单里的骨这具骨架一个都没有」（rig_stub 的
             # 19 骨没有 DEF-spine.001..004 这族名字，`head` 档就返回空集）。按「无档」处理，
             # 否则下一行 sorted(wl)[0] 直接 IndexError（2026-12-14 芳乃实测）。
-            wl = set(bones)
+            wl = set() if semantic else set(bones)
             stat.setdefault("no_zone", []).append(o.name)
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
-        wl = strip_arm_bones(o.name, wl, _role,
-                             allow_arm=((_role == "cloth_upper" and arm_reach(
-                                 float(max((o.matrix_world @ v.co)[0] for v in o.data.vertices)
-                                       - min((o.matrix_world @ v.co)[0] for v in o.data.vertices)),
-                                 _char_h)) or arm_in_geometry(o, _char_h)))
+        allow_arm = ((len(pts) and _role == "cloth_upper" and arm_reach(
+            float(max((o.matrix_world @ v.co)[0] for v in o.data.vertices)
+                  - min((o.matrix_world @ v.co)[0] for v in o.data.vertices)),
+            _char_h)) or arm_in_geometry(o, _char_h))
+        if trace_path:
+            before_filter = set(wl)
+        wl = strip_arm_bones(o.name, wl, _role, allow_arm=allow_arm,
+                             semantic_bones=rig["bones"] if semantic and rig["profile"] == "generic" else None)
+        if trace_path:
+            after_filter = set(wl)
         stat["parts"] += 1
-        pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
-        if len(pts) <= RIGID_MAX_VERTS:
+        if semantic and (not wl or not len(pts)):
+            plan, method = [[] for _ in pts], "no_candidates"
+        elif len(pts) <= RIGID_MAX_VERTS:
             ctr = pts.mean(axis=0)
             cands = [(n, _pdist(ctr, *seg[n])) for n in wl if n in seg]
             if cands:
@@ -618,9 +653,13 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             else:
                 near = sorted(seg)[0]      # 白名单被 strip 空：退回最近骨，别崩
             plan = [[(near, 1.0)] for _ in pts]
+            if trace_path:
+                method = "rigid" if cands else "rigid_fallback"
             stat["rigid"] += 1
             rigid_names.add(o.name)
         else:
+            if trace_path:
+                method = "distance"
             plan = plan_part(pts, wl, seg, k=k, power=power)
             if autobreadth and feats is not None and (feats.get(o.name) or {}).get("role") in pr.CLOTH_ROLES:
                 wl2 = pr.mirrored(wl, bones)
@@ -637,6 +676,16 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
                             plan, wl = plan2, wl2
                         stat.setdefault("autobreadth", []).append(
                             (o.name, round(s1, 2), round(s2, 2), pick))
+        if trace_path:
+            trace_rows[o.name] = dict(vertices=len(pts), requested=requested,
+                                      before_filter=before_filter, after_filter=after_filter,
+                                      final_candidates={near} if method.startswith("rigid") else set(wl),
+                                      method=method, initial_zero=sum(not any(w > 0 for _, w in r) for r in plan),
+                                      role=(feats or {}).get(o.name),
+                                      geometric_sleeve=bool(allow_arm), breadth=bdec,
+                                      side=side_check)
+            if semantic:
+                trace_rows[o.name]["chosen_side"] = chosen_side
         plans.append((o, plan, wl))
     if stitch:
         stat["stitched"] = stitch_plans([(o, plan) for o, plan, _w in plans],
@@ -670,6 +719,27 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         # 平滑会把邻点的第 5/6 根骨带进来，超出引擎 4 影响预算，所以抹完必须重新截断
         stat["capped"] = cap_influences([o for o in meshes if o.name not in rigid_names], k)
         stat["smooth"] = int(smooth)
+    if trace_path:
+        deform = set(bones)
+        rows = {}
+        for o in meshes:
+            d = trace_rows[o.name]
+            actual = audit(mesh_plan(o), deform, allowed=d["final_candidates"])
+            evidence = {key: d.pop(key) for key in ("role", "geometric_sleeve", "breadth", "side")}
+            if semantic:
+                evidence["chosen_side"] = d.pop("chosen_side")
+                arm_sides = {rig["bones"][b]["name_side"] for b in d["final_candidates"]
+                             if b in rig["bones"] and rig["bones"][b]["family"] == "upper_arm"}
+                if (evidence["geometric_sleeve"] and evidence["side"]["geometry"] == "both"
+                        and (evidence["role"] or {}).get("role") == "cloth_upper"
+                        and len(arm_sides & {"L", "R"}) < 2):
+                    evidence["warnings"] = ["BILATERAL_SLEEVE_UNDERMODELED"]
+            rows[o.name] = trace_part(**d, written_zero=actual["zero"]) | evidence | {"written": actual}
+        from hashlib import file_digest
+        with open(bpy.data.filepath, "rb") as source:
+            source_sha = file_digest(source, "sha256").hexdigest()
+        write_json(trace_path, {"rev": 1, "source_sha256": source_sha, "rig": rig, "parts": rows, "smooth": smooth,
+                                "stitch": bool(stitch), "candidate_limit": k, "semantic_mode": bool(semantic)})
     stats = sum_stats(sums_all)
     stat.update(stats)
     print(f"REBUILD parts={stat['parts']} verts={stat['verts']} rigid={stat['rigid']} "
@@ -1131,7 +1201,16 @@ def main(argv=None) -> int:
         print("NO_ARMATURE")
         return 2
     meshes = _meshes()
-    if o.get("report") or not o.get("fix"):
+    if not meshes and any(o.get(key) for key in ("rebuild", "reheat", "keep", "fix")):
+        print("NO_SKIN_MESH：场景有骨架，但无带 Armature 修改器的网格；先关联网格，再计算权重。", file=sys.stderr)
+        return 2
+    if o.get("semantic-rig"):
+        mismatched = [m.name for m in meshes
+                      if [mod.object for mod in m.modifiers if mod.type == "ARMATURE"] != [arm]]
+        if mismatched:
+            print(f"AMBIGUOUS_SKIN_RIG：下列网格并非只连选定骨架：{mismatched[:8]}", file=sys.stderr)
+            return 2
+    if o.get("report") or (not o.get("fix") and not o.get("audit-contract")):
         report(arm, meshes, o.get("json"))
     if o.get("reheat"):
         out = o.get("out")
@@ -1139,6 +1218,13 @@ def main(argv=None) -> int:
             print("--reheat 需要 --out", file=sys.stderr)
             return 2
         reheat(arm, meshes, out, keep_hair=bool(o.get("keep-hair")))
+    if o.get("audit-contract"):
+        from weight.bind_contract import audit, mesh_plan
+        deform = {b.name for b in arm.data.bones if b.use_deform}
+        write_json(o["audit-contract"], {"rev": 1, "parts": {
+            mesh.name: {"vertices": len(mesh.data.vertices)} | audit(mesh_plan(mesh), deform)
+            for mesh in meshes}})
+        return 0
     if o.get("probe"):
         deform = {b.name for b in arm.data.bones if b.use_deform}
         tot = cov = 0
@@ -1175,6 +1261,9 @@ def main(argv=None) -> int:
         if not out:
             print("--rebuild 需要 --out", file=sys.stderr)
             return 2
+        if o.get("semantic-rig") and (not o.get("roles") or o.get("manifest")):
+            print("--semantic-rig 需要 --roles，且不能与旧宽窄清单混用", file=sys.stderr)
+            return 2
         st = rebuild(arm, meshes, out, k=int(o.get("k", 4)),
                      power=float(o.get("power", 4.0)),
                      stitch=bool(o.get("stitch")),
@@ -1182,7 +1271,8 @@ def main(argv=None) -> int:
                      autobreadth=bool(o.get("autobreadth")),
                      smooth=int(o.get("smooth", 0) or 0),
                      manifest=str(o.get("manifest") or "") or None,
-                     fold_bbones=str(o.get("fold-bbones") or ""))
+                     fold_bbones=str(o.get("fold-bbones") or ""),
+                     trace_path=o.get("trace"), semantic=bool(o.get("semantic-rig")))
         if o.get("json"):
             import json as _json
             from pathlib import Path as _P

@@ -24,6 +24,15 @@ class LegacySnapshotTest(unittest.TestCase):
     def test_empty_bone_is_other(self):
         self.assertEqual(p.zone_of("", 0.4, 0.6, H), "other")
 
+    def test_unmeasured_head_gap_serializes_as_null(self):
+        import json
+        self.assertEqual(
+            json.dumps({"head_gap_mm": p._head_gap_readout_mm(float("inf"))}, allow_nan=False),
+            '{"head_gap_mm": null}',
+        )
+        self.assertEqual(p._head_gap_readout_mm(0.01234), 12.3)
+        self.assertEqual(p._head_gap_readout_mm(0.0), 0.0)
+
     def test_geo_zone_exists(self):
         self.assertTrue(hasattr(p, "geo_zone"), "无骨架分支未落地：缺 geo_zone")
 

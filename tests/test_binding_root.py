@@ -279,6 +279,72 @@ class T6_线内版本链(unittest.TestCase):
         self.assertTrue(v["sym_animated"]["referenced"], "默认交付件被当成没引用（服装别名对不上）")
         self.assertTrue(v["school_v4"]["referenced"])
 
+class T7_工程归属(unittest.TestCase):
+    """交付文件按同一台账块配对，不能借另一套服装或另一版工程。"""
+
+    def _scan(self, *, school_source, primary_outfit="私服", invar=False):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = root / ASSET
+            casual = d / "私服" / slots.DELIVER_CANON
+            school = d / "制服" / slots.DELIVER_CANON
+            for folder in (casual, school):
+                folder.mkdir(parents=True)
+            (casual / "casual.blend").write_bytes(b"BLENDER")
+            if school_source:
+                (school / "school.blend").write_bytes(b"BLENDER")
+            files = {
+                "primary_outfit": primary_outfit,
+                "stage": "S5",
+                "blend": f"私服/{slots.DELIVER_CANON}/casual.blend",
+                "glb": f"私服/{slots.DELIVER_CANON}/casual.glb",
+                "outfits": {"制服": {
+                    "stage": "S5",
+                    "blend": f"制服/{slots.DELIVER_CANON}/school.blend",
+                    "glb": f"制服/{slots.DELIVER_CANON}/school.glb",
+                }},
+            }
+            (d / "asset.json").write_text(json.dumps({
+                "asset": "test", "status": "PASS_WITH_LIMITS",
+                "files": files,
+            }, ensure_ascii=False), encoding="utf-8")
+            doc = status_scan.scan_tree(root, invar=invar)
+            self.assertEqual(len(doc["assets"]), 1)
+            asset = doc["assets"][0]
+            summary = next(line for line in status_scan.render(doc).splitlines()
+                           if line.startswith(ASSET))
+            return asset, summary
+
+    def test_missing_school_source_remains_red_even_when_casual_can_rebuild(self):
+        for primary_outfit in ("私服", "制服"):
+            with self.subTest(primary_outfit=primary_outfit):
+                asset, summary = self._scan(school_source=False, primary_outfit=primary_outfit)
+                flags = {(f["level"], f["code"], f["msg"].split(" → ")[0])
+                         for f in asset["flags"]}
+                self.assertIn(("yellow", "GLB_REBUILDABLE", "files.glb"), flags)
+                self.assertIn(("red", "DELIVERABLE_MISSING", "files.outfits.制服.blend"), flags)
+                self.assertIn(("red", "DELIVERABLE_MISSING", "files.outfits.制服.glb"), flags)
+                self.assertNotIn(("yellow", "GLB_REBUILDABLE", "files.outfits.制服.glb"), flags)
+                self.assertIn("缺", summary)
+                self.assertNotIn("可重建", summary)
+                self.assertTrue(any("找回原文件" in a for a in asset["actions"]))
+                self.assertTrue(any("glb-export" in a for a in asset["actions"]))
+
+    def test_only_matching_sources_make_both_glbs_rebuildable(self):
+        asset, summary = self._scan(school_source=True)
+        self.assertIn("可重建", summary)
+        self.assertEqual({f["msg"].split(" → ")[0] for f in asset["flags"]
+                          if f["code"] == "GLB_REBUILDABLE"}, {"files.glb", "files.outfits.制服.glb"})
+        self.assertFalse(any("找回原文件" in a for a in asset["actions"]))
+
+    def test_invariant_layer_does_not_treat_out_of_layer_slots_as_lost(self):
+        asset, summary = self._scan(school_source=False, invar=True)
+        self.assertIn("层外", summary)
+        self.assertFalse(any(f["code"] in {"GLB_REBUILDABLE", "DELIVERABLE_MISSING"}
+                             for f in asset["flags"]))
+        self.assertFalse(any("找回原文件" in a or "glb-export" in a for a in asset["actions"]))
+
+
 if __name__ == "__main__":
     try:  # 与 run.py 子进程口径一致（docs/143：GBK 控制台）
         from rigcheck_util import ensure_utf8_stdio
