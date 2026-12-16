@@ -25,10 +25,11 @@ def _A(path=None, **kw):
 
 class NestedCache(unittest.TestCase):
     def setUp(self):
-        self._dir = tempfile.mkdtemp()
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
         self._old_dir, self._old_key = gate_cache.CACHE_DIR, gate_cache.tree_key
-        gate_cache.CACHE_DIR = Path(self._dir)
-        gate_cache.tree_key = lambda scope=None: "FIXEDKEY"
+        gate_cache.CACHE_DIR = Path(self._dir.name)
+        gate_cache.tree_key = lambda scope=None, paths=None: "FIXEDKEY"
         self.calls = {"doc": 0, "doctor": 0}
 
     def tearDown(self):

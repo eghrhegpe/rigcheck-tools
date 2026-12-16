@@ -37,8 +37,7 @@ REV = "4"                      # 缓存格式版本：改缓存键语义时抬�
                                # 4 (2026-12-15)：table 闸只对 docs/ 与 _rigcheck/ 取指纹（见 GATE_PATHS），键语义变了
 
 # 每条闸门真正读的仓：范围越窄，缓存越容易命中，也不会被无关仓的改动误伤。
-# `_rigcheck` 里新冒出的脚本会改 toollint 判词，所以它必须整仓算；assets/dist 只与
-# status 相关，别让它们拖住别的闸门。
+# `_rigcheck` 里新冒出的脚本会改 toollint 判词，所以它必须整仓算。
 GATE_SCOPE = {
     # toollint 还会读主仓 docs/016（未挂清单）与 README 计数，主仓必须算进来
     "toollint": (".", "_rigcheck", "_rigcheck/reports"),
@@ -46,9 +45,7 @@ GATE_SCOPE = {
     # docslint 的判据代码住在 run.py（_docslint_body），改它必须让判词失效
     "docslint": (".", "_rigcheck"),
     "table": (".", "_rigcheck", "_rigcheck/reports"),
-    # status 输出里带工具仓 HEAD（「守卫缓存对应 HEAD」那行），工具仓必须算进指纹
-    # 顺序与旧字面量一致（"rigcheck-assets", "rigcheck-dist" 原在 _rigcheck/reports 之前）——
-    # 顺序进指纹，改了会让所有缓存无条件 miss 一次。
+    # doctor 整体缓存包含各卷；内部 status 必须生成 schema 检查要消费的当前文档。
     "doctor": REPOS,
 }
 
