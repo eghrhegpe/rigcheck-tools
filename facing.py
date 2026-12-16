@@ -1,5 +1,5 @@
 # AI生成
-"""facing.py — 判定角色的「正面轴」（面朝哪边）与 rig 约定是否 canonical
+"""facing.py — 判定角色的「正面轴」（面朝哪边）与 rig 约定的朝向轴合规（facing_spec_ok）
 
 为什么存在（2026-11-29 实锤）：
   `shot_turnaround.py` 把 front 固定成「相机在 -Y 侧」，但自家 Rigify 重绑件

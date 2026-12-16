@@ -127,7 +127,7 @@ TOOLS = {
     "evidence_summary": {"file": "evidence_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "证据摘要五态（EXECUTED/UNPROVEN/SKIPPED/FAILED/NOT_INTEGRATED），状态由探测得出，棘轮防新增未接入"},
     "term_lint": {"file": "term_lint.py", "runner": "py", "digest": None, "entry": "raw",
-        "purpose": "术语歧义 lint：裸「岛」/裸 canonical/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"},
+        "purpose": "术语歧义 lint：裸「岛」/裸「canonical」/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"},
     "doc_scale": {"file": "doc_scale.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "文档规模预算：docs+skills 总行数/现役行数只减不增棘轮，超基线退 1；--write-baseline 重冻"},
     "skip_audit": {"file": "skip_audit.py", "runner": "py", "digest": None, "entry": "raw",
