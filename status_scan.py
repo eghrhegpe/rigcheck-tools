@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slots
 from rigcheck_util import pad as _pad  # noqa: E402  纯 Python 侧唯一实现（run.py 共用）
-from rigcheck_util import ASSET_VOLUMES  # noqa: E402  资产卷名单（binding 卷不在其中，见 util 注释）
+from rigcheck_util import ASSET_VOLUMES, VOLUME_DIST  # noqa: E402  资产卷名单（binding 卷不在其中，见 util 注释）
 from rigcheck_util import implicit_main_outfit  # noqa: E402  顶层主服装隐式服装（docs/716）
 from rigcheck_util import repo_rel, resolve  # noqa: E402  指针路径写侧相对化 + 读侧对偶（docs/217）
 from rigcheck_util import probe_failed_poses, probe_caliber  # noqa: E402  形变坏姿态数的读侧唯一实现
@@ -658,6 +658,11 @@ def _resolve_ptr(root: Path, d: Path, raw: str, bind_root: Path | None = None,
     路径在误导。命中时不受影响（hit 就是真位置）。
     """
     pp = Path(raw)
+    # 成品区账本也有工作区相对的显式指针。前缀已经指定成品卷和资产；
+    # 即使从资源区扫描或目标尚未生成，也不能再拼出第二层成品卷。
+    if bind_root is not None and bind_root.name == VOLUME_DIST and pp.parts[:2] == (VOLUME_DIST, d.name):
+        target = bind_root.parent / pp
+        return repo_rel(target), target if target.exists() else None
     cands = [pp] if pp.is_absolute() else [root / raw, d / raw]
     if bind_root is not None:
         cands += [bind_root / raw, bind_root / d.name / raw]

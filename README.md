@@ -58,6 +58,25 @@ rigcheck quickcheck _rigcheck/fixtures/demo/demo_bad_rig.glb --target quest
 
 改完文档、样例或打包配置，跑一条 `python3 _rigcheck/run.py pkgcheck` 自检：它会重新核依赖声明、console 入口、样例 sha、样例真跑结果，以及本 README 里命令指向的文件是否还在。红项会直接砸掉上面这段快速开始。加 `--venv` 更狠：现建一个空 venv、`pip install -e` 装一遍、再用装出来的 `rigcheck` 跑样例（需联网，约半分钟）。
 
+### 换机器开发：先跑所需档位
+
+在工具仓目录，用实际开发的 Python 执行。默认只预检，不拉仓、不修改读数；退出 1 表示所选档位缺前置。
+
+| 我要做什么 | 启动前跑什么 |
+|---|---|
+| 单仓试用 | `python devcheck.py demo`：公开样例与打包 |
+| 改工具并跑专项 | 虚拟环境的 Python 跑 `devcheck.py tools --install`：安装并校验开发依赖、检查完整注册表；和 CI 同入口 |
+| 跨仓跑真实资产 | 六仓按 REPO_MAP 选 A 或 B，然后跑 `python devcheck.py assets`：另核独立仓、模型字节和实际选中的 Blender 5.2+ 可执行文件 |
+
+`--install` 必须用已创建的虚拟环境解释器（`python -m venv .venv`，再用 `.venv/bin/python`；
+Windows 用 `.venv\Scripts\python.exe`）。它不安装系统软件或下载模型。装了兼容 Blender 后可用
+`RIGCHECK_BLENDER` 指定；也可将官方便携版解压到主仓 `.rigcheck-runtime/blender-版本-平台/`。
+显式路径不合格会拒绝；自动查找会跳过旧版。预检和 `run.py` 的资产命令用同一选择器。
+
+复现交给下一台机器时，用 `python devcheck.py assets --json > workspace.json` 保存六仓 HEAD；
+换机检出相同提交后用 `python devcheck.py assets --expect workspace.json` 拒绝缺仓、SHA 漂移或脏树。
+这不是整仓质量验收，后续仍按需要跑 `doctor` 或资产闸门。`bpy` 环境能读工程并不代表 `blender -b` 可执行文件到位。
+
 ### 跑整仓（需要资源区或成品区仓）
 
 ```bash
@@ -246,7 +265,7 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 ## 兼容性
 
 - **Python 3.10+**；`status` / `doctor` / `gate` / `quickcheck` / `toollint` 为纯标准库，**不需要 Blender**。
-- **Blender 5.x 仅渲染 / 形变 / 动作探针需要**（当前基线 5.2.5）。查找顺序：`RIGCHECK_BLENDER` → `BLENDER_EXE` → `PATH` → `~/dev/_tools/blender*` → `~/opt/blender*` → `/opt/blender*` → `/usr/local/bin`·`/snap/bin`。没装不影响 quickcheck，相关检查会明写「跳过」。
+- **Blender 5.x 仅渲染 / 形变 / 动作探针需要**（当前基线 5.2.5）。查找顺序：`RIGCHECK_BLENDER` → `BLENDER_EXE` → 主仓便携版 → `PATH` → `~/dev/_tools/blender*` → `~/opt/blender*` → `/opt/blender*` → `/usr/local/bin`·`/snap/bin`。没装不影响 quickcheck，相关检查会明写「跳过」。
 - 输入：Tripo / 混元生成的 OBJ / GLB，以及 VRM 1.0（容器即 glTF 二进制，读数口径不变）。
 - **`numpy` 是运行依赖**（`pip install -e` 会自动装）：全链路几何与权重扫描都要它；`rigcheck_util` 对缺少 numpy 的环境做了兜底，保证报错出现在真正用到它的功能上，而不是启动期。`glb` 单文件闸门本身不依赖 numpy。
 

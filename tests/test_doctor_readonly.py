@@ -24,6 +24,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent.parent
 PY = sys.executable
@@ -77,6 +78,20 @@ class TestBackupZone(unittest.TestCase):
         self.assertNotIn(".work", body)
         self.assertEqual(len(body.strip().splitlines()), 1)
 
+    def test_便携运行时自带模型不进资产备份(self):
+        rel = ".rigcheck-runtime/blender-example/demo.blend"
+        model = self.root / rel
+        model.parent.mkdir(parents=True)
+        model.write_bytes(b"third-party example")
+        with self.man.open("a", encoding="utf-8") as f:
+            f.write(_manifest_line(self.root, rel))
+        rc, out = self._run([])
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"[规则排除] {rel}", out)
+        body = self.man.read_text(encoding="utf-8")
+        self.assertNotIn(rel, body)
+        self.assertIn("作品-甲/模型.blend", body)
+
     def test_目录在件没了仍是丢件(self):
         (self.root / "作品-乙").mkdir()
         (self.root / "作品-乙" / "模型.blend").write_bytes(b"BLEND-B")
@@ -118,6 +133,45 @@ class TestStatusWriteGate(unittest.TestCase):
     def test_默认不写(self):
         rc, out = self._status(False)
         self.assertFalse((self.root / "_rigcheck" / "reports" / "status.json").exists(), out)
+
+    def test_未交付的素材可严格校验且不复用旧判词(self):
+        import json
+        import run
+        import status_scan
+        work = self.root / "work"
+        work.mkdir()
+        (work / "tmp.blend").write_bytes(b"BLEND")
+        with patch.object(run, "_LAST_STATUS_DOC", None), \
+             patch.object(run, "_gate", return_value=0), \
+             patch.dict(os.environ, {"RIGCHECK_BINDING": ""}):
+            # 无交付账本的真实生产路径；模拟只有缓存判词、没有现算文档。
+            rc, out = self._status(False)
+            self.assertEqual(rc, 0, out)
+            self.assertIsNotNone(run._LAST_STATUS_DOC)
+            self.assertEqual([a["dir"] for a in run._LAST_STATUS_DOC["assets"]], ["作品-丙"])
+            a = run._LAST_STATUS_DOC["assets"][0]
+            for key in ("status", "generated", "stage_ledger", "known_limits_n"):
+                self.assertIsNone(a[key])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(run._run_status_schema(), 0, buf.getvalue())
+            self.assertIn("源=现算", buf.getvalue())
+
+            # 标记素材也是合法产物：生产端从标记读对象，不造通过的交付状态。
+            (self.root / "作品-丙" / status_scan.MATERIAL_FILE).write_text(
+                json.dumps({"asset": "作品-丙", "material": True,
+                            "reason": "", "marked": "2026-12-16T00:00:00+00:00"}),
+                encoding="utf-8")
+            self._status(False)
+            self.assertIs(run._LAST_STATUS_DOC["assets"][0]["material"]["material"], True)
+            with redirect_stdout(buf):
+                self.assertEqual(run._run_status_schema(), 0, buf.getvalue())
+
+            # 前次算过不代表本轮算过：参数错误不得留下旧文档。
+            bad = argparse.Namespace(path=str(self.root), binding_root=str(self.root / "missing"))
+            with redirect_stdout(buf):
+                self.assertEqual(run.cmd_status(bad, write=False), 2)
+            self.assertIsNone(run._LAST_STATUS_DOC)
 
     def test_write_True_才写(self):
         rc, out = self._status(True)

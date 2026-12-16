@@ -23,3 +23,6 @@ pyyaml>=6          # test_shot_shadow / test_shot_contract import yaml（12-12 C
 # trimesh.proximity 的最近点查询要 rtree（12-13 CI 实测：test_proximity 唯一 FAIL，
 # ModuleNotFoundError: No module named 'rtree'；本机装过所以从来没露头）。
 rtree>=1.0
+
+# devcheck 校验本文件的版本范围，不向运行时派发临时安装。
+packaging>=23

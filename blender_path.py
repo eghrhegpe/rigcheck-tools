@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 #: 用户可指定的环境变量，按优先级。2026-12-11 补全后两个：此前各脚本自己
@@ -33,6 +34,9 @@ _OPT_PATTERNS = ("opt/blender*/blender", "blender*/blender", "opt/Blender*/blend
 # 把可执行文件放在 `~/dev/_tools/blender-*`，探测顺序也放到 ~/opt 之前——显眼位置即当前版本。
 _DEV_PATTERNS = ("dev/_tools/blender*/blender", "dev/blender*/blender")
 _OPT_ROOTS = (Path("/opt"),)
+WORKSPACE_RUNTIME_DIR = ".rigcheck-runtime"
+_WORKSPACE = Path(__file__).resolve().parent.parent / WORKSPACE_RUNTIME_DIR
+MIN_ASSET_VERSION = (5, 2, 0)
 
 # 公开分发要跨平台：mac/Linux 常见安装位。有 PATH 优先走 PATH（shutil.which）。
 _OTHER = (Path("/Applications/Blender.app/Contents/MacOS/Blender"),
@@ -76,24 +80,73 @@ def _opt_cands():
     return sorted(out, key=lambda p: _dir_version(p.parent.name), reverse=True)
 
 
+def _workspace_cands():
+    """项目可选的解压目录，既不修改系统 Blender，也不要求写用户主目录。"""
+    names = ("blender", "blender.exe", "Blender.app/Contents/MacOS/Blender")
+    dirs = sorted(_WORKSPACE.glob("blender*"), key=lambda p: _dir_version(p.name), reverse=True)
+    return [folder / name for folder in dirs for name in names if (folder / name).is_file()]
+
+
+def _auto_cands():
+    yield from _workspace_cands()
+    w = shutil.which("blender") or shutil.which("blender.exe")
+    if w:
+        yield w
+    # shutil.which 默认只返回 PATH 第一项；兼容版本可能在它后面。
+    for folder in os.get_exec_path():
+        for name in ("blender", "blender.exe"):
+            p = Path(folder) / name
+            if p.is_file() and os.access(p, os.X_OK):
+                yield p
+    yield from _dev_cands()
+    yield from _opt_cands()
+    for root in _WIN_ROOTS:
+        if root.exists():
+            yield from sorted(root.glob("Blender */blender.exe"), key=_ver_key, reverse=True)
+    yield from (p for p in _OTHER if p.exists())
+
+
 def try_find():
-    """找到返回路径，找不到返回 None（给「环境缺失要降级成 SKIP」的调用方）。"""
+    """既有轻量探测：只找路径，不检查版本；交付命令用 asset_runtime。"""
     for key in _ENV:
         v = os.environ.get(key)
         if v and Path(v).exists():
             return str(v)
-    w = shutil.which("blender") or shutil.which("blender.exe")
-    if w:
-        return w
-    cands = _dev_cands() + _opt_cands()
-    for root in _WIN_ROOTS:
-        if root.exists():
-            # R38-F60：字典序 reverse 排序在两位数小版本上选错（"4.9" > "4.10"），
-            # 装了 4.10 仍拿 4.9。按版本目录名的数字段降序排。
-            cands += sorted(root.glob("Blender */blender.exe"),
-                            key=_ver_key, reverse=True)
-    cands += [p for p in _OTHER if p.exists()]
-    return str(cands[0]) if cands else None
+    return next((str(p) for p in _auto_cands()), None)
+
+
+def _probe_version(exe):
+    try:
+        p = subprocess.run([exe, "--version"], capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"无法启动 {exe}：{exc}"
+    m = re.search(r"(?m)^Blender (\d+)\.(\d+)\.(\d+)\b", p.stdout)
+    if p.returncode or not m:
+        return None, f"无法识别 Blender 版本：{exe}"
+    return tuple(map(int, m.groups())), f"Blender {m[1]}.{m[2]}.{m[3]} ({exe})"
+
+
+def asset_runtime():
+    """返回 (可用路径或 None, 说明)。显式配置失败时不替用户改选另一版。"""
+    override = next(((key, os.environ[key]) for key in _ENV if os.environ.get(key)), None)
+    candidates = [override[1]] if override else _auto_cands()
+    seen, rejected = set(), []
+    for p in candidates:
+        exe = str(p)
+        identity = Path(exe).resolve()
+        if identity in seen:
+            continue
+        seen.add(identity)
+        version, label = _probe_version(exe)
+        if version is not None and version >= MIN_ASSET_VERSION:
+            return exe, label
+        rejected.append(label)
+    minimum = ".".join(map(str, MIN_ASSET_VERSION))
+    why = "；".join(rejected) if rejected else "未找到候选"
+    if override:
+        why = f"{override[0]} 指定项不可用：{why}"
+    return None, f"{why}；需要 Blender {minimum}+ 可执行文件，请设置 RIGCHECK_BLENDER（bpy 不替代 CLI）"
 
 
 def bundled_python(blender: str | None = None) -> str:
