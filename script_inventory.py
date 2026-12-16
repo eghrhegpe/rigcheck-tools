@@ -40,6 +40,7 @@ DOCS_016 = next((p for p in (HERE.parent / "docs" / "016-tool_index_2026-11-29.m
 
 def parse_args():
     ap = argparse.ArgumentParser(prog="script_inventory.py")
+    ap.add_argument("--tree-json", type=Path, help="独立输出全树静态导入图，含行数、工具与测试引用。动态调用未计入，不能据此删文件")
     ap.add_argument("--json", default=None, help="写 JSON 读数")
     ap.add_argument("--md", default=None, help="写 Markdown 摘要")
     ap.add_argument("--top", type=int, default=30, help="清单每类展示条数")
@@ -188,8 +189,78 @@ def to_md(summary, fam, top):
     return "\n".join(lines) + "\n"
 
 
+def tree_inventory(root, files, tools):
+    """Static import graph. Preserve paths, never guess ambiguous short names."""
+    import ast
+    from collections import defaultdict
+    from registry import script_file
+
+    modules = {}
+    short = defaultdict(set)
+    rows = {}
+    for rel in sorted(files):
+        p = Path(rel)
+        module = ".".join(p.with_suffix("").parts)
+        modules[module.removesuffix(".__init__")] = rel
+        short[p.stem].add(rel)
+        rows[rel] = dict(test="tests" in p.parts or p.name.startswith("test_"),
+                         tools=[], imports=[], imported_by=[], test_imports=[], lines=0)
+    for name, meta in sorted(tools.items()):
+        file = meta["file"]
+        if file.endswith(".py"):
+            rel = script_file(root, file).relative_to(root).as_posix()
+            if rel in rows:
+                rows[rel]["tools"].append(name)
+    for rel, row in rows.items():
+        source = (root / rel).read_text(encoding="utf-8-sig")
+        row["lines"] = len(source.splitlines())
+        names = set()
+        for node in ast.walk(ast.parse(source, filename=rel)):
+            if isinstance(node, ast.Import):
+                names.update(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                prefix = []
+                if node.level:
+                    prefix = list(Path(rel).parts[:-node.level])
+                if node.module:
+                    prefix.append(node.module)
+                names.add(".".join(prefix))
+                names.update(".".join(prefix + [a.name]) for a in node.names)
+        targets = set()
+        for name in names:
+            if name in modules:
+                targets.add(modules[name])
+            elif len(short.get(name, ())) == 1:
+                targets.update(short[name])
+        targets.discard(rel)
+        row["imports"] = sorted(targets)
+        for target in targets:
+            rows[target]["test_imports" if row["test"] else "imported_by"].append(rel)
+    return rows
+
+
+def write_tree(out):
+    """Include new source files but exclude ignored dependencies and nested repos."""
+    import subprocess
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py"],
+        cwd=HERE)
+    files = [os.fsdecode(f) for f in raw.split(b"\0") if f and (HERE / os.fsdecode(f)).is_file()]
+    rows = tree_inventory(HERE, files, rigcheck_tools.TOOLS)
+    prod = [r for r in rows.values() if not r["test"]]
+    summary = dict(files=len(rows), production=len(prod), lines=sum(r["lines"] for r in prod),
+                   registered=sum(bool(r["tools"]) for r in prod))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(dict(summary=summary, rows=rows), ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    print(json.dumps(summary))
+    return 0
+
+
 def main():
     args = parse_args()
+    if args.tree_json:
+        return write_tree(args.tree_json)
     files = sorted(p.name for p in HERE.glob("*.py"))
     texts = {f: (HERE / f).read_text(encoding="utf-8", errors="ignore") for f in files}
     doc_text = Path(args.docs).read_text(encoding="utf-8", errors="ignore")

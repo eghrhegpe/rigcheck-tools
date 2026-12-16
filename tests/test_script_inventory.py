@@ -53,6 +53,18 @@ def main():
         def eq(label, got, want):
             checks.append((label, got, want, got == want))
 
+        nested = {"pkg/x.py": "from . import y", "pkg/y.py": "",
+                  "other/y.py": "", "tests/test_x.py": "import pkg.x", "caller.py": "import y"}
+        for rel, text in nested.items():
+            path = Path(tmp) / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        tree = si.tree_inventory(Path(tmp), nested, {"alias": {"file": "pkg/x.py"}})
+        eq("tree.alias", tree["pkg/x.py"]["tools"], ["alias"])
+        eq("tree.relative", tree["pkg/y.py"]["imported_by"], ["pkg/x.py"])
+        eq("tree.test", tree["pkg/x.py"]["test_imports"], ["tests/test_x.py"])
+        eq("tree.ambiguous", tree["caller.py"]["imports"], [])
+
         eq("alpha.status", rows["alpha"]["status"], "entry")
         eq("beta.status", rows["beta"]["status"], "referenced")
         eq("gamma.status", rows["gamma"]["status"], "indexed_only")
