@@ -125,3 +125,19 @@ def test_tall_main_shell_not_misclassified_as_head_hair():
     edges = np.array([[0, 1], [1, 3], [3, 2], [2, 0]])
     _roots, vcls = se.classify_shells(co, edges, 0.0, 0.02, 1.58)
     assert np.all(vcls == 0), vcls
+
+
+def test_v3_real_main_shell_fixture_not_head_hair():
+    """真实资产回归：莲 v3 e4 主壳（3577 顶点）不能整壳判成 head_hair。
+
+    Fixture 来自 `rigcheck-assets/永不枯萎的世界与终焉之花-莲/.work/s3_round4/exp_bind_v3/v3_baseline.blend`
+    的最大连通壳。旧规则只看 `zmax > 0.83H` 时，该壳 zmin=0.438H、zmax=0.935H 会被误判为
+    head_hair，导致袖骨权重清零、手壳飞走；本测试钉住 `zmin > 0.52H` 的共现条件。
+    """
+    fx = Path(__file__).resolve().parent / "fixtures" / "v3_main_shell.npz"
+    data = np.load(fx)
+    co = data["co"].astype(float)
+    edges = data["edges"].astype(int)
+    roots, vcls = se.classify_shells(co, edges, float(data["cx"]), float(data["zmin"]), float(data["H"]))
+    assert len(np.unique(roots)) == 1
+    assert np.all(vcls == 0), f"v3 主壳被误分类: classes={np.unique(vcls).tolist()}"
