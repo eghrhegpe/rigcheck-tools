@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
 ENTRY_REV = 18
 MAX_AGENTS_LINES = 70
@@ -70,13 +71,14 @@ TREE_SKIP = ("rigcheck-assets", "rigcheck-binding", "rigcheck-dist", "node_modul
 
 
 def _md_list(root: Path) -> list[Path]:
-    """全树 .md 列表，按目录剪枝跳过三个字节仓（那里的 md 本就在 E17 豁免名单里）。
+    """列项目文档，剪掉字节仓及工作区根下的本地运行环境。
 
     pathlib.rglob 在这台机上要 27s（全树 3227 个条目 × 每次 lstat ~2ms）；os.scandir
     只读 dirent、剪掉字节仓后只剩 ~500 个条目，实测 0.2s。
     """
     out: list[Path] = []
-    stack = [Path(root)]
+    root = Path(root)
+    stack = [root]
     while stack:
         d = stack.pop()
         try:
@@ -86,8 +88,13 @@ def _md_list(root: Path) -> list[Path]:
         with it:
             for e in it:
                 if e.is_dir(follow_symlinks=False):
-                    if e.name not in TREE_SKIP and e.name != ".git":
-                        stack.append(Path(e.path))
+                    if e.name in TREE_SKIP or e.name == ".git":
+                        continue
+                    child = Path(e.path)
+                    if d == root and (e.name == WORKSPACE_RUNTIME_DIR or (
+                            e.name.startswith(".venv") and (child / "pyvenv.cfg").is_file())):
+                        continue
+                    stack.append(child)
                 elif e.name.endswith(".md"):
                     out.append(Path(e.path))
     return sorted(out)
@@ -360,6 +367,16 @@ def _fixtures() -> list[tuple[str, set[str], dict]]:
         ("docs 孤儿", {"E17"}, dict(desc=GOOD, docs={"orphan.md": "# 没人链我\n"})),
         # 交接件/读数目录不是文档：同一份没人链，放在 .work/ 不应触发 E17（2026-12-09 实测 28 份假红）
         ("工作区交接件豁免", set(), dict(desc=GOOD, docs={".work/handoff/x.md": "# 交接\n"})),
+        ("工作区本地运行环境", set(), dict(desc=GOOD, docs={
+            ".rigcheck-runtime/blender/README.md": "# 第三方说明",
+            ".venv/pyvenv.cfg": "home = /tmp/python",
+            ".venv/lib/README.md": "# 依赖说明",
+            ".venv-bpy/pyvenv.cfg": "home = /tmp/python3",
+            ".venv-bpy/lib/README.md": "# 依赖说明",
+        })),
+        ("环境目录同名非豁免", {"E17"}, dict(desc=GOOD, docs={
+            ".venv/README.md": "# 无 pyvenv.cfg 的项目文档",
+        })),
         ("四问缺一", {"E18"}, dict(desc=GOOD, grill=True)),
         ("反问缺类", {"E19"}, dict(desc=GOOD, grill="noask")),
         ("计数不同步", {"E20"}, dict(desc=GOOD, docs={"016-tool-index.md": "Σ 9 个脚本 / 9 入库\n"}, toolcount="8")),
