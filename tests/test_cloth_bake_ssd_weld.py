@@ -1,5 +1,7 @@
 """Pin the Blender entry point's weld math without starting a cloth simulation."""
 import ast
+import sys
+import types
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
@@ -22,10 +24,26 @@ def _run_weld(vertices, faces):
             pass
 
     link = []
-    bpy = NS(data=NS(meshes=NS(new=lambda name: Mesh()),
-                     objects=NS(new=lambda name, mesh: NS(name=name, data=mesh))))
-    scope = {"np": np, "bpy": bpy, "sc": NS(collection=NS(objects=NS(link=link.append)))}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), str(src), "exec"), scope)
+    bpy_ns = NS(data=NS(meshes=NS(new=lambda name: Mesh()),
+                        objects=NS(new=lambda name, mesh: NS(name=name, data=mesh))))
+    # weld() 现委托 core.cloth_weld.weld_for_cloth；用假 bpy 模块让真实共享实现可导入
+    fake_bpy = types.ModuleType("bpy")
+    fake_bpy.data = bpy_ns.data
+    root = str(Path(__file__).resolve().parents[1])
+    saved_bpy = sys.modules.get("bpy")
+    sys.modules["bpy"] = fake_bpy
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        from core.cloth_weld import weld_for_cloth
+        scope = {"np": np, "bpy": bpy_ns, "weld_for_cloth": weld_for_cloth,
+                 "sc": NS(collection=NS(objects=NS(link=link.append)))}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), str(src), "exec"), scope)
+    finally:
+        if saved_bpy is None:
+            sys.modules.pop("bpy", None)
+        else:
+            sys.modules["bpy"] = saved_bpy
     src_obj = NS(name="test", matrix_world=np.eye(4), data=NS(
         vertices=[NS(co=v) for v in vertices], polygons=[NS(vertices=f) for f in faces]))
     obj, centers, members = scope["weld"](src_obj)

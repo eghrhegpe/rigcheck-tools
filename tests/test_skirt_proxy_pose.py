@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "skirt"))
 
 import skirt_proxy_remeasure as R  # noqa: E402
 
-BASE = Path("/home/user/dev/AI-3d-model-library/_rigcheck/baselines")
+BASE = ROOT / "baselines"
 
 
 def load(name):

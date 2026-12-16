@@ -53,6 +53,10 @@ EXPLICIT = {
     # 语义是「数据不够 / 报告缺字段 / 工具没跑」，绝不能并进 PASS，也不能当 SKIP
     # （SKIP = 该工况不适用，这里恰恰是适用但没证成），故与 INCOMPARABLE 同归 fail-closed。
     "UNVERIFIED": "ERROR",
+    # —— 只测量不下判决（orient_audit / orient_components 恒 MEASURED_ONLY，不接门禁）——
+    "MEASURED_ONLY": "SKIP",
+    # —— 目标源码解析不了（reports 探针：分析器读不进输入 → 未验证，fail-closed）——
+    "SYNTAX": "ERROR",
     # —— 工具拒绝执行（fail-closed）——
     "GUARD_BLOCKED": "ERROR", "REFUSED": "ERROR",
 }

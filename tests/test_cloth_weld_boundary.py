@@ -10,7 +10,7 @@ class ClothWeldBoundary(unittest.TestCase):
     def test_weld_variants_use_shared_preparation_with_explicit_mode(self):
         variants = {
             "cloth_bake.py": ("weld_with_map", True),
-            "cloth_bake_ssd.py": ("weld", False),
+            "cloth_bake_ssd.py": ("weld", True),
             "cloth_bake_cluster.py": ("weld", True),
             "cloth_bake_layers.py": ("weld", True),
         }

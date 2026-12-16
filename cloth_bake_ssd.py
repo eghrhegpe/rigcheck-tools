@@ -122,8 +122,8 @@ print("BONES", len(BONES))
 
 # ---------- 焊点 + 权重映射 ----------
 def weld(ob, tol=5e-5):
-    # 网格准备统一走 core/cloth_weld；SSD 历史口径是坐标和（不除计数）→ average=False
-    new, centers, inv = weld_for_cloth(ob, sc.collection, tol, average=False)
+    # 网格准备统一走 core/cloth_weld；39f5b0e8 决定 SSD 焊点取组均值 → average=True
+    new, centers, inv = weld_for_cloth(ob, sc.collection, tol, average=True)
     members = {}
     for vi, wi in enumerate(inv):
         members.setdefault(int(wi), []).append(vi)
