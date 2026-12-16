@@ -79,6 +79,36 @@ class T(unittest.TestCase):
         self.assertIn("buried_gt", row)
         self.assertEqual(set(row["buried_gt"]), set(row["buried_delta_gt"]))
         self.assertFalse(os.path.exists(row["trial"]), "drop_trials 应删试件")
+        self.assertEqual("miss", r["cache"]["disk_status"])
+        self.assertTrue(os.path.exists(os.path.join(out, "true_depth_cache.json")))
+        # 同输入同配置重跑：命中磁盘缓存
+        r2 = CS.screen(base, out, shells=[1], dirs=[("away", 2.0)], from_part=0,
+                       skip_true_depth=False, drop_trials=True)
+        self.assertEqual("hit", r2["cache"]["disk_status"])
+        self.assertGreaterEqual(r2["cache"]["disk_loaded"], 0)
+        with open(os.path.join(out, "screen.json"), encoding="utf-8") as f:
+            js = json.load(f)
+        self.assertEqual(r2["cache"]["fingerprint"], js["cache"]["fingerprint"])
+
+    def test_disk_cache_roundtrip_mismatch_and_corrupt(self):
+        d = tempfile.mkdtemp(prefix="csc_")
+        p = os.path.join(d, "c.json")
+        fp = {"schema": 1, "base_sha16": "abc", "line_mm": 5.0}
+        ent = {("v", 3, 1): (0.01, 0.0, True, False),
+               ("p", 2, 1.0, 2.0, 3.0): (0.02, 1.0, False, True)}
+        CS.save_disk_cache(p, fp, ent)
+        got, st = CS.load_disk_cache(p, fp)
+        self.assertEqual("hit", st)
+        self.assertEqual(ent, got)
+        got2, st2 = CS.load_disk_cache(p, dict(fp, line_mm=13.0))
+        self.assertEqual("invalid:fingerprint_mismatch", st2)
+        self.assertEqual({}, got2)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        got3, st3 = CS.load_disk_cache(p, fp)
+        self.assertEqual({}, got3)
+        self.assertTrue(st3.startswith("invalid:"))
+        self.assertEqual(({}, "miss"), CS.load_disk_cache(os.path.join(d, "nope.json"), fp))
 
     def test_bad_dir_spec_rejected(self):
         with self.assertRaises(ValueError):

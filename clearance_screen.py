@@ -61,6 +61,63 @@ REV = 1
 DEFAULT_LINE_MM = 5.0
 
 
+DISK_CACHE_SCHEMA = 1
+
+
+def _cache_fingerprint(base, line_mm, thresholds, samples, candidate_mode, si_sha16, td_rev):
+    """缓存指纹：内容哈希 + 工具版本 + 影响结果的配置；任一变化旧缓存即失效。"""
+    return dict(schema=DISK_CACHE_SCHEMA, base_sha16=_sha16(base),
+                si_sha16=si_sha16, true_depth_rev=td_rev,
+                line_mm=float(line_mm), thresholds=[float(t) for t in thresholds],
+                samples=str(samples), candidate_mode=str(candidate_mode))
+
+
+def _cache_encode(entries):
+    out = []
+    for k, v in entries.items():
+        key = [k[0]] + list(k[1:])
+        out.append([key, [float(v[0]), float(v[1]), bool(v[2]), bool(v[3])]])
+    return out
+
+
+def _cache_decode(raw):
+    entries = {}
+    if not isinstance(raw, list):
+        raise ValueError("entries 不是列表")
+    for item in raw:
+        key, val = item
+        if key[0] == "v":
+            k = ("v", int(key[1]), int(key[2]))
+        elif key[0] == "p":
+            k = ("p", int(key[1]), float(key[2]), float(key[3]), float(key[4]))
+        else:
+            raise ValueError("未知 key 类型")
+        entries[k] = (float(val[0]), float(val[1]), bool(val[2]), bool(val[3]))
+    return entries
+
+
+def load_disk_cache(path, fingerprint):
+    """读磁盘缓存 → (entries, status)。status: miss / hit / invalid:<原因>。损坏或指纹不符都当 miss 重算。"""
+    if not os.path.exists(path):
+        return {}, "miss"
+    try:
+        with open(path, encoding="utf-8") as f:
+            blob = json.load(f)
+        if blob.get("fingerprint") != fingerprint:
+            return {}, "invalid:fingerprint_mismatch"
+        return _cache_decode(blob.get("entries")), "hit"
+    except Exception as exc:  # 损坏缓存不阻塞，重算
+        return {}, "invalid:%s" % type(exc).__name__
+
+
+def save_disk_cache(path, fingerprint, entries):
+    """原子写缓存：先写临时文件再替换，避免半成品文件被下次读进。"""
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"fingerprint": fingerprint, "entries": _cache_encode(entries)}, f)
+    os.replace(tmp, path)
+
+
 def parse_kv_argv(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     pos, kv = [], {}
@@ -245,6 +302,15 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     base_true = None
     base_cache = {}
     cache_stats = {"hits": 0, "misses": 0}
+    si_sha = _sha16(si_json) if si_json and os.path.exists(si_json) else None
+    fingerprint = _cache_fingerprint(base, line_mm, thresholds, samples, candidate_mode, si_sha, TD.REV)
+    cache_path = out / "true_depth_cache.json"
+    disk_status = "disabled"
+    if not skip_true_depth and reuse_cache:
+        loaded, disk_status = load_disk_cache(cache_path, fingerprint)
+        if loaded:
+            base_cache.update(loaded)
+            cache_stats["disk_loaded"] = len(loaded)
     if not skip_true_depth:
         bpairs, _cmeta = TD.collect_candidates(si_base, tri_part0, line_mm, False, candidate_mode)
         if bpairs:
@@ -363,7 +429,9 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
                   cache=dict(reuse=bool(reuse_cache), key="(vertex_idx,target_shell)",
                              invalidation="stale_verts(norm move>1e-9)+stale_targets={shell}",
                              base_sha16=_sha16(base), true_depth_rev=TD.REV,
-                             hits=int(cache_stats["hits"]), misses=int(cache_stats["misses"])),
+                             hits=int(cache_stats["hits"]), misses=int(cache_stats["misses"]),
+                             disk_status=disk_status, disk_loaded=int(cache_stats.get("disk_loaded", 0)),
+                             fingerprint=fingerprint),
                   base_stats=dict(pairs_all=bcounts["pairs_all"], same=bcounts["same"],
                                   cross=bcounts["cross"],
                                   gt_line_cross=bcounts["gt_line_cross"],
@@ -382,6 +450,11 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
             w.writeheader()
             for r in rows:
                 w.writerow(r)
+    if not skip_true_depth and reuse_cache:
+        try:
+            save_disk_cache(str(cache_path), fingerprint, base_cache)
+        except OSError as exc:
+            result["cache"]["disk_save_error"] = str(exc)
     with open(out / "screen.json", "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     return result
