@@ -2,6 +2,7 @@
   "_doc": "查看器「AI 操作契约」——脚本/自动化可以稳定寻址与读数的元素与 URL 参数清单。run.py 的 viewer 闸门按本文件核对 index.html / app.js：清单里的必须都在、多出来的判红（漂移）。命名与口径见 docs/152。",
   "_version": 2,
   "static": {
+    "vw-hl-trace": "缺陷高亮详情容器，未选择时隐藏",
     "_doc": "index.html 里恒定存在的元素；每个 testid 在 index.html 中恰好出现一次。",
     "vw-topbar": "顶栏容器",
     "vw-rail": "左侧阶段轴",
@@ -187,7 +188,6 @@
     "vw-cmd-open": "顶栏命令面板入口按钮（⌘K，可见性入口；与 Ctrl/⌘+K 等价）",
     "vw-cmd-input": "命令面板搜索输入框",
     "vw-cmd-results": "命令面板结果列表（role=listbox；资产/工具/锐评分组）",
-    "vw-tool-cmd": "工具页每行「复制运行命令」按钮（生成式：每行一个；界面只复制不执行）",
     "vw-uvcv": "UV 预览画布",
     "vw-variant-3d-host": "变体页就地 3D 宿主（hidden 切换；R21 并行会话接线）",
     "vw-variant-3d-pick": "3D 舞台顶部模型切换器容器（静态；独立于概览卡/分件 chip，多模同框时隐藏）",
@@ -226,6 +226,10 @@
     "vw-variant-res": "变体页分辨率封顶提示条（tris≥57k / 边长中位≥8.5mm）"
   },
   "dynamic": {
+    "vw-tool-cmd": "工具页每行「复制运行命令」按钮（生成式：每行一个；界面只复制不执行）",
+    "vw-hl-close": "取消当前高亮",
+    "vw-hl-gate": "高亮详情的判定状态",
+    "vw-hl-pose": "高亮详情的姿态栏",
     "vw-anim-card": "动作卡（配 data-file）",
     "vw-asset-budget": "概览页「读数摘要」卡内预算汇总条（动态生成：无 tri 不渲染；tri/骨/面骨比/表情按已绑定交付件/资产指针件读数，非白模）",
     "vw-asset-card": "台账资产卡（配 data-dir）",
@@ -354,6 +358,9 @@
   "js_api": {
     "_doc": "运行时 API 契约（160）：window.__V 是脚本读数的主入口（docs/152），静态闸门核对成员在 app.js 的 window.__V 对象里定义、快照字段在 snapshot() 返回；运行时校验核对活页面里成员可调用、快照字段齐全。改成员/字段名必须同步本清单与两个校验脚本。",
     "members": {
+      "highlight": "切换缺陷高亮，返回可见性、文字及点数",
+      "clearHighlight": "清空高亮并返回隐藏状态",
+      "vcorr": "读取当前模型的顶点对应关系与判定原因",
       "counts": "当前场景读数计数（records/def/seam/seamCross/…）",
       "sampleDef": "前 3 条形变超线样本（含世界坐标）",
       "switchData": "切换读数文件",
