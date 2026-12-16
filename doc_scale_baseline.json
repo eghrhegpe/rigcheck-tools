@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 47862,
-  "total_lines": 76660
+  "active_lines": 39631,
+  "total_lines": 76134
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -26,15 +26,15 @@
   },
   ".agents/skills/3d-asset-pipeline/references/head-align-search.md": {
    "cls": "skill",
-   "lines": 108
+   "lines": 113
   },
   ".agents/skills/3d-asset-pipeline/references/head-hair-fit.md": {
    "cls": "skill",
-   "lines": 64
+   "lines": 69
   },
   ".agents/skills/3d-asset-pipeline/references/head-part-texture.md": {
    "cls": "skill",
-   "lines": 123
+   "lines": 129
   },
   ".agents/skills/3d-asset-pipeline/references/report-layout.md": {
    "cls": "skill",
@@ -74,7 +74,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/s3d-clearance.md": {
    "cls": "skill",
-   "lines": 176
+   "lines": 184
   },
   ".agents/skills/3d-asset-pipeline/references/s4a-smart-uv.md": {
    "cls": "skill",
@@ -134,7 +134,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/u1d-part-join.md": {
    "cls": "skill",
-   "lines": 112
+   "lines": 117
   },
   ".agents/skills/3d-asset-pipeline/references/u2-bind-pointer.md": {
    "cls": "skill",
@@ -150,7 +150,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/voice.md": {
    "cls": "skill",
-   "lines": 54
+   "lines": 58
   },
   ".agents/skills/3d-asset-pipeline/references/web-ui-dual-use.md": {
    "cls": "skill",
@@ -415,10 +415,6 @@
   "docs/1018-拆分形态门禁_2026-12-05.md": {
    "cls": "现役",
    "lines": 56
-  },
-  "docs/1019-AGENTS_旧版全量归档_2026-12-05.md": {
-   "cls": "归档",
-   "lines": 202
   },
   "docs/1020-入口收敛_单一事实源_2026-12-05.md": {
    "cls": "现役",
@@ -1329,7 +1325,7 @@
    "lines": 74
   },
   "docs/2026-12-10-bone-naming.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 1693
   },
   "docs/2026-12-10-chain-bend-v2.md": {
@@ -1341,11 +1337,11 @@
    "lines": 45
   },
   "docs/2026-12-10-脚本大统一方案.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 2942
   },
   "docs/2026-12-11-defect_census.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 3596
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
@@ -1359,10 +1355,6 @@
   "docs/2026-12-12-裙骨绑定SOP.md": {
    "cls": "现役",
    "lines": 288
-  },
-  "docs/2026-12-13-tripo3d-qa-plan-外部规划.md": {
-   "cls": "归档",
-   "lines": 244
   },
   "docs/2026-12-15-asset_acceptance_matrix.md": {
    "cls": "现役",
@@ -1487,10 +1479,6 @@
   "docs/722-samecheck_routing_2026-12-02.md": {
    "cls": "证据",
    "lines": 89
-  },
-  "docs/723-uv_check_same_caliber_2026-12-02.md": {
-   "cls": "归档",
-   "lines": 113
   },
   "docs/724-pmx_texture_uv_survey_2026-12-02.md": {
    "cls": "证据",
