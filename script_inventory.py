@@ -194,6 +194,7 @@ def tree_inventory(root, files, tools):
     import ast
     from collections import defaultdict
     from registry import script_file
+    from docgen import _cap_of
 
     modules = {}
     short = defaultdict(set)
@@ -214,6 +215,15 @@ def tree_inventory(root, files, tools):
     for rel, row in rows.items():
         source = (root / rel).read_text(encoding="utf-8-sig")
         row["lines"] = len(source.splitlines())
+        row["domain"] = "测试" if row["test"] else _cap_of(Path(rel).stem)
+        row["package"] = Path(rel).parent.as_posix()
+        row["domain_source"] = "test" if row["test"] else "index"
+        if row["domain"] == "其他":
+            package = Path(rel).parts[0] if "/" in rel else None
+            row["domain"] = package or "其他"
+            row["domain_source"] = "package" if package else "unknown"
+        row["runners"] = sorted({rigcheck_tools.runner_kind(tools[k]) for k in row["tools"]})
+        row["entries"] = sorted({tools[k]["entry"] for k in row["tools"] if tools[k].get("entry")})
         names = set()
         for node in ast.walk(ast.parse(source, filename=rel)):
             if isinstance(node, ast.Import):
@@ -250,10 +260,14 @@ def write_tree(out):
     prod = [r for r in rows.values() if not r["test"]]
     summary = dict(files=len(rows), production=len(prod), lines=sum(r["lines"] for r in prod),
                    registered=sum(bool(r["tools"]) for r in prod))
+    from collections import Counter
+    summary["domains"] = dict(sorted(Counter(r["domain"] for r in prod).items()))
+    summary["domain_lines"] = {key: sum(r["lines"] for r in prod if r["domain"] == key)
+                               for key in summary["domains"]}
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(dict(summary=summary, rows=rows), ensure_ascii=False, indent=1),
                    encoding="utf-8")
-    print(json.dumps(summary))
+    print(json.dumps(summary, ensure_ascii=False))
     return 0
 
 
