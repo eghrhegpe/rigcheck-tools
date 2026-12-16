@@ -682,8 +682,8 @@ def cmd_bindchain(a) -> int:
         return 2
 
     def step(script, src_blend, out_blend, args, tag):
-        r = subprocess.run([str(exe), "-b", str(src_blend), "--python",
-                            str(_resolve_script(script)), "--", *args],
+        r = subprocess.run([str(exe), "-b", str(src_blend), "--python-exit-code", "2",
+                            "--python", str(_resolve_script(script)), "--", *args],
                            capture_output=True, text=True)
         if r.returncode != 0 or not Path(out_blend).exists():
             print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
@@ -733,13 +733,24 @@ def cmd_bindchain(a) -> int:
     if not man and not getattr(a, "no_manifest", False):
         cand = sorted(Path(w1).parent.glob("breadth_*.json"))
         man = str(Path(w1).parent) if cand else ""
+    semantic = getattr(a, "semantic_rig", False)
+    if semantic and (keep or man or getattr(a, "no_roles", False)):
+        print("--semantic-rig 需要重绑与角色推断，且不能与旧宽窄清单混用", file=sys.stderr)
+        return 2
     if man:
         wr_args += ["--manifest", man]   # 件级宽窄清单（覆盖层，缺省回退窄基底）
+    if semantic:
+        wr_args += ["--semantic-rig"]
+    trace = getattr(a, "weight_trace", False) or semantic
+    if trace and not keep:
+        wr_args += ["--trace", str(dst.with_suffix(".weights.json"))]
     if not step("weight_rebind.py", src, w1, wr_args, "weights"):
         return 1
-    if not step("skirt_rig.py", w1, w2,
-                ["--out", str(w2), "--lock", "0.12", "--follow", str(a.follow),
-                 "--spatial", "0.035", "--smooth", "2"], "skirt"):
+    skirt_args = ["--out", str(w2), "--lock", "0.12", "--follow", str(a.follow),
+                  "--spatial", "0.035", "--smooth", "2"]
+    if semantic:
+        skirt_args += ["--strict-weight-budget"]
+    if not step("skirt_rig.py", w1, w2, skirt_args, "skirt"):
         return 1
     torso = ("DEF-spine.001,DEF-spine.002,DEF-spine.003,DEF-spine.004,"
              "DEF-spine.005,DEF-breast.L,DEF-pelvis.L")
@@ -781,7 +792,28 @@ def cmd_bindchain(a) -> int:
                 return 1
             print(f"CHAIN split shells → {sp_out.name}")
         gate_target = sp_out
-    print(f"CHAIN OK {gate_target}")
+    static_rc = 0
+    if trace:
+        for label, blend in (("weights", w1), ("skirt", w2), ("final", gate_target)):
+            evidence = dst.with_suffix(f".{label}.contract.json")
+            r = subprocess.run([str(exe), "-b", str(blend), "--python-exit-code", "2",
+                                "--python", str(_resolve_script("weight_rebind.py")), "--",
+                                "--audit-contract", str(evidence)], capture_output=True, text=True)
+            if r.returncode or not evidence.is_file():
+                print(f"× {label} 权重审计失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
+                return 1
+            if semantic and label == "final":
+                import json
+                parts = json.loads(evidence.read_text(encoding="utf-8"))["parts"]
+                bad = [name for name, row in parts.items()
+                       if any(row[key] for key in ("zero", "off_sum", "over_limit", "illegal", "invalid_values"))]
+                if not parts or bad:
+                    static_rc = 1
+                    print(f"CHAIN CONTRACT_FAIL parts={len(parts)} failed={len(bad)} {bad[:8]}")
+    if static_rc:
+        print(f"CHAIN candidate {gate_target}")
+    else:
+        print(f"CHAIN OK {gate_target}")
     if str(a.gate) not in ("0", "false", "no"):
         import sys as _sys
         gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
@@ -795,8 +827,8 @@ def cmd_bindchain(a) -> int:
         if sm != "auto":
             gate_args += ["--section-matrix", sm]
         gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
-        return subprocess.run(gate_args).returncode
-    return 0
+        return subprocess.run(gate_args).returncode or static_rc
+    return static_rc
 
 
 def cmd_eyeprobe(a) -> int:
@@ -6785,6 +6817,10 @@ def _parse_bind(sub, common):
                     choices=["auto", "on", "off"],
                     help="资产已自带蒙皮时沿用权重（不 rebuild），只盖 provenance 戳。"
                          "auto=先探源覆盖率，≥99%% 且源已绑骨则 keep，否则 rebuild（ADR §二十.30）")
+    bc.add_argument("--semantic-rig", action="store_true",
+                    help="实验：语义骨族与可信侧别（重绑模式；不做无候选回填；自动留 trace）")
+    bc.add_argument("--weight-trace", action="store_true",
+                    help="旁路诊断：记录重绑选骨和各阶段静态权重契约，不改变动态闸或旧路线")
     bc.add_argument("--no-roles", action="store_true", help="关角色推断，回旧件名表")
     bc.add_argument("--no-manifest", action="store_true",
                     help="关清单覆盖层（默认自动使用 out 目录下的 breadth_*.json）")
