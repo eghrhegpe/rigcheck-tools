@@ -217,7 +217,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
            thresholds=(5.0, 13.0), samples="vertices", cid=None, evidence=None,
            cluster_dir="normal", rings=3, seeds="rep+bbox", bbox_margin_mm=3,
            max_mm=None, skip_true_depth=False, drop_trials=False, progress=None,
-           candidate_mode="all_cross"):
+           candidate_mode="all_cross", si_json=None, reuse_cache=True):
     """对每个（壳, 方向）生成试件并写一行结果。返回 dict(base, rows)。"""
     import self_intersect as SI
     import part_peek
@@ -235,14 +235,20 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     tri_part0 = si_geom.tri_part_ids(tris0, vc, n_verts=len(V0))
     n_parts = len(pk["parts"])
 
-    si_base = SI.check_file(base, max_candidates=None, max_report=10 ** 9)
+    if si_json:
+        with open(si_json, encoding="utf-8") as f:
+            si_base = json.load(f)
+    else:
+        si_base = SI.check_file(base, max_candidates=None, max_report=10 ** 9)
     all0, gt0, bcounts = _pair_key_table(si_base, tri_part0, line_mm)
     diag_mm = float(si_base.get("diag", 0.0)) * 1000.0
     base_true = None
+    base_cache = {}
     if not skip_true_depth:
         bpairs, _cmeta = TD.collect_candidates(si_base, tri_part0, line_mm, False, candidate_mode)
         if bpairs:
-            rows_b, vrows_b = TD.measure_pairs(V0, tris0, tri_part0, bpairs, samples=samples)
+            rows_b, vrows_b = TD.measure_pairs(V0, tris0, tri_part0, bpairs, samples=samples,
+                                               cache_out=base_cache)
         else:
             rows_b, vrows_b = [], []
         base_true = dict(
@@ -326,7 +332,12 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
             if not skip_true_depth:
                 tpairs, _tcmeta = TD.collect_candidates(si_t, tri_part0, line_mm, False, candidate_mode)
                 if tpairs:
-                    trows, tvrows = TD.measure_pairs(Vt, tris1, tri_part0, tpairs, samples=samples)
+                    moved_ids = np.where(np.linalg.norm(Vt - V0, axis=1) > 1e-9)[0]
+                    trows, tvrows = TD.measure_pairs(
+                        Vt, tris1, tri_part0, tpairs, samples=samples,
+                        warm_cache=base_cache if reuse_cache else None,
+                        stale_verts=moved_ids if reuse_cache else None,
+                        stale_targets={shell} if reuse_cache else None)
                 else:
                     trows, tvrows = [], []
                 row["true_gt"] = {("%g" % t): int(sum(1 for r in trows if r["true_depth_w_mm"] > t)) for t in thresholds}
@@ -401,7 +412,8 @@ def main(argv=None):
                bbox_margin_mm=float(kv.get("bbox_margin_mm", 3)),
                max_mm=float(kv["max_mm"]) if kv.get("max_mm") else None,
                skip_true_depth="skip_true_depth" in kv, drop_trials="drop_trials" in kv,
-               candidate_mode=kv.get("candidates", "all_cross"))
+               candidate_mode=kv.get("candidates", "all_cross"),
+               si_json=kv.get("si_json"), reuse_cache="no_cache" not in kv)
     b = r["base_stats"]
     print("SCREEN %s：基线 同件 %d / 跨件 %d（>%.1f mm 跨件 %d，真深度 %s）"
           % (os.path.basename(base), b["same"], b["cross"], r["line_mm"], b["gt_line_cross"],

@@ -167,6 +167,43 @@ class T(unittest.TestCase):
         self.assertEqual(int(top["target_shell"]), 0, "埋入立方体壳 0")
         self.assertAlmostEqual(10.0, float(top["x_mm"]), 1, "埋入顶点坐标 = (10,10,10) mm")
 
+    def test_warm_cache_matches_cold_after_displacement(self):
+        """试件复用：只有位移顶点与位移壳失效，其余查询复用缓存，结果与冷算逐字段相同。"""
+        V0, _faces, cube_tris = _cube_arrays()
+        plate = np.asarray([[12, 3, 3], [12, 7, 3], [12, 3, 7]], float) * _MM
+        V = np.vstack([V0, plate])
+        tris = np.vstack([cube_tris, [[8, 9, 10]]])
+        tri_part = np.asarray([0] * 12 + [1], dtype=np.int64)
+        pairs = [dict(face_a=0, face_b=12, part_a=0, part_b=1, old_depth_mm=8.0),
+                 dict(face_a=4, face_b=12, part_a=0, part_b=1, old_depth_mm=9.0)]
+        cache0 = {}
+        TD.measure_pairs(V, tris, tri_part, pairs, cache_out=cache0)
+        V1 = V.copy()
+        V1[8:11, 0] += 0.002                       # 试件：把薄片整体沿 +x 推 2 mm
+        cold_rows, cold_vr = TD.measure_pairs(V1, tris, tri_part, pairs)
+        warm_rows, warm_vr = TD.measure_pairs(
+            V1, tris, tri_part, pairs, warm_cache=cache0,
+            stale_verts={8, 9, 10}, stale_targets={1})
+        self.assertEqual(cold_rows, warm_rows)
+        self.assertEqual(cold_vr, warm_vr)
+
+    def test_classify_visible_marks_interior_plate_hidden(self):
+        """--classify-visible：埋在立方体中心的三角顶点邻接面被立方体挡住 → visible=False。"""
+        extra_v = [(10, 10, 10), (30, 10, 10), (10, 30, 10)]
+        p = self._obj_with(extra_v, [(9, 10, 11)])
+        out = tempfile.mkdtemp(prefix="tdout_")
+        r = TD.analyze(p, outdir=out, line_mm=5.0, thresholds=(5.0, 13.0),
+                       classify_visible=True)
+        with open(os.path.join(out, "buried_vertices.csv"), encoding="utf-8") as f:
+            brows = list(csv.DictReader(f))
+        top = max(brows, key=lambda x: float(x["dist_mm"]))
+        self.assertEqual("False", top["visible"], "体内薄片的面不可见")
+        self.assertGreaterEqual(int(top["n_faces"]), 1)
+        vg = r["summary"]["buried_w"]["visibility_gt"]
+        self.assertIn("5", vg)
+        self.assertEqual(0, vg["5"]["visible"])
+        self.assertGreaterEqual(vg["5"]["hidden"], 1)
+
     def test_full_samples_catches_vertex_blind_spot(self):
         """大三角穿过立方体、三个顶点全在外：顶点采样=0，满采样（面心）>0。"""
         extra_v = [(30, 5, 5), (-10, 5, 5), (5, 25, 5)]   # 面心 (8.33, 6.67, 5) 在立方体内

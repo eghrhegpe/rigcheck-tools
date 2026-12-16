@@ -36,13 +36,14 @@
     python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT [--line-mm 5]
         [--thresholds 5,13] [--samples vertices|full] [--inside winding|parity]
         [--include-same] [--audit] [--si-json pre.json] [--max-pairs N]
-        [--candidates all_cross|old_gt_line]
+        [--candidates all_cross|old_gt_line] [--classify-visible]
 
 输出到 `--outdir`（默认 `<obj 同目录>/selfint_true_depth/`）：
     true_depth_pairs.csv    每对一行（新旧口径 + pen/out + 绕数/奇偶/法线）
     true_depth_vertices.csv 每个采样点一行（距离/绕数/奇偶/法线）
     true_depth_summary.json 计数、阈值线、审计（--audit）、指纹（src_sha16 + rev）
-    buried_vertices.csv    去重埋入点清单（顶点/源件/目标壳/距离/绕数/奇偶/法线/坐标 mm，按深度降序）
+    buried_vertices.csv    去重埋入点清单（顶点/源件/目标壳/距离/绕数/奇偶/法线/坐标 mm，按深度降序）；
+                           --classify-visible 追加 visible/n_faces/n_visible_faces（源件邻接面 8 向射线外露）
 """
 from __future__ import annotations
 
@@ -175,7 +176,8 @@ def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode
 
 
 def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="winding",
-                  chunk=None, progress=None):
+                  chunk=None, progress=None, cache_out=None, warm_cache=None,
+                  stale_verts=None, stale_targets=None):
     """对候选对列表测真深度（两阶段：按目标壳批量求值 → 按原顺序组装）。
 
     pairs: list[dict(face_a, face_b, part_a, part_b, old_depth_mm, ...)]
@@ -185,6 +187,10 @@ def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="
     分组后用 `si_geom` 的批量 closest_dists / winding_numbers / ray_parity_inside
     一次算一批；最后按 pairs / sides / tags 原顺序写回。批量大小由 si_geom 按
     「点×三角」元素预算自适应。
+
+    试件复用：`cache_out` 收集本次 (顶点,目标壳) 结果；下次（同模试件）传 `warm_cache`
+    并给 `stale_verts`（位移过的顶点）与 `stale_targets`（几何变了的壳），未失效的
+    顶点查询直接命中缓存（两者都未变的查询结果与重算完全一致）。
     """
     shells = {p: tris[tri_part == p] for p in sorted(set(tri_part.tolist())) if p >= 0}
     first = {}      # (pair_idx, side) -> face
@@ -214,8 +220,18 @@ def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="
     for key, (target, pt) in queries.items():
         by_target[target].append((key, pt))
     cache = {}
+    stale_v = set() if stale_verts is None else set(int(x) for x in stale_verts)
+    stale_t = set() if stale_targets is None else set(int(x) for x in stale_targets)
     for target, items in by_target.items():
         T = shells[target]
+        if warm_cache is not None and target not in stale_t:
+            hit = [it for it in items if it[0][0] == "v" and it[0][1] not in stale_v
+                   and it[0] in warm_cache]
+            for key, _pt in hit:
+                cache[key] = warm_cache[key]
+            items = [it for it in items if it[0] not in cache]
+        if not items:
+            continue
         P = np.stack([pt for _, pt in items])
         kw = {} if chunk is None else {"chunk": int(chunk)}
         d, j, q, n = si_geom.closest_dists(P, V, T, **kw)
@@ -224,6 +240,8 @@ def measure_pairs(V, tris, tri_part, pairs, *, samples="vertices", inside_mode="
         inn = ((P - q) * n).sum(1) < 0
         for k, (key, _pt) in enumerate(items):
             cache[key] = (float(d[k]), float(w[k]), bool(inr[k]), bool(inn[k]))
+    if cache_out is not None:
+        cache_out.update(cache)
     # ── 阶段 3：按原顺序组装（每对 / 每采样点一行）──────────────────────────
     rows = []
     vrows = []
@@ -339,6 +357,52 @@ def buried_vertices(vrows, thresholds=(5.0, 13.0), inside_key="inside_w", vpart=
                      "vertex 为空的面心/边中点不参与去重")
 
 
+def annotate_buried_visibility(brows, V, tris, tri_part, dirs_n=8, eps=1e-4, min_dist=5.0):
+    """给埋入深度 > min_dist 的埋点标注「源件上邻接面是否外露」（球面 dirs_n 向射线，BVH）。
+
+    外露判定与 `selfint_visibility` 同口径：任一方向第一命中为该面即外露；顶点只要有一个
+    邻接面外露就记 visible=True。用于把「外观可见缺陷」与「内侧/内衬隐藏深穿」分列。
+    其余行 visible 留空（None），不参与计数。
+    """
+    import selfint_visibility as SV
+    need_v = {int(r["vertex"]) for r in brows if float(r["dist_mm"]) > float(min_dist)}
+    if not need_v:
+        return brows
+    vfaces = collections.defaultdict(list)
+    for fi, tri in enumerate(tris):
+        for v in (int(tri[0]), int(tri[1]), int(tri[2])):
+            if v in need_v:
+                vfaces[v].append(fi)
+    need_f = set()
+    vf = {}
+    for r in brows:
+        if float(r["dist_mm"]) <= float(min_dist):
+            continue
+        vi, sp = int(r["vertex"]), int(r["source_part"])
+        fs = [f for f in vfaces.get(vi, []) if int(tri_part[f]) == sp] or list(vfaces.get(vi, []))
+        vf[(vi, sp)] = fs
+        need_f.update(fs)
+    if not need_f:
+        return brows
+    diag = float(np.linalg.norm(V.max(axis=0) - V.min(axis=0)))
+    R = 1.1 * diag if diag > 0 else 1.0
+    dirs = si_geom.sphere_dirs(int(dirs_n))
+    prep = si_geom.ray_prep(V, tris)
+    fl = sorted(need_f)
+    vis = SV.visible_faces(V, tris, fl, dirs, R, eps=eps, prep=prep)
+    fmap = {f: bool(vis[k].any()) for k, f in enumerate(fl)}
+    for r in brows:
+        if float(r["dist_mm"]) <= float(min_dist):
+            continue
+        vi, sp = int(r["vertex"]), int(r["source_part"])
+        fs = vf.get((vi, sp), [])
+        nseen = int(sum(1 for f in fs if fmap.get(f, False)))
+        r["n_faces"] = len(fs)
+        r["n_visible_faces"] = nseen
+        r["visible"] = bool(nseen > 0)
+    return brows
+
+
 def audit_winding(vrows, thresholds=(5.0, 13.0)):
     """绕数阈值敏感性：每对取 w>t 的采样点最大距离（按对汇总）。"""
     bypair = collections.defaultdict(list)
@@ -357,7 +421,7 @@ def audit_winding(vrows, thresholds=(5.0, 13.0)):
 def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THRESHOLDS,
             samples="vertices", inside_mode="winding", include_same=False, audit=False,
             si_json=None, max_pairs=None, write=True, progress=None,
-            candidate_mode="all_cross"):
+            candidate_mode="all_cross", classify_visible=False):
     import self_intersect as SI
     import part_peek
 
@@ -417,6 +481,18 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     if audit:
         summ["audit_winding"] = audit_winding(vrows, thresholds)
 
+    brows = buried_table(vrows, V, vc, "inside_w") if (write and outdir) else []
+    if classify_visible:
+        brows = annotate_buried_visibility(brows, V, tris, tri_part, min_dist=min(thresholds))
+        if brows:
+            cls = {("%g" % t): dict(visible=0, hidden=0) for t in thresholds}
+            for r in brows:
+                if r.get("visible") is None:
+                    continue
+                for t in thresholds:
+                    if float(r["dist_mm"]) > float(t):
+                        cls["%g" % t]["visible" if r["visible"] else "hidden"] += 1
+            summ["buried_w"]["visibility_gt"] = cls
     if write and outdir:
         os.makedirs(outdir, exist_ok=True)
         with open(os.path.join(outdir, "true_depth_pairs.csv"), "w", encoding="utf-8", newline="") as f:
@@ -437,10 +513,11 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                 w.writerow(r)
         with open(os.path.join(outdir, "true_depth_summary.json"), "w", encoding="utf-8") as f:
             json.dump(summ, f, ensure_ascii=False, indent=2)
-        brows = buried_table(vrows, V, vc, "inside_w")
         with open(os.path.join(outdir, "buried_vertices.csv"), "w", encoding="utf-8", newline="") as f:
             cols = ["vertex", "source_part", "target_shell", "dist_mm", "winding",
                     "inside_p", "inside_n", "x_mm", "y_mm", "z_mm"]
+            if classify_visible:
+                cols += ["visible", "n_faces", "n_visible_faces"]
             w = csv.DictWriter(f, fieldnames=cols)
             w.writeheader()
             for r in brows:
@@ -472,6 +549,7 @@ def main(argv=None):
                 samples=kv.get("samples", "vertices"),
                 inside_mode=kv.get("inside", "winding"),
                 candidate_mode=kv.get("candidates", "all_cross"),
+                classify_visible="classify_visible" in kv,
                 include_same="include_same" in kv,
                 audit="audit" in kv,
                 si_json=kv.get("si_json"),
@@ -501,6 +579,11 @@ def main(argv=None):
         if bst:
             print("  埋入来源（源件->目标壳: >最小阈值个数）%s"
                   % ",".join("%s:%d" % (k, v) for k, v in list(bst.items())[:8]))
+        vg = bw.get("visibility_gt")
+        if vg:
+            print("  外露分层（>=最小阈值埋点所在面 可见/隐藏）：%s"
+                  % "；".join("%s mm 可见%d/隐藏%d" % (k, v["visible"], v["hidden"])
+                              for k, v in vg.items()))
     if "audit_winding" in s:
         for k, v in s["audit_winding"].items():
             print("  阈值敏感性 %s：%s max %.2f" % (k, v["gt"], v["max_mm"]))
