@@ -1424,6 +1424,11 @@ def apply(T):
         "purpose": "纯 PIL 判据出图（无 Blender）：区域特写（任意视角/放大/按件涂色/面高亮/标点/线框）"
                    "＋任意平面截面（交线按件分色、点/线段标注、比例尺）。只读 OBJ，只写 --out PNG"}
 
+        # 2026-12-16：给 AI 的只读 MCP 入口（stdio）：工具检索 / clearance 证据查询 / mesh_figure 转调 / GUI Blender 桥
+    T["mcp_serve"] = {"file": "mcp_serve.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "只读 MCP 服务（stdio，fastmcp）：tools_search 检索 780 条台账、clearance_pairs 查真深度 evidence 表、"
+                   "mesh_figure 出图转调、blender_bridge 连 GUI Blender 的 dsh 桥。不承载门禁判词，判据全转调既有模块"}
+
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
