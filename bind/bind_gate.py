@@ -312,6 +312,29 @@ def exempt_distal(rows, bones, prefixes=DISTAL_PREFIXES):
     return keep
 
 
+HEADLIKE_PREFIXES = ("DEF-spine.005", "DEF-spine.006", "DEF-head", "DEF-neck")
+
+
+def head_locked_bone(bone):
+    b = bone or ""
+    return any(b == h or b.startswith(h + ".") or b.startswith(h) for h in HEADLIKE_PREFIXES)
+
+
+def exempt_head(rows, bones):
+    """头部/面部刚性件不计入刚体口径（与 G6r_dom 的头区豁免对齐）。
+
+    2026-12-17 莲 Tripo 103 分件：65 件头发/五官经 geo_zone_bones 整件归 DEF-spine.006
+    （12,881v 占 50.4%）。G6r_dom 早已写明「头部刚性是解剖正确」并豁免，但 rigid_parts
+    仍把它们全算成整件单骨 73/103 件、54.1% → FAIL；把同一豁免补进 rigid_rows 后，
+    余下 23 件真实单骨小件（3.8–7.5% 顶点；均为 21–106v 的发饰/扣/带，如耳环、腕带），
+    不再被头部件数字掩盖，由刚体判据独立裁决（莲实测仍 FAIL：按件 23/38>30%），
+    头部件单列打印不静默丢弃。
+    """
+    ex = [r for r in rows if head_locked_bone(bones.get(r[0], ""))]
+    rest = [r for r in rows if not head_locked_bone(bones.get(r[0], ""))]
+    return rest, ex
+
+
 def share_verdict(max_share, limit):
     return "FAIL" if max_share > limit else "OK"
 
@@ -893,6 +916,16 @@ def main(argv=None) -> int:
                      sum(r[1] for r in _rest), sum(r[2] for r in _rest)))
             rigid_rows = _rest
             dom_rows = [r for r in dom_rows if not any(str(r[0]).startswith(p) for p in _pref)]
+    # 与 G6r_dom 同源：头部/面部刚性件整件随头骨是解剖正确，不计入刚体缺陷口径。
+    # 必须在 tags/distal 之前剔除，保持「分子/分母守恒」的可核对打印。
+    _hbones = {nm: bone for nm, _sh, _n, bone in dom_rows}
+    _r_rest, _r_head = exempt_head(rigid_rows, _hbones)
+    _d_rest, _d_head = exempt_head(dom_rows, _hbones)
+    if _r_head or _d_head:
+        print("GATE G6r head-exempt｜头部刚性件 %d 件 / %d v（余 %d 件 / %d v）"
+              % (len(_r_head), sum(r[2] for r in _r_head),
+                 len(_r_rest), sum(r[2] for r in _r_rest)))
+    rigid_rows, dom_rows = _r_rest, _d_rest
     if str(o.get("rigid-exempt-distal", "0")) not in ("0", "", "false", "False"):
         _bones = {nm: bone for nm, _sh, _n, bone in dom_rows}
         _before = len(rigid_rows)
@@ -909,14 +942,10 @@ def main(argv=None) -> int:
     # 1229v 全条前臂 98% 绑 DEF-hand.L，G6 因此报 skin 1.00× 全绿，而它根本不弯。
     # 2026-12-10 补二：头部/面部刚性是解剖正确，不是缺陷——脸、耳、眉、睫、牙本就该随枕骨整体走。
     # 凌波 skin_耳朵_07 526v 99%% DEF-spine.006 被 dom 判 FAIL，属假阳性。
-    HEADLIKE = ("DEF-spine.005", "DEF-spine.006", "DEF-head", "DEF-neck")
-    def _head_locked(bone):
-        b = bone or ""
-        return any(b == h or b.startswith(h + ".") or b.startswith(h) for h in HEADLIKE)
     dom_bad = [(nm, share, n) for nm, share, n, bone in dom_rows
                if not LIM.over("bind_gate", "dom_verts", n)
                and LIM.over("bind_gate", "dom_share", share)
-               and not _head_locked(bone)]
+               and not head_locked_bone(bone)]
     if dom_bad:
         g6r = "FAIL" if g6r != "FAIL" else g6r
         print("GATE G6r_dom FAIL｜件≥200v 且单骨占比≥90%% 共 %d 件：%s"

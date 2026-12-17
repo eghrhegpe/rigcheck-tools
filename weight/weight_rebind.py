@@ -621,6 +621,53 @@ def geo_zone_bones(bones, seg, pts, H, *, share_min=HEAD_SHARE_MIN, radius=HEAD_
     return None
 
 
+GEO_CHAIN_SHARE_MIN = 0.60   # 无档件主链投票占比下限
+GEO_CHAIN_OPPOSITE_MAX = 0.10  # 对侧同链（arm.L↔arm.R / leg.L↔leg.R）占比上限
+
+
+def geo_chain_bones(bones, seg, pts, *, share_min=GEO_CHAIN_SHARE_MIN,
+                    opposite_max=GEO_CHAIN_OPPOSITE_MAX):
+    """无档件（件名认不出、且未被头区兜底收走）的肢体链几何锁定（纯函数）。
+
+    为什么（2026-12-17 莲 103 分件实测）：tripo_part_27（136 顶点，z 0.72–0.88 的垂挂件）
+    最近骨投票 arm.R 81.6%，但全骨距离赋权仍把 25 个顶点判给 DEF-spine.006（头骨）
+    → forearm.R 100 + spine.006 25 混权，抬上臂 60° 拉出 6.77×。
+    判据：整件最近骨投票 ≥share_min 落在单一肢体链、且对侧同链 ≤opposite_max → 白名单锁到
+    这条链的全部骨（只留单链，链内按距离软截断依然连续）。对侧占比卡住的原因是双腿/双臂
+    合壳（part_1/2：leg.L 0.64 / leg.R 0.35）不能锁死单侧，否则另一半腿失去权重。
+    torso 多数锁躯干链（脊柱/骨盆/胸/头颈，按距离赋权），剔掉混入的 thigh/arm 边角；
+    头区多数不走这里（geo_zone_bones 已先兜底）。
+    """
+    import numpy as np
+    from collections import Counter
+    from core.part_vote import chain_of_bone
+    pts = np.asarray(pts, dtype=float)
+    if len(pts) == 0:
+        return None
+    names = [n for n in bones if n in seg]
+    if not names:
+        return None
+    D = np.stack([_seg_dists(pts, *seg[n]) for n in names], axis=1)
+    near = np.asarray(names, dtype=object)[D.argmin(axis=1)]
+    cnt = Counter(chain_of_bone(str(n)) for n in near)
+    top, topn = cnt.most_common(1)[0]
+    if topn / float(len(pts)) < float(share_min):
+        return None
+    if top == "torso":
+        # 躯干多数件（莲 tripo_part_4 1587v 长裙/袍身上段）：只留躯干链（脊柱/骨盆/胸），
+        # 剔掉 distance 全骨时混进来的 thigh/arm 边角权重——G6t 脊柱弯折曾 3.31×、
+        # audit 大腿旋转 cloth 3.94×（DEF-thigh.L 拖裙摆），锁躯干后两者同源消失。
+        return {n for n in names if chain_of_bone(n) == "torso"} or None
+    kind, _dot, side = top.partition(".")
+    if kind not in ("arm", "leg") or not side:
+        return None
+    opp = "%s.%s" % (kind, "L" if side == "R" else "R")
+    if cnt.get(opp, 0) / float(len(pts)) > float(opposite_max):
+        return None
+    out = {n for n in names if chain_of_bone(n) == top}
+    return out or None
+
+
 def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False,
                     *, semantic_bones=None):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
@@ -874,6 +921,13 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
                 if _gz:
                     wl = _gz
                     stat.setdefault("geo_zone", []).append((o.name, sorted(_gz)))
+                else:
+                    # 非头区无档件再过「肢体链锁定」：单一肢体链多数投票 → 只留该链，
+                    # 防跨链混权（莲 tripo_part_27 forearm.R+spine.006 6.77×）
+                    _gc = geo_chain_bones(bones, seg, pts)
+                    if _gc:
+                        wl = _gc
+                        stat.setdefault("geo_chain", []).append((o.name, sorted(_gc)))
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
         allow_arm = ((len(pts) and _role == "cloth_upper" and arm_reach(
             float(pts[:, _lat].max() - pts[:, _lat].min()), _char_h))

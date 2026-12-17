@@ -490,6 +490,34 @@ def main(argv=None) -> int:
                     gate = json.load(f2)
             manifest["gate"] = gate.get("verdict")
             print(f"FLOW gate(修后) {gate.get('verdict')}｜g6 {((gate.get('g6') or {}).get('verdict'))}")
+    # ── 段 3.75：G6t 躯干弯折自愈（轻量 1 轮整件平滑，最多 1 轮）──
+    # 真实莲（tripo_part_4 1587v 长裙/袍身上段，锁躯干链后）：audit 四肢拉伸已 OK（cloth 1.81×），
+    # 但 G6t 脊柱弯 70° 仍 3.31× / +32.3mm（rebuild power=8 的过渡带过陡）。整件平滑 1 轮
+    # （lam 0.5）→ G6t 2.62× / +22.9mm，audit 2.43×，两边同时过阈；平滑 3 轮以上 audit 反升 3.11×。
+    _g6t = gate.get("g6t") or {}
+    _g6t_worst = (_g6t.get("worst") or {}).get("part")
+    if "FAIL" in str(_g6t.get("verdict") or "") and _g6t_worst and _g6t_worst in bpy.data.objects:
+        from weight import weight_smooth as ws3
+        _t_it = int(o.get("g6t-smooth-iters", 1))
+        sargs = ["--", "--whole", "1", "--piece", str(_g6t_worst),
+                 "--iters", str(_t_it), "--lam", str(o.get("smooth-lam", 0.5)),
+                 "--out", reheat_path]
+        rc_s = ws3.main(sargs)
+        if rc_s == 0:
+            manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
+                                       "params": {"pieces": [str(_g6t_worst)], "whole": True,
+                                                  "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
+                                       "out": reheat_path, "sha256": _sha256(reheat_path)})
+            print(f"FLOW g6t_smooth {_g6t_worst}（{_t_it} 轮）")
+            bind_audit.main(args)
+            if os.path.exists(audit_path):
+                with open(audit_path, encoding="utf-8") as f2:
+                    rep = json.load(f2)
+                manifest["verdict"] = rep.get("verdict")
+            grc = bind_gate.main(gargs)
+            if os.path.exists(gate_path):
+                with open(gate_path, encoding="utf-8") as f2:
+                    gate = json.load(f2)
     manifest["gate"] = gate.get("verdict")
     print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
 

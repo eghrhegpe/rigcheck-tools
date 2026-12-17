@@ -266,6 +266,42 @@ def test_minimal_rig_zone_fallback():
     assert "DEF-spine.003" in rigify_body and "DEF-breast.L" in rigify_body
 
 
+def test_geo_chain_bones_locks_majority_limb():
+    """无档件（tripo_part_*）：最近骨投票锁到单一肢体链，修 part_27 的 前臂+头骨 混权。
+
+    真实莲（2026-12-17）：tripo_part_27 136v 最近骨 arm.R 81.6%（其中 head spine.006 18%）
+    → 全骨距离赋权给 forearm.R 100 + spine.006 25，抬上臂 6.77×；锁 arm.R 链后单链内连续。
+    """
+    seg = {
+        "DEF-upper_arm.R": ([0.0, 0, 0], [0.1, 0, 0]),
+        "DEF-forearm.R": ([0.1, 0, 0], [0.2, 0, 0]),
+        "DEF-upper_arm.L": ([0.0, 1, 0], [0.1, 1, 0]),
+        "DEF-forearm.L": ([0.1, 1, 0], [0.2, 1, 0]),
+        "DEF-spine.006": ([0.5, 0.5, 0], [0.5, 0.5, 0.2]),
+    }
+    pts = [[0.05, 0, 0]] * 8 + [[0.15, 0, 0]] * 8 + [[0.5, 0.5, 0.05]] * 4
+    out = w.geo_chain_bones(list(seg), seg, pts)
+    assert out == {"DEF-upper_arm.R", "DEF-forearm.R"}
+
+
+def test_geo_chain_bones_refuses_ambidextrous_or_torso():
+    seg = {
+        "DEF-upper_arm.R": ([0.0, 0, 0], [0.1, 0, 0]),
+        "DEF-forearm.R": ([0.1, 0, 0], [0.2, 0, 0]),
+        "DEF-upper_arm.L": ([0.0, 1, 0], [0.1, 1, 0]),
+        "DEF-forearm.L": ([0.1, 1, 0], [0.2, 1, 0]),
+        "DEF-spine": ([0.5, 0.5, 0], [0.5, 0.5, 0.2]),
+    }
+    # 7 右 + 2 左 + 1 躯干：主链 0.7 但对侧 0.2 > 0.10 → 不锁（避免双腿/双臂全身件被单侧锁死）
+    pts = [[0.05, 0, 0]] * 7 + [[0.05, 1, 0]] * 2 + [[0.5, 0.5, 0.05]]
+    assert w.geo_chain_bones(list(seg), seg, pts) is None
+    # 全躯干投票 → 锁躯干链（剔除 arm/leg，修 part_4 长裙混入 thigh 的问题）
+    assert w.geo_chain_bones(list(seg), seg, [[0.5, 0.5, 0.05]] * 5) == {"DEF-spine"}
+    # 主链占比不足 0.60（右 3 / 躯干 3 = 0.50）→ 不锁
+    seg2 = {"DEF-upper_arm.R": ([0, 0, 0], [0.1, 0, 0]), "DEF-spine": ([0.5, 0.5, 0], [0.5, 0.5, 0.2])}
+    assert w.geo_chain_bones(list(seg2), seg2, [[0.05, 0, 0]] * 3 + [[0.5, 0.5, 0.05]] * 3) is None
+
+
 def test_mix_share_clamps_and_power():
     assert w.mix_share(-1.0, 0.0, 10.0) == 0.0
     assert w.mix_share(11.0, 0.0, 10.0) == 1.0

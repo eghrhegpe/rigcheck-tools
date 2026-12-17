@@ -29,6 +29,26 @@ class Distal(unittest.TestCase):
         self.assertEqual(BG.exempt_distal(rows, {"p": "DEF-footwear"}), [])
 
 
+class HeadExempt(unittest.TestCase):
+    def test_drops_head_locked_parts_and_keeps_rest(self):
+        # 莲 103 分件：头发/五官整件随 DEF-spine.006 是解剖正确，不进刚体缺陷口径；
+        # 小配件（躯干小件）和混合件仍保留。
+        rows = [("hair", 4098, 4098), ("face", 300, 300), ("button", 20, 20), ("sleeve", 100, 120)]
+        bones = {"hair": "DEF-spine.006", "face": "DEF-head", "button": "DEF-spine.001",
+                 "sleeve": "DEF-upper_arm.L"}
+        rest, ex = BG.exempt_head(rows, bones)
+        self.assertEqual([r[0] for r in rest], ["button", "sleeve"])
+        self.assertEqual([r[0] for r in ex], ["hair", "face"])
+        # 守恒：不丢件、不丢顶点
+        self.assertEqual(sum(r[2] for r in rest) + sum(r[2] for r in ex), sum(r[2] for r in rows))
+
+    def test_mixed_arms_and_neck_are_head(self):
+        self.assertTrue(BG.head_locked_bone("DEF-neck"))
+        self.assertTrue(BG.head_locked_bone("DEF-spine.006"))
+        self.assertFalse(BG.head_locked_bone("DEF-spine.004"))
+        self.assertFalse(BG.head_locked_bone("DEF-hand.R"))
+
+
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
