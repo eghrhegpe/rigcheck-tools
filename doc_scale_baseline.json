@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27987
+  "total_lines": 27950
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -572,17 +572,9 @@
    "cls": "证据",
    "lines": 262
   },
-  "docs/2026-12-06-viewer_pure_core_pilot.md": {
+  "docs/2026-12-06-viewer_contracts_and_robustness.md": {
    "cls": "证据",
-   "lines": 28
-  },
-  "docs/2026-12-06-viewer_robustness_perf.md": {
-   "cls": "证据",
-   "lines": 86
-  },
-  "docs/2026-12-06-viewer_terms_modes_and_degraded_states.md": {
-   "cls": "证据",
-   "lines": 27
+   "lines": 104
   },
   "docs/2026-12-07-deepseek_skin_baseline.md": {
    "cls": "证据",
