@@ -175,6 +175,26 @@ class TestPartMap(unittest.TestCase):
         self.assertEqual(r["verdict"], "FAIL")
         self.assertIn("GLB_SHA_MISMATCH", {c["code"] for c in r["codes"]})
 
+    def test_resolve_selection_union_unknowns(self):
+        sha = _make_glb(self.glb, [0, 1, 2])
+        doc = self._map(sha, ids=(0, 1, 2), roles={"0": "hair", "1": "shoe"})
+        r = pm.resolve_selection(doc, roles=["hair"], parts=[2, 99])
+        self.assertEqual(r["verdict"], "PASS", r)
+        self.assertEqual(r["selected_parts"], [0, 2, 99])
+        self.assertEqual(r["unknown_parts"], [99])
+        self.assertEqual(r["unknown_roles"], [])
+        self.assertEqual(r["role_parts"], [0])
+        r2 = pm.resolve_selection(doc, roles=["hat"])
+        self.assertEqual(r2["unknown_roles"], ["hat"])
+        self.assertEqual(r2["selected_parts"], [])
+        r3 = pm.resolve_selection(doc)
+        self.assertEqual(r3["selected_parts"], [0, 1])
+
+    def test_resolve_selection_shape_fail(self):
+        r = pm.resolve_selection({"schema": 9, "declared_ids": [0], "roles": {}}, roles=["hair"])
+        self.assertEqual(r["verdict"], "FAIL")
+        self.assertIn("MAP_SHAPE_BAD", {c["code"] for c in r["codes"]})
+
     def test_role_taxonomy_single_source(self):
         from part import part_roles as pr
         self.assertEqual(set(pm.ALLOWED_ROLES), set(pr._ROLE_FAMILIES.keys()))

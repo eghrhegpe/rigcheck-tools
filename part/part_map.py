@@ -184,19 +184,17 @@ def _fail(codes, code: str, msg: str):
     codes.append({"code": code, "msg": msg})
 
 
-def validate(glb_path: str, map_doc: dict) -> dict:
-    """校验映射表与 GLB `_PART` 是否一致；返回可机读结果（verdict PASS/FAIL）。"""
-    res = {
-        "verdict": "FAIL", "codes": [], "glb": glb_path,
-        "glb_sha256": None, "sha_match": False,
-        "total_parts": 0, "declared_parts": 0, "mapped_parts": 0,
-        "total_vertices": 0, "mapped_vertices": 0, "coverage": 0.0,
-        "unknown_ids": [], "missing_ids": [], "roles": {},
-    }
-    codes = res["codes"]
+def parse_map(map_doc: dict) -> dict:
+    """解析映射表本体（不含 GLB）：schema / declared_ids / roles 合法性。
+
+    返回 {"attr", "declared_set", "roles": {pid: entry}, "codes"}；
+    `validate` 与 Blender 应用脚本共用这一份判据，避免两边各写一套。
+    """
+    codes = []
+    out = {"attr": ATTR, "declared_set": set(), "roles": {}, "codes": codes}
     if not isinstance(map_doc, dict):
         _fail(codes, "MAP_SHAPE_BAD", "映射表不是 JSON 对象")
-        return res
+        return out
     if map_doc.get("schema") != SCHEMA:
         _fail(codes, "MAP_SHAPE_BAD", "schema=%r，期望 %d" % (map_doc.get("schema"), SCHEMA))
     attr = map_doc.get("attr") or ATTR
@@ -211,7 +209,6 @@ def validate(glb_path: str, map_doc: dict) -> dict:
     declared_set = set(declared)
     if len(declared_set) != len(declared):
         _fail(codes, "MAP_SHAPE_BAD", "declared_ids 含重复项")
-    res["declared_parts"] = len(declared_set)
 
     roles_raw = map_doc.get("roles")
     if not isinstance(roles_raw, dict):
@@ -246,7 +243,61 @@ def validate(glb_path: str, map_doc: dict) -> dict:
         if "conf" in entry and entry["conf"] not in ALLOWED_CONF:
             _fail(codes, "MAP_ROLE_BAD", "ID %d conf=%r 非法" % (pid, entry["conf"]))
         roles[pid] = entry
+    out["attr"] = attr
+    out["declared_set"] = declared_set
+    out["roles"] = roles
+    return out
+
+
+def resolve_selection(map_doc: dict, roles=None, parts=None) -> dict:
+    """把 --role / --part 解析成选中 part ID 集合（纯映射表逻辑，无 GLB/bpy）。
+
+    与 `select` / Blender 应用脚本共用：roles=None 且 parts=None 选全部已映射；
+    只给 roles 按角色；只给 parts 按原始 ID；未知角色/未声明 ID 如实列出由调用方裁决。
+    """
+    parsed = parse_map(map_doc)
+    if parsed["codes"]:
+        return {"verdict": "FAIL", "codes": parsed["codes"], "attr": parsed["attr"],
+                "role_map": {}, "roles": [], "parts": [], "role_parts": [],
+                "selected_parts": [], "unknown_roles": [], "unknown_parts": []}
+    role_map = {pid: e.get("role") for pid, e in parsed["roles"].items()}
+    roles_req = list(roles) if roles is not None else []
+    parts_req = set(int(x) for x in (parts or []))
+    if roles is not None:
+        role_parts = sorted(pid for pid, r in role_map.items() if r in set(roles_req))
+    elif parts is None:
+        role_parts = sorted(role_map)
+    else:
+        role_parts = []
+    selected_parts = sorted(set(role_parts) | parts_req)
+    unknown_roles = sorted({r for r in roles_req if r not in set(role_map.values())})
+    unknown_parts = sorted(parts_req - parsed["declared_set"])
+    return {"verdict": "PASS", "codes": [], "attr": parsed["attr"],
+            "role_map": role_map, "roles": roles_req, "parts": sorted(parts_req),
+            "role_parts": role_parts, "selected_parts": selected_parts,
+            "unknown_roles": unknown_roles, "unknown_parts": unknown_parts}
+
+
+def validate(glb_path: str, map_doc: dict) -> dict:
+    """校验映射表与 GLB `_PART` 是否一致；返回可机读结果（verdict PASS/FAIL）。"""
+    res = {
+        "verdict": "FAIL", "codes": [], "glb": glb_path,
+        "glb_sha256": None, "sha_match": False,
+        "total_parts": 0, "declared_parts": 0, "mapped_parts": 0,
+        "total_vertices": 0, "mapped_vertices": 0, "coverage": 0.0,
+        "unknown_ids": [], "missing_ids": [], "roles": {},
+    }
+    codes = res["codes"]
+    parsed = parse_map(map_doc)
+    codes.extend(parsed["codes"])
+    attr = parsed["attr"]
+    declared_set = parsed["declared_set"]
+    roles = parsed["roles"]
+    res["declared_parts"] = len(declared_set)
     res["roles"] = {str(k): roles[k] for k in sorted(roles)}
+    if not isinstance(map_doc, dict):
+        res["verdict"] = "FAIL"
+        return res
 
     glb_sha = _sha256_file(glb_path)
     res["glb_sha256"] = glb_sha
@@ -338,18 +389,14 @@ def select(glb_path: str, map_doc: dict, roles=None, parts=None) -> dict:
     if val["verdict"] != "PASS":
         return {"verdict": "FAIL", "codes": val["codes"], "glb_sha256": val.get("glb_sha256")}
     attr = map_doc.get("attr") or ATTR
-    role_map = {int(k): v.get("role") if isinstance(v, dict) else v
-                for k, v in (map_doc.get("roles") or {}).items()}
-    roles_req = list(roles) if roles is not None else []
-    parts_req = set(int(x) for x in (parts or []))
-    if roles is not None:
-        role_parts = sorted(pid for pid, r in role_map.items() if r in set(roles_req))
-    elif parts is None:
-        role_parts = sorted(role_map)
-    else:
-        role_parts = []
-    selected_parts = sorted(set(role_parts) | parts_req)
-    unknown_roles = sorted({r for r in roles_req if r not in set(role_map.values())})
+    sel = resolve_selection(map_doc, roles=roles, parts=parts)
+    if sel["verdict"] != "PASS":
+        return {"verdict": "FAIL", "codes": sel["codes"], "glb_sha256": val.get("glb_sha256")}
+    role_map = sel["role_map"]
+    roles_req = sel["roles"]
+    parts_req = set(sel["parts"])
+    selected_parts = sel["selected_parts"]
+    unknown_roles = sel["unknown_roles"]
     doc, bin_chunk = read_glb(glb_path)
     per_part = {str(pid): {"role": role_map.get(pid), "vertices": 0, "triangles": 0}
                 for pid in selected_parts}
@@ -394,6 +441,7 @@ def select(glb_path: str, map_doc: dict, roles=None, parts=None) -> dict:
         "glb_sha256": val["glb_sha256"], "map_rev": map_doc.get("map_rev"),
         "requested": {"roles": roles_req, "parts": sorted(parts_req)},
         "unknown_roles": unknown_roles,
+        "unknown_parts": sel["unknown_parts"],
         "selected_parts": selected_parts,
         "per_part": per_part,
         "total_selected_vertices": tot_v, "total_selected_triangles": tot_t,
