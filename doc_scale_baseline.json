@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 31537
+  "total_lines": 31427
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -523,10 +523,6 @@
   "docs/1120-shell_list_audit_and_slice_2026-12-07.md": {
    "cls": "证据",
    "lines": 170
-  },
-  "docs/1123-uv-seam_dupvert_cause_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 110
   },
   "docs/1124-deepseek_pure_upstream_reproduction_2026-12-07.md": {
    "cls": "证据",
