@@ -20,7 +20,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
-from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
+from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -63,22 +63,16 @@ for m in list(cloth.modifiers):
     cloth.modifiers.remove(m)
 cmod = cloth.modifiers.new("Cloth", "CLOTH")
 cs = cmod.settings
-cs.quality, cs.mass, cs.air_damping = 8, 0.25, 1.0
-cs.tension_stiffness = cs.compression_stiffness = 15
-cs.shear_stiffness = 5
-cs.bending_stiffness = 0.5
-cs.vertex_group_mass = "PIN"
-cs.pin_stiffness = 1.0
+configure_cloth_settings(cs)
 cmod.collision_settings.use_collision = True
 cmod.collision_settings.distance_min = 0.004
-cs.effector_weights.gravity = 1.0
 
 legs = make_leg_colliders(sc, arm, THICK)
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.bvh import closed_bvh, inside_depth  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
-from core.cloth_cluster import bone_from_cluster, bake_fit_frames  # noqa: E402
+from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402
 
 
 LEGBVH = [closed_bvh(lg) for _o, lg in legs]
@@ -147,27 +141,16 @@ for nm, (h, t) in zip(names, segs):
 bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def seg_dist(p, h, t):
-    ax = t - h
-    u = max(0.0, min(1.0, (np.dot(p - h, ax)) / max(ax @ ax, 1e-12)))
-    return np.linalg.norm(p - (h + ax * u))
-
-
 # ---------- 权重重绑 part_7（≤4 影响，按位置算，焊前焊后同一套）----------
 for g in list(SRC.vertex_groups):
     SRC.vertex_groups.remove(g)
 G = {nm: SRC.vertex_groups.new(name=nm) for nm in names}
 
 
-def weights_at(p):
-    ds = sorted(((seg_dist(p, np.array(h), np.array(t)), nm) for nm, (h, t) in zip(names, segs)))[:MAX_INFL]
-    w = np.array([1.0 / max(d * d, 1e-8) for d, _n in ds])
-    w /= w.sum()
-    return [(nm, float(ww)) for (_d, nm), ww in zip(ds, w)]
 
 
 for vi, v in enumerate(SRC.data.vertices):
-    for nm, ww in weights_at(np.array(v.co[:])):
+    for nm, ww in inverse_dist_weights(np.array(v.co[:]), names, segs, MAX_INFL):
         if ww > 1e-4:
             G[nm].add([vi], ww, "ADD")
 
@@ -176,36 +159,16 @@ RESTM = {nm: arm.data.bones[nm].matrix_local.copy() for nm in names}
 RESTP = np.array(REST)
 
 
-def solve(Wd, Pf):
-    out = []
-    for j, nm in enumerate(names):
-        w = Wd[:, j]
-        sel = w > 1e-4
-        if sel.sum() < 5:
-            out.append((np.eye(3), np.zeros(3)))
-            continue
-        p, s, ww = RESTP[sel], Pf[sel], w[sel]
-        ww = ww / ww.sum()
-        cp = (p * ww[:, None]).sum(0)
-        csx = (s * ww[:, None]).sum(0)
-        H = ((p - cp) * ww[:, None]).T @ (s - csx)
-        U, _sv, Vt = np.linalg.svd(H)
-        dd = np.sign(np.linalg.det(Vt.T @ U.T))
-        R = Vt.T @ np.diag([1.0, 1.0, dd]) @ U.T
-        out.append((R, csx - R @ cp))
-    return out
-
-
 Wd = np.zeros((len(RESTP), len(names)))
 IDX = {nm: j for j, nm in enumerate(names)}
 for vi in range(len(RESTP)):
-    for nm, ww in weights_at(RESTP[vi]):
+    for nm, ww in inverse_dist_weights(RESTP[vi], names, segs, MAX_INFL):
         Wd[vi, IDX[nm]] = ww
 
 FITT = {}
 rec = 0.0
 for f in range(1, FRAMES + 1):
-    T = solve(Wd, P[f])
+    T = solve_rigid_fit(Wd, P[f], RESTP, names)
     FITT[f] = T
     acc = sum((RESTP @ T[j][0].T + T[j][1]) * Wd[:, j][:, None] for j in range(len(names)))
     rec += float(np.linalg.norm(acc - P[f], axis=1).mean())

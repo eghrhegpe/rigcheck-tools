@@ -54,3 +54,19 @@ def raise_leg_pose(sc, arm, ang, lift=12, settle0=10):
             cf.rotation_euler[0] = math.radians(a * 0.55)
         th.keyframe_insert("rotation_euler", index=0, frame=f)
         cf.keyframe_insert("rotation_euler", index=0, frame=f)
+
+
+
+def configure_cloth_settings(cs, *, quality=8, mass=0.25, air_damping=1.0,
+                             tension=15, shear=5, bending=0.5,
+                             vertex_group_mass="PIN", pin_stiffness=1.0, gravity=1.0):
+    """布料模拟参数单一契约（cloth_bake 族四脚本共用）。"""
+    cs.quality = quality
+    cs.mass = mass
+    cs.air_damping = air_damping
+    cs.tension_stiffness = cs.compression_stiffness = tension
+    cs.shear_stiffness = shear
+    cs.bending_stiffness = bending
+    cs.vertex_group_mass = vertex_group_mass
+    cs.pin_stiffness = pin_stiffness
+    cs.effector_weights.gravity = gravity

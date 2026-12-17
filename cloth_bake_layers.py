@@ -27,9 +27,9 @@ src, outdir = argv[0], argv[1]
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
-from core.cloth_cluster import bone_from_cluster, bake_fit_frames  # noqa: E402
+from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402
 from core.cloth_weld import weld_for_cloth
-from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
+from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
 
@@ -86,19 +86,12 @@ for nm, k, pin_mode in [(n, (K4 if n.endswith("4") else K7), ("above" if n.endsw
         cl.modifiers.remove(m)
     cm = cl.modifiers.new("Cloth", "CLOTH")
     cs = cm.settings
-    cs.quality, cs.mass, cs.air_damping = 8, 0.25, 1.0
     if nm.endswith("4"):
-        cs.tension_stiffness = cs.compression_stiffness = TENS4
-        cs.bending_stiffness = BEND4
+        configure_cloth_settings(cs, tension=TENS4, bending=BEND4)
     else:
-        cs.tension_stiffness = cs.compression_stiffness = 15
-        cs.bending_stiffness = 0.5
-    cs.shear_stiffness = 5
-    cs.vertex_group_mass = "PIN"
-    cs.pin_stiffness = 1.0
+        configure_cloth_settings(cs)
     cm.collision_settings.use_collision = True
     cm.collision_settings.distance_min = 0.004
-    cs.effector_weights.gravity = 1.0
 
     LAYERS.append({"name": nm, "src": s, "cloth": cl, "rest": rest, "pin": pin})
     print("LAYER %s 焊后点=%d 钉=%d (%s)" % (nm, len(me.vertices), len(pin), pin_mode))
@@ -134,12 +127,6 @@ for li, L in enumerate(LAYERS):
 # ---------- 逐层聚类配骨 + 绑权重 ----------
 ROOTB = "SKIRT-ROOT"
 ALL = []
-
-
-def seg_dist(p, h, t):
-    ax = t - h
-    u = max(0.0, min(1.0, np.dot(p - h, ax) / max(ax @ ax, 1e-12)))
-    return float(np.linalg.norm(p - (h + ax * u)))
 
 
 for li, L in enumerate(LAYERS):
@@ -190,16 +177,10 @@ for li, L in enumerate(LAYERS):
     G = {nm: SRC.vertex_groups.new(name=nm) for nm in names}
     keepG = {}
 
-    def weights_at(p):
-        ds = sorted(((seg_dist(p, np.array(h), np.array(t)), nm) for nm, (h, t) in zip(names, segs)))[:MAX_INFL]
-        w = np.array([1.0 / max(d * d, 1e-8) for d, _n in ds])
-        w /= w.sum()
-        return [(nm, float(ww)) for (_d, nm), ww in zip(ds, w)]
-
     freeset = set(int(i) for i in free)
     for vi, v in enumerate(SRC.data.vertices):
         if vi in freeset:
-            for nm, ww in weights_at(np.array(v.co[:])):
+            for nm, ww in inverse_dist_weights(np.array(v.co[:]), names, segs, MAX_INFL):
                 if ww > 1e-4:
                     G[nm].add([vi], ww, "ADD")
         else:
@@ -213,27 +194,12 @@ for li, L in enumerate(LAYERS):
     Wd = np.zeros((len(REST), len(names)))
     IDX = {nm: j for j, nm in enumerate(names)}
     for vi in freeset:
-        for nm, ww in weights_at(REST[vi]):
+        for nm, ww in inverse_dist_weights(REST[vi], names, segs, MAX_INFL):
             Wd[vi, IDX[nm]] = ww
     FITT = {}
     rec = 0.0
     for f in range(1, FRAMES + 1):
-        T = []
-        for j, nm in enumerate(names):
-            w = Wd[:, j]
-            sel = w > 1e-4
-            if sel.sum() < 5:
-                T.append((np.eye(3), np.zeros(3)))
-                continue
-            p, s, ww = REST[sel], P[f][sel], w[sel]
-            ww = ww / ww.sum()
-            cp = (p * ww[:, None]).sum(0)
-            csx = (s * ww[:, None]).sum(0)
-            H = ((p - cp) * ww[:, None]).T @ (s - csx)
-            U, _sv, Vt = np.linalg.svd(H)
-            dd = np.sign(np.linalg.det(Vt.T @ U.T))
-            R = Vt.T @ np.diag([1.0, 1.0, dd]) @ U.T
-            T.append((R, csx - R @ cp))
+        T = solve_rigid_fit(Wd, P[f], REST, names)
         FITT[f] = T
         acc = sum((REST @ T[j][0].T + T[j][1]) * Wd[:, j][:, None] for j in range(len(names)))
         rec += float(np.linalg.norm(acc - P[f], axis=1).mean())

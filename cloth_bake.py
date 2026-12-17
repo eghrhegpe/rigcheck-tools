@@ -22,6 +22,7 @@ import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cloth_scene import configure_cloth_settings  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
@@ -118,16 +119,10 @@ def add_cloth(ob, pinname, quality, mass, bend):
         ob.modifiers.remove(m)
     c = ob.modifiers.new("Cloth", "CLOTH")
     s = c.settings
-    s.quality, s.mass, s.air_damping = quality, mass, 1.0
-    s.tension_stiffness = s.compression_stiffness = 15
-    s.shear_stiffness = 5
-    s.bending_stiffness = bend
-    s.vertex_group_mass = pinname
-    s.pin_stiffness = 1.0
+    configure_cloth_settings(s, quality=quality, mass=mass, bending=bend, vertex_group_mass=pinname)
     c.collision_settings.use_collision = True
     c.collision_settings.distance_min = 0.004
     c.collision_settings.use_self_collision = False
-    s.effector_weights.gravity = 1.0
     return c
 
 

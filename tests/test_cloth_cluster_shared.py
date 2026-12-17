@@ -57,7 +57,27 @@ def test_cluster_helpers():
                             [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]]
 
 
-CASES = [("簇拟合骨/逐帧关键帧烘焙", test_cluster_helpers)]
+def test_rigid_weights():
+    import numpy as np
+    from core.cloth_cluster import seg_dist, inverse_dist_weights, solve_rigid_fit
+    assert np.isclose(seg_dist(np.array([0.0, 1.0, 0.0]), np.zeros(3), np.array([2.0, 0.0, 0.0])), 1.0)
+    names = ["A", "B"]
+    segs = [(np.array([0.0, 0.0, 0.0]), np.array([1.0, 0.0, 0.0])),
+            (np.array([0.0, 1.0, 0.0]), np.array([1.0, 1.0, 0.0]))]
+    w = inverse_dist_weights(np.array([0.5, 0.1, 0.0]), names, segs, 2)
+    assert [n for n, _ in w] == ["A", "B"]
+    assert abs(sum(v for _, v in w) - 1.0) < 1e-9 and w[0][1] > w[1][1]
+    REST = np.array([[0.0, 0, 0], [1.0, 0, 0], [0.0, 1, 0], [1.0, 1, 0], [0.5, 0.5, 0]])
+    Pf = REST @ np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]) + np.array([0.1, 0.2, 0.3])
+    Wd = np.array([[1.0, 0.0]] * 5)
+    T = solve_rigid_fit(Wd, Pf, REST, ["A"])
+    R, t = T[0]
+    assert np.allclose(Pf, REST @ R.T + t, atol=1e-8)
+    T2 = solve_rigid_fit(np.zeros((5, 1)), Pf, REST, ["A"])
+    assert np.allclose(T2[0][0], np.eye(3)) and np.allclose(T2[0][1], np.zeros(3))
+
+
+CASES = [("簇拟合骨/逐帧关键帧烘焙", test_cluster_helpers), ("权重插值/刚体拟合", test_rigid_weights)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

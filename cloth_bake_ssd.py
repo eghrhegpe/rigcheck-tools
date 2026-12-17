@@ -26,7 +26,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
-from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose  # noqa: E402
+from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose  # noqa: E402
 from core.cloth_chain import split_chains  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -73,16 +73,10 @@ for m in list(cloth.modifiers):
     cloth.modifiers.remove(m)
 cm = cloth.modifiers.new("Cloth", "CLOTH")
 cs = cm.settings
-cs.quality, cs.mass, cs.air_damping = 8, 0.25, 1.0
-cs.tension_stiffness = cs.compression_stiffness = 15
-cs.shear_stiffness = 5
-cs.bending_stiffness = 0.5
-cs.vertex_group_mass = "PIN"
-cs.pin_stiffness = 1.0
+configure_cloth_settings(cs)
 cm.collision_settings.use_collision = True
 cm.collision_settings.distance_min = 0.004
 cm.collision_settings.use_self_collision = False
-cs.effector_weights.gravity = 1.0
 
 # ---------- 腿 ----------
 legs = make_leg_colliders(sc, arm, 0.006)

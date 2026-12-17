@@ -145,7 +145,19 @@ def test_init_scene_legs_pose():
     _run(run, env)
 
 
-CASES = [("初始化/腿部碰撞体/抬腿摆姿", test_init_scene_legs_pose)]
+def test_configure_cloth_settings():
+    from core.cloth_scene import configure_cloth_settings
+    cs = SimpleNamespace(effector_weights=SimpleNamespace(gravity=0.0))
+    configure_cloth_settings(cs, quality=6, mass=0.3, tension=20, bending=0.8,
+                             vertex_group_mass="PIN2", pin_stiffness=2.0, gravity=0.5)
+    assert (cs.quality, cs.mass, cs.air_damping) == (6, 0.3, 1.0)
+    assert cs.tension_stiffness == cs.compression_stiffness == 20
+    assert (cs.shear_stiffness, cs.bending_stiffness) == (5, 0.8)
+    assert (cs.vertex_group_mass, cs.pin_stiffness) == ("PIN2", 2.0)
+    assert cs.effector_weights.gravity == 0.5
+
+
+CASES = [("初始化/腿部碰撞体/抬腿摆姿", test_init_scene_legs_pose), ("布料模拟参数契约", test_configure_cloth_settings)]
 
 if __name__ == "__main__":
     bad = 0
