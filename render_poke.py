@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units_contract import waist_z  # noqa: E402
 from mathutils import Vector
+from core.poke_studio import setup_poke_studio  # noqa: E402
 
 import addon_utils
 from skirt import skirt_vis_core as VC
@@ -90,41 +91,7 @@ if os.environ.get("HIDE_GARM") == "1":
 print("POKE_OBJ", len(vis), "bounds", [round(x,3) for x in
       (np.min([v.co.z for v in me.vertices]) if len(vis) else 0, np.max([v.co.z for v in me.vertices]) if len(vis) else 0)])
 
-sc.render.engine = "BLENDER_EEVEE"
-w = bpy.data.worlds.new("w")
-w.use_nodes = True
-w.node_tree.nodes["Background"].inputs[0].default_value = (0.03, 0.03, 0.04, 1)
-sc.world = w
-ld = bpy.data.lights.new("k", "AREA")
-ld.energy = 140
-ld.size = 2.0
-lo = bpy.data.objects.new("k", ld)
-sc.collection.objects.link(lo)
-lo.location = (-1.2, -1.4, 1.7)
-e = bpy.data.objects.new("e", None)
-e.location = (0, 0, 0.48)
-sc.collection.objects.link(e)
-c2 = lo.constraints.new("TRACK_TO")
-c2.target = e
-c2.track_axis = "TRACK_NEGATIVE_Z"
-c2.up_axis = "UP_Y"
-
-cam_d = bpy.data.cameras.new("c")
-cam_d.type = "ORTHO"
-cam_d.ortho_scale = ortho
-cam = bpy.data.objects.new("c", cam_d)
-sc.collection.objects.link(cam)
-tgt = bpy.data.objects.new("t", None)
-tgt.location = (0, 0, 0.475)
-sc.collection.objects.link(tgt)
-c = cam.constraints.new("TRACK_TO")
-c.target = tgt
-c.track_axis = "TRACK_NEGATIVE_Z"
-c.up_axis = "UP_Y"
-cam.location = (0, -1.2, 0.475)   # 正面：腿往 -Y 抬
-sc.camera = cam
-sc.render.resolution_x = 560
-sc.render.resolution_y = 560
+setup_poke_studio(sc, ortho=ortho, bg=(0.03, 0.03, 0.04, 1), resolution=(560, 560))
 sc.render.filepath = out
 bpy.ops.render.render(write_still=True)
 print("SHOT", out)

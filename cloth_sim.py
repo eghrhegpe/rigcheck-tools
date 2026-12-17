@@ -30,6 +30,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
+from core.poke_studio import setup_poke_studio  # noqa: E402
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -250,40 +251,7 @@ for f in range(1, FRAMES + 1):
               % (f, n_pen, n_pen2, gap_min, zlow * 1000))
 
 if RENDER:
-    sc.render.engine = "BLENDER_EEVEE"
-    w = bpy.data.worlds.new("w")
-    w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.05, 0.05, 0.06, 1)
-    sc.world = w
-    ld = bpy.data.lights.new("k", "AREA")
-    ld.energy = 140
-    ld.size = 2.0
-    lo = bpy.data.objects.new("k", ld)
-    sc.collection.objects.link(lo)
-    lo.location = (-1.2, -1.4, 1.7)
-    e = bpy.data.objects.new("e", None)
-    e.location = (0, 0, 0.48)
-    sc.collection.objects.link(e)
-    c2 = lo.constraints.new("TRACK_TO")
-    c2.target = e
-    c2.track_axis = "TRACK_NEGATIVE_Z"
-    c2.up_axis = "UP_Y"
-    cam_d = bpy.data.cameras.new("c")
-    cam_d.type = "ORTHO"
-    cam_d.ortho_scale = 0.34
-    cam = bpy.data.objects.new("c", cam_d)
-    sc.collection.objects.link(cam)
-    tgt = bpy.data.objects.new("t", None)
-    tgt.location = (0, 0, 0.475)
-    sc.collection.objects.link(tgt)
-    c = cam.constraints.new("TRACK_TO")
-    c.target = tgt
-    c.track_axis = "TRACK_NEGATIVE_Z"
-    c.up_axis = "UP_Y"
-    cam.location = (0, -1.2, 0.475)
-    sc.camera = cam
-    sc.render.resolution_x = 560
-    sc.render.resolution_y = 620
+    setup_poke_studio(sc, ortho=0.34, bg=(0.05, 0.05, 0.06, 1), resolution=(560, 620))
     for f in (1, SETTLE0 + LIFT, FRAMES):
         sc.frame_set(f)
         sc.render.filepath = os.path.join(outdir, "cloth_%s_%g_f%03d.png" % (MODE, ANG, f))
