@@ -2,6 +2,16 @@
 """场景对象快速选择与 rest 快照：多个探针脚本共用的 main() 启动口径。"""
 from __future__ import annotations
 
+import os
+
+
+def blend_exists(path):
+    """参数文件存在性守卫：不存在打印统一 SKIP 文案并返回 False。"""
+    if not os.path.exists(path):
+        print("SKIP 文件不存在")
+        return False
+    return True
+
 
 def pick_largest_armature():
     """骨数最多的 ARMATURE 对象。"""
@@ -19,6 +29,32 @@ def pick_largest_skinned_mesh(arm=None):
         objs = [o for o in bpy.data.objects if o.type == "MESH"
                 and any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
     return max(objs, key=lambda o: len(o.data.vertices))
+
+
+def rig_meshes(arm, include_parent=False):
+    """属于 arm 的 MESH 列表；include_parent 时把 parent==arm 的件也算入。"""
+    import bpy
+    out = []
+    for o in bpy.data.objects:
+        if o.type != "MESH":
+            continue
+        if any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers):
+            out.append(o)
+        elif include_parent and getattr(o, "parent", None) == arm:
+            out.append(o)
+    return out
+
+
+def open_rig_mesh(path, include_parent=False):
+    """打开 blend 并选出骨数最多的 ARMATURE 与它名下顶点最多的蒙皮网格。"""
+    import bpy
+    bpy.ops.wm.open_mainfile(filepath=path)
+    rig = pick_largest_armature()
+    if include_parent:
+        mesh = max(rig_meshes(rig, include_parent=True), key=lambda o: len(o.data.vertices))
+    else:
+        mesh = pick_largest_skinned_mesh(rig)
+    return rig, mesh
 
 
 def rig_mesh_rest(rig, mesh):

@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
 
 IK = ("足ＩＫ.L", "foot_ik.L", "ik_foot.L")
@@ -35,10 +36,7 @@ def main():
     if not argv:
         return 2
     path = argv[0]
-    bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)], key=lambda o: len(o.data.vertices))
+    rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
     ik = next((n for n in IK if n in names), None)
     grp = next((g for g in GRP if g in mesh.vertex_groups), None)
@@ -47,15 +45,11 @@ def main():
         print("SKIP 缺骨/组")
         return 2
 
-    mw_m = np.array(mesh.matrix_world)
-    rest_v = (mw_m[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw_m[:3, 3]
+    rest_v, rest_m = rig_mesh_rest(rig, mesh)
     region = [i for i, v in enumerate(mesh.data.vertices)
               if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
     D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0
 
-    rest_m = {}
-    for b in rig.data.bones:
-        rest_m[b.name] = np.array(rig.matrix_world @ b.matrix_local)
 
     rh.force_ik(rig)
     rh.settle()

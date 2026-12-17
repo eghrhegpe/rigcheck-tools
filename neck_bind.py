@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
+from core.scene_boot import open_rig_mesh  # noqa: E402
 
 import bpy
 import numpy as np
@@ -36,11 +37,7 @@ ZMAX = opt("--zmax", 0.760)
 R = opt("--r", 0.055)
 MINCHEST = opt("--minchest", 0.4)
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-mesh = max(ms, key=lambda m: len(m.data.vertices))
+arm, mesh = open_rig_mesh(SRC, include_parent=True)
 me = mesh.data
 mz = mesh.matrix_world
 gi = {g.name: g.index for g in mesh.vertex_groups}

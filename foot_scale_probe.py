@@ -16,6 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import blend_exists, open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
 
 IK = {"L": ("足ＩＫ.L", "foot_ik.L", "ik_foot.L"), "R": ("足ＩＫ.R", "foot_ik.R", "ik_foot.R")}
@@ -35,18 +36,12 @@ def main():
         print("SKIP 缺 <blend>")
         return 2
     path = argv[0]
-    if not os.path.exists(path):
-        print("SKIP 文件不存在")
+    if not blend_exists(path):
         return 2
 
-    bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)],
-               key=lambda o: len(o.data.vertices))
+    rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
-    mw = np.array(mesh.matrix_world)
-    rest_co = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
+    rest_co, _ = rig_mesh_rest(rig, mesh)
 
     rh.force_ik(rig)
     rh.settle()

@@ -44,6 +44,12 @@ def test_scene_boot_helpers():
         assert rv.shape == (2, 3) and rv.dtype == np.float64
         assert np.allclose(rv, [[11.0, 0.0, 3.0], [14.0, 3.0, 6.0]])
         assert np.allclose(rm["B"], BM)
+        from core.scene_boot import blend_exists, rig_meshes
+        assert blend_exists("/nonexistent/__no_such__.blend") is False
+        m4 = SimpleNamespace(type="MESH", data=SimpleNamespace(vertices=[0]*20), parent=a2, modifiers=[])
+        fake_bpy.data.objects.append(m4)
+        assert rig_meshes(a2, include_parent=True) == [m1, m4]
+        assert rig_meshes(a2) == [m1]
     finally:
         if old is None: sys.modules.pop("bpy", None)
         else: sys.modules["bpy"] = old

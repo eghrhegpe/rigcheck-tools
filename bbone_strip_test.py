@@ -9,6 +9,7 @@ import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
 
 SD = os.environ.get("SIDE", "L")
@@ -57,18 +58,14 @@ def measure(rig, mesh, rest_v, region, ik, fb, D):
 
 def main():
     path = sys.argv[sys.argv.index("--") + 1]
-    bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)], key=lambda o: len(o.data.vertices))
+    rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
     ik = next((n for n in IK if n in names), None)
     grp = next((g for g in GRP if g in mesh.vertex_groups), None)
     fb = next((n for n in BONE if n in names), None)
     if not (ik and grp and fb):
         print("SKIP 缺骨/组"); return 2
-    mw = np.array(mesh.matrix_world)
-    rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
+    rest_v, _ = rig_mesh_rest(rig, mesh)
     region = [i for i, v in enumerate(mesh.data.vertices)
               if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
     D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0

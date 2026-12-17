@@ -16,6 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import blend_exists, open_rig_mesh  # noqa: E402
 from rig import rig_health as rh
 
 FOOT_IK_L = ("足ＩＫ.L", "foot_ik.L", "ik_foot.L")
@@ -42,15 +43,10 @@ def main():
         return 2
     path = argv[0]
     thr = float(argv[1]) if len(argv) > 1 else 40.0
-    if not os.path.exists(path):
-        print("SKIP 文件不存在")
+    if not blend_exists(path):
         return 2
 
-    bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)],
-               key=lambda o: len(o.data.vertices))
+    rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
     ikL = next((n for n in FOOT_IK_L if n in names), None)
     ikR = next((n for n in FOOT_IK_R if n in names), None)
