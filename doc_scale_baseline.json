@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6409,
-  "total_lines": 33860
+  "total_lines": 33463
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -428,10 +428,6 @@
    "cls": "证据",
    "lines": 54
   },
-  "docs/1027-defect_summary_single_source_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 47
-  },
   "docs/1028-source_picker_pure_core_2026-12-06.md": {
    "cls": "证据",
    "lines": 39
@@ -452,18 +448,6 @@
    "cls": "证据",
    "lines": 48
   },
-  "docs/1046-首屏判定出口体检_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 59
-  },
-  "docs/1047-Δ表对照类型_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 56
-  },
-  "docs/1048-判据方向标定_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 67
-  },
   "docs/1049-判据可视化三条路_2026-12-06.md": {
    "cls": "证据",
    "lines": 75
@@ -483,18 +467,6 @@
   "docs/1063-tripo_hair_curve_ab_2026-12-07.md": {
    "cls": "证据",
    "lines": 58
-  },
-  "docs/1064-Δ表口径版本_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 35
-  },
-  "docs/1065-阶段未知出口_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 44
-  },
-  "docs/1066-变体对照不算恶化_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 36
   },
   "docs/1069-术语口径表_壳与UV岛_反幻觉_2026-12-07.md": {
    "cls": "证据",
@@ -543,18 +515,6 @@
   "docs/1085-pmx_baseline_band_2026-12-08.md": {
    "cls": "证据",
    "lines": 178
-  },
-  "docs/1090-换义表由指标派生_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 35
-  },
-  "docs/1091-读数新鲜度分换义_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 33
-  },
-  "docs/1093-对照口径逐对判定_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 30
   },
   "docs/1094-自检台只认行为不认排版_2026-12-06.md": {
    "cls": "证据",
@@ -767,6 +727,10 @@
   "docs/2026-12-06-p4_false_green_convergence.md": {
    "cls": "证据",
    "lines": 71
+  },
+  "docs/2026-12-06-verdict_semantics_and_readout_contracts.md": {
+   "cls": "证据",
+   "lines": 45
   },
   "docs/2026-12-06-viewer_robustness_perf.md": {
    "cls": "证据",
