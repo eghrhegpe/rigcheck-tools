@@ -15,15 +15,16 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.rigid import pose_matrices  # noqa: E402
+from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
+from core.foot_pose import FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh  # noqa: E402
 from rig import rig_health as rh
 
-FOOT_IK_L = ("足ＩＫ.L", "foot_ik.L", "ik_foot.L")
-FOOT_IK_R = ("足ＩＫ.R", "foot_ik.R", "ik_foot.R")
-FOOT_GRP = ("足.L", "DEF-foot.L", "foot.L")
-FOOT_BONE = ("足.L", "DEF-foot.L", "foot.L")
+FOOT_IK_L = side_candidates(FOOT_IK_CANDS, "L")
+FOOT_IK_R = side_candidates(FOOT_IK_CANDS, "R")
+FOOT_GRP = side_candidates(FOOT_GROUP_CANDS, "L")
+FOOT_BONE = FOOT_GRP
 
 
 def snap(mesh):
@@ -58,13 +59,13 @@ def main():
         print("SKIP 缺骨/组 ikL=%s ikR=%s fbL=%s grp=%s" % (ikL, ikR, fbL, grpL))
         return 2
 
-    rest_L = np.array(rig.matrix_world @ rig.data.bones[fbL].matrix_local)
-    rest_R = np.array(rig.matrix_world @ rig.data.bones[fbR].matrix_local) if fbR in names else None
+    rest_cache = rest_matrices(rig, [n for n in (fbL, fbR) if n in names])
+    rest_L = rest_cache[fbL]
+    rest_R = rest_cache[fbR] if fbR in names else None
 
     rh.force_ik(rig)
     rh.settle()
-    regionL = [i for i, v in enumerate(mesh.data.vertices)
-               if any(mesh.vertex_groups[g.group].name == grpL and g.weight >= 0.2 for g in v.groups)]
+    regionL = foot_region_vertices(mesh, grpL)
     if len(regionL) < 50:
         print("SKIP 足区过小 n=%d" % len(regionL))
         return 2
@@ -95,19 +96,19 @@ def main():
 
     rest_co = np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float)
     DL = PROBE[fbL] @ np.linalg.inv(rest_L)          # pose ∘ rest^-1，才是蒙皮用的刚性变换
-    expL = (DL[:3, :3] @ rest_co[regionL].T).T + DL[:3, 3]
-    res = np.linalg.norm(m_probe[regionL] - expL, axis=1) * 1000.0
+    expL = rigid_apply(DL, rest_co[regionL])
+    res = residual_mm(m_probe[regionL], expL)
     p99 = float(np.percentile(res, 99))
 
     # 被对侧拖走：分腿基线里，该顶点跟着 R 腿走了多少
     followR = 0
     if fbR in SPLIT:
         DR = SPLIT[fbR] @ np.linalg.inv(rest_R)
-        expR = (DR[:3, :3] @ rest_co[regionL].T).T + DR[:3, 3]
-        dr = np.linalg.norm(m_split[regionL] - expR, axis=1) * 1000.0
+        expR = rigid_apply(DR, rest_co[regionL])
+        dr = residual_mm(m_split[regionL], expR)
         DLS = SPLIT[fbL] @ np.linalg.inv(rest_L)
-        expLS = (DLS[:3, :3] @ rest_co[regionL].T).T + DLS[:3, 3]
-        dl = np.linalg.norm(m_split[regionL] - expLS, axis=1) * 1000.0
+        expLS = rigid_apply(DLS, rest_co[regionL])
+        dl = residual_mm(m_split[regionL], expLS)
         followR = int((dr < 20.0).sum())   # 真正跟着对侧足走了（留在原地的小腿顶点不算）
 
     GN = {g.index: g.name for g in mesh.vertex_groups}

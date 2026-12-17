@@ -1,6 +1,20 @@
 """core/workbench.py — Workbench 正交顶点色出图的共用场景设置。"""
 from __future__ import annotations
 
+import math
+
+ORTHO_VIEWS = {
+    "front": ((0.0, -3.0, 0.0), (math.pi / 2, 0.0, 0.0)),
+    "back": ((0.0, 3.0, 0.0), (math.pi / 2, 0.0, math.pi)),
+    "left": ((-3.0, 0.0, 0.0), (math.pi / 2, 0.0, -math.pi / 2)),
+    "right": ((3.0, 0.0, 0.0), (math.pi / 2, 0.0, math.pi / 2)),
+}
+
+
+def ortho_views(names=("front", "back", "left", "right")):
+    """返回指定视图名对应的 (相机偏移, 旋转欧拉) 预设字典（保持传入顺序）。"""
+    return {k: ORTHO_VIEWS[k] for k in names}
+
 
 def setup_vertex_color_ortho(scene, scale, name="ORTHO", size=900):
     """建正交相机、切 Workbench+顶点色并设 1:1 PNG 输出；返回相机对象。"""

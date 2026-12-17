@@ -62,6 +62,10 @@ def test_foot_contract_helpers():
     assert FOOT_IK_CANDS == ("足ＩＫ", "foot_ik", "ik_foot")
     assert FOOT_CHAIN_FAMS == ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
     assert FOOT_BONE_FAMS == FOOT_CHAIN_FAMS + ("foot", "toe", "shin")
+    from core.foot_pose import FOOT_GROUP_CANDS, side_candidates
+    assert FOOT_GROUP_CANDS == ("足", "DEF-foot", "foot")
+    assert side_candidates(FOOT_IK_CANDS, "L") == ("足ＩＫ.L", "foot_ik.L", "ik_foot.L")
+    assert side_candidates(FOOT_GROUP_CANDS, "R") == ("足.R", "DEF-foot.R", "foot.R")
     vgs = [SimpleNamespace(name="DEF-foot.L"), SimpleNamespace(name="hand.R")]
     verts = [SimpleNamespace(groups=[SimpleNamespace(group=0, weight=0.2)]),
              SimpleNamespace(groups=[SimpleNamespace(group=0, weight=0.19)]),

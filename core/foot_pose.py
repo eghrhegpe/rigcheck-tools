@@ -61,7 +61,13 @@ def restore_foot_pose(rig, ik, ik_o, b_me, b_op, settle):
 FOOT_IK_CANDS = ("足ＩＫ", "foot_ik", "ik_foot")
 FOOT_CHAIN_FAMS = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
 FOOT_BONE_FAMS = FOOT_CHAIN_FAMS + ("foot", "toe", "shin")
+FOOT_GROUP_CANDS = ("足", "DEF-foot", "foot")   # 别处 pick_by_side 的候选序不同，保留各自语义
 FOOT_REGION_MIN_WEIGHT = 0.2
+
+
+def side_candidates(cands, side):
+    """把无侧别候选名展开成带 .L/.R 后缀的元组。"""
+    return tuple(f"{c}.{side}" for c in cands)
 
 
 def foot_region_vertices(mesh, grp, min_weight=FOOT_REGION_MIN_WEIGHT):

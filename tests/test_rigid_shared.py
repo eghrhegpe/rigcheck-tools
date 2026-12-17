@@ -11,7 +11,7 @@ if str(HERE) not in sys.path:
 
 
 def test_rigid_helpers():
-    from core.rigid import rest_matrices, pose_matrices, rigid_apply, residual_mm
+    from core.rigid import rest_matrices, pose_matrices, rest_matrix, pose_matrix, rigid_apply, residual_mm
     mw = np.eye(4); mw[:3, 3] = [10.0, 0.0, 0.0]
     rest_b = np.eye(4); rest_b[2, 3] = 5.0
     pose_b = np.eye(4); pose_b[:3, 3] = [1.0, 2.0, 3.0]
@@ -27,6 +27,8 @@ def test_rigid_helpers():
     pm = pose_matrices(rig)
     assert np.allclose(pm["B"][:3, 3], [11.0, 2.0, 3.0])
     assert np.allclose(pose_matrices(rig, ["B"])["B"], pm["B"])
+    assert np.allclose(rest_matrix(rig, "B"), rm["B"])
+    assert np.allclose(pose_matrix(rig, "B"), pm["B"])
     delta = np.eye(4); delta[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]; delta[:3, 3] = [1, 2, 3]
     pts = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 2.0]])
     out = rigid_apply(delta, pts)

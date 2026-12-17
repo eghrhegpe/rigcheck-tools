@@ -78,6 +78,11 @@ def test_setup_vertex_color_ortho():
         assert (scene.render.resolution_x, scene.render.resolution_y) == (900, 900)
         assert scene.render.image_settings.file_format == "PNG"
         assert called == [(scene, True)]
+        from core.workbench import ortho_views
+        views = ortho_views()
+        assert list(views) == ["front", "back", "left", "right"]
+        assert views["front"][0] == (0.0, -3.0, 0.0)
+        assert len(ortho_views(("front", "back", "left"))) == 3
     finally:
         for k, old in [("bpy", old_bpy), ("mesh", old_mesh), ("mesh.mesh_tint", old_tint)]:
             if old is None: sys.modules.pop(k, None)

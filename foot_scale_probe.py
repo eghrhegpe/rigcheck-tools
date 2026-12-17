@@ -15,14 +15,15 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.foot_pose import (foot_region_vertices)  # noqa: E402
+from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates)  # noqa: E402
+from core.rigid import pose_matrix, residual_mm, rest_matrix, rigid_apply  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
 
-IK = {"L": ("足ＩＫ.L", "foot_ik.L", "ik_foot.L"), "R": ("足ＩＫ.R", "foot_ik.R", "ik_foot.R")}
-GRP = {"L": ("足.L", "DEF-foot.L", "foot.L"), "R": ("足.R", "DEF-foot.R", "foot.R")}
-BONE = {"L": ("足.L", "DEF-foot.L", "foot.L"), "R": ("足.R", "DEF-foot.R", "foot.R")}
+IK = {S: side_candidates(FOOT_IK_CANDS, S) for S in ("L", "R")}
+GRP = {S: side_candidates(FOOT_GROUP_CANDS, S) for S in ("L", "R")}
+BONE = GRP
 
 
 def snap(mesh):
@@ -65,7 +66,7 @@ def main():
             report["sides"][S] = {"error": "D out of range %.1fmm" % D}
             continue
 
-        rest_m = np.array(rig.matrix_world @ rig.data.bones[fb].matrix_local)
+        rest_m = rest_matrix(rig, fb)
         other = "R" if S == "L" else "L"
         ik_o = next((n for n in IK[other] if n in names), None)
         base = {ik: rig.pose.bones[ik].location[:]}
@@ -87,14 +88,14 @@ def main():
         rig.pose.bones[ik].location = l
         rh.settle()
         m1 = snap(mesh)
-        pose_m = np.array(rig.matrix_world @ rig.pose.bones[fb].matrix)
+        pose_m = pose_matrix(rig, fb)
         for n, loc in base.items():
             rig.pose.bones[n].location = loc
         rh.settle()
 
         delta = pose_m @ np.linalg.inv(rest_m)
-        exp = (delta[:3, :3] @ rest_co[region].T).T + delta[:3, 3]
-        res = np.linalg.norm(m1[region] - exp, axis=1) * 1000.0
+        exp = rigid_apply(delta, rest_co[region])
+        res = residual_mm(m1[region], exp)
         p50 = float(np.percentile(res, 50))
         p99 = float(np.percentile(res, 99))
         mx = float(res.max())

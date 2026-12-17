@@ -9,6 +9,7 @@
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.workbench import ortho_views, setup_vertex_color_ortho  # noqa: E402
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
@@ -76,14 +77,8 @@ def main():
 
     cam = setup_vertex_color_ortho(bpy.context.scene, scale, name="ORTHO")
 
-    views = {
-        "front": (Vector((0, -3, 0)), (np.pi / 2, 0, 0)),
-        "back": (Vector((0, 3, 0)), (np.pi / 2, 0, np.pi)),
-        "left": (Vector((-3, 0, 0)), (np.pi / 2, 0, -np.pi / 2)),
-        "right": (Vector((3, 0, 0)), (np.pi / 2, 0, np.pi / 2)),
-    }
-    for vname, (offset, rot) in views.items():
-        cam.location = Vector((center[0], center[1], center[2])) + offset
+    for vname, (offset, rot) in ortho_views().items():
+        cam.location = Vector((center[0], center[1], center[2])) + Vector(offset)
         cam.rotation_euler = rot
         render_still(outdir, tag, vname)
     return 0

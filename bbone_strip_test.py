@@ -9,15 +9,15 @@ import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
-from core.foot_pose import (foot_region_vertices, region_diagonal_mm)  # noqa: E402
+from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, region_diagonal_mm, side_candidates)  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
 
 SD = os.environ.get("SIDE", "L")
-IK = ("足ＩＫ.%s" % SD, "foot_ik.%s" % SD, "ik_foot.%s" % SD)
-GRP = ("足.%s" % SD, "DEF-foot.%s" % SD, "foot.%s" % SD)
+IK = side_candidates(FOOT_IK_CANDS, SD)
+GRP = side_candidates(FOOT_GROUP_CANDS, SD)
 BONE = GRP
 CHAIN = tuple(n + ".%s" % SD for n in ("DEF-shin", "DEF-shin.001", "DEF-foot", "DEF-foot.001",
          "DEF-toe", "DEF-toe.001", "足", "足首", "かかと", "つま先"))

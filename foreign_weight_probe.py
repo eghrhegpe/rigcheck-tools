@@ -17,7 +17,8 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.rigid import pose_matrices, rest_matrices  # noqa: E402
+from core.scene_boot import rig_mesh_rest  # noqa: E402
+from core.rigid import pose_matrices  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS)  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy
@@ -157,9 +158,7 @@ def _region_idx(rig, mesh, rest_v, sd, region):
 def run_probe(region="hand", sides=("L", "R")):
     """在当前已打开的 .blend 上跑，返回 {file, region, muted_actions, sides:{L,R:{...}}}。"""
     rig, mesh = _scene()
-    mw = np.array(mesh.matrix_world)
-    rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
-    rest_m = rest_matrices(rig)
+    rest_v, rest_m = rig_mesh_rest(rig, mesh)
     names = {b.name for b in rig.data.bones}
     muted = mute_actions(rig)
     rh.force_ik(rig)
