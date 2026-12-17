@@ -115,6 +115,21 @@ class GeoZoneTest(unittest.TestCase):
             self.assertIn(z, {"head", "cloth_top", "cloth_long", "arm", "hand",
                               "leg", "foot", "hair_long"}, args)
 
+    def test_whole_body_single_shell_is_detected(self):
+        """混元整模（单连通壳，z 0–1、占 100% 顶点）不是部件，必须 拒跑 而不是判 hair_long。"""
+        self.assertTrue(p.is_whole_body_shell(0.0, 1.0, 1.0))
+        self.assertTrue(p.is_whole_body_shell(0.05, 0.95, 0.72))
+
+    def test_long_hair_is_not_whole_body(self):
+        """负控：丛雨/芦花长发底边在 0.30 左右，不许被整模判据吞掉。"""
+        self.assertFalse(p.is_whole_body_shell(0.30, 0.98, 0.12))
+        self.assertFalse(p.is_whole_body_shell(0.299, 0.808, 0.15))
+
+    def test_long_skirt_and_dress_are_not_whole_body(self):
+        # 长裙只到 0.60（顶不够高）；及地连衣裙即便顶到 0.93，顶点占比 0.2 也远不到大头
+        self.assertFalse(p.is_whole_body_shell(0.03, 0.60, 0.30))
+        self.assertFalse(p.is_whole_body_shell(0.02, 0.93, 0.20))
+
 
 if __name__ == "__main__":
     unittest.main()

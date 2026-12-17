@@ -126,5 +126,45 @@ class ArchRefs(unittest.TestCase):
         self.assertEqual(link_check.arch_refs(self.t), [])
 
 
+class SameDirJoin(unittest.TestCase):
+    """同目录拼接断链：赋值行和执行点隔多远都要报（bind_flow 实测隔 12 行）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = self.tmp.name
+        _make(self.t, "part/part_sheet.py", "print('sheet')\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_cross_family_same_dir_join_is_reported(self):
+        _make(self.t, "bind/bind_flow.py", '''\
+            import os, subprocess, sys
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "part_sheet.py")
+            x = 1
+            x = 2
+            subprocess.run([sys.executable, script])
+            ''')
+        rows = link_check.same_dir_joins(self.t)
+        self.assertEqual([(r["name"], r["kind"]) for r in rows],
+                         [("part_sheet.py", "same_dir")], rows)
+        self.assertEqual(rows[0]["moved_to"], "part/part_sheet.py")
+
+    def test_same_dir_existing_file_is_not_reported(self):
+        _make(self.t, "part/part_join.py", '''\
+            import os
+            a = os.path.join(os.path.dirname(os.path.abspath(__file__)), "part_sheet.py")
+            ''')
+        self.assertEqual(link_check.same_dir_joins(self.t), [])
+
+    def test_subdir_join_is_not_reported(self):
+        """带子目录的写法（HERE / "anim" / "x.py"）不是同目录拼接。"""
+        _make(self.t, "foot_roll_probe.py", '''\
+            import os
+            a = os.path.join(os.path.dirname(os.path.abspath(__file__)), "anim", "part_sheet.py")
+            ''')
+        self.assertEqual(link_check.same_dir_joins(self.t), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

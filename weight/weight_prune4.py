@@ -1,6 +1,7 @@
 """裁到每顶点 ≤N 个权重（默认 4）：实时端只解析 4 个，离线必须先按同一规则裁（2026-12-10 四十一轮）
 
-用法: ... -- <in.blend> <out.blend> [--max 4] [--floor 1e-4]
+用法: ... -- <in.blend> <out.blend> [--max 4] [--floor 1e-4] [--no-verify]
+      默认裁完就在同一进程里跑 bind_gate（裁权后必须重验变形）；--no-verify 才跳过。
 
 为什么：`weight_influence_audit` 在 `rinze_u4` 上量到 **3,991 顶点超过 4 个影响**（最多 7 个，
 `skin_肌_08` 495 个、`cloth_top_Gis_01` 2,479 个）。Blender 里 8 权重全用，导出到只读 4 权重的
@@ -39,7 +40,7 @@ def _rest_rot(arm):
 
 def main(argv):
     src, out = argv[0], argv[1]
-    o = {"max": 4, "floor": 1e-4, "merge": "renorm"}
+    o = {"max": 4, "floor": 1e-4, "merge": "renorm", "verify": True}
     i = 2
     while i < len(argv):
         if argv[i] == "--max":
@@ -53,6 +54,10 @@ def main(argv):
         if argv[i] == "--merge":
             o["merge"] = argv[i + 1]
             i += 2
+            continue
+        if argv[i] == "--no-verify":
+            o["verify"] = False
+            i += 1
             continue
         i += 1
     bpy.ops.wm.open_mainfile(filepath=src)
@@ -104,7 +109,22 @@ def main(argv):
                  a.max(), int((a > 0.05).sum()), len(a)))
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("WP4 saved")
-    return 0
+    if not o["verify"]:
+        print("WP4 verify SKIP（--no-verify 显式关闭：本次不保证裁权后形变仍合格）")
+        return 0
+    # 裁权后必须重验变形（2026-12-17 蕾娜实测：4,759 顶点超四骨，裁完数值全合规，
+    # 上臂 45° 最大拉伸反从 3.65× 恶化到 9.51×，>2× 的边 12→41 条）。
+    # 这里默认在同一进程里跑 bind_gate，不再靠人记得另起一轮。
+    try:
+        from bind import bind_gate
+        grc = int(bind_gate.main([]))
+    except SystemExit as e:                      # 闸门内部 sys.exit 也按 rc 收
+        grc = int(e.code or 0)
+    except Exception as e:                       # 验不了 = 不能当成验过
+        print(f"WP4 verify ERROR {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    print(f"WP4 verify bind_gate rc={grc}（0=通过；非 0=裁权后形变未过，见上方 GATE 判词）")
+    return 0 if grc == 0 else (2 if grc == 2 else 1)   # 2=没验成，不许并进 1 当"验过但差"
 
 
 if __name__ == "__main__":

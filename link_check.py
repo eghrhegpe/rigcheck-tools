@@ -101,6 +101,46 @@ def scan(root="."):
 
 
 
+_SAME_DIR = re.compile(r"dirname\(.*__file__.*\)\s*,\s*[\"']([A-Za-z0-9_]+\.py)[\"']")
+
+
+def same_dir_joins(root="."):
+    """同目录拼接断链：`join(dirname(__file__), "x.py")` 但 x.py 已不在同目录、在某个族目录里。
+
+    为什么单列（2026-12-17 实测）：`bind/bind_flow.py` 搬进 bind/ 后仍拼同目录的
+    `split_contract.py`（真身在 split/）。赋值行和 subprocess 隔了 12 行，前两条判据
+    ±3 行上下文都够不着，一直没被报——新会话只能写临时启动脚本绕过。
+    只看「同目录」一种形态：带子目录的（HERE / "anim" / "x.py"）不匹配，不误报。
+    """
+    root = os.path.abspath(root)
+    subs = _resolve_families(root)
+    out = []
+    for f in glob.glob(os.path.join(root, "**", "*.py"), recursive=True):
+        if "__pycache__" in f or os.path.basename(f) == "test_link_check.py":
+            continue
+        try:
+            with open(f, encoding="utf-8") as fh:
+                lines = fh.read().split("\n")
+        except (OSError, UnicodeDecodeError):
+            continue
+        d = os.path.dirname(f)
+        for i, ln in enumerate(lines):
+            m = _SAME_DIR.search(ln)
+            if not m:
+                continue
+            name = m.group(1)
+            if name == "__init__.py" or os.path.exists(os.path.join(d, name)):
+                continue
+            if name not in subs or os.path.dirname(subs[name]) == os.path.dirname(os.path.relpath(f, root)):
+                continue
+            out.append({
+                "file": os.path.relpath(f, root).replace(os.sep, "/"),
+                "line": i + 1, "name": name, "moved_to": subs[name],
+                "code": ln.strip()[:120], "kind": "same_dir",
+            })
+    return out
+
+
 def _docstring_nodes(tree):
     """模块/函数/类的首个字符串表达式是 docstring，不是可执行路径。"""
     import ast
@@ -228,7 +268,7 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--strict", action="store_true", help="有断链则退 1（默认只报告）")
     a = ap.parse_args(argv)
-    rows = scan(a.root) + arch_refs(a.root)
+    rows = scan(a.root) + arch_refs(a.root) + same_dir_joins(a.root)
     stale = stale_copies(a.root)
     if a.json:
         print(json.dumps({"broken": rows, "stale_copies": stale}, ensure_ascii=False, indent=1))

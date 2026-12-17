@@ -166,6 +166,19 @@ def geo_zone(z_lo_rel: float, z_hi_rel: float, cx_rel: float,
     return "foot"
 
 
+def is_whole_body_shell(z_lo_rel: float, z_hi_rel: float, vert_share: float) -> bool:
+    """整模本体判据：一个壳既占到脚底又顶到头顶、且占全模顶点大头。
+
+    为什么单列（2026-12-17 蕾娜混元整模实测）：全模是**一个连通壳**时，走 `geo_zone`
+    的「跨度 > 45% 且顶 > 85% → hair_long」，整个人被判成一件长发；带骨架时 `zone_of`
+    同样落 hair_long。壳拆分拆不开连通体，这里只负责认出「这不是部件，是整模」，
+    由 main 拒跑（宁可拒跑，不产假拆件）。
+    负控：丛雨长发 z 0.30–0.98（底 0.30 > 0.15）、芦花长发 z 0.30–0.81（顶 0.81 < 0.85），
+    都不命中。"""
+    return (z_lo_rel <= 0.15 and z_hi_rel >= 0.85
+            and (z_hi_rel - z_lo_rel) >= 0.75 and vert_share >= 0.60)
+
+
 def crosses_midline(co, height: float, eps_ratio: float = 0.01) -> bool:
     """壳是否横跨身体中线 x=0（允 1% 身高的抖动）。
 
@@ -495,7 +508,7 @@ def split_body(body, arm, *, quiet=False, geometric=False):
 
     # 第一遍：逐壳读主导骨/高度带；头壳顶点先攒成点云，供长壳判「贴不贴脑袋」
     order = np.argsort(-per)
-    shells, head_chunks = [], []
+    shells, head_chunks, whole_comps = [], [], set()
     for comp in order:
         comp = int(comp)
         gidx = np.where(inv == comp)[0]
@@ -508,7 +521,10 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         bone = gnames[int(b.argmax())] if (b is not None and b.sum()) else ""
         zl, zh = float(c[:, 2].min()), float(c[:, 2].max())
         r90 = float(np.percentile(np.sqrt(c[:, 0] ** 2 + c[:, 1] ** 2), 90)) if geo else 0.0
-        zone_g = geo_zone((zl - z0) / max(1e-9, height), (zh - z0) / max(1e-9, height),
+        zl_rel, zh_rel = (zl - z0) / max(1e-9, height), (zh - z0) / max(1e-9, height)
+        if is_whole_body_shell(zl_rel, zh_rel, len(gidx) / max(1, n)):
+            whole_comps.add(comp)
+        zone_g = geo_zone(zl_rel, zh_rel,
                           float(c[:, 0].mean()) / max(1e-9, height), wrist_rel,
                           r90 / max(1e-9, height)) if geo else None
         if not geo and zone_of(bone, zl, zh, height) == "head":
@@ -602,6 +618,7 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         made.append((ob, dict(name=name, zone=zone, side=side, bone=bone,
                               verts=int(len(gidx)), faces=len(polys),
                               z_lo=round(zl, 4), z_hi=round(zh, 4),
+                              whole_body=comp in whole_comps,
                               head_gap_mm=_head_gap_readout_mm(gap))))
         if not quiet:
             print(f"PART {name:22s} v={len(gidx):6d} f={len(polys):5d} "
@@ -1057,6 +1074,16 @@ def main(argv=None) -> int:
     if loose:
         print(f"SPLIT drop loose verts {loose}")
     made, height = split_body(body, arm, quiet=quiet, geometric=no_rig)
+    whole = [(m["name"], m["verts"], m.get("z_lo"), m.get("z_hi"))
+             for _, m in made if m.get("whole_body")]
+    if whole:
+        # 整模是连通体：按壳拆只能拆出一件「整身」，再被长壳规则叫成 hair_long（蕾娜 2026-12-17）。
+        # 不落盘：产出一件假拆件比拒跑更坏——下游会当它是 48 件那一步的结果继续赋权。
+        print(f"WHOLE|REFUSE|整模是单一连通壳（{whole[0][0]} v={whole[0][1]} "
+              f"z={whole[0][2]}–{whole[0][3]}，占 {whole[0][1] / max(1, len(body.data.vertices)):.0%} 顶点）："
+              f"按壳拆分拆不开连通体，需要先做几何分件/拓扑分割，或换原生分件输入；拒绝落盘",
+              file=sys.stderr)
+        return 2
     hair_bone = o.get("hair-bone")
     hair_fixed = []
     hair_chain = o.get("hair-chain")
