@@ -1,0 +1,258 @@
+# -*- coding: utf-8 -*-
+"""uv_injectivity.py — UV 映射合法性原语：严格翻转/退化检测 + 精确正面积三角形重叠 + 合法候选回退。
+
+口径（与历史/正式闸门对齐）：
+- 局部单射：按面扇区三角化（quad/ngon 与 uv_semantic_core.flip_stats 一致），任一三角有向 UV 面积
+  `cr < -zero_tol` 记该面翻面；`|cr| <= zero_tol` 记退化（单独计数，不冒充翻面）。
+- 全局单射：同一 chart/面集合内任意两个不同三角扇区，若三角形正面积相交（严格 > area_tol；
+  共边/共点/共线段等零面积接触不算）即记重叠。相邻三角折返产生正面积同样计入。
+- 精确相交：SAT 宽相分离（eps=1e-12，可参数化）+ Sutherland-Hodgman 裁剪面积（复用 uv_overlap.clip_area）。
+- 空间加速：sweep-line（按 minx 排序 + 活跃集 y-range 过滤），避免 O(n²)；栅格/视觉统计仅作诊断。
+- 合法候选回退：只在 legal=True 的候选中按偏好选择；无合法候选返回 None（由上层保留失败样本）。
+"""
+import os as _os, sys as _sys
+import collections
+import numpy as np
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+
+
+def _tri_area2(pts):
+    return ((pts[1][0]-pts[0][0])*(pts[2][1]-pts[0][1])
+            - (pts[1][1]-pts[0][1])*(pts[2][0]-pts[0][0]))
+
+
+def triangle_faces(VT, F, FT, faces=None):
+    """扇区三角化 → list of dict(face, fan, vid3, vt3, pts(3x2), area2, area)."""
+    if faces is None:
+        faces = range(len(F))
+    out = []
+    for fi in faces:
+        fi = int(fi)
+        f = [int(v) for v in F[fi]]
+        t = [int(x) for x in FT[fi]]
+        for k in range(1, len(f)-1):
+            pts = np.array([VT[t[0]], VT[t[k]], VT[t[k+1]]], float)
+            a2 = float(_tri_area2(pts))
+            out.append(dict(face=fi, fan=k, vid3=(f[0], f[k], f[k+1]),
+                            vt3=(t[0], t[k], t[k+1]), pts=pts, area2=a2, area=0.5*abs(a2)))
+    return out
+
+
+def chart_groups_from_corners(F, FT, faces=None):
+    """按 (3D顶点, UV角点) 共享关系划 UV chart（与资产既有 chart 口径一致；FT 缝点不合并）。"""
+    if faces is None:
+        faces = list(range(len(F)))
+    faces = [int(x) for x in faces]
+    corner = collections.defaultdict(list)
+    for fi in faces:
+        for v, t in zip(F[fi], FT[fi]):
+            corner[(int(v), int(t))].append(fi)
+    from mesh.mesh_topo import lazy_union_find  # 统一并查集实现源
+    find, union, _count = lazy_union_find()
+    for fi in faces:
+        find(fi)
+    for lst in corner.values():
+        for fi in lst[1:]:
+            union(lst[0], fi)
+    g = collections.defaultdict(list)
+    for fi in faces:
+        g[find(fi)].append(fi)
+    return sorted([sorted(v) for v in g.values()], key=lambda xs: (len(xs), min(xs)))
+
+
+def _sat_separated(pts1, pts2, eps=1e-12):
+    for pts in (pts1, pts2):
+        for e in range(3):
+            p = pts[e]; q = pts[(e+1) % 3]
+            ex = q[0]-p[0]; ey = q[1]-p[1]
+            nx, ny = ey, -ex
+            if nx == 0.0 and ny == 0.0:
+                continue
+            s1 = [nx*(pts1[i][0]-p[0]) + ny*(pts1[i][1]-p[1]) for i in range(3)]
+            s2 = [nx*(pts2[i][0]-p[0]) + ny*(pts2[i][1]-p[1]) for i in range(3)]
+            if max(s1) <= min(s2) + eps or max(s2) <= min(s1) + eps:
+                return True
+    return False
+
+
+def tri_positive_overlap(t1, t2, eps=1e-12, area_tol=1e-12):
+    """2D 三角形正面积相交：t1/t2 为 6 元 flat tuple 或 (3,2)。返回 (bool, 相交面积)。"""
+    a = np.asarray(t1, float)
+    b = np.asarray(t2, float)
+    if a.ndim == 1: a = a.reshape(3, 2)
+    if b.ndim == 1: b = b.reshape(3, 2)
+    a2 = float(_tri_area2(a)); b2 = float(_tri_area2(b))
+    if 0.5*abs(a2) <= area_tol or 0.5*abs(b2) <= area_tol:
+        return False, 0.0
+    if _sat_separated(a, b, eps=eps):
+        return False, 0.0
+    from uv_overlap import clip_area
+    flat = lambda p: (p[0,0], p[0,1], p[1,0], p[1,1], p[2,0], p[2,1])
+    ar = float(clip_area(flat(a), flat(b)))
+    return (ar > area_tol), ar
+
+
+def _aabb(pts):
+    return (float(pts[:, 0].min()), float(pts[:, 0].max()),
+            float(pts[:, 1].min()), float(pts[:, 1].max()))
+
+
+def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
+    """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face)."""
+    n = len(tris)
+    boxes = [_aabb(t['pts']) for t in tris]
+    order = sorted(range(n), key=lambda i: (boxes[i][0], boxes[i][2], i))
+    active = []
+    pairs = []
+    pair_area_sum = 0.0
+    byface = collections.Counter()
+    for i in order:
+        x0, x1, y0, y1 = boxes[i]
+        # drop boxes with maxx < x0 - eps
+        active = [j for j in active if boxes[j][1] >= x0 - eps]
+        for j in active:
+            if len(pairs) >= max_pairs:
+                break
+            bx0, bx1, by0, by1 = boxes[j]
+            if bx1 < x0 - eps or x1 < bx0 - eps or by1 < y0 - eps or y1 < by0 - eps:
+                continue
+            ok, ar = tri_positive_overlap(tris[j]['pts'], tris[i]['pts'], eps=eps, area_tol=area_tol)
+            if not ok:
+                continue
+            pairs.append((j, i, ar))
+            pair_area_sum += ar
+            byface[int(tris[j]['face'])] += 1
+            byface[int(tris[i]['face'])] += 1
+        active.append(i)
+    return pairs, pair_area_sum, byface
+
+
+
+def face_orientation_parity(F, faces):
+    """3D 面绕序一致性：返回每面相对局部规范绕序的翻转位（1=与多数反向）、异常边、连通分量。
+
+    在不可定向/非流形边（>2 面共享）上不做传播；每个边连通分量按少数服从多数归一化，
+    使 reversed_faces 数量最少。该结果用于把“3D 白模局部绕序反”与“UV 映射折返”分开。
+    """
+    faces = [int(x) for x in faces]
+    edge = collections.defaultdict(list)
+    for fi in faces:
+        f = [int(v) for v in F[fi]]
+        n = len(f)
+        for k in range(n):
+            a, b = f[k], f[(k + 1) % n]
+            edge[(a, b) if a < b else (b, a)].append((fi, a, b))
+    adj = collections.defaultdict(list)
+    bad = []
+    nonman = []
+    for k, lst in edge.items():
+        if len(lst) == 2:
+            (f1, a1, b1), (f2, a2, b2) = lst
+            same = (a1 == a2 and b1 == b2)
+            if same:
+                bad.append(k)
+            rel = 1 if same else 0
+            adj[f1].append((f2, rel)); adj[f2].append((f1, rel))
+        elif len(lst) > 2:
+            nonman.append((k, [x[0] for x in lst]))
+    par = {}
+    comps = 0
+    for st0 in faces:
+        if st0 in par:
+            continue
+        comps += 1
+        par[st0] = 0; st = [st0]; members = [st0]
+        while st:
+            u = st.pop()
+            for v, rel in adj[u]:
+                w = par[u] ^ rel
+                if v not in par:
+                    par[v] = w; members.append(v); st.append(v)
+        ones = sum(par[x] for x in members)
+        if ones > len(members) - ones:
+            for x in members:
+                par[x] ^= 1
+    reversed_faces = {fi for fi, p in par.items() if p == 1}
+    return par, bad, nonman, reversed_faces, comps
+
+def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12, include_pairs=True):
+    """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。"""
+    if faces is None:
+        faces = list(range(len(F)))
+    faces = [int(x) for x in faces]
+    tris = triangle_faces(VT, F, FT, faces)
+    flipped_tri = [i for i, t in enumerate(tris) if t['area2'] < -zero_tol]
+    deg_tri = [i for i, t in enumerate(tris) if abs(t['area2']) <= zero_tol]
+    par, bad_edges, nonman_edges, reversed_winding, edge_comps = face_orientation_parity(F, faces)
+    mixed_faces = set(); flipped_faces = set(); face_signs = collections.defaultdict(list)
+    for i, t in enumerate(tris):
+        fi = t['face']; face_signs[fi].append(t['area2'])
+        if t['area2'] < -zero_tol:
+            flipped_faces.add(fi)
+    for fi, signs in face_signs.items():
+        if any(x < -zero_tol for x in signs) and any(x > zero_tol for x in signs):
+            mixed_faces.add(fi)
+    # canonical：扣掉 3D 绕序局部反置后的几何翻转（UV 映射相对一致曲面朝向）
+    canon_signs = collections.defaultdict(list)
+    for fi, signs in face_signs.items():
+        mul = -1.0 if fi in reversed_winding else 1.0
+        canon_signs[fi] = [mul * x for x in signs]
+    canonical_flipped = {fi for fi, signs in canon_signs.items() if any(x < -zero_tol for x in signs)}
+    canonical_mixed = set()
+    for fi, signs in canon_signs.items():
+        if any(x < -zero_tol for x in signs) and any(x > zero_tol for x in signs):
+            canonical_mixed.add(fi)
+    canonical_total_signed = float(sum(sum(signs) for signs in canon_signs.values())) * 0.5
+    total_signed = float(sum(t['area2'] for t in tris)) * 0.5
+    total_abs = float(sum(t['area'] for t in tris))
+    pairs, pair_area_sum, byface = find_overlaps(tris, area_tol=area_tol, eps=eps)
+    overlap_faces = sorted(int(fi) for fi in byface)
+    flip_area = 0.0
+    if V is not None:
+        V = np.asarray(V, float)
+        for t in tris:
+            if t['face'] in flipped_faces:
+                p = [V[int(v)] for v in t['vid3']]
+                flip_area += 0.5 * float(np.linalg.norm(np.cross(p[1]-p[0], p[2]-p[0])))
+    out = dict(faces=len(faces), triangles=len(tris), flipped_faces=len(flipped_faces),
+               flipped_triangles=len(flipped_tri), degenerate_triangles=len(deg_tri),
+               mixed_sign_faces=len(mixed_faces), total_signed_area=total_signed,
+               total_abs_area=total_abs, whole_island_mirrored=bool(len(tris) > 0 and total_signed < 0.0),
+               winding_bad_edges=len(bad_edges), winding_nonmanifold_edges=len(nonman_edges),
+               winding_reversed_faces=len(reversed_winding), edge_components=edge_comps,
+               canonical_flipped_faces=len(canonical_flipped),
+               canonical_flipped_face_ids=sorted(int(x) for x in canonical_flipped),
+               canonical_mixed_sign_faces=len(canonical_mixed),
+               canonical_mixed_sign_face_ids=sorted(int(x) for x in canonical_mixed),
+               canonical_total_signed_area=canonical_total_signed,
+               canonical_whole_island_mirrored=bool(len(tris) > 0 and canonical_total_signed < 0.0),
+               winding_reversed_face_ids=sorted(int(x) for x in reversed_winding),
+               flip_uv_area=sum(0.5*abs(t['area2']) for t in tris if t['face'] in flipped_faces),
+               flip_uv_area_frac=sum(0.5*abs(t['area2']) for t in tris if t['face'] in flipped_faces) / max(total_abs, 1e-15),
+               canonical_flip_uv_area=sum(0.5*abs(t['area2']) for t in tris if t['face'] in canonical_flipped),
+               canonical_flip_uv_area_frac=sum(0.5*abs(t['area2']) for t in tris if t['face'] in canonical_flipped) / max(total_abs, 1e-15),
+               flip_3d_area_mm2=flip_area*1e6 if V is not None else None,
+               overlap_pairs=len(pairs), overlap_pair_area=float(pair_area_sum),
+               overlap_pair_area_frac_of_uv=pair_area_sum / max(total_abs, 1e-15),
+               overlap_faces=len(overlap_faces),
+               flipped_face_ids=sorted(int(x) for x in flipped_faces),
+               mixed_sign_face_ids=sorted(int(x) for x in mixed_faces),
+               overlap_face_ids=overlap_faces,
+               face_overlap_counts={int(k): int(v) for k, v in sorted(byface.items())})
+    if include_pairs:
+        out['overlap_pairs_detail']=[dict(tri_a=int(a), tri_b=int(b), face_a=int(tris[a]['face']),
+                                          face_b=int(tris[b]['face']), area=float(ar)) for a,b,ar in pairs]
+    return out
+
+
+def pick_legal_candidate(candidates, prefer='least_distortion', distortion_key='dist_p95'):
+    """合法候选回退：只在 legal=True 中选；prefer in ('least_distortion','least_area','first')."""
+    legal = [c for c in candidates if c.get('legal')]
+    if not legal:
+        return None
+    if prefer == 'first':
+        return legal[0]
+    if prefer == 'least_area':
+        return min(legal, key=lambda c: (c.get('area', 0.0), c.get(distortion_key, 0.0)))
+    return min(legal, key=lambda c: (c.get(distortion_key, 1e9), c.get('area', 0.0)))
