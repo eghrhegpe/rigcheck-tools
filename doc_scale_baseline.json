@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6407,
-  "total_lines": 34956
+  "active_lines": 6408,
+  "total_lines": 34541
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -298,7 +298,7 @@
   },
   "docs/016-tool_index_2026-11-29.md": {
    "cls": "现役",
-   "lines": 1390
+   "lines": 1391
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
@@ -788,6 +788,10 @@
    "cls": "证据",
    "lines": 61
   },
+  "docs/2026-12-05-walk_cycle_regeneration.md": {
+   "cls": "证据",
+   "lines": 39
+  },
   "docs/2026-12-06-asset_chain_ledger_audit.md": {
    "cls": "证据",
    "lines": 78
@@ -1112,37 +1116,9 @@
    "cls": "证据",
    "lines": 55
   },
-  "docs/764-anim_playback_no_lift_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 69
-  },
-  "docs/765-anim_limits_usability_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 71
-  },
-  "docs/766-walk_regen_ik_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 59
-  },
   "docs/767-viewer_post_dispatch_2026-12-05.md": {
    "cls": "证据",
    "lines": 125
-  },
-  "docs/768-walk_common_ground_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 66
-  },
-  "docs/769-walk_metric_circular_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 66
-  },
-  "docs/770-walk_elbow_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 56
-  },
-  "docs/771-walk_arm_bind_and_strip_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 68
   },
   "docs/772-outfit_rename_resilience_2026-12-05.md": {
    "cls": "证据",
