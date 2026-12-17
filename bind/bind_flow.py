@@ -412,6 +412,42 @@ def main(argv=None) -> int:
                                "params": gate.get("thresholds"),
                                "out": gate_path,
                                "sha256": _sha256(gate_path) if os.path.exists(gate_path) else None})
+    # ── 段 3.7：G6 皮肤拉伸自愈（整件平滑，最多 1 轮）──
+    # 真实蕾娜（2026-12-17）：zone_split 修掉 forearm→head 误归族后 XTALK 清零，但 heat 在
+    # 肩/肘过渡带的权重陡坎让 G6 还剩 skin p99.9 4.25×（阈值 2.00）；对 G6 超阈的 skin 件
+    # 整件拉普拉斯平滑（16 轮 lam 0.5）后 4.25×→2.42×（G6 降 WARN、闸门 OK）。只动权重，
+    # 不改几何/骨架；平滑后重跑 audit（STRETCH_SKIN 判词同源）与 gate 取新读数。
+    from rig import rig_profile as _rp
+    _g6 = gate.get("g6") or {}
+    _lim_skin = float(o.get("limit-skin", _rp.ACCEPT_STRETCH_SKIN))
+    _bad_skin = [str(x.get("part")) for x in (_g6.get("parts") or [])
+                 if x.get("class") == "skin" and float(x.get("p999") or 0.0) > _lim_skin
+                 and x.get("part") in bpy.data.objects]
+    _sk_verdict = str(_g6.get("verdict") or "")
+    if _bad_skin and "FAIL" in _sk_verdict:
+        from weight import weight_smooth as ws2
+        sargs = ["--", "--whole", "1", "--piece", ",".join(_bad_skin),
+                 "--iters", str(o.get("smooth-iters", 16)),
+                 "--lam", str(o.get("smooth-lam", 0.5)), "--out", reheat_path]
+        rc_s = ws2.main(sargs)
+        if rc_s == 0:
+            manifest["stages"].append({"stage": "g6_smooth", "tool_rev": ws2.SMOOTH_REV,
+                                       "params": {"pieces": _bad_skin, "whole": True,
+                                                  "iters": int(o.get("smooth-iters", 16)),
+                                                  "lam": float(o.get("smooth-lam", 0.5))},
+                                       "out": reheat_path, "sha256": _sha256(reheat_path)})
+            print(f"FLOW g6_smooth {','.join(_bad_skin)}（{o.get('smooth-iters', 16)} 轮）")
+            bind_audit.main(args)
+            if os.path.exists(audit_path):
+                with open(audit_path, encoding="utf-8") as f2:
+                    rep = json.load(f2)
+                manifest["verdict"] = rep.get("verdict")
+            grc = bind_gate.main(gargs)
+            if os.path.exists(gate_path):
+                with open(gate_path, encoding="utf-8") as f2:
+                    gate = json.load(f2)
+            manifest["gate"] = gate.get("verdict")
+            print(f"FLOW gate(修后) {gate.get('verdict')}｜g6 {((gate.get('g6') or {}).get('verdict'))}")
     manifest["gate"] = gate.get("verdict")
     print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
 

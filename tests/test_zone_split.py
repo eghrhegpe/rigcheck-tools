@@ -26,6 +26,21 @@ def case_arm_sides():
             and zs.zone_of_vertex("DEF-hand.R", 0.50) == "arm_R")
 
 
+def case_forearm_is_arm_not_head():
+    # 回潮防线：`ear` 子串曾把 forearm 判成 head（蕾娜 2026-12-17）
+    return (zs.bone_family("DEF-forearm.L") == "arm"
+            and zs.zone_of_vertex("DEF-forearm.L", 0.80) == "arm_L"
+            and zs.zone_of_vertex("DEF-forearm.R", 0.80) == "arm_R"
+            and zs.bone_family("DEF-ear.L") == "head")
+
+
+def case_word_boundary_roots():
+    return (zs.bone_family("DEF-f_index.01.L") == "arm"
+            and zs.bone_family("DEF-upper_arm.R") == "arm"
+            and zs.bone_family("DEF-forehead") == "head"
+            and zs.zone_of_vertex("DEF-chest", 0.7) == "body")
+
+
 def case_leg_sides():
     return (zs.zone_of_vertex("DEF-thigh.L", 0.40) == "leg_L"
             and zs.zone_of_vertex("DEF-shin.R", 0.30) == "leg_R")
@@ -72,6 +87,8 @@ def case_guard_empty():
 
 
 CASES = [("spine.006 归头", case_spine_top_is_head),
+         ("forearm 归臂不归头", case_forearm_is_arm_not_head),
+         ("词根边界匹配", case_word_boundary_roots),
          ("上肢左右", case_arm_sides),
          ("下肢左右", case_leg_sides),
          ("骨盆归 hip", case_hip),

@@ -205,9 +205,12 @@ def main(argv=None) -> int:
         if p not in bpy.data.objects:
             print("× 找不到件 %s" % p, file=sys.stderr)
             return 2
+    # `--whole 1`：整件选区（不按 --at 半径）。用于 G6 皮肤拉伸的自愈（bind_flow 段 3.7）：
+    # heat 在肩/肘过渡带权重陡坎，整件拉普拉斯把过渡带拉宽（蕾娜 arm p99.9 4.25×→2.42×）。
+    whole = str(o.get("whole", "0")) not in ("0", "false", "no")
     at = np.array([float(x) for x in str(o.get("at", "0,0,0")).split(",")])
     radius = float(o.get("radius", 0.06))
-    iters = int(o.get("iters", 0 if o.get("damp") else 4))
+    iters = int(o.get("iters", 0 if o.get("damp") else (16 if whole else 4)))
     lam = float(o.get("lam", 0.5))
     grade = str(o.get("grade", "1")) not in ("0", "false", "no")
     mirror = str(o.get("mirror", "1")) not in ("0", "false", "no")
@@ -219,10 +222,10 @@ def main(argv=None) -> int:
         mw = np.array(ob.matrix_world)
         P = np.array([v.co[:] for v in me.vertices]) @ mw[:3, :3].T + mw[:3, 3]
         c = at
-        if mirror and np.sign(P[:, 0].mean()) * np.sign(at[0]) < 0:
+        if mirror and at.any() and np.sign(P[:, 0].mean()) * np.sign(at[0]) < 0:
             c = np.array([-at[0], at[1], at[2]])      # 左右对称件：把中心镜像过去
         d = np.linalg.norm(P - c, axis=1)
-        sel = d <= radius
+        sel = np.ones(len(me.vertices), dtype=bool) if whole else (d <= radius)
         if not sel.any():
             print("× %s 半径内没有顶点" % p, file=sys.stderr)
             return 2
@@ -257,8 +260,8 @@ def main(argv=None) -> int:
                  "，damp %s×%.2f" % (damp.split("=")[0], float(damp.split("=")[1])) if damp else ""))
         rows.append({"piece": p, "sel": int(sel.sum()),
                      "grad_before": round(g0, 4), "grad_after": round(g1, 4)})
-    res = {"tool_rev": SMOOTH_REV, "at": at.tolist(), "radius": radius, "iters": iters,
-           "lam": lam, "damp": damp, "grade": grade, "pieces": rows}
+    res = {"tool_rev": SMOOTH_REV, "whole": whole, "at": at.tolist(), "radius": radius,
+           "iters": iters, "lam": lam, "damp": damp, "grade": grade, "pieces": rows}
     if o.get("out"):
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(str(o["out"])))
         print("SAVE %s" % o["out"])

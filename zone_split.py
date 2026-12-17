@@ -16,6 +16,7 @@ G6t 因为「无 cloth/skin 件」永远 SKIP。它和权重路径无关，是�
 `cloth_skirt`，这样闸门的分类不用再教一遍。
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,10 +33,19 @@ def _families():
     ]
 
 
+def _tok_hit(n: str, k: str) -> bool:
+    """词根边界匹配：`ear` 不能命中 `forearm`（2026-12-17 蕾娜实测：forearm 整段
+    被 `ear` 子串判成 head，前臂区域 2,044 顶点被切进 head 件 → XTALK 臂动头 141mm、
+    G6 arm p99.9 4.88×）。`f_` 这类前缀键按前缀边界；其余要求左右都不是字母数字。"""
+    if k.endswith("_") or k.endswith("-"):
+        return re.search(r"(?<![a-z0-9])" + re.escape(k), n) is not None
+    return re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", n) is not None
+
+
 def bone_family(name: str) -> str:
     n = name.lower()
     for fam, keys in _families():
-        if any(k in n for k in keys):
+        if any(_tok_hit(n, k) for k in keys):
             return fam
     return "other"
 
@@ -151,7 +161,22 @@ def main(argv=None):
             best = max(((g.weight, names.get(g.group, "")) for g in v.groups
                         if names.get(g.group, "") in deform), default=(0, ""))
             vz.append((best[1], (zc[v.index] - z0) / H))
-        zone_v = np.array([zone_of_vertex(b, zn) for b, zn in vz])
+        zone_l = [zone_of_vertex(b, zn) for b, zn in vz]
+        # 2026-12-17 蕾娜实测：单壳 7 件里 body 一桶 12,876/31,374=41.0%，超 G1 part_share
+        # 阈值 ≤40%（bind_gate --max-share 0.40）。某桶占比 >0.40 时，按该桶自己的归一化
+        # 高度中位数再切两段；名字只加 _hi/_lo 后缀，前缀不变 → core.partclass 仍归原桶类
+        # （body_* 仍是 skin，cloth_* 仍是 cloth）。
+        _total = len(zone_l) or 1
+        for z in sorted(set(zone_l)):
+            idxs = [i for i, zz in enumerate(zone_l) if zz == z]
+            if len(idxs) / float(_total) <= 0.40:
+                continue
+            med = sorted(vz[i][1] for i in idxs)[len(idxs) // 2]
+            for i in idxs:
+                zone_l[i] = z + ("_hi" if vz[i][1] >= med else "_lo")
+            print("ZONE-SPLIT %s 占 %.1f%% > 40%% → 按高度中位 %.3f 分 %s_hi / %s_lo"
+                  % (z, 100.0 * len(idxs) / _total, med, z, z))
+        zone_v = np.array(zone_l)
         # 面归族：三顶点多数（切面不碎）
         poly_zone = []
         for p in m.data.polygons:
