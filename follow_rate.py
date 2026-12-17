@@ -20,14 +20,13 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.scene_boot import pick_largest_pair  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 o = parse_kv_argv()
 mm = float(o.get("mm", 40))
 
-arm = max([x for x in bpy.data.objects if x.type == "ARMATURE"], key=lambda x: len(x.data.bones))
-mesh = max([x for x in bpy.data.objects if x.type == "MESH"
-            and any(m.type == "ARMATURE" for m in x.modifiers)], key=lambda x: len(x.data.vertices))
+arm, mesh = pick_largest_pair()
 
 
 def snap():

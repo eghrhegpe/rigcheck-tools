@@ -11,7 +11,10 @@ depsgraph 求出的顶点纹丝不动（strain 恒 0）。这里自己算线性�
 输出：LBS {json}：位移场按 z 带统计（p50/max）+ 腿区边应变 p99/max + 高带(cm)位移量
 """
 import bpy
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.scene_boot import open_rig_pair  # noqa: E402
 import json
 import numpy as np
 from mathutils import Matrix, Vector
@@ -27,10 +30,7 @@ for i, a in enumerate(argv):
     if a == "--json" and i + 1 < len(argv):
         OUT = argv[i + 1]
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 
 # rest 骨架（armature 空间 4x4）
 bnames = [b.name for b in arm.data.bones]

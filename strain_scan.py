@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.scene_boot import open_rig_pair  # noqa: E402
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -11,10 +12,7 @@ from mathutils import Matrix
 a = sys.argv[sys.argv.index("--") + 1:]
 SRC = a[0]; SIDE = a[1]; MM = float(a[2]) if len(a) > 2 else 40.0
 MINL0 = float(a[3]) if len(a) > 3 else 2.0
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 names = [g.name for g in ob.vertex_groups]
 gi = {n: i for i, n in enumerate(names)}
 W = np.zeros((len(ob.data.vertices), len(names)))

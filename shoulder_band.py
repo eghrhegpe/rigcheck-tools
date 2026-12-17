@@ -20,6 +20,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+from core.scene_boot import open_rig_pair  # noqa: E402
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
 
@@ -41,10 +42,7 @@ for i, a in enumerate(argv):
     if a == "--floor" and i + 1 < len(argv):
         FLOOR = float(argv[i + 1])
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 
 PARENT = f"DEF-clavicle.{SIDE}"
 CHILD = f"DEF-upper_arm.{SIDE}"

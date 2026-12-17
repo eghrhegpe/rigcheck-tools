@@ -14,9 +14,12 @@ DEF-foot 骨段是 0–0.073H（0–72mm），DEF-shin.001 是 0.084–0.188H（
 输出：RECLAIM {json}
 """
 import bpy
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import json
 import numpy as np
+from core.scene_boot import open_rig_pair  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -28,10 +31,7 @@ for i, a in enumerate(argv):
     if a == "--side" and i + 1 < len(argv):
         SIDE = argv[i + 1]
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 gi = {g.name: g.index for g in ob.vertex_groups}
 names = {g.index: g.name for g in ob.vertex_groups}
 co = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])

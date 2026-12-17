@@ -9,14 +9,13 @@ from riglib import clear_pose  # noqa: E402
 """ankle_endpoints.py — 打出踝带内最差边两端的精确坐标与权重（判断「脚背错绑」还是「真过渡缺」）"""
 import bpy, sys, json
 import numpy as np
+from core.scene_boot import open_rig_pair  # noqa: E402
 from mathutils import Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]; SIDE = "L"; MM = 40.0
 for i, a in enumerate(argv):
     if a == "--side": SIDE = argv[i + 1]
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)], key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 for n in [x for x in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(x)]:
     arm.pose.bones[n]["IK_FK"] = 0.0
 def snap():

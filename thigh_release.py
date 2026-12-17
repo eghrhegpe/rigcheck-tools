@@ -11,7 +11,10 @@
 输出：RELEASE {json}（命中顶点数、让出的权重总量、按族统计）
 """
 import bpy
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.scene_boot import open_rig_pair  # noqa: E402
 import json
 import numpy as np
 
@@ -27,10 +30,7 @@ for i, a in enumerate(argv):
     if a == "--radial" and i + 1 < len(argv):
         RAD = float(argv[i + 1])
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 b = {x.name: x for x in arm.data.bones}
 zs = np.array([(ob.matrix_world @ v.co).z for v in ob.data.vertices])
 zmin, H = zs.min(), zs.max() - zs.min()

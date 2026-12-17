@@ -12,7 +12,10 @@
 """
 import bpy
 import json
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.scene_boot import open_rig_pair  # noqa: E402
 from pathlib import Path
 
 import numpy as np
@@ -34,10 +37,7 @@ for i, a in enumerate(argv):
     if a == "--json" and i + 1 < len(argv):
         OUT = argv[i + 1]
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 me = ob.data
 nv = len(me.vertices)
 A = np.array(arm.matrix_world)

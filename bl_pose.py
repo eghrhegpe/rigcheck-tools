@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.scene_boot import open_rig_pair  # noqa: E402
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -9,10 +10,7 @@ from riglib import clear_pose  # noqa: E402
 import bpy, sys, math, numpy as np
 a = sys.argv[sys.argv.index("--") + 1:]
 SRC, BONE, DEG = a[0], a[1], float(a[2])
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda x: len(x.data.bones))
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+arm, ob = open_rig_pair(SRC)
 # 约束（Rigify 的 Copy Transforms）会覆盖 rotation_euler，等价性测试须先全部静音，
 # 让 DEF 骨退化成纯 FK 链——这才和 GLB 里「直接改节点局部旋转」是同一语义
 muted = 0

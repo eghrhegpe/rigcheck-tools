@@ -89,7 +89,32 @@ def test_open_rig_scene():
         else: sys.modules["bpy"] = old
 
 
-CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene)]
+def test_open_rig_pair():
+    from core.scene_boot import open_rig_pair
+    class Obj:
+        def __init__(self, typ, name, mods=None, nv=0):
+            self.type, self.name = typ, name
+            self.modifiers = mods or []
+            self.data = SimpleNamespace(bones=[0] * (2 if name == "a1" else 1), vertices=[0] * nv)
+    a1, a2 = Obj("ARMATURE", "a1"), Obj("ARMATURE", "a2")
+    m1 = Obj("MESH", "m1", [_mod("ARMATURE", a2)], 100)
+    m2 = Obj("MESH", "m2", [], 49)
+    m3 = Obj("MESH", "m3", [_mod("ARMATURE", a1)], 9)
+    fake_bpy = types.ModuleType("bpy")
+    opened = []
+    fake_bpy.ops = SimpleNamespace(wm=SimpleNamespace(open_mainfile=lambda **kw: opened.append(kw)))
+    fake_bpy.data = SimpleNamespace(objects=[a1, a2, m1, m2, m3])
+    old = sys.modules.get("bpy"); sys.modules["bpy"] = fake_bpy
+    try:
+        arm, mesh = open_rig_pair("/tmp/c.blend")
+        assert arm is a1 and mesh is m1
+        assert opened == [{"filepath": "/tmp/c.blend"}]
+    finally:
+        if old is None: sys.modules.pop("bpy", None)
+        else: sys.modules["bpy"] = old
+
+
+CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene), ("最大骨架/网格配对", test_open_rig_pair)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

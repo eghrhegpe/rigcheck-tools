@@ -84,3 +84,16 @@ def open_rig_scene(path, include_parent=True, unhide=False):
     if unhide:
         show_all_objects()
     return arm, ms
+
+
+
+def pick_largest_pair():
+    """骨数最多 ARMATURE + 顶点最多带 Armature 修改器网格（旧脚本启动口径，按任意 Armature 修改器判定）。"""
+    return pick_largest_armature(), pick_largest_skinned_mesh()
+
+
+def open_rig_pair(path):
+    """打开 blend 并返回 (pick_largest_pair 骨架, 网格)。"""
+    import bpy
+    bpy.ops.wm.open_mainfile(filepath=path)
+    return pick_largest_pair()
