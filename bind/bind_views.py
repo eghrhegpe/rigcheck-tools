@@ -565,6 +565,22 @@ def main(argv=None) -> int:
     if not meshes:
         print("NO_MESH_UNDER_ARMATURE")
         return 2
+    # 渲染可见性归一（2026-12-17 莲实测）：源件常把绑定件全部 hide_render=True（只剩
+    # SECTION_CUT 这类剖面辅助体可见）——旧流程只渲出那块切片，先触发 img_probe 空图/
+    # 覆盖不足崩溃，就算不崩也是在拿无关几何做「视觉联审」。出图前统一：绑定件必须可见，
+    # 非绑定网格（剖面/参考体）一律隐藏；不写回源 blend，只影响本次视图进程。
+    _unhidden = [m.name for m in meshes if m.hide_render]
+    for m in meshes:
+        m.hide_render = False
+    _extra_hidden = []
+    _bound = set(m.name for m in meshes)
+    for ob in bpy.data.objects:
+        if ob.type == "MESH" and ob.name not in _bound and not ob.hide_render:
+            ob.hide_render = True
+            _extra_hidden.append(ob.name)
+    if _unhidden or _extra_hidden:
+        print("VIEWS 可见性修正：唤醒绑定件 %d，隐藏非绑定网格 %d（%s）"
+              % (len(_unhidden), len(_extra_hidden), ", ".join(_extra_hidden[:4])))
     if preset == "tpose":
         return _tpose(o, outdir, arm, meshes, rw, rh)
     meshes = _isolate(meshes, o)
