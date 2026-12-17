@@ -243,6 +243,17 @@ def topk(parts, lin, k=TOPK_N):
     return out
 
 
+# 逐件健康三级 → 行模板：顺序即优先级（ERR 先于 WARN，命中即停）。
+# 阈值/分级仍在 part_peek（单一事实源），这里只决定「哪一级出行、叫什么、给什么建议」。
+SEVERITY_ROW_SPECS = (
+    ("ERR", "PART_SUSPECT", "真缺陷件",
+     "ERR 件逐件出图定夺（mesh_render/变体页）；确认缺面才送生成端局部重建"
+     "（docs/704 §八：非流形/边界边多不是重生成理由）"),
+    ("WARN", "PART_WARN", "需目检件",
+     "WARN 件按 s3-white-model-check 清单逐件看；碎件先定夺是否缺面"),
+)
+
+
 def _suspect_rows(checks, parts):
     """part_peek 的逐件健康 → S3 口径两行（docs/704 §八：处置候选 ≠ 必须重生成）。
 
@@ -258,8 +269,6 @@ def _suspect_rows(checks, parts):
     if not parts:
         _row(checks, "PARTS_OK", "PASS", "焊后 0 件（空网格？先看 obj_peek）")
         return
-    err = [q for q in parts if q.get("severity") == "ERR"]
-    warn = [q for q in parts if q.get("severity") == "WARN"]
     seam = [q for q in parts if "接缝" in (q.get("severity_reason") or "")]
 
     def _cats(lst):
@@ -274,18 +283,14 @@ def _suspect_rows(checks, parts):
         return " ".join("%s%d" % (k, v) for k, v in cnt.items())
 
     tail = f"；另有接缝读数 {len(seam)} 件（INFO，开放薄面正常结构，不计缺陷）" if seam else ""
-    if err:
-        _row(checks, "PART_SUSPECT", "PASS_WITH_LIMITS",
-             f"真缺陷件 {len(err)}/{len(parts)}（{_cats(err)}）{tail}",
-             "ERR 件逐件出图定夺（mesh_render/变体页）；确认缺面才送生成端局部重建"
-             "（docs/704 §八：非流形/边界边多不是重生成理由）")
-    elif warn:
-        _row(checks, "PART_WARN", "PASS_WITH_LIMITS",
-             f"需目检件 {len(warn)}/{len(parts)}（{_cats(warn)}）{tail}",
-             "WARN 件按 s3-white-model-check 清单逐件看；碎件先定夺是否缺面")
-    else:
-        _row(checks, "PARTS_OK", "PASS",
-             f"焊后 {len(parts)} 件：0 ERR / 0 WARN{tail}")
+    for sev, code, label, action in SEVERITY_ROW_SPECS:
+        lst = [q for q in parts if q.get("severity") == sev]
+        if lst:
+            _row(checks, code, "PASS_WITH_LIMITS",
+                 f"{label} {len(lst)}/{len(parts)}（{_cats(lst)}）{tail}", action)
+            return
+    _row(checks, "PARTS_OK", "PASS",
+         f"焊后 {len(parts)} 件：0 ERR / 0 WARN{tail}")
 
 
 def dup_shell_rows(path, checks):
@@ -856,7 +861,26 @@ QUICK_SKIP_SELF_INTERSECT = True
 _QUICK = False  # --quick 时置 True；self_intersect_row 见它直接报未判
 
 
-STRUCT_CODES = ("STRUCT_PARTS_PRESENT", "STRUCT_HAND_COUNT", "STRUCT_HAND_SPLIT")
+# 结构层三行：顺序即输出顺序；STRUCT_CODES 从这张表派生（严格模式/签收共用一份名单）。
+# (code, detail, action, exec)
+STRUCTURE_ROW_SPECS = (
+    ("STRUCT_PARTS_PRESENT",
+     "部件齐全（五官/耳/发饰/服饰）：无机器判据——读数只能证明「测到了什么」，"
+     "证明不了「该有的件没生成」",
+     "灰模正/背与参考图逐件对照（s3-white-model-check 清单 #1–#3 + viewcompare），"
+     "缺肢缺件才回生成端（docs/704 §八）", "UNVERIFIED"),
+    ("STRUCT_HAND_COUNT",
+     "手指数：白模无 DEF-hand.* 权重，finger_count/hand_views 两件都 SKIP → 本项不可测"
+     "（SKIP ≠ PASS，别当已验过）",
+     "U2 绑骨后 python _rigcheck/run.py raw finger_count -- <绑定.blend> --side both；"
+     "S3 阶段只能出证据不能出结论", "SKIPPED"),
+    ("STRUCT_HAND_SPLIT",
+     "指间分离：无机器判据（截面连通块/目视都只是旁证，判不了长短与关节）",
+     "blender -b --factory-startup -P _rigcheck/hand_closeup.py -- --src <件> "
+     "--outdir <dir> --tag <版本> --json <dir>/hand.json；按清单 #2 记 完整/有嫌疑/不确定",
+     "UNVERIFIED"),
+)
+STRUCT_CODES = tuple(spec[0] for spec in STRUCTURE_ROW_SPECS)
 
 
 def structure_rows(checks):
@@ -875,21 +899,8 @@ def structure_rows(checks):
     要真当门槛就加 `--require-structure`，把它们升成 BLOCKED，或用
     `--accept-struct <code>` 逐条签收。缺省不动 = 不冒充通过，只是不拦。
     """
-    _row(checks, "STRUCT_PARTS_PRESENT", "PASS_WITH_LIMITS",
-         "部件齐全（五官/耳/发饰/服饰）：无机器判据——读数只能证明「测到了什么」，"
-         "证明不了「该有的件没生成」",
-         "灰模正/背与参考图逐件对照（s3-white-model-check 清单 #1–#3 + viewcompare），"
-         "缺肢缺件才回生成端（docs/704 §八）", exec="UNVERIFIED")
-    _row(checks, "STRUCT_HAND_COUNT", "PASS_WITH_LIMITS",
-         "手指数：白模无 DEF-hand.* 权重，finger_count/hand_views 两件都 SKIP → 本项不可测"
-         "（SKIP ≠ PASS，别当已验过）",
-         "U2 绑骨后 python _rigcheck/run.py raw finger_count -- <绑定.blend> --side both；"
-         "S3 阶段只能出证据不能出结论", exec="SKIPPED")
-    _row(checks, "STRUCT_HAND_SPLIT", "PASS_WITH_LIMITS",
-         "指间分离：无机器判据（截面连通块/目视都只是旁证，判不了长短与关节）",
-         "blender -b --factory-startup -P _rigcheck/hand_closeup.py -- --src <件> "
-         "--outdir <dir> --tag <版本> --json <dir>/hand.json；按清单 #2 记 完整/有嫌疑/不确定",
-         exec="UNVERIFIED")
+    for code, detail, action, ex in STRUCTURE_ROW_SPECS:
+        _row(checks, code, "PASS_WITH_LIMITS", detail, action, exec=ex)
 
 
 def _si_y_txt(bands):

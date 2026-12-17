@@ -2357,6 +2357,30 @@ _POST_ROUTES = {
     "/api/defect": _post_defect,
 }
 
+_JOB_ROUTE_RE = re.compile(r"/api/jobs/([A-Za-z0-9_\-]+)")
+_GET_ROUTES = {
+    '/': '_get_root',
+    '/api/datasources': '_get_datasources',
+    '/api/jobs': '_get_jobs',
+    '/api/pathwarn': '_get_pathwarn',
+    '/api/tools': '_get_tools',
+    '/api/gate_where': '_get_gate_where',
+    '/api/vcorr': '_get_vcorr',
+    '/api/status': '_get_status',
+    '/api/refimgs': '_get_refimgs',
+    '/api/critique': '_get_critique',
+    '/api/partmap': '_get_partmap',
+    '/api/obj-three': '_get_obj_three',
+    '/api/area3d': '_get_area3d',
+    '/api/uv': '_get_uv',
+    '/api/uvmesh': '_get_uvmesh',
+    '/api/thumb': '_get_thumb',
+    '/api/texture': '_get_texture',
+    '/api/auxjson': '_get_auxjson',
+    '/api/intake': '_get_intake',
+}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
@@ -2412,338 +2436,357 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         self.last_path = urlparse(self.path).path
-        p = urlparse(self.path).path
-        if p == "/":
-            qs = urlparse(self.path).query
-            loc = "/_rigcheck/defect_viewer/index.html" + (("?" + qs) if qs else "")
-            self.send_response(302)
-            self.send_header("Location", loc)
-            self.end_headers()
-            return
-        if p == "/api/datasources":
-            out = []
-            pats = _DS_PATTERNS
-            seen = set()
-            outfit_idx = {}   # asset → 归属索引；几十份读数共查一次 status.json
-            for pat in pats:
-                for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
-                                 key=os.path.getmtime, reverse=True):
-                    b = os.path.basename(fp)
-                    rel = os.path.relpath(fp, REPORTS).replace(os.sep, "/")
-                    if rel in seen:          # 同一份文件被两条 pattern 命中（平铺 + 子目录）
-                        continue
-                    seen.add(rel)
-                    raw = defect_meta(fp)
-                    src = raw.get("src") or ""
-                    meta = {k: v for k, v in raw.items() if k != "src"}
-                    asset = _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None)
-                    if asset not in outfit_idx:
-                        outfit_idx[asset] = _outfit_index(_status_asset(asset) or {})
-                    entry = {"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
-                             "name": b, "mtime": os.path.getmtime(fp),
-                             "kb": os.path.getsize(fp) // 1024,
-                             "asset": asset,
-                             "src_name": os.path.basename(src) or None,
-                             "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
-                             **meta}
-                    out.append(_stamp_outfit(outfit_idx[asset], entry,
-                                             "name", "src_name", str(meta.get("source") or "")))
-            nested = {x["name"] for x in out if x["rel"].startswith("defect/")}
-            out = [x for x in out if x["rel"].startswith("defect/") or x["name"] not in nested]
-            out.extend(_fixture_entries())      # 契约夹具（env 未设时为空）
-            out.sort(key=lambda x: -x["mtime"])
-            return self._json(out)
-        if p == "/api/jobs":
-            qs = parse_qs(urlparse(self.path).query)
-            limit = qs.get("limit", ["30"])[0]
-            active = qs.get("active", ["0"])[0].lower() in ("1", "true", "yes")
-            try:
-                limit = max(1, min(int(limit), 100))
-            except ValueError:
-                limit = 30
-            return self._json({"jobs": _JOBS.list(limit=limit, active_only=active)})
-        m_job = re.fullmatch(r"/api/jobs/([A-Za-z0-9_\-]+)", p)
+        p = self.last_path
+        name = _GET_ROUTES.get(p)
+        if name is not None:
+            return getattr(self, name)()
+        m_job = _JOB_ROUTE_RE.fullmatch(p)
         if m_job:
-            job = _JOBS.get(m_job.group(1), detail=True)
-            if job is None:
-                return self._json({"error": "作业不存在或已被清理"}, 404)
-            return self._json(job)
-        if p == "/api/pathwarn":
-            try:
-                st = _load_json_checked(os.path.join(REPORTS, "status.json"))
-            except Exception as e:
-                return self._json({"count": 0, "warnings": [], "error": "status.json 不可用: %s" % e}, 500)
-            sd = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
-            return self._json(pathwarn.collect(st, REPORTS, _asset_bases(), sd))
-        if p == "/api/tools":
-            body = json.dumps(tools_index_data(), ensure_ascii=False).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if p == "/api/gate_where":
-            # 存量 asset.json 的 findings 是 12-13 前冻结的，没有 where；这里按当前 GLB
-            # 现算一次闸门，只回 code→where 映射（不改任何资产文件），前端合并后才可点。
-            # parse_qs 模块顶已 import；函数内再 import 同名会把它变成局部名，
-            # 本函数里 import 之前的调用（/api/jobs 等）全 UnboundLocalError（见 shadow_import_gate）。
-            qs = parse_qs(urlparse(self.path).query)
-            raw = (qs.get("path") or [""])[0]
-            gp = _resolve_any(raw)
-            if not gp or not os.path.isfile(gp):
-                return self._json({"ok": False, "where": {}, "reason": "GLB 不存在"}, 200)
-            try:
-                st = os.stat(gp)
-                with _VCORR_LOCK:
-                    hit = _GW_CACHE.get((gp, st.st_mtime_ns, st.st_size))
-                if hit is None:
-                    import glb.glb_gate as gg
-                    rep = gg.gate(gp)
-                    where = {}
-                    for f in rep.get("findings") or []:
-                        if f.get("where") and f.get("code") not in where:
-                            where[f["code"]] = f["where"]
-                    hit = {"ok": True, "verdict": rep.get("verdict"), "where": where}
-                    with _VCORR_LOCK:
-                        if len(_GW_CACHE) > 128: _GW_CACHE.clear()
-                        _GW_CACHE[(gp, st.st_mtime_ns, st.st_size)] = hit
-                return self._json(hit, 200)
-            except Exception as e:              # noqa: BLE001 - 算不出来=空，不瞎给索引
-                return self._json({"ok": False, "where": {}, "reason": f"{type(e).__name__}: {e}"}, 200)
-        if p == "/api/vcorr":
-            # GLB 顶点号 vs defect 读数顶点序的对拍（P0 接线）：按 (glb, data) 的
-            # mtime+size 缓存，重复开同一资产不再重算（单件 ~4s，只读文件）。
-            # parse_qs 已在模块顶 import —— 这里再写局部 import 会把它变成 do_GET 的
-            # 局部名，之前所有分支的 parse_qs 全都 UnboundLocalError（R38-F91）。
-            qs = parse_qs(urlparse(self.path).query)
-            gp = _resolve_any((qs.get("path") or [""])[0])
-            dp = _resolve_any((qs.get("data") or [""])[0])
-            if not gp or not dp or not os.path.isfile(gp) or not os.path.isfile(dp):
-                return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
-                                   "reason": "缺 GLB 或读数文件，未对拍"}, 200)
-            try:
-                import viewer.viewer_vertex_correspondence as vc
-                ck = (gp, os.stat(gp).st_mtime_ns, os.stat(gp).st_size,
-                      dp, os.stat(dp).st_mtime_ns, os.stat(dp).st_size)
-                with _VCORR_LOCK:
-                    hit = _VCORR_CACHE.get(ck)
-                if hit is None:
-                    hit = vc.compare_defect(gp, dp)
-                    with _VCORR_LOCK:
-                        if len(_VCORR_CACHE) > 64: _VCORR_CACHE.clear()
-                        _VCORR_CACHE[ck] = hit
-                return self._json(hit, 200)
-            except Exception as e:              # noqa: BLE001 - 算不了=UNKNOWN，不冒充 SAFE
-                return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
-                                   "reason": f"{type(e).__name__}: {e}"}, 200)
-        if p == "/api/status":
-            qs = urlparse(self.path).query
-            force = "force=1" in qs
-            sp = os.path.join(REPORTS, "status.json")
-            has_status = os.path.isfile(sp)
-            d_stale = False
-            refreshing = False
-            refresh_error = ""
-
-            # 有旧 status.json 时先回旧读数、后台刷新；首次没有 status.json 也先回
-            # 「生成中」轻响应，由后台唯一刷新线程补文件，避免首屏同步等 120s。
-            # force 遇到后台持锁时同样立即回旧读数 + status_refreshing。
-            boot = False
-            if not has_status:
-                started = _start_status_refresh()
-                running, failure = _status_refresh_state()
-                if not (started or running):
-                    return self._json({"error": f"status 首次生成失败: {failure or '后台刷新未启动'}"}, 503)
-                d = {"generated": "（首次生成中）", "assets": []}
-                boot = True
-            elif force and has_status:
-                # force 也不再同步跑 run.py status：锁空闲时启动唯一后台线程，
-                # 本次立即回旧 payload + status_refreshing，前端沿用轮询。
-                started = _start_status_refresh(force=True)
-                running, failure = _status_refresh_state()
-                refreshing = started or running
-                d_stale = not _status_is_fresh(sp)
-                if not refreshing:
-                    refresh_error = failure or "force 刷新未启动"
-                    d_stale = True
-            elif not _status_is_fresh(sp):
-                refreshing = _start_status_refresh()
-                running, failure = _status_refresh_state()
-                refreshing = refreshing or running
-                if not refreshing:
-                    refresh_error = failure or "后台刷新尚未启动"
-                    d_stale = True
-            if not boot:
-                try:
-                    d = _load_json_checked(sp)
-                except Exception as e:
-                    return self._json({"error": f"status.json 不可用: {e}"}, 500)
-            if boot:
-                d["status_boot"] = True
-                d["status_refreshing"] = True
-            if d_stale:
-                d["status_stale"] = True
-            if refreshing:
-                d["status_refreshing"] = True
-            if refresh_error:
-                d["status_refresh_error"] = refresh_error
-            d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
-            d["md_dangling"] = d.get("md_dangling") or []
-            d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED,
-                           "port": self.server.server_address[1], "three": THREE_REV}
-            d["env"] = {"blender": BLENDER or None}
-            d["dirs_error"] = _DIRS_ERR or None
-            _sd = d.get("shots_dirs") or []
-            _vp = pathwarn.visual_proof_index(REPORTS)      # 整表扫一次，别每件 glob（12 件 × 0.13s）
-            for a in d.get("assets", []):
-                ap = _ledger_file(a.get("dir", ""))
-                try:
-                    aj = _load_json_checked(ap)
-                except Exception:
-                    aj = {}
-                a["art"], a["art_reg"] = _art_for(a.get("dir", ""), aj)
-                _tw = pathwarn.resolve_thumb(a.get("dir", ""), a.get("asset_id", ""), _sd, REPORTS, _vp)
-                a["thumb"] = _tw["url"]
-                a["thumb_warn"] = _tw["warn"]
-                a["path_warn"] = pathwarn.count_for_asset(a, _asset_bases(), _sd, REPORTS, _vp)
-            return self._json(d)
-        if p == "/api/refimgs":
-            qs = parse_qs(urlparse(self.path).query)
-            _adir = qs.get("dir", [""])[0]
-            _err = _asset_dir_ok(_adir)
-            if _err:
-                return self._json({"error": f"非法资产目录名（{_err}）"}, 400)
-            return self._json(_refimgs(_adir) or {})
-        if p == "/api/critique":
-            import critique_log
-            qs = parse_qs(urlparse(self.path).query)
-            view = (qs.get("view", ["index"])[0] or "index")
-            fid = qs.get("id", [None])[0]
-            return self._json(critique_log.api_view(ROOT, view=view, fid=fid))
-        if p == "/api/partmap":
-            qs = parse_qs(urlparse(self.path).query)
-            return self._json(_partmap(qs.get("dir", [""])[0]))
-        if p == "/api/obj-three":
-            qs = parse_qs(urlparse(self.path).query)
-            adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
-            err = _asset_dir_ok(adir)
-            if err:
-                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
-            rec = _status_asset(adir)
-            if rec is None:
-                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
-            src = _whitelist_obj(rec, rel)
-            if src is None:
-                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
-            stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
-            out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
-            pj = _parts_json_for(rec, rel)
-            deps = [src] + ([pj] if pj and os.path.isfile(pj) else [])
-            need = True
-            if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
-                try:
-                    _cached = json.loads(_raw_json_bytes(out))
-                    need = any(k not in _cached for k in ("facing", "uv_density", "defect_edges"))
-                except Exception:
-                    need = True
-            if need:
-                try:
-                    from obj_three import build
-                    override = None
-                    if pj and os.path.isfile(pj):
-                        override = _load_json_checked(pj).get("parts")
-                    r = build(src, parts_override=override)
-                    if "error" in r:
-                        return self._json({"error": r["error"]}, 500)
-                    write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
-                except Exception as e:
-                    return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
-            return self._json(_raw_json_bytes(out))
-        if p == "/api/area3d":       # 12-04 P1：面积预算 three 视图（顶点→壳 + 权威壳色）
-            qs = parse_qs(urlparse(self.path).query)
-            adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
-            err = _asset_dir_ok(adir)
-            if err:
-                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
-            rec = _status_asset(adir)
-            if rec is None:
-                return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
-            src = _whitelist_obj(rec, rel)
-            if src is None:
-                return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
-            base = os.path.basename(src)
-            cands = []
-            for jp in glob.glob(os.path.join(REPORTS, "uv", adir, "**", "*.json"), recursive=True):
-                try:
-                    d = _load_json_checked(jp)
-                    if d.get("tool") == "uv_area_budget.py" and os.path.basename(str(d.get("file") or "")) == base:
-                        cands.append((os.path.getmtime(jp), jp))
-                except Exception:
-                    continue
-            if not cands:
-                return self._json({"error": f"{base} 无 uv_area_budget 读数（先跑 uv_area_budget.py --json）"}, 404)
-            try:
-                from uv.uv_area_budget import area3d_build
-                r = area3d_build(src, max(cands)[1])
-                if "error" in r:
-                    return self._json(r, 500)
-                return self._json(r)
-            except Exception as e:
-                return self._json({"error": f"area3d 生成失败: {e}"}, 500)
-        if p == "/api/uv":
-            qs = parse_qs(urlparse(self.path).query)
-            return self._json(_uvreports(qs.get("dir", [""])[0]))
-        if p == "/api/uvmesh":
-            qs = parse_qs(urlparse(self.path).query)
-            adir, stem = qs.get("dir", [""])[0], qs.get("stem", [""])[0]
-            err = _asset_dir_ok(adir)
-            if err:
-                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
-            if not re.fullmatch(r"[\w\u4e00-\u9fff.\-]+", stem or ""):
-                return self._json({"error": "非法 stem"}, 400)
-            compact = qs.get("compact", ["0"])[0].lower() in ("1", "true", "yes")
-            return self._json(_uv_mesh_body(adir, stem, compact=compact))
-        if p == "/api/thumb":
-            qs = parse_qs(urlparse(self.path).query)
-            adir, rel = qs.get("dir", [""])[0], qs.get("rel", [""])[0]
-            err = _asset_dir_ok(adir)
-            if err:
-                return self._json({"error": f"非法资产目录名（{err}）"}, 400)
-            try:
-                width = max(96, min(int(qs.get("w", ["480"])[0]), 960))
-            except ValueError:
-                width = 480
-            norm = os.path.normpath(rel).replace(os.sep, "/")
-            if not rel or norm.startswith("../") or norm == ".." or os.path.isabs(norm):
-                return self._json({"error": "非法图片相对路径"}, 400)
-            if norm.startswith(adir + "/"):
-                norm = norm[len(adir) + 1:]
-            root, fp = _asset_root(adir), _asset_file(adir, norm)
-            if not root or not fp or not _is_inside(os.path.abspath(fp), root):
-                return self._json({"error": "图片不在该资产目录内"}, 404)
-            if os.path.splitext(fp)[1].lower() not in _VIEW_EXTS:
-                return self._json({"error": "只支持 png/jpg/jpeg/webp 参考图"}, 415)
-            body = _thumb_bytes(fp, width)
-            if body is None:
-                return self._json({"error": "缩略图生成失败（Pillow/图片解码）"}, 500)
-            self.send_response(200)
-            self.send_header("Content-Type", "image/webp")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if p == "/api/texture":      # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
-            qs = parse_qs(urlparse(self.path).query)
-            return self._json(_texreports(qs.get("dir", [""])[0]))
-        if p == "/api/auxjson":
-            qs = parse_qs(urlparse(self.path).query)
-            return self._json(_asset_aux_json(qs.get("dir", [""])[0], qs.get("name", [""])[0]))
-        if p == "/api/intake":
-            return self._json(_intake_rows(os.path.join(REPORTS, "intake")))
+            return self._get_job(m_job.group(1))
         return super().do_GET()
+
+    def _get_root(self):
+        qs = urlparse(self.path).query
+        loc = "/_rigcheck/defect_viewer/index.html" + (("?" + qs) if qs else "")
+        self.send_response(302)
+        self.send_header("Location", loc)
+        self.end_headers()
+        return
+
+    def _get_datasources(self):
+        out = []
+        pats = _DS_PATTERNS
+        seen = set()
+        outfit_idx = {}   # asset → 归属索引；几十份读数共查一次 status.json
+        for pat in pats:
+            for fp in sorted(glob.glob(os.path.join(REPORTS, pat)),
+                             key=os.path.getmtime, reverse=True):
+                b = os.path.basename(fp)
+                rel = os.path.relpath(fp, REPORTS).replace(os.sep, "/")
+                if rel in seen:          # 同一份文件被两条 pattern 命中（平铺 + 子目录）
+                    continue
+                seen.add(rel)
+                raw = defect_meta(fp)
+                src = raw.get("src") or ""
+                meta = {k: v for k, v in raw.items() if k != "src"}
+                asset = _asset_of(src) or (rel.split("/")[1] if rel.startswith("defect/") else None)
+                if asset not in outfit_idx:
+                    outfit_idx[asset] = _outfit_index(_status_asset(asset) or {})
+                entry = {"file": "/_rigcheck/reports/" + rel, "rel": rel, "kind": _kind(b),
+                         "name": b, "mtime": os.path.getmtime(fp),
+                         "kb": os.path.getsize(fp) // 1024,
+                         "asset": asset,
+                         "src_name": os.path.basename(src) or None,
+                         "probe_name": os.path.basename(meta.get("probe_ref") or "") or None,
+                         **meta}
+                out.append(_stamp_outfit(outfit_idx[asset], entry,
+                                         "name", "src_name", str(meta.get("source") or "")))
+        nested = {x["name"] for x in out if x["rel"].startswith("defect/")}
+        out = [x for x in out if x["rel"].startswith("defect/") or x["name"] not in nested]
+        out.extend(_fixture_entries())      # 契约夹具（env 未设时为空）
+        out.sort(key=lambda x: -x["mtime"])
+        return self._json(out)
+
+    def _get_jobs(self):
+        qs = parse_qs(urlparse(self.path).query)
+        limit = qs.get("limit", ["30"])[0]
+        active = qs.get("active", ["0"])[0].lower() in ("1", "true", "yes")
+        try:
+            limit = max(1, min(int(limit), 100))
+        except ValueError:
+            limit = 30
+        return self._json({"jobs": _JOBS.list(limit=limit, active_only=active)})
+
+    def _get_pathwarn(self):
+        try:
+            st = _load_json_checked(os.path.join(REPORTS, "status.json"))
+        except Exception as e:
+            return self._json({"count": 0, "warnings": [], "error": "status.json 不可用: %s" % e}, 500)
+        sd = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
+        return self._json(pathwarn.collect(st, REPORTS, _asset_bases(), sd))
+
+    def _get_tools(self):
+        body = json.dumps(tools_index_data(), ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+        return
+
+    def _get_gate_where(self):
+        qs = parse_qs(urlparse(self.path).query)
+        raw = (qs.get("path") or [""])[0]
+        gp = _resolve_any(raw)
+        if not gp or not os.path.isfile(gp):
+            return self._json({"ok": False, "where": {}, "reason": "GLB 不存在"}, 200)
+        try:
+            st = os.stat(gp)
+            with _VCORR_LOCK:
+                hit = _GW_CACHE.get((gp, st.st_mtime_ns, st.st_size))
+            if hit is None:
+                import glb.glb_gate as gg
+                rep = gg.gate(gp)
+                where = {}
+                for f in rep.get("findings") or []:
+                    if f.get("where") and f.get("code") not in where:
+                        where[f["code"]] = f["where"]
+                hit = {"ok": True, "verdict": rep.get("verdict"), "where": where}
+                with _VCORR_LOCK:
+                    if len(_GW_CACHE) > 128: _GW_CACHE.clear()
+                    _GW_CACHE[(gp, st.st_mtime_ns, st.st_size)] = hit
+            return self._json(hit, 200)
+        except Exception as e:              # noqa: BLE001 - 算不出来=空，不瞎给索引
+            return self._json({"ok": False, "where": {}, "reason": f"{type(e).__name__}: {e}"}, 200)
+
+    def _get_vcorr(self):
+        qs = parse_qs(urlparse(self.path).query)
+        gp = _resolve_any((qs.get("path") or [""])[0])
+        dp = _resolve_any((qs.get("data") or [""])[0])
+        if not gp or not dp or not os.path.isfile(gp) or not os.path.isfile(dp):
+            return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
+                               "reason": "缺 GLB 或读数文件，未对拍"}, 200)
+        try:
+            import viewer.viewer_vertex_correspondence as vc
+            ck = (gp, os.stat(gp).st_mtime_ns, os.stat(gp).st_size,
+                  dp, os.stat(dp).st_mtime_ns, os.stat(dp).st_size)
+            with _VCORR_LOCK:
+                hit = _VCORR_CACHE.get(ck)
+            if hit is None:
+                hit = vc.compare_defect(gp, dp)
+                with _VCORR_LOCK:
+                    if len(_VCORR_CACHE) > 64: _VCORR_CACHE.clear()
+                    _VCORR_CACHE[ck] = hit
+            return self._json(hit, 200)
+        except Exception as e:              # noqa: BLE001 - 算不了=UNKNOWN，不冒充 SAFE
+            return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
+                               "reason": f"{type(e).__name__}: {e}"}, 200)
+
+    def _get_status(self):
+        qs = urlparse(self.path).query
+        force = "force=1" in qs
+        sp = os.path.join(REPORTS, "status.json")
+        has_status = os.path.isfile(sp)
+        d_stale = False
+        refreshing = False
+        refresh_error = ""
+
+        # 有旧 status.json 时先回旧读数、后台刷新；首次没有 status.json 也先回
+        # 「生成中」轻响应，由后台唯一刷新线程补文件，避免首屏同步等 120s。
+        # force 遇到后台持锁时同样立即回旧读数 + status_refreshing。
+        boot = False
+        if not has_status:
+            started = _start_status_refresh()
+            running, failure = _status_refresh_state()
+            if not (started or running):
+                return self._json({"error": f"status 首次生成失败: {failure or '后台刷新未启动'}"}, 503)
+            d = {"generated": "（首次生成中）", "assets": []}
+            boot = True
+        elif force and has_status:
+            # force 也不再同步跑 run.py status：锁空闲时启动唯一后台线程，
+            # 本次立即回旧 payload + status_refreshing，前端沿用轮询。
+            started = _start_status_refresh(force=True)
+            running, failure = _status_refresh_state()
+            refreshing = started or running
+            d_stale = not _status_is_fresh(sp)
+            if not refreshing:
+                refresh_error = failure or "force 刷新未启动"
+                d_stale = True
+        elif not _status_is_fresh(sp):
+            refreshing = _start_status_refresh()
+            running, failure = _status_refresh_state()
+            refreshing = refreshing or running
+            if not refreshing:
+                refresh_error = failure or "后台刷新尚未启动"
+                d_stale = True
+        if not boot:
+            try:
+                d = _load_json_checked(sp)
+            except Exception as e:
+                return self._json({"error": f"status.json 不可用: {e}"}, 500)
+        if boot:
+            d["status_boot"] = True
+            d["status_refreshing"] = True
+        if d_stale:
+            d["status_stale"] = True
+        if refreshing:
+            d["status_refreshing"] = True
+        if refresh_error:
+            d["status_refresh_error"] = refresh_error
+        d["shots_dirs"] = [os.path.basename(x) for x in glob.glob(os.path.join(REPORTS, "shots_*"))]
+        d["md_dangling"] = d.get("md_dangling") or []
+        d["viewer"] = {"sha": VIEWER_SHA, "started": VIEWER_STARTED,
+                       "port": self.server.server_address[1], "three": THREE_REV}
+        d["env"] = {"blender": BLENDER or None}
+        d["dirs_error"] = _DIRS_ERR or None
+        _sd = d.get("shots_dirs") or []
+        _vp = pathwarn.visual_proof_index(REPORTS)      # 整表扫一次，别每件 glob（12 件 × 0.13s）
+        for a in d.get("assets", []):
+            ap = _ledger_file(a.get("dir", ""))
+            try:
+                aj = _load_json_checked(ap)
+            except Exception:
+                aj = {}
+            a["art"], a["art_reg"] = _art_for(a.get("dir", ""), aj)
+            _tw = pathwarn.resolve_thumb(a.get("dir", ""), a.get("asset_id", ""), _sd, REPORTS, _vp)
+            a["thumb"] = _tw["url"]
+            a["thumb_warn"] = _tw["warn"]
+            a["path_warn"] = pathwarn.count_for_asset(a, _asset_bases(), _sd, REPORTS, _vp)
+        return self._json(d)
+
+    def _get_refimgs(self):
+        qs = parse_qs(urlparse(self.path).query)
+        _adir = qs.get("dir", [""])[0]
+        _err = _asset_dir_ok(_adir)
+        if _err:
+            return self._json({"error": f"非法资产目录名（{_err}）"}, 400)
+        return self._json(_refimgs(_adir) or {})
+
+    def _get_critique(self):
+        import critique_log
+        qs = parse_qs(urlparse(self.path).query)
+        view = (qs.get("view", ["index"])[0] or "index")
+        fid = qs.get("id", [None])[0]
+        return self._json(critique_log.api_view(ROOT, view=view, fid=fid))
+
+    def _get_partmap(self):
+        qs = parse_qs(urlparse(self.path).query)
+        return self._json(_partmap(qs.get("dir", [""])[0]))
+
+    def _get_obj_three(self):
+        qs = parse_qs(urlparse(self.path).query)
+        adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
+        err = _asset_dir_ok(adir)
+        if err:
+            return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+        rec = _status_asset(adir)
+        if rec is None:
+            return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+        src = _whitelist_obj(rec, rel)
+        if src is None:
+            return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+        stem = os.path.splitext(rel.replace("\\", "/"))[0].replace("/", "__")
+        out = os.path.join(REPORTS, "part", adir, stem + "_three.json")
+        pj = _parts_json_for(rec, rel)
+        deps = [src] + ([pj] if pj and os.path.isfile(pj) else [])
+        need = True
+        if os.path.isfile(out) and os.path.getmtime(out) >= max(os.path.getmtime(x) for x in deps):
+            try:
+                _cached = json.loads(_raw_json_bytes(out))
+                need = any(k not in _cached for k in ("facing", "uv_density", "defect_edges"))
+            except Exception:
+                need = True
+        if need:
+            try:
+                from obj_three import build
+                override = None
+                if pj and os.path.isfile(pj):
+                    override = _load_json_checked(pj).get("parts")
+                r = build(src, parts_override=override)
+                if "error" in r:
+                    return self._json({"error": r["error"]}, 500)
+                write_json(out, r)   # 原子替换，防半截文件（同 status 写入惯例）
+            except Exception as e:
+                return self._json({"error": f"obj_three 生成失败: {e}"}, 500)
+        return self._json(_raw_json_bytes(out))
+
+    def _get_area3d(self):
+        # 12-04 P1：面积预算 three 视图（顶点→壳 + 权威壳色）
+        qs = parse_qs(urlparse(self.path).query)
+        adir, rel = qs.get("dir", [""])[0], qs.get("obj", [""])[0]
+        err = _asset_dir_ok(adir)
+        if err:
+            return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+        rec = _status_asset(adir)
+        if rec is None:
+            return self._json({"error": "status.json 无此资产（先跑 run.py status）"}, 404)
+        src = _whitelist_obj(rec, rel)
+        if src is None:
+            return self._json({"error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400)
+        base = os.path.basename(src)
+        cands = []
+        for jp in glob.glob(os.path.join(REPORTS, "uv", adir, "**", "*.json"), recursive=True):
+            try:
+                d = _load_json_checked(jp)
+                if d.get("tool") == "uv_area_budget.py" and os.path.basename(str(d.get("file") or "")) == base:
+                    cands.append((os.path.getmtime(jp), jp))
+            except (OSError, ValueError):
+                continue
+        if not cands:
+            return self._json({"error": f"{base} 无 uv_area_budget 读数（先跑 uv_area_budget.py --json）"}, 404)
+        try:
+            from uv.uv_area_budget import area3d_build
+            r = area3d_build(src, max(cands)[1])
+            if "error" in r:
+                return self._json(r, 500)
+            return self._json(r)
+        except Exception as e:
+            return self._json({"error": f"area3d 生成失败: {e}"}, 500)
+
+    def _get_uv(self):
+        qs = parse_qs(urlparse(self.path).query)
+        return self._json(_uvreports(qs.get("dir", [""])[0]))
+
+    def _get_uvmesh(self):
+        qs = parse_qs(urlparse(self.path).query)
+        adir, stem = qs.get("dir", [""])[0], qs.get("stem", [""])[0]
+        err = _asset_dir_ok(adir)
+        if err:
+            return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+        if not re.fullmatch(r"[\w\u4e00-\u9fff.\-]+", stem or ""):
+            return self._json({"error": "非法 stem"}, 400)
+        compact = qs.get("compact", ["0"])[0].lower() in ("1", "true", "yes")
+        return self._json(_uv_mesh_body(adir, stem, compact=compact))
+
+    def _get_thumb(self):
+        qs = parse_qs(urlparse(self.path).query)
+        adir, rel = qs.get("dir", [""])[0], qs.get("rel", [""])[0]
+        err = _asset_dir_ok(adir)
+        if err:
+            return self._json({"error": f"非法资产目录名（{err}）"}, 400)
+        try:
+            width = max(96, min(int(qs.get("w", ["480"])[0]), 960))
+        except ValueError:
+            width = 480
+        norm = os.path.normpath(rel).replace(os.sep, "/")
+        if not rel or norm.startswith("../") or norm == ".." or os.path.isabs(norm):
+            return self._json({"error": "非法图片相对路径"}, 400)
+        if norm.startswith(adir + "/"):
+            norm = norm[len(adir) + 1:]
+        root, fp = _asset_root(adir), _asset_file(adir, norm)
+        if not root or not fp or not _is_inside(os.path.abspath(fp), root):
+            return self._json({"error": "图片不在该资产目录内"}, 404)
+        if os.path.splitext(fp)[1].lower() not in _VIEW_EXTS:
+            return self._json({"error": "只支持 png/jpg/jpeg/webp 参考图"}, 415)
+        body = _thumb_bytes(fp, width)
+        if body is None:
+            return self._json({"error": "缩略图生成失败（Pillow/图片解码）"}, 500)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/webp")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+        return
+
+    def _get_texture(self):
+        # 210：贴图审核页读数（PBR 槽位/外链/尺寸），=_uvreports 同构
+        qs = parse_qs(urlparse(self.path).query)
+        return self._json(_texreports(qs.get("dir", [""])[0]))
+
+    def _get_auxjson(self):
+        qs = parse_qs(urlparse(self.path).query)
+        return self._json(_asset_aux_json(qs.get("dir", [""])[0], qs.get("name", [""])[0]))
+
+    def _get_intake(self):
+        return self._json(_intake_rows(os.path.join(REPORTS, "intake")))
+
+    def _get_job(self, job_id):
+        job = _JOBS.get(job_id, detail=True)
+        if job is None:
+            return self._json({"error": "作业不存在或已被清理"}, 404)
+        return self._json(job)
 
     def do_POST(self):
         try:

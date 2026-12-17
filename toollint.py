@@ -2498,6 +2498,70 @@ def _prof_report() -> None:
         print(f"[profile] {v:6.2f}s {n}")
 
 
+# toollint_rules 的「冻结计数」规则输出模板：顺序即输出顺序。
+# 结果 dict 契约：new 必填；debt/files 缺省 0；shrunk 仅带冻结名单的规则有。
+# 新增同类规则 = 在表里加一行，不再复制十行 print/for/if。
+STOCK_RULE_SPECS = (
+    {"key": "open-ww", "check": "check_open_without_with",
+     "title": "open() 不在 with 里", "why": "（冻结口径见 open_ww_baseline.py 头注）",
+     "limit": 15, "shrunk_title": "冻结清单可收紧",
+     "shrunk_why": "（存量已减少，跑 --prune 或手删）", "summary": "with_shrunk"},
+    {"key": "json-atomic", "check": "check_inline_json_dump",
+     "title": "json.dump 内联裸 open",
+     "why": "（改 rigcheck_util.write_json，见 json_atomic_baseline.py 头注）",
+     "limit": 15, "shrunk_title": "json 原子写清单可收紧", "shrunk_why": "",
+     "summary": "with_shrunk"},
+    {"key": "except-pass", "check": "check_except_pass",
+     "title": "except …: pass", "why": "（失败被吞成静默继续）",
+     "limit": 15, "shrunk_title": "except-pass 清单可收紧", "shrunk_why": "",
+     "summary": "with_shrunk"},
+    {"key": "dead-defs", "check": "check_dead_defs",
+     "title": "重复 def / return 后的死代码", "why": "",
+     "limit": 10, "no_new_word": True, "summary": "debt_files"},
+    {"key": "open-encoding", "check": "check_open_no_encoding",
+     "title": "文本 open 无 encoding", "why": "（换 GBK 环境即炸）",
+     "limit": 15, "shrunk_title": "open-encoding 清单可收紧", "shrunk_why": "",
+     "summary": "with_shrunk"},
+    {"key": "mixed-return", "check": "check_mixed_return",
+     "title": "同函数裸 return 与返回值混用", "why": "（调用方可能拿到 None）",
+     "limit": 12, "summary": "new_debt_files"},
+    {"key": "exit-in-library", "check": "check_exit_in_library",
+     "title": "库模块里 sys.exit/input", "why": "（会杀调用方进程/挂住管线）",
+     "limit": 10, "summary": "new_debt_files"},
+)
+
+
+def _emit_stock_rules(here: Path, rc: int) -> int:
+    """跑 STOCK_RULE_SPECS 中的规则并按其模板打印（命中新增 → rc=1）。"""
+    import toollint_rules as trules
+    for spec in STOCK_RULE_SPECS:
+        res = getattr(trules, spec["check"])(here)
+        new = res.get("new") or []
+        if new:
+            rc = 1
+            if spec.get("no_new_word"):
+                print(f"× {spec['title']}：{len(new)} 处：")
+            else:
+                print(f"× {spec['title']}：新增 {len(new)} 处{spec['why']}：")
+            for f, ln, why in new[:spec["limit"]]:
+                print(f"   - {f}:{ln}  {why}")
+        shrunk = res.get("shrunk") or []
+        # 只有带冻结名单的规则（spec 里给了 shrunk_title）才播报可收紧项；
+        # mixed-return / exit-in-library 结果里也带 shrunk 字段，但按旧口径不打印。
+        if shrunk and spec.get("shrunk_title"):
+            print(f"· {spec['shrunk_title']} {len(shrunk)} 个文件{spec['shrunk_why']}："
+                  + " ".join(shrunk[:8]))
+        debt, files = res.get("debt", 0), res.get("files", 0)
+        if spec["summary"] == "with_shrunk":
+            print(f"toollint/{spec['key']}：新增 {len(new)} / 存量 {debt}（{files} 个文件）"
+                  f" / 待收紧 {len(shrunk)}")
+        elif spec["summary"] == "debt_files":
+            print(f"toollint/{spec['key']}：{debt} 处（{files} 个文件）")
+        else:
+            print(f"toollint/{spec['key']}：新增 {len(new)} / 存量 {debt}（{files} 个文件）")
+    return rc
+
+
 def run(root: Path, here: Path) -> int:
     global _PROF_T0
     if _PROF:
@@ -2954,76 +3018,7 @@ def run(root: Path, here: Path) -> int:
         print(f"toollint/readout-fp：新增缺指纹 {len(new_bad)} / 裸 rev 无归属 "
               f"{len(unattributed)} / 名单缺项 {len(fp_gone)}")
 
-    _trules = __import__("toollint_rules")
-    oww = _trules.check_open_without_with(here)
-    if oww["new"]:
-        rc = 1
-        print(f"× open() 不在 with 里：新增 {len(oww['new'])} 处（冻结口径见 open_ww_baseline.py 头注）：")
-        for f, ln, why in oww["new"][:15]:
-            print(f"   - {f}:{ln}  {why}")
-    if oww["shrunk"]:
-        print(f"· 冻结清单可收紧 {len(oww['shrunk'])} 个文件（存量已减少，跑 --prune 或手删）："
-              + " ".join(oww["shrunk"][:8]))
-    print(f"toollint/open-ww：新增 {len(oww['new'])} / 存量 {oww['debt']}（{oww['files']} 个文件）"
-          f" / 待收紧 {len(oww['shrunk'])}")
-
-    jid = _trules.check_inline_json_dump(here)
-    if jid["new"]:
-        rc = 1
-        print(f"× json.dump 内联裸 open：新增 {len(jid['new'])} 处（改 rigcheck_util.write_json，"
-              "见 json_atomic_baseline.py 头注）：")
-        for f, ln, why in jid["new"][:15]:
-            print(f"   - {f}:{ln}  {why}")
-    if jid["shrunk"]:
-        print(f"· json 原子写清单可收紧 {len(jid['shrunk'])} 个文件：" + " ".join(jid["shrunk"][:8]))
-    print(f"toollint/json-atomic：新增 {len(jid['new'])} / 存量 {jid['debt']}（{jid['files']} 个文件）"
-          f" / 待收紧 {len(jid['shrunk'])}")
-
-    ep = _trules.check_except_pass(here)
-    if ep["new"]:
-        rc = 1
-        print(f"× except …: pass 新增 {len(ep['new'])} 处（失败被吞成静默继续）：")
-        for f, ln, why in ep["new"][:15]:
-            print(f"   - {f}:{ln}  {why}")
-    if ep["shrunk"]:
-        print(f"· except-pass 清单可收紧 {len(ep['shrunk'])} 个文件：" + " ".join(ep["shrunk"][:8]))
-    print(f"toollint/except-pass：新增 {len(ep['new'])} / 存量 {ep['debt']}（{ep['files']} 个文件）"
-          f" / 待收紧 {len(ep['shrunk'])}")
-
-    dd = _trules.check_dead_defs(here)
-    if dd["new"]:
-        rc = 1
-        print(f"× 重复 def / return 后的死代码：{len(dd['new'])} 处：")
-        for f, ln, why in dd["new"][:10]:
-            print(f"   - {f}:{ln}  {why}")
-    print(f"toollint/dead-defs：{dd['debt']} 处（{dd['files']} 个文件）")
-
-    oe = _trules.check_open_no_encoding(here)
-    if oe["new"]:
-        rc = 1
-        print(f"× 文本 open 无 encoding：新增 {len(oe['new'])} 处（换 GBK 环境即炸）：")
-        for f, ln, why in oe["new"][:15]:
-            print(f"   - {f}:{ln}  {why}")
-    if oe["shrunk"]:
-        print(f"· open-encoding 清单可收紧 {len(oe['shrunk'])} 个文件：" + " ".join(oe["shrunk"][:8]))
-    print(f"toollint/open-encoding：新增 {len(oe['new'])} / 存量 {oe['debt']}（{oe['files']} 个文件）"
-          f" / 待收紧 {len(oe['shrunk'])}")
-
-    mr = _trules.check_mixed_return(here)
-    if mr["new"]:
-        rc = 1
-        print(f"× 同函数裸 return 与返回值混用：新增 {len(mr['new'])} 处（调用方可能拿到 None）：")
-        for f, ln, why in mr["new"][:12]:
-            print(f"   - {f}:{ln}  {why}")
-    print(f"toollint/mixed-return：新增 {len(mr['new'])} / 存量 {mr['debt']}（{mr['files']} 个文件）")
-
-    ex = _trules.check_exit_in_library(here)
-    if ex["new"]:
-        rc = 1
-        print(f"× 库模块里 sys.exit/input：新增 {len(ex['new'])} 处（会杀调用方进程/挂住管线）：")
-        for f, ln, why in ex["new"][:10]:
-            print(f"   - {f}:{ln}  {why}")
-    print(f"toollint/exit-in-library：新增 {len(ex['new'])} / 存量 {ex['debt']}（{ex['files']} 个文件）")
+    rc = _emit_stock_rules(here, rc)
 
 
     unbound = check_unbound_names(here)

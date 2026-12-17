@@ -88,12 +88,226 @@ def uv_island_count(obj_path):
     return islands, err
 
 
+def _glb_gate_probe(glb_path):
+    """跑一次 glb_gate，返回 (rc, 单件读数, joints)。
+
+    rc>=2 = glb_gate 自己崩了，S2/S4 读数不可信（调用方单独亮红）；
+    rc=1 是「判定 FAIL 但报告有效」，照读。读数文件用系统临时文件，读完即删。
+    """
+    import tempfile
+    fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
+    os.close(fd)
+    try:
+        g = subprocess.run([sys.executable, os.path.join(HERE, 'glb/glb_gate.py'),
+                            glb_path, '--out', gj_path],
+                           capture_output=True, text=True, timeout=600,
+                           encoding='utf-8', errors='replace')
+        gate_rc = g.returncode
+    except Exception:
+        gate_rc = -1
+    gj, joints = {}, None
+    if os.path.exists(gj_path):
+        try:
+            rep = read_json(gj_path)
+            # glb_gate --out 写的是**报告包装体** {counts, records[], ...}，
+            # 单文件读数在 records[0]。
+            gj = (rep.get('records') or [{}])[0] if 'records' in rep else rep
+            joints = gj.get('joints', 0)
+        except (OSError, ValueError, TypeError, AttributeError, IndexError):
+            pass
+        finally:
+            try:
+                os.remove(gj_path)
+            except OSError:
+                pass
+    return gate_rc, gj, joints
+
+
+def _stage_context(obj_st, glb_path, s3_target, topo_hard):
+    """收集 check_stage 各检查项所需读数（外部副作用只在这里发生）。"""
+    has_glb = bool(glb_path and os.path.exists(glb_path))
+    gate_rc, gj, joints = (None, {}, None)
+    if has_glb:
+        gate_rc, gj, joints = _glb_gate_probe(glb_path)
+    return {'obj_st': obj_st, 's3_target': s3_target, 'topo_hard': topo_hard,
+            'has_glb': has_glb, 'gate_rc': gate_rc, 'gj': gj, 'joints': joints}
+
+
+_REMESH_HINT = ('补救：回 S0 重生成（--face-count 60000 控面）或拓扑后分件'
+                '（茅场序 docs/014 §5.3）；入口命令见 docs/003 S0；'
+                '本地无解再联网搜 "quad remesh weld manifold fix"')
+
+
+def _chk_s0_components(c):
+    """S0/S1：拓扑健康（焊后口径，R41-F6）。"""
+    st = c['obj_st']
+    if st is None:
+        return ()
+    comp, topo_hard = st['components'], c['topo_hard']
+    if topo_hard:
+        ok = comp <= 60
+        hint = (f'>60 = 生成端碎片遗产未清（原始索引 {st.get("components_raw", "?")} 块）。'
+                + _REMESH_HINT) if comp > 60 else ''
+    else:
+        ok = None
+        hint = '已有交付指针：拓扑只披露不拦（下游已证明可绑）' if comp > 60 else ''
+    return (('S0/S1', 'OBJ 连通块数（0.1mm 焊后应 < 60，茅场少岛大块口径）',
+             comp, ok, hint),)
+
+
+def _chk_s1_frag_ratio(c):
+    """S1：每千焊后顶点碎块数。"""
+    st = c['obj_st']
+    if st is None:
+        return ()
+    verts = st.get('weld_verts') or st['verts']
+    frag_ratio = st['components'] / max(verts / 1000, 1)  # 判据用未取整值
+    topo_hard = c['topo_hard']
+    ok = (frag_ratio < 2) if topo_hard else None
+    if topo_hard and frag_ratio >= 2:
+        hint = '偏高 = 焊接后仍留碎片。' + _REMESH_HINT
+    else:
+        hint = ''
+    return (('S1', '非流形/碎块率（每千焊后顶点块数 < 2）',
+             round(frag_ratio, 2), ok, hint),)
+
+
+def _chk_s3_uv_obj(c):
+    """S3：无交付指针时判生成源 OBJ 的 UV 覆盖/岛数。"""
+    st = c['obj_st']
+    if st is None or c['s3_target'] != 'obj':
+        return ()
+    uv_cov = st['uv_coverage']
+    islands = st.get('uv_islands')
+    uv_err = st.get('uv_island_err')
+    cov_row = ('S3', 'UV 覆盖率（带 vt 的面占比，应 > 0.9）',
+               round(uv_cov, 3), uv_cov > 0.9,
+               ('无 vt 或 UV 是事后补/没展；贴图管线上游失格' if uv_cov <= 0.9 else ''))
+    if islands is None:
+        return (cov_row, ('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）',
+                          f'ERR({(uv_err or "unknown")[:40]})', None,
+                          '环境/解析问题：不判过也不判红；修好读取后重跑'))
+    if uv_cov <= 0:
+        return (cov_row, ('S3', 'UV 岛数（无 UV，不适用）', '—', None,
+                          'OBJ 没有 vt：先展 UV 再数岛；覆盖率一行已亮红'))
+    if islands == 0:
+        return (cov_row, ('S3', 'UV 岛数（自洽性）', 0, False,
+                          '覆盖率 > 0 但岛数 = 0 = 解析自洽性错误：查 UV 读取/文件，别当 PASS'))
+    ok_isl = islands <= 60
+    hint = ('碎岛过多 = 反投/逐岛贴图必翻车。补救：分件后逐件展 UV'
+            '（docs/014 §5.3），或贴图走手办图+像素对齐路线（docs/405 步骤 1-4）；'
+            '本地无解再联网搜 "auto uv segmentation low island count"') if not ok_isl else ''
+    return (cov_row,
+            ('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl, hint))
+
+
+def _chk_s3_uv_info(c):
+    """有 files.glb 指针：OBJ 源 UV 只出信息行，不参与 S3 判词。"""
+    st = c['obj_st']
+    if st is None or c['s3_target'] == 'obj':
+        return ()
+    uv_cov = st['uv_coverage']
+    islands = st.get('uv_islands')
+    return (('S3', 'OBJ 源 UV（信息位，不判）',
+             f'覆盖 {uv_cov:.1%} / 岛 {islands if islands is not None else "ERR"}', None,
+             '有 files.glb 指针：S3 判指针 GLB；此数只说明生成源 OBJ 是否已展 UV'),)
+
+
+def _chk_s2_gate_rc(c):
+    if not c['has_glb'] or c['gate_rc'] in (0, 1):
+        return ()
+    return (('S2', 'GLB 闸门运行失败', f'rc={c["gate_rc"]}', False,
+             'glb_gate 非判定退出（崩溃/启动失败）：S2/S4 读数不可信，先修环境/命令'),)
+
+
+def _chk_s2_joints(c):
+    if not c['has_glb']:
+        return ()
+    skin_ok = bool(c['joints'])
+    hint = ('0/None = 该 GLB 无骨架：引擎/动画交付须用 绑定成品/ 的带骨架版；'
+            '若本身就该有骨架 → 回 S2 绑骨（AGENTS §新资产绑骨入口）') if not skin_ok else ''
+    return (('S2', 'GLB joints > 0（有骨架）', c['joints'], skin_ok, hint),)
+
+
+def _chk_s2_anatomy(c):
+    """S2 第二问：骨在不在、权重在不在**主骨**上（docs/130）。"""
+    if not c['has_glb']:
+        return ()
+    anat = (c['gj'] or {}).get('anatomy') or {}
+    if anat:
+        bad = [f for f in anat.get('flags', [])
+               if f.startswith(('TWIST_FED', 'EMPTY_CHAIN'))]
+        hint = (('主骨几乎不背权重：形变靠 twist 子骨或整族空链，引擎里「能动但不弯」。'
+                 '不在坏权重上增量修补（docs/130）——重绑或换件；'
+                 '读数见 glb_gate 的 anatomy.families' + '；' + ' / '.join(bad[:3]))
+                if bad else '')
+        return (('S2', '主骨承载（TWIST_FED / EMPTY_CHAIN 应为 0）',
+                 len(bad), not bad, hint),)
+    return (('S2', '主骨承载（未读到 anatomy）', '-', True,
+             'glb_gate 旧版报告，重跑一次即得'),)
+
+
+def _chk_s3_glb_texture(c):
+    """S3 第三问：材质在、贴图不在 = 白模交付（docs/135 §五#2）。"""
+    if not c['has_glb']:
+        return ()
+    mats, imgs = c['gj'].get('materials') or 0, c['gj'].get('images') or 0
+    if not mats:
+        return ()
+    if c['s3_target'] == 'obj':
+        return (('S3', 'GLB 贴图（信息位，未登记指针）',
+                 f'{mats} mat / {imgs} img', None,
+                 '无 files.glb 指针：S3 判 OBJ 源；此 GLB 不参与判词，'
+                 '要让它成为交付件先登记 files.glb'),)
+    return (('S3', '材质带贴图（materials>0 时 images 应 >0）',
+             f'{mats} mat / {imgs} img', imgs > 0,
+             '有材质但零贴图＝白模交付：贴图源文件多半已从盘上消失（导出时报 '
+             'PACK_FAIL|missing）。别在材质里塞纯色糊过去——找回源图或从上游件重烘'
+             if imgs == 0 else ''),)
+
+
+def _chk_s4_anim_live(c):
+    """S4：动作是活的还是常量（docs/133）。"""
+    if not c['has_glb']:
+        return ()
+    keys = c['gj'].get('anim_keys') or []
+    if not keys:
+        return ()
+    dead = [x['name'] for x in keys if x['max_keys'] <= 2]
+    hint = ('常量动作：引擎里播起来不动。修：重导出前把骨架所有 pose bone '
+            'rotation_mode 设为 QUATERNION（四元数键在欧拉骨上被静默忽略）'
+            '——' + ' / '.join(dead[:3])) if dead else ''
+    return (('S4', '动作非常量（每段至少一条通道 >2 帧）',
+             f'{len(keys)} 段/死 {len(dead)}', not dead, hint),)
+
+
+def _chk_s2_glb_absent(c):
+    if c['has_glb']:
+        return ()
+    return (('S2', 'GLB 未提供（可选：贴图管线主吃 OBJ）', '-', True, ''),)
+
+
+# 检查表：顺序即输出顺序（状态机语义）。新增一项 = 在表里加一行，不再往
+# check_stage 里补 if / out.append。
+STAGE_CHECKS = (
+    ('s0_components', _chk_s0_components),
+    ('s1_frag_ratio', _chk_s1_frag_ratio),
+    ('s3_uv_obj', _chk_s3_uv_obj),
+    ('s3_uv_info', _chk_s3_uv_info),
+    ('s2_gate_rc', _chk_s2_gate_rc),
+    ('s2_joints', _chk_s2_joints),
+    ('s2_anatomy', _chk_s2_anatomy),
+    ('s3_glb_texture', _chk_s3_glb_texture),
+    ('s4_anim_live', _chk_s4_anim_live),
+    ('s2_glb_absent', _chk_s2_glb_absent),
+)
+
+
 def check_stage(obj_st, glb_path, obj_path=None, s3_target=None, topo_hard=True):
     """返回 [(stage, name, value, ok, hint)]，顺序即状态机。
 
     R38-F34：obj_st 可为 None（单给 .glb 的调用形态）——跳过 S0/S1，**GLB 侧照判**
-    （S2 骨架/主骨承载、S3 贴图、S4 动作）。原先单 GLB 模式根本不调本函数，带骨架的
-    GLB 也恒报「全绿」。
+    （S2 骨架/主骨承载、S3 贴图、S4 动作）。
 
     R41-F6：S3 的判据对象由 `s3_target` 明确：
       - `glb` = 有 `files.glb` 指针，S3 判指针 GLB 的贴图；OBJ 源 UV 只出信息行（ok=None）；
@@ -103,145 +317,10 @@ def check_stage(obj_st, glb_path, obj_path=None, s3_target=None, topo_hard=True)
     if s3_target is None:
         s3_target = ('obj' if obj_st is not None else
                      ('glb' if glb_path and os.path.exists(glb_path) else None))
+    ctx = _stage_context(obj_st, glb_path, s3_target, topo_hard)
     out = []
-    if obj_st is not None:
-        # S0/S1：拓扑健康（唯一 OBJ 来源事实）。R41-F6：用焊后口径，判据文字一直写
-        # 「焊后应 < 60」，旧代码却读 `peek` 的原始索引块数（丛雨 852 vs 42）。
-        comp = obj_st['components']
-        verts = obj_st.get('weld_verts') or obj_st['verts']
-        frag_ratio = comp / max(verts / 1000, 1)  # 每千顶点碎块数
-        remesh = ('补救：回 S0 重生成（--face-count 60000 控面）或拓扑后分件'
-                  '（茅场序 docs/014 §5.3）；入口命令见 docs/003 S0；'
-                  '本地无解再联网搜 "quad remesh weld manifold fix"')
-        out.append(('S0/S1', 'OBJ 连通块数（0.1mm 焊后应 < 60，茅场少岛大块口径）',
-                    comp, (comp <= 60) if topo_hard else None,
-                    ((f'>60 = 生成端碎片遗产未清（原始索引 {obj_st.get("components_raw", "?")} 块）。' + remesh) if comp > 60 else '')
-                    if topo_hard else ('已有交付指针：拓扑只披露不拦（下游已证明可绑）' if comp > 60 else '')))
-        out.append(('S1', '非流形/碎块率（每千焊后顶点块数 < 2）',
-                    round(frag_ratio, 2), (frag_ratio < 2) if topo_hard else None,
-                    (('偏高 = 焊接后仍留碎片。' + remesh) if frag_ratio >= 2 else '') if topo_hard else ''))
-        # S3：UV 覆盖/岛数（只判一次；另一侧只出信息行）
-        uv_cov = obj_st['uv_coverage']
-        islands = obj_st.get('uv_islands')
-        uv_err = obj_st.get('uv_island_err')
-        if s3_target == 'obj':
-            out.append(('S3', 'UV 覆盖率（带 vt 的面占比，应 > 0.9）',
-                        round(uv_cov, 3), uv_cov > 0.9,
-                        ('无 vt 或 UV 是事后补/没展；贴图管线上游失格'
-                         if uv_cov <= 0.9 else '')))
-            if islands is None:
-                out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）',
-                            f'ERR({(uv_err or "unknown")[:40]})', None,
-                            '环境/解析问题：不判过也不判红；修好读取后重跑'))
-            elif uv_cov <= 0:
-                out.append(('S3', 'UV 岛数（无 UV，不适用）', '—', None,
-                            'OBJ 没有 vt：先展 UV 再数岛；覆盖率一行已亮红'))
-            elif islands == 0:
-                out.append(('S3', 'UV 岛数（自洽性）', 0, False,
-                            '覆盖率 > 0 但岛数 = 0 = 解析自洽性错误：查 UV 读取/文件，别当 PASS'))
-            else:
-                ok_isl = islands <= 60
-                out.append(('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl,
-                            ('碎岛过多 = 反投/逐岛贴图必翻车。补救：分件后逐件展 UV'
-                             '（docs/014 §5.3），或贴图走手办图+像素对齐路线（docs/405 步骤 1-4）；'
-                             '本地无解再联网搜 "auto uv segmentation low island count"')
-                            if not ok_isl else ''))
-        else:
-            # 有交付指针：OBJ 只说明生成源有没有 UV，不参与 S3 判词。
-            out.append(('S3', 'OBJ 源 UV（信息位，不判）',
-                        f'覆盖 {uv_cov:.1%} / 岛 {islands if islands is not None else "ERR"}',
-                        None,
-                        '有 files.glb 指针：S3 判指针 GLB；此数只说明生成源 OBJ 是否已展 UV'))
-    # S2/S4：GLB 侧（有才查）
-    if glb_path and os.path.exists(glb_path):
-        # R38/218：这是单次诊断的中间件，读数**不进 reports/ 根级**（根级冻结，新读数进
-        # defect/part/<资产>/）。用系统临时文件，读完即删——原先落 reports/_flowcheck_glb.json，
-        # 一跑就多一个根级散件（toollint/reports-root-frozen 当场红）。
-        import tempfile
-        fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
-        os.close(fd)
-        # R38-F36：返回码进判定——rc>=2 = glb_gate 自己崩了，S2/S4 读数不可信（单独亮红）；
-        # rc=1 是「判定 FAIL 但报告有效」，照读。`sh()` 把非零一律吞成 None，分不出这两种。
-        try:
-            g = subprocess.run([sys.executable, os.path.join(HERE, 'glb/glb_gate.py'),
-                                glb_path, '--out', gj_path],
-                               capture_output=True, text=True, timeout=600,
-                               encoding='utf-8', errors='replace')
-            gate_rc = g.returncode
-        except Exception:
-            gate_rc = -1
-        if gate_rc not in (0, 1):
-            out.append(('S2', 'GLB 闸门运行失败', f'rc={gate_rc}', False,
-                        'glb_gate 非判定退出（崩溃/启动失败）：S2/S4 读数不可信，先修环境/命令'))
-        joints = None
-        gj = {}
-        if os.path.exists(gj_path):
-            try:
-                rep = read_json(gj_path)
-                # glb_gate --out 写的是**报告包装体** {counts, records[], ...}，
-                # 单文件读数在 records[0]。早先这里按顶层读 joints，恒得 0，
-                # 于是「有骨架」这一行在带骨架的资产上也亮 WARN —— 假红灯。
-                gj = (rep.get('records') or [{}])[0] if 'records' in rep else rep
-                joints = gj.get('joints', 0)
-            except Exception:
-                pass
-            finally:
-                try:
-                    os.remove(gj_path)
-                except OSError:
-                    pass
-        skin_ok = bool(joints)
-        out.append(('S2', 'GLB joints > 0（有骨架）', joints, skin_ok,
-                    ('0/None = 该 GLB 无骨架：引擎/动画交付须用 绑定成品/ 的带骨架版；'
-                     '若本身就该有骨架 → 回 S2 绑骨（AGENTS §新资产绑骨入口）')
-                    if not skin_ok else ''))
-        # S2 第二问：骨在不在、权重在不在**主骨**上（docs/130）。
-        # 骨数>0 只说明「有骨架」；四肢主骨零权重时骨架在、权重也在，但肢体只能整块刚性平移。
-        # 形变探针查不出这一层（量的是边长拉伸，刚性转动拉伸为 0），所以必须单独一行。
-        anat = (gj or {}).get('anatomy') or {}
-        if anat:
-            bad = [f for f in anat.get('flags', [])
-                   if f.startswith(('TWIST_FED', 'EMPTY_CHAIN'))]
-            out.append(('S2', '主骨承载（TWIST_FED / EMPTY_CHAIN 应为 0）',
-                        len(bad), not bad,
-                        ('主骨几乎不背权重：形变靠 twist 子骨或整族空链，引擎里「能动但不弯」。'
-                         '不在坏权重上增量修补（docs/130）——重绑或换件；'
-                         '读数见 glb_gate 的 anatomy.families' + '；' + ' / '.join(bad[:3]))
-                        if bad else ''))
-        else:
-            out.append(('S2', '主骨承载（未读到 anatomy）', '-', True,
-                        'glb_gate 旧版报告，重跑一次即得'))
-        # S3 第三问：材质在、贴图不在 = 白模交付（docs/135 §五#2）。
-        # 小春 17:39 那版起就是 images=0 / materials=1，材质里 baseColorTexture 为 None，
-        # 而四条闸门没有一条把「有材质但零贴图」当红项 —— 它在引擎里是纯灰模。
-        # 放进 flowcheck 而不是全树闸门：全树 62 件里 14 件命中，大半是 upstream 示例
-        # 与已废弃的中间版本（congyu_animated / *_rigged_v2 …），整树报会把真问题淹掉。
-        mats, imgs = gj.get('materials') or 0, gj.get('images') or 0
-        if mats:
-            if s3_target == 'obj':
-                # 没有 files.glb 指针：S3 判 OBJ 源，GLB 可能只是中间件/废弃版本。
-                out.append(('S3', 'GLB 贴图（信息位，未登记指针）',
-                            f'{mats} mat / {imgs} img', None,
-                            '无 files.glb 指针：S3 判 OBJ 源；此 GLB 不参与判词，'
-                            '要让它成为交付件先登记 files.glb'))
-            else:
-                out.append(('S3', '材质带贴图（materials>0 时 images 应 >0）',
-                            f'{mats} mat / {imgs} img', imgs > 0,
-                            '有材质但零贴图＝白模交付：贴图源文件多半已从盘上消失（导出时报 '
-                            'PACK_FAIL|missing）。别在材质里塞纯色糊过去——找回源图或从上游件重烘'
-                            if imgs == 0 else ''))
-        # S4：动作是活的还是常量（docs/133）。
-        # GLB 里 channels=219 看着一切正常，但整段没一条通道超过 2 帧 = 定格。
-        keys = gj.get('anim_keys') or []
-        if keys:
-            dead = [x['name'] for x in keys if x['max_keys'] <= 2]
-            out.append(('S4', '动作非常量（每段至少一条通道 >2 帧）',
-                        f"{len(keys)} 段/死 {len(dead)}", not dead,
-                        ('常量动作：引擎里播起来不动。修：重导出前把骨架所有 pose bone '
-                         'rotation_mode 设为 QUATERNION（四元数键在欧拉骨上被静默忽略）'
-                         '——' + ' / '.join(dead[:3])) if dead else ''))
-    else:
-        out.append(('S2', 'GLB 未提供（可选：贴图管线主吃 OBJ）', '-', True, ''))
+    for _cid, build in STAGE_CHECKS:
+        out.extend(build(ctx))
     return out
 
 def _rel_in_ledger(tgt, ledger_root, rel):
