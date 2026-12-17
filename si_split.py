@@ -64,6 +64,7 @@ if _PARTS not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 
 from core.cli import parse_probe_args as parse_kv_argv
+from core.geom import edge_scale_mm as _edge_scale_mm
 
 REV = 1
 DEFAULT_MIN_DEPTH_REL = 0.01   # 「深穿」参考线；不是验收门，见口径 2
@@ -102,28 +103,6 @@ def _verts_of_obj(path):
                 q = ln.split()
                 vs.append((float(q[1]), float(q[2]), float(q[3])))
     return vs
-
-
-def _edge_scale_mm(verts, faces):
-    """中位/平均边长（去重无向边，mm）。深度线按它定，才随资产尺度自动走。"""
-    seen = set()
-    L = []
-    for fc in faces:
-        n = len(fc)
-        for i in range(n):
-            a, b = fc[i], fc[(i + 1) % n]
-            if not (0 < a <= len(verts) and 0 < b <= len(verts)):
-                continue
-            k = (a, b) if a < b else (b, a)
-            if k in seen:
-                continue
-            seen.add(k)
-            pa, pb = verts[a - 1], verts[b - 1]
-            L.append(((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 + (pa[2] - pb[2]) ** 2) ** 0.5)
-    if not L:
-        return None, None
-    L.sort()
-    return 1000.0 * L[len(L) // 2], 1000.0 * sum(L) / len(L)
 
 
 def _tri2poly(faces):

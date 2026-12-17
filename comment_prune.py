@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcheck_util import ensure_utf8_stdio   # Windows 控制台打印 →/× 会抛，统一兜底
+from comment_audit import comment_col   # 与体检同一实现（字符串感知的 // 起点）
 
 KEEP_DIRECTIVE = re.compile(r"^\s*//\s*(eslint|@ts-|prettier|@type|#region|sourceMappingURL)")
 # 行尾注释里出现这些 = 过程史（日期/编号/docs/期号），按"文本预算"删掉
@@ -30,29 +31,6 @@ INLINE_HISTORY = re.compile(
     r"docs/\d|R\d+-F|\b(19|20)\d\d-\d\d(-\d\d)?\b"      # 文档号 / 修订号 / 日期
     r"|\b\d{2}-\d{2}\b|^\s*//\s*\d{2,4}[:：]"               # 12-06：这类期号前缀
     r"|（\d{2,4}[）:：]|（1\d{2}|（7\d{2}")                     # 括号里的期号
-
-
-def comment_col(line: str):
-    """返回这一行真正的 // 注释起点（跳过字符串里的 //）；没有就 -1。"""
-    q = None
-    esc = False
-    i = 0
-    while i < len(line) - 1:
-        c = line[i]
-        if q:
-            if esc:
-                esc = False
-            elif c == "\\":
-                esc = True
-            elif c == q:
-                q = None
-        else:
-            if c in "\"'`":
-                q = c
-            elif c == "/" and line[i + 1] == "/":
-                return i
-        i += 1
-    return -1
 
 
 def _replace_header(lines: list, header: str):

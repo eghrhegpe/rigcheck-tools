@@ -32,7 +32,7 @@ JS_LINE = re.compile(r"^\s*//.*$", re.M)
 HTML = re.compile(r"<!--.*?-->", re.S)
 
 
-def _comment_col(line: str):
+def comment_col(line: str):
     """行内 // 注释的真实起点（跳过字符串里的 //，如 URL）；没有则 -1。"""
     q, esc, i = None, False, 0
     while i < len(line) - 1:
@@ -53,6 +53,10 @@ def _comment_col(line: str):
     return -1
 
 
+# 私有旧名保留给既有调用方
+_comment_col = comment_col
+
+
 def comments_of(path: Path):
     """拆出注释片段（不含代码）。整行 //、独立 /* */、以及行尾 // 都算。"""
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -62,7 +66,7 @@ def comments_of(path: Path):
     elif path.suffix in (".js", ".mjs"):
         out = JS_BLOCK.findall(text) + JS_LINE.findall(text)
         for ln in text.split("\n"):
-            col = _comment_col(ln)
+            col = comment_col(ln)
             if col > 0:
                 out.append(ln[col:])
     elif path.suffix == ".css":

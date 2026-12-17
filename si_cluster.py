@@ -38,6 +38,8 @@ if _HERE not in sys.path:
 if os.path.join(_HERE, "part") not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 
+from core.geom import edge_scale_mm
+
 REV = 1
 DEFAULT_LINE_MM = 5.0
 DEFAULT_RADIUS_MM = 10.0
@@ -214,23 +216,7 @@ def aggregate_shells(clusters, parts, body):
 
 def _edge_scale_mm(verts, faces):
     """中位边长（mm），供簇半径默认值与报告对照。"""
-    seen, L = set(), []
-    for fc in faces:
-        n = len(fc)
-        for i in range(n):
-            a, b = fc[i], fc[(i + 1) % n]
-            if not (0 < a <= len(verts) and 0 < b <= len(verts)):
-                continue
-            k = (a, b) if a < b else (b, a)
-            if k in seen:
-                continue
-            seen.add(k)
-            pa, pb = verts[a - 1], verts[b - 1]
-            L.append(math.dist(pa, pb))
-    if not L:
-        return None
-    L.sort()
-    return 1000.0 * L[len(L) // 2]
+    return edge_scale_mm(verts, faces)[0]
 
 
 def audit(path, line_mm=DEFAULT_LINE_MM, radius_mm=DEFAULT_RADIUS_MM):

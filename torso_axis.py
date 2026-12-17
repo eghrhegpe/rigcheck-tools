@@ -19,6 +19,7 @@ sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))  # blender 的 sy
 
 import bpy
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
+from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
 import sys
 import numpy as np
 
@@ -125,38 +126,8 @@ for pid in GARMENT | LEGS:
     idxs = [i for i in range(n) if part is not None and int(part[i]) == pid]
     if not idxs:
         continue
-    bs = set(idxs)
-    for _ in range(6):
-        new = {}
-        for i in idxs:
-            acc = {}
-            cnt = 0
-            for j in NB[i]:
-                if j not in bs:
-                    continue
-                for gr, w in wmap[j].items():
-                    if gr in allow:
-                        acc[gr] = acc.get(gr, 0.0) + w
-                cnt += 1
-            if not cnt:
-                continue
-            cur = {gr: w for gr, w in wmap[i].items() if gr in allow}
-            if not cur:
-                continue
-            merged = {}
-            for gr in set(acc) | set(cur):
-                merged[gr] = 0.5 * cur.get(gr, 0.0) + 0.5 * acc.get(gr, 0.0) / cnt
-            t = sum(merged.values()) or 1.0
-            new[i] = {gr: w / t for gr, w in merged.items() if w > 1e-4}
-        for i, w in new.items():
-            wmap[i] = w
-    for i in idxs:
-        if not wmap[i]:
-            continue
-        for gg in list(me.vertices[i].groups):
-            mesh.vertex_groups[gg.group].remove([i])
-        for gr, ww in wmap[i].items():
-            mesh.vertex_groups[gr].add([i], ww, "REPLACE")
+    laplacian_smooth(wmap, idxs, NB, allow, iterations=6)
+    rewrite_vertex_weights(mesh, idxs, wmap)
 print("TA smoothed")
 
 # ④ 腿刚性绑 hips（临时，腿骨下一轮做）

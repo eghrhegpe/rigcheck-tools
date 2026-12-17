@@ -87,3 +87,27 @@ def longest_run(dev, ceiling):
         cur = cur + 1 if over else 0
         best = max(best, cur)
     return best
+
+
+def edge_scale_mm(verts, faces):
+    """去重边的中位/平均长度（mm）。`verts` 0-based，`faces` 顶点号 1-based。
+
+    越界或 0 号顶点跳过的旧口径与 si_cluster / si_split 原实现一致；
+    无有效边时返回 `(None, None)`。
+    """
+    seen, lens = set(), []
+    for fc in faces:
+        n = len(fc)
+        for i in range(n):
+            a, b = fc[i], fc[(i + 1) % n]
+            if not (0 < a <= len(verts) and 0 < b <= len(verts)):
+                continue
+            k = (a, b) if a < b else (b, a)
+            if k in seen:
+                continue
+            seen.add(k)
+            lens.append(math.dist(verts[a - 1], verts[b - 1]))
+    if not lens:
+        return None, None
+    lens.sort()
+    return 1000.0 * lens[len(lens) // 2], 1000.0 * sum(lens) / len(lens)
