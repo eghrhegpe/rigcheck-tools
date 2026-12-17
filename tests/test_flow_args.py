@@ -29,6 +29,7 @@ check("argv 以 -- 开头", a[0] == "--", str(a[:3]))
 check("默认 preset=arms", a[a.index("--preset") + 1] == "arms")
 check("默认双视角", a[a.index("--views") + 1] == "front,side")
 check("默认带热力", "--heat" in a)
+check("默认热力量程=自动(0)", a[a.index("--heat-max") + 1] == "0")
 check("默认 outdir 落在 work/views", a[a.index("--outdir") + 1] == "/w/x/views")
 check("tag 可传", fa.views_args({}, "/w", tag="u2b")[fa.views_args({}, "/w").index("--tag") + 1] == "u2b")
 

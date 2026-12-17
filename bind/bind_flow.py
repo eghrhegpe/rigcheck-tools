@@ -540,12 +540,18 @@ def main(argv=None) -> int:
             print("FLOW views 异常（%s）；继续收口写 manifest" % _verr, file=sys.stderr)
         vout = vargs[vargs.index("--outdir") + 1]
         sheet = os.path.join(vout, "flow_sheet.png")
+        # sheet.py 默认每 2 行一页：多状态时产物是 flow_sheet_p1..pN.png，不是 flow_sheet.png。
+        # 旧流程只登记不存在的 flow_sheet.png（sha=None）并报成功 —— 现在按实际产物登记。
+        import glob as _glob
+        _sheets = ([sheet] if os.path.exists(sheet)
+                   else sorted(_glob.glob(os.path.join(vout, "flow_sheet_p*.png"))))
         vstage = {"stage": "views", "tool_rev": bind_views.VIEWS_REV,
                   "params": {"preset": vargs[vargs.index("--preset") + 1],
                              "views": vargs[vargs.index("--views") + 1],
                              "heat": "--heat" in vargs},
-                  "out": sheet,
-                  "sha256": _sha256(sheet) if os.path.exists(sheet) else None}
+                  "out": _sheets[0] if _sheets else sheet,
+                  "sheets": _sheets,
+                  "sha256": _sha256(_sheets[0]) if _sheets else None}
         if _verr:
             vstage["error"] = _verr
         elif vrc != 0:
@@ -554,8 +560,12 @@ def main(argv=None) -> int:
         if _verr or vrc != 0:
             print("FLOW views 未成功（rc=%d%s）：交付时不能当已看图验证"
                   % (vrc, "，" + _verr if _verr else ""), file=sys.stderr)
+        elif not _sheets:
+            print("FLOW views 返回 rc=0 但没有任何汇总表产物：交付不完整", file=sys.stderr)
+            vstage["error"] = "views_no_sheet"
+            vrc = vrc or 4
         else:
-            print(f"FLOW views -> {sheet}")
+            print("FLOW views -> %s" % "，".join(_sheets))
     else:
         print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
 

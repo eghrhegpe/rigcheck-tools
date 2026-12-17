@@ -335,12 +335,12 @@ def exempt_head(rows, bones):
     return rest, ex
 
 
-def split_rigid_accessories(rigid_rows, extents, height, max_ext_share=0.15, single=0.95):
+def split_rigid_accessories(rigid_rows, extents, height, max_ext_share=0.10, single=0.95):
     """把「配件尺度」的单骨件从刚体缺陷口径里拆出来（纯函数，守恒）。
 
     rigid_rows: [(件名, 单骨顶点数, 顶点数)]；extents: {件名: 世界包围盒最大边}；
     height: 角色世界 Z 跨度（与 extents 同单位）。
-    判据：包围盒最大边 ≤ max_ext_share × height（默认 15cm/1m 角色）。
+    判据：包围盒最大边 ≤ max_ext_share × height（默认 10cm/1m 角色；保守不贴莲 0.12H 边界）。
     为什么按几何尺度而不是顶点数：12-10 的回归测试要求 20 个 10 顶点小件全刚体仍判
     FAIL（防「件小所以放行」）；这里只放行**实际几何尺寸就是小挂件**的件——
     莲 23 件红件实测最大边 0.003–0.120H（纽扣/腰结/袖口饰/领结），而长裙、头发、
@@ -976,8 +976,13 @@ def main(argv=None) -> int:
     rigid_rows, dom_rows = _r_rest, _d_rest
     # 配件尺度豁免（默认 0.15H；传 0 关闭）：只拆出实际 bbox 很小的刚性挂件，
     # 保留在 G6r accessories 行里 WARN 报告，不参与按件 FAIL（见 split_rigid_accessories）。
+    # 先留一份「原口径」严格读数：配件分型是策略，不得覆盖/抹掉原口径证据。
+    g6r_raw, raw_share, raw_parts = rigid_part_verdict(
+        rigid_rows, warn=float(o.get("rigid-warn", 0.03)),
+        fail=float(o.get("rigid-fail", 0.10)),
+        min_part_verts=float(o.get("rigid-part-min", 8)))
     acc_rows = []
-    _ax = float(o.get("rigid-accessory-ext", 0.15))
+    _ax = float(o.get("rigid-accessory-ext", 0.10))
     if _ax > 0 and rigid_rows:
         _ext, _h = mesh_world_extents(meshes)
         _r_deform, acc_rows = split_rigid_accessories(rigid_rows, _ext, _h, _ax)
@@ -1029,6 +1034,9 @@ def main(argv=None) -> int:
           % (g6r, len(rigid_parts), len(rigid_rows), 100 * rigid_share,
              "" if not rigid_parts else "｜最大：" + "，".join(
                  "%s %d" % r for r in sorted(rigid_parts, key=lambda x: -x[1])[:4])))
+    if acc_rows:
+        print("GATE G6r raw(strict) %s｜按原口径（含配件）整件单骨 %d/%d 件、%.1f%% 顶点（仅存档，不覆盖策略判词）"
+              % (g6r_raw, len(raw_parts), len(rigid_rows) + len(acc_rows), 100 * raw_share))
 
     # G3 死骨检测：每根探针骨转一个角度，看皮动没动
     # 坑（实测）：rigify 的 DEF-* 挂着 `COPY_TRANSFORMS`（源=骨架自身），直接改
@@ -1519,6 +1527,7 @@ def main(argv=None) -> int:
                                 "cells": len(rows6),
                       "parts": _by_part(rows6)},
                "g6r": {"verdict": g6r, "rigid_share": round(100 * rigid_share, 2),
+                       "raw_verdict": g6r_raw, "raw_share": round(100 * raw_share, 2),
                        "accessories": [{"part": nm, "verts": n} for nm, n, _nv in acc_rows],
                        "accessory_share": round(100 * acc_share, 2),
                        "accessory_verdict": acc_verdict,

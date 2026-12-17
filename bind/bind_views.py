@@ -850,20 +850,42 @@ def main(argv=None) -> int:
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
-        rc = subprocess.run([_sheet_python(), os.path.join(HERE, "sheet.py"),
+        # 2026-12-17：bind_views.py 分层到 bind/ 后 HERE=.../bind，sheet.py 在仓库根；
+        # 旧路径找不到文件 rc=2，只打 WARN 仍 return 0 —— 流程账上「有图」，实际
+        # flow_sheet.png 从未生成（莲 work4 实测）。按仓库根解析，并把「无任何表产物」判失败。
+        _root = os.path.dirname(HERE)
+        _sheet_py = os.path.join(_root, "sheet.py")
+        if not os.path.exists(_sheet_py):
+            _sheet_py = os.path.join(HERE, "sheet.py")
+        rc = subprocess.run([_sheet_python(), _sheet_py,
                              "--index", idx, "--out", sheet, "--tile-w", str(rw),
                              "--caller", "bind_views",
                              "--info-w", "400"]).returncode   # 右栏卡片：抬头行 + RIG 读数
-        if rc != 0:
-            print("WARN sheet.py index 失败 rc=%d（单格图仍在 %s）" % (rc, outdir), file=sys.stderr)
+        _have = os.path.exists(sheet)
+        if not _have:
+            import glob as _glob
+            _pages = sorted(_glob.glob(os.path.join(outdir, "%s_sheet_p*.png" % tag)))
+        else:
+            _pages = [sheet]
+        if rc != 0 or not _pages:
+            print("WARN sheet.py index 失败 rc=%d，且无表产物（单格图仍在 %s）" % (rc, outdir),
+                  file=sys.stderr)
+            _sheet_fail = True
+        else:
+            print("VIEWS  SHEET %d 页：%s" % (len(_pages), ", ".join(os.path.basename(x) for x in _pages)))
     files = [s["tiles"][v] for s in doc["rows"] for v in doc["columns"]] if not quiet else []
     man = S.stamp(outdir, files, "bind_views", 3, blend=bpy.data.filepath, cam=cam,
                   view=",".join(doc["columns"]), pose="preset:%s" % preset,
                   res=(rw, rh), extra={"heat": heat, "verts": total, "parts": len(meshes)})
     print("VIEWS  MANIFEST %s" % man)
     print("VIEWS %s" % outdir)
-    # 骨名全不匹配 = 这张图不能作为判据，非零退出让调用方（postbind_suite / CI）别当绿过
-    return 3 if _misall else 0
+    # 骨名全不匹配 = 这张图不能作为判据，非零退出让调用方（postbind_suite / CI）别当绿过；
+    # 汇总表没有任何产物同样非零（单格存在但没表 = 视觉联审交付不完整）。
+    if _misall:
+        return 3
+    if locals().get("_sheet_fail"):
+        return 4
+    return 0
 
 
 if __name__ == "__main__":

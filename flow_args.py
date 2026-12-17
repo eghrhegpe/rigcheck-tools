@@ -24,7 +24,9 @@ def views_args(o, work, tag="flow") -> list:
     args = ["--", "--outdir", outdir, "--tag", tag, "--preset", preset,
             "--views", views, "--res", res]
     if not str(o.get("views-heat", "1")).lower() in ("0", "false", "off", "no"):
-        args += ["--heat", "--heat-max", str(o.get("views-heat-max", "60"))]
+        # 默认 0=自动量程：旧默认 60mm 让 6mm 的肩/肘热区落到色标 10% 处，整张表全蓝，
+        # 图在但看不出问题（莲 work4 实测）。自动量程按跨状态峰值取 5mm 步长，热点可见。
+        args += ["--heat", "--heat-max", str(o.get("views-heat-max", "0"))]
     if "quiet" in o:
         args.append("quiet")
     return args
