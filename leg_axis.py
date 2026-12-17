@@ -11,32 +11,17 @@
   blender -b --factory-startup <src.blend> -P leg_axis.py -- <dst.blend>
 """
 import os as _o
+import sys
 sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
+# 腿链补骨：主臂/主网格 rest 顶点与件号
 import bpy
+from core.axis_scene import load_axis_scene
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
 from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
-import sys
 import numpy as np
 
-argv = sys.argv[sys.argv.index("--") + 1:]
-dst = argv[0]
-
-rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
-mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
-me = mesh.data
-Mw = mesh.matrix_world
-V = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
-n = len(V)
-H = float(V[:, 2].max() - V[:, 2].min())
-lo = float(V[:, 2].min())
-
-part = None
-for a in me.attributes:
-    if a.name.startswith("part"):
-        pa = a.data
-        part = np.array([pa[i].value for i in range(len(V))])
-        break
+dst, rig, mesh, me, V, n, H, lo, part = load_axis_scene()
 
 HIP_Z, KNEE_Z, ANKLE_Z = 0.50, 0.28, 0.07
 # part -> (.L/.R, lat 符号)
