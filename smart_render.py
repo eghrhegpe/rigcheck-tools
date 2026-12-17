@@ -25,6 +25,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
+from core.obj_import import import_obj_welded  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
@@ -51,18 +52,8 @@ import limits as LIM
 RES=int(_os.environ.get('SMART_RES','256'))
 COLOR=_os.environ.get('SMART_COLOR')
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
-
 # ---------- 导入 + 焊接 + 转正（与 stageA_place.py 相同惯例） ----------
-bpy.ops.wm.obj_import(filepath=IN)
-mesh = bpy.context.selected_objects[0]
-bpy.ops.object.select_all(action="DESELECT")
-mesh.select_set(True)
-bpy.context.view_layer.objects.active = mesh
-bpy.ops.object.mode_set(mode="EDIT")
-bpy.ops.mesh.select_all(action="SELECT")
-bpy.ops.mesh.remove_doubles(threshold=WELD)
-bpy.ops.object.mode_set(mode="OBJECT")
+mesh = import_obj_welded(IN, WELD)
 mesh.rotation_euler = (math.radians(90), 0, math.radians(90))
 bpy.ops.object.transform_apply(rotation=True)
 if YAW_DEG:

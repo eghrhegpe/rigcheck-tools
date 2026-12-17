@@ -17,6 +17,9 @@ import sys
 from mathutils import Vector, Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+import os as _os
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.obj_import import import_obj_welded  # noqa: E402
 IN = argv[argv.index("--in") + 1]
 JOINTS = argv[argv.index("--joints") + 1]
 OUT = argv[argv.index("--out") + 1]
@@ -56,22 +59,8 @@ elL = V(J["left_elbow"]); wrL = V(J["left_wrist"]); htL = V(J["left_hand_tip"])
 thL = V(J["left_thigh"]); knL = V(J["left_knee"]); akL = V(J["left_ankle"])
 H = head_tip.z - bbox["z1"]   # 身高（bbox 底到头顶）
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
-
 # ---------- 1. 导入 + 焊接 + 转正（与 stageA/smart_render 同惯例） ----------
-bpy.ops.wm.obj_import(filepath=IN)
-mesh = bpy.context.selected_objects[0]
-bpy.ops.object.select_all(action="DESELECT")
-mesh.select_set(True)
-bpy.context.view_layer.objects.active = mesh
-bpy.ops.object.mode_set(mode="EDIT")
-bpy.ops.mesh.select_all(action="SELECT")
-bpy.ops.mesh.remove_doubles(threshold=WELD)
-try:
-    bpy.ops.mesh.normals_make_consistent(inside=False)
-except Exception as e:
-    print(f"[normals] skipped: {e}")
-bpy.ops.object.mode_set(mode="OBJECT")
+mesh = import_obj_welded(IN, WELD, fix_normals=True)
 mesh.rotation_euler = (math.radians(90), 0, math.radians(90))
 bpy.ops.object.transform_apply(rotation=True)
 mesh.name = BODY_NAME
