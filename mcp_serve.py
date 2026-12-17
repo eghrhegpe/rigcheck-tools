@@ -44,7 +44,7 @@ def build_server():
     @mcp.tool(name="rigcheck_tools_search", annotations=_ANN["tools_search"])
     def rigcheck_tools_search(keyword: str, limit: int = 15, offset: int = 0,
                               family: str | None = None) -> ToolsSearchResult:
-        """检索 _rigcheck 的工具台账（TOOLS）+ 文档标题（docs/ 与 skills）：找「哪件工具/哪篇文档」时先用它。
+        """检索 _rigcheck 的工具台账（TOOLS）+ 文档标题（根入口 + 现役 docs/ + skills）：找「哪件工具/哪篇文档」时先用它。
 
         keyword 空格分隔多词（全部命中，中文可用且自动扩英文同义词）；支持 -词 排除；
         family='skirt' 只查某子目录族；短 ASCII 词按词边界匹配、.py 不参与匹配、按 IDF 排序防干扰；
@@ -57,7 +57,7 @@ def build_server():
     @mcp.tool(name="rigcheck_docs_search", annotations=_ANN["docs_search"])
     def rigcheck_docs_search(keyword: str, limit: int = 8, offset: int = 0,
                              scope: str = "active") -> DocsSearchResult:
-        """检索项目文档正文（docs/ + .agents/skills 的 md）：找「哪篇文档/哪次实测写过这个」时用它。
+        """检索项目文档正文（根入口 + docs/ + .agents/skills 的 md）：找「哪篇文档/哪次实测写过这个」时用它。
 
         keyword 空格分隔多词（同一篇内全部命中，支持 -词 排除）；中文词无原始命中时回落同义词表（expanded 标出）；
         scope=active（默认，不含 docs/_archive/）/ all（含归档，标 archived）/ archive（只看归档）。

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""docs_search 的回归：文档正文检索（docs/ + .agents/skills）。
+"""docs_search 的回归：文档正文检索（根入口 + docs/ + .agents/skills）。
 
 钉住的判据（对应「证据层从标题可查升级到正文可查」）：
   1. 正文命中，不只标题；命中带回 doc_id / claim / 行号 / 摘录；
@@ -170,6 +170,35 @@ class TestDocsSearchApi(unittest.TestCase):
         self.assertFalse(bad["ok"])
         self.assertIn("scope", bad["error"])
 
+    def test_root_entry_docs_indexed(self):
+        """根入口（AGENTS/llms.txt 等）是分层的第一跳，正文检索不能只到 docs/。"""
+        root = tempfile.mkdtemp()
+        try:
+            for rel, text in {
+                "AGENTS.md": "# AGENTS\n写共享权威台账需明确授权。\n",
+                "llms.txt": "# 地图\n仓库地图词：鲸落入口。\n",
+                "docs/_archive/old.md": "# 旧卷\nrootonly 归档词。\n",
+            }.items():
+                fp = os.path.join(root, rel)
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with open(fp, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            o = A.docs_search("共享权威台账", root=root)
+            self.assertTrue(o["ok"], o.get("error"))
+            self.assertEqual(o["hits"][0]["path"], "AGENTS.md")
+            self.assertEqual(o["hits"][0]["archived"], False)
+            self.assertTrue(A.docs_search("鲸落入口", root=root)["ok"])
+            # 根入口不是归档件：scope=archive 只能看到 _archive/；scope=all 两者都在
+            arc = A.docs_search("rootonly", root=root, scope="archive")
+            self.assertTrue(arc["ok"])
+            self.assertTrue(arc["hits"][0]["archived"])
+            self.assertFalse(A.docs_search("鲸落入口", root=root, scope="archive")["ok"])
+            all_o = A.docs_search("rootonly", root=root, scope="all")
+            self.assertTrue(all_o["ok"])
+            self.assertTrue(all_o["hits"][0]["archived"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     def test_header_beats_body(self):
         o = A.docs_search("阈值 手册", root=self.root)
         self.assertTrue(o["ok"])
@@ -198,6 +227,14 @@ class TestDocsSearchSurfaces(unittest.TestCase):
         self.assertEqual(rc3, 0)
         self.assertIn("命中", buf3.getvalue())
         self.assertIn("L", buf3.getvalue())
+
+    def test_title_index_covers_decisions_and_root(self):
+        """tools_search 里的 docs 标题检索要与 active 语料同口径：decisions/claims 不再缺席。"""
+        A._doc_index.cache_clear()
+        idx = dict(A._doc_index())
+        self.assertIn("AGENTS.md", idx)
+        self.assertTrue(any(k.startswith("docs/decisions/") for k in idx), list(idx)[:5])
+        self.assertFalse(any("_archive" in k for k in idx))
 
     def test_mcp_specs_has_docs_search(self):
         specs = A.tool_specs()

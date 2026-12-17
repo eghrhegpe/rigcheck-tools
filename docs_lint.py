@@ -1034,9 +1034,17 @@ def _md_link_problems(root: Path, p: Path, only_lines=None) -> list:
     return out
 
 
+_ROOT_ENTRY_MD = ("AGENTS.md", "ACTIVE.md", "README.md", "REPO_MAP.md")
+_ROOT_ENTRY_ALL = _ROOT_ENTRY_MD + ("llms.txt",)
+
+
 def _active_md_files(root: Path) -> list:
-    """现役层 md：docs/（不含 _archive/）与 .agents/skills/。"""
+    """现役层 md：根入口（AGENTS/ACTIVE/README/REPO_MAP/llms.txt）+ docs/（不含 _archive/）+ .agents/skills/。"""
     files = []
+    for name in _ROOT_ENTRY_ALL:
+        p = root / name
+        if p.is_file():
+            files.append(p)
     docs = root / "docs"
     if docs.is_dir():
         for p in sorted(docs.rglob("*.md")):
@@ -1144,7 +1152,11 @@ def lint(root: Path):
         infos.append(f"AGENTS / skill 点名引用了 {len(ev_hit)} 篇服役=证据的文档（{', '.join(ev_hit[:10])}…）："
                      "引出处合法，但别把证据档案当现行口径读——需要长期生效的那条应抽进教程层（tutorial-map §三）")
 
-    targets = sorted(docs.glob("*.md")) + ([root / "AGENTS.md"] if (root / "AGENTS.md").exists() else [])
+    targets = sorted(docs.glob("*.md"))
+    for name in _ROOT_ENTRY_MD:
+        p = root / name
+        if p.is_file():
+            targets.append(p)
     for md in targets:
         problems.extend(_lint_refs(md, root, idx, dup))
 
@@ -1308,19 +1320,21 @@ def fix_links(docs_dir: Path) -> int:
 
 
 def _staged_md(root: Path) -> list:
-    """staged 里本次新增/改动的 md（只认 docs/*.md 与 AGENTS.md，且文件在盘上）。"""
+    """staged 里本次新增/改动的现役文本（根入口 + docs/*.md，且文件在盘上）。"""
     import subprocess
     r = subprocess.run(
         ["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"],
         capture_output=True, text=True)
     out = []
     for p in (r.stdout or "").split("\0"):
-        if not p or not p.endswith((".md", ".markdown")):
+        if not p:
             continue
         # 2026-12-09 代际归档：`docs/_archive/` 是归档桶，不进全量清单也不做头部判据
-        if p == "AGENTS.md" or (p.startswith("docs/") and not p.startswith("docs/_archive/")):
-            if (root / p).is_file():
-                out.append(p)
+        is_root = p in _ROOT_ENTRY_ALL
+        is_doc = p.endswith((".md", ".markdown")) and p.startswith("docs/") \
+            and not p.startswith("docs/_archive/")
+        if (is_root or is_doc) and (root / p).is_file():
+            out.append(p)
     return out
 
 
@@ -1378,7 +1392,7 @@ def lint_staged(root: Path, rels: list):
             pr, long_one = _lint_header(p, root, p.read_text(encoding="utf-8", errors="ignore"))
             problems.extend(pr)
             long_n += 1 if long_one else 0
-        elif rel != "AGENTS.md" and p.parent != docs:
+        elif rel not in _ROOT_ENTRY_MD and p.parent != docs:
             continue
         problems.extend(_lint_refs(p, root, idx, dup, only_lines=only))
     if long_n:
@@ -1386,12 +1400,14 @@ def lint_staged(root: Path, rels: list):
     # ⑧ Markdown 相对链接（只判本次改动新增行；新文件全判；_archive/ 不算）
     for rel in sorted(rels):
         p = root / rel
-        if not p.is_file() or p.suffix.lower() not in (".md", ".markdown"):
+        if not p.is_file():
             continue
         rp = p.relative_to(root).as_posix()
+        if p.suffix.lower() not in (".md", ".markdown") and rp != "llms.txt":
+            continue
         if rp.startswith("docs/_archive/"):
             continue
-        if not (rp.startswith("docs/") or rp.startswith(".agents/skills/")):
+        if not (rp in _ROOT_ENTRY_ALL or rp.startswith("docs/") or rp.startswith(".agents/skills/")):
             continue
         only_ln = None if rel in newf else _added_linenos(root, rel)
         problems.extend(_md_link_problems(root, p, only_ln))

@@ -3,7 +3,7 @@
 
 mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/提示；本文件只管「查什么、返回什么」：
   · tools_search          788 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
-  · docs_search           项目文档正文检索（docs/ + .agents/skills，active/_archive 分层，返回行号+摘录+主张）
+  · docs_search           项目文档正文检索（根入口 + docs/ + .agents/skills，active/_archive 分层，返回行号+摘录+主张）
   · clearance_pairs       读 true_depth_pairs.csv 口径证据表：按件/阈值过滤 + P50/P95 + 最深对
   · mesh_figure           转调 mesh/mesh_figure.py（区域特写 / 任意平面截面，纯 PIL）
   · si_split / si_cluster 转调同名脚本：自交拆分 / 跨件层叠聚类
@@ -253,30 +253,46 @@ def _prep_entry(name: str, meta: dict) -> dict:
 
 @lru_cache(maxsize=1)
 def _doc_index() -> tuple[tuple[str, str], ...]:
-    """docs/*.md 与 .agents/skills/**/*.md 的 (相对路径, 标题) 索引（只读文件头部）。"""
-    out = []
-    bases = [(ROOT / "docs", "*.md"), (ROOT / ".agents" / "skills", "**/*.md")]
-    for base, pat in bases:
-        if not base.is_dir():
-            continue
-        for f in sorted(base.glob(pat)):
-            title = ""
+    """根入口 + 现役 docs/**/*.md（不含 _archive/）+ .agents/skills/**/*.md 的 (相对路径, 标题) 索引。
+
+    2026-12-17 补：原来只 glob docs/*.md，decisions/ADR-*.md 与 claims/CLAIMS.md 在标题检索里
+    整层缺席，根入口（AGENTS.md / llms.txt）也查不到；现与 docs_search 的 active 语料同口径。
+    """
+    files = []
+    for name in _ROOT_DOC_FILES:
+        f = ROOT / name
+        if f.is_file():
+            files.append(f)
+    if (ROOT / "docs").is_dir():
+        for f in sorted((ROOT / "docs").glob("**/*.md")):
             try:
-                with open(f, encoding="utf-8", errors="replace") as fh:
-                    for _ in range(12):
-                        line = fh.readline(300)
-                        if not line:
-                            break
-                        if line.lstrip().startswith("# "):
-                            title = line.lstrip()[2:].strip()
-                            break
-            except OSError:
-                continue
-            try:
-                rel = str(f.relative_to(ROOT))
+                rel = f.relative_to(ROOT).as_posix()
             except ValueError:
-                rel = str(f)
-            out.append((rel, title or f.stem))
+                continue
+            if "/_archive/" in "/" + rel:
+                continue
+            files.append(f)
+    if (ROOT / ".agents" / "skills").is_dir():
+        files.extend(sorted((ROOT / ".agents" / "skills").glob("**/*.md")))
+    out = []
+    for f in files:
+        title = ""
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for _ in range(12):
+                    line = fh.readline(300)
+                    if not line:
+                        break
+                    if line.lstrip().startswith("# "):
+                        title = line.lstrip()[2:].strip()
+                        break
+        except OSError:
+            continue
+        try:
+            rel = str(f.relative_to(ROOT))
+        except ValueError:
+            rel = str(f)
+        out.append((rel, title or f.stem))
     return tuple(out)
 
 
@@ -307,7 +323,7 @@ def _docs_search(toks: list[str], exclude: list[str], limit: int = 5) -> list[di
     return [{"path": rel, "title": title} for _s, rel, title in scored[:limit]]
 
 
-# ── docs_search：证据层正文检索（docs/ + .agents/skills）────────────────────────────────
+# ── docs_search：证据层正文检索（根入口 + docs/ + .agents/skills）────────────────────────
 _DOC_SCOPES = ("active", "all", "archive")
 _DOC_HEADER_RE = re.compile(r"^>\s*(?:\*\*)?(一句话|主张)(?:\*\*)?\s*[:：]\s*(.+)$")
 _DOC_ID_RE = re.compile(r"^(ADR-\d+|\d{2,4})(?:[-_]|$)")
@@ -330,8 +346,16 @@ def _doc_claim_of(lines: list[str]) -> str:
     return ""
 
 
+_ROOT_DOC_FILES = ("AGENTS.md", "ACTIVE.md", "README.md", "REPO_MAP.md", "llms.txt")
+
+
 def _doc_files(root: Path) -> list[tuple[str, Path]]:
+    """语料：根入口（AGENTS/ACTIVE/README/REPO_MAP/llms.txt）+ docs/ + .agents/skills。"""
     out = []
+    for name in _ROOT_DOC_FILES:
+        f = root / name
+        if f.is_file():
+            out.append((name, f))
     for base, pat in ((root / "docs", "**/*.md"), (root / ".agents" / "skills", "**/*.md")):
         if not base.is_dir():
             continue
@@ -344,7 +368,7 @@ def _doc_files(root: Path) -> list[tuple[str, Path]]:
 
 
 def _load_doc_corpus(root: Path, scope: str) -> list[dict]:
-    """读 docs/ + skills 的 md（带签名缓存：文件增删改后自动重建，不拿旧正文冒充新结果）。"""
+    """读根入口 + docs/ + skills 的 md（带签名缓存：文件增删改后自动重建，不拿旧正文冒充新结果）。"""
     root = Path(root)
     files = _doc_files(root)
     sig = []
@@ -414,10 +438,10 @@ def _doc_snippet(ln: str, terms: list[str], width: int = 180) -> str:
 
 def docs_search(keyword: str, limit: int = 8, offset: int = 0,
                 scope: str = "active", root: str | Path | None = None) -> dict:
-    """文档正文检索：docs/ + .agents/skills 的 md，按关键词 AND 命中（不只看标题）。
+    """文档正文检索：根入口 + docs/ + .agents/skills 的 md，按关键词 AND 命中（不只看标题）。
 
     支持 `-词` 排除；头部的「一句话 / 主张」进评分并随命中返回（claim）；命中给行号 + 摘录。
-    scope: active（默认，不含 _archive/）/ all（含归档，标 archived）/ archive（只看归档）。
+    scope: active（默认，含根入口与 docs/ + skills，不含 _archive/）/ all（含归档，标 archived）/ archive（只看归档）。
     短 ASCII/数字词按词边界匹配；中文词无原始命中时回落既有中文→英文同义词表（expanded 标出）。
     """
     if scope not in _DOC_SCOPES:
@@ -431,7 +455,7 @@ def docs_search(keyword: str, limit: int = 8, offset: int = 0,
                      "可用 -词 排除、scope=active|all|archive 选层；单字符 ASCII 词会被忽略")
     docs = _load_doc_corpus(Path(root) if root else ROOT, scope)
     if not docs:
-        return _fail("无命中：%s（未找到 docs/ 或 .agents/skills/ 下的 md）" % " ".join(toks))
+        return _fail("无命中：%s（未找到根入口、docs/ 或 .agents/skills/ 下的 md）" % " ".join(toks))
 
     pats_by_tok: list[list[tuple[str, re.Pattern]]] = []
     hits_by_tok: list[dict[int, float]] = []
@@ -554,7 +578,7 @@ def tools_search(keyword: str, limit: int = 15, offset: int = 0,
                  family: str | None = None) -> dict:
     """按关键词（空格分词的 AND，大小写不敏感，支持 -词 排除、中文同义词扩展）检索 TOOLS 台账。
 
-    · 检索面：工具名 / 文件路径（去扩展名）/ purpose + 文档标题（docs/*.md 与 skills，另见 docs 字段）
+    · 检索面：工具名 / 文件路径（去扩展名）/ purpose + 文档标题（现役 docs/**/*.md + skills + 根入口，另见 docs 字段）
     · 防干扰：短 ASCII 词按词边界匹配、.py 等扩展名不参与匹配、按 IDF×字段权重排序、-词 排除、
       family='skirt' 只查某个子目录族
     返回 {ok, total, offset, shown, truncated, hits:[{name,file,runner,purpose}], docs:[{path,title}]}。

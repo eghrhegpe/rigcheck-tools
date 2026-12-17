@@ -102,7 +102,7 @@ def main(argv=None) -> int:
     s.add_argument("--offset", type=int, default=0)
     s.add_argument("--json", action="store_true")
 
-    d = sub.add_parser("docs", help="检索项目文档正文（docs/ + .agents/skills；返回行号+摘录+一句话/主张）")
+    d = sub.add_parser("docs", help="检索项目文档正文（根入口 + docs/ + .agents/skills；返回行号+摘录+一句话/主张）")
     d.add_argument("keyword", nargs="+")
     d.add_argument("--scope", choices=("active", "all", "archive"), default="active",
                    help="active（默认，不含 _archive/）/ all（含归档）/ archive（只看归档）")

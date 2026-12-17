@@ -2,7 +2,8 @@
 """docs_lint ⑧ Markdown 相对链接检查的回归。
 
 背景：归档搬家后 11 条真死链零检出（旧判据只扫裸路径证据指针）。闸门口径：
-  - 现役层 docs/（不含 _archive/）+ .agents/skills/ 的本地相对链接必须点得开；
+  - 现役层根入口（AGENTS/ACTIVE/README/REPO_MAP/llms.txt）+ docs/（不含 _archive/）
+    + .agents/skills/ 的本地相对链接必须点得开；
   - http(s)/mailto/# 锚点、裸标识（BV 号等既无 . 也无 /）跳过；
   - 围栏代码块里的示例链接不算；lint_staged 只判本次新增行。
 """
@@ -67,6 +68,21 @@ class MdLinks(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertIn("SKILL.md:1", out[0])
 
+    def test_root_entry_files_scanned(self):
+        """根入口（README.md / llms.txt 等）也属于现役层，死链不能被漏掉。"""
+        self._w("README.md", "看 [旧文](docs/700-old.md)。\n")
+        self._w("llms.txt", "看 [模块](_rigcheck/core/nope.py)。\n")
+        self._w("docs/_archive/700-old.md", "x\n")
+        rels = [f.relative_to(self.root).as_posix() for f in docs_lint._active_md_files(self.root)]
+        self.assertIn("README.md", rels)
+        self.assertIn("llms.txt", rels)
+        probs = docs_lint._md_link_problems(self.root, self.root / "README.md")
+        self.assertEqual(len(probs), 1)
+        self.assertIn("README.md:1", probs[0])
+        probs2 = docs_lint._md_link_problems(self.root, self.root / "llms.txt")
+        self.assertEqual(len(probs2), 1)
+        self.assertIn("llms.txt:1", probs2[0])
+
     def test_lint_staged_new_file(self):
         repo = self.root
         (repo / "docs" / "_archive" / "INDEX.md").write_text(
@@ -89,6 +105,25 @@ class MdLinks(unittest.TestCase):
         rels = docs_lint._staged_md(repo)
         problems, _ = docs_lint.lint_staged(repo, rels)
         self.assertTrue(any("相对链接失效" in p and "404-nope.md" in p for p in problems), problems)
+
+
+    def test_lint_staged_root_entry(self):
+        repo = Path(tempfile.mkdtemp())
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        (repo / "README.md").write_text("# r\n[ok](README.md)\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True, capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=str(repo), check=True, capture_output=True, env=env)
+        (repo / "README.md").write_text("# r\n[ok](README.md)\n[坏](docs/nope.md)\n", encoding="utf-8")
+        (repo / "llms.txt").write_text("看 [坏模块](_rigcheck/core/nope.py)\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True, capture_output=True)
+        rels = docs_lint._staged_md(repo)
+        self.assertIn("README.md", rels)
+        self.assertIn("llms.txt", rels)
+        problems, _ = docs_lint.lint_staged(repo, rels)
+        self.assertTrue(any("README.md:3" in p and "docs/nope.md" in p for p in problems), problems)
+        self.assertTrue(any("llms.txt:1" in p and "nope.py" in p for p in problems), problems)
 
 
 if __name__ == "__main__":
