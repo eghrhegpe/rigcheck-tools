@@ -6,8 +6,11 @@
 用法：blender -b --factory-startup -P limb_axis.py -- <in> <out> [--bones DEF-foot.L,...]
 """
 import bpy, sys, json
+import os
 import numpy as np
 from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, dst = a[0], a[1]
@@ -21,7 +24,7 @@ arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 mesh = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda m: len(m.data.vertices))
 me = mesh.data
 co = np.array([v.co[:] for v in me.vertices])
-gname = {g.index: g.name for g in mesh.vertex_groups}
+gname = group_name_map(mesh)
 
 dom = np.empty(len(co), dtype=object)
 for i, v in enumerate(me.vertices):

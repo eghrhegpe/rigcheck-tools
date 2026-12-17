@@ -11,9 +11,12 @@
 用法: blender -b x.blend -P asset_precheck.py -- x.blend [--json out.json]
 """
 import json
+import os
 import sys
 
 import bpy
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 
 
 def main(argv):
@@ -49,7 +52,7 @@ def main(argv):
     gname = {}
     over4, mx, tot, over4_all = 0, 0, 0, 0
     for m in meshes:
-        gi = {g.index: g.name for g in m.vertex_groups}
+        gi = group_name_map(m)
         for v in m.data.vertices:
             live = [gi[g.group] for g in v.groups if g.weight > 1e-4]
             n = sum(1 for b in live if b in bones)

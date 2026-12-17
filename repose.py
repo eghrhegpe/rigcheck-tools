@@ -31,6 +31,8 @@ from pathlib import Path
 import bpy
 import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
 from mathutils import Matrix, Vector, kdtree
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.weight import group_name_map  # noqa: E402
 
 ROTS = (90, -90, 180, 0)
 REPOSE_REV = "2026-12-06e"
@@ -107,7 +109,7 @@ def weight_hash(objs):
     h = hashlib.sha256()
     for o in sorted(objs, key=lambda x: x.name):
         h.update(o.name.encode())
-        names = {g.index: g.name for g in o.vertex_groups}
+        names = group_name_map(o)
         for n in sorted(names.values()):
             h.update(n.encode())
         for v in o.data.vertices:
@@ -136,7 +138,7 @@ def weight_source(objs):
     """把若干网格的世界坐标顶点汇成一张 KD，附带 (对象, 顶点号) 反查表。"""
     pts, back, W = [], [], []
     for o in objs:
-        names = {g.index: g.name for g in o.vertex_groups}
+        names = group_name_map(o)
         for v in o.data.vertices:
             pts.append(o.matrix_world @ v.co)
             back.append((o, v.index))

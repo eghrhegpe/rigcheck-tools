@@ -27,6 +27,7 @@ except ImportError:  # 纯函数测试（系统 python）
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from core.weight import group_name_map  # noqa: E402
 
 
 def parse_argv():
@@ -69,7 +70,7 @@ def collect(arm):
     for m in bpy.data.objects:
         if m.type != "MESH":
             continue
-        gname = {g.index: g.name for g in m.vertex_groups}
+        gname = group_name_map(m)
         for v in m.data.vertices:
             for g in v.groups:
                 if g.weight > 0:

@@ -53,6 +53,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from core.weight import group_name_map  # noqa: E402
 
 BAND = (0.04, 0.08)          # hip_crotch / H 的生理带（股骨头 0.53H − 裆 0.47H ≈ 0.06H）
 GAP_MM = (20.0, 90.0)        # 双腿间距带；超出上限的一律当「不是腿」（裙子/裙摆）
@@ -175,7 +176,7 @@ def leg_vertex_cloud(objs, min_w=0.5):
     """腿组顶点的世界坐标。归属规则与 `weight_leg_group` 完全一致，只是保留每个点。"""
     pts = []
     for o in objs:
-        vg = {g.index: g.name for g in o.vertex_groups}
+        vg = group_name_map(o)
         if not vg:
             continue
         mw = o.matrix_world
@@ -253,7 +254,7 @@ def weight_leg_group(objs, min_w=0.5):
     grp = defaultdict(lambda: {"z": [], "n": 0})
     tot = 0
     for o in objs:
-        vg = {g.index: g.name for g in o.vertex_groups}
+        vg = group_name_map(o)
         if not vg:
             continue
         mw = o.matrix_world

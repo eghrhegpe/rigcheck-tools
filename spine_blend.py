@@ -19,6 +19,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.weight import group_index_map  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC, OUT = argv[0], argv[1]
@@ -36,7 +38,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
          key=lambda o: len(o.data.vertices))
 me = ob.data
-gi = {g.name: g.index for g in ob.vertex_groups}
+gi = group_index_map(ob)
 P, Q = [x.strip() for x in PAIR.split("|")]
 S5 = {gi[n] for n in gi if P in n}
 S6 = {gi[n] for n in gi if Q in n}

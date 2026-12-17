@@ -19,6 +19,8 @@ import json
 import re
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.weight import group_name_map  # noqa: E402
 
 
 def _families():
@@ -155,7 +157,7 @@ def main(argv=None):
         zc = np.array([(mw @ v.co).z for v in m.data.vertices])
         H = float(zc.max() - zc.min()) or 1.0
         z0 = float(zc.min())
-        names = {g.index: g.name for g in m.vertex_groups}
+        names = group_name_map(m)
         vz = []
         for v in m.data.vertices:
             best = max(((g.weight, names.get(g.group, "")) for g in v.groups

@@ -7,7 +7,10 @@
 这样跨中线的边两端权重几乎相同 → 天然不撕。等价于一根"取两腿平均位置"的裆骨。
 """
 import bpy, sys, json
+import os
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_index_map  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, dst = argv[0], argv[1]
@@ -40,7 +43,7 @@ zj = thl.head_local[2]                     # 髋关节高度 = 大腿骨 head（
 part = mesh.data.attributes.get("part")
 
 Wm = np.zeros((nv, 3))
-idx = {g.name: g.index for g in mesh.vertex_groups}
+idx = group_index_map(mesh)
 for i, v in enumerate(me.vertices):
     for g in v.groups:
         nm = mesh.vertex_groups[g.group].name

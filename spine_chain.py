@@ -15,8 +15,11 @@ spine.005 0.778–0.859、spine.006 0.859–0.959。
 import bpy
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.weight import group_index_map  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC, OUT = argv[0], argv[1]
@@ -40,7 +43,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
          key=lambda o: len(o.data.vertices))
 me = ob.data
-gi = {g.name: g.index for g in ob.vertex_groups}
+gi = group_index_map(ob)
 z = np.array([(ob.matrix_world @ v.co).z for v in me.vertices])
 zmin = float(z.min())
 H = float(z.max() - zmin)

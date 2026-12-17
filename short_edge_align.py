@@ -8,7 +8,10 @@
     --bones DEF-hips,DEF-spine --th 3.0 --passes 8 [--zmin 0.50 --zmax 0.72]
 """
 import bpy, sys, json
+import os
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_index_map, group_name_map  # noqa: E402
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, dst = a[0], a[1]
@@ -25,8 +28,8 @@ bpy.ops.wm.open_mainfile(filepath=src)
 mesh = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda m: len(m.data.vertices))
 me = mesh.data
 co = np.array([v.co[:] for v in me.vertices])
-gidx = {g.name: g.index for g in mesh.vertex_groups}
-gi = {g.index: g.name for g in mesh.vertex_groups}
+gidx = group_index_map(mesh)
+gi = group_name_map(mesh)
 bidx = [gidx[b] for b in BONES if b in gidx]
 
 # 每个顶点在这两根骨上的权重

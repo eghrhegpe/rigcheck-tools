@@ -9,7 +9,11 @@
 分账是关键：好件也会有 skin/cloth 变号（裙摆扫另一条腿、袖壳互穿），
 判别力全在 **hair**（好件 1 对 / 坏件 16–17 对）。
 """
+import os
+import sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 try:
     from mathutils import Vector, kdtree, bvhtree
 except ModuleNotFoundError:  # pure verdict tests, not the Blender evaluator
@@ -146,7 +150,7 @@ def _dominant(meshes):
     """每件的**主导形变骨**（按权重总量取最大）。用于识别「件名冒充头发」的件。"""
     out = {}
     for m in meshes:
-        names = {g.index: g.name for g in m.vertex_groups}
+        names = group_name_map(m)
         tot = {}
         for v in m.data.vertices:
             for g in v.groups:

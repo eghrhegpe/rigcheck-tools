@@ -22,6 +22,8 @@ import json
 import math
 import pathlib
 from mathutils import Vector
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from core.weight import group_name_map  # noqa: E402
 
 WAIST_BAND = (0.50, 0.62)
 HIP_BAND = (0.42, 0.50)
@@ -49,7 +51,7 @@ def load(path):
 def body_mask(o):
     """裙子/头发是衣服不是身体：量三围必须先把它们从顶点里剔掉，
     否则「臀围」量到的是裙摆外径、「裆高」量到的是裙壳过中线的高度（实测就是 0.461=裙檐）。"""
-    gi = {g.index: g.name for g in o.vertex_groups}
+    gi = group_name_map(o)
     dom = []
     for v in o.data.vertices:
         b, bw = "", -1.0
