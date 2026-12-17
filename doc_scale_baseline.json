@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 32600
+  "total_lines": 31537
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -408,25 +408,9 @@
    "cls": "证据",
    "lines": 66
   },
-  "docs/1024-anonymous_asset_guard_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 33
-  },
-  "docs/1025-viewer_part_terms_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 57
-  },
-  "docs/1026-viewer_stage_modes_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 54
-  },
   "docs/1031-判据选择表_2026-12-06.md": {
    "cls": "证据",
    "lines": 248
-  },
-  "docs/1045-uv_missing_map_hint_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 48
   },
   "docs/1049-判据可视化三条路_2026-12-06.md": {
    "cls": "证据",
@@ -463,14 +447,6 @@
   "docs/1071-骨骼映射五层判据.md": {
    "cls": "证据",
    "lines": 112
-  },
-  "docs/1077-quad_uv_three_way_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/1078-自制UV路线结案_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 49
   },
   "docs/1079-入库链历史问题与改进_2026-12-07.md": {
    "cls": "证据",
@@ -555,10 +531,6 @@
   "docs/1124-deepseek_pure_upstream_reproduction_2026-12-07.md": {
    "cls": "证据",
    "lines": 73
-  },
-  "docs/1125-uv_next_actions_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 334
   },
   "docs/113-seedsan_baseline_tripo_rig_2026-11-28.md": {
    "cls": "证据",
@@ -656,10 +628,6 @@
    "cls": "证据",
    "lines": 61
   },
-  "docs/192-uv_page_three_questions_2026-12-01.md": {
-   "cls": "证据",
-   "lines": 154
-  },
   "docs/2026-12-05-bind_diagnostics_repair.md": {
    "cls": "证据",
    "lines": 61
@@ -692,6 +660,10 @@
    "cls": "证据",
    "lines": 86
   },
+  "docs/2026-12-06-viewer_terms_modes_and_degraded_states.md": {
+   "cls": "证据",
+   "lines": 27
+  },
   "docs/2026-12-07-deepseek_skin_baseline.md": {
    "cls": "证据",
    "lines": 41
@@ -703,6 +675,10 @@
   "docs/2026-12-07-springbone_feasibility.md": {
    "cls": "证据",
    "lines": 38
+  },
+  "docs/2026-12-07-uv_strategy_and_face_atlas_decisions.md": {
+   "cls": "证据",
+   "lines": 39
   },
   "docs/2026-12-07-visual_proof_and_view_selfcheck.md": {
    "cls": "证据",
@@ -928,17 +904,9 @@
    "cls": "证据",
    "lines": 123
   },
-  "docs/727-uv_generation_design_survey_2026-12-02.md": {
-   "cls": "证据",
-   "lines": 217
-  },
   "docs/728-vrm_inject_tool_2026-12-02.md": {
    "cls": "证据",
    "lines": 88
-  },
-  "docs/730-split_skip_uv_2026-12-02.md": {
-   "cls": "证据",
-   "lines": 128
   },
   "docs/734-part_prompt_landscape_2026-12-02.md": {
    "cls": "证据",
