@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6164,
-  "total_lines": 48827
+  "active_lines": 6320,
+  "total_lines": 47971
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -786,7 +786,7 @@
   },
   "docs/1121-view_selfcheck_gate_2026-12-07.md": {
    "cls": "证据",
-   "lines": 451
+   "lines": 96
   },
   "docs/1122-view_selfcheck_multiasset_2026-12-07.md": {
    "cls": "证据",
@@ -1877,19 +1877,19 @@
    "lines": 60
   },
   "docs/917-左右不对称检测与可判定夹具_2026-12-15.md": {
-   "cls": "无头",
-   "lines": 587
+   "cls": "证据",
+   "lines": 86
   },
   "docs/918-账仓分叉审计_2026-12-15.md": {
-   "cls": "无头",
+   "cls": "证据",
    "lines": 193
   },
   "docs/919-table_write增量与指针扫描_2026-12-15.md": {
-   "cls": "无头",
+   "cls": "现役",
    "lines": 78
   },
   "docs/920-provenance接线_critique与toollint_2026-12-15.md": {
-   "cls": "无头",
+   "cls": "现役",
    "lines": 78
   },
   "docs/README.md": {
