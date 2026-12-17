@@ -554,6 +554,12 @@ def _buckets(here: Path, scripts):
     return b
 
 
+def _index_repair(canonical: bool) -> str:
+    if canonical:
+        return "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
+    return "在主仓跑 python3 _rigcheck/run.py table --write 并提交更新后的索引"
+
+
 def check_index(root: Path, here: Path):
     import registry
     if registry.catalog_applies(here):
@@ -1477,7 +1483,7 @@ def _boot_closure(here: Path, depth: int = 2):
 
 
 def check_index_coverage(root: Path, here: Path):
-    """规则 18：`docs/016` 必须覆盖盘上每个根级脚本（2026-12-06）。
+    """规则 18：真工具仓校验同仓 Git 目录；旧树才回退到 docs/016。
 
     文档里一直写着「新脚本没进本表会红（`doctor` 已挂）」，实际没有这条规则——
     实测 278 个脚本里 35 个从未入表（`island_motion_bind` / `xfer_weights` / `smart_*` /
@@ -2773,22 +2779,24 @@ def run(root: Path, here: Path) -> int:
             print(f"toollint/public-layer：{pl['checked']} 件公共层在位、用途可读、扇入未腰斩、"
                   f"启动闭包完整（run.py 顶层依赖 {pl.get('boot_n', 0)} 件）")
 
-    # ── 规则 18：docs/016 覆盖盘上每个脚本（硬）──
+    # ── 规则 18：脚本目录覆盖（硬）──
     icov = check_index_coverage(root, here)
     if icov.get("skipped"):
         print(f"toollint/index-coverage：跳过（{icov['skipped']}）")
     elif icov["error"]:
-        rc = 2   # 找不到 016 = 无从判覆盖，与「覆盖 0」不是一回事（docs/1034）
+        rc = 2   # 无法读取目录或 Git 快照 ≠ 覆盖为零
         refused = True
         print("× " + icov["error"] + "（rc=2，拒绝执行）")
     else:
         if icov.get("noncanonical"):
             rc = 1
-            print("× TOOL_CATALOG.txt 不一致：执行 script_inventory.py --write-catalog")
+            print(f"× TOOL_CATALOG.txt 不一致：{_index_repair(True)}")
+            for path in icov["extra"][:20]:
+                print(f"   - 多余：{path}")
         if icov["missing"]:
             rc = 1
             print(f"× 工具目录未覆盖的脚本 {len(icov['missing'])} 个"
-                  "（执行 script_inventory.py --write-catalog）：")
+                  f"（{_index_repair('noncanonical' in icov)}）：")
             for s in icov["missing"][:20]:
                 print("   - " + s)
             if len(icov["missing"]) > 20:
@@ -3666,8 +3674,6 @@ _TIER_FIX = {
     "check_family_health": "族目录文件必须以 <族名>_ 开头：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用",
     "check_def_drift": "同一模块顶层有同名但签名不同的 def/class：删掉被覆盖的那份或改名",
     "check_tools_registry": "修 _rigcheck/rigcheck_tools.py 的 file/entry：文件不存在就改名/补件，entry 不是真子命令就改对",
-    "check_index": "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt",
-    "check_index_coverage": "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt",
     "check_scripts_increment": "把新脚本登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import",
     "check_hook_integrity": "把 .githooks 钩子按 _rigcheck/hooks/install.sh 装到 core.hooksPath 指向的目录并加可执行位",
 }
@@ -3736,23 +3742,32 @@ def _tier_verdict(name, res):
         return (1 if bad else 0), (f"缺文件 {len(res['missing'])} / 坏 entry {len(res['bad_entry'])}"
                                    f" / 未收编 {res['unreferenced']}")
     if name == "check_index":
+        from registry import CATALOG_NAME
         doc_name, scripts, missing, _temps = res
         if doc_name is None:
             return 0, "无 docs/016（工具仓单独 checkout 属正常）"
-        return (1 if missing else 0), (f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
-                                       + (f"（{'、'.join(missing)}）" if missing else "")
-                                       + (" → 修：在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
-                                          if missing else ""))
+        summary = f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
+        if missing:
+            summary += f"（{'、'.join(missing)}） → 修：{_index_repair(doc_name == CATALOG_NAME)}"
+        return (1 if missing else 0), summary
     if name == "check_index_coverage":
         if res.get("skipped"):
             return 0, f"跳过（{res['skipped']}）"
         if res.get("error"):
             return 2, "判不了：" + res["error"]
-        n, m = res["n_scripts"], len(res["missing"])
-        return (1 if m or res.get("noncanonical") else 0), (f"覆盖 {n - m} / {n}"
-                                 + (f"，多余 {len(res.get('extra', []))} 项或格式不一致" if res.get("noncanonical") and not m else "")
-                                 + (f"，缺：{'、'.join(res['missing'])}"
-                                    " → 修：在工具仓跑 python3 script_inventory.py --write-catalog" if m else ""))
+        missing, extra = res["missing"], res.get("extra", [])
+        n = res["n_scripts"]
+        summary = f"覆盖 {n - len(missing)} / {n}"
+        issues = []
+        if missing:
+            issues.append("缺：" + "、".join(missing))
+        if extra:
+            issues.append("多余：" + "、".join(extra))
+        if res.get("noncanonical") and not issues:
+            issues.append("格式或顺序不一致")
+        if issues:
+            summary += f"，{'；'.join(issues)} → 修：{_index_repair('noncanonical' in res)}"
+        return (1 if issues else 0), summary
     if name == "check_scripts_increment":
         if res.get("skipped"):
             return 0, f"跳过（{res['skipped']}）"
@@ -3927,12 +3942,16 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     # 边界：前后相同**不证明**没发生过「改了又改回」；本检查叫 stability，不叫 atomic。
     import workspace_stability_check as _wsc
     _t1 = _time.perf_counter()
-    _doc = "docs/016-tool_index_2026-11-29.md"
-    _docs = [_doc] if (root / _doc).exists() else []
+    import registry
+    if registry.catalog_applies(here):
+        index_root, index_inputs = here, [registry.CATALOG_NAME]
+    else:
+        index_root = root
+        index_inputs = sorted(p.relative_to(root).as_posix() for p in (root / "docs").glob("016-*.md"))
     # 2026-12-17：合并取证——原来 git_view + content_view(files) + content_view(docs)
     # 每个快照 8 个 git 子进程（×2 快照 = 16 个，实测 ~4.8s）。现在一次取齐并共用
     # 同一次 git status，只有 5 个 git 子进程，且 rels 也直接从这份输出导出（省 2 次 ls-files）。
-    before, rels, _meta = _wsc.snapshot_with_rels(here, root, _docs)
+    before, rels, _meta = _wsc.snapshot_with_rels(here, index_root, index_inputs)
     _t["before"] = _time.perf_counter() - _t1
     # 2026-12-17：banner 的根级/全树/门牌数原来另起 os.walk + 3 个 git 子进程（~1.4s），
     # 数字与刚取到的快照完全同源（实测 root 592 / all 1835 / tracked 1834 / untracked 1 / dirty 2），
@@ -3976,7 +3995,7 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
             print(f"  - {_TIER_TAG[n]}：{hint or '看上面这条规则的输出，把违规项修掉后重跑'}")
     _t["rules"] = _time.perf_counter() - _t2
     _t3 = _time.perf_counter()
-    after, rels_after, _ = _wsc.snapshot_with_rels(here, root, _docs)
+    after, rels_after, _ = _wsc.snapshot_with_rels(here, index_root, index_inputs)
     if rels_after != rels:
         extra = sorted(set(rels_after) ^ set(rels))
         print(f"!! 扫描期受监视 .py 清单变了（{len(extra)} 项，如 {extra[:3]}）")

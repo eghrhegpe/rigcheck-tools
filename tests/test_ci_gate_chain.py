@@ -24,8 +24,6 @@ REQUIRED = [
     ("判据账本", "criteria_audit.py --check"),
     ("同名模块", "dup_gate.py --check"),
     ("生成块", "run.py table main --check"),
-    ("跨仓输入取证", "checkout_refs.py record --scope gate"),
-    ("绑定输入取证", "checkout_refs.py record --scope binding"),
     # 2026-12-17 补钉：12-16 新接的本地闸此前只在 pre-commit paths 段，SKIP 即永久跳过。
     ("术语歧义", "term_lint.py main"),
     ("文档规模", "doc_scale.py main --check"),
@@ -76,6 +74,16 @@ def main():
             if step.get("uses", "").startswith("actions/checkout@"):
                 if not str(step.get("with", {}).get("ref", "")).startswith("${{ needs.checkout-refs.outputs."):
                     fails.append(job + " 有 checkout 未固定提交")
+    ref_commands = {
+        "checkout-refs": "python3 core/ci_checkout_refs.py plan",
+        "gate": "python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out gate-workspace.json",
+        "bpy-bind": "python3 main/_rigcheck/core/ci_checkout_refs.py record --scope binding --out binding-workspace.json",
+    }
+    for job, command in ref_commands.items():
+        if not any(step.get("run") == command for step in wf["jobs"][job]["steps"]):
+            fails.append(f"{job} 缺少版本取证命令：{command}")
+    if not (HERE / "core" / "ci_checkout_refs.py").is_file():
+        fails.append("版本取证命令指向不存在的脚本")
     gsteps = wf["jobs"]["gate"]["steps"]
     gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
     if len(gated) < 20:

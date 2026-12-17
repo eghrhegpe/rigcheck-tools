@@ -50,6 +50,21 @@ class TestTierVerdictMessages(unittest.TestCase):
             self.assertIn(s, msg)
         self.assertIn("table --write", msg)
 
+    def test_catalog_hint_covers_missing_and_noncanonical(self):
+        res = {"error": "", "n_scripts": 3, "missing": [], "extra": ["old.py"],
+               "noncanonical": True}
+        rc, msg = toollint._tier_verdict("check_index_coverage", res)
+        self.assertEqual(rc, 1)
+        self.assertIn("old.py", msg)
+        self.assertIn("script_inventory.py --write-catalog", msg)
+        self.assertNotIn("table --write", msg)
+        res["missing"] = ["new.py"]
+        rc, msg = toollint._tier_verdict("check_index_coverage", res)
+        self.assertEqual(rc, 1)
+        self.assertIn("new.py", msg)
+        self.assertIn("old.py", msg)
+        self.assertIn("script_inventory.py --write-catalog", msg)
+
     def test_scripts_increment_names_the_scripts(self):
         res = {"skipped": "", "error": "", "new_unregistered": ["breadth_manifest", "devcheck"],
                "stock_unregistered": ["face_crop", "uv_iris_px"]}

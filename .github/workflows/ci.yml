@@ -67,7 +67,7 @@ jobs:
           REPLAY_REPORTS: ${{ inputs.reports_sha }}
           REPLAY_DIST: ${{ inputs.dist_sha }}
           REPLAY_ASSETS: ${{ inputs.assets_sha }}
-        run: python3 .github/scripts/checkout_refs.py plan
+        run: python3 core/ci_checkout_refs.py plan
 
   gate:
     needs: checkout-refs
@@ -120,7 +120,7 @@ jobs:
           PIN_REPORTS: ${{ needs.checkout-refs.outputs.reports }}
           PIN_DIST: ${{ needs.checkout-refs.outputs.dist }}
           PIN_ASSETS: ${{ needs.checkout-refs.outputs.assets }}
-        run: python3 main/_rigcheck/.github/scripts/checkout_refs.py record --scope gate --out gate-workspace.json
+        run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out gate-workspace.json
       - name: Publish gate input receipt
         uses: actions/upload-artifact@v4
         with:
@@ -652,7 +652,7 @@ jobs:
         env:
           PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
           PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
-        run: python3 main/_rigcheck/.github/scripts/checkout_refs.py record --scope binding --out binding-workspace.json
+        run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope binding --out binding-workspace.json
       - name: Publish binding input receipt
         uses: actions/upload-artifact@v4
         with:

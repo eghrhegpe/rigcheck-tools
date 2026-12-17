@@ -1,4 +1,6 @@
 """Standalone tool catalog is checked on the same Git snapshot as the tools."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -10,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import docgen
 import registry
+import rule_contract
 import toollint
 
 
@@ -56,6 +59,31 @@ class ToolCatalog(unittest.TestCase):
             (repo / registry.CATALOG_NAME).unlink()
             self.assertTrue(registry.check_catalog(repo)["error"], "missing catalog must not turn into SKIP")
             self.assertTrue(toollint.check_index_coverage(repo, repo)["error"], "standalone gate must refuse missing catalog")
+
+    def test_fast_gate_refuses_catalog_edited_during_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.git(repo, "init", "-q")
+            (repo / "rigcheck_tools.py").touch()
+            self.git(repo, "add", "rigcheck_tools.py")
+            registry.write_catalog(repo)
+            self.git(repo, "add", registry.CATALOG_NAME)
+            self.git(repo, "-c", "user.name=Test", "-c", "user.email=t@example.invalid", "commit", "-qm", "initial")
+            catalog = repo / registry.CATALOG_NAME
+            baseline = catalog.read_text()
+            catalog.write_text(baseline + "# before\n")
+
+            def run_rule(*_):
+                # Both snapshots say "modified"; raw Git status alone misses this.
+                catalog.write_text(baseline + "# during\n")
+                return {"n_scripts": 1, "missing": [], "noncanonical": False, "error": ""}
+
+            with patch.object(rule_contract, "fast_rules", return_value={"check_index_coverage"}), \
+                    patch.object(toollint, "_tier_call", side_effect=run_rule), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = toollint.run_tier(repo, repo)
+            self.assertEqual(rc, 2)
+            self.assertIn("内容变了[docs]：TOOL_CATALOG.txt", out.getvalue())
 
     def test_main_docs_snapshot_is_not_regenerated(self):
         with tempfile.TemporaryDirectory() as tmp:
