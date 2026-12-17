@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 28140
+  "total_lines": 28080
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -624,10 +624,6 @@
    "cls": "证据",
    "lines": 51
   },
-  "docs/2026-12-08-docs_convergence_plan.md": {
-   "cls": "证据",
-   "lines": 70
-  },
   "docs/2026-12-08-external_mesh_qa_checkers.md": {
    "cls": "证据",
    "lines": 58
@@ -650,7 +646,7 @@
   },
   "docs/2026-12-08-pipeline_hubs.md": {
    "cls": "证据",
-   "lines": 388
+   "lines": 398
   },
   "docs/2026-12-08-shot_code_convergence_plan.md": {
    "cls": "证据",
