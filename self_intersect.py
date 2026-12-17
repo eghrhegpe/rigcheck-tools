@@ -265,6 +265,11 @@ def _penetration_depth(pa, pb, eps):
     return _penetration_components(pa, pb, eps)[0]
 
 
+def _evidence_length(value):
+    """Keep the usual precision, but do not serialize a measurement as zero."""
+    return round(value, 6) or float(value)
+
+
 def _pair_kind(pa, pb, eps):
     """一对不相邻三角形的关系判定。返回 (kind, pos)。
 
@@ -305,11 +310,17 @@ def _pair_kind(pa, pb, eps):
         d, _seg = _farthest([pt for _, pt in hits_pts])
         depth, pen, out = _penetration_components(pa, pb, eps)
         ex = dict(bary=round(float(bx), 4),
-                  line_len=round(d, 6) if d > eps else 0.0,
-                  depth=round(depth, 6),
-                  pen_depth=round(pen, 6), out_depth=round(out, 6),
+                  line_len=_evidence_length(d) if d > eps else 0.0,
+                  depth=_evidence_length(depth),
+                  pen_depth=_evidence_length(pen), out_depth=_evidence_length(out),
                   via="edge" if d <= eps else "edge_segment",
                   hits=len(hits_pts))
+        # The edge-ray can report an interior hit even when this pair supplies
+        # neither a segment above tolerance nor a measurable depth. Keep the
+        # point as a contact candidate, not as evidence of edge penetration.
+        if bx <= BARY_INSIDE and d <= eps and depth == 0.0:
+            ex["via"] = "tangent"
+            return "CONTACT", ref, ex
         return ("TRANSVERSE" if bx > BARY_INSIDE else "EDGE_PIERCE"), ref, ex
 
     if len(touches) < 2:
@@ -351,9 +362,9 @@ def _pair_kind(pa, pb, eps):
         # 临界量必须进证据：「正好越过 0.01」与「整条边扎透」在报告里要能分开看，
         # 否则阈值一改，穿模数的来源就查不清了（不调阈值让自己好看，把分布摆出来）。
         depth, pen, out = _penetration_components(pa, pb, eps)
-        ex = dict(bary=round(float(max(bxa, bxb)), 4), line_len=round(ll, 6),
-                  depth=round(depth, 6),
-                  pen_depth=round(pen, 6), out_depth=round(out, 6),
+        ex = dict(bary=round(float(max(bxa, bxb)), 4), line_len=_evidence_length(ll),
+                  depth=_evidence_length(depth),
+                  pen_depth=_evidence_length(pen), out_depth=_evidence_length(out),
                   via="segment", hits=len(hits_pts))
         return ("TRANSVERSE" if max(bxa, bxb) > BARY_INSIDE else "EDGE_PIERCE"), mid, ex
     return "CONTACT", touches[0], dict(bary=0.0, line_len=None, via="point", hits=len(hits_pts))
