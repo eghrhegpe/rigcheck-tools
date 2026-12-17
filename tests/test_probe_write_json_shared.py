@@ -1,0 +1,47 @@
+# -*- coding: utf-8 -*-
+"""探针报告写盘复用 proc_io.write_json：防再抄手写 open+makedirs+json.dump。"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import proc_io  # noqa: E402
+
+
+def test_scripts_bind_canonical_writer():
+    for name in ("nonmanifold_vertex", "quad_orient", "s3_pick", "si_split"):
+        mod = __import__(name)
+        assert getattr(mod, "write_json") is proc_io.write_json, name
+        src = (HERE / (name + ".py")).read_text(encoding="utf-8")
+        assert "json.dump(" not in src, name
+
+
+def test_writer_creates_parent_and_indented_utf8():
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "nested" / "report.json"
+        proc_io.write_json(out, {"名字": "测试", "n": 1}, indent=1)
+        raw = out.read_text(encoding="utf-8")
+        assert "名字" in raw and "\n " in raw
+        assert json.loads(raw) == {"名字": "测试", "n": 1}
+
+
+CASES = [("四脚本绑定同一写盘函数", test_scripts_bind_canonical_writer),
+         ("创建父目录与 UTF-8 缩进", test_writer_creates_parent_and_indented_utf8)]
+
+if __name__ == "__main__":
+    bad = 0
+    for name, fn in CASES:
+        try:
+            fn()
+            print("  OK " + name)
+        except Exception as e:
+            print("  FAIL %s: %s: %s" % (name, type(e).__name__, e))
+            bad += 1
+    print("probe write_json 共享 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
+    sys.exit(1 if bad else 0)

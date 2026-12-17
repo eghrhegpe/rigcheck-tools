@@ -50,6 +50,7 @@ if _HERE not in sys.path:
 if os.path.join(_HERE, "part") not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 
+from proc_io import write_json
 from core.cli import parse_probe_args as parse_argv
 
 REV = 1
@@ -255,10 +256,8 @@ def main(argv=None):
                   % ("/".join(undom), " > ".join(TIEBREAK), _tiebreak([r for r in alive if r["stem"] in undom])))
     if kv.get("json"):
         out = os.path.abspath(kv["json"])
-        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump({"tool": "s3_pick", "rev": REV, "rows": rows,
-                       "dead": dead, "tiebreak_order": list(TIEBREAK)}, f, ensure_ascii=False, indent=1)
+        write_json(out, {"tool": "s3_pick", "rev": REV, "rows": rows,
+                         "dead": dead, "tiebreak_order": list(TIEBREAK)}, indent=1)
         print("→ %s" % out)
     return 0
 

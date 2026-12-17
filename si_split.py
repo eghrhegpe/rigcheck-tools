@@ -52,7 +52,6 @@
 from __future__ import annotations
 
 import collections
-import json
 import os
 import sys
 
@@ -63,6 +62,7 @@ _PARTS = os.path.join(_HERE, "part")
 if _PARTS not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 
+from proc_io import write_json
 from core.cli import parse_probe_args as parse_kv_argv
 from core.geom import edge_scale_mm as _edge_scale_mm
 
@@ -247,9 +247,7 @@ def main(argv=None):
                  t["hits"], 100 * t["depth_rel_p50"]))
     if kv.get("json"):
         out = os.path.abspath(kv["json"])
-        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(out, r, indent=1)
         print("        → %s" % out)
     return 0
 

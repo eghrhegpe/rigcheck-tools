@@ -41,7 +41,6 @@
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 
@@ -50,6 +49,7 @@ for _p in (_HERE, os.path.join(_HERE, "part"), os.path.join(_HERE, "core")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from proc_io import write_json
 from core.cli import parse_probe_args as parse_argv
 
 DETECTOR_ID = "L0-06_NONMANIFOLD_VERTEX"
@@ -201,11 +201,9 @@ def main(argv=None):
 
     if kv.get("json"):
         out = os.path.abspath(kv["json"])
-        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         payload = results[0] if len(results) == 1 else {"detector_id": DETECTOR_ID,
                                                         "revision": REVISION, "results": results}
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=1)
+        write_json(out, payload, indent=1)
         print("    → %s" % out)
     return 0
 
