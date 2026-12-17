@@ -33,6 +33,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -257,6 +258,49 @@ class DiscriminationAudit(unittest.TestCase):
         r = self._gate(n)
         row = self._row(r, "BURIED_SHEET")
         self.assertEqual(row["level"], "PASS", row["detail"])
+
+    def test_self_intersection_exception_is_unverified(self):
+        import self_intersect
+        _box(os.path.join(self.tmp, "exception.obj"))
+        with patch.object(self_intersect, "check_file", side_effect=RuntimeError("negative control")):
+            report = self._gate("exception.obj")
+        self.assertIn("SELF_INTERSECT", report["unverified"])
+        self.assertEqual(self._row(report, "SELF_INTERSECT")["exec"], "UNVERIFIED")
+
+    def test_self_intersection_over_budget_is_unverified(self):
+        import self_intersect
+        _box(os.path.join(self.tmp, "overflow.obj"))
+        raw = {"triangles": 12, "candidate_overflow": True, "candidate_pairs_total": 5000000}
+        with patch.object(self_intersect, "check_file", return_value=raw):
+            report = self._gate("overflow.obj")
+        self.assertIn("SELF_INTERSECT", report["unverified"])
+
+    def test_shell_controls_match_in_obj_and_glb(self):
+        import trimesh
+        from part import part_peek
+
+        outside = [(-0.3, 0.5, -0.05), (0.3, 0.5, -0.05), (0.3, 0.5, 0.05), (-0.3, 0.5, 0.05)]
+        across = [(x, 0.0, z) for x, _, z in outside]
+        _two_boxes(os.path.join(self.tmp, "both_dup.obj"), off=(0.0, 0.0, 0.0))
+        fixtures = (
+            ("both_dup.obj", "DUP_SHELL", "BLOCKED"),
+            (self._nested("both_nested.obj"), "INNER_SHELL", "PASS_WITH_LIMITS"),
+            (self._sheet_in_box("both_across.obj", across), "BURIED_SHEET", "PASS_WITH_LIMITS"),
+            (self._sheet_in_box("both_out.obj", outside), "BURIED_SHEET", "PASS"),
+        )
+        for name, rule, level in fixtures:
+            with self.subTest(name=name, rule=rule):
+                _, xyz, polygons = part_peek.load_obj(os.path.join(self.tmp, name))
+                tris = [[p[0] - 1, p[i] - 1, p[i + 1] - 1]
+                        for p in polygons for i in range(1, len(p) - 1)]
+                m = trimesh.Trimesh(vertices=list(zip(*xyz)), faces=tris, process=False)
+                tri_obj = name.replace(".obj", "_tri.obj")
+                tri_glb = name.replace(".obj", "_tri.glb")
+                m.export(os.path.join(self.tmp, tri_obj))
+                m.export(os.path.join(self.tmp, tri_glb))
+                for exported in (tri_obj, tri_glb):
+                    row = self._row(self._gate(exported), rule)
+                    self.assertEqual(row["level"], level, (exported, row))
 
     # ── T7 穿透深度四档（2/5/20 mm，矩阵 L2-04）───────────────
     def test_T7_band_classifier_counts_exactly(self):

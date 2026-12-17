@@ -237,13 +237,14 @@ def severity_tag_of(p, severity):
     return "TOPOLOGY"
 
 
-def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="character"):
+def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="character", *, mesh=None):
     """焊 0.1mm 后按连通块逐件体检。返回部件列表（按顶点数降序）+ 全模型汇总。
 
     vertex_maps=True 时额外返回三份**逐原始顶点**数组，供 obj_three.py 纯 Python 出
     three.js 几何（连通件分色 = components 每件一个下标，与 parts[] 同序）：
       vertex_comp[v] = 该原始顶点所属件在 parts 里的下标（0..len(parts)-1）
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
+    mesh 可传 load_mesh() 的结果，避免调用方已读取几何时再解析。
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
     with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。s3gate 不消费该字段，
     只为省掉 0.3s；单独跑 part_peek 仍默认 True，输出不变。
@@ -262,7 +263,7 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="chara
             ys = [c[1] for c in coords]
             zs = [c[2] for c in coords]
     else:
-        nv, (xs, ys, zs), faces = load_mesh(path)
+        nv, (xs, ys, zs), faces = load_mesh(path) if mesh is None else mesh
         coords = list(zip(xs, ys, zs))
         # 焊接映射：0.1mm 网格量化（公共版 weld_remap，R17-F5——与 obj_peek 同源同口径）
         remap = weld_remap(xs, ys, zs)
