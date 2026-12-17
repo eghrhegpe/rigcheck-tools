@@ -512,7 +512,7 @@ def _render_docs_index(root: Path, truth: dict) -> str:
         m = re.match(r"(\d+)", item[0])
         return (int(m.group(1)) if m else 10 ** 9, item[0])
 
-    rows = ["| 文档 | 是什么 | 服役 | 来源 | 状态 |", "|---|---|---|---|---|"]
+    rows = ["| 文档 | 主张 | 服役 | 证据 | 状态 |", "|---|---|---|---|---|"]
     n_act = n_evi = n_arc = 0
     for name, h in sorted(entries.items(), key=key):
         svc = h.get("服役") or "现役"
