@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27808
+  "total_lines": 27806
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -628,17 +628,13 @@
    "cls": "现役",
    "lines": 267
   },
-  "docs/2026-12-17-asset-use-tier-acceptance-contract.md": {
-   "cls": "证据",
-   "lines": 124
-  },
-  "docs/2026-12-17-region-semantic-binding-proposal.md": {
-   "cls": "证据",
-   "lines": 47
-  },
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
    "lines": 88
+  },
+  "docs/2026-12-17-use_tier_and_region_semantic_proposals.md": {
+   "cls": "证据",
+   "lines": 169
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
