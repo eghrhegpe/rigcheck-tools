@@ -321,7 +321,7 @@ def solo_action(arm, act, nla_map):
     return False, slot
 
 
-def export_glb(out_path, *, animation_mode=None, def_bones=True):
+def export_glb(out_path, *, animation_mode=None, def_bones=True, part_attr=True):
     """交付 GLB 导出（deform-only 骨、≤4 影响、Y-up、不应用修改器）。
 
     收敛 Tripo 线 5 处逐字重复的导出参数（tripo_anim_apply / tripo_finale /
@@ -332,15 +332,45 @@ def export_glb(out_path, *, animation_mode=None, def_bones=True):
     （多动作分轨导出）需要，单 NLA 轨交付传默认。`def_bones=False` 保留全骨不剪树
     ——deform-only 会把经 MCH/ORG 过桥的 DEF 骨变成新根（Koharu 11 根、芭芭拉多根），
     `vrm_inject` 要单根，故 VRM 线必须走这条（五十轮）。
+
+    2026-12-17：交付件随 GLB 带 `_PART`（源 mesh 的 `part` POINT 整型分区 → 自定义
+    属性 `_PART`，glTF 导出器只认 `_` 前缀）。它让"不拆件也要按部件选顶点"在交付件
+    上可用：莲 v24 实测 78,549 点 / 103 值，POSITION 等共有属性字节全同，glb_gate /
+    s3gate / glb_probe deform 读数零变化，体积 +3.1%（314 KB）。临时 `_PART` 导出后
+    移除，不污染 blend；`export_attributes=True` 对无 `_PART` 的件逐字节无影响（同件
+    重导 sha 不变）。`part_attr=False` 可关掉拷贝（排障/旧口径用）。
     """
     import bpy
 
+    temp_parts = []
+    if part_attr:
+        for ob in list(bpy.context.selected_objects or []):
+            me = getattr(ob, "data", None)
+            if getattr(ob, "type", "") != "MESH" or me is None:
+                continue
+            attrs = getattr(me, "attributes", None)
+            if attrs is None:
+                continue
+            src = attrs.get("part")
+            if src is None or src.domain != "POINT" or attrs.get("_PART") is not None:
+                continue
+            vals = [0] * len(src.data)
+            src.data.foreach_get("value", vals)
+            dst = attrs.new("_PART", "INT", "POINT")
+            dst.data.foreach_set("value", vals)
+            temp_parts.append((attrs, dst))
+
     kw = dict(filepath=out_path, export_format="GLB", use_selection=True,
               export_def_bones=bool(def_bones), export_apply=False,
-              export_animations=True, export_skins=True, export_yup=True)
+              export_animations=True, export_skins=True, export_yup=True,
+              export_attributes=True)
     if animation_mode is not None:
         kw["export_animation_mode"] = animation_mode
-    bpy.ops.export_scene.gltf(**kw)
+    try:
+        bpy.ops.export_scene.gltf(**kw)
+    finally:
+        for attrs, dst in temp_parts:
+            attrs.remove(dst)
 
 
 def pick_biggest_mesh(meshes):
