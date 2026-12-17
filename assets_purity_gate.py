@@ -14,26 +14,42 @@ v17/v19/v20 用一个不在黑名单里的目录名 `绑定基线/` 就绕过去
 
 用法：
     python assets_purity_gate.py [root] [--json out.json] [--quiet]
-退码：有 FAIL → 1，否则 0。
+退码：有 FAIL → 1，无法读取暂存区 → 2，否则 0。
 """
-import argparse, json, os, struct, sys
+import argparse, json, os, struct, subprocess, sys
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 
 SKIP_DIRS = {".git", "node_modules", "upstream", "__pycache__"}
 
 
+def _read_glb_header(f):
+    magic, ver, total = struct.unpack("<III", f.read(12))
+    if magic != 0x46546C67:
+        return None
+    clen, ctype = struct.unpack("<II", f.read(8))
+    if ctype != 0x4E4F534A:
+        return None
+    return json.loads(f.read(clen).decode("utf-8"))
+
+
 def read_glb_json(path):
     with open(path, "rb") as f:
-        magic, ver, total = struct.unpack("<III", f.read(12))
-        if magic != 0x46546C67:
-            return None
-        clen, ctype = struct.unpack("<II", f.read(8))
-        if ctype != 0x4E4F534A:
-            return None
-        return json.loads(f.read(clen).decode("utf-8"))
+        return _read_glb_header(f)
 
 
-def check_one(p, rel):
+def _read_staged_glb(root, rel):
+    # Inspect the blob being committed; stop reading after the JSON chunk,
+    # rather than buffering the geometry/textures for every GLB.
+    with subprocess.Popen(["git", "-C", root, "cat-file", "blob", ":" + rel],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p:
+        try:
+            return _read_glb_header(p.stdout)
+        finally:
+            if p.poll() is None:
+                p.terminate()
+
+
+def check_one(p, rel, *, glb_reader=read_glb_json):
     """单文件判定 → (统计键, fail 或 None)。目录扫描与 --staged 共用同一份判据。"""
     low = p.lower()
     if low.endswith(".blend"):
@@ -45,7 +61,7 @@ def check_one(p, rel):
     if not low.endswith(".glb"):
         return None, None
     try:
-        g = read_glb_json(p)
+        g = glb_reader(p)
     except Exception as e:                                  # 坏容器本身就是问题
         return "glb", {"rule": "F3", "file": rel, "why": f"GLB 解析失败: {e}"}
     if g is None:
@@ -82,10 +98,13 @@ def scan(root):
 
 def staged_files(root):
     """git 暂存区新增/修改（含改名后的新名）文件，NUL 分隔避免空格/中文路径踩坑。"""
-    import subprocess
-    r = subprocess.run(["git", "-C", root, "diff", "--cached", "--name-only", "-z",
-                        "--diff-filter=ACMR"], capture_output=True)
-    return [f for f in r.stdout.decode("utf-8", "surrogateescape").split("\0") if f]
+    top = subprocess.check_output(["git", "-C", root, "rev-parse", "--show-toplevel"],
+                                  stderr=subprocess.DEVNULL)
+    if os.path.realpath(os.fsdecode(top.rstrip(b"\n"))) != os.path.realpath(root):
+        raise ValueError("必须从资源仓根目录读取暂存区")
+    raw = subprocess.check_output(["git", "-C", root, "diff", "--cached", "--name-only", "-z",
+                                   "--diff-filter=ACMR", "--"], stderr=subprocess.DEVNULL)
+    return [os.fsdecode(f) for f in raw.split(b"\0") if f]
 
 
 def main():
@@ -98,14 +117,15 @@ def main():
                     help="只判 git 暂存区里新增/修改的文件（pre-commit hook 用）")
     a = ap.parse_args()
     if a.staged:
-        files = staged_files(a.root)
+        try:
+            files = staged_files(a.root)
+        except (OSError, ValueError, subprocess.CalledProcessError) as e:
+            print(f"资源区纯度闸拒判：无法读取暂存区（{e}）", file=sys.stderr)
+            return 2
         fails, stats = [], {"obj": 0, "glb": 0, "glb_no_skin": 0, "fbx": 0, "blend": 0,
                             "source_with_rig": 0, "staged": len(files)}
         for rel in files:
-            p = os.path.join(a.root, rel)
-            if not os.path.exists(p):
-                continue
-            key, fail = check_one(p, rel)
+            key, fail = check_one(rel, rel, glb_reader=lambda path: _read_staged_glb(a.root, path))
             if key:
                 stats[key] = stats.get(key, 0) + 1
                 if key in ("glb_no_skin", "source_with_rig"):
