@@ -4,6 +4,7 @@
 marker 与父提交对不上也判 BYPASS（并发/改写提交链）。
 """
 import os, subprocess, sys, tempfile, unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BL = os.path.join(HERE, "hooks", "bypass_log.py")
@@ -30,9 +31,9 @@ def mkrepo():
         p = os.path.join(d, ".git", "hooks", phase)
         with open(p, "w") as f:
             f.write('#!/bin/sh\nexec %s %s %s --root "$(git rev-parse --show-toplevel)" '
-                    '--log "%s"\n' % (sys.executable, BL, phase.split("-")[0], log))
+                    '--log "%s" --session "$PPID"\n' % (sys.executable, BL, phase.split("-")[0], log))
         os.chmod(p, 0o755)
-    open(os.path.join(d, "a.txt"), "w").write("1")
+    Path(d, "a.txt").write_text("1", encoding="utf-8")
     g("git", "add", "a.txt")
     g("git", "commit", "-q", "-m", "init")
     return d, log
@@ -41,15 +42,14 @@ def mkrepo():
 class T(unittest.TestCase):
     def setUp(self):
         self.d, self.log = mkrepo()
-        # init 那次已经过一遍 hook：marker 指向 init 的父（空），post 判定 BYPASS 属预期噪声，先清掉
-        if os.path.exists(self.log):
-            os.remove(self.log)
+        self.assertFalse(os.path.exists(self.log), "初始提交不应报绕闸")
 
     def lines(self):
-        return open(self.log).read().splitlines() if os.path.exists(self.log) else []
+        return Path(self.log).read_text(encoding="utf-8").splitlines() if os.path.exists(self.log) else []
 
-    def commit(self, msg, skip=False, noverify=False, env=None):
-        open(os.path.join(self.d, "a.txt"), "a").write(msg)
+    def commit(self, msg, skip=False, noverify=False, env=None, amend=False):
+        with open(os.path.join(self.d, "a.txt"), "a", encoding="utf-8") as fp:
+            fp.write(msg)
         subprocess.run(["git", "add", "a.txt"], cwd=self.d, capture_output=True, env=clean_env())
         e = clean_env(); e.pop("SKIP_PRECOMMIT", None); e.update(env or {})
         if skip:
@@ -57,11 +57,40 @@ class T(unittest.TestCase):
         args = ["git", "commit", "-q", "-m", msg]
         if noverify:
             args.insert(2, "--no-verify")
-        subprocess.run(args, cwd=self.d, capture_output=True, text=True, env=e)
+        if amend:
+            args.insert(2, "--amend")
+        result = subprocess.run(args, cwd=self.d, capture_output=True, text=True, env=e)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_normal_commit_writes_nothing(self):
         self.commit("正常提交")
         self.assertEqual(self.lines(), [])
+
+    def test_amend_root_and_non_root_writes_nothing(self):
+        self.commit("root amend", amend=True)
+        self.commit("normal")
+        self.commit("non-root amend", amend=True)
+        self.assertEqual(self.lines(), [])
+
+    def test_amend_noverify_still_backfilled(self):
+        self.commit("normal")
+        self.commit("amend without verification", amend=True, noverify=True)
+        self.assertEqual(len(self.lines()), 1)
+        self.assertIn("BYPASS", self.lines()[0])
+
+    def test_rejected_attempt_does_not_authorize_later_commit(self):
+        hook = os.path.join(self.d, ".git", "hooks", "commit-msg")
+        with open(hook, "w", encoding="utf-8") as stream:
+            stream.write("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        p = subprocess.run(["git", "commit", "--amend", "-m", "rejected"], cwd=self.d,
+                           capture_output=True, env=clean_env())
+        self.assertNotEqual(p.returncode, 0)
+        p = subprocess.run(["git", "commit", "--amend", "--no-verify", "-m", "not verified"], cwd=self.d,
+                           capture_output=True, env=clean_env())
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(self.lines()), 1)
+        self.assertIn("BYPASS", self.lines()[0])
 
     def test_skip_logged_with_subject_and_staged_count(self):
         self.commit("带跳过的提交", skip=True)
@@ -144,7 +173,7 @@ class PrePushT(unittest.TestCase):
         r = subprocess.run([sys.executable, BL, "prepush", "--root", d, "--log", log],
                            capture_output=True, text=True, env=clean_env())
         self.assertEqual(r.returncode, 0, r.stderr)
-        ls = open(log, encoding="utf-8").read().splitlines()
+        ls = Path(log).read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(ls), 1, ls)
         self.assertTrue(ls[0].startswith("SKIP_PREPUSH=1 "), ls[0])
         self.assertIn("init", ls[0])                       # 最近一条提交标题来自 HEAD
@@ -167,7 +196,7 @@ class PrePushT(unittest.TestCase):
         e = clean_env({"SKIP_PREPUSH": "1"})
         subprocess.run(["git", "push", "--dry-run", "origin", "HEAD"], cwd=d,
                        capture_output=True, text=True, env=e)
-        ls = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
+        ls = Path(log).read_text(encoding="utf-8").splitlines() if os.path.exists(log) else []
         self.assertEqual(len(ls), 1, ls)
         self.assertTrue(ls[0].startswith("SKIP_PREPUSH=1 "), ls[0])
 

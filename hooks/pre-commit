@@ -12,23 +12,21 @@
 #   2 uf         并查集台账          UF_GATE 默认 1    → exit 4
 #   3 paths      staged 路径归属     恒拦              → exit 1
 #   4 smoke      启动冒烟            SMOKE_GATE 默认 0 → exit 2   （要真起 Blender，留 CI/人工）
-#   5 table      生成块新鲜度         TABLE_GATE 默认 1 → exit 2   （只在增删根级脚本时触发，3.3s）
+#   5 table      本仓工具目录         TABLE_GATE 默认 1 → exit 2   （新增/删除脚本或修改目录）
 #   6 inventory  新增未收编           INVENTORY_GATE 默认 1 → exit 2 （只在新增根级脚本时触发，4.9s）
 #   7 thresholds 阈值散落            THRESHOLD_GATE 默认 1 → exit 3 （1.4s）
 # 嫌慢就设对应 GATE=0 或 SKIP_PRECOMMIT=1（都留痕）；默认 0 的只有 smoke。
 # 装法：sh hooks/install.sh（工具仓）或 sh _rigcheck/hooks/install.sh（主仓）
 root=$(git rev-parse --show-toplevel) || exit 0
 
-# 后门留痕（ADR-009 §二十.226）：SKIP_PRECOMMIT=1 与 --no-verify 都记一笔（后者由 post-commit 反查）
+# 审计回执只在下面检查结束后写；post-commit 负责记录实际提交。
 _bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/bypass_log.py"
-[ -f "$_bl" ] && python3 "$_bl" pre --root "$root" --log "$root/precommit_skips.log" >/dev/null 2>&1
 
 # ── 一次算清「本次暂存了什么」 ──
 # 原来每个阶段各跑一次 `git diff --cached`（7 次子进程）。pre-commit 期间 index 不会变，
 # 算一次就够；也保证七个阶段看到的是同一份名单（并行时这点尤其重要）。
 staged_acm=$(git diff --cached --name-only --diff-filter=ACM)
 staged_py=$(printf '%s\n' "$staged_acm" | grep -E '\.py$')
-staged_ad_root=$(git diff --cached --name-only --diff-filter=AD | grep -E '^[^/]+\.py$')
 staged_add_root=$(git diff --cached --name-only --diff-filter=A | grep -E '^[^/]+\.py$')
 staged_uf=$(printf '%s\n' "$staged_acm" | grep -E '(\.py$|topo_uf_sites\.json|docs/1204-)')
 
@@ -99,27 +97,20 @@ stage_smoke() {
 }
 
 stage_table() {
-  # ── 生成块新鲜度（2026-12-12）──
-  # 工具仓每加一件根级脚本，主仓 docs/016 的工具索引就过期一次。
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
-  [ -n "$staged_ad_root" ] || return 0
-  main=""
-  [ -d "$root/../docs" ] && main=$(cd "$root/.." && pwd)
-  [ -z "$main" ] && [ -d "$root/docs" ] && main="$root"
-  table_py="$root/_rigcheck/run.py"
-  [ -f "$table_py" ] || table_py="$root/run.py"
-  [ -n "$main" ] && [ -f "$table_py" ] || return 0
-  # 本段只在「新增/删除根级 .py」时触发，此时可能变的只有脚本清单与计数三块。
-  python3 "$table_py" table "$main" --check \
-    --only tool-index,tool-count,tool-count-short 2>&1
+  inv="$root/script_inventory.py"
+  [ -f "$inv" ] || return 0
+  if git diff --cached --no-renames --name-only --diff-filter=AD | grep -qE '\.py$' ||
+     git diff --cached --name-only -- TOOL_CATALOG.txt | grep -q .; then
+    python3 "$inv" --check-staged-catalog 2>&1
+  fi
 }
 
 stage_inventory() {
-  inv="$root/_rigcheck/script_inventory.py"
-  [ -f "$inv" ] || inv="$root/script_inventory.py"
   [ -n "$staged_add_root" ] || return 0
-  [ -f "$inv" ] || return 0
-  python3 "$inv" --check-baseline --quiet 2>&1
+  tool="$root/toollint.py"
+  [ -f "$tool" ] || return 0
+  python3 "$tool" --fast 2>&1
 }
 
 stage_thresholds() {
@@ -184,11 +175,9 @@ report_smoke() {
 }
 
 report_table() {
-  tout=$(printf '%s\n' "$(out_of table)" | grep -E '^× ' | head -5)
-  if [ -n "$tout" ]; then
-    echo "生成块过期（工具仓增删了根级脚本，主仓文档没跟上）：" >&2
-    printf '%s\n' "$tout" >&2
-    echo "修：cd $main && python _rigcheck/run.py table --write，再把改动的 docs 一起提交；急用 SKIP_PRECOMMIT=1。" >&2
+  if [ "$(rc_of table)" -ne 0 ]; then
+    printf '%s\n' "$(out_of table)" >&2
+    echo "工具目录不匹配：在工具仓运行 python script_inventory.py --write-catalog，再暂存 TOOL_CATALOG.txt。" >&2
     [ "${TABLE_GATE:-1}" = "1" ] && exit 2
   fi
   return 0
@@ -203,7 +192,7 @@ report_inventory() {
       echo "INVENTORY_GATE: 清单工具拒判（rc=2）—— 这是工具没跑成，不是「你有新脚本没登记」。看上面报错。" >&2
       [ "${INVENTORY_GATE:-1}" = "1" ] && exit 2
     elif [ "$rc" -eq 1 ] && [ "${INVENTORY_GATE:-1}" = "1" ]; then
-      echo "INVENTORY_GATE: 新增未收编脚本。先登记 ledger_appended.apply / docs016，或 SKIP_PRECOMMIT=1 放行。" >&2
+      echo "INVENTORY_GATE: 新增未收编脚本。先登记 rigcheck_tools.TOOLS、run.py 或现有脚本入口，或 SKIP_PRECOMMIT=1 放行。" >&2
       exit 2
     fi
   fi
@@ -250,4 +239,8 @@ else
   for s in $STAGES; do "report_$s"; done
 fi
 
+if [ -f "$_bl" ]; then
+  python3 "$_bl" pre --root "$root" --log "$root/precommit_skips.log" --session "$PPID" ||
+    echo "pre-commit: 无法写入本次检查回执" >&2
+fi
 exit 0

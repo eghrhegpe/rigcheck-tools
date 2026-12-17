@@ -17,6 +17,13 @@
 `python script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
 目录只说明文件存在，不替代脚本入口登记或真实验收。
 
+### 复跑跨仓 CI
+
+CI 先解析主仓、账仓、成品区和资源区的提交，再让常规闸与 Blender 验收使用同一组已解析的版本。资源区仍只取说明索引。
+GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记录**实际检出并通过身份核对**的 SHA。
+要按一组输入重跑，手动启动 CI 时选择指向原工具提交的 ref，并把 `gate-workspace-*` 里的四个外部 SHA 全部填入
+`docs_sha`、`reports_sha`、`dist_sha` 和 `assets_sha`；四项都不填则解析当次上游版本。此回执固定仓库输入，不表示运行器镜像或网络依赖已锁定。
+
 ## 能查出什么
 
 九项检查。每项先回答「这关不过会怎样」，再告诉你去哪看读数。

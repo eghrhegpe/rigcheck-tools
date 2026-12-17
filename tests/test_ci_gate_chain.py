@@ -24,6 +24,8 @@ REQUIRED = [
     ("判据账本", "criteria_audit.py --check"),
     ("同名模块", "dup_gate.py --check"),
     ("生成块", "run.py table main --check"),
+    ("跨仓输入取证", "checkout_refs.py record --scope gate"),
+    ("绑定输入取证", "checkout_refs.py record --scope binding"),
     # 2026-12-17 补钉：12-16 新接的本地闸此前只在 pre-commit paths 段，SKIP 即永久跳过。
     ("术语歧义", "term_lint.py main"),
     ("文档规模", "doc_scale.py main --check"),
@@ -34,6 +36,7 @@ REQUIRED = [
 PREPUSH_REQUIRED = [
     "toollint.py", "pkgcheck", "--tier fast",
     "geom_contract.py --check", "dep_contract.py --check",
+    "script_inventory.py --check-committed-catalog",
     "dupfunc_scan.py --uf-ledger check --index", "term_lint.py",
 ]
 
@@ -48,22 +51,31 @@ def main():
     for name, cmd in REQUIRED:
         if cmd not in text:
             fails.append("%s 闸缺命令：%s" % (name, cmd))
-    # push 侧：两份副本必须一字不差（hooks/ 是实现，.githooks/ 是挂载点），且命令不许静默消失
+    # 挂载点只转发，门禁实现只留在 hooks/。关键命令仍从实现校验。
     pp = HERE / "hooks" / "pre-push"
-    pp2 = HERE / ".githooks" / "pre-push"
     ptext = pp.read_text(encoding="utf-8") if pp.is_file() else ""
     for cmd in PREPUSH_REQUIRED:
         if cmd not in ptext:
             fails.append("pre-push 缺命令：%s" % cmd)
-    for a, b in ((pp, pp2), (HERE / "hooks" / "pre-commit", HERE / ".githooks" / "pre-commit")):
-        if not (a.is_file() and b.is_file() and a.read_bytes() == b.read_bytes()):
-            fails.append("钩子两份副本不一致：%s vs %s" % (a.name, b.name))
+    for name in ("pre-push", "pre-commit"):
+        p = HERE / ".githooks" / name
+        wrapper = p.read_text(encoding="utf-8") if p.is_file() else ""
+        if not (HERE / "hooks" / name).is_file() or f'exec sh "$root/hooks/{name}" "$@"' not in wrapper:
+            fails.append("版本化钩子未转发给唯一实现：" + name)
     if "schedule:" not in text:
         fails.append("缺夜间定时：主仓单独提交不触发本仓 CI，文档漂了没人看")
     # 全量报告（2026-12-17）：31 次连败每次只见第一个红 —— 闸步骤必须 continue-on-error，
     # 且最后要有一个 if: always() 的汇总裁定，否则又会退回「修一个露一个」。
     import yaml
     wf = yaml.safe_load(text)
+    for job in ("gate", "bpy-bind"):
+        cfg = wf["jobs"][job]
+        if cfg.get("needs") != "checkout-refs":
+            fails.append(job + " 未依赖统一的输入快照")
+        for step in cfg["steps"]:
+            if step.get("uses", "").startswith("actions/checkout@"):
+                if not str(step.get("with", {}).get("ref", "")).startswith("${{ needs.checkout-refs.outputs."):
+                    fails.append(job + " 有 checkout 未固定提交")
     gsteps = wf["jobs"]["gate"]["steps"]
     gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
     if len(gated) < 20:

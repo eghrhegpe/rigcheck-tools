@@ -1,0 +1,97 @@
+"""Resolve cross-repo CI inputs once and attest the revisions actually tested."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+OWNER = "eghrhegpe"
+REPOSITORIES = {
+    "docs": ("AI-3d-model-library", "main"),
+    "tools": ("rigcheck-tools", "main/_rigcheck"),
+    "reports": ("rigcheck-data", "main/_rigcheck/reports"),
+    "dist": ("rigcheck-dist", "main/rigcheck-dist"),
+    "assets": ("rigcheck-assets", "main/rigcheck-assets"),
+}
+EXTERNAL = tuple(role for role in REPOSITORIES if role != "tools")
+SHA_RE = re.compile(r"[0-9a-fA-F]{40}")
+
+
+def sha(value, role):
+    if not SHA_RE.fullmatch(value):
+        raise ValueError(f"{role}: expected a full 40-digit Git SHA")
+    return value.lower()
+
+
+def git(*args):
+    return subprocess.check_output(["git", *map(str, args)], text=True, timeout=45).strip()
+
+
+def remote_head(role):
+    repository, _ = REPOSITORIES[role]
+    fields = git("ls-remote", "--exit-code", f"https://github.com/{OWNER}/{repository}.git", "HEAD").split()
+    if len(fields) != 2 or fields[1] != "HEAD":
+        raise ValueError(f"{role}: exactly one remote HEAD is required")
+    return sha(fields[0], role)
+
+
+def plan(manual, tools):
+    """Either resolve every external SHA or demand an entire exact replay tuple."""
+    checked = {"tools": sha(tools, "tools")}
+    supplied = {role: manual[role] for role in EXTERNAL if manual.get(role)}
+    if supplied and supplied.keys() != set(EXTERNAL):
+        raise ValueError("Provide all four external SHAs to replay a previous run")
+    if supplied:
+        checked.update({role: sha(supplied[role], role) for role in EXTERNAL})
+    else:
+        checked.update({role: remote_head(role) for role in EXTERNAL})
+    return checked
+
+
+def attest(root, expected):
+    """Nested paths cannot silently resolve to their enclosing Git checkout."""
+    found = {}
+    for role, expected_sha in expected.items():
+        repo, rel = REPOSITORIES[role]
+        path = (root / rel).resolve()
+        actual_root = Path(git("-C", path, "rev-parse", "--show-toplevel")).resolve()
+        if actual_root != path:
+            raise ValueError(f"{role}: wrong Git repository at {rel}")
+        actual = git("-C", path, "rev-parse", "--verify", "HEAD").lower()
+        if actual != sha(expected_sha, role):
+            raise ValueError(f"{role}: checkout mismatch; expected {expected_sha}, saw {actual}")
+        found[role] = dict(repository=f"{OWNER}/{repo}", path=rel, sha=actual)
+    return dict(schema_version=1, repositories=found)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="mode", required=True)
+    sub.add_parser("plan")
+    record = sub.add_parser("record")
+    record.add_argument("--scope", choices=["gate", "binding"], required=True)
+    record.add_argument("--root", type=Path, default=Path.cwd())
+    record.add_argument("--out", type=Path, required=True)
+    a = parser.parse_args()
+    if a.mode == "plan":
+        refs = plan({r: os.environ.get(f"REPLAY_{r.upper()}", "") for r in EXTERNAL},
+                    os.environ["GITHUB_SHA"])
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
+            fp.writelines(f"{k}={v}\n" for k, v in refs.items())
+    else:
+        roles = REPOSITORIES if a.scope == "gate" else ("docs", "tools")
+        payload = attest(a.root, {r: os.environ[f"PIN_{r.upper()}"] for r in roles})
+        payload["scope"] = a.scope
+        a.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fp:
+            fp.write(f"### Git inputs: {a.scope}\n\n")
+            for role, info in payload["repositories"].items():
+                fp.write(f"- {role}: `{info['sha']}`\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

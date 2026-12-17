@@ -20,12 +20,17 @@ fi
 
 install_hook() {   # $1=源 hook 名  $2=判重标记  $3=放行变量说明
   src="$here/$1"; dst="$hdir/$1"
+  # For the tool repo, both installation modes use the same forwarding hook.
+  if [ "$(dirname "$here")" = "$root" ] && [ -f "$root/.githooks/$1" ]; then
+    src="$root/.githooks/$1"
+  fi
   [ -f "$src" ] || return 0
   if [ -f "$dst" ] && ! grep -qF "$2" "$dst"; then
     mv "$dst" "$dst.bak"
     echo "已备份原 hook → $dst.bak"
   fi
-  cp "$src" "$dst" && chmod +x "$dst"
+  [ "$src" = "$dst" ] || cp "$src" "$dst"
+  chmod +x "$dst"
   echo "已安装：$dst（$3）"
 }
 

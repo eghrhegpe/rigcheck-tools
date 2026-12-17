@@ -2,11 +2,9 @@
 """bypass_log.py — 提交闸的"后门留痕"（ADR-009 §二十.226）
 
 两个后门：`SKIP_PRECOMMIT=1`（本项目自设）与 `git commit --no-verify`（git 自带，拦不住）。
-拦不住不等于看不见：
-  * `pre`  ：每次 pre-commit 都跑。SKIP_PRECOMMIT=1 时追加一行 SKIP 记录；
-             否则只写一个 marker（当前 HEAD sha + 时间），表明"这次提交闸真的跑过"。
-  * `post` ：post-commit 跑。把新 HEAD 的父提交与 marker 里的 sha 对上，且时间窗内 → 判定闸跑过，不写；
-             对不上/超窗/无 marker → 追加一行 BYPASS 记录（--no-verify 或 hooksPath 没生效）。
+拦不住不等于看不见：工具仓 pre-commit 通过后写入一次性回执；
+post-commit 以同一次 Git 调用、工作树、索引树和提交父链核对。普通提交、
+amend（包括根提交）与真正未验证的提交分开记。旧主仓钩子可继续调用无会话的兼容入口。
 
 日志格式沿用既有 `precommit_skips.log` 的行式：
     SKIP_PRECOMMIT=1 <仓> <提交标题> <ISO8601> staged=<n>
@@ -27,7 +25,8 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+import tempfile
+from datetime import datetime, timezone
 
 WINDOW = 600   # 秒：pre-commit 到 post-commit 的正常耗时上限
 
@@ -61,29 +60,18 @@ def _git(root, *args):
 
 
 def _git_dir(root):
-    _, d = _git(root, "rev-parse", "--git-common-dir")
-    return d if os.path.isabs(d) else os.path.join(root, d)
+    code, gitdir = _git(root, "rev-parse", "--absolute-git-dir")
+    if code:
+        raise ValueError("cannot locate the worktree Git directory")
+    return gitdir
 
 
-def _marker_path(root):
-    return os.path.join(_git_dir(root), "precommit_marker.json")
+def _marker_path(root, session=""):
+    return os.path.join(_git_dir(root), f"precommit_marker.{session}.json" if session else "precommit_marker.json")
 
 
 def _now():
     return datetime.now(timezone.utc).astimezone()
-
-
-def _subject(root):
-    """取本次提交的标题。pre-commit 阶段 git 已写好 COMMIT_EDITMSG。"""
-    p = os.path.join(_git_dir(root), "COMMIT_EDITMSG")
-    try:
-        with open(p, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if line.strip() and not line.startswith("#"):
-                    return line.strip()[:80]
-    except OSError:
-        pass
-    return "(no-msg)"
 
 
 def _append(log, line):
@@ -92,38 +80,79 @@ def _append(log, line):
         f.write(line + "\n")
 
 
-def do_pre(root, log):
-    """只写 marker。**不写日志**：pre-commit 时刻 COMMIT_EDITMSG 里还是上一笔提交的消息
-    （实测：第二次提交 `-m 新消息`，钩子里读到的仍是 `init`），标题只有提交后 HEAD 才准。
-    """
-    code, head = _git(root, "rev-parse", "HEAD")
-    if code != 0:                       # 空仓 unborn 分支：rev-parse 会打出字面量 "HEAD" 且 rc=128
+def _parents(root, rev):
+    if not rev:
+        return []
+    rc, out = _git(root, "show", "-s", "--format=%P", rev)
+    return out.split() if not rc else None
+
+
+def do_pre(root, log, session=""):
+    """Record the checked index tree after the gates finish."""
+    code, head = _git(root, "rev-parse", "--verify", "HEAD")
+    if code:
         head = ""
+    rc, tree = _git(root, "write-tree")
+    parents = _parents(root, head)
+    if rc or parents is None:
+        return 1
     _, staged = _git(root, "diff", "--cached", "--name-only")
-    n = len([x for x in staged.splitlines() if x.strip()])
     offs = _gate_offs()
-    json.dump({"head": head, "ts": _now().timestamp(),
-               "skip": any(o["var"] in ("SKIP_PRECOMMIT", "PRECOMMIT_GATE") for o in offs),
-               "gate_off": offs, "staged": n},
-              open(_marker_path(root), "w", encoding="utf-8"))
+    path = _marker_path(root, session)
+    gitdir = os.path.dirname(path)
+    now = _now().timestamp()
+    # Aborted Git commands have no post-commit event. Prune only expired
+    # receipts belonging to this worktree, not sibling worktrees.
+    for name in os.listdir(gitdir):
+        if name.startswith("precommit_marker.") and name.endswith(".json"):
+            old = os.path.join(gitdir, name)
+            try:
+                if now - os.stat(old).st_mtime > WINDOW:
+                    os.unlink(old)
+            except FileNotFoundError:
+                continue
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=gitdir, delete=False) as fp:
+        json.dump(dict(head=head, parents=parents, tree=tree, ts=now, session=session,
+                       gate_off=offs, staged=len(staged.splitlines())), fp)
+    os.replace(fp.name, path)
     return 0
 
 
-def do_post(root, log):
-    mp = _marker_path(root)
-    code, head = _git(root, "rev-parse", "HEAD")
-    if code != 0:
-        return 0
-    pcode, parent = _git(root, "rev-parse", "HEAD^")
-    if pcode != 0:                       # 根提交没有父
-        parent = ""
-    marker = None
+def _consume_marker(path):
+    # Rename claims the receipt exactly once even if post callbacks race.
+    # mkstemp reserves a unique name for the atomic rename on POSIX/Windows.
+    fd, claimed = tempfile.mkstemp(dir=os.path.dirname(path))
+    os.close(fd)
     try:
-        marker = json.load(open(mp, encoding="utf-8"))
+        os.replace(path, claimed)
+        with open(claimed, encoding="utf-8") as fp:
+            val = json.load(fp)
+        return val if isinstance(val, dict) else None
     except (OSError, ValueError):
-        pass
-    ran = bool(marker) and marker.get("head") == parent and \
-        (_now().timestamp() - float(marker.get("ts", 0))) <= WINDOW
+        return None
+    finally:
+        os.unlink(claimed)
+
+
+def do_post(root, log, session=""):
+    code, head = _git(root, "rev-parse", "--verify", "HEAD")
+    if code:
+        return 0
+    marker = _consume_marker(_marker_path(root, session))
+    if marker is None and session:
+        # The independently versioned main repo still calls the legacy
+        # pre API. Never borrow an unrelated nonempty session receipt.
+        marker = _consume_marker(_marker_path(root))
+    new_parents = _parents(root, head)
+    tc, tree = _git(root, "rev-parse", "HEAD^{tree}")
+    ran = False
+    if marker and not tc and new_parents is not None:
+        old = marker.get("head")
+        elapsed = _now().timestamp() - float(marker.get("ts", 0))
+        ordinary = (new_parents[:1] == [old]) if old else not new_parents
+        amended = bool(old) and new_parents == marker.get("parents")
+        ran = (marker.get("session") in ("", session) and 0 <= elapsed <= WINDOW
+               and marker.get("tree") == tree and (ordinary or amended))
     repo = os.path.basename(root.rstrip("/")) or root
     _, subject = _git(root, "log", "-1", "--pretty=%s")
     subject = (subject or "(no-msg)")[:80]
@@ -140,7 +169,7 @@ def do_post(root, log):
                 _append(log, f"GATE-OFF {o['var']}={o['value']} {repo} {subject} {ts} "
                              f"gate={o['gate']} staged={marker.get('staged', 0)}")
         return 0
-    why = "无 pre-commit marker（hooksPath 未生效/从没跑过闸）" if not marker else \
+    why = "无 pre-commit 记录（--no-verify / 钩子缺失或未通过）" if not marker else \
         "本次提交无 pre-commit 记录（--no-verify / hook 未生效 / 并发提交）"
     _append(log, f"BYPASS {repo} {subject} {ts} {why}")
     return 0
@@ -165,10 +194,13 @@ def main(argv=None):
     ap.add_argument("phase", choices=["pre", "post", "prepush"])
     ap.add_argument("--root", required=True)
     ap.add_argument("--log", required=True)
+    ap.add_argument("--session", default="")
     a = ap.parse_args(argv)
+    if a.session and not (a.session.isascii() and a.session.isdigit()):
+        ap.error("session must be the Git process ID")
     if a.phase == "prepush":
         return do_prepush(a.root, a.log)
-    return do_pre(a.root, a.log) if a.phase == "pre" else do_post(a.root, a.log)
+    return do_pre(a.root, a.log, a.session) if a.phase == "pre" else do_post(a.root, a.log, a.session)
 
 
 if __name__ == "__main__":

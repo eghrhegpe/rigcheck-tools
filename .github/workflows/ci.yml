@@ -16,6 +16,19 @@ on:
     branches: [master, main, repair_armpit]   # 日常提交都在这个分支；只跑 master 等于没人看
   pull_request:
   workflow_dispatch:
+    inputs:
+      docs_sha:
+        description: "Replay: main documentation SHA"
+        type: string
+      reports_sha:
+        description: "Replay: reports SHA"
+        type: string
+      dist_sha:
+        description: "Replay: distribution SHA"
+        type: string
+      assets_sha:
+        description: "Replay: assets index SHA"
+        type: string
   # 文档闸的输入在主仓：主仓独自提交时本仓不触发 → 指针漂了没人看（实测 2026-12-12，
   # 兄弟搬族后主仓连推 3 次、闸一直红着没人知道）。每晚 18:00 UTC（02:00 CST）跑一遍兜底。
   schedule:
@@ -34,7 +47,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  checkout-refs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    outputs:
+      docs: ${{ steps.plan.outputs.docs }}
+      tools: ${{ steps.plan.outputs.tools }}
+      reports: ${{ steps.plan.outputs.reports }}
+      dist: ${{ steps.plan.outputs.dist }}
+      assets: ${{ steps.plan.outputs.assets }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Resolve one Git snapshot for the workflow
+        id: plan
+        env:
+          REPLAY_DOCS: ${{ inputs.docs_sha }}
+          REPLAY_REPORTS: ${{ inputs.reports_sha }}
+          REPLAY_DIST: ${{ inputs.dist_sha }}
+          REPLAY_ASSETS: ${{ inputs.assets_sha }}
+        run: python3 .github/scripts/checkout_refs.py plan
+
   gate:
+    needs: checkout-refs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,12 +78,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/AI-3d-model-library
+          ref: ${{ needs.checkout-refs.outputs.docs }}
           path: main
 
       - name: 工具仓（本仓）
         uses: actions/checkout@v4
         with:
           path: main/_rigcheck
+          ref: ${{ needs.checkout-refs.outputs.tools }}
           # goal_ledger 要验「证据提交还在 HEAD 历史里」：浅克隆(默认 depth=1)
           # 看不到旧提交，会把已收口的目标误判成失联。
           fetch-depth: 0
@@ -56,20 +94,39 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/rigcheck-data
+          ref: ${{ needs.checkout-refs.outputs.reports }}
           path: main/_rigcheck/reports
 
       - name: 成品区（权威 asset.json + 绑定工程）
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/rigcheck-dist
+          ref: ${{ needs.checkout-refs.outputs.dist }}
           path: main/rigcheck-dist
 
       - name: 资源区（只取索引，证据判据不读模型字节）
-        run: |
-          git clone --depth 1 --filter=blob:none --sparse \
-            https://github.com/eghrhegpe/rigcheck-assets.git main/rigcheck-assets
-          git -C main/rigcheck-assets sparse-checkout set --no-cone '**/说明.md'
-          echo "索引文件数：$(git -C main/rigcheck-assets ls-files | wc -l)"
+        uses: actions/checkout@v4
+        with:
+          repository: eghrhegpe/rigcheck-assets
+          ref: ${{ needs.checkout-refs.outputs.assets }}
+          path: main/rigcheck-assets
+          sparse-checkout: '**/说明.md'
+          sparse-checkout-cone-mode: false
+
+      - name: Verify and record actual gate checkouts
+        env:
+          PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
+          PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
+          PIN_REPORTS: ${{ needs.checkout-refs.outputs.reports }}
+          PIN_DIST: ${{ needs.checkout-refs.outputs.dist }}
+          PIN_ASSETS: ${{ needs.checkout-refs.outputs.assets }}
+        run: python3 main/_rigcheck/.github/scripts/checkout_refs.py record --scope gate --out gate-workspace.json
+      - name: Publish gate input receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-workspace-${{ github.run_attempt }}
+          path: gate-workspace.json
+          if-no-files-found: error
 
       - uses: actions/setup-python@v5
         with:
@@ -576,18 +633,32 @@ jobs:
           fi
           echo "全量报告：${total} 道闸全部绿"
   bpy-bind:
+    needs: checkout-refs
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: 主仓（同 gate，只为拿 main/_rigcheck 的同一棵树）
+      - name: 主仓（与 gate 同一提交）
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/AI-3d-model-library
+          ref: ${{ needs.checkout-refs.outputs.docs }}
+          path: main
       - name: 工具仓（本仓）
         uses: actions/checkout@v4
         with:
-          repository: eghrhegpe/rigcheck-tools
+          ref: ${{ needs.checkout-refs.outputs.tools }}
           path: main/_rigcheck
+      - name: Verify and record actual binding checkouts
+        env:
+          PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
+          PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
+        run: python3 main/_rigcheck/.github/scripts/checkout_refs.py record --scope binding --out binding-workspace.json
+      - name: Publish binding input receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: binding-workspace-${{ github.run_attempt }}
+          path: binding-workspace.json
+          if-no-files-found: error
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -659,7 +730,7 @@ jobs:
       - name: 工具仓（本仓）
         uses: actions/checkout@v4
         with:
-          repository: eghrhegpe/rigcheck-tools
+          ref: ${{ github.sha }}
           path: rigcheck
 
       - uses: actions/setup-python@v5
