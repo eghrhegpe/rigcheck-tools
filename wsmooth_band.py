@@ -8,6 +8,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
+from core.weight import count_weighted, weight_index_set
 import json
 import sys
 
@@ -34,12 +35,11 @@ meshes = [o for o in bpy.data.objects if o.type == 'MESH'
           and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
 best, best_n = None, -1
 for m in meshes:
-    gi = {g.name: g.index for g in m.vertex_groups}
-    names = {f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}"}
-    if not (names & set(gi)):
+    names = (f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}")
+    idx = weight_index_set(m, names)
+    if not idx:
         continue
-    idx = {gi[n] for n in names if n in gi}
-    cnt = sum(1 for v in m.data.vertices if sum(g.weight for g in v.groups if g.group in idx) > 0.5)
+    cnt = count_weighted(m.data, idx)
     if cnt > best_n:
         best, best_n = m, cnt
 mesh = best

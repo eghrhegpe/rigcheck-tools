@@ -13,7 +13,7 @@ from core import cli
 import itertools
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import count_weighted, weight_index_set, weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 import json
 import sys
 
@@ -80,11 +80,10 @@ for side in SIDES:
     FOOT = f"DEF-foot.{side}"
     print("ADJSEG", side, ADJ)
     for m in ms:
-        gi = {g.name: g.index for g in m.vertex_groups}
-        if not {FOOT, ADJ} & set(gi):
+        idx = weight_index_set(m, (FOOT, ADJ))
+        if not idx:
             continue
-        idx = {gi[n] for n in (FOOT, ADJ) if n in gi}
-        cnt = sum(1 for v in m.data.vertices if sum(g.weight for g in v.groups if g.group in idx) > 0.5)
+        cnt = count_weighted(m.data, idx)
         if cnt > n_best:
             best, n_best = m, cnt
     me = best.data

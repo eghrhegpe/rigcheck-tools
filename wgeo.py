@@ -6,7 +6,7 @@ import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import count_weighted, weight_index_set, weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
 三处与 wprofile 不同：
@@ -61,11 +61,11 @@ res = {}
 for side in SIDES:
     best, n_best = None, -1
     for m in ms:
-        gi = {g.name: g.index for g in m.vertex_groups}
-        if not {f"DEF-foot.{side}", f"DEF-shin.{side}"} & set(gi):
+        names = (f"DEF-foot.{side}", f"DEF-shin.{side}")
+        idx = weight_index_set(m, names)
+        if not idx:
             continue
-        idx = {gi[n] for n in (f"DEF-foot.{side}", f"DEF-shin.{side}") if n in gi}
-        cnt = sum(1 for v in m.data.vertices if sum(g.weight for g in v.groups if g.group in idx) > 0.5)
+        cnt = count_weighted(m.data, idx)
         if cnt > n_best:
             best, n_best = m, cnt
     me = best.data

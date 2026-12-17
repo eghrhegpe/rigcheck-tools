@@ -99,3 +99,17 @@ def lbs_full(mesh, region, rest_m, pose_m, rest_v):
             p += (w / tot) * ((dd[:3, :3] @ rest_v[i]) + dd[:3, 3])
         full[k] = p
     return full
+
+
+
+def weight_index_set(ob, names):
+    """按组名集合取组 index（同名多组时沿用 dict 后写覆盖语义）。"""
+    gi = {g.name: g.index for g in ob.vertex_groups}
+    return {gi[n] for n in names if n in gi}
+
+
+def count_weighted(me, group_indices, threshold=0.5):
+    """统计顶点在给定组 index 集合上的权重和 > threshold 的顶点数。"""
+    idx = set(group_indices)
+    return sum(1 for v in me.vertices
+               if sum(g.weight for g in v.groups if g.group in idx) > threshold)

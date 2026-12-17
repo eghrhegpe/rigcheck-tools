@@ -81,10 +81,27 @@ def test_foot_pose_helpers():
     assert calls[-1] == "r"
 
 
+def test_weight_count_helpers():
+    from core.weight import weight_index_set, count_weighted
+    vgs = [SimpleNamespace(name="A", index=0), SimpleNamespace(name="B", index=1),
+           SimpleNamespace(name="C", index=2), SimpleNamespace(name="A", index=3)]
+    ob = SimpleNamespace(vertex_groups=vgs)
+    assert weight_index_set(ob, ("A", "B", "Z")) == {3, 1}
+    me = SimpleNamespace(vertices=[
+        SimpleNamespace(groups=[SimpleNamespace(group=3, weight=0.4), SimpleNamespace(group=1, weight=0.2)]),
+        SimpleNamespace(groups=[SimpleNamespace(group=3, weight=0.6)]),
+        SimpleNamespace(groups=[SimpleNamespace(group=2, weight=1.0)]),
+    ])
+    assert count_weighted(me, {3, 1}) == 2
+    assert count_weighted(me, {3, 1}, threshold=0.7) == 0
+    assert count_weighted(me, {2, 3, 1}) == 3
+    assert count_weighted(me, set()) == 0
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (5, "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (6, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)
