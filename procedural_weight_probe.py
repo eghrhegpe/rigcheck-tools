@@ -21,6 +21,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
+from core.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
@@ -32,9 +33,6 @@ def parse_argv():
     return spec(defaults={'sigma': 40.0, 'top': 3, 'poses': 'DEF-spine.002:70', 'out': 'proc.json', 'asset': 'asset'}, options={'sigma': 'sigma', 'top': 'top', 'poses': 'poses', 'out': 'out', 'asset': 'asset'}, casts={'sigma': float, 'top': int})
 
 
-def skin_meshes(arm):
-    return [m for m in bpy.data.objects if m.type == "MESH" and m.parent == arm
-            and ps.klass(m.name) == "skin"]
 
 
 def bone_segments(arm):
@@ -95,22 +93,8 @@ def main():
         apply_procedural(m, segs, o["sigma"], o["top"])
     print("PROC sigma %.0fmm top%d 骨段 %d 件 %d" % (o["sigma"], o["top"], len(segs), len(meshes)))
 
-    world_R = []
-    for bone, deg in poses:
-        ok = ps._pose2(arm, bone, deg, 0.0)
-        world_R.append(world_rot(arm, bone) if ok else None)
-    ps._clear(arm)
-
-    out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
-    glb = out.with_suffix(".glb")
-    bpy.ops.export_scene.gltf(filepath=str(glb), export_format="GLB", export_skins=True,
-                              export_all_influences=True, export_materials="NONE",
-                              use_selection=False)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(glb))
-    arm2 = pick_arm_by_meshes(); meshes2 = skin_meshes(arm2)
-    gposes = [(b, (world_R[i] if world_R[i] is not None else d))
-              for i, (b, d) in enumerate(poses)]
+    out = Path(o["out"])
+    arm2, meshes2, gposes = pose_roundtrip_glb(arm, poses, out)
     rows = measure_poses(arm2, meshes2, gposes)
 
     data = {"asset": o["asset"], "sigma_mm": o["sigma"], "top": o["top"],
