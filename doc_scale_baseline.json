@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 28784
+  "total_lines": 28198
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -618,7 +618,7 @@
   },
   "docs/2026-12-07-visual_proof_and_view_selfcheck.md": {
    "cls": "证据",
-   "lines": 43
+   "lines": 53
   },
   "docs/2026-12-08-bind_contract_gate.md": {
    "cls": "证据",
@@ -696,37 +696,21 @@
    "cls": "证据",
    "lines": 58
   },
-  "docs/2026-12-09-deliver_shots_auto.md": {
-   "cls": "证据",
-   "lines": 253
-  },
-  "docs/2026-12-09-skirt_chain_tutorial_alignment.md": {
-   "cls": "证据",
-   "lines": 79
-  },
   "docs/2026-12-09-white_model_uv_blindness_and_thin_sheet.md": {
    "cls": "证据",
    "lines": 25
-  },
-  "docs/2026-12-09-易混部位统一摸排.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/2026-12-10-chain-bend-v2.md": {
-   "cls": "证据",
-   "lines": 88
   },
   "docs/2026-12-10-reference_skeleton_and_pmx.md": {
    "cls": "证据",
    "lines": 26
   },
-  "docs/2026-12-10-绑定区抽入清单.md": {
+  "docs/2026-12-10-script_unification_and_binding_intake.md": {
    "cls": "证据",
-   "lines": 45
+   "lines": 39
   },
-  "docs/2026-12-10-脚本大统一方案.md": {
+  "docs/2026-12-10-skirt_and_region_deform.md": {
    "cls": "证据",
-   "lines": 127
+   "lines": 31
   },
   "docs/2026-12-11-weight_zone_algorithm_v3.md": {
    "cls": "证据",
