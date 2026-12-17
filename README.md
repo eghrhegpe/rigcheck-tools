@@ -278,3 +278,23 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 代码用 **MIT**（见 [LICENSE](LICENSE)）：可以商用、修改、再分发，保留版权声明即可。`fixtures/demo/` 里的公开样例是用 `make_demo_glb.py` 程序生成的坏件，同样在这份协议下，可随教程一起转发。
 
 MIT 只覆盖**本工具仓的代码与样例**，不覆盖主仓里的角色资产：那些模型与贴图的版权归原 IP 方，见主仓 README「许可与边界」一节。
+
+### 组合姿态接触 A/B（按需诊断，不进默认闸门）
+
+比较同一模型的两份 `.blend` 绑权候选。用 JSON 显式列出要检查的件对和姿态；不依赖具体角色的命名，也不扫描所有件对。
+
+```json
+{
+  "pairs": {"coat-skirt": ["coat", "skirt"], "sleeve-arm": ["coat", "arm_L"]},
+  "poses": {"rest": [], "bend-and-turn": [["spine", -20, -35, -18], ["upper_arm.L", 45, 0, 0]]}
+}
+```
+
+```sh
+blender -b --disable-autoexec --python-exit-code 2 -P pose/pose_pair_delta.py -- --contact-ab \
+  --baseline base.blend --candidate trial.blend --spec poses.json --out contact-ab.json
+```
+
+每条姿态记录是 `[骨名, 局部X°, 局部Y°, 局部Z°]`，每次从清零姿态起步；不同骨架的局部轴含义要先核对。两份输入的骨架、静息坐标、三角形顺序和单位须一致。缺件、缺骨、活动动画或不支持的修改器会中止，不报零相交。输入文件不写回，输出必须是新文件。
+
+每个姿态和件对分别报告确认相交、可见相交、较大相交及可见较大相交，并按三角形对照新增和消失的接触。`--max-evidence` 只限制每个方向保存的证据数，不影响计数。可见性是 64 方向射线取样；5 mm 是诊断代理值，不是穿透深度测量或发布阈值。组合采样也不能证明帧间无碰撞。
