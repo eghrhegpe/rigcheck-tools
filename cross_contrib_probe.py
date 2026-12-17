@@ -17,6 +17,7 @@ import bpy, sys, os
 import numpy as np
 from rig import rig_health as rh
 from rigcheck_util import pick_by_side
+from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 
 FAM = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと", "foot", "toe", "shin")
 SUF = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
@@ -33,14 +34,10 @@ def pick(names, cands, sd):
 def main():
     path = sys.argv[sys.argv.index("--") + 1]
     bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)],
-               key=lambda o: len(o.data.vertices))
+    rig = pick_largest_armature()
+    mesh = pick_largest_skinned_mesh(rig)
     names = {b.name for b in rig.data.bones}
-    mw = np.array(mesh.matrix_world)
-    rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
-    rest_m = {b.name: np.array(rig.matrix_world @ b.matrix_local) for b in rig.data.bones}
+    rest_v, rest_m = rig_mesh_rest(rig, mesh)
     nseg = sum(1 for b in rig.data.bones if b.bbone_segments > 1)
 
     bones = [b for b in rig.data.bones if b.use_deform and b.name in {b2.name for b2 in rig.data.bones}]

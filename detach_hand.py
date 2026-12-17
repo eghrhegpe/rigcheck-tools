@@ -17,6 +17,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv  # noqa: E402
+from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh
+from core.weight import weight_matrix
 
 o = parse_kv_argv()
 APPLY = "--apply" in sys.argv
@@ -27,16 +29,11 @@ NEAR = float(o.get("near-mm", 80)) / 1000.0
 HAND = ("palm", "f_index", "f_middle", "f_ring", "f_pinky", "f_thumb", "thumb", "hand")
 TARGET = ("DEF-thigh", "thigh", "DEF-pelvis", "pelvis")
 
-arm = max([x for x in bpy.data.objects if x.type == "ARMATURE"], key=lambda x: len(x.data.bones))
-mesh = max([x for x in bpy.data.objects if x.type == "MESH"
-            and any(m.type == "ARMATURE" for m in x.modifiers)], key=lambda x: len(x.data.vertices))
+arm = pick_largest_armature()
+mesh = pick_largest_skinned_mesh()
 names = [g.name for g in mesh.vertex_groups]
 gi = {n: i for i, n in enumerate(names)}
-
-W = np.zeros((len(mesh.data.vertices), len(names)), dtype=np.float32)
-for v in mesh.data.vertices:
-    for g in v.groups:
-        W[v.index, g.group] = g.weight
+_, W = weight_matrix(mesh.data, gi)
 dom = W.argmax(1)
 dn = np.array([names[i] for i in dom])
 

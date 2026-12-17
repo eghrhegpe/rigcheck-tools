@@ -20,6 +20,7 @@ import numpy as np
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from rig import rig_health as rh
 from rigcheck_util import pick_by_side
+from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 
 REGION = os.environ.get("REGION", "foot")
 SD = os.environ.get("SIDE", "R")
@@ -62,14 +63,10 @@ def snap(mesh):
 def main():
     path = sys.argv[sys.argv.index("--") + 1]
     bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)],
-               key=lambda o: len(o.data.vertices))
+    rig = pick_largest_armature()
+    mesh = pick_largest_skinned_mesh(rig)
     names = {b.name for b in rig.data.bones}
-    mw = np.array(mesh.matrix_world)
-    rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
-    rest_m = {b.name: np.array(rig.matrix_world @ b.matrix_local) for b in rig.data.bones}
+    rest_v, rest_m = rig_mesh_rest(rig, mesh)
 
     if REGION == "hand":
         ik = pick(names, ("hand_ik", "手ＩＫ", "handＩＫ", "左手ＩＫ"), SD)
