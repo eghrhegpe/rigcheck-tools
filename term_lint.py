@@ -35,6 +35,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proc_io import read_json_dict  # noqa: E402
+
 BASELINE_PATH = HERE / "termlint_baseline.json"
 
 # 规则单源：id / 命中展示 / 提示。加规则先过单测的负例（1069 的「壳 / 岛」同款纪律）。
@@ -209,13 +212,7 @@ def scan_staged(root: Path) -> list[dict]:
 
 
 def _load_baseline() -> dict:
-    if not BASELINE_PATH.is_file():
-        return {}
-    try:
-        data = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return read_json_dict(BASELINE_PATH)
 
 
 def _fmt_hit(h: dict) -> str:

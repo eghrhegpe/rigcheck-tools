@@ -35,28 +35,8 @@ import sys
 import bpy
 from mathutils import Vector
 
-
-def _argv_after_ddash():
-    argv = sys.argv
-    return argv[argv.index("--") + 1:] if "--" in argv else []
-
-
-def _kv(argv):
-    out, i = {}, 0
-    while i < len(argv):
-        a = argv[i]
-        if a.startswith("--"):
-            k = a[2:]
-            if "=" in k:
-                k, v = k.split("=", 1)
-            elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                v = argv[i + 1]
-                i += 1
-            else:
-                v = "1"
-            out[k.replace("-", "_")] = v
-        i += 1
-    return out
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload, probe_options  # noqa: E402
 
 
 def load_obj(path):
@@ -238,7 +218,7 @@ def main_block(kv, verts, faces, res_x, res_y):
 
 
 def main():
-    kv = _kv(_argv_after_ddash())
+    kv = probe_options(payload())
     src = kv.get("src")
     faces_file = kv.get("faces_file")
     outdir = kv.get("outdir")

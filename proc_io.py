@@ -371,3 +371,14 @@ def probe_payload(detector_id: str, revision, results: list) -> dict:
 def write_probe_results(out_path, detector_id: str, revision, results: list) -> str:
     """探针 `--json` 报告统一写盘出口（indent=1，原子落盘）。"""
     return write_json(out_path, probe_payload(detector_id, revision, results), indent=1)
+
+
+def read_json_dict(path) -> dict:
+    """容忍缺失/坏 JSON/非对象：统一返回 dict（文档 lint 基线等读数的唯一入口）。"""
+    import json
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            data = json.load(stream)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}

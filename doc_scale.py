@@ -25,6 +25,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proc_io import read_json_dict  # noqa: E402
+
 BASELINE_PATH = HERE / "doc_scale_baseline.json"
 LONG_DOC = 1200          # 单篇超长提示线（仅提示，不拦）
 TOP_N = 12
@@ -86,13 +89,7 @@ def totals(files: dict) -> dict:
 
 
 def _load_baseline() -> dict:
-    if not BASELINE_PATH.is_file():
-        return {}
-    try:
-        data = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return read_json_dict(BASELINE_PATH)
 
 
 def write_baseline(root: Path) -> int:
