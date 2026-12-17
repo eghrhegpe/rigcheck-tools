@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6331,
-  "total_lines": 28769
+  "active_lines": 6334,
+  "total_lines": 28784
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -606,7 +606,7 @@
   },
   "docs/2026-12-07-intake_ledger_doctor_limb_leak.md": {
    "cls": "证据",
-   "lines": 30
+   "lines": 33
   },
   "docs/2026-12-07-springbone_feasibility.md": {
    "cls": "证据",
@@ -730,7 +730,7 @@
   },
   "docs/2026-12-11-weight_zone_algorithm_v3.md": {
    "cls": "证据",
-   "lines": 27
+   "lines": 30
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
    "cls": "证据",
@@ -746,7 +746,7 @@
   },
   "docs/2026-12-13-topo_safety_bowtie_minwarp.md": {
    "cls": "证据",
-   "lines": 39
+   "lines": 42
   },
   "docs/2026-12-14-gsd_region_review.md": {
    "cls": "证据",
@@ -762,7 +762,7 @@
   },
   "docs/2026-12-17-asset-use-tier-acceptance-contract.md": {
    "cls": "证据",
-   "lines": 121
+   "lines": 124
   },
   "docs/2026-12-17-bindchain-layer-contract.md": {
    "cls": "证据",
@@ -774,7 +774,7 @@
   },
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
-   "lines": 85
+   "lines": 88
   },
   "docs/2026-12-17-uv-merge-playbook.md": {
    "cls": "证据",
