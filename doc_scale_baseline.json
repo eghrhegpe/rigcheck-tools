@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27843
+  "total_lines": 27817
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -572,21 +572,13 @@
    "cls": "证据",
    "lines": 104
   },
-  "docs/2026-12-07-deepseek_skin_baseline.md": {
-   "cls": "证据",
-   "lines": 41
-  },
   "docs/2026-12-07-hair_uv_and_springbone.md": {
    "cls": "证据",
    "lines": 98
   },
-  "docs/2026-12-07-intake_ledger_doctor_limb_leak.md": {
+  "docs/2026-12-07-intake_visual_and_skin_baseline.md": {
    "cls": "证据",
-   "lines": 33
-  },
-  "docs/2026-12-07-visual_proof_and_view_selfcheck.md": {
-   "cls": "证据",
-   "lines": 53
+   "lines": 120
   },
   "docs/2026-12-08-hair_extract_uv_and_s3gate.md": {
    "cls": "证据",
@@ -616,25 +608,9 @@
    "cls": "现役",
    "lines": 50
   },
-  "docs/2026-12-09-white_model_uv_blindness_and_thin_sheet.md": {
+  "docs/2026-12-09_11-uv_skeleton_script_and_weight_zone.md": {
    "cls": "证据",
-   "lines": 25
-  },
-  "docs/2026-12-10-reference_skeleton_and_pmx.md": {
-   "cls": "证据",
-   "lines": 26
-  },
-  "docs/2026-12-10-script_unification_and_binding_intake.md": {
-   "cls": "证据",
-   "lines": 39
-  },
-  "docs/2026-12-10-skirt_and_region_deform.md": {
-   "cls": "证据",
-   "lines": 31
-  },
-  "docs/2026-12-11-weight_zone_algorithm_v3.md": {
-   "cls": "证据",
-   "lines": 30
+   "lines": 132
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
    "cls": "证据",
