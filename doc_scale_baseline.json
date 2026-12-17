@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6408,
-  "total_lines": 34541
+  "active_lines": 6409,
+  "total_lines": 33860
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -580,37 +580,9 @@
    "cls": "证据",
    "lines": 72
   },
-  "docs/1100-visual_proof_chain_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 123
-  },
-  "docs/1101-shotdiff_readout_honesty_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 82
-  },
-  "docs/1102-review_canvas_unified_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 51
-  },
-  "docs/1103-shotdiff_vs_community_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/1104-shot_baseline_gate_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/1105-screenshot_readout_tuning_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 79
-  },
   "docs/1106-limb_leak_survey_2026-12-07.md": {
    "cls": "证据",
    "lines": 122
-  },
-  "docs/1107-viewcompare_ref_selection_and_facing_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 68
   },
   "docs/1108-cxp_gap_task_plan_2026-12-07.md": {
    "cls": "证据",
@@ -639,14 +611,6 @@
   "docs/1120-shell_list_audit_and_slice_2026-12-07.md": {
    "cls": "证据",
    "lines": 170
-  },
-  "docs/1121-view_selfcheck_gate_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 96
-  },
-  "docs/1122-view_selfcheck_multiasset_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 75
   },
   "docs/1123-uv-seam_dupvert_cause_2026-12-07.md": {
    "cls": "证据",
@@ -820,6 +784,10 @@
    "cls": "证据",
    "lines": 38
   },
+  "docs/2026-12-07-visual_proof_and_view_selfcheck.md": {
+   "cls": "证据",
+   "lines": 43
+  },
   "docs/2026-12-08-bind_contract_gate.md": {
    "cls": "证据",
    "lines": 51
@@ -954,7 +922,7 @@
   },
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
-   "lines": 84
+   "lines": 85
   },
   "docs/2026-12-17-uv-merge-playbook.md": {
    "cls": "证据",
