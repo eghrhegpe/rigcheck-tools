@@ -599,5 +599,86 @@ class SideGateTest(unittest.TestCase):
         self.assertEqual(out, [[]])
 
 
+class RebuildBudgetTest(unittest.TestCase):
+    """rebuild 默认口径：power=8 + cutoff=0.01 让软截断后仍 ≤4 影响（引擎/glTF 预算）。
+
+    为什么（2026-12-17 收口实测）：cutoff=0.01 + power=4 时 max_inf=9；事后 cap_influences(4)
+    会把这轮修掉的 >2× 边全部打回来（抬臂 3.42×/2 边、spine 2.94×/1、chest 2.75×/4）——
+    因为离群边本身就是「第 5 根骨被硬截掉」。把距离衰减加陡到 power=8 后，软截断天然
+    只留 ≤6 根，再 cap 到 4 只动 187/25554 顶点（0.73%），六姿态 max 1.74×、0 条超 2×。
+    """
+
+    SEG = {f"B{i}": ([0.02 * (i + 1), 0, 0], [0.02 * (i + 1), 0, 0.01]) for i in range(6)}
+
+    def test_steeper_power_narrows_influences(self):
+        seg = self.SEG
+        p4 = w.reclaim_weights([0, 0, 0], list(seg), seg, k=8, power=4.0, cutoff=0.01)
+        p8 = w.reclaim_weights([0, 0, 0], list(seg), seg, k=8, power=8.0, cutoff=0.01)
+        self.assertGreaterEqual(len(p4), 3)
+        self.assertLessEqual(len(p8), len(p4))
+        self.assertEqual(p8[0][0], "B0")
+        self.assertAlmostEqual(sum(x for _, x in p8), 1.0, places=6)
+
+    def test_rebuild_defaults_tie_to_profile(self):
+        from rig.rig_profile import WEIGHT_CUTOFF
+        self.assertEqual(w.REBUILD_CUTOFF, WEIGHT_CUTOFF)
+        self.assertEqual(w.REBUILD_POWER, 8.0)
+
+
+class WholeBodyArmTest(unittest.TestCase):
+    """合并成一件的全身网格：臂链顶点只占 25% < ARM_SHARE_MIN，但整件纵向覆盖 1.0H 且肩高带
+    横向跨度 0.72H → 必须放行臂骨（否则 strip_arm_bones 把手臂全摘掉 → 抬臂 0 位移）。
+
+    复现（2026-12-17 蕾娜 混元 v1 单件 29,813 顶点本地实测）：实测 arm_share=0.252、
+    肩高带横向跨度 0.717H、纵向 z 跨度 1.0H；旧 arm_geometry_from_points 只看最近骨占比
+    → False → upper_arm/forearm/hand 驱动顶点数全 0（抬臂 45° 最大位移 0.0mm）。分件资产里
+    的「宽头/躯干壳」（z 跨度 0.2H）仍必须拒绝（ArmGeometryByBoneShareTest 那条不回退）。
+    """
+
+    def _seg(self, swap=False):
+        seg = {
+            "DEF-spine": ((0.0, 0.0, 0.45), (0.0, 0.0, 0.60)),
+            "DEF-chest": ((0.0, 0.0, 0.56), (0.0, 0.0, 0.85)),
+            "DEF-head": ((0.0, 0.0, 0.85), (0.0, 0.0, 0.98)),
+            "DEF-thigh.L": ((0.05, 0.0, 0.46), (0.05, 0.0, 0.25)),
+            "DEF-shin.L": ((0.05, 0.0, 0.25), (0.05, 0.0, 0.05)),
+            "DEF-upper_arm.L": ((0.10, 0.0, 0.78), (0.24, 0.0, 0.78)),
+            "DEF-forearm.L": ((0.24, 0.0, 0.78), (0.38, 0.0, 0.78)),
+            "DEF-hand.L": ((0.38, 0.0, 0.78), (0.45, 0.0, 0.78)),
+            "DEF-upper_arm.R": ((-0.10, 0.0, 0.78), (-0.24, 0.0, 0.78)),
+            "DEF-forearm.R": ((-0.24, 0.0, 0.78), (-0.38, 0.0, 0.78)),
+            "DEF-hand.R": ((-0.38, 0.0, 0.78), (-0.45, 0.0, 0.78)),
+        }
+        if not swap:
+            return seg
+        rot = lambda p: (-p[1], p[0], p[2])
+        return {k: (rot(h), rot(t)) for k, (h, t) in seg.items()}
+
+    @staticmethod
+    def _body(swap=False):
+        # 躯干+头+腿的柱体（点多，保证臂链最近骨占比 < 0.5），外加两条细臂 z 0.76–0.80 伸到 ±0.45
+        g = np.array(np.meshgrid(np.linspace(-0.08, 0.08, 8), np.linspace(-0.05, 0.05, 4),
+                                 np.linspace(0.0, 1.0, 60), indexing="ij")).reshape(3, -1).T
+        armL = np.array(np.meshgrid(np.linspace(0.10, 0.45, 10), np.linspace(-0.02, 0.02, 2),
+                                    np.linspace(0.76, 0.80, 2), indexing="ij")).reshape(3, -1).T
+        armR = armL * np.array([-1, 1, 1])
+        pts = np.concatenate([g, armL, armR], axis=0)
+        if swap:
+            pts = np.stack([-pts[:, 1], pts[:, 0], pts[:, 2]], axis=1)
+        return pts
+
+    def test_merged_whole_body_admits_arms(self):
+        pts = self._body()
+        self.assertTrue(w.arm_geometry_from_points(pts, self._seg(), 1.0, lat=0))
+
+    def test_merged_whole_body_answer_orientation_invariant(self):
+        self.assertTrue(w.arm_geometry_from_points(self._body(True), self._seg(True), 1.0, lat=1))
+
+    def test_short_wide_shell_still_rejected(self):
+        # z 跨度只有 0.2H 的宽壳（分件资产里的头/躯干壳，臂骨沿另一轴）：保持拒绝
+        base = ArmGeometryByBoneShareTest()
+        self.assertFalse(w.arm_geometry_from_points(base._torso(), base._seg(), 1.0, lat=1))
+
+
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))

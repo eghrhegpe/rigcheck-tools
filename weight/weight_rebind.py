@@ -453,11 +453,20 @@ def _seg_dists(pts, a, b):
     return np.linalg.norm(rel - t[:, None] * ab, axis=1)
 
 
+WHOLE_BODY_SPAN_MIN = 0.75   # 件自身 z 跨度 ≥ 此比例 × 身高 → 合并全身件（不是拆出来的局部件）
+
+
 def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio=0.30):
     """件级几何判据（纯函数）：这件几何里**真的有手臂**。
 
-    给了 `seg`（骨名 → 段）→ 逐顶点最近骨占比 ≥ `ARM_SHARE_MIN`；
-    没给 → 旧判据：肩高带沿左右轴 `lat` 的跨度 ≥ ratio×身高（仅兼容旧调用）。
+    三条任一成立即放行臂骨：
+    1. 合并全身件：件自身 z 跨度 ≥ 0.75×身高，且肩高带沿左右轴 `lat` 的跨度 ≥ ratio×身高。
+       单件全身网格（蕾娜 混元 v1 / 29,813 顶点，实测臂链最近骨只占 25.2%、但 z 跨度 1.0H、
+       肩带跨度 0.717H）走最近骨占比只有 0.252 < ARM_SHARE_MIN → 臂骨被 strip_arm_bones
+       全摘 → 抬臂 0 位移（蕾娜「手臂死骨」的根因）。全身件显然包住手臂，用「纵向覆盖 +
+       肩带横向跨度」认它；分件资产的宽头/躯干壳 z 跨度只有 ~0.2H，不会被误放行。
+    2. 给了 `seg`（骨名 → 段）→ 逐顶点最近骨占比 ≥ `ARM_SHARE_MIN`（袖子等局部件）。
+    3. 没给 `seg` → 旧判据：肩高带沿左右轴 `lat` 的跨度 ≥ ratio×身高（仅兼容旧调用）。
     `lat` 是左右轴下标（0=x，1=y）：从全角色点云用 `riglib.lateral_axis` 取，
     不能再写死 p.x —— 手臂沿 Y 的 Tripo 原始朝向会让 x 只是前后轴。
     """
@@ -465,6 +474,11 @@ def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio
     pts = np.asarray(pts, dtype=float)
     if len(pts) == 0 or char_h <= 1e-6:
         return False
+    band = pts[(pts[:, 2] >= lo * char_h) & (pts[:, 2] <= hi * char_h)]
+    band_span = (float(band[:, int(lat)].max() - band[:, int(lat)].min()) if len(band) else 0.0)
+    if (float(pts[:, 2].max() - pts[:, 2].min()) >= WHOLE_BODY_SPAN_MIN * char_h
+            and band_span >= ratio * char_h):
+        return True
     if seg:
         allnames = list(seg)
         armnames = [n for n in allnames if n.startswith(ARM_BONE_PREF)]
@@ -474,10 +488,7 @@ def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio
         near = D.argmin(axis=1)
         arm_idx = {i for i, n in enumerate(allnames) if n in armnames}
         return float(np.isin(near, list(arm_idx)).mean()) >= ARM_SHARE_MIN
-    band = pts[(pts[:, 2] >= lo * char_h) & (pts[:, 2] <= hi * char_h)]
-    if not len(band):
-        return False
-    return float(band[:, int(lat)].max() - band[:, int(lat)].min()) >= ratio * char_h
+    return band_span >= ratio * char_h
 
 
 def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30, *, pts=None, seg=None, lat=0):
@@ -731,9 +742,10 @@ def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
     return best, rate
 
 
-REBUILD_CUTOFF = 0.01     # rebuild 默认软截断阈值（0 = 旧硬 top-k）
+REBUILD_CUTOFF = WEIGHT_CUTOFF   # rebuild 默认软截断阈值（0 = 旧硬 top-k；与权重加工下限同一档 0.01）
+REBUILD_POWER = 8.0              # rebuild 默认距离衰减：4→8 让软截断天然只留 ≤6 根，cap 到 4 影响只动 0.7% 顶点
 
-def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, cutoff=REBUILD_CUTOFF, side_gate=True, stitch=False,
+def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff=REBUILD_CUTOFF, side_gate=True, stitch=False,
             roles=False, autobreadth=False, manifest=None, fold_bbones="", trace_path=None, semantic=False) -> dict:
     """把所有网格的权重**清空重建**，落盘。
 
@@ -955,6 +967,11 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, cutoff=REBUILD_C
     # top-k 截断会在「第 k 与第 k+1 名距离打平」处翻面，相邻顶点第 4 项在两根骨之间跳
     # （unicorn arm_R 腋下 v908/v923：forearm.R.001 0.10 ↔ spine.003 0.10，抬臂 60° 撕 3.3×）。
     # 截断翻面是**逐顶点**决定的，只能靠邻接平均把它抹平；刚性件不参与，否则被抹成半刚。
+    if cutoff and cutoff > 0:
+        # 软截断不再有 top-k 硬帽：默认 power=8 时 max_inf 也只有 5–6，这里按
+        # WEIGHT_MAX_INFLUENCES(4) 收口（与 smooth 后的 cap 同一函数，先截再归一）。
+        stat["capped"] = cap_influences(meshes, WEIGHT_MAX_INFLUENCES)
+        stat["max_inf"] = min(stat["max_inf"], WEIGHT_MAX_INFLUENCES)
     if smooth:
         _smooth_all([o for o in meshes if o.name not in rigid_names], int(smooth))
         # 平滑会把邻点的第 5/6 根骨带进来，超出引擎 4 影响预算，所以抹完必须重新截断
@@ -1535,7 +1552,7 @@ def main(argv=None) -> int:
             print("--semantic-rig 需要 --roles，且不能与旧宽窄清单混用", file=sys.stderr)
             return 2
         st = rebuild(arm, meshes, out, k=int(o.get("k", 4)),
-                     power=float(o.get("power", 4.0)),
+                     power=float(o.get("power", REBUILD_POWER)),
                      cutoff=float(o.get("cutoff", REBUILD_CUTOFF) or 0.0),
                      side_gate=not o.get("no-side-gate"),
                      stitch=bool(o.get("stitch")),
