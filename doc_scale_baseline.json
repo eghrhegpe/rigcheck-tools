@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6390,
-  "total_lines": 46677
+  "total_lines": 45689
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -468,57 +468,17 @@
    "cls": "证据",
    "lines": 75
   },
-  "docs/1050-viewer_payload_perf_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 84
-  },
-  "docs/1051-无GL降级与stale误标_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/1052-viewer_switch_race_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 45
-  },
-  "docs/1053-查看器说明文字砍到十分之一_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 42
-  },
-  "docs/1054-viewer_page_race_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 51
-  },
-  "docs/1055-viewer_fetch_timeout_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 46
-  },
   "docs/1056-viewer_serve接口清单_2026-12-06.md": {
    "cls": "证据",
    "lines": 55
-  },
-  "docs/1057-viewer_uvmesh_singleflight_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 45
   },
   "docs/1058-薄片判据改成厚度_2026-12-06.md": {
    "cls": "证据",
    "lines": 80
   },
-  "docs/1059-viewer_status_swr_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 49
-  },
   "docs/1060-papers_and_feasibility_2026-12-06.md": {
    "cls": "证据",
    "lines": 79
-  },
-  "docs/1061-viewer_cache_error_payload_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 50
-  },
-  "docs/1062-viewer_cache_epoch_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 56
   },
   "docs/1063-tripo_hair_curve_ab_2026-12-07.md": {
    "cls": "证据",
@@ -536,10 +496,6 @@
    "cls": "证据",
    "lines": 36
   },
-  "docs/1068-viewer_request_races_abort_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 85
-  },
   "docs/1069-术语口径表_壳与UV岛_反幻觉_2026-12-07.md": {
    "cls": "证据",
    "lines": 68
@@ -555,26 +511,6 @@
   "docs/1071-骨骼映射五层判据.md": {
    "cls": "证据",
    "lines": 112
-  },
-  "docs/1072-viewer_status_cache_flush_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 61
-  },
-  "docs/1073-viewer_status_boot_nonblocking_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 81
-  },
-  "docs/1074-viewer_webgl_context_retry_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 87
-  },
-  "docs/1075-viewer_preview_commit_guard_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 95
-  },
-  "docs/1076-viewer_force_refresh_background_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 73
   },
   "docs/1077-quad_uv_three_way_2026-12-07.md": {
    "cls": "证据",
@@ -603,10 +539,6 @@
   "docs/1083-三个候选的实测与应变比口径.md": {
    "cls": "证据",
    "lines": 55
-  },
-  "docs/1084-viewer_force_refresh_nonblocking_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 71
   },
   "docs/1085-pmx_baseline_band_2026-12-08.md": {
    "cls": "证据",
@@ -1144,6 +1076,10 @@
    "cls": "证据",
    "lines": 71
   },
+  "docs/2026-12-06-viewer_robustness_perf.md": {
+   "cls": "证据",
+   "lines": 86
+  },
   "docs/2026-12-07-deepseek_skin_baseline.md": {
    "cls": "证据",
    "lines": 41
@@ -1194,7 +1130,7 @@
   },
   "docs/2026-12-08-viewer_hub.md": {
    "cls": "证据",
-   "lines": 59
+   "lines": 61
   },
   "docs/2026-12-08-w0_final.md": {
    "cls": "现役",
