@@ -4,6 +4,7 @@ from core import cli
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
@@ -39,18 +40,7 @@ MM = opt("--mm", 40.0); BAND0 = opt("--band0", 8.0)
 SAVE = opt("--save", "")
 RAD = opt("--rad", 0.0)                 # 顶点到小腿骨段距离超过 RAD(mm) 视为外挂衣料，α=0
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False); o.hide_viewport = False
-for n in ("thigh_parent.L", "thigh_parent.R"):
-    if arm.pose.bones.get(n):
-        arm.pose.bones[n]["IK_FK"] = 0.0
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+arm, ms = open_weight_scene(SRC, reset_pose=True)
 
 
 def snap():

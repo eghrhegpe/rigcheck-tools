@@ -16,7 +16,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.weight import weight_matrix  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import weight_matrix
+from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -34,25 +35,7 @@ TH = opt("--th", 4.0)
 PASSES = opt("--passes", 8)
 ZMAX = opt("--zmax", 260.0)
 DAMP = opt("--damp", 0.5)
-BONES = [b for b in opt("--bones", "").split(",") if b] or [f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}", f"DEF-toe.{SIDE}"]
-
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
-mesh = max(ms, key=lambda m: sum(1 for g in m.vertex_groups if g.name in BONES))
-me = mesh.data
-mz = mesh.matrix_world
-co = np.array([(mz @ v.co)[:] for v in me.vertices], dtype=np.float64) * 1000.0
-order, W = weight_matrix(me, {b: mesh.vertex_groups[b].index
-                              for b in BONES if mesh.vertex_groups.get(b)})  # 唯一实现
-xs, zs = co[:, 0], co[:, 2]
-gi_foot = mesh.vertex_groups[f"DEF-foot.{SIDE}"].index
-fv = [v.index for v in me.vertices if any(gr.group == gi_foot and gr.weight > 0.5 for gr in v.groups)]
-xsign = float(np.sign(sum(np.sign(xs[i]) for i in fv)) or 1.0)
+mesh, me, co, order, W, xs, zs, xsign = load_weight_mesh(SRC, opt, SIDE)
 sel_v = ((xs * xsign) > 0) & (zs <= ZMAX)
 eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
 l0 = np.linalg.norm(co[eidx[:, 0]] - co[eidx[:, 1]], axis=1)

@@ -11,6 +11,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
 import itertools
+from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import weight_vec  # noqa: E402  （唯一实现：core/weight.py）
 import json
@@ -46,18 +47,7 @@ print("DBG", ONLY_SHELL, CLAMP)
 NO_APPLY = "--no-apply" in argv          # 不改权重，只量现状（撕裂基线）
 DUMP = "--dump-shell" in argv
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False); o.hide_viewport = False
-for n in ("thigh_parent.L", "thigh_parent.R"):
-    if arm.pose.bones.get(n):
-        arm.pose.bones[n]["IK_FK"] = 0.0
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+arm, ms = open_weight_scene(SRC, reset_pose=True)
 
 
 def snap():
