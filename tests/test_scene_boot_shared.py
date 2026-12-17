@@ -55,7 +55,41 @@ def test_scene_boot_helpers():
         else: sys.modules["bpy"] = old
 
 
-CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers)]
+def test_open_rig_scene():
+    from core.scene_boot import open_rig_scene
+    calls = []
+    class Obj:
+        def __init__(self, typ, name, mods=None, nv=0, parent=None):
+            self.type, self.name = typ, name
+            self.modifiers = mods or []; self.parent = parent
+            self.data = SimpleNamespace(bones=[0] * (2 if name == "a1" else 1),
+                                        vertices=[0] * nv)
+            self.hide_viewport = True
+        def hide_set(self, v): calls.append((self.name, v))
+    arm = Obj("ARMATURE", "a1")
+    other = Obj("ARMATURE", "a2")
+    m1 = Obj("MESH", "m1", [_mod("ARMATURE", arm)], 3)
+    m2 = Obj("MESH", "m2", [], 2, parent=other)
+    m3 = Obj("MESH", "m3", [], 2, parent=arm)
+    fake_bpy = types.ModuleType("bpy")
+    opened = []
+    fake_bpy.ops = SimpleNamespace(wm=SimpleNamespace(open_mainfile=lambda **kw: opened.append(kw)))
+    fake_bpy.data = SimpleNamespace(objects=[arm, other, m1, m2, m3])
+    old = sys.modules.get("bpy"); sys.modules["bpy"] = fake_bpy
+    try:
+        got_arm, ms = open_rig_scene("/tmp/a.blend", include_parent=True, unhide=True)
+        assert got_arm is arm and ms == [m1, m3]
+        assert opened == [{"filepath": "/tmp/a.blend"}]
+        assert calls == [(n, False) for n in ("a1", "a2", "m1", "m2", "m3")]
+        assert all(not o.hide_viewport for o in fake_bpy.data.objects)
+        got_arm2, ms2 = open_rig_scene("/tmp/b.blend", include_parent=False, unhide=False)
+        assert got_arm2 is arm and ms2 == [m1]
+    finally:
+        if old is None: sys.modules.pop("bpy", None)
+        else: sys.modules["bpy"] = old
+
+
+CASES = [("骨架/蒙皮网格最大者与 rest 快照", test_scene_boot_helpers), ("打开场景/网格列表/取消隐藏", test_open_rig_scene)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

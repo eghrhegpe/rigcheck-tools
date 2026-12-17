@@ -32,13 +32,8 @@ Z0 = opt("--z0", 76.0)
 Z1 = opt("--z1", 160.0)
 POWER = opt("--power", 1.0)
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+from core.scene_boot import open_rig_scene  # noqa: E402
+arm, ms = open_rig_scene(SRC, include_parent=True, unhide=True)
 
 changed = 0
 for m in ms:

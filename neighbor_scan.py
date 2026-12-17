@@ -37,13 +37,8 @@ BAND = [float(x) for x in opt("--band", "0,260").split(",")]
 DROP = [s for s in opt("--drop", "").split(",") if s]
 OUTJ = opt("--json", "")
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+from core.scene_boot import open_rig_scene  # noqa: E402
+arm, ms = open_rig_scene(SRC, include_parent=True, unhide=True)
 
 zero_thigh_parent_ik_fk(arm)
 reset_pose(arm)

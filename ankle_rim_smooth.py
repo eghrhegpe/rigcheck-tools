@@ -11,6 +11,8 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 import bpy
 import numpy as np
 
@@ -31,10 +33,8 @@ PASSES = opt("--passes", 6)
 DAMP = opt("--damp", 0.5)
 SIDES = opt("--side", "LR")
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-ms = [o for o in bpy.data.objects if o.type == 'MESH'
-      and (o.parent == arm or any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers))]
+from core.scene_boot import open_rig_scene  # noqa: E402
+arm, ms = open_rig_scene(SRC, include_parent=True, unhide=False)
 mesh = max(ms, key=lambda m: len(m.data.vertices))
 me = mesh.data
 mz = mesh.matrix_world

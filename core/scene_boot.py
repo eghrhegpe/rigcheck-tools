@@ -64,3 +64,23 @@ def rig_mesh_rest(rig, mesh):
     rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
     rest_m = {b.name: np.array(rig.matrix_world @ b.matrix_local) for b in rig.data.bones}
     return rest_v, rest_m
+
+
+
+def show_all_objects():
+    """取消全场景对象的隐藏状态（视口/隐藏标记）。"""
+    import bpy
+    for o in bpy.data.objects:
+        o.hide_set(False)
+        o.hide_viewport = False
+
+
+def open_rig_scene(path, include_parent=True, unhide=False):
+    """打开 blend，返回骨数最多 ARMATURE 与其名下网格列表（可选取消隐藏全场景）。"""
+    import bpy
+    bpy.ops.wm.open_mainfile(filepath=path)
+    arm = pick_largest_armature()
+    ms = rig_meshes(arm, include_parent=include_parent)
+    if unhide:
+        show_all_objects()
+    return arm, ms
