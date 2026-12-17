@@ -506,6 +506,35 @@ def _sheet_python() -> str:
     return "python3"
 
 
+def _run_sheet(index, out, tile_w, root, sheet_py):
+    """拼联系表：当前解释器有 PIL 时进程内直接调 sheet.py，避免每次起子进程。
+
+    2026-12 旧注释按当时 Blender 没 PIL 写了「只能系统 python 子进程」；本机 Blender
+    5.2.5 自带 Python 3.13 + PIL 13 已实测可用，子进程每次 ~1.5s（含解释器探测
+    0.14s + 启动/PIL import）。保留子进程作为无 PIL 环境的兜底，CLI 参数与用量台账
+    （sheet.main 内 _record_use）完全不变。
+    """
+    argv = ["--index", index, "--out", out, "--tile-w", str(tile_w),
+            "--caller", "bind_views", "--info-w", "400"]
+    try:
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        import sheet as _sheet
+    except Exception as e:               # 无 PIL / 导入失败 → 老路径子进程
+        print("VIEWS  SHEET inproc unavailable（%s: %s），改走子进程"
+              % (type(e).__name__, e), file=sys.stderr)
+    else:
+        try:
+            return int(_sheet.main(argv) or 0)
+        except SystemExit as e:
+            code = e.code
+            return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        except Exception as e:           # 进程内异常：回退子进程再试，别丢交付表
+            print("VIEWS  SHEET inproc failed（%s: %s），回退子进程"
+                  % (type(e).__name__, e), file=sys.stderr)
+    return subprocess.run([_sheet_python(), sheet_py] + argv).returncode
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     outdir = o.get("outdir")
@@ -857,10 +886,8 @@ def main(argv=None) -> int:
         _sheet_py = os.path.join(_root, "sheet.py")
         if not os.path.exists(_sheet_py):
             _sheet_py = os.path.join(HERE, "sheet.py")
-        rc = subprocess.run([_sheet_python(), _sheet_py,
-                             "--index", idx, "--out", sheet, "--tile-w", str(rw),
-                             "--caller", "bind_views",
-                             "--info-w", "400"]).returncode   # 右栏卡片：抬头行 + RIG 读数
+        # 右栏卡片：抬头行 + RIG 读数；有 PIL 时进程内拼表，无 PIL 回退子进程
+        rc = _run_sheet(idx, sheet, rw, _root, _sheet_py)
         _have = os.path.exists(sheet)
         if not _have:
             import glob as _glob
