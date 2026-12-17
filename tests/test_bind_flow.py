@@ -38,6 +38,31 @@ class _O:
         self.data = type("D", (), {"vertices": _V(n)})()
 
 
+MIN_BONES = ["DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "DEF-head",
+             "DEF-shoulder.L", "DEF-upper_arm.L", "DEF-forearm.L", "DEF-hand.L",
+             "DEF-shoulder.R", "DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R",
+             "DEF-thigh.L", "DEF-shin.L", "DEF-foot.L",
+             "DEF-thigh.R", "DEF-shin.R", "DEF-foot.R"]
+
+
+def test_weight_stage_auto_minimal_known_parts():
+    """rig_stub 最小骨架 + zone_split 件名全部可识别 → rebuild（云端软截断 cutoff）。"""
+    parts = ["body_hi_material", "body_lo_material", "head_material",
+             "cloth_skirt_material", "arm_L_material"]
+    assert f.choose_weight_stage(MIN_BONES, parts, "auto") == "rebuild"
+
+
+def test_weight_stage_auto_falls_back_to_reheat():
+    assert f.choose_weight_stage(MIN_BONES, ["mystery_01"], "auto") == "reheat"
+    assert f.choose_weight_stage(MIN_BONES + ["DEF-spine.001"], ["body_01"], "auto") == "reheat"
+    assert f.choose_weight_stage(MIN_BONES, [], "auto") == "reheat"
+
+
+def test_weight_stage_explicit_override():
+    assert f.choose_weight_stage(MIN_BONES, ["mystery_01"], "rebuild") == "rebuild"
+    assert f.choose_weight_stage(MIN_BONES, ["body_hi_material"], "heat") == "reheat"
+
+
 def test_whole_model_is_not_split():
     """整模：1 件、25,901 顶点 → 不是拆过的。"""
     assert f._looks_split([_O(25901)], 25901) is False

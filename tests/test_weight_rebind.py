@@ -240,6 +240,32 @@ def test_island_signature_is_stable():
     assert w.island_signature(440, bb) == "i440-z245-388-x153-308"
 
 
+MIN_BONES = ["DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "DEF-head",
+             "DEF-shoulder.L", "DEF-upper_arm.L", "DEF-forearm.L", "DEF-hand.L",
+             "DEF-shoulder.R", "DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R",
+             "DEF-thigh.L", "DEF-shin.L", "DEF-foot.L",
+             "DEF-thigh.R", "DEF-shin.R", "DEF-foot.R"]
+
+
+def test_minimal_rig_zone_fallback():
+    """rig_stub 19 骨最小骨架（无 DEF-spine.00x / pelvis / breast）也要有正确分区白名单。
+
+    真实蕾娜（2026-12-17）：zone_split 件名 body_hi/body_lo/head/cloth_skirt 落进
+    Rigify 模板后只剩 {DEF-spine} 或 None → rebuild 整件单骨：G4 spine 47%、G6r FAIL 51%。
+    """
+    body = w.zone_bones("body_hi_material", MIN_BONES)
+    assert body == {"DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck"}
+    assert w.zone_bones("body_lo_material", MIN_BONES) == body
+    assert w.zone_bones("head_material", MIN_BONES) == {"DEF-head", "DEF-neck"}
+    skirt = w.zone_bones("cloth_skirt_material", MIN_BONES)
+    assert {"DEF-hips", "DEF-spine", "DEF-thigh.L", "DEF-thigh.R"} <= skirt
+    arm = w.zone_bones("arm_R_material", MIN_BONES)
+    assert {"DEF-shoulder.R", "DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R"} <= arm
+    # 非最小骨架（有 DEF-spine.001）仍走原 Rigify 模板，不被兜底改道
+    rigify_body = w.zone_bones("body_01", BONES, "DEF-breast.L")
+    assert "DEF-spine.003" in rigify_body and "DEF-breast.L" in rigify_body
+
+
 def test_mix_share_clamps_and_power():
     assert w.mix_share(-1.0, 0.0, 10.0) == 0.0
     assert w.mix_share(11.0, 0.0, 10.0) == 1.0

@@ -198,6 +198,25 @@ def _looks_split(meshes, total) -> bool:
     return len(meshes) > 1 and biggest < 0.60 * max(1, total)
 
 
+def choose_weight_stage(bones, part_names, mode="auto") -> str:
+    """段 2 权重后端：`rebuild`（云端软截断 cutoff 距离权重）还是 `reheat`（bone heat）。
+
+    auto 只在「最小骨架（无 DEF-spine.001，有 DEF-hips）+ 所有件名都能被 zone_bones
+    识别」时走 rebuild：真实蕾娜实测 heat 在腕/肩过渡带权重陡坎（audit 5.45×、G6 4.25×），
+    rebuild+cutoff 后 audit 1.47× OK、G6 1.51× OK、最大影响数 4。其余资产保持 reheat 口径
+    不动（全 Rigify 骨架/未知件名走原路径，避免改既有基线）。
+    """
+    mode = str(mode or "auto").lower()
+    if mode in ("rebuild", "reheat", "heat"):
+        return "reheat" if mode in ("reheat", "heat") else "rebuild"
+    bones = set(bones)
+    if "DEF-spine.001" in bones or "DEF-hips" not in bones or not part_names:
+        return "reheat"
+    if all(wr.zone_bones(n, bones) is not None for n in part_names):
+        return "rebuild"
+    return "reheat"
+
+
 def main(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     src = o.get("src")
@@ -308,20 +327,36 @@ def main(argv=None) -> int:
                                    "out": defrig_path, "sha256": _sha256(defrig_path)})
         print(f"FLOW defrig -> {defrig_path} sha={_sha256(defrig_path)}")
 
-    # ── 段 2：按件重跑 heat ──
+    # ── 段 2：权重后端：最小骨架+可识别件名走 rebuild（软截断），否则按件重跑 heat ──
     reheat_path = os.path.join(work, "02_reheat.blend")
-    rargs = ["--", "--reheat", "--out", reheat_path]
-    if not o.get("reheat-hair"):
-        rargs.append("--keep-hair")     # 发型手写权重比 heat 懂长发（实测 1.00× vs 3.62×）
-    rc = wr.main(rargs)
-    if rc != 0:
-        print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
-        return _flow_exit(rc, vm.from_gate(rc, "reheat"), "reheat")
-    manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
-                               "params": {"normalize": True,
-                                          "keep_hair": not o.get("reheat-hair")},
-                               "out": reheat_path, "sha256": _sha256(reheat_path)})
-    print(f"FLOW reheat -> {reheat_path} sha={_sha256(reheat_path)}")
+    _wp = [x.name for x in bpy.data.objects if x.type == "MESH"
+           and not x.name.startswith(("WGT-", "VIS-"))]
+    _wmode = choose_weight_stage([b_.name for b_ in arm.data.bones], _wp,
+                                 o.get("weights", "auto"))
+    if _wmode == "rebuild":
+        _cut = float(o.get("cutoff", wr.REBUILD_CUTOFF))
+        rargs = ["--", "--rebuild", "--cutoff", str(_cut), "--out", reheat_path]
+        rc = wr.main(rargs)
+        if rc != 0:
+            print(f"FLOW rebuild 失败 rc={rc}", file=sys.stderr)
+            return _flow_exit(rc, vm.from_gate(rc, "rebuild"), "rebuild")
+        manifest["stages"].append({"stage": "rebuild", "tool_rev": wr.WEIGHT_REBIND_REV,
+                                   "params": {"cutoff": _cut, "side_gate": True},
+                                   "out": reheat_path, "sha256": _sha256(reheat_path)})
+        print(f"FLOW rebuild cutoff={_cut} -> {reheat_path} sha={_sha256(reheat_path)}")
+    else:
+        rargs = ["--", "--reheat", "--out", reheat_path]
+        if not o.get("reheat-hair"):
+            rargs.append("--keep-hair")     # 发型手写权重比 heat 懂长发（实测 1.00× vs 3.62×）
+        rc = wr.main(rargs)
+        if rc != 0:
+            print(f"FLOW reheat 失败 rc={rc}", file=sys.stderr)
+            return _flow_exit(rc, vm.from_gate(rc, "reheat"), "reheat")
+        manifest["stages"].append({"stage": "reheat", "tool_rev": wr.WEIGHT_REBIND_REV,
+                                   "params": {"normalize": True,
+                                              "keep_hair": not o.get("reheat-hair")},
+                                   "out": reheat_path, "sha256": _sha256(reheat_path)})
+        print(f"FLOW reheat -> {reheat_path} sha={_sha256(reheat_path)}")
 
     # ── 段 2.5：刚性件（袖壳/头壳这类「本该整体跟一根骨」的件）──
     # heat 会把它们摊成「胸+臂」「头+上胸」的混合，转头/抬臂时自己先拉一遍：

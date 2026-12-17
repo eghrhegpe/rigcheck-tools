@@ -168,10 +168,48 @@ def zone_bones(part_name: str, bone_names, dom_bone: str = "") -> set | None:
         return set(bones)
     if n.startswith("coat"):
         return _coat_zone(bones)
+    if _is_minimal_rig(bones):
+        mz = _minimal_zone(n, bones)
+        if mz:
+            return mz
     for pref, (sided, plain) in _ZONE_BONES.items():
         if n.startswith(pref):
             out = {t.format(s=side) for t in sided} | set(plain)
             return {b for b in out if b in bones} or None
+    return None
+
+
+def _is_minimal_rig(bones) -> bool:
+    """rig_stub 自建最小骨架（DEF-hips/spine/chest/neck/head + 四肢），没有 Rigify 的
+    DEF-spine.00x / DEF-pelvis.{s} / DEF-breast.{s}。判据只认「有 DEF-hips 且无 DEF-spine.001」。"""
+    return "DEF-spine.001" not in bones and "DEF-hips" in bones
+
+
+def _min_pick(bones, roots) -> set:
+    """最小骨架里按词根（去 DEF- 后第一段）挑骨，左右自动都给。"""
+    out = set()
+    for b in bones:
+        core = b[4:] if b.startswith("DEF-") else b
+        if core.lower().split(".")[0] in roots:
+            out.add(b)
+    return out
+
+
+def _minimal_zone(part_name: str, bones) -> set | None:
+    """最小骨架的件名分区兜底（2026-12-17 蕾娜实测）：原 Rigify 模板对
+    body_hi/body_lo 只剩 {DEF-spine} → rebuild 整件单骨（G4 spine 47%、G6r FAIL 51%）；
+    head 只剩 None → geo 兜底整件 {DEF-head} 刚性（G9 颈链接不上）；
+    cloth_skirt 认不出 → 全集骨。这里按件名前缀映射到**实际存在的**词根骨：
+      body*/hip* → 躯干（hips/spine/chest/neck）；head* → head/neck；
+      cloth_skirt*/skirt*/cloth_long* → 胯+脊柱+两侧大腿。"""
+    n = part_name
+    if n.startswith(("body_", "body", "hip")):
+        return _min_pick(bones, {"hips", "spine", "chest", "neck"}) or None
+    if n.startswith("head"):
+        return _min_pick(bones, {"head", "neck"}) or None
+    if n.startswith(("cloth_skirt", "skirt", "cloth_long")):
+        return (_min_pick(bones, {"hips", "spine"})
+                | _min_pick(bones, {"thigh"})) or None
     return None
 
 
