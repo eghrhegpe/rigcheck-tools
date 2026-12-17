@@ -35,29 +35,35 @@ def read_accessor(g, idx):
     vals = struct.unpack_from(f"<{n*nc}{ctype}", data, start)
     return [list(vals[i*nc:(i+1)*nc]) for i in range(n)]
 
-P = sys.argv[sys.argv.index("--") + 1]
-g = load_glb_json(P)
-skins = g.get("skins", [])
-joints = set()
-for s in skins:
-    for j in s["joints"]:
-        joints.add(g["nodes"][j]["name"])
-print(f"skin joints: {len(joints)}")
-anims = g.get("animations", [])
-print(f"animations: {len(anims)}")
-for a in anims:
-    tgt_nodes = set()
-    for ch in a["channels"]:
-        tgt_nodes.add(g["nodes"][ch["target"]["node"]]["name"])
-    inn = tgt_nodes & joints
-    print(f"  '{a['name']}': {len(a['channels'])} channels, targets {len(tgt_nodes)} nodes, "
-          f"命中 skin joints: {len(inn)}")
-    if inn:
-        print(f"     e.g. {sorted(inn)[:5]}")
-    # 采样一条 rotation 轨道看是否 identity
-    for ch in a["channels"][:1]:
-        smp = a["samplers"][ch["sampler"]]
-        out = read_accessor(g, smp["output"])
-        # rotation quat identity = [0,0,0,1]
-        nonid = sum(1 for v in out if not (abs(v[0])<1e-4 and abs(v[1])<1e-4 and abs(v[2])<1e-4 and abs(v[3]-1)<1e-3))
-        print(f"     sampler0 {ch['target']['path']} out={len(out)} vals, non-identity={nonid}, first={out[0]}")
+
+def main():
+    P = sys.argv[sys.argv.index("--") + 1]
+    g = load_glb_json(P)
+    skins = g.get("skins", [])
+    joints = set()
+    for s in skins:
+        for j in s["joints"]:
+            joints.add(g["nodes"][j]["name"])
+    print(f"skin joints: {len(joints)}")
+    anims = g.get("animations", [])
+    print(f"animations: {len(anims)}")
+    for a in anims:
+        tgt_nodes = set()
+        for ch in a["channels"]:
+            tgt_nodes.add(g["nodes"][ch["target"]["node"]]["name"])
+        inn = tgt_nodes & joints
+        print(f"  '{a['name']}': {len(a['channels'])} channels, targets {len(tgt_nodes)} nodes, "
+              f"命中 skin joints: {len(inn)}")
+        if inn:
+            print(f"     e.g. {sorted(inn)[:5]}")
+        # 采样一条 rotation 轨道看是否 identity
+        for ch in a["channels"][:1]:
+            smp = a["samplers"][ch["sampler"]]
+            out = read_accessor(g, smp["output"])
+            # rotation quat identity = [0,0,0,1]
+            nonid = sum(1 for v in out if not (abs(v[0])<1e-4 and abs(v[1])<1e-4 and abs(v[2])<1e-4 and abs(v[3]-1)<1e-3))
+            print(f"     sampler0 {ch['target']['path']} out={len(out)} vals, non-identity={nonid}, first={out[0]}")
+
+
+if __name__ == "__main__":
+    main()

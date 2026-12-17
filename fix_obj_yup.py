@@ -4,20 +4,40 @@
 
 用法: python -I fix_obj_yup.py in.obj out.obj
 """
+import os
 import sys
 
-src, dst = sys.argv[1], sys.argv[2]
-out = []
-for line in open(src, encoding="utf-8", errors="ignore"):
-    if line.startswith("v "):
-        p = line.split()
-        x, y, z = float(p[1]), float(p[2]), float(p[3])
-        out.append("v %.6f %.6f %.6f\n" % (x, -z, y))
-    elif line.startswith("vn "):
-        p = line.split()
-        x, y, z = float(p[1]), float(p[2]), float(p[3])
-        out.append("vn %.6f %.6f %.6f\n" % (x, -z, y))
-    else:
-        out.append(line)
-open(dst, "w", encoding="utf-8").write("".join(out))
-print("→", dst)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rigcheck_util import ensure_utf8_stdio
+
+
+def yup_lines(lines):
+    """逐行转换 OBJ 文本：只改 v/vn，其余原样保留。"""
+    out = []
+    for line in lines:
+        if line.startswith("v ") or line.startswith("vn "):
+            p = line.split()
+            x, y, z = float(p[1]), float(p[2]), float(p[3])
+            out.append("%s %.6f %.6f %.6f\n" % (p[0], x, -z, y))
+        else:
+            out.append(line)
+    return out
+
+
+def convert(src, dst):
+    with open(src, encoding="utf-8", errors="ignore") as f:
+        out = yup_lines(f.readlines())
+    with open(dst, "w", encoding="utf-8") as f:
+        f.write("".join(out))
+
+
+def main(argv=None):
+    ensure_utf8_stdio()
+    args = sys.argv[1:] if argv is None else list(argv)
+    src, dst = args[0], args[1]
+    convert(src, dst)
+    print("→", dst)
+
+
+if __name__ == "__main__":
+    main()

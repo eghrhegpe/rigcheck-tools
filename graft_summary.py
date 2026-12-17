@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
-from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 本文件无 __main__ 入口（模块级直跑），编码兜底放这里；docs/143 修复 #6
+from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # 编码兜底放 import 期（main 前统一 stdout 编码）；docs/143 修复 #6
 
 REP = Path(__file__).resolve().parent / "reports"
 # ARP/graft 试验大件（419MB 二进制）已从 reports/ 迁到 legacy/lian_graft/，不进库
@@ -51,53 +51,58 @@ def glb_skin(path):
     return (len(skins[0].get("joints", [])) if skins else 0), len(doc.get("meshes", []))
 
 
-rows = []
-for key, label, rep, glb, *rest in CASES:
-    p = REP / rep
-    if not p.exists():
-        continue
-    d = json.loads(p.read_text(encoding="utf-8"))
-    bone_set = set(rest[0]) if rest else None
-    all_p = d["all_poses"]
-    poses = [x for x in all_p if x["bone"] in bone_set] if bone_set else all_p
-    if not poses:
-        print(f"!! {key} 切片后 0 条姿态，跳过（检查骨名）")
-        continue
-    # joint 数认探针当轮自记的 bones_deform；GLB 在盘时只做交叉核对。
-    # 旧实现从 419MB 二进制现读 skin joints——基件一丢整列变 null，而这个数报告里本来就有。
-    gj = d.get("bones_deform")
-    glb_j = glb_skin(glb)[0] if glb else None
-    if glb_j is not None and glb_j != gj:
-        print(f"!! {key}: 报告 bones_deform={gj} 与 GLB skin joints={glb_j} 不一致，取报告值")
-    rows.append({
-        "key": key,
-        "label": label,
-        "joints": gj,
-        "joints_glb": glb_j,
-        # 切片行的对照骨数 = 实际切进去的 16 根，不是报告 bones_filter 的全量（现交付件是 73 根 DEF）
-        "bones": (len(bone_set) if bone_set else len(d.get("bones_filter") or [])) or None,
-        "poses": len(poses),
-        "poses_total": d["poses_run"],
-        "subset_bones": sorted(bone_set) if bone_set else None,
-        # failed_poses 的语义是「超线的姿态数」（AGENTS 台账条），不是跑失败：四行历史报告实测等值，
-        # 故切片行与本列一律从姿态记录现算，别拿全量报告的汇总数冒充子集。
-        "fail": sum(1 for x in poses if x["gt_edge"] > 0),
-        "worst_mm": round(max(x["max_mm"] for x in poses), 2),
-        "gt_edge": max(x["gt_edge"] for x in poses),
-        "gt_edge_sum": sum(x["gt_edge"] for x in poses),
-        "gt_2x": max(x["gt_2x"] for x in poses),
-        "p99_max": round(max(x["p99_mm"] for x in poses), 2),
-        "worst_pose": f'{max(poses, key=lambda x: x["max_mm"])["bone"]} '
-                      f'{max(poses, key=lambda x: x["max_mm"])["axis"]}'
-                      f'{max(poses, key=lambda x: x["max_mm"])["deg"]:+.0f}°',
-    })
+def main():
+    rows = []
+    for key, label, rep, glb, *rest in CASES:
+        p = REP / rep
+        if not p.exists():
+            continue
+        d = json.loads(p.read_text(encoding="utf-8"))
+        bone_set = set(rest[0]) if rest else None
+        all_p = d["all_poses"]
+        poses = [x for x in all_p if x["bone"] in bone_set] if bone_set else all_p
+        if not poses:
+            print(f"!! {key} 切片后 0 条姿态，跳过（检查骨名）")
+            continue
+        # joint 数认探针当轮自记的 bones_deform；GLB 在盘时只做交叉核对。
+        # 旧实现从 419MB 二进制现读 skin joints——基件一丢整列变 null，而这个数报告里本来就有。
+        gj = d.get("bones_deform")
+        glb_j = glb_skin(glb)[0] if glb else None
+        if glb_j is not None and glb_j != gj:
+            print(f"!! {key}: 报告 bones_deform={gj} 与 GLB skin joints={glb_j} 不一致，取报告值")
+        rows.append({
+            "key": key,
+            "label": label,
+            "joints": gj,
+            "joints_glb": glb_j,
+            # 切片行的对照骨数 = 实际切进去的 16 根，不是报告 bones_filter 的全量（现交付件是 73 根 DEF）
+            "bones": (len(bone_set) if bone_set else len(d.get("bones_filter") or [])) or None,
+            "poses": len(poses),
+            "poses_total": d["poses_run"],
+            "subset_bones": sorted(bone_set) if bone_set else None,
+            # failed_poses 的语义是「超线的姿态数」（AGENTS 台账条），不是跑失败：四行历史报告实测等值，
+            # 故切片行与本列一律从姿态记录现算，别拿全量报告的汇总数冒充子集。
+            "fail": sum(1 for x in poses if x["gt_edge"] > 0),
+            "worst_mm": round(max(x["max_mm"] for x in poses), 2),
+            "gt_edge": max(x["gt_edge"] for x in poses),
+            "gt_edge_sum": sum(x["gt_edge"] for x in poses),
+            "gt_2x": max(x["gt_2x"] for x in poses),
+            "p99_max": round(max(x["p99_mm"] for x in poses), 2),
+            "worst_pose": f'{max(poses, key=lambda x: x["max_mm"])["bone"]} '
+                          f'{max(poses, key=lambda x: x["max_mm"])["axis"]}'
+                          f'{max(poses, key=lambda x: x["max_mm"])["deg"]:+.0f}°',
+        })
 
-out = REP / "autorig_graft_summary.json"
-out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    out = REP / "autorig_graft_summary.json"
+    out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 
-hdr = f"{'版本':34s}{'joint':>7s}{'姿态':>7s}{'失败':>7s}{'最坏mm':>9s}{'超线边':>9s}{'>2×线':>8s}{'p99mm':>8s}  最坏姿态"
-print(hdr)
-for r in rows:
-    print(f"{r['label']:34s}{str(r['joints'] or '-'):>7s}{r['poses']:>7d}{r['fail']:>7d}"
-          f"{r['worst_mm']:>9.2f}{r['gt_edge']:>9d}{r['gt_2x']:>8d}{r['p99_max']:>8.2f}  {r['worst_pose']}")
-print(f"\n→ {out}")
+    hdr = f"{'版本':34s}{'joint':>7s}{'姿态':>7s}{'失败':>7s}{'最坏mm':>9s}{'超线边':>9s}{'>2×线':>8s}{'p99mm':>8s}  最坏姿态"
+    print(hdr)
+    for r in rows:
+        print(f"{r['label']:34s}{str(r['joints'] or '-'):>7s}{r['poses']:>7d}{r['fail']:>7d}"
+              f"{r['worst_mm']:>9.2f}{r['gt_edge']:>9d}{r['gt_2x']:>8d}{r['p99_max']:>8.2f}  {r['worst_pose']}")
+    print(f"\n→ {out}")
+
+
+if __name__ == "__main__":
+    main()
