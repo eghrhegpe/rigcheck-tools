@@ -3678,6 +3678,20 @@ class TestCliJsonContract(unittest.TestCase):
                 rigcheck_util.emit_json({"x": 1}, Path(tmp) / "q.json", echo=False)
             self.assertEqual(buf.getvalue(), "")
 
+    def test_emit_json_non_finite_becomes_null_not_infinity(self):
+        """inf / -inf / nan 落盘必须变 null（标准 JSON），不能写 `Infinity` 让下游严格解析器报错。"""
+        buf = io.StringIO()
+        obj = {"a": float("inf"), "b": [float("-inf"), float("nan")], "c": {"d": 1.5}, "e": "inf"}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "inf.json"
+            with contextlib.redirect_stdout(buf):
+                rigcheck_util.emit_json(obj, out)
+            text = out.read_text(encoding="utf-8")
+            self.assertNotIn("Infinity", text)
+            self.assertNotIn("NaN", text)
+            self.assertEqual(json.loads(text), {"a": None, "b": [None, None], "c": {"d": 1.5}, "e": "inf"})
+            self.assertEqual(json.loads(buf.getvalue()), json.loads(text))
+
 
 class TestViewerEndpointInventory(unittest.TestCase):
     """契约闸自己不能瞎：`doctor/viewer` 的端点盘点必须认 `_POST_ROUTES` 字典。

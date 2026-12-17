@@ -752,15 +752,30 @@ def refused_empty_deform(mode: str, n_selected: int, n_poses: int) -> bool:
     return mode == "deform" and int(n_selected) > 0 and int(n_poses) == 0
 
 
+def _finite_json(obj):
+    """把非有限 float（inf / -inf / nan）换成 None：JSON 没有这两个值。
+    2026-12-17 实测：下游审计用严格解析器读带 `Infinity` 的落盘件直接报错；
+    默认 dumps 又会静默写出非标准 JSON。口径与 part_split 的「未测出 → null」一致。"""
+    import math as _m
+    if isinstance(obj, float):
+        return obj if _m.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_finite_json(v) for v in obj]
+    return obj
+
+
 def emit_json(obj, path=None, echo=True):
     """检查脚本的标准出口：stdout 一份给人看，给了 `--json` 再落一份给机器读。
 
     为什么要统一（docs/760 §四 第三步）：这批检查脚本此前只往 stdout 打 JSON，
     人点得开、机器读不了——想拿它当证据，要么 parse 终端输出，要么手抄。
     落盘之后 reports/ 里就有一份可以被账本/回归直接引用的读数。
+    非有限 float 先过 `_finite_json`（inf/nan → null），再 `allow_nan=False` 硬拦。
     """
     import json as _json
-    text = _json.dumps(obj, ensure_ascii=False, indent=2)
+    text = _json.dumps(_finite_json(obj), ensure_ascii=False, indent=2, allow_nan=False)
     if echo:
         print(text)
     if path:

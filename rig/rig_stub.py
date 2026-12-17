@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """rig_stub.py — 给**未绑定**源网格凭空生成一副基线骨架，供用户摆姿 / 后续自动绑
 
-    blender -b --factory-startup --python _rigcheck/rig_stub.py -- <mesh.obj|mesh.blend>
+    blender -b --factory-startup --python _rigcheck/rig/rig_stub.py -- <mesh.obj|mesh.blend>
         [--preset auto|biped|chain] [--chain-n 6] [--weight none|auto]
         [--out out.blend] [--json out.json] [--allow-empty-bones]
 

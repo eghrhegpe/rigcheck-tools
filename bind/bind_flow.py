@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """bind_flow.py — 一条命令跑完整条绑定链，并留下可追溯的清单（docs/1003 §十四）
 
-    blender -b --factory-startup -P _rigcheck/bind_flow.py -- \
+    blender -b --factory-startup -P _rigcheck/bind/bind_flow.py -- \
         --src <整模.blend> --work <工作目录> [--hair-chain DEF-spine.006] \
         [--head-follow 1.0] [--shots] [--skip-split] [--reheat-hair]
 
@@ -101,6 +101,15 @@ def _parse_d2(line):
         return None
 
 
+def _split_contract_script():
+    """split_contract.py 的实际路径。分层后它在 split/，不再与 bind_flow 同目录；
+    2026-12-17 事故：同目录拼接解析到 bind/split_contract.py（不存在）→ 子进程直接起不来，
+    新会话只能写临时启动脚本绕过（并静默丢掉拆件出口契约这一段）。口径统一走 registry.find_script。"""
+    import registry
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return registry.find_script(root, "split_contract.py")
+
+
 def _run_split_contract(blend_path, out_json, src=""):
     """拆件出口契约：只报告模式跑 split_contract.py，返回 rc/verdict/critical。
     注意：Blender 后台对未捕获异常默认返回 0。标准写法（flag 必须在 -P 之前）：
@@ -110,7 +119,7 @@ def _run_split_contract(blend_path, out_json, src=""):
     契约脚本自身另有 os._exit(97) 兜底，于是 rc 三分：0 通过 / 1 资产不达标 / 97 脚本崩溃。"""
     import subprocess
     import sys as _sys
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "split_contract.py")
+    script = str(_split_contract_script())
     # --python-exit-code 必须排在 -P 之前：Blender 按命令行顺序解析，写在 -P 之后会被忽略（实测 rc=0）
     cmd = [bpy.app.binary_path, "-b", blend_path, "--python-exit-code", "1", "-P", script,
            "--", "--block", "zero_area,transforms,material", "--json", out_json]   # 三项 critical（负向用例已验）

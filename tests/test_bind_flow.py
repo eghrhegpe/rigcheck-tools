@@ -88,6 +88,14 @@ import contextlib
 import io
 
 
+def test_split_contract_script_resolves_after_layering():
+    """分层后 split_contract.py 在 split/：旧同目录拼接解析到不存在的 bind/split_contract.py，
+    子进程起不来会让拆件出口契约整段静默消失（2026-12-17 实测）。"""
+    p = f._split_contract_script()
+    assert p.is_file(), p
+    assert (p.parent.name, p.name) == ("split", "split_contract.py")
+
+
 def test_parse_d2_plain():
     """正常行：新增 3 件、无回落。"""
     assert f._parse_d2("  D2 孤岛基线 相对基线新增 3 件") == (3, 0)
