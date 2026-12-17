@@ -44,8 +44,19 @@ def import_mesh(path):
     if path.lower().endswith(".blend"):
         bpy.ops.wm.open_mainfile(filepath=path)
         return [o for o in bpy.data.objects if o.type == 'MESH']
-    bpy.ops.wm.obj_import(filepath=path)   # 默认 Y-up → Blender Z-up
-    return [o for o in bpy.data.objects if o.type == 'MESH']
+    bpy.ops.wm.obj_import(filepath=path)   # 默认 Y-up → Blender Z-up（旋转记在物体级）
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    # 2026-12-17 蕾娜混元 v1 实测：导入器留 rot_x=90°，不 apply 会一路带到拆件，
+    # split_contract 出口契约 critical=['transforms'] 才拦住。世界系不变，把它烘进网格数据；
+    # 只动本次导入的网格，.blend 输入原有变换不碰（那条路直接 return 了）。
+    if meshes:
+        for o in bpy.context.view_layer.objects:
+            o.select_set(False)
+        for o in meshes:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = meshes[0]
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    return meshes
 
 
 def join_meshes(objs):

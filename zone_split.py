@@ -165,6 +165,7 @@ def main(argv=None):
         if o.get("dry-run"):
             continue
         # 按 zone 复制 + 删别的面（保留材质/UV/权重，边界按面走）
+        twins = []
         for z in sorted(set(poly_zone.tolist())):
             idx = np.where(poly_zone == z)[0]
             if len(idx) < 20:
@@ -191,6 +192,23 @@ def main(argv=None):
                                    "faces": len(twin.data.polygons)})
             print("PART %-24s zone=%-12s v=%d f=%d"
                   % (twin.name, z, len(twin.data.vertices), len(twin.data.polygons)))
+            twins.append(twin)
+        # 2026-12-17 蕾娜实测：源壳带 OBJ 导入器的物体级 rot_x=90°，twin 原样复制后
+        # split_contract 出口契约 critical=['transforms'] 直接阻断。这里把旋转/缩放烘进
+        # 每个件的网格数据（世界系不变），落盘的件必须全部单位变换。
+        if twins:
+            for ob in bpy.context.view_layer.objects:
+                ob.select_set(False)
+            for ob in twins:
+                ob.select_set(True)
+            bpy.context.view_layer.objects.active = twins[0]
+            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+            not_id = [ob.name for ob in twins
+                      if any(abs(v) > 1e-6 for v in ob.rotation_euler)
+                      or any(abs(v - 1.0) > 1e-6 for v in ob.scale)]
+            if not_id:
+                print("TRANSFORM_NOT_APPLIED：%s" % ", ".join(not_id[:6]), file=sys.stderr)
+                return 1
         # 原壳删掉（已被完全覆盖）
         bpy.data.objects.remove(m, do_unlink=True)
 
