@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27817
+  "total_lines": 27808
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -608,37 +608,25 @@
    "cls": "现役",
    "lines": 50
   },
-  "docs/2026-12-09_11-uv_skeleton_script_and_weight_zone.md": {
+  "docs/2026-12-09-uv_skeleton_script_and_weight_zone.md": {
    "cls": "证据",
    "lines": 132
+  },
+  "docs/2026-12-12-ledger_topo_gsd_and_gates.md": {
+   "cls": "证据",
+   "lines": 172
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
    "cls": "证据",
    "lines": 198
   },
-  "docs/2026-12-12-未结清项台账.md": {
-   "cls": "证据",
-   "lines": 40
-  },
   "docs/2026-12-12-裙骨绑定SOP.md": {
    "cls": "证据",
    "lines": 288
   },
-  "docs/2026-12-13-topo_safety_bowtie_minwarp.md": {
-   "cls": "证据",
-   "lines": 42
-  },
-  "docs/2026-12-14-gsd_region_review.md": {
-   "cls": "证据",
-   "lines": 63
-  },
   "docs/2026-12-15-asset_acceptance_matrix.md": {
    "cls": "现役",
    "lines": 267
-  },
-  "docs/2026-12-15-gates_test_perf_and_env.md": {
-   "cls": "证据",
-   "lines": 36
   },
   "docs/2026-12-17-asset-use-tier-acceptance-contract.md": {
    "cls": "证据",
