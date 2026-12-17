@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27905
+  "total_lines": 27847
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -560,13 +560,9 @@
    "cls": "证据",
    "lines": 39
   },
-  "docs/2026-12-05-bind_diagnostics_repair.md": {
+  "docs/2026-12-05-bind_diagnostics_and_walk_cycle.md": {
    "cls": "证据",
-   "lines": 61
-  },
-  "docs/2026-12-05-walk_cycle_regeneration.md": {
-   "cls": "证据",
-   "lines": 39
+   "lines": 72
   },
   "docs/2026-12-06-governance_ledger_and_verdict.md": {
    "cls": "证据",
@@ -604,17 +600,13 @@
    "cls": "证据",
    "lines": 51
   },
-  "docs/2026-12-08-joints_from_skeleton.md": {
+  "docs/2026-12-08-joint_source_and_motion_fingerprint.md": {
    "cls": "证据",
-   "lines": 130
-  },
-  "docs/2026-12-08-motion_smoke_fingerprint.md": {
-   "cls": "证据",
-   "lines": 154
+   "lines": 286
   },
   "docs/2026-12-08-pipeline_hubs.md": {
    "cls": "证据",
-   "lines": 415
+   "lines": 433
   },
   "docs/2026-12-08-shot_code_convergence_plan.md": {
    "cls": "证据",
@@ -683,10 +675,6 @@
   "docs/2026-12-17-asset-use-tier-acceptance-contract.md": {
    "cls": "证据",
    "lines": 124
-  },
-  "docs/2026-12-17-bindchain-layer-contract.md": {
-   "cls": "证据",
-   "lines": 50
   },
   "docs/2026-12-17-region-semantic-binding-proposal.md": {
    "cls": "证据",
