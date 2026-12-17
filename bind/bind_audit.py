@@ -42,7 +42,7 @@ from part import part_split as ps    # noqa: E402
 from rig import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
 from weight import weight_rebind as wr    # noqa: E402
-from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json, _finite_json  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 BIND_AUDIT_REV = 2
@@ -572,7 +572,9 @@ def main(argv=None) -> int:
            "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,
            "verdict": bad or ["OK"], "warnings": warn, "strict": strict}
     if o.get("out"):
-        write_json(o["out"], rep)
+        # 非有限 float（如退化短边 L0=0 的 stretch 比值 inf）→ null：严格 JSON 落盘不许炸
+        # （2026-12-17 莲 103 件 Tripo 分件实测：AUDIT 算出 inf，write_json allow_nan=False 直接抛错）
+        write_json(o["out"], _finite_json(rep))
         print(f"JSON {o['out']}")
 
     shots = o.get("shots")

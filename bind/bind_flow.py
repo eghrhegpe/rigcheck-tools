@@ -201,16 +201,23 @@ def _looks_split(meshes, total) -> bool:
 def choose_weight_stage(bones, part_names, mode="auto") -> str:
     """段 2 权重后端：`rebuild`（云端软截断 cutoff 距离权重）还是 `reheat`（bone heat）。
 
-    auto 只在「最小骨架（无 DEF-spine.001，有 DEF-hips）+ 所有件名都能被 zone_bones
-    识别」时走 rebuild：真实蕾娜实测 heat 在腕/肩过渡带权重陡坎（audit 5.45×、G6 4.25×），
-    rebuild+cutoff 后 audit 1.47× OK、G6 1.51× OK、最大影响数 4。其余资产保持 reheat 口径
-    不动（全 Rigify 骨架/未知件名走原路径，避免改既有基线）。
+    auto 走 rebuild 的两类：
+      1. 最小骨架（无 DEF-spine.001，有 DEF-hips）+ 所有件名都能被 zone_bones 识别：
+         真实蕾娜实测 heat 在腕/肩过渡带权重陡坎（audit 5.45×、G6 4.25×），
+         rebuild+cutoff 后 audit 1.47× OK、G6 1.51× OK、最大影响数 4；
+      2. Tripo 原生分件（件名 tripo_part_*，zone_bones 无档）：莲 103 件实测 reheat 按件热力
+         把 86/103 件压成整件单骨、cloth 99.3×；rebuild+cutoff+geo 头区兜底是唯一可用后端。
+    其余已知件名的全 Rigify 资产保持 reheat 口径不动（避免改既有基线）。
     """
     mode = str(mode or "auto").lower()
     if mode in ("rebuild", "reheat", "heat"):
         return "reheat" if mode in ("reheat", "heat") else "rebuild"
     bones = set(bones)
-    if "DEF-spine.001" in bones or "DEF-hips" not in bones or not part_names:
+    if not part_names:
+        return "reheat"
+    if any(str(n).startswith("tripo_part_") for n in part_names):
+        return "rebuild"
+    if "DEF-spine.001" in bones or "DEF-hips" not in bones:
         return "reheat"
     if all(wr.zone_bones(n, bones) is not None for n in part_names):
         return "rebuild"
@@ -408,7 +415,7 @@ def main(argv=None) -> int:
         _c = bc.run(_rig, _meshes, bone=_bone, deg=float(o.get("contract-deg", 10.0)),
                     tol_mm=_tol)
         contract_path = os.path.join(work, "03_contract.json")
-        _ru.write_json(contract_path, _c, indent=1)
+        _ru.write_json(contract_path, _ru._finite_json(_c), indent=1)
         manifest["stages"].append({"stage": "contract", "params": {"bone": _bone, "deg": float(o.get("contract-deg", 10.0))},
                                    "out": contract_path, "sha256": _sha256(contract_path),
                                    "verdict": _c["verdict"]})

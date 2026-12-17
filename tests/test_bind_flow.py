@@ -58,6 +58,13 @@ def test_weight_stage_auto_falls_back_to_reheat():
     assert f.choose_weight_stage(MIN_BONES, [], "auto") == "reheat"
 
 
+def test_weight_stage_tripo_parts_use_rebuild():
+    """Tripo 原生分件（tripo_part_* 无件名档）非最小骨架也走 rebuild（云端几何兜底）。"""
+    rig_bones = MIN_BONES + ["DEF-spine.001", "DEF-pelvis.L", "DEF-toe.R"]
+    parts = ["tripo_part_0", "tripo_part_1", "tripo_part_103"]
+    assert f.choose_weight_stage(rig_bones, parts, "auto") == "rebuild"
+
+
 def test_weight_stage_explicit_override():
     assert f.choose_weight_stage(MIN_BONES, ["mystery_01"], "rebuild") == "rebuild"
     assert f.choose_weight_stage(MIN_BONES, ["body_hi_material"], "heat") == "reheat"
