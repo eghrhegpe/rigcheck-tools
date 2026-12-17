@@ -1,6 +1,6 @@
 {
  "budget": {
-  "active_lines": 35281,
+  "active_lines": 6648,
   "total_lines": 52483
  },
  "files": {
@@ -333,19 +333,19 @@
    "lines": 233
   },
   "docs/100-AUTORIG_TRIALS.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 327
   },
   "docs/1001-multi_outfit_delivery_schema_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 136
   },
   "docs/1002-unified_dedup_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 116
   },
   "docs/1003-part_split_bind_guide_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 1709
   },
   "docs/1004-redo_weld_textured_input_2026-12-02.md": {
@@ -357,15 +357,15 @@
    "lines": 184
   },
   "docs/1009-cdp_harness_usage_2026-12-04.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 125
   },
   "docs/101-vrmify_contrast_2026-11-27.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/1010-outfit_naming_official_vs_guess_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 86
   },
   "docs/1011-asset_library_gaps_2026-12-05.md": {
@@ -401,7 +401,7 @@
    "lines": 56
   },
   "docs/1020-入口收敛_单一事实源_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 41
   },
   "docs/1021-pose_list_pure_core_2026-12-06.md": {
@@ -409,7 +409,7 @@
    "lines": 36
   },
   "docs/1022-技能工具对账_部位特写探针_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 497
   },
   "docs/1023-stats_rows_pure_core_2026-12-06.md": {
@@ -421,7 +421,7 @@
    "lines": 33
   },
   "docs/1025-viewer_part_terms_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 57
   },
   "docs/1026-viewer_stage_modes_2026-12-06.md": {
@@ -441,7 +441,7 @@
    "lines": 40
   },
   "docs/1031-判据选择表_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 248
   },
   "docs/1032-empty_stats_single_source_2026-12-06.md": {
@@ -501,59 +501,59 @@
    "lines": 48
   },
   "docs/1046-首屏判定出口体检_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/1047-Δ表对照类型_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 56
   },
   "docs/1048-判据方向标定_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 67
   },
   "docs/1049-判据可视化三条路_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 75
   },
   "docs/1050-viewer_payload_perf_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 84
   },
   "docs/1051-无GL降级与stale误标_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/1052-viewer_switch_race_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 45
   },
   "docs/1053-查看器说明文字砍到十分之一_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 42
   },
   "docs/1054-viewer_page_race_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 51
   },
   "docs/1055-viewer_fetch_timeout_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 46
   },
   "docs/1056-viewer_serve接口清单_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/1057-viewer_uvmesh_singleflight_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 45
   },
   "docs/1058-薄片判据改成厚度_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 80
   },
   "docs/1059-viewer_status_swr_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 49
   },
   "docs/1060-papers_and_feasibility_2026-12-06.md": {
@@ -561,11 +561,11 @@
    "lines": 79
   },
   "docs/1061-viewer_cache_error_payload_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 50
   },
   "docs/1062-viewer_cache_epoch_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 56
   },
   "docs/1063-tripo_hair_curve_ab_2026-12-07.md": {
@@ -573,55 +573,55 @@
    "lines": 58
   },
   "docs/1064-Δ表口径版本_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 35
   },
   "docs/1065-阶段未知出口_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 44
   },
   "docs/1066-变体对照不算恶化_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 36
   },
   "docs/1068-viewer_request_races_abort_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 85
   },
   "docs/1069-术语口径表_壳与UV岛_反幻觉_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/107-genref_prompts_2026-11-28.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 107
   },
   "docs/1070-骨名四表对照.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 84
   },
   "docs/1071-骨骼映射五层判据.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 112
   },
   "docs/1072-viewer_status_cache_flush_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 61
   },
   "docs/1073-viewer_status_boot_nonblocking_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 81
   },
   "docs/1074-viewer_webgl_context_retry_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 87
   },
   "docs/1075-viewer_preview_commit_guard_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 95
   },
   "docs/1076-viewer_force_refresh_background_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 73
   },
   "docs/1077-quad_uv_three_way_2026-12-07.md": {
@@ -633,27 +633,27 @@
    "lines": 49
   },
   "docs/1079-入库链历史问题与改进_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/1080-参照骨位落地与关节表.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 247
   },
   "docs/1081-权重算法四代对照.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/1082-最差边判词与跨件投票单源.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 60
   },
   "docs/1083-三个候选的实测与应变比口径.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/1084-viewer_force_refresh_nonblocking_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 71
   },
   "docs/1085-pmx_baseline_band_2026-12-08.md": {
@@ -661,99 +661,99 @@
    "lines": 178
   },
   "docs/1090-换义表由指标派生_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 35
   },
   "docs/1091-读数新鲜度分换义_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 33
   },
   "docs/1093-对照口径逐对判定_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 30
   },
   "docs/1094-自检台只认行为不认排版_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 88
   },
   "docs/1095-rigfit有账是判据在按名字认人_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 110
   },
   "docs/1097-diff_readout_name_byte_budget_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/1098-体检提速playbook_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 91
   },
   "docs/1099-split_gate_g4_eyes_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 70
   },
   "docs/110-brief_and_shots_2026-11-28.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 72
   },
   "docs/1100-visual_proof_chain_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 123
   },
   "docs/1101-shotdiff_readout_honesty_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/1102-review_canvas_unified_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 51
   },
   "docs/1103-shotdiff_vs_community_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/1104-shot_baseline_gate_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/1105-screenshot_readout_tuning_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 79
   },
   "docs/1106-limb_leak_survey_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 122
   },
   "docs/1107-viewcompare_ref_selection_and_facing_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/1108-cxp_gap_task_plan_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 98
   },
   "docs/1109-task_orchestration_review_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 54
   },
   "docs/111-rigfit_objdiff_docslint_2026-11-28.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/1110-tool_inventory_audit_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 112
   },
   "docs/1111-deepseek_weight_inventory_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 60
   },
   "docs/1112-component_texture_methods_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 668
   },
   "docs/1113-hair_follow_conditions_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 100
   },
   "docs/1114-vrm_springbone_feasibility_2026-12-07.md": {
@@ -761,11 +761,11 @@
    "lines": 245
   },
   "docs/1115-deepseek_deformer_enable_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 94
   },
   "docs/1116-spring_probe_tool_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 70
   },
   "docs/1117-spring_multichain_collider_2026-12-07.md": {
@@ -781,11 +781,11 @@
    "lines": 244
   },
   "docs/1120-shell_list_audit_and_slice_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 170
   },
   "docs/1121-view_selfcheck_gate_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 451
   },
   "docs/1122-view_selfcheck_multiasset_2026-12-07.md": {
@@ -793,7 +793,7 @@
    "lines": 75
   },
   "docs/1123-uv-seam_dupvert_cause_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 110
   },
   "docs/1124-deepseek_pure_upstream_reproduction_2026-12-07.md": {
@@ -801,55 +801,55 @@
    "lines": 73
   },
   "docs/1125-uv_next_actions_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 334
   },
   "docs/1127-cut_plane_first_cut_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 73
   },
   "docs/1128-hair_attribution_v2_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 88
   },
   "docs/1129-hair_ang50_hand_correction_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/113-seedsan_baseline_tripo_rig_2026-11-28.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 69
   },
   "docs/1130-v2_criteria_layered_parts_closed_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 54
   },
   "docs/1131-unresolved_five_rounds_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 85
   },
   "docs/1132-island52_classify_w0_checks_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/1133-verdict42_w0_three_states_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/1134-green_zone_closeup_and_uvsplit_edges_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 62
   },
   "docs/1135-mip_preview_v2_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 50
   },
   "docs/1136-hair_seam_3d_distribution_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 47
   },
   "docs/1137-asset_contract_five_checks_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 218
   },
   "docs/1138-w0_deltae_first_pass_2026-12-07.md": {
@@ -857,39 +857,39 @@
    "lines": 67
   },
   "docs/1139-w0_verdict_2k_structural_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 79
   },
   "docs/114-fbx_vs_glb_export_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 66
   },
   "docs/1140-repack_gain_and_split_atlas_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 70
   },
   "docs/1141-a2_quantified_acceptance_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 69
   },
   "docs/1142-a2_pack_bake_run_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/1143-asset_source_confirmation_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 43
   },
   "docs/1144-w0_render_fixed_4k_plus_mip4_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 44
   },
   "docs/1145-ai_shattered_asset_sop_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 62
   },
   "docs/1146-w0_evidence_correction_v3_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/1147-hair_c_procedural_proto_2026-12-08.md": {
@@ -897,7 +897,7 @@
    "lines": 38
   },
   "docs/1148-hair_b_base_underlay_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 49
   },
   "docs/1149-hair_npr_proto_2026-12-08.md": {
@@ -905,15 +905,15 @@
    "lines": 36
   },
   "docs/1150-npr_first_sop_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 49
   },
   "docs/1151-hair_texture_semantics_correction_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 52
   },
   "docs/1152-hair_skin_inpaint_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 101
   },
   "docs/1153-hair_split_scheme_compare_2026-12-08.md": {
@@ -933,11 +933,11 @@
    "lines": 42
   },
   "docs/1157-tiered_test_conclusion_rationale_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 221
   },
   "docs/116-tripo_mesh_redo_line_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/1160-hair_a3_shell_and_head_reroot_2026-12-08.md": {
@@ -945,7 +945,7 @@
    "lines": 53
   },
   "docs/1161-hair_cut_cli_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 72
   },
   "docs/1162-hair_cut_face442_and_shell_optional_2026-12-08.md": {
@@ -981,7 +981,7 @@
    "lines": 53
   },
   "docs/117-lian_tripo_rig_retarget_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 78
   },
   "docs/1170-hair_deadshell_fix_a3_2026-12-08.md": {
@@ -1057,55 +1057,55 @@
    "lines": 65
   },
   "docs/1188-s3gate_rev2_output_contract_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 105
   },
   "docs/1189-selfint_batch_16x_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 38
   },
   "docs/119-route_generation_part_policy_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 129
   },
   "docs/1190-defect_inventory_two_axis_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/1191-fragmentation_vs_continuous_shell_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 48
   },
   "docs/1192-white_model_scope_and_reads_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 62
   },
   "docs/1193-framing_rev_and_clay_readout_groups_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/1194-clay_calibration_no_symmetric_baseline_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 60
   },
   "docs/1195-clay_hook_actual_state_2026-12-08.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 52
   },
   "docs/1196-blender_env_truth_and_false_failures_2026-12-09.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 92
   },
   "docs/1197-white_model_vs_uv_relationship_2026-12-09.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 66
   },
   "docs/1199-绑定阶段共享脚本清单.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 63
   },
   "docs/1200-未绑定网格抓取与基线骨架.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 94
   },
   "docs/1201-PMX参照骨架契合度.md": {
@@ -1117,47 +1117,47 @@
    "lines": 87
   },
   "docs/1203-测试与启动门禁.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 115
   },
   "docs/1204-重复收敛台账_2026-12-11.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 636
   },
   "docs/1205-提交闸门性能_2026-12-15.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 99
   },
   "docs/123-deform_attribution_prior_art_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 126
   },
   "docs/125-facing_axis_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 242
   },
   "docs/127-ref_overlay_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 320
   },
   "docs/129-rig_mesh_frame_check_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 88
   },
   "docs/132-rig_weight_gate_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 189
   },
   "docs/133-dead_anim_gate_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 143
   },
   "docs/138-asset_storage_v2_2026-11-29.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 134
   },
   "docs/148-generation_source_naming_2026-11-30.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 142
   },
   "docs/149-agents_slim_2026-11-30.md": {
@@ -1165,27 +1165,27 @@
    "lines": 177
   },
   "docs/150-headless_view_routes_2026-11-30.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/156-runtime_dark_failures_2026-11-30.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 78
   },
   "docs/172-facing_axis_audit_2026-11-30.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 150
   },
   "docs/184-white_model_intake_checks_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 158
   },
   "docs/185-autorig_paper_landscape_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 61
   },
   "docs/192-uv_page_three_questions_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 154
   },
   "docs/2026-12-07-deepseek_skin_baseline.md": {
@@ -1193,11 +1193,11 @@
    "lines": 41
   },
   "docs/2026-12-08-bind_pipeline_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/2026-12-08-docs_convergence_plan.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 70
   },
   "docs/2026-12-08-external_mesh_qa_checkers.md": {
@@ -1205,31 +1205,31 @@
    "lines": 58
   },
   "docs/2026-12-08-hair_a_prime_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 52
   },
   "docs/2026-12-08-intake_delivery_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 53
   },
   "docs/2026-12-08-joints_from_skeleton.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 130
   },
   "docs/2026-12-08-motion_smoke_fingerprint.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 154
   },
   "docs/2026-12-08-shot_code_convergence_plan.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 790
   },
   "docs/2026-12-08-split_shell_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 53
   },
   "docs/2026-12-08-texture_uv_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 53
   },
   "docs/2026-12-08-tripo_image_mode_webgen.md": {
@@ -1237,7 +1237,7 @@
    "lines": 283
   },
   "docs/2026-12-08-viewer_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/2026-12-08-w0_final.md": {
@@ -1245,15 +1245,15 @@
    "lines": 50
   },
   "docs/2026-12-08-w0_texture_gate_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 50
   },
   "docs/2026-12-08-white_model_intake_hub.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 58
   },
   "docs/2026-12-09-deliver_shots_auto.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 253
   },
   "docs/2026-12-09-skirt_chain_tutorial_alignment.md": {
@@ -1261,15 +1261,15 @@
    "lines": 79
   },
   "docs/2026-12-09-易混部位统一摸排.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/2026-12-10-chain-bend-v2.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 88
   },
   "docs/2026-12-10-绑定区抽入清单.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 45
   },
   "docs/2026-12-10-脚本大统一方案.md": {
@@ -1277,15 +1277,15 @@
    "lines": 127
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 198
   },
   "docs/2026-12-12-未结清项台账.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 40
   },
   "docs/2026-12-12-裙骨绑定SOP.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 288
   },
   "docs/2026-12-15-asset_acceptance_matrix.md": {
@@ -1305,115 +1305,115 @@
    "lines": 47
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 161
   },
   "docs/215-stale_pointer_switch_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 157
   },
   "docs/218-reports_root_freeze_and_dedup_speedup_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/219-reports_ledger_vs_dump_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 115
   },
   "docs/220-code_design_audit_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 128
   },
   "docs/223-white_model_backview_contrast_calibration_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 100
   },
   "docs/707-part_flag_spec_single_source_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 75
   },
   "docs/708-tpose_refimg_success_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 121
   },
   "docs/710-refimg_sop_strategy_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 65
   },
   "docs/712-topology_b_chi_readouts_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 301
   },
   "docs/713-outfit_local_gen_src_support_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 113
   },
   "docs/715-multi_outfit_breakpoints_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 97
   },
   "docs/716-refimg_outfit_crosstalk_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 73
   },
   "docs/717-version_selection_statement_spec_2026-12-01.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 123
   },
   "docs/718-deform_metric_blindspot_bend_collision_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/719-selfintersection_rest_census_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 133
   },
   "docs/720-variant_selection_bias_audit_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 163
   },
   "docs/721-face_crosstalk_shell_fragmentation_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 123
   },
   "docs/727-uv_generation_design_survey_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 217
   },
   "docs/728-vrm_inject_tool_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 88
   },
   "docs/730-split_skip_uv_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 128
   },
   "docs/734-part_prompt_landscape_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 107
   },
   "docs/736-eye_pixel_budget_hair_face_split_2026-12-02.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 154
   },
   "docs/740-dist_deliverable_split_2026-12-04.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 32
   },
   "docs/742-repo_ownership_crossmachine_2026-12-04.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 49
   },
   "docs/746-读数服装归属单一判据与顶栏收敛.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 46
   },
   "docs/747-ai_defense_words_and_project_scan_2026-12-04.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 78
   },
   "docs/751-multipart_part_audit_2026-12-04.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 111
   },
   "docs/752-产出端写服装归属与存量读数补齐.md": {
@@ -1421,7 +1421,7 @@
    "lines": 73
   },
   "docs/753-路径拼接全仓分析.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 96
   },
   "docs/755-koharu_tripo_split_bind_capability_2026-12-05.md": {
@@ -1441,7 +1441,7 @@
    "lines": 76
   },
   "docs/759-verdict_no_bare_pass_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 58
   },
   "docs/760-manifest_main_anatomy_2026-12-05.md": {
@@ -1449,11 +1449,11 @@
    "lines": 193
   },
   "docs/761-deform_edge_forensics_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 96
   },
   "docs/762-where_false_green_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 119
   },
   "docs/763-controls_sweep_2026-12-05.md": {
@@ -1461,15 +1461,15 @@
    "lines": 55
   },
   "docs/764-anim_playback_no_lift_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 69
   },
   "docs/765-anim_limits_usability_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 71
   },
   "docs/766-walk_regen_ik_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/767-viewer_post_dispatch_2026-12-05.md": {
@@ -1513,7 +1513,7 @@
    "lines": 113
   },
   "docs/777-整件生成模型的表情预算与眼部准入_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 77
   },
   "docs/778-winding_number_bone_inside_2026-12-05.md": {
@@ -1533,7 +1533,7 @@
    "lines": 60
   },
   "docs/782-bone_cover_azimuth_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 93
   },
   "docs/783-arm_skin_patch_and_walkfix_2026-12-05.md": {
@@ -1545,7 +1545,7 @@
    "lines": 69
   },
   "docs/785-arm_repair_playbook_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 87
   },
   "docs/786-self_repair_no_borrow_2026-12-05.md": {
@@ -1565,19 +1565,19 @@
    "lines": 58
   },
   "docs/790-split_gate_wired_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 44
   },
   "docs/791-shot_spec_2026-12-05.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 69
   },
   "docs/792-bind_pipeline_sop_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 67
   },
   "docs/793-dedup_split_and_skill_move_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 105
   },
   "docs/794-doc_audit_2026-12-06.md": {
@@ -1585,47 +1585,47 @@
    "lines": 87
   },
   "docs/795-authority_map_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 125
   },
   "docs/796-guard_orchestration_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 89
   },
   "docs/797-script_count_semantics_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 84
   },
   "docs/798-archive_retire_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 63
   },
   "docs/799-optimization_audit_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 76
   },
   "docs/800-spec_recital_zero_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 71
   },
   "docs/801-tests_for_delivery_paths_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/802-archive_candidates_audit_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 83
   },
   "docs/803-bind_na_test_sync_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 54
   },
   "docs/804-raw_launcher_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 103
   },
   "docs/805-python_exit_code_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/806-deliver_chain_and_ledger_drift_2026-12-06.md": {
@@ -1633,19 +1633,19 @@
    "lines": 79
   },
   "docs/807-obj_vs_blend_vs_glb_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 73
   },
   "docs/808-texture_source_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 76
   },
   "docs/809-texlink_packs_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 92
   },
   "docs/810-relink_chain_12of12_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 65
   },
   "docs/811-rebuild_vs_ledger_sha_2026-12-06.md": {
@@ -1653,159 +1653,159 @@
    "lines": 86
   },
   "docs/812-glb_tex_stamp_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 80
   },
   "docs/813-glb_landed_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 58
   },
   "docs/814-relink_buckets_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/815-unicorn_source_alive_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 79
   },
   "docs/816-stage_renumber_sweep_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 84
   },
   "docs/817-stage_single_source_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 67
   },
   "docs/818-skill_vs_code_gap_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 129
   },
   "docs/819-ledger_one_way_drift_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/820-skill_description_trim_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 59
   },
   "docs/821-context_surface_audit_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 65
   },
   "docs/822-body_negation_clear_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 54
   },
   "docs/823-reference_layer_sweep_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/824-neg_baseline_per_file_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 49
   },
   "docs/825-budget_single_source_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 49
   },
   "docs/826-gate_table_dedup_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 52
   },
   "docs/827-reference_negation_zero_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 76
   },
   "docs/828-command_block_single_source_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 79
   },
   "docs/829-always_on_trim_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 81
   },
   "docs/830-dead_end_compress_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/831-agents_layer_guard_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 64
   },
   "docs/832-guard_coverage_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 92
   },
   "docs/833-reachability_audit_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 121
   },
   "docs/834-ledger_triage_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 83
   },
   "docs/835-guard_self_compress_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 50
   },
   "docs/836-scope_grill_card_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 55
   },
   "docs/837-ask_back_gap_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/838-guard_false_reds_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/839-order_audit_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 71
   },
   "docs/840-cache_freshness_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/841-single_source_tool_scripts_2026-12-06.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 47
   },
   "docs/842-eyediag_eye_diagnostic_2026-12-07.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 169
   },
   "docs/843-measurement_confounders_2026-12-09.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 54
   },
   "docs/844-quad_bowtie_state_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 122
   },
   "docs/845-action_safety_gate_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 247
   },
   "docs/846-bowtie_scale_calibration_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 138
   },
   "docs/847-qualified_region_audit_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 104
   },
   "docs/848-deform_probe_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 69
   },
   "docs/849-tris_in_binding_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/850-minwarp_glb_2026-12-13.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 68
   },
   "docs/900-pipeline_overview_2026-11-29.md": {
@@ -1813,27 +1813,27 @@
    "lines": 125
   },
   "docs/901-贴图存放与命名规则_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 192
   },
   "docs/902-服装网格语义现实与拆分策略_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 82
   },
   "docs/903-面级资产基线part_manifest_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 108
   },
   "docs/904-语义词典与几何候选规则_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 74
   },
   "docs/905-语义区域层与G3契约_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 111
   },
   "docs/906-审核工作台P0面号保真门_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 98
   },
   "docs/907-区域审查工作台P2lite_2026-12-14.md": {
@@ -1841,39 +1841,39 @@
    "lines": 54
   },
   "docs/908-区域审查工作台P0b与六视图_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 151
   },
   "docs/909-门禁构成与对象_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 266
   },
   "docs/910-G3.1人工语义裁决_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 140
   },
   "docs/911-蕾娜结构候选与全身资产事实_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 85
   },
   "docs/912-layer_ontology_v2与对象层修正_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 107
   },
   "docs/913-上方向轴纠错与脚部头部候选_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 93
   },
   "docs/914-尺寸读数接入语义裁决旁证_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 95
   },
   "docs/915-SelectionMode_P0与Override链路_2026-12-14.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 86
   },
   "docs/916-SelectionMode交互可信与蕾娜v2_2026-12-15.md": {
-   "cls": "现役",
+   "cls": "证据",
    "lines": 60
   },
   "docs/917-左右不对称检测与可判定夹具_2026-12-15.md": {
