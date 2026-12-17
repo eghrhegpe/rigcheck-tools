@@ -78,6 +78,7 @@ legs = make_leg_colliders(sc, arm, THICK)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.bvh import closed_bvh, inside_depth  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
+from core.cloth_cluster import bone_from_cluster, bake_fit_frames  # noqa: E402
 
 
 LEGBVH = [closed_bvh(lg) for _o, lg in legs]
@@ -125,17 +126,11 @@ print("CLUSTER 簇=%d 点数 min/med/max=%d/%d/%d 空簇=%d" % (
 names, segs = [], []
 for k in range(KCL):
     idx = np.where(lab == k)[0]
-    if len(idx) < 3:
+    ht = bone_from_cluster(idx, REST)
+    if ht is None:
         continue
-    pts = REST[idx]
-    c = pts.mean(0)
-    Q = pts - c
-    w_, V_ = np.linalg.eigh(Q.T @ Q)
-    a = V_[:, int(np.argmax(w_))]
-    ln = max(float(np.sqrt(max(w_.max(), 1e-8)) * 2.0), 0.008)
-    h, t = c - a * ln / 2, c + a * ln / 2
     names.append("CLS_%03d" % k)
-    segs.append((h, t))
+    segs.append(ht)
 print("BONES", len(names))
 
 for o in bpy.context.view_layer.objects:
@@ -221,20 +216,7 @@ for _f in (1, 22, 45, FRAMES):
     _err = float(np.linalg.norm(_acc - P[_f], axis=1).mean()) * 1000
     print("  f=%d 布面位移=%.1fmm 重建=%.1fmm" % (_f, _amp, _err))
 
-for nm in names:
-    arm.pose.bones[nm].rotation_mode = "QUATERNION"
-for f in range(1, FRAMES + 1):
-    sc.frame_set(f)
-    for j, nm in enumerate(names):
-        R, t = FITT[f][j]
-        M = Matrix(([R[0][0], R[0][1], R[0][2], t[0]],
-                    [R[1][0], R[1][1], R[1][2], t[1]],
-                    [R[2][0], R[2][1], R[2][2], t[2]], [0, 0, 0, 1]))
-        pb = arm.pose.bones[nm]
-        pb.matrix = M @ RESTM[nm]
-        pb.keyframe_insert("location", frame=f)
-        pb.keyframe_insert("rotation_quaternion", frame=f)
-    bpy.context.view_layer.update()
+bake_fit_frames(arm, sc, names, FITT, RESTM, FRAMES)
 
 # ---------- 量 gap 与陷腿 ----------
 from mathutils.kdtree import KDTree

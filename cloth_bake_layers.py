@@ -27,6 +27,7 @@ src, outdir = argv[0], argv[1]
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
+from core.cloth_cluster import bone_from_cluster, bake_fit_frames  # noqa: E402
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
 def arg(name, default):
@@ -160,17 +161,12 @@ for li, L in enumerate(LAYERS):
     names, segs = [], []
     for k in range(len(cen)):
         idx = free[lab == k]
-        if len(idx) < 3:
+        ht = bone_from_cluster(idx, REST)
+        if ht is None:
             continue
-        pts = REST[idx]
-        c = pts.mean(0)
-        Q = pts - c
-        w_, V_ = np.linalg.eigh(Q.T @ Q)
-        a = V_[:, int(np.argmax(w_))]
-        ln = max(float(np.sqrt(max(w_.max(), 1e-8)) * 2.0), 0.008)
         nm = "CLS%d_%03d" % (li, k)
         names.append(nm)
-        segs.append((c - a * ln / 2, c + a * ln / 2))
+        segs.append(ht)
     print("LAYER%d 簇骨=%d 空簇=%d" % (li, len(names), len(cen) - len(names)))
 
     for o in bpy.context.view_layer.objects:
@@ -244,21 +240,9 @@ for li, L in enumerate(LAYERS):
     print("LAYER%d 重建 mean=%.2fmm" % (li, rec / FRAMES * 1000))
 
     for nm in names:
-        arm.pose.bones[nm].rotation_mode = "QUATERNION"
         if arm.data.bones[nm].name not in RESTM:
             RESTM[nm] = arm.data.bones[nm].matrix_local.copy()
-    for f in range(1, FRAMES + 1):
-        sc.frame_set(f)
-        for j, nm in enumerate(names):
-            R, t = FITT[f][j]
-            M = Matrix(([R[0][0], R[0][1], R[0][2], t[0]],
-                        [R[1][0], R[1][1], R[1][2], t[1]],
-                        [R[2][0], R[2][1], R[2][2], t[2]], [0, 0, 0, 1]))
-            pb = arm.pose.bones[nm]
-            pb.matrix = M @ RESTM[nm]
-            pb.keyframe_insert("location", frame=f)
-            pb.keyframe_insert("rotation_quaternion", frame=f)
-        bpy.context.view_layer.update()
+    bake_fit_frames(arm, sc, names, FITT, RESTM, FRAMES)
     L["bones"] = names
     ALL.append(names)
     if PASS == "outer":
