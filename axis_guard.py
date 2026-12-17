@@ -25,6 +25,7 @@ Icosphere）量进来会把横向跨度放大到 2 米，从而把「手臂在�
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -53,6 +54,45 @@ def axes_from_front(front):
         raise ValueError("front 向量水平分量接近零，取不出左右轴: %r" % (front,))
     fx, fy = fx / n, fy / n
     return {"front": (fx, fy, 0.0), "lateral": (-fy, fx, 0.0), "up": (0.0, 0.0, 1.0)}
+
+
+# 工作系（canonical frame）：面朝 -Y、解剖左手 up×front 在 +X —— 与 Rigify/Blender 惯例一致，
+# 也是 rig_stub.biped_joints 摆脚骨（朝 -dep）与 .L=+lat 两支假设的共同前提。
+_FRONT_TO_DEG = {"+X": -90.0, "+Y": 180.0, "-X": 90.0, "-Y": 0.0}
+
+
+def canon_rot_deg(front):
+    """正面（"+X"/"+Y"/"-X"/"-Y" 或水平向量）→ 绕 Z 把正面转到 -Y 的旋转角（度）。
+
+    为什么要有（2026-12-17 莲 Tripo 103 分件实测）：`rig_stub.detect_frame` 只判哪根轴是
+    左右、不判正面朝 ±，四个朝向里两个（+X / +Y）脚骨指向身后、.L 落在解剖右手侧 →
+    同一模型换个朝向自动建骨的读数就变。统一口径：先转到正面 -Y，再按工作系建骨，
+    最后把关节转回世界系。判不出返回 None（调用方走旧路径并登记 FACING_UNKNOWN）。
+    """
+    if front is None:
+        return None
+    if isinstance(front, str):
+        return _FRONT_TO_DEG.get(front.strip().upper())
+    try:
+        fx, fy = float(front[0]), float(front[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    n = (fx * fx + fy * fy) ** 0.5
+    if n < 1e-9:
+        return None
+    fx, fy = fx / n, fy / n
+    for label, (ax, ay) in (("+X", (1.0, 0.0)), ("+Y", (0.0, 1.0)),
+                            ("-X", (-1.0, 0.0)), ("-Y", (0.0, -1.0))):
+        if abs(fx - ax) < 1e-6 and abs(fy - ay) < 1e-6:
+            return _FRONT_TO_DEG[label]
+    return None
+
+
+def rotate_xy(x, y, deg):
+    """绕 Z 旋转 (x, y)，右手系逆时针为正，返回 (x', y')。"""
+    r = math.radians(float(deg))
+    c, s = math.cos(r), math.sin(r)
+    return x * c - y * s, x * s + y * c
 
 
 def _proj(p, axis):

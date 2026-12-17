@@ -96,5 +96,35 @@ class TestGuardOnRealRig(unittest.TestCase):
         self.assertLess(r["extents"]["front"] * 1.3, r["extents"]["lateral"])
 
 
+class CanonFrameTest(unittest.TestCase):
+    """朝向归一到工作系：正面 → -Y（脚骨朝前），解剖左手 up×front → +X（.L 在左）。
+
+    复现形状（2026-12-17 莲 Tripo 103 分件）：rig_stub 的 detect_frame 只换轴不翻符号，
+    四个朝向里两个（面朝 +X / +Y）脚骨指向身后、.L 落在解剖右手侧 → 朝向敏感。
+    """
+
+    FACES = {"+X": (1.0, 0.0), "+Y": (0.0, 1.0), "-X": (-1.0, 0.0), "-Y": (0.0, -1.0)}
+
+    def test_front_goes_to_minus_y(self):
+        for label, f in self.FACES.items():
+            deg = ag.canon_rot_deg(f)
+            x, y = ag.rotate_xy(f[0], f[1], deg)
+            self.assertAlmostEqual(x, 0.0, places=6, msg=label)
+            self.assertAlmostEqual(y, -1.0, places=6, msg=label)
+            self.assertEqual(ag.canon_rot_deg(label), deg, "字符串与向量两种写法必须同角")
+
+    def test_anatomical_left_goes_to_plus_x(self):
+        # up × front = (-fy, fx)；归一化后必须在 +X，biped 的 .L=+x 才是解剖左手
+        for label, f in self.FACES.items():
+            deg = ag.canon_rot_deg(f)
+            x, y = ag.rotate_xy(-f[1], f[0], deg)
+            self.assertAlmostEqual(x, 1.0, places=6, msg=label)
+            self.assertAlmostEqual(y, 0.0, places=6, msg=label)
+
+    def test_unknown_front_refused(self):
+        self.assertIsNone(ag.canon_rot_deg("+Z"))
+        self.assertIsNone(ag.canon_rot_deg(None))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -316,5 +316,68 @@ def test_arm_reach_threshold():
     assert w.arm_reach(0.5, 0.0) is False
 
 
+
+class ArmGeometryByBoneShareTest(unittest.TestCase):
+    """「这件包住手臂吗」= 多数顶点最近的一段骨落在臂链上，不看这件自己的横向跨度。
+
+    复现形状（2026-12-17 莲 Tripo 103 分件，本地实测）：原始朝向 T-pose 手臂沿 Y（lat=Y）时，
+    旧判据 arm_in_geometry 只量 x 跨度 → 两只袖子（0.23H）判 False、臂骨被 strip_arm_bones
+    摘掉 → upper_arm/forearm 驱动 0 顶点；而 0.33H 宽的头/躯干壳反判 True，臂骨全落到壳上。
+    换朝向（绕 Z 转 +90°，手臂沿 X）同一份数据就「通过」→ 判据对朝向敏感。
+    """
+
+    def _seg(self, swap=False):
+        seg = {
+            "DEF-hips": ((0.0, 0.0, 0.45), (0.0, 0.0, 0.56)),
+            "DEF-spine": ((0.0, 0.0, 0.45), (0.0, 0.0, 0.56)),
+            "DEF-chest": ((0.0, 0.0, 0.56), (0.0, 0.0, 0.85)),
+            "DEF-upper_arm.L": ((0.0, 0.12, 0.76), (0.0, 0.26, 0.75)),
+            "DEF-forearm.L": ((0.0, 0.26, 0.75), (0.0, 0.38, 0.75)),
+            "DEF-hand.L": ((0.0, 0.38, 0.75), (0.0, 0.41, 0.75)),
+        }
+        if not swap:
+            return seg
+        # 绕 Z +90°：(x, y) → (-y, x) —— 与「旋转 90° 后」同一个变换
+        rot = lambda p: (-p[1], p[0], p[2])
+        return {k: (rot(h), rot(t)) for k, (h, t) in seg.items()}
+
+    @staticmethod
+    def _cloud(x0, x1, y0, y1, z0, z1, n=12):
+        xs = np.linspace(x0, x1, n)
+        ys = np.linspace(y0, y1, n)
+        zs = np.linspace(z0, z1, n)
+        g = np.array(np.meshgrid(xs, ys, zs, indexing="ij")).reshape(3, -1).T
+        return g
+
+    def _sleeve(self, swap=False):
+        pts = self._cloud(-0.03, 0.03, 0.20, 0.40, 0.73, 0.79)   # 细长袖子：沿 Y 走
+        if swap:
+            pts = np.stack([-pts[:, 1], pts[:, 0], pts[:, 2]], axis=1)
+        return pts
+
+    def _torso(self, swap=False):
+        pts = self._cloud(-0.17, 0.17, -0.06, 0.06, 0.70, 0.90)  # 宽头/躯干壳：x 跨度 0.34H
+        if swap:
+            pts = np.stack([-pts[:, 1], pts[:, 0], pts[:, 2]], axis=1)
+        return pts
+
+    def test_sleeve_in_y_lateral_frame_admitted(self):
+        # 旧判据只看 x 跨度（0.06 < 0.30）→ 袖子永远过不了；新判据看最近骨占比
+        self.assertEqual(float(np.ptp(self._sleeve()[:, 0])), 0.06)
+        self.assertTrue(w.arm_geometry_from_points(self._sleeve(), self._seg(), 1.0, lat=1))
+
+    def test_wide_torso_piece_not_admitted(self):
+        # 旧判据：x 跨度 0.34 ≥ 0.30 → 误放行；新判据：顶点最近的是 chest/spine → 不给臂骨
+        self.assertGreaterEqual(float(np.ptp(self._torso()[:, 0])), 0.30)
+        self.assertFalse(w.arm_geometry_from_points(self._torso(), self._seg(), 1.0, lat=0))
+
+    def test_answer_is_orientation_invariant(self):
+        # 同一件绕 Z 转 90°（左右轴 Y→X）后，放行/拒绝的结论必须不变
+        for swap in (False, True):
+            lat = 0 if swap else 1
+            self.assertTrue(w.arm_geometry_from_points(self._sleeve(swap), self._seg(swap), 1.0, lat=lat))
+            self.assertFalse(w.arm_geometry_from_points(self._torso(swap), self._seg(swap), 1.0, lat=lat))
+
+
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))

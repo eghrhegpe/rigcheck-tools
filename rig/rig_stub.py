@@ -788,6 +788,47 @@ def do_weight(ob, arm, mode, H):
     return zero, cov, flags
 
 
+def canonical_co(co, H, z0):
+    """世界点云 → (工作系点云 co_c, to_world(p), frame_flags, meta)。
+
+    工作系 = 正面 -Y、左手 +X（`axis_guard.canon_rot_deg`）：先用 `obj_facing.facing_from_scene()`
+    判正面，再绕 Z 纯旋转过去；判不出退旧路径（只按宽轴换轴）并登记 FACING_UNKNOWN。
+    与 `geo_rig.rig_layout` 的 +Y 交付口径不同：biped_joints 的两支假设（脚骨朝 -dep、
+    .L=+lat）只在工作系成立，所以这里必须有自己的归一。
+    """
+    from axis_guard import canon_rot_deg, rotate_xy
+    front = None
+    try:
+        import obj_facing as _of
+        _fi = _of.facing_from_scene()
+        if _fi.get("ok"):
+            front = _fi.get("front")
+    except Exception as _e:                    # 判据自己炸了退旧路径并登记，不让建骨挂掉
+        _fi = {"ok": False, "reason": str(_e)}
+    canon_deg = canon_rot_deg(front)
+    if canon_deg is not None:
+        co_c = [Vector((*rotate_xy(c.x, c.y, canon_deg), c.z)) for c in co]
+        lat, dep, span, _f2 = detect_frame(co_c, H, z0)
+        frame_flags = ["FACING_" + front, "CANON_ROT_%g" % canon_deg] + [f for f in _f2 if f == "ARMS_OUT"]
+
+        def to_world(p):
+            x, y = rotate_xy(p[0], p[1], -canon_deg)
+            return (x, y, p[2])
+        meta = dict(front=front, canon_deg=canon_deg, lat="XY"[lat], dep="XY"[dep],
+                    span_lat=span[lat], span_dep=span[dep], facing_known=True)
+        return co_c, to_world, frame_flags, meta
+    lat, dep, span, f2 = detect_frame(co, H, z0)
+    co_c = [Vector((c[lat], c[dep], c.z)) for c in co]
+
+    def to_world(p):
+        v = [0.0, 0.0, 0.0]
+        v[lat], v[dep], v[2] = p[0], p[1], p[2]
+        return tuple(v)
+    meta = dict(front=None, canon_deg=None, lat="XY"[lat], dep="XY"[dep],
+                span_lat=span[lat], span_dep=span[dep], facing_known=False)
+    return co_c, to_world, f2 + ["FACING_UNKNOWN"], meta
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if not argv or argv[0] in ("-h", "--help"):
@@ -868,10 +909,11 @@ def main():
         print("STUB flags " + (",".join(jflags + wflags) or "OK"))
         return 0 if "JOINTS-OFF-BODY" not in jflags else 1
 
-    lat, dep, span, frame_flags = detect_frame(co, H, z0)
-    print("STUB frame lat=%s dep=%s span_lat=%.1fmm span_dep=%.1fmm %s" % (
-        "XY"[lat], "XY"[dep], span[lat] * 1000, span[dep] * 1000, ",".join(frame_flags)))
-    co_c = [Vector((c[lat], c[dep], c.z)) for c in co]
+    co_c, to_world, frame_flags, _frame_meta = canonical_co(co, H, z0)
+    print("STUB frame lat=%s dep=%s span_lat=%.1fmm span_dep=%.1fmm front=%s rot=%s %s" % (
+        _frame_meta["lat"], _frame_meta["dep"], _frame_meta["span_lat"] * 1000,
+        _frame_meta["span_dep"] * 1000, _frame_meta["front"], _frame_meta["canon_deg"],
+        ",".join(frame_flags)))
     land = landmarks(co_c, H, z0)
     land["arms_out"] = "ARMS_OUT" in frame_flags     # 直接在已导入的 co 上量；AN.one 会二次导入 obj 让 ob 引用失效
     preset = opt["preset"]
@@ -888,11 +930,6 @@ def main():
     else:
         joints, flags = chain_joints(co_c, H, z0, int(opt["chain_n"]))
     flags = frame_flags + flags
-    # 规范化坐标 → 世界坐标（把 (lat, dep, z) 装回原轴）
-    def to_world(p):
-        v = [0.0, 0.0, 0.0]
-        v[lat], v[dep], v[2] = p[0], p[1], p[2]
-        return tuple(v)
     joints = {k: (to_world(h), to_world(t), par) for k, (h, t, par) in joints.items()}
 
     arm = build_armature("STUB-rig", joints, None)

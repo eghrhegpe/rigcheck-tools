@@ -384,25 +384,65 @@ def arm_reach(xspan: float, char_h: float, h_ratio: float = 0.40) -> bool:
     return xspan >= h_ratio * char_h
 
 
-def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30):
-    """这件几何里**真的有手臂**：肩高带的横向跨度 ≥ ratio×身高。
+ARM_SHARE_MIN = 0.5   # 件内「最近骨是臂链」的顶点占比 ≥ 它 → 这件包住手臂
+
+
+def _seg_dists(pts, a, b):
+    """点云到一段骨的距离（向量化，与 `_pdist` 同一欧氏口径）。"""
+    import numpy as np
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    ab = b - a
+    L2 = float(ab @ ab)
+    rel = pts - a
+    if L2 <= 1e-18:
+        return np.linalg.norm(rel, axis=1)
+    t = np.clip((rel @ ab) / L2, 0.0, 1.0)
+    return np.linalg.norm(rel - t[:, None] * ab, axis=1)
+
+
+def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio=0.30):
+    """件级几何判据（纯函数）：这件几何里**真的有手臂**。
+
+    给了 `seg`（骨名 → 段）→ 逐顶点最近骨占比 ≥ `ARM_SHARE_MIN`；
+    没给 → 旧判据：肩高带沿左右轴 `lat` 的跨度 ≥ ratio×身高（仅兼容旧调用）。
+    `lat` 是左右轴下标（0=x，1=y）：从全角色点云用 `riglib.lateral_axis` 取，
+    不能再写死 p.x —— 手臂沿 Y 的 Tripo 原始朝向会让 x 只是前后轴。
+    """
+    import numpy as np
+    pts = np.asarray(pts, dtype=float)
+    if len(pts) == 0 or char_h <= 1e-6:
+        return False
+    if seg:
+        allnames = list(seg)
+        armnames = [n for n in allnames if n.startswith(ARM_BONE_PREF)]
+        if not armnames:
+            return False
+        D = np.stack([_seg_dists(pts, *seg[n]) for n in allnames], axis=1)
+        near = D.argmin(axis=1)
+        arm_idx = {i for i, n in enumerate(allnames) if n in armnames}
+        return float(np.isin(near, list(arm_idx)).mean()) >= ARM_SHARE_MIN
+    band = pts[(pts[:, 2] >= lo * char_h) & (pts[:, 2] <= hi * char_h)]
+    if not len(band):
+        return False
+    return float(band[:, int(lat)].max() - band[:, int(lat)].min()) >= ratio * char_h
+
+
+def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30, *, pts=None, seg=None, lat=0):
+    """这件几何里**真的有手臂**（bpy 包装：取世界坐标点云后交 `arm_geometry_from_points`）。
 
     为什么（ADR §二十.29）：合并成一件的全身皮肤（matsuri `Matsuri_Body` 26745 顶点）
     名字不带 arm/sleeve，role 是 skin，`strip_arm_bones` 就把臂骨全摘了 → 源文件里
-    0.99 的 `DEF-upper_arm.L` 权重被重绑清零，G3 报「手臂死骨」。判几何而不是判名字：
-    裙摆虽宽但 z 低（不在肩高带），不会误放行；card1/card2 的躯干件跨度只有 0.29H。
+    0.99 的 `DEF-upper_arm.L` 权重被重绑清零，G3 报「手臂死骨」。判几何而不是判名字。
+    调用方应传 `pts`（已算好的世界坐标）与 `seg`（骨段），并给出全局左右轴 `lat`。
     """
     if char_h <= 1e-6 or not len(ob.data.vertices):
         return False
-    mw = ob.matrix_world
-    xs = []
-    for v in ob.data.vertices:
-        p = mw @ v.co
-        if lo * char_h <= p.z <= hi * char_h:
-            xs.append(p.x)
-    if not xs:
-        return False
-    return (max(xs) - min(xs)) >= ratio * char_h
+    if pts is None:
+        import numpy as np
+        mw = ob.matrix_world
+        pts = np.array([(mw @ v.co)[:] for v in ob.data.vertices], dtype=float)
+    return arm_geometry_from_points(pts, seg, char_h, lat=lat, lo=lo, hi=hi, ratio=ratio)
 
 
 def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False,
@@ -598,9 +638,16 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
                             for c in ("high", "mid", "low")}
         stat["_raw"] = raw_feats
     import numpy as _np
-    _allz = _np.concatenate([_np.array([(o.matrix_world @ v.co)[2] for v in o.data.vertices])
-                             for o in meshes]) if meshes else _np.zeros(1)
+    _cloud = (_np.concatenate([_np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices],
+                                         dtype=float) for o in meshes], axis=0)
+              if meshes else _np.zeros((0, 3)))
+    _allz = _cloud[:, 2] if len(_cloud) else _np.zeros(1)
     _char_h = float(_allz.max() - _allz.min())
+    # 左右轴从**全角色点云**取（riglib.lateral_axis，与 axis_guard/facing 同一取轴口径）。
+    # 写死 x 的话，手臂沿 Y 的 Tripo 原始朝向会被当成「x 是左右」→ 全部袖子判无臂。
+    from riglib import lateral_axis as _lateral_axis
+    _lat = 0 if (_lateral_axis(_cloud) if len(_cloud) else "x") == "x" else 1
+    stat["lateral_axis"] = "XY"[_lat]
     for o in meshes:
         bdec = "role"
         pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
@@ -644,9 +691,8 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             stat.setdefault("no_zone", []).append(o.name)
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
         allow_arm = ((len(pts) and _role == "cloth_upper" and arm_reach(
-            float(max((o.matrix_world @ v.co)[0] for v in o.data.vertices)
-                  - min((o.matrix_world @ v.co)[0] for v in o.data.vertices)),
-            _char_h)) or arm_in_geometry(o, _char_h))
+            float(pts[:, _lat].max() - pts[:, _lat].min()), _char_h))
+            or arm_in_geometry(o, _char_h, pts=pts, seg=seg, lat=_lat))
         if trace_path:
             before_filter = set(wl)
         wl = strip_arm_bones(o.name, wl, _role, allow_arm=allow_arm,
