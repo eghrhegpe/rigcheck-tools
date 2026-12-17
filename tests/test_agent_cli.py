@@ -105,9 +105,10 @@ class TestAgentCli(unittest.TestCase):
         rc2, out2 = _run(["specs", "--json"])
         self.assertEqual(rc2, 0)
         rows = json.loads(out2)
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 8)
         by = {r["name"]: r["annotations"] for r in rows}
         self.assertTrue(by["rigcheck_tools_search"]["readOnlyHint"])
+        self.assertTrue(by["rigcheck_docs_search"]["readOnlyHint"])
         self.assertFalse(by["rigcheck_si_split"]["readOnlyHint"])
 
 

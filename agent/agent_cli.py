@@ -2,6 +2,7 @@
 """agent_cli.py — AI 接入层的命令行镜像：不用 MCP 客户端也能用同一套查询。
 
     python _rigcheck/agent/agent_cli.py search 截面 高亮 --limit 5
+    python _rigcheck/agent/agent_cli.py docs 身高 0.9% --limit 5
     python _rigcheck/agent/agent_cli.py pairs <evidence.csv> --part 4 --min-w 13 --limit 5 --json
     python _rigcheck/agent/agent_cli.py evidence [--json]
     python _rigcheck/agent/agent_cli.py specs
@@ -35,6 +36,24 @@ def _print_search(res: dict, as_json: bool) -> None:
         print("%-24s [%s · %s]  %s" % (h["name"], h["file"], h["runner"], h["purpose"]))
     for d in res.get("docs", []):
         print("  [文档] %s — %s" % (d["path"], d["title"]))
+
+
+def _print_docs(res: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return
+    print("命中 %d 篇，显示 %d 篇（offset=%d，scope=%s%s）：" % (
+        res.get("total", 0), res.get("shown", 0), res.get("offset", 0), res.get("scope", "active"),
+        "，同义词扩展 " + "/".join(res.get("expanded", [])) if res.get("expanded") else ""))
+    for h in res.get("hits", []):
+        tag = "归档" if h.get("archived") else (h.get("doc_id") or "文档")
+        print("  [%s] %s — %s  (score %.2f, %d 行)" % (
+            tag, h["path"], h["title"], h.get("score", 0.0), h.get("lines", 0)))
+        if h.get("claim"):
+            print("      主张：%s" % h["claim"])
+        sn = h.get("snippet") or {}
+        if sn:
+            print("      L%s: %s" % (sn.get("line", "?"), sn.get("text", "")))
 
 
 def _print_pairs(res: dict, as_json: bool) -> None:
@@ -74,7 +93,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="agent_cli.py", description="AI 接入层 CLI（与 MCP 同实现）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("search", help="按关键词检索 780 条工具台账 + 文档标题（-词 排除，中文扩同义词）")
+    s = sub.add_parser("search", help="按关键词检索工具台账（TOOLS）+ 文档标题（-词 排除，中文扩同义词）")
     s.add_argument("keyword", nargs="+")
     s.add_argument("--family", default=None, help="只查某个一级子目录族（如 skirt / uv / agent）")
     s.add_argument("--exclude", action="append", default=None,
@@ -82,6 +101,14 @@ def main(argv=None) -> int:
     s.add_argument("--limit", type=int, default=15)
     s.add_argument("--offset", type=int, default=0)
     s.add_argument("--json", action="store_true")
+
+    d = sub.add_parser("docs", help="检索项目文档正文（docs/ + .agents/skills；返回行号+摘录+一句话/主张）")
+    d.add_argument("keyword", nargs="+")
+    d.add_argument("--scope", choices=("active", "all", "archive"), default="active",
+                   help="active（默认，不含 _archive/）/ all（含归档）/ archive（只看归档）")
+    d.add_argument("--limit", type=int, default=8)
+    d.add_argument("--offset", type=int, default=0)
+    d.add_argument("--json", action="store_true")
 
     p = sub.add_parser("pairs", help="查 clearance 真深度 evidence 表（按件/阈值过滤 + 分位）")
     p.add_argument("csv_path")
@@ -103,6 +130,13 @@ def main(argv=None) -> int:
         res = API.tools_search(q, limit=a.limit, offset=a.offset, family=a.family)
         if res.get("ok"):
             _print_search(res, a.json)
+        else:
+            print(res.get("error", "查询失败"))
+        return 0 if res.get("ok") else 1
+    if a.cmd == "docs":
+        res = API.docs_search(" ".join(a.keyword), limit=a.limit, offset=a.offset, scope=a.scope)
+        if res.get("ok"):
+            _print_docs(res, a.json)
         else:
             print(res.get("error", "查询失败"))
         return 0 if res.get("ok") else 1

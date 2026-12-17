@@ -2,7 +2,8 @@
 """agent_api.py — AI 接入层纯函数（MCP 工具的实现体；无 fastmcp 依赖，可直接 import）。
 
 mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/提示；本文件只管「查什么、返回什么」：
-  · tools_search          780 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
+  · tools_search          788 条 TOOLS 台账按关键词 AND 检索，带 offset 分页
+  · docs_search           项目文档正文检索（docs/ + .agents/skills，active/_archive 分层，返回行号+摘录+主张）
   · clearance_pairs       读 true_depth_pairs.csv 口径证据表：按件/阈值过滤 + P50/P95 + 最深对
   · mesh_figure           转调 mesh/mesh_figure.py（区域特写 / 任意平面截面，纯 PIL）
   · si_split / si_cluster 转调同名脚本：自交拆分 / 跨件层叠聚类
@@ -44,6 +45,8 @@ CLIENT_CONFIG_HINT = {
 # 六个工具的注解（MCP spec：readOnlyHint / destructiveHint / idempotentHint / openWorldHint）
 _ANN = {
     "tools_search": {"title": "检索 rigcheck 工具台账", "readOnlyHint": True, "openWorldHint": False, "idempotentHint": True},
+    "docs_search": {"title": "检索项目文档正文", "readOnlyHint": True, "destructiveHint": False,
+                    "openWorldHint": False, "idempotentHint": True},
     "clearance_pairs": {"title": "查询 clearance 真深度证据", "readOnlyHint": True, "openWorldHint": False, "idempotentHint": True},
     "mesh_figure": {"title": "判据出图（特写/截面）", "readOnlyHint": False, "destructiveHint": False,
                     "idempotentHint": True, "openWorldHint": False},
@@ -79,6 +82,34 @@ class ToolsSearchResult(TypedDict):
     truncated: bool
     hits: list[ToolHit]
     docs: list[DocHit]
+    error: NotRequired[str]
+
+
+class DocSearchSnippet(TypedDict):
+    line: int
+    text: str
+
+
+class DocSearchHit(TypedDict):
+    path: str
+    doc_id: str
+    title: str
+    claim: str
+    archived: bool
+    score: float
+    lines: int
+    snippet: DocSearchSnippet
+
+
+class DocsSearchResult(TypedDict):
+    ok: bool
+    total: int
+    offset: int
+    shown: int
+    truncated: bool
+    scope: str
+    expanded: list[str]
+    hits: list[DocSearchHit]
     error: NotRequired[str]
 
 
@@ -274,6 +305,249 @@ def _docs_search(toks: list[str], exclude: list[str], limit: int = 5) -> list[di
         scored.append((-sc, rel, title))
     scored.sort(key=lambda x: (x[0], x[1]))
     return [{"path": rel, "title": title} for _s, rel, title in scored[:limit]]
+
+
+# ── docs_search：证据层正文检索（docs/ + .agents/skills）────────────────────────────────
+_DOC_SCOPES = ("active", "all", "archive")
+_DOC_HEADER_RE = re.compile(r"^>\s*(?:\*\*)?(一句话|主张)(?:\*\*)?\s*[:：]\s*(.+)$")
+_DOC_ID_RE = re.compile(r"^(ADR-\d+|\d{2,4})(?:[-_]|$)")
+_ASCII_TOKEN_RE = re.compile(r"^[a-z0-9_.%+\-]+$")
+_DOC_CACHE: dict = {}
+
+
+def _doc_id_of(rel: str) -> str:
+    m = _DOC_ID_RE.match(Path(rel).name)
+    return m.group(1) if m else ""
+
+
+def _doc_claim_of(lines: list[str]) -> str:
+    """头部元数据里的「一句话 / 主张」行（INDEX 生成块读的同一个字段）。"""
+    for ln in lines[:30]:
+        m = _DOC_HEADER_RE.match(ln.strip())
+        if m:
+            txt = m.group(2).replace("**", "").strip()
+            return txt[:160] + ("…" if len(txt) > 160 else "")
+    return ""
+
+
+def _doc_files(root: Path) -> list[tuple[str, Path]]:
+    out = []
+    for base, pat in ((root / "docs", "**/*.md"), (root / ".agents" / "skills", "**/*.md")):
+        if not base.is_dir():
+            continue
+        for f in sorted(base.glob(pat)):
+            try:
+                out.append((f.relative_to(root).as_posix(), f))
+            except ValueError:
+                continue
+    return out
+
+
+def _load_doc_corpus(root: Path, scope: str) -> list[dict]:
+    """读 docs/ + skills 的 md（带签名缓存：文件增删改后自动重建，不拿旧正文冒充新结果）。"""
+    root = Path(root)
+    files = _doc_files(root)
+    sig = []
+    for rel, f in files:
+        try:
+            st = f.stat()
+            sig.append((rel, st.st_size, st.st_mtime_ns))
+        except OSError:
+            sig.append((rel, -1, -1))
+    key = (str(root.resolve()), scope)
+    cached = _DOC_CACHE.get(key)
+    if cached and cached[0] == sig:
+        return cached[1]
+    docs = []
+    for rel, f in files:
+        archived = "/_archive/" in ("/" + rel)
+        if scope == "active" and archived:
+            continue
+        if scope == "archive" and not archived:
+            continue
+        try:
+            txt = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        lines = txt.splitlines()
+        title = ""
+        for ln in lines[:12]:
+            if ln.startswith("# "):
+                title = ln[2:].strip()
+                break
+        docs.append({
+            "path": rel,
+            "title": title or f.stem,
+            "doc_id": _doc_id_of(rel),
+            "claim": _doc_claim_of(lines),
+            "archived": archived,
+            "lines": lines,
+            "low": txt.lower(),
+        })
+    _DOC_CACHE[key] = (sig, docs)
+    return docs
+
+
+def _token_pattern(v: str) -> re.Pattern:
+    """短 ASCII/数字词按词边界（"45" 不吃 "145"、"0.9%" 不吃 "10.9%"）；中文按子串。"""
+    if _ASCII_TOKEN_RE.match(v):
+        return re.compile(r"(?<![a-z0-9_])" + re.escape(v) + r"(?![a-z0-9_])")
+    return re.compile(re.escape(v))
+
+
+def _doc_snippet(ln: str, terms: list[str], width: int = 180) -> str:
+    s = ln.strip()
+    if len(s) <= width:
+        return s
+    low = s.lower()
+    pos = -1
+    for t in terms:
+        p = low.find(t)
+        if p >= 0 and (pos < 0 or p < pos):
+            pos = p
+    if pos < 0:
+        return s[:width] + "…"
+    start = max(0, pos - 60)
+    end = min(len(s), start + width)
+    return ("…" if start > 0 else "") + s[start:end] + ("…" if end < len(s) else "")
+
+
+def docs_search(keyword: str, limit: int = 8, offset: int = 0,
+                scope: str = "active", root: str | Path | None = None) -> dict:
+    """文档正文检索：docs/ + .agents/skills 的 md，按关键词 AND 命中（不只看标题）。
+
+    支持 `-词` 排除；头部的「一句话 / 主张」进评分并随命中返回（claim）；命中给行号 + 摘录。
+    scope: active（默认，不含 _archive/）/ all（含归档，标 archived）/ archive（只看归档）。
+    短 ASCII/数字词按词边界匹配；中文词无原始命中时回落既有中文→英文同义词表（expanded 标出）。
+    """
+    if scope not in _DOC_SCOPES:
+        return _fail("非法 scope=%r：只认 active / all / archive" % (scope,))
+    raw = [t.strip() for t in str(keyword).split() if t.strip()]
+    exclude = [t[1:].lower() for t in raw if t.startswith("-") and len(t) > 1]
+    toks = [t.lower() for t in raw if not t.startswith("-")]
+    toks = [t for t in toks if not (len(t) == 1 and t.isascii() and t.isalnum())]
+    if not toks:
+        return _fail("用法：docs_search(keyword='身高 0.9% -归档词', scope='active')——空格分隔的多个词须在同一篇里全部命中；"
+                     "可用 -词 排除、scope=active|all|archive 选层；单字符 ASCII 词会被忽略")
+    docs = _load_doc_corpus(Path(root) if root else ROOT, scope)
+    if not docs:
+        return _fail("无命中：%s（未找到 docs/ 或 .agents/skills/ 下的 md）" % " ".join(toks))
+
+    pats_by_tok: list[list[tuple[str, re.Pattern]]] = []
+    hits_by_tok: list[dict[int, float]] = []
+    expanded: list[str] = []
+    for tok in toks:
+        variants = _variants(tok)
+        pats = [(v, _token_pattern(v)) for v in variants]
+        pats_by_tok.append(pats)
+        matched: dict[int, float] = {}
+        raw_hit = False
+        syn_hit = False
+        for i, d in enumerate(docs):
+            low = d["low"]
+            best = 0.0
+            for v, pat in pats:
+                if pat.search(low):
+                    if v == tok:
+                        raw_hit = True
+                    else:
+                        syn_hit = True
+                    w = 1.0 if v == tok else 0.6
+                    if w > best:
+                        best = w
+            if best > 0:
+                matched[i] = best
+        if not matched:
+            # 去分隔符回落（"UV岛" ↔ "UV 岛"）
+            for v, _pat in pats:
+                vd = _desep(v)
+                if len(vd) < 2:
+                    continue
+                for i, d in enumerate(docs):
+                    if i in matched:
+                        continue
+                    if vd in _desep(d["low"]):
+                        matched[i] = 0.5
+                        if v == tok:
+                            raw_hit = True
+                        else:
+                            syn_hit = True
+        if not matched:
+            return _fail("无命中：%s（词 %r 在所有文档里都没有命中；可去掉该词或 -排除词 再试）" % (" ".join(toks), tok))
+        hits_by_tok.append(matched)
+        if syn_hit and not raw_hit:
+            expanded.append(tok)
+
+    cand = set(hits_by_tok[0])
+    for m in hits_by_tok[1:]:
+        cand &= set(m)
+    for x in exclude:
+        xpats = [_token_pattern(v) for v in _variants(x)]
+        cand = {i for i in cand if not any(p.search(docs[i]["low"]) for p in xpats)}
+    if not cand:
+        return _fail("无命中：%s（AND 交集为空，或被 -词 排除了）" % " ".join(toks))
+
+    n_docs = len(docs)
+    idf = [math.log((n_docs + 1) / (len(m) + 1)) + 0.1 for m in hits_by_tok]
+    scored = []
+    for idx in cand:
+        d = docs[idx]
+        lines = d["lines"]
+        low_lines = [ln.lower() for ln in lines]
+        line_scores = []
+        n_hit_lines = 0
+        for i, low_line in enumerate(low_lines):
+            mk = [k for k, pats in enumerate(pats_by_tok) if any(p.search(low_line) for _v, p in pats)]
+            if not mk:
+                continue
+            n_hit_lines += 1
+            stripped = lines[i].lstrip()
+            if i < 30 and (stripped.startswith(">") or stripped.startswith("|")):
+                w = 2.5
+            elif stripped.startswith("#"):
+                w = 2.0
+            elif stripped.startswith("|"):
+                w = 1.5
+            else:
+                w = 1.0
+            sw = sum(idf[k] for k in mk)
+            same = len(mk) == len(toks)
+            sc = w * sw * (1.0 + 0.5 * len(mk) / len(toks)) * (2.0 if same else 1.0)
+            line_scores.append((sc, same, len(mk), sw, i))
+        tlow = d["title"].lower()
+        tmk = [k for k, pats in enumerate(pats_by_tok) if any(p.search(tlow) for _v, p in pats)]
+        title_bonus = 0.0
+        if tmk:
+            title_bonus = (8.0 if len(tmk) == len(toks) else 2.0 * len(tmk)) * (sum(idf[k] for k in tmk) / len(toks))
+        top = sorted(line_scores, key=lambda x: (-x[0], x[3]))[:4]
+        score = title_bonus + sum(x[0] for x in top) + 0.2 * min(n_hit_lines, 10)
+        if d["archived"]:
+            score *= 0.4
+        if line_scores:
+            # 摘录行：先看是否同一行命中全部词，再看命中词数，平手取 idf 更高（更稀有词）的行，最后取靠前的
+            best = max(line_scores, key=lambda x: (x[1], x[2], x[3], -x[4]))
+            snip_line = best[4] + 1
+            terms = [v for k in range(len(toks)) for v, _p in pats_by_tok[k]]
+            snip_text = _doc_snippet(lines[best[4]], terms)
+        else:
+            snip_line, snip_text = 1, d["title"]
+        scored.append({
+            "path": d["path"],
+            "doc_id": d["doc_id"],
+            "title": d["title"],
+            "claim": d["claim"],
+            "archived": d["archived"],
+            "score": round(float(score), 3),
+            "lines": n_hit_lines,
+            "snippet": {"line": snip_line, "text": snip_text},
+        })
+    scored.sort(key=lambda h: (-h["score"], h["path"]))
+    total = len(scored)
+    off = max(0, int(offset))
+    lim = max(1, int(limit))
+    page = scored[off:off + lim]
+    return {"ok": True, "total": total, "offset": off, "shown": len(page),
+            "truncated": off + len(page) < total, "scope": scope, "expanded": expanded, "hits": page}
 
 
 def tools_search(keyword: str, limit: int = 15, offset: int = 0,
@@ -642,6 +916,7 @@ def tool_specs() -> list[dict]:
     """给测试/--selftest 用的静态清单：名字、注解键、说明首行（不依赖 fastmcp）。"""
     return [
         {"name": "rigcheck_tools_search", "annotations": _ANN["tools_search"]},
+        {"name": "rigcheck_docs_search", "annotations": _ANN["docs_search"]},
         {"name": "rigcheck_clearance_pairs", "annotations": _ANN["clearance_pairs"]},
         {"name": "rigcheck_mesh_figure", "annotations": _ANN["mesh_figure"]},
         {"name": "rigcheck_blender_bridge", "annotations": _ANN["blender_bridge"]},

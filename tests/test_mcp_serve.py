@@ -229,7 +229,7 @@ class TestRunAndEvidence(unittest.TestCase):
 class TestSpecsAndServer(unittest.TestCase):
     def test_annotations_shape(self):
         specs = A.tool_specs()
-        self.assertEqual(len(specs), 7)
+        self.assertEqual(len(specs), 8)
         for s in specs:
             for k in ("title", "readOnlyHint", "openWorldHint"):
                 self.assertIn(k, s["annotations"])
@@ -260,9 +260,9 @@ class TestSpecsAndServer(unittest.TestCase):
                 tools = await c.list_tools()
                 self.assertEqual(sorted(t.name for t in tools),
                                  ["rigcheck_blender_bridge", "rigcheck_clearance_pairs",
-                                  "rigcheck_mesh_figure", "rigcheck_run",
-                                  "rigcheck_si_cluster", "rigcheck_si_split",
-                                  "rigcheck_tools_search"])
+                                  "rigcheck_docs_search", "rigcheck_mesh_figure",
+                                  "rigcheck_run", "rigcheck_si_cluster",
+                                  "rigcheck_si_split", "rigcheck_tools_search"])
                 byname = {t.name: t for t in tools}
                 self.assertTrue(byname["rigcheck_tools_search"].annotations.readOnlyHint)
                 self.assertFalse(byname["rigcheck_blender_bridge"].annotations.readOnlyHint)

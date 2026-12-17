@@ -1426,11 +1426,11 @@ def apply(T):
 
         # 2026-12-16：给 AI 的只读 MCP 入口（stdio）：工具检索 / clearance 证据查询 / mesh_figure 转调 / GUI Blender 桥
     T["mcp_serve"] = {"file": "mcp_serve.py", "runner": "python", "digest": None, "entry": "raw",
-        "purpose": "AI 接入层的 MCP 传输壳（stdio，fastmcp，7 工具+3 资源+1 提示）：只做注册与转发，实现在 agent/agent_api.py。不承载门禁判词，判据全转调既有模块"}
+        "purpose": "AI 接入层的 MCP 传输壳（stdio，fastmcp，8 工具+3 资源+1 提示）：只做注册与转发，实现在 agent/agent_api.py。不承载门禁判词，判据全转调既有模块"}
     T["agent_api"] = {"file": "agent/agent_api.py", "runner": "none", "digest": None, "entry": None,
         "purpose": "AI 接入层纯函数（无 fastmcp 依赖）：台账检索/clearance 证据查询/出图转调/si_split/si_cluster/run.py 只读白名单/GUI 桥/evidence 索引；判据全转调既有模块"}
     T["agent_cli"] = {"file": "agent/agent_cli.py", "runner": "python", "digest": None, "entry": "raw",
-        "purpose": "AI 接入层命令行镜像（与 mcp_serve 共用 agent_api.py）：search 搜工具台账 / pairs 查 clearance 真深度证据 / evidence 列证据目录 / specs 列工具注解；不启 MCP 客户端也能按同一套接口查"}
+        "purpose": "AI 接入层命令行镜像（与 mcp_serve 共用 agent_api.py）：search 搜工具台账 / docs 搜文档正文（行号+摘录+主张，scope=active|all|archive）/ pairs 查 clearance 真深度证据 / evidence 列证据目录 / specs 列工具注解；不启 MCP 客户端也能按同一套接口查"}
 
     # —— 2026-12-17：12-15/12-16 写进字面量区的条目搬回追加区（字面量区 1444 → 1349；判据不变，仅换落点）——
     T["ao_face_sample"] = {
