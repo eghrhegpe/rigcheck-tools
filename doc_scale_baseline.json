@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6409,
-  "total_lines": 33463
+  "total_lines": 33224
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -214,7 +214,7 @@
   },
   ".agents/skills/rig-binding/references/u2-build-from-geometry.md": {
    "cls": "skill",
-   "lines": 98
+   "lines": 97
   },
   ".agents/skills/rig-binding/references/u2-longshell-continuity.md": {
    "cls": "skill",
@@ -250,7 +250,7 @@
   },
   "README.md": {
    "cls": "无头",
-   "lines": 316
+   "lines": 315
   },
   "docs/001-RIGCHECK.md": {
    "cls": "现役",
@@ -624,18 +624,6 @@
    "cls": "证据",
    "lines": 63
   },
-  "docs/1200-未绑定网格抓取与基线骨架.md": {
-   "cls": "证据",
-   "lines": 94
-  },
-  "docs/1201-PMX参照骨架契合度.md": {
-   "cls": "证据",
-   "lines": 82
-  },
-  "docs/1202-丛雨双风格PMX参照.md": {
-   "cls": "证据",
-   "lines": 87
-  },
   "docs/1203-测试与启动门禁.md": {
    "cls": "证据",
    "lines": 115
@@ -843,6 +831,10 @@
   "docs/2026-12-10-chain-bend-v2.md": {
    "cls": "证据",
    "lines": 88
+  },
+  "docs/2026-12-10-reference_skeleton_and_pmx.md": {
+   "cls": "证据",
+   "lines": 26
   },
   "docs/2026-12-10-绑定区抽入清单.md": {
    "cls": "证据",
