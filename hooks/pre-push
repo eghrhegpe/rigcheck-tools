@@ -55,6 +55,23 @@ tool="$root/_rigcheck/toollint.py"
 [ -f "$tool" ] || exit 0
 python3 "$tool" --tier fast
 rc=$?
+# rc=2（未判成）最常见的原因是并行会话在扫描期间改了工作区 → workspace_stability_check
+# 判 UNJUDGED（2026-12-17 实测推后续提交时被卡）。pre-push 本来就该判「要推的已提交状态」，
+# 所以这时改到 HEAD 的临时 detached worktree 上复判：快照干净、与工作区并发写无关。
+if [ "$rc" -eq 2 ]; then
+  echo "pre-push：fast 层在工作区上未判成（rc=2，多为扫描期并行写入），改在 HEAD 的临时 worktree 复判…" >&2
+  base=$(mktemp -d "${TMPDIR:-/tmp}/rigcheck-prepush.XXXXXX") || base=""
+  wt="$base/wt"
+  if [ -n "$base" ] && git worktree add --detach "$wt" HEAD >/dev/null 2>&1; then
+    ( cd "$wt" && python3 "$wt/toollint.py" --tier fast )
+    rc=$?
+    git worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+    git worktree prune >/dev/null 2>&1
+  else
+    echo "pre-push：临时 worktree 建不起来，保留 rc=2（不要把它们当通过）" >&2
+  fi
+  [ -n "$base" ] && rm -rf "$base"
+fi
 if [ "$rc" -ne 0 ]; then
   echo "" >&2
   echo "pre-push：fast 层未过（rc=$rc）。修掉再推；确需放行用 SKIP_PREPUSH=1（留痕）。" >&2
