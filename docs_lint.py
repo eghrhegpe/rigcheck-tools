@@ -841,6 +841,9 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
     if docs_meta.is_structured(h):
         if h["类型"] not in docs_meta.HEADER_TYPES:
             problems.append(f"docs/{p.name}：头部类型 `{h['类型']}` 不在 {docs_meta.HEADER_TYPES}")
+        ph = docs_meta.placeholder_fields(h)
+        if ph:
+            problems.append(f"docs/{p.name}：结构化头字段 {ph} 为空/占位（需写出实际前提、证据或边界）")
         n_one = len(docs_meta.claim_of(h))
         if n_one > 160:
             problems.append(f"docs/{p.name}：头部「主张」{n_one} 字 >160（索引只展示前 ~160 字）")

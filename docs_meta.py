@@ -142,6 +142,18 @@ def missing_keys(h: dict) -> list:
     return [k for k in need if not h.get(k)]
 
 
+def placeholder_fields(h: dict) -> list:
+    """结构化头的实质字段不能拿 `—`/`?`/过短占位糊弄。"""
+    if not is_structured(h):
+        return []
+    out = []
+    for k in ("前提", "证据", "边界"):
+        v = (h.get(k) or "").strip()
+        if len(v) < 4 or re.fullmatch(r"[\s\-—?？]+", v):
+            out.append(k)
+    return out
+
+
 def iter_docs(docs_dir: Path | None = None):
     base = docs_dir or DOCS
     for p in sorted(base.glob("*.md")):
@@ -166,7 +178,10 @@ def validate(docs_dir: Path | None = None) -> tuple[list, list]:
             problems.append(f"{p.name}：主张/一句话过短（{claim!r}），索引会没信息量")
         if is_structured(h) and h["类型"] not in HEADER_TYPES:
             problems.append(f"{p.name}：头部类型 `{h['类型']}` 不在 {HEADER_TYPES}")
-        if re.fullmatch(r"[\s\-—?]*", evidence_of(h)):
+        ph = placeholder_fields(h)
+        if ph:
+            problems.append(f"{p.name}：结构化头字段 {ph} 为空/占位（需写出实际前提、证据或边界）")
+        if not ph and re.fullmatch(r"[\s\-—?]*", evidence_of(h)):
             infos.append(f"{p.name}：证据/来源为空/占位，建议补「本机实跑/读码/外部字幕」之一")
     return problems, infos
 

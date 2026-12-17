@@ -166,6 +166,12 @@ class StructuredHeaders(unittest.TestCase):
             pr, long_one = docs_lint._lint_header(docs / "001-bad.md", root,
                                                   (docs / "001-bad.md").read_text(encoding="utf-8"))
             self.assertTrue(any("头部类型" in p for p in pr), pr)
+            (docs / "001-bad.md").write_text(
+                STRUCT.replace("1005", "001").replace("边界：不覆盖旧的自由文本头部", "边界：—"),
+                encoding="utf-8")
+            pr3, _ = docs_lint._lint_header(docs / "001-bad.md", root,
+                                            (docs / "001-bad.md").read_text(encoding="utf-8"))
+            self.assertTrue(any("为空/占位" in p for p in pr3), pr3)
             # 旧四行头不受结构化必需字段约束
             (docs / "003-legacy.md").write_text(
                 "# 003\n\n> 一句话：旧头仍然可以解析\n> 服役：证据\n> 来源：本机实跑\n> 状态：x\n",
