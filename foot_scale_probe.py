@@ -15,6 +15,7 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.foot_pose import (foot_region_vertices)  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
@@ -54,8 +55,7 @@ def main():
         if not (ik and grp and fb):
             report["sides"][S] = {"error": "missing ik/group/bone"}
             continue
-        region = [i for i, v in enumerate(mesh.data.vertices)
-                  if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
+        region = foot_region_vertices(mesh, grp)
         if len(region) < 50:
             report["sides"][S] = {"error": "region<50"}
             continue

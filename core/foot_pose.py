@@ -55,3 +55,22 @@ def restore_foot_pose(rig, ik, ik_o, b_me, b_op, settle):
     if ik_o:
         rig.pose.bones[ik_o].location = b_op
     settle()
+
+
+# 足部语义契约：IK 候选骨名、链骨族与足区选择阈值（多处脚本曾逐字重复）
+FOOT_IK_CANDS = ("足ＩＫ", "foot_ik", "ik_foot")
+FOOT_CHAIN_FAMS = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
+FOOT_BONE_FAMS = FOOT_CHAIN_FAMS + ("foot", "toe", "shin")
+FOOT_REGION_MIN_WEIGHT = 0.2
+
+
+def foot_region_vertices(mesh, grp, min_weight=FOOT_REGION_MIN_WEIGHT):
+    """按顶点组名称取足区顶点索引（组权重 >= 阈值）。"""
+    return [i for i, v in enumerate(mesh.data.vertices)
+            if any(mesh.vertex_groups[g.group].name == grp and g.weight >= min_weight for g in v.groups)]
+
+
+def region_diagonal_mm(rest_v, region):
+    """足区 rest 坐标包围盒对角线长度，单位 mm。"""
+    import numpy as np
+    return float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0

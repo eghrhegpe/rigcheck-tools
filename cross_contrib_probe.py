@@ -12,7 +12,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.foot_pose import apply_split_foot_pose, restore_foot_pose  # noqa: E402
+from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
 import numpy as np
@@ -20,7 +20,7 @@ from rig import rig_health as rh
 from rigcheck_util import pick_by_side
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 
-FAM = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと", "foot", "toe", "shin")
+FAM = FOOT_BONE_FAMS
 SUF = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
 
 
@@ -47,19 +47,18 @@ def main():
 
     print("CROSS %s seg=%d" % (os.path.basename(path), nseg))
     for sd in ("L", "R"):
-        ik = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), sd)
+        ik = pick(names, FOOT_IK_CANDS, sd)
         grp = pick(names, ("DEF-foot", "足", "foot"), sd)
         if not (ik and grp):
             print("  %s 缺 IK/组" % sd); continue
-        region = [i for i, v in enumerate(mesh.data.vertices)
-                  if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
+        region = foot_region_vertices(mesh, grp)
         if len(region) < 50:
             print("  %s 足区过小 n=%d" % (sd, len(region))); continue
-        D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0
+        D = region_diagonal_mm(rest_v, region)
         chain = sum(float(rig.pose.bones[f + s].length) for f in
-                    ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
+                    FOOT_CHAIN_FAMS
                     for s in SUF(sd) if f + s in names) * 1000.0
-        ik_o = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), "R" if sd == "L" else "L")
+        ik_o = pick(names, FOOT_IK_CANDS, "R" if sd == "L" else "L")
         b_me = rig.pose.bones[ik].location[:]
         b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
         apply_split_foot_pose(rig, ik, ik_o, sd, D, rh.settle)

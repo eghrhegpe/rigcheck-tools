@@ -15,7 +15,7 @@
 import bpy, sys, os
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.foot_pose import apply_split_foot_pose, restore_foot_pose  # noqa: E402
+from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -33,7 +33,7 @@ CROSS_MIN = float(os.environ.get("CROSS_MIN", 0.005))
 OWN_MIN = float(os.environ.get("OWN_MIN", 0.5))
 APPLY = os.environ.get("APPLY") == "1"
 
-FAM = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと", "foot", "toe", "shin")
+FAM = FOOT_BONE_FAMS
 HAND_FAM = ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb",
             "手首", "掌", "人指", "中指", "薬指", "小指", "親指")
 SUF = lambda sd: (".%s" % sd, ".%s.001" % sd, ".%s.002" % sd)
@@ -74,8 +74,8 @@ def main():
         ik_o = pick(names, ("hand_ik", "手ＩＫ", "handＩＫ", "右手ＩＫ"), OD)
         grp = pick(names, ("DEF-hand", "hand", "手首"), SD)
     else:
-        ik = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), SD)
-        ik_o = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), OD)
+        ik = pick(names, FOOT_IK_CANDS, SD)
+        ik_o = pick(names, FOOT_IK_CANDS, OD)
         grp = pick(names, ("DEF-foot", "足", "foot"), SD)
     fb = grp
     if not (ik and grp):
@@ -102,12 +102,11 @@ def main():
             if s_ >= 0.5:
                 region.append(i)
     else:
-        region = [i for i, v in enumerate(mesh.data.vertices)
-                  if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
+        region = foot_region_vertices(mesh, grp)
     if len(region) < 50:
         print("SKIP %s 足区过小 n=%d" % (os.path.basename(path), len(region))); return 2
-    D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0
-    fams = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと") if REGION == "foot" else \
+    D = region_diagonal_mm(rest_v, region)
+    fams = FOOT_CHAIN_FAMS if REGION == "foot" else \
            ("DEF-forearm", "DEF-hand", "DEF-palm.01", "DEF-f_index.01", "DEF-f_middle.01",
             "DEF-f_ring.01", "DEF-f_pinky.01", "DEF-thumb.01", "手首", "手捩", "人指１", "中指１", "薬指１", "小指１", "親指０")
     chain = sum(float(rig.pose.bones[f + s].length) for f in fams

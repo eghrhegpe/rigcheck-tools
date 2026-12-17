@@ -17,6 +17,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS)  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy
 from rigcheck_util import basename, is_local  # noqa: E402
@@ -54,11 +55,11 @@ REGIONS = {
     "foot": {
         "local": ("shin", "foot", "toe", "calf", "knee", "thigh", "upper_leg", "ankle", "leg",
                   "足", "足首", "つま先", "かかと", "ひざ", "すね", "もも"),
-        "ik": ("足ＩＫ", "foot_ik", "ik_foot"),
+        "ik": FOOT_IK_CANDS,
         "root": ("thigh_fk", "thigh", "もも", "upper_leg"),
         # MMD 的蒙皮骨带 D（足D / 足首D / ひざD），控制骨（足/足首）根本没有权重
         "anchor": ("DEF-foot", "足D", "足", "foot"),
-        "chain": ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと"),
+        "chain": FOOT_CHAIN_FAMS,
     },
     "hand": {
         "local": ("hand", "palm", "forearm", "upper_arm", "shoulder", "arm",

@@ -8,6 +8,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.foot_pose import (foot_region_vertices, region_diagonal_mm)  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
@@ -57,9 +58,8 @@ def main():
     if not (ik and grp and fb):
         print("SKIP 缺骨/组"); return 2
     rest_v, _ = rig_mesh_rest(rig, mesh)
-    region = [i for i, v in enumerate(mesh.data.vertices)
-              if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
-    D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0
+    region = foot_region_vertices(mesh, grp)
+    D = region_diagonal_mm(rest_v, region)
     chain = sum(float(rig.pose.bones[b].length) for b in CHAIN if b in names) * 1000.0
     nseg = sum(1 for b in rig.data.bones if b.bbone_segments > 1)
 

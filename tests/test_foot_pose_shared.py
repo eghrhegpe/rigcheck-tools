@@ -55,7 +55,26 @@ def test_foot_pose_helpers():
     assert pick_leg_mesh([m3], "R") is m3
 
 
-CASES = [("IK_FK 清零/姿态复位/选腿网格", test_foot_pose_helpers)]
+def test_foot_contract_helpers():
+    import numpy as np
+    from core.foot_pose import (FOOT_IK_CANDS, FOOT_CHAIN_FAMS, FOOT_BONE_FAMS,
+                                foot_region_vertices, region_diagonal_mm)
+    assert FOOT_IK_CANDS == ("足ＩＫ", "foot_ik", "ik_foot")
+    assert FOOT_CHAIN_FAMS == ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
+    assert FOOT_BONE_FAMS == FOOT_CHAIN_FAMS + ("foot", "toe", "shin")
+    vgs = [SimpleNamespace(name="DEF-foot.L"), SimpleNamespace(name="hand.R")]
+    verts = [SimpleNamespace(groups=[SimpleNamespace(group=0, weight=0.2)]),
+             SimpleNamespace(groups=[SimpleNamespace(group=0, weight=0.19)]),
+             SimpleNamespace(groups=[SimpleNamespace(group=1, weight=0.9)])]
+    mesh = SimpleNamespace(vertex_groups=vgs, data=SimpleNamespace(vertices=verts))
+    assert foot_region_vertices(mesh, "DEF-foot.L") == [0]
+    assert foot_region_vertices(mesh, "DEF-foot.L", min_weight=0.1) == [0, 1]
+    rest_v = np.array([[0.0, 0.0, 0.0], [3.0, 4.0, 0.0], [9.0, 9.0, 9.0]])
+    assert abs(region_diagonal_mm(rest_v, [0, 1]) - 5000.0) < 1e-9
+
+
+CASES = [("IK_FK 清零/姿态复位/选腿网格", test_foot_pose_helpers),
+         ("足部语义常量/区域选择/包围盒对角线", test_foot_contract_helpers)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

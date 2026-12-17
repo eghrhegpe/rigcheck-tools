@@ -6,7 +6,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.foot_pose import apply_split_foot_pose, restore_foot_pose  # noqa: E402
+from core.foot_pose import (FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from rig import rig_health as rh
@@ -38,19 +38,18 @@ def main():
                  key=lambda b: b.name, default=None)
 
     def measure(sd):
-        ik = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), sd)
+        ik = pick(names, FOOT_IK_CANDS, sd)
         grp = pick(names, ("足", "DEF-foot", "foot"), sd)
         fb = grp
         if not (ik and grp):
             return None
-        region = [i for i, v in enumerate(mesh.data.vertices)
-                  if any(mesh.vertex_groups[g.group].name == grp and g.weight >= 0.2 for g in v.groups)]
-        D = float(np.linalg.norm(rest_v[region].max(0) - rest_v[region].min(0))) * 1000.0
-        fams = ("DEF-shin", "DEF-foot", "DEF-toe", "足", "足首", "つま先", "かかと")
+        region = foot_region_vertices(mesh, grp)
+        D = region_diagonal_mm(rest_v, region)
+        fams = FOOT_CHAIN_FAMS
         chain = sum(float(rig.pose.bones[f + suf].length) * 1000.0
                     for f in fams for suf in ("." + sd, "." + sd + ".001", "." + sd + ".002")
                     if f + suf in names)
-        ik_o = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), "R" if sd == "L" else "L")
+        ik_o = pick(names, FOOT_IK_CANDS, "R" if sd == "L" else "L")
         b_me = rig.pose.bones[ik].location[:]
         b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
         # 分腿：本侧 +0.6D、对侧 −0.6D（与定稿口径一致）
