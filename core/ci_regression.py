@@ -1,0 +1,114 @@
+"""Plan and reconcile CI regression shards without changing test coverage."""
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+
+SHARDS = 3
+ROLES = ("docs", "tools", "reports", "dist", "assets")
+
+# Existing unavailable cases from the serial baseline (Actions #582).
+# These aren't passes. A new ENV/SKIP must be investigated instead of quietly
+# shrinking coverage after a change of workspace or test ordering.
+BASELINE_ENV = {
+    "test_asset_perf.py", "test_gate_regression.py", "test_piece_snapshot.py",
+    "test_pose_canonical.py", "test_pose_negative.py", "test_seam_relax.py",
+    "test_uv_regen.py", "test_baseline_store.py", "test_part_override.py",
+    "test_ledger_reach.py", "test_texture_source_ledger.py", "test_viewer_thumb.py",
+    "test_vrt_report.py",
+}
+BASELINE_BPY = {
+    "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",
+    "test_foot_rigid.py", "test_hand_views.py", "test_repose.py", "test_snapshot.py",
+}
+
+
+def discover(root):
+    """Same two discovery locations for whole-suite and sharded runs."""
+    return [p.relative_to(root).as_posix()
+            for d in (root, root / "tests") for p in sorted(d.glob("test_*.py"))
+            if p.is_file()]
+
+
+def split(paths, weights, count=SHARDS):
+    """Greedy longest-first balancing, then preserve ordinary order in each shard."""
+    groups = [[] for _ in range(count)]
+    effort = [0] * count
+    order = lambda p: (p.startswith("tests/"), p)
+    for path in sorted(paths, key=lambda p: (-weights.get(p, 1), order(p))):
+        idx = min(range(count), key=lambda n: (effort[n], len(groups[n]), n))
+        groups[idx].append(path)
+        effort[idx] += weights.get(path, 1)
+    return [sorted(g, key=order) for g in groups]
+
+
+def verify(expected, pins, reports):
+    if set(reports) != set(range(1, SHARDS + 1)):
+        raise ValueError("需要三份同一运行批次的分片报告")
+    seen = Counter()
+    tally = Counter()
+    errors = []
+    for n, (payload, actual) in reports.items():
+        if actual != pins:
+            errors.append(f"shard {n}: 跨仓提交不一致")
+        rows = payload.get("report") or []
+        paths = [row.get("path") for row in rows]
+        if (payload.get("shard"), payload.get("count")) != (n, SHARDS):
+            errors.append(f"shard {n}: 分片身份不一致")
+        if not paths or paths != payload.get("expected") or len(paths) != len(set(paths)):
+            errors.append(f"shard {n}: 执行清单与计划不一致或为空")
+        if payload.get("notest_new"):
+            errors.append(f"shard {n}: 新增无判据文件 {payload['notest_new']}")
+        for row, rel in zip(rows, paths):
+            if not isinstance(rel, str):
+                errors.append(f"shard {n}: 缺少测试路径")
+                continue
+            status = row.get("status")
+            seen[rel] += 1
+            tally[status] += 1
+            if status in ("PASS", "PASS_INLINE", "PASS_RETRY", "NOTEST"):
+                continue
+            if status == "ENV" and Path(rel).name in BASELINE_ENV:
+                continue
+            if status == "SKIP" and Path(rel).name in BASELINE_BPY and row.get("why") == "needs bpy":
+                continue
+            errors.append(f"{rel}: {status} ({row.get('why', '')})")
+    missing = sorted(set(expected) - set(seen))
+    extra = sorted(set(seen) - set(expected))
+    duplicate = sorted(p for p, c in seen.items() if c > 1)
+    if missing or extra or duplicate:
+        errors.append(f"覆盖不守恒：缺={missing} 多={extra} 重复={duplicate}")
+    if errors:
+        raise ValueError("\n".join(errors))
+    return tally
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--reports", type=Path, required=True)
+    p.add_argument("--attempt", required=True)
+    p.add_argument("--root", type=Path, required=True)
+    a = p.parse_args()
+    import os
+    pins = {key: os.environ[f"PIN_{key.upper()}"] for key in ROLES}
+    reports = {}
+    for n in range(1, SHARDS + 1):
+        d = a.reports / f"regression-{a.attempt}-{n}"
+        payload = json.loads((d / "regression.json").read_text(encoding="utf-8"))
+        receipt = json.loads((d / "workspace.json").read_text(encoding="utf-8"))
+        reports[n] = (payload, {key: row["sha"] for key, row in receipt["repositories"].items()})
+        pool = sorted(payload.get("report", []), key=lambda row: -row.get("_secs", 0))
+        print(f"shard {n}: {len(pool)} 文件 / 净运行 {payload.get('elapsed_s')}s，"
+              + "最慢 " + ", ".join(f"{row.get('path')} {row.get('_secs', 0)}s" for row in pool[:4]))
+    tally = verify(discover(a.root), pins, reports)
+    print(f"TESTRUN MERGED {sum(tally.values())} 文件 | " +
+          " ".join(f"{key}={val}" for key, val in sorted(tally.items())))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        raise SystemExit(f"回归汇总拒判：{exc}") from exc

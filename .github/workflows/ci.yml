@@ -69,19 +69,21 @@ jobs:
           REPLAY_ASSETS: ${{ inputs.assets_sha }}
         run: python3 core/ci_checkout_refs.py plan
 
-  gate:
+  gate-checks:
     needs: checkout-refs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: 主仓（docs / 跨仓引用口径）
+      - &checkout_docs
+        name: 主仓（docs / 跨仓引用口径）
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/AI-3d-model-library
           ref: ${{ needs.checkout-refs.outputs.docs }}
           path: main
 
-      - name: 工具仓（本仓）
+      - &checkout_tools
+        name: 工具仓（本仓）
         uses: actions/checkout@v4
         with:
           path: main/_rigcheck
@@ -90,21 +92,24 @@ jobs:
           # 看不到旧提交，会把已收口的目标误判成失联。
           fetch-depth: 0
 
-      - name: 账仓（reports 读数与台账）
+      - &checkout_reports
+        name: 账仓（reports 读数与台账）
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/rigcheck-data
           ref: ${{ needs.checkout-refs.outputs.reports }}
           path: main/_rigcheck/reports
 
-      - name: 成品区（权威 asset.json + 绑定工程）
+      - &checkout_dist
+        name: 成品区（权威 asset.json + 绑定工程）
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/rigcheck-dist
           ref: ${{ needs.checkout-refs.outputs.dist }}
           path: main/rigcheck-dist
 
-      - name: 资源区（只取索引，证据判据不读模型字节）
+      - &checkout_assets
+        name: 资源区（只取索引，证据判据不读模型字节）
         uses: actions/checkout@v4
         with:
           repository: eghrhegpe/rigcheck-assets
@@ -114,7 +119,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Verify and record actual gate checkouts
-        env:
+        env: &checkout_pins
           PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
           PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
           PIN_REPORTS: ${{ needs.checkout-refs.outputs.reports }}
@@ -140,7 +145,8 @@ jobs:
           "$py" main/_rigcheck/tests/test_devcheck.py
           echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
 
-      - name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
+      - &three_deps
+        name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
         run: |
           THREE_VERSION=$(cat main/_rigcheck/defect_viewer/THREE_VERSION | tr -d '[:space:]')
           echo "three@$THREE_VERSION"
@@ -572,50 +578,13 @@ jobs:
           fi
           exit "$rc"
 
-      - name: 回归（testrun 全域：312 个文件逐件跑，约 8-10 分钟）
-        id: g25
-        continue-on-error: true
-        # 2026-12-06（docs/1044）：此前只跑 `test_regression.py`（290 条），而仓里另有
-        # 82 个 `test_*.py`（383 条）**从未在 CI 里跑过**——它们只在有人手工 discover 时
-        # 才执行，等于「测试写了但闸门不看」。改成 discover 全域（test_regression 自身也在其中）。
-        # 2026-12-11：闸从 discover 换成 testrun.py。实测 discover 全域 1402 条里有
-        # 34 个 ERROR 是脚本式 test_*.py 在 import 期就执行/退出（unittest 加载不了，
-        # 不是真红），而 testrun 按文件子进程跑，能分 PASS/ENV/SKIP/TIMEOUT。
-        # 同一棵树 testrun：312 文件 / 442s / FAIL 0。bpy 组缺运行时是 SKIP，
-        # 真跑见下面的 bpy-bind job。
-        run: |
-          python -m pip install -q -r main/_rigcheck/requirements-ci.txt
-          set +e
-          (cd main/_rigcheck && python -W ignore testrun.py) 2>&1 | tee /tmp/regression.log
-          rc=${PIPESTATUS[0]}
-          # 注解有上限（每步 10 条），而 testrun 一次能报十几件——12-11 实测只看得到前 10 行，
-          # 后面几条（clayqa / code_index / defect_inv）根本看不见，等于按注解逐条猜。
-          # 摘要没有上限、页面公开可读，失败明细整段往上贴：先看清全貌，再决定修哪条。
-          {
-            echo "### testrun 明细（312 文件全域）"
-            echo '```'
-            grep -E "^(FAIL|ERROR|TIMEOUT|ENV|SKIP) " /tmp/regression.log || tail -25 /tmp/regression.log
-            echo '```'
-            tail -6 /tmp/regression.log
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$rc" -ne 0 ]; then
-            echo "::error::回归失败（rc=$rc），明细见本次 run 的 Job summary"
-            tail -30 /tmp/regression.log | while IFS= read -r l; do echo "::error::$l"; done
-          fi
-          exit "$rc"
-
-
-      # ── 全量报告汇总（2026-12-17）──
-      # 此前 31 次连续失败、每次只见第一个红（562 死在 cleanroom 跳过 13 步；修完 563 又死在
-      # skip_audit 跳过 7 步）——串联 fail-fast 把下游错误全藏起来。现在闸步骤各自 continue-on-error，
-      # 全部跑完由本步统一判红；本步就是分支保护该 required 的那个稳定判词。
-      # 不进入本步统计的：checkout/准备/依赖安装（基础设施，仍 fail-fast）与「存量体检」（已是不阻塞项）。
+      # Preserve every non-regression predicate and its own outcome.
       - name: 汇总裁定（全量报告：任一闸红 → 本 job 红；前面已全部跑完）
         if: always()
         env:
           GATE_OUTCOMES: >-
-            g01=${{ steps.g01.outcome }} g02=${{ steps.g02.outcome }} g03=${{ steps.g03.outcome }} g04=${{ steps.g04.outcome }} g05=${{ steps.g05.outcome }} g06=${{ steps.g06.outcome }} g07=${{ steps.g07.outcome }} g08=${{ steps.g08.outcome }} g09=${{ steps.g09.outcome }} g10=${{ steps.g10.outcome }} g11=${{ steps.g11.outcome }} g12=${{ steps.g12.outcome }} g13=${{ steps.g13.outcome }} g14=${{ steps.g14.outcome }} g15=${{ steps.g15.outcome }} g16=${{ steps.g16.outcome }} g17=${{ steps.g17.outcome }} g18=${{ steps.g18.outcome }} g19=${{ steps.g19.outcome }} g20=${{ steps.g20.outcome }} g21=${{ steps.g21.outcome }} g22=${{ steps.g22.outcome }} g23=${{ steps.g23.outcome }} g24=${{ steps.g24.outcome }} g25=${{ steps.g25.outcome }}
-          GATE_NAMES: "g01=真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调;g02=查看器完整契约（夹具读数_四页 24 项，含深链/图层/边表/写回/台账筛选）;g03=查看器 JS 单测（node 直跑，6 个测试件）;g04=toollint（只判本分支相对基线的增量_存量另跑不阻塞）;g05=docs 指针（docs_pointer_fix --check_搬家后必跑）;g06=docs_lint（文档闸_问题必须 0_13 条提醒是基线，不判红）;g07=term_lint（术语歧义全量棘轮_裸「岛」/裸 canonical/旧别名「;g08=doc_scale（文档规模预算棘轮_总行数/现役行数只减不增）;g09=entry_check（技能入口契约_AGENTS 行数/skill 声明/链接;g10=目标交接账（goal_ledger check all）;g11=台账路径（ledger_paths --check_file 必须指向真实文件）;g12=干净检出三判据（cleanroom_audit --check）;g13=函数内 import 遮蔽（shadow_import_gate --check;g14=导入可达性（import_smoke --check）;g15=判据尺子（rulebench --check-coverage）;g16=阈值单源（check_thresholds --check）;g17=纯几何合同（geom_contract --check_7 个已知缺陷夹具）;g18=读数契约（dep_contract --check_主文件与旁挂 meta 必须;g19=skip 债（skip_audit，obsolete/unclassified/;g20=并查集台账（dupfunc_scan --uf-ledger check）;g21=证据摘要（evidence_summary --check，五态 + 棘轮）;g22=判据账本（criteria_audit --check，只减不增）;g23=同名模块双份账（dup_gate --check，只减不增）;g24=生成块新鲜度（run.py table --check）;g25=回归（testrun 全域_312 个文件逐件跑，约 8-10 分钟）"
+            g01=${{ steps.g01.outcome }} g02=${{ steps.g02.outcome }} g03=${{ steps.g03.outcome }} g04=${{ steps.g04.outcome }} g05=${{ steps.g05.outcome }} g06=${{ steps.g06.outcome }} g07=${{ steps.g07.outcome }} g08=${{ steps.g08.outcome }} g09=${{ steps.g09.outcome }} g10=${{ steps.g10.outcome }} g11=${{ steps.g11.outcome }} g12=${{ steps.g12.outcome }} g13=${{ steps.g13.outcome }} g14=${{ steps.g14.outcome }} g15=${{ steps.g15.outcome }} g16=${{ steps.g16.outcome }} g17=${{ steps.g17.outcome }} g18=${{ steps.g18.outcome }} g19=${{ steps.g19.outcome }} g20=${{ steps.g20.outcome }} g21=${{ steps.g21.outcome }} g22=${{ steps.g22.outcome }} g23=${{ steps.g23.outcome }} g24=${{ steps.g24.outcome }}
+          GATE_NAMES: "g01=真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调;g02=查看器完整契约（夹具读数_四页 24 项，含深链/图层/边表/写回/台账筛选）;g03=查看器 JS 单测（node 直跑，6 个测试件）;g04=toollint（只判本分支相对基线的增量_存量另跑不阻塞）;g05=docs 指针（docs_pointer_fix --check_搬家后必跑）;g06=docs_lint（文档闸_问题必须 0_13 条提醒是基线，不判红）;g07=term_lint（术语歧义全量棘轮_裸「岛」/裸 canonical/旧别名「;g08=doc_scale（文档规模预算棘轮_总行数/现役行数只减不增）;g09=entry_check（技能入口契约_AGENTS 行数/skill 声明/链接;g10=目标交接账（goal_ledger check all）;g11=台账路径（ledger_paths --check_file 必须指向真实文件）;g12=干净检出三判据（cleanroom_audit --check）;g13=函数内 import 遮蔽（shadow_import_gate --check;g14=导入可达性（import_smoke --check）;g15=判据尺子（rulebench --check-coverage）;g16=阈值单源（check_thresholds --check）;g17=纯几何合同（geom_contract --check_7 个已知缺陷夹具）;g18=读数契约（dep_contract --check_主文件与旁挂 meta 必须;g19=skip 债（skip_audit，obsolete/unclassified/;g20=并查集台账（dupfunc_scan --uf-ledger check）;g21=证据摘要（evidence_summary --check，五态 + 棘轮）;g22=判据账本（criteria_audit --check，只减不增）;g23=同名模块双份账（dup_gate --check，只减不增）;g24=生成块新鲜度（run.py table --check）"
         run: |
           fail=0; total=0
           for kv in $GATE_OUTCOMES; do
@@ -631,7 +600,87 @@ jobs:
             echo "::error::全量报告：${fail}/${total} 道闸红（每条已各自给出注解/summary；其余照跑，未被跳过）"
             exit 1
           fi
-          echo "全量报告：${total} 道闸全部绿"
+          echo "常规门禁：${total} 道闸全部绿"
+  regression:
+    name: regression (${{ matrix.shard }}/3)
+    needs: checkout-refs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - *checkout_docs
+      - *checkout_tools
+      - *checkout_reports
+      - *checkout_dist
+      - *checkout_assets
+      - name: Verify each shard's input checkout
+        env: *checkout_pins
+        run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: main/_rigcheck/requirements-ci.txt
+      - name: Prepare the regression environment
+        run: |
+          python -m venv "$RUNNER_TEMP/rigcheck-venv"
+          "$RUNNER_TEMP/rigcheck-venv/bin/python" -m pip install -q -r main/_rigcheck/requirements-ci.txt -e main/_rigcheck
+          echo "$RUNNER_TEMP/rigcheck-venv/bin" >> "$GITHUB_PATH"
+      - *three_deps
+      - name: Run isolated serial shard and record timings
+        env:
+          SHARD: ${{ matrix.shard }}
+        working-directory: main/_rigcheck
+        run: python -W ignore testrun.py --shard "$SHARD" --json ../../regression.json
+      - name: Publish shard report and checkout receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: |
+            regression.json
+            workspace.json
+          if-no-files-found: error
+
+  # Keep the stable required check name. No downstream consumer can accept
+  # gate-checks by itself, and a missing/skipped shard cannot turn gate green.
+  gate:
+    if: always()
+    needs: [checkout-refs, gate-checks, regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.checkout-refs.outputs.tools }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: regression-${{ github.run_attempt }}-*
+          path: shard-results
+      - name: Reconcile all 25 gates
+        env:
+          PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
+          PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
+          PIN_REPORTS: ${{ needs.checkout-refs.outputs.reports }}
+          PIN_DIST: ${{ needs.checkout-refs.outputs.dist }}
+          PIN_ASSETS: ${{ needs.checkout-refs.outputs.assets }}
+          CHECKS_RESULT: ${{ needs.gate-checks.result }}
+          REGRESSION_RESULT: ${{ needs.regression.result }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set +e
+          python3 core/ci_regression.py --root . --reports shard-results --attempt "$ATTEMPT"
+          coverage_rc=$?
+          echo "gate-checks=$CHECKS_RESULT regression=$REGRESSION_RESULT coverage_rc=$coverage_rc"
+          if [ "$CHECKS_RESULT" != success ] || [ "$REGRESSION_RESULT" != success ] || [ "$coverage_rc" -ne 0 ]; then
+            echo "::error::Gate failed: check gate-checks and the three regression shards for details"
+            exit 1
+          fi
+          echo "全量报告：25 道闸全部绿（含三分片覆盖对账）"
+
   bpy-bind:
     needs: checkout-refs
     runs-on: ubuntu-latest
