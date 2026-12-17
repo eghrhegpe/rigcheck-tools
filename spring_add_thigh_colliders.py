@@ -12,25 +12,19 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 
-import addon_utils
 import bpy
 
-
-def _addon():
-    addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-
-
-def _sb():
-    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    return arm.data.vrm_addon_extension.spring_bone1
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.vrm_spring import enable_vrm_addon, spring_bone1, relink_collider_uuids  # noqa: E402
 
 
 def pass1(path_in, path_out, r, tail):
     bpy.ops.wm.open_mainfile(filepath=path_in)
-    _addon()
-    sb = _sb()
+    enable_vrm_addon()
+    sb = spring_bone1()
     src = next(c for c in sb.colliders if c.ui_collider_type.endswith("Capsule"))
     import os as _o
     bones = [b for b in _o.environ.get("BONES", "L_Thigh,R_Thigh").split(",") if b]
@@ -57,27 +51,11 @@ def pass1(path_in, path_out, r, tail):
     print("PASS1 colliders=%d refs=%d" % (len(sb.colliders), len(sb.collider_groups[0].colliders)))
 
 
-def pass2(path):
-    bpy.ops.wm.open_mainfile(filepath=path)
-    _addon()
-    sb = _sb()
-    cols = {c.name: c for c in sb.colliders}
-    g = sb.collider_groups[0]
-    fixed = 0
-    for it in g.colliders:
-        c = cols.get(it.name)
-        if c is not None and it.collider_uuid != c.uuid:
-            it.collider_uuid = c.uuid
-            fixed += 1
-    bpy.ops.wm.save_as_mainfile(filepath=path)
-    print("PASS2 fixed=%d refs=%s" % (fixed, [i.name for i in g.colliders]))
-
-
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:]
     src, dst = a[0], a[1]
     R = float(a[2]) if len(a) > 2 else 0.055
     TAIL = float(a[3]) if len(a) > 3 else 0.26
     pass1(src, dst, R, TAIL)
-    pass2(dst)
+    relink_collider_uuids(dst)
     print("DONE %s r=%.3f tail=%.3f" % (dst, R, TAIL))

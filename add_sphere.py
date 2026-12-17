@@ -10,24 +10,17 @@ from __future__ import annotations
 import os
 import sys
 
-import addon_utils
 import bpy
 
-
-def _addon():
-    addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-
-
-def _sb():
-    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    return arm.data.vrm_addon_extension.spring_bone1
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.vrm_spring import enable_vrm_addon, spring_bone1, relink_collider_uuids  # noqa: E402
 
 
 def run(src, dst, r, off, bones, spec=None):
     """spec: [(r, off), ...] 多个球；给定时忽略 r/off，球名 coll_sph<i>_<bone>。"""
     bpy.ops.wm.open_mainfile(filepath=src)
-    _addon()
-    sb = _sb()
+    enable_vrm_addon()
+    sb = spring_bone1()
     src_c = next(c for c in sb.colliders if c.ui_collider_type.endswith("Sphere"))
     spec = spec or [(r, off)]
     made = []
@@ -52,19 +45,7 @@ def run(src, dst, r, off, bones, spec=None):
     bpy.ops.wm.save_as_mainfile(filepath=dst)
     print("PASS1 %s" % made)
 
-    bpy.ops.wm.open_mainfile(filepath=dst)
-    _addon()
-    sb = _sb()
-    cols = {c.name: c for c in sb.colliders}
-    g = sb.collider_groups[0]
-    fixed = 0
-    for it in g.colliders:
-        c = cols.get(it.name)
-        if c is not None and it.collider_uuid != c.uuid:
-            it.collider_uuid = c.uuid
-            fixed += 1
-    bpy.ops.wm.save_as_mainfile(filepath=dst)
-    print("PASS2 fixed=%d refs=%s" % (fixed, [i.name for i in g.colliders]))
+    relink_collider_uuids(dst)
 
 
 if __name__ == "__main__":
