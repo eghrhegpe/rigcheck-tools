@@ -46,6 +46,7 @@ SPLITS = (None,
           {"verdict": "SPLIT_FAIL"},
           {"verdict": "MONOLITH"},
           {"verdict": "PARTIAL"},
+          {"verdict": "SPLIT_NA_TIER"},
           {"verdict": "PASS"})
 DATAS = (None,
          {"checks": {"deform_probe": {"poses_run": 0}}},                          # 没测

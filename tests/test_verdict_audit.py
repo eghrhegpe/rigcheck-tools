@@ -2,7 +2,7 @@
 """test_verdict_audit.py — 出口体检的自检：出口表、覆盖判定、死出口能不能被抓到
 
 钉三件事：
-  1) 出口表来自 AST，不是人抄的：`_verdict` 有 9 条 return、10 个标签，
+  1) 出口表来自 AST，不是人抄的：`_verdict` 有 11 条 return、12 个标签，
      且不能把 `sp.get("verdict")` 的键名当标签（首版就这么错过一次）。
   2) 死出口判定不靠真读数样本量：喂空 corpus 也不能把「网格里有反例」的出口判死。
   3) 判死是真判：把某个输入维度抽掉（split 不再有 PARTIAL），对应的纯出口必须变红。
@@ -34,11 +34,11 @@ def ok(name, cond):
 
 # ── 1. 出口表 ────────────────────────────────────────────────────────────────
 sites = va.sites()
-eq("出口条数", len(sites), 10)
+eq("出口条数", len(sites), 11)
 labels = {lab for s in sites for lab in s["labels"]}
 want = {"NOT_DELIVERED", "BLOCKED", "S3_PASS", "S3_PASS_WITH_LIMITS", "SPLIT_BLOCKED",
         "PASS_NO_DEFORM", "DEFORM_FAIL_KNOWN", "SPLIT_PARTIAL", "SPLIT_UNKNOWN", "PASS",
-        "STAGE_UNKNOWN"}
+        "STAGE_UNKNOWN", "PASS_TIER_NA"}
 eq("标签全集", labels, want)
 ok("键名 verdict 没被当标签", "verdict" not in labels)
 ok("三元出口两支都收到", {"S3_PASS", "S3_PASS_WITH_LIMITS"} <= labels)

@@ -27,8 +27,16 @@
                    strict：一件都不许无绑定
   G6 no_monolith   单件三角形 ≤ 60% 总面数
 
-退出码：0 = PASS（含「画眼」WARN）；1 = FAIL；2 = 用法错误。
+退出码：0 = PASS（含「画眼」WARN；或档位不适用判词 SPLIT_NA_TIER）；1 = FAIL；2 = 用法错误。
+
+用途分档（rev4，2026-12-17 用户拍板）：
+  --use-tier full_swap（默认）    可换装/生产档：G1–G6 拆件形态是硬条件，判据一字不变。
+  --use-tier fixed_outfit         固定服装档：交付形态不承诺拆件 → G1/G2/G3/G4/G6 只记录
+                                  （INFO + tier_waived，判词 SPLIT_NA_TIER，rc=0）；
+                                  **G5 逐件带绑定、G9–G11 拓扑缺陷仍硬拦**（放宽的是形态，不是几何）。
+  档位只认这两个 token；未知档位是用法错误（rc=2 / judge 抛 ValueError），不许静默退回默认。
 """
+
 from __future__ import annotations
 
 import json
@@ -46,7 +54,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio, repo_rel, sha256_of  # noqa: E402
 
-SPLIT_GATE_REV = 3   # rev3：G4 由「名字命中」换成「有效眼件 / 画眼 WARN」（docs/1099）
+SPLIT_GATE_REV = 4   # rev4：按用途分档（fixed_outfit → G1–G4/G6 记录不拦，判词 SPLIT_NA_TIER）
+USE_TIERS = ("full_swap", "fixed_outfit")
+DEFAULT_USE_TIER = "full_swap"
 MIN_PARTS = 8
 MAX_VERT_SHARE = 0.45
 MIN_MATERIALS = 3          # 只作文案与统计，不再是门（见 G3 uv_sep）
@@ -71,16 +81,30 @@ def has_side(name: str, tokens) -> bool:
     return any(low.endswith(t) or t in low for t in tokens)
 
 
-def judge(parts, materials, *, strict=False, uv=None, topo=None):
+def judge(parts, materials, *, strict=False, uv=None, topo=None, use_tier=DEFAULT_USE_TIER):
     """纯函数：parts = [{name, verts, tris, bound, materials(list), has_uv}]。
 
     返回 {ok, verdict, codes:[{code, level, msg}], stats:{...}}。
+    use_tier 只认 USE_TIERS；未知档位抛 ValueError（不许静默放行）。
+    fixed_outfit 档：交付形态不承诺拆件 → 拆件形态类判据（G1/G2/G3/G4/G6）降 INFO 记录，
+    标 tier_waived；G5 / G9–G11 仍是硬 ERROR。
     """
+    if use_tier not in USE_TIERS:
+        raise ValueError(f"未知 use_tier={use_tier!r}；只认 {USE_TIERS}")
+    tier_na = use_tier == "fixed_outfit"
     real = [p for p in parts if not is_aux(p["name"])]
     codes = []
 
     def add(code, level, msg):
         codes.append({"code": code, "level": level, "msg": msg})
+
+    def add_tier_sensitive(code, level, msg):
+        """拆件形态类判据：fixed_outfit 档只记录（INFO + tier_waived），其他档按原级别判。"""
+        if tier_na:
+            add(code, "INFO", msg + "（档位 fixed_outfit：交付形态不承诺拆件，只记录不拦）")
+            codes[-1]["tier_waived"] = True
+        else:
+            add(code, level, msg)
 
     n = len(real)
     total_v = sum(max(0, p.get("verts", 0)) for p in real) or 1
@@ -99,11 +123,12 @@ def judge(parts, materials, *, strict=False, uv=None, topo=None):
             add(code, "INFO", f"{msg}（{root} 的连带：件数不足时这条不独立成立）")
             codes[-1]["cause"] = root
         else:
-            add(code, "ERROR", msg)
+            add_tier_sensitive(code, "ERROR", msg)
 
     if n < MIN_PARTS:
-        add("G1", "ERROR", f"件数 {n} < {MIN_PARTS}：这不是部件拆分形态")
-        root = "G1"
+        add_tier_sensitive("G1", "ERROR", f"件数 {n} < {MIN_PARTS}：这不是部件拆分形态")
+        if not tier_na:
+            root = "G1"
     if max_share > MAX_VERT_SHARE:
         add_caused("G2",
                    f"最大件顶点占比 {max_share:.2f} > {MAX_VERT_SHARE}：留了一块大头，拆了等于没拆")
@@ -146,7 +171,7 @@ def judge(parts, materials, *, strict=False, uv=None, topo=None):
             add("G4", "WARN", msg)
     elif fakes:
         eye_mode = "invalid"
-        add("G4", "ERROR", "眼部件是空壳（%s）：无 UV 且无材质/权重，名字命中不算件"
+        add_tier_sensitive("G4", "ERROR", "眼部件是空壳（%s）：无 UV 且无材质/权重，名字命中不算件"
             % "，".join(fakes[:4]))
     else:
         names = [p["name"] for p in valid_eyes]
@@ -154,7 +179,7 @@ def judge(parts, materials, *, strict=False, uv=None, topo=None):
         has_r = any(has_side(x, SIDE_R) for x in names)
         if not (has_l and has_r):
             eye_mode = "one_side"
-            add("G4", "ERROR", "眼部件只有单侧（命中 %s）：左/右各至少一件" % names[:6])
+            add_tier_sensitive("G4", "ERROR", "眼部件只有单侧（命中 %s）：左/右各至少一件" % names[:6])
 
     # 拓扑缺陷（2026-12-07，docs/1003 T2）：破洞/非流形粘连/退化缺面不是「拆得再细点」能修的，
     # 属生成端问题 → 判 SPLIT_FAIL_REGEN，回设定图重出，别硬拆。
@@ -208,8 +233,12 @@ def judge(parts, materials, *, strict=False, uv=None, topo=None):
         if root == "G1" and "拆不开" not in regen:
             regen.append("拆不开（整模或件数不足）")
         verdict = "SPLIT_FAIL_REGEN"
+    elif ok:
+        # fixed_outfit 档且确有拆件形态类判据被档位豁免 → 判词直说「本档不适用」，
+        # 不许写成 SPLIT_PASS（那是「拆分形态合格」的意思，两回事）
+        verdict = "SPLIT_NA_TIER" if any(c.get("tier_waived") for c in codes) else "SPLIT_PASS"
     else:
-        verdict = "SPLIT_PASS" if ok else "SPLIT_FAIL"
+        verdict = "SPLIT_FAIL"
     return {
         "ok": ok,
         "verdict": verdict,
@@ -238,12 +267,14 @@ def judge(parts, materials, *, strict=False, uv=None, topo=None):
             # 红项数 = 独立失因数；implied = 被 G1 归因收编的连带项（保留但不算红）
             "errors": sum(1 for c in codes if c["level"] == "ERROR"),
             "implied": sum(1 for c in codes if c.get("cause")),
+            "use_tier": use_tier,
+            "tier_waived": sum(1 for c in codes if c.get("tier_waived")),
         },
     }
 
 
 # ---------------- .blend 适配 ----------------
-def probe_blend(strict=False):
+def probe_blend(strict=False, use_tier=DEFAULT_USE_TIER):
     objs = [o for o in bpy.data.objects if o.type == "MESH" and not is_aux(o.name)]
     rigs = {o.name for o in bpy.data.objects if o.type == "ARMATURE"}
     parts = []
@@ -307,15 +338,16 @@ def probe_blend(strict=False):
     except Exception as e:                       # 拓扑探针不许把整道闸拖死
         print("[split_gate] 拓扑探针失败：%s" % e, file=sys.stderr)
         topo = None
-    r = judge(parts, len(mats), strict=strict, uv=uv, topo=topo)
+    r = judge(parts, len(mats), strict=strict, uv=uv, topo=topo, use_tier=use_tier)
     r["file"] = repo_rel(bpy.data.filepath)   # 仓内相对：绝对路径换机即废（toollint readout-abs-path）
     r["src_sha"] = sha256_of(bpy.data.filepath, short=16)   # 被测件归属（docs/1108 §八）
     r["format"] = "blend"
+    r["split_gate_rev"] = SPLIT_GATE_REV
     return r
 
 
 # ---------------- .glb 适配 ----------------
-def probe_glb(path, strict=False):
+def probe_glb(path, strict=False, use_tier=DEFAULT_USE_TIER):
     from glbchunk import load  # 复用容器解析
 
     js, _binc = load(str(path))
@@ -351,10 +383,21 @@ def probe_glb(path, strict=False):
             "materials": used,
             "has_uv": has_uv,
         })
-    r = judge(parts, len(mats), strict=strict)
+    r = judge(parts, len(mats), strict=strict, use_tier=use_tier)
     r["file"] = str(path)
     r["format"] = "glb"
+    r["split_gate_rev"] = SPLIT_GATE_REV
     return r
+
+
+def _arg(argv, flag, default=None):
+    """取 `--flag v` / `--flag=v` 两种写法的值（Blender 透传参数里两种都见得到）。"""
+    for i, x in enumerate(argv):
+        if x == flag and i + 1 < len(argv):
+            return argv[i + 1]
+        if x.startswith(flag + "="):
+            return x.split("=", 1)[1]
+    return default
 
 
 def main(argv=None):
@@ -363,18 +406,21 @@ def main(argv=None):
     if "--" in argv:
         argv = argv[argv.index("--") + 1:]
     strict = "--strict" in argv
-    out = None
-    if "--out" in argv:
-        out = argv[argv.index("--out") + 1]
+    out = _arg(argv, "--out")
+    use_tier = _arg(argv, "--use-tier", DEFAULT_USE_TIER)
+    if use_tier not in USE_TIERS:
+        print(f"用法错误：--use-tier 只认 {USE_TIERS}，收到 {use_tier!r}", file=sys.stderr)
+        return 2
 
     if bpy is not None:
-        r = probe_blend(strict=strict)
+        r = probe_blend(strict=strict, use_tier=use_tier)
     else:
         files = [a for a in argv if a.lower().endswith(".glb")]
         if not files:
-            print("用法：run.py splitgate x.glb|x.blend [--strict]", file=sys.stderr)
+            print("用法：run.py splitgate x.glb|x.blend [--strict] [--use-tier full_swap|fixed_outfit]",
+                  file=sys.stderr)
             return 2
-        r = probe_glb(files[0], strict=strict)
+        r = probe_glb(files[0], strict=strict, use_tier=use_tier)
 
     s = r["stats"]
     print(f"== 拆分形态门禁 {r.get('file')} (rev {SPLIT_GATE_REV}) ==")

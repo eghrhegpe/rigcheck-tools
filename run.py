@@ -1342,7 +1342,16 @@ def _deliver_defects(a, asset, tag, rep_dir, glb):
             print(f"  defects 失败（{type(e).__name__}: {e}）→ {err_log.name}")
 
 
-DELIVER_STEPS = ("split", "gate", "bind", "deform", "anim")
+# 交付链路步骤表（唯一顺序源）：`name` 与 DELIVER_CHAIN 的 role / 报告文件键一致。
+# 顺序从这里派生；dry-run 计划（_scope_plan）与执行循环（cmd_deliver）都读这张表。
+DELIVER_STEP_SPECS = (
+    {"name": "split", "report": "split"},
+    {"name": "gate", "report": "gate"},
+    {"name": "bind", "report": "bind"},
+    {"name": "deform", "report": "deform"},
+    {"name": "anim", "report": "anim"},
+)
+DELIVER_STEPS = tuple(spec["name"] for spec in DELIVER_STEP_SPECS)
 
 
 def _deliver_scope(a) -> tuple[int, int]:
@@ -1383,7 +1392,8 @@ def _scope_plan(asset: str, lo: int, hi: int, reps: dict, rep_dir: Path, tag: st
     在 `--to deform` 时以为还差一份 anim 报告才跑得动。
     """
     out = []
-    for i, name in enumerate(DELIVER_STEPS):
+    for i, spec in enumerate(DELIVER_STEP_SPECS):
+        name = spec["name"]
         if lo <= i <= hi:
             out.append(f"  {i + 1}/5 {name:<7} 跑")
             continue
@@ -1403,8 +1413,23 @@ def _scope_plan(asset: str, lo: int, hi: int, reps: dict, rep_dir: Path, tag: st
     return out
 
 
+def _ledger_use_tier(path) -> str:
+    """读台账 files.use_tier：deliver 不给 --use-tier 时沿用台账里已声明的档位（缺省 = 默认 full_swap）。"""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        v = ((d.get("files") or {}).get("use_tier") or "")
+        return v.strip() if isinstance(v, str) else ""
+    except Exception:
+        return ""
+
+
 def cmd_deliver(a) -> int:
     asset = a.asset
+    _ut = (getattr(a, "use_tier", "") or "").strip()
+    if _ut:
+        from split.split_gate import USE_TIERS as _UT
+        if _ut not in _UT:
+            _die(f"--use-tier 只认 {_UT}，收到 {_ut!r}")
     if getattr(a, "primary_outfit", ""):
         _die("deliver 不支持 --primary-outfit（metadata-only）：先跑 deliver，"
                          "再用 manifest.py --primary-outfit 单独声明顶层归属")
@@ -1478,6 +1503,8 @@ def cmd_deliver(a) -> int:
             out += ["--gen-variant", gv]
         if getattr(a, "s3gate", ""):
             out += ["--s3gate", a.s3gate]
+        if getattr(a, "use_tier", ""):
+            out += ["--use-tier", a.use_tier]
         return out
 
     print(f"\n== {asset} ==")
@@ -1526,173 +1553,191 @@ def cmd_deliver(a) -> int:
     if not getattr(a, "shots", "") and _shots_mode == "auto":
         print("新件默认留现状图（--shots auto；老件重交付要显式开）")
 
-    if "split" in _run:
-        print("1/5 拆件闸")
-        _fresh(split_rep)
-        p = in_blender(blend, _script("split_gate"), ["--out", str(split_rep)], verbose=a.verbose)
-        if _crash("拆件闸", p, split_rep):
-            return 2
-        try:
-            sgd = json.loads(split_rep.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            print("  注意： 拆件闸报告读取失败——本轮无读数，不固化，退出码 2")
-            return 2
-    else:
-        print("1/5 拆件闸：" + _reuse_note(split_rep, "拆件闸"))
-        try:
-            sgd = json.loads(split_rep.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            _die(f"--from {DELIVER_STEPS[_lo]} 要复用拆件闸读数，但 {split_rep.name} "
-                 f"读不到——先跑一次 `--to split` 或全链")
-    s_verdict = sgd.get("verdict")
-    s_stats = sgd.get("stats") or {}
-    _uv = s_stats.get("uv") or {}
-    print(f"  → {s_verdict}（件数={s_stats.get('parts')} "
-          f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') and _uv.get('parts_with_uv', 0) >= 2 else 'UV=SKIP'} "
-          f"最大件顶点={s_stats.get('max_vert_share', 0):.0%}）")
-    if str(s_verdict).upper().startswith("SPLIT_FAIL"):
-        print("  拒绝交付：拆件形态未过门（docs/793）。没拆件的件先拆件，"
-              "交付口不设豁免（2026-12-06 定：豁免等于把闸门作废）。")
-        return 1
-    _r = _stop_after("split", 0)
-    if _r is not None:
-        return _r
+    # 跨步状态：gate 的坏项数 bad、bind 的判词字符串；各步闭包读写同一份 state。
+    _state = {"bad": 0, "bind": None}
 
-    if "gate" in _run:
-        print("2/5 结构闸门")
-        _fresh(gate_rep)
-        p = run_py("glb_gate", [str(glb), "--out", str(gate_rep), "--quiet"], verbose=a.verbose)
-        if _crash("结构闸门", p, gate_rep):
+    def _step_split():
+        # 用途档位（rev4）：--use-tier > 台账 files.use_tier > 默认 full_swap。
+        # 档位只放宽「拆件形态」判据；G5/拓扑缺陷仍硬，判定全在 split_gate 一处。
+        _tier = ((getattr(a, "use_tier", "") or "").strip()
+                 or _ledger_use_tier(a.out) or "full_swap")
+        if "split" in _run:
+            print("1/5 拆件闸")
+            _fresh(split_rep)
+            p = in_blender(blend, _script("split_gate"),
+                           ["--use-tier", _tier, "--out", str(split_rep)], verbose=a.verbose)
+            if _crash("拆件闸", p, split_rep):
+                return 2
+            try:
+                sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                print("  注意： 拆件闸报告读取失败——本轮无读数，不固化，退出码 2")
+                return 2
+        else:
+            print("1/5 拆件闸：" + _reuse_note(split_rep, "拆件闸"))
+            try:
+                sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                _die(f"--from {DELIVER_STEPS[_lo]} 要复用拆件闸读数，但 {split_rep.name} "
+                     f"读不到——先跑一次 `--to split` 或全链")
+        s_verdict = sgd.get("verdict")
+        s_stats = sgd.get("stats") or {}
+        _uv = s_stats.get("uv") or {}
+        if _tier != "full_swap":
+            print(f"  → 档位 use_tier={_tier}：拆件形态判据只记录不拦（G5 逐件带绑定 / 拓扑缺陷仍硬）")
+        print(f"  → {s_verdict}（件数={s_stats.get('parts')} "
+              f"{'UV重叠=' + str(_uv.get('overlap_cells')) if _uv.get('cells') and _uv.get('parts_with_uv', 0) >= 2 else 'UV=SKIP'} "
+              f"最大件顶点={s_stats.get('max_vert_share', 0):.0%}）")
+        if str(s_verdict).upper().startswith("SPLIT_FAIL"):
+            print("  拒绝交付：拆件形态未过门（docs/793）。没拆件的件先拆件，"
+                  "交付口不设豁免（2026-12-06 定：豁免等于把闸门作废）。"
+                  "若本件属固定服装档（不承诺拆件），须显式声明 --use-tier fixed_outfit。")
+            return 1
+        return _stop_after("split", 0)
+
+    def _step_gate():
+        if "gate" in _run:
+            print("2/5 结构闸门")
+            _fresh(gate_rep)
+            p = run_py("glb_gate", [str(glb), "--out", str(gate_rep), "--quiet"], verbose=a.verbose)
+            if _crash("结构闸门", p, gate_rep):
+                return 2
+        else:
+            print("2/5 结构闸门：" + _reuse_note(gate_rep, "结构闸"))
+            if not gate_rep.is_file():
+                _die(f"--from {DELIVER_STEPS[_lo]} 要复用结构闸读数，但 {gate_rep.name} 不存在——"
+                     f"先跑一次 `--to gate` 或全链")
+        verdict, ok, bad = summarise_gate(gate_rep)
+        _state["bad"] = bad
+        print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
+        return _stop_after("gate", 1 if bad else 0)
+
+    def _step_bind():
+        if getattr(a, "bind_intent", "bind") == "static":
+            # 静态展示件（bind=na）：2–4 步不跑。没有骨架可摆、没有动作可逐帧，
+            # 硬跑 check_bind 只会拿到 no-weights，把「这件本来就不绑」堵成 BLOCKED。
+            print("3/5 绑定：跳过（--bind-intent static → bind=na）")
+            print("4/5 形变：跳过（静态件无骨架可摆）")
+            print("5/5 动作：跳过（静态件不带动作）")
+            if _hi < len(DELIVER_STEPS) - 1:
+                # `--to gate` 停在半路：读数有了，但不固化 asset.json——
+                # 固化是「全链跑过」的凭证，半程固化等于把 uploaded 指针指到没量全的件上。
+                print(f"  停在 {DELIVER_STEPS[_hi]}：不固化 asset.json（--to 只跑到这一步）")
+                return 1 if _state["bad"] else 0
+            _shots_json = ""
+            if _shots_mode == "auto":
+                _shots_json = _deliver_shots(a, glb, a.out)
+            print("固化 asset.json（bind=na）")
+            margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
+                     "--blend", str(blend), "--glb", str(glb), _flag["gate"], str(gate_rep),
+                     _flag["split"], str(split_rep),
+                     "--bind", "na", "--out", a.out] + _manifest_opts()
+            if _shots_json:
+                margs += ["--shots", _shots_json]
+            p = run_py("manifest", margs, verbose=a.verbose)
+            print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
+            if p.returncode >= 2:
+                print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
+                return 2
+            return 1 if _state["bad"] else 0
+
+        if "bind" in _run:
+            print("3/5 绑定")
+            _fresh(bind_rep)
+            p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
+            if _crash("绑定步", p, bind_rep):
+                return 2
+            try:
+                recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+            except (OSError, ValueError):
+                recs = None
+        else:
+            print("3/5 绑定：" + _reuse_note(bind_rep, "绑定步"))
+            try:
+                recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+            except (OSError, ValueError):
+                recs = None
+        if not recs:
+            # R31-F1：绑定判据只留 JSON 一条通道。旧的文本正则回退与 parse_bind_records
+            # 是同构的两份判据，探针改文案就静默漂移——宁可不出数，不出第二份数。
+            # 空 records 同样按无读数：零网格时「没有一条不合格」不等于「全部合格」。
+            print("  注意： 绑定步 JSON 无 records——本轮无读数，不固化，退出码 2")
             return 2
-    else:
-        print("2/5 结构闸门：" + _reuse_note(gate_rep, "结构闸"))
-        if not gate_rep.is_file():
-            _die(f"--from {DELIVER_STEPS[_lo]} 要复用结构闸读数，但 {gate_rep.name} 不存在——"
-                 f"先跑一次 `--to gate` 或全链")
-    verdict, ok, bad = summarise_gate(gate_rep)
-    print(f"  → {verdict} (PASS {ok} / FAIL {bad})")
-    _r = _stop_after("gate", 1 if bad else 0)
-    if _r is not None:
-        return _r
+        bind, bind_notes = parse_bind_records(recs)
+        extra = sorted({x for r in recs for x in (r.get("extra") or [])})
+        print(f"  → bind={bind}" + ("" if bind == "ok" else "  注意："))
+        for n in bind_notes:
+            print(f"    {n}")
+        if extra:
+            print(f"    注意： 非骨架修改器 {extra}：glTF 不导出修改器栈，导出后形变可能和 .blend 不一致")
+        _state["bind"] = bind
+        return _stop_after("bind", 1 if (bind != "ok" or _state["bad"]) else 0)
 
-    if getattr(a, "bind_intent", "bind") == "static":
-        # 静态展示件（bind=na）：2–4 步不跑。没有骨架可摆、没有动作可逐帧，
-        # 硬跑 check_bind 只会拿到 no-weights，把「这件本来就不绑」堵成 BLOCKED。
-        print("3/5 绑定：跳过（--bind-intent static → bind=na）")
-        print("4/5 形变：跳过（静态件无骨架可摆）")
-        print("5/5 动作：跳过（静态件不带动作）")
-        if _hi < len(DELIVER_STEPS) - 1:
-            # `--to gate` 停在半路：读数有了，但不固化 asset.json——
-            # 固化是「全链跑过」的凭证，半程固化等于把 uploaded 指针指到没量全的件上。
-            print(f"  停在 {DELIVER_STEPS[_hi]}：不固化 asset.json（--to 只跑到这一步）")
-            return 1 if bad else 0
-        _shots_json = ""
-        if _shots_mode == "auto":
-            _shots_json = _deliver_shots(a, glb, a.out)
-        print("固化 asset.json（bind=na）")
-        margs = ["--asset", asset, "--kind", a.kind, "--source", a.source,
-                 "--blend", str(blend), "--glb", str(glb), _flag["gate"], str(gate_rep),
-                 _flag["split"], str(split_rep),
-                 "--bind", "na", "--out", a.out] + _manifest_opts()
-        if _shots_json:
-            margs += ["--shots", _shots_json]
-        p = run_py("manifest", margs, verbose=a.verbose)
-        print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
-        if p.returncode >= 2:
-            print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
-            return 2
-        return 1 if bad else 0
+    def _step_deform():
+        if "deform" in _run:
+            print(f"4/5 合成形变（每骨单轴 ±{a.deg:g}°）")
+            deform_args = ["--out", str(deform_rep), "--deg", a.deg]
+            if a.poses:
+                deform_args.append("--poses")
+            _fresh(deform_rep)
+            p = in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
+            if _crash("形变步", p, deform_rep):
+                return 2
 
-    if "bind" in _run:
-        print("3/5 绑定")
-        _fresh(bind_rep)
-        p = in_blender(blend, _script("check_bind"), ["--out", str(bind_rep)], verbose=a.verbose)
-        if _crash("绑定步", p, bind_rep):
-            return 2
-        try:
-            recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
-        except (OSError, ValueError):
-            recs = None
-    else:
-        print("3/5 绑定：" + _reuse_note(bind_rep, "绑定步"))
-        try:
-            recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
-        except (OSError, ValueError):
-            recs = None
-    if not recs:
-        # R31-F1：绑定判据只留 JSON 一条通道。旧的文本正则回退与 parse_bind_records
-        # 是同构的两份判据，探针改文案就静默漂移——宁可不出数，不出第二份数。
-        # 空 records 同样按无读数：零网格时「没有一条不合格」不等于「全部合格」。
-        print("  注意： 绑定步 JSON 无 records——本轮无读数，不固化，退出码 2")
-        return 2
-    bind, bind_notes = parse_bind_records(recs)
-    extra = sorted({x for r in recs for x in (r.get("extra") or [])})
-    print(f"  → bind={bind}" + ("" if bind == "ok" else "  注意："))
-    for n in bind_notes:
-        print(f"    {n}")
-    if extra:
-        print(f"    注意： 非骨架修改器 {extra}：glTF 不导出修改器栈，导出后形变可能和 .blend 不一致")
-    _r = _stop_after("bind", 1 if (bind != "ok" or bad) else 0)
-    if _r is not None:
-        return _r
+            # 交付数字只认 GLB（AGENTS 硬规矩）。两条触发走同一段补跑（判据在 deform_needs_glb）：
+            # 空跑 = 约束把旋转接管；非骨架修改器 = glTF 不带修改器栈，引擎几何与 .blend 不同。
+            # 不改变无约束且无修改器资产的历史口径（它们 .blend 读数逐位不变）。
+            try:
+                pd = json.loads(deform_rep.read_text(encoding="utf-8"))
+                need_glb, why = deform_needs_glb(pd)
+                if need_glb:
+                    print(f"  注意： .blend 形变读数不作交付数（{why}），改用 GLB 重跑")
+                    # glb_probe 自己 import GLB，不能走 in_blender(glb,...) —— Blender 打不开 GLB。
+                    # 它要求 --glb/--out，其余参数原样透传给 probe_deform。
+                    glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
+                    if a.poses:
+                        glb_args.append("--poses")
+                    _fresh(deform_rep)   # 补跑前删 blend 侧读数：补跑崩溃时它不得冒充最终读数
+                    p2 = run_blender(_script("glb_probe"), glb_args,
+                                     keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
+                    if _crash("GLB 形变补跑", p2, deform_rep):
+                        return 2
+            except (OSError, ValueError) as e:
+                print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
+        else:
+            print("4/5 合成形变：" + _reuse_note(deform_rep, "形变步"))
+            if not deform_rep.is_file():
+                _die(f"--from {DELIVER_STEPS[_lo]} 要复用形变读数，但 {deform_rep.name} 不存在——"
+                     f"先跑一次 `--to deform` 或全链")
+        return _stop_after("deform", 1 if (_state["bind"] != "ok" or _state["bad"]) else 0)
 
-    if "deform" in _run:
-        print(f"4/5 合成形变（每骨单轴 ±{a.deg:g}°）")
-        deform_args = ["--out", str(deform_rep), "--deg", a.deg]
-        if a.poses:
-            deform_args.append("--poses")
-        _fresh(deform_rep)
-        p = in_blender(blend, _script("probe_deform"), deform_args, verbose=a.verbose)
-        if _crash("形变步", p, deform_rep):
-            return 2
+    def _step_anim():
+        if "anim" in _run:
+            print("5/5 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
+            # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
+            # 旧路径（in_blender(blend, anim_probe, ...)）在 8 件交付件上实测 14/40 覆盖 + 4 幻影名
+            # （test_anim_side.py）：blend 侧动作集与 GLB 导出后不重合，读数无法对应交付件。
+            # glb_probe 要求 --glb/--out，其余参数原样透传给 anim_probe（--step）。
+            glb_anim_args = ["--glb", str(glb), "--out", str(anim_rep), "--probe", "anim", "--step", str(a.step)]
+            _fresh(anim_rep)
+            p = run_blender(_script("glb_probe"), glb_anim_args,
+                            keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]))
+            if _crash("动作步", p, anim_rep):
+                return 2
+        else:
+            print("5/5 自带动作：" + _reuse_note(anim_rep, "动作步"))
+            if not anim_rep.is_file():
+                _die(f"--from {DELIVER_STEPS[_lo]} 要复用动作读数，但 {anim_rep.name} 不存在——"
+                     f"先跑一次 `--to anim` 或全链")
+        return None
 
-        # 交付数字只认 GLB（AGENTS 硬规矩）。两条触发走同一段补跑（判据在 deform_needs_glb）：
-        # 空跑 = 约束把旋转接管；非骨架修改器 = glTF 不带修改器栈，引擎几何与 .blend 不同。
-        # 不改变无约束且无修改器资产的历史口径（它们 .blend 读数逐位不变）。
-        try:
-            pd = json.loads(deform_rep.read_text(encoding="utf-8"))
-            need_glb, why = deform_needs_glb(pd)
-            if need_glb:
-                print(f"  注意： .blend 形变读数不作交付数（{why}），改用 GLB 重跑")
-                # glb_probe 自己 import GLB，不能走 in_blender(glb,...) —— Blender 打不开 GLB。
-                # 它要求 --glb/--out，其余参数原样透传给 probe_deform。
-                glb_args = ["--glb", str(glb), "--out", str(deform_rep), "--deg", str(a.deg)]
-                if a.poses:
-                    glb_args.append("--poses")
-                _fresh(deform_rep)   # 补跑前删 blend 侧读数：补跑崩溃时它不得冒充最终读数
-                p2 = run_blender(_script("glb_probe"), glb_args,
-                                 keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("probe_deform")]))
-                if _crash("GLB 形变补跑", p2, deform_rep):
-                    return 2
-        except (OSError, ValueError) as e:
-            print(f"  注意： 形变报告读取失败，跳过 GLB 补跑：{e}")
-    else:
-        print("4/5 合成形变：" + _reuse_note(deform_rep, "形变步"))
-        if not deform_rep.is_file():
-            _die(f"--from {DELIVER_STEPS[_lo]} 要复用形变读数，但 {deform_rep.name} 不存在——"
-                 f"先跑一次 `--to deform` 或全链")
-
-    _r = _stop_after("deform", 1 if (bind != "ok" or bad) else 0)
-    if _r is not None:
-        return _r
-
-    if "anim" in _run:
-        print("5/5 自带动作逐帧（GLB 侧权威；AGENTS 硬规矩「交付数字只认 GLB」）")
-        # R21-F2：deliver 链 anim 环改走 glb_probe --probe anim。
-        # 旧路径（in_blender(blend, anim_probe, ...)）在 8 件交付件上实测 14/40 覆盖 + 4 幻影名
-        # （test_anim_side.py）：blend 侧动作集与 GLB 导出后不重合，读数无法对应交付件。
-        # glb_probe 要求 --glb/--out，其余参数原样透传给 anim_probe（--step）。
-        glb_anim_args = ["--glb", str(glb), "--out", str(anim_rep), "--probe", "anim", "--step", str(a.step)]
-        _fresh(anim_rep)
-        p = run_blender(_script("glb_probe"), glb_anim_args,
-                        keep=DIGEST.get(_script("glb_probe"), DIGEST[_script("anim_probe")]))
-        if _crash("动作步", p, anim_rep):
-            return 2
-    else:
-        print("5/5 自带动作：" + _reuse_note(anim_rep, "动作步"))
-        if not anim_rep.is_file():
-            _die(f"--from {DELIVER_STEPS[_lo]} 要复用动作读数，但 {anim_rep.name} 不存在——"
-                 f"先跑一次 `--to anim` 或全链")
+    # 步骤表 DELIVER_STEP_SPECS 只管顺序/报告键；执行体按下表步名取 handler，逐步入栈、非零即停。
+    _handlers = {"split": _step_split, "gate": _step_gate, "bind": _step_bind,
+                 "deform": _step_deform, "anim": _step_anim}
+    for _spec in DELIVER_STEP_SPECS:
+        _rc = _handlers[_spec["name"]]()
+        if _rc is not None:
+            return _rc
 
     _shots_json = ""
     if _shots_mode == "auto":
@@ -1702,7 +1747,7 @@ def cmd_deliver(a) -> int:
              "--blend", str(blend), "--glb", str(glb),
              _flag["gate"], str(gate_rep), _flag["deform"], str(deform_rep), _flag["anim"], str(anim_rep),
              _flag["split"], str(split_rep),
-             "--bind", bind, "--out", a.out]
+             "--bind", _state["bind"], "--out", a.out]
     margs += _manifest_opts()
     if _shots_json:
         margs += ["--shots", _shots_json]
@@ -1715,9 +1760,7 @@ def cmd_deliver(a) -> int:
     if p.returncode >= 2:
         print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
         return 2
-    return 1 if (bind != "ok" or bad) else 0
-
-
+    return 1 if (_state["bind"] != "ok" or _state["bad"]) else 0
 def cmd_audit(a) -> int:
     """权重硬分段/错绑体检（docs/016）。R43-F7：补 --out 机读出口。
 
@@ -5423,6 +5466,12 @@ def cmd_splitgate(a) -> int:
     argv = []
     if a.strict:
         argv.append("--strict")
+    use_tier = getattr(a, "use_tier", "") or "full_swap"
+    from split import split_gate as sg
+    if use_tier not in sg.USE_TIERS:
+        print(f"用法错误：--use-tier 只认 {sg.USE_TIERS}，收到 {use_tier!r}", file=sys.stderr)
+        return 2
+    argv += ["--use-tier", use_tier]
     if a.out:
         argv += ["--out", a.out]
     path = Path(a.path)
@@ -5434,8 +5483,7 @@ def cmd_splitgate(a) -> int:
                         keep=("门禁", "G1", "G2", "G3", "G4", "G5", "G6", "判词", "件数"), verbose=a.verbose)
         return min(p.returncode, 2)
     if path.suffix.lower() == ".glb":
-        from split import split_gate as sg
-        r = sg.probe_glb(str(path), strict=a.strict)
+        r = sg.probe_glb(str(path), strict=a.strict, use_tier=use_tier)
         s = r["stats"]
         print(f"== 拆分形态门禁 {r['file']} (rev {sg.SPLIT_GATE_REV}) ==")
         _uv = s.get("uv") or {}
@@ -5883,6 +5931,9 @@ def _parse_gate(sub, common):
                         parents=[common])
     sg.add_argument("path", help=".blend 或 .glb")
     sg.add_argument("--strict", action="store_true", help="逐件都必须带绑定，不许豁免")
+    sg.add_argument("--use-tier", default="full_swap",
+                    help="用途档位：full_swap（默认，须部件拆分）/ fixed_outfit（固定服装："
+                         "拆件形态 G1–G4/G6 只记录不拦，判词 SPLIT_NA_TIER；G5/拓扑仍硬）")
     sg.add_argument("--out", default=None)
     sg.set_defaults(func=cmd_splitgate)
 
@@ -6631,6 +6682,9 @@ def _parse_deliver(sub, common):
                    help="多服饰：本次交付写 asset.json 的 files.outfits.<服装>，不覆盖顶层主服装指针")
     d.add_argument("--primary-outfit", default="",
                    help="多服饰：声明顶层 files 属于哪套服装（files.primary_outfit）")
+    d.add_argument("--use-tier", default="",
+                   help="用途档位（files.use_tier）：full_swap（默认，须部件拆分）/ "
+                        "fixed_outfit（固定服装：拆件形态只记录不拦）。缺省沿用台账里的值")
     d.add_argument("--note", action="append", default=[])
     d.add_argument("--gen", action="append", default=[], metavar="K=V",
                    help="生成端信息直通 manifest：vendor=hunyuan model=3.0 topology=triangle")

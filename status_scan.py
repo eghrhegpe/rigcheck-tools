@@ -2094,6 +2094,8 @@ def _verdict(rec, data):
     - BLOCKED              闸门/绑定硬伤
     - S3_PASS / S3_PASS_WITH_LIMITS  指针 <S4：只过了白模闸，还没绑
     - DEFORM_FAIL_KNOWN    已交付但单骨姿态超线（缺陷已登记 ≠ 可用）
+    - PASS_TIER_NA         绑定/形变绿；拆件闸按用途档位（use_tier=fixed_outfit）判
+                           SPLIT_NA_TIER——交付形态不承诺拆件，不是「拆件合格」（rev4）
     - PASS                 已交付且形变读数全绿
     - PASS_NO_DEFORM       已交付但形变没测（不许当成全绿）
     - STAGE_UNKNOWN        台账没记阶段指针，交付与否都不清楚（不许借 PASS_NO_DEFORM 冒充已交付）
@@ -2122,6 +2124,10 @@ def _verdict(rec, data):
         return "SPLIT_PARTIAL"
     if not sp:
         return "SPLIT_UNKNOWN"
+    # rev4 用途分档：SPLIT_NA_TIER = 档位（fixed_outfit）不要求拆件形态，绑定/形变绿即可放行，
+    # 但判词与 PASS 分开写——不把「本档不适用」读成「拆件合格」。
+    if sp.get("verdict") == "SPLIT_NA_TIER":
+        return "PASS_TIER_NA"
     return "PASS"
 
 

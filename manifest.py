@@ -21,6 +21,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
+from split.split_gate import USE_TIERS as _SPLIT_USE_TIERS  # noqa: E402  （档位 token 单一真源：split_gate）
 
 # asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
 ASSET_SCHEMA = 2
@@ -65,6 +66,7 @@ _SC_OVERALL = {"pass", "warn", "fail", "untested"}
 _SC_GATE = {"hard", "soft", "pass", "not_run"}
 _FILE_STR = ("blend", "glb", "vrm", "gen_fbx", "gen_obj", "gen_outfit", "gen_version",
              "primary_outfit", "stage", "stage_gen", "vrm_spring", "deliverable_lost",
+             "use_tier",
              "blend_sha", "glb_sha", "vrm_sha", "vrm_spring_sha", "sha_src", "sha_stamped")
 _FILE_NUM = ("blend_mb", "glb_mb", "vrm_mb", "vrm_spring_mb")
 _FILE_DICT = ("outfits", "archived")
@@ -551,7 +553,7 @@ def _file_block(blend, glb, old=None):
     # 只补读数、没传新文件时保留旧冻结指纹；传了新文件则新指纹优先（不能被旧值覆盖）。
     # `stage` 同律：阶段指针是**手工事实**（1005 §七之二 决策：落到服装层），重跑 deliver 不许洗掉
     # ——与 known_limits / gen_* 一个道理：洗掉后台账就退化成「只有读数、没有位置」。
-    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped", "stage"):
+    for k in ("blend_sha", "glb_sha", "sha_src", "sha_stamped", "stage", "use_tier"):
         if k not in block and k in old:
             block[k] = old[k]
     return block
@@ -995,6 +997,10 @@ def _arg_parser():
     ap.add_argument("--stage-gen", default="",
                     help="把生成侧 G-阶段写进 `files.stage_gen`（ADR-007）。形如 G0–G4。"
                          "单用 = 只改这一个键，与 --stage 互斥")
+    ap.add_argument("--use-tier", default="",
+                    help="资产用途档位 → files.use_tier：full_swap（默认，可换装/生产，须部件拆分）"
+                         " / fixed_outfit（固定服装：拆件形态只记录不拦）。"
+                         "单用 = 只改这一个键；随 deliver 传 = 写进新台账")
     ap.add_argument("--note", action="append", default=[])
     ap.add_argument("--reset-limits", action="store_true",
                     help="显式清空 known_limits 再只写本次 --note"
@@ -1339,6 +1345,35 @@ def _mode_stage_gen(args):
     raise SystemExit(0)
 
 
+def _mode_use_tier(args):
+    """--use-tier（2026-12-17）：asset.json 的用途档位 → files.use_tier，单键写。
+
+    档位是拆件闸的判定输入（split_gate USE_TIERS）：只认 full_swap / fixed_outfit，
+    其他值 _die（rc 2）——不许写成自由文本，否则 gate 侧只能静默退回默认档。
+    """
+    tier = args.use_tier.strip()
+    if tier not in _SPLIT_USE_TIERS:
+        _die(f"--use-tier 只认 {_SPLIT_USE_TIERS}，收到 {tier!r}")
+    if not os.path.exists(args.out):
+        _die(f"--use-tier 找不到 asset.json：{args.out}")
+    if any((args.blend, args.glb, args.gate, args.probe, args.anim, args.gen,
+            args.gen_variant, args.note, args.reset_limits, args.stamp_sha,
+            args.backfill_over, args.backfill_verdict, args.ref_view, args.ref_art,
+            args.primary_outfit, args.stage, args.stage_gen)):
+        _die("--use-tier 只改档位键，不与其他写参数同用"
+             "（整份重建请随后单独跑一次 --use-tier）")
+
+    def _set_tier(d):
+        fl = d.get("files")
+        if not isinstance(fl, dict):
+            _die("asset.json 没有 files 段，--use-tier 不知道该写哪")
+        d["files"] = {**fl, "use_tier": tier}
+
+    _rewrite_preserving(args.out, _set_tier)
+    print(f"USE_TIER {args.out}：files.use_tier = {tier}")
+    raise SystemExit(0)
+
+
 def _mode_outfit(args, target_outfit, old_doc, old_files, old_outfits, primary_decl, limits, status, reasons_new, checks_new, geom_new, rig_new, probe, anim, gate):
     """非主服装交付：写 `files.outfits.<服装>` 子块，顶层交付事实一字不动。
 
@@ -1592,6 +1627,20 @@ def main():
     if args.stage_gen:
         _mode_stage_gen(args)
 
+    # --use-tier：档位进台账（files.use_tier）。跟重建参数同用时走下方整份重建路径写进 files；
+    # 单独传 = 只改这一格。
+    if args.use_tier:
+        if args.use_tier.strip() not in _SPLIT_USE_TIERS:
+            _die(f"--use-tier 只认 {_SPLIT_USE_TIERS}，收到 {args.use_tier!r}")
+        if (not any((args.blend, args.glb, args.gate, args.probe, args.anim,
+                     args.gen, args.gen_variant, args.note, args.reset_limits))
+                and args.bind == "-" and not (args.ref_view or args.ref_art)
+                and not args.split and not getattr(args, "s3gate", "")
+                and not args.stage and not args.stage_gen and not args.primary_outfit
+                and not args.stamp_sha and not args.backfill_over
+                and not args.backfill_verdict):
+            _mode_use_tier(args)
+
     # 防呆（2026-12-01）：没有任何交付/探针输入就重建 = 把已有 asset.json 洗成空壳。
     # refs 登记走上面的 metadata-only 分支；补读数走 --backfill-over / --stamp-sha；
     # 整份重建必须至少带 --blend/--glb/--gate/--probe/--anim 之一（deliver 链天然满足）。
@@ -1698,7 +1747,7 @@ def main():
     # 跑完 status 随即报 STAGE_LEDGER_MISSING 或指针丢失，而 manifest 返回 0。
     # vrm 指纹顺手按保留的指针重算（文件在盘上时 = 本刻冻结值），否则保留旧值。
     _kept_files = {k: v for k, v in _old_files.items()
-                   if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped")}
+                   if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped", "use_tier")}
     _old_schema = int((old_doc or {}).get("schema") or 0)
     # 新建（out 不存在）不是「迁移」：没有旧结构可迁，tag 必须是 native_not_run。
     _sc_tag = None if sc_rep else (
@@ -1716,6 +1765,8 @@ def main():
             "glb_mb": round(os.path.getsize(args.glb) / 1048576, 1) if args.glb and os.path.exists(args.glb) else None,
             # 保全键放在 files_sha 之前：本次重算的 vrm_sha 必须赢过保留值（顺序即优先级）
             **_kept_files,
+            # 档位：本次显式传了就以本次为准（覆盖 _kept_files 里保留的旧值）
+            **({"use_tier": args.use_tier.strip()} if getattr(args, "use_tier", "") else {}),
             # 冻结指纹：status_scan 的新鲜度判据优先比这个，而不是会被 doctor 重算覆盖的
             # backup_manifest.sha256（后者只能证明「距上次重算以来没变」）
             # 注意：这里**不重算** vrm_sha——保留旧值才能让「vrm 在 stamp 后被换过」
