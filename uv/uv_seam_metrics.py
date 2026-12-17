@@ -14,7 +14,9 @@
   - 片（chart）= UV 空间连通：共享边的两个面，若该边两端 UV 都相等则同片。
   - 面积畸变 = 面 3D 面积 / 面 UV 面积，除以本片面积比中位数做归一（片内统一缩放不算畸变），
     取 max(r, 1/r)，1.0 = 无畸变。
-  - 缝 = 两侧面不同片的网格边；缝长按 3D 长度累加，再用 sqrt(总表面积) 归一（量纲 1/长度）。
+  - 契约缝 = 两侧面不同片（岛根不同）的网格边；缝长按 3D 长度累加，再用 sqrt(总表面积) 归一（量纲 1/长度）。
+  - 真实 UV 跳变 = 内部流形边两侧、至少一端角点 UV 差 >1e-4 的边；同岛显式切口也计入。
+    两口径并列输出，不能互相替代：岛根合并会少计同岛跳变，真实跳变也可能含同岛切口。
   - 折边 = 二面角 > --crease-deg（默认 40°）。缝压折边比例 = 折边上缝长 / 总缝长。
 """
 
@@ -248,6 +250,26 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
     ang = dihedral_deg(P, F, E, e2f)
     on_crease = seam & (ang > crease_deg)
 
+    # 第二口径：真实 UV 跳变边（内部流形边上，至少一端角点 UV 差 > ATOL）。
+    # 契约缝按「岛根不同」计数，会把同岛内的显式切口/单边缝合剩余跳变漏掉；
+    # 这里独立按端点 UV 连续性统计，不能拿它替换契约缝，两个都要报。
+    uv_gap = np.zeros(len(E), bool)
+    uv_gap_atol = 1e-4
+    for ei, fs in enumerate(e2f):
+        if len(fs) != 2:
+            continue
+        f0, f1 = fs
+        diff = 0.0
+        for v in (int(E[ei, 0]), int(E[ei, 1])):
+            k0 = int(np.where(F[f0] == v)[0][0])
+            k1 = int(np.where(F[f1] == v)[0][0])
+            d = np.abs(UVp[UV[f0, k0]] - UVp[UV[f1, k1]])
+            diff = max(diff, float(d.max()))
+        if diff > uv_gap_atol:
+            uv_gap[ei] = True
+    uv_gap_len = float(L[uv_gap].sum())
+    uv_gap_on_crease = uv_gap & (ang > crease_deg)
+
     # 正面缝：OBJ 空间里正对观众的方向是 +Z（Blender -Y 经 (x,z,-y) 映射到 +Z）。
     # 判据不是「缝多长」，而是「缝有没有堆在观众看得见的那一面」——所以用浓缩比：
     # 缝落在正面的长度占比 / 正面面积占比。>1 表示缝往脸上/胸上跑。
@@ -275,6 +297,11 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         fs = e2f[ei]
         if vis[fs[0]] and vis[fs[1]]:
             vis_seam_len += float(L[ei])
+    uv_gap_vis_len = 0.0
+    for ei in np.flatnonzero(uv_gap):
+        fs = e2f[ei]
+        if vis[fs[0]] and vis[fs[1]]:
+            uv_gap_vis_len += float(L[ei])
     res = {
         "label": label,
         "faces": int(len(F)),
@@ -282,6 +309,13 @@ def measure(P, F, UVp, UV, crease_deg=40.0, label="", front_deg=60.0, return_mas
         "area_mm2": round(area, 1),
         "seam_len_mm": round(seam_len, 1),
         "seam_per_sqrt_area": round(seam_len / math.sqrt(area + 1e-12), 4),
+        "seam_edges": int(seam.sum()),
+        "uv_gap_len_mm": round(uv_gap_len, 1),
+        "uv_gap_per_sqrt_area": round(uv_gap_len / math.sqrt(area + 1e-12), 4),
+        "uv_gap_edges": int(uv_gap.sum()),
+        "uv_gap_on_crease_mm": round(float(L[uv_gap_on_crease].sum()), 1),
+        "uv_gap_on_crease_frac": round(float(L[uv_gap_on_crease].sum() / (uv_gap_len + 1e-12)), 3),
+        "uv_gap_vis_mm": round(uv_gap_vis_len, 1),
         "dist_p50": round(float(np.percentile(dist[good], 50)), 3),
         "dist_p95": round(float(np.percentile(dist[good], 95)), 3),
         "dist_p99": round(float(np.percentile(dist[good], 99)), 3),
@@ -392,10 +426,11 @@ def main(argv=None):
         if "error" in r:
             print("UVSEAM %s｜xatlas 失败 %s" % (name, r["error"]))
             continue
-        print("UVSEAM %s｜片 %d｜缝 %.0fmm(密度 %.2f/√mm)｜可见缝 %.0fmm(%.0f%%，浓缩 %.2f)"
-              "｜畸变 p50 %.2f p95 %.2f p99 %.2f max %.2f｜缝压折边 %.1f%%"
+        print("UVSEAM %s｜片 %d｜契约缝 %.0fmm(密度 %.2f/√mm)｜可见 %.0fmm(%.0f%%，浓缩 %.2f)"
+              "｜真实UV跳变 %.0fmm(边 %d)｜畸变 p50 %.2f p95 %.2f p99 %.2f max %.2f｜缝压折边 %.1f%%"
               % (r["label"], r["charts"], r["seam_len_mm"], r["seam_per_sqrt_area"],
                  r["seam_vis_mm"], r["seam_vis_frac"] * 100, r["seam_vis_enrich"],
+                 r["uv_gap_len_mm"], r["uv_gap_edges"],
                  r["dist_p50"], r["dist_p95"], r["dist_p99"], r["dist_max"],
                  r["seam_on_crease_frac"] * 100))
     if a.json:

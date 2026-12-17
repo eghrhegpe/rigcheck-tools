@@ -971,6 +971,7 @@ uv/uv_diag_viz.py
 uv/uv_from_2kpbr.py
 uv/uv_hot_check.py
 uv/uv_iris_px.py
+uv/uv_island_size.py
 uv/uv_island_stats.py
 uv/uv_layout_png.py
 uv/uv_ledger_probe.py

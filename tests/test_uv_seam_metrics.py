@@ -78,12 +78,43 @@ def t_seam_vis_counts_only_hidden():
     assert abs(res["seam_vis_frac"] - 1.0) < 1e-6, "唯一一条缝全可见，占比应为 1.0"
 
 
+def t_uv_gap_second_caliber_on_split():
+    UVp = np.array([[0, 0], [0.5, 0], [1, 0], [0, 1], [0.5, 1], [1, 1],
+                    [1.5, 0], [2.5, 0], [2.5, 1], [1.5, 1]], float)
+    UV = np.array([[0, 1, 4], [0, 4, 3], [6, 7, 8], [6, 8, 9]], int)
+    res, _root, _d = m.measure(P6, F6, UVp, UV)
+    assert res["charts"] == 2 and res["seam_edges"] == 1
+    assert abs(res["uv_gap_len_mm"] - 10.0) < 1e-6, "真实 UV 跳变应读到 10mm，实读 %.3f" % res["uv_gap_len_mm"]
+    assert res["uv_gap_edges"] == 1
+
+
+def t_same_island_internal_gap_counted():
+    """扇面 5 三角同岛，但一条共享径向边两端 UV 跳变：契约缝为 0，第二口径必须量到。"""
+    ring = [(1, 0, 0), (0.309, 0.951, 0), (-0.809, 0.588, 0), (-0.809, -0.588, 0), (0.309, -0.951, 0)]
+    P = np.array([[0, 0, 0]] + ring, float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 1]], int)
+    UVp, UV = [], []
+    for fi, f in enumerate(F):
+        ids = []
+        for v in f:
+            uv = [P[v, 0], P[v, 1]]
+            if fi == 0 and v == 1:
+                uv[0] += 0.2
+            ids.append(len(UVp)); UVp.append(uv)
+        UV.append(ids)
+    res, _root, _d = m.measure(P, F, np.array(UVp, float), np.array(UV, int))
+    assert res["charts"] == 1 and res["seam_len_mm"] == 0.0
+    assert abs(res["uv_gap_len_mm"] - 1.0) < 1e-6, "同岛切口应被第二口径计入，实读 %.3f" % res["uv_gap_len_mm"]
+    assert res["uv_gap_edges"] == 1
+
+
 def main():
     for fn in (t_no_seam_single_chart, t_split_uv_makes_seam, t_duplicate_vertices_are_welded,
-               t_visible_faces_zbuffer, t_seam_vis_counts_only_hidden):
+               t_visible_faces_zbuffer, t_seam_vis_counts_only_hidden,
+               t_uv_gap_second_caliber_on_split, t_same_island_internal_gap_counted):
         fn()
         print("PASS %s" % fn.__name__)
-    print("5/5 PASS")
+    print("7/7 PASS")
 
 
 if __name__ == "__main__":
