@@ -13,7 +13,7 @@ from core import cli
 import itertools
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.weight import count_weighted, weight_index_set, weight_vec  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import count_weighted, weight_index_set, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
 import json
 import sys
 
@@ -87,7 +87,7 @@ for side in SIDES:
         if cnt > n_best:
             best, n_best = m, cnt
     me = best.data
-    vg = {g.name: g.index for g in best.vertex_groups}
+    vg = group_index_map(best)
     gi_f = vg.get(f"DEF-foot.{side}", -1)
     xf = weight_vec(me, gi_f)                      # core.weight.weight_vec：唯一实现
     fv = np.where(xf > 0.5)[0]

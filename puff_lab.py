@@ -5,6 +5,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_index_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 import riglib
@@ -100,7 +101,7 @@ def rigid_residual(cur, deg):
 
 
 def set_weights(kind):
-    gi = {g.name: g.index for g in mesh.vertex_groups}
+    gi = group_index_map(mesh)
     uaL, uaR = gi["DEF-upper_arm.L"], gi["DEF-upper_arm.R"]
     ch = gi["DEF-chest"]
     fa = [gi[n] for n in ("DEF-forearm.L", "DEF-forearm.R")]

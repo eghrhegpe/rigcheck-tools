@@ -156,6 +156,7 @@ def allow(pn, sub):
 seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in rig.data.bones}
 
 
+from core.weight import group_name_map  # noqa: E402
 from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 
 
@@ -203,7 +204,7 @@ for i in range(n):
     for nm, v in items:
         G[nm].add([i], v / tot, "REPLACE")
 
-gn = {g.index: g.name for g in o.vertex_groups}
+gn = group_name_map(o)
 empty = 0; bad = 0; viol = 0
 for v in me.vertices:
     s = sum(ge.weight for ge in v.groups)

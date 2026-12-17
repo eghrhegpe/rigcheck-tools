@@ -6,7 +6,7 @@ import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.weight import count_weighted, weight_index_set, weight_vec  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import count_weighted, weight_index_set, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
 三处与 wprofile 不同：
@@ -69,7 +69,7 @@ for side in SIDES:
         if cnt > n_best:
             best, n_best = m, cnt
     me = best.data
-    vg = {g.name: g.index for g in best.vertex_groups}
+    vg = group_index_map(best)
     restv = rest[best.name]
     zmm = restv[:, 2] * 1000.0
 

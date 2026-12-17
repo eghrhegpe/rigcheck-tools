@@ -16,6 +16,7 @@ sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))  # blender 的 sy
 
 # 腿链补骨：主臂/主网格 rest 顶点与件号
 import bpy
+from core.weight import group_index_map  # noqa: E402
 from core.axis_scene import load_axis_scene
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
 from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
@@ -71,7 +72,7 @@ print("LA bones", [b.name for b in rig.data.bones if "thigh" in b.name or "shin"
 for nm in ("DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-thigh.R", "DEF-shin.R", "DEF-foot.R"):
     if nm not in mesh.vertex_groups:
         mesh.vertex_groups.new(name=nm)
-GI = {g.name: g.index for g in mesh.vertex_groups}
+GI = group_index_map(mesh)
 
 
 

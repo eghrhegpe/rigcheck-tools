@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import wnorm  # noqa: E402
+from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
 DEF_PREFIXES = ("DEF-",)
@@ -216,7 +217,7 @@ def bone_coverage(mesh, arm, min_wsum=60.0, min_wmax=0.5, minor_bones=IGNORE_BON
     wsum  = 该骨在所有顶点上的权重和（≈ 它实际带动的顶点量）
     wmax  = 该骨在单点上的最大权重（<0.5 说明它只是被别骨顺带捎上的尾巴）
     """
-    gi = {g.name: g.index for g in mesh.vertex_groups}
+    gi = group_index_map(mesh)
     inv = {i: n for n, i in gi.items()}
     def _ignored(name):
         if any(k in name for k in IGNORE_BONES):

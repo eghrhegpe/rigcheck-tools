@@ -15,6 +15,7 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -111,7 +112,7 @@ def main():
         dl = residual_mm(m_split[regionL], expLS)
         followR = int((dr < 20.0).sum())   # 真正跟着对侧足走了（留在原地的小腿顶点不算）
 
-    GN = {g.index: g.name for g in mesh.vertex_groups}
+    GN = group_name_map(mesh)
     for k in np.argsort(-res)[:6]:
         i = regionL[int(k)]
         w = {GN[g.group]: round(g.weight, 2) for g in mesh.data.vertices[i].groups if g.weight > 0}

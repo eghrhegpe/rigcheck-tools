@@ -21,6 +21,7 @@ ARP 实测（100-AUTORIG_TRIALS.md §6）结论是：单关节超线边 586，�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core import cli
 import sys
 import traceback
@@ -201,7 +202,7 @@ def main():
     # match_to_rig（还留在 1.83 m 预设位），按位置映射时会以 2 m 的距离乱指。
     wsum, all_groups = {}, set()
     for ob in meshes:
-        src = {g.index: g.name for g in ob.vertex_groups}
+        src = group_name_map(ob)
         all_groups |= {g.name for g in ob.vertex_groups}
         for v in ob.data.vertices:
             for g in v.groups:

@@ -26,6 +26,7 @@ from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
 ensure_utf8_stdio()
@@ -68,7 +69,7 @@ def clean_objects(min_w=0.02, want_parts=None):
         ps = part_side(ob.name)
         if not ps:
             continue
-        idx = {g.index: g.name for g in ob.vertex_groups}
+        idx = group_name_map(ob)
         groups = {g.index: g for g in ob.vertex_groups}
         cleared = touched = 0.0
         removed_w = 0.0

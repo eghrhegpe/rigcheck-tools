@@ -15,6 +15,7 @@ import json
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from pathlib import Path
 
@@ -68,7 +69,7 @@ T1 = np.eye(4); T1[:3, 3] = -piv
 T2 = np.eye(4); T2[:3, 3] = piv
 D = T2 @ R @ T1
 
-gname = {g.index: g.name for g in ob.vertex_groups}
+gname = group_name_map(ob)
 new = co.copy()
 for v in me.vertices:
     acc = np.zeros(3); ws = 0.0

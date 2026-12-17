@@ -9,6 +9,7 @@
 """
 import bpy, os, sys, math, os, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.bmesh_islands import bm_face_islands  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix
@@ -32,7 +33,7 @@ me = body.data; mw = body.matrix_world; n = len(me.vertices)
 co = [mw @ v.co for v in me.vertices]
 cx = sum(c.x for c in co) / n; cy = sum(c.y for c in co) / n
 zs = [c.z for c in co]; H = max(zs) - min(zs); z0 = min(zs)
-gn = {g.index: g.name for g in body.vertex_groups}
+gn = group_name_map(body)
 top1 = [None] * n
 for v in me.vertices:
     gs = list(v.groups)

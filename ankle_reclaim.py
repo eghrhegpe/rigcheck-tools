@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import json
 import numpy as np
+from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -32,8 +33,8 @@ for i, a in enumerate(argv):
         SIDE = argv[i + 1]
 
 arm, ob = open_rig_pair(SRC)
-gi = {g.name: g.index for g in ob.vertex_groups}
-names = {g.index: g.name for g in ob.vertex_groups}
+gi = group_index_map(ob)
+names = group_name_map(ob)
 co = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
 z = co[:, 2]
 FB = gi.get(f"DEF-foot.{SIDE}")

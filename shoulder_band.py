@@ -20,6 +20,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
@@ -49,8 +50,8 @@ CHILD = f"DEF-upper_arm.{SIDE}"
 if PARENT not in arm.data.bones or CHILD not in arm.data.bones:
     raise SystemExit("SHOULDERBAND 缺骨：%s / %s" % (PARENT, CHILD))
 
-gi = {g.name: g.index for g in ob.vertex_groups}
-names = {g.index: g.name for g in ob.vertex_groups}
+gi = group_index_map(ob)
+names = group_name_map(ob)
 P = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
 
 cb = arm.data.bones[CHILD]

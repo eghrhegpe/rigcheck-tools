@@ -17,7 +17,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreign_weight_probe as fwp
 from core.scene_boot import rig_mesh_rest  # noqa: E402
-from core.weight import vertex_weight_dict  # noqa: E402
+from core.weight import vertex_weight_dict, group_name_map  # noqa: E402
 
 REGION = os.environ.get("REGION", "hand")
 SD = os.environ.get("SIDE", "R")
@@ -48,7 +48,7 @@ def main():
         return 2
 
     anchor = fwp.pick({b.name for b in rig.data.bones}, fwp.REGIONS[REGION]["anchor"], SD)
-    gname = {g.index: g.name for g in mesh.vertex_groups}
+    gname = group_name_map(mesh)
     hit, stripped = [], {}
     for i in region:
         w = vertex_weight_dict(mesh.data.vertices[i], gname)

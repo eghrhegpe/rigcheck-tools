@@ -17,6 +17,7 @@ import os
 import sys
 
 import bpy
+from core.weight import group_name_map  # noqa: E402
 from riglib import sha256_file
 
 READOUT_REV = 2
@@ -110,7 +111,7 @@ def symmetry(joints):
 
 def part_readout(obj):
     me = obj.data
-    names = {g.index: g.name for g in obj.vertex_groups}
+    names = group_name_map(obj)
     total = {}
     for v in me.vertices:
         for ge in v.groups:

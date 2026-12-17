@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import parse_kv_argv, write_json, ensure_utf8_stdio, CROP_MIN_W  # noqa: E402
 
 CLAV_REV = 1
@@ -128,7 +129,7 @@ def main(argv=None) -> int:
         for b in ("DEF-shoulder.L", "DEF-shoulder.R"):
             if b not in names:
                 ob.vertex_groups.new(name=b)
-        gi = {g.index: g.name for g in ob.vertex_groups}
+        gi = group_name_map(ob)
         P = np.array([v.co[:] for v in me.vertices])
         w = [{gi[g.group]: g.weight for g in v.groups} for v in me.vertices]
         new, n = retarget(w, P, share, x0, x1, z0, z1)

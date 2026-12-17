@@ -20,6 +20,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core import cli
 import json
 import sys
@@ -63,7 +64,7 @@ if best is None:
     print("FOOTCLAIM", json.dumps({"error": "NO_FOOT_GROUP"}, ensure_ascii=False))
     sys.exit(2)
 mesh, n_cand, fi = best
-names = {g.index: g.name for g in mesh.vertex_groups}
+names = group_name_map(mesh)
 mw = mesh.matrix_world
 changed = 0
 w_before_max = 0.0

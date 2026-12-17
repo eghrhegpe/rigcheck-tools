@@ -19,6 +19,7 @@ import numpy as np
 BASE = os.environ.get("BASE", "e1a8794~1")   # 第九批前（HEAD 已含新实现，基线必须钉住）
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+from core.weight import group_index_map  # noqa: E402
 from core import cli, weight  # noqa: E402
 from core.verdict import emit  # noqa: E402  （唯一出口：core/verdict.py）
 
@@ -210,7 +211,7 @@ def probe_real():
     best = max([o for o in bpy.data.objects if o.type == "MESH"],
                key=lambda o: len(o.data.vertices))
     me = best.data
-    vg = {g.name: g.index for g in best.vertex_groups}
+    vg = group_index_map(best)
     ns = {"np": np, "me": me, "vg": vg}
     exec(src, ns)
     worst_v, worst_m = 0.0, 0.0

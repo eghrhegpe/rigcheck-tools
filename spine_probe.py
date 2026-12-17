@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.weight import group_name_map  # noqa: E402
 from core import topo  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -37,7 +38,7 @@ co = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
 E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
 faces = [tuple(p.vertices) for p in me.polygons]
 labels, sizes = topo.components(nv, E)
-gidx = {g.index: g.name for g in ob.vertex_groups}
+gidx = group_name_map(ob)
 
 
 def wd(vi):

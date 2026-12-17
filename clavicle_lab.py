@@ -7,6 +7,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_index_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 import riglib
@@ -31,7 +32,7 @@ pid = np.zeros(len(P0), dtype=np.int64)
 if me.attributes.get("part"):
     me.attributes["part"].data.foreach_get("value", pid)
 
-gi = {g.name: g.index for g in mesh.vertex_groups}
+gi = group_index_map(mesh)
 def wmap(name):
     w = np.zeros(len(P0))
     if name not in gi: return w

@@ -26,6 +26,7 @@ src, outdir = argv[0], argv[1]
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402
 from core.cloth_weld import weld_for_cloth
@@ -168,7 +169,7 @@ for li, L in enumerate(LAYERS):
 
     SRC = L["src"]
     keep = {}                                   # 原权重（上身 / 钉住的边）先存下来
-    gname = {g.index: g.name for g in SRC.vertex_groups}
+    gname = group_name_map(SRC)
     for v in SRC.data.vertices:
         keep[v.index] = [(gname[g.group], g.weight) for g in v.groups if g.weight > 1e-4]
     for g in list(SRC.vertex_groups):

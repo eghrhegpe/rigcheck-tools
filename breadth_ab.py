@@ -56,7 +56,7 @@ def _apply(ob, plan, wl):
                 groups[n] = ob.vertex_groups.new(name=n)
             groups[n].add([vi], float(w), "REPLACE")
 
-from core.weight import read_weights as _read_w  # noqa: E402
+from core.weight import read_weights as _read_w, group_index_map, group_name_map  # noqa: E402
 
 def _smooth(ob, names, radius, iters):
     """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""
@@ -130,7 +130,7 @@ def _anchor_stats(ob, skins, k=6):
         return None
     bone_of = {}
     for m in skins:
-        idx = {g.index: g.name for g in m.vertex_groups}
+        idx = group_name_map(m)
         for v in m.data.vertices:
             best, bw = "", 0.0
             for gr in v.groups:
@@ -368,7 +368,7 @@ def main(argv):
             # 但布件本该有渐变。用逐点权重的标准差把它抓出来（比 rigid_share 更准）
             wm = {}
             if a.no_rebind:
-                idx = {g.name: g.index for g in o.vertex_groups}
+                idx = group_index_map(o)
                 for v in o.data.vertices:
                     for gr in v.groups:
                         wm.setdefault(gr.group, np.zeros(len(o.data.vertices)))[v.index] = float(gr.weight)

@@ -14,6 +14,7 @@
 import bpy
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
 import sys
 import json
@@ -34,7 +35,7 @@ def load(path):
     bpy.ops.import_scene.gltf(filepath=path)
     o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
     ao = [x for x in bpy.context.scene.objects if x.type == "ARMATURE"][0]
-    gi = {g.index: g.name for g in o.vertex_groups}
+    gi = group_name_map(o)
     dom, w = [], []
     for v in o.data.vertices:
         b, bw = "", -1.0

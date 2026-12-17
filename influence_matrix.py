@@ -8,6 +8,7 @@
 import bpy, sys, os, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_index_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 
@@ -27,7 +28,7 @@ pid = np.zeros(n, dtype=np.int64)
 if me.attributes.get("part"):
     me.attributes["part"].data.foreach_get("value", pid)
 
-gi = {g.name: g.index for g in mesh.vertex_groups}
+gi = group_index_map(mesh)
 W = {}
 for name, idx in gi.items():
     w = np.zeros(n)

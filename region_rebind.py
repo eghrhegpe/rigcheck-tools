@@ -59,6 +59,7 @@ def group_of(name: str) -> str:
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
@@ -150,7 +151,7 @@ def main() -> int:
     cand.sort(key=lambda o: -len(o.data.vertices))
     for ob in cand[:1]:
         mw = ob.matrix_world
-        gi = {g.index: g.name for g in ob.vertex_groups}
+        gi = group_name_map(ob)
         doms = dom_bone(ob, gi)
         # 先清空 DEF 组
         for g in list(ob.vertex_groups):
@@ -249,7 +250,7 @@ def main() -> int:
     for ob in bpy.data.objects:
         if ob.type != 'MESH':
             continue
-        gi = {g.index: g.name for g in ob.vertex_groups}
+        gi = group_name_map(ob)
         for v in ob.data.vertices:
             for g in v.groups:
                 if g.weight > 0:

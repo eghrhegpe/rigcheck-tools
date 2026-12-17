@@ -8,7 +8,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.skirt_bvh import collide
-from core.weight import LEG_FACE_W, leg_face_weight   # 唯一实现：evaluated 世界坐标 + 两组面集求交
+from core.weight import LEG_FACE_W, leg_face_weight, group_name_map   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy, sys, os, math
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
 from collections import Counter
@@ -26,7 +26,7 @@ meshes = [o for o in bpy.data.objects if o.type == "MESH"]
 body = max(meshes, key=lambda o: len(o.data.vertices))
 me = body.data
 mw = body.matrix_world
-gn = {g.index: g.name for g in body.vertex_groups}
+gn = group_name_map(body)
 sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
 print("MESHES n=%d total_obj=%d" % (len(meshes), len(bpy.data.objects)))
 print("BONES %d  VERTS %d  VGROUPS %d" % (len(arm.data.bones), len(me.vertices), len(body.vertex_groups)))

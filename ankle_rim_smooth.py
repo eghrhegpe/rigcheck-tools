@@ -33,6 +33,7 @@ PASSES = opt("--passes", 6)
 DAMP = opt("--damp", 0.5)
 SIDES = opt("--side", "LR")
 
+from core.weight import group_index_map  # noqa: E402
 from core.scene_boot import open_rig_scene  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 arm, ms = open_rig_scene(SRC, include_parent=True, unhide=False)
@@ -44,7 +45,7 @@ y = co[:, 1]
 eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
 l0 = np.linalg.norm(co[eidx[:, 0]] - co[eidx[:, 1]], axis=1) * 1000.0
 
-gi = {g.name: g.index for g in mesh.vertex_groups}
+gi = group_index_map(mesh)
 sub = [g for g in mesh.vertex_groups if g.name.startswith("DEF-")]
 BONES = [f"DEF-foot.{s}" for s in "LR"] + [f"DEF-shin.{s}" for s in "LR"]
 BONES = [b for b in BONES if b in gi]

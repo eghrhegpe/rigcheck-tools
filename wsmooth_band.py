@@ -8,7 +8,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
-from core.weight import count_weighted, weight_index_set
+from core.weight import count_weighted, weight_index_set, group_index_map
 import json
 import sys
 
@@ -43,7 +43,7 @@ for m in meshes:
     if cnt > best_n:
         best, best_n = m, cnt
 mesh = best
-vg = {g.name: g.index for g in mesh.vertex_groups}
+vg = group_index_map(mesh)
 mz = arm.matrix_world
 P = np.array([(mz @ v.co)[:] for v in mesh.data.vertices]) * 1000.0
 sign = 1 if SIDE == "L" else -1

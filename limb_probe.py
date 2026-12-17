@@ -30,6 +30,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402
 from riglib import (  # noqa: E402
     clear_pose, fk_mode, mesh_children, pick_armature, sample_world, setup_ortho_camera,
@@ -143,7 +144,7 @@ def region_mask(arm, meshes, frame_bones, stats=None):
     want = frame_bones & explicit
     out = {}
     for ob in meshes:
-        gi = {g.index: g.name for g in ob.vertex_groups}
+        gi = group_name_map(ob)
         mask = np.zeros(len(ob.data.vertices), dtype=bool)
         dom_only = 0
         for v in ob.data.vertices:

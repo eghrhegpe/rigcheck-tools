@@ -32,6 +32,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402
+from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
 import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
 
@@ -154,7 +155,7 @@ def main():
     for ob in meshes:
         if not any(m.type == "ARMATURE" for m in ob.modifiers):
             continue
-        bname = {g.index: g.name for g in ob.vertex_groups}
+        bname = group_name_map(ob)
         mw4 = np.array(ob.matrix_world)
         for v in ob.data.vertices:
             if not v.groups:

@@ -22,6 +22,7 @@ import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from core.cloth_scene import configure_cloth_settings  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
@@ -71,7 +72,7 @@ if arg("reweight", 0):
     ob = SRC
     segs = [(b, Vector(arm.data.bones[b].head_local), Vector(arm.data.bones[b].tail_local))
             for b in SKIRT_BONES]
-    allg = {g.index: g.name for g in ob.vertex_groups}
+    allg = group_name_map(ob)
     n = 0
     for v in ob.data.vertices:
         if v.co.z >= Z_CUT:
@@ -94,7 +95,7 @@ def weld_with_map(ob, tol=5e-5):
     new, centers, inv = weld_for_cloth(ob, sc.collection, tol, average=True)
     n = len(centers)
     # 权重聚合
-    gidx = {g.index: g.name for g in ob.vertex_groups}
+    gidx = group_name_map(ob)
     W = {b: np.zeros(n) for b in SKIRT_BONES}
     bidx = {g.name: g.index for g in ob.vertex_groups if g.name in W}
     for vi, v in enumerate(me.vertices):

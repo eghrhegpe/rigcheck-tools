@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy
+from core.weight import group_name_map  # noqa: E402
 from core.geom import seg_dist as _dist  # noqa: E402  （唯一实现：core/geom.py）
 from mesh.mesh_topo import component_labels
 
@@ -42,7 +43,7 @@ def main() -> int:
              for b in arm.data.bones
              if b.name.startswith("DEF-") and b.name[4:].split(".")[0] in ARM_BASES
              and b.name.endswith("." + side)}
-    gi = {g.index: g.name for g in body.vertex_groups}
+    gi = group_name_map(body)
     edges = [(e.vertices[0], e.vertices[1]) for e in body.data.edges]
     labels = component_labels(len(body.data.vertices), edges)
     dom = []

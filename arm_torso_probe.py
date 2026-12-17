@@ -14,6 +14,7 @@ z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，�
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
+from core.weight import group_name_map  # noqa: E402
 import riglib
 import bpy
 import json
@@ -45,7 +46,7 @@ nv = len(me.vertices)
 co = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
 E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
 labels, sizes = topo.components(nv, E)
-gidx = {g.index: g.name for g in ob.vertex_groups}
+gidx = group_name_map(ob)
 
 ARM = ("shoulder", "upper_arm", "forearm", "hand", "palm", "f_index", "thumb")
 TORSO = ("spine", "pelvis", "breast", "torso", "hips", "chest")

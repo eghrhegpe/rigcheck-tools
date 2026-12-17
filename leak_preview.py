@@ -26,6 +26,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shotlib as S                    # noqa: E402
 from pose import pose_util                         # noqa: E402
+from core.weight import group_index_map  # noqa: E402
 import riglib                          # noqa: E402
 from weight import weight_rebind as wr               # noqa: E402
 from limb_geom import seg_dist         # noqa: E402
@@ -226,7 +227,7 @@ def main() -> int:
     moved = 0
     whole_moved = {}
     for ob in meshes:
-        gi = {g.name: g.index for g in ob.vertex_groups}
+        gi = group_index_map(ob)
         names = group_names(ob)
         co = riglib.rest_coords(ob)
         flags = hit[ob.name]

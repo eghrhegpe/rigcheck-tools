@@ -130,3 +130,14 @@ def vertex_weight_dict(v, groups, min_weight=0.0, ndigits=None):
         w = round(g.weight, ndigits) if ndigits is not None else g.weight
         out[nm] = w
     return out
+
+
+
+def group_name_map(ob):
+    """顶点组 index → name 映射（同名多组时按遍历后写覆盖）。"""
+    return {g.index: g.name for g in ob.vertex_groups}
+
+
+def group_index_map(ob):
+    """顶点组 name → index 映射（同名多组时按遍历后写覆盖）。"""
+    return {g.name: g.index for g in ob.vertex_groups}

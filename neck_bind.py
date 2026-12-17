@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
+from core.weight import group_index_map  # noqa: E402
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
 from core.eval import rest_world_array  # noqa: E402
 from core.scene_boot import open_rig_mesh  # noqa: E402
@@ -40,7 +41,7 @@ MINCHEST = opt("--minchest", 0.4)
 
 arm, mesh = open_rig_mesh(SRC, include_parent=True)
 me = mesh.data
-gi = {g.name: g.index for g in mesh.vertex_groups}
+gi = group_index_map(mesh)
 for need in ("DEF-chest", "DEF-neck", "Head"):
     if need not in gi:
         print(f"缺少顶点组 {need}", file=sys.stderr)

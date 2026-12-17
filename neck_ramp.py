@@ -14,6 +14,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import parse_kv_argv
 
 
@@ -35,7 +36,7 @@ def main():
     if ob is None or not out:
         print("NECK_RAMP 需要 --part 与 --out", file=sys.stderr)
         return 2
-    gname = {g.index: g.name for g in ob.vertex_groups}
+    gname = group_name_map(ob)
     for b in bones:
         if b not in gname.values():
             print("NECK_RAMP 缺权重组 %s" % b, file=sys.stderr)

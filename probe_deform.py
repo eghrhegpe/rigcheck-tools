@@ -27,6 +27,7 @@ from mathutils import Euler, Vector
 # 原来这里多剥了一层目录，插进来的是仓库根而不是 _rigcheck，只有 cwd 恰好对时
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import group_name_map  # noqa: E402
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
 from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
                         STRAIN_FLOOR_MM, repo_rel, sha256_of, strain_stats, weighted_quantile)
@@ -335,7 +336,7 @@ def obj_info(meshes, lo, hi):
             if not n or not getattr(ob, "vertex_groups", None):
                 continue
             M = ob.matrix_world
-            gname = {g.index: g.name for g in ob.vertex_groups}
+            gname = group_name_map(ob)
             wsum, zsum = {}, 0.0
             for v in vs:
                 zsum += (M @ v.co).z
