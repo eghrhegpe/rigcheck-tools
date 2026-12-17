@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6390,
-  "total_lines": 45689
+  "total_lines": 42271
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -1072,6 +1072,14 @@
    "cls": "证据",
    "lines": 154
   },
+  "docs/2026-12-06-asset_chain_ledger_audit.md": {
+   "cls": "证据",
+   "lines": 78
+  },
+  "docs/2026-12-06-context_guard_governance.md": {
+   "cls": "证据",
+   "lines": 76
+  },
   "docs/2026-12-06-p4_false_green_convergence.md": {
    "cls": "证据",
    "lines": 71
@@ -1475,198 +1483,6 @@
   "docs/793-dedup_split_and_skill_move_2026-12-06.md": {
    "cls": "证据",
    "lines": 122
-  },
-  "docs/794-doc_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 87
-  },
-  "docs/795-authority_map_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 125
-  },
-  "docs/796-guard_orchestration_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 89
-  },
-  "docs/797-script_count_semantics_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 84
-  },
-  "docs/798-archive_retire_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 63
-  },
-  "docs/799-optimization_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 76
-  },
-  "docs/800-spec_recital_zero_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 71
-  },
-  "docs/801-tests_for_delivery_paths_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/802-archive_candidates_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 83
-  },
-  "docs/803-bind_na_test_sync_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/804-raw_launcher_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 103
-  },
-  "docs/805-python_exit_code_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/806-deliver_chain_and_ledger_drift_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 79
-  },
-  "docs/807-obj_vs_blend_vs_glb_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 73
-  },
-  "docs/808-texture_source_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 76
-  },
-  "docs/809-texlink_packs_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 92
-  },
-  "docs/810-relink_chain_12of12_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 65
-  },
-  "docs/811-rebuild_vs_ledger_sha_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 86
-  },
-  "docs/812-glb_tex_stamp_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 80
-  },
-  "docs/813-glb_landed_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 58
-  },
-  "docs/814-relink_buckets_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 59
-  },
-  "docs/815-unicorn_source_alive_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 79
-  },
-  "docs/816-stage_renumber_sweep_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 84
-  },
-  "docs/817-stage_single_source_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 67
-  },
-  "docs/818-skill_vs_code_gap_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 129
-  },
-  "docs/819-ledger_one_way_drift_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 68
-  },
-  "docs/820-skill_description_trim_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 59
-  },
-  "docs/821-context_surface_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 65
-  },
-  "docs/822-body_negation_clear_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/823-reference_layer_sweep_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/824-neg_baseline_per_file_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 49
-  },
-  "docs/825-budget_single_source_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 49
-  },
-  "docs/826-gate_table_dedup_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 52
-  },
-  "docs/827-reference_negation_zero_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 76
-  },
-  "docs/828-command_block_single_source_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 79
-  },
-  "docs/829-always_on_trim_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 81
-  },
-  "docs/830-dead_end_compress_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 82
-  },
-  "docs/831-agents_layer_guard_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 64
-  },
-  "docs/832-guard_coverage_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 92
-  },
-  "docs/833-reachability_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 121
-  },
-  "docs/834-ledger_triage_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 83
-  },
-  "docs/835-guard_self_compress_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 50
-  },
-  "docs/836-scope_grill_card_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/837-ask_back_gap_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 68
-  },
-  "docs/838-guard_false_reds_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 68
-  },
-  "docs/839-order_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 71
-  },
-  "docs/840-cache_freshness_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/841-single_source_tool_scripts_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 47
   },
   "docs/842-eyediag_eye_diagnostic_2026-12-07.md": {
    "cls": "证据",
