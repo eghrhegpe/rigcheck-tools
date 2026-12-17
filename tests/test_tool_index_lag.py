@@ -70,3 +70,14 @@ if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
     unittest.main(verbosity=2)
+
+class ToolFooterSelfConsistency(unittest.TestCase):
+    def test_footer_count_mismatch_detected(self):
+        """页脚计数必须等于表体行数；只差页脚也算文档自相矛盾（2026-12-17 实测 1074 行 vs 1071）。"""
+        t = block([A, B])  # 2 行 + 页脚（共 2 个）
+        self.assertIsNone(docgen._tool_footer_mismatch(t))
+        bad = t.replace("（共 2 个）", "（共 1 个）")
+        self.assertEqual(docgen._tool_footer_mismatch(bad), (1, 2))
+
+    def test_no_footer_is_not_judged(self):
+        self.assertIsNone(docgen._tool_footer_mismatch("| `a.py` | cli | 其他 | 在用(1) | 甲 |\n"))

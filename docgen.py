@@ -1253,6 +1253,23 @@ def _index_names(text: str) -> list[str]:
     return out
 
 
+def _tool_footer_mismatch(have_text: str):
+    """工具索引页脚「（共 N 个）」与表体实际数据行数不一致 → (声明, 实际)；否则 None。
+
+    闸门盲区（2026-12-17 实测）：`_index_names` 只比名字集合、`_tool_index_only_grew`
+    只比数据行，页脚计数行从不参与比较——016 表体 1074 行、页脚仍写 1071，table --check 判绿。
+    这里补的是**文档自洽**：页脚数字必须等于本块自己的数据行数（不依赖工具仓是否先行）。
+    """
+    m = re.search(r"（共\s*(\d+)\s*个）", have_text)
+    if not m:
+        return None
+    declared = int(m.group(1))
+    actual = len(_index_names(have_text))
+    if declared != actual:
+        return declared, actual
+    return None
+
+
 def _legacy_tool_blocks(root):
     """新工具仓自管目录；主仓旧生成块是快照，迁移期不写回。"""
     import registry
@@ -1284,6 +1301,13 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
             f"（下面这三块的「已过期」是连坐，不是文档真漂了）")
 
     def _cmp(doc, label, have, want, inline: bool, blk: str | None = None):
+        if blk == "tool-index":
+            fm = _tool_footer_mismatch(have)
+            if fm:
+                problems.append(
+                    f"{doc.relative_to(root)}: 工具索引页脚计数自相矛盾（页脚写 {fm[0]}，"
+                    f"表体实际 {fm[1]} 行）→ 跑 `python _rigcheck\\run.py table --write`")
+                return
         if _strip_src(have) == _strip_src(want):
             return
         if blk == "tool-index" and _index_names(have) == _index_names(want):

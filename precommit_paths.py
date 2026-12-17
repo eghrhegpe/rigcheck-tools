@@ -26,9 +26,12 @@ LIST_GLOB = ".session_paths*"
 
 
 def staged_paths(repo: str) -> list:
-    out = subprocess.run(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"],
-                         capture_output=True, text=True, check=True).stdout
-    return [p for p in out.split("\0") if p]
+    r = subprocess.run(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        # 以前 check=True 只抛 CalledProcessError，git 的 stderr（索引锁/坏 index 等）全被吞掉
+        raise RuntimeError(f"git diff --cached 失败（rc={r.returncode}）：{(r.stderr or '').strip()}")
+    return [p for p in r.stdout.split("\0") if p]
 
 
 def allowed_prefixes(path: str) -> list:
@@ -290,6 +293,41 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     return True, (r.stdout or "") + (r.stderr or "")
 
 
+
+def _claims_archived_refs(repo: str, new_archived: list) -> list:
+    """本次新搬进 docs/_archive/ 的 md，是否被某条 ACTIVE 结论按旧路径 docs/<名> 当证据引用。
+
+    返回 [(claim_id, 旧路径, 新路径)]；只读，不跑子进程、不要求 claim_ledger.py 在盘。
+    """
+    import json
+    cf = os.environ.get("CLAIMS_FILE") or os.path.join(repo, "docs/claims/claims.jsonl")
+    if not new_archived or not os.path.exists(cf):
+        return []
+    names = {os.path.basename(p) for p in new_archived}
+    out = []
+    try:
+        with open(cf, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("status") != "ACTIVE":
+                    continue
+                for e in r.get("evidence") or []:
+                    if not isinstance(e, str) or not e.startswith("docs/"):
+                        continue
+                    base = os.path.basename(e)
+                    if base in names and not os.path.exists(os.path.join(repo, e)):
+                        out.append((r.get("id", "?"), e, "docs/_archive/" + base))
+    except OSError:
+        return []
+    return out
+
+
 def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
     """结论台账闸：只有本次 staged 动了 `docs/claims/claims.jsonl` 才跑，跑错就拦。
 
@@ -306,6 +344,17 @@ def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
         return False, ""
     rel = "docs/claims/claims.jsonl"
     if mode != "always" and rel not in cached:
+        # 2026-12-17 补：归档搬家也要触发——12-17 把 904–912 搬进 docs/_archive/ 后，
+        # claims.jsonl 没被改，staged 模式整段不跑，12 条证据路径悄悄失效（29 处缺证里 12 处）。
+        # 只认「本次 staged 新进 docs/_archive/ 的文档被某条 ACTIVE 结论按旧路径 docs/<名> 引用」。
+        new_arch = [p for p in cached if p.startswith("docs/_archive/") and p.endswith(".md")]
+        refs = _claims_archived_refs(repo, new_arch)
+        if refs:
+            lines = "\n".join(f"  - {cid}: {old} → {new}" for cid, old, new in refs)
+            return True, (
+                f"归档搬家后 {len(refs)} 条 ACTIVE 结论的证据仍指向旧路径：\n{lines}\n"
+                f"修：改 `docs/claims/claims.jsonl` 的 evidence 为 `docs/_archive/...` 后一起提交"
+                f"（急用 SKIP_PRECOMMIT=1；整体关：CLAIMS_GATE=off）")
         return False, ""
     f = os.environ.get("CLAIMS_FILE") or os.path.join(repo, rel)
     if not os.path.exists(f):

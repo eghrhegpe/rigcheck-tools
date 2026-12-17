@@ -986,6 +986,69 @@ def _evidence_cited_in_entries(ent: str, docs: Path) -> list[str]:
     return hit
 
 
+
+
+# ── ⑧ Markdown 相对链接存在性（2026-12-17 加）────────────────────────────────────
+# 盲区：原有死链判据（walk_evidence / scan_unsettled）只认「裸路径证据指针」，
+#   `[docs/700](../../../../docs/700-xxx.md)` 这种 markdown 相对链接完全不查——
+#   归档搬家后 11 条真死链零检出（docslint 仍判 0 问题）。这里只判本地相对链接：
+#   http(s)/mailto/# 锚点跳过；不含 `.` 也不含 `/` 的裸标识（如 B 站 BV 号）跳过；
+#   围栏代码块内的示例链接不算；docs/_archive/ 历史层不算（它的死链由证据指针闸门管）。
+_MD_LINK_RE = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'][^)]*[\"'])?\s*\)")
+
+
+def _md_link_problems(root: Path, p: Path, only_lines=None) -> list:
+    from urllib.parse import unquote
+    try:
+        text = p.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    out = []
+    in_fence = False
+    for i, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if only_lines is not None and i not in only_lines:
+            continue
+        for m in _MD_LINK_RE.finditer(line):
+            t = m.group(1).strip()
+            if not t or t.startswith(("#", "http://", "https://", "mailto:", "tel:", "data:", "/")):
+                continue
+            if "/" not in t and "." not in t:
+                continue          # 裸标识（BV 号等），不是文件路径
+            t_clean = unquote(t.split("#", 1)[0].split("?", 1)[0])
+            if not t_clean:
+                continue
+            target = (p.parent / t_clean).resolve()
+            if not target.exists():
+                try:
+                    relp = p.relative_to(root).as_posix()
+                except ValueError:
+                    relp = str(p)
+                out.append(
+                    f"{relp}:{i} 相对链接失效 `{t}`（解析为 `{target}` 不存在）——"
+                    f"目标归档/改名后改指 `_archive/...`，或正文自陈并给出复核命令")
+    return out
+
+
+def _active_md_files(root: Path) -> list:
+    """现役层 md：docs/（不含 _archive/）与 .agents/skills/。"""
+    files = []
+    docs = root / "docs"
+    if docs.is_dir():
+        for p in sorted(docs.rglob("*.md")):
+            if "_archive" in p.relative_to(docs).parts:
+                continue
+            files.append(p)
+    skills = root / ".agents" / "skills"
+    if skills.is_dir():
+        files.extend(sorted(skills.rglob("*.md")))
+    return files
+
+
 def lint(root: Path):
     root = Path(root).resolve()
     docs = root / "docs"
@@ -1209,6 +1272,10 @@ def lint(root: Path):
             problems.append(f"docs/_archive/INDEX.md:{i} 清单条目 `{m.group(1)}` 是裸文件名"
                             f"（GitHub 渲染成代码文本点不动）→ run.py docslint --fix 一键链接化")
 
+    # ⑧ Markdown 相对链接存在性（现役层：docs/ 非 _archive + .agents/skills/）
+    for p in _active_md_files(root):
+        problems.extend(_md_link_problems(root, p))
+
     return problems, infos
 
 
@@ -1316,6 +1383,18 @@ def lint_staged(root: Path, rels: list):
         problems.extend(_lint_refs(p, root, idx, dup, only_lines=only))
     if long_n:
         infos.append(f"{long_n} 篇头部「摘要」超 160 字（建议压短；超 240 字已拦）")
+    # ⑧ Markdown 相对链接（只判本次改动新增行；新文件全判；_archive/ 不算）
+    for rel in sorted(rels):
+        p = root / rel
+        if not p.is_file() or p.suffix.lower() not in (".md", ".markdown"):
+            continue
+        rp = p.relative_to(root).as_posix()
+        if rp.startswith("docs/_archive/"):
+            continue
+        if not (rp.startswith("docs/") or rp.startswith(".agents/skills/")):
+            continue
+        only_ln = None if rel in newf else _added_linenos(root, rel)
+        problems.extend(_md_link_problems(root, p, only_ln))
     return problems, infos
 
 
