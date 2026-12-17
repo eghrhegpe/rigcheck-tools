@@ -249,10 +249,25 @@ def main(argv=None) -> int:
         if o.get("hair-chain"):
             args += ["--hair-chain", o["hair-chain"], "--segments", str(o.get("segments") or rp.HAIR_SEGMENTS)]
         rc = part_split.main(args)
+        split_tool = "part_split"
+        if rc == 2 and not o.get("no-zone-fallback"):
+            # 单壳整模（蕾娜混元 v1 实测 29,813 顶点单连通壳）：按连通岛拆只能出 1 件，
+            # part_split 拒跑。仓库早有 zone_split（主导骨族+高度带切件，run.py bindchain
+            # --split auto 用的就是它）——这里自动续上，免得人再自己摸另一条命令。
+            print("FLOW split：part_split 拒跑（rc=2，单壳整模）→ 自动改走 zone_split（主导骨族+高度带）")
+            import zone_split as _zs
+            zjson = os.path.join(work, "01_parts_zones.json")
+            zrc = _zs.main(["--out", parts_path, "--json", zjson])
+            if zrc != 0:
+                print(f"FLOW split 失败：part_split rc=2，zone_split rc={zrc}", file=sys.stderr)
+                return _flow_exit(zrc or 1, vm.from_gate(zrc or 1, "zone_split"), "split")
+            rc = 0
+            split_tool = "zone_split"
         if rc != 0:
             print(f"FLOW split 失败 rc={rc}", file=sys.stderr)
             return _flow_exit(rc, vm.from_gate(rc, "part_split"), "split")
-        manifest["stages"].append({"stage": "split", "tool_rev": part_split.PART_SPLIT_REV,
+        manifest["stages"].append({"stage": "split", "tool": split_tool,
+                                   "tool_rev": part_split.PART_SPLIT_REV if split_tool == "part_split" else None,
                                    "params": {k: o.get(k) for k in ("hair-chain", "segments")},
                                    "out": parts_path, "sha256": _sha256(parts_path)})
         print(f"FLOW split -> {parts_path} sha={_sha256(parts_path)}")
