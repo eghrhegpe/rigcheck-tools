@@ -162,7 +162,7 @@ def build_projected_direction_field(V, F, face_ids, direction):
     return D
 
 def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.0, target_v_scale=0.6,
-                    corner_nodes=None):
+                    corner_nodes=None, target_uv_dirs=None, pin_uv_dir=None):
     """解单 chart 的方向约束 LSCM；返回 dict(uv=节点→uv, vid, vertex_of_node, root, tip, slen, lam, g_target)。
 
     节点口径：
@@ -173,6 +173,8 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
       r1 = ux - vy, r2 = uy + vx（权重 sqrt(area)）
       direction: Du=0, Dv=g_target（权重 sqrt(lam*area)）
       两针：root (u=0,v=0), tip (u=0,v=pin_weight*target_v_scale*slen)，权重 pin_weight。
+      `target_uv_dirs`（默认 None）：None = Parallel 模式，目标方向恒为 +UV V；
+      也可传 {face_id: (tx, ty)} 指定每面 UV 目标单位方向（如 Radial 模式的逐面径向）。
     不修改输入几何/UV；无有效三角返回 None。
     """
     from scipy import sparse
@@ -263,10 +265,16 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
         wd = (lam * area) ** 0.5
         dx, dy = dloc
         dg = [dx * gxs[j] + dy * gys[j] for j in range(3)]
+        if target_uv_dirs is None:
+            tx, ty = 0.0, 1.0
+        else:
+            tv = np.asarray(target_uv_dirs[int(fi)], dtype=float)
+            tn = float(np.linalg.norm(tv))
+            tx, ty = (tv[0] / tn, tv[1] / tn) if tn > 1e-12 else (0.0, 1.0)
         ent = [(ids[j], wd * dg[j]) for j in range(3)]
-        add_entries(ent, 0.0)
+        add_entries(ent, wd * g_target * tx)
         ent = [(nv + ids[j], wd * dg[j]) for j in range(3)]
-        add_entries(ent, wd * g_target)
+        add_entries(ent, wd * g_target * ty)
     verts_of_vid = np.array([node_vertex[t] for t in vid], dtype=int)
     svals = np.array([s[node_vertex[t]] for t in vid])
     svals = np.where(np.isfinite(svals), svals, V[verts_of_vid, 1] * -1 + 10)
@@ -276,10 +284,26 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
         i_tip = int(np.argmax(np.linalg.norm(V[verts_of_vid] - V[verts_of_vid[i_root]], axis=1)))
     slen = max(float(svals[i_tip] - svals[i_root]), 0.02)
     wpin = pin_weight
+    if pin_uv_dir is None:
+        if target_uv_dirs is None:
+            px, py = 0.0, 1.0
+        else:
+            acc = np.zeros(2)
+            for tv in target_uv_dirs.values():
+                tv = np.asarray(tv, dtype=float)
+                tn = float(np.linalg.norm(tv))
+                if tn > 1e-12:
+                    acc += tv / tn
+            pn = float(np.linalg.norm(acc))
+            px, py = (acc[0] / pn, acc[1] / pn) if pn > 0.15 else (0.0, 1.0)
+    else:
+        pv = np.asarray(pin_uv_dir, dtype=float)
+        pn = float(np.linalg.norm(pv))
+        px, py = (pv[0] / pn, pv[1] / pn) if pn > 1e-12 else (0.0, 1.0)
     add_entries([(i_root, wpin)], 0.0)
     add_entries([(nv + i_root, wpin)], 0.0)
-    add_entries([(i_tip, wpin)], 0.0)
-    add_entries([(nv + i_tip, wpin)], wpin * target_v_scale * slen)
+    add_entries([(i_tip, wpin)], wpin * target_v_scale * slen * px)
+    add_entries([(nv + i_tip, wpin)], wpin * target_v_scale * slen * py)
     A = sparse.coo_matrix((vals, (rows, cols)), shape=(row, 2 * nv)).tocsr()
     b = np.array(rhs)
     H = (A.T @ A).tocsc()
@@ -290,3 +314,184 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
     uv = {vid[i]: np.array([x[i], x[nv + i]]) for i in range(nv)}
     return dict(uv=uv, vid=vid, vertex_of_node={t: node_vertex[t] for t in vid},
                 root=vid[i_root], tip=vid[i_tip], slen=slen, lam=lam, g_target=g_target)
+
+
+def _circle_fit_center(pts):
+    """Kasa 代数圆拟合；points 不足或退化返回 None。"""
+    pts = np.asarray(pts, dtype=float)
+    if len(pts) < 3:
+        return None
+    x = pts[:, 0]
+    y = pts[:, 1]
+    A = np.c_[2.0 * x, 2.0 * y, np.ones(len(x))]
+    b = x * x + y * y
+    try:
+        sol, *_ = np.linalg.lstsq(A, b, rcond=None)
+    except Exception:
+        return None
+    if not np.all(np.isfinite(sol)):
+        return None
+    return np.array([sol[0], sol[1]], dtype=float)
+
+
+def _boundary_loops(F, FT, faces):
+    """按 UV 角点编号取 chart 边界环（每条边仅出现一次）；bow-tie 处优雅截断。"""
+    edges = {}
+    for fi in sorted(int(x) for x in faces):
+        ft = [int(t) for t in FT[fi]]
+        n = len(ft)
+        for k in range(n):
+            a, b = ft[k], ft[(k + 1) % n]
+            key = (a, b) if a < b else (b, a)
+            edges[key] = edges.get(key, 0) + 1
+    bnd = [e for e, c in edges.items() if c == 1]
+    adj = collections.defaultdict(list)
+    for a, b in bnd:
+        adj[a].append(b)
+        adj[b].append(a)
+    seen = set()
+    loops = []
+    for st in sorted(adj):
+        if st in seen:
+            continue
+        loop = [st]
+        seen.add(st)
+        cur = st
+        prev = None
+        while True:
+            nxts = [x for x in adj[cur] if x != prev and x not in seen]
+            if not nxts:
+                break
+            prev, cur = cur, nxts[0]
+            loop.append(cur)
+            seen.add(cur)
+        if len(loop) >= 3:
+            loops.append(loop)
+    return loops
+
+
+def fit_uv_radial_center(VT, F, FT, faces):
+    """从 UV chart 边界估计扇环形（radial）参数化中心。
+
+    做法：沿边界环滑动窗口（窗口 = max(5, 环长//10)）做局部 Kasa 圆拟合；只收
+    半径残差小的弧段窗口（直线侧边/折线被天然过滤），取窗口圆心的中位数；
+    无有效窗口时退回全边界圆拟合。对同心扇环/锥台展开可恢复扇环中心。
+    """
+    faces = sorted(int(x) for x in faces)
+    loops = _boundary_loops(F, FT, faces)
+    centers = []
+    for loop in loops:
+        n = len(loop)
+        win = max(5, n // 10)
+        if n < win:
+            continue
+        for start in range(n):
+            pts = VT[[loop[(start + k) % n] for k in range(win)]]
+            c = _circle_fit_center(pts)
+            if c is None or not np.all(np.isfinite(c)):
+                continue
+            r = np.linalg.norm(pts - c, axis=1)
+            rm = float(r.mean())
+            if rm <= 1e-12 or float(r.std()) > 0.08 * rm:
+                continue
+            centers.append(c)
+    if centers:
+        return np.median(np.asarray(centers, dtype=float), axis=0)
+    # 回退：全部边界点圆拟合（或均值）
+    bnd = sorted({x for loop in loops for x in loop})
+    if len(bnd) >= 3:
+        c = _circle_fit_center(VT[bnd])
+        if c is not None:
+            return c
+        return VT[bnd].mean(0)
+    pts = VT[sorted({int(t) for fi in faces for t in FT[fi]})]
+    return pts.mean(0) if len(pts) else np.zeros(2)
+
+def radial_target_dirs(VT, F, FT, faces, center=None):
+    """为径向模式生成逐面 UV 目标方向 {(face_id): (tx, ty)} 与所用中心。"""
+    faces = sorted(int(x) for x in faces)
+    if center is None:
+        center = fit_uv_radial_center(VT, F, FT, faces)
+    c = np.asarray(center, dtype=float)
+    dirs = {}
+    for fi in faces:
+        uv = VT[[int(t) for t in FT[fi]]]
+        cen = uv.mean(0) - c
+        n = float(np.linalg.norm(cen))
+        dirs[int(fi)] = (cen[0] / n, cen[1] / n) if n > 1e-12 else (0.0, 1.0)
+    return dirs, c
+
+
+def evaluate_radial_alignment(V, VT, F, FT, faces, D_map, center=None):
+    """按 UV 扇环径向评价 3D 方向场的对齐度（Radial 目标模式）。
+
+    与 `uv_semantic_core.chart_metrics` 的 Parallel 口径（jd 与 +V 点积）平行：
+    这里逐面取 UV 面积加权平均 jd，与面 UV 质心相对扇环中心 c 的径向单位向量点积，
+    按 3D 面积加权求 dir_cons / reverse_frac。
+    """
+    from uv_semantic_core import face_uv_dir
+    faces = sorted(int(x) for x in faces)
+    if center is None:
+        center = fit_uv_radial_center(VT, F, FT, faces)
+    c = np.asarray(center, dtype=float)
+    acc = 0.0
+    rev = 0.0
+    wsum = 0.0
+    area3 = 0.0
+    for fi in faces:
+        f = F[fi]
+        ft = [int(t) for t in FT[fi]]
+        uv = VT[ft]
+        p = [V[int(v)] for v in f]
+        a3 = 0.0
+        jacc = np.zeros(2)
+        jw = 0.0
+        for k in range(1, len(f) - 1):
+            jd, ar, _ = face_uv_dir(p[0], p[k], p[k + 1], uv[0], uv[k], uv[k + 1], D_map[int(fi)])
+            jacc += ar * jd
+            jw += ar
+            a3 += ar
+        area3 += a3
+        if jw <= 1e-15:
+            continue
+        jn = float(np.linalg.norm(jacc))
+        if jn <= 1e-12:
+            continue
+        cen = uv.mean(0) - c
+        rn = float(np.linalg.norm(cen))
+        if rn <= 1e-12:
+            continue
+        rdir = cen / rn
+        dot = float((jacc / jn) @ rdir)
+        acc += a3 * dot
+        rev += a3 * (dot < 0.0)
+        wsum += a3
+    if wsum <= 1e-15:
+        return dict(faces=len(faces), area3=area3, dir_cons=0.0, reverse_frac=1.0,
+                    center=[float(c[0]), float(c[1])])
+    return dict(faces=len(faces), area3=float(area3),
+                dir_cons=float(acc / wsum), reverse_frac=float(rev / wsum),
+                center=[float(c[0]), float(c[1])])
+
+
+def solve_radial_lscm(V, F, FT, faces, D_map, s, init_vt, center=None, iters=2, **kw):
+    """Radial 目标模式的迭代方向 LSCM。
+
+    从初始 UV（如原始扇环）估计/复用扇环中心，每轮按当前 UV 质心计算逐面径向目标方向
+    `target_uv_dirs` 后调用 `solve_dir_lscm`；`iters=1` 即冻结初始径向目标求解一轮。
+    返回最后一次求解结果并附加 `center` / `iters` / `uv`。
+    """
+    res = None
+    c = None if center is None else np.asarray(center, dtype=float)
+    cur_vt = np.array(init_vt, dtype=float, copy=True)
+    for it in range(max(1, int(iters))):
+        dirs, c = radial_target_dirs(cur_vt, F, FT, faces, center=c)
+        res = solve_dir_lscm(V, F, faces, D_map, s, target_uv_dirs=dirs, **kw)
+        if res is None:
+            return None
+        cur_vt = np.array(init_vt, dtype=float, copy=True)
+        for nd, uv in res['uv'].items():
+            cur_vt[int(nd)] = uv
+    res['center'] = [float(c[0]), float(c[1])]
+    res['iters'] = int(max(1, int(iters)))
+    return res

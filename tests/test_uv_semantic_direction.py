@@ -75,13 +75,50 @@ def t_solve_dir_lscm_aligns_uv_and_is_finite():
     assert fs['flips'] == 0, fs
 
 
+
+def t_solve_radial_lscm_synthetic_fan():
+    # 3D 平面 x∈[0,1]（径向）、y∈[0,1]（角向），UV 为极坐标扇环；D 沿 3D +x。
+    nr, nt = 4, 4
+    V = np.array([[i / (nr - 1), j / (nt - 1), 0.0] for i in range(nr) for j in range(nt)], float)
+    F = []
+    for i in range(nr - 1):
+        for j in range(nt - 1):
+            F.append([i * nt + j, (i + 1) * nt + j, (i + 1) * nt + j + 1, i * nt + j + 1])
+    F = np.array(F, dtype=object)
+    VT = []
+    for i in range(nr):
+        r = 1.0 + 0.3 * i / (nr - 1)
+        for j in range(nt):
+            th = 0.4 * j / (nt - 1)
+            VT.append([r * np.cos(th), r * np.sin(th)])
+    VT = np.array(VT, float)
+    FT = [np.array(f, int) for f in F]
+    faces = list(range(len(F)))
+    D = {fi: np.array([1.0, 0.0, 0.0]) for fi in faces}
+    s = np.zeros(len(V))
+    for i in range(nr):
+        for j in range(nt):
+            s[i * nt + j] = i / (nr - 1)
+    c = sd.fit_uv_radial_center(VT, F, FT, faces)
+    res = sd.solve_radial_lscm(V, F, FT, faces, D, s, VT, center=c, iters=2,
+                               lam=0.5, corner_nodes=FT)
+    assert res is not None and 'center' in res and res['iters'] == 2
+    vt = VT.copy()
+    for nd, uv in res['uv'].items():
+        vt[int(nd)] = uv
+    rad = sd.evaluate_radial_alignment(V, vt, F, FT, faces, D, center=res['center'])
+    assert rad['dir_cons'] > 0.85, rad
+    fs = core.flip_stats_map(V, F, faces, res['uv'], zero_tol=0.0, inclusive_zero=True)
+    assert fs['flips'] == 0, fs
+
 def main():
     fns = (t_growth_field_default_top_seeds_point_down,
            t_growth_field_explicit_roots_flip_direction_and_validate,
            t_solve_dir_lscm_aligns_uv_and_is_finite,
            t_projected_direction_field_basic,
            t_solve_dir_lscm_corner_nodes_split_seam,
-           t_solve_dir_lscm_default_path_unchanged)
+           t_solve_dir_lscm_default_path_unchanged,
+           t_solve_radial_lscm_synthetic_fan)
     for fn in fns:
         fn()
         print("PASS", fn.__name__)
