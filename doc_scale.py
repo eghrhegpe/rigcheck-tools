@@ -26,34 +26,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from core.docs_scope import corpus_files  # noqa: E402
 from proc_io import read_json_dict  # noqa: E402
 
 BASELINE_PATH = HERE / "doc_scale_baseline.json"
 LONG_DOC = 1200          # 单篇超长提示线（仅提示，不拦）
 TOP_N = 12
 
-_CORPUS_GLOBS = (("docs", "*.md"), (".agents/skills", "**/*.md"))
-_EXTRA_FILES = ("AGENTS.md", "ACTIVE.md", "README.md")
 _SERVICE_RE = re.compile(r"^>\s*服役[：:]\s*(现役|证据|归档)", re.M)
 _CLASSES = ("现役", "证据", "归档", "无头", "skill")
 
 
 def corpus(root: Path) -> list[Path]:
-    root = Path(root)
-    files = set()
-    for sub, pat in _CORPUS_GLOBS:
-        base = root / sub
-        if not base.is_dir():
-            continue
-        for p in base.glob(pat):
-            if sub == "docs" and "_archive" in p.parts:
-                continue
-            files.add(p)
-    for name in _EXTRA_FILES:
-        p = root / name
-        if p.is_file():
-            files.add(p)
-    return sorted(files)
+    return corpus_files(root)
 
 
 def _cls_of(rel: str, text: str) -> str:

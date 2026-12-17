@@ -36,6 +36,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from core.docs_scope import corpus_files  # noqa: E402
 from proc_io import read_json_dict  # noqa: E402
 
 BASELINE_PATH = HERE / "termlint_baseline.json"
@@ -65,8 +66,6 @@ _QUOTES_OPEN = "「『“\"'‘"
 _QUOTES_CLOSE = "」』”\"'’"
 
 # 判哪些文件：docs 现役（_archive 是归档桶，按 017 不改写）+ skill references + 三份入口
-_CORPUS_GLOBS = (("docs", "*.md"), (".agents/skills", "**/*.md"))
-_EXTRA_FILES = ("AGENTS.md", "ACTIVE.md", "README.md")
 
 
 def _strip_inline_code(line: str) -> str:
@@ -122,22 +121,7 @@ def scan_text(text: str) -> list[dict]:
 
 
 def corpus(root: Path) -> list[Path]:
-    root = Path(root)
-    files = set()
-    for sub, pat in _CORPUS_GLOBS:
-        base = root / sub
-        if base.is_dir():
-            for p in base.glob(pat):
-                if sub == "docs" and p.name == "README.md":
-                    continue
-                if sub == "docs" and "_archive" in p.parts:
-                    continue
-                files.add(p)
-    for name in _EXTRA_FILES:
-        p = root / name
-        if p.is_file():
-            files.add(p)
-    return sorted(files)
+    return corpus_files(root, skip_docs_readme=True)
 
 
 def _rel(root: Path, p: Path) -> str:

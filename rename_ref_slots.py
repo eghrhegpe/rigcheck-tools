@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import slots
+from core.cli import run_root_write
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 RENAMES = [("原始立绘", "权威源立绘"), ("views", "三视图输入源")]
@@ -104,9 +105,4 @@ def run(root: Path, write: bool) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-    args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    sys.exit(run(Path(args[0] if args else "."), "--write" in sys.argv))
+    raise SystemExit(run_root_write(run))

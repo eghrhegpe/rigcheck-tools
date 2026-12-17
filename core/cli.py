@@ -230,3 +230,13 @@ def root_write_parser(description):
     ap.add_argument("root", help="资产树根")
     ap.add_argument("--write", action="store_true", help="落盘（默认干跑）")
     return ap
+
+
+def run_root_write(run, argv=None):
+    """`script.py [root] [--write]` 共享主入口：UTF-8 stdio → `run(Path(root), write)` 返回退出码。"""
+    from pathlib import Path
+    from proc_io import ensure_utf8_stdio
+    ensure_utf8_stdio()
+    argv = list(_sys.argv[1:] if argv is None else argv)
+    args = [a for a in argv if not a.startswith("-")]
+    return run(Path(args[0] if args else "."), "--write" in argv)

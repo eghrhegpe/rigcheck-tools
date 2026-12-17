@@ -261,6 +261,26 @@ def probe(path):
     return out
 
 
+def emit_report(r, path_name, strict=False, rev=None):
+    """打印眼部 UV 岛探针报告；strict 且命中纯贴图眼时返回 2（CLI 与 run.py eyeprobe 共用）。"""
+    rev = REV if rev is None else rev
+    print(f"== 眼部 UV 岛探针 {path_name} (rev {rev}) ==")
+    for row in r["readings"]:
+        if row.get("kind") != "band":
+            continue
+        print(f"  头部件 {row['name']}（{row['picked_by']}；眼带 Y {row['eye_band']}）")
+        print("  眼带内各件占比：" + "、".join(f"{p['name']} {p['share']:.0%}"
+                                        for p in row["parts_in_band"][:4]))
+        if "face_eye_uv_span" in row:
+            print(f"  脸件眼带 UV 跨度 {row['face_eye_uv_span']}（摊满 0–1 = 画在 atlas 上）")
+    for f in r["findings"]:
+        print(f"  {f['level']:<4} {f['code']:<24} {f['msg']}")
+    print(f"  判读 {r['verdict']}")
+    if strict and r["verdict"] == "EYE_PAINTED_NO_ISLAND":
+        return 2
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -283,21 +303,7 @@ def main(argv=None):
     if json_out:
         Path(json_out).parent.mkdir(parents=True, exist_ok=True)
         Path(json_out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"== 眼部 UV 岛探针 {Path(path).name} (rev {REV}) ==")
-    for row in r["readings"]:
-        if row["kind"] != "band":
-            continue
-        print(f"  头部件 {row['name']}（{row['picked_by']}；眼带 Y {row['eye_band']}）")
-        print("  眼带内各件占比：" + "、".join(f"{p['name']} {p['share']:.0%}"
-                                        for p in row["parts_in_band"][:4]))
-        if "face_eye_uv_span" in row:
-            print(f"  脸件眼带 UV 跨度 {row['face_eye_uv_span']}（摊满 0–1 = 画在 atlas 上）")
-    for f in r["findings"]:
-        print(f"  {f['level']:<4} {f['code']:<24} {f['msg']}")
-    print(f"  判读 {r['verdict']}")
-    if strict and r["verdict"] == "EYE_PAINTED_NO_ISLAND":
-        return 2
-    return 0
+    return emit_report(r, Path(path).name, strict)
 
 
 if __name__ == "__main__":
