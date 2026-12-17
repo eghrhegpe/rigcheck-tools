@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6393,
-  "total_lines": 40727
+  "total_lines": 38685
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -636,10 +636,6 @@
    "cls": "证据",
    "lines": 124
   },
-  "docs/1113-hair_follow_conditions_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 100
-  },
   "docs/1114-vrm_springbone_feasibility_2026-12-07.md": {
    "cls": "证据",
    "lines": 245
@@ -688,133 +684,17 @@
    "cls": "证据",
    "lines": 334
   },
-  "docs/1127-cut_plane_first_cut_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 73
-  },
-  "docs/1128-hair_attribution_v2_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 88
-  },
-  "docs/1129-hair_ang50_hand_correction_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 59
-  },
   "docs/113-seedsan_baseline_tripo_rig_2026-11-28.md": {
    "cls": "证据",
    "lines": 69
-  },
-  "docs/1130-v2_criteria_layered_parts_closed_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/1131-unresolved_five_rounds_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 85
-  },
-  "docs/1132-island52_classify_w0_checks_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/1133-verdict42_w0_three_states_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/1134-green_zone_closeup_and_uvsplit_edges_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 62
-  },
-  "docs/1135-mip_preview_v2_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 50
-  },
-  "docs/1136-hair_seam_3d_distribution_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 47
   },
   "docs/1137-asset_contract_five_checks_2026-12-07.md": {
    "cls": "证据",
    "lines": 218
   },
-  "docs/1138-w0_deltae_first_pass_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 67
-  },
-  "docs/1139-w0_verdict_2k_structural_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 79
-  },
   "docs/114-fbx_vs_glb_export_2026-11-29.md": {
    "cls": "证据",
    "lines": 66
-  },
-  "docs/1140-repack_gain_and_split_atlas_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 70
-  },
-  "docs/1141-a2_quantified_acceptance_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 69
-  },
-  "docs/1142-a2_pack_bake_run_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/1143-asset_source_confirmation_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 43
-  },
-  "docs/1144-w0_render_fixed_4k_plus_mip4_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 44
-  },
-  "docs/1145-ai_shattered_asset_sop_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 62
-  },
-  "docs/1146-w0_evidence_correction_v3_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 68
-  },
-  "docs/1147-hair_c_procedural_proto_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 38
-  },
-  "docs/1148-hair_b_base_underlay_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 49
-  },
-  "docs/1149-hair_npr_proto_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 36
-  },
-  "docs/1150-npr_first_sop_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 49
-  },
-  "docs/1151-hair_texture_semantics_correction_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 52
-  },
-  "docs/1152-hair_skin_inpaint_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 101
-  },
-  "docs/1153-hair_split_scheme_compare_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 65
-  },
-  "docs/1154-hair_geometry_extraction_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 70
-  },
-  "docs/1155-hair_a1_atlas_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 76
-  },
-  "docs/1156-hair_a2_split_impact_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 42
   },
   "docs/1157-tiered_test_conclusion_rationale_2026-12-08.md": {
    "cls": "证据",
@@ -823,22 +703,6 @@
   "docs/116-tripo_mesh_redo_line_2026-11-29.md": {
    "cls": "证据",
    "lines": 82
-  },
-  "docs/1160-hair_a3_shell_and_head_reroot_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 53
-  },
-  "docs/1161-hair_cut_cli_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 72
-  },
-  "docs/1162-hair_cut_face442_and_shell_optional_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 72
-  },
-  "docs/1163-fanai_face_fixture_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 59
   },
   "docs/1164-visual_tool_inventory_2026-12-08.md": {
    "cls": "证据",
@@ -1092,6 +956,10 @@
    "cls": "证据",
    "lines": 41
   },
+  "docs/2026-12-07-hair_w0_semantics.md": {
+   "cls": "证据",
+   "lines": 66
+  },
   "docs/2026-12-08-bind_pipeline_hub.md": {
    "cls": "证据",
    "lines": 59
@@ -1107,6 +975,10 @@
   "docs/2026-12-08-hair_a_prime_hub.md": {
    "cls": "证据",
    "lines": 52
+  },
+  "docs/2026-12-08-hair_npr_extract_cli.md": {
+   "cls": "证据",
+   "lines": 55
   },
   "docs/2026-12-08-intake_delivery_hub.md": {
    "cls": "证据",
