@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6366,
-  "total_lines": 48034
+  "total_lines": 47219
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -334,7 +334,7 @@
   },
   "docs/100-AUTORIG_TRIALS.md": {
    "cls": "证据",
-   "lines": 327
+   "lines": 230
   },
   "docs/1001-multi_outfit_delivery_schema_2026-12-01.md": {
    "cls": "证据",
@@ -1138,7 +1138,7 @@
   },
   "docs/127-ref_overlay_2026-11-29.md": {
    "cls": "证据",
-   "lines": 320
+   "lines": 105
   },
   "docs/129-rig_mesh_frame_check_2026-11-29.md": {
    "cls": "证据",
@@ -1346,7 +1346,7 @@
   },
   "docs/712-topology_b_chi_readouts_2026-12-01.md": {
    "cls": "证据",
-   "lines": 301
+   "lines": 108
   },
   "docs/713-outfit_local_gen_src_support_2026-12-01.md": {
    "cls": "证据",
@@ -1430,7 +1430,7 @@
   },
   "docs/755-koharu_tripo_split_bind_capability_2026-12-05.md": {
    "cls": "证据",
-   "lines": 419
+   "lines": 109
   },
   "docs/756-viewer_boot_cross_platform_2026-12-05.md": {
    "cls": "证据",
