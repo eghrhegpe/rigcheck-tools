@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 29407
+  "total_lines": 28769
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -444,53 +444,17 @@
    "cls": "证据",
    "lines": 112
   },
-  "docs/1079-入库链历史问题与改进_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 55
-  },
   "docs/1080-参照骨位落地与关节表.md": {
    "cls": "证据",
    "lines": 247
-  },
-  "docs/1081-权重算法四代对照.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/1082-最差边判词与跨件投票单源.md": {
-   "cls": "证据",
-   "lines": 60
-  },
-  "docs/1083-三个候选的实测与应变比口径.md": {
-   "cls": "证据",
-   "lines": 55
   },
   "docs/1085-pmx_baseline_band_2026-12-08.md": {
    "cls": "证据",
    "lines": 178
   },
-  "docs/1095-rigfit有账是判据在按名字认人_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 110
-  },
-  "docs/1097-diff_readout_name_byte_budget_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/1098-体检提速playbook_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 91
-  },
-  "docs/1099-split_gate_g4_eyes_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 70
-  },
   "docs/110-brief_and_shots_2026-11-28.md": {
    "cls": "证据",
    "lines": 72
-  },
-  "docs/1106-limb_leak_survey_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 122
   },
   "docs/1108-cxp_gap_task_plan_2026-12-07.md": {
    "cls": "证据",
@@ -640,6 +604,10 @@
    "cls": "证据",
    "lines": 66
   },
+  "docs/2026-12-07-intake_ledger_doctor_limb_leak.md": {
+   "cls": "证据",
+   "lines": 30
+  },
   "docs/2026-12-07-springbone_feasibility.md": {
    "cls": "证据",
    "lines": 38
@@ -759,6 +727,10 @@
   "docs/2026-12-10-脚本大统一方案.md": {
    "cls": "证据",
    "lines": 127
+  },
+  "docs/2026-12-11-weight_zone_algorithm_v3.md": {
+   "cls": "证据",
+   "lines": 27
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
    "cls": "证据",
