@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 31427
+  "total_lines": 31152
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -420,10 +420,6 @@
    "cls": "证据",
    "lines": 55
   },
-  "docs/1058-薄片判据改成厚度_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 80
-  },
   "docs/1060-papers_and_feasibility_2026-12-06.md": {
    "cls": "证据",
    "lines": 79
@@ -555,10 +551,6 @@
   "docs/119-route_generation_part_policy_2026-11-29.md": {
    "cls": "证据",
    "lines": 129
-  },
-  "docs/1197-white_model_vs_uv_relationship_2026-12-09.md": {
-   "cls": "证据",
-   "lines": 66
   },
   "docs/1199-绑定阶段共享脚本清单.md": {
    "cls": "证据",
@@ -764,6 +756,10 @@
    "cls": "证据",
    "lines": 79
   },
+  "docs/2026-12-09-white_model_uv_blindness_and_thin_sheet.md": {
+   "cls": "证据",
+   "lines": 25
+  },
   "docs/2026-12-09-易混部位统一摸排.md": {
    "cls": "证据",
    "lines": 74
@@ -907,10 +903,6 @@
   "docs/734-part_prompt_landscape_2026-12-02.md": {
    "cls": "证据",
    "lines": 107
-  },
-  "docs/736-eye_pixel_budget_hair_face_split_2026-12-02.md": {
-   "cls": "证据",
-   "lines": 154
   },
   "docs/740-dist_deliverable_split_2026-12-04.md": {
    "cls": "证据",
