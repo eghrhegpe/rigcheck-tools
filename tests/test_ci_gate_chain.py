@@ -66,7 +66,7 @@ def main():
     # 且最后要有一个 if: always() 的汇总裁定，否则又会退回「修一个露一个」。
     import yaml
     wf = yaml.safe_load(text)
-    for job in ("gate", "bpy-bind"):
+    for job in ("gate-checks", "regression", "bpy-bind"):
         cfg = wf["jobs"][job]
         if cfg.get("needs") != "checkout-refs":
             fails.append(job + " 未依赖统一的输入快照")
@@ -76,7 +76,8 @@ def main():
                     fails.append(job + " 有 checkout 未固定提交")
     ref_commands = {
         "checkout-refs": "python3 core/ci_checkout_refs.py plan",
-        "gate": "python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out gate-workspace.json",
+        "gate-checks": "python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out gate-workspace.json",
+        "regression": "python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json",
         "bpy-bind": "python3 main/_rigcheck/core/ci_checkout_refs.py record --scope binding --out binding-workspace.json",
     }
     for job, command in ref_commands.items():
@@ -84,10 +85,29 @@ def main():
             fails.append(f"{job} 缺少版本取证命令：{command}")
     if not (HERE / "core" / "ci_checkout_refs.py").is_file():
         fails.append("版本取证命令指向不存在的脚本")
-    gsteps = wf["jobs"]["gate"]["steps"]
+    jobs = wf["jobs"]
+    shard = jobs["regression"]
+    strategy = shard["strategy"]
+    if strategy.get("fail-fast") is not False or strategy["matrix"].get("shard") != [1, 2, 3]:
+        fails.append("CI 回归须三分片独立运行、分片失败不取消其它分片")
+    shard_runs = [step.get("run", "") for step in shard["steps"]]
+    if not any('testrun.py --shard "$SHARD" --json' in cmd for cmd in shard_runs):
+        fails.append("CI 回归分片缺全量串行入口或 JSON")
+    if any("--jobs" in cmd or "--quick" in cmd for cmd in shard_runs):
+        fails.append("分片内不得启用共享工作区并发或省略测试")
+    final = jobs["gate"]
+    if final.get("if") != "always()" or set(final.get("needs", [])) != {"checkout-refs", "gate-checks", "regression"}:
+        fails.append("required gate 必须总是同时汇总两路")
+    judge = final["steps"][-1]
+    if ("ci_regression.py" not in judge.get("run", "")
+            or judge.get("env", {}).get("REGRESSION_RESULT") != "${{ needs.regression.result }}"
+            or judge.get("env", {}).get("CHECKS_RESULT") != "${{ needs.gate-checks.result }}"
+            or judge.get("continue-on-error")):
+        fails.append("required gate 未强制核对三分片覆盖及两路结果")
+    gsteps = jobs["gate-checks"]["steps"]
     gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
-    if len(gated) < 20:
-        fails.append("gate job 带 id 的闸步骤只有 %d 步（continue-on-error 被删？）" % len(gated))
+    if {s["id"] for s in gated} != {f"g{n:02d}" for n in range(1, 25)}:
+        fails.append("g01–g24 门禁集合变了")
     for s in gated:
         if s.get("continue-on-error") is not True:
             fails.append("闸步骤 %s 缺 continue-on-error: true" % s.get("id"))

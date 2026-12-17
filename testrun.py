@@ -21,7 +21,7 @@ CI 的 discover 找不到用例、这里报 PASS_INLINE n=0，两边都绿、一
     python3 testrun.py --fast --budget 30   # 给 fast 一个上界：超预算的记 SKIP(budget)，rc=2
     python3 testrun.py --list               # 只列不跑
     python3 testrun.py --json /tmp/t.json
-退出码：0 全过（含 SKIP），1 有 FAIL/ERROR，**2 预算耗尽（没跑完，绝不等于通过）**。
+退出码：0 本轮通过（含既有环境豁免），1 有 FAIL/ERROR，2 找不到所选测试或运行未完成。
 
 注：`--fast` 名字有误导——它只跳过 baseline 的 slow（约 14 个 bpy 件，占 4%），
 310 个里 296 个照跑。真正的「快」是 `--staged`。全量回归请配 `--budget` 或交给 CI。
@@ -607,6 +607,9 @@ def unbaselined_notest(report):
 
 
 def main():
+    from rigcheck_util import ensure_utf8_stdio
+
+    ensure_utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
     ap.add_argument("--single")
@@ -625,6 +628,8 @@ def main():
     ap.add_argument("--staged", action="store_true",
                     help="只跑与 staged .py 同名的 test_*.py + 三个核心（提交期用，快）")
     ap.add_argument("--json")
+    ap.add_argument("--shard", type=int, choices=(1, 2, 3),
+                    help="CI：同一全量列表按预计耗时分为三份，独立工作区内串行执行")
     ap.add_argument("--jobs", type=int, default=1,
                     help="并行子进程数。默认 1=串行。**并行会假红**：部分测试共享磁盘上的 "
                          "reports/ 与 reports/checks，同时跑会互相覆盖（实测 test_cli_json "
@@ -639,6 +644,10 @@ def main():
                          "代价每个 10~30s")
     a = ap.parse_args()
     _set_blender_mode(a)
+    from core import ci_regression
+    if a.shard and (not a.json or a.files or a.single or a.staged or a.fast or a.quick
+                    or a.jobs != 1 or a.budget or a.list or a.blender or a.known_fails):
+        ap.error("--shard 只接受全量串行的标准 CI 档，且必须写 --json")
 
     if a.single:
         rep = _single(a.single)
@@ -660,10 +669,18 @@ def main():
                     return d / name
             return ROOT / name
         paths = [_locate(f) for f in a.files]
+        missing = [f for f, path in zip(a.files, paths) if not path.is_file()]
+        if missing:
+            print(f"TESTRUN 拒绝：测试文件不存在：{'、'.join(missing)}", file=sys.stderr)
+            return 2
     else:
-        paths = (sorted(ROOT.glob("test_*.py"))
-                 + sorted((ROOT / "tests").glob("test_*.py")))
-    paths = [p for p in paths if p.exists()]
+        inventory = ci_regression.discover(ROOT)
+        if a.shard:
+            costs = {p: 10 for p in inventory if Path(p).name in DEFAULT_HEAVY}
+            costs.update({p: max(costs.get(p, 1), SLOW_TIMEOUT[Path(p).name] // 10)
+                          for p in inventory if Path(p).name in SLOW_TIMEOUT})
+            inventory = ci_regression.split(inventory, costs)[a.shard - 1]
+        paths = [ROOT / p for p in inventory]
     if a.list:
         print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")
         return 0
@@ -685,6 +702,7 @@ def main():
         wallclock_skipped = [p for p in paths if p.name in WALLCLOCK_TESTS]
         paths = [p for p in paths if p.name not in WALLCLOCK_TESTS]
     report, tally = [], {}
+    started = time.monotonic()
 
     def _one(p):
         to = SLOW_TIMEOUT.get(p.name, a.timeout)
@@ -731,6 +749,7 @@ def main():
                 retried.append(rep)
 
     for p, rep in zip(paths, report):
+        rep["path"] = (p.relative_to(ROOT) if p.is_relative_to(ROOT) else p).as_posix()
         r = rep.get("status", "ERROR")
         if a.known_fails and r in ("FAIL", "ERROR") and p.name in known:
             r = "KNOWN"
@@ -798,16 +817,20 @@ def main():
         for n in new_notest:
             print(f"  - {n}：加 assert/check，或改名（它不是测试）")
     if a.json:
-        Path(a.json).write_text(json.dumps({"tally": tally, "report": report,
-                                            "notest_new": new_notest},
-                                           ensure_ascii=False, indent=1), encoding="utf-8")
+        payload = {"tally": tally, "report": report, "notest_new": new_notest}
+        if a.shard:
+            payload.update(shard=a.shard, count=ci_regression.SHARDS, expected=inventory,
+                           elapsed_s=round(time.monotonic() - started, 2))
+        Path(a.json).write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     if tally.get("FAIL") or tally.get("ERROR") or new_notest:
         return 1
     # 「没跑成」不是通过：预算耗尽是没跑完（R19-F4 老账），
     # 缺 bpy 是环境限制（本机永远跑不了，另有 Blender 容器），其余 SKIP 原因一律按没打判据算。
     unjudged = [r for r in report
                 if r.get("status") == "SKIP" and "bpy" not in str(r.get("why") or "")]
-    if budgeted or unjudged:
+    if tally.get("TIMEOUT"):
+        print("· 有测试超时 → rc=2（没判成，不是通过）")
+    if tally.get("TIMEOUT") or budgeted or unjudged:
         if unjudged:
             print(f"· 有 {len(unjudged)} 个测试没打判据（SKIP 原因非 bpy）："
                   + " ".join(sorted(r["file"] for r in unjudged))[:160] + "  → rc=2（没判成，不是通过）")

@@ -1,0 +1,65 @@
+"""Contracts for parallel CI coverage, with negative controls."""
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import testrun
+from core import ci_regression as ci
+
+
+class TestSharding(unittest.TestCase):
+    def test_balanced_and_deterministic(self):
+        paths = [f"tests/test_{i}.py" for i in range(25)]
+        weights = {p: 7 for p in paths[:9]}
+        groups = ci.split(paths, weights)
+        self.assertEqual(groups, ci.split(paths[::-1], weights))
+        self.assertCountEqual(sum(groups, []), paths)
+        clocks = [sum(weights.get(p, 1) for p in g) for g in groups]
+        self.assertLessEqual(max(clocks) - min(clocks), 1)
+
+    def test_summary_fails_closed(self):
+        paths = ["tests/test_a.py", "tests/test_b.py", "test_c.py"]
+        pins = {k: "a" * 40 for k in ci.ROLES}
+        reports = {}
+        for n, p in enumerate(paths, 1):
+            reports[n] = ({"shard": n, "count": 3, "expected": [p],
+                           "report": [{"path": p, "status": "PASS", "_secs": 1}],
+                           "notest_new": []}, pins)
+        self.assertEqual(ci.verify(paths, pins, reports)["PASS"], 3)
+        for problem in ("missing", "wrong_PIN", "duplicate", "timeout", "new_env"):
+            with self.subTest(problem=problem):
+                rs = copy.deepcopy(reports)
+                if problem == "missing":
+                    del rs[2]
+                elif problem == "wrong_PIN":
+                    rs[2][1]["tools"] = "b" * 40
+                elif problem == "duplicate":
+                    rs[2][0]["report"][0]["path"] = paths[0]
+                elif problem == "timeout":
+                    rs[2][0]["report"][0]["status"] = "TIMEOUT"
+                else:
+                    rs[2][0]["report"][0].update(status="ENV", why="missing input")
+                with self.assertRaises(ValueError):
+                    ci.verify(paths, pins, rs)
+
+    def test_misspelled_target_and_timeout_are_nonzero(self):
+        missing = "test_intentionally_missing_ci_contract"
+        with patch.object(sys, "argv", ["testrun.py", missing]):
+            self.assertEqual(testrun.main(), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = Path(tmp) / "result.json"
+            report = {"file": "test_ci_regression.py", "status": "TIMEOUT", "n": 0, "why": ">1s"}
+            with patch.object(sys, "argv", ["testrun.py", "test_ci_regression", "--json", str(result)]), \
+                    patch.object(testrun, "_run_isolated", return_value=report):
+                self.assertEqual(testrun.main(), 2)
+            self.assertEqual(json.loads(result.read_text())["tally"]["TIMEOUT"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
