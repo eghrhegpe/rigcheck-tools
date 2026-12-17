@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27995
+  "total_lines": 27987
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -568,21 +568,9 @@
    "cls": "证据",
    "lines": 39
   },
-  "docs/2026-12-06-asset_chain_ledger_audit.md": {
+  "docs/2026-12-06-governance_ledger_and_verdict.md": {
    "cls": "证据",
-   "lines": 78
-  },
-  "docs/2026-12-06-context_guard_governance.md": {
-   "cls": "证据",
-   "lines": 76
-  },
-  "docs/2026-12-06-p4_false_green_convergence.md": {
-   "cls": "证据",
-   "lines": 71
-  },
-  "docs/2026-12-06-verdict_semantics_and_readout_contracts.md": {
-   "cls": "证据",
-   "lines": 45
+   "lines": 262
   },
   "docs/2026-12-06-viewer_pure_core_pilot.md": {
    "cls": "证据",
