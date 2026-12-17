@@ -822,7 +822,7 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
     if miss:
         problems.append(
             f"docs/{p.name}：缺头部元数据 {miss}"
-            "（旧四行：一句话/服役/来源/状态；结构化：主张/类型/前提/证据/边界/服役/状态，见 docs_meta.py）")
+            "（旧四行：摘要/服役/来源/状态（旧标签「一句话」兼容）；结构化：主张/类型/前提/证据/边界/服役/状态，见 docs_meta.py）")
         return problems, long_one
     if h["服役"] not in docs_meta.SERVICES:
         problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
@@ -851,7 +851,7 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
     n_one = len(docs_meta.claim_of(h))
     if n_one > 240:
         problems.append(
-            f"docs/{p.name}：头部「一句话」{n_one} 字 >240（索引只展示前 ~160 字，"
+            f"docs/{p.name}：头部「摘要」{n_one} 字 >240（索引只展示前 ~160 字，"
             "细节请移正文）")
     elif n_one > 160:
         long_one = True
@@ -1047,7 +1047,7 @@ def lint(root: Path):
         problems.extend(pr)
         n_long += 1 if long_one else 0
     if n_long:
-        infos.append(f"{n_long} 篇头部「一句话」超 160 字——索引只展示前 ~160 字，"
+        infos.append(f"{n_long} 篇头部「摘要」超 160 字——索引只展示前 ~160 字，"
                      "建议压成单句（超 240 字已拦）")
 
     # ⑧ 死证据指针**存量债**（2026-12-02 加 R36，R37 改为常驻体检）。
@@ -1315,7 +1315,7 @@ def lint_staged(root: Path, rels: list):
             continue
         problems.extend(_lint_refs(p, root, idx, dup, only_lines=only))
     if long_n:
-        infos.append(f"{long_n} 篇头部「一句话」超 160 字（建议压短；超 240 字已拦）")
+        infos.append(f"{long_n} 篇头部「摘要」超 160 字（建议压短；超 240 字已拦）")
     return problems, infos
 
 

@@ -11,7 +11,7 @@
 ```markdown
 # 105 · 标题
 
-> 一句话：这篇讲什么（进索引的「主张」列）
+> 摘要：这篇讲什么（旧标签「一句话」继续兼容）
 > 服役：现役 | 证据 | 归档
 > 来源：本机实跑 / B 站字幕 / 读码
 > 状态：12-02 建
@@ -51,12 +51,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 
 SERVICES = ("现役", "证据", "归档")
-KEYS = ("一句话", "服役", "来源", "状态")
+KEYS = ("摘要", "服役", "来源", "状态")
+LEGACY_SUMMARY_KEYS = ("摘要", "一句话")
 # 结构化头（2026-12-17 试点）：把「主张 / 前提 / 证据 / 边界」显式写出来，
 # 旧四行头继续兼容，不做全仓一次性迁移。
 STRUCTURED_KEYS = ("主张", "类型", "前提", "证据", "边界", "服役", "状态")
 HEADER_TYPES = ("判据", "实测", "负结果", "裁决", "教程", "调研")
-_HDR_KEYS = ("主张", "类型", "前提", "边界", "一句话", "服役", "证据", "来源", "状态")
+_HDR_KEYS = ("主张", "类型", "前提", "边界", "摘要", "一句话", "服役", "证据", "来源", "状态")
 
 # 头部键的四种常见写法都要认（2026-12-08 实测口径）：
 #   `> 一句话：`（规范）／`> **一句话**：`／`> **一句话：**`／`- 一句话：`
@@ -127,8 +128,8 @@ def is_structured(h: dict) -> bool:
 
 
 def claim_of(h: dict) -> str:
-    """索引「是什么」列的唯一来源：结构化用「主张」，旧头回落「一句话」。"""
-    return (h.get("主张") or h.get("一句话") or "").strip()
+    """索引「是什么」列的唯一来源：结构化用「主张」，旧头回落「摘要」（兼容旧标签「一句话」）。"""
+    return (h.get("主张") or h.get("摘要") or h.get("一句话") or "").strip()
 
 
 def evidence_of(h: dict) -> str:
@@ -138,8 +139,13 @@ def evidence_of(h: dict) -> str:
 
 def missing_keys(h: dict) -> list:
     """按头部所属口径返回缺失字段；混写两套字段会被判缺键。"""
-    need = STRUCTURED_KEYS if is_structured(h) else KEYS
-    return [k for k in need if not h.get(k)]
+    if is_structured(h):
+        return [k for k in STRUCTURED_KEYS if not h.get(k)]
+    out = []
+    if not any(h.get(k) for k in LEGACY_SUMMARY_KEYS):
+        out.append("摘要")
+    out += [k for k in ("服役", "来源", "状态") if not h.get(k)]
+    return out
 
 
 def placeholder_fields(h: dict) -> list:
@@ -423,7 +429,7 @@ def seed(docs_dir: Path | None = None, readme: Path | None = None, dry: bool = F
             if ln.startswith("# "):
                 at = i + 1
                 break
-        block = [f"> 一句话：{what}", f"> 服役：{svc}", f"> 来源：{src or '本机实跑'}", f"> 状态：{st or '—'}"]
+        block = [f"> 摘要：{what}", f"> 服役：{svc}", f"> 来源：{src or '本机实跑'}", f"> 状态：{st or '—'}"]
         new = lines[:at] + [""] + block + lines[at:]
         # H1 后原本紧跟空行的，去掉重复空行
         new = re.sub(r"\n{3,}", "\n\n", "\n".join(new) + ("\n" if text.endswith("\n") else "")).splitlines()
