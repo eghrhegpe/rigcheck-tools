@@ -26,6 +26,7 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
+from core.control_chain import copy_transforms_chain  # noqa: E402
 
 WORST_EDGES_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
@@ -45,22 +46,7 @@ def control_chain(arm, bone_name, depth=4):
     这里只做一件事：把「谁驱动我」这条链拉出来，交给调用方逐个试摆，
     谁能真的让目标骨移动就用谁——不猜命名，不写死 rigify 规则。
     """
-    chain, name, seen = [], bone_name, {bone_name}
-    for _ in range(depth):
-        pb = arm.pose.bones.get(name)
-        if pb is None:
-            break
-        nxt = None
-        for c in pb.constraints:
-            if c.type == "COPY_TRANSFORMS" and getattr(c, "subtarget", ""):
-                nxt = c.subtarget
-                break
-        if not nxt or nxt in seen:
-            break
-        chain.append(nxt)
-        seen.add(nxt)
-        name = nxt
-    return chain
+    return copy_transforms_chain(arm, bone_name, depth)
 
 
 def main():

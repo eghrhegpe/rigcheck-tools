@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co)
 from rigcheck_util import ensure_utf8_stdio, gate_mm  # noqa: E402
+from core.control_chain import copy_transforms_chain  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -65,21 +66,7 @@ def fk_candidates(name):
 def control_candidates(arm, bone_name, depth=4):
     """命名映射 + 沿 Copy Transforms 的 subtarget 上溯，返回去重后的候选列表。"""
     cands = [c for c in fk_candidates(bone_name) if c in arm.pose.bones]
-    chain, name, seen = [], bone_name, {bone_name}
-    for _ in range(depth):
-        pb = arm.pose.bones.get(name)
-        if pb is None:
-            break
-        nxt = None
-        for c in pb.constraints:
-            if c.type == "COPY_TRANSFORMS" and getattr(c, "subtarget", ""):
-                nxt = c.subtarget
-                break
-        if not nxt or nxt in seen:
-            break
-        chain.append(nxt)
-        seen.add(nxt)
-        name = nxt
+    chain = copy_transforms_chain(arm, bone_name, depth)
     out = []
     for c in cands + chain:
         if c not in out:
