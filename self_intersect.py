@@ -861,9 +861,12 @@ def check_file(path, *, eps_rel=DEFAULT_EPS_REL, max_candidates=MAX_CANDIDATES,
     就必须放开它——只取前 200 条数「集中在哪一段」，数到的其实是「最严重的 200 处
     在哪」，不是分布（2026-12-15 实测踩过：前 200 条 94% 落在同一高度带，全量只有 7.5%）。
     """
+    from rigcheck_util import sha256_of
+    src_sha16 = sha256_of(path, short=16)
     nv, (xs, ys, zs), faces = load(path)
     r = check_mesh((xs, ys, zs), faces, eps_rel=eps_rel, max_candidates=max_candidates,
                    max_report=max_report)
+    r["src_sha16"] = src_sha16
     r["file"] = str(path)
     return r
 

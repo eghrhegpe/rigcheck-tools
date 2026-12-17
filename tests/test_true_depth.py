@@ -298,6 +298,46 @@ class T(unittest.TestCase):
         self.assertEqual(2, len(p_all))
         self.assertTrue(meta_all["complete"])
 
+    def test_incomplete_upstream_cannot_be_formal(self):
+        tri_part = np.asarray([0, 1], dtype=np.int64)
+        row = {"face_a": 0, "face_b": 1, "depth_rel": 0.1}
+        for field, value in (("evidence_truncated", True), ("candidate_overflow", True),
+                             ("unprocessed_pairs", 12), ("evidence_defect_count", 1)):
+            with self.subTest(field=field):
+                pairs, meta = TD.collect_candidates(
+                    {"diag": 0.1, "evidence": [row], field: value}, tri_part, 5.0)
+                self.assertEqual(len(pairs), 1, "partial data remains usable for diagnostics")
+                self.assertFalse(meta["complete"])
+                self.assertIn(field, meta["incomplete_reasons"])
+        _, meta = TD.collect_candidates(
+            {"diag": 0.1, "evidence": [row], "unique_intersections": 2}, tri_part, 5.0)
+        self.assertIn("evidence_count_mismatch", meta["incomplete_reasons"])
+
+    def test_cached_evidence_needs_matching_obj_fingerprint(self):
+        import self_intersect
+        p = self._obj_with([(10, 10, 10), (30, 10, 10), (10, 30, 10)], [(9, 10, 11)])
+        report = self_intersect.check_file(p, max_candidates=None, max_report=10000)
+        self.assertEqual(report["src_sha16"], TD._sha16(p))
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "si.json"
+            cache.write_text(json.dumps(report))
+            good = TD.analyze(p, si_json=cache, write=False)["summary"]["candidate_generation"]
+            self.assertTrue(good["formal_statistics_eligible"])
+            report["evidence_truncated"] = True
+            cache.write_text(json.dumps(report))
+            partial = TD.analyze(p, si_json=cache, write=False)["summary"]["candidate_generation"]
+            self.assertFalse(partial["formal_statistics_eligible"])
+            self.assertIn("evidence_truncated", partial["incomplete_reasons"])
+            report.pop("src_sha16")
+            cache.write_text(json.dumps(report))
+            legacy = TD.analyze(p, si_json=cache, write=False)["summary"]["candidate_generation"]
+            self.assertFalse(legacy["formal_statistics_eligible"])
+            self.assertIn("source_unverified", legacy["incomplete_reasons"])
+            report["src_sha16"] = "0" * 16
+            cache.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "src_sha16"):
+                TD.analyze(p, si_json=cache, write=False)
+
     def test_mesh_health_flags_nan_and_degenerate(self):
         V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
         T = np.array([[0, 1, 2], [0, 1, 3], [0, 0, 1]], dtype=np.int64)  # 最后一枚零面积
