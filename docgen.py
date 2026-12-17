@@ -1389,6 +1389,15 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
             block_spans.append((m.start(), m.end()))
             name = m.group("name")
             if name in legacy_tools:
+                # 冻结历史快照不再重算，但「文档自洽」照样要查：表体 1074、页脚 1071
+                # 曾因整块被跳过而在 table --check 里判绿（2026-12-17 实测）。
+                if name == "tool-index":
+                    fm = _tool_footer_mismatch(text[m.start("body"):m.end("body")])
+                    if fm:
+                        problems.append(
+                            f"{doc.relative_to(root)}: 工具索引（历史快照）页脚计数自相矛盾"
+                            f"（页脚写 {fm[0]}，表体实际 {fm[1]} 行）→ 改页脚对齐表体，"
+                            f"或恢复 TOOL_CATALOG.txt 缺席后跑 `table --write` 重新生成")
                 continue
             gen = GENERATORS.get(name)
             if gen is None:

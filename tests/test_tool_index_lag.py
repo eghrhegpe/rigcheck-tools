@@ -66,6 +66,25 @@ class ToolIndexLag(unittest.TestCase):
         self.assertEqual(docgen._tool_index_only_grew(have, want), ["c.py"])
 
 
+
+class LegacyFooterSelfConsistency(unittest.TestCase):
+    """冻结的历史快照（TOOL_CATALOG.txt 已接管索引、整块被跳过）里页脚与表体仍须自洽。"""
+
+    def test_frozen_block_footer_mismatch_reported(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "_rigcheck").mkdir()
+            (root / "docs").mkdir()
+            (root / "_rigcheck" / "TOOL_CATALOG.txt").write_text("a.py\n", encoding="utf-8")
+            raw = block([A, B]).replace("（共 2 个）", "（共 1 个）")
+            text = ("# 016\n\n<!-- auto:tool-index -->\n" + raw + "<!-- /auto -->\n")
+            (root / "docs" / "016-tool_index_test.md").write_text(text, encoding="utf-8")
+            probs, _ = docgen.check(root, only=["tool-index"])
+            self.assertEqual(len(probs), 1, probs)
+            self.assertIn("页脚计数自相矛盾", probs[0])
+            self.assertIn("页脚写 1，表体实际 2", probs[0])
+
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
