@@ -912,6 +912,7 @@ split/split_gate.py
 split/split_head_body.py
 split/split_risk.py
 split/split_shots_tree.py
+split_dispatch.py
 spring_add_thigh_colliders.py
 spring_inject.py
 spring_probe.py

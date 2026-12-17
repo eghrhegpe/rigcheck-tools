@@ -36,7 +36,8 @@ import bind_audit  # noqa: E402
 import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
 import flow_args  # noqa: E402
-from part import part_split    # noqa: E402
+from part import part_split    # noqa: E402  （PART_SPLIT_REV；拆件决策统一走 split_dispatch）
+import split_dispatch  # noqa: E402  整模拆件策略唯一决策点
 import verdict_map as vm  # noqa: E402  六档影子日志（docs/1157）
 
 
@@ -245,27 +246,15 @@ def main(argv=None) -> int:
                   f"要绑已拆的件请加 --skip-split", file=sys.stderr)
             return _flow_exit(2, "input_error", "looks-split")
         parts_path = os.path.join(work, "01_parts.blend")
-        args = ["--", "--out", parts_path]
-        if o.get("hair-chain"):
-            args += ["--hair-chain", o["hair-chain"], "--segments", str(o.get("segments") or rp.HAIR_SEGMENTS)]
-        rc = part_split.main(args)
-        split_tool = "part_split"
-        if rc == 2 and not o.get("no-zone-fallback"):
-            # 单壳整模（蕾娜混元 v1 实测 29,813 顶点单连通壳）：按连通岛拆只能出 1 件，
-            # part_split 拒跑。仓库早有 zone_split（主导骨族+高度带切件，run.py bindchain
-            # --split auto 用的就是它）——这里自动续上，免得人再自己摸另一条命令。
-            print("FLOW split：part_split 拒跑（rc=2，单壳整模）→ 自动改走 zone_split（主导骨族+高度带）")
-            import zone_split as _zs
-            zjson = os.path.join(work, "01_parts_zones.json")
-            zrc = _zs.main(["--out", parts_path, "--json", zjson])
-            if zrc != 0:
-                print(f"FLOW split 失败：part_split rc=2，zone_split rc={zrc}", file=sys.stderr)
-                return _flow_exit(zrc or 1, vm.from_gate(zrc or 1, "zone_split"), "split")
-            rc = 0
-            split_tool = "zone_split"
+        zjson = os.path.join(work, "01_parts_zones.json")
+        # 决策只在 split_dispatch 一处：zone_split 先（单壳），被守卫挡回再 part_split（按岛）。
+        rc, split_tool = split_dispatch.split_inprocess(
+            parts_path, out_json=zjson, mode="auto",
+            hair_chain=o.get("hair-chain"),
+            segments=o.get("segments") or rp.HAIR_SEGMENTS)
         if rc != 0:
-            print(f"FLOW split 失败 rc={rc}", file=sys.stderr)
-            return _flow_exit(rc, vm.from_gate(rc, "part_split"), "split")
+            print(f"FLOW split 失败 rc={rc}（最后一步 {split_tool}）", file=sys.stderr)
+            return _flow_exit(rc, vm.from_gate(rc, split_tool), "split")
         manifest["stages"].append({"stage": "split", "tool": split_tool,
                                    "tool_rev": part_split.PART_SPLIT_REV if split_tool == "part_split" else None,
                                    "params": {k: o.get(k) for k in ("hair-chain", "segments")},

@@ -796,33 +796,17 @@ def cmd_bindchain(a) -> int:
     split_mode = str(getattr(a, "split", "none") or "none").lower()
     gate_target = dst
     if split_mode in ("auto", "zones", "shells"):
-        def try_split(script, out, extra):
-            r = subprocess.run([str(exe), "-b", str(dst), "--python",
-                                str(_resolve_script(script)), "--",
-                                "--out", str(out), *extra],
-                               capture_output=True, text=True)
-            return r.returncode == 0 and Path(out).exists(), r.returncode, (r.stdout + r.stderr)
-
+        # 决策只在 split_dispatch 一处（与 bind_flow 的 split 段同源）：zone_split 先，
+        # 被单壳守卫挡回（rc=2）再 part_split --merge-zones。
+        import split_dispatch
         sp_out = dst.with_name(dst.stem + "_split.blend")
         sp_json = dst.with_name(dst.stem + "_parts.json")
-        made = False
-        if split_mode in ("auto", "zones"):
-            ok, rc, log = try_split("zone_split.py", sp_out, ["--json", str(sp_json)])
-            if ok:
-                print(f"CHAIN split zones → {sp_out.name}")
-                made = True
-            elif split_mode == "zones" or rc != 2:
-                print("× split(zones) 失败：%s" % log[-400:], file=sys.stderr)
-                return 1
-            else:
-                print("CHAIN split zones 被单壳守卫挡回（%s）→ 退回按壳拆"
-                      % [ln for ln in log.splitlines() if "NO_SINGLE_SHELL" in ln][-1:])
-        if not made:
-            ok, _rc, log = try_split("part_split.py", sp_out, ["--merge-zones", "--json", str(sp_json)])
-            if not ok:
-                print("× split(shells) 失败：%s" % log[-400:], file=sys.stderr)
-                return 1
-            print(f"CHAIN split shells → {sp_out.name}")
+        ok, _rc, log, tool = split_dispatch.run_via_blender(
+            exe, _resolve_script, dst, sp_out, sp_json, mode=split_mode)
+        if not ok:
+            print("× split(%s) 失败：%s" % (tool, log[-400:]), file=sys.stderr)
+            return 1
+        print(f"CHAIN split {tool} → {sp_out.name}")
         gate_target = sp_out
     static_rc = 0
     if trace:
