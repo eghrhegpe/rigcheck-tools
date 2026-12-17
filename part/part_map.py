@@ -392,6 +392,25 @@ def select(glb_path: str, map_doc: dict, roles=None, parts=None) -> dict:
     sel = resolve_selection(map_doc, roles=roles, parts=parts)
     if sel["verdict"] != "PASS":
         return {"verdict": "FAIL", "codes": sel["codes"], "glb_sha256": val.get("glb_sha256")}
+    req_codes = []
+    if sel["unknown_roles"]:
+        req_codes.append({"code": "ROLE_UNKNOWN",
+                          "msg": "未知角色: %s" % sel["unknown_roles"]})
+    if sel["unknown_parts"]:
+        req_codes.append({"code": "PART_REQUEST_UNKNOWN",
+                          "msg": "请求了未声明 part ID: %s" % sel["unknown_parts"]})
+    if not sel["selected_parts"]:
+        req_codes.append({"code": "SELECT_EMPTY", "msg": "选择解析为空"})
+    if req_codes:
+        return {
+            "verdict": "FAIL", "codes": req_codes, "glb_path": glb_path,
+            "glb_sha256": val["glb_sha256"], "map_rev": map_doc.get("map_rev"),
+            "requested": {"roles": sel["roles"], "parts": sel["parts"]},
+            "unknown_roles": sel["unknown_roles"],
+            "unknown_parts": sel["unknown_parts"],
+            "selected_parts": [], "total_selected_vertices": 0,
+            "total_selected_triangles": 0, "primitives": [],
+        }
     role_map = sel["role_map"]
     roles_req = sel["roles"]
     parts_req = set(sel["parts"])

@@ -1311,6 +1311,8 @@ TOOLS = {
         "purpose": "一个进程里跑完多对候选：绑定 + 覆盖 + 双侧 40mm 形变读数"},
     "part_audit": {"file": "part/part_audit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拆分件体检——按 `part` 属性与 Tripo 材质两种口径，看＂一件里混了多少东西＂。"},
+    "part_select_apply": {"file": "part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把 partmap 的角色/ID 选择写成源 blend 的 PSEL_* 顶点组（不拆件、不覆写源件）。"},
     "pmx_fit": {"file": "pmx/pmx_fit.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "拿 PMX 骨架当**参照模板**，量它落到别的网格上还差多少"},
     "pose_metrics": {"file": "pose/pose_metrics.py", "runner": "blender_script", "digest": None, "entry": "raw",

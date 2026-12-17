@@ -199,6 +199,20 @@ class TestPartMap(unittest.TestCase):
         from part import part_roles as pr
         self.assertEqual(set(pm.ALLOWED_ROLES), set(pr._ROLE_FAMILIES.keys()))
 
+    def test_select_rejects_unknown_and_empty(self):
+        sha = _make_glb(self.glb, [0, 1])
+        doc = self._map(sha, ids=(0, 1), roles={"0": "hair"})
+        r = pm.select(str(self.glb), doc, roles=["hat"])
+        self.assertEqual(r["verdict"], "FAIL")
+        self.assertIn("ROLE_UNKNOWN", {c["code"] for c in r["codes"]})
+        r2 = pm.select(str(self.glb), doc, parts=[9])
+        self.assertEqual(r2["verdict"], "FAIL")
+        self.assertIn("PART_REQUEST_UNKNOWN", {c["code"] for c in r2["codes"]})
+        doc_empty = self._map(sha, ids=(0, 1), roles={})
+        r3 = pm.select(str(self.glb), doc_empty)
+        self.assertEqual(r3["verdict"], "FAIL")
+        self.assertIn("SELECT_EMPTY", {c["code"] for c in r3["codes"]})
+
     def test_cli_exit_codes(self):
         sha = _make_glb(self.glb, [0, 1])
         self.map.write_text(json.dumps(self._map(sha, ids=(0, 1)), ensure_ascii=False), encoding="utf-8")
@@ -214,6 +228,14 @@ class TestPartMap(unittest.TestCase):
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(fail.returncode, 1)
         self.assertIn("GLB_SHA_MISMATCH", fail.stdout)
+        # 合法映射 + 未知角色：select 必须 rc=1，不能把空选择当 PASS
+        self.map.write_text(json.dumps(self._map(sha, ids=(0, 1), roles={"0": "hair"}),
+                                       ensure_ascii=False), encoding="utf-8")
+        bad_role = subprocess.run([sys.executable, str(HERE / "part" / "part_map.py"),
+                                   "select", str(self.glb), str(self.map), "--role", "hat"],
+                                  capture_output=True, text=True, timeout=30)
+        self.assertEqual(bad_role.returncode, 1, bad_role.stdout + bad_role.stderr)
+        self.assertIn("ROLE_UNKNOWN", bad_role.stdout)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@
 退出码：0 PASS / 1 FAIL / 2 参数或文件读取错误。
 """
 import argparse
+import hashlib
 import json
 import os as _os
 import sys as _sys
@@ -33,6 +34,15 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from part import part_map as pm  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
+
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def parse_args(argv=None):
@@ -110,6 +120,21 @@ def main(argv=None):
     if not _os.path.isfile(src):
         return _fail(args, [{"code": "BLEND_UNREADABLE", "msg": "源 blend 不存在: %s" % src}],
                      requested={"roles": sel["roles"], "parts": sel["parts"]})
+    want_blend_sha = map_doc.get("source_blend_sha256")
+    cur_blend_sha = _sha256_file(src)
+    if want_blend_sha is not None and not isinstance(want_blend_sha, str):
+        return _fail(args, [{"code": "MAP_SHAPE_BAD",
+                             "msg": "source_blend_sha256 必须是字符串"}])
+    if want_blend_sha:
+        if want_blend_sha.lower() != cur_blend_sha:
+            return _fail(args, [{"code": "BLEND_SHA_MISMATCH",
+                                 "msg": "映射表绑定 blend=%s，当前文件=%s（源 blend 已改动，"
+                                        "先复核 part 分区并升级映射表）"
+                                        % (want_blend_sha[:12], cur_blend_sha[:12])}],
+                         requested={"roles": sel["roles"], "parts": sel["parts"]})
+        source_sha_match = True
+    else:
+        source_sha_match = None
     bpy.ops.wm.open_mainfile(filepath=src)
 
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -221,6 +246,8 @@ def main(argv=None):
         "verdict": "PASS", "codes": [],
         "src": src, "out": out_abs, "map": _os.path.abspath(args.partmap),
         "map_rev": map_doc.get("map_rev"), "attr": args.attr, "prefix": prefix,
+        "source_blend_sha256": cur_blend_sha,
+        "source_sha_match": source_sha_match,
         "requested": {"roles": sel["roles"], "parts": sel["parts"]},
         "selected_parts": sel["selected_parts"],
         "blend_part_ids": len(observed),

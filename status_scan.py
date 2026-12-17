@@ -1246,6 +1246,9 @@ def _collect_judgement(ctx):
         _glb_raw = files.get("glb")
         _gp_path, _gp_hit = (_resolve_ptr(root, d, _glb_raw, bind_root, ledger_home=ptr_home)
                              if _glb_raw else (None, None))
+        _bl_raw = files.get("blend")
+        _bl_path, _bl_hit = (_resolve_ptr(root, d, _bl_raw, bind_root, ledger_home=ptr_home)
+                             if _bl_raw else (None, None))
         if _pm_hit is None:
             flag("yellow", "PART_MAP_MISSING",
                  f"files.part_map → {_pm_path} 不存在：role 选择键已声明但盘上无映射表")
@@ -1262,6 +1265,21 @@ def _collect_judgement(ctx):
                     flag("yellow", "PART_MAP_STALE",
                          f"files.part_map 与当前 GLB 不一致（{_pm_codes}）：{_pm_path}；"
                          "重导后先跑 part_map.py check 核对并升 map_rev，再重跑 deliver")
+                elif _bl_hit is not None:
+                    # 映射表还绑 source_blend_sha256；Blender 顶点组出口已硬校验，status 同口径
+                    try:
+                        with open(_pm_hit, encoding="utf-8") as _mfh:
+                            _mdoc = json.load(_mfh)
+                        _want_bsha = _mdoc.get("source_blend_sha256")
+                        if isinstance(_want_bsha, str) and _want_bsha:
+                            _cur_bsha = _pm._sha256_file(str(_bl_hit))
+                            if _want_bsha.lower() != _cur_bsha:
+                                flag("yellow", "PART_BLEND_STALE",
+                                     f"part_map.source_blend_sha256 与当前 blend 不一致"
+                                     f"（{_want_bsha[:12]} vs {_cur_bsha[:12]}）：{_bl_path}；"
+                                     "part_select_apply 会拒绝，先复核源 blend 并更新映射表")
+                    except (OSError, ValueError) as _e:
+                        flag("yellow", "PART_MAP_STALE", f"part_map 源 blend 核对异常: {_e}")
 
     # ── S3 判定未固化（R41-F2）──
     #    S4 是绑定入口；资产已到 S4/S5 而 checks.s3gate 缺失 = 「S3 已过」只有人记得。

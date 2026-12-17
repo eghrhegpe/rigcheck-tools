@@ -66,12 +66,16 @@ class TestPartMapStatus(unittest.TestCase):
         self.bdir = self.adir / "绑定成品"
         self.bdir.mkdir(parents=True)
         self.glb = self.bdir / "x.glb"
+        self.blend = self.bdir / "x.blend"
         self.map = self.bdir / "x.partmap.json"
         self.glb.write_bytes(_make_glb([0, 0, 1]))
+        self.blend.write_bytes(b"blend-v1")
         sha = hashlib.sha256(self.glb.read_bytes()).hexdigest()
+        bsha = hashlib.sha256(self.blend.read_bytes()).hexdigest()
         self.map.write_text(json.dumps({
             "schema": 1, "asset": "test_x", "attr": "_PART", "map_rev": 1,
             "updated": "2026-12-17", "glb_sha256": sha,
+            "source_blend_sha256": bsha,
             "declared_ids": [0, 1],
             "roles": {"0": {"role": "hair"}, "1": {"role": "shoe"}},
         }, ensure_ascii=False), encoding="utf-8")
@@ -80,7 +84,7 @@ class TestPartMapStatus(unittest.TestCase):
             "asset": "test_x", "status": "PASS_WITH_LIMITS",
             "generated": now.isoformat(timespec="seconds"),
             "files": {
-                "blend": None,
+                "blend": "测试-角色/绑定成品/x.blend",
                 "glb": "测试-角色/绑定成品/x.glb",
                 "glb_sha": sha,
                 "part_map": "测试-角色/绑定成品/x.partmap.json",
@@ -115,6 +119,13 @@ class TestPartMapStatus(unittest.TestCase):
         f = [x for x in status_scan.scan_asset(self.root, self.adir)["flags"]
              if x["code"] == "PART_MAP_STALE"][0]
         self.assertIn("GLB_SHA_MISMATCH", f["msg"])
+
+    def test_blend_sha_drift_flagged(self):
+        self.blend.write_bytes(b"blend-v2-different")
+        rec = status_scan.scan_asset(self.root, self.adir)
+        hits = [f for f in rec["flags"] if f["code"] == "PART_BLEND_STALE"]
+        self.assertTrue(hits, rec["flags"])
+        self.assertIn("part_select_apply", hits[0]["msg"])
 
     def test_missing_map_flagged(self):
         self.map.unlink()
