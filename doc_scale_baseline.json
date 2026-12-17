@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6366,
-  "total_lines": 47219
+  "active_lines": 6390,
+  "total_lines": 46677
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -443,54 +443,6 @@
   "docs/1031-判据选择表_2026-12-06.md": {
    "cls": "证据",
    "lines": 248
-  },
-  "docs/1032-empty_stats_single_source_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/1033-spec_gate_refuses_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 51
-  },
-  "docs/1034-toollint_refuses_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 48
-  },
-  "docs/1035-status_scan_except_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 53
-  },
-  "docs/1036-serve_preflight_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 49
-  },
-  "docs/1037-run_py_except_audit_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 46
-  },
-  "docs/1038-viewer_uv_texture_bad_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 47
-  },
-  "docs/1039-dirs_cache_poison_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 55
-  },
-  "docs/1040-partmap_broken_reads_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/1041-intake_fallback_visible_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/1042-p4_wrapup_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 63
-  },
-  "docs/1043-facing_refusal_rc_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 63
   },
   "docs/1044-ci_runs_all_tests_2026-12-06.md": {
    "cls": "证据",
@@ -1188,6 +1140,10 @@
    "cls": "证据",
    "lines": 154
   },
+  "docs/2026-12-06-p4_false_green_convergence.md": {
+   "cls": "证据",
+   "lines": 71
+  },
   "docs/2026-12-07-deepseek_skin_baseline.md": {
    "cls": "证据",
    "lines": 41
@@ -1306,7 +1262,7 @@
   },
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
-   "lines": 45
+   "lines": 69
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
