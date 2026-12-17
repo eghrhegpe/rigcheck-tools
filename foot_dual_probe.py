@@ -6,8 +6,9 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
-from core.foot_pose import (FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
+from core.rigid import pose_matrices, residual_mm, rigid_apply  # noqa: E402
+from core.foot_pose import (FOOT_CHAIN_FAMS, FOOT_GROUP_CANDS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
+from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from rig import rig_health as rh
@@ -26,21 +27,16 @@ def pick(names, cands, sd):
 
 def main():
     path = sys.argv[sys.argv.index("--") + 1]
-    bpy.ops.wm.open_mainfile(filepath=path)
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)], key=lambda o: len(o.data.vertices))
+    rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
-    mw = np.array(mesh.matrix_world)
-    rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
-    rest_m = rest_matrices(rig)
+    rest_v, rest_m = rig_mesh_rest(rig, mesh)
     nseg = sum(1 for b in rig.data.bones if b.bbone_segments > 1)
     stride = min([b for b in rig.data.bones if 'foot_ik' in b.name.lower() or '足ＩＫ' in b.name],
                  key=lambda b: b.name, default=None)
 
     def measure(sd):
         ik = pick(names, FOOT_IK_CANDS, sd)
-        grp = pick(names, ("足", "DEF-foot", "foot"), sd)
+        grp = pick(names, FOOT_GROUP_CANDS, sd)
         fb = grp
         if not (ik and grp):
             return None

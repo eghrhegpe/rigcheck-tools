@@ -16,6 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreign_weight_probe as fwp
+from core.scene_boot import rig_mesh_rest  # noqa: E402
 
 REGION = os.environ.get("REGION", "hand")
 SD = os.environ.get("SIDE", "R")
@@ -39,8 +40,7 @@ def main():
     fwp.mute_actions(None) if False else None
     rig, mesh = fwp._scene()
     fwp.mute_actions(rig)
-    mw = np.array(mesh.matrix_world)
-    rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
+    rest_v, _ = rig_mesh_rest(rig, mesh)
     region, n_box, box_med, _low = fwp._region_idx(rig, mesh, rest_v, SD, REGION)
     if len(region) < 30:
         print("SKIP %s 区过小 n=%d（盒 %d）" % (os.path.basename(path), len(region), n_box))

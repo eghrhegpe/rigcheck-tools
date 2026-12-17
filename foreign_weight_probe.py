@@ -17,7 +17,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.scene_boot import rig_mesh_rest  # noqa: E402
+from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 from core.rigid import pose_matrices  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS)  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
@@ -99,11 +99,8 @@ def pick(names, cands, sd):
 
 
 def _scene():
-    rig = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda o: len(o.data.bones))
-    mesh = max([o for o in bpy.data.objects if o.type == 'MESH'
-                and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)],
-               key=lambda o: len(o.data.vertices))
-    return rig, mesh
+    rig = pick_largest_armature()
+    return rig, pick_largest_skinned_mesh(rig)
 
 
 BOX_STATS = {}
