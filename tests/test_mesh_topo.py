@@ -49,6 +49,28 @@ def main() -> int:
             print(f"  [FAIL] {name}: got={got!r} want={want!r}")
         else:
             print(f"  [OK] {name}")
+
+    # 2026-12-17：component_labels 内联后必须与旧「union_find 逐边 union」逐位一致（根编号是调用方的键）
+    import random
+    rnd = random.Random(20261217)
+
+    def _ref(n, ed):
+        find, union = union_find(n)
+        for a, b in ed:
+            union(a, b)
+        return [find(i) for i in range(n)]
+
+    same = True
+    for n in (2, 7, 40, 300):
+        ed = [(rnd.randrange(n), rnd.randrange(n)) for _ in range(n * 2)]
+        if component_labels(n, ed).tolist() != _ref(n, ed):
+            same = False
+    for name, got, want in [("内联后根编号逐位等于旧 union_find 逐边 union", same, True)]:
+        if got != want:
+            bad += 1
+            print(f"  [FAIL] {name}: got={got!r} want={want!r}")
+        else:
+            print(f"  [OK] {name}")
     print(f"判词: {'MESHTOPO_FAIL' if bad else 'MESHTOPO_OK'} ({len(cases) - bad}/{len(cases)})")
     return 1 if bad else 0
 

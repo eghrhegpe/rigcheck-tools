@@ -474,6 +474,19 @@ def clean_degenerate(ob, dist=1e-6, thr=1e-10, quiet=True):
     return before, after
 
 
+class WholeBodyShell(Exception):
+    """整模是单一连通壳：按壳拆分拆不开（判据见 is_whole_body_shell）。
+
+    2026-12-17 蕾娜混元整模实测（29,813 顶点 / 59,854 三角 / 连通块 1）：第一遍分类就能
+    认出整身壳，直接抛出中止——旧路径会把它当 hair_long 建出假拆件再覆盖落盘，白做一遍
+    29,813 顶点的 pydata/UV/权重拷贝（实测 ~1.4 s）。由 main 捕获后拒跑 rc=2。"""
+
+    def __init__(self, verts, zl, zh, total):
+        self.verts, self.z_lo, self.z_hi, self.total = verts, zl, zh, total
+        super().__init__(f"whole-body shell v={verts} z={zl:.4f}–{zh:.4f} "
+                         f"share={verts / max(1, total):.0%}")
+
+
 def split_body(body, arm, *, quiet=False, geometric=False):
     """把 body 按连通壳拆成若干对象，返回 [(obj, meta)]。原 body 由调用方删。
 
@@ -524,12 +537,16 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         zl_rel, zh_rel = (zl - z0) / max(1e-9, height), (zh - z0) / max(1e-9, height)
         if is_whole_body_shell(zl_rel, zh_rel, len(gidx) / max(1, n)):
             whole_comps.add(comp)
+            whole_info = (len(gidx), zl, zh)
         zone_g = geo_zone(zl_rel, zh_rel,
                           float(c[:, 0].mean()) / max(1e-9, height), wrist_rel,
                           r90 / max(1e-9, height)) if geo else None
         if not geo and zone_of(bone, zl, zh, height) == "head":
             head_chunks.append(c)
         shells.append((comp, gidx, polys, c, bone, zl, zh, zone_g))
+    if whole_comps:
+        # 在整身壳上再建假拆件没有意义，直接中止（省掉后面的 pydata/UV/权重拷贝）
+        raise WholeBodyShell(*whole_info, total=n)
     head_cloud = np.vstack(head_chunks) if head_chunks else None
 
     if geo:
@@ -618,7 +635,6 @@ def split_body(body, arm, *, quiet=False, geometric=False):
         made.append((ob, dict(name=name, zone=zone, side=side, bone=bone,
                               verts=int(len(gidx)), faces=len(polys),
                               z_lo=round(zl, 4), z_hi=round(zh, 4),
-                              whole_body=comp in whole_comps,
                               head_gap_mm=_head_gap_readout_mm(gap))))
         if not quiet:
             print(f"PART {name:22s} v={len(gidx):6d} f={len(polys):5d} "
@@ -1073,15 +1089,14 @@ def main(argv=None) -> int:
     loose = drop_loose_verts(body)
     if loose:
         print(f"SPLIT drop loose verts {loose}")
-    made, height = split_body(body, arm, quiet=quiet, geometric=no_rig)
-    whole = [(m["name"], m["verts"], m.get("z_lo"), m.get("z_hi"))
-             for _, m in made if m.get("whole_body")]
-    if whole:
+    try:
+        made, height = split_body(body, arm, quiet=quiet, geometric=no_rig)
+    except WholeBodyShell as e:
         # 整模是连通体：按壳拆只能拆出一件「整身」，再被长壳规则叫成 hair_long（蕾娜 2026-12-17）。
         # 不落盘：产出一件假拆件比拒跑更坏——下游会当它是 48 件那一步的结果继续赋权。
-        print(f"WHOLE|REFUSE|整模是单一连通壳（{whole[0][0]} v={whole[0][1]} "
-              f"z={whole[0][2]}–{whole[0][3]}，占 {whole[0][1] / max(1, len(body.data.vertices)):.0%} 顶点）："
-              f"按壳拆分拆不开连通体，需要先做几何分件/拓扑分割，或换原生分件输入；拒绝落盘",
+        print(f"WHOLE|REFUSE|整模是单一连通壳（v={e.verts} z={e.z_lo:.4f}–{e.z_hi:.4f}，"
+              f"占 {e.verts / max(1, e.total):.0%} 顶点）：按壳拆分拆不开连通体，"
+              f"需要先做几何分件/拓扑分割，或换原生分件输入；拒绝落盘",
               file=sys.stderr)
         return 2
     hair_bone = o.get("hair-bone")

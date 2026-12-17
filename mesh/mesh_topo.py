@@ -34,13 +34,34 @@ def union_find(n):
 
 
 def component_labels(n, edges):
-    """每点的连通块根索引（int64 数组）。"""
+    """每点的连通块根索引（int64 数组）。
+
+    2026-12-17：把逐边 `union()` → lambda → rigcheck_util.uf_find 的多层 Python 调用
+    内联成同一个循环（路径减半 + `parent[rb]=ra` 完全照抄，根编号逐位不变）。
+    基准（n=29813 / 89,781 边）0.117s → 0.030s（约 4×）；真实蕾娜整模 part_split
+    早退路径 0.70s → 0.33s。改算法请同步核对根编号（调用方把 root 当键用）。
+    等价性由 tests/test_mesh_topo.py 的「逐位等于旧 union_find」用例钉住。"""
     import numpy as np          # 只有这个函数要 numpy；pmx_peek 等裸 python 工具不该被拖上
 
-    find, union = union_find(n)
-    for a, b in edges:
-        union(a, b)
-    return np.array([find(i) for i in range(n)], dtype=np.int64)
+    parent = list(range(n))
+    for e in edges:
+        a = int(e[0])
+        b = int(e[1])
+        while parent[a] != a:           # 路径减半，与 core.topo.uf_find 逐行一致
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        while parent[b] != b:
+            parent[b] = parent[parent[b]]
+            b = parent[b]
+        if a != b:
+            parent[b] = a               # 与 core.topo.uf_union 一致：rb 挂 ra，不按秩
+    out = np.empty(n, dtype=np.int64)
+    for i in range(n):
+        r = i
+        while parent[r] != r:
+            r = parent[r]
+        out[i] = r
+    return out
 
 
 def list_union_find(n):
