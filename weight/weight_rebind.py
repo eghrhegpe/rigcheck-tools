@@ -332,32 +332,46 @@ def island_signature(nv, bb_mm):
     return "i%d-z%d-%d-x%d-%d" % (int(nv), z0, z1, x0, x1)
 
 
-def reclaim_weights(p, targets, seg, k=3, power=4.0):
+def reclaim_weights(p, targets, seg, k=3, power=4.0, cutoff=0.0):
     """点 p 的权重在 targets 里按「到骨段距离^-power」分给最近 k 根（和为 1）。
 
     单骨刚性回收会把发片曲率拉直（docs/1106 边界），所以在最近几根骨之间留一点
     混合：最近骨仍是主力，次近骨只吃零头，边界顶点不会整块瞬移。
+
+    `cutoff > 0` 走「软截断」：全部候选先按 d^-power 归一，只丢权重 < cutoff 的零头，
+    影响数由 cutoff 决定、不再受 k 硬帽（第 k+1 根骨从 0 连续长进来；多余影响数由导出期
+    `weight_prune4` 类步骤裁，和现有管线口径一致）。硬 top-k 下 part_6 袖根
+    `upper_arm.L` 0.145↔0 在 2–3mm 边上 → 抬臂 45° 3.42×。`cutoff == 0` 保持旧行为。
     """
     import numpy as np
     p = np.asarray(p, dtype=float)
     cand = sorted(((n, _pdist(p, np.asarray(a, float), np.asarray(b, float)))
                    for n, (a, b) in seg.items() if n in targets), key=lambda t: t[1])
-    cand = cand[:max(1, int(k))]
     if not cand:
         return []
+    kk = max(1, int(k))
+    if cutoff and cutoff > 0:
+        inv = [(n, 1.0 / max(d, 0.005) ** power) for n, d in cand]
+        s0 = sum(w for _, w in inv) or 1.0
+        keep = [(n, w) for n, w in inv if w / s0 >= cutoff]
+        if not keep:
+            keep = [(cand[0][0], 1.0)]
+        s1 = sum(w for _, w in keep) or 1.0
+        return [(n, w / s1) for n, w in keep]
+    cand = cand[:kk]
     inv = [(n, 1.0 / max(d, 0.005) ** power) for n, d in cand]
     s0 = sum(w for _, w in inv) or 1.0
     return [(n, w / s0) for n, w in inv]
 
 
-def plan_part(points, targets, seg, k=4, power=4.0):
+def plan_part(points, targets, seg, k=4, power=4.0, cutoff=0.0):
     """整件权重计划（L1 确定性）：每点 `reclaim_weights` 一次，返回 [[(骨, w), ...], ...]。
 
     和 `fix()` 的差别：`fix` 只修**已有**权重（无权重顶点直接跳过，空件永远空）；
     这里从零开始给每个顶点算权重，所以「无骨架干拉建模」出来的件第一次绑就有满覆盖。
-    纯函数：不碰 bpy，测试直接喂点列 + 骨段字典。
+    纯函数：不碰 bpy，测试直接喂点列 + 骨段字典。`cutoff` 见 `reclaim_weights`。
     """
-    return [reclaim_weights(p, targets, seg, k=k, power=power) for p in points]
+    return [reclaim_weights(p, targets, seg, k=k, power=power, cutoff=cutoff) for p in points]
 
 
 ARM_BONE_PREF = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.",
@@ -472,6 +486,46 @@ def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN):
     else:
         return wl
     return {n for n in wl if not n.endswith(drop)}
+
+
+SIDE_GATE_MINORITY = 0.20   # 件内「最近左右骨在对侧」的顶点占比 ≤ 此值 → 可视作单侧件，逐顶点门控
+
+def side_gate_plan(plan, pts, seg, minority=SIDE_GATE_MINORITY):
+    """单侧件的逐顶点左右门控（纯函数）：顶点明确在右侧，就摘掉它身上所有 `.L` 骨零头。
+
+    为什么（2026-12-17 莲 Tripo 103 分件 + 软截断实测）：无档件走全集骨距离赋权，软截断
+    让第 5+ 根骨连续长进来后，右腿/右脚内侧出现 shin.L/foot.L 1–2% 的零头 —— 0.5–0.7 mm
+    的细边上 1% 权重 × 关节位移 100+ mm 就是 3× 拉伸（part_1 thigh30 2.71×/28 边 →
+    3.48×/39 边）。`prune_opposite_side` 按「件最近骨投票」整件剪，剪不了占比 13% 的
+    合并件 part_1（右腿 + 跨到左侧的裆桥，单连通）；于是这里对**单侧件**逐顶点判边：
+    `dL = min(到 .L 骨段距离)`、`dR` 同理，取近者那侧，丢掉对侧左右骨再归一（摘空则不动）。
+    跨中线件（裙/躯干，少数侧占比 > minority）整件不碰 —— 实测 p4/p7 若也逐顶点门控，
+    裙中线两侧 0↔1 翻面会新造 3.8× 边（实验 0.01 下 p4 1.87× → 3.84×）。
+    只动 `.L`/`.R` 后缀骨，spine/head 等非左右骨原样保留。
+    """
+    import numpy as np
+    pts = np.asarray(pts, dtype=float)
+    if len(pts) == 0 or not plan:
+        return plan
+    L = [n for n in seg if n.endswith(".L")]
+    R = [n for n in seg if n.endswith(".R")]
+    if not L or not R:
+        return plan
+    dL = np.min(np.stack([_seg_dists(pts, *seg[n]) for n in L], axis=1), axis=1)
+    dR = np.min(np.stack([_seg_dists(pts, *seg[n]) for n in R], axis=1), axis=1)
+    isL = dL < dR
+    share = float(isL.mean())
+    if min(share, 1.0 - share) > minority:
+        return plan                      # 跨中线件：保持双侧混合
+    out = []
+    for i, lst in enumerate(plan):
+        drop = ".R" if isL[i] else ".L"
+        keep = [(n, w) for n, w in lst if not n.endswith(drop)]
+        if not keep or len(keep) == len(lst):
+            out.append(lst); continue
+        tot = sum(w for _, w in keep) or 1.0
+        out.append([(n, w / tot) for n, w in keep])
+    return out
 
 
 # 无档件（件名认不出，如 tripo_part_N）的「头区」几何兜底参数：
@@ -639,7 +693,9 @@ def _plan_score(arm, ob, plan, rest, edges, bone, deg=70.0):
     return best, rate
 
 
-def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
+REBUILD_CUTOFF = 0.01     # rebuild 默认软截断阈值（0 = 旧硬 top-k）
+
+def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, cutoff=REBUILD_CUTOFF, side_gate=True, stitch=False,
             roles=False, autobreadth=False, manifest=None, fold_bbones="", trace_path=None, semantic=False) -> dict:
     """把所有网格的权重**清空重建**，落盘。
 
@@ -802,11 +858,16 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
         else:
             if trace_path:
                 method = "distance"
-            plan = plan_part(pts, wl, seg, k=k, power=power)
+            plan = plan_part(pts, wl, seg, k=k, power=power, cutoff=cutoff)
+            if side_gate:
+                _gated = side_gate_plan(plan, pts, seg)
+                if _gated is not plan:
+                    plan = _gated
+                    stat.setdefault("side_gated", []).append(o.name)
             if autobreadth and feats is not None and (feats.get(o.name) or {}).get("role") in pr.CLOTH_ROLES:
                 wl2 = pr.mirrored(wl, bones)
                 if wl2 != wl:
-                    plan2 = plan_part(pts, wl2, seg, k=k, power=power)
+                    plan2 = plan_part(pts, wl2, seg, k=k, power=power, cutoff=cutoff)
                     edges = np.array([[e.vertices[0], e.vertices[1]] for e in o.data.edges])
                     probe = min(((n, _pdist(pts.mean(axis=0), *seg[n])) for n in wl if n in seg),
                                 key=lambda t: t[1], default=(None, 0.0))[0]
@@ -1437,6 +1498,8 @@ def main(argv=None) -> int:
             return 2
         st = rebuild(arm, meshes, out, k=int(o.get("k", 4)),
                      power=float(o.get("power", 4.0)),
+                     cutoff=float(o.get("cutoff", REBUILD_CUTOFF) or 0.0),
+                     side_gate=not o.get("no-side-gate"),
                      stitch=bool(o.get("stitch")),
                      roles=bool(o.get("roles")),
                      autobreadth=bool(o.get("autobreadth")),

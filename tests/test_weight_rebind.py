@@ -484,5 +484,94 @@ class GeoHeadZoneTest(unittest.TestCase):
         self.assertIn(out, (None, {"DEF-neck"}))   # 没 head 骨时取 tail 最高的骨，不许炸
 
 
+class SoftCutoffTest(unittest.TestCase):
+    """reclaim_weights 的软截断（cutoff）：权重低于 cutoff 才丢，不再让「第 k+1 根骨」硬跳进/跳出。
+
+    为什么（2026-12-17 实拍后查权重跳变，audit_jump.py）：硬 top-k=4 时，第 5 根骨进候选集
+    会让邻点权重瞬间重排（part_6 袖根 `upper_arm.L` 0.145↔0 在 2–3mm 边上 → 抬臂 45° 3.42×；
+    part_4/part_5 各有 1–2 条 >2× 边同样来自候选切换）。cutoff 模式把全部候选按 d^-power
+    归一后只丢 < cutoff 的零头，边界连续；超过 k 才截。
+    """
+
+    SEG = {
+        "B1": ([0.05, 0, 0], [0.05, 0, 0.01]),
+        "B2": ([0.10, 0, 0], [0.10, 0, 0.01]),
+        "B3": ([0.20, 0, 0], [0.20, 0, 0.01]),
+        "B4": ([0.25, 0, 0], [0.25, 0, 0.01]),
+        "B5": ([0.30, 0, 0], [0.30, 0, 0.01]),
+    }
+
+    def test_hard_k_drops_small_bone_soft_keeps_it(self):
+        p = [0.0, 0.0, 0.0]
+        hard = dict(w.reclaim_weights(p, list(self.SEG), self.SEG, k=1))
+        self.assertEqual(list(hard), ["B1"])
+        self.assertAlmostEqual(hard["B1"], 1.0, places=6)
+        soft = dict(w.reclaim_weights(p, list(self.SEG), self.SEG, k=1, cutoff=0.01))
+        self.assertIn("B2", soft)                       # 份额 ~6% ≥ 1%：留下且权重连续
+        self.assertAlmostEqual(sum(soft.values()), 1.0, places=6)
+        self.assertGreater(soft["B2"], 0.03)
+        self.assertLess(soft["B2"], 0.10)
+        self.assertNotIn("B3", soft)                    # 份额 <1%：丢掉
+
+    def test_cutoff_falls_back_to_nearest(self):
+        seg = {"A": ([0.01, 0, 0], [0.01, 0, 0.01]), "B": ([0.5, 0, 0], [0.5, 0, 0.01])}
+        out = w.reclaim_weights([0, 0, 0], list(seg), seg, k=4, cutoff=0.5)
+        self.assertEqual([n for n, _ in out], ["A"])
+        self.assertAlmostEqual(out[0][1], 1.0, places=6)
+
+    def test_cutoff_influence_count_bounded_by_cutoff_not_k(self):
+        # 软截断不设 top-k 硬帽：影响数由 cutoff 控（这里 5 根里只有 2 根 ≥1%）
+        seg = dict(self.SEG)
+        out2 = w.reclaim_weights([0, 0, 0], list(seg), seg, k=1, cutoff=0.01)
+        self.assertEqual(sorted(n for n, _ in out2), ["B1", "B2"])
+        out5 = w.reclaim_weights([0, 0, 0], list(seg), seg, k=1, cutoff=0.0005)
+        self.assertGreaterEqual(len(out5), 4)
+        self.assertAlmostEqual(sum(x for _, x in out5), 1.0, places=6)
+
+
+class SideGateTest(unittest.TestCase):
+    """单侧件逐顶点左右门控：取「最近左右骨」那侧，摘对侧；跨中线件整件不碰。"""
+
+    SEG = {
+        "DEF-thigh.L": ([0.10, 0, 0.5], [0.10, 0, 0.2]),
+        "DEF-thigh.R": ([-0.10, 0, 0.5], [-0.10, 0, 0.2]),
+        "DEF-spine": ([0, 0, 0.5], [0, 0, 0.8]),
+    }
+
+    def test_gate_drops_opposite_side_only(self):
+        # 全部顶点都在右侧（单侧件）：.L 零头被摘并归一，非左右骨保留
+        pts = [[-0.08, 0, 0.4], [-0.09, 0, 0.35], [-0.07, 0, 0.45]]
+        plan = [[("DEF-thigh.R", 0.97), ("DEF-thigh.L", 0.02), ("DEF-spine", 0.01)],
+                [("DEF-thigh.R", 0.8), ("DEF-thigh.L", 0.1), ("DEF-spine", 0.1)],
+                [("DEF-thigh.R", 0.9), ("DEF-thigh.L", 0.05), ("DEF-spine", 0.05)]]
+        out = w.side_gate_plan(plan, pts, self.SEG)
+        for lst in out:
+            self.assertNotIn("DEF-thigh.L", [n for n, _ in lst])
+            self.assertIn("DEF-spine", [n for n, _ in lst])
+            self.assertAlmostEqual(sum(x for _, x in lst), 1.0, places=6)
+        self.assertAlmostEqual(dict(out[0])["DEF-thigh.R"], 0.97 / 0.98, places=6)
+
+    def test_cross_midline_part_untouched(self):
+        # 左右各半的跨中线件（裙/躯干）：整件不门控，保持原有双侧混合
+        pts = [[-0.08, 0, 0.4], [0.0, 0, 0.4], [0.08, 0, 0.4], [0.09, 0, 0.35]]
+        plan = [[("DEF-thigh.R", 0.7), ("DEF-thigh.L", 0.3)],
+                [("DEF-thigh.R", 0.5), ("DEF-thigh.L", 0.5)],
+                [("DEF-thigh.L", 0.6), ("DEF-thigh.R", 0.4)],
+                [("DEF-thigh.L", 0.9), ("DEF-thigh.R", 0.1)]]
+        self.assertEqual(w.side_gate_plan(plan, pts, self.SEG), plan)
+
+    def test_gate_never_empties_vertex_and_noop_without_sided_bones(self):
+        pts = [[-0.08, 0, 0.4]]
+        plan = [[("DEF-thigh.L", 1.0)]]
+        self.assertEqual(w.side_gate_plan(plan, pts, self.SEG), plan)
+        seg = {"A": ([0, 0, 0], [0, 0, 1]), "B": ([1, 0, 0], [1, 0, 1])}
+        plan = [[("A", 0.5), ("B", 0.5)]]
+        self.assertEqual(w.side_gate_plan(plan, [[0, 0, 0.5]], seg), plan)
+
+    def test_plan_keeps_total_weight_one(self):
+        out = w.side_gate_plan([[]], [[0.0, 0.0, 0.4]], self.SEG)
+        self.assertEqual(out, [[]])
+
+
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))
