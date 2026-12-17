@@ -12,6 +12,8 @@
   asset      在哪个件上量的
   command    **可复跑命令**（不许写"见上文"）
   evidence   证据文件（图/JSON），check 时逐条验在不在盘上
+  evidence_note（可选）证据按 docs/219 出库且无归档副本时，在台账内自陈「已出库 + 复核方式」；
+             有它则缺失证据降为 EVIDENCE_RETIRED 警告，不再拦提交（不许静默豁免）
   depends_on 依赖的结论 id —— 递推链
   status     ACTIVE | STALE | WITHDRAWN
   superseded_by + note（撤回时必填）
@@ -72,9 +74,13 @@ def check(rows):
             ev = r.get("evidence") or []
             if not ev:
                 errs.append(("MISSING_EVIDENCE", "%s 没有 evidence" % cid))
+            ev_note = (r.get("evidence_note") or "").strip()
             for p in ev:
                 if not exists(p):
-                    errs.append(("MISSING_EVIDENCE", "%s 证据不在盘：%s" % (cid, p)))
+                    if ev_note:
+                        warns.append(("EVIDENCE_RETIRED", "%s 证据已出库：%s（%s）" % (cid, p, ev_note)))
+                    else:
+                        errs.append(("MISSING_EVIDENCE", "%s 证据不在盘：%s" % (cid, p)))
             if not (r.get("command") or "").strip():
                 errs.append(("NO_REPLAY", "%s 没有可复跑 command" % cid))
             if r.get("type") == "extremum" and not (r.get("spatial") or "").strip():
@@ -157,6 +163,8 @@ def to_md(rows, errs):
                 out.append("  - " + "；".join(meta))
             if r.get("note"):
                 out.append("  - 注：%s" % r["note"])
+            if r.get("evidence_note"):
+                out.append("  - 证据注：%s" % r["evidence_note"])
             if r.get("command"):
                 out.append("  - 复跑：`%s`" % r["command"])
             if r.get("spatial"):
@@ -219,6 +227,14 @@ def selftest():
     codes = {c for c, _ in e}
     assert {"MISSING_EVIDENCE", "NO_REPLAY"} <= codes, e
     print("  missing evidence / no replay: PASS")
+    # 6) 证据已按 docs/219 出库且台账内自陈 → 降为警告，不拦
+    rows6 = [dict(base, id="G1", statement="x", quantity="q2", value="1", caliber="c",
+                  status="ACTIVE", evidence=[os.path.join(d, "gone.png")],
+                  evidence_note="已按 docs/219 出库；按 command 可复跑")]
+    e, ww = check(load(w(rows6)))
+    assert not e, e
+    assert any(c == "EVIDENCE_RETIRED" for c, _ in ww), ww
+    print("  retired evidence with self-note: PASS")
     print("selftest PASS")
 
 

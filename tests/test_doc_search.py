@@ -230,11 +230,29 @@ class TestDocsSearchSurfaces(unittest.TestCase):
 
     def test_title_index_covers_decisions_and_root(self):
         """tools_search 里的 docs 标题检索要与 active 语料同口径：decisions/claims 不再缺席。"""
-        A._doc_index.cache_clear()
+        A._DOC_INDEX_CACHE.clear()
         idx = dict(A._doc_index())
         self.assertIn("AGENTS.md", idx)
         self.assertTrue(any(k.startswith("docs/decisions/") for k in idx), list(idx)[:5])
         self.assertFalse(any("_archive" in k for k in idx))
+
+    def test_title_index_cache_invalidates_on_new_file(self):
+        """长驻进程里新增文档后，标题索引要刷新（不能只靠重启）。"""
+        root = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(root, "docs"), exist_ok=True)
+            with open(os.path.join(root, "docs", "a.md"), "w", encoding="utf-8") as fh:
+                fh.write("# 甲文档\n")
+            A._DOC_INDEX_CACHE.clear()
+            idx1 = dict(A._doc_index(root))
+            self.assertEqual(idx1.get("docs/a.md"), "甲文档")
+            with open(os.path.join(root, "docs", "b.md"), "w", encoding="utf-8") as fh:
+                fh.write("# 乙文档\n")
+            idx2 = dict(A._doc_index(root))
+            self.assertEqual(idx2.get("docs/b.md"), "乙文档")
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+            A._DOC_INDEX_CACHE.clear()
 
     def test_mcp_specs_has_docs_search(self):
         specs = A.tool_specs()

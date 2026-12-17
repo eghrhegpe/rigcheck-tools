@@ -251,31 +251,31 @@ def _prep_entry(name: str, meta: dict) -> dict:
             "name_d": _desep(name)}
 
 
-@lru_cache(maxsize=1)
-def _doc_index() -> tuple[tuple[str, str], ...]:
+_DOC_INDEX_CACHE: dict = {}
+
+
+def _doc_index(root: str | Path | None = None) -> tuple[tuple[str, str], ...]:
     """根入口 + 现役 docs/**/*.md（不含 _archive/）+ .agents/skills/**/*.md 的 (相对路径, 标题) 索引。
 
     2026-12-17 补：原来只 glob docs/*.md，decisions/ADR-*.md 与 claims/CLAIMS.md 在标题检索里
     整层缺席，根入口（AGENTS.md / llms.txt）也查不到；现与 docs_search 的 active 语料同口径。
+    缓存按 (路径, size, mtime_ns) 签名失效——长驻 MCP 进程里新建/改动文档也能即时看到。
     """
-    files = []
-    for name in _ROOT_DOC_FILES:
-        f = ROOT / name
-        if f.is_file():
-            files.append(f)
-    if (ROOT / "docs").is_dir():
-        for f in sorted((ROOT / "docs").glob("**/*.md")):
-            try:
-                rel = f.relative_to(ROOT).as_posix()
-            except ValueError:
-                continue
-            if "/_archive/" in "/" + rel:
-                continue
-            files.append(f)
-    if (ROOT / ".agents" / "skills").is_dir():
-        files.extend(sorted((ROOT / ".agents" / "skills").glob("**/*.md")))
+    base = Path(root) if root is not None else ROOT
+    files = [(rel, f) for rel, f in _doc_files(base) if "/_archive/" not in "/" + rel]
+    sig = []
+    for rel, f in files:
+        try:
+            st = f.stat()
+            sig.append((rel, st.st_size, st.st_mtime_ns))
+        except OSError:
+            sig.append((rel, -1, -1))
+    key = str(base.resolve())
+    cached = _DOC_INDEX_CACHE.get(key)
+    if cached and cached[0] == sig:
+        return cached[1]
     out = []
-    for f in files:
+    for rel, f in files:
         title = ""
         try:
             with open(f, encoding="utf-8", errors="replace") as fh:
@@ -288,13 +288,10 @@ def _doc_index() -> tuple[tuple[str, str], ...]:
                         break
         except OSError:
             continue
-        try:
-            rel = str(f.relative_to(ROOT))
-        except ValueError:
-            rel = str(f)
         out.append((rel, title or f.stem))
-    return tuple(out)
-
+    res = tuple(out)
+    _DOC_INDEX_CACHE[key] = (sig, res)
+    return res
 
 def _docs_search(toks: list[str], exclude: list[str], limit: int = 5) -> list[dict]:
     idx = _doc_index()
