@@ -24,6 +24,11 @@ GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记
 要按一组输入重跑，手动启动 CI 时选择指向原工具提交的 ref，并把 `gate-workspace-*` 里的四个外部 SHA 全部填入
 `docs_sha`、`reports_sha`、`dist_sha` 和 `assets_sha`；四项都不填则解析当次上游版本。此回执固定仓库输入，不表示运行器镜像或网络依赖已锁定。
 
+全量回归分三组独立检出，组内串行，避免测试互写读数。
+`baselines/ci_regression_weights.json` 是排程估计，不是允许跳过的名单；新文件仍进全量。
+
+保留两类独立验证：真实 CLI 接线与小夹具字段契约，常规闸与 Blender 验收。固定参数或状态映射不必重复做全仓探测；回归分片也不复用旧通过判词。
+
 ## 能查出什么
 
 九项检查。每项先回答「这关不过会怎样」，再告诉你去哪看读数。

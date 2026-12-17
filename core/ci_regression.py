@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -30,6 +31,17 @@ def discover(root):
     return [p.relative_to(root).as_posix()
             for d in (root, root / "tests") for p in sorted(d.glob("test_*.py"))
             if p.is_file()]
+
+
+def plan(root, paths):
+    """Read relative cost estimates; every discovered test stays in the plan."""
+    profile = json.loads((root / "baselines" / "ci_regression_weights.json").read_text(encoding="utf-8"))
+    default = profile["default_seconds"]
+    weights = profile["seconds"]
+    costs = {p: weights.get(p, default) for p in paths}
+    if any(not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0 for v in costs.values()):
+        raise ValueError("分片耗时权重必须是有限正数")
+    return split(paths, costs)
 
 
 def split(paths, weights, count=SHARDS):

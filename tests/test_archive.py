@@ -11,8 +11,10 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
@@ -28,11 +30,24 @@ class ArchivePlan(unittest.TestCase):
         """不存在的 stem 不许命中——否则 plan() 恒空。"""
         self.assertEqual(archive._docs_ops("totally_fake_stem_xyz"), [])
 
-    def test_docs_ops_catches_manual_reference(self):
-        """geodesic_bind 在 docs/774（权威）与多篇手册里出现，必须判「文档在教」。"""
-        hits = archive._docs_ops("geodesic_bind")
-        self.assertTrue(hits, "权威文档引用没被识别 → 第⑥条形同虚设")
-        self.assertIn("774", hits)
+    def test_live_instruction_preserves_script_but_archive_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(archive, "ROOT", Path(tmp)):
+            docs = Path(tmp) / "docs"
+            frozen = docs / "_archive"
+            frozen.mkdir(parents=True)
+            live = docs / "774-fixture.md"
+            live.write_text("Run `python geo_fixture.py` to check the binding.", encoding="utf-8")
+            try:
+                archive._docs_ops.cache_clear()
+                archive._docs_index.cache_clear()
+                self.assertEqual(archive._docs_ops("geo_fixture"), ["774"])
+                live.rename(frozen / live.name)
+                archive._docs_ops.cache_clear()
+                archive._docs_index.cache_clear()
+                self.assertEqual(archive._docs_ops("geo_fixture"), [])
+            finally:
+                archive._docs_ops.cache_clear()
+                archive._docs_index.cache_clear()
 
     def test_manual_section_is_kept(self):
         """落在 ≤199 手册段的引用一律保留（001 验收判据里的命令式引用曾差点被归档）。"""

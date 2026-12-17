@@ -12,10 +12,14 @@
 
 跑法：`python _rigcheck\\test_code_index.py`（或 `run.py selftest --only code_index`）
 """
+import contextlib
+import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent.parent
 PY = sys.executable
@@ -35,7 +39,7 @@ def check_true(name, cond, detail=""):
         FAILS.append(f"{name}: 条件不成立 {detail}")
 
 
-def run(*argv):
+def run_subprocess(*argv):
     return subprocess.run([PY, str(HERE / "run.py")] + list(argv),
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
 
@@ -88,7 +92,9 @@ check_true("uv_peek 被 docs 引用", ref_uv["docs_total"] > 0)
 check_true("refs 文件路径是仓内相对", ref_uv["file"].startswith("_rigcheck/"), ref_uv["file"])
 
 # ③ run.py 模块 import 驱动的不算无入口
-ref_ci = code_index.references("code_index", MODS)
+with patch.object(code_index, "_tools_entry", wraps=code_index._tools_entry) as read_tools:
+    ref_ci = code_index.references("code_index", MODS)
+check("一次反查只读一遍工具台账", read_tools.call_count, 1)
 check_true("code_index 被 run.py import", ref_ci.get("imported_by_run"))
 check_true("code_index 不是 TOOLS 台账件", not ref_ci.get("in_tools"))
 
@@ -104,7 +110,7 @@ check_true("entry=None 与通用 raw 都不算专属子命令",
            not ref_bs.get("entry") or ref_bs.get("entry") == "raw", ref_bs.get("entry"))
 
 # ── ⑥ 子命令接线 ──
-p = run("symbols", "cmd_refs", "--json")
+p = run_subprocess("symbols", "cmd_refs", "--json")
 check("symbols rc", p.returncode, 0)
 try:
     arr = json.loads(p.stdout)
@@ -112,16 +118,25 @@ try:
 except json.JSONDecodeError:
     FAILS.append(f"symbols --json 不是 JSON：{p.stdout[:120]}")
 
-p = run("refs", "uv_peek", "--json")
-check("refs rc", p.returncode, 0)
+# Keep an actual subprocess for symbols. For refs, exercise the same public
+# parser and dispatcher in-process; only reuse the real, already-built index.
+import run as runner
+
+with patch.object(code_index, "scan_modules", return_value=MODS), \
+        patch.dict(os.environ, {"RIGCHECK_NO_NUDGE": "1"}), \
+        contextlib.redirect_stdout(io.StringIO()) as ref_out, \
+        contextlib.redirect_stderr(io.StringIO()):
+    ref_rc = runner.main(["refs", "uv_peek", "--json"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        missing_rc = runner.main(["refs", "no_such_script_zzz"])
+check("refs rc", ref_rc, 0)
 try:
-    obj = json.loads(p.stdout)
+    obj = json.loads(ref_out.getvalue())
     check_true("refs --json 是 dict 且 found", isinstance(obj, dict) and obj.get("found"))
 except json.JSONDecodeError:
-    FAILS.append(f"refs --json 不是 JSON：{p.stdout[:120]}")
+    FAILS.append(f"refs --json 不是 JSON：{ref_out.getvalue()[:120]}")
 
-p = run("refs", "no_such_script_zzz")
-check("未知脚本 rc=2", p.returncode, 2)
+check("未知脚本 rc=2", missing_rc, 2)
 
 if FAILS:
     for f in FAILS:
