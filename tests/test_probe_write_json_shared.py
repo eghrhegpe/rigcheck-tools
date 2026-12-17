@@ -15,11 +15,26 @@ import proc_io  # noqa: E402
 
 
 def test_scripts_bind_canonical_writer():
-    for name in ("nonmanifold_vertex", "quad_orient", "s3_pick", "si_split"):
+    for name in ("nonmanifold_vertex", "quad_orient"):
+        mod = __import__(name)
+        assert getattr(mod, "write_probe_results") is proc_io.write_probe_results, name
+    for name in ("s3_pick", "si_split"):
         mod = __import__(name)
         assert getattr(mod, "write_json") is proc_io.write_json, name
+    for name in ("nonmanifold_vertex", "quad_orient", "s3_pick", "si_split"):
         src = (HERE / (name + ".py")).read_text(encoding="utf-8")
         assert "json.dump(" not in src, name
+
+
+def test_probe_payload_single_and_multi():
+    with tempfile.TemporaryDirectory() as td:
+        p1 = Path(td) / "one.json"
+        proc_io.write_probe_results(p1, "det", 3, [{"a": 1}])
+        assert json.loads(p1.read_text(encoding="utf-8")) == {"a": 1}
+        p2 = Path(td) / "many.json"
+        proc_io.write_probe_results(p2, "det", 3, [{"a": 1}, {"b": 2}])
+        assert json.loads(p2.read_text(encoding="utf-8")) == {
+            "detector_id": "det", "revision": 3, "results": [{"a": 1}, {"b": 2}]}
 
 
 def test_writer_creates_parent_and_indented_utf8():
@@ -32,6 +47,7 @@ def test_writer_creates_parent_and_indented_utf8():
 
 
 CASES = [("四脚本绑定同一写盘函数", test_scripts_bind_canonical_writer),
+         ("单条平铺/多条包层", test_probe_payload_single_and_multi),
          ("创建父目录与 UTF-8 缩进", test_writer_creates_parent_and_indented_utf8)]
 
 if __name__ == "__main__":

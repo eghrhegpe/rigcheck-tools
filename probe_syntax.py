@@ -19,6 +19,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.astscan import exit_call_name, main_guard_ids, unreachable_after_stop  # noqa: E402
+
 PCT = re.compile(r"%(?:\([^)]*\))?[#0\- +]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[hlL]?([diouxXeEfFgGcrsa%])")
 
 
@@ -96,18 +99,8 @@ def unreach(root: Path):
         src, tree = _parse(p)
         if tree is None:
             continue
-        for node in ast.walk(tree):
-            body = getattr(node, "body", None)
-            if not isinstance(body, list):
-                continue
-            for i, st in enumerate(body[:-1]):
-                if isinstance(st, STOP):
-                    nxt = body[i + 1]
-                    # docstring 式的字符串表达式不算
-                    if isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant):
-                        continue
-                    hits.append((p, nxt.lineno, f"{type(st).__name__} 之后还有代码"))
-                    break
+        for st, nxt in unreachable_after_stop(tree):
+            hits.append((p, nxt.lineno, f"{type(st).__name__} 之后还有代码"))
     return hits
 
 
@@ -272,28 +265,6 @@ def open_no_encoding(root: Path):
     from toollint_rules import open_no_encoding as _real
     return [(root / rel, ln, why) for rel, ln, why in _real(root)]
 
-    """文本模式 open 不带 encoding：locale 依赖，换机器读中文就炸（Windows 默认 GBK）。"""
-    hits = []
-    for p in iter_py(root):
-        src, tree = _parse(p)
-        if tree is None:
-            continue
-        for n in ast.walk(tree):
-            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open"):
-                continue
-            mode = "r"
-            if len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
-                mode = str(n.args[1].value)
-            for k in n.keywords:
-                if k.arg == "mode" and isinstance(k.value, ast.Constant):
-                    mode = str(k.value.value)
-            if "b" in mode:
-                continue
-            if any(k.arg == "encoding" for k in n.keywords):
-                continue
-            hits.append((p, n.lineno, f'open(mode={mode!r}) 无 encoding'))
-    return hits
-
 
 def format_arity(root: Path):
     """`"{} {}".format(a)`：字段数与实参不符（运行时 IndexError），只判位置字段。"""
@@ -327,20 +298,6 @@ def mixed_return(root: Path):
     """转发到规则 31（唯一实现）。"""
     from toollint_rules import mixed_return as _real
     return [(root / rel, ln, why) for rel, ln, why in _real(root)]
-
-    """同一函数里既 `return`（空）又 `return x`：调用方拿到 None 的概率对半。"""
-    hits = []
-    for p in iter_py(root):
-        src, tree = _parse(p)
-        if tree is None:
-            continue
-        for fn in [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]:
-            bare = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is None]
-            val = [r for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is not None]
-            if bare and val and not p.name.startswith("test_"):
-                hits.append((p, bare[0].lineno,
-                             f"{fn.name}()：{len(val)} 处 return 值 / {len(bare)} 处裸 return"))
-    return hits
 
 
 def div_aggregate(root: Path):
@@ -424,20 +381,9 @@ def exit_input(root: Path):
         src, tree = _parse(p)
         if tree is None:
             continue
-        mains = set()
+        mains = main_guard_ids(tree)
         for n in ast.walk(tree):
-            if isinstance(n, ast.If) and "main" in ast.unparse(n.test):
-                for sub in ast.walk(n):
-                    mains.add(id(sub))
-        for n in ast.walk(tree):
-            if not isinstance(n, ast.Call):
-                continue
-            name = None
-            if isinstance(n.func, ast.Name) and n.func.id in ("input", "quit", "exit"):
-                name = n.func.id
-            elif isinstance(n.func, ast.Attribute) and n.func.attr == "exit" \
-                    and isinstance(n.func.value, ast.Name) and n.func.value.id == "sys":
-                name = "sys.exit"
+            name = exit_call_name(n)
             if name and id(n) not in mains and p.stem in imported:
                 hits.append((p, n.lineno, f"{name}() 不在 __main__ 块里，而该模块被别的文件 import"))
     return hits

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.astscan import exit_call_name, main_guard_ids, unreachable_after_stop  # noqa: E402
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
 
 
@@ -1085,17 +1086,8 @@ def dead_defs(here: Path, only=None):
                     if st.name in seen:
                         hits.append((rel, st.lineno, f"dup-def：{st.name}() 覆盖第 {seen[st.name]} 行的同名 def"))
                     seen[st.name] = st.lineno
-        for node in fastast.walk(tree):
-            body = getattr(node, "body", None)
-            if not isinstance(body, list):
-                continue
-            for i, st in enumerate(body[:-1]):
-                if isinstance(st, STOP):
-                    nxt = body[i + 1]
-                    if isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant):
-                        continue
-                    hits.append((rel, nxt.lineno, f"unreach：{type(st).__name__} 之后还有代码"))
-                    break
+        for st, nxt in unreachable_after_stop(tree, fastast.walk):
+            hits.append((rel, nxt.lineno, f"unreach：{type(st).__name__} 之后还有代码"))
     return hits
 
 
@@ -1249,24 +1241,13 @@ def exit_in_library(here: Path, only=None):
     for p, tree in trees.items():
         if p.stem not in imported:
             continue
-        mains = set()
-        for n in fastast.walk(tree):
-            if isinstance(n, ast.If) and "main" in ast.unparse(n.test):
-                for sub in fastast.walk(n):
-                    mains.add(id(sub))
+        mains = main_guard_ids(tree, fastast.walk)
         try:
             rel = p.relative_to(here).as_posix()
         except ValueError:
             rel = p.name
         for n in fastast.walk(tree):
-            if not isinstance(n, ast.Call):
-                continue
-            name = None
-            if isinstance(n.func, ast.Name) and n.func.id in ("input", "quit", "exit"):
-                name = n.func.id
-            elif isinstance(n.func, ast.Attribute) and n.func.attr == "exit" \
-                    and isinstance(n.func.value, ast.Name) and n.func.value.id == "sys":
-                name = "sys.exit"
+            name = exit_call_name(n)
             if name and id(n) not in mains:
                 hits.append((rel, n.lineno, f"{name}() 在库模块里（调用方进程会被杀/挂住）"))
     return hits

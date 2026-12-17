@@ -11,6 +11,7 @@
 只查「指到的东西存不存在」，不判内容对错（内容裁决是 106 那次「v7 全部对」教训，机器替不了）。
 """
 import slots
+from core.gitdiff import added_line_numbers
 
 import os
 import re
@@ -1244,24 +1245,7 @@ def _added_linenos(root: Path, rel: str) -> set:
     import subprocess
     r = subprocess.run(["git", "-C", str(root), "diff", "--cached", "-U0", "--no-color", "--", rel],
                        capture_output=True, text=True)
-    out, ln = set(), None
-    for line in (r.stdout or "").splitlines():
-        if line.startswith("@@"):
-            try:
-                ln = int(line.split("+")[1].split("@@")[0].strip().split(",")[0])
-            except (IndexError, ValueError):
-                ln = None
-            continue
-        if line.startswith(("+++", "---")):
-            continue
-        if line.startswith("+"):
-            if ln is not None:
-                out.add(ln); ln += 1
-        elif line.startswith("-"):
-            continue
-        elif ln is not None:
-            ln += 1
-    return out
+    return added_line_numbers(r.stdout)
 
 
 def _staged_new(root: Path) -> list:

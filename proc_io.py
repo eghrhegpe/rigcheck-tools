@@ -359,3 +359,15 @@ def record_cli_call(kind, name, invoke):
                 os.write(fd, payload)
             finally:
                 os.close(fd)
+
+
+def probe_payload(detector_id: str, revision, results: list) -> dict:
+    """单条结果直接平铺，多条结果包一层 detector_id/revision/results。"""
+    if len(results) == 1:
+        return results[0]
+    return {"detector_id": detector_id, "revision": revision, "results": results}
+
+
+def write_probe_results(out_path, detector_id: str, revision, results: list) -> str:
+    """探针 `--json` 报告统一写盘出口（indent=1，原子落盘）。"""
+    return write_json(out_path, probe_payload(detector_id, revision, results), indent=1)

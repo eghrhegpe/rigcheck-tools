@@ -93,6 +93,7 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.gitdiff import added_line_numbers  # noqa: E402
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源，勿手写中文全名
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨候选根扫账本（2026-12-03）
 import rigcheck_util  # 规则 16 指纹判定单源（R38-F8：judge_readout_fingerprint）
@@ -3162,25 +3163,7 @@ def _diff_py(here: Path, since: str = ""):
         r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
                            ["-U0", "--no-color", "--", p],
                            capture_output=True, text=True)
-        out, ln = set(), None
-        for line in (r.stdout or "").splitlines():
-            if line.startswith("@@"):
-                try:
-                    ln = int(line.split("+")[1].split("@@")[0].strip().split(",")[0])
-                except (IndexError, ValueError):
-                    ln = None
-                continue
-            if line.startswith(("+++", "---")):
-                continue
-            if line.startswith("+"):
-                if ln is not None:
-                    out.add(ln)
-                    ln += 1
-            elif line.startswith("-"):
-                continue          # -U0 下删除行不推进新文件行号
-            elif ln is not None:
-                ln += 1
-        added[p] = out
+        added[p] = added_line_numbers(r.stdout)
     return files, newf, added
 
 
