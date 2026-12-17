@@ -191,7 +191,8 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
                     break
         if len(mentions) >= _MAX_MENTIONS:
             break
-    entry = _tools_entry().get(stem)
+    tools = _tools_entry()
+    entry = tools.get(stem)
     if entry is None and stem in _run_subcommands(root / "_rigcheck" / "run.py"):
         entry = stem
     # `entry="raw"` 是**通用通道**（`run.py raw <脚本>`），不是为这一件开的子命令。
@@ -212,7 +213,7 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
         "target": target, "found": True, "file": repo_rel(mods_wo[stem]["path"], root),
         "doc": mods_wo[stem]["doc"],
         "entry": entry, "via_raw": via_raw,
-        "in_tools": stem in _tools_entry(),
+        "in_tools": stem in tools,
         "imported_by_run": imported_by_run,
         "importers": sorted(importers),
         "mentions": mentions,

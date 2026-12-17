@@ -15,6 +15,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -42,20 +43,25 @@ class StateTest(unittest.TestCase):
         ci = "# 以后要跑 skip_audit.py\n      - run: echo hi\n"
         self.assertFalse(es.wired(ci, "skip_audit.py"))
 
-    def test_unproven_counts_rules_without_controls(self):
+    @patch.object(es, "_cleanroom_open", return_value=3)
+    def test_unproven_counts_rules_without_controls(self, _audit):
         rep = es.build(ci=CI, controls={"a": "t.py"}, no_control={"b": "r", "c": "r"})
         # 2 条无负控规则 + V01/V02 两个「语义不可测」主张
         self.assertEqual(rep["counts"]["UNPROVEN"], 3)
         item = next(i for i in rep["items"] if i["id"] == "L02b")
         self.assertEqual(item["state"], "UNPROVEN")
         self.assertEqual(item["metric"]["current"], 2)   # 两条无负控规则
+        cleanroom = next(i for i in rep["items"] if i["id"] == "L01")
+        self.assertEqual(cleanroom["metric"]["current"], 3)
 
-    def test_skipped_when_no_bpy(self):
+    @patch.object(es, "_cleanroom_open", return_value=3)
+    def test_skipped_when_no_bpy(self, _audit):
         rep = es.build(ci=CI, bpy=False)
         item = next(i for i in rep["items"] if i["id"] == "L10")
         self.assertEqual(item["state"], "SKIPPED")
 
-    def test_ratio_growth_vs_baseline_is_red(self):
+    @patch.object(es, "_cleanroom_open", return_value=3)
+    def test_ratio_growth_vs_baseline_is_red(self, _audit):
         rep = es.build(ci=CI, controls={}, no_control={"b": "r"})
         v = es.violations(rep, base={"not_integrated": 0, "unproven": 0})
         self.assertTrue(any("NOT_INTEGRATED" in x or "未接入" in x for x in v) or v)

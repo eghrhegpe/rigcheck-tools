@@ -23,6 +23,11 @@ class TestSharding(unittest.TestCase):
         clocks = [sum(weights.get(p, 1) for p in g) for g in groups]
         self.assertLessEqual(max(clocks) - min(clocks), 1)
 
+    def test_profiles_never_drop_new_or_unmeasured_files(self):
+        paths = ["tests/test_xatlas_pack.py", "test_new_foo.py",
+                 "tests/test_code_index.py", "tests/test_evidence_summary.py"]
+        self.assertCountEqual(sum(ci.plan(ROOT, paths), []), paths)
+
     def test_summary_fails_closed(self):
         paths = ["tests/test_a.py", "tests/test_b.py", "test_c.py"]
         pins = {k: "a" * 40 for k in ci.ROLES}

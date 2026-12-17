@@ -676,10 +676,11 @@ def main():
     else:
         inventory = ci_regression.discover(ROOT)
         if a.shard:
-            costs = {p: 10 for p in inventory if Path(p).name in DEFAULT_HEAVY}
-            costs.update({p: max(costs.get(p, 1), SLOW_TIMEOUT[Path(p).name] // 10)
-                          for p in inventory if Path(p).name in SLOW_TIMEOUT})
-            inventory = ci_regression.split(inventory, costs)[a.shard - 1]
+            try:
+                inventory = ci_regression.plan(ROOT, inventory)[a.shard - 1]
+            except (OSError, KeyError, TypeError, ValueError) as e:
+                print(f"TESTRUN 分片计划不可用：{e}", file=sys.stderr)
+                return 2
         paths = [ROOT / p for p in inventory]
     if a.list:
         print("\n".join(p.name for p in paths), f"\n共 {len(paths)} 个")
