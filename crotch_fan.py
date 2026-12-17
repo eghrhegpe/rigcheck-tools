@@ -10,7 +10,7 @@ import bpy, sys, json
 import os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.weight import group_index_map  # noqa: E402
+from core.weight import ensure_group, group_index_map  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, dst = argv[0], argv[1]
@@ -92,7 +92,7 @@ for nm in ("DEF-hips", "DEF-thigh.L", "DEF-thigh.R"):
     if vg:
         vg.remove(idlist)
 for k, nm in enumerate(("DEF-hips", "DEF-thigh.L", "DEF-thigh.R")):
-    vg = mesh.vertex_groups.get(nm) or mesh.vertex_groups.new(name=nm)
+    vg = ensure_group(mesh, nm)
     for j, i in enumerate(ids):
         w = float(new[j, k])
         if w > 1e-4:

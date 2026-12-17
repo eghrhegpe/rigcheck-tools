@@ -2,6 +2,11 @@
 """cloth_bake_cluster / cloth_bake_layers 共用：簇拟合骨与逐帧关键帧烘焙。"""
 from __future__ import annotations
 
+try:
+    from .geom import seg_dist
+except ImportError:  # 直接运行本文件时（python core/cloth_cluster.py）
+    from geom import seg_dist
+
 
 def bone_from_cluster(idx, REST):
     """>=3 个顶点按主轴拟合一段骨；点太少返回 None。返回 (head, tail)。"""
@@ -36,14 +41,6 @@ def bake_fit_frames(arm, sc, names, FITT, RESTM, frames):
             pb.keyframe_insert("rotation_quaternion", frame=f)
         bpy.context.view_layer.update()
 
-
-
-def seg_dist(p, h, t):
-    """点到线段距离。"""
-    import numpy as np
-    ax = t - h
-    u = max(0.0, min(1.0, float(np.dot(p - h, ax)) / max(float(ax @ ax), 1e-12)))
-    return float(np.linalg.norm(p - (h + ax * u)))
 
 
 def inverse_dist_weights(p, names, segs, max_infl):

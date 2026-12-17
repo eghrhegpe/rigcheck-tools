@@ -156,13 +156,13 @@ def allow(pn, sub):
 seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in rig.data.bones}
 
 
-from core.weight import group_name_map  # noqa: E402
+from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 
 
 G = {}
 for b in rig.data.bones:
-    G[b.name] = o.vertex_groups.get(b.name) or o.vertex_groups.new(name=b.name)
+    G[b.name] = ensure_group(o, b.name)
 for g in G.values():
     g.remove(list(range(n)))
 

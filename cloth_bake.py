@@ -22,7 +22,7 @@ import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.weight import group_name_map  # noqa: E402
+from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.cloth_scene import configure_cloth_settings  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
@@ -83,7 +83,7 @@ if arg("reweight", 0):
         for gi in list({g.group for g in v.groups}):
             ob.vertex_groups[gi].add([v.index], 0.0, "REPLACE")
         for b, w in ws:
-            vg2 = ob.vertex_groups.get(b) or ob.vertex_groups.new(name=b)
+            vg2 = ensure_group(ob, b)
             vg2.add([v.index], w / tot, "REPLACE")
         n += 1
     print("REWEIGHT", ob.name, "顶点", n)

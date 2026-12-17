@@ -109,6 +109,21 @@ def test_vertex_weight_dict():
     assert vertex_weight_dict(v, {0: "A", 1: "B", 2: "C"}, 0.5) == {}
 
 
+def test_ensure_group():
+    from core.weight import ensure_group
+    made = []
+    class VGs:
+        def __init__(self): self.existing = SimpleNamespace(name="A")
+        def get(self, name): return self.existing if name == "A" else None
+        def new(self, name):
+            g = SimpleNamespace(name=name); made.append(name)
+            return g
+    vgs = VGs(); ob = SimpleNamespace(vertex_groups=vgs)
+    assert ensure_group(ob, "A") is vgs.existing and made == []
+    g = ensure_group(ob, "B")
+    assert g.name == "B" and made == ["B"]
+
+
 def test_group_maps():
     from core.weight import group_name_map, group_index_map
     ob = SimpleNamespace(vertex_groups=[
@@ -120,8 +135,8 @@ def test_group_maps():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (8, "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (9, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

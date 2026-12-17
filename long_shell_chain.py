@@ -37,6 +37,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import topo
+from core.weight import ensure_group  # noqa: E402
 import bpy, sys, json
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402
@@ -147,8 +148,8 @@ bpy.ops.object.mode_set(mode="OBJECT")
 
 for ci, c in enumerate(info, 1):
     n1, n2 = c["bones"]
-    g1 = mesh.vertex_groups.get(n1) or mesh.vertex_groups.new(name=n1)
-    g2 = mesh.vertex_groups.get(n2) or mesh.vertex_groups.new(name=n2)
+    g1 = ensure_group(mesh, n1)
+    g2 = ensure_group(mesh, n2)
     zlo, zhi = c["zlo"], c["zhi"]
     zB = zhi-(zhi-zlo)*0.2; zC = zlo+(zhi-zlo)*0.45; zD = zlo+0.02
     def sstep(a,b,z):

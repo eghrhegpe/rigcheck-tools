@@ -30,6 +30,7 @@ sys.path.insert(0, HERE)
 from pose import pose_util
 import edge_metrics as em
 from shot import shot_framing as SF
+from core.weight import ensure_group  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
@@ -124,7 +125,7 @@ if sg > 0:                                 # 通用：髋线→摆底，脊柱�
         for o in meshes:
             _me = o.data
             _gcls = {g.index: _bone_cls(g.name) for g in o.vertex_groups}
-            _kig = o.vertex_groups.get("DEF-skirt") or o.vertex_groups.new(name="DEF-skirt")
+            _kig = ensure_group(o, "DEF-skirt")
             _seen = {c for c in _gcls.values() if c in ("waist", "chest", "skirt", "leg")}
             _seen |= {_bone_cls(g.name) for g in o.vertex_groups if _bone_cls(g.name) in ("waist", "chest", "skirt", "leg")}
             if len(_seen) < 2:

@@ -24,6 +24,7 @@ from rigcheck_util import parse_kv_argv as opts, write_json  # noqa: E402  （R9
 
 
 from riglib import clear_pose, mesh_children, rest_arrays  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from core.weight import ensure_group  # noqa: E402
 
 
 def main():
@@ -214,7 +215,7 @@ def main():
                 print(f"  区域 {p.get('name')} 未命中")
                 continue
             lst = np.nonzero(hit)[0].tolist()
-            vgt = ob.vertex_groups.get(p["to"]) or ob.vertex_groups.new(name=p["to"])
+            vgt = ensure_group(ob, p["to"])
             for other in names:
                 if other != p["to"]:
                     ob.vertex_groups[other].remove(lst)

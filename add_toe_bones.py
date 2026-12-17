@@ -7,8 +7,12 @@
     blender -b --factory-startup <in.blend> -P add_toe_bones.py -- <out.blend> [blend_lo] [blend_hi]
     blend_lo/hi 是沿脚骨方向的归一化区间（默认 0.85 / 1.10）：s<lo 归脚，s>hi 归 toe，中间线性。
 """
+import os
 import sys
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import ensure_group  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_path = argv[0]
@@ -38,7 +42,7 @@ bpy.ops.object.mode_set(mode="OBJECT")
 
 for s, head, tail, d in geom:
     vg_f = ob.vertex_groups[f"DEF-foot.{s}"]
-    vg_t = ob.vertex_groups.get(f"DEF-toe.{s}") or ob.vertex_groups.new(name=f"DEF-toe.{s}")
+    vg_t = ensure_group(ob, f"DEF-toe.{s}")
     L = (tail - head).length
     moved = 0
     for v in me.vertices:

@@ -133,6 +133,11 @@ def vertex_weight_dict(v, groups, min_weight=0.0, ndigits=None):
 
 
 
+def ensure_group(ob, name):
+    """取名为 name 的顶点组；不存在才新建（查同建的唯一实现）。"""
+    return ob.vertex_groups.get(name) or ob.vertex_groups.new(name=name)
+
+
 def group_name_map(ob):
     """顶点组 index → name 映射（同名多组时按遍历后写覆盖）。"""
     return {g.index: g.name for g in ob.vertex_groups}

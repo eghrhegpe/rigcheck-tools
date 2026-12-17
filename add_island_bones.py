@@ -26,6 +26,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import clear_pose, mesh_children, neutralize_double_deform, pick_armature, rest_coords  # noqa: E402
 from rigcheck_util import argv_after_ddash, components  # noqa: E402  （并查集唯一实现，计数自己 bincount）
+from core.weight import ensure_group  # noqa: E402
 
 
 def main():
@@ -143,7 +144,7 @@ def main():
         sel = pl["sel"]; t = pl["t"]; seg = args.segments
         vgs = []
         for bn in cr["bones"]:
-            vg = ob.vertex_groups.get(bn) or ob.vertex_groups.new(name=bn)
+            vg = ensure_group(ob, bn)
             vgs.append(vg)
         # 先把这些顶点从其它所有组里清掉（硬分段改判）
         other = [vg for vg in ob.vertex_groups if vg.name not in cr["bones"]]

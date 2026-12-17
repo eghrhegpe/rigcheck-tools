@@ -16,6 +16,9 @@ import os
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import ensure_group  # noqa: E402
+
 
 def main(a):
     out = a[0]
@@ -60,7 +63,7 @@ def main(a):
             touched[ob.name] = touched.get(ob.name, 0) + 1
         norm = os.environ.get("NORM", "1") == "1"
         for nm, items in upload.items():
-            g = ob.vertex_groups.get(nm) or ob.vertex_groups.new(name=nm)
+            g = ensure_group(ob, nm)
             # 依到腿轴距离做一处渐变：越靠近腿权重越高，避免腰口出现硬折线
             for idx, bd in items:
                 k = max(0.0, min(1.0, 1.0 - bd / 0.30))

@@ -59,7 +59,7 @@ def group_of(name: str) -> str:
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from core.weight import group_name_map  # noqa: E402
+from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 
 
@@ -238,7 +238,7 @@ def main() -> int:
             top = sorted(wv.items(), key=lambda t: -t[1])[:max_inf]
             s = sum(w for _, w in top) or 1.0
             for n2, w2 in top:
-                g2 = vg.get(n2) or ob.vertex_groups.get(n2) or ob.vertex_groups.new(name=n2)
+                g2 = vg.get(n2) or ensure_group(ob, n2)
                 vg[n2] = g2
                 g2.add([vI], w2 / s, 'REPLACE')
         report['verts'] += len(co)
