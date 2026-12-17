@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 35281,
-  "total_lines": 57400
+  "total_lines": 52483
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -174,7 +174,7 @@
   },
   ".agents/skills/rig-binding/references/ik-acceptance.md": {
    "cls": "skill",
-   "lines": 2261
+   "lines": 159
   },
   ".agents/skills/rig-binding/references/ik-hotspots.md": {
    "cls": "skill",
@@ -1274,7 +1274,7 @@
   },
   "docs/2026-12-10-脚本大统一方案.md": {
    "cls": "证据",
-   "lines": 2942
+   "lines": 127
   },
   "docs/2026-12-12-外部对照-hello-3dneko.md": {
    "cls": "现役",
