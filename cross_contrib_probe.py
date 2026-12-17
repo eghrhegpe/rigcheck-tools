@@ -12,6 +12,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.foot_pose import apply_split_foot_pose, restore_foot_pose  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
 import numpy as np
@@ -61,19 +62,9 @@ def main():
         ik_o = pick(names, ("足ＩＫ", "foot_ik", "ik_foot"), "R" if sd == "L" else "L")
         b_me = rig.pose.bones[ik].location[:]
         b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
-        sgn = 1.0 if sd == "L" else -1.0
-        rig.pose.bones[ik].location = (0, sgn * 0.6 * D / 1000.0, 0)
-        if ik_o:
-            rig.pose.bones[ik_o].location = (0, -sgn * 0.6 * D / 1000.0, 0)
-        rh.settle()
-        l = list(rig.pose.bones[ik].location); l[2] += 0.15 * D / 1000.0
-        rig.pose.bones[ik].location = l
-        rh.settle()
+        apply_split_foot_pose(rig, ik, ik_o, sd, D, rh.settle)
         pm = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
-        rig.pose.bones[ik].location = b_me
-        if ik_o:
-            rig.pose.bones[ik_o].location = b_op
-        rh.settle()
+        restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
 
         dcross = np.zeros(len(region)); dsingle = np.zeros(len(region)); mass = np.zeros(len(region))
         for k, i in enumerate(region):

@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""ring_expand / region_patch / anim_tracks / weight.lbs_full / foot_pose 新共享实现单测。"""
+from __future__ import annotations
+import json, sys, tempfile, types
+from pathlib import Path
+from types import SimpleNamespace
+import numpy as np
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+
+def test_ring_ball():
+    from core.ring_expand import ring_ball
+    adj = {0: {1}, 1: {0, 2}, 2: {1, 3}, 3: {2}}
+    assert ring_ball({0}, adj, 0) == {0}
+    assert ring_ball({0}, adj, 2) == {0, 1, 2}
+    assert ring_ball({0}, adj, 9) == {0, 1, 2, 3}
+
+
+def test_load_patch_masks():
+    from core.region_patch import load_patch_masks
+    co = np.array([[0.1, 0.2, 0.3], [1.0, 1.0, 1.0]])
+    assert load_patch_masks({}, co) == []
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        json.dump([{"name": "box", "box": [0, 0, 0, 0.5, 0.5, 0.5]}], f)
+        path = f.name
+    try:
+        out = load_patch_masks({"patch": path}, co)
+        assert len(out) == 1 and out[0][0]["name"] == "box"
+        assert out[0][1].tolist() == [True, False]
+    finally:
+        Path(path).unlink()
+
+
+def test_add_nla_tracks():
+    from core.anim_tracks import add_nla_tracks
+    made = []
+    class Tracks:
+        def new(self):
+            t = SimpleNamespace(name=None, strips=None)
+            t.strips = SimpleNamespace(new=lambda **kw: made.append(("strip", kw)) or SimpleNamespace())
+            made.append(("track", t))
+            return t
+    arm = SimpleNamespace(animation_data=SimpleNamespace(nla_tracks=Tracks()))
+    a1 = SimpleNamespace(name="A1"); a2 = SimpleNamespace(name="A2")
+    add_nla_tracks(arm, ((a1, 120), (a2, 60)))
+    tracks = [x[1] for x in made if x[0] == "track"]
+    strips = [x[1] for x in made if x[0] == "strip"]
+    assert [t.name for t in tracks] == ["A1", "A2"]
+    assert strips[0]["start"] == 1 and strips[0]["action"] is a1
+    assert len(strips) == 2
+
+
+def test_lbs_full():
+    from core.weight import lbs_full
+    # 两个顶点，一个组；pose 平移 (1,2,3)，rest 单位；rest_v 0 → 结果即平移
+    vgs = [SimpleNamespace(name="B")]
+    v0 = SimpleNamespace(groups=[SimpleNamespace(group=0, weight=1.0)])
+    me = SimpleNamespace(vertices=[v0])
+    mesh = SimpleNamespace(data=me, vertex_groups=vgs)
+    rest_m = {"B": np.eye(4)}
+    pose_m = {"B": np.eye(4)}; pose_m["B"][:3, 3] = [1, 2, 3]
+    out = lbs_full(mesh, [0], rest_m, pose_m, np.zeros((1, 3)))
+    assert np.allclose(out, [[1.0, 2.0, 3.0]])
+
+
+def test_foot_pose_helpers():
+    from core.foot_pose import apply_split_foot_pose, restore_foot_pose
+    calls = []
+    class PB:
+        def __init__(self): self.location = [0.0, 0.0, 0.0]
+    bones = {"ik": PB(), "ik_o": PB()}
+    rig = SimpleNamespace(pose=SimpleNamespace(bones=bones))
+    apply_split_foot_pose(rig, "ik", "ik_o", "L", 1000.0, lambda: calls.append("s"))
+    assert tuple(round(x, 6) for x in bones["ik"].location) == (0.0, 0.6, 0.15)
+    assert tuple(round(x, 6) for x in bones["ik_o"].location) == (0.0, -0.6, 0.0)
+    assert calls == ["s", "s"]
+    restore_foot_pose(rig, "ik", "ik_o", [1, 0, 0], [0, 1, 0], lambda: calls.append("r"))
+    assert bones["ik"].location == [1, 0, 0] and bones["ik_o"].location == [0, 1, 0]
+    assert calls[-1] == "r"
+
+
+if __name__ == "__main__":
+    bad = 0
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers]:
+        try: fn(); print("  OK " + fn.__name__)
+        except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
+    print("shared helpers2 %d 项%s" % (5, "全过" if not bad else "有 %d 项不过" % bad))
+    sys.exit(1 if bad else 0)

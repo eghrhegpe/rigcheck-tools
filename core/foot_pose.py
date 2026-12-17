@@ -33,3 +33,25 @@ def pick_leg_mesh(ms, side):
         if n > best:
             target, best = m, n
     return target
+
+
+
+def apply_split_foot_pose(rig, ik, ik_o, side, D, settle, split=0.6, raise_=0.15):
+    """分腿 +0.6D/-0.6D、再抬本侧足 IK 0.15D；两处 settle 后返回。"""
+    sgn = 1.0 if side == "L" else -1.0
+    rig.pose.bones[ik].location = (0, sgn * split * D / 1000.0, 0)
+    if ik_o:
+        rig.pose.bones[ik_o].location = (0, -sgn * split * D / 1000.0, 0)
+    settle()
+    l = list(rig.pose.bones[ik].location)
+    l[2] += raise_ * D / 1000.0
+    rig.pose.bones[ik].location = l
+    settle()
+
+
+def restore_foot_pose(rig, ik, ik_o, b_me, b_op, settle):
+    """还原分腿前记录的 IK location 并 settle。"""
+    rig.pose.bones[ik].location = b_me
+    if ik_o:
+        rig.pose.bones[ik_o].location = b_op
+    settle()

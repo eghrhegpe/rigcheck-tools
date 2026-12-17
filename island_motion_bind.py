@@ -17,6 +17,7 @@ import numpy as np
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from core.region_patch import load_patch_masks  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts, write_json  # noqa: E402  （R9-F2：CLI 解析唯一实现）
@@ -192,46 +193,39 @@ def main():
 
         # 区域档口：孤岛之外、但明显属于同一类挂件的「焊在身上的那部分」。
         # 判据仍用「主导骨离该骨太远」——离手骨 300mm 的顶点不可能是手。
-        patches = o.get("patch")
-        if patches:
-            with open(patches, encoding="utf-8") as fh:
-                plist = json.load(fh)
-            for p in plist:
-                x0, y0, z0, x1, y1, z1 = p["box"]
-                inside = ((co[:, 0] >= x0) & (co[:, 0] <= x1) & (co[:, 1] >= y0) &
-                          (co[:, 1] <= y1) & (co[:, 2] >= z0) & (co[:, 2] <= z1))
-                hit = np.zeros(n, dtype=bool)
-                for bname in p["from"]:
-                    if bname not in names:
-                        continue
-                    gi = names.index(bname)
-                    b = arm.data.bones.get(bname)
-                    h = np.array(b.head_local)
-                    t = np.array(b.tail_local)
-                    dv = t - h
-                    L2 = float(dv @ dv) or 1e-9
-                    pr = co - h
-                    u = np.clip((pr @ dv) / L2, 0.0, 1.0)
-                    dd = np.linalg.norm(pr - u[:, None] * dv, axis=1)
-                    dom = np.full(n, -1, dtype=np.int32)
-                    for v in me.vertices:
-                        bestg, bw = -1, 0.0
-                        for g in v.groups:
-                            if g.weight > bw:
-                                bestg, bw = g.group, g.weight
-                        dom[v.index] = bestg
-                    hit |= (dom == gi) & (dd > float(p.get("min-dist", 0.12)))
-                hit &= inside
-                if not hit.any():
-                    print(f"  区域 {p.get('name')} 未命中")
+        for p, inside in load_patch_masks(o, co):
+            hit = np.zeros(n, dtype=bool)
+            for bname in p["from"]:
+                if bname not in names:
                     continue
-                lst = np.nonzero(hit)[0].tolist()
-                vgt = ob.vertex_groups.get(p["to"]) or ob.vertex_groups.new(name=p["to"])
-                for other in names:
-                    if other != p["to"]:
-                        ob.vertex_groups[other].remove(lst)
-                vgt.add(lst, 1.0, "REPLACE")
-                print(f"  区域 {p.get('name')} 改判 {len(lst)} 顶点 → {p['to']}")
+                gi = names.index(bname)
+                b = arm.data.bones.get(bname)
+                h = np.array(b.head_local)
+                t = np.array(b.tail_local)
+                dv = t - h
+                L2 = float(dv @ dv) or 1e-9
+                pr = co - h
+                u = np.clip((pr @ dv) / L2, 0.0, 1.0)
+                dd = np.linalg.norm(pr - u[:, None] * dv, axis=1)
+                dom = np.full(n, -1, dtype=np.int32)
+                for v in me.vertices:
+                    bestg, bw = -1, 0.0
+                    for g in v.groups:
+                        if g.weight > bw:
+                            bestg, bw = g.group, g.weight
+                    dom[v.index] = bestg
+                hit |= (dom == gi) & (dd > float(p.get("min-dist", 0.12)))
+            hit &= inside
+            if not hit.any():
+                print(f"  区域 {p.get('name')} 未命中")
+                continue
+            lst = np.nonzero(hit)[0].tolist()
+            vgt = ob.vertex_groups.get(p["to"]) or ob.vertex_groups.new(name=p["to"])
+            for other in names:
+                if other != p["to"]:
+                    ob.vertex_groups[other].remove(lst)
+            vgt.add(lst, 1.0, "REPLACE")
+            print(f"  区域 {p.get('name')} 改判 {len(lst)} 顶点 → {p['to']}")
 
     if not dry and o.get("out"):
         for pb in arm.pose.bones:

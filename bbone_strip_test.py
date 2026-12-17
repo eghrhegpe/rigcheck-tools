@@ -8,6 +8,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
@@ -40,18 +41,8 @@ def measure(rig, mesh, rest_v, region, ik, fb, D):
     own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
     e_own = np.linalg.norm(ev[region] - own, axis=1) * 1000.0
 
-    full = np.zeros((len(region), 3))
     rest_m = {b.name: np.array(rig.matrix_world @ b.matrix_local) for b in rig.data.bones}
-    for k, i in enumerate(region):
-        v = mesh.data.vertices[i]
-        gs = [(mesh.vertex_groups[g.group].name, g.weight) for g in v.groups
-              if g.weight > 0 and mesh.vertex_groups[g.group].name in pose_m]
-        tot = sum(w for _, w in gs) or 1.0
-        p = np.zeros(3)
-        for n, w in gs:
-            dd = pose_m[n] @ np.linalg.inv(rest_m[n])
-            p += (w / tot) * ((dd[:3, :3] @ rest_v[i]) + dd[:3, 3])
-        full[k] = p
+    full = lbs_full(mesh, region, rest_m, pose_m, rest_v)
     e_full = np.linalg.norm(ev[region] - full, axis=1) * 1000.0
     return e_own, e_full
 

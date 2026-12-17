@@ -20,6 +20,7 @@ idle（120 帧呼吸）+ walk_cycle（60 帧步态）两 action → NLA 叠放 �
 """
 import sys, os, bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.anim_tracks import add_nla_tracks  # noqa: E402
 from riglib import export_glb, nla_add, idlewalk_keys  # noqa: E402  （导出/挂轨/打键唯一实现）
 
 W = sys.argv[sys.argv.index("--") + 1:]
@@ -90,12 +91,7 @@ for img in bpy.data.images:
         except Exception as e:
             print("PACK_FAIL", img.name, e)
 
-for act, cyc in ((act_i, 120), (act_w, 60)):
-    track = arm.animation_data.nla_tracks.new()
-    track.name = act.name
-    strip = track.strips.new(name=act.name, start=1, action=act)
-    strip.action_frame_start = 1
-    strip.action_frame_end = cyc + 1
+add_nla_tracks(arm, ((act_i, 120), (act_w, 60)))
 for a in pre:
     nla_add(arm, a)
 arm.animation_data.action = None

@@ -29,6 +29,7 @@ GLB 烘出恒定假轨道（`docs/102`）。本脚本在打键前显式置 1.0�
 import bpy, math, os, sys, glob, argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.anim_tracks import add_nla_tracks  # noqa: E402
 from riglib import export_glb, idlewalk_keys  # noqa: E402  （导出参数/打键体唯一实现，R16-F5）
 import riglib  # noqa: E402  （下面还有 riglib.argv_after_dashdash()：只 from ... import 不绑 riglib）
 from tripo_pipeline import cfg as _cfg  # noqa: E402  （每件差异点住在 configs/tripo_pipeline.json，docs/1015）
@@ -126,12 +127,7 @@ def main():
                     print("PACKED", img.name)
                 except Exception as e:
                     print("PACK_FAIL", img.name, e)
-    for act, cyc in ((act_i, 120), (act_w, 60)):
-        track = arm.animation_data.nla_tracks.new()
-        track.name = act.name
-        strip = track.strips.new(name=act.name, start=1, action=act)
-        strip.action_frame_start = 1
-        strip.action_frame_end = cyc + 1
+    add_nla_tracks(arm, ((act_i, 120), (act_w, 60)))
     for act in pre:
         track = arm.animation_data.nla_tracks.new()
         track.name = act.name

@@ -77,3 +77,25 @@ def leg_face_weight(me, gn):
     """
     return [sum(g.weight for g in v.groups if gn[g.group].startswith(LEG_FACE_BONES))
             for v in me.vertices]
+
+
+
+def lbs_full(mesh, region, rest_m, pose_m, rest_v):
+    """region 顶点的全权重 LBS 世界坐标（float64；4 处探针逐字重复后收敛）。"""
+    full = _np.zeros((len(region), 3))
+    vgs = mesh.vertex_groups
+    verts = mesh.data.vertices
+    dmat = {}
+    for k, i in enumerate(region):
+        gs = [(vgs[g.group].name, g.weight) for g in verts[i].groups
+              if g.weight > 0 and vgs[g.group].name in pose_m]
+        tot = sum(w for _, w in gs) or 1.0
+        p = _np.zeros(3)
+        for n, w in gs:
+            dd = dmat.get(n)
+            if dd is None:
+                dd = pose_m[n] @ _np.linalg.inv(rest_m[n])
+                dmat[n] = dd
+            p += (w / tot) * ((dd[:3, :3] @ rest_v[i]) + dd[:3, 3])
+        full[k] = p
+    return full

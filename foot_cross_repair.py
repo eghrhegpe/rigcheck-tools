@@ -15,6 +15,7 @@
 import bpy, sys, os
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.foot_pose import apply_split_foot_pose, restore_foot_pose  # noqa: E402
 from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -125,21 +126,10 @@ def main():
     b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
 
     def pose_and_measure():
-        sgn = 1.0 if SD == "L" else -1.0
-        rig.pose.bones[ik].location = (0, sgn * 0.6 * D / 1000.0, 0)
-        if ik_o:
-            rig.pose.bones[ik_o].location = (0, -sgn * 0.6 * D / 1000.0, 0)
-        rh.settle()
-        l = list(rig.pose.bones[ik].location)
-        l[2] += 0.15 * D / 1000.0
-        rig.pose.bones[ik].location = l
-        rh.settle()
+        apply_split_foot_pose(rig, ik, ik_o, SD, D, rh.settle)
         ev = snap(mesh)
         pm = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
-        rig.pose.bones[ik].location = b_me
-        if ik_o:
-            rig.pose.bones[ik_o].location = b_op
-        rh.settle()
+        restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
         d = pm[fb] @ np.linalg.inv(rest_m[fb])
         own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
         res = np.linalg.norm(ev[region] - own, axis=1) * 1000.0

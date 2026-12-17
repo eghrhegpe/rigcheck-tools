@@ -6,6 +6,8 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.foot_pose import apply_split_foot_pose, restore_foot_pose  # noqa: E402
+from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from rig import rig_health as rh
 from rigcheck_util import pick_by_side
@@ -52,34 +54,14 @@ def main():
         b_me = rig.pose.bones[ik].location[:]
         b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
         # 分腿：本侧 +0.6D、对侧 −0.6D（与定稿口径一致）
-        sgn = 1.0 if sd == "L" else -1.0
-        rig.pose.bones[ik].location = (0, sgn * 0.6 * D / 1000.0, 0)
-        if ik_o:
-            rig.pose.bones[ik_o].location = (0, -sgn * 0.6 * D / 1000.0, 0)
-        rh.settle()
-        l = list(rig.pose.bones[ik].location)
-        l[2] += 0.15 * D / 1000.0
-        rig.pose.bones[ik].location = l
-        rh.settle()
+        apply_split_foot_pose(rig, ik, ik_o, sd, D, rh.settle)
         ev = snap(mesh)
         pose_m = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
-        rig.pose.bones[ik].location = b_me
-        if ik_o:
-            rig.pose.bones[ik_o].location = b_op
-        rh.settle()
+        restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
         d = pose_m[fb] @ np.linalg.inv(rest_m[fb])
         own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
         e_own = np.linalg.norm(ev[region] - own, axis=1) * 1000.0
-        full = np.zeros((len(region), 3))
-        for k, i in enumerate(region):
-            gs = [(mesh.vertex_groups[g.group].name, g.weight) for g in mesh.data.vertices[i].groups
-                  if g.weight > 0 and mesh.vertex_groups[g.group].name in pose_m]
-            tot = sum(w for _, w in gs) or 1.0
-            p = np.zeros(3)
-            for n, w in gs:
-                dd = pose_m[n] @ np.linalg.inv(rest_m[n])
-                p += (w / tot) * ((dd[:3, :3] @ rest_v[i]) + dd[:3, 3])
-            full[k] = p
+        full = lbs_full(mesh, region, rest_m, pose_m, rest_v)
         e_full = np.linalg.norm(ev[region] - full, axis=1) * 1000.0
         return dict(n=len(region), D=D, chain=chain, own=e_own, full=e_full)
 

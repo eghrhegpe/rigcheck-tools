@@ -7,6 +7,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
 import json
 import sys
@@ -93,14 +94,7 @@ adj = {}
 for a, b in edges:
     adj.setdefault(int(a), set()).add(int(b))
     adj.setdefault(int(b), set()).add(int(a))
-ball = set(seed)
-front = set(seed)
-for _ in range(RINGS):
-    nxt = set()
-    for v in front:
-        nxt |= adj.get(v, set())
-    ball |= nxt
-    front = nxt
+ball = ring_ball(seed, adj, RINGS)
 
 def wvec(vi):
     return {g.group: g.weight for g in mesh.data.vertices[vi].groups if g.weight > 0}

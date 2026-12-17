@@ -27,6 +27,7 @@ import numpy as np
 
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from core.region_patch import load_patch_masks  # noqa: E402
 from weight.weight_util import dominant, group_names  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402
 
@@ -303,21 +304,14 @@ def main():
 
         # 区域覆盖：给「靠几何分不出来的接触面」留一个人工档口。
         # JSON: [{"name":"右髋","box":[x0,y0,z0,x1,y1,z1]（米）,"from":["forearm.R","hand.R"],"to":"thigh.R"}]
-        patches = o.get("patch")
-        if patches:
-            with open(patches, encoding="utf-8") as fh:
-                plist = json.load(fh)
-            for p in plist:
-                x0, y0, z0, x1, y1, z1 = p["box"]
-                inside = ((co[:, 0] >= x0) & (co[:, 0] <= x1) & (co[:, 1] >= y0) &
-                          (co[:, 1] <= y1) & (co[:, 2] >= z0) & (co[:, 2] <= z1))
-                src_bones = [names.index(b) for b in p["from"] if b in names]
-                hit = inside & np.isin(label, src_bones)
-                if not hit.any():
-                    print(f"  区域 {p.get('name')} 未命中")
-                    continue
-                label[hit] = names.index(p["to"])
-                print(f"  区域 {p.get('name')} 改判 {int(hit.sum())} 顶点 → {p['to']}")
+        for p, inside in load_patch_masks(o, co):
+            src_bones = [names.index(b) for b in p["from"] if b in names]
+            hit = inside & np.isin(label, src_bones)
+            if not hit.any():
+                print(f"  区域 {p.get('name')} 未命中")
+                continue
+            label[hit] = names.index(p["to"])
+            print(f"  区域 {p.get('name')} 改判 {int(hit.sum())} 顶点 → {p['to']}")
 
         changed = label != dom
         print(f"  改判 {int(changed.sum())} 顶点 ({100.0 * changed.sum() / n:.2f}%)")
