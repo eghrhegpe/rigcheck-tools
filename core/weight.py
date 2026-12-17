@@ -113,3 +113,20 @@ def count_weighted(me, group_indices, threshold=0.5):
     idx = set(group_indices)
     return sum(1 for v in me.vertices
                if sum(g.weight for g in v.groups if g.group in idx) > threshold)
+
+
+
+def vertex_weight_dict(v, groups, min_weight=0.0, ndigits=None):
+    """单顶点权重字典 {组名: 权重}（严格 > min_weight，可选四舍五入）。
+
+    groups 可为 {index: name} 映射，或可直接按 index 下标的 vertex_groups 集合。
+    """
+    out = {}
+    for g in v.groups:
+        if g.weight <= min_weight:
+            continue
+        gx = groups[g.group]
+        nm = gx.name if hasattr(gx, "name") else gx
+        w = round(g.weight, ndigits) if ndigits is not None else g.weight
+        out[nm] = w
+    return out

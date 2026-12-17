@@ -89,10 +89,34 @@ def test_setup_vertex_color_ortho():
             else: sys.modules[k] = old
 
 
+def test_activate_only():
+    from core.edit_select import activate_only
+    calls = []
+    class Obj:
+        def __init__(self, name): self.name = name; self.selected = True
+        def select_set(self, v): self.selected = v; calls.append((self.name, v))
+    class _ObjList(list):
+        active = None
+    a, b, c = Obj("a"), Obj("b"), Obj("c")
+    objs = _ObjList([a, b, c])
+    vl = SimpleNamespace(objects=objs)
+    fake_bpy = types.ModuleType("bpy")
+    fake_bpy.context = SimpleNamespace(view_layer=vl)
+    old = sys.modules.get("bpy"); sys.modules["bpy"] = fake_bpy
+    try:
+        activate_only(b)
+        assert objs.active is b
+        assert a.selected is False and b.selected is True and c.selected is False
+        assert calls == [("a", False), ("b", True), ("c", False)]
+    finally:
+        if old is None: sys.modules.pop("bpy", None)
+        else: sys.modules["bpy"] = old
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho]:
+    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("mesh small 共享 %d 项%s" % (3, "全过" if not bad else "有 %d 项不过" % bad))
+    print("mesh small 共享 %d 项%s" % (4, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

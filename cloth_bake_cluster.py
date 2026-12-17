@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
+from core.edit_select import activate_only
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -127,9 +128,7 @@ for k in range(KCL):
     segs.append(ht)
 print("BONES", len(names))
 
-for o in bpy.context.view_layer.objects:
-    o.select_set(o is arm)
-bpy.context.view_layer.objects.active = arm
+activate_only(arm)
 bpy.ops.object.mode_set(mode="EDIT")
 eb = arm.data.edit_bones
 for nm, (h, t) in zip(names, segs):

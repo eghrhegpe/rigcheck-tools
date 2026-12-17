@@ -5,6 +5,7 @@ import bpy,sys,json,math,numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from core.weight import vertex_weight_dict  # noqa: E402
 argv=sys.argv[sys.argv.index("--")+1:]
 src=argv[0]; out=argv[1] if len(argv)>1 else None
 bpy.ops.wm.open_mainfile(filepath=src)
@@ -94,7 +95,7 @@ for nm,rots in POSES.items():
 obn={ob.name:ob for ob in meshes}
 def gset(name,i):
     ob=obn[name]; v=ob.data.vertices[i]
-    return {ob.vertex_groups[g.group].name for g in v.groups if g.weight>0.01}
+    return set(vertex_weight_dict(v, ob.vertex_groups, 0.01))
 js=[]
 for (n1,i1),(n2,i2) in pairs:
     a,b=gset(n1,i1),gset(n2,i2)

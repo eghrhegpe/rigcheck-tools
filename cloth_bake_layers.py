@@ -30,6 +30,7 @@ from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
+from core.edit_select import activate_only
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
 
@@ -156,9 +157,7 @@ for li, L in enumerate(LAYERS):
         segs.append(ht)
     print("LAYER%d 簇骨=%d 空簇=%d" % (li, len(names), len(cen) - len(names)))
 
-    for o in bpy.context.view_layer.objects:
-        o.select_set(o is arm)
-    bpy.context.view_layer.objects.active = arm
+    activate_only(arm)
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm.data.edit_bones
     for nm, (h, t) in zip(names, segs):

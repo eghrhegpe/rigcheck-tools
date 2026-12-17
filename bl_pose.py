@@ -1,6 +1,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.weight import vertex_weight_dict  # noqa: E402
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -73,7 +74,7 @@ for i in o:
     print("   E %.2f l0 %.1f  A(%.1f,%.1f,%.1f)" % (allinc[i], np.linalg.norm(R[a0]-R[tris[t,(k+1)%3]])*1000,
           R[a0][0]*1000, R[a0][1]*1000, R[a0][2]*1000))
     v = a0
-    gs = [(ob.vertex_groups[g.group].name, round(g.weight, 3)) for g in ob.data.vertices[v].groups if g.weight > 1e-4]
+    gs = list(vertex_weight_dict(ob.data.vertices[v], ob.vertex_groups, 1e-4, 3).items())
     print("        " + "  ".join("%s %.2f" % t for t in sorted(gs, key=lambda x: -x[1])))
 print("BLENDER max %.2f  p99 %.2f  p90 %.2f  p50 %.2f  >1mm:%d  n=%d" % (
     allinc.max(), np.percentile(allinc[allinc > -1e8], 99), np.percentile(allinc[allinc > -1e8], 90),

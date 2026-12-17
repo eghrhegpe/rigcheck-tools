@@ -98,10 +98,21 @@ def test_weight_count_helpers():
     assert count_weighted(me, set()) == 0
 
 
+def test_vertex_weight_dict():
+    from core.weight import vertex_weight_dict
+    v = SimpleNamespace(groups=[SimpleNamespace(group=0, weight=0.1234),
+                                SimpleNamespace(group=1, weight=0.0),
+                                SimpleNamespace(group=2, weight=0.5)])
+    groups = [SimpleNamespace(name="A"), SimpleNamespace(name="B"), SimpleNamespace(name="C")]
+    assert vertex_weight_dict(v, groups) == {"A": 0.1234, "C": 0.5}
+    assert vertex_weight_dict(v, {0: "A", 1: "B", 2: "C"}, 0.1, 2) == {"A": 0.12, "C": 0.5}
+    assert vertex_weight_dict(v, {0: "A", 1: "B", 2: "C"}, 0.5) == {}
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (6, "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (7, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

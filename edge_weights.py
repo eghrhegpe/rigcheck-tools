@@ -9,6 +9,7 @@ import numpy as np
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import riglib
+from core.weight import vertex_weight_dict  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 BLEND, ACT, FR = argv[0], argv[1], int(argv[2])
@@ -52,10 +53,8 @@ for ob in meshes:
     print(f"MESH {ob.name}  gate-ish")
     for i in order[:N]:
         v0, v1 = ed[i]
-        w0 = {ob.vertex_groups[g.group].name: round(g.weight, 3)
-              for g in ob.data.vertices[v0].groups if g.weight > 0.02}
-        w1 = {ob.vertex_groups[g.group].name: round(g.weight, 3)
-              for g in ob.data.vertices[v1].groups if g.weight > 0.02}
+        w0 = vertex_weight_dict(ob.data.vertices[v0], ob.vertex_groups, 0.02, 3)
+        w1 = vertex_weight_dict(ob.data.vertices[v1], ob.vertex_groups, 0.02, 3)
         mid = (pos[v0] + pos[v1]) * 0.5
         print(f"  {delta[i]:7.2f}mm  pos=({mid[0]:+.3f},{mid[1]:+.3f},{mid[2]:+.3f})")
         print(f"      v0 {w0}")

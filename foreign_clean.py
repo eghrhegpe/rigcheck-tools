@@ -17,6 +17,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreign_weight_probe as fwp
 from core.scene_boot import rig_mesh_rest  # noqa: E402
+from core.weight import vertex_weight_dict  # noqa: E402
 
 REGION = os.environ.get("REGION", "hand")
 SD = os.environ.get("SIDE", "R")
@@ -50,7 +51,7 @@ def main():
     gname = {g.index: g.name for g in mesh.vertex_groups}
     hit, stripped = [], {}
     for i in region:
-        w = {gname[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.weight > 0}
+        w = vertex_weight_dict(mesh.data.vertices[i], gname)
         bad = {n: x for n, x in w.items() if bad_bone(n, SD)}
         if sum(bad.values()) > CROSS_MIN:
             hit.append(i)
@@ -67,7 +68,7 @@ def main():
         return 0
     anc = mesh.vertex_groups.get(anchor) if anchor else None
     for i in hit:
-        w = {gname[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.weight > 0}
+        w = vertex_weight_dict(mesh.data.vertices[i], gname)
         keep = {n: x for n, x in w.items() if not bad_bone(n, SD)}
         for n in w:
             if n not in keep:

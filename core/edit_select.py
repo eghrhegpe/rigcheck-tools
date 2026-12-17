@@ -13,3 +13,12 @@ def enter_edge_edit(mesh):
     bpy.context.tool_settings.mesh_select_mode = (False, True, False)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="DESELECT")
+
+
+
+def activate_only(obj):
+    """视口内只选中并激活 obj（进入编辑模式前的统一准备）。"""
+    import bpy
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o is obj)
+    bpy.context.view_layer.objects.active = obj
