@@ -28,6 +28,7 @@ from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
 from core.cloth_chain import split_chains  # noqa: E402
+from core.poke_studio import setup_poke_studio  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -324,33 +325,7 @@ bpy.ops.wm.save_as_mainfile(filepath=out)
 print("BAKED", out)
 
 if RENDER:
-    sc.render.engine = "BLENDER_EEVEE"
-    w = bpy.data.worlds.new("w")
-    w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.05, 0.05, 0.06, 1)
-    sc.world = w
-    ld = bpy.data.lights.new("k", "AREA")
-    ld.energy, ld.size = 140, 2.0
-    lo = bpy.data.objects.new("k", ld)
-    sc.collection.objects.link(lo)
-    lo.location = (-1.2, -1.4, 1.7)
-    e = bpy.data.objects.new("e", None)
-    e.location = (0, 0, 0.48)
-    sc.collection.objects.link(e)
-    c2 = lo.constraints.new("TRACK_TO")
-    c2.target, c2.track_axis, c2.up_axis = e, "TRACK_NEGATIVE_Z", "UP_Y"
-    cd = bpy.data.cameras.new("c")
-    cd.type, cd.ortho_scale = "ORTHO", 0.34
-    cam = bpy.data.objects.new("c", cd)
-    sc.collection.objects.link(cam)
-    tgt = bpy.data.objects.new("t", None)
-    tgt.location = (0, 0, 0.475)
-    sc.collection.objects.link(tgt)
-    c = cam.constraints.new("TRACK_TO")
-    c.target, c.track_axis, c.up_axis = tgt, "TRACK_NEGATIVE_Z", "UP_Y"
-    cam.location = (0, -1.2, 0.475)
-    sc.camera = cam
-    sc.render.resolution_x, sc.render.resolution_y = 560, 620
+    setup_poke_studio(sc, ortho=0.34, bg=(0.05, 0.05, 0.06, 1), resolution=(560, 620))
     for f in (1, SETTLE0 + LIFT, 60, FRAMES):
         sc.frame_set(f)
         sc.render.filepath = os.path.join(outdir, "baked_s%g_f%03d.png" % (ANG, f))

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 
-def setup_poke_studio(sc, *, ortho, bg=(0.05, 0.05, 0.06, 1), resolution=(560, 620)):
-    """建背景世界 + 140W 面光（朝躯干空物体）+ 正交相机（朝 0.475 高度目标），返回相机。"""
+def setup_poke_studio(sc, *, ortho, bg=(0.05, 0.05, 0.06, 1), resolution=(560, 620),
+                      light_location=(-1.2, -1.4, 1.7), camera_location=(0, -1.2, 0.475),
+                      target_location=(0, 0, 0.475)):
+    """建背景世界 + 140W 面光（朝躯干空物体）+ 正交相机，返回相机。"""
     import bpy
     sc.render.engine = "BLENDER_EEVEE"
     w = bpy.data.worlds.new("w")
@@ -16,7 +18,7 @@ def setup_poke_studio(sc, *, ortho, bg=(0.05, 0.05, 0.06, 1), resolution=(560, 6
     ld.size = 2.0
     lo = bpy.data.objects.new("k", ld)
     sc.collection.objects.link(lo)
-    lo.location = (-1.2, -1.4, 1.7)
+    lo.location = light_location
     e = bpy.data.objects.new("e", None)
     e.location = (0, 0, 0.48)
     sc.collection.objects.link(e)
@@ -30,13 +32,13 @@ def setup_poke_studio(sc, *, ortho, bg=(0.05, 0.05, 0.06, 1), resolution=(560, 6
     cam = bpy.data.objects.new("c", cam_d)
     sc.collection.objects.link(cam)
     tgt = bpy.data.objects.new("t", None)
-    tgt.location = (0, 0, 0.475)
+    tgt.location = target_location
     sc.collection.objects.link(tgt)
     c = cam.constraints.new("TRACK_TO")
     c.target = tgt
     c.track_axis = "TRACK_NEGATIVE_Z"
     c.up_axis = "UP_Y"
-    cam.location = (0, -1.2, 0.475)
+    cam.location = camera_location
     sc.camera = cam
     sc.render.resolution_x, sc.render.resolution_y = resolution
     return cam

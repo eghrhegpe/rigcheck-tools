@@ -35,44 +35,22 @@ with open(man_path, encoding="utf-8") as _f:
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 
 from pen_ruler import DIRS, closed, hit_depth  # noqa: E402  穿透唯一尺子（裙侧）
+from core.poke_studio import setup_poke_studio  # noqa: E402
 
 
 rows = []
 for job in man:
     bpy.ops.wm.open_mainfile(filepath=job["blend"])
     sc = bpy.context.scene
-    sc.render.engine = "BLENDER_EEVEE"
-    w = bpy.data.worlds.new("w")
-    w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.05, 0.05, 0.06, 1)
-    sc.world = w
-    ld = bpy.data.lights.new("k", "AREA")
-    ld.energy, ld.size = 140, 2.0
-    lo = bpy.data.objects.new("k", ld)
-    sc.collection.objects.link(lo)
     _v = job.get("view", "front")
     _L = {"front": (-1.2, -1.4, 1.7), "left": (1.5, -0.9, 1.5), "right": (-1.5, -0.9, 1.5),
           "q34": (-1.0, -1.4, 1.7), "q34l": (1.0, -1.4, 1.7)}.get(_v, (-1.2, -1.4, 1.7))
-    lo.location = _L
-    e = bpy.data.objects.new("e", None)
-    e.location = (0, 0, 0.48)
-    sc.collection.objects.link(e)
-    c2 = lo.constraints.new("TRACK_TO")
-    c2.target, c2.track_axis, c2.up_axis = e, "TRACK_NEGATIVE_Z", "UP_Y"
-    cd = bpy.data.cameras.new("c")
-    cd.type, cd.ortho_scale = "ORTHO", float(job.get("ortho", 0.62))
-    cam = bpy.data.objects.new("c", cd)
-    sc.collection.objects.link(cam)
-    t = bpy.data.objects.new("t", None)
-    t.location = tuple(job.get("target", (0.02, 0, 0.45)))
-    sc.collection.objects.link(t)
-    c = cam.constraints.new("TRACK_TO")
-    c.target, c.track_axis, c.up_axis = t, "TRACK_NEGATIVE_Z", "UP_Y"
     VIEWS = {"front": (0.0, -1.30, 0.46), "left": (1.30, 0.0, 0.46), "right": (-1.30, 0.0, 0.46),
              "q34": (-0.92, -0.92, 0.52), "q34l": (0.92, -0.92, 0.52), "back": (0.0, 1.30, 0.46)}
-    cam.location = VIEWS.get(job.get("view", "front"), VIEWS["front"])
-    sc.camera = cam
-    sc.render.resolution_x, sc.render.resolution_y = 420, 470
+    setup_poke_studio(sc, ortho=float(job.get("ortho", 0.62)), bg=(0.05, 0.05, 0.06, 1),
+                      resolution=(420, 470), light_location=_L,
+                      camera_location=VIEWS.get(_v, VIEWS["front"]),
+                      target_location=tuple(job.get("target", (0.02, 0, 0.45))))
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from units_contract import Landmarks

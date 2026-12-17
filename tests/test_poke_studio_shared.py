@@ -56,6 +56,15 @@ def test_setup_poke_studio():
         assert (sc.render.resolution_x, sc.render.resolution_y) == (560, 620)
         assert len(linked) == 4  # light, focus empty, camera, camera target
         assert all(c.items[0]["track_axis"] == "TRACK_NEGATIVE_Z" for c in linked if c.items)
+        # 自定义机位/分辨率参数（render_matrix 用）
+        cam2 = setup_poke_studio(sc, ortho=0.62, bg=(0.02, 0.03, 0.04, 1), resolution=(420, 470),
+                                 light_location=(1, 2, 3), camera_location=(4, 5, 6),
+                                 target_location=(7, 8, 9))
+        assert cam2 is linked[6] and cam_d.ortho_scale == 0.62
+        assert linked[4].location == (1, 2, 3) and linked[6].location == (4, 5, 6)
+        assert linked[7].location == (7, 8, 9)
+        assert bg_input.default_value == (0.02, 0.03, 0.04, 1)
+        assert (sc.render.resolution_x, sc.render.resolution_y) == (420, 470)
     finally:
         if old is None: sys.modules.pop("bpy", None)
         else: sys.modules["bpy"] = old
