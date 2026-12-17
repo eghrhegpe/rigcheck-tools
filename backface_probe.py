@@ -41,6 +41,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from core.cli import payload as _argv, probe_options as _kv
+from core.view_cam import new_ortho_camera, place_cam, view_setup
 
 
 def load_obj(path):
@@ -169,44 +170,6 @@ def probe(src, outdir, tag, dirs=12, codes=None, render=False, zup=True):
     return 0
 
 
-def view_setup(V):
-    """按包围盒定轴出机位：最长轴=身高(up)、次长=臂展(span)、最短=身体厚度(depth)。
-
-    角色面朝 +depth。旧版把 +Z 当 front，出的图其实是**顶视图**——名字错、读数也跟着错。
-    """
-    lo = Vector((min(v.x for v in V), min(v.y for v in V), min(v.z for v in V)))
-    hi = Vector((max(v.x for v in V), max(v.y for v in V), max(v.z for v in V)))
-    c = (lo + hi) / 2.0
-    ext = hi - lo
-    order = sorted(range(3), key=lambda i: -ext[i])
-    ax = []
-    for pos in range(3):
-        v = Vector((0.0, 0.0, 0.0))
-        v[order[pos]] = 1.0
-        ax.append(v)
-    up, span, depth = ax
-    views = {"front": depth, "back": -depth, "left": span,
-             "right": -span, "top": up, "bottom": -up}
-    return c, ext[order[0]], views, up
-
-
-def place_cam(cam, c, d, dist, up):
-    """机位：相机沿 +d 方向放到 c+d*dist，光轴指向 c，图像上方向 = 世界 +Z（顶/底视图改 +Y）。
-
-    不用 to_track_quat 猜 up：直接搭旋转矩阵，图像是否竖着由 up 决定，先钉死再出图。
-    """
-    from mathutils import Matrix
-    zc = d.normalized()                       # 相机 +Z（朝后）
-    up = Vector(up)
-    if abs(zc.dot(up)) > 0.99:                # 顶/底视图：换一根与光轴不平行的上方向
-        up = Vector((0.0, 1.0, 0.0)) if abs(zc.y) < 0.9 else Vector((1.0, 0.0, 0.0))
-    xc = up.cross(zc).normalized()
-    yc = zc.cross(xc).normalized()
-    m = Matrix((xc, yc, zc)).transposed().to_4x4()
-    m.translation = c + zc * dist
-    cam.matrix_world = m
-
-
 def _render(src, V, F, outdir, tag):
     """开/关背面剔除各出一组视图，供像素级对比（只做证据，不判）。"""
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -229,16 +192,10 @@ def _render(src, V, F, outdir, tag):
     w.color = (0.10, 0.10, 0.12)
     sc.world = w
 
-    cam_d = bpy.data.cameras.new("c")
-    cam_d.type = "ORTHO"
-    cam_d.clip_start = 1e-4
-    cam_d.clip_end = 100.0
-    cam = bpy.data.objects.new("c", cam_d)
-    bpy.context.collection.objects.link(cam)
-    sc.camera = cam
+    cam = new_ortho_camera(sc)
 
     c, size, views, up = view_setup(V)
-    cam_d.ortho_scale = size * 1.15
+    cam.data.ortho_scale = size * 1.15
     for name, d in views.items():
         place_cam(cam, c, d, size * 3.0, up)
         for tag2, on in (("cull_on", True), ("cull_off", False)):

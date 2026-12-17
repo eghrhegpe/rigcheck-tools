@@ -47,24 +47,7 @@ if _HERE not in sys.path:
 
 from core.cli import payload as _argv, probe_options as _kv
 from core.mesh_io import load_probe_obj as load_obj
-
-
-def view_setup(V):
-    """最长轴=身高(up)、次长=臂展(span)、最短=身体厚度(depth)；角色面朝 +depth。"""
-    lo = Vector((min(v[0] for v in V), min(v[1] for v in V), min(v[2] for v in V)))
-    hi = Vector((max(v[0] for v in V), max(v[1] for v in V), max(v[2] for v in V)))
-    c = (lo + hi) / 2.0
-    ext = hi - lo
-    order = sorted(range(3), key=lambda i: -ext[i])
-    ax = []
-    for pos in range(3):
-        v = Vector((0.0, 0.0, 0.0))
-        v[order[pos]] = 1.0
-        ax.append(v)
-    up, span, depth = ax
-    views = {"front": depth, "back": -depth, "left": span,
-             "right": -span, "top": up, "bottom": -up}
-    return c, ext[order[0]], views, up
+from core.view_cam import new_ortho_camera, place_cam, view_setup
 
 
 def build(name, V, F, pin=None):
@@ -104,13 +87,7 @@ def setup_scene(V):
     w = bpy.data.worlds.new("w")
     w.color = (0.08, 0.08, 0.10)
     sc.world = w
-    cam_d = bpy.data.cameras.new("c")
-    cam_d.type = "ORTHO"
-    cam_d.clip_start = 1e-4
-    cam_d.clip_end = 100.0
-    cam = bpy.data.objects.new("c", cam_d)
-    bpy.context.collection.objects.link(cam)
-    sc.camera = cam
+    cam = new_ortho_camera(sc)
     return sc, cam
 
 
@@ -123,23 +100,6 @@ def render_views(sc, cam, V, outdir, tag, body, which=VIEW_NAMES):
         place_cam(cam, c, d, size * 3.0, up)
         sc.render.filepath = os.path.join(outdir, "%s_%s_%s.png" % (tag, name, body))
         bpy.ops.render.render(write_still=True)
-def place_cam(cam, c, d, dist, up):
-    """机位：相机沿 +d 方向放到 c+d*dist，光轴指向 c，图像上方向 = 世界 +Z（顶/底视图改 +Y）。
-
-    不用 to_track_quat 猜 up：直接搭旋转矩阵，图像是否竖着由 up 决定，先钉死再出图。
-    """
-    from mathutils import Matrix
-    zc = d.normalized()                       # 相机 +Z（朝后）
-    up = Vector(up)
-    if abs(zc.dot(up)) > 0.99:
-        up = Vector((0.0, 1.0, 0.0)) if abs(zc.y) < 0.9 else Vector((1.0, 0.0, 0.0))
-    xc = up.cross(zc).normalized()
-    yc = zc.cross(xc).normalized()
-    m = Matrix((xc, yc, zc)).transposed().to_4x4()
-    m.translation = c + zc * dist
-    cam.matrix_world = m
-
-
 def ang(a, b):
     if a.length < 1e-12 or b.length < 1e-12:
         return None
