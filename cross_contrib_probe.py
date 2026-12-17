@@ -12,6 +12,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.rigid import pose_matrices  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
 import bpy, sys, os
@@ -62,7 +63,7 @@ def main():
         b_me = rig.pose.bones[ik].location[:]
         b_op = rig.pose.bones[ik_o].location[:] if ik_o else None
         apply_split_foot_pose(rig, ik, ik_o, sd, D, rh.settle)
-        pm = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
+        pm = pose_matrices(rig, names)
         restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
 
         dcross = np.zeros(len(region)); dsingle = np.zeros(len(region)); mass = np.zeros(len(region))

@@ -6,6 +6,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import (FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -32,7 +33,7 @@ def main():
     names = {b.name for b in rig.data.bones}
     mw = np.array(mesh.matrix_world)
     rest_v = (mw[:3, :3] @ np.array([tuple(v.co) for v in mesh.data.vertices], dtype=float).T).T + mw[:3, 3]
-    rest_m = {b.name: np.array(rig.matrix_world @ b.matrix_local) for b in rig.data.bones}
+    rest_m = rest_matrices(rig)
     nseg = sum(1 for b in rig.data.bones if b.bbone_segments > 1)
     stride = min([b for b in rig.data.bones if 'foot_ik' in b.name.lower() or '足ＩＫ' in b.name],
                  key=lambda b: b.name, default=None)
@@ -55,13 +56,13 @@ def main():
         # 分腿：本侧 +0.6D、对侧 −0.6D（与定稿口径一致）
         apply_split_foot_pose(rig, ik, ik_o, sd, D, rh.settle)
         ev = snap(mesh)
-        pose_m = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
+        pose_m = pose_matrices(rig, names)
         restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
         d = pose_m[fb] @ np.linalg.inv(rest_m[fb])
-        own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
-        e_own = np.linalg.norm(ev[region] - own, axis=1) * 1000.0
+        own = rigid_apply(d, rest_v[region])
+        e_own = residual_mm(ev[region], own)
         full = lbs_full(mesh, region, rest_m, pose_m, rest_v)
-        e_full = np.linalg.norm(ev[region] - full, axis=1) * 1000.0
+        e_full = residual_mm(ev[region], full)
         return dict(n=len(region), D=D, chain=chain, own=e_own, full=e_full)
 
     rh.force_ik(rig); rh.settle()

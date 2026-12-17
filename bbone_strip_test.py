@@ -8,6 +8,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import (foot_region_vertices, region_diagonal_mm)  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -34,17 +35,17 @@ def measure(rig, mesh, rest_v, region, ik, fb, D):
     rig.pose.bones[ik].location = l
     rh.settle()
     ev = snap(mesh)
-    pose_m = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in {b.name for b in rig.data.bones}}
+    pose_m = pose_matrices(rig)
     rig.pose.bones[ik].location = base
     rh.settle()
 
-    d = pose_m[fb] @ np.linalg.inv(np.array(rig.matrix_world @ rig.data.bones[fb].matrix_local))
-    own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
-    e_own = np.linalg.norm(ev[region] - own, axis=1) * 1000.0
+    rest_m = rest_matrices(rig)
+    d = pose_m[fb] @ np.linalg.inv(rest_m[fb])
+    own = rigid_apply(d, rest_v[region])
+    e_own = residual_mm(ev[region], own)
 
-    rest_m = {b.name: np.array(rig.matrix_world @ b.matrix_local) for b in rig.data.bones}
     full = lbs_full(mesh, region, rest_m, pose_m, rest_v)
-    e_full = np.linalg.norm(ev[region] - full, axis=1) * 1000.0
+    e_full = residual_mm(ev[region], full)
     return e_own, e_full
 
 

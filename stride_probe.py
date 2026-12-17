@@ -15,6 +15,7 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.rigid import pose_matrices  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh  # noqa: E402
 from rig import rig_health as rh
@@ -33,7 +34,7 @@ def snap(mesh):
 
 def pose_state(rig, names_rest):
     # 当前姿态下各骨的 world 变换（用于把 rest 顶点投到该姿态）
-    return {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names_rest}
+    return pose_matrices(rig, names_rest)
 
 
 def main():

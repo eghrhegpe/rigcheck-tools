@@ -15,6 +15,7 @@
 import bpy, sys, os
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.rigid import pose_matrices, residual_mm, rigid_apply  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from rigcheck_util import basename, is_local  # noqa: E402
 import numpy as np
@@ -127,11 +128,11 @@ def main():
     def pose_and_measure():
         apply_split_foot_pose(rig, ik, ik_o, SD, D, rh.settle)
         ev = snap(mesh)
-        pm = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
+        pm = pose_matrices(rig, names)
         restore_foot_pose(rig, ik, ik_o, b_me, b_op, rh.settle)
         d = pm[fb] @ np.linalg.inv(rest_m[fb])
-        own = (d[:3, :3] @ rest_v[region].T).T + d[:3, 3]
-        res = np.linalg.norm(ev[region] - own, axis=1) * 1000.0
+        own = rigid_apply(d, rest_v[region])
+        res = residual_mm(ev[region], own)
         return res
 
     res0 = pose_and_measure()

@@ -16,6 +16,7 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.rigid import pose_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import (foot_region_vertices, region_diagonal_mm)  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
@@ -58,7 +59,7 @@ def main():
     rig.pose.bones[ik].location = l
     rh.settle()
     ev = snap(mesh)
-    pose_m = {n: np.array(rig.matrix_world @ rig.pose.bones[n].matrix) for n in names}
+    pose_m = pose_matrices(rig, names)
     rig.pose.bones[ik].location = base
     rh.settle()
 
@@ -81,7 +82,7 @@ def main():
         full[vi] = p
 
     d_own = pose_m[fb] @ np.linalg.inv(rest_m[fb])
-    own = (d_own[:3, :3] @ rest_v.T).T + d_own[:3, 3]
+    own = rigid_apply(d_own, rest_v)
 
     for k, i in enumerate(region):
         cur = rest_v[i]
