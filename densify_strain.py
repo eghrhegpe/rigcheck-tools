@@ -16,6 +16,7 @@ import os
 import sys
 
 import bpy
+from core.edit_select import enter_edge_edit  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
@@ -97,14 +98,7 @@ for _ in range(int(RINGS)):
     sel = sel | add
 
 vb, fb = len(me.vertices), len(me.polygons)
-bpy.context.view_layer.objects.active = mesh
-for o in bpy.data.objects:
-    if o.select_get() and o != mesh and o.type == "MESH":
-        o.select_set(False)
-mesh.select_set(True)
-bpy.context.tool_settings.mesh_select_mode = (False, True, False)
-bpy.ops.object.mode_set(mode="EDIT")
-bpy.ops.mesh.select_all(action="DESELECT")
+enter_edge_edit(mesh)
 bm = bmesh.from_edit_mesh(me)
 bm.edges.ensure_lookup_table()
 for i, e in enumerate(bm.edges):

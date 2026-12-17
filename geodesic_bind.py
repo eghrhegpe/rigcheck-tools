@@ -34,6 +34,7 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI �
 
 
 from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from core.mesh_scan import mesh_dom_scan  # noqa: E402
 
 
 def main():
@@ -50,15 +51,7 @@ def main():
 
     for ob in mesh_children(arm):
         t0 = time.time()
-        me = ob.data
-        n = len(me.vertices)
-        co = rest_coords(ob)
-        ed = np.empty(len(me.edges) * 2, dtype=np.int32)
-        me.edges.foreach_get("vertices", ed)
-        ed = ed.reshape(-1, 2)
-
-        names = group_names(ob)
-        dom = dominant(names, me.vertices)
+        me, n, co, ed, names, dom = mesh_dom_scan(ob)
 
         # 每根骨的轴向距离
         segs = {}

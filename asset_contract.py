@@ -27,6 +27,7 @@ import bmesh
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import verdict_map as qa  # noqa: E402  六档 QA 结论（docs/1157，additive）
+from core.bmesh_islands import bm_face_islands  # noqa: E402
 
 
 def parse():
@@ -161,22 +162,8 @@ def islands_of(o):
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bm.faces.ensure_lookup_table()
-    seen = set()
     out = []
-    for f0 in bm.faces:
-        if f0.index in seen:
-            continue
-        stack = [f0]
-        seen.add(f0.index)
-        faces = []
-        while stack:
-            f = stack.pop()
-            faces.append(f)
-            for e in f.edges:
-                for nf in e.link_faces:
-                    if nf.index not in seen:
-                        seen.add(nf.index)
-                        stack.append(nf)
+    for faces in bm_face_islands(bm):
         mats = {f.material_index for f in faces}
         area = sum(f.calc_area() for f in faces)
         vs = [v.co for f in faces for v in f.verts]

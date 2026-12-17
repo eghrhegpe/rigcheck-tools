@@ -23,6 +23,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import actiongate_blender
+from core.bmesh_islands import bm_face_islands  # noqa: E402
 
 
 def parse():
@@ -41,23 +42,7 @@ def parse():
 
 
 def island_faces(bm):
-    seen = set()
-    out = []
-    for f0 in bm.faces:
-        if f0.index in seen:
-            continue
-        stack, faces = [f0], []
-        seen.add(f0.index)
-        while stack:
-            f = stack.pop()
-            faces.append(f)
-            for e in f.edges:
-                for nf in e.link_faces:
-                    if nf.index not in seen:
-                        seen.add(nf.index)
-                        stack.append(nf)
-        out.append(faces)
-    return out
+    return bm_face_islands(bm)
 
 
 def main():

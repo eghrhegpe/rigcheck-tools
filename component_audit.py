@@ -21,6 +21,7 @@ from weight.weight_util import dominant, group_names  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from limb_geom import dominant_seg_dist  # noqa: E402
 from riglib import mesh_children, pick_armature, rest_coords  # noqa: E402  （曾四处逐字重复，收敛 riglib）
+from core.mesh_scan import mesh_dom_scan  # noqa: E402
 
 
 
@@ -49,15 +50,7 @@ def main():
     segs = {b.name: (np.array(b.head_local), np.array(b.tail_local)) for b in arm.data.bones}
 
     for ob in mesh_children(arm):
-        me = ob.data
-        n = len(me.vertices)
-        co = rest_coords(ob)
-        ed = np.empty(len(me.edges) * 2, dtype=np.int32)
-        me.edges.foreach_get("vertices", ed)
-        ed = ed.reshape(-1, 2)
-
-        names = group_names(ob)
-        dom = dominant(names, me.vertices)
+        me, n, co, ed, names, dom = mesh_dom_scan(ob)
 
         # 每个顶点到其主导骨的距离
         dist = dominant_seg_dist(co, names, dom, segs)
