@@ -39,6 +39,17 @@ def test_effective_interior_pixels_erodes_boundary():
     assert b['interior_px']<a['interior_px'] and c['interior_px']<b['interior_px']
     assert 0.8 < b['interior_px']/a['interior_px'] < 1.0
 
+
+def test_missing_uv_corners_rejected():
+    V=np.array([[0,0,0],[1,0,0],[0,1,0]],float)
+    VT=np.empty((0,2),float)
+    F=np.array([[0,1,2]],dtype=object); FT=np.array([[-1,-1,-1]],dtype=object)
+    for fn in [lambda: TM.chart_texel_stats(V,VT,F,FT,[0]), lambda: TM.effective_interior_pixels(VT,F,FT,[0])]:
+        try:
+            fn(); assert False, 'expected ValueError'
+        except ValueError as e:
+            assert 'UV' in str(e), str(e)
+
 if __name__=='__main__':
     tests=[v for k,v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

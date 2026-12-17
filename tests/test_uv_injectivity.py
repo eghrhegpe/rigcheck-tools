@@ -116,7 +116,18 @@ def t_legal_candidate_fallback():
     c=inj.pick_legal_candidate([cands[0]],prefer='least_distortion'); assert c is None
     print('OK legal_candidate_fallback')
 
-CASES=[t_local_flip_and_degenerate,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback]
+def t_missing_uv_corners_raise_clear_error():
+    F=np.array([[0,1,2]],dtype=object)
+    FT=np.array([[-1,-1,-1]],dtype=object)  # zero-UV OBJ load_obj 占位
+    assert inj.missing_uv_corners(FT)==3
+    for fn in [lambda: inj.chart_groups_from_corners(F,FT,[0]), lambda: inj.audit_faces(None,None,F,FT,[0])]:
+        try:
+            fn(); assert False, 'expected ValueError'
+        except ValueError as e:
+            assert 'UV' in str(e) and '-1' in str(e), str(e)
+    print('OK missing_uv_corners_raise_clear_error')
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

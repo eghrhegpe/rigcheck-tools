@@ -19,6 +19,12 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from uv import uv_semantic_core as core
 
 
+
+def _require_uv(FT, faces):
+    from uv.uv_injectivity import require_uv_corners
+    require_uv_corners(FT, faces)
+
+
 def _percentiles(vals, weights=None, qs=(5, 50, 95)):
     v = np.asarray(vals, float)
     if len(v) == 0:
@@ -37,6 +43,7 @@ def _percentiles(vals, weights=None, qs=(5, 50, 95)):
 def chart_texel_stats(V, VT, F, FT, faces, res=2048, unit_to_mm=1000.0):
     """单 chart 的 Jacobian 方向纹素密度、面积密度、最小边高与 2D 像素包围盒。"""
     faces = [int(x) for x in faces]
+    _require_uv(FT, faces)
     rho_min = []  # px/mm
     rho_area = []
     w3 = []
@@ -101,6 +108,7 @@ def effective_interior_pixels(VT, F, FT, faces, res=2048, pad_px=1, chart_id=1):
     from PIL import Image, ImageDraw
     from scipy import ndimage
     faces = [int(x) for x in faces]
+    _require_uv(FT, faces)
     allpts = []
     for fi in faces:
         uv = np.asarray(VT[[int(t) for t in FT[fi]]], float)

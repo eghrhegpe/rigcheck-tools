@@ -17,6 +17,28 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 
+
+def missing_uv_corners(FT, faces=None):
+    """统计面角中缺失 UV 的数量（OBJ 无 vt 时 load_obj 会用 -1 占位）。"""
+    if faces is None:
+        faces = range(len(FT))
+    n = 0
+    for fi in faces:
+        for t in FT[int(fi)]:
+            if int(t) < 0:
+                n += 1
+    return n
+
+
+def require_uv_corners(FT, faces=None):
+    """公共 UV 原语前置守卫：零 UV/缺角点时给出明确 ValueError，避免把 -1 当合法索引。"""
+    miss = missing_uv_corners(FT, faces)
+    if miss:
+        raise ValueError(
+            "UV 角点缺失（%d 个角点为 -1）：该 OBJ 可能没有 vt（零 UV 白模）；"
+            "请先完成 UV 展开/导入再调用 UV 合法性或纹素分析" % miss)
+
+
 def _tri_area2(pts):
     return ((pts[1][0]-pts[0][0])*(pts[2][1]-pts[0][1])
             - (pts[1][1]-pts[0][1])*(pts[2][0]-pts[0][0]))
@@ -26,6 +48,7 @@ def triangle_faces(VT, F, FT, faces=None):
     """扇区三角化 → list of dict(face, fan, vid3, vt3, pts(3x2), area2, area)."""
     if faces is None:
         faces = range(len(F))
+    require_uv_corners(FT, faces)
     out = []
     for fi in faces:
         fi = int(fi)
@@ -44,6 +67,7 @@ def chart_groups_from_corners(F, FT, faces=None):
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
+    require_uv_corners(FT, faces)
     corner = collections.defaultdict(list)
     for fi in faces:
         for v, t in zip(F[fi], FT[fi]):
@@ -181,6 +205,7 @@ def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
+    require_uv_corners(FT, faces)
     tris = triangle_faces(VT, F, FT, faces)
     flipped_tri = [i for i, t in enumerate(tris) if t['area2'] < -zero_tol]
     deg_tri = [i for i, t in enumerate(tris) if abs(t['area2']) <= zero_tol]
