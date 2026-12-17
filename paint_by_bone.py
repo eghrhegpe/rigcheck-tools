@@ -14,6 +14,7 @@ from weight.weight_util import dominant, group_names  # noqa: E402
 from mesh.mesh_tint import tint_by_vertex, use_vertex_color  # noqa: E402
 
 import bpy
+from core.workbench import setup_vertex_color_ortho  # noqa: E402
 
 import numpy as np
 from mathutils import Vector
@@ -73,19 +74,7 @@ def main():
     scale = max(float(hi_all[2] - lo_all[2]), float(hi_all[0] - lo_all[0]),
                 float(hi_all[1] - lo_all[1])) * 1.08
 
-    cam_data = bpy.data.cameras.new("ORTHO")
-    cam_data.type = "ORTHO"
-    cam_data.ortho_scale = scale
-    cam = bpy.data.objects.new("ORTHO", cam_data)
-    bpy.context.scene.collection.objects.link(cam)
-    bpy.context.scene.camera = cam
-    bpy.context.scene.render.engine = "BLENDER_WORKBENCH"
-    bpy.context.scene.display.shading.light = "STUDIO"
-    use_vertex_color(bpy.context.scene, flat=True)
-    bpy.context.scene.display.shading.show_cavity = False
-    bpy.context.scene.render.resolution_x = 900
-    bpy.context.scene.render.resolution_y = 900
-    bpy.context.scene.render.image_settings.file_format = "PNG"
+    cam = setup_vertex_color_ortho(bpy.context.scene, scale, name="ORTHO")
 
     views = {
         "front": (Vector((0, -3, 0)), (np.pi / 2, 0, 0)),

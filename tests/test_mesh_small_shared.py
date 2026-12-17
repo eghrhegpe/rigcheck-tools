@@ -49,10 +49,45 @@ def test_enter_edge_edit():
         else: sys.modules["bpy"] = old
 
 
+def test_setup_vertex_color_ortho():
+    linked = []
+    cam_obj = SimpleNamespace()
+    scene = SimpleNamespace(
+        collection=SimpleNamespace(objects=SimpleNamespace(link=lambda o: linked.append(o))),
+        camera=None,
+        render=SimpleNamespace(engine=None, resolution_x=0, resolution_y=0,
+                               image_settings=SimpleNamespace(file_format=None)),
+        display=SimpleNamespace(shading=SimpleNamespace(light=None, show_cavity=True)))
+    fake_bpy = types.ModuleType("bpy")
+    called = []
+    fake_bpy.data = SimpleNamespace(
+        cameras=SimpleNamespace(new=lambda n: SimpleNamespace(name=n, type=None, ortho_scale=0)),
+        objects=SimpleNamespace(new=lambda n, d: cam_obj))
+    old_bpy = sys.modules.get("bpy"); sys.modules["bpy"] = fake_bpy
+    fake_mesh = types.ModuleType("mesh"); fake_mesh.__path__ = []
+    fake_tint = types.ModuleType("mesh.mesh_tint")
+    fake_tint.use_vertex_color = lambda sc, flat=False: called.append((sc, flat))
+    old_mesh = sys.modules.get("mesh"); old_tint = sys.modules.get("mesh.mesh_tint")
+    sys.modules["mesh"] = fake_mesh; sys.modules["mesh.mesh_tint"] = fake_tint
+    try:
+        from core.workbench import setup_vertex_color_ortho
+        cam = setup_vertex_color_ortho(scene, 2.5, name="O")
+        assert cam is cam_obj and linked == [cam_obj] and scene.camera is cam_obj
+        assert scene.render.engine == "BLENDER_WORKBENCH"
+        assert scene.display.shading.light == "STUDIO" and scene.display.shading.show_cavity is False
+        assert (scene.render.resolution_x, scene.render.resolution_y) == (900, 900)
+        assert scene.render.image_settings.file_format == "PNG"
+        assert called == [(scene, True)]
+    finally:
+        for k, old in [("bpy", old_bpy), ("mesh", old_mesh), ("mesh.mesh_tint", old_tint)]:
+            if old is None: sys.modules.pop(k, None)
+            else: sys.modules[k] = old
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_bm_face_islands, test_enter_edge_edit]:
+    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("mesh small 共享 %d 项%s" % (2, "全过" if not bad else "有 %d 项不过" % bad))
+    print("mesh small 共享 %d 项%s" % (3, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

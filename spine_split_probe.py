@@ -23,7 +23,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from riglib import pick_arm_by_meshes  # noqa: E402
+from riglib import measure_current, pick_arm_by_meshes  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
@@ -46,23 +46,7 @@ apply_chain = riglib.apply_chain
 
 
 def measure(arm, meshes, rest, edges, base):
-    cur = {m.name: ps._co(m) for m in meshes}
-    l0s, l1s, disp = [], [], 0.0
-    for n, e in edges.items():
-        if not len(e):
-            continue
-        k = base[n] >= mm.MIN_EDGE
-        if not k.any():
-            continue
-        l0s.append(base[n][k])
-        l1s.append(np.linalg.norm(cur[n][e[k][:, 0]] - cur[n][e[k][:, 1]], axis=1))
-        disp = max(disp, float(np.linalg.norm(cur[n] - rest[n], axis=1).max()))
-    l0 = np.concatenate(l0s); l1 = np.concatenate(l1s)
-    r = mm.report(l0, l1, min_edge=mm.MIN_EDGE)
-    return {"p999": round(float(r["p999"]), 3), "els": round(float(r["els"]), 4),
-            "abs_p999_mm": round(float(r["abs_p999_mm"]), 1),
-            "abs_max_mm": round(float(r["abs_max_mm"]), 1),
-            "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"])}
+    return measure_current(meshes, rest, edges, base, mm.MIN_EDGE)
 
 
 def main():

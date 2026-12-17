@@ -724,6 +724,30 @@ def pose_by_world(arm, bone, rot):
     return True
 
 
+def measure_current(meshes, rest, edges, base, min_edge):
+    """当前姿态相对 rest 的边长应变统计（measure_poses 与 spine_split_probe 共用）。"""
+    import measure_metrics as mm
+    from pose import pose_prims as ps
+    cur = {m.name: ps._co(m) for m in meshes}
+    l0s, l1s, disp = [], [], 0.0
+    for n, e in edges.items():
+        if not len(e):
+            continue
+        k = base[n] >= min_edge
+        if not k.any():
+            continue
+        l0s.append(base[n][k])
+        l1s.append(edge_lengths(cur[n], e[k]))
+        disp = max(disp, float(np.linalg.norm(cur[n] - rest[n], axis=1).max()))
+    l0 = np.concatenate(l0s)
+    l1 = np.concatenate(l1s)
+    r = mm.report(l0, l1, min_edge=min_edge)
+    return {"p999": round(float(r["p999"]), 3), "els": round(float(r["els"]), 4),
+            "abs_p999_mm": round(float(r["abs_p999_mm"]), 1),
+            "abs_max_mm": round(float(r["abs_max_mm"]), 1),
+            "max_disp_mm": round(float(disp * 1000, 1)), "n": int(r["n"])}
+
+
 def measure_poses(arm, meshes, poses):
     """逐个摆骨并返回每档边长形变读数（p999 / ELS / 绝对毫米 / 最大位移）。
 
@@ -753,25 +777,8 @@ def measure_poses(arm, meshes, poses):
         if not ok:
             rows.append({"bone": bone, "deg": deg, "missing": True})
             continue
-        cur = {m.name: ps._co(m) for m in meshes}
-        l0s, l1s, disp = [], [], 0.0
-        for n, e in edges.items():
-            if not len(e):
-                continue
-            k = base[n] >= mm.MIN_EDGE
-            if not k.any():
-                continue
-            l0s.append(base[n][k])
-            l1s.append(edge_lengths(cur[n], e[k]))
-            disp = max(disp, float(np.linalg.norm(cur[n] - rest[n], axis=1).max()))
-        l0 = np.concatenate(l0s)
-        l1 = np.concatenate(l1s)
-        r = mm.report(l0, l1, min_edge=mm.MIN_EDGE)
-        rows.append({"bone": bone, "deg": shown,
-                     "p999": round(float(r["p999"]), 3), "els": round(float(r["els"]), 4),
-                     "abs_p999_mm": round(float(r["abs_p999_mm"]), 1),
-                     "abs_max_mm": round(float(r["abs_max_mm"]), 1),
-                     "max_disp_mm": round(disp * 1000, 1), "n": int(r["n"])})
+        stats = measure_current(meshes, rest, edges, base, mm.MIN_EDGE)
+        rows.append({"bone": bone, "deg": shown, **stats})
         ps._clear(arm)
     return rows
 
