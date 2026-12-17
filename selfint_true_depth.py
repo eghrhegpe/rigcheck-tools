@@ -31,6 +31,11 @@
 - 零 = 没有采样点在对方壳内（只是擦过）；不是「测不了」。
 - 模型单位按米：obj 坐标 ×1000 = mm（与 si_split / s3gate 同口径）。
 
+## 证据资格
+
+复用 `--si-json` 时须有与 OBJ 匹配的 `src_sha16` 才有统计资格；旧报告无指纹只能诊断。
+候选预算溢出、上游证据截断或本地限对都会列出原因，部分读数不代表已经测完。
+
 ## 用法
 
     python _rigcheck/selfint_true_depth.py <x.obj> --outdir OUT [--line-mm 5]
@@ -70,7 +75,7 @@ import numpy as np
 from core import si_geom
 
 TOOL = "selfint_true_depth"
-REV = 2
+REV = 3
 DEFAULT_LINE_MM = 5.0
 DEFAULT_THRESHOLDS = (5.0, 13.0)
 
@@ -141,11 +146,18 @@ def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode
     if candidate_mode not in CANDIDATE_MODES:
         raise ValueError("candidate_mode 只认 all_cross / old_gt_line")
     diag_mm = float(si.get("diag", 0.0)) * 1000.0
+    evidence = si.get("evidence") or []
+    incomplete = [key for key in ("evidence_truncated", "candidate_overflow",
+                                   "unprocessed_pairs", "evidence_defect_count") if si.get(key)]
+    if "unique_intersections" in si and len(evidence) != si["unique_intersections"] + si.get("degenerate_faces", 0):
+        incomplete.append("evidence_count_mismatch")
+    if candidate_mode != "all_cross":
+        incomplete.append("candidate_prefilter")
     pairs = []
     below = 0
     n_missing = 0
     n_same = 0
-    for e in si.get("evidence") or []:
+    for e in evidence:
         if e.get("face_b") is None or e.get("depth_rel") is None:
             n_missing += 1
             continue
@@ -175,7 +187,7 @@ def collect_candidates(si, tri_part, line_mm, include_same=False, candidate_mode
                 candidates_eligible=int(len(si.get("evidence") or []) - n_missing - n_same),
                 candidates_after_filter=int(len(pairs)),
                 same_part_excluded=int(n_same), missing_face_or_depth=int(n_missing),
-                complete=(candidate_mode == "all_cross"), old_below_line=int(below))
+                incomplete_reasons=incomplete, complete=not incomplete, old_below_line=int(below))
     return pairs, meta
 
 
@@ -526,6 +538,10 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             si = json.load(f)
     else:
         si = SI.check_file(str(obj), max_candidates=None, max_report=10 ** 9)
+    source_sha16 = _sha16(obj)
+    evidence_sha16 = si.get("src_sha16")
+    if evidence_sha16 and evidence_sha16 != source_sha16:
+        raise ValueError("自交证据 src_sha16 与输入 OBJ 不符；请用当前 OBJ 重跑")
     V, faces, tris, t2p = si_geom.load_obj_tris(obj)
     health = si_geom.mesh_health(V, tris)
     if health["nonfinite_vertices"] or health["nonfinite_tris"]:
@@ -544,7 +560,15 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     truncated = bool(max_pairs and n_before_cap > int(max_pairs))
     if max_pairs:
         pairs = pairs[:int(max_pairs)]
-    complete = bool(cmeta["complete"] and not truncated)
+    incomplete = list(cmeta["incomplete_reasons"])
+    if truncated:
+        incomplete.append("max_pairs")
+    if si_json and not evidence_sha16:
+        incomplete.append("source_unverified")
+    if si_json and ("evidence_truncated" not in si or
+                    (len(tris) >= 2 and "candidate_overflow" not in si)):
+        incomplete.append("upstream_coverage_unknown")
+    complete = not incomplete
     cand_gen = dict(mode=candidate_mode, filter_declared=cmeta["filter_declared"],
                     filter_rule=cmeta["filter_rule"],
                     evidence_total=cmeta["evidence_total"],
@@ -553,13 +577,12 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
                     candidates_after_filter=cmeta["candidates_after_filter"],
                     same_part_excluded=cmeta["same_part_excluded"],
                     missing_face_or_depth=cmeta["missing_face_or_depth"],
-                    truncated=truncated, complete=complete,
-                    formal_statistics_eligible=complete)
+                    truncated=truncated, incomplete_reasons=incomplete,
+                    complete=complete, formal_statistics_eligible=complete)
     if not complete:
         import sys as _sys
-        _sys.stderr.write("selfint_true_depth: 警告：候选集不完整（mode=%s, truncated=%s），"
-                          "本结果不得混入正式统计，只能标注为旧口径/截断对照\n"
-                          % (candidate_mode, truncated))
+        _sys.stderr.write("selfint_true_depth: 警告：候选证据不能用于正式统计（%s），"
+                          "仅供诊断对照\n" % "、".join(incomplete))
     if not pairs:
         rows, vrows = [], []
     else:
@@ -570,7 +593,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
         return [r[key] for r in rows]
 
     summ = dict(
-        tool=TOOL, rev=REV, obj=str(obj), src_sha16=_sha16(obj),
+        tool=TOOL, rev=REV, obj=str(obj), src_sha16=source_sha16,
         line_mm=float(line_mm), thresholds=[float(t) for t in thresholds],
         samples=samples, inside_mode=inside_mode, include_same=bool(include_same),
         candidate_mode=candidate_mode, old_below_line=cmeta["old_below_line"],

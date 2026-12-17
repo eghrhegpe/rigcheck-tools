@@ -4,4 +4,4 @@
 root=$(git rev-parse --show-toplevel) || exit 0
 bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$bl" ] || bl="$root/hooks/bypass_log.py"
 [ -f "$bl" ] || exit 0
-exec python3 "$bl" post --root "$root" --log "$root/precommit_skips.log"
+exec python3 "$bl" post --root "$root" --log "$root/precommit_skips.log" --session "$PPID"

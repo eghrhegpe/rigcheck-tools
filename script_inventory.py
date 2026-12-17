@@ -48,6 +48,10 @@ def parse_args():
     ap.add_argument("--baseline", default=str(HERE / "unlisted_baseline.json"),
                     help="孤儿基线文件（只存词干，只拦新增）")
     g = ap.add_mutually_exclusive_group()
+    g.add_argument("--write-catalog", action="store_true", help="按暂存区路径生成工具仓目录")
+    g.add_argument("--check-catalog", action="store_true", help="校验工具目录，不读主仓")
+    g.add_argument("--check-committed-catalog", action="store_true", help="同时从 HEAD 读取工具目录与脚本")
+    g.add_argument("--check-staged-catalog", action="store_true", help="同时从暂存区读取工具目录与脚本")
     g.add_argument("--write-baseline", action="store_true", help="把当前孤儿写成基线")
     g.add_argument("--check-baseline", action="store_true", help="对比基线：新增未收编 => rc=1（2 只表示没判成）")
     ap.add_argument("--quiet", action="store_true", help="只在有新增未收编时出声（给 pre-commit 用）")
@@ -273,6 +277,15 @@ def write_tree(out):
 
 def main():
     args = parse_args()
+    if args.write_catalog or args.check_catalog or args.check_staged_catalog or args.check_committed_catalog:
+        import registry
+        if args.write_catalog:
+            print(f"INVENTORY|catalog_written={registry.write_catalog(HERE)}")
+            return 0
+        info = registry.check_catalog(HERE, staged=args.check_staged_catalog,
+                                      committed=args.check_committed_catalog)
+        print("INVENTORY|catalog=" + json.dumps(info, ensure_ascii=False))
+        return 2 if info["error"] else int(info["noncanonical"])
     if args.tree_json:
         return write_tree(args.tree_json)
     files = sorted(p.name for p in HERE.glob("*.py"))

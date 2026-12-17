@@ -1253,6 +1253,14 @@ def _index_names(text: str) -> list[str]:
     return out
 
 
+def _legacy_tool_blocks(root):
+    """新工具仓自管目录；主仓旧生成块是快照，迁移期不写回。"""
+    import registry
+    if (_tools_dir(root) / registry.CATALOG_NAME).is_file():
+        return {"tool-index", "tool-count", "tool-count-short"}
+    return set()
+
+
 def check(root: Path, only=None) -> tuple[list[str], list[str]]:
     """比对磁盘上的生成块与现算的块。返回 (problems, infos)。
 
@@ -1264,6 +1272,7 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
     root = Path(root).resolve()
     _SKIPPED_BLOCKS.clear()
     truth = _LazyTruth(root)
+    legacy_tools = _legacy_tool_blocks(root)
     problems, infos = [], []
     # 台账坏 = 三个 critique 生成块的现算内容必然是「读不了」，此时「已过期」是连坐而非文档漂了；
     # 先单独报一条，省得有人去跑 table --write 把三张表真写成警告（修好 JSON 再写才复原）。
@@ -1355,6 +1364,8 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
             hits += 1
             block_spans.append((m.start(), m.end()))
             name = m.group("name")
+            if name in legacy_tools:
+                continue
             gen = GENERATORS.get(name)
             if gen is None:
                 problems.append(f"{doc.relative_to(root)}: 未知生成块 auto:{name}")
@@ -1367,6 +1378,8 @@ def check(root: Path, only=None) -> tuple[list[str], list[str]]:
                 continue        # 块级记号不被行内正则重复消费
             hits += 1
             name = m.group("name")
+            if name in legacy_tools:
+                continue
             gen = GENERATORS.get(name)
             if gen is None:
                 problems.append(f"{doc.relative_to(root)}: 未知行内块 auto:{name}")
@@ -1484,6 +1497,7 @@ def write(root: Path, allow_shrink: bool = False, only=None) -> tuple[int, list[
     """
     root = Path(root).resolve()
     truth = _LazyTruth(root) if only else _truth(root)
+    legacy_tools = _legacy_tool_blocks(root)
     changed = 0
     skipped: list[str] = []
     for doc in _targets(root, only):
@@ -1510,7 +1524,7 @@ def write(root: Path, allow_shrink: bool = False, only=None) -> tuple[int, list[
 
         def _block_repl(m):
             gen = GENERATORS.get(m.group("name"))
-            if gen is None or (only and m.group("name") not in only):
+            if gen is None or m.group("name") in legacy_tools or (only and m.group("name") not in only):
                 return None
             body = gen[0](root, truth)
             why = block_guard(root, m.group("name"),
@@ -1523,7 +1537,7 @@ def write(root: Path, allow_shrink: bool = False, only=None) -> tuple[int, list[
 
         def _inline_repl(m):
             gen = GENERATORS.get(m.group("name"))
-            if gen is None or (only and m.group("name") not in only):
+            if gen is None or m.group("name") in legacy_tools or (only and m.group("name") not in only):
                 return None
             body = gen[0](root, truth)
             why = block_guard(root, m.group("name"),

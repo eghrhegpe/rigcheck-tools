@@ -36,6 +36,7 @@ run_gate() {  # $1=根级脚本名，其余=参数
     exit 1
   fi
 }
+run_gate script_inventory.py --check-committed-catalog
 run_gate geom_contract.py --check
 run_gate dep_contract.py --check
 ufdoc=$(ls "$root"/../docs/1204-*.md "$root"/docs/1204-*.md 2>/dev/null | head -1)

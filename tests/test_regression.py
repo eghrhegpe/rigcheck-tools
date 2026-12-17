@@ -5306,24 +5306,41 @@ class TestToollintRefusal(unittest.TestCase):
         self.assertEqual(b["tool"], 1, f"{stem} 在登记表里，必须算 tool 桶")
         self.assertGreater(len(rigcheck_tools.TOOLS), 10)
 
-    def test_run_refuses_without_docs(self):
-        """端到端：没有 docs/ 的树上，覆盖规则无从判 → 退出码 2。"""
-        with tempfile.TemporaryDirectory() as d:
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                rc = toollint.run(Path(d), HERE)
-        self.assertEqual(rc, 2, "找不到 016 是「没法判」，不是「有违规」")
-        self.assertIn("拒绝执行", out.getvalue())
+    def _run_with_catalog_read(self, catalog_missing, later_violation=False):
+        import registry
+
+        original = Path.read_text
+
+        def read(path, *args, **kwargs):
+            if catalog_missing and path == HERE / registry.CATALOG_NAME:
+                raise FileNotFoundError(registry.CATALOG_NAME)
+            return original(path, *args, **kwargs)
+
+        later = [("demo_tool", "py", True)] if later_violation else []
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(Path, "read_text", read), \
+                mock.patch.object(toollint, "check_blender_dep", return_value=(later, [], 1)), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = toollint.run(Path(d), HERE)
+        return rc, out.getvalue()
+
+    def test_standalone_uses_catalog_not_main_docs(self):
+        _, out = self._run_with_catalog_read(catalog_missing=False)
+        self.assertRegex(out, r"toollint/index-coverage：覆盖 [1-9][0-9]* / [1-9][0-9]*，缺 0")
+        self.assertNotIn("找不到 docs/016", out)
+
+    def test_run_refuses_without_catalog(self):
+        rc, out = self._run_with_catalog_read(catalog_missing=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("TOOL_CATALOG.txt 无法读取", out)
+        self.assertIn("拒绝执行", out)
 
     def test_refusal_beats_later_violation(self):
-        """rc=2「没法判」不能被后面分项的 rc=1 盖掉（12-06 真红：并行改动新增
-        silent-broad-except 后，无 docs 的树退 1，读者会以为「只是有违规」）。"""
-        with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(toollint, "check_blender_bypass",
-                                  return_value=[("x.py", 1, 1)]):
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                rc = toollint.run(Path(d), HERE)
+        rc, out = self._run_with_catalog_read(catalog_missing=True, later_violation=True)
         self.assertEqual(rc, 2, "拒跑优先：既没法判又撞违规，退 2 不是 1")
-        self.assertIn("拒绝执行", out.getvalue())
+        self.assertIn("demo_tool: runner=py import_bpy=True", out)
+        self.assertIn("TOOL_CATALOG.txt 无法读取", out)
+        self.assertIn("拒绝执行", out)
 
 
 
@@ -6439,7 +6456,18 @@ class TestPublicLayerGate(unittest.TestCase):
         self.assertIn(victim, res["boot_missing"])
 
 
-class TestStabilityCheck(unittest.TestCase):
+class IsolatedGitFixture(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        # git -C does not override an inherited alternate index from pre-commit.
+        # Both fixture subprocesses and the code that queries them need this scope.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        scope = mock.patch.dict(os.environ, env, clear=True)
+        scope.start()
+        self.addCleanup(scope.stop)
+
+
+class TestStabilityCheck(IsolatedGitFixture):
     """workspace_stability_check：负控必须会红。
 
     门禁的可信性取决于「判定输入没被中途换掉」。这里只测**能发现变化**，
@@ -6447,6 +6475,7 @@ class TestStabilityCheck(unittest.TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         import subprocess, tempfile
         self._td = tempfile.mkdtemp(prefix="wsc_")
         self.root = Path(self._td)
@@ -6489,7 +6518,7 @@ class TestStabilityCheck(unittest.TestCase):
         self.assertTrue(w.diff_snapshots(before, w.snapshot(self.root, rels)))
 
 
-class TestHookIntegrity(unittest.TestCase):
+class TestHookIntegrity(IsolatedGitFixture):
     """hook_integrity_check：**不许**用「文件存在」当安装成功。
 
     2026-12-13 事故就是文件存在、权限 755、install 打印"已安装"，而 Git 从未读过它。
@@ -6498,6 +6527,7 @@ class TestHookIntegrity(unittest.TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         import subprocess, tempfile
         self._td = tempfile.mkdtemp(prefix="hook_")
         self.base = Path(self._td)
@@ -6620,7 +6650,7 @@ class TestFamilyStray(unittest.TestCase):
         self.assertGreaterEqual(res["checked"], 6, "合规件不该因杂件被排除在检查之外")
 
 
-class TestGuardWiring(unittest.TestCase):
+class TestGuardWiring(IsolatedGitFixture):
     """规则 37：自称安全边界的模块必须真被调用。
 
     现实证据：core/actiongate.py 自称删面唯一入口，实测 0 外部调用者，
@@ -6628,6 +6658,7 @@ class TestGuardWiring(unittest.TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         import subprocess, tempfile
         self._td = tempfile.mkdtemp(prefix="wiring_")
         self.root = Path(self._td)

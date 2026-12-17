@@ -17,7 +17,7 @@
   ⑤ 不被 test_*.py 提及（测试钉住的件移走会红——12-06 实测 arp_headless_patch / crop_turnaround）
   ⑥ docs 里没有「命令式引用」，且不落在手册段（≤199）/权威文档——否则文档仍在教人跑它，
      移进 legacy 等于让说明书指向退役件（12-06 实测 14 个候选全部命中此条）
-再加一条硬门槛：必须有 __main__（能被独立跑；纯库本来就不该进这个名单）。
+仅列根级可搬脚本，并要求有 __main__。族目录继续参与引用检查，不纳入根级归档。
 """
 import functools
 import re
@@ -136,6 +136,10 @@ def plan():
     mentioned = _mention_index()
     cand = []
     for p in files:
+        # move() only supports root scripts; family files still contribute
+        # imports/references above, but must not be listed as movable.
+        if p.parent != HERE:
+            continue
         n = p.stem
         s = src[p]
         if n.startswith("test_") or n in tools or n in keys or n in imported:

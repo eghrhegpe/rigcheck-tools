@@ -1,5 +1,5 @@
 """assets_purity_gate 的正负用例（钉住：目录名绕不过、只看字节）。"""
-import json, os, struct, sys, tempfile, unittest
+import json, os, struct, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import assets_purity_gate as g
 
@@ -57,6 +57,32 @@ class T(unittest.TestCase):
         self.mk("某角/a.glb", gltf=ORPHAN)
         fails, _ = g.scan(self.d)
         self.assertEqual([f["rule"] for f in fails], ["F3"])
+
+    def git(self, *a):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "-C", self.d, *a], check=True, env=env, capture_output=True)
+
+    def staged_exit(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        return subprocess.run([sys.executable, g.__file__, self.d, "--staged", "--quiet"],
+                              env=env, capture_output=True).returncode
+
+    def test_staged_checks_index_not_worktree(self):
+        self.git("init", "-q")
+        rel = "某角/绑定基线/测试 模型.glb"
+        path = self.mk(rel, gltf=SKINNED)
+        self.git("add", "--", rel)
+        write_glb(path, CLEAN)
+        self.assertEqual(self.staged_exit(), 1, "暂存了违规内容，但工作区换了干净版")
+        os.remove(path)
+        self.assertEqual(self.staged_exit(), 1, "工作区删除也不能掩盖暂存内容")
+        self.mk(rel, gltf=CLEAN)
+        self.git("add", "--", rel)
+        write_glb(path, SKINNED)
+        self.assertEqual(self.staged_exit(), 0, "不能用未暂存的违规内容拦提交")
+
+    def test_staged_refuses_non_repository(self):
+        self.assertEqual(self.staged_exit(), 2)
 
     def test_exit_code(self):
         self.mk("某角/x.blend", b"BLENDER")

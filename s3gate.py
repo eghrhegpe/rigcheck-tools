@@ -43,7 +43,7 @@ rigcheck_util.ensure_utf8_stdio()
 #   `--require-structure` 才把它们升成 BLOCKED。理由见 structure_rows() 与 docs 验收矩阵。
 # 2026-12-16 +1：UV 闸门补第二行 UV_DEGENERATE（源 UV 塌陷面），并把零 vt 的 UV_ABSENT
 #   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
-S3GATE_REV = 4
+S3GATE_REV = 5
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -293,7 +293,7 @@ def _suspect_rows(checks, parts):
          f"焊后 {len(parts)} 件：0 ERR / 0 WARN{tail}")
 
 
-def dup_shell_rows(path, checks):
+def dup_shell_rows(coords, faces, checks):
     """重复面 / 重复壳——独立一行（矩阵 §5.1 洞③）。
 
     为什么单列：完全重合的壳在 `SELF_INTERSECT` 里只是「共面 N / 接触 M」（按定义没有
@@ -304,19 +304,10 @@ def dup_shell_rows(path, checks):
     一件（实测：重合两盒 → 连通块 2、焊后 1），件级看不见。面指纹（顶点坐标量化 1e-5
     后排序）在焊前就成立，且对「重复面」同样有效。
 
-    读 OBJ 的 v/f 两行是本函数唯一自己做解析的地方（与 `si_split` 同口径）；切分/健康
-    仍走 `part_peek`，不重写。
+    OBJ/GLB 共用同一坐标和面索引口径（原始顶点，面索引 1-based）。
     """
     try:
         import hashlib
-        coords, faces = [], []
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            for ln in f:
-                if ln.startswith("v "):
-                    t = ln.split()
-                    coords.append((float(t[1]), float(t[2]), float(t[3])))
-                elif ln.startswith("f "):
-                    faces.append([int(x.split("/")[0]) for x in ln.split()[1:]])
         if not faces:
             _row(checks, "DUP_SHELL", "PASS", "无面可查")
             return
@@ -347,16 +338,6 @@ def dup_shell_rows(path, checks):
              "z-fighting、双份面数、绑骨双份权重都从这里来")
     else:
         _row(checks, "DUP_SHELL", "PASS", f"{len(faces)} 片无重复面（坐标指纹量化 1e-5）")
-
-
-def _obj_faces(path):
-    """OBJ → 顶点编号表（只取 f 行第一个字段，1-based）。"""
-    faces = []
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        for ln in f:
-            if ln.startswith("f "):
-                faces.append([int(x.split("/")[0]) for x in ln.split()[1:]])
-    return faces
 
 
 def _point_in_tris(pt, tris, diag, axis):
@@ -419,11 +400,9 @@ def _points_in_mesh(pts, tris, diag, block=48):
     return votes >= 2
 
 
-def _mesh_parts(path):
-    """一次 part_peek → (coords, vc, parts, faces, {件: 顶点下标列表})。"""
+def _mesh_parts(pa, faces):
+    """Reuse the component map from the primary geometry pass."""
     import numpy as np
-    from part import part_peek
-    pa = part_peek.analyze(path, vertex_maps=True)
     vc = pa.get("vertex_comp") or []
     coords = pa.get("coords") or []
     parts = pa.get("parts") or []
@@ -432,7 +411,7 @@ def _mesh_parts(path):
         if 0 <= vi < len(coords):
             bins.setdefault(ci, []).append(vi)
     pts = {ci: np.array([coords[v] for v in vs], dtype=float) for ci, vs in bins.items()}
-    return coords, vc, parts, _obj_faces(path), pts
+    return coords, vc, parts, faces, pts
 
 
 def _part_tris(faces, coords, vc, ci):
@@ -449,7 +428,7 @@ def _part_tris(faces, coords, vc, ci):
     return np.array(out, dtype=float) if out else None
 
 
-def inner_shell_rows(path, checks):
+def inner_shell_rows(mesh_parts, checks):
     """内含壳：一个件的全部几何被另一个**闭合**件包在体积里（矩阵 §5.1 洞②）。
 
     为什么只判「闭合件包住」这一半：判「点在体内」要有内外面，闭合壳才成立；开放薄片
@@ -461,7 +440,7 @@ def inner_shell_rows(path, checks):
     做三轴射线奇偶投票（≥2 判在体内）。只报计数与一例，供人定夺（不自动回生成端）。
     """
     try:
-        coords, vc, parts, faces, pts = _mesh_parts(path)
+        coords, vc, parts, faces, pts = mesh_parts
         if not vc or not coords or len(parts) < 2:
             return []
         diag = 0.1
@@ -534,7 +513,7 @@ BURIED_MIN_FRAC = 0.05      # 低于此算擦边穿透，不单独列行
 BURIED_MAX_SAMPLES = 600    # 每对件按面积均匀抽样的三角形上限（真实件可达万面）
 
 
-def buried_sheet_rows(path, checks):
+def buried_sheet_rows(mesh_parts, checks):
     """开放片穿进闭合件体内（含「两端都在体外、中段埋在体内」的夹墙）。
 
     缺口来源：自交只抓「面互相穿过」的接触对，闭合件内部的夹墙没有接触面；内含壳要求
@@ -547,7 +526,7 @@ def buried_sheet_rows(path, checks):
     """
     try:
         import numpy as np
-        coords, vc, parts, faces, pts = _mesh_parts(path)
+        coords, vc, parts, faces, pts = mesh_parts
         if not vc or not coords or len(parts) < 2:
             return []
         bs = [p.get("bbox") for p in parts if p.get("bbox")]
@@ -623,6 +602,14 @@ def buried_sheet_rows(path, checks):
     return []
 
 
+def _shell_rows(pa, coords, faces, checks):
+    """The same three predicates run for OBJ and GLB."""
+    dup_shell_rows(coords, faces, checks)
+    mesh_parts = _mesh_parts(pa, faces)
+    inner_shell_rows(mesh_parts, checks)
+    buried_sheet_rows(mesh_parts, checks)
+
+
 def gate_obj(path, intent="bind"):
     """OBJ 白模：三数 obj_peek、逐件 part_peek、岛数 uv_peek、预算 rigfit——全部既有实现。"""
     import obj_peek
@@ -659,7 +646,7 @@ def gate_obj(path, intent="bind"):
              f"边界边 {pk['boundary_edges']:,}")
 
     # ② 逐件（part_peek 焊后口径 + b/χ 分型，docs/712；壳数读数 docs/721 判别器）
-    pa = part_peek.analyze(path, topo=topo, with_bowtie=False)
+    pa = part_peek.analyze(path, vertex_maps=True, topo=topo, with_bowtie=False)
     parts = pa.get("parts") or []
     ro.update(parts_total=len(parts), shells=pa.get("shells"), shell_merges=pa.get("shell_merges"),
               suspect=sum(1 for p in parts if p.get("suspect")))
@@ -670,9 +657,7 @@ def gate_obj(path, intent="bind"):
         ro["strata"] = _sb
     r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
-    dup_shell_rows(path, checks)
-    inner_shell_rows(path, checks)
-    buried_sheet_rows(path, checks)
+    _shell_rows(pa, topo.coords, topo.faces, checks)
 
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
@@ -779,13 +764,16 @@ def gate_glb(path, intent="bind"):
     已绑件（有 skin）只提醒拓扑冻结，交付判定走 deliver/glb_probe。"""
     import io
     import contextlib
+    import tempfile
     from part import part_peek
     checks = []
     r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "s3gate_rev": S3GATE_REV,
          "ext": ".glb", "readouts": {}}
     ro = r["readouts"]
 
-    pa = part_peek.analyze(path)
+    mesh = part_peek.load_mesh(path)
+    _, xyz, faces = mesh
+    pa = part_peek.analyze(path, vertex_maps=True, mesh=mesh)
     parts = pa.get("parts") or []
     tri = pa.get("faces", 0)  # glTF 只认三角面（docs/114），faces 即 tri 数
     ro.update(verts=pa.get("verts"), tri=tri, parts_total=len(parts),
@@ -799,6 +787,7 @@ def gate_glb(path, intent="bind"):
         ro["strata"] = _sb
     r["topk"] = topk(parts, _lin)
     _suspect_rows(checks, parts)
+    _shell_rows(pa, list(zip(*xyz)), faces, checks)
 
     lv, note, act = face_pressure(tri, intent)
     _row(checks, "TRI_BUDGET", {"OK": "PASS"}.get(lv, lv),
@@ -821,11 +810,11 @@ def gate_glb(path, intent="bind"):
 
     try:
         from glb import glb_uv_peek
-        tmp = os.path.join(os.environ.get("TEMP", "/tmp"), "s3gate_glbuv.json")
-        with contextlib.redirect_stdout(io.StringIO()):   # 取数不刷屏（完整读数请直跑 glb_uv_peek）
-            glb_uv_peek.main(path, json_out=tmp)
-        rep = read_json(tmp)
-        os.remove(tmp)
+        with tempfile.TemporaryDirectory(prefix="s3gate_uv_") as directory:
+            tmp = os.path.join(directory, "uv.json")
+            with contextlib.redirect_stdout(io.StringIO()):
+                glb_uv_peek.main(path, json_out=tmp)
+            rep = read_json(tmp)
         isl = rep.get("uv_islands")
         ro["uv_islands"] = isl
         if rep.get("vt", 0) == 0:
@@ -960,11 +949,11 @@ def self_intersect_row(path, checks):
     if globals().get("_QUICK"):
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              "未判：--quick 模式跳过自交",
-             "去掉 --quick 重跑。截断式快扫只覆盖模型一部分（见 §31.37），本工具不提供")
+             "去掉 --quick 重跑。截断式快扫只覆盖模型一部分（见 §31.37），本工具不提供", exec="UNVERIFIED")
         return
     if os.environ.get("SKIP_SELF_INTERSECT"):
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
-             "已豁免（SKIP_SELF_INTERSECT=1）", "豁免留痕；发布前请复查为什么豁免")
+             "已豁免（SKIP_SELF_INTERSECT=1）", "豁免留痕；发布前请复查为什么豁免", exec="UNVERIFIED")
         return
     try:
         import self_intersect as SI
@@ -972,13 +961,13 @@ def self_intersect_row(path, checks):
                           max_report=SELF_INTERSECT_MAX_EV)
     except Exception as e:                      # noqa: BLE001 —— 判据崩了必须显形
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
-             f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过")
+             f"未判：检测器异常 {type(e).__name__}: {e}", "先修检测器，不要当通过", exec="UNVERIFIED")
         return
 
     if r["triangles"] > SELF_INTERSECT_MAX_TRI:
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：{r['triangles']} 三角面超上限 {SELF_INTERSECT_MAX_TRI}",
-             "用 self_intersect.py 单独跑，或提高上限后复判")
+             "用 self_intersect.py 单独跑，或提高上限后复判", exec="UNVERIFIED")
         return
 
     note = ""
@@ -990,7 +979,7 @@ def self_intersect_row(path, checks):
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"未判：同桶候选 {r['candidate_pairs_total']} 对超预算（预算 {SELF_INTERSECT_MAX_CAND}）；"
              "截断按桶顺序进行，等于只查了模型的一部分（不是抽样），这个数字不能当结论",
-             f"全量复判：python3 self_intersect.py {path} --max-candidates=0")
+             f"全量复判：python3 self_intersect.py {path} --max-candidates=0", exec="UNVERIFIED")
         return
     if r.get("degenerate_faces"):
         note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"

@@ -535,6 +535,22 @@ class T(unittest.TestCase):
         self.assertNotIn("EDGE_PIERCE", types, "交线长 0、深度 0 不许判穿透")
         self.assertNotIn("TRANSVERSE", types, "更不许升级成真穿模")
 
+    def test_edge_hit_without_length_or_penetration_is_contact(self):
+        """Near-tangent edge-ray hit; the pair has neither a segment nor penetration."""
+        pa = np.array([[0, -10, 4], [-7, 0, -12701527],
+                       [-6350758, 25403039, -10747442]], dtype=float) * 1e-9
+        pb = np.array([[-4885199, 19540792, -11235961], [-4396675, 19052289, -10258926],
+                       [-4396673, 17586717, -10258922]], dtype=float) * 1e-9
+        kind, _, evidence = SI._pair_kind(pa, pb, 1.365e-6)
+        self.assertEqual(kind, "CONTACT")
+        self.assertEqual(evidence["line_len"], 0.0)
+        self.assertEqual(SI.validate_finding(dict(evidence, type=kind, face_a=0, face_b=1)), [])
+
+    def test_evidence_precision_does_not_turn_small_nonzero_into_contact(self):
+        self.assertEqual(SI._evidence_length(0.0), 0.0)
+        self.assertEqual(SI._evidence_length(5.37e-8), 5.37e-8)
+        self.assertEqual(SI._evidence_length(0.001234567), 0.001235)
+
     def test_validate_finding_rejects_zero_pierce(self):
         """护栏本身：一条「说穿透、却零长零深」的证据必须被判缺陷。
 

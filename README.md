@@ -10,6 +10,20 @@
 > 读数与台账在账仓 [`rigcheck-data`](https://github.com/eghrhegpe/rigcheck-data)。
 > 只看代码不看手册，能把命令跑起来，但判不出结论对不对。
 
+## 工具目录和登记
+
+当前脚本路径见 [TOOL_CATALOG.txt](TOOL_CATALOG.txt)。增删或移动脚本时，先暂存路径，再运行
+`python script_inventory.py --write-catalog`，把更新后的目录一并暂存。不需要修改主仓旧索引。
+`python script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
+目录只说明文件存在，不替代脚本入口登记或真实验收。
+
+### 复跑跨仓 CI
+
+CI 先解析主仓、账仓、成品区和资源区的提交，再让常规闸与 Blender 验收使用同一组已解析的版本。资源区仍只取说明索引。
+GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记录**实际检出并通过身份核对**的 SHA。
+要按一组输入重跑，手动启动 CI 时选择指向原工具提交的 ref，并把 `gate-workspace-*` 里的四个外部 SHA 全部填入
+`docs_sha`、`reports_sha`、`dist_sha` 和 `assets_sha`；四项都不填则解析当次上游版本。此回执固定仓库输入，不表示运行器镜像或网络依赖已锁定。
+
 ## 能查出什么
 
 九项检查。每项先回答「这关不过会怎样」，再告诉你去哪看读数。
@@ -278,3 +292,23 @@ git config core.hooksPath .githooks     # 每个 clone 各设一次（主仓、�
 代码用 **MIT**（见 [LICENSE](LICENSE)）：可以商用、修改、再分发，保留版权声明即可。`fixtures/demo/` 里的公开样例是用 `make_demo_glb.py` 程序生成的坏件，同样在这份协议下，可随教程一起转发。
 
 MIT 只覆盖**本工具仓的代码与样例**，不覆盖主仓里的角色资产：那些模型与贴图的版权归原 IP 方，见主仓 README「许可与边界」一节。
+
+### 组合姿态接触 A/B（按需诊断，不进默认闸门）
+
+比较同一模型的两份 `.blend` 绑权候选。用 JSON 显式列出要检查的件对和姿态；不依赖具体角色的命名，也不扫描所有件对。
+
+```json
+{
+  "pairs": {"coat-skirt": ["coat", "skirt"], "sleeve-arm": ["coat", "arm_L"]},
+  "poses": {"rest": [], "bend-and-turn": [["spine", -20, -35, -18], ["upper_arm.L", 45, 0, 0]]}
+}
+```
+
+```sh
+blender -b --disable-autoexec --python-exit-code 2 -P pose/pose_pair_delta.py -- --contact-ab \
+  --baseline base.blend --candidate trial.blend --spec poses.json --out contact-ab.json
+```
+
+每条姿态记录是 `[骨名, 局部X°, 局部Y°, 局部Z°]`，每次从清零姿态起步；不同骨架的局部轴含义要先核对。两份输入的骨架、静息坐标、三角形顺序和单位须一致。缺件、缺骨、活动动画或不支持的修改器会中止，不报零相交。输入文件不写回，输出必须是新文件。
+
+每个姿态和件对分别报告确认相交、可见相交、较大相交及可见较大相交，并按三角形对照新增和消失的接触。`--max-evidence` 只限制每个方向保存的证据数，不影响计数。可见性是 64 方向射线取样；5 mm 是诊断代理值，不是穿透深度测量或发布阈值。组合采样也不能证明帧间无碰撞。
