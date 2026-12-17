@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6648,
-  "total_lines": 52483
+  "active_lines": 6164,
+  "total_lines": 48827
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -346,7 +346,7 @@
   },
   "docs/1003-part_split_bind_guide_2026-12-02.md": {
    "cls": "证据",
-   "lines": 1709
+   "lines": 132
   },
   "docs/1004-redo_weld_textured_input_2026-12-02.md": {
    "cls": "现役",
@@ -410,7 +410,7 @@
   },
   "docs/1022-技能工具对账_部位特写探针_2026-12-05.md": {
    "cls": "证据",
-   "lines": 497
+   "lines": 66
   },
   "docs/1023-stats_rows_pure_core_2026-12-06.md": {
    "cls": "证据",
@@ -750,7 +750,7 @@
   },
   "docs/1112-component_texture_methods_2026-12-07.md": {
    "cls": "证据",
-   "lines": 668
+   "lines": 124
   },
   "docs/1113-hair_follow_conditions_2026-12-07.md": {
    "cls": "证据",
@@ -1222,7 +1222,7 @@
   },
   "docs/2026-12-08-shot_code_convergence_plan.md": {
    "cls": "证据",
-   "lines": 790
+   "lines": 170
   },
   "docs/2026-12-08-split_shell_hub.md": {
    "cls": "证据",
@@ -1290,7 +1290,7 @@
   },
   "docs/2026-12-15-asset_acceptance_matrix.md": {
    "cls": "现役",
-   "lines": 751
+   "lines": 267
   },
   "docs/2026-12-17-asset-use-tier-acceptance-contract.md": {
    "cls": "证据",
