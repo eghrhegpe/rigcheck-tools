@@ -1756,7 +1756,8 @@ def main():
         "schema": ASSET_SCHEMA,   # R43-F3：形态版本，老件缺此键视为 0
         "asset": args.asset,
         "kind": args.kind,
-        "source": args.source,
+        # source 是手工登记事实：deliver 不传 --source 时沿用旧值，别洗成 ""（12-17 实测）
+        "source": args.source or old_doc.get("source") or "",
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "files": {
             "blend": _norm(args.blend),
@@ -1789,6 +1790,8 @@ def main():
         # 时这里把键省了，_enforce_contract 判「缺必需键 refs」→ 首写路径被自家契约锁死。
         # 空对象是「还没有参考图」这个事实，缺键是「半份账」，两者不能混。
         "refs": refs,
+        # superseded：被取代/已删版本的留档读数（手工块，不允许被重建洗掉）
+        **({"superseded": old_doc["superseded"]} if old_doc.get("superseded") else {}),
         # 输入侧：件从哪来（多件并存时列在 variants）。没传 --gen 就不写这个键，
         # 旧台账不受影响——存量资产不追认（docs/124 §五）。
         **({"generation": _parse_gen(args.gen, args.gen_variant)}
@@ -1823,7 +1826,11 @@ def main():
         }
         if not target_outfit:
             doc["geometry"] = geom_new
-            doc["rig"] = rig_new
+            # 旧账里非 GLB 能读出的骨系事实（groups / humanoid_vrm / spring）保全：
+            # 只认本次 rec 会把 VRM humanoid 21 骨与 spring 37 链 88 节洗没（12-17 实测）
+            _old_rig = old_doc.get("rig") if isinstance(old_doc.get("rig"), dict) else {}
+            doc["rig"] = {**{k: _old_rig[k] for k in ("groups", "humanoid_vrm", "spring") if k in _old_rig},
+                          **rig_new}
         checks_new["glb_gate"] = {
             "verdict": rec.get("verdict"),
             "findings": [f for f in rec.get("findings", []) if f["level"] != "INFO"],

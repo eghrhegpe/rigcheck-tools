@@ -22,12 +22,13 @@ R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 
 """
 import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+from pathlib import Path
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import runpy
 import json
 
-HERE = __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0]
+HERE = str(Path(__file__).resolve().parent.parent)   # _rigcheck 根（本文件在 glb/ 族目录里，旧写法少剥了一层 → 拼出 glb/anim_probe.py）
 # --probe → 被包装的探针脚本（默认 deform，与历史行为一致）
 PROBES = {"deform": "probe_deform.py", "anim": "anim_probe.py"}
 # 读数指纹（toollint 规则 16，docs/720）：GLB 口径探针的最小契约 = src_sha* + *rev*。
@@ -37,6 +38,7 @@ GLB_PROBE_REV = 3   # 3 = 跳过 VRMC_springBone 的关节骨（物理驱动，�
 
 sys.path.insert(0, HERE)
 from rigcheck_util import argv_after_ddash, sha256_of  # noqa: E402
+import registry  # noqa: E402  （分层后脚本路径唯一入口：anim_probe 已迁入 anim/ 族，不许拼 HERE）
 import riglib  # noqa: E402  （导入收口：工厂重置+按扩展名分发唯一实现，2026-12-02）
 
 
@@ -98,11 +100,12 @@ def main():
         passthrough += ["--skip-bones", ",".join(spring_names)]
         print(f"SPRING_BONES {len(spring_names)} 根不参与形变闸门（{spring_names[0]} …）")
     target = PROBES[probe]
+    target_path = registry.script_file(Path(HERE), target)
     sys.argv = [target, "--", "--out", out] + passthrough
     # 内层脚本以 `sys.exit(main())` 收尾 → SystemExit 会直接穿破包装器，
     # 指纹补写必须在它之前完成（runpy 里抛出的 exit code 带出来）。
     try:
-        runpy.run_path(HERE + "/" + target, run_name="__main__")
+        runpy.run_path(str(target_path), run_name="__main__")
         inner_rc = 0
     except SystemExit as e:
         inner_rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
