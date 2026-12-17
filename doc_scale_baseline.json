@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6393,
-  "total_lines": 36861
+  "active_lines": 6407,
+  "total_lines": 34956
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -298,7 +298,7 @@
   },
   "docs/016-tool_index_2026-11-29.md": {
    "cls": "现役",
-   "lines": 1388
+   "lines": 1390
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
@@ -680,141 +680,13 @@
    "cls": "证据",
    "lines": 82
   },
-  "docs/1164-visual_tool_inventory_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 129
-  },
-  "docs/1165-shot_caliber_verdict_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 146
-  },
-  "docs/1166-shot_pipeline_onepager_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 57
-  },
-  "docs/1167-render_site_triage_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 83
-  },
-  "docs/1168-headshell_occludes_neck_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 81
-  },
-  "docs/1169-rig_provenance_audit_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 53
-  },
   "docs/117-lian_tripo_rig_retarget_2026-11-29.md": {
    "cls": "证据",
    "lines": 78
   },
-  "docs/1170-hair_deadshell_fix_a3_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 45
-  },
-  "docs/1171-headbone_length_trial_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 31
-  },
-  "docs/1172-headtip_gate_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 35
-  },
-  "docs/1173-bind_contract_gate_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 58
-  },
-  "docs/1174-contract_judgement_upgrade_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 42
-  },
-  "docs/1175-coverage_matrix_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 48
-  },
-  "docs/1176-part_bone_semantic_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 60
-  },
-  "docs/1177-batch_regression_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 45
-  },
-  "docs/1178-rig_gate_design_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 65
-  },
-  "docs/1179-bind_contract_into_riglib_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/1180-gate_unify_rules_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 60
-  },
-  "docs/1181-boundary_compat_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 59
-  },
-  "docs/1182-rules_wired_threshold_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 78
-  },
-  "docs/1183-longhair_candidate_stats_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 80
-  },
-  "docs/1184-manifest_closure_and_uv_commit_audit_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 47
-  },
-  "docs/1185-hair_long_split_landed_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 64
-  },
-  "docs/1186-uv_area_verdict_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 48
-  },
-  "docs/1187-uv_cross_check_seal_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 65
-  },
-  "docs/1188-s3gate_rev2_output_contract_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 105
-  },
-  "docs/1189-selfint_batch_16x_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 38
-  },
   "docs/119-route_generation_part_policy_2026-11-29.md": {
    "cls": "证据",
    "lines": 129
-  },
-  "docs/1190-defect_inventory_two_axis_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/1191-fragmentation_vs_continuous_shell_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 48
-  },
-  "docs/1192-white_model_scope_and_reads_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 62
-  },
-  "docs/1193-framing_rev_and_clay_readout_groups_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/1194-clay_calibration_no_symmetric_baseline_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 60
-  },
-  "docs/1195-clay_hook_actual_state_2026-12-08.md": {
-   "cls": "证据",
-   "lines": 52
   },
   "docs/1196-blender_env_truth_and_false_failures_2026-12-09.md": {
    "cls": "证据",
@@ -944,6 +816,10 @@
    "cls": "证据",
    "lines": 38
   },
+  "docs/2026-12-08-bind_contract_gate.md": {
+   "cls": "证据",
+   "lines": 51
+  },
   "docs/2026-12-08-bind_pipeline_hub.md": {
    "cls": "证据",
    "lines": 59
@@ -964,6 +840,10 @@
    "cls": "证据",
    "lines": 55
   },
+  "docs/2026-12-08-hair_uv_s3gate_clay.md": {
+   "cls": "证据",
+   "lines": 51
+  },
   "docs/2026-12-08-intake_delivery_hub.md": {
    "cls": "证据",
    "lines": 53
@@ -979,6 +859,10 @@
   "docs/2026-12-08-shot_code_convergence_plan.md": {
    "cls": "证据",
    "lines": 170
+  },
+  "docs/2026-12-08-shot_pipeline_and_rig_provenance.md": {
+   "cls": "证据",
+   "lines": 31
   },
   "docs/2026-12-08-split_shell_hub.md": {
    "cls": "证据",
@@ -1066,7 +950,7 @@
   },
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
-   "lines": 72
+   "lines": 84
   },
   "docs/2026-12-17-uv-merge-playbook.md": {
    "cls": "证据",
