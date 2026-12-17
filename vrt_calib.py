@@ -8,6 +8,8 @@
 用法：blender -b -P _rigcheck/vrt_calib.py -- <glb> <zcap> <outdir> TAG=x [SR=0.12] [GROUP=1] [DEG=60]
 """
 import bpy, os, sys, math, os, bmesh
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.bmesh_islands import bm_face_islands  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -53,15 +55,9 @@ print("CALIB %s LR=%s(ext %.3f) FW=%s sign%+.0f (foot %.3f vs leg %.3f) H=%.3f" 
 
 # ---- 裙群体 ----
 bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
-seen = set(); isl = []
-for f in bm.faces:
-    if f.index in seen: continue
-    st = [f]; seen.add(f.index); fs = [f.index]
-    while st:
-        c = st.pop()
-        for e in c.edges:
-            for nf in e.link_faces:
-                if nf.index not in seen: seen.add(nf.index); st.append(nf); fs.append(nf.index)
+isl = []
+for faces in bm_face_islands(bm):
+    fs = [f.index for f in faces]
     isl.append(sorted({vi for fi in fs for vi in me.polygons[fi].vertices}))
 bm.free()
 if GROUP:

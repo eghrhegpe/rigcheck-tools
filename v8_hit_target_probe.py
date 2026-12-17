@@ -1,5 +1,8 @@
 """v8 命中目标探针：把 525 个命中的「目标面」按连通岛归类，判是裙片互穿还是插进身体。"""
+import os
 import bpy, sys, math, bmesh
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.bmesh_islands import bm_face_islands  # noqa: E402
 from collections import Counter
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -11,15 +14,9 @@ o = max([x for x in bpy.data.objects if x.type == "MESH"], key=lambda x: len(x.d
 me = o.data; mw = o.matrix_world; co = [mw @ v.co for v in me.vertices]; n = len(co)
 cx = sum(c.x for c in co) / n; cy = sum(c.y for c in co) / n
 bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
-seen = set(); isl = []; face2isl = {}
-for f in bm.faces:
-    if f.index in seen: continue
-    st = [f]; seen.add(f.index); fs = [f.index]
-    while st:
-        c = st.pop()
-        for e in c.edges:
-            for nf in e.link_faces:
-                if nf.index not in seen: seen.add(nf.index); st.append(nf); fs.append(nf.index)
+isl = []; face2isl = {}
+for faces in bm_face_islands(bm):
+    fs = [f.index for f in faces]
     k = len(isl); isl.append(sorted({vi for fi in fs for vi in me.polygons[fi].vertices}))
     for fi in fs: face2isl[fi] = k
 bm.free()

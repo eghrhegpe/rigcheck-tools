@@ -836,7 +836,12 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
                 f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
                 "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
                 "或正文自陈「已转述/不保留」")
-    if len(h["一句话"]) > 240:
+    n_one = len(h["一句话"])
+    if n_one > 240:
+        problems.append(
+            f"docs/{p.name}：头部「一句话」{n_one} 字 >240（索引只展示前 ~160 字，"
+            "细节请移正文）")
+    elif n_one > 160:
         long_one = True
     return problems, long_one
 
@@ -1030,8 +1035,8 @@ def lint(root: Path):
         problems.extend(pr)
         n_long += 1 if long_one else 0
     if n_long:
-        infos.append(f"{n_long} 篇头部「一句话」超 240 字——索引只展示前 ~160 字，"
-                     "细节请留在正文（头部太长等于把索引又抄了一遍）")
+        infos.append(f"{n_long} 篇头部「一句话」超 160 字——索引只展示前 ~160 字，"
+                     "建议压成单句（超 240 字已拦）")
 
     # ⑧ 死证据指针**存量债**（2026-12-02 加 R36，R37 改为常驻体检）。
     #     R35 引入机器侧冻结名单（只减不增）兜住 42 条存量；R36 把豁免口径改成
@@ -1298,7 +1303,7 @@ def lint_staged(root: Path, rels: list):
             continue
         problems.extend(_lint_refs(p, root, idx, dup, only_lines=only))
     if long_n:
-        infos.append(f"{long_n} 篇头部「一句话」超 240 字（提醒，不拦）")
+        infos.append(f"{long_n} 篇头部「一句话」超 160 字（建议压短；超 240 字已拦）")
     return problems, infos
 
 
