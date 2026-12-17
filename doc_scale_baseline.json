@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 30369
+  "total_lines": 29407
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -560,30 +560,6 @@
    "cls": "证据",
    "lines": 636
   },
-  "docs/123-deform_attribution_prior_art_2026-11-29.md": {
-   "cls": "证据",
-   "lines": 126
-  },
-  "docs/125-facing_axis_2026-11-29.md": {
-   "cls": "证据",
-   "lines": 242
-  },
-  "docs/127-ref_overlay_2026-11-29.md": {
-   "cls": "证据",
-   "lines": 105
-  },
-  "docs/129-rig_mesh_frame_check_2026-11-29.md": {
-   "cls": "证据",
-   "lines": 88
-  },
-  "docs/132-rig_weight_gate_2026-11-29.md": {
-   "cls": "证据",
-   "lines": 189
-  },
-  "docs/133-dead_anim_gate_2026-11-29.md": {
-   "cls": "证据",
-   "lines": 143
-  },
   "docs/138-asset_storage_v2_2026-11-29.md": {
    "cls": "证据",
    "lines": 134
@@ -615,6 +591,10 @@
   "docs/185-autorig_paper_landscape_2026-12-01.md": {
    "cls": "证据",
    "lines": 61
+  },
+  "docs/2026-11-29-foundation_judgements_rig_anim_topo.md": {
+   "cls": "证据",
+   "lines": 39
   },
   "docs/2026-12-05-bind_diagnostics_repair.md": {
    "cls": "证据",
@@ -863,10 +843,6 @@
   "docs/710-refimg_sop_strategy_2026-12-01.md": {
    "cls": "证据",
    "lines": 65
-  },
-  "docs/712-topology_b_chi_readouts_2026-12-01.md": {
-   "cls": "证据",
-   "lines": 108
   },
   "docs/713-outfit_local_gen_src_support_2026-12-01.md": {
    "cls": "证据",
