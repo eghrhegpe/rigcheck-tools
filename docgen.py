@@ -53,6 +53,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
+from core.fswalk import walk_md_files  # noqa: E402
 import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
 from rigcheck_util import reports_root, effective_tool_root  # UV 普查表读工具仓，不随 --path 漂（docs/753）
 
@@ -1066,22 +1067,7 @@ def _render_fact(root: Path, truth: dict, key: str) -> str:
 def _md_walk(root: Path, skip: set[str]) -> list[Path]:
     """全树 .md 列表，按目录剪枝跳过嵌套仓（pathlib 的 `**/*.md` 会先把 2.4GB 字节仓
     走完再按 skip 过滤，本机实测 27s；剪枝后只剩 ~500 条目）。"""
-    out: list[Path] = []
-    stack = [Path(root)]
-    while stack:
-        d = stack.pop()
-        try:
-            it = os.scandir(d)
-        except OSError:
-            continue
-        with it:
-            for e in it:
-                if e.is_dir(follow_symlinks=False):
-                    if e.name not in skip and e.name != ".git":
-                        stack.append(Path(e.path))
-                elif e.name.endswith(".md"):
-                    out.append(Path(e.path))
-    return sorted(out)
+    return walk_md_files(root, skip=skip)
 
 
 def _md_candidates(root: Path, skip_parts: set) -> list[Path]:

@@ -22,12 +22,13 @@
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import shutil
 import sys
 from pathlib import Path
+
+from core.cli import root_write_parser
 
 import slots
 from rigcheck_util import ledger_path, auto_bind_root, asset_dir_candidates
@@ -138,10 +139,7 @@ def run(root: Path, write: bool) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="无 asset.json 资产补档（只写盘上事实）")
-    ap.add_argument("root", help="资产树根")
-    ap.add_argument("--write", action="store_true", help="落盘（默认干跑）")
-    a = ap.parse_args(argv)
+    a = root_write_parser("无 asset.json 资产补档（只写盘上事实）").parse_args(argv)
     return run(Path(a.root), a.write)
 
 

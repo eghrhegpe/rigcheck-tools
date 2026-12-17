@@ -19,11 +19,12 @@
 """
 from __future__ import annotations
 
-import argparse
 import json
 import shutil
 import sys
 from pathlib import Path
+
+from core.cli import root_write_parser
 
 import slots
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
@@ -98,10 +99,7 @@ def run(root: Path, write: bool) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="单服装资产的生成源降到服装层")
-    ap.add_argument("root", help="资产树根")
-    ap.add_argument("--write", action="store_true", help="落盘（默认干跑）")
-    a = ap.parse_args(argv)
+    a = root_write_parser("单服装资产的生成源降到服装层").parse_args(argv)
     return run(Path(a.root), a.write)
 
 

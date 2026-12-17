@@ -221,3 +221,12 @@ def parse_probe_args(argv=None):
 def probe_options(argv):
     """Only named probe options, preserving the original last-value-wins behavior."""
     return parse_probe_args(argv)[1]
+
+
+def root_write_parser(description):
+    """资产根 + `--write`（默认干跑）的共享 argparse 入口。"""
+    import argparse
+    ap = argparse.ArgumentParser(description=description)
+    ap.add_argument("root", help="资产树根")
+    ap.add_argument("--write", action="store_true", help="落盘（默认干跑）")
+    return ap

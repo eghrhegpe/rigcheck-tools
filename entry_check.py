@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.fswalk import walk_md_files  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
@@ -76,28 +77,13 @@ def _md_list(root: Path) -> list[Path]:
     pathlib.rglob 在这台机上要 27s（全树 3227 个条目 × 每次 lstat ~2ms）；os.scandir
     只读 dirent、剪掉字节仓后只剩 ~500 个条目，实测 0.2s。
     """
-    out: list[Path] = []
     root = Path(root)
-    stack = [root]
-    while stack:
-        d = stack.pop()
-        try:
-            it = os.scandir(d)
-        except OSError:
-            continue
-        with it:
-            for e in it:
-                if e.is_dir(follow_symlinks=False):
-                    if e.name in TREE_SKIP or e.name == ".git":
-                        continue
-                    child = Path(e.path)
-                    if d == root and (e.name == WORKSPACE_RUNTIME_DIR or (
-                            e.name.startswith(".venv") and (child / "pyvenv.cfg").is_file())):
-                        continue
-                    stack.append(child)
-                elif e.name.endswith(".md"):
-                    out.append(Path(e.path))
-    return sorted(out)
+
+    def _prune(d, e, child):
+        return d == root and (e.name == WORKSPACE_RUNTIME_DIR or (
+            e.name.startswith(".venv") and (child / "pyvenv.cfg").is_file()))
+
+    return walk_md_files(root, skip=TREE_SKIP, prune=_prune)
 
 
 def _reachable(root: Path, known: set[str] | None = None) -> set[str]:
