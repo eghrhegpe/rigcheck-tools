@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 32731
+  "total_lines": 32600
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -404,17 +404,9 @@
    "cls": "证据",
    "lines": 41
   },
-  "docs/1021-pose_list_pure_core_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 36
-  },
   "docs/1022-技能工具对账_部位特写探针_2026-12-05.md": {
    "cls": "证据",
    "lines": 66
-  },
-  "docs/1023-stats_rows_pure_core_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 44
   },
   "docs/1024-anonymous_asset_guard_2026-12-06.md": {
    "cls": "证据",
@@ -427,14 +419,6 @@
   "docs/1026-viewer_stage_modes_2026-12-06.md": {
    "cls": "证据",
    "lines": 54
-  },
-  "docs/1028-source_picker_pure_core_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 39
-  },
-  "docs/1029-source_card_model_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 40
   },
   "docs/1031-判据选择表_2026-12-06.md": {
    "cls": "证据",
@@ -699,6 +683,10 @@
   "docs/2026-12-06-verdict_semantics_and_readout_contracts.md": {
    "cls": "证据",
    "lines": 45
+  },
+  "docs/2026-12-06-viewer_pure_core_pilot.md": {
+   "cls": "证据",
+   "lines": 28
   },
   "docs/2026-12-06-viewer_robustness_perf.md": {
    "cls": "证据",
