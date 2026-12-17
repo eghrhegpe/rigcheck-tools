@@ -490,6 +490,7 @@ part/part_gap.py
 part/part_join.py
 part/part_join_audit.py
 part/part_manifest.py
+part/part_map.py
 part/part_measure.py
 part/part_override.py
 part/part_peek.py
@@ -500,6 +501,7 @@ part/part_review.py
 part/part_roles.py
 part/part_scan.py
 part/part_seg.py
+part/part_select_apply.py
 part/part_sheet.py
 part/part_split.py
 part/part_suite.py
