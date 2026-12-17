@@ -555,6 +555,15 @@ def _buckets(here: Path, scripts):
 
 
 def check_index(root: Path, here: Path):
+    import registry
+    if registry.catalog_applies(here):
+        paths = registry.tracked_rels(here) or []
+        result = registry.check_catalog(here)
+        missing = (([result["error"]] if result["error"] else []) + result["missing"]
+                   + [f"多余：{p}" for p in result["extra"]])
+        if result["noncanonical"] and not missing:
+            missing = ["格式或顺序不一致"]
+        return registry.CATALOG_NAME, paths, missing, []
     docs_dir = root / "docs"
     doc = next(iter(sorted(docs_dir.glob("016-*.md"))), None) if docs_dir.is_dir() else None
     if doc is None:
@@ -1475,6 +1484,9 @@ def check_index_coverage(root: Path, here: Path):
     `arp_*` / `tripo_*` / `redo_*` 与 5 个测试）。**口头纪律 = 没有纪律**，补成硬检：
     脚本名在 016 全文里没有以 `` `x.py` `` 出现过即红，提示去补一行（正文分层，附录 A 承接存量）。
     """
+    import registry
+    if registry.catalog_applies(here):
+        return registry.check_catalog(here)
     res = {"missing": [], "n_scripts": 0, "error": ""}
     cands = sorted((root / "docs").glob("016-*.md"))
     if not cands:
@@ -2770,15 +2782,18 @@ def run(root: Path, here: Path) -> int:
         refused = True
         print("× " + icov["error"] + "（rc=2，拒绝执行）")
     else:
+        if icov.get("noncanonical"):
+            rc = 1
+            print("× TOOL_CATALOG.txt 不一致：执行 script_inventory.py --write-catalog")
         if icov["missing"]:
             rc = 1
-            print(f"× docs/016 未覆盖的脚本 {len(icov['missing'])} 个"
-                  "（补一行：正文按五层归位，一句用途；附录 A 只承接 2026-12-06 存量）：")
+            print(f"× 工具目录未覆盖的脚本 {len(icov['missing'])} 个"
+                  "（执行 script_inventory.py --write-catalog）：")
             for s in icov["missing"][:20]:
                 print("   - " + s)
             if len(icov["missing"]) > 20:
                 print(f"   …… 另 {len(icov['missing']) - 20} 个")
-        print(f"toollint/index-coverage：016 覆盖 {icov['n_scripts'] - len(icov['missing'])} / "
+        print(f"toollint/index-coverage：覆盖 {icov['n_scripts'] - len(icov['missing'])} / "
               f"{icov['n_scripts']}，缺 {len(icov['missing'])}")
 
     try:
@@ -3651,8 +3666,8 @@ _TIER_FIX = {
     "check_family_health": "族目录文件必须以 <族名>_ 开头：git mv <族>/<旧名>.py <族>/<族>_<旧名>.py，再全仓替换 import/引用",
     "check_def_drift": "同一模块顶层有同名但签名不同的 def/class：删掉被覆盖的那份或改名",
     "check_tools_registry": "修 _rigcheck/rigcheck_tools.py 的 file/entry：文件不存在就改名/补件，entry 不是真子命令就改对",
-    "check_index": "在主仓跑 python3 _rigcheck/run.py table --write，然后提交 docs/016-*.md",
-    "check_index_coverage": "在主仓跑 python3 _rigcheck/run.py table --write，然后提交 docs/016-*.md",
+    "check_index": "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt",
+    "check_index_coverage": "在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt",
     "check_scripts_increment": "把新脚本登记进 _rigcheck/rigcheck_tools.py 的 TOOLS、挂 run.py 子命令，或被其它脚本 import",
     "check_hook_integrity": "把 .githooks 钩子按 _rigcheck/hooks/install.sh 装到 core.hooksPath 指向的目录并加可执行位",
 }
@@ -3726,7 +3741,7 @@ def _tier_verdict(name, res):
             return 0, "无 docs/016（工具仓单独 checkout 属正常）"
         return (1 if missing else 0), (f"{len(scripts)} 个脚本 / 未挂 {len(missing)}"
                                        + (f"（{'、'.join(missing)}）" if missing else "")
-                                       + (" → 修：在主仓跑 python3 _rigcheck/run.py table --write 再提交 docs/016-*.md"
+                                       + (" → 修：在工具仓跑 python3 script_inventory.py --write-catalog 并暂存 TOOL_CATALOG.txt"
                                           if missing else ""))
     if name == "check_index_coverage":
         if res.get("skipped"):
@@ -3734,9 +3749,10 @@ def _tier_verdict(name, res):
         if res.get("error"):
             return 2, "判不了：" + res["error"]
         n, m = res["n_scripts"], len(res["missing"])
-        return (1 if m else 0), (f"覆盖 {n - m} / {n}"
+        return (1 if m or res.get("noncanonical") else 0), (f"覆盖 {n - m} / {n}"
+                                 + (f"，多余 {len(res.get('extra', []))} 项或格式不一致" if res.get("noncanonical") and not m else "")
                                  + (f"，缺：{'、'.join(res['missing'])}"
-                                    " → 修：在主仓跑 python3 _rigcheck/run.py table --write" if m else ""))
+                                    " → 修：在工具仓跑 python3 script_inventory.py --write-catalog" if m else ""))
     if name == "check_scripts_increment":
         if res.get("skipped"):
             return 0, f"跳过（{res['skipped']}）"

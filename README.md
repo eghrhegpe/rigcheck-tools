@@ -10,6 +10,13 @@
 > 读数与台账在账仓 [`rigcheck-data`](https://github.com/eghrhegpe/rigcheck-data)。
 > 只看代码不看手册，能把命令跑起来，但判不出结论对不对。
 
+## 工具目录和登记
+
+当前脚本路径见 [TOOL_CATALOG.txt](TOOL_CATALOG.txt)。增删或移动脚本时，先暂存路径，再运行
+`python script_inventory.py --write-catalog`，把更新后的目录一并暂存。不需要修改主仓旧索引。
+`python script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
+目录只说明文件存在，不替代脚本入口登记或真实验收。
+
 ## 能查出什么
 
 九项检查。每项先回答「这关不过会怎样」，再告诉你去哪看读数。

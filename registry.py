@@ -27,40 +27,43 @@ _TRACKED_CACHE: dict = {}
 _CACHE_ERRORS: list = []      # tracked_texts 缓存写失败的痕迹（仅供排查，不参与判定）
 
 
-def tracked_rels(here):
-    """HEAD 里每个脚本的**相对路径**（根级 `foo.py`；族目录 `fam/foo.py`）。
-
-    2026-12-12 之前只有 `tracked_stems`：族目录件被折成裸词干，于是
-    「同名同干」的根件与族件在列表里变成两行完全相同的裸名（`docs/016` 实测
-    每个 glb 件印两遍）。命名要路径，覆盖要词干——两件事分开给。
-    """
-    # 进程内缓存（2026-12-13 实测）：`_scripts(here)` 一次 run 被调 4+ 次，
-    # 每次都是一整遍 `git ls-tree -r HEAD`（输出上万行），占掉 run 的十几秒未归因时间。
-    # 一个进程内 HEAD 不会变；需要时调 invalidate()。
-    _key = str(Path(here).resolve())
-    if _key in _TRACKED_CACHE:
-        return _TRACKED_CACHE[_key]
-    try:
-        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only"],
-                            capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        _TRACKED_CACHE[_key] = None
-        return None
-    if cp is None or cp.returncode != 0:
-        _TRACKED_CACHE[_key] = None
-        return None
-    fams = {d.name for d in family_dirs(here, include_partial=True)}
-    out = set()
-    for n in cp.stdout.splitlines():
-        if not n.endswith(".py") or n.split("/")[-1] == "__init__.py":
+def _catalog_scope(names):
+    """根级与族目录，按 Git 快照识别，不受盘上临时件影响。"""
+    groups = {}
+    result = set()
+    for name in names:
+        parts = name.split("/")
+        if not name.endswith(".py") or parts[-1] == "__init__.py":
             continue
-        parts = n.split("/")
         if len(parts) == 1:
-            out.add(n)
-        elif len(parts) == 2 and parts[0] in fams:
-            out.add(n)                     # 族目录件：保留前缀，避免与根件撞行
-    _TRACKED_CACHE[_key] = sorted(out)
-    return _TRACKED_CACHE[_key]
+            result.add(name)
+        elif len(parts) == 2:
+            groups.setdefault(parts[0], []).append(name)
+    for group, rows in groups.items():
+        if sum(Path(row).name.startswith(group + "_") for row in rows) * 2 >= len(rows):
+            result.update(rows)
+    return sorted(result)
+
+
+def tracked_rels(here, *, staged=False):
+    """读取工具仓快照的脚本相对路径。staged=True 专供提交检查。"""
+    key = str(Path(here).resolve())
+    if not staged and key in _TRACKED_CACHE:
+        return _TRACKED_CACHE[key]
+    try:
+        top = subprocess.check_output(["git", "-C", key, "rev-parse", "--show-toplevel"],
+                                      text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
+        if Path(top).resolve() != Path(key):
+            return None
+        view = ["ls-files", "-z", "--cached"] if staged else ["ls-tree", "-r", "-z", "--name-only", "HEAD"]
+        raw = subprocess.check_output(["git", "-C", key, *view], text=True,
+                                      stderr=subprocess.DEVNULL, timeout=10)
+        out = _catalog_scope(raw.split("\0"))
+    except (OSError, subprocess.SubprocessError):
+        out = None
+    if not staged:
+        _TRACKED_CACHE[key] = out
+    return out
 
 
 def tracked_stems(here):
@@ -344,3 +347,50 @@ def registered_stems():
 def unregistered(root=None):
     """盘上有、台账没有（按词干比）。这是"台账覆盖率"的分母减分子。"""
     return [s for s in script_stems(root) if s not in registered_stems()]
+
+
+CATALOG_NAME = "TOOL_CATALOG.txt"
+CATALOG_HEADER = "# Generated: python script_inventory.py --write-catalog\n"
+
+
+def catalog_applies(here):
+    return any((Path(here) / name).is_file() for name in ("rigcheck_tools.py", CATALOG_NAME))
+
+
+def _catalog_expected(here, *, staged):
+    paths = tracked_rels(here, staged=staged)
+    if paths is None:
+        raise ValueError("无法读取工具仓 Git 快照")
+    return [p for p in paths if not Path(p).name.startswith(("tmp_", ".tmp"))]
+
+
+def _catalog_text(paths):
+    return CATALOG_HEADER + "".join(p + "\n" for p in paths)
+
+
+def write_catalog(here):
+    """从 Git 暂存区生成，仅写工作区文件，不自动暂存。"""
+    expected = _catalog_expected(here, staged=True)
+    (Path(here) / CATALOG_NAME).write_text(_catalog_text(expected), encoding="utf-8")
+    return len(expected)
+
+
+def check_catalog(here, *, staged=False, committed=False):
+    out = dict(error="", missing=[], extra=[], noncanonical=False, n_scripts=0)
+    try:
+        expected = _catalog_expected(here, staged=staged)
+        out["n_scripts"] = len(expected)
+        if staged or committed:
+            spec = f":{CATALOG_NAME}" if staged else f"HEAD:{CATALOG_NAME}"
+            actual = subprocess.check_output(["git", "-C", str(here), "show", spec],
+                                             text=True, stderr=subprocess.DEVNULL, timeout=10)
+        else:
+            actual = (Path(here) / CATALOG_NAME).read_text(encoding="utf-8")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        out["error"] = f"{CATALOG_NAME} 无法读取：{e}"
+        return out
+    found = set(actual.splitlines()[1:])
+    out["missing"] = sorted(set(expected) - found)
+    out["extra"] = sorted(found - set(expected))
+    out["noncanonical"] = actual != _catalog_text(expected)
+    return out
