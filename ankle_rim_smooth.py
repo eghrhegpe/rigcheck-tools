@@ -34,11 +34,11 @@ DAMP = opt("--damp", 0.5)
 SIDES = opt("--side", "LR")
 
 from core.scene_boot import open_rig_scene  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 arm, ms = open_rig_scene(SRC, include_parent=True, unhide=False)
 mesh = max(ms, key=lambda m: len(m.data.vertices))
 me = mesh.data
-mz = mesh.matrix_world
-co = np.array([(mz @ v.co)[:] for v in me.vertices], dtype=np.float64)
+co = rest_world_array(mesh)
 z = co[:, 2]
 y = co[:, 1]
 eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)

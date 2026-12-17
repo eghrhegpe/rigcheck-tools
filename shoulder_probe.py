@@ -19,6 +19,7 @@ import numpy as np
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:]
 src = A[0]
@@ -33,8 +34,7 @@ else:
 obs = [x for x in bpy.data.objects if x.type == "MESH" and len(x.data.vertices)]
 mesh = max(obs, key=lambda o: len(o.data.vertices))
 me = mesh.data
-Mw = mesh.matrix_world
-P = np.array([[*(Mw @ v.co)][:3] for v in me.vertices], dtype=np.float64)
+P = rest_world_array(mesh)
 n = len(P)
 spans = P.max(0) - P.min(0)
 up = int(np.argmax(spans))

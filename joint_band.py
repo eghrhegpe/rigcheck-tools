@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
+from core.eval import rest_world_array  # noqa: E402
 from core.scene_boot import open_rig_mesh  # noqa: E402
 
 import bpy
@@ -46,10 +47,9 @@ if not (UPPER and LOWER):
 
 arm, mesh = open_rig_mesh(SRC, include_parent=True)
 me = mesh.data
-mz = mesh.matrix_world
 gi = {g.name: g.index for g in mesh.vertex_groups}
 iu, il = gi[UPPER], gi[LOWER]
-co = np.array([(mz @ v.co)[:] for v in me.vertices], dtype=np.float64)
+co = rest_world_array(mesh)
 
 _part = np.zeros(len(me.vertices), dtype=np.int64)
 if me.attributes.get("part") is not None:

@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
+from core.eval import rest_world_array  # noqa: E402
 from core.scene_boot import open_rig_mesh  # noqa: E402
 
 import bpy
@@ -39,7 +40,6 @@ MINCHEST = opt("--minchest", 0.4)
 
 arm, mesh = open_rig_mesh(SRC, include_parent=True)
 me = mesh.data
-mz = mesh.matrix_world
 gi = {g.name: g.index for g in mesh.vertex_groups}
 for need in ("DEF-chest", "DEF-neck", "Head"):
     if need not in gi:
@@ -58,7 +58,7 @@ idx_chest, idx_neck, idx_head = gi["DEF-chest"], gi["DEF-neck"], gi["Head"]
 # 共点副本必须先归簇：这件资产是分件网格，同位置的顶点分散在不同壳里。
 # 只按 z/r 逐点改权重，会出现"一个副本跟脖子走、另一个副本留在胸上"，
 # 1.5mm 边直接撕到 38×（测过）。归簇后整簇同权重，物理上就不可能撕。
-co = np.array([(mz @ v.co)[:] for v in me.vertices], dtype=np.float64)
+co = rest_world_array(mesh)
 key = np.round(co / 5e-4).astype(np.int64)
 clusters = {}
 for i in range(len(me.vertices)):

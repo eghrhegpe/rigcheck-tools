@@ -18,8 +18,11 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 import bpy
 import numpy as np
+from core.eval import rest_world_array  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
@@ -46,9 +49,8 @@ meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.vertex_groups
           and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
 obj = max(meshes, key=lambda o: len(o.data.vertices))
 me = obj.data
-M = obj.matrix_world
 N = len(me.vertices)
-co = np.array([(M @ v.co)[:] for v in me.vertices], dtype=np.float64)
+co = rest_world_array(obj)
 
 gi = {}
 for b in BONES:
