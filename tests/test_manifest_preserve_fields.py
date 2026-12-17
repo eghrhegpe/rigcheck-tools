@@ -29,7 +29,8 @@ class TestPreserveFields(unittest.TestCase):
     def test_rebuild_preserves_source_superseded_and_rig_extras(self):
         old = {"schema": 2, "asset": "ch_x", "kind": "character",
                "source": "Tripo3D p2.0 直绑 + 本仓改造线 v20",
-               "generated": "", "files": {}, "bind": "ok", "known_limits": [],
+               "generated": "", "files": {"stage": "S4", "part_map": "x.partmap.json"},
+               "bind": "ok", "known_limits": [],
                "geometry": {"vertices": 10, "triangles": 8, "materials": 1, "images": 0,
                             "height_m": 1.0, "up_extent": [0.1, 1.0, 0.1]},
                "checks": {"split": {"verdict": "SPLIT_NA_TIER"}}, "refs": {},
@@ -60,6 +61,8 @@ class TestPreserveFields(unittest.TestCase):
         self.assertEqual(d["rig"].get("groups"), 129)
         self.assertEqual(d["rig"].get("humanoid_vrm"), 21)
         self.assertEqual(d["rig"].get("spring"), {"chains": 37, "joints": 88})
+        self.assertEqual(d["files"].get("stage"), "S4")
+        self.assertEqual(d["files"].get("part_map"), "x.partmap.json")
 
 
 if __name__ == "__main__":

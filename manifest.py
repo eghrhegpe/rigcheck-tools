@@ -66,7 +66,7 @@ _SC_OVERALL = {"pass", "warn", "fail", "untested"}
 _SC_GATE = {"hard", "soft", "pass", "not_run"}
 _FILE_STR = ("blend", "glb", "vrm", "gen_fbx", "gen_obj", "gen_outfit", "gen_version",
              "primary_outfit", "stage", "stage_gen", "vrm_spring", "deliverable_lost",
-             "use_tier",
+             "use_tier", "part_map",
              "blend_sha", "glb_sha", "vrm_sha", "vrm_spring_sha", "sha_src", "sha_stamped")
 _FILE_NUM = ("blend_mb", "glb_mb", "vrm_mb", "vrm_spring_mb")
 _FILE_DICT = ("outfits", "archived")
@@ -1747,7 +1747,8 @@ def main():
     # 跑完 status 随即报 STAGE_LEDGER_MISSING 或指针丢失，而 manifest 返回 0。
     # vrm 指纹顺手按保留的指针重算（文件在盘上时 = 本刻冻结值），否则保留旧值。
     _kept_files = {k: v for k, v in _old_files.items()
-                   if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped", "use_tier")}
+                   if k in ("stage", "archived", "vrm", "vrm_mb", "vrm_sha", "sha_stamped", "use_tier",
+                            "part_map")}
     _old_schema = int((old_doc or {}).get("schema") or 0)
     # 新建（out 不存在）不是「迁移」：没有旧结构可迁，tag 必须是 native_not_run。
     _sc_tag = None if sc_rep else (
