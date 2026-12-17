@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6409,
-  "total_lines": 33224
+  "active_lines": 6331,
+  "total_lines": 32731
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -440,10 +440,6 @@
    "cls": "证据",
    "lines": 248
   },
-  "docs/1044-ci_runs_all_tests_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 57
-  },
   "docs/1045-uv_missing_map_hint_2026-12-06.md": {
    "cls": "证据",
    "lines": 48
@@ -515,10 +511,6 @@
   "docs/1085-pmx_baseline_band_2026-12-08.md": {
    "cls": "证据",
    "lines": 178
-  },
-  "docs/1094-自检台只认行为不认排版_2026-12-06.md": {
-   "cls": "证据",
-   "lines": 88
   },
   "docs/1095-rigfit有账是判据在按名字认人_2026-12-07.md": {
    "cls": "证据",
@@ -612,10 +604,6 @@
    "cls": "证据",
    "lines": 129
   },
-  "docs/1196-blender_env_truth_and_false_failures_2026-12-09.md": {
-   "cls": "证据",
-   "lines": 92
-  },
   "docs/1197-white_model_vs_uv_relationship_2026-12-09.md": {
    "cls": "证据",
    "lines": 66
@@ -624,17 +612,9 @@
    "cls": "证据",
    "lines": 63
   },
-  "docs/1203-测试与启动门禁.md": {
-   "cls": "证据",
-   "lines": 115
-  },
   "docs/1204-重复收敛台账_2026-12-11.md": {
    "cls": "证据",
    "lines": 636
-  },
-  "docs/1205-提交闸门性能_2026-12-15.md": {
-   "cls": "证据",
-   "lines": 99
   },
   "docs/123-deform_attribution_prior_art_2026-11-29.md": {
    "cls": "证据",
@@ -863,6 +843,10 @@
   "docs/2026-12-15-asset_acceptance_matrix.md": {
    "cls": "现役",
    "lines": 267
+  },
+  "docs/2026-12-15-gates_test_perf_and_env.md": {
+   "cls": "证据",
+   "lines": 36
   },
   "docs/2026-12-17-asset-use-tier-acceptance-contract.md": {
    "cls": "证据",
@@ -1111,10 +1095,6 @@
   "docs/918-账仓分叉审计_2026-12-15.md": {
    "cls": "证据",
    "lines": 193
-  },
-  "docs/919-table_write增量与指针扫描_2026-12-15.md": {
-   "cls": "现役",
-   "lines": 78
   },
   "docs/920-provenance接线_critique与toollint_2026-12-15.md": {
    "cls": "现役",
