@@ -537,20 +537,20 @@ def _buckets(here: Path, scripts):
         # 不再 tools=set()：那会把工具全算进「独立/库」，计数看着正常却是错的。
         raise CheckUnavailable(f"无法 import rigcheck_tools（{type(e).__name__}: {e}）") from e
     b = {"test": 0, "tool": 0, "standalone": 0, "lib": 0}
-    for stem in scripts:
-        try:
-            txt = (here / (stem + ".py")).read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            txt = ""
-        main = ('__name__ == "__main__"' in txt) or ("__name__ == '__main__'" in txt)
+    for name in scripts:
+        rel = Path(name if name.endswith(".py") else name + ".py")
+        stem = rel.stem
         if stem.startswith("test_"):
             b["test"] += 1
         elif stem in tools:
             b["tool"] += 1
-        elif main:
-            b["standalone"] += 1
         else:
-            b["lib"] += 1
+            try:
+                txt = (here / rel).read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                txt = ""
+            main = ('__name__ == "__main__"' in txt) or ("__name__ == '__main__'" in txt)
+            b["standalone" if main else "lib"] += 1
     return b
 
 
@@ -560,11 +560,17 @@ def _index_repair(canonical: bool) -> str:
     return "在主仓跑 python3 _rigcheck/run.py table --write 并提交更新后的索引"
 
 
-def check_index(root: Path, here: Path):
+def _read_catalog(here: Path):
     import registry
-    if registry.catalog_applies(here):
-        paths = registry.tracked_rels(here) or []
-        result = registry.check_catalog(here)
+    return registry.catalog_snapshot(here) if registry.catalog_applies(here) else None
+
+
+def check_index(root: Path, here: Path, *, catalog=None):
+    import registry
+    if catalog is None:
+        catalog = _read_catalog(here)
+    if catalog is not None:
+        paths, result = catalog
         missing = (([result["error"]] if result["error"] else []) + result["missing"]
                    + [f"多余：{p}" for p in result["extra"]])
         if result["noncanonical"] and not missing:
@@ -1482,7 +1488,7 @@ def _boot_closure(here: Path, depth: int = 2):
     return seen - {"run"}
 
 
-def check_index_coverage(root: Path, here: Path):
+def check_index_coverage(root: Path, here: Path, *, catalog=None):
     """规则 18：真工具仓校验同仓 Git 目录；旧树才回退到 docs/016。
 
     文档里一直写着「新脚本没进本表会红（`doctor` 已挂）」，实际没有这条规则——
@@ -1490,9 +1496,10 @@ def check_index_coverage(root: Path, here: Path):
     `arp_*` / `tripo_*` / `redo_*` 与 5 个测试）。**口头纪律 = 没有纪律**，补成硬检：
     脚本名在 016 全文里没有以 `` `x.py` `` 出现过即红，提示去补一行（正文分层，附录 A 承接存量）。
     """
-    import registry
-    if registry.catalog_applies(here):
-        return registry.check_catalog(here)
+    if catalog is None:
+        catalog = _read_catalog(here)
+    if catalog is not None:
+        return catalog[1]
     res = {"missing": [], "n_scripts": 0, "error": ""}
     cands = sorted((root / "docs").glob("016-*.md"))
     if not cands:
@@ -2529,7 +2536,8 @@ def run(root: Path, here: Path) -> int:
     print(f"[scope] 根级 {st['root']} 个 .py / 全树 {st['all']} 个"
           + (f"／{st['hidden']} 个在子目录，默认视野外（TOOLLINT_SCOPE=all 递归）" if st['hidden'] else ""))
     print("· " + provenance_label(scan_provenance(here)))
-    doc_name, scripts, missing, temps = check_index(root, here)
+    catalog = _read_catalog(here)
+    doc_name, scripts, missing, temps = check_index(root, here, catalog=catalog)
     if doc_name is None:
         # 两种「没有 docs/」要分开（12-06 测试 vs 12-01 SKIP 的长期红，2026-12-12 收口）：
         #   · 树是空的 ⇒ 路径拿错 / 仓没初始化，「覆盖规则无从判」= rc=2 拒跑，别让它冒充正常；
@@ -2780,7 +2788,7 @@ def run(root: Path, here: Path) -> int:
                   f"启动闭包完整（run.py 顶层依赖 {pl.get('boot_n', 0)} 件）")
 
     # ── 规则 18：脚本目录覆盖（硬）──
-    icov = check_index_coverage(root, here)
+    icov = check_index_coverage(root, here, catalog=catalog)
     if icov.get("skipped"):
         print(f"toollint/index-coverage：跳过（{icov['skipped']}）")
     elif icov["error"]:
@@ -3679,7 +3687,7 @@ _TIER_FIX = {
 }
 
 
-def _tier_call(name, root: Path, here: Path):
+def _tier_call(name, root: Path, here: Path, catalog=None):
     if name == "check_family_health":
         return check_family_health(here)
     if name == "check_def_drift":
@@ -3687,9 +3695,9 @@ def _tier_call(name, root: Path, here: Path):
     if name == "check_tools_registry":
         return check_tools_registry(root, here)
     if name == "check_index":
-        return check_index(root, here)
+        return check_index(root, here, catalog=catalog)
     if name == "check_index_coverage":
-        return check_index_coverage(root, here)
+        return check_index_coverage(root, here, catalog=catalog)
     if name == "check_scripts_increment":
         return check_scripts_increment(root, here)
     if name == "check_entry_convention":
@@ -3971,10 +3979,11 @@ def run_tier(root: Path, here: Path, tier: str = "fast") -> int:
     rc = 0
     _per = {}
     _fails = []
+    catalog = _read_catalog(here) if {"check_index", "check_index_coverage"}.intersection(names) else None
     for n in names:
         _tr = _time.perf_counter()
         try:
-            res = _tier_call(n, root, here)
+            res = _tier_call(n, root, here, catalog)
         except CheckUnavailable as e:
             print(f"× {_TIER_TAG[n]}：无法执行（{e}）")
             _fails.append(n)

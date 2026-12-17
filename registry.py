@@ -357,8 +357,7 @@ def catalog_applies(here):
     return any((Path(here) / name).is_file() for name in ("rigcheck_tools.py", CATALOG_NAME))
 
 
-def _catalog_expected(here, *, staged):
-    paths = tracked_rels(here, staged=staged)
+def _catalog_expected(paths):
     if paths is None:
         raise ValueError("无法读取工具仓 Git 快照")
     return [p for p in paths if not Path(p).name.startswith(("tmp_", ".tmp"))]
@@ -370,15 +369,23 @@ def _catalog_text(paths):
 
 def write_catalog(here):
     """从 Git 暂存区生成，仅写工作区文件，不自动暂存。"""
-    expected = _catalog_expected(here, staged=True)
+    expected = _catalog_expected(tracked_rels(here, staged=True))
     (Path(here) / CATALOG_NAME).write_text(_catalog_text(expected), encoding="utf-8")
     return len(expected)
 
 
 def check_catalog(here, *, staged=False, committed=False):
+    """Return the catalog report without changing its machine-facing fields."""
+    _, report = catalog_snapshot(here, staged=staged, committed=committed)
+    return report
+
+
+def catalog_snapshot(here, *, staged=False, committed=False):
+    """Return tracked paths and the validation report from one catalog read."""
+    paths = tracked_rels(here, staged=staged)
     out = dict(error="", missing=[], extra=[], noncanonical=False, n_scripts=0)
     try:
-        expected = _catalog_expected(here, staged=staged)
+        expected = _catalog_expected(paths)
         out["n_scripts"] = len(expected)
         if staged or committed:
             spec = f":{CATALOG_NAME}" if staged else f"HEAD:{CATALOG_NAME}"
@@ -388,9 +395,9 @@ def check_catalog(here, *, staged=False, committed=False):
             actual = (Path(here) / CATALOG_NAME).read_text(encoding="utf-8")
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         out["error"] = f"{CATALOG_NAME} 无法读取：{e}"
-        return out
+        return paths or [], out
     found = set(actual.splitlines()[1:])
     out["missing"] = sorted(set(expected) - found)
     out["extra"] = sorted(found - set(expected))
     out["noncanonical"] = actual != _catalog_text(expected)
-    return out
+    return paths or [], out

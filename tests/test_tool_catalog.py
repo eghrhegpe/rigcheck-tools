@@ -85,6 +85,44 @@ class ToolCatalog(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("内容变了[docs]：TOOL_CATALOG.txt", out.getvalue())
 
+    def test_fast_gate_shares_one_catalog_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.git(repo, "init", "-q")
+            (repo / "rigcheck_tools.py").touch()
+            self.git(repo, "add", "rigcheck_tools.py")
+            registry.write_catalog(repo)
+            self.git(repo, "add", registry.CATALOG_NAME)
+            self.git(repo, "-c", "user.name=Test", "-c", "user.email=t@example.invalid", "commit", "-qm", "initial")
+            reads = []
+            read_text = Path.read_text
+
+            def read(path, *args, **kwargs):
+                if path == repo / registry.CATALOG_NAME:
+                    reads.append(path)
+                return read_text(path, *args, **kwargs)
+
+            rules = {"check_index", "check_index_coverage"}
+            for missing, expected_rc in ((False, 0), (True, 2)):
+                if missing:
+                    (repo / registry.CATALOG_NAME).unlink()
+                reads.clear()
+                with patch.object(rule_contract, "fast_rules", return_value=rules), \
+                        patch.object(Path, "read_text", read), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    rc = toollint.run_tier(repo, repo)
+                self.assertEqual(rc, expected_rc, out.getvalue())
+                self.assertEqual(len(reads), 1, out.getvalue())
+
+    def test_script_buckets_accept_catalog_paths_and_legacy_stems(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pose").mkdir()
+            (root / "pose" / "pose_demo.py").write_text('if __name__ == "__main__": pass')
+            (root / "legacy_demo.py").write_text('if __name__ == "__main__": pass')
+            report = toollint._buckets(root, ["pose/pose_demo.py", "legacy_demo"])
+            self.assertEqual(report, {"test": 0, "tool": 0, "standalone": 2, "lib": 0})
+
     def test_main_docs_snapshot_is_not_regenerated(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
