@@ -15,6 +15,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 import json
 import numpy as np
 from mathutils import Matrix, Vector
@@ -47,7 +48,7 @@ A = np.array(arm.matrix_world)
 names = [g.name for g in ob.vertex_groups]
 gmap = np.array([bidx.get(n, -1) for n in names])   # 顶点组 -> 骨索引
 nv = len(ob.data.vertices)
-co = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
+co = rest_world_array(ob)
 H = co[:, 2].max() - co[:, 2].min()
 zmin = co[:, 2].min()
 

@@ -32,6 +32,7 @@ if str(HERE) not in sys.path:
 from pose import pose_util    # noqa: E402
 import render_common as rc  # noqa: E402（出图口径单源，ADR §二十.40）
 from rigcheck_util import parse_kv_argv  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 
 def _main_armature():
@@ -63,7 +64,7 @@ def hottest_z(part_name, bone, deg, thr=2.5):
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     me = tgt.evaluated_get(dg).to_mesh()
-    rest = np.array([(tgt.matrix_world @ v.co)[:] for v in tgt.data.vertices])
+    rest = rest_world_array(tgt)
     now = np.array([(tgt.matrix_world @ me.vertices[i].co)[:] for i in range(len(me.vertices))])
     E = np.array([e.vertices[:] for e in tgt.data.edges])
     if not len(E):
@@ -87,7 +88,7 @@ def hot_edges_now(part_name, thr=2.5):
         return []
     dg = bpy.context.evaluated_depsgraph_get()
     me = tgt.evaluated_get(dg).to_mesh()
-    rest = np.array([(tgt.matrix_world @ v.co)[:] for v in tgt.data.vertices])
+    rest = rest_world_array(tgt)
     now = np.array([(tgt.matrix_world @ me.vertices[i].co)[:] for i in range(len(me.vertices))])
     E = np.array([e.vertices[:] for e in tgt.data.edges])
     L0 = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)

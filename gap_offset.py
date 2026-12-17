@@ -15,6 +15,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from rigcheck_util import parse_kv_argv
+from core.eval import rest_world_array  # noqa: E402
 
 o = parse_kv_argv()
 out = Path(o.get("out") or (bpy.data.filepath and bpy.data.filepath.replace(".blend", "_gap.blend")) or "gap.blend").resolve()
@@ -23,8 +24,7 @@ leg_d = float(o.get("leg", 0.0015))
 above = float(o.get("above", 0.60))     # 相对身高：只处理腰线以下，别把胸/腰推开
 
 meshes = [x for x in bpy.context.scene.objects if x.type == "MESH"]
-co_all = np.concatenate([np.array([(x.matrix_world @ v.co)[:] for v in x.data.vertices])
-                         for x in meshes])
+co_all = np.concatenate([rest_world_array(x) for x in meshes])
 z0, z1 = co_all[:, 2].min(), co_all[:, 2].max()
 H = max(1e-9, z1 - z0)
 cut = z0 + above * H

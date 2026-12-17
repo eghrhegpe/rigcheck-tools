@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from riglib import weight_vec  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 try:
     import bpy
 except ModuleNotFoundError:  # pragma: no cover
@@ -64,7 +65,7 @@ def main() -> int:
         bpy.context.view_layer.update()
         dg = bpy.context.evaluated_depsgraph_get()
         for m in meshes:
-            rest = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices])
+            rest = rest_world_array(m)
             ev = m.evaluated_get(dg)
             posed = np.array([(m.matrix_world @ v.co)[:] for v in ev.data.vertices])
             if len(posed) != len(rest):

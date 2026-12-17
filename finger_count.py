@@ -37,6 +37,7 @@ try:
 except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 
+from core.eval import rest_world_array  # noqa: E402
 
 def dedupe_tips(points, dists, merge=0.018):
     """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。
@@ -185,7 +186,7 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=Fa
         sub = {k: v for k, v in groups.items() if v.endswith("." + side)}
         if sub:
             groups = sub
-    V = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices])
+    V = rest_world_array(m)
     W = np.zeros(len(V))
     for v in m.data.vertices:
         for g in v.groups:

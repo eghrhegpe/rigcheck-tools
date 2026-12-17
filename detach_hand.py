@@ -20,6 +20,7 @@ from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh
 from riglib import clear_pose  # noqa: E402
 from core.weight import weight_matrix
+from core.eval import rest_world_array  # noqa: E402
 
 o = parse_kv_argv()
 APPLY = "--apply" in sys.argv
@@ -38,7 +39,7 @@ _, W = weight_matrix(mesh.data, gi)
 dom = W.argmax(1)
 dn = np.array([names[i] for i in dom])
 
-co = np.array([(mesh.matrix_world @ v.co)[:] for v in mesh.data.vertices])
+co = rest_world_array(mesh)
 z = co[:, 2] * 1000
 
 cand_mask = np.array([any(k in n for k in HAND) for n in dn]) & (z >= ZLO) & (z <= ZHI)

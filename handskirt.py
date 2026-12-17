@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 # 单个 .blend 位置参数：asset_perf 的 sh() 用 `-- <blend>` 传，需自己打开
@@ -29,7 +30,7 @@ HAND = ("palm", "f_index", "f_middle", "f_ring", "f_pinky", "f_thumb", "thumb", 
 
 mesh = pick_largest_skinned_mesh()
 names = [g.name for g in mesh.vertex_groups]
-co = np.array([(mesh.matrix_world @ v.co)[:] for v in mesh.data.vertices])
+co = rest_world_array(mesh)
 z = co[:, 2] * 1000
 
 n = 0

@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.weight import group_index_map  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC, OUT = argv[0], argv[1]
@@ -44,7 +45,7 @@ ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARM
          key=lambda o: len(o.data.vertices))
 me = ob.data
 gi = group_index_map(ob)
-z = np.array([(ob.matrix_world @ v.co).z for v in me.vertices])
+z = rest_world_array(ob)[:, 2]
 zmin = float(z.min())
 H = float(z.max() - zmin)
 

@@ -15,6 +15,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 import json
 import numpy as np
 
@@ -36,7 +37,7 @@ zs = np.array([(ob.matrix_world @ v.co).z for v in ob.data.vertices])
 zmin, H = zs.min(), zs.max() - zs.min()
 names = [g.name for g in ob.vertex_groups]
 gi = {n: i for i, n in enumerate(names)}
-co = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
+co = rest_world_array(ob)
 
 def axis_dist(vi, bone):
     bb = b.get(bone)

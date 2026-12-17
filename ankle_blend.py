@@ -18,6 +18,7 @@ import json
 import numpy as np
 from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -36,7 +37,7 @@ for i, a in enumerate(argv):
 arm, ob = open_rig_pair(SRC)
 names = group_name_map(ob)
 gi = {v: k for k, v in names.items()}
-co = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
+co = rest_world_array(ob)
 z = co[:, 2]
 
 FOOT = [n for n in (f"DEF-foot.{SIDE}", f"DEF-foot.{SIDE}.001") if n in gi]

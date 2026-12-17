@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh
 from core.weight import weight_matrix
+from core.eval import rest_world_array  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 
 o = parse_kv_argv()
@@ -57,7 +58,7 @@ pR = arm.matrix_world @ thR.head_local
 axis = np.array((pL - pR).normalized())
 mid = np.array((pL + pR) / 2)
 
-co = np.array([(mesh.matrix_world @ v.co)[:] for v in mesh.data.vertices])
+co = rest_world_array(mesh)
 proj = (co - mid) @ axis                      # >0 → L 侧
 side = np.where(proj > 0, "L", "R")
 

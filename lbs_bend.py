@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +43,7 @@ arm, ob = open_rig_pair(SRC)
 me = ob.data
 nv = len(me.vertices)
 A = np.array(arm.matrix_world)
-co = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
+co = rest_world_array(ob)
 
 tgt = [b for b in arm.data.bones if PIVOT in b.name and b.name.startswith("DEF-")] or \
       [b for b in arm.data.bones if PIVOT in b.name]

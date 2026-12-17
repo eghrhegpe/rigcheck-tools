@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.eval import rest_world_array  # noqa: E402
 
 REV = 3
 
@@ -220,8 +221,7 @@ def main(argv=None) -> int:
             return 2
 
     def _cloud(objs):
-        return np.concatenate([np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices],
-                                        dtype=float) for m in objs], axis=0)
+        return np.concatenate([rest_world_array(m) for m in objs], axis=0)
 
     # 朝向归一：判正面（obj_facing，整场景判——分件时单件判不出）→ 全部件同一角度转到 +Y；
     # 判不出退旧路径：按合并点云的横向宽轴，y 宽才 +90°。多分件必须整组一起转。

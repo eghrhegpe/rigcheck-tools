@@ -57,6 +57,7 @@ def _apply(ob, plan, wl):
             groups[n].add([vi], float(w), "REPLACE")
 
 from core.weight import read_weights as _read_w, group_index_map, group_name_map  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 def _smooth(ob, names, radius, iters):
     """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""
@@ -208,8 +209,7 @@ def _follow_err(arm, ob, skins, bones, deg=DEG, anchor=None):
             dbs, flat = {}, []
             for name, m in objs.items():
                 Q = _deformed(m)
-                dbs[name] = Q - np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices],
-                                        dtype=float)
+                dbs[name] = Q - rest_world_array(m)
                 flat.extend(dbs[name])
             db = np.array(flat, dtype=float)[[k for k in nb]] if len(pts) == len(flat) else None
             if db is None:
@@ -224,7 +224,7 @@ def _follow_err(arm, ob, skins, bones, deg=DEG, anchor=None):
 
 
 def _measure(arm, ob, bones, deg=DEG):
-    rest = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices], dtype=float)
+    rest = rest_world_array(ob)
     edges = np.array([[e.vertices[0], e.vertices[1]] for e in ob.data.edges])
     if len(edges) == 0:
         return {"p999": 0.0, "spike_rate": 0.0, "worst": ""}
@@ -293,7 +293,7 @@ def main(argv):
         wlm = pr.zone_for(q.get("role", "unknown"), q.get("side", "L"), bones)
         if not wlm:
             continue
-        pts_m = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices], dtype=float)
+        pts_m = rest_world_array(m)
         _apply(m, wr.plan_part(pts_m, wr.strip_arm_bones(m.name, wlm), seg, k=a.k, power=a.power), wlm)
     want = [s.strip() for s in a.parts.split(",") if s.strip()]
     rows = []
@@ -303,7 +303,7 @@ def main(argv):
             continue
         if not want and p.get("role") not in pr.CLOTH_ROLES:
             continue
-        pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
+        pts = rest_world_array(o)
         wl = pr.zone_for(p.get("role", "unknown"), p.get("side", "L"), bones)
         if not wl:
             continue

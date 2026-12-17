@@ -9,11 +9,11 @@
   - 必须先 `to_mesh_clear()` 再 return，否则 evaluated mesh 泄漏（长循环跑几百帧会吃满内存）；
   - 只吃 Object，不吃 collection；多件请逐个调用。
 """
-import bpy
 
 
 def evald(o):
     """当前帧的蒙皮结果：世界坐标顶点列表（Vector 的 list）。"""
+    import bpy
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
     m = ev.to_mesh()
@@ -25,6 +25,7 @@ def evald(o):
 
 def evald_full(o):
     """同 `evald`，外加三角面索引：返回 (vs, tris)，tris 为 (i, j, k) 三元组列表。"""
+    import bpy
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
     m = ev.to_mesh()
@@ -43,6 +44,7 @@ def vert_array(o, world=True):
     （只比较同一件自身形变时才该用，混进来会静默换单位）。
     精度：float64，与 `evald` 的 Vector 逐位一致（Vector 内部 float32，转 float64 不引入误差）。
     """
+    import bpy
     import numpy as np
     if world:
         return np.array([tuple(v) for v in evald(o)], dtype=np.float64)
@@ -66,6 +68,7 @@ def vert_array32(o):
     为什么要留一份 float32：`pose_sweep._co` 与 `bind_audit._co` 下游全是 float32 阈值判定，
     换成 float64 会把"刚好卡在阈值上"的读数挪一点点，读数表就整片要重标。
     """
+    import bpy
     import numpy as np
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
@@ -96,6 +99,7 @@ def sample_world(o, n=120):
     `papers/part_sweep` 与 `response_probe` 都是"抽 120 个点看轮廓/响应"，
     步长 `max(1, n//120)`——**先算步长再按整数下标取**，不是随机、也不是等分点。
     """
+    import bpy
     import numpy as np
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
@@ -109,7 +113,7 @@ def rest_world_array(o):
     """rest（未变形）顶点的**世界坐标**快照 → float64 (N,3)。
 
     与 `vert_array` 的区别：不碰 depsgraph、不读 evaluated mesh——读 `o.data.vertices` 原样顶点
-    再乘 `o.matrix_world`。8 个脚本各抄过一遍 `np.array([[*(Mw @ v.co)][:3] for v in me.vertices])`。
+    再乘 `o.matrix_world`。多个脚本各抄过一遍 `np.array([[*(Mw @ v.co)][:3] for v in me.vertices])`。
     逐元素与那行字面量同算法（mathutils 内 float32 乘、随后转 float64），所以 maxΔ=0；
     换成 `xform(matrix_world, rest_coords(o))`（float64 乘）会引入 ~1e-7 相对差，读数表要重标，故不那样写。
     """

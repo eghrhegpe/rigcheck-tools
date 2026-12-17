@@ -15,6 +15,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 from core.weight import group_name_map  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 import riglib
 import bpy
 import json
@@ -43,7 +44,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 ob = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
 me = ob.data
 nv = len(me.vertices)
-co = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
+co = rest_world_array(ob)
 E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
 labels, sizes = topo.components(nv, E)
 gidx = group_name_map(ob)

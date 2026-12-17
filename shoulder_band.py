@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
 
@@ -52,7 +53,7 @@ if PARENT not in arm.data.bones or CHILD not in arm.data.bones:
 
 gi = group_index_map(ob)
 names = group_name_map(ob)
-P = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
+P = rest_world_array(ob)
 
 cb = arm.data.bones[CHILD]
 head = np.array((arm.matrix_world @ cb.head_local)[:])

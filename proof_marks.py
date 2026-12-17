@@ -10,6 +10,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pose import pose_util
 from rigcheck_util import parse_kv_argv
+from core.eval import rest_world_array  # noqa: E402
 
 o = parse_kv_argv()
 out = Path(o.get("out", "marks")).resolve(); out.mkdir(parents=True, exist_ok=True)
@@ -26,7 +27,7 @@ dg = bpy.context.evaluated_depsgraph_get()
 pts = []
 for m in meshes:
     if part and not m.name.startswith(part): continue
-    r = np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices])
+    r = rest_world_array(m)
     ev = m.evaluated_get(dg); me = ev.to_mesh()
     p = np.array([(m.matrix_world @ v.co)[:] for v in me.vertices]); ev.to_mesh_clear()
     if len(p) != len(r): continue
@@ -59,12 +60,12 @@ sc.render.resolution_x = 640; sc.render.resolution_y = 860
 sc.world = sc.world or bpy.data.worlds.new("W"); sc.world.use_nodes = True
 bg = sc.world.node_tree.nodes.get("Background")
 if bg: bg.inputs[0].default_value = (0.92,0.92,0.92,1); bg.inputs[1].default_value = 1.0
-co = np.array([(x.matrix_world @ v.co)[:] for x in meshes for v in x.data.vertices])
+co = np.concatenate([rest_world_array(x) for x in meshes])
 if part:
     sel = [m for m in meshes if m.name.startswith(part)]
     for m in meshes:
         if m not in sel: m.hide_render = True
-    co = np.array([(m.matrix_world @ v.co)[:] for m in sel for v in m.data.vertices])
+    co = np.concatenate([rest_world_array(m) for m in sel])
 lo, hi = co.min(0), co.max(0); ctr = (lo+hi)/2; size = max(hi-lo)*1.25
 cam_arg = o.get("cam", "")   # "x,y,z,ortho"：固定机位，前后两张必须同框
 if cam_arg:

@@ -31,6 +31,7 @@ def parse_argv():
 
 
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
+from core.eval import rest_world_array  # noqa: E402
 
 
 def main():
@@ -48,9 +49,8 @@ def main():
                 segs[bb.name] = (arm.matrix_world @ bb.head_local, arm.matrix_world @ bb.tail_local)
     print("REBIND 骨段 %s" % sorted(segs))
 
-    mw = body.matrix_world
-    bp = np.array([(mw @ v.co)[:] for v in body.data.vertices])
-    ap = np.concatenate([np.array([(a.matrix_world @ v.co)[:] for v in a.data.vertices]) for a in arms])
+    bp = rest_world_array(body)
+    ap = np.concatenate([rest_world_array(a) for a in arms])
     key_b = np.round(bp / o["grid"]).astype(np.int64)
     key_a = np.round(ap / o["grid"]).astype(np.int64)
     # 缝点 = body 顶点里与任一臂顶点网格重合的那些（用 set 精确比对，

@@ -1,6 +1,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, bmesh, sys, json, numpy as np
+from core.eval import rest_world_array  # noqa: E402
 SRC=''
 # 文件已由 -b 打开
 ob=max([o for o in bpy.data.objects if o.type=='MESH' and any(m.type=='ARMATURE' for m in o.modifiers)],key=lambda o:len(o.data.vertices))
@@ -26,7 +27,7 @@ for i,c in enumerate(comps):
 nonman=[e for e in bm.edges if not e.is_manifold]
 print("NONMANIFOLD edges",len(nonman),"boundary",sum(1 for e in bm.edges if e.is_boundary))
 names=[g.name for g in ob.vertex_groups]
-co=np.array([(ob.matrix_world@v.co)[:] for v in me.vertices])*1000
+co=rest_world_array(ob)*1000
 top=[names[max(v.groups,key=lambda g:g.weight).group] if v.groups else "" for v in me.vertices]
 # 跨侧边（thigh.L vs thigh.R）与 L/R 桥
 L=lambda s: s.endswith(".L") or s.endswith(".L.001") or ".L." in s

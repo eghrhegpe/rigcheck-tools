@@ -1,7 +1,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import bpy, sys, json, numpy as np
-from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector
 a=sys.argv[sys.argv.index("--")+1:]
 SRC,MODE,TAG=a[0],a[1],a[2]
@@ -12,7 +12,7 @@ names=[g.name for g in ob.vertex_groups]; gi={n:i for i,n in enumerate(names)}
 nv=len(ob.data.vertices); W0=np.zeros((nv,len(names)))
 for i,v in enumerate(ob.data.vertices):
     for g in v.groups: W0[i,g.group]=g.weight
-co=np.array([(ob.matrix_world@v.co)[:] for v in ob.data.vertices])
+co=rest_world_array(ob)
 Z=co[:,2]*1000; X=co[:,0]*1000
 top0=[names[i] for i in W0.argmax(1)]
 FOOT=("DEF-foot.L","DEF-foot.R","DEF-toe.L","DEF-toe.R")

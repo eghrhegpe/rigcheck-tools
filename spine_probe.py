@@ -17,6 +17,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.weight import group_name_map  # noqa: E402
 from core import topo  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC = argv[0]
@@ -34,7 +35,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 ob = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
 me = ob.data
 nv = len(me.vertices)
-co = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
+co = rest_world_array(ob)
 E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
 faces = [tuple(p.vertices) for p in me.polygons]
 labels, sizes = topo.components(nv, E)

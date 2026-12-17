@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.weight import group_index_map  # noqa: E402
+from core.eval import rest_world_array  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC, OUT = argv[0], argv[1]
@@ -46,7 +47,7 @@ if not S5 or not S6:
     print(f"SPINEBLEND_ERR pair {PAIR} 未找到组", file=sys.stderr)
     raise SystemExit(1)
 
-co = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices])
+co = rest_world_array(ob)
 z = co[:, 2]
 zmin = float(z.min())
 H = float(z.max() - zmin)
