@@ -97,8 +97,10 @@ if attr:
         keys_a.setdefault(int(arr[i]), []).append(i)
 
 # 口径 B：Tripo 材质（每个 vertex 取相邻面的最大材质）
+# 单材质网格上 Blender 不建 `material_index` 属性（v24 实测 KeyError）；
+# 面自带的 material_index 属性始终存在（单材质恒为 0），走 polygons 读取。
 mi = np.zeros(len(me.polygons), dtype=np.int64)
-me.attributes["material_index"].data.foreach_get("value", mi)
+me.polygons.foreach_get("material_index", mi)
 keys_b = {}
 for p in me.polygons:
     for vi in p.vertices:

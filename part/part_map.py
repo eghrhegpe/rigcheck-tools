@@ -313,19 +313,138 @@ def check(glb_path: str, map_path: str) -> dict:
     return validate(glb_path, doc)
 
 
+
+
+def _runs(ids):
+    """有序整数 ID 列表 → 半开区间 [[a,b), ...]（压缩 selection 输出体积）。"""
+    out = []
+    for v in sorted(set(ids)):
+        if out and out[-1][1] == v:
+            out[-1][1] = v + 1
+        else:
+            out.append([v, v + 1])
+    return out
+
+
+def select(glb_path: str, map_doc: dict, roles=None, parts=None) -> dict:
+    """按角色/原始 part ID 选顶点与三角（消费 `_PART` + partmap，不改 GLB）。
+
+    roles=None 且 parts=None：选全部已映射 part；只给 roles：按角色选；
+    只给 parts：按原始 ID 选（未映射的小件也可选）。返回每个 primitive 的
+    顶点/三角计数与半开区间 runs（顶点序/三角序不变，下游可直接建 mask）。
+    """
+    val = validate(glb_path, map_doc)
+    if val["verdict"] != "PASS":
+        return {"verdict": "FAIL", "codes": val["codes"], "glb_sha256": val.get("glb_sha256")}
+    attr = map_doc.get("attr") or ATTR
+    role_map = {int(k): v.get("role") if isinstance(v, dict) else v
+                for k, v in (map_doc.get("roles") or {}).items()}
+    roles_req = list(roles) if roles is not None else []
+    parts_req = set(int(x) for x in (parts or []))
+    if roles is not None:
+        role_parts = sorted(pid for pid, r in role_map.items() if r in set(roles_req))
+    elif parts is None:
+        role_parts = sorted(role_map)
+    else:
+        role_parts = []
+    selected_parts = sorted(set(role_parts) | parts_req)
+    unknown_roles = sorted({r for r in roles_req if r not in set(role_map.values())})
+    doc, bin_chunk = read_glb(glb_path)
+    per_part = {str(pid): {"role": role_map.get(pid), "vertices": 0, "triangles": 0}
+                for pid in selected_parts}
+    prims = []
+    tot_v = tot_t = 0
+    for mi, mesh in enumerate(doc.get("meshes") or []):
+        for pi, prim in enumerate(mesh.get("primitives") or []):
+            attrs = prim.get("attributes") or {}
+            n = int(doc["accessors"][attrs["POSITION"]]["count"])
+            vals = [int(round(float(x))) for x in _read_accessor(doc, bin_chunk, attrs[attr])]
+            if "indices" in prim:
+                idx = [int(x) for x in _read_accessor(doc, bin_chunk, prim["indices"])]
+            else:
+                idx = list(range(n))
+            sel_v = [i for i, v in enumerate(vals) if v in selected_parts]
+            sel_set = set(sel_v)
+            sel_t = []
+            mode = int(prim.get("mode", 4))
+            if mode == 4:
+                for t in range(len(idx) // 3):
+                    a, b, c = idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]
+                    if a in sel_set and b in sel_set and c in sel_set:
+                        sel_t.append(t)
+            for pid_s in per_part:
+                pid = int(pid_s)
+                per_part[pid_s]["vertices"] += sum(1 for i in sel_v if vals[i] == pid)
+            # 按 part 统计三角（取三角首顶点所属 part；零件 0 混合面时等价）
+            for t in sel_t:
+                pid = str(vals[idx[3 * t]])
+                if pid in per_part:
+                    per_part[pid]["triangles"] += 1
+            prims.append({
+                "mesh": mi, "primitive": pi, "vertices_total": n,
+                "triangles_total": len(idx) // 3 if mode == 4 else 0,
+                "selected_vertices": len(sel_v), "selected_triangles": len(sel_t),
+                "vertex_runs": _runs(sel_v), "triangle_runs": _runs(sel_t),
+            })
+            tot_v += len(sel_v)
+            tot_t += len(sel_t)
+    return {
+        "verdict": "PASS", "glb_path": glb_path,
+        "glb_sha256": val["glb_sha256"], "map_rev": map_doc.get("map_rev"),
+        "requested": {"roles": roles_req, "parts": sorted(parts_req)},
+        "unknown_roles": unknown_roles,
+        "selected_parts": selected_parts,
+        "per_part": per_part,
+        "total_selected_vertices": tot_v, "total_selected_triangles": tot_t,
+        "total_vertices": val["total_vertices"],
+        "primitives": prims,
+    }
+
+
+def _opt(argv, flag):
+    if flag in argv:
+        try:
+            return argv[argv.index(flag) + 1]
+        except IndexError:
+            return None
+    return None
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if len(argv) < 3 or argv[0] != "check":
-        print("用法: python3 part_map.py check <x.glb> <x.partmap.json> [--json out.json]")
+    if len(argv) < 3 or argv[0] not in ("check", "select"):
+        print("用法: python3 part_map.py check <x.glb> <x.partmap.json> [--json out.json]\n"
+              "      python3 part_map.py select <x.glb> <x.partmap.json> "
+              "[--role a,b] [--part 7,4] [--json out.json]")
         return 2
     glb, mp = argv[1], argv[2]
-    res = check(glb, mp)
-    if "--json" in argv:
+    out = _opt(argv, "--json")
+    if "--json" in argv and not out:
+        print("--json 缺少输出路径")
+        return 2
+    if argv[0] == "select":
         try:
-            out = argv[argv.index("--json") + 1]
-        except IndexError:
-            print("--json 缺少输出路径")
-            return 2
+            with open(mp, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as e:
+            print("PART_SELECT FAIL  MAP_UNREADABLE: %s" % e)
+            return 1
+        r_arg, p_arg = _opt(argv, "--role"), _opt(argv, "--part")
+        roles = [x for x in r_arg.split(",") if x] if r_arg is not None else None
+        parts = [int(x) for x in p_arg.split(",") if x] if p_arg is not None else None
+        res = select(glb, doc, roles=roles, parts=parts)
+        if out:
+            with open(out, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, ensure_ascii=False, indent=2)
+                fh.write("\n")
+        print("PART_SELECT %s  parts=%s verts=%s tris=%s" % (
+            res.get("verdict"), res.get("selected_parts"),
+            res.get("total_selected_vertices", 0), res.get("total_selected_triangles", 0)))
+        for c in res.get("codes", []):
+            print("  [%s] %s" % (c["code"], c["msg"]))
+        return 0 if res.get("verdict") == "PASS" else 1
+    res = check(glb, mp)
+    if out:
         with open(out, "w", encoding="utf-8") as fh:
             json.dump(res, fh, ensure_ascii=False, indent=2)
             fh.write("\n")

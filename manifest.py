@@ -465,6 +465,45 @@ def _resolve_out_ptr(raw):
     return raw if os.path.isabs(raw) else os.path.join(_REPO_PATH, *raw.replace("\\", "/").split("/"))
 
 
+def _part_map_check_block(glb, map_ptr, out_path):
+    """deliver 固化前校验 `files.part_map` 侧车；不一致直接 rc=2 拒绝落盘。
+
+    映射表绑定 glb_sha256 与 declared_ids。重导 GLB 后忘记核对映射，若静默通过，
+    下游会按旧 ID→role 选错件；这里把「陈旧/损坏映射」挡在台账落盘之前。
+    返回可写入 `checks.part_map` 的证据块；PASS 才返回。
+    """
+    from part import part_map as pm
+    raw = str(map_ptr).replace("\\", "/")
+    cands = [raw] if os.path.isabs(raw) else [
+        os.path.join(os.path.dirname(os.path.abspath(out_path)), raw),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(out_path))), raw),
+        os.path.join(_REPO_PATH, raw),
+    ]
+    mp_path = next((c for c in cands if os.path.isfile(c)), None)
+    if not mp_path:
+        _die("PART_MAP_MISSING: files.part_map=%r 在盘上找不到（找了 %s）" % (map_ptr, cands))
+    res = pm.check(glb, mp_path)
+    if res.get("verdict") != "PASS":
+        codes = "; ".join("%s: %s" % (c.get("code"), c.get("msg"))
+                          for c in (res.get("codes") or []))
+        _die("PART_MAP_FAIL: %s（%s）——重导后先核对映射并升 map_rev，再重跑 deliver"
+             % (map_ptr, codes))
+    try:
+        with open(mp_path, encoding="utf-8") as fh:
+            map_rev = json.load(fh).get("map_rev")
+    except (OSError, ValueError):
+        map_rev = None
+    return {
+        "verdict": res["verdict"], "tool_rev": 1, "map_rev": map_rev,
+        "map": str(map_ptr), "src_sha256": res["glb_sha256"][:16],
+        "glb_sha256": res["glb_sha256"],
+        "total_parts": res["total_parts"], "mapped_parts": res["mapped_parts"],
+        "total_vertices": res["total_vertices"],
+        "mapped_vertices": res["mapped_vertices"], "coverage": res["coverage"],
+        "codes": res["codes"],
+    }
+
+
 def _rewrite_preserving(path, mutate):
     """外科式改一个已有 asset.json：只动 `mutate(doc)` 返回的键，保持原缩进与行尾。
 
@@ -1892,6 +1931,12 @@ def main():
 
     if _kept_checks or checks_new:
         doc["checks"] = {**_kept_checks, **checks_new}
+    # 映射表硬门禁：声明了 files.part_map 的资产，deliver 固化前必须现验一次
+    # （sha 绑定 / ID 集全等 / 角色表合法）；陈旧或损坏直接 rc=2 不落盘。
+    if (not target_outfit and doc["files"].get("part_map")
+            and args.glb and os.path.exists(args.glb)):
+        doc.setdefault("checks", {})["part_map"] = _part_map_check_block(
+            args.glb, doc["files"]["part_map"], args.out)
     other_statuses = [b.get("status") for b in _old_outfits.values() if isinstance(b, dict)]
     doc["status"] = _worst_status(status, *other_statuses)
     # 只补一格读数时，旧 reasons 是**没重跑维度**的判词（deform/anim），不能被洗掉；

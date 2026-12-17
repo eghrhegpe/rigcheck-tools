@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 from part import part_map as pm  # noqa: E402
 
 
-def _make_glb(path: Path, values, *, attr="_PART", pos_count=None, with_attr=True):
+def _make_glb(path: Path, values, *, attr="_PART", pos_count=None, with_attr=True, indices=None):
     raw = struct.pack("<%df" % len(values), *[float(v) for v in values]) if values else b""
     # 第二段 bufferView 充当 POSITION 的占位（只读 count，不读数据）
     pos = raw[: 4 * len(values)]
@@ -34,12 +34,20 @@ def _make_glb(path: Path, values, *, attr="_PART", pos_count=None, with_attr=Tru
     views.append({"buffer": 0, "byteOffset": 0, "byteLength": len(pos)})
     accs.append({"bufferView": 1, "componentType": 5126, "count": pos_count if pos_count is not None else len(values), "type": "SCALAR"})
     attrs["POSITION"] = 1
+    prim = {"attributes": attrs}
+    if indices is not None:
+        ib = struct.pack("<%dI" % len(indices), *[int(x) for x in indices])
+        off = len(bin_chunk)
+        bin_chunk += ib
+        views.append({"buffer": 0, "byteOffset": off, "byteLength": len(ib)})
+        accs.append({"bufferView": 2, "componentType": 5125, "count": len(indices), "type": "SCALAR"})
+        prim["indices"] = 2
     doc = {
         "asset": {"version": "2.0"},
         "buffers": [{"byteLength": len(bin_chunk)}],
         "bufferViews": views,
         "accessors": accs,
-        "meshes": [{"primitives": [{"attributes": attrs}]}],
+        "meshes": [{"primitives": [prim]}],
     }
     js = json.dumps(doc).encode("utf-8")
     js += b" " * ((4 - len(js) % 4) % 4)
@@ -140,6 +148,32 @@ class TestPartMap(unittest.TestCase):
         res = pm.validate(str(self.glb), self._map(sha, ids=(0, 1, 2)))
         self.assertEqual(res["verdict"], "FAIL")
         self.assertIn("PART_COUNT_MISMATCH", self._codes(res))
+
+    def test_select_by_role_and_part(self):
+        sha = _make_glb(self.glb, [0, 0, 0, 1, 1, 2, 2, 2],
+                        indices=[0, 1, 2, 3, 4, 3, 5, 6, 7])
+        doc = self._map(sha, ids=(0, 1, 2), roles={"0": "hair", "1": "shoe"})
+        r = pm.select(str(self.glb), doc, roles=["hair"])
+        self.assertEqual(r["verdict"], "PASS", r)
+        self.assertEqual(r["selected_parts"], [0])
+        self.assertEqual(r["total_selected_vertices"], 3)
+        self.assertEqual(r["total_selected_triangles"], 1)
+        self.assertEqual(r["primitives"][0]["vertex_runs"], [[0, 3]])
+        self.assertEqual(r["primitives"][0]["triangle_runs"], [[0, 1]])
+        self.assertEqual(r["per_part"]["0"], {"role": "hair", "vertices": 3, "triangles": 1})
+        r2 = pm.select(str(self.glb), doc, parts=[2])
+        self.assertEqual(r2["selected_parts"], [2])
+        self.assertEqual(r2["total_selected_vertices"], 3)
+        self.assertEqual(r2["total_selected_triangles"], 1)
+        self.assertIsNone(r2["per_part"]["2"]["role"])
+
+    def test_select_rejects_invalid_map(self):
+        sha = _make_glb(self.glb, [0, 1])
+        doc = self._map(sha, ids=(0, 1), roles={"0": "hair"})
+        doc["glb_sha256"] = "f" * 64
+        r = pm.select(str(self.glb), doc, roles=["hair"])
+        self.assertEqual(r["verdict"], "FAIL")
+        self.assertIn("GLB_SHA_MISMATCH", {c["code"] for c in r["codes"]})
 
     def test_role_taxonomy_single_source(self):
         from part import part_roles as pr
