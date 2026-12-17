@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27853
+  "total_lines": 27843
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -590,7 +590,7 @@
   },
   "docs/2026-12-08-hair_extract_uv_and_s3gate.md": {
    "cls": "证据",
-   "lines": 109
+   "lines": 104
   },
   "docs/2026-12-08-joint_source_and_motion_fingerprint.md": {
    "cls": "证据",
@@ -602,7 +602,7 @@
   },
   "docs/2026-12-08-rig_provenance_and_bind_contract.md": {
    "cls": "证据",
-   "lines": 85
+   "lines": 80
   },
   "docs/2026-12-08-shot_code_convergence_plan.md": {
    "cls": "证据",
