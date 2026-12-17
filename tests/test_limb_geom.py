@@ -14,6 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from limb_geom import (  # noqa: E402
     side_of, bare, split_bone, heat, project, bary_grid, frame_scale, seg_dist,
+    dominant_seg_dist,
 )
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
@@ -107,6 +108,17 @@ def test_seg_dist():
     assert abs(d[2] - 11.1803398875) < 1e-6  # 斜向段外（(3,4,10) 到 (0,0,10)）
     deg = seg_dist(np.array([[1.0, 0.0, 0.0]]), np.zeros(3), np.zeros(3))
     assert abs(deg[0] - 1.0) < 1e-9          # 退化骨
+
+
+@case
+def test_dominant_seg_dist():
+    co = np.array([[0.0, 3.0, 0.0], [0.0, 4.0, 0.0], [9.0, 9.0, 9.0]])
+    names = ["A", "Missing"]
+    dom = np.array([0, 0, -1], dtype=np.int32)
+    segs = {"A": (np.zeros(3), np.array([0.0, 0.0, 10.0]))}
+    d = dominant_seg_dist(co, names, dom, segs)
+    assert abs(d[0] - 3.0) < 1e-9 and abs(d[1] - 4.0) < 1e-9
+    assert np.isinf(d[2])
 
 
 def main() -> int:

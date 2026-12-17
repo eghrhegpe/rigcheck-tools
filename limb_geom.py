@@ -95,3 +95,15 @@ def frame_scale(pts, horiz, up, pad=1.35):
 def seg_dist(pts, head, tail):
     """点到骨线段距离（旧签名转发；唯一实现在 rigcheck_util.seg_dist）。"""
     return _seg_dist(pts, head, tail)
+
+
+def dominant_seg_dist(co, names, dom, segs):
+    """每个顶点到其主导骨线段的距离；无权重/缺骨段保持 inf。"""
+    dist = np.full(len(dom), np.inf)
+    for gi, name in enumerate(names):
+        idx = np.nonzero(dom == gi)[0]
+        if len(idx) == 0 or name not in segs:
+            continue
+        h, t = segs[name]
+        dist[idx] = seg_dist(co[idx], h, t)
+    return dist

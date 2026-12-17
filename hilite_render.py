@@ -21,7 +21,7 @@ from weight.weight_util import dominant, group_names  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from limb_geom import seg_dist  # noqa: E402
+from limb_geom import dominant_seg_dist  # noqa: E402
 from riglib import (mesh_children, pick_armature, depsgraph_bbox, setup_ortho_camera,  # noqa: E402
                     render_still, rest_coords)  # （R9-F3/R14-F5）
 import facing as facing_mod  # noqa: E402
@@ -50,13 +50,7 @@ def main():
 
         names = group_names(ob)
         dom = dominant(names, me.vertices)
-        dist = np.full(n, np.inf)
-        for gi, name in enumerate(names):
-            idx = np.nonzero(dom == gi)[0]
-            if len(idx) == 0 or name not in segs:
-                continue
-            h, t = segs[name]
-            dist[idx] = seg_dist(co[idx], h, t)
+        dist = dominant_seg_dist(co, names, dom, segs)
         far = dist > tol
         red_idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in red_keys)]
         blue_idx = [i for i, n in enumerate(names) if any(k in n.lower() for k in blue_keys)]
