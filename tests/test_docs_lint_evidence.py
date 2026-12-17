@@ -457,5 +457,46 @@ class DocNumberRefTest(unittest.TestCase):
             self.assertIsNone(docs_lint._resolve("1009", idx))
 
 
+class EvidenceCitedInEntriesTest(unittest.TestCase):
+    """⑦ 提醒「证据件被现役入口点名」的匹配口径（2026-12-17 收窄）：只认文档引用，不认正文裸数字。"""
+
+    def test_real_ref_styles_hit(self):
+        for ent, num in (
+            ("见 docs/1003 说明", "1003"),
+            ("判据在 `1031` 里", "1031"),
+            ("`1003-part_split_bind_guide_2026-12-02.md` 有表", "1003"),
+            ("`755 小春换 Tripo`", "755"),
+            ("读 712 §落地四", "712"),
+            ("《1141》", "1141"),
+            ("（1022）", "1022"),
+            ("见 127 的判据", "127"),
+            ("见 `docs/001 / 119 / 712`", "712"),
+        ):
+            self.assertTrue(docs_lint._cited_as_doc(ent, num), (ent, num))
+
+    def test_bare_numbers_do_not_hit(self):
+        for ent, num in (
+            ("分辨率 1024×1024，约 0.6 MB", "1024"),
+            ("DeepSeek 娘（1051 mm）", "1051"),
+            ("约 100% 的件", "100"),
+            ("2026-12-17 收口", "2026"),
+            ("- 001–099 核心手册冻结区（3 篇）", "3"),
+            ("| 148 件 HEAT ok 148 |", "148"),
+        ):
+            self.assertFalse(docs_lint._cited_as_doc(ent, num), (ent, num))
+
+    def test_date_named_docs_skipped_and_dedup(self):
+        with tempfile.TemporaryDirectory() as d:
+            docs = Path(d)
+            (docs / "2026-12-15-asset_acceptance_matrix.md").write_text(
+                "# x\n\n> 一句话：x\n> 服役：证据\n> 来源：x\n> 状态：x\n", encoding="utf-8")
+            (docs / "1003-x.md").write_text(
+                "# x\n\n> 一句话：x\n> 服役：证据\n> 来源：x\n> 状态：x\n", encoding="utf-8")
+            (docs / "1022-y.md").write_text(
+                "# x\n\n> 一句话：x\n> 服役：现役\n> 来源：x\n> 状态：x\n", encoding="utf-8")
+            got = docs_lint._evidence_cited_in_entries("2026-12-17 见 docs/1003、docs/1003 与 docs/1022", docs)
+            self.assertEqual(got, ["1003"])
+
+
 if __name__ == "__main__":
     unittest.main()

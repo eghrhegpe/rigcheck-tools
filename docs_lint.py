@@ -923,6 +923,51 @@ def _lint_refs(md: Path, root: Path, idx: dict, dup: dict, only_lines=None) -> l
             _DEAD_EVIDENCE.append((rel_doc, rel))
     return problems
 
+def _cited_as_doc(ent: str, num: str) -> bool:
+    r"""编号 `num` 在现役入口文本 `ent` 里是否以「文档引用」形态出现（2026-12-17 收窄）。
+
+    旧口径 `(?<![\d])num(?![\d])` 把正文数字也当点名：`1024×1024`、`1051 mm`、`约 100%`、
+    日期里的 `2026` 全算 → 提醒虚报 140 篇（其中还含几十个重复的 `2026`）。
+    只认真引用：docs/N、`N`、`N-xxx.md`、`N …`（反引号内标题以编号开头）、N §、
+    《N》、（N）/见 N、以及 `docs/001 / 119 / 712` 这类斜杠清单。
+    """
+    n = re.escape(num)
+    pats = (
+        rf"docs/{n}(?![\d])",
+        rf"`{n}`",
+        rf"`{n}-[^`\n]*?\.md`",
+        rf"`{n}\s[^`\n]{{0,60}}`",
+        rf"(?<![\d]){n}-[\w\u4e00-\u9fff]+\.md",
+        rf"(?<![\d]){n}\s*§",
+        rf"《{n}》",
+        rf"[（(]\s*(?:见|参|据)?\s*{n}\s*[）)]",
+        rf"(?:见|参见|参|据|按)\s*{n}(?![\d])",
+        rf"docs/[^`\n]*?/\s*{n}(?![\d])",
+    )
+    return any(re.search(x, ent) for x in pats)
+
+
+def _evidence_cited_in_entries(ent: str, docs: Path) -> list[str]:
+    """现役入口（AGENTS / skill）按编号点名到的服役=证据 文档编号（保序去重）。
+
+    日期命名件（`YYYY-MM-DD-…`）不参与编号点名——它的首段是年份，不是编号。
+    """
+    import docs_meta
+    hit: list[str] = []
+    for p, text in docs_meta.iter_docs(docs):
+        h = docs_meta.headers_of(text)
+        if h.get("服役") != "证据":
+            continue
+        num = p.name.split("-")[0]
+        if not num.isdigit():
+            continue
+        if re.match(r"^(19|20)\d{2}$", num) and re.match(r"^\d{4}-\d{2}-\d{2}-", p.name):
+            continue
+        if num not in hit and _cited_as_doc(ent, num):
+            hit.append(num)
+    return hit
+
+
 def lint(root: Path):
     root = Path(root).resolve()
     docs = root / "docs"
@@ -1013,14 +1058,7 @@ def lint(root: Path):
     ent = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace") if (root / "AGENTS.md").exists() else ""
     for sp in (root / ".agents" / "skills").rglob("*.md") if (root / ".agents").exists() else []:
         ent += sp.read_text(encoding="utf-8", errors="replace")
-    ev_hit = []
-    for p, text in docs_meta.iter_docs(docs):
-        h = docs_meta.headers_of(text)
-        if h.get("服役") != "证据":
-            continue
-        num = p.name.split("-")[0]
-        if num.isdigit() and re.search(r"(?<![\d])" + num + r"(?![\d])", ent):
-            ev_hit.append(num)
+    ev_hit = _evidence_cited_in_entries(ent, docs)
     if ev_hit:
         infos.append(f"AGENTS / skill 点名引用了 {len(ev_hit)} 篇服役=证据的文档（{', '.join(ev_hit[:10])}…）："
                      "引出处合法，但别把证据档案当现行口径读——需要长期生效的那条应抽进教程层（tutorial-map §三）")
