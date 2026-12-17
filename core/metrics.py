@@ -21,6 +21,38 @@ SPIKE_RATE_MAX = 0.005    # 尖刺占比上限 0.5%
 ABS_P999_MAX = 3.0        # 绝对通过线（与 G6/G6t cloth 阈值一致）
 
 
+def quantile(values, q: float) -> float:
+    """linear 分位数的快速实现（与 `np.quantile(values, q)` 默认口径一致）。
+
+    为什么：pose_sweep 在 103 件 × 多姿态下每轮 5280 次 `np.quantile`，实测评测里
+    平均 0.36ms/次、合计 ~1.9s，绝大部分是 numpy Python 包装/参数校验；对 100 条边
+    的数组做两次 `partition` 足够。空输入返回 NaN（调用方照旧自行判空）。
+    """
+    a = np.asarray(values).ravel()
+    n = a.size
+    if n == 0:
+        return float("nan")
+    qf = float(q)
+    if qf <= 0.0:
+        return float(a.min())
+    if qf >= 1.0:
+        return float(a.max())
+    if n == 1:
+        return float(a[0])
+    pos = (n - 1) * qf
+    lo = int(pos)
+    g = pos - lo
+    if g == 0.0:
+        return float(np.partition(a, lo)[lo])
+    hi = lo + 1
+    if hi >= n:
+        return float(np.partition(a, lo)[lo])
+    part = np.partition(a, (lo, hi))
+    v0 = float(part[lo])
+    v1 = float(part[hi])
+    return v0 + g * (v1 - v0)
+
+
 def edge_lengths(V, edges, dtype=None) -> np.ndarray:
     """顶点坐标 (N,3) + 边索引 (E,2) → 边长 (E,)。
 
@@ -70,7 +102,7 @@ def score(l0: np.ndarray, l1: np.ndarray, keep: np.ndarray | None = None) -> tup
     r = ratios(l0, l1, keep)
     if len(r) == 0:
         return 0.0, 0.0
-    return float(np.quantile(r, P999_Q)), spike_rate(l0, l1, keep)
+    return float(quantile(r, P999_Q)), spike_rate(l0, l1, keep)
 
 
 def els(l0: np.ndarray, l1: np.ndarray, keep: np.ndarray | None = None) -> float:
@@ -105,10 +137,10 @@ def report(l0: np.ndarray, l1: np.ndarray, min_edge: float = MIN_EDGE) -> dict:
     sp = int(((r > SPIKE_RATIO) & (d > SPIKE_ABS_MM)).sum()) if len(r) else 0
     return {
         "n": int(k.sum()),
-        "p999": float(np.quantile(r, P999_Q)) if len(r) else 0.0,
+        "p999": float(quantile(r, P999_Q)) if len(r) else 0.0,
         "max": float(r.max()) if len(r) else 0.0,
         "els": float(np.abs(r - 1.0).mean()) if len(r) else 0.0,
-        "abs_p999_mm": float(np.quantile(d, P999_Q)) if len(d) else 0.0,
+        "abs_p999_mm": float(quantile(d, P999_Q)) if len(d) else 0.0,
         "abs_max_mm": float(d.max()) if len(d) else 0.0,
         "spike_rate": float(sp) / len(r) if len(r) else 0.0,
         "spikes": sp,
@@ -136,9 +168,9 @@ def union_metrics(pairs, min_edge: float = MIN_EDGE) -> dict:
     d = l1 - l0
     sp = int(((r > SPIKE_RATIO) & (d > SPIKE_ABS_MM * 1e-3)).sum())
     dmm = d * 1000.0
-    return {"p999": float(np.quantile(r, P999_Q)), "max": float(r.max()),
+    return {"p999": float(quantile(r, P999_Q)), "max": float(r.max()),
             "els": float(np.abs(r - 1.0).mean()),
-            "abs_p999_mm": float(np.quantile(dmm, P999_Q)),
+            "abs_p999_mm": float(quantile(dmm, P999_Q)),
             "abs_max_mm": float(dmm.max()),
             "spike_rate": float(sp) / len(r), "spikes": sp, "n": int(len(r))}
 

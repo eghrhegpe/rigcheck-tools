@@ -26,12 +26,41 @@ def _world(o, co):
 
 
 def _tris(o):
-    out = []
-    for poly in o.data.polygons:                 # 多边形混着三角/四边，一律扇形三角化
-        vs = list(poly.vertices)
-        for k in range(1, len(vs) - 1):
-            out.append((vs[0], vs[k], vs[k + 1]))
-    return np.array(out, dtype=np.int32) if out else np.zeros((0, 3), np.int32)
+    """多边形 → 三角索引；三角/四边走 foreach_get 向量化（与扇形三角化逐行同序）。"""
+    me = o.data
+    np_ = len(me.polygons)
+    if np_ == 0:
+        return np.zeros((0, 3), np.int32)
+    lt = np.empty(np_, dtype=np.int32)
+    me.polygons.foreach_get("loop_total", lt)
+    if np.any(lt < 3):
+        return np.zeros((0, 3), np.int32)
+    if not np.all((lt == 3) | (lt == 4)):
+        out = []                                 # 含五边以上：保留旧扇形兜底（罕见）
+        for poly in me.polygons:
+            vs = list(poly.vertices)
+            for k in range(1, len(vs) - 1):
+                out.append((vs[0], vs[k], vs[k + 1]))
+        return np.array(out, dtype=np.int32) if out else np.zeros((0, 3), np.int32)
+    ls = np.empty(np_, dtype=np.int32)
+    me.polygons.foreach_get("loop_start", ls)
+    lv = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("vertex_index", lv)
+    lens = lt - 2
+    starts = np.cumsum(lens) - lens
+    out = np.empty((int(lens.sum()), 3), dtype=np.int32)
+    is3 = lt == 3
+    if np.any(is3):
+        b = ls[is3]
+        out[starts[is3]] = np.stack([lv[b], lv[b + 1], lv[b + 2]], axis=1)
+    is4 = ~is3
+    if np.any(is4):
+        b = ls[is4]
+        r = starts[is4]
+        v0, v1, v2, v3 = lv[b], lv[b + 1], lv[b + 2], lv[b + 3]
+        out[r] = np.stack([v0, v1, v2], axis=1)       # 与旧扇形 (0,1,2)
+        out[r + 1] = np.stack([v0, v2, v3], axis=1)   # 与旧扇形 (0,2,3)
+    return out
 
 
 def rest_state(arm, meshes):
@@ -50,8 +79,10 @@ def rest_state(arm, meshes):
 def build_links(R, T, near=0.0015):
     """rest 贴合点对：A 顶点 → (B 件名, 三角形号, 重心坐标, rest 有向距离)。"""
     names = [n for n in R if len(T[n])]
+    # FromPolygons 直接收 Python list 序列；旧写法逐顶点 tuple + 逐三角 tuple(int) 生成
+    # 19 万次生成器调用（莲 103 件 profile 0.35s），且不改变顶点/面顺序。
     BVH = {n: bvhtree.BVHTree.FromPolygons(
-        [tuple(v) for v in R[n].tolist()], [tuple(int(x) for x in t) for t in T[n]], epsilon=0.0)
+        R[n].tolist(), T[n].tolist(), epsilon=0.0)
         for n in names}
     allp = np.vstack([R[n] for n in names])
     owner = np.concatenate([np.full(len(R[n]), i, dtype=np.int32) for i, n in enumerate(names)])
@@ -133,8 +164,13 @@ def hair_parts(arm, meshes):
     整件是上衣侧片；按名字算 hair 会把「胸口/脸壳互穿」记成头发撕裂（4 对、5.98mm）。
     同理，资产根本没有头发骨时，G7 的 hair 判据无处落，应该 SKIP 而不是假 OK。
     """
-    dom = _dominant(meshes)
     hb = {b.name for b in arm.data.bones if "hair" in b.name.lower()}
+    if not hb:
+        return []              # 无头发骨时判据无处落，不必遍历所有件顶点统计主导骨
+    hair_objs = [m for m in meshes if ps.klass(m.name) == "hair"]
+    if not hair_objs:
+        return []
+    dom = _dominant(hair_objs)
     return [n for n, b in dom.items() if ps.klass(n) == "hair" and b in hb]
 
 
@@ -153,30 +189,57 @@ def cells(arm, meshes, L, T, plan, stuck=None, *, hair_names=None):
     for nm in set(L["A"].tolist()):
         if ps.klass(nm) == "hair" and nm not in hair_names:
             kl[L["A"] == nm] = "skin"
+    # 预分组：每个姿态只做按件 gather + 批量叉积/点积，不再逐链接调 np.cross/np.dot。
+    # 旧实现对每格 × 每链接（通常数千条）在 Python 里调 numpy，莲门禁 profile 中 cells 1.87s。
+    m = len(L["A"])
+    a_groups = []
+    for nm in dict.fromkeys(L["A"].tolist()):
+        sel = np.where(L["A"] == nm)[0]
+        a_groups.append((nm, sel, L["AI"][sel].astype(np.int64)))
+    b_groups = []
+    for nm in dict.fromkeys(L["B"].tolist()):
+        sel = np.where(L["B"] == nm)[0]
+        tri = T[nm][L["BT"][sel].astype(np.int64)].astype(np.int64)
+        b_groups.append((nm, sel, tri))
+    bc_all = L["BC"].astype(np.float64)
+    sd_old = L["SD"]
+    is_stuck = np.zeros(m, dtype=bool)
+    if stuck:
+        for nm, mask in stuck.items():
+            sel = L["A"] == nm
+            if sel.any():
+                is_stuck[sel] = mask[L["AI"][sel]]
     for bone, ax, az in plan:
         if not ps._pose2(arm, bone, ax, az):
             continue
         cur = _cur(meshes)
-        sd1 = L["SD"].copy()
-        for i in range(len(L["A"])):
-            an, bn = L["A"][i], L["B"][i]
-            t = T[bn][L["BT"][i]]
-            v0, v1, v2 = cur[bn][t[0]], cur[bn][t[1]], cur[bn][t[2]]
-            n = np.cross(v1 - v0, v2 - v0)
-            ln = np.linalg.norm(n)
-            if ln < 1e-12:
+        sd1 = sd_old.copy()
+        src = np.empty((m, 3), dtype=np.float64)
+        for nm, sel, ai in a_groups:
+            src[sel] = cur[nm][ai]
+        for nm, sel, tri in b_groups:
+            if not len(sel):
                 continue
-            n /= ln
-            q = L["BC"][i][0] * v0 + L["BC"][i][1] * v1 + L["BC"][i][2] * v2
-            sd1[i] = float(np.dot(cur[an][L["AI"][i]] - q, n))
-        flip = np.sign(sd1) != np.sign(L["SD"])
+            vv = cur[nm][tri].astype(np.float64)          # (k, 3, 3)
+            v0, v1, v2 = vv[:, 0], vv[:, 1], vv[:, 2]
+            e1 = v1 - v0
+            e2 = v2 - v0
+            n = np.empty_like(e1)
+            n[:, 0] = e1[:, 1] * e2[:, 2] - e1[:, 2] * e2[:, 1]
+            n[:, 1] = e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2]
+            n[:, 2] = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+            ln = np.sqrt((n * n).sum(axis=1))
+            ok = ln >= 1e-12
+            if not ok.any():
+                continue
+            n = n / np.where(ok, ln, 1.0)[:, None]
+            b = bc_all[sel]
+            q = b[:, 0:1] * v0 + b[:, 1:2] * v1 + b[:, 2:3] * v2
+            d = ((src[sel] - q) * n).sum(axis=1)
+            d = np.where(ok, d, sd_old[sel].astype(np.float64))
+            sd1[sel] = d.astype(sd_old.dtype)
+        flip = np.sign(sd1) != np.sign(sd_old)
         depth = np.where(flip, np.abs(sd1) * 1000.0, 0.0)
-        is_stuck = np.zeros(len(L["A"]), dtype=bool)
-        if stuck:
-            for nm, mask in stuck.items():
-                sel = L["A"] == nm
-                if sel.any():
-                    is_stuck[sel] = mask[L["AI"][sel]]
         k = int(np.argmax(depth)) if len(depth) else 0
         res.append({"bone": bone, "x": ax, "z": az,
                     "flips": int(flip.sum()),

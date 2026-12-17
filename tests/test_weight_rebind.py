@@ -302,6 +302,63 @@ def test_geo_chain_bones_refuses_ambidextrous_or_torso():
     assert w.geo_chain_bones(list(seg2), seg2, [[0.05, 0, 0]] * 3 + [[0.5, 0.5, 0.05]] * 3) is None
 
 
+def test_plan_part_batch_matches_pointwise_reference():
+    """向量化 plan_part 必须与逐点 reclaim_weights 同口径（顺序/权重/截断逐项对齐）。"""
+    rng = np.random.default_rng(20261217)
+    seg = {
+        "DEF-spine": (np.array([0.0, 0.0, 0.4]), np.array([0.0, 0.0, 0.7])),
+        "DEF-upper_arm.L": (np.array([0.1, 0.0, 0.75]), np.array([0.4, 0.0, 0.75])),
+        "DEF-forearm.L": (np.array([0.4, 0.0, 0.75]), np.array([0.7, 0.0, 0.75])),
+        "DEF-thigh.L": (np.array([0.1, 0.0, 0.45]), np.array([0.1, 0.0, 0.05])),
+        "DEF-head": (np.array([0.0, 0.0, 0.95]), np.array([0.0, 0.0, 1.0])),
+        "DEF-foot.L": (np.array([0.1, 0.0, 0.02]), np.array([0.12, 0.0, 0.0])),
+        "zero": (np.array([0.1, 0.1, 0.1]), np.array([0.1, 0.1, 0.1])),  # 零长骨段
+    }
+    pts = rng.uniform([-0.2, -0.2, -0.05], [0.9, 0.2, 1.1], size=(300, 3))
+    targets = ["DEF-spine", "DEF-upper_arm.L", "zero", "DEF-head", "DEF-thigh.L", "DEF-foot.L"]
+    for k in (1, 3, 4, 8):
+        for power in (4.0, 8.0):
+            for cutoff in (0.0, 0.01, 0.05):
+                got = w.plan_part(pts, targets, seg, k=k, power=power, cutoff=cutoff)
+                ref = [w.reclaim_weights(p, targets, seg, k=k, power=power, cutoff=cutoff) for p in pts]
+                assert len(got) == len(ref) == len(pts)
+                for i, (g, r) in enumerate(zip(got, ref)):
+                    assert [n for n, _ in g] == [n for n, _ in r], (k, power, cutoff, i, g, r)
+                    for (_, gw), (_, rw) in zip(g, r):
+                        assert abs(gw - rw) < 2e-9, (k, power, cutoff, i, gw, rw)
+    assert w.plan_part(pts[:0], targets, seg) == []
+    assert w.plan_part(pts[:3], [], seg) == [[], [], []]
+
+
+def test_shared_seg_matrix_matches_legacy_geometry_paths():
+    """共享距离矩阵缓存必须与各函数自带 _seg_dists 的旧路径逐项同结果。"""
+    rng = np.random.default_rng(20261218)
+    bones = ["DEF-spine", "DEF-head", "DEF-upper_arm.L", "DEF-forearm.L",
+             "DEF-upper_arm.R", "DEF-forearm.R", "DEF-thigh.L", "DEF-thigh.R"]
+    seg = {}
+    for b in bones:
+        z = 0.95 if "head" in b else (0.55 if "thigh" in b else 0.72)
+        seg[b] = (np.array([0.0, 0.0, z]), np.array([0.25 if b.endswith(".L") else -0.25, 0.0, z]))
+    seg["DEF-spine"] = (np.array([0.0, 0.0, 0.35]), np.array([0.0, 0.0, 0.85]))
+    pts = rng.uniform([-0.35, -0.2, 0.3], [0.35, 0.2, 1.05], size=(400, 3))
+    dist = w._seg_matrix(pts, bones, seg)
+    legacy = np.stack([w._seg_dists(pts, *seg[n]) for n in bones], axis=1)
+    assert float(np.abs(dist - legacy).max()) < 1e-12
+    wl = set(bones)
+    plan = w.plan_part(pts[:120], wl, seg, k=3, power=4.0, cutoff=0.01)
+    H = 1.0
+    assert w.arm_geometry_from_points(pts, seg, H, lat=0, dist=dist, dist_names=bones) == \
+        w.arm_geometry_from_points(pts, seg, H, lat=0)
+    assert w.prune_opposite_side(wl, pts, seg, dist=dist, dist_names=bones) == \
+        w.prune_opposite_side(wl, pts, seg)
+    assert w.side_gate_plan(plan, pts[:120], seg, dist=dist[:120], dist_names=bones) == \
+        w.side_gate_plan(plan, pts[:120], seg)
+    assert w.geo_zone_bones(bones, seg, pts, H, dist=dist, dist_names=bones) == \
+        w.geo_zone_bones(bones, seg, pts, H)
+    assert w.geo_chain_bones(bones, seg, pts, dist=dist, dist_names=bones) == \
+        w.geo_chain_bones(bones, seg, pts)
+
+
 def test_mix_share_clamps_and_power():
     assert w.mix_share(-1.0, 0.0, 10.0) == 0.0
     assert w.mix_share(11.0, 0.0, 10.0) == 1.0

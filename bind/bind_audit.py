@@ -142,13 +142,27 @@ def audit_weights(arm, meshes):
     for o in meshes:
         wl = wr.whitelist_union(o, names)
         n_off = 0
-        for v in o.data.vertices:
-            s = sum(g.weight for g in v.groups)
-            sums.append(s)
-            if wl:
-                gs = [(o.vertex_groups[g.group].name, g.weight) for g in v.groups]
-                if wr.far_ratio(gs, wl) > rp.WEIGHT_OFFZONE_LIFT:
+        vgn = [g.name for g in o.vertex_groups]
+        if wl:
+            # 显式循环 + 预取组名：旧写法每顶点建生成器/列表并反复 o.vertex_groups[idx]，
+            # 25k 顶点在莲 audit profile 0.45s；这里与 sum/far_ratio 口径逐项一致。
+            for v in o.data.vertices:
+                tot = 0.0
+                far = 0.0
+                for g in v.groups:
+                    w = g.weight
+                    tot += w
+                    if vgn[g.group] not in wl:
+                        far += w
+                sums.append(tot)
+                if tot > 0 and (far / tot) > rp.WEIGHT_OFFZONE_LIFT:
                     n_off += 1
+        else:
+            for v in o.data.vertices:
+                tot = 0.0
+                for g in v.groups:
+                    tot += g.weight
+                sums.append(tot)
         if n_off:
             off_parts.append({"part": o.name, "n": n_off})
         off += n_off

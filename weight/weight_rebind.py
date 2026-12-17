@@ -402,14 +402,90 @@ def reclaim_weights(p, targets, seg, k=3, power=4.0, cutoff=0.0):
     return [(n, w / s0) for n, w in inv]
 
 
+def _seg_matrix(P, names, seg):
+    """点云到多骨段的距离矩阵 (N,T)，float64；按块广播，内存峰值与 N×T 同阶（只多一块）。"""
+    import numpy as np
+    P = np.asarray(P, dtype=float)
+    T = len(names)
+    if len(P) == 0 or T == 0:
+        return np.zeros((len(P), T), dtype=float)
+    A = np.asarray([seg[nm][0] for nm in names], dtype=float)       # (T,3)
+    B = np.asarray([seg[nm][1] for nm in names], dtype=float)
+    ab = B - A
+    den = (ab * ab).sum(axis=1)                                     # (T,)
+    small = den < 1e-12                                             # 与 _pdist 零长骨段判据一致
+    inv_den = np.where(small, 1.0, den)
+    D = np.empty((len(P), T), dtype=float)
+    # 广播块大小：按 T 限幅，rigify 500 骨 × 大件也不会一次展开成数百 MB 中间量
+    CH = max(64, min(2048, 2_000_000 // max(1, T * 3)))
+    for s in range(0, len(P), CH):
+        pb = P[s:s + CH]
+        rel = pb[:, None, :] - A[None, :, :]                         # (b,T,3)
+        dots = (rel * ab[None, :, :]).sum(axis=2)
+        t = np.where(small[None, :], 0.0, np.clip(dots / inv_den[None, :], 0.0, 1.0))
+        diff = rel - t[:, :, None] * ab[None, :, :]
+        D[s:s + CH] = np.sqrt((diff * diff).sum(axis=2))
+    return D
+
+
+def _plan_part_block(P, names, seg, kk, power, cutoff):
+    """一批顶点的向量化权重计划（语义与逐点 `reclaim_weights` 逐项一致）。"""
+    import numpy as np
+    n = len(P)
+    T = len(names)
+    if T == 0:
+        return [[] for _ in range(n)]
+    D = _seg_matrix(P, names, seg)
+    W = 1.0 / np.maximum(D, 0.005) ** float(power)
+    order = np.argsort(D, axis=1, kind="stable")   # 稳定排序：等距时保留 seg 顺序，与 sorted 一致
+    out = []
+    if cutoff and cutoff > 0:
+        s0 = W.sum(axis=1, keepdims=True)
+        s0 = np.where(s0 > 0.0, s0, 1.0)
+        nw = W / s0
+        keep = nw >= float(cutoff)
+        any_keep = keep.any(axis=1)
+        for i in range(n):
+            js = order[i]
+            if not any_keep[i]:              # 全被截掉 → 只留最近骨 1.0（reclaim_weights 旧语义）
+                out.append([(names[int(js[0])], 1.0)])
+                continue
+            js = js[keep[i, js]]
+            w = W[i, js]
+            s1 = float(w.sum()) or 1.0
+            out.append([(names[int(j)], float(x)) for j, x in zip(js, w / s1)])
+    else:
+        top = order[:, :min(max(1, int(kk)), T)]
+        for i in range(n):
+            js = top[i]
+            w = W[i, js]
+            s0 = float(w.sum()) or 1.0
+            out.append([(names[int(j)], float(x)) for j, x in zip(js, w / s0)])
+    return out
+
+
 def plan_part(points, targets, seg, k=4, power=4.0, cutoff=0.0):
-    """整件权重计划（L1 确定性）：每点 `reclaim_weights` 一次，返回 [[(骨, w), ...], ...]。
+    """整件权重计划（L1 确定性）：返回 [[(骨, w), ...], ...]，与逐点 `reclaim_weights` 同口径。
 
     和 `fix()` 的差别：`fix` 只修**已有**权重（无权重顶点直接跳过，空件永远空）；
     这里从零开始给每个顶点算权重，所以「无骨架干拉建模」出来的件第一次绑就有满覆盖。
     纯函数：不碰 bpy，测试直接喂点列 + 骨段字典。`cutoff` 见 `reclaim_weights`。
+    实现按批（4096 点）向量化距离矩阵 + 稳定排序；原来逐点调 reclaim_weights 在莲 103
+    分件上产生 10 万次 _pdist/2 万次 sorted（rebuild profile 7.4s 热点）。
     """
-    return [reclaim_weights(p, targets, seg, k=k, power=power, cutoff=cutoff) for p in points]
+    import numpy as np
+    P = np.asarray(points, dtype=float)
+    if P.ndim != 2 or len(P) == 0:
+        return []
+    names = [nm for nm in seg if nm in targets]   # 保留 seg 插入序，等距时与 sorted 稳定序一致
+    if not names:
+        return [[] for _ in range(len(P))]
+    kk = max(1, int(k))
+    out = []
+    CH = 2048
+    for s in range(0, len(P), CH):
+        out.extend(_plan_part_block(P[s:s + CH], names, seg, kk, power, cutoff))
+    return out
 
 
 ARM_BONE_PREF = ("DEF-shoulder.", "DEF-upper_arm.", "DEF-forearm.", "DEF-hand.",
@@ -456,7 +532,8 @@ def _seg_dists(pts, a, b):
 WHOLE_BODY_SPAN_MIN = 0.75   # 件自身 z 跨度 ≥ 此比例 × 身高 → 合并全身件（不是拆出来的局部件）
 
 
-def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio=0.30):
+def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio=0.30,
+                             dist=None, dist_names=None):
     """件级几何判据（纯函数）：这件几何里**真的有手臂**。
 
     三条任一成立即放行臂骨：
@@ -481,17 +558,28 @@ def arm_geometry_from_points(pts, seg, char_h, *, lat=0, lo=0.60, hi=0.95, ratio
         return True
     if seg:
         allnames = list(seg)
-        armnames = [n for n in allnames if n.startswith(ARM_BONE_PREF)]
+        armnames = {n for n in allnames if n.startswith(ARM_BONE_PREF)}
         if not armnames:
             return False
+        if dist is not None and dist_names is not None:
+            dmap = {n: i for i, n in enumerate(dist_names)}
+            cols = [dmap[n] for n in allnames if n in dmap]
+            use_names = [n for n in allnames if n in dmap]
+            if not cols:
+                return False
+            D = dist[:, cols]
+            arm_mask = np.array([n in armnames for n in use_names], dtype=bool)
+            near = D.argmin(axis=1)
+            return float(arm_mask[near].mean()) >= ARM_SHARE_MIN
         D = np.stack([_seg_dists(pts, *seg[n]) for n in allnames], axis=1)
         near = D.argmin(axis=1)
-        arm_idx = {i for i, n in enumerate(allnames) if n in armnames}
-        return float(np.isin(near, list(arm_idx)).mean()) >= ARM_SHARE_MIN
+        arm_mask = np.array([n in armnames for n in allnames], dtype=bool)
+        return float(arm_mask[near].mean()) >= ARM_SHARE_MIN
     return band_span >= ratio * char_h
 
 
-def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30, *, pts=None, seg=None, lat=0):
+def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30, *, pts=None, seg=None, lat=0,
+                    dist=None, dist_names=None):
     """这件几何里**真的有手臂**（bpy 包装：取世界坐标点云后交 `arm_geometry_from_points`）。
 
     为什么（ADR §二十.29）：合并成一件的全身皮肤（matsuri `Matsuri_Body` 26745 顶点）
@@ -505,13 +593,14 @@ def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30, *, pts=None, seg=N
         import numpy as np
         mw = ob.matrix_world
         pts = np.array([(mw @ v.co)[:] for v in ob.data.vertices], dtype=float)
-    return arm_geometry_from_points(pts, seg, char_h, lat=lat, lo=lo, hi=hi, ratio=ratio)
+    return arm_geometry_from_points(pts, seg, char_h, lat=lat, lo=lo, hi=hi, ratio=ratio,
+                                    dist=dist, dist_names=dist_names)
 
 
 SIDE_VOTE_MIN = 0.10   # 最近骨投票 ≤ 它（或 ≥ 1−它）→ 件是单侧的，摘掉对侧骨
 
 
-def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN):
+def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN, *, dist=None, dist_names=None):
     """件级左右隔离（纯函数）：最近骨投票几乎全在一侧时，摘掉对侧的 `.L`/`.R` 骨。
 
     为什么（2026-12-17 莲 Tripo 103 分件实测）：件名认不出左右（`tripo_part_9`）时
@@ -524,7 +613,14 @@ def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN):
     sided = [n for n in seg if n.endswith(".L") or n.endswith(".R")]
     if len(pts) == 0 or len(sided) < 2:
         return wl
-    D = np.stack([_seg_dists(pts, *seg[n]) for n in sided], axis=1)
+    if dist is not None and dist_names is not None:
+        dmap = {n: i for i, n in enumerate(dist_names)}
+        cols = [dmap[n] for n in sided if n in dmap]
+        if len(cols) < 2:
+            return wl
+        D = dist[:, cols]
+    else:
+        D = np.stack([_seg_dists(pts, *seg[n]) for n in sided], axis=1)
     near = D.argmin(axis=1)
     is_l = np.array([n.endswith(".L") for n in sided])
     lshare = float(is_l[near].mean())
@@ -539,7 +635,7 @@ def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN):
 
 SIDE_GATE_MINORITY = 0.20   # 件内「最近左右骨在对侧」的顶点占比 ≤ 此值 → 可视作单侧件，逐顶点门控
 
-def side_gate_plan(plan, pts, seg, minority=SIDE_GATE_MINORITY):
+def side_gate_plan(plan, pts, seg, minority=SIDE_GATE_MINORITY, *, dist=None, dist_names=None):
     """单侧件的逐顶点左右门控（纯函数）：顶点明确在右侧，就摘掉它身上所有 `.L` 骨零头。
 
     为什么（2026-12-17 莲 Tripo 103 分件 + 软截断实测）：无档件走全集骨距离赋权，软截断
@@ -560,8 +656,17 @@ def side_gate_plan(plan, pts, seg, minority=SIDE_GATE_MINORITY):
     R = [n for n in seg if n.endswith(".R")]
     if not L or not R:
         return plan
-    dL = np.min(np.stack([_seg_dists(pts, *seg[n]) for n in L], axis=1), axis=1)
-    dR = np.min(np.stack([_seg_dists(pts, *seg[n]) for n in R], axis=1), axis=1)
+    if dist is not None and dist_names is not None:
+        dmap = {n: i for i, n in enumerate(dist_names)}
+        cL = [dmap[n] for n in L if n in dmap]
+        cR = [dmap[n] for n in R if n in dmap]
+        if not cL or not cR:
+            return plan
+        dL = np.min(dist[:, cL], axis=1)
+        dR = np.min(dist[:, cR], axis=1)
+    else:
+        dL = np.min(np.stack([_seg_dists(pts, *seg[n]) for n in L], axis=1), axis=1)
+        dR = np.min(np.stack([_seg_dists(pts, *seg[n]) for n in R], axis=1), axis=1)
     isL = dL < dR
     share = float(isL.mean())
     if min(share, 1.0 - share) > minority:
@@ -595,7 +700,8 @@ def _head_bone_name(bones, seg):
     return max(pool, key=lambda b: float(seg[b][1][2]))
 
 
-def geo_zone_bones(bones, seg, pts, H, *, share_min=HEAD_SHARE_MIN, radius=HEAD_RADIUS):
+def geo_zone_bones(bones, seg, pts, H, *, share_min=HEAD_SHARE_MIN, radius=HEAD_RADIUS,
+                   dist=None, dist_names=None):
     """件名认不出时的几何兜底分区（纯函数）：与头骨贴近的件整件归 {头骨}，其余返回 None。
 
     为什么（2026-12-17 莲 Tripo 103 分件 + 实际渲染）：`zone_bones("tripo_part_*")` 返回
@@ -614,8 +720,14 @@ def geo_zone_bones(bones, seg, pts, H, *, share_min=HEAD_SHARE_MIN, radius=HEAD_
     hb = _head_bone_name(bones, seg)
     if hb is None:
         return None
-    a, b = seg[hb]
-    d = _seg_dists(pts, a, b)
+    if dist is not None and dist_names is not None:
+        idx = dist_names.index(hb) if hb in dist_names else None
+        if idx is None:
+            return None
+        d = dist[:, idx]
+    else:
+        a, b = seg[hb]
+        d = _seg_dists(pts, a, b)
     if float((d <= float(radius) * float(H)).mean()) >= float(share_min):
         return {hb}
     return None
@@ -626,7 +738,7 @@ GEO_CHAIN_OPPOSITE_MAX = 0.10  # 对侧同链（arm.L↔arm.R / leg.L↔leg.R）
 
 
 def geo_chain_bones(bones, seg, pts, *, share_min=GEO_CHAIN_SHARE_MIN,
-                    opposite_max=GEO_CHAIN_OPPOSITE_MAX):
+                    opposite_max=GEO_CHAIN_OPPOSITE_MAX, dist=None, dist_names=None):
     """无档件（件名认不出、且未被头区兜底收走）的肢体链几何锁定（纯函数）。
 
     为什么（2026-12-17 莲 103 分件实测）：tripo_part_27（136 顶点，z 0.72–0.88 的垂挂件）
@@ -647,10 +759,27 @@ def geo_chain_bones(bones, seg, pts, *, share_min=GEO_CHAIN_SHARE_MIN,
     names = [n for n in bones if n in seg]
     if not names:
         return None
-    D = np.stack([_seg_dists(pts, *seg[n]) for n in names], axis=1)
-    near = np.asarray(names, dtype=object)[D.argmin(axis=1)]
-    cnt = Counter(chain_of_bone(str(n)) for n in near)
-    top, topn = cnt.most_common(1)[0]
+    if dist is not None and dist_names is not None:
+        dmap = {n: i for i, n in enumerate(dist_names)}
+        cols = [dmap[n] for n in names if n in dmap]
+        use_names = [n for n in names if n in dmap]
+        if not cols:
+            return None
+        D = dist[:, cols]
+        names = use_names
+    else:
+        D = np.stack([_seg_dists(pts, *seg[n]) for n in names], axis=1)
+    # 最近骨投票按「骨索引 → 链」bincount 聚合：旧写法对每个顶点重复 chain_of_bone(str)，
+    # 莲 103 件产生 1.3 万次链判定（profile 0.4s），且 near 的 object 数组逐顶点建。
+    chains = [chain_of_bone(str(n)) for n in names]
+    uniq = list(dict.fromkeys(chains))
+    ci = {c: i for i, c in enumerate(uniq)}
+    bone_ci = np.array([ci[c] for c in chains], dtype=np.int64)
+    near_idx = D.argmin(axis=1)
+    counts = np.bincount(bone_ci[near_idx], minlength=len(uniq))
+    top_i = int(counts.argmax())
+    top = uniq[top_i]
+    topn = int(counts[top_i])
     if topn / float(len(pts)) < float(share_min):
         return None
     if top == "torso":
@@ -662,7 +791,8 @@ def geo_chain_bones(bones, seg, pts, *, share_min=GEO_CHAIN_SHARE_MIN,
     if kind not in ("arm", "leg") or not side:
         return None
     opp = "%s.%s" % (kind, "L" if side == "R" else "R")
-    if cnt.get(opp, 0) / float(len(pts)) > float(opposite_max):
+    oppn = int(counts[ci[opp]]) if opp in ci else 0
+    if oppn / float(len(pts)) > float(opposite_max):
         return None
     out = {n for n in names if chain_of_bone(n) == top}
     return out or None
@@ -877,6 +1007,10 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
     for o in meshes:
         bdec = "role"
         pts = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices], dtype=float)
+        # 一件一份共享距离矩阵：arm_in_geometry / prune_opposite_side / geo_zone / geo_chain
+        # / side_gate_plan 原来各自重算（莲 profile 里 _seg_dists 6000+ 次、rebuild 几何段 0.7s）。
+        _dnames = list(seg)
+        _Dpart = _seg_matrix(pts, _dnames, seg)
         side_check = part_side(pts, o.name, rig) if trace_path or semantic else None
         if feats is not None:
             p = feats.get(o.name) or {}
@@ -917,27 +1051,28 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
             stat.setdefault("no_zone", []).append(o.name)
             if not semantic:
                 # 无档件先过「头区几何兜底」：头像/头发/五官/发饰归 head，不再被 chest/neck 抢走
-                _gz = geo_zone_bones(bones, seg, pts, _char_h)
+                _gz = geo_zone_bones(bones, seg, pts, _char_h, dist=_Dpart, dist_names=_dnames)
                 if _gz:
                     wl = _gz
                     stat.setdefault("geo_zone", []).append((o.name, sorted(_gz)))
                 else:
                     # 非头区无档件再过「肢体链锁定」：单一肢体链多数投票 → 只留该链，
                     # 防跨链混权（莲 tripo_part_27 forearm.R+spine.006 6.77×）
-                    _gc = geo_chain_bones(bones, seg, pts)
+                    _gc = geo_chain_bones(bones, seg, pts, dist=_Dpart, dist_names=_dnames)
                     if _gc:
                         wl = _gc
                         stat.setdefault("geo_chain", []).append((o.name, sorted(_gc)))
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
         allow_arm = ((len(pts) and _role == "cloth_upper" and arm_reach(
             float(pts[:, _lat].max() - pts[:, _lat].min()), _char_h))
-            or arm_in_geometry(o, _char_h, pts=pts, seg=seg, lat=_lat))
+            or arm_in_geometry(o, _char_h, pts=pts, seg=seg, lat=_lat,
+                               dist=_Dpart, dist_names=_dnames))
         if trace_path:
             before_filter = set(wl)
         wl = strip_arm_bones(o.name, wl, _role, allow_arm=allow_arm,
                              semantic_bones=rig["bones"] if semantic and rig["profile"] == "generic" else None)
         _wl_pre = wl
-        wl = prune_opposite_side(wl, pts, seg)
+        wl = prune_opposite_side(wl, pts, seg, dist=_Dpart, dist_names=_dnames)
         if len(wl) != len(_wl_pre):
             stat.setdefault("side_pruned", []).append(o.name)
         if trace_path:
@@ -964,7 +1099,7 @@ def rebuild(arm, meshes, out_path, *, k=4, power=REBUILD_POWER, smooth=0, cutoff
                 method = "distance"
             plan = plan_part(pts, wl, seg, k=k, power=power, cutoff=cutoff)
             if side_gate:
-                _gated = side_gate_plan(plan, pts, seg)
+                _gated = side_gate_plan(plan, pts, seg, dist=_Dpart, dist_names=_dnames)
                 if _gated is not plan:
                     plan = _gated
                     stat.setdefault("side_gated", []).append(o.name)

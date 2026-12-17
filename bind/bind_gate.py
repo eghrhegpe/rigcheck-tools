@@ -832,12 +832,17 @@ def main(argv=None) -> int:
     good = 0
     worst = None
     stuck = {}          # 件名 -> 权重和<0.9 的顶点位掩码（G7 用来分「拖动」与「卡住」）
+    deform_set = set(deform)
     for m in meshes:
         names = [g.name for g in m.vertex_groups]
+        is_def = [nm in deform_set for nm in names]
         zero = 0
         for v in m.data.vertices:
-            s = sum(gr.weight for gr in v.groups
-                    if names[gr.group] in deform and gr.weight > 0)
+            s = 0.0
+            for gr in v.groups:                 # 显式循环：25k 顶点逐点 sum(generator) 在莲门禁占比明显
+                w = gr.weight
+                if w > 0 and is_def[gr.group]:
+                    s += w
             if s > 1e-4:
                 good += 1
             else:
@@ -856,11 +861,13 @@ def main(argv=None) -> int:
     # G9 骨架摊派（2026-12-09 加）：带权重的骨必须挂在带权重的骨下，否则引擎摊派时冻结
     wcnt = {}
     for m in meshes:
-        gname = {g.index: g.name for g in m.vertex_groups}
+        gname = [g.name for g in m.vertex_groups]
+        ng = len(gname)
         for v in m.data.vertices:
             for gr in v.groups:
                 if gr.weight > 0:
-                    nm = gname.get(gr.group)
+                    gi = gr.group
+                    nm = gname[gi] if gi < ng else None
                     wcnt[nm] = wcnt.get(nm, 0) + 1
     bones_all = {b.name for b in arm.data.bones}
     parent_of = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
@@ -929,15 +936,20 @@ def main(argv=None) -> int:
             continue
         nb = 0
         tot = {}
-        gi = {g.index: g.name for g in m.vertex_groups}
+        gi = [g.name for g in m.vertex_groups]
+        ngi = len(gi)
         for v in m.data.vertices:
-            live = [g for g in v.groups if g.weight > 1e-3]
-            if len(live) <= 1:
+            live_n = 0
+            for g in v.groups:
+                w = g.weight
+                if w > 1e-3:
+                    live_n += 1
+                    gidx = g.group
+                    nm = gi[gidx] if gidx < ngi else None
+                    if nm:
+                        tot[nm] = tot.get(nm, 0.0) + float(w)
+            if live_n <= 1:
                 nb += 1
-            for g in live:
-                nm = gi.get(g.group)
-                if nm:
-                    tot[nm] = tot.get(nm, 0.0) + float(g.weight)
         rigid_rows.append((m.name, nb, n))
         s = sum(tot.values())
         dom_bone = max(tot, key=tot.get) if tot else ""

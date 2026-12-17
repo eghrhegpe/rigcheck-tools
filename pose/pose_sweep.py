@@ -119,7 +119,7 @@ def _tpose_jump(arm, meshes):
             continue
         e2 = e[k]
         L = np.linalg.norm(cur[o.name][e2[:, 0]] - cur[o.name][e2[:, 1]], axis=1)
-        r = float(np.quantile(L / b[k], 0.999))
+        r = float(mm.quantile(L / b[k], 0.999))
         c = klass(o.name)
         best[c] = max(best[c], r)
     _clear(arm)
@@ -144,6 +144,34 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
     # 那是网格噪声不是形变（第一轮扫出 leg 28× 就是这么来的）
     base = {n: np.linalg.norm(rest[n][e[:, 0]] - rest[n][e[:, 1]], axis=1) for n, e in edges.items()}
     keep = {n: mm.keep_mask(b) for n, b in base.items()}
+    # 把所有件的有效边拼成一套全局边集（顶点按 edges 顺序偏移）：每个姿态只需一次
+    # gather+norm，而不是 103 件逐件调用（原来每格 103 次 numpy 小调用）。
+    part_items = []
+    off = 0
+    for n, e in edges.items():
+        k = keep[n]
+        if not k.any():
+            continue
+        e2 = e[k]
+        b0 = base[n][k]
+        part_items.append((n, e2, b0, off, off + len(e2)))
+        off += len(e2)
+    edge_order = list(edges)
+    vert_off = {}
+    vo = 0
+    for n in edge_order:
+        vert_off[n] = vo
+        vo += len(rest[n])
+    if part_items:
+        E0 = np.concatenate([e2[:, 0] + vert_off[n] for n, e2, _b0, _lo, _hi in part_items])
+        E1 = np.concatenate([e2[:, 1] + vert_off[n] for n, e2, _b0, _lo, _hi in part_items])
+        base_all = np.concatenate([b0 for _n, _e2, b0, _lo, _hi in part_items])
+        mid_all = np.concatenate([0.5 * (rest[n][e2[:, 0]] + rest[n][e2[:, 1]])
+                                  for n, e2, _b0, _lo, _hi in part_items])
+    else:
+        E0 = E1 = np.zeros(0, dtype=np.int64)
+        base_all = np.zeros(0)
+        mid_all = np.zeros((0, 3))
     rows = []
     for bone in bones:
         if bone not in arm.pose.bones:
@@ -156,23 +184,22 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0):
                 if not _pose2(arm, bone, ax, az):
                     continue
                 cur = {o.name: _co(o) for o in meshes}
-                for n, e in edges.items():
-                    k = keep[n]
-                    if not k.any():
-                        continue
-                    e2 = e[k]
-                    L = np.linalg.norm(cur[n][e2[:, 0]] - cur[n][e2[:, 1]], axis=1)
-                    r = L / base[n][k]
-                    b0 = base[n][k]
+                if not part_items:
+                    continue
+                cat = np.concatenate([cur[n] for n in edge_order])
+                L_all = np.linalg.norm(cat[E0] - cat[E1], axis=1)
+                for n, e2, b0, lo, hi in part_items:
+                    L = L_all[lo:hi]
+                    r = L / b0
                     # 尖刺口径交给内核（ADR §十六/§二十.9）：比>2.5 且 伸长>10mm
                     sp = int(((r > mm.SPIKE_RATIO) & (L - b0 > mm.SPIKE_ABS_MM * 1e-3)).sum())
                     i = int(r.argmax())
-                    mid = 0.5 * (rest[n][e2[i, 0]] + rest[n][e2[i, 1]])
+                    mid = mid_all[lo + i]
                     rows.append({"bone": bone, "x": ax, "z": az, "part": n,
                                  "class": klass(n), "ratio": round(float(r.max()), 3),
-                                 "p999": round(float(np.quantile(r, mm.P999_Q)), 3),
+                                 "p999": round(float(mm.quantile(r, mm.P999_Q)), 3),
                                  "els": round(float(np.abs(r - 1.0).mean()), 4),
-                                 "abs_p999_mm": round(float(np.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
+                                 "abs_p999_mm": round(float(mm.quantile((L - b0) * 1000.0, mm.P999_Q)), 2),
                                  "abs_max_mm": round(float((L - b0).max() * 1000.0), 2),
                                  "spikes": sp,
                                  "n": int(len(r)),
