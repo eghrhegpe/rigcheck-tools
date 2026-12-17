@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6390,
-  "total_lines": 42271
+  "active_lines": 6393,
+  "total_lines": 40727
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -1188,6 +1188,10 @@
    "cls": "证据",
    "lines": 288
   },
+  "docs/2026-12-14-gsd_region_review.md": {
+   "cls": "证据",
+   "lines": 63
+  },
   "docs/2026-12-15-asset_acceptance_matrix.md": {
    "cls": "现役",
    "lines": 267
@@ -1206,7 +1210,7 @@
   },
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
-   "lines": 69
+   "lines": 72
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
@@ -1527,66 +1531,6 @@
   "docs/901-贴图存放与命名规则_2026-12-14.md": {
    "cls": "证据",
    "lines": 192
-  },
-  "docs/902-服装网格语义现实与拆分策略_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 82
-  },
-  "docs/903-面级资产基线part_manifest_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 108
-  },
-  "docs/904-语义词典与几何候选规则_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/905-语义区域层与G3契约_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 111
-  },
-  "docs/906-审核工作台P0面号保真门_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 98
-  },
-  "docs/907-区域审查工作台P2lite_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 54
-  },
-  "docs/908-区域审查工作台P0b与六视图_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 151
-  },
-  "docs/909-门禁构成与对象_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 266
-  },
-  "docs/910-G3.1人工语义裁决_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 140
-  },
-  "docs/911-蕾娜结构候选与全身资产事实_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 85
-  },
-  "docs/912-layer_ontology_v2与对象层修正_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 107
-  },
-  "docs/913-上方向轴纠错与脚部头部候选_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 93
-  },
-  "docs/914-尺寸读数接入语义裁决旁证_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 95
-  },
-  "docs/915-SelectionMode_P0与Override链路_2026-12-14.md": {
-   "cls": "证据",
-   "lines": 86
-  },
-  "docs/916-SelectionMode交互可信与蕾娜v2_2026-12-15.md": {
-   "cls": "证据",
-   "lines": 60
   },
   "docs/917-左右不对称检测与可判定夹具_2026-12-15.md": {
    "cls": "证据",
