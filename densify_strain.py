@@ -19,6 +19,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
 import bmesh
 import numpy as np
 from mathutils import Matrix
@@ -45,40 +46,21 @@ for o in bpy.data.objects:
     o.hide_set(False)
     o.hide_viewport = False
 
-PAR = [n for n in ("thigh_parent.L", "thigh_parent.R") if arm.pose.bones.get(n)]
-stored = {n: arm.pose.bones[n].get("IK_FK") for n in PAR}
-for n in PAR:
-    arm.pose.bones[n]["IK_FK"] = 0.0
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
-
-
-def snap():
-
-    return vert_map(ms)   # 唯一实现：core/eval.py
+PAR, stored = zero_thigh_parent_ik_fk(arm)
+reset_pose(arm)
 
 
 
-REST = snap()
+REST = vert_map(ms)
 ik = arm.pose.bones.get(f"foot_ik.{SIDE}")
 if ik and MM:
     ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ ik.matrix
 bpy.context.view_layer.update()
-CUR = snap()
-for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update()
+CUR = vert_map(ms)
+reset_pose(arm)
 
 # 选网格：本侧脚/胫权重最多
-target, best = None, -1
-for m in ms:
-    gi = {g.index for g in m.vertex_groups if g.name in (f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}")}
-    if not gi:
-        continue
-    n = sum(1 for v in m.data.vertices if any(g.group in gi and g.weight > 0.2 for g in v.groups))
-    if n > best:
-        target, best = m, n
+target = pick_leg_mesh(ms, SIDE)
 if target is None:
     print("NO_TARGET_MESH", file=sys.stderr)
     raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）

@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""core.foot_pose 共享实现（假 bpy/mathutils 纯 Python 测）。"""
+from __future__ import annotations
+import sys, types
+from pathlib import Path
+from types import SimpleNamespace
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+
+class _PB(dict):
+    def __init__(self, name, ik=0.3):
+        super().__init__({"IK_FK": ik}); self.name = name; self.matrix_basis = "old"
+
+
+def test_foot_pose_helpers():
+    from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh
+    class _Bones(dict):
+        def __iter__(self): return iter(self.values())
+    bones = _Bones({"thigh_parent.L": _PB("thigh_parent.L", 0.4), "thigh_parent.R": _PB("thigh_parent.R", 0.6),
+                    "other": _PB("other", 0.9)})
+    arm = SimpleNamespace(pose=SimpleNamespace(bones=bones))
+    par, stored = zero_thigh_parent_ik_fk(arm)
+    assert par == ["thigh_parent.L", "thigh_parent.R"]
+    assert stored == {"thigh_parent.L": 0.4, "thigh_parent.R": 0.6}
+    assert bones["thigh_parent.L"]["IK_FK"] == 0.0 and bones["thigh_parent.R"]["IK_FK"] == 0.0
+    assert bones["other"]["IK_FK"] == 0.9
+
+    updates = []
+    fake_bpy = types.ModuleType("bpy")
+    fake_bpy.context = SimpleNamespace(view_layer=SimpleNamespace(update=lambda: updates.append(1)))
+    fm = types.ModuleType("mathutils"); fm.Matrix = SimpleNamespace(Identity=lambda n: ("I", n))
+    old_b, old_m = sys.modules.get("bpy"), sys.modules.get("mathutils")
+    sys.modules["bpy"], sys.modules["mathutils"] = fake_bpy, fm
+    try:
+        reset_pose(arm)
+    finally:
+        if old_b is None: sys.modules.pop("bpy", None)
+        else: sys.modules["bpy"] = old_b
+        if old_m is None: sys.modules.pop("mathutils", None)
+        else: sys.modules["mathutils"] = old_m
+    assert updates == [1]
+    assert all(pb.matrix_basis == ("I", 4) for pb in bones.values())
+
+    def mesh(name, groups, verts):
+        vgs = [SimpleNamespace(index=i, name=n) for i, n in enumerate(groups)]
+        vv = [SimpleNamespace(groups=[SimpleNamespace(group=g, weight=w) for g, w in vs]) for vs in verts]
+        return SimpleNamespace(name=name, vertex_groups=vgs, data=SimpleNamespace(vertices=vv))
+    m1 = mesh("m1", ["DEF-foot.L"], [[(0, 0.5)]])           # 1 个有效点
+    m2 = mesh("m2", ["DEF-foot.L", "DEF-shin.L"], [[(0, 0.3)], [(1, 0.8)], [(0, 0.1)]])  # 2 个有效点
+    m3 = mesh("m3", ["DEF-foot.R"], [[(0, 0.9)]])           # 无本侧组
+    assert pick_leg_mesh([m1, m2, m3], "L") is m2
+    assert pick_leg_mesh([m1], "R") is None
+    assert pick_leg_mesh([m3], "R") is m3
+
+
+CASES = [("IK_FK 清零/姿态复位/选腿网格", test_foot_pose_helpers)]
+if __name__ == "__main__":
+    bad = 0
+    for name, fn in CASES:
+        try: fn(); print("  OK " + name)
+        except Exception as e: print("  FAIL %s: %s: %s" % (name, type(e).__name__, e)); bad += 1
+    print("foot_pose 共享 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
+    sys.exit(1 if bad else 0)
