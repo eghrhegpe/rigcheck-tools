@@ -4,12 +4,14 @@
 """
 import bpy, json, os, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from riglib import rest_coords  # noqa: E402
 
 ROOT = sys.argv[sys.argv.index("--") + 1:][0]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "koharu_welded.blend"))
 mesh = [o for o in bpy.context.scene.objects if o.type == "MESH"][0]
-co = np.empty(len(mesh.data.vertices)*3); mesh.data.vertices.foreach_get("co", co); co = co.reshape(-1,3)
+co = rest_coords(mesh)
 
 arm_x_max = float(np.abs(co[:,0]).max())
 band = co[(co[:,2] > 0.80) & (co[:,2] < 0.87) & (co[:,0] > 0)]  # +X 半侧

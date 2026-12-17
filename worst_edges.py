@@ -23,7 +23,7 @@ import numpy as np
 from mathutils import Matrix  # noqa: F401  （留作摆姿扩展；当前 rotation_euler 直写）
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
+from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children, rest_arrays,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
 from core.control_chain import copy_transforms_chain  # noqa: E402
@@ -71,13 +71,8 @@ def main():
     hi = np.full(3, -np.inf)
     for ob in meshes:
         me = ob.data
-        nv, ne = len(me.vertices), len(me.edges)
-        co = np.empty(nv * 3, dtype=np.float64)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        ed = np.empty(ne * 2, dtype=np.int32)
-        me.edges.foreach_get("vertices", ed)
-        ed = ed.reshape(-1, 2)
+        nv = len(me.vertices)
+        co, ed = rest_arrays(ob)
         mw = np.array(ob.matrix_world, dtype=np.float64)
         wco = co @ mw[:3, :3].T + mw[:3, 3]
         lo = np.minimum(lo, wco.min(axis=0))

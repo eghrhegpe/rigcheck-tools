@@ -23,7 +23,7 @@ from mesh.mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts, write_json  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import clear_pose, mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import clear_pose, mesh_children, rest_arrays  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -84,12 +84,7 @@ def main():
     for ob in mesh_children(arm):
         me = ob.data
         n = len(me.vertices)
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        ed = np.empty(len(me.edges) * 2, dtype=np.int32)
-        me.edges.foreach_get("vertices", ed)
-        ed = ed.reshape(-1, 2)
+        co, ed = rest_arrays(ob)
         names = [g.name for g in ob.vertex_groups]
 
         roots = component_labels(n, ed)

@@ -36,12 +36,7 @@ bpy.context.view_layer.update()
 dg = bpy.context.evaluated_depsgraph_get()
 
 for ob in meshes:
-    co = np.empty(len(ob.data.vertices) * 3)
-    ob.data.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    ed = np.empty(len(ob.data.edges) * 2, dtype=np.int32)
-    ob.data.edges.foreach_get("vertices", ed)
-    ed = ed.reshape(-1, 2)
+    co, ed = riglib.rest_arrays(ob)
     mw = np.array(ob.matrix_world)
     rest = np.linalg.norm((co[ed[:, 0]] - co[ed[:, 1]]) @ mw[:3, :3].T, axis=1)
     ev = ob.evaluated_get(dg).data

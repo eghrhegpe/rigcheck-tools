@@ -24,7 +24,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import mesh_children, pick_armature, clear_pose, neutralize_double_deform  # noqa: E402
+from riglib import clear_pose, mesh_children, neutralize_double_deform, pick_armature, rest_coords  # noqa: E402
 from rigcheck_util import argv_after_ddash, components  # noqa: E402  （并查集唯一实现，计数自己 bincount）
 
 
@@ -47,9 +47,7 @@ def main():
     me = ob.data
     N = len(me.vertices)
 
-    co = np.empty(N * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
+    co = rest_coords(ob)
     ed = np.empty(len(me.edges) * 2, dtype=np.int64)
     me.edges.foreach_get("vertices", ed)
     ed = ed.reshape(-1, 2)

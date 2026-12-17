@@ -25,7 +25,7 @@ from mesh.mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children, render_still  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children, render_still, rest_arrays  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -40,14 +40,9 @@ def main():
     for ob in mesh_children(arm):
         me = ob.data
         n = len(me.vertices)
-        co = np.empty(n * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
+        co, ed = rest_arrays(ob)
         lo = np.minimum(lo, co.min(0))
         hi = np.maximum(hi, co.max(0))
-        ed = np.empty(len(me.edges) * 2, dtype=np.int32)
-        me.edges.foreach_get("vertices", ed)
-        ed = ed.reshape(-1, 2)
 
         roots = component_labels(n, ed)
         uniq, inv, cnt = np.unique(roots, return_inverse=True, return_counts=True)

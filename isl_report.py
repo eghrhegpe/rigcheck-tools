@@ -12,8 +12,9 @@ N=len(mesh.data.vertices)
 import os as _o
 sys.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
 from core.topo import components  # 唯一实现：core/topo.py（并查集）
+from riglib import rest_coords  # noqa: E402
 lab, _isl_sizes = components(N, [(e.vertices[0], e.vertices[1]) for e in mesh.data.edges])
-co=np.empty(N*3); mesh.data.vertices.foreach_get("co",co); co=co.reshape(-1,3)
+co=rest_coords(mesh)
 mw=np.array(mesh.matrix_world); wpos=co@mw[:3,:3].T+mw[:3,3]
 dom=[]
 for v in mesh.data.vertices:
