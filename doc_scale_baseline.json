@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27806
+  "total_lines": 27638
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -522,7 +522,7 @@
   },
   "docs/1204-重复收敛台账_2026-12-11.md": {
    "cls": "证据",
-   "lines": 636
+   "lines": 468
   },
   "docs/138-asset_storage_v2_2026-11-29.md": {
    "cls": "证据",
