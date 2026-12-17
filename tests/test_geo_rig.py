@@ -73,5 +73,29 @@ class HandLevelTest(unittest.TestCase):
         self.assertTrue(np.isfinite(z))
 
 
+class DeliveryFacingTest(unittest.TestCase):
+    """geo_rig 朝向归一：四个正面轴转到交付朝向 +Y（`facing_spec_ok`），判不出返回 None。
+
+    复现（2026-12-17 莲 Tripo 103 分件）：旧 `to_canonical` 只看横向宽轴、只会 +90°，
+    面朝 +Y / −Y / −X 的件不转或转反 → 脚骨朝后、整个人背对交付朝向；且 103 分件时
+    只量最大的一件当全身（height 0.3057 而非 0.9995）。
+    """
+
+    def test_four_fronts_to_plus_y(self):
+        from axis_guard import rotate_xy
+        for f in ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)):
+            deg = g.canon_deg_for_delivery(f)
+            self.assertIsNotNone(deg)
+            x, y = rotate_xy(f[0], f[1], deg)
+            self.assertAlmostEqual(x, 0.0, places=6)
+            self.assertAlmostEqual(y, 1.0, places=6)
+        self.assertAlmostEqual(g.canon_deg_for_delivery("+X") % 360, 90.0)
+        self.assertAlmostEqual(g.canon_deg_for_delivery("+Y") % 360, 0.0)
+
+    def test_unknown_front_refused(self):
+        self.assertIsNone(g.canon_deg_for_delivery("+Z"))
+        self.assertIsNone(g.canon_deg_for_delivery(None))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -156,6 +156,22 @@ def _bounds(co) -> dict:
                 y_min=float(co[:, 1].min()), y_max=float(co[:, 1].max()))
 
 
+def canon_deg_for_delivery(front):
+    """正面（四向字符串 / 水平向量）→ 绕 Z 把正面转到交付朝向 +Y 的角度（度）；判不出 None。
+
+    交付朝向 = facing +Y（`facing.py` / `docs/172`，引擎 −Z）。复用 `axis_guard.canon_rot_deg`
+    （它把正面转到 −Y 工作系）再 +180°。为什么要有（2026-12-17 莲 Tripo 103 分件实测）：
+    旧 `riglib.to_canonical` 只看横向宽轴、只会 +90°——面朝 +Y/−Y/−X 的件不转或转反，
+    脚骨（朝 +Y）就指向身后；且多分件时只量最大一件，103 分件被算成 0.3057m 高。
+    """
+    try:
+        from axis_guard import canon_rot_deg
+    except Exception:
+        return None
+    deg = canon_rot_deg(front)
+    return None if deg is None else (deg + 180.0) % 360.0
+
+
 def build(blend_obj, layout: dict, *, name: str = ARMATURE_NAME):
     """在 Blender 里落一根 Armature（对象级，原点在 0）。"""
     import bpy
@@ -194,18 +210,51 @@ def main(argv=None) -> int:
         print("GEO_RIG|NO_MESH", file=sys.stderr)
         return 2
     want = o.get("mesh")
-    ob = next((m for m in meshes if m.name == want), None) if want else None
-    if ob is None:
-        ob = max(meshes, key=lambda m: len(m.data.vertices))
-    if ob.parent and ob.parent.type == "ARMATURE":
-        print(f"GEO_RIG|BLOCKED|{ob.name} 已经挂在 {ob.parent.name} 上", file=sys.stderr)
+    targets = [m for m in meshes if m.name == want] if want else list(meshes)
+    if not targets:
+        print(f"GEO_RIG|NO_MESH|{want}", file=sys.stderr)
         return 2
+    for m in targets:
+        if m.parent and m.parent.type == "ARMATURE":
+            print(f"GEO_RIG|BLOCKED|{m.name} 已经挂在 {m.parent.name} 上", file=sys.stderr)
+            return 2
 
-    from riglib import to_canonical
+    def _cloud(objs):
+        return np.concatenate([np.array([(m.matrix_world @ v.co)[:] for v in m.data.vertices],
+                                        dtype=float) for m in objs], axis=0)
 
-    turned = to_canonical(ob, quiet=False)
-    mw = ob.matrix_world
-    co = np.array([(mw @ v.co)[:] for v in ob.data.vertices], dtype=float)
+    # 朝向归一：判正面（obj_facing，整场景判——分件时单件判不出）→ 全部件同一角度转到 +Y；
+    # 判不出退旧路径：按合并点云的横向宽轴，y 宽才 +90°。多分件必须整组一起转。
+    front = None
+    try:
+        import obj_facing as _of
+        _fi = _of.facing_from_scene()
+        if _fi.get("ok"):
+            front = _fi.get("front")
+    except Exception as _e:                    # 判据炸了退旧路径，不让建骨挂掉
+        _fi = {"ok": False, "reason": str(_e)}
+    turned = canon_deg_for_delivery(front) if front else None
+    if turned is None:
+        from riglib import lateral_axis
+        turns = 90.0 if lateral_axis(_cloud(targets)) == "y" else 0.0
+    else:
+        turns = float(turned)
+    if turns:
+        import math as _math
+        from mathutils import Matrix
+        R = Matrix.Rotation(_math.radians(turns), 4, "Z")
+        for m in targets:
+            m.matrix_world = R @ m.matrix_world
+        for m in bpy.context.selected_objects:
+            m.select_set(False)
+        for m in targets:
+            m.select_set(True)
+        bpy.context.view_layer.objects.active = targets[0]
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        print(f"CANON {len(targets)} 件（绕 z {turns:g}°，front={front}）")
+
+    ob = targets[0]
+    co = _cloud(targets)
     b = _bounds(co)
     cx = 0.5 * (b["x_min"] + b["x_max"])
     reach95 = float(np.percentile(np.abs(co[:, 0] - cx), 95))
@@ -213,18 +262,20 @@ def main(argv=None) -> int:
     wrist_z = b["z_min"] + wrist_from_band(rel) * (b["z_max"] - b["z_min"])
     lay = rig_layout(**b, hand_z=wrist_z, reach=reach95)
     arm = build(ob, lay)
-    ob.parent = arm
-    mod = ob.modifiers.new("Armature", "ARMATURE")
-    mod.object = arm
+    for m in targets:
+        m.parent = arm
+        mod = m.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm
 
     print(f"GEO_RIG bones={len(lay['bones'])} height={lay['height']} hand_z={lay['hand_z']} "
-          f"mesh={ob.name}")
+          f"mesh={ob.name} meshes={len(targets)}")
     if "json" in o and o["json"]:
         Path(o["json"]).parent.mkdir(parents=True, exist_ok=True)
         Path(o["json"]).write_text(json.dumps(
             {k: lay[k] for k in ("height", "center", "hand_z")} | {"canon_deg": turned} |
             {"bones": [{"name": n, "head": hh, "tail": tt, "parent": pp}
-                       for n, hh, tt, pp in lay["bones"]], "rev": REV, "mesh": ob.name},
+                       for n, hh, tt, pp in lay["bones"]], "rev": REV, "mesh": ob.name,
+             "meshes": [m.name for m in targets]},
             ensure_ascii=False, indent=2), encoding="utf-8")
     if "dry-run" not in o:
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(o["out"]).resolve()))

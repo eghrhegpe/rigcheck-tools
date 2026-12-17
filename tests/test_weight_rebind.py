@@ -379,5 +379,57 @@ class ArmGeometryByBoneShareTest(unittest.TestCase):
             self.assertFalse(w.arm_geometry_from_points(self._torso(swap), self._seg(swap), 1.0, lat=lat))
 
 
+class SideLeakTest(unittest.TestCase):
+    """一只鞋的件级左右隔离：最近骨投票几乎全在右侧 → 摘掉 .L 骨，跨中线件不剪。
+
+    复现形状（2026-12-17 莲 Tripo 103 分件）：tripo_part_9（568 顶点的一只鞋）在
+    --rebuild 后拿到 foot.R 0.85 + foot.L 0.09 的混权；抬左大腿 30° 时同件相邻顶点
+    foot.L 份额 0.15↔0.07 跳变，3.2mm 的边拉到 3.84×（全是脚件贡献）。
+    件名认不出左右（part 名是 tripo_part_N）时 zone_bones 给全集，必须由几何补这一刀。
+    """
+
+    SEG = {
+        "DEF-spine": ((0.0, 0.0, 0.45), (0.0, 0.0, 0.60)),
+        "DEF-thigh.L": ((0.07, 0.0, 0.47), (0.07, 0.0, 0.26)),
+        "DEF-shin.L": ((0.07, 0.0, 0.26), (0.07, 0.0, 0.07)),
+        "DEF-foot.L": ((0.07, 0.0, 0.07), (0.07, 0.06, 0.03)),
+        "DEF-thigh.R": ((-0.07, 0.0, 0.47), (-0.07, 0.0, 0.26)),
+        "DEF-shin.R": ((-0.07, 0.0, 0.26), (-0.07, 0.0, 0.07)),
+        "DEF-foot.R": ((-0.07, 0.0, 0.07), (-0.07, 0.06, 0.03)),
+    }
+    WL = set(SEG)
+
+    @staticmethod
+    def _box(cx, half, z0, z1, n=6):
+        xs = np.linspace(cx - half, cx + half, n)
+        ys = np.linspace(-0.02, 0.04, n)
+        zs = np.linspace(z0, z1, n)
+        return np.array(np.meshgrid(xs, ys, zs, indexing="ij")).reshape(3, -1).T
+
+    def test_one_sided_shoe_drops_opposite_side(self):
+        right_shoe = self._box(-0.07, 0.03, 0.0, 0.07)
+        out = w.prune_opposite_side(self.WL, right_shoe, self.SEG)
+        self.assertIn("DEF-foot.R", out)
+        self.assertIn("DEF-spine", out)
+        self.assertNotIn("DEF-foot.L", out)
+        self.assertNotIn("DEF-shin.L", out)
+
+    def test_midline_spanning_skirt_untouched(self):
+        skirt = self._box(0.0, 0.16, 0.30, 0.45)   # 跨中线左右对称
+        self.assertEqual(w.prune_opposite_side(self.WL, skirt, self.SEG), self.WL)
+
+    def test_threshold_is_two_sided(self):
+        # 投票 0.10 以下/0.90 以上才剪：0.13 的跨中线大件（腿壳）保持双边，不误伤
+        left = self._box(0.07, 0.03, 0.0, 0.07, n=9)
+        out = w.prune_opposite_side(self.WL, left, self.SEG)
+        self.assertIn("DEF-foot.L", out)
+        self.assertNotIn("DEF-foot.R", out)
+        # 对侧占 27/(125+27)=17.8%，落在 0.10–0.90 中间带 → 双边都留
+        mixed = np.vstack([self._box(0.07, 0.03, 0.0, 0.07, n=5), self._box(-0.07, 0.03, 0.0, 0.07, n=3)])
+        out = w.prune_opposite_side(self.WL, mixed, self.SEG)
+        self.assertIn("DEF-foot.L", out)
+        self.assertIn("DEF-foot.R", out)
+
+
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))

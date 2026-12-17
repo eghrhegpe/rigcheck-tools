@@ -445,6 +445,35 @@ def arm_in_geometry(ob, char_h, lo=0.60, hi=0.95, ratio=0.30, *, pts=None, seg=N
     return arm_geometry_from_points(pts, seg, char_h, lat=lat, lo=lo, hi=hi, ratio=ratio)
 
 
+SIDE_VOTE_MIN = 0.10   # 最近骨投票 ≤ 它（或 ≥ 1−它）→ 件是单侧的，摘掉对侧骨
+
+
+def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN):
+    """件级左右隔离（纯函数）：最近骨投票几乎全在一侧时，摘掉对侧的 `.L`/`.R` 骨。
+
+    为什么（2026-12-17 莲 Tripo 103 分件实测）：件名认不出左右（`tripo_part_9`）时
+    `zone_bones` 给全集 → 一只鞋拿到 foot.R 0.85 + foot.L 0.09 的混权；抬左大腿 30° 时
+    同件相邻顶点 foot.L 份额 0.15↔0.07 跳变，3.2 mm 的边拉到 3.84×（腿侧超 2× 的边
+    几乎全是鞋/脚件贡献）。跨中线件（裙/躯干，投票在 0.1–0.9 之间）不剪，保持双侧。
+    """
+    import numpy as np
+    pts = np.asarray(pts, dtype=float)
+    sided = [n for n in seg if n.endswith(".L") or n.endswith(".R")]
+    if len(pts) == 0 or len(sided) < 2:
+        return wl
+    D = np.stack([_seg_dists(pts, *seg[n]) for n in sided], axis=1)
+    near = D.argmin(axis=1)
+    is_l = np.array([n.endswith(".L") for n in sided])
+    lshare = float(is_l[near].mean())
+    if lshare <= side_vote_min:
+        drop = ".L"
+    elif lshare >= 1.0 - side_vote_min:
+        drop = ".R"
+    else:
+        return wl
+    return {n for n in wl if not n.endswith(drop)}
+
+
 def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False,
                     *, semantic_bones=None):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
@@ -697,6 +726,10 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             before_filter = set(wl)
         wl = strip_arm_bones(o.name, wl, _role, allow_arm=allow_arm,
                              semantic_bones=rig["bones"] if semantic and rig["profile"] == "generic" else None)
+        _wl_pre = wl
+        wl = prune_opposite_side(wl, pts, seg)
+        if len(wl) != len(_wl_pre):
+            stat.setdefault("side_pruned", []).append(o.name)
         if trace_path:
             after_filter = set(wl)
         stat["parts"] += 1
