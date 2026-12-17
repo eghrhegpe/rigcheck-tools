@@ -968,6 +968,7 @@ unify.py
 units_contract.py
 uv/uv_area_budget.py
 uv/uv_atlas_match.py
+uv/uv_chart_merge.py
 uv/uv_chart_shape.py
 uv/uv_conncomp_probe.py
 uv/uv_diag_viz.py
@@ -995,6 +996,7 @@ uv/uv_swap.py
 uv/uv_swap_blend.py
 uv/uv_swap_core.py
 uv/uv_tex_check.py
+uv/uv_texel_metrics.py
 uv/uv_topology.py
 uv/uv_transfer.py
 uv/uv_verdict.py
