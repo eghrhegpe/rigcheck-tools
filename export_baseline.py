@@ -16,6 +16,7 @@ import bpy
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
+from riglib import clear_pose  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTD, TAG = argv[0], argv[1], argv[2]
@@ -29,9 +30,7 @@ arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: l
 obj = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
 
 # 1) T-pose
-for pb in arm.pose.bones:
-    pb.matrix_basis.identity()
-bpy.context.view_layer.update()
+clear_pose(arm, keep_mode=True)
 
 # 2) 清掉孤儿/空顶点组（骨已被 chain_prune 删掉的那些）
 bones = {b.name for b in arm.data.bones}

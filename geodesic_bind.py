@@ -34,7 +34,7 @@ from mesh.mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import clear_pose, mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 from core.mesh_scan import mesh_dom_scan  # noqa: E402
 
 
@@ -401,8 +401,7 @@ def main():
                                  "moves": moves, "blend": do_blend, "dry": dry})
 
     if not dry and o.get("out"):
-        for pb in arm.pose.bones:      # 存盘前清姿态，别把当前姿势写进文件（AGENTS 硬规矩）
-            pb.matrix_basis.identity()
+        clear_pose(arm, keep_mode=True)      # 存盘前清姿态，别把当前姿势写进文件（AGENTS 硬规矩）
         bpy.ops.wm.save_as_mainfile(filepath=str(o["out"]))
         print(f"SAVED {o['out']}")
     if o.get("report"):

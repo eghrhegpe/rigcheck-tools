@@ -23,7 +23,7 @@ from mesh.mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts, write_json  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import clear_pose, mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 
 
 def main():
@@ -78,8 +78,7 @@ def main():
                         np.array(arm.data.bones[pb.name].matrix_local))
             deltas.append(d)
     arm.animation_data.action = None
-    for pb in arm.pose.bones:
-        pb.matrix_basis.identity()
+    clear_pose(arm, keep_mode=True)
 
     report = {"step": step, "islands": []}
     for ob in mesh_children(arm):
@@ -228,8 +227,7 @@ def main():
             print(f"  区域 {p.get('name')} 改判 {len(lst)} 顶点 → {p['to']}")
 
     if not dry and o.get("out"):
-        for pb in arm.pose.bones:
-            pb.matrix_basis.identity()
+        clear_pose(arm, keep_mode=True)
         # 存盘前给动作加 fake user：探针绑过动作又清掉引用后，Blender 会在保存时
         # 把这些「0 用户」的动作当孤儿数据丢掉——上一次就这么把 Idle 弄丢了。
         for act in bpy.data.actions:

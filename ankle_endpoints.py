@@ -5,6 +5,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from riglib import clear_pose  # noqa: E402
 """ankle_endpoints.py — 打出踝带内最差边两端的精确坐标与权重（判断「脚背错绑」还是「真过渡缺」）"""
 import bpy, sys, json
 import numpy as np
@@ -22,8 +23,8 @@ def snap():
 
     return vert_array(ob)   # 唯一实现：core/eval.py
 
-for pb in arm.pose.bones: pb.matrix_basis = Matrix.Identity(4)
-bpy.context.view_layer.update(); rest = snap()
+clear_pose(arm, keep_mode=True)
+rest = snap()
 arm.pose.bones[f"foot_ik.{SIDE}"].matrix = Matrix.Translation((0, 0, MM/1000)) @ arm.pose.bones[f"foot_ik.{SIDE}"].matrix
 bpy.context.view_layer.update(); cur = snap()
 names = {g.index: g.name for g in ob.vertex_groups}

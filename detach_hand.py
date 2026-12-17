@@ -18,6 +18,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh
+from riglib import clear_pose  # noqa: E402
 from core.weight import weight_matrix
 
 o = parse_kv_argv()
@@ -85,8 +86,7 @@ if APPLY:
         moved += 1
     res["moved"] = moved
     if o.get("out"):
-        for pb in arm.pose.bones:
-            pb.matrix_basis.identity()
+        clear_pose(arm, keep_mode=True)
         bpy.ops.wm.save_as_mainfile(filepath=str(o["out"]))
         res["out"] = o["out"]
 

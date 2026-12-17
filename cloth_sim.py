@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from core.poke_studio import setup_poke_studio  # noqa: E402
+from riglib import clear_pose  # noqa: E402
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -59,8 +60,7 @@ arm = [o for o in sc.objects if o.type == "ARMATURE"][0]
 sb = arm.data.vrm_addon_extension.spring_bone1
 sb.enable_animation = False          # 关掉弹簧骨，避免和布料打架
 
-for pb in arm.pose.bones:
-    pb.matrix_basis.identity()
+clear_pose(arm, keep_mode=True)
 sc.frame_set(1)
 
 

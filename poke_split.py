@@ -17,6 +17,7 @@ from units_contract import waist_z  # noqa: E402
 import addon_utils
 from skirt import skirt_vis_core as VC
 from rigcheck_util import write_json, read_json  # noqa: E402
+from riglib import clear_pose  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, outj = argv[0], argv[1]
@@ -38,8 +39,7 @@ LEGS = ["tripo_part_1", "tripo_part_2"]
 rows = {}
 for ang in ANGS:
     for mode in ("rigid", "spring"):
-        for pb in arm.pose.bones:
-            pb.matrix_basis.identity()
+        clear_pose(arm, keep_mode=True)
         th, cf = arm.pose.bones["L_Thigh"], arm.pose.bones["L_Calf"]
         th.rotation_mode = cf.rotation_mode = "XYZ"
         th.rotation_euler[0] = math.radians(ang)

@@ -4,6 +4,7 @@ import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from riglib import clear_pose  # noqa: E402
 # Blender 侧同一姿态的形变读数（按三角形边长，规避 GLB 顶点分裂导致的边集差异）
 import bpy, sys, math, numpy as np
 a = sys.argv[sys.argv.index("--") + 1:]
@@ -23,8 +24,7 @@ print("MUTED constraints %d" % muted)
 if "bbone1" in a:  # BBONE1 消融：把 B-Bone 段数压成 1，模拟引擎单节点语义
     for b in arm.data.bones: b.bbone_segments = 1
     print("ABLATE bbone_segments -> 1")
-for pb in arm.pose.bones: pb.matrix_basis.identity()
-bpy.context.view_layer.update()
+clear_pose(arm, keep_mode=True)
 
 def snap():
 
