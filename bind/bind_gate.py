@@ -335,6 +335,54 @@ def exempt_head(rows, bones):
     return rest, ex
 
 
+def split_rigid_accessories(rigid_rows, extents, height, max_ext_share=0.15, single=0.95):
+    """把「配件尺度」的单骨件从刚体缺陷口径里拆出来（纯函数，守恒）。
+
+    rigid_rows: [(件名, 单骨顶点数, 顶点数)]；extents: {件名: 世界包围盒最大边}；
+    height: 角色世界 Z 跨度（与 extents 同单位）。
+    判据：包围盒最大边 ≤ max_ext_share × height（默认 15cm/1m 角色）。
+    为什么按几何尺度而不是顶点数：12-10 的回归测试要求 20 个 10 顶点小件全刚体仍判
+    FAIL（防「件小所以放行」）；这里只放行**实际几何尺寸就是小挂件**的件——
+    莲 23 件红件实测最大边 0.003–0.120H（纽扣/腰结/袖口饰/领结），而长裙、头发、
+    躯干远大于此。返回 (应变形刚体行, 配件刚体行)，两者并集严格等于输入。
+    """
+    rows = list(rigid_rows)
+    if not height or height <= 0 or not max_ext_share or float(max_ext_share) <= 0:
+        return rows, []
+    lim = float(max_ext_share) * float(height)
+    rest, acc = [], []
+    for r in rows:
+        n = r[2] if len(r) > 2 else 0
+        is_rigid = n > 0 and (r[1] / float(n)) >= float(single)
+        e = extents.get(r[0])
+        if is_rigid and e is not None and float(e) <= lim:
+            acc.append(r)
+        else:
+            rest.append(r)
+    return rest, acc
+
+
+def mesh_world_extents(meshes):
+    """返回 ({件名: 世界包围盒最大边}, 角色 Z 跨度)。矩阵含平移，避免只量本地坐标。"""
+    ext = {}
+    zmin, zmax = float("inf"), float("-inf")
+    for m in meshes:
+        n = len(m.data.vertices)
+        if not n:
+            ext[m.name] = 0.0
+            continue
+        co = np.empty(n * 3, dtype=float)
+        m.data.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        mw = np.array(m.matrix_world, dtype=float)
+        w = co @ mw[:3, :3].T + mw[:3, 3]
+        ext[m.name] = float((w.max(0) - w.min(0)).max())
+        zmin = min(zmin, float(w[:, 2].min()))
+        zmax = max(zmax, float(w[:, 2].max()))
+    height = float(zmax - zmin) if zmax > zmin else 0.0
+    return ext, height
+
+
 def share_verdict(max_share, limit):
     return "FAIL" if max_share > limit else "OK"
 
@@ -926,6 +974,22 @@ def main(argv=None) -> int:
               % (len(_r_head), sum(r[2] for r in _r_head),
                  len(_r_rest), sum(r[2] for r in _r_rest)))
     rigid_rows, dom_rows = _r_rest, _d_rest
+    # 配件尺度豁免（默认 0.15H；传 0 关闭）：只拆出实际 bbox 很小的刚性挂件，
+    # 保留在 G6r accessories 行里 WARN 报告，不参与按件 FAIL（见 split_rigid_accessories）。
+    acc_rows = []
+    _ax = float(o.get("rigid-accessory-ext", 0.15))
+    if _ax > 0 and rigid_rows:
+        _ext, _h = mesh_world_extents(meshes)
+        _r_deform, acc_rows = split_rigid_accessories(rigid_rows, _ext, _h, _ax)
+        if acc_rows:
+            _anames = {r[0] for r in acc_rows}
+            print("GATE G6r accessories｜配件尺度刚性 %d 件 / %d v（bbox≤%.2fH，限 %.3fm）｜%s"
+                  % (len(acc_rows), sum(r[2] for r in acc_rows), _ax,
+                     _ax * _h if _h > 0 else 0.0,
+                     "，".join("%s %d" % (r[0], r[2]) for r in acc_rows[:6])
+                     + ("…" if len(acc_rows) > 6 else "")))
+            rigid_rows = _r_deform
+            dom_rows = [r for r in dom_rows if r[0] not in _anames]
     if str(o.get("rigid-exempt-distal", "0")) not in ("0", "", "false", "False"):
         _bones = {nm: bone for nm, _sh, _n, bone in dom_rows}
         _before = len(rigid_rows)
@@ -938,6 +1002,15 @@ def main(argv=None) -> int:
         fail=float(o.get("rigid-fail", 0.10)),
         # 按件口径的最小件门槛：小挂件（睫毛/扣/带）不参与按件判，仍计入顶点占比
         min_part_verts=float(o.get("rigid-part-min", 8)))
+    # 配件刚体：只记 WARN（顶点占比 > warn），永不单独构成 FAIL；应变形件仍按原阈值判。
+    _acc_v = sum(r[2] for r in acc_rows)
+    acc_share = (_acc_v / float(total)) if total else 0.0
+    acc_verdict = "WARN" if acc_share > float(o.get("rigid-warn", 0.03)) else "OK"
+    if acc_rows:
+        print("GATE G6r accessories %s｜配件刚性 %d 件 / %d v / %.1f%% 总顶点（仅提示，不参与按件 FAIL）"
+              % (acc_verdict, len(acc_rows), _acc_v, 100 * acc_share))
+        if g6r != "FAIL" and acc_verdict != "OK":
+            g6r = "WARN"
     # 2026-12-10 补：只看「骨数≤1」会漏掉「2 根骨但 98% 集中在 1 根」——凌波 hand_L_01
     # 1229v 全条前臂 98% 绑 DEF-hand.L，G6 因此报 skin 1.00× 全绿，而它根本不弯。
     # 2026-12-10 补二：头部/面部刚性是解剖正确，不是缺陷——脸、耳、眉、睫、牙本就该随枕骨整体走。
@@ -1446,6 +1519,9 @@ def main(argv=None) -> int:
                                 "cells": len(rows6),
                       "parts": _by_part(rows6)},
                "g6r": {"verdict": g6r, "rigid_share": round(100 * rigid_share, 2),
+                       "accessories": [{"part": nm, "verts": n} for nm, n, _nv in acc_rows],
+                       "accessory_share": round(100 * acc_share, 2),
+                       "accessory_verdict": acc_verdict,
                        # 只导「真刚体」件（nb/n≥0.95），不是全部 62 件；dom_bad 单独列
                        "parts": [{"part": nm, "verts": n} for nm, n in rigid_parts],
                        "dom_parts": [{"part": nm, "share": round(sh, 3), "verts": n}

@@ -442,8 +442,10 @@ def main(argv=None) -> int:
     # ── 段 3.5：闸门（判「变形到底存不存在」，audit 只判「变形有多难看」）──
     gate_path = os.path.join(work, "04_gate.json")
     gargs = ["--", "--json", gate_path, "--quiet"]
-    for k in ("max-share", "min-cov", "min-move-mm", "min-moved-verts", "max-owner"):
-        if o.get(k):
+    for k in ("max-share", "min-cov", "min-move-mm", "min-moved-verts", "max-owner",
+              "rigid-accessory-ext", "rigid-warn", "rigid-fail", "rigid-exempt-distal",
+              "rigid-part-min"):
+        if o.get(k) is not None and str(o[k]) != "":
             gargs += ["--" + k, str(o[k])]
     grc = bind_gate.main(gargs)
     gate = {}
@@ -497,6 +499,7 @@ def main(argv=None) -> int:
     _g6t = gate.get("g6t") or {}
     _g6t_worst = (_g6t.get("worst") or {}).get("part")
     if "FAIL" in str(_g6t.get("verdict") or "") and _g6t_worst and _g6t_worst in bpy.data.objects:
+        _g6t_before = {"verdict": _g6t.get("verdict"), "worst": _g6t.get("worst")}
         from weight import weight_smooth as ws3
         _t_it = int(o.get("g6t-smooth-iters", 1))
         sargs = ["--", "--whole", "1", "--piece", str(_g6t_worst),
@@ -507,6 +510,7 @@ def main(argv=None) -> int:
             manifest["stages"].append({"stage": "g6t_smooth", "tool_rev": ws3.SMOOTH_REV,
                                        "params": {"pieces": [str(_g6t_worst)], "whole": True,
                                                   "iters": _t_it, "lam": float(o.get("smooth-lam", 0.5))},
+                                       "before": _g6t_before,
                                        "out": reheat_path, "sha256": _sha256(reheat_path)})
             print(f"FLOW g6t_smooth {_g6t_worst}（{_t_it} 轮）")
             bind_audit.main(args)
@@ -527,16 +531,31 @@ def main(argv=None) -> int:
     vrc = 0
     if flow_args.views_enabled(o):
         vargs = flow_args.views_args(o, work, tag="flow")
-        vrc = bind_views.main(vargs)
+        _verr = ""
+        try:
+            vrc = bind_views.main(vargs)
+        except Exception as e:  # 视图崩溃不能吃掉 manifest/判词，也不能静默当成功
+            vrc = 1
+            _verr = "%s: %s" % (type(e).__name__, e)
+            print("FLOW views 异常（%s）；继续收口写 manifest" % _verr, file=sys.stderr)
         vout = vargs[vargs.index("--outdir") + 1]
         sheet = os.path.join(vout, "flow_sheet.png")
-        manifest["stages"].append({"stage": "views", "tool_rev": bind_views.VIEWS_REV,
-                                   "params": {"preset": vargs[vargs.index("--preset") + 1],
-                                              "views": vargs[vargs.index("--views") + 1],
-                                              "heat": "--heat" in vargs},
-                                   "out": sheet,
-                                   "sha256": _sha256(sheet) if os.path.exists(sheet) else None})
-        print(f"FLOW views -> {sheet}")
+        vstage = {"stage": "views", "tool_rev": bind_views.VIEWS_REV,
+                  "params": {"preset": vargs[vargs.index("--preset") + 1],
+                             "views": vargs[vargs.index("--views") + 1],
+                             "heat": "--heat" in vargs},
+                  "out": sheet,
+                  "sha256": _sha256(sheet) if os.path.exists(sheet) else None}
+        if _verr:
+            vstage["error"] = _verr
+        elif vrc != 0:
+            vstage["error"] = "views_rc=%d" % vrc
+        manifest["stages"].append(vstage)
+        if _verr or vrc != 0:
+            print("FLOW views 未成功（rc=%d%s）：交付时不能当已看图验证"
+                  % (vrc, "，" + _verr if _verr else ""), file=sys.stderr)
+        else:
+            print(f"FLOW views -> {sheet}")
     else:
         print("FLOW views 跳过（--no-views）：这次没有图，交付时别当已验证")
 
@@ -547,7 +566,14 @@ def main(argv=None) -> int:
     print(f"FLOW verdict {manifest.get('verdict')}｜gate {manifest.get('gate')}")
     views = flow_args.views_enabled(o)
     qa = _shadow_qa(manifest, rc, grc, vrc, views)
-    old_rc = 4 if grc != 0 else (0 if rc == 0 else 3)
+    if grc != 0:
+        old_rc = 4
+    elif rc != 0:
+        old_rc = 3
+    elif views and vrc != 0:
+        old_rc = 3    # 视图阶段失败不得静默返回 0（之前 old_rc 完全忽略 vrc）
+    else:
+        old_rc = 0
     print(vm.shadow_line("bind_flow", old_rc, qa))
     if grc != 0:
         print("FLOW 闸门未过：这份产物不许当基线（见 04_gate.json）", file=sys.stderr)

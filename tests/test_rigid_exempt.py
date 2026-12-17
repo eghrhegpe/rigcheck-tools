@@ -49,6 +49,29 @@ class HeadExempt(unittest.TestCase):
         self.assertFalse(BG.head_locked_bone("DEF-hand.R"))
 
 
+class AccessoryScale(unittest.TestCase):
+    def test_splits_only_small_bbox_parts_and_conserves(self):
+        # 莲实测：23 件配件最大边 0.003–0.120H；长裙/衣片远大于 0.15H。
+        rows = [("button", 20, 20), ("bow", 63, 63), ("dress", 100, 300), ("sleeve", 50, 120),
+                ("soft_tiny", 0, 20)]   # 小尺寸但非刚体（多骨），不在拆分范围
+        ext = {"button": 0.01, "bow": 0.10, "dress": 0.45, "sleeve": 0.22, "soft_tiny": 0.05}
+        rest, acc = BG.split_rigid_accessories(rows, ext, 1.0, 0.15)
+        self.assertEqual([r[0] for r in rest], ["dress", "sleeve", "soft_tiny"])
+        self.assertEqual([r[0] for r in acc], ["button", "bow"])
+        self.assertEqual(sum(r[2] for r in rest) + sum(r[2] for r in acc),
+                         sum(r[2] for r in rows))
+
+    def test_disabled_or_unknown_extent_is_not_exempt(self):
+        rows = [("button", 20, 20), ("mystery", 10, 10)]
+        rest, acc = BG.split_rigid_accessories(rows, {"button": 0.01}, 1.0, 0.0)
+        self.assertEqual(len(rest), 2)
+        self.assertEqual(acc, [])
+        rest2, acc2 = BG.split_rigid_accessories(rows, {"button": 0.01}, 1.0, 0.15)
+        self.assertEqual([r[0] for r in acc2], ["button"])   # 缺 extents 的件不放行
+        self.assertEqual([r[0] for r in rest2], ["mystery"])
+        self.assertEqual(BG.split_rigid_accessories(rows, {"button": 0.01}, 0.0, 0.15)[1], [])
+
+
 if __name__ == "__main__":
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
