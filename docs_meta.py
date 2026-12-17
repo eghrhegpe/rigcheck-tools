@@ -40,13 +40,18 @@ DOCS = ROOT / "docs"
 
 SERVICES = ("现役", "证据", "归档")
 KEYS = ("一句话", "服役", "来源", "状态")
+# 结构化头（2026-12-17 试点）：把「主张 / 前提 / 证据 / 边界」显式写出来，
+# 旧四行头继续兼容，不做全仓一次性迁移。
+STRUCTURED_KEYS = ("主张", "类型", "前提", "证据", "边界", "服役", "状态")
+HEADER_TYPES = ("判据", "实测", "负结果", "裁决", "教程", "调研")
+_HDR_KEYS = ("主张", "类型", "前提", "边界", "一句话", "服役", "证据", "来源", "状态")
 
 # 头部键的四种常见写法都要认（2026-12-08 实测口径）：
 #   `> 一句话：`（规范）／`> **一句话**：`／`> **一句话：**`／`- 一句话：`
 # 值两侧的 `**` 一并剥掉。早先只认 `> key：` 时，加粗写法会被判「缺头」，
 # 而报错信息只说缺、不说它其实认不出——写在别处的同一个键就白写了。
 _HDR_RE = re.compile(
-    r"^(?:>|[-*])?\s*(?:\*\*)?(?P<key>一句话|服役|来源|状态)(?:\*\*)?"
+    r"^(?:>|[-*])?\s*(?:\*\*)?(?P<key>" + "|".join(_HDR_KEYS) + r")(?:\*\*)?"
     r"\s*[：:]\s*(?:\*\*)?(?P<val>.*)$")
 HEAD_WINDOW = 20        # 头只认 H1 之后这 20 行内，正文深处的引用块不算头
 
@@ -104,6 +109,27 @@ def headers_of(text: str) -> dict:
     return out
 
 
+def is_structured(h: dict) -> bool:
+    """头部是不是结构化口径（出现主张/类型即按结构化规则校验；旧头里的边界行不算）。"""
+    return "主张" in h or "类型" in h
+
+
+def claim_of(h: dict) -> str:
+    """索引「是什么」列的唯一来源：结构化用「主张」，旧头回落「一句话」。"""
+    return (h.get("主张") or h.get("一句话") or "").strip()
+
+
+def evidence_of(h: dict) -> str:
+    """索引「来源」列的唯一来源：结构化用「证据」，旧头回落「来源」。"""
+    return (h.get("证据") or h.get("来源") or "").strip()
+
+
+def missing_keys(h: dict) -> list:
+    """按头部所属口径返回缺失字段；混写两套字段会被判缺键。"""
+    need = STRUCTURED_KEYS if is_structured(h) else KEYS
+    return [k for k in need if not h.get(k)]
+
+
 def iter_docs(docs_dir: Path | None = None):
     base = docs_dir or DOCS
     for p in sorted(base.glob("*.md")):
@@ -117,16 +143,19 @@ def validate(docs_dir: Path | None = None) -> tuple[list, list]:
         if p.name == "README.md":
             continue          # 索引自身不是被索引对象
         h = headers_of(text)
-        miss = [k for k in KEYS if not h.get(k)]
+        miss = missing_keys(h)
         if miss:
             problems.append(f"{p.name}：缺头部元数据 {miss}（写法见 _rigcheck/docs_meta.py 头注释）")
             continue
         if h["服役"] not in SERVICES:
             problems.append(f"{p.name}：服役 `{h['服役']}` 不在 {SERVICES}")
-        if len(h["一句话"]) < 6:
-            problems.append(f"{p.name}：一句话过短（{h['一句话']!r}），索引会没信息量")
-        if re.fullmatch(r"[\s\-—?]*", h["来源"]):
-            infos.append(f"{p.name}：来源为空/占位，建议补「本机实跑/读码/外部字幕」之一")
+        claim = claim_of(h)
+        if len(claim) < 6:
+            problems.append(f"{p.name}：主张/一句话过短（{claim!r}），索引会没信息量")
+        if is_structured(h) and h["类型"] not in HEADER_TYPES:
+            problems.append(f"{p.name}：头部类型 `{h['类型']}` 不在 {HEADER_TYPES}")
+        if re.fullmatch(r"[\s\-—?]*", evidence_of(h)):
+            infos.append(f"{p.name}：证据/来源为空/占位，建议补「本机实跑/读码/外部字幕」之一")
     return problems, infos
 
 
@@ -348,7 +377,7 @@ def seed(docs_dir: Path | None = None, readme: Path | None = None, dry: bool = F
     for p, text in iter_docs(base):
         if p.name == "README.md":
             continue
-        if headers_of(text).get("一句话"):
+        if claim_of(headers_of(text)):
             skipped.append(p.name)
             continue
         if p.name in rows:
@@ -385,7 +414,7 @@ def render_index(rows_by_file: dict) -> str:
         return (int(m.group(1)) if m else 10 ** 9, name)
     out = ["| 文档 | 是什么 | 来源 | 状态 |", "|---|---|---|---|"]
     for name, h in sorted(rows_by_file.items(), key=key):
-        out.append(f"| [`{name}`]({name}) | {h['一句话']} | {h['来源']} | {h['状态']} |")
+        out.append(f"| [`{name}`]({name}) | {claim_of(h)} | {evidence_of(h)} | {h['状态']} |")
     return "\n".join(out)
 
 

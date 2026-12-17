@@ -504,7 +504,7 @@ def _render_docs_index(root: Path, truth: dict) -> str:
         if name == "README.md":
             continue
         h = docs_meta.headers_of(text)
-        if not (h.get("一句话") or "").strip():
+        if not docs_meta.claim_of(h):
             continue
         entries[name] = h
 
@@ -524,9 +524,9 @@ def _render_docs_index(root: Path, truth: dict) -> str:
         # 写盘时的数字，两边永远差一拍（12-11 实测：016 写 822、INDEX 还抄着 821，
         # CI 第 15 步连红两次，判词只有「同为 427 行但内容不同」）。这里只留纯文本。
         what = _lead(re.sub(r"<!--\s*auto:[^>]*-->.*?<!--\s*/auto\s*-->", "",
-                            h["一句话"]).replace("|", "／").strip())
+                            docs_meta.claim_of(h)).replace("|", "／").strip())
         rows.append(f"| [`{name}`](../{name}) | {what} | {svc} | "
-                    f"{(h.get('来源') or '—').replace('|', '／')} | {h.get('状态') or '—'} |")
+                    f"{(docs_meta.evidence_of(h) or '—').replace('|', '／')} | {h.get('状态') or '—'} |")
     rows.append(f"| **合计** | {len(entries)} 篇 | 现役 {n_act} · 证据 {n_evi} · 归档 {n_arc} | 由头部生成 | "
                 f"`python _rigcheck\\run.py table --write` |")
     return "\n".join(rows)

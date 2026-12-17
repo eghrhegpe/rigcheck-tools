@@ -818,9 +818,11 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
     if p.name == "README.md":
         return problems, long_one
     h = docs_meta.headers_of(text)
-    miss = [k for k in docs_meta.KEYS if not h.get(k)]
+    miss = docs_meta.missing_keys(h)
     if miss:
-        problems.append(f"docs/{p.name}：缺头部元数据 {miss}（一句话/服役/来源/状态，见 docs_meta.py）")
+        problems.append(
+            f"docs/{p.name}：缺头部元数据 {miss}"
+            "（旧四行：一句话/服役/来源/状态；结构化：主张/类型/前提/证据/边界/服役/状态，见 docs_meta.py）")
         return problems, long_one
     if h["服役"] not in docs_meta.SERVICES:
         problems.append(f"docs/{p.name}：服役 `{h['服役']}` 不在 {docs_meta.SERVICES}")
@@ -836,7 +838,14 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
                 f"docs/{p.name}:{line_no}：现役文档的 `.work` 读数 `{ptr}` 不在盘"
                 "（.work 是临时区，会被清）——把读数拷进 `_rigcheck/reports/` 改指活路径，"
                 "或正文自陈「已转述/不保留」")
-    n_one = len(h["一句话"])
+    if docs_meta.is_structured(h):
+        if h["类型"] not in docs_meta.HEADER_TYPES:
+            problems.append(f"docs/{p.name}：头部类型 `{h['类型']}` 不在 {docs_meta.HEADER_TYPES}")
+        n_one = len(docs_meta.claim_of(h))
+        if n_one > 160:
+            problems.append(f"docs/{p.name}：头部「主张」{n_one} 字 >160（索引只展示前 ~160 字）")
+        return problems, long_one
+    n_one = len(docs_meta.claim_of(h))
     if n_one > 240:
         problems.append(
             f"docs/{p.name}：头部「一句话」{n_one} 字 >240（索引只展示前 ~160 字，"

@@ -122,6 +122,59 @@ class Headers(unittest.TestCase):
             self.assertNotIn("触发：用户质疑", text.splitlines()[2])   # 不该抠叙事首段当一句话
 
 
+STRUCT = """# 1005 · 某篇
+
+> 主张：结构化头把主张、前提、证据与边界写成固定字段
+> 类型：实测
+> 前提：仅本次试点的三篇文档
+> 证据：本机实跑，测试夹具
+> 边界：不覆盖旧的自由文本头部
+> 服役：证据
+> 状态：12-17 建
+
+正文开始。
+"""
+
+
+class StructuredHeaders(unittest.TestCase):
+    def test_parse_and_accessors(self):
+        h = docs_meta.headers_of(STRUCT)
+        self.assertTrue(docs_meta.is_structured(h))
+        self.assertEqual(docs_meta.claim_of(h), "结构化头把主张、前提、证据与边界写成固定字段")
+        self.assertEqual(docs_meta.evidence_of(h), "本机实跑，测试夹具")
+        self.assertEqual(docs_meta.missing_keys(h), [])
+
+    def test_missing_structured_field_is_reported(self):
+        text = STRUCT.replace("> 边界：不覆盖旧的自由文本头部\n", "")
+        h = docs_meta.headers_of(text)
+        self.assertEqual(docs_meta.missing_keys(h), ["边界"])
+
+    def test_mixed_legacy_and_structured_is_incomplete(self):
+        text = "# x\n\n> 主张：混写\n> 服役：证据\n> 来源：旧头来源\n> 状态：x\n"
+        h = docs_meta.headers_of(text)
+        self.assertIn("类型", docs_meta.missing_keys(h))
+        self.assertIn("证据", docs_meta.missing_keys(h))
+
+    def test_bad_type_is_problem_but_legacy_still_passes(self):
+        import docs_lint
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            docs = root / "docs"
+            docs.mkdir()
+            (docs / "001-bad.md").write_text(
+                STRUCT.replace("1005", "001").replace("类型：实测", "类型：断言"), encoding="utf-8")
+            pr, long_one = docs_lint._lint_header(docs / "001-bad.md", root,
+                                                  (docs / "001-bad.md").read_text(encoding="utf-8"))
+            self.assertTrue(any("头部类型" in p for p in pr), pr)
+            # 旧四行头不受结构化必需字段约束
+            (docs / "003-legacy.md").write_text(
+                "# 003\n\n> 一句话：旧头仍然可以解析\n> 服役：证据\n> 来源：本机实跑\n> 状态：x\n",
+                encoding="utf-8")
+            pr2, _ = docs_lint._lint_header(docs / "003-legacy.md", root,
+                                            (docs / "003-legacy.md").read_text(encoding="utf-8"))
+            self.assertEqual(pr2, [])
+
+
 class ServiceTable(unittest.TestCase):
     def test_families(self):
         cases = {
@@ -149,13 +202,15 @@ class IndexRoundTrip(unittest.TestCase):
             (docs / "001-a.md").write_text(HEAD.replace("1005", "001").replace("证据", "现役"),
                                            encoding="utf-8")
             (docs / "200-b.md").write_text(HEAD.replace("1005", "200"), encoding="utf-8")
+            (docs / "300-c.md").write_text(STRUCT.replace("1005", "300"), encoding="utf-8")
             block = docgen._render_docs_index(root, {})
             # 生成行反解回来必须等于头部（经 `_lead` 截断）——否则 table --write 两轮之间会抖
             rows = docs_meta.index_rows(block)
-            self.assertEqual(sorted(rows), ["001-a.md", "200-b.md"])
+            self.assertEqual(sorted(rows), ["001-a.md", "200-b.md", "300-c.md"])
             for name in rows:
                 h = docs_meta.headers_of((docs / name).read_text(encoding="utf-8"))
-                self.assertEqual(rows[name][0], docgen._lead(h["一句话"]))
+                self.assertEqual(rows[name][0], docgen._lead(docs_meta.claim_of(h)))
+                self.assertEqual(rows[name][1], docs_meta.evidence_of(h))
             self.assertIn("合计", block)
 
     def test_lead_cuts_at_punctuation(self):
@@ -200,7 +255,9 @@ class Tree(unittest.TestCase):
         t = (docs_meta.DOCS / "_archive" / "INDEX.md").read_text(encoding="utf-8")
         self.assertIn("<!-- auto:docs-index -->", t)
         body = t.split("<!-- auto:docs-index -->", 1)[1].split("<!-- /auto", 1)[0]
-        self.assertGreaterEqual(len(re.findall(r"^\| \[`", body, re.M)), 180)
+        n_rows = len(re.findall(r"^\| \[`", body, re.M))
+        n_docs = len([p for p in docs_meta.DOCS.glob("*.md") if p.name != "README.md"])
+        self.assertGreaterEqual(n_rows, n_docs - 1)   # INDEX 是 HEAD 快照，允许 1 篇未落盘差
 
 
 if __name__ == "__main__":
