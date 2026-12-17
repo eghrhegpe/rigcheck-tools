@@ -9,10 +9,19 @@
     能旋转解决的不重展，能自然参数化（radial）解决的不剪裁，无收益时回退；
   - `evaluate_uv` / `evaluate_solution`：统一候选评估（与 uv_semantic_core 同口径）。
 """
+import os as _os
+import sys as _sys
+
 import numpy as np
 
-from . import uv_semantic_core as core
-from . import uv_semantic_direction as sd
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+try:
+    from . import uv_semantic_core as core
+    from . import uv_semantic_direction as sd
+except ImportError:  # 直接脚本/smoke 导入
+    import uv_semantic_core as core
+    import uv_semantic_direction as sd
 
 DEFAULT_POLICY = dict(
     quality_dir=0.65,
