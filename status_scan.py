@@ -1204,6 +1204,8 @@ def _collect_judgement(ctx):
         "anim_probe": ("anim_probe", "glb_probe"),
         # S3 白模总判定（R41-F2）：S4 入口证据，与 glb_gate 同款比对。
         "s3gate": ("s3gate",),
+        # `_PART` 角色映射校验器判据版本（part_map.py PART_MAP_REV）。
+        "part_map": ("part_map",),
     }
     for _ck, _srcs in _rev_srcs.items():
         _blk = _checks.get(_ck)
@@ -1234,6 +1236,32 @@ def _collect_judgement(ctx):
                 flag("yellow", "RULE_REV_OLD",
                      f"checks.{_ck}.rule_deps.{_dep_key} 记 {_dep_have}，当前判据是 {_dep_cur}"
                      f"——判据侧改过（{_dep_key}），这份读数的判词可能已过期；重跑该读数即可")
+
+    # ── `_PART` 角色映射新鲜度（2026-12-17）──
+    #    manifest 固化前已硬校验（失败 rc=2 不落盘）；status 侧补最后一道信息位：
+    #    GLB 重导 / 映射表被手改 / 指针悬空，不跑 deliver 也能在这里看见。
+    _pm_raw = files.get("part_map")
+    if isinstance(_pm_raw, str) and _pm_raw:
+        _pm_path, _pm_hit = _resolve_ptr(root, d, _pm_raw, bind_root, ledger_home=ptr_home)
+        _glb_raw = files.get("glb")
+        _gp_path, _gp_hit = (_resolve_ptr(root, d, _glb_raw, bind_root, ledger_home=ptr_home)
+                             if _glb_raw else (None, None))
+        if _pm_hit is None:
+            flag("yellow", "PART_MAP_MISSING",
+                 f"files.part_map → {_pm_path} 不存在：role 选择键已声明但盘上无映射表")
+        elif _gp_hit is not None:
+            try:
+                from part import part_map as _pm  # noqa: E402
+                _pm_res = _pm.check(str(_gp_hit), str(_pm_hit))
+            except Exception as _e:  # noqa: BLE001
+                flag("yellow", "PART_MAP_STALE", f"part_map 校验异常: {_e}")
+            else:
+                if _pm_res.get("verdict") != "PASS":
+                    _pm_codes = ", ".join(sorted({c.get("code", "?")
+                                                  for c in (_pm_res.get("codes") or [])}))
+                    flag("yellow", "PART_MAP_STALE",
+                         f"files.part_map 与当前 GLB 不一致（{_pm_codes}）：{_pm_path}；"
+                         "重导后先跑 part_map.py check 核对并升 map_rev，再重跑 deliver")
 
     # ── S3 判定未固化（R41-F2）──
     #    S4 是绑定入口；资产已到 S4/S5 而 checks.s3gate 缺失 = 「S3 已过」只有人记得。

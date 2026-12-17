@@ -494,7 +494,7 @@ def _part_map_check_block(glb, map_ptr, out_path):
     except (OSError, ValueError):
         map_rev = None
     return {
-        "verdict": res["verdict"], "tool_rev": 1, "map_rev": map_rev,
+        "verdict": res["verdict"], "tool_rev": pm.PART_MAP_REV, "map_rev": map_rev,
         "map": str(map_ptr), "src_sha256": res["glb_sha256"][:16],
         "glb_sha256": res["glb_sha256"],
         "total_parts": res["total_parts"], "mapped_parts": res["mapped_parts"],

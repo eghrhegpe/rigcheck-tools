@@ -476,6 +476,7 @@ RULE_SOURCES = {
     # S3 白模总判定（S4 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
     # 固化侧没人消费——S4 开绑没有机器证据「S3 已过」。
     "s3gate": ("s3gate.py", "S3GATE_REV"),
+    "part_map": ("part_map.py", "PART_MAP_REV"),
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
     # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
     "budget": ("rigcheck_util.py", "BUDGET_REV"),

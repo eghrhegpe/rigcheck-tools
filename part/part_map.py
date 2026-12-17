@@ -37,6 +37,7 @@ import sys
 
 ATTR = "_PART"
 SCHEMA = 1
+PART_MAP_REV = 1   # 校验判据版本（status_scan RULE_SOURCES 读它）
 
 # 机器角色名与 part_roles._ROLE_FAMILIES 保持同一集合（tests/test_part_map.py 钉住）。
 # 这里不 import part_roles：那会拉起 rig.rig_bind_semantics，校验器保持纯 stdlib。
