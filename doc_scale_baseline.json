@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6393,
-  "total_lines": 38685
+  "total_lines": 36861
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -628,33 +628,9 @@
    "cls": "证据",
    "lines": 112
   },
-  "docs/1111-deepseek_weight_inventory_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 60
-  },
   "docs/1112-component_texture_methods_2026-12-07.md": {
    "cls": "证据",
    "lines": 124
-  },
-  "docs/1114-vrm_springbone_feasibility_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 245
-  },
-  "docs/1115-deepseek_deformer_enable_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 94
-  },
-  "docs/1116-spring_probe_tool_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 70
-  },
-  "docs/1117-spring_multichain_collider_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 90
-  },
-  "docs/1118-unicorn_spring_access_2026-12-07.md": {
-   "cls": "证据",
-   "lines": 77
   },
   "docs/1119-md_dangling_survey_2026-12-07.md": {
    "cls": "证据",
@@ -936,6 +912,10 @@
    "cls": "证据",
    "lines": 154
   },
+  "docs/2026-12-05-bind_diagnostics_repair.md": {
+   "cls": "证据",
+   "lines": 61
+  },
   "docs/2026-12-06-asset_chain_ledger_audit.md": {
    "cls": "证据",
    "lines": 78
@@ -959,6 +939,10 @@
   "docs/2026-12-07-hair_w0_semantics.md": {
    "cls": "证据",
    "lines": 66
+  },
+  "docs/2026-12-07-springbone_feasibility.md": {
+   "cls": "证据",
+   "lines": 38
   },
   "docs/2026-12-08-bind_pipeline_hub.md": {
    "cls": "证据",
@@ -1083,6 +1067,10 @@
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
    "lines": 72
+  },
+  "docs/2026-12-17-uv-merge-playbook.md": {
+   "cls": "证据",
+   "lines": 44
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
@@ -1279,78 +1267,6 @@
   "docs/773-variability_maintainability_2026-12-05.md": {
    "cls": "证据",
    "lines": 99
-  },
-  "docs/774-weight_probe_dynamic_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 94
-  },
-  "docs/775-status_schema_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 79
-  },
-  "docs/776-bone_inside_measure_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 113
-  },
-  "docs/777-整件生成模型的表情预算与眼部准入_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 77
-  },
-  "docs/778-winding_number_bone_inside_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 70
-  },
-  "docs/779-sleeve_reach_walk_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 58
-  },
-  "docs/780-normals_consistency_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 82
-  },
-  "docs/781-generated_block_gate_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 60
-  },
-  "docs/782-bone_cover_azimuth_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 93
-  },
-  "docs/783-arm_skin_patch_and_walkfix_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 78
-  },
-  "docs/784-arm_segment_density_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 69
-  },
-  "docs/785-arm_repair_playbook_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 87
-  },
-  "docs/786-self_repair_no_borrow_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/787-leg_mirror_and_floor_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 65
-  },
-  "docs/788-visible_isolate_bone_check_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 61
-  },
-  "docs/789-split_gate_missing_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 58
-  },
-  "docs/790-split_gate_wired_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 44
-  },
-  "docs/791-shot_spec_2026-12-05.md": {
-   "cls": "证据",
-   "lines": 69
   },
   "docs/792-bind_pipeline_sop_2026-12-06.md": {
    "cls": "证据",
