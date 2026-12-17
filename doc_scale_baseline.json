@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6331,
-  "total_lines": 31152
+  "total_lines": 30369
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -792,6 +792,10 @@
    "cls": "证据",
    "lines": 288
   },
+  "docs/2026-12-13-topo_safety_bowtie_minwarp.md": {
+   "cls": "证据",
+   "lines": 39
+  },
   "docs/2026-12-14-gsd_region_review.md": {
    "cls": "证据",
    "lines": 63
@@ -995,34 +999,6 @@
   "docs/843-measurement_confounders_2026-12-09.md": {
    "cls": "证据",
    "lines": 54
-  },
-  "docs/844-quad_bowtie_state_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 122
-  },
-  "docs/845-action_safety_gate_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 247
-  },
-  "docs/846-bowtie_scale_calibration_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 138
-  },
-  "docs/847-qualified_region_audit_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 104
-  },
-  "docs/848-deform_probe_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 69
-  },
-  "docs/849-tris_in_binding_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 74
-  },
-  "docs/850-minwarp_glb_2026-12-13.md": {
-   "cls": "证据",
-   "lines": 68
   },
   "docs/900-pipeline_overview_2026-11-29.md": {
    "cls": "现役",
