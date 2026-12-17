@@ -14,13 +14,13 @@ import math
 import os
 import sys
 
-import addon_utils
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
+from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -39,15 +39,7 @@ LIFT, SETTLE0 = 12, 10
 SEED = arg("seed", 0)
 THICK = arg("thick", 0.006)      # 碰撞厚度：6mm 时贴边会炸，3mm 试稳定
 
-addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-bpy.ops.wm.open_mainfile(filepath=src)
-sc = bpy.context.scene
-sc.frame_start, sc.frame_end = 1, FRAMES
-arm = [o for o in sc.objects if o.type == "ARMATURE"][0]
-arm.data.vrm_addon_extension.spring_bone1.enable_animation = False
-for pb in arm.pose.bones:
-    pb.matrix_basis.identity()
-sc.frame_set(1)
+sc, arm = init_cloth_scene(src, FRAMES)
 SRC = bpy.data.objects["tripo_part_7"]
 ROOTB = "SKIRT-ROOT"
 
@@ -81,23 +73,7 @@ cmod.collision_settings.use_collision = True
 cmod.collision_settings.distance_min = 0.004
 cs.effector_weights.gravity = 1.0
 
-legs = []
-for nm in ("tripo_part_1", "tripo_part_2"):
-    ob = bpy.data.objects[nm]
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    lg = bpy.data.objects.new("COLL_" + nm, me)
-    lg.matrix_world = ob.matrix_world.copy()
-    sc.collection.objects.link(lg)
-    for m in list(lg.modifiers):
-        lg.modifiers.remove(m)
-    lg.modifiers.new("Armature", "ARMATURE").object = arm
-    lg.modifiers.new("Collision", "COLLISION")
-    lg.collision.thickness_outer = THICK
-    lg.collision.cloth_friction = 5.0
-    lg.collision.damping = 0.5
-    ob.hide_render = ob.hide_viewport = True
-    legs.append((ob, lg))
+legs = make_leg_colliders(sc, arm, THICK)
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -134,15 +110,7 @@ def inside_depth(p):
     return dep
 
 
-th, cf = arm.pose.bones["L_Thigh"], arm.pose.bones["L_Calf"]
-th.rotation_mode = cf.rotation_mode = "XYZ"
-for f, a in ((1, 0.0), (SETTLE0, 0.0), (SETTLE0 + LIFT, ANG)):
-    sc.frame_set(f)
-    th.rotation_euler[0] = math.radians(a)
-    if a >= 60:
-        cf.rotation_euler[0] = math.radians(a * 0.55)
-    th.keyframe_insert("rotation_euler", index=0, frame=f)
-    cf.keyframe_insert("rotation_euler", index=0, frame=f)
+raise_leg_pose(sc, arm, ANG, LIFT, SETTLE0)
 
 _g = cloth.vertex_groups["PIN"].index
 _pin_n = sum(1 for v in ME.vertices for g in v.groups if g.group == _g and g.weight > 0.5)

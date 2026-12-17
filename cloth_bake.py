@@ -18,7 +18,6 @@ import math
 import os
 import sys
 
-import addon_utils
 import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
@@ -27,6 +26,7 @@ from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
+from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -43,15 +43,7 @@ RENDER = arg("render", 1)
 LIFT, SETTLE0 = 12, 10
 W_MIN = 0.25
 
-addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-bpy.ops.wm.open_mainfile(filepath=src)
-sc = bpy.context.scene
-sc.frame_start, sc.frame_end = 1, FRAMES
-arm = [o for o in sc.objects if o.type == "ARMATURE"][0]
-arm.data.vrm_addon_extension.spring_bone1.enable_animation = False
-for pb in arm.pose.bones:
-    pb.matrix_basis.identity()
-sc.frame_set(1)
+sc, arm = init_cloth_scene(src, FRAMES)
 
 SKIRT_BONES = [b.name for b in arm.data.bones if b.name.startswith("SKIRT-") and b.name != "SKIRT-ROOT"]
 LAYER = arg("layer", "ruffle")
@@ -209,23 +201,7 @@ def add_cloth(ob, pinname, quality, mass, bend):
 add_cloth(cloth, "PIN", 8, 0.25, 0.5)
 
 # ---------- 腿：碰撞体 + 闭合体（判陷腿）----------
-legs = []
-for nm in ("tripo_part_1", "tripo_part_2"):
-    ob = bpy.data.objects[nm]
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    lg = bpy.data.objects.new("COLL_" + nm, me)
-    lg.matrix_world = ob.matrix_world.copy()
-    sc.collection.objects.link(lg)
-    for m in list(lg.modifiers):
-        lg.modifiers.remove(m)
-    lg.modifiers.new("Armature", "ARMATURE").object = arm
-    lg.modifiers.new("Collision", "COLLISION")
-    lg.collision.thickness_outer = 0.006
-    lg.collision.cloth_friction = 5.0
-    lg.collision.damping = 0.5
-    ob.hide_render = ob.hide_viewport = True
-    legs.append((ob, lg))
+legs = make_leg_colliders(sc, arm, 0.006)
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -261,15 +237,7 @@ def inside(p):
 
 
 # ---------- 抬腿 ----------
-th, cf = arm.pose.bones["L_Thigh"], arm.pose.bones["L_Calf"]
-th.rotation_mode = cf.rotation_mode = "XYZ"
-for f, a in ((1, 0.0), (SETTLE0, 0.0), (SETTLE0 + LIFT, ANG)):
-    sc.frame_set(f)
-    th.rotation_euler[0] = math.radians(a)
-    if a >= 60:
-        cf.rotation_euler[0] = math.radians(a * 0.55)
-    th.keyframe_insert("rotation_euler", index=0, frame=f)
-    cf.keyframe_insert("rotation_euler", index=0, frame=f)
+raise_leg_pose(sc, arm, ANG, LIFT, SETTLE0)
 
 # ---------- 仿真一遍，逐帧录形 ----------
 P = {}

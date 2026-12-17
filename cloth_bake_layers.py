@@ -15,7 +15,6 @@ import math
 import os
 import sys
 
-import addon_utils
 import bmesh
 import bpy
 import numpy as np
@@ -29,6 +28,7 @@ src, outdir = argv[0], argv[1]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 from core.cloth_weld import weld_for_cloth
+from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
 
@@ -47,15 +47,7 @@ MAX_INFL = 4
 LIFT, SETTLE0 = 12, 10
 WAIST = 0.5337          # SKIRT-ROOT head z；以下的裙段才放开
 
-addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
-bpy.ops.wm.open_mainfile(filepath=src)
-sc = bpy.context.scene
-sc.frame_start, sc.frame_end = 1, FRAMES
-arm = [o for o in sc.objects if o.type == "ARMATURE"][0]
-arm.data.vrm_addon_extension.spring_bone1.enable_animation = False
-for pb in arm.pose.bones:
-    pb.matrix_basis.identity()
-sc.frame_set(1)
+sc, arm = init_cloth_scene(src, FRAMES)
 
 
 def weld(ob, tol=5e-5):
@@ -63,23 +55,7 @@ def weld(ob, tol=5e-5):
     return new, centers
 
 
-legs = []
-for nm in ("tripo_part_1", "tripo_part_2"):
-    ob = bpy.data.objects[nm]
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    lg = bpy.data.objects.new("COLL_" + nm, me)
-    lg.matrix_world = ob.matrix_world.copy()
-    sc.collection.objects.link(lg)
-    for m in list(lg.modifiers):
-        lg.modifiers.remove(m)
-    lg.modifiers.new("Armature", "ARMATURE").object = arm
-    lg.modifiers.new("Collision", "COLLISION")
-    lg.collision.thickness_outer = THICK
-    lg.collision.cloth_friction = 5.0
-    lg.collision.damping = 0.5
-    ob.hide_render = ob.hide_viewport = True
-    legs.append((ob, lg))
+legs = make_leg_colliders(sc, arm, THICK)
 
 if PASS == "outer":
     p4 = bpy.data.objects["tripo_part_4"]
@@ -126,15 +102,7 @@ for nm, k, pin_mode in [(n, (K4 if n.endswith("4") else K7), ("above" if n.endsw
     LAYERS.append({"name": nm, "src": s, "cloth": cl, "rest": rest, "pin": pin})
     print("LAYER %s 焊后点=%d 钉=%d (%s)" % (nm, len(me.vertices), len(pin), pin_mode))
 
-th, cf = arm.pose.bones["L_Thigh"], arm.pose.bones["L_Calf"]
-th.rotation_mode = cf.rotation_mode = "XYZ"
-for f, a in ((1, 0.0), (SETTLE0, 0.0), (SETTLE0 + LIFT, ANG)):
-    sc.frame_set(f)
-    th.rotation_euler[0] = math.radians(a)
-    if a >= 60:
-        cf.rotation_euler[0] = math.radians(a * 0.55)
-    th.keyframe_insert("rotation_euler", index=0, frame=f)
-    cf.keyframe_insert("rotation_euler", index=0, frame=f)
+raise_leg_pose(sc, arm, ANG, LIFT, SETTLE0)
 
 print("SIM %d 帧 ang=%g k4=%d k7=%d" % (FRAMES, ANG, K4, K7))
 for L in LAYERS:
