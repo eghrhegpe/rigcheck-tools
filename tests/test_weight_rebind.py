@@ -431,5 +431,58 @@ class SideLeakTest(unittest.TestCase):
         self.assertIn("DEF-foot.R", out)
 
 
+class GeoHeadZoneTest(unittest.TestCase):
+    """件名认不出（tripo_part_*）时的头区几何兜底 `geo_zone_bones`。
+
+    复现（2026-12-17 莲 Tripo 103 分件 + 实拍渲染）：`zone_bones("tripo_part_*")` 返回
+    None 后走「全集骨」距离赋权，头皮肤件 2228 顶点里 2128 个主导骨是 DEF-chest、只有 33
+    个是 DEF-head；转头 35° 时脸实际最大位移 15mm（刚性应 46mm），眼/嘴/发饰件仍是
+    chest/shoulder 刚性 —— 渲染里五官留在原地、头发滑过脸。拉伸指标全是绿的，图是坏的。
+    判据：顶点到 head 骨段的距离 ≤ 0.16H 的占比 ≥ 50% → 整件归 {head}。
+    """
+
+    SEG = {
+        "DEF-hips": ([0, 0, 0.45], [0, 0, 0.55]),
+        "DEF-spine": ([0, 0, 0.45], [0, 0, 0.66]),
+        "DEF-chest": ([0, 0, 0.66], [0, 0, 0.89]),
+        "DEF-neck": ([0, 0, 0.89], [0, 0, 0.93]),
+        "DEF-head": ([0, 0, 0.93], [0, 0, 0.99]),
+        "DEF-shoulder.L": ([0, 0.06, 0.76], [0, 0.14, 0.76]),
+        "DEF-upper_arm.L": ([0, 0.14, 0.76], [0, 0.26, 0.75]),
+    }
+    BONES = list(SEG)
+
+    def _sphere(self, cx, cy, cz, r, n=200):
+        import numpy as np
+        g = np.linspace(0, 3.14159, 20)
+        h = np.linspace(0, 6.28318, 10)
+        G, Hh = np.meshgrid(g, h, indexing="ij")
+        G, Hh = G.ravel(), Hh.ravel()
+        return np.c_[cx + r * np.sin(G) * np.cos(Hh),
+                     cy + r * np.sin(G) * np.sin(Hh),
+                     cz + r * np.cos(G)]
+
+    def test_face_cloud_goes_to_head(self):
+        # 脸：球心 z 0.89、半径 0.075 —— 最低点 0.815 也还在 0.16H 头半径内
+        pts = self._sphere(0.0, 0.0, 0.89, 0.075)
+        out = w.geo_zone_bones(self.BONES, self.SEG, pts, 1.0)
+        self.assertEqual(out, {"DEF-head"})
+
+    def test_torso_and_shoulder_frill_stay_unknown(self):
+        import numpy as np
+        torso = self._sphere(0.0, 0.0, 0.72, 0.09)         # 胸 / 上衣
+        self.assertIsNone(w.geo_zone_bones(self.BONES, self.SEG, torso, 1.0))
+        frill = np.c_[np.full(60, -0.10), np.linspace(0.12, 0.17, 60), np.full(60, 0.79)]
+        self.assertIsNone(w.geo_zone_bones(self.BONES, self.SEG, frill, 1.0))
+
+    def test_empty_and_no_head_bone(self):
+        import numpy as np
+        self.assertIsNone(w.geo_zone_bones(self.BONES, self.SEG, np.zeros((0, 3)), 1.0))
+        seg = {k: v for k, v in self.SEG.items() if k != "DEF-head"}
+        pts = self._sphere(0.0, 0.0, 0.95, 0.05)
+        out = w.geo_zone_bones(list(seg), seg, pts, 1.0)
+        self.assertIn(out, (None, {"DEF-neck"}))   # 没 head 骨时取 tail 最高的骨，不许炸
+
+
 if __name__ == "__main__":
     raise SystemExit(emit_rc(main()))

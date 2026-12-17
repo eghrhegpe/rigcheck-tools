@@ -474,6 +474,50 @@ def prune_opposite_side(wl, pts, seg, side_vote_min=SIDE_VOTE_MIN):
     return {n for n in wl if not n.endswith(drop)}
 
 
+# 无档件（件名认不出，如 tripo_part_N）的「头区」几何兜底参数：
+# 顶点到 head 骨段 ≤ 0.16H 的占比 ≥ 50% → 整件归 {head}。
+# 2026-12-17 莲 103 分件实测：脸 0.94 / 头发 0.65 / 眼嘴唇发花(10,14,17,42…) 1.0 全部入选；
+# 下一个非头件（肩褶 part_27）只有 0.28 —— 阈值落在 0.28–0.63 的宽空档里。
+HEAD_SHARE_MIN = 0.5
+HEAD_RADIUS = 0.16
+
+
+def _head_bone_name(bones, seg):
+    """deform 骨里「头骨」的名字：名字以 head 结尾的优先，其次 tail.z 最高的那根。"""
+    names = [b for b in bones if b in seg]
+    if not names:
+        return None
+    hit = [b for b in names if b.lower().endswith("head")]
+    pool = hit or names
+    return max(pool, key=lambda b: float(seg[b][1][2]))
+
+
+def geo_zone_bones(bones, seg, pts, H, *, share_min=HEAD_SHARE_MIN, radius=HEAD_RADIUS):
+    """件名认不出时的几何兜底分区（纯函数）：与头骨贴近的件整件归 {头骨}，其余返回 None。
+
+    为什么（2026-12-17 莲 Tripo 103 分件 + 实际渲染）：`zone_bones("tripo_part_*")` 返回
+    None 后走「全集骨」距离赋权；头骨段只有 0.93–0.985H，脸/头发/五官都在它下面 → 距离
+    更近的 chest/neck 抢走权重：头皮肤件 2,225 顶点里 2,128 个主导骨是 DEF-chest、只有
+    33 个是 DEF-head。转头 35° 时脸最大位移 15mm（刚性应 46mm），眼/嘴/发花仍是
+    chest/shoulder 刚性 —— 渲染里五官留在原地、头发从脸上滑过去。拉伸读数（1.07× 等）
+    全部是绿的，所以必须用几何归属兜底，而不是看姿态拉伸。
+    判据只用「骨位 + 件点云」，不写死 z：到 head 骨段的距离（欧氏）≤ radius·H 的顶点占比
+    达 share_min → 整件 {head}。只认头区；其余仍回全集（不给未见过的区乱猜）。
+    """
+    import numpy as np
+    pts = np.asarray(pts, dtype=float)
+    if len(pts) == 0 or not H or H <= 0:
+        return None
+    hb = _head_bone_name(bones, seg)
+    if hb is None:
+        return None
+    a, b = seg[hb]
+    d = _seg_dists(pts, a, b)
+    if float((d <= float(radius) * float(H)).mean()) >= float(share_min):
+        return {hb}
+    return None
+
+
 def strip_arm_bones(part_name: str, wl, role: str = "", allow_arm: bool = False,
                     *, semantic_bones=None):
     """非臂件把臂骨从白名单里摘掉（纯函数）。
@@ -718,6 +762,12 @@ def rebuild(arm, meshes, out_path, *, k=4, power=4.0, smooth=0, stitch=False,
             # 否则下一行 sorted(wl)[0] 直接 IndexError（2026-12-14 芳乃实测）。
             wl = set() if semantic else set(bones)
             stat.setdefault("no_zone", []).append(o.name)
+            if not semantic:
+                # 无档件先过「头区几何兜底」：头像/头发/五官/发饰归 head，不再被 chest/neck 抢走
+                _gz = geo_zone_bones(bones, seg, pts, _char_h)
+                if _gz:
+                    wl = _gz
+                    stat.setdefault("geo_zone", []).append((o.name, sorted(_gz)))
         _role = (feats.get(o.name) or {}).get("role", "") if feats else ""
         allow_arm = ((len(pts) and _role == "cloth_upper" and arm_reach(
             float(pts[:, _lat].max() - pts[:, _lat].min()), _char_h))
