@@ -81,29 +81,8 @@ def closed(ob, arm=None):
 
 def hit_depth(trees, p):
     """点 p（世界系）落在腿体内则返回穿深（米），否则 0。"""
-    votes = 0
-    for dv in DIRS:
-        d = dv.normalized()
-        o, n, cur = Vector(p), 0, 0.0
-        for _ in range(48):
-            best = None
-            for t in trees:
-                h = t.ray_cast(o + d * cur, d, 60.0 - cur)
-                if h[0] is not None and (best is None or h[3] < best[3]):
-                    best = h
-            if best is None:
-                break
-            n += 1
-            cur += best[3] + 1e-5
-        votes += (n % 2)
-    if votes < len(DIRS) / 2.0:
-        return 0.0
-    dep = None
-    for t in trees:
-        h = t.find_nearest(Vector(p))
-        if h[3] is not None:
-            dep = h[3] if dep is None else min(dep, h[3])   # 最近的面，不是最远的腿
-    return dep or 0.0
+    from core.bvh import inside_depth as _inside_depth
+    return _inside_depth(trees, p, DIRS, combine="min")
 
 
 def depth_fast(trees, p):

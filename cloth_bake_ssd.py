@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pose  # noqa: E402
+from core.cloth_chain import split_chains  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 src, outdir = argv[0], argv[1]
@@ -49,66 +50,7 @@ sc, arm = init_cloth_scene(src, FRAMES)
 SRC = bpy.data.objects["tripo_part_7"]
 
 
-# ---------- 切链 ----------
-def split_chains(arm, ob, seg):
-    old = [b for b in arm.data.bones if b.name.startswith("SKIRT-") and b.name != "SKIRT-ROOT"]
-    rest = {b.name: (Vector(b.head_local), Vector(b.tail_local)) for b in old}
-    par = {b.name: (b.parent.name if b.parent else None) for b in old}
-    for o in bpy.context.view_layer.objects:
-        o.select_set(o is arm)
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.mode_set(mode="EDIT")
-    eb = arm.data.edit_bones
-    made = []
-    for b in old:
-        h, t = rest[b.name]
-        d = t - h
-        prev = None
-        for i in range(seg):
-            nm = "%s-%d" % (b.name, i)
-            nb = eb.new(nm)
-            nb.head = h + d * (i / seg)
-            nb.tail = h + d * ((i + 1) / seg)
-            nb.align_roll(b.tail_local - b.head_local)
-            if i == 0:
-                nb.parent = eb[par[b.name]] if par[b.name] in eb else None
-                nb.use_connect = False
-            else:
-                nb.parent = prev
-                nb.use_connect = False      # 断开：SSD 需要平移自由度
-            prev = nb
-            made.append(nm)
-    for b in old:
-        eb.remove(eb[b.name])
-    bpy.ops.object.mode_set(mode="OBJECT")
-    gnames = {g.index: g.name for g in ob.vertex_groups}
-    W = {}
-    for v in ob.data.vertices:
-        for g in v.groups:
-            gn = gnames.get(g.group)
-            if gn not in rest or g.weight <= 0:
-                continue
-            h, t = rest[gn]
-            ax = t - h
-            u = max(0.0, min(1.0, (v.co - h).dot(ax) / max(ax.length_squared, 1e-12)))
-            for i in range(seg):
-                lo, hi = i / seg, (i + 1) / seg
-                c, span = (lo + hi) / 2.0, (hi - lo) / 2.0
-                w = max(0.0, 1.0 - abs(u - c) / span)
-                if w > 1e-4:
-                    W.setdefault("%s-%d" % (gn, i), []).append((v.index, g.weight * w))
-    for gn in rest:
-        if gn in ob.vertex_groups:
-            ob.vertex_groups.remove(ob.vertex_groups[gn])
-    for nm, pairs in W.items():
-        vg2 = ob.vertex_groups.get(nm) or ob.vertex_groups.new(name=nm)
-        for vi, w in pairs:
-            vg2.add([vi], w, "ADD")
-    print("SPLIT", len(old), "→", len(made))
-    return made
-
-
-BONES = split_chains(arm, SRC, SEG if SEG > 1 else 1)
+BONES = split_chains(arm, SRC, SEG if SEG > 1 else 1, keep_connect=False)
 print("BONES", len(BONES))
 
 
@@ -147,30 +89,11 @@ legs = make_leg_colliders(sc, arm, 0.006)
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.bvh import closed_bvh  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
+from core.bvh import closed_bvh, ray_inside  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
 
 
 LEGBVH = [closed_bvh(lg) for _o, lg in legs]
 DIRS = [Vector((1, 0, 0)), Vector((0.37, 0.93, 0.11)), Vector((-0.62, 0.28, 0.73))]
-
-
-def inside(p):
-    votes = 0
-    for dv in DIRS:
-        d = dv.normalized()
-        o, n, cur = Vector(p), 0, 0.0
-        for _ in range(48):
-            best = None
-            for b in LEGBVH:
-                h = b.ray_cast(o + d * cur, d, 60.0 - cur)
-                if h[0] is not None and (best is None or h[3] < best[3]):
-                    best = h
-            if best is None:
-                break
-            n += 1
-            cur += best[3] + 1e-5
-        votes += (n % 2)
-    return votes >= len(DIRS) / 2.0
 
 
 # ---------- 抬腿 ----------
@@ -186,7 +109,7 @@ for f in range(1, FRAMES + 1):
     m = ev.to_mesh()
     P[f] = np.array([(cloth.matrix_world @ v.co)[:] for v in m.vertices])
     ev.to_mesh_clear()
-    PEN[f] = sum(1 for p in P[f][::2] if inside(Vector(p))) * 2
+    PEN[f] = sum(1 for p in P[f][::2] if ray_inside(LEGBVH, Vector(p), DIRS)) * 2
     if f % 30 == 0:
         print("SIM f=%3d 陷腿=%3d" % (f, PEN[f]))
 

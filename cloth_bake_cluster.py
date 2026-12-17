@@ -77,37 +77,11 @@ legs = make_leg_colliders(sc, arm, THICK)
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.bvh import closed_bvh  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
+from core.bvh import closed_bvh, inside_depth  # 唯一实现：core/bvh.py（焊合 0.05mm + 填洞后建 BVH）
 
 
 LEGBVH = [closed_bvh(lg) for _o, lg in legs]
 DIRS = [Vector((1, 0, 0)), Vector((0.37, 0.93, 0.11)), Vector((-0.62, 0.28, 0.73))]
-
-
-def inside_depth(p):
-    votes = 0
-    for dv in DIRS:
-        d = dv.normalized()
-        o, n, cur = Vector(p), 0, 0.0
-        for _ in range(48):
-            best = None
-            for b in LEGBVH:
-                h = b.ray_cast(o + d * cur, d, 60.0 - cur)
-                if h[0] is not None and (best is None or h[3] < best[3]):
-                    best = h
-            if best is None:
-                break
-            n += 1
-            cur += best[3] + 1e-5
-        votes += (n % 2)
-    if votes < len(DIRS) / 2.0:
-        return 0.0
-    dep = 0.0
-    for b in LEGBVH:
-        h = b.find_nearest(Vector(p))
-        if h[3] is not None:
-            dep = max(dep, h[3])
-    return dep
 
 
 raise_leg_pose(sc, arm, ANG, LIFT, SETTLE0)
@@ -281,7 +255,7 @@ for f in [x for x in (1, 22, 45, 60, FRAMES) if x <= FRAMES]:
         kd.insert(p, i)
     kd.balance()
     ds = np.array([kd.find(Vector(p))[2] for p in P[f][::3]])
-    deps = [inside_depth(Vector(p)) for p in P[f]]
+    deps = [inside_depth(LEGBVH, Vector(p), DIRS) for p in P[f]]
     deps = [d for d in deps if d > 0]
     res["gap"][f] = (round(float(ds.mean()) * 1000, 2), round(float(np.percentile(ds, 95)) * 1000, 2))
     res["pen"][f] = (len(deps), round(float(np.median(deps)) * 1000, 1) if deps else 0.0,
