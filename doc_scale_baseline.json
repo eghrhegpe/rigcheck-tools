@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6320,
-  "total_lines": 47971
+  "active_lines": 6366,
+  "total_lines": 48034
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -398,7 +398,7 @@
   },
   "docs/1018-拆分形态门禁_2026-12-05.md": {
    "cls": "现役",
-   "lines": 56
+   "lines": 57
   },
   "docs/1020-入口收敛_单一事实源_2026-12-05.md": {
    "cls": "证据",
@@ -1304,6 +1304,10 @@
    "cls": "证据",
    "lines": 47
   },
+  "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
+   "cls": "现役",
+   "lines": 45
+  },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
    "lines": 161
@@ -1578,7 +1582,7 @@
   },
   "docs/793-dedup_split_and_skill_move_2026-12-06.md": {
    "cls": "证据",
-   "lines": 105
+   "lines": 122
   },
   "docs/794-doc_audit_2026-12-06.md": {
    "cls": "证据",
