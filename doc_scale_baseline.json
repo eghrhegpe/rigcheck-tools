@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 27950
+  "total_lines": 27905
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -580,21 +580,13 @@
    "cls": "证据",
    "lines": 41
   },
-  "docs/2026-12-07-hair_w0_semantics.md": {
+  "docs/2026-12-07-hair_uv_and_springbone.md": {
    "cls": "证据",
-   "lines": 66
+   "lines": 98
   },
   "docs/2026-12-07-intake_ledger_doctor_limb_leak.md": {
    "cls": "证据",
    "lines": 33
-  },
-  "docs/2026-12-07-springbone_feasibility.md": {
-   "cls": "证据",
-   "lines": 38
-  },
-  "docs/2026-12-07-uv_strategy_and_face_atlas_decisions.md": {
-   "cls": "证据",
-   "lines": 39
   },
   "docs/2026-12-07-visual_proof_and_view_selfcheck.md": {
    "cls": "证据",
