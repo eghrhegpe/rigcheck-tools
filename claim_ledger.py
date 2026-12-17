@@ -11,7 +11,8 @@
   value/unit 读数
   asset      在哪个件上量的
   command    **可复跑命令**（不许写"见上文"）
-  evidence   证据文件（图/JSON），check 时逐条验在不在盘上
+  evidence   证据文件（原始产物：图/JSON/OBJ/Blend，或判定类结论的代码/测试）；
+             叙述文档（.md）不算证据——它只是结论的转述，check 会报 EVIDENCE_DOC 提醒
   evidence_note（可选）证据按 docs/219 出库且无归档副本时，在台账内自陈「已出库 + 复核方式」；
              有它则缺失证据降为 EVIDENCE_RETIRED 警告，不再拦提交（不许静默豁免）
   depends_on 依赖的结论 id —— 递推链
@@ -76,6 +77,8 @@ def check(rows):
                 errs.append(("MISSING_EVIDENCE", "%s 没有 evidence" % cid))
             ev_note = (r.get("evidence_note") or "").strip()
             for p in ev:
+                if str(p).lower().endswith((".md", ".markdown")):
+                    warns.append(("EVIDENCE_DOC", "%s 证据是叙述文档而非原始产物：%s" % (cid, p)))
                 if not exists(p):
                     if ev_note:
                         warns.append(("EVIDENCE_RETIRED", "%s 证据已出库：%s（%s）" % (cid, p, ev_note)))
@@ -235,6 +238,15 @@ def selftest():
     assert not e, e
     assert any(c == "EVIDENCE_RETIRED" for c, _ in ww), ww
     print("  retired evidence with self-note: PASS")
+    # 7) 叙述文档（.md）当证据 → 只提醒不拦
+    docp = os.path.join(d, "note.md")
+    open(docp, "w", encoding="utf-8").write("# note\n")
+    rows7 = [dict(base, id="H1", statement="x", quantity="q3", value="1", caliber="c",
+                  status="ACTIVE", evidence=[docp])]
+    e, ww = check(load(w(rows7)))
+    assert not e, e
+    assert any(c == "EVIDENCE_DOC" for c, _ in ww), ww
+    print("  markdown doc is not raw evidence: PASS")
     print("selftest PASS")
 
 
