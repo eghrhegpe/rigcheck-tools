@@ -1,7 +1,7 @@
 {
  "budget": {
   "active_lines": 6334,
-  "total_lines": 28080
+  "total_lines": 27995
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -624,10 +624,6 @@
    "cls": "证据",
    "lines": 51
   },
-  "docs/2026-12-08-external_mesh_qa_checkers.md": {
-   "cls": "证据",
-   "lines": 58
-  },
   "docs/2026-12-08-hair_npr_extract_cli.md": {
    "cls": "证据",
    "lines": 55
@@ -646,7 +642,7 @@
   },
   "docs/2026-12-08-pipeline_hubs.md": {
    "cls": "证据",
-   "lines": 398
+   "lines": 415
   },
   "docs/2026-12-08-shot_code_convergence_plan.md": {
    "cls": "证据",
@@ -727,10 +723,6 @@
   "docs/2026-12-17-split_gate_use_tier_fixed_outfit.md": {
    "cls": "现役",
    "lines": 88
-  },
-  "docs/2026-12-17-uv-merge-playbook.md": {
-   "cls": "证据",
-   "lines": 44
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
