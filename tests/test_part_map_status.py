@@ -90,7 +90,10 @@ class TestPartMapStatus(unittest.TestCase):
                 "part_map": "测试-角色/绑定成品/x.partmap.json",
             },
             "checks": {"part_map": {"verdict": "PASS", "tool_rev": 1,
-                                    "map_rev": 1, "codes": []}},
+                                    "map_rev": 1, "total_parts": 2,
+                                    "mapped_parts": 2, "total_vertices": 3,
+                                    "mapped_vertices": 3, "coverage": 1.0,
+                                    "codes": []}},
             "geometry": {"triangles": 1}, "rig": {"joints": 1},
             "known_limits": [],
         }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -126,6 +129,17 @@ class TestPartMapStatus(unittest.TestCase):
         hits = [f for f in rec["flags"] if f["code"] == "PART_BLEND_STALE"]
         self.assertTrue(hits, rec["flags"])
         self.assertIn("part_select_apply", hits[0]["msg"])
+
+    def test_ledger_map_rev_drift_flagged(self):
+        p = self.adir / "asset.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["checks"]["part_map"]["map_rev"] = 0
+        d["checks"]["part_map"]["mapped_parts"] = 1
+        p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        rec = status_scan.scan_asset(self.root, self.adir)
+        hits = [f for f in rec["flags"] if f["code"] == "PART_MAP_LEDGER_STALE"]
+        self.assertTrue(hits, rec["flags"])
+        self.assertIn("map_rev:0→1", hits[0]["msg"])
 
     def test_missing_map_flagged(self):
         self.map.unlink()

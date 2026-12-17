@@ -1265,21 +1265,45 @@ def _collect_judgement(ctx):
                     flag("yellow", "PART_MAP_STALE",
                          f"files.part_map 与当前 GLB 不一致（{_pm_codes}）：{_pm_path}；"
                          "重导后先跑 part_map.py check 核对并升 map_rev，再重跑 deliver")
-                elif _bl_hit is not None:
-                    # 映射表还绑 source_blend_sha256；Blender 顶点组出口已硬校验，status 同口径
+                else:
                     try:
                         with open(_pm_hit, encoding="utf-8") as _mfh:
                             _mdoc = json.load(_mfh)
-                        _want_bsha = _mdoc.get("source_blend_sha256")
-                        if isinstance(_want_bsha, str) and _want_bsha:
-                            _cur_bsha = _pm._sha256_file(str(_bl_hit))
-                            if _want_bsha.lower() != _cur_bsha:
-                                flag("yellow", "PART_BLEND_STALE",
-                                     f"part_map.source_blend_sha256 与当前 blend 不一致"
-                                     f"（{_want_bsha[:12]} vs {_cur_bsha[:12]}）：{_bl_path}；"
-                                     "part_select_apply 会拒绝，先复核源 blend 并更新映射表")
                     except (OSError, ValueError) as _e:
-                        flag("yellow", "PART_MAP_STALE", f"part_map 源 blend 核对异常: {_e}")
+                        flag("yellow", "PART_MAP_STALE", f"part_map 读盘异常: {_e}")
+                        _mdoc = None
+                    if _mdoc is not None:
+                        # 台账 checks.part_map 是 deliver 固化读数；映射表升了 map_rev / 补了角色
+                        # 却没重跑 deliver，读盘仍 PASS 但台账仍是旧覆盖率——这里报陈旧。
+                        _led_pm = _checks.get("part_map") if isinstance(_checks, dict) else None
+                        if isinstance(_led_pm, dict):
+                            _pairs = [
+                                ("map_rev", _mdoc.get("map_rev")),
+                                ("total_parts", _pm_res.get("total_parts")),
+                                ("mapped_parts", _pm_res.get("mapped_parts")),
+                                ("total_vertices", _pm_res.get("total_vertices")),
+                                ("mapped_vertices", _pm_res.get("mapped_vertices")),
+                                ("coverage", _pm_res.get("coverage")),
+                            ]
+                            _diff = [f"{k}:{_led_pm.get(k)}→{v}" for k, v in _pairs
+                                     if _led_pm.get(k) != v]
+                            if _diff:
+                                flag("yellow", "PART_MAP_LEDGER_STALE",
+                                     "台账 checks.part_map 与当前映射表校验结果不一致（"
+                                     + "，".join(_diff) + "）；重跑 deliver 固化读数")
+                    # 映射表还绑 source_blend_sha256；Blender 顶点组出口已硬校验，status 同口径
+                    if _mdoc is not None and _bl_hit is not None:
+                        try:
+                            _want_bsha = _mdoc.get("source_blend_sha256")
+                            if isinstance(_want_bsha, str) and _want_bsha:
+                                _cur_bsha = _pm._sha256_file(str(_bl_hit))
+                                if _want_bsha.lower() != _cur_bsha:
+                                    flag("yellow", "PART_BLEND_STALE",
+                                         f"part_map.source_blend_sha256 与当前 blend 不一致"
+                                         f"（{_want_bsha[:12]} vs {_cur_bsha[:12]}）：{_bl_path}；"
+                                         "part_select_apply 会拒绝，先复核源 blend 并更新映射表")
+                        except OSError as _e:
+                            flag("yellow", "PART_MAP_STALE", f"part_map 源 blend 核对异常: {_e}")
 
     # ── S3 判定未固化（R41-F2）──
     #    S4 是绑定入口；资产已到 S4/S5 而 checks.s3gate 缺失 = 「S3 已过」只有人记得。
