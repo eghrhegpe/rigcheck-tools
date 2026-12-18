@@ -28,12 +28,61 @@ LIST_NAME = ".session_paths"
 LIST_GLOB = ".session_paths*"
 
 
+def _staged_by_tree_compare(repo: str) -> list:
+    """不读 blob 的暂存集：index 的 (mode, oid, path) 与 HEAD 树逐项比。
+
+    `git diff --cached` 要对同名路径做内容级判断（rename 检测），一旦某个 blob 读不出来
+    就整条失败；这里只比树项，够回答「哪些路径进了这次提交」。
+    """
+    idx = run_capture(git_argv(repo, "ls-files", "-s", "-z"))
+    head = run_capture(git_argv(repo, "ls-tree", "-r", "-z", "HEAD"))
+    if idx.returncode != 0:
+        raise RuntimeError(f"git ls-files 失败（rc={idx.returncode}）：{(idx.stderr or '').strip()}")
+    if head.returncode != 0:
+        # 只有「还没有第一个提交」（unborn HEAD）才允许把整份 index 当新增；
+        # 其它原因取不到 HEAD 就必须报错——否则一次临时故障会把整仓文件报成越界，
+        # 人只会学会 SKIP（2026-12-18 实测踩到，误报了两百多行）。
+        probe = run_capture(git_argv(repo, "rev-parse", "--verify", "HEAD"))
+        if probe.returncode == 0:
+            raise RuntimeError(f"git ls-tree HEAD 失败（rc={head.returncode}）："
+                               f"{(head.stderr or '').strip()}")
+        return [row.split("\t", 1)[1] for row in idx.stdout.split("\0") if "\t" in row]
+    cur = {}
+    for row in idx.stdout.split("\0"):
+        if not row:
+            continue
+        meta, _, path = row.partition("\t")
+        bits = meta.split()
+        if len(bits) >= 2:
+            cur[path] = (bits[0], bits[1])
+    base = {}
+    for row in head.stdout.split("\0"):
+        if not row:
+            continue
+        meta, _, path = row.partition("\t")
+        bits = meta.split()
+        if len(bits) >= 3:
+            base[path] = (bits[0], bits[2])
+    out = [p for p, v in cur.items() if base.get(p) != v]
+    out += [p for p in base if p not in cur]
+    return sorted(set(out))
+
+
 def staged_paths(repo: str) -> list:
+    """暂存区路径名列表（NUL 分隔）。**只要名字，不需要内容**。
+
+    2026-12-18 实测：hook 里 `git commit --only` 的临时索引会报
+    `unable to read <blob>`（同一命令在 hook 外、以及用真实索引副本都正常），
+    连带 `git status` 也失败。这里退到「index 树项 vs HEAD 树项」逐项比：
+    判据是同一件事（哪些路径进了这次提交），但完全不碰 blob。
+    """
     r = run_capture(git_argv(repo, "diff", "--cached", "--name-only", "-z"))
-    if r.returncode != 0:
-        # 以前 check=True 只抛 CalledProcessError，git 的 stderr（索引锁/坏 index 等）全被吞掉
-        raise RuntimeError(f"git diff --cached 失败（rc={r.returncode}）：{(r.stderr or '').strip()}")
-    return [p for p in r.stdout.split("\0") if p]
+    if r.returncode == 0:
+        return [p for p in r.stdout.split("\0") if p]
+    why = (r.stderr or "").strip()
+    print(f"[precommit] 注意：`git diff --cached` 读不了（rc={r.returncode}：{why}），"
+          f"已退回 index/HEAD 树项比对（同一判据，不读 blob）")
+    return _staged_by_tree_compare(repo)
 
 
 def allowed_prefixes(path: str) -> list:

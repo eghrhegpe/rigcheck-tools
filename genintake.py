@@ -64,7 +64,7 @@ def _check_landing(root: Path, dst: Path) -> None:
     不解析 git 输出里的中文路径（Git 会加引号转义），只看退出码与原文。
     """
     def _git(args, cwd):
-        return riglib.git_run(cwd, *args)
+        return riglib.git_triplet(cwd, *args)
 
     rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
     if rc != 0:

@@ -56,7 +56,7 @@ def check_asset_root(root: Path) -> None:
     import subprocess
 
     def _git(args, cwd):
-        return riglib.git_run(cwd, *args)
+        return riglib.git_triplet(cwd, *args)
 
     rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
     if rc != 0:

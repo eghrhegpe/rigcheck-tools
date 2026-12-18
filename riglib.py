@@ -859,8 +859,10 @@ def write_weights_full(m, w):
             m.vertex_groups[idx[bone]].add([vi], float(wt), "REPLACE")
 
 
-def git_run(repo, *args, timeout=30):
+def git_triplet(repo, *args, timeout=30):
     """git 的 `(rc, stdout, stderr)` 三元组；起不来给 `(127, "", 原因)`。
+
+    与 `proc_io.git_status`（只给 rc+stdout）区分：同名不同返回值会拿错，故不叫 git_run。
 
     与 `git_out` 的区别是**保留退出码**：`check-ignore` 的 rc=1 是"没被忽略"这个
     正常分支，rc=0 才是"被忽略"，两者不能压成同一个空串。

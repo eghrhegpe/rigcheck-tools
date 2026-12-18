@@ -490,9 +490,11 @@ def git_status(repo, *args, timeout=None, env=None):
 
 
 def git_out(repo, *args, timeout=30):
-    """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
+    """原文读数（不 strip、开 core.quotepath=false）；失败/超时给空串。
 
-    读文件名必须由调用方加 -z：不带 -z 时非 ASCII 名会被引号化成
+    与 `git_text` 的分工：`git_text` 让调用方显式选 `default=`/`strip=`，
+    这里固定成「raw 文本」这一种口径（历史名，另有 12 处调用方按这个名字导入）。
+    读文件名仍须调用方自带 `-z`：不带 `-z` 时非 ASCII 名会被引号化成
     "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
     """
     return git_text(repo, *args, default="", strip=False, timeout=timeout, quote_path=True)
