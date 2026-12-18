@@ -6340,7 +6340,7 @@ def _parse_bind(sub, common):
     rf.add_argument("--bones", type=int, default=0,
                     help=f"按指定骨数预测面骨比（默认报 @{BUDGET_TIERS['pc']['bones']} 与 @{BONES_MIN} 两档）")
     rf.add_argument("--tier", default="pc", choices=sorted(BUDGET_TIERS), help="GLB 预算档位")
-    rf.add_argument("--json", default="", help="机读判定落盘（R41-F2：S4 入口证据可固化，不再只靠 stdout）")
+    rf.add_argument("--json", default="", help="机读判定落盘（R41-F2：G1 白模出口体检 / 绑定 U1 入口证据可固化，不再只靠 stdout）")
     rf.set_defaults(func=cmd_rigfit)
 
     qc = sub.add_parser("quickcheck",
@@ -6720,7 +6720,7 @@ def _parse_deliver(sub, common):
     ge.set_defaults(func=cmd_glb_export)
 
     na = sub.add_parser("new-asset",
-                        help="一键建资产脚手架（142 E6）：按 138 槽位 + 124 命名规范 mkdir，说明.md 指 S0；生成件进门再跑 genintake",
+                        help="一键建资产脚手架（142 E6）：按 138 槽位 + 124 命名规范 mkdir，说明.md 指 G0 参考图；生成件进门再跑 genintake",
                         parents=[common])
     na.add_argument("name", help="资产目录名，如 千恋万花-新角色")
     na.add_argument("--series", default=None)
@@ -6905,7 +6905,7 @@ def _parse_docs(sub, common):
                     help="棘轮基线 json：来源指纹不一致/缺失则拒绝采纳（退出码 3）")
     cr.set_defaults(func=cmd_critique)
 
-    fc = sub.add_parser("flowcheck", help="单资产 S0–S6 流程完整性体检（抓漏步骤/带病前进；全树请逐个资产跑）",
+    fc = sub.add_parser("flowcheck", help="单资产流程完整性体检（旧 S0–S6 阶段序号，历史工具；抓漏步骤/带病前进；全树请逐个资产跑）",
                         parents=[common])
     fc.add_argument("asset", help="资产目录（单资产：取件策略会抓目录内第一个 OBJ + 绑定成品 DEC 指针 GLB）")
     fc.add_argument("--json", dest="json_out", default=None,
