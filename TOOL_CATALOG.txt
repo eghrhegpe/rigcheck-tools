@@ -1004,6 +1004,7 @@ uv/uv_shot.py
 uv/uv_swap.py
 uv/uv_swap_blend.py
 uv/uv_swap_core.py
+uv/uv_terms.py
 uv/uv_tex_check.py
 uv/uv_texel_metrics.py
 uv/uv_topology.py

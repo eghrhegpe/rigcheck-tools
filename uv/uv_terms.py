@@ -1,0 +1,363 @@
+# -*- coding: utf-8 -*-
+"""uv_terms.py — UV 指标术语单源（规范名 / 单位 / 口径 / 计算位置），附禁用别名表。
+
+为什么存在：`docs/017-GLOSSARY.md` 是叙述版词表，但 UV 链上的数常被「同一个词算两个量」：
+  · 「覆盖率」既有解析 UV 面积占比（0.4299），又有格心栅格 `covered_frac`（0.4300），
+    还有 PIL 多边形填充口径（0.5073，碎片 chart 多时虚高 18%）；
+  · 「膨胀率」在基准脚本里被写成 `actual_charts/charts_in`（chart 数比，不是面积膨胀）；
+  · 「密度」同时指 `densities_*`（3D 面积/UV 面积）与 `rho_area_px_per_mm`（纹素/毫米）；
+  · 「零缩放」只对**标定后图集**成立，相对原始资产是 k（蛋糕 k=0.90）。
+本模块把这些量做成可被测试校验的注册表：名字 → 单位 → 阶段 → 公式 → 代码位置。
+`tests/test_uv_metric_terms.py` 把各公开函数的真实返回键与注册表对账，漏登记即 FAIL。
+
+用法：
+  python _rigcheck/uv/uv_terms.py --doc     # 打印 markdown 表（贴进 017 §十二）
+  python _rigcheck/uv/uv_terms.py --check   # 自检：别名指向、必填字段、键名冲突
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+# 规范名 → 规格。unit/stage/formula/source 四项必填，缺一项 --check 就报。
+# stage：any=任意阶段；pre_pack=排料前；post_pack=排料后；pack=排料过程；repair=修复过程。
+METRICS = {
+    # ---- 面积与覆盖 ----
+    "uv_area_frac": dict(
+        zh="UV 面积占比（解析）", unit="比值（可 >1，重叠按面累加）", stage="any",
+        formula="Σ 面 UV 面积 / 画布面积；不栅格化、不含 padding",
+        source="解析计算（基准脚本 uvarea / calibrate 的 uvarea_after），与 covered_frac 互为对照",
+        note="唯一能直接和 target_uvarea 比的口径"),
+    "covered_frac": dict(
+        zh="格心覆盖率（栅格）", unit="比值 0–1", stage="any",
+        formula="G×G 格心采样，有任意三角覆盖的格 / G²；重叠只计 1 次",
+        source="uv/uv_raster_coverage.py::raster_coverage", note="与解析面积占比差 <0.3%"),
+    "coverage_fill": dict(
+        zh="覆盖面占比（PIL 填充，已弃用）", unit="比值 0–1", stage="any",
+        formula="PIL polygon 填充，res-1 缩放，边界整格计入",
+        source="基准脚本 _coverage()（历史口径）",
+        note="碎片 chart 多时虚高：蛋糕 0.5073 vs 格心 0.4300（+18%）"),
+    "overlap_cells_over_covered": dict(
+        zh="覆盖格内重叠格比例", unit="比值 0–1", stage="any",
+        formula="counts>1 的格 / covered 格",
+        source="uv/uv_raster_coverage.py::raster_coverage", note="同 UV 岛自重叠也计入"),
+    "max_stack": dict(
+        zh="单格最大覆盖层数", unit="层", stage="any",
+        formula="counts.max()", source="uv/uv_raster_coverage.py::raster_coverage",
+        note="合法图集应为 1"),
+    "occ": dict(
+        zh="膨胀掩膜占用格数", unit="px（1024² 画布）", stage="pack",
+        formula="排料掩膜按 padding 膨胀后的非零格计数",
+        source="uv/uv_global_pack.py::pack_charts_global → stats.occupied_cells",
+        note="含 padding，不能当覆盖率用；比例看 occupancy_dilated"),
+    "occupancy_dilated": dict(
+        zh="膨胀占用率", unit="比值 0–1", stage="pack",
+        formula="occupied_cells / resolution²",
+        source="uv/uv_global_pack.py::pack_charts_global → stats.occupancy_dilated",
+        note="蛋糕 0.762（pad=1，3×3 膨胀）；与 covered_frac 差一个 padding 量级"),
+    # ---- 密度与纹素 ----
+    "density_area": dict(
+        zh="面积密度", unit="unit²/UV²", stage="any",
+        formula="Σ 3D 面积 / Σ UV 面积（逐 chart）",
+        source="uv/uv_global_pack.py::calibrate_chart_density → densities_before/after",
+        note="越小 = 单位 UV 承载的 3D 面积越少 = UV 给得越足"),
+    "rho_area_px_per_mm": dict(
+        zh="纹素密度（面积向）", unit="px/mm", stage="any",
+        formula="(res/unit_to_mm)·sqrt(A_UV/A_3D)",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats", note="与 density_area 互为倒数式，别混叫「密度」"),
+    "rho_min_px_per_mm": dict(
+        zh="最差方向纹素密度", unit="px/mm", stage="any",
+        formula="(res/unit_to_mm)·σ_min(J)，J=UV 对 3D 的雅可比",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats", note=""),
+    "min_altitude_px": dict(
+        zh="面边最小高度", unit="px", stage="any",
+        formula="三角在 UV 中的最小高（分位 5/50/95）",
+        source="uv/uv_texel_metrics.py::chart_texel_stats", note="<1px 即采样会漏"),
+    "min_altitude_px_per_face_p95": dict(
+        zh="面边最小高度（全图集 p95）", unit="px", stage="any",
+        formula="atlas 级聚合：各 chart 最小高的 95 分位",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats", note=""),
+    "target_density": dict(
+        zh="标定目标面积密度", unit="unit²/UV²", stage="pre_pack",
+        formula="由 target_uvarea 反解，可带 density_weights 分区加倍",
+        source="uv/uv_global_pack.py::calibrate_chart_density", note=""),
+    "density_scale_k": dict(
+        zh="标定线性缩放 k", unit="倍数", stage="pre_pack",
+        formula="k = sqrt(target_uvarea / 当前 uvarea)",
+        source="调用侧（基准脚本 k 逐档下探）",
+        note="面积与纹素密度按 k² 变；k=0.90 ⇒ 面积 0.81（−19%），线性 −10%"),
+    # ---- 合法性 ----
+    "degenerate_triangles": dict(
+        zh="退化三角数", unit="个", stage="any",
+        formula="|area2| ≤ zero_tol_eff（默认 1e-12，或 zero_tol_rel×chart UV 面积）",
+        source="uv/uv_injectivity.py::audit_faces", note="绝对/相对两套阈值，报告须写用了哪套"),
+    "flipped_faces": dict(
+        zh="翻面数", unit="个", stage="any",
+        formula="signed area2 < 0 的面数",
+        source="uv/uv_injectivity.py::audit_faces", note=""),
+    "canonical_flipped_faces": dict(
+        zh="朝向轴翻面数", unit="个", stage="any",
+        formula="相对 chart 内多数朝向判定的翻面",
+        source="uv/uv_injectivity.py::audit_faces", note="与 flipped_faces 不同口径"),
+    "overlap_pairs": dict(
+        zh="重叠三角对数", unit="对", stage="any",
+        formula="2D 正面积相交三角对（精确裁剪，非采样）",
+        source="uv/uv_injectivity.py::audit_faces", note=""),
+    "whole_pairs": dict(
+        zh="全图重叠对数（含跨 chart）", unit="对", stage="any",
+        formula="全图精确 2D 相交三角对；跨 chart 的另计入 cross_chart_pairs",
+        source="uv/uv_legalize.py::whole_atlas_audit", note="合法图集必须为 0"),
+    "overlap_faces": dict(
+        zh="参与重叠的面数", unit="个", stage="any",
+        formula="至少命中一对重叠三角的面去重计数",
+        source="uv/uv_injectivity.py::audit_faces", note=""),
+    "whole_island_mirrored": dict(
+        zh="整 chart 镜像", unit="布尔", stage="any",
+        formula="chart 内 signed area 求和 < 0",
+        source="uv/uv_injectivity.py::audit_faces", note=""),
+    "audit_legal": dict(
+        zh="合法（精确）", unit="布尔", stage="any",
+        formula="退化=0 且 翻面=0 且 重叠对=0（whole_atlas_audit 含跨 chart）",
+        source="uv/uv_legalize.py::whole_atlas_audit / uv_injectivity.exact_legal",
+        note="只说「合法」不写这三个分项，等于没给口径"),
+    "bad_charts": dict(
+        zh="非法 chart 数", unit="个", stage="any",
+        formula="按 UV 连通域分组后 audit_legal=false 的组数",
+        source="uv/uv_legalize.py::whole_atlas_audit",
+        note="拆点网格上连通域=面，这个数会等于面数，禁用于拆点件"),
+    # ---- 修复 / 合并 ----
+    "charts_in": dict(zh="输入 chart 数", unit="个", stage="repair",
+                      formula="按 UV 连通域计的输入组数",
+                      source="uv/uv_legalize.py::repair_illegal_charts → stats", note=""),
+    "actual_charts": dict(zh="输出 chart 数", unit="个", stage="repair",
+                          formula="修复后 chart 数（拆片后）",
+                          source="uv/uv_legalize.py::repair_illegal_charts → stats", note=""),
+    "chart_count_ratio": dict(
+        zh="chart 数比", unit="倍数", stage="repair",
+        formula="actual_charts / charts_in",
+        source="基准脚本（旧键 expansion_rate，命名有误已弃用）",
+        note="不是面积膨胀率；面积膨胀看 uvarea_after/uvarea_before"),
+    "subcharts": dict(zh="拆出子片数", unit="个", stage="repair",
+                      formula="Σ 非法 chart 切出的子片",
+                      source="uv/uv_legalize.py::repair_illegal_charts → stats", note=""),
+    "fixed_single_faces": dict(zh="单面就地修复数", unit="个", stage="repair",
+                               formula="负面积/退化单面用 make_positive_face_uv 修好的个数",
+                               source="uv/uv_legalize.py::repair_illegal_charts → stats", note=""),
+    # ---- 排料 ----
+    "padding": dict(zh="chart 间距", unit="px（1024 画布）", stage="pack",
+                    formula="掩膜膨胀半径，两 chart 至少隔 2·padding",
+                    source="uv/uv_global_pack.py::pack_charts_global", note="≠ margin"),
+    "margin": dict(zh="画布边缘留白", unit="px", stage="pack",
+                   formula="画布四周保留带",
+                   source="uv/uv_global_pack.py::pack_charts_global", note="≠ padding"),
+    "dilation_ratio": dict(zh="掩膜膨胀面积比", unit="倍数", stage="pre_pack",
+                           formula="膨胀后掩膜面积 / 原 UV 面积",
+                           source="uv/uv_global_pack.py::estimate_pack_target_range", note=""),
+    "scale_all": dict(zh="统一排料缩放", unit="倍数", stage="pack",
+                      formula="shrink_count=0 时为 1.0，否则取最小 chart 缩放",
+                      source="uv/uv_global_pack.py::pack_charts_global → stats", note=""),
+    "shrink_count": dict(zh="被缩小的 chart 数", unit="个", stage="pack",
+                         formula="scale < 1 的 chart 数",
+                         source="uv/uv_global_pack.py::pack_charts_global → stats", note=""),
+    "zero_scale": dict(
+        zh="零缩放排料", unit="布尔", stage="pack",
+        formula="shrink_count=0（scale 全 1）——只相对**标定后图集**成立",
+        source="uv/uv_global_pack.py::pack_charts_global → stats", note="相对原始资产是 k，不是 1"),
+    "interior_ratio_pad": dict(
+        zh="有效内部像素率", unit="比值 0–1", stage="post_pack",
+        formula="扣除 pad 环后的内部像素 / 填充像素（按 pad 分别给键 pad1/pad2…）",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats → interior_ratio_padN",
+        note="这才是「能不能被采到」的口径，比 covered_frac 小一个 padding 量级"),
+    "effective_uv_area_pad": dict(
+        zh="有效 UV 面积", unit="比值 0–1", stage="post_pack",
+        formula="interior_px / res²（按 pad 分别给键）",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats → effective_uv_area_padN", note=""),
+    "fraction_rho_min_below": dict(
+        zh="纹素密度不足面积占比", unit="比值 0–1", stage="any",
+        formula="rho_min 低于 0.5 / 1.0 px/mm 的 3D 面积加权占比",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats → fraction_rho_min_below_0_5 / _1",
+        note=""),
+    "utilization": dict(
+        zh="xatlas 自报利用率", unit="比值 0–1", stage="pack",
+        formula="xatlas 内部口径（排料后 chart 面积/画布）",
+        source="uv/uv_legalize.py::xatlas_pack_existing → meta.utilization",
+        note="外部算法口径，禁与 covered_frac / occupancy_dilated 并列比较"),
+}
+
+# 禁用/易混别名 → (规范名, 说明)。规范名必须是 METRICS 的键，--check 校验。
+ALIASES = {
+    "膨胀率": ("chart_count_ratio", "旧基准键 expansion_rate 实为 chart 数比；面积膨胀须用 uvarea_after/uvarea_before"),
+    "expansion_rate": ("chart_count_ratio", "命名不副实，历史 JSON 保留，新代码用 chart_count_ratio"),
+    "覆盖率": ("covered_frac", "必须限定口径：解析面积占比 uv_area_frac / 格心 covered_frac / 已弃用 coverage_fill"),
+    "占用率": ("occupancy_dilated", "含 padding 膨胀；不含 padding 的是 covered_frac"),
+    "利用率": ("utilization", "xatlas 专用，禁跨口径比较"),
+    "util": ("utilization", "同上"),
+    "occ": ("occ", "stats.occupied_cells 的简称，写报告时用 occupied_cells 或 occupancy_dilated"),
+    "密度": ("density_area", "必须限定：面积密度 density_area / 纹素密度 rho_area_px_per_mm"),
+    "合法": ("audit_legal", "须同时给出退化/翻面/重叠三项计数"),
+    "退化": ("degenerate_triangles", "阈值口径（绝对 1e-12 或 zero_tol_rel）必须写明"),
+    "零缩放": ("zero_scale", "必须带「相对标定后图集」；相对原始资产是 k"),
+    "padding": ("padding", "与 margin 不同：padding=chart 间距，margin=画布边缘"),
+}
+
+# 公开函数真实返回键（运行时由测试对账；这里登记期望集合，供文档生成与静态核对）
+API_KEYS = {
+    "audit_faces": [
+        "faces", "triangles", "zero_tol_eff", "zero_tol_rel", "flipped_faces",
+        "flipped_triangles", "degenerate_triangles", "mixed_sign_faces",
+        "total_signed_area", "total_abs_area", "whole_island_mirrored",
+        "winding_bad_edges", "winding_nonmanifold_edges", "winding_reversed_faces",
+        "edge_components", "canonical_flipped_faces", "canonical_flipped_face_ids",
+        "canonical_mixed_sign_faces", "canonical_mixed_sign_face_ids",
+        "canonical_total_signed_area", "canonical_whole_island_mirrored",
+        "winding_reversed_face_ids", "flip_uv_area", "flip_uv_area_frac",
+        "canonical_flip_uv_area", "canonical_flip_uv_area_frac", "flip_3d_area_mm2",
+        "overlap_pairs", "overlap_pair_area", "overlap_pair_area_frac_of_uv",
+        "overlap_faces", "flipped_face_ids", "mixed_sign_face_ids",
+        "overlap_face_ids", "face_overlap_counts",
+    ],
+    "whole_atlas_audit": ["charts", "faces", "triangles", "within", "bad_charts",
+                          "whole_pairs", "cross_chart_pairs", "whole_area", "audit_legal"],
+    "calibrate_chart_density": ["VT", "FT", "groups", "scales", "densities_before",
+                                "densities_after", "target_density", "target_densities",
+                                "density_weights", "area3_total", "uvarea_before",
+                                "uvarea_after", "scales_unguarded", "clamped_charts",
+                                "clamp_reasons", "degenerate_charts"],
+    "pack_charts_global.stats": ["resolution", "padding", "margin", "charts",
+                                 "shrink_count", "scale_all", "scale_min", "scale_mean",
+                                 "rotate_counts", "occupancy_dilated", "occupied_cells",
+                                 "new_vt", "elapsed_s"],
+    "repair_illegal_charts.stats": ["charts_in", "bad_in", "bad_faces_in",
+                                    "max_bad_parent_faces", "charts_out", "actual_charts",
+                                    "bad_out", "subcharts", "split_nodes", "split_audits",
+                                    "max_depth", "greedy_parents", "spatial_parents",
+                                    "greedy_max_faces", "fixed_single_faces", "elapsed_s",
+                                    "split"],
+    "atlas_texel_stats": ["res", "unit_to_mm", "rho_area_px_per_mm", "rho_min_px_per_mm",
+                          "min_altitude_px_per_face_p95", "fraction_rho_min_below_0_5",
+                          "fraction_rho_min_below_1", "charts", "interior_px_pad1",
+                          "filled_px_pad1", "interior_ratio_pad1", "effective_uv_area_pad1",
+                          "interior_px_pad2", "filled_px_pad2", "interior_ratio_pad2",
+                          "effective_uv_area_pad2"],
+}
+
+# 已在注册表里给出中文名的键之外，允许出现的结构性/标识类键（不是指标，不需要口径）
+STRUCTURAL_KEYS = {
+    "VT", "FT", "groups", "scales", "split", "per_chart", "pads", "res", "unit_to_mm",
+    "rotate_counts", "new_vt", "elapsed_s", "within", "faces", "triangles",
+    "charts", "greedy_max_faces", "max_depth", "zero_tol_eff", "zero_tol_rel",
+    "face_overlap_counts", "canonical_flipped_face_ids", "canonical_mixed_sign_face_ids",
+    "winding_reversed_face_ids", "flipped_face_ids", "mixed_sign_face_ids",
+    "overlap_face_ids", "total_signed_area", "total_abs_area",
+    "canonical_total_signed_area", "winding_bad_edges", "winding_nonmanifold_edges",
+    "winding_reversed_faces", "edge_components", "mixed_sign_faces",
+    "flipped_triangles", "canonical_flipped_faces", "canonical_mixed_sign_faces",
+    "canonical_whole_island_mirrored", "flip_uv_area", "flip_uv_area_frac",
+    "canonical_flip_uv_area", "canonical_flip_uv_area_frac", "flip_3d_area_mm2",
+    "overlap_pair_area", "overlap_pair_area_frac_of_uv", "cross_chart_pairs",
+    "whole_area", "bad_in", "bad_faces_in", "max_bad_parent_faces", "charts_out",
+    "bad_out", "split_nodes", "split_audits", "greedy_parents", "spatial_parents",
+    "target_densities", "density_weights", "area3_total", "uvarea_before",
+    "uvarea_after", "scales_unguarded", "clamped_charts", "clamp_reasons",
+    "degenerate_charts", "scale_min", "scale_mean", "resolution",
+    "densities_before", "densities_after", "occupied_cells",
+}
+
+
+# 带后缀的族：真实键名带 pad/阈值后缀，仍归属同一个指标
+KEY_PREFIX = (
+    ("interior_px_pad", "occ"),
+    ("filled_px_pad", "occ"),
+    ("interior_ratio_pad", "interior_ratio_pad"),
+    ("effective_uv_area_pad", "effective_uv_area_pad"),
+    ("fraction_rho_min_below", "fraction_rho_min_below"),
+)
+
+
+def resolve(key):
+    """真实返回键 → 规范名（未登记返回 None）。"""
+    if key in METRICS:
+        return key
+    for pre, target in KEY_PREFIX:
+        if key.startswith(pre):
+            return target
+    return None
+
+
+def documented(key):
+    return resolve(key) is not None or key in STRUCTURAL_KEYS
+
+
+def check():
+    """注册表自检，返回问题列表（空 = 通过）。"""
+    bad = []
+    for name, spec in METRICS.items():
+        for f in ("zh", "unit", "stage", "formula", "source"):
+            if not spec.get(f):
+                bad.append(f"{name}: 缺字段 {f}")
+        if spec.get("stage") not in ("any", "pre_pack", "post_pack", "pack", "repair"):
+            bad.append(f"{name}: stage 非法 {spec.get('stage')}")
+    for alias, val in ALIASES.items():
+        if not isinstance(val, tuple) or len(val) != 2:
+            bad.append(f"别名 {alias}: 值须为 (规范名, 说明)")
+            continue
+        target, why = val
+        if target not in METRICS:
+            bad.append(f"别名 {alias}: 指向未登记规范名 {target}")
+        if not why:
+            bad.append(f"别名 {alias}: 缺说明")
+        if alias in METRICS and alias != target:
+            bad.append(f"别名 {alias}: 与规范名同名但指向 {target}，会造成同名异义")
+    for api, keys in API_KEYS.items():
+        for k in keys:
+            if not documented(k):
+                bad.append(f"{api}.{k}: 既未登记指标也未列为结构键")
+    return bad
+
+
+def undocumented(api, keys):
+    """给定某 API 的真实返回键，返回既不在 METRICS 也不在 STRUCTURAL_KEYS 的。"""
+    return sorted(k for k in keys if not documented(k))
+
+
+def to_markdown():
+    """生成 markdown 表（贴 docs/017-GLOSSARY.md §十二）。"""
+    lines = ["| 规范名 | 中文 | 单位 | 阶段 | 公式 / 口径 | 代码位置 | 坑 |",
+             "|---|---|---|---|---|---|---|"]
+    for name, s in METRICS.items():
+        lines.append("| `{n}` | {zh} | {u} | {st} | {f} | `{src}` | {note} |".format(
+            n=name, zh=s["zh"], u=s["unit"], st=s["stage"], f=s["formula"],
+            src=s["source"].replace("|", "/"), note=s.get("note", "")))
+    lines.append("")
+    lines.append("**禁用/易混别名**")
+    lines.append("")
+    lines.append("| 别写 | 改写为 | 理由 |")
+    lines.append("|---|---|---|")
+    for a, (t, why) in ALIASES.items():
+        lines.append(f"| {a} | `{t}` | {why} |")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--doc", action="store_true", help="打印 markdown 表")
+    ap.add_argument("--check", action="store_true", help="注册表自检")
+    ap.add_argument("--json", action="store_true", help="打印注册表 JSON")
+    a = ap.parse_args(argv)
+    if a.doc:
+        print(to_markdown())
+        return 0
+    if a.json:
+        print(json.dumps(dict(metrics=METRICS, aliases={k: v[0] for k, v in ALIASES.items()}),
+                         ensure_ascii=False, indent=1))
+        return 0
+    bad = check()
+    for b in bad:
+        print("ERR", b)
+    print("uv_terms: metrics=%d aliases=%d problems=%d" % (len(METRICS), len(ALIASES), len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
