@@ -5,8 +5,8 @@
   partition_chart_legal  : 对精确审计不通过的 chart，按 UV/3D 邻接贪心合并面，只在联合体精确合法时合并；
                            把非法 chart 拆成若干合法子 chart（保留原 UV 坐标，不改形状）。
   partition_chart_spatial: 对大型非法 chart 按 3D 面心 PCA 主轴中位递归二分，直到每片精确合法（O(N log N) 级切分）。
-  repair_illegal_charts  : 整图预修复：合法 chart 保留，大 chart 空间递归拆分，单面负面积/退化用正面积 UV 修复，
-                           并给每个 chart 分配独立 VT id；供 legalize_atlas_pipeline 直接自动调用。
+  repair_illegal_charts  : 整图预修复：合法 chart 保留，中等 chart 邻接贪心合并拆片、大 chart 空间递归拆分，
+                           单面负面积/退化用正面积 UV 修复，并给每个 chart 分配独立 VT id；供 pipeline 自动调用。
   align_vertices_by_vt   : 按 (3D 顶点, VT id) 展开为 V/VT 等长网格，满足 xatlas add_mesh(uvs=) 输入约束。
   split_charts_to_seams  : 按子 chart 复制 V/VT 缝点，写出可直接进 xatlas/Blender 重排料的三角网格。
   xatlas_pack_existing   : 用 xatlas 原生 packer 重排已有 UV（add_mesh + use_input_mesh_uvs），不重展。
@@ -226,11 +226,12 @@ def align_vertices_by_vt(V, VT, F, FT):
 
 
 def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                          verbose=False):
+                          greedy_max_faces=256, verbose=False):
     """整图预修复：把所有非法 chart 变成精确合法 chart，返回 (VTn, FTn, stats)。
 
     - 合法 chart 原样保留（UV 坐标/形状不变）；
-    - 大 chart 用 partition_chart_spatial 递归切分；
+    - 面数 <= greedy_max_faces 的非法 chart 用 partition_chart_legal 邻接贪心合并（保留更多相邻面、少拆片）；
+      更大的 chart 用 partition_chart_spatial 按 PCA 主轴递归二分（避免 O(N²) 合并卡死）；greedy_max_faces=0 强制全空间切分；
     - 单面非法（负面积/UV 退化）用 make_positive_face_uv 修复，退化目标面积按全图 UV/3D 面积尺度估计；
     - 每个最终 chart 分配独立 VT id，使下游 seam-split/xatlas 识别为独立岛。
     输入 F 需为三角面；3D 几何 V/F 不变，仅 FT/VT 变化。
@@ -256,6 +257,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     split_info = []
     n_bad_in = 0; bad_faces_in = 0; max_parent = 0
     split_nodes = 0; split_audits = 0; max_depth = 0
+    greedy_parents = 0; spatial_parents = 0
 
     def single_fixed(fi):
         nonlocal fixed_single
@@ -274,10 +276,18 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
             charts.append(dict(faces=list(faces), fixed={}))
             continue
         n_bad_in += 1; bad_faces_in += len(faces); max_parent = max(max_parent, len(faces))
-        pieces, st = partition_chart_spatial(V, VT, F, FTl, faces, zero_tol=zero_tol,
-                                             area_tol=area_tol, eps=eps)
-        split_nodes += st['nodes']; split_audits += st['audits']
-        max_depth = max(max_depth, st['max_depth'])
+        if len(faces) <= 1:
+            pieces = [list(faces)]
+        elif len(faces) <= int(greedy_max_faces):
+            pieces = partition_chart_legal(V, VT, F, FTl, faces, zero_tol=zero_tol,
+                                           area_tol=area_tol, eps=eps)
+            greedy_parents += 1
+        else:
+            pieces, st = partition_chart_spatial(V, VT, F, FTl, faces, zero_tol=zero_tol,
+                                                 area_tol=area_tol, eps=eps)
+            spatial_parents += 1
+            split_nodes += st['nodes']; split_audits += st['audits']
+            max_depth = max(max_depth, st['max_depth'])
         nsub = 0
         for pc in pieces:
             rr = inj.audit_faces(V, VT, F, FTl, pc, zero_tol=zero_tol, area_tol=area_tol,
@@ -328,6 +338,8 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
                  max_bad_parent_faces=max_parent, charts_out=len(charts),
                  actual_charts=len(groups2), bad_out=bad, subcharts=sum(x['nsub'] for x in split_info),
                  split_nodes=split_nodes, split_audits=split_audits, max_depth=max_depth,
+                 greedy_parents=greedy_parents, spatial_parents=spatial_parents,
+                 greedy_max_faces=int(greedy_max_faces),
                  fixed_single_faces=fixed_single, elapsed_s=round(time.time() - t0, 2),
                  split=split_info)
     if verbose:
@@ -914,7 +926,8 @@ def write_uv_obj(path, V, VT, F, FT):
 def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, resolution=2048,
                             brute_force=True, rotate_charts=False, rotate_charts_to_axis=False,
                             zero3_area_tol=1e-14, fill_grid_res=2048, fill_pad_px=2,
-                            tri_half=0.0009, tri_h=0.0018, max_iters=30, include_pairs=True):
+                            tri_half=0.0009, tri_h=0.0018, max_iters=30, include_pairs=True,
+                            repair_greedy_max_faces=256):
     """端到端 UV 合法化/重排料编排（不绑定任何资产路径）。
 
     输入为已有 UV 候选图集（三角/多边形均可，内部需为三角化面；候选可由 G2/旧 xatlas/Blender 产出），
@@ -927,7 +940,8 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
 
     # 1) exact audit + fast whole-atlas repair (spatial PCA split for large illegal charts,
     #    positive-area fix for negative/degenerate single faces); align V/VT for xatlas.
-    VT_rep, FT_rep, rep = repair_illegal_charts(V, VT, F, FT)
+    VT_rep, FT_rep, rep = repair_illegal_charts(V, VT, F, FT,
+                                                greedy_max_faces=repair_greedy_max_faces)
     log['repair'] = rep
     log['legalize'] = dict(charts_in=rep['charts_in'], good=rep['charts_in'] - rep['bad_in'],
                            bad_parents=rep['bad_in'], bad_faces=rep['bad_faces_in'],

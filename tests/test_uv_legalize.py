@@ -276,6 +276,7 @@ def test_make_positive_face_uv_and_repair_illegal_charts():
     assert len(g) == 3
     VTn, FTn, stats = LG.repair_illegal_charts(V, VT, F, FT)
     assert stats['charts_in'] == 3 and stats['bad_in'] == 3, stats
+    assert stats['greedy_parents'] == 1 and stats['spatial_parents'] == 0, stats
     assert stats['bad_out'] == 0 and stats['fixed_single_faces'] == 2, stats
     assert stats['charts_out'] == 4 and stats['actual_charts'] == 4, stats
     g2 = inj.chart_groups_from_corners(F, FTn, list(range(len(F))))
@@ -317,13 +318,33 @@ def test_legalize_pipeline_auto_repairs_large_folded_chart():
     FT1 = np.array([[0, 1, 2] for _ in range(len(F))], dtype=object)
     VT1 = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
     out = LG.legalize_atlas_pipeline(V, VT1, F, FT1, padding=1, resolution=256, brute_force=False,
-                                     fill_grid_res=256, fill_pad_px=1, tri_half=0.02, tri_h=0.04)
+                                     fill_grid_res=256, fill_pad_px=1, tri_half=0.02, tri_h=0.04,
+                                     repair_greedy_max_faces=0)
     L = out['log']
     assert L['legalize']['bad_parents'] == 1 and L['repair']['bad_out'] == 0, L
+    assert L['repair']['spatial_parents'] == 1 and L['repair']['greedy_parents'] == 0, L['repair']
     assert L['repair']['split_nodes'] >= 1 and L['legalize']['charts_after_split'] == len(F), L['repair']
     R = L['final_audit']
     assert R['audit_legal'] and R['whole_pairs'] == 0 and R['bad_charts'] == 0, R
     print('OK legalize_pipeline_auto_repairs_large_folded_chart', L['repair'], L['xatlas_pack'])
+
+
+def test_repair_hybrid_switches_greedy_vs_spatial_by_size():
+    # 4 个三角共享同一组 UV 角点（一个折叠 chart）：threshold 默认走贪心，=0 走空间二分；两者都修成全合法
+    V, _VT, F, _FT = _grid_folded_chart(nx=2, ny=1)  # 4 个三角
+    VT1 = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
+    FT1 = np.array([[0, 1, 2] for _ in range(4)], dtype=object)
+    for thr, use_greedy in ((256, True), (0, False)):
+        VTn, FTn, st = LG.repair_illegal_charts(V, VT1, F, FT1, greedy_max_faces=thr)
+        assert st['bad_out'] == 0 and st['charts_out'] == 4 and st['fixed_single_faces'] == 0, st
+        if use_greedy:
+            assert st['greedy_parents'] == 1 and st['spatial_parents'] == 0, st
+        else:
+            assert st['greedy_parents'] == 0 and st['spatial_parents'] == 1 and st['split_nodes'] >= 1, st
+        g = inj.chart_groups_from_corners(F, FTn, list(range(4)))
+        for faces in g:
+            assert _chart_legal(V, VTn, F, FTn, faces)
+    print('OK repair_hybrid_switches_greedy_vs_spatial_by_size')
 
 
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
@@ -333,7 +354,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_zero_area_triangle_and_append, test_legalize_atlas_pipeline_end_to_end,
          test_partition_chart_spatial_splits_large_fold_to_legal_quickly,
          test_make_positive_face_uv_and_repair_illegal_charts,
-         test_legalize_pipeline_auto_repairs_large_folded_chart]
+         test_legalize_pipeline_auto_repairs_large_folded_chart,
+         test_repair_hybrid_switches_greedy_vs_spatial_by_size]
 if __name__ == '__main__':
     for c in CASES:
         c()
