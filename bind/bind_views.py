@@ -40,6 +40,7 @@ except ModuleNotFoundError:      # pragma: no cover
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import run_capture  # noqa: E402
 import numpy as np
 
 import palette_util as pu  # noqa: E402
@@ -500,8 +501,7 @@ def _sheet_python() -> str:
         cands.append(sys.executable)
     cands += [shutil.which("python3.12"), shutil.which("python3")]
     for c in cands:
-        if c and subprocess.run([c, "-c", "import PIL"],
-                                capture_output=True).returncode == 0:
+        if c and run_capture([c, "-c", "import PIL"]).returncode == 0:
             return c
     return "python3"
 

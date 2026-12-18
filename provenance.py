@@ -86,8 +86,7 @@ def count(root, pathspec: str = "*.py") -> dict:
     """
     def _ls(*args):
         try:
-            r = subprocess.run(["git", "-C", str(root), *args],
-                               capture_output=True, timeout=60)
+            r = run_capture(["git", "-C", str(root), *args], timeout=60, text=False)
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode != 0:

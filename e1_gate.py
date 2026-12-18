@@ -23,12 +23,11 @@ import json
 import limits as LIM
 import os
 import re
-import subprocess
 import sys
 import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import run_capture, write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
 
@@ -45,7 +44,7 @@ def run(cmd, **kw):
     # UnicodeDecodeError，reader 线程吞掉后 stdout=None，下游 re.search(None) 直接崩（2026-12-01 实测）。
     kw.setdefault("encoding", "utf-8")
     kw.setdefault("errors", "replace")
-    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    return run_capture([str(c) for c in cmd], **kw)
 
 
 def _script_path(name):

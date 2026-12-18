@@ -92,19 +92,31 @@ def argv_after_ddash(argv=None) -> list:
 
 
 def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=None,
-                shell=False, encoding="utf-8", errors="replace", **kwargs):
-    """子进程捕获唯一写法：UTF-8 + errors=replace + capture_output/text。
+                shell=False, encoding="utf-8", errors="replace", text=True,
+                stdout=None, stderr=None, **kwargs):
+    """子进程捕获唯一写法：默认 UTF-8 + errors=replace + 双管道；也支持字节流与重定向。
 
-    返回 subprocess.CompletedProcess；编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
+    返回 subprocess.CompletedProcess；默认编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
     避免子进程输出非 UTF-8 字节时在解码处把判词流程打断。
+    - `text=False`：保留 bytes 输出（git -z / cat-file 等二进制/路径协议），不传 encoding；
+    - `stdout` / `stderr`：传 `subprocess.DEVNULL` / `subprocess.STDOUT` / `subprocess.PIPE`
+      时只管道另一侧（如合并 stderr 到 stdout 或静默输出）；两侧都 None 时等价旧
+      `capture_output=True` 行为。
     """
     import subprocess
     if cwd is not None:
         cwd = os.fspath(cwd)
-    return subprocess.run(
-        argv, capture_output=True, text=True, encoding=encoding, errors=errors,
-        timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell, **kwargs,
-    )
+    opts = dict(timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell)
+    if stdout is None and stderr is None:
+        opts["capture_output"] = True
+    else:
+        opts["stdout"] = subprocess.PIPE if stdout is None else stdout
+        opts["stderr"] = subprocess.PIPE if stderr is None else stderr
+    if text:
+        opts.update(text=True, encoding=encoding, errors=errors)
+    else:
+        opts.update(text=False)
+    return subprocess.run(argv, **opts, **kwargs)
 
 
 def exit_cli(fn, *args, **kwargs):

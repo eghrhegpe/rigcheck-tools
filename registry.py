@@ -55,13 +55,13 @@ def tracked_rels(here, *, staged=False):
     if not staged and key in _TRACKED_CACHE:
         return _TRACKED_CACHE[key]
     try:
-        top = subprocess.check_output(["git", "-C", key, "rev-parse", "--show-toplevel"],
-                                      text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
+        top = run_capture(["git", "-C", key, "rev-parse", "--show-toplevel"],
+                          timeout=10, stderr=subprocess.DEVNULL, check=True).stdout.strip()
         if Path(top).resolve() != Path(key):
             return None
         view = ["ls-files", "-z", "--cached"] if staged else ["ls-tree", "-r", "-z", "--name-only", "HEAD"]
-        raw = subprocess.check_output(["git", "-C", key, *view], text=True,
-                                      stderr=subprocess.DEVNULL, timeout=10)
+        raw = run_capture(["git", "-C", key, *view],
+                          timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
         out = _catalog_scope(raw.split("\0"))
     except (OSError, subprocess.SubprocessError):
         out = None
@@ -222,8 +222,7 @@ def script_paths(root=None):
 def _head_sha(here):
     """当前 HEAD（拿不到 → None）。只用于缓存键：HEAD 不变 → blob 内容不变。"""
     try:
-        cp = subprocess.run(["git", "-C", str(here), "rev-parse", "HEAD"],
-                            capture_output=True, timeout=10)
+        cp = run_capture(["git", "-C", str(here), "rev-parse", "HEAD"], timeout=10, text=False)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp.returncode != 0:
@@ -263,9 +262,9 @@ def tracked_texts(here, names):
         except (OSError, ValueError):
             cache_path = cache_path        # 缺失/坏掉都重算，不静默当命中
     try:
-        cp = subprocess.run(["git", "-C", str(here), "cat-file", "--batch"],
-                            input="".join(f"HEAD:{n}\n" for n in names).encode(),
-                            capture_output=True, timeout=120)
+        cp = run_capture(["git", "-C", str(here), "cat-file", "--batch"],
+                         input="".join(f"HEAD:{n}\n" for n in names).encode(),
+                         timeout=120, text=False)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp is None or cp.returncode != 0:
@@ -390,8 +389,8 @@ def catalog_snapshot(here, *, staged=False, committed=False):
         out["n_scripts"] = len(expected)
         if staged or committed:
             spec = f":{CATALOG_NAME}" if staged else f"HEAD:{CATALOG_NAME}"
-            actual = subprocess.check_output(["git", "-C", str(here), "show", spec],
-                                             text=True, stderr=subprocess.DEVNULL, timeout=10)
+            actual = run_capture(["git", "-C", str(here), "show", spec],
+                                 timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
         else:
             actual = (Path(here) / CATALOG_NAME).read_text(encoding="utf-8")
     except (OSError, ValueError, subprocess.SubprocessError) as e:

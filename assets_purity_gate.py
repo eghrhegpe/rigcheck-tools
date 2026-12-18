@@ -17,7 +17,7 @@ v17/v19/v20 用一个不在黑名单里的目录名 `绑定基线/` 就绕过去
 退码：有 FAIL → 1，无法读取暂存区 → 2，否则 0。
 """
 import argparse, os, subprocess, sys
-from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from rigcheck_util import run_capture, write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 import glbchunk  # noqa: E402
 
 SKIP_DIRS = {".git", "node_modules", "upstream", "__pycache__"}
@@ -98,12 +98,13 @@ def scan(root):
 
 def staged_files(root):
     """git 暂存区新增/修改（含改名后的新名）文件，NUL 分隔避免空格/中文路径踩坑。"""
-    top = subprocess.check_output(["git", "-C", root, "rev-parse", "--show-toplevel"],
-                                  stderr=subprocess.DEVNULL)
+    top = run_capture(["git", "-C", root, "rev-parse", "--show-toplevel"],
+                      text=False, stderr=subprocess.DEVNULL, check=True).stdout
     if os.path.realpath(os.fsdecode(top.rstrip(b"\n"))) != os.path.realpath(root):
         raise ValueError("必须从资源仓根目录读取暂存区")
-    raw = subprocess.check_output(["git", "-C", root, "diff", "--cached", "--name-only", "-z",
-                                   "--diff-filter=ACMR", "--"], stderr=subprocess.DEVNULL)
+    raw = run_capture(["git", "-C", root, "diff", "--cached", "--name-only", "-z",
+                       "--diff-filter=ACMR", "--"], text=False,
+                      stderr=subprocess.DEVNULL, check=True).stdout
     return [os.fsdecode(f) for f in raw.split(b"\0") if f]
 
 

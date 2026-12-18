@@ -3172,10 +3172,9 @@ def cmd_table(a) -> int:
 
 def _pending_docs(root: Path) -> list:
     """盘上相对 HEAD 有改动/新增的 docs 文稿（只用于提示两遍陷阱，不参与渲染）。"""
-    import subprocess
     try:
-        out = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", "docs"],
-                             capture_output=True, timeout=20).stdout.decode("utf-8", "replace")
+        out = run_capture(["git", "-C", str(root), "status", "--porcelain", "--", "docs"],
+                          timeout=20, text=False).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return []
     rows = [ln[3:].strip().strip('"') for ln in out.splitlines() if ln.strip()]

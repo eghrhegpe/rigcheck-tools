@@ -107,9 +107,9 @@ def _py_files(root: str) -> tuple:
     `-c` 含 tracked、`-o` 含 untracked，正好是 A3 需要的盘面，且自动尊重 .gitignore。"""
     root = Path(root)
     try:
-        cp = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "-co",
-                             "--exclude-standard", "--", "*.py"],
-                            capture_output=True, timeout=120)
+        cp = run_capture(["git", "-C", str(root), "ls-files", "-z", "-co",
+                          "--exclude-standard", "--", "*.py"],
+                         timeout=120, text=False)
         names = [n for n in (cp.stdout or b"").decode("utf-8", "ignore").split("\0") if n]
     except (OSError, subprocess.SubprocessError):
         names = []

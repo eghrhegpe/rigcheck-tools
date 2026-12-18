@@ -5,14 +5,13 @@ from pathlib import Path as _rigcheck_Path
 _RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
 if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
     _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
-from proc_io import write_json  # noqa: E402
+from proc_io import run_capture, write_json  # noqa: E402
 
 import argparse
 import json
 import os
 from pathlib import Path
 import re
-import subprocess
 
 OWNER = "eghrhegpe"
 REPOSITORIES = {
@@ -33,7 +32,7 @@ def sha(value, role):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *map(str, args)], text=True, timeout=45).strip()
+    return run_capture(["git", *map(str, args)], timeout=45, check=True).stdout.strip()
 
 
 def remote_head(role):

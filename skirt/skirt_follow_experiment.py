@@ -25,7 +25,7 @@ ROOT = HERE.parent                               # _rigcheck/
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, run_capture, write_json  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 
 import skirt_calib_matrix as M  # noqa: E402
@@ -53,8 +53,8 @@ def asset_identity(blender, blend):
     import subprocess
     import tempfile
     tmp = Path(tempfile.mkdtemp()) / "id.json"
-    subprocess.run(blender_argv(str(blender), str(HERE / "skirt_binding_identity.py"), str(blend), "--json", str(tmp), factory_startup=True, exit_code=None), check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run_capture(blender_argv(str(blender), str(HERE / "skirt_binding_identity.py"), str(blend), "--json", str(tmp), factory_startup=True, exit_code=None),
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     d = read_json(tmp)
     return {"skeleton_identity": d["skeleton"]["identity"],
             "geometry_identity": d["geometry"]["identity"],

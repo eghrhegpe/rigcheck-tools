@@ -3918,7 +3918,7 @@ def _tier_scan_paths(here: Path) -> list:
     import subprocess
 
     def _ls(*args):
-        r = subprocess.run(["git", "-C", str(here), *args], capture_output=True)
+        r = run_capture(["git", "-C", str(here), *args], text=False)
         return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
 
     tracked = _ls("ls-files", "-z", "--", "*.py")

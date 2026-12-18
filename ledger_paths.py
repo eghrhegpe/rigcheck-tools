@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from proc_io import run_capture  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 LEDGER_FILES = ("rigcheck_tools.py", "ledger_appended.py")
 
@@ -22,8 +24,8 @@ LEDGER_FILES = ("rigcheck_tools.py", "ledger_appended.py")
 def tree_paths(root: Path = HERE) -> dict:
     """→ {相对路径: True}，按提交树。"""
     try:
-        out = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "HEAD"],
-                             capture_output=True, check=True).stdout.decode("utf-8", "replace")
+        out = run_capture(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "HEAD"],
+                          text=False, check=True).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return {}
     return {n: True for n in out.splitlines()}

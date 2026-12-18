@@ -27,7 +27,6 @@ import ast
 import hashlib
 import json
 import os
-import subprocess
 import sys
 import warnings
 from collections import defaultdict
@@ -164,8 +163,7 @@ def _git_env():
 
 
 def _uf_git(args, binary=False):
-    r = subprocess.run(["git", "-C", str(HERE)] + args, capture_output=True,
-                       env=_git_env())
+    r = run_capture(["git", "-C", str(HERE)] + args, env=_git_env(), text=False)
     if r.returncode != 0:
         return None
     return r.stdout if binary else r.stdout.decode("utf-8", "replace")
@@ -198,9 +196,8 @@ def uf_index_sources():
     shas = sorted({sha for _, sha in recs})
     # 一次 cat-file --batch 取全部 blob：逐文件 `git show` 在 600 文件时约慢 20 倍。
     # **按字节切**：size 是字节数，先 decode 再按字符切会在中文注释处错位（实测丢成 0 站点）。
-    r = subprocess.run(["git", "-C", str(HERE), "cat-file", "--batch"],
-                       input=("\n".join(shas) + "\n").encode(), capture_output=True,
-                       env=_git_env())
+    r = run_capture(["git", "-C", str(HERE), "cat-file", "--batch"],
+                    input=("\n".join(shas) + "\n").encode(), env=_git_env(), text=False)
     data, i, blobs = r.stdout, 0, {}
     while i < len(data):
         nl = data.find(b"\n", i)
@@ -262,9 +259,8 @@ def uf_fetch_texts(shas):
     """按 sha 批量取 blob 文本（一次 cat-file --batch；按字节切，不用字符切）。"""
     if not shas:
         return {}
-    r = subprocess.run(["git", "-C", str(HERE), "cat-file", "--batch"],
-                       input=("\n".join(shas) + "\n").encode(), capture_output=True,
-                       env=_git_env())
+    r = run_capture(["git", "-C", str(HERE), "cat-file", "--batch"],
+                    input=("\n".join(shas) + "\n").encode(), env=_git_env(), text=False)
     data, i, out = r.stdout, 0, {}
     while i < len(data):
         nl = data.find(b"\n", i)
