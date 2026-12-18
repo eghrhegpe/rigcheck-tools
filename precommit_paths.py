@@ -16,6 +16,9 @@
 收了 13 个文件、`d436b9d` 收了 2 个，message 里一个字没提）。一人一份后，
 并集内放行、并集外拦下，正好是「别人的文件被扫进我的提交」这个形状。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
+from proc_io import read_jsonl  # noqa: E402
 import datetime
 import os
 import subprocess
@@ -306,23 +309,15 @@ def _claims_archived_refs(repo: str, new_archived: list) -> list:
     names = {os.path.basename(p) for p in new_archived}
     out = []
     try:
-        with open(cf, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line or line.startswith("#"):
+        for r in read_jsonl(cf, skip_comments=True, skip_bad=True):
+            if not isinstance(r, dict) or r.get("status") != "ACTIVE":
+                continue
+            for e in r.get("evidence") or []:
+                if not isinstance(e, str) or not e.startswith("docs/"):
                     continue
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if r.get("status") != "ACTIVE":
-                    continue
-                for e in r.get("evidence") or []:
-                    if not isinstance(e, str) or not e.startswith("docs/"):
-                        continue
-                    base = os.path.basename(e)
-                    if base in names and not os.path.exists(os.path.join(repo, e)):
-                        out.append((r.get("id", "?"), e, "docs/_archive/" + base))
+                base = os.path.basename(e)
+                if base in names and not os.path.exists(os.path.join(repo, e)):
+                    out.append((r.get("id", "?"), e, "docs/_archive/" + base))
     except OSError:
         return []
     return out

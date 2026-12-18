@@ -3,6 +3,9 @@
 用法:
   python3 atlas_summary.py <atlas.jsonl> [--out prefix]
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
+from proc_io import read_jsonl  # noqa: E402
 import sys, os, json
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402
@@ -13,7 +16,7 @@ def main():
     src = A[0]
     pre = A[A.index("--out") + 1] if "--out" in A else os.path.splitext(src)[0]
 
-    rows = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip()]
+    rows = read_jsonl(src)
     ok = [r for r in rows if "error" not in r]
     bad = [r for r in rows if "error" in r]
 

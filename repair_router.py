@@ -20,7 +20,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, read_jsonl  # noqa: E402
 
 import json
 import os
@@ -151,12 +151,7 @@ def lessons(path) -> list:
     p = Path(path)
     if not p.is_file():
         return []
-    out = []
-    for line in p.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line:
-            out.append(json.loads(line))
-    return out
+    return read_jsonl(p)
 
 
 def main(argv=None) -> int:

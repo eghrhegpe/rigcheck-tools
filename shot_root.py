@@ -13,7 +13,7 @@ spec 按资产自动发现，人不需要记 spec 文件名。
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, read_jsonl, write_json  # noqa: E402
 import riglib
 
 import argparse
@@ -406,12 +406,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
     rows = []
     if path.exists():
-        for ln in path.read_text(encoding="utf-8").splitlines():
-            if ln.strip():
-                try:
-                    rows.append(json.loads(ln))
-                except json.JSONDecodeError:
-                    continue                      # 坏行不挡统计
+        rows = read_jsonl(path, skip_bad=True)  # 坏行不挡统计
     by = {}
     for r in rows:
         tag = r.get("tag") or "-"

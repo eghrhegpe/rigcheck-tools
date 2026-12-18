@@ -14,6 +14,7 @@ import sys, os, json, subprocess, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+from proc_io import read_jsonl  # noqa: E402
 import registry
 import blender_path
 
@@ -79,8 +80,8 @@ def main():
         poses = os.path.join(d, "poses")
         os.makedirs(poses, exist_ok=True)
         log = run("arm_pose_sweep.py", os.path.join(d, "weighted.blend"), [poses], stem + ".poses")
-        rows = [json.loads(l) for l in open(os.path.join(poses, "poses.jsonl"), encoding="utf-8")] \
-            if os.path.exists(os.path.join(poses, "poses.jsonl")) else []
+        _pj = os.path.join(poses, "poses.jsonl")
+        rows = read_jsonl(_pj) if os.path.exists(_pj) else []
         print("LAB  poses rows=%d" % len(rows), flush=True)
 
         log = run("pose_report.py", None, [], stem + ".report") if False else ""

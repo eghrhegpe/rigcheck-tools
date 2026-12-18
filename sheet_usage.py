@@ -12,7 +12,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_jsonl, write_json  # noqa: E402
 
 import argparse
 import json
@@ -35,17 +35,9 @@ DEFAULT = usage_path(HERE / "reports")
 def load(path: Path = DEFAULT) -> list[dict]:
     rows = []
     try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue            # 半截行（并发写）不炸汇总
-                if isinstance(r, dict):
-                    rows.append(r)
+        for r in read_jsonl(path, skip_bad=True):
+            if isinstance(r, dict):
+                rows.append(r)          # 半截行（并发写）不炸汇总
     except OSError:
         pass
     return rows

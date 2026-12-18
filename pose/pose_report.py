@@ -12,12 +12,13 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import sys, os, json
+from proc_io import read_jsonl  # noqa: E402
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from PIL import Image
 
 d = sys.argv[1]
-rows = [json.loads(l) for l in open(os.path.join(d, "poses.jsonl"), encoding="utf-8")]
+rows = read_jsonl(os.path.join(d, "poses.jsonl"))
 
 
 def load(p):

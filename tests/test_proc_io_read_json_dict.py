@@ -54,9 +54,31 @@ def test_read_json_options():
             pass
 
 
+def test_read_jsonl_cases():
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        p = d / "rows.jsonl"
+        p.write_text('{"a": 1}\n\n# c\n{"a": 2}\n{bad\n', encoding="utf-8")
+        assert proc_io.read_jsonl(p, skip_bad=True) == [{"a": 1}, {"a": 2}]
+        assert proc_io.read_jsonl(p, skip_comments=True, skip_bad=True) == [{"a": 1}, {"a": 2}]
+        try:
+            proc_io.read_jsonl(p, skip_comments=True)
+            assert False
+        except ValueError:
+            pass
+        q = d / "blank.jsonl"
+        q.write_text('\n{"a": 1}\n', encoding="utf-8")
+        try:
+            proc_io.read_jsonl(q, skip_blank=False)
+            assert False
+        except ValueError:
+            pass
+
+
 CASES = [("缺失/坏 JSON/非对象/正常", test_read_json_dict_cases),
          ("doc_scale 与 term_lint 绑定单源", test_doc_lints_bind_shared_loader),
-         ("read_json 透传 errors/object_pairs_hook", test_read_json_options)]
+         ("read_json 透传 errors/object_pairs_hook", test_read_json_options),
+         ("read_jsonl 空行/注释/容错", test_read_jsonl_cases)]
 
 if __name__ == "__main__":
     bad = 0

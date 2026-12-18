@@ -175,6 +175,28 @@ def read_json(path, default=_UNSET, *, errors="strict", **kwargs):
         return default
 
 
+def read_jsonl(path, *, skip_blank=True, skip_comments=False, skip_bad=False):
+    """逐行 JSONL 读数唯一写法：显式 UTF-8 + with，取代散落的 `[json.loads(l) for l in open(...)]`。
+
+    默认忽略空行；坏行默认照抛，`skip_bad=True` 才跳过（台账/汇总的可容错口径显式写出来）。
+    """
+    import json
+    rows = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if skip_blank and not s:
+                continue
+            if skip_comments and s.startswith("#"):
+                continue
+            try:
+                rows.append(json.loads(s))
+            except ValueError:
+                if not skip_bad:
+                    raise
+    return rows
+
+
 def _fsync_dir(path_dir: str) -> None:
     """尽力把「目录项变更」刷下去（POSIX 才有；Windows 无此概念，直接跳过）。
 
