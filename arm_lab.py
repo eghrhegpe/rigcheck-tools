@@ -14,7 +14,7 @@ import sys, os, json, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from proc_io import append_jsonl, read_jsonl, run_capture  # noqa: E402
+from proc_io import append_jsonl, read_jsonl, run_capture, py_argv  # noqa: E402
 import registry
 import blender_path
 
@@ -86,7 +86,7 @@ def main():
         print("LAB  poses rows=%d" % len(rows), flush=True)
 
         log = run("pose_report.py", None, [], stem + ".report") if False else ""
-        rep = run_capture([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses])
+        rep = run_capture(py_argv(registry.find_script(ROOT, "pose_report.py"), poses))
         with open(os.path.join(d, "report.txt"), "w", encoding="utf-8") as _wf_out:
             _wf_out.write(rep.stdout + rep.stderr)
         head = [l for l in rep.stdout.splitlines() if l.startswith("REPORT images")]

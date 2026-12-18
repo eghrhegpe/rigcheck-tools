@@ -35,6 +35,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
 import blender_path
+from proc_io import py_argv  # noqa: E402
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 BLENDER = blender_path.find()
 # 2026-12-11 改名：原名 `_bpy_piece.py` 被 toollint 当「临时脚本」扣红，
@@ -413,7 +414,7 @@ def main():
         print([l for l in out.splitlines() if l.startswith(("RENDER", "Error"))])
 
     elif a.op == "verify":
-        args = ["python3", os.path.join(ROOT, "_rigcheck", "tests", "test_piece_snapshot.py")]
+        args = py_argv(os.path.join(ROOT, "_rigcheck", "tests", "test_piece_snapshot.py"))
         if a.slow:
             args.append("--slow")
         subprocess.run(args)

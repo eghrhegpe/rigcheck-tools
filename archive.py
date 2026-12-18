@@ -25,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from rigcheck_util import ensure_utf8_stdio, run_capture
+from rigcheck_util import ensure_utf8_stdio, run_capture, git_argv
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -192,7 +192,7 @@ def move(stems):
             continue
         dst = LEGACY / (n + ".py")
         # git mv 保留历史；非 git 环境退回 rename
-        cp = run_capture(["git", "mv", f"{n}.py", f"legacy/{n}.py"], cwd=HERE)
+        cp = run_capture(git_argv(None, "mv", f"{n}.py", f"legacy/{n}.py"), cwd=HERE)
         if cp.returncode != 0:
             try:
                 src.rename(dst)

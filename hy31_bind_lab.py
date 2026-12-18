@@ -6,7 +6,7 @@ Usage:
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, py_argv  # noqa: E402
 import argparse, csv, json, subprocess, sys
 from pathlib import Path
 
@@ -19,7 +19,7 @@ def run(cmd, cwd=ROOT):
     return subprocess.run(cmd, cwd=cwd, check=False, text=True, encoding="utf-8", errors="replace")
 
 def gate(glb, out):
-    rc = run([sys.executable, str(ROOT/"_rigcheck"/"glb/glb_gate.py"), str(glb), "--out", str(out)])
+    rc = run(py_argv(ROOT/"_rigcheck"/"glb/glb_gate.py", glb, "--out", out))
     data = read_json(out)
     rec = data["records"][0]
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}

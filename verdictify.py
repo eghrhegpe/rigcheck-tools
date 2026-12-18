@@ -23,7 +23,7 @@
     运行后必跑: probe_verdict_batch2.py / verdict_plan.py --apply
 """
 from __future__ import annotations
-from rigcheck_util import exit_cli  # noqa: E402
+from rigcheck_util import exit_cli, run_capture, git_argv, py_argv  # noqa: E402
 from core import cli
 
 import argparse
@@ -225,10 +225,10 @@ def main():
             print("SKIP %-36s %s" % (f, why))
             continue
         inner = convert(p)
-        rc = subprocess.run([sys.executable, "-m", "py_compile", p], capture_output=True)
+        rc = run_capture(py_argv("-m", "py_compile", p))
         if rc.returncode != 0:
             print("FAIL %-36s 编译失败，已回滚" % f)
-            subprocess.run(["git", "checkout", "--", p])
+            subprocess.run(git_argv(None, "checkout", "--", p))
             continue
         done.append((f, inner))
         print("OK   %-36s %s" % (f, inner))

@@ -27,13 +27,12 @@ from blender_path import find_blender, blender_argv  # 唯一实现（blender_pa
 
 import json
 import os
-import subprocess
 import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
 import limits as LIM
-from proc_io import write_json  # noqa: E402
+from proc_io import run_capture, write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILL = (255, 0, 255)
@@ -514,8 +513,7 @@ def main(argv):
               "facing_front": ap.get("front", "")}
         write_json(pf, p_)
         cmd = blender_argv(bl, os.path.join(HERE, "ref_overlay_render.py"), "--model", os.path.abspath(glb), "--params", pf, "--out", mask_png, factory_startup=True, exit_code=None, python_flag='--python')
-        pr = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace", timeout=900)
+        pr = run_capture(cmd, timeout=900)
         last["stdout"] = pr.stdout or ""
         fl = ""
         for ln in last["stdout"].splitlines():

@@ -1,0 +1,202 @@
+# -*- coding: utf-8 -*-
+"""test_uv_metric_terms.py — 指标术语单源（uv_terms）与真实接口返回键对账。
+
+钉三件事：
+  1. 注册表自检（别名指向、必填字段、同名异义）必须 0 问题；
+  2. 各公开函数**运行时真实返回键**必须与 `uv_terms.API_KEYS` 登记一致——
+     新增/改名一个指标而没进词表，这里会红，避免「同一个词又算出一个新量」；
+  3. 覆盖率只允许 `uv_raster_coverage` 一处实现（禁止再写第二套 `_coverage`）。
+"""
+import os
+import re
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from uv import uv_terms as T
+from uv import uv_injectivity as INJ
+from uv import uv_legalize as LG
+from uv import uv_global_pack as GP
+from uv import uv_texel_metrics as TM
+
+
+def _two_squares():
+    """两个互不重叠的单位方块（各 2 三角），UV 分别落在左下与右上象限。"""
+    V = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+         (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    UV = [(0.05, 0.05), (0.45, 0.05), (0.45, 0.45), (0.05, 0.45),
+          (0.55, 0.55), (0.95, 0.55), (0.95, 0.95), (0.55, 0.95)]
+    F = [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]
+    FT = [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]
+    return (np.asarray(V, float), np.asarray(UV, float),
+            np.asarray(F, dtype=object), np.asarray(FT, dtype=object),
+            [[0, 1], [2, 3]])
+
+
+def _small_squares():
+    """两个 0.2 见方 chart（各 2 三角），给排料用。"""
+    V, _, F, FT, groups = _two_squares()
+    UV = [(0.05, 0.05), (0.25, 0.05), (0.25, 0.25), (0.05, 0.25),
+          (0.60, 0.60), (0.80, 0.60), (0.80, 0.80), (0.60, 0.80)]
+    return V, np.asarray(UV, float), F, FT, groups
+
+
+def test_registry_selfcheck():
+    assert T.check() == []
+
+
+def test_audit_faces_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = INJ.audit_faces(V, VT, F, FT, groups[0], include_pairs=False)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['audit_faces']), \
+        T.undocumented('audit_faces', r.keys())
+    assert T.undocumented('audit_faces', r.keys()) == []
+
+
+def test_whole_atlas_audit_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = LG.whole_atlas_audit(V, VT, F, FT, include_pairs=True)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['whole_atlas_audit'])
+    assert T.undocumented('whole_atlas_audit', r.keys()) == []
+    # 两个不相交方块必须是合法的；合法只有在对的阈值口径下才成立
+    assert r['audit_legal'] is True and r['bad_charts'] == 0 and r['whole_pairs'] == 0
+
+
+def test_calibrate_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = GP.calibrate_chart_density(V, VT, F, FT, groups=groups,
+                                   target_uvarea=0.40, guard_legal=True, guard_canvas=True)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['calibrate_chart_density'])
+    assert T.undocumented('calibrate_chart_density', r.keys()) == []
+
+
+def test_pack_stats_keys_match_registry():
+    # 用 0.2 见方的 chart：0.4 见方的两个 chart 在 targets=None（全部朝中心）下会把中心
+    # 占死、剩余边带只有 38px < 52px，排料必然失败——那是贪心落位的已知边界，不是键名问题。
+    V, VT, F, FT, groups = _small_squares()
+    r = GP.pack_charts_global(VT, F, FT, groups=groups, resolution=128, padding=1, margin=1)
+    assert sorted(r['stats'].keys()) == sorted(T.API_KEYS['pack_charts_global.stats'])
+    assert T.undocumented('pack_charts_global.stats', r['stats'].keys()) == []
+
+
+def test_repair_stats_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    VTn, FTn, stats = LG.repair_illegal_charts(V, VT, F, FT, greedy_max_faces=16)
+    assert sorted(stats.keys()) == sorted(T.API_KEYS['repair_illegal_charts.stats'])
+    assert T.undocumented('repair_illegal_charts.stats', stats.keys()) == []
+
+
+def test_texel_stats_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = TM.atlas_texel_stats(V, VT, F, FT, groups, res=1024)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['atlas_texel_stats'])
+    assert T.undocumented('atlas_texel_stats', r.keys()) == []
+
+
+def test_single_coverage_implementation():
+    """覆盖率只许有 uv_raster_coverage 一个实现；其它模块出现 def _coverage/def coverage 即失败。"""
+    uvdir = os.path.join(HERE, 'uv')
+    hits = []
+    for fn in sorted(os.listdir(uvdir)):
+        if not fn.endswith('.py') or fn == 'uv_raster_coverage.py':
+            continue
+        src = open(os.path.join(uvdir, fn), encoding='utf-8').read()
+        if re.search(r'^def (_?coverage)\s*\(', src, re.M):
+            hits.append(fn)
+    assert hits == [], f'重复的覆盖率实现: {hits}'
+
+# ── 文档生成块：docs/017 §十二 的 auto:uv-terms 与词表同源 ──────────────────
+
+def _split_row(line):
+    """按未转义的 `|` 切表格行（`\\|area2\\|` 这种单元格内的竖线不算分隔）。"""
+    cells = re.split(r'(?<!\\)\|', line.strip().strip('|'))
+    return [c.strip() for c in cells]
+
+
+def test_markdown_tables_well_formed():
+    """每张表的列数必须与表头一致（`|area2|` 这种未转义竖线会把 7 列切成 8 列）。"""
+    runs, cur = [], []
+    for l in T.to_markdown().splitlines():
+        if l.startswith('|'):
+            cur.append(l)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    assert len(runs) == 2, f'期望 2 张表，实际 {len(runs)}'
+    for tbl in runs:
+        ncol = len(_split_row(tbl[0]))
+        assert ncol in (7, 3), ncol
+        for i, row in enumerate(tbl[2:], 2):          # tbl[1] 是 |---|---| 分隔行
+            assert len(_split_row(row)) == ncol, \
+                f'表格第 {i} 行列数 {len(_split_row(row))} != {ncol}: {row[:60]}'
+    assert '\\|area2\\|' in T.to_markdown(), '绝对值竖线未转义'
+
+
+def test_docgen_generator_registered_and_same_source():
+    import docgen
+    g = docgen.GENERATORS.get('uv-terms')
+    assert g is not None, 'GENERATORS 缺 uv-terms'
+    renderer, docglobs = g
+    assert any('017' in x for x in docglobs), docglobs
+    assert docgen.SOURCES.get('uv-terms') == ('_rigcheck/uv/uv_terms.py',)
+    assert renderer(None, None) == T.to_markdown()
+
+
+def test_docgen_check_and_write_roundtrip():
+    """017 里块被手改 → check 报「已过期」；write 写回后 check 通过。"""
+    import tempfile
+    from pathlib import Path
+    import docgen
+    td = tempfile.mkdtemp()
+    root = Path(td)
+    (root / 'docs').mkdir(parents=True)
+    (root / '_rigcheck' / 'uv').mkdir(parents=True)
+    import shutil
+    shutil.copy(os.path.join(HERE, 'uv', 'uv_terms.py'),
+                root / '_rigcheck' / 'uv' / 'uv_terms.py')
+    doc = root / 'docs' / '017-GLOSSARY.md'
+    body = T.to_markdown().replace('| `uv_area_frac` |', '| `uv_area_frak` |', 1)
+    doc.write_text(f'# 017\n\n<!-- auto:uv-terms -->\n{body}\n<!-- /auto -->\n', encoding='utf-8')
+    probs, _ = docgen.check(root, only=['uv-terms'])
+    assert any('auto:uv-terms 已过期' in p for p in probs), probs
+    n, skipped = docgen.write(root, only=['uv-terms'])
+    assert n == 1 and not skipped, (n, skipped)
+    probs, _ = docgen.check(root, only=['uv-terms'])
+    assert probs == [], probs
+
+
+# ── 词表语义锁定：防「按词面自动补中文名」把同名异义写进文档 ──────────────────
+
+def test_canonical_flipped_is_winding_normalized_not_facing():
+    """canonical_flipped_faces 的 canonical = 3D 绕序归一，不是 017 §七 的朝向轴/左右。
+
+    两格四边形条带，第二格 3D 绕序反置但 UV 按平面贴图：原始 flipped_faces=1，
+    绕序归一后 canonical_flipped_faces 必须归 0（它不是翻面，只是 3D 绕序局部反了）。
+    """
+    V = np.array([(0, 0, 0), (1, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0), (0, 1, 0)], float)
+    VT = np.array([(0, 0), (0.5, 0), (1, 0), (1, 0.5), (0.5, 0.5), (0, 0.5)], float)
+    F = np.array([[0, 1, 4, 5], [1, 4, 3, 2]], dtype=object)   # 第二面绕序与第一面相反
+    FT = np.array([[0, 1, 4, 5], [1, 4, 3, 2]], dtype=object)
+    r = INJ.audit_faces(V, VT, F, FT, [0, 1], include_pairs=False)
+    assert r['flipped_faces'] == 1 and r['canonical_flipped_faces'] == 0, \
+        (r['flipped_faces'], r['canonical_flipped_faces'])
+    assert r['winding_reversed_faces'] == 1 and r['winding_bad_edges'] == 1
+
+
+def test_glossary_entries_do_not_mislabel_semantics():
+    """三处按字段名容易写错的语义：锁定中文名/公式/坑列，避免再被自动补成错名。"""
+    can = T.METRICS['canonical_flipped_faces']
+    assert '绕序' in can['zh'] and '朝向轴' not in can['zh'], can['zh']
+    assert 'winding_reversed' in can['formula'] and '同名异义' in can['note']
+    frac = T.METRICS['fraction_rho_min_below']
+    assert '未加权' in frac['zh'] and '未加权' in frac['formula'], frac
+    alt = T.METRICS['min_altitude_px_per_face_p95']
+    assert 'p95' in alt['note'] and '5 分位' in alt['formula'], alt
+    # 同一键不得既登记为指标又登记为结构键
+    assert sorted(set(T.METRICS) & set(T.STRUCTURAL_KEYS)) == []

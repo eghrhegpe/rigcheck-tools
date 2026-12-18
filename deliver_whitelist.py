@@ -24,10 +24,10 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, py_argv  # noqa: E402
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import run_capture, write_json  # noqa: E402
 
 import argparse
 import sys
@@ -77,13 +77,11 @@ def _probe(p: Path) -> dict | None:
 def _probe_blend(blend: Path, timeout: int = 180) -> dict | None:
     """实测源 .blend（走 run.py splitgate，blender 侧权威）：件数 + 门禁判词。"""
     import json as _json
-    import subprocess
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "sg.json"
         try:
-            subprocess.run([sys.executable, str(HERE / "run.py"), "splitgate", str(blend),
-                            "--out", str(out)], capture_output=True, timeout=timeout)
+            run_capture(py_argv(HERE / "run.py", "splitgate", blend, "--out", out), timeout=timeout)
             r = read_json(out)
             st = r.get("stats") or {}
             return {"parts": int(st.get("parts") or 0),

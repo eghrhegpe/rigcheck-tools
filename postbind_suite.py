@@ -32,7 +32,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.join(HERE, "run.py")
 sys.path.insert(0, HERE)
-from proc_io import write_json, run_capture  # noqa: E402
+from proc_io import write_json, run_capture, py_argv  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 
@@ -130,10 +130,9 @@ def main(argv=None) -> int:
     results = []
     for sid, level, desc in stages:
         if sid == "splitgate":
-            cmd = [sys.executable, RUN, "splitgate", a.blend]
+            cmd = py_argv(RUN, "splitgate", a.blend)
         elif sid == "bindgate":
-            cmd = [sys.executable, RUN, "bindgate", "--blend", a.blend,
-                   "--json", os.path.join(out, "bindgate.json")] + EXTRA_ARGS[sid]
+            cmd = py_argv(RUN, "bindgate", "--blend", a.blend, "--json", os.path.join(out, "bindgate.json"), *EXTRA_ARGS[sid])
             # U3 准入证据：向上找 asset.json（角色根一级，blend 常在 绑定工作区/.work 下）
             d = Path(a.blend).parent
             for _ in range(6):
@@ -150,13 +149,9 @@ def main(argv=None) -> int:
                 cmd += ["--class-tol", a.part_gap_class_tol]
         elif sid == "seamrelax":
             stem = os.path.splitext(os.path.basename(a.blend))[0]
-            cmd = [sys.executable, registry.find_script(script, "seam_relax.py"),
-                   "--blend", a.blend,
-                   "--out", os.path.join(os.path.dirname(a.blend), stem + ".relaxed.blend"),
-                   "--json", os.path.join(out, "seamrelax.json"),
-                   "--baseline", str(a.relax_baseline)]
+            cmd = py_argv(registry.find_script(script, "seam_relax.py"), "--blend", a.blend, "--out", os.path.join(os.path.dirname(a.blend), stem + ".relaxed.blend"), "--json", os.path.join(out, "seamrelax.json"), "--baseline", a.relax_baseline)
         else:
-            cmd = [sys.executable, RUN, sid, "--blend", a.blend] + EXTRA_ARGS.get(sid, [])
+            cmd = py_argv(RUN, sid, "--blend", a.blend, *EXTRA_ARGS.get(sid, []))
             if sid in ("weights", "audit", "response"):
                 cmd += ["--out", os.path.join(out, sid + ".json")]
         rc, txt, sec = run(cmd, a.timeout)
@@ -180,14 +175,12 @@ def main(argv=None) -> int:
 
     if not a.quick:
         # 动作层：能播 + 关节角合规（只出数，严格模式给退出码）
-        rc, txt, sec = run([sys.executable, RUN, "limits", "--blend", a.blend,
-                            "--out", os.path.join(out, "limits.json")], a.clip_timeout)
+        rc, txt, sec = run(py_argv(RUN, "limits", "--blend", a.blend, "--out", os.path.join(out, "limits.json")), a.clip_timeout)
         results.append({"id": "limits", "level": "advisory", "desc": "动画 clip 关节角合规",
                         "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % ("limits", verdict_of(rc, txt), sec))
 
-        rc, txt, sec = run([sys.executable, RUN, "playback", "--blend", a.blend,
-                            "--out", os.path.join(out, "playback.json")], a.clip_timeout)
+        rc, txt, sec = run(py_argv(RUN, "playback", "--blend", a.blend, "--out", os.path.join(out, "playback.json")), a.clip_timeout)
         results.append({"id": "playback", "level": "advisory", "desc": "clip 是否能正常播放",
                         "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % ("playback", verdict_of(rc, txt), sec))
@@ -205,7 +198,7 @@ def main(argv=None) -> int:
         for d in dirs:
             if not os.path.isdir(d):
                 continue
-            r1, t1, s1 = run([sys.executable, registry.find_script(script, "shot_audit.py"), d], 120)
+            r1, t1, s1 = run(py_argv(registry.find_script(script, "shot_audit.py"), d), 120)
             rc_l = max(rc_l, r1)
             txt_l.append(t1)
         results.append({"id": "shot_audit", "level": "advisory",

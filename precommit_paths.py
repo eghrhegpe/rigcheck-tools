@@ -18,7 +18,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
-from proc_io import read_jsonl, run_capture  # noqa: E402
+from proc_io import read_jsonl, run_capture, git_argv, py_argv  # noqa: E402
 import datetime
 import os
 import subprocess
@@ -28,12 +28,61 @@ LIST_NAME = ".session_paths"
 LIST_GLOB = ".session_paths*"
 
 
+def _staged_by_tree_compare(repo: str) -> list:
+    """不读 blob 的暂存集：index 的 (mode, oid, path) 与 HEAD 树逐项比。
+
+    `git diff --cached` 要对同名路径做内容级判断（rename 检测），一旦某个 blob 读不出来
+    就整条失败；这里只比树项，够回答「哪些路径进了这次提交」。
+    """
+    idx = run_capture(git_argv(repo, "ls-files", "-s", "-z"))
+    head = run_capture(git_argv(repo, "ls-tree", "-r", "-z", "HEAD"))
+    if idx.returncode != 0:
+        raise RuntimeError(f"git ls-files 失败（rc={idx.returncode}）：{(idx.stderr or '').strip()}")
+    if head.returncode != 0:
+        # 只有「还没有第一个提交」（unborn HEAD）才允许把整份 index 当新增；
+        # 其它原因取不到 HEAD 就必须报错——否则一次临时故障会把整仓文件报成越界，
+        # 人只会学会 SKIP（2026-12-18 实测踩到，误报了两百多行）。
+        probe = run_capture(git_argv(repo, "rev-parse", "--verify", "HEAD"))
+        if probe.returncode == 0:
+            raise RuntimeError(f"git ls-tree HEAD 失败（rc={head.returncode}）："
+                               f"{(head.stderr or '').strip()}")
+        return [row.split("\t", 1)[1] for row in idx.stdout.split("\0") if "\t" in row]
+    cur = {}
+    for row in idx.stdout.split("\0"):
+        if not row:
+            continue
+        meta, _, path = row.partition("\t")
+        bits = meta.split()
+        if len(bits) >= 2:
+            cur[path] = (bits[0], bits[1])
+    base = {}
+    for row in head.stdout.split("\0"):
+        if not row:
+            continue
+        meta, _, path = row.partition("\t")
+        bits = meta.split()
+        if len(bits) >= 3:
+            base[path] = (bits[0], bits[2])
+    out = [p for p, v in cur.items() if base.get(p) != v]
+    out += [p for p in base if p not in cur]
+    return sorted(set(out))
+
+
 def staged_paths(repo: str) -> list:
-    r = run_capture(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"])
-    if r.returncode != 0:
-        # 以前 check=True 只抛 CalledProcessError，git 的 stderr（索引锁/坏 index 等）全被吞掉
-        raise RuntimeError(f"git diff --cached 失败（rc={r.returncode}）：{(r.stderr or '').strip()}")
-    return [p for p in r.stdout.split("\0") if p]
+    """暂存区路径名列表（NUL 分隔）。**只要名字，不需要内容**。
+
+    2026-12-18 实测：hook 里 `git commit --only` 的临时索引会报
+    `unable to read <blob>`（同一命令在 hook 外、以及用真实索引副本都正常），
+    连带 `git status` 也失败。这里退到「index 树项 vs HEAD 树项」逐项比：
+    判据是同一件事（哪些路径进了这次提交），但完全不碰 blob。
+    """
+    r = run_capture(git_argv(repo, "diff", "--cached", "--name-only", "-z"))
+    if r.returncode == 0:
+        return [p for p in r.stdout.split("\0") if p]
+    why = (r.stderr or "").strip()
+    print(f"[precommit] 注意：`git diff --cached` 读不了（rc={r.returncode}：{why}），"
+          f"已退回 index/HEAD 树项比对（同一判据，不读 blob）")
+    return _staged_by_tree_compare(repo)
 
 
 def allowed_prefixes(path: str) -> list:
@@ -122,7 +171,7 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
     日志不进库、不带路径以外信息；测试用 `PRECOMMIT_SKIP_LOG=/tmp/x.log` 重定向，避免污染真账。
     """
     try:
-        gd = run_capture(["git", "-C", repo, "rev-parse", "--git-dir"]).stdout.strip()
+        gd = run_capture(git_argv(repo, "rev-parse", "--git-dir")).stdout.strip()
         if not gd:
             return
         log = os.environ.get("PRECOMMIT_SKIP_LOG") or os.path.join(repo, gd, "precommit_skips.log")
@@ -149,7 +198,7 @@ def _entry_neg_re():
 
 def _added_lines(repo: str, path: str) -> list:
     """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。"""
-    r = run_capture(["git", "-C", repo, "diff", "--cached", "-U0", "--no-color", "--", path])
+    r = run_capture(git_argv(repo, "diff", "--cached", "-U0", "--no-color", "--", path))
     out, lineno = [], None
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("@@"):
@@ -216,7 +265,7 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     lint = os.path.join(repo, "_rigcheck", "docs_lint.py")
     if not os.path.exists(lint):
         return False, ""
-    r = run_capture([sys.executable, lint, repo, "--staged"], cwd=repo)
+    r = run_capture(py_argv(lint, repo, "--staged"), cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -235,7 +284,7 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     tool = os.path.join(repo, "_rigcheck", "term_lint.py")
     if not os.path.exists(tool):
         return False, ""
-    r = run_capture([sys.executable, tool, repo, "--staged"], cwd=repo)
+    r = run_capture(py_argv(tool, repo, "--staged"), cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -258,7 +307,7 @@ def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
         return False, ""
     if not any(p.endswith(".py") and "/" not in p and p != "__init__.py" for p in cached):
         return False, ""
-    r = run_capture([sys.executable, tool, "--fast"], cwd=repo)
+    r = run_capture(py_argv(tool, "--fast"), cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -282,7 +331,7 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     # 且不会漏判——全量扫描留给「staged 里有 docs」的提交。
     only_scripts = all(p.endswith(".py") and ("/" not in p or p.startswith("_rigcheck/"))
                        for p in cached)
-    args = [sys.executable, os.path.join(repo, "_rigcheck", "run.py"), "table"]
+    args = py_argv(os.path.join(repo, "_rigcheck", "run.py"), "table")
     if only_scripts:
         args += ["--only", "tool-index,tool-count,tool-count-short"]
     r = run_capture(args, cwd=repo)
@@ -354,7 +403,7 @@ def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
     tool = os.path.join(repo, "_rigcheck", "claim_ledger.py")
     if not os.path.exists(tool):
         return False, ""
-    r = run_capture([sys.executable, tool, "check", "--file", f], cwd=repo)
+    r = run_capture(py_argv(tool, "check", "--file", f), cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")

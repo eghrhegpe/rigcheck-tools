@@ -27,7 +27,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from proc_io import write_json, run_capture  # noqa: E402
+from proc_io import write_json, run_capture, py_argv  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -83,8 +83,7 @@ def render(glb: Path, outdir: Path, size: int = 512, front_axis: str = "",
                                      delete=False) as tf:
         ledger = tf.name
     env = dict(os.environ, RIGCHECK_SPEC_HITS=ledger)
-    argv = [sys.executable, str(HERE / "run.py"), "shots", "--glb", str(glb),
-            "--size", str(int(size)), "--outdir", str(outdir)]
+    argv = py_argv(HERE / "run.py", "shots", "--glb", glb, "--size", int(size), "--outdir", outdir)
     if front_axis:
         argv.append(f"--front-axis={front_axis}")
     try:

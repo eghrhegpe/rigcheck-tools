@@ -17,7 +17,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json, run_capture  # noqa: E402
+from proc_io import read_json, write_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import ast
 import os
@@ -224,13 +224,12 @@ def size_of(modname: str, attr: str):
 
 
 def first_commit_size(relpath: str, attr: str):
-    h = run_capture(["git", "-C", str(HERE), "log", "--diff-filter=A", "--format=%h",
-                        "--", relpath])
+    h = run_capture(git_argv(str(HERE), "log", "--diff-filter=A", "--format=%h", "--", relpath))
     shas = [x for x in h.stdout.split() if x]
     if not shas:
         return None
     sha = shas[-1]
-    old = run_capture(["git", "-C", str(HERE), "show", f"{sha}:{relpath}"])
+    old = run_capture(git_argv(str(HERE), "show", f"{sha}:{relpath}"))
     if old.returncode:
         return None
     try:
@@ -282,7 +281,7 @@ def main(argv) -> int:
         for r, p in sorted(CONTROLS.items()):
             if not (HERE / p).exists():
                 continue
-            r0 = run_capture([sys.executable, str(HERE / p)], cwd=str(ROOT), timeout=300)
+            r0 = run_capture(py_argv(HERE / p), cwd=str(ROOT), timeout=300)
             mark = "✓" if r0.returncode == 0 else "✗"
             print(f"  {mark} 负控 {r:<22} {p} rc={r0.returncode}")
 

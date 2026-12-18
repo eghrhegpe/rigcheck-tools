@@ -100,7 +100,7 @@ def main(argv=None):
         rotate_charts=not args.no_rotate,
         max_brute_tris=args.max_brute_tris,
     )
-    print(json.dumps({"verts": len(vs), "tris": len(fs),
+    print(json.dumps({"verts": len(V), "tris": len(F),
                       "out_verts": len(uv), "used": used}, ensure_ascii=False))
     return 0
 

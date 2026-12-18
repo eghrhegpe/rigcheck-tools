@@ -84,7 +84,7 @@ DEFAULT_HEAVY = (
 # 这是「性能断言与并行不兼容」的分类，不是「它红了所以躲开它」。
 WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
 sys.path.insert(0, str(ROOT))
-from proc_io import write_json, read_json, run_capture  # noqa: E402
+from proc_io import write_json, read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 
 def _load(path):
@@ -295,7 +295,7 @@ def _env_missing(blob):
 def _run_main(path, report, n, timeout=60):
     """判据在 __main__ 里的文件只有 `python file.py` 这一种跑法。"""
     try:
-        cp = run_capture([sys.executable, str(path)], cwd=str(ROOT), env=_CHILD_ENV, timeout=timeout)
+        cp = run_capture(py_argv(path), cwd=str(ROOT), env=_CHILD_ENV, timeout=timeout)
     except subprocess.TimeoutExpired:
         report.append({"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"})
         return "TIMEOUT"
@@ -467,7 +467,7 @@ def is_script_style(path):
 def _run_script(path, timeout):
     """脚本式测试：子进程直跑，只看退出码。"""
     try:
-        cp = run_capture([sys.executable, str(path)], cwd=str(ROOT), env=_CHILD_ENV, timeout=timeout)
+        cp = run_capture(py_argv(path), cwd=str(ROOT), env=_CHILD_ENV, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
     tail = (cp.stdout or "").strip().split("\n")[-1:] or [""]
@@ -506,7 +506,7 @@ def _run_isolated(path, timeout):
     import os
     os.close(fd)
     try:
-        cmd = [sys.executable, __file__, "--single", str(path), "--json", tmp]
+        cmd = py_argv(__file__, "--single", path, "--json", tmp)
         if _BLENDER_MODE:
             cmd.append("--blender")     # 子进程不继承全局开关，必须显式带过去
         cp = run_capture(cmd, timeout=timeout, env=_CHILD_ENV)
@@ -573,7 +573,7 @@ def staged_tests():
 
     提交期只跑这些：全量 296 文件要 3-4 分钟，塞进钩子只会被人 SKIP 掉。
     """
-    cp = run_capture(["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"], cwd=ROOT)
+    cp = run_capture(git_argv(None, "diff", "--cached", "--name-only", "--diff-filter=ACM"), cwd=ROOT)
     stems = [Path(x).stem for x in cp.stdout.split() if x.endswith(".py")]
     out = []
 

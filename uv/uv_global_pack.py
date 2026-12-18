@@ -796,7 +796,7 @@ def pack_charts_global(VT, F, FT, groups=None, resolution=1024, padding=1, margi
                 break
         if placed is None:
             raise RuntimeError('global pack failed for chart %d (bbox %.4f×%.4f, scale trials=%d, rotations=%s)'
-                               % (c['cid'], payload[idx]['VT'][:, 0].ptp(), payload[idx]['VT'][:, 1].ptp(),
+                               % (c['cid'], np.ptp(payload[idx]['VT'][:, 0]), np.ptp(payload[idx]['VT'][:, 1]),
                                   len(scales), angs))
         placements_by_cid[c['cid']] = placed
         if verbose:

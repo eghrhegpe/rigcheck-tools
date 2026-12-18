@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import py_argv  # noqa: E402
 from blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
 import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
 from uv import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
@@ -98,8 +99,7 @@ def _glb_gate_probe(glb_path):
     fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
     os.close(fd)
     try:
-        g = run_capture([sys.executable, os.path.join(HERE, 'glb/glb_gate.py'),
-                            glb_path, '--out', gj_path], timeout=600, encoding='utf-8', errors='replace')
+        g = run_capture(py_argv(os.path.join(HERE, 'glb/glb_gate.py'), glb_path, '--out', gj_path), timeout=600, encoding='utf-8', errors='replace')
         gate_rc = g.returncode
     except Exception:
         gate_rc = -1

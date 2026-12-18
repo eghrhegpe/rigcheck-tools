@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proc_io import write_json, read_json, run_capture  # noqa: E402
+from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
@@ -898,6 +898,19 @@ def _render_tool_index(root: Path, truth: dict) -> str:
     return "\n".join(rows)
 
 
+def _render_uv_terms(root: Path, truth: dict) -> str:
+    """docs/017 §十二 的 UV 指标术语表：真源 = 工具仓 `uv/uv_terms.py` 本身。
+
+    表是 `uv_terms.to_markdown()` 的逐字输出（38 指标 + 12 别名）。做成生成块而不是手抄：
+    指标名是测试按**运行时返回键**对账的那一份（tests/test_uv_metric_terms.py），
+    手抄的文档表一旦与它漂开，正好回到「同一个词两种口径」的老问题。
+
+    不读 truth：uv_terms 是静态注册表，与资产账本无关。
+    """
+    from uv import uv_terms as UT
+    return UT.to_markdown()
+
+
 GENERATORS = {
     # 「资产现状表」两块（assets-status / assets-overview）已于 2026-12-03 退役：
     # 资产账随六仓迁移进入独立仓 rigcheck-assets，主仓 README/900 不再承载资产，
@@ -915,6 +928,7 @@ GENERATORS = {
                            ("docs/critiques/README.md",)),
     "uv-census": (_render_uv_census, ("docs/139-*.md",)),
     "adr-table": (_render_adr_table, ("docs/decisions/README.md",)),
+    "uv-terms": (_render_uv_terms, ("docs/017-*.md",)),
 }
 
 # 生成块的**真源**（仓库相对 glob）。用来判「现算为什么变空」——见 block_guard。
@@ -931,6 +945,8 @@ SOURCES = {
     "critique-coverage": ("_rigcheck/reports/critique/ledger.json",),
     "docs-index": ("docs/[0-9]*.md",),
     "uv-census": ("_rigcheck/reports/uv/*/*.json",),
+    # 术语表真源 = 注册表模块本身（静态，不读账本）；挂 glob 只为 block_guard 判「模块在不在」。
+    "uv-terms": ("_rigcheck/uv/uv_terms.py",),
     # 决策表真源 = 各 ADR 文件本身（H1 标题 + 「状态」行），不是任何台账 JSON。
     # 挂这条 glob 是为了 block_guard：docs/decisions/ 被清空时「现算出空表」必须拒写而不是覆盖。
     # 真源多一条 status.json：「影响」列要点名资产（pending_decisions），只看 ADR 文件算不出来。
@@ -1087,13 +1103,11 @@ def _md_candidates(root: Path, skip_parts: set) -> list[Path]:
     hits: list[Path] = []
     got = False
     try:
-        r = run_capture(["git", "-C", str(root), "-c", "core.quotePath=false", "grep", "-l", "-I", "-E",
-                            "auto:|fact:", "--", *pats], timeout=60)
+        r = run_capture(git_argv(str(root), "grep", "-l", "-I", "-E", "auto:|fact:", "--", *pats, quote_path=True), timeout=60)
         if r.returncode in (0, 1):           # 0=有命中 1=没命中，都算「问到了」
             got = True
             hits += [root / ln for ln in r.stdout.splitlines() if ln.strip()]
-            r2 = run_capture(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "-o",
-                                 "--exclude-standard", "--", *pats], timeout=60)
+            r2 = run_capture(git_argv(str(root), "ls-files", "-o", "--exclude-standard", "--", *pats, quote_path=True), timeout=60)
             if r2.returncode == 0:
                 hits += [root / ln for ln in (r2.stdout or "").splitlines() if ln.strip()]
     except (OSError, subprocess.SubprocessError):

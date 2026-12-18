@@ -25,15 +25,15 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json, read_json  # noqa: E402
+from proc_io import read_json, run_capture, write_json  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 
+import subprocess
 import riglib
 import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 import zipfile
@@ -64,7 +64,7 @@ def _check_landing(root: Path, dst: Path) -> None:
     不解析 git 输出里的中文路径（Git 会加引号转义），只看退出码与原文。
     """
     def _git(args, cwd):
-        return riglib.git_run(cwd, *args)
+        return riglib.git_triplet(cwd, *args)
 
     rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
     if rc != 0:
@@ -253,8 +253,7 @@ def _convert_fbx(fbx, obj, force):
         raise SystemExit(f"[genintake] 找不到 FBX 转换工具 {script}")
     tmp = obj.with_name(obj.name + f".tmp{os.getpid()}")
     cmd = blender_argv(exe, str(script), str(fbx), str(tmp), factory_startup=True, exit_code=None)
-    cp = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                        text=True, encoding="utf-8", errors="replace")
+    cp = run_capture(cmd, stderr=subprocess.STDOUT)
     if cp.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
         tmp.unlink(missing_ok=True)
         tail = "\n".join((cp.stdout or "").splitlines()[-12:])

@@ -139,5 +139,17 @@ with tempfile.TemporaryDirectory() as td:
     git(repo, "add", "docs/new.md")
     ok("术语闸：规范写法 → 放行", P.term_lint_gate(repo, P.staged_paths(repo))[0] is False)
 
+# ── 退回判据（2026-12-18）：diff --cached 读不出 blob 时，index/HEAD 树项比对应给同一答案 ──
+    with open(os.path.join(repo, "new.py"), "w", encoding="utf-8") as f:
+        f.write("z=3\n")
+    with open(os.path.join(repo, "in.py"), "w", encoding="utf-8") as f:
+        f.write("x=99\n")
+    os.remove(os.path.join(repo, "out.py"))
+    git(repo, "add", "-A")
+    primary = sorted(P.staged_paths(repo))
+    fallback = sorted(P._staged_by_tree_compare(repo))
+    ok("退回判据 == diff --cached（改/增两态）", primary == fallback and "new.py" in fallback and "in.py" in fallback,
+       f"primary={primary} fallback={fallback}")
+
 print(f"{len(FAIL)} 失败" if FAIL else "precommit_paths 全部通过")
 sys.exit(1 if FAIL else 0)

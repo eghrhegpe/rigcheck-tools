@@ -19,7 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import argparse, json, os, sys, subprocess, tempfile
 import numpy as np
 from PIL import Image
-from rigcheck_util import write_json  # 读数落盘唯一写法：tmp+fsync+replace
+from rigcheck_util import run_capture, write_json  # 读数落盘唯一写法：tmp+fsync+replace
 
 RENDER_PY = r'''
 import bpy, sys, math
@@ -63,8 +63,8 @@ def render_head(obj, out_png, clip_z, ortho, cz, bpy_python, basecolor=None):
     tmp = out_png + ".render.py"
     with open(tmp, "w", encoding="utf-8") as _wf_out:
         _wf_out.write(RENDER_PY)
-    subprocess.run([bpy_python, tmp, "--", obj, out_png, str(clip_z), str(ortho), str(cz), basecolor or "-"], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run_capture([bpy_python, tmp, "--", obj, out_png, str(clip_z), str(ortho), str(cz), basecolor or "-"], check=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def mask_of(img, bg=None):
     a = np.asarray(img.convert("RGB")).astype(int)

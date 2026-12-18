@@ -29,14 +29,13 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
-from proc_io import read_json_dict, write_json, run_capture  # noqa: E402
+from proc_io import read_json_dict, write_json, git_text, git_argv  # noqa: E402
 
 BASELINE_PATH = HERE / "termlint_baseline.json"
 
@@ -149,8 +148,8 @@ def _in_scope(rel: str) -> bool:
 
 
 def _git(root: Path, *args: str) -> str:
-    r = run_capture(["git", "-C", str(root), *args])
-    return r.stdout or ""
+    """原文（不 strip）：下面按 `\0` 切路径、按行切 diff，尾部空白是数据的一部分。"""
+    return git_text(root, *args, default="", strip=False)
 
 
 def _staged_md(root: Path) -> list[str]:

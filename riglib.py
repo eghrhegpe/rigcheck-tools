@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 from limb_geom import side_of
-from proc_io import git_out, read_json  # legacy import path
+from proc_io import git_text_raw, read_json, run_capture, git_argv  # legacy import path
 
 
 def mesh_children(arm):
@@ -859,18 +859,19 @@ def write_weights_full(m, w):
             m.vertex_groups[idx[bone]].add([vi], float(wt), "REPLACE")
 
 
-def git_run(repo, *args, timeout=30):
+def git_triplet(repo, *args, timeout=30):
     """git 的 `(rc, stdout, stderr)` 三元组；起不来给 `(127, "", 原因)`。
 
-    与 `git_out` 的区别是**保留退出码**：`check-ignore` 的 rc=1 是"没被忽略"这个
+    与 `proc_io.git_status`（只给 rc+stdout）区分：同名不同返回值会拿错，故不叫 git_run。
+
+    与 `git_text_raw` 的区别是**保留退出码**：`check-ignore` 的 rc=1 是"没被忽略"这个
     正常分支，rc=0 才是"被忽略"，两者不能压成同一个空串。
     """
     import subprocess as _sp
     try:
-        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
-                     capture_output=True, text=True, encoding="utf-8",
-                     errors="replace", timeout=timeout)
-        return cp.returncode, (cp.stdout or "").strip(), (cp.stderr or "").strip()
+        r = run_capture(git_argv(str(repo), *args, quote_path=True), timeout=timeout,
+                        stderr=_sp.PIPE)
+        return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
     except (OSError, _sp.SubprocessError) as exc:
         return 127, "", str(exc)
 

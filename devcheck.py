@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import argparse
 import json
@@ -61,13 +61,13 @@ def repo_state(path):
     if not path.is_dir():
         return None
     try:
-        root = run(["git", "rev-parse", "--show-toplevel"], path)
+        root = run(git_argv(None, "rev-parse", "--show-toplevel"), path)
         if root.returncode or Path(root.stdout.strip()).resolve() != path.resolve():
             return None
-        sha = run(["git", "rev-parse", "--verify", "HEAD"], path)
+        sha = run(git_argv(None, "rev-parse", "--verify", "HEAD"), path)
         # 不刷新索引；预检不改变其他会话的工作状态。
-        status = run(["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"], path)
-        shallow = run(["git", "rev-parse", "--is-shallow-repository"], path)
+        status = run(git_argv(None, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"), path)
+        shallow = run(git_argv(None, "rev-parse", "--is-shallow-repository"), path)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if any(p.returncode for p in (sha, status, shallow)):
@@ -95,7 +95,7 @@ def blender_status():
 
 
 def install_argv(profile, tools=TOOLS):
-    cmd = [sys.executable, "-m", "pip", "--require-virtualenv", "install"]
+    cmd = py_argv("-m", "pip", "--require-virtualenv", "install")
     if profile != "demo":
         cmd += ["-r", str(tools / "requirements-ci.txt")]
     return cmd + ["-e", str(tools)]
@@ -124,11 +124,11 @@ def check(profile, expected=None):
         ok, detail = result
         checks.append({"name": name, "ok": ok, "detail": detail})
 
-    add("pkgcheck", command_result([sys.executable, "run.py", "pkgcheck", "--no-cache"], TOOLS))
+    add("pkgcheck", command_result(py_argv("run.py", "pkgcheck", "--no-cache"), TOOLS))
     if profile != "demo":
         ci_requirements = TOOLS / "requirements-ci.txt"
         add("requirements-ci", requirements_status(ci_requirements))
-        add("registry", command_result([sys.executable, "tests/test_subcommands.py"], TOOLS))
+        add("registry", command_result(py_argv("tests/test_subcommands.py"), TOOLS))
     if profile == "assets":
         layout, paths = workspace(TOOLS)
         add("layout", (layout in ("A", "B"), f"{layout}；A/B 不可混放"))

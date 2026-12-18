@@ -16,7 +16,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, py_argv  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 
 import hashlib
@@ -154,7 +154,7 @@ def venv_checks(root: Path) -> list:
     checks = []
     with tempfile.TemporaryDirectory() as d:
         v = Path(d, "venv")
-        rc, out = _run([sys.executable, "-m", "venv", str(v)], timeout=120)
+        rc, out = _run(py_argv("-m", "venv", v), timeout=120)
         if rc != 0:
             return [{"id": "venv.create", "ok": False, "detail": out[-200:]}]
         py = v / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")

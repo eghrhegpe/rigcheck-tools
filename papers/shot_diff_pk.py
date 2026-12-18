@@ -23,7 +23,6 @@ from proc_io import run_capture  # noqa: E402
 import argparse
 import json
 import os
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -109,7 +108,7 @@ def naive(a_p, b_p):
 
 
 def im_metric(a_p, b_p, metric, fuzz=None):
-    exe = "magick" if subprocess.run(["which", "magick"], capture_output=True).returncode == 0 else "compare"
+    exe = "magick" if run_capture(["which", "magick"]).returncode == 0 else "compare"
     cmd = [exe, "-metric", metric]
     if fuzz:
         cmd += ["-fuzz", fuzz]

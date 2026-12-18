@@ -22,12 +22,11 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, git_status, git_argv  # noqa: E402
 
 import argparse
 import json
 import os
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -59,8 +58,7 @@ def _gate_offs():
 
 
 def _git(root, *args):
-    r = run_capture(["git", "-C", root, *args])
-    return (r.returncode, r.stdout.strip())
+    return git_status(root, *args)
 
 
 def _windows_git_session():

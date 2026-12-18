@@ -20,7 +20,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
 import json
 import re
 import subprocess
@@ -36,8 +36,8 @@ SKIP_DIRS = {".git", "vendor", "node_modules", "reports", "__pycache__"}
 def _blobs(root: Path) -> dict:
     """→ {relpath: blob_sha}，只取提交树。读 index 会被兄弟会话的暂存重命名污染。"""
     try:
-        out = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "HEAD"],
-                             capture_output=True, check=True).stdout.decode("utf-8", "replace")
+        out = run_capture(git_argv(str(root), "ls-tree", "-r", "HEAD"),
+                          text=False, check=True).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return {}
     blobs = {}
@@ -76,9 +76,7 @@ def _importers(root: Path, stem: str, fam: str = "") -> list:
     用 `git grep -l` 一次查全树：逐文件 `git show` 在 1500 个 py 上是分钟级（实测卡死）。
     """
     try:
-        out = subprocess.run(["git", "-C", str(root), "grep", "-l", "-E",
-                              rf"^(from|import)[ \t]+{re.escape(stem)}([ \t]|$)",
-                              "HEAD", "--", "*.py"], capture_output=True).stdout
+        out = run_capture(git_argv(str(root), "grep", "-l", "-E", rf"^(from|import)[ \t]+{re.escape(stem)}([ \t]|$)", "HEAD", "--", "*.py"), text=False).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     names = [n.split(":", 1)[1] for n in out.decode("utf-8", "replace").splitlines() if ":" in n]
@@ -102,8 +100,8 @@ def fixable(root: Path = HERE) -> list:
         fams = [p for p in paths if "/" in p]
         if len(roots) != 1 or not fams:
             continue
-        fam_src = subprocess.run(["git", "-C", str(root), "show", "HEAD:" + fams[0]],
-                                 capture_output=True).stdout.decode("utf-8", "replace")
+        fam_src = run_capture(git_argv(str(root), "show", "HEAD:" + fams[0]),
+                              text=False).stdout.decode("utf-8", "replace")
         if "族目录引导" not in fam_src:
             continue
         if _importers(root, base[:-3], fams[0].split("/")[0]):

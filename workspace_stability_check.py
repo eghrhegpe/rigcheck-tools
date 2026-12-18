@@ -22,24 +22,18 @@ from __future__ import annotations
 
 import hashlib
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import git_bytes, git_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 
 def _git(root: Path, *args: str) -> bytes | None:
-    try:
-        r = subprocess.run(
-            ["git", "-C", str(root), *args],
-            capture_output=True, timeout=120,
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout if r.returncode == 0 else None
+    """原始字节（`-z` 路径 / 对象内容不可先 decode）；GIT_OPTIONAL_LOCKS=0 防和并发会话抢锁。"""
+    return git_bytes(root, *args, timeout=120,
+                     env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
 
 
 def _digest(blob: bytes) -> str:

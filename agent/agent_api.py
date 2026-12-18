@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, py_argv  # noqa: E402
 
 import argparse
 import csv
@@ -716,7 +716,7 @@ def mesh_figure(args: str) -> dict:
     for i, t in enumerate(tokens):
         if t == "--out" and i + 1 < len(tokens):
             out_path = tokens[i + 1]
-    cmd = [sys.executable, str(HERE / "mesh" / "mesh_figure.py")] + tokens
+    cmd = py_argv(HERE / "mesh" / "mesh_figure.py", *tokens)
     try:
         cp = run_capture(cmd, cwd=str(REPO), timeout=300)
     except subprocess.TimeoutExpired:
@@ -748,7 +748,7 @@ def si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = 
     fd, jp = tempfile.mkstemp(prefix="si_split_", suffix=".json")
     import os
     os.close(fd)
-    cmd = [sys.executable, str(HERE / "si_split.py"), str(p), "--json", jp]
+    cmd = py_argv(HERE / "si_split.py", p, "--json", jp)
     if min_depth_rel is not None:
         cmd.append("--min-depth-rel=%g" % float(min_depth_rel))
     if str(lines_mm).strip():
@@ -793,8 +793,7 @@ def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, out
     if not out.is_absolute():
         out = ROOT / out
     out.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, str(HERE / "si_cluster.py"), str(p),
-           "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", str(out)]
+    cmd = py_argv(HERE / "si_cluster.py", p, "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", out)
     try:
         cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -834,7 +833,7 @@ def run_subcmd(subcmd: str, args: str = "", timeout: float = 180.0) -> dict:
     if name not in RUN_WHITELIST:
         return _fail("子命令 %r 不在只读白名单：只收 %s（门禁/改盘类请走 CLI）" % (name, ", ".join(sorted(RUN_WHITELIST))))
     extra = shlex.split(str(args)) if str(args).strip() else []
-    cmd = [sys.executable, str(HERE / "run.py"), name] + extra
+    cmd = py_argv(HERE / "run.py", name, *extra)
     try:
         cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:

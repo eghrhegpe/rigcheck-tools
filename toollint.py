@@ -80,7 +80,7 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import ast
 import fastast
@@ -1338,8 +1338,7 @@ def check_family_health(here: Path):
             metas.append((p, rel, st, key, sig, rec))
         # ③ F821：一次子进程跑这批（逐文件起 flake8 会把秒级门禁拖成分钟级）
         try:
-            cp = run_capture([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
-                                 "--max-line-length=200", *[str(m[0]) for m in metas]], timeout=180)
+            cp = run_capture(py_argv("-m", "flake8", "--select=F821", "--isolated", "--max-line-length=200", *[str(m[0]) for m in metas]), timeout=180)
         except (OSError, subprocess.SubprocessError):
             res["skipped"] = "flake8 不可用：未定义名判据跳过"
             return res
@@ -2053,8 +2052,7 @@ def check_manifest_ref_surgical(here: Path):
             return aj.read_bytes()
 
         def call(*args):
-            return run_capture([sys.executable, str(mp), "--asset", "t", *args,
-                                   "--out", str(aj)], encoding="utf-8", errors="replace")
+            return run_capture(py_argv(mp, "--asset", "t", *args, "--out", aj), encoding="utf-8", errors="replace")
 
         def expect(label, r, mutate_refs):
             if r.returncode != 0:
@@ -2103,9 +2101,10 @@ def check_manifest_ref_surgical(here: Path):
             fails.append("裸重建：拒绝前已改盘上文件")
 
         missing = Path(tmp) / "missing.json"
-        r = run_capture([sys.executable, str(mp), "--asset", "t",
-                            "--ref-view", "常服.back=b.png", "--out", str(missing)],
-                           encoding="utf-8", errors="replace")
+        # 这里的「常服.back=b.png」是 --ref-view 的参数**格式**样本，不是要解析资产名：
+        # 改成从 status 派生反而测不到「view.back 这种点号写法」这条路径。
+        r = run_capture(py_argv(mp, "--asset", "t", "--ref-view", "常服.back=b.png",  # name-ok: 参数格式样本
+                                "--out", missing), encoding="utf-8", errors="replace")
         if r.returncode == 0 or "需要已有 asset.json" not in (r.stdout + r.stderr):
             fails.append("--ref-view 缺 asset.json：应拒绝并提示「需要已有 asset.json」")
     return fails
@@ -3198,8 +3197,8 @@ def _diff_py(here: Path, since: str = ""):
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
 
     def _ls(flag: str) -> list:
-        r = run_capture(["git", "-C", str(here), "diff"] + rng +
-                           ["--name-only", "-z", "--diff-filter=" + flag])
+        r = run_capture(git_argv(str(here), "diff", *rng,
+                                 "--name-only", "-z", "--diff-filter=" + flag))
         return [p for p in (r.stdout or "").split("\0") if p]
 
     def _keep(p: str) -> bool:
@@ -3211,8 +3210,7 @@ def _diff_py(here: Path, since: str = ""):
     newf = {p for p in _ls("A") if _keep(p)}
     added = {}
     for p in files:
-        r = run_capture(["git", "-C", str(here), "diff"] + rng +
-                           ["-U0", "--no-color", "--", p])
+        r = run_capture(git_argv(str(here), "diff", *rng, "-U0", "--no-color", "--", p))
         added[p] = added_line_numbers(r.stdout)
     return files, newf, added
 
@@ -3477,10 +3475,10 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         if not src.exists():
             miss.append(name)
             continue
-        tracked = run_capture(["git", "-C", str(rep), "ls-files", "--error-unmatch", name]).returncode == 0
+        tracked = run_capture(git_argv(str(rep), "ls-files", "--error-unmatch", name)).returncode == 0
         tgt = dest / name
         if tracked:
-            subprocess.run(["git", "-C", str(rep), "mv", name, str(tgt.relative_to(rep))], check=True)
+            subprocess.run(git_argv(str(rep), "mv", name, str(tgt.relative_to(rep))), check=True)
         else:
             _os.replace(src, tgt)
         moved.append(name)
@@ -3842,8 +3840,7 @@ def check_guard_wiring(here: Path) -> dict:
     import re as _re
     import subprocess as _sp
 
-    raw = _sp.run(["git", "-C", str(here), "ls-files", "-z", "--", "*.py"],
-                  capture_output=True).stdout
+    raw = run_capture(git_argv(str(here), "ls-files", "-z", "--", "*.py"), text=False).stdout
     rels = [x.decode("utf-8", "replace") for x in raw.split(b"\0") if x]
     # 2026-12-17：整份语料（全仓 tracked py 读入内存）随文件数线性变慢（1.8~4.4s）。
     # 用「路径+大小+mtime_ns」摘要作整规则缓存键：任一被读文件变了/增删了就重算，
@@ -3918,7 +3915,7 @@ def _tier_scan_paths(here: Path) -> list:
     import subprocess
 
     def _ls(*args):
-        r = subprocess.run(["git", "-C", str(here), *args], capture_output=True)
+        r = run_capture(git_argv(str(here), *args), text=False)
         return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
 
     tracked = _ls("ls-files", "-z", "--", "*.py")

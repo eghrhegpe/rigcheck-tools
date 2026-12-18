@@ -117,8 +117,8 @@ def try_find():
 
 def _probe_version(exe):
     try:
-        p = subprocess.run([exe, "--version"], capture_output=True, encoding="utf-8",
-                           errors="replace", timeout=5)
+        from proc_io import run_capture
+        p = run_capture([exe, "--version"], timeout=5)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, f"无法启动 {exe}：{exc}"
     m = re.search(r"(?m)^Blender (\d+)\.(\d+)\.(\d+)\b", p.stdout)

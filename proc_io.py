@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 import time
 
 _UNSET = object()
@@ -92,19 +93,31 @@ def argv_after_ddash(argv=None) -> list:
 
 
 def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=None,
-                shell=False, encoding="utf-8", errors="replace", **kwargs):
-    """子进程捕获唯一写法：UTF-8 + errors=replace + capture_output/text。
+                shell=False, encoding="utf-8", errors="replace", text=True,
+                stdout=None, stderr=None, **kwargs):
+    """子进程捕获唯一写法：默认 UTF-8 + errors=replace + 双管道；也支持字节流与重定向。
 
-    返回 subprocess.CompletedProcess；编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
+    返回 subprocess.CompletedProcess；默认编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
     避免子进程输出非 UTF-8 字节时在解码处把判词流程打断。
+    - `text=False`：保留 bytes 输出（git -z / cat-file 等二进制/路径协议），不传 encoding；
+    - `stdout` / `stderr`：传 `subprocess.DEVNULL` / `subprocess.STDOUT` / `subprocess.PIPE`
+      时只管道另一侧（如合并 stderr 到 stdout 或静默输出）；两侧都 None 时等价旧
+      `capture_output=True` 行为。
     """
     import subprocess
     if cwd is not None:
         cwd = os.fspath(cwd)
-    return subprocess.run(
-        argv, capture_output=True, text=True, encoding=encoding, errors=errors,
-        timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell, **kwargs,
-    )
+    opts = dict(timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell)
+    if stdout is None and stderr is None:
+        opts["capture_output"] = True
+    else:
+        opts["stdout"] = subprocess.PIPE if stdout is None else stdout
+        opts["stderr"] = subprocess.PIPE if stderr is None else stderr
+    if text:
+        opts.update(text=True, encoding=encoding, errors=errors)
+    else:
+        opts.update(text=False)
+    return subprocess.run(argv, **opts, **kwargs)
 
 
 def exit_cli(fn, *args, **kwargs):
@@ -418,20 +431,105 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     return os.fspath(path)
 
 
-def git_out(repo, *args, timeout=30):
-    """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
+def _host_python() -> str:
+    """本机 CPython 解释器路径。`sys.executable` 在嵌入式宿主里可能是空串。
 
-    读文件名必须由调用方加 -z：不带 -z 时非 ASCII 名会被引号化成
-    "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
+    Blender 的 `--python` 宿主里 `sys.executable` 指向 blender 本体，直接
+    `[sys.executable, "x.py"]` 起出来的是 blender 而不是 python——这类跨宿主调用
+    一律走 `blender_path.blender_argv`；`py_argv` 只用于「确定在 CPython 里」的场合。
+    """
+    exe = sys.executable
+    if exe and os.path.isfile(exe):
+        return exe
+    import shutil
+    return shutil.which("python3") or shutil.which("python") or "python3"
+
+
+def py_argv(*args, exe=None) -> list:
+    """本机 CPython 子进程 argv 的唯一写法：`[解释器, *map(str, args)]`。
+
+    `exe=` 用于「当前进程是 Blender、但子进程必须是 CPython」的场合
+    （bpy 宿主里 `sys.executable` 指向 blender 本体，不能拿来起 python 脚本）。
+
+    为什么不是 `[sys.executable, …]` 手拼：
+      * `sys.executable` 可能是空串（嵌入式/冻结宿主）→ 起出来是 `FileNotFoundError: ""`，
+        报错点离真正原因很远；
+      * 参数里混 `Path` / `int` 很常见，`subprocess` 只认 `str`，漏一个就是 TypeError；
+      * 冻结以后想统一换成别的解释器/加 `-X utf8`，只有这里一处要改。
+    """
+    return [str(exe) if exe else _host_python(), *[str(a) for a in args]]
+
+
+def git_argv(repo, *args, quote_path=False):
+    """git 子进程 argv 的唯一写法（纯 Python）：`git [-c core.quotepath=false] [-C repo] …`。
+
+    `repo=None` 表示用当前目录（CI 里 cwd 就是仓根，无需 -C）。
+    `quote_path=True` 关掉非 ASCII 路径的八进制引号化——**读文件名时必须开**：
+    不带 `-z` 时 `中.json` 会被写成 `"\344\270\255.json"`，后缀变成 `.json"`，
+    曾造成 490 条「未分类」假象（2026-12-01）。读文件名的调用请同时加 `-z`。
+    """
+    cmd = ["git"]
+    if quote_path:
+        cmd += ["-c", "core.quotepath=false"]
+    if repo is not None:
+        cmd += ["-C", os.fspath(repo)]
+    cmd += [str(a) for a in args]
+    return cmd
+
+
+def git_run(repo, *args, text=True, timeout=None, check=False, env=None, quote_path=False, **kwargs):
+    """git 子进程的唯一执行入口（argv 由 git_argv 构造，捕获口径同 run_capture）。"""
+    return run_capture(git_argv(repo, *args, quote_path=quote_path),
+                       timeout=timeout, check=check, env=env, text=text, **kwargs)
+
+
+def git_text(repo, *args, default=None, strip=True, timeout=None, env=None, quote_path=False):
+    """rc==0 时的 stdout（默认 strip）；rc≠0 / 起不来 / 超时 → default。
+
+    `default` 是调用方显式选的口径：给 `""` 表示「读不到当空」，给 None 表示「读不到要能分辨」。
     """
     import subprocess as _sp
     try:
-        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
-                     capture_output=True, text=True, encoding="utf-8",
-                     errors="replace", timeout=timeout)
+        cp = git_run(repo, *args, timeout=timeout, env=env, quote_path=quote_path)
     except (OSError, _sp.SubprocessError):
-        return ""
-    return cp.stdout if cp.returncode == 0 else ""
+        return default
+    if cp.returncode != 0:
+        return default
+    out = cp.stdout or ""
+    return out.strip() if strip else out
+
+
+def git_bytes(repo, *args, timeout=None, env=None, default=None, quote_path=False):
+    """同 git_text 但返回原始 bytes（`-z` 路径协议 / blob 内容不可先 decode）。"""
+    import subprocess as _sp
+    try:
+        cp = git_run(repo, *args, timeout=timeout, env=env, quote_path=quote_path, text=False)
+    except (OSError, _sp.SubprocessError):
+        return default
+    return cp.stdout if cp.returncode == 0 else default
+
+
+def git_status(repo, *args, timeout=None, env=None):
+    """→ (rc, stdout.strip())；进程起不来时 rc=-1，调用方据此分「git 说不行」与「git 没跑成」。"""
+    import subprocess as _sp
+    try:
+        cp = git_run(repo, *args, timeout=timeout, env=env)
+    except (OSError, _sp.SubprocessError):
+        return -1, ""
+    return cp.returncode, (cp.stdout or "").strip()
+
+
+def git_text_raw(repo, *args, timeout=30):
+    """原文读数（**不 strip**、开 core.quotepath=false）；失败/超时给空串。
+
+    与 `git_text` 的分工：`git_text` 让调用方显式选 `default=`/`strip=`；
+    这里把「raw 文本」这一种口径钉成一个名字——按 `\0` 切路径、按行切 diff 的调用方
+    直接用，不必每次都默念「记得 strip=False + quote_path=True」。
+    历史名 `git_out` 已并入此名（2026-12-18，12 处调用方同时改）。
+    读文件名仍须调用方自带 `-z`：不带 `-z` 时非 ASCII 名会被引号化成
+    "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
+    """
+    return git_text(repo, *args, default="", strip=False, timeout=timeout, quote_path=True)
 
 
 def record_cli_call(kind, name, invoke):

@@ -43,7 +43,12 @@ stage_testrun() {
   tr="$root/_rigcheck/testrun.py"
   [ -f "$tr" ] || tr="$root/testrun.py"
   [ -f "$tr" ] || return 0
-  python3 "$tr" --staged --known-fails --timeout 30 2>&1
+  # 测试自己要建临时仓：GIT_DIR / GIT_INDEX_FILE 一旦漏进子进程，临时仓的 `git add`
+  # 会写进本次提交的 --only 临时索引（2026-12-18 实测：hook 内 `git diff --cached`
+  # 直接报 `unable to read <blob>`，path 闸整条打死）。这里从源头摘掉。
+  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_OBJECT_DIRECTORY \
+      -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_COMMON_DIR \
+      python3 "$tr" --staged --known-fails --timeout 30 2>&1
 }
 
 stage_uf() {

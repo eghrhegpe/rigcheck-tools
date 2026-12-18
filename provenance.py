@@ -24,7 +24,7 @@ CI 口径：CI 的工作树必须等于检出的那个提交，所以非 commit-
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture  # noqa: E402
+from proc_io import git_text, git_bytes, git_argv  # noqa: E402
 
 
 import os
@@ -35,11 +35,8 @@ BLOCKING = ("worktree-differs", "worktree-absent", "untracked", "absent")
 
 
 def _git(root: Path, *args: str) -> str | None:
-    try:
-        out = run_capture(["git", "-C", str(root), *args], timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out.stdout.strip() if out.returncode == 0 else None
+    """rc≠0 / 起不来 / 超时一律 None；`default=None` 就是「读不到要能分辨」的口径。"""
+    return git_text(root, *args, timeout=30)
 
 
 def probe(path: str | Path, root: str | Path | None = None) -> dict:
@@ -85,14 +82,9 @@ def count(root, pathspec: str = "*.py") -> dict:
     非 git 树返回 ok=False，调用方须降级为「无法判定」，不许冒充 0。
     """
     def _ls(*args):
-        try:
-            r = subprocess.run(["git", "-C", str(root), *args],
-                               capture_output=True, timeout=60)
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if r.returncode != 0:
-            return None
-        return [x.decode("utf-8", "replace") for x in r.stdout.split(b"\0") if x]
+        raw = git_bytes(root, *args, timeout=60)
+        return None if raw is None else [x.decode("utf-8", "replace")
+                                         for x in raw.split(b"\0") if x]
 
     if _ls("rev-parse", "--show-toplevel") is None:
         return {"ok": False, "why": "不是 git 仓库（读数来源无法判定）",

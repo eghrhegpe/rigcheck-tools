@@ -32,6 +32,20 @@ try:
 except subprocess.CalledProcessError as exc:
     assert exc.returncode == 7, exc.returncode
 
+raw = run_capture([sys.executable, "-c",
+                   "import sys; sys.stdout.buffer.write(b'\\xff\\x00ok')"], text=False)
+assert raw.stdout == b"\xff\x00ok", raw.stdout
+
+merged = run_capture([sys.executable, "-c",
+                      "import sys; print('out'); sys.stderr.write('err')"],
+                     stderr=subprocess.STDOUT)
+assert "out" in merged.stdout and "err" in merged.stdout, merged.stdout
+assert merged.stderr is None, merged.stderr
+
+quiet = run_capture([sys.executable, "-c", "print('x')"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+assert quiet.stdout is None and quiet.stderr is None
+
 print("run_capture 全过")
 
 
@@ -72,3 +86,30 @@ for fp in ROOT_DIR.rglob("*.py"):
                 bad.append(f"{rel}:{n.lineno}")
 assert not bad, "仍有脚本导入 run_capture 但保留简单 subprocess.run 捕获: " + ", ".join(bad)
 print("run_capture AST 守卫通过")
+
+
+# AST 守卫 2：活跃脚本不得再用 subprocess.check_output / 带捕获或重定向参数的 subprocess.run
+bad2 = []
+for fp in ROOT.rglob("*.py"):
+    rel = fp.relative_to(ROOT).as_posix()
+    if (rel.startswith(("tests/", "reports/", "archive/", "_archive/")) or "/tests/" in rel
+            or "/reports/" in rel or "/archive/" in rel or "/_archive/" in rel or "egg-info" in rel
+            or rel.startswith(".")):
+        continue
+    try:
+        tree2 = ast.parse(fp.read_text(encoding="utf-8"))
+    except Exception:
+        continue
+    for n in ast.walk(tree2):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and isinstance(n.func.value, ast.Name) and n.func.value.id == "subprocess"):
+            continue
+        if n.func.attr == "check_output":
+            bad2.append(f"{rel}:{n.lineno}")
+            continue
+        if n.func.attr == "run":
+            kws = {k.arg for k in n.keywords if k.arg}
+            if kws & {"capture_output", "stdout", "stderr"}:
+                bad2.append(f"{rel}:{n.lineno}")
+assert not bad2, "仍有直调 subprocess 捕获/重定向: " + ", ".join(bad2)
+print("subprocess 捕获统一 AST 守卫通过")
