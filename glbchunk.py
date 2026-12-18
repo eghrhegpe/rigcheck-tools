@@ -98,6 +98,33 @@ def _refuse_compressed(js, path):
             f"EXT_meshopt_compression；先跑 `run.py unpack`（或 blender --python glb_unpack.py）")
 
 
+def encode_bytes(js, binc=b"", *, ensure_ascii=True, pad_bin=True, always_bin=False) -> bytes:
+    """把 JSON 文档 + 可选 BIN 段拼成 GLB 2.0 字节（容器拼装唯一入口）。
+
+    JSON 段按规范以空格补齐到 4 字节；BIN 段按需以 0 补齐。
+    `always_bin=True` 保留空 BIN 块（旧 bind_remap/compact_glb 写出行为）；
+    `pad_bin=False` 保留调用方已对齐的原始 BIN 字节（vrm_patch 回写行为）。
+    """
+    payload = json.dumps(js, ensure_ascii=ensure_ascii, separators=(",", ":")).encode("utf-8")
+    payload += b" " * ((-len(payload)) % 4)
+    body = struct.pack("<II", len(payload), CHUNK_JSON) + payload
+    bin_bytes = bytes(binc or b"")
+    if bin_bytes:
+        if pad_bin:
+            bin_bytes += b"\x00" * ((-len(bin_bytes)) % 4)
+        body += struct.pack("<II", len(bin_bytes), CHUNK_BIN) + bin_bytes
+    elif always_bin:
+        body += struct.pack("<II", 0, CHUNK_BIN)
+    return struct.pack("<III", MAGIC, 2, 12 + len(body)) + body
+
+
+def write(path, js, binc=b"", *, ensure_ascii=True, pad_bin=True, always_bin=False) -> int:
+    """写出 GLB 文件，返回字节数。"""
+    blob = encode_bytes(js, binc, ensure_ascii=ensure_ascii, pad_bin=pad_bin, always_bin=always_bin)
+    Path(path).write_bytes(blob)
+    return len(blob)
+
+
 def load_bytes(raw: bytes, path="<bytes>"):
     """同 `load`，直接从已读入字节解析（调用方已读文件/流时避免二次读盘）。"""
     if len(raw) < 12:

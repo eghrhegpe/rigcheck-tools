@@ -6,6 +6,7 @@
 import argparse, os, sys, json, struct
 import numpy as np
 from bind import bind_remap as B
+import glbchunk
 
 
 def collect(js):
@@ -120,15 +121,8 @@ def main(argv=None):
         new_bin.append(0)
     js["buffers"] = [{"byteLength": len(new_bin)}]
     out = {"asset": js.get("asset", {"version": "2.0"}), **{k: v for k, v in js.items() if k != "asset"}}
-    buf = bytearray()
-    jb = json.dumps(out, separators=(",", ":")).encode()
-    while len(jb) % 4:
-        jb += b" "
-    total = 12 + 8 + len(jb) + 8 + len(new_bin)
-    buf += struct.pack("<III", 0x46546C67, 2, total)
-    buf += struct.pack("<II", len(jb), 0x4E4F534A) + jb
-    buf += struct.pack("<II", len(new_bin), 0x004E4942) + new_bin
-    open(a.out, "wb").write(buf)
+    glbchunk.write(a.out, out, bytes(new_bin), ensure_ascii=True,
+                   pad_bin=False, always_bin=True)
     print("accessors %d→%d  bufferViews %d→%d  textures %d→%d  images %d→%d"
           % (len(js["accessors"]) + 0, len(new_accs), 618, len(new_bvs), len(js["textures"]),
              len(tex_order), len(js["images"]), len(img_order)))

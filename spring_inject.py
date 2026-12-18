@@ -48,17 +48,8 @@ def read_glb(path):
 
 
 def write_glb(path, js, bin_):
-    txt = json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    while len(txt) % 4:                      # JSON 段必须 4 字节对齐
-        txt += b" "
-    chunks = struct.pack("<II", len(txt), glbchunk.CHUNK_JSON) + txt
-    if bin_:
-        pad = (-len(bin_)) % 4               # BIN 段用 0 补齐
-        body = bin_ + b"\x00" * pad
-        chunks += struct.pack("<II", len(body), glbchunk.CHUNK_BIN) + body
-    out = b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
-    open(path, "wb").write(out)
-    return len(out)
+    return glbchunk.write(path, js, bin_ or b"", ensure_ascii=False,
+                          pad_bin=True, always_bin=False)
 
 
 def node_world_matrices(nodes):

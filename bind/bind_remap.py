@@ -85,14 +85,8 @@ class Writer:
 
     def write(self, path, images=None):
         self.js["buffers"] = [{"byteLength": len(self.bin)}]
-        js = json.dumps(self.js, separators=(",", ":")).encode()
-        while len(js) % 4:
-            js += b" "
-        total = 12 + 8 + len(js) + 8 + len(self.bin)
-        out = bytearray(b"glTF" + struct.pack("<II", 2, total))
-        out += struct.pack("<I", len(js)) + b"JSON" + js
-        out += struct.pack("<I", len(self.bin)) + b"BIN\x00" + self.bin
-        open(path, "wb").write(bytes(out))
+        glbchunk.write(path, self.js, bytes(self.bin), ensure_ascii=True,
+                       pad_bin=False, always_bin=True)
 
 
 def main(argv=None):

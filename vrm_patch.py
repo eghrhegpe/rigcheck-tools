@@ -104,15 +104,8 @@ def main():
         "humanoid": {"humanBones": human},
     }
 
-    payload = json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    payload += b" " * ((4 - len(payload) % 4) % 4)
-    out = bytearray()
-    out += struct.pack("<III", 0x46546C67, 2, 0)     # 占位，稍后回填
-    out += struct.pack("<II", len(payload), glbchunk.CHUNK_JSON) + payload
-    if binchunk:
-        out += struct.pack("<II", len(binchunk), glbchunk.CHUNK_BIN) + binchunk
-    out[8:12] = struct.pack("<I", len(out))
-    open(OUT, "wb").write(bytes(out))
+    out_len = glbchunk.write(OUT, js, binchunk or b"", ensure_ascii=False,
+                             pad_bin=False, always_bin=False)
     # 自检：回读新文件，确认扩展、必需骨、节点名一一对应
     rb = open(OUT, "rb").read()
     L2 = struct.unpack("<I", rb[8:12])[0]
@@ -126,7 +119,7 @@ def main():
     assert len(hb2) == len(human), "humanBones 数量不一致"
     for k, v in hb2.items():
         assert js2["nodes"][v["node"]]["name"] == MAP[k], "节点名对不上: %s" % k
-    print("VP in=%d out=%d bones=%d ext=%s check=OK" % (len(b), len(out), len(human), js2["extensionsUsed"]))
+    print("VP in=%d out=%d bones=%d ext=%s check=OK" % (len(b), out_len, len(human), js2["extensionsUsed"]))
 
 
 if __name__ == "__main__":

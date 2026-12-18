@@ -139,15 +139,8 @@ def _read_glb(path: Path):
 
 
 def _write_glb(path: Path, gltf: dict, bin_chunk):
-    jb = json.dumps(gltf, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    # JSON 块必须 4 字节对齐（空格填充）
-    jb += b" " * ((4 - len(jb) % 4) % 4)
-    body = struct.pack("<II", len(jb), 0x4E4F534A) + jb
-    if bin_chunk:
-        bc = bin_chunk + b"\x00" * ((4 - len(bin_chunk) % 4) % 4)
-        body += struct.pack("<II", len(bc), 0x004E4942) + bc
-    blob = b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body
-    path.write_bytes(blob)
+    glbchunk.write(path, gltf, bin_chunk or b"", ensure_ascii=False,
+                   pad_bin=True, always_bin=False)
 
 
 def _bone_roots(gltf: dict):
