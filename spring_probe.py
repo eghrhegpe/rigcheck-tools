@@ -31,6 +31,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
+import glbchunk  # noqa: E402
 
 import argparse
 import json
@@ -77,17 +78,16 @@ class SpringProbeError(Exception):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def read_glb_doc(glb: str | Path) -> dict:
-    """读 GLB 第一个 JSON chunk（纯 Python，不开 node / Blender）。"""
+    """读 GLB JSON chunk（容器解析统一走 glbchunk.load_bytes）。"""
     p = Path(glb)
     data = p.read_bytes()
     if len(data) < 20 or data[:4] != b"glTF":
         raise SpringProbeError(f"不是 GLB：{p}")
-    version, _length = struct.unpack("<II", data[4:12])
+    version = struct.unpack_from("<I", data, 4)[0]
     if version != 2:
         raise SpringProbeError(f"只认 GLB v2，收到 version={version}：{p}")
-    jlen = struct.unpack("<I", data[12:16])[0]
     try:
-        return json.loads(data[20:20 + jlen].decode("utf-8"))
+        return glbchunk.load_bytes(data, p)[0]
     except (ValueError, UnicodeDecodeError) as e:
         raise SpringProbeError(f"GLB JSON chunk 解析失败：{p}（{e}）") from e
 

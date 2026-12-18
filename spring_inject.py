@@ -20,9 +20,8 @@ import sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+import glbchunk  # noqa: E402
 
-JSON_CHUNK = 0x4E4F534A
-BIN_CHUNK = 0x004E4942
 HAIR_RE = re.compile(r"^h\d+_\d+$")
 SKIRT_RE = re.compile(r"^SKIRT-(\d+)-(\d+)$")
 
@@ -39,15 +38,12 @@ def read_glb(path):
     if len(b) < 20 or b[:4] != b"glTF":
         raise SystemExit("不是 GLB：%s" % path)
     total = struct.unpack("<I", b[8:12])[0]
-    off, js, bin_ = 12, None, b""
-    while off < total:
-        clen, ctype = struct.unpack("<II", b[off:off + 8])
-        payload = b[off + 8:off + 8 + clen]
-        if ctype == JSON_CHUNK:
+    js, bin_ = None, b""
+    for ctype, payload in glbchunk.iter_chunks(b[:total]):
+        if ctype == glbchunk.CHUNK_JSON:
             js = json.loads(payload.decode("utf-8"))
-        elif ctype == BIN_CHUNK:
+        elif ctype == glbchunk.CHUNK_BIN:
             bin_ = payload
-        off += 8 + clen
     return js, bin_
 
 
@@ -55,11 +51,11 @@ def write_glb(path, js, bin_):
     txt = json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     while len(txt) % 4:                      # JSON 段必须 4 字节对齐
         txt += b" "
-    chunks = struct.pack("<II", len(txt), JSON_CHUNK) + txt
+    chunks = struct.pack("<II", len(txt), glbchunk.CHUNK_JSON) + txt
     if bin_:
         pad = (-len(bin_)) % 4               # BIN 段用 0 补齐
         body = bin_ + b"\x00" * pad
-        chunks += struct.pack("<II", len(body), BIN_CHUNK) + body
+        chunks += struct.pack("<II", len(body), glbchunk.CHUNK_BIN) + body
     out = b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
     open(path, "wb").write(out)
     return len(out)

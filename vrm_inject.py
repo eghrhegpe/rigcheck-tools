@@ -32,6 +32,7 @@ from pathlib import Path
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+import glbchunk  # noqa: E402
 
 # Rigify DEF-* 骨名 → VRM 1.0 humanoid 语义名。
 # 键 = VRM 语义名，值 = DEF 骨名（不含 DEF- 前缀，匹配时自动补）。
@@ -124,20 +125,14 @@ def _read_glb(path: Path):
     raw = path.read_bytes()
     if raw[:4] != b"glTF" or len(raw) < 20:
         raise ValueError(f"不是 GLB（缺 glTF 魔数）：{path}")
-    ver, total = struct.unpack("<II", raw[8:16])
-    off = 12
+    ver, _total = struct.unpack("<II", raw[8:16])
     json_chunk = None
     bin_chunk = None
-    bin_off = None
-    while off + 8 <= len(raw):
-        clen, ctype = struct.unpack("<II", raw[off:off + 8])
-        cdata = raw[off + 8: off + 8 + clen]
-        if ctype == 0x4E4F534A:      # 'JSON'
+    for ctype, cdata in glbchunk.iter_chunks(raw):
+        if ctype == glbchunk.CHUNK_JSON:
             json_chunk = cdata
-        elif ctype == 0x004E4942:    # 'BIN'
+        elif ctype == glbchunk.CHUNK_BIN:
             bin_chunk = cdata
-            bin_off = off + 8
-        off += 8 + clen
     if json_chunk is None:
         raise ValueError(f"GLB 无 JSON 块：{path}")
     return json.loads(json_chunk.decode("utf-8")), bin_chunk, ver

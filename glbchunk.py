@@ -98,9 +98,8 @@ def _refuse_compressed(js, path):
             f"EXT_meshopt_compression；先跑 `run.py unpack`（或 blender --python glb_unpack.py）")
 
 
-def load(path):
-    """宽松读：返回 (json_doc, bin_bytes)。只校验 magic，不校验长度与 version。"""
-    raw = Path(path).read_bytes()
+def load_bytes(raw: bytes, path="<bytes>"):
+    """同 `load`，直接从已读入字节解析（调用方已读文件/流时避免二次读盘）。"""
     if len(raw) < 12:
         raise ValueError("file too small")
     magic = struct.unpack_from("<I", raw, 0)[0]
@@ -111,6 +110,11 @@ def load(path):
         raise ValueError("no JSON chunk")
     _refuse_compressed(js, path)
     return js, binc
+
+
+def load(path):
+    """宽松读：返回 (json_doc, bin_bytes)。只校验 magic，不校验长度与 version。"""
+    return load_bytes(Path(path).read_bytes(), path)
 
 
 def parse_strict(path):

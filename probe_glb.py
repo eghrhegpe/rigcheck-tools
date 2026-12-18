@@ -5,20 +5,12 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
-import json
+import glbchunk  # noqa: E402
 import struct
 import sys
 
 def load_glb_json(path):
-    with open(path, "rb") as f:
-        data = f.read()
-    assert data[:4] == b"glTF", "not glb"
-    # header: magic(4) version(4) total_len(4) = 12 bytes
-    # chunk0 header: chunk_len(4) chunk_type(4) -> type at offset 16
-    jsonlen = struct.unpack_from("<I", data, 12)[0]
-    ctype = data[16:20]
-    assert ctype == b"JSON", f"chunk0 not JSON: {ctype}"
-    return json.loads(data[20:20 + jsonlen])
+    return glbchunk.load(path)[0]
 
 def read_accessor(g, idx):
     acc = g["accessors"][idx]

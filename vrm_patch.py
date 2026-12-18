@@ -11,6 +11,9 @@
 import json
 import struct
 import sys
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import glbchunk  # noqa: E402
 
 
 def main():
@@ -43,16 +46,13 @@ def main():
 
     b = open(SRC, "rb").read()
     magic, ver, total = struct.unpack("<III", b[:12])
-    assert magic == 0x46546C67, "不是 GLB"
-    off, js, binchunk = 12, None, None
-    while off < total:
-        clen, ctype = struct.unpack("<II", b[off:off + 8])
-        chunk = b[off + 8:off + 8 + clen]
-        if ctype == 0x4E4F534A:
+    assert magic == glbchunk.MAGIC, "不是 GLB"
+    js, binchunk = None, None
+    for ctype, chunk in glbchunk.iter_chunks(b[:total]):
+        if ctype == glbchunk.CHUNK_JSON:
             js = json.loads(chunk.decode("utf-8"))
-        elif ctype == 0x004E4942:
+        elif ctype == glbchunk.CHUNK_BIN:
             binchunk = chunk
-        off += 8 + clen
 
     names = {}
     for i, n in enumerate(js.get("nodes", [])):
@@ -108,20 +108,18 @@ def main():
     payload += b" " * ((4 - len(payload) % 4) % 4)
     out = bytearray()
     out += struct.pack("<III", 0x46546C67, 2, 0)     # 占位，稍后回填
-    out += struct.pack("<II", len(payload), 0x4E4F534A) + payload
+    out += struct.pack("<II", len(payload), glbchunk.CHUNK_JSON) + payload
     if binchunk:
-        out += struct.pack("<II", len(binchunk), 0x004E4942) + binchunk
+        out += struct.pack("<II", len(binchunk), glbchunk.CHUNK_BIN) + binchunk
     out[8:12] = struct.pack("<I", len(out))
     open(OUT, "wb").write(bytes(out))
     # 自检：回读新文件，确认扩展、必需骨、节点名一一对应
     rb = open(OUT, "rb").read()
     L2 = struct.unpack("<I", rb[8:12])[0]
-    off2, js2 = 12, None
-    while off2 < L2:
-        clen, ctype = struct.unpack("<II", rb[off2:off2 + 8])
-        if ctype == 0x4E4F534A:
-            js2 = json.loads(rb[off2 + 8:off2 + 8 + clen].decode("utf-8"))
-        off2 += 8 + clen
+    js2 = None
+    for ctype, chunk in glbchunk.iter_chunks(rb[:L2]):
+        if ctype == glbchunk.CHUNK_JSON:
+            js2 = json.loads(chunk.decode("utf-8"))
     ext2 = (js2.get("extensions") or {}).get("VRMC_vrm") or {}
     hb2 = (ext2.get("humanoid") or {}).get("humanBones", {})
     assert "VRMC_vrm" in js2.get("extensionsUsed", []), "extensionsUsed 缺 VRMC_vrm"

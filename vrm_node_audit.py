@@ -12,9 +12,9 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import exit_cli  # noqa: E402
+import glbchunk  # noqa: E402
 import argparse
 import json
-import struct
 import sys
 
 
@@ -23,17 +23,10 @@ def load_gltf_json(path):
         data = f.read()
     if data[:4] != b"glTF":
         raise SystemExit("NOT-GLB %s" % path)
-    _magic, _ver, _len = struct.unpack_from("<III", data, 0)
-    off, out = 12, None
-    while off < len(data):
-        clen, ctype = struct.unpack_from("<II", data, off)
-        if ctype == 0x4E4F534A:
-            out = json.loads(data[off + 8: off + 8 + clen].decode("utf-8"))
-            break
-        off += 8 + clen
-    if out is None:
-        raise SystemExit("NO-JSON-CHUNK")
-    return out
+    for ctype, payload in glbchunk.iter_chunks(data):
+        if ctype == glbchunk.CHUNK_JSON:
+            return json.loads(payload.decode("utf-8"))
+    raise SystemExit("NO-JSON-CHUNK")
 
 
 def load_glb_full(path):
@@ -42,15 +35,12 @@ def load_glb_full(path):
         data = f.read()
     if data[:4] != b"glTF":
         raise SystemExit("NOT-GLB %s" % path)
-    off, js, bn = 12, None, None
-    while off < len(data):
-        clen, ctype = struct.unpack_from("<II", data, off)
-        body = data[off + 8: off + 8 + clen]
-        if ctype == 0x4E4F534A:
-            js = json.loads(body.decode("utf-8"))
-        elif ctype == 0x004E4942:
-            bn = body
-        off += 8 + clen
+    js, bn = None, None
+    for ctype, payload in glbchunk.iter_chunks(data):
+        if ctype == glbchunk.CHUNK_JSON:
+            js = json.loads(payload.decode("utf-8"))
+        elif ctype == glbchunk.CHUNK_BIN:
+            bn = payload
     if js is None:
         raise SystemExit("NO-JSON-CHUNK")
     return js, bn
