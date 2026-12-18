@@ -15,22 +15,12 @@ import trimesh
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_hash import sha256_file  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 import viewing_conditions as vc  # noqa: E402
 from uv.uv_ledger_probe import util  # noqa: E402
 from xatlas_pack import atlas_generate  # noqa: E402
-
-
-def sha256(p: str, chunk: int = 1 << 20) -> str:
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        while True:
-            b = f.read(chunk)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
 
 
 def main(argv=None) -> int:
@@ -40,7 +30,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out-dir", default=None)
     a = ap.parse_args(argv)
 
-    before = sha256(a.glb)
+    before = sha256_file(a.glb)
     out_dir = a.out_dir or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}")
     os.makedirs(out_dir, exist_ok=True)
 
@@ -86,7 +76,7 @@ def main(argv=None) -> int:
     img.save(png_path)
     mesh.export(glb_path)
 
-    after = sha256(a.glb)
+    after = sha256_file(a.glb)
     if before != after:
         print("原件被改动！sha256 前后不一致，已中止")
         return 1

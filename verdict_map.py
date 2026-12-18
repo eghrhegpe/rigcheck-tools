@@ -28,8 +28,11 @@ import os
 import re
 from typing import Any, Mapping, Sequence
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 # 六档词表只有一份定义：core/verdict.py（发射侧）。这里 re-export，保持老 import 面不变。
 from core.verdict import VERDICTS  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 
 # 来源别名：工具名 / 报告名 / 简写都收在这里，避免调用方各写一套。
 _ALIASES = {
@@ -210,17 +213,6 @@ def normalize(source: str, doc: Mapping[str, Any] | None = None,
     return "input_error"
 
 
-def _sha256_file(path: str, chunk: int = 1 << 20) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(chunk)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
 def file_scope(path: str, date: str | None = None, sha256: str | None = None) -> dict:
     """Reporter 的最小 scope：asset 名 + 文件 sha256 + 日期。
 
@@ -228,7 +220,7 @@ def file_scope(path: str, date: str | None = None, sha256: str | None = None) ->
     """
     return {
         "asset": os.path.basename(path),
-        "asset_sha256": sha256 or _sha256_file(path),
+        "asset_sha256": sha256 or sha256_file(path),
         "date": date or datetime.date.today().isoformat(),
     }
 

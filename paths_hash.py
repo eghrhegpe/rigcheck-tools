@@ -165,6 +165,16 @@ def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: in
         return None
 
 
+def sha256_file(path, chunk_size: int = 1 << 20) -> str:
+    """文件 sha256（1MB 分块，缺失/不可读按 open 原样抛 OSError；旧严格函数口径）。"""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def sha16_file(path):
     """文件 sha256 前 16 位；缺失/不可读时抛 FileNotFoundError（旧 _sha16 严格口径）。"""
     h = sha256_of(path, short=16)

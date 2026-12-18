@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE))
 import obj_diff  # noqa: E402
 import obj_peek  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -191,8 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     print(render(res))
     if a.write:
         out = REPORTS / "checks" / "criterion_probe.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, res, indent=1)
         print(f"\n  → {out}")
     return 0
 

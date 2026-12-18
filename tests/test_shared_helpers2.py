@@ -181,10 +181,25 @@ def test_smoothstep_array_and_range():
     assert np.allclose(smoothstep_range(1.0, 1.0, [0.0, 1.0, 2.0]), [0.0, 0.0, 1.0])
 
 
+def test_load_obj_tri():
+    import tempfile
+    from pathlib import Path as _P
+    from core.mesh_io import load_obj_tri
+    with tempfile.NamedTemporaryFile("w", suffix=".obj", delete=False, encoding="utf-8") as f:
+        f.write("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n")
+        f.write("f 1/1 2/2 3/3 4/4\n")
+        path = f.name
+    try:
+        V, F = load_obj_tri(path)
+        assert V.shape == (4, 3) and F.tolist() == [[0, 1, 2], [0, 2, 3]]
+    finally:
+        _P(path).unlink()
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

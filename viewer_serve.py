@@ -10,6 +10,7 @@ import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_hash import sha256_file  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
 from rigcheck_util import implicit_main_outfit
@@ -267,12 +268,12 @@ def _asset_aux_json(adir, fname):
         return {"exists": True, "error": f"JSON 解析失败: {e}"}
 
 
-_S35_VERDICT_STATES = {
+_G2_VERDICT_STATES = {
     "complete": ("pass", "没问题"),
     "suspect": ("partial", "有嫌疑"),
     "uncertain": ("partial", "不确定"),
 }
-_S35_DECISIONS = {
+_G2_DECISIONS = {
     "delight": {
         "on": ("pass", "去光照：开"),
         "off": ("pass", "去光照：关"),
@@ -286,7 +287,7 @@ _S35_DECISIONS = {
 }
 
 
-def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
+def _g2_apply_verdict(adir, outfit, item_id, state, note=""):
     """把一条 fv_* 目视三态或贴图前决策写回资产根 S5贴图观感.json（旧名读侧兼容）。"""
     err = _asset_dir_ok(str(adir or ""))
     if err:
@@ -298,10 +299,10 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
             return {"error": err}, 400
     item_id = str(item_id or "").strip()
     is_fv = bool(re.fullmatch(r"fv_[a-z0-9_]+", item_id))
-    decision_states = _S35_DECISIONS.get(item_id)
+    decision_states = _G2_DECISIONS.get(item_id)
     if not is_fv and not decision_states:
         return {"error": "id 只接受 fv_* 观感项或 delight / texture_res（贴图前决策）"}, 400
-    states = _S35_VERDICT_STATES if is_fv else decision_states
+    states = _G2_VERDICT_STATES if is_fv else decision_states
     if state not in states:
         return {"error": "state 只支持 " + "/".join(states)}, 400
     rec = _status_asset(adir)
@@ -316,7 +317,7 @@ def _s35_apply_verdict(adir, outfit, item_id, state, note=""):
                     break
         if fp is None:
             return {"error": f"资产根无 {TEXTURE_VERDICT_FILE}",
-                    "hint": "按 s35-bridge-check/v1 建表（docs/204、s5a-texture-first）后再逐项判定"}, 404
+                    "hint": "按 g2-bridge-check/v1 建表（docs/204、g2-texture-first）后再逐项判定"}, 404
         try:
             cj = _load_json_checked(fp)
         except Exception as e:
@@ -395,11 +396,7 @@ def _meta_sig(fp):
     """读数指纹（L3 双通道）：小文件内容 sha256、大文件 (mtime_ns, size, st_ino)。"""
     st = os.stat(fp)
     if st.st_size <= _META_SIG_SMALL:
-        h = hashlib.sha256()
-        with open(fp, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()
+        return sha256_file(fp)
     return (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
 
 
@@ -1152,11 +1149,7 @@ def _src_sha(fp):
         hit = _SRC_SHA_CACHE.get(fp)
         if hit and (hit[0], hit[1]) == (st.st_mtime_ns, st.st_size):
             return hit[2]
-        h = hashlib.sha256()
-        with open(fp, 'rb') as f:
-            for chunk in iter(lambda: f.read(1 << 20), b''):
-                h.update(chunk)
-        sha = h.hexdigest()[:16]
+        sha = sha256_file(fp)[:16]
         _SRC_SHA_CACHE[fp] = (st.st_mtime_ns, st.st_size, sha)
         return sha
     except OSError:
@@ -1869,14 +1862,14 @@ def _post_ref_art(h, req):
 
 def _post_verdict(h, req):
     """/api/verdict 的处理体"""
-    out, code = _s35_apply_verdict(req.get("dir", ""), req.get("outfit", ""),
+    out, code = _g2_apply_verdict(req.get("dir", ""), req.get("outfit", ""),
                                    req.get("id", ""), req.get("state", ""),
                                    req.get("note", ""))
     return h._json(out, code)
 
 
-def _post_s35_utilization(h, req):
-    """/api/s35-utilization"""
+def _post_g2_utilization(h, req):
+    """/api/g2-utilization"""
     adir = str(req.get("dir", "") or "").strip()
     outfit = str(req.get("outfit", "") or "").strip()
     err = _asset_dir_ok(adir)
@@ -1948,8 +1941,8 @@ def _post_s35_utilization(h, req):
                         "total": len(rows), "file": repo_rel(fp)}), 200
 
 
-def _post_s35_pbr_scan(h, req):
-    """/api/s35-pbr-scan：扫当前服装目录下的 PBR 散图；只报文件存在性，不冒充 GLB 槽位。"""
+def _post_g2_pbr_scan(h, req):
+    """/api/g2-pbr-scan：扫当前服装目录下的 PBR 散图；只报文件存在性，不冒充 GLB 槽位。"""
     adir = str(req.get("dir", "") or "").strip()
     outfit = str(req.get("outfit", "") or "").strip()
     err = _asset_dir_ok(adir)
@@ -2347,8 +2340,8 @@ _POST_ROUTES = {
     "/api/ref-art": _post_ref_art,
     "/api/jobs": _post_jobs,
     "/api/verdict": _post_verdict,
-    "/api/s35-utilization": _post_s35_utilization,
-    "/api/s35-pbr-scan": _post_s35_pbr_scan,
+    "/api/g2-utilization": _post_g2_utilization,
+    "/api/g2-pbr-scan": _post_g2_pbr_scan,
     "/api/analyze": _post_analyze,
     "/api/new-asset": _post_new_asset,
     "/api/render-variant": _post_render_variant,

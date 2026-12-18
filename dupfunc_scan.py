@@ -34,6 +34,8 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 
 
@@ -652,7 +654,7 @@ def main():
         print(f"  {tag:<8s} {r['func']:<34s} n={r['n']}  {', '.join(r['files'][:4])}")
 
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1))
+        write_json(a.json, rows, indent=1)
         print("written", a.json)
     return 0
 

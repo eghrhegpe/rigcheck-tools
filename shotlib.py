@@ -26,6 +26,7 @@ from img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe�
     assert_not_blank, assert_sequence_samples,
 )
 from core.view_cam import aim_at  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 
 import numpy as np
 from schema_constants import RENDER_MANIFEST_SCHEMA_REV
@@ -493,12 +494,7 @@ def outdir(path):
 # ── 出图清单（manifest）：让每张图能自证"哪份 blend / 哪个机位 / 哪版工具" ──
 
 def file_sha(path, short=16):
-    import hashlib
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:short]
+    return sha256_file(path)[:short]
 
 
 def pixel_sha(path, short=16):

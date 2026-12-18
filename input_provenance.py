@@ -51,15 +51,12 @@ def head(root: Path) -> str | None:
     return PR._git(Path(root), "rev-parse", "HEAD")     # 同一 git 调用口径，不另写一份
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from paths_hash import sha256_of  # noqa: E402
+
+
 def file_sha256(path: Path) -> str | None:
-    p = Path(path)
-    if not p.is_file():
-        return None
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_of(Path(path))
 
 
 def rev_sha256(root: Path, rel: str, rev: str) -> str | None:

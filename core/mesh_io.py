@@ -229,3 +229,22 @@ def load_probe_obj(path, zup=True):
     if zup:                                # OBJ 是 Y-up，转到 Z-up 才立得正
         vs = [(x, -z, y) for (x, y, z) in vs]
     return vs, fs
+
+
+def load_obj_tri(path):
+    """读 OBJ 的 v/f 行并三角化：→ (V float64 (N,3), F int64 (M,3))。
+
+    收敛 `dojo_render.load_obj` 与 `xatlas_pack` 的逐字解析：一个面扇三角化，
+    索引按 OBJ 1-based 转 0-based；v 忽略第 4 维 w，f 只取 `/` 前顶点号。
+    """
+    import numpy as np
+    vs, fs = [], []
+    with open(path, encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if line.startswith("v "):
+                vs.append([float(x) for x in line.split()[1:4]])
+            elif line.startswith("f "):
+                idx = [int(t.split("/")[0]) - 1 for t in line.split()[1:]]
+                for k in range(1, len(idx) - 1):
+                    fs.append([idx[0], idx[k], idx[k + 1]])
+    return np.asarray(vs, float), np.asarray(fs, np.int64)

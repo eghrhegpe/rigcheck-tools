@@ -29,6 +29,8 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 ENTRY = {"main", "parse_argv", "parse_args", "parse_opt", "argparse", "__init__", "opt", "arg"}
 FIX_RE = re.compile(r"R\d+-F\d+|§[一二三四五六七八九十]+\.\d+|病根|修复|修过|已修")
@@ -172,7 +174,7 @@ def main():
         print(f"  {r['status']:<8s} {r['kind']:<8s} {r['func']:<26s} n={r['n']} variants={r['variants']} sim={r['sim']:.2f} chg={r['changed']}"
               f"  {r['a']}({r['a_lines']}L) vs {r['b']}({r['b_lines']}L){flag}")
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1))
+        write_json(a.json, rows, indent=1)
         print("written", a.json)
     return 0
 

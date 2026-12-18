@@ -25,6 +25,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 SKIP_DIRS = {"core", "__pycache__", ".git", "reports", "docs"}
 
 
@@ -110,7 +112,7 @@ def main():
                 print(f"{r['cls']:<11s} {r['file']}")
 
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1))
+        write_json(a.json, rows, indent=1)
         print("written", a.json)
     return 0
 

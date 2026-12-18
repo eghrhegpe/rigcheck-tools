@@ -28,6 +28,7 @@ REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
+from proc_io import write_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -285,8 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     print(render(res))
     if a.write:
         out = root / "checks" / "discrim.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, res, indent=1)
         print(f"\n  → {out}")
     # 只报不红：本件是体检，不是闸门（同 guard 的 retire 级别）
     return 0

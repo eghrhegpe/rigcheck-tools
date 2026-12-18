@@ -16,6 +16,10 @@ packing 时间线性膨胀。可用 brute_force 显式覆盖。
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.mesh_io import load_obj_tri  # noqa: E402
+
 import numpy as np
 import xatlas
 
@@ -87,18 +91,10 @@ def main(argv=None):
     ap.add_argument("--max-brute-tris", type=int, default=DEFAULT_BRUTE_MAX_TRIS)
     args = ap.parse_args(argv)
 
-    vs, fs = [], []
-    with open(args.obj, errors="ignore", encoding="utf-8") as f:
-        for line in f:
-            if line.startswith("v "):
-                vs.append([float(x) for x in line.split()[1:4]])
-            elif line.startswith("f "):
-                idx = [int(t.split("/")[0]) - 1 for t in line.split()[1:]]
-                for k in range(1, len(idx) - 1):
-                    fs.append([idx[0], idx[k], idx[k + 1]])
+    V, F = load_obj_tri(args.obj)
     brute = {"auto": None, "on": True, "off": False}[args.brute]
     vm, idx, uv, used = atlas_generate(
-        np.asarray(vs), np.asarray(fs),
+        V, F,
         brute_force=brute,
         rotate_charts_to_axis=not args.no_axis_rotate,
         rotate_charts=not args.no_rotate,

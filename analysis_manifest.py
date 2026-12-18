@@ -21,13 +21,8 @@ import sys
 
 REV = "manifest-v1"
 
-
-def sha16(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""):
-            h.update(b)
-    return h.hexdigest()[:16]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_hash import sha16_file as sha16  # noqa: E402
 
 
 def build(summary_path, buried_path, obj=None, si=None, extra=None):
