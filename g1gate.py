@@ -45,7 +45,11 @@ rigcheck_util.ensure_utf8_stdio()
 #   `--require-structure` 才把它们升成 BLOCKED。理由见 structure_rows() 与 docs 验收矩阵。
 # 2026-12-16 +1：UV 闸门补第二行 UV_DEGENERATE（源 UV 塌陷面），并把零 vt 的 UV_ABSENT
 #   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
-G1GATE_REV = 5
+# 2026-12-18 +1：开放片的闭壳内外判定改用绕数；不可信闭壳不报确定值。
+# 2026-12-18 +1：超预算按表面积分层取样，面序不再影响判词。
+# 2026-12-18 +1：有面积的单三角开放片也参与埋入判定。
+# 2026-12-18 +1：贴面接触与原始零面积片不进入埋入计数。
+G1GATE_REV = 9
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -373,32 +377,25 @@ def _point_in_mesh(pt, tris, diag):
     return sum(1 for ax in range(3) if _point_in_tris(q, tris, diag, ax)) >= 2
 
 
-def _points_in_mesh(pts, tris, diag, block=48):
-    """批量版三轴投票（pts (N,3) → (N,) bool）。按块广播，避免 N×M×3 的峰值内存。"""
+def _points_in_closed_shell(points, tris):
+    """Strict interior of a consistently oriented closed shell; surface contact is not burial."""
     import numpy as np
-    if tris is None or len(tris) < 4:
-        return np.zeros(len(pts), dtype=bool)
-    q = pts + np.array([0.000317, 0.000211, 0.000113]) * max(diag, 1e-6)
-    votes = np.zeros(len(pts), dtype=np.int16)
-    v0 = tris[:, 0]
-    e1 = tris[:, 1] - v0
-    e2 = tris[:, 2] - v0
-    axes = [np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])]
-    for ax in axes:
-        h = np.cross(ax, e2)                      # (M,3)
-        a = np.einsum("ij,ij->i", e1, h)
-        ok = np.abs(a) > 1e-12
-        f = np.zeros_like(a)
-        f[ok] = 1.0 / a[ok]
-        for s0 in range(0, len(q), block):
-            sv = q[s0:s0 + block, None, :] - v0[None, :, :]     # (n,M,3)
-            u = np.einsum("nmj,mj->nm", sv, h) * f
-            cq = np.cross(sv, e1[None, :, :])                    # (n,M,3)
-            v = cq @ ax * f
-            t = np.einsum("nmj,mj->nm", cq, e2) * f
-            hit = ok & (u >= 0) & (u <= 1) & (v >= 0) & (u + v <= 1) & (t > 1e-9)
-            votes[s0:s0 + block] += hit.any(axis=1).astype(np.int16)
-    return votes >= 2
+    from core.si_geom import closest_dists, winding_numbers
+
+    vertices = tris.reshape(-1, 3)
+    lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+    band = float(np.linalg.norm(hi - lo)) * 1e-7
+    # An enclosing shell's box is a necessary condition. Do not nudge a sample
+    # to one arbitrarily chosen side of its wall.
+    near_box = ((points >= lo) & (points <= hi)).all(axis=1)
+    inside = np.zeros(len(points), dtype=bool)
+    if near_box.any():
+        indices = np.arange(len(vertices)).reshape(-1, 3)
+        inside[near_box] = np.abs(winding_numbers(points[near_box], vertices, indices)) > 0.5
+        if inside.any():
+            dist, _, _, _ = closest_dists(points[inside], vertices, indices)
+            inside[inside] = dist > band
+    return inside
 
 
 def _mesh_parts(pa, faces):
@@ -430,15 +427,11 @@ def _part_tris(faces, coords, vc, ci):
 
 
 def inner_shell_rows(mesh_parts, checks):
-    """内含壳：一个件的全部几何被另一个**闭合**件包在体积里（矩阵 §5.1 洞②）。
+    """内含壳候选，不证明整件被包住。
 
-    为什么只判「闭合件包住」这一半：判「点在体内」要有内外面，闭合壳才成立；开放薄片
-    （裙摆/发片/荷叶边）本来就只覆盖半张皮，射线奇偶没有意义。所以本行只判可判的那半，
-    并明确写出「开放壳不参与」——不做「样本不够也报个数」的假读数。开放片的体内侵入
-    由 `buried_sheet_rows()` 按面积占比单独说。
-
-    判法：候选条件 bbox 严格内含（留 1 mm 余量）→ 取内件顶点均值当测试点 → 对外件三角形
-    做三轴射线奇偶投票（≥2 判在体内）。只报计数与一例，供人定夺（不自动回生成端）。
+    包围盒严格内含（留 1 mm 余量）后，只用源件顶点均值做三轴射线筛查。
+    源件可能开放，且即使均值在内，边和面仍可能越出凹壳。开放片的面积读数
+    另见 buried_sheet_rows；这条筛查只用于定位，不作删件依据。
     """
     try:
         coords, vc, parts, faces, pts = mesh_parts
@@ -484,11 +477,10 @@ def inner_shell_rows(mesh_parts, checks):
     if found:
         j, i, nv = found[0]
         _row(checks, "INNER_SHELL", "PASS_WITH_LIMITS",
-             f"内含壳 {len(found)} 件（例：件 #{j}（{nv} 顶点）整个在闭合件 #{i} 体积内）",
-             "被包住的壳看不见但照样吃面数/绑骨双份权重：确认无用就删，确认有用（内衬/眼球）"
-             "记 known_limits")
+             f"内含壳候选 {len(found)} 件（例：件 #{j}，{nv} 顶点；仅测试顶点均值是否在闭合件 #{i} 内）",
+             "核对是否真的包住整件及该件用途（如内衬、眼球）；不要用本项作为删件依据")
     else:
-        _row(checks, "INNER_SHELL", "PASS", "无「闭合件包住整件」的情况（开放薄片不参与）")
+        _row(checks, "INNER_SHELL", "PASS", "本次筛查未发现内含壳候选，不等同确认每个表面都在壳外")
     return []
 
 
@@ -514,32 +506,61 @@ BURIED_MIN_FRAC = 0.05      # 低于此算擦边穿透，不单独列行
 BURIED_MAX_SAMPLES = 600    # 每对件按面积均匀抽样的三角形上限（真实件可达万面）
 
 
+def _buried_sheet_samples(triangles):
+    """Return geometry-ordered sample centroids and their relative area weights."""
+    import numpy as np
+
+    # Reject exact zero-area input before midpoint rounding can create
+    # spurious area. Do not introduce a minimum size for real triangles.
+    x = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    triangles = triangles[(x != 0).any(axis=1)]
+    if not len(triangles):
+        return np.empty((0, 3)), np.empty(0)
+
+    depth = 0
+    while (len(triangles) << (2 * depth)) < BURIED_MAX_SAMPLES and depth < 4:
+        depth += 1
+    tris = _subdivide(triangles, depth)
+    area = 0.5 * np.linalg.norm(
+        np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
+    valid = area > 0
+    tris, area = tris[valid], area[valid]
+    centers = tris.mean(axis=1)
+    if len(area) <= BURIED_MAX_SAMPLES:
+        return centers, area
+
+    # Geometry order rather than OBJ face order; canonical vertices break tied centers.
+    vertex_order = np.lexsort((tris[:, :, 2], tris[:, :, 1], tris[:, :, 0]), axis=1)
+    canonical = np.take_along_axis(tris, vertex_order[:, :, None], axis=1).reshape(-1, 9)
+    order = np.lexsort((*canonical.T[::-1], area, centers[:, 2], centers[:, 1], centers[:, 0]))
+    cumulative = np.cumsum(area[order])
+    total = cumulative[-1]
+    steps = (np.arange(BURIED_MAX_SAMPLES) + 0.5) * (total / BURIED_MAX_SAMPLES)
+    selected = np.searchsorted(cumulative, steps)
+    # Every stratum represents the same area. Unit weights make hit / sample count
+    # independent of model scale, including exactly 30/600 and 180/600.
+    return centers[order[selected]], np.ones(BURIED_MAX_SAMPLES, dtype=np.int64)
+
+
 def buried_sheet_rows(mesh_parts, checks):
     """开放片穿进闭合件体内（含「两端都在体外、中段埋在体内」的夹墙）。
 
     缺口来源：自交只抓「面互相穿过」的接触对，闭合件内部的夹墙没有接触面；内含壳要求
-    整件被包住，插一半的片它不管。本行按**面积占比**说这件事——片状件有多大比例的体积
+    整件被包住，插一半的片它不管。本行按**面积占比**说这件事——片状件有多大比例的面积
     侵入发生在闭合件内，这是可测量的事实，不是「看起来像」。
 
-    判法：开放件 j × 闭合件 i（bbox 相交）→ j 的三角形按面积抽 ≤600 个质心 → 三轴射线
-    投票判体内 → Σ(体内面积)/Σ(抽样面积)。≥5% 才出行，≥30% 视为显著（需目检取舍：
+    判法：开放件 j × 闭合件 i（bbox 相交）→ j 的三角形按面积抽 ≤600 个质心 → 用绕数
+    判定向一致的闭壳内外 → Σ(体内面积)/Σ(抽样面积)。≥5% 才出行，≥30% 视为显著（需目检取舍：
     袖子/发片少量穿进躯干是正常的，成片的夹墙不是）。
     """
     try:
-        import numpy as np
         coords, vc, parts, faces, pts = mesh_parts
         if not vc or not coords or len(parts) < 2:
             return []
-        bs = [p.get("bbox") for p in parts if p.get("bbox")]
-        if not bs:
-            return []
-        import math
-        ext = [max(b[k] for b in bs) - min(b[k] for b in bs) for k in range(0, 6, 2)]
-        diag = math.sqrt(sum(e * e for e in ext)) or 0.1
-
         def is_closed(ci):
             p = parts[ci]
-            return (p.get("boundary_loops") or 0) == 0 and (p.get("volume") or 0) > 0
+            return p.get("boundary_edges") == 0 and bool(
+                p.get("volume") or p.get("flip_edges") or p.get("nonmanifold_edges"))
 
         def bbox_ok(b):
             return bool(b) and len(b) == 6
@@ -548,38 +569,37 @@ def buried_sheet_rows(mesh_parts, checks):
             return all(b1[k] < b2[k + 1] and b2[k] < b1[k + 1] for k in range(0, 6, 2))
 
         rows = []
+        untrusted = set()
+        measured = False
+        targets = [(i, pi["bbox"]) for i, pi in enumerate(parts)
+                   if i in pts and is_closed(i) and bbox_ok(pi.get("bbox"))]
         for j, pj in enumerate(parts):
             bj = pj.get("bbox")
             if j not in pts or not bbox_ok(bj) or is_closed(j):
                 continue
-            tris_j = _part_tris(faces, coords, vc, j)
-            if tris_j is None or len(tris_j) < 2:
+            # 检测不到闭合候选件时，不扫描面表，也不生成细分样点。
+            overlapping = [i for i, bi in targets if overlap(bj, bi)]
+            if not overlapping:
                 continue
-            # 细分到 ~BURIED_MAX_SAMPLES 个等面积小块，用块质心判内外（面积加权）
-            depth = 0
-            while (len(tris_j) << (2 * depth)) < BURIED_MAX_SAMPLES and depth < 4:
-                depth += 1
-            sample = _subdivide(tris_j, depth)
-            sel = np.arange(len(sample))
-            if len(sel) > BURIED_MAX_SAMPLES:
-                sel = sel[np.linspace(0, len(sel) - 1, BURIED_MAX_SAMPLES).astype(int)]
-            sub = sample[sel]
-            cen = sub.mean(axis=1)
-            ar = 0.5 * np.linalg.norm(
-                np.cross(sub[:, 1] - sub[:, 0], sub[:, 2] - sub[:, 0]), axis=1)
+            tris_j = _part_tris(faces, coords, vc, j)
+            if tris_j is None or not len(tris_j):
+                continue
+            cen, ar = _buried_sheet_samples(tris_j)
             tot = float(ar.sum())
             if tot <= 0:
                 continue
-            for i, pi in enumerate(parts):
-                if i == j or i not in pts or not is_closed(i):
-                    continue
-                bi = pi.get("bbox")
-                if not bbox_ok(bi) or not overlap(bj, bi):
+            for i in overlapping:
+                pi = parts[i]
+                if (pi.get("flip_edges") != 0 or pi.get("nonmanifold_edges") != 0
+                        or not pi.get("volume")):
+                    untrusted.add(i)
                     continue
                 tris_i = _part_tris(faces, coords, vc, i)
                 if tris_i is None or len(tris_i) < 4:
+                    untrusted.add(i)
                     continue
-                hit = _points_in_mesh(cen, tris_i, diag)
+                hit = _points_in_closed_shell(cen, tris_i)
+                measured = True
                 frac = float(ar[hit].sum()) / tot
                 if frac >= BURIED_MIN_FRAC:
                     bj_ = pj.get("bbox")
@@ -590,16 +610,25 @@ def buried_sheet_rows(mesh_parts, checks):
         _row(checks, "BURIED_SHEET_READ", "PASS_WITH_LIMITS",
              f"开放片体内侵入判据异常 {type(e).__name__}: {e}（未验证）", exec="UNVERIFIED")
         return []
+    if untrusted:
+        shell_ids = "、".join(f"#{i}" for i in sorted(untrusted)[:3])
+        _row(checks, "BURIED_SHEET_READ" if rows else "BURIED_SHEET", "PASS_WITH_LIMITS",
+             f"{len(untrusted)} 个相邻闭壳绕向或拓扑不可信（例：件 {shell_ids}），未验证埋入面积",
+             "先核对这些壳的法线绕向和非流形边，再复测埋入；不要按零埋入处置", exec="UNVERIFIED")
+        if not rows:
+            return []
     if not rows:
-        _row(checks, "BURIED_SHEET", "PASS",
-             f"无开放片侵入闭合件体内 ≥{int(BURIED_MIN_FRAC * 100)}% 面积的情况")
+        detail = (f"已测件对未检出 ≥{int(BURIED_MIN_FRAC * 100)}% 的埋入面积"
+                  if measured else "无可测的开放片与相邻闭壳件对，本项不判整模")
+        _row(checks, "BURIED_SHEET", "PASS", detail)
         return []
     sig = [r for r in rows if r[0] >= 0.30]
     top = "；".join(f"件 #{j}（{n} 三角，@({c[0]},{c[1]},{c[2]})）{f * 100:.0f}% 面积在闭合件 #{i} 体内"
                     for f, j, i, n, c in rows[:3])
     _row(checks, "BURIED_SHEET", "PASS_WITH_LIMITS",
          f"{len(rows)} 对「开放片×闭合件」超线（显著 {len(sig)} 对）：{top}",
-         "袖子/发片少量穿进躯干属正常，成片夹墙不是：显著项先出 suspect_render 目检再定取舍")
+         ("按件号优先目检显著项，核对是否露穿或妨碍动作；@ 是开放片包围盒中心，不是穿入点"
+          if sig else "按件号复核是否为正常搭接；不要仅按面积比例返工；@ 是开放片包围盒中心，不是穿入点"))
     return []
 
 
@@ -1106,9 +1135,21 @@ def self_intersect_row(path, checks):
              f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"
              f"接触 {r['contact_pairs']} 处，无真穿模{note}",
              "通常是该焊该删的重叠薄片，不是穿模；逐件复核后决定")
-    else:
+    elif r["status"] == "PASS":
+        if r["triangles"] < 2:
+            # 检测器的单面快退不返回候选计数；不足两面不可能成对。
+            tested = total = 0
+        else:
+            tested, total = r.get("candidate_pairs_tested"), r.get("candidate_pairs_total")
+            if tested is None or total is None:
+                _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS", "未判：缺候选对统计",
+                     "复查检测器输出，不要当通过", exec="UNVERIFIED")
+                return
         _row(checks, "SELF_INTERSECT", "PASS",
-             f"无自交（{r['triangles']} 面，候选 {r['candidate_pairs_tested']}/{r['candidate_pairs_total']} 对）{note}")
+             f"无自交（{r['triangles']} 面，候选 {tested}/{total} 对）{note}")
+    else:
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS", f"未判：未知检测状态 {r['status']!r}",
+             "复查检测器输出，不要当通过", exec="UNVERIFIED")
 
 
 def gate(path, intent="bind"):

@@ -201,7 +201,10 @@ class DiscriminationAudit(unittest.TestCase):
         n = self._nested("nest.obj")
         r = self._gate(n)
         row = self._row(r, "INNER_SHELL")
-        self.assertIn("内含壳 1 件", row["detail"])
+        self.assertIn("内含壳候选 1 件", row["detail"])
+        self.assertIn("仅测试顶点均值", row["detail"])
+        self.assertNotIn("整个在", row["detail"])
+        self.assertNotIn("就删", row["action"])
 
     def test_T5_coincident_duplicate_shell_is_blocked(self):
         """两个完全重合的壳 → DUP_SHELL 阻断；同时留一句「自交看不见它」（面贴面没有穿透）。"""
@@ -258,6 +261,225 @@ class DiscriminationAudit(unittest.TestCase):
         r = self._gate(n)
         row = self._row(r, "BURIED_SHEET")
         self.assertEqual(row["level"], "PASS", row["detail"])
+
+    def test_buried_sheet_in_concave_notch_is_outside(self):
+        # Three closed cells form an L. The absent southwest cell is outside,
+        # even though rays in +X and +Y each reach a wall.
+        cells = {(-1, 0), (0, 0), (0, -1)}
+        steps = [None, None, (0, -1), (1, 0), (0, 1), (-1, 0)]
+        vertices = {}
+        faces = []
+        for i, j in sorted(cells):
+            box = [(0.05*(2*i+1+x), 0.05*(2*j+1+y), 0.05*z) for x, y, z in BOX_V]
+            for face, off in zip(BOX_F, steps):
+                if off is not None and (i+off[0], j+off[1]) in cells:
+                    continue
+                faces.append(tuple(vertices.setdefault(box[k-1], len(vertices)+1) for k in face))
+        lines = [f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in vertices]
+        for shift, expected in ((0.0, "PASS"), (0.1, "PASS_WITH_LIMITS")):
+            p = Path(self.tmp) / "notch.obj"
+            sheet = [(-.08, -.08), (-.02, -.08), (-.02, -.02), (-.08, -.02)]
+            added = [f"v {x+shift:.6f} {y:.6f} 0.025" for x, y in sheet]
+            ids = tuple(range(len(vertices)+1, len(vertices)+5))
+            text = lines + added + ["f " + " ".join(map(str, f)) for f in faces + [ids]]
+            p.write_text("\n".join(text) + "\n")
+            row = self._row(self._gate(p.name), "BURIED_SHEET")
+            self.assertEqual(row["level"], expected, row["detail"])
+
+    def test_buried_sheet_needs_consistent_winding_but_not_outward_normals(self):
+        sheet = [(-.05, 0., -.05), (.05, 0., -.05), (.05, 0., .05), (-.05, 0., .05)]
+        p = Path(self.tmp) / self._sheet_in_box("orientation.obj", sheet)
+        lines = p.read_text().splitlines()
+        face_ids = [i for i, line in enumerate(lines) if line.startswith("f ")][:6]
+        for subset, expected in ((face_ids[:1], "UNVERIFIED"), (face_ids, "OK")):
+            copy = list(lines)
+            for i in subset:
+                copy[i] = "f " + " ".join(reversed(copy[i].split()[1:]))
+            p.write_text("\n".join(copy) + "\n")
+            row = self._row(self._gate(p.name), "BURIED_SHEET")
+            self.assertEqual(row["exec"], expected, row["detail"])
+            if expected == "OK":
+                self.assertIn("100%", row["detail"])
+
+    def test_buried_nonoverlapping_sheet_skips_triangulation(self):
+        import numpy as np
+
+        for box, overlaps in (([2, 3, 2, 3, 2, 3], False),
+                              ([-1, 1, -1, 1, -1, 1], True)):
+            with self.subTest(overlaps=overlaps):
+                checks = []
+                mesh = ([(0, 0, 0)], [0], [
+                    dict(boundary_edges=1, bbox=[0, 0.5, 0, 0.5, 0, 0.5]),
+                    dict(boundary_edges=0, volume=1, flip_edges=0, nonmanifold_edges=0, bbox=box),
+                ], [], {0: True, 1: True})
+                sheet = np.array([[[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]],
+                                  [[0.5, 0, 0], [0.5, 0.5, 0], [0, 0.5, 0]]])
+                with patch.object(g1gate, "_part_tris", side_effect=[sheet, np.zeros((4, 3, 3))]) as tris, \
+                     patch.object(g1gate, "_points_in_closed_shell", side_effect=lambda points, *_:
+                                  np.ones(len(points), dtype=bool)):
+                    g1gate.buried_sheet_rows(mesh, checks)
+                self.assertEqual(tris.call_count, 2 if overlaps else 0)
+                self.assertEqual(checks[0]["level"], "PASS_WITH_LIMITS" if overlaps else "PASS")
+
+    def test_buried_area_does_not_depend_on_face_order_above_budget(self):
+        # 面和顶点完全相同；构造一个旧索引采样只会取到盒外的面序。
+        import re
+        import numpy as np
+
+        p = Path(self.tmp) / "order.obj"
+        _box(p)
+        box = p.read_text()
+        n = g1gate.BURIED_MAX_SAMPLES
+        assert n % 3 == 0
+        strips = []
+        for i in range(n + 1):
+            for z in (-0.05, 0.05):
+                strips.append(f"v {(-0.3 + 0.6 * i / n):.8f} 0 {z}")
+        tri = [(i, f"f {a} {b} {c}") for i in range(n)
+               for a, b, c in ((9+2*i, 11+2*i, 12+2*i), (9+2*i, 12+2*i, 10+2*i))]
+        outside = [k for k, (i, _) in enumerate(tri) if not n // 3 <= i < 2 * n // 3]
+        marked = set(np.linspace(0, len(tri) - 1, n).astype(int))
+        chosen = set(outside[:n])
+        a = iter(outside[:n])
+        b = iter(k for k in range(len(tri)) if k not in chosen)
+        adversarial = [next(a) if i in marked else next(b) for i in range(len(tri))]
+        self.assertEqual(sorted(adversarial), list(range(len(tri))))
+        for order in (range(len(tri)), adversarial):
+            p.write_text(box + "\n".join(strips + [tri[k][1] for k in order]) + "\n")
+            row = self._row(self._gate(p.name), "BURIED_SHEET")
+            self.assertEqual(row["level"], "PASS_WITH_LIMITS", row["detail"])
+            pct = int(re.search(r"(\d+)% 面积在", row["detail"])[1])
+            self.assertAlmostEqual(pct, 100 / 3, delta=1.0)
+
+    def test_stratified_buried_thresholds_do_not_depend_on_area_units(self):
+        # Isolate gate arithmetic from winding and geometry: use the real 600-stratum
+        # sampler, with a controlled inside mask one sample either side of each line.
+        import numpy as np
+
+        n = g1gate.BURIED_MAX_SAMPLES
+        triangle = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+        box = [-1., 1.] * 3
+        mesh = ([(0., 0., 0.)], [0], [
+            dict(boundary_edges=3, bbox=box),
+            dict(boundary_edges=0, volume=1, flip_edges=0, nonmanifold_edges=0, bbox=box),
+        ], [], {0: True, 1: True})
+        for scale in (0.001, 0.1, 1.0, 10.0, 1000.0):
+            sheet = np.repeat(triangle[None, :, :] * scale, n * 2, axis=0)
+            for hits, sig in ((29, 0), (30, 0), (31, 0), (179, 0), (180, 1), (181, 1)):
+                with self.subTest(scale=scale, hits=hits):
+                    checks = []
+                    hit = np.arange(n) < hits
+                    with patch.object(g1gate, "_part_tris", side_effect=[sheet, sheet[:4]]), \
+                         patch.object(g1gate, "_points_in_closed_shell", return_value=hit):
+                        g1gate.buried_sheet_rows(mesh, checks)
+                    row = next(c for c in checks if c["code"] == "BURIED_SHEET")
+                    self.assertEqual(hits >= 30, row["level"] == "PASS_WITH_LIMITS", row["detail"])
+                    if hits >= 30:
+                        self.assertIn(f"显著 {sig} 对", row["detail"])
+
+    def test_under_budget_buried_samples_keep_unequal_area_weights(self):
+        import numpy as np
+
+        triangles = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+                              [[2., 0., 0.], [5., 0., 0.], [2., 1., 0.]]])
+        centers, weights = g1gate._buried_sheet_samples(triangles)
+        self.assertLess(len(centers), g1gate.BURIED_MAX_SAMPLES)
+        self.assertEqual(0.25, float(weights[centers[:, 0] < 2].sum()) / float(weights.sum()))
+
+    def test_single_triangle_geometry_matrix(self):
+        import itertools
+        import numpy as np
+        import trimesh
+        from part import part_peek
+
+        # 单片三角按截面相似比可手算；跨入段长度占一半/十分之一，面积为 25%/1%。
+        cases = (
+            ("inside", (0., .05, .05), 100),
+            ("outside", (.12, .2, .2), 0),
+            ("touch", (.1, .2, .2), 0),
+            ("quarter", (0., .2, .2), 25),
+            ("under_limit", (.08, .28, .28), 1),
+        )
+        for (name, xs, pct), axis in itertools.product(cases, range(3)):
+            path = Path(self.tmp) / f"{name}_{axis}.obj"
+            _box(str(path))
+            sheet = np.roll(np.array(list(zip(xs, (0., 0., 0.), (0., -.05, .05)))), axis, axis=1)
+            with path.open("a") as out:
+                for point in sheet:
+                    out.write("v %.6f %.6f %.6f\n" % tuple(point))
+                out.write("f 9 10 11\n")
+            _, coords, polygons = part_peek.load_obj(str(path))
+            faces = [[p[0] - 1, p[i] - 1, p[i + 1] - 1]
+                     for p in polygons for i in range(1, len(p) - 1)]
+            trimesh.Trimesh(vertices=list(zip(*coords)), faces=faces, process=False).export(str(path.with_suffix(".glb")))
+            for fmt in (".obj", ".glb"):
+                with self.subTest(name=name, axis=axis, fmt=fmt):
+                    got = self._row(self._gate(path.with_suffix(fmt).name), "BURIED_SHEET")
+                    self.assertEqual(got["exec"], "OK", got)
+                    if pct < 5:
+                        self.assertEqual(got["level"], "PASS", got)
+                    else:
+                        self.assertEqual(got["level"], "PASS_WITH_LIMITS", got)
+                        self.assertIn(f"{pct}% 面积", got["detail"])
+                        self.assertIn("开放片包围盒中心", got["action"])
+                        self.assertNotIn("suspect_render", got["action"])
+                        if pct >= 30:
+                            self.assertIn("优先目检", got["action"])
+                        else:
+                            self.assertIn("不要仅按面积比例返工", got["action"])
+
+    def test_rotated_closed_wall_contact_is_not_buried_on_either_side(self):
+        path = Path(self.tmp) / "rotated-contact.obj"
+        _box(path)
+        box_lines = path.read_text().splitlines()
+        def vline(point):
+            x, y, z = point
+            return f"v {x-y:.8f} {x+y:.8f} {z:.8f}"
+        original = [vline(map(float, ln.split()[1:])) if ln.startswith("v ") else ln
+                    for ln in box_lines]
+        for sign in (-1., 1.):
+            for distance in (0., 0.0001):
+                with self.subTest(sign=sign, distance=distance):
+                    x = sign * (0.1 - distance)
+                    sheet = [vline((x, y, z)) for y, z in ((-.04, -.04), (.04, -.04), (0., .05))]
+                    path.write_text("\n".join(original + sheet + ["f 9 10 11"]) + "\n")
+                    row = self._row(self._gate(path.name), "BURIED_SHEET")
+                    self.assertEqual(row["level"], "PASS_WITH_LIMITS" if distance else "PASS", row)
+                    self.assertEqual(row["exec"], "OK", row)
+
+    def test_collinear_single_triangle_does_not_gain_area_during_subdivision(self):
+        import numpy as np
+
+        face = np.array([[[0., -.04, -.03], [0., 0., 0.], [0., .04, .03]]])
+        _, bad = g1gate._buried_sheet_samples(face)
+        self.assertEqual(len(bad), 0)
+        face[0, 1, 2] += .0001
+        _, good = g1gate._buried_sheet_samples(face)
+        self.assertGreater(float(good.sum()), 0.)
+
+    def test_single_triangle_cli_writes_self_intersection_report(self):
+        import json
+        import subprocess
+
+        path = Path(self.tmp) / "lone.obj"
+        written = Path(self.tmp) / "report.json"
+        path.write_text("v 0 0 0\nv 0.1 0 0\nv 0 0.1 0\nf 1 2 3\n", encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(HERE / "run.py"), "g1gate",
+                               str(path), "--json", str(written)],
+                              capture_output=True, text=True, timeout=30)
+        self.assertTrue(written.is_file(), proc.stderr)
+        report = json.loads(written.read_text(encoding="utf-8"))
+        self.assertEqual(proc.returncode, report["rc"])
+        row = self._row(report, "SELF_INTERSECT")
+        self.assertEqual(row["level"], "PASS")
+        self.assertIn("0/0", row["detail"])
+
+    def test_missing_pair_counts_on_larger_mesh_is_unverified(self):
+        import self_intersect
+        checks = []
+        with patch.object(self_intersect, "check_file", return_value=dict(status="PASS", triangles=2)):
+            g1gate.self_intersect_row("unused.obj", checks)
+        self.assertEqual(checks[0]["exec"], "UNVERIFIED")
 
     def test_self_intersection_exception_is_unverified(self):
         import self_intersect
