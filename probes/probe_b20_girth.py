@@ -5,6 +5,10 @@ Blender 起：-b --factory-startup -P probe_b20_girth.py
    逐 z 比：椭圆壳 / 多壳（袖口碎片探出半径）/ 稀疏环（箱数不足须 None）/ 带世界变换的件。
 ② 顺带把「2π·max(r) 圆近似」与「凸包周长」的差量量出来，给 proportion_rings 换尺提供数。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import ast
 import math
 import os
@@ -21,8 +25,7 @@ from core.proportions import section_girth, section_poly, hull_perim  # noqa: E4
 
 
 def old_module():
-    s = subprocess.run(["git", "show", "HEAD:body_metrics.py"], capture_output=True,
-                       text=True, check=True, cwd=HERE).stdout
+    s = run_capture(["git", "show", "HEAD:body_metrics.py"], check=True, cwd=HERE).stdout
     g = {"bpy": bpy, "math": math, "Vector": Vector, "__name__": "old_bm"}
     t = ast.parse(s)
     # 只要函数与常量，不要 main 的执行体

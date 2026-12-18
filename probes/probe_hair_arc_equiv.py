@@ -13,6 +13,10 @@
 用法：python3 probe_hair_arc_equiv.py [--base <commit>]
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import argparse
 import ast
 import subprocess
@@ -26,7 +30,7 @@ DEF = "HEAD"
 
 
 def _src(base, f):
-    out = subprocess.run(["git", "show", "%s:%s" % (base, f)], capture_output=True, text=True).stdout
+    out = run_capture(["git", "show", "%s:%s" % (base, f)]).stdout
     if not out:
         raise SystemExit("取不到 %s:%s" % (base, f))
     return out

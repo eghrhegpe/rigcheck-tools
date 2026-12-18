@@ -14,6 +14,10 @@
 
     blender -b -P _rigcheck/probe_seg_dist_equiv.py
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import ast
 import json
 import os
@@ -57,8 +61,7 @@ BASE = "1142926~1"   # 收敛前最后一个提交：本地副本都还在，cor
 
 
 def old_source(path):
-    return subprocess.run(["git", "show", BASE + ":" + path], cwd=HERE,
-                          capture_output=True, text=True, check=True).stdout
+    return run_capture(["git", "show", BASE + ":" + path], cwd=HERE, check=True).stdout
 
 
 def extract(src, name):

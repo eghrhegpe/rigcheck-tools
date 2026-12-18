@@ -11,6 +11,10 @@
 
 用法：python3 probe_verdict_equiv.py      （纯 python，不需要 Blender）
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 from pathlib import Path
 import json
 import os
@@ -38,8 +42,7 @@ def probe_vocab():
        "%d 档" % len(V.VERDICTS))
     ck("六档名字未改", V.VERDICTS == ("pass", "conditional pass", "untested", "na",
                                     "fail", "input_error"))
-    out = subprocess.run([sys.executable, "test_verdict_map.py"], cwd=ROOT,
-                         capture_output=True, text=True).stdout
+    out = run_capture([sys.executable, "test_verdict_map.py"], cwd=ROOT).stdout
     ck("test_verdict_map 仍全绿", "47/47" in out, out.strip().splitlines()[-1] if out.strip() else "")
 
 
@@ -94,7 +97,7 @@ def probe_migrated():
         ck(f + " 保留老 VERDICT 行", 'print("VERDICT"' in s)
         ck(f + " 末行由 emit 出", "raise SystemExit(emit(" in s)
     for f in ("probe_batch9_equiv.py", "probe_batch11_equiv.py"):     # 纯 python，能直接跑
-        p = subprocess.run([sys.executable, f], cwd=ROOT, capture_output=True, text=True)
+        p = run_capture([sys.executable, f], cwd=ROOT)
         last = [ln for ln in p.stdout.splitlines() if ln.strip()][-1]
         ok = last.startswith("RESULT ") and json.loads(last[7:])["verdict"] == "pass" and p.returncode == 0
         ck(f + " 跑完 rc=0 且末行 RESULT pass", ok, last[:60])

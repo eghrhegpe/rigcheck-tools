@@ -18,6 +18,10 @@
 本模块不做质量门禁、不改 3D 几何、不写正式资产。
 口径与 `uv_semantic_core` 一致：V/VT/F/FT 0-based，F/FT 为逐面角列表。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import collections
 import heapq
 import json
@@ -365,7 +369,7 @@ def run_blender_lscm_unwrap(verts, faces, seams, out_obj, method="ANGLE_BASED",
         cmd = [blender, "-b", "--factory-startup", "--python-exit-code", "1",
                "--python", scr, "--", inp, out_obj, method, str(margin),
                "1" if pack else "0", "1" if pack_rotate else "0"]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        r = run_capture(cmd, timeout=timeout)
         if r.returncode != 0 or not os.path.exists(out_obj) or os.path.getsize(out_obj) == 0:
             tail = [ln for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()][-4:]
             raise RuntimeError("Blender LSCM 重摊失败：%s" % " | ".join(tail))

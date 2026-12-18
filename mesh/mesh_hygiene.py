@@ -20,6 +20,10 @@
 退出码：0 干净/已修；3 有脏（--strict 且未 --fix）；2 输入错。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import argparse
 import json
@@ -222,7 +226,7 @@ def main(argv):
         cmd.append("--all")
     if a.save:
         cmd += ["--save", a.save]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run_capture(cmd)
     line = ""
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("HYGIENE "):

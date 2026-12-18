@@ -14,6 +14,10 @@
     3) 执行 rc≠0 如实记 fail——吞掉就等于把「没跑起来」记成「修过了」。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 from pathlib import Path
 
@@ -142,7 +146,7 @@ def bpy_executor(tool_root=None, python="/home/user/bpyenv/bin/python", timeout=
             cmd = [python, "-c", _BPY_WRAP, str(asset), str(path), *argv]
         else:
             cmd = [python, str(path), *argv]      # 纯 Python 工具/测试替身
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = run_capture(cmd, timeout=timeout)
         return {"rc": p.returncode, "stdout": (p.stdout or "")[-400:],
                 "stderr": (p.stderr or "")[-400:]}
     return execute
@@ -166,8 +170,7 @@ def subprocess_executor(tool_root=None, extra_args=None, timeout=600):
         path = root / tool
         if not path.is_file():
             return {"rc": 3, "note": "工具不存在：%s" % path}
-        p = subprocess.run([sys.executable, str(path), str(asset), *extra],
-                           capture_output=True, text=True, timeout=timeout)
+        p = run_capture([sys.executable, str(path), str(asset), *extra], timeout=timeout)
         return {"rc": p.returncode, "stdout": (p.stdout or "")[-400:],
                 "stderr": (p.stderr or "")[-400:]}
     return execute

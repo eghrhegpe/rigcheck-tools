@@ -16,6 +16,10 @@
 裂缝位置自动挑：前景里最长连续段、RGB 方差最小的那一列，取段中 60px。只做分析、
 不进闸门；ImageMagick 缺失就跳过对应列（标 N/A）。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import argparse
 import json
 import os
@@ -110,7 +114,7 @@ def im_metric(a_p, b_p, metric, fuzz=None):
     if fuzz:
         cmd += ["-fuzz", fuzz]
     cmd += [a_p, b_p, "null:"]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run_capture(cmd)
     txt = (r.stderr or r.stdout).strip().splitlines()
     return txt[-1] if txt else "N/A"
 

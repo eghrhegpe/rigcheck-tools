@@ -18,6 +18,10 @@
 注意：会**覆盖**发件在这 7 根骨上的权重；原文件先备份。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import argparse
 import os
@@ -97,7 +101,7 @@ def main(argv):
     cmd = [_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
            a.blend, "--inside", "--out", a.out, "--top", str(a.top),
            "--bottom", str(a.bottom), "--anchor", str(a.anchor)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run_capture(cmd)
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("WEGFIELD"):
             print(ln)

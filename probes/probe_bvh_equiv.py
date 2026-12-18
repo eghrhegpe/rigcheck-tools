@@ -10,6 +10,10 @@
 返回的重叠对**逐对相同**；ab_qa 变体还要比面来源 M 列表。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import ast
 import os
 import subprocess
@@ -26,8 +30,7 @@ BASE = "HEAD"
 
 
 def old_factory(f, name="tr"):
-    src = subprocess.run(["git", "show", "%s:%s" % (BASE, f)], cwd=HERE,
-                         capture_output=True, text=True).stdout
+    src = run_capture(["git", "show", "%s:%s" % (BASE, f)], cwd=HERE).stdout
     tree = ast.parse(src)
     node = None
     for n in ast.walk(tree):

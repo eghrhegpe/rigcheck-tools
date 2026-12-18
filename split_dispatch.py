@@ -14,6 +14,10 @@
 （`run_via_blender`）。防回潮：`tests/test_split_dispatch.py` 钉住两个编排都走这里。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import os
 
@@ -57,10 +61,9 @@ def run_via_blender(blender_exe, resolve_script, src_blend, out_blend, out_json,
     mode = str(mode or "auto").lower()
 
     def _run(script, extra):
-        r = subprocess.run([str(blender_exe), "-b", str(src_blend), "--python",
+        r = run_capture([str(blender_exe), "-b", str(src_blend), "--python",
                             str(resolve_script(script)), "--",
-                            "--out", str(out_blend), *extra],
-                           capture_output=True, text=True)
+                            "--out", str(out_blend), *extra])
         ok = bool(r.returncode == 0 and os.path.exists(str(out_blend)))
         return ok, int(r.returncode), (r.stdout + r.stderr)
 

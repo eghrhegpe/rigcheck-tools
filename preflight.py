@@ -7,6 +7,10 @@
 金样（TestManifestBuildGolden）必须在这里跑：12-07 它红了三周没人发现，`--outfit`
 分支的 NameError 一直带病。凡是“平时没人跑”的测试，都挂到这个入口。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +29,7 @@ FULL = [("全量回归", [sys.executable, "test_regression.py"])]
 def run(jobs):
     bad = []
     for name, cmd in jobs:
-        r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True, encoding="utf-8")
+        r = run_capture(cmd, cwd=str(HERE), encoding="utf-8")
         ok = r.returncode == 0
         print(f"{'PASS' if ok else 'FAIL'}  {name}")
         if not ok:

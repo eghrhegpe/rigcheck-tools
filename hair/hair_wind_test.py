@@ -16,6 +16,10 @@
 退出码：0 跑通；2 输入错/无弹簧链。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import argparse
 import json
@@ -155,7 +159,7 @@ def main(argv):
            "--gust-frames", str(a.gust_frames), "--hold", str(a.hold)]
     if a.all:
         cmd.append("--all")
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = run_capture(cmd)
     for ln in (p.stdout or "").splitlines():
         if ln.startswith("{") or ln.startswith("HAIRWIND"):
             print(ln)
