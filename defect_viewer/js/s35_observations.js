@@ -1,4 +1,4 @@
-/* S3.5 的 AI 观察只是线索，不参与判定；缺项或坏路径直接丢。 */
+/* G2 贴图桥卡（内部键 s35）的 AI 观察只是线索，不参与判定；缺项或坏路径直接丢。 */
 const CHECK_RE = /^fv_[a-z0-9_]+$/;
 const VIEWS = new Set(['front', 'back', 'side', 'q34', 'full']);
 const CONF = new Set(['high', 'medium', 'low', 'unknown']);

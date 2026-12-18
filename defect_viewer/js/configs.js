@@ -33,7 +33,7 @@ export const UV_TAB_SPECS = [
   { key: 'bridge',  testid: 'vw-uv-tab-bridge',  panel: 'uvViewBridge',  label: '阶段概览' },
   { key: 'area',    testid: 'vw-uv-tab-area',    panel: 'uvViewArea',    label: '选版' },
   { key: 'locate',  testid: 'vw-uv-tab-locate',  panel: 'uvViewLocate',  label: '定位' },
-  { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: 'S5 贴图' },
+  { key: 'texture', testid: 'vw-uv-tab-texture', panel: 'uvViewTexture', label: 'G2 贴图' },
 ];
 export const PAGE_META = {
   overview: [null, '当前资产', '现状 · 关键读数 · 下一步', []],
@@ -41,7 +41,7 @@ export const PAGE_META = {
   variant: [null, '白模变体', '生成端变体 · 拓扑与焊接健康 · 分件预期', []],
   defect: [null, '形变定位', '先看结论 → 点姿态进 3D 对准最坏边 → 读数表逐边核对', []],
   anim: [null, '动作验收', '动画段 · 逐帧最坏形变', []],
-  uv: [null, 'UV 与贴图', 'UV 检查（3D+读数）→ 阶段概览（准入）→ S5 贴图；拆分件跳过 UV 直接贴图', UV_TAB_SPECS],
+  uv: [null, 'UV 与贴图', 'UV 检查（3D+读数）→ 阶段概览（准入）→ G2 贴图；拆分件跳过 UV 直接贴图', UV_TAB_SPECS],
   ledger: [null, '资产与读数台账', '全库状态 · 进门分析 · 读数来源 · 锐评台账', []],
   tools: [null, '工具清单', '全部脚本 · 能力域 / 在用状态 / 用途，数据取自 docs/016 生成块', []],
 };
@@ -226,7 +226,7 @@ export const partActionWeight = act => {
 export const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数', rev_retyped: '判据换义·不可比' };
 export const PART_TERMS = {
   component: { short: '连通块', full: '连通块（焊 0.1mm 拓扑壳）' },
-  semantic:  { short: '语义部件', full: '语义部件（S4b 拆件节点序）' },
+  semantic:  { short: '语义部件', full: '语义部件（G2 拆分补全（s4b）节点序）' },
   binding:   { short: '绑定级部件', full: '绑定级部件（U1 splitgate）' },
 };
 export const partTerm = k => (PART_TERMS[k] || PART_TERMS.component).short;

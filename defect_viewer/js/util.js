@@ -57,8 +57,8 @@ export const flagsBy = (a, level) => ((a && a.flags) || []).filter(f => f.level 
 /* 信息级警告：已知历史、存量普遍缺、不是坏件——降对比度，不抢视觉焦点 */
 const INFO_LEVEL_CODES = new Set([
   'RULE_REV_UNKNOWN',           // 判据版本未记，存量件普遍缺
-  'S3GATE_NOT_FROZEN',          // S3 白模判定缺机器证据，存量件普遍缺
-  'S35_CHECK_ABSENT',            // S5 贴图观感未登记，零 UV 直出贴图可忽略
+  'S3GATE_NOT_FROZEN',          // G1 白模出口体检缺机器证据，存量件普遍缺
+  'S35_CHECK_ABSENT',            // G2 贴图观感未登记，零 UV 直出贴图可忽略
   'DEFORM_SOURCE_UNRECORDED',   // 形变段没记读数出处，修改器栈不导出的历史件
 ]);
 export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.has(f.code) ? 'info' : f.level);

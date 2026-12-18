@@ -44,9 +44,9 @@ export function createTexturePane(ctx) {
     const rs = sc.rows;
     const hiddenNote = scopeNote(sc.hidden, '贴图读数', outfit, 'vw-tex-hidden');
     if (!rs.length) {
-      body.innerHTML = `${hiddenNote}<div class="guide"><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">S5 贴图 · 结构读数</span>
+      body.innerHTML = `${hiddenNote}<div class="guide"><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">G2 贴图 · 结构读数</span>
       当前服装「${esc(outfit || '未选')}」还没有贴图结构读数。
-      <span style="color:var(--dim)">整模先走 S4a UV 再 S5a 贴图；拆分件走 S4b→S5a，不展 UV。灰模件没有贴图是正常状态。</span></div>`;
+      <span style="color:var(--dim)">G2 贴图：整模先走网页 UV（工具卡 s4a）再网页贴图（s5a）；拆分件走拆分补全（s4b）→网页贴图（s5a），不展 UV。灰模件没有贴图是正常状态。</span></div>`;
       return;
     }
     const want = (glbStemOf(curAsset) || '').toLowerCase();
