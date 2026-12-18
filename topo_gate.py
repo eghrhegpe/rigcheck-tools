@@ -29,7 +29,6 @@ from paths_hash import md5_of  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import bpy
 import bmesh
-import hashlib
 import json
 import os
 from pathlib import Path

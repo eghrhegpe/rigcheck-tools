@@ -12,7 +12,6 @@
     blender -b <blend> --factory-startup -P skirt/skirt_mesh_proxy_research.py -- \
         --out mesh_candidates.json --pose-spec posed_spec.json --mesh leg_R --frame 30 --angle 50 --axis lat
 """
-import hashlib
 import json
 import sys
 

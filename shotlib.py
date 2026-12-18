@@ -28,7 +28,7 @@ from img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe�
     assert_not_blank, assert_sequence_samples,
 )
 from core.view_cam import aim_at  # noqa: E402
-from paths_hash import file_digest  # noqa: E402  文件摘要唯一实现
+from paths_hash import file_digest, bytes_digest  # noqa: E402  摘要唯一实现
 
 import numpy as np
 from schema_constants import RENDER_MANIFEST_SCHEMA_REV
@@ -499,13 +499,12 @@ def pixel_sha(path, short=16):
     """像素指纹（不是文件指纹）：PNG 元数据/压缩每次可能不同，画面相同才是真的相同。"""
     if bpy is None:
         return None
-    import hashlib
     img = bpy.data.images.load(path, check_existing=False)
     try:
         w, h = img.size
         buf = np.empty(w * h * 4, dtype=np.float32)
         img.pixels.foreach_get(buf)
-        return hashlib.sha256(buf.tobytes()).hexdigest()[:short]
+        return bytes_digest(buf.tobytes(), short=short)
     finally:
         bpy.data.images.remove(img)
 
@@ -544,7 +543,6 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     `acceptance=False` 给迭代预览（如 `shots --cel`）用：**写进条目与文档顶层**，不靠
     目录名区分——目录名会被复制粘贴带走，字段不会（T6 的交付要求）。
     """
-    import hashlib
     import json
     fp = os.path.join(outdir, "manifest.json")
     doc = {"schema_rev": RENDER_MANIFEST_SCHEMA_REV}

@@ -12,7 +12,6 @@ C0（现状 thigh/shin 胶囊）不在这里生成——它是基线，由 posed
         --out knee_candidates.json --pose-spec posed_spec.json \
         --bone DEF-thigh.L --angle 50 --axis lat --frame 30 --mesh leg_R
 """
-import hashlib
 import json
 import sys
 

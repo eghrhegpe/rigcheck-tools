@@ -15,7 +15,6 @@
 字段分三类：文件级（asset_sha256）、结构级（skeleton/geometry/weight/binding_revision）、
 工况级（driver_revision / follow_config_id / collision_mode / baseline_class / protocol_id / family_id）。
 """
-import hashlib
 import json
 import re
 import sys
@@ -23,7 +22,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import json_sha256, read_json  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 REQUIRED_KEYS = (
     "asset_sha256",

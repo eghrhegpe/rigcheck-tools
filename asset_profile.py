@@ -7,7 +7,6 @@ asset.json 已经记了 顶点/三角/材质/骨骼数/贴图 sha，但记不出
 
     /home/user/bpyenv/bin/python asset_profile.py --blend x.blend --out x.profile.json
 """
-import hashlib
 import json
 import os
 import sys

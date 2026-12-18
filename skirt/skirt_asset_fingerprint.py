@@ -15,7 +15,6 @@
     mesh_fingerprint     参与判重的网格集合摘要（裙件 + 腿件）
     source_geometry_id   可选：派生来源声明（对象自定义属性），没有就 null → 判重只能到 UNKNOWN
 """
-import hashlib
 import json
 import os
 import sys
@@ -27,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import json_sha256  # noqa: E402
 
 from skirt_name_override import parse_argv  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file, text_digest  # noqa: E402  摘要唯一实现
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _TAG, _KV = parse_argv(ARGV, ("--objs", "--legs", "--out"))
@@ -40,7 +39,7 @@ def _h(obj):
 
 def skeleton_signature(arm):
     bn = sorted(b.name for b in arm.data.bones)
-    inner = hashlib.sha1("\n".join(bn).encode()).hexdigest()[:16]
+    inner = text_digest("\n".join(bn), "sha1", short=16)
     skirt = [b for b in bn if b.startswith("SKIRT-") and b != "SKIRT-ROOT"]
     cols = len({b.split("-")[1] for b in skirt}) if skirt else 0
     layers = len({b.split("-")[2] for b in skirt}) if skirt else 0

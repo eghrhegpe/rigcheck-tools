@@ -19,8 +19,8 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import canonical_json, read_json  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -159,7 +159,7 @@ def norm_json(ov):
 
 
 def hash_of(ov):
-    return hashlib.sha256(norm_json(ov).encode("utf-8")).hexdigest()
+    return text_digest(norm_json(ov))
 
 
 def replay(payload_tris_src, ov, camera=None):
@@ -176,7 +176,7 @@ def check_file(ov_path, obj=None, candidate=None):
         import part_manifest as PM
         from rigcheck_util import load_obj_faces
         face_count = len(load_obj_faces(str(obj))[2])
-        sha = PM.sha256_of(str(obj))
+        sha = PM.sha256_file(str(obj))
     if candidate:
         cand = read_json(Path(candidate))
         cv = ov.get("candidate_version")

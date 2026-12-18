@@ -28,8 +28,8 @@ asset_index.py — 资产素材索引 / 槽位审计 / 分件图专属检查 / �
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
-from paths_hash import file_digest  # noqa: E402
-import argparse, csv, hashlib, os, re
+from paths_hash import file_digest, bytes_digest  # noqa: E402
+import argparse, csv, os, re
 from collections import defaultdict
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -148,7 +148,7 @@ def obj_stats(p):
                 digest.append(f"{x:.3f},{y:.3f},{z:.3f}".encode())
             elif line.startswith(b"f "):
                 f += 1
-    geo = hashlib.md5(b"\n".join(digest)).hexdigest()[:12]
+    geo = bytes_digest(b"\n".join(digest), "md5", short=12)
     md5 = file_digest(p, "md5", short=10)
     return v, f, geo, md5
 

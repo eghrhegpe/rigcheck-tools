@@ -13,9 +13,9 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
+from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
 import json
 import sys
-import hashlib
 from pathlib import Path
 
 import bpy
@@ -46,7 +46,7 @@ def stats(png):
             "p90": round(float(np.percentile(a, 90)), 4),
             "red_frac": round(float(red.mean()), 4),
             "ink_frac": round(float(ink.mean()), 4),
-            "sig": hashlib.sha1(q.tobytes()).hexdigest()[:16]}
+            "sig": bytes_digest(q.tobytes(), "sha1", short=16)}
 
 
 def main():

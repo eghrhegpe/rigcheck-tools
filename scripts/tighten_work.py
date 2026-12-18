@@ -13,7 +13,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, write_json  # noqa: E402
-import os, sys, json, hashlib, shutil, time
+import os, sys, json, shutil, time
 
 ROOT = "/home/user/dev/AI-3d-model-library"
 DEST = os.path.join(ROOT, "_archive", "work-2026-12-10")

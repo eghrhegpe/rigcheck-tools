@@ -16,7 +16,6 @@ from proc_io import read_json  # noqa: E402
 import argparse
 import collections
 import csv
-import hashlib
 import os
 import sys
 

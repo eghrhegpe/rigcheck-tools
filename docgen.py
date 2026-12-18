@@ -53,6 +53,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
@@ -760,10 +761,9 @@ def _ast_facts(src: str, path: str = "<src>") -> dict:
     `^def main(` 正则（不是 AST——存量有 `def main():` 裸摸 argv 的形态，正则口径更宽）。
     """
     import ast as _ast
-    import hashlib
     import re
     _load_facts()
-    sha = hashlib.sha1(src.encode("utf-8", "replace")).hexdigest()[:20]
+    sha = text_digest(src, "sha1", short=20, errors="replace")
     hit = _FACTS.get(sha)
     if hit is not None:
         return hit

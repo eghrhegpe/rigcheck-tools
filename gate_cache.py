@@ -19,9 +19,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_text_raw as _git
+from paths_hash import text_digest  # noqa: E402  摘要唯一实现
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
 
-import hashlib
 import io
 import json
 import contextlib
@@ -112,7 +112,7 @@ def _dirsig(p: Path, only=None) -> str:
                     continue
     except OSError:
         return ""
-    return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()[:12]
+    return text_digest("|".join(sorted(items)), "sha1", short=12)
 
 
 def _dirty_sig(base: Path, raw: str) -> str:
@@ -139,7 +139,7 @@ def _dirty_sig(base: Path, raw: str) -> str:
             items.append(f"{pth}:{s.st_size}:{s.st_mtime_ns}")
         except OSError:
             items.append(f"{pth}:-")
-    return hashlib.sha1("|".join(sorted(items)).encode("utf-8")).hexdigest()
+    return text_digest("|".join(sorted(items)), "sha1")
 
 
 def tree_key(scope=None, paths=None) -> str | None:
@@ -165,7 +165,7 @@ def tree_key(scope=None, paths=None) -> str | None:
         tail = ["--", *lim] if lim else []
         dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", "-z", *extra, *tail)
         # -z 输出不带引号转义，路径能直接 stat；文本摘要与脏文件 sig 都用这一份输出
-        return (f"{repo}|{p}|{head}|{hashlib.sha1(dirt.encode('utf-8')).hexdigest()}"
+        return (f"{repo}|{p}|{head}|{text_digest(dirt, "sha1")}"
                 f"|{_dirty_sig(p, dirt)}|{_dirsig(p, lim)}")
 
     try:
@@ -175,7 +175,7 @@ def tree_key(scope=None, paths=None) -> str | None:
         return None
     if any(p is None for p in parts):
         return None
-    return hashlib.sha1((REV + "\n" + "\n".join(parts)).encode("utf-8")).hexdigest()[:16]
+    return text_digest(REV + "\n" + "\n".join(parts), "sha1", short=16)
 
 
 def audit() -> list[str]:

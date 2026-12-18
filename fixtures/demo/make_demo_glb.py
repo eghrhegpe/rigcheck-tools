@@ -18,10 +18,9 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
+from paths_hash import sha256_file, bytes_digest  # noqa: E402  摘要唯一实现
 
 import argparse
-import hashlib
 import json
 import struct
 import sys
@@ -113,7 +112,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="只校验，不重写")
     a = ap.parse_args(argv)
     data = build()
-    sha = hashlib.sha256(data).hexdigest()
+    sha = bytes_digest(data)
     if a.check:
         if not OUT.is_file():
             print(f"× 缺 {OUT.name}（跑一次 make_demo_glb.py 生成）", file=sys.stderr)

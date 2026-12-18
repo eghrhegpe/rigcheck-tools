@@ -285,10 +285,9 @@ def canonical_json(obj, *, ensure_ascii=False, sort_keys=True, compact=True):
 
 def json_sha256(obj, *, n=None, ensure_ascii=False, sort_keys=True, compact=True):
     """对象指纹唯一写法：canonical_json → UTF-8 → sha256 hex；`n` 给定时截前 n 位。"""
-    import hashlib
-    h = hashlib.sha256(canonical_json(obj, ensure_ascii=ensure_ascii,
-                                      sort_keys=sort_keys, compact=compact).encode("utf-8")).hexdigest()
-    return h if n is None else h[:n]
+    from paths_hash import text_digest
+    return text_digest(canonical_json(obj, ensure_ascii=ensure_ascii,
+                                      sort_keys=sort_keys, compact=compact), short=n)
 
 
 def json_sha16(obj, *, ensure_ascii=False, sort_keys=True, compact=True):

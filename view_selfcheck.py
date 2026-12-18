@@ -39,7 +39,6 @@ from proc_io import json_sha16, write_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 import argparse
-import hashlib
 import json
 import sys
 from datetime import datetime

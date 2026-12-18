@@ -84,7 +84,7 @@ def build_proxy(obj, rec):
         "generator": "part_review.py",
         "asset": {
             "source_path": repo_rel(obj),
-            "source_sha256": PM.sha256_of(obj),
+            "source_sha256": PM.sha256_file(obj),
             "manifest_sha256": rec.get("manifest_sha256"),
             "weld": None,
             "note": "只读派生件：不焊接/不重排/不三角化，face index 即原始 OBJ 面号（1-based 顶点号，0-based 面号）",
@@ -103,7 +103,7 @@ def build_proxy(obj, rec):
 def check_proxy(proxy, obj, rec):
     """P0 门：六项对齐。返回 [(code, msg)]，空表 = PASS。"""
     probs = []
-    if proxy.get("asset", {}).get("source_sha256") != PM.sha256_of(obj):
+    if proxy.get("asset", {}).get("source_sha256") != PM.sha256_file(obj):
         probs.append(("STALE", "proxy 绑的源 sha 与当前 OBJ 不一致"))
     if proxy.get("asset", {}).get("manifest_sha256") != rec.get("manifest_sha256"):
         probs.append(("PROVENANCE", "proxy 的 manifest sha 与 reconciled 不一致"))
@@ -158,7 +158,7 @@ def audit(obj, rec, sample=100, seed=0):
     bad = [s for s in samples if not s["match"] or s["region_id"] != s["expected_region"]]
     return {
         "asset": repo_rel(obj),
-        "source_sha256": PM.sha256_of(obj),
+        "source_sha256": PM.sha256_file(obj),
         "manifest_sha256": rec.get("manifest_sha256"),
         "faces": n,
         "sample_size": len(samples),

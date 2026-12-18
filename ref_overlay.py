@@ -33,6 +33,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 import limits as LIM
 from proc_io import run_capture, write_json  # noqa: E402
+from paths_hash import bytes_digest  # noqa: E402  摘要唯一实现
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILL = (255, 0, 255)
@@ -364,17 +365,16 @@ def _mtime(path):
 
 def _tool_version():
     """工具版本 = 两个脚本源码的 sha256 短哈希（代码一改就变）。"""
-    import hashlib
     here = os.path.dirname(os.path.abspath(__file__))
-    h = hashlib.sha256()
+    chunks = []
     for nm in ("ref_overlay.py", "ref_overlay_render.py"):
         fp = os.path.join(here, nm)
         try:
             with open(fp, "rb") as f:
-                h.update(f.read())
+                chunks.append(f.read())
         except OSError:
             pass
-    return h.hexdigest()[:12]
+    return bytes_digest(b"".join(chunks), short=12)
 
 
 def main(argv):

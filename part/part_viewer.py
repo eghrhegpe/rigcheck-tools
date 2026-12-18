@@ -129,8 +129,8 @@ def build_payload(obj, rec):
     return {
         "meta": {
             "asset": repo_rel(obj),
-            "sha": PM.sha256_of(obj)[:12],
-            "sha256": PM.sha256_of(obj),
+            "sha": PM.sha256_file(obj)[:12],
+            "sha256": PM.sha256_file(obj),
             "candidate_version": str((rec.get("params") or {}).get("candidate_version")
                                      or rec.get("candidate_version") or "unversioned"),
             "faces": len(faces),

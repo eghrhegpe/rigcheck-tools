@@ -24,8 +24,8 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture  # noqa: E402
+from paths_hash import text_digest  # noqa: E402
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -36,7 +36,7 @@ def row_hash(values) -> str:
     """按「将要写的那几列」的取值算哈希（列内用 \x1f 分隔，避免 "1,2" 与 "12" 撞）。"""
     picks = [str(v) for v in values]
     payload = CELL_SEP.join(picks)
-    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:12]
+    return text_digest(payload, "sha1", short=12)
 
 
 def col_indexes(cols):

@@ -18,7 +18,6 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import json_sha16 as digest, read_json  # noqa: E402
-import hashlib
 import json
 
 import skirt_proxy_coverage as C

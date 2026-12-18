@@ -14,7 +14,6 @@
     blender -b <blend> --factory-startup -P skirt/skirt_negatives_v2.py -- \
         --out neg_scope.json --bone DEF-thigh.L --angle 50 --axis lat --frame 30 --topology <geo>
 """
-import hashlib
 import json
 import sys
 

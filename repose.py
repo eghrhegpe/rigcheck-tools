@@ -20,7 +20,6 @@
 `views --preset parts` 也渲不出一件一色——那是把「拆件的假绿」换成「合并的假绿」。
 """
 import argparse
-import hashlib
 import json
 import math
 import struct
@@ -33,7 +32,7 @@ import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册�
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
-from paths_hash import sha256_file  # noqa: E402
+from paths_hash import sha256_file, bytes_digest  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
@@ -98,27 +97,27 @@ def tmesh_ratio(objs):
 
 def mesh_hash(objs):
     """顶点坐标哈希：skeleton-only 前后必须逐字节相同（这是「网格没动」的唯一硬证据）。"""
-    h = hashlib.sha256()
+    chunks = []
     for o in sorted(objs, key=lambda x: x.name):
-        h.update(o.name.encode())
+        chunks.append(o.name.encode())
         for v in o.data.vertices:
             w = o.matrix_world @ v.co
-            h.update(struct.pack("<3f", round(w.x, 6), round(w.y, 6), round(w.z, 6)))
-    return h.hexdigest()[:16]
+            chunks.append(struct.pack("<3f", round(w.x, 6), round(w.y, 6), round(w.z, 6)))
+    return bytes_digest(b"".join(chunks), short=16)
 
 
 def weight_hash(objs):
     """权重表哈希：组名 + 每个顶点的 (组, 权重)。bpy 的顶点序稳定，可直接比。"""
-    h = hashlib.sha256()
+    chunks = []
     for o in sorted(objs, key=lambda x: x.name):
-        h.update(o.name.encode())
+        chunks.append(o.name.encode())
         names = group_name_map(o)
         for n in sorted(names.values()):
-            h.update(n.encode())
+            chunks.append(n.encode())
         for v in o.data.vertices:
             for g in sorted(v.groups, key=lambda x: x.group):
-                h.update(f"{names[g.group]}:{round(g.weight, 6)}".encode())
-    return h.hexdigest()[:16]
+                chunks.append(f"{names[g.group]}:{round(g.weight, 6)}".encode())
+    return bytes_digest(b"".join(chunks), short=16)
 
 
 def joints_count(objs):

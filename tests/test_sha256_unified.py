@@ -12,6 +12,10 @@
      `h = hashlib.sha256(); for chunk in iter(lambda: f.read(...), b""): h.update(chunk)`
      手写分块。大 .blend/.glb 整块进内存，块大小 / 异常口径也各写各的。
 
+  C. 绕过摘要 API 直接 import/call hashlib —— 内存字节走 `paths_hash.bytes_digest`，
+     文本走 `paths_hash.text_digest`（编码/errors/截断口径只留一份）。
+     活跃代码里除 `paths_hash.py` 外不许再出现 `hashlib`（含嵌在字符串里的 Blender 脚本）。
+
 豁免（写清理由，不是漏网）：
   - tests/：测试自带独立 oracle（拿 hashlib 整读做对照）是刻意的，不算重复实现。
   - probes/、probe*、archive*：冻结的历史对照实验 / 档案，改了反而毁证据。
@@ -21,6 +25,7 @@
 末尾有负控（合成违规样例必须被抓），防止守卫被"改松"后静默失效。
 """
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +41,7 @@ ALLOW = {
     ("shot/shot_meta.py", "sha8"),   # 容忍语义公共 API：读不到给空串
 }
 SHA_SOURCE_MODULES = {"paths_hash", "rigcheck_util"}
+_HASHLIB_STR = re.compile(r"hashlib\s*\.|__import__\(\s*[\"']hashlib")
 
 FAILS = []
 
@@ -164,6 +170,17 @@ def _find_violations(src: str, rel: str):
                     if iter_ok and upd_ok:
                         bad.append(f"{rel}:{sub.lineno} {node.name} hashlib.{algo}() 手写分块循环 → paths_hash")
                         break
+    # C. 直接 import / 调用 hashlib（含嵌在字符串里的脚本）：统一走 paths_hash.bytes_digest/text_digest
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name.split(".")[0] == "hashlib":
+                    bad.append(f"{rel}:{node.lineno} 直接 import hashlib → paths_hash.bytes_digest/text_digest")
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "hashlib":
+            bad.append(f"{rel}:{node.lineno} 直接 from hashlib import → paths_hash.bytes_digest/text_digest")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and _HASHLIB_STR.search(node.value):
+            bad.append(f"{rel}:{node.lineno} 字符串内嵌 hashlib 摘要 → paths_hash.bytes_digest/text_digest")
     return bad
 
 
@@ -191,12 +208,17 @@ NC = [
     ("切片薄封装", "from paths_hash import sha256_file as _f\ndef file_sha(path, short=16):\n    return _f(path)[:short]\n", "x/a.py", 1),
     ("or '' 薄封装", "from rigcheck_util import sha256_of\ndef _sha16(p):\n    return sha256_of(p, short=16) or ''\n", "x/a.py", 1),
     ("属性调用薄封装", "import paths_hash\ndef sha(p):\n    return paths_hash.sha16_file(p)\n", "x/a.py", 1),
-    ("整读 hashlib", "import hashlib\nfrom pathlib import Path\ndef f(p):\n    return hashlib.sha256(Path(p).read_bytes()).hexdigest()\n", "x/a.py", 1),
-    ("手写分块", "import hashlib\ndef f(p):\n    h = hashlib.sha256()\n    with open(p, 'rb') as fh:\n        for c in iter(lambda: fh.read(1 << 20), b''):\n            h.update(c)\n    return h.hexdigest()\n", "x/a.py", 1),
+    ("整读 hashlib（C+B 两条都报）", "import hashlib\nfrom pathlib import Path\ndef f(p):\n    return hashlib.sha256(Path(p).read_bytes()).hexdigest()\n", "x/a.py", 2),
+    ("手写分块（C+B 两条都报）", "import hashlib\ndef f(p):\n    h = hashlib.sha256()\n    with open(p, 'rb') as fh:\n        for c in iter(lambda: fh.read(1 << 20), b''):\n            h.update(c)\n    return h.hexdigest()\n", "x/a.py", 2),
     ("字典里调用不算薄封装", "from paths_hash import sha256_file\ndef info(p):\n    return {'sha': sha256_file(p), 'n': 1}\n", "x/a.py", 0),
-    ("bytes/text 哈希不归本守卫管", "import hashlib\ndef h(b):\n    return hashlib.sha256(b.encode()).hexdigest()\n", "x/a.py", 0),
+    ("统一走 bytes_digest 不算违规", "from paths_hash import bytes_digest\ndef h(b):\n    return bytes_digest(b)\n", "x/a.py", 0),
     ("豁免：shot_meta.sha8", "from paths_hash import sha256_of as _s\ndef sha8(path) -> str:\n    return _s(path, short=8) or ''\n", "shot/shot_meta.py", 0),
     ("豁免路径只对指定文件生效", "from paths_hash import sha256_of as _s\ndef sha8(path) -> str:\n    return _s(path, short=8) or ''\n", "other/shot_meta.py", 1),
+    ("直接 import hashlib", "import hashlib\nimport json\n", "x/a.py", 1),
+    ("多模块 import 列表里的 hashlib", "import os, sys, hashlib\n", "x/a.py", 1),
+    ("from hashlib import sha256", "from hashlib import sha256\n", "x/a.py", 1),
+    ("字符串里的 Blender 脚本用 hashlib", 'SCRIPT = """import hashlib\nhashlib.sha256(b"x")\n"""\n', "x/a.py", 1),
+    ("字符串里提 hashlib 但没调用不算", "MSG = '哈希统一走 paths_hash，别用 hashlib 了'\n", "x/a.py", 0),
 ]
 for label, src, rel, want in NC:
     got = len(_find_violations(src, rel))
@@ -207,4 +229,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("OK 文件摘要单一实现守卫：无薄封装 / 无自写文件分块循环（含 %d 条负控）" % len(NC))
+print("OK 文件摘要单一实现守卫：无薄封装 / 无自写文件分块循环 / 无直接 hashlib（含 %d 条负控）" % len(NC))

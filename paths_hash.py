@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -144,13 +145,31 @@ def ledger_path(d, bind_root=None):
 
 def file_digest(path, algo: str = "sha256", short: int | None = None, chunk_size: int = 1 << 20) -> str:
     """文件摘要唯一写法：分块读 + with 关句柄；缺失/不可读按 open 原样抛 OSError。"""
-    import hashlib
     h = hashlib.new(algo)
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(chunk_size), b""):
             h.update(chunk)
     d = h.hexdigest()
     return d[:short] if short else d
+
+
+def bytes_digest(data, algo: str = "sha256", short: int | None = None) -> str:
+    """内存字节摘要唯一写法（内存里的结构先序列化成 bytes 再进来；文本用 text_digest）。
+
+    收敛此前散落各处的 `hashlib.sha256(b).hexdigest()[:n]`：算法名 / 截断口径只留这一份。
+    文件走 file_digest（分块读）。
+    """
+    h = hashlib.new(algo)
+    h.update(data)
+    d = h.hexdigest()
+    return d if short is None else d[:short]
+
+
+def text_digest(text: str, algo: str = "sha256", short: int | None = None,
+                encoding: str = "utf-8", errors: str = "strict") -> str:
+    """字符串摘要唯一写法：按 encoding/errors 编成字节后交给 bytes_digest。"""
+    data = text.encode(encoding, errors)
+    return bytes_digest(data, algo, short)
 
 
 def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:

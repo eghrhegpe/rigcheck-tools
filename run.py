@@ -4632,7 +4632,6 @@ def texstamp_block(blend: Path):
     为什么有（docs/811）：重建结果取决于「用哪套贴图」，而账里没有这个字段——
     同件有 2K/4K/8K 三套时，重建选哪套取决于目录名排序。记下来才能复现。
     """
-    import hashlib
     pick, _ = texlink_plan(blend)
     if pick is None:
         return None
@@ -5252,7 +5251,6 @@ def cmd_relink_stamp(a) -> int:
     从来没变过。
     """
     import datetime
-    import hashlib
     dist = ROOT / "rigcheck-dist"
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     same, diff, miss = 0, 0, 0

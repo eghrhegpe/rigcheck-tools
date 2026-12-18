@@ -25,7 +25,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import file_digest  # noqa: E402
 
-import hashlib
 import json
 import os
 from pathlib import Path

@@ -14,8 +14,9 @@ silent-broad-except / hardcoded-asset-name）各自 `ast.parse` 同一批 382 �
 from __future__ import annotations
 
 import ast
-import hashlib
 import warnings
+
+from paths_hash import text_digest  # 摘要唯一实现
 
 _TREES: dict[str, ast.AST] = {}
 _NODES: dict[int, list[ast.AST]] = {}
@@ -24,7 +25,7 @@ STATS = {"parse_calls": 0, "parse_real": 0, "walk_calls": 0, "walk_real": 0}
 
 def parse(src: str, path: str = "<src>") -> ast.AST:
     STATS["parse_calls"] += 1
-    k = hashlib.sha1(src.encode("utf-8", "replace")).hexdigest()
+    k = text_digest(src, "sha1", errors="replace")
     tree = _TREES.get(k)
     if tree is None:
         with warnings.catch_warnings():

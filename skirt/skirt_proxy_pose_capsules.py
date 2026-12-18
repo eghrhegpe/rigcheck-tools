@@ -14,7 +14,6 @@
         --spec baselines/skirt_proxy_spec_card2_v3.json --out posed_spec.json \
         --bone DEF-thigh.L --angle 50 --axis lat --frame 30
 """
-import hashlib
 import json
 import sys
 

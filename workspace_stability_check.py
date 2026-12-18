@@ -20,24 +20,19 @@
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import git_bytes, git_argv  # noqa: E402
-from paths_hash import sha256_of  # noqa: E402
+from paths_hash import sha256_of, bytes_digest, text_digest  # noqa: E402
 
 
 def _git(root: Path, *args: str) -> bytes | None:
     """原始字节（`-z` 路径 / 对象内容不可先 decode）；GIT_OPTIONAL_LOCKS=0 防和并发会话抢锁。"""
     return git_bytes(root, *args, timeout=120,
                      env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
-
-
-def _digest(blob: bytes) -> str:
-    return hashlib.sha256(blob).hexdigest()[:16]
 
 
 def git_view(root: Path) -> dict:
@@ -59,10 +54,10 @@ def git_view(root: Path) -> dict:
     )
     return {
         "head": head.decode().strip(),
-        "status": _digest(status),
-        "cached": _digest(cached),
-        "worktree": _digest(work),
-        "untracked": _digest("\n".join(untracked).encode()),
+        "status": bytes_digest(status, short=16),
+        "cached": bytes_digest(cached, short=16),
+        "worktree": bytes_digest(work, short=16),
+        "untracked": text_digest("\n".join(untracked), short=16),
     }
 
 
@@ -175,10 +170,10 @@ def snapshot_with_rels(root: Path, docs_root: Path | None = None, docs=()):
     else:
         git = {
             "head": head.decode().strip(),
-            "status": _digest(status),
-            "cached": _digest(cached),
-            "worktree": _digest(work),
-            "untracked": _digest("\n".join(sorted(untracked_all)).encode()),
+            "status": bytes_digest(status, short=16),
+            "cached": bytes_digest(cached, short=16),
+            "worktree": bytes_digest(work, short=16),
+            "untracked": text_digest("\n".join(sorted(untracked_all)), short=16),
         }
     files = {}
     for rel in rels:

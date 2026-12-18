@@ -15,7 +15,7 @@
 """
 from __future__ import annotations
 
-import hashlib
+from paths_hash import text_digest  # 摘要唯一实现
 
 from . import topo
 
@@ -192,17 +192,16 @@ def fingerprint(faces, verts=None, scope="topology"):
     """
     if scope == "full" and verts is None:
         raise ValueError("scope=full 的指纹必须给顶点坐标")
-    h = hashlib.sha1()
-    h.update(POLICY_VERSION.encode())
+    chunks = [POLICY_VERSION]
     for f in faces:
-        h.update(b"|")
-        h.update(",".join(str(int(v)) for v in f).encode())
+        chunks.append("|")
+        chunks.append(",".join(str(int(v)) for v in f))
     if scope == "full":
-        h.update(b"#v")
+        chunks.append("#v")
         for v in verts:
-            h.update(b"|")
-            h.update((",".join(f"{float(c):.6f}" for c in v)).encode())
-    return h.hexdigest()[:16]
+            chunks.append("|")
+            chunks.append(",".join(f"{float(c):.6f}" for c in v))
+    return text_digest("".join(chunks), "sha1", short=16)
 
 
 def permit_delete(n_verts, faces, drop_ids, geom=None, verts=None):
@@ -230,7 +229,7 @@ def permit_delete(n_verts, faces, drop_ids, geom=None, verts=None):
     fp = fingerprint(faces, verts, scope)
     ok, why, cand = safe_delete(n_verts, faces, drop_ids)
     ticket = {
-        "permit_id": hashlib.sha1(f"{fp}:{sorted(map(int, drop_ids))}".encode()).hexdigest()[:12],
+        "permit_id": text_digest(f"{fp}:{sorted(map(int, drop_ids))}", "sha1", short=12),
         "allowed": bool(ok),
         "scope": scope,
         "reason": why,

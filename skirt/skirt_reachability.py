@@ -9,7 +9,6 @@
         --config configs/skirt_reachability.json --out reach.json \
         --obs-bone DEF-thigh.L --obs-angle 50 --obs-axis lat --obs-frame 30
 """
-import hashlib
 import json
 import sys
 

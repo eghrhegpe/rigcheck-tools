@@ -374,7 +374,7 @@ def measure(obj, bands, flag=FLAG):
     up_i, side_i, _asym = bilateral_axis((xs, ys, zs), V0, faces)
     rep = scan(V, faces, bands, up_i=up_i, side_i=side_i, flag=flag)
     rep["asset"] = repo_rel(obj)
-    rep["sha256"] = PM.sha256_of(obj)
+    rep["sha256"] = PM.sha256_file(obj)
     rep["faces"] = len(faces)
     rep["params"] = {"bands": [list(b) for b in bands], "flag": flag, "warn": WARN,
                      "note": "面积按面重心归侧；delta 只表示几何不等量，不表示语义"}
