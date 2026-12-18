@@ -28,6 +28,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402
+from proc_io import write_json  # noqa: E402
 from registry import script_paths  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -217,10 +218,9 @@ def main():
               % (len(c["domain"]), len(c["shared"]), c["domain_share"], c["pair_min"]))
         print("   共同: " + ", ".join(c["shared"][:10]) + (" …" if len(c["shared"]) > 10 else ""))
 
-    os.makedirs(os.path.dirname(a.json), exist_ok=True)
-    json.dump(dict(files=len(files), coreless=n_cl, providers=n_pv, wired=n_in, clusters=clusters, families=fam_rows,
-                   singles=sing, min_j=a.min_j, min_shared=a.min_shared),
-              io.open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(a.json, dict(files=len(files), coreless=n_cl, providers=n_pv, wired=n_in,
+                            clusters=clusters, families=fam_rows, singles=sing,
+                            min_j=a.min_j, min_shared=a.min_shared), indent=1)
     print("\nCORE files=%d 接共享层=%d (%.0f%%) 裸脚本=%d (%.0f%%) 共享层自身=%d"
           % (len(files), n_in, 100.0 * n_in / max(1, len(files)),
              n_cl, 100.0 * n_cl / max(1, len(files)), n_pv))

@@ -24,6 +24,8 @@ import sys
 from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+from proc_io import write_json  # noqa: E402
 # archive/ 是墓地（archive/dead_tools/<日期>/）：归档的件不该继续算进"盘上脚本数"，
 # 否则归档等于没减量。_archive 是历史口径，一并留着。
 SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "archive", "rigcheck-dist"}
@@ -393,12 +395,11 @@ def main():
         print("   %-22s × %d 处：%s" % (names, len(g), ", ".join(sorted({x[0] for x in g})[:4])))
     os.makedirs(os.path.join(ROOT, "reports"), exist_ok=True)
     out = os.path.join(ROOT, a.json)
-    with io.open(out, "w", encoding="utf-8") as f:
-        json.dump(dict(report=rep, unregistered=unregistered, ledger_missing=missing,
-                       dup_groups=[dict(func=(_nm := Counter(x[1] for x in g).most_common(1)[0][0]),
-                                        n=len(g), names=[k for k, _ in Counter(x[1] for x in g).most_common(4)],
-                                        files=sorted({x[0] for x in g}))
-                                   for g in rows[:200]]), f, ensure_ascii=False, indent=1)
+    write_json(out, dict(report=rep, unregistered=unregistered, ledger_missing=missing,
+                         dup_groups=[dict(func=(_nm := Counter(x[1] for x in g).most_common(1)[0][0]),
+                                          n=len(g), names=[k for k, _ in Counter(x[1] for x in g).most_common(4)],
+                                          files=sorted({x[0] for x in g}))
+                                     for g in rows[:200]]), indent=1)
     print("JSON", out)
 
 

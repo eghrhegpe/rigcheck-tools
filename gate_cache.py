@@ -16,7 +16,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 from proc_io import git_out as _git
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
@@ -314,20 +314,10 @@ def facts_put(tag: str, rel: str, sig: tuple, value) -> None:
 
 def facts_flush() -> None:
     """落盘。原子替换：提交期多条闸并行，同一 tag 可能被两个进程同时写。"""
-    import os
-    import tempfile
     for tag in list(_FACTS_DIRTY):
         try:
-            CACHE_DIR.mkdir(parents=True, exist_ok=True)
             dst = _facts_path(tag)
-            fd, tmp = tempfile.mkstemp(dir=str(CACHE_DIR), prefix=".tmp-", suffix=".partial")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(_FACTS[tag], f, ensure_ascii=False)
-                os.replace(tmp, dst)
-            finally:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
+            write_json(dst, _FACTS[tag])
             _FACTS_DIRTY.discard(tag)
         except OSError as e:
             # 写不进去只是「下次重算」，但要说出来——静默失败会让缓存永远建不起来还没人知道
