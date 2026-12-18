@@ -46,7 +46,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import ensure_utf8_stdio   # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
+from rigcheck_util import ensure_utf8_stdio, run_capture  # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
 ensure_utf8_stdio()
 
 try:
@@ -113,8 +113,7 @@ def browser_died_message(errlog_path, lines=20, exe=None):
     exe = exe or EDGE
     ver = ""
     try:
-        ver = subprocess.run([exe, "--version"], capture_output=True, text=True,
-                             timeout=20).stdout.strip()
+        ver = run_capture([exe, "--version"], timeout=20).stdout.strip()
     except Exception as e:            # 说不出版本也要说出来，别让报错缺一截
         ver = f"（--version 取不到：{e}）"
     return (f"headless 浏览器 CDP 未就绪（20s）：{exe or '（未找到）'} {ver}\n"

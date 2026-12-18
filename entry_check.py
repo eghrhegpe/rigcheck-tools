@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.fswalk import walk_md_files  # noqa: E402
-from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, run_capture  # noqa: E402
 from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 
 ENTRY_REV = 18
@@ -125,9 +125,8 @@ def _tool_count() -> int | None:
     if env:
         return int(env)
     try:
-        cp = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent),
-                             "ls-tree", "-r", "HEAD", "--name-only"],
-                            capture_output=True, text=True, timeout=10)
+        cp = run_capture(["git", "-C", str(Path(__file__).resolve().parent),
+                             "ls-tree", "-r", "HEAD", "--name-only"], timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp.returncode != 0:

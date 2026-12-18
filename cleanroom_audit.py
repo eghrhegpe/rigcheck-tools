@@ -30,7 +30,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 
 import argparse
 import ast
@@ -309,8 +309,7 @@ def _tracked(root: Path) -> set[str]:
     names: set[str] = set()
     for args in (["ls-tree", "-r", "--name-only", "HEAD"], ["ls-files"]):
         try:
-            cp = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
-                                text=True, timeout=60)
+            cp = run_capture(["git", "-C", str(root), *args], timeout=60)
         except (OSError, subprocess.SubprocessError):
             continue
         if cp.returncode == 0:

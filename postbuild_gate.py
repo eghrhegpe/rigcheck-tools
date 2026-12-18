@@ -27,7 +27,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
@@ -77,7 +77,7 @@ def main(argv):
         cmd += ["--golden", a.golden]
     if a.only:
         cmd += ["--only", a.only]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run_capture(cmd)
     log = r.stdout + r.stderr
     if not a.quiet:
         for line in log.splitlines():

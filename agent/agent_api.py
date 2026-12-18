@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import argparse
 import csv
@@ -718,7 +718,7 @@ def mesh_figure(args: str) -> dict:
             out_path = tokens[i + 1]
     cmd = [sys.executable, str(HERE / "mesh" / "mesh_figure.py")] + tokens
     try:
-        cp = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=300)
+        cp = run_capture(cmd, cwd=str(REPO), timeout=300)
     except subprocess.TimeoutExpired:
         return _fail("mesh_figure 超时（300 s）")
     res = {"ok": cp.returncode == 0, "rc": cp.returncode,
@@ -755,7 +755,7 @@ def si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = 
         cmd.append("--lines-mm=%s" % str(lines_mm).strip())
     try:
         try:
-            cp = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+            cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
         except subprocess.TimeoutExpired:
             return _fail("si_split 超时（%g s）" % timeout)
         summary: dict[str, Any] = {}
@@ -796,7 +796,7 @@ def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, out
     cmd = [sys.executable, str(HERE / "si_cluster.py"), str(p),
            "--line-mm=%g" % float(line_mm), "--radius-mm=%g" % float(radius_mm), "--outdir", str(out)]
     try:
-        cp = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+        cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:
         return _fail("si_cluster 超时（%g s）" % timeout)
     ev = out / "cluster_evidence.json"
@@ -836,7 +836,7 @@ def run_subcmd(subcmd: str, args: str = "", timeout: float = 180.0) -> dict:
     extra = shlex.split(str(args)) if str(args).strip() else []
     cmd = [sys.executable, str(HERE / "run.py"), name] + extra
     try:
-        cp = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+        cp = run_capture(cmd, cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:
         return _fail("run.py %s 超时（%g s）" % (name, timeout))
     res = {"ok": True, "subcmd": name, "rc": cp.returncode,

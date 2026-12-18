@@ -1,7 +1,7 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
 from pathlib import Path
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 import slots
 from blender_path import find_blender  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, hashlib, uuid
@@ -61,8 +61,7 @@ def _run(cmd, timeout):
     label = " ".join(os.path.basename(str(c)) for c in cmd[:4])
     _oplog("subproc start %s", label)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=timeout, cwd=ROOT)
+        p = run_capture(cmd, encoding="utf-8", errors="replace", timeout=timeout, cwd=ROOT)
     except subprocess.TimeoutExpired:
         _oplog("subproc TIMEOUT %s (>%.0fs)", label, timeout)
         raise

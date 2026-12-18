@@ -14,7 +14,7 @@ import sys, os, json, subprocess, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from proc_io import read_jsonl  # noqa: E402
+from proc_io import read_jsonl, run_capture  # noqa: E402
 import registry
 import blender_path
 
@@ -32,7 +32,7 @@ def main():
     def run(script, blend, args, tag):
         cmd = [BLENDER, "-b", "--factory-startup"] + ([] if blend is None else [blend]) + \
               ["-P", os.path.join(ROOT, script), "--"] + args
-        p = subprocess.run(cmd, capture_output=True, text=True)
+        p = run_capture(cmd)
         log = p.stdout + p.stderr
         with open(os.path.join(out, tag + ".log"), "w", encoding="utf-8") as _wf_out:
             _wf_out.write(log)
@@ -86,8 +86,7 @@ def main():
         print("LAB  poses rows=%d" % len(rows), flush=True)
 
         log = run("pose_report.py", None, [], stem + ".report") if False else ""
-        rep = subprocess.run([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses],
-                             capture_output=True, text=True)
+        rep = run_capture([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses])
         with open(os.path.join(d, "report.txt"), "w", encoding="utf-8") as _wf_out:
             _wf_out.write(rep.stdout + rep.stderr)
         head = [l for l in rep.stdout.splitlines() if l.startswith("REPORT images")]

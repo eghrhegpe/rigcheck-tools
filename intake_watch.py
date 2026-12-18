@@ -18,7 +18,7 @@ zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗
 import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import write_json, read_json  # noqa: E402
+from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,9 +29,7 @@ def run_probe(script, *args):
     # text=True 不带 encoding 时按 **locale**（GBK）解码子进程 UTF-8 输出 → 读线程崩、stdout 变 None
     # （viewer_serve.py:58 同款坑，2026-12-01 经 run.py intake 实测踩中）。
     import registry
-    r = subprocess.run([PY, str(registry.script_file(HERE, script)), *args],
-                       capture_output=True, text=True, timeout=300,
-                       encoding="utf-8", errors="replace")
+    r = run_capture([PY, str(registry.script_file(HERE, script)), *args], timeout=300, encoding="utf-8", errors="replace")
     return ((r.stdout or "") + (r.stderr or "")).strip()
 
 def analyze_glb(p):

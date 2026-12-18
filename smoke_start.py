@@ -18,7 +18,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 import argparse
 import json
 import re
@@ -86,8 +86,7 @@ BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usa
 
 def run_py(path, timeout):
     try:
-        cp = subprocess.run([sys.executable, str(path)], cwd=str(HERE), env=_CHILD_ENV,
-                            capture_output=True, text=True, timeout=timeout)
+        cp = run_capture([sys.executable, str(path)], cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""
@@ -95,8 +94,7 @@ def run_py(path, timeout):
 
 def run_blender(path, timeout):
     try:
-        cp = subprocess.run([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(path), "--"],
-                            cwd=str(HERE), capture_output=True, text=True, timeout=timeout)
+        cp = run_capture([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(path), "--"], cwd=str(HERE), timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""
@@ -126,8 +124,7 @@ def run_module(path, timeout):
     """
     stem = Path(path).stem
     try:
-        cp = subprocess.run([sys.executable, "-c", f"import {stem}"], cwd=str(HERE), env=_CHILD_ENV,
-                            capture_output=True, text=True, timeout=timeout)
+        cp = run_capture([sys.executable, "-c", f"import {stem}"], cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""
@@ -136,8 +133,7 @@ def run_module(path, timeout):
 def run_node(path, timeout):
     """node 件（runner="node"）：直接 `node <file>`，空参跑不动是正常的。"""
     try:
-        cp = subprocess.run(["node", str(path)], cwd=str(HERE), env=_CHILD_ENV,
-                            capture_output=True, text=True, timeout=timeout)
+        cp = run_capture(["node", str(path)], cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         return ("TIMEOUT" if isinstance(e, subprocess.TimeoutExpired) else 127), "", str(e)

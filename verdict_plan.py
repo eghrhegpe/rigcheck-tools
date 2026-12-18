@@ -33,7 +33,7 @@ import subprocess
 import sys
 import threading
 import io
-from rigcheck_util import write_json, read_json  # noqa: E402
+from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -106,8 +106,7 @@ def run_one(root, rel, timeout):
     res = []
     for _ in range(2):
         try:
-            p = subprocess.run([sys.executable, rel], cwd=root, env=ENV,
-                               capture_output=True, timeout=timeout, text=True, errors="replace")
+            p = run_capture([sys.executable, rel], cwd=root, env=ENV, timeout=timeout, errors="replace")
             res.append((p.returncode, p.stdout))
         except subprocess.TimeoutExpired:
             return None

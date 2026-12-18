@@ -32,7 +32,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.join(HERE, "run.py")
 sys.path.insert(0, HERE)
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 
@@ -58,7 +58,7 @@ EXTRA_ARGS = {
 def run(cmd, timeout):
     t0 = time.time()
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = run_capture(cmd, timeout=timeout)
         return p.returncode, (p.stdout + p.stderr), round(time.time() - t0, 1)
     except subprocess.TimeoutExpired:
         return 124, "TIMEOUT %ds" % timeout, round(time.time() - t0, 1)

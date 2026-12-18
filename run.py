@@ -17,7 +17,7 @@ deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固�
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import argparse
 import contextlib
@@ -398,7 +398,7 @@ def run(cmd: list[str], label: str, keep=None, verbose=False, env=None) -> subpr
         import os as _os
         penv = dict(_os.environ)
         penv.update({str(k): str(v) for k, v in env.items()})
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=penv)
+    p = run_capture(cmd, encoding="utf-8", errors="replace", env=penv)
     print(f"  [{label}] {time.time() - t0:5.1f}s  exit={p.returncode}")
     shown = 0
     if verbose:
@@ -632,9 +632,8 @@ def _unpack_meshopt(path: Path) -> Path:
     if not exe:
         raise RuntimeError("找不到 Blender，无法解 meshopt；请设 RIGCHECK_BLENDER")
     script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
-    r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
-                        "--in", str(path), "--out", str(dst)],
-                       capture_output=True, text=True)
+    r = run_capture([str(exe), "-b", "--python", str(script), "--",
+                        "--in", str(path), "--out", str(dst)])
     if r.returncode != 0 or not dst.exists():
         raise RuntimeError(f"glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}")
     print(f"UNPACK {path.name} → {dst.name}（meshopt 已解码，后续探针读这个）")
@@ -665,9 +664,8 @@ def cmd_unpack(a) -> int:
             print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
             return 2
         script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
-        r = subprocess.run([str(exe), "-b", "--python", str(script), "--",
-                            "--in", str(path), "--out", str(dst)],
-                           capture_output=True, text=True)
+        r = run_capture([str(exe), "-b", "--python", str(script), "--",
+                            "--in", str(path), "--out", str(dst)])
         if r.returncode != 0 or not dst.exists():
             print(f"× glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}", file=sys.stderr)
             return 1
@@ -716,9 +714,8 @@ def cmd_bindchain(a) -> int:
         return 2
 
     def step(script, src_blend, out_blend, args, tag):
-        r = subprocess.run([str(exe), "-b", str(src_blend), "--python-exit-code", "2",
-                            "--python", str(_resolve_script(script)), "--", *args],
-                           capture_output=True, text=True)
+        r = run_capture([str(exe), "-b", str(src_blend), "--python-exit-code", "2",
+                            "--python", str(_resolve_script(script)), "--", *args])
         if r.returncode != 0 or not Path(out_blend).exists():
             print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
             return False
@@ -814,9 +811,9 @@ def cmd_bindchain(a) -> int:
     if trace:
         for label, blend in (("weights", w1), ("skirt", w2), ("final", gate_target)):
             evidence = dst.with_suffix(f".{label}.contract.json")
-            r = subprocess.run([str(exe), "-b", str(blend), "--python-exit-code", "2",
+            r = run_capture([str(exe), "-b", str(blend), "--python-exit-code", "2",
                                 "--python", str(_resolve_script("weight_rebind.py")), "--",
-                                "--audit-contract", str(evidence)], capture_output=True, text=True)
+                                "--audit-contract", str(evidence)])
             if r.returncode or not evidence.is_file():
                 print(f"× {label} 权重审计失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
                 return 1
@@ -953,7 +950,7 @@ def cmd_rebuild_lian(a) -> int:
         e = dict(os.environ)
         if env:
             e.update(env)
-        r = subprocess.run(args, capture_output=True, text=True, env=e)
+        r = run_capture(args, env=e)
         if r.returncode != 0:
             print("REBUILD STEP FAIL rc=%d: %s" % (r.returncode, " ".join(args[:5])))
             print((r.stdout + r.stderr)[-1200:])
@@ -1007,7 +1004,7 @@ def cmd_rebuild_lian(a) -> int:
 
     gate = [sys.executable, os.path.join(here, "postbuild_gate.py"),
             os.path.join(work, "LIN_rigged_spring.blend"), "--quiet"]
-    rc = subprocess.run(gate, capture_output=True, text=True).returncode
+    rc = run_capture(gate).returncode
     t_gate = time.time()
     print("REBUILD timing  建裙 %.1fs  法线 %.1fs  权重场 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
           % (t_build - t0, t_hyg - t_build, t_wf - t_hyg, t_spring - t_wf, t_gate - t_spring, t_gate - t0))
@@ -3737,7 +3734,7 @@ def _run_backup(dry: bool = False) -> int:
         lines = buf.getvalue().strip().splitlines()
         p_rc, p_stderr = rc_in, ""
     except Exception:
-        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        p = run_capture(argv, encoding="utf-8", errors="replace")
         lines = (p.stdout or "").strip().splitlines()
         p_rc, p_stderr = p.returncode, (p.stderr or "")
     if dry:
@@ -4088,8 +4085,7 @@ def _run_probe(strict: bool = False) -> int:
     if strict:
         cmd.append("--strict")
     try:
-        r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=300)
+        r = run_capture(cmd, cwd=str(ROOT), encoding="utf-8", errors="replace", timeout=300)
     except subprocess.TimeoutExpired:
         print("  × 探针超时 >300s")
         return 124
@@ -4126,9 +4122,7 @@ def cmd_selftest(a) -> int:
     for p in files:
         t0 = time.time()
         try:
-            r = subprocess.run([sys.executable, str(p)], cwd=str(ROOT), env=env,
-                               capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=_TEST_TIMEOUT)
+            r = run_capture([sys.executable, str(p)], cwd=str(ROOT), env=env, encoding="utf-8", errors="replace", timeout=_TEST_TIMEOUT)
             rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
         except subprocess.TimeoutExpired:
             rc, out = 124, f"超时 >{_TEST_TIMEOUT}s"
@@ -4540,9 +4534,8 @@ def _dump_glb_channels(g: Path) -> dict:
     import subprocess
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
-    r2 = subprocess.run([sys.executable, str(HERE / "glb" / "glb_tex_dump.py"),
-                         str(g), "--outdir", str(tmp)],
-                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r2 = run_capture([sys.executable, str(HERE / "glb" / "glb_tex_dump.py"),
+                         str(g), "--outdir", str(tmp)], encoding="utf-8", errors="replace")
     if r2.returncode != 0:
         return {}
     return {q.stem: q for q in tmp.iterdir() if q.suffix.lower() in (".jpg", ".png", ".webp")}
@@ -4818,7 +4811,7 @@ def cmd_assetgate(a) -> int:
     ok, blocks, warns = True, [], []
 
     def _run(label, argv, timeout=900):
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        r = run_capture(argv, timeout=timeout)
         return r.returncode, (r.stdout or "") + (r.stderr or "")
 
     root = Path(a.path).resolve()

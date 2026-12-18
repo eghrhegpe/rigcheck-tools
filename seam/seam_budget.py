@@ -32,7 +32,7 @@ sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rigcheck_util import write_json, read_json  # noqa: E402
+from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 from blender_path import require as _require  # noqa: E402
 
 
@@ -212,7 +212,7 @@ def main(argv):
         cmd += ["--snapshot", a.snapshot]
     if a.snapshot_out:
         cmd += ["--snapshot-out", a.snapshot_out]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run_capture(cmd)
     line = next((x for x in (r.stdout or "").splitlines() if x.startswith("SEAMBUDGET ")), "")
     if not line:
         print("SEAMBUDGET REFUSED " + (r.stdout + r.stderr)[-400:])

@@ -80,7 +80,7 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import ast
 import fastast
@@ -1315,9 +1315,8 @@ def check_family_health(here: Path):
             metas.append((p, rel, st, key, sig, rec))
         # ③ F821：一次子进程跑这批（逐文件起 flake8 会把秒级门禁拖成分钟级）
         try:
-            cp = subprocess.run([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
-                                 "--max-line-length=200", *[str(m[0]) for m in metas]],
-                                capture_output=True, text=True, timeout=180)
+            cp = run_capture([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
+                                 "--max-line-length=200", *[str(m[0]) for m in metas]], timeout=180)
         except (OSError, subprocess.SubprocessError):
             res["skipped"] = "flake8 不可用：未定义名判据跳过"
             return res
@@ -2031,10 +2030,8 @@ def check_manifest_ref_surgical(here: Path):
             return aj.read_bytes()
 
         def call(*args):
-            return subprocess.run([sys.executable, str(mp), "--asset", "t", *args,
-                                   "--out", str(aj)],
-                                  capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace")
+            return run_capture([sys.executable, str(mp), "--asset", "t", *args,
+                                   "--out", str(aj)], encoding="utf-8", errors="replace")
 
         def expect(label, r, mutate_refs):
             if r.returncode != 0:
@@ -2083,9 +2080,9 @@ def check_manifest_ref_surgical(here: Path):
             fails.append("裸重建：拒绝前已改盘上文件")
 
         missing = Path(tmp) / "missing.json"
-        r = subprocess.run([sys.executable, str(mp), "--asset", "t",
+        r = run_capture([sys.executable, str(mp), "--asset", "t",
                             "--ref-view", "常服.back=b.png", "--out", str(missing)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace")
         if r.returncode == 0 or "需要已有 asset.json" not in (r.stdout + r.stderr):
             fails.append("--ref-view 缺 asset.json：应拒绝并提示「需要已有 asset.json」")
     return fails
@@ -3178,9 +3175,8 @@ def _diff_py(here: Path, since: str = ""):
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
 
     def _ls(flag: str) -> list:
-        r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
-                           ["--name-only", "-z", "--diff-filter=" + flag],
-                           capture_output=True, text=True)
+        r = run_capture(["git", "-C", str(here), "diff"] + rng +
+                           ["--name-only", "-z", "--diff-filter=" + flag])
         return [p for p in (r.stdout or "").split("\0") if p]
 
     def _keep(p: str) -> bool:
@@ -3192,9 +3188,8 @@ def _diff_py(here: Path, since: str = ""):
     newf = {p for p in _ls("A") if _keep(p)}
     added = {}
     for p in files:
-        r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
-                           ["-U0", "--no-color", "--", p],
-                           capture_output=True, text=True)
+        r = run_capture(["git", "-C", str(here), "diff"] + rng +
+                           ["-U0", "--no-color", "--", p])
         added[p] = added_line_numbers(r.stdout)
     return files, newf, added
 
@@ -3459,8 +3454,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         if not src.exists():
             miss.append(name)
             continue
-        tracked = subprocess.run(["git", "-C", str(rep), "ls-files", "--error-unmatch", name],
-                                 capture_output=True, text=True).returncode == 0
+        tracked = run_capture(["git", "-C", str(rep), "ls-files", "--error-unmatch", name]).returncode == 0
         tgt = dest / name
         if tracked:
             subprocess.run(["git", "-C", str(rep), "mv", name, str(tgt.relative_to(rep))], check=True)

@@ -15,7 +15,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 import importlib
 import os
 import subprocess
@@ -74,8 +74,7 @@ def main():
         print("用法: ... -P probe_b24_bind_audit_ab.py -- <asset.glb> [...]")
         return 2
 
-    src = subprocess.run(["git", "-C", HERE, "show", BASE + ":bind_audit.py"],
-                         capture_output=True, text=True, check=True).stdout
+    src = run_capture(["git", "-C", HERE, "show", BASE + ":bind_audit.py"], check=True).stdout
     old_path = os.path.join(tempfile.gettempdir(), "bind_audit_old_b24.py")
     with open(old_path, "w", encoding="utf-8") as f:
         f.write(src)

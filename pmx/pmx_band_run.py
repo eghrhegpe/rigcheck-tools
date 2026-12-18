@@ -15,7 +15,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
 import json
 import subprocess
 import sys
@@ -54,8 +54,7 @@ def run_blender(script, extra, timeout):
            "--python-expr",
            "import addon_utils; addon_utils.enable('bl_ext.user_default.mmd_tools')",
            "--python", str(HERE / script), "--"] + extra
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                       encoding="utf-8", errors="replace")
+    p = run_capture(cmd, timeout=timeout, encoding="utf-8", errors="replace")
     return p
 
 
@@ -143,8 +142,7 @@ def run_ours():
         try:
             cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "--python", str(HERE / "glb/glb_probe.py"),
                    "--", "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45"]
-            subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_PROBE,
-                           encoding="utf-8", errors="replace")
+            run_capture(cmd, timeout=TIMEOUT_PROBE, encoding="utf-8", errors="replace")
             if out.exists():
                 done += 1
                 print(f"    -> done ({round(time.time()-t0,1)}s)", flush=True)

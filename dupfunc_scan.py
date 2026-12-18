@@ -35,7 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 
 
@@ -493,15 +493,13 @@ def uf_doc_text(path, index=False) -> str:
     p = Path(path)
     if not index:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
-    r = subprocess.run(["git", "-C", str(p.parent.resolve()),
-                        "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                       env=_git_env())
+    r = run_capture(["git", "-C", str(p.parent.resolve()),
+                        "rev-parse", "--show-toplevel"], env=_git_env())
     if r.returncode != 0:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     root = Path(r.stdout.strip())
     rel = p.resolve().relative_to(root).as_posix()
-    idx = subprocess.run(["git", "-C", str(root), "show", ":" + rel],
-                         capture_output=True, text=True, env=_git_env())
+    idx = run_capture(["git", "-C", str(root), "show", ":" + rel], env=_git_env())
     if idx.returncode != 0:
         return ""                            # 文档还没进 index：无从比对
     work = p.read_text(encoding="utf-8") if p.is_file() else ""
