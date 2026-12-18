@@ -210,6 +210,18 @@ def t_pareto_front_excludes_dominated():
     assert 'rot' in names and 'lscm' in names, names
 
 
+def t_distortion_guard_handles_zero_uv_area_without_crashing():
+    # 零 UV 面积 chart 的 dist_p95/p99 为 None：护栏应判不通过，而不是 TypeError 崩掉调度
+    base = dict(dist_p95=None, dist_p99=None, flip_area_frac=0.0, flips=0, dir_cons=0.0, reverse_frac=1.0)
+    cand = dict(dist_p95=None, dist_p99=None, flip_area_frac=0.0, flips=0, dir_cons=0.0, reverse_frac=1.0)
+    g = sp.distortion_guard(cand, base)
+    assert g == dict(p95_ok=False, p99_ok=False, flip_ok=True, ok=False), g
+    V = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], float)
+    F = np.array([[0, 1, 2]], dtype=object); FT = F.copy()
+    plan = sp.schedule_chart_strategy(V, np.zeros((3, 2)), F, FT, [0], {0: np.array([0., -1., 0.])})
+    assert plan['decision'] == 'keep' and plan['gate_pass'] is False, plan['decision']
+
+
 def main():
     fns = (t_optimal_rigid_rotation_preserves_distortion_and_flips,
            t_scheduler_keep_when_baseline_clean,
@@ -217,7 +229,8 @@ def main():
            t_scheduler_lscm_when_rotation_cannot_clean_pass,
            t_radial_center_and_alignment_on_synthetic_fan,
            t_solve_target_uv_dirs_parallel_and_u_target,
-           t_pareto_front_excludes_dominated)
+           t_pareto_front_excludes_dominated,
+           t_distortion_guard_handles_zero_uv_area_without_crashing)
     for fn in fns:
         fn()
         print('PASS', fn.__name__)

@@ -99,10 +99,16 @@ def distortion_guard(m, base, policy=None):
     p = dict(DEFAULT_POLICY)
     if policy:
         p.update(policy)
-    p95_ok = m['dist_p95'] <= max(p['p95_floor'], base['dist_p95'] * p['p95_factor'])
-    p99_ok = m['dist_p99'] <= max(p['p99_floor'], base['dist_p99'] * p['p99_factor'])
-    flip_ok = (m['flip_area_frac'] <= max(base['flip_area_frac'] + p['flip_area_slack'], p['flip_area_floor'])
-               and int(m['flips']) <= int(base['flips']))
+    # 零 UV 面积 chart（如尚未补位的零 UV 面）没有畸变分位（None）——直接判护栏不通过，
+    # 不能与 float 相乘/比较（会 TypeError 崩掉整个候选调度）。
+    m95, m99 = m.get('dist_p95'), m.get('dist_p99')
+    b95, b99 = base.get('dist_p95'), base.get('dist_p99')
+    p95_ok = (m95 is not None and b95 is not None
+              and float(m95) <= max(p['p95_floor'], float(b95) * p['p95_factor']))
+    p99_ok = (m99 is not None and b99 is not None
+              and float(m99) <= max(p['p99_floor'], float(b99) * p['p99_factor']))
+    flip_ok = (m.get('flip_area_frac', 0.0) <= max(base.get('flip_area_frac', 0.0) + p['flip_area_slack'], p['flip_area_floor'])
+               and int(m.get('flips', 0)) <= int(base.get('flips', 0)))
     return dict(p95_ok=bool(p95_ok), p99_ok=bool(p99_ok), flip_ok=bool(flip_ok),
                 ok=bool(p95_ok and p99_ok and flip_ok))
 
