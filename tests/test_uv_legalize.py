@@ -186,10 +186,44 @@ def test_relocate_cross_overlaps_preserves_area_and_scale():
     print('OK relocate_cross_overlaps_preserves_area_and_scale', fixes)
 
 
+def test_zero_area_triangle_and_append():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0]], float)
+    F = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    z = LG.find_zero_area_triangles(V, F)
+    assert z == [[3, 4, 5]], z
+    VT = np.array([[0, 0], [1, 0], [0, 1]], float)
+    F0 = np.array([[0, 1, 2]], dtype=object); FT0 = np.array([[0, 1, 2]], dtype=object)
+    V2, VT2, F2, FT2 = LG.append_zero_area_triangles(V[:3], VT, F0, FT0, V, z)
+    assert len(V2) == 6 and len(VT2) == 6 and len(F2) == 2 and list(FT2[1]) == [3, 4, 5]
+    print('OK zero_area_triangle_and_append')
+
+
+def test_legalize_atlas_pipeline_end_to_end():
+    # 一个非法折叠 chart（两个三角 UV 重叠）+ 参考白模中的三维零面积三角，端到端应全图合法并保留全部面
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0],
+                  [2, 0, 0], [3, 0, 0], [4, 0, 0]], float)
+    F = np.array([[0, 1, 2], [0, 1, 3]], dtype=object)
+    VT = np.array([[0, 0], [1, 0], [0, 1], [0, 0], [1, 0], [0.5, 0.8]], float)
+    FT = np.array([[0, 1, 2], [0, 1, 3]], dtype=object)
+    out = LG.legalize_atlas_pipeline(V, VT, F, FT, ref_V=V,
+                                     ref_F=np.array([[0, 1, 2], [4, 5, 6]], dtype=object),
+                                     padding=1, resolution=256, brute_force=False,
+                                     fill_grid_res=256, fill_pad_px=1,
+                                     tri_half=0.02, tri_h=0.04)
+    R = out['log']['final_audit']
+    assert out['log']['legalize']['bad_parents'] >= 1, out['log']
+    assert out['log']['base']['zero3_faces_in_white'] == 1, out['log']
+    assert len(out['F']) == 3 and out['log']['geometry']['zero3_appended'] == 1, out['log']['geometry']
+    assert R['audit_legal'] and R['whole_pairs'] == 0 and R['bad_charts'] == 0, R
+    assert out['log']['fill']['filled'] >= 1, out['log']['fill']
+    print('OK legalize_atlas_pipeline_end_to_end', out['log']['legalize'], out['log']['fill'])
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
-         test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale]
+         test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,
+         test_zero_area_triangle_and_append, test_legalize_atlas_pipeline_end_to_end]
 if __name__ == '__main__':
     for c in CASES:
         c()

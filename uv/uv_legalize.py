@@ -1,15 +1,19 @@
 # -*- coding: utf-8 -*-
 """uv_legalize.py — 可跨资产复用的 UV 生成/合法化原语（精确审计驱动，不绑主线资产）。
 
-流程（零 UV 白模先在 S4a 产出候选图集后使用）：
+流程（零 UV 白模先在 G2 网页 UV 产出候选图集后使用）：
   partition_chart_legal  : 对精确审计不通过的 chart，按 UV/3D 邻接贪心合并面，只在联合体精确合法时合并；
                            把非法 chart 拆成若干合法子 chart（保留原 UV 坐标，不改形状）。
   split_charts_to_seams  : 按子 chart 复制 V/VT 缝点，写出可直接进 xatlas/Blender 重排料的三角网格。
   xatlas_pack_existing   : 用 xatlas 原生 packer 重排已有 UV（add_mesh + use_input_mesh_uvs），不重展。
   canonicalize_whole_negative_charts : xatlas 会镜像部分 chart，按 bbox 反射回正朝向（面积/形状不变）。
-  resolve_cross_uv_overlaps : 对残余跨 chart 微小重叠，收缩较小 chart 直到与邻岛无正面积相交。
+  relocate_cross_uv_overlaps : 对残余跨 chart 微小重叠，优先平移小 chart 到空闲区（面积不变），放不下才收缩。
+  resolve_cross_uv_overlaps : 兼容入口：对残余跨 chart 微小重叠做去重后的最小缩放搜索。
   fill_zero_uv_faces     : 把超小/零 UV 面（xatlas 可能丢弃）作为微三角放进预留条带，保证面数不丢。
+  fill_zero_uv_faces_free : 优先把零 UV 微面放进既有图集空闲位置，不缩放既有图集。
   whole_atlas_audit      : 逐 chart 精确审计聚合 + 全图精确重叠（跨 chart 也计入）。
+  legalize_atlas_pipeline: 端到端编排：拆非法 chart → 拆缝 → xatlas 原生重排料 → 整岛回正 →
+                           碰撞无损平移/回退缩放 → 缺面补位 → 全图精确验收（不绑资产路径）。
 所有判定复用 uv_injectivity；精确 2D 重叠是最终合法性判据，栅格仅诊断。
 """
 import collections
@@ -628,3 +632,134 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     return dict(charts=len(groups), faces=len(F), triangles=len(tris), within=dict(agg),
                 bad_charts=len(bad), whole_pairs=len(pairs), cross_chart_pairs=cross,
                 whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
+
+
+def find_zero_area_triangles(V, F, area_tol=1e-14):
+    """扇形三角化全部面，返回三维面积 <= area_tol 的三角面顶点索引列表 [[i,j,k], ...]。"""
+    V = np.asarray(V, float)
+    out = []
+    for fi in range(len(F)):
+        f = [int(x) for x in F[fi]]
+        if len(f) < 3:
+            continue
+        p0 = V[f[0]]
+        for k in range(1, len(f) - 1):
+            a = 0.5 * float(np.linalg.norm(np.cross(V[f[k]] - p0, V[f[k + 1]] - p0)))
+            if a <= area_tol:
+                out.append([f[0], f[k], f[k + 1]])
+    return out
+
+
+def append_zero_area_triangles(V, VT, F, FT, ref_V, triangles):
+    """把三维零面积三角面从参考网格补入当前图集（独立 V + 全 0 UV 占位，后续由 fill 分配）。"""
+    if not triangles:
+        return V, VT, F, FT
+    V2 = np.asarray(V, float)
+    VT2 = np.asarray(VT, float)
+    F2 = [list(map(int, row)) for row in F]
+    FT2 = [list(map(int, row)) for row in FT]
+    R = np.asarray(ref_V, float)
+    for tri in triangles:
+        start_v = len(V2)
+        V2 = np.vstack([V2, R[[int(x) for x in tri]]])
+        start_t = len(VT2)
+        VT2 = np.vstack([VT2, np.zeros((3, 2), float)])
+        F2.append([start_v, start_v + 1, start_v + 2])
+        FT2.append([start_t, start_t + 1, start_t + 2])
+    return V2, VT2, np.array(F2, dtype=object), np.array(FT2, dtype=object)
+
+
+def write_uv_obj(path, V, VT, F, FT):
+    """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（与历史报告口径一致）。"""
+    with open(path, 'w') as fh:
+        for p in V:
+            fh.write('v %.8f %.8f %.8f\n' % tuple(p[:3]))
+        for t in VT:
+            fh.write('vt %.8f %.8f\n' % tuple(t[:2]))
+        for fi in range(len(F)):
+            vs = [int(v) + 1 for v in F[fi]]
+            ts = [int(t) + 1 for t in FT[fi]]
+            fh.write('f ' + ' '.join('%d/%d' % (vs[j], ts[j]) for j in range(len(vs))) + '\n')
+
+
+def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, resolution=2048,
+                            brute_force=True, rotate_charts=False, rotate_charts_to_axis=False,
+                            zero3_area_tol=1e-14, fill_grid_res=2048, fill_pad_px=2,
+                            tri_half=0.0009, tri_h=0.0018, max_iters=30, include_pairs=True):
+    """端到端 UV 合法化/重排料编排（不绑定任何资产路径）。
+
+    输入为已有 UV 候选图集（三角/多边形均可，内部需为三角化面；候选可由 G2/旧 xatlas/Blender 产出），
+    可选 ref_V/ref_F 为原始白模，用于补回三维零面积三角面（受 zero3_area_tol 控制）。
+    返回 dict(V, VT, F, FT, log)；log 字段兼容蛋糕店员报告结构，便于跨资产复用。
+    """
+    base_F, base_V = len(F), len(V)
+    zero3 = find_zero_area_triangles(ref_V, ref_F, area_tol=zero3_area_tol) if (ref_V is not None and ref_F is not None) else []
+    log = dict(base=dict(F=base_F, V=base_V, zero3_faces_in_white=len(zero3)))
+
+    # 1) exact audit base charts; split illegal charts into legal subcharts
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    good, bad, split_info = [], [], []
+    for gi, faces in enumerate(groups):
+        r = inj.audit_faces(V, VT, F, FT, faces, area_tol=1e-12, include_pairs=False)
+        if exact_legal(r):
+            good.append(faces)
+        else:
+            bad.append((gi, faces))
+    chart_faces = list(good)
+    VT = np.array(VT, float, copy=True)
+    for gi, faces in bad:
+        if _chart_signed_uv_area(VT, F, FT, faces) < 0.0:
+            VT = mirror_chart_uv(VT, F, FT, faces, axis=0)
+        subs = partition_chart_legal(V, VT, F, FT, faces)
+        chart_faces.extend(subs)
+        split_info.append(dict(parent=gi, nfaces=len(faces), nsub=len(subs)))
+    log['legalize'] = dict(charts_in=len(groups), good=len(good), bad_parents=len(bad),
+                           bad_faces=sum(len(x[1]) for x in bad),
+                           subcharts=sum(x['nsub'] for x in split_info),
+                           charts_after_split=len(chart_faces), split=split_info)
+
+    # 2) seam-split V/VT so packer sees independent charts
+    Vn, VTn, Fn, FTn, _fcid = split_charts_to_seams(V, VT, F, FT, chart_faces)
+    log['prepack'] = dict(V=len(Vn), VT=len(VTn),
+                          charts=len(inj.chart_groups_from_corners(Fn, FTn, list(range(len(Fn))))))
+
+    # 3) xatlas native pack existing UVs (no re-unwrap)
+    pk = xatlas_pack_existing(Vn, VTn, Fn, FTn, padding=padding, resolution=resolution,
+                              brute_force=brute_force, rotate_charts=rotate_charts,
+                              rotate_charts_to_axis=rotate_charts_to_axis)
+    V2, VT2, F2, FT2 = pk['V'], pk['VT'], pk['F'], pk['FT']
+    log['xatlas_pack'] = pk['meta']
+
+    # 4) whole-negative charts mirrored by xatlas -> mirror back inside own bbox
+    VT2, mirrored = canonicalize_whole_negative_charts(V2, VT2, F2, FT2)
+    log['mirrored_charts'] = len(mirrored)
+
+    # 5) residual cross-chart overlaps -> lossless relocate first, shrink only if needed
+    VT2, fixes = relocate_cross_uv_overlaps(V2, VT2, F2, FT2, grid_res=resolution, pad_px=padding,
+                                            max_iters=max_iters)
+    log['cross_overlap_fixes'] = dict(n=len(fixes),
+                                      actions=dict(collections.Counter(f.get('action', 'shrink') for f in fixes)),
+                                      factors=dict(collections.Counter(str(round(f['factor'], 3)) for f in fixes)),
+                                      detail=fixes)
+
+    # 6) append missing 3D zero-area faces, then fill all zero-UV faces into free gaps / strip fallback
+    if zero3:
+        V2, VT2, F2, FT2 = append_zero_area_triangles(V2, VT2, F2, FT2, ref_V, zero3)
+    dropped = find_zero_uv_faces(VT2, F2, FT2)
+    try:
+        VT2, FT2, fillmeta = fill_zero_uv_faces_free(
+            VT2, F2, FT2, dropped, grid_res=fill_grid_res, pad_px=fill_pad_px,
+            tri_half=tri_half, tri_h=tri_h)
+    except Exception as e:
+        log['fill_free_error'] = '%s: %s' % (type(e).__name__, e)
+        VT2, FT2, fillmeta = fill_zero_uv_faces(VT2, F2, FT2, dropped, reserve_w=0.014, pad=0.0008,
+                                                tri_half=tri_half, tri_h=tri_h)
+    log['fill'] = dict(dropped_and_zero3=len(dropped), zero3_appended=len(zero3), **fillmeta)
+    FT2 = np.array([list(map(int, row)) for row in FT2], dtype=object)
+
+    # 7) final exact audit (whole atlas, cross-chart included)
+    R = whole_atlas_audit(V2, VT2, F2, FT2, include_pairs=include_pairs)
+    log['final_audit'] = R
+    log['geometry'] = dict(F=len(F2), base_F=base_F, zero3_appended=len(zero3),
+                           V=len(V2), VT=len(VT2))
+    return dict(V=V2, VT=VT2, F=F2, FT=FT2, log=log)
