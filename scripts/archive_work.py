@@ -15,6 +15,10 @@
   python3 archive_work.py            # dry-run，只出表
   python3 archive_work.py --apply    # 执行（移动 + 写 MANIFEST）
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import os, sys, json, hashlib, shutil, time
 
 ROOT = "/home/user/dev/AI-3d-model-library"
@@ -51,7 +55,7 @@ def protected(p):
 
 def restore():
     """--restore：按 MANIFEST 原路搬回。"""
-    m = json.load(open(os.path.join(DEST, "MANIFEST.json")))
+    m = read_json(os.path.join(DEST, "MANIFEST.json"))
     n = 0
     for f in m["files"]:
         src = os.path.join(DEST, f["path"])

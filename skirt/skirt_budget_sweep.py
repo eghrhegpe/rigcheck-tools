@@ -10,6 +10,10 @@
 
 输出：<out_prefix>.json（逐帧 Pareto 网格）、<out_prefix>_cap<cap>.blend
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import os
 import sys
@@ -31,7 +35,7 @@ arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
 sc = bpy.context.scene
 BONES = ["SKIRT-%d-%d" % (k, j) for k in range(8) for j in range(3)]
 BONES = [b for b in BONES if b in arm.pose.bones]
-TGT = json.load(open(TGT_JSON))
+TGT = read_json(TGT_JSON)
 _base = np.load(BASE_NPZ)
 SKOBJ = [n for n in ("tripo_part_7", "tripo_part_4") if n in bpy.data.objects]
 

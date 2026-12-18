@@ -13,6 +13,10 @@
     · 原始读数逐字搬，不做四舍五入到整毫米；
     · 任何一份都不写阈值字段。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import json
 import os
@@ -31,7 +35,7 @@ def sha(p):
 
 
 def _audit(raw):
-    d = json.load(open(os.path.join(raw, "audit4.json"), encoding="utf-8"))
+    d = read_json(os.path.join(raw, "audit4.json"))
     a = d["attribution"]
     n = d["sample_points"]
     for k in ("rule_geometry", "rule_weight", "rule_sector"):
@@ -95,11 +99,11 @@ def _audit(raw):
 
 
 def _abduction(raw):
-    R = json.load(open(os.path.join(raw, "abd_R.json"), encoding="utf-8"))
-    L = json.load(open(os.path.join(raw, "abd_L.json"), encoding="utf-8"))
-    true_R = json.load(open(os.path.join(raw, "abduct_R.json"), encoding="utf-8")) \
+    R = read_json(os.path.join(raw, "abd_R.json"))
+    L = read_json(os.path.join(raw, "abd_L.json"))
+    true_R = read_json(os.path.join(raw, "abduct_R.json")) \
         if os.path.exists(os.path.join(raw, "abduct_R.json")) else None
-    true_L = json.load(open(os.path.join(raw, "abduct_L.json"), encoding="utf-8")) \
+    true_L = read_json(os.path.join(raw, "abduct_L.json")) \
         if os.path.exists(os.path.join(raw, "abduct_L.json")) else None
     hip = {"L": 0.0308, "R": -0.0308}
     sign = {}
@@ -154,8 +158,8 @@ def _abduction(raw):
 
 
 def _binding(raw, verdict_path, report_path):
-    rep = json.load(open(report_path, encoding="utf-8"))
-    ver = json.load(open(verdict_path, encoding="utf-8"))
+    rep = read_json(report_path)
+    ver = read_json(verdict_path)
     return {
         "schema": "skirt_binding_gate_card2/1",
         "gate": ver["gate"], "gate_rev": ver["gate_rev"],

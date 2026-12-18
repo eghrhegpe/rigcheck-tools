@@ -24,8 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_routes():
-    with open(os.path.join(HERE, "skirt_routes.json"), encoding="utf-8") as f:
-        return json.load(f)
+    return read_json(os.path.join(HERE, "skirt_routes.json"))
 
 
 def _cases(doc):

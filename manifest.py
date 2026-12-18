@@ -436,8 +436,7 @@ def _sc_history(old, block, limit=10):
 def load(p):
     if not p or not os.path.exists(p):
         return None
-    with open(p, encoding="utf-8") as f:
-        return json.load(f)
+    return read_json(p)
 
 def _fsha(p):
     """交付件在**固化这一刻**的内容指纹（分块读，纯 stdlib）。
@@ -484,8 +483,7 @@ def _part_map_check_block(glb, map_ptr, out_path):
         _die("PART_MAP_FAIL: %s（%s）——重导后先核对映射并升 map_rev，再重跑 deliver"
              % (map_ptr, codes))
     try:
-        with open(mp_path, encoding="utf-8") as fh:
-            map_rev = json.load(fh).get("map_rev")
+        map_rev = read_json(mp_path).get("map_rev")
     except (OSError, ValueError):
         map_rev = None
     return {

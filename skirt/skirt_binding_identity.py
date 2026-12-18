@@ -13,6 +13,10 @@
     · skeleton 不变 ≠ 协议兼容。权重变过，姿态响应/跟随输入/穿透读数都要重测。
     · binding_revision 必须进工况身份块，不许只靠外层文件 sha256 间接表达。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -109,7 +113,7 @@ def main():
 
     rc = 0
     if a.check:
-        lock = json.load(open(a.check, encoding="utf-8"))
+        lock = read_json(a.check)
         checks = {
             "sha256": (doc["sha256"], lock.get("sha256")),
             "skeleton_identity": (doc["skeleton"]["identity"], lock.get("skeleton_identity")),

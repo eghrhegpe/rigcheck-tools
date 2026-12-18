@@ -11,6 +11,10 @@
 
 装订期断言：修复后必须 B01–B08 全 PASS，且 cloth 的 thigh 质量不得因裁剪塌掉。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -29,8 +33,8 @@ def sha(p):
 
 
 def gate_block(rep_path, ver_path):
-    rep = json.load(open(rep_path, encoding="utf-8"))
-    ver = json.load(open(ver_path, encoding="utf-8"))
+    rep = read_json(rep_path)
+    ver = read_json(ver_path)
     return {
         "asset": rep["asset"],
         "verdict": ver["verdict"],
@@ -51,9 +55,9 @@ def main():
     R = a.raw
     orig = gate_block(os.path.join(R, "bg_orig.json"), os.path.join(R, "bgv_orig.json"))
     fixed = gate_block(os.path.join(R, "bg_fixed.json"), os.path.join(R, "bgv_fixed.json"))
-    side = json.load(open(os.path.join(R, "side_apply4.json"), encoding="utf-8"))
-    t_naive = json.load(open(os.path.join(R, "trim_naive.json"), encoding="utf-8"))
-    t_prot = json.load(open(os.path.join(R, "trim_protect_thigh.json"), encoding="utf-8"))
+    side = read_json(os.path.join(R, "side_apply4.json"))
+    t_naive = read_json(os.path.join(R, "trim_naive.json"))
+    t_prot = read_json(os.path.join(R, "trim_protect_thigh.json"))
 
     assert fixed["verdict"] == "PASS", fixed["verdict"]
     assert all(r["status"] in ("PASS", "SKIP") for r in fixed["rules"])

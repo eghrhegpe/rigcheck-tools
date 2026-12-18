@@ -27,7 +27,7 @@
 `--codes` 给 `orient_audit` 的 face_codes（V/I/J/U 字符串），用来分组统计。
 `--render` 额外出「开/关背面剔除」两组四视图，供像素级对比。
 """
-import json
+
 import math
 import os
 import sys
@@ -39,7 +39,7 @@ from mathutils.bvhtree import BVHTree
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv
 from core.view_cam import new_ortho_camera, place_cam, view_setup
@@ -137,8 +137,7 @@ def probe(src, outdir, tag, dirs=12, codes=None, render=False, zup=True):
     groups = {"ALL": list(range(len(F)))}
     cs_list = None
     if codes:
-        with open(codes, "r", encoding="utf-8") as f:
-            cs = json.load(f)["codes"]
+        cs = read_json(codes)["codes"]
         cs_list = cs if len(cs) == len(F) else None
         if cs_list:
             for ch, name in (("V", "class_V"), ("I", "class_I"), ("J", "class_J"), ("U", "class_U")):
@@ -212,8 +211,7 @@ def pair_probe(src, faces_json, outdir, tag, reach_mm=6.0):
     法向相反、距离 0.3–3 mm 的面；真反绕的外露片则前方是空的（撞到远处的东西或什么都不撞）。
     """
     V, F = load_obj(src)
-    with open(faces_json, "r", encoding="utf-8") as f:
-        want = [int(x) for x in json.load(f)["faces"]]
+    want = [int(x) for x in read_json(faces_json)["faces"]]
     tri, tri_of = [], []
     for fi, f in enumerate(F):
         for i in range(1, len(f) - 1):

@@ -22,7 +22,10 @@ NO_MEASURE 指 `--objs` 里一个对象都没找到（全 SKIP）——此时没
 """
 from __future__ import annotations
 
-import json
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import os
 import sys
 
@@ -216,8 +219,7 @@ if OPTS["--md"]:
 
 rc = 0
 if OPTS["--expect"]:
-    with open(OPTS["--expect"]) as fh:
-        expected = json.load(fh)
+    expected = read_json(OPTS["--expect"])
     diffs = RP.compare(rep, expected)
     for obj, face, want, got in diffs:
         print("EXPECT|%s|%s|face=%s|want=%s|got=%s|DIFF" % (TAG, obj, face, want, got))

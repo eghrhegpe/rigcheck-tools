@@ -13,6 +13,10 @@
   blender -b x.blend -P part_sweep.py -- --out shots/partsweep \
       [--pose "DEF-upper_arm.L:y:-90"] [--min-verts 50] [--res 180x240] [--pairs 4]
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import os
 import os as _os
@@ -68,7 +72,7 @@ ALL_MESHES = [o for o in bpy.data.objects if o.type == "MESH" and _bound(o, ARM)
 MESHES = [o for o in ALL_MESHES if len(o.data.vertices) >= MINV]
 if FROM_JSON:
     # 只扫体检报过的件：把 `run.py response --out` 的 JSON 接进来，省得到 72 件里人肉找
-    doc = json.load(open(FROM_JSON, encoding="utf-8"))
+    doc = read_json(FROM_JSON)
     # 默认只捞"错绑/袖子"这两类硬信号；`rigid` 噪声大（短骨/跨关节件 R 天生低），要它另开开关
     with_rigid = opt("--with-rigid", "0") != "0"
     hit = {r["part"] for r in doc.get("parts", [])

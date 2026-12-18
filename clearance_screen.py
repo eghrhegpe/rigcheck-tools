@@ -41,7 +41,6 @@ from __future__ import annotations
 from proc_io import read_json  # noqa: E402
 
 import csv
-import json
 import os
 import subprocess
 import sys
@@ -234,8 +233,7 @@ def _run_clearance_apply(base, dst, args_list, json_path):
     if p.returncode != 0:
         return None, (p.stdout or "") + (p.stderr or "")
     try:
-        with open(json_path, encoding="utf-8") as f:
-            return json.load(f), ""
+        return read_json(json_path), ""
     except Exception as e:  # noqa: BLE001
         return None, "clearance_apply JSON 读不出：%s" % e
 

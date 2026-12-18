@@ -12,6 +12,10 @@
 
 用法：python3 _rigcheck/baselines/g1/build_strata.py [--root /home/user/dev/AI-3d-model-library]
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import glob
 import json
@@ -46,7 +50,7 @@ def main():
 
     files, parts = [], []
     for p in glob.glob(os.path.join(root, "_rigcheck/reports/part/*/*_parts.json")):
-        d = json.load(open(p))
+        d = read_json(p)
         ps = d.get("parts") or []
         if not ps:
             continue

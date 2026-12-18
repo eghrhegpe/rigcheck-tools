@@ -223,8 +223,7 @@ def draw_info(d, info, box, fonts):
         ref = info.get("selfcheck")
         if ref:
             try:
-                with open(ref, encoding="utf-8") as f:
-                    views = json.load(f).get("views") or {}
+                views = read_json(ref).get("views") or {}
             except (OSError, ValueError):
                 views = {}
     # 没有几何读数（如 bind_views：单格标题自带 max mm）就不画空表头，省掉一行误导
@@ -631,8 +630,7 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
     tiles = 0
     if index_path:
         try:
-            with open(index_path, encoding="utf-8") as f:
-                tiles = len((json.load(f) or {}).get("rows") or [])
+            tiles = len((read_json(index_path) or {}).get("rows") or [])
         except (OSError, ValueError):
             tiles = 0
     row = {"ts": datetime.now().isoformat(timespec="seconds"),

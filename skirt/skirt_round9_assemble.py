@@ -14,6 +14,10 @@
     · 单侧件交叉质量 = 0；包裹件必须带 WRAPPED_GARMENT_MULTI_SIDE_DRIVE；
     · 骨架/几何身份在修复前后相同，权重身份必须不同。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -38,10 +42,10 @@ def main():
     ap.add_argument("--repaired", required=True)
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
 
-    side = json.load(open(os.path.join(a.raw, "side_v2.json"), encoding="utf-8"))
-    trim_prot = json.load(open(os.path.join(a.raw, "trim2_protect_thigh.json"), encoding="utf-8"))
-    trim_nv = json.load(open(os.path.join(a.raw, "trim2_naive.json"), encoding="utf-8"))
-    id_or, id_v2 = (json.load(open(os.path.join(a.raw, n), encoding="utf-8"))
+    side = read_json(os.path.join(a.raw, "side_v2.json"))
+    trim_prot = read_json(os.path.join(a.raw, "trim2_protect_thigh.json"))
+    trim_nv = read_json(os.path.join(a.raw, "trim2_naive.json"))
+    id_or, id_v2 = (read_json(os.path.join(a.raw, n))
                     for n in ("id_orig.json", "id_v2.json"))
 
     assert side["reversibility"]["mismatch_count"] == 0, side["reversibility"]

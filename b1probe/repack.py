@@ -13,6 +13,10 @@
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import json
 from pathlib import Path
@@ -25,7 +29,10 @@ if str(_ROOT) not in _sys.path:
 from core.topo import components as _components  # noqa: E402  并查集唯一实现
 from PIL import Image  # noqa: E402
 
-from . import atlas as atlas_mod
+try:
+    from . import atlas as atlas_mod
+except ImportError:
+    from b1probe import atlas as atlas_mod
 
 # 新的 cell 布局；eyeL/eyeR 用下方大 cell，其余 10 件用上方 5×2
 NEW_CELLS = {
@@ -242,7 +249,7 @@ def _shift_cell(cell_img, meta, dy):
 
 
 def repack(obj_path, atlas_path, parts_path, out_obj, out_atlas, eye_scale=1.6, eye_shift=0):
-    parts = json.load(open(parts_path))["parts"]
+    parts = read_json(parts_path)["parts"]
     v, vt, f = _parse_obj(obj_path)
     img = Image.open(atlas_path).convert("RGB")
     new = Image.new("RGB", img.size, (245, 245, 245))

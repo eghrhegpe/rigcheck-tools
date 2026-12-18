@@ -12,8 +12,11 @@
 
 用法：$RIGCHECK_BLENDER -b --factory-startup -P probe_b24_bind_audit_ab.py -- <asset.glb> [...]
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import importlib
-import json
 import os
 import subprocess
 import sys
@@ -62,8 +65,7 @@ def run(mod, glb, tag):
         pass
     if not os.path.exists(out):
         return None
-    with open(out, encoding="utf-8") as f:
-        return json.load(f)
+    return read_json(out)
 
 
 def main():

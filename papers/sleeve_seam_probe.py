@@ -25,6 +25,10 @@
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import json
 import os
 import sys
@@ -175,7 +179,7 @@ def main(argv=None) -> int:
             fp = "%s/%s%s" % (base, part, ext)
             if not os.path.exists(fp):
                 continue
-            d = json.load(open(fp, encoding="utf-8"))
+            d = read_json(fp)
             c = d["criteria"]["C_elbow_axis"]
             rows.append((c["share_sleeve"], part, d["verts"], d["uv_islands"],
                          c["cross_edges"], c["seam_mm"]))

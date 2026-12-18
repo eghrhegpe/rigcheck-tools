@@ -21,6 +21,10 @@
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -130,8 +134,7 @@ def load_meta(store, name):
     if not os.path.isfile(p):
         return None, "基线不存在：%s（先跑 accept）" % os.path.dirname(p)
     try:
-        with open(p, encoding="utf-8") as fh:
-            return json.load(fh), ""
+        return read_json(p), ""
     except (OSError, ValueError) as e:
         return None, "基线不可读：%s" % e
 
