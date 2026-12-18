@@ -184,3 +184,60 @@ def atlas_texel_stats(V, VT, F, FT, groups, res=2048, unit_to_mm=1000.0, pads=(1
         out['interior_ratio_pad%d' % pad] = (px / filled if filled else 0.0)
         out['effective_uv_area_pad%d' % pad] = px / float(res * res)
     return out
+
+
+def mip_bleed_stats(VT, F, FT, groups=None, res=2048, radii=(1, 2, 4, 8, 16), dilate=0):
+    """chart ID 栅格化后的 mip 串色审计：统计不同 chart 在不同像素偏移下的相邻像素对。
+
+    - 每个 chart 用唯一非零 ID 填充（后画覆盖先画，与栅格化顺序一致）；
+    - 对每个偏移 r，在 (0,r)/(r,0)/(r,r)/(r,-r) 四个方向采样像素对，仅统计两端都非零且 chart 不同的对；
+    - bleed_rate = 串色像素对数 / 任一非零像素对数；另返回去重 chart 对数；
+    - dilate>0 时先对 ID 图做方形膨胀（0 像素半径），用于模拟 mip 滤波前/后的边界串色。
+    返回 dict(res, charts, coverage, mip_bleed={str(r): {bleed_pixel_pairs, bleed_unique_chart_pairs, bleed_rate}})。
+    """
+    from PIL import Image, ImageDraw
+    from uv import uv_injectivity as inj
+    VT = np.asarray(VT, float)
+    if groups is None:
+        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    N = int(res); P = N - 1
+    if N < 2:
+        raise ValueError('res must be >= 2')
+    img = Image.new('I', (N, N), 0); dr = ImageDraw.Draw(img)
+    for gi, faces in enumerate(groups):
+        for fi in faces:
+            pts = [(float(VT[int(t), 0]) * P, float(VT[int(t), 1]) * P) for t in FT[int(fi)]]
+            if len(pts) >= 3:
+                dr.polygon(pts, fill=int(gi) + 1)
+    ids = np.array(img, dtype=np.int64)
+    if dilate and int(dilate) > 0:
+        from scipy import ndimage
+        k = 2 * int(dilate) + 1
+        # 用最近 chart ID 填洞的简化膨胀：对非零区域做最大值滤波（保持 chart 归属近似）
+        filled = ndimage.grey_dilation(ids, size=(k, k))
+        ids = np.where(ids > 0, ids, filled)
+    coverage = float(np.mean(ids > 0))
+    ng = len(groups) + 1
+    out = {}
+    for r in radii:
+        r = int(r)
+        if r <= 0:
+            raise ValueError('radii must be positive integers')
+        cnt = 0; tot = 0; pairs = set()
+        for dy, dx in ((0, r), (r, 0), (r, r), (r, -r)):
+            if dy >= N or abs(dx) >= N:
+                continue
+            a = ids[:N - dy, :N - dx] if dx >= 0 else ids[:N - dy, -dx:]
+            b = ids[dy:, dx:] if dx >= 0 else ids[dy:, :N + dx]
+            if a.size == 0:
+                continue
+            mask = (a > 0) & (b > 0) & (a != b)
+            cnt += int(mask.sum())
+            tot += int(((a > 0) | (b > 0)).sum())
+            if mask.any():
+                lo = np.minimum(a[mask], b[mask]); hi = np.maximum(a[mask], b[mask])
+                for key in np.unique(lo * ng + hi):
+                    pairs.add(int(key))
+        out[str(r)] = dict(bleed_pixel_pairs=int(cnt), bleed_unique_chart_pairs=len(pairs),
+                           bleed_rate=round(cnt / max(tot, 1), 6))
+    return dict(res=N, charts=len(groups), coverage=round(coverage, 5), mip_bleed=out)
