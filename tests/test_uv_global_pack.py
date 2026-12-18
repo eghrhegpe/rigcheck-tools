@@ -323,6 +323,55 @@ def test_density_weights_from_regions_and_select_faces_in_bbox():
             pass
     print('OK density_weights_from_regions_and_select_faces_in_bbox', r['weights'], r2['weights'], r3['weights'])
 
+def _chart_with_tolerance_pinned_sliver():
+    """单 chart：正常三角 area2=0.2 + 一个 area2=1.2e-12 的细条三角（刚好在 1e-12 阈之上）。"""
+    VT = np.array([[0.0, 0.0], [0.5, 0.0], [0.5, 0.4], [0.5 + 6e-12, 0.4], [0.5, 0.6]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_calibrate_guard_keeps_chart_legal_under_uniform_shrink():
+    V, VT, F, FT = _chart_with_tolerance_pinned_sliver()
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(groups) == 1, groups
+    tol = 1e-12
+    raw = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.009)
+    assert raw['scales'][0] < 0.4, raw['scales']          # 单 chart：s = sqrt(tgt/tot) = 0.3
+    assert not LG.exact_legal(inj.audit_faces(V, raw['VT'], F, raw['FT'], groups[0], include_pairs=False)), 'baseline 应该复现退化'
+    g = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.009,
+                                   guard_legal=True, area_tol=tol, guard_safety=1.05)
+    assert g['scales'][0] > raw['scales'][0], (g['scales'], raw['scales'])
+    assert g['clamped_charts'] == [0] and g['clamp_reasons'][0] == 'tolerance_floor', g['clamp_reasons']
+    r = inj.audit_faces(V, g['VT'], F, g['FT'], groups[0], include_pairs=False)
+    assert LG.exact_legal(r), r
+    # 守卫只抬不压：s 不应超过“按目标密度算出的 s”以外的值
+    assert g['scales'][0] <= 1.0
+    # 关闭守卫时行为与基线完全一致
+    off = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.009, guard_legal=False)
+    assert np.allclose(off['VT'], raw['VT']) and off['scales'] == raw['scales']
+    print('OK calibrate_guard_keeps_chart_legal_under_uniform_shrink', g['scales'], raw['scales'])
+
+
+def test_calibrate_guard_caps_canvas_oversize_chart():
+    # 单 chart bbox 0.6 宽，目标要求放大 ~2 倍 -> 守卫应钳到 0.95/0.6
+    VT = np.array([[0.0, 0.0], [0.6, 0.0], [0.6, 0.1], [0.0, 0.1]], float)
+    V = np.c_[VT * 0.5, np.zeros(4)]
+    F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    raw = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.5)
+    assert raw['scales'][0] > 1.5, raw['scales']
+    bounded = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.5,
+                                        guard_canvas=True, canvas_limit=0.95)
+    assert abs(bounded['scales'][0] - 0.95 / 0.6) < 1e-9, bounded['scales']
+    assert bounded['clamp_reasons'][0] == 'canvas_cap'
+    pts = np.asarray(bounded['VT'], float)
+    assert np.ptp(pts[:, 0]) <= 0.95 + 1e-9
+    print('OK calibrate_guard_caps_canvas_oversize_chart', bounded['scales'], raw['scales'])
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):

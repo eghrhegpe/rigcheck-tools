@@ -127,7 +127,26 @@ def t_missing_uv_corners_raise_clear_error():
             assert 'UV' in str(e) and '-1' in str(e), str(e)
     print('OK missing_uv_corners_raise_clear_error')
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback]
+
+def t_audit_zero_tol_rel_is_scale_invariant():
+    """zero_tol_rel 给定时退化判定随 chart 面积同比缩放，缩放不改变合法性结论。"""
+    VT = np.array([[0.0, 0.0], [0.5, 0.0], [0.5, 0.4], [0.5 + 6e-12, 0.4], [0.5, 0.6]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    faces = [0, 1]
+    abs_small = inj.audit_faces(V, VT * 0.3, F, FT, faces, zero_tol=1e-12, include_pairs=False)
+    assert abs_small['degenerate_triangles'] == 1, abs_small['degenerate_triangles']
+    rel = 1e-12 / 0.1
+    big = inj.audit_faces(V, VT, F, FT, faces, zero_tol=1e-12, zero_tol_rel=rel, include_pairs=False)
+    small = inj.audit_faces(V, VT * 0.3, F, FT, faces, zero_tol=1e-12, zero_tol_rel=rel, include_pairs=False)
+    assert big['degenerate_triangles'] == 0 and small['degenerate_triangles'] == 0, (big['degenerate_triangles'], small['degenerate_triangles'])
+    assert abs(big['zero_tol_eff'] - 1e-12) < 2e-13 and abs(small['zero_tol_eff'] - 9e-14) < 2e-14, (big['zero_tol_eff'], small['zero_tol_eff'])
+    assert inj.audit_faces(V, VT, F, FT, faces, include_pairs=False)['degenerate_triangles'] == 0
+    print('OK audit_zero_tol_rel_is_scale_invariant', big['zero_tol_eff'], small['zero_tol_eff'])
+
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

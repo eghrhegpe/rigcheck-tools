@@ -200,13 +200,25 @@ def face_orientation_parity(F, faces):
     reversed_faces = {fi for fi, p in par.items() if p == 1}
     return par, bad, nonman, reversed_faces, comps
 
-def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12, include_pairs=True):
+def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                include_pairs=True, zero_tol_rel=None):
     """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。"""
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
     require_uv_corners(FT, faces)
     tris = triangle_faces(VT, F, FT, faces)
+    # zero_tol_rel：把退化阈值改为与 chart 自身 UV 面积成比例（绝对面积门槛的尺度不变替代），
+    # 使“同一份 UV 等比缩放前后的合法性结论”保持一致；None 时保持纯绝对阈值语义。
+    if zero_tol_rel is not None:
+        _rel = float(zero_tol_rel)
+        if _rel < 0:
+            raise ValueError('zero_tol_rel must be >= 0')
+        _Aabs = float(sum(t['area'] for t in tris))
+        zero_tol_eff = _rel * _Aabs if (_Aabs > 0.0 and _rel > 0.0) else float(zero_tol)
+    else:
+        zero_tol_eff = float(zero_tol)
+    zero_tol = zero_tol_eff
     flipped_tri = [i for i, t in enumerate(tris) if t['area2'] < -zero_tol]
     deg_tri = [i for i, t in enumerate(tris) if abs(t['area2']) <= zero_tol]
     par, bad_edges, nonman_edges, reversed_winding, edge_comps = face_orientation_parity(F, faces)
@@ -240,7 +252,8 @@ def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e
             if t['face'] in flipped_faces:
                 p = [V[int(v)] for v in t['vid3']]
                 flip_area += 0.5 * float(np.linalg.norm(np.cross(p[1]-p[0], p[2]-p[0])))
-    out = dict(faces=len(faces), triangles=len(tris), flipped_faces=len(flipped_faces),
+    out = dict(faces=len(faces), triangles=len(tris), zero_tol_eff=float(zero_tol_eff), zero_tol_rel=zero_tol_rel,
+               flipped_faces=len(flipped_faces),
                flipped_triangles=len(flipped_tri), degenerate_triangles=len(deg_tri),
                mixed_sign_faces=len(mixed_faces), total_signed_area=total_signed,
                total_abs_area=total_abs, whole_island_mirrored=bool(len(tris) > 0 and total_signed < 0.0),

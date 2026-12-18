@@ -871,13 +871,13 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
 
 
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                      include_pairs=True, max_pairs=200000):
+                      include_pairs=True, max_pairs=200000, zero_tol_rel=None):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。"""
     groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     agg = collections.Counter(); bad = []
     for ci, faces in enumerate(groups):
         r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                            include_pairs=include_pairs)
+                            include_pairs=include_pairs, zero_tol_rel=zero_tol_rel)
         for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
                   'overlap_pairs', 'canonical_whole_island_mirrored'):
             agg[k] += int(r[k])

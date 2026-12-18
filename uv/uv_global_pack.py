@@ -67,7 +67,9 @@ def _rot_matrix(angle_deg):
     return np.array([[ca, -sa], [sa, ca]], float)
 
 
-def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, density_weights=None):
+def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, density_weights=None,
+                            guard_legal=False, guard_canvas=False, area_tol=1e-12,
+                            canvas_limit=0.95, guard_safety=1.05):
     """按 chart 做均匀缩放，把各 chart 的 3D 面积 / UV 面积密度标定到基础目标值 × 权重。
 
     用于把“各部件独立归一化/来源不同尺度”的 chart 喂给零缩放 `pack_charts_global` 之前，
@@ -78,9 +80,14 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     Σ(area3_i / weight_i) / target_uvarea 求出，使非退化 chart 的总 UV 面积满足预算。
     每个 chart 围绕自身 UV 质心缩放，输出重建为 chart 独立 VT/FT；退化 chart（3D 或 UV
     面积为 0）保持 scale=1 并记入 degenerate_charts，其 target_densities 为 None。
-    返回 dict(VT, FT, groups, scales, densities_before, densities_after, target_density,
+    guard_legal：给每个 chart 的 scale 设下界 sqrt(area_tol*guard_safety^2 / min|area2|)，避免等比缩小把
+    “刚好在绝对退化阈值之上”的微三角压到阈值以下（合法 chart 变非法）；guard_canvas：设上界
+    canvas_limit / 该 chart UV bbox 长边，避免放大后 bbox 超画布。被钳制的 chart 记入
+    clamped_charts / clamp_reasons（'tolerance_floor' | 'canvas_cap' | 'unfixable'）。
+    两者默认 False，保持旧的纯密度归一语义。
+    返回 dict(VT, FT, groups, scales, scales_unguarded, densities_before, densities_after, target_density,
               target_densities, density_weights, area3_total, uvarea_before, uvarea_after,
-              degenerate_charts)。
+              degenerate_charts, clamped_charts, clamp_reasons)。
     """
     VT = np.asarray(VT, float)
     if groups is None:
@@ -103,12 +110,15 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     payloads = []
     area3s = []
     uvareas = []
+    amins = []      # 每 chart 最小 |signed area2|（三角形扇形）
+    maxdims = []    # 每 chart UV bbox 长边
     for ci, faces in enumerate(groups):
         if not faces:
             raise ValueError('empty chart %d' % ci)
         nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
         a3 = 0.0
         auv = 0.0
+        amin = None
         for fi in faces:
             f = [int(v) for v in F[fi]]
             ft = [int(t) for t in FT[fi]]
@@ -116,11 +126,16 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
             uv = VT[[int(t) for t in ft]]
             for k in range(1, len(f) - 1):
                 a3 += 0.5 * float(np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0])))
-                auv += 0.5 * abs(float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
-                                       - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0])))
+                a2 = float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
+                           - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0]))
+                auv += 0.5 * abs(a2)
+                amin = abs(a2) if amin is None else min(amin, abs(a2))
         payloads.append((nodes, VTl, FTl))
         area3s.append(a3)
         uvareas.append(auv)
+        amins.append(float(amin if amin is not None else 0.0))
+        md = float(np.max(np.ptp(VTl, axis=0))) if len(VTl) else 0.0
+        maxdims.append(md)
     tot_a3 = float(sum(area3s))
     tot_uv = float(sum(uvareas))
     if tot_a3 <= 1e-18:
@@ -142,6 +157,9 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     dens_after = []
     target_densities = []
     degenerate = []
+    scales_unguarded = []
+    clamped = []
+    clamp_reasons = {}
     for ci, (nodes, VTl, FTl) in enumerate(payloads):
         a3 = area3s[ci]
         auv = uvareas[ci]
@@ -158,6 +176,24 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
             dens_before.append(None)
             dens_after.append(None)
             target_densities.append(None)
+        s_raw = float(s)
+        if (guard_legal or guard_canvas) and a3 > 1e-18 and auv > 1e-18:
+            reason = None
+            if guard_legal and amins[ci] > 0.0:
+                s_min = math.sqrt(float(area_tol) * (float(guard_safety) ** 2) / amins[ci])
+                if s < s_min:
+                    s = s_min
+                    reason = 'tolerance_floor'
+            if guard_canvas and maxdims[ci] > 0.0:
+                s_cap = float(canvas_limit) / maxdims[ci]
+                if s > s_cap:
+                    s = s_cap
+                    reason = 'canvas_cap' if reason is None else 'unfixable'
+            if s != s_raw:
+                clamped.append(ci)
+                clamp_reasons[ci] = reason or 'clamped'
+                dens_after[-1] = float(a3 / (auv * s * s))
+        scales_unguarded.append(s_raw)
         scales.append(float(s))
         cent = VTl.mean(0)
         VTn = (VTl - cent) * s + cent
@@ -173,6 +209,8 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
                 target_density=float(T), target_densities=target_densities,
                 density_weights=weights, area3_total=tot_a3,
                 uvarea_before=tot_uv, uvarea_after=uvarea_after,
+                scales_unguarded=scales_unguarded, clamped_charts=clamped,
+                clamp_reasons={int(k): v for k, v in clamp_reasons.items()},
                 degenerate_charts=degenerate)
 
 
