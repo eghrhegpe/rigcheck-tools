@@ -38,13 +38,14 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
 
     python _rigcheck/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR
         [--labels v1,v2,...] [--uv-dir UVGEN_DIR] [--reuse] [--no-si]
-        [--cluster-line-mm 5] [--radius-mm 10] [--dirs 8] [--json PATH]
+        [--cluster-line-mm 5] [--radius-mm 10] [--dirs 8] [--json PATH] [--title 资产名]
 
 产物（OUTDIR）：`atlas_00_overview.png`、`atlas_01_self_intersect_depth.png`、
 `atlas_01b_self_intersect_zoom.png`、`atlas_02_topology_defects.png`、
 `atlas_03_components.png`、`atlas_04_uv_hotspot.png`、`atlas_05_deep_clusters_visibility.png`、
-`atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）；
-缓存 `OUTDIR/_cache/<label>.pkl`。
+`atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）、
+`atlas_report.md`（同批读数的文字版摘要：分维度表 + 热点带 + Top 簇 + 图索引）；缓存 `OUTDIR/_cache/<label>.pkl`。
+`--title` 给资产/批次名，写进每张图标题与报告大标题。
 """
 from __future__ import annotations
 
@@ -522,6 +523,10 @@ def _grid(ncols, nrows=2, panel_h=5.2):
     return plt, fig, axes
 
 
+def _with_title(title, body):
+    return f"{title} · {body}" if title else body
+
+
 def _si_colors(d):
     cols = _gray_colors(len(d["F"]))
     pd = d["poly_depth"]
@@ -533,7 +538,7 @@ def _si_colors(d):
     return cols
 
 
-def fig_si(data, labels, out):
+def fig_si(data, labels, out, title=""):
     plt, matplotlib = _pyplot()
     from matplotlib.colors import BoundaryNorm, ListedColormap
     bins = [0.5, 2, 5, 20, 1e9]
@@ -541,10 +546,10 @@ def fig_si(data, labels, out):
     norm = BoundaryNorm(bins, len(DEPTH_COLS))
     n = len(labels)
     _p, fig, axes = _grid(n)
-    fig.suptitle("图 1｜P1 几何可用性 · 自穿模深度空间定位（逐多边形 max 穿透深度 mm）",
+    fig.suptitle(_with_title(title, "图 1｜P1 几何可用性 · 自穿模深度空间定位（逐多边形 max 穿透深度 mm）"),
                  fontsize=18, fontweight="bold", y=0.975)
     fig.text(0.015, 0.925,
-             "深红=≥20mm（v1 阻断线）｜橙红 5–20｜橙 2–5｜浅黄 0.5–2｜灰 无穿模；"
+             "深红=≥20mm（深穿阻断线）｜橙红 5–20｜橙 2–5｜浅黄 0.5–2｜灰 无穿模；"
              "法向深度，来自 self_intersect 全量证据 → 三角扇折回多边形取 max",
              fontsize=10.5, color="#444")
     for j, lab in enumerate(labels):
@@ -573,7 +578,7 @@ def fig_si(data, labels, out):
     plt.close(fig)
 
 
-def fig_si_zoom(data, labels, out, band=None):
+def fig_si_zoom(data, labels, out, band=None, title=""):
     plt, matplotlib = _pyplot()
     from matplotlib.colors import BoundaryNorm, ListedColormap
     if band is None:
@@ -596,7 +601,7 @@ def fig_si_zoom(data, labels, out, band=None):
     n = len(labels)
     _p, fig, axes = _grid(n, nrows=2, panel_h=3.4)
     fig.subplots_adjust(top=0.80)
-    fig.suptitle(f"图 1b｜P1 自穿模 · 深穿嫌疑带放大（y {band[0]:.2f}–{band[1]:.2f}）",
+    fig.suptitle(_with_title(title, f"图 1b｜P1 自穿模 · 深穿嫌疑带放大（y {band[0]:.2f}–{band[1]:.2f}）"),
                  fontsize=17, fontweight="bold", y=0.965)
     fig.text(0.015, 0.905, "同一坐标窗口裁切，同版同尺度；色标同 图1（≥20mm 深红为 SELF_INTERSECT 阻断线）",
              fontsize=10.5, color="#444")
@@ -623,12 +628,14 @@ def fig_si_zoom(data, labels, out, band=None):
     plt.close(fig)
 
 
-def fig_cluster_visibility(data, labels, out):
+def fig_cluster_visibility(data, labels, out, title=""):
     """图 5：深穿簇落点 + 可见性（红圈=外露，蓝叉=隐藏；圈径 ∝ √pairs；字=最深 mm）。"""
     plt, _ = _pyplot()
     n = len(labels)
     _p, fig, axes = _grid(n)
-    fig.suptitle("图 5｜P1+ 深穿簇落点 × 可见性（射线第一命中口径，簇半径见汇总）",
+    _rad = (data[labels[0]].get("si") or {}).get("radius_mm", DEFAULT_RADIUS_MM)
+    _lin = (data[labels[0]].get("si") or {}).get("cluster_line_mm", DEFAULT_CLUSTER_LINE_MM)
+    fig.suptitle(_with_title(title, f"图 5｜P1+ 深穿簇落点 × 可见性（≥{_lin:g}mm，簇半径 {_rad:g}mm，射线第一命中口径）"),
                  fontsize=18, fontweight="bold", y=0.975)
     fig.text(0.015, 0.925,
              "只画 ≥线深穿的空间簇（复用 si_cluster.cluster_points）；红圈=可见面≥50%（外露）｜蓝叉=<50%（藏内侧）"
@@ -656,9 +663,18 @@ def fig_cluster_visibility(data, labels, out):
                 if (~vis).any():
                     ax.scatter(np.asarray(px)[~vis], np.asarray(py)[~vis], s=sz[~vis], marker="x",
                                c="#1f4e9c", linewidths=1.4, zorder=5)
-                for c in sorted(sel, key=lambda z: -z["depth_max_mm"])[:3]:
-                    ax.annotate(f"{c['depth_max_mm']:.0f}mm", (c["center_mm"][2] / -1000.0 if view == "front" else c["center_mm"][2] / 1000.0, c["center_mm"][1] / 1000.0),
-                                xytext=(4, 3), textcoords="offset points", fontsize=7.5, color="#222")
+                placed = []
+                for c in sorted(sel, key=lambda z: -z["depth_max_mm"]):
+                    if len(placed) >= 3:
+                        break
+                    cx = c["center_mm"][2] / (-1000.0 if view == "front" else 1000.0)
+                    cy = c["center_mm"][1] / 1000.0
+                    if any((cx - qx) ** 2 + (cy - qy) ** 2 < 0.06 ** 2 for qx, qy in placed):
+                        continue  # 邻近重复标注会叠字，只留更深的那簇
+                    placed.append((cx, cy))
+                    ax.annotate(f"{c['depth_max_mm']:.0f}mm", (cx, cy),
+                                xytext=(4, 3), textcoords="offset points", fontsize=7.5, color="#222",
+                                bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.72))
             if i == 0:
                 ax.set_title(
                     f"{lab} · front\n≥{s.get('cluster_line_mm', 5):.0f}mm 对 {v.get('pairs', 0)}（可见 {v.get('visible', 0)}"
@@ -672,12 +688,12 @@ def fig_cluster_visibility(data, labels, out):
     plt.close(fig)
 
 
-def fig_topo(data, labels, out):
+def fig_topo(data, labels, out, title=""):
     plt, matplotlib = _pyplot()
     from matplotlib.patches import Patch
     n = len(labels)
     _p, fig, axes = _grid(n)
-    fig.suptitle("图 2｜P2 布线拓扑 · 逐面缺陷定位（四边面几何畸变，来自 core.quadq）",
+    fig.suptitle(_with_title(title, "图 2｜P2 布线拓扑 · 逐面缺陷定位（四边面几何畸变，来自 core.quadq）"),
                  fontsize=18, fontweight="bold", y=0.975)
     fig.text(0.015, 0.925,
              "浅黄 warp 30–60°｜橙 60–90°｜红 >90° 折面｜蓝 翻面(sj<0)｜品红 扭面(蝶形, 对边相交)｜灰 正常；"
@@ -738,11 +754,11 @@ def _draw_struct_bands(ax, d, st):
                 bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.72))
 
 
-def fig_components(data, labels, out):
+def fig_components(data, labels, out, title=""):
     plt, _ = _pyplot()
     n = len(labels)
     _p, fig, axes = _grid(n)
-    fig.suptitle("图 3｜P3 可迁移性 / P0 结构 · 连通件（焊后碎壳）随机着色定位",
+    fig.suptitle(_with_title(title, "图 3｜P3 可迁移性 / P0 结构 · 连通件（焊后碎壳）随机着色定位"),
                  fontsize=18, fontweight="bold", y=0.975)
     fig.text(0.015, 0.925,
              "每种颜色 = 一个连通壳（不做语义分类）；同色成片=结构完整，五颜六色=碎件；"
@@ -779,7 +795,7 @@ def fig_components(data, labels, out):
     plt.close(fig)
 
 
-def fig_uv(data, labels, out):
+def fig_uv(data, labels, out, title=""):
     plt, matplotlib = _pyplot()
     from matplotlib.colors import LogNorm, LinearSegmentedColormap
     cmap = LinearSegmentedColormap.from_list("uvhot", ["#dfe7ef", "#a6cee3", "#41b6c4", "#2c7fb8", "#253494"])
@@ -788,7 +804,7 @@ def fig_uv(data, labels, out):
     norm = LogNorm(vmin=1, vmax=vmax)
     n = len(labels)
     _p, fig, axes = _grid(n)
-    fig.suptitle("图 4｜G2 UV 复杂度 · smart66 岛密度空间定位（逐面按所属壳的 UV 岛数，log 色标）",
+    fig.suptitle(_with_title(title, "图 4｜G2 UV 复杂度 · smart66 岛密度空间定位（逐面按所属壳的 UV 岛数，log 色标）"),
                  fontsize=18, fontweight="bold", y=0.975)
     fig.text(0.015, 0.925,
              "颜色越深 = 该面所在连通壳被 66° Smart UV 切出的岛越多（壳内岛数，同批同色标）；"
@@ -826,7 +842,7 @@ def fig_uv(data, labels, out):
     plt.close(fig)
 
 
-def fig_zone_matrix(data, labels, out):
+def fig_zone_matrix(data, labels, out, title=""):
     """高度带 × 版本缺陷载荷矩阵：10 条身高带 × 每版 3 列（深穿面 / 折翻扭面 / 扭面），格内数字为面数。"""
     plt, matplotlib = _pyplot()
     from matplotlib.colors import to_rgba
@@ -872,7 +888,7 @@ def fig_zone_matrix(data, labels, out):
         ax.axvline(3 * k - 0.5, color="white", lw=2.2)
     for spine in ax.spines.values():
         spine.set_visible(False)
-    fig.suptitle("图 6｜高度带 × 版本 · 缺陷载荷矩阵（格内=面数；同指标跨版同色标）",
+    fig.suptitle(_with_title(title, "图 6｜高度带 × 版本 · 缺陷载荷矩阵（格内=面数；同指标跨版同色标）"),
                  fontsize=15.5, fontweight="bold", y=0.965)
     fig.text(0.10, 0.90, "自上而下为身高从头顶到脚底；深穿面=逐多边形 max 穿透≥线深；"
                          "折/翻/扭面=fcat≥3（含扭面）；扭面=fcat=5",
@@ -907,12 +923,12 @@ def make_thumbs(data, labels, s, size=480):
             plt.close(fig)
 
 
-def fig_overview(data, labels, out, thumbs):
+def fig_overview(data, labels, out, thumbs, title=""):
     plt, _ = _pyplot()
     n = len(labels)
     fig, axes = plt.subplots(4, n, figsize=(n * 3.4, 4 * 2.6 + 1.2), dpi=120, squeeze=False)
     fig.subplots_adjust(left=0.035, right=0.985, top=0.90, bottom=0.02, wspace=0.04, hspace=0.10)
-    fig.suptitle("选版冲突维度 · 空间定位总览（front）", fontsize=19, fontweight="bold", y=0.975)
+    fig.suptitle(_with_title(title, "选版冲突维度 · 空间定位总览（front）"), fontsize=19, fontweight="bold", y=0.975)
     fig.text(0.015, 0.935,
              "每格=同一维度跨版对比；数字只给排序，图给「缺陷在哪、可不可见」｜细图见 atlas_01..05",
              fontsize=10.5, color="#444")
@@ -937,6 +953,181 @@ def fig_overview(data, labels, out, thumbs):
 
 
 # ============================================================ 编排 / CLI
+def _b(flag):
+    return "√" if flag else "×"
+
+
+def write_report(data, labels, out, title=""):
+    """把同一批数值写成可读的 atlas_report.md（图的文字版摘要，便于贴说明/评审引用）。"""
+    from proc_io import atomic_write_text
+    d0 = data[labels[0]]
+    si0 = d0.get("si") or {}
+    lines = []
+    t = title or "多版白模"
+    lines.append(f"# {t} · 选版冲突定位摘要")
+    lines.append("")
+    lines.append(f"> 由 `_rigcheck/selection_atlas.py`（REV {REV}）生成。数字给排序与定位，图给「缺陷在哪、"
+                 "露不露在明面」。只读诊断，不改闸门阈值与正式读数。")
+    lines.append("> 口径：深度 = 法向穿透深度 mm（三角扇折回多边形取 max）；可见性 = 相交三角面在 "
+                 f"{si0.get('dirs', DEFAULT_DIRS)} 个球面方向中至少一个第一命中是自己（同 `selfint_visibility`）；"
+                 f"深穿簇 = ≥{si0.get('cluster_line_mm', DEFAULT_CLUSTER_LINE_MM):g}mm 证据按 "
+                 f"{si0.get('radius_mm', DEFAULT_RADIUS_MM):g}mm 半径空间连通聚类。")
+    lines.append("")
+    lines.append("## 0. 输入")
+    for lab in labels:
+        lines.append(f"- **{lab}**：`{data[lab].get('path', '')}`")
+    lines.append("")
+
+    # 1 SI
+    lines.append("## 1. P1 自穿模（几何可用性）")
+    lines.append("")
+    lines.append("| 版本 | 对数 | ≥20mm | 5–20mm | 2–5mm | <2mm | 零深度接触 | 最深 mm | p50 / p90 mm | 同件 / 跨件 |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|")
+    for lab in labels:
+        q = data[lab].get("si")
+        if not q:
+            lines.append(f"| {lab} | — | — | — | — | — | — | — | — | — |")
+            continue
+        lines.append(f"| {lab} | {q['pairs']} | {q['deep_ge20']} | {q['mid_5_20']} | {q['2_5']} | {q['lt2']} | "
+                     f"{q.get('zero_contact', 0)} | {q['max_mm']:.1f} | {q['p50_mm']:.2f} / {q['p90_mm']:.2f} | "
+                     f"{q['same']} / {q['cross']} |")
+    lines.append("")
+
+    # 2 visibility
+    lines.append("## 2. P1+ 深穿可见性（射线第一命中）")
+    lines.append("")
+    lines.append("| 版本 | ≥线 对 | 可见 | 隐藏 | 可见比 | 簇 | 可见簇 / 隐藏簇 | ≥20mm 对 | ≥20mm 可见 | 最重可见簇 | 最重隐藏簇 |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
+    for lab in labels:
+        q = data[lab].get("si")
+        if not q:
+            lines.append(f"| {lab} | — | — | — | — | — | — | — | — | — | — |")
+            continue
+        v = (q.get("visibility") or {}).get("ge_line") or {}
+        v20 = (q.get("visibility") or {}).get("ge20") or {}
+        cl = data[lab].get("clusters") or []
+        vis_c = [c for c in cl if c["visible"]]
+        hid_c = [c for c in cl if not c["visible"]]
+        top_v = max(vis_c, key=lambda c: c["depth_max_mm"]) if vis_c else None
+        top_h = max(hid_c, key=lambda c: c["depth_max_mm"]) if hid_c else None
+
+        def _c1(c):
+            return "—" if c is None else f"{c['depth_max_mm']:.1f}mm（{c['pairs']}对，seen {c['seen_ratio']:.2f}）"
+        lines.append(f"| {lab} | {v.get('pairs', 0)} | {v.get('visible', 0)} | {v.get('hidden', 0)} | "
+                     f"{'' if v.get('visible_ratio') is None else format(v['visible_ratio'], '.1%')} | "
+                     f"{len(cl)} | {len(vis_c)} / {len(hid_c)} | {v20.get('pairs', 0)} | {v20.get('visible', 0)} | "
+                     f"{_c1(top_v)} | {_c1(top_h)} |")
+    lines.append("")
+
+    # 3 topo
+    lines.append("## 3. P2 布线拓扑（core.quadq，四边面）")
+    lines.append("")
+    lines.append("| 版本 | 判词 | 四边面 | 扭面(蝶形) | 翻面 sj<0 | 折面 >90° | 翘面 30–90° | sj_min | warp p95 |")
+    lines.append("|---|---|---|---|---|---|---|---|---|")
+    for lab in labels:
+        q = data[lab].get("topo") or {}
+        lines.append(f"| {lab} | {q.get('verdict', '—')} | {q.get('faces_quad', 0):,} | {q.get('bowtie', 0)} | "
+                     f"{q.get('flipped', 0)} | {q.get('warp_gt90', 0)} | {q.get('warp_gt30', 0) - q.get('warp_gt90', 0)} | "
+                     f"{'—' if q.get('sj_min') is None else format(q['sj_min'], '.2f')} | "
+                     f"{'—' if q.get('warp_p95') is None else format(q['warp_p95'], '.1f') + '°'} |")
+    lines.append("")
+
+    # 4 structure + components
+    lines.append("## 4. P0 结构硬裁（复用 g1_pick._structure）+ P3 连通件")
+    lines.append("")
+    lines.append("| 版本 | H1 身体整 | H2 脚独立 | H3 手↔身 | 裙独立 | body 件 | 足/膝/裙/胸主导件 | 指尖件 | 连通件 | 最大件% | top3% |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
+    for lab in labels:
+        d = data[lab]
+        st = d.get("structure") or {}
+        sh = d["comp_share"][d["comp_order"]]
+        bc = st.get("band_comp") or {}
+        band = "/".join("#%s" % bc.get(k) if bc.get(k) is not None else "—" for k in ("foot", "knee", "skirt", "chest"))
+        lines.append(f"| {lab} | {_b(st.get('H1_body_whole'))} | {_b(st.get('H2_foot_loose'))} | "
+                     f"{_b(st.get('H3_hand_on_body'))} | {_b(st.get('skirt_loose'))} | "
+                     f"#{st.get('body_comp', '—')} | {band} | #{st.get('fingertip_comp', '—')} | "
+                     f"{d['n_comp']} | {100 * sh[0]:.1f}% | {100 * sh[:3].sum():.1f}% |")
+    lines.append("")
+    lines.append("> 件号 = 图 3 随机着色里的连通件编号（最大件为灰）；H 判词与 `g1_pick.structure_of` 同源同判。")
+    lines.append("")
+
+    # 5 UV
+    lines.append("## 5. G2 UV 岛密度（smart66 对照件）")
+    lines.append("")
+    if any(data[lab].get("uv") for lab in labels):
+        lines.append("| 版本 | 总岛 | 热点壳岛数 | 热点壳面积占比 | 热点壳面占比 | 连通壳数 | 壳中位岛数 | 热点壳占全模型岛 |")
+        lines.append("|---|---|---|---|---|---|---|---|")
+        for lab in labels:
+            u = data[lab].get("uv")
+            if not u:
+                lines.append(f"| {lab} | — | — | — | — | — | — | — |")
+                continue
+            lines.append(f"| {lab} | {u['islands']:,} | {u['hot_islands']:,} | {100 * u['hot_area_share']:.1f}% | "
+                         f"{100 * u['hot_face_share']:.1f}% | {u['shells']} | {u['median_shell_islands']:.0f} | "
+                         f"{100 * u['hot_islands'] / max(1, u['islands']):.1f}% |")
+    else:
+        lines.append("（未提供 `--uv-dir`，跳过 UV 面板）")
+    lines.append("")
+
+    # 6 zone hotspots
+    lines.append("## 6. 高度带热点（每版 top3，按面数）")
+    lines.append("")
+    for lab in labels:
+        zs = data[lab].get("zones") or []
+        if not zs:
+            continue
+        if data[lab].get("si"):
+            deep = sorted([z for z in zs if (z.get("si_deep_polys") or 0) > 0],
+                          key=lambda z: -z["si_deep_polys"])[:3]
+            dtxt = "；".join(f"{z['band']}：{z['si_deep_polys']} 面（max {z['si_max_mm']:.1f}mm）" for z in deep) or "无"
+        else:
+            dtxt = "—（--no-si）"
+        top = sorted([z for z in zs if (z.get("warp90") or 0) > 0], key=lambda z: -z["warp90"])[:3]
+        ttxt = "；".join(f"{z['band']}：{z['warp90']} 面（扭 {z['bowtie']}）" for z in top) or "无"
+        lines.append(f"- **{lab}** ｜ 深穿：{dtxt} ｜ 折/翻/扭：{ttxt}")
+    lines.append("")
+
+    # 7 clusters top
+    lines.append("## 7. 最深深穿簇 Top5（每版）")
+    lines.append("")
+    lines.append("| 版本 | 簇 | 对数 | 最深 mm | 高度带(y_norm) | 位置带 | 可见面占比 | 判定 |")
+    lines.append("|---|---|---|---|---|---|---|---|")
+    for lab in labels:
+        cl = sorted(data[lab].get("clusters") or [], key=lambda c: -c["depth_max_mm"])[:5]
+        if not cl:
+            lines.append(f"| {lab} | — | — | — | — | — | — | — |")
+            continue
+        for c in cl:
+            lines.append(f"| {lab} | {c['cid']} | {c['pairs']} | {c['depth_max_mm']:.2f} | "
+                         f"{c['y_norm'][0]:.2f}–{c['y_norm'][1]:.2f} | {c['band']} | {c['seen_ratio']:.2f} | "
+                         f"{'可见' if c['visible'] else '隐藏'} |")
+    lines.append("")
+
+    # 8 图索引
+    lines.append("## 8. 图索引")
+    lines.append("")
+    lines.append("| 文件 | 内容 |")
+    lines.append("|---|---|")
+    lines.append("| `atlas_00_overview.png` | 四维总览（每行一维度 × 每列一版本，front 缩略） |")
+    lines.append("| `atlas_01_self_intersect_depth.png` | 逐多边形 max 穿透深度热图（front/back） |")
+    lines.append("| `atlas_01b_self_intersect_zoom.png` | 深穿嫌疑带同尺度放大 |")
+    lines.append("| `atlas_02_topology_defects.png` | 逐面拓扑缺陷类别（warp / 翻面 / 扭面） |")
+    lines.append("| `atlas_03_components.png` | 连通件随机着色 + 四条硬裁高度带与主导件号 |")
+    lines.append("| `atlas_04_uv_hotspot.png` | 逐面 UV 岛密度（按所属壳的岛数，log 色标） |")
+    lines.append("| `atlas_05_deep_clusters_visibility.png` | 深穿簇落点 × 可见性（红圈外露 / 蓝叉隐藏） |")
+    lines.append("| `atlas_06_zone_matrix.png` | 高度带 × 版本缺陷载荷矩阵 |")
+    lines.append("")
+    lines.append("## 9. 限制")
+    lines.append("")
+    lines.append("- 正交投影为按面心深度排序的画家算法（近似遮挡），细部目检仍需回渲染特写。")
+    lines.append("- 可见性判的是相交三角面是否外露，不是穿透点本身；改 `--dirs` 后不可与旧读数横比。")
+    lines.append("- 深度是法向穿透深度，不是 SDF 真深度。")
+    lines.append("")
+    dst = os.path.join(out, "atlas_report.md")
+    atomic_write_text(dst, "\n".join(lines))
+    return dst
+
+
 def _sig(path):
     st = os.stat(path)
     return [os.path.abspath(path), int(st.st_size), int(st.st_mtime_ns)]
@@ -951,7 +1142,7 @@ def summary_of(d):
 
 def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, with_si=True,
         cluster_line_mm=DEFAULT_CLUSTER_LINE_MM, radius_mm=DEFAULT_RADIUS_MM, dirs_n=DEFAULT_DIRS,
-        eps=DEFAULT_EPS, cache_dir=None):
+        eps=DEFAULT_EPS, cache_dir=None, title=""):
     os.makedirs(out, exist_ok=True)
     cache_dir = cache_dir or os.path.join(out, "_cache")
     os.makedirs(cache_dir, exist_ok=True)
@@ -982,14 +1173,18 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
     summary = {lab: summary_of(data[lab]) for lab in labels}
     from proc_io import write_json
     write_json(os.path.join(out, "atlas_summary.json"), summary, indent=1)
+    try:
+        write_report(data, labels, out, title)
+    except Exception as ex:  # noqa: BLE001
+        print(f"selection_atlas: atlas_report.md 生成失败（{type(ex).__name__}: {ex}）", file=sys.stderr)
 
     # 出图（任一幅失败不拖垮其它幅；返回失败列表）
     failed = []
-    jobs = [("atlas_01_self_intersect_depth.png", lambda p: fig_si(data, labels, p), with_si),
-            ("atlas_01b_self_intersect_zoom.png", lambda p: fig_si_zoom(data, labels, p), with_si),
-            ("atlas_02_topology_defects.png", lambda p: fig_topo(data, labels, p), True),
-            ("atlas_03_components.png", lambda p: fig_components(data, labels, p), True),
-            ("atlas_06_zone_matrix.png", lambda p: fig_zone_matrix(data, labels, p), True)]
+    jobs = [("atlas_01_self_intersect_depth.png", lambda p: fig_si(data, labels, p, title), with_si),
+            ("atlas_01b_self_intersect_zoom.png", lambda p: fig_si_zoom(data, labels, p, title=title), with_si),
+            ("atlas_02_topology_defects.png", lambda p: fig_topo(data, labels, p, title), True),
+            ("atlas_03_components.png", lambda p: fig_components(data, labels, p, title), True),
+            ("atlas_06_zone_matrix.png", lambda p: fig_zone_matrix(data, labels, p, title), True)]
     for name, fn, cond in jobs:
         if not cond:
             continue
@@ -999,17 +1194,17 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
             failed.append(f"{name}: {type(ex).__name__}: {ex}")
     if with_si:
         try:
-            fig_cluster_visibility(data, labels, os.path.join(out, "atlas_05_deep_clusters_visibility.png"))
+            fig_cluster_visibility(data, labels, os.path.join(out, "atlas_05_deep_clusters_visibility.png"), title)
         except Exception as ex:  # noqa: BLE001
             failed.append(f"atlas_05_deep_clusters_visibility.png: {type(ex).__name__}: {ex}")
     try:
-        fig_uv(data, labels, os.path.join(out, "atlas_04_uv_hotspot.png"))
+        fig_uv(data, labels, os.path.join(out, "atlas_04_uv_hotspot.png"), title)
     except Exception as ex:  # noqa: BLE001
         failed.append(f"atlas_04_uv_hotspot.png: {type(ex).__name__}: {ex}")
     try:
         thumbs = os.path.join(out, "_thumbs")
         make_thumbs(data, labels, thumbs)
-        fig_overview(data, labels, os.path.join(out, "atlas_00_overview.png"), thumbs)
+        fig_overview(data, labels, os.path.join(out, "atlas_00_overview.png"), thumbs, title)
     except Exception as ex:  # noqa: BLE001
         failed.append(f"atlas_00_overview.png: {type(ex).__name__}: {ex}")
     return data, summary, failed
@@ -1052,6 +1247,7 @@ def main(argv=None):
     ap.add_argument("--dirs", type=int, default=DEFAULT_DIRS)
     ap.add_argument("--eps", type=float, default=DEFAULT_EPS)
     ap.add_argument("--json", default="", help="额外输出汇总 JSON 路径（缺省只写 OUT/atlas_summary.json）")
+    ap.add_argument("--title", default="", help="资产/批次名，写进每张图标题与 atlas_report.md（缺省不前缀）")
     a = ap.parse_args(argv)
 
     models = [os.path.abspath(m) for m in a.models]
@@ -1071,7 +1267,7 @@ def main(argv=None):
     data, summary, failed = run(models, labels, os.path.abspath(a.out), uv_dir=(os.path.abspath(a.uv_dir) if a.uv_dir else None),
                                 uv_suffix=a.uv_suffix, reuse=a.reuse, with_si=not a.no_si,
                                 cluster_line_mm=a.cluster_line_mm, radius_mm=a.radius_mm,
-                                dirs_n=a.dirs, eps=a.eps)
+                                dirs_n=a.dirs, eps=a.eps, title=a.title)
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)) or ".", exist_ok=True)
         from proc_io import write_json

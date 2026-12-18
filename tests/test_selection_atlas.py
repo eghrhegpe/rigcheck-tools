@@ -226,13 +226,14 @@ class CliTest(unittest.TestCase):
         a = _write(CROSS, "va.obj")
         b = _write(CUBE, "vb.obj")
         out = tempfile.mkdtemp()
-        rc = SA.main([a, b, "--out", out, "--labels", "va,vb", "--cluster-line-mm", "0.5"])
+        rc = SA.main([a, b, "--out", out, "--labels", "va,vb", "--cluster-line-mm", "0.5",
+                      "--title", "夹具资产"])
         self.assertEqual(rc, 0)
         for name in ("atlas_00_overview.png", "atlas_01_self_intersect_depth.png",
                      "atlas_01b_self_intersect_zoom.png", "atlas_02_topology_defects.png",
                      "atlas_03_components.png", "atlas_04_uv_hotspot.png",
                      "atlas_05_deep_clusters_visibility.png", "atlas_06_zone_matrix.png",
-                     "atlas_summary.json"):
+                     "atlas_summary.json", "atlas_report.md"):
             self.assertTrue(os.path.isfile(os.path.join(out, name)), name)
         import json
         with open(os.path.join(out, "atlas_summary.json"), encoding="utf-8") as fh:
@@ -241,6 +242,15 @@ class CliTest(unittest.TestCase):
         self.assertIn("topo", sm["va"])
         self.assertIn("structure", sm["va"])
         self.assertEqual(len(sm["va"]["zones"]), 10)
+        # 文字摘要：标题带 --title，含两版与硬裁/图索引段，未提供 UV 不许编 UV 数字
+        with open(os.path.join(out, "atlas_report.md"), encoding="utf-8") as fh:
+            rep = fh.read()
+        self.assertIn("# 夹具资产 · 选版冲突定位摘要", rep)
+        self.assertIn("## 4. P0 结构硬裁", rep)
+        self.assertIn("## 8. 图索引", rep)
+        self.assertIn("| va |", rep)
+        self.assertIn("| vb |", rep)
+        self.assertIn("（未提供 `--uv-dir`，跳过 UV 面板）", rep)
         self.assertIn("si", sm["vb"])
         self.assertIsNone(sm["va"]["uv"])  # 没给 --uv-dir 不能伪造 UV 读数
 
