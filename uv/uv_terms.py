@@ -115,7 +115,9 @@ METRICS = {
         formula="全图精确 2D 相交三角对；跨 chart 的另计入 cross_chart_pairs",
         source="uv/uv_legalize.py::whole_atlas_audit",
         note="合法图集必须为 0；⚠ max_pairs 截断上限（whole_atlas_audit 默认 200000）：值等于 200000 "
-             "表示「≥200000（已截断）」不是精确对数，cross_chart_pairs 同限，whole_area 只累计已收对"),
+             "表示「≥200000（已截断）」不是精确对数，cross_chart_pairs 同限，whole_area 只累计已收对；"
+             "全图扫描跳过 |area2| ≤ 2·area_tol 的三角（自身面积 ≤ area_tol，不可能成对），"
+             "whole_atlas_audit.triangles 是扫描数不是总三角数（蛋糕合法图集 46651 面只扫 46646）"),
     "overlap_faces": dict(
         zh="参与重叠的面数", unit="个", stage="any",
         formula="至少命中一对重叠三角的面去重计数",
@@ -129,6 +131,21 @@ METRICS = {
         formula="退化=0 且 翻面=0 且 重叠对=0（whole_atlas_audit 含跨 chart）",
         source="uv/uv_legalize.py::whole_atlas_audit / uv_injectivity.exact_legal",
         note="只说「合法」不写这三个分项，等于没给口径；内存判定后须对落盘 OBJ 重读复算（重算 legal 才算数）"),
+    "legal_stable": dict(
+        zh="回读合法一致性", unit="布尔", stage="any",
+        formula="内存 audit_legal == write_uv_obj(12 位)→load_obj 重读后的 audit_legal",
+        source="uv/uv_legalize.py::roundtrip_audit",
+        note="False = 落盘舍入把合法性判定翻了；交付须 reload_legal=True 且 legal_stable=True"),
+    "min_abs_area2": dict(
+        zh="最小 |area2|", unit="UV²（area2 口径）", stage="any",
+        formula="min over triangles |signed UV area2|",
+        source="uv/uv_legalize.py::roundtrip_audit",
+        note="对照退化阈值 1e-12：≈1× 即刀锋（1e-6 网格 UV 的最小非零 area2 就是 1e-12）"),
+    "critical_triangles": dict(
+        zh="临界三角数（刀锋区）", unit="个", stage="any",
+        formula="0 < |area2| ≤ margin_mult·area_tol 的三角数（默认 4×1e-12，含已退化 ≤area_tol 的）",
+        source="uv/uv_legalize.py::roundtrip_audit",
+        note=">0 表示有三角离退化阈值不足 margin_mult 倍，再导出/舍入可能翻非法"),
     "bad_charts": dict(
         zh="非法 chart 数", unit="个", stage="any",
         formula="按 UV 连通域分组后 audit_legal=false 的组数",
@@ -242,6 +259,10 @@ API_KEYS = {
                                     "max_depth", "greedy_parents", "spatial_parents",
                                     "greedy_max_faces", "fixed_single_faces", "elapsed_s",
                                     "split"],
+    "roundtrip_audit": ["in_memory_legal", "reload_legal", "legal_stable",
+                        "bad_charts_in_memory", "bad_charts_reload",
+                        "degenerate_in_memory", "degenerate_reload",
+                        "whole_pairs_reload", "min_abs_area2", "critical_triangles"],
     "atlas_texel_stats": ["res", "unit_to_mm", "rho_area_px_per_mm", "rho_min_px_per_mm",
                           "min_altitude_px_per_face_p95", "fraction_rho_min_below_0_5",
                           "fraction_rho_min_below_1", "charts", "interior_px_pad1",
@@ -270,6 +291,8 @@ STRUCTURAL_KEYS = {
     "uvarea_after", "scales_unguarded", "clamped_charts", "clamp_reasons",
     "degenerate_charts", "scale_min", "scale_mean", "resolution",
     "densities_before", "densities_after", "occupied_cells",
+    "in_memory_legal", "reload_legal", "bad_charts_in_memory", "bad_charts_reload",
+    "degenerate_in_memory", "degenerate_reload", "whole_pairs_reload",
 }
 
 

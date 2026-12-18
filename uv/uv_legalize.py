@@ -152,12 +152,18 @@ def make_positive_face_uv(uv, target_area=None, area_tol=1e-16):
 
 
 def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
-                            safety=1.3, include_pairs=True, max_rounds=2, search_dirs=8):
+                            safety=1.3, include_pairs=True, max_rounds=2, search_dirs=8,
+                            margin_mult=1.0):
     """把 chart 内贴着/低于绝对退化阈值的微三角“外推”回合法，不重排、不重建面。
 
     做法：对每个 |area2| <= area_tol 的三角，挑该 chart 内被引用最少的 UV 顶点当自由顶点，
     沿其对边（另外两个角点连线）的法向外推，使 |area2| 达到 target_mult*area_tol*safety 之上；
     每推一次都对整 chart 做精确审计（含可选重叠对），不合法立即回退换下一个候选顶点。
+
+    margin_mult（默认 1.0 = 旧行为）：把待治范围从 |area2| <= area_tol 放宽到
+    |area2| <= margin_mult*area_tol，目标面积2 取 max(target_mult, margin_mult*1.3)*area_tol*safety。
+    用途：1e-6 网格 UV 的最小非零 area2 就落在 1e-12 阈值上（内存略高于阈值判合法、12 位落盘后翻成退化），
+    传 margin_mult=4.0 可把离阈值不足 4 倍的“刀锋三角”主动抬离阈值。
     这样只动一两个亚像素顶点（量级 ~1e-6 UV），不会像 make_positive_face_uv 那样重建面、
     也不会牵连共享该面的邻面几何。返回 (VT2, report)。
 
@@ -176,12 +182,13 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
         return int(r['degenerate_triangles'] + r['flipped_faces'] + r['canonical_flipped_faces']
                    + r['canonical_mixed_sign_faces'])
 
-    target = float(target_mult) * float(area_tol) * float(safety)
+    thresh = float(margin_mult) * float(area_tol)
+    target = max(float(target_mult), float(margin_mult) * 1.3) * float(area_tol) * float(safety)
     moved = []
     rounds = 0
     for _ in range(max(1, int(max_rounds))):
         rounds += 1
-        todo = [fi for fi in faces if abs(a2_of(fi, VT2)) <= float(area_tol)]
+        todo = [fi for fi in faces if abs(a2_of(fi, VT2)) <= thresh]
         if not todo:
             break
         progress = False
@@ -209,7 +216,7 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
                 old = VT2[t_k].copy()
                 VT2[t_k] = old + n * sign * need
                 new_a2 = a2_of(fi, VT2)
-                ok = abs(new_a2) > float(area_tol)
+                ok = abs(new_a2) > thresh
                 if ok:
                     r = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
                                         include_pairs=include_pairs)
@@ -230,7 +237,7 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
                         d = np.array([math.cos(th), math.sin(th)], float)
                         VT2[t_k] = old + d * (need * mult)
                         cand = a2_of(fi, VT2)
-                        if abs(cand) <= float(area_tol):
+                        if abs(cand) <= thresh:
                             continue
                         r2 = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
                                              include_pairs=include_pairs)
@@ -250,11 +257,12 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
         if not progress:
             break
     audit = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol, include_pairs=include_pairs)
-    unfixed = sorted(int(t['face']) for t in inj.triangle_faces(VT2, F, FT, faces)
-                     if abs(t['area2']) <= float(area_tol))
+    unfixed = sorted(set(int(t['face']) for t in inj.triangle_faces(VT2, F, FT, faces)
+                         if abs(t['area2']) <= thresh))
     return VT2, dict(moved=moved, unfixed=unfixed,
                      max_displacement=float(max([m['displacement'] for m in moved], default=0.0)),
-                     rounds=rounds, audit=audit, legal=bool(exact_legal(audit)))
+                     rounds=rounds, audit=audit, legal=bool(exact_legal(audit)),
+                     margin_mult=float(margin_mult), threshold=float(thresh))
 
 
 def partition_chart_spatial(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12,
@@ -507,8 +515,16 @@ def canonicalize_whole_negative_charts(V, VT, F, FT, groups=None):
     return VT2, mirrored
 
 
-def _tri_records(VT, F, FT, groups):
+def _tri_records(VT, F, FT, groups, min_area2=2e-12):
+    """收集参与全图重叠扫描的三角记录；|area2| <= min_area2 的三角跳过。
+
+    跳过本身是安全的：overlap 判定门槛是「重叠面积 > area_tol」，而 |area2| <= 2·area_tol 的三角
+    自身面积 <= area_tol，不可能贡献一对超过门槛的重叠。但 min_area2 必须随 area_tol 联动
+    （不能写死 2e-12，否则 area_tol 调小后会把本可判出重叠的三角静默漏掉）。
+    返回的条数即 whole_atlas_audit.triangles（“参与扫描的三角数”，不是网格总三角数）。
+    """
     tris = []
+    thr = float(min_area2)
     for ci, faces in enumerate(groups):
         for fi in faces:
             fi = int(fi)
@@ -516,7 +532,7 @@ def _tri_records(VT, F, FT, groups):
             for k in range(1, len(f) - 1):
                 pts = np.array([VT[ft[0]], VT[ft[k]], VT[ft[k + 1]]], float)
                 if abs((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1])
-                       - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0])) > 2e-12:
+                       - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0])) > thr:
                     tris.append(dict(face=fi, gi=ci, pts=pts))
     return tris
 
@@ -525,7 +541,7 @@ def find_cross_chart_overlaps(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
     """全图精确重叠中只保留跨 chart 对；返回 list[(chart_a,chart_b,area)]。"""
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    tris = _tri_records(VT, F, FT, groups)
+    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * float(area_tol))
     pairs, _area, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
     out = []
     for a, b, ar in pairs:
@@ -990,7 +1006,7 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
             agg[k] += int(r[k])
         if not exact_legal(r):
             bad.append(ci)
-    tris = _tri_records(VT, F, FT, groups)
+    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * float(area_tol))
     pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
     cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
     return dict(charts=len(groups), faces=len(F), triangles=len(tris), within=dict(agg),
@@ -1044,6 +1060,59 @@ def write_uv_obj(path, V, VT, F, FT):
             vs = [int(v) + 1 for v in F[fi]]
             ts = [int(t) + 1 for t in FT[fi]]
             fh.write('f ' + ' '.join('%d/%d' % (vs[j], ts[j]) for j in range(len(vs))) + '\n')
+
+
+def roundtrip_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                    include_pairs=True, max_pairs=200000, margin_mult=4.0, tmp_path=None):
+    """落盘回读复算守卫（artifact → reload 可复现性）：内存精确审计 vs write_uv_obj(12 位)→load_obj 重读审计。
+
+    为什么需要：1e-6 网格上的 UV，最小非零 |area2| 恰是 1e-12 = 绝对退化阈值，内存略高于阈值判合法，
+    写 12 位小数落盘舍入后个别三角会翻成退化（实测蛋糕 final：bad_charts 0 → 4）；离阈值只有 ~1.2 倍的
+    “刀锋三角”同样不可靠。本函数一次给出三件事：
+      - in_memory_legal / reload_legal / legal_stable（两者是否一致）；
+      - bad_charts_in_memory / bad_charts_reload、degenerate_in_memory / degenerate_reload、whole_pairs_reload；
+      - min_abs_area2 与 critical_triangles（0 < |area2| <= margin_mult*area_tol 的刀锋三角数，含已退化）。
+    不修改输入；临时 OBJ 用完即删（或写到 tmp_path）。
+    返回 dict(...) 键由 uv_terms.API_KEYS['roundtrip_audit'] 登记。
+    """
+    import os
+    import tempfile
+    from uv import uv_semantic_core as core
+
+    mem = whole_atlas_audit(V, VT, F, FT, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                            include_pairs=include_pairs, max_pairs=max_pairs)
+    created = tmp_path is None
+    if created:
+        fd, tmp_path = tempfile.mkstemp(suffix='.obj', prefix='uv_roundtrip_')
+        os.close(fd)
+    try:
+        write_uv_obj(tmp_path, V, VT, F, FT)
+        V2, VT2, F2, FT2 = core.load_obj(tmp_path)
+        rel = whole_atlas_audit(V2, VT2, F2, FT2, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                               include_pairs=include_pairs, max_pairs=max_pairs)
+    finally:
+        if created and os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+    tris = inj.triangle_faces(VT, F, FT)
+    a2 = np.array([abs(t['area2']) for t in tris], float) if tris else np.zeros(0)
+    thr = float(margin_mult) * float(area_tol)
+    crit = int((a2 <= thr).sum()) if len(a2) else 0
+    # 注意：whole_atlas_audit 的结论在 audit_legal 键（exact_legal 判的是单 chart audit_faces 的扁平键，
+    # 对 whole_atlas_audit 的嵌套返回永远读到缺省 0，不能拿来判整图）。
+    mem_legal = bool(mem['audit_legal']); rel_legal = bool(rel['audit_legal'])
+    return dict(
+        in_memory_legal=mem_legal,
+        reload_legal=rel_legal,
+        legal_stable=bool(mem_legal == rel_legal),
+        bad_charts_in_memory=int(mem['bad_charts']),
+        bad_charts_reload=int(rel['bad_charts']),
+        degenerate_in_memory=int(mem['within']['degenerate_triangles']),
+        degenerate_reload=int(rel['within']['degenerate_triangles']),
+        whole_pairs_reload=int(rel['whole_pairs']),
+        min_abs_area2=float(a2.min()) if len(a2) else None,
+        critical_triangles=crit,
+    )
 
 
 def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, resolution=2048,

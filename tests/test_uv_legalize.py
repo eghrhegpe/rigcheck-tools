@@ -455,6 +455,83 @@ def test_nudge_degenerate_faces_makes_progress_on_multi_defect_chart():
     print('OK nudge_degenerate_faces_makes_progress_on_multi_defect_chart', len(rep['moved']), rep['unfixed'])
 
 
+def test_nudge_degenerate_faces_margin_mult_lifts_near_threshold_triangle():
+    """margin_mult=4：把 ~2e-12（合法但贴阈值）的微三角抬到 ≥4e-12；默认 margin_mult=1 不动它。"""
+    a = 1.42e-6  # 直角边 a → area2 = a² ≈ 2.02e-12
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.3], [0.4 + a, 0.3], [0.4, 0.3 + a]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    faces = [0, 1]
+    a2 = lambda arr: abs(inj.triangle_faces(arr, F, FT, [1])[0]['area2'])
+    assert 1e-12 < a2(VT) <= 4e-12, a2(VT)
+    VT0, rep0 = LG.nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0)
+    assert rep0['moved'] == [] and np.allclose(VT0, VT)
+    VT1, rep1 = LG.nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0, margin_mult=4.0)
+    assert rep1['moved'] and rep1['unfixed'] == [] and rep1['legal'], rep1
+    assert a2(VT1) > 4e-12, a2(VT1)
+    assert rep1['threshold'] == 4e-12 and rep1['margin_mult'] == 4.0
+    print('OK nudge_degenerate_faces_margin_mult_lifts_near_threshold', round(a2(VT), 3), '->', round(a2(VT1), 3))
+
+
+def _legal_square_and_micro():
+    a = 1.42e-6
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.3], [0.4 + a, 0.3], [0.4, 0.3 + a]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_roundtrip_audit_stable_legal_and_critical_count():
+    """四平八稳的合法 chart：内存/回读都 legal，刀锋计数 0；~2e-12 微三角：critical=1（4× 阈值内）。"""
+    V, VT, F, FT = _legal_square_and_micro()
+    r = LG.roundtrip_audit(V, VT, F, FT)
+    assert r['in_memory_legal'] and r['reload_legal'] and r['legal_stable'], r
+    assert r['bad_charts_in_memory'] == 0 and r['bad_charts_reload'] == 0
+    assert r['degenerate_in_memory'] == 0 and r['degenerate_reload'] == 0
+    assert r['critical_triangles'] == 1 and r['min_abs_area2'] <= 4e-12, r
+    r0 = LG.roundtrip_audit(V, VT, F, FT, margin_mult=1.0)
+    assert r0['critical_triangles'] == 0, r0
+    print('OK roundtrip_audit_stable_legal_and_critical_count', r['min_abs_area2'], r['critical_triangles'])
+
+
+def test_roundtrip_audit_flags_unstable_legal_when_rounding_flips():
+    """落盘把微三角压到阈值下（模拟 12 位舍入翻转）：legal_stable 必须 False 且计数对得上。"""
+    V, VT, F, FT = _legal_square_and_micro()
+    orig = LG.write_uv_obj
+
+    def bad_write(path, V_, VT_, F_, FT_):
+        VT2 = np.array(VT_, float, copy=True)
+        VT2[4] = VT2[2] + np.array([0.0, 5e-7])   # area2 = 1.42e-6 * 5e-7 = 7.1e-13 <= 1e-12
+        orig(path, V_, VT2, F_, FT_)
+
+    LG.write_uv_obj = bad_write
+    try:
+        r = LG.roundtrip_audit(V, VT, F, FT)
+    finally:
+        LG.write_uv_obj = orig
+    assert r['in_memory_legal'] and not r['reload_legal'] and not r['legal_stable'], r
+    assert r['degenerate_in_memory'] == 0 and r['degenerate_reload'] == 1, r
+    assert r['bad_charts_in_memory'] == 0 and r['bad_charts_reload'] == 1, r
+    print('OK roundtrip_audit_flags_unstable_legal', r['bad_charts_in_memory'], '->', r['bad_charts_reload'])
+
+
+def test_whole_atlas_scan_cutoff_tracks_area_tol():
+    """全图重叠扫描会跳过 |area2| <= 2*area_tol 的三角（数学安全），但门槛须随 area_tol 联动。"""
+    a = 1.2247e-6                      # area2 = a² ≈ 1.5e-12：>1e-12 合法，但 <=2e-12 默认不扫
+    VT = np.array([[0.05, 0.05], [0.45, 0.05], [0.45, 0.45], [0.05, 0.45],
+                   [0.60, 0.60], [0.60 + a, 0.60], [0.60, 0.60 + a]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2, 3], [4, 5, 6]], dtype=object)
+    FT = np.array([[0, 1, 2, 3], [4, 5, 6]], dtype=object)
+    r1 = LG.whole_atlas_audit(V, VT, F, FT)                 # area_tol=1e-12 → min_area2=2e-12
+    assert r1['triangles'] == 2 and r1['bad_charts'] == 0 and r1['whole_pairs'] == 0, r1
+    r2 = LG.whole_atlas_audit(V, VT, F, FT, area_tol=1e-13)  # min_area2=2e-13 → 微三角进扫描
+    assert r2['triangles'] == 3 and r2['bad_charts'] == 0 and r2['whole_pairs'] == 0, r2
+    print('OK whole_atlas_scan_cutoff_tracks_area_tol', r1['triangles'], r2['triangles'])
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -469,7 +546,11 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle,
          test_nudge_degenerate_faces_restores_legal_without_disturbing_chart,
          test_nudge_degenerate_faces_is_noop_when_already_legal,
-         test_nudge_degenerate_faces_makes_progress_on_multi_defect_chart]
+         test_nudge_degenerate_faces_makes_progress_on_multi_defect_chart,
+         test_nudge_degenerate_faces_margin_mult_lifts_near_threshold_triangle,
+         test_roundtrip_audit_stable_legal_and_critical_count,
+         test_roundtrip_audit_flags_unstable_legal_when_rounding_flips,
+         test_whole_atlas_scan_cutoff_tracks_area_tol]
 if __name__ == '__main__':
     for c in CASES:
         c()

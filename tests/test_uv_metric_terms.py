@@ -90,6 +90,15 @@ def test_repair_stats_keys_match_registry():
     assert T.undocumented('repair_illegal_charts.stats', stats.keys()) == []
 
 
+def test_roundtrip_audit_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = LG.roundtrip_audit(V, VT, F, FT)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['roundtrip_audit'])
+    assert T.undocumented('roundtrip_audit', r.keys()) == []
+    assert r['in_memory_legal'] is True and r['reload_legal'] is True and r['legal_stable'] is True
+    assert r['critical_triangles'] == 0
+
+
 def test_texel_stats_keys_match_registry():
     V, VT, F, FT, groups = _two_squares()
     r = TM.atlas_texel_stats(V, VT, F, FT, groups, res=1024)
