@@ -312,8 +312,13 @@ def face_orientation_parity(F, faces):
     reversed_faces = {fi for fi, p in par.items() if p == 1}
     return par, bad, nonman, reversed_faces, comps
 
-def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12, include_pairs=True):
-    """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。"""
+def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                include_pairs=True, check_overlaps=True):
+    """单 chart/面集合精确合法性审计（局部翻转 + 精确正面积重叠）。V 仅用于 3D 面积权重（可为 None）。
+
+    check_overlaps=False 时跳过本集合内的 find_overlaps（供 whole_atlas_audit 复用全图重叠结果，
+    避免同一重叠对按 chart + 全图各算一次）；此时返回的 overlap_* 字段为 0/空。
+    """
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
@@ -343,7 +348,10 @@ def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e
     canonical_total_signed = float(sum(sum(signs) for signs in canon_signs.values())) * 0.5
     total_signed = float(sum(t['area2'] for t in tris)) * 0.5
     total_abs = float(sum(t['area'] for t in tris))
-    pairs, pair_area_sum, byface = find_overlaps(tris, area_tol=area_tol, eps=eps)
+    if check_overlaps:
+        pairs, pair_area_sum, byface = find_overlaps(tris, area_tol=area_tol, eps=eps)
+    else:
+        pairs, pair_area_sum, byface = [], 0.0, {}
     overlap_faces = sorted(int(fi) for fi in byface)
     flip_area = 0.0
     if V is not None:

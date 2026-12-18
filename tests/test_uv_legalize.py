@@ -571,6 +571,31 @@ def test_repair_illegal_charts_honors_known_bad_ids_and_fast_path():
     print('OK repair_illegal_charts_honors_known_bad_ids_and_fast_path', full_calls, smart_calls)
 
 
+def test_topk_free_positions_matches_global_selection():
+    # 局部扩窗 top-k 必须与全图非零+距离排序结果一致（含偏好点在图像外/边缘、稀疏与稠密空闲图）
+    rng = np.random.default_rng(20261218)
+    for trial in range(24):
+        frac = (0.02, 0.2, 0.55, 0.9)[trial % 4]
+        free = rng.random((48, 64)) < frac
+        if free.sum() < 12:
+            free.flat[:12] = True
+        px = float(rng.uniform(-4, 68)); py = float(rng.uniform(-4, 52))
+        res = LG._topk_free_positions(free, px, py, top_k=8)
+        ys, xs = np.nonzero(free)
+        d2 = (xs.astype(np.float64) - px) ** 2 + (ys.astype(np.float64) - py) ** 2
+        k = min(8, len(d2))
+        order = np.argsort(d2)[:k]
+        exp = set((int(xs[i]), int(ys[i])) for i in order)
+        got_x, got_y = res
+        got = set(zip([int(v) for v in got_x], [int(v) for v in got_y]))
+        assert got == exp, (trial, frac, px, py, got, exp)
+        got_d = (np.asarray(got_x, float) - px) ** 2 + (np.asarray(got_y, float) - py) ** 2
+        assert np.all(np.diff(got_d) >= -1e-9), got_d
+    empty = np.zeros((10, 10), bool)
+    assert LG._topk_free_positions(empty, 5.0, 5.0, top_k=8) is None
+    print('OK topk_free_positions_matches_global_selection')
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -588,7 +613,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_final_audit_gate_raises_on_illegal_atlas,
          test_pipeline_strict_final_audit_gate_is_wired,
          test_occupancy_index_incremental_and_downsampled_search,
-         test_repair_illegal_charts_honors_known_bad_ids_and_fast_path]
+         test_repair_illegal_charts_honors_known_bad_ids_and_fast_path,
+         test_topk_free_positions_matches_global_selection]
 if __name__ == '__main__':
     for c in CASES:
         c()

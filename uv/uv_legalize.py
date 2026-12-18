@@ -99,9 +99,100 @@ def partition_chart_legal(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12, e
     order = sorted(pairs.items(), key=lambda kv: (-kv[1], kv[0]))
     from mesh.mesh_topo import lazy_union_find  # 统一并查集实现源
     find, union, _count = lazy_union_find()
+    for fi in faces:
+        find(fi)
+
+    # 快路径（全三角面）：贪心合并只需判定两份当前合法子 chart 的并是否仍合法。
+    # 两个合法子图各自 canonical/raw flipped=0 且三角形正面积 ⇒ 并的翻面/退化/整岛镜像只会
+    # 由跨边绕序不一致引入；重叠只会由跨子图的新三角对产生。逐边绕序 + 跨三角精确 SAT
+    # 与 audit_faces(union) 等价，但每次合并只查较小一侧，避免 1 万次全量 fan/parity/sweep 重建。
+    if all(len(F[fi]) == 3 for fi in faces) and all(len(set(int(v) for v in F[fi])) == 3 for fi in faces):
+        inj.require_uv_corners(FT, faces)
+        pdata = {}
+        for fi in faces:
+            f = [int(v) for v in F[fi]]
+            t = [int(x) for x in FT[fi]]
+            p0 = VT[t[0]]; p1 = VT[t[1]]; p2 = VT[t[2]]
+            x0 = float(p0[0]); y0 = float(p0[1])
+            x1 = float(p1[0]); y1 = float(p1[1])
+            x2 = float(p2[0]); y2 = float(p2[1])
+            a2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+            ed = {}
+            for k in range(3):
+                u = f[k]; v = f[(k + 1) % 3]
+                if u < v:
+                    ed[(u, v)] = 1
+                else:
+                    ed[(v, u)] = -1
+            pdata[fi] = dict(
+                pts=(x0, y0, x1, y1, x2, y2), a2=a2,
+                bbox=(min(x0, x1, x2), max(x0, x1, x2), min(y0, y1, y2), max(y0, y1, y2)),
+                edges=set(ed), single=ed)
+        comps = {}
+        for fi in faces:
+            pd = pdata[fi]
+            if pd['a2'] > zero_tol:
+                comps[fi] = dict(members=[fi], bbox=pd['bbox'], edges=set(pd['edges']),
+                                 single=dict(pd['single']), legal=True)
+            else:
+                # 负面积/退化单面与任何邻面合并都仍含该非法三角形，直接保留单面待后续修复
+                comps[fi] = dict(members=[fi], legal=False)
+        for (fa, fb), _w in order:
+            ra, rb = find(fa), find(fb)
+            if ra == rb:
+                continue
+            ca = comps.get(ra); cb = comps.get(rb)
+            if ca is None or cb is None or not (ca['legal'] and cb['legal']):
+                continue
+            sa = ca['single']; sb = cb['single']
+            if len(sa) <= len(sb):
+                bad = any((sb.get(e) == d) for e, d in sa.items())
+            else:
+                bad = any((sa.get(e) == d) for e, d in sb.items())
+            if bad:
+                continue
+            ba = ca['bbox']; bb = cb['bbox']
+            if not (ba[1] < bb[0] - eps or bb[1] < ba[0] - eps
+                    or ba[3] < bb[2] - eps or bb[3] < ba[2] - eps):
+                A = ca['members']; B = cb['members']
+                if len(A) > len(B):
+                    A, B = B, A
+                hit = False
+                for fi in A:
+                    bi = pdata[fi]['bbox']; ti = pdata[fi]['pts']
+                    for fj in B:
+                        bj = pdata[fj]['bbox']
+                        if (bi[1] < bj[0] - eps or bj[1] < bi[0] - eps
+                                or bi[3] < bj[2] - eps or bj[3] < bi[2] - eps):
+                            continue
+                        ok, _ar = inj.tri_positive_overlap(ti, pdata[fj]['pts'], eps=eps, area_tol=area_tol)
+                        if ok:
+                            hit = True; break
+                    if hit:
+                        break
+                if hit:
+                    continue
+            ea = ca['edges']; eb = cb['edges']
+            single = {}
+            for e, d in ca['single'].items():
+                if e not in eb:
+                    single[e] = d
+            for e, d in cb['single'].items():
+                if e not in ea:
+                    single[e] = d
+            merged = dict(members=ca['members'] + cb['members'],
+                          bbox=(min(ba[0], bb[0]), max(ba[1], bb[1]),
+                                min(ba[2], bb[2]), max(ba[3], bb[3])),
+                          edges=ea | eb, single=single, legal=True)
+            union(ra, rb)
+            nr = find(ra)
+            comps.pop(ra, None); comps.pop(rb, None)
+            comps[nr] = merged
+        return sorted([sorted(c['members']) for c in comps.values()])
+
     members = {}
     for fi in faces:
-        find(fi); members[fi] = [fi]
+        members[fi] = [fi]
     for (fa, fb), _w in order:
         ra, rb = find(fa), find(fb)
         if ra == rb:
@@ -252,14 +343,23 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     FTl = [[int(x) for x in row] for row in FT]
     known_bad = None if bad_chart_ids is None else set(int(x) for x in bad_chart_ids)
     nf = len(F)
-    sum_uv = 0.0; sum_3d = 0.0
-    for fi in range(nf):
-        f = [int(x) for x in F[fi]]
-        a3 = 0.5 * float(np.linalg.norm(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])))
-        t = FTl[fi]
-        au = abs(0.5 * float(np.cross(VT[t[1]] - VT[t[0]], VT[t[2]] - VT[t[0]])))
-        sum_uv += au; sum_3d += a3
-    global_scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
+    global_scale2 = None  # 仅在需要修单面时惰性计算（49k 面 np.cross/norm 汇总在 postpack 可省）
+
+    def _get_global_scale2():
+        nonlocal global_scale2
+        if global_scale2 is None:
+            Fi = np.asarray([[int(x) for x in F[fi]] for fi in range(nf)], dtype=np.intp)
+            Ti = np.asarray(FTl, dtype=np.intp)
+            a3 = 0.5 * np.linalg.norm(np.cross(V[Fi[:, 1]] - V[Fi[:, 0]],
+                                               V[Fi[:, 2]] - V[Fi[:, 0]]), axis=1).sum()
+            uv0 = VT[Ti[:, 0]]
+            uv1 = VT[Ti[:, 1]] - uv0
+            uv2 = VT[Ti[:, 2]] - uv0
+            sum_uv = 0.5 * float(np.abs(uv1[:, 0] * uv2[:, 1] - uv1[:, 1] * uv2[:, 0]).sum())
+            sum_3d = float(a3)
+            global_scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
+        return global_scale2
+
     fixed_single = 0
     groups = inj.chart_groups_from_corners(F, FTl, list(range(nf)))
     charts = []  # dict(faces=[...], fixed={fi: new_uv})
@@ -277,7 +377,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         vv = [int(x) for x in F[fi]]
         a3 = 0.5 * float(np.linalg.norm(np.cross(V[vv[1]] - V[vv[0]], V[vv[2]] - V[vv[0]])))
         return dict(faces=[fi], fixed={fi: make_positive_face_uv(
-            uv, target_area=max(1e-10, a3 * global_scale2))})
+            uv, target_area=max(1e-10, a3 * _get_global_scale2()))})
 
     for gi, faces in enumerate(groups):
         if known_bad is not None and gi not in known_bad:
@@ -305,21 +405,18 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
             max_depth = max(max_depth, st['max_depth'])
         nsub = 0
         for pc in pieces:
-            rr = inj.audit_faces(V, VT, F, FTl, pc, zero_tol=zero_tol, area_tol=area_tol,
+            if len(pc) > 1:
+                # 贪心快路径/空间切分只在精确 audit_faces 合法时才产出多面子 chart，无需重复审计
+                charts.append(dict(faces=list(pc), fixed={})); nsub += 1
+                continue
+            fi = int(pc[0])
+            rr = inj.audit_faces(V, VT, F, FTl, [fi], zero_tol=zero_tol, area_tol=area_tol,
                                  eps=eps, include_pairs=False)
             if exact_legal(rr):
-                charts.append(dict(faces=list(pc), fixed={})); nsub += 1
-            elif len(pc) == 1:
-                charts.append(single_fixed(pc[0])); nsub += 1
+                charts.append(dict(faces=[fi], fixed={}))
             else:
-                for fi in pc:
-                    rf = inj.audit_faces(V, VT, F, FTl, [int(fi)], zero_tol=zero_tol,
-                                         area_tol=area_tol, eps=eps, include_pairs=False)
-                    if exact_legal(rf):
-                        charts.append(dict(faces=[int(fi)], fixed={}))
-                    else:
-                        charts.append(single_fixed(fi))
-                    nsub += 1
+                charts.append(single_fixed(fi))
+            nsub += 1
         for ch in charts[start_idx:]:
             ch['parent'] = gi
         split_info.append(dict(parent=gi, nfaces=len(faces), nsub=nsub))
@@ -367,12 +464,10 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
             FTnew[int(fi)] = row
     VTn = np.asarray(VTnew, float)
     FTn = np.array(FTnew, dtype=object)
-    groups2 = inj.chart_groups_from_corners(F, FTn, list(range(nf)))
+    # 只需在受影响面集合内重新分组：重建后每个子 chart 拥有独立 VT，不可能与好 chart 重新连片
+    groups2 = inj.chart_groups_from_corners(F, FTn, sorted(bad_face_set))
     bad = 0
     for faces in groups2:
-        # 好 chart 的几何与顶点未变，只需复核含坏 parent 面片的子 chart
-        if not any(int(fi) in bad_face_set for fi in faces):
-            continue
         rr = inj.audit_faces(V, VTn, F, FTn, faces, zero_tol=zero_tol, area_tol=area_tol,
                              eps=eps, include_pairs=False)
         if not exact_legal(rr):
@@ -594,6 +689,51 @@ def _dilate_occ(occ, pad_px):
         return binary_dilation(u8.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool)).astype(np.uint8)
 
 
+def _topk_free_positions(free, pref_x, pref_y, top_k=8):
+    """按到 (pref_x,pref_y) 的欧氏距离取 free 布尔图中最近的 top_k 个 True 像素。
+
+    从偏好点向外扩窗；一旦已找到 >=top_k 个点且第 k 近距离 <= 窗口半径，窗外任意点
+    Chebyshev 距离 > 半径 ⇒ 欧氏距离更远，结果与全图排序等价，避免对百万级空闲点全量算距离。
+    """
+    import math
+    H, W = free.shape
+    if H == 0 or W == 0:
+        return None
+    px = float(pref_x); py = float(pref_y)
+    r = 16.0
+    max_r = float(max(H, W)) + max(abs(px), abs(py), abs(px - W), abs(py - H)) + 4.0
+    while True:
+        ix0 = max(0, int(math.floor(px - r)))
+        ix1 = min(W, int(math.ceil(px + r)) + 1)
+        iy0 = max(0, int(math.floor(py - r)))
+        iy1 = min(H, int(math.ceil(py + r)) + 1)
+        sub = free[iy0:iy1, ix0:ix1]
+        ys, xs = np.nonzero(sub)
+        n = len(xs)
+        full = (ix0 == 0 and iy0 == 0 and ix1 == W and iy1 == H)
+        if n >= top_k:
+            fx = xs.astype(np.float32) + np.float32(ix0)
+            fy = ys.astype(np.float32) + np.float32(iy0)
+            d2 = (fx - np.float32(px)) ** 2 + (fy - np.float32(py)) ** 2
+            kth = int(np.argpartition(d2, top_k - 1)[top_k - 1])
+            kth_d = float(math.sqrt(float(d2[kth])))
+            if full or kth_d <= r:
+                order = np.argpartition(d2, top_k - 1)[:top_k]
+                order = order[np.argsort(d2[order])]
+                return fx[order], fy[order]
+            r = min(max_r, max(r * 2.0, math.ceil(kth_d)))
+        elif n > 0 and full:
+            fx = xs.astype(np.float32) + np.float32(ix0)
+            fy = ys.astype(np.float32) + np.float32(iy0)
+            d2 = (fx - np.float32(px)) ** 2 + (fy - np.float32(py)) ** 2
+            order = np.argsort(d2)
+            return fx[order], fy[order]
+        else:
+            if full:
+                return None
+            r = min(max_r, r * 2.0)
+
+
 def _free_shifts_from_template(tpl, occ, grid_res, pad_px=2, top_k=8):
     """给定 chart 模板与已排除自身的占据图，返回保持形状的空闲平移（按离原位由近到远）。"""
     if tpl is None or occ is None:
@@ -614,19 +754,12 @@ def _free_shifts_from_template(tpl, occ, grid_res, pad_px=2, top_k=8):
         from scipy.signal import fftconvolve
         conv = fftconvolve(dilated.astype(np.float32), tmc[::-1, ::-1].astype(np.float32), mode='valid')
     free = conv < 0.5
-    if not free.any():
+    res = _topk_free_positions(free, base_x, base_y, top_k=top_k)
+    if res is None:
         return []
-    fy, fx = np.nonzero(free)
-    fx = fx.astype(np.float32); fy = fy.astype(np.float32)
-    pref_x = np.float32(base_x); pref_y = np.float32(base_y)
-    d2 = (fx - pref_x) ** 2 + (fy - pref_y) ** 2
-    if len(d2) > top_k:
-        order = np.argpartition(d2, top_k - 1)[:top_k]
-        order = order[np.argsort(d2[order])]
-    else:
-        order = np.argsort(d2)
+    fx, fy = res
     out = []
-    for k in order:
+    for k in range(len(fx)):
         col = float(fx[k]); row = float(fy[k])
         du = (col - base_x) / P
         dv = (row - base_y) / P
@@ -776,7 +909,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             colliders.setdefault(ga, set()).add(gb)
             colliders.setdefault(gb, set()).add(ga)
         pairs = sorted(pair_area.items(), key=lambda kv: (-kv[1], kv[0]))
-        seen = set(); progressed = False
+        seen = set(); progressed = False; round_clean = True
         for (a, b), ar_pair in pairs:
             if a in seen or b in seen:
                 continue
@@ -820,7 +953,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                     chosen = float(sc); ok = True; break
             if ok:
                 fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
-                seen.add(tgt); progressed = True
+                seen.add(tgt); progressed = True; round_clean = False
             else:
                 _scale_chart(VT2, groups[a], F, FT, 0.95)
                 _scale_chart(VT2, groups[b], F, FT, 0.95)
@@ -830,8 +963,12 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                     occ_idx.rebuild(a, VT2, F, FT, groups)
                     occ_idx.rebuild(b, VT2, F, FT, groups)
                 fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b), area=float(ar_pair)))
-                seen.add(a); seen.add(b); progressed = True
+                seen.add(a); seen.add(b); progressed = True; round_clean = False
         if not progressed:
+            break
+        if round_clean:
+            # 本轮全部是经 _chart_collides_all 全图精确校验的无损平移：每个初始碰撞对涉及的
+            # chart 都已对自己所有 chart 无重叠，未移动 chart 几何未变，无需再做一次全图扫描。
             break
     return VT2, fixes
 
@@ -962,12 +1099,14 @@ def _build_exact_tri_index(VT, F, FT, exclude=(), grid=64):
     G = int(grid); cell = 1.0 / G
     buckets = {}; big = []
 
-    def _add(pts):
-        lo = pts.min(0); hi = pts.max(0)
-        ix0 = max(0, min(G - 1, int(np.floor(lo[0] * G))))
-        ix1 = max(0, min(G - 1, int(np.floor(hi[0] * G))))
-        iy0 = max(0, min(G - 1, int(np.floor(lo[1] * G))))
-        iy1 = max(0, min(G - 1, int(np.floor(hi[1] * G))))
+    def _add(x0, y0, x1, y1, x2, y2):
+        lox = min(x0, x1, x2); hix = max(x0, x1, x2)
+        loy = min(y0, y1, y2); hiy = max(y0, y1, y2)
+        ix0 = max(0, min(G - 1, int(np.floor(lox * G))))
+        ix1 = max(0, min(G - 1, int(np.floor(hix * G))))
+        iy0 = max(0, min(G - 1, int(np.floor(loy * G))))
+        iy1 = max(0, min(G - 1, int(np.floor(hiy * G))))
+        pts = (x0, y0, x1, y1, x2, y2)
         if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 64:
             big.append(pts)
             return
@@ -979,33 +1118,44 @@ def _build_exact_tri_index(VT, F, FT, exclude=(), grid=64):
         if fi in exclude:
             continue
         t = [int(x) for x in FT[fi]]
-        tv = VT[t]
+        p0 = VT[t[0]]
         for k in range(1, len(t) - 1):
-            pts = np.array([tv[0], tv[k], tv[k + 1]], float)
-            a2 = abs((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1])
-                     - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0]))
+            p1 = VT[t[k]]; p2 = VT[t[k + 1]]
+            x0 = float(p0[0]); y0 = float(p0[1])
+            x1 = float(p1[0]); y1 = float(p1[1])
+            x2 = float(p2[0]); y2 = float(p2[1])
+            a2 = abs((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0))
             if a2 <= 1e-18:
                 continue
-            _add(pts)
+            _add(x0, y0, x1, y1, x2, y2)
     return dict(G=G, cell=cell, buckets=buckets, big=big)
+
+
+def _tri_within_bbox(pts, lox, hix, loy, hiy, eps):
+    x0, y0, x1, y1, x2, y2 = pts
+    return not (max(x0, x1, x2) < lox - eps or min(x0, x1, x2) > hix + eps
+                or max(y0, y1, y2) < loy - eps or min(y0, y1, y2) > hiy + eps)
 
 
 def _tri_overlaps_index(pts, index, area_tol=1e-15, eps=1e-12):
     """判断候选三角 pts 是否与索引中的任一既有三角有正面积重叠（bbox 预筛 + 精确相交）。"""
-    pts = np.asarray(pts, float)
-    lo = pts.min(0); hi = pts.max(0)
+    if not isinstance(pts, (tuple, list)):
+        pts = np.asarray(pts, float)
+        x0, y0, x1, y1, x2, y2 = (float(v) for v in pts.reshape(-1))
+    else:
+        x0, y0, x1, y1, x2, y2 = (float(v) for v in pts)
+    lo0 = min(x0, x1, x2); hi0 = max(x0, x1, x2)
+    lo1 = min(y0, y1, y2); hi1 = max(y0, y1, y2)
     G = index['G']
-    ix0 = max(0, min(G - 1, int(np.floor((lo[0] - eps) * G))))
-    ix1 = max(0, min(G - 1, int(np.floor((hi[0] + eps) * G))))
-    iy0 = max(0, min(G - 1, int(np.floor((lo[1] - eps) * G))))
-    iy1 = max(0, min(G - 1, int(np.floor((hi[1] + eps) * G))))
+    ix0 = max(0, min(G - 1, int(np.floor((lo0 - eps) * G))))
+    ix1 = max(0, min(G - 1, int(np.floor((hi0 + eps) * G))))
+    iy0 = max(0, min(G - 1, int(np.floor((lo1 - eps) * G))))
+    iy1 = max(0, min(G - 1, int(np.floor((hi1 + eps) * G))))
 
     def _hits(q):
-        qlo = q.min(0); qhi = q.max(0)
-        if (qhi[0] < lo[0] - eps or qlo[0] > hi[0] + eps
-                or qhi[1] < lo[1] - eps or qlo[1] > hi[1] + eps):
+        if not _tri_within_bbox(q, lo0, hi0, lo1, hi1, eps):
             return False
-        ok, _ar = inj.tri_positive_overlap(pts, q, area_tol=area_tol, eps=eps)
+        ok, _ar = inj.tri_positive_overlap((x0, y0, x1, y1, x2, y2), q, area_tol=area_tol, eps=eps)
         return bool(ok)
 
     for iy in range(iy0, iy1 + 1):
@@ -1045,7 +1195,12 @@ def fill_zero_uv_faces_free(VT, F, FT, faces, grid_res=2048, pad_px=2,
         raise RuntimeError('fill_zero_uv_faces_free 需要 PIL 栅格化')
     tri_index = _build_exact_tri_index(VT, F, FT, exclude=faces)
     dil = binary_dilation(occ.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool))
-    dist = distance_transform_edt(~dil)
+    try:
+        import cv2
+        # DIST_MASK_PRECISE 与 scipy EDT 的阈值结果逐像素一致，2048² 上快约 10×
+        dist = cv2.distanceTransform((~dil).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    except Exception:
+        dist = distance_transform_edt(~dil)
     max_rad_px = float(np.hypot(tri_half, tri_h * 0.5) * P)
     r_need = int(np.ceil(max_rad_px)) + 1
     margin = r_need + 2
@@ -1151,18 +1306,27 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                       include_pairs=True, max_pairs=200000):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。"""
     groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    agg = collections.Counter(); bad = []
+    agg = collections.Counter(); nonoverlap_ok = []
     for ci, faces in enumerate(groups):
         r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
-                            include_pairs=include_pairs)
+                            include_pairs=include_pairs, check_overlaps=False)
         for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
-                  'overlap_pairs', 'canonical_whole_island_mirrored'):
+                  'canonical_whole_island_mirrored'):
             agg[k] += int(r[k])
-        if not exact_legal(r):
-            bad.append(ci)
+        nonoverlap_ok.append(exact_legal(r))
     tris = _tri_records(VT, F, FT, groups)
     pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
-    cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
+    within_counts = collections.Counter()
+    cross = 0
+    for a, b, _ar in pairs:
+        ga = tris[a]['gi']; gb = tris[b]['gi']
+        if ga == gb:
+            within_counts[ga] += 1
+        else:
+            cross += 1
+    agg['overlap_pairs'] = int(sum(within_counts.values()))
+    bad = [ci for ci in range(len(groups))
+           if (not nonoverlap_ok[ci]) or within_counts.get(ci, 0) > 0]
     return dict(charts=len(groups), faces=len(F), triangles=len(tris), within=dict(agg),
                 bad_charts=len(bad), bad_chart_ids=list(bad),
                 whole_pairs=len(pairs), cross_chart_pairs=cross,
