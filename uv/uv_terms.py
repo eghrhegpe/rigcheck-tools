@@ -93,7 +93,9 @@ METRICS = {
     "degenerate_triangles": dict(
         zh="退化三角数", unit="个", stage="any",
         formula="|area2| ≤ zero_tol_eff（默认 1e-12，或 zero_tol_rel×chart UV 面积）",
-        source="uv/uv_injectivity.py::audit_faces", note="绝对/相对两套阈值，报告须写用了哪套"),
+        source="uv/uv_injectivity.py::audit_faces",
+        note="绝对/相对两套阈值，报告须写用了哪套；绝对 1e-12 与 1e-6 网格 UV 的最小非零 area2 同量级，"
+             "贴阈值三角在 12 位落盘后可能翻成退化（蛋糕 final 记录 0 非法、回读 4 chart）"),
     "flipped_faces": dict(
         zh="翻面数", unit="个", stage="any",
         formula="signed area2 < 0 的面数",
@@ -111,7 +113,9 @@ METRICS = {
     "whole_pairs": dict(
         zh="全图重叠对数（含跨 chart）", unit="对", stage="any",
         formula="全图精确 2D 相交三角对；跨 chart 的另计入 cross_chart_pairs",
-        source="uv/uv_legalize.py::whole_atlas_audit", note="合法图集必须为 0"),
+        source="uv/uv_legalize.py::whole_atlas_audit",
+        note="合法图集必须为 0；⚠ max_pairs 截断上限（whole_atlas_audit 默认 200000）：值等于 200000 "
+             "表示「≥200000（已截断）」不是精确对数，cross_chart_pairs 同限，whole_area 只累计已收对"),
     "overlap_faces": dict(
         zh="参与重叠的面数", unit="个", stage="any",
         formula="至少命中一对重叠三角的面去重计数",
@@ -124,7 +128,7 @@ METRICS = {
         zh="合法（精确）", unit="布尔", stage="any",
         formula="退化=0 且 翻面=0 且 重叠对=0（whole_atlas_audit 含跨 chart）",
         source="uv/uv_legalize.py::whole_atlas_audit / uv_injectivity.exact_legal",
-        note="只说「合法」不写这三个分项，等于没给口径"),
+        note="只说「合法」不写这三个分项，等于没给口径；内存判定后须对落盘 OBJ 重读复算（重算 legal 才算数）"),
     "bad_charts": dict(
         zh="非法 chart 数", unit="个", stage="any",
         formula="按 UV 连通域分组后 audit_legal=false 的组数",
