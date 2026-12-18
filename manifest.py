@@ -616,7 +616,7 @@ def peak_of(all_poses):
 
 
 def s3_block(s3):
-    """s3gate --json → checks.s3gate（R41-F2：S4 入口的机器证据）。
+    """s3gate --json → checks.s3gate（R41-F2：G1 白模出口体检 / 绑定 U1 入口的机器证据）。
 
     判据版本随读数走（与 glb_gate 同款）：s3gate_rev 记成 tool_rev，status 可比对。
     checks 只留非 PASS 行（PASS 行没有行动信息）；readouts 保全三数/件数/岛数，
@@ -1014,8 +1014,8 @@ def _arg_parser():
                                     "落到 checks.split，deliver 的 1/5 步）")
     ap.add_argument("--selfcheck", help="view_selfcheck 报告 JSON（<shots_dir>/selfcheck.json）；"
                                         "缺省 = native_not_run，不冒充通过（docs/1126 §三）")
-    ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（S3 白模总判定；"
-                    "冻结进 checks.s3gate，让 S4 入口有机器证据「S3 已过」）")
+    ap.add_argument("--s3gate", help="s3gate.py --json 输出的 JSON（G1 白模出口体检总判定；"
+                    "冻结进 checks.s3gate，让绑定 U1 入口有机器证据「G1 出口体检已过」）")
     ap.add_argument("--shots", help="deliver_shots.py 落的 deliver_shots.json（deliver --shots auto 产出）；"
                                     "冻结进 checks.shots：目录 / contact sha256 / 源 glb sha256 / epoch，"
                                     "让这张现状图能被 view_signature 认领，而不是无血缘图")
@@ -1886,8 +1886,8 @@ def main():
                      if rec.get("src_sha256_list") else {})),
         }
 
-    # S3 白模总判定（R41-F2）：此前 s3gate 的 verdict 只进 stdout/--json，S4 开绑入口
-    # 没有机器证据「S3 已过」，全靠人记得先跑。冻结进 checks.s3gate（判据版本随读数走，
+    # G1 白模出口体检总判定（R41-F2）：此前 s3gate 的 verdict 只进 stdout/--json，绑定 U1 开绑入口
+    # 没有机器证据「G1 出口体检已过」，全靠人记得先跑。冻结进 checks.s3gate（判据版本随读数走，
     # 与 glb_gate 同款），status 即可比对版本、点名未固化件。
     if s3g:
         checks_new["s3gate"] = s3_block(s3g)

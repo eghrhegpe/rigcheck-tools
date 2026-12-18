@@ -209,7 +209,7 @@ FLAG_CODE_HEALTHY = 0
 FLAG_CODE_UNKNOWN = 6
 
 
-# ── S3 白模体检判据（2026-12-02 收口，瓶颈分析 P2）────────────────────────
+# ── G1 白模出口体检判据（2026-12-02 收口，瓶颈分析 P2）────────────────────────
 # 此前这些阈值逐字散写在 part_peek / obj_peek / rigfit 三处：同一判据改一处漏两处，
 # 且「suspect 文案」成为事实契约（FLAG_SPEC 按子串反推类别码）。数值一律与旧内联版
 # 逐字相同——本轮只收口不改判据；改任何一条 = 判据变更，须带 docs 证据并 TOOL_REV+1。
@@ -473,8 +473,8 @@ RULE_SOURCES = {
     "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
     "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
-    # S3 白模总判定（S4 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
-    # 固化侧没人消费——S4 开绑没有机器证据「S3 已过」。
+    # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
+    # 固化侧没人消费——绑定 U1 开绑没有机器证据「G1 出口体检已过」。
     "s3gate": ("s3gate.py", "S3GATE_REV"),
     "part_map": ("part_map.py", "PART_MAP_REV"),
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，

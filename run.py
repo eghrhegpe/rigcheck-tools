@@ -2861,7 +2861,7 @@ def cmd_rigfit(a) -> int:
 
 
 def cmd_s3gate(a) -> int:
-    """S3 白模体检总判定：三数+逐件+UV+预算一条链，pass/fail 进退出码与 JSON。
+    """G1 白模出口体检总判定：三数+逐件+UV+预算一条链，pass/fail 进退出码与 JSON。
     人工出口（目视/参考图对照）由工具点名提示，不冒充判完（s3-inspection §对照闸）。"""
     import s3gate
     p = Path(a.path)
@@ -6045,7 +6045,7 @@ def _parse_gate(sub, common):
     rf.set_defaults(func=cmd_refs)
 
     s3 = sub.add_parser("s3gate",
-                        help="S3 白模体检总判定：焊接三数+逐件suspect+UV岛闸门+预算一条链，"
+                        help="G1 白模出口体检总判定：焊接三数+逐件suspect+UV岛闸门+预算一条链，"
                              "pass/fail 进退出码与 --json（目视/参考图对照仍是人工出口，工具点名）",
                         parents=[common])
     s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 fbx_to_obj.py，docs/714）")
