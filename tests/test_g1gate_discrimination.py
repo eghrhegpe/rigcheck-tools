@@ -279,6 +279,30 @@ class DiscriminationAudit(unittest.TestCase):
                 self.assertEqual(tris.call_count, 2 if overlaps else 0)
                 self.assertEqual(checks[0]["level"], "PASS_WITH_LIMITS" if overlaps else "PASS")
 
+    def test_single_triangle_cli_writes_self_intersection_report(self):
+        import json
+        import subprocess
+
+        path = Path(self.tmp) / "lone.obj"
+        written = Path(self.tmp) / "report.json"
+        path.write_text("v 0 0 0\nv 0.1 0 0\nv 0 0.1 0\nf 1 2 3\n", encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(HERE / "run.py"), "g1gate",
+                               str(path), "--json", str(written)],
+                              capture_output=True, text=True, timeout=30)
+        self.assertTrue(written.is_file(), proc.stderr)
+        report = json.loads(written.read_text(encoding="utf-8"))
+        self.assertEqual(proc.returncode, report["rc"])
+        row = self._row(report, "SELF_INTERSECT")
+        self.assertEqual(row["level"], "PASS")
+        self.assertIn("0/0", row["detail"])
+
+    def test_missing_pair_counts_on_larger_mesh_is_unverified(self):
+        import self_intersect
+        checks = []
+        with patch.object(self_intersect, "check_file", return_value=dict(status="PASS", triangles=2)):
+            g1gate.self_intersect_row("unused.obj", checks)
+        self.assertEqual(checks[0]["exec"], "UNVERIFIED")
+
     def test_self_intersection_exception_is_unverified(self):
         import self_intersect
         _box(os.path.join(self.tmp, "exception.obj"))

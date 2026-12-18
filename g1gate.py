@@ -1107,9 +1107,21 @@ def self_intersect_row(path, checks):
              f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"
              f"接触 {r['contact_pairs']} 处，无真穿模{note}",
              "通常是该焊该删的重叠薄片，不是穿模；逐件复核后决定")
-    else:
+    elif r["status"] == "PASS":
+        if r["triangles"] < 2:
+            # 检测器的单面快退不返回候选计数；不足两面不可能成对。
+            tested = total = 0
+        else:
+            tested, total = r.get("candidate_pairs_tested"), r.get("candidate_pairs_total")
+            if tested is None or total is None:
+                _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS", "未判：缺候选对统计",
+                     "复查检测器输出，不要当通过", exec="UNVERIFIED")
+                return
         _row(checks, "SELF_INTERSECT", "PASS",
-             f"无自交（{r['triangles']} 面，候选 {r['candidate_pairs_tested']}/{r['candidate_pairs_total']} 对）{note}")
+             f"无自交（{r['triangles']} 面，候选 {tested}/{total} 对）{note}")
+    else:
+        _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS", f"未判：未知检测状态 {r['status']!r}",
+             "复查检测器输出，不要当通过", exec="UNVERIFIED")
 
 
 def gate(path, intent="bind"):
