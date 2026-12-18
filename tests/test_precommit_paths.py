@@ -109,6 +109,10 @@ with tempfile.TemporaryDirectory() as td:
     os.makedirs(os.path.join(repo, "_rigcheck"), exist_ok=True)
     src_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     shutil.copy(os.path.join(src_dir, "term_lint.py"), os.path.join(repo, "_rigcheck", "term_lint.py"))
+    shutil.copy(os.path.join(src_dir, "proc_io.py"), os.path.join(repo, "_rigcheck", "proc_io.py"))
+    os.makedirs(os.path.join(repo, "core"), exist_ok=True)
+    shutil.copy(os.path.join(src_dir, "core", "__init__.py"), os.path.join(repo, "core", "__init__.py"))
+    shutil.copy(os.path.join(src_dir, "core", "docs_scope.py"), os.path.join(repo, "core", "docs_scope.py"))
     with open(os.path.join(repo, "_rigcheck", "rigcheck_util.py"), "w", encoding="utf-8") as f:
         f.write("def ensure_utf8_stdio():\n    pass\n")   # 临时仓只要启动壳，公共层本体不搬
     os.makedirs(os.path.join(repo, "docs"), exist_ok=True)

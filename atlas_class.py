@@ -8,6 +8,9 @@
 
 用法: python3 atlas_class.py <scan.jsonl> [--out prefix]
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
+from proc_io import read_jsonl  # noqa: E402
 import sys, os, json, collections
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402
@@ -17,7 +20,7 @@ def main():
     A = sys.argv[1:]
     src = A[0]
     pre = A[A.index("--out") + 1] if "--out" in A else os.path.splitext(src)[0]
-    rows = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip() and "error" not in json.loads(l)]
+    rows = [r for r in read_jsonl(src) if "error" not in r]
 
 
     def cls(r):
