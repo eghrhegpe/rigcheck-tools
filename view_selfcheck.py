@@ -35,7 +35,7 @@ rc：0 = 全 pass（warn 不算红）；1 = 有 fail；2 = 输入不足/有 unte
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import json_sha16, write_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 import argparse
@@ -411,9 +411,8 @@ def _images_sha16(paths: dict) -> dict:
 
 def digest_of(checks: list) -> str:
     """只比 checks 的 id/level/values（不含 msg/元数据）——幂等判据（docs/1126 §四）。"""
-    payload = json.dumps([[c["id"], c["level"], _canon(c.get("values") or {})] for c in checks],
-                         ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    payload = [[c["id"], c["level"], _canon(c.get("values") or {})] for c in checks]
+    return json_sha16(payload)
 
 
 def judge(paths: dict, bg_tol: int = 12, palette_min: float = PALETTE_WARN,
