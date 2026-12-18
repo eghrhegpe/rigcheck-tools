@@ -23,6 +23,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import file_digest  # noqa: E402
 
 import hashlib
 import json
@@ -36,7 +37,7 @@ STATE_REL = Path(".rigcheck") / "deliver_fuse.json"
 def code_hash(path) -> str:
     """被跑的那份代码的指纹。读不出来就给 'unknown'（宁可熔断失效，不要崩在检查上）。"""
     try:
-        return hashlib.sha1(Path(path).read_bytes()).hexdigest()[:12]
+        return file_digest(Path(path), "sha1", short=12)
     except OSError:
         return "unknown"
 

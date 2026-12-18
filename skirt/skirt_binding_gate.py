@@ -26,6 +26,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -281,7 +282,7 @@ def probe(blend, follow_mode="static", follow_config_id=None, driver_bones=None)
                            "side_ok": (None if (not dom or o.name not in cloth_objs and not dom)
                                        else ((cx > 0) == (bone_x.get(dom, 0.0) > 0)))}
 
-    sha = hashlib.sha256(open(blend, "rb").read()).hexdigest()
+    sha = sha256_file(blend)
     return {
         "schema": SCHEMA,
         "asset": {"blend": os.path.basename(blend), "sha256": sha},

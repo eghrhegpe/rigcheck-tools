@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from paths_hash import sha16_file, sha256_file  # noqa: E402
+from paths_hash import file_digest, md5_of, sha1_of, sha16_file, sha256_file  # noqa: E402
 from rigcheck_util import sha256_of  # noqa: E402
 
 FAILS = []
@@ -61,6 +61,16 @@ try:
     check("sha16_file", sha16_file(p), ref(data)[:16])
     check("sha256_file", sha256_file(p), ref(data))
     check("sha256_file chunk=7", sha256_file(p, chunk_size=7), ref(data))
+    check("file_digest md5", file_digest(p, "md5", short=10), hashlib.md5(data).hexdigest()[:10])
+    check("md5_of", md5_of(p, short=10), hashlib.md5(data).hexdigest()[:10])
+    check("sha1_of", sha1_of(p, short=12), hashlib.sha1(data).hexdigest()[:12])
+    check("md5_of 缺件 None", md5_of(tmp / "nope.bin"), None)
+    check("sha1_of 缺件 None", sha1_of(tmp / "nope.bin"), None)
+    try:
+        file_digest(tmp / "nope.bin")
+        check("file_digest 缺件抛错", "no raise", "FileNotFoundError")
+    except FileNotFoundError:
+        check("file_digest 缺件抛错", "raise", "raise")
     try:
         sha16_file(tmp / "nope.bin")
         check("sha16_file 缺件抛错", "no raise", "FileNotFoundError")
@@ -80,4 +90,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("OK 13 项（sha256_of/sha256_file/sha16_file 分块/整读等价 + 边界）")
+print("OK 全部项（sha256/sha1/md5 分块/整读等价 + 边界）")

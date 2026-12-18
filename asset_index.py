@@ -26,6 +26,9 @@ asset_index.py — 资产素材索引 / 槽位审计 / 分件图专属检查 / �
       --referenced "a.obj,b.obj" --apply
 """
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
+from paths_hash import file_digest  # noqa: E402
 import argparse, csv, hashlib, os, re
 from collections import defaultdict
 
@@ -146,7 +149,7 @@ def obj_stats(p):
             elif line.startswith(b"f "):
                 f += 1
     geo = hashlib.md5(b"\n".join(digest)).hexdigest()[:12]
-    md5 = hashlib.md5(open(p, "rb").read()).hexdigest()[:10]
+    md5 = file_digest(p, "md5", short=10)
     return v, f, geo, md5
 
 

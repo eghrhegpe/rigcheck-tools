@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from paths_hash import sha16_file, sha256_file  # noqa: E402
 import slots           # 槽位名单一事实源
 import paths
 import status_scan  # run.py status 的实现体（同目录，纯 stdlib 不开 Blender）
@@ -4672,7 +4673,7 @@ def texstamp_block(blend: Path):
         wh = _img_size(f)
         chans[k] = {
             "res": f"{wh[0]}x{wh[1]}" if wh else "",
-            "sha256": hashlib.sha256(Path(f).read_bytes()).hexdigest(),
+            "sha256": sha256_file(Path(f)),
         }
     # 顶层 res 只表示 basecolor；包内各通道分辨率可以不同
     # （芦花 8Kpbr 实测：basecolor 8192²、normal/mr 4096²）。
@@ -5263,8 +5264,7 @@ def cmd_relink(a) -> int:
                 skip += 1
                 continue
             size = glbout.stat().st_size / 1e6 if glbout.exists() else 0
-            import hashlib as _hl
-            sha = _hl.sha256(glbout.read_bytes()).hexdigest()[:16] if glbout.exists() else "-"
+            sha = sha16_file(glbout) if glbout.exists() else "-"
             print(f"  ✓ {glbout.name}  {size:.1f}MB  sha={sha}")
             done += 1
         print(f"\n完成 {done} / 跳过 {skip}")

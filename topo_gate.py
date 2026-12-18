@@ -25,6 +25,7 @@ KNOWN_LIMIT 台账：known_limits.json，按 blend 文件名登记已判决件�
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
+from paths_hash import md5_of  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import bpy
 import bmesh
@@ -172,7 +173,7 @@ def for_open_scene():
     # 件是会变的（并行重绑线会覆盖 blend），读数必须带件指纹，否则下次复核对不上
     try:
         p = Path(bpy.data.filepath)
-        out["md5"] = hashlib.md5(p.read_bytes()).hexdigest()[:10]
+        out["md5"] = md5_of(p, short=10)
         out["mtime"] = __import__("time").strftime("%m-%d %H:%M", __import__("time").localtime(p.stat().st_mtime))
     except Exception:
         out["md5"] = None

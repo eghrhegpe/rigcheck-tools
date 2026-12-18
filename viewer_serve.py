@@ -12,7 +12,7 @@ import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths_hash import sha256_file  # noqa: E402
+from paths_hash import sha256_file, sha256_of  # noqa: E402
 import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
@@ -28,11 +28,7 @@ ROOT = os.path.dirname(HERE)                       # 仓库根
 _TRAVERSAL_DENIED = ".__denied_traversal__"
 REPORTS = os.path.join(HERE, "reports")
 PY = sys.executable
-try:
-    with open(os.path.abspath(__file__), "rb") as _f:
-        VIEWER_SHA = hashlib.sha256(_f.read()).hexdigest()[:12]
-except Exception:
-    VIEWER_SHA = "unknown"
+VIEWER_SHA = sha256_of(os.path.abspath(__file__), short=12) or "unknown"
 VIEWER_STARTED = time.time()
 THREE_VERSION_FILE = os.path.join(HERE, "defect_viewer", "THREE_VERSION")
 

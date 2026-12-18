@@ -19,7 +19,7 @@ from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里
 
 from paths_hash import (  # noqa: F401  re-export：路径/哈希下沉（2026-12-12）
     REPO_ROOT, repo_rel, resolve, reports_root, effective_tool_root, auto_bind_root,
-    asset_dir_candidates, ledger_path, sha256_of,
+    asset_dir_candidates, ledger_path, sha256_of, file_digest,
 )
 
 import slots
@@ -1290,6 +1290,6 @@ def iter_files(root, pattern="*.py", prune=None, digest=False):
             p = Path(base) / fn
             h = None
             if digest:
-                h = hashlib.sha1(p.read_bytes()).hexdigest()
+                h = file_digest(p, "sha1")
             out.append((p, h))
     return out

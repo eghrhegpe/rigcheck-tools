@@ -14,6 +14,7 @@ import bpy, sys, os, json, glob, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
+from paths_hash import file_digest  # noqa: E402
 from core.proportions import ledger, group_deviations, severity
 
 ROOT = "/home/user/dev/AI-3d-model-library/rigcheck-dist"
@@ -40,7 +41,7 @@ def scan(path):
     L = ledger(rig)
     if not L:
         return None, "no_deform_bones"
-    h = hashlib.sha256(open(path, "rb").read()).hexdigest()[:16] if os.path.getsize(path) < 400 * 1024 * 1024 else "skip"
+    h = file_digest(path, "sha256", short=16) if os.path.getsize(path) < 400 * 1024 * 1024 else "skip"
     return dict(bones={k: round(v, 3) for k, v in L.items()}, nbones=len(rig.data.bones),
                 ndeform=len(L), sha256=h), None
 

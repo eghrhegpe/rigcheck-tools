@@ -58,6 +58,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
+from paths_hash import sha256_of  # noqa: E402
 
 import argparse
 import functools
@@ -569,11 +570,9 @@ def api_view(root: Path, view: str = "index", fid: str | None = None) -> dict:
     except ValueError:
         out["path"] = str(p).replace("\\", "/")
     if p.exists():
-        try:
-            import hashlib
-            out["sha12"] = hashlib.sha256(p.read_bytes()).hexdigest()[:12]
-        except OSError:
-            pass
+        h = sha256_of(p, short=12)
+        if h is not None:
+            out["sha12"] = h
     doc = load(root, strict=False)
     if doc.get("_error"):
         out["error"] = doc["_error"]

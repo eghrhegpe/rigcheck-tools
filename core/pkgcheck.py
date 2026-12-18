@@ -17,6 +17,7 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 
 import hashlib
 import json
@@ -86,7 +87,7 @@ def self_check(root: Path, venv: bool = False) -> dict:
         fx = root / "fixtures" / "demo"
         glb = fx / "demo_bad_rig.glb"
         man = read_json(fx / "demo_manifest.json")
-        h = hashlib.sha256(glb.read_bytes()).hexdigest()
+        h = sha256_file(glb)
         return h == man["sha256"], f"{h[:16]} vs manifest {man['sha256'][:16]}"
 
     def demo_run():

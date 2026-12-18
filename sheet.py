@@ -18,6 +18,7 @@
 """
 
 from proc_io import read_json  # noqa: E402
+from paths_hash import sha256_of  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -623,10 +624,7 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
         print("SHEET_USAGE_SKIP 仓外产物不记", file=sys.stderr)
         return
     sha = ""
-    try:
-        sha = hashlib.sha256(Path(out).read_bytes()).hexdigest()[:16]
-    except OSError:
-        pass
+    sha = sha256_of(out, short=16) or ""
     tiles = 0
     if index_path:
         try:

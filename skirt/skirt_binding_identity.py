@@ -17,6 +17,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import json_sha16 as _h, read_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -84,7 +85,7 @@ def describe(blend, policy="side_fix+trim4:protect_thigh"):
     return {
         "schema": "skirt_binding_identity/1",
         "asset": os.path.basename(blend),
-        "sha256": hashlib.sha256(open(blend, "rb").read()).hexdigest(),
+        "sha256": sha256_file(blend),
         "skeleton": {"identity": sk, "bones": nb},
         "geometry": {"identity": ge, "vertices": nv, "meshes": nm},
         "weight": {"identity": we, "meshes": nm},

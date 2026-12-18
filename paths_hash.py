@@ -142,37 +142,49 @@ def ledger_path(d, bind_root=None):
     return alt if alt.exists() else own
 
 
+def file_digest(path, algo: str = "sha256", short: int | None = None, chunk_size: int = 1 << 20) -> str:
+    """文件摘要唯一写法：分块读 + with 关句柄；缺失/不可读按 open 原样抛 OSError。"""
+    import hashlib
+    h = hashlib.new(algo)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            h.update(chunk)
+    d = h.hexdigest()
+    return d[:short] if short else d
+
+
 def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:
     """文件 sha256（分块读，防大文件爆内存）。失败返回 None（调用方自行降级）。
 
     收敛此前三份：run._sha16（截 16 位）、status_scan._sha256（全 hex）、
     backup_manifest（读全文件版——大 .glb/.blend 会整块进内存，统一改分块）。
-    full=False 与 full=True 数值一致，只有内存曲线差别；short=N 截断 hexdigest。
+    兼容旧 full 参数（数值一致，内存曲线已统一为分块）；short=N 截断 hexdigest。
     """
-    import hashlib
-
     try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            if full:
-                h.update(f.read())
-            else:
-                for chunk in iter(lambda: f.read(chunk_size), b""):
-                    h.update(chunk)
-        d = h.hexdigest()
-        return d[:short] if short else d
+        return file_digest(path, "sha256", short=short, chunk_size=chunk_size)
     except OSError:
         return None
 
 
 def sha256_file(path, chunk_size: int = 1 << 20) -> str:
     """文件 sha256（1MB 分块，缺失/不可读按 open 原样抛 OSError；旧严格函数口径）。"""
-    import hashlib
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(chunk_size), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return file_digest(path, "sha256", chunk_size=chunk_size)
+
+
+def sha1_of(path, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:
+    """文件 sha1（缺件返回 None，口径同 sha256_of）。"""
+    try:
+        return file_digest(path, "sha1", short=short, chunk_size=chunk_size)
+    except OSError:
+        return None
+
+
+def md5_of(path, short: int | None = None, chunk_size: int = 1 << 20) -> str | None:
+    """文件 md5（缺件返回 None，口径同 sha256_of）。"""
+    try:
+        return file_digest(path, "md5", short=short, chunk_size=chunk_size)
+    except OSError:
+        return None
 
 
 def sha16_file(path):
