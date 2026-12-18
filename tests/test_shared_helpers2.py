@@ -220,10 +220,27 @@ def test_count_welded_shells():
     assert count_welded_shells(lab, sizes, d, min_vertices=4) == 0
 
 
+def test_load_glb_largest_geometry():
+    import sys as _s, types
+    from core.mesh_io import load_glb_largest_geometry
+    class G:
+        def __init__(self, n): self.faces = [0] * n
+    class Scene:
+        geometry = {"a": G(2), "b": G(5), "c": G(1)}
+    old = _s.modules.get("trimesh")
+    _s.modules["trimesh"] = types.SimpleNamespace(load=lambda p, process=False: Scene())
+    try:
+        geo = load_glb_largest_geometry("x.glb")
+        assert len(geo.faces) == 5
+    finally:
+        if old is None: _s.modules.pop("trimesh", None)
+        else: _s.modules["trimesh"] = old
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

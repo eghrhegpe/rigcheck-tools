@@ -16,6 +16,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_hash import sha256_file  # noqa: E402
+from core.mesh_io import load_glb_largest_geometry  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 import viewing_conditions as vc  # noqa: E402
@@ -34,8 +35,7 @@ def main(argv=None) -> int:
     out_dir = a.out_dir or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}")
     os.makedirs(out_dir, exist_ok=True)
 
-    g = trimesh.load(a.glb, process=False)
-    geo = max(list(g.geometry.values()), key=lambda x: len(x.faces))
+    geo = load_glb_largest_geometry(a.glb)
     V = np.asarray(geo.vertices, np.float64)
     F = np.asarray(geo.faces, np.int64)
     UV = np.asarray(geo.visual.uv, np.float64)

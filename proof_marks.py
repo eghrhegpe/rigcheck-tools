@@ -10,7 +10,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pose import pose_util
 from rigcheck_util import parse_kv_argv
-from core.eval import rest_world_array  # noqa: E402
+from core.eval import rest_world_array, vert_array  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 
 o = parse_kv_argv()
@@ -23,14 +23,11 @@ meshes = [x for x in bpy.context.scene.objects if x.type == "MESH" and x.data]
 name, deg = pose.rsplit(":", 1)
 pb = arm.pose.bones[name]; pose_util.mute(pb); pose_util.set_world(pb, "x", float(deg))
 bpy.context.view_layer.update()
-dg = bpy.context.evaluated_depsgraph_get()
-
 pts = []
 for m in meshes:
     if part and not m.name.startswith(part): continue
     r = rest_world_array(m)
-    ev = m.evaluated_get(dg); me = ev.to_mesh()
-    p = np.array([(m.matrix_world @ v.co)[:] for v in me.vertices]); ev.to_mesh_clear()
+    p = vert_array(m, world=True)
     if len(p) != len(r): continue
     e = np.array([tuple(x.vertices) for x in m.data.edges])
     l0 = np.linalg.norm(r[e[:,0]] - r[e[:,1]], axis=1)

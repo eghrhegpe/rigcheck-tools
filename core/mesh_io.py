@@ -248,3 +248,11 @@ def load_obj_tri(path):
                 for k in range(1, len(idx) - 1):
                     fs.append([idx[0], idx[k], idx[k + 1]])
     return np.asarray(vs, float), np.asarray(fs, np.int64)
+
+
+def load_glb_largest_geometry(path):
+    """用 trimesh 读 GLB，返回面数最多的 geometry（三处脚本共用同一选件口径）。"""
+    import trimesh
+    scene = trimesh.load(path, process=False)
+    return max(list(scene.geometry.values()), key=lambda x: len(x.faces))
+

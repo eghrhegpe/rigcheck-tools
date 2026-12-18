@@ -11,6 +11,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.sample import bilinear as _bil  # noqa: E402
+from core.mesh_io import load_glb_largest_geometry  # noqa: E402
 import argparse
 import os
 import sys
@@ -151,8 +152,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out-dir", default="/tmp")
     a = ap.parse_args(argv)
 
-    g = trimesh.load(a.glb, process=False)
-    geo = max(list(g.geometry.values()), key=lambda x: len(x.faces))
+    geo = load_glb_largest_geometry(a.glb)
     V = np.asarray(geo.vertices, np.float64)
     F = np.asarray(geo.faces, np.int64)
     UV = np.asarray(geo.visual.uv, np.float64)

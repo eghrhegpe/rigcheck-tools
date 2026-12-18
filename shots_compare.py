@@ -32,6 +32,7 @@ from pose import pose_util
 import edge_metrics as em
 from shot import shot_framing as SF
 from core.weight import ensure_group  # noqa: E402
+from core.eval import evald  # noqa: E402
 from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 
@@ -304,16 +305,11 @@ elif shade == "wire":
 def snap(pose):
     arm.data.pose_position = "POSE" if pose else "REST"
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
     out = {}
     for o in meshes:
         if o.hide_render:
             continue
-        ev = o.evaluated_get(dg)
-        me = ev.to_mesh()
-        mw = o.matrix_world
-        out[o.name] = [tuple(mw @ v.co) for v in me.vertices]
-        ev.to_mesh_clear()
+        out[o.name] = evald(o)
     return out
 
 

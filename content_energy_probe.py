@@ -12,20 +12,19 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.sample import bilinear as _bil  # noqa: E402
+from core.mesh_io import load_glb_largest_geometry  # noqa: E402
 import argparse
 import glob
 import os
 import sys
 
 import numpy as np
-import trimesh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 def measure(path: str) -> dict | None:
     try:
-        g = trimesh.load(path, process=False)
-        geo = max(list(g.geometry.values()), key=lambda x: len(x.faces))
+        geo = load_glb_largest_geometry(path)
         if getattr(geo.visual, "uv", None) is None:
             return None
         V = np.asarray(geo.vertices, np.float64)
