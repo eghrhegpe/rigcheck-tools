@@ -190,7 +190,8 @@ def run_optcuts(src, dst, upper_bound, uvgami, log=None, protect=None, seam_weig
     env = dict(os.environ, PYTHONPATH=site, OPENBLAS_NUM_THREADS="1")
     proc = subprocess.run(cmd, cwd=src_dir, env=env, capture_output=True, text=True)
     if log:
-        open(log, "w", encoding="utf-8").write(proc.stdout + proc.stderr)
+        with open(log, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write(proc.stdout + proc.stderr)
     produced = prefix + stem + ".obj"
     if proc.returncode != 0 or not os.path.exists(produced):
         tail = (proc.stdout + proc.stderr).strip().splitlines()[-3:]

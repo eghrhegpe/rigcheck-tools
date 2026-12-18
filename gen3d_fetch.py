@@ -50,22 +50,27 @@ def fetch(json_path, out_dir, name):
                 blob = z.read(info)
                 if base.lower().endswith(".obj"):
                     obj_name = f"{name}.obj"
-                    open(os.path.join(out_dir, obj_name), "wb").write(blob)
+                    with open(os.path.join(out_dir, obj_name), "wb") as _wf_out:
+                        _wf_out.write(blob)
                 elif base.lower().endswith(".mtl"):
                     mtl_name = f"{name}.mtl"
-                    open(os.path.join(out_dir, mtl_name), "wb").write(blob)
+                    with open(os.path.join(out_dir, mtl_name), "wb") as _wf_out:
+                        _wf_out.write(blob)
                 else:
                     # 贴图保持接口原名：mtl 里写死了 texture_pbr_*，改名即断链
-                    open(os.path.join(out_dir, base), "wb").write(blob)
+                    with open(os.path.join(out_dir, base), "wb") as _wf_out:
+                        _wf_out.write(blob)
         elif typ == "GLB":
             glb_name = f"{name}.glb"
-            open(os.path.join(out_dir, glb_name), "wb").write(resp.content)
+            with open(os.path.join(out_dir, glb_name), "wb") as _wf_out:
+                _wf_out.write(resp.content)
 
         pu = f.get("PreviewImageUrl")
         if pu and not preview_done:
             r = requests.get(pu, timeout=120)
             if r.ok:
-                open(os.path.join(out_dir, f"{name}_预览.png"), "wb").write(r.content)
+                with open(os.path.join(out_dir, f"{name}_预览.png"), "wb") as _wf_out:
+                    _wf_out.write(r.content)
                 preview_done = True
 
     # 同步 obj 首行 mtllib，否则 Blender/工具读不到材质
@@ -76,7 +81,8 @@ def fetch(json_path, out_dir, name):
             if ln.startswith("mtllib"):
                 lines[i] = f"mtllib {mtl_name}"
                 break
-        open(p, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
+        with open(p, "w", encoding="utf-8", newline="\n") as _wf_out:
+            _wf_out.write("\n".join(lines))
     elif obj_name:
         print("⚠ 包里只有 obj 没有 mtl，材质信息缺失")
 

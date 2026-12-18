@@ -209,7 +209,8 @@ def main():
         a.edge_px, e_pct, a.inner_px, i_pct, vc), "",
         "判读：EDGE_BLEED = 岛色外扩（padding）可修；GHOST = 内层被邻岛盖写，回生成端；"
         "CLEAN = 不用动；NOT_APPLICABLE = 岛内不止一种颜色（发+脸同岛），先把岛按语义分开再诊断。"]
-    open(os.path.join(a.outdir, "bleed_diag.md"), "w", encoding="utf-8").write("\n".join(md) + "\n")
+    with open(os.path.join(a.outdir, "bleed_diag.md"), "w", encoding="utf-8") as _wf_out:
+        _wf_out.write("\n".join(md) + "\n")
 
     dbg = img.copy()
     dbg[m & (d > a.dev)] = [255, 0, 0]

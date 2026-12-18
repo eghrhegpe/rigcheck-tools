@@ -147,7 +147,8 @@ def main():
                 r.get("boundary", "-"), r.get("quad_pct", "-"),
                 round(r["height_m"], 3) if r.get("height_m") else "-",
                 ", ".join(r["flags"]) or "—"))
-        open(md, "w", encoding="utf-8").write("\n".join(L) + "\n")
+        with open(md, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write("\n".join(L) + "\n")
         print("SRCSCAN md -> " + md)
     return 0 if ok else 1
 

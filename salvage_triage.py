@@ -182,7 +182,8 @@ def main():
     md = "## 脚本清点（%s）\n\n共 %d 个脚本：%s\n\n%s\n" % (
         ", ".join(a.dirs), len(rows), "、".join("%s %d" % kv for kv in sorted(cnt.items())), table(rows))
     if a.md:
-        open(a.md, "w", encoding="utf-8").write(md)
+        with open(a.md, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write(md)
         print("TRIAGE MD", a.md)
     if a.js:
         write_json(a.js, {'counts': cnt, 'rows': rows}, indent=1)

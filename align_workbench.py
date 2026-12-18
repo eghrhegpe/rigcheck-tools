@@ -165,7 +165,8 @@ def build(cfg_path, out_path, max_ref_h=1400):
     for k, v in repl.items():
         tpl = tpl.replace(k, v)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    open(out_path, "w", encoding="utf-8").write(tpl)
+    with open(out_path, "w", encoding="utf-8") as _wf_out:
+        _wf_out.write(tpl)
     return out_path
 
 

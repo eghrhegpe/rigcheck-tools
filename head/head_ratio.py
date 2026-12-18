@@ -205,8 +205,8 @@ def main():
         plot(sets, pick, a.png)
         print("HEAD PNG", a.png)
     if a.md:
-        open(a.md, "w", encoding="utf-8").write(
-            "## 头部同尺子对照（body_meter 逐带剖面）\n\n" + md + "\n")
+        with open(a.md, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write("## 头部同尺子对照（body_meter 逐带剖面）\n\n" + md + "\n")
         print("HEAD MD", a.md)
     return 0
 

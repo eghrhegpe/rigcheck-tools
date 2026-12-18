@@ -34,7 +34,8 @@ def main():
               ["-P", os.path.join(ROOT, script), "--"] + args
         p = subprocess.run(cmd, capture_output=True, text=True)
         log = p.stdout + p.stderr
-        open(os.path.join(out, tag + ".log"), "w", encoding="utf-8").write(log)
+        with open(os.path.join(out, tag + ".log"), "w", encoding="utf-8") as _wf_out:
+            _wf_out.write(log)
         return log
 
 
@@ -87,7 +88,8 @@ def main():
         log = run("pose_report.py", None, [], stem + ".report") if False else ""
         rep = subprocess.run([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses],
                              capture_output=True, text=True)
-        open(os.path.join(d, "report.txt"), "w", encoding="utf-8").write(rep.stdout + rep.stderr)
+        with open(os.path.join(d, "report.txt"), "w", encoding="utf-8") as _wf_out:
+            _wf_out.write(rep.stdout + rep.stderr)
         head = [l for l in rep.stdout.splitlines() if l.startswith("REPORT images")]
         print("LAB  report %s" % (head[0] if head else "FAIL"), flush=True)
 

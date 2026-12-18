@@ -417,8 +417,8 @@ def main():
         write_json(a.json, r, indent=1)
         print("UVOVL JSON", a.json)
     if a.md:
-        open(a.md, "w", encoding="utf-8").write(
-            "| glb | 重叠面% | 重叠面积% | 对 | 镜像壳 | 翻面 | 退化 | 判 |\n|---|---|---|---|---|---|---|---|\n"
+        with open(a.md, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write("| glb | 重叠面% | 重叠面积% | 对 | 镜像壳 | 翻面 | 退化 | 判 |\n|---|---|---|---|---|---|---|---|\n"
             "| %s | %.4f | %.5f | %d | %d | %d | %d | %s |\n" % (
                 a.glb.split("/")[-1], 100 * (r.get("overlap_tri_frac") or 0),
                 100 * (r.get("overlap_area_frac") or 0), r.get("overlap_pairs", 0),

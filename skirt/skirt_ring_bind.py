@@ -200,7 +200,8 @@ for i in sel:
         gp.add([i],1.0-t,"ADD")
         if t>0: tl.add([i],t*tw,"ADD"); tg.add([i],t*(1-tw),"ADD")
 
-open(os.path.join(outd,"sel_%s.txt"%tag),"w", encoding="utf-8").write(" ".join(map(str,sorted(sel))))
+with open(os.path.join(outd,"sel_%s.txt"%tag),"w", encoding="utf-8") as _wf_out:
+    _wf_out.write(" ".join(map(str,sorted(sel))))
 print("SELDUMP",os.path.join(outd,"sel_%s.txt"%tag),"n=",len(sel))
 if expPath:
     pose_one_bone(arm, "DEF-thigh.L", 0)

@@ -188,11 +188,13 @@ def selftest():
     import tempfile
     d = tempfile.mkdtemp()
     ev = os.path.join(d, "e.png")
-    open(ev, "wb").write(b"\x89PNG\r\n\x1a\n")
+    with open(ev, "wb") as _wf_out:
+        _wf_out.write(b"\x89PNG\r\n\x1a\n")
     base = {"unit": "mm", "command": "python3 x.py", "evidence": [ev], "date": "2026-12-10"}
     def w(rows):
         p = os.path.join(d, "c.jsonl")
-        open(p, "w", encoding="utf-8").write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
+        with open(p, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
         return p
     # 1) 干净链：A ← B ← C
     rows = [dict(base, id="C1", statement="底座", quantity="h", value="1", caliber="cal1", status="ACTIVE"),
@@ -240,7 +242,8 @@ def selftest():
     print("  retired evidence with self-note: PASS")
     # 7) 叙述文档（.md）当证据 → 只提醒不拦
     docp = os.path.join(d, "note.md")
-    open(docp, "w", encoding="utf-8").write("# note\n")
+    with open(docp, "w", encoding="utf-8") as _wf_out:
+        _wf_out.write("# note\n")
     rows7 = [dict(base, id="H1", statement="x", quantity="q3", value="1", caliber="c",
                   status="ACTIVE", evidence=[docp])]
     e, ww = check(load(w(rows7)))
@@ -280,7 +283,8 @@ def main():
     for code, msg in warns:
         print("  ! %-20s %s" % (code, msg))
     if a.md:
-        open(a.md, "w", encoding="utf-8").write(to_md(rows, errs))
+        with open(a.md, "w", encoding="utf-8") as _wf_out:
+            _wf_out.write(to_md(rows, errs))
         print("CLAIM MD", a.md)
     return 1 if errs else 0
 

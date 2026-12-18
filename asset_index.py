@@ -353,7 +353,8 @@ def main():
     md.append("\n## 不动的东西\n")
     md.append("- `生成源/智能网格/*.obj`、`贴图生成/*.jpg`：被 `build*.py`、卡、贴图参数按文件名写死，"
               "改名会炸，只在 index.csv 登记指纹。\n- 原图不删除；重复件移 `_dup/`。")
-    open(os.path.join(out_dir, "README.md"), "w", encoding="utf-8").write("\n".join(md) + "\n")
+    with open(os.path.join(out_dir, "README.md"), "w", encoding="utf-8") as _wf_out:
+        _wf_out.write("\n".join(md) + "\n")
 
     print(f"[index] {len(rows)} 素材（图 {sum(1 for r in rows if r['kind']=='img')} / "
           f"网格 {sum(1 for r in rows if r['kind']=='mesh')}）")

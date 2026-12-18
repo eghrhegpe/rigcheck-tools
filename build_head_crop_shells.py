@@ -49,7 +49,8 @@ def build(mode, outpath):
     body=open(outpath, encoding="utf-8").read()
     hdr=[f'# W0b head_crop_shells ({mode}): body_head + face + {mode} hair + b1_v2_features(12 shells)',
          '# body_head transformed back to source axes (x,-z,y); features not cut']
-    open(outpath,'w', encoding="utf-8").write('\n'.join(hdr)+'\n'+body)
+    with open(outpath,'w', encoding="utf-8") as _wf_out:
+        _wf_out.write('\n'.join(hdr)+'\n'+body)
     Vo,_,_=parse_obj(outpath); bmin,bmax=Vo.min(0),Vo.max(0)
     fv=V_all[0]; fmin,fmax=fv.min(0),fv.max(0)
     # 正面沿 x，像平面 z(横)/y(竖)
