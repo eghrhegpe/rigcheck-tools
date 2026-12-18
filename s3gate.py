@@ -1,4 +1,6 @@
-"""s3gate.py — S3 白模体检一条命令总判定（P1，2026-12-02 瓶颈分析落地件）
+"""s3gate.py — G1 白模出口体检一条命令总判定（P1，2026-12-02 瓶颈分析落地件）
+
+文件名 `s3gate` 是历史工具卡号（旧 S3 = 白模体检），不是阶段名；阶段口径见 docs/017 §一。
 
     python _rigcheck\\run.py s3gate x.obj|x.glb [--json out.json]
 
@@ -7,7 +9,7 @@
 且没有一条命令给 pass/fail 退出码与机读 JSON（三工具 rc 全 0，判定只在人读文本）。
 本命令合成一次判定，**零新判据**（用户拍板纪律，规则全部引用既有单源）：
 
-  PASS              无阻断无提醒 → S3 出口成立（S3.5 / S4b 二选一，禁止直接 S4）
+  PASS              无阻断无提醒 → G1 出口成立（G2 贴图：网页 UV / 拆分补全 二选一，不得跳过贴图直接绑定）
   PASS_WITH_LIMITS  有提醒项（岛数闸门/零 UV/碎件处置候选/朝向待复核…）→ 带 known_limits 继续
   BLOCKED           有阻断项：pc 面数超档 / 焊后仍 >100 块（焊救不了）/ 面骨比绑不动档
 
@@ -862,7 +864,7 @@ STRUCTURE_ROW_SPECS = (
      "手指数：白模无 DEF-hand.* 权重，finger_count/hand_views 两件都 SKIP → 本项不可测"
      "（SKIP ≠ PASS，别当已验过）",
      "U2 绑骨后 python _rigcheck/run.py raw finger_count -- <绑定.blend> --side both；"
-     "S3 阶段只能出证据不能出结论", "SKIPPED"),
+     "G1 出口体检阶段只能出证据不能出结论", "SKIPPED"),
     ("STRUCT_HAND_SPLIT",
      "指间分离：无机器判据（截面连通块/目视都只是旁证，判不了长短与关节）",
      "blender -b --factory-startup -P _rigcheck/hand_closeup.py -- --src <件> "
@@ -1122,7 +1124,7 @@ def render(r):
             lines.append(f"     #{t['part']} 面{t.get('faces')} 非流形{t.get('nm_edges')}（同线分位 {npct}）"
                          f" 破口{t.get('hole_ratio')} 带{t.get('y_band')} {pos}"
                          f"{(' [' + t['suspect'] + ']') if t.get('suspect') else ''}")
-    tail = {"PASS": "S3 出口成立：S3.5 网页 UV→贴图 / S4b 拆分→补全 二选一，不得直接 S4（S3 卡硬闸 6）",
+    tail = {"PASS": "G1 出口成立：G2 贴图——网页 UV（工具卡 s4a）/ 拆分补全（工具卡 s4b）二选一，不得跳过贴图直接绑定（G1 出口硬闸）",
             "PASS_WITH_LIMITS": f"{n_w} 项提醒——known_limits 记明后按出口继续",
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
     lines.append(f"判定 {r['verdict']}：{tail}")
