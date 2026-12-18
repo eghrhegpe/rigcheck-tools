@@ -18,7 +18,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import os, sys, json, hashlib, shutil, time
 
 ROOT = "/home/user/dev/AI-3d-model-library"
@@ -113,10 +113,9 @@ def main():
         shutil.move(p, dst)
         man.append(dict(path=rel, bytes=s, sha256=d,
                         mtime=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(os.path.getmtime(dst)))))
-    json.dump(dict(archived_at="2026-12-10", reason="§二十.150 绑定区清空：A-pose 时代中间件整体移出工作树",
+    write_json(os.path.join(DEST, "MANIFEST.json"), dict(archived_at="2026-12-10", reason="§二十.150 绑定区清空：A-pose 时代中间件整体移出工作树",
                    count=len(man), bytes=sum(m["bytes"] for m in man),
-                   files=man, kept=keep),
-              open(os.path.join(DEST, "MANIFEST.json"), "w"), ensure_ascii=False, indent=1)
+                   files=man, kept=keep), indent=1)
     print("ARC MOVED %d files -> %s" % (len(man), DEST))
 
 

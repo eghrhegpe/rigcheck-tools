@@ -36,6 +36,10 @@ def family(path):
 sys_path = os.path.join(os.path.dirname(os.path.abspath(__file__)))
 if sys_path not in __import__("sys").path:
     __import__("sys").path.insert(0, sys_path)
+_RIGCHECK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _RIGCHECK_ROOT not in __import__("sys").path:
+    __import__("sys").path.insert(0, _RIGCHECK_ROOT)
+from proc_io import write_json  # noqa: E402
 
 
 def geom(path):
@@ -105,8 +109,8 @@ summary = dict(
     fbx_anim_polluted=sum(1 for f in fbx if f["curves"] > 0),
 )
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-json.dump(dict(generated_at="2026-12-11", contract="只有 obj 可入场；fbx 带多段动作不得用于 rest 统计",
-               summary=summary, objs=rows, fbx=fbx), open(OUT, "w"), ensure_ascii=False, indent=1)
+write_json(OUT, dict(generated_at="2026-12-11", contract="只有 obj 可入场；fbx 带多段动作不得用于 rest 统计",
+               summary=summary, objs=rows, fbx=fbx), indent=1)
 
 print("LED summary", json.dumps(summary, ensure_ascii=False))
 print("LED 高袖口风险(和服系) 前 6:")

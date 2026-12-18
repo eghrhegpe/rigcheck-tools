@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 族目录：上提一层
+from proc_io import write_json  # noqa: E402
 from core.topo import UnionFind, lazy_union_find  # noqa: E402  并查集原语真源（与 uv_peek/uv_conncomp 同源）
 
 WEIGHT_NAMES = {0: "BDEF1", 1: "BDEF2", 2: "BDEF4", 3: "SDEF", 4: "QDEF"}
@@ -840,10 +841,7 @@ def main(argv=None) -> int:
 
     if a.json:
         a.json.parent.mkdir(parents=True, exist_ok=True)
-        a.json.write_text(
-            json.dumps({"ok": ok, "failed": bad}, ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
+        write_json(a.json, {"ok": ok, "failed": bad}, indent=1)
         print(f"JSON → {a.json}")
     return 0 if ok else 1
 

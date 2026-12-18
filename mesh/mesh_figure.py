@@ -46,6 +46,7 @@ if str(_RIG) not in sys.path:
     sys.path.insert(0, str(_RIG))
 if str(_RIG / "part") not in sys.path:
     sys.path.insert(0, str(_RIG / "part"))
+from proc_io import write_json  # noqa: E402
 
 BG = (18, 20, 24)
 BASE = (168, 174, 186)
@@ -515,7 +516,7 @@ def main(argv=None):
             return 2
         print("%s  面 %d  可见 %d  跨度 %.0f mm" % (st["out"], st["faces"], st["vis"], st["span_mm"]))
     if a.json:
-        Path(a.json).write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(a.json), st, indent=2)
     return 0
 
 

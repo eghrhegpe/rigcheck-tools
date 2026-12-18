@@ -8,6 +8,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from proc_io import write_json  # noqa: E402
 import json
 import os
 import sys
@@ -123,7 +124,7 @@ def main(argv):
         except Exception as e:
             res.append({"asset": os.path.basename(p), "skip": "ERROR", "err": str(e)[:160]})
     if out:
-        json.dump({"gap_mm": GAP_MM, "assets": res}, open(out, "w"), ensure_ascii=False, indent=1)
+        write_json(out, {"gap_mm": GAP_MM, "assets": res}, indent=1)
     print("OWNER " + json.dumps(res, ensure_ascii=False)[:400])
 
 

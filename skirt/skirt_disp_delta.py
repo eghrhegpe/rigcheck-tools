@@ -5,6 +5,12 @@
 输出 DISPDELTA <tag> f=<n> dmax=<mm> n3=<count>   与 JSON dispdelta_<tag>.json
 dmax = max_f |p_f - p_base_f|（裙两件合并）；n3 = 位移 >3mm 的顶点数（"被推出了多少布"）。
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import json
 import os
 import sys
@@ -54,5 +60,5 @@ for f in FR:
 mx = max(rows, key=lambda r: r["dmax_mm"]) if rows else dict(f=0, dmax_mm=0.0, n_over_3mm=0)
 print("DISPDELTA_PEAK %s f=%d dmax=%.2fmm n3=%d" % (TAG, mx["f"], mx["dmax_mm"], mx["n_over_3mm"]), flush=True)
 out = os.path.join(os.path.dirname(bpy.data.filepath), "dispdelta_%s.json" % TAG)
-json.dump(rows, open(out, "w"), indent=1)
+write_json(out, rows, indent=1, ensure_ascii=True)
 print("DISPDELTA_JSON", out)

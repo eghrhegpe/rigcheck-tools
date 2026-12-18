@@ -7,6 +7,12 @@
 用法：
   blender -b x.blend -P gvb_probe.py -- --bone DEF-upper_arm.L --voxel 0.01 --out r.json
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import bpy, sys, json, math, heapq, time
 import numpy as np
 from mathutils.bvhtree import BVHTree
@@ -222,7 +228,7 @@ def main():
 
     res = {"mesh": ob.name, "verts": len(me.vertices), "bone": bone, "voxel_m": step,
            "voxel_shape": list(shape), "occupied": int(occ.sum()), "probes": rows}
-    open(out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=2))
+    write_json(out, res, indent=2)
     print(f"\n[gvb] → {out}")
     return 0
 

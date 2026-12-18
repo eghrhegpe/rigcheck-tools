@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import skirt_pen_core as core  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
@@ -111,7 +111,7 @@ def main(argv=None):
            "note": ("逐腿重算：inside_depth>0 = 该点在这条腿体内；surface_dist = 到该腿网格表面距离。"
                     "两者同时很大说明『体内判定』与『最近表面』不是同一条腿。"),
            "counts": {"uncovered": len(rows)}, "points": rows}
-    open(a.out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+    write_json(a.out, doc, indent=1, newline=True)
     for row in rows:
         extra = ""
         if row.get("posed_capsule_compare"):

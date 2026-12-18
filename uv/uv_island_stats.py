@@ -24,6 +24,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import numpy as np
 
 import rigcheck_util  # noqa: E402  （load_obj_faces 焊接映射唯一实现）
@@ -177,7 +178,7 @@ def main(argv=None):
     }
     print(json.dumps(res_d, ensure_ascii=False, indent=2))
     if json_out:
-        Path(json_out).write_text(json.dumps(res_d, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(json_out), res_d, indent=2)
     return 0
 
 

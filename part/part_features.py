@@ -21,6 +21,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import parse_kv_argv
 
 def features_for(m, H, bones):
@@ -85,7 +86,7 @@ def main(argv=None) -> int:
         rows.append(f)
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(out), rows, indent=1)
         print("FEATURES written", out, len(rows), "parts")
     return 0
 

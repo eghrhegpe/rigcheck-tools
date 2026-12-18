@@ -25,7 +25,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 import argparse
 import hashlib
@@ -322,7 +322,7 @@ def main():
     if a.probe:
         rep = probe(a.blend, a.follow, a.config_id, a.driver)
         if a.out:
-            open(a.out, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=1))
+            write_json(a.out, rep, indent=1)
         print("BINDREPORT %s" % json.dumps({k: rep[k] for k in ("asset", "weights", "follow")},
                                            ensure_ascii=False))
         return 0
@@ -333,7 +333,7 @@ def main():
     rep = read_json(a.report)
     res = judge(rep)
     if a.out:
-        open(a.out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))
+        write_json(a.out, res, indent=1)
     print("BINDGATE %s" % json.dumps(res, ensure_ascii=False))
     return 0 if res["verdict"] in ("PASS", "SKIP") else 1
 

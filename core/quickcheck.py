@@ -26,6 +26,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 if str(TOOLS / "glb") not in sys.path:
     sys.path.insert(0, str(TOOLS / "glb"))
+from proc_io import write_json  # noqa: E402
 
 from rigcheck_util import (BONES_MIN, BUDGET_TIERS, ensure_utf8_stdio,  # noqa: E402
                            face_pressure)
@@ -266,8 +267,7 @@ def check(model_path, target: str = "pc", out=None, as_json: bool = False,
         out_dir.mkdir(parents=True, exist_ok=True)
         report_path = out_dir / "quickcheck.json"
         payload = dict(rep, source_record=rec)
-        report_path.write_text(json.dumps(payload, ensure_ascii=False, indent=1),
-                               encoding="utf-8")
+        write_json(report_path, payload, indent=1)
     except OSError as e:
         print(f"× 报告写不出：{e}", file=sys.stderr)
         return 2

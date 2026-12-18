@@ -30,6 +30,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 import numpy as np  # noqa: E402
@@ -233,7 +234,7 @@ def main() -> int:
         rows = [_work(t) for t in tasks]
     if a.json_out:
         Path(a.json_out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json_out), rows, indent=1)
 
     print("资产（相对路径）                                    面数    缝数  median   MAD    p95  z>3  τ(1e-3) 一致率 约定")
     for r in rows:

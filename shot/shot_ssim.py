@@ -18,6 +18,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import numpy as np
 from PIL import Image
 
@@ -215,7 +216,7 @@ def main() -> int:
         print(f"{v:<7}{str(row['cover']):>16}{row['iou']:>8.3f}{row['ssim']:>9.4f}"
               f"{row['mae']:>8.4f}{row['scale_ratio']:>8.3f}{str(row['bbox_shift_px']):>12}")
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), rows, indent=1)
     return 0
 
 

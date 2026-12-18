@@ -14,6 +14,12 @@
   geo/bld 同步大角 + 面积正常  -> 真实折叠/翻面（几何问题）
   仅 bld 大角                  -> 法线计算/平滑组问题（着色问题）
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import json
 import sys
 
@@ -90,7 +96,7 @@ for i, f in enumerate(FR):
         bd = max(bd, v)
     rows.append({"f": f, "areamin": round(am, 6), "ndeg": nd, "faceflip": ff, "geod": round(gd, 2), "bld": round(bd, 2)})
 
-json.dump({"rows": rows, "worst": worst}, open("normals_%s.json" % TAG, "w"), indent=1)
+write_json("normals_%s.json" % TAG, {"rows": rows, "worst": worst}, indent=1, ensure_ascii=True)
 print("NRM", TAG)
 for r in rows:
     if r["f"] and 24 <= r["f"] <= 36:

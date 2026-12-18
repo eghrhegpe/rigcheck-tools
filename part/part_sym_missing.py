@@ -22,7 +22,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -225,7 +225,7 @@ def main(argv=None) -> int:
     if "--out" in argv:
         out = argv[argv.index("--out") + 1]
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(Path(out), rep, indent=1, newline=True)
         print(f"[out] {out}")
     return 0
 

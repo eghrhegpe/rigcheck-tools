@@ -1730,8 +1730,7 @@ def main(argv=None) -> int:
             import json as _json
             from pathlib import Path as _P
             _P(o["json"]).parent.mkdir(parents=True, exist_ok=True)
-            _P(o["json"]).write_text(_json.dumps(st, ensure_ascii=False, indent=2),
-                                     encoding="utf-8")
+            write_json(_P(o["json"]), st, indent=2)
     if o.get("rebuild"):
         out = o.get("out")
         if not out:
@@ -1755,8 +1754,7 @@ def main(argv=None) -> int:
             import json as _json
             from pathlib import Path as _P
             _P(o["json"]).parent.mkdir(parents=True, exist_ok=True)
-            _P(o["json"]).write_text(_json.dumps(st, ensure_ascii=False, indent=2),
-                                     encoding="utf-8")
+            write_json(_P(o["json"]), st, indent=2)
     if o.get("fix"):
         out = o.get("out")
         if not out:

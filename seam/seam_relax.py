@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 P99_GATE = 1.6
@@ -286,7 +287,7 @@ def main(argv=None):
         rec = survey(files, a.base, a.baseline, Path(a.workdir) if a.workdir else Path(".work/seam_relax"))
         if a.json:
             Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-            Path(a.json).write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+            write_json(Path(a.json), rec, indent=1)
         for r in rec["rows"]:
             if r.get("status") == "ok":
                 continue
@@ -308,7 +309,7 @@ def main(argv=None):
     rec["probe_verdict"] = verdict
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+        write_json(Path(a.json), rec, indent=1)
     print("SEAMRELAX", json.dumps({s: rec["sides"][s].get("status") for s in rec["sides"]}, ensure_ascii=False))
     print("SEAMRELAX_FINAL", json.dumps(rec["final"], ensure_ascii=False))
     return 0

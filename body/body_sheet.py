@@ -22,6 +22,7 @@ import pathlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 import bmesh
 import body_metrics as BM
 
@@ -182,8 +183,7 @@ def main():
             b.hide_viewport = True
     for v in ("front", "side", "q34"):
         render(str(pathlib.Path(outdir) / ("gauge_body_%s.png" % v)), v)
-    (pathlib.Path(outdir) / "gauge.json").write_text(json.dumps(
-        dict(src=src, waist_z=wz, hip_z=hz, half=half, rings=res), ensure_ascii=False, indent=1))
+    write_json(pathlib.Path(outdir) / "gauge.json", dict(src=src, waist_z=wz, hip_z=hz, half=half, rings=res), indent=1)
     print("SHEET", outdir)
 
 

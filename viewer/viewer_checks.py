@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -115,7 +115,7 @@ console.log(JSON.stringify(out));
         sp = Path(td) / "esm_check.mjs"
         pp = Path(td) / "files.json"
         sp.write_text(script, encoding="utf-8")
-        pp.write_text(json.dumps([str(p) for p in files]), encoding="utf-8")
+        write_json(pp, [str(p) for p in files], ensure_ascii=True)
         r = subprocess.run([node, "--experimental-vm-modules", str(sp), str(pp)],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         try:

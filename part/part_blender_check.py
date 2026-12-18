@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -228,7 +228,8 @@ meta["border_edges_welded"] = border(True)
 meta["border_edges_raw"] = border(False)
 meta["regions"] = [{"region_id": r["region_id"], "material": mat_slot[r["region_id"]]}
                    for r in rec["regions"]]
-json.dump(meta, open(out_dir.rstrip("/") + "/render_meta.json", "w"), ensure_ascii=False)
+with open(out_dir.rstrip("/") + "/render_meta.json", "w", encoding="utf-8") as _meta_f:
+    json.dump(meta, _meta_f, ensure_ascii=False)
 print("RENDER_DONE")
 '''
 
@@ -330,7 +331,7 @@ def render_views(obj, rec, out_dir, width=900, height=840):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rec_file = out / "_reconciled_used.json"
-    rec_file.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+    write_json(rec_file, rec)
     _run_script(RENDER_SCRIPT, [str(Path(obj).resolve()), str(rec_file.resolve()),
                                 str(out.resolve()), width, height], "RENDER_DONE")
     return read_json(out / "render_meta.json")
@@ -365,7 +366,7 @@ def main(argv=None) -> int:
         print(f"[render] {len(meta['views'])} 视图 → {opt('--render')}")
     if opt("--out"):
         Path(opt("--out")).parent.mkdir(parents=True, exist_ok=True)
-        Path(opt("--out")).write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(Path(opt("--out")), rep, indent=1, newline=True)
     print(f"[P0-b {'PASS' if not bad else 'FAIL'}] {len(checks) - len(bad)}/{len(checks)} 项 · "
           f"{rep['asset']}")
     return 0 if not bad else 1

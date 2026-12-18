@@ -12,7 +12,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import json
 
@@ -118,7 +118,7 @@ def main(argv=None):
                       "uncovered": len(uncovered),
                       "uncovered_by_region": _counts(uncovered),
                       "uncovered_nearest": _nearest(uncovered)}
-    open(a.out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+    write_json(a.out, doc, indent=1, newline=True)
     print("SHAPEAUDIT %s points=%d uncovered=%d %s" % (
         a.out, doc["summary"]["truth_points"], doc["summary"]["uncovered"],
         doc["summary"]["uncovered_by_region"]))

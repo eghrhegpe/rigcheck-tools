@@ -16,7 +16,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import json
 import os
@@ -232,11 +232,11 @@ def main():
                       ("skirt_abduction_diag.json", abd),
                       ("skirt_binding_gate_card2.json", bind)):
         p = os.path.join(a.out, name)
-        open(p, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1))
+        write_json(p, doc, indent=1)
         print("WROTE %s %s" % (name, sha(p)[:16]))
     fr = _freeze(a.out, {os.path.basename(p): p for p in a.assets})
     p = os.path.join(a.out, "skirt_freeze_v1.json")
-    open(p, "w", encoding="utf-8").write(json.dumps(fr, ensure_ascii=False, indent=1))
+    write_json(p, fr, indent=1)
     print("WROTE skirt_freeze_v1.json %s (%d items)" % (sha(p)[:16], len(fr["items"])))
     return 0
 

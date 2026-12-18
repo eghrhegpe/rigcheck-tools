@@ -13,7 +13,7 @@ import bpy
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 BONES = ("DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R",
          "DEF-foot.L", "DEF-foot.R")
@@ -62,7 +62,7 @@ def main(argv):
     doc = {"schema": "skirt_anatomical_side_audit/1",
            "armature": arm.name, "rest_pose": {"frame": 1},
            "bones": bones, "meshes": meshes, "directions": directions}
-    open(a.out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+    write_json(a.out, doc, indent=1, newline=True)
     print("SIDEAUDIT %s bones=%d meshes=%d directions=%d" % (a.out, len(bones), len(meshes), len(directions)))
     for nm, b in bones.items():
         print("  bone %-14s head_x=%+.4f" % (nm, b["head_x"]))

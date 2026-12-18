@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 from glbchunk import load, node_world_matrices, read_accessor, mesh_cloud  # noqa: E402
 
@@ -357,7 +357,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     rep = compare(a.glb, a.stage, eps_rel=a.eps)
     if a.out:
-        Path(a.out).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.out), rep, indent=1)
     if a.json:
         print(json.dumps(rep, ensure_ascii=False, indent=1))
     else:

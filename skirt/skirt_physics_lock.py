@@ -20,7 +20,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import json_sha16, read_json  # noqa: E402
+from proc_io import json_sha16, read_json, write_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -102,7 +102,7 @@ def main():
            "status": doc.get("status"),
            "can_be_baseline": (not problems) and not gaps}
     if a.json:
-        open(a.json, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))
+        write_json(a.json, res, indent=1)
     print("PHYSLOCK %s" % json.dumps(res, ensure_ascii=False))
     return 0 if res["ok"] else 1
 

@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import write_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
@@ -123,7 +124,7 @@ def main(argv):
            "proxies": proxies, "absent": absent,
            "derivation": {"radius_percentile": RADIUS_PCT, "weight_threshold": 0.5,
                           "pose": "rest（frame 1，未驱动）"}}
-    open(out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+    write_json(out, doc, indent=1, newline=True)
     print("PROXYSPEC %s capsules=%d absent=%d" % (out, len(proxies), len(absent)))
     for p in proxies:
         print("  %-12s r=%.1fmm  %s" % (p["id"], p["radius_m"] * 1000, p["provenance"]))

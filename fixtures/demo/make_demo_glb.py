@@ -17,7 +17,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import hashlib
@@ -124,14 +124,14 @@ def main(argv=None) -> int:
               f"manifest={man['sha256'][:16]} 期望={sha[:16]}")
         return 0 if ok else 1
     OUT.write_bytes(data)
-    MANIFEST.write_text(json.dumps({
+    write_json(MANIFEST, {
         "file": OUT.name, "sha256": sha, "bytes": len(data),
         "vertices": W * H, "triangles": TRI,
         "planted": ["WEIGHT_SUM（前 32 行权重和 0.5）",
                     "UNWEIGHTED_VERTS（前 8 行权重全 0）",
                     "TRI_BUDGET（7,938 > quest 7,500，只 WARN）"],
         "regen": "python make_demo_glb.py",
-    }, ensure_ascii=False, indent=1), encoding="utf-8")
+    }, indent=1)
     print(f"→ {OUT}  {len(data):,} B  sha256={sha[:16]}")
     return 0
 

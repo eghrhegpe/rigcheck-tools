@@ -11,6 +11,12 @@
   blender -b in.blend -P voxel_bind.py -- --out /tmp/voxelbind.blend --json r.json \
       [--voxel 0.01] [--band 1.2] [--pow 3] [--max-inf 4]
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import bpy
 from core.topo import dilate_mask as dilate  # noqa: E402
 import json
@@ -197,7 +203,7 @@ def main():
     stat = {"voxel_m": step, "shape": list(shape), "occupied": int(occ.sum()),
             "bones": len(bones), "verts_written": n_set, "pow": power, "max_inf": max_inf,
             "blend": out_blend}
-    open(out_json, "w", encoding="utf-8").write(json.dumps(stat, ensure_ascii=False, indent=2))
+    write_json(out_json, stat, indent=2)
     print(f"[vb] → {out_blend}  （总 {time.time()-t_all:.1f}s）")
     return 0
 

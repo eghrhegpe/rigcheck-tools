@@ -19,6 +19,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 
 import riglib
 import bpy
@@ -293,11 +294,10 @@ def main():
     if outdir:
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        (pathlib.Path(outdir) / "anim_min.json").write_text(json.dumps(
-            {"baseline": {"bones": len(bones), "fingers": len(fingers), "actions": 0},
+        write_json(pathlib.Path(outdir) / "anim_min.json", {"baseline": {"bones": len(bones), "fingers": len(fingers), "actions": 0},
              "rest_leg_top": round(rest_leg_top, 4),
              "leg_top_max": LEG_TOP_MAX, "thigh_max": THIGH_MAX,
-             "walk": ww, "idle": wi, "reload": report}, ensure_ascii=False, indent=1))
+             "walk": ww, "idle": wi, "reload": report}, indent=1)
         print("JSON", pathlib.Path(outdir) / "anim_min.json")
     return 0 if ok else 1
 

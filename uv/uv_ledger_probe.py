@@ -34,6 +34,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
@@ -339,7 +340,7 @@ def main(argv=None) -> int:
             print("      象限=密度判词 × 内容能量（DN/cm、平涂面积）：别动=密度够且内容空；可降档=密度够且内容密；"
                   "值得升档=密度不够但内容密；先重画=又不够又空。")
     if a.json_out:
-        Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json_out), rows, indent=1)
     if a.waste:
         # 拆件共用整图集：coverage 反映的是"这一块占整张图的比例"，不是浪费，排除
         good = [r for r in rows if "error" not in r and r.get("waste_mtexel") is not None

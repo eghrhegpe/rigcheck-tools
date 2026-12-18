@@ -241,7 +241,7 @@ def _fsync_dir(path_dir: str) -> None:
         os.close(fd)
 
 
-def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool = False, newline: bool = False, sort_keys: bool = False, default=None) -> str:
+def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool = False, newline: bool = False, sort_keys: bool = False, default=None, ensure_ascii: bool = False) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 
     默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
@@ -249,15 +249,15 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool 
     ——此前只保证「读者看不到半截」，掉电后内容是否落盘没人管（census §十七）。
     `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）；
     `newline=True` 保留旧实现 `json.dumps(...) + "\n"` 的尾换行；
-    `sort_keys` / `default` 透传给 json.dump（基线冻结与含不可序列化值的普查件共用）。
+    `sort_keys` / `default` / `ensure_ascii` 透传给 json.dump（基线冻结、含不可序列化值的普查件与旧默认转义输出共用）。
     """
     import json
     with _text_output(path, atomic=atomic) as stream:
         if indent:
-            json.dump(obj, stream, ensure_ascii=False, indent=indent, allow_nan=allow_nan,
+            json.dump(obj, stream, ensure_ascii=ensure_ascii, indent=indent, allow_nan=allow_nan,
                       sort_keys=sort_keys, default=default)
         else:
-            json.dump(obj, stream, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan,
+            json.dump(obj, stream, ensure_ascii=ensure_ascii, separators=(",", ":"), allow_nan=allow_nan,
                       sort_keys=sort_keys, default=default)
         if newline:
             stream.write("\n")

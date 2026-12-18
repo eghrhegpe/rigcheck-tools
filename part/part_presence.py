@@ -13,6 +13,12 @@
   3. 值只允许 present / absent / unknown，未知词直接报错（不静默转 unknown）。
 """
 from __future__ import annotations
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 
 import json
 import sys
@@ -103,8 +109,7 @@ def main(argv=None) -> int:
             bad += len(errs)
             print(f"[PRESENCE] {name} 拒写：{errs}")
             continue
-        (out / f"{name}_2026-12-14.json").write_text(
-            json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(out / f"{name}_2026-12-14.json", rec, indent=1, newline=True)
         print(f"[PRESENCE] {name} " + " ".join(f"{k}={v}" for k, v in rec["layer_presence"].items()))
     return 1 if bad else 0
 

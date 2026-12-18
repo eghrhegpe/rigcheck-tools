@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import part_classify as PC  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_region as PR  # noqa: E402
@@ -473,7 +473,7 @@ def main(argv=None) -> int:
     hist_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, hist_dir / f"{src.stem}_v{ver}{src.suffix}")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(new, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(out, new, indent=1, sort_keys=True, newline=True)
     print(f"[G3.1 PASS] v{ver} → v{ver + 1} · {decision.get('action')} "
           f"{decision.get('region_ids')} · 旧版留档 {hist_dir.name}/{src.stem}_v{ver}{src.suffix}")
     return 0

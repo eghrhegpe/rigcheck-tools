@@ -15,7 +15,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import glob
 import json
@@ -97,7 +97,7 @@ def main():
                                 "small_n": len(fs) < SMALL_N, "metrics": m}
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_json(out_path, out, indent=1)
     print("→", out_path)
     for lin, v in out["lineages"].items():
         tag = "  (n<30，只报 P50/max)" if v["small_n"] else ""

@@ -12,7 +12,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import os, sys, json, hashlib, shutil, time
 
 ROOT = "/home/user/dev/AI-3d-model-library"
@@ -102,12 +102,11 @@ def main():
             if rel in idx and "sha256" in idx[rel]:
                 e["sha256"] = idx[rel]["sha256"]
             files.append(e)
-    json.dump(dict(archived_at="2026-12-10",
+    write_json(mf, dict(archived_at="2026-12-10",
                    note="锚点白名单版（§二十.150 修订）：废除 final/tex/atlas 字面词保护",
                    count=len(files), bytes=sum(f["bytes"] for f in files),
                    sha256_covered=sum(1 for f in files if "sha256" in f),
-                   files=files, kept=[k[0].replace(ROOT + "/", "") for k in keep]),
-              open(mf, "w"), ensure_ascii=False, indent=1)
+                   files=files, kept=[k[0].replace(ROOT + "/", "") for k in keep]), indent=1)
     print("TIGHT MANIFEST %d 个 / %.2f GB" % (len(files), sum(f["bytes"] for f in files) / 1e9))
 
 

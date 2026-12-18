@@ -6,6 +6,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import argparse, json, os, shutil
 from pathlib import Path
 import classify_shots as C
@@ -91,8 +92,8 @@ def main(argv=None):
         print(f"deleted: {removed} / kept {skipped_del}")
     print(f"{'copied' if a.copy else 'dry-run'}: {copied} / skipped {skipped}")
     if a.report:
-        Path(a.report).write_text(json.dumps({"root": str(a.root), "copy": bool(a.copy),
-                                              "entries": out}, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.report), {"root": str(a.root), "copy": bool(a.copy),
+                                              "entries": out}, indent=1)
 
 
 if __name__ == "__main__":

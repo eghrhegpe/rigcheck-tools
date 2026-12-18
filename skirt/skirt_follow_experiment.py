@@ -25,7 +25,7 @@ ROOT = HERE.parent                               # _rigcheck/
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import skirt_calib_matrix as M  # noqa: E402
 import skirt_anatomical_side as AS  # noqa: E402
@@ -297,7 +297,7 @@ def main(argv=None):
               identity_lock=(lock if a.require_identity else None), side_table=a.side_table)
     out = Path(a.out)
     tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(exp, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_json(tmp, exp, indent=1, newline=True)
     tmp.replace(out)
     rep = exp["summary"]["reproducibility"]
     print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f status=%s measurement=%s identity=%s" % (

@@ -14,6 +14,7 @@ import numpy as np
 from mathutils import kdtree
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from proc_io import write_json  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -67,7 +68,7 @@ stats = {"pieces": len(meshes), "pairs": int(len(pairs)), "cells": []}
 if not len(pairs):
     print("[tear] 没有跨件接缝（件之间本来就不贴合）")
     if OUT:
-        json.dump(stats, open(OUT, "w"), indent=1)
+        write_json(OUT, stats, indent=1, ensure_ascii=True)
     sys.exit(0)
 
 i0, i1 = pairs[:, 0], pairs[:, 1]
@@ -97,4 +98,4 @@ for bone, ax, az in CELLS:
 
 ps._clear(arm)
 if OUT:
-    json.dump(stats, open(OUT, "w"), indent=1)
+    write_json(OUT, stats, indent=1, ensure_ascii=True)

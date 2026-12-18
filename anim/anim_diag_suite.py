@@ -23,6 +23,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import os, sys
 import bpy
 from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
@@ -254,7 +255,7 @@ def main():
     if outdir:
         p = pathlib.Path(outdir)
         p.mkdir(parents=True, exist_ok=True)
-        (p / "diag_suite.json").write_text(json.dumps({"rows": rows}, ensure_ascii=False, indent=1))
+        write_json(p / "diag_suite.json", {"rows": rows}, indent=1)
         print("JSON", p / "diag_suite.json")
 
 

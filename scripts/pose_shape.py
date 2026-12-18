@@ -15,6 +15,12 @@
 现在自动判定：竖轴 = 三轴跨度最大者；横轴 = 剩余两轴中跨度较大者。
 若横轴跨度 < 厚度跨度，标 AXIS_AMBIGUOUS 交人工复核。
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import os, sys, glob, json
 
 def measure(path):
@@ -78,5 +84,4 @@ if __name__ == "__main__":
             r["shape"], "", r["umax"], r["med_v"], r["span_v"], r["verts"],
             os.path.basename(r["path"])[:34]))
     print("SHAPE", dict(Counter(r["shape"] for r in out)))
-    json.dump(out, open("/home/user/dev/AI-3d-model-library/_rigcheck/reports/pose_shape.json", "w"),
-              ensure_ascii=False, indent=1)
+    write_json("/home/user/dev/AI-3d-model-library/_rigcheck/reports/pose_shape.json", out, indent=1)

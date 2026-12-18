@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
 
@@ -208,7 +208,7 @@ def main(argv=None) -> int:
         out = argv[argv.index("--proxy") + 1]
         proxy = build_proxy(path, rec)
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(proxy, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_json(Path(out), proxy, newline=True)
         probs = check_proxy(proxy, path, rec)
         print(f"[P1 {'PASS' if not probs else 'FAIL'}] proxy {len(proxy['faces'])} 面 → {out}")
         return 0 if not probs else 1
@@ -219,7 +219,7 @@ def main(argv=None) -> int:
     if "--out" in argv:
         out = argv[argv.index("--out") + 1]
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(Path(out), rep, indent=1, newline=True)
         print(f"   → {out}")
     return 0 if rep["verdict"] == "PASS" else 1
 

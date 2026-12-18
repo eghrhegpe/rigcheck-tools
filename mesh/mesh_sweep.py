@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import bpy
 
 from riglib import weight_vec  # noqa: E402
@@ -104,7 +105,7 @@ def main() -> int:
               "bones": bones, "angles": angles, "cells": cells,
               "static": static, "suspects": suspects[:25]}
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(out, report, indent=1)
     print(f"SWEEP cells={len(cells)} evals={len(bones) * len(angles)} "
           f"edge_rows={sum(c['p50'] is not None for c in cells)} seconds={report['seconds']}")
     for c in suspects[:12]:

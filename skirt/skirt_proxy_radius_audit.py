@@ -14,7 +14,7 @@ import numpy as np
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 
@@ -83,7 +83,7 @@ def main(argv=None):
             "largest_vertices": examples,
             "status": "OK",
         })
-    open(a.out, "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
+    write_json(a.out, out, indent=1, newline=True)
     for p in out["proxies"]:
         if p.get("status") == "OK":
             d = p["distribution_mm"]

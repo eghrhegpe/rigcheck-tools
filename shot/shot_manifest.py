@@ -5,7 +5,7 @@ import json
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from datetime import datetime
 from pathlib import Path
 import view_contract as VC
@@ -226,4 +226,4 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
 
 
 def write(path, doc):
-    Path(path).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(path), doc, indent=1)

@@ -12,6 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import seg_dist  # noqa: E402
 
 import bpy, json, math
@@ -72,7 +73,6 @@ for r in bad[:6]:
     print(f"  {r[0]:<22} share {r[1]:.2f} top {r[2]:<16} d_top {r[3]*1000:6.0f}mm ratio {r[4]:.2f}")
 
 if out:
-    json.dump({"pieces": [{"name": r[0], "share": r[1], "top": r[2],
+    write_json(out, {"pieces": [{"name": r[0], "share": r[1], "top": r[2],
                            "d_top": r[3], "ratio": r[4], "nv": r[5]} for r in rows],
-               "ratio_p95": p95, "ratio_max": rs[-1] if rs else None},
-              open(out, "w"), indent=1)
+               "ratio_p95": p95, "ratio_max": rs[-1] if rs else None}, indent=1, ensure_ascii=True)

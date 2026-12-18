@@ -14,7 +14,7 @@ touches_ground / 观察窗区间全部作废。作废不等于删除——文件
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import json
 import sys
@@ -69,9 +69,8 @@ def main(argv=None) -> int:
     if "--out" in argv:
         out = Path(argv[argv.index("--out") + 1])
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"rule": "只有 params.axis_audit.status=='VERIFIED' 的记录可被下游消费",
-                                   "entries": rows}, ensure_ascii=False, indent=1) + "\n",
-                        encoding="utf-8")
+        write_json(out, {"rule": "只有 params.axis_audit.status=='VERIFIED' 的记录可被下游消费",
+                                   "entries": rows}, indent=1, newline=True)
         print(f"[out] {out}")
     return 0
 

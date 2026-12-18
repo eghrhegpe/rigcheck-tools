@@ -19,6 +19,7 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
 import bpy
 import sys
@@ -162,9 +163,8 @@ def main():
     if outdir:
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        (pathlib.Path(outdir) / "idle_control.json").write_text(json.dumps(
-            {"t_base": {"leg": TL, "torso": TT, "sleeve_self": TS},
-             "rows": rows, "ok": ok}, ensure_ascii=False, indent=1))
+        write_json(pathlib.Path(outdir) / "idle_control.json", {"t_base": {"leg": TL, "torso": TT, "sleeve_self": TS},
+             "rows": rows, "ok": ok}, indent=1)
         print("JSON", pathlib.Path(outdir) / "idle_control.json")
     return 0 if ok else 1
 

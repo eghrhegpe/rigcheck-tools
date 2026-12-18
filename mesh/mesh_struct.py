@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core import topo  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -164,4 +165,4 @@ for b in bands:
           f"need={b['need_band_mm']} bandH={b['band_h_mm']} fits={b['fits']} hard={b['hard_edges']} {b['hard_top']}")
 if OUT:
     Path(OUT).parent.mkdir(parents=True, exist_ok=True)
-    Path(OUT).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(OUT), res, indent=1)

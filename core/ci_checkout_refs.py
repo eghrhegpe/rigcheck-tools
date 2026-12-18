@@ -1,5 +1,11 @@
 """Resolve cross-repo CI inputs once and attest the revisions actually tested."""
 from __future__ import annotations
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -85,7 +91,7 @@ def main():
         roles = REPOSITORIES if a.scope == "gate" else ("docs", "tools")
         payload = attest(a.root, {r: os.environ[f"PIN_{r.upper()}"] for r in roles})
         payload["scope"] = a.scope
-        a.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_json(a.out, payload, indent=2, sort_keys=True, ensure_ascii=True, newline=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fp:
             fp.write(f"### Git inputs: {a.scope}\n\n")
             for role, info in payload["repositories"].items():

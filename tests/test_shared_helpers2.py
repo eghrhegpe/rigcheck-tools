@@ -249,6 +249,18 @@ def test_write_json_sort_keys_and_default():
         assert json.dumps(str({1, 2})) in raw
 
 
+def test_write_json_ensure_ascii():
+    import tempfile
+    from pathlib import Path as _P
+    from proc_io import write_json
+    with tempfile.TemporaryDirectory() as td:
+        p = _P(td) / "x.json"
+        write_json(p, {"name": "裙摆"}, ensure_ascii=True)
+        assert "\\u88d9" in p.read_text(encoding="utf-8")
+        write_json(p, {"name": "裙摆"})
+        assert "裙摆" in p.read_text(encoding="utf-8")
+
+
 def test_eval_mesh_world_array():
     import numpy as np
     from core.eval import eval_mesh_world_array
@@ -346,8 +358,8 @@ def test_glbchunk_read_stream_json():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh, test_glbchunk_read_stream_json]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_write_json_ensure_ascii, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh, test_glbchunk_read_stream_json]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh, test_glbchunk_read_stream_json]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_write_json_ensure_ascii, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh, test_glbchunk_read_stream_json]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

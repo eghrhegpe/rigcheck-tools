@@ -9,6 +9,12 @@
   nrm_deg  : 顶点法线在相邻帧之间的最大夹角
 全部按顶点在**该帧**的索引对齐（无拓扑变化，索引稳定）。
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import json
 import sys
 
@@ -67,7 +73,7 @@ for i, f in enumerate(FR):
         acc = np.linalg.norm(p - 2 * pm + pmm, axis=1).max() * 1000.0
     rows.append({"f": f, "vel_mm": float(vel), "acc_mm": float(acc), "nrm_deg": float(nrm), "nv": int(len(p))})
 
-json.dump(rows, open("audit_%s.json" % TAG, "w"), indent=1)
+write_json("audit_%s.json" % TAG, rows, indent=1, ensure_ascii=True)
 print("AUDIT", TAG, "nv", rows[0]["nv"])
 for r in rows:
     if 24 <= r["f"] <= 34:

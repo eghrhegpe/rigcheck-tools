@@ -10,7 +10,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 族目录：上提一层到 _rigcheck/
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from rigcheck_util import pct  # noqa: E402
 import json
 import statistics
@@ -296,8 +296,7 @@ def main(argv=None):
         if r.get("status") != "done":
             print(f"  [FAILED] {r['file'][:50]}: {r.get('status')} {(r.get('err') or '')[:100]}")
     if "--write" in argv:
-        (BAND / "band_summary.json").write_text(
-            json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(BAND / "band_summary.json", out, indent=1)
         print(f"\nwrote {BAND / 'band_summary.json'}")
     if "--md" in argv and ok:
         md = md_tables(band, rows, out["ours_reference"], OLD4, out["ours_same_caliber"])

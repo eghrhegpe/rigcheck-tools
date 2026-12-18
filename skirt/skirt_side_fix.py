@@ -22,6 +22,12 @@ SKIP 必须带原因码：
     MIDLINE_BONE_NO_SIDE               中线骨，侧别无定义
     BONE_ABSENT                        网格上没有成对的同名组
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import argparse
 import json
 import os
@@ -385,7 +391,7 @@ def main():
         report["saved"] = os.path.abspath(a.out)
         bpy.ops.wm.save_as_mainfile(filepath=report["saved"])
     if a.report:
-        open(a.report, "w", encoding="utf-8").write(json.dumps(report, ensure_ascii=False, indent=1))
+        write_json(a.report, report, indent=1)
 
     v = report["verify"] or {}
     print("SIDEFIX %s" % json.dumps({

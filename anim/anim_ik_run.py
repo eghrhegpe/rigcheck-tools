@@ -18,6 +18,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 
 import riglib
 import bpy
@@ -487,12 +488,11 @@ def main():
     if outdir:
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        (pathlib.Path(outdir) / "walk_ik.json").write_text(json.dumps(
-            {"frames": frames, "stride": stride, "lift": lift, "stance": STANCE,
+        write_json(pathlib.Path(outdir) / "walk_ik.json", {"frames": frames, "stride": stride, "lift": lift, "stance": STANCE,
              "sole_max_mm": round(mx_ground * 1000, 2),
              "sole_dual_max_mm": round(mx_dual * 1000, 2),
              "slide_max_mm": round(mx_slide * 1000, 2),
-             "log": log}, ensure_ascii=False, indent=1))
+             "log": log}, indent=1)
         print("JSON", pathlib.Path(outdir) / "walk_ik.json")
     return 0 if ok else 1
 

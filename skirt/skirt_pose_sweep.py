@@ -18,6 +18,7 @@ usage:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import bpy, json, math, sys
 import numpy as np
 from mathutils import Vector, Matrix
@@ -199,5 +200,5 @@ for name, ops in POSES.items():
     rows[name] = {"n": n, "max_mm": mx, "zones": zones}
     print("POSE %-9s pen=%4d max=%6.2fmm %s" % (name, n, mx, zones), flush=True)
 
-json.dump(rows, open(OUT, "w"), indent=1)
+write_json(OUT, rows, indent=1, ensure_ascii=True)
 print("SWEEP_JSON", OUT)

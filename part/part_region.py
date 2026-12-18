@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_classify as PC  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
@@ -327,7 +327,7 @@ def main(argv=None) -> int:
     if "--out" in argv:
         out = argv[argv.index("--out") + 1]
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(rec, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        write_json(Path(out), rec, indent=1, sort_keys=True, newline=True)
     print(g3_report(rec, man, cands, label=path))
     return 0 if not check_reconciled(rec, man, cands) else 1
 

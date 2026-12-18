@@ -16,7 +16,7 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import riglib
 
 import argparse
@@ -87,7 +87,7 @@ def render(asset: str, src: Path, aspect: str, lying: bool, base: int) -> dict:
     spec["front_axis"] = ax
     tmp = OUT / f"{name}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    write_json(tmp, spec)
     p = subprocess.run([blender(), "-b", "--factory-startup", "--python-exit-code", "2",
                         "-P", str(ENGINE), "--", str(tmp)], capture_output=True, text=True)
     if p.returncode != 0:
@@ -147,7 +147,7 @@ def main() -> int:
                   f"Δ{r.get('span_delta_pct', '?')}% legacy裁{r.get('legacy_crop_pct', '?')}% "
                   f"margin={r.get('min_margin_px', '?')}px", flush=True)
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(a.json), rows, indent=1)
     bad = [r for r in rows if r["verdict"] in ("FAIL", "ERROR")]
     diff = [r for r in rows if r["verdict"] == "DIFF"]
     print(f"\n合计 {len(rows)}：PASS {len(rows) - len(bad) - len(diff)} / DIFF {len(diff)} / "

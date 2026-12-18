@@ -35,6 +35,7 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))  # 族目录：仓库根（_rigcheck/）
 sys.path.insert(0, HERE)                  # 族目录：族内互引（pmx_peek）
+from proc_io import write_json  # noqa: E402
 import pmx_peek  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -589,11 +590,10 @@ def main():
     print("PMXFIT verdict FIT=%d/%d mean=%.2f%%H worst=%.2f%%H bad=%s" % (
         ok, len(rows), score / len(rows), max(r["dist_pctH"] for r in rows), ",".join(bad) or "-"))
     if js:
-        open(js, "w", encoding="utf-8").write(json.dumps(dict(ref=ref, target=target, yaw=yaw, scale=s, shift=off,
+        write_json(js, dict(ref=ref, target=target, yaw=yaw, scale=s, shift=off,
                                             H_mm=round(Ht * 1000, 2), rows=rows,
                                             fit=ok, total=len(rows), bad=bad,
-                                            open_edges=open_edges),
-                                       ensure_ascii=False, indent=1))
+                                            open_edges=open_edges), indent=1)
         print("PMXFIT json -> " + js)
     if ej:
         # 输出给 rig_stub 的关节表：位置取映射后的世界坐标(mm)，尾巴取 PMX 的 tail（索引优先）
@@ -737,10 +737,10 @@ def main():
                        "note": "规范系 up=+Z lat=+X 朝前=-Y，单位米，父先于子（rig_from_joints 契约）",
                        "axes": {"up": "z", "lat": "x", "dep": "y", "l_axis_sign": "+x"},
                        "bones": bones}
-            open(ej, "w", encoding="utf-8").write(json.dumps(payload, ensure_ascii=False, indent=1))
+            write_json(ej, payload, indent=1)
             print("PMXFIT emit-joints(riguj) -> %s (%d bones, 规范系)" % (ej, len(bones)))
         else:
-            open(ej, "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
+            write_json(ej, out, indent=1)
             print("PMXFIT emit-joints -> %s (%d joints, 本件世界系)" % (ej, len(out["joints"])))
     return 0
 

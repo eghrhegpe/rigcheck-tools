@@ -30,6 +30,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from rig_families import verdict as anatomy_verdict, FAMILIES  # noqa: E402
 from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现）
 
@@ -117,7 +118,7 @@ def main():
     rep["file"] = str(src)
 
     if out:
-        out.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, rep, indent=1)
 
     print(f"\n=== {src.name} | mesh {rep['mesh']} {rep['verts']} 顶点 | "
           f"{rep['bones_weighted']}/{rep['bones_deform']} 骨有权重 | "

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import bpy
 
 from riglib import weight_vec  # noqa: E402
@@ -81,7 +82,7 @@ def main() -> int:
         report["probes"][probe] = parts
         pb.matrix_basis = Matrix.Rotation(0, 4, "X")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(out, report, indent=1)
     for probe, parts in report["probes"].items():
         for pn, st in parts.items():
             print(f"STAT {probe:16s} {pn:14s} n={st['edges']:6d} "

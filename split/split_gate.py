@@ -52,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, sha256_of  # noqa: E402
 
 SPLIT_GATE_REV = 4   # rev4：按用途分档（fixed_outfit → G1–G4/G6 记录不拦，判词 SPLIT_NA_TIER）
@@ -436,7 +437,7 @@ def main(argv=None):
         print("  别硬拆：%s → 回生成端改设定图/重出（docs/1003）" % "、".join(r.get("regen") or []))
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(out), r, indent=2)
         print(f"  → 读数 {out}")
     return 0 if r["ok"] else 1
 

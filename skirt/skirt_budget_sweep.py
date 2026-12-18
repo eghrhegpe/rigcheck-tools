@@ -13,7 +13,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import os
 import sys
@@ -122,7 +122,7 @@ for f in range(F0, F1 + 1):
     pts.sort(key=lambda p: p["s"])
     rows.append(dict(f=f, pts=pts))
 
-json.dump(rows, open(PREFIX + ".json", "w"), indent=1)
+write_json(PREFIX + ".json", rows, indent=1, ensure_ascii=True)
 print("BSW_JSON", PREFIX + ".json", flush=True)
 
 for cap in CAPS:

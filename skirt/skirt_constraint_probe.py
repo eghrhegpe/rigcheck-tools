@@ -25,6 +25,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 from core.io import load_rig_dom
 from core.eval import evald
 import bpy
@@ -182,10 +183,9 @@ def main():
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
         p = pathlib.Path(outdir) / "skirt_constraint.json"
-        p.write_text(json.dumps({"rows": rows, "checks": {
+        write_json(p, {"rows": rows, "checks": {
             "leg_zero": leg_clean, "torso_static": torso_static,
-            "push_clear": push_ok, "gap": gap_ok, "tear": tear_ok}},
-            ensure_ascii=False, indent=1))
+            "push_clear": push_ok, "gap": gap_ok, "tear": tear_ok}}, indent=1)
         print("JSON", p)
 
 

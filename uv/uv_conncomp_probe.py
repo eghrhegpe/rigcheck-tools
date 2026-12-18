@@ -40,6 +40,7 @@ if not src or not out_json:
     raise SystemExit("need --src and --out-json")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from mesh.mesh_topo import lazy_union_find  # noqa: E402  UV 岛并查集
 import riglib  # noqa: E402
 
@@ -185,7 +186,7 @@ summary = {
     # 机读方 int()/排序直接崩。总数保留 "components"，明细改 "component_details"。
     "component_details": results,
 }
-Path(out_json).write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+write_json(Path(out_json), summary, indent=1)
 print("CONNCOMP", json.dumps({k: v for k, v in summary.items() if k != "component_details"}, ensure_ascii=False))
 
 if out_obj:

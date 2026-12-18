@@ -2,6 +2,12 @@
 
 用法: blender -b <blend> --factory-startup -P skirt/skirt_dump_keys.py -- <out.json> [F0] [F1]
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import json
 import sys
 
@@ -43,5 +49,5 @@ for fc in all_fcurves(act):
             continue
         out.setdefault(str(f), {}).setdefault(bone, {"q": [1.0, 0.0, 0.0, 0.0], "l": [0.0, 0.0, 0.0]})
         out[str(f)][bone][prop][fc.array_index] = float(kp.co[1])
-json.dump(out, open(OUT, "w"))
+write_json(OUT, out, ensure_ascii=True)
 print("KEYS", OUT, len(out), "frames", flush=True)

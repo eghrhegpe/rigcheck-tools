@@ -3,6 +3,12 @@
 用法:
   blender -b <blend> --factory-startup -P skirt/skirt_audit_props.py -- <tag>
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import hashlib
 import json
 import sys
@@ -71,5 +77,5 @@ for ob in bpy.data.objects:
             out["spring"]["n_bone_props"] = len(sb)
 
 out["actions"] = sorted(a.name for a in bpy.data.actions)
-json.dump(out, open("props_%s.json" % TAG, "w"), indent=1, sort_keys=True)
+write_json("props_%s.json" % TAG, out, indent=1, sort_keys=True, ensure_ascii=True)
 print("PROPS", TAG, json.dumps(out, sort_keys=True)[:600])

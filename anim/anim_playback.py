@@ -37,6 +37,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from riglib import (bind_action, clear_pose, iter_fcurves, mesh_children,  # noqa: E402
                     pick_armature, world_co)
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
@@ -259,7 +260,7 @@ def main(argv=None):
            "renamed": renamed if a.fix else []}
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(a.out), out, indent=2)
         print("OUT", a.out)
     if a.strict and any(r["verdict"] != "PLAYS" for r in rows):
         return 3

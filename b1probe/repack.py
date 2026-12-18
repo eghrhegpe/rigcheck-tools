@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import json
@@ -283,8 +283,7 @@ def repack(obj_path, atlas_path, parts_path, out_obj, out_atlas, eye_scale=1.6, 
     Path(out_obj).write_text("\n".join(lines) + "\n", encoding="utf-8")
     meta["out_obj"] = str(out_obj)
     meta["out_atlas"] = str(out_atlas)
-    Path(str(out_obj) + ".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2),
-                                            encoding="utf-8")
+    write_json(Path(str(out_obj) + ".json"), meta, indent=2)
     return meta
 
 

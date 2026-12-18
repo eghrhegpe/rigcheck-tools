@@ -16,6 +16,12 @@
 
 注意：B06 只解决运行时/导出兼容性，不代表穿透被解决。
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import argparse
 import json
 import math
@@ -220,7 +226,7 @@ def main():
            "max_influences_after": max_inf, "pass": ok,
            "note": "B06 只解决导出/运行时兼容；穿透结论不受此件影响"}
     if a.report:
-        open(a.report, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=1))
+        write_json(a.report, rep, indent=1)
     print("TRIM %s" % json.dumps({"pass": ok, "max_inf": max_inf,
                                   "dom_changed": dom_changed,
                                   "pose_delta": {k: {m: v["max_mm"] for m, v in row.items()

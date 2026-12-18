@@ -11,6 +11,12 @@ G3 用「材质数 ≥3」来保证「换皮不用整件重做」。本线是单
 
 用法：blender -b <blend> -P uv_sep_probe.py -- [--res 256] [--json out.json]
 """
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+from proc_io import write_json  # noqa: E402
 import bpy, sys, json
 import numpy as np
 
@@ -115,6 +121,6 @@ else:
     print("[uv] 判词 OVERLAP 有件共用 UV 区域，无法按件重绘")
 
 if OUT:
-    json.dump({"parts": [{"name": n, "cells": c, "bbox": b} for n, c, b in info],
+    write_json(OUT, {"parts": [{"name": n, "cells": c, "bbox": b} for n, c, b in info],
                "overlap_pairs": [{"a": a, "b": b, "cells": ov} for ov, a, b in worst],
-               "res": RES}, open(OUT, "w"), ensure_ascii=False, indent=1)
+               "res": RES}, indent=1)

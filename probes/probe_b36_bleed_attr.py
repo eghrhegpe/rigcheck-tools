@@ -8,6 +8,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from proc_io import write_json  # noqa: E402
 import json
 import os
 import sys
@@ -107,7 +108,7 @@ def main(argv):
         except Exception as e:
             res.append({"asset": os.path.basename(p), "skip": "ERROR", "err": str(e)[:200]})
     if out:
-        json.dump(res, open(out, "w"), ensure_ascii=False, indent=1)
+        write_json(out, res, indent=1)
     for r in res:
         print("=== %s  total=%s %s" % (r.get("asset"), r.get("total"), r.get("skip", "")))
         for g in (r.get("groups") or [])[:12]:

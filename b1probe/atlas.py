@@ -12,6 +12,15 @@
 `edge_touch` 只提示“可能被 cell 边界裁”，不是几何穿模判据。
 """
 from __future__ import annotations
+import sys as _rigcheck_sys
+from pathlib import Path as _rigcheck_Path
+_RIGCHECK_ROOT = _rigcheck_Path(__file__).resolve().parents[1]
+if str(_RIGCHECK_ROOT) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_RIGCHECK_ROOT))
+_B1_DIR = _rigcheck_Path(__file__).resolve().parent
+if str(_B1_DIR) not in _rigcheck_sys.path:
+    _rigcheck_sys.path.insert(0, str(_B1_DIR))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -20,7 +29,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-from .mask import iris_mask as _iris_mask, V_MAX_ATLAS
+try:
+    from .mask import iris_mask as _iris_mask, V_MAX_ATLAS
+except ImportError:  # 直接 `python3 b1probe/atlas.py` 时走同级模块
+    from mask import iris_mask as _iris_mask, V_MAX_ATLAS
 
 IRIS_MIN_PX = 3000
 MASK = "B > R+0.03 and B > G+0.03 and max(R,G,B) < 0.70"
@@ -119,7 +131,7 @@ def expand_iris(src: str | Path, scale: float, out: str | Path,
     meta = {"src": str(src_path), "out": str(out_path), "scale": scale,
             "mask": MASK, "cells": meta_cells}
     meta_path = out_path.with_suffix(out_path.suffix + ".json")
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(meta_path, meta, indent=2)
     return meta
 
 

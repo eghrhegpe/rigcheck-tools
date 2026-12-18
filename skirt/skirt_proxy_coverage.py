@@ -15,7 +15,7 @@ Precision 只有在存在**独立负样本候选集**时才算；没有就返回
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import math
 
@@ -219,7 +219,7 @@ def main(argv=None):
     neg = read_json(a.negatives) if a.negatives else None
     doc = evaluate(truth, spec, a.proxies.split(",") if a.proxies else None,
                    negatives=neg, driver_side=a.driver_side)
-    open(a.out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+    write_json(a.out, doc, indent=1, newline=True)
     flat = {}
     for r, row in doc["recall_by_region"].items():
         for pid, v in row.items():

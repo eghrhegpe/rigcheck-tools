@@ -14,7 +14,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -69,7 +69,7 @@ def main():
 
     def dump(name, doc):
         p = os.path.join(out, name)
-        open(p, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1))
+        write_json(p, doc, indent=1)
         print("WROTE %s %s" % (name, sha(p)[:16]))
 
     dump("skirt_binding_gate_card2.json", {

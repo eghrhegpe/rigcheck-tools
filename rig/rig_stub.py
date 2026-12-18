@@ -32,6 +32,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import anthropometry as AN  # noqa: E402
 
@@ -915,7 +916,7 @@ def main():
                    z_range_mm=[round(z0 * 1000, 2), round(z1 * 1000, 2)],
                    stub=True, note="参照骨架（PMX 刚性变换）落地，非解剖学推导")
         if opt["json"]:
-            open(opt["json"], "w", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False, indent=1))
+            write_json(opt["json"], rec, indent=1)
             print("STUB json -> %s" % opt["json"])
         print("STUB flags " + (",".join(jflags + wflags) or "OK"))
         return 0 if "JOINTS-OFF-BODY" not in jflags else 1
@@ -968,7 +969,7 @@ def main():
                z_range_mm=[round(z0 * 1000, 2), round(z1 * 1000, 2)],
                stub=True, note="基线骨架：段长由网格测量派生，非解剖学骨架")
     if opt["json"]:
-        open(opt["json"], "w", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False, indent=1))
+        write_json(opt["json"], rec, indent=1)
         print("STUB json -> %s" % opt["json"])
     print("STUB flags " + (",".join(flags) or "OK"))
     return 0 if not ({"NO_ARMS", "NO_LEGS", "WEIGHT_FAIL"} & set(flags)) else 1

@@ -15,7 +15,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import subprocess
 import sys
@@ -43,7 +43,7 @@ def load_manifest():
 
 def save_manifest(m):
     OUTDIR.mkdir(parents=True, exist_ok=True)
-    MANIFEST.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(MANIFEST, m, indent=1)
 
 
 def run_blender(script, extra, timeout):

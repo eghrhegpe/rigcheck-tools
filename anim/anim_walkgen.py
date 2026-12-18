@@ -36,6 +36,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from riglib import bind_action, clear_pose, fk_mode, mesh_children, pick_armature  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
@@ -776,7 +777,7 @@ def main(argv=None):
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(a.write).resolve()))
         print("WROTE", a.write)
     if a.out:
-        Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(a.out), out, indent=2)
     return 0
 
 

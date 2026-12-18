@@ -11,6 +11,7 @@ import os, sys, json
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from proc_io import write_json  # noqa: E402
 import penetration_util as pu      # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -38,5 +39,4 @@ for c in rows:
 v, s = pu.verdict(rows)
 print("[pen] hair 类变号 %d 对（阈值 %d）→ %s｜总变号 %d" % (s["hair"], s["limit"], v, s["total"]))
 if OUT:
-    json.dump({"pairs": int(len(L["A"])), "verdict": v, **s}, open(OUT, "w"),
-              ensure_ascii=False, indent=1)
+    write_json(OUT, {"pairs": int(len(L["A"])), "verdict": v, **s}, indent=1)

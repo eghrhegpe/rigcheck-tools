@@ -18,6 +18,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 import pose_util
 from rigcheck_util import parse_kv_argv
 
@@ -100,5 +101,5 @@ for tag, pos in (("front", (ctr[0] + 3 * size, ctr[1], ctr[2])),
 if not rest_only:
     pose_util.unmute_all()
 if js:
-    Path(js).write_text(json.dumps({"pose": pose, "rows": rows}, ensure_ascii=False, indent=1))
+    write_json(Path(js), {"pose": pose, "rows": rows}, indent=1)
 print("EVID", pose, "worst:", sorted(rows.items(), key=lambda kv: -kv[1]["p999"])[:3])

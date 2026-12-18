@@ -18,6 +18,7 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 
 import json
 import sys
@@ -205,8 +206,7 @@ def main(argv=None):
               % (len(mismatch), ", ".join(mismatch[:4])))
         if o.get("json"):
             Path(o["json"]).parent.mkdir(parents=True, exist_ok=True)
-            Path(o["json"]).write_text(json.dumps(out, ensure_ascii=False, indent=2),
-                                       encoding="utf-8")
+            write_json(Path(o["json"]), out, indent=2)
         return 3
 
     for tag, ca in data_a["posed"].items():
@@ -237,7 +237,7 @@ def main(argv=None):
 
     if o.get("json"):
         Path(o["json"]).parent.mkdir(parents=True, exist_ok=True)
-        Path(o["json"]).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(o["json"]), out, indent=2)
         print("→ %s" % o["json"])
     return 0
 

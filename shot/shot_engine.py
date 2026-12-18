@@ -12,7 +12,7 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import riglib
 
@@ -173,8 +173,7 @@ def main() -> int:
         "subject_center_m": [round(float(x), 4) for x in center],
         "elapsed_s": round(time.time() - t0, 2), "files": files,
     }
-    (outdir / f"{spec['name']}_meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(outdir / f"{spec['name']}_meta.json", meta, indent=1)
 
     # 与 legacy 共用 canonical sidecar：没有它，spec 路由在 run.py 里会被判 SIDECAR_MISS，
     # baseline/view_signature 也无从谈起。pose_hash 无骨架时允许为空，不冒充 REST。
@@ -202,8 +201,7 @@ def main() -> int:
         "cams_meta": cams_meta,
         "source": spec.get("source"),
     }
-    (outdir / "pose_sidecar.json").write_text(
-        json.dumps(sidecar, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(outdir / "pose_sidecar.json", sidecar, indent=1)
     print(f"POSE_SIDECAR {outdir / 'pose_sidecar.json'}")
     print(f"SHOT_OK {outdir} views={views} {meta['elapsed_s']}s")
     return 0

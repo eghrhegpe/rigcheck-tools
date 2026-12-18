@@ -32,7 +32,7 @@ ROOT = HERE.parent                               # _rigcheck/
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 DEFAULT_PLAN = ROOT / "configs" / "skirt_calib_matrix.json"
 DEFAULT_OUT = ROOT / "baselines" / "skirt_calib_matrix.json"
@@ -410,7 +410,7 @@ def main(argv=None):
     m = build_matrix(plan, bl, only_asset=a.asset)
     out = Path(a.out)
     tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_json(tmp, m, indent=1, newline=True)
     os.replace(tmp, out)
     print("MATRIX %s assets=%d/%d status=%s families=%d" % (
         out, m["coverage"]["assets_sampled"], m["coverage"]["assets_required"],

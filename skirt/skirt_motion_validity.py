@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import skirt_experiment_identity as XI  # noqa: E402
 
@@ -107,7 +107,7 @@ def main(argv=None):
         print("× 源文件在读取过程中被改动：%s != %s" % (before[:12], after[:12]))
         return 2
     dst = Path(a.out)
-    dst.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_json(dst, out, indent=1, newline=True)
     print("MOTIONVALID %s cells=%d invalid=%d valid=%d sha=%s" % (
         dst.name, out["counts"]["cells"], out["counts"]["invalid"], out["counts"]["valid"],
         before[:12]))

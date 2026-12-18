@@ -19,6 +19,7 @@ gt_edge 同源），不另写一套——比值口径会被 0.1mm 级微小边�
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import write_json  # noqa: E402
 import bpy
 import json
 import os
@@ -166,7 +167,7 @@ def main():
         ev.to_mesh_clear()
     bpy.ops.object.mode_set(mode="OBJECT")
     if o["json"]:
-        open(o["json"], "w", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False, indent=1))
+        write_json(o["json"], rec, indent=1)
         print("POSEMETRIC json -> %s" % o["json"])
     return 0
 

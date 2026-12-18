@@ -25,6 +25,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import write_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_seg as PS  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -415,7 +416,7 @@ def main(argv=None) -> int:
     print(report(rep))
     if opt("--out"):
         Path(opt("--out")).parent.mkdir(parents=True, exist_ok=True)
-        Path(opt("--out")).write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(Path(opt("--out")), rep, indent=1, newline=True)
         print(f"[out] {opt('--out')}")
     return 0
 

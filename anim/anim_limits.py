@@ -42,6 +42,7 @@ import os, sys
 from rig.rig_names import resolver
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from riglib import bind_action, clear_pose, pick_armature  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
@@ -283,8 +284,7 @@ def main(argv=None):
         t.mute = m
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps({"rev": REV, "arm": arm.name, "clips": rows},
-                                          ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(a.out), {"rev": REV, "arm": arm.name, "clips": rows}, indent=2)
         print("OUT", a.out)
     if a.strict and any(r["verdict"] != "OK" for r in rows):
         return 3
