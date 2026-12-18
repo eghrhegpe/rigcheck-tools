@@ -17,6 +17,7 @@ from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
 from proc_io import run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 
 
 import os
@@ -61,9 +62,7 @@ def run_via_blender(blender_exe, resolve_script, src_blend, out_blend, out_json,
     mode = str(mode or "auto").lower()
 
     def _run(script, extra):
-        r = run_capture([str(blender_exe), "-b", str(src_blend), "--python",
-                            str(resolve_script(script)), "--",
-                            "--out", str(out_blend), *extra])
+        r = run_capture(blender_argv(str(blender_exe), str(resolve_script(script)), "--out", str(out_blend), *extra, blend=str(src_blend), exit_code=None, python_flag='--python'))
         ok = bool(r.returncode == 0 and os.path.exists(str(out_blend)))
         return ok, int(r.returncode), (r.stdout + r.stderr)
 

@@ -49,7 +49,7 @@ SPARSE_L0_MM = 25.0      # 边长中位超过这个 → 低密度区，mm 口径
 
 
 def sh(script, *args, timeout=280):
-    cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(HERE / script), "--", *map(str, args)]
+    cmd = blender_path.blender_argv(BLENDER, str(HERE / script), *map(str, args), factory_startup=True, exit_code="1")
     p = run_capture(cmd, timeout=timeout)
     return p.stdout + p.stderr
 

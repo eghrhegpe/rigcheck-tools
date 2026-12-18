@@ -23,7 +23,7 @@
 
 依赖：numpy + PIL（不引新依赖）。数值只认探针/渲染输出，本脚本不产形变指标。
 """
-from blender_path import find_blender  # 唯一实现（blender_path.py）
+from blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 
 import json
 import os
@@ -513,9 +513,7 @@ def main(argv):
               "cx_px": cx_px_, "bottom_px": bottom_px_, "view": view,
               "facing_front": ap.get("front", "")}
         write_json(pf, p_)
-        cmd = [bl, "--factory-startup", "-b", "--python",
-               os.path.join(HERE, "ref_overlay_render.py"), "--",
-               "--model", os.path.abspath(glb), "--params", pf, "--out", mask_png]
+        cmd = blender_argv(bl, os.path.join(HERE, "ref_overlay_render.py"), "--model", os.path.abspath(glb), "--params", pf, "--out", mask_png, factory_startup=True, exit_code=None, python_flag='--python')
         pr = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", timeout=900)
         last["stdout"] = pr.stdout or ""

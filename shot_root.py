@@ -14,6 +14,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, read_jsonl, write_json, run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 import riglib
 
 import argparse
@@ -117,8 +118,7 @@ def spec_argv(s, outdir="", size=0, only="") -> list:
     tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     write_json(tmp, clean, indent=1)
-    argv = [blender(), "-b", "--factory-startup", "--python-exit-code", "2",
-            "-P", str(ENGINE), "--", str(tmp)]
+    argv = blender_argv(blender(), str(ENGINE), str(tmp), factory_startup=True, exit_code="2")
     if size:
         argv += ["--size", str(size)]
     if outdir:

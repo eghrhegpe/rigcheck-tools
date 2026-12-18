@@ -632,8 +632,7 @@ def _unpack_meshopt(path: Path) -> Path:
     if not exe:
         raise RuntimeError("找不到 Blender，无法解 meshopt；请设 RIGCHECK_BLENDER")
     script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
-    r = run_capture([str(exe), "-b", "--python", str(script), "--",
-                        "--in", str(path), "--out", str(dst)])
+    r = run_capture(blender_path.blender_argv(str(exe), str(script), "--in", str(path), "--out", str(dst), exit_code=None, python_flag='--python'))
     if r.returncode != 0 or not dst.exists():
         raise RuntimeError(f"glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}")
     print(f"UNPACK {path.name} → {dst.name}（meshopt 已解码，后续探针读这个）")
@@ -664,8 +663,7 @@ def cmd_unpack(a) -> int:
             print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
             return 2
         script = Path(__file__).resolve().parent / "glb" / "glb_unpack.py"
-        r = run_capture([str(exe), "-b", "--python", str(script), "--",
-                            "--in", str(path), "--out", str(dst)])
+        r = run_capture(blender_path.blender_argv(str(exe), str(script), "--in", str(path), "--out", str(dst), exit_code=None, python_flag='--python'))
         if r.returncode != 0 or not dst.exists():
             print(f"× glb_unpack 失败：{(r.stdout + r.stderr)[-400:]}", file=sys.stderr)
             return 1
@@ -714,8 +712,7 @@ def cmd_bindchain(a) -> int:
         return 2
 
     def step(script, src_blend, out_blend, args, tag):
-        r = run_capture([str(exe), "-b", str(src_blend), "--python-exit-code", "2",
-                            "--python", str(_resolve_script(script)), "--", *args])
+        r = run_capture(blender_path.blender_argv(str(exe), str(_resolve_script(script)), *args, blend=str(src_blend), exit_code="2", python_flag='--python'))
         if r.returncode != 0 or not Path(out_blend).exists():
             print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
             return False
@@ -727,10 +724,7 @@ def cmd_bindchain(a) -> int:
     if kw == "auto":
         # 先探源：覆盖率（有权重口径）+ 是否绑骨。只探不落盘。
         try:
-            import subprocess as _sp
-            pr = _sp.run([str(exe), "-b", str(src), "--python",
-                          str(_resolve_script("weight_rebind.py")),
-                          "--", "--probe"], capture_output=True, text=True)
+            pr = run_capture(blender_path.blender_argv(str(exe), str(_resolve_script("weight_rebind.py")), "--probe", blend=str(src), exit_code=None, python_flag='--python'))
             line = [ln for ln in (pr.stdout or "").splitlines() if ln.startswith("PROBE ")]
             cov = 0.0
             armg = 0
@@ -811,9 +805,7 @@ def cmd_bindchain(a) -> int:
     if trace:
         for label, blend in (("weights", w1), ("skirt", w2), ("final", gate_target)):
             evidence = dst.with_suffix(f".{label}.contract.json")
-            r = run_capture([str(exe), "-b", str(blend), "--python-exit-code", "2",
-                                "--python", str(_resolve_script("weight_rebind.py")), "--",
-                                "--audit-contract", str(evidence)])
+            r = run_capture(blender_path.blender_argv(str(exe), str(_resolve_script("weight_rebind.py")), "--audit-contract", str(evidence), blend=str(blend), exit_code="2", python_flag='--python'))
             if r.returncode or not evidence.is_file():
                 print(f"× {label} 权重审计失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
                 return 1
@@ -956,13 +948,7 @@ def cmd_rebuild_lian(a) -> int:
             print((r.stdout + r.stderr)[-1200:])
         return r.returncode
 
-    skirt = [blender, "-b", "--python-exit-code", "1", base_local, "--factory-startup", "-P", str(_resolve_script("skirt_rig.py")),
-             "--", "--out", os.path.join(work, "chain.blend"),
-             "--part", "tripo_part_7,tripo_part_4@0.535",
-             "--ring-part", "tripo_part_7", "--ring-pct", "10",
-             "--chains", "8", "--segs", "3", "--follow", str(a.follow),
-             "--lock", str(a.lock), "--spatial", "0.035", "--smooth", "2",
-             "--detach", "0.535,0.62"]
+    skirt = blender_path.blender_argv(blender, str(_resolve_script("skirt_rig.py")), "--out", os.path.join(work, "chain.blend"), "--part", "tripo_part_7,tripo_part_4@0.535", "--ring-part", "tripo_part_7", "--ring-pct", "10", "--chains", "8", "--segs", "3", "--follow", str(a.follow), "--lock", str(a.lock), "--spatial", "0.035", "--smooth", "2", "--detach", "0.535,0.62", blend=base_local, factory_startup=True, exit_code="1")
     if run(skirt) != 0:
         return 1
     t_build = time.time()
@@ -990,8 +976,7 @@ def cmd_rebuild_lian(a) -> int:
         chain_in = wf_out
     t_wf = time.time()
 
-    spring = [blender, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.join(here, "hair_spring.py"),
-              "--", chain_in, os.path.join(work, "LIN_rigged.vrm")]
+    spring = blender_path.blender_argv(blender, os.path.join(here, "hair_spring.py"), chain_in, os.path.join(work, "LIN_rigged.vrm"), factory_startup=True, exit_code="1")
     env = {"COL_R": "0.050,0.075,0.070",        # 漏了就是发静止 124mm 炸毛（ADR 二十.217）
            "SKIRT_COL": "0" if not a.skirt_collider else "1",
            "SKIRT_HIT": "0.02", "SAVE_BLEND": "1", "COLLIDERS": "1"}

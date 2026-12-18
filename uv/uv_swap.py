@@ -38,8 +38,7 @@ BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")
 
 def run_swap(blend, obj, old, new, out_blend="", checker="", baked="", res=2048,
              q=1e-4, blender=DEFAULT_BLENDER, timeout=1800, tex=None):
-    cmd = [blender, "-b", "--python-exit-code", "1", blend, "--python", BLENDER_SCRIPT, "--",
-           "--object", obj, "--old", old, "--new", new, "--q", str(q), "--res", str(res)]
+    cmd = blender_path.blender_argv(blender, BLENDER_SCRIPT, "--object", obj, "--old", old, "--new", new, "--q", str(q), "--res", str(res), blend=blend, exit_code="1", python_flag='--python')
     if out_blend:
         cmd += ["--out-blend", out_blend]
     if checker:

@@ -94,7 +94,7 @@ def run_py(path, timeout):
 
 def run_blender(path, timeout):
     try:
-        cp = run_capture([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(path), "--"], cwd=str(HERE), timeout=timeout)
+        cp = run_capture(blender_path.blender_argv(BLENDER, str(path), factory_startup=True, exit_code="1"), cwd=str(HERE), timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""

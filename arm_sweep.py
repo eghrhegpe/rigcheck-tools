@@ -23,6 +23,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json, run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 
 import argparse
 import json
@@ -44,8 +45,7 @@ def run_one(asset, param, val, pose, outdir, shw, crop, extra):
     env.update({param: str(val), "POSES": "T," + pose, "SHW": str(shw), "CROP": crop})
     env.update(extra)
     outdir.mkdir(parents=True, exist_ok=True)
-    cmd = [BLENDER, "-b", "--python-exit-code", "1", "-P", str(registry.find_script(HERE, "rig_parts2.py")), "--", asset, str(outdir / "s.glb"),
-           "--render", str(outdir)]
+    cmd = blender_argv(BLENDER, str(registry.find_script(HERE, "rig_parts2.py")), asset, str(outdir / "s.glb"), "--render", str(outdir), exit_code="1")
     p = run_capture(cmd, env=env, timeout=1800)
     txt = p.stdout + p.stderr
     rec = {"value": float(val), "ok": "LEAK_TOTAL 0" in txt, "raw": {}}
@@ -72,8 +72,7 @@ def baseline_stretch(asset, pose, shw, crop, extra):
     env.update(extra)
     base_dir = Path("/tmp/arm_sweep/_base")
     base_dir.mkdir(parents=True, exist_ok=True)
-    p = run_capture([BLENDER, "-b", "--python-exit-code", "1", "-P", str(registry.find_script(HERE, "rig_parts2.py")), "--",
-                        asset, str(base_dir / "b.glb"), "--render", str(base_dir)], env=env, timeout=1800)
+    p = run_capture(blender_argv(BLENDER, str(registry.find_script(HERE, "rig_parts2.py")), asset, str(base_dir / "b.glb"), "--render", str(base_dir), exit_code="1"), env=env, timeout=1800)
     txt = p.stdout + p.stderr
     arm_max = gmax = None
     for ln in txt.splitlines():

@@ -143,16 +143,9 @@ def main(argv=None) -> int:
                 d = d.parent
         elif sid == "contract":
             # 签名口径（docs/1137 §四）：1.0mm² / 1.0mm，scope=delivery，按位退出码
-            cmd = [BLENDER, "--python-exit-code", "2", "-b", a.blend, "-P",
-                   os.path.join(script, "asset_contract.py"), "--",
-                   "--tiny-mode", "strict", "--tiny-scope", "delivery",
-                   "--tiny-area", str(a.contract_tiny_area), "--tiny-diag", str(a.contract_tiny_diag),
-                   "--skip-transforms", "--rc-mode", "mask",
-                   "--json", os.path.join(out, "contract.json")]
+            cmd = blender_path.blender_argv(BLENDER, os.path.join(script, "asset_contract.py"), "--tiny-mode", "strict", "--tiny-scope", "delivery", "--tiny-area", str(a.contract_tiny_area), "--tiny-diag", str(a.contract_tiny_diag), "--skip-transforms", "--rc-mode", "mask", "--json", os.path.join(out, "contract.json"), blend=a.blend, exit_code="2")
         elif sid == "partgap":
-            cmd = [BLENDER, "--python-exit-code", "2", "-b", a.blend, "-P",
-                   os.path.join(script, "part_gap.py"), "--",
-                   "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json")]
+            cmd = blender_path.blender_argv(BLENDER, os.path.join(script, "part_gap.py"), "--tol", str(a.part_gap_tol), "--json", os.path.join(out, "part_gap.json"), blend=a.blend, exit_code="2")
             if a.part_gap_class_tol:
                 cmd += ["--class-tol", a.part_gap_class_tol]
         elif sid == "seamrelax":
@@ -201,10 +194,7 @@ def main(argv=None) -> int:
 
         # 视觉出口：真 T 姿（清 basis + 全静音 + 整链对齐）
         shots = os.path.join(out, "shots")
-        rc, txt, sec = run([BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
-                            os.path.join(script, "bind_views.py"),
-                            "--", "--outdir", shots, "--preset", "tpose",
-                            "--views", "front,side", "--res", "720x900"], a.clip_timeout)
+        rc, txt, sec = run(blender_path.blender_argv(BLENDER, os.path.join(script, "bind_views.py"), "--outdir", shots, "--preset", "tpose", "--views", "front,side", "--res", "720x900", blend=a.blend, exit_code="2"), a.clip_timeout)
         results.append({"id": "tpose_shot", "level": "advisory", "desc": "真 T 姿出图",
                         "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
         print("[%-9s] %-5s %5.1fs" % ("tpose_shot", verdict_of(rc, txt), sec))
@@ -226,10 +216,7 @@ def main(argv=None) -> int:
 
         # 源回归：只有给了源才跑，且是**致命**级（不像原版不能交付）
         if a.obj_a or a.obj_t:
-            rc, txt, sec = run([BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
-                                os.path.join(script, "papers", "silhouette_regress.py"), "--",
-                                "--obj-a", a.obj_a or "", "--obj-t", a.obj_t or "",
-                                "--out", os.path.join(out, "silhouette")], a.timeout)
+            rc, txt, sec = run(blender_path.blender_argv(BLENDER, os.path.join(script, "papers", "silhouette_regress.py"), "--obj-a", a.obj_a or "", "--obj-t", a.obj_t or "", "--out", os.path.join(out, "silhouette"), blend=a.blend, exit_code="2"), a.timeout)
             # rc 是主判据（silhouette_regress 现在 FAIL 退 1）；"VERDICT FAIL" 文本兜底
             # 只覆盖旧版脚本/被别的包装吞掉 rc 的情况，避免输出措辞一变就静默变绿。
             v = verdict_of(rc, txt)
@@ -241,18 +228,13 @@ def main(argv=None) -> int:
             print("[%-9s] %-5s %5.1fs" % ("silhouette", results[-1]["verdict"], sec))
 
         if a.deep:
-            rc, txt, sec = run([BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
-                                os.path.join(script, "papers", "part_sweep.py"), "--",
-                                "--out", os.path.join(out, "partsweep"),
-                                "--from-json", os.path.join(out, "response.json")], a.timeout)
+            rc, txt, sec = run(blender_path.blender_argv(BLENDER, os.path.join(script, "papers", "part_sweep.py"), "--out", os.path.join(out, "partsweep"), "--from-json", os.path.join(out, "response.json"), blend=a.blend, exit_code="2"), a.timeout)
             results.append({"id": "part_sweep", "level": "advisory", "desc": "逐件隔离出图",
                             "rc": rc, "verdict": verdict_of(rc, txt), "sec": sec, "tail": tail(txt)})
             print("[%-9s] %-5s %5.1fs" % ("part_sweep", verdict_of(rc, txt), sec))
 
         # 绑定对象优先级：放在出图之后跑，才能把 silhouette 的 S0 结论带进来
-        prio = [BLENDER, "-b", a.blend, "--python-exit-code", "2", "-P",
-                os.path.join(script, "bind_priority.py"), "--",
-                "--out", os.path.join(out, "priority")]
+        prio = blender_path.blender_argv(BLENDER, os.path.join(script, "bind_priority.py"), "--out", os.path.join(out, "priority"), blend=a.blend, exit_code="2")
         rj = os.path.join(out, "response.json")
         if os.path.exists(rj):
             prio += ["--response", rj]
