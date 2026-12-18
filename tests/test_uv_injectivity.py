@@ -127,7 +127,41 @@ def t_missing_uv_corners_raise_clear_error():
             assert 'UV' in str(e) and '-1' in str(e), str(e)
     print('OK missing_uv_corners_raise_clear_error')
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback]
+def t_find_overlaps_grid_matches_bruteforce():
+    # 大样本路径（空间网格）必须与全量两两精确检验得到完全相同的重叠对集合与面积和
+    rng = np.random.default_rng(20261218)
+    n = 300
+    centers = rng.random((n, 2)).astype(float)
+    radii = rng.uniform(0.01, 0.04, size=(n, 4, 1))
+    angles = np.array([0.0, 1.57, 3.14, 4.71])[None, :, None] + rng.uniform(-0.3, 0.3, size=(n, 4, 1))
+    pts = centers[:, None, :] + radii * np.concatenate([np.cos(angles), np.sin(angles)], axis=2)
+    tris = []
+    for i in range(n):
+        # 用前三个点组成三角形
+        tris.append(dict(face=i, gi=0, pts=pts[i, :3, :].copy()))
+    pairs, area_sum, byface = inj.find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=200000)
+    new_set = set()
+    new_area = 0.0
+    for a, b, ar in pairs:
+        new_set.add((a, b) if a < b else (b, a)); new_area += ar
+    ref_set = set(); ref_area = 0.0; ref_by = {}
+    for i in range(n):
+        for j in range(i + 1, n):
+            bi = inj._aabb(tris[i]['pts']); bj = inj._aabb(tris[j]['pts'])
+            if bj[1] < bi[0] - 1e-12 or bi[1] < bj[0] - 1e-12 or bj[3] < bi[2] - 1e-12 or bi[3] < bj[2] - 1e-12:
+                continue
+            ok, ar = inj.tri_positive_overlap(tris[i]['pts'], tris[j]['pts'], area_tol=1e-12, eps=1e-12)
+            if ok:
+                ref_set.add((i, j)); ref_area += ar
+                ref_by[i] = ref_by.get(i, 0) + 1; ref_by[j] = ref_by.get(j, 0) + 1
+    assert new_set == ref_set, (len(new_set), len(ref_set), list(new_set ^ ref_set)[:5])
+    assert abs(new_area - ref_area) < 1e-9, (new_area, ref_area)
+    assert sum(byface.values()) == 2 * len(ref_set), (byface, len(ref_set))
+    assert len(ref_set) > 10, len(ref_set)
+    print('OK find_overlaps_grid_matches_bruteforce', len(ref_set), round(ref_area, 6))
+
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_find_overlaps_grid_matches_bruteforce]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

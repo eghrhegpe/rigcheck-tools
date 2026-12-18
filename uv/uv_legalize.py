@@ -230,7 +230,8 @@ def align_vertices_by_vt(V, VT, F, FT):
 
 
 def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                          greedy_max_faces=256, verbose=False, return_lineage=False):
+                          greedy_max_faces=256, verbose=False, return_lineage=False,
+                          bad_chart_ids=None):
     """整图预修复：把所有非法 chart 变成精确合法 chart，返回 (VTn, FTn, stats)。
 
     - 合法 chart 原样保留（UV 坐标/形状不变）；
@@ -240,6 +241,8 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     - 每个最终 chart 分配独立 VT id，使下游 seam-split/xatlas 识别为独立岛。
     输入 F 需为三角面；3D 几何 V/F 不变，仅 FT/VT 变化。
     return_lineage=True 时额外返回 face_parent 列表（每个输入面所属的原始输入 chart 序号），供后续同父 chart 合并。
+    bad_chart_ids 可选：调用方已用同口径 whole_atlas_audit 得出坏 chart 序号时，跳过好 chart 复审并只做
+    受影响子 chart 的最终复核；传 [] 表示已知全图合法，直接原样返回（不再重复审计）。
     """
     t0 = time.time()
     F = np.asarray(F, dtype=object)
@@ -247,6 +250,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         raise ValueError('repair_illegal_charts requires triangulated faces')
     VT = np.asarray(VT, float)
     FTl = [[int(x) for x in row] for row in FT]
+    known_bad = None if bad_chart_ids is None else set(int(x) for x in bad_chart_ids)
     nf = len(F)
     sum_uv = 0.0; sum_3d = 0.0
     for fi in range(nf):
@@ -263,6 +267,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     n_bad_in = 0; bad_faces_in = 0; max_parent = 0
     split_nodes = 0; split_audits = 0; max_depth = 0
     greedy_parents = 0; spatial_parents = 0
+    bad_face_set = set()
 
     def single_fixed(fi):
         nonlocal fixed_single
@@ -275,12 +280,16 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
             uv, target_area=max(1e-10, a3 * global_scale2))})
 
     for gi, faces in enumerate(groups):
+        if known_bad is not None and gi not in known_bad:
+            charts.append(dict(faces=list(faces), fixed={}, parent=gi))
+            continue
         r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
                             eps=eps, include_pairs=False)
         if exact_legal(r):
             charts.append(dict(faces=list(faces), fixed={}, parent=gi))
             continue
         n_bad_in += 1; bad_faces_in += len(faces); max_parent = max(max_parent, len(faces))
+        bad_face_set.update(int(f) for f in faces)
         start_idx = len(charts)
         if len(faces) <= 1:
             pieces = [list(faces)]
@@ -320,6 +329,23 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         for ch in charts:
             for fi in ch['faces']:
                 face_parent[int(fi)] = int(ch['parent'])
+    if n_bad_in == 0:
+        # 已知/审计确认全图合法：无需重排 VT/FT 再做二次全量复审
+        VTn = VT.copy()
+        FTn = np.array([[int(x) for x in row] for row in FTl], dtype=object)
+        stats = dict(charts_in=len(groups), bad_in=0, bad_faces_in=0,
+                     max_bad_parent_faces=0, charts_out=len(charts),
+                     actual_charts=len(charts), bad_out=0, subcharts=0,
+                     split_nodes=0, split_audits=0, max_depth=0,
+                     greedy_parents=0, spatial_parents=0,
+                     greedy_max_faces=int(greedy_max_faces),
+                     fixed_single_faces=0, elapsed_s=round(time.time() - t0, 2),
+                     split=[])
+        if verbose:
+            print('repair_illegal_charts:', stats, flush=True)
+        if return_lineage:
+            return VTn, FTn, stats, face_parent
+        return VTn, FTn, stats
     # 只分配被 FTnew 引用的新 VT，避免保留整份未引用的旧 VT 导致 OBJ 体积翻倍
     VTnew = []
     FTnew = [[int(x) for x in row] for row in FTl]
@@ -344,6 +370,9 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     groups2 = inj.chart_groups_from_corners(F, FTn, list(range(nf)))
     bad = 0
     for faces in groups2:
+        # 好 chart 的几何与顶点未变，只需复核含坏 parent 面片的子 chart
+        if not any(int(fi) in bad_face_set for fi in faces):
+            continue
         rr = inj.audit_faces(V, VTn, F, FTn, faces, zero_tol=zero_tol, area_tol=area_tol,
                              eps=eps, include_pairs=False)
         if not exact_legal(rr):
@@ -1223,7 +1252,8 @@ def converge_atlas_legality(V, VT, F, FT, grid_res=2048, pad_px=2, max_iters=30,
         acted = False
         if R['bad_charts'] > 0:
             # xatlas 的半像素吸附可能在 chart 内制造亚像素重叠：先拆成精确合法子 chart
-            VTn, FTn, st = repair_illegal_charts(V, VT2, F, FT2)
+            VTn, FTn, st = repair_illegal_charts(V, VT2, F, FT2,
+                                                 bad_chart_ids=R.get('bad_chart_ids'))
             VT2, FT2 = VTn, FTn
             entry['repair'] = dict(charts_in=int(st['charts_in']), bad_in=int(st['bad_in']),
                                    charts_out=int(st['charts_out']), subcharts=int(st['subcharts']),

@@ -530,6 +530,47 @@ def test_occupancy_index_incremental_and_downsampled_search():
     print('OK occupancy_index_incremental_and_downsampled_search', fixes)
 
 
+def test_repair_illegal_charts_honors_known_bad_ids_and_fast_path():
+    # 合法 chart + 单个负面积非法 chart；传入 whole_atlas_audit 的 bad_chart_ids 时应跳过好 chart 复审但结果一致
+    from unittest import mock
+    V = np.array([[0,0,0],[1,0,0],[0,1,0],[2,0,0],[2,1,0],[3,0,0]], float)
+    F = np.array([[0,1,2],[3,4,5]], dtype=object)
+    VT = np.array([[0.0,0.0],[0.2,0.0],[0.0,0.2],
+                   [0.5,0.5],[0.5,0.7],[0.7,0.5]], float)
+    FT = np.array([[0,1,2],[3,4,5]], dtype=object)
+    R = LG.whole_atlas_audit(V, VT, F, FT)
+    assert not R['audit_legal'] and R['bad_chart_ids'], R
+    calls = []
+    orig_audit = LG.inj.audit_faces
+    def counting_audit(*a, **k):
+        calls.append(1)
+        return orig_audit(*a, **k)
+    # 全量路径
+    calls.clear()
+    with mock.patch.object(LG.inj, 'audit_faces', side_effect=counting_audit):
+        VT_full, FT_full, st_full = LG.repair_illegal_charts(V, VT, F, FT)
+    full_calls = len(calls)
+    # 已知 bad_chart_ids 路径
+    calls.clear()
+    with mock.patch.object(LG.inj, 'audit_faces', side_effect=counting_audit):
+        VT_s, FT_s, st_s = LG.repair_illegal_charts(V, VT, F, FT, bad_chart_ids=R['bad_chart_ids'])
+    smart_calls = len(calls)
+    assert smart_calls < full_calls, (smart_calls, full_calls)
+    assert st_s['charts_in'] == st_full['charts_in'] and st_s['bad_in'] == st_full['bad_in']
+    assert st_s['charts_out'] == st_full['charts_out'] and st_s['subcharts'] == st_full['subcharts']
+    assert st_s['bad_out'] == 0 and st_full['bad_out'] == 0, (st_s, st_full)
+    R2 = LG.whole_atlas_audit(V, VT_s, F, FT_s)
+    assert R2['audit_legal'], R2
+    # 已知无坏 chart（bad_chart_ids=[]）走快路径：零 audit、几何原样保留
+    calls.clear()
+    with mock.patch.object(LG.inj, 'audit_faces', side_effect=counting_audit):
+        VT_n, FT_n, st_n = LG.repair_illegal_charts(V, VT, F, FT, bad_chart_ids=[])
+    assert len(calls) == 0, len(calls)
+    assert st_n['bad_in'] == 0 and st_n['bad_out'] == 0 and st_n['charts_out'] == st_n['charts_in']
+    assert np.allclose(np.asarray(VT_n, float), VT)
+    print('OK repair_illegal_charts_honors_known_bad_ids_and_fast_path', full_calls, smart_calls)
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -546,7 +587,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_converge_atlas_legality_repairs_within_and_cross_overlap,
          test_final_audit_gate_raises_on_illegal_atlas,
          test_pipeline_strict_final_audit_gate_is_wired,
-         test_occupancy_index_incremental_and_downsampled_search]
+         test_occupancy_index_incremental_and_downsampled_search,
+         test_repair_illegal_charts_honors_known_bad_ids_and_fast_path]
 if __name__ == '__main__':
     for c in CASES:
         c()

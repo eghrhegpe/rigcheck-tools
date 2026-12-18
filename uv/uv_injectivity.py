@@ -101,31 +101,73 @@ def _sat_separated(pts1, pts2, eps=1e-12):
 
 
 def tri_positive_overlap(t1, t2, eps=1e-12, area_tol=1e-12):
-    """2D 三角形正面积相交：t1/t2 为 6 元 flat tuple 或 (3,2)。返回 (bool, 相交面积)。"""
-    a = np.asarray(t1, float)
-    b = np.asarray(t2, float)
-    if a.ndim == 1: a = a.reshape(3, 2)
-    if b.ndim == 1: b = b.reshape(3, 2)
-    a2 = float(_tri_area2(a)); b2 = float(_tri_area2(b))
-    if 0.5*abs(a2) <= area_tol or 0.5*abs(b2) <= area_tol:
+    """2D 三角形正面积相交：t1/t2 为 6 元 flat tuple 或 (3,2)。返回 (bool, 相交面积)。
+
+    热路径全部用 Python 标量展开（避免 np.asarray 与逐点 numpy 索引）；外部接口保持不变。
+    """
+    try:
+        a00 = float(t1[0][0]); a01 = float(t1[0][1])
+        a10 = float(t1[1][0]); a11 = float(t1[1][1])
+        a20 = float(t1[2][0]); a21 = float(t1[2][1])
+        b00 = float(t2[0][0]); b01 = float(t2[0][1])
+        b10 = float(t2[1][0]); b11 = float(t2[1][1])
+        b20 = float(t2[2][0]); b21 = float(t2[2][1])
+    except TypeError:
+        a00, a01, a10, a11, a20, a21 = (float(v) for v in t1)
+        b00, b01, b10, b11, b20, b21 = (float(v) for v in t2)
+    a2 = (a10 - a00) * (a21 - a01) - (a11 - a01) * (a20 - a00)
+    b2 = (b10 - b00) * (b21 - b01) - (b11 - b01) * (b20 - b00)
+    if 0.5 * abs(a2) <= area_tol or 0.5 * abs(b2) <= area_tol:
         return False, 0.0
-    if _sat_separated(a, b, eps=eps):
-        return False, 0.0
+    for px, py, qx, qy in ((a00, a01, a10, a11), (a10, a11, a20, a21), (a20, a21, a00, a01)):
+        ex = qx - px; ey = qy - py
+        if ex == 0.0 and ey == 0.0:
+            continue
+        nx = ey; ny = -ex
+        va0 = nx * a00 + ny * a01; va1 = nx * a10 + ny * a11; va2 = nx * a20 + ny * a21
+        vb0 = nx * b00 + ny * b01; vb1 = nx * b10 + ny * b11; vb2 = nx * b20 + ny * b21
+        amin = va0 if va0 < va1 else va1
+        if va2 < amin: amin = va2
+        amax = va0 if va0 > va1 else va1
+        if va2 > amax: amax = va2
+        bmin = vb0 if vb0 < vb1 else vb1
+        if vb2 < bmin: bmin = vb2
+        bmax = vb0 if vb0 > vb1 else vb1
+        if vb2 > bmax: bmax = vb2
+        if amax <= bmin + eps or bmax <= amin + eps:
+            return False, 0.0
+    for px, py, qx, qy in ((b00, b01, b10, b11), (b10, b11, b20, b21), (b20, b21, b00, b01)):
+        ex = qx - px; ey = qy - py
+        if ex == 0.0 and ey == 0.0:
+            continue
+        nx = ey; ny = -ex
+        va0 = nx * a00 + ny * a01; va1 = nx * a10 + ny * a11; va2 = nx * a20 + ny * a21
+        vb0 = nx * b00 + ny * b01; vb1 = nx * b10 + ny * b11; vb2 = nx * b20 + ny * b21
+        amin = va0 if va0 < va1 else va1
+        if va2 < amin: amin = va2
+        amax = va0 if va0 > va1 else va1
+        if va2 > amax: amax = va2
+        bmin = vb0 if vb0 < vb1 else vb1
+        if vb2 < bmin: bmin = vb2
+        bmax = vb0 if vb0 > vb1 else vb1
+        if vb2 > bmax: bmax = vb2
+        if amax <= bmin + eps or bmax <= amin + eps:
+            return False, 0.0
     from uv_overlap import clip_area
-    flat = lambda p: (p[0,0], p[0,1], p[1,0], p[1,1], p[2,0], p[2,1])
-    ar = float(clip_area(flat(a), flat(b)))
+    ar = float(clip_area((a00, a01, a10, a11, a20, a21), (b00, b01, b10, b11, b20, b21)))
     return (ar > area_tol), ar
 
 
 def _aabb(pts):
-    return (float(pts[:, 0].min()), float(pts[:, 0].max()),
-            float(pts[:, 1].min()), float(pts[:, 1].max()))
+    p0, p1, p2 = pts[0], pts[1], pts[2]
+    x0 = float(p0[0]); y0 = float(p0[1])
+    x1 = float(p1[0]); y1 = float(p1[1])
+    x2 = float(p2[0]); y2 = float(p2[1])
+    return (min(x0, x1, x2), max(x0, x1, x2), min(y0, y1, y2), max(y0, y1, y2))
 
 
-def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
-    """sweep-line 精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face)."""
+def _find_overlaps_sweep(tris, boxes, area_tol, eps, max_pairs):
     n = len(tris)
-    boxes = [_aabb(t['pts']) for t in tris]
     order = sorted(range(n), key=lambda i: (boxes[i][0], boxes[i][2], i))
     active = []
     pairs = []
@@ -133,7 +175,6 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     byface = collections.Counter()
     for i in order:
         x0, x1, y0, y1 = boxes[i]
-        # drop boxes with maxx < x0 - eps
         active = [j for j in active if boxes[j][1] >= x0 - eps]
         for j in active:
             if len(pairs) >= max_pairs:
@@ -150,6 +191,77 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
             byface[int(tris[i]['face'])] += 1
         active.append(i)
     return pairs, pair_area_sum, byface
+
+
+def _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs):
+    """均匀网格宽相：典型 UV 三角很小，候选只来自同格/相邻格，避免 O(n·active) 扫描。"""
+    n = len(boxes)
+    minx = min(b[0] for b in boxes); maxx = max(b[1] for b in boxes)
+    miny = min(b[2] for b in boxes); maxy = max(b[3] for b in boxes)
+    spanx = maxx - minx; spany = maxy - miny
+    if spanx <= 0.0 or spany <= 0.0:
+        return _find_overlaps_sweep(tris, boxes, area_tol, eps, max_pairs)
+    import math
+    cell = math.sqrt(spanx * spany / max(1.0, n / 3.0))
+    nx = max(1, min(256, int(math.ceil(spanx / cell))))
+    ny = max(1, min(256, int(math.ceil(spany / cell))))
+    cw = spanx / nx; ch = spany / ny
+    cells = {}
+    for i, (x0, x1, y0, y1) in enumerate(boxes):
+        ix0 = max(0, min(nx - 1, int((x0 - minx) / cw)))
+        ix1 = max(0, min(nx - 1, int((x1 - minx) / cw)))
+        iy0 = max(0, min(ny - 1, int((y0 - miny) / ch)))
+        iy1 = max(0, min(ny - 1, int((y1 - miny) / ch)))
+        for iy in range(iy0, iy1 + 1):
+            base = iy * nx
+            for ix in range(ix0, ix1 + 1):
+                cells.setdefault(base + ix, []).append(i)
+    pairs = []
+    pair_area_sum = 0.0
+    byface = collections.Counter()
+    seen = set()
+    for key in sorted(cells):
+        lst = cells[key]
+        m = len(lst)
+        if m < 2:
+            continue
+        for ai in range(m - 1):
+            i = lst[ai]
+            bi = boxes[i]
+            for aj in range(ai + 1, m):
+                j = lst[aj]
+                bj = boxes[j]
+                if (bi[1] < bj[0] - eps or bj[1] < bi[0] - eps
+                        or bi[3] < bj[2] - eps or bj[3] < bi[2] - eps):
+                    continue
+                pk = (i, j) if i < j else (j, i)
+                if pk in seen:
+                    continue
+                seen.add(pk)
+                ok, ar = tri_positive_overlap(tris[i]['pts'], tris[j]['pts'], eps=eps, area_tol=area_tol)
+                if not ok:
+                    continue
+                pairs.append((i, j, ar))
+                pair_area_sum += ar
+                byface[int(tris[i]['face'])] += 1
+                byface[int(tris[j]['face'])] += 1
+                if len(pairs) >= max_pairs:
+                    return pairs, pair_area_sum, byface
+    return pairs, pair_area_sum, byface
+
+
+def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
+    """精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face)。
+
+    小集合走 sweep-line（单 chart 通常 <256 三角，低开销）；大集合走均匀网格宽相降低 AABB 候选数。
+    """
+    n = len(tris)
+    if n == 0:
+        return [], 0.0, collections.Counter()
+    boxes = [_aabb(t['pts']) for t in tris]
+    if n >= 256:
+        return _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs)
+    return _find_overlaps_sweep(tris, boxes, area_tol, eps, max_pairs)
 
 
 
