@@ -9,6 +9,7 @@ from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import best_weighted_mesh, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.geom import smoothstep_range as smoothstep  # noqa: E402
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
 三处与 wprofile 不同：
@@ -52,11 +53,6 @@ def snap():
 
 
 rest = snap()
-
-
-def smoothstep(a, b, x):
-    t = np.clip((x - a) / max(b - a, 1e-9), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
 
 
 res = {}

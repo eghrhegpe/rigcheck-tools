@@ -171,10 +171,20 @@ def test_group_maps():
     assert group_index_map(ob) == {"A": 2, "B": 1}
 
 
+def test_smoothstep_array_and_range():
+    import numpy as np
+    from core.geom import smoothstep, smoothstep_array, smoothstep_range
+    assert smoothstep(0.0) == 0.0 and smoothstep(1.0) == 1.0 and abs(smoothstep(0.5) - 0.5) < 1e-12
+    assert np.allclose(smoothstep_array([-1.0, 0.0, 0.5, 1.0, 2.0]), [0.0, 0.0, 0.5, 1.0, 1.0])
+    assert np.allclose(smoothstep_range(2.0, 4.0, [1.0, 2.0, 3.0, 4.0, 5.0]), [0.0, 0.0, 0.5, 1.0, 1.0])
+    # a == b 不除零，退化为阶跃
+    assert np.allclose(smoothstep_range(1.0, 1.0, [0.0, 1.0, 2.0]), [0.0, 0.0, 1.0])
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (11, "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

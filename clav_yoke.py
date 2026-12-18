@@ -42,16 +42,10 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from core.weight import group_name_map  # noqa: E402
+from core.geom import smoothstep_range as smoothstep  # noqa: E402
 from rigcheck_util import parse_kv_argv, write_json, ensure_utf8_stdio, CROP_MIN_W  # noqa: E402
 
 CLAV_REV = 1
-
-
-def smoothstep(a, b, x):
-    """0→1 的 smoothstep；a==b 时退化为阶跃（调用方不该传相等值）。"""
-    a, b = float(a), float(b)
-    t = np.clip((np.asarray(x, dtype=float) - a) / max(b - a, 1e-9), 0.0, 1.0)
-    return t * t * (3 - 2 * t)
 
 
 def yoke_window(P, x0, x1, z0, z1):

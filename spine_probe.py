@@ -20,6 +20,7 @@ from core.weight import group_name_map  # noqa: E402
 from core import topo  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 
 argv = _argv()
 SRC = argv[0]
@@ -34,7 +35,7 @@ for i, a in enumerate(argv):
         OUT = argv[i + 1]
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-ob = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
+ob = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 me = ob.data
 nv = len(me.vertices)
 co = rest_world_array(ob)

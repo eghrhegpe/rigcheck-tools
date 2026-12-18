@@ -43,7 +43,7 @@ for i, a in enumerate(argv):
         NPZ = argv[i + 1]
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-ob = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
+ob = riglib.pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 me = ob.data
 nv = len(me.vertices)
 co = rest_world_array(ob)

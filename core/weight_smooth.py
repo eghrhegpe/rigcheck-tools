@@ -78,3 +78,31 @@ def write_vertex_weight_map(mesh, W):
         for gi, w in wv.items():
             mesh.vertex_groups[gi].add([vi], w, 'REPLACE')
 
+
+def neighbor_avg_blend(W, adj, iterations=1, self_weight=0.5, active=None):
+    """邻接均值混合：每轮 `self_weight*自身 + (1-self_weight)*邻居均值`，不做归一化。
+
+    `region_rebind`（区域/接缝带平滑）与 `sleeve_isolate`（袖壳平滑）曾各抄一遍；
+    与 `neighbor_blend_weights` 的区别是刻意保留原实现的「只除邻居数、最后混自身」口径。
+    """
+    W = {vi: dict(wv) for vi, wv in W.items()}
+    keys = list(W) if active is None else [vi for vi in W if vi in active]
+    for _ in range(iterations):
+        new = {}
+        for vi in keys:
+            nb = [u for u in adj.get(vi, ()) if u in W]
+            if not nb:
+                new[vi] = dict(W[vi])
+                continue
+            acc = {}
+            for u in nb:
+                for k, w in W[u].items():
+                    acc[k] = acc.get(k, 0.0) + w
+            inv = 1.0 / len(nb)
+            for k in acc:
+                acc[k] *= inv
+            cur = W[vi]
+            new[vi] = {k: self_weight * cur.get(k, 0.0) + (1.0 - self_weight) * acc.get(k, 0.0)
+                       for k in set(cur) | set(acc)}
+        W.update(new)
+    return W

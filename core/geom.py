@@ -80,6 +80,24 @@ def smoothstep(x):
     return x * x * (3 - 2 * x)
 
 
+def smoothstep_array(t):
+    """numpy 数组版 smoothstep：输入先夹到 [0,1]，返回 3t²−2t³。
+
+    `clav_yoke / torso_field / wgeo` 曾各自手写数组版；标量单参场景仍用 `smoothstep`。
+    """
+    import numpy as np
+    t = np.clip(np.asarray(t, dtype=float), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def smoothstep_range(a, b, x):
+    """数组版区间 smoothstep：把 x 从 [a,b] 映射到 [0,1] 后做三次平滑。"""
+    import numpy as np
+    a, b = float(a), float(b)
+    t = np.clip((np.asarray(x, dtype=float) - a) / max(b - a, 1e-9), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
 def longest_run(dev, ceiling):
     """`dev` 里连续满足 `dev > ceiling` 的最长游程长度（0 表示没有超限点）。"""
     best = cur = 0

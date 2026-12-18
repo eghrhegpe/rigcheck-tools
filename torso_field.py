@@ -25,6 +25,7 @@ import bpy
 import numpy as np
 from core.eval import rest_world_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.geom import smoothstep_array as smoothstep  # noqa: E402
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
@@ -74,11 +75,6 @@ for v in me.vertices:
         if g.weight > maxw[v.index]:
             maxw[v.index] = g.weight
 dom_torso = np.isin(np.argmax(G, axis=1), [0, 1, 2]) & (torso > 1e-6)
-
-
-def smoothstep(t):
-    t = np.clip(t, 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
 
 
 z = co[:, 2]

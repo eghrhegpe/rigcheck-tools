@@ -12,11 +12,12 @@ from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
+from riglib import pick_biggest_mesh  # noqa: E402
 
 argv = _argv()
 out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
 
-mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
+mesh = pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
 me = mesh.data
 Mw = mesh.matrix_world
 P = rest_world_array(mesh)

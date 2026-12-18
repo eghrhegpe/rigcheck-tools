@@ -27,7 +27,7 @@ if "--json" in argv:
 
 bpy.ops.wm.open_mainfile(filepath=src)
 rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
-mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
+mesh = riglib.pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
 me = mesh.data
 Mw = mesh.matrix_world
 P0 = rest_world_array(mesh)

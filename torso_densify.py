@@ -31,6 +31,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 import densify_core as DC  # 与 skirt_densify 共用选边/细分核
+from riglib import pick_biggest_mesh  # noqa: E402
 
 argv = _argv()
 OUT = argv[0]
@@ -42,7 +43,7 @@ for i, a in enumerate(argv):
             opts[k] = type(opts[k])(argv[i + 1]) if k != "split" else argv[i + 1]
 
 arm = max([o for o in bpy.data.objects if o.type == "ARMATURE"], key=lambda a: len(a.data.bones))
-obj = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
+obj = pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
 me = obj.data
 
 if opts["split"]:

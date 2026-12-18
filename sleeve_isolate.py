@@ -22,6 +22,8 @@ import bpy
 from core.weight import group_name_map  # noqa: E402
 from core.geom import seg_dist as _dist  # noqa: E402  （唯一实现：core/geom.py）
 from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
+from core.weight_smooth import neighbor_avg_blend  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 from mesh.mesh_topo import component_labels
 
 ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand"}
@@ -37,8 +39,8 @@ def main() -> int:
     out, json_out, side, ratio = _args()
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
-    body = max([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 500
-                and not o.name.startswith("WGT-")], key=lambda o: len(o.data.vertices))
+    body = pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 500
+                             and not o.name.startswith("WGT-")])
     mw = arm.matrix_world
     bones = {b.name: (mw @ b.head_local, mw @ b.tail_local)
              for b in arm.data.bones
@@ -88,22 +90,7 @@ def main() -> int:
         _adj_all = mesh_adjacency(body.data)
         _vset = set(vs)
         adj = {i: [j for j in _adj_all.get(i, ()) if j in _vset] for i in vs}
-        for _ in range(6):
-            NW = {}
-            for i in vs:
-                nb = adj[i]
-                if not nb:
-                    NW[i] = W[i]
-                    continue
-                acc = {}
-                for u in nb:
-                    for n2, w2 in W[u].items():
-                        acc[n2] = acc.get(n2, 0.0) + w2
-                for n2 in acc:
-                    acc[n2] /= len(nb)
-                NW[i] = {n2: 0.5 * W[i].get(n2, 0.0) + 0.5 * acc.get(n2, 0.0)
-                         for n2 in set(acc) | set(W[i])}
-            W = NW
+        W = neighbor_avg_blend(W, adj, iterations=6, self_weight=0.5)
         for i in vs:
             for g in body.vertex_groups:
                 if g.name.startswith("DEF-"):

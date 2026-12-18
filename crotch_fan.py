@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_index_map  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 
 argv = _argv()
 src, dst = argv[0], argv[1]
@@ -31,7 +32,7 @@ def ss(t):
 
 
 bpy.ops.wm.open_mainfile(filepath=src)
-mesh = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda m: len(m.data.vertices))
+mesh = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 arm  = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 me = mesh.data
 nv = len(me.vertices)

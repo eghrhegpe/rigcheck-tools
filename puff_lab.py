@@ -22,7 +22,7 @@ os.makedirs(outdir, exist_ok=True)
 
 bpy.ops.wm.open_mainfile(filepath=src)
 rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
-mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
+mesh = riglib.pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
 me = mesh.data; Mw = mesh.matrix_world
 P0 = rest_world_array(mesh)
 span = P0.max(0) - P0.min(0)
@@ -123,7 +123,7 @@ for variant in ("baseline", "dq", "rigid", "rigid+dq"):
         pass
     bpy.ops.wm.open_mainfile(filepath=src)
     rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
-    mesh = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
+    mesh = riglib.pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
     me = mesh.data; Mw = mesh.matrix_world
     mod = [m for m in mesh.modifiers if m.type == "ARMATURE"][0]
     pid = np.zeros(len(P0), dtype=np.int64)

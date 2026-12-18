@@ -13,6 +13,7 @@ from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 from core.bmesh_islands import bm_face_islands  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -30,7 +31,7 @@ MK = arg("MK", 1)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=glb)
 arm = ([o for o in bpy.data.objects if o.type == "ARMATURE"] or [None])[0]
-body = max([o for o in bpy.data.objects if o.type == "MESH"], key=lambda o: len(o.data.vertices))
+body = pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
 me = body.data; mw = body.matrix_world; n = len(me.vertices)
 co = [mw @ v.co for v in me.vertices]
 cx = sum(c.x for c in co) / n; cy = sum(c.y for c in co) / n

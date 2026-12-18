@@ -64,6 +64,7 @@ from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 from core.mesh_scan import mesh_adjacency  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.weight_smooth import neighbor_avg_blend  # noqa: E402
 
 
 def dom_bone(ob, groups_by_index):
@@ -180,24 +181,12 @@ def main() -> int:
 
         # 邻接平滑（只在同区域顶点间平均，避免跨区抹平）
         adj = mesh_adjacency(ob.data, n=len(co))
-        for _ in range(smooth):
-            NW = []
-            for vI, wv in enumerate(W):
-                nb = [u for u in adj[vI] if grp.get(doms[u], 'other') == grp.get(doms[vI], 'other')]
-                if not nb:
-                    NW.append(dict(wv))
-                    continue
-                acc = {}
-                for u in nb:
-                    for n2, w2 in W[u].items():
-                        acc[n2] = acc.get(n2, 0.0) + w2
-                for n2 in acc:
-                    acc[n2] /= len(nb)
-                mixw = {}
-                for n2 in set(acc) | set(wv):
-                    mixw[n2] = 0.5 * wv.get(n2, 0.0) + 0.5 * acc.get(n2, 0.0)
-                NW.append(mixw)
-            W = NW
+        adj_region = {i: [u for u in adj[i]
+                          if grp.get(doms[u], 'other') == grp.get(doms[i], 'other')]
+                      for i in range(len(co))}
+        Wd = neighbor_avg_blend({i: w for i, w in enumerate(W)}, adj_region,
+                                iterations=smooth, self_weight=0.5)
+        W = [Wd[i] for i in range(len(co))]
 
         # 接缝带二次平滑：只对跨区边两侧 rings 环内顶点加大平滑，不动全局
         if seam_rings > 0 and seam_iters > 0:
@@ -216,21 +205,9 @@ def main() -> int:
                         if y not in band:
                             band.add(y); nxt.append(y)
                 front = nxt
-            for _ in range(seam_iters):
-                NW = []
-                for vI, wv in enumerate(W):
-                    nb = adj[vI] if vI in band else []
-                    if not nb:
-                        NW.append(dict(wv)); continue
-                    acc = {}
-                    for u in nb:
-                        for n2, w2 in W[u].items():
-                            acc[n2] = acc.get(n2, 0.0) + w2
-                    for n2 in acc:
-                        acc[n2] /= len(nb)
-                    NW.append({n2: 0.5 * wv.get(n2, 0.0) + 0.5 * acc.get(n2, 0.0)
-                               for n2 in set(acc) | set(wv)})
-                W = NW
+            Wd = neighbor_avg_blend({i: w for i, w in enumerate(W)}, adj,
+                                    iterations=seam_iters, self_weight=0.5, active=band)
+            W = [Wd[i] for i in range(len(co))]
             report['seam_band'] = len(band)
 
         for vI, wv in enumerate(W):

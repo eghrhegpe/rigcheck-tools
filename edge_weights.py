@@ -23,11 +23,7 @@ meshes = [o for o in bpy.data.objects if o.type == "MESH" and any(
     m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
 riglib.neutralize_double_deform(meshes)
 
-nla_map = {}
-for t in getattr(arm.animation_data, "nla_tracks", []) or []:
-    for st in t.strips:
-        if st.action is not None:
-            nla_map[st.action.name] = t.name
+nla_map = riglib.nla_action_map(arm)
 riglib.clear_pose(arm, keep_mode=True)
 arm.animation_data.action = None
 for t in arm.animation_data.nla_tracks:

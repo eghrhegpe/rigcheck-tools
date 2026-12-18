@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 
 a = _argv()
 src, dst = a[0], a[1]
@@ -27,7 +28,7 @@ ZMIN = float(opts.get("zmin", -1.0))
 ZMAX = float(opts.get("zmax", 9.0))
 
 bpy.ops.wm.open_mainfile(filepath=src)
-mesh = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda m: len(m.data.vertices))
+mesh = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 me = mesh.data
 co = np.array([v.co[:] for v in me.vertices])
 gidx = group_index_map(mesh)

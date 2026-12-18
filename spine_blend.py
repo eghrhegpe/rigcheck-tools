@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 
 argv = _argv()
 SRC, OUT = argv[0], argv[1]
@@ -37,8 +38,7 @@ for i, a in enumerate(argv):
         PAIR = argv[i + 1]
 
 bpy.ops.wm.open_mainfile(filepath=SRC)
-ob = max([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)],
-         key=lambda o: len(o.data.vertices))
+ob = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' for m in o.modifiers)])
 me = ob.data
 gi = group_index_map(ob)
 P, Q = [x.strip() for x in PAIR.split("|")]

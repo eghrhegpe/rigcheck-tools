@@ -17,7 +17,7 @@ import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
-from riglib import clear_pose  # noqa: E402
+from riglib import clear_pose, pick_biggest_mesh  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 
 argv = _argv()
@@ -29,7 +29,7 @@ bpy.ops.wm.open_mainfile(filepath=SRC)
 # 顶点数基线取自本次源文件，不写死常量：细分类改动会推高顶点，硬编码会把正常增长判成异常
 SRC_V = max(len(o.data.vertices) for o in bpy.data.objects if o.type == 'MESH')
 arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-obj = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.data.vertices))
+obj = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 
 # 1) T-pose
 clear_pose(arm, keep_mode=True)

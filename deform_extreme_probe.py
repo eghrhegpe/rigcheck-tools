@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 
 
 def _args():
@@ -59,8 +60,7 @@ def main() -> int:
     if not arms:
         print("NO_ARMATURE")
         return 2
-    body = max([o for o in bpy.data.objects if o.type == "MESH"],
-               key=lambda m: len(m.data.vertices))
+    body = pick_biggest_mesh([o for o in bpy.data.objects if o.type == "MESH"])
     if bone_name not in arms[0].pose.bones:
         print(f"NO_BONE {bone_name}")
         return 2

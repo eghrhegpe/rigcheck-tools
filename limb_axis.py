@@ -12,6 +12,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
+from riglib import pick_biggest_mesh  # noqa: E402
 
 a = _argv()
 src, dst = a[0], a[1]
@@ -22,7 +23,7 @@ BONES = [b for b in opts.get("bones", "DEF-foot.L,DEF-foot.R,DEF-hand.L,DEF-hand
 
 bpy.ops.wm.open_mainfile(filepath=src)
 arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
-mesh = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda m: len(m.data.vertices))
+mesh = pick_biggest_mesh([o for o in bpy.data.objects if o.type == 'MESH'])
 me = mesh.data
 co = np.array([v.co[:] for v in me.vertices])
 gname = group_name_map(mesh)
