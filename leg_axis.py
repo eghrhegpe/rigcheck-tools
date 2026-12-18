@@ -20,6 +20,7 @@ from core.weight import group_index_map  # noqa: E402
 from core.axis_scene import load_axis_scene
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
 from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
+from core.mesh_scan import mesh_adjacency  # noqa: E402
 import numpy as np
 
 dst, rig, mesh, me, V, n, H, lo, part = load_axis_scene()
@@ -115,11 +116,7 @@ for v in me.vertices:
 bpy.context.view_layer.update()
 
 # ③ 腿内平滑 6 次（允许组 = hips + 该侧三骨）
-NB = [[] for _ in range(n)]
-for e in me.edges:
-    a, b = e.vertices
-    NB[a].append(b)
-    NB[b].append(a)
+NB = mesh_adjacency(me, n=n)
 wmap = [{g.group: g.weight for g in v.groups if g.weight > 1e-4} for v in me.vertices]
 for pid, sfx in LEG_PARTS.items():
     idxs = [i for i in range(n) if part is not None and int(part[i]) == pid]

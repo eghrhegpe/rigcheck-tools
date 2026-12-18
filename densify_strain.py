@@ -21,6 +21,7 @@ from core.edit_select import enter_edge_edit  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 import bmesh
 import numpy as np
 from mathutils import Matrix
@@ -62,7 +63,7 @@ if target is None:
     raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）
 mesh = target
 me = mesh.data
-eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
+eidx = mesh_edges(me)
 l0 = np.linalg.norm(REST[mesh.name][eidx[:, 0]] - REST[mesh.name][eidx[:, 1]], axis=1)
 l1 = np.linalg.norm(CUR[mesh.name][eidx[:, 0]] - CUR[mesh.name][eidx[:, 1]], axis=1)
 inc = (l1 - l0) * 1000.0

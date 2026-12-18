@@ -14,7 +14,7 @@ import itertools
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import best_weighted_mesh, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
-from core.mesh_scan import mesh_edges  # noqa: E402
+from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
 import json
 import sys
 
@@ -102,10 +102,7 @@ for side in SIDES:
     E = ctx[side]["E"]
     be = E[inside[E[:, 0]] & inside[E[:, 1]]]
     # 连通壳：把「纵向跨度 >= MIN_SPAN 且含脚/踝权重的壳」当作腿壳，鞋/鞋带/扣另成壳
-    adjv = [[] for _ in range(len(me.vertices))]
-    for e in me.edges:
-        a, b = int(e.vertices[0]), int(e.vertices[1])
-        adjv[a].append(b); adjv[b].append(a)
+    adjv = mesh_adjacency(me, n=len(me.vertices))
     seen = np.zeros(len(me.vertices), dtype=bool)
     shell_ok = np.zeros(len(me.vertices), dtype=bool)
     shells = []

@@ -24,6 +24,7 @@ from core.weight import group_index_map  # noqa: E402
 from core.axis_scene import load_axis_scene
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
 from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
+from core.mesh_scan import mesh_adjacency  # noqa: E402
 import numpy as np
 
 dst, rig, mesh, me, V, n, H, lo, part = load_axis_scene()
@@ -101,11 +102,7 @@ bpy.context.view_layer.update()
 print("TA garment_filled", fixed)
 
 # ③ 部件内平滑（把 z 分带之间、以及和已有肩带 chest 之间的 1 环跳变抹掉）
-NB = [[] for _ in range(n)]
-for e in me.edges:
-    a, b = e.vertices
-    NB[a].append(b)
-    NB[b].append(a)
+NB = mesh_adjacency(me, n=n)
 allow = {GI[nm] for nm in ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck")}
 wmap = [{g.group: g.weight for g in v.groups if g.weight > 1e-4} for v in me.vertices]
 for pid in GARMENT | LEGS:

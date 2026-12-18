@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import weight_matrix
 from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -37,7 +38,7 @@ ZMAX = opt("--zmax", 260.0)
 DAMP = opt("--damp", 0.5)
 mesh, me, co, order, W, xs, zs, xsign = load_weight_mesh(SRC, opt, SIDE)
 sel_v = ((xs * xsign) > 0) & (zs <= ZMAX)
-eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
+eidx = mesh_edges(me)
 l0 = np.linalg.norm(co[eidx[:, 0]] - co[eidx[:, 1]], axis=1)
 short = (l0 < TH) & sel_v[eidx[:, 0]] & sel_v[eidx[:, 1]]
 E = eidx[short]

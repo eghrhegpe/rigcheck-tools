@@ -36,13 +36,14 @@ SIDES = opt("--side", "LR")
 from core.weight import group_index_map  # noqa: E402
 from core.scene_boot import open_rig_scene  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 arm, ms = open_rig_scene(SRC, include_parent=True, unhide=False)
 mesh = max(ms, key=lambda m: len(m.data.vertices))
 me = mesh.data
 co = rest_world_array(mesh)
 z = co[:, 2]
 y = co[:, 1]
-eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
+eidx = mesh_edges(me)
 l0 = np.linalg.norm(co[eidx[:, 0]] - co[eidx[:, 1]], axis=1) * 1000.0
 
 gi = group_index_map(mesh)

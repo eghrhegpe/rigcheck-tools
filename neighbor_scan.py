@@ -8,6 +8,7 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 from core.eval import vert_array, vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
 from core.weight import weight_vec, group_name_map  # noqa: E402  （唯一实现：core/weight.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 """neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
 
 为什么单独一支：`ik_worst_edges` 只打最差边两端权重，看不出「相邻骨（twist/thigh/toe）
@@ -65,7 +66,7 @@ xs_side = np.sign(np.sum([np.sign(xs[v.index]) for v in fv])) or 1.0
 side_ok = (xs * xs_side) > 0
 
 name_of = group_name_map(mesh)
-eidx = np.array([list(e.vertices) for e in me.edges], dtype=np.int64)
+eidx = mesh_edges(me)
 keep = side_ok[eidx[:, 0]] & side_ok[eidx[:, 1]]
 R, C = REST[mesh.name], CUR[mesh.name]
 l0 = np.linalg.norm(R[eidx[:, 0]] - R[eidx[:, 1]], axis=1)  # m
