@@ -14,6 +14,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+from core.cli import payload as _argv  # noqa: E402
 
 from core.weight import group_index_map  # noqa: E402
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
@@ -23,7 +24,7 @@ from core.scene_boot import open_rig_mesh  # noqa: E402
 import bpy
 import numpy as np
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC, OUT = argv[0], argv[1]
 
 

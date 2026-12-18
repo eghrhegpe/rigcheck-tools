@@ -14,9 +14,10 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import GATE_HEIGHT_RATIO  # noqa: E402  （gate 线唯一来源，别再各写 0.009）
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 IN = argv[argv.index("--in") + 1] if "--in" in argv else None
 WELD = 0.0001
 

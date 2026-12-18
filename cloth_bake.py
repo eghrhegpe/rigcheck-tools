@@ -22,6 +22,7 @@ import bpy
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.cloth_scene import configure_cloth_settings  # noqa: E402
 from core.eval import evald, frame_evald, vert_array  # noqa: E402
@@ -34,7 +35,7 @@ from core.cloth_scene import init_cloth_scene, make_leg_colliders, raise_leg_pos
 from core.cloth_chain import split_chains  # noqa: E402
 from core.poke_studio import setup_poke_studio  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 src, outdir = argv[0], argv[1]
 os.makedirs(outdir, exist_ok=True)
 

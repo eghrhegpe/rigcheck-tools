@@ -16,7 +16,7 @@
 import sys, os, math
 import bpy, numpy as np
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 def kv(a, k, d=None):
     for i, x in enumerate(a):
         if x == "--" + k and i + 1 < len(a):
@@ -31,6 +31,7 @@ out = kv(argv, "out", "/tmp/heat")
 os.makedirs(out, exist_ok=True)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import pick_armature, solo_action, nla_action_map, clear_pose, neutralize_double_deform, mesh_children
 from core.mesh_scan import mesh_edges  # noqa: E402
 

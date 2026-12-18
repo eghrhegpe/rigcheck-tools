@@ -25,11 +25,12 @@ import sys, os
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import require_hits  # noqa: E402
 from weight.weight_ops import (objects_by_prefix, vertex_weights, apply_weights,  # noqa: E402
                         adjacency, islands)
 
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 src, out = a[0], a[1]
 o = {"y0": 0.10, "sit": 0, "to": "DEF-spine.002", "prefix": "cloth_top_", "per_vert": False, "dom_min": 0.5, "limb_any": False,
      "limb": ("DEF-shoulder", "DEF-upper_arm", "DEF-forearm", "DEF-hand")}

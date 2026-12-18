@@ -25,6 +25,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co)
 from rigcheck_util import ensure_utf8_stdio, gate_mm  # noqa: E402
@@ -184,4 +185,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []))
+    sys.exit(main(_argv()))

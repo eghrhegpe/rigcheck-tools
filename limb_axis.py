@@ -10,9 +10,10 @@ import os
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 src, dst = a[0], a[1]
 opts = {}
 for i in range(2, len(a) - 1, 2):

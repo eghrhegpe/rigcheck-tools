@@ -36,6 +36,7 @@ from pathlib import Path
 import bpy
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import import_model, bind_action, clear_pose  # noqa: E402  （导入收口 2026-12-02：工厂重置+按扩展名分发唯一实现）
 
 
@@ -46,7 +47,7 @@ def _die(msg: str):
 
 
 def argv():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = _argv()
     if not a:
         _die("用法: blender -b --python animlib_extract.py -- <src> --out <dir> [--clip 名]")
     src = Path(a[0])

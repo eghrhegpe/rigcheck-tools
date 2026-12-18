@@ -15,6 +15,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 import riglib
 import argparse
@@ -94,7 +95,7 @@ def stats(path):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     a = parse(argv)
     obj = os.path.abspath(a.obj)
     outdir = os.path.abspath(a.outdir)

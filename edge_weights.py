@@ -8,10 +8,11 @@ import sys
 import numpy as np
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import riglib
 from core.weight import vertex_weight_dict  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 BLEND, ACT, FR = argv[0], argv[1], int(argv[2])
 N = int(argv[3]) if len(argv) > 3 else 12
 

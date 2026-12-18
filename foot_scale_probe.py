@@ -15,6 +15,7 @@ import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates)  # noqa: E402
 from core.rigid import pose_matrix, residual_mm, rest_matrix, rigid_apply  # noqa: E402
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
@@ -33,7 +34,7 @@ def snap(mesh):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     if not argv:
         print("SKIP 缺 <blend>")
         return 2

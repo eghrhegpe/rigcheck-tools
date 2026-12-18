@@ -10,7 +10,7 @@
 退出码：0 OK / 1 FAIL
 """
 import bpy, sys, json
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 def kv(k, d=None): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
 tier = kv("tier", "pc"); LIM = 2 if tier in ("mobile",) else 4
@@ -108,6 +108,7 @@ if arm.animation_data:
 import mathutils
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json, SUSPECT_BONE_SHARE  # noqa: E402
 import limits as LIM
 # skirt 不进 still：腰头布本来就该跟下段脊柱，跟着动不是串扰

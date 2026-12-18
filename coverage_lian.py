@@ -26,6 +26,7 @@ import registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
@@ -553,7 +554,7 @@ def humanoid_cover(blend):
 
 def main(argv):
     if "--" in sys.argv:                      # blender -P 传参：只取 "--" 之后
-        argv = sys.argv[sys.argv.index("--") + 1:]
+        argv = _argv()
     if "--facts" in argv:                     # blender 内部入口，必须在 argparse 之前拦
         blend = [x for x in argv if not x.startswith("--")][0]
         print(json.dumps(collect(blend), ensure_ascii=False))

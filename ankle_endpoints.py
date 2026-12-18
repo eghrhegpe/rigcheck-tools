@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -13,7 +14,7 @@ import numpy as np
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 from mathutils import Matrix
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC = argv[0]; SIDE = "L"; MM = 40.0
 for i, a in enumerate(argv):
     if a == "--side": SIDE = argv[i + 1]

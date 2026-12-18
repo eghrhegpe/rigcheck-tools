@@ -14,6 +14,7 @@ import bpy
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
@@ -21,7 +22,7 @@ import json
 import numpy as np
 from mathutils import Matrix, Vector
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 SRC = argv[0]
 MM, BONEKEY, OUT = 40.0, "foot", None
 for i, a in enumerate(argv):

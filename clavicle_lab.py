@@ -7,6 +7,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
@@ -19,7 +20,7 @@ from core.mesh_scan import mesh_edges  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 from mathutils import Matrix, Vector, Quaternion, kdtree
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 out_json = argv[0] if argv else "/tmp/clav.json"
 
 rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]

@@ -18,13 +18,14 @@ import bpy, sys, os, json, math
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 from core.geom import build_kdtree  # noqa: E402
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 outdir = A[0] if A and not A[0].startswith("--") else "/tmp/joint"
 os.makedirs(outdir, exist_ok=True)
 

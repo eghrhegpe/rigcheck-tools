@@ -26,11 +26,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
 
 
 def _args():
-    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    raw = _argv()
     json_out = ""
     if "--json" in raw:
         i = raw.index("--json")

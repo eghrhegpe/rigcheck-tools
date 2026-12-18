@@ -10,6 +10,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json
 import os
@@ -26,7 +27,7 @@ import bmesh
 import numpy as np
 from mathutils import Matrix
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC, OUT = argv[0], argv[1]
 
 

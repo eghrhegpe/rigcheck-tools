@@ -21,9 +21,10 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh  # noqa: E402  （交付导出与主网格挑选唯一实现）
 
-a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+a = _argv()
 if len(a) < 2:
     print("用法: -- <in.blend> <out.glb> [--mesh NAME] [--arm NAME]", file=sys.stderr)
     raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）

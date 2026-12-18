@@ -36,6 +36,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core import topo
 from core.weight import ensure_group  # noqa: E402
 import bpy, sys, json
@@ -44,7 +45,7 @@ from rigcheck_util import write_json  # noqa: E402
 from collections import defaultdict
 from mathutils import Vector
 
-ARGS = sys.argv[sys.argv.index("--") + 1:]
+ARGS = _argv()
 def kv(k, d=None):
     return ARGS[ARGS.index(k)+1] if k in ARGS else d
 BLEND_IN = kv("--blend"); BLEND_OUT = kv("--out")

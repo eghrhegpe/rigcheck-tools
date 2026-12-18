@@ -45,6 +45,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import in_blender  # noqa: E402
 import json
 import os
@@ -252,7 +253,7 @@ def _find_blender():
 def main(argv):
     if in_blender():
         # Blender 里 sys.argv 含 blender 自身参数，只取 "--" 之后的部分
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else argv
+        argv = _argv() if "--" in sys.argv else argv
     args = [a for a in argv if not a.startswith("--")]
     as_json = "--json" in argv
     if len(args) != 1:

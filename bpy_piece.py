@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 import argparse
 import json
@@ -100,7 +101,7 @@ def op_render(args):
 
 if __name__ == "__main__":
     import sys
-    argv = sys.argv[sys.argv.index("--") + 1:]
+    argv = _argv()
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="op", required=True)
     p1 = sub.add_parser("probe"); p1.add_argument("--obj", required=True)

@@ -8,9 +8,10 @@ from mathutils import Vector, Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 from core.geom import bone_A0
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 SRC = A[0]
 OUT = A[A.index("--apply") + 1] if "--apply" in A else None
 FING = "DEF-f_"

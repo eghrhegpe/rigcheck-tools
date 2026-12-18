@@ -14,6 +14,7 @@
 import bpy
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
 import sys
@@ -58,7 +59,7 @@ def hinge(ao, name, deg, axis):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     src = argv[0]
     outdir = argv[argv.index("--out") + 1] if "--out" in argv else None
     rdir = argv[argv.index("--render") + 1] if "--render" in argv else None

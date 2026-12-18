@@ -26,6 +26,7 @@ import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 from body import body_metrics as BM
 
 BAND = dict(head_h=(0.125, 0.135), shoulder=(0.220, 0.245), crotch=(0.450, 0.480),
@@ -216,7 +217,7 @@ def one(path, bind=None):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     out = argv[argv.index("--json") + 1] if "--json" in argv else None
     bind = argv[argv.index("--bind") + 1] if "--bind" in argv else None
     skip = {out, bind}

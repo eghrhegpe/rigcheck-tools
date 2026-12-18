@@ -4,11 +4,12 @@
 import bpy,sys,json,math,numpy as np
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from core.weight import vertex_weight_dict  # noqa: E402
 from core.eval import vert_array  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
-argv=sys.argv[sys.argv.index("--")+1:]
+argv=_argv()
 src=argv[0]; out=argv[1] if len(argv)>1 else None
 bpy.ops.wm.open_mainfile(filepath=src)
 arm=[o for o in bpy.data.objects if o.type=='ARMATURE'][0]

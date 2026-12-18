@@ -13,6 +13,7 @@ z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 from core.weight import group_name_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core import topo  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 SRC = argv[0]
 ZLO, ZHI, OUT, NPZ = 0.78, 0.88, None, None
 for i, a in enumerate(argv):

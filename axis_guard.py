@@ -32,6 +32,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 
 # 不参与度量的集合：助手物/参考球不导出，算进来会把「手臂在不在」判成永远通过
 EXCLUDE_COLLECTIONS = ("glTF_not_exported",)
@@ -192,7 +193,7 @@ def main(argv):
     except ImportError:
         inside = False
     if inside and "--" in sys.argv:
-        argv = sys.argv[sys.argv.index("--") + 1:]
+        argv = _argv()
     args = [a for a in argv if not a.startswith("--")]
     as_json = "--json" in argv
     ratio = ARM_RATIO

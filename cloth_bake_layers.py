@@ -21,11 +21,12 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 src, outdir = argv[0], argv[1]
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402

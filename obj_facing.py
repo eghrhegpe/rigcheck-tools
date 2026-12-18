@@ -35,6 +35,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import in_blender  # noqa: E402
 import json
 import os
@@ -699,7 +700,7 @@ def _via_blender(src, extra):
 
 
 def main(argv=None):
-    argv = sys.argv[sys.argv.index("--") + 1:] if ("--" in sys.argv and in_blender()) else (argv or [])
+    argv = _argv() if ("--" in sys.argv and in_blender()) else (argv or [])
     if not argv:
         print("用法: python _rigcheck/obj_facing.py <obj|glb> [--json] [--in-blender]"
               " [--mode strays|main_shell|all] [--render 输出目录]")

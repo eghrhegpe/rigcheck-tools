@@ -24,6 +24,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 import bmesh
 import numpy as np
@@ -35,7 +36,7 @@ from core.eval import evald  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from mathutils.bvhtree import BVHTree
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 src, outdir = argv[0], argv[1]
 os.makedirs(outdir, exist_ok=True)
 

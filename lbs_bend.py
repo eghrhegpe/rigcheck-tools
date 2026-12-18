@@ -15,6 +15,7 @@ import json
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 SRC = argv[0]
 PIVOT, DEG, ZLO, ZHI, OUT, TOPN = "spine.006", 20.0, 0.80, 0.92, None, 8
 for i, a in enumerate(argv):

@@ -18,6 +18,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
@@ -25,7 +26,7 @@ from core.eval import evald, frame_evald, vert_array  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 from core.edit_select import activate_only
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 src, outdir = argv[0], argv[1]
 os.makedirs(outdir, exist_ok=True)
 

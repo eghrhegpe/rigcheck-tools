@@ -53,6 +53,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
 BAND = (0.04, 0.08)          # hip_crotch / H 的生理带（股骨头 0.53H − 裆 0.47H ≈ 0.06H）
@@ -584,7 +585,7 @@ def measure_ref(path, tol=0.02):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     if not argv:
         print("LEG usage: blender -b -P leg_ledger.py -- <blend|obj> [--ref] [--json out] [--tol 0.02]")
         return

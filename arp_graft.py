@@ -21,6 +21,7 @@ ARP 实测（100-AUTORIG_TRIALS.md §6）结论是：单关节超线边 586，�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core import cli
 import sys
@@ -30,7 +31,7 @@ import bpy
 import limits as LIM
 from mathutils import Vector
 
-HERE_ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+HERE_ARGS = _argv()
 
 
 arg = cli.opt_in(HERE_ARGS)

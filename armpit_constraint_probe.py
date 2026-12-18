@@ -37,6 +37,7 @@ def load(path):
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
 
@@ -163,7 +164,7 @@ def self_overlap(vs, tris, ids, dom):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     src = argv[0]
     poses = ["UP60", "UP90"]
     if "--poses" in argv:

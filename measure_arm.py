@@ -5,9 +5,10 @@
 import bpy, json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import rest_coords  # noqa: E402
 
-ROOT = sys.argv[sys.argv.index("--") + 1:][0]
+ROOT = _argv()[0]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "koharu_welded.blend"))
 mesh = [o for o in bpy.context.scene.objects if o.type == "MESH"][0]

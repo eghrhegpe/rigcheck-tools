@@ -26,6 +26,7 @@ import bpy
 import bmesh
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import verdict_map as qa  # noqa: E402  六档 QA 结论（docs/1157，additive）
 from core.bmesh_islands import bm_face_islands  # noqa: E402
 
@@ -56,7 +57,7 @@ def parse():
     ap.add_argument("--tiny-area", type=float, default=1.0, help="strict 下判碎屑的面积阈值 mm²")
     ap.add_argument("--tiny-diag", type=float, default=2.0, help="strict 下判碎屑的对角线阈值 mm")
     ap.add_argument("--top", type=int, default=8)
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     return ap.parse_args(argv)
 
 

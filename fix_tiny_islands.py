@@ -21,6 +21,7 @@ import bpy
 
 # Blender 的 -P 不会把脚本目录放进 sys.path，直跑时 core/ 会 import 不到
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 from core import actiongate_blender
 from core.bmesh_islands import bm_face_islands  # noqa: E402
@@ -37,7 +38,7 @@ def parse():
                     help="清游离边/孤立顶点（默认关：只删面，拓扑最小改动；前置清洗流水线显式开）")
     ap.add_argument("--drop-empty", action="store_true",
                     help="整件 100%% 零面积（尺寸 0 的贴片）或无面后清空时，连对象一起删（默认保留并报出）")
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     return ap.parse_args(argv)
 
 

@@ -4,8 +4,9 @@
 """
 import bpy, sys, json, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.bone_edit import edit_bone_heads  # noqa: E402
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 src, dst, dx = a[0], a[1], float(a[2])
 bpy.ops.wm.open_mainfile(filepath=src)
 arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')

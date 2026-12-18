@@ -12,7 +12,7 @@
 import bpy, sys, os, json
 import numpy as np
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 lst_p = A[A.index("--list") + 1]
 out_p = A[A.index("--out") + 1]
 skip = int(A[A.index("--skip") + 1]) if "--skip" in A else 0
@@ -20,6 +20,7 @@ uv_cap = int(A[A.index("--uv-cap") + 1]) if "--uv-cap" in A else 120000
 no_isl = "--no-uv-islands" in A
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）

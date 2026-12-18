@@ -28,6 +28,10 @@ import bpy
 import addon_utils
 from mathutils import Matrix, Vector
 
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
+
 # 自建 24 骨 → ARP 参考骨的对应关系。ARP 的 spine 是两段（spine_01/02），我们的是
 # Hips/Spine/Chest 三段，所以按「关节位置」对齐而不是按名字：Hips 底 → Spine 顶喂 spine_01。
 CORE = {
@@ -241,7 +245,7 @@ def enable_arp():
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     out_blend = argv[argv.index("--out-blend") + 1] if "--out-blend" in argv else ""
     out_glb = argv[argv.index("--out-glb") + 1] if "--out-glb" in argv else ""
     keep_fingers = "--no-fingers" not in argv

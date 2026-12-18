@@ -10,9 +10,10 @@ import bpy, sys, json
 import os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_index_map  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 src, dst = argv[0], argv[1]
 opts = {}
 for i in range(2, len(argv) - 1, 2):

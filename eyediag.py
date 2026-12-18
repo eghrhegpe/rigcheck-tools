@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import eyediag_core as core  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
@@ -58,7 +59,7 @@ def _args() -> argparse.Namespace:
     ap.add_argument("--sweep", default="-3,-1.5,0,1.5,3,4.5,6",
                     help="逐档行程渲染（mm，逗号分隔）；只影响出图与覆盖曲线，不改读数")
     ap.add_argument("--selftest", action="store_true", help="不起场景，只跑几何口径断言")
-    return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    return ap.parse_args(_argv())
 
 
 def _signed(nrm: Vector, p: Vector, q: Vector) -> float:

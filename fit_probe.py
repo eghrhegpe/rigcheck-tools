@@ -40,7 +40,7 @@ CONF_VOL_RATIO = 8.0  # 点云包围盒最长边 / 骨长，超过即降置信�
 
 
 def _opt(name, default=None):
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     return argv[argv.index(name) + 1] if name in argv else default
 
 
@@ -64,6 +64,7 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 import os as _os, sys as _sys
 import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在 sys.path）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))

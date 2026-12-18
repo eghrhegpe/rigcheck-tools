@@ -17,7 +17,7 @@ calc_loop_triangles），之后 weld / bind / 再导出，下游再也见不到�
 """
 import sys, os
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 SRC, DST = os.path.abspath(A[0]), os.path.abspath(A[1])
 THR = 90.0
 if "--threshold" in A:
@@ -25,6 +25,7 @@ if "--threshold" in A:
 
 import bpy, bmesh, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.triangulate import min_warp_triangulate
 
 

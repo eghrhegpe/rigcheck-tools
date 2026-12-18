@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.weight import vertex_weight_dict  # noqa: E402
 import os
@@ -9,7 +10,7 @@ from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py�
 from riglib import clear_pose  # noqa: E402
 # Blender 侧同一姿态的形变读数（按三角形边长，规避 GLB 顶点分裂导致的边集差异）
 import bpy, sys, math, numpy as np
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 SRC, BONE, DEG = a[0], a[1], float(a[2])
 arm, ob = open_rig_pair(SRC)
 # 约束（Rigify 的 Copy Transforms）会覆盖 rotation_euler，等价性测试须先全部静音，

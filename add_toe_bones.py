@@ -12,9 +12,10 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 out_path = argv[0]
 lo = float(argv[1]) if len(argv) > 1 else 0.85
 hi = float(argv[2]) if len(argv) > 2 else 1.10
