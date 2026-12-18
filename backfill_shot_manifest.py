@@ -3,6 +3,9 @@
 
 只做“搬运+标注”，不伪造判词：没有 selfcheck 的目录标 status=legacy，不写 pass/fail。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import riglib
 import argparse, json
 from datetime import datetime
@@ -77,7 +80,7 @@ def main(argv=None):
             continue
         print(f"{'WRITE' if a.apply else 'DRY  '} {out} [{doc['status']}] views={len(doc['views'])}")
         if a.apply:
-            out.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(out, doc, indent=1)
             made += 1
         else:
             planned += 1

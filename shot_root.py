@@ -11,6 +11,9 @@
 spec 按资产自动发现，人不需要记 spec 文件名。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import riglib
 
 import argparse
@@ -114,7 +117,7 @@ def spec_argv(s, outdir="", size=0, only="") -> list:
     clean["_engine_sha"] = engine_sha()
     tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(tmp, clean, indent=1)
     argv = [blender(), "-b", "--factory-startup", "--python-exit-code", "2",
             "-P", str(ENGINE), "--", str(tmp)]
     if size:
@@ -629,7 +632,7 @@ def cmd_assets(a) -> int:
         print(f"没有资产目录：{root}")
         return 2
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), rows, indent=1)
     print(_pad("资产", 34) + _pad("视图", 7) + _pad("信封", 10) + _pad("QA", 7)
           + _pad("sidecar", 9) + _pad("卡版本", 18) + "生成")
     for r in rows:

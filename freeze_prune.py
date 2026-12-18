@@ -28,6 +28,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 ROOT = HERE.parent
 
 
@@ -139,7 +141,7 @@ def main(argv=None) -> int:
                      "alive": alive, "gone": len(gone), "gone_rate": round(rate, 3),
                      "gone_list": list(gone)})
     if a.json_out:
-        Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json_out), rows, indent=1)
 
     verdict = verdict_of(rows)
     print(f"freeze: {verdict}")

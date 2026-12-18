@@ -12,6 +12,9 @@
 用法: python _rigcheck/shared_check.py [--json out.json] [--strict]
 退出码：0 无 FAIL；2 有 FAIL（便于接 CI/闸门）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse
 import ast
 import json
@@ -142,7 +145,7 @@ def main(argv):
     print("SHARED total=%d ok=%d warn=%d fail=%d" % (len(rows), sum(1 for r in rows if r["verdict"] == "OK"),
                                                      warns, fails))
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), rows, indent=1)
     bad = fails + (warns if a.strict else 0)
     return 0 if bad == 0 else 2
 

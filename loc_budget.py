@@ -10,6 +10,9 @@
 逼着人把它写进清单或改名离开簇——「静默长大」才是预算失效的真原因。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import re
@@ -69,7 +72,7 @@ def freeze() -> int:
         "files": files,
     }
     CONF.parent.mkdir(parents=True, exist_ok=True)
-    CONF.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(CONF, data, indent=1)
     print(f"冻结 {len(files)} 个文件：prod {prod} / test {test} = {prod + test} 行")
     print(f"→ {CONF}")
     return 0

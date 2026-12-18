@@ -23,6 +23,7 @@ from pathlib import Path
 import bpy
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import vert_array as _vert_array  # noqa: E402
 import numpy as np
@@ -236,7 +237,7 @@ for cfg in grid:
     rows.append(r)
 
 if js_out:
-    Path(js_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(js_out), rows, indent=1)
     print("SWEEP written", js_out)
 
 

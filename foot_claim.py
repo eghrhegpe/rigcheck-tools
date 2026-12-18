@@ -20,6 +20,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core import cli
@@ -110,7 +111,7 @@ rec = {"file": SRC.split("/")[-1], "side": SIDE, "mesh": mesh.name,
        "foot_max_after": round(w_after_max, 3), "floor": FLOOR}
 print("FOOTCLAIM", json.dumps(rec, ensure_ascii=False))
 if REPORT:
-    open(REPORT, "w", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False, indent=1))
+    write_json(REPORT, rec, indent=1)
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
 if changed == 0 or w_after_max < FLOOR - 1e-3:
     sys.exit(3)

@@ -31,6 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 
 from part import part_peek            # noqa: E402  analyze(path) -> dict
 import obj_diff           # noqa: E402  diff_json(a, b) -> dict
@@ -108,7 +109,7 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool,
             continue
         os.makedirs(pdir, exist_ok=True)
         rep = part_peek.analyze(str(o))   # 2026-12-01：part_peek 已支持 .glb（docs/704）
-        dst.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(dst, rep, indent=1)
         out["parts"] += 1
         if o.suffix.lower() == ".glb":
             out["glbs"] += 1

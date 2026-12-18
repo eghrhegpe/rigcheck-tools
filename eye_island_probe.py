@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import glbchunk  # noqa: E402
 import rigcheck_util  # noqa: E402
 
@@ -302,7 +303,7 @@ def main(argv=None):
     r = probe(path)
     if json_out:
         Path(json_out).parent.mkdir(parents=True, exist_ok=True)
-        Path(json_out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(json_out), r, indent=1)
     return emit_report(r, Path(path).name, strict)
 
 

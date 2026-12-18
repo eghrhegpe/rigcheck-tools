@@ -17,6 +17,9 @@
 判据解读：商用件过渡带应为「宽 + 低 hard + 高 grad」；粗绑件是「窄 + 高 hard + 低 grad」。
 100% 单影响的件（茉子）交接带必然全 0——它硬挂，不在此通道。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse
 import json
 import re
@@ -198,7 +201,7 @@ def main(argv=None):
     out = a.json or a.out
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(out), rows, indent=1)
         print(f"wrote {out}")
     return 0
 

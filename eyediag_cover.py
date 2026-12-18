@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
@@ -98,7 +99,7 @@ def compute(json_path: str, base_png: str, parts_png: str, diff_threshold: int =
         r["cover_px"] = cov_px
         r["cover"] = cover_ratio(cov_px, hull_px)
         out[r["part"]] = {"hull_px": hull_px, "cover_px": cov_px, "cover": r["cover"]}
-    Path(json_path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(json_path), data, indent=1)
     return out
 
 
@@ -131,7 +132,7 @@ def main() -> int:
         cls = core_classify(data["readings"], data["stats"].get("pose_deg", 20.0),
                             data["stats"]["cam"].get("shift_mm"))
         data["ok"], data["verdict"], data["codes"] = cls["ok"], cls["verdict"], cls["codes"]
-        Path(a.json).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), data, indent=1)
         for part, s in series.items():
             on = next((x["offset_mm"] for x in s if x["cover"] >= 0.05), None)
             print(f"  {part}: 起效 {on}mm（" + " ".join(f"{x['offset_mm']:g}→{x['cover']}" for x in s) + "）")

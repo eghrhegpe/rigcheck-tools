@@ -10,6 +10,9 @@
 「验收入口」和「排障入口」；台账按 caller 一行一次，才回答得了「这套界面谁在用」。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -87,7 +90,7 @@ def main(argv=None) -> int:
         print(f"{c:<18}{e['calls']:>6}  {e['last']:<20}{modes}")
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), s, indent=1)
         print(f"json → {a.json}")
     return 0
 

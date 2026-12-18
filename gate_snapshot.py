@@ -21,6 +21,7 @@ entry/docs/tools 的口径直接读 `reports/checks/guard.json`（最后一次�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import riglib
 
@@ -301,7 +302,7 @@ def main(argv=None) -> int:
     hist = hist[-HISTORY_KEEP:]
     new = {"schema": 1, "latest": {"ts": _now(), "metrics": cur}, "history": hist}
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(out, new, indent=1)
     print(f"json → {out}")
     return 0
 

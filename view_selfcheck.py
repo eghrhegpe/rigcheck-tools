@@ -33,6 +33,9 @@
 rc：0 = 全 pass（warn 不算红）；1 = 有 fail；2 = 输入不足/有 untested。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import hashlib
@@ -579,7 +582,7 @@ def main(argv=None) -> int:
     if a.json:
         out = Path(a.json)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"shots": str(a.shots or ""), **rep}, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, {"shots": str(a.shots or ""), **rep}, indent=1)
         print(f"json → {out}")
     if rep["n_fail"]:
         return 1

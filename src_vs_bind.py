@@ -15,6 +15,9 @@
 注意：顶点顺序不可假定一致（实测茉子 25,820 vs 25,817 但逐点位移中位 435mm，
       属顺序错位），故一律走形状统计，不做逐顶点配对。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import bpy
 import sys
 import os
@@ -106,7 +109,7 @@ def main():
     d["dW"] = dW
     print("SVB " + json.dumps(d, ensure_ascii=False))
     if out:
-        open(out, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=1))
+        write_json(out, d, indent=1)
 
 
 if __name__ == "__main__":

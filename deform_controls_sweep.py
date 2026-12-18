@@ -25,6 +25,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co)
@@ -173,7 +174,7 @@ def main(argv=None):
         "worst": rows[: a.top],
         "controls": ctrl,
     }
-    Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(a.out), doc, indent=1)
     print(f"CONTROLS_SWEEP {arm.name} 身高 {height:.3f}m gate {gate:.1f}mm 骨 {len(deform)}"
           f"（可控 {len(ctrl)} / 不可控 {len(unposable)}）姿态 {len(rows)} 失败 {len(failed)}"
           f"（{100.0 * len(failed) / max(1, len(rows)):.0f}%）")

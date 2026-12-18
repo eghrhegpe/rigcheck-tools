@@ -24,6 +24,9 @@
 `run.py` 的子命令表按字符串调用。所以本工具只给候选，**不动文件**。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import ast
 import json
@@ -212,7 +215,7 @@ def main(argv=None):
     if "--json" in argv:
         i = argv.index("--json")
         if i + 1 < len(argv):
-            Path(argv[i + 1]).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(Path(argv[i + 1]), r, indent=1)
             print(f"写入 {argv[i + 1]}")
             return 0
         print(json.dumps(r, ensure_ascii=False, indent=1))

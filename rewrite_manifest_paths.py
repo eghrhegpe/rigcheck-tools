@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 """修正 shot_manifest.json 里的旧 visual_proof 路径；默认 dry-run。"""
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse, json
 from pathlib import Path
 
@@ -46,7 +49,7 @@ def main(argv=None):
             print(f"{'WRITE' if a.apply else 'DRY  '} {p}")
             planned += 1
             if a.apply:
-                p.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+                write_json(p, new, indent=1)
                 changed += 1
     for old, new in missing:
         print(f"MISSING {old} -> {new}")

@@ -8,6 +8,9 @@ target:
   analysis           对比稿/叠图稿
   legacy             单图/历史产物
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse, csv, json
 from pathlib import Path
 import paths
@@ -61,7 +64,7 @@ def main(argv=None):
     data = {"counts": counts, "rows": rows}
     print(json.dumps({"counts": counts}, ensure_ascii=False, indent=1))
     if a.json:
-        Path(a.json).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), data, indent=1)
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=["name", "views", "target", "reason"])

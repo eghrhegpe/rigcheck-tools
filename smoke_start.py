@@ -16,6 +16,9 @@
   python3 smoke_start.py --blender       # 加上 blender_script / blender_file（慢，约 3s/个）
   python3 smoke_start.py --only X.py --json out.json
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse
 import json
 import re
@@ -253,7 +256,7 @@ def main():
 
     bad = [r for r in rows if r["status"] not in ("OK", "SLOW", "EXTERNAL")]
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), rows, indent=1)
     for r in bad:
         print(f"{r['status']:11} {r['file']:38} {r.get('detail','')}")
     n_ok = len(rows) - len(bad)

@@ -8,6 +8,9 @@
 3) breadth=legacy 的行必须带 legacy_source（旧件名表来源），否则跨资产复用
    会被误当「可泛化宽档」。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -72,7 +75,7 @@ def main(argv):
     for f in files:
         payload = json.loads(f.read_text())
         rows, bad = check(payload)
-        f.write_text(json.dumps(payload, ensure_ascii=False, indent=1))
+        write_json(f, payload, indent=1)
         total["rows"] += len(rows)
         total["suspect"] += sum(1 for r in rows if r.get("suspect_rigid"))
         for r in rows:

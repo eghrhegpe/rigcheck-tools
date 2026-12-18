@@ -59,6 +59,7 @@ def group_of(name: str) -> str:
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
@@ -234,7 +235,7 @@ def main() -> int:
     report['bones_weighted'] = len(mass)
     report['mass'] = {k2: round(v2, 1) for k2, v2 in sorted(mass.items())}
     if json_out:
-        Path(json_out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
+        write_json(Path(json_out), report, indent=1)
     print('REGION parts=%d verts=%d bones=%d' % (report['parts'], report['verts'], report['bones_weighted']))
     bpy.ops.wm.save_as_mainfile(filepath=out)
     return 0

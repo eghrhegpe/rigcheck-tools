@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from uv.uv_ledger_probe import util  # noqa: E402
 from texture_structure_probe import DIST, density_spread, island_labels, shrink_islands  # noqa: E402
@@ -250,7 +251,7 @@ def main(argv=None) -> int:
         print(f"  → 覆盖极限 {r['coverage_limit']:.3f}：布局空置 {r['layout_empty']:.3f}（档位无关）、"
               f"gutter 空置随 1/res 变化")
     if a.json_out:
-        Path(a.json_out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json_out), out, indent=1)
     print("\n读法：spread 随档位降（gutter 固定像素 → 小岛被压更多 → p5 被拉低），不是缩放无关；")
     print("      覆盖 = 覆盖极限 − gutter 空 − 布局空；布局空与档位无关（降档救不了）；")
     print("      岛占比漂移 = 固定 gutter 在低档把岛间相对尺度重排（1K 12.8%）。")

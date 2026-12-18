@@ -15,6 +15,7 @@ import json
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
@@ -115,4 +116,4 @@ for i in idx:
     print(f"WORST d={d[i]:6.2f} l0={l0[i]:6.2f} zA={z[a]*1000:6.1f} zB={z[b]*1000:6.1f} A{wa} B{wb}")
 if OUT:
     Path(OUT).parent.mkdir(parents=True, exist_ok=True)
-    Path(OUT).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(OUT), res, indent=1)

@@ -18,6 +18,9 @@ ASYM、FOOT_THIN、KNEE_STIFF。
 用法：python3 _rigcheck/asset_perf.py --blend <x.blend> [--outdir .work/perf] [--fast] [--json out.json]
       （本脚本是宿主侧编排，内部按需起 blender；--fast 跳过 rot/nostretch 两档与 worst_edges）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse
 import json
 import re
@@ -161,7 +164,7 @@ def perf(blend, outdir, fast=False):
                     "note": "骨链前置门拦截，未进探针循环；修链或拆件后重跑"})
         print("PERF", json.dumps({"file": rec["file"], "verdict": verdict, "exit_code": code,
                                   "chain": rec["chain"], "struct_why": why}, ensure_ascii=False))
-        (Path(outdir) / f"{stem}.perf.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+        write_json((Path(outdir) / f"{stem}.perf.json"), rec, indent=1)
         return rec
     rec["hand_skirt"] = hand_skirt(blend)
     rec["topo"] = topo_gate(blend)
@@ -196,7 +199,7 @@ def perf(blend, outdir, fast=False):
     decide(rec, fast)
     print("PERF", json.dumps({k: rec[k] for k in ("file", "verdict", "exit_code", "seam40_worst",
                                                   "warnings", "struct_why")}, ensure_ascii=False))
-    (Path(outdir) / f"{stem}.perf.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+    write_json((Path(outdir) / f"{stem}.perf.json"), rec, indent=1)
     return rec
 
 
@@ -342,13 +345,13 @@ def main():
     if a.reeval:
         rec = json.loads(Path(a.reeval).read_text())
         decide(rec, fast=a.fast)
-        Path(a.reeval).write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+        write_json(Path(a.reeval), rec, indent=1)
         print("PERF", json.dumps({k: rec[k] for k in ("file", "verdict", "exit_code", "seam40_worst",
                                                       "warnings", "reach", "struct_why")}, ensure_ascii=False))
         return rec["exit_code"]
     rec = perf(a.blend, a.outdir, a.fast)
     if a.json:
-        Path(a.json).write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+        write_json(Path(a.json), rec, indent=1)
     return rec["exit_code"]
 
 

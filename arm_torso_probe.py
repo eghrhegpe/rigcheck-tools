@@ -13,6 +13,7 @@ z 带内所有「一端臂骨、一端躯干骨」且 wjump>0.9 的边拉全，�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 
 from core.weight import group_name_map  # noqa: E402
@@ -130,7 +131,7 @@ res = dict(file=SRC.split("/")[-1], band=[ZLO, ZHI], n=len(rows),
 print("ARM " + json.dumps(res, ensure_ascii=False))
 if OUT:
     Path(OUT).parent.mkdir(parents=True, exist_ok=True)
-    Path(OUT).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(OUT), res, indent=1)
 if NPZ:
     np.savez(NPZ, mids=M, L=np.array([r["L"] for r in rows]),
              ca=np.array([r["ca"] for r in rows], dtype=object),

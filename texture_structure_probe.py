@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 from seam.seam_real_probe import _tex, DIST  # noqa: E402
 
@@ -191,7 +192,7 @@ def main(argv=None) -> int:
             print(f"  {name:<34} {r['faces']:>6} {r['coherence']:>10.3f} {r['islands']:>8} "
                   f"{r['density_spread']:>8.1f} {r['chroma']:>7.3f}")
     if a.json_out:
-        Path(a.json_out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json_out), rows, indent=1)
     print("\n读法：coherence 高=方向集中（拖影/拉伸）；islands 大=碎片多；spread 大=同件密度不均；")
     print("      chroma 低=颜色贫乏（灰噪声式烘焙）。")
     print("      这三样都不看「缝两边像不像」，所以对重采样件仍然可量——但它们**不是闸**（n=2，见 §十一）。")

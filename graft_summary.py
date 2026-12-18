@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -94,7 +95,7 @@ def main():
         })
 
     out = REP / "autorig_graft_summary.json"
-    out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(out, rows, indent=1)
 
     hdr = f"{'版本':34s}{'joint':>7s}{'姿态':>7s}{'失败':>7s}{'最坏mm':>9s}{'超线边':>9s}{'>2×线':>8s}{'p99mm':>8s}  最坏姿态"
     print(hdr)

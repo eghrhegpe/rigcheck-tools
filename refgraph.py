@@ -12,6 +12,9 @@
 不计：函数同名（`shotlib.render` 不是模块引用）、注释里的提及。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import ast
 import json
@@ -178,7 +181,7 @@ def main() -> int:
     for r in (dead + semi)[:30]:
         print(f"{r['inbound']:>4}  {r['loc']:>6}  {r['docs']:>4}  {r['name']}")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(REPORT, data, indent=1)
     print(f"\n→ {REPORT}")
     return 0
 

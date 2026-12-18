@@ -19,6 +19,9 @@
 用法：
   blender -b -P anthropometry.py -- a.obj [b.obj ...] [--json out.json]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import bpy
 import sys
 import os
@@ -242,7 +245,7 @@ def main():
                 q.get("mesh_leg_mm", 0), r["bind"].get("bone_leg_mm", 0),
                 q.get("gap_to_bone_mm", 0), len(r["bind"].get("bone_chain", []))))
     if out:
-        open(out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))
+        write_json(out, res, indent=1)
 
 
 if __name__ == "__main__":

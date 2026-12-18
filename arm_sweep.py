@@ -20,6 +20,9 @@
   · 肘渐变：最坏边 ≤1.0 且 p99 不超过 0.5（再大就是拿形状换数字）
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -164,7 +167,7 @@ def main():
 
     png = montage(rows, a.pose, a.title, str(root / ("%s_%s.png" % (a.param, a.pose))))
     summary = {"param": a.param, "pose": a.pose, "rows": rows, "montage": png}
-    (root / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
+    write_json((root / "summary.json"), summary, indent=1)
     print("MONTAGE", png)
     print("SUMMARY", root / "summary.json")
 

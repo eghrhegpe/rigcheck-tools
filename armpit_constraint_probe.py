@@ -37,6 +37,7 @@ def load(path):
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
@@ -237,7 +238,7 @@ def main():
     if outdir:
         Path = __import__("pathlib").Path
         Path(outdir).mkdir(parents=True, exist_ok=True)
-        (Path(outdir) / "constraint.json").write_text(json.dumps(results, ensure_ascii=False, indent=1))
+        write_json((Path(outdir) / "constraint.json"), results, indent=1)
         print("JSON", Path(outdir) / "constraint.json")
 
 

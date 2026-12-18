@@ -39,6 +39,7 @@ from PIL import Image, ImageDraw
 import pixlib as P
 from shot import shot_diff as SD
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 DEBRIS_MIN_FRAC = 0.002      # 孤立块至少占前景 0.2% 才算候选（噪点不算）
@@ -175,7 +176,7 @@ def main(argv=None) -> int:
     print(text(rep))
     if a.json:
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps(rep, ensure_ascii=False, indent=1))
+        write_json(Path(a.json), rep, indent=1)
     if a.stamp:
         lines = [f"p99.9 {layers.get('p999')}x / spike {layers.get('spike_share')} / gate {a.gate}",
                  f"blocks {layers.get('components_before')}->{layers.get('components_after')} "

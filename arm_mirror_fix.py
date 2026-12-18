@@ -14,6 +14,9 @@
   - 改完必须重新导出 glb 再测形变（.blend 内 DEF 骨受约束驱动，直接摆 pose 读不出真值）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import sys
@@ -65,7 +68,7 @@ def main() -> int:
     for r in rows:
         print("  %-18s %6.1f -> %6.1f mm" % (r["bone"], r["len_before_mm"], r["len_after_mm"]))
     if json_out:
-        Path(json_out).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(json_out), rep, indent=1)
     if not dry and out:
         bpy.ops.wm.save_as_mainfile(filepath=out)
     return 0

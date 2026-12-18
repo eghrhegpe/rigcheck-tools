@@ -23,6 +23,9 @@
 退出码：0（这是分类不是门；要不要卡由调用方决定）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -161,7 +164,7 @@ def main(argv=None) -> int:
                "rows": [{"dir": r["dir"], "asset": r["asset"], "level": r["level"], "why": r["why"]}
                         for r in rows]}
         Path(a.mark).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.mark).write_text(json.dumps(led, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.mark), led, indent=1)
         print(f"历史件台账 → {a.mark}（{len(rows)} 件）")
     return 0
 

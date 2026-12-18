@@ -14,6 +14,7 @@ import bpy
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
@@ -116,4 +117,4 @@ res = dict(src=SRC.split("/")[-1], mm=MM, bones=[n for n in hit],
            strain_n=int(sel.sum()), bands=bands)
 print("LBS " + json.dumps(res, ensure_ascii=False))
 if OUT:
-    open(OUT, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))
+    write_json(OUT, res, indent=1)

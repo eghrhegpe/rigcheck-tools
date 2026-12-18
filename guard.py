@@ -12,6 +12,9 @@
     python3 _rigcheck/run.py guard --fast     # 跳过 slow（toollint/docslint）
     python3 _rigcheck/run.py guard --only spec,docs
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import subprocess
 import sys
@@ -74,7 +77,7 @@ def run(only=None, fast=False, timeout=600):
     # （2026-12-06 实测：`guard --only entry` 之后 status 页脚印「GUARD_OK（1 项）·缓存」）
     if only is None and not fast:
         REPORTS.mkdir(parents=True, exist_ok=True)
-        (REPORTS / "guard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json((REPORTS / "guard.json"), doc, indent=1)
     return doc
 
 

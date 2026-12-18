@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
 from image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
 import edge_diff as E  # noqa: E402
@@ -118,7 +119,7 @@ def save_store(path: str | Path, doc: dict) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(tmp, doc, indent=1)
     tmp.replace(p)
 
 

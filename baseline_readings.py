@@ -9,6 +9,9 @@
 为什么必须同一批：双写期读数随渲染环境微抖；健康基线若是上一轮读的、待验证资产是这轮读的，
 底噪对照就跨了批次。一份文件、一个 generated、同一轮 run_dir。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse
 import json
 import sys
@@ -45,7 +48,7 @@ def main(argv=None):
     rows = [row(Path(d)) for d in a.dirs]
     payload = {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
                "tools": "view_selfcheck", "rows": rows}
-    Path(a.out).write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(Path(a.out), payload, indent=1)
     for r in rows:
         print(f"{Path(r['dir']).name:26s} {r['c6_level']:6s} dEmax={r['c6'].get('deltae_max')}")
     print(f"→ {a.out}（{len(rows)} 条，同批 generated {payload['generated']}）")

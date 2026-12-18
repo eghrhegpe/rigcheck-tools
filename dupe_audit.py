@@ -40,6 +40,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -214,7 +215,7 @@ def main() -> int:
         rows.append({"lines": lines, "type": kind, "head": head,
                      "sites": [{"file": o[0], "line": o[1]} for o in occ]})
     if a.json:
-        Path(a.json).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), rows, indent=1)
         print(f"\njson → {a.json}")
     return 0
 

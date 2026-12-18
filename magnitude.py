@@ -30,6 +30,9 @@
     python _rigcheck\\magnitude.py --asset 丛雨     # 单资产
     python _rigcheck\\magnitude.py --json out.json
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -226,7 +229,7 @@ def main(argv=None) -> int:
         print("· 全树没扫到任何资产账本（asset.json 在成品区，检查六仓布局/成品区是否存在）")
     print(render(doc))
     if out:
-        Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(out), doc, indent=1)
         print(f"\n写入 {repo_rel(Path(out))}")
     return 0
 

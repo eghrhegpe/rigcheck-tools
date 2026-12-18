@@ -21,6 +21,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 from proc_io import git_out as _git
 
@@ -168,7 +169,7 @@ def main(argv=None) -> int:
     if a.growth:
         g = growth(a.root, a.days)
         if a.json_out:
-            Path(a.json_out).write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(Path(a.json_out), g, indent=1)
         if not g["ok"]:
             print(f"ledger/growth: SKIP（{g['why']}）")
             return 0

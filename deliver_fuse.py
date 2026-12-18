@@ -20,6 +20,9 @@
 状态落在 .rigcheck/deliver_fuse.json，原子写（tmp + replace）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import hashlib
 import json
@@ -57,7 +60,7 @@ def _save(root, state: dict) -> None:
     p = _state_path(root)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(tmp, state, indent=1)
     tmp.replace(p)
 
 

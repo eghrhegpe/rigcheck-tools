@@ -19,6 +19,9 @@
 flags 只做**登记**，不设阈值门禁：
   NO_UV / NO_MTL / SPLIT / OPEN_SHELL / EMPTY / NO_SKIN / UNPARSED_FBX / PARSE_FAIL
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import os
 import struct
@@ -137,7 +140,7 @@ def main():
             r.get("boundary", "-"), r.get("quad_pct", r.get("skins", "-")),
             round(r["height_m"], 3) if r.get("height_m") else "-", ",".join(r["flags"]) or "-"))
     if out:
-        open(out, "w", encoding="utf-8").write(json.dumps(rows, ensure_ascii=False, indent=1))
+        write_json(out, rows, indent=1)
         print("SRCSCAN json -> " + out)
     if md:
         L = ["# 未绑定源网格全扫（source_scan）", "",

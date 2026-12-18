@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 
 import bpy
@@ -411,7 +412,7 @@ def main(argv):
                "smooth": a.smooth, "k": a.k,
                "blend": bpy.data.filepath, "rows": rows}
     if a.json:
-        Path(a.json).write_text(json.dumps(payload, ensure_ascii=False, indent=1))
+        write_json(Path(a.json), payload, indent=1)
         print(f"→ {a.json}")
     print(f"AB parts={len(rows)}")
     return 0
