@@ -104,6 +104,10 @@ def _cluster_points(points, radius):
     return [g for _, g in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
 
 
+# 公共别名：selection_atlas 的深穿簇复用这一份实现（唯一实现源，不另抄并查集/网格哈希）。
+cluster_points = _cluster_points
+
+
 def _pct(vals, q):
     """线性插值分位（和 numpy 默认口径一致），空列表返回 None。"""
     if not vals:

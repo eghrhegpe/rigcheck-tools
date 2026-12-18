@@ -1529,6 +1529,11 @@ def apply(T):
         "purpose": "UV 口径审计：解析 fill（Σ逐面UV三角形面积）＋UV bbox＋岛数（共享边且两侧UV对得上才并）＋塌陷面＋uv/3d 畸变，并用全白 EMIT 烘焙数实占 texel 与 fill 互校（texel/fill≈1 才说明面积算法与 UV 应用都对）；用来判「低填充率是 bug 还是岛太多」",
     }
 
+    T["selection_atlas"] = {
+        "file": "selection_atlas.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "多版白模选版冲突维度空间定位图集（升格自 2026-12-18 春琉 .work 冲突定位图集）：P1 自穿模深度逐多边形热图 + 深穿簇空间聚类与射线可见性、P2 quadq 逐面拓扑缺陷、P3 连通件随机着色、G2 smart66 逐面 UV 岛密度 → 正交 front/back 出 atlas_00..05.png + atlas_summary.json；只读诊断，不改闸门阈值/正式读数，退出码不表 pass/fail",
+    }
+
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 
