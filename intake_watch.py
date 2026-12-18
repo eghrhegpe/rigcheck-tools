@@ -88,7 +88,7 @@ def risk_lines(text):
             except Exception: continue
             if n > rigcheck_util.UV_ISLAND_GATE: flags.append(f"⚠ 岛数 {n} > {rigcheck_util.UV_ISLAND_GATE}: 禁采样型取色/反投 (AGENTS 岛数闸门)")
         if "无 uv" in low or "vt=0" in low or "uv" in low and "零" in low:
-            neutral.append("· 零 UV：白模形态正常（单网格走 S4a 网页展 UV，拆分件直接 S5a；602/730）；进 S5 才要求 UV")
+            neutral.append("· 零 UV：白模形态正常（G2 贴图：单网格走网页展 UV（工具卡 s4a），拆分件走拆分补全→网页贴图（s4b→s5a）；602/730）；进 G2 才要求 UV")
         # 绑定异常：glb_gate 的 code 是 RIG_NO_SKIN / RIG_NO_WEIGHTS（下划线）。
         # 旧版匹配 "no-weights"/"no skin"（连字符/空格）永远命中不到 → 假绿灯（2026-12-01 复核）。
         if "rig_no_skin" in low or "rig_no_weights" in low:

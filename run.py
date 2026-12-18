@@ -2125,7 +2125,7 @@ def cmd_brief(a) -> int:
             print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ 形变 未测")
     _st_txt = rec.get("status") or ("素材（已标，不走验收）" if _mat else "—")
     if rec.get("status") and ptr != "—" and (rec.get("pointer") or 0) < 4:
-        _st_txt += "（S3 白模闸，非交付判词）"
+        _st_txt += "（G1 出口体检闸，非交付判词）"
     print(f"阶段: 说明.md{f'（{_tag}）' if _tag else ''}→{ptr} | asset.json {_st_txt}"
           f" @ {str(rec.get('generated') or '')[:16]}")
     _g = rec.get("stage_gen")

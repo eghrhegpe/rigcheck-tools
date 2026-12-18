@@ -662,7 +662,7 @@ def gate_obj(path, intent="bind"):
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
         _row(checks, "UV_ABSENT", "PASS_WITH_LIMITS", "零 vt（当前件未带 UV）",
-             "单网格走 S4a 网页 Smart UV（Save 后导出 UV-only 件），拆分件直接 S5a（s4a-smart-uv/docs/730）",
+             "G2 贴图：单网格走网页 Smart UV（工具卡 s4a，Save 后导出 UV-only 件），拆分件走拆分补全→网页贴图（s4b→s5a；s4a-smart-uv/docs/730）",
              exec="SKIPPED")
     else:
         det = f"{pk['uv']:,} 条 vt"
@@ -818,7 +818,7 @@ def gate_glb(path, intent="bind"):
         isl = rep.get("uv_islands")
         ro["uv_islands"] = isl
         if rep.get("vt", 0) == 0:
-            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；单网格走 S4a 网页展 UV，拆分件直接 S5a）"
+            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；G2 贴图：单网格走网页展 UV（工具卡 s4a），拆分件走拆分补全→网页贴图（s4b→s5a））"
         else:
             lvl = "PASS_WITH_LIMITS" if (isl or 0) > UV_ISLAND_GATE else "PASS"
             det = f"UV 岛 {isl}（判读 {rep.get('verdict_code')}）"
