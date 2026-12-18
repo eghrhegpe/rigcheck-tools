@@ -26,6 +26,11 @@ def test_first_element_is_existing_interpreter():
     assert os.path.isfile(cmd[0]), cmd[0]          # 空串/假路径会在起子进程时才炸，这里先拦
 
 
+def test_exe_override_for_bpy_hosts():
+    """bpy 宿主里 sys.executable 是 blender 本体：要显式点 CPython。"""
+    assert py_argv("x.py", exe="python3")[0] == "python3"
+
+
 def test_empty_sys_executable_falls_back(monkeypatch=None):
     """嵌入式宿主里 sys.executable 可能是空串：必须退到一个真实存在的解释器。"""
     real = sys.executable
@@ -66,6 +71,7 @@ def test_no_handbuilt_py_argv():
 if __name__ == "__main__":
     test_coerces_to_str()
     test_first_element_is_existing_interpreter()
+    test_exe_override_for_bpy_hosts()
     test_empty_sys_executable_falls_back()
     test_no_handbuilt_py_argv()
     print("py_argv 全过")

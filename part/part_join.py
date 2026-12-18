@@ -21,6 +21,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import limits as LIM
+from proc_io import py_argv  # noqa: E402
 from core.topo import components as _components   # 并查集唯一实现（2026-12-14 收编）
 import json
 import math
@@ -498,8 +499,9 @@ def main():
         audit_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "part_join_audit.py")
         if os.path.exists(audit_py):
             import subprocess
-            subprocess.run(["python3", audit_py, side_path, a.out_json or side_path,
-                            a.out_png], check=False)
+            # bpy 宿主：子审计单要 CPython 跑，不能继承 blender 本体
+            subprocess.run(py_argv(audit_py, side_path, a.out_json or side_path, a.out_png,
+                                   exe="python3"), check=False)
         else:
             print(f"WARN 未找到 {audit_py}，跳过审计单", file=sys.stderr)
 

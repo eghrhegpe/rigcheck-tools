@@ -445,8 +445,11 @@ def _host_python() -> str:
     return shutil.which("python3") or shutil.which("python") or "python3"
 
 
-def py_argv(*args) -> list:
+def py_argv(*args, exe=None) -> list:
     """本机 CPython 子进程 argv 的唯一写法：`[解释器, *map(str, args)]`。
+
+    `exe=` 用于「当前进程是 Blender、但子进程必须是 CPython」的场合
+    （bpy 宿主里 `sys.executable` 指向 blender 本体，不能拿来起 python 脚本）。
 
     为什么不是 `[sys.executable, …]` 手拼：
       * `sys.executable` 可能是空串（嵌入式/冻结宿主）→ 起出来是 `FileNotFoundError: ""`，
@@ -454,7 +457,7 @@ def py_argv(*args) -> list:
       * 参数里混 `Path` / `int` 很常见，`subprocess` 只认 `str`，漏一个就是 TypeError；
       * 冻结以后想统一换成别的解释器/加 `-X utf8`，只有这里一处要改。
     """
-    return [_host_python(), *[str(a) for a in args]]
+    return [str(exe) if exe else _host_python(), *[str(a) for a in args]]
 
 
 def git_argv(repo, *args, quote_path=False):
