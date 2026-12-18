@@ -1207,6 +1207,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 # 包含关系：挪小块出不去、缩也缩不开（缩了仍被包住），双方各缩 0.95 只会白缩两层并
                 # 触发一次全图重扫；直接记 unresolved，让整图等比缩放去造空隙。
                 _bump('containment_hit')
+                if allow_shrink:
+                    _bump('containment_hit_shrink_on')
                 fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
                                   pair=(a, b), area=float(ar_pair), reason='containment'))
                 seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
@@ -1229,7 +1231,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                         occ_idx.rebuild(tgt, VT2, F, FT, groups)
                     chosen = float(sc); ok = True; break
             if ok:
-                fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
+                fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair),
+                                  ratio=round(float(ar_pair) / small_area, 4) if small_area > 0 else None))
                 seen.add(tgt); acted[tgt] = 'shrink'; progressed = True
                 _bump('shrink_hit')
                 round_clean = False; geometry_changed = True
@@ -1238,7 +1241,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 # 不再继续缩（会把 chart 缩到 0.5 以下），交回调用方整图等比缩放。
                 _bump('both_exhausted')
                 fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
-                                  pair=(a, b), area=float(ar_pair), reason='both_exhausted'))
+                                  pair=(a, b), area=float(ar_pair), reason='both_exhausted',
+                                  ratio=round(float(ar_pair) / small_area, 4) if small_area > 0 else None))
                 seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
             else:
                 both_counts[(a, b)] = both_counts.get((a, b), 0) + 1
@@ -1249,7 +1253,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 if occ_idx is not None:
                     occ_idx.rebuild(a, VT2, F, FT, groups)
                     occ_idx.rebuild(b, VT2, F, FT, groups)
-                fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b), area=float(ar_pair)))
+                fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b),
+                                  area=float(ar_pair), ratio=round(float(ar_pair) / small_area, 4) if small_area > 0 else None))
                 seen.add(a); seen.add(b); acted[a] = acted[b] = 'both'
                 progressed = True; round_clean = False; geometry_changed = True
                 _bump('both_hit')
