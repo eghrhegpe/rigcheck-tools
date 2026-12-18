@@ -17,6 +17,7 @@ import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
