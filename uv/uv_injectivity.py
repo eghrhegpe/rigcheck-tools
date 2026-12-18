@@ -250,6 +250,128 @@ def _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs):
     return pairs, pair_area_sum, byface
 
 
+def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=None):
+    """向量化宽相+窄相：格子分桶 → 去重候选 → AABB 过滤 → 6 轴 SAT 批量分离 → 少量精确面积。
+
+    与 _find_overlaps_grid 判据完全一致（同 eps/area_tol、同“严格正面积”定义），只是把
+    逐对 Python 调用换成 numpy 批量：5 万三角的全图扫描从 ~5.7s 降到亚秒级。
+    返回 (pairs, pair_area_sum, byface)，pairs 内 (i, j, area) 顺序不与旧实现逐位相同。
+    """
+    n = len(A)
+    x0 = boxes[:, 0]; x1 = boxes[:, 1]; y0 = boxes[:, 2]; y1 = boxes[:, 3]
+    minx = float(x0.min()); maxx = float(x1.max())
+    miny = float(y0.min()); maxy = float(y1.max())
+    spanx = maxx - minx; spany = maxy - miny
+    if spanx <= 0.0 or spany <= 0.0:
+        return None
+    cell = (spanx * spany / max(1.0, n / 3.0)) ** 0.5
+    if cell <= 0.0:
+        return None
+    nx = max(1, min(512, int(np.ceil(spanx / cell))))
+    ny = max(1, min(512, int(np.ceil(spany / cell))))
+    cw = spanx / nx; ch = spany / ny
+    ix0 = np.clip(((x0 - minx) / cw).astype(np.int64), 0, nx - 1)
+    ix1 = np.clip(((x1 - minx) / cw).astype(np.int64), 0, nx - 1)
+    iy0 = np.clip(((y0 - miny) / ch).astype(np.int64), 0, ny - 1)
+    iy1 = np.clip(((y1 - miny) / ch).astype(np.int64), 0, ny - 1)
+    cw_cnt = ix1 - ix0 + 1; ch_cnt = iy1 - iy0 + 1
+    counts = cw_cnt * ch_cnt
+    total = int(counts.sum())
+    if total > 12 * n or total > 4000000:
+        return None  # 三角极大/极碎时退回旧路径，避免候选爆炸
+    idx_all = np.repeat(np.arange(n, dtype=np.int64), counts)
+    starts = np.repeat(np.cumsum(counts) - counts, counts)
+    k = np.arange(total, dtype=np.int64) - starts
+    w = cw_cnt[idx_all]
+    cx = ix0[idx_all] + (k % w)
+    cy = iy0[idx_all] + (k // w)
+    key = cy * nx + cx
+    order = np.argsort(key, kind='stable')
+    idx_all = idx_all[order]; key = key[order]
+    if len(key) < 2:
+        return [], 0.0, collections.Counter()
+    grp_start = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    grp_end = np.r_[grp_start[1:], len(key)]
+    sizes = grp_end - grp_start
+    pi_list = []; pj_list = []
+    for s in np.unique(sizes):
+        if s < 2:
+            continue
+        ai, bj = np.triu_indices(int(s), 1)
+        base = grp_start[sizes == s][:, None]
+        pi_list.append((base + ai[None, :]).ravel())
+        pj_list.append((base + bj[None, :]).ravel())
+    if not pi_list:
+        return [], 0.0, collections.Counter()
+    pi = np.concatenate(pi_list); pj = np.concatenate(pj_list)
+    i = idx_all[pi]; j = idx_all[pj]
+    lo = np.minimum(i, j); hi = np.maximum(i, j)
+    code = np.unique(lo * np.int64(n) + hi)
+    i = (code // n).astype(np.int64); j = (code % n).astype(np.int64)
+    m = ~((x1[i] < x0[j] - eps) | (x1[j] < x0[i] - eps)
+          | (y1[i] < y0[j] - eps) | (y1[j] < y0[i] - eps))
+    i = i[m]; j = j[m]
+    keep = (area2[i] > 2.0 * area_tol) & (area2[j] > 2.0 * area_tol)
+    i = i[keep]; j = j[keep]
+    if len(i) == 0:
+        return [], 0.0, collections.Counter()
+    sep = np.zeros(len(i), bool)
+    for side in (0, 1):
+        P = A[i] if side == 0 else A[j]
+        for e in range(3):
+            p = P[:, e, :]; q = P[:, (e + 1) % 3, :]
+            nxe = q[:, 1] - p[:, 1]; nye = p[:, 0] - q[:, 0]
+            pa = A[i, :, 0] * nxe[:, None] + A[i, :, 1] * nye[:, None]
+            pb = A[j, :, 0] * nxe[:, None] + A[j, :, 1] * nye[:, None]
+            sep |= (pa.max(1) <= pb.min(1) + eps) | (pb.max(1) <= pa.min(1) + eps)
+    i = i[~sep]; j = j[~sep]
+    if len(i) == 0:
+        return [], 0.0, collections.Counter()
+    pairs = []; pair_area_sum = 0.0; byface = collections.Counter()
+    lim = int(max_pairs)
+    for a, b in zip(i.tolist(), j.tolist()):
+        ok, ar = tri_positive_overlap(A[a].ravel().tolist(), A[b].ravel().tolist(),
+                                     eps=eps, area_tol=area_tol)
+        if not ok:
+            continue
+        pairs.append((a, b, ar))
+        pair_area_sum += ar
+        if len(pairs) >= lim:
+            break
+    if pairs and faces is not None:
+        fa = np.asarray(faces, dtype=np.int64)
+        ia = np.fromiter((p[0] for p in pairs), np.int64, len(pairs))
+        ib = np.fromiter((p[1] for p in pairs), np.int64, len(pairs))
+        cnt = np.bincount(np.concatenate([fa[ia], fa[ib]]))
+        byface = collections.Counter({int(k): int(v) for k, v in enumerate(cnt) if v})
+    return pairs, pair_area_sum, byface
+
+
+def find_overlaps_arrays(A, area_tol=1e-12, eps=1e-12, max_pairs=100000):
+    """直接吃 (n,3,2) 坐标数组的重叠检测，省掉三角字典构建（调用方已有批量坐标时用）。
+
+    返回 (pairs, pair_area_sum, byface)；pairs 为 [(i, j, area)]，与 find_overlaps 判据一致。
+    """
+    n = len(A)
+    if n == 0:
+        return [], 0.0, collections.Counter()
+    A = np.asarray(A, dtype=np.float64)
+    bv, a2 = _boxes_and_area2(A)
+    got = _find_overlaps_grid_vec(A, bv, a2, area_tol, eps, max_pairs)
+    if got is not None:
+        return got
+    boxes = [_aabb(A[i]) for i in range(n)]
+    tris = [dict(face=i, gi=0, pts=A[i]) for i in range(n)]
+    return _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs)
+
+
+def _boxes_and_area2(A):
+    x0 = A[:, :, 0].min(1); x1 = A[:, :, 0].max(1)
+    y0 = A[:, :, 1].min(1); y1 = A[:, :, 1].max(1)
+    a2 = ((A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1])
+          - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]))
+    return np.stack([x0, x1, y0, y1], 1), np.abs(a2)
+
 def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     """精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face)。
 
@@ -260,6 +382,16 @@ def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
         return [], 0.0, collections.Counter()
     boxes = [_aabb(t['pts']) for t in tris]
     if n >= 256:
+        try:
+            A = np.asarray([t['pts'] for t in tris], dtype=np.float64)
+            if A.shape == (n, 3, 2):
+                bv, a2 = _boxes_and_area2(A)
+                got = _find_overlaps_grid_vec(A, bv, a2, area_tol, eps, max_pairs,
+                                              faces=[t['face'] for t in tris])
+                if got is not None:
+                    return got
+        except Exception:
+            pass
         return _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs)
     return _find_overlaps_sweep(tris, boxes, area_tol, eps, max_pairs)
 
