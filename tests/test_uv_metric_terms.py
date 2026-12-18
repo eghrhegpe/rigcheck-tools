@@ -169,3 +169,34 @@ def test_docgen_check_and_write_roundtrip():
     assert n == 1 and not skipped, (n, skipped)
     probs, _ = docgen.check(root, only=['uv-terms'])
     assert probs == [], probs
+
+
+# ── 词表语义锁定：防「按词面自动补中文名」把同名异义写进文档 ──────────────────
+
+def test_canonical_flipped_is_winding_normalized_not_facing():
+    """canonical_flipped_faces 的 canonical = 3D 绕序归一，不是 017 §七 的朝向轴/左右。
+
+    两格四边形条带，第二格 3D 绕序反置但 UV 按平面贴图：原始 flipped_faces=1，
+    绕序归一后 canonical_flipped_faces 必须归 0（它不是翻面，只是 3D 绕序局部反了）。
+    """
+    V = np.array([(0, 0, 0), (1, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0), (0, 1, 0)], float)
+    VT = np.array([(0, 0), (0.5, 0), (1, 0), (1, 0.5), (0.5, 0.5), (0, 0.5)], float)
+    F = np.array([[0, 1, 4, 5], [1, 4, 3, 2]], dtype=object)   # 第二面绕序与第一面相反
+    FT = np.array([[0, 1, 4, 5], [1, 4, 3, 2]], dtype=object)
+    r = INJ.audit_faces(V, VT, F, FT, [0, 1], include_pairs=False)
+    assert r['flipped_faces'] == 1 and r['canonical_flipped_faces'] == 0, \
+        (r['flipped_faces'], r['canonical_flipped_faces'])
+    assert r['winding_reversed_faces'] == 1 and r['winding_bad_edges'] == 1
+
+
+def test_glossary_entries_do_not_mislabel_semantics():
+    """三处按字段名容易写错的语义：锁定中文名/公式/坑列，避免再被自动补成错名。"""
+    can = T.METRICS['canonical_flipped_faces']
+    assert '绕序' in can['zh'] and '朝向轴' not in can['zh'], can['zh']
+    assert 'winding_reversed' in can['formula'] and '同名异义' in can['note']
+    frac = T.METRICS['fraction_rho_min_below']
+    assert '未加权' in frac['zh'] and '未加权' in frac['formula'], frac
+    alt = T.METRICS['min_altitude_px_per_face_p95']
+    assert 'p95' in alt['note'] and '5 分位' in alt['formula'], alt
+    # 同一键不得既登记为指标又登记为结构键
+    assert sorted(set(T.METRICS) & set(T.STRUCTURAL_KEYS)) == []

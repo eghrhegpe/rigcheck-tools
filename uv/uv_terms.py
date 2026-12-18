@@ -71,13 +71,15 @@ METRICS = {
         formula="(res/unit_to_mm)·σ_min(J)，J=UV 对 3D 的雅可比",
         source="uv/uv_texel_metrics.py::atlas_texel_stats", note=""),
     "min_altitude_px": dict(
-        zh="面边最小高度", unit="px", stage="any",
-        formula="三角在 UV 中的最小高（分位 5/50/95）",
-        source="uv/uv_texel_metrics.py::chart_texel_stats", note="<1px 即采样会漏"),
+        zh="面边最小高度（等效）", unit="px", stage="any",
+        formula="按面：min_e(2·A_uv/(n·L_e))·res，跨面取 5/50/95 分位（面按 1/n 分摊面积）",
+        source="uv/uv_texel_metrics.py::chart_texel_stats",
+        note="最窄面边高代理，不是 chart 物理有效宽度；<1px 即采样会漏"),
     "min_altitude_px_per_face_p95": dict(
-        zh="面边最小高度（全图集 p95）", unit="px", stage="any",
-        formula="atlas 级聚合：各 chart 最小高的 95 分位",
-        source="uv/uv_texel_metrics.py::atlas_texel_stats", note=""),
+        zh="每 chart 最小边高再取低端 5 分位", unit="px", stage="any",
+        formula="取各 chart 的 min_altitude_px['5'] 后再做 5 分位：np.percentile(alt_px, 5)",
+        source="uv/uv_texel_metrics.py::atlas_texel_stats",
+        note="⚠ 键名写 p95 但实现是 5 分位低尾（95% 的 chart 高于此值），新代码勿按字面理解"),
     "target_density": dict(
         zh="标定目标面积密度", unit="unit²/UV²", stage="pre_pack",
         formula="由 target_uvarea 反解，可带 density_weights 分区加倍",
@@ -97,9 +99,11 @@ METRICS = {
         formula="signed area2 < 0 的面数",
         source="uv/uv_injectivity.py::audit_faces", note=""),
     "canonical_flipped_faces": dict(
-        zh="朝向轴翻面数", unit="个", stage="any",
-        formula="相对 chart 内多数朝向判定的翻面",
-        source="uv/uv_injectivity.py::audit_faces", note="与 flipped_faces 不同口径"),
+        zh="绕序归一翻面数", unit="个", stage="any",
+        formula="对 3D 绕序相对邻面反置的面（winding_reversed）把 UV 有向面积取负号（抵消 3D 绕序局部反置），"
+                "再计 signed area2 < −zero_tol 的面数",
+        source="uv/uv_injectivity.py::audit_faces",
+        note="⚠ 同名异义：这里 canonical=3D 绕序归一（winding-normalized），不是 017 §七 的「朝向轴合规 / 左右标注」"),
     "overlap_pairs": dict(
         zh="重叠三角对数", unit="对", stage="any",
         formula="2D 正面积相交三角对（精确裁剪，非采样）",
@@ -174,10 +178,10 @@ METRICS = {
         formula="interior_px / res²（按 pad 分别给键）",
         source="uv/uv_texel_metrics.py::atlas_texel_stats → effective_uv_area_padN", note=""),
     "fraction_rho_min_below": dict(
-        zh="纹素密度不足面积占比", unit="比值 0–1", stage="any",
-        formula="rho_min 低于 0.5 / 1.0 px/mm 的 3D 面积加权占比",
+        zh="纹素密度不足三角占比（未加权）", unit="比值 0–1", stage="any",
+        formula="rho_min < 阈值（0.5 / 1.0 px/mm）的三角数 / 全部三角数（np.mean，未加权）",
         source="uv/uv_texel_metrics.py::atlas_texel_stats → fraction_rho_min_below_0_5 / _1",
-        note=""),
+        note="三角数占比，不是 3D 面积加权；与 rho_min 分位（3D 面积加权）不是同一口径"),
     "utilization": dict(
         zh="xatlas 自报利用率", unit="比值 0–1", stage="pack",
         formula="xatlas 内部口径（排料后 chart 面积/画布）",
@@ -252,7 +256,7 @@ STRUCTURAL_KEYS = {
     "overlap_face_ids", "total_signed_area", "total_abs_area",
     "canonical_total_signed_area", "winding_bad_edges", "winding_nonmanifold_edges",
     "winding_reversed_faces", "edge_components", "mixed_sign_faces",
-    "flipped_triangles", "canonical_flipped_faces", "canonical_mixed_sign_faces",
+    "flipped_triangles", "canonical_mixed_sign_faces",
     "canonical_whole_island_mirrored", "flip_uv_area", "flip_uv_area_frac",
     "canonical_flip_uv_area", "canonical_flip_uv_area_frac", "flip_3d_area_mm2",
     "overlap_pair_area", "overlap_pair_area_frac_of_uv", "cross_chart_pairs",
