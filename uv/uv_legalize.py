@@ -925,7 +925,7 @@ def _search_box(tpl, grid_res, window, pad_px):
     return (x0, y0, x1, y1), (ox, oy, ex, ey)
 
 
-def _free_shifts_auto(occ_idx, tgt, grid_res, pad_px=2, top_k=8, windows=(64, 256)):
+def _free_shifts_auto(occ_idx, tgt, grid_res, pad_px=2, top_k=8, windows=(64, 256), stats=None):
     """逐档窗口搜索：近窗（便宜）→扩档→全图回退，返回按距离排序的空闲位移。
 
     近窗命中时结果与全图搜索相同（全图取的就是最近空闲位置，最近位置若在窗内两者一致），
@@ -942,7 +942,12 @@ def _free_shifts_auto(occ_idx, tgt, grid_res, pad_px=2, top_k=8, windows=(64, 25
         shifts = _free_shifts_crop(tpl, occ, grid_res, pad_px=pad_px, top_k=top_k,
                                    origin=(origin[0], origin[1]), box=box)
         if shifts:
+            if stats is not None:
+                key = 'win_%d' % int(w)
+                stats[key] = int(stats.get(key, 0)) + 1
             return shifts
+    if stats is not None:
+        stats['win_full'] = int(stats.get('win_full', 0)) + 1
     return _free_shifts_from_template(tpl, occ_idx.occupied_excluding(tgt), grid_res,
                                       pad_px=pad_px, top_k=top_k)
 
@@ -1057,7 +1062,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                                search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3),
                                max_iters=30, search_resolution=1024, allow_shrink=True,
                                shrink_area_limit=None, search_windows=(64, 256),
-                               carry_pairs=True, containment_frac=0.6, search_topk=8):
+                               carry_pairs=True, containment_frac=0.6, search_topk=8,
+                               stats=None):
     """优先平移碰撞 chart 到空闲区域（保持尺寸/形状/畸变不变），放不下才最小缩放。
 
     返回 (VT2, fixes)；fixes 每条含 action='relocate'（带 delta）或 'shrink' / 'both'。
@@ -1126,13 +1132,19 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 return True
         return False
 
+    def _bump(key):
+        if stats is not None:
+            stats[key] = int(stats.get(key, 0)) + 1
+
     pending = None
     for it in range(max_iters):
         if pending is not None:
             cross = [(k[0], k[1], ar) for k, ar in pending]
             pending = None
+            _bump('rounds_carried')
         else:
             cross = find_cross_chart_overlaps(VT2, F, FT, groups)
+            _bump('rounds_scanned')
         if not cross:
             break
         pair_area = {}; colliders = {}
@@ -1164,11 +1176,12 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             small_area = min(_area_tex(a), _area_tex(b)) / uv_scale if uv_scale > 0 else 0.0
             is_containment = (containment_frac is not None and small_area > 0
                               and float(ar_pair) >= float(containment_frac) * small_area)
+            _bump('containment_checked')
             handled = False
             # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置（近窗→扩档→全图）
             if occ_idx is not None:
                 shifts = _free_shifts_auto(occ_idx, tgt, search_res, pad_px=pad_search,
-                                           top_k=search_topk, windows=search_windows)
+                                           top_k=search_topk, windows=search_windows, stats=stats)
             else:
                 occ = _raster_occupancy(VT2, F, FT, groups[tgt], search_res)
                 shifts = _find_free_shifts(VT2, F, FT, groups[tgt], occ, search_res, pad_px=pad_search) if occ is not None else []
@@ -1185,13 +1198,15 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                             occ_idx.set_anchor(tgt, ix, iy)
                     fixes.append(dict(action='relocate', step=it, target=tgt, delta=[float(du), float(dv)],
                                       factor=1.0, pair=(a, b), area=float(ar_pair)))
-                    seen.add(tgt); acted[tgt] = 'relocate'; progressed = True; handled = True; break
+                    seen.add(tgt); acted[tgt] = 'relocate'; progressed = True; handled = True
+                    _bump('relocate_hit'); break
                 bboxes[tgt] = old_bb
             if handled:
                 continue
             if is_containment:
                 # 包含关系：挪小块出不去、缩也缩不开（缩了仍被包住），双方各缩 0.95 只会白缩两层并
                 # 触发一次全图重扫；直接记 unresolved，让整图等比缩放去造空隙。
+                _bump('containment_hit')
                 fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
                                   pair=(a, b), area=float(ar_pair), reason='containment'))
                 seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
@@ -1216,10 +1231,12 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             if ok:
                 fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
                 seen.add(tgt); acted[tgt] = 'shrink'; progressed = True
+                _bump('shrink_hit')
                 round_clean = False; geometry_changed = True
             elif both_counts.get((a, b), 0) >= 2:
                 # 连续两轮“双方各缩 0.95”仍重叠：靠局部缩放无法收口，
                 # 不再继续缩（会把 chart 缩到 0.5 以下），交回调用方整图等比缩放。
+                _bump('both_exhausted')
                 fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
                                   pair=(a, b), area=float(ar_pair), reason='both_exhausted'))
                 seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
@@ -1235,6 +1252,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b), area=float(ar_pair)))
                 seen.add(a); seen.add(b); acted[a] = acted[b] = 'both'
                 progressed = True; round_clean = False; geometry_changed = True
+                _bump('both_hit')
         if not progressed:
             break
         if round_clean:
@@ -1249,7 +1267,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
 
 def relocate_with_uniform_scale_search(V, VT, F, FT, groups=None, scales=(0.96, 0.92), grid_res=2048,
                                        pad_px=2, max_iters=30, search_resolution=1024,
-                                       shrink_area_limit=None, small_fix_tol=8):
+                                       shrink_area_limit=None, small_fix_tol=8, stats=None):
     """整图等比缩放逐档重试无损平移，返回 (VT2, fixes, used_scale)。
 
     紧排布局（xatlas bruteForce=False 等）常把空隙压到 1–2 texel，个别中等 chart 无处平移。
@@ -1276,7 +1294,7 @@ def relocate_with_uniform_scale_search(V, VT, F, FT, groups=None, scales=(0.96, 
         final_tier = idx == last
         out, fx = relocate_cross_uv_overlaps(
             V, base, F, FT, groups=groups0, grid_res=grid_res, pad_px=pad_px, max_iters=max_iters,
-            search_resolution=search_resolution, allow_shrink=False)
+            search_resolution=search_resolution, allow_shrink=False, stats=stats)
         unresolved = sum(1 for f in fx if f.get('action') == 'unresolved')
         if s < 1.0:
             for f in fx:
@@ -1291,7 +1309,7 @@ def relocate_with_uniform_scale_search(V, VT, F, FT, groups=None, scales=(0.96, 
         out2, fx2 = relocate_cross_uv_overlaps(
             V, out, F, FT, groups=groups0, grid_res=grid_res, pad_px=pad_px, max_iters=max_iters,
             search_resolution=search_resolution, allow_shrink=True,
-            shrink_area_limit=None if final_tier else shrink_area_limit)
+            shrink_area_limit=None if final_tier else shrink_area_limit, stats=stats)
         left = sum(1 for f in fx2 if f.get('action') == 'unresolved')
         if s < 1.0:
             for f in fx2:
@@ -1731,6 +1749,7 @@ def converge_atlas_legality(V, VT, F, FT, grid_res=2048, pad_px=2, max_iters=30,
     VT2 = np.array(VT, float, copy=True)
     FT2 = np.array([list(map(int, row)) for row in FT], dtype=object)
     rounds = []; repaired = False; converged = False; R = None
+    rel_stats = {}
     for r in range(int(max_rounds) + 1):
         R = whole_atlas_audit(V, VT2, F, FT2, include_pairs=include_pairs)
         entry = dict(round=r, audit_legal=bool(R['audit_legal']),
@@ -1756,7 +1775,7 @@ def converge_atlas_legality(V, VT, F, FT, grid_res=2048, pad_px=2, max_iters=30,
             acted = True
         # 拆分后的子 chart 可能彼此重叠，或 fill 后残留跨 chart 重叠：统一做精确 relocate/scale
         VT_r, fixes = relocate_cross_uv_overlaps(V, VT2, F, FT2, grid_res=grid_res,
-                                                 pad_px=pad_px, max_iters=max_iters)
+                                                 pad_px=pad_px, max_iters=max_iters, stats=rel_stats)
         if fixes:
             VT2 = VT_r
             entry['relocate'] = dict(
@@ -1767,7 +1786,8 @@ def converge_atlas_legality(V, VT, F, FT, grid_res=2048, pad_px=2, max_iters=30,
         if not acted:
             break
     log = dict(repaired=repaired, converged=converged, rounds=rounds,
-               final_audit=R, vt_delta=int(len(VT2) - len(VT)))
+               final_audit=R, vt_delta=int(len(VT2) - len(VT)),
+               relocate_branch_stats=rel_stats)
     return VT2, FT2, log
 
 
@@ -1853,15 +1873,17 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
     if relocate_scale_search:
         # 紧排 atlas 常nearly无空隙：整图等比缩放逐档放大空隙，全部碰撞对都能无损平移后再收工，
         # 避免个别 chart 被单独缩小造成局部纹素密度跳变（等比缩放对所有 chart 一致）。
+        rel_stats = {}
         VT2, fixes, used_scale = relocate_with_uniform_scale_search(
             V2, VT2, F2, FT2, scales=relocate_scale_search, grid_res=resolution,
             pad_px=padding, max_iters=max_iters,
             shrink_area_limit=relocate_shrink_area_limit,
-            small_fix_tol=relocate_small_fix_tol)
+            small_fix_tol=relocate_small_fix_tol, stats=rel_stats)
         log['relocate_scale_search'] = dict(used_scale=used_scale,
                                             tried=list(relocate_scale_search),
                                             shrink_area_limit=relocate_shrink_area_limit,
-                                            small_fix_tol=relocate_small_fix_tol)
+                                            small_fix_tol=relocate_small_fix_tol,
+                                            branch_stats=rel_stats)
     else:
         VT2, fixes = relocate_cross_uv_overlaps(V2, VT2, F2, FT2, grid_res=resolution, pad_px=padding,
                                                 max_iters=max_iters)

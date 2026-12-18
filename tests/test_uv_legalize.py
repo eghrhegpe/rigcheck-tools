@@ -685,15 +685,19 @@ def test_containment_pair_short_circuits_to_unresolved():
     # 包含关系（小块整个落在大块内部）：局部缩放永远解不开，必须一轮直接记 containment，
     # 不得先白缩两轮 0.95（那会把外层 chart 缩坏并触发一次全图重扫）
     V, VT, F, FT = _quad_atlas([(0.10, 0.10), (0.14, 0.10), (0.14, 0.14), (0.10, 0.14)])
+    stats = {}
     VT2, fixes = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=256, pad_px=1,
-                                               allow_shrink=True, shrink_area_limit=None)
+                                               allow_shrink=True, shrink_area_limit=None, stats=stats)
     acts = [f['action'] for f in fixes]
     assert acts == ['unresolved'], fixes
     assert fixes[0].get('reason') == 'containment', fixes
     assert np.allclose(VT2, VT), '包含关系不应白缩几何'
     R = LG.whole_atlas_audit(V, VT2, F, FT)
     assert not R['audit_legal'], '包含关系不应被伪造成合法'
-    print('OK containment_pair_short_circuits_to_unresolved', acts)
+    # 分支计数必须真实反映“条件进了”：否则条件等于没启用（stats 是每次运行可核对的读数）
+    assert stats.get('containment_hit') == 1 and stats.get('containment_checked', 0) >= 1, stats
+    assert stats.get('rounds_scanned') == 1, stats
+    print('OK containment_pair_short_circuits_to_unresolved', acts, stats)
 
 
 def test_relocate_carries_unresolved_pairs_without_rescan():
@@ -729,6 +733,33 @@ def test_relocate_carries_unresolved_pairs_without_rescan():
     n, _s = LG._pair_overlap(LG._chart_tris(VT2, F, FT, groups[5]), LG._chart_tris(VT2, F, FT, groups[6]))
     assert n == 0, '可解的对必须被解决'
     print('OK relocate_carries_unresolved_pairs_without_rescan', acts)
+
+
+def test_branch_stats_report_actual_hits():
+    # 分支统计必须报告真实发生的事件：可解场景要有 relocate_hit 与窗口档位键；
+    # 无覆盖、无包含的场景不得出现 containment_hit（防止计数写死/永远 +1 的假统计）
+    A = [(0.05, 0.05), (0.25, 0.05), (0.25, 0.25), (0.05, 0.25)]
+    B = [(0.15, 0.10), (0.35, 0.10), (0.35, 0.30), (0.15, 0.30)]
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate((A, B)):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    stats = {}
+    VT2, fixes, used = LG.relocate_with_uniform_scale_search(
+        V, VT, F, FT, scales=(1.0, 0.9), grid_res=512, pad_px=1, search_resolution=512,
+        stats=stats)
+    R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert R['audit_legal'] and fixes and fixes[0]['action'] == 'relocate', fixes
+    assert stats.get('relocate_hit') == len(fixes), stats
+    assert stats.get('rounds_scanned', 0) >= 1, stats
+    assert any(k in stats for k in ('win_64', 'win_256', 'win_full')), stats
+    assert not stats.get('containment_hit'), stats
+    print('OK branch_stats_report_actual_hits', stats)
 
 
 def test_shrink_area_limit_defers_big_charts_to_caller():
@@ -809,6 +840,7 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_free_shifts_auto_escalates_and_matches_full_nearest,
          test_containment_pair_short_circuits_to_unresolved,
          test_relocate_carries_unresolved_pairs_without_rescan,
+         test_branch_stats_report_actual_hits,
          test_shrink_area_limit_defers_big_charts_to_caller,
          test_uniform_scale_search_escalates_tier_until_clean,
          test_uniform_scale_search_stops_at_first_clean_tier]
