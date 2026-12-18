@@ -36,8 +36,27 @@ def test_doc_lints_bind_shared_loader():
     assert term_lint.read_json_dict is proc_io.read_json_dict
 
 
+def test_read_json_options():
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        dup = d / "dup.json"
+        dup.write_text('{"a": 1, "a": 2}', encoding="utf-8")
+        seen = []
+        got = proc_io.read_json(dup, object_pairs_hook=lambda pairs: (seen.append(pairs), dict(pairs))[1])
+        assert got == {"a": 2} and seen[0] == [("a", 1), ("a", 2)]
+        raw = d / "raw.json"
+        raw.write_bytes(b'{"a": "\xff"}')
+        assert proc_io.read_json(raw, errors="replace")["a"] == "\ufffd"
+        try:
+            proc_io.read_json(raw)
+            assert False
+        except UnicodeDecodeError:
+            pass
+
+
 CASES = [("缺失/坏 JSON/非对象/正常", test_read_json_dict_cases),
-         ("doc_scale 与 term_lint 绑定单源", test_doc_lints_bind_shared_loader)]
+         ("doc_scale 与 term_lint 绑定单源", test_doc_lints_bind_shared_loader),
+         ("read_json 透传 errors/object_pairs_hook", test_read_json_options)]
 
 if __name__ == "__main__":
     bad = 0

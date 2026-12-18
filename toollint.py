@@ -2105,7 +2105,7 @@ def check_three_cache_freshness(here: Path):
     if not status.is_file():
         return None
     try:
-        assets = json.loads(status.read_text(encoding="utf-8", errors="replace")).get("assets", [])
+        assets = read_json(status, errors="replace").get("assets", [])
         bad = []
         for rec in assets:
             adir = rec.get("dir")
@@ -2405,7 +2405,7 @@ def check_readout_fingerprints(here: Path):
         if not any(fnmatch.fnmatch(rel, f"{d}/{f}") for d, f in SCOPES):
             continue
         try:
-            d = _json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            d = read_json(p, errors="replace")
         except Exception as e:  # noqa: BLE001
             # 解析不了 = 无法证明它带指纹，不能静默跳过（那是把「没读」记成「合格」）。
             new_bad.append(f"{rel}（JSON 解析失败：{type(e).__name__}）")

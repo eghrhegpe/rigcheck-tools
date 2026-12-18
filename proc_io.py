@@ -157,17 +157,18 @@ def cliop(argv, name, default=None, eq=True):
     return default
 
 
-def read_json(path, default=_UNSET):
+def read_json(path, default=_UNSET, *, errors="strict", **kwargs):
     """读数读回唯一写法（2026-12-12）：显式 UTF-8 + 上下文管理器，取代 `json.load(open(p))`。
 
     `json.load(open(p))` 两个毛病：①文件句柄靠 GC 回收，CPython 之外不保证；②open 用 locale
     默认编码，换台机器（非 UTF-8 locale）读中文读数就炸。坏 JSON 照旧抛 JSONDecodeError——
     半截读数应该炸，不该静默返回 default（要容错就显式传 default）。
+    `errors` 透传解码容错口径（默认 strict），其余 kwargs 透传 `json.load`（如 object_pairs_hook）。
     """
     import json
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+        with open(path, "r", encoding="utf-8", errors=errors) as f:
+            return json.load(f, **kwargs)
     except FileNotFoundError:
         if default is _UNSET:
             raise
