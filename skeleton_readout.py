@@ -11,6 +11,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from proc_io import write_json  # noqa: E402
 import hashlib
 import json
 import os
@@ -174,9 +175,7 @@ def main(argv):
         "pose_saved_off_rest": posed[:8],
     }
     out = a.out or (os.path.splitext(src)[0] + ".skel.json" if src else "skel.json")
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    write_json(out, doc, indent=1, newline=True)
     sym = doc["symmetry"]
     print(f"SKEL {doc['blend']} joints={len(joints)}/{totals} L/R={sym['pairs']} "
           f"sym={sym['max_delta_mm']}mm parts={len(parts)} "

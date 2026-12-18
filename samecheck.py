@@ -25,6 +25,7 @@ from mathutils import Matrix
 import os
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
@@ -149,8 +150,7 @@ result = {
 }
 
 if OUT:
-    with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=1)
+    write_json(OUT, result, indent=1)
 
 print("SAMECHECK|" + json.dumps({k: result[k] for k in
       ("tag", "tri_ratio", "best", "best_score", "verdict")}, ensure_ascii=False)

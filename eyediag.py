@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import eyediag_core as core  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
@@ -413,8 +414,7 @@ def main() -> int:
         out["shot_parts"] = a.shot       # 有卡版（覆盖量做差 + 留档）
 
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(a.out, out, indent=1)
 
         print(f"== 眼部诊断 {os.path.basename(out['file'] or '')} (rev {REV}) ==")
     print(f"  头件 {head.name} / 骨 {arm.name if arm else '无'} / 件 {len(parts)}")

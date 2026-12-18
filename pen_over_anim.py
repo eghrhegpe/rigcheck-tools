@@ -22,6 +22,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
@@ -94,6 +95,5 @@ for f in range(sc.frame_start, sc.frame_end + 1, max(1, STRIDE)):
 print("PEAK frame=%s n=%d max=%.1fmm  (npts=%d, stride=%d step=%d)" % (
     best["frame"], best["n"], best["max_mm"], best["n_all"], STRIDE, STEP))
 if OUT:
-    with open(OUT, "w", encoding="utf-8") as fh:
-        json.dump({"blend": bpy.data.filepath, "peak": best, "curve": curve}, fh, ensure_ascii=False, indent=1)
+    write_json(OUT, {"blend": bpy.data.filepath, "peak": best, "curve": curve}, indent=1)
     print("WROTE", OUT)

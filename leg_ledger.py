@@ -53,6 +53,7 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
@@ -600,8 +601,7 @@ def main():
         r = measure_blend(src, tol)
     print("LEG " + json.dumps(r, ensure_ascii=False))
     if g("json"):
-        with open(g("json"), "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(g("json"), r, indent=1)
     print("判词 %s —— %s" % (r.get("verdict"), r.get("why", "")))
     if r.get("geometry_verdict"):
         print("几何：%s（%s）" % (r["geometry_verdict"], r.get("geometry_why", "")))

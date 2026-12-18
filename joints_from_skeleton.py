@@ -27,6 +27,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
 import limits as LIM
+from proc_io import write_json  # noqa: E402
 
 
 def _parse(argv):
@@ -131,8 +132,7 @@ def main(argv=None):
 
     out = {"frame": "ARP(+Z up, facing -Y)", "top_view": "skeleton", "yaw_deg": yaw,
            "bbox": {"z1": round(float(z1), 5), "z2": round(float(z2), 5)}, "joints": joints}
-    with open(a["out"], "w", encoding="utf-8") as f:
-        json.dump(out, f, indent=2, ensure_ascii=False)
+    write_json(a["out"], out, indent=2)
     print("[joints_from_skeleton] %d joints -> %s  yaw=%d° T_fit_resid=%.3fmm bbox.z1=%.3f z2=%.3f"
           % (len(joints), a["out"], yaw, resid * 1000, z1, z2))
     if LIM.over("joints_from_skeleton", "fit_resid", resid):   # 原值 1.0m，口径待判（见 criteria）
@@ -168,8 +168,7 @@ def main(argv=None):
         print("[yawprobe] 注意：人形网格前后近对称，med 分不开 yaw=0/180——以 toe.y 与资产常识定夺")
 
     if a.get("diag"):
-        with open(a["diag"], "w", encoding="utf-8") as f:
-            json.dump(diag, f, indent=2, ensure_ascii=False)
+        write_json(a["diag"], diag, indent=2)
         print("[diag] %s" % a["diag"])
     return 0
 

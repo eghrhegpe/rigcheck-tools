@@ -31,6 +31,7 @@ import numpy as np
 HERE = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 
 try:
     import bpy
@@ -272,8 +273,7 @@ def main(argv=None):
             print("  TIP geo=%.1fmm at %s" % (dist * 1000.0, tuple(p)))
     jp = o.get("json")
     if jp:
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=1)
+        write_json(jp, out, indent=1)
         print("FINGER json -> %s" % jp)
     bad = [r for r in out if r["verdict"].startswith("WARN")]
     return 1 if bad else 0

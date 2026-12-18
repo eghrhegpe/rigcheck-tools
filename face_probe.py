@@ -36,6 +36,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload, probe_options  # noqa: E402
 
 
@@ -210,8 +211,7 @@ def main_block(kv, verts, faces, res_x, res_y):
               "faces": len(set_a), "faces2": len(set_b), "obj_faces": len(faces),
               "block_center": [round(x, 4) for x in c], "block_radius": round(radius, 5),
               "images": out}
-    with open(os.path.join(outdir, "%s_probe.json" % tag), "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(outdir, "%s_probe.json" % tag), report, indent=1)
     print("face_probe --block: %d 张（红 %d / 蓝 %d）→ %s"
           % (len(out), len(set_a), len(set_b), outdir))
     return 0
@@ -300,8 +300,7 @@ def main():
                                 "radius": round(radius, 5)})
 
     path = os.path.join(outdir, "%s_probe.json" % tag)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=1)
+    write_json(path, report, indent=1)
     print("face_probe: %d 张面上图 → %s（%s）" % (len(seeds), outdir, path))
     return 0
 

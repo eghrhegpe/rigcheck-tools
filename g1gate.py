@@ -30,6 +30,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (BUDGET_TIERS, UV_ISLAND_GATE, S3_COMPONENT_GATE,  # noqa: E402
                            S3_WELDED_OK_GATE, repo_rel, sha256_of, face_pressure, read_json)
@@ -1219,8 +1220,7 @@ def main(argv=None):
     if out:
         d = os.path.dirname(os.path.abspath(out))
         os.makedirs(d, exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(out, r, indent=1)
         print(f"json → {out}")
     return r["rc"]
 

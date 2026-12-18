@@ -37,6 +37,7 @@ from mathutils import Matrix, Vector  # noqa: E402
 
 from pose import pose_util    # noqa: E402
 import response_core as rc  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 TOOL_REV = "response_probe/2"
 
@@ -204,11 +205,11 @@ for h in hints[:TOP]:
           % (h["part"], h["anchor"].split("DEF-")[-1]))
 
 if OUT:
-    with open(OUT, "w", encoding="utf-8") as fh:
-        json.dump({"tool_rev": TOOL_REV, "near_k": NEAR_K, "rmin": RMIN, "deg": DEG,
-                   "parts": rows, "class_hint": hints,
-                   "summary": {"owner_off": cnt_off, "rigid": cnt_rig,
-                               "class_hint": len(hints), "parts": len(rows)}},
-                  fh, ensure_ascii=False, indent=1, default=str)
+    write_json(
+        OUT,
+        {'tool_rev': TOOL_REV, 'near_k': NEAR_K, 'rmin': RMIN, 'deg': DEG, 'parts': rows, 'class_hint': hints, 'summary': {'owner_off': cnt_off, 'rigid': cnt_rig, 'class_hint': len(hints), 'parts': len(rows)}},
+        indent=1,
+        default=str,
+    )
     print("RESPONSE_JSON", OUT)
 clear()

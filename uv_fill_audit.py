@@ -33,6 +33,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 from core.uv_island import islands as uv_island_list   # noqa: E402  唯一 UV 岛实现，禁写第二份并查集
 
@@ -169,8 +170,7 @@ def main():
             ob, res, os.path.join(outdir, "%s_emit_all.png" % tag)), 4)
         out["emit_vs_fill"] = round(out["emit_all_texel_ratio"] / fill, 3) if fill else None
 
-    with open(os.path.join(outdir, "%s_audit.json" % tag), "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(outdir, "%s_audit.json" % tag), out, indent=1)
 
     print("UV margin %.4f angle %.0f° pack %s | fill %.3f（bbox 面积 %.3f，bbox 内占 %.1f%%）"
           % (margin, out["angle_deg"], pack, fill, bbox_area, 100 * (fill / bbox_area if bbox_area else 0)))

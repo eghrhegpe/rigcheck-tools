@@ -2344,8 +2344,7 @@ def check_readout_abs_paths(root: Path):
                 continue
             fresh[p.as_posix()] = [st.st_size, st.st_mtime_ns, list(res) if res else None]
         os.makedirs(cdir, exist_ok=True)
-        with open(cpath, "w", encoding="utf-8") as f:
-            json.dump({"sig": prefix_sig, "files": fresh}, f)
+        write_json(cpath, {"sig": prefix_sig, "files": fresh})
     except OSError:
         pass
     return bad
@@ -4042,3 +4041,4 @@ if __name__ == "__main__":
             sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
         sys.exit(run_fast(_here.parent, _here, since=rev))
     sys.exit(main_rc(_here.parent, _here))
+from proc_io import write_json  # noqa: E402

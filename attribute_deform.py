@@ -29,6 +29,7 @@ import argparse
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 REST_DEG = 45.0
 
@@ -140,9 +141,7 @@ def analyze(glb_path, anim_path=None, rot_path=None, top_n=10, output_json=False
 
     if output_json:
         out_path = glb_path.replace(".json", "_attrib.json")
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump({"gate_mm": gate, "rest_deg": REST_DEG, "results": results},
-                      f, ensure_ascii=False, indent=2)
+        write_json(out_path, {"gate_mm": gate, "rest_deg": REST_DEG, "results": results}, indent=2)
         print(f"JSON → {out_path}")
 
 

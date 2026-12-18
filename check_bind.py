@@ -16,6 +16,7 @@ import json
 import sys
 
 import bpy
+from proc_io import write_json  # noqa: E402
 
 
 def parse_argv(argv):
@@ -104,9 +105,7 @@ def main(argv=None):
     print(f"UNBOUND_MESHES {bad}")
     if out_path:
         try:
-            with open(out_path, "w", encoding="utf-8") as f:
-                json.dump({"records": recs, "unbound": bad}, f, ensure_ascii=False, indent=1)
-                f.write("\n")
+            write_json(out_path, {"records": recs, "unbound": bad}, indent=1, newline=True)
             print(f"BIND_JSON → {out_path}")
         except OSError as e:
             print(f"BIND_JSON_FAILED {e}")

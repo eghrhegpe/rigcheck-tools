@@ -39,6 +39,7 @@ from mathutils.bvhtree import BVHTree
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv
 from core.view_cam import new_ortho_camera, place_cam, view_setup
@@ -156,8 +157,7 @@ def probe(src, outdir, tag, dirs=12, codes=None, render=False, zup=True):
 
     os.makedirs(outdir, exist_ok=True)
     path = os.path.join(outdir, "%s_backface.json" % tag)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    write_json(path, out, indent=1)
 
     for k, v in out["groups"].items():
         print("BF %-8s %6d 面 %10.1f mm² 外露 %.1f%% 外露却背面(面积加权) %s"
@@ -256,8 +256,7 @@ def pair_probe(src, faces_json, outdir, tag, reach_mm=6.0):
            "rows": rows if len(rows) <= 600 else rows[:600]}
     os.makedirs(outdir, exist_ok=True)
     path = os.path.join(outdir, "%s_pair.json" % tag)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(res, f, ensure_ascii=False, indent=1)
+    write_json(path, res, indent=1)
     print("PP %-10s %4d 面 | 正前方有配对 %4d (%.1f%%) | 其中反向 %4d (%.1f%%) | 间距 p50 %s / p90 %s mm"
           % (tag, len(rows), len(near), 100.0 * len(near) / max(len(rows), 1),
              len(oppo), 100.0 * len(oppo) / max(len(rows), 1),

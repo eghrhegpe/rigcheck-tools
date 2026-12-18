@@ -38,6 +38,7 @@ from riglib import clear_pose, mesh_children, rest_coords  # noqa: E402  （R9-F
 from core.mesh_scan import mesh_dom_scan  # noqa: E402
 from core.eval import vert_array  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 
 def main():
@@ -397,8 +398,7 @@ def main():
         bpy.ops.wm.save_as_mainfile(filepath=str(o["out"]))
         print(f"SAVED {o['out']}")
     if o.get("report"):
-        with open(o["report"], "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=1)
+        write_json(o["report"], report, indent=1)
         print(f"REPORT {o['report']}")
     return 0
 

@@ -27,6 +27,7 @@ except ImportError:  # 纯函数测试（系统 python）
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
 
@@ -103,8 +104,7 @@ def main(argv=None):
     for c, p, n in r["bad"]:
         print("SKCHK BAD %-22s <- %-20s verts=%d" % (c, p, n))
     if o["out"]:
-        with open(o["out"], "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(o["out"], r, indent=1)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from pose import pose_util
 import edge_metrics as em
@@ -648,8 +649,7 @@ if preview:
             _cap["max_obj"] = str(_cap.get("max_obj") or "").replace("_PREVIEW", "")
             report["captions"]["expected"] = em.caption(_cap, "预期(%s+%d环)" % (obj_name, cuts))
 
-with open(os.path.join(outdir, tag + "_metrics.json"), "w", encoding="utf-8") as f:
-    json.dump(report, f, ensure_ascii=False, indent=2)
+write_json(os.path.join(outdir, tag + "_metrics.json"), report, indent=2)
 print("METRICS", os.path.join(outdir, tag + "_metrics.json"))
 pose_util.unmute_all()
 print("DONE")

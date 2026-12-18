@@ -16,6 +16,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from proc_io import write_json  # noqa: E402
 
 # 参数只有三种：位置参数 root、`--dry-run`、`--json <path>`。别用「过滤掉 -- 开头的」
 # 来取位置参数——`--json` 的值本身不以 `--` 开头，会被当成 root（实测踩过：
@@ -80,9 +81,7 @@ def main() -> int:
             continue
         if not DRY_RUN:
             data["files"] = files
-            with open(aj, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-                f.write("\n")
+            write_json(aj, data, indent=2, newline=True)
         changed += 1
         entries.append({"asset_json": str(aj.relative_to(ROOT)), "dry_run": DRY_RUN,
                         "slots": ["files.blend", "files.glb"], "applied": not DRY_RUN})

@@ -27,6 +27,7 @@ from mathutils import Euler, Vector
 # 原来这里多剥了一层目录，插进来的是仓库根而不是 _rigcheck，只有 cwd 恰好对时
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.eval import eval_mesh_world_array  # noqa: E402
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
@@ -649,8 +650,7 @@ def main():
         "named_pose_skipped": len([r for r in pose_results if r.get("skipped")]),
         "named_pose_blocked": named_blocked,
     }
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=1)
+    write_json(args.out, report, indent=1)
 
     print(f"ASSET {arm.name} height={height:.3f}m gate={gate_mm:.1f}mm poses={len(results)}")
     print(f"FAILED_POSES {report['failed_poses']} / {len(results)}  （旧口径：任一条边超 gate）")

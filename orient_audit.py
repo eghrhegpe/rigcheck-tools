@@ -49,6 +49,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 ORIENT_REV = 2
 JUNCTION_EPS_MM = 0.1      # 仅记录用：交汇点候选与顶点的最近距离（不参与分类）
@@ -753,8 +754,7 @@ def main(argv=None):
     else:
         r = audit(path, evidence=int(kv.get("evidence", 8) or 8), faces_out=_fo)
     if kv.get("json"):
-        with open(kv["json"], "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(kv["json"], r, indent=1)
     # `--faces-json` 曾经**只当开关用**：给了 `-faces-json out.json` 也不写那个文件，
     # 逐面码只跟着 `--json` 一起落盘。名字写着路径、行为却是布尔，属于同一类
     # 「名不副实」问题（矩阵 §5.8 第三条）。现在两种用法都认：
@@ -765,8 +765,7 @@ def main(argv=None):
         payload = {"file": r.get("file"), "orient_rev": r.get("orient_rev"),
                    "mode": r.get("mode"), "faces": r.get("faces"),
                    "classes": r.get("classes"), "face_codes": r.get("face_codes")}
-        with open(_fj, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False)
+        write_json(_fj, payload)
         print("逐面码 → %s" % _fj)
     c = r["classes"]
     print("ORIENT %s：%d 面 / %d 件" % (os.path.basename(path), r["faces"], r["components"]))

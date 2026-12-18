@@ -20,6 +20,7 @@ import mathutils
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 from riglib import pose_by_world, measure_poses, pick_arm_by_meshes, poses_of  # noqa: E402  （唯一实现在 riglib.py）
 from core.xform import world_rot  # noqa: E402
 from core.pose_roundtrip import skin_meshes, pose_roundtrip_glb  # noqa: E402
@@ -75,8 +76,7 @@ def main():
             "cut_edges": n_cut,
             "verts": {"before": v0, "after": v1}, "faces": {"before": f0, "after": f1},
             "edges": {"before": e0, "after": e1}, "poses": rows}
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+    write_json(out, data, indent=1)
     for r in rows:
         if r.get("missing"):
             print("CUT %-17s 缺骨" % r["bone"]); continue

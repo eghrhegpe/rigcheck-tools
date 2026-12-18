@@ -22,6 +22,7 @@ import bpy
 
 import os as _rcu_os, sys as _rcu_sys  # noqa: E402  （R9-F2 同款：脚本目录进 sys.path）
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
@@ -60,8 +61,7 @@ def main() -> int:
 
     print(f"TEX_SUMMARY images={len(rows)} missing={len(missing)}")
     if out:
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump({"images": rows, "missing": missing}, f, ensure_ascii=False, indent=1)
+        write_json(out, {"images": rows, "missing": missing}, indent=1)
         print(f"report → {out}")
     return 0 if not missing else 2
 

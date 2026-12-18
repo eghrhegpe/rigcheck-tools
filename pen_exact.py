@@ -18,6 +18,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from proc_io import write_json  # noqa: E402
 
 argv = _argv()
 outd = argv[0]
@@ -100,6 +101,8 @@ for nm, a, b in (("抬腿", 12, 12 + ramp), ("保持", 12 + ramp, 12 + ramp + ho
               % (nm, a, b, max(c["max_mm"] for c in rs), max(c["n"] for c in rs),
                  len(act), len(rs), sum(c["n"] for c in rs)))
 print("EXACT_PEAK f=%d max=%.2fmm n=%d deg=%.0f" % (best[0], best[1], best[2], float(z["deg"][0])))
-with open(os.path.join(outd, "exact.json"), "w", encoding="utf-8") as fh:
-    json.dump({"deg": float(z["deg"][0]), "step": step,
-               "peak": {"f": best[0], "max_mm": best[1], "n": best[2]}, "curve": curve}, fh, indent=1)
+write_json(
+    os.path.join(outd, "exact.json"),
+    {'deg': float(z['deg'][0]), 'step': step, 'peak': {'f': best[0], 'max_mm': best[1], 'n': best[2]}, 'curve': curve},
+    indent=1,
+)

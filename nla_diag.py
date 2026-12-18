@@ -13,6 +13,7 @@ from collections import Counter
 import os as _rcu_os, sys as _rcu_sys
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from rigcheck_util import parse_kv_argv as opts, repo_rel  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from proc_io import write_json  # noqa: E402
 
 
 def main():
@@ -73,8 +74,7 @@ def main():
             "channels_top": prefixes.most_common(12),
         })
 
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(rep, f, ensure_ascii=False, indent=1)
+    write_json(out, rep, indent=1)
     print("NLA diag →", out)
     # 控制台摘要
     for a in rep["armatures"]:

@@ -29,6 +29,7 @@ from rigcheck_util import ensure_utf8_stdio, GATE_HEIGHT_RATIO
 ensure_utf8_stdio()
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from glb import glb_gate as _gg    # 容器 + accessor 唯一实现（glbchunk）
 
 AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
@@ -368,8 +369,7 @@ def main(argv=None):
               f"{r['rest_mm']:>7.1f}{'是' if r['cross_shell'] else '否':>5}{r['weight_gap']:>8.2f}  "
               f"{r['w0'][0][0] if r['w0'] else '-'} / {r['w1'][0][0] if r['w1'] else '-'}")
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(a.out, res, indent=1)
         print(f"\n写出 {a.out}")
     return 0
 

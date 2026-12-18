@@ -28,6 +28,7 @@ import sys
 import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
 
@@ -262,8 +263,7 @@ def main():
                 "fingers_visual": {"png": g3_txt if os.path.isabs(g3_txt) else None},
             },
         }
-        with open(json_out, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
+        write_json(json_out, doc, indent=1)
         print(f"json → {json_out}")
     return 0
 

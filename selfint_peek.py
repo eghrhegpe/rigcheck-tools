@@ -36,6 +36,7 @@ from collections import defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from part.part_peek import analyze, load_mesh  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel  # noqa: E402
 
@@ -519,8 +520,7 @@ def main():
                   f"两端到面 {a['side_a']}/{a['side_b']}m）")
         results.append(r)
     if json_out:
-        with open(json_out, "w", encoding="utf-8") as f:
-            json.dump(results if len(results) > 1 else results[0], f, ensure_ascii=False, indent=1)
+        write_json(json_out, results if len(results) > 1 else results[0], indent=1)
         print(f"\njson → {json_out}")
     return 0
 

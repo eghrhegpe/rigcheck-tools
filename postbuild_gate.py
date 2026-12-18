@@ -27,6 +27,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
@@ -96,8 +97,7 @@ def main(argv):
             if isinstance(sv, dict) and "max_mm" in sv:
                 worst[grp] = max(worst.get(grp, 0.0), sv["max_mm"])
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=1)
+        write_json(a.json, doc, indent=1)
 
     detail = " ".join("%s=%.1fmm" % (g, v) for g, v in sorted(worst.items()))
     if bad:

@@ -37,6 +37,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv
 from core.mesh_io import load_probe_obj as load_obj
@@ -154,8 +155,7 @@ def main():
             line += " %s 均 %.3f 亮%% %.0f |" % (k, a.get("mean", -1), 100 * a.get("frac_gt_0.3", 0))
         print(line)
 
-    with open(os.path.join(outdir, "%s_sweep.json" % tag), "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(outdir, "%s_sweep.json" % tag), out, indent=1)
     print("AO → %s" % os.path.join(outdir, "%s_sweep.json" % tag))
     return 0
 

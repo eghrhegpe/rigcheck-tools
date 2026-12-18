@@ -19,6 +19,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 
 import measure_metrics as mm  # noqa: E402
 from pose import pose_sweep as ps    # noqa: E402
@@ -95,8 +96,7 @@ def main():
            "min_edges_mm": list(MIN_EDGES_MM)}
     p = Path(o["out"])
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    write_json(p, out, indent=1)
     print("RULER %s rig=%s bbone_multi=%d poses=%d -> %s"
           % (o["asset"], arm.name, multi, len(rows), p))
     for row in rows:

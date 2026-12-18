@@ -22,6 +22,7 @@ import sys
 REV = "manifest-v1"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from paths_hash import sha16_file as sha16  # noqa: E402
 
 
@@ -150,8 +151,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "build":
         m = build(a.summary, a.buried, a.obj, a.si, {"dataset": a.dataset} if a.dataset else None)
-        with open(a.out, "w", encoding="utf-8") as f:
-            json.dump(m, f, ensure_ascii=False, indent=2)
+        write_json(a.out, m, indent=2)
         r = verify(m)
         print("manifest built: %s  verify=%s" % (a.out, "OK" if r["ok"] else r["issues"]))
         return 0 if r["ok"] else 1

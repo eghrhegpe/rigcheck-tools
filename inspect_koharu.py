@@ -1,6 +1,10 @@
 """用 blender -b 体检鞍马小春四边面版：拓扑统计 + 灰模三视角渲染。"""
 import bpy, bmesh, json, os, math
+import sys
 from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 D = os.environ.get("KOHARU_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "千恋万花-鞍马小春")
@@ -83,8 +87,7 @@ for obj in meshes:
     })
     bm.free()
 
-with open(REPORT, 'w', encoding='utf-8') as f:
-    json.dump(report, f, ensure_ascii=False, indent=2)
+write_json(REPORT, report, indent=2)
 print('REPORT ' + REPORT, flush=True)
 for o in report['objects']:
     print('OBJ', o['name'], 'verts', o['verts'], 'faces', o['faces'], 'face_dist', o['face_vertices'],

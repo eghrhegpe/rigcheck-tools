@@ -18,6 +18,7 @@ Rigify 生成骨架里第一根是 `root`（还有 VIS_* 辅助骨），顶点�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import bpy
 import sys
@@ -102,8 +103,7 @@ doc["same_side_pairs"] = [{"pair": b, "side": s, "wL": wl, "wR": wr}
                           for b, s, wl, wr in same_side_pairs]
 
 if out:
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(out, doc, indent=1)
 
 print("MID_X", round(mid, 4))
 print("LABEL_VS_WEIGHT_MISMATCH", doc["label_vs_weight_mismatch"])

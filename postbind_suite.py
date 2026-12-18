@@ -32,6 +32,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.join(HERE, "run.py")
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 
@@ -272,8 +273,7 @@ def main(argv=None) -> int:
            "qa_verdict": vm.from_suite({"stages": results}),
            "scope": scope, "scope_issues": scope_issues,
            "stages": results, "fatal": [r["id"] for r in fatal], "warn": [r["id"] for r in warn]}
-    with open(os.path.join(out, "suite.json"), "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(out, "suite.json"), doc, indent=1)
 
     lines = ["# 绑定后回归：%s" % os.path.basename(a.blend), "",
              "| 阶段 | 级别 | 判 | 秒 | 说明 |", "| --- | --- | --- | --- | --- |"]

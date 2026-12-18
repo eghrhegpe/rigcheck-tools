@@ -21,6 +21,7 @@ import bpy
 
 # Blender 的 -P 不会把脚本目录放进 sys.path，直跑时 core/ 会 import 不到
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 
 from core import actiongate_blender
@@ -125,8 +126,7 @@ def main():
               % (d["obj"], d.get("tiny_islands", "-"), d.get("zero_faces", "-"),
                  "（整件退化）" if d.get("all_degenerate") else ""))
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(stats, f, ensure_ascii=False, indent=1)
+        write_json(a.json, stats, indent=1)
     print("__FIX_RC__=0")
     raise SystemExit(0)
 

@@ -24,6 +24,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from riglib import clear_pose, mesh_children, neutralize_double_deform, pick_armature, rest_coords  # noqa: E402
 from rigcheck_util import argv_after_ddash, components  # noqa: E402  （并查集唯一实现，计数自己 bincount）
 from core.weight import ensure_group  # noqa: E402
@@ -183,10 +184,11 @@ def main():
 
     clear_pose(arm, keep_mode=True)   # 只清姿态，不改 rotation_mode（本脚本不写 euler，且结果会存盘）
     if args.report:
-        with open(args.report, "w", encoding="utf-8") as f:
-            json.dump(dict(generated=datetime.now().astimezone().isoformat(timespec="seconds"),
-                           mesh=me.name, verts=N, segments=args.segments,
-                           chains=created), f, ensure_ascii=False, indent=1)
+        write_json(
+            args.report,
+            dict(generated=datetime.now().astimezone().isoformat(timespec='seconds'), mesh=me.name, verts=N, segments=args.segments, chains=created),
+            indent=1,
+        )
         print("report →", args.report)
     if args.out:
         for a in bpy.data.actions:

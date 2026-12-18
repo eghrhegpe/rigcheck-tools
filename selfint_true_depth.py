@@ -67,6 +67,7 @@ if _HERE not in sys.path:
 _PARTS = os.path.join(_HERE, "part")
 if _PARTS not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
+from proc_io import write_json  # noqa: E402
 
 from core.cli import parse_probe_args as parse_kv_argv
 from paths_hash import sha16_file as _sha16  # noqa: E402
@@ -661,8 +662,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
             w.writeheader()
             for r in vrows:
                 w.writerow(r)
-        with open(os.path.join(outdir, "true_depth_summary.json"), "w", encoding="utf-8") as f:
-            json.dump(summ, f, ensure_ascii=False, indent=2)
+        write_json(os.path.join(outdir, "true_depth_summary.json"), summ, indent=2)
         with open(os.path.join(outdir, "buried_vertices.csv"), "w", encoding="utf-8", newline="") as f:
             cols = ["vertex", "source_part", "target_shell", "dist_mm", "winding",
                     "inside_p", "inside_n", "x_mm", "y_mm", "z_mm"]

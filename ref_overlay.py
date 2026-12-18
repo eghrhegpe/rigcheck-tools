@@ -33,6 +33,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw
 import limits as LIM
+from proc_io import write_json  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILL = (255, 0, 255)
@@ -511,8 +512,7 @@ def main(argv):
         p_ = {"W": W_, "H": H_, "h_ref_px": ry1 - ry0,
               "cx_px": cx_px_, "bottom_px": bottom_px_, "view": view,
               "facing_front": ap.get("front", "")}
-        with open(pf, "w", encoding="utf-8") as f:
-            json.dump(p_, f)
+        write_json(pf, p_)
         cmd = [bl, "--factory-startup", "-b", "--python",
                os.path.join(HERE, "ref_overlay_render.py"), "--",
                "--model", os.path.abspath(glb), "--params", pf, "--out", mask_png]
@@ -687,8 +687,7 @@ def main(argv):
         "reading": ("IoU/分带/宽度误差只做同资产横向比较（换版本/换立绘/换对齐），"
                     "没有绝对合格线；controls 两项决定该指标在本资产是否失敏"),
     }
-    with open(out_json, "w", encoding="utf-8") as f:
-        json.dump(res, f, ensure_ascii=False, indent=2)
+    write_json(out_json, res, indent=2)
 
     print(f"IoU={res['iou']:.4f}  躯干带宽度误差 均 {torso_err_mean:.1%} / 峰 {torso_err_max:.1%}  "
           f"长宽比 模型/设定图 = {res['aspect_ratio_model_over_ref']}")

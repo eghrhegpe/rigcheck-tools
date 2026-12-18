@@ -168,8 +168,7 @@ def main():
         "bbox": b,
         "joints": {k: [round(c, 5) for c in v] for k, v in sorted(world.items())},
     }
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(joints, f, indent=2, ensure_ascii=False)
+    write_json(out_path, joints, indent=2)
     print(f"[smart_joints] {len(world)} 关节 -> {out_path}")
     for n in need:
         j = world[n]
@@ -181,3 +180,4 @@ if __name__ == "__main__":
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     main()
+from proc_io import write_json  # noqa: E402

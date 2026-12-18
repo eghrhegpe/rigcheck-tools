@@ -29,6 +29,7 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from cdp_harness import cdp_session, free_port, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
 import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
@@ -532,8 +533,7 @@ def main():
     report["ok"] = all(c["ok"] for c in report["checks"])
 
     if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(report, f, ensure_ascii=False, indent=2)
+        write_json(a.json, report, indent=2)
         print(f"[contract_check] 报告 {a.json}")
     print("[contract_check] " + ("✅ 全通过" if report["ok"] else "❌ 有未通过项"))
     return 0 if report["ok"] else 1

@@ -21,6 +21,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 
@@ -218,6 +219,5 @@ for side, jside in HANDS:
     result["left" if side == "_l" else "right"] = out_side
     bpy.data.objects.remove(cam)
 
-with open(OUT, "w", encoding="utf-8") as fh:
-    json.dump(result, fh, indent=2, ensure_ascii=False)
+write_json(OUT, result, indent=2)
 print(f"[smart_fingers] saved {OUT}")

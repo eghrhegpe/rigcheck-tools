@@ -30,6 +30,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 import selfint_peek as SI  # noqa: E402
 
 THIN_P5_MM = 0.4          # 树脂/SLA 结构壁下限；FDM 需 1.2mm，读者自行上调
@@ -232,8 +233,7 @@ def main(argv=None):
     print(render(r))
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(a.json, r, indent=1)
         print(f"json → {a.json}")
     return 0 if r["verdict"]["render"] == "PASS" else 1
 

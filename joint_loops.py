@@ -42,6 +42,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 
 import obj_facing as OF  # noqa: E402  取点/轴向口径与朝向判据同源，别各量一遍
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
@@ -321,8 +322,7 @@ def main(argv=None):
     r = analyze(src, assume_apose=a.assume_apose)
     if a.json_out:
         os.makedirs(os.path.dirname(os.path.abspath(a.json_out)), exist_ok=True)
-        with open(a.json_out, "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(a.json_out, r, indent=1)
         print(f"JSON      : {a.json_out}")
     print(render(r))
     return 0 if r.get("ok") else 1

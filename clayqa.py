@@ -33,6 +33,7 @@ import sys
 
 import numpy as np
 from PIL import Image
+from proc_io import write_json  # noqa: E402
 
 BG_TOL = 18          # 与角落背景色的 RGB 距离阈值
 HOLE_MIN_PX = 100    # 剪影内「看得出」的透光洞下限（像素）
@@ -215,8 +216,7 @@ def main(argv=None):
     r["columns"] = COLUMNS
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(r, f, ensure_ascii=False, indent=1)
+        write_json(a.json, r, indent=1)
         print(f"json → {a.json}")
     return 0
 

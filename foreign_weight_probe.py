@@ -31,6 +31,7 @@ import sys
 import numpy as np
 
 from rig import rig_health as rh
+from proc_io import write_json  # noqa: E402
 
 HAND_FAMS = ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb",
              "手首", "掌", "人指", "中指", "薬指", "小指", "親指")
@@ -317,8 +318,7 @@ def main():
                  ", ".join("%s:%.2f" % (n, v) for n, v in m["top_foreign"]) or "-"))
     dest = os.environ.get("FOREIGN_OUT")
     if dest:
-        with open(dest, "w", encoding="utf-8") as fh:
-            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        write_json(dest, rep, indent=1)
         print("  JSON %s" % dest)
     return 0
 

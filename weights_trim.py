@@ -39,6 +39,9 @@ import sys
 import bpy
 import bmesh
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
+
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 if not argv:
     sys.stderr.write("usage: weights_trim.py -- <out.blend> [STRATEGY=..] [EPS=..] [RELAX=..] [REPORT=..]\n")
@@ -243,8 +246,7 @@ print("WEIGHTS_TRIM", json.dumps(rep, ensure_ascii=False))
 
 if REPORT:
     os.makedirs(os.path.dirname(REPORT) or ".", exist_ok=True)
-    with open(REPORT, "w", encoding="utf-8") as f:
-        json.dump(rep, f, ensure_ascii=False, indent=2)
+    write_json(REPORT, rep, indent=2)
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out_path))
 print("SAVED", os.path.abspath(out_path))

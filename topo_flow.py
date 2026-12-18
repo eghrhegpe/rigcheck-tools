@@ -28,6 +28,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 
 from core import quadq  # noqa: E402
 from core import verdict as V  # noqa: E402
@@ -231,8 +232,7 @@ def main(argv=None):
             worst = r["verdict"]
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)) or ".", exist_ok=True)
-        with open(a.json, "w", encoding="utf-8") as fh:
-            json.dump(out if len(out) > 1 else out[0], fh, ensure_ascii=False, indent=1)
+        write_json(a.json, out if len(out) > 1 else out[0], indent=1)
         if not a.quiet:
             print(f"json → {a.json}")
     return V.emit(worst, n=len(out), files=[r["file"] for r in out])

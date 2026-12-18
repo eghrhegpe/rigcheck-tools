@@ -18,6 +18,7 @@ import time
 import uuid
 from collections import OrderedDict
 from queue import Empty, Queue
+from proc_io import write_json  # noqa: E402
 
 
 class JobQueue:
@@ -187,8 +188,7 @@ class JobQueue:
             recs.append(snap)
         tmp = self._persist_path + f".tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"version": 1, "jobs": recs}, f, ensure_ascii=False)
+            write_json(tmp, {"version": 1, "jobs": recs})
             os.replace(tmp, self._persist_path)
         except OSError as e:
             print(f"[jobs] 状态落盘失败 {self._persist_path}: {e}", flush=True)

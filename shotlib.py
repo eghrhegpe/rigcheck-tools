@@ -21,6 +21,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 直跑/被 -P 加载时都能找到仓内模块
+from proc_io import write_json  # noqa: E402
 from img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe（2026-12-12，断 2 元环）
     coverage, foreground_mask, framed, assert_framed, blank_cover,
     assert_not_blank, assert_sequence_samples,
@@ -581,8 +582,7 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     doc["entries"] = sorted(entries, key=lambda x: x.get("file", ""))
     # 顶层取「全部条目都为真」：只要混进一张迭代图，整份清单就不再是验收清单。
     doc["acceptance"] = all(bool(x.get("acceptance", True)) for x in doc["entries"])
-    with open(fp, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(fp, doc, indent=1)
     return fp
 
 

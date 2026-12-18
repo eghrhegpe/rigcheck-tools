@@ -14,6 +14,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import repo_rel  # noqa: E402
 from mesh import mesh_topology    # noqa: E402
 
@@ -96,8 +97,7 @@ def main():
 
     if out:
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(rows, f, ensure_ascii=False, indent=1)
+        write_json(out, rows, indent=1)
         print(f"json → {out}")
     return 0
 

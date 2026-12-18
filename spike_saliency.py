@@ -38,6 +38,7 @@ except ModuleNotFoundError:                       # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 
 import measure_metrics as mm                      # noqa: E402
 import saliency as sl                             # noqa: E402
@@ -144,8 +145,7 @@ def main(argv=None):
     res = run(part, bone, ax, az, o.get("attach"), engine=eng)
     jp = o.get("json")
     if jp:
-        with open(jp, "w", encoding="utf-8") as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
+        write_json(jp, res, indent=1)
         print("SPIKE json -> %s" % jp)
     return 0
 

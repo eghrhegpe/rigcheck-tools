@@ -12,6 +12,7 @@ import bpy, os, sys, json
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from riglib import import_model, pick_biggest_mesh, rest_coords, xform  # noqa: E402  （主网格挑选唯一实现；import_model 导入收口 2026-12-02）
 
@@ -80,6 +81,5 @@ rep = [analyze(f) for f in FILES]
 for r in rep:
     print(json.dumps(r, ensure_ascii=False))
 outp = os.path.join(ROOT, ".work/asset_rig_frame_check.json")
-with open(outp, "w", encoding="utf-8") as fh:
-    json.dump(rep, fh, ensure_ascii=False, indent=1)
+write_json(outp, rep, indent=1)
 print("WROTE", outp)

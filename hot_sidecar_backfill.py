@@ -22,6 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, read_json  # noqa: E402
 
 ensure_utf8_stdio()
@@ -76,8 +77,7 @@ def write_sidecar(shots_dir: str, stem: str, facing_label: str, source: str) -> 
         "blender_axis": f"{fx:+d}X {fy:+d}Y",
     }
     path = os.path.join(shots_dir, stem + "_facing.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(body, f, ensure_ascii=False, indent=2)
+    write_json(path, body, indent=2)
     return None
 
 

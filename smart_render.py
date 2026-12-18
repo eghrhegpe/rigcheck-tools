@@ -24,6 +24,7 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from core.obj_import import import_obj_welded  # noqa: E402
@@ -120,6 +121,5 @@ bbox = {
     "margin": MARGIN, "res": RES, "yaw": YAW_DEG,
     "source": os.path.abspath(IN),
 }
-with open(os.path.join(OUTDIR, "bbox.json"), "w", encoding="utf-8") as f:
-    json.dump(bbox, f, indent=2, ensure_ascii=False)
+write_json(os.path.join(OUTDIR, "bbox.json"), bbox, indent=2)
 print(f"[smart_render] bbox.json -> {OUTDIR}")

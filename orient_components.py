@@ -41,6 +41,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 import orient_audit as OA                      # noqa: E402  唯一拓扑分类源
 from core import quad_oriented as QO           # noqa: E402  双层面 / k 分级 / jacobian
@@ -348,8 +349,7 @@ def main(argv=None):
         o = os.path.abspath(kv["json"])
         os.makedirs(os.path.dirname(o) or ".", exist_ok=True)
         payload = out[0] if len(out) == 1 else {"results": out}
-        with open(o, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=1)
+        write_json(o, payload, indent=1)
         print("    → %s" % o)
     return 0
 

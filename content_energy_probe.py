@@ -22,6 +22,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 def measure(path: str) -> dict | None:
     try:
         geo = load_glb_largest_geometry(path)
@@ -76,8 +77,7 @@ def main(argv=None) -> int:
               f"{r['top5_energy']*100:10.1f}%{r['flat_area']*100:9.0f}%")
     if a.json_out:
         import json
-        with open(a.json_out, "w", encoding="utf-8") as f:
-            json.dump(rows, f, ensure_ascii=False, indent=1)
+        write_json(a.json_out, rows, indent=1)
         print("json:", a.json_out)
     return 0
 

@@ -30,6 +30,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402
@@ -488,8 +489,7 @@ def main():
         "bone_len_mm": round(blen_mm, 1), "disp_ratio": round(ratio, 3), "defect": verdict,
     }
     jp = os.path.join(outdir, f"{tag}.json")
-    with open(jp, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    write_json(jp, out, indent=1)
     print(f"JSON {jp}")
     print("判词:", verdict)
     return 4 if static else (1 if contam else 0)

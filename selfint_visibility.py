@@ -42,6 +42,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 from core.cli import parse_probe_args as parse_kv_argv
 
@@ -130,8 +131,7 @@ def analyze(obj, clusters_json, *, outdir=None, min_depth_mm=13.0, all_clusters=
     )
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        with open(os.path.join(outdir, "visibility.json"), "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=2)
+        write_json(os.path.join(outdir, "visibility.json"), out, indent=2)
     return out
 
 

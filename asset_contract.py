@@ -26,6 +26,7 @@ import bpy
 import bmesh
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import verdict_map as qa  # noqa: E402  六档 QA 结论（docs/1157，additive）
 from core.bmesh_islands import bm_face_islands  # noqa: E402
@@ -352,8 +353,7 @@ def main():
                    "tiny_allow": a.tiny_allow, "skip_transforms": a.skip_transforms,
                    "report_only": a.report_only}
         payload["qa_verdict"] = qa.from_contract(payload)
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=1)
+        write_json(a.json, payload, indent=1)
 
     # 哨兵：只有走完五项 + JSON 写出后才会打印。调用侧解析这一行，比 Blender 退出码可靠
     # （脚本异常若被 try/except 吞掉，进程仍会退 0）。

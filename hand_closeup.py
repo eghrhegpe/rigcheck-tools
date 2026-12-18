@@ -28,6 +28,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 
 try:                              # 纯 Python 下 import 即失败：空参调用要能干净退出
     import bpy                    # noqa: E402
@@ -152,8 +153,7 @@ def main():
         print("HC %s side=%s center=%s ortho=%.4f mm/px=%.3f" %
               (tag, sname, tuple(round(float(v), 3) for v in c), ortho, ortho / res * 1000))
     jp = o.get("json") or os.path.join(outdir, "%s_hand.json" % tag)
-    with open(jp, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    write_json(jp, manifest, indent=1)
     print("HC DONE %d 张 → %s" % (len(out), jp))
     return 0
 

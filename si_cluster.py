@@ -102,6 +102,7 @@ def _cluster_points(points, radius):
     for i in range(n):
         groups[uf.find(i)].append(i)
     return [g for _, g in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
+from proc_io import write_json  # noqa: E402
 
 
 # 公共别名：selection_atlas 的深穿簇复用这一份实现（唯一实现源，不另抄并查集/网格哈希）。
@@ -421,8 +422,7 @@ def write_outputs(r, outdir):
     paths["spatial_clusters"] = p
 
     p = os.path.join(outdir, "cluster_evidence.json")
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(r, f, ensure_ascii=False, indent=1)
+    write_json(p, r, indent=1)
     paths["cluster_evidence"] = p
     return paths
 

@@ -15,6 +15,7 @@ import trimesh
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 from core.mesh_io import load_glb_largest_geometry  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
@@ -94,8 +95,7 @@ def main(argv=None) -> int:
         "faces": int(len(idx)),
         "skinning": "not_carried（静态件，需按 vmapping 重映射权重才能做绑定件）",
     }
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(out_dir, "manifest.json"), manifest, indent=1)
 
     print(f"产出 {out_dir}")
     print(f"  原件 sha256 未变（{before[:12]}…）")

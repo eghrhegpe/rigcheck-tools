@@ -5,6 +5,7 @@
 import bpy, json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from riglib import rest_coords  # noqa: E402
 
@@ -44,5 +45,4 @@ if thick:
            "forearm_start_x": forearm_start, "wrist_x": wrist_x,
            "profile": prof}
     print("ARM_PROF", json.dumps(out, ensure_ascii=False))
-    with open(os.path.join(ROOT,"arm_profile.json"),"w",encoding="utf-8") as f:
-        json.dump(out,f,ensure_ascii=False,indent=1)
+    write_json(os.path.join(ROOT,"arm_profile.json"), out, indent=1)

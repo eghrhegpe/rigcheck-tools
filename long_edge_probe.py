@@ -17,6 +17,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 from riglib import pick_arm_by_meshes  # noqa: E402
 
 from pose import pose_sweep as ps    # noqa: E402
@@ -79,8 +80,7 @@ def main():
             "long_edges_top": rows[:40], "long_count": len(rows),
             "cross_part_dupes": {"n": len(cross), "sample": cross[:10]}}
     out = Path(o["out"]); out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+    write_json(out, data, indent=1)
 
     for n, p in sorted(parts.items()):
         print("LONGE %-14s v%-6d e%-6d p50 %5.1fmm p99 %5.1fmm max %6.1fmm  >25mm %-5d >50mm %d"

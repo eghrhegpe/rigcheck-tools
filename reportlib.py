@@ -9,6 +9,7 @@
 注意：emit 不改变 payload 内容，只统一「打印 + 落盘」这件事。
 """
 import json
+from proc_io import write_json  # noqa: E402
 
 LAYERS = ("provenance", "coverage", "bind", "contract", "semantic", "behavior")
 STDOUT_LIMIT = 1600
@@ -26,8 +27,7 @@ def emit(tag, payload, out=None, limit=STDOUT_LIMIT):
     txt = json.dumps(payload, ensure_ascii=False)
     print(tag, txt if limit is None else txt[:limit])
     if out:
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=1)
+        write_json(out, payload, indent=1)
     return payload
 
 

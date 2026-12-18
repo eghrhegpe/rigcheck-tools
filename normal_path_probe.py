@@ -44,6 +44,7 @@ CULL = ["0"]       # 背面剔除开关（--cull 1 时开；双面着色会翻�
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from proc_io import write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv
 from core.mesh_io import load_probe_obj as load_obj
@@ -181,8 +182,7 @@ def main():
               % (name, s.get("p50"), s.get("p95"), s.get("max"), s.get("ge90"), s.get("ge150")))
     os.makedirs(outdir, exist_ok=True)
     path = os.path.join(outdir, "%s_normal_path.json" % tag)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(res, f, ensure_ascii=False, indent=1)
+    write_json(path, res, indent=1)
     print("NP → %s" % path)
     return 0
 

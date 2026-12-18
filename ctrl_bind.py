@@ -15,6 +15,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import bindlab  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
@@ -48,8 +49,7 @@ rep = dict(tag=TAG, cand=CAND, src=SRC, rig=rig_name, rig_bones=len(arm.data.bon
            weld=weld, norm=norm, bind=how, trim=trim, coverage=cov, gate=verdict, out=OUT)
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
 if REPORT:
-    with open(REPORT, "w", encoding="utf-8") as f:
-        json.dump(rep, f, ensure_ascii=False, indent=1)
+    write_json(REPORT, rep, indent=1)
 print("CTRLBIND " + json.dumps({k: v for k, v in rep.items() if k != "coverage"}, ensure_ascii=False))
 print("COVERAGE " + json.dumps({k: cov[k] for k in ("verts", "unweighted", "unweighted_pct", "bones",
                                                     "empty_bones", "thin_bones", "weak_bones")},

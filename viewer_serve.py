@@ -359,9 +359,7 @@ def _g2_apply_verdict(adir, outfit, item_id, state, note=""):
             del log[:-100]                       # 只留最近 100 条，防表无限长
         tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(cj, f, ensure_ascii=False, indent=2)
-                f.write("\n")
+            write_json(tmp, cj, indent=2, newline=True)
             os.replace(tmp, fp)
         except OSError as e:
             try:
@@ -1841,8 +1839,7 @@ def _post_ref_art(h, req):
                     refs.setdefault("views", {})[role] = rel
                     keypath = "views." + role
             tmp = f"{ap}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(aj, f, ensure_ascii=False, indent=2)
+            write_json(tmp, aj, indent=2)
             os.replace(tmp, ap)
             return h._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
                                "registered": True,
@@ -1925,9 +1922,7 @@ def _post_g2_utilization(h, req):
             del log[:-100]
         tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(cj, f, ensure_ascii=False, indent=2)
-                f.write("\n")
+            write_json(tmp, cj, indent=2, newline=True)
             os.replace(tmp, fp)
         except OSError as e:
             try:

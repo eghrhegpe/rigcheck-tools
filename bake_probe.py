@@ -32,6 +32,7 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+from proc_io import write_json  # noqa: E402
 from core.aobake_blender import bake_ao as _shared_bake_ao, build_uv_mesh
 import numpy as np
 
@@ -204,8 +205,7 @@ def main():
         "flipped_px_gt002": round(float((ins > 0.02).mean()), 4),
         "flipped_px_gt005": round(float((ins > 0.05).mean()), 4),
     }
-    with open(os.path.join(outdir, "%s_bake.json" % tag), "w", encoding="utf-8") as f:
-        json.dump(res_d, f, ensure_ascii=False, indent=1)
+    write_json(os.path.join(outdir, "%s_bake.json" % tag), res_d, indent=1)
 
     save_png(d / max(1e-6, float(d.max())), os.path.join(outdir, "%s_ao_diff.png" % tag), res)
     print("BK UV 填充率 %.1f%%（1.0 才算铺满画布）" % (100 * a_all))

@@ -16,6 +16,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file as sha256  # noqa: E402
 from pose import pose_audit    # noqa: E402
 from uv import uv_probe  # noqa: E402
@@ -133,8 +134,7 @@ def main(argv):
            "pose": pose, "bones": bones, "uv": uv,
            "textures": {"count": len(imgs), "images": imgs[:8]}}
     out = a.out or os.path.splitext(a.blend)[0] + ".profile.json"
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, indent=1)
+    write_json(out, doc, indent=1)
     print(f"PROFILE {os.path.basename(a.blend)} shells={shells['count']} "
           f"quad={doc['geometry']['quad_share']:.2f} pose={pose.get('class')} "
           f"uv_islands={uv['islands']} cover={uv['cover']} → {out}")

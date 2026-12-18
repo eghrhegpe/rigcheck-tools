@@ -22,6 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import manifest  # noqa: E402  （checks 提取口径唯一实现：_checks_from_probe）
 from core.verdict import emit  # noqa: E402
@@ -105,9 +106,7 @@ def main():
             cl = read_json(a.clips)
             checks[a.clips_key] = cl
         tmp = f"{a.asset}.tmp.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(asset, f, ensure_ascii=False, indent=1)
-            f.write("\n")
+        write_json(tmp, asset, indent=1, newline=True)
         os.replace(tmp, a.asset)
         print(f"wrote {a.asset}")
 

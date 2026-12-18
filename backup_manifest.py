@@ -32,6 +32,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from blender_path import WORKSPACE_RUNTIME_DIR  # noqa: E402
 from rigcheck_util import sha256_of, SNAPSHOT_BACKUP_DIR  # noqa: E402  （分块读，防大文件爆内存）
 
@@ -159,8 +160,7 @@ def main(argv=None, root=None) -> int:
             st = os.stat(os.path.join(root, rel))
             fresh[rel] = [st.st_size, st.st_mtime_ns, h]
         os.makedirs(cdir, exist_ok=True)
-        with open(cpath, "w", encoding="utf-8") as f:
-            json.dump(fresh, f)
+        write_json(cpath, fresh)
     except OSError:
         pass
     rows.sort()

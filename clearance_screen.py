@@ -51,6 +51,7 @@ if str(_HERE) not in sys.path:
 _PARTS = _HERE / "part"
 if str(_PARTS) not in sys.path:
     sys.path.insert(0, str(_HERE / "part"))
+from proc_io import write_json  # noqa: E402
 
 from core.cli import parse_probe_args as parse_kv_argv
 from paths_hash import sha16_file as _sha16  # noqa: E402
@@ -116,8 +117,7 @@ def load_disk_cache(path, fingerprint):
 def save_disk_cache(path, fingerprint, entries):
     """原子写缓存：先写临时文件再替换，避免半成品文件被下次读进。"""
     tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"fingerprint": fingerprint, "entries": _cache_encode(entries)}, f)
+    write_json(tmp, {"fingerprint": fingerprint, "entries": _cache_encode(entries)})
     os.replace(tmp, path)
 
 
@@ -424,8 +424,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
             save_disk_cache(str(cache_path), fingerprint, base_cache)
         except OSError as exc:
             result["cache"]["disk_save_error"] = str(exc)
-    with open(out / "screen.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
+    write_json(out / "screen.json", result, indent=2)
     return result
 
 
