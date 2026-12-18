@@ -10,6 +10,10 @@
 
 用法：python3 probe_verdict_batch2.py
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 from pathlib import Path
 import ast
 import json
@@ -89,8 +93,7 @@ def is_emit_exit(n):
 
 
 def old_source(rel):
-    r = subprocess.run(["git", "show", "%s:%s" % (BASE, rel)], cwd=ROOT,
-                       capture_output=True, text=True)
+    r = run_capture(["git", "show", "%s:%s" % (BASE, rel)], cwd=ROOT)
     return r.stdout if r.returncode == 0 else None
 
 
@@ -124,8 +127,7 @@ def probe_static():
 
 
 def run(path, args=()):
-    p = subprocess.run([sys.executable, path] + list(args), cwd=ROOT,
-                       capture_output=True, text=True, timeout=300)
+    p = run_capture([sys.executable, path] + list(args), cwd=ROOT, timeout=300)
     return p.returncode, p.stdout
 
 

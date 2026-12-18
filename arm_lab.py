@@ -10,11 +10,11 @@
   <dir>/<stem>/arm.blend, weighted.blend, poses/*, report.txt
   <dir>/summary.jsonl  每件一行（关键读数，便于跨件对比）
 """
-import sys, os, json, subprocess, shutil
+import sys, os, json, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from proc_io import read_jsonl  # noqa: E402
+from proc_io import append_jsonl, read_jsonl, run_capture  # noqa: E402
 import registry
 import blender_path
 
@@ -30,16 +30,16 @@ def main():
 
 
     def run(script, blend, args, tag):
-        cmd = [BLENDER, "-b", "--factory-startup"] + ([] if blend is None else [blend]) + \
-              ["-P", os.path.join(ROOT, script), "--"] + args
-        p = subprocess.run(cmd, capture_output=True, text=True)
+        cmd = blender_path.blender_argv(BLENDER, os.path.join(ROOT, script), *args,
+                                        blend=blend, factory_startup=True, exit_code="1")
+        p = run_capture(cmd)
         log = p.stdout + p.stderr
         with open(os.path.join(out, tag + ".log"), "w", encoding="utf-8") as _wf_out:
             _wf_out.write(log)
         return log
 
 
-    summary = open(os.path.join(out, "summary.jsonl"), "a", encoding="utf-8")
+    summary_path = os.path.join(out, "summary.jsonl")
     for g in glbs:
         stem = os.path.splitext(os.path.basename(g))[0]
         d = os.path.join(out, stem)
@@ -62,7 +62,7 @@ def main():
                       [g, "--render", d, "--save", os.path.join(d, "arm.blend")], stem + ".rig_island")
             rig_ok = os.path.exists(os.path.join(d, "arm.blend")) and "NO_ARM_SHELL" not in log
         if not rig_ok:
-            summary.write(json.dumps({"asset": stem, "stage": "rig", "ok": False}, ensure_ascii=False) + "\n")
+            append_jsonl(summary_path, {"asset": stem, "stage": "rig", "ok": False})
             continue
 
         wargs = ["--radius", "0.10", "--power", "4", "--top", "2", "--save", os.path.join(d, "weighted.blend")]
@@ -75,7 +75,7 @@ def main():
         print("LAB  weight %s unweighted=%.2f%% thin=%s" % ("OK" if w_ok else "FAIL",
               cov.get("unweighted_pct", -1), cov.get("thin_bones")), flush=True)
         if not w_ok:
-            summary.write(json.dumps({"asset": stem, "stage": "weight", "ok": False}, ensure_ascii=False) + "\n")
+            append_jsonl(summary_path, {"asset": stem, "stage": "weight", "ok": False})
             continue
 
         poses = os.path.join(d, "poses")
@@ -86,8 +86,7 @@ def main():
         print("LAB  poses rows=%d" % len(rows), flush=True)
 
         log = run("pose_report.py", None, [], stem + ".report") if False else ""
-        rep = subprocess.run([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses],
-                             capture_output=True, text=True)
+        rep = run_capture([sys.executable, str(registry.find_script(ROOT, "pose_report.py")), poses])
         with open(os.path.join(d, "report.txt"), "w", encoding="utf-8") as _wf_out:
             _wf_out.write(rep.stdout + rep.stderr)
         head = [l for l in rep.stdout.splitlines() if l.startswith("REPORT images")]
@@ -98,9 +97,8 @@ def main():
             row[r["pose"]] = {k: r.get(k) for k in
                               ("moved", "torso_moved", "torso_moved_1mm", "max_disp_mm",
                                "stretch_p99", "stretch_max", "ik_err_l_mm", "ik_err_r_mm")}
-        summary.write(json.dumps(row, ensure_ascii=False) + "\n")
-    summary.close()
-    print("LAB done -> " + os.path.join(out, "summary.jsonl"))
+        append_jsonl(summary_path, row)
+    print("LAB done -> " + summary_path)
 
 
 if __name__ == "__main__":

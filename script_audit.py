@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 # archive/ 是墓地（archive/dead_tools/<日期>/）：归档的件不该继续算进"盘上脚本数"，
 # 否则归档等于没减量。_archive 是历史口径，一并留着。
 SKIP_DIRS = {"reports", ".git", "__pycache__", ".work", "_archive", "archive", "rigcheck-dist"}
@@ -41,9 +41,8 @@ def _git_ignored(paths):
     if not paths:
         return set()
     try:
-        p = subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)),
-                            "check-ignore", "--stdin"],
-                           input="\n".join(paths), capture_output=True, text=True, timeout=60)
+        p = run_capture(["git", "-C", os.path.dirname(os.path.abspath(__file__)),
+                            "check-ignore", "--stdin"], input="\n".join(paths), timeout=60)
         return {l.strip() for l in p.stdout.splitlines() if l.strip()}
     except Exception:
         return set()

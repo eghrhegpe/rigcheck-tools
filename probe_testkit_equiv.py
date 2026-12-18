@@ -18,6 +18,10 @@
 退出码：0 全同 / 1 有差异 / 3 git 取不到基线。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import re
 import shutil
@@ -49,8 +53,7 @@ TIMEOUT = 300
 
 def _run(path: Path):
     try:
-        p = subprocess.run([sys.executable, str(path)], cwd=str(HERE),
-                           capture_output=True, text=True, timeout=TIMEOUT)
+        p = run_capture([sys.executable, str(path)], cwd=str(HERE), timeout=TIMEOUT)
         out, code = p.stdout + p.stderr, p.returncode
     except subprocess.TimeoutExpired:
         out, code = "<timeout>", -9
@@ -68,8 +71,7 @@ def _fold(name, res):
 
 def _head_text(name: str):
     try:
-        return subprocess.run(["git", "show", f"{BASE}:{name}.py"], cwd=str(HERE),
-                              capture_output=True, text=True, check=True).stdout
+        return run_capture(["git", "show", f"{BASE}:{name}.py"], cwd=str(HERE), check=True).stdout
     except subprocess.CalledProcessError:
         return None
 

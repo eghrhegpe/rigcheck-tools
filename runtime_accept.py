@@ -12,7 +12,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
 
 import argparse
 import json
@@ -81,7 +81,7 @@ def run_one(vrm, fps, axis, out, node_dir, seconds=2.0,
     # 路径一律转绝对：node 的 cwd 是 node_dir，相对路径会在那儿找而不是调用方目录
     cmd = ["node", str(staged), str(Path(vrm).resolve()), str(fps), axis, str(Path(out).resolve()),
            str(seconds), part_prefix, center, cap, str(cap_r)]
-    r = subprocess.run(cmd, cwd=str(node_dir), capture_output=True, text=True)
+    r = run_capture(cmd, cwd=str(node_dir))
     if r.returncode != 0:
         raise SystemExit("RSWING-FAIL " + (r.stderr or r.stdout)[-400:])
 

@@ -16,7 +16,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 
 import hashlib
@@ -140,8 +140,7 @@ def self_check(root: Path, venv: bool = False) -> dict:
 
 def _run(cmd, cwd=None, timeout=300):
     import subprocess
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=timeout)
+    r = run_capture(cmd, cwd=cwd, encoding="utf-8", errors="replace", timeout=timeout)
     return r.returncode, (r.stdout + r.stderr).strip()
 
 

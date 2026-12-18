@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proc_io import write_json, read_json  # noqa: E402
+from proc_io import write_json, read_json, run_capture  # noqa: E402
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
@@ -1087,17 +1087,13 @@ def _md_candidates(root: Path, skip_parts: set) -> list[Path]:
     hits: list[Path] = []
     got = False
     try:
-        r = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "grep", "-l", "-I", "-E",
-                            "auto:|fact:", "--", *pats],
-                           capture_output=True, text=True, timeout=60,
-                           encoding="utf-8", errors="replace")
+        r = run_capture(["git", "-C", str(root), "-c", "core.quotePath=false", "grep", "-l", "-I", "-E",
+                            "auto:|fact:", "--", *pats], timeout=60)
         if r.returncode in (0, 1):           # 0=有命中 1=没命中，都算「问到了」
             got = True
-            hits += [root / ln for ln in (r.stdout or "").splitlines() if ln.strip()]
-            r2 = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "-o",
-                                 "--exclude-standard", "--", *pats],
-                                capture_output=True, text=True, timeout=60,
-                                encoding="utf-8", errors="replace")
+            hits += [root / ln for ln in r.stdout.splitlines() if ln.strip()]
+            r2 = run_capture(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "-o",
+                                 "--exclude-standard", "--", *pats], timeout=60)
             if r2.returncode == 0:
                 hits += [root / ln for ln in (r2.stdout or "").splitlines() if ln.strip()]
     except (OSError, subprocess.SubprocessError):

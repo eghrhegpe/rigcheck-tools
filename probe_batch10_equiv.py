@@ -11,6 +11,10 @@
   $RIGCHECK_BLENDER -b -P probe_batch10_equiv.py -- /path/rig.glb    # + 骨矩阵
   $RIGCHECK_BLENDER -b -P probe_batch10_equiv.py -- /path/rig.glb --e2e   # + 端到端
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 from pathlib import Path
 import hashlib
 import os
@@ -36,8 +40,7 @@ def ck(name, ok, detail=""):
 
 
 def old_src(path, startswith):
-    txt = subprocess.run(["git", "show", f"{BASE}:{path}"], cwd=ROOT,
-                         capture_output=True, text=True, check=True).stdout.splitlines()
+    txt = run_capture(["git", "show", f"{BASE}:{path}"], cwd=ROOT, check=True).stdout.splitlines()
     i = next(k for k, ln in enumerate(txt) if ln.startswith(startswith))
     ind = len(txt[i]) - len(txt[i].lstrip())
     j = i + 1
@@ -90,8 +93,7 @@ def probe_static():
     dup = re.findall(r'return fn\(self, req\)\n(?:.*\n){0,4}?\s*_oplog\("404 POST', s)
     ck("viewer_serve 无 return 之后的 404 副本", not dup)
     # 审计器视角
-    out = subprocess.run([sys.executable, "script_audit.py"], cwd=ROOT,
-                         capture_output=True, text=True).stdout
+    out = run_capture([sys.executable, "script_audit.py"], cwd=ROOT).stdout
     m = re.search(r"DEAD_CODE .*?：(\d+)", out)
     ck("script_audit DEAD_CODE=0", bool(m) and m.group(1) == "0", m.group(0) if m else "未打印")
 
@@ -111,15 +113,14 @@ def probe_e2e(rig_path):
     for name in ("anim_ik_walk", "anim_ik_run"):
         old = os.path.join(ROOT, f"_b10old_{name}.py")     # 必须落回 _rigcheck 原地：脚本按 __file__ 找 core
         with open(old, "w", encoding="utf-8") as f:
-            f.write(subprocess.run(["git", "show", f"{BASE}:{name}.py"], cwd=ROOT,
-                                   capture_output=True, text=True, check=True).stdout)
+            f.write(run_capture(["git", "show", f"{BASE}:{name}.py"], cwd=ROOT, check=True).stdout)
         res = {}
         try:
             for tag, script in (("old", old), ("new", os.path.join(ROOT, f"{name}.py"))):
                 dst = os.path.join(tmp, f"{name}_{tag}.glb")
-                p = subprocess.run([blender, "-b", "--python-exit-code", "1", "--factory-startup",
+                p = run_capture([blender, "-b", "--python-exit-code", "1", "--factory-startup",
                                     "-P", os.path.join(tmp, "pathfix.py"), "-P", script,
-                                    "--", rig_path, dst], capture_output=True, text=True)
+                                    "--", rig_path, dst])
                 with open(dst, "rb") as fh:
                     res[tag] = (hashlib.md5(fh.read()).hexdigest(),
                                 norm(p.stdout + p.stderr, dst, tag))

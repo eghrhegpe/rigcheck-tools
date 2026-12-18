@@ -22,9 +22,10 @@
 """
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
+
+from proc_io import append_jsonl  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ADDED = HERE / "scripts_root_added.txt"
@@ -101,11 +102,9 @@ def register(stem: str, freeze: bool = False, why: str = "", *,
 
     lp = log or LOG
     try:
-        lp.parent.mkdir(parents=True, exist_ok=True)
-        with lp.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                 "stem": stem, "why": why.strip(),
-                                 "by": "run.py tools --register"}, ensure_ascii=False) + "\n")
+        append_jsonl(lp, {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                          "stem": stem, "why": why.strip(),
+                          "by": "run.py tools --register"})
     except OSError as e:                    # 审计写不进去不该吞掉「已登记」这个事实
         return True, f"· {stem} 已写入 {p.name}；但审计行落盘失败：{e}"
     return True, f"· {stem} 已写入 {p.name}（审计行已落 {lp.name}）；重跑 toollint 生效"

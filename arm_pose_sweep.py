@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚�
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 from core.mesh_scan import mesh_edges  # noqa: E402
+from proc_io import write_jsonl  # noqa: E402
 
 A = _argv()
 outdir = A[0] if A else "/tmp/pose"
@@ -222,9 +223,7 @@ ik_pose["ik_minus_fk_max_mm"] = round(float(diff.max()) * 1000, 1)
 clear_pose()
 bpy.ops.object.mode_set(mode="OBJECT")
 
-with open(os.path.join(outdir, "poses.jsonl"), "w", encoding="utf-8") as f:
-    for r in rows:
-        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+write_jsonl(os.path.join(outdir, "poses.jsonl"), rows)
 print("SWEEP rows=%d -> %s" % (len(rows), os.path.join(outdir, "poses.jsonl")))
 for r in rows:
     print("SWEEP %-12s %-3s moved=%-5d torso=%-3d(>1mm:%d) max=%.1fmm stretch[p99/max]=%.2f/%.2f %s" % (

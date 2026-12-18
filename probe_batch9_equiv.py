@@ -8,6 +8,10 @@
   python3 probe_batch9_equiv.py            # 假对象 + argv 向量（纯 python，无需 bpy）
   $RIGCHECK_BLENDER -b -P probe_batch9_equiv.py -- <rig.glb>   # 追加真资产读数
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import os
 import random
 import subprocess
@@ -36,8 +40,7 @@ def ck(name, ok, detail=""):
 
 def old_src(path, startswith, n=None):
     """取改造前的函数/代码块原文（从 git 里，不手抄）。"""
-    txt = subprocess.run(["git", "show", f"{BASE}:{path}"], cwd=ROOT,
-                         capture_output=True, text=True, check=True).stdout.splitlines()
+    txt = run_capture(["git", "show", f"{BASE}:{path}"], cwd=ROOT, check=True).stdout.splitlines()
     i = next(k for k, ln in enumerate(txt) if ln.startswith(startswith))
     if n is None:                                    # 整个 def 块（到缩进回退为止）
         ind = len(txt[i]) - len(txt[i].lstrip())

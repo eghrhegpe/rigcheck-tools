@@ -14,7 +14,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 import argparse
 import ast
 import json
@@ -90,8 +90,7 @@ def _path_hits(path: Path):
 
 def _tracked(fname):
     try:
-        r = subprocess.run(["git", "ls-files", "--error-unmatch", fname], cwd=str(HERE),
-                           capture_output=True, text=True, timeout=20)
+        r = run_capture(["git", "ls-files", "--error-unmatch", fname], cwd=str(HERE), timeout=20)
         return r.returncode == 0
     except Exception:
         return None
@@ -102,7 +101,7 @@ def _help_ok(fname, runner):
     if runner != "py":
         return None
     try:
-        r = subprocess.run([sys.executable, str(HERE / fname), "-h"], capture_output=True, text=True, timeout=60)
+        r = run_capture([sys.executable, str(HERE / fname), "-h"], timeout=60)
         return r.returncode == 0
     except Exception:
         return False

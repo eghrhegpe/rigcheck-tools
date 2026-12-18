@@ -178,5 +178,16 @@ class SnapshotFixtures(unittest.TestCase):
         self.assertEqual(missing, [], f"夹具缺失：{missing}")
 
 
+class IsolatedRoundTrip(unittest.TestCase):
+    """_run_isolated 的临时 JSON 是 UTF-8：Windows 中文 locale 不能按 GBK 读回来。"""
+
+    def test_non_ascii_report_reads_as_utf8(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = _mk(td, "t_裙.py", MAIN_PASS)
+            rep = T._run_isolated(p, timeout=60)
+            self.assertEqual(rep.get("status"), "PASS", rep)
+            self.assertEqual(rep.get("file"), "t_裙.py")
+
+
 if __name__ == "__main__":
     unittest.main()

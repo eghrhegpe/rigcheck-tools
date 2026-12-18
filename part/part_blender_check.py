@@ -27,7 +27,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -248,8 +249,8 @@ def _run_script(script_src, args, sentinel, timeout=900):
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as f:
         f.write(script_src)
         script = f.name
-    cmd = [exe, "-b", "--factory-startup", "--python", script, "--"] + [str(a) for a in args]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    cmd = blender_argv(exe, script, factory_startup=True, exit_code=None, python_flag='--python') + [str(a) for a in args]
+    r = run_capture(cmd, timeout=timeout)
     Path(script).unlink(missing_ok=True)
     if r.returncode != 0 or sentinel not in (r.stdout or ""):
         raise RuntimeError("Blender 失败 rc=%d 哨兵 %s 未出现\n%s\n%s"

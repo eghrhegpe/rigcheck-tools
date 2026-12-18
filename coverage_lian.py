@@ -20,14 +20,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 import registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
-from rigcheck_util import read_json  # noqa: E402
+from rigcheck_util import read_json, run_capture  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 DEFAULT_BLEND = ("/home/user/Doubao/chats/38459387452649218/lian_tpose/ship_faithful/"
@@ -332,8 +331,7 @@ def collect(blend):
 
 # ---------------------------------------------------------------- 方向不变量（子进程）
 def pose_invariants(blend):
-    cmd = [BLENDER, "-b", "--python-exit-code", "1", blend, "-P", CANON, "--"]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = run_capture(blender_path.blender_argv(BLENDER, CANON, blend=blend, exit_code="1"))
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("POSE_CANONICAL SUMMARY"):
             return {"raw": ln.strip(), "fail": int(ln.split("fail=")[1].split()[0]),
@@ -354,9 +352,8 @@ def seam_facts(blend):
     口径：bind 相邻 ≤2.5mm 的不同壳顶点对，预测张开 = |Σ Δw_b · dv_b|（蒙皮线性，与真跑物理误差 0.00mm）。
     """
     import json as _json
-    r = subprocess.run([sys.executable, registry.find_script(HERE, "seam_budget.py"), blend,
-                        "--budget", str(SEAM_BUDGET_MM), "--json"],
-                       capture_output=True, text=True)
+    r = run_capture([sys.executable, registry.find_script(HERE, "seam_budget.py"), blend,
+                        "--budget", str(SEAM_BUDGET_MM), "--json"])
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("{"):
             return _json.loads(ln)
@@ -540,8 +537,7 @@ def humanoid_cover(blend):
     tool = os.path.join(HERE, "rig/rig_name_map.py")
     if not os.path.exists(tool):
         return None
-    r = subprocess.run([sys.executable, tool, "--glb", os.path.join(d, vrms[0])],
-                       capture_output=True, text=True)
+    r = run_capture([sys.executable, tool, "--glb", os.path.join(d, vrms[0])])
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("COVER"):
             parts = ln.split()
@@ -573,8 +569,8 @@ def main(argv):
         print("COVERAGE 输入错误：找不到 %s" % a.blend)
         return 2
 
-    p = subprocess.run([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.abspath(__file__),
-                        "--", a.blend, "--facts"], capture_output=True, text=True)
+    p = run_capture(blender_path.blender_argv(BLENDER, os.path.abspath(__file__), a.blend, "--facts",
+                                              factory_startup=True, exit_code="1"))
     line = ""
     for ln in (p.stdout or "").splitlines():
         if ln.strip().startswith("{"):

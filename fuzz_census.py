@@ -16,7 +16,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 
 import argparse
 import pathlib
@@ -61,8 +61,7 @@ def candidates():
 
 def probe(f: Path, arg: str = BAD_ARG, axis: str = "missing"):
     try:
-        r = subprocess.run([sys.executable, str(f), arg], cwd=str(ROOT),
-                           capture_output=True, text=True, timeout=25)
+        r = run_capture([sys.executable, str(f), arg], cwd=str(ROOT), timeout=25)
     except subprocess.TimeoutExpired:
         return {"file": f.name, "axis": axis, "kind": "timeout", "detail": ">25s 未退出"}
     err = r.stderr or ""

@@ -12,6 +12,10 @@
 两者一起用才闭环：跑得起来的用 A/B 当主证，跑不起来的（缺资产/缺环境）用本探针兜底。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import ast
 import io
@@ -74,8 +78,7 @@ def norm(src):
 
 def check(f, base):
     try:
-        old = subprocess.run(["git", "show", "%s:%s" % (base, f)], cwd=".",
-                             capture_output=True, text=True)
+        old = run_capture(["git", "show", "%s:%s" % (base, f)], cwd=".")
         if old.returncode != 0:
             return None, "基线取不到: %s" % old.stderr.strip()[:60]
         new = io.open(f, encoding="utf-8").read()
@@ -90,8 +93,7 @@ def main(argv):
     files = [a for a in argv[1:] if not a.startswith("-")] if any(a == base for a in argv) else \
             [a for a in argv if not a.startswith("-")]
     if not files:
-        out = subprocess.run(["git", "grep", "-l", "from core.verdict import emit_rc"],
-                             capture_output=True, text=True).stdout.splitlines()
+        out = run_capture(["git", "grep", "-l", "from core.verdict import emit_rc"]).stdout.splitlines()
         files = sorted((f.split(":", 1)[1] if ":" in f else f) for f in out if f.endswith(".py"))
         files = [f for f in files if f != "verdictify.py"]   # 转换器自己不算被转换的件
         files = [f for f in files if not f.startswith(("core/", "legacy/", "probe/"))]

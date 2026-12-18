@@ -25,6 +25,10 @@
     不能推广到别的机器或 linked worktree。所以报告里把验证上下文一并记下来。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import os
 import secrets
@@ -44,8 +48,7 @@ _RC = {PASS: 0, POLICY: 1, INTEGRITY: 2, UNPROVEN: 3}
 
 def _git(root: Path, *args, timeout: int = 120) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", str(root), *args],
-                           capture_output=True, text=True, timeout=timeout)
+        r = run_capture(["git", "-C", str(root), *args], timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -125,10 +128,7 @@ def prove_invocation(root, remote: str = "origin", timeout: int = 600,
     marker = f"{PROBE}:{nonce}"
     env = {**os.environ, NONCE_ENV: nonce}
     try:
-        r = subprocess.run(
-            ["git", "-C", str(root), "push", "--dry-run", remote, "HEAD"],
-            capture_output=True, text=True, timeout=timeout, env=env,
-        )
+        r = run_capture(["git", "-C", str(root), "push", "--dry-run", remote, "HEAD"], timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return {"status": UNPROVEN, "proven": False,
                 "reason": f"push --dry-run 超时（>{timeout}s）", "excerpt": "",

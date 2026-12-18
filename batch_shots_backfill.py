@@ -27,11 +27,11 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402
+from rigcheck_util import ensure_utf8_stdio, read_json, run_capture  # noqa: E402
 
 ensure_utf8_stdio()
 
-from blender_path import try_find  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
+from blender_path import try_find, blender_argv  # noqa: E402  Blender 可执行文件发现的唯一实现（R9-F4，别硬编码安装路径）
 
 SHOTS_DIR = HERE / "reports"
 ROOT_DEFAULT = HERE.parent  # 主仓根；平级布局（资源区在 ../rigcheck-assets）由 --root 指定
@@ -81,11 +81,7 @@ def render_one(stem, glb, apply, blender) -> tuple[str, str]:
         return "OK", f"dry-run（glb_stem={glb_stem}，{'需重命名' if needs_rename else '无需重命名'}）"
 
     # 渲：shot_turnaround 会按 GLB 文件名作 stem 写输出
-    r = subprocess.run(
-        [blender, "--python-exit-code", "2", "-b", "--python", str(registry.find_script(HERE, "shot_turnaround.py")), "--",
-         "--glb", glb, "--outdir", outdir],
-        capture_output=True, text=True, timeout=120
-    )
+    r = run_capture(blender_argv(blender, str(registry.find_script(HERE, "shot_turnaround.py")), "--glb", glb, "--outdir", outdir, exit_code="2", python_flag='--python'), timeout=120)
     if r.returncode != 0:
         # 抓关键错误行
         err_lines = [ln for ln in r.stderr.splitlines()

@@ -80,7 +80,7 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import ast
 import fastast
@@ -1175,33 +1175,56 @@ def _self_spawns_blender(path: Path) -> bool:
     runner=blender_*」硬比，会把正确声明判成分叉（实测就是这么被误报的）。
     反过来，判据不能退化成白名单——**缺了这处 spawn 就照样落回分叉**，所以只认结构。
 
-    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：文件里既有 `subprocess.*` 调用，
-    又有一个同时含字符串常量 `-P` 与 `__file__` 引用的 list 字面量。**不要求两者在同一行**——
-    `cmd = [BLENDER, ..., "-P", os.path.abspath(__file__), ...]` 再 `subprocess.run(cmd)` 是
-    更常见的写法（实测 `hair_wind_test.py` 就是这么被漏判的，2026-12-11 第二版判据）。
+    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：文件里有 spawn
+    （`subprocess.*` 或 `run_capture(...)`），且把**本文件**交给 Blender：
+    - 旧写法：list 字面量含 `-P`/`--python` 常量与 `__file__`（或本文件名常量）；
+    - 统一写法：`blender_argv(blender, <本文件>, ...)`（脚本参数可传 `script=`）。
+    **不要求 spawn 与调用在同一行**；只传别人的文件/脚本不算双模。
     """
     try:
         tree = fastast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, SyntaxError):
         return False
+
+    def _refers_to_self(expr):
+        for x in ast.walk(expr):
+            if isinstance(x, ast.Name) and x.id == "__file__":
+                return True
+            if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value == path.name:
+                return True
+        return False
+
     has_spawn = False
+    has_self_call = False
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fn = node.func
-            while isinstance(fn, ast.Attribute):
-                fn = fn.value
-            if isinstance(fn, ast.Name) and fn.id == "subprocess":
-                has_spawn = True
-                break
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        fname = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+        base = fn
+        while isinstance(base, ast.Attribute):
+            base = base.value
+        if isinstance(base, ast.Name) and base.id == "subprocess":
+            has_spawn = True
+        if fname in ("run_capture", "run_capture_utf8"):
+            has_spawn = True
+        if fname == "blender_argv":
+            script_arg = node.args[1] if len(node.args) >= 2 else None
+            for kw in node.keywords:
+                if kw.arg == "script":
+                    script_arg = kw.value
+            if script_arg is not None and _refers_to_self(script_arg):
+                has_self_call = True
     if not has_spawn:
         return False
+    if has_self_call:
+        return True
     for node in ast.walk(tree):
         if not isinstance(node, ast.List):
             continue
-        has_p = any(isinstance(e, ast.Constant) and e.value == "-P" for e in node.elts)
+        has_p = any(isinstance(e, ast.Constant) and e.value in ("-P", "--python") for e in node.elts)
         # `-P` 后跟的常是 `os.path.abspath(__file__)` 而不是裸 `__file__`：按元素递归找
-        has_file = any(isinstance(x, ast.Name) and x.id == "__file__"
-                       for e in node.elts for x in ast.walk(e))
+        has_file = any(_refers_to_self(e) for e in node.elts)
         if has_p and has_file:
             return True
     return False
@@ -1315,9 +1338,8 @@ def check_family_health(here: Path):
             metas.append((p, rel, st, key, sig, rec))
         # ③ F821：一次子进程跑这批（逐文件起 flake8 会把秒级门禁拖成分钟级）
         try:
-            cp = subprocess.run([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
-                                 "--max-line-length=200", *[str(m[0]) for m in metas]],
-                                capture_output=True, text=True, timeout=180)
+            cp = run_capture([sys.executable, "-m", "flake8", "--select=F821", "--isolated",
+                                 "--max-line-length=200", *[str(m[0]) for m in metas]], timeout=180)
         except (OSError, subprocess.SubprocessError):
             res["skipped"] = "flake8 不可用：未定义名判据跳过"
             return res
@@ -2031,10 +2053,8 @@ def check_manifest_ref_surgical(here: Path):
             return aj.read_bytes()
 
         def call(*args):
-            return subprocess.run([sys.executable, str(mp), "--asset", "t", *args,
-                                   "--out", str(aj)],
-                                  capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace")
+            return run_capture([sys.executable, str(mp), "--asset", "t", *args,
+                                   "--out", str(aj)], encoding="utf-8", errors="replace")
 
         def expect(label, r, mutate_refs):
             if r.returncode != 0:
@@ -2083,9 +2103,9 @@ def check_manifest_ref_surgical(here: Path):
             fails.append("裸重建：拒绝前已改盘上文件")
 
         missing = Path(tmp) / "missing.json"
-        r = subprocess.run([sys.executable, str(mp), "--asset", "t",
+        r = run_capture([sys.executable, str(mp), "--asset", "t",
                             "--ref-view", "常服.back=b.png", "--out", str(missing)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace")
         if r.returncode == 0 or "需要已有 asset.json" not in (r.stdout + r.stderr):
             fails.append("--ref-view 缺 asset.json：应拒绝并提示「需要已有 asset.json」")
     return fails
@@ -3178,9 +3198,8 @@ def _diff_py(here: Path, since: str = ""):
     rng = ["--cached"] if not since else [f"{since}...HEAD"]
 
     def _ls(flag: str) -> list:
-        r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
-                           ["--name-only", "-z", "--diff-filter=" + flag],
-                           capture_output=True, text=True)
+        r = run_capture(["git", "-C", str(here), "diff"] + rng +
+                           ["--name-only", "-z", "--diff-filter=" + flag])
         return [p for p in (r.stdout or "").split("\0") if p]
 
     def _keep(p: str) -> bool:
@@ -3192,9 +3211,8 @@ def _diff_py(here: Path, since: str = ""):
     newf = {p for p in _ls("A") if _keep(p)}
     added = {}
     for p in files:
-        r = subprocess.run(["git", "-C", str(here), "diff"] + rng +
-                           ["-U0", "--no-color", "--", p],
-                           capture_output=True, text=True)
+        r = run_capture(["git", "-C", str(here), "diff"] + rng +
+                           ["-U0", "--no-color", "--", p])
         added[p] = added_line_numbers(r.stdout)
     return files, newf, added
 
@@ -3459,8 +3477,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         if not src.exists():
             miss.append(name)
             continue
-        tracked = subprocess.run(["git", "-C", str(rep), "ls-files", "--error-unmatch", name],
-                                 capture_output=True, text=True).returncode == 0
+        tracked = run_capture(["git", "-C", str(rep), "ls-files", "--error-unmatch", name]).returncode == 0
         tgt = dest / name
         if tracked:
             subprocess.run(["git", "-C", str(rep), "mv", name, str(tgt.relative_to(rep))], check=True)

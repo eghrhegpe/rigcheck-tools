@@ -33,6 +33,7 @@ REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 
 DEFAULT_PLAN = ROOT / "configs" / "skirt_calib_matrix.json"
 DEFAULT_OUT = ROOT / "baselines" / "skirt_calib_matrix.json"
@@ -149,11 +150,7 @@ def command_for(blender, blend, asset, bone, angle, tag, axis="world_y", axis2=N
     `axis` 必须显式传给驱动件：默认 world_y 几何上是外展，`lat` 才是屈曲。
     轴变了就是另一类运动，读数不许跨轴比较。
     """
-    return [blender, "-b", str(blend), "--factory-startup", "-P", str(POSE_FRAMES), "--",
-            tag, "THRESH=%.1f" % _legacy_gate_mm(), "--objs", asset["objs"],
-            "--legs", asset["legs"], "--legbones", asset["legbones"],
-            "--bone", bone, "--angle", str(angle), "--axis", axis,
-            "--follow", follow] + (
+    return blender_argv(blender, str(POSE_FRAMES), tag, "THRESH=%.1f" % _legacy_gate_mm(), "--objs", asset["objs"], "--legs", asset["legs"], "--legbones", asset["legbones"], "--bone", bone, "--angle", str(angle), "--axis", axis, "--follow", follow, blend=str(blend), factory_startup=True, exit_code=None) + (
         ["--axis2", axis2, "--angle2", str(angle2)] if axis2 else [])
 
 

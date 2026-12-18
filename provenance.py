@@ -22,6 +22,10 @@ CI 口径：CI 的工作树必须等于检出的那个提交，所以非 commit-
 本地改动是合法的日常，只 warn，不阻断。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import os
 import subprocess
@@ -32,8 +36,7 @@ BLOCKING = ("worktree-differs", "worktree-absent", "untracked", "absent")
 
 def _git(root: Path, *args: str) -> str | None:
     try:
-        out = subprocess.run(["git", "-C", str(root), *args],
-                             capture_output=True, text=True, timeout=30)
+        out = run_capture(["git", "-C", str(root), *args], timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout.strip() if out.returncode == 0 else None

@@ -35,7 +35,7 @@ import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8
 rigcheck_util.ensure_utf8_stdio()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-from blender_path import try_find as _try_find_blender  # noqa: E402  （R9-F4：Blender 发现唯一实现）
+from blender_path import try_find as _try_find_blender, blender_argv  # noqa: E402  （R9-F4：Blender 发现唯一实现）
 BLENDER = _try_find_blender() or ""   # 空串时下面的 os.path.exists 走「跳过 part_color」分支
 
 
@@ -182,9 +182,7 @@ def main():
     # 3. part_color 全模型正面图（补手指的主判据——纯 Python 测不出「缺件」）
     hand_png = os.path.join(outdir, f"{tag}_front.png")
     if os.path.exists(BLENDER):
-        run([BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "-P", os.path.join(HERE, "part_color.py"), "--",
-             "--in", prod, "--outdir", outdir, "--tag", tag,
-             "--views", "front", "--res", "700x900"])
+        run(blender_argv(BLENDER, os.path.join(HERE, "part_color.py"), "--in", prod, "--outdir", outdir, "--tag", tag, "--views", "front", "--res", "700x900", factory_startup=True, exit_code="2"))
         # 手部判定用全模型正面图（part_color front）：T-pose 手在腰侧张开，五指/脚趾在 700x900 正面图上
         # 已清晰可数（tripo p2 小春实测）。不再跑易框偏的 --box 手部特写——三次实测全框到空气/躯干。
         # 目检位置：图高 60%~52%（手）、95% 以下（脚趾）两行像素带。

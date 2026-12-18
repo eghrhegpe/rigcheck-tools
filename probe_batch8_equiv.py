@@ -9,6 +9,10 @@
 
 `_co` 特意不比 float64：这两处下游阈值按 float32 标定过，换精度等于换阈值。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import hashlib
 import random
 import subprocess
@@ -128,7 +132,7 @@ print("SAVE_PNG 3 组字节 md5 不符=%d  %s" % (bad, "PASS" if bad == 0 else "
 
 def check_save():
     """PIL 只有系统 python 有（Blender 自带 python 没装），所以这一段用子进程跑。"""
-    p = subprocess.run(["python3", "-c", SAVE_SCRIPT, str(HERE)], capture_output=True, text=True)
+    p = run_capture(["python3", "-c", SAVE_SCRIPT, str(HERE)])
     print(p.stdout.strip() or p.stderr.strip()[-400:])
     return p.returncode == 0 and "PASS" in p.stdout
 
@@ -140,17 +144,14 @@ def check_save():
 
 def check_selftest():
     """peek 的 selftest 现在来自 uv_overlap：与 HEAD 版输出逐行比。"""
-    head = subprocess.run(["git", "show", "HEAD:glb_uv_overlap_peek.py"], cwd=str(HERE),
-                          capture_output=True, text=True, check=True).stdout
+    head = run_capture(["git", "show", "HEAD:glb_uv_overlap_peek.py"], cwd=str(HERE), check=True).stdout
     tmp = HERE / "_abh_peek.py"
     tmp.write_text(head, encoding="utf-8")
     try:
-        a = subprocess.run([sys.executable, str(tmp), "--selftest"], cwd=str(HERE),
-                           capture_output=True, text=True).stdout
+        a = run_capture([sys.executable, str(tmp), "--selftest"], cwd=str(HERE)).stdout
     finally:
         tmp.unlink(missing_ok=True)
-    b = subprocess.run([sys.executable, str(HERE / "glb/glb_uv_overlap_peek.py"), "--selftest"],
-                       cwd=str(HERE), capture_output=True, text=True).stdout
+    b = run_capture([sys.executable, str(HERE / "glb/glb_uv_overlap_peek.py"), "--selftest"], cwd=str(HERE)).stdout
     ok = a == b and "PASS" in b
     print("SELFTEST 输出逐行相同=%s（%d 行）  %s" % (a == b, len(b.splitlines()), "PASS" if ok else "FAIL"))
     if not ok:

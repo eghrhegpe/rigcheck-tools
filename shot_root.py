@@ -13,11 +13,11 @@ spec 按资产自动发现，人不需要记 spec 文件名。
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, read_jsonl, write_json, run_capture  # noqa: E402
+from proc_io import append_jsonl, read_json, read_jsonl, write_json, run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 import riglib
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -117,8 +117,7 @@ def spec_argv(s, outdir="", size=0, only="") -> list:
     tmp = HERE / "reports" / "specs_runtime" / f"{s['name']}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     write_json(tmp, clean, indent=1)
-    argv = [blender(), "-b", "--factory-startup", "--python-exit-code", "2",
-            "-P", str(ENGINE), "--", str(tmp)]
+    argv = blender_argv(blender(), str(ENGINE), str(tmp), factory_startup=True, exit_code="2")
     if size:
         argv += ["--size", str(size)]
     if outdir:
@@ -373,9 +372,7 @@ def record_hit(source: str, mode: str = "", outdir: str = "", tag: str = "",
            "sidecar_emitted": sidecar,    # 姿势/相机指纹：缺它 view_selfcheck 会 UNTESTED
            "views": views}
     path = Path(os.environ.get("RIGCHECK_SPEC_HITS") or (HERE / "reports" / "shot_spec_hits.jsonl"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    append_jsonl(path, row)
     return row
 
 

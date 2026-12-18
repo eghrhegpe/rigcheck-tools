@@ -254,7 +254,7 @@ def blender_script(script, args, blender):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(script)
     try:
-        proc = run_capture([blender, "-b", "--python-exit-code", "1", "--python", path, "--", *args])
+        proc = run_capture(blender_path.blender_argv(blender, path, *args, exit_code="1", python_flag='--python'))
     finally:
         os.unlink(path)
     if proc.returncode != 0 or "Error:" in proc.stderr:

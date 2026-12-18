@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import argparse
 import json
@@ -59,12 +59,8 @@ def _gate_offs():
 
 
 def _git(root, *args):
-    # encoding/errors 显式钉死：Windows 中文默认 GBK，git 输出 UTF-8 路径时
-    # text=True 会按 GBK 解码，遇非法序列抛 UnicodeDecodeError（2026-12-18 主仓
-    # pre-commit 实测崩溃根因）。git 一律输出 UTF-8，这里按 UTF-8 读 + replace 兜底。
-    r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True,
-                        encoding="utf-8", errors="replace")
-    return (r.returncode, (r.stdout or "").strip())
+    r = run_capture(["git", "-C", root, *args])
+    return (r.returncode, r.stdout.strip())
 
 
 def _windows_git_session():
@@ -130,8 +126,6 @@ def _windows_git_session():
             return str(pid)
         pid = parent_pid
     return ""
-
-
 def _git_dir(root):
     code, gitdir = _git(root, "rev-parse", "--absolute-git-dir")
     if code:

@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,8 +31,8 @@ sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rigcheck_util import write_json, read_json  # noqa: E402
-from blender_path import require as _require  # noqa: E402
+from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
+from blender_path import require as _require, blender_argv  # noqa: E402
 
 
 def _blender():
@@ -205,14 +204,14 @@ def main(argv):
     if not os.path.exists(a.blend):
         print("SEAMBUDGET 输入错：%s 不存在" % a.blend)
         return 2
-    cmd = [_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
-           a.blend, "--inside", "--budget", str(a.budget), "--near", str(a.near),
-           "--settle", str(a.settle)]
+    args = [a.blend, "--inside", "--budget", str(a.budget), "--near", str(a.near),
+            "--settle", str(a.settle)]
     if a.snapshot:
-        cmd += ["--snapshot", a.snapshot]
+        args += ["--snapshot", a.snapshot]
     if a.snapshot_out:
-        cmd += ["--snapshot-out", a.snapshot_out]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+        args += ["--snapshot-out", a.snapshot_out]
+    r = run_capture(blender_argv(_blender(), os.path.abspath(__file__), *args,
+                                 factory_startup=True, exit_code="1"))
     line = next((x for x in (r.stdout or "").splitlines() if x.startswith("SEAMBUDGET ")), "")
     if not line:
         print("SEAMBUDGET REFUSED " + (r.stdout + r.stderr)[-400:])

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
 
 import json
 from pathlib import Path
@@ -116,8 +116,7 @@ console.log(JSON.stringify(out));
         pp = Path(td) / "files.json"
         sp.write_text(script, encoding="utf-8")
         write_json(pp, [str(p) for p in files], ensure_ascii=True)
-        r = subprocess.run([node, "--experimental-vm-modules", str(sp), str(pp)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = run_capture([node, "--experimental-vm-modules", str(sp), str(pp)], encoding="utf-8", errors="replace")
         try:
             rows = json.loads((r.stdout or "").strip().splitlines()[-1])
         except (ValueError, IndexError):
@@ -126,8 +125,7 @@ console.log(JSON.stringify(out));
             for p in files:
                 tmp = Path(td) / (p.stem + ".mjs")
                 tmp.write_bytes(p.read_bytes())
-                rr = subprocess.run([node, "--check", str(tmp)],
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+                rr = run_capture([node, "--check", str(tmp)], encoding="utf-8", errors="replace")
                 rows.append([str(p), None if rr.returncode == 0 else (rr.stderr or rr.stdout or "")])
         by_file = {Path(f).resolve(): msg for f, msg in rows}
         for p in files:
@@ -172,9 +170,7 @@ def _run_viewer_js_tests() -> int:
 
     def _one(p):
         try:
-            r = subprocess.run([node, str(p)], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=120,
-                               cwd=str(HERE.parent))
+            r = run_capture([node, str(p)], encoding="utf-8", errors="replace", timeout=120, cwd=str(HERE.parent))
             return (p, r.returncode, (r.stdout or "") + (r.stderr or ""))
         except subprocess.TimeoutExpired:
             return (p, 1, "超时 >120s")
@@ -268,9 +264,7 @@ def _run_viewer_tscheck() -> int:
         print("    （手工跑：npx -y -p typescript@7 tsc -p _rigcheck/defect_viewer/tsconfig.json）")
         return 0
     try:
-        r = subprocess.run(cmd + ["-p", str(cfg), "--pretty", "false"],
-                           cwd=str(HERE.parent), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=180)
+        r = run_capture(cmd + ["-p", str(cfg), "--pretty", "false"], cwd=str(HERE.parent), encoding="utf-8", errors="replace", timeout=180)
     except subprocess.TimeoutExpired:
         print("[SKIP] tsc 超时 >180s（首次拉包或网络慢），本次不判")
         return 0

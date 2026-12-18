@@ -66,8 +66,29 @@ def case_list_into_var():
     return toollint._self_spawns_blender(f) is True
 
 
+def case_helper_self_detected():
+    """run_capture(blender_argv(..., __file__)) 统一写法仍判双模。"""
+    f = _w('from proc_io import run_capture\nfrom blender_path import blender_argv\nimport os\n'
+           'def go():\n    return run_capture(blender_argv("blender", os.path.abspath(__file__), "--facts"))\n')
+    return toollint._self_spawns_blender(f) is True
+
+
+def case_helper_attribute_self_detected():
+    """blender_path.blender_argv(... __file__) 属性调用也判双模。"""
+    f = _w('import blender_path\nfrom proc_io import run_capture\nimport os\n'
+           'def go():\n    return run_capture(blender_path.blender_argv("blender", os.path.abspath(__file__), "x"))\n')
+    return toollint._self_spawns_blender(f) is True
+
+
+def case_helper_foreign_not_dual():
+    """blender_argv 传的是别人的脚本 → 不算双模。"""
+    f = _w('from proc_io import run_capture\nfrom blender_path import blender_argv\n'
+           'def go():\n    return run_capture(blender_argv("blender", "pose_canonical.py", "x"))\n')
+    return toollint._self_spawns_blender(f) is False
+
+
 def case_real_coverage_lian():
-    """真件：coverage_lian.py 就是双模。"""
+    """真件：coverage_lian.py 就是双模（现走 run_capture(blender_path.blender_argv(...))）。"""
     return toollint._self_spawns_blender(HERE / "coverage_lian.py") is True
 
 
@@ -82,6 +103,9 @@ CASES = [("双模三件齐 → 判双模", case_dual_detected),
          ("有 spawn 无 -P → 不算双模", case_spawn_without_p_flag),
          ("-P 传别人文件 → 不算双模", case_foreign_file_not_dual),
          ("列表存变量再 run → 判双模", case_list_into_var),
+         ("run_capture(blender_argv(__file__)) → 双模", case_helper_self_detected),
+         ("blender_path.blender_argv(__file__) → 双模", case_helper_attribute_self_detected),
+         ("blender_argv 传别人脚本 → 不算双模", case_helper_foreign_not_dual),
          ("真件 coverage_lian → 双模", case_real_coverage_lian),
          ("整树分叉名单不含 coverage_lian", case_tree_no_dual_mismatch)]
 

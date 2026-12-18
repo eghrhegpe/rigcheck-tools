@@ -244,6 +244,148 @@ def test_search_pack_target_uvarea_candidates_binary_and_errors():
     print('OK search_pack_target_uvarea_candidates_binary_and_errors', r['target_uvarea'], rb['target_uvarea'])
 
 
+
+def test_estimate_pack_target_range_and_auto_search():
+    V, VT, F, FT = _two_different_density_squares()
+    est = GP.estimate_pack_target_range(V, VT, F, FT, resolution=256, padding=1, margin=1)
+    assert 0 < est['low'] < est['high'] < 1, est
+    assert est['details']['charts'] == 2 and est['details']['bbox_density'] > 0, est
+    assert est['target_fill'] > 0.5 and est['low_fill'] < est['target_fill'], est
+    # 自动估计 → 逐步下探 → 二分精修；输出必须经过全图精确审计
+    pk = dict(resolution=256, padding=1, margin=1, rotate_flags=[False, False],
+              targets=[(0.25, 0.5), (0.75, 0.5)])
+    r = GP.search_pack_target_uvarea(V, VT, F, FT, auto_range=True, steps=2, pack_kwargs=pk)
+    assert r['auto_range'] is not None and r['auto_range']['low'] < r['auto_range']['high'], r
+    assert 0 < r['target_uvarea'] < 1 and r['audit']['audit_legal'] is True, r
+    assert any(a['ok'] for a in r['attempts']), r['attempts']
+    VT2 = np.asarray(r['packed']['VT'], float); FT2 = np.asarray(r['packed']['FT'], dtype=object)
+    assert LG.exact_legal(inj.audit_faces(V, VT2, F, FT2, list(range(len(F))), include_pairs=False))
+    # 极端单三角即使低目标也放不下时必须明确失败，不能静默产出非法图集
+    Vt = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    Ft = np.array([[0, 1, 2]], dtype=object)
+    VTt = np.array([[0.02, 0.02], [0.98, 0.02], [0.02, 0.50]], float)
+    FTt = np.array([[0, 1, 2]], dtype=object)
+    try:
+        GP.search_pack_target_uvarea(Vt, VTt, Ft, FTt, auto_range=True, steps=1,
+                                     pack_kwargs=dict(resolution=16, padding=1, margin=1,
+                                                      rotate_flags=[False]))
+        assert False, 'expected RuntimeError'
+    except RuntimeError as e:
+        assert 'attempts' in str(e) and 'target_uvarea' in str(e), str(e)
+    print('OK estimate_pack_target_range_and_auto_search', est['low'], est['high'], r['target_uvarea'])
+
+
+def test_density_weights_from_regions_and_select_faces_in_bbox():
+    V, VT, F, FT = _two_different_density_squares()
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    # 面区域优先 + 顶点区域：不同 chart 命中不同权重
+    r = GP.density_weights_from_regions(
+        F, groups=groups,
+        regions=[dict(name='face', faces=[0, 1], weight=4.0),
+                 dict(name='hand', vertices=[4, 5], weight=2.0)])
+    assert np.allclose(r['weights'], [4.0, 2.0]), r
+    assert r['region_hits']['face'] == 2 and r['region_hits']['hand'] == 2, r
+    assert r['charts'] == 2 and r['aggregate'] == 'max', r
+    # 布尔面 mask 与显式 face_weights 字典；同一面多区域取 max，不叠加
+    r2 = GP.density_weights_from_regions(
+        F, groups=groups, default_weight=1.0,
+        regions=[dict(name='print', faces=[False, True, True, True], weight=3.0),
+                 dict(name='detail', face_weights={2: 5.0}, weight=1.0)])
+    assert np.allclose(r2['face_weights'], [1.0, 3.0, 5.0, 3.0]), r2['face_weights']
+    assert np.allclose(r2['weights'], [3.0, 5.0]), r2['weights']
+    # mean 聚合：chart 内面权重均值
+    r3 = GP.density_weights_from_regions(
+        F, groups=groups, default_weight=1.0, aggregate='mean',
+        regions=[dict(name='p', faces=[0], weight=3.0)])
+    assert np.allclose(r3['weights'], [2.0, 1.0]), r3['weights']
+    # 与 convert_density 标定衔接：权重传给 calibrate 后目标密度比值保持
+    cal = GP.calibrate_chart_density(V, VT, F, FT, groups=groups,
+                                     target_uvarea=0.32, density_weights=r['weights'])
+    assert abs(cal['target_densities'][0] / cal['target_densities'][1] - 2.0) < 1e-9, cal['target_densities']
+    assert abs(cal['uvarea_after'] - 0.32) < 1e-12
+    # 3D 包围盒区域选择（脸/手/印花等区域掩膜可由通用 bbox 或调用方自定义面集合得到）
+    sel = GP.select_faces_in_bbox(V, F, [0.0, 0.0, 0.0], [1.0, 1.0, 0.0])
+    sel2 = GP.select_faces_in_bbox(V, F, [2.0, 0.0, 0.0], [3.0, 1.0, 0.0])
+    assert sel == [0, 1] and sel2 == [2, 3], (sel, sel2)
+    assert GP.select_faces_in_bbox(V, F, None, [0.5, 0.5, 0.0]) == []
+    for kw in (dict(regions=[dict(name='x', faces=[0], weight=0.0)]),
+               dict(regions=[dict(name='x', faces=[True])]),
+               dict(regions=[dict(name='x', faces=[999], weight=2.0)]),
+               dict(regions=[dict(name='x', vertices=[99], weight=2.0)]),
+               dict(regions=[dict(name='x', face_weights=[1.0], weight=2.0)]),
+               dict(regions=[dict(name='x', faces=[0])]),
+               dict(default_weight=0.0),
+               dict(aggregate='bad')):
+        try:
+            GP.density_weights_from_regions(F, groups=groups, **kw)
+            assert False, ('expected ValueError', kw)
+        except ValueError:
+            pass
+    print('OK density_weights_from_regions_and_select_faces_in_bbox', r['weights'], r2['weights'], r3['weights'])
+
+def _chart_with_tolerance_pinned_sliver():
+    """单 chart：正常三角 area2=0.2 + 一个 area2=1.2e-12 的细条三角（刚好在 1e-12 阈之上）。"""
+    VT = np.array([[0.0, 0.0], [0.5, 0.0], [0.5, 0.4], [0.5 + 6e-12, 0.4], [0.5, 0.6]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_calibrate_guard_keeps_chart_legal_under_uniform_shrink():
+    V, VT, F, FT = _chart_with_tolerance_pinned_sliver()
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(groups) == 1, groups
+    tol = 1e-12
+    raw = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.009)
+    assert raw['scales'][0] < 0.4, raw['scales']          # 单 chart：s = sqrt(tgt/tot) = 0.3
+    assert not LG.exact_legal(inj.audit_faces(V, raw['VT'], F, raw['FT'], groups[0], include_pairs=False)), 'baseline 应该复现退化'
+    g = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.009,
+                                   guard_legal=True, area_tol=tol, guard_safety=1.05)
+    assert g['scales'][0] > raw['scales'][0], (g['scales'], raw['scales'])
+    assert g['clamped_charts'] == [0] and g['clamp_reasons'][0] == 'tolerance_floor', g['clamp_reasons']
+    r = inj.audit_faces(V, g['VT'], F, g['FT'], groups[0], include_pairs=False)
+    assert LG.exact_legal(r), r
+    # 守卫只抬不压：s 不应超过“按目标密度算出的 s”以外的值
+    assert g['scales'][0] <= 1.0
+    # 关闭守卫时行为与基线完全一致
+    off = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.009, guard_legal=False)
+    assert np.allclose(off['VT'], raw['VT']) and off['scales'] == raw['scales']
+    print('OK calibrate_guard_keeps_chart_legal_under_uniform_shrink', g['scales'], raw['scales'])
+
+
+def test_calibrate_guard_caps_canvas_oversize_chart():
+    # 单 chart bbox 0.6 宽，目标要求放大 ~2 倍 -> 守卫应钳到 0.95/0.6
+    VT = np.array([[0.0, 0.0], [0.6, 0.0], [0.6, 0.1], [0.0, 0.1]], float)
+    V = np.c_[VT * 0.5, np.zeros(4)]
+    F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    raw = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.5)
+    assert raw['scales'][0] > 1.5, raw['scales']
+    bounded = GP.calibrate_chart_density(V, VT, F, FT, groups=groups, target_uvarea=0.5,
+                                        guard_canvas=True, canvas_limit=0.95)
+    assert abs(bounded['scales'][0] - 0.95 / 0.6) < 1e-9, bounded['scales']
+    assert bounded['clamp_reasons'][0] == 'canvas_cap'
+    pts = np.asarray(bounded['VT'], float)
+    assert np.ptp(pts[:, 0]) <= 0.95 + 1e-9
+    print('OK calibrate_guard_caps_canvas_oversize_chart', bounded['scales'], raw['scales'])
+
+
+def test_render_chart_mask_keeps_subpixel_sliver_footprint():
+    # 亚像素细条：真实几何在 P 像素空间里长约 1px、宽远小于 1px，描边后掩膜必须覆盖两端
+    pts = np.array([[0.0, 0.0], [1.0 / 1024, 0.0], [1.0 / 1024, 0.0002]], float)
+    mask, W, H, bmin = GP._render_chart_mask(pts, [[0, 1, 2]], 1024)
+    assert mask.sum() >= 2, mask.sum()
+    ys, xs = np.nonzero(mask)
+    assert wall_ok(W, xs) and wall_ok(H, ys), (W, H, xs, ys)
+    print('OK render_chart_mask_keeps_subpixel_sliver_footprint', int(mask.sum()), W, H)
+
+
+def wall_ok(size, idx):
+    return int(idx.max()) <= size - 1 and int(idx.min()) >= 0
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):

@@ -53,6 +53,9 @@ def _render_chart_mask(pts, FTl, P):
         poly = [((float(pts[int(t), 0] - bmin[0]) * P), (float(pts[int(t), 1] - bmin[1]) * P)) for t in ft]
         if len(poly) >= 3:
             dr.polygon(poly, fill=1)
+            # 同时描边：亚像素细条/微小三角若面积不足一个像素，polygon 填充可能整个丢失，
+            # 只靠“空掩膜兜底”会给出一个与真实几何错位 1px 的点，排料后与邻居重叠。
+            dr.line(list(poly) + [poly[0]], fill=1, width=1)
     mask = np.array(im) > 0
     if not mask.any():
         cy = min(H - 1, max(0, int((bmax[1] - bmin[1]) * P / 2)))
@@ -67,7 +70,9 @@ def _rot_matrix(angle_deg):
     return np.array([[ca, -sa], [sa, ca]], float)
 
 
-def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, density_weights=None):
+def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, density_weights=None,
+                            guard_legal=False, guard_canvas=False, area_tol=1e-12,
+                            canvas_limit=0.95, guard_safety=1.05):
     """按 chart 做均匀缩放，把各 chart 的 3D 面积 / UV 面积密度标定到基础目标值 × 权重。
 
     用于把“各部件独立归一化/来源不同尺度”的 chart 喂给零缩放 `pack_charts_global` 之前，
@@ -78,9 +83,14 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     Σ(area3_i / weight_i) / target_uvarea 求出，使非退化 chart 的总 UV 面积满足预算。
     每个 chart 围绕自身 UV 质心缩放，输出重建为 chart 独立 VT/FT；退化 chart（3D 或 UV
     面积为 0）保持 scale=1 并记入 degenerate_charts，其 target_densities 为 None。
-    返回 dict(VT, FT, groups, scales, densities_before, densities_after, target_density,
+    guard_legal：给每个 chart 的 scale 设下界 sqrt(area_tol*guard_safety^2 / min|area2|)，避免等比缩小把
+    “刚好在绝对退化阈值之上”的微三角压到阈值以下（合法 chart 变非法）；guard_canvas：设上界
+    canvas_limit / 该 chart UV bbox 长边，避免放大后 bbox 超画布。被钳制的 chart 记入
+    clamped_charts / clamp_reasons（'tolerance_floor' | 'canvas_cap' | 'unfixable'）。
+    两者默认 False，保持旧的纯密度归一语义。
+    返回 dict(VT, FT, groups, scales, scales_unguarded, densities_before, densities_after, target_density,
               target_densities, density_weights, area3_total, uvarea_before, uvarea_after,
-              degenerate_charts)。
+              degenerate_charts, clamped_charts, clamp_reasons)。
     """
     VT = np.asarray(VT, float)
     if groups is None:
@@ -103,12 +113,15 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     payloads = []
     area3s = []
     uvareas = []
+    amins = []      # 每 chart 最小 |signed area2|（三角形扇形）
+    maxdims = []    # 每 chart UV bbox 长边
     for ci, faces in enumerate(groups):
         if not faces:
             raise ValueError('empty chart %d' % ci)
         nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
         a3 = 0.0
         auv = 0.0
+        amin = None
         for fi in faces:
             f = [int(v) for v in F[fi]]
             ft = [int(t) for t in FT[fi]]
@@ -116,11 +129,16 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
             uv = VT[[int(t) for t in ft]]
             for k in range(1, len(f) - 1):
                 a3 += 0.5 * float(np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0])))
-                auv += 0.5 * abs(float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
-                                       - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0])))
+                a2 = float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
+                           - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0]))
+                auv += 0.5 * abs(a2)
+                amin = abs(a2) if amin is None else min(amin, abs(a2))
         payloads.append((nodes, VTl, FTl))
         area3s.append(a3)
         uvareas.append(auv)
+        amins.append(float(amin if amin is not None else 0.0))
+        md = float(np.max(np.ptp(VTl, axis=0))) if len(VTl) else 0.0
+        maxdims.append(md)
     tot_a3 = float(sum(area3s))
     tot_uv = float(sum(uvareas))
     if tot_a3 <= 1e-18:
@@ -142,6 +160,9 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
     dens_after = []
     target_densities = []
     degenerate = []
+    scales_unguarded = []
+    clamped = []
+    clamp_reasons = {}
     for ci, (nodes, VTl, FTl) in enumerate(payloads):
         a3 = area3s[ci]
         auv = uvareas[ci]
@@ -158,6 +179,24 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
             dens_before.append(None)
             dens_after.append(None)
             target_densities.append(None)
+        s_raw = float(s)
+        if (guard_legal or guard_canvas) and a3 > 1e-18 and auv > 1e-18:
+            reason = None
+            if guard_legal and amins[ci] > 0.0:
+                s_min = math.sqrt(float(area_tol) * (float(guard_safety) ** 2) / amins[ci])
+                if s < s_min:
+                    s = s_min
+                    reason = 'tolerance_floor'
+            if guard_canvas and maxdims[ci] > 0.0:
+                s_cap = float(canvas_limit) / maxdims[ci]
+                if s > s_cap:
+                    s = s_cap
+                    reason = 'canvas_cap' if reason is None else 'unfixable'
+            if s != s_raw:
+                clamped.append(ci)
+                clamp_reasons[ci] = reason or 'clamped'
+                dens_after[-1] = float(a3 / (auv * s * s))
+        scales_unguarded.append(s_raw)
         scales.append(float(s))
         cent = VTl.mean(0)
         VTn = (VTl - cent) * s + cent
@@ -173,13 +212,261 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, densi
                 target_density=float(T), target_densities=target_densities,
                 density_weights=weights, area3_total=tot_a3,
                 uvarea_before=tot_uv, uvarea_after=uvarea_after,
+                scales_unguarded=scales_unguarded, clamped_charts=clamped,
+                clamp_reasons={int(k): v for k, v in clamp_reasons.items()},
                 degenerate_charts=degenerate)
 
+
+
+def _normalize_density_weights(nch, density_weights=None):
+    if density_weights is None:
+        return [1.0] * int(nch)
+    weights = [float(w) for w in density_weights]
+    if len(weights) != int(nch):
+        raise ValueError('density_weights length must equal groups length')
+    if any((not math.isfinite(w)) or w <= 0 for w in weights):
+        raise ValueError('density_weights must be finite and > 0')
+    return weights
+
+
+def select_faces_in_bbox(V, F, bbox_min=None, bbox_max=None, tol=1e-12):
+    """返回质心落在闭区间 [bbox_min, bbox_max] 内的面索引（通用区域选择辅助）。
+
+    bbox_min / bbox_max 为长度 3 的 xyz 坐标或 None（表示该侧不设限）。
+    区域掩膜也可由调用方直接提供（材质、骨骼权重、语义标签、UV 范围等），本函数只是
+    一个与资产无关的 3D 空间选择原语，方便生成“脸/手/印花”等优先区域的面集合。
+    """
+    V = np.asarray(V, float)
+    if bbox_min is None:
+        lo = np.full(3, -np.inf, float)
+    else:
+        lo = np.asarray(bbox_min, float)
+        if lo.shape != (3,):
+            raise ValueError('bbox_min must have length 3')
+    if bbox_max is None:
+        hi = np.full(3, np.inf, float)
+    else:
+        hi = np.asarray(bbox_max, float)
+        if hi.shape != (3,):
+            raise ValueError('bbox_max must have length 3')
+    if np.any(lo > hi + float(tol)):
+        raise ValueError('bbox_min must be <= bbox_max')
+    out = []
+    for fi, row in enumerate(F):
+        c = V[[int(v) for v in row]].mean(0)
+        if np.all(c >= lo - float(tol)) and np.all(c <= hi + float(tol)):
+            out.append(int(fi))
+    return out
+
+
+def density_weights_from_regions(F, FT=None, groups=None, regions=None,
+                                 default_weight=1.0, aggregate='max'):
+    """把面/顶点/权重区域映射为 chart 级 density_weights（供 calibrate/search 使用）。
+
+    参数：
+      F, FT：网格面；groups 省略时用 FT 的 UV 角点连通自动分 chart。
+      regions：列表，每项为 dict(name=可选, weight=必填 >0, faces=可选, vertices=可选,
+               face_weights=可选)。
+        - faces：面索引序列，或长度 == len(F) 的布尔掩膜；
+        - vertices：3D 顶点索引序列，面只要含任一顶点即命中（便于直接喂骨骼/顶点组区域）；
+        - face_weights：长度 == len(F) 的列表或 {face_idx: weight} 字典，直接给面加权。
+        同一个面被多个区域命中时按 max 合并（优先级不叠加）；区域 weight 必须显式给且 >0。
+      default_weight：未命中任何区域的面权重（有限且 >0）。
+      aggregate：'max'（默认，chart 含任一高优先级面则整 chart 取最高权重）或
+                 'mean'（chart 内各面权重算术平均）。
+    返回 dict(weights=长度==chart 数的列表, face_weights, region_hits, charts,
+              aggregate, default_weight)。chart 内缩放仍是单一均匀尺度；若需要拆开同一
+    chart 内不同区域，应先用 repair/split 拆 chart 再映射。
+    """
+    if aggregate not in ('max', 'mean'):
+        raise ValueError("aggregate must be 'max' or 'mean'")
+    default_weight = float(default_weight)
+    if (not math.isfinite(default_weight)) or default_weight <= 0:
+        raise ValueError('default_weight must be finite and > 0')
+    F = np.asarray(F, dtype=object)
+    nf = len(F)
+    if nf == 0:
+        raise ValueError('F must be non-empty')
+    if groups is None:
+        if FT is None:
+            raise ValueError('groups or FT is required')
+        groups = inj.chart_groups_from_corners(F, [list(r) for r in FT], list(range(nf)))
+    groups = [sorted(int(x) for x in gr) for gr in groups]
+    all_assigned = sorted(fi for gr in groups for fi in gr)
+    if all_assigned != list(range(nf)):
+        raise ValueError('groups must partition all faces exactly once')
+    max_v = max(max(int(v) for v in row) for row in F)
+    fw = [default_weight] * nf
+    hits = {}
+    if regions is None:
+        regions = []
+    if not isinstance(regions, (list, tuple)):
+        raise ValueError('regions must be a list of region dicts')
+    for ri, reg in enumerate(regions):
+        if not isinstance(reg, dict):
+            raise ValueError('region %d must be a dict' % ri)
+        if 'weight' not in reg:
+            raise ValueError('region %d missing weight' % ri)
+        w = float(reg['weight'])
+        if (not math.isfinite(w)) or w <= 0:
+            raise ValueError('region %d weight must be finite and > 0' % ri)
+        name = str(reg.get('name', 'region_%d' % ri))
+        chosen = set()
+        has_source = False
+        if 'faces' in reg and reg['faces'] is not None:
+            has_source = True
+            faces_in = reg['faces']
+            arr = list(faces_in)
+            if len(arr) > 0 and all(isinstance(x, (bool, np.bool_)) for x in arr):
+                if len(arr) != nf:
+                    raise ValueError('region %s faces mask length must equal len(F)' % name)
+                chosen.update(i for i, flag in enumerate(arr) if bool(flag))
+            else:
+                for x in arr:
+                    fi = int(x)
+                    if fi < 0 or fi >= nf:
+                        raise ValueError('region %s face index out of range: %d' % (name, fi))
+                    chosen.add(fi)
+        if 'vertices' in reg and reg['vertices'] is not None:
+            has_source = True
+            vs = set()
+            for x in reg['vertices']:
+                vi = int(x)
+                if vi < 0 or vi > max_v:
+                    raise ValueError('region %s vertex index out of range: %d' % (name, vi))
+                vs.add(vi)
+            for fi, row in enumerate(F):
+                if any(int(v) in vs for v in row):
+                    chosen.add(int(fi))
+        if chosen:
+            for fi in chosen:
+                if w > fw[fi]:
+                    fw[fi] = w
+        if 'face_weights' in reg and reg['face_weights'] is not None:
+            has_source = True
+            fwi = reg['face_weights']
+            if isinstance(fwi, dict):
+                items = fwi.items()
+                for fi, wi in items:
+                    fi = int(fi)
+                    if fi < 0 or fi >= nf:
+                        raise ValueError('region %s face_weights index out of range: %d' % (name, fi))
+                    wi = float(wi)
+                    if (not math.isfinite(wi)) or wi <= 0:
+                        raise ValueError('region %s face weight must be finite and > 0' % name)
+                    if wi > fw[fi]:
+                        fw[fi] = wi
+            else:
+                arrw = list(fwi)
+                if len(arrw) != nf:
+                    raise ValueError('region %s face_weights length must equal len(F)' % name)
+                for fi, wi in enumerate(arrw):
+                    wi = float(wi)
+                    if (not math.isfinite(wi)) or wi <= 0:
+                        raise ValueError('region %s face weight must be finite and > 0' % name)
+                    if wi > fw[fi]:
+                        fw[fi] = wi
+        if not has_source:
+            raise ValueError('region %s must specify faces, vertices or face_weights' % name)
+        hits[name] = len(chosen) if chosen else (len(reg['face_weights']) if reg.get('face_weights') is not None else 0)
+    weights = []
+    for gr in groups:
+        vals = [fw[fi] for fi in gr]
+        weights.append(float(max(vals) if aggregate == 'max' else sum(vals) / len(vals)))
+    return dict(weights=weights, face_weights=fw, region_hits=hits, charts=len(groups),
+                aggregate=aggregate, default_weight=default_weight)
+
+
+def estimate_pack_target_range(V, VT, F, FT, groups=None, resolution=1024,
+                               padding=1, margin=1, density_weights=None,
+                               target_fill=0.88, low_fill=0.30,
+                               min_target=0.02, max_target=0.92):
+    """按 chart 数 / 外接框密度 / 掩膜膨胀开销估计可排 target_uvarea 搜索区间。
+
+    做法：把输入按密度标定到参考总 UV 面积 0.5，逐 chart 用与 pack_charts_global 相同的
+    PIL 掩膜栅格化与 padding 方形膨胀统计像素；将占用率建模为 occ(t)=A*(t/0.5)+B*sqrt(t/0.5)
+    （A 为未膨胀掩膜面积占比，B 为膨胀附加面积），分别求 occ=target_fill / low_fill 对应的 t。
+    返回 dict(low, high, target_fill, low_fill, details)，details 含 charts、退化 chart 数、
+    外接框密度 bbox_density、参考面积掩膜占比与膨胀后占比。该区间只是 pack 搜索的起点/下界，
+    search_pack_target_uvarea 仍必须用真实排料和精确审计判断每次尝试是否可行。
+    """
+    from scipy.ndimage import binary_dilation
+    N = int(resolution); P = N - 1
+    if N < 7:
+        raise ValueError('resolution too small')
+    if padding < 0 or margin < 0:
+        raise ValueError('padding/margin must be >= 0')
+    target_fill = float(target_fill); low_fill = float(low_fill)
+    min_target = float(min_target); max_target = float(max_target)
+    if not (0 < low_fill < target_fill < 1):
+        raise ValueError('require 0 < low_fill < target_fill < 1')
+    if not (0 < min_target < max_target <= 1):
+        raise ValueError('require 0 < min_target < max_target <= 1')
+    t_ref = 0.5
+    cal = calibrate_chart_density(V, VT, F, FT, groups=groups,
+                                  target_uvarea=t_ref, density_weights=density_weights)
+    groups2 = cal['groups']
+    weights = cal['density_weights']
+    mask0 = 0; maskd_sum = 0; bbox_sum = 0.0; skipped = 0
+    struct = np.ones((2 * int(padding) + 1, 2 * int(padding) + 1), bool) if padding > 0 else None
+    pp = int(padding)
+    for ci, faces in enumerate(groups2):
+        nodes, VTl, FTl = _chart_payload(cal['VT'], F, cal['FT'], faces)
+        rng = VTl.max(0) - VTl.min(0)
+        bbox_sum += float(rng[0] * rng[1])
+        # 退化 chart 在 calibrate 中保持原尺度，其掩膜不参与目标区间估计（但会单独计入 details）
+        if cal['target_densities'][ci] is None:
+            skipped += 1
+            continue
+        mask, W, H, bmin = _render_chart_mask(VTl, FTl, P)
+        mask0 += int(mask.sum())
+        if struct is not None:
+            mp = np.zeros((H + 2 * pp, W + 2 * pp), bool)
+            mp[pp:pp + H, pp:pp + W] = mask
+            maskd = binary_dilation(mp, structure=struct)
+        else:
+            maskd = mask
+        maskd_sum += int(maskd.sum())
+    cells = float(N * N)
+    A = mask0 / cells
+    B = max(0.0, (maskd_sum - mask0) / cells)
+    if A <= 1e-12 and B <= 1e-12:
+        raise ValueError('all charts are degenerate; cannot estimate pack target range')
+
+    def _solve(fill):
+        fill = float(fill)
+        if A <= 1e-15:
+            z = fill / B if B > 1e-15 else 0.0
+        else:
+            z = (-B + math.sqrt(B * B + 4.0 * A * fill)) / (2.0 * A)
+        t = t_ref * z * z
+        return float(min(max_target, max(min_target, t)))
+
+    high = _solve(target_fill)
+    low = _solve(low_fill)
+    if low >= high:
+        high = min(max_target, max(high, low * 1.15))
+        if low >= high:
+            low = high * 0.75
+    details = dict(
+        charts=len(groups2), skipped_degenerate=int(skipped),
+        resolution=N, padding=int(padding), margin=int(margin),
+        uvarea_ref=t_ref, bbox_area_at_ref=float(bbox_sum),
+        bbox_density=float(bbox_sum / t_ref) if t_ref > 0 else None,
+        mask_frac_ref=float(A), dilated_frac_ref=float((mask0 + maskd_sum - mask0) / cells),
+        mask0_cells=int(mask0), maskd_cells=int(maskd_sum),
+        full_mask_frac_at_ref=float(mask0 / cells),
+        dilation_ratio=float(maskd_sum / max(mask0, 1)),
+        density_weights_min=float(min(weights)) if weights else None,
+        density_weights_max=float(max(weights)) if weights else None)
+    return dict(low=float(low), high=float(high), target_fill=target_fill,
+                low_fill=low_fill, details=details)
 
 def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
                               candidates=None, steps=4, density_weights=None,
                               audit=True, pack_kwargs=None, calibrate_kwargs=None,
-                              verbose=False):
+                              verbose=False, auto_range=False, descend_factor=0.9,
+                              max_descend=8):
     """自动搜索可排下的最大总 UV 面积 target_uvarea（标定 → 零缩放排料 → 可选全图审计）。
 
     两种模式：
@@ -190,15 +477,39 @@ def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
     做全图精确审计并要求 audit_legal=False 的尝试判失败（避免栅格碰撞近似放行）。
     可用 pack_kwargs 传 resolution/padding/margin/rotate_flags/allow_shrink/...；若把
     rotate_flags 全设 False 即得到“仅允许 0°、零缩放”的最大可排面积。
-    返回 dict(target_uvarea, calibrated, packed, audit, attempts, elapsed_s)；
+    auto_range=True 且 candidates/low/high 均未给时：先由 estimate_pack_target_range 按
+    chart 数/外接框密度/掩膜膨胀估计 [low, high]，从 high 起按 descend_factor 逐步下探
+    （最多 max_descend 次）到 low，首次成功后在其与上一个失败目标之间二分 steps 次精修；
+    下探到 low 仍失败则抛 RuntimeError（含全部 attempts，资产侧据此明确回退，不沿用旧常量）。
+    返回 dict(target_uvarea, calibrated, packed, audit, attempts, elapsed_s, auto_range)；
     无可行目标时抛 RuntimeError（含每次尝试摘要）。
     """
     import time as _time
+    estimate = None
+    auto_mode = False
     if candidates is not None:
         cand = [float(t) for t in candidates]
         if not cand or any((not math.isfinite(t)) or t <= 0 for t in cand):
             raise ValueError('candidates must be non-empty positive finite numbers')
         cand = sorted(set(cand))
+    elif low is None and high is None:
+        if not auto_range:
+            raise ValueError('either candidates or both low/high must be given')
+        pk_preview = dict(pack_kwargs or {})
+        estimate = estimate_pack_target_range(
+            V, VT, F, FT, groups=groups,
+            resolution=pk_preview.get('resolution', 1024),
+            padding=pk_preview.get('padding', 1),
+            margin=pk_preview.get('margin', 1),
+            density_weights=density_weights)
+        lo, hi = float(estimate['low']), float(estimate['high'])
+        if float(descend_factor) <= 0 or float(descend_factor) >= 1:
+            raise ValueError('descend_factor must be in (0, 1)')
+        if int(max_descend) < 0:
+            raise ValueError('max_descend must be >= 0')
+        if int(steps) < 0:
+            raise ValueError('steps must be >= 0')
+        cand = None; auto_mode = True
     else:
         if low is None or high is None:
             raise ValueError('either candidates or both low/high must be given')
@@ -248,6 +559,61 @@ def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
                       flush=True)
             if rec['ok']:
                 best = (rec, cal, pk, aud)
+    elif auto_mode:
+        tried = []
+        t = hi
+        prev_failed = None
+        success = None
+        for k in range(int(max_descend) + 1):
+            if k == 0:
+                t_try = hi
+            else:
+                t_try = max(lo, t * float(descend_factor))
+            if tried and abs(t_try - tried[-1]) < 1e-12:
+                break
+            tried.append(t_try)
+            rec, cal, pk, aud = _attempt(t_try)
+            attempts.append(rec)
+            if verbose:
+                print('  auto target %.6f: %s%s' % (t_try, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
+                      flush=True)
+            if rec['ok']:
+                success = (rec, cal, pk, aud)
+                break
+            prev_failed = float(t_try)
+            if t_try <= lo + 1e-12:
+                break
+            t = t_try
+        if success is None and (not tried or abs(tried[-1] - lo) > 1e-12):
+            rec, cal, pk, aud = _attempt(lo)
+            attempts.append(rec)
+            if verbose:
+                print('  auto target %.6f: %s%s' % (lo, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
+                      flush=True)
+            if rec['ok']:
+                success = (rec, cal, pk, aud)
+            else:
+                prev_failed = float(lo)
+        if success is None:
+            raise RuntimeError('auto pack target search failed even at low=%.6f (estimate=%s): attempts=%s'
+                               % (lo, estimate, attempts))
+        best = success
+        lo_ok = float(success[0]['target_uvarea'])
+        hi_fail = prev_failed if prev_failed is not None else lo_ok
+        for _ in range(int(steps)):
+            if hi_fail <= lo_ok + 1e-12:
+                break
+            mid = 0.5 * (lo_ok + hi_fail)
+            rec_m, cal_m, pk_m, aud_m = _attempt(mid)
+            attempts.append(rec_m)
+            if verbose:
+                print('  auto refine %.6f: %s%s' % (mid, rec_m['ok'], '' if rec_m['ok'] else ' (%s)' % rec_m['reason']),
+                      flush=True)
+            if rec_m['ok']:
+                best = (rec_m, cal_m, pk_m, aud_m)
+                lo_ok = mid
+            else:
+                hi_fail = mid
     else:
         rec, cal, pk, aud = _attempt(hi)
         attempts.append(rec)
@@ -282,7 +648,8 @@ def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
         raise RuntimeError('no packable target_uvarea found: %s' % attempts)
     rec, cal, pk, aud = best
     return dict(target_uvarea=float(rec['target_uvarea']), calibrated=cal, packed=pk,
-                audit=aud, attempts=attempts, elapsed_s=round(_time.time() - t_all, 2))
+                audit=aud, attempts=attempts, elapsed_s=round(_time.time() - t_all, 2),
+                auto_range=estimate)
 
 
 def _valid_offsets(free_bool, maskd, backend='auto'):

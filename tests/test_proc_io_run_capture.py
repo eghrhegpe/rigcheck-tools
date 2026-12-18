@@ -33,3 +33,42 @@ except subprocess.CalledProcessError as exc:
     assert exc.returncode == 7, exc.returncode
 
 print("run_capture 全过")
+
+
+# AST 守卫：已导入 run_capture 的活跃脚本不得再出现简单 capture_output+text True 的 subprocess.run
+import ast
+
+ROOT_DIR = ROOT
+bad = []
+for fp in ROOT_DIR.rglob("*.py"):
+    rel = fp.relative_to(ROOT_DIR).as_posix()
+    if (rel.startswith(("tests/", "reports/", "archive/", "_archive/")) or "/tests/" in rel
+            or "/reports/" in rel or "/archive/" in rel or "/_archive/" in rel or "egg-info" in rel
+            or rel.startswith(".")):
+        continue
+    try:
+        src = fp.read_text(encoding="utf-8")
+        tree = ast.parse(src)
+    except Exception:
+        continue
+    imports_run = any(
+        isinstance(n, ast.ImportFrom) and n.module in ("proc_io", "rigcheck_util")
+        and any((a.asname or a.name) == "run_capture" for a in n.names)
+        for n in tree.body
+    )
+    if not imports_run:
+        continue
+    for n in ast.walk(tree):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "run" and isinstance(n.func.value, ast.Name)
+                and n.func.value.id == "subprocess"):
+            continue
+        kws = {k.arg: k for k in n.keywords if k.arg}
+        if "capture_output" in kws and "text" in kws:
+            if (isinstance(kws["capture_output"].value, ast.Constant)
+                    and kws["capture_output"].value.value is True
+                    and isinstance(kws["text"].value, ast.Constant)
+                    and kws["text"].value.value is True):
+                bad.append(f"{rel}:{n.lineno}")
+assert not bad, "仍有脚本导入 run_capture 但保留简单 subprocess.run 捕获: " + ", ".join(bad)
+print("run_capture AST 守卫通过")

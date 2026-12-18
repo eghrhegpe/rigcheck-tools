@@ -16,6 +16,11 @@
 
 单位：OBJ 顶点最大绝对值 < 10 视为「米」，出图前统一乘 1000 转毫米；否则按毫米。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
+
 
 import argparse
 import os
@@ -151,9 +156,8 @@ def render_checker(obj, out, res=700, view="front", blender=None, margin=1.12, c
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as fh:
         fh.write(_BLENDER_SCRIPT)
         script = fh.name
-    cmd = [b, "-b", "--python", script, "--", os.path.abspath(obj), os.path.abspath(out),
-           str(int(res)), "%.6f" % ortho, "%.6f" % bx, "%.6f" % by, "%.6f" % bz, view]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    cmd = blender_argv(b, script, os.path.abspath(obj), os.path.abspath(out), str(int(res)), "%.6f" % ortho, "%.6f" % bx, "%.6f" % by, "%.6f" % bz, view, exit_code=None, python_flag='--python')
+    r = run_capture(cmd)
     os.unlink(script)
     if r.returncode != 0 or not os.path.exists(out):
         raise RuntimeError("Blender 渲染失败：%s" % (r.stderr.strip()[-400:] or r.stdout[-400:]))
@@ -230,9 +234,8 @@ def render_textured(blend, objname, tex, out, res=800, view="front", blender=Non
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as fh:
         fh.write(_TEX_SCRIPT)
         script = fh.name
-    cmd = [b, "-b", "--python", script, "--", os.path.abspath(blend), os.path.abspath(out),
-           str(int(res)), view, objname, os.path.abspath(tex), "%.3f" % float(zoom)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    cmd = blender_argv(b, script, os.path.abspath(blend), os.path.abspath(out), str(int(res)), view, objname, os.path.abspath(tex), "%.3f" % float(zoom), exit_code=None, python_flag='--python')
+    r = run_capture(cmd)
     os.unlink(script)
     if r.returncode != 0 or not os.path.exists(out):
         raise RuntimeError("Blender 渲染失败：%s" % (r.stderr.strip()[-400:] or r.stdout[-400:]))

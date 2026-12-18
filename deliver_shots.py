@@ -27,7 +27,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -88,8 +88,7 @@ def render(glb: Path, outdir: Path, size: int = 512, front_axis: str = "",
     if front_axis:
         argv.append(f"--front-axis={front_axis}")
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, errors="replace",
-                           env=env, timeout=timeout)
+        p = run_capture(argv, errors="replace", env=env, timeout=timeout)
         out, err = p.stdout or "", p.stderr or ""
         row["rc"] = p.returncode
     except subprocess.TimeoutExpired:

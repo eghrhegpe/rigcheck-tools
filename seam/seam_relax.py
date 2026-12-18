@@ -34,7 +34,7 @@ sys.path.insert(0, str(HERE))
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 import blender_path
 BLENDER = blender_path.find()
 P99_GATE = 1.6
@@ -79,11 +79,11 @@ def accept(old, new, min_gain=0.15, p99_gate=P99_GATE):
     return True, "ok"
 
 def _run(args, timeout=900):
-    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, errors="replace")
+    p = run_capture(args, timeout=timeout, errors="replace")
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 def _blender(script, *args):
-    return _run([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(HERE / script), "--", *args])
+    return _run(blender_path.blender_argv(BLENDER, str(HERE / script), *args, factory_startup=True, exit_code="1"))
 
 def probe(blend: str, out_json: str, base: float):
     rc, txt = _blender("ik_mode_probe.py", blend, out_json, "--mm", str(base))

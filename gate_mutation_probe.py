@@ -47,7 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from proc_io import write_json  # noqa: E402
+from proc_io import append_jsonl, write_json  # noqa: E402
 
 # ── 坏例表 ────────────────────────────────────────────────────────────────
 # 每项：rule=名字（同时作坏例文件名）、fn=toollint_rules 里的函数、desc、body，
@@ -488,8 +488,7 @@ def _append_history(rec: dict) -> None:
             # 历史里的时间戳坏了/缺字段 → 当没有历史，照常追加一行。
             # 这不是「未知异常」：去重是可选优化，坏了就退化成不去重。
             age = None  # 显式落空值，不写 pass（静默吞异常的门禁抓 pass）
-    with hp.open("a", encoding="utf-8") as fp:
-        fp.write(_json.dumps(rec, ensure_ascii=False) + "\n")
+    append_jsonl(hp, rec)
 
 
 def main(argv: list[str]) -> int:

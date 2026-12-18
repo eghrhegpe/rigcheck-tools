@@ -213,6 +213,44 @@ def read_jsonl(path, *, skip_blank=True, skip_comments=False, skip_bad=False):
     return rows
 
 
+def jsonl_line(obj, *, ensure_ascii=False, **kwargs):
+    """单条 JSONL 行（含尾换行）的唯一写法；流式写保留句柄时用这个，别再手拼 + "\\n"。"""
+    import json
+    return json.dumps(obj, ensure_ascii=ensure_ascii, **kwargs) + "\n"
+
+
+def write_jsonl(path, rows, *, atomic=True, ensure_ascii=False, **kwargs):
+    """整表写 JSONL 的唯一写法：UTF-8 + 每条一行 + 尾换行；默认原子落盘（读侧不读半截）。
+
+    行内容默认 `ensure_ascii=False`（与既有台账/读数一致），其余 kwargs 透传 json.dumps。
+    """
+    text = "".join(jsonl_line(r, ensure_ascii=ensure_ascii, **kwargs) for r in rows)
+    if atomic:
+        return atomic_write_text(path, text, newline="")
+    target = os.fspath(path)
+    directory = os.path.dirname(target)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(target, "w", encoding="utf-8", newline="") as stream:
+        stream.write(text)
+    return target
+
+
+def append_jsonl(path, obj, *, ensure_ascii=False, mkdir=True, **kwargs):
+    """追加一条 JSONL 的唯一写法：UTF-8 + 默认建父目录；打开-写入-关闭，每行即落盘。
+
+    与旧写法 `open(..., "a")/write(dumps+"\\n")` 语义一致（逐行追加、不截断），
+    适合日志/台账；批量连续写可用 `jsonl_line` 保留一个句柄并自行 flush。
+    """
+    target = os.fspath(path)
+    if mkdir:
+        directory = os.path.dirname(target)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+    with open(target, "a", encoding="utf-8", newline="") as stream:
+        stream.write(jsonl_line(obj, ensure_ascii=ensure_ascii, **kwargs))
+
+
 def canonical_json(obj, *, ensure_ascii=False, sort_keys=True, compact=True):
     """规范 JSON 串唯一写法：键排序 + 固定分隔符，身份/指纹类哈希都从这里取字节。
 

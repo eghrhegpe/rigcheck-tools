@@ -15,14 +15,14 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
 import json
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from blender_path import try_find  # Blender 发现唯一实现（R9-F4，别硬编码安装路径）
+from blender_path import try_find, blender_argv  # Blender 发现唯一实现（R9-F4，别硬编码安装路径）
 
 HERE = Path(__file__).resolve().parent.parent   # 族目录：脚本的「仓库根」是 _rigcheck/，不是本文件所在目录
 ROOT = HERE.parent
@@ -49,13 +49,9 @@ def save_manifest(m):
 def run_blender(script, extra, timeout):
     # mmd_tools 在 -b 后台不会自动启用（blender 5.2 扩展），显式 enable；
     # 仍不加 --factory-startup（会把扩展整个卸掉，docs/001 实测坑）
-    cmd = [BLENDER, "-b",
-    "--python-exit-code", "1",
-           "--python-expr",
-           "import addon_utils; addon_utils.enable('bl_ext.user_default.mmd_tools')",
-           "--python", str(HERE / script), "--"] + extra
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                       encoding="utf-8", errors="replace")
+    cmd = blender_argv(BLENDER, str(HERE / script), *extra, exit_code="1", python_flag="--python",
+                       python_expr="import addon_utils; addon_utils.enable('bl_ext.user_default.mmd_tools')")
+    p = run_capture(cmd, timeout=timeout, encoding="utf-8", errors="replace")
     return p
 
 
@@ -141,10 +137,8 @@ def run_ours():
         print(f"[ours] {a['dir']}", flush=True)
         t0 = time.time()
         try:
-            cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "--python", str(HERE / "glb/glb_probe.py"),
-                   "--", "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45"]
-            subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_PROBE,
-                           encoding="utf-8", errors="replace")
+            cmd = blender_argv(BLENDER, str(HERE / "glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", "--deg", "45", factory_startup=True, exit_code="1", python_flag='--python')
+            run_capture(cmd, timeout=TIMEOUT_PROBE, encoding="utf-8", errors="replace")
             if out.exists():
                 done += 1
                 print(f"    -> done ({round(time.time()-t0,1)}s)", flush=True)

@@ -6,6 +6,10 @@
 放 _rigcheck/（脚本纪律），产物落 _rigcheck/reports/synthetic/。
 每个案例是「一个已知的答案」：生成时就知道缺什么/坏什么，part_peek 的判定对答案。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import os
 import subprocess
 import sys
@@ -263,10 +267,7 @@ def main():
     for stem, name, expect, path in rows:
         print(f"\n{'=' * 60}\n案例: {name}  ({stem}.obj)")
         print(f"预期: {expect}")
-        r = subprocess.run([sys.executable, str(registry.find_script(HERE, "part_peek.py")), path],
-                           capture_output=True, text=True,
-                           encoding="utf-8", errors="replace",
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        r = run_capture([sys.executable, str(registry.find_script(HERE, "part_peek.py")), path], encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         out = r.stdout or ""
         hit = []
         if r.returncode:

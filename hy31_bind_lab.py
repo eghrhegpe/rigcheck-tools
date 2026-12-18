@@ -10,7 +10,7 @@ from proc_io import read_json, write_json  # noqa: E402
 import argparse, csv, json, subprocess, sys
 from pathlib import Path
 
-from blender_path import find as _find_blender
+from blender_path import find as _find_blender, blender_argv
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -25,8 +25,7 @@ def gate(glb, out):
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}
 
 def probe(glb, out):
-    rc = run([_find_blender(), "--python-exit-code", "2", "-b", "--factory-startup", "--python", str(ROOT/"_rigcheck"/"glb/glb_probe.py"), "--",
-              "--glb", str(glb), "--out", str(out), "--poses"])
+    rc = run(blender_argv(_find_blender(), str(ROOT/"_rigcheck"/"glb/glb_probe.py"), "--glb", str(glb), "--out", str(out), "--poses", factory_startup=True, exit_code="2", python_flag='--python'))
     if not out.exists(): return {"probe_error": rc.returncode or "missing report"}
     d = read_json(out)
     base = [x for x in d["all_poses"] if "hair_chain" not in x["bone"]]

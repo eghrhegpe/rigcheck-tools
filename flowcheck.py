@@ -25,7 +25,7 @@ import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats �
 from uv import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
 from rigcheck_util import (ensure_utf8_stdio, ledger_path, auto_bind_root,  # noqa: E402
                            read_json,
-                           load_obj_faces, write_json)  # noqa: E402
+                           load_obj_faces, write_json, run_capture)  # noqa: E402
 ensure_utf8_stdio()
 
 
@@ -98,10 +98,8 @@ def _glb_gate_probe(glb_path):
     fd, gj_path = tempfile.mkstemp(prefix='flowcheck_glb_', suffix='.json')
     os.close(fd)
     try:
-        g = subprocess.run([sys.executable, os.path.join(HERE, 'glb/glb_gate.py'),
-                            glb_path, '--out', gj_path],
-                           capture_output=True, text=True, timeout=600,
-                           encoding='utf-8', errors='replace')
+        g = run_capture([sys.executable, os.path.join(HERE, 'glb/glb_gate.py'),
+                            glb_path, '--out', gj_path], timeout=600, encoding='utf-8', errors='replace')
         gate_rc = g.returncode
     except Exception:
         gate_rc = -1

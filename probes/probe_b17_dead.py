@@ -8,6 +8,10 @@ Blender 起：`-b --factory-startup -P probe_b17_dead.py`
 ② `hair_pen_shot.main`：删的是 `return 0` 之后的 28 行，用 AST 不可达性断言，
    并确认拼表仍走 make_pen_sheet.py（子进程），不是那 28 行。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import ast
 import io
 import os
@@ -31,8 +35,7 @@ def chk(tag, ok, detail=""):
 
 
 def old_src(path, name):
-    s = subprocess.run(["git", "show", "HEAD:" + path], capture_output=True,
-                       text=True, check=True, cwd=HERE).stdout
+    s = run_capture(["git", "show", "HEAD:" + path], check=True, cwd=HERE).stdout
     t = ast.parse(s)
     fn = next(x for x in ast.walk(t) if isinstance(x, ast.FunctionDef) and x.name == name)
     return ast.get_source_segment(s, fn)

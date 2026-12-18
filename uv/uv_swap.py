@@ -12,6 +12,10 @@
 --baked 只是演示/兜底：真的生产里旧贴图是 PBR 四张图，用同一套面映射逐张搬即可。
 --verify 会在装完后导出该物体、用 uv_seam_metrics 复核岛数/缝长，并和 --new 对账。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import argparse
 import json
@@ -34,8 +38,7 @@ BLENDER_SCRIPT = os.path.join(HERE, "uv_swap_blend.py")
 
 def run_swap(blend, obj, old, new, out_blend="", checker="", baked="", res=2048,
              q=1e-4, blender=DEFAULT_BLENDER, timeout=1800, tex=None):
-    cmd = [blender, "-b", "--python-exit-code", "1", blend, "--python", BLENDER_SCRIPT, "--",
-           "--object", obj, "--old", old, "--new", new, "--q", str(q), "--res", str(res)]
+    cmd = blender_path.blender_argv(blender, BLENDER_SCRIPT, "--object", obj, "--old", old, "--new", new, "--q", str(q), "--res", str(res), blend=blend, exit_code="1", python_flag='--python')
     if out_blend:
         cmd += ["--out-blend", out_blend]
     if checker:
@@ -44,7 +47,7 @@ def run_swap(blend, obj, old, new, out_blend="", checker="", baked="", res=2048,
         cmd += ["--baked", baked]
     for t in (tex or []):
         cmd += ["--tex", t]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    proc = run_capture(cmd, timeout=timeout)
     out = proc.stdout + proc.stderr
     if proc.returncode != 0:
         tail = [l for l in out.splitlines() if l.strip()][-4:]
@@ -69,8 +72,7 @@ def export_object(blend, obj, dst, blender=DEFAULT_BLENDER):
             "bpy.context.view_layer.objects.active=o;"
             "bpy.ops.wm.obj_export(filepath=%r,export_selected_objects=True,"
             "export_uv=True,export_normals=False)" % (obj, dst))
-    proc = subprocess.run([blender, "-b", blend, "--python-expr", expr],
-                          capture_output=True, text=True)
+    proc = run_capture(blender_path.blender_argv(blender, blend=blend, exit_code=None, python_expr=expr))
     if proc.returncode != 0 or not os.path.exists(dst):
         raise SystemExit("导出失败：%s" % (proc.stdout + proc.stderr)[-300:])
     return dst

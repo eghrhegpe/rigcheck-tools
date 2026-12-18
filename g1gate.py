@@ -633,9 +633,17 @@ def gate_obj(path, intent="bind"):
     if pk["components"] > S3_COMPONENT_GATE:
         wc = pk["weld_components"]
         if wc > S3_WELDED_OK_GATE:
+            # 0.5mm 距离焊预览：只改文案不改判定。WELD_STUCK 的真实语义是
+            # 「独立壳 >100 且 0.1mm 量化焊无重合点可合（缝距 >0.1mm）」，不是「有重合点焊不动」。
+            preview = mesh_topology.weld_components_within(topo, 0.0005)
+            ro["weld_components_0p5mm"] = preview
+            hint = ("（< 红线 %d：碎壳可由 0.5mm 距离焊合并，不是重合点没焊）" % S3_WELDED_OK_GATE
+                    if preview <= S3_WELDED_OK_GATE else "（仍 > 红线 %d：需回生成端降件数）" % S3_WELDED_OK_GATE)
             _row(checks, "WELD_STUCK", "BLOCKED",
-                 f"未焊且焊不动：连通块 {pk['components']:,}，0.1mm 模拟合并后仍 {wc:,} 块",
-                 "缝是拓扑不是输出端——回生成端降件数/重出（docs/400/705）")
+                 f"碎壳过多（0.1mm 量化焊不足）：连通块 {pk['components']:,}，0.1mm 量化焊后仍 {wc:,} 块"
+                 f"（重合顶点 {pk['dup_verts']:,}：0.1mm 量化无点可合，缝距 >0.1mm）；"
+                 f"0.5mm 距离焊预览 → {preview:,} 块{hint}",
+                 "缝是拓扑不是输出端——先看 0.5mm 预览判断能否距离焊；仍 >100 再回生成端降件数/重出（docs/400/705）")
         else:
             _row(checks, "NEEDS_WELD", "PASS_WITH_LIMITS",
                  f"当前未焊：连通块 {pk['components']:,}、重合顶点 {pk['dup_verts']:,}、"
@@ -901,20 +909,45 @@ def _si_y_txt(bands):
     return f"；深穿高度 y {lo:g}–{hi:g}（中位 {bands['deep_y_med']:g}）"
 
 
+def _si_event_pen_mm(e):
+    """有符号真穿透深度（mm）：优先 pen_depth（扎入负侧），旧证据缺字段才回落 depth。
+
+    `depth = max(pen, out)` 会把「凸出到对方外侧」算成穿透（2026-12-18 琴濑实测：
+    常服 v3 / 蛋糕店员 v2 / 哥特裙 v3 的 ≥20mm 全是外凸，真扎入 0）。深穿分档只认 pen。
+    """
+    v = e.get("pen_depth")
+    if v is None:
+        v = e.get("depth")
+    return float(v) * UNIT_MM if v is not None else 0.0
+
+
+def _si_event_out_mm(e):
+    v = e.get("out_depth")
+    return float(v) * UNIT_MM if v is not None else 0.0
+
+
 def _si_depth_bands(r):
-    """按绝对毫米给穿模对分档（逐对深度，不靠分位数的平均数）。
+    """按绝对毫米给真穿透分档（逐对 pen_depth，不靠分位数；外凸单列不计入深穿）。
 
     分位数会掩盖形状：p50 1.2 mm 的同一份资产，可能同时有 40 mm 的深穿；
     只报 p50/max 会让「37 处深穿」藏在「max 40.9mm」一个数字里。分档就是把形状说出来。
+    外凸（out_depth）语义是壳层擦边/翻边鼓出，另列 `out_bulge`/`out_only`，不冒充穿透。
     """
     ev = [e for e in (r.get("evidence") or [])
           if e.get("face_b") is not None and e.get("depth") is not None
           and e.get("type") in ("TRANSVERSE", "EDGE_PIERCE")]
-    b = {"deep": 0, "mid": 0, "shallow": 0, "touch": 0, "max_mm": 0.0}
+    b = {"deep": 0, "mid": 0, "shallow": 0, "touch": 0, "max_mm": 0.0,
+         "out_bulge": 0, "out_only": 0, "max_out_mm": 0.0}
     ys = []
     for e in ev:
-        d = float(e["depth"]) * UNIT_MM
+        d = _si_event_pen_mm(e)
+        od = _si_event_out_mm(e)
         b["max_mm"] = max(b["max_mm"], d)
+        b["max_out_mm"] = max(b["max_out_mm"], od)
+        if od >= SI_DEEP_MM:
+            b["out_bulge"] += 1
+            if d < SI_DEEP_MM:
+                b["out_only"] += 1
         if d >= SI_DEEP_MM:
             b["deep"] += 1
             if e.get("position"):
@@ -985,10 +1018,18 @@ def self_intersect_row(path, checks):
     if r.get("degenerate_faces"):
         note += f"（另有退化面 {r['degenerate_faces']} 个，不计入穿模）"
     depth = ""
-    if r.get("penetration_depth_rel_max") is not None:
-        # 报**法向深度**，不是交线长度——两者量级可差 3-4 倍（实测 259 处：
-        # line_len max 0.68% 对角线，法向深度 max 只有 0.20%）。
-        depth = (f"；法向穿透 p50 {r['penetration_depth_rel_p50']*100:.3f}% 对角线、"
+    if r.get("pen_depth_rel_max") is not None:
+        # 有符号口径（2026-12-18）：法向真穿透(pen) 与 外凸(out) 分开报；历史
+        # penetration_depth_rel_* = max(pen,out) 会把外凸当最大「穿透深度」。
+        depth = (f"；真穿透(pen) p50 {r['pen_depth_rel_p50']*100:.3f}% 对角线、"
+                 f"max {r['pen_depth_rel_max']*100:.3f}%")
+        if r.get("out_depth_rel_max") is not None:
+            depth += f"（外凸 out max {r['out_depth_rel_max']*100:.3f}%）"
+        if r.get("depth_rel_max") is not None:
+            depth += f"（交线长 max {r['depth_rel_max']*100:.3f}%，不是深度）"
+    elif r.get("penetration_depth_rel_max") is not None:
+        # 旧证据无有符号字段时回落历史 max(pen,out) 口径，并明确标注
+        depth = (f"；法向深度 max(pen,out) p50 {r['penetration_depth_rel_p50']*100:.3f}% 对角线、"
                  f"max {r['penetration_depth_rel_max']*100:.3f}%")
         if r.get("depth_rel_max") is not None:
             depth += f"（交线长 max {r['depth_rel_max']*100:.3f}%，不是深度）"
@@ -1009,43 +1050,57 @@ def self_intersect_row(path, checks):
         bands = _si_depth_bands(r)
         top_deep = [{"face_a": e.get("face_a"), "face_b": e.get("face_b"),
                      "type": e.get("type"), "position": e.get("position"),
-                     "depth_mm": round(float(e.get("depth") or 0) * UNIT_MM, 2)}
+                     "depth_mm": round(float(e.get("depth") or 0) * UNIT_MM, 2),
+                     "pen_mm": round(_si_event_pen_mm(e), 2),
+                     "out_mm": round(_si_event_out_mm(e), 2)}
                     for e in (r.get("evidence") or [])
                     if e.get("face_b") is not None and e.get("depth") is not None
-                    and float(e["depth"]) * UNIT_MM >= SI_MID_MM]
-        top_deep.sort(key=lambda e: -e["depth_mm"])
+                    and _si_event_pen_mm(e) >= SI_MID_MM]
+        top_deep.sort(key=lambda e: -e["pen_mm"])
         top_deep = top_deep[:5]
         if ev and top_deep:
             ev = top_deep
-        band_txt = (f"≥{SI_DEEP_MM:g}mm {bands['deep']} 处 / "
+        band_txt = (f"真穿透 ≥{SI_DEEP_MM:g}mm {bands['deep']} 处 / "
                     f"{SI_MID_MM:g}–{SI_DEEP_MM:g}mm {bands['mid']} 处 / "
                     f"{SI_SHALLOW_MM:g}–{SI_MID_MM:g}mm {bands['shallow']} 处 / "
                     f"<{SI_SHALLOW_MM:g}mm {bands['touch']} 处")
+        out_txt = ""
+        if bands["out_bulge"]:
+            out_txt = (f"；另有外凸 ≥{SI_DEEP_MM:g}mm {bands['out_bulge']} 处"
+                       f"（其中纯外凸 {bands['out_only']} 处，最深 {bands['max_out_mm']:.1f}mm；"
+                       "out_depth 不计入深穿）")
         if bands["deep"]:
             _row(checks, "SELF_INTERSECT", "BLOCKED",
-                 f"深穿 {bands['deep']} 处（≥{SI_DEEP_MM:g}mm，最深 {bands['max_mm']:.1f}mm）；"
-                 f"分档：{band_txt}{_si_y_txt(bands)}{depth}{note}"
+                 f"深穿 {bands['deep']} 处（真扎入 pen_depth ≥{SI_DEEP_MM:g}mm，最深 {bands['max_mm']:.1f}mm）；"
+                 f"分档：{band_txt}{_si_y_txt(bands)}{out_txt}{depth}{note}"
                  + (f"；首处位置 {ev[0]['position']}（face_a={ev[0]['face_a']}）" if ev else ""),
-                 f"先修深穿那 {bands['deep']} 处（evidence 已按深度排序），"
+                 f"先修深穿那 {bands['deep']} 处（evidence 已按真穿透深度排序），"
                  f"5–20mm 的 {bands['mid']} 处目检后记 known_limits" + tip_full,
                  evidence=ev)
         elif bands["mid"]:
             _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
-                 f"无 ≥{SI_DEEP_MM:g}mm 深穿；中档 {bands['mid']} 处需目检（{SI_MID_MM:g}–{SI_DEEP_MM:g}mm，"
-                 f"最深 {bands['max_mm']:.1f}mm）；分档：{band_txt}{_si_y_txt(bands)}{depth}{note}",
+                 f"无 ≥{SI_DEEP_MM:g}mm 真穿透；中档 {bands['mid']} 处需目检（{SI_MID_MM:g}–{SI_DEEP_MM:g}mm，"
+                 f"最深 {bands['max_mm']:.1f}mm）；分档：{band_txt}{_si_y_txt(bands)}{out_txt}{depth}{note}",
                  "中档逐处出图目检：被遮住的记 known_limits，露在外面的修" + tip_full,
+                 evidence=ev)
+        elif bands["out_bulge"]:
+            _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
+                 f"无 ≥{SI_MID_MM:g}mm 真穿透；外凸 ≥{SI_DEEP_MM:g}mm {bands['out_bulge']} 处"
+                 f"（纯外凸 {bands['out_only']} 处，最深 {bands['max_out_mm']:.1f}mm）；"
+                 f"分档：{band_txt}{out_txt}{depth}{note}",
+                 "外凸是壳层擦边/翻边鼓出，按 out_bulge 逐处目检；不要记作穿透深穿" + tip_full,
                  evidence=ev)
         elif bands["incomplete"]:
             # 证据被截断时不能说「没有深穿」：截断发生在排序之后，理论上深的不该被切掉，
             # 但上限是人设的，一旦撞上就如实降级，不给 PASS。
             _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
-                 f"证据被截断（上限 {SELF_INTERSECT_MAX_EV} 对）：已见最高 {bands['max_mm']:.1f}mm，"
+                 f"证据被截断（上限 {SELF_INTERSECT_MAX_EV} 对）：已见最高真穿透 {bands['max_mm']:.1f}mm，"
                  "深穿是否为零无法确认", "提高 SELF_INTERSECT_MAX_EV 或独立跑 self_intersect.py 复判",
                  exec="UNVERIFIED")
         else:
             _row(checks, "SELF_INTERSECT", "PASS",
-                 f"无 ≥{SI_MID_MM:g}mm 穿透；全部 {bands['shallow'] + bands['touch']} 处 ≤{SI_MID_MM:g}mm"
-                 f"（比布料碰撞厚度还浅）；分档：{band_txt}{depth}{note}")
+                 f"无 ≥{SI_MID_MM:g}mm 真穿透；全部 {bands['shallow'] + bands['touch']} 处 ≤{SI_MID_MM:g}mm"
+                 f"（比布料碰撞厚度还浅）；分档：{band_txt}{out_txt}{depth}{note}")
     elif r["status"] == "WARN":
         _row(checks, "SELF_INTERSECT", "PASS_WITH_LIMITS",
              f"重叠/贴边 {r['edge_pierce_pairs']} 处、共面 {r['coplanar_pairs']} 处、"

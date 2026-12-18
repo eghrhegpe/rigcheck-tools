@@ -1,12 +1,12 @@
 {
  "budget": {
-  "active_lines": 6334,
-  "total_lines": 27297
+  "active_lines": 6367,
+  "total_lines": 27335
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
    "cls": "skill",
-   "lines": 126
+   "lines": 128
   },
   ".agents/skills/3d-asset-pipeline/references/align-workbench.md": {
    "cls": "skill",
@@ -18,7 +18,67 @@
   },
   ".agents/skills/3d-asset-pipeline/references/export-naming.md": {
    "cls": "skill",
-   "lines": 86
+   "lines": 88
+  },
+  ".agents/skills/3d-asset-pipeline/references/g0-intake.md": {
+   "cls": "skill",
+   "lines": 66
+  },
+  ".agents/skills/3d-asset-pipeline/references/g0-reference.md": {
+   "cls": "skill",
+   "lines": 125
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-clearance.md": {
+   "cls": "skill",
+   "lines": 184
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-diagnosis-render.md": {
+   "cls": "skill",
+   "lines": 184
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-format-selection.md": {
+   "cls": "skill",
+   "lines": 43
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-generation.md": {
+   "cls": "skill",
+   "lines": 250
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-inspection.md": {
+   "cls": "skill",
+   "lines": 40
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-variant-selection.md": {
+   "cls": "skill",
+   "lines": 100
+  },
+  ".agents/skills/3d-asset-pipeline/references/g1-white-model-check.md": {
+   "cls": "skill",
+   "lines": 187
+  },
+  ".agents/skills/3d-asset-pipeline/references/g2-cloud-split.md": {
+   "cls": "skill",
+   "lines": 166
+  },
+  ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md": {
+   "cls": "skill",
+   "lines": 245
+  },
+  ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md": {
+   "cls": "skill",
+   "lines": 199
+  },
+  ".agents/skills/3d-asset-pipeline/references/g2-texture-patch.md": {
+   "cls": "skill",
+   "lines": 84
+  },
+  ".agents/skills/3d-asset-pipeline/references/g2-uv-area-budget.md": {
+   "cls": "skill",
+   "lines": 92
+  },
+  ".agents/skills/3d-asset-pipeline/references/g4-delivery.md": {
+   "cls": "skill",
+   "lines": 91
   },
   ".agents/skills/3d-asset-pipeline/references/hard-rules.md": {
    "cls": "skill",
@@ -39,66 +99,6 @@
   ".agents/skills/3d-asset-pipeline/references/report-layout.md": {
    "cls": "skill",
    "lines": 199
-  },
-  ".agents/skills/3d-asset-pipeline/references/g0-intake.md": {
-   "cls": "skill",
-   "lines": 66
-  },
-  ".agents/skills/3d-asset-pipeline/references/g0-reference.md": {
-   "cls": "skill",
-   "lines": 125
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-generation.md": {
-   "cls": "skill",
-   "lines": 250
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-format-selection.md": {
-   "cls": "skill",
-   "lines": 43
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-inspection.md": {
-   "cls": "skill",
-   "lines": 40
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-variant-selection.md": {
-   "cls": "skill",
-   "lines": 100
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-white-model-check.md": {
-   "cls": "skill",
-   "lines": 187
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-diagnosis-render.md": {
-   "cls": "skill",
-   "lines": 184
-  },
-  ".agents/skills/3d-asset-pipeline/references/g1-clearance.md": {
-   "cls": "skill",
-   "lines": 184
-  },
-  ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md": {
-   "cls": "skill",
-   "lines": 244
-  },
-  ".agents/skills/3d-asset-pipeline/references/g2-uv-area-budget.md": {
-   "cls": "skill",
-   "lines": 92
-  },
-  ".agents/skills/3d-asset-pipeline/references/g2-cloud-split.md": {
-   "cls": "skill",
-   "lines": 166
-  },
-  ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md": {
-   "cls": "skill",
-   "lines": 199
-  },
-  ".agents/skills/3d-asset-pipeline/references/g2-texture-patch.md": {
-   "cls": "skill",
-   "lines": 84
-  },
-  ".agents/skills/3d-asset-pipeline/references/g4-delivery.md": {
-   "cls": "skill",
-   "lines": 91
   },
   ".agents/skills/3d-asset-pipeline/references/tripo-rig-animation.md": {
    "cls": "skill",
@@ -298,11 +298,11 @@
   },
   "docs/016-tool_index_2026-11-29.md": {
    "cls": "现役",
-   "lines": 1391
+   "lines": 1393
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
-   "lines": 153
+   "lines": 156
   },
   "docs/018-novice_3dgen_pipeline_scipop_2026-12-01.md": {
    "cls": "现役",
@@ -518,11 +518,11 @@
   },
   "docs/1199-绑定阶段共享脚本清单.md": {
    "cls": "证据",
-   "lines": 63
+   "lines": 62
   },
   "docs/1204-重复收敛台账_2026-12-11.md": {
    "cls": "证据",
-   "lines": 468
+   "lines": 469
   },
   "docs/138-asset_storage_v2_2026-11-29.md": {
    "cls": "证据",
@@ -635,6 +635,10 @@
   "docs/2026-12-17-use_tier_and_region_semantic_proposals.md": {
    "cls": "证据",
    "lines": 169
+  },
+  "docs/2026-12-18-G1可靠性口径加固.md": {
+   "cls": "现役",
+   "lines": 28
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
@@ -829,5 +833,5 @@
    "lines": 126
   }
  },
- "frozen_at": "2026-12-17"
+ "frozen_at": "2026-12-18"
 }

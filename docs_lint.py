@@ -17,7 +17,7 @@ import os
 import re
 from pathlib import Path
 
-from rigcheck_util import asset_dir_candidates, auto_bind_root  # 账本/说明分仓（2026-12-03）
+from rigcheck_util import asset_dir_candidates, auto_bind_root, run_capture  # 账本/说明分仓（2026-12-03）
 from rigcheck_util import reports_root, effective_tool_root  # 读数/脚本在工具仓，不随 --path 资产根漂（2026-12-04 docs/753）
 
 # 引用形态两种：反引号里的编号/文件名（`602`、`105-defect_viewer_2026-11-28.md`），
@@ -1322,9 +1322,7 @@ def fix_links(docs_dir: Path) -> int:
 def _staged_md(root: Path) -> list:
     """staged 里本次新增/改动的现役文本（根入口 + docs/*.md，且文件在盘上）。"""
     import subprocess
-    r = subprocess.run(
-        ["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"],
-        capture_output=True, text=True)
+    r = run_capture(["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=AM"])
     out = []
     for p in (r.stdout or "").split("\0"):
         if not p:
@@ -1341,17 +1339,14 @@ def _staged_md(root: Path) -> list:
 def _added_linenos(root: Path, rel: str) -> set:
     """单个 staged 文件的 `+` 行号（-U0 只给变化行）：pre-commit 只判本次引入的。"""
     import subprocess
-    r = subprocess.run(["git", "-C", str(root), "diff", "--cached", "-U0", "--no-color", "--", rel],
-                       capture_output=True, text=True)
+    r = run_capture(["git", "-C", str(root), "diff", "--cached", "-U0", "--no-color", "--", rel])
     return added_line_numbers(r.stdout)
 
 
 def _staged_new(root: Path) -> list:
     """staged 里本次**新增**的文件（ADD），供「新文档必须带索引」用。"""
     import subprocess
-    r = subprocess.run(
-        ["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=A"],
-        capture_output=True, text=True)
+    r = run_capture(["git", "-C", str(root), "diff", "--cached", "--name-only", "-z", "--diff-filter=A"])
     return [p for p in (r.stdout or "").split("\0")
             if p and not p.startswith("docs/_archive/")]   # 归档件不算「新文档必须带索引」
 

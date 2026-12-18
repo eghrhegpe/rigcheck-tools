@@ -401,15 +401,14 @@ def main():
         print("EXPORT faces", n, "->", a.out)
 
     elif a.op == "pack":
-        out = run_capture([BLENDER, "--python-exit-code", "2", "-b", "-P", BPY, "--", "pack", "--obj", a.obj, "--out", a.out,
-                              "--margin", str(a.margin)]).stdout
+        out = run_capture(blender_path.blender_argv(BLENDER, BPY, "pack", "--obj", a.obj, "--out", a.out, "--margin", str(a.margin), exit_code="2")).stdout
         print([l for l in out.splitlines() if l.startswith(("PACK", "Error"))])
 
     elif a.op == "bake":
         bake(a)
 
     elif a.op == "render":
-        out = run_capture([BLENDER, "--python-exit-code", "2", "-b", "-P", BPY, "--", "render", "--out", a.out, "--res", str(a.res)] +
+        out = run_capture(blender_path.blender_argv(BLENDER, BPY, "render", "--out", a.out, "--res", str(a.res), exit_code="2") +
                              sum([["--pair", q] for q in a.pair], []) + ["--view", a.view]).stdout
         print([l for l in out.splitlines() if l.startswith(("RENDER", "Error"))])
 

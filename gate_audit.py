@@ -18,6 +18,10 @@
 传统 branch protection 与 Rulesets **都要查**：只查前者不能证明没有别的规则。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import argparse
 import json
@@ -27,7 +31,7 @@ import sys
 
 
 def _sh(*args):
-    r = subprocess.run(args, capture_output=True, text=True)
+    r = run_capture(args)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 

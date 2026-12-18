@@ -1,9 +1,9 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
 from pathlib import Path
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 import slots
-from blender_path import find_blender  # 唯一实现（blender_path.py）
+from blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, hashlib, uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
@@ -61,8 +61,7 @@ def _run(cmd, timeout):
     label = " ".join(os.path.basename(str(c)) for c in cmd[:4])
     _oplog("subproc start %s", label)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=timeout, cwd=ROOT)
+        p = run_capture(cmd, encoding="utf-8", errors="replace", timeout=timeout, cwd=ROOT)
     except subprocess.TimeoutExpired:
         _oplog("subproc TIMEOUT %s (>%.0fs)", label, timeout)
         raise
@@ -2050,8 +2049,7 @@ def _post_render_variant(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "--python", os.path.join(HERE, "part_color.py"),
-           "--", "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta"]
+    cmd = blender_argv(BLENDER, os.path.join(HERE, "part_color.py"), "--in", src, "--outdir", outdir, "--tag", stem + "_p", "--meta", factory_startup=True, exit_code="2", python_flag='--python')
     with _RENDER_LOCK:
         try:
             r = _run(cmd, 300)
@@ -2092,9 +2090,7 @@ def _post_compare_shots(h, req):
             os.remove(old)
         except OSError:
             pass
-    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--factory-startup", "--python", os.path.join(HERE, "mesh_render.py"),
-           "--", "--in", src, "--outdir", outdir, "--tag", stem + "_c",
-           "--views", "front,back,left"]
+    cmd = blender_argv(BLENDER, os.path.join(HERE, "mesh_render.py"), "--in", src, "--outdir", outdir, "--tag", stem + "_c", "--views", "front,back,left", factory_startup=True, exit_code="2", python_flag='--python')
     with _RENDER_LOCK:
         try:
             r = _run(cmd, 300)
@@ -2165,8 +2161,7 @@ def _post_defect(h, req):
     stem = re.sub(r"[^\w\-]", "_", os.path.splitext(os.path.basename(path))[0])
     if mode == "anim":
         out = defect_out_path(path, "animdefect", stem)
-        cmd = [BLENDER, "--python-exit-code", "2", "-b", "--python", os.path.join(HERE, "anim_defect_export.py"),
-               "--", "--glb", path, "--out", out]
+        cmd = blender_argv(BLENDER, os.path.join(HERE, "anim_defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
         for k in ("step", "top_frames", "top_edges"):
             if k in req:
                 cmd += ["--" + k.replace("_", "-"), str(req[k])]
@@ -2197,8 +2192,7 @@ def _post_defect(h, req):
         probe, probe_how = _probe_match(path, stem)
     sys.stderr.write("[serve] probe: %s（%s）\n" % (
         os.path.basename(probe) if probe else "无", probe_how))
-    cmd = [BLENDER, "--python-exit-code", "2", "-b", "--python", os.path.join(HERE, "defect_export.py"),
-           "--", "--glb", path, "--out", out]
+    cmd = blender_argv(BLENDER, os.path.join(HERE, "defect_export.py"), "--glb", path, "--out", out, exit_code="2", python_flag='--python')
     if probe:
         cmd += ["--probe", probe]
     _clear_stale_out(out)      # 旧读数冒充成功防线（155）：同上

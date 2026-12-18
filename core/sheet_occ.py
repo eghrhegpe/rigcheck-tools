@@ -23,7 +23,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import hashlib
 import json
@@ -138,9 +138,8 @@ def read_rows(url, sheet, rng="A1:F40"):
     import csv
     import io
     import subprocess
-    out = subprocess.run(["lark-cli", "sheets", "+csv-get", "--url", url,
-                          "--sheet-name", sheet, "--range", rng],
-                         capture_output=True, text=True, check=True).stdout
+    out = run_capture(["lark-cli", "sheets", "+csv-get", "--url", url,
+                          "--sheet-name", sheet, "--range", rng], check=True).stdout
     payload = json.loads(out)["data"]["csv"]
     return list(csv.reader(io.StringIO(payload)))
 
@@ -152,9 +151,8 @@ def write_row(url, sheet, row_idx, values, cols):
     rng = f"{first}{row_idx}:{last}{row_idx}"
     cells = [[{"value": v} for v in values]]
     payload = [{"sheet_name": sheet, "range": rng, "cells": cells}]
-    subprocess.run(["lark-cli", "sheets", "+cells-set", "--url", url,
-                    "--writes", "-"], input=json.dumps(payload, ensure_ascii=False),
-                   text=True, check=True, capture_output=True)
+    run_capture(["lark-cli", "sheets", "+cells-set", "--url", url,
+                    "--writes", "-"], input=json.dumps(payload, ensure_ascii=False), check=True)
 
 
 def cli(argv=None):

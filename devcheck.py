@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import argparse
 import json
@@ -18,8 +18,7 @@ PROFILES = ("demo", "tools", "assets")
 
 
 def run(argv, cwd=None, timeout=15):
-    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout)
+    return run_capture(argv, cwd=cwd, encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def command_result(argv, cwd):

@@ -21,6 +21,7 @@ from core.rigid import pose_matrix, residual_mm, rest_matrix, rigid_apply  # noq
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.scene_boot import blend_exists, open_rig_mesh, rig_mesh_rest  # noqa: E402
 from rig import rig_health as rh
+from proc_io import append_jsonl  # noqa: E402
 
 IK = {S: side_candidates(FOOT_IK_CANDS, S) for S in ("L", "R")}
 GRP = {S: side_candidates(FOOT_GROUP_CANDS, S) for S in ("L", "R")}
@@ -119,9 +120,7 @@ def main():
 
     out = os.environ.get("SCALE_OUT")
     if out:
-        import json
-        with open(out, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(report, ensure_ascii=False) + "\n")
+        append_jsonl(out, report)
     return 0
 
 

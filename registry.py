@@ -16,6 +16,10 @@
      返回的是**相对路径集合**，比对时按 basename 与 stem 各出一份。
 """
 from __future__ import annotations
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 
 import subprocess
 from pathlib import Path
@@ -122,8 +126,7 @@ def tracked_test_stems(here):
     330 多个测试全数漏掉，`toollint/index` 于是打印「测试 0」——不是 0 个测试，是 0 个被看见。
     """
     try:
-        cp = subprocess.run(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", "tests"],
-                            capture_output=True, text=True, timeout=10)
+        cp = run_capture(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", "tests"], timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp is None or cp.returncode != 0:
@@ -139,9 +142,8 @@ def tracked_files(here, *pathspecs):
         # `-z` + `core.quotepath=false`：非 ASCII 文件名（如 `docs/1047-Δ表对照…`）默认会被
         # 转义成 `"docs/1047-\316\224…"`，拿去比对/查头部全失效（12-11 实测：INDEX 少 45 行，
         # 丢的正好是带中文/希腊字母的文档）。
-        cp = subprocess.run(["git", "-C", str(here), "-c", "core.quotepath=false",
-                             "ls-tree", "-r", "-z", "HEAD", "--name-only", "--", *pathspecs],
-                            capture_output=True, text=True, timeout=30)
+        cp = run_capture(["git", "-C", str(here), "-c", "core.quotepath=false",
+                             "ls-tree", "-r", "-z", "HEAD", "--name-only", "--", *pathspecs], timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp is None or cp.returncode != 0:

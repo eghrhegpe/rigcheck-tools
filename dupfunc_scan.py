@@ -35,7 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from proc_io import run_capture, write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 
 
@@ -494,7 +494,7 @@ def uf_doc_text(path, index=False) -> str:
     if not index:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     r = run_capture(["git", "-C", str(p.parent.resolve()),
-                     "rev-parse", "--show-toplevel"], env=_git_env())
+                        "rev-parse", "--show-toplevel"], env=_git_env())
     if r.returncode != 0:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     root = Path(r.stdout.strip())

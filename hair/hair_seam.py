@@ -5,15 +5,19 @@
   交付件（0/1 硬权重）：p99 30.0mm、>3mm 16.3% —— 就是「接物理就很大缝」。
   连续权重场：p99 0.05mm、>3mm 0%。阈值建议 p99 ≤3mm 且 >5mm ≤1%。
 """
+import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
+_rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
+from proc_io import run_capture  # noqa: E402
+
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import argparse, json, os, subprocess, sys
+import argparse, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Blender 可执行文件走唯一实现（blender_path，R9-F4）：硬编码安装位换机器就崩，
 # 而这里是"外层普通 python 编排、内层 blender -P 本文件"的双模脚本，路径错了只在真跑时炸。
 sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path，import 兄弟模块前必须显式加
-from blender_path import require as _require  # noqa: E402
+from blender_path import require as _require, blender_argv  # noqa: E402
 
 
 def _blender():
@@ -79,9 +83,9 @@ def main(argv):
     a = ap.parse_args(argv)
     if inside:
         return run_inside(a)
-    r = subprocess.run([_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
-                        a.blend, "--inside", "--near", str(a.near), "--settle", str(a.settle)],
-                       capture_output=True, text=True)
+    r = run_capture(blender_argv(_blender(), os.path.abspath(__file__),
+                                  a.blend, "--inside", "--near", str(a.near), "--settle", str(a.settle),
+                                  factory_startup=True, exit_code="1"))
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("{"):
             print(ln)

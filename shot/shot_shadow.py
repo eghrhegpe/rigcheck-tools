@@ -16,7 +16,8 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
+from blender_path import blender_argv  # noqa: E402
 import riglib
 
 import argparse
@@ -88,8 +89,7 @@ def render(asset: str, src: Path, aspect: str, lying: bool, base: int) -> dict:
     tmp = OUT / f"{name}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     write_json(tmp, spec)
-    p = subprocess.run([blender(), "-b", "--factory-startup", "--python-exit-code", "2",
-                        "-P", str(ENGINE), "--", str(tmp)], capture_output=True, text=True)
+    p = run_capture(blender_argv(blender(), str(ENGINE), str(tmp), factory_startup=True, exit_code="2"))
     if p.returncode != 0:
         return {"asset": asset, "aspect": aspect, "lying": lying, "error": (p.stdout or p.stderr)[-300:]}
     meta = read_json(OUT / name / f"{name}_meta.json")
