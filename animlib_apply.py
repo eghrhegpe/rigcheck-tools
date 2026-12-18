@@ -19,6 +19,9 @@
 用法后必须验：`anim_probe.py` 逐帧形变 + NLA 静音（`115` 坑 2）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 import json
 import math
@@ -73,7 +76,7 @@ def classify(name: str):
 
 
 def argv():
-    a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = _argv()
     if "--clip" not in a or "--out" not in a:
         print("用法: --clip <json> --out <blend> [--armature NAME] [--name 后缀]", file=sys.stderr)
         raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）

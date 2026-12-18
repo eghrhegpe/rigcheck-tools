@@ -15,9 +15,12 @@
   blender -b --factory-startup --python render_ortho_views.py -- <src.glb|obj|blend> <out前缀> [分辨率=640] [head|none]
   产物 <前缀>_{ny,py,nx,px}.png；stdout 一行 RV 带 ortho / mm/px / p1-p99 bbox，供下游换算。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, math, os
 import numpy as np
-a=sys.argv[sys.argv.index("--")+1:]
+a=_argv()
 SRC, OUTPRE = a[0], a[1]
 RES=int(a[2]); FOCUS=a[3] if len(a)>3 else "head"
 bpy.ops.wm.read_factory_settings(use_empty=True)

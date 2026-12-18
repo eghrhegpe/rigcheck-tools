@@ -6,6 +6,9 @@
 所以模拟只跑一遍、只落盘「每帧裙顶点 + 每帧腿原始几何 + 每帧髋平面」，
 闭合化与穿深在这里重做：可全量、可复跑、与弹簧实现无关。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import json
 import os
 import sys
@@ -16,7 +19,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 outd = argv[0]
 step = int(argv[1]) if len(argv) > 1 else 1
 weld = float(os.environ.get("WELD", "5e-5"))

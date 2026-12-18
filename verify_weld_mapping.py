@@ -3,9 +3,12 @@
 
 用法: blender -b -P _rigcheck/verify_weld_mapping.py -- <obj> <fbx>
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, collections, math
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 OBJ, FK = A[0], A[1]
 
 

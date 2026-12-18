@@ -14,11 +14,12 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 
-raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+raw = _argv()
 # 单个 .blend 位置参数：asset_perf 的 sh() 用 `-- <blend>` 传，需自己打开
 _path = next((a for a in raw if a.lower().endswith(".blend")), "")
 if _path:

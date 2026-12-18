@@ -20,11 +20,14 @@ uv_peek/s3gate 只能读到 vt=0，白模和 UV 件的读数分不出来（甜�
 轴变换：FBX 导入后按 FBX 内记录的轴信息处理；导出用 NEGATIVE_Z forward /
 Y up 抵消，实测包围盒与原 OBJ 一致（docs/714 第三节）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy
 import os
 import sys
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 if len(argv) < 2:
     print("用法: blender -b --factory-startup -P fbx_to_obj.py -- <in.fbx> <out.obj>",
           file=sys.stderr)

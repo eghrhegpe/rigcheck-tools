@@ -1,3 +1,6 @@
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 # 髋圈径向外扩：把 z 带内的裙顶点沿「离开腿轴的水平方向」推出去 d 米
 # 用法: blender -b <in> --factory-startup -P hip_flare.py -- <out> ZLO ZHI D_MM [BONE]
 import sys, os
@@ -5,7 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 out = argv[0]
 zlo, zhi = float(argv[1]), float(argv[2])
 d = float(argv[3]) / 1000.0

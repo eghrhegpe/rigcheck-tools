@@ -12,10 +12,12 @@ import bpy, os, sys, json
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import import_model, pick_biggest_mesh, rest_coords, xform  # noqa: E402  （主网格挑选唯一实现；import_model 导入收口 2026-12-02）
 
-ROOT = sys.argv[sys.argv.index("--") + 1:][0]
-FILES = sys.argv[sys.argv.index("--") + 2:]
+_ARGV = _argv()
+ROOT = _ARGV[0]
+FILES = _ARGV[1:]
 
 
 def analyze(rel):

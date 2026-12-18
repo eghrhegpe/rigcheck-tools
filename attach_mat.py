@@ -14,12 +14,15 @@
         --blend <in.blend> --mtl <x.mtl 或所在目录> --glb <out.glb> [--mesh 名] [--anim]
         [--exclude-bone 名 ...]   # 对齐旧指针 skin 骨集（碧蓝实测：neutral_bone 回皮肤 → Z 扭恶化倍）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import os
 import sys
 
 import bpy
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 
 
 def flag(name, default=None):

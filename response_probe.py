@@ -28,6 +28,7 @@ import os as _os
 import sys as _sys
 
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 import bpy  # noqa: E402
 from core.eval import sample_world as sample  # noqa: E402
@@ -41,7 +42,7 @@ TOOL_REV = "response_probe/2"
 
 
 def opt(name, default, cast=str):
-    argv = _sys.argv[_sys.argv.index("--") + 1:] if "--" in _sys.argv else []
+    argv = _argv()
     if name in argv:
         i = argv.index(name)
         if i + 1 < len(argv):

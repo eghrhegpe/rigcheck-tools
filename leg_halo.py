@@ -6,9 +6,13 @@
 在件上按腿链关节高度套发光环，输出 3/4 正、背两视图 PNG，供台账与复核做视觉凭证。
 环高取自 parent 链实算（含 .001 段），不接受手填 z。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, math, os
 from mathutils import Vector
-if "--" in sys.argv: bpy.ops.wm.open_mainfile(filepath=sys.argv[sys.argv.index("--")+1:][0])
+_ARGV = _argv()
+if _ARGV: bpy.ops.wm.open_mainfile(filepath=_ARGV[0])
 S=bpy.context.scene
 meshes=[o for o in bpy.data.objects if o.type=='MESH' and any(m.type=='ARMATURE' for m in o.modifiers)]
 ob=max(meshes,key=lambda o:len(o.data.vertices))
@@ -51,7 +55,7 @@ def shot(az,el,name):
     cam.location=(r*math.sin(a)*math.cos(e), -r*math.cos(a)*math.cos(e), cz+r*math.sin(e))
     S.render.filepath=name+".png"
     bpy.ops.render.render(write_still=True)
-OUT=sys.argv[sys.argv.index("--")+2] if "--" in sys.argv and len(sys.argv)>sys.argv.index("--")+2 else "/tmp"
+OUT=_ARGV[1] if len(_ARGV)>1 else "/tmp"
 os.makedirs(OUT,exist_ok=True)
 shot(148,6,os.path.join(OUT,"halo_front"))
 shot(212,6,os.path.join(OUT,"halo_back"))

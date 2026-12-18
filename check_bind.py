@@ -9,6 +9,9 @@
 R8-F2：`--out` 给出一份机器可读报告（{"records": [...]}），供 run.py 直接读。
 人读文本照旧打印，但**不再是判据通道**——run.py deliver 拿不到 JSON 就按无读数退出（R31-F1）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import json
 import sys
 
@@ -35,7 +38,7 @@ def mod_label(m):
 
 def main(argv=None):
     if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+        argv = _argv()
     out_path = parse_argv(argv)
 
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]

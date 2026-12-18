@@ -22,6 +22,9 @@
 KNOWN_LIMIT 台账：known_limits.json，按 blend 文件名登记已判决件与其依据块号。
 已判决件再红一次会把闸变成噪声（第 45 块「6 红压到 2 红」的同一精神）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy
 import bmesh
 import hashlib
@@ -177,7 +180,7 @@ def for_open_scene():
 
 if __name__ == "__main__":
     import sys
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     if argv:
         bpy.ops.wm.open_mainfile(filepath=argv[0])
     print("TOPOGATE " + json.dumps(for_open_scene(), ensure_ascii=False))

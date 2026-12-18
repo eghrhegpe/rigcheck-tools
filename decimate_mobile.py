@@ -7,10 +7,13 @@ ratio 按 (33,000/52,334) 取 0.63，留余量过移动档 35,000 门禁。
 用法：
   blender -b fangnai_rigged_uv.blend --python decimate_mobile.py -- --out fangnai_rigged_mobile.blend
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import sys
 import bpy
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 out_path = argv[argv.index("--out") + 1] if "--out" in argv else None
 
 ob = bpy.data.objects["fangnai_v1_fixed"]

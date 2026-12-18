@@ -6,6 +6,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices, residual_mm, rigid_apply  # noqa: E402
 from core.foot_pose import (FOOT_CHAIN_FAMS, FOOT_GROUP_CANDS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from core.scene_boot import open_rig_mesh, rig_mesh_rest  # noqa: E402
@@ -26,7 +27,7 @@ def pick(names, cands, sd):
 
 
 def main():
-    path = sys.argv[sys.argv.index("--") + 1]
+    path = _argv()[0]
     rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
     rest_v, rest_m = rig_mesh_rest(rig, mesh)

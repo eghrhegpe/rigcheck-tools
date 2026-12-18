@@ -2,6 +2,9 @@
 """probe_glb.py — 纯 Python 解析 GLB，查动画轨道真相（不经 Blender）
 问题：NLA 导出的动画是否非 identity？轨道 target node 是否 == skin joints？
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import json
 import struct
 import sys
@@ -37,7 +40,7 @@ def read_accessor(g, idx):
 
 
 def main():
-    P = sys.argv[sys.argv.index("--") + 1]
+    P = _argv()[0]
     g = load_glb_json(P)
     skins = g.get("skins", [])
     joints = set()

@@ -16,6 +16,9 @@ normal / roughness / metallic 从来没进去过；而 tripo 原生的「贴图�
   6. 只保存到 --out（不动输入）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 import sys
 
@@ -48,7 +51,7 @@ def _tex(nt, path, colorspace="sRGB", label=""):
 
 
 def main() -> int:
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     opt = {}
     i = 0
     while i < len(argv):

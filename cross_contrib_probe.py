@@ -12,6 +12,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402
 from rigcheck_util import side_of  # noqa: E402  （唯一口径：rigcheck_util.side_of）
@@ -34,7 +35,7 @@ def pick(names, cands, sd):
 
 
 def main():
-    path = sys.argv[sys.argv.index("--") + 1]
+    path = _argv()[0]
     bpy.ops.wm.open_mainfile(filepath=path)
     rig = pick_largest_armature()
     mesh = pick_largest_skinned_mesh(rig)

@@ -15,10 +15,13 @@ join 多件 → 删零面积面/零长度边/松散点 → N 焊接 → 法线�
   blender -b --factory-startup --python _rigcheck/redo_weld.py -- \
       <in.obj 或 in.glb> <out_dir> [--blend-out 焊接件.blend] [--name 资产名]
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import sys, os, bpy
 import addon_utils
 
-W = sys.argv[sys.argv.index("--") + 1:]
+W = _argv()
 IN, OUTDIR = os.path.abspath(W[0]), os.path.abspath(W[1])
 rest = W[2:]
 BLEND_OUT = rest[rest.index("--blend-out") + 1] if "--blend-out" in rest else os.path.join(OUTDIR, "welded.blend")

@@ -16,12 +16,15 @@ Rigify 生成骨架里第一根是 `root`（还有 VIS_* 辅助骨），顶点�
   - 命名侧与实际侧不一致 → **标注错**（权重和几何是一套，只是名字反了）
   - 同一链上 .L/.R 落在同一侧 → **整体错链**（该侧肢体整条贴到另一边）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy
 import sys
 import json
 from collections import defaultdict
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 glb = argv[0] if argv else ""
 out = argv[1] if len(argv) > 1 else ""
 

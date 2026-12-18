@@ -23,13 +23,16 @@
 改动面比这里大。本次只修数据，不改调用约定。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 import sys
 
 import bpy
 from mathutils import Matrix
 
-a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+a = _argv()
 if len(a) < 2:
     print("用法: -- <in.blend> <out.blend> [--arm NAME]", file=sys.stderr)
     raise SystemExit(2)   # rc=1 会被 run.py 当"软失败"放过（R19-F4）

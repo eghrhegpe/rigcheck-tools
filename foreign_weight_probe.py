@@ -17,6 +17,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh, rig_mesh_rest  # noqa: E402
 from core.rigid import pose_matrices  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS)  # noqa: E402
@@ -296,7 +297,7 @@ def main():
     # run.py 走「blender -b <blend> --python」把场景当位置参数，此处已加载；
     # 直接命令行跑则用 `-- <blend>` 自开。
     if not bpy.data.filepath:
-        bpy.ops.wm.open_mainfile(filepath=sys.argv[sys.argv.index("--") + 1])
+        bpy.ops.wm.open_mainfile(filepath=_argv()[0])
     region = os.environ.get("REGION", "hand")
     rep = run_probe(region)
     bones = len({b.name for b in _scene()[0].data.bones})

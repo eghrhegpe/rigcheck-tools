@@ -8,6 +8,7 @@
 import bpy, sys, os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices, residual_mm, rest_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, region_diagonal_mm, side_candidates)  # noqa: E402
 from core.weight import lbs_full  # noqa: E402
@@ -50,7 +51,7 @@ def measure(rig, mesh, rest_v, region, ik, fb, D):
 
 
 def main():
-    path = sys.argv[sys.argv.index("--") + 1]
+    path = _argv()[0]
     rig, mesh = open_rig_mesh(path)
     names = {b.name for b in rig.data.bones}
     ik = next((n for n in IK if n in names), None)

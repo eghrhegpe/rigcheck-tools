@@ -7,13 +7,16 @@
 
     blender -b --factory-startup -P weld_part4.py -- <in.blend> <out.blend> dist=0.0002
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import os
 import sys
 
 import bmesh
 import bpy
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 src, out = argv[0], argv[1]
 dist = 0.0002
 for a in argv:
