@@ -18,6 +18,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 from PIL import Image
 
+import glbchunk  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 from xatlas_pack import atlas_generate  # noqa: E402
@@ -36,11 +37,7 @@ NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read_glb(path):
-    raw = open(path, "rb").read()
-    jlen = struct.unpack("<I", raw[12:16])[0]
-    js = json.loads(raw[20:20 + jlen])
-    bin_off = 20 + jlen + 8
-    return js, raw[bin_off:]
+    return glbchunk.load(path)
 
 
 def acc(js, bin_, i):

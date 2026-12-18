@@ -29,6 +29,7 @@ from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+import glbchunk  # noqa: E402
 import limits as LIM
 
 REV = 1
@@ -54,13 +55,10 @@ def read_glb_json(path: str | Path) -> dict:
     ver = struct.unpack("<I", d[4:8])[0]
     if ver != 2:
         raise GlbError(f"只支持 glTF 2.0，实际版本 {ver}")
-    off = 12
-    while off + 8 <= len(d):
-        clen, ctype = struct.unpack("<II", d[off:off + 8])
-        if ctype == 0x4E4F534A:                       # 'JSON'
-            return json.loads(d[off + 8: off + 8 + clen])
-        off += 8 + clen
-    raise GlbError("GLB 里没有 JSON chunk")
+    try:
+        return glbchunk.load_bytes(d, path)[0]
+    except ValueError as e:
+        raise GlbError("GLB 里没有 JSON chunk" if "no JSON" in str(e) else f"GLB 解析失败：{e}") from e
 
 
 def parse_expect(spec: str) -> dict[str, list[str]]:

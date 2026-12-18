@@ -18,8 +18,8 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+import glbchunk  # noqa: E402
 import json
-import struct
 import sys
 from pathlib import Path
 
@@ -30,15 +30,12 @@ def parse_glb(path: Path):
     b = path.read_bytes()
     if b[:4] != b"glTF":
         raise SystemExit(2)
-    off, js, bin_ = 12, None, b""
-    while off < len(b):
-        ln, ty = struct.unpack_from("<II", b, off)
-        chunk = b[off + 8: off + 8 + ln]
-        if ty == 0x4E4F534A:
+    js, bin_ = None, b""
+    for ctype, chunk in glbchunk.iter_chunks(b):
+        if ctype == glbchunk.CHUNK_JSON:
             js = json.loads(chunk)
-        elif ty == 0x004E4942:
+        elif ctype == glbchunk.CHUNK_BIN:
             bin_ = chunk
-        off += 8 + ln
     return js, bin_
 
 

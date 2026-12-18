@@ -15,6 +15,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import exit_cli  # noqa: E402
+import glbchunk  # noqa: E402
 import argparse
 import json
 import struct
@@ -26,20 +27,7 @@ NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read_glb(path):
-    b = Path(path).read_bytes()
-    magic, ver, length = struct.unpack("<III", b[:12])
-    if magic != 0x46546C67:
-        raise ValueError("not a GLB")
-    off, js, bin_ = 12, None, b""
-    while off < len(b):
-        clen, ctype = struct.unpack("<II", b[off:off + 8])
-        data = b[off + 8:off + 8 + clen]
-        off += 8 + clen
-        if ctype == 0x4E4F534A:
-            js = json.loads(data.decode("utf-8"))
-        elif ctype == 0x004E4942:
-            bin_ = data
-    return js, bin_
+    return glbchunk.load(path)
 
 
 def accessor_bytes(js, bin_, idx):

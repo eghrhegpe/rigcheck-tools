@@ -30,6 +30,10 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+import glbchunk  # noqa: E402
+
 import hashlib
 import json
 import struct
@@ -49,14 +53,7 @@ ALLOWED_ROLES = (
 ALLOWED_SIDES = ("L", "R", "M", "")
 ALLOWED_CONF = ("high", "mid", "low")
 
-_COMPONENT = {
-    5120: ("b", 1),  # BYTE
-    5121: ("B", 1),  # UNSIGNED_BYTE
-    5122: ("h", 2),  # SHORT
-    5123: ("H", 2),  # UNSIGNED_SHORT
-    5125: ("I", 4),  # UNSIGNED_INT
-    5126: ("f", 4),  # FLOAT
-}
+_COMPONENT = glbchunk.COMPONENT_FORMAT
 
 
 def _sha256_file(path: str) -> str:
@@ -78,16 +75,12 @@ def read_glb(path: str) -> tuple[dict, bytes]:
         raise ValueError("not glTF 2.0 binary")
     if total > len(data):
         raise ValueError("GLB length field exceeds file size")
-    off = 12
     doc = None
     bin_chunk = b""
-    while off + 8 <= len(data):
-        clen, ctype = struct.unpack_from("<II", data, off)
-        body = data[off + 8: off + 8 + clen]
-        off += 8 + clen
-        if ctype == 0x4E4F534A:      # JSON
+    for ctype, body in glbchunk.iter_chunks(data):
+        if ctype == glbchunk.CHUNK_JSON:
             doc = json.loads(body.decode("utf-8"))
-        elif ctype == 0x004E4942:    # BIN
+        elif ctype == glbchunk.CHUNK_BIN:
             bin_chunk = body
     if doc is None:
         raise ValueError("GLB has no JSON chunk")
