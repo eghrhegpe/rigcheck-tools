@@ -30,7 +30,14 @@ def ok(name, cond, detail=""):
 
 
 def git(repo, *a):
-    return subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, check=True)
+    return subprocess.run(
+        ["git", "-C", repo, *a],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
 
 
 with tempfile.TemporaryDirectory() as td:
@@ -39,9 +46,9 @@ with tempfile.TemporaryDirectory() as td:
     git(repo, "init", "-q")
     git(repo, "config", "user.email", "t@t")
     git(repo, "config", "user.name", "t")
-    with open(os.path.join(repo, "in.py"), "w") as f:
+    with open(os.path.join(repo, "in.py"), "w", encoding="utf-8") as f:
         f.write("x=1\n")
-    with open(os.path.join(repo, "out.py"), "w") as f:
+    with open(os.path.join(repo, "out.py"), "w", encoding="utf-8") as f:
         f.write("y=2\n")
     git(repo, "add", "in.py", "out.py")
     cached = P.staged_paths(repo)
@@ -51,7 +58,7 @@ with tempfile.TemporaryDirectory() as td:
     ok("目录星号匹配", P.violations(["docs/a.md"], ["docs/*"]) == [])
     ok("越界命中", P.violations(["out.py"], ["in.py"]) == ["out.py"])
 
-    with open(os.path.join(repo, ".session_paths"), "w") as f:
+    with open(os.path.join(repo, ".session_paths"), "w", encoding="utf-8") as f:
         f.write("# 本会话\nin.py\n")
     os.environ.pop("SKIP_PRECOMMIT", None)
     ok("有越界 → rc=1", P.main(repo) == 1)
@@ -79,9 +86,9 @@ with tempfile.TemporaryDirectory() as td:
 
     # ── 多清单取并集（2026-12-11）：一人一份，互不覆盖 ──
     # 单文件时代：A 写完 B 再写 = 把 A 的整张清单换掉，闸看着在工作只记得一个人。
-    with open(os.path.join(repo, ".session_paths"), "w") as f:
+    with open(os.path.join(repo, ".session_paths"), "w", encoding="utf-8") as f:
         f.write("in.py\n")
-    with open(os.path.join(repo, ".session_paths.b"), "w") as f:
+    with open(os.path.join(repo, ".session_paths.b"), "w", encoding="utf-8") as f:
         f.write("out.py\n")
     lists = P.session_path_lists(repo)
     ok("读得到两份清单", sorted(lists) == ["b", "shared"], str(lists))
@@ -89,7 +96,7 @@ with tempfile.TemporaryDirectory() as td:
     ok("并集内两条都放行", P.violations(["in.py", "out.py"], [p for v in lists.values() for p in v]) == [])
     os.environ.pop("SKIP_PRECOMMIT", None)
     ok("并集内全部放行 → rc=0", P.main(repo) == 0)
-    with open(os.path.join(repo, "third.py"), "w") as f:
+    with open(os.path.join(repo, "third.py"), "w", encoding="utf-8") as f:
         f.write("z=3\n")
     git(repo, "add", "third.py")
     ok("新增无人认领的文件 → rc=1", P.main(repo) == 1)
@@ -99,7 +106,7 @@ with tempfile.TemporaryDirectory() as td:
     os.remove(os.path.join(repo, ".session_paths.b"))
 
     # 空清单不算一份：建个空文件不该把所有人堵死
-    with open(os.path.join(repo, ".session_paths.empty"), "w") as f:
+    with open(os.path.join(repo, ".session_paths.empty"), "w", encoding="utf-8") as f:
         f.write("# 只有注释\n")
     ok("空/全注释清单不算一份", "empty" not in P.session_path_lists(repo), str(P.session_path_lists(repo)))
     os.remove(os.path.join(repo, ".session_paths.empty"))
@@ -110,11 +117,17 @@ with tempfile.TemporaryDirectory() as td:
     src_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     shutil.copy(os.path.join(src_dir, "term_lint.py"), os.path.join(repo, "_rigcheck", "term_lint.py"))
     shutil.copy(os.path.join(src_dir, "proc_io.py"), os.path.join(repo, "_rigcheck", "proc_io.py"))
-    os.makedirs(os.path.join(repo, "core"), exist_ok=True)
-    shutil.copy(os.path.join(src_dir, "core", "__init__.py"), os.path.join(repo, "core", "__init__.py"))
-    shutil.copy(os.path.join(src_dir, "core", "docs_scope.py"), os.path.join(repo, "core", "docs_scope.py"))
+    os.makedirs(os.path.join(repo, "_rigcheck", "core"), exist_ok=True)
+    shutil.copy(
+        os.path.join(src_dir, "core", "__init__.py"),
+        os.path.join(repo, "_rigcheck", "core", "__init__.py"),
+    )
+    shutil.copy(
+        os.path.join(src_dir, "core", "docs_scope.py"),
+        os.path.join(repo, "_rigcheck", "core", "docs_scope.py"),
+    )
     with open(os.path.join(repo, "_rigcheck", "rigcheck_util.py"), "w", encoding="utf-8") as f:
-        f.write("def ensure_utf8_stdio():\n    pass\n")   # 临时仓只要启动壳，公共层本体不搬
+        f.write("from proc_io import ensure_utf8_stdio\n")   # 临时仓只要启动壳，公共层本体不搬
     os.makedirs(os.path.join(repo, "docs"), exist_ok=True)
     with open(os.path.join(repo, "docs", "new.md"), "w", encoding="utf-8") as f:
         f.write("# 新页\n\n这里有岛，裸写。\n")

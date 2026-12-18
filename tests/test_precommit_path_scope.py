@@ -33,7 +33,8 @@ GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"
 
 
 def _git(repo, *args, check=True):
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=check)
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=check)
 
 
 class TempRepo(unittest.TestCase):
@@ -82,6 +83,29 @@ class TempRepo(unittest.TestCase):
 
 
 class PathScope(TempRepo):
+    def test_staged_chinese_path_under_gbk(self):
+        """GBK locale 下 staged 中文路径必须完整返回，不能崩在 git 解码。"""
+        name = "中文.py"
+        self.write(name, "x = 1\n")
+        _git(self.repo, "add", name)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["PYTHONUTF8"] = "0"
+        env["PYTHONIOENCODING"] = "gbk"
+        env.pop("PYTHONCOERCECLOCALE", None)
+        code = (
+            "import sys;"
+            "sys.path.insert(0, %r);"
+            "import precommit_paths as p;"
+            "paths = p.staged_paths(%r);"
+            "assert %r in paths, paths"
+            % (str(HERE), self.repo, name)
+        )
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", env=env,
+                           cwd=self.repo)
+        self.assertEqual(r.returncode, 0, r.stderr[-1000:])
+        self.assertNotIn("UnicodeDecodeError", r.stderr)
+
     def test_two_lists_do_not_overwrite_each_other(self):
         self.write(".session_paths.a", "mine.py\n")
         self.write(".session_paths.b", "theirs.py\n")
@@ -213,7 +237,8 @@ class RealCommitSweep(TempRepo):
         hook.write_text('#!/bin/sh\nexec "%s" "%s" "%s"\n'
                         % (sys.executable, HERE / "precommit_paths.py",
                            subprocess.run(["git", "-C", self.repo, "rev-parse", "--show-toplevel"],
-                                          capture_output=True, text=True, check=True).stdout.strip()),
+                                          capture_output=True, text=True, encoding="utf-8",
+                                          errors="replace", check=True).stdout.strip()),
                         encoding="utf-8")
         hook.chmod(0o755)
 
@@ -232,14 +257,16 @@ class RealCommitSweep(TempRepo):
         env.pop("SKIP_PRECOMMIT", None)
         subprocess.run(["git", "-C", self.repo, "add", "-A"], check=True)
         r = subprocess.run(["git", "-C", self.repo, "commit", "-m", "sweep"],
-                           capture_output=True, text=True, env=env)
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env)
         self.assertNotEqual(r.returncode, 0, "带别人文件的提交必须被拒")
         self.assertEqual(self._head(), before, "HEAD 不许推进")
         self.assertIn("theirs.py", r.stdout + r.stderr)
 
         _git(self.repo, "restore", "--staged", "theirs.py")
         r2 = subprocess.run(["git", "-C", self.repo, "commit", "-m", "clean"],
-                            capture_output=True, text=True, env=env)
+                            capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", env=env)
         self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
         self.assertNotEqual(self._head(), before)
 
@@ -259,10 +286,12 @@ class HookEnvIsolation(unittest.TestCase):
             env.pop("SKIP_PRECOMMIT", None)
             env.pop("PRECOMMIT_SESSION", None)
             r = subprocess.run([sys.executable, "-m", "unittest", "test_precommit_path_scope"],
-                               cwd=str(HERE / "tests"), capture_output=True, text=True, env=env)
+                               cwd=str(HERE / "tests"), capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", env=env)
             self.assertEqual(r.returncode, 0, (r.stderr or r.stdout)[-1500:])
             staged = subprocess.run(["git", "-C", decoy, "diff", "--cached", "--name-only"],
-                                    capture_output=True, text=True, check=True).stdout
+                                    capture_output=True, text=True, encoding="utf-8",
+                                    errors="replace", check=True).stdout
             self.assertEqual(staged.strip(), "", "临时仓的操作串进了诱饵仓的索引")
 
 

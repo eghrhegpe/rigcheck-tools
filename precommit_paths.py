@@ -18,7 +18,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
-from proc_io import read_jsonl  # noqa: E402
+from proc_io import read_jsonl, run_capture  # noqa: E402
 import datetime
 import os
 import subprocess
@@ -29,8 +29,7 @@ LIST_GLOB = ".session_paths*"
 
 
 def staged_paths(repo: str) -> list:
-    r = subprocess.run(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"],
-                       capture_output=True, text=True)
+    r = run_capture(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"])
     if r.returncode != 0:
         # 以前 check=True 只抛 CalledProcessError，git 的 stderr（索引锁/坏 index 等）全被吞掉
         raise RuntimeError(f"git diff --cached 失败（rc={r.returncode}）：{(r.stderr or '').strip()}")
@@ -123,8 +122,7 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
     日志不进库、不带路径以外信息；测试用 `PRECOMMIT_SKIP_LOG=/tmp/x.log` 重定向，避免污染真账。
     """
     try:
-        gd = subprocess.run(["git", "-C", repo, "rev-parse", "--git-dir"],
-                            capture_output=True, text=True).stdout.strip()
+        gd = run_capture(["git", "-C", repo, "rev-parse", "--git-dir"]).stdout.strip()
         if not gd:
             return
         log = os.environ.get("PRECOMMIT_SKIP_LOG") or os.path.join(repo, gd, "precommit_skips.log")
@@ -151,8 +149,7 @@ def _entry_neg_re():
 
 def _added_lines(repo: str, path: str) -> list:
     """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。"""
-    r = subprocess.run(["git", "-C", repo, "diff", "--cached", "-U0", "--no-color", "--", path],
-                       capture_output=True, text=True)
+    r = run_capture(["git", "-C", repo, "diff", "--cached", "-U0", "--no-color", "--", path])
     out, lineno = [], None
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("@@"):
@@ -219,8 +216,7 @@ def docs_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     lint = os.path.join(repo, "_rigcheck", "docs_lint.py")
     if not os.path.exists(lint):
         return False, ""
-    r = subprocess.run([sys.executable, lint, repo, "--staged"],
-                       cwd=repo, capture_output=True, text=True)
+    r = run_capture([sys.executable, lint, repo, "--staged"], cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -239,8 +235,7 @@ def term_lint_gate(repo: str, cached: list) -> tuple[bool, str]:
     tool = os.path.join(repo, "_rigcheck", "term_lint.py")
     if not os.path.exists(tool):
         return False, ""
-    r = subprocess.run([sys.executable, tool, repo, "--staged"],
-                       cwd=repo, capture_output=True, text=True)
+    r = run_capture([sys.executable, tool, repo, "--staged"], cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -263,7 +258,7 @@ def toollint_gate(repo: str, cached: list) -> tuple[bool, str]:
         return False, ""
     if not any(p.endswith(".py") and "/" not in p and p != "__init__.py" for p in cached):
         return False, ""
-    r = subprocess.run([sys.executable, tool, "--fast"], cwd=repo, capture_output=True, text=True)
+    r = run_capture([sys.executable, tool, "--fast"], cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -290,7 +285,7 @@ def docs_block_stale(repo: str, cached: list) -> tuple[bool, str]:
     args = [sys.executable, os.path.join(repo, "_rigcheck", "run.py"), "table"]
     if only_scripts:
         args += ["--only", "tool-index,tool-count,tool-count-short"]
-    r = subprocess.run(args, cwd=repo, capture_output=True, text=True)
+    r = run_capture(args, cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")
@@ -359,8 +354,7 @@ def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
     tool = os.path.join(repo, "_rigcheck", "claim_ledger.py")
     if not os.path.exists(tool):
         return False, ""
-    r = subprocess.run([sys.executable, tool, "check", "--file", f],
-                       cwd=repo, capture_output=True, text=True)
+    r = run_capture([sys.executable, tool, "check", "--file", f], cwd=repo)
     if r.returncode == 0:
         return False, ""
     return True, (r.stdout or "") + (r.stderr or "")

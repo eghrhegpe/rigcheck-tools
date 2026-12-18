@@ -5,9 +5,16 @@
 里体相同的函数会被并成一组，读数就变成假的。
 """
 import ast
+import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
-from dupfunc_scan import norm_body, walk_with_path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from dupfunc_scan import norm_body, walk_with_path  # noqa: E402
 
 
 class WalkWithPathTest(unittest.TestCase):
@@ -85,6 +92,29 @@ class NormBodyTest(unittest.TestCase):
     def test_blank_lines_dropped(self):
         t = ast.parse("def f():\n    a = 1\n\n\n    return a\n")
         self.assertEqual(len(norm_body(t.body[0]).splitlines()), 2)
+
+
+class GitDecodeTest(unittest.TestCase):
+    def test_index_doc_decode_under_gbk(self):
+        """GBK locale 下 `git show` 的中文输出不许在后台读线程里崩掉。"""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["PYTHONUTF8"] = "0"
+        env["PYTHONIOENCODING"] = "gbk"
+        env.pop("PYTHONCOERCECLOCALE", None)
+        code = (
+            "import pathlib, sys;"
+            "sys.path.insert(0, %r);"
+            "import dupfunc_scan as d;"
+            "p = pathlib.Path(%r) / 'README.md';"
+            "print(len(d.uf_doc_text(p, index=True)))"
+            % (str(HERE.parent), str(HERE.parent))
+        )
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", env=env,
+                           cwd=str(HERE.parent))
+        self.assertEqual(r.returncode, 0, r.stderr[-1000:])
+        self.assertNotIn("UnicodeDecodeError", r.stderr)
+        self.assertGreater(int(r.stdout.strip()), 0)
 
 
 if __name__ == "__main__":
