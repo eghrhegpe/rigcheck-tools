@@ -90,7 +90,8 @@ from mathutils import Vector, Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 obj_path, rec_path, out_dir, w, h = argv[0], argv[1], argv[2], int(argv[3]), int(argv[4])
 
-rec = json.load(open(rec_path, encoding="utf-8"))
+with open(rec_path, encoding="utf-8") as _f:
+    rec = json.load(_f)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.wm.obj_import(filepath=obj_path, forward_axis='Y', up_axis='Z',
