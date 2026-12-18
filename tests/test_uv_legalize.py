@@ -532,6 +532,52 @@ def test_whole_atlas_scan_cutoff_tracks_area_tol():
     print('OK whole_atlas_scan_cutoff_tracks_area_tol', r1['triangles'], r2['triangles'])
 
 
+def _dormant_pair_mesh(L=1.4e-6):
+    """A 覆盖 x<=0 半侧（大三角），B=[(-L,0),(L,0),(0,L)] 只有左半落在 A 里：
+    重叠 = ~0.98e-12 <= area_tol（whole_atlas_audit 判合法、whole_pairs=0），但 B 自身面积 1.96e-12 > tol。"""
+    A = [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0)]
+    B = [(-L, 0.0), (L, 0.0), (0.0, L)]
+    V = np.zeros((6, 3)); VT = np.array(A + B, float)
+    F = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    FT = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_subthreshold_overlap_audit_sees_dormant_pair_that_whole_audit_passes():
+    V, VT, F, FT = _dormant_pair_mesh()
+    wa = LG.whole_atlas_audit(V, VT, F, FT, include_pairs=True)
+    assert wa['audit_legal'] is True and wa['whole_pairs'] == 0
+    r = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=1e-12, flag_frac=0.25)
+    assert r['dormant_pairs'] == 1 and r['dormant_cross_chart'] == 1, r
+    assert 0.9 < r['dormant_max_frac'] < 1.0 and r['dormant_flagged'] == 1, r
+    d = r['dormant_flagged_detail'][0]
+    assert {d['face_a'], d['face_b']} == {0, 1} and d['chart_a'] != d['chart_b']
+    assert r['truncated'] is False
+
+
+def test_subthreshold_overlap_audit_excludes_pair_over_tolerance():
+    V, VT, F, FT = _dormant_pair_mesh(L=1.5e-6)  # 重叠 1.125e-12 > tol
+    wa = LG.whole_atlas_audit(V, VT, F, FT, include_pairs=True)
+    assert wa['audit_legal'] is False and wa['whole_pairs'] == 1
+    r = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=1e-12)
+    assert r['dormant_pairs'] == 0 and r['dormant_flagged'] == 0 and r['dormant_max_area'] == 0.0
+
+
+def test_subthreshold_overlap_audit_flag_frac_threshold():
+    V, VT, F, FT = _dormant_pair_mesh()
+    hi = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=1e-12, flag_frac=0.99)
+    assert hi['dormant_pairs'] == 1 and hi['dormant_flagged'] == 0, hi
+    lo = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=1e-12, flag_frac=0.5)
+    assert lo['dormant_flagged'] == 1, lo
+
+
+def test_subthreshold_overlap_audit_clean_mesh_has_zero():
+    V = np.zeros((6, 3)); VT = np.array([(0, 0), (1, 0), (0, 1), (3, 0), (4, 0), (3, 1)], float)
+    F = np.array([[0, 1, 2], [3, 4, 5]], dtype=object); FT = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    r = LG.subthreshold_overlap_audit(VT, F, FT)
+    assert r['dormant_pairs'] == 0 and r['dormant_max_area'] == 0.0 and r['dormant_flagged'] == 0
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -550,7 +596,11 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_nudge_degenerate_faces_margin_mult_lifts_near_threshold_triangle,
          test_roundtrip_audit_stable_legal_and_critical_count,
          test_roundtrip_audit_flags_unstable_legal_when_rounding_flips,
-         test_whole_atlas_scan_cutoff_tracks_area_tol]
+         test_whole_atlas_scan_cutoff_tracks_area_tol,
+         test_subthreshold_overlap_audit_sees_dormant_pair_that_whole_audit_passes,
+         test_subthreshold_overlap_audit_excludes_pair_over_tolerance,
+         test_subthreshold_overlap_audit_flag_frac_threshold,
+         test_subthreshold_overlap_audit_clean_mesh_has_zero]
 if __name__ == '__main__':
     for c in CASES:
         c()

@@ -99,6 +99,15 @@ def test_roundtrip_audit_keys_match_registry():
     assert r['critical_triangles'] == 0
 
 
+def test_subthreshold_overlap_audit_keys_match_registry():
+    V = np.zeros((6, 3)); VT = np.array([(0, 0), (1, 0), (0, 1), (3, 0), (4, 0), (3, 1)], float)
+    F = np.array([[0, 1, 2], [3, 4, 5]], dtype=object); FT = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    r = LG.subthreshold_overlap_audit(VT, F, FT)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['subthreshold_overlap_audit'])
+    assert T.undocumented('subthreshold_overlap_audit', r.keys()) == []
+    assert r['dormant_pairs'] == 0 and r['truncated'] is False
+
+
 def test_texel_stats_keys_match_registry():
     V, VT, F, FT, groups = _two_squares()
     r = TM.atlas_texel_stats(V, VT, F, FT, groups, res=1024)

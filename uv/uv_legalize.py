@@ -551,6 +551,47 @@ def find_cross_chart_overlaps(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
     return out
 
 
+def subthreshold_overlap_audit(VT, F, FT, groups=None, area_tol=1e-12, eps=1e-12,
+                               flag_frac=0.25, max_pairs=200000):
+    """灰区重叠审计：枚举 0 < 重叠面积 <= area_tol 的「休眠」正重叠对（被绝对容忍阈值放行的对）。
+
+    为什么需要：whole_atlas_audit / audit_faces 的合法判定是「重叠面积 > area_tol 才算一对」，
+    于是 (0, area_tol] 的正重叠静默通过。实测蛋糕合法图集有 39 对（全在同 chart 内，最大 0.98×tol，
+    集中在 chart 2715/2861/2272/2119 等 10 张）；其中 chart 2119 的 face 17402（|area2|=1.32×tol）
+    与 2009 重叠 0.66×tol——它一半面积埋在 2009 里，放大 1.24× 即翻成非法。这类对在放大/重摊/舍入
+    任何改动下最先翻车，应在「合法」之外单独报告。
+
+    做法：不随 area_tol 截断三角——用 scan_tol=area_tol*1e-6（下限 1e-30）调 find_overlaps 枚举所有正重叠，
+    再把面积 <= area_tol 的收进休眠对；area > flag_frac*area_tol 的记为 flagged（离翻线不足 1/flag_frac 倍）。
+    返回 dict：dormant_pairs / dormant_cross_chart / dormant_max_area / dormant_max_frac /
+    dormant_flagged / dormant_flagged_detail / scanned_triangles / area_tol / flag_frac / truncated。
+    """
+    if groups is None:
+        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    area_tol = float(area_tol); flag_frac = float(flag_frac)
+    scan_tol = max(1e-30, area_tol * 1e-6)
+    tris = _tri_records(VT, F, FT, groups, min_area2=2.0 * scan_tol)
+    pairs, _parea, _by = inj.find_overlaps(tris, area_tol=scan_tol, eps=eps, max_pairs=max_pairs)
+    items = []
+    for a, b, ar in pairs:
+        if ar <= 0.0 or ar > area_tol:
+            continue
+        ta, tb = tris[a], tris[b]
+        items.append(dict(face_a=int(ta['face']), face_b=int(tb['face']),
+                          chart_a=int(ta['gi']), chart_b=int(tb['gi']),
+                          area=float(ar), frac_of_tol=float(ar / area_tol if area_tol > 0 else 0.0)))
+    items.sort(key=lambda d: (-d['area'], d['face_a'], d['face_b']))
+    mx = max([d['area'] for d in items], default=0.0)
+    flagged = [d for d in items if d['area'] > flag_frac * area_tol]
+    return dict(scanned_triangles=len(tris), area_tol=area_tol, flag_frac=flag_frac,
+                dormant_pairs=len(items),
+                dormant_cross_chart=int(sum(1 for d in items if d['chart_a'] != d['chart_b'])),
+                dormant_max_area=float(mx),
+                dormant_max_frac=float(mx / area_tol if area_tol > 0 else 0.0),
+                dormant_flagged=len(flagged), dormant_flagged_detail=flagged,
+                truncated=bool(len(pairs) >= int(max_pairs)))
+
+
 def _chart_tris(VT, F, FT, faces):
     out = []
     for fi in faces:

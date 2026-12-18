@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6467,
-  "total_lines": 27436
+  "active_lines": 6473,
+  "total_lines": 27442
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -302,7 +302,7 @@
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
-   "lines": 255
+   "lines": 261
   },
   "docs/018-novice_3dgen_pipeline_scipop_2026-12-01.md": {
    "cls": "现役",
@@ -833,5 +833,5 @@
    "lines": 126
   }
  },
- "frozen_at": "2026-12-18"
+ "frozen_at": "2026-12-19"
 }

@@ -118,6 +118,29 @@ METRICS = {
              "表示「≥200000（已截断）」不是精确对数，cross_chart_pairs 同限，whole_area 只累计已收对；"
              "全图扫描跳过 |area2| ≤ 2·area_tol 的三角（自身面积 ≤ area_tol，不可能成对），"
              "whole_atlas_audit.triangles 是扫描数不是总三角数（蛋糕合法图集 46651 面只扫 46646）"),
+    "dormant_pairs": dict(
+        zh="灰区重叠对（休眠重叠）", unit="对", stage="any",
+        formula="0 < 精确 2D 相交面积 ≤ area_tol 的三角对（被绝对容忍阈值放行的正重叠）",
+        source="uv/uv_legalize.py::subthreshold_overlap_audit",
+        note="whole_atlas_audit 只把 >area_tol 的对计入 whole_pairs，这类对仍判「合法」但确有重叠；"
+             "实测蛋糕合法图集 39 对（全在同 chart 内，最大 0.98×tol；chart 2119 的 17402×2009=0.66×tol，"
+             "17402 一半面积埋在 2009 里，放大 1.24× 即翻非法）；"
+             "⚠ truncated=True 时是枚举到 max_pairs 的下界不是全量"),
+    "dormant_cross_chart": dict(
+        zh="跨 chart 灰区重叠对", unit="对", stage="any",
+        formula="dormant_pairs 中 chart_a != chart_b 的对数",
+        source="uv/uv_legalize.py::subthreshold_overlap_audit",
+        note="同 chart 折叠 vs 跨 chart 贴边；蛋糕合法图集 39 对全为同 chart（0 跨 chart）"),
+    "dormant_max_area": dict(
+        zh="最大灰区重叠面积", unit="UV²", stage="any",
+        formula="max(area) over 0 < area ≤ area_tol 的相交对；无则 0",
+        source="uv/uv_legalize.py::subthreshold_overlap_audit",
+        note="与 area_tol 比：越接近 1 越易在缩放/重摊/舍入后翻成 whole_pairs"),
+    "dormant_flagged": dict(
+        zh="高危灰区重叠对数", unit="对", stage="any",
+        formula="area > flag_frac·area_tol 的休眠重叠对数（默认 flag_frac=0.25，离翻线不足 4×）",
+        source="uv/uv_legalize.py::subthreshold_overlap_audit",
+        note="0 才说明灰区余量充足；>0 的 chart 属于「合法但不稳」（蛋糕合法图集 5 对）"),
     "overlap_faces": dict(
         zh="参与重叠的面数", unit="个", stage="any",
         formula="至少命中一对重叠三角的面去重计数",
@@ -224,6 +247,8 @@ ALIASES = {
     "退化": ("degenerate_triangles", "阈值口径（绝对 1e-12 或 zero_tol_rel）必须写明"),
     "零缩放": ("zero_scale", "必须带「相对标定后图集」；相对原始资产是 k"),
     "padding": ("padding", "与 margin 不同：padding=chart 间距，margin=画布边缘"),
+    "灰区重叠": ("dormant_pairs", "被 area_tol 放行的 (0,tol] 正重叠；须与 whole_pairs 分开写"),
+    "休眠重叠": ("dormant_pairs", "同「灰区重叠」"),
 }
 
 # 公开函数真实返回键（运行时由测试对账；这里登记期望集合，供文档生成与静态核对）
@@ -259,6 +284,9 @@ API_KEYS = {
                                     "max_depth", "greedy_parents", "spatial_parents",
                                     "greedy_max_faces", "fixed_single_faces", "elapsed_s",
                                     "split"],
+    "subthreshold_overlap_audit": ["scanned_triangles", "area_tol", "flag_frac", "dormant_pairs",
+                                   "dormant_cross_chart", "dormant_max_area", "dormant_max_frac",
+                                   "dormant_flagged", "dormant_flagged_detail", "truncated"],
     "roundtrip_audit": ["in_memory_legal", "reload_legal", "legal_stable",
                         "bad_charts_in_memory", "bad_charts_reload",
                         "degenerate_in_memory", "degenerate_reload",
@@ -293,6 +321,8 @@ STRUCTURAL_KEYS = {
     "densities_before", "densities_after", "occupied_cells",
     "in_memory_legal", "reload_legal", "bad_charts_in_memory", "bad_charts_reload",
     "degenerate_in_memory", "degenerate_reload", "whole_pairs_reload",
+    "scanned_triangles", "area_tol", "flag_frac", "dormant_max_frac",
+    "dormant_flagged_detail", "truncated",
 }
 
 
