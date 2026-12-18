@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -96,6 +97,34 @@ class TestVenvOptIn(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
+
+    def _isolated_entry(self, with_checkout):
+        # 只复制安装入口；故意不复制源码树中的 proc_io 等模块。
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            tools = root / "tools"
+            entry = tools / "rigcheck_cli" / "__init__.py"
+            entry.parent.mkdir(parents=True)
+            shutil.copyfile(HERE / "rigcheck_cli" / "__init__.py", entry)
+            if with_checkout:
+                (tools / "run.py").write_text(
+                    "import json, sys\nprint(json.dumps(sys.argv[1:]))\nraise SystemExit(1)\n",
+                    encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, "-I", str(entry), "quickcheck", "model with spaces.glb"],
+                cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=30)
+
+    def test_console_bootstrap_forwards_args_and_exit_code(self):
+        r = self._isolated_entry(with_checkout=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stderr, "")
+        self.assertEqual(json.loads(r.stdout), ["quickcheck", "model with spaces.glb"])
+
+    def test_console_without_checkout_explains_editable_install(self):
+        r = self._isolated_entry(with_checkout=False)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("pip install -e", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_run_py_subcommand(self):
         r = subprocess.run([sys.executable, str(HERE / "run.py"), "pkgcheck"],

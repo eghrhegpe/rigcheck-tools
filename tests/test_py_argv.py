@@ -49,6 +49,9 @@ SKIP_PARTS = {".git", "tests", "archive", "reports", "probes", "probe", "__pycac
 def _active_py():
     for p in sorted(ROOT.rglob("*.py")):
         rel = p.relative_to(ROOT)
+        # 仅这个已安装的引导入口不能依赖源码树的 proc_io。
+        if rel.as_posix() == "rigcheck_cli/__init__.py":
+            continue
         if any(x in SKIP_PARTS for x in rel.parts):
             continue
         if p.name.startswith("probe") or p.name == "proc_io.py":
