@@ -27,6 +27,9 @@
         --report reports/critique/path_fix_<date>.json             # 写台账 + 映射记录
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -310,7 +313,7 @@ def main(argv=None) -> int:
         if not rp.is_absolute():
             rp = lp.parent / rp          # 相对路径落在台账旁（账仓 critique/），不落在主仓根
         rp.parent.mkdir(parents=True, exist_ok=True)
-        rp.write_text(json.dumps({
+        write_json(rp, {
             "date": "2026-12-15",
             "ledger": lp.name,
             "rules": RULES,
@@ -319,7 +322,7 @@ def main(argv=None) -> int:
             "unresolved_evidence": unresolved_evidence,
             "unresolved_landed": unresolved_landed,
             "provenance": _provenance(lp),
-        }, ensure_ascii=False, indent=1), encoding="utf-8")
+        }, indent=1)
         print("映射记录：%s" % rp)
     print("已修 %d 处；请重跑 `python _rigcheck/run.py critique .` 复核" % (len(changes) + len(l_changes)))
     return 0

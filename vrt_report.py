@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -73,7 +74,7 @@ def make_evidence_panel(current: Path, out: Path, view: str, boxes: list, title:
     im.save(path)
     meta = {"view": view, "title": title, "boxes": boxes[:3], "panel": str(path),
             "current": str(current)}
-    (out / f"{view}_evidence.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+    write_json(out / f"{view}_evidence.json", meta, indent=2)
     _write_vrt_index(out, asset=current.name)
     return meta
 
@@ -213,7 +214,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     if bad:
         # v2 写入时硬拒绝：宁可不产卡，也不产两套几何。
         raise ValueError(f"contact_index v2 违约：{'；'.join(bad)}")
-    idx.write_text(json.dumps(doc, ensure_ascii=False, indent=2))
+    write_json(idx, doc, indent=2)
     panel = out / "contact_sheet.png"
     CS.main(["--index", str(idx), "--out", str(panel), "--cols", str(cols),
              "--tile-w", "560" if cols == 3 else "520",
@@ -262,12 +263,11 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                        "WARN" if any(v["verdict"] == "WARN" for v in variants) else "PASS")
     out.mkdir(parents=True, exist_ok=True)
     idx = out / "contact_index.json"
-    idx.write_text(json.dumps({"schema": CONTACT_INDEX_SCHEMA,
-                               "generated": datetime.now().isoformat(timespec="seconds"),
-                               "asset": family,
-                               "title": f"family {family}", "verdict": info["verdict"],
-                               "columns": ["c0", "c1", "c2"], "rows": rows, "info": info},
-                              ensure_ascii=False, indent=2))
+    write_json(idx, {"schema": CONTACT_INDEX_SCHEMA,
+                     "generated": datetime.now().isoformat(timespec="seconds"),
+                     "asset": family,
+                     "title": f"family {family}", "verdict": info["verdict"],
+                     "columns": ["c0", "c1", "c2"], "rows": rows, "info": info}, indent=2)
     page_size = 6
     page_count = (len(rows) + page_size - 1) // page_size
     base = out / "contact_sheet.png"
@@ -282,20 +282,19 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
                              "total": len(rows), "members": variants[start:end],
                              "next": os.path.basename(str(pages[pi + 1])) if pi + 1 < page_count else ""}
         page_idx = out / f"contact_index_p{pi + 1}.json"
-        page_idx.write_text(json.dumps({"schema": CONTACT_INDEX_SCHEMA,
-                                        "generated": datetime.now().isoformat(timespec="seconds"),
-                                        "asset": family,
-                                        "title": f"family {family}", "verdict": info["verdict"],
-                                        "columns": ["c0", "c1", "c2"], "rows": chunk,
-                                        "info": page_info}, ensure_ascii=False, indent=2))
+        write_json(page_idx, {"schema": CONTACT_INDEX_SCHEMA,
+                              "generated": datetime.now().isoformat(timespec="seconds"),
+                              "asset": family,
+                              "title": f"family {family}", "verdict": info["verdict"],
+                              "columns": ["c0", "c1", "c2"], "rows": chunk,
+                              "info": page_info}, indent=2)
         CS.main(["--index", str(page_idx), "--out", str(pages[pi]), "--cols", "3",
                  "--tile-w", "360", "--title", f"family {family}",
                  "--max-rows", "0", "--info-w", "430", "--caller", "vrt_report"])
-    (out / "family.json").write_text(json.dumps({
+    write_json(out / "family.json", {
         "schema": FAMILY_SCHEMA, "generated": datetime.now().isoformat(timespec="seconds"),
         "family": family, "view_order": ["front", "right", "back"],
-        "members": variants, "pages": [str(p) for p in pages]},
-        ensure_ascii=False, indent=2))
+        "members": variants, "pages": [str(p) for p in pages]}, indent=2)
     return pages
 
 
@@ -356,7 +355,7 @@ def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
            "views": ordered, "view_order": ordered, "entries": entries,
            "evidence": evidence}
     ip = out / "vrt_index.json"
-    ip.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(ip, doc, indent=2)
     return ip
 
 
@@ -446,10 +445,10 @@ def make_panel(baseline: Path, current: Path, out: Path, view: str = "front") ->
         metrics["zoom_error"] = str(e)
     mp = out / f"metrics_{view}.json"
     metrics["metrics_path"] = str(mp)
-    mp.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(mp, metrics, indent=2)
     legacy = out / "metrics.json"
     if not legacy.exists():
-        legacy.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(legacy, metrics, indent=2)
     metrics["vrt_index"] = str(_write_vrt_index(out, asset=current.name))
     return metrics
 

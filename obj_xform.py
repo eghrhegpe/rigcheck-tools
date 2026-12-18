@@ -14,6 +14,9 @@
 
   `--json` 写出该变换的 4x4 矩阵（行优先），供后续把干净解的骨位变换到扰动坐标系做对账。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import math
 import sys
@@ -80,8 +83,7 @@ def main():
     print("OBJXFORM %s -> %s verts=%d shift=%s roty=%.1f rotz=%.1f scale=%.3f" % (
         src.split("/")[-1], dst.split("/")[-1], n, sh, roty, rotz, sc))
     if js:
-        open(js, "w", encoding="utf-8").write(json.dumps(dict(shift=sh, roty=roty, rotz=rotz, scale=sc, matrix_rowmajor=M),
-                                       ensure_ascii=False, indent=1))
+        write_json(js, dict(shift=sh, roty=roty, rotz=rotz, scale=sc, matrix_rowmajor=M), indent=1)
         print("OBJXFORM gt json -> " + js)
     return 0
 

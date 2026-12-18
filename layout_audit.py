@@ -37,6 +37,7 @@ code 稳定、可 `--json` 落地，供 skill 或脚本推导改名 / 搬迁计�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import riglib
 
@@ -362,9 +363,8 @@ def main(argv=None) -> int:
         hard += 1
 
     if out:
-        out.write_text(json.dumps({"root": str(root), "assets": recs, "tally": tally,
-                                   "stray_dirs": stray_meta + stray_unknown},
-                                  ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, {"root": str(root), "assets": recs, "tally": tally,
+                         "stray_dirs": stray_meta + stray_unknown}, indent=1)
         print(f"\njson → {out}")
 
     soft = sum(n for _c, (n, l) in tally.items() if l != "hard")

@@ -451,7 +451,7 @@ def uf_write(sites, doc) -> int:
     doc["_doc"] = ("并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` "
                    "现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，"
                    "按 `文件::外层.内层` 键，扫描不覆盖。")
-    UF_LEDGER.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_json(UF_LEDGER, doc, indent=1, newline=True)
     return 0
 
 

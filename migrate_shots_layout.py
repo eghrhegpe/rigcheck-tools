@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 """把旧出图根收敛到 reports/shots/<asset>/；默认 dry-run，--apply 才移动并留兼容软链。"""
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse, json, os, shutil
 from pathlib import Path
 import paths
@@ -75,10 +78,9 @@ def main(argv=None):
     msg = f"{'moved' if a.apply else 'dry-run'}: {moved if a.apply else total - skipped} / skipped {skipped}"
     print(msg)
     if a.report:
-        Path(a.report).write_text(json.dumps({"mode": "apply" if a.apply else "dry-run",
-                                              "vrt": bool(a.vrt), "total": total,
-                                              "skipped": skipped, "entries": entries},
-                                             ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.report), {"mode": "apply" if a.apply else "dry-run",
+                                    "vrt": bool(a.vrt), "total": total,
+                                    "skipped": skipped, "entries": entries}, indent=1)
 
 
 if __name__ == "__main__":

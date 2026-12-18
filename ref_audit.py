@@ -21,6 +21,9 @@ T-pose 和放松站姿的侧面混用）；绑骨要的姿势是 A/T-pose、两�
     python ref_audit.py <root> --plan        # 只出「改名 + 指针改写」清单
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import sys
@@ -232,8 +235,7 @@ def main(root: Path, as_json: str = "", plan_only: bool = False) -> int:
         print(f"{tag} {f['asset']} [{f['code']}] {f['msg']}")
     print(f"\n硬 {lv['hard']} 条 / 软 {lv['soft']} 条；改名清单 {len(plans)} 个目录")
     if as_json:
-        Path(as_json).write_text(json.dumps({"findings": findings, "plan": plans},
-                                            ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(as_json), {"findings": findings, "plan": plans}, indent=1)
         print(f"json → {as_json}")
     return 0
 

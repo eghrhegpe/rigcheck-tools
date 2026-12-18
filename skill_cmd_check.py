@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 ensure_utf8_stdio()
@@ -79,9 +80,8 @@ def main() -> int:
     for p in problems:
         print("×", p)
     if out_json:
-        Path(out_json).write_text(json.dumps(
-            {"subs": sorted(subs), "used": sorted(used), "problems": problems},
-            ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(out_json), {"subs": sorted(subs), "used": sorted(used),
+                                    "problems": problems}, indent=1)
         print(f"JSON {out_json}")
     print("判词:", "SKILLCMDS_DRIFT" if problems else "SKILLCMDS_OK")
     return 1 if problems else 0

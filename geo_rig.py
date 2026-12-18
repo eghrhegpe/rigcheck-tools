@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 
 REV = 3
@@ -271,12 +272,11 @@ def main(argv=None) -> int:
           f"mesh={ob.name} meshes={len(targets)}")
     if "json" in o and o["json"]:
         Path(o["json"]).parent.mkdir(parents=True, exist_ok=True)
-        Path(o["json"]).write_text(json.dumps(
-            {k: lay[k] for k in ("height", "center", "hand_z")} | {"canon_deg": turned} |
-            {"bones": [{"name": n, "head": hh, "tail": tt, "parent": pp}
-                       for n, hh, tt, pp in lay["bones"]], "rev": REV, "mesh": ob.name,
-             "meshes": [m.name for m in targets]},
-            ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(o["json"]),
+                   {k: lay[k] for k in ("height", "center", "hand_z")} | {"canon_deg": turned} |
+                   {"bones": [{"name": n, "head": hh, "tail": tt, "parent": pp}
+                              for n, hh, tt, pp in lay["bones"]], "rev": REV, "mesh": ob.name,
+                    "meshes": [m.name for m in targets]}, indent=2)
     if "dry-run" not in o:
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(o["out"]).resolve()))
         print(f"→ {o['out']}")

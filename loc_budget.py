@@ -125,13 +125,12 @@ def report(check: bool = False) -> int:
     if groups > budget["fixtures_max"]:
         over.append(f"fixtures {groups}>{budget['fixtures_max']}")
 
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps({
+    write_json(REPORT, {
         "files": len(now), "prod": prod, "test": test, "total": total,
         "baseline": conf["baseline"], "deleted": gone, "new": new,
         "changed": [{"name": n, "from": a, "to": b} for n, a, b in changed],
         "budget": budget, "fixtures": groups, "over": over,
-    }, ensure_ascii=False, indent=1), encoding="utf-8")
+    }, indent=1)
 
     if check:
         if over:

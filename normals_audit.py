@@ -29,6 +29,7 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
 NORMALS_REV = 1
@@ -177,8 +178,7 @@ def main(argv=None):
     if o.get("out"):
         p = Path(o["out"])
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"tool_rev": NORMALS_REV, "pieces": rows},
-                                ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(p, {"tool_rev": NORMALS_REV, "pieces": rows}, indent=1)
         print(f"json → {p}")
     return 3 if ("strict" in o and bad) else 0
 

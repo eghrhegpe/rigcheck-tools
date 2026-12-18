@@ -25,6 +25,9 @@
     r = evaluate(crit, metrics, baseline=旧读数)   # 顺带算 delta，并支持 delta_max 门
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import hashlib
 import json
@@ -168,8 +171,8 @@ def load_cached(path, cache: dict) -> Criteria:
     return v
 
 
-def dump(crit: Criteria, path) -> None:    Path(path).write_text(json.dumps(crit.to_doc(), ensure_ascii=False, indent=2) + "\n",
-                          encoding="utf-8")
+def dump(crit: Criteria, path) -> None:
+    write_json(Path(path), crit.to_doc(), indent=2, newline=True)
 
 
 def fingerprint(crit: Criteria) -> str:

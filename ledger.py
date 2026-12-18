@@ -186,8 +186,7 @@ def main(argv=None) -> int:
     s = scan(a.root)
     v, why = verdict(s)
     if a.json_out:
-        Path(a.json_out).write_text(json.dumps(dict(s, verdict=v, reasons=why),
-                                               ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json_out), dict(s, verdict=v, reasons=why), indent=1)
     if a.check:
         print(f"ledger: {v}" + (f"（{'；'.join(why)}）" if why else ""))
         return 1 if v == "RED" else 0

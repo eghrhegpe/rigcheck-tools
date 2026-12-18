@@ -14,6 +14,9 @@
 基线见 fuzz_baseline.FROZEN（22 个脚本，首测 22/167）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import pathlib
@@ -97,9 +100,8 @@ def main(argv=None):
         print(f"  [{x['axis']:7s}] {x['file']:32s} {x['detail']}")
 
     if a.json:
-        Path(a.json).write_text(json.dumps({"scanned": len(cands), "axes": list(axes),
-                                            "found": found}, ensure_ascii=False, indent=1),
-                                encoding="utf-8")
+        write_json(Path(a.json), {"scanned": len(cands), "axes": list(axes),
+                                  "found": found}, indent=1)
 
     cur = {f"{Path(x['file']).stem}:{x['axis']}" for x in found}
     if a.prune:

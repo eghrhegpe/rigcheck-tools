@@ -23,6 +23,7 @@ import math
 import pathlib
 from mathutils import Vector
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
@@ -262,7 +263,7 @@ def main():
     if outdir:
         p = pathlib.Path(outdir)
         p.mkdir(parents=True, exist_ok=True)
-        (p / "proportion_rings.json").write_text(json.dumps({
+        write_json(p / "proportion_rings.json", {
             "H": round(H, 3),
             "waist": {"z": round(wz_, 3), "r_mm": round(wr * 1000, 1),
                       "circ_mm": round(2 * math.pi * wr * 1000, 0),
@@ -272,7 +273,7 @@ def main():
                     "pct_H": round(2 * math.pi * hr / H * 100, 1)},
             "crotch": {"z": round(cz, 3), "leg_mm": round(cz * 1000, 0),
                        "pct_H": round(cz / H * 100, 1)},
-            "profile": [[round(z, 3), round(r * 1000, 1)] for z, r, sg in rows if sg == 0]}, ensure_ascii=False, indent=1))
+            "profile": [[round(z, 3), round(r * 1000, 1)] for z, r, sg in rows if sg == 0]}, indent=1)
         print("JSON", p / "proportion_rings.json")
 
 

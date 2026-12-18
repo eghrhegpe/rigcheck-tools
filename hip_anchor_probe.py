@@ -14,6 +14,7 @@
 import bpy
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.pose import pose_hinge  # noqa: E402  （唯一实现：core/pose.py）
@@ -120,14 +121,14 @@ def main():
     if outdir:
         p = pathlib.Path(outdir)
         p.mkdir(parents=True, exist_ok=True)
-        (p / "hip_anchor.json").write_text(json.dumps({
+        write_json(p / "hip_anchor.json", {
             "pivot": {"hip_z": round(hip["L"].z, 3), "thigh_top_z": round(top["L"], 3),
                       "pelvis_low_z": round(pelv_low, 3),
                       "top_minus_pivot_mm": round((top["L"] - hip["L"].z) * 1000, 1)},
             "buttock_verts": len(buttock),
             "buttock_leg_share": round(100.0 * sum(1 for i in buttock if dom[i].startswith(LEGS)) / max(1, len(buttock)), 1),
             "topring_mixed": len(mixed), "topring_total": len(ring),
-            "rows": rows}, ensure_ascii=False, indent=1))
+            "rows": rows}, indent=1)
         print("JSON", p / "hip_anchor.json")
 
 
