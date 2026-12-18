@@ -16,7 +16,8 @@ from proc_io import _host_python, py_argv  # noqa: E402
 
 
 def test_coerces_to_str():
-    cmd = py_argv(Path("a b.py"), 1, Path("x/y.json"), "--json")
+    # 这两个是「被 str 归一」的输入样本，不是要真去读的路径
+    cmd = py_argv(Path("a b.py"), 1, Path("x/y.json"), "--json")  # noqa: cwd-relative
     assert all(isinstance(x, str) for x in cmd), cmd
     assert cmd[1:] == ["a b.py", "1", "x/y.json", "--json"], cmd
 
