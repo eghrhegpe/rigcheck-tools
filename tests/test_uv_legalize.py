@@ -596,6 +596,77 @@ def test_topk_free_positions_matches_global_selection():
     print('OK topk_free_positions_matches_global_selection')
 
 
+def _quad_atlas(extra=None):
+    """返回 4 个铺满 [0,1]² 的四边形 chart（各 2 三角）+ 可选的额外方形 chart。"""
+    sqs = [[(0, 0), (0.5, 0), (0.5, 0.5), (0, 0.5)], [(0.5, 0), (1, 0), (1, 0.5), (0.5, 0.5)],
+           [(0, 0.5), (0.5, 0.5), (0.5, 1), (0, 1)], [(0.5, 0.5), (1, 0.5), (1, 1), (0.5, 1)]]
+    if extra is not None:
+        sqs.append(extra)
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate(sqs):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    return (np.array(V, float), np.array(VT, float), np.array(F, dtype=object), np.array(FT, dtype=object))
+
+
+def test_shrink_area_limit_defers_big_charts_to_caller():
+    # 满占 atlas + 一个与 Q0 完全重叠的大 chart：无空位、面积超限 ⇒ 既不平移也不缩放，记 unresolved
+    V, VT, F, FT = _quad_atlas([(0.02, 0.02), (0.48, 0.02), (0.48, 0.48), (0.02, 0.48)])
+    VT2, fixes = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=256, pad_px=1,
+                                               allow_shrink=True, shrink_area_limit=1024)
+    assert [f['action'] for f in fixes] == ['unresolved'], fixes
+    assert np.allclose(VT2, VT), 'unresolved 不应改动几何'
+    # 不设上限也无法局部收口（完全包含关系）：both 只允许两轮，随后必须交回 unresolved，
+    # 不能靠反复 ×0.95 把 chart 缩到 0.5 以下
+    VT3, fixes3 = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=256, pad_px=1,
+                                                allow_shrink=True, shrink_area_limit=None)
+    acts = [f['action'] for f in fixes3]
+    assert acts.count('both') <= 2 and acts[-1] == 'unresolved', fixes3
+    assert fixes3[-1].get('reason') == 'both_exhausted', fixes3
+    R = LG.whole_atlas_audit(V, VT3, F, FT)
+    assert not R['audit_legal'], '包含关系不应被伪造成合法'
+    print('OK shrink_area_limit_defers_big_charts_to_caller', acts)
+
+
+def test_uniform_scale_search_escalates_tier_until_clean():
+    # 满占 atlas + 小 chart 完全落在 Q0 内：1.0 档无空位；0.9 档留出 0.05 边框带，小 chart 可无损平移
+    V, VT, F, FT = _quad_atlas([(0.20, 0.20), (0.245, 0.20), (0.245, 0.245), (0.20, 0.245)])
+    VT2, fixes, used = LG.relocate_with_uniform_scale_search(
+        V, VT, F, FT, scales=(1.0, 0.9), grid_res=512, pad_px=1, search_resolution=512)
+    R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert used == 0.9, (used, fixes)
+    assert R['audit_legal'], (R, fixes)
+    assert {f['action'] for f in fixes} <= {'relocate', 'unresolved'}, fixes
+    assert sum(1 for f in fixes if f['action'] == 'relocate') >= 1, fixes
+    print('OK uniform_scale_search_escalates_tier_until_clean', used, len(fixes))
+
+
+def test_uniform_scale_search_stops_at_first_clean_tier():
+    # 宽裕布局：第一档就全部无损平移，不得继续降档（used_scale 必须等于首档）
+    A = [(0.05, 0.05), (0.25, 0.05), (0.25, 0.25), (0.05, 0.25)]
+    B = [(0.15, 0.10), (0.35, 0.10), (0.35, 0.30), (0.15, 0.30)]
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate((A, B)):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    VT2, fixes, used = LG.relocate_with_uniform_scale_search(
+        V, VT, F, FT, scales=(0.96, 0.92), grid_res=128, pad_px=1, search_resolution=128)
+    R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert used == 0.96, (used, fixes)
+    assert R['audit_legal'], R
+    assert all(abs(f.get('uniform_scale', used) - 0.96) < 1e-12 for f in fixes), fixes
+    print('OK uniform_scale_search_stops_at_first_clean_tier', used, len(fixes))
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -614,7 +685,10 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_pipeline_strict_final_audit_gate_is_wired,
          test_occupancy_index_incremental_and_downsampled_search,
          test_repair_illegal_charts_honors_known_bad_ids_and_fast_path,
-         test_topk_free_positions_matches_global_selection]
+         test_topk_free_positions_matches_global_selection,
+         test_shrink_area_limit_defers_big_charts_to_caller,
+         test_uniform_scale_search_escalates_tier_until_clean,
+         test_uniform_scale_search_stops_at_first_clean_tier]
 if __name__ == '__main__':
     for c in CASES:
         c()
