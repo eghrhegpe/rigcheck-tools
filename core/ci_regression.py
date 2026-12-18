@@ -131,4 +131,10 @@ if __name__ == "__main__":
     try:
         main()
     except (KeyError, OSError, TypeError, ValueError) as exc:
-        raise SystemExit(f"回归汇总拒判：{exc}") from exc
+        msg = f"回归汇总拒判：{exc}"
+        if _rjo.environ.get("GITHUB_ACTIONS"):
+            # 拒判明细原本只在 job 日志里，run 页只看到 workflow 的通用 ::error::；
+            # 逐行发注解，红的时候不用登录翻日志也能看到是哪条（2026-12-18 实测）。
+            for line in msg.splitlines():
+                print(f"::error::{line}")
+        raise SystemExit(msg) from exc
