@@ -21,6 +21,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import resolve, atomic_write_text, probe_failed_poses, probe_caliber  # noqa: E402  （读数路径读侧对偶 + 原子写，docs/217 / R43-F3）
+from paths_hash import sha256_of  # noqa: E402
 from split.split_gate import USE_TIERS as _SPLIT_USE_TIERS  # noqa: E402  （档位 token 单一真源：split_gate）
 
 # asset.json 形态版本（R43-F3）：缺省=0（R43 前的老件）。改结构时 bump 并在读侧做迁移。
@@ -445,17 +446,9 @@ def _fsha(p):
     1.3~16.3h，仓内最早的清单快照已晚于该 mtime，判据不可证伪）。随读数一起冻结的这份
     才是「探针所测的那份内容还在不在」的自证基准。件读不到 → None（判据退回备份清单）。
     """
-    if not p or not os.path.exists(p):
+    if not p:
         return None
-    try:
-        import hashlib
-        h = hashlib.sha256()
-        with open(p, "rb") as f:
-            for blk in iter(lambda: f.read(1 << 20), b""):
-                h.update(blk)
-        return h.hexdigest()
-    except OSError:
-        return None
+    return sha256_of(p)
 
 
 def _resolve_out_ptr(raw):

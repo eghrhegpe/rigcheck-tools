@@ -21,7 +21,6 @@
 退出码：0 PASS / 1 FAIL / 2 参数或文件读取错误。
 """
 import argparse
-import hashlib
 import json
 import os as _os
 import sys as _sys
@@ -34,15 +33,12 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from part import part_map as pm  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 
 
 
 def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_file(path)
 
 
 def parse_args(argv=None):

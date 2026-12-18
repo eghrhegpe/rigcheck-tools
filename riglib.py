@@ -59,13 +59,15 @@ def world_co(ob, dg):
     4 个脚本各抄过一遍（frame_worst / worst_edges / anim_playback /
     deform_controls_sweep）：`evaluated_get → to_mesh → foreach_get("co") →
     to_mesh_clear → 乘 matrix_world`。漏掉 to_mesh_clear 会一直挂着求值网格。
+    矩阵乘与 foreach_get 口径下沉到 core.eval.eval_mesh_world_array 单一实现。
     """
+    from core.eval import eval_mesh_world_array
     eo = ob.evaluated_get(dg)
     me = eo.to_mesh()
-    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
-    me.vertices.foreach_get("co", co)
-    eo.to_mesh_clear()
-    return xform(ob.matrix_world, co.reshape(-1, 3))
+    try:
+        return eval_mesh_world_array(me, ob.matrix_world)
+    finally:
+        eo.to_mesh_clear()
 
 
 def rest_arrays(ob):
@@ -885,12 +887,8 @@ def read_json_or(p, default=None):
 
 def sha256_file(path, n=None):
     """文件 SHA-256（1MB 分块，大文件不吃内存）；n 给前 n 位。"""
-    import hashlib as _h
-    h = _h.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    d = h.hexdigest()
+    from paths_hash import sha256_file as _sha_file
+    d = _sha_file(path)
     return d[:n] if n else d
 
 

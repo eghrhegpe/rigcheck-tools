@@ -27,6 +27,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 import hashlib
 import json
@@ -51,7 +52,7 @@ def sha256_bytes(b: bytes) -> str:
 
 
 def sha256_file(p) -> str:
-    return sha256_bytes(Path(p).read_bytes())
+    return _sha256_file(Path(p))
 
 
 def meta_path_for(dep_path) -> Path:

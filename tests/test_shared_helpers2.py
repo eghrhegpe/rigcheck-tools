@@ -280,10 +280,38 @@ def test_glbchunk_encode_bytes_roundtrip():
     assert [c[0] for c in iter_chunks(raw_empty)] == [CHUNK_JSON, CHUNK_BIN]
 
 
+def test_riglib_world_co_clears_mesh():
+    import numpy as np
+    import riglib
+    class _Verts:
+        def __len__(self):
+            return 2
+        def foreach_get(self, attr, out):
+            assert attr == "co"
+            out[:] = [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]
+    class _Mesh:
+        vertices = _Verts()
+    class _Eval:
+        calls = 0
+        def to_mesh(self):
+            return _Mesh()
+        def to_mesh_clear(self):
+            self.calls += 1
+    class _Ob:
+        matrix_world = [[1, 0, 0, 10], [0, 1, 0, 20], [0, 0, 1, 30], [0, 0, 0, 1]]
+        ev = _Eval()
+        def evaluated_get(self, dg):
+            return self.ev
+    ob = _Ob()
+    got = riglib.world_co(ob, None)
+    assert np.allclose(got, [[11, 22, 33], [10, 20, 30]])
+    assert ob.ev.calls == 1
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

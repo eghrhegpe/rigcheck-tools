@@ -36,6 +36,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
+from paths_hash import sha256_of  # noqa: E402
 
 import argparse
 import hashlib
@@ -405,13 +406,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
 
 def _images_sha16(paths: dict) -> dict:
     """文件字节 sha256 前 16 位（docs/1126：换编码会变，够定位输入）。"""
-    out = {}
-    for k, p in paths.items():
-        try:
-            out[k] = hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
-        except OSError:
-            out[k] = None
-    return out
+    return {k: sha256_of(p, short=16) for k, p in paths.items()}
 
 
 def digest_of(checks: list) -> str:

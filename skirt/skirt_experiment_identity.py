@@ -18,7 +18,11 @@
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 REQUIRED_KEYS = (
     "asset_sha256",
@@ -66,11 +70,7 @@ class IdentityError(Exception):
 
 
 def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return _sha256_file(path)
 
 
 def load_lock(path):

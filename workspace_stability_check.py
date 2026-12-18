@@ -23,7 +23,11 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_hash import sha256_of  # noqa: E402
 
 
 def _git(root: Path, *args: str) -> bytes | None:
@@ -106,10 +110,7 @@ def content_view(root: Path, rels) -> dict:
         if rel not in dirty and rel not in untracked and rel in ls:
             out[rel] = "git:" + ls[rel][:16]     # clean：git 算过的内容摘要
             continue
-        try:
-            out[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()[:16]
-        except OSError:
-            out[rel] = "missing"
+        out[rel] = sha256_of(root / rel, short=16) or "missing"
     return out
 
 
@@ -190,18 +191,12 @@ def snapshot_with_rels(root: Path, docs_root: Path | None = None, docs=()):
         if rel not in dirty and rel not in untracked and rel in ls:
             files[rel] = "git:" + ls[rel][:16]
             continue
-        try:
-            files[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()[:16]
-        except OSError:
-            files[rel] = "missing"
+        files[rel] = sha256_of(root / rel, short=16) or "missing"
     docs_map = {}
     if docs_root is not None:
         for d in docs:
             p = Path(docs_root) / d
-            try:
-                docs_map[d] = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
-            except OSError:
-                docs_map[d] = "missing"
+            docs_map[d] = sha256_of(p, short=16) or "missing"
     meta = {
         "tracked": sum(1 for p in ls if p.endswith(".py")),
         "untracked": sum(1 for p in untracked if p.endswith(".py")),

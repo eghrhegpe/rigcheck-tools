@@ -33,8 +33,8 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import glbchunk  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 
-import hashlib
 import json
 import struct
 import sys
@@ -57,11 +57,7 @@ _COMPONENT = glbchunk.COMPONENT_FORMAT
 
 
 def _sha256_file(path: str) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_file(path)
 
 
 def read_glb(path: str) -> tuple[dict, bytes]:

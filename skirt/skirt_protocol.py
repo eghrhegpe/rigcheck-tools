@@ -15,7 +15,11 @@
 """
 import hashlib
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 # 测量实现版本：改 `skirt_pen_core.depths` 的口径（法线方向/符号/单位）必须改这里。
 MEASUREMENT_VERSION = "skirt_pen_core.depths/vertex-normal/v1"
@@ -50,11 +54,7 @@ class ProtocolError(ValueError):
 
 
 def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return _sha256_file(path)
 
 
 def _canon(obj):

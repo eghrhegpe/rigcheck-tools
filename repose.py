@@ -33,6 +33,7 @@ import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册�
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
@@ -248,11 +249,7 @@ def trim_burrs(objs, mm):
 
 
 def sha_file(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_file(p)
 
 
 # ---------------------------------------------------------------- 主流程

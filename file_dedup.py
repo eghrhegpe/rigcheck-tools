@@ -33,13 +33,13 @@ GBK 防护：main() 里 sys.stdout.reconfigure(utf-8)，Windows 控制台中文�
 from __future__ import annotations
 
 import collections
-import hashlib
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 单一来源（docs/148）
+from paths_hash import sha256_of  # noqa: E402
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
 
 # 整夹跳过：第三方 / 缓存 / 快照 / 引擎自带。$dst 是 MMD 安装包（自带 Python 树），
@@ -250,14 +250,9 @@ def scan(root: Path, min_size_kb: int = 1) -> dict:
         if len(rels) < 2:
             continue
         for rel in rels:
-            h = hashlib.sha256()
-            try:
-                with open(root / rel, "rb") as fh:
-                    for chunk in iter(lambda: fh.read(1 << 20), b""):
-                        h.update(chunk)
-            except OSError:
-                continue
-            by_hash[(sz, h.hexdigest())].append(rel)
+            digest = sha256_of(root / rel)
+            if digest is not None:
+                by_hash[(sz, digest)].append(rel)
 
     # 引用检查：收集所有待判文件名，一次扫描建立"谁引用了它"索引
     dup_rels = [r for rels in by_hash.values() if len(rels) >= 2 for r in rels]

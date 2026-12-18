@@ -28,6 +28,7 @@ import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
 from rigcheck_util import write_json, read_json  # noqa: E402
+from paths_hash import sha256_of  # noqa: E402
 from mesh.mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
 
@@ -247,8 +248,7 @@ def main():
             if o is not tgt:
                 paint_object(o, (0.12, 0.12, 0.14, 1.0))
         meta["mode"] = "faceset"; meta["faceset_faces"] = len(ids)
-        import hashlib
-        meta["faceset_sha16"] = hashlib.sha256(open(a.faceset, "rb").read()).hexdigest()[:16]
+        meta["faceset_sha16"] = sha256_of(a.faceset, short=16)
         meta["hi_obj"] = tgt.name; meta["hi_vertices"] = hv
     elif len(objs) > 1:
         meta["mode"] = "object"
