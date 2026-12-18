@@ -201,7 +201,10 @@ class DiscriminationAudit(unittest.TestCase):
         n = self._nested("nest.obj")
         r = self._gate(n)
         row = self._row(r, "INNER_SHELL")
-        self.assertIn("内含壳 1 件", row["detail"])
+        self.assertIn("内含壳候选 1 件", row["detail"])
+        self.assertIn("仅测试顶点均值", row["detail"])
+        self.assertNotIn("整个在", row["detail"])
+        self.assertNotIn("就删", row["action"])
 
     def test_T5_coincident_duplicate_shell_is_blocked(self):
         """两个完全重合的壳 → DUP_SHELL 阻断；同时留一句「自交看不见它」（面贴面没有穿透）。"""
@@ -418,6 +421,12 @@ class DiscriminationAudit(unittest.TestCase):
                     else:
                         self.assertEqual(got["level"], "PASS_WITH_LIMITS", got)
                         self.assertIn(f"{pct}% 面积", got["detail"])
+                        self.assertIn("片中心", got["action"])
+                        self.assertNotIn("suspect_render", got["action"])
+                        if pct >= 30:
+                            self.assertIn("优先目检", got["action"])
+                        else:
+                            self.assertIn("不要仅按面积比例返工", got["action"])
 
     def test_single_triangle_cli_writes_self_intersection_report(self):
         import json

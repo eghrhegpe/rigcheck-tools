@@ -432,15 +432,11 @@ def _part_tris(faces, coords, vc, ci):
 
 
 def inner_shell_rows(mesh_parts, checks):
-    """内含壳：一个件的全部几何被另一个**闭合**件包在体积里（矩阵 §5.1 洞②）。
+    """内含壳候选，不证明整件被包住。
 
-    为什么只判「闭合件包住」这一半：判「点在体内」要有内外面，闭合壳才成立；开放薄片
-    （裙摆/发片/荷叶边）本来就只覆盖半张皮，射线奇偶没有意义。所以本行只判可判的那半，
-    并明确写出「开放壳不参与」——不做「样本不够也报个数」的假读数。开放片的体内侵入
-    由 `buried_sheet_rows()` 按面积占比单独说。
-
-    判法：候选条件 bbox 严格内含（留 1 mm 余量）→ 取内件顶点均值当测试点 → 对外件三角形
-    做三轴射线奇偶投票（≥2 判在体内）。只报计数与一例，供人定夺（不自动回生成端）。
+    包围盒严格内含（留 1 mm 余量）后，只用源件顶点均值做三轴射线筛查。
+    源件可能开放，且即使均值在内，边和面仍可能越出凹壳。开放片的面积读数
+    另见 buried_sheet_rows；这条筛查只用于定位，不作删件依据。
     """
     try:
         coords, vc, parts, faces, pts = mesh_parts
@@ -486,11 +482,10 @@ def inner_shell_rows(mesh_parts, checks):
     if found:
         j, i, nv = found[0]
         _row(checks, "INNER_SHELL", "PASS_WITH_LIMITS",
-             f"内含壳 {len(found)} 件（例：件 #{j}（{nv} 顶点）整个在闭合件 #{i} 体积内）",
-             "被包住的壳看不见但照样吃面数/绑骨双份权重：确认无用就删，确认有用（内衬/眼球）"
-             "记 known_limits")
+             f"内含壳候选 {len(found)} 件（例：件 #{j}，{nv} 顶点；仅测试顶点均值是否在闭合件 #{i} 内）",
+             "核对是否真的包住整件及该件用途（如内衬、眼球）；不要用本项作为删件依据")
     else:
-        _row(checks, "INNER_SHELL", "PASS", "无「闭合件包住整件」的情况（开放薄片不参与）")
+        _row(checks, "INNER_SHELL", "PASS", "本次筛查未发现内含壳候选，不等同确认每个表面都在壳外")
     return []
 
 
@@ -630,7 +625,8 @@ def buried_sheet_rows(mesh_parts, checks):
                     for f, j, i, n, c in rows[:3])
     _row(checks, "BURIED_SHEET", "PASS_WITH_LIMITS",
          f"{len(rows)} 对「开放片×闭合件」超线（显著 {len(sig)} 对）：{top}",
-         "袖子/发片少量穿进躯干属正常，成片夹墙不是：显著项先出 suspect_render 目检再定取舍")
+         ("按件号优先目检显著项，核对是否露穿或妨碍动作；@ 是开放片中心，不是穿入点"
+          if sig else "按件号复核是否为正常搭接；不要仅按面积比例返工；@ 是开放片中心，不是穿入点"))
     return []
 
 
