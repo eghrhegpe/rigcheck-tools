@@ -17,7 +17,6 @@ import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -49,11 +48,8 @@ def save_manifest(m):
 def run_blender(script, extra, timeout):
     # mmd_tools 在 -b 后台不会自动启用（blender 5.2 扩展），显式 enable；
     # 仍不加 --factory-startup（会把扩展整个卸掉，docs/001 实测坑）
-    cmd = [BLENDER, "-b",
-    "--python-exit-code", "1",
-           "--python-expr",
-           "import addon_utils; addon_utils.enable('bl_ext.user_default.mmd_tools')",
-           "--python", str(HERE / script), "--"] + extra
+    cmd = blender_argv(BLENDER, str(HERE / script), *extra, exit_code="1", python_flag="--python",
+                       python_expr="import addon_utils; addon_utils.enable('bl_ext.user_default.mmd_tools')")
     p = run_capture(cmd, timeout=timeout, encoding="utf-8", errors="replace")
     return p
 

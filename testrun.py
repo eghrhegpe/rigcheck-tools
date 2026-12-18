@@ -112,7 +112,9 @@ def _run_via_blender(path, report, timeout):
         report.append({"file": path.name, "status": "SKIP", "why": "needs bpy（本机无 blender）", "n": 0})
         return "SKIP"
     try:
-        cp = run_capture([exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(path)], cwd=str(ROOT), timeout=timeout)
+        cp = run_capture(blender_path.blender_argv(exe, str(path), factory_startup=True,
+                                                   exit_code="1", python_flag="--python"),
+                         cwd=str(ROOT), timeout=timeout)
     except subprocess.TimeoutExpired:
         report.append({"file": path.name, "status": "TIMEOUT", "n": 0,
                        "why": f">{timeout}s（blender）"})

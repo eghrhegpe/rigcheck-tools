@@ -165,8 +165,8 @@ def bundled_python(blender: str | None = None) -> str:
     return str(cands[-1]) if cands else _sys.executable
 
 
-def blender_argv(blender, script, *args, blend=None, factory_startup=False,
-                 exit_code="1", python_flag="-P", separator=True):
+def blender_argv(blender, script=None, *args, blend=None, factory_startup=False,
+                 exit_code="1", python_flag="-P", separator=True, python_expr=None):
     """构造 Blender 子进程 argv 的唯一写法（纯 Python，不启动进程）。
 
     统一保证两件易错事：
@@ -177,8 +177,12 @@ def blender_argv(blender, script, *args, blend=None, factory_startup=False,
 
     默认 `[blender, "-b", (--factory-startup), (blend), --python-exit-code, N,
     -P|--python, script, --, *args]`；`exit_code=None` 表示该调用不需要退出码标志，
-    `separator=False` 用于旧写法没有 `--` 的极少数调用。
+    `separator=False` 用于旧写法没有 `--` 的极少数调用；
+    `python_expr` 用于需先启用扩展（如 mmd_tools）或纯表达式调用，同样排在脚本参数之前；
+    `script=None` 表示只跑 `--python-expr`（此时不接受脚本参数、不追加 `-P`/`--`）。
     """
+    if script is None and args:
+        raise ValueError("blender_argv: script=None 时不能传脚本参数")
     cmd = [os.fspath(blender), "-b"]
     if factory_startup:
         cmd.append("--factory-startup")
@@ -186,10 +190,13 @@ def blender_argv(blender, script, *args, blend=None, factory_startup=False,
         cmd.append(os.fspath(blend))
     if exit_code is not None:
         cmd.extend(["--python-exit-code", str(exit_code)])
-    cmd.extend([python_flag, os.fspath(script)])
-    if separator:
-        cmd.append("--")
-    cmd.extend(str(a) for a in args)
+    if python_expr is not None:
+        cmd.extend(["--python-expr", str(python_expr)])
+    if script is not None:
+        cmd.extend([python_flag, os.fspath(script)])
+        if separator:
+            cmd.append("--")
+        cmd.extend(str(a) for a in args)
     return cmd
 
 

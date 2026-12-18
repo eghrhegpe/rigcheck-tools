@@ -1175,33 +1175,56 @@ def _self_spawns_blender(path: Path) -> bool:
     runner=blender_*」硬比，会把正确声明判成分叉（实测就是这么被误报的）。
     反过来，判据不能退化成白名单——**缺了这处 spawn 就照样落回分叉**，所以只认结构。
 
-    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：文件里既有 `subprocess.*` 调用，
-    又有一个同时含字符串常量 `-P` 与 `__file__` 引用的 list 字面量。**不要求两者在同一行**——
-    `cmd = [BLENDER, ..., "-P", os.path.abspath(__file__), ...]` 再 `subprocess.run(cmd)` 是
-    更常见的写法（实测 `hair_wind_test.py` 就是这么被漏判的，2026-12-11 第二版判据）。
+    AST 判据（与 fastast / subcommands 同源口径，不靠正则）：文件里有 spawn
+    （`subprocess.*` 或 `run_capture(...)`），且把**本文件**交给 Blender：
+    - 旧写法：list 字面量含 `-P`/`--python` 常量与 `__file__`（或本文件名常量）；
+    - 统一写法：`blender_argv(blender, <本文件>, ...)`（脚本参数可传 `script=`）。
+    **不要求 spawn 与调用在同一行**；只传别人的文件/脚本不算双模。
     """
     try:
         tree = fastast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, SyntaxError):
         return False
+
+    def _refers_to_self(expr):
+        for x in ast.walk(expr):
+            if isinstance(x, ast.Name) and x.id == "__file__":
+                return True
+            if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value == path.name:
+                return True
+        return False
+
     has_spawn = False
+    has_self_call = False
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fn = node.func
-            while isinstance(fn, ast.Attribute):
-                fn = fn.value
-            if isinstance(fn, ast.Name) and fn.id == "subprocess":
-                has_spawn = True
-                break
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        fname = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+        base = fn
+        while isinstance(base, ast.Attribute):
+            base = base.value
+        if isinstance(base, ast.Name) and base.id == "subprocess":
+            has_spawn = True
+        if fname in ("run_capture", "run_capture_utf8"):
+            has_spawn = True
+        if fname == "blender_argv":
+            script_arg = node.args[1] if len(node.args) >= 2 else None
+            for kw in node.keywords:
+                if kw.arg == "script":
+                    script_arg = kw.value
+            if script_arg is not None and _refers_to_self(script_arg):
+                has_self_call = True
     if not has_spawn:
         return False
+    if has_self_call:
+        return True
     for node in ast.walk(tree):
         if not isinstance(node, ast.List):
             continue
-        has_p = any(isinstance(e, ast.Constant) and e.value == "-P" for e in node.elts)
+        has_p = any(isinstance(e, ast.Constant) and e.value in ("-P", "--python") for e in node.elts)
         # `-P` 后跟的常是 `os.path.abspath(__file__)` 而不是裸 `__file__`：按元素递归找
-        has_file = any(isinstance(x, ast.Name) and x.id == "__file__"
-                       for e in node.elts for x in ast.walk(e))
+        has_file = any(_refers_to_self(e) for e in node.elts)
         if has_p and has_file:
             return True
     return False

@@ -68,7 +68,7 @@
   {
    "site": "seam/seam_budget.py",
    "func": "run_inside.find",
-   "line": 59
+   "line": 58
   },
   {
    "site": "skin_classify.py",

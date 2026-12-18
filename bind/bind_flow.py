@@ -36,6 +36,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
+from blender_path import blender_argv  # noqa: E402
 import bind_audit  # noqa: E402
 import bind_gate  # noqa: E402
 import bind_views  # noqa: E402
@@ -121,17 +122,15 @@ def _run_split_contract(blend_path, out_json, src=""):
         blender -b x.blend -P s.py --python-exit-code 2 -- args   # 错！flag 被忽略 → rc=0
         blender -b x.blend -P s.py -- args                        # 无兜底 → rc=0
     契约脚本自身另有 os._exit(97) 兜底，于是 rc 三分：0 通过 / 1 资产不达标 / 97 脚本崩溃。"""
-    import subprocess
     import sys as _sys
     script = str(_split_contract_script())
-    # --python-exit-code 必须排在 -P 之前：Blender 按命令行顺序解析，写在 -P 之后会被忽略（实测 rc=0）
-    cmd = [bpy.app.binary_path, "-b", blend_path, "--python-exit-code", "1", "-P", script,
-           "--", "--block", "zero_area,transforms,material", "--json", out_json]   # 三项 critical（负向用例已验）
+    # exit_code 由 blender_argv 统一保证排在 -P 之前（写在 -P 后会被忽略，实测 rc=0）
+    args = ["--block", "zero_area,transforms,material", "--json", out_json]   # 三项 critical（负向用例已验）
     if src and os.path.isfile(src):
-        cmd += ["--src", src]
+        args += ["--src", src]
     base = os.path.join(os.path.dirname(out_json), "01_parts_islands_baseline.json")
-    cmd += ["--baseline", base]
-    p = run_capture(cmd)
+    args += ["--baseline", base]
+    p = run_capture(blender_argv(bpy.app.binary_path, script, *args, blend=blend_path, exit_code="1"))
     crit, verdict, new_isl, lost_isl, rc_class, gate_doc = [], "SKIP", 0, 0, None, {}
     for ln in p.stdout.splitlines():
         if ln.startswith("  D2 孤岛基线"):

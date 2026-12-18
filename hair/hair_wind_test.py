@@ -34,7 +34,7 @@ sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from blender_path import require as _require  # noqa: E402
+from blender_path import require as _require, blender_argv  # noqa: E402
 
 
 def _blender():
@@ -153,13 +153,12 @@ def main(argv):
     if not os.path.exists(a.blend):
         print("HAIRWIND 输入错：%s 不存在" % a.blend)
         return 2
-    import subprocess
-    cmd = [_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--",
-           a.blend, "--inside", "--settle", str(a.settle), "--gust", str(a.gust),
-           "--gust-frames", str(a.gust_frames), "--hold", str(a.hold)]
+    args = [a.blend, "--inside", "--settle", str(a.settle), "--gust", str(a.gust),
+            "--gust-frames", str(a.gust_frames), "--hold", str(a.hold)]
     if a.all:
-        cmd.append("--all")
-    p = run_capture(cmd)
+        args.append("--all")
+    p = run_capture(blender_argv(_blender(), os.path.abspath(__file__), *args,
+                                 factory_startup=True, exit_code="1"))
     for ln in (p.stdout or "").splitlines():
         if ln.startswith("{") or ln.startswith("HAIRWIND"):
             print(ln)

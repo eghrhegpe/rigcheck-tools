@@ -462,13 +462,11 @@ def run_blender(script: str, args=(), blend=None, keep=_UNSET, label=None, verbo
     # 12-06：Blender 的 `--python` 脚本抛未捕获异常时，进程默认仍 exit 0——
     # 「脚本崩了但 rc=0」是假绿里最贵的一类（raw 第一跑就撞上：bone_extent 空场景 IndexError → rc=0）。
     # `--python-exit-code` 让异常改报 2；脚本自己 sys.exit(1) 表判定失败的不受影响。
-    cmd = [find_blender(), "-b"]
-    if blend:
-        cmd += [str(blend)]          # 必须紧跟 -b：写成 "-b --python-exit-code 2 x.blend"
-    cmd += ["--python-exit-code", "2",  # 会让 Blender 认不出场景文件，静默起空场景（12-06 实测）
-            "--python", str(HERE / script)]
-    if args:
-        cmd += ["--"] + [str(x) for x in args]
+    # blend 必须紧跟 -b：写成 "-b --python-exit-code 2 x.blend" 会让 Blender 认不出
+    # 场景文件、静默起空场景（12-06 实测）；顺序由 blender_argv 统一保证
+    cmd = blender_path.blender_argv(find_blender(), str(HERE / script), *args,
+                                    blend=str(blend) if blend else None,
+                                    exit_code="2", python_flag="--python")
     if keep is _UNSET:
         keep = DIGEST.get(script)
     return run(cmd, label or script, keep=keep, verbose=verbose, env=env)

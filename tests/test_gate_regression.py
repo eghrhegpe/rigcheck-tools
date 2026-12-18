@@ -44,14 +44,23 @@ def run_contract(blend, block, extra=()):
 
 
 def t_mount_point():
+    import ast as _ast
     src = open(os.path.join(ROOT, "_rigcheck/bind/bind_flow.py"), encoding="utf-8").read()
     assert "01_parts_contract.json" in src, "manifest 落盘名被改"
     assert re.search(r'--block", "zero_area,transforms,material"', src), "critical 列表被改"
     assert "01_parts" in src, "挂载的 blend 不是清理后 01_parts"
-    i_flag = src.find('"--python-exit-code"')
-    i_p = src.find('"-P", script')
-    assert i_flag != -1 and i_p != -1 and i_flag < i_p, "bind_flow 里 --python-exit-code 排到了 -P 之后"
-    return "挂载点=01_parts，三项 critical 未被改，flag 顺序正确"
+    calls = [n for n in _ast.walk(_ast.parse(src))
+             if isinstance(n, _ast.Call)
+             and isinstance(n.func, _ast.Name) and n.func.id == "blender_argv"]
+    assert len(calls) == 1, f"bind_flow 应有且仅有 1 处 blender_argv 调用，实际 {len(calls)}"
+    call = calls[0]
+    assert len(call.args) >= 2 and _ast.unparse(call.args[1]) == "script", "必须把 split_contract 脚本交给 blender_argv"
+    kw = {k.arg: k.value for k in call.keywords}
+    assert "blend" in kw and _ast.unparse(kw["blend"]) == "blend_path", "挂载的 blend 不是清理后 01_parts"
+    assert "exit_code" in kw and not (isinstance(kw["exit_code"], _ast.Constant) and kw["exit_code"].value is None), \
+        "bind_flow 调用必须带 --python-exit-code（由 blender_argv 保证排在 -P 之前）"
+    assert '"--python-exit-code"' not in src, "bind_flow 不应再手拼 --python-exit-code"
+    return "挂载点=01_parts，三项 critical 未被改，argv 由 blender_argv 统一构造"
 
 
 def _is_blender_head(n):
@@ -101,6 +110,40 @@ def t_all_callers_flag():
                 bad.append((str(f), "flag 在 -P 之后", seg[:90]))
     assert not bad, "未带/错位 --python-exit-code：\n" + "\n".join("%s %s %s" % b for b in bad)
     return f"{total} 个 Blender 调用点全部带 flag 且顺序正确"
+
+
+def t_blender_argv_single_source():
+    """活跃脚本不得再手拼 Blender argv（统一走 blender_path.blender_argv）。
+
+    只豁免 tests/（其中夹具故意构造正反例）与冻结实验脚本 probe_batch10_equiv.py；
+    新脚本即使 flag 顺序写对，也应在唯一实现里构造，避免再漂移出 `--`/顺序/类型分支。
+    """
+    import ast as _ast
+    import pathlib
+    allowed = {"probe_batch10_equiv.py"}
+    bad = []
+    for f in pathlib.Path(ROOT, "_rigcheck").rglob("*.py"):
+        if "tests" in f.parts or f.name in allowed:
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        try:
+            tree = _ast.parse(txt)
+        except SyntaxError:
+            continue
+        for node in _ast.walk(tree):
+            if not isinstance(node, _ast.List) or not node.elts:
+                continue
+            if not _is_blender_head(node.elts[0]):
+                continue
+            if not any(isinstance(e, _ast.Constant) and e.value in ("-P", "--python")
+                       for e in node.elts):
+                continue
+            seg = _ast.get_source_segment(txt, node) or ""
+            if "boom" in seg:
+                continue
+            bad.append(f"{f}:{node.lineno}: {seg[:80]}")
+    assert not bad, "仍有手拼 Blender 命令列表：\n" + "\n".join(bad)
+    return "活跃脚本 0 处手拼 Blender 命令列表（统一走 blender_argv）"
 
 
 def t_fixture_source_hash():
@@ -263,7 +306,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--blender", action="store_true", help="跑真机用例（约 2 分钟）")
     a = ap.parse_args()
-    tests = [t_mount_point, t_all_callers_flag, t_fixture_source_hash, t_rc_classify, t_rc_resolve,
+    tests = [t_mount_point, t_all_callers_flag, t_blender_argv_single_source, t_fixture_source_hash, t_rc_classify, t_rc_resolve,
              t_shell_def_single_source] + ([t_raw_red, t_clean_green, t_crash_fail_closed,
                                t_canary_raise, t_flag_order] if a.blender else [])
     ok = 0

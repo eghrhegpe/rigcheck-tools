@@ -27,12 +27,13 @@ from __future__ import annotations
 import json
 import math
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
+from proc_io import run_capture  # noqa: E402
 
 # 不参与度量的集合：助手物/参考球不导出，算进来会把「手臂在不在」判成永远通过
 EXCLUDE_COLLECTIONS = ("glTF_not_exported",)
@@ -215,10 +216,10 @@ def main(argv):
         if not bl:
             print("找不到 blender（设 RIGCHECK_BLENDER 或 BLENDER）")
             return 2
-        cmd = [bl, "-b", "--factory-startup", "--python", os.path.join(HERE, "axis_guard.py"),
-               "--", src, "--json", "--ratio=%s" % ratio]
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           text=True, encoding="utf-8", errors="replace", timeout=600)
+        cmd = blender_argv(bl, os.path.join(HERE, "axis_guard.py"),
+                           src, "--json", "--ratio=%s" % ratio,
+                           factory_startup=True, exit_code="1", python_flag="--python")
+        p = run_capture(cmd, timeout=600)
         line = ""
         for ln in (p.stdout or "").splitlines():
             if ln.strip().startswith("{"):

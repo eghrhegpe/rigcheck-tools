@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)   # Blender 的 -P 不会把脚本目录加进 sys.path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from blender_path import require as _require  # noqa: E402
+from blender_path import require as _require, blender_argv  # noqa: E402
 
 
 def _blender():
@@ -216,17 +216,17 @@ def main(argv):
     if not os.path.exists(a.blend):
         print("HYGIENE 输入错：%s 不存在" % a.blend)
         return 2
-    import subprocess
-    cmd = [_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", a.blend, "--inside"]
+    args = [a.blend, "--inside"]
     if a.fix:
-        cmd.append("--fix")
+        args.append("--fix")
     if a.inplace:
-        cmd.append("--inplace")
+        args.append("--inplace")
     if a.all:
-        cmd.append("--all")
+        args.append("--all")
     if a.save:
-        cmd += ["--save", a.save]
-    r = run_capture(cmd)
+        args += ["--save", a.save]
+    r = run_capture(blender_argv(_blender(), os.path.abspath(__file__), *args,
+                                 factory_startup=True, exit_code="1"))
     line = ""
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("HYGIENE "):

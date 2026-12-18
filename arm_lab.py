@@ -10,7 +10,7 @@
   <dir>/<stem>/arm.blend, weighted.blend, poses/*, report.txt
   <dir>/summary.jsonl  每件一行（关键读数，便于跨件对比）
 """
-import sys, os, json, subprocess, shutil
+import sys, os, json, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
@@ -30,8 +30,8 @@ def main():
 
 
     def run(script, blend, args, tag):
-        cmd = [BLENDER, "-b", "--factory-startup"] + ([] if blend is None else [blend]) + \
-              ["-P", os.path.join(ROOT, script), "--"] + args
+        cmd = blender_path.blender_argv(BLENDER, os.path.join(ROOT, script), *args,
+                                        blend=blend, factory_startup=True, exit_code="1")
         p = run_capture(cmd)
         log = p.stdout + p.stderr
         with open(os.path.join(out, tag + ".log"), "w", encoding="utf-8") as _wf_out:

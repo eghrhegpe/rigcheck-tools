@@ -45,11 +45,12 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from blender_path import blender_argv  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
+from proc_io import run_capture  # noqa: E402
 from riglib import in_blender  # noqa: E402
 import json
 import os
-import subprocess
 import sys
 
 import numpy as np
@@ -280,10 +281,9 @@ def main(argv):
         if not bl:
             print("找不到 blender.exe（设 RIGCHECK_BLENDER 环境变量）")
             return 2
-        cmd = [bl, "--factory-startup", "-b", "--python", os.path.join(HERE, "facing.py"),
-               "--", src, "--json"]
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           text=True, encoding="utf-8", errors="replace", timeout=600)
+        cmd = blender_argv(bl, os.path.join(HERE, "facing.py"), src, "--json",
+                           factory_startup=True, exit_code="1", python_flag="--python")
+        p = run_capture(cmd, timeout=600)
         out = p.stdout or ""
         line = ""
         for ln in out.splitlines():

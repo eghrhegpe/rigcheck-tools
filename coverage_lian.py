@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 import registry
 
@@ -332,8 +331,7 @@ def collect(blend):
 
 # ---------------------------------------------------------------- 方向不变量（子进程）
 def pose_invariants(blend):
-    cmd = [BLENDER, "-b", "--python-exit-code", "1", blend, "-P", CANON, "--"]
-    r = run_capture(cmd)
+    r = run_capture(blender_path.blender_argv(BLENDER, CANON, blend=blend, exit_code="1"))
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("POSE_CANONICAL SUMMARY"):
             return {"raw": ln.strip(), "fail": int(ln.split("fail=")[1].split()[0]),
@@ -571,8 +569,8 @@ def main(argv):
         print("COVERAGE 输入错误：找不到 %s" % a.blend)
         return 2
 
-    p = run_capture([BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", os.path.abspath(__file__),
-                        "--", a.blend, "--facts"])
+    p = run_capture(blender_path.blender_argv(BLENDER, os.path.abspath(__file__), a.blend, "--facts",
+                                              factory_startup=True, exit_code="1"))
     line = ""
     for ln in (p.stdout or "").splitlines():
         if ln.strip().startswith("{"):

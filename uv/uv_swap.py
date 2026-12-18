@@ -72,7 +72,7 @@ def export_object(blend, obj, dst, blender=DEFAULT_BLENDER):
             "bpy.context.view_layer.objects.active=o;"
             "bpy.ops.wm.obj_export(filepath=%r,export_selected_objects=True,"
             "export_uv=True,export_normals=False)" % (obj, dst))
-    proc = run_capture([blender, "-b", blend, "--python-expr", expr])
+    proc = run_capture(blender_path.blender_argv(blender, blend=blend, exit_code=None, python_expr=expr))
     if proc.returncode != 0 or not os.path.exists(dst):
         raise SystemExit("导出失败：%s" % (proc.stdout + proc.stderr)[-300:])
     return dst
