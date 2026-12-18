@@ -25,6 +25,8 @@ BASELINE_ENV = {
     # 需要 reports/legacy/r21f2_*_glb_anim.json + 8 件 GLB 本体（二进制不进库）：
     # CI 克隆里读数在盘但 GLB 不在 → 测试自报跳过，testrun 记 ENV（2026-12-18 run #644 实测）。
     "test_nested_rigcheck_guard.py",
+    # 需要真 blender 可执行文件（bpy 模块不够）：回归分片环境不装 Blender → 自报 ENV。
+    "test_uv_regen_read_obj.py", "test_uv_semantic_seam.py",
 }
 BASELINE_BPY = {
     "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",
