@@ -39,8 +39,9 @@
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import collections
-import json
 import os
 import sys
 
@@ -169,8 +170,7 @@ def measure(path, si_dir=None):
             if os.path.exists(cand):
                 break
         if cand and os.path.exists(cand):
-            with open(cand, encoding="utf-8") as f:
-                d = json.load(f)
+            d = read_json(cand)
             # 优先吃「1× 中位边长」这条几何可见线（si_split rev>=2）；老 json 没有就退回 1% 对角线口径，
             # 并在读数里标出来源，免得两个口径的数混在一张表里比。
             if d.get("cross_gt1edge") is not None:

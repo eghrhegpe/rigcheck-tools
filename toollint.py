@@ -80,6 +80,8 @@
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import ast
 import fastast
 
@@ -2307,8 +2309,7 @@ def check_readout_abs_paths(root: Path):
     ).hexdigest()[:12]
     cache = {}
     try:
-        with open(cpath, encoding="utf-8") as f:
-            blob = json.load(f)
+        blob = read_json(cpath)
         if blob.get("sig") == prefix_sig:
             cache = blob.get("files") or {}
     except (OSError, ValueError, AttributeError):

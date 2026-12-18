@@ -13,7 +13,9 @@ three 视图呈白剪影。reports 是账仓、PNG 是可重跑「料」不进 g
 + 有贴图可算密度（textures>0，否则 glb_uv_peek 按设计不出分色图——白模白剪影属预期）
 + 缺同 stem uvmap。已有图一律跳过，不覆盖（账仓 mtime/内容不动）。
 """
-import os, sys, glob, json, argparse
+
+from proc_io import read_json  # noqa: E402
+import os, sys, glob, argparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -38,8 +40,7 @@ def targets(asset=None):
             continue
         for fp in sorted(glob.glob(os.path.join(udir, "*.json"))):
             try:
-                with open(fp, encoding="utf-8") as f:
-                    c = json.load(f)
+                c = read_json(fp)
             except Exception:
                 continue
             if c.get("tool") == "uv_area_budget.py":

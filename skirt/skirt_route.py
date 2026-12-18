@@ -9,6 +9,10 @@
 输入是 shirt_cascade_probe.py 的输出（含 CASE 各用例与 RESULT）。
 输出 ROUTE 行 + 可选 JSON，退出码：0=有 PASS 路线，2=必须升级（放弃改权重）。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import os
 import sys
@@ -103,8 +107,7 @@ def main():
     src = args[0]
     opts = dict(a.split("=", 1) for a in args[1:] if "=" in a)
     leaves = int(opts.get("LEAVES", "3"))
-    with open(src, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc = read_json(src)
     out = diagnose(doc, leaves=leaves)
     print("ROUTE " + json.dumps(out, ensure_ascii=False))
     if opts.get("JSON_OUT"):

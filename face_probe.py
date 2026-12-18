@@ -27,7 +27,7 @@
 `faces.json`：`{"faces": [123, 456], "note": "..."}`（只取前 `--max` 张，默认 12）。
 输出：`<tag>_f<面号>_n.png`（正视）、`<tag>_f<面号>_o.png`（斜视）、`<tag>_probe.json`（相机与统计）。
 """
-import json
+
 import math
 import os
 import sys
@@ -36,7 +36,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from core.cli import payload, probe_options  # noqa: E402
 
 
@@ -169,8 +169,7 @@ def main_block(kv, verts, faces, res_x, res_y):
     """整块一图：红/蓝两色标出同一张片的两侧，四视图 + 块特写。"""
     outdir = kv["outdir"]
     tag = kv.get("tag", "block")
-    with open(kv["faces_file"], "r", encoding="utf-8") as f:
-        sel = json.load(f)
+    sel = read_json(kv["faces_file"])
     set_a = [int(x) for x in sel.get("faces", [])]
     set_b = [int(x) for x in sel.get("faces2", [])]
     if not set_a:
@@ -233,8 +232,7 @@ def main():
     os.makedirs(outdir, exist_ok=True)
 
     verts, faces = load_obj(src)
-    with open(faces_file, "r", encoding="utf-8") as f:
-        sel = json.load(f)
+    sel = read_json(faces_file)
     seeds = [int(x) for x in sel.get("faces", [])][:maxn]
 
     if kv.get("block"):

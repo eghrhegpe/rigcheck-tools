@@ -55,9 +55,10 @@
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import collections
 import csv
-import json
 import os
 import sys
 
@@ -523,8 +524,7 @@ def analyze(obj, *, outdir=None, line_mm=DEFAULT_LINE_MM, thresholds=DEFAULT_THR
     if candidate_mode not in ("old_gt_line", "all_cross"):
         raise ValueError("candidate_mode 只认 old_gt_line / all_cross")
     if si_json:
-        with open(si_json, encoding="utf-8") as f:
-            si = json.load(f)
+        si = read_json(si_json)
     else:
         si = SI.check_file(str(obj), max_candidates=None, max_report=10 ** 9)
     source_sha16 = _sha16(obj)

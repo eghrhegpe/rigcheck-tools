@@ -18,6 +18,10 @@
   - `--head-follow` 默认 **1.0**：生成侧默认 0 会让颈被吃（`NECK_EATEN`），流水线必须显式写死；
   - 每段产物立刻落盘并算 sha256；下游只认刚产出的那个文件路径，不认人给的旧文件。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import hashlib
 import json
 import os
@@ -80,8 +84,7 @@ def _read_gate_json(path, fallback_crit):
     if not os.path.isfile(path):
         return {}, fallback_crit
     try:
-        with open(path, encoding="utf-8") as fh:
-            d = json.load(fh)
+        d = read_json(path)
         if not isinstance(d, dict):
             raise ValueError(f"顶层不是对象：{type(d).__name__}")
         return d, d.get("critical", fallback_crit)
@@ -434,8 +437,7 @@ def main(argv=None) -> int:
                                "out": audit_path,
                                "sha256": _sha256(audit_path) if os.path.exists(audit_path) else None})
     if os.path.exists(audit_path):
-        with open(audit_path, encoding="utf-8") as f:
-            rep = json.load(f)
+        rep = read_json(audit_path)
         manifest["verdict"] = rep.get("verdict")
         manifest["thresholds"] = rep.get("thresholds")
 
@@ -450,8 +452,7 @@ def main(argv=None) -> int:
     grc = bind_gate.main(gargs)
     gate = {}
     if os.path.exists(gate_path):
-        with open(gate_path, encoding="utf-8") as f:
-            gate = json.load(f)
+        gate = read_json(gate_path)
     manifest["stages"].append({"stage": "gate", "tool_rev": bind_gate.GATE_REV,
                                "params": gate.get("thresholds"),
                                "out": gate_path,
@@ -483,13 +484,11 @@ def main(argv=None) -> int:
             print(f"FLOW g6_smooth {','.join(_bad_skin)}（{o.get('smooth-iters', 16)} 轮）")
             bind_audit.main(args)
             if os.path.exists(audit_path):
-                with open(audit_path, encoding="utf-8") as f2:
-                    rep = json.load(f2)
+                rep = read_json(audit_path)
                 manifest["verdict"] = rep.get("verdict")
             grc = bind_gate.main(gargs)
             if os.path.exists(gate_path):
-                with open(gate_path, encoding="utf-8") as f2:
-                    gate = json.load(f2)
+                gate = read_json(gate_path)
             manifest["gate"] = gate.get("verdict")
             print(f"FLOW gate(修后) {gate.get('verdict')}｜g6 {((gate.get('g6') or {}).get('verdict'))}")
     # ── 段 3.75：G6t 躯干弯折自愈（轻量 1 轮整件平滑，最多 1 轮）──
@@ -515,13 +514,11 @@ def main(argv=None) -> int:
             print(f"FLOW g6t_smooth {_g6t_worst}（{_t_it} 轮）")
             bind_audit.main(args)
             if os.path.exists(audit_path):
-                with open(audit_path, encoding="utf-8") as f2:
-                    rep = json.load(f2)
+                rep = read_json(audit_path)
                 manifest["verdict"] = rep.get("verdict")
             grc = bind_gate.main(gargs)
             if os.path.exists(gate_path):
-                with open(gate_path, encoding="utf-8") as f2:
-                    gate = json.load(f2)
+                gate = read_json(gate_path)
     manifest["gate"] = gate.get("verdict")
     print(f"FLOW gate {gate.get('verdict')}（G1 分件 / G2 覆盖 / G3 死骨 / G4 单骨占比）")
 

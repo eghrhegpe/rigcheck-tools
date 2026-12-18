@@ -38,6 +38,8 @@ cluster 模式（单簇试件，需 si_cluster 产出的 cluster_evidence.json�
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import csv
 import json
 import os
@@ -105,8 +107,7 @@ def load_disk_cache(path, fingerprint):
     if not os.path.exists(path):
         return {}, "miss"
     try:
-        with open(path, encoding="utf-8") as f:
-            blob = json.load(f)
+        blob = read_json(path)
         if blob.get("fingerprint") != fingerprint:
             return {}, "invalid:fingerprint_mismatch"
         return _cache_decode(blob.get("entries")), "hit"
@@ -262,8 +263,7 @@ def screen(base, outdir, shells, dirs, *, from_part=0, line_mm=DEFAULT_LINE_MM,
     n_parts = len(pk["parts"])
 
     if si_json:
-        with open(si_json, encoding="utf-8") as f:
-            si_base = json.load(f)
+        si_base = read_json(si_json)
     else:
         si_base = SI.check_file(base, max_candidates=None, max_report=10 ** 9)
     all0, gt0, bcounts = _pair_key_table(si_base, tri_part0, line_mm)

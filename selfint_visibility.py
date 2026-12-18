@@ -35,7 +35,8 @@ faces/seen_faces/seen_ratio）、deep_pairs、pair 聚合（≥0.5 外露 / 全�
 """
 from __future__ import annotations
 
-import json
+from proc_io import read_json  # noqa: E402
+
 import os
 import sys
 
@@ -104,8 +105,7 @@ def analyze(obj, clusters_json, *, outdir=None, min_depth_mm=13.0, all_clusters=
             calib["ok"] = bool(ok)
             calib["tol"] = float(calib_tol)
 
-    with open(clusters_json, encoding="utf-8") as f:
-        ev = json.load(f)
+    ev = read_json(clusters_json)
     cluster_rows = ev.get("cluster_rows") or []
     sel = list(cluster_rows) if all_clusters else [r for r in cluster_rows
                                                    if float(r.get("depth_max", 0.0)) >= float(min_depth_mm)]

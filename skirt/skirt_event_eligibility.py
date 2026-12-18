@@ -9,6 +9,10 @@
 
 输出 rule_revision，便于把分母钉在某一版规则上。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import hashlib
 import json
 import os
@@ -19,8 +23,7 @@ ELIGIBLE, OUT_OF_SCOPE, UNCLASSIFIED = "ELIGIBLE", "OUT_OF_SCOPE", "UNCLASSIFIED
 
 
 def load(path=None):
-    with open(path or CONFIG, encoding="utf-8") as fh:
-        doc = json.load(fh)
+    doc = read_json(path or CONFIG)
     if doc.get("status") != "FROZEN":
         raise ValueError("ELIGIBILITY_NOT_FROZEN:%s" % doc.get("status"))
     return doc

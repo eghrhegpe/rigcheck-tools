@@ -26,7 +26,6 @@ import riglib
 
 import argparse
 import hashlib
-import json
 import sys
 from pathlib import Path
 
@@ -55,8 +54,7 @@ def check_dir(d: Path) -> dict:
         row.update(level="FAIL", notes=["缺 deliver_shots.json（图没有账＝来历不明）"])
         return row
     try:
-        with open(ledger, encoding="utf-8") as f:
-            meta = json.load(f)
+        meta = read_json(ledger)
     except (OSError, ValueError) as e:
         row.update(level="FAIL", notes=[f"deliver_shots.json 读不出：{type(e).__name__}"])
         return row
@@ -78,8 +76,7 @@ def check_dir(d: Path) -> dict:
         row["notes"].append("找不到同件 asset.json（无法核对血缘）")
         return row
     try:
-        with open(aj, encoding="utf-8") as f:
-            asset = json.load(f)
+        asset = read_json(aj)
     except (OSError, ValueError):
         row["level"] = "WARN" if row["level"] == "PASS" else row["level"]
         row["notes"].append("asset.json 读不出，跳过血缘核对")
@@ -121,8 +118,7 @@ def check_dir(d: Path) -> dict:
 def load_historical(path: Path) -> dict[str, str]:
     """历史件台账（`deliver_whitelist.py --mark` 写的 json）：dir 名 → 理由。"""
     try:
-        with open(path, encoding="utf-8") as f:
-            led = json.load(f)
+        led = read_json(path)
     except (OSError, ValueError):
         return {}
     return {r.get("dir") or "": (r.get("why") or r.get("level") or "标历史")

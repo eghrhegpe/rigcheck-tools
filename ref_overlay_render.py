@@ -22,7 +22,7 @@
   * film_transparent + PNG → alpha 即轮廓蒙版（不要 JPEG，会丢 alpha）。
   * Workbench 单色：只要轮廓，不要材质/光照，避免贴图色把判定带偏。
 """
-import json
+
 import os
 import sys
 
@@ -31,6 +31,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 import facing as facing_mod          # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.eval import eval_mesh_world_array  # noqa: E402
@@ -48,8 +49,7 @@ def main():
     if not (model and params_fp and out):
         print("用法: --model x.obj|x.glb --params p.json --out mask.png")
         return 2
-    with open(params_fp, encoding="utf-8") as f:
-        P = json.load(f)
+    P = read_json(params_fp)
     view = str(P.get("view", "front")).lower()
     if view not in ("front", "back"):
         print(f"BAD_VIEW {view}（只认 front|back）")

@@ -44,6 +44,8 @@
 · 位移量由人给，工具不猜；`--mm` 是**位移距离**，不是目标间隙；
 · 输出路径已存在时拒绝覆盖（要覆盖加 `--force`），避免把上一批的结果当基线。
 """
+
+from proc_io import read_json  # noqa: E402
 import json
 import math
 import os
@@ -196,8 +198,7 @@ def main(argv=None):
         if not cid or not ev_path:
             print("clearance_apply：cluster 模式要给 --cid 与 --evidence")
             return 2
-        with open(ev_path, "r", encoding="utf-8") as f:
-            ev = json.load(f)
+        ev = read_json(ev_path)
         crow = next((c for c in ev.get("cluster_rows", []) if c.get("cid") == cid), None)
         if crow is None:
             print("clearance_apply：evidence 里找不到 cluster %s" % cid)

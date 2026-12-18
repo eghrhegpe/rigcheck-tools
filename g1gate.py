@@ -24,7 +24,6 @@ rigfit 里这三行不再重复计入（防 docs/705 同数多读）；其余行
 输出契约：--json 落 {file, src_sha, g1gate_rev, verdict, rc, checks:[{code,level,detail,action}],
 readouts:{三数/件数/suspect/岛数}}；退出码 = verdict 映射（BLOCKED → 1）。
 """
-import json
 import os
 import sys
 import time
@@ -154,8 +153,7 @@ def strata():
     global _STRATA
     if _STRATA is None:
         try:
-            with open(G1_STRATA_PATH, encoding="utf-8") as f:
-                _STRATA = json.load(f)
+            _STRATA = read_json(G1_STRATA_PATH)
         except Exception:
             _STRATA = {}
     return _STRATA

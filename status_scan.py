@@ -10,6 +10,8 @@ obj 输入、说明.md 阶段指针；再扫 AGENTS.md / docs/*.md / 说明.md �
 输出：render() 人读摘要；scan_tree() 返回 dict 供 json 落盘（run.py 默认写
 _rigcheck/reports/status.json）。独立调试：python -I _rigcheck/status_scan.py [root]
 """
+
+from proc_io import read_json  # noqa: E402
 # sha 已走 rigcheck_util.sha256_of（收敛 run._sha16/status_scan._sha256/backup_manifest 三份）
 import json
 import os
@@ -1267,8 +1269,7 @@ def _collect_judgement(ctx):
                          "重导后先跑 part_map.py check 核对并升 map_rev，再重跑 deliver")
                 else:
                     try:
-                        with open(_pm_hit, encoding="utf-8") as _mfh:
-                            _mdoc = json.load(_mfh)
+                        _mdoc = read_json(_pm_hit)
                     except (OSError, ValueError) as _e:
                         flag("yellow", "PART_MAP_STALE", f"part_map 读盘异常: {_e}")
                         _mdoc = None

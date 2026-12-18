@@ -25,6 +25,10 @@
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import json
 import os
@@ -42,8 +46,7 @@ def load_entries(dir_path):
     if not os.path.isfile(p):
         return {}
     try:
-        with open(p, encoding="utf-8") as f:
-            doc = json.load(f)
+        doc = read_json(p)
         return {e.get("file"): e for e in doc.get("entries", []) if e.get("file")}
     except (OSError, ValueError):
         return {}

@@ -28,6 +28,8 @@
 入口：main(argv=None) → 0/1。供 run.py doctor 用 subprocess 调用（R10-F2：此前是「导入即执行」
 的模块级代码，`hasattr(module,'main')` 恒 False，doctor 靠 import 副作用跑，补个 __main__ 守卫就会静默空跑）。
 """
+
+from proc_io import read_json  # noqa: E402
 import os
 import sys
 
@@ -118,8 +120,7 @@ def main(argv=None, root=None) -> int:
     # docs/188 预哈希同款并行口径：实测 489 文件/5.34GB 串行 15.6s → 4 线程 4.6s。
     # 输出与串行逐字节一致：rows 写盘前 rows.sort()，收集顺序无所谓。
     from concurrent.futures import ThreadPoolExecutor
-    import json, time
-
+    import time
     # 哈希缓存（2026-12-07）：5.34GB 每次体检全量重算是医生里最贵的一项（4 线程 4.6s）。
     # 已知边界：`cp -p` / `git checkout` 后手工回填 mtime 的文件，size+mtime 都可能没动
     # → 会拿旧 sha。真要按字节核对，加 --write 前先 `touch` 一遍或删 .gate_cache/sha256_cache.json。
@@ -133,8 +134,7 @@ def main(argv=None, root=None) -> int:
     cpath = os.path.join(cdir, "sha256_cache.json")
     cache = {}
     try:
-        with open(cpath, encoding="utf-8") as f:
-            cache = json.load(f)
+        cache = read_json(cpath)
     except (OSError, ValueError):
         cache = {}
     now = time.time()

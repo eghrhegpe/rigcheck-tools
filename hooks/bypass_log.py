@@ -20,6 +20,10 @@ amend（包括根提交）与真正未验证的提交分开记。旧主仓钩子
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import json
 import os
@@ -125,8 +129,7 @@ def _consume_marker(path):
     os.close(fd)
     try:
         os.replace(path, claimed)
-        with open(claimed, encoding="utf-8") as fp:
-            val = json.load(fp)
+        val = read_json(claimed)
         return val if isinstance(val, dict) else None
     except (OSError, ValueError):
         return None

@@ -14,6 +14,10 @@ mcp_serve.py（stdio 传输层）把这里的函数注册为 MCP 工具/资源/�
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import csv
 import json
@@ -756,8 +760,7 @@ def si_split(obj_path: str, min_depth_rel: float | None = None, lines_mm: str = 
             return _fail("si_split 超时（%g s）" % timeout)
         summary: dict[str, Any] = {}
         if Path(jp).exists() and Path(jp).stat().st_size > 0:
-            with open(jp, encoding="utf-8") as fh:
-                raw = json.load(fh)
+            raw = read_json(jp)
             for k in ("pairs", "same", "cross", "deep_same", "deep_cross", "diag_mm", "median_edge_mm",
                       "mean_edge_mm", "min_depth_rel", "depth_rel_p50", "depth_rel_p90", "depth_rel_rel_max",
                       "same_gt1edge", "cross_gt1edge", "parts", "depth_lines", "note"):
@@ -799,8 +802,7 @@ def si_cluster(obj_path: str, line_mm: float = 5.0, radius_mm: float = 10.0, out
     ev = out / "cluster_evidence.json"
     if cp.returncode != 0 or not ev.exists():
         return _fail("si_cluster 失败 rc=%d：%s" % (cp.returncode, (cp.stderr or cp.stdout or "")[-400:]))
-    with open(ev, encoding="utf-8") as fh:
-        raw = json.load(fh)
+    raw = read_json(ev)
     summary = {k: raw.get(k) for k in ("tool", "rev", "line_mm", "radius_mm", "diag_mm", "median_edge_mm",
                                        "raw_pairs", "self_pairs_over_line", "unclassified", "part_pairs",
                                        "clusters", "top3_share") if k in raw}

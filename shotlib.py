@@ -17,11 +17,12 @@
 `papers/part_sweep.py` 同时生效——不要再在 papers 里复写第二份相机代码。
 """
 from __future__ import annotations
+
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 直跑/被 -P 加载时都能找到仓内模块
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from img_probe import (  # noqa: F401  re-export：纯判据下沉到 img_probe（2026-12-12，断 2 元环）
     coverage, foreground_mask, framed, assert_framed, blank_cover,
     assert_not_blank, assert_sequence_samples,
@@ -553,8 +554,7 @@ def stamp(outdir, files, tool, tool_rev, blend=None, cam=None, view=None,
     doc = {"schema_rev": RENDER_MANIFEST_SCHEMA_REV}
     if os.path.exists(fp):
         try:
-            with open(fp, encoding="utf-8") as f:
-                doc = json.load(f)
+            doc = read_json(fp)
             doc.setdefault("schema_rev", RENDER_MANIFEST_SCHEMA_REV)
         except (json, ValueError):
             doc = {"schema_rev": RENDER_MANIFEST_SCHEMA_REV}

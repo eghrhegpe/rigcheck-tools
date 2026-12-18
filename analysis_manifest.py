@@ -11,11 +11,12 @@ verify 做三件事：① manifest 内部计数守恒且能从 CSV 反查到唯�
 ③ 给了 --report 时，报告必须出现现行核心读数；输入哈希（obj/si）变了标 stale。
 """
 from __future__ import annotations
+
+from proc_io import read_json  # noqa: E402
 import argparse
 import collections
 import csv
 import hashlib
-import json
 import os
 import sys
 
@@ -27,8 +28,7 @@ from paths_hash import sha16_file as sha16  # noqa: E402
 
 
 def build(summary_path, buried_path, obj=None, si=None, extra=None):
-    with open(summary_path, encoding="utf-8") as f:
-        s = json.load(f)
+    s = read_json(summary_path)
     with open(buried_path, encoding="utf-8") as f:
         rows_all = list(csv.DictReader(f))
     tmin = float(min(s.get("thresholds") or [5.0]))
@@ -155,8 +155,7 @@ def main(argv=None):
         r = verify(m)
         print("manifest built: %s  verify=%s" % (a.out, "OK" if r["ok"] else r["issues"]))
         return 0 if r["ok"] else 1
-    with open(a.manifest, encoding="utf-8") as f:
-        m = json.load(f)
+    m = read_json(a.manifest)
     txt = None
     if a.report:
         with open(a.report, encoding="utf-8") as f:

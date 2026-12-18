@@ -1,4 +1,6 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
+
+from proc_io import read_json  # noqa: E402
 import slots
 from blender_path import find_blender  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, hashlib, uuid
@@ -417,8 +419,7 @@ def defect_meta(fp):
         _META_CACHE.move_to_end(fp)
         return c[1]
     try:
-        with open(fp, encoding="utf-8") as f:
-            d = json.load(f)
+        d = read_json(fp)
     except Exception as e:
         meta = {"error": str(e)}
     else:
@@ -673,8 +674,7 @@ def _refimgs(adir):
 
 def _load_json_checked(fp):
     """读 json；坏文件（半截输出）与非 dict 顶层（list/null 会炸调用方 .get）都抛异常"""
-    with open(fp, encoding="utf-8") as f:
-        d = json.load(f)
+    d = read_json(fp)
     if not isinstance(d, dict):
         raise ValueError(f"{fp}: 顶层不是 object（{type(d).__name__}），按坏文件处理")
     return d
@@ -1301,8 +1301,7 @@ def _find_asset_glb(adir, stem):
         aj = _asset_file(adir, "asset.json")
         if not aj:
             return None
-        with open(aj, encoding="utf-8") as f:
-            d = json.load(f)
+        d = read_json(aj)
         files = d.get("files") or {}
         cands = [files.get("glb")]
         cands += [(o or {}).get("glb") for o in (files.get("outfits") or {}).values()]
@@ -1345,8 +1344,7 @@ def _uv_hot_view(adir, stem, hot):
         return None
     sidecar = os.path.join(REPORTS, "shots_" + stem, stem + "_facing.json")
     try:
-        with open(sidecar, encoding="utf-8") as f:
-            face = json.load(f)
+        face = read_json(sidecar)
     except Exception:
         return None
     fd = face.get("front_dir") or [0, 0]

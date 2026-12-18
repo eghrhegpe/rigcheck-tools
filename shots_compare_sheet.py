@@ -10,7 +10,9 @@
 判词一律取自 shots_compare 落盘的 metrics.json（同一把尺子），不在排版层重算，
 避免「图上一套数字、台账另一套」。
 """
-import argparse, json, os, sys
+
+from proc_io import read_json  # noqa: E402
+import argparse, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -71,8 +73,7 @@ def main():
     ap.add_argument("--out", default="")
     a = ap.parse_args()
 
-    with open(os.path.join(a.dir, a.tag + "_metrics.json"), encoding="utf-8") as f:
-        rep = json.load(f)
+    rep = read_json(os.path.join(a.dir, a.tag + "_metrics.json"))
     states = [s for s in ("rest", "now", "expected") if os.path.exists(
         os.path.join(a.dir, "%s_%s_%s.png" % (a.tag, s, a.view)))]
     caps = rep.get("captions", {})

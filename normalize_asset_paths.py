@@ -12,7 +12,8 @@ asset.json 里 files.blend/glb 锁死了绝对路径，换机器/挪目录即失
 """
 from __future__ import annotations
 
-import json
+from proc_io import read_json  # noqa: E402
+
 import os
 import sys
 from pathlib import Path
@@ -56,8 +57,7 @@ def main() -> int:
     changed = 0
     entries = []
     for aj in sorted(ROOT.glob("*/asset.json")):
-        with open(aj, encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json(aj)
         files = dict(data.get("files") or {})   # 保留 blend_mb/glb_mb 等兄弟键
         dirty = False
 

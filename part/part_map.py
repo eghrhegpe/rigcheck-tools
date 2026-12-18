@@ -30,6 +30,10 @@
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import glbchunk  # noqa: E402
@@ -346,8 +350,7 @@ def validate(glb_path: str, map_doc: dict) -> dict:
 
 def check(glb_path: str, map_path: str) -> dict:
     try:
-        with open(map_path, encoding="utf-8") as fh:
-            doc = json.load(fh)
+        doc = read_json(map_path)
     except (OSError, ValueError) as e:
         return {"verdict": "FAIL", "codes": [{"code": "MAP_UNREADABLE", "msg": str(e)}],
                 "glb": glb_path}
@@ -481,8 +484,7 @@ def main(argv=None) -> int:
         return 2
     if argv[0] == "select":
         try:
-            with open(mp, encoding="utf-8") as fh:
-                doc = json.load(fh)
+            doc = read_json(mp)
         except (OSError, ValueError) as e:
             print("PART_SELECT FAIL  MAP_UNREADABLE: %s" % e)
             return 1

@@ -3,7 +3,10 @@
 协议值只从 `configs/skirt_truth_classification.json` 读；缺键抛错，不写代码默认值。
 这样「冻结」是可审计的：改阈值必须改配置并留下 revision。
 """
-import json
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import os
 
 CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -11,8 +14,7 @@ CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 
 def load(path=None):
-    with open(path or CONFIG, encoding="utf-8") as fh:
-        doc = json.load(fh)
+    doc = read_json(path or CONFIG)
     for k in ("surface_crossing", "deep_interior", "independence", "recall_semantics"):
         if k not in doc:
             raise KeyError("TRUTH_PROTOCOL_MISSING:%s" % k)

@@ -1,6 +1,9 @@
 """core/region_patch.py — 区域覆盖 JSON 档口的加载与包围盒掩码。"""
 from __future__ import annotations
-import json
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 
 def load_patch_masks(o, co):
@@ -8,8 +11,7 @@ def load_patch_masks(o, co):
     patches = o.get("patch")
     if not patches:
         return []
-    with open(patches, encoding="utf-8") as fh:
-        plist = json.load(fh)
+    plist = read_json(patches)
     out = []
     for p in plist:
         x0, y0, z0, x1, y1, z1 = p["box"]

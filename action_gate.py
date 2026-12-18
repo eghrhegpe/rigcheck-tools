@@ -12,8 +12,9 @@
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import argparse
-import json
 import os
 import sys
 
@@ -109,8 +110,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.plan:
-        with open(a.plan, encoding="utf-8") as fh:
-            plan = json.load(fh)
+        plan = read_json(a.plan)
         res = gate_plan(plan, a.tree)
         sm = [v.get("summary") for v in res.values() if v.get("summary")]
         tc = sum(x["candidates"] for x in sm)

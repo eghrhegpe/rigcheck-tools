@@ -12,7 +12,8 @@ HTTP 只负责入队和查状态；进程内作业保留最近 `keep` 条，页�
 """
 from __future__ import annotations
 
-import json
+from proc_io import read_json  # noqa: E402
+
 import threading
 import time
 import uuid
@@ -203,8 +204,7 @@ class JobQueue:
         if not self._persist_path or not os.path.isfile(self._persist_path):
             return
         try:
-            with open(self._persist_path, encoding="utf-8") as f:
-                doc = json.load(f)
+            doc = read_json(self._persist_path)
         except Exception as e:   # noqa: BLE001 —— 坏盘文件按无历史处理，不拦启动
             print(f"[jobs] 历史状态读不出（按空处理）: {e}", flush=True)
             return

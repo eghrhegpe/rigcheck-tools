@@ -13,6 +13,10 @@
 - 覆盖只算指区（`--region-mm 35`）：不加半径上限会把掌面/袖面家族权重 <0.2 的点算进去。
 - 动作档只有存在 .01/.02/.03 指骨时才判；否则 SKIP（不是 FAIL）。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -114,8 +118,7 @@ def main(argv=None):
         rc = 2 if whole_body else wc.main(["--", "--side", side, "--region-mm", str(region_mm), "--json", jp])
         wj = {}
         if rc in (0, 1) and os.path.exists(jp):
-            with open(jp, encoding="utf-8") as f:
-                wj = json.load(f)
+            wj = read_json(jp)
         if not wj:
             block["rows"].append({"row": "cross", "state": "SKIP", "why": "没有指骨权重"})
             block["rows"].append({"row": "coverage", "state": "SKIP", "why": "没有指骨权重"})
@@ -137,8 +140,7 @@ def main(argv=None):
             hp.main(["--", "--side", side, "--curl", curl, "--json", jp])
             pj = {}
             if os.path.exists(jp):
-                with open(jp, encoding="utf-8") as f:
-                    pj = json.load(f)
+                pj = read_json(jp)
             if not pj:
                 block["rows"].append({"row": "pose", "state": "SKIP", "why": "动作试跑没出读数"})
             else:

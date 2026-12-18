@@ -30,8 +30,9 @@
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import argparse
-import json
 import os
 import sys
 
@@ -342,8 +343,7 @@ def main(argv=None) -> int:
     if not os.path.exists(a.path):
         print(f"× 找不到 {a.path}（账仓没 clone？或还没跑过 run.py status）", file=sys.stderr)
         return 2
-    with open(a.path, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc = read_json(a.path)
     errs = validate(doc, strict=not a.no_strict)
     out = {"path": a.path, "schema": "status_schema", "strict": not a.no_strict,
            "assets": len(doc.get("assets") or []), "violations": errs,

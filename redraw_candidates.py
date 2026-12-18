@@ -7,8 +7,9 @@
 只校验：schema / 必填字段 / 引用文件存在 / 框坐标在渲染图内。
 不做任何判定——候选是人工确认的，工具不替人决定「该不该重绘」。
 """
+
+from proc_io import read_json  # noqa: E402
 import argparse
-import json
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
@@ -20,8 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def check(path):
     errors, notes = [], []
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json(path)
     except Exception as e:
         return [f"JSON 读不开：{e}"], notes
     if data.get("schema") != "redraw-candidates/v1":

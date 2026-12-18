@@ -22,7 +22,7 @@ UV 展开一次，之后每个条件只换 AO 距离重烘，**逐面在 UV 三�
 本工具一律按 **0-based 面序号**，与 OBJ 里的出现顺序一致）。
 `--flip` 给翻好绕序的副本时，额外烘一组「翻面后」的数值做对照。
 """
-import json
+
 import os
 import sys
 
@@ -37,7 +37,7 @@ import numpy as np
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 from core.cli import payload as _argv, probe_options as _kv
 from core.mesh_io import load_probe_obj as load_obj
@@ -120,8 +120,7 @@ def main():
         return 2
     os.makedirs(outdir, exist_ok=True)
 
-    with open(groups_path, encoding="utf-8") as stream:
-        groups = json.load(stream)
+    groups = read_json(groups_path)
     V, F = load_obj(src)
     Vf, Ff = (load_obj(flip) if flip else (None, None))
 

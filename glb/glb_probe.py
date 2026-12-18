@@ -20,6 +20,10 @@ R15-F4（2026-11-30 架构锐评）：原 `anim_probe_glb.py`（anim 版的 GLB 
 
 报告格式与被包装探针完全一致，`blend` 字段记的是 GLB 路径。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 from pathlib import Path
@@ -112,8 +116,7 @@ def main():
     # 读数指纹补写（规则 16）：内层探针不知道 --glb 是哪份（它只见 --out），包装器知道。
     # 内层探针在 .blend 直跑时 blend 字段有真值、这里为空串——一并回填，读数可溯源。
     try:
-        with open(out, encoding="utf-8") as f:
-            d = json.load(f)
+        d = read_json(out)
         d["src_sha256"] = sha256_of(glb, short=16)
         # 判据版本跟着**判它的那个探针**走：内层已写（probe_deform.PROBE_DEFORM_REV /
         # anim_probe.ANIM_PROBE_REV）就保留，包装器版本只补缺。原实现无条件覆盖 ⇒ 改 anim

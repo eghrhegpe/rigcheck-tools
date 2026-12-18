@@ -25,6 +25,10 @@
     是**几何属性**，UV 布局改不了它——标出来是为了让人别误以为换 UV 能修。
 """
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import sys
 import os
 import json
@@ -165,8 +169,7 @@ def area3d_build(src, area_json):
     两处各算迟早分叉。几何用原始顶点全量三角化（含无 vt 面），壳映射走同源
     vertex_shell_map，所以颜色不会挂错壳。
     """
-    with open(area_json, encoding="utf-8") as f:
-        rec = json.load(f)
+    rec = read_json(area_json)
     if rec.get("tool") != "uv_area_budget.py":
         return {"error": "不是 uv_area_budget.py 读数，不能拿它的壳色上模型"}
     vmap, n_shell, n_v = vertex_shell_map(src)

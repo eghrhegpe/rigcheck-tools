@@ -23,12 +23,13 @@
 退出码：0（这是分类不是门；要不要卡由调用方决定）。
 """
 from __future__ import annotations
+
+from proc_io import read_json  # noqa: E402
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -97,8 +98,7 @@ def scan(root: Path, *, blend_probe: bool = True) -> list[dict]:
     rows = []
     for aj in sorted(root.rglob("asset.json")):
         try:
-            with open(aj, encoding="utf-8") as f:
-                a = json.load(f)
+            a = read_json(aj)
         except (OSError, ValueError):
             continue
         files = a.get("files") or {}

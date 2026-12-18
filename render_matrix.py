@@ -9,7 +9,7 @@
 
 清单格式：[{"blend": "...", "label": "chain6", "angle": 45, "frames": [22,45,90]}, ...]
 """
-import json
+
 import os
 import sys
 
@@ -24,6 +24,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  读数落盘单源
+from proc_io import read_json  # noqa: E402
 
 a = _argv()
 man_path, outdir = a[0], a[1]
@@ -31,8 +32,7 @@ STEP = 3
 ZCUT_FRAC = 0.685    # 只看裙区（腰以下）——按身高比例，换件不失效
 STEP = int([x.split("=")[1] for x in a if x.startswith("step=")][0]) if any(x.startswith("step=") for x in a) else 3
 os.makedirs(outdir, exist_ok=True)
-with open(man_path, encoding="utf-8") as _f:
-    man = json.load(_f)
+man = read_json(man_path)
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True, persistent=True)
 
 from pen_ruler import DIRS, closed, hit_depth  # noqa: E402  穿透唯一尺子（裙侧）

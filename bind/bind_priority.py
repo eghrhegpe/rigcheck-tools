@@ -23,6 +23,10 @@
 """
 from __future__ import annotations
 
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
+
 import json
 import os
 import sys
@@ -80,13 +84,11 @@ def meshes():
 def main():
     resp = {}
     if RESP and os.path.exists(RESP):
-        with open(RESP, encoding="utf-8") as f:
-            d = json.load(f)
+        d = read_json(RESP)
         resp = {p["part"]: p for p in d.get("parts", [])}
     silh = {}
     if SILH and os.path.exists(SILH):
-        with open(SILH, encoding="utf-8") as f:
-            silh = json.load(f)
+        silh = read_json(SILH)
 
     rows = []
     for o in meshes():

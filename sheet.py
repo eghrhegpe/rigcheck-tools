@@ -16,6 +16,8 @@
 - `index`：`bind_views` / `viewcompare` 的 index.json 驱动，浅底，每格带标题 + 判词表头，
   可选右栏信息卡（几何表 / 纵坐标分布曲线 / 判据摘要 / 等比线），超行分页 `_p1/_p2`。
 """
+
+from proc_io import read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -447,8 +449,7 @@ def draw_guides(d, pos, n_rows, n_cols, tile_w, tile_h, info):
 
 def render_index(index, out, cols_n=0, tile_w=1024, title="", subtitle="",
                  max_rows=2, info_w=0):
-    with open(index, encoding="utf-8") as f:
-        doc = json.load(f)
+    doc = read_json(index)
     rows = doc.get("rows") or []
     cols = doc.get("columns") or []
     if not rows or not cols:
@@ -675,8 +676,7 @@ def main(argv=None):
         return rc
     if not a.spec:
         ap.error("panels 模式需要 --spec")
-    with open(a.spec, encoding="utf-8") as f:
-        sp = json.load(f)
+    sp = read_json(a.spec)
     w, h = draw_panels(sp, a.out, a.pad, a.label_h, a.footer_h)
     _record_use("panels", a.out, caller)
     print("SHEET", a.out, "%dx%d" % (w, h))     # 输出格式与旧 preview_sheet 一致

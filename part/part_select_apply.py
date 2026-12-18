@@ -20,8 +20,11 @@
 
 退出码：0 PASS / 1 FAIL / 2 参数或文件读取错误。
 """
+
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
-import json
 import os as _os
 import sys as _sys
 
@@ -90,8 +93,7 @@ def main(argv=None):
         except ValueError:
             return _fail(args, [{"code": "ARG_BAD", "msg": "--part 必须是逗号分隔整数"}])
     try:
-        with open(args.partmap, encoding="utf-8") as fh:
-            map_doc = json.load(fh)
+        map_doc = read_json(args.partmap)
     except (OSError, ValueError) as e:
         return _fail(args, [{"code": "MAP_UNREADABLE", "msg": str(e)}])
 

@@ -11,6 +11,8 @@ status 由事实推导，不手填：
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import hashlib
 import json
@@ -656,8 +658,7 @@ def shots_block(path):
     读不出来就返回 ok=False + error，不冒充「图已留」。
     """
     try:
-        with open(path, encoding="utf-8") as f:
-            sj = json.load(f)
+        sj = read_json(path)
     except (OSError, ValueError) as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}", "src_file": os.path.basename(str(path))}
     return {
@@ -1708,8 +1709,7 @@ def main():
     old_exists = os.path.exists(args.out)
     if old_exists:
         try:
-            with open(args.out, encoding="utf-8") as f:
-                old_doc = json.load(f)
+            old_doc = read_json(args.out)
         except (OSError, ValueError):
             old_doc = {}
     # --ref-view / --ref-art 是**手工元数据登记**，不是整份重建。2026-12-01 实测：

@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import os
 import re
 
@@ -166,14 +168,12 @@ def asset_from_outpath(out_path):
 
 def status_index(asset_dir, reports_dir=None):
     """读 status.json 里指定资产记录 → build_index。缺文件/缺资产返回空 index（判据退化为路径 token）。"""
-    import json
     rd = reports_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports")
     fp = os.path.join(rd, "status.json")
     if not os.path.exists(fp):
         return build_index({})
     try:
-        with open(fp, encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = read_json(fp)
     except Exception:
         return build_index({})
     for a in data.get("assets", []) or []:

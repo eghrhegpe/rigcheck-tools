@@ -17,6 +17,8 @@ deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固�
 """
 from __future__ import annotations
 
+from proc_io import read_json  # noqa: E402
+
 import argparse
 import contextlib
 import io
@@ -3549,8 +3551,7 @@ def _run_status_schema() -> int:
         if not os.path.exists(path):
             print("  [SKIP] 账仓未见 status.json（未 clone 或还没跑过 run.py status）")
             return 0
-        with open(path, encoding="utf-8") as f:
-            doc = json.load(f)
+        doc = read_json(path)
         src = "盘上快照（未现算）"
     errs = status_schema.validate(doc)
     n = len(doc.get("assets") or [])
