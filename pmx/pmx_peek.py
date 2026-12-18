@@ -695,6 +695,11 @@ def parse(path: Path, detail: bool = False) -> dict:
     }
     if detail:
         out["verts_xyz"] = verts
+        # 2026-12-18：UV 对照用。PMX 顶点只存一套主 UV，`uvs` 与 `verts_xyz` 一一对应；
+        # `faces` 是**平铺的顶点索引**（icount 项，每 3 项一个三角），不是三角列表——
+        # 调用方按面切分，别当 [[a,b,c],...] 用。
+        out["uvs"] = uvs
+        out["faces_flat"] = faces
         out["bones_detail"] = bone_detail
         out["tex_stats"] = _analyze_textures(path, verts, uvs, faces, tex_paths, mat_tris, mat_tex)
     return out

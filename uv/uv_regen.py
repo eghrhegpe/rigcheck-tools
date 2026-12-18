@@ -43,6 +43,14 @@ BLENDER_PY = blender_path.bundled_python(DEFAULT_BLENDER)
 
 # ---------------------------------------------------------------- obj 读写
 def read_obj(path):
+    """读 OBJ（顶点 / 主 UV / 面）。
+
+    **多边形必须扇形三角化**（2026-12-18 修）：旧版只收 `len(vs)==3` 的面，
+    四边面被静默丢弃。Tripo 白模是四边面主导（雪菜-休闲裙 v2-腰身带重试：
+    28,638 面 = 三角 5,009 + 四边 23,629），旧版只读到 5,009 面 ——
+    后面整条 UV 链都在给 18% 的几何做图，且读数不报错，是最坏的那种失败。
+    现在按扇形 (v0, vk, vk+1) 展开：拓扑不变、面积不变，vt 一一对应。
+    """
     V, VT, F = [], [], []
     for line in open(path, encoding="utf-8", errors="ignore"):
         if line.startswith("v "):
@@ -57,6 +65,9 @@ def read_obj(path):
                 ts.append(int(q[1]) if len(q) > 1 and q[1] else 0)
             if len(vs) == 3:
                 F.append((vs, ts))
+            elif len(vs) > 3:
+                for k in range(1, len(vs) - 1):     # 扇形三角化
+                    F.append(([vs[0], vs[k], vs[k + 1]], [ts[0], ts[k], ts[k + 1]]))
     return np.array(V, float), np.array(VT, float), F
 
 
@@ -67,7 +78,12 @@ def write_obj(path, V, VT, F):
         for c in VT:
             fh.write("vt %.6f %.6f\n" % (c[0], c[1]))
         for vs, ts in F:
-            fh.write("f %s\n" % " ".join("%d/%d" % (a, b) for a, b in zip(vs, ts)))
+            # 没有 vt 的面写纯 "f v v v"：写 "v/0" 是非法 vt 索引（vt 从 1 起），
+            # Blender 导入会报错并可能只导进一部分面。
+            if any(t == 0 for t in ts):
+                fh.write("f %s\n" % " ".join(str(a) for a in vs))
+            else:
+                fh.write("f %s\n" % " ".join("%d/%d" % (a, b) for a, b in zip(vs, ts)))
 
 
 def tidy(V, VT, F):
@@ -254,7 +270,11 @@ def blender_script(script, args, blender):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(script)
     try:
-        proc = run_capture(blender_path.blender_argv(blender, path, *args, exit_code="1", python_flag='--python'))
+        # factory-startup：脚本里的 read_factory_settings 只清场景，不卸用户插件。
+        # 本机装了 Auto-Rig Pro 的插件注册后会在读场景时访问 scene.arp_debug_mode，
+        # 该属性在纯净场景里不存在 → 脚本崩（2026-12-18 实测，uv_regen --engine smart 全挂）。
+        proc = run_capture(blender_path.blender_argv(blender, path, *args, exit_code="1",
+                                                     python_flag='--python', factory_startup=True))
     finally:
         os.unlink(path)
     if proc.returncode != 0 or "Error:" in proc.stderr:
