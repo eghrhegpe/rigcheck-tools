@@ -260,12 +260,16 @@ def find_zero_uv_faces(VT, F, FT, zero_tol=1e-12):
 def fill_zero_uv_faces(VT, F, FT, faces, reserve_w=0.014, pad=0.0008, tri_half=0.0009, tri_h=0.0018, y_margin=0.02):
     """把丢弃/零 UV 面放进右侧预留条带的独立微三角，返回 (VT2, FT2, meta)。
 
-    先将原图整体等比缩到 1-reserve_w，条带 x∈[1-reserve_w+pad, 1-pad] 内按 4 列网格摆微三角；
-    每个面独享 3 个新 vt，微三角按面角顺序保持 raw UV 正面积（单个微 chart 因此 canonical/raw 合法）。
+    仅支持三角面（调用方应已完成三角化）。先将原图整体等比缩到 1-reserve_w，条带
+    x∈[1-reserve_w+pad, 1-pad] 内按 4 列网格摆微三角；每个面独享 3 个新 vt，微三角按面角顺序
+    保持 raw UV 正面积（单个微 chart 因此 canonical/raw 合法）。
     """
     faces = [int(x) for x in faces]
     if not faces:
         return np.array(VT, float, copy=True), [list(x) for x in FT], dict(filled=0, strip=None)
+    non_tri = [fi for fi in faces if len(F[int(fi)]) != 3]
+    if non_tri:
+        raise ValueError('fill_zero_uv_faces 仅支持三角面，收到非三角面: %r' % non_tri[:5])
     VT2 = np.array(VT, float, copy=True) * (1.0 - reserve_w)
     FT2 = [list(map(int, row)) for row in FT]
     cols = 4
