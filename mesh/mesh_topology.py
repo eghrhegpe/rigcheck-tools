@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import itertools
 import math
 import os
 from collections import Counter, defaultdict
@@ -238,3 +239,45 @@ def tri_equiv(arity: Counter) -> int:
 
 
 __all__ = ["Topology", "build", "tri_equiv"]
+
+
+def weld_components_within(topo: "Topology", tol_m: float = 0.0005) -> int:
+    """按真实距离合并顶点（≤tol_m）后的连通块数——只做预览，不改 Topology。
+
+    与 `weld_components`（0.1mm 网格量化）的区别：量化焊只能合并四舍五入后同格的顶点，
+    两条 0.4mm 缝不会被合并；这里用空间哈希 + 并查集把距离 ≤ tol_m 的顶点并进同一块。
+    给 WELD_STUCK 提供「0.5mm 距离焊能不能救」的证据，不参与任何硬闸判定。
+    """
+    nv = topo.nv
+    parent = list(range(nv + 1))
+    for idx in topo.faces:
+        if not idx:
+            continue
+        base = idx[0]
+        for v in idx[1:]:
+            uf_union(parent, base, v)
+    cell = float(tol_m) if tol_m and tol_m > 0 else 1e-9
+    grid: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+    for i, c in enumerate(topo.coords, start=1):
+        grid[(int(math.floor(c[0] / cell)), int(math.floor(c[1] / cell)),
+              int(math.floor(c[2] / cell)))].append(i)
+    r2 = float(tol_m) * float(tol_m)
+    for (gx, gy, gz), ids in grid.items():
+        for dx, dy, dz in itertools.product((-1, 0, 1), repeat=3):
+            other = grid.get((gx + dx, gy + dy, gz + dz))
+            if not other:
+                continue
+            for i in ids:
+                ci = topo.coords[i - 1]
+                for j in other:
+                    if j <= i:
+                        continue
+                    cj = topo.coords[j - 1]
+                    d2 = ((ci[0] - cj[0]) ** 2 + (ci[1] - cj[1]) ** 2 + (ci[2] - cj[2]) ** 2)
+                    if d2 <= r2:
+                        uf_union(parent, i, j)
+    roots = set()
+    for idx in topo.faces:
+        if idx:
+            roots.add(uf_find(parent, idx[0]))
+    return len(roots)

@@ -147,7 +147,9 @@ def gate_facts(d: dict) -> dict:
 def si_facts(d: dict) -> dict:
     """从 si_split JSON 取自交拆账：同件自卷 / 跨件层叠 / 超深度线计数。"""
     return {"si_same": d.get("same"), "si_cross": d.get("cross"),
-            "si_deep_same": d.get("deep_same"), "si_deep_cross": d.get("deep_cross")}
+            "si_deep_same": d.get("deep_same"), "si_deep_cross": d.get("deep_cross"),
+            # rev>=2 的 si_split 的 deep_* 是 signed pen 口径；rev1 存量是 max(pen,out)，标注来源
+            "si_deep_basis": "pen_depth" if int(d.get("rev") or 1) >= 2 else "max_pen_out"}
 
 
 def topo_facts(d: dict) -> dict:
@@ -205,6 +207,7 @@ def _k_p1(v):
     深度线以上的穿模是真缺陷，非流形与绕向是「面本身站不住」（翻面/负体积/开缝），
     三者都回答「这版能不能用」，故同层；碎件数量属于可迁移性，放 P3。
     缺 sidecar 深穿读数时退化为「只看非流形/绕向」，并在 trace 里点名。
+    si_split rev>=2 起 `deep_same/deep_cross` 为有符号 pen_depth（真扎入），外凸不计入。
     """
     m = v["metrics"]
     deep = INF if v.get("si_deep_same") is None else (

@@ -20,7 +20,8 @@
   既定纪律，规避 docs/149 GPU 抢用老坑。每模型一次 read_factory_settings 重置 + riglib.import_model，
   无场景残留假读数（AGENTS 硬规矩：导入一律走 riglib.import_model）。
 - **朝向不硬编码**（docs/125：硬编码曾让 8 件渲反）。带骨架走 facing.detect_facing，
-  无骨架白模走 obj_facing.facing_from_scene；判不出/低置信沿用默认并打印 WARN。
+  无骨架白模走 obj_facing.facing_from_scene；LOW 置信仍按候选轴渲染并打印 FACING 低置信警告，
+  只有判不出/up 非 Z 才回落 -Y 并打印 WARN（2026-12-18 修：旧逻辑低置信整段回落 -Y 会渲成侧视）。
 - **带材质口径**走 `render_common.setup_tex_eevee`：EEVEE + 世界底(0.6) + 太阳(0.6) + Standard 变换不调色，
   贴图版出 baseColor，AI 读色不失真。灰模模式（--mode gray）走 `render_common.setup_gray_workbench`，
   单色 Workbench，用于白模对照。两套口径与 mesh_render / shot_turnaround **同源**（render_common 单源）。
@@ -115,13 +116,20 @@ def detect_front(scene, override):
         except Exception as e:
             info = {"ok": False, "reason": f"obj_facing 异常: {e}"}
         vec = obj_facing._AXIS_VEC.get(info.get("front")) if info.get("ok") else None
-        if vec and info.get("confidence") != "LOW" and info.get("up_world_axis") == "Z":
+        if vec and info.get("up_world_axis") == "Z":
+            # 2026-12-18：LOW 置信时 front 字段仍是候选前后轴（矢状轴已定，只是符号弱）。
+            # 旧逻辑整段丢弃 → 回落 -Y → 模型正面朝 +X 时渲成侧视（琴濑常服 v1、哥特裙 v2/v4 实测）。
+            # 现在有候选轴就沿它渲，打印 LOW 警告（可能背面，需目检或 --front-axis 覆盖）。
             front_dir = (float(vec[0]), float(vec[1]), 0.0)
             side_dir = (-front_dir[1], front_dir[0], 0.0)
             back_dir = (-front_dir[0], -front_dir[1], 0.0)
-            fsrc = f"obj_facing({info['front']} {info.get('confidence')})"
+            conf = info.get("confidence")
+            fsrc = f"obj_facing({info['front']} {conf})"
+            if conf == "LOW":
+                print("FACING 无骨架低置信（LOW）：按候选轴 %s 渲染（可能背面，需目检/--front-axis 复核）: %s"
+                      % (info.get("front"), info.get("reason", "")))
             return front_dir, side_dir, back_dir, fsrc
-        print("FACING 无骨架且朝向判不出/低置信，沿用 -Y 惯例（可能背面）: "
+        print("FACING 无骨架且朝向判不出（或 up 非 Z），沿用 -Y 惯例（可能背面/侧视）: "
               + str(info.get("reason", "")))
     return front_dir, side_dir, back_dir, fsrc
 

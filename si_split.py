@@ -67,8 +67,10 @@ from paths_hash import sha16_file as _sha16  # noqa: E402
 from core.cli import parse_probe_args as parse_kv_argv
 from core.geom import edge_scale_mm as _edge_scale_mm
 
-REV = 1
+REV = 2
 DEFAULT_MIN_DEPTH_REL = 0.01   # 「深穿」参考线；不是验收门，见口径 2
+DEFAULT_SITE_RADIUS_MM = 12.0    # 位点聚簇半径（面-对事件去重成物理位置）
+DEFAULT_SITE_DEEP_MM = 20.0      # 深穿位点统计线（与 g1gate SI_DEEP_MM 对齐）
 
 
 def _faces_of_obj(path):
@@ -100,6 +102,118 @@ def _tri2poly(faces):
     return m
 
 
+def _event_pen_rel(e, diag_mm):
+    """有符号真穿透（pen，扎入负侧）占对角线比例；旧证据缺 pen 才回落 depth。"""
+    v = e.get("pen_depth_rel")
+    if v is not None:
+        return float(v)
+    if e.get("pen_depth") is not None:
+        return float(e["pen_depth"]) * 1000.0 / diag_mm if diag_mm else 0.0
+    return float(e.get("depth_rel") or 0.0)
+
+
+def _event_pen_mm(e, diag_mm):
+    return _event_pen_rel(e, diag_mm) * diag_mm if diag_mm else 0.0
+
+
+def _event_any_mm(e, diag_mm):
+    """历史 max(pen,out) 口径深度（mm），仅用于 *_any 对照列。"""
+    d = float(e.get("depth_rel") or 0.0) * diag_mm
+    if not d and e.get("depth") is not None:
+        d = float(e["depth"]) * 1000.0
+    return d
+
+
+def _depth_summary(ev, comp_of, diag_mm, min_depth_rel, lines_mm):
+    """按 signed pen 汇总深穿计数与深度线；`*_any` 保留历史 max(pen,out) 口径对照。"""
+    out = {"deep_same": 0, "deep_cross": 0,
+           "deep_same_any": 0, "deep_cross_any": 0,
+           "out_only_same": 0, "out_only_cross": 0,
+           "depth_lines": []}
+    rows = []
+    for e in ev:
+        same = comp_of(e["face_a"]) == comp_of(e["face_b"])
+        pr = _event_pen_rel(e, diag_mm)
+        any_mm = _event_any_mm(e, diag_mm)
+        pen_mm = _event_pen_mm(e, diag_mm)
+        if e.get("depth_rel") is not None:
+            dr = float(e["depth_rel"])
+        else:
+            dr = any_mm / diag_mm if diag_mm else 0.0
+        pen_gt = pr > min_depth_rel
+        any_gt = dr > min_depth_rel
+        if pen_gt:
+            out["deep_same" if same else "deep_cross"] += 1
+        if any_gt:
+            out["deep_same_any" if same else "deep_cross_any"] += 1
+            if not pen_gt:
+                out["out_only_same" if same else "out_only_cross"] += 1
+        rows.append((pen_mm, any_mm, same))
+    for mm in lines_mm:
+        out["depth_lines"].append({
+            "mm": round(float(mm), 2),
+            "rel_of_diag": round(float(mm) / diag_mm, 6) if diag_mm else None,
+            # same/cross = 真穿透（pen）过线；*_any = 历史 max(pen,out) 过线
+            "same": sum(1 for p, a, sm in rows if sm and p > mm),
+            "cross": sum(1 for p, a, sm in rows if (not sm) and p > mm),
+            "same_any": sum(1 for p, a, sm in rows if sm and a > mm),
+            "cross_any": sum(1 for p, a, sm in rows if (not sm) and a > mm),
+            "same_out_only": sum(1 for p, a, sm in rows if sm and a > mm and not p > mm),
+            "cross_out_only": sum(1 for p, a, sm in rows if (not sm) and a > mm and not p > mm),
+        })
+    return out
+
+
+def _site_clusters(ev, radius_mm=DEFAULT_SITE_RADIUS_MM, deep_mm=DEFAULT_SITE_DEEP_MM):
+    """把 face-pair 事件按位置聚成物理位点（复用 si_cluster.cluster_points 唯一实现）。
+
+    「处」是面-对事件数；同一处穿模会被多张三角面重复命中。位点=空间连通簇。
+    真穿透位点只对 pen≥deep_mm 的事件单独聚类——不能借浅事件链式连接把两个深穿
+    位点并成一个（单链聚类会被中间浅事件桥接，2026-12-18 常服 v1 实测 3→2）。
+    """
+    import si_cluster as SC
+    pts, meta = [], []
+    for e in ev:
+        pos = e.get("position")
+        if not pos:
+            continue
+        p = [float(pos[0]) * 1000.0, float(pos[1]) * 1000.0, float(pos[2]) * 1000.0]
+        pen_mm = float(e["pen_depth"] if e.get("pen_depth") is not None
+                       else (e.get("depth") or 0.0)) * 1000.0
+        pts.append(p)
+        meta.append(pen_mm)
+    groups = SC.cluster_points(pts, radius_mm) if pts else []
+    clusters = []
+    for g in groups:
+        n = len(g)
+        clusters.append({
+            "center_mm": [round(sum(pts[i][0] for i in g) / n, 1),
+                          round(sum(pts[i][1] for i in g) / n, 1),
+                          round(sum(pts[i][2] for i in g) / n, 1)],
+            "n_events": n,
+            "max_pen_mm": round(max(meta[i] for i in g), 2),
+        })
+    clusters.sort(key=lambda c: (-c["n_events"], -c["max_pen_mm"]))
+    dpts = [pts[i] for i in range(len(pts)) if meta[i] >= deep_mm]
+    dgroups = SC.cluster_points(dpts, radius_mm) if dpts else []
+    deep_clusters = []
+    for g in dgroups:
+        n = len(g)
+        deep_clusters.append({
+            "center_mm": [round(sum(dpts[i][0] for i in g) / n, 1),
+                          round(sum(dpts[i][1] for i in g) / n, 1),
+                          round(sum(dpts[i][2] for i in g) / n, 1)],
+            "n_events": n,
+            "max_pen_mm": round(max(meta[i] for i in g), 2),
+        })
+    deep_clusters.sort(key=lambda c: (-c["n_events"], -c["max_pen_mm"]))
+    return {"radius_mm": radius_mm, "deep_mm": deep_mm,
+            "count": len(clusters), "deep_pen_count": len(deep_clusters),
+            "clusters": clusters,
+            "deep_clusters": deep_clusters,
+            "deep_centers_mm": [c["center_mm"] for c in deep_clusters]}
+
+
 def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidates=0, lines_mm=None):
     import self_intersect as SI
     import part_peek
@@ -124,25 +238,21 @@ def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidate
 
     diag_mm = si.get("diag", 0) * 1000
     ev = [e for e in (si.get("evidence") or []) if e.get("face_b") is not None]
-    same = cross = deep_same = deep_cross = 0
+    same = cross = 0
     pair_hits = collections.Counter()
     pair_dep = collections.defaultdict(list)
     depths = []
-    dm = []          # (深度 mm, 是否同件)
     for e in ev:
         a, b = comp_of(e["face_a"]), comp_of(e["face_b"])
         dr = float(e.get("depth_rel") or 0.0)
         depths.append(dr)
-        dm.append((dr * diag_mm, a == b))
         k = tuple(sorted((a, b)))
         pair_hits[k] += 1
         pair_dep[k].append(dr)
         if a == b:
             same += 1
-            deep_same += dr > min_depth_rel
         else:
             cross += 1
-            deep_cross += dr > min_depth_rel
 
     top = []
     for (a, b), n in pair_hits.most_common(10):
@@ -164,14 +274,10 @@ def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidate
         if med_mm:
             lines_mm = [0.5 * med_mm, med_mm, 2.0 * med_mm]
     lines_mm = [float(x) for x in (lines_mm or [])]
-    depth_lines = []
-    for mm in lines_mm:
-        depth_lines.append({
-            "mm": round(mm, 2),
-            "rel_of_diag": round(mm / diag_mm, 6) if diag_mm else None,
-            "same": sum(1 for d, sm in dm if sm and d > mm),
-            "cross": sum(1 for d, sm in dm if (not sm) and d > mm),
-        })
+    summ = _depth_summary(ev, comp_of, diag_mm, min_depth_rel, lines_mm)
+    deep_same, deep_cross = summ["deep_same"], summ["deep_cross"]
+    depth_lines = summ["depth_lines"]
+    sites = _site_clusters(ev)
     pct = lambda q: depths[min(len(depths) - 1, int(q * len(depths)))] if depths else 0.0
     return {
         "file": path, "tool": "si_split", "rev": REV,
@@ -179,7 +285,11 @@ def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidate
         "triangles": si["triangles"], "parts": len(parts),
         "pairs": si["intersection_pairs"], "unique": si["unique_intersections"],
         "same": same, "cross": cross,
+        # REV=2：deep_* 改为 signed pen 口径（真扎入）；*_any 保留历史 max(pen,out) 对照
         "deep_same": deep_same, "deep_cross": deep_cross,
+        "deep_same_any": summ["deep_same_any"], "deep_cross_any": summ["deep_cross_any"],
+        "out_only_same": summ["out_only_same"], "out_only_cross": summ["out_only_cross"],
+        "deep_basis": "pen_depth",
         "min_depth_rel": min_depth_rel,
         "depth_rel_p50": pct(0.5), "depth_rel_p90": pct(0.9),
         "depth_rel_rel_max": depths[-1] if depths else 0.0,
@@ -190,8 +300,11 @@ def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidate
         # 给下游（g1_pick / variant_select）一个稳定字段名：1× 中位边长这条线才是「几何上可见」的界。
         "same_gt1edge": (depth_lines[1]["same"] if len(depth_lines) == 3 else None) if lines_mm else None,
         "cross_gt1edge": (depth_lines[1]["cross"] if len(depth_lines) == 3 else None) if lines_mm else None,
+        "sites": sites,
         "top_pairs": top,
-        "note": "same=同件自卷（回生成端/改模）；cross=跨件层叠（本地 clearance）；min_depth_rel 是参考线不是门",
+        "note": ("same=同件自卷（回生成端/改模）；cross=跨件层叠（本地 clearance）；"
+                 "deep_* 与 depth_lines 的 same/cross 为有符号 pen_depth 口径，*_any 为历史 max(pen,out) 对照；"
+                 "sites 是面-对事件按 12mm 空间聚类后的物理位点；min_depth_rel 是参考线不是门"),
     }
 
 
@@ -218,9 +331,14 @@ def main(argv=None):
     print("SI-SPLIT %s：%d 对去重穿模（si 计 %d 处）= 同件自卷 %d（%.0f%%）+ 跨件层叠 %d（%.0f%%）"
           % (os.path.basename(path), tot, r["pairs"], r["same"], 100.0 * r["same"] / tot,
              r["cross"], 100.0 * r["cross"] / tot))
-    print("        深度 >%.1f%% 对角线的：同件 %d / 跨件 %d；p50 %.3f%%、p90 %.3f%%、max %.3f%%（对角线 %.0f mm）"
+    print("        真穿透(pen) >%.1f%% 对角线：同件 %d / 跨件 %d；历史 max(pen,out) 口径：同件 %d / 跨件 %d"
           % (100 * r["min_depth_rel"], r["deep_same"], r["deep_cross"],
-             100 * r["depth_rel_p50"], 100 * r["depth_rel_p90"], 100 * r["depth_rel_rel_max"], r["diag_mm"]))
+             r["deep_same_any"], r["deep_cross_any"]))
+    print("        深度 >%.1f%% 对角线的：p50 %.3f%%、p90 %.3f%%、max %.3f%%（对角线 %.0f mm）；"
+          "物理位点 %d（真穿透位点 %d，%gmm 聚类）"
+          % (100 * r["min_depth_rel"], 100 * r["depth_rel_p50"], 100 * r["depth_rel_p90"],
+             100 * r["depth_rel_rel_max"], r["diag_mm"],
+             r["sites"]["count"], r["sites"]["deep_pen_count"], r["sites"]["radius_mm"]))
     if r.get("median_edge_mm"):
         print("        边长尺度：中位 %.2f mm / 平均 %.2f mm（深度线默认 0.5×/1×/2× 中位边长）"
               % (r["median_edge_mm"], r["mean_edge_mm"]))
