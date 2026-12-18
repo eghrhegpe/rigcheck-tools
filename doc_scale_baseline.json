@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6463,
-  "total_lines": 27431
+  "active_lines": 6464,
+  "total_lines": 27433
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -42,7 +42,7 @@
   },
   ".agents/skills/3d-asset-pipeline/references/g1-generation.md": {
    "cls": "skill",
-   "lines": 250
+   "lines": 251
   },
   ".agents/skills/3d-asset-pipeline/references/g1-inspection.md": {
    "cls": "skill",
@@ -298,7 +298,7 @@
   },
   "docs/016-tool_index_2026-11-29.md": {
    "cls": "现役",
-   "lines": 1393
+   "lines": 1394
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
