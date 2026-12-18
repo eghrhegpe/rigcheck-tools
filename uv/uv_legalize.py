@@ -1656,9 +1656,14 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
 
 
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                      include_pairs=True, max_pairs=200000):
-    """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。"""
-    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+                      include_pairs=True, max_pairs=200000, groups=None):
+    """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
+
+    groups：可选的预计算 chart 分组（`chart_groups_from_corners` 结果）。分组只依赖 F/FT
+    的角点共享关系、与 VT 无关，调用方在 VT 反复变化的收敛循环里可复用同一份（省 ~0.24s/次）。
+    """
+    if groups is None:
+        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     agg = collections.Counter(); nonoverlap_ok = []
     for ci, faces in enumerate(groups):
         r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
@@ -1687,10 +1692,45 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
 
 
 def find_zero_area_triangles(V, F, area_tol=1e-14):
-    """扇形三角化全部面，返回三维面积 <= area_tol 的三角面顶点索引列表 [[i,j,k], ...]。"""
+    """扇形三角化全部面，返回三维面积 <= area_tol 的三角面顶点索引列表 [[i,j,k], ...]。
+
+    2026-12-18（第九轮）：整条路径向量化——先把全部面的顶点索引摊平成角点数组，用
+    repeat/cumsum 生成每个面的扇区三角 (start, start+k, start+k+1)，再一次批量叉积筛零面积。
+    三角网格与多边形网格（白模 ref_F 含四边面）统一走此路，判据（0.5*||(V1-V0)×(V2-V0)||
+    <= area_tol）与输出顺序（面序优先、扇区 k 升序）与原逐面 Python 循环逐条一致：
+    白模 28,886 面（20,646 四边 + 8,240 三角）0.742s → 0.018s（41×）。
+    仅在行内容无法转成整型（异常输入）时退回原逐面循环。
+    """
+    n = len(F)
+    if n == 0:
+        return []
     V = np.asarray(V, float)
+    try:
+        lens = np.fromiter((len(f) for f in F), dtype=np.int64, count=n)
+        if int(lens.max()) < 3:
+            return []
+        corners = np.fromiter((int(x) for f in F for x in f), dtype=np.int64)
+        starts = np.zeros(n, dtype=np.int64)
+        np.cumsum(lens[:-1], out=starts[1:])
+        nfan = np.maximum(lens - 2, 0)
+        tot = int(nfan.sum())
+        if tot == 0:
+            return []
+        fi = np.repeat(np.arange(n, dtype=np.int64), nfan)
+        k = np.arange(tot, dtype=np.int64) - np.repeat(np.cumsum(nfan) - nfan, nfan) + 1
+        ia = starts[fi]
+        ib = ia + k
+        ic = ib + 1
+        v0 = corners[ia]; v1 = corners[ib]; v2 = corners[ic]
+        p0 = V[v0]
+        c = np.cross(V[v1] - p0, V[v2] - p0)
+        a = 0.5 * np.sqrt((c * c).sum(1))
+        idx = np.nonzero(a <= area_tol)[0]
+        return [[int(v0[i]), int(v1[i]), int(v2[i])] for i in idx]
+    except Exception:
+        pass
     out = []
-    for fi in range(len(F)):
+    for fi in range(n):
         f = [int(x) for x in F[fi]]
         if len(f) < 3:
             continue
@@ -1744,19 +1784,31 @@ def final_audit_gate(R, allow_illegal=False):
                            R.get('cross_chart_pairs', '?'), float(R.get('whole_area', 0.0))))
 
 
+def _ft_copy_object_array(FT):
+    """把 FT 变成 np object 数组（每行浅拷贝成 list）。下游只整行替换不原地改行；比逐元素 map(int) 快 ~2–3×。"""
+    out = np.empty(len(FT), dtype=object)
+    for i, row in enumerate(FT):
+        out[i] = list(row)
+    return out
+
+
 def converge_atlas_legality(V, VT, F, FT, grid_res=2048, pad_px=2, max_iters=30,
                             max_rounds=2, include_pairs=True):
     """对全图做闭环合法性收敛：精确审计 → 拆分 chart 内非法图（xatlas 亚像素重叠）→ 平移/缩放分离跨图重叠 → 复审计。
 
     返回 (VT2, FT2, log)；log 含 repaired/converged/rounds/final_audit。最多做 1 次初始审计 +
     max_rounds 轮修复；仍不合法时由 final_audit_gate 决定是否报错（本函数本身不 raise）。
+
+    2026-12-18（第九轮）：chart 分组只依赖 F/FT 的角点共享关系、与 VT 无关，循环内只算一次并
+    透传给 whole_atlas_audit / relocate_cross_uv_overlaps；仅当 repair 改了 FT2 时重算。
     """
     VT2 = np.array(VT, float, copy=True)
-    FT2 = np.array([list(map(int, row)) for row in FT], dtype=object)
+    FT2 = _ft_copy_object_array(FT)
+    groups = inj.chart_groups_from_corners(F, FT2, list(range(len(F))))
     rounds = []; repaired = False; converged = False; R = None
     rel_stats = {}
     for r in range(int(max_rounds) + 1):
-        R = whole_atlas_audit(V, VT2, F, FT2, include_pairs=include_pairs)
+        R = whole_atlas_audit(V, VT2, F, FT2, include_pairs=include_pairs, groups=groups)
         entry = dict(round=r, audit_legal=bool(R['audit_legal']),
                      bad_charts=int(R['bad_charts']), whole_pairs=int(R['whole_pairs']),
                      cross_chart_pairs=int(R['cross_chart_pairs']),
@@ -1773,13 +1825,14 @@ def converge_atlas_legality(V, VT, F, FT, grid_res=2048, pad_px=2, max_iters=30,
             VTn, FTn, st = repair_illegal_charts(V, VT2, F, FT2,
                                                  bad_chart_ids=R.get('bad_chart_ids'))
             VT2, FT2 = VTn, FTn
+            groups = inj.chart_groups_from_corners(F, FT2, list(range(len(F))))
             entry['repair'] = dict(charts_in=int(st['charts_in']), bad_in=int(st['bad_in']),
                                    charts_out=int(st['charts_out']), subcharts=int(st['subcharts']),
                                    elapsed_s=st.get('elapsed_s'))
             repaired = True
             acted = True
         # 拆分后的子 chart 可能彼此重叠，或 fill 后残留跨 chart 重叠：统一做精确 relocate/scale
-        VT_r, fixes = relocate_cross_uv_overlaps(V, VT2, F, FT2, grid_res=grid_res,
+        VT_r, fixes = relocate_cross_uv_overlaps(V, VT2, F, FT2, groups=groups, grid_res=grid_res,
                                                  pad_px=pad_px, max_iters=max_iters, stats=rel_stats)
         if fixes:
             VT2 = VT_r
@@ -1857,8 +1910,8 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
     # 2) seam-split V/VT so packer sees independent charts
     chart_faces = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     Vn, VTn, Fn, FTn, _fcid = split_charts_to_seams(V, VT, F, FT, chart_faces)
-    log['prepack'] = dict(V=len(Vn), VT=len(VTn),
-                          charts=len(inj.chart_groups_from_corners(Fn, FTn, list(range(len(Fn))))))
+    # 拆缝后每个 chart 的 (v,t) 命名空间互相独立，分组结果就是 chart_faces 本身，不必再跑一遍构图（~0.24s）
+    log['prepack'] = dict(V=len(Vn), VT=len(VTn), charts=len(chart_faces))
     stage_elapsed['prepack'] = round(time.time() - stage_t0, 2); stage_t0 = time.time()
 
     # 3) xatlas native pack existing UVs (no re-unwrap)
@@ -1912,7 +1965,7 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
                                                 tri_half=tri_half, tri_h=tri_h)
         log['fill_fallback'] = dict(method='strip_rescale', reserve_w=0.014, scale=fillmeta.get('scale', 0.986))
     log['fill'] = dict(dropped_and_zero3=len(dropped), zero3_appended=len(zero3), **fillmeta)
-    FT2 = np.array([list(map(int, row)) for row in FT2], dtype=object)
+    FT2 = _ft_copy_object_array(FT2)
     stage_elapsed['fill'] = round(time.time() - stage_t0, 2); stage_t0 = time.time()
 
     # 7) post-pack closed-loop convergence + final exact audit gate (never silently write illegal UVs)

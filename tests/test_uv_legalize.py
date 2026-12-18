@@ -817,6 +817,64 @@ def test_uniform_scale_search_stops_at_first_clean_tier():
     print('OK uniform_scale_search_stops_at_first_clean_tier', used, len(fixes))
 
 
+def _zero_area_ref(V, F, area_tol=1e-14):
+    V = np.asarray(V, float); out = []
+    for fi in range(len(F)):
+        f = [int(x) for x in F[fi]]
+        if len(f) < 3:
+            continue
+        p0 = V[f[0]]
+        for k in range(1, len(f) - 1):
+            a = 0.5 * float(np.linalg.norm(np.cross(V[f[k]] - p0, V[f[k + 1]] - p0)))
+            if a <= area_tol:
+                out.append([f[0], f[k], f[k + 1]])
+    return out
+
+
+def test_zero_area_triangles_vectorized_matches_profile_loop():
+    rng = np.random.RandomState(7)
+    V = rng.rand(60, 3)
+    F = rng.randint(0, 60, size=(200, 3))
+    V[10] = V[11]; V[12] = V[13]
+    F[0] = [10, 11, 12]; F[1] = [10, 11, 20]; F[2] = [10, 12, 13]; F[3] = [3, 4, 4]
+    F = np.array(F, dtype=object)
+    got = LG.find_zero_area_triangles(V, F)
+    ref = _zero_area_ref(V, F)
+    assert got == ref and len(got) >= 4, (len(got), len(ref), got[:4], ref[:4])
+    # 非全三角（多边形 + 不等长行）走回退路径，结果与原逐面循环一致
+    Fp = np.array([[0, 1, 2, 3], [3, 4, 5], [10, 11, 12]], dtype=object)
+    assert LG.find_zero_area_triangles(V, Fp) == _zero_area_ref(V, Fp)
+    # 空面表
+    assert LG.find_zero_area_triangles(V, []) == []
+    print('OK zero_area_vectorized_matches_profile_loop', len(got))
+
+
+def test_whole_atlas_audit_reuses_groups_and_split_chart_count():
+    V = []; VT = []; F = []; FT = []
+    for (x0, y0) in ((0.1, 0.1), (0.6, 0.1)):
+        bv = len(V); bt = len(VT)
+        for (dx, dy) in ((0, 0), (.2, 0), (.2, .2), (0, .2)):
+            V.append([x0 + dx, y0 + dy, 0.0]); VT.append([x0 + dx, y0 + dy])
+        F += [[bv, bv + 1, bv + 2], [bv, bv + 2, bv + 3]]
+        FT += [[bt, bt + 1, bt + 2], [bt, bt + 2, bt + 3]]
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    g = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(g) == 2, g
+    R0 = LG.whole_atlas_audit(V, VT, F, FT)
+    R1 = LG.whole_atlas_audit(V, VT, F, FT, groups=g)
+    assert R0 == R1 and R0['audit_legal'], R0
+    # 拆缝后每 chart 独立命名空间：重算分组数必等于 chart_faces 数
+    Vn, VTn, Fn, FTn, _fc = LG.split_charts_to_seams(V, VT, F, FT, g)
+    gn = inj.chart_groups_from_corners(Fn, FTn, list(range(len(Fn))))
+    assert len(gn) == len(g), (len(gn), len(g))
+    # FT 对象数组拷贝：内容逐项一致、改行不影响原 FT
+    FTc = LG._ft_copy_object_array(FT)
+    assert FTc.dtype == object and [list(r) for r in FTc] == [list(r) for r in FT]
+    FTc[0] = [99, 98, 97]
+    assert list(FT[0]) != [99, 98, 97]
+    print('OK whole_atlas_audit_reuses_groups_and_split_chart_count')
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -843,7 +901,9 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_branch_stats_report_actual_hits,
          test_shrink_area_limit_defers_big_charts_to_caller,
          test_uniform_scale_search_escalates_tier_until_clean,
-         test_uniform_scale_search_stops_at_first_clean_tier]
+         test_uniform_scale_search_stops_at_first_clean_tier,
+         test_zero_area_triangles_vectorized_matches_profile_loop,
+         test_whole_atlas_audit_reuses_groups_and_split_chart_count]
 if __name__ == '__main__':
     for c in CASES:
         c()
