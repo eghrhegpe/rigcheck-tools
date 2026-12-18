@@ -279,6 +279,9 @@ def test_make_positive_face_uv_and_repair_illegal_charts():
     assert stats['greedy_parents'] == 1 and stats['spatial_parents'] == 0, stats
     assert stats['bad_out'] == 0 and stats['fixed_single_faces'] == 2, stats
     assert stats['charts_out'] == 4 and stats['actual_charts'] == 4, stats
+    # 不再保留未被 FTn 引用的旧 VT，避免 OBJ 写出体积翻倍
+    used_vt = {int(t) for row in FTn for t in row}
+    assert used_vt == set(range(len(VTn))), (len(VTn), min(used_vt), max(used_vt))
     g2 = inj.chart_groups_from_corners(F, FTn, list(range(len(F))))
     assert len(g2) == 4
     for faces in g2:
@@ -387,6 +390,100 @@ def test_write_uv_obj_keeps_sub_pixel_uv_precision():
     print('OK write_uv_obj_keeps_sub_pixel_uv_precision')
 
 
+def test_xatlas_pack_existing_preserves_aspect_and_reports_atlas():
+    # 4:1 矩形 chart：xatlas 输出 atlas 非方形；修复后 UV 必须保持原始 4:1 形状并报告 atlas 尺寸
+    V = np.array([[0, 0, 0], [4, 0, 0], [4, 1, 0], [0, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    VT = np.array([[0, 0], [0.8, 0], [0.8, 0.2], [0, 0.2]], float)
+    pk = LG.xatlas_pack_existing(V, VT, F, FT, resolution=256, brute_force=False)
+    meta = pk['meta']
+    for k in ('atlas_width', 'atlas_height', 'atlas_aspect', 'square_scale', 'square_utilization'):
+        assert k in meta, meta
+    assert meta['atlas_width'] > 0 and meta['atlas_height'] > 0, meta
+    assert abs(meta['atlas_aspect'] - meta['atlas_width'] / meta['atlas_height']) < 1e-6, meta
+    assert abs(meta['atlas_aspect'] - 1.0) > 0.05, ('本用例需要 xatlas 产出非方形 atlas', meta)
+    uv_in = VT[[0, 1, 2]]; uv_out = np.asarray(pk['VT'], float)[[int(t) for t in pk['FT'][0]]]
+    r_in = np.linalg.norm(uv_in - np.roll(uv_in, 1, axis=0), axis=1)
+    r_out = np.linalg.norm(uv_out - np.roll(uv_out, 1, axis=0), axis=1)
+    r_in = r_in / r_in[0]; r_out = r_out / r_out[0]
+    assert float(np.max(np.abs(r_in - r_out))) < 0.05, (r_in, r_out, meta)
+    bb = np.ptp(np.asarray(pk['VT'], float), axis=0)
+    assert bb.min() > 0 and abs((bb[0] / bb[1]) / 4.0 - 1.0) < 0.05, (bb, meta)
+    print('OK xatlas_pack_existing_preserves_aspect_and_reports_atlas', meta)
+
+
+def test_exact_tri_index_catches_thin_triangle_overlap():
+    # 极薄三角（约 1px@2048）在栅格占位中容易漏画；精确索引必须能判定候选微三角压进其内部
+    thin = np.array([[0.95, 0.5000], [0.995, 0.5005], [0.95, 0.5010]], float)
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    F = np.array([[0, 1, 2]], dtype=object)
+    FT = np.array([[0, 1, 2]], dtype=object)
+    VT = thin.copy()
+    idx = LG._build_exact_tri_index(VT, F, FT)
+    hit = np.array([[0.97, 0.5003], [0.972, 0.5003], [0.971, 0.5007]], float)
+    miss = np.array([[0.8, 0.5], [0.81, 0.5], [0.8, 0.51]], float)
+    assert LG._tri_overlaps_index(hit, idx) is True
+    assert LG._tri_overlaps_index(miss, idx) is False
+    print('OK exact_tri_index_catches_thin_triangle_overlap')
+
+
+def test_converge_atlas_legality_repairs_within_and_cross_overlap():
+    # 同一 chart 两个三角局部重叠：converge 应先拆坏 chart，再平移/缩放分离子 chart，最终精确合法
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 1, 3]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 1, 3]], dtype=object)
+    VT = np.array([[0.05, 0.05], [0.35, 0.05], [0.05, 0.35], [0.28, 0.30]], float)
+    R0 = LG.whole_atlas_audit(V, VT, F, FT)
+    assert not R0['audit_legal'] and R0['bad_charts'] >= 1, R0
+    VT2, FT2, log = LG.converge_atlas_legality(V, VT, F, FT, grid_res=256, pad_px=1, max_iters=8, max_rounds=2)
+    R = log['final_audit']
+    assert R['audit_legal'] and R['bad_charts'] == 0 and R['whole_pairs'] == 0, (R, log)
+    assert log['repaired'] is True and len(log['rounds']) >= 2, log
+    print('OK converge_atlas_legality_repairs_within_and_cross_overlap', len(log['rounds']))
+
+
+def test_final_audit_gate_raises_on_illegal_atlas():
+    ok = {'audit_legal': True, 'bad_charts': 0, 'whole_pairs': 0}
+    assert LG.final_audit_gate(ok) is ok
+    bad = {'audit_legal': False, 'bad_charts': 1, 'whole_pairs': 2, 'cross_chart_pairs': 0,
+           'whole_area': 2.3e-9}
+    try:
+        LG.final_audit_gate(bad)
+    except RuntimeError as e:
+        msg = str(e)
+        assert 'bad_charts=1' in msg and 'whole_pairs=2' in msg, msg
+    else:
+        raise AssertionError('final_audit_gate 应对 audit_legal=False 抛错')
+    assert LG.final_audit_gate(bad, allow_illegal=True) is bad
+    print('OK final_audit_gate_raises_on_illegal_atlas')
+
+
+def test_pipeline_strict_final_audit_gate_is_wired():
+    from unittest import mock
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    F = np.array([[0, 1, 2]], dtype=object)
+    VT = np.array([[0.1, 0.1], [0.5, 0.1], [0.1, 0.5]], float)
+    FT = np.array([[0, 1, 2]], dtype=object)
+    bad = {'audit_legal': False, 'bad_charts': 1, 'whole_pairs': 2, 'cross_chart_pairs': 0,
+           'whole_area': 2.3e-9, 'within': {}, 'charts': 1, 'faces': 1, 'triangles': 1}
+    fake = lambda V_, VT_, F_, FT_, **kw: (np.array(VT_, float), np.array(FT_, dtype=object),
+                                             {'final_audit': bad, 'repaired': False,
+                                              'converged': False, 'rounds': [], 'vt_delta': 0})
+    kw = dict(padding=1, resolution=128, brute_force=False, fill_grid_res=128, fill_pad_px=1,
+              tri_half=0.02, tri_h=0.04)
+    with mock.patch.object(LG, 'converge_atlas_legality', side_effect=fake):
+        try:
+            LG.legalize_atlas_pipeline(V, VT, F, FT, strict_final_audit=True, **kw)
+        except RuntimeError as e:
+            assert 'bad_charts=1' in str(e), str(e)
+        else:
+            raise AssertionError('strict_final_audit=True 时非法 final_audit 必须抛错')
+        out = LG.legalize_atlas_pipeline(V, VT, F, FT, strict_final_audit=False, **kw)
+        assert out['log']['final_audit']['audit_legal'] is False
+    print('OK pipeline_strict_final_audit_gate_is_wired')
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -397,7 +494,12 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_legalize_pipeline_auto_repairs_large_folded_chart,
          test_repair_hybrid_switches_greedy_vs_spatial_by_size,
          test_repair_illegal_charts_lineage_maps_every_face_to_parent,
-         test_write_uv_obj_keeps_sub_pixel_uv_precision]
+         test_write_uv_obj_keeps_sub_pixel_uv_precision,
+         test_xatlas_pack_existing_preserves_aspect_and_reports_atlas,
+         test_exact_tri_index_catches_thin_triangle_overlap,
+         test_converge_atlas_legality_repairs_within_and_cross_overlap,
+         test_final_audit_gate_raises_on_illegal_atlas,
+         test_pipeline_strict_final_audit_gate_is_wired]
 if __name__ == '__main__':
     for c in CASES:
         c()
