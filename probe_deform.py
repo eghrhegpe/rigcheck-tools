@@ -28,6 +28,7 @@ from mathutils import Euler, Vector
 # 才能 import riglib（glb_probe 从别处调用时直接 ModuleNotFoundError）。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
+from core.eval import eval_mesh_world_array  # noqa: E402
 from riglib import clear_pose, edge_lengths, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （mesh_children 曾四处逐字重复，收敛 riglib）
 from rigcheck_util import (argv_after_ddash, deform_verdict, gate_mm as _gate_mm,  # noqa: E402  （R9-F6：闸门口径唯一实现）
                         STRAIN_FLOOR_MM, repo_rel, sha256_of, strain_stats, weighted_quantile)
@@ -208,11 +209,7 @@ def area_edge_weights(meshes, dg):
             n = len(me.vertices)
             if not n or not len(me.edges):
                 continue
-            co = np.empty(n * 3, dtype=np.float64)
-            me.vertices.foreach_get("co", co)
-            co = co.reshape(-1, 3)
-            M = np.array(oe.matrix_world)
-            co = co @ M[:3, :3].T + M[:3, 3]
+            co = eval_mesh_world_array(me, oe.matrix_world)
             acc = np.zeros(n)
             for p in me.polygons:
                 vi = list(p.vertices)

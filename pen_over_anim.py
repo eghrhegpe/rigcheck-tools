@@ -24,6 +24,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from core.cli import payload as _argv  # noqa: E402
+from core.eval import evald  # noqa: E402
 import pen_ruler as pl  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 
@@ -53,26 +54,19 @@ def band_points(dg):
     pts = []
     if SINGLE:
         ob = bpy.data.objects[SKIRTS[0]]
-        ev = ob.evaluated_get(dg)
-        m = ev.to_mesh()
-        mw = ev.matrix_world
-        pts = [mw @ m.vertices[int(i)].co for i in np.where(SKMASK)[0]]
-        ev.to_mesh_clear()
-        return pts
+        vs = evald(ob)
+        return [vs[int(i)] for i in np.where(SKMASK)[0]]
     for nm in ("tripo_part_7", "tripo_part_4"):
         if nm not in bpy.data.objects:
             continue
         ob = bpy.data.objects[nm]
-        ev = ob.evaluated_get(dg)
-        m = ev.to_mesh()
-        mw = ev.matrix_world
-        if nm == "tripo_part_4" and len(ob.data.vertices) == len(m.vertices):
+        vs = evald(ob)
+        if nm == "tripo_part_4" and len(ob.data.vertices) == len(vs):
             wz = waist_z()
             idx = [i for i, v in enumerate(ob.data.vertices) if (ob.matrix_world @ v.co).z <= wz]
         else:
-            idx = range(len(m.vertices))
-        pts += [mw @ m.vertices[i].co for i in idx]
-        ev.to_mesh_clear()
+            idx = range(len(vs))
+        pts += [vs[i] for i in idx]
     return pts
 
 

@@ -87,6 +87,21 @@ def vert_array32(o):
     return a.reshape(-1, 3)
 
 
+def eval_mesh_world_array(me, matrix_world):
+    """已取到 evaluated mesh 的调用方复用的世界坐标 ndarray 读取（float64, (N,3)）。
+
+    逐字保留原 `foreach_get("co") → co.reshape(-1,3) @ M[:3,:3].T + M[:3,3]` 路径；
+    与 `vert_array` 的 mathutils 逐顶点乘不是同一条舍入路径，需要旧读数的调用方用这里。
+    """
+    import numpy as np
+    n = len(me.vertices)
+    co = np.empty(n * 3, dtype=np.float64)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    M = np.array(matrix_world, dtype=np.float64)
+    return co @ M[:3, :3].T + M[:3, 3]
+
+
 def world_co32(o):
     """世界坐标 **float32 起点** 的 float64 副本（N,3）。
 

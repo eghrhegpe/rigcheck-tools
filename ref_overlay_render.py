@@ -33,6 +33,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402
 from core.weight import group_name_map  # noqa: E402
+from core.eval import eval_mesh_world_array  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
 import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
 from core.view_cam import aim_at  # noqa: E402
@@ -67,11 +68,7 @@ def main():
     for ob in meshes:
         eo = ob.evaluated_get(dg)
         me = eo.to_mesh()
-        c = np.empty(len(me.vertices) * 3)
-        me.vertices.foreach_get("co", c)
-        c = c.reshape(-1, 3)
-        mw = np.array(ob.matrix_world)
-        pts.append(c @ mw[:3, :3].T + mw[:3, 3])
+        pts.append(eval_mesh_world_array(me, ob.matrix_world))
         eo.to_mesh_clear()
     # ≥100 顶点才参与取景（丛雨 GLB 混进一只 42 顶点 Icosphere，会把包围盒撑成 2m 立方）
     big = [w for w in pts if len(w) >= 100] or pts

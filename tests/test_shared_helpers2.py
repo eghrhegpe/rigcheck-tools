@@ -249,10 +249,27 @@ def test_write_json_sort_keys_and_default():
         assert json.dumps(str({1, 2})) in raw
 
 
+def test_eval_mesh_world_array():
+    import numpy as np
+    from core.eval import eval_mesh_world_array
+    class _Verts:
+        def __len__(self):
+            return 2
+        def foreach_get(self, attr, out):
+            assert attr == "co"
+            out[:] = [1.0, 2.0, 3.0, 0.0, 0.0, 0.0]
+    class _Mesh:
+        vertices = _Verts()
+    M = [[1.0, 0.0, 0.0, 10.0], [0.0, 1.0, 0.0, 20.0], [0.0, 0.0, 1.0, 30.0]]
+    got = eval_mesh_world_array(_Mesh(), M)
+    assert got.shape == (2, 3) and got.dtype == np.float64
+    assert np.allclose(got, [[11, 22, 33], [10, 20, 30]])
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)
