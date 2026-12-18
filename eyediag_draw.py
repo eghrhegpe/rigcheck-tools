@@ -22,7 +22,7 @@ import os
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
@@ -220,7 +220,7 @@ def selftest() -> int:
                       "pts": [{"gap_mm": -1.0, "px": [60, 70]}]}],
     }
     j = tmp / "d.json"
-    j.write_text(json.dumps(fake), encoding="utf-8")
+    write_json(j, fake)
     Image.new("RGB", (200, 140), (230, 230, 230)).save(tmp / "s.png")
     p = draw(str(j), str(tmp / "s.png"), str(tmp / "o.png"), panel=200)
     im = Image.open(p)

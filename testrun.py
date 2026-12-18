@@ -84,6 +84,7 @@ DEFAULT_HEAVY = (
 # 这是「性能断言与并行不兼容」的分类，不是「它红了所以躲开它」。
 WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
 sys.path.insert(0, str(ROOT))
+from proc_io import write_json  # noqa: E402
 
 
 def _load(path):
@@ -652,7 +653,7 @@ def main():
     if a.single:
         rep = _single(a.single)
         if a.json:
-            Path(a.json).write_text(json.dumps({"report": rep}, ensure_ascii=False), encoding="utf-8")
+            write_json(Path(a.json), {"report": rep})
         print(json.dumps(rep, ensure_ascii=False))
         return 0
 
@@ -822,7 +823,7 @@ def main():
         if a.shard:
             payload.update(shard=a.shard, count=ci_regression.SHARDS, expected=inventory,
                            elapsed_s=round(time.monotonic() - started, 2))
-        Path(a.json).write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), payload, indent=1)
     if tally.get("FAIL") or tally.get("ERROR") or new_notest:
         return 1
     # 「没跑成」不是通过：预算耗尽是没跑完（R19-F4 老账），

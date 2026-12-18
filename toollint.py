@@ -98,6 +98,7 @@ from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一�
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 13 跨候选根扫账本（2026-12-03）
 import rigcheck_util  # 规则 16 指纹判定单源（R38-F8：judge_readout_fingerprint）
 from rigcheck_util import reports_root, effective_tool_root  # 规则 13/14 扫工具仓，不随 --path 资产根漂（docs/753）
+from proc_io import write_json  # noqa: E402
 
 # Blender 安装路径硬编码。三条形态都要认——2026-12-11 实测：旧版只有 Windows 那条
 # (`Blender 5.2\blender.exe`)；本机 7 处 Linux 硬编码（`…/blender-5.2.5-linux-x64/blender`）
@@ -2024,7 +2025,7 @@ def check_manifest_ref_surgical(here: Path):
         aj = Path(tmp) / "asset.json"
 
         def reset():
-            aj.write_text(json.dumps(base, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            write_json(aj, base, indent=2, newline=True)
             return aj.read_bytes()
 
         def call(*args):
@@ -4041,4 +4042,3 @@ if __name__ == "__main__":
             sys.exit("用法：toollint.py --since <rev>（判 rev...HEAD 的增量）")
         sys.exit(run_fast(_here.parent, _here, since=rev))
     sys.exit(main_rc(_here.parent, _here))
-from proc_io import write_json  # noqa: E402

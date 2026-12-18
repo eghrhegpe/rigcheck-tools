@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 单一来源（docs/148）
-from proc_io import ensure_utf8_stdio  # noqa: E402
+from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
 
 # 整夹跳过：第三方 / 缓存 / 快照 / 引擎自带。$dst 是 MMD 安装包（自带 Python 树），
 # upstream 是 6 个第三方 clone（509 个 md），混进来结果全是它们的重复。
@@ -372,8 +372,7 @@ def main(argv=None) -> int:
     if a.json_path:
         p = Path(a.json_path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(__import__("json").dumps(data, ensure_ascii=False, indent=2),
-                     encoding="utf-8")
+        write_json(p, data, indent=2)
         print(f"\n读数已写：{p}")
     # 只读工具：即使发现重复也不返回非 0（不阻断任何流程），仅提示
     return 0

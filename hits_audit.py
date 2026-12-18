@@ -35,6 +35,10 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
+
 HIT_FILE = "shot_spec_hits.jsonl"
 SPEC_ENGINE_SYMS = ("ENGINE", "shot_engine.py")
 LEGACY_SYM = "shot_turnaround"
@@ -176,7 +180,6 @@ def audit(root=None, ledger=None):
                     fails.append("A7 %s 计数等式不成立：%s" % (t, got.get("reasons")))
     return fails, callers, counts, phases
 
-
 def selftest() -> int:
     """三条脏样本，审计必须各自报 FAIL。"""
     bad = []
@@ -184,8 +187,7 @@ def selftest() -> int:
     try:
         # F1：台账脏行 —— covered=true 配 legacy
         led = td / "h.jsonl"
-        led.write_text(json.dumps({"covered": True, "rendered_by": "legacy",
-                                   "source": "a.glb"}) + "\n", encoding="utf-8")
+        write_json(led, {'covered': True, 'rendered_by': 'legacy', 'source': 'a.glb'}, newline=True)
         fails = audit(root=td, ledger=led)[0]
         if not any(f.startswith("A4") for f in fails):
             bad.append("F1 台账 covered=true+legacy 没被 A4 抓到")
@@ -211,27 +213,33 @@ def selftest() -> int:
 
         # F5：post-switch 行缺路径证据 → A6 必须抓到
         led2 = td / "h2.jsonl"
-        led2.write_text(json.dumps({"phase": "post-switch", "rendered_by": "",
-                                    "covered": False, "source": "a.glb"}) + "\n",
-                        encoding="utf-8")
+        write_json(
+            led2,
+            {'phase': 'post-switch', 'rendered_by': '', 'covered': False, 'source': 'a.glb'},
+            newline=True,
+        )
         fails = audit(root=td, ledger=led2)[0]
         if not any(f.startswith("A6") for f in fails):
             bad.append("F5 post-switch 缺 rendered_by 没被 A6 抓到")
 
         # F6：方向齐、spec 渲染，却没标 covered → A7 必须抓到
         led3 = td / "h3.jsonl"
-        led3.write_text(json.dumps({"tag": "t", "rendered_by": "spec", "views_expect": 4,
-                                    "views_emitted": 4, "covered": False,
-                                    "source": "a.glb"}) + "\n", encoding="utf-8")
+        write_json(
+            led3,
+            {'tag': 't', 'rendered_by': 'spec', 'views_expect': 4, 'views_emitted': 4, 'covered': False, 'source': 'a.glb'},
+            newline=True,
+        )
         fails = audit(root=td, ledger=led3)[0]
         if not any(f.startswith("A7") for f in fails):
             bad.append("F6 方向齐却 covered=false 没被 A7 抓到")
 
         # F7：e1 行带 grid → A9 必须抓到（e2 该开了）
         led4 = td / "h4.jsonl"
-        led4.write_text(json.dumps({"epoch": "e1", "grid_emitted": True, "covered": True,
-                                    "rendered_by": "spec", "phase": "post-switch",
-                                    "source": "a.glb"}) + "\n", encoding="utf-8")
+        write_json(
+            led4,
+            {'epoch': 'e1', 'grid_emitted': True, 'covered': True, 'rendered_by': 'spec', 'phase': 'post-switch', 'source': 'a.glb'},
+            newline=True,
+        )
         fails = audit(root=td, ledger=led4)[0]
         if not any(f.startswith("A9") for f in fails):
             bad.append("F7 e1 带 grid 没被 A9 抓到")

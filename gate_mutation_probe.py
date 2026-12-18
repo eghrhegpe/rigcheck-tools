@@ -47,6 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from proc_io import write_json  # noqa: E402
 
 # ── 坏例表 ────────────────────────────────────────────────────────────────
 # 每项：rule=名字（同时作坏例文件名）、fn=toollint_rules 里的函数、desc、body，
@@ -413,9 +414,10 @@ def registered_gates(root: Path | None = None) -> set[str]:
     """
     import ast as _ast
     t = _ast.parse((Path(root or ROOT) / "toollint.py").read_text(encoding="utf-8"))
+    got = set()
+    entrypoints = {"run", "run_fast"}
     for n in t.body:
-        if isinstance(n, _ast.FunctionDef) and n.name == "run":
-            got = set()
+        if isinstance(n, _ast.FunctionDef) and n.name in entrypoints:
             for c in _ast.walk(n):
                 if not isinstance(c, _ast.Call):
                     continue
@@ -424,8 +426,7 @@ def registered_gates(root: Path | None = None) -> set[str]:
                     got.add(f.id)
                 elif isinstance(f, _ast.Attribute) and f.attr.startswith("check_"):
                     got.add(f.attr)
-            return got
-    return set()
+    return got
 
 
 def gate_table() -> dict:
@@ -569,13 +570,11 @@ def main(argv: list[str]) -> int:
                env=env, summary=summary,
                failing=[r["rule"] for r in bad])
     if a.json:
-        Path(a.json).write_text(_json.dumps(dict(summary=summary, rows=rows, gates=gates),
-                                            ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), dict(summary=summary, rows=rows, gates=gates), indent=1)
     if not a.no_report:
         rp = ROOT / "baselines" / "probe_report.json"
         rp.parent.mkdir(parents=True, exist_ok=True)
-        rp.write_text(_json.dumps(dict(summary=summary, env=env, gates=gates,
-                                       at=rec["at"]), ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(rp, dict(summary=summary, env=env, gates=gates, at=rec['at']), indent=1)
         _append_history(rec)
 
     if a.strict:

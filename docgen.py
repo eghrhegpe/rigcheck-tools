@@ -52,6 +52,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
@@ -814,7 +815,7 @@ def _save_facts() -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         keep = dict(sorted(_FACTS.items())[-4000:])   # 内容键会随改文件累积，留最近 4000 条
         tmp = p.with_suffix(f".{os.getpid()}.partial")
-        tmp.write_text(json.dumps(keep, ensure_ascii=False), encoding="utf-8")
+        write_json(tmp, keep)
         os.replace(tmp, p)          # 原子：提交期可能两个闸同时渲染索引
         _FACTS_DIRTY[0] = False
     except OSError as e:

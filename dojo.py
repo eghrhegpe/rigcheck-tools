@@ -328,8 +328,7 @@ def cmd_grade(a) -> int:
             return 2
         base = read_json(bp)
         card["delta"] = criteria.compare(card["measured"], base.get("measured", base))
-    (out / "dojo_scorecard.json").write_text(
-        json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_json(out / "dojo_scorecard.json", card, indent=2, newline=True)
     m = card["measured"]
     print(f"dojo 评分：{card['status']}  {card['total_score']}/100（PASS ≥ {card['pass_line']}）")
     print(f"  缺陷清除 {m['defect_cleared_pct']}%（40 分项 {card['rubric']['defect_removal_40']}）")

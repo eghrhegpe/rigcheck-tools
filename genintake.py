@@ -25,6 +25,7 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import riglib
 import json
@@ -340,7 +341,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
     「生成端是不是把好结果排在 v1/v4」这种问题，没有原始包名与顺序就永远只能靠印象。
     键含 origin+member，故「一个包出多件」（命名成 -v1/_v1_2）与「四次下载」（v1..v4）两种形状都留得下。
     """
-    from rigcheck_util import write_json, sha256_of
+    from rigcheck_util import sha256_of
     pdir = HERE / "reports" / "part" / asset
     pdir.mkdir(parents=True, exist_ok=True)
     dst_path = pdir / "_provenance.json"
@@ -368,7 +369,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
                     if s.get("fbx") else ""),
             "sha16": sha256_of(s["path"], short=16) or "",
         }
-    dst_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(dst_path, doc, indent=1)
     return dst_path
 
 
@@ -414,7 +415,7 @@ def analyze_one(p):
 
 def wjson(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(path, obj, indent=1)
 
 
 def _outfit_layers(adir: Path) -> list:

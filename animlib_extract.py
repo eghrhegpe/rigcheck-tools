@@ -36,6 +36,7 @@ from pathlib import Path
 import bpy
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from riglib import import_model, bind_action, clear_pose  # noqa: E402  （导入收口 2026-12-02：工厂重置+按扩展名分发唯一实现）
 
@@ -138,7 +139,7 @@ def extract(src: Path, out_dir: Path, want: str | None):
         }
         out_dir.mkdir(parents=True, exist_ok=True)
         dst = out_dir / f"{clip}.json"
-        dst.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        write_json(dst, rec)
         made.append((clip, rec["frames"], len(keep), dst))
         print(f"  CLIP {clip:10s} {rec['frames']:3d} 帧  {len(keep)}/{len(arm.data.bones)} 骨有动  → {dst}")
     if not made:

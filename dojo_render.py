@@ -22,7 +22,7 @@ PASS 线同样是 95：自报造假最多 90。
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import json
@@ -472,8 +472,7 @@ def cmd_grade(a) -> int:
             return 2
         base = read_json(bp)
         card["delta"] = criteria.compare(card["measured"], base.get("measured", base))
-    (out / "render_scorecard.json").write_text(
-        json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_json(out / "render_scorecard.json", card, indent=2, newline=True)
     m = card["measured"]
     g = card["gates"]
     print(f"dojo 渲染评分：{card['status']}  {card['total_score']}/100（PASS ≥ {card['pass_line']}，"

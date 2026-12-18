@@ -376,7 +376,7 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
                 e["bytes"] = png.stat().st_size
                 hit = True
         if hit:
-            man.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(man, doc, indent=1)
     return True
 
 
@@ -547,8 +547,7 @@ def cmd_hooks(a) -> int:
         print(f"  已修 {n} 个仓（hooksPath=core.hooksPath→.githooks / 补执行位）")
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps({"root": str(root), "rows": rows}, ensure_ascii=False, indent=1),
-                               encoding="utf-8")
+        write_json(Path(a.out), {"root": str(root), "rows": rows}, indent=1)
         print(f"  → {a.out}")
     return rc
 
@@ -581,7 +580,7 @@ def cmd_gate(a) -> int:
             print(f"  形态键探针 用法错误：{e}", file=sys.stderr)
             return 2
         mout = out.with_name(out.stem + "_morph.json")
-        mout.write_text(json.dumps(mr, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(mout, mr, indent=1)
         nf = len([f for f in mr["findings"] if f["level"] == "FAIL"])
         nw = len([f for f in mr["findings"] if f["level"] == "WARN"])
         for f in mr["findings"]:
@@ -606,7 +605,7 @@ def cmd_morph(a) -> int:
         return 2
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.out), r, indent=1)
     print(f"== 形态键探针 {path.name} (rev {REV}) ==")
     for row in r["rows"]:
         if row["targets"]:
@@ -864,7 +863,7 @@ def cmd_eyeprobe(a) -> int:
         r = eip.probe(path)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.out), r, indent=1)
     return eip.emit_report(r, path.name, a.strict)
 
 
@@ -888,7 +887,7 @@ def cmd_spring(a) -> int:
     out = a.json or a.out
     if out:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(out), report, indent=1)
     print(f"== SpringBone 探针 {path.name} (rev {sp.REV}) ==")
     sp._print_parse(report)
     if a.run:
@@ -1293,7 +1292,7 @@ def _deliver_defects(a, asset, tag, rep_dir, glb):
         try:
             import defect_inv as _di
             _r = _di.measure(str(glb))
-            d_json.write_text(json.dumps(_r, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(d_json, _r, indent=1)
             if err_log.exists():
                 err_log.unlink()
             si = _r.get("selfint", {}) or {}
@@ -2331,7 +2330,7 @@ def cmd_shots(a) -> int:
         _cr = _C.measure_dir(str(outdir))
         _cr["columns"] = _C.COLUMNS
         _cj = outdir / f"{p.stem}_clay.json"
-        _cj.write_text(json.dumps(_cr, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(_cj, _cr, indent=1)
         _f = ((_cr.get("views") or {}).get("front") or {})
         _s = _f.get("silhouette") or {}
         _fr = _f.get("framing") or {}
@@ -2398,8 +2397,7 @@ def cmd_shots(a) -> int:
             rep["generated"] = datetime.now().isoformat(timespec="seconds")
             rep["tool_rev"] = "view_selfcheck"
             # contact 的几何卡只读这份 selfcheck；先落盘，避免 contact_index 再抄一份 views。
-            (outdir / "selfcheck.json").write_text(
-                json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(outdir / "selfcheck.json", rep, indent=1)
             # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
             try:
                 import vrt_report as _VR
@@ -2443,8 +2441,7 @@ def cmd_shots(a) -> int:
             except Exception as e:
                 print(f"VRT_ERROR {e}")
             print(VS.text(rep))
-            (outdir / "selfcheck.json").write_text(
-                json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(outdir / "selfcheck.json", rep, indent=1)
             # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
             try:
                 from shot import shot_manifest as _SM
@@ -2496,7 +2493,7 @@ def cmd_shots(a) -> int:
                                           heatmap_dir=str(outdir / "diff"))
             print(shot_track.text(res))
             jp = outdir / "shotdiff.json"
-            jp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(jp, res, indent=1)
             print("DIFFJSON %s" % jp)
     return gate_rc if gate_rc == 1 else r.returncode
 
@@ -2780,8 +2777,7 @@ def cmd_overlay(a) -> int:
             print(f"{n:<14}{'—':>7}  {'—':>12}  {'—':>7}  {'—':>6}  跳过：{why}")
         summ = {"date": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "rows": rows, "skipped": [{"asset": n, "reason": w} for n, w in skips]}
-        (outdir / "ref_overlay_all.json").write_text(
-            json.dumps(summ, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(outdir / "ref_overlay_all.json", summ, indent=2)
         print("\n汇总 → " + str(outdir / "ref_overlay_all.json"))
         return 0
 
@@ -2911,7 +2907,7 @@ def cmd_objdiff(a) -> int:
         rep = obj_diff.diff_json(a.a, a.b)
         out = Path(a.json)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, rep, indent=1)
         print(f"json → {out}")
         return 0
     print(obj_diff.diff(a.a, a.b))
@@ -2959,7 +2955,7 @@ def cmd_shotdiff(a) -> int:
     if getattr(a, "json", None):
         out = Path(a.json)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, rep, indent=1)
         print(f"json → {out}")
     return 3 if rep["verdict"] == "INVALID_FRAME" else 0
 
@@ -3049,8 +3045,7 @@ def _toollint_body(a) -> int:
     _print_provenance(prov)
     out = getattr(a, "provenance_out", None)
     if out:
-        Path(out).write_text(json.dumps({"consumer": "toollint", "rc": rc, "provenance": prov},
-                                        ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(out), {"consumer": "toollint", "rc": rc, "provenance": prov}, indent=1)
         print("来源指纹：%s" % out)
     return rc
 
@@ -3116,8 +3111,7 @@ def cmd_dedup(a) -> int:
     json_path = Path(a.json_out) if getattr(a, "json_out", None) else REPORTS / "dedup_files.json"
     try:
         json_path.parent.mkdir(parents=True, exist_ok=True)
-        json_path.write_text(json.dumps(fd_data, ensure_ascii=False, indent=2),
-                             encoding="utf-8")
+        write_json(json_path, fd_data, indent=2)
     except OSError as e:
         print(f"  · 读数落盘失败（不影响查重）：{e}")
     print(f"\n【① 重复文件】{len(fd_data['groups'])} 组 / 白占 "
@@ -3294,10 +3288,11 @@ def cmd_critique(a) -> int:
     print(f"\ncritique-check：{len(problems)} 个问题")
     _print_provenance(prov)
     if getattr(a, "provenance_out", None):
-        Path(a.provenance_out).write_text(
-            json.dumps({"consumer": "critique", "rc": 1 if problems else 0,
-                        "problems": len(problems), "provenance": prov},
-                       ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(
+            Path(a.provenance_out),
+            {'consumer': 'critique', 'rc': 1 if problems else 0, 'problems': len(problems), 'provenance': prov},
+            indent=1,
+        )
         print("来源指纹：%s" % a.provenance_out)
     # 棘轮门槛：没有来源、来源变了、或拿工作树的绿去当 CI 基线 —— 一律不采纳
     if getattr(a, "baseline", None):
@@ -4015,7 +4010,7 @@ def cmd_material(a) -> int:
     doc = {"asset": d.name, "material": True,
            "reason": a.reason or "",
            "marked": datetime.now().astimezone().isoformat(timespec="seconds")}
-    mark.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(mark, doc, indent=1)
     print(f"[material] 已标素材：{d.name}/{status_scan.MATERIAL_FILE}")
     print("  status 重算后 NOT_DELIVERED 黄旗消音；出库前用 --remove 摘掉重新过闸。")
     return 0
@@ -4730,7 +4725,7 @@ def cmd_texstamp(a) -> int:
     n_gai = sum(1 for r in out if r[3] == "待改")
     print(f"\n一致 {n_yi} / 待补 {n_bu} / 待改 {n_gai}")
     if a.json:
-        Path(a.json).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), plan, indent=1)
         print(f"建议清单 → {a.json}")
     if a.write:
         n = 0
@@ -4746,7 +4741,7 @@ def cmd_texstamp(a) -> int:
                 n += 1
             bak = aj.with_suffix(".json.bak")
             bak.write_text(aj.read_text(encoding="utf-8"), encoding="utf-8")
-            aj.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            write_json(aj, doc, indent=1, newline=True)
         print(f"已写回 {n} 处（备份 .json.bak）")
     else:
         print("（只报。加 --write 才写回 asset.json）")
@@ -5323,7 +5318,7 @@ def cmd_relink_stamp(a) -> int:
                 changed = True
         if a.stamp and changed:
             aj.with_suffix(".json.bak").write_text(aj.read_text(encoding="utf-8"), encoding="utf-8")
-            aj.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            write_json(aj, d, indent=1, newline=True)
     print(f"\n一致 {same} / 待更新 {diff} / 盘上无文件 {miss}")
     if not a.stamp:
         print("（只报。加 --stamp 才写回账，写前备份 asset.json.bak）")
@@ -5466,7 +5461,7 @@ def cmd_splitgate(a) -> int:
         print(f"  判词: {r['verdict']}")
         if a.out:
             Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-            Path(a.out).write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_json(Path(a.out), r, indent=2)
             print(f"  → 读数 {a.out}")
         return 0 if r["ok"] else 1
     print(f"用法错误：splitgate 只接受 .blend / .glb，收到 {path}", file=sys.stderr)
@@ -5554,7 +5549,7 @@ def _compose_gate_matrix(a) -> None:
         sect_grid.compose_grid(tup, out, "%s × %s：判红自动矩阵（每格=该角度切片；右下角 p99.9）"
                                % (g["worst"]["part"], g["worst"]["bone"]))
         g["auto_section_matrix"] = out
-        jp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(jp, doc, indent=1)
         print("GATE  matrix %s" % out)
     except Exception as e:
         print("GATE  note matrix 拼图跳过：%s" % e)

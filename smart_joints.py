@@ -25,6 +25,7 @@ import sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
+from proc_io import write_json  # noqa: E402
 
 SIDE_SYMMETRIZE = ["shoulder", "wrist", "ankle", "thigh", "knee", "hand_tip", "elbow"]
 
@@ -180,4 +181,3 @@ if __name__ == "__main__":
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     main()
-from proc_io import write_json  # noqa: E402

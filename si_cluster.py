@@ -39,6 +39,7 @@ if os.path.join(_HERE, "part") not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 
 from core.geom import edge_scale_mm
+from proc_io import write_json  # noqa: E402
 
 REV = 1
 DEFAULT_LINE_MM = 5.0
@@ -102,7 +103,6 @@ def _cluster_points(points, radius):
     for i in range(n):
         groups[uf.find(i)].append(i)
     return [g for _, g in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
-from proc_io import write_json  # noqa: E402
 
 
 # 公共别名：selection_atlas 的深穿簇复用这一份实现（唯一实现源，不另抄并查集/网格哈希）。

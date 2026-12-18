@@ -23,7 +23,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import ensure_utf8_stdio, read_json  # noqa: E402
+from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
 
 import json
 import re
@@ -134,9 +134,7 @@ def run(root: Path, write: bool) -> int:
                     shutil.move(str(mat), str(mat.with_suffix(".json.bak-boot")))
                 lp = ledger_target(ad, bind)
                 lp.parent.mkdir(parents=True, exist_ok=True)
-                lp.write_text(
-                    json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8", newline="\n")
+                write_json(lp, data, indent=2, newline=True)
     print(f"{'已补' if write else '待补'} {n} 个资产")
     return 0
 

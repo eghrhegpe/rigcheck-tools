@@ -137,9 +137,7 @@ def scan_asset(root: Path, rec: dict, force: bool, no_diff: bool,
                     out["skipped"] += 1
                     continue
                 os.makedirs(pdir, exist_ok=True)
-                dst.write_text(json.dumps(obj_diff.diff_json(str(a), str(b),
-                                                         mode=diff_mode(ra, rb)),
-                                          ensure_ascii=False, indent=1), encoding="utf-8")
+                write_json(dst, obj_diff.diff_json(str(a), str(b), mode=diff_mode(ra, rb)), indent=1)
                 out["diffs"] += 1
 
     # ── 生成源变体的 UV 读数（720 §三②「生成源 UV 读数没归口」收口）：

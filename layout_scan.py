@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 import slots           # 槽位名单一事实源
 import status_scan  # 模型目录名/资产目录识别的单一事实源（R19-F6）
 from rigcheck_util import pad as _pad
@@ -249,7 +250,7 @@ def cmd_layout(a, json_out=_UNSET) -> int:
     if json_out:
         out = Path(json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"records": recs}, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(out, {"records": recs}, indent=1)
         print(f"\njson → {out}")
     print("\n[H] 硬违规=违反存放纪律；[S] 软项=存量待收编；[i] 提示。规范全文：docs/002-ASSET_STANDARD.md §存放与命名。")
     return 1 if hard_n else 0

@@ -27,6 +27,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from proc_io import write_json  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -54,8 +55,7 @@ def outdir_for(asset_json: Path, sub: str = OUT_NAME) -> Path:
 def _persist(row: dict, outdir: Path) -> dict:
     """无论成败都落 deliver_shots.json：失败时它本身就是「这轮没留图」的证据。"""
     outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "deliver_shots.json").write_text(
-        json.dumps(row, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(outdir / "deliver_shots.json", row, indent=1)
     return row
 
 

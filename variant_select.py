@@ -31,6 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+from proc_io import write_json  # noqa: E402
 
 from rigcheck_util import (duplicate_variant_scope, reports_root, resolve, sha256_of,  # noqa: E402
                            variant_readout_stem, ledger_path, auto_bind_root)
@@ -585,7 +586,7 @@ def write_selection(root: Path, rec: dict, dups: set | None = None,
     pdir = reports_root(tool_root or root) / "part" / sel["asset"]
     os.makedirs(pdir, exist_ok=True)
     dst = pdir / "_selection.json"
-    dst.write_text(json.dumps(sel, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_json(dst, sel, indent=1)
     return dst
 
 
