@@ -279,7 +279,62 @@ def t_find_overlaps_arrays_pair_mode_matches_reference():
     print('OK find_overlaps_arrays_pair_mode_matches_reference', len(ref))
 
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_find_overlaps_grid_matches_bruteforce,t_chart_groups_fast_path_matches_legacy,t_missing_uv_corners_fast_matches_legacy,t_find_overlaps_arrays_pair_mode_matches_reference]
+def t_faces_fast_legal_never_false_positive():
+    # 5×5 规则三角网格：3D 与 UV 同构 → 整组必合法，预检应直接判 True（nf=50 >= min_faces）
+    gx = np.linspace(0.05, 0.85, 6); gy = np.linspace(0.05, 0.85, 6)
+    pts = {}
+    VT = []
+    for iy in range(6):
+        for ix in range(6):
+            pts[(ix, iy)] = len(VT); VT.append([gx[ix], gy[iy]])
+    V = np.array([[x, y, 0.0] for (x, y) in VT], float)
+    F = []; FT = []
+    for iy in range(5):
+        for ix in range(5):
+            a, b, c, d = pts[(ix, iy)], pts[(ix + 1, iy)], pts[(ix + 1, iy + 1)], pts[(ix, iy + 1)]
+            F.append([a, b, c]); FT.append([a, b, c])
+            F.append([a, c, d]); FT.append([a, c, d])
+    F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    allf = list(range(len(F)))
+    assert inj.faces_fast_legal(V, VT, F, FT, allf) is True
+    R = inj.audit_faces(V, VT, F, FT, allf, include_pairs=False)
+    assert R['overlap_pairs'] == 0 and R['flipped_faces'] == 0 and R['canonical_flipped_faces'] == 0
+    # 随机子集：预检只在充分条件全过时为 True；每个 True 都必须被完整审计证实合法
+    rng = np.random.RandomState(7)
+    n_true = 0
+    for _ in range(30):
+        k = rng.randint(20, len(F))
+        sub = sorted(rng.choice(len(F), size=k, replace=False).tolist())
+        ok = inj.faces_fast_legal(V, VT, F, FT, sub)
+        if ok:
+            n_true += 1
+            R = inj.audit_faces(V, VT, F, FT, sub, include_pairs=False)
+            legal = (R['canonical_flipped_faces'] == 0 and R['flipped_faces'] == 0
+                     and R['degenerate_triangles'] == 0 and R['overlap_pairs'] == 0
+                     and not R['canonical_whole_island_mirrored'] and not R['whole_island_mirrored'])
+            assert legal, ('false positive on subset', len(sub), R)
+    assert n_true >= 10, n_true
+    # 非法场景预检必须为 False（不冒充合法）：UV 折叠一面 / 两个重叠三角 / 退化 / 缺角点 / 小集合不启用
+    FT_bad = np.array([list(r) for r in FT], dtype=object)
+    FT_bad[0] = [FT_bad[0][0], FT_bad[0][2], FT_bad[0][1]]  # 翻转第一面（反绕序）
+    assert inj.faces_fast_legal(V, VT, F, FT_bad, allf) is False
+    FT_deg = np.array([list(r) for r in FT], dtype=object)
+    FT_deg[0] = [FT_deg[0][0], FT_deg[0][0], FT_deg[0][2]]
+    assert inj.faces_fast_legal(V, VT, F, FT_deg, allf) is False
+    FT_miss = np.array([list(r) for r in FT], dtype=object)
+    FT_miss[0] = [FT_miss[0][0], -1, FT_miss[0][2]]
+    assert inj.faces_fast_legal(V, VT, F, FT_miss, allf) is False
+    # 非流形边（3 面共享同一条 3D 边）→ 保守 False
+    Vn = np.vstack([V, [[0.3, 0.9, 0.0]]])
+    Fn = np.array([list(r) for r in F] + [[pts[(0, 0)], pts[(1, 0)], len(V)]], dtype=object)
+    FTn = np.array([list(r) for r in FT] + [[len(VT), len(VT) + 1, len(VT) + 2]], dtype=object)
+    VTn = np.vstack([VT, [[0.95, 0.05], [0.99, 0.05], [0.97, 0.09]]])
+    assert inj.faces_fast_legal(Vn, VTn, Fn, FTn, list(range(len(Fn)))) is False
+    assert inj.faces_fast_legal(V, VT, F, FT, allf[:10]) is False  # < min_faces 不启用
+    print('OK faces_fast_legal_never_false_positive', n_true)
+
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_find_overlaps_grid_matches_bruteforce,t_chart_groups_fast_path_matches_legacy,t_missing_uv_corners_fast_matches_legacy,t_find_overlaps_arrays_pair_mode_matches_reference,t_faces_fast_legal_never_false_positive]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

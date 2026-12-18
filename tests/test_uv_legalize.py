@@ -1225,6 +1225,101 @@ def test_repair_fast_mask_requests_same_chart_overlap_mode():
     print('OK repair_fast_mask_requests_same_chart_overlap_mode', R['whole_pairs'])
 
 
+def test_exact_tri_bbox_index_matches_old_index():
+    rng = np.random.RandomState(21)
+    # 均匀三角网格 + 极薄三角 + 退化三角（应被跳过）
+    tris = []
+    gx = np.linspace(0, 1, 9); gy = np.linspace(0, 1, 9)
+    for iy in range(8):
+        for ix in range(8):
+            tris.append([[gx[ix], gy[iy]], [gx[ix + 1], gy[iy]], [gx[ix + 1], gy[iy + 1]]])
+    tris.append([[0.95, 0.5000], [0.995, 0.5005], [0.95, 0.5010]])  # 薄片
+    tris.append([[0.1, 0.9], [0.2, 0.9], [0.15, 0.9]])  # 退化
+    VT = np.array([p for t in tris for p in t], float)
+    n = len(tris)
+    F = np.array([list(range(3 * i, 3 * i + 3)) for i in range(n)], dtype=object)
+    FT = np.array([list(range(3 * i, 3 * i + 3)) for i in range(n)], dtype=object)
+    old = LG._build_exact_tri_index(VT, F, FT, exclude={3})
+    new = LG._ExactTriBBoxIndex(VT, F, FT, exclude={3})
+    assert new.fallback is None and len(new.ids) == n - 2  # 排除 1 面 + 退化 1 面
+    samples = [np.array([[0.50, 0.50], [0.52, 0.50], [0.50, 0.52]], float),
+               np.array([[0.51, 0.51], [0.53, 0.51], [0.51, 0.53]], float),
+               np.array([[0.97, 0.5003], [0.972, 0.5003], [0.971, 0.5007]], float),
+               np.array([[0.80, 0.55], [0.81, 0.55], [0.80, 0.56]], float)]
+    for _ in range(60):
+        c = rng.rand(2) * 0.9; a = rng.rand(3) * 6.2831853; r = 0.002 + 0.05 * rng.rand(3)
+        samples.append(np.stack([c[0] + r * np.cos(a), c[1] + r * np.sin(a)], 1))
+    for p in samples:
+        assert new.overlaps(p) == LG._tri_overlaps_index(p, old), p
+    # 非均匀多边形（含四边形）→ 回退旧索引，判据一致
+    Vm, VTm, Fm, FTm = _mesh([
+        [(0, 0, 0.1, 0.1), (1, 0, 0.4, 0.1), (1, 1, 0.4, 0.4), (0, 1, 0.1, 0.4)],
+        [(0, 0, 0.6, 0.6), (1, 0, 0.8, 0.6), (0, 1, 0.6, 0.8)],
+    ])
+    oldm = LG._build_exact_tri_index(VTm, Fm, FTm)
+    newm = LG._ExactTriBBoxIndex(VTm, Fm, FTm)
+    assert newm.fallback is not None
+    hit = np.array([[0.2, 0.2], [0.25, 0.2], [0.2, 0.25]], float)
+    miss = np.array([[0.45, 0.45], [0.47, 0.45], [0.45, 0.47]], float)
+    for p in (hit, miss):
+        assert newm.overlaps(p) == LG._tri_overlaps_index(p, oldm)
+    assert newm.overlaps(hit) is True and newm.overlaps(miss) is False
+    print('OK exact_tri_bbox_index_matches_old_index')
+
+
+def test_occupancy_index_reuses_chart_ids():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 1, 3]], dtype=object)
+    # 两个分离 chart
+    VT = np.array([[0.05, 0.05], [0.15, 0.05], [0.05, 0.15],
+                   [0.55, 0.55], [0.65, 0.55], [0.55, 0.65]], float)
+    FT = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, [0, 1])
+    ids = [LG._chart_uv_ids(F, FT, g) for g in groups]
+    occ_ref = LG._ChartOccupancyIndex(VT, F, FT, groups, 64)
+    occ = LG._ChartOccupancyIndex(VT, F, FT, groups, 64, chart_ids=ids)
+    assert occ.ids is ids, 'chart_ids 应直接复用'
+    assert len(occ.templates) == len(occ_ref.templates)
+    for (a, b) in zip(occ.templates, occ_ref.templates):
+        assert (a is None) == (b is None)
+        if a is not None:
+            assert np.array_equal(a[0], b[0]) and a[1] == b[1] and a[2] == b[2]
+    assert np.array_equal(occ.counts, occ_ref.counts)
+    print('OK occupancy_index_reuses_chart_ids')
+
+
+def test_audit_is_legal_fast_matches_full_audit():
+    gx = np.linspace(0.05, 0.85, 5); gy = np.linspace(0.05, 0.85, 5)
+    pts = {}; VT = []
+    for iy in range(5):
+        for ix in range(5):
+            pts[(ix, iy)] = len(VT); VT.append([gx[ix], gy[iy]])
+    V = np.array([[x, y, 0.0] for (x, y) in VT], float)
+    F = []; FT = []
+    for iy in range(4):
+        for ix in range(4):
+            a, b, c, d = pts[(ix, iy)], pts[(ix + 1, iy)], pts[(ix + 1, iy + 1)], pts[(ix, iy + 1)]
+            F.append([a, b, c]); FT.append([a, b, c])
+            F.append([a, c, d]); FT.append([a, c, d])
+    F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    allf = list(range(len(F)))
+    assert LG._audit_is_legal(V, VT, F, FT, allf, include_pairs=False) is True
+    R = inj.audit_faces(V, VT, F, FT, allf, include_pairs=False)
+    assert _chart_legal(V, VT, F, FT, allf) is True and R['overlap_pairs'] == 0
+    # 翻转一面的 UV 绕序 → fast 不通过，交回完整审计判非法
+    FT_bad = np.array([list(r) for r in FT], dtype=object)
+    FT_bad[2] = [FT_bad[2][0], FT_bad[2][2], FT_bad[2][1]]
+    assert LG._audit_is_legal(V, VT, F, FT_bad, allf, include_pairs=False) is False
+    # 两个无共享边的合法三角在 UV 重叠：fast 条件 3 过，但第 4 条重叠拦截 → 必须判非法
+    V2 = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0], [2, 1, 0]], float)
+    F2 = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    VT2 = np.array([[0.1, 0.1], [0.4, 0.1], [0.1, 0.4], [0.15, 0.15], [0.45, 0.15], [0.15, 0.45]], float)
+    FT2 = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    assert inj.faces_fast_legal(V2, VT2, F2, FT2, [0, 1], min_faces=2) is False
+    assert LG._audit_is_legal(V2, VT2, F2, FT2, [0, 1], include_pairs=False) is False
+    print('OK audit_is_legal_fast_matches_full_audit')
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -1263,7 +1358,9 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_occupancy_index_ids_cached_and_export_templates_reuse,
          test_canonicalize_whole_negative_charts_vectorized_matches_loop,
          test_find_cross_chart_overlaps_uses_cross_mode_and_matches_reference,
-         test_repair_fast_mask_requests_same_chart_overlap_mode]
+         test_repair_fast_mask_requests_same_chart_overlap_mode,
+         test_exact_tri_bbox_index_matches_old_index, test_occupancy_index_reuses_chart_ids,
+         test_audit_is_legal_fast_matches_full_audit]
 if __name__ == '__main__':
     for c in CASES:
         c()

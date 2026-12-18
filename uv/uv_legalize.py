@@ -41,6 +41,22 @@ def exact_legal(r):
             and not bool(r.get('whole_island_mirrored', False)))
 
 
+def _audit_is_legal(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                    include_pairs=False, check_overlaps=True, fast=True):
+    """单面集合合法性：先走向量化充分预检（True 必合法，无假阳性），否则交回完整 audit_faces。
+
+    2026-12-19（第十二轮）：repair/partition 递归会对 60–500 面的大 chart 子集反复审计
+    （常服-v2 共 141 次 ~0.93s）；其中相当部分实际合法（二分切出的干净半片、合并候选），
+    预检命中即可跳过逐三角 dict/边表/精确重叠的完整审计，结果与 exact_legal(audit_faces(...)) 一致。
+    """
+    if fast and check_overlaps and inj.faces_fast_legal(
+            V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps):
+        return True
+    r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                        include_pairs=include_pairs, check_overlaps=check_overlaps)
+    return exact_legal(r)
+
+
 def _chart_signed_uv_area(VT, F, FT, faces):
     sa = 0.0
     for fi in faces:
@@ -198,8 +214,8 @@ def partition_chart_legal(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12, e
         if ra == rb:
             continue
         cand = members[ra] + members[rb]
-        r = inj.audit_faces(V, VT, F, FT, cand, zero_tol=zero_tol, area_tol=area_tol, eps=eps, include_pairs=False)
-        if exact_legal(r):
+        if _audit_is_legal(V, VT, F, FT, cand, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
+                           include_pairs=False):
             merged = members.pop(ra) + members.pop(rb)
             union(ra, rb)
             members[find(ra)] = merged
@@ -251,17 +267,16 @@ def partition_chart_spatial(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12,
     F = np.asarray(F, dtype=object)
     stats = dict(nodes=0, audits=0, max_depth=0)
 
-    def audit(fs):
+    def audit_legal(fs):
         stats['audits'] += 1
-        return inj.audit_faces(V, VT, F, FT, fs, zero_tol=zero_tol, area_tol=area_tol,
+        return _audit_is_legal(V, VT, F, FT, fs, zero_tol=zero_tol, area_tol=area_tol,
                                eps=eps, include_pairs=False)
 
     def rec(fs, depth=0):
         stats['nodes'] += 1
         stats['max_depth'] = max(stats['max_depth'], depth)
         fs = [int(x) for x in fs]
-        r = audit(fs)
-        if exact_legal(r):
+        if audit_legal(fs):
             return [fs]
         if len(fs) <= 1 or len(fs) <= int(min_faces):
             return [fs]
@@ -390,9 +405,8 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         if fast_ok[gi]:
             charts.append(dict(faces=list(faces), fixed={}, parent=gi))
             continue
-        r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
-                            eps=eps, include_pairs=False)
-        if exact_legal(r):
+        if _audit_is_legal(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
+                           eps=eps, include_pairs=False):
             charts.append(dict(faces=list(faces), fixed={}, parent=gi))
             continue
         n_bad_in += 1; bad_faces_in += len(faces); max_parent = max(max_parent, len(faces))
@@ -417,9 +431,8 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
                 charts.append(dict(faces=list(pc), fixed={})); nsub += 1
                 continue
             fi = int(pc[0])
-            rr = inj.audit_faces(V, VT, F, FTl, [fi], zero_tol=zero_tol, area_tol=area_tol,
-                                 eps=eps, include_pairs=False)
-            if exact_legal(rr):
+            if _audit_is_legal(V, VT, F, FTl, [fi], zero_tol=zero_tol, area_tol=area_tol,
+                               eps=eps, include_pairs=False):
                 charts.append(dict(faces=[fi], fixed={}))
             else:
                 charts.append(single_fixed(fi))
@@ -475,9 +488,8 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     groups2 = inj.chart_groups_from_corners(F, FTn, sorted(bad_face_set))
     bad = 0
     for faces in groups2:
-        rr = inj.audit_faces(V, VTn, F, FTn, faces, zero_tol=zero_tol, area_tol=area_tol,
-                             eps=eps, include_pairs=False)
-        if not exact_legal(rr):
+        if not _audit_is_legal(V, VTn, F, FTn, faces, zero_tol=zero_tol, area_tol=area_tol,
+                               eps=eps, include_pairs=False):
             bad += 1
     stats = dict(charts_in=len(groups), bad_in=n_bad_in, bad_faces_in=bad_faces_in,
                  max_bad_parent_faces=max_parent, charts_out=len(charts),
@@ -824,12 +836,14 @@ def _raster_occupancy(VT, F, FT, exclude_faces, grid_res):
     return np.asarray(img, dtype=np.uint8)
 
 
-def _chart_template(VT, F, FT, faces, grid_res, ids=None):
+def _chart_template(VT, F, FT, faces, grid_res, ids=None, vt_lists=None):
     """把单个 chart 栅格成局部二值模板，返回 (mask uint8, base_x, base_y) 或 None。
 
     模板坐标与 _free_shifts_from_template 的候选列/行约定一致：把 mask 左上角放在整数像素
     (col,row) 时，对应的 UV 平移为 ((col-base_x)/P, (row-base_y)/P)。
     ids：可选的预计算 UV id 列表（_ChartOccupancyIndex 缓存复用，省掉每个 chart 重复构造集合）。
+    vt_lists：可选 (u_list, v_list) = (VT[:,0].tolist(), VT[:,1].tolist())；批量栅格化时复用，
+    避免逐角点做 numpy 标量索引（常服-v2 5 万面 15 万角点，省 ~0.1s/次；逐位结果不变）。
     """
     try:
         from PIL import Image, ImageDraw
@@ -845,10 +859,16 @@ def _chart_template(VT, F, FT, faces, grid_res, ids=None):
     bh = int(np.ceil((mx[1] - mn[1]) * P)) + 1
     margin = 4
     canvas_w = max(1, min(R, bw + 2 * margin)); canvas_h = max(1, min(R, bh + 2 * margin))
+    if vt_lists is not None:
+        ul, vl = vt_lists
+        m0 = float(mn[0]); m1 = float(mn[1]); Pf = float(P); mf = float(margin)
     tm_img = Image.new('L', (canvas_w, canvas_h), 0); td = ImageDraw.Draw(tm_img)
     for fi in faces:
-        pts = [(float((VT[int(t)][0] - mn[0]) * P) + margin,
-                float((VT[int(t)][1] - mn[1]) * P) + margin) for t in FT[int(fi)]]
+        if vt_lists is not None:
+            pts = [((ul[int(t)] - m0) * Pf + mf, (vl[int(t)] - m1) * Pf + mf) for t in FT[int(fi)]]
+        else:
+            pts = [(float((VT[int(t)][0] - mn[0]) * P) + margin,
+                    float((VT[int(t)][1] - mn[1]) * P) + margin) for t in FT[int(fi)]]
         if len(pts) >= 3:
             td.polygon(pts, fill=1)
     tm = np.asarray(tm_img, dtype=np.uint8)
@@ -1070,10 +1090,12 @@ class _ChartOccupancyIndex:
     平移成功后同步更新目标 patch；缩放后才重建该 chart 模板。
     """
 
-    def __init__(self, VT, F, FT, groups, grid_res, cached_templates=None):
+    def __init__(self, VT, F, FT, groups, grid_res, cached_templates=None, chart_ids=None):
         """cached_templates：可选，形如 export_templates() 的 [None|(mask, off_x, off_y)]。
         同档收尾 pass 的几何只做过整像素平移（形状不变），复用上一 pass 的 mask、按当前 bbox
-        重算锚点即可，省掉逐 chart PIL 栅格化（~0.38s/次）。"""
+        重算锚点即可，省掉逐 chart PIL 栅格化（~0.38s/次）。
+        chart_ids：可选，调用方已算好的每 chart UV id 列表（relocate 入口已为 bbox 算过一份），
+        直接复用避免每次构造索引再算一遍（6315 chart ~0.04s/次）。"""
         self.R = int(grid_res); self.P = self.R - 1
         self.F = F; self.FT = FT; self.groups = groups
         self.templates = []; self.anchors = []
@@ -1082,7 +1104,11 @@ class _ChartOccupancyIndex:
         VT = np.asarray(VT, float)
         # 2026-12-19（第十一轮）：每 chart 的 UV id 只算一次并缓存；构造模板 / export_templates / rebuild
         # 都复用它（F/FT 不变则 id 集合不变；FT 变化时调用方会重建整个索引）。
-        self.ids = [_chart_uv_ids(F, FT, faces) for faces in groups]
+        if chart_ids is not None and len(chart_ids) == len(groups):
+            self.ids = chart_ids
+        else:
+            self.ids = [_chart_uv_ids(F, FT, faces) for faces in groups]
+        vt_lists = (VT[:, 0].tolist(), VT[:, 1].tolist()) if (cached_templates is None) else None
         for ci, faces in enumerate(groups):
             ids = self.ids[ci]
             if cached_templates is not None:
@@ -1095,9 +1121,9 @@ class _ChartOccupancyIndex:
                     else:
                         tpl = None
                 else:
-                    tpl = _chart_template(VT, F, FT, faces, self.R, ids=ids)
+                    tpl = _chart_template(VT, F, FT, faces, self.R, ids=ids, vt_lists=None)
             else:
-                tpl = _chart_template(VT, F, FT, faces, self.R, ids=ids)
+                tpl = _chart_template(VT, F, FT, faces, self.R, ids=ids, vt_lists=vt_lists)
             self.templates.append(tpl)
             if tpl is None:
                 self.anchors.append((0, 0)); self.available = False; continue
@@ -1260,7 +1286,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
         return v
     # 一次栅格化全部 chart 模板，之后每个碰撞对只做局部排除/增量平移，避免每 fix 重画全图 5 万面。
     try:
-        occ_idx = _ChartOccupancyIndex(VT2, F, FT, groups, search_res, cached_templates=template_cache)
+        occ_idx = _ChartOccupancyIndex(VT2, F, FT, groups, search_res, cached_templates=template_cache,
+                                       chart_ids=ids_by_chart)
         if not occ_idx.available:
             occ_idx = None
     except Exception:
@@ -1675,6 +1702,73 @@ def _tri_overlaps_index(pts, index, area_tol=1e-15, eps=1e-12):
     return False
 
 
+class _ExactTriBBoxIndex:
+    """fill 候选精确复核索引：均匀三角网格一次性向量化建 AABB 数组（非栅格、不丢薄片三角）。
+
+    与 `_build_exact_tri_index` + `_tri_overlaps_index` 判据完全一致：
+      * 跳过 exclude 面与 |area2|<=1e-18 的退化扇区（同旧索引）；
+      * 候选先按 AABB（eps 容差，等价 `_tri_within_bbox`）过滤，再逐候选调 tri_positive_overlap。
+    旧索引逐面 Python 循环建 6 万格桶（常服-v2 0.28s/次，fill 时通常只有 1–10 个候选要复核）；
+    这里建表 O(n) 向量化 + 每次查询布尔筛全表（5 万三角 <1ms），非等长/多边形/异常时回退旧索引。
+    """
+
+    def __init__(self, VT, F, FT, exclude=()):
+        self.fallback = None
+        self.ids = None
+        VTn = np.asarray(VT, float)
+        ex = set(int(x) for x in exclude)
+        n = len(F)
+        try:
+            Fa = np.asarray(F, dtype=np.int64)
+            Ta = np.asarray(FT, dtype=np.int64)
+            if (Fa.ndim == 2 and Fa.shape[1] == 3 and Ta.shape == Fa.shape
+                    and Fa.shape[0] == n):
+                A = VTn[Ta]
+                a2 = ((A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1])
+                      - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]))
+                keep = np.abs(a2) > 1e-18
+                if ex:
+                    for fi in ex:
+                        if 0 <= fi < n:
+                            keep[fi] = False
+                self.ids = np.flatnonzero(keep)
+                Q = A[self.ids]
+                self.x = Q[:, :, 0].copy(); self.y = Q[:, :, 1].copy()
+                self.minx = self.x.min(1); self.maxx = self.x.max(1)
+                self.miny = self.y.min(1); self.maxy = self.y.max(1)
+                return
+        except Exception:
+            pass
+        self.fallback = _build_exact_tri_index(VT, F, FT, exclude=exclude)
+
+    def overlaps(self, pts, area_tol=1e-15, eps=1e-12):
+        """候选三角 pts（3×2 数组或 6 元组）是否与任一既有三角有正面积重叠。"""
+        if self.fallback is not None:
+            return _tri_overlaps_index(pts, self.fallback, area_tol=area_tol, eps=eps)
+        if not isinstance(pts, (tuple, list)):
+            arr = np.asarray(pts, float).reshape(-1)
+            x0, y0, x1, y1, x2, y2 = (float(v) for v in arr[:6])
+        else:
+            x0, y0, x1, y1, x2, y2 = (float(v) for v in pts)
+        lo0 = min(x0, x1, x2); hi0 = max(x0, x1, x2)
+        lo1 = min(y0, y1, y2); hi1 = max(y0, y1, y2)
+        if len(self.minx) == 0:
+            return False
+        cand = np.flatnonzero((self.maxx >= lo0 - eps) & (self.minx <= hi0 + eps)
+                              & (self.maxy >= lo1 - eps) & (self.miny <= hi1 + eps))
+        if len(cand) == 0:
+            return False
+        q = (x0, y0, x1, y1, x2, y2)
+        xs = self.x; ys = self.y
+        for i in cand:
+            qi = (float(xs[i, 0]), float(ys[i, 0]), float(xs[i, 1]), float(ys[i, 1]),
+                  float(xs[i, 2]), float(ys[i, 2]))
+            ok, _ar = inj.tri_positive_overlap(q, qi, area_tol=area_tol, eps=eps)
+            if ok:
+                return True
+        return False
+
+
 def fill_zero_uv_faces_free(VT, F, FT, faces, grid_res=2048, pad_px=2,
                             tri_half=0.0009, tri_h=0.0018, spacing_px=None):
     """把零 UV / 丢弃面放进既有图集的空闲区域（不缩放整张图集），保持原图集 UV 坐标与尺度不变。
@@ -1699,7 +1793,7 @@ def fill_zero_uv_faces_free(VT, F, FT, faces, grid_res=2048, pad_px=2,
     occ = _raster_occupancy(np.asarray(VT, float), F, FT, faces, R)
     if occ is None:
         raise RuntimeError('fill_zero_uv_faces_free 需要 PIL 栅格化')
-    tri_index = _build_exact_tri_index(VT, F, FT, exclude=faces)
+    tri_index = _ExactTriBBoxIndex(VT, F, FT, exclude=faces)
     dil = binary_dilation(occ.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool))
     try:
         import cv2
@@ -1740,7 +1834,7 @@ def fill_zero_uv_faces_free(VT, F, FT, faces, grid_res=2048, pad_px=2,
         if not ok:
             continue
         c_u, c_v, p = _micro_tri(cy, cx)
-        if _tri_overlaps_index(p, tri_index):
+        if tri_index.overlaps(p):
             continue
         chosen.append((cy, cx, c_u, c_v, p))
         if len(chosen) >= len(faces):

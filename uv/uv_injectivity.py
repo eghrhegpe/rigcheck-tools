@@ -23,6 +23,9 @@ def missing_uv_corners(FT, faces=None):
 
     2026-12-19（第十一轮）：整表/大面子集走 numpy int64 快路径（等长或近等长表一次转换后布尔计数），
     小面子集（逐 chart 审计里的几个面）保留原 Python 循环以免为 3 个面转换整表；两者结果一致。
+    2026-12-19（第十二轮）：改按「子集占全表比例」选路径——整表 int64 转换成本 ∝ len(FT)（5 万面 ~7–10ms），
+    而逐面 Python 循环 ∝ len(faces)（500 面 ~0.2ms）；原先固定 256 阈值会让 500 面的 chart 子集
+    白付整表转换（实测 53 次调用共 0.385s）。现在仅当 len(faces)>=256 且覆盖全表 >=1/4 时才转 numpy。
     """
     if faces is None:
         try:
@@ -34,10 +37,11 @@ def missing_uv_corners(FT, faces=None):
         faces = range(len(FT))
     else:
         faces = [int(f) for f in faces]
-        if len(faces) >= 256:
+        nft = len(FT)
+        if len(faces) >= 256 and len(faces) * 4 >= nft:
             try:
                 Ta = np.asarray(FT, dtype=np.int64)
-                if Ta.ndim >= 1 and Ta.shape[0] == len(FT):
+                if Ta.ndim >= 1 and Ta.shape[0] == nft:
                     sel = np.asarray(faces, np.int64)
                     return int((Ta[sel] < 0).sum())
             except Exception:
@@ -68,11 +72,15 @@ def _tri_area2(pts):
             - (pts[1][1]-pts[0][1])*(pts[2][0]-pts[0][0]))
 
 
-def triangle_faces(VT, F, FT, faces=None):
-    """扇区三角化 → list of dict(face, fan, vid3, vt3, pts(3x2), area2, area)."""
+def triangle_faces(VT, F, FT, faces=None, _guard=True):
+    """扇区三角化 → list of dict(face, fan, vid3, vt3, pts(3x2), area2, area).
+
+    _guard=False：调用方（audit_faces）已做过 require_uv_corners，跳过重复的缺角点扫描（结果等价）。
+    """
     if faces is None:
         faces = range(len(F))
-    require_uv_corners(FT, faces)
+    if _guard:
+        require_uv_corners(FT, faces)
     out = []
     for fi in faces:
         fi = int(fi)
@@ -521,6 +529,72 @@ def _boxes_and_area2(A):
           - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]))
     return np.stack([x0, x1, y0, y1], 1), np.abs(a2)
 
+def faces_fast_legal(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                     min_faces=20, max_pairs=100000):
+    """单面集合的向量化充分合法预检：返回 True ⇒ exact_legal(audit_faces(V,VT,F,FT,faces,...)) 必真。
+
+    与 `_charts_fast_legal_mask` 同口径（充分非等价，无假阳性；False 交回完整 audit_faces 复核）：
+      1) 全部为三角面且角点齐全（F/FT 长度 3、FT 角点 >=0、3D 顶点互异）；
+      2) 每个三角有向 UV 面积 area2 > max(zero_tol, 2e-12, 2*area_tol)；
+      3) 无向 3D 边只出现 1 或 2 次，且 2 次共享时方向相反（排除非流形边，保守返回 False）；
+      4) 集合内无正面积重叠（find_overlaps_arrays；截断时保守返回 False）。
+    只读取 faces 这一小撮行（不把整张 5 万行 FT 转 int64）；仅对 nf>=min_faces 启用，
+    小集合直接走 audit_faces 更便宜。
+    """
+    nf = len(faces)
+    if nf < int(min_faces):
+        return False
+    try:
+        Fa = np.empty((nf, 3), dtype=np.int64)
+        Ta = np.empty((nf, 3), dtype=np.int64)
+        for i, fi in enumerate(faces):
+            fi = int(fi)
+            fr = F[fi]; tr = FT[fi]
+            if len(fr) != 3 or len(tr) != 3:
+                return False
+            Fa[i, 0] = int(fr[0]); Fa[i, 1] = int(fr[1]); Fa[i, 2] = int(fr[2])
+            Ta[i, 0] = int(tr[0]); Ta[i, 1] = int(tr[1]); Ta[i, 2] = int(tr[2])
+    except Exception:
+        return False
+    if (Ta < 0).any():
+        return False
+    if ((Fa[:, 0] == Fa[:, 1]) | (Fa[:, 1] == Fa[:, 2]) | (Fa[:, 0] == Fa[:, 2])).any():
+        return False
+    VTf = np.asarray(VT, float)
+    A = VTf[Ta]
+    a2 = ((A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1])
+          - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]))
+    thr = max(float(zero_tol), 2e-12, 2.0 * float(area_tol))
+    if (a2 <= thr).any():
+        return False
+    # 3D 边：恰好 2 面共享的无向边必须反向遍历；>2 面（非流形）保守返回 False
+    ef = Fa.ravel()
+    et = Fa[:, [1, 2, 0]].ravel()
+    lo = np.minimum(ef, et); hi = np.maximum(ef, et)
+    nv = int(Fa.max()) + 1
+    key = lo * nv + hi
+    direction = (ef < et)
+    order = np.argsort(key, kind='stable')
+    ks = key[order]; ds = direction[order]
+    b = np.r_[True, ks[1:] != ks[:-1]]
+    gstart = np.flatnonzero(b); gend = np.r_[gstart[1:], len(ks)]
+    cnt = gend - gstart
+    if (cnt > 2).any():
+        return False
+    two = (cnt == 2)
+    if two.any():
+        p0 = gstart[two]; p1 = gend[two] - 1
+        if (ds[p0] == ds[p1]).any():
+            return False
+    try:
+        pairs, _ar, _by = find_overlaps_arrays(A, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
+    except Exception:
+        return False
+    if len(pairs) >= int(max_pairs) or len(pairs) > 0:
+        return False
+    return True
+
+
 def find_overlaps(tris, area_tol=1e-12, eps=1e-12, max_pairs=100000):
     """精确重叠检测；返回 (pairs, pair_area_sum, pair_area_by_face)。
 
@@ -604,7 +678,7 @@ def audit_faces(V, VT, F, FT, faces=None, zero_tol=1e-12, area_tol=1e-12, eps=1e
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
     require_uv_corners(FT, faces)
-    tris = triangle_faces(VT, F, FT, faces)
+    tris = triangle_faces(VT, F, FT, faces, _guard=False)
     flipped_tri = [i for i, t in enumerate(tris) if t['area2'] < -zero_tol]
     deg_tri = [i for i, t in enumerate(tris) if abs(t['area2']) <= zero_tol]
     par, bad_edges, nonman_edges, reversed_winding, edge_comps = face_orientation_parity(F, faces)
