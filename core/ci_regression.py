@@ -96,7 +96,10 @@ def verify(expected, pins, reports):
                 continue
             if status == "SKIP" and Path(rel).name in BASELINE_BPY and row.get("why") == "needs bpy":
                 continue
-            errors.append(f"{rel}: {status} ({row.get('why', '')})")
+            why = row.get("detail") or row.get("why") or ""
+            if isinstance(why, (list, tuple)):
+                why = "；".join(str(x)[:200] for x in why)
+            errors.append(f"{rel}: {status} ({str(why)[:300]})")
     missing = sorted(set(expected) - set(seen))
     extra = sorted(set(seen) - set(expected))
     duplicate = sorted(p for p, c in seen.items() if c > 1)
