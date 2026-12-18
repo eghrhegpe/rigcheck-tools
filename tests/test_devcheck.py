@@ -85,7 +85,7 @@ class DevcheckTests(unittest.TestCase):
         self.assertIn("--install", p.stdout)
 
     def test_install_refuses_base_interpreter(self):
-        with patch.object(D.sys, "prefix", D.sys.base_prefix), patch.object(D.subprocess, "call") as call:
+        with patch.object(D.sys, "prefix", D.sys.base_prefix), patch.object(D, "run_capture") as call:
             with self.assertRaises(SystemExit) as result:
                 D.main(["tools", "--install"])
             self.assertEqual(result.exception.code, 2)

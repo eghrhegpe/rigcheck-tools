@@ -94,8 +94,8 @@ def argv_after_ddash(argv=None) -> list:
 
 def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=None,
                 shell=False, encoding="utf-8", errors="replace", text=True,
-                stdout=None, stderr=None, **kwargs):
-    """子进程捕获唯一写法：默认 UTF-8 + errors=replace + 双管道；也支持字节流与重定向。
+                stdout=None, stderr=None, inherit=False, **kwargs):
+    """子进程捕获唯一写法：默认 UTF-8 + errors=replace + 双管道；也支持字节流、重定向与继承。
 
     返回 subprocess.CompletedProcess；默认编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
     避免子进程输出非 UTF-8 字节时在解码处把判词流程打断。
@@ -103,10 +103,19 @@ def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=No
     - `stdout` / `stderr`：传 `subprocess.DEVNULL` / `subprocess.STDOUT` / `subprocess.PIPE`
       时只管道另一侧（如合并 stderr 到 stdout 或静默输出）；两侧都 None 时等价旧
       `capture_output=True` 行为。
+    - `inherit=True`：不捕获，子进程直接继承当前 stdout/stderr（终端进度/交互式工具），
+      返回的 CompletedProcess 里 stdout/stderr 都是 None；等价旧 `subprocess.run(cmd)`。
+      与 `stdout`/`stderr` 重定向互斥（传了就是 ValueError，别静默丢掉一边）。
     """
     import subprocess
     if cwd is not None:
         cwd = os.fspath(cwd)
+    if inherit:
+        if stdout is not None or stderr is not None:
+            raise ValueError("run_capture: inherit=True 与 stdout/stderr 重定向互斥")
+        opts = dict(timeout=timeout, cwd=cwd, env=env, check=check, input=input,
+                    shell=shell, stdout=None, stderr=None)
+        return subprocess.run(argv, **opts, **kwargs)
     opts = dict(timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell)
     if stdout is None and stderr is None:
         opts["capture_output"] = True

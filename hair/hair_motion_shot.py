@@ -11,12 +11,12 @@
 """
 import math
 import os
-import subprocess
 import sys
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import run_capture  # noqa: E402
 import bpy
 
 
@@ -140,15 +140,15 @@ def main():
             print("MOTION frame %d/%d" % (f, fend))
 
     mp4 = os.path.join(outdir, "hair_%s.mp4" % view)
-    subprocess.call(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
-                     "-i", os.path.join(outdir, "frames", "f%04d.png"),
-                     "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                     mp4])
+    run_capture(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
+                 "-i", os.path.join(outdir, "frames", "f%04d.png"),
+                 "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                 mp4], inherit=True)
     gif = os.path.join(outdir, "hair_%s.gif" % view)
-    subprocess.call(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
-                     "-i", os.path.join(outdir, "frames", "f%04d.png"),
-                     "-vf", "scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
-                     gif])
+    run_capture(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24",
+                 "-i", os.path.join(outdir, "frames", "f%04d.png"),
+                 "-vf", "scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
+                 gif], inherit=True)
     print("MOTION_OUT", mp4, gif)
     return 0
 

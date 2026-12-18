@@ -19,7 +19,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy
 from mathutils import Vector
-from proc_io import py_argv  # noqa: E402
+from proc_io import py_argv, run_capture  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 from hair.hair_cross import penetration_multi  # noqa: E402
@@ -208,12 +208,11 @@ def main():
         print("SHOT", fp, mp)
 
     # 拼表 + caption
-    import subprocess
     helper = os.path.join(HERE, "make_pen_sheet.py")
     # bpy 宿主里 sys.executable 是 blender 本体：子进程必须显式要 CPython
-    rc = subprocess.call(py_argv(helper, outdir, pose, len(inside),
-                                 "%.1f" % (max(depth.values()) if depth else 0), "%.0f" % min_mm, mode,
-                                 exe="python3"))
+    rc = run_capture(py_argv(helper, outdir, pose, len(inside),
+                             "%.1f" % (max(depth.values()) if depth else 0), "%.0f" % min_mm, mode,
+                             exe="python3"), inherit=True).returncode
     print("SHEET_RC", rc)
     return 0
 

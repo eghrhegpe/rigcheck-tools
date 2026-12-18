@@ -831,7 +831,7 @@ def cmd_bindchain(a) -> int:
         if sm != "auto":
             gate_args += ["--section-matrix", sm]
         gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
-        return subprocess.run(gate_args).returncode or static_rc
+        return run_capture(gate_args, inherit=True).returncode or static_rc
     return static_rc
 
 
@@ -903,7 +903,7 @@ def cmd_coverage_lian(a) -> int:
         args.append("--no-pose")
     if a.strict:
         args.append("--strict")
-    return subprocess.run(args).returncode
+    return run_capture(args, inherit=True).returncode
 
 
 def cmd_rebuild_lian(a) -> int:
@@ -3504,7 +3504,7 @@ def cmd_check(a) -> int:
         return 0
     out.parent.mkdir(parents=True, exist_ok=True)
     print(f"→ {' '.join(cmd)}", flush=True)
-    r = subprocess.run(cmd, cwd=str(HERE.parent))
+    r = run_capture(cmd, cwd=str(HERE.parent), inherit=True)
     if r.returncode == 0:
         print(f"√ {a.name}：读数 {out}" if out.exists() else f"⚠ {a.name} rc=0 但没有落读数：{out}")
     return r.returncode

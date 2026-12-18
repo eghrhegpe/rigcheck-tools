@@ -80,7 +80,7 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
+from proc_io import read_json, run_capture, git_argv, git_run, py_argv  # noqa: E402
 
 import ast
 import fastast
@@ -3469,7 +3469,6 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
     dest = rep / "legacy" / "root_dump_2026-12-12"
     dest.mkdir(parents=True, exist_ok=True)
     moved, miss = [], []
-    import subprocess
     for name in orphan:
         src = rep / name
         if not src.exists():
@@ -3478,7 +3477,7 @@ def triage_reports_root(root: Path, write: bool = False) -> int:
         tracked = run_capture(git_argv(str(rep), "ls-files", "--error-unmatch", name)).returncode == 0
         tgt = dest / name
         if tracked:
-            subprocess.run(git_argv(str(rep), "mv", name, str(tgt.relative_to(rep))), check=True)
+            git_run(str(rep), "mv", name, str(tgt.relative_to(rep)), check=True)
         else:
             _os.replace(src, tgt)
         moved.append(name)

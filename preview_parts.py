@@ -27,7 +27,7 @@ from shot import shot_meta as SMETA    # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 import preview_geom
 import topology
-from rigcheck_util import write_json, read_json  # noqa: E402
+from rigcheck_util import write_json, read_json, run_capture, py_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 from mesh.mesh_topo import union_find
 from riglib import static_bbox as mesh_bbox
@@ -167,7 +167,7 @@ def render(a, objs):
 
 
 def make_sheet(a, meta):
-    import shutil, subprocess as sp
+    import shutil
     here = os.path.dirname(os.path.abspath(__file__))
     py = shutil.which("python3") or "/usr/bin/python3"
     outdir = os.path.abspath(a.outdir)
@@ -223,9 +223,8 @@ def make_sheet(a, meta):
     write_json(sp_path, spec, indent=1)
     out = os.path.join(outdir, "%s_sheet.png" % a.tag)
     try:
-        r = sp.run([py, os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out,
-                    "--caller", "preview_parts"],
-                   capture_output=True, text=True, timeout=120)
+        r = run_capture(py_argv(os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out,
+                                "--caller", "preview_parts", exe=py), timeout=120)
         print(r.stdout.strip() or r.stderr.strip())
     except Exception as e:
         print("SHEET SKIP（%s）" % e, file=sys.stderr)

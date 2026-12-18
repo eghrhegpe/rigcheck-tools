@@ -27,7 +27,6 @@ parts.json 结构（分件独立标定，B1 用）：
 import argparse
 import json
 import os
-import subprocess
 import sys
 
 import numpy as np
@@ -417,7 +416,7 @@ def main():
         args = py_argv(os.path.join(ROOT, "_rigcheck", "tests", "test_piece_snapshot.py"))
         if a.slow:
             args.append("--slow")
-        subprocess.run(args)
+        run_capture(args, inherit=True)
 
 
 if __name__ == "__main__":

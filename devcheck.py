@@ -174,7 +174,9 @@ def main(argv=None):
         if sys.prefix == sys.base_prefix:
             p.error("--install 只允许在虚拟环境中运行：先用 python -m venv 创建环境")
         # pip 输出走 stderr，避免污染 --json，失败不应继续报告就绪。
-        installed = subprocess.call(install_argv(args.profile), stdout=sys.stderr, cwd=TOOLS)
+        # stderr=sys.stderr：不捕获 stderr，pip 的告警仍直出到终端（只把 stdout 偏到 stderr）。
+        installed = run_capture(install_argv(args.profile), stdout=sys.stderr,
+                                stderr=sys.stderr, cwd=TOOLS).returncode
         if installed:
             return installed
     report = check(args.profile, expected)
