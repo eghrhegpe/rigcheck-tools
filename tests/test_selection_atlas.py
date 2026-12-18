@@ -160,6 +160,44 @@ class CoreTest(unittest.TestCase):
         cl2 = SA.compute_clusters(V, ev, depths, seen, "t", line_mm=10.0, radius_mm=10.0)
         self.assertEqual(sum(c["pairs"] for c in cl2), 1)
 
+    def test_structure_reuses_g1_pick_bands(self):
+        from core import si_geom
+        p = _write(CUBE)
+        V, faces, _tris, _t2p = si_geom.load_obj_tris(p)
+        comp = SA.compute_components(V, faces)
+        st = SA.compute_structure(V, faces, comp["vcomp"], comp["fcomp"], comp["n_comp"])
+        for k in ("H1_body_whole", "H2_foot_loose", "H3_hand_on_body", "skirt_loose"):
+            self.assertIsInstance(st[k], bool)
+        # 立方体只有 1 个连通件：四条件带里没有 ≥5 顶点 → 足/膝带主导件为 None、H1 不过；
+        # 指尖在唯一件上 → H3 过（与 g1_pick._structure 同口径）
+        self.assertEqual(set(st["band_comp"].keys()), {"foot", "knee", "skirt", "chest"})
+        self.assertIsNone(st["band_comp"]["foot"])
+        self.assertFalse(st["H1_body_whole"])
+        self.assertTrue(st["H3_hand_on_body"])
+        self.assertEqual(st["body_comp"], 0)
+
+    def test_zone_profile_sums(self):
+        # 4 个三角面各在一个高度：y=0.05 / 0.40 / 0.70 / 0.95
+        V = [[0, 0.05, 0], [1, 0.05, 0], [0, 0.15, 0],
+             [0, 0.35, 0], [1, 0.35, 0], [0, 0.45, 0],
+             [0, 0.65, 0], [1, 0.65, 0], [0, 0.75, 0],
+             [0, 0.90, 0], [1, 0.90, 0], [0, 1.00, 0]]
+        V = np.asarray(V, float)
+        faces = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11]]
+        pd = np.array([0.0, 10.0, 0.0, 3.0])
+        fcat = np.array([0, 3, 5, 0], dtype=np.int8)
+        fisl = np.array([3.0, 4.0, 9.0, 9.0])
+        z = SA.zone_profile(V, faces, pd, fcat, fisl, line_mm=5.0, n_bands=10)
+        self.assertEqual(len(z), 10)
+        self.assertEqual(sum(r["si_deep_polys"] for r in z), 1)   # 只有 10mm 那条过线（3mm 不算）
+        self.assertEqual(sum(r["warp90"] for r in z), 2)          # fcat 3 与 5
+        self.assertEqual(sum(r["bowtie"] for r in z), 1)
+        self.assertEqual(sum(r["polys"] for r in z), 4)
+        self.assertAlmostEqual(max(r["si_max_mm"] for r in z), 10.0)
+        # --no-si 形态：深度为 None 时不能假装 0 面，须为 None
+        z2 = SA.zone_profile(V, faces, None, fcat, None, line_mm=5.0, n_bands=10)
+        self.assertTrue(all(r["si_deep_polys"] is None for r in z2))
+
     def test_deep_visibility_summary(self):
         ev = [{"face_a": 0, "face_b": 1}, {"face_a": 1, "face_b": 2}, {"face_a": 2, "face_b": 3}]
         depths = [30.0, 8.0, 30.0]
@@ -193,12 +231,16 @@ class CliTest(unittest.TestCase):
         for name in ("atlas_00_overview.png", "atlas_01_self_intersect_depth.png",
                      "atlas_01b_self_intersect_zoom.png", "atlas_02_topology_defects.png",
                      "atlas_03_components.png", "atlas_04_uv_hotspot.png",
-                     "atlas_05_deep_clusters_visibility.png", "atlas_summary.json"):
+                     "atlas_05_deep_clusters_visibility.png", "atlas_06_zone_matrix.png",
+                     "atlas_summary.json"):
             self.assertTrue(os.path.isfile(os.path.join(out, name)), name)
         import json
-        sm = json.load(open(os.path.join(out, "atlas_summary.json"), encoding="utf-8"))
+        with open(os.path.join(out, "atlas_summary.json"), encoding="utf-8") as fh:
+            sm = json.load(fh)
         self.assertEqual(set(sm.keys()), {"va", "vb"})
         self.assertIn("topo", sm["va"])
+        self.assertIn("structure", sm["va"])
+        self.assertEqual(len(sm["va"]["zones"]), 10)
         self.assertIn("si", sm["vb"])
         self.assertIsNone(sm["va"]["uv"])  # 没给 --uv-dir 不能伪造 UV 读数
 

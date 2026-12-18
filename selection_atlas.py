@@ -19,6 +19,9 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
                   射线第一命中判可见（复用 `selfint_visibility.visible_faces`＋`core.si_geom`）
   P2 布线拓扑   : 逐四边面几何畸变类别（`core.quadq`：warp 分档 / 翻面 sj<0 / 扭面）
   P3 可迁移性   : 焊后连通件随机着色（件数 / 最大件面数占比 / top3 / top5）
+  P0 结构硬裁   : H1 身体整 / H2 脚独立 / H3 手↔身 / 裙独立（单源复用 g1_pick._structure），
+                  连通件正视图叠加四条硬裁高度带（足/膝/裙/胸）与各带主导件号
+  区带载荷      : 10 条身高带 × 版本矩阵（深穿面 / 折翻扭面 / 扭面，atlas_06）
   G2 UV 复杂度  : 逐面按「所属连通壳的 smart66 UV 岛数」上对数色标（`--uv-dir` 提供）
 
 ## 口径与限制
@@ -40,7 +43,8 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
 产物（OUTDIR）：`atlas_00_overview.png`、`atlas_01_self_intersect_depth.png`、
 `atlas_01b_self_intersect_zoom.png`、`atlas_02_topology_defects.png`、
 `atlas_03_components.png`、`atlas_04_uv_hotspot.png`、`atlas_05_deep_clusters_visibility.png`、
-`atlas_summary.json`；缓存 `OUTDIR/_cache/<label>.pkl`。
+`atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）；
+缓存 `OUTDIR/_cache/<label>.pkl`。
 """
 from __future__ import annotations
 
@@ -57,7 +61,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 TOOL = "selection_atlas"
-REV = 1
+REV = 2
 
 DEFAULT_CLUSTER_LINE_MM = 5.0
 DEFAULT_RADIUS_MM = 10.0
@@ -361,7 +365,64 @@ def compute_components(V, faces):
     cnt = np.bincount(fcomp_rel, minlength=len(uniq)).astype(float)
     share = cnt / cnt.sum()
     order = np.argsort(-share)
-    return {"fcomp": fcomp_rel, "n_comp": int(len(uniq)), "comp_share": share, "comp_order": order}
+    return {"vcomp": vcomp, "fcomp": fcomp_rel, "n_comp": int(len(uniq)),
+            "comp_share": share, "comp_order": order}
+
+
+def compute_structure(V, faces, vcomp, fcomp_rel, n_comp):
+    """结构硬裁 H1–H3 / 裙独立（单源复用 `g1_pick._structure`，不另抄高度带判法）。
+
+    用本工具自己的连通件构造最小 pk（coords / vertex_comp / parts.faces），
+    `_structure` 只看这些字段，件号与本工具 comp 编号一一对应，便于在连通件图上按号找。
+    """
+    import g1_pick
+    cnt = np.bincount(fcomp_rel, minlength=n_comp)
+    pk = {"coords": V, "vertex_comp": vcomp, "up_axis": "Y",
+          "parts": [{"faces": int(c)} for c in cnt]}
+    st = g1_pick._structure(pk)
+    return {
+        "H1_body_whole": bool(st["H1_body_whole"]),
+        "H2_foot_loose": bool(st["H2_foot_loose"]),
+        "H3_hand_on_body": bool(st["H3_hand_on_body"]),
+        "skirt_loose": bool(st["skirt_loose"]),
+        "body_comp": int(st["body"]),
+        "band_comp": {k: (None if v is None else int(v)) for k, v in st["dom"].items()},
+        "fingertip_comp": (None if st["fingertip_part"] is None else int(st["fingertip_part"])),
+    }
+
+
+def zone_profile(V, faces, poly_depth=None, fcat=None, f_isl=None, line_mm=DEFAULT_CLUSTER_LINE_MM,
+                 n_bands=10):
+    """按身高均分 n_bands 带，统计每带缺陷载荷（深穿面数 / 最深 mm / 折翻扭面 / 扭面 / UV 岛均值）。
+
+    面归带按面顶点 y 均值（与 polygon 渲染一致，不做定点采样）；返回自下而上 n_bands 行。
+    """
+    ys = V[:, 1]
+    y0, y1 = float(ys.min()), float(ys.max())
+    H = (y1 - y0) or 1.0
+    yc = np.array([float(V[list(f), 1].mean()) for f in faces])
+    bi = np.clip(((yc - y0) / H * n_bands).astype(int), 0, n_bands - 1)
+    rows = []
+    for k in range(n_bands):
+        m = bi == k
+        row = {"band": f"{y0 + k * H / n_bands:.2f}-{y0 + (k + 1) * H / n_bands:.2f}",
+               "polys": int(m.sum())}
+        if poly_depth is not None:
+            row["si_deep_polys"] = int(((poly_depth >= line_mm) & m).sum())
+            row["si_max_mm"] = round(float(poly_depth[m].max()), 1) if m.any() else 0.0
+        else:
+            row["si_deep_polys"] = None
+            row["si_max_mm"] = None
+        if fcat is not None:
+            row["warp90"] = int((((fcat >= 3) & m)).sum())
+            row["bowtie"] = int((((fcat == 5) & m)).sum())
+        else:
+            row["warp90"] = None
+            row["bowtie"] = None
+        if f_isl is not None:
+            row["uv_island_mean"] = round(float(f_isl[m].mean()), 1) if m.any() else None
+        rows.append(row)
+    return rows
 
 
 def compute_uv(V, faces, uv_path):
@@ -400,9 +461,10 @@ def analyze_model(path, label, *, uv_path=None, with_si=True, cluster_line_mm=DE
     V, faces, tris, t2p = si_geom.load_obj_tris(path)
     comp = compute_components(V, faces)
     topo, fcat = compute_topology(V, faces)
+    structure = compute_structure(V, faces, comp["vcomp"], comp["fcomp"], comp["n_comp"])
     res = {"label": label, "path": os.path.abspath(path), "V": V, "F": faces, "tris": tris,
            "fcomp": comp["fcomp"], "n_comp": comp["n_comp"], "comp_share": comp["comp_share"],
-           "comp_order": comp["comp_order"], "topo": topo, "fcat": fcat}
+           "comp_order": comp["comp_order"], "topo": topo, "fcat": fcat, "structure": structure}
     if uv_path and os.path.isfile(uv_path):
         try:
             res.update(compute_uv(V, faces, uv_path))
@@ -419,6 +481,8 @@ def analyze_model(path, label, *, uv_path=None, with_si=True, cluster_line_mm=DE
         res["si"] = None
         res["poly_depth"] = None
         res["clusters"] = []
+    res["zones"] = zone_profile(V, faces, res.get("poly_depth"), fcat, res.get("f_isl"),
+                                line_mm=cluster_line_mm, n_bands=10)
     return res
 
 
@@ -659,6 +723,21 @@ def _comp_colors(n, order):
     return cols
 
 
+def _draw_struct_bands(ax, d, st):
+    """在连通件正视图上叠加 g1_pick 的四条硬裁高度带（同源 BANDS），标出该带主导件号。"""
+    from g1_pick import BANDS
+    H = float(d["V"][:, 1].max()) or 1.0
+    zh = {"foot": "足", "knee": "膝", "skirt": "裙", "chest": "胸"}
+    dom = st.get("band_comp") or {}
+    for nm, (lo, hi) in BANDS.items():
+        ax.axhspan(lo * H, hi * H, color="#111", alpha=0.055, lw=0, zorder=4)
+        cid = dom.get(nm)
+        txt = "%s带→%s" % (zh.get(nm, nm), ("#%d" % cid) if cid is not None else "—")
+        ax.text(0.985, (lo + hi) * 0.5 * H, txt, transform=ax.get_yaxis_transform(),
+                ha="right", va="center", fontsize=6.8, color="#222", zorder=6,
+                bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.72))
+
+
 def fig_components(data, labels, out):
     plt, _ = _pyplot()
     n = len(labels)
@@ -681,10 +760,19 @@ def fig_components(data, labels, out):
             if i == 0:
                 sh = d["comp_share"][d["comp_order"]]
                 top5 = " / ".join(f"{100*x:.1f}%" for x in sh[:5])
+                st = d.get("structure") or {}
+                badge = ""
+                if st:
+                    badge = "\n" + " ".join(
+                        "%s%s" % (nm, "√" if st.get(k) else "×") for nm, k in
+                        (("H1身体整", "H1_body_whole"), ("H2脚独立", "H2_foot_loose"),
+                         ("H3手↔身", "H3_hand_on_body"), ("裙独立", "skirt_loose")))
                 ax.set_title(
                     f"{lab} · front\n连通件 {ncomp}｜最大(灰) {100*sh[0]:.1f}%｜top3 {100*sh[:3].sum():.1f}%\n"
-                    f"top5 面数占比 {top5}",
-                    fontsize=8.6, pad=5)
+                    f"top5 面数占比 {top5}{badge}",
+                    fontsize=8.0, pad=5)
+                if st:
+                    _draw_struct_bands(ax, d, st)
             else:
                 ax.set_title(f"{lab} · back", fontsize=11, pad=2)
     fig.savefig(out, facecolor="white")
@@ -734,6 +822,61 @@ def fig_uv(data, labels, out):
                           ticks=[1, 10, 100, int(vmax)])
         cb.ax.set_yticklabels(["1", "10", "100", f"{int(vmax)}"], fontsize=10)
         cb.set_label("该壳 UV 岛数（对数）", fontsize=11)
+    fig.savefig(out, facecolor="white")
+    plt.close(fig)
+
+
+def fig_zone_matrix(data, labels, out):
+    """高度带 × 版本缺陷载荷矩阵：10 条身高带 × 每版 3 列（深穿面 / 折翻扭面 / 扭面），格内数字为面数。"""
+    plt, matplotlib = _pyplot()
+    from matplotlib.colors import to_rgba
+    metrics = (("si_deep_polys", "深穿面≥线", "Oranges", "#a63603"),
+               ("warp90", "折/翻/扭面", "Reds", "#99000d"),
+               ("bowtie", "扭面", "Purples", "#3f007d"))
+    n = len(labels)
+    nb = len(data[labels[0]].get("zones") or [])
+    if nb == 0:
+        return
+    grid, texts = [], []
+    for lab in labels:
+        rows = data[lab]["zones"]
+        for key, nm, cm, dark in metrics:
+            grid.append([int(r.get(key) or 0) for r in rows])
+            texts.append((lab, nm, cm, dark, key))
+    M = np.asarray(grid, float).T[::-1]           # (nb, n*3)，顶部=最高带
+    bands = [r["band"] for r in data[labels[0]]["zones"]][::-1]
+    rgba = np.ones(M.shape + (4,))
+    vmax = {}
+    for j, (lab, nm, cm, dark, key) in enumerate(texts):
+        vm = max(1.0, float(M[:, j].max()))
+        vmax[j] = vm
+        base = matplotlib.colormaps[cm]
+        for i in range(M.shape[0]):
+            rgba[i, j] = to_rgba(base(0.10 + 0.85 * (M[i, j] / vm)))
+    fig, ax = plt.subplots(figsize=(max(9.0, 0.82 * M.shape[1] + 1.6), 0.48 * nb + 1.9), dpi=130)
+    fig.subplots_adjust(left=0.10, right=0.99, top=0.80, bottom=0.10)
+    ax.imshow(rgba, aspect="auto", interpolation="nearest")
+    for i in range(M.shape[0]):
+        for j in range(M.shape[1]):
+            v = int(M[i, j])
+            dark_bg = M[i, j] / vmax[j] > 0.55
+            ax.text(j, i, str(v), ha="center", va="center", fontsize=7.6,
+                    color=("white" if dark_bg else "#222"))
+    ax.set_yticks(range(nb))
+    ax.set_yticklabels(bands, fontsize=8.5)
+    ax.set_xticks(range(M.shape[1]))
+    ax.set_xticklabels(["%s\n%s" % (lab, nm) for (lab, nm, _cm, _dk, _k) in texts],
+                       fontsize=7.4, rotation=35, ha="right")
+    ax.tick_params(length=0)
+    for k in range(1, n):
+        ax.axvline(3 * k - 0.5, color="white", lw=2.2)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    fig.suptitle("图 6｜高度带 × 版本 · 缺陷载荷矩阵（格内=面数；同指标跨版同色标）",
+                 fontsize=15.5, fontweight="bold", y=0.965)
+    fig.text(0.10, 0.90, "自上而下为身高从头顶到脚底；深穿面=逐多边形 max 穿透≥线深；"
+                         "折/翻/扭面=fcat≥3（含扭面）；扭面=fcat=5",
+             fontsize=9.0, color="#444")
     fig.savefig(out, facecolor="white")
     plt.close(fig)
 
@@ -800,7 +943,7 @@ def _sig(path):
 
 
 def summary_of(d):
-    keep = ("label", "path", "n_comp", "topo", "uv", "si", "clusters", "uv_error")
+    keep = ("label", "path", "n_comp", "topo", "uv", "si", "clusters", "uv_error", "structure", "zones")
     out = {k: d.get(k) for k in keep}
     out["comp_share_top5"] = [float(x) for x in d["comp_share"][d["comp_order"][:5]]]
     return out
@@ -845,7 +988,8 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
     jobs = [("atlas_01_self_intersect_depth.png", lambda p: fig_si(data, labels, p), with_si),
             ("atlas_01b_self_intersect_zoom.png", lambda p: fig_si_zoom(data, labels, p), with_si),
             ("atlas_02_topology_defects.png", lambda p: fig_topo(data, labels, p), True),
-            ("atlas_03_components.png", lambda p: fig_components(data, labels, p), True)]
+            ("atlas_03_components.png", lambda p: fig_components(data, labels, p), True),
+            ("atlas_06_zone_matrix.png", lambda p: fig_zone_matrix(data, labels, p), True)]
     for name, fn, cond in jobs:
         if not cond:
             continue
@@ -882,6 +1026,10 @@ def _render_line(lab, d):
                      f"｜≥{s.get('cluster_line_mm', 5):.0f}mm 可见 {v.get('visible', 0)}/{v.get('pairs', 0)}"
                      f"｜簇 {s.get('clusters_n', 0)}")
     parts.append(f"topo 扭{t.get('bowtie', 0)} 翻{t.get('flipped', 0)} 折{t.get('warp_gt90', 0)}")
+    st = d.get("structure") or {}
+    if st:
+        hflags = ("H1_body_whole", "H2_foot_loose", "H3_hand_on_body", "skirt_loose")
+        parts.append("H1%s H2%s H3%s 裙%s" % tuple("√" if st.get(k) else "×" for k in hflags))
     parts.append(f"件 {d['n_comp']} 最大 {100*d['comp_share'].max():.1f}%")
     if u:
         parts.append(f"UV 岛 {u['islands']} 热点壳 {u['hot_islands']}")
