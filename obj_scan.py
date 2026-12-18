@@ -8,18 +8,18 @@ obj 是文本，numpy 直读 50 万顶点也在 1 s 内。公式与 atlas_batch 
 用法:
   python3 obj_scan.py <filelist.txt> <out.jsonl>
 """
-import sys, os, json
+import sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.topo import components  # noqa
 from core.mesh_scan import count_welded_shells  # noqa: E402
+from proc_io import append_jsonl  # noqa: E402
 
 
 def main():
     lst_p, out_p = sys.argv[1], sys.argv[2]
     paths = [l.strip() for l in open(lst_p, encoding="utf-8") if l.strip()]
-    fh = open(out_p, "a", encoding="utf-8")
 
     for p in paths:
         row = dict(file=p, kind="obj")
@@ -72,8 +72,7 @@ def main():
                        max_shell_share=round(max(sz) / n_u, 4) if len(sz) else 0.0)
         except Exception as ex:
             row["error"] = "%s: %s" % (type(ex).__name__, str(ex)[:80])
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-        fh.flush()
+        append_jsonl(out_p, row)
     print("OBJSCAN done %d" % len(paths))
 
 

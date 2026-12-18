@@ -20,7 +20,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, read_jsonl  # noqa: E402
+from proc_io import append_jsonl, read_json, read_jsonl  # noqa: E402
 
 import json
 import os
@@ -141,10 +141,7 @@ def queue(ev: dict, history=None, lessons_=None, path=None) -> list:
 
 
 def record(path, entry: dict) -> None:
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    append_jsonl(Path(path), entry)
 
 
 def lessons(path) -> list:

@@ -22,7 +22,7 @@ from mathutils import Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 import bindlab  # noqa: E402
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from rigcheck_util import jsonl_line, parse_kv_argv  # noqa: E402
 
 o = parse_kv_argv()
 src = o["src"]
@@ -107,7 +107,7 @@ with open(out_path, "w", encoding="utf-8") as fh:
         except Exception as exc:
             row["err"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        fh.write(jsonl_line(row))
         fh.flush()
         print("PAIR " + json.dumps({k: row.get(k) for k in ("label", "err")} |
                                    {"rot": (row.get("norm") or {}).get("rot_deg"),

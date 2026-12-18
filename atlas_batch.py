@@ -9,7 +9,7 @@
 用法:
   blender -b --factory-startup -P atlas_batch.py -- --list list.txt --out out.jsonl
 """
-import bpy, sys, os, json
+import bpy, sys, os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -18,6 +18,7 @@ from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.mesh_scan import count_welded_shells, mesh_edges  # noqa: E402
+from proc_io import append_jsonl  # noqa: E402
 
 A = _argv()
 lst_p = A[A.index("--list") + 1]
@@ -27,7 +28,6 @@ uv_cap = int(A[A.index("--uv-cap") + 1]) if "--uv-cap" in A else 120000
 no_isl = "--no-uv-islands" in A
 
 paths = [l.strip() for l in open(lst_p, encoding="utf-8") if l.strip()]
-fh = open(out_p, "a", encoding="utf-8")
 done = 0
 for pi, p in enumerate(paths):
     if pi < skip:
@@ -45,7 +45,8 @@ for pi, p in enumerate(paths):
         objs = [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices)]
         if not objs:
             row["error"] = "NO_MESH"
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n"); fh.flush(); continue
+            append_jsonl(out_p, row)
+            continue
 
         P, E, nis, uvlayers, polys = [], [], 0, 0, 0
         off = 0
@@ -109,8 +110,7 @@ for pi, p in enumerate(paths):
                    max_shell_share=round(max(sz) / n_u, 4) if len(sz) else 0.0)
     except Exception as ex:
         row["error"] = "%s: %s" % (type(ex).__name__, str(ex)[:80])
-    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    fh.flush()
+    append_jsonl(out_p, row)
     done += 1
     if done % 10 == 0:
         print("BATCH %d/%d" % (pi + 1, len(paths)))

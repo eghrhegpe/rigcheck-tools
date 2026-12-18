@@ -17,11 +17,10 @@
   可选右栏信息卡（几何表 / 纵坐标分布曲线 / 判据摘要 / 等比线），超行分页 `_p1/_p2`。
 """
 
-from proc_io import read_json  # noqa: E402
+from proc_io import append_jsonl, read_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 import argparse
 import hashlib
-import json
 import os
 import sys
 from datetime import datetime
@@ -635,9 +634,7 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
            "mode": mode, "caller": caller or "sheet.py",
            "out": str(out), "sha": sha, "rows": tiles, "info_w": int(info_w or 0)}
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        append_jsonl(path, row)
     except OSError as e:          # 记账失败不挡出图：图和台账是两份证据，缺一份不该让另一份消失
         print(f"SHEET_USAGE_SKIP {type(e).__name__}: {e}", file=sys.stderr)
 

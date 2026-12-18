@@ -21,7 +21,7 @@ from mathutils import Matrix
 
 from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py）
 import bindlab  # noqa: E402
-from rigcheck_util import parse_kv_argv  # noqa: E402
+from rigcheck_util import jsonl_line, parse_kv_argv  # noqa: E402
 
 o = parse_kv_argv()
 src = o.get("src")
@@ -95,7 +95,7 @@ with open(out_path, "w", encoding="utf-8") as fh:
         except Exception as exc:                     # 单件失败不许打断整批
             row["err"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        fh.write(jsonl_line(row))
         fh.flush()
         sl = row.get("side", {})
         print("SWEEP " + json.dumps({
