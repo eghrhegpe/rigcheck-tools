@@ -288,6 +288,20 @@ class CoreTest(unittest.TestCase):
         self.assertIsNone(af["b"])
 
 
+    def test_map_points_to_polys_and_xcheck_synthetic(self):
+        # 两个分离的四边面；点取各自三角面心 → 映射回对应多边形；远处点 → -1
+        V = np.array([[0, 0, 0], [0.01, 0, 0], [0.01, 0.01, 0], [0, 0.01, 0],
+                      [0.05, 0, 0], [0.06, 0, 0], [0.06, 0.01, 0], [0.05, 0.01, 0]], float)
+        F = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        cs, owner = SA._tri_centroids_mm(V, F)
+        self.assertEqual(len(cs), 4)
+        self.assertEqual(list(owner), [0, 0, 1, 1])
+        pts = np.vstack([cs[0] + [0.2, 0, 0], cs[2] + [0, 0.2, 0], [5000.0, 5000.0, 5000.0]])
+        got = SA._map_points_to_polys(pts, V, F, tol_mm=2.0)
+        self.assertEqual(list(got), [0, 1, -1])
+        self.assertEqual(len(SA._map_points_to_polys(np.zeros((0, 3)), V, F)), 0)
+
+
 class CliTest(unittest.TestCase):
     def test_analyze_crossing_quads_self_intersect(self):
         p = _write(CROSS)
@@ -346,6 +360,9 @@ class CliTest(unittest.TestCase):
         self.assertIn("pareto", rk)
         self.assertIn("si_max_mm", rk["winners"])
         self.assertNotIn("uv_islands", [m["key"] for m in rk["metrics"]])  # 无 UV 不进排名
+        # 默认 --xcheck off：不得凭空写对拍文件/段落
+        self.assertFalse(os.path.exists(os.path.join(out, "atlas_crosscheck.json")))
+        self.assertNotIn("### 2c", rep)
         with open(os.path.join(out, "atlas_faces.json"), encoding="utf-8") as fh:
             af = json.load(fh)
         self.assertEqual(af["line_mm"], 0.5)
@@ -353,6 +370,31 @@ class CliTest(unittest.TestCase):
         self.assertGreaterEqual(len(va_rows), 1)
         self.assertEqual(va_rows, sorted(va_rows, key=lambda x: (-x[1], x[0])))  # 深度降序
         self.assertEqual(af["vb"]["deep_ge_line"], [])
+
+    def test_cli_xcheck_pml_if_available(self):
+        try:
+            import pymeshlab  # noqa: F401
+        except ImportError:
+            self.skipTest("pymeshlab 未安装；--xcheck pml 为可选功能")
+        a = _write(CROSS, "va.obj")
+        b = _write(CUBE, "vb.obj")
+        out = tempfile.mkdtemp()
+        rc = SA.main([a, b, "--out", out, "--labels", "va,vb", "--cluster-line-mm", "0.5",
+                      "--xcheck", "pml"])
+        self.assertEqual(rc, 0)
+        import json
+        with open(os.path.join(out, "atlas_crosscheck.json"), encoding="utf-8") as fh:
+            xc = json.load(fh)
+        self.assertEqual(xc["tool"], "pymeshlab.compute_selection_by_self_intersections_per_face")
+        self.assertEqual(xc["line_mm"], 0.5)
+        self.assertIsNotNone(xc["va"])
+        self.assertGreaterEqual(xc["va"]["inter_ge_line"], 1)
+        self.assertAlmostEqual(xc["va"]["recall_ge_line"], 1.0, places=2)  # 交叉夹具应被 PML 全部确认
+        self.assertIn("ext_zero_faces", xc["va"])
+        with open(os.path.join(out, "atlas_report.md"), encoding="utf-8") as fh:
+            rep = fh.read()
+        self.assertIn("### 2c 外部对拍", rep)
+        self.assertIn("atlas_crosscheck.json", rep)
 
     def test_cli_missing_model_rc2(self):
         out = tempfile.mkdtemp()

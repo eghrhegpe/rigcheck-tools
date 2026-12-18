@@ -39,7 +39,7 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
     python _rigcheck/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR
         [--labels v1,v2,...] [--uv-dir UVGEN_DIR] [--reuse] [--no-si]
         [--cluster-line-mm 5] [--radius-mm 10] [--dirs 8] [--json PATH] [--title 资产名]
-        [--ref LABEL] [--match-mm 15]
+        [--ref LABEL] [--match-mm 15] [--xcheck off|pml]
 
 产物（OUTDIR）：`atlas_00_overview.png`、`atlas_01_self_intersect_depth.png`、
 `atlas_01b_self_intersect_zoom.png`、`atlas_02_topology_defects.png`、
@@ -47,6 +47,7 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
 `atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）、
 `atlas_report.md`（同批读数的文字版摘要：维度排名/帕累托 + 分维度表 + 相对基准空间差异 + 热点带 + Top 簇 + 图索引）、
 `atlas_ranking.json`、`atlas_faces.json`（每版 ≥线深穿多边形索引 [poly, depth_mm] + 簇清单，供 Blender 按索引选中复核）、
+`atlas_crosscheck.json`（仅 `--xcheck pml`：PyMeshLab 自相交面选择核验 recall / 深度构成 / 深度=0 贴面面号）、
 `atlas_07_diff_vs_ref.png`（各版相对 `--ref` 的深穿面空间差异，面心最近邻容差 `--match-mm`）；
 缓存 `OUTDIR/_cache/<label>.pkl`。`--title` 给资产/批次名，写进每张图标题与报告大标题。
 """
@@ -1134,6 +1135,100 @@ def _b(flag):
     return "√" if flag else "×"
 
 
+def _tri_centroids_mm(V, faces):
+    """OBJ 扇形三角化后的三角面心（mm）与所属多边形索引。"""
+    Vm = np.asarray(V, float) * 1000.0
+    cs, owner = [], []
+    for i, f in enumerate(faces):
+        for k in range(1, len(f) - 1):
+            cs.append((Vm[f[0]] + Vm[f[k]] + Vm[f[k + 1]]) / 3.0)
+            owner.append(i)
+    if not cs:
+        return np.zeros((0, 3), float), np.zeros(0, int)
+    return np.asarray(cs, float), np.asarray(owner, int)
+
+
+def _map_points_to_polys(points_mm, V, faces, tol_mm=2.0):
+    """把外部检测给出的面心点（mm）映射回最近的面心所属多边形（网格哈希，容差 tol_mm；未命中 -1）。"""
+    pts = np.asarray(points_mm, float)
+    if pts.size == 0:
+        return np.zeros(0, int)
+    cs, owner = _tri_centroids_mm(V, faces)
+    cell = max(float(tol_mm), 1e-6)
+    grid = {}
+    for i, c in enumerate(cs):
+        grid.setdefault((int(np.floor(c[0] / cell)), int(np.floor(c[1] / cell)), int(np.floor(c[2] / cell))), []).append(i)
+    out = np.full(len(pts), -1, int)
+    tol2 = float(tol_mm) ** 2
+    for k, p in enumerate(pts):
+        kx, ky, kz = int(np.floor(p[0] / cell)), int(np.floor(p[1] / cell)), int(np.floor(p[2] / cell))
+        best, bd = -1, tol2
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in grid.get((kx + dx, ky + dy, kz + dz), ()):
+                        d2 = float(np.sum((cs[j] - p) ** 2))
+                        if d2 <= bd:
+                            bd, best = d2, j
+        if best >= 0:
+            out[k] = int(owner[best])
+    return out
+
+
+def crosscheck_pml(models, labels, data, line_mm=DEFAULT_CLUSTER_LINE_MM, match_mm=2.0):
+    """可选外部对拍：PyMeshLab 自相交面选择 vs 本工具逐多边形深度（只读，不改任何读数）。
+
+    PyMeshLab 在三角化网格上给出「是否相交」的面集（无深度概念）；映射回本工具多边形后统计：
+    ≥line 深穿面的外部确认率 recall、任意相交面 recall、IoU(any)、外部判交面的深度构成与深度=0 的贴面面号。
+    未安装 pymeshlab 时抛 RuntimeError（由调用方决定降级或报错）。
+    """
+    try:
+        import pymeshlab as ml
+    except ImportError as ex:
+        raise RuntimeError("未安装 pymeshlab（pip install pymeshlab）；可去掉 --xcheck pml 继续") from ex
+    out = {"tool": "pymeshlab.compute_selection_by_self_intersections_per_face",
+           "line_mm": float(line_mm), "match_mm": float(match_mm)}
+    for path, lab in zip(models, labels):
+        d = data[lab]
+        pd = d.get("poly_depth")
+        if pd is None:
+            out[lab] = None
+            continue
+        ms = ml.MeshSet()
+        ms.load_new_mesh(path)
+        ms.compute_selection_by_self_intersections_per_face()
+        m = ms.current_mesh()
+        sel = m.face_selection_array()
+        fi = m.face_matrix()
+        vv = m.vertex_matrix()
+        idx = np.where(sel)[0]
+        cen = vv[fi[idx]].mean(axis=1) * 1000.0 if idx.size else np.zeros((0, 3))
+        polys = _map_points_to_polys(cen, d["V"], d["F"], tol_mm=match_mm)
+        valid = polys >= 0
+        ext = np.zeros(len(d["F"]), bool)
+        ext[polys[valid]] = True
+        ours_any = pd > 0.0
+        ours5 = pd >= float(line_mm)
+        inter_any = int((ext & ours_any).sum())
+        inter5 = int((ext & ours5).sum())
+        n5 = int(ours5.sum())
+        nany = int(ours_any.sum())
+        zero = ext & (pd == 0.0)
+        out[lab] = {
+            "n_polys": int(len(d["F"])), "n_sel_tris": int(idx.size), "n_mapped_tris": int(valid.sum()),
+            "n_ext_polys": int(ext.sum()),
+            "n_ours_ge_line": n5, "n_ours_any": nany,
+            "inter_ge_line": inter5, "inter_any": inter_any,
+            "recall_ge_line": round(inter5 / n5, 4) if n5 else None,
+            "recall_any": round(inter_any / nany, 4) if nany else None,
+            "iou_any": round(inter_any / max(1, int((ext | ours_any).sum())), 4),
+            "ext_shallow": int((ext & (pd > 0.0) & (pd < float(line_mm))).sum()),
+            "ext_zero_depth": int(zero.sum()),
+            "ext_zero_faces": sorted(int(i) for i in np.where(zero)[0]),
+        }
+    return out
+
+
 def write_faces_index(data, labels, out, line_mm=DEFAULT_CLUSTER_LINE_MM):
     """导出 `atlas_faces.json`：每版 ≥line 深穿多边形索引 + 最深 mm（按深度降序）、≥20mm 子集与簇清单。
 
@@ -1163,7 +1258,7 @@ def write_faces_index(data, labels, out, line_mm=DEFAULT_CLUSTER_LINE_MM):
     return dst
 
 
-def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None):
+def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None, xcheck=None):
     """把同一批数值写成可读的 atlas_report.md（图的文字版摘要，便于贴说明/评审引用）。"""
     from proc_io import atomic_write_text
     d0 = data[labels[0]]
@@ -1261,6 +1356,27 @@ def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None
                          f"{df['removed']} | {at} | {rt} | "
                          f"{'—' if df['delta_pairs'] is None else format(df['delta_pairs'], '+d')} | "
                          f"{'—' if df['delta_max_mm'] is None else format(df['delta_max_mm'], '+.1f')} |")
+        lines.append("")
+
+    # 2c optional external crosscheck
+    if xcheck:
+        line = float(xcheck.get("line_mm", si0.get("cluster_line_mm", DEFAULT_CLUSTER_LINE_MM)))
+        lines.append("### 2c 外部对拍（PyMeshLab 自相交面选择，机械对照；详见 `atlas_crosscheck.json`）")
+        lines.append("")
+        lines.append("外部工具只给「是否相交」（含贴面/零穿透），没有深度；看的是我方 ≥线深穿面的外部确认率与外部判交面的深度构成。")
+        lines.append("")
+        lines.append(f"| 版本 | 外部判交面（三角→多边形） | 我方 ≥{line:g}mm 面被确认 | recall(≥{line:g}mm) | recall(任意相交) | IoU(任意) | 判交→≥{line:g} / 0–{line:g} / =0 |")
+        lines.append("|---|---|---|---|---|---|---|")
+        for lab in labels:
+            x = xcheck.get(lab)
+            if not x:
+                lines.append(f"| {lab} | — | — | — | — | — | — |")
+                continue
+            r5 = "—" if x["recall_ge_line"] is None else f"{x['recall_ge_line'] * 100:.1f}%"
+            ra = "—" if x["recall_any"] is None else f"{x['recall_any'] * 100:.1f}%"
+            lines.append(f"| {lab} | {x['n_ext_polys']}（{x['n_sel_tris']}→{x['n_mapped_tris']}） | "
+                         f"{x['inter_ge_line']}/{x['n_ours_ge_line']} | {r5} | {ra} | {x['iou_any']} | "
+                         f"{x['inter_ge_line']} / {x['ext_shallow']} / {x['ext_zero_depth']} |")
         lines.append("")
 
     # 3 topo
@@ -1403,7 +1519,7 @@ def summary_of(d):
 
 def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, with_si=True,
         cluster_line_mm=DEFAULT_CLUSTER_LINE_MM, radius_mm=DEFAULT_RADIUS_MM, dirs_n=DEFAULT_DIRS,
-        eps=DEFAULT_EPS, cache_dir=None, title="", ref=None, match_mm=15.0):
+        eps=DEFAULT_EPS, cache_dir=None, title="", ref=None, match_mm=15.0, xcheck="off"):
     os.makedirs(out, exist_ok=True)
     cache_dir = cache_dir or os.path.join(out, "_cache")
     os.makedirs(cache_dir, exist_ok=True)
@@ -1450,13 +1566,20 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
     ranking = rank_models(data, labels, line_mm=cluster_line_mm)
     write_json(os.path.join(out, "atlas_ranking.json"), ranking, indent=1)
     write_faces_index(data, labels, out, line_mm=cluster_line_mm)
+    failed = []
+    xcheck_res = None
+    if xcheck == "pml":
+        try:
+            xcheck_res = crosscheck_pml(models, labels, data, line_mm=cluster_line_mm)
+            write_json(os.path.join(out, "atlas_crosscheck.json"), xcheck_res, indent=1)
+        except Exception as ex:  # noqa: BLE001
+            failed.append(f"atlas_crosscheck.json: {type(ex).__name__}: {ex}")
     try:
-        write_report(data, labels, out, title, diffs=(diffs or None), ref=ref, ranking=ranking)
+        write_report(data, labels, out, title, diffs=(diffs or None), ref=ref, ranking=ranking, xcheck=xcheck_res)
     except Exception as ex:  # noqa: BLE001
         print(f"selection_atlas: atlas_report.md 生成失败（{type(ex).__name__}: {ex}）", file=sys.stderr)
 
     # 出图（任一幅失败不拖垮其它幅；返回失败列表）
-    failed = []
     jobs = [("atlas_01_self_intersect_depth.png", lambda p: fig_si(data, labels, p, title), with_si),
             ("atlas_01b_self_intersect_zoom.png", lambda p: fig_si_zoom(data, labels, p, title=title), with_si),
             ("atlas_02_topology_defects.png", lambda p: fig_topo(data, labels, p, title), True),
@@ -1531,6 +1654,8 @@ def main(argv=None):
     ap.add_argument("--title", default="", help="资产/批次名，写进每张图标题与 atlas_report.md（缺省不前缀）")
     ap.add_argument("--ref", default="", help="空间差异对照的基准版标签（缺省第一个 label）；影响 atlas_07 与报告 2b")
     ap.add_argument("--match-mm", type=float, default=15.0, help="跨版深穿面心最近邻匹配容差 mm（默认 15）")
+    ap.add_argument("--xcheck", choices=("off", "pml"), default="off",
+                    help="可选外部对拍：pml=用 PyMeshLab 自相交面选择核验（需已装 pymeshlab；写 atlas_crosscheck.json 与报告 2c）")
     a = ap.parse_args(argv)
 
     models = [os.path.abspath(m) for m in a.models]
@@ -1554,7 +1679,7 @@ def main(argv=None):
                                 uv_suffix=a.uv_suffix, reuse=a.reuse, with_si=not a.no_si,
                                 cluster_line_mm=a.cluster_line_mm, radius_mm=a.radius_mm,
                                 dirs_n=a.dirs, eps=a.eps, title=a.title,
-                                ref=(a.ref or None), match_mm=a.match_mm)
+                                ref=(a.ref or None), match_mm=a.match_mm, xcheck=a.xcheck)
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)) or ".", exist_ok=True)
         from proc_io import write_json
@@ -1565,6 +1690,17 @@ def main(argv=None):
         print("  簇 %s 对%d 最深%.1fmm %s seen(%.2f=%s)" % (
             c["cid"], c["pairs"], c["depth_max_mm"], c["band"], c["seen_ratio"],
             "可见" if c["visible"] else "隐藏"))
+    xc_p = os.path.join(os.path.abspath(a.out), "atlas_crosscheck.json")
+    if a.xcheck != "off" and os.path.isfile(xc_p):
+        try:
+            import json
+            with open(xc_p, encoding="utf-8") as fh:
+                xc = json.load(fh)
+            parts = [f"{lab}: recall≥线 {x['recall_ge_line'] if x and x['recall_ge_line'] is not None else '—'}"
+                     for lab, x in xc.items() if isinstance(x, dict)]
+            print("外部对拍（PyMeshLab）: " + " | ".join(parts))
+        except Exception as ex:  # noqa: BLE001
+            print(f"selection_atlas: 对拍摘要读取失败（{type(ex).__name__}）", file=sys.stderr)
     print("图 → %s" % os.path.abspath(a.out))
     if failed:
         print("以下图幅失败（不静默）：")
