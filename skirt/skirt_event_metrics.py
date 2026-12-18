@@ -4,6 +4,9 @@
 全场景 recall 保留但标 `reference_only`。
 Precision 一律 `NOT_ESTABLISHED`（负样本范围尚不具代表性，用户裁决）。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 
 SCHEMA = "skirt_event_metrics/1"
@@ -17,8 +20,8 @@ def main(argv=None):
     ap.add_argument("--event-eval", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    elig = json.loads(open(a.eligibility, encoding="utf-8").read())
-    ev = json.loads(open(a.event_eval, encoding="utf-8").read())
+    elig = read_json(a.eligibility)
+    ev = read_json(a.event_eval)
     status = {e["event_id"]: e["eligibility_status"] for e in elig["events"]}
     eligible = [e for e in elig["events"] if e["eligibility_status"] == "ELIGIBLE"]
     out_of_scope = [e for e in elig["events"] if e["eligibility_status"] == "OUT_OF_SCOPE"]

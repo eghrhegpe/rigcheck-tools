@@ -23,6 +23,7 @@ from mathutils import Vector, Quaternion
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_core as core  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
@@ -52,7 +53,7 @@ def main(argv):
     ap.add_argument("--legbones", default="DEF-thigh.L,DEF-shin.L,DEF-foot.L,DEF-toe.L,"
                                           "DEF-thigh.R,DEF-shin.R,DEF-foot.R,DEF-toe.R")
     a = ap.parse_args(argv)
-    cfg = json.loads(open(a.config, encoding="utf-8").read())
+    cfg = read_json(a.config)
     if cfg.get("status") != "FROZEN":
         raise SystemExit("负样本规则未冻结：%s" % cfg.get("status"))
     margin = float(cfg["margin_mm"])

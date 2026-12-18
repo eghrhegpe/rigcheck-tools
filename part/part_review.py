@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
 
@@ -188,9 +189,9 @@ def main(argv=None) -> int:
         return 0
     path = argv[0]
     rec_path = argv[argv.index("--reconciled") + 1] if "--reconciled" in argv else None
-    rec = json.loads(Path(rec_path).read_text(encoding="utf-8")) if rec_path else None
+    rec = read_json(Path(rec_path)) if rec_path else None
     if "--check" in argv:
-        proxy = json.loads(Path(path).read_text(encoding="utf-8"))
+        proxy = read_json(Path(path))
         obj = str(Path.cwd() / proxy["asset"]["source_path"])
         probs = check_proxy(proxy, obj, rec)
         if probs:

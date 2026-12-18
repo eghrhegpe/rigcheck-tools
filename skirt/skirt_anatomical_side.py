@@ -10,6 +10,9 @@
   · 证据不足时允许 `UNKNOWN`，不得强判 LEFT/RIGHT；
   · 历史 36 格不改名、不覆盖：旧记录只通过 `supersedes` 指向新身份。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import hashlib
 import json
 
@@ -130,7 +133,7 @@ def proxy_anatomical_side(table, mesh_name):
 
 
 def load(path):
-    d = json.loads(open(path, encoding="utf-8").read())
+    d = read_json(path)
     if d.get("schema") != SCHEMA:
         raise SideError("BAD_SCHEMA", str(d.get("schema")))
     _validate(d)

@@ -2,6 +2,9 @@
 
 只改资格，不改几何、不重跑三家族质量排序：本轮交付的是**分母定义**，不是新的误覆盖率结论。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import sys
 
@@ -34,8 +37,8 @@ def main(argv=None):
     ap.add_argument("--reachability", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    neg = json.loads(open(a.negatives, encoding="utf-8").read())
-    rch = json.loads(open(a.reachability, encoding="utf-8").read())
+    neg = read_json(a.negatives)
+    rch = read_json(a.reachability)
     if rch.get("status") != "FROZEN":
         raise SystemExit("可达域未冻结")
     concrete = set(tuple(c) for c in rch["concrete"])

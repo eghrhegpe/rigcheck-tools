@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 from limb_geom import side_of
-from proc_io import git_out  # legacy import path
+from proc_io import git_out, read_json  # legacy import path
 
 
 def mesh_children(arm):
@@ -877,10 +877,8 @@ def git_run(repo, *args, timeout=30):
 
 def read_json_or(p, default=None):
     """宽容读 JSON：读不了 / 解析失败一律给 default，不抛。"""
-    import json as _json
-    from pathlib import Path as _P
     try:
-        return _json.loads(_P(p).read_text(encoding="utf-8"))
+        return read_json(p)
     except (OSError, ValueError):
         return default
 

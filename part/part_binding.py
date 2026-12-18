@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
@@ -120,11 +121,11 @@ def main(argv=None) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
-    plan = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    rec = json.loads(Path(argv[argv.index("--reconciled") + 1]).read_text(encoding="utf-8"))
+    plan = read_json(Path(argv[0]))
+    rec = read_json(Path(argv[argv.index("--reconciled") + 1]))
     man = None
     if "--manifest" in argv:
-        man = json.loads(Path(argv[argv.index("--manifest") + 1]).read_text(encoding="utf-8"))
+        man = read_json(Path(argv[argv.index("--manifest") + 1]))
     print(gate_text(plan, rec, man))
     return 0 if not validate_binding_plan(plan, rec, man) else 1
 

@@ -741,7 +741,7 @@ def _load_facts() -> None:
     if _FACTS:
         return
     try:
-        _FACTS.update(json.loads(_facts_path().read_text(encoding="utf-8")))
+        _FACTS.update(read_json(_facts_path()))
     except (OSError, ValueError) as e:
         # 缓存读不了只是「本轮重算」，不是判据失效——但要说出来，否则缓存坏了永远静默全量
         print(f"docgen/ast_facts：缓存读不了，本轮重算（{e.__class__.__name__}: {e}）", file=sys.stderr)

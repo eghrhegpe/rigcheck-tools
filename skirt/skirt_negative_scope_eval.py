@@ -8,6 +8,9 @@
 所有权重方案在 `configs/skirt_negative_scope.json` 里先于代理结果冻结。
 全部结果标 `DIAGNOSTIC_ONLY`：负样本代表性尚未被证明。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 
 import numpy as np
@@ -42,9 +45,9 @@ def main(argv=None):
     ap.add_argument("--mesh-candidates", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    neg = json.loads(open(a.negatives, encoding="utf-8").read())
-    spec = json.loads(open(a.pose_spec, encoding="utf-8").read())
-    cand = json.loads(open(a.mesh_candidates, encoding="utf-8").read())
+    neg = read_json(a.negatives)
+    spec = read_json(a.pose_spec)
+    cand = read_json(a.mesh_candidates)
     caps = [c for c in spec["proxies"] if c["type"] == "capsule"]
 
     samples = neg["samples"]

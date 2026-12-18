@@ -12,6 +12,7 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import read_json  # noqa: E402
 
 import riglib
 
@@ -95,7 +96,7 @@ def main() -> int:
     ap.add_argument("--only", default="", help="逗号分隔视角，覆盖 spec.views（诊断用）")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     t0 = time.time()
-    spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+    spec = read_json(Path(a.spec))
     size = a.size or int(spec.get("size", 512))
     res = tuple(int(x) for x in (spec.get("res") or (size, size)))
     views = [v for v in (a.only.split(",") if a.only else spec.get("views", ["front"])) if v]

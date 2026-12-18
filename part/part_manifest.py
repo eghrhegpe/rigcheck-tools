@@ -28,6 +28,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))        # 仓库根（rigcheck_util）
+from proc_io import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (ensure_utf8_stdio, load_obj_faces,  # noqa: E402
                            repo_rel, uf_find, uf_union, WELD_TOL_DIGITS)
@@ -247,7 +248,7 @@ def main(argv=None) -> int:
     if "--out" in argv:
         out = argv[argv.index("--out") + 1]
     if do_check:
-        man = json.loads(Path(path).read_text(encoding="utf-8"))
+        man = read_json(Path(path))
         obj = None
         if len(argv) > 1 and not argv[1].startswith("--"):
             obj = argv[1]

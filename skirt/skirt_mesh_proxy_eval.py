@@ -8,6 +8,9 @@
 
 接触容差 `TOL_MM = 10.0` 是**声明值**（布料厚度量级），不按读数调；另附 tol=0 对照。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import time
 
@@ -74,9 +77,9 @@ def main(argv=None):
     ap.add_argument("--negatives", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    cand = json.loads(open(a.candidates, encoding="utf-8").read())
-    truth = json.loads(open(a.frozen_truth, encoding="utf-8").read())
-    neg = json.loads(open(a.negatives, encoding="utf-8").read())
+    cand = read_json(a.candidates)
+    truth = read_json(a.frozen_truth)
+    neg = read_json(a.negatives)
 
     pts = truth["points"]
     P_truth = np.array([p["world_position"] for p in pts], dtype=float) * 1000.0

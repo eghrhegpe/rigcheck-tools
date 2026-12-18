@@ -10,6 +10,9 @@
 Precision 规则：预测命中为 0 时分母无效 → None，不许用「零 FP」伪造高精度。
 容差：TOL 为声明值；另附 5/10/20 mm 敏感性，保留原始距离，不挑最好看的那个当正式值。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 
 import numpy as np
@@ -38,10 +41,10 @@ def main(argv=None):
     ap.add_argument("--negatives", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    ev = json.loads(open(a.events, encoding="utf-8").read())
-    spec = json.loads(open(a.pose_spec, encoding="utf-8").read())
-    cand = json.loads(open(a.mesh_candidates, encoding="utf-8").read())
-    neg = json.loads(open(a.negatives, encoding="utf-8").read())
+    ev = read_json(a.events)
+    spec = read_json(a.pose_spec)
+    cand = read_json(a.mesh_candidates)
+    neg = read_json(a.negatives)
     caps = [c for c in spec["proxies"] if c["type"] == "capsule"]
     events = ev["points"]
     P = np.array([e["crossing_position"] for e in events], dtype=float) * 1000.0 if events else np.zeros((0, 3))

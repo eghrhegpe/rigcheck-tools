@@ -16,6 +16,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_core as core  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
@@ -42,8 +43,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     apply_names(L, bpy, a.objs.split(","), a.legs.split(","), a.legbones.split(","))
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
-    audit = json.loads(open(a.audit, encoding="utf-8").read())
+    truth = read_json(a.truth)
+    audit = read_json(a.audit)
     uncovered = {r["sample_id"] for r in audit["miss_audit"] if not r["covered_by_any"]}
     pos = {p["sample_id"]: p["world_position"] for p in truth["points"]}
 
@@ -74,7 +75,7 @@ def main(argv=None):
 
     posed = {}
     if a.spec:
-        spec = json.loads(open(a.spec, encoding="utf-8").read())
+        spec = read_json(a.spec)
         for c in spec.get("proxies", []):
             bone = c.get("proxy_driver_bone") or c.get("bone")
             pbb = L.arm.pose.bones.get(bone)

@@ -54,8 +54,7 @@ def ours_owner_audit():
     import re
     wh = {}
     if (BAND / "ours_weight_hist.json").exists():
-        wh = {r["asset"]: r for r in json.loads(
-            (BAND / "ours_weight_hist.json").read_text(encoding="utf-8"))}
+        wh = {r["asset"]: r for r in read_json(BAND / "ours_weight_hist.json")}
     out = {}
     for f in sorted((BAND / "ours_attr").glob("*.owner.txt")):
         a = f.name[:-len(".owner.txt")]
@@ -97,7 +96,7 @@ def core_channel(path, tris):
     返回 (密度, 跑的 core 姿态数, 其中 FAIL 姿态数)——FAIL 率是与 PMX 带同协议、
     最干净的可比项（同 48 姿态集、同为 gate 判定），比密度值少受面密度/gate 混叠。
     """
-    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    d = read_json(Path(path))
     sel = [n for n in (d.get("named_poses") or []) if n.get("pose") in CORE_POSES]
     if not sel or not tris:
         return None, len(sel), 0
@@ -114,7 +113,7 @@ def core_band():
          不掺面密度），作为主判据。
     PMX 侧 tris 取 manifest 往返场景，自家取 status.json（与 e/ktri/pose 列同源）。
     """
-    mf = json.loads((BAND / "manifest.json").read_text(encoding="utf-8"))
+    mf = read_json(BAND / "manifest.json")
     pmx_dens, pmx_fail, pmx_runs = [], [], []
     for key, rec in mf["items"].items():
         if rec.get("status") != "done":
@@ -129,7 +128,7 @@ def core_band():
             pmx_runs.append(n)
     per_asset, ours_dens, ours_fail, ours_runs = {}, [], [], []
     st = {a.get("dir"): a.get("tri") for a in
-          json.loads((HERE / "reports" / "status.json").read_text(encoding="utf-8")).get("assets", [])}
+          read_json(HERE / "reports" / "status.json").get("assets", [])}
     for f in sorted(BAND.glob("ours_*.probe.json")):
         a = f.name[len("ours_"):-len(".probe.json")]
         v, n, fail = core_channel(f, st.get(a) or 0)
@@ -216,7 +215,7 @@ def md_tables(band, rows, ours, old4, ours_caliber=None):
 def ours_same_caliber():
     """读 ours_*.probe.json（自家交付 GLB 同口径复测），与 PMX 带同一口径。"""
     tri = {a.get("dir"): a.get("tri") for a in
-           json.loads((HERE / "reports" / "status.json").read_text(encoding="utf-8")).get("assets", [])}
+           read_json(HERE / "reports" / "status.json").get("assets", [])}
     rows = []
     for f in sorted(BAND.glob("ours_*.probe.json")):
         d = read_json(f)
@@ -238,7 +237,7 @@ def ours_same_caliber():
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
-    mf = json.loads((BAND / "manifest.json").read_text(encoding="utf-8"))
+    mf = read_json(BAND / "manifest.json")
     rows = []
     for key, rec in mf["items"].items():
         if rec.get("status") != "done":

@@ -332,7 +332,7 @@ def render_views(obj, rec, out_dir, width=900, height=840):
     rec_file.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
     _run_script(RENDER_SCRIPT, [str(Path(obj).resolve()), str(rec_file.resolve()),
                                 str(out.resolve()), width, height], "RENDER_DONE")
-    return json.loads((out / "render_meta.json").read_text(encoding="utf-8"))
+    return read_json(out / "render_meta.json")
 
 
 def main(argv=None) -> int:
@@ -348,7 +348,7 @@ def main(argv=None) -> int:
 
     manifest = None
     if opt("--manifest"):
-        manifest = json.loads(Path(opt("--manifest")).read_text(encoding="utf-8"))
+        manifest = read_json(Path(opt("--manifest")))
     dump = dump_topology(obj, float(opt("--weld-mm", PM.WELD_MM)))
     checks = compare(obj, dump, manifest, int(opt("--sample", 100)), int(opt("--seed", 20261214)))
     bad = [c for c in checks if not c["ok"]]
@@ -358,7 +358,7 @@ def main(argv=None) -> int:
            "weld_mm": dump["shells"]["weld_mm"], "checks": checks,
            "verdict": "PASS" if not bad else "FAIL"}
     if opt("--render"):
-        rec = json.loads(Path(opt("--reconciled")).read_text(encoding="utf-8"))
+        rec = read_json(Path(opt("--reconciled")))
         meta = render_views(obj, rec["regions"] and rec, opt("--render"))
         rep["render"] = meta
         print(f"[render] {len(meta['views'])} 视图 → {opt('--render')}")

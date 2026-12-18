@@ -7,6 +7,9 @@
     （当前代理只声明表面覆盖能力，不给它伪造深埋 Recall，也不记 0）；
   · DEEP_MM 敏感性（20/30/50）——阈值是声明常量，敏感性只是让裁决者看见它有多敏感。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 
 import skirt_truth_tags as T
@@ -22,8 +25,8 @@ def main(argv=None):
     ap.add_argument("--coverage", required=True, help="posed 重算证据（含 per_point 或 posed.matrix）")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    audit = json.loads(open(a.audit, encoding="utf-8").read())
-    cov = json.loads(open(a.coverage, encoding="utf-8").read())
+    audit = read_json(a.audit)
+    cov = read_json(a.coverage)
 
     per = {r["sample_id"]: r for r in cov.get("per_point") or cov["posed"].get("per_point", [])}
     if not per:

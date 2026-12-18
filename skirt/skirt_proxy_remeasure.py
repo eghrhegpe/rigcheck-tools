@@ -15,6 +15,9 @@
   · Precision 不再用 waist 主导的混合分母冒充整体，按代理作用域分区报告，
     waist 单列 over-coverage 并明确「不属于肢体代理精度」。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import hashlib
 import json
 
@@ -106,10 +109,10 @@ def main(argv=None):
     ap.add_argument("--driver-side", default=None)
     ap.add_argument("--supersedes", default="baselines/skirt_proxy_coverage_card2_flex50L_f30.json")
     a = ap.parse_args(argv)
-    rest = json.loads(open(a.rest_spec, encoding="utf-8").read())
-    posed = json.loads(open(a.posed_spec, encoding="utf-8").read())
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
-    neg = json.loads(open(a.negatives, encoding="utf-8").read()) if a.negatives else None
+    rest = read_json(a.rest_spec)
+    posed = read_json(a.posed_spec)
+    truth = read_json(a.truth)
+    neg = read_json(a.negatives) if a.negatives else None
 
     pb = _check_pose(truth, posed)
     radius = _check_radius(rest, posed)

@@ -20,6 +20,7 @@ import bpy
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
@@ -52,7 +53,7 @@ def main(argv):
     if a.objs:
         apply_names(L, bpy, a.objs.split(","), a.legs.split(",") if a.legs else [],
                     a.legbones.split(",") if a.legbones else None)
-    posed = json.loads(open(a.pose_spec, encoding="utf-8").read())
+    posed = read_json(a.pose_spec)
     pb = posed["pose_binding"]
 
     from mathutils import Vector, Quaternion

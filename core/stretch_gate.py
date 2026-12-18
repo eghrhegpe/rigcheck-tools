@@ -215,8 +215,8 @@ def main(argv=None) -> int:
     ap.add_argument("--config", default=None)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    base = json.loads(Path(a.baseline).read_text(encoding="utf-8"))
-    cur = json.loads(Path(a.current).read_text(encoding="utf-8"))
+    base = read_json(Path(a.baseline))
+    cur = read_json(Path(a.current))
     res = classify(base, cur, load_config(a.config))
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))

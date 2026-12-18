@@ -11,6 +11,9 @@
 
 体积按解析公式 πr²L + 4/3πr³ 计；「误覆盖」= 候选在膝以外区域（waist/thigh/hip）命中的负样本数。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import math
 
@@ -37,10 +40,10 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--driver-side", default="RIGHT")
     a = ap.parse_args(argv)
-    posed = json.loads(open(a.pose_spec, encoding="utf-8").read())
-    cand = json.loads(open(a.candidates, encoding="utf-8").read())
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
-    neg = json.loads(open(a.negatives, encoding="utf-8").read())
+    posed = read_json(a.pose_spec)
+    cand = read_json(a.candidates)
+    truth = read_json(a.truth)
+    neg = read_json(a.negatives)
     base_caps = [c for c in posed["proxies"] if c["type"] == "capsule"]
     base_vol = sum(volume_mm3(c) for c in base_caps)
     neg_pts = [n for n in neg["points"] if n.get("validity", "VALID") == "VALID"]

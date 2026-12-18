@@ -18,6 +18,9 @@
     draft_unlocked  engine/params 里有 null：可以存档，不能当基线
     locked          全部字段非 null 且有 fingerprint：可作为物理工况身份引用
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -93,7 +96,7 @@ def main():
     if not a.check:
         print("ERROR 需要 --check <doc.json>")
         return 2
-    doc = json.loads(open(a.check, encoding="utf-8").read())
+    doc = read_json(a.check)
     problems, gaps = validate(doc)
     res = {"schema": SCHEMA, "ok": not problems, "problems": problems,
            "null_fields": gaps, "fingerprint": fingerprint(doc),

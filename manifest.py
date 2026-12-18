@@ -1212,8 +1212,7 @@ def _mode_backfill_verdict(args, probe):
     """
     if probe is None:
         _die("--backfill-verdict 需要 --probe（真值来自探针 all_poses 全量）")
-    with open(args.out, encoding="utf-8") as f:
-        doc = json.loads(f.read())
+    doc = read_json(args.out)
     dp = (doc.get("checks") or {}).get("deform_probe")
     if not dp:
         _die(f"{args.out} 没有 checks.deform_probe 段：先跑 deliver 再补")

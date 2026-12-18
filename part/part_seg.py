@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_region as PR  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -411,7 +412,7 @@ def main(argv=None) -> int:
     def opt(flag, default=None):
         return argv[argv.index(flag) + 1] if flag in argv else default
 
-    man = json.loads(Path(opt("--manifest")).read_text(encoding="utf-8")) if opt("--manifest") else None
+    man = read_json(Path(opt("--manifest"))) if opt("--manifest") else None
     focus = None
     if opt("--focus-z"):
         lo, hi = [float(x) for x in opt("--focus-z").split(",")]

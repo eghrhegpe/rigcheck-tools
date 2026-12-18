@@ -52,7 +52,7 @@ def _full_selfcheck(doc):
     path = doc.get("selfcheck_path") if isinstance(doc, dict) else None
     if path:
         try:
-            ext = json.loads(Path(path).read_text(encoding="utf-8"))
+            ext = read_json(Path(path))
             if isinstance(ext, dict):
                 return ext
         except (OSError, ValueError):
@@ -97,7 +97,7 @@ def _make_view_evidence(views, order, selfcheck, size, vrt_entries=None,
 
 def _vrt_entries(vrt_index):
     try:
-        doc = json.loads(Path(vrt_index).read_text(encoding="utf-8"))
+        doc = read_json(Path(vrt_index))
         return {e.get("view"): e for e in doc.get("entries", [])
                 if isinstance(e, dict) and e.get("view")}
     except (OSError, ValueError, TypeError):

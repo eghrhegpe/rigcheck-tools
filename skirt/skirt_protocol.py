@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from proc_io import read_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 # 测量实现版本：改 `skirt_pen_core.depths` 的口径（法线方向/符号/单位）必须改这里。
@@ -181,5 +182,5 @@ def classify_pair(a, b):
 def load_protocol(block_or_path):
     """接受证据文件里的 protocol 块，或一个 json 文件路径。"""
     if isinstance(block_or_path, (str, Path)):
-        return json.loads(Path(block_or_path).read_text(encoding="utf-8"))
+        return read_json(Path(block_or_path))
     return block_or_path

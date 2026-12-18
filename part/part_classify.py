@@ -222,10 +222,10 @@ def main(argv=None) -> int:
         return 0
     path = argv[0]
     if "--check" in argv:
-        c = json.loads(Path(path).read_text(encoding="utf-8"))
+        c = read_json(Path(path))
         man = None
         if len(argv) > 1 and not argv[1].startswith("--"):
-            man = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
+            man = read_json(Path(argv[1]))
         probs = check_candidates(c, man)
         if probs:
             print(f"[G2 FAIL] {len(probs)} 项")
@@ -235,7 +235,7 @@ def main(argv=None) -> int:
         print(f"[G2 PASS] 候选 {c['coverage']['candidates']} / 未决 {c['coverage']['unresolved']} / "
               f"覆盖 {c['coverage']['candidate_face_share'] * 100:.1f}% 面")
         return 0
-    man = json.loads(Path(path).read_text(encoding="utf-8"))
+    man = read_json(Path(path))
     if PM.check_manifest(man):
         print("[G1 FAIL] manifest 本身过不了，拒绝在其上做分类")
         return 2

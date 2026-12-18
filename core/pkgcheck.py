@@ -14,6 +14,9 @@
 退出码：0 全绿 / 1 有红 / 2 没判成（读不到 pyproject 之类）。
 """
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 import hashlib
 import json
@@ -82,7 +85,7 @@ def self_check(root: Path, venv: bool = False) -> dict:
     def demo_sha():
         fx = root / "fixtures" / "demo"
         glb = fx / "demo_bad_rig.glb"
-        man = json.loads((fx / "demo_manifest.json").read_text(encoding="utf-8"))
+        man = read_json(fx / "demo_manifest.json")
         h = hashlib.sha256(glb.read_bytes()).hexdigest()
         return h == man["sha256"], f"{h[:16]} vs manifest {man['sha256'][:16]}"
 
@@ -96,7 +99,7 @@ def self_check(root: Path, venv: bool = False) -> dict:
         import contextlib, io
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
             rc = qc_check(str(fx / "demo_bad_rig.glb"), "quest", d)
-            rep = json.loads(Path(d, "quickcheck.json").read_text(encoding="utf-8"))
+            rep = read_json(Path(d, "quickcheck.json"))
         codes = {f.get("code") for f in rep["structure"]["findings"]}
         want = {"WEIGHT_SUM", "UNWEIGHTED_VERTS"}
         return (rc == 1 and want <= codes), f"rc={rc} codes={sorted(codes)}"

@@ -25,6 +25,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_core as core  # noqa: E402
 import skirt_event_identity as EID  # noqa: E402
@@ -89,7 +90,7 @@ def main(argv):
     sc.frame_set(a.frame)
     bpy.context.view_layer.update()
 
-    frozen = json.loads(open(a.frozen, encoding="utf-8").read())
+    frozen = read_json(a.frozen)
     deep_pts = [p for p in frozen["points"]
                 if p["truth_tags"]["surface_crossing"] is True or p["truth_tags"]["deep_interior"] is True]
 

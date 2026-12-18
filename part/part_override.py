@@ -16,6 +16,9 @@
   OVERRIDE_CONFIDENCE_UNKNOWN / OVERRIDE_CANDIDATE_MUST_BE_PENDING / OVERRIDE_CANDIDATE_SOURCE_UNKNOWN / OVERRIDE_EXCLUDED_CONFLICT / OVERRIDE_NOT_OBJECT
 """
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 import hashlib
 import json
@@ -167,7 +170,7 @@ def replay(payload_tris_src, ov, camera=None):
 
 def check_file(ov_path, obj=None, candidate=None):
     """CLI 用：允许只查 schema，也允许比 SHA / 比候选版本。"""
-    ov = json.loads(Path(ov_path).read_text(encoding="utf-8"))
+    ov = read_json(Path(ov_path))
     face_count = sha = None
     if obj:
         import part_manifest as PM
@@ -175,7 +178,7 @@ def check_file(ov_path, obj=None, candidate=None):
         face_count = len(load_obj_faces(str(obj))[2])
         sha = PM.sha256_of(str(obj))
     if candidate:
-        cand = json.loads(Path(candidate).read_text(encoding="utf-8"))
+        cand = read_json(Path(candidate))
         cv = ov.get("candidate_version")
         if cv and cand.get("params") and cv != _cand_version(cand):
             pass  # 版本串只做记录，是否匹配由人工核对（候选参数一变 SHA 通常也变）

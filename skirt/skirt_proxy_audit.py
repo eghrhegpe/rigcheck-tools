@@ -10,6 +10,9 @@
     python3 skirt/skirt_proxy_audit.py --truth gt.json --spec spec.json \
         --negatives neg.json --radius radius.json --out shape_audit.json
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import json
 
@@ -92,11 +95,11 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
 
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
-    spec = json.loads(open(a.spec, encoding="utf-8").read())
-    neg = json.loads(open(a.negatives, encoding="utf-8").read()) if a.negatives else None
-    rad = json.loads(open(a.radius, encoding="utf-8").read()) if a.radius else None
-    cov = json.loads(open(a.coverage, encoding="utf-8").read()) if a.coverage else None
+    truth = read_json(a.truth)
+    spec = read_json(a.spec)
+    neg = read_json(a.negatives) if a.negatives else None
+    rad = read_json(a.radius) if a.radius else None
+    cov = read_json(a.coverage) if a.coverage else None
 
     doc = {"schema": SCHEMA,
            "readonly": True,

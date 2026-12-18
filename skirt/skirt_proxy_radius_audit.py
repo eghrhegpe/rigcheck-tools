@@ -14,6 +14,7 @@ import numpy as np
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 
@@ -37,7 +38,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--weight-threshold", type=float, default=0.5)
     a = ap.parse_args(argv)
-    spec = json.loads(open(a.spec, encoding="utf-8").read())
+    spec = read_json(a.spec)
 
     out = {"schema": SCHEMA, "weight_threshold": a.weight_threshold,
            "note": "只读审计：baseline_radius 来自 spec，distribution 由本次重新统计给出",

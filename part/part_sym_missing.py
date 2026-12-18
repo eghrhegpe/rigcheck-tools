@@ -20,6 +20,9 @@
     绝不作为面集自动认领阈值，因此报告里必须同时给距离分布、未匹配面积、多对一统计
   * 输出 JSON 只写候选面号与统计，不写 review_status、不写 confirmed
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -210,7 +213,7 @@ def main(argv=None) -> int:
     if "--band" in argv:
         a, b = argv[argv.index("--band") + 1].split("-")
         band = (float(a), float(b))
-    ov = json.loads(Path(sel_path).read_text(encoding="utf-8"))
+    ov = read_json(Path(sel_path))
     ids = ov.get("selected_face_ids") or ov.get("selected") or []
     rep = build_missing_candidates(obj, ids, band=band, tol_mm=tol)
     c = rep["counts"]

@@ -13,6 +13,7 @@ import bpy
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 BONES = ("DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R",
          "DEF-foot.L", "DEF-foot.R")
@@ -55,7 +56,7 @@ def main(argv):
 
     directions = []
     if a.plan:
-        plan = json.loads(open(a.plan, encoding="utf-8").read())
+        plan = read_json(a.plan)
         directions = [{"direction_id": d["id"], "driver_bone": d["bone"]} for d in plan["directions"]]
 
     doc = {"schema": "skirt_anatomical_side_audit/1",

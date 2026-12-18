@@ -16,6 +16,7 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import read_json  # noqa: E402
 import riglib
 
 import argparse
@@ -91,7 +92,7 @@ def render(asset: str, src: Path, aspect: str, lying: bool, base: int) -> dict:
                         "-P", str(ENGINE), "--", str(tmp)], capture_output=True, text=True)
     if p.returncode != 0:
         return {"asset": asset, "aspect": aspect, "lying": lying, "error": (p.stdout or p.stderr)[-300:]}
-    meta = json.loads((OUT / name / f"{name}_meta.json").read_text(encoding="utf-8"))
+    meta = read_json(OUT / name / f"{name}_meta.json")
     png = OUT / name / f"{name}_front.png"
     edge, cover = margins(png)
     dx, dz = meta["subject_span_m"][0], meta["subject_span_m"][2]

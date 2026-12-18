@@ -23,6 +23,9 @@
 
 本件不给任何 mm 阈值，也不读 PenGate 配置。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -326,7 +329,7 @@ def main():
     if not a.report:
         print("ERROR 需要 --report")
         return 2
-    rep = json.loads(open(a.report, encoding="utf-8").read())
+    rep = read_json(a.report)
     res = judge(rep)
     if a.out:
         open(a.out, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False, indent=1))

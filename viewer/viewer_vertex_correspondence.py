@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 from glbchunk import load, node_world_matrices, read_accessor, mesh_cloud  # noqa: E402
 
@@ -248,7 +249,7 @@ def compare_defect(glb_path, defect_path=None, eps_rel=EPS_REL) -> dict:
     }
     reasons = rep["failure_reasons"]
     try:
-        d = json.loads(Path(defect_path).read_text(encoding="utf-8"))
+        d = read_json(Path(defect_path))
     except Exception as e:                       # noqa: BLE001 - 读不到=没数据
         reasons.append(f"defect 读数读不到：{type(e).__name__}: {e}")
         return rep

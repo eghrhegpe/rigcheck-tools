@@ -121,7 +121,7 @@ def run_ours():
 
     读 reports/status.json 的 files.glb 指针（只认存在件）；输出 ours_<资产>.probe.json。
     """
-    st = json.loads((HERE / "reports" / "status.json").read_text(encoding="utf-8"))
+    st = read_json(HERE / "reports" / "status.json")
     OUTDIR.mkdir(parents=True, exist_ok=True)
     done = fail = 0
     for a in st.get("assets", []):

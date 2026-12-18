@@ -23,6 +23,7 @@ from mathutils import Vector, Quaternion
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_core as core  # noqa: E402
 import skirt_pen_fix_lib as L  # noqa: E402
@@ -103,7 +104,7 @@ def main(argv):
     # 侧别：用静置审计表（leg_R 属解剖 RIGHT）
     side_of_leg = {"leg_R": "RIGHT", "leg_L": "LEFT"}
 
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
+    truth = read_json(a.truth)
     pts = [p for p in truth["points"] if p.get("region") == a.region]
     dg = bpy.context.evaluated_depsgraph_get()
 

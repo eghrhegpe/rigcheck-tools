@@ -6,6 +6,9 @@
   · 用纯函数重算 event_id，必须与文件一致（否则身份不可追溯）；
   · 面上距离统计（进入分母的事件必须真的在人体表面上）。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import math
 
@@ -20,7 +23,7 @@ def main(argv=None):
     ap.add_argument("--events", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    ev = json.loads(open(a.events, encoding="utf-8").read())
+    ev = read_json(a.events)
     rows, bad_id, merged_multi_face = [], 0, 0
     for e in ev["points"]:
         rid = EID.event_id(e["cloth_mesh"], e["cloth_edge"], e["body_mesh"],

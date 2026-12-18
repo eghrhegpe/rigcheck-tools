@@ -13,6 +13,9 @@
 
 Precision 只有在存在**独立负样本候选集**时才算；没有就返回 None，绝不拿「代理体积/表面点数」冒充。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import math
 
@@ -211,9 +214,9 @@ def main(argv=None):
     ap.add_argument("--negatives", default=None, help="负样本集合 JSON（给了才算 Precision）")
     ap.add_argument("--driver-side", default=None, help="旋转驱动骨的解剖侧 LEFT/RIGHT，给了才算同侧/跨侧")
     a = ap.parse_args(argv)
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
-    spec = json.loads(open(a.spec, encoding="utf-8").read())
-    neg = json.loads(open(a.negatives, encoding="utf-8").read()) if a.negatives else None
+    truth = read_json(a.truth)
+    spec = read_json(a.spec)
+    neg = read_json(a.negatives) if a.negatives else None
     doc = evaluate(truth, spec, a.proxies.split(",") if a.proxies else None,
                    negatives=neg, driver_side=a.driver_side)
     open(a.out, "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")

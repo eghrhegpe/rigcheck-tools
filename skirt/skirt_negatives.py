@@ -24,6 +24,7 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
@@ -62,7 +63,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     apply_names(L, bpy, a.objs.split(","), a.legs.split(","), a.legbones.split(","))
-    truth = json.loads(open(a.truth, encoding="utf-8").read())
+    truth = read_json(a.truth)
     scope = [s for s in a.scope.split(",") if s]
 
     # 区域仍按静置姿态判定，与真值共用规则

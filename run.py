@@ -1386,7 +1386,7 @@ def _scope_plan(asset: str, lo: int, hi: int, reps: dict, rep_dir: Path, tag: st
 def _ledger_use_tier(path) -> str:
     """读台账 files.use_tier：deliver 不给 --use-tier 时沿用台账里已声明的档位（缺省 = 默认 full_swap）。"""
     try:
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        d = read_json(Path(path))
         v = ((d.get("files") or {}).get("use_tier") or "")
         return v.strip() if isinstance(v, str) else ""
     except Exception:
@@ -2404,7 +2404,7 @@ def cmd_shots(a) -> int:
                 import vrt_report as _VR
                 sheet_dir = outdir
                 try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
-                    _side = json.loads((outdir / "pose_sidecar.json").read_text(encoding="utf-8"))
+                    _side = read_json(outdir / "pose_sidecar.json")
                     _title = _side.get("source_name") or outdir.name
                 except (OSError, ValueError):
                     _title = outdir.name
@@ -3297,7 +3297,7 @@ def cmd_critique(a) -> int:
         print("来源指纹：%s" % a.provenance_out)
     # 棘轮门槛：没有来源、来源变了、或拿工作树的绿去当 CI 基线 —— 一律不采纳
     if getattr(a, "baseline", None):
-        base = json.loads(Path(a.baseline).read_text(encoding="utf-8"))
+        base = read_json(Path(a.baseline))
         base_rels = IP.corpus(root, list(_PROV_PATTERNS["critique"]))
         ok, why = IP.accept_baseline(root, base.get("provenance") or {},
                                      require_mode=mode, rels=base_rels)
@@ -5604,7 +5604,7 @@ def cmd_bindgate(a) -> int:
         print("REGISTER_REFUSE %s：读数文件没生成 %s" % (reg, a.json), file=sys.stderr)
     elif reg:
         try:
-            doc = json.loads(Path(a.json).read_text(encoding="utf-8"))
+            doc = read_json(Path(a.json))
             ap = Path(a.register)
             asset = read_json(ap)
             primary = (asset.get("files") or {}).get("blend")

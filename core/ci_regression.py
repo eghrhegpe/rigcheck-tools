@@ -1,5 +1,8 @@
 """Plan and reconcile CI regression shards without changing test coverage."""
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import json
@@ -35,7 +38,7 @@ def discover(root):
 
 def plan(root, paths):
     """Read relative cost estimates; every discovered test stays in the plan."""
-    profile = json.loads((root / "baselines" / "ci_regression_weights.json").read_text(encoding="utf-8"))
+    profile = read_json(root / "baselines" / "ci_regression_weights.json")
     default = profile["default_seconds"]
     weights = profile["seconds"]
     costs = {p: weights.get(p, default) for p in paths}
@@ -108,8 +111,8 @@ def main():
     reports = {}
     for n in range(1, SHARDS + 1):
         d = a.reports / f"regression-{a.attempt}-{n}"
-        payload = json.loads((d / "regression.json").read_text(encoding="utf-8"))
-        receipt = json.loads((d / "workspace.json").read_text(encoding="utf-8"))
+        payload = read_json(d / "regression.json")
+        receipt = read_json(d / "workspace.json")
         reports[n] = (payload, {key: row["sha"] for key, row in receipt["repositories"].items()})
         pool = sorted(payload.get("report", []), key=lambda row: -row.get("_secs", 0))
         print(f"shard {n}: {len(pool)} 文件 / 净运行 {payload.get('elapsed_s')}s，"

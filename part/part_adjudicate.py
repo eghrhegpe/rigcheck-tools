@@ -435,7 +435,7 @@ def main(argv=None) -> int:
         print("缺少参数：" + " ".join(need))
         return 2
     dec_path = Path(argv[argv.index("--decision") + 1])
-    man = json.loads(Path(argv[argv.index("--manifest") + 1]).read_text(encoding="utf-8"))
+    man = read_json(Path(argv[argv.index("--manifest") + 1]))
     out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else None
     hist_dir = Path(argv[argv.index("--history-dir") + 1]) if "--history-dir" in argv else None
     if out is not None and out.exists():

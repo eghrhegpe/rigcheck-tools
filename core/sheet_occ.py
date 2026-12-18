@@ -21,6 +21,9 @@
     · 冲突处理策略是「整笔拒写」，不做自动重放——重放要在人看清冲突行之后再决定。
 """
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 import hashlib
 import json
@@ -179,7 +182,7 @@ def cli(argv=None):
         return 0
 
     if a.apply:
-        spec = json.loads(Path(a.apply).read_text(encoding="utf-8"))
+        spec = read_json(Path(a.apply))
         res = apply_expect(lambda: read_rows(a.url, a.sheet, a.range),
                            lambda i, v, c: write_row(a.url, a.sheet, i, v, c),
                            spec["edits"], spec.get("expect") or {})

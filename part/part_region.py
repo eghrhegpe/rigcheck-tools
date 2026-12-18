@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_classify as PC  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
@@ -307,21 +308,21 @@ def main(argv=None) -> int:
         return 0
     path = argv[0]
     if "--check" in argv:
-        rec = json.loads(Path(path).read_text(encoding="utf-8"))
-        man = json.loads(Path(argv[argv.index("--manifest") + 1]).read_text(encoding="utf-8"))
+        rec = read_json(Path(path))
+        man = read_json(Path(argv[argv.index("--manifest") + 1]))
         cands = None
         if "--candidates" in argv:
-            cands = json.loads(Path(argv[argv.index("--candidates") + 1]).read_text(encoding="utf-8"))
+            cands = read_json(Path(argv[argv.index("--candidates") + 1]))
         print(g3_report(rec, man, cands, label=path))
         return 0 if not check_reconciled(rec, man, cands) else 1
-    man = json.loads(Path(path).read_text(encoding="utf-8"))
+    man = read_json(Path(path))
     if PM.check_manifest(man):
         print("[G1 FAIL] manifest 过不了，拒绝在其上做语义合并")
         return 2
-    ov = json.loads(Path(argv[argv.index("--overrides") + 1]).read_text(encoding="utf-8"))
+    ov = read_json(Path(argv[argv.index("--overrides") + 1]))
     cands = None
     if "--candidates" in argv:
-        cands = json.loads(Path(argv[argv.index("--candidates") + 1]).read_text(encoding="utf-8"))
+        cands = read_json(Path(argv[argv.index("--candidates") + 1]))
     rec = reconcile(man, ov, cands)
     if "--out" in argv:
         out = argv[argv.index("--out") + 1]

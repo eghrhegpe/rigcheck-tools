@@ -754,7 +754,7 @@ def main(argv=None) -> int:
         print(__doc__)
         return 0
     obj = argv[0]
-    rec = json.loads(Path(argv[argv.index("--reconciled") + 1]).read_text(encoding="utf-8"))
+    rec = read_json(Path(argv[argv.index("--reconciled") + 1]))
     out = Path(argv[argv.index("--html") + 1])
     payload = build_payload(obj, rec)
     import part_override as OV

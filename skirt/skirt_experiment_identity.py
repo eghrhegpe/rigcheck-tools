@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from proc_io import read_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 REQUIRED_KEYS = (
@@ -74,7 +75,7 @@ def sha256_file(path):
 
 
 def load_lock(path):
-    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    d = read_json(Path(path))
     if d.get("schema") != "skirt_identity_lock/1":
         raise IdentityError("BAD_LOCK_SCHEMA", detail=str(d.get("schema")))
     return d

@@ -18,6 +18,7 @@ from mathutils import Quaternion, Vector
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
+from proc_io import read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
@@ -71,7 +72,7 @@ def main(argv):
     ap.add_argument("--obs-axis", default="lat")
     ap.add_argument("--obs-frame", type=int, default=30)
     a = ap.parse_args(argv)
-    cfg = json.loads(open(a.config, encoding="utf-8").read())
+    cfg = read_json(a.config)
     if cfg.get("status") != "FROZEN":
         raise SystemExit("可达域规则未冻结")
     cell = cfg["algorithm"]["cell_mm"] / 1000.0
