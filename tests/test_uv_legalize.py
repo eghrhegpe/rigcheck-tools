@@ -408,6 +408,38 @@ def test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle():
     assert LG.exact_legal(rr), rr
     print('OK make_positive_face_uv_repairs_sub_area_tol_positive_triangle', sa, stats['bad_out'])
 
+def _micro_chart_under_tolerance():
+    """一个 chart：大三角 + 一个共享顶点的微三角（area2≈9.66e-13 < 1e-12），模拟标定后压线。"""
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.3], [0.4 + 9.83e-7, 0.3], [0.4, 0.3 + 9.83e-7]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_nudge_degenerate_faces_restores_legal_without_disturbing_chart():
+    V, VT, F, FT = _micro_chart_under_tolerance()
+    faces = [0, 1]
+    before = inj.audit_faces(V, VT, F, FT, faces, include_pairs=True)
+    assert before['degenerate_triangles'] == 1 and not LG.exact_legal(before), before['degenerate_triangles']
+    VT2, rep = LG.nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0)
+    after = inj.audit_faces(V, VT2, F, FT, faces, include_pairs=True)
+    assert LG.exact_legal(after), after
+    assert rep['moved'] and rep['moved'][0]['face'] == 1, rep['moved']
+    assert rep['max_displacement'] < 1e-4, rep['max_displacement']
+    assert np.allclose(VT[0], VT2[0]) and np.allclose(VT[1], VT2[1])
+    VT3, rep3 = LG.nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0)
+    assert np.allclose(VT2, VT3) and rep3['moved'] == rep['moved']
+    print('OK nudge_degenerate_faces_restores_legal_without_disturbing_chart', rep['moved'], round(rep['max_displacement'], 9))
+
+
+def test_nudge_degenerate_faces_is_noop_when_already_legal():
+    V, VT, F, FT = _micro_chart_under_tolerance()
+    VT2, rep = LG.nudge_degenerate_faces(V, VT * 4.0, F, FT, [0, 1], area_tol=1e-12, target_mult=4.0)
+    assert np.allclose(VT2, VT * 4.0) and rep['moved'] == [] and rep['unfixed'] == []
+    print('OK nudge_degenerate_faces_is_noop_when_already_legal')
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -419,7 +451,9 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_repair_hybrid_switches_greedy_vs_spatial_by_size,
          test_repair_illegal_charts_lineage_maps_every_face_to_parent,
          test_write_uv_obj_keeps_sub_pixel_uv_precision,
-         test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle]
+         test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle,
+         test_nudge_degenerate_faces_restores_legal_without_disturbing_chart,
+         test_nudge_degenerate_faces_is_noop_when_already_legal]
 if __name__ == '__main__':
     for c in CASES:
         c()

@@ -150,6 +150,81 @@ def make_positive_face_uv(uv, target_area=None, area_tol=1e-16):
                      [c[0] - L / 2, c[1] + L / 2]], float)
 
 
+def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
+                            safety=1.3, include_pairs=True, max_rounds=2):
+    """把 chart 内贴着/低于绝对退化阈值的微三角“外推”回合法，不重排、不重建面。
+
+    做法：对每个 |area2| <= area_tol 的三角，挑该 chart 内被引用最少的 UV 顶点当自由顶点，
+    沿其对边（另外两个角点连线）的法向外推，使 |area2| 达到 target_mult*area_tol*safety 之上；
+    每推一次都对整 chart 做精确审计（含可选重叠对），不合法立即回退换下一个候选顶点。
+    这样只动一两个亚像素顶点（量级 ~1e-6 UV），不会像 make_positive_face_uv 那样重建面、
+    也不会牵连共享该面的邻面几何。返回 (VT2, report)。
+
+    report: dict(moved=[dict(face, vertex, displacement, area2_before, area2_after)],
+                 unfixed=[face...], max_displacement, rounds, audit)
+    """
+    V = None if V is None else np.asarray(V, float)
+    VT2 = np.array(VT, float, copy=True)
+    faces = [int(fi) for fi in faces]
+
+    def a2_of(fi, arr):
+        q = arr[[int(t) for t in FT[fi]]]
+        return float((q[1, 0] - q[0, 0]) * (q[2, 1] - q[0, 1]) - (q[1, 1] - q[0, 1]) * (q[2, 0] - q[0, 0]))
+
+    target = float(target_mult) * float(area_tol) * float(safety)
+    moved = []
+    rounds = 0
+    for _ in range(max(1, int(max_rounds))):
+        rounds += 1
+        todo = [fi for fi in faces if abs(a2_of(fi, VT2)) <= float(area_tol)]
+        if not todo:
+            break
+        progress = False
+        for fi in todo:
+            ft = [int(t) for t in FT[fi]]
+            cur = a2_of(fi, VT2)
+            usage = {t: sum(1 for f2 in faces for tt in FT[f2] if int(tt) == t) for t in ft}
+            for k in sorted(range(3), key=lambda i: (usage[ft[i]], ft[i])):
+                t_k = ft[k]
+                i1, i2 = ft[(k + 1) % 3], ft[(k + 2) % 3]
+                p1, p2 = VT2[i1], VT2[i2]
+                e = p2 - p1
+                L = float(np.linalg.norm(e))
+                if L <= 0.0:
+                    continue
+                h_now = abs(cur) / L
+                need = target / L - h_now
+                if need <= 0.0:
+                    continue
+                n = np.array([-e[1], e[0]], float) / L
+                sign = 1.0 if cur >= 0.0 else -1.0
+                if float(np.dot(VT2[t_k] - 0.5 * (p1 + p2), n)) * sign < 0.0:
+                    sign = -sign
+                old = VT2[t_k].copy()
+                VT2[t_k] = old + n * sign * need
+                new_a2 = a2_of(fi, VT2)
+                ok = abs(new_a2) > float(area_tol)
+                if ok:
+                    r = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
+                                        include_pairs=include_pairs)
+                    ok = exact_legal(r)
+                if ok:
+                    moved.append(dict(face=int(fi), vertex=int(t_k),
+                                      displacement=float(np.linalg.norm(VT2[t_k] - old)),
+                                      area2_before=float(cur), area2_after=float(new_a2)))
+                    progress = True
+                    break
+                VT2[t_k] = old
+        if not progress:
+            break
+    audit = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol, include_pairs=include_pairs)
+    unfixed = sorted(int(t['face']) for t in inj.triangle_faces(VT2, F, FT, faces)
+                     if abs(t['area2']) <= float(area_tol))
+    return VT2, dict(moved=moved, unfixed=unfixed,
+                     max_displacement=float(max([m['displacement'] for m in moved], default=0.0)),
+                     rounds=rounds, audit=audit, legal=bool(exact_legal(audit)))
+
+
 def partition_chart_spatial(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12,
                             eps=1e-12, min_faces=1):
     """按 3D 面心 PCA 主轴中位递归二分非法 chart，直到每片通过精确审计；返回 (pieces, stats)。
