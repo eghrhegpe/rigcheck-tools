@@ -27,7 +27,7 @@
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture, git_argv  # noqa: E402
+from proc_io import run_capture, git_text, git_argv  # noqa: E402
 
 
 import os
@@ -47,11 +47,8 @@ _RC = {PASS: 0, POLICY: 1, INTEGRITY: 2, UNPROVEN: 3}
 
 
 def _git(root: Path, *args, timeout: int = 120) -> str | None:
-    try:
-        r = run_capture(git_argv(str(root), *args), timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout.strip() if r.returncode == 0 else None
+    """本仓 git 读数：rc≠0 / 起不来 / 超时一律 None（调用方只关心「有没有答案」）。"""
+    return git_text(root, *args, timeout=timeout)
 
 
 def resolve_hooks_dir(root) -> tuple[Path, str]:

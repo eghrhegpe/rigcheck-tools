@@ -26,7 +26,7 @@
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture, git_argv  # noqa: E402
+from proc_io import run_capture, git_run, git_argv  # noqa: E402
 
 
 import argparse
@@ -52,7 +52,7 @@ def _env(repo: str) -> dict:
 
 
 def _sh(repo: str, *args, check=True):
-    return run_capture(git_argv(repo, *args), env=_env(repo), check=check)
+    return git_run(repo, *args, check=check, env=_env(repo))
 
 
 def _out(repo: str, *args) -> str:

@@ -17,11 +17,10 @@
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture, git_argv  # noqa: E402
+from proc_io import git_status, git_argv  # noqa: E402
 
 
 import os
-import subprocess
 
 REPO_NAMES = ["", "rigcheck-assets", "rigcheck-dist", "rigcheck-binding", "_rigcheck"]
 VERSIONED = ".githooks"
@@ -29,8 +28,7 @@ FAIL_STATES = {"VERSIONED_NOT_CONFIGURED", "VERSIONED_NOT_EXECUTABLE"}
 
 
 def _git(path, *args):
-    r = run_capture(git_argv(path, *args))
-    return r.returncode, r.stdout.strip()
+    return git_status(path, *args)
 
 
 def status(path):
