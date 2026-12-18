@@ -635,6 +635,7 @@ rig/rig_from_shell.py
 rig/rig_from_uvisland.py
 rig/rig_gate.py
 rig/rig_health.py
+rig/rig_leg_repair.py
 rig/rig_min_full.py
 rig/rig_name_map.py
 rig/rig_names.py

@@ -5,6 +5,9 @@
         [--preset auto|biped|chain] [--chain-n 6] [--weight none|auto]
         [--out out.blend] [--json out.json] [--allow-empty-bones]
 
+已分区的 19 骨 STUB 双侧大腿严重偏短时可单独运行：
+    blender -b --python _rigcheck/rig/rig_stub.py -- in.blend --repair-legs --out new.blend
+
 为什么需要（2026-12-10，医学生物阶段）：
   隔壁 autorig 的做法是「先给一副骨架让用户摆」——没有基准时，出了问题（权重飞、肢体不跟）
   根本分不清是**骨放错了**还是**权重算错了**。这里先给骨架，把「骨位置」变成可量对象：
@@ -846,6 +849,17 @@ def main():
         print(__doc__)
         return 0
     src = argv[0]
+    if "--repair-legs" in argv:
+        from rig.rig_leg_repair import repair
+        if len(argv) != 4 or argv[1:3] != ["--repair-legs", "--out"]:
+            print("用法: in.blend --repair-legs --out new.blend")
+            return 2
+        try:
+            repair(src, argv[3])
+        except (ValueError, RuntimeError, OSError) as exc:
+            print("LEG_REPAIR BLOCK", exc)
+            return 2
+        return 0
     opt = dict(preset="auto", chain_n="6", weight="none", out=None, json=None,
                allow_empty=False, joints=None)
     i = 1
