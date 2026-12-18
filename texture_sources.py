@@ -31,6 +31,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -47,7 +48,7 @@ CONFIG = HERE / "configs" / "texture_sources.json"
 # 登记册落在数据里（configs/texture_sources.json），不写死在脚本里：
 # 资产名写进代码会被 toollint 判「字面量写死资产名」（改名静默失效），也便于审计 diff。
 def load_registry() -> tuple[set[str], dict[str, dict]]:
-    doc = json.loads(CONFIG.read_text(encoding="utf-8"))
+    doc = read_json(CONFIG)
     gate = set(doc.get("gate_sources", ["painted_atlas"]))
     reg = {e["glb"]: e for e in doc.get("entries", [])}
     return gate, reg
@@ -123,7 +124,7 @@ def main(argv=None) -> int:
         if not st.exists():
             print("\n   ⚠ status.json 不存在（先跑 run.py status --write）")
             return 1
-        s = json.loads(st.read_text(encoding="utf-8"))
+        s = read_json(st)
         got = [r["glb"] for r in s.get("unjudgeable", [])]
         same = got == [r["glb"] for r in doc["unjudgeable"]]
         print(f"\nstatus 同源：{'✓' if same else '✗'}（status {len(got)} 件 / 登记册 {len(doc['unjudgeable'])} 件）")

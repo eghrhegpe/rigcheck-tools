@@ -5,7 +5,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse, json
 from pathlib import Path
 
@@ -39,7 +39,7 @@ def main(argv=None):
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args(argv)
     p = Path(args.file)
-    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc = read_json(p)
     rows = rewrite(doc, args.shots_root or None)
     ok = [r for r in rows if not r[4].startswith("TARGET_MISSING:")]
     missing = [r for r in rows if r[4].startswith("TARGET_MISSING:")]

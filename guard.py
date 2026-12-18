@@ -14,7 +14,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import subprocess
 import sys
@@ -106,7 +106,7 @@ def status_line():
     if not p.exists():
         return "守卫：未跑（python3 _rigcheck/run.py guard）"
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
+        d = read_json(p)
     except Exception:
         return "守卫：缓存损坏（重跑 run.py guard）"
     ts = d.get("ts", "")[5:16].replace("T", " ")

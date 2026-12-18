@@ -12,7 +12,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import json
@@ -114,7 +114,7 @@ def main(argv=None):
         return 0
     rows, bad = [], []
     for p in a.runs:
-        d = derive(json.loads(Path(p).read_text()), a.warn_deg, a.min_clear, a.mesh_min)
+        d = derive(read_json(Path(p)), a.warn_deg, a.min_clear, a.mesh_min)
         d["source"] = p
         rows.append(d)
         if not d["verdict"].startswith("OK"):

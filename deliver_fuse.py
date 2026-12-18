@@ -22,7 +22,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import hashlib
 import json
@@ -50,7 +50,7 @@ def _load(root) -> dict:
     if not p.is_file():
         return {}
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
+        d = read_json(p)
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}

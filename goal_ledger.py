@@ -13,6 +13,9 @@ switch(src, dst) 在 check(src) 基础上真跑 src 的测试——**不过就�
 设计取向：不猜、不放宽。查不到 git、读不到 goals.json 一律抛，不返回"大概没事"。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 import subprocess
@@ -23,7 +26,7 @@ DEFAULT = "goals.json"
 
 def load(path=None, root=".") -> dict:
     p = Path(path) if path else Path(root) / DEFAULT
-    return json.loads(p.read_text(encoding="utf-8"))
+    return read_json(p)
 
 
 def _goal(name, path=None, root=".") -> dict:

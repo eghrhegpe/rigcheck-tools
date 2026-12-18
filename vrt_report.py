@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import json
@@ -135,7 +135,7 @@ def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evide
     try:
         sp = shots / "pose_sidecar.json"
         if sp.exists():
-            side = json.loads(sp.read_text(encoding="utf-8"))
+            side = read_json(sp)
     except (OSError, ValueError):
         side = {}
     from shot import shot_meta as SMETA
@@ -238,14 +238,14 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     rep_dir = members[0]
     rep_checks = []
     if (rep_dir / "selfcheck.json").exists():
-        rep_checks = json.loads((rep_dir / "selfcheck.json").read_text()).get("checks") or []
+        rep_checks = read_json(rep_dir / "selfcheck.json").get("checks") or []
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         make_contact_sheet(rep_dir, tmp, rep_checks, title=family)
-        info = json.loads((tmp / "contact_index.json").read_text())["info"]
+        info = read_json(tmp / "contact_index.json")["info"]
     rows, variants = [], []
     for d in members:
-        sc = json.loads((d / "selfcheck.json").read_text()) if (d / "selfcheck.json").exists() else {}
+        sc = read_json(d / "selfcheck.json") if (d / "selfcheck.json").exists() else {}
         verdict = sc.get("verdict") or "?"
         checks = {c.get("id"): c.get("level") for c in (sc.get("checks") or [])
                   if c.get("id")}
@@ -328,7 +328,7 @@ def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
     entries = []
     for mp in sorted(out.glob("metrics_*.json")):
         try:
-            m = json.loads(mp.read_text(encoding="utf-8"))
+            m = read_json(mp)
         except Exception as e:      # 半截 metrics 不该让整份索引消失，但要留痕
             print("VRT_INDEX_SKIP metrics %s: %s" % (mp.name, e))
             continue
@@ -343,7 +343,7 @@ def _write_vrt_index(out: Path, asset: str | None = None) -> Path:
     evidence = []
     for ep in sorted(out.glob("*_evidence.json")):
         try:
-            e = json.loads(ep.read_text(encoding="utf-8"))
+            e = read_json(ep)
         except Exception as e2:     # 同上：跳过要留痕
             print("VRT_INDEX_SKIP evidence %s: %s" % (ep.name, e2))
             continue

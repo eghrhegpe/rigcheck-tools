@@ -27,7 +27,7 @@ skip_audit 没接流水线、action_gate 没做生命周期验收、Blender 侧�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import importlib.util
@@ -85,7 +85,7 @@ def _bpy_available() -> bool:
 
 def _threshold_literal_total():
     try:
-        b = json.loads((HERE / "baselines" / "thresholds.json").read_text(encoding="utf-8"))
+        b = read_json(HERE / "baselines" / "thresholds.json")
         return b.get("literal_total"), len(b.get("per_name") or {})
     except (OSError, ValueError):
         return None, None
@@ -218,7 +218,7 @@ def violations(rep: dict, base=None) -> list[str]:
 
 def _load_base() -> dict:
     try:
-        return json.loads(BASE.read_text(encoding="utf-8"))
+        return read_json(BASE)
     except (OSError, ValueError):
         return {}
 

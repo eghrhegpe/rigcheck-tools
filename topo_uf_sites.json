@@ -76,6 +76,11 @@
    "line": 57
   },
   {
+   "site": "uv/uv_semantic_seam.py",
+   "func": "dijkstra_seam",
+   "line": 132
+  },
+  {
    "site": "uv/uv_topology.py",
    "func": "bowties.find",
    "line": 168
@@ -550,6 +555,16 @@
    "status": "canonical",
    "why": "仓内边/面连通标签唯一实现，geodesic_bind/island_motion_bind/bone_inside/asset_profile 共用；2026-12-17 内联并查集循环提速 4×，算法与根编号未变",
    "reference": "tests/test_mesh_topo.py（内联后逐位等于旧 union_find 用例）"
+  },
+  "uv/uv_semantic_seam.py::dijkstra_seam": {
+   "key_space": "none",
+   "semantic": "误报：dijkstra_seam 末尾 `while path[-1] != start` 是路径回溯终止条件，不含并查集找根",
+   "target_api": "none",
+   "root_policy": "none",
+   "output_policy": "none",
+   "compatibility": "不适用",
+   "status": "exception",
+   "exception_reason": "W2 宽判据「Subscript(NotEq) Name」把 `path[-1] != start` 误识别为 find 循环；无 parent/root 索引语义"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",

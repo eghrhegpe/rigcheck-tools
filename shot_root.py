@@ -13,7 +13,7 @@ spec 按资产自动发现，人不需要记 spec 文件名。
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import riglib
 
 import argparse
@@ -575,7 +575,7 @@ def _gap_line(e, a) -> str:
 
 def _load_json(p) -> dict:
     try:
-        d = json.loads(Path(p).read_text(encoding="utf-8"))
+        d = read_json(Path(p))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}

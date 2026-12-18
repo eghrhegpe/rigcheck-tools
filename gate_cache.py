@@ -14,6 +14,9 @@
     rc = cached("toollint", lambda: cmd_toollint(a))
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 from proc_io import git_out as _git
 from rigcheck_util import ALL_VOLUMES, ASSET_VOLUMES  # 卷名单唯一来源（rigcheck_util 注释）
@@ -288,7 +291,7 @@ def _facts_path(tag: str):
 def facts_load(tag: str) -> dict:
     if tag not in _FACTS:
         try:
-            _FACTS[tag] = json.loads(_facts_path(tag).read_text(encoding="utf-8"))
+            _FACTS[tag] = read_json(_facts_path(tag))
         except (OSError, ValueError):
             _FACTS[tag] = {}
     return _FACTS[tag]

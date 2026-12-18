@@ -20,7 +20,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import re
 import subprocess
@@ -165,7 +165,7 @@ def main(argv=None) -> int:
         if not BASE.is_file():
             print("没有基线，先 --write")
             return 1
-        base = json.loads(BASE.read_text(encoding="utf-8"))
+        base = read_json(BASE)
         worse = compare(base, cur)
         for line in worse:
             print("  " + line)

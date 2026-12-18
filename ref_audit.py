@@ -23,7 +23,7 @@ T-pose 和放松站姿的侧面混用）；绑骨要的姿势是 A/T-pose、两�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import json
 import sys
@@ -72,7 +72,7 @@ def _refs(ad: Path) -> dict:
     if not p.is_file():
         return {}
     try:
-        return json.loads(p.read_text(encoding="utf-8")).get("refs") or {}
+        return read_json(p).get("refs") or {}
     except Exception:
         return {}
 

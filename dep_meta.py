@@ -24,6 +24,9 @@
     · 不允许旁挂与读数脱钩：data_sha256 对不上即判红，中断写一半也判红，不许静默放行。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import hashlib
 import json
@@ -178,7 +181,7 @@ def inspect_pair(dep_path, legacy: dict | None = None) -> dict:
             return {"status": FAIL, "path": key, "reasons": ["白名单内但主文件内容已变，且没有新 meta"]}
         return {"status": FAIL, "path": key, "reasons": ["缺旁挂 meta"]}
     try:
-        meta = json.loads(m.read_text(encoding="utf-8"))
+        meta = read_json(m)
     except Exception as e:  # noqa: BLE001
         return {"status": FAIL, "path": key, "reasons": ["meta 不是合法 JSON：%s" % e]}
     if not isinstance(meta, dict):

@@ -52,6 +52,7 @@ def head(root: Path) -> str | None:
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import read_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 
@@ -338,7 +339,7 @@ def main(argv=None) -> int:
     if a.cmd == "stamp":
         print(json.dumps(stamp(Path(a.root), a.paths, a.mode), ensure_ascii=False, indent=1))
         return OK
-    prov = json.loads(Path(a.prov).read_text(encoding="utf-8"))
+    prov = read_json(Path(a.prov))
     rc, msgs = verify(Path(a.root), prov)
     for m in msgs:
         print(m)

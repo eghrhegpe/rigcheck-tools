@@ -14,6 +14,9 @@
 判词里写 tier，账上能看出这轮到底靠哪档证据下的结论。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -43,7 +46,7 @@ def fingerprint_json(path, drop=("generated",)) -> str:
         return "none:%d" % time.time_ns()
     p = Path(path)
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
+        d = read_json(p)
     except (OSError, ValueError):
         return "absent:%d" % time.time_ns()
     if isinstance(d, dict) and drop:

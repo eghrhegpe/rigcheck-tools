@@ -18,6 +18,9 @@
 猜出来的绿比红更贵（`docs/1016` §一）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 import os
@@ -73,7 +76,7 @@ def _status_path(root) -> Path:
 def load(root=None):
     p = _status_path(root or find_root() or DEFAULT_ROOT)
     try:
-        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc = read_json(p)
     except (OSError, ValueError):
         return []
     return [a for a in (doc.get("assets") or []) if isinstance(a, dict)]

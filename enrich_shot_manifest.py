@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import paths
 from shot import shot_manifest as SM
 
@@ -37,7 +37,7 @@ def main(argv=None):
             empty += 1
             continue
         try:
-            old = json.loads(p.read_text(encoding="utf-8"))
+            old = read_json(p)
         except (OSError, ValueError) as e:
             print("BAD   %s %s" % (p, e))
             continue

@@ -20,6 +20,9 @@
     python3 geom_contract.py --json           # 机读
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import json
@@ -46,7 +49,7 @@ def load_config(path=None) -> dict:
     p = Path(path) if path else CONFIG
     if not p.is_file():
         raise ConfigError("缺几何合同配置：%s（阈值必须外置）" % p)
-    cfg = json.loads(p.read_text(encoding="utf-8"))
+    cfg = read_json(p)
     miss = [k for k in CONFIG_KEYS if k not in cfg]
     if miss:
         raise ConfigError("配置缺键：%s（%s）" % (miss, p))

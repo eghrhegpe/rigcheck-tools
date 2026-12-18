@@ -19,7 +19,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import json
 import re
@@ -161,7 +161,7 @@ def probe(path, eps=0.02):
 
 
 def ours_glbs():
-    st = json.loads((HERE / "reports" / "status.json").read_text(encoding="utf-8"))
+    st = read_json(HERE / "reports" / "status.json")
     out = []
     for a in st.get("assets", []):
         g = (a.get("files") or {}).get("glb") or {}

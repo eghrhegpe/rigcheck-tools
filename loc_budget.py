@@ -12,7 +12,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import json
 import re
@@ -58,7 +58,7 @@ def read_conf() -> dict:
     if not CONF.exists():
         print(f"缺 {CONF.name}：先跑 loc_budget.py freeze")
         sys.exit(2)
-    return json.loads(CONF.read_text(encoding="utf-8"))
+    return read_json(CONF)
 
 
 def freeze() -> int:

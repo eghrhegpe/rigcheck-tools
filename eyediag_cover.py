@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
@@ -74,7 +74,7 @@ def sweep_series(base_png: str, sweep_files: dict, readings, hull_scale=(1.0, 1.
 
 
 def compute(json_path: str, base_png: str, parts_png: str, diff_threshold: int = DIFF_THRESHOLD) -> dict:
-    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    data = read_json(Path(json_path))
     a = Image.open(base_png).convert("RGB")
     b = Image.open(parts_png).convert("RGB")
     if a.size != b.size:
@@ -119,7 +119,7 @@ def main() -> int:
         print(f"× 两版尺寸不一致：base{b.size} parts{c.size}", file=sys.stderr)
         return 2
     res = compute(a.json, a.base, a.parts, a.diff)
-    data = json.loads(Path(a.json).read_text(encoding="utf-8"))
+    data = read_json(Path(a.json))
     sweep_files = data.get("sweep_files") or {}
     if sweep_files:
         sw = data.get("sweep_res") or data["stats"]["cam"]["res"]

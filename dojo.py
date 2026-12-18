@@ -31,7 +31,7 @@ PASS 线定在 95（不是 90）——撒谎的人最多拿 90，永远过不了
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import argparse
 import json
@@ -312,12 +312,12 @@ def cmd_grade(a) -> int:
     if len(F) == 0:
         print(f"× 候选件里没有面：{cand_p}", file=sys.stderr)
         return 2
-    truth = json.loads(truth_p.read_text(encoding="utf-8"))
+    truth = read_json(truth_p)
 
     ev_p = Path(a.evidence) if a.evidence else out / "dojo_evidence.json"
     if not ev_p.is_absolute():
         ev_p = out / ev_p
-    evidence = json.loads(ev_p.read_text(encoding="utf-8")) if ev_p.is_file() else None
+    evidence = read_json(ev_p) if ev_p.is_file() else None
 
     card = grade_mesh(V, F, truth, evidence)
     if getattr(a, "baseline", ""):
@@ -326,7 +326,7 @@ def cmd_grade(a) -> int:
         if not bp.is_file():
             print(f"× 找不到基线 {bp}", file=sys.stderr)
             return 2
-        base = json.loads(bp.read_text(encoding="utf-8"))
+        base = read_json(bp)
         card["delta"] = criteria.compare(card["measured"], base.get("measured", base))
     (out / "dojo_scorecard.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

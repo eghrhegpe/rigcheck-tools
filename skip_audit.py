@@ -22,6 +22,9 @@ print+return"性质完全不同。前者是环境边界，后者是**报告里�
 存量登记进 baselines/skip_audit_baseline.json，只拦**新增**。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 from rigcheck_util import ensure_utf8_stdio
 
@@ -160,7 +163,7 @@ def load_baseline(path: Path | None = None) -> dict:
     if not p.is_file():
         return {}
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return read_json(p)
     except (OSError, ValueError):
         return {}
 

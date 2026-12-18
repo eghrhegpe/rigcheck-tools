@@ -1,5 +1,8 @@
 """本地和 CI 共用的只读开发环境预检。默认只报告；显式 --install 只安装到所选虚拟环境。"""
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import json
@@ -162,7 +165,7 @@ def main(argv=None):
         if args.profile != "assets":
             p.error("--expect 只适用于 assets")
         try:
-            old = json.loads(args.expect.read_text(encoding="utf-8"))
+            old = read_json(args.expect)
             if old["profile"] != "assets":
                 raise ValueError("不是 assets 档快照")
             expected = {name: row["commit"] for name, row in old["repositories"].items()}

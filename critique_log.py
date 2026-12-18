@@ -55,6 +55,9 @@ schema 1 只有 11 个键、**零数值字段**（R23-F1）、`status_at` 只覆
     python _rigcheck\\critique_log.py . --migrate-history   # 幂等：补 status_history（不动原文）
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import functools
@@ -184,7 +187,7 @@ def load(root: Path, strict: bool = True) -> dict:
     if not p.exists():
         return empty_ledger()
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return read_json(p)
     except json.JSONDecodeError as e:
         if strict:
             raise SystemExit(f"台账 JSON 坏了：{p}\n  {e}")

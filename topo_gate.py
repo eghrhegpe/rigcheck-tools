@@ -24,6 +24,7 @@ KNOWN_LIMIT 台账：known_limits.json，按 blend 文件名登记已判决件�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import bpy
 import bmesh
@@ -134,7 +135,7 @@ def metrics(ob):
 def load_registry():
     if REGISTRY.exists():
         try:
-            return json.loads(REGISTRY.read_text())
+            return read_json(REGISTRY)
         except Exception:
             return {}
     return {}

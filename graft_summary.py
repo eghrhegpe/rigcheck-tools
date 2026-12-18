@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import glbchunk  # noqa: E402  （容器解析唯一实现，R9-F5）
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
@@ -58,7 +58,7 @@ def main():
         p = REP / rep
         if not p.exists():
             continue
-        d = json.loads(p.read_text(encoding="utf-8"))
+        d = read_json(p)
         bone_set = set(rest[0]) if rest else None
         all_p = d["all_poses"]
         poses = [x for x in all_p if x["bone"] in bone_set] if bone_set else all_p

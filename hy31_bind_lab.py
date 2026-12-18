@@ -6,7 +6,7 @@ Usage:
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse, csv, json, subprocess, sys
 from pathlib import Path
 
@@ -20,7 +20,7 @@ def run(cmd, cwd=ROOT):
 
 def gate(glb, out):
     rc = run([sys.executable, str(ROOT/"_rigcheck"/"glb/glb_gate.py"), str(glb), "--out", str(out)])
-    data = json.loads(out.read_text(encoding="utf-8"))
+    data = read_json(out)
     rec = data["records"][0]
     return {"verdict": rec.get("verdict","FAIL"), "findings": ";".join(f.get("code", str(f)) for f in rec.get("findings",[])), "vertices": rec.get("vertices"), "joints": rec.get("joints"), "animations": len(rec.get("animations", []))}
 
@@ -28,7 +28,7 @@ def probe(glb, out):
     rc = run([_find_blender(), "--python-exit-code", "2", "-b", "--factory-startup", "--python", str(ROOT/"_rigcheck"/"glb/glb_probe.py"), "--",
               "--glb", str(glb), "--out", str(out), "--poses"])
     if not out.exists(): return {"probe_error": rc.returncode or "missing report"}
-    d = json.loads(out.read_text(encoding="utf-8"))
+    d = read_json(out)
     base = [x for x in d["all_poses"] if "hair_chain" not in x["bone"]]
     hair = [x for x in d["all_poses"] if "hair_chain" in x["bone"]]
     g = d["gate_mm"]

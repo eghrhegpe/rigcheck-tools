@@ -21,6 +21,9 @@
     python bootstrap_assets.py D:\\GameDev\\assets-3d-model --write    # 落盘
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 import re
@@ -95,7 +98,7 @@ def build(asset_dir: Path, bind_root: Path | None = None) -> dict | None:
     mat = asset_dir / "素材.json"
     if mat.is_file():
         try:
-            m = json.loads(mat.read_text(encoding="utf-8"))
+            m = read_json(mat)
         except Exception:
             m = {}
         if m.get("material"):

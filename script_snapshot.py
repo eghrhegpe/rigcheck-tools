@@ -21,6 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 from script_audit import norm_body, walk, ROOT  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -120,7 +121,7 @@ def readout_snapshot():
         if not any(k in f for k in KEEP):
             continue
         try:
-            d = json.load(io.open(os.path.join(rdir, f), encoding="utf-8"))
+            d = read_json(os.path.join(rdir, f))
         except (OSError, ValueError) as e:
             print("SKIP %s 读不了: %s" % (f, e))
             continue
@@ -150,7 +151,7 @@ def main():
             len(cur["struct"]), sum(len(v) for v in cur["struct"].values()), len(cur["readout"])))
         return
 
-    old = json.load(io.open(SNAP, encoding="utf-8"))
+    old = read_json(SNAP)
     # 函数体哈希 → 位置索引，识别"搬家"
     old_body = {}
     for f, funcs in old["struct"].items():

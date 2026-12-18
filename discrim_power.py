@@ -28,7 +28,7 @@ REPORTS = HERE / "reports"
 
 sys.path.insert(0, str(HERE))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -63,7 +63,7 @@ def scan(root: Path) -> list[dict]:
     samples = []
     for p in sorted(root.rglob("*.json")):
         try:
-            d = json.loads(p.read_text(encoding="utf-8"))
+            d = read_json(p)
         except (OSError, ValueError):
             continue          # 坏报纸不是判据问题，跳过不掩盖
         if not isinstance(d, dict):

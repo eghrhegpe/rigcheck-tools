@@ -21,6 +21,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 
 import json
@@ -165,7 +166,7 @@ def build_map(src_bones: list[str], tgt_arm):
 
 def main():
     a = argv()
-    clip = json.loads(a["clip"].read_text(encoding="utf-8"))
+    clip = read_json(a["clip"])
     arm = pick_armature(a["arm"])
     print(f"TGT {arm.name}  bones={len(arm.data.bones)}  clip={clip['clip']}  frames={clip['frames']}")
 

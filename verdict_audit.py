@@ -36,7 +36,7 @@ REPORTS = HERE / "reports"
 sys.path.insert(0, str(HERE))
 import status_scan as ss  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402  （✓/✗ 撞 GBK 控制台，docs/143）
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 ensure_utf8_stdio()
 
@@ -112,7 +112,7 @@ def corpus(root: Path = REPORTS) -> list[tuple[str, dict, object]]:
     st = root / "status.json"
     if not st.is_file():
         return []
-    doc = json.loads(st.read_text(encoding="utf-8"))
+    doc = read_json(st)
     out = []
     for rec in doc.get("assets") or []:
         name = rec.get("dir", "")
@@ -121,7 +121,7 @@ def corpus(root: Path = REPORTS) -> list[tuple[str, dict, object]]:
         for aj in (ROOT / (rec.get("dir_path") or "") / "asset.json",
                    ROOT / "rigcheck-dist" / name / "asset.json"):
             if aj.is_file():
-                data = json.loads(aj.read_text(encoding="utf-8"))
+                data = read_json(aj)
                 break
         else:
             data = None

@@ -39,7 +39,7 @@ from PIL import Image, ImageDraw
 import pixlib as P
 from shot import shot_diff as SD
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 DEBRIS_MIN_FRAC = 0.002      # 孤立块至少占前景 0.2% 才算候选（噪点不算）
@@ -168,7 +168,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
     layers = image_layers(a.before, a.after, frame=a.frame)
-    rd = json.loads(Path(a.readings_after).read_text()) if a.readings_after else None
+    rd = read_json(Path(a.readings_after)) if a.readings_after else None
     layers.update(numeric_layers(rd, a.metric_part, a.limit_p999, a.limit_spike_rate))
     verdict, reasons = decide(layers, a.gate)
     rep = {"schema": "composite_verdict/1", "verdict": verdict, "reasons": reasons,

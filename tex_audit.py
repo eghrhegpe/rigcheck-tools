@@ -42,6 +42,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json  # noqa: E402
 
 REV = "texaudit=1"
@@ -60,7 +61,7 @@ MESH_DIRS = ("智能网格", "三角面T-pose", "高精度", "转换")
 def _load_aliases():
     p = Path(__file__).parent / "configs" / "tex_audit_aliases.json"
     try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
+        raw = read_json(p)
     except (OSError, ValueError):
         return {}
     return {k: tuple(v) for k, v in raw.items() if not k.startswith("_") and isinstance(v, list)}

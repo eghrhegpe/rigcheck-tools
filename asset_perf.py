@@ -20,7 +20,7 @@ ASYM、FOOT_THIN、KNEE_STIFF。
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse
 import json
 import re
@@ -343,7 +343,7 @@ def main():
     global ALLOW_UNBALANCED
     ALLOW_UNBALANCED = a.allow_unbalanced
     if a.reeval:
-        rec = json.loads(Path(a.reeval).read_text())
+        rec = read_json(Path(a.reeval))
         decide(rec, fast=a.fast)
         write_json(Path(a.reeval), rec, indent=1)
         print("PERF", json.dumps({k: rec[k] for k in ("file", "verdict", "exit_code", "seam40_worst",

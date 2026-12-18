@@ -32,7 +32,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -75,7 +75,7 @@ def _iter_readings(reports_dir: Path):
         return
     for p in sorted(reports_dir.rglob("*.json")):
         try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
+            doc = read_json(p)
         except (OSError, ValueError):
             continue
         if not isinstance(doc, dict):
@@ -129,7 +129,7 @@ def collect(root: Path) -> dict:
                 continue
             seen.add(d.name)
             try:
-                doc = json.loads(aj.read_text(encoding="utf-8"))
+                doc = read_json(aj)
             except (OSError, ValueError):
                 continue
             dp = ((doc.get("checks") or {}).get("deform_probe") or {})

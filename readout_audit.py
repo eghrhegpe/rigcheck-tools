@@ -24,6 +24,9 @@ limits / playback / silhouette / part_sweep index / suite），字段名与单�
 退出码：0 全过；1 有违规（`--strict` 时 WARN 也算违规）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 import math
@@ -70,7 +73,7 @@ def _walk(obj, path="", out=None):
 def audit_one(fp: Path) -> dict:
     res = {"file": str(fp), "errors": [], "warns": []}
     try:
-        doc = json.loads(fp.read_text(encoding="utf-8"))
+        doc = read_json(fp)
     except Exception as e:
         res["errors"].append("JSON 解析失败：%s" % e)
         return res

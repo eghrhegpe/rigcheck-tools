@@ -31,7 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import rigcheck_tools  # noqa: E402
 
 DOCS_016 = next((p for p in (HERE.parent / "docs" / "016-tool_index_2026-11-29.md",
@@ -315,7 +315,7 @@ def main():
         if not args.quiet:
             print("BASELINE_WRITE|%d|%s" % (len(unlisted), args.baseline))
     elif args.check_baseline:
-        base = json.loads(Path(args.baseline).read_text(encoding="utf-8"))["unlisted"]
+        base = read_json(Path(args.baseline))["unlisted"]
         delta = baseline_delta(unlisted, base)
         if delta["new"] or not args.quiet:
             print("BASELINE|new=%d|resolved=%d|new_names=%s" % (

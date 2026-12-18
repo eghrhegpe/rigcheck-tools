@@ -17,7 +17,7 @@ asset.json + reports/legacy 全部交付读数）按 sha 钉住，改完再跑 `
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import riglib
 
 import argparse
@@ -37,7 +37,7 @@ def _sha(path):
 
 
 def _asset_row(asset_json: Path) -> dict:
-    data = json.loads(asset_json.read_text(encoding="utf-8"))
+    data = read_json(asset_json)
     checks = data.get("checks") or {}
     return {
         "path": str(asset_json.relative_to(ROOT)).replace("\\", "/"),
@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         write_json(out, cur, indent=1)
         print(f"SNAPSHOT {out}：asset {len(cur['assets'])} 件 / 读数 {len(cur['legacy_readouts'])} 份")
         return 0
-    base = json.loads(Path(a.check).read_text(encoding="utf-8"))
+    base = read_json(Path(a.check))
     changed, moved = compare(base, cur)
     print(f"对照 {a.check}")
     print(f"  当前：asset {len(cur['assets'])} 件 / 读数 {len(cur['legacy_readouts'])} 份")

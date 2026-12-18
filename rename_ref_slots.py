@@ -19,7 +19,7 @@ asset.json 里 `refs` 的字符串值同步替换（asset 相对写法），改�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import json
 import shutil
@@ -63,7 +63,7 @@ def run(root: Path, write: bool) -> int:
         if not ad.is_dir() or ad.name.startswith((".", "_")):
             continue
         aj = ledger_path(ad, auto_bind_root(root))   # 账本在 dist 时读回 dist 写回 dist
-        data = json.loads(aj.read_text(encoding="utf-8")) if aj.is_file() else None
+        data = read_json(aj) if aj.is_file() else None
         todo = []
         for holder in _ref_dirs(ad):
             rel = "" if holder == ad else f"{holder.name}/"

@@ -22,6 +22,7 @@ import os
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
@@ -63,7 +64,7 @@ def _coverage(part_pts, px_per_mm_hint: float | None):
 
 
 def draw(json_path: str, shot_path: str, out_path: str, panel: int = 470) -> str:
-    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    data = read_json(Path(json_path))
     base = Image.open(shot_path).convert("RGB")
     cw, ch = base.size
     sheet = Image.new("RGB", (cw + panel, ch), (248, 248, 246))

@@ -7,6 +7,9 @@
 累计到阈值自动升级到重判（五姿 / bind_gate）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -56,7 +59,7 @@ def bind_gate_json(path):
     FAIL → FAIL；OK → PASS；WARN/SKIP → UNKNOWN（"没测/没判"不许冒充绿）。
     """
     def judge():
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        d = read_json(Path(path))
         cards = []
         for g in GATES:
             blk = d.get(g)
@@ -86,7 +89,7 @@ def fix_weights_report(path, card="拖") -> callable:
             return {"cards": [{"name": card, "state": "UNKNOWN",
                                "why": "诊断报告未落盘（工具提前 return）"}],
                     "source": str(path)}
-        d = json.loads(fp.read_text(encoding="utf-8"))
+        d = read_json(fp)
         edges = int(d.get("conflict_edges") or 0)
         verts = int(d.get("conflict_verts") or 0)
         if edges or verts:

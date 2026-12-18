@@ -21,6 +21,7 @@ from pathlib import Path
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 from core.astscan import exit_call_name, main_guard_ids, unreachable_after_stop  # noqa: E402
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）
 
@@ -591,7 +592,7 @@ def check_asset_ptr_canonical(root: Path):
             adir = aj.parent
             canon = aj.parent.parent   # 账本自己住的仓根：主仓 or dist
             try:
-                data = json.loads(aj.read_text(encoding="utf-8"))
+                data = read_json(aj)
             except (OSError, ValueError):
                 continue
             blocks = [("files", data.get("files") or {})]
@@ -674,7 +675,7 @@ def asset_names(here: Path):
     import json
     sj = here / "reports" / "status.json"
     try:
-        doc = json.loads(sj.read_text(encoding="utf-8"))
+        doc = read_json(sj)
     except (OSError, ValueError):
         return set()
     names = set()

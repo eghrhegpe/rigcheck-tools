@@ -13,6 +13,9 @@
 - 漂移件数 ≥ burst（默认 3）或 ≥20% 有效行 → 整体判 UNSAFE，切换必须回滚到 --roles 关闭，
   不许出现「切换成功、一半件实际退回 fallback」的静默降级。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 import argparse
 import json
 import sys
@@ -21,7 +24,7 @@ from pathlib import Path
 
 def _rows(path):
     """闸门 JSON 的逐件行：g6t.parts / g6.parts（G6t 优先，cache 比的是躯干弯折）。"""
-    d = json.loads(Path(path).read_text())
+    d = read_json(Path(path))
     if isinstance(d, list):
         return d
     for key in ("g6t", "g6"):
@@ -67,7 +70,7 @@ def main():
         # ① 探针集是否同一套 ② 清单声明的档 vs 链实际档 ③ 同料读数方向/量级
         man = {}
         for f in Path(a.manifest).glob("breadth_*.json"):
-            for r in json.loads(f.read_text()).get("rows", []):
+            for r in read_json(f).get("rows", []):
                 man[(asset_of_breadth(f.name), r.get("part"))] = r
         agree, agree_fb, low, low_fb, incomp = [], [], [], [], []
         fb_modes = ("narrow", "pending", "role")   # 链上 fallback 的三种写法
@@ -173,7 +176,7 @@ def main():
 
     man = {}
     for f in Path(a.manifest).glob("breadth_*.json"):
-        for r in json.loads(f.read_text()).get("rows", []):
+        for r in read_json(f).get("rows", []):
             man[(asset_of_breadth(f.name), r.get("part"))] = r
 
     drift, incomparable = [], []

@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import read_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio   # Windows 控制台打印 →/× 会抛，统一兜底
 from comment_audit import comment_col   # 与体检同一实现（字符串感知的 // 起点）
 
@@ -141,7 +142,7 @@ def main(argv=None):
     ap.add_argument("--keep-inline", action="store_true", help="保留带编号/日期的行尾注释")
     a = ap.parse_args(argv)
     p = Path(a.path)
-    spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+    spec = read_json(Path(a.spec))
     before = p.read_text(encoding="utf-8")
     after, dropped, hits = prune_text(before, spec.get("sections") or {}, spec.get("guards") or [],
                                       strip_inline=not a.keep_inline,

@@ -13,6 +13,9 @@
 4 件才有 `sym` 段——段缺就是「这件的这一腿没跑」，不是错。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -23,7 +26,7 @@ CONFIG = Path(__file__).resolve().parent / "configs" / "tripo_pipeline.json"
 def load(path: Path | None = None) -> dict:
     """asset 目录名 → {"anim": {...}, "sym": {...}}（缺段即无该腿）。"""
     p = Path(path) if path else CONFIG
-    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc = read_json(p)
     assets = doc.get("assets")
     if not isinstance(assets, dict):
         raise SystemExit(f"{p} 里没有 assets 段——这条线的差异点表丢了，别猜，去补数据")

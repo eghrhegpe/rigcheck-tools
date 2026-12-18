@@ -20,7 +20,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import json
 import shutil
@@ -70,7 +70,7 @@ def apply(asset_dir: Path, moves: list[tuple[Path, Path]]) -> int:
     aj = ledger_path(asset_dir, auto_bind_root(asset_dir.parent))   # 账本可能在 dist
     if not aj.is_file():
         return 0
-    data = json.loads(aj.read_text(encoding="utf-8"))
+    data = read_json(aj)
     arch = data.setdefault("files", {}).setdefault(LEDGER, {})
     n = 0
     for src, dst in moves:

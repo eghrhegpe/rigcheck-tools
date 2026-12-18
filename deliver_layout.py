@@ -16,6 +16,9 @@ AGENTS 那条「**文件名 ≠ 指针**」硬规矩就是它的症状。
     python _rigcheck\\deliver_layout.py --asset 碧蓝航线-独角兽 --outfit 常服 --line tripo-p2
     python _rigcheck\\deliver_layout.py --asset X --check <blend路径> <glb路径>   # 判是否平铺
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -67,7 +70,7 @@ def _primary_outfit(asset_root: Path) -> str:
     if not ledger.exists():
         return ""
     try:
-        files = json.loads(ledger.read_text(encoding="utf-8")).get("files") or {}
+        files = read_json(ledger).get("files") or {}
     except (OSError, ValueError):
         return ""
     return str(files.get("primary_outfit") or "")

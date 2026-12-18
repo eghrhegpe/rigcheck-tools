@@ -2,7 +2,7 @@
 """修正 shot_manifest.json 里的旧 visual_proof 路径；默认 dry-run。"""
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 import argparse, json
 from pathlib import Path
 
@@ -43,7 +43,7 @@ def main(argv=None):
     changed = planned = 0
     missing = []
     for p in sorted(root.glob("**/shot_manifest.json")):
-        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc = read_json(p)
         new = walk(doc, root, missing)
         if new != doc:
             print(f"{'WRITE' if a.apply else 'DRY  '} {p}")

@@ -17,6 +17,9 @@
     python3 dep_contract.py --json                  # 机读
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import json
@@ -37,7 +40,7 @@ def load_whitelist(path) -> dict:
     p = Path(path)
     if not p.is_file():
         return {}
-    raw = json.loads(p.read_text(encoding="utf-8"))
+    raw = read_json(p)
     out = {}
     for row in raw.get("legacy", []):
         out[row["path"]] = row["sha256"]

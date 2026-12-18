@@ -34,7 +34,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
 from image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
 import edge_diff as E  # noqa: E402
@@ -109,7 +109,7 @@ def load_store(path: str | Path) -> dict:
     p = Path(path)
     if not p.exists():
         return empty_store()
-    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc = read_json(p)
     if not isinstance(doc, dict) or "assets" not in doc:
         raise SystemExit(f"基线库结构不对：{p}")
     return doc

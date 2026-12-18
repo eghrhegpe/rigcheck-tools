@@ -20,6 +20,9 @@ PASS 线同样是 95：自报造假最多 90。
     python3 _rigcheck/dojo.py grade --exam render --dir /tmp/dojo_render
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import json
@@ -454,7 +457,7 @@ def cmd_grade(a) -> int:
     ev_p = Path(a.evidence) if getattr(a, "evidence", "") else out / "render_evidence.json"
     if not ev_p.is_absolute():
         ev_p = out / ev_p
-    evidence = json.loads(ev_p.read_text(encoding="utf-8")) if ev_p.is_file() else None
+    evidence = read_json(ev_p) if ev_p.is_file() else None
     rep_p = Path(a.render_repeat) if getattr(a, "render_repeat", "") else out / "render_repeat.png"
     if not rep_p.is_absolute():
         rep_p = out / rep_p
@@ -467,7 +470,7 @@ def cmd_grade(a) -> int:
         if not bp.is_file():
             print(f"× 找不到基线 {bp}", file=sys.stderr)
             return 2
-        base = json.loads(bp.read_text(encoding="utf-8"))
+        base = read_json(bp)
         card["delta"] = criteria.compare(card["measured"], base.get("measured", base))
     (out / "render_scorecard.json").write_text(
         json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -18,6 +18,9 @@
     record(path, entry) / lessons(path)           → failure_lessons.jsonl 追加与回读
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 
 import json
 import os
@@ -39,7 +42,7 @@ def table(path=None) -> dict:
         key = None
     if key is not None and key in _CACHE:
         return _CACHE[key]
-    _v = json.loads(p.read_text(encoding="utf-8"))
+    _v = read_json(p)
     if key is not None:
         _CACHE[key] = _v
     return _v
@@ -166,11 +169,11 @@ def main(argv=None) -> int:
     ap.add_argument("--verdict", default="", help="skirt_eval 判词 JSON：一次排出整条队列（覆盖 signature）")
     a = ap.parse_args(argv)
     if a.verdict:
-        ev = json.loads(Path(a.verdict).read_text(encoding="utf-8"))
+        ev = read_json(Path(a.verdict))
         les0 = lessons(a.lessons) if a.lessons else []
         print(json.dumps(queue(ev, lessons_=les0), ensure_ascii=False, indent=2))
         return 0
-    hist = json.loads(Path(a.history).read_text(encoding="utf-8")) if a.history else []
+    hist = read_json(Path(a.history)) if a.history else []
     les = lessons(a.lessons) if a.lessons else []
     print(json.dumps(plan(a.signature, hist, les), ensure_ascii=False, indent=2))
     return 0

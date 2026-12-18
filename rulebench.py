@@ -17,7 +17,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import ast
 import os
@@ -121,7 +121,7 @@ COV_BASE = HERE / "baselines" / "rulebench.json"
 def _load_cov_base() -> dict:
     if COV_BASE.exists():
         import json
-        return json.loads(COV_BASE.read_text(encoding="utf-8"))
+        return read_json(COV_BASE)
     return {}
 
 

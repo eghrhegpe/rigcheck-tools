@@ -27,7 +27,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 import hashlib
 import json
@@ -148,7 +148,7 @@ def load(path) -> Criteria:
         alt = Path(__file__).resolve().parent / "criteria" / (str(path) + ".json")
         if alt.is_file():
             path = alt
-    return load_json(json.loads(path.read_text(encoding="utf-8")), str(path))
+    return load_json(read_json(path), str(path))
 
 
 def load_cached(path, cache: dict) -> Criteria:
@@ -397,8 +397,8 @@ def main(argv=None) -> int:
         return 0 if not errs else 1
     if a.cmd == "eval":
         crit = load(a.criteria)
-        metrics = json.loads(Path(a.metrics).read_text(encoding="utf-8"))
-        baseline = (json.loads(Path(a.baseline).read_text(encoding="utf-8"))
+        metrics = read_json(Path(a.metrics))
+        baseline = (read_json(Path(a.baseline))
                     if a.baseline else None)
         r = evaluate(crit, metrics, baseline=baseline)
         if a.json:
@@ -420,8 +420,8 @@ def main(argv=None) -> int:
                               else f"    Δ {k}: {d['delta']:+.4g} {d['unit']}")
         return 0 if r["passed"] else 1
     if a.cmd == "delta":
-        cur = json.loads(Path(a.current).read_text(encoding="utf-8"))
-        base = json.loads(Path(a.baseline).read_text(encoding="utf-8"))
+        cur = read_json(Path(a.current))
+        base = read_json(Path(a.baseline))
         crit = load(a.criteria) if a.criteria else None
         print(json.dumps(compare(cur, base, crit), ensure_ascii=False, indent=2))
         return 0
