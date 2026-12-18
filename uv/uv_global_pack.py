@@ -5,6 +5,8 @@
 只保留通用原语：每个 chart 保持 1:1 尺度（默认零缩放；可选 0.97^n 回退并记录 shrink_count），
 冻结 chart 只允许平移，其余 chart 允许 0/90/180/270° 旋转；按包围盒面积降序排料；
 栅格化 chart 掩膜并膨胀 padding 像素，用 FFT 卷积在空闲掩膜中找所有合法左上角，再选质心最接近目标的位置。
+另提供 calibrate_chart_density：排料前按 chart 做均匀缩放，把跨 chart 的 3D/UV 面积密度标定一致
+（不改变 3D 与 chart 内形状），避免混合尺度图集直接零缩放排料后纹素密度/畸变尾部失控。
 """
 import math
 import time
@@ -63,6 +65,94 @@ def _rot_matrix(angle_deg):
     th = math.radians(float(angle_deg))
     ca, sa = math.cos(th), math.sin(th)
     return np.array([[ca, -sa], [sa, ca]], float)
+
+
+def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None):
+    """按 chart 做均匀缩放，把所有 chart 的 3D 面积 / UV 面积 密度标定到同一目标值。
+
+    用于把“各部件独立归一化/来源不同尺度”的 chart 喂给零缩放 `pack_charts_global` 之前，
+    先消除跨 chart 纹素密度差；不改变 3D 几何，也不改变 chart 内相对形状与畸变。
+    target_uvarea=None 时保持总 UV 面积不变；给定正数时把总 UV 面积统一缩放到该值
+    （总 UV 面积 ≈ Σarea3 / target_density）。每个 chart 围绕自身 UV 质心缩放，输出重建为
+    chart 独立 VT/FT；退化 chart（3D 或 UV 面积为 0）保持 scale=1 并记入 degenerate_charts。
+    返回 dict(VT, FT, groups, scales, densities_before, densities_after, target_density,
+              area3_total, uvarea_before, uvarea_after, degenerate_charts)。
+    """
+    VT = np.asarray(VT, float)
+    if groups is None:
+        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    groups = [sorted(int(x) for x in gr) for gr in groups]
+    all_assigned = sorted(fi for gr in groups for fi in gr)
+    if all_assigned != list(range(len(F))):
+        raise ValueError('groups must partition all faces exactly once')
+    if target_uvarea is not None and float(target_uvarea) <= 0:
+        raise ValueError('target_uvarea must be > 0')
+    payloads = []
+    area3s = []
+    uvareas = []
+    for ci, faces in enumerate(groups):
+        if not faces:
+            raise ValueError('empty chart %d' % ci)
+        nodes, VTl, FTl = _chart_payload(VT, F, FT, faces)
+        a3 = 0.0
+        auv = 0.0
+        for fi in faces:
+            f = [int(v) for v in F[fi]]
+            ft = [int(t) for t in FT[fi]]
+            p = [np.asarray(V[v], float) for v in f]
+            uv = VT[[int(t) for t in ft]]
+            for k in range(1, len(f) - 1):
+                a3 += 0.5 * float(np.linalg.norm(np.cross(p[k] - p[0], p[k + 1] - p[0])))
+                auv += 0.5 * abs(float((uv[k, 0] - uv[0, 0]) * (uv[k + 1, 1] - uv[0, 1])
+                                       - (uv[k, 1] - uv[0, 1]) * (uv[k + 1, 0] - uv[0, 0])))
+        payloads.append((nodes, VTl, FTl))
+        area3s.append(a3)
+        uvareas.append(auv)
+    tot_a3 = float(sum(area3s))
+    tot_uv = float(sum(uvareas))
+    if tot_a3 <= 1e-18:
+        raise ValueError('total 3D area is zero')
+    if target_uvarea is None:
+        if tot_uv <= 1e-18:
+            raise ValueError('total UV area is zero')
+        tgt_uv = tot_uv
+    else:
+        tgt_uv = float(target_uvarea)
+    T = tot_a3 / tgt_uv
+    new_vt = []
+    new_ft = [None] * len(F)
+    scales = []
+    dens_before = []
+    dens_after = []
+    degenerate = []
+    for ci, (nodes, VTl, FTl) in enumerate(payloads):
+        a3 = area3s[ci]
+        auv = uvareas[ci]
+        if a3 > 1e-18 and auv > 1e-18:
+            r = a3 / auv
+            s = math.sqrt(r / T)
+            dens_before.append(float(r))
+            dens_after.append(float(a3 / (auv * s * s)))
+        else:
+            s = 1.0
+            degenerate.append(ci)
+            dens_before.append(None)
+            dens_after.append(None)
+        scales.append(float(s))
+        cent = VTl.mean(0)
+        VTn = (VTl - cent) * s + cent
+        base = len(new_vt)
+        new_vt.extend(VTn.tolist())
+        for li, fi in enumerate(groups[ci]):
+            new_ft[fi] = [base + int(t) for t in FTl[li]]
+    if any(row is None for row in new_ft):
+        raise RuntimeError('internal error: some faces not written')
+    uvarea_after = float(sum(uvareas[i] * scales[i] * scales[i] for i in range(len(groups))))
+    return dict(VT=np.asarray(new_vt, float), FT=new_ft, groups=groups, scales=scales,
+                densities_before=dens_before, densities_after=dens_after,
+                target_density=float(T), area3_total=tot_a3,
+                uvarea_before=tot_uv, uvarea_after=uvarea_after,
+                degenerate_charts=degenerate)
 
 
 def pack_charts_global(VT, F, FT, groups=None, resolution=1024, padding=1, margin=1,

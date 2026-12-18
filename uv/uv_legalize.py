@@ -922,12 +922,12 @@ def append_zero_area_triangles(V, VT, F, FT, ref_V, triangles):
 
 
 def write_uv_obj(path, V, VT, F, FT):
-    """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（与历史报告口径一致）。"""
+    """按 OBJ v/vt/f 写出带 UV 的三角/多边形网格（VT 用 12 位小数避免微小 chart 舍入引入重叠）。"""
     with open(path, 'w') as fh:
         for p in V:
             fh.write('v %.8f %.8f %.8f\n' % tuple(p[:3]))
         for t in VT:
-            fh.write('vt %.8f %.8f\n' % tuple(t[:2]))
+            fh.write('vt %.12f %.12f\n' % tuple(t[:2]))
         for fi in range(len(F)):
             vs = [int(v) + 1 for v in F[fi]]
             ts = [int(t) + 1 for t in FT[fi]]

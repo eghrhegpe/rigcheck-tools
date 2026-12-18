@@ -88,6 +88,60 @@ def test_pack_charts_global_fails_cleanly_when_too_large_and_shrinks_if_allowed(
     print('OK pack_charts_global_fails_cleanly_when_too_large_and_shrinks_if_allowed', pl['scale'], pl['angle_deg'])
 
 
+def _two_different_density_squares():
+    # 两块 3D 面积相同的正方形 chart（边长 1），UV 边长分别为 0.1 与 0.2（密度差 4 倍）
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+                  [2, 0, 0], [3, 0, 0], [3, 1, 0], [2, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    VT = np.array([[0.05, 0.05], [0.15, 0.05], [0.15, 0.15], [0.05, 0.15],
+                   [0.60, 0.60], [0.80, 0.60], [0.80, 0.80], [0.60, 0.80]], float)
+    FT = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_calibrate_chart_density_equalizes_and_preserves_area_by_default():
+    V, VT, F, FT = _two_different_density_squares()
+    r = GP.calibrate_chart_density(V, VT, F, FT)
+    assert len(r['groups']) == 2 and r['degenerate_charts'] == [], r
+    assert abs(r['uvarea_after'] - r['uvarea_before']) < 1e-12, (r['uvarea_after'], r['uvarea_before'])
+    assert abs(r['target_density'] - 40.0) < 1e-9, r['target_density']
+    assert abs(r['scales'][0] / r['scales'][1] - 2.0) < 1e-9, r['scales']
+    for ci in range(2):
+        assert abs(r['densities_before'][ci] - r['densities_after'][ci]) > 1e-9
+        assert abs(r['densities_after'][ci] - r['target_density']) < 1e-9, (ci, r['densities_after'][ci])
+    VT2 = np.asarray(r['VT'], float); FT2 = np.asarray(r['FT'], dtype=object)
+    assert LG.exact_legal(inj.audit_faces(V, VT2, F, FT2, list(range(len(F))), include_pairs=False))
+    print('OK calibrate_chart_density_equalizes_and_preserves_area_by_default', r['scales'])
+
+
+def test_calibrate_chart_density_target_area_and_pack_integration():
+    V, VT, F, FT = _two_different_density_squares()
+    r = GP.calibrate_chart_density(V, VT, F, FT, target_uvarea=0.32)
+    assert abs(r['uvarea_after'] - 0.32) < 1e-12, r['uvarea_after']
+    assert abs(r['target_density'] - 6.25) < 1e-9, r['target_density']
+    assert abs(r['scales'][0] - 4.0) < 1e-9 and abs(r['scales'][1] - 2.0) < 1e-9, r['scales']
+    # 标定后直接零缩放排料：总 UV 面积 0.32，256 分辨率下可放下且零收缩
+    p = GP.pack_charts_global(r['VT'], F, r['FT'], groups=r['groups'], resolution=256,
+                              padding=1, margin=1, allow_shrink=False,
+                              targets=[(0.25, 0.5), (0.75, 0.5)])
+    assert p['stats']['shrink_count'] == 0 and p['stats']['scale_all'] == 1.0, p['stats']
+    VTp = np.asarray(p['VT'], float); FTp = np.asarray(p['FT'], dtype=object)
+    assert LG.exact_legal(inj.audit_faces(V, VTp, F, FTp, list(range(len(F))), include_pairs=False))
+    assert VTp.min() >= -1e-12 and VTp.max() <= 1.0 + 1e-12
+    print('OK calibrate_chart_density_target_area_and_pack_integration', r['scales'], p['stats']['occupancy_dilated'])
+
+
+def test_calibrate_chart_density_validates_partition_and_target():
+    V, VT, F, FT = _two_different_density_squares()
+    for kw in (dict(groups=[[0, 1, 2]]), dict(target_uvarea=0.0), dict(target_uvarea=-1.0)):
+        try:
+            GP.calibrate_chart_density(V, VT, F, FT, **kw)
+            assert False, ('expected ValueError', kw)
+        except ValueError:
+            pass
+    print('OK calibrate_chart_density_validates_partition_and_target')
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):

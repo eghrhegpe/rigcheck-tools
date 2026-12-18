@@ -370,6 +370,23 @@ def test_repair_illegal_charts_lineage_maps_every_face_to_parent():
     print('OK repair_illegal_charts_lineage_maps_every_face_to_parent', face_parent)
 
 
+def test_write_uv_obj_keeps_sub_pixel_uv_precision():
+    import tempfile
+    from uv import uv_semantic_core as core
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    VT = np.array([[0.123456789012, 0.887654321098], [0.223456789012, 0.887654321098],
+                   [0.223456789012, 0.987654321098], [0.123456789012, 0.987654321098]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, 'tiny.obj')
+        LG.write_uv_obj(path, V, VT, F, FT)
+        V2, VT2, F2, FT2 = core.load_obj(path)
+        assert float(np.max(np.abs(np.asarray(VT2, float) - VT))) < 1e-11, np.max(np.abs(np.asarray(VT2, float) - VT))
+        assert LG.exact_legal(inj.audit_faces(V2, VT2, F2, FT2, list(range(len(F2))), include_pairs=False))
+    print('OK write_uv_obj_keeps_sub_pixel_uv_precision')
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -379,7 +396,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_make_positive_face_uv_and_repair_illegal_charts,
          test_legalize_pipeline_auto_repairs_large_folded_chart,
          test_repair_hybrid_switches_greedy_vs_spatial_by_size,
-         test_repair_illegal_charts_lineage_maps_every_face_to_parent]
+         test_repair_illegal_charts_lineage_maps_every_face_to_parent,
+         test_write_uv_obj_keeps_sub_pixel_uv_precision]
 if __name__ == '__main__':
     for c in CASES:
         c()
