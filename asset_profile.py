@@ -20,6 +20,7 @@ from pose import pose_audit    # noqa: E402
 from uv import uv_probe  # noqa: E402
 from mesh.mesh_topo import component_labels  # noqa: E402
 from rigcheck_util import SUSPECT_BONE_SHARE  # noqa: E402  （跨半身骨判定线唯一来源）
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 PROFILE_REV = 1
 
@@ -55,8 +56,7 @@ def main(argv):
     sizes = []
     for o in real:
         me = o.data
-        lab = component_labels(len(me.vertices),
-                               [(e.vertices[0], e.vertices[1]) for e in me.edges])
+        lab = component_labels(len(me.vertices), mesh_edges(me))
         uniq, inv = np.unique(lab, return_inverse=True)
         sizes.extend(np.bincount(inv).tolist())
     sizes = np.array(sizes) if sizes else np.array([0])

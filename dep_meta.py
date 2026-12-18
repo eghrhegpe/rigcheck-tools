@@ -217,10 +217,11 @@ def rest_and_edge_hashes(objs, arm) -> tuple:
         m = b.matrix_local
         lines.append(b.name + "|" + "|".join("%.6f" % v for row in m for v in row))
     rest_sha = sha256_bytes("\n".join(lines).encode("utf-8"))
+    from core.mesh_scan import mesh_edges
     el = []
     for o in sorted(objs, key=lambda x: x.name):
-        for e in o.data.edges:
-            a, b = e.vertices
+        for a, b in mesh_edges(o.data):
+            a, b = int(a), int(b)
             el.append("%s:%d-%d" % (o.name, min(a, b), max(a, b)))
     edge_set_sha = sha256_bytes("\n".join(sorted(el)).encode("utf-8"))
     return rest_sha, edge_set_sha

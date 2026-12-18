@@ -44,7 +44,12 @@ class GroupRef:
     def __init__(self, g, w): self.group = g; self.weight = w
 
 class Edges:
-    def __init__(self, pairs): self._p = pairs
+    def __init__(self, pairs): self._p = list(pairs)
+    def __len__(self): return len(self._p)
+    def foreach_get(self, kind, buf):
+        assert kind == "vertices"
+        for i, (a, b) in enumerate(self._p):
+            buf[i * 2], buf[i * 2 + 1] = a, b
     def __iter__(self):
         for a, b in self._p: yield NS(vertices=(a, b))
 

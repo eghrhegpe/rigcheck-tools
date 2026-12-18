@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy
 from core.weight import group_name_map  # noqa: E402
 from core.geom import seg_dist as _dist  # noqa: E402  （唯一实现：core/geom.py）
+from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
 from mesh.mesh_topo import component_labels
 
 ARM_BASES = {"shoulder", "upper_arm", "forearm", "hand"}
@@ -44,8 +45,7 @@ def main() -> int:
              if b.name.startswith("DEF-") and b.name[4:].split(".")[0] in ARM_BASES
              and b.name.endswith("." + side)}
     gi = group_name_map(body)
-    edges = [(e.vertices[0], e.vertices[1]) for e in body.data.edges]
-    labels = component_labels(len(body.data.vertices), edges)
+    labels = component_labels(len(body.data.vertices), mesh_edges(body.data))
     dom = []
     for v in body.data.vertices:
         best, bw = "", 0.0
@@ -85,12 +85,9 @@ def main() -> int:
             ws = [(1.0 / (d + 1e-5) ** 4, n) for d, n in ds]
             s = sum(w for w, _ in ws)
             W[i] = {n: w / s for w, n in ws}
-        adj = {i: [] for i in vs}
-        for e in body.data.edges:
-            a, b = e.vertices
-            if a in adj and b in adj:
-                adj[a].append(b)
-                adj[b].append(a)
+        _adj_all = mesh_adjacency(body.data)
+        _vset = set(vs)
+        adj = {i: [j for j in _adj_all.get(i, ()) if j in _vset] for i in vs}
         for _ in range(6):
             NW = {}
             for i in vs:

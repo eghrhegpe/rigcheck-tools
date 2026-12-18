@@ -63,6 +63,7 @@ from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 from core.mesh_scan import mesh_adjacency  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 
 def dom_bone(ob, groups_by_index):
@@ -201,8 +202,8 @@ def main() -> int:
         # 接缝带二次平滑：只对跨区边两侧 rings 环内顶点加大平滑，不动全局
         if seam_rings > 0 and seam_iters > 0:
             seam, band = set(), set()
-            for e in ob.data.edges:
-                a, b = e.vertices
+            for a, b in mesh_edges(ob.data):
+                a, b = int(a), int(b)
                 if (co[a] - co[b]).length < 1e-3:      # 退化边不算接缝
                     continue
                 if grp.get(doms[a], 'other') != grp.get(doms[b], 'other'):

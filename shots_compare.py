@@ -32,6 +32,7 @@ from pose import pose_util
 import edge_metrics as em
 from shot import shot_framing as SF
 from core.weight import ensure_group  # noqa: E402
+from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 
 argv = _argv()
@@ -200,9 +201,7 @@ if heal > 0:                                # 通用：跨腰件先补环（权�
                 bm.to_mesh(_me); bm.free()
                 _me.update()
         _gcls = {g.index: _bone_cls(g.name) for g in o.vertex_groups}
-        _adj = {v.index: [] for v in _me.vertices}
-        for e in _me.edges:
-            _adj[e.vertices[0]].append(e.vertices[1]); _adj[e.vertices[1]].append(e.vertices[0])
+        _adj = mesh_adjacency(_me, n=len(_me.vertices))
         _allv = list(range(len(_me.vertices)))
         for _ in range(heal):
             _new = {}
@@ -323,8 +322,7 @@ def all_rows(rest, pose_c):
     for o in meshes:
         if o.name not in rest or o.name not in pose_c:
             continue
-        edges = [(e.vertices[0], e.vertices[1]) for e in o.data.edges]
-        rows += em.edge_rows(rest[o.name], pose_c[o.name], edges, o.name)
+        rows += em.edge_rows(rest[o.name], pose_c[o.name], mesh_edges(o.data), o.name)
     rows.sort(key=lambda x: -x[5])
     return rows
 

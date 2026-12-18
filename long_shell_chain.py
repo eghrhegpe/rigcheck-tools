@@ -38,6 +38,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core import topo
+from core.mesh_scan import mesh_edges  # noqa: E402
 from core.weight import ensure_group  # noqa: E402
 import bpy, sys, json
 import numpy as np
@@ -76,7 +77,7 @@ assert all(abs(mesh.matrix_world[i][j] - (1.0 if i==j else 0.0)) < 1e-9 for i in
 
 # ---- 连通壳 ----
 uf = topo.UnionFind(n)
-for e in me.edges: uf.union(e.vertices[0], e.vertices[1])
+for a, b in mesh_edges(me): uf.union(int(a), int(b))
 groups = defaultdict(list)
 for i in range(n): groups[uf.find(i)].append(i)
 

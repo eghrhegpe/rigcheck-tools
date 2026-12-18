@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 
 def _args():
@@ -81,8 +82,8 @@ def main() -> int:
     posed = evald(body)
     ratios, seam, short = [], [], 0
     floor = max(1e-9, min_mm / 1000.0)
-    for e in body.data.edges:
-        a, b = e.vertices[0], e.vertices[1]
+    for a, b in mesh_edges(body.data):
+        a, b = int(a), int(b)
         r0 = (rest[a] - rest[b]).length
         if r0 < 1e-9:
             continue

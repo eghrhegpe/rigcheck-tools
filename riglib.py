@@ -70,10 +70,8 @@ def world_co(ob, dg):
 
 def rest_arrays(ob):
     """rest 空间的顶点坐标与边索引（numpy）"""
-    me = ob.data
-    ed = np.empty(len(me.edges) * 2, dtype=np.int32)
-    me.edges.foreach_get("vertices", ed)
-    return rest_coords(ob), ed.reshape(-1, 2)
+    from core.mesh_scan import mesh_edges
+    return rest_coords(ob), mesh_edges(ob.data).astype(np.int32)
 
 
 def sample_world(objs, dg, want_edges=True):
@@ -94,10 +92,8 @@ def sample_world(objs, dg, want_edges=True):
         me.vertices.foreach_get("co", co)
         co = xform(ob.matrix_world, co.reshape(-1, 3))
         if want_edges:
-            e = len(me.edges)
-            ev = np.empty(e * 2, dtype=np.int64)
-            me.edges.foreach_get("vertices", ev)
-            out[ob.name] = (co, ev.reshape(e, 2))
+            from core.mesh_scan import mesh_edges
+            out[ob.name] = (co, mesh_edges(me))
         else:
             out[ob.name] = co
         oe.to_mesh_clear()

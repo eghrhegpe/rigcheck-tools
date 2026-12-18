@@ -83,7 +83,7 @@ if SRCOBJ:
     bmesh.ops.remove_doubles(bm2, verts=bm2.verts, dist=1e-5)
     bm2.to_mesh(so.data); bm2.free(); so.data.update()
     sco = [so.matrix_world @ v.co for v in so.data.vertices]
-    sctx = build(sco, [(e.vertices[0], e.vertices[1]) for e in so.data.edges], len(sco))
+    sctx = build(sco, mesh_edges(so.data), len(sco))
     spart, sowner = claims(sctx)
     print("SRC n=%d claim=%s" % (len(sco), dict(Counter(sowner.values()))))
     kd = build_kdtree(sco)
@@ -95,7 +95,7 @@ if SRCOBJ:
     bpy.data.objects.remove(so, do_unlink=True)   # 源网格只做标签来源，不许留在成品里
     print("SRC removed, objects=%d" % len(bpy.data.objects))
 else:
-    ctx = build(co, [(e.vertices[0], e.vertices[1]) for e in me.edges], n)
+    ctx = build(co, mesh_edges(me), n)
     part, owner = claims(ctx)
 print("XFR n=%d claim=%s unlabeled=%d" % (n, dict(Counter(owner.values())), n - len(owner)))
 
@@ -153,7 +153,7 @@ seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local
 
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import build_kdtree, seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
-from core.mesh_scan import edge_adjacency  # noqa: E402
+from core.mesh_scan import edge_adjacency, mesh_adjacency, mesh_edges  # noqa: E402
 
 
 G = {}
@@ -162,10 +162,7 @@ for b in rig.data.bones:
 for g in G.values():
     g.remove(list(range(n)))
 
-ADJ = {}
-for e in o.data.edges:
-    a, b = e.vertices
-    ADJ.setdefault(a, []).append(b); ADJ.setdefault(b, []).append(a)
+ADJ = mesh_adjacency(o.data, n=n)
 W = [dict() for _ in range(n)]
 for i in range(n):
     pn = owner.get(i, "torso")

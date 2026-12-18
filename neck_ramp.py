@@ -15,6 +15,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 from rigcheck_util import parse_kv_argv
 
 
@@ -73,8 +74,8 @@ def main():
             gi[b].add([vi], w, "REPLACE")
     # 权重 Laplacian：只在目标顶点的一环内扩散，脸不动
     nb = {vi: [] for vi in range(n)}
-    for e in ob.data.edges:
-        a, b = e.vertices
+    for a, b in mesh_edges(ob.data):
+        a, b = int(a), int(b)
         nb[a].append(b)
         nb[b].append(a)
     tgt = set(target)
