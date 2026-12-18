@@ -26,14 +26,12 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from pathlib import Path
 
 SCHEMA_VERSION = "v2"
@@ -65,19 +63,6 @@ def dumps_rows(rows) -> bytes:
     return json.dumps(rows, indent=1).encode("utf-8")
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
 def build_meta(data: bytes, *, rest_sha: str, edge_set_sha: str, unit: str,
                stat: dict, sample: dict) -> dict:
     return {
@@ -103,8 +88,8 @@ def write_dep(rows, path, *, rest_sha: str, edge_set_sha: str, unit: str,
     data = dumps_rows(rows)
     meta = build_meta(data, rest_sha=rest_sha, edge_set_sha=edge_set_sha,
                       unit=unit, stat=stat, sample=sample)
-    _atomic_write(p, data)
-    _atomic_write(meta_path_for(p), (json.dumps(meta, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+    write_json(p, rows, indent=1, ensure_ascii=True)
+    write_json(meta_path_for(p), meta, indent=1, sort_keys=True, newline=True, ensure_ascii=True)
     return meta
 
 

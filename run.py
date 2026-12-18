@@ -5636,8 +5636,7 @@ def cmd_bindgate(a) -> int:
                 "blend": repo_rel(blend),
                 "blend_sha": sha256_of(blend, short=12),
             }
-            from rigcheck_util import atomic_write_text
-            atomic_write_text(ap, json.dumps(asset, ensure_ascii=False, indent=1))
+            write_json(ap, asset, indent=1)
             m = (doc.get("motion_smoke") or {})
             print("REGISTER bindgate -> %s（motion_smoke ran=%s G6=%s G8=%s）"
                   % (ap, m.get("ran"), m.get("g6"), m.get("g8")))

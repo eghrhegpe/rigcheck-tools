@@ -65,6 +65,13 @@ def scan():
                 arg = node.args[0] if node.args else None
                 if json_dumps(arg) or (isinstance(arg, ast.BinOp) and json_dumps(arg.left)):
                     bad.append(f"{rel}:{node.lineno} Path.write_text(json.dumps(...))")
+            elif isinstance(fn, ast.Name) and fn.id in ("atomic_write_text", "write_text",
+                                                         "_atomic_write", "write_bytes"):
+                if any(json_dumps(a) or (isinstance(a, ast.BinOp) and json_dumps(a.left))
+                       or (isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute)
+                           and a.func.attr == "encode" and json_dumps(a.func.value))
+                       for a in node.args):
+                    bad.append(f"{rel}:{node.lineno} {fn.id}(json.dumps(...))")
     return bad
 
 

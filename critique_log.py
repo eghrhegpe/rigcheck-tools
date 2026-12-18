@@ -57,7 +57,7 @@ schema 1 只有 11 个键、**零数值字段**（R23-F1）、`status_at` 只覆
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 import argparse
@@ -72,7 +72,7 @@ from pathlib import Path
 # 本文件自己的 ledger_path 指锐评台账（reports/critique/），与资产账本无关——跨根解析用别名引
 from rigcheck_util import ledger_path as asset_ledger_path, auto_bind_root, asset_dir_candidates
 from rigcheck_util import reports_root, effective_tool_root  # 账本在工具仓，不随 --path 资产根漂（docs/753）
-from rigcheck_util import file_lock, atomic_write_text  # R43-F3：写事务跨进程锁 + 原子落盘
+from rigcheck_util import file_lock  # R43-F3：写事务跨进程锁；落盘走 write_json
 
 # ── 预先分类（开评前定死，别在评审中临时加域）────────────────────────────
 TAXONOMY = ["结构", "绑定", "形变", "动作", "贴图", "文档", "工具", "流程"]
@@ -200,7 +200,7 @@ def load(root: Path, strict: bool = True) -> dict:
 def save(root: Path, doc: dict) -> None:
     p = ledger_path(root)
     # R43-F3：原子落盘——写一半崩/并发读侧不会读到截断的 ledger（旧 write_text 非原子）。
-    atomic_write_text(p, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+    write_json(p, doc, indent=2, newline=True)
 
 
 # ── 校验 ──────────────────────────────────────────────────────────────────

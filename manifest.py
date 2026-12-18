@@ -11,7 +11,7 @@ status 由事实推导，不手填：
 """
 from __future__ import annotations
 
-from proc_io import json_sha16, read_json  # noqa: E402
+from proc_io import json_sha16, read_json, write_json  # noqa: E402
 
 import argparse
 import hashlib
@@ -1941,7 +1941,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     _enforce_contract(doc, args.out)   # 12-05：先把形状关，再落盘
     # R43-F3：原子落盘（原 json.dump 直写非原子，中途崩=半截 asset.json）
-    atomic_write_text(args.out, json.dumps(doc, ensure_ascii=False, indent=1))
+    write_json(args.out, doc, indent=1)
     print(f"{doc['status']:<18} {args.asset}  → {args.out}")
 
 
