@@ -67,16 +67,20 @@ def _rot_matrix(angle_deg):
     return np.array([[ca, -sa], [sa, ca]], float)
 
 
-def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None):
-    """按 chart 做均匀缩放，把所有 chart 的 3D 面积 / UV 面积 密度标定到同一目标值。
+def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None, density_weights=None):
+    """按 chart 做均匀缩放，把各 chart 的 3D 面积 / UV 面积密度标定到基础目标值 × 权重。
 
     用于把“各部件独立归一化/来源不同尺度”的 chart 喂给零缩放 `pack_charts_global` 之前，
     先消除跨 chart 纹素密度差；不改变 3D 几何，也不改变 chart 内相对形状与畸变。
-    target_uvarea=None 时保持总 UV 面积不变；给定正数时把总 UV 面积统一缩放到该值
-    （总 UV 面积 ≈ Σarea3 / target_density）。每个 chart 围绕自身 UV 质心缩放，输出重建为
-    chart 独立 VT/FT；退化 chart（3D 或 UV 面积为 0）保持 scale=1 并记入 degenerate_charts。
+    target_uvarea=None 时保持总 UV 面积不变；给定正数时把总 UV 面积统一缩放到该值。
+    density_weights 可选：len==chart 数、每项 > 0 的有限相对密度权重；默认全 1（全图同密度）。
+    图表 i 的最终密度 = target_density × density_weights[i]，基础 target_density 按
+    Σ(area3_i / weight_i) / target_uvarea 求出，使非退化 chart 的总 UV 面积满足预算。
+    每个 chart 围绕自身 UV 质心缩放，输出重建为 chart 独立 VT/FT；退化 chart（3D 或 UV
+    面积为 0）保持 scale=1 并记入 degenerate_charts，其 target_densities 为 None。
     返回 dict(VT, FT, groups, scales, densities_before, densities_after, target_density,
-              area3_total, uvarea_before, uvarea_after, degenerate_charts)。
+              target_densities, density_weights, area3_total, uvarea_before, uvarea_after,
+              degenerate_charts)。
     """
     VT = np.asarray(VT, float)
     if groups is None:
@@ -87,6 +91,15 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None):
         raise ValueError('groups must partition all faces exactly once')
     if target_uvarea is not None and float(target_uvarea) <= 0:
         raise ValueError('target_uvarea must be > 0')
+    nch = len(groups)
+    if density_weights is None:
+        weights = [1.0] * nch
+    else:
+        weights = [float(w) for w in density_weights]
+        if len(weights) != nch:
+            raise ValueError('density_weights length must equal groups length')
+        if any((not math.isfinite(w)) or w <= 0 for w in weights):
+            raise ValueError('density_weights must be finite and > 0')
     payloads = []
     area3s = []
     uvareas = []
@@ -118,26 +131,33 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None):
         tgt_uv = tot_uv
     else:
         tgt_uv = float(target_uvarea)
-    T = tot_a3 / tgt_uv
+    weighted_a3 = float(sum(area3s[i] / weights[i] for i in range(nch)))
+    if weighted_a3 <= 1e-18:
+        raise ValueError('weighted total 3D area is zero')
+    T = weighted_a3 / tgt_uv
     new_vt = []
     new_ft = [None] * len(F)
     scales = []
     dens_before = []
     dens_after = []
+    target_densities = []
     degenerate = []
     for ci, (nodes, VTl, FTl) in enumerate(payloads):
         a3 = area3s[ci]
         auv = uvareas[ci]
         if a3 > 1e-18 and auv > 1e-18:
             r = a3 / auv
-            s = math.sqrt(r / T)
+            td = T * weights[ci]
+            s = math.sqrt(r / td)
             dens_before.append(float(r))
             dens_after.append(float(a3 / (auv * s * s)))
+            target_densities.append(float(td))
         else:
             s = 1.0
             degenerate.append(ci)
             dens_before.append(None)
             dens_after.append(None)
+            target_densities.append(None)
         scales.append(float(s))
         cent = VTl.mean(0)
         VTn = (VTl - cent) * s + cent
@@ -150,9 +170,119 @@ def calibrate_chart_density(V, VT, F, FT, groups=None, target_uvarea=None):
     uvarea_after = float(sum(uvareas[i] * scales[i] * scales[i] for i in range(len(groups))))
     return dict(VT=np.asarray(new_vt, float), FT=new_ft, groups=groups, scales=scales,
                 densities_before=dens_before, densities_after=dens_after,
-                target_density=float(T), area3_total=tot_a3,
+                target_density=float(T), target_densities=target_densities,
+                density_weights=weights, area3_total=tot_a3,
                 uvarea_before=tot_uv, uvarea_after=uvarea_after,
                 degenerate_charts=degenerate)
+
+
+def search_pack_target_uvarea(V, VT, F, FT, groups=None, low=None, high=None,
+                              candidates=None, steps=4, density_weights=None,
+                              audit=True, pack_kwargs=None, calibrate_kwargs=None,
+                              verbose=False):
+    """自动搜索可排下的最大总 UV 面积 target_uvarea（标定 → 零缩放排料 → 可选全图审计）。
+
+    两种模式：
+    - candidates 给定：按数值升序逐一尝试（不假设单调），返回全部尝试中最大成功目标；
+    - 否则给定 low/high：先试 high，成功即返回；否则要求 low 成功，再在其间二分 steps 次。
+    每次尝试调用 calibrate_chart_density(target_uvarea=t, density_weights=...) →
+    pack_charts_global(..., **pack_kwargs)；audit=True 时再用 uv_legalize.whole_atlas_audit
+    做全图精确审计并要求 audit_legal=False 的尝试判失败（避免栅格碰撞近似放行）。
+    可用 pack_kwargs 传 resolution/padding/margin/rotate_flags/allow_shrink/...；若把
+    rotate_flags 全设 False 即得到“仅允许 0°、零缩放”的最大可排面积。
+    返回 dict(target_uvarea, calibrated, packed, audit, attempts, elapsed_s)；
+    无可行目标时抛 RuntimeError（含每次尝试摘要）。
+    """
+    import time as _time
+    if candidates is not None:
+        cand = [float(t) for t in candidates]
+        if not cand or any((not math.isfinite(t)) or t <= 0 for t in cand):
+            raise ValueError('candidates must be non-empty positive finite numbers')
+        cand = sorted(set(cand))
+    else:
+        if low is None or high is None:
+            raise ValueError('either candidates or both low/high must be given')
+        lo, hi = float(low), float(high)
+        if (not math.isfinite(lo)) or (not math.isfinite(hi)) or lo <= 0 or hi <= lo:
+            raise ValueError('require 0 < low < high finite')
+        if int(steps) < 0:
+            raise ValueError('steps must be >= 0')
+        cand = None
+    pk_kw = dict(pack_kwargs or {})
+    cal_kw = dict(calibrate_kwargs or {})
+    if density_weights is not None:
+        cal_kw['density_weights'] = density_weights
+    if audit:
+        from uv import uv_legalize as LG
+    t_all = _time.time()
+
+    def _attempt(t):
+        t0 = _time.time()
+        rec = dict(target_uvarea=float(t), ok=False, reason=None)
+        try:
+            cal = calibrate_chart_density(V, VT, F, FT, groups=groups,
+                                         target_uvarea=float(t), **cal_kw)
+            pk = pack_charts_global(cal['VT'], F, cal['FT'], groups=cal['groups'], **pk_kw)
+        except RuntimeError as e:
+            rec.update(reason='pack_failed', error=str(e), elapsed_s=round(_time.time() - t0, 2))
+            return rec, None, None, None
+        audit_res = None
+        if audit:
+            audit_res = LG.whole_atlas_audit(V, pk['VT'], F, pk['FT'])
+            if not audit_res.get('audit_legal'):
+                rec.update(reason='audit_failed', audit=audit_res,
+                           elapsed_s=round(_time.time() - t0, 2))
+                return rec, cal, pk, audit_res
+        rec.update(ok=True, reason='ok', stats=pk.get('stats'), audit=audit_res,
+                   elapsed_s=round(_time.time() - t0, 2))
+        return rec, cal, pk, audit_res
+
+    attempts = []
+    best = None
+    if cand is not None:
+        for t in cand:
+            rec, cal, pk, aud = _attempt(t)
+            attempts.append(rec)
+            if verbose:
+                print('  target %.6f: %s%s' % (t, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
+                      flush=True)
+            if rec['ok']:
+                best = (rec, cal, pk, aud)
+    else:
+        rec, cal, pk, aud = _attempt(hi)
+        attempts.append(rec)
+        if verbose:
+            print('  target %.6f: %s%s' % (hi, rec['ok'], '' if rec['ok'] else ' (%s)' % rec['reason']),
+                  flush=True)
+        if rec['ok']:
+            best = (rec, cal, pk, aud)
+            lo = hi
+        else:
+            rec_lo, cal_lo, pk_lo, aud_lo = _attempt(lo)
+            attempts.append(rec_lo)
+            if verbose:
+                print('  target %.6f: %s%s' % (lo, rec_lo['ok'], '' if rec_lo['ok'] else ' (%s)' % rec_lo['reason']),
+                      flush=True)
+            if not rec_lo['ok']:
+                raise RuntimeError('pack target search failed even at low=%.6f: %s' % (lo, attempts))
+            best = (rec_lo, cal_lo, pk_lo, aud_lo)
+            for _ in range(int(steps)):
+                mid = 0.5 * (lo + hi)
+                rec_m, cal_m, pk_m, aud_m = _attempt(mid)
+                attempts.append(rec_m)
+                if verbose:
+                    print('  target %.6f: %s%s' % (mid, rec_m['ok'], '' if rec_m['ok'] else ' (%s)' % rec_m['reason']),
+                          flush=True)
+                if rec_m['ok']:
+                    best = (rec_m, cal_m, pk_m, aud_m)
+                    lo = mid
+                else:
+                    hi = mid
+    if best is None:
+        raise RuntimeError('no packable target_uvarea found: %s' % attempts)
+    rec, cal, pk, aud = best
+    return dict(target_uvarea=float(rec['target_uvarea']), calibrated=cal, packed=pk,
+                audit=aud, attempts=attempts, elapsed_s=round(_time.time() - t_all, 2))
 
 
 def _valid_offsets(free_bool, maskd, backend='auto'):

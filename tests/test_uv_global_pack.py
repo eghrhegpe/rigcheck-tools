@@ -181,6 +181,69 @@ def test_pack_charts_global_match_backends_identical():
     print('OK pack_charts_global_match_backends_identical', sa['occupancy_dilated'])
 
 
+def test_calibrate_chart_density_weights_priority_budget_and_validation():
+    V, VT, F, FT = _two_different_density_squares()
+    # 初始两块 chart 面积密度已是 4:1；weights=[4,1] 应保持原尺度不变并保持总 UV 面积
+    r0 = GP.calibrate_chart_density(V, VT, F, FT, density_weights=[4.0, 1.0])
+    assert abs(r0['uvarea_after'] - r0['uvarea_before']) < 1e-12
+    assert abs(r0['scales'][0] - 1.0) < 1e-9 and abs(r0['scales'][1] - 1.0) < 1e-9, r0['scales']
+    assert abs(r0['target_density'] - 25.0) < 1e-9, r0['target_density']
+    assert np.allclose(r0['target_densities'], [100.0, 25.0])
+    assert np.allclose(r0['densities_after'], [100.0, 25.0])
+    # 指定总 UV 面积 0.32：加权预算 Σ(a3_i/w_i)/target_uvarea = 1.25/0.32 = 3.90625
+    r = GP.calibrate_chart_density(V, VT, F, FT, target_uvarea=0.32, density_weights=[4.0, 1.0])
+    assert abs(r['uvarea_after'] - 0.32) < 1e-12, r['uvarea_after']
+    assert abs(r['target_density'] - 3.90625) < 1e-9, r['target_density']
+    assert np.allclose(r['target_densities'], [15.625, 3.90625])
+    assert np.allclose(r['densities_after'], r['target_densities'])
+    assert abs(r['scales'][0] - r['scales'][1]) < 1e-9
+    assert abs(r['scales'][0] - 2.5298221281347035) < 1e-9, r['scales']
+    VT2 = np.asarray(r['VT'], float); FT2 = np.asarray(r['FT'], dtype=object)
+    assert LG.exact_legal(inj.audit_faces(V, VT2, F, FT2, list(range(len(F))), include_pairs=False))
+    # 默认 None 与全 1 权重逐项等价
+    d = GP.calibrate_chart_density(V, VT, F, FT, target_uvarea=0.32)
+    u = GP.calibrate_chart_density(V, VT, F, FT, target_uvarea=0.32, density_weights=[1.0, 1.0])
+    assert d['density_weights'] == u['density_weights'] == [1.0, 1.0]
+    assert np.allclose(d['VT'], u['VT']) and np.allclose(d['scales'], u['scales'])
+    for bad in ([1.0], [0.0, 1.0], [-1.0, 1.0], [float('nan'), 1.0], [float('inf'), 1.0]):
+        try:
+            GP.calibrate_chart_density(V, VT, F, FT, density_weights=bad)
+            assert False, ('expected ValueError', bad)
+        except ValueError:
+            pass
+    print('OK calibrate_chart_density_weights_priority_budget_and_validation', r['scales'], r['target_densities'])
+
+
+def test_search_pack_target_uvarea_candidates_binary_and_errors():
+    V, VT, F, FT = _two_different_density_squares()
+    pk = dict(resolution=256, padding=1, margin=1, rotate_flags=[False, False],
+              targets=[(0.25, 0.5), (0.75, 0.5)])
+    r = GP.search_pack_target_uvarea(V, VT, F, FT, candidates=[0.30, 0.08, 2.0], pack_kwargs=pk)
+    assert abs(r['target_uvarea'] - 0.30) < 1e-12, r['target_uvarea']
+    assert [a['ok'] for a in r['attempts']] == [True, True, False], r['attempts']
+    assert r['attempts'][-1]['reason'] == 'pack_failed', r['attempts'][-1]
+    assert r['audit'] is not None and r['audit']['audit_legal'] is True, r['audit']
+    assert all(pl['angle_deg'] == 0 for pl in r['packed']['placements']), r['packed']['placements']
+    VT2 = np.asarray(r['packed']['VT'], float); FT2 = np.asarray(r['packed']['FT'], dtype=object)
+    assert LG.exact_legal(inj.audit_faces(V, VT2, F, FT2, list(range(len(F))), include_pairs=False))
+    # 二分模式：high=2.0 失败，low=0.08 成功，返回区间内最大成功项且全图合法
+    rb = GP.search_pack_target_uvarea(V, VT, F, FT, low=0.08, high=2.0, steps=3, pack_kwargs=pk)
+    assert 0.08 - 1e-12 <= rb['target_uvarea'] < 2.0, rb['target_uvarea']
+    assert rb['audit']['audit_legal'] is True, rb['audit']
+    assert len(rb['attempts']) >= 3 and rb['attempts'][0]['target_uvarea'] == 2.0, rb['attempts']
+    # high 本身可排时直接返回 high
+    rh = GP.search_pack_target_uvarea(V, VT, F, FT, low=0.08, high=0.10, steps=3, pack_kwargs=pk)
+    assert abs(rh['target_uvarea'] - 0.10) < 1e-12 and len(rh['attempts']) == 1, rh
+    for kw in (dict(), dict(low=0.0, high=1.0), dict(low=1.0, high=0.5),
+               dict(candidates=[]), dict(candidates=[0.0])):
+        try:
+            GP.search_pack_target_uvarea(V, VT, F, FT, **kw)
+            assert False, ('expected ValueError', kw)
+        except ValueError:
+            pass
+    print('OK search_pack_target_uvarea_candidates_binary_and_errors', r['target_uvarea'], rb['target_uvarea'])
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):
