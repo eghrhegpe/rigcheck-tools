@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sy
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_adjacency  # noqa: E402
 
 from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
 
@@ -66,11 +67,7 @@ pcs = {gi[PARENT], gi[CHILD]}
 
 # 种子：u 带内、且沾了任一侧肩骨
 seed = [i for i in range(len(P)) if U0 <= u[i] <= U1 and any(g.group in pcs for g in ob.data.vertices[i].groups)]
-adj = {}
-for e in ob.data.edges:
-    a, b = e.vertices
-    adj.setdefault(a, []).append(b)
-    adj.setdefault(b, []).append(a)
+adj = mesh_adjacency(ob.data)
 sel = set(seed)
 front = set(seed)
 for _ in range(RINGS):

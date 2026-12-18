@@ -61,6 +61,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
+from core.mesh_scan import mesh_adjacency  # noqa: E402
 
 
 def dom_bone(ob, groups_by_index):
@@ -176,11 +177,7 @@ def main() -> int:
             W.append({n: w / s for w, n in ws})
 
         # 邻接平滑（只在同区域顶点间平均，避免跨区抹平）
-        adj = [[] for _ in co]
-        for e in ob.data.edges:
-            a, b = e.vertices
-            adj[a].append(b)
-            adj[b].append(a)
+        adj = mesh_adjacency(ob.data, n=len(co))
         for _ in range(smooth):
             NW = []
             for vI, wv in enumerate(W):

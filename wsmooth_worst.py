@@ -9,7 +9,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core.eval import vert_array  # noqa: E402
-from core.mesh_scan import mesh_edges  # noqa: E402
+from core.mesh_scan import edge_adjacency, mesh_edges  # noqa: E402
 from core import cli
 import json
 import sys
@@ -87,10 +87,7 @@ for i in order:
 for pb in arm.pose.bones:
     pb.matrix_basis = Matrix.Identity(4)
 
-adj = {}
-for a, b in edges:
-    adj.setdefault(int(a), set()).add(int(b))
-    adj.setdefault(int(b), set()).add(int(a))
+adj = edge_adjacency(edges, as_set=True)
 ball = ring_ball(seed, adj, RINGS)
 
 def wvec(vi):

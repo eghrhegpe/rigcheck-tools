@@ -9,6 +9,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
 from core.weight import count_weighted, weight_index_set, group_index_map
+from core.mesh_scan import mesh_adjacency  # noqa: E402
 import json
 import sys
 
@@ -55,11 +56,7 @@ sign = 1 if xpos > 0 else -1
 if "--xsign" in argv:
     sign = int(argv[argv.index("--xsign") + 1])
 seed = [i for i in range(len(P)) if P[i, 0] * sign > 0 and ZMIN <= P[i, 2] <= ZMAX]
-adj = {}
-for e in mesh.data.edges:
-    a, b = int(e.vertices[0]), int(e.vertices[1])
-    adj.setdefault(a, set()).add(b)
-    adj.setdefault(b, set()).add(a)
+adj = mesh_adjacency(mesh.data, as_set=True)
 ball = ring_ball(seed, adj, RINGS)
 W = {vi: {g.group: g.weight for g in mesh.data.vertices[vi].groups if g.weight > 0} for vi in ball}
 before = {vi: dict(W[vi]) for vi in ball}

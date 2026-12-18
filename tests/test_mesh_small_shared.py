@@ -38,6 +38,15 @@ def test_mesh_edges():
     assert e0.shape == (0, 2) and e0.dtype.name == "int64"
 
 
+def test_edge_adjacency():
+    from core.mesh_scan import edge_adjacency
+    E = [[0, 1], [1, 2]]
+    assert edge_adjacency(E) == {0: [1], 1: [0, 2], 2: [1]}
+    assert edge_adjacency(E, as_set=True) == {0: {1}, 1: {0, 2}, 2: {1}}
+    assert edge_adjacency(E, n=3) == [[1], [0, 2], [1]]
+    assert edge_adjacency(E, n=4) == [[1], [0, 2], [1], []]
+
+
 def test_enter_edge_edit():
     calls = []
     mesh = SimpleNamespace(type="MESH", name="m", select_get=lambda: True,
@@ -131,8 +140,8 @@ def test_activate_only():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges]:
+    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges, test_edge_adjacency]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("mesh small 共享 %d 项%s" % (5, "全过" if not bad else "有 %d 项不过" % bad))
+    print("mesh small 共享 %d 项%s" % (6, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

@@ -28,10 +28,7 @@ def build(co, edges, n):
     cx = sum(c.x for c in co) / n
     cy = sum(c.y for c in co) / n
     H = max(c.z for c in co) - min(c.z for c in co)
-    adj = {}
-    for x, y in edges:
-        adj.setdefault(x, []).append(y)
-        adj.setdefault(y, []).append(x)
+    adj = edge_adjacency(edges)
     isl, seen = [], set()
     todo = [i for i in range(n)]
     # 用边做连通分量（比面遍历快，且对薄壳一致）
@@ -158,6 +155,7 @@ seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local
 
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
+from core.mesh_scan import edge_adjacency  # noqa: E402
 
 
 G = {}

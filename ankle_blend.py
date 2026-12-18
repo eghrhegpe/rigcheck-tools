@@ -19,6 +19,7 @@ import numpy as np
 from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_adjacency  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -55,11 +56,7 @@ alone = [v.index for v in ob.data.vertices if Z0 <= z[v.index] <= Z1 and
 sel = set(seed) | set(alone)
 
 # 扩环
-adj = {}
-for e in ob.data.edges:
-    a, b = e.vertices
-    adj.setdefault(a, []).append(b)
-    adj.setdefault(b, []).append(a)
+adj = mesh_adjacency(ob.data)
 front = set(sel)
 for _ in range(RINGS):
     nxt = set()

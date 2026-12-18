@@ -10,6 +10,36 @@ def mesh_edges(me):
     return ed.reshape(-1, 2)
 
 
+def edge_adjacency(edges, n=None, as_set=False):
+    """边索引序列 → 无向邻接表。
+
+    n=None 返回 `{vi: [nb...]}`（as_set=True 时值为 set），只含实际出现于边表的顶点；
+    给 n 时返回长度 n 的 list-of-lists，孤立顶点为空表。调用方读取一律用 `.get` 或
+    确保下端索引在范围内；本函数不做排序、去重之外的任何拓扑加权。
+    """
+    adj = [[] for _ in range(n)] if n is not None else {}
+    if n is None:
+        for a, b in edges:
+            a, b = int(a), int(b)
+            if as_set:
+                adj.setdefault(a, set()).add(b)
+                adj.setdefault(b, set()).add(a)
+            else:
+                adj.setdefault(a, []).append(b)
+                adj.setdefault(b, []).append(a)
+    else:
+        for a, b in edges:
+            a, b = int(a), int(b)
+            adj[a].append(b)
+            adj[b].append(a)
+    return adj
+
+
+def mesh_adjacency(me, n=None, as_set=False):
+    """Blender Mesh 的无向邻接表；内部复用 mesh_edges，避免各脚本手写边循环。"""
+    return edge_adjacency(mesh_edges(me), n=n, as_set=as_set)
+
+
 def mesh_dom_scan(ob):
     """返回 (me, n, co, ed, names, dom)：rest 坐标、边索引与主导骨。"""
     import numpy as np
