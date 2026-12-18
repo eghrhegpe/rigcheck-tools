@@ -53,6 +53,9 @@ def _render_chart_mask(pts, FTl, P):
         poly = [((float(pts[int(t), 0] - bmin[0]) * P), (float(pts[int(t), 1] - bmin[1]) * P)) for t in ft]
         if len(poly) >= 3:
             dr.polygon(poly, fill=1)
+            # 同时描边：亚像素细条/微小三角若面积不足一个像素，polygon 填充可能整个丢失，
+            # 只靠“空掩膜兜底”会给出一个与真实几何错位 1px 的点，排料后与邻居重叠。
+            dr.line(list(poly) + [poly[0]], fill=1, width=1)
     mask = np.array(im) > 0
     if not mask.any():
         cy = min(H - 1, max(0, int((bmax[1] - bmin[1]) * P / 2)))

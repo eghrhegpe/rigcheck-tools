@@ -440,6 +440,21 @@ def test_nudge_degenerate_faces_is_noop_when_already_legal():
     print('OK nudge_degenerate_faces_is_noop_when_already_legal')
 
 
+def test_nudge_degenerate_faces_makes_progress_on_multi_defect_chart():
+    """一个 chart 里有 2 个相邻的退化三角：只修一个仍不合法，nudge 必须按“缺陷数下降”继续推进。"""
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.3],
+                   [0.4 + 9.83e-7, 0.3], [0.4, 0.3 + 9.83e-7],
+                   [0.4 + 1.2e-6, 0.3 + 1.2e-6], [0.4 + 2.2e-6, 0.3 + 9.0e-7]], float)
+    V = np.c_[VT, np.zeros(len(VT))]
+    F = np.array([[0, 1, 2], [2, 3, 4], [3, 5, 6]], dtype=object)
+    FT = np.array([[0, 1, 2], [2, 3, 4], [3, 6, 5]], dtype=object)
+    faces = [0, 1, 2]
+    VT2, rep = LG.nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0, max_rounds=3)
+    assert rep['legal'], (rep['audit']['degenerate_triangles'], rep['unfixed'])
+    assert len(rep['moved']) >= 1
+    print('OK nudge_degenerate_faces_makes_progress_on_multi_defect_chart', len(rep['moved']), rep['unfixed'])
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -453,7 +468,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_write_uv_obj_keeps_sub_pixel_uv_precision,
          test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle,
          test_nudge_degenerate_faces_restores_legal_without_disturbing_chart,
-         test_nudge_degenerate_faces_is_noop_when_already_legal]
+         test_nudge_degenerate_faces_is_noop_when_already_legal,
+         test_nudge_degenerate_faces_makes_progress_on_multi_defect_chart]
 if __name__ == '__main__':
     for c in CASES:
         c()

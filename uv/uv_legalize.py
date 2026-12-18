@@ -20,6 +20,7 @@
                            碰撞无损平移/回退缩放 → 缺面补位 → 全图精确验收（不绑资产路径）。
 所有判定复用 uv_injectivity；精确 2D 重叠是最终合法性判据，栅格仅诊断。
 """
+import math
 import collections
 import time
 import numpy as np
@@ -151,7 +152,7 @@ def make_positive_face_uv(uv, target_area=None, area_tol=1e-16):
 
 
 def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
-                            safety=1.3, include_pairs=True, max_rounds=2):
+                            safety=1.3, include_pairs=True, max_rounds=2, search_dirs=8):
     """把 chart 内贴着/低于绝对退化阈值的微三角“外推”回合法，不重排、不重建面。
 
     做法：对每个 |area2| <= area_tol 的三角，挑该 chart 内被引用最少的 UV 顶点当自由顶点，
@@ -171,6 +172,10 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
         q = arr[[int(t) for t in FT[fi]]]
         return float((q[1, 0] - q[0, 0]) * (q[2, 1] - q[0, 1]) - (q[1, 1] - q[0, 1]) * (q[2, 0] - q[0, 0]))
 
+    def _defects(r):
+        return int(r['degenerate_triangles'] + r['flipped_faces'] + r['canonical_flipped_faces']
+                   + r['canonical_mixed_sign_faces'])
+
     target = float(target_mult) * float(area_tol) * float(safety)
     moved = []
     rounds = 0
@@ -181,6 +186,7 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
             break
         progress = False
         for fi in todo:
+            r0 = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol, include_pairs=include_pairs)
             ft = [int(t) for t in FT[fi]]
             cur = a2_of(fi, VT2)
             usage = {t: sum(1 for f2 in faces for tt in FT[f2] if int(tt) == t) for t in ft}
@@ -207,7 +213,9 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
                 if ok:
                     r = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
                                         include_pairs=include_pairs)
-                    ok = exact_legal(r)
+                    # 多缺陷 chart：单步修好一个面仍不整体合法，只要缺陷数严格下降且没引入重叠就接受，
+                    # 否则这些 chart 会“每步都被整体审计挡回、一步也走不动”。
+                    ok = exact_legal(r) or (_defects(r) < _defects(r0) and r['overlap_pairs'] == 0)
                 if ok:
                     moved.append(dict(face=int(fi), vertex=int(t_k),
                                       displacement=float(np.linalg.norm(VT2[t_k] - old)),
@@ -215,6 +223,30 @@ def nudge_degenerate_faces(V, VT, F, FT, faces, area_tol=1e-12, target_mult=4.0,
                     progress = True
                     break
                 VT2[t_k] = old
+                # 解析方向被邻面挡住时，绕该顶点做有限方向搜索（确定性 8 方向 × 3 半径）
+                for ang in range(int(search_dirs)):
+                    th = 2.0 * math.pi * ang / float(search_dirs)
+                    for mult in (1.5, 3.0, 6.0):
+                        d = np.array([math.cos(th), math.sin(th)], float)
+                        VT2[t_k] = old + d * (need * mult)
+                        cand = a2_of(fi, VT2)
+                        if abs(cand) <= float(area_tol):
+                            continue
+                        r2 = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol,
+                                             include_pairs=include_pairs)
+                        if exact_legal(r2) or (_defects(r2) < _defects(r0) and r2['overlap_pairs'] == 0):
+                            moved.append(dict(face=int(fi), vertex=int(t_k),
+                                              displacement=float(np.linalg.norm(VT2[t_k] - old)),
+                                              area2_before=float(cur), area2_after=float(cand),
+                                              mode='direction_search'))
+                            ok = True
+                            break
+                        VT2[t_k] = old
+                    if ok:
+                        break
+                if ok:
+                    progress = True
+                    break
         if not progress:
             break
     audit = inj.audit_faces(V, VT2, F, FT, faces, area_tol=area_tol, include_pairs=include_pairs)

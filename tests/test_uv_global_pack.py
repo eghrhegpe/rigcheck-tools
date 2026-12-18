@@ -372,6 +372,20 @@ def test_calibrate_guard_caps_canvas_oversize_chart():
     print('OK calibrate_guard_caps_canvas_oversize_chart', bounded['scales'], raw['scales'])
 
 
+def test_render_chart_mask_keeps_subpixel_sliver_footprint():
+    # 亚像素细条：真实几何在 P 像素空间里长约 1px、宽远小于 1px，描边后掩膜必须覆盖两端
+    pts = np.array([[0.0, 0.0], [1.0 / 1024, 0.0], [1.0 / 1024, 0.0002]], float)
+    mask, W, H, bmin = GP._render_chart_mask(pts, [[0, 1, 2]], 1024)
+    assert mask.sum() >= 2, mask.sum()
+    ys, xs = np.nonzero(mask)
+    assert wall_ok(W, xs) and wall_ok(H, ys), (W, H, xs, ys)
+    print('OK render_chart_mask_keeps_subpixel_sliver_footprint', int(mask.sum()), W, H)
+
+
+def wall_ok(size, idx):
+    return int(idx.max()) <= size - 1 and int(idx.min()) >= 0
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):
