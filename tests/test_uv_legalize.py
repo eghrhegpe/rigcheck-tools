@@ -484,6 +484,52 @@ def test_pipeline_strict_final_audit_gate_is_wired():
     print('OK pipeline_strict_final_audit_gate_is_wired')
 
 
+def test_occupancy_index_incremental_and_downsampled_search():
+    # 两枚互不重叠的方形 chart；验证增量占据索引在 set_anchor / rebuild 后仍然与几何一致，
+    # 且降采样搜索（search_resolution=64）仍能无缩放合法分离重叠。
+    A = [(0.10, 0.10), (0.30, 0.10), (0.30, 0.30), (0.10, 0.30)]
+    B = [(0.50, 0.50), (0.70, 0.50), (0.70, 0.70), (0.50, 0.70)]
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate((A, B)):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    groups = LG.inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(groups) == 2, groups
+    idx = LG._ChartOccupancyIndex(VT, F, FT, groups, 128)
+    assert idx.available
+    occ0 = idx.occupied_excluding(0)
+    # chart0 自身区域被排除、chart1 区域仍占位
+    ax, ay = idx.anchors[0]
+    bx, by = idx.anchors[1]
+    m0 = idx.templates[0][0]; m1 = idx.templates[1][0]
+    assert occ0[ay + m0.shape[0] // 2, ax + m0.shape[1] // 2] == 0
+    assert occ0[by + m1.shape[0] // 2, bx + m1.shape[1] // 2] == 1
+    # 平移 chart1 到 chart0 原锚点：计数总量守恒，且排除 chart0 后该区域应被 chart1 占住
+    total = int(idx.counts.sum())
+    idx.set_anchor(1, ax, ay)
+    assert int(idx.counts.sum()) == total
+    occ0_after = idx.occupied_excluding(0)
+    assert occ0_after[ay + m0.shape[0] // 2, ax + m0.shape[1] // 2] == 1
+    # rebuild 后计数应等于旧总量减去旧模板面积再加新模板面积，且占位图与新几何一致
+    VT_scaled = VT.copy(); LG._scale_chart(VT_scaled, groups[1], F, FT, 0.8)
+    idx.rebuild(1, VT_scaled, F, FT, groups)
+    new_mask = idx.templates[1][0]
+    assert int(idx.counts.sum()) == total - int(m1.sum()) + int(new_mask.sum())
+    # 重叠场景启用降采样搜索：应保持无损 relocate 且最终 exact audit 合法
+    B2 = [(0.20, 0.15), (0.40, 0.15), (0.40, 0.35), (0.20, 0.35)]
+    VT3 = VT.copy(); VT3[4:8] = np.array(B2)
+    VT4, fixes = LG.relocate_cross_uv_overlaps(V, VT3, F, FT, grid_res=128, pad_px=1, search_resolution=64)
+    R = LG.whole_atlas_audit(V, VT4, F, FT)
+    assert R['audit_legal'] and R['whole_pairs'] == 0, R
+    assert len(fixes) == 1 and fixes[0]['action'] == 'relocate', fixes
+    print('OK occupancy_index_incremental_and_downsampled_search', fixes)
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -499,7 +545,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_exact_tri_index_catches_thin_triangle_overlap,
          test_converge_atlas_legality_repairs_within_and_cross_overlap,
          test_final_audit_gate_raises_on_illegal_atlas,
-         test_pipeline_strict_final_audit_gate_is_wired]
+         test_pipeline_strict_final_audit_gate_is_wired,
+         test_occupancy_index_incremental_and_downsampled_search]
 if __name__ == '__main__':
     for c in CASES:
         c()

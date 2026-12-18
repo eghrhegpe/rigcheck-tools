@@ -507,63 +507,89 @@ def _raster_occupancy(VT, F, FT, exclude_faces, grid_res):
     return np.asarray(img, dtype=np.uint8)
 
 
-def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
-    """在占位图 occ 的空闲区域为 chart 找保持原尺寸/朝向的平移（返回 [(delta_u, delta_v), ...] 按离原位近到远）。
+def _chart_template(VT, F, FT, faces, grid_res):
+    """把单个 chart 栅格成局部二值模板，返回 (mask uint8, base_x, base_y) 或 None。
 
-    occ 应已排除该 chart 自身；先对 occupancy 做 pad_px 膨胀（给切缝留间距），再把 chart 自身形状
-    栅格成模板做 FFT 互相关；相关为 0 的位置即模板不压占任何其它 chart 的像素。scipy/PIL 缺失或
-    无空闲位置时返回 []，调用方回退到最小缩放。
+    模板坐标与 _free_shifts_from_template 的候选列/行约定一致：把 mask 左上角放在整数像素
+    (col,row) 时，对应的 UV 平移为 ((col-base_x)/P, (row-base_y)/P)。
     """
     try:
         from PIL import Image, ImageDraw
-        from scipy.ndimage import binary_dilation
-        from scipy.signal import fftconvolve
     except Exception:
-        return []
+        return None
     R = int(grid_res); P = R - 1
-    dilated = binary_dilation(occ.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool))
-    if dilated.all():
-        return []
     ids = _chart_uv_ids(F, FT, faces)
     if not ids:
-        return []
+        return None
     p = VT[ids]; mn = p.min(0); mx = p.max(0)
     bw = int(np.ceil((mx[0] - mn[0]) * P)) + 1
     bh = int(np.ceil((mx[1] - mn[1]) * P)) + 1
     margin = 4
-    canvas_w = min(R, bw + 2 * margin); canvas_h = min(R, bh + 2 * margin)
+    canvas_w = max(1, min(R, bw + 2 * margin)); canvas_h = max(1, min(R, bh + 2 * margin))
     tm_img = Image.new('L', (canvas_w, canvas_h), 0); td = ImageDraw.Draw(tm_img)
     for fi in faces:
         pts = [(float((VT[int(t)][0] - mn[0]) * P) + margin,
                 float((VT[int(t)][1] - mn[1]) * P) + margin) for t in FT[int(fi)]]
         if len(pts) >= 3:
             td.polygon(pts, fill=1)
-    tm = np.asarray(tm_img, dtype=np.float32)
-    ys, xs = np.nonzero(tm > 0)
+    tm = np.asarray(tm_img, dtype=np.uint8)
+    ys, xs = np.nonzero(tm)
     if len(ys) == 0:
         # 亚像素极小 UV 面在栅格上没落点：退化为 bbox 中心 1×1 模板
-        tmc = np.ones((1, 1), dtype=np.float32)
-        y0 = x0 = margin + max(0, min(canvas_h, canvas_w) // 2)
-        # 用真实局部中心作为基准偏移
         cy = int(round(float(np.mean((VT[ids][:, 1] - mn[1]) * P)))) + margin
         cx = int(round(float(np.mean((VT[ids][:, 0] - mn[0]) * P)))) + margin
-        y0, x0 = min(max(cy, 0), canvas_h - 1), min(max(cx, 0), canvas_w - 1)
+        y0 = min(max(cy, 0), canvas_h - 1); x0 = min(max(cx, 0), canvas_w - 1)
+        tmc = np.ones((1, 1), np.uint8)
     else:
         y0, x0 = int(ys.min()), int(xs.min())
-        tmc = tm[y0:int(ys.max()) + 1, x0:int(xs.max()) + 1]
+        tmc = tm[y0:int(ys.max()) + 1, x0:int(xs.max()) + 1].copy()
+    th, tw = tmc.shape
+    if th > R or tw > R:
+        return None
+    base_x = float(mn[0] * P + x0 - margin)
+    base_y = float(mn[1] * P + y0 - margin)
+    return tmc, base_x, base_y
+
+
+def _dilate_occ(occ, pad_px):
+    """占据图按 pad_px 膨胀（优先 cv2，回退 scipy binary_dilation；边界语义一致按 0 填充）。"""
+    u8 = np.asarray(occ, dtype=np.uint8)
+    if pad_px <= 0:
+        return u8
+    try:
+        import cv2
+        k = np.ones((2 * pad_px + 1, 2 * pad_px + 1), np.uint8)
+        return cv2.dilate(u8, k, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    except Exception:
+        from scipy.ndimage import binary_dilation
+        return binary_dilation(u8.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool)).astype(np.uint8)
+
+
+def _free_shifts_from_template(tpl, occ, grid_res, pad_px=2, top_k=8):
+    """给定 chart 模板与已排除自身的占据图，返回保持形状的空闲平移（按离原位由近到远）。"""
+    if tpl is None or occ is None:
+        return []
+    R = int(grid_res); P = R - 1
+    tmc, base_x, base_y = tpl[0], tpl[1], tpl[2]
     th, tw = tmc.shape
     if th > R or tw > R:
         return []
-    # 相关：valid 输出 (R-th+1, R-tw+1)，==0 即模板覆盖的像素均在空闲区
-    conv = fftconvolve(dilated.astype(np.float32), tmc[::-1, ::-1], mode='valid')
+    dilated = _dilate_occ(occ, pad_px)
+    if dilated.all():
+        return []
+    try:
+        import cv2
+        # TM_CCORR：输出 (R-th+1, R-tw+1)，值为模板覆盖区域的占据和；<0.5 即完全落在空闲区
+        conv = np.asarray(cv2.matchTemplate(dilated, tmc, cv2.TM_CCORR), dtype=np.float32)
+    except Exception:
+        from scipy.signal import fftconvolve
+        conv = fftconvolve(dilated.astype(np.float32), tmc[::-1, ::-1].astype(np.float32), mode='valid')
     free = conv < 0.5
     if not free.any():
         return []
     fy, fx = np.nonzero(free)
-    base_x = float(mn[0] * P + x0 - margin)
-    base_y = float(mn[1] * P + y0 - margin)
-    pref_x = base_x  # 原位模板左上角对应的列
-    pref_y = base_y
+    fx = fx.astype(np.float32); fy = fy.astype(np.float32)
+    pref_x = np.float32(base_x); pref_y = np.float32(base_y)
     d2 = (fx - pref_x) ** 2 + (fy - pref_y) ** 2
     if len(d2) > top_k:
         order = np.argpartition(d2, top_k - 1)[:top_k]
@@ -581,15 +607,110 @@ def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
     return out
 
 
+def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
+    """兼容入口：现场栅格化 chart 模板后调用 _free_shifts_from_template。"""
+    return _free_shifts_from_template(
+        _chart_template(VT, F, FT, faces, grid_res), occ, grid_res, pad_px=pad_px, top_k=top_k)
+
+
+class _ChartOccupancyIndex:
+    """relocate 专用增量占据图：一次栅格化全部 chart 模板，按 chart 维护锚点与计数。
+
+    避免每个碰撞对都重画全部 5 万面 + 整张 2048² FFT：排除目标 chart 只需在计数图上做局部减法，
+    平移成功后同步更新目标 patch；缩放后才重建该 chart 模板。
+    """
+
+    def __init__(self, VT, F, FT, groups, grid_res):
+        self.R = int(grid_res); self.P = self.R - 1
+        self.templates = []; self.anchors = []
+        self.counts = np.zeros((self.R, self.R), dtype=np.uint16)
+        self.available = True
+        for faces in groups:
+            tpl = _chart_template(VT, F, FT, faces, self.R)
+            self.templates.append(tpl)
+            if tpl is None:
+                self.anchors.append((0, 0)); self.available = False; continue
+            mask, bx, by = tpl
+            ix, iy = int(round(bx)), int(round(by))
+            self.anchors.append((ix, iy))
+            self._stamp(ix, iy, mask, +1)
+
+    def _clip(self, ix, iy, mask):
+        th, tw = mask.shape
+        x0 = max(0, ix); y0 = max(0, iy)
+        x1 = min(self.R, ix + tw); y1 = min(self.R, iy + th)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        return x0, y0, x1, y1, mask[y0 - iy:y1 - iy, x0 - ix:x1 - ix]
+
+    def _stamp(self, ix, iy, mask, sign):
+        c = self._clip(ix, iy, mask)
+        if c is None:
+            return
+        x0, y0, x1, y1, m = c
+        patch = self.counts[y0:y1, x0:x1]
+        if sign > 0:
+            patch += m
+        else:
+            patch -= m
+
+    def occupied_excluding(self, tgt):
+        occ = (self.counts > 0).astype(np.uint8)
+        tpl = self.templates[tgt]
+        if tpl is not None:
+            mask = tpl[0]
+            ix, iy = self.anchors[tgt]
+            c = self._clip(ix, iy, mask)
+            if c is not None:
+                x0, y0, x1, y1, m = c
+                occ[y0:y1, x0:x1] = (self.counts[y0:y1, x0:x1].astype(np.int32) - m > 0).astype(np.uint8)
+        return occ
+
+    def set_anchor(self, cid, ix, iy):
+        tpl = self.templates[cid]
+        if tpl is None:
+            self.anchors[cid] = (ix, iy)
+            return
+        ox, oy = self.anchors[cid]
+        if (ox, oy) == (ix, iy):
+            return
+        self._stamp(ox, oy, tpl[0], -1)
+        self._stamp(ix, iy, tpl[0], +1)
+        self.anchors[cid] = (ix, iy)
+
+    def rebuild(self, cid, VT, F, FT, groups):
+        old = self.templates[cid]
+        if old is not None:
+            ox, oy = self.anchors[cid]
+            self._stamp(ox, oy, old[0], -1)
+        tpl = _chart_template(VT, F, FT, groups[cid], self.R)
+        self.templates[cid] = tpl
+        if tpl is None:
+            self.anchors[cid] = (0, 0); self.available = False; return
+        mask, bx, by = tpl
+        ix, iy = int(round(bx)), int(round(by))
+        self.anchors[cid] = (ix, iy)
+        self._stamp(ix, iy, mask, +1)
+
+
 def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=2,
                                search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3),
-                               max_iters=30):
+                               max_iters=30, search_resolution=1024):
     """优先平移碰撞 chart 到空闲区域（保持尺寸/形状/畸变不变），放不下才最小缩放。
 
     返回 (VT2, fixes)；fixes 每条含 action='relocate'（带 delta）或 'shrink' / 'both'。
+    search_resolution 仅限制平移候选栅格化的分辨率（默认上限 1024，省掉 2048 全图模板匹配的
+    4×像素开销）；命中候选仍用全精度精确三角碰撞校验，最终合法性由 whole_atlas_audit 把关。
+    传 None 可关闭降采样搜索、严格使用 grid_res。
     """
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    grid_res = int(grid_res)
+    if search_resolution is None:
+        search_res = grid_res
+    else:
+        search_res = max(16, min(grid_res, int(search_resolution)))
+    pad_search = int(round(pad_px * (search_res - 1) / float(max(1, grid_res - 1))))
     VT2 = np.array(VT, float, copy=True)
     fixes = []
     ids_by_chart = [_chart_uv_ids(F, FT, g) for g in groups]
@@ -597,6 +718,14 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
         return [_chart_bbox_from_ids(VT2, ids) if ids else (np.array([0.0, 0.0]), np.array([0.0, 0.0]))
                 for ids in ids_by_chart]
     bboxes = _bboxes()
+    # 一次栅格化全部 chart 模板，之后每个碰撞对只做局部排除/增量平移，避免每 fix 重画全图 5 万面。
+    try:
+        occ_idx = _ChartOccupancyIndex(VT2, F, FT, groups, search_res)
+        if not occ_idx.available:
+            occ_idx = None
+    except Exception:
+        occ_idx = None
+    P = search_res - 1
 
     def _collides_with_tmp(VTtmp, tgt, others):
         ta = _chart_tris(VTtmp, F, FT, groups[tgt])
@@ -626,14 +755,24 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             others = [oc for oc in colliders.get(tgt, {b}) if oc != tgt]
             handled = False
             # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置
-            occ = _raster_occupancy(VT2, F, FT, groups[tgt], grid_res)
+            if occ_idx is not None:
+                occ = occ_idx.occupied_excluding(tgt)
+                shifts = _free_shifts_from_template(occ_idx.templates[tgt], occ, search_res, pad_px=pad_search)
+            else:
+                occ = _raster_occupancy(VT2, F, FT, groups[tgt], search_res)
+                shifts = _find_free_shifts(VT2, F, FT, groups[tgt], occ, search_res, pad_px=pad_search) if occ is not None else []
             if occ is not None:
-                for du, dv in _find_free_shifts(VT2, F, FT, groups[tgt], occ, grid_res, pad_px=pad_px):
+                for du, dv in shifts:
                     VTt = VT2.copy(); VTt[ids_by_chart[tgt]] += np.array([du, dv], float)
                     old_bb = bboxes[tgt]
                     bboxes[tgt] = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
                     if not _chart_collides_all(VTt, tgt, groups, bboxes, F, FT):
                         VT2 = VTt
+                        if occ_idx is not None:
+                            tpl = occ_idx.templates[tgt]
+                            if tpl is not None:
+                                ix = int(round(tpl[1] + du * P)); iy = int(round(tpl[2] + dv * P))
+                                occ_idx.set_anchor(tgt, ix, iy)
                         fixes.append(dict(action='relocate', step=it, target=tgt, delta=[float(du), float(dv)],
                                           factor=1.0, pair=(a, b), area=float(ar_pair)))
                         seen.add(tgt); progressed = True; handled = True; break
@@ -647,6 +786,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 if not _collides_with_tmp(VTt, tgt, others):
                     VT2 = VTt
                     bboxes[tgt] = _chart_bbox_from_ids(VT2, ids_by_chart[tgt])
+                    if occ_idx is not None:
+                        occ_idx.rebuild(tgt, VT2, F, FT, groups)
                     chosen = float(sc); ok = True; break
             if ok:
                 fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
@@ -656,6 +797,9 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 _scale_chart(VT2, groups[b], F, FT, 0.95)
                 bboxes[a] = _chart_bbox_from_ids(VT2, ids_by_chart[a])
                 bboxes[b] = _chart_bbox_from_ids(VT2, ids_by_chart[b])
+                if occ_idx is not None:
+                    occ_idx.rebuild(a, VT2, F, FT, groups)
+                    occ_idx.rebuild(b, VT2, F, FT, groups)
                 fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b), area=float(ar_pair)))
                 seen.add(a); seen.add(b); progressed = True
         if not progressed:
