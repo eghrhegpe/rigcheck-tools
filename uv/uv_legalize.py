@@ -4,6 +4,10 @@
 流程（零 UV 白模先在 G2 网页 UV 产出候选图集后使用）：
   partition_chart_legal  : 对精确审计不通过的 chart，按 UV/3D 邻接贪心合并面，只在联合体精确合法时合并；
                            把非法 chart 拆成若干合法子 chart（保留原 UV 坐标，不改形状）。
+  partition_chart_spatial: 对大型非法 chart 按 3D 面心 PCA 主轴中位递归二分，直到每片精确合法（O(N log N) 级切分）。
+  repair_illegal_charts  : 整图预修复：合法 chart 保留，大 chart 空间递归拆分，单面负面积/退化用正面积 UV 修复，
+                           并给每个 chart 分配独立 VT id；供 legalize_atlas_pipeline 直接自动调用。
+  align_vertices_by_vt   : 按 (3D 顶点, VT id) 展开为 V/VT 等长网格，满足 xatlas add_mesh(uvs=) 输入约束。
   split_charts_to_seams  : 按子 chart 复制 V/VT 缝点，写出可直接进 xatlas/Blender 重排料的三角网格。
   xatlas_pack_existing   : 用 xatlas 原生 packer 重排已有 UV（add_mesh + use_input_mesh_uvs），不重展。
   canonicalize_whole_negative_charts : xatlas 会镜像部分 chart，按 bbox 反射回正朝向（面积/形状不变）。
@@ -17,6 +21,7 @@
 所有判定复用 uv_injectivity；精确 2D 重叠是最终合法性判据，栅格仅诊断。
 """
 import collections
+import time
 import numpy as np
 
 from uv import uv_injectivity as inj
@@ -104,6 +109,230 @@ def partition_chart_legal(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12, e
             union(ra, rb)
             members[find(ra)] = merged
     return sorted([sorted(v) for v in members.values()])
+
+
+def _signed_uv_area_pts(pts):
+    """扇形三角化多边形 UV 点的 signed 面积（仅用于单面修复辅助）。"""
+    a = 0.0
+    for k in range(1, len(pts) - 1):
+        a += float((pts[k, 0] - pts[0, 0]) * (pts[k + 1, 1] - pts[0, 1])
+                   - (pts[k, 1] - pts[0, 1]) * (pts[k + 1, 0] - pts[0, 0]))
+    return 0.5 * a
+
+
+def make_positive_face_uv(uv, target_area=None):
+    """把单个非法面的 UV 修成正面积（保持不影响其他面）：负面积在其 bbox 内镜像，退化则按 target_area 生成直角三角形。"""
+    pts = np.asarray(uv, float).copy()
+    s = _signed_uv_area_pts(pts)
+    if abs(s) > 1e-16:
+        if s < 0:
+            lo, hi = float(pts[:, 0].min()), float(pts[:, 0].max())
+            if hi - lo > 1e-12:
+                pts[:, 0] = lo + hi - pts[:, 0]
+            else:
+                lo, hi = float(pts[:, 1].min()), float(pts[:, 1].max())
+                if hi - lo > 1e-12:
+                    pts[:, 1] = lo + hi - pts[:, 1]
+            if _signed_uv_area_pts(pts) > 0:
+                return pts
+        else:
+            return pts
+    c = pts.mean(0)
+    ta = float(target_area) if target_area and target_area > 0 else 1e-8
+    L = max(1e-5, (2.0 * ta) ** 0.5)
+    return np.array([[c[0] - L / 2, c[1] - L / 2],
+                     [c[0] + L / 2, c[1] - L / 2],
+                     [c[0] - L / 2, c[1] + L / 2]], float)
+
+
+def partition_chart_spatial(V, VT, F, FT, faces, zero_tol=1e-12, area_tol=1e-12,
+                            eps=1e-12, min_faces=1):
+    """按 3D 面心 PCA 主轴中位递归二分非法 chart，直到每片通过精确审计；返回 (pieces, stats)。
+
+    比 partition_chart_legal 的贪心并查集合并更适合 1000+ 面大 chart 的快速拆片；单面仍非法时
+    原样返回（由 repair_illegal_charts 做单面正面积修复）。pieces 为面列表的列表，覆盖输入 faces 且不重。
+    """
+    V = np.asarray(V, float)
+    F = np.asarray(F, dtype=object)
+    stats = dict(nodes=0, audits=0, max_depth=0)
+
+    def audit(fs):
+        stats['audits'] += 1
+        return inj.audit_faces(V, VT, F, FT, fs, zero_tol=zero_tol, area_tol=area_tol,
+                               eps=eps, include_pairs=False)
+
+    def rec(fs, depth=0):
+        stats['nodes'] += 1
+        stats['max_depth'] = max(stats['max_depth'], depth)
+        fs = [int(x) for x in fs]
+        r = audit(fs)
+        if exact_legal(r):
+            return [fs]
+        if len(fs) <= 1 or len(fs) <= int(min_faces):
+            return [fs]
+        cen = np.asarray([V[[int(x) for x in F[fi]]].mean(0) for fi in fs], float)
+        X = cen - cen.mean(0)
+        try:
+            _w, vec = np.linalg.eigh(X.T @ X)
+            proj = X @ vec[:, -1]
+        except Exception:
+            proj = np.arange(len(fs), dtype=float)
+        span = float(proj.max() - proj.min())
+        if span < 1e-12:
+            order = np.argsort(np.asarray(fs), kind='stable')
+        else:
+            order = np.argsort(proj, kind='stable')
+        half = len(fs) // 2
+        A = [fs[i] for i in order[:half]]
+        B = [fs[i] for i in order[half:]]
+        if not A or not B:
+            order = np.argsort(np.asarray(fs), kind='stable')
+            half = len(fs) // 2
+            A = [fs[i] for i in order[:half]]
+            B = [fs[i] for i in order[half:]]
+        if not A or not B:
+            return [fs]
+        return rec(A, depth + 1) + rec(B, depth + 1)
+
+    pieces = rec(list(faces), 0)
+    return pieces, stats
+
+
+def align_vertices_by_vt(V, VT, F, FT):
+    """按 (3D 顶点, VT id) 展开为 V/VT 等长网格（xatlas add_mesh(uvs=) 输入约束）。
+
+    返回 (V2, VT2, F2, FT2)，其中 len(V2)==len(VT2)，每个面的 (F2[fi][k], FT2[fi][k]) 索引一一对应；
+    只复制角点、不改 3D 坐标或 UV 值。
+    """
+    V = np.asarray(V, float)
+    VT = np.asarray(VT, float)
+    F = np.asarray(F, dtype=object)
+    FT = np.asarray(FT, dtype=object)
+    V2 = []; VT2 = []; F2 = []; FT2 = []
+    mp = {}
+    for fi in range(len(F)):
+        row = []
+        for v, t in zip(F[fi], FT[fi]):
+            key = (int(v), int(t))
+            if key not in mp:
+                mp[key] = len(V2)
+                V2.append(V[int(v)].copy())
+                VT2.append(VT[int(t)].copy())
+            row.append(mp[key])
+        F2.append(row)
+        FT2.append(list(row))
+    return (np.asarray(V2, float), np.asarray(VT2, float),
+            np.array(F2, dtype=object), np.array(FT2, dtype=object))
+
+
+def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                          verbose=False):
+    """整图预修复：把所有非法 chart 变成精确合法 chart，返回 (VTn, FTn, stats)。
+
+    - 合法 chart 原样保留（UV 坐标/形状不变）；
+    - 大 chart 用 partition_chart_spatial 递归切分；
+    - 单面非法（负面积/UV 退化）用 make_positive_face_uv 修复，退化目标面积按全图 UV/3D 面积尺度估计；
+    - 每个最终 chart 分配独立 VT id，使下游 seam-split/xatlas 识别为独立岛。
+    输入 F 需为三角面；3D 几何 V/F 不变，仅 FT/VT 变化。
+    """
+    t0 = time.time()
+    F = np.asarray(F, dtype=object)
+    if any(len(row) != 3 for row in F):
+        raise ValueError('repair_illegal_charts requires triangulated faces')
+    VT = np.asarray(VT, float)
+    FTl = [[int(x) for x in row] for row in FT]
+    nf = len(F)
+    sum_uv = 0.0; sum_3d = 0.0
+    for fi in range(nf):
+        f = [int(x) for x in F[fi]]
+        a3 = 0.5 * float(np.linalg.norm(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])))
+        t = FTl[fi]
+        au = abs(0.5 * float(np.cross(VT[t[1]] - VT[t[0]], VT[t[2]] - VT[t[0]])))
+        sum_uv += au; sum_3d += a3
+    global_scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
+    fixed_single = 0
+    groups = inj.chart_groups_from_corners(F, FTl, list(range(nf)))
+    charts = []  # dict(faces=[...], fixed={fi: new_uv})
+    split_info = []
+    n_bad_in = 0; bad_faces_in = 0; max_parent = 0
+    split_nodes = 0; split_audits = 0; max_depth = 0
+
+    def single_fixed(fi):
+        nonlocal fixed_single
+        fi = int(fi)
+        fixed_single += 1
+        uv = VT[[int(t) for t in FTl[fi]]]
+        vv = [int(x) for x in F[fi]]
+        a3 = 0.5 * float(np.linalg.norm(np.cross(V[vv[1]] - V[vv[0]], V[vv[2]] - V[vv[0]])))
+        return dict(faces=[fi], fixed={fi: make_positive_face_uv(
+            uv, target_area=max(1e-10, a3 * global_scale2))})
+
+    for gi, faces in enumerate(groups):
+        r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
+                            eps=eps, include_pairs=False)
+        if exact_legal(r):
+            charts.append(dict(faces=list(faces), fixed={}))
+            continue
+        n_bad_in += 1; bad_faces_in += len(faces); max_parent = max(max_parent, len(faces))
+        pieces, st = partition_chart_spatial(V, VT, F, FTl, faces, zero_tol=zero_tol,
+                                             area_tol=area_tol, eps=eps)
+        split_nodes += st['nodes']; split_audits += st['audits']
+        max_depth = max(max_depth, st['max_depth'])
+        nsub = 0
+        for pc in pieces:
+            rr = inj.audit_faces(V, VT, F, FTl, pc, zero_tol=zero_tol, area_tol=area_tol,
+                                 eps=eps, include_pairs=False)
+            if exact_legal(rr):
+                charts.append(dict(faces=list(pc), fixed={})); nsub += 1
+            elif len(pc) == 1:
+                charts.append(single_fixed(pc[0])); nsub += 1
+            else:
+                for fi in pc:
+                    rf = inj.audit_faces(V, VT, F, FTl, [int(fi)], zero_tol=zero_tol,
+                                         area_tol=area_tol, eps=eps, include_pairs=False)
+                    if exact_legal(rf):
+                        charts.append(dict(faces=[int(fi)], fixed={}))
+                    else:
+                        charts.append(single_fixed(fi))
+                    nsub += 1
+        split_info.append(dict(parent=gi, nfaces=len(faces), nsub=nsub))
+
+    VTnew = [np.asarray(x, float).copy() for x in VT]
+    FTnew = [[int(x) for x in row] for row in FTl]
+    for ch in charts:
+        mp = {}
+        for fi in ch['faces']:
+            row = []
+            fixed_uv = ch['fixed'].get(int(fi))
+            for k, t in enumerate(FTl[int(fi)]):
+                old = int(t)
+                key = ('fixed', int(fi), k) if fixed_uv is not None else old
+                if key not in mp:
+                    mp[key] = len(VTnew)
+                    if fixed_uv is not None:
+                        VTnew.append(np.asarray(fixed_uv[k], float))
+                    else:
+                        VTnew.append(VT[old].copy())
+                row.append(mp[key])
+            FTnew[int(fi)] = row
+    VTn = np.asarray(VTnew, float)
+    FTn = np.array(FTnew, dtype=object)
+    groups2 = inj.chart_groups_from_corners(F, FTn, list(range(nf)))
+    bad = 0
+    for faces in groups2:
+        rr = inj.audit_faces(V, VTn, F, FTn, faces, zero_tol=zero_tol, area_tol=area_tol,
+                             eps=eps, include_pairs=False)
+        if not exact_legal(rr):
+            bad += 1
+    stats = dict(charts_in=len(groups), bad_in=n_bad_in, bad_faces_in=bad_faces_in,
+                 max_bad_parent_faces=max_parent, charts_out=len(charts),
+                 actual_charts=len(groups2), bad_out=bad, subcharts=sum(x['nsub'] for x in split_info),
+                 split_nodes=split_nodes, split_audits=split_audits, max_depth=max_depth,
+                 fixed_single_faces=fixed_single, elapsed_s=round(time.time() - t0, 2),
+                 split=split_info)
+    if verbose:
+        print('repair_illegal_charts:', {k: v for k, v in stats.items() if k != 'split'}, flush=True)
+    return VTn, FTn, stats
 
 
 def split_charts_to_seams(V, VT, F, FT, chart_faces):
@@ -696,29 +925,18 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
     zero3 = find_zero_area_triangles(ref_V, ref_F, area_tol=zero3_area_tol) if (ref_V is not None and ref_F is not None) else []
     log = dict(base=dict(F=base_F, V=base_V, zero3_faces_in_white=len(zero3)))
 
-    # 1) exact audit base charts; split illegal charts into legal subcharts
-    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    good, bad, split_info = [], [], []
-    for gi, faces in enumerate(groups):
-        r = inj.audit_faces(V, VT, F, FT, faces, area_tol=1e-12, include_pairs=False)
-        if exact_legal(r):
-            good.append(faces)
-        else:
-            bad.append((gi, faces))
-    chart_faces = list(good)
-    VT = np.array(VT, float, copy=True)
-    for gi, faces in bad:
-        if _chart_signed_uv_area(VT, F, FT, faces) < 0.0:
-            VT = mirror_chart_uv(VT, F, FT, faces, axis=0)
-        subs = partition_chart_legal(V, VT, F, FT, faces)
-        chart_faces.extend(subs)
-        split_info.append(dict(parent=gi, nfaces=len(faces), nsub=len(subs)))
-    log['legalize'] = dict(charts_in=len(groups), good=len(good), bad_parents=len(bad),
-                           bad_faces=sum(len(x[1]) for x in bad),
-                           subcharts=sum(x['nsub'] for x in split_info),
-                           charts_after_split=len(chart_faces), split=split_info)
+    # 1) exact audit + fast whole-atlas repair (spatial PCA split for large illegal charts,
+    #    positive-area fix for negative/degenerate single faces); align V/VT for xatlas.
+    VT_rep, FT_rep, rep = repair_illegal_charts(V, VT, F, FT)
+    log['repair'] = rep
+    log['legalize'] = dict(charts_in=rep['charts_in'], good=rep['charts_in'] - rep['bad_in'],
+                           bad_parents=rep['bad_in'], bad_faces=rep['bad_faces_in'],
+                           subcharts=rep['subcharts'], charts_after_split=rep['charts_out'],
+                           split=rep['split'])
+    V, VT, F, FT = align_vertices_by_vt(V, VT_rep, F, FT_rep)
 
     # 2) seam-split V/VT so packer sees independent charts
+    chart_faces = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     Vn, VTn, Fn, FTn, _fcid = split_charts_to_seams(V, VT, F, FT, chart_faces)
     log['prepack'] = dict(V=len(Vn), VT=len(VTn),
                           charts=len(inj.chart_groups_from_corners(Fn, FTn, list(range(len(Fn))))))

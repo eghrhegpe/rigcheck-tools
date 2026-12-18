@@ -219,11 +219,121 @@ def test_legalize_atlas_pipeline_end_to_end():
     print('OK legalize_atlas_pipeline_end_to_end', out['log']['legalize'], out['log']['fill'])
 
 
+def _grid_folded_chart(nx=8, ny=8, uv_all_same=True):
+    """生成 nx*ny*2 个三角组成的一个 3D 网格 chart；UV 全部折叠到同一个正三角（或相邻交错）。"""
+    V = []; F = []; VT = []; FT = []
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            V.append([float(i), float(j), 0.05 * ((i * 7 + j * 13) % 5)])
+    def vid(i, j): return j * (nx + 1) + i
+    uv_pts = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
+    for j in range(ny):
+        for i in range(nx):
+            a, b, c, d = vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)
+            for tri in ((a, b, c), (a, c, d)):
+                F.append(list(tri))
+                if uv_all_same:
+                    base = len(VT)
+                    VT.extend(uv_pts.tolist())
+                    FT.append([base, base + 1, base + 2])
+                else:
+                    base = len(VT)
+                    VT.extend(uv_pts.tolist())
+                    FT.append([base, base + 1, base + 2])
+    return np.array(V, float), np.array(VT, float), np.array(F, dtype=object), np.array(FT, dtype=object)
+
+
+def test_partition_chart_spatial_splits_large_fold_to_legal_quickly():
+    V, VT, F, FT = _grid_folded_chart(nx=5, ny=5)  # 50 个三角，UV 全部重叠
+    g = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    # 由于每个面使用独立 VT，先把它们合成一个 chart 需要共享 UV 角点；这里直接构造单 chart 测试
+    # 共享 UV 0,1,2：把所有面 FT 改为同一组角点，使其成为同一个 chart
+    FT1 = np.array([[0, 1, 2] for _ in range(len(F))], dtype=object)
+    VT1 = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
+    g = inj.chart_groups_from_corners(F, FT1, list(range(len(F))))
+    assert len(g) == 1 and len(g[0]) == 50
+    r0 = inj.audit_faces(V, VT1, F, FT1, g[0], area_tol=1e-12, include_pairs=False)
+    assert not LG.exact_legal(r0)
+    pieces, stats = LG.partition_chart_spatial(V, VT1, F, FT1, g[0])
+    assert sorted(x for pc in pieces for x in pc) == list(range(50)), pieces
+    assert stats['audits'] <= 400 and stats['nodes'] <= 200, stats
+    for pc in pieces:
+        assert _chart_legal(V, VT1, F, FT1, pc), pc
+    print('OK partition_chart_spatial_splits_large_fold_to_legal_quickly', len(pieces), stats)
+
+
+def test_make_positive_face_uv_and_repair_illegal_charts():
+    # chart0：同一 chart 两个重叠三角；chart1：单面负面积；chart2：单面 UV 退化
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0],
+                  [4, 0, 0], [5, 0, 0], [4, 1, 0],
+                  [8, 0, 0], [9, 0, 0], [8, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 1, 3], [4, 5, 6], [7, 8, 9]], dtype=object)
+    VT = np.array([[0, 0], [1, 0], [0, 1], [0.5, 0.8],      # chart0 共享 VT0,1
+                   [2, 2], [2, 3], [3, 2],                  # chart1 负面积
+                   [4, 4], [4.5, 4], [5, 4]], float)        # chart2 退化
+    FT = np.array([[0, 1, 2], [0, 1, 3], [4, 5, 6], [7, 8, 9]], dtype=object)
+    g = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(g) == 3
+    VTn, FTn, stats = LG.repair_illegal_charts(V, VT, F, FT)
+    assert stats['charts_in'] == 3 and stats['bad_in'] == 3, stats
+    assert stats['bad_out'] == 0 and stats['fixed_single_faces'] == 2, stats
+    assert stats['charts_out'] == 4 and stats['actual_charts'] == 4, stats
+    g2 = inj.chart_groups_from_corners(F, FTn, list(range(len(F))))
+    assert len(g2) == 4
+    for faces in g2:
+        rr = inj.audit_faces(V, VTn, F, FTn, faces, area_tol=1e-12, include_pairs=False)
+        assert LG.exact_legal(rr), (faces, rr)
+    # 单面修复后的 raw signed UV 面积为正（负面积镜像 / 退化补正三角）
+    for fi in (2, 3):
+        pts = VTn[[int(t) for t in FTn[fi]]]
+        sa = 0.5 * ((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1])
+                    - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0]))
+        assert sa > 0.0, (fi, sa, pts)
+    # 独立正面积辅助也应修正负面积和退化
+    for uv in (np.array([[0, 0], [0, 1], [1, 0]], float), np.array([[0, 0], [0.5, 0], [1, 0]], float)):
+        fixed = LG.make_positive_face_uv(uv, target_area=0.02)
+        pts = np.array(fixed, float)
+        sa = 0.5 * ((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1])
+                    - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0]))
+        assert sa > 0, (sa, pts)
+    # align_vertices_by_vt：V/VT 等长、角点对应
+    V2, VT2, F2, FT2 = LG.align_vertices_by_vt(V, VTn, F, FTn)
+    assert len(V2) == len(VT2) == len(F2) * 3
+    for fi in range(len(F2)):
+        for j in range(3):
+            assert np.allclose(V2[int(F2[fi][j])], V[int(F[fi][j])])
+            assert np.allclose(VT2[int(FT2[fi][j])], VTn[int(FTn[fi][j])])
+    g3 = inj.chart_groups_from_corners(F2, FT2, list(range(len(F2))))
+    assert len(g3) == 4
+    for faces in g3:
+        rr = inj.audit_faces(V2, VT2, F2, FT2, faces, area_tol=1e-12, include_pairs=False)
+        assert LG.exact_legal(rr), (faces, rr)
+    print('OK make_positive_face_uv_and_repair_illegal_charts', stats)
+
+
+def test_legalize_pipeline_auto_repairs_large_folded_chart():
+    # 同一 chart 内 32 个三角全部 UV 重叠：端到端自动空间拆分 + 重排，不再依赖调用方预处理
+    V, VT, F, FT = _grid_folded_chart(nx=4, ny=4)
+    FT1 = np.array([[0, 1, 2] for _ in range(len(F))], dtype=object)
+    VT1 = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], float)
+    out = LG.legalize_atlas_pipeline(V, VT1, F, FT1, padding=1, resolution=256, brute_force=False,
+                                     fill_grid_res=256, fill_pad_px=1, tri_half=0.02, tri_h=0.04)
+    L = out['log']
+    assert L['legalize']['bad_parents'] == 1 and L['repair']['bad_out'] == 0, L
+    assert L['repair']['split_nodes'] >= 1 and L['legalize']['charts_after_split'] == len(F), L['repair']
+    R = L['final_audit']
+    assert R['audit_legal'] and R['whole_pairs'] == 0 and R['bad_charts'] == 0, R
+    print('OK legalize_pipeline_auto_repairs_large_folded_chart', L['repair'], L['xatlas_pack'])
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
          test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale,
-         test_zero_area_triangle_and_append, test_legalize_atlas_pipeline_end_to_end]
+         test_zero_area_triangle_and_append, test_legalize_atlas_pipeline_end_to_end,
+         test_partition_chart_spatial_splits_large_fold_to_legal_quickly,
+         test_make_positive_face_uv_and_repair_illegal_charts,
+         test_legalize_pipeline_auto_repairs_large_folded_chart]
 if __name__ == '__main__':
     for c in CASES:
         c()
