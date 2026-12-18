@@ -18,17 +18,12 @@ from mathutils import Quaternion, Vector
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha16 as dg, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
 
 SCHEMA = "skirt_reachability_set/1"
-
-
-def dg(o):
-    s = json.dumps(o, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(s.encode()).hexdigest()[:16]
 
 
 def set_pose(bone, axis, angle, frame=34):

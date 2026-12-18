@@ -12,7 +12,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha256, read_json  # noqa: E402
 import hashlib
 import json
 import os
@@ -32,8 +32,7 @@ def load(path=None):
 def rule_revision(doc=None):
     d = doc or load()
     payload = {k: d[k] for k in ("rule", "knee_band_mm", "side_rule")}
-    s = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
+    return json_sha256(payload, n=16, ensure_ascii=True)
 
 
 def _axis_distance(p, a, b):

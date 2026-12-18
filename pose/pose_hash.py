@@ -16,6 +16,7 @@ import sys
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import json_sha16  # noqa: E402
 import bpy
 
 
@@ -45,9 +46,8 @@ def pose_hash(armature: str | None = None) -> dict:
         for pb in sorted(arm.pose.bones, key=lambda b: b.name):
             rows.append([pb.name, _round_list(sum((list(r) for r in pb.matrix), []))])
         payload.append(rows)
-    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return {
-        "pose_hash": hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16],
+        "pose_hash": json_sha16(payload),
         "bones": sum(len(a.pose.bones) for a in arms),
         "armature": [a.name for a in arms],
     }

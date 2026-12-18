@@ -20,7 +20,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha16, read_json  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -81,8 +81,7 @@ def _walk_keys(doc, prefix=""):
 def fingerprint(doc):
     """参数指纹：只覆盖会影响模拟结果的字段，不含 status/notes。"""
     payload = {b: {k: (doc.get(b) or {}).get(k) for k in keys} for b, keys in REQUIRED.items()}
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    return json_sha16(payload)
 
 
 def main():

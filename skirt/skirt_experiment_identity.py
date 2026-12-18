@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha256, read_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 REQUIRED_KEYS = (
@@ -150,5 +150,4 @@ def verdict(records):
 
 
 def digest(obj):
-    return hashlib.sha256(
-        json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    return json_sha256(obj, n=16, compact=False)

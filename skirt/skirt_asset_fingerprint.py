@@ -24,6 +24,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import json_sha256  # noqa: E402
 
 from skirt_name_override import parse_argv  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
@@ -38,7 +39,7 @@ def sha256_file(p):
 
 
 def _h(obj):
-    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return json_sha256(obj, ensure_ascii=True)
 
 
 def skeleton_signature(arm):

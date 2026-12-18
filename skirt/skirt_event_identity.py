@@ -2,16 +2,12 @@
 
 事件身份必须能脱离 Blender 复算，否则「重复运行得到相同身份」只能靠肉眼比 JSON。
 """
-import hashlib
-import json
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import json_sha16 as digest  # noqa: E402
 
 ALGORITHM = "SKIRT_EDGE_BODY_TRIANGLE_INTERSECTION/v1"
 EVENT_DEDUP_MM = 5.0
-
-
-def digest(obj):
-    s = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
 
 
 def event_id(mesh, edge, body, face, pos):

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha256, read_json  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 # 测量实现版本：改 `skirt_pen_core.depths` 的口径（法线方向/符号/单位）必须改这里。
@@ -58,12 +58,8 @@ def sha256_file(path):
     return _sha256_file(path)
 
 
-def _canon(obj):
-    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
 def _hash(obj):
-    return hashlib.sha256(_canon(obj).encode("utf-8")).hexdigest()
+    return json_sha256(obj)
 
 
 def family_of(parts):

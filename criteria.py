@@ -27,7 +27,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import json_sha256, read_json, write_json  # noqa: E402
 
 import hashlib
 import json
@@ -176,8 +176,7 @@ def dump(crit: Criteria, path) -> None:
 
 
 def fingerprint(crit: Criteria) -> str:
-    raw = json.dumps(crit.to_doc(), sort_keys=True, ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:12]
+    return json_sha256(crit.to_doc(), n=12, compact=False)
 
 
 ORDER = {"PASS": 0, "N/A": 0, "WARN": 1, "FAIL": 2}

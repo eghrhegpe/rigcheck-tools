@@ -18,7 +18,7 @@
 from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import canonical_json, read_json  # noqa: E402
 
 import hashlib
 import json
@@ -155,7 +155,7 @@ def norm_json(ov):
     body["selected_face_ids"] = canonical(body["selected_face_ids"])
     if ov.get("excluded_face_ids"):
         body["excluded_face_ids"] = canonical(ov["excluded_face_ids"])
-    return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return canonical_json(body)
 
 
 def hash_of(ov):

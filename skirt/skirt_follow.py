@@ -24,8 +24,9 @@
   - 参数进 `config_id`：两套参数不同的配置即使都叫 bone_follow 也不共享协议身份；
   - 本层只解决「相对运动」，列间缝隙（8 列 × 45°）与动态接触不在此件。
 """
-import hashlib
-import json
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import json_sha16  # noqa: E402
 import math
 
 try:                                   # 纯 python 调用方只取 config_id，不装 Blender
@@ -52,14 +53,10 @@ def params_of(**over):
     return p
 
 
-def _canon(obj):
-    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
 def config_id(params=None):
     """驱动参数指纹（16 位十六进制）。参数不同 → 指纹不同 → 协议身份不同。"""
     p = params or DEFAULT_PARAMS
-    return hashlib.sha256(_canon(p).encode("utf-8")).hexdigest()[:16]
+    return json_sha16(p)
 
 
 def _columns(arm, prefix, root):

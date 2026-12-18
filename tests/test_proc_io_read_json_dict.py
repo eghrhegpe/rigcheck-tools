@@ -75,10 +75,22 @@ def test_read_jsonl_cases():
             pass
 
 
+def test_canonical_json_hash():
+    import hashlib
+    obj = {"b": 1, "a": "中"}
+    assert proc_io.canonical_json(obj) == '{"a":"中","b":1}'
+    assert proc_io.canonical_json(obj, compact=False) == '{"a": "中", "b": 1}'
+    raw = '{"a":"\\u4e2d","b":1}'
+    assert proc_io.json_sha256(obj, ensure_ascii=True) == hashlib.sha256(raw.encode()).hexdigest()
+    assert proc_io.json_sha16(obj) == proc_io.json_sha256(obj)[:16]
+    assert len(proc_io.json_sha256(obj)) == 64
+
+
 CASES = [("缺失/坏 JSON/非对象/正常", test_read_json_dict_cases),
          ("doc_scale 与 term_lint 绑定单源", test_doc_lints_bind_shared_loader),
          ("read_json 透传 errors/object_pairs_hook", test_read_json_options),
-         ("read_jsonl 空行/注释/容错", test_read_jsonl_cases)]
+         ("read_jsonl 空行/注释/容错", test_read_jsonl_cases),
+         ("canonical_json / json_sha256 / json_sha16", test_canonical_json_hash)]
 
 if __name__ == "__main__":
     bad = 0

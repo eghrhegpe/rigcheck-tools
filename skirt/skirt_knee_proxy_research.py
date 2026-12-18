@@ -20,18 +20,13 @@ import bpy
 
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck")
 sys.path.insert(0, "/home/user/dev/AI-3d-model-library/_rigcheck/skirt")
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha16 as digest, read_json  # noqa: E402
 
 import skirt_pen_fix_lib as L  # noqa: E402
 from skirt_name_override import apply as apply_names  # noqa: E402
 
 BAND_MM = 60.0
 SCHEMA = "skirt_knee_candidates/1"
-
-
-def digest(obj):
-    s = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
 
 
 def radial_stats(pts, origin, axis):

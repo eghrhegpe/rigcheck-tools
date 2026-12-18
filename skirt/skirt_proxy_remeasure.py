@@ -17,7 +17,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha16 as digest, read_json  # noqa: E402
 import hashlib
 import json
 
@@ -28,11 +28,6 @@ VALIDITY_SCHEMA = "skirt_measurement_validity/1"
 
 # 代理作用域：一个肢体胶囊对它管不到的区域没有「精度」可言
 PROXY_SCOPE = {"thigh": ("hip", "thigh"), "shin": ("thigh", "knee")}
-
-
-def digest(obj):
-    s = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
 
 
 def _check_pose(truth, posed):

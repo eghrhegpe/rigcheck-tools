@@ -16,17 +16,12 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha16 as _h, read_json  # noqa: E402
 import argparse
 import hashlib
 import json
 import os
 import sys
-
-
-def _h(payload):
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def skeleton_identity(arm):

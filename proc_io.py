@@ -197,6 +197,30 @@ def read_jsonl(path, *, skip_blank=True, skip_comments=False, skip_bad=False):
     return rows
 
 
+def canonical_json(obj, *, ensure_ascii=False, sort_keys=True, compact=True):
+    """规范 JSON 串唯一写法：键排序 + 固定分隔符，身份/指纹类哈希都从这里取字节。
+
+    compact=True 用 `(",", ":")`；False 用 json 默认 `(", ", ": ")`（老口径逐字节兼容）。
+    """
+    import json
+    separators = (",", ":") if compact else (", ", ": ")
+    return json.dumps(obj, ensure_ascii=ensure_ascii, sort_keys=sort_keys, separators=separators)
+
+
+def json_sha256(obj, *, n=None, ensure_ascii=False, sort_keys=True, compact=True):
+    """对象指纹唯一写法：canonical_json → UTF-8 → sha256 hex；`n` 给定时截前 n 位。"""
+    import hashlib
+    h = hashlib.sha256(canonical_json(obj, ensure_ascii=ensure_ascii,
+                                      sort_keys=sort_keys, compact=compact).encode("utf-8")).hexdigest()
+    return h if n is None else h[:n]
+
+
+def json_sha16(obj, *, ensure_ascii=False, sort_keys=True, compact=True):
+    """紧凑规范指纹 16 位（skirt/实验身份类的默认口径）。"""
+    return json_sha256(obj, n=16, ensure_ascii=ensure_ascii,
+                       sort_keys=sort_keys, compact=compact)
+
+
 def _fsync_dir(path_dir: str) -> None:
     """尽力把「目录项变更」刷下去（POSIX 才有；Windows 无此概念，直接跳过）。
 

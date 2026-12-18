@@ -12,7 +12,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha256, read_json  # noqa: E402
 import hashlib
 import json
 
@@ -97,8 +97,7 @@ def _validate(table):
 
 def digest(obj):
     payload = {k: v for k, v in obj.items() if k != "revision"}
-    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True)
-                          .encode("utf-8")).hexdigest()[:16]
+    return json_sha256(payload, n=16, compact=False)
 
 
 def identity_side_fields(table, direction_id):

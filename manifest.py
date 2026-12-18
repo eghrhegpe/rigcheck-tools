@@ -11,7 +11,7 @@ status 由事实推导，不手填：
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
+from proc_io import json_sha16, read_json  # noqa: E402
 
 import argparse
 import hashlib
@@ -309,8 +309,7 @@ def _core_digest(checks):
     """除 C6 与记录项外的判据指纹——只用来区分「判据扩展」与「输入变了」。"""
     payload = [[c.get("id"), c.get("level"), _digest_norm(_core_values(c))]
                for c in (checks or []) if isinstance(c, dict) and c.get("id") != "C6"]
-    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    return json_sha16(payload)
 
 
 def _sc_transition(prev, block):

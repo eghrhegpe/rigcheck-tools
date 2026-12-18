@@ -16,7 +16,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import canonical_json, read_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -51,7 +51,7 @@ def fingerprint_json(path, drop=("generated",)) -> str:
         return "absent:%d" % time.time_ns()
     if isinstance(d, dict) and drop:
         d = {k: v for k, v in d.items() if k not in drop}
-    blob = json.dumps(d, ensure_ascii=False, sort_keys=True)
+    blob = canonical_json(d, compact=False)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
 
