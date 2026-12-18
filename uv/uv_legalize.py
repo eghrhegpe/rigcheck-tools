@@ -859,6 +859,94 @@ def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
         _chart_template(VT, F, FT, faces, grid_res), occ, grid_res, pad_px=pad_px, top_k=top_k)
 
 
+def _free_shifts_crop(tpl, occ_crop, grid_res, pad_px, top_k, origin, box):
+    """局部窗口版空闲搜索：occ_crop 是全图占据图从 origin=(ox,oy) 起的裁剪，box 限定候选左上角。
+
+    与 _free_shifts_from_template 的判据完全一致（同一膨胀、同一 TM_CCORR<0.5），只是把卷积限制
+    在一块裁剪上：cv2 的 TM_CCORR 走 DFT，成本 ∝ 搜索图面积而与模板大小无关（实测 1024² 恒 ~7–9ms，
+    512² ~1.8ms，129² ~0.12ms），所以按“离原位远近”分档裁剪能把绝大多数搜索压到 0.5ms 以内。
+    """
+    if tpl is None or occ_crop is None:
+        return []
+    import math
+    R = int(grid_res); P = R - 1
+    tmc, base_x, base_y = tpl[0], tpl[1], tpl[2]
+    th, tw = tmc.shape
+    if th > R or tw > R or occ_crop.size == 0:
+        return []
+    ox, oy = int(origin[0]), int(origin[1])
+    x0, y0, x1, y1 = [int(v) for v in box]
+    if x1 < x0 or y1 < y0:
+        return []
+    dil = _dilate_occ(occ_crop, int(pad_px))
+    if dil.all():
+        return []
+    try:
+        import cv2
+        conv = np.asarray(cv2.matchTemplate(dil, tmc, cv2.TM_CCORR), dtype=np.float32)
+    except Exception:
+        from scipy.signal import fftconvolve
+        conv = fftconvolve(dil.astype(np.float32), tmc[::-1, ::-1].astype(np.float32), mode='valid')
+    free = conv < 0.5
+    r0 = max(0, y0 - oy); r1 = min(free.shape[0], y1 - oy + 1)
+    c0 = max(0, x0 - ox); c1 = min(free.shape[1], x1 - ox + 1)
+    if r1 <= r0 or c1 <= c0:
+        return []
+    sub = free[r0:r1, c0:c1]
+    res = _topk_free_positions(sub, float(base_x - ox) - c0, float(base_y - oy) - r0, top_k=top_k)
+    if res is None:
+        return []
+    fx, fy = res
+    out = []
+    for k in range(len(fx)):
+        col = float(fx[k]) + c0 + ox
+        row = float(fy[k]) + r0 + oy
+        du = (col - base_x) / P
+        dv = (row - base_y) / P
+        if abs(du) < 1e-12 and abs(dv) < 1e-12:
+            continue
+        out.append((du, dv))
+    return out
+
+
+def _search_box(tpl, grid_res, window, pad_px):
+    """返回 (box, origin)：box 为候选左上角范围（全图坐标），origin 为占据图裁剪起点（含 pad 余量）。"""
+    th, tw = tpl[0].shape
+    R = int(grid_res)
+    bx, by = int(round(tpl[1])), int(round(tpl[2]))
+    w = max(0, int(window))
+    x0 = max(0, bx - w); x1 = min(R - tw, bx + w)
+    y0 = max(0, by - w); y1 = min(R - th, by + w)
+    if x1 < x0 or y1 < y0:
+        return None, None
+    pad = max(0, int(pad_px))
+    ox = max(0, x0 - pad); oy = max(0, y0 - pad)
+    ex = min(R, x1 + tw + pad); ey = min(R, y1 + th + pad)
+    return (x0, y0, x1, y1), (ox, oy, ex, ey)
+
+
+def _free_shifts_auto(occ_idx, tgt, grid_res, pad_px=2, top_k=8, windows=(64, 256)):
+    """逐档窗口搜索：近窗（便宜）→扩档→全图回退，返回按距离排序的空闲位移。
+
+    近窗命中时结果与全图搜索相同（全图取的就是最近空闲位置，最近位置若在窗内两者一致），
+    只有“最近空位比窗口还远”时才需要扩档；全图仅作为最后兜底。
+    """
+    tpl = occ_idx.templates[tgt]
+    if tpl is None:
+        return []
+    for w in windows:
+        box, origin = _search_box(tpl, grid_res, w, pad_px)
+        if box is None:
+            continue
+        occ = occ_idx.occupied_crop_excluding(tgt, origin[0], origin[1], origin[2], origin[3])
+        shifts = _free_shifts_crop(tpl, occ, grid_res, pad_px=pad_px, top_k=top_k,
+                                   origin=(origin[0], origin[1]), box=box)
+        if shifts:
+            return shifts
+    return _free_shifts_from_template(tpl, occ_idx.occupied_excluding(tgt), grid_res,
+                                      pad_px=pad_px, top_k=top_k)
+
+
 class _ChartOccupancyIndex:
     """relocate 专用增量占据图：一次栅格化全部 chart 模板，按 chart 维护锚点与计数。
 
@@ -912,6 +1000,32 @@ class _ChartOccupancyIndex:
                 occ[y0:y1, x0:x1] = (self.counts[y0:y1, x0:x1].astype(np.int32) - m > 0).astype(np.uint8)
         return occ
 
+    def occupied_crop_excluding(self, tgt, x0, y0, x1, y1):
+        """返回 counts 在 [x0:x1, y0:y1] 的二值裁剪，并在裁剪内扣除目标自身（等价全图版，代价 ∝ 裁剪面积）。"""
+        sub = self.counts[max(0, int(y0)):max(0, int(y1)), max(0, int(x0)):max(0, int(x1))]
+        if sub.size == 0:
+            return np.zeros((0, 0), np.uint8)
+        occ = (sub > 0).astype(np.uint8)
+        tpl = self.templates[tgt]
+        if tpl is None:
+            return occ
+        mask = tpl[0]
+        ix, iy = self.anchors[tgt]
+        c = self._clip(ix, iy, mask)
+        if c is None:
+            return occ
+        cx0, cy0, cx1, cy1, m = c
+        ax0 = max(cx0, int(x0)); ay0 = max(cy0, int(y0))
+        ax1 = min(cx1, int(x1)); ay1 = min(cy1, int(y1))
+        if ax1 <= ax0 or ay1 <= ay0:
+            return occ
+        sm = m[ay0 - cy0: ay1 - cy0, ax0 - cx0: ax1 - cx0]
+        part = sub[ay0 - max(0, int(y0)): ay1 - max(0, int(y0)),
+                   ax0 - max(0, int(x0)): ax1 - max(0, int(x0))].astype(np.int32) - sm
+        occ[ay0 - max(0, int(y0)): ay1 - max(0, int(y0)),
+            ax0 - max(0, int(x0)): ax1 - max(0, int(x0))] = (part > 0).astype(np.uint8)
+        return occ
+
     def set_anchor(self, cid, ix, iy):
         tpl = self.templates[cid]
         if tpl is None:
@@ -942,7 +1056,8 @@ class _ChartOccupancyIndex:
 def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=2,
                                search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3),
                                max_iters=30, search_resolution=1024, allow_shrink=True,
-                               shrink_area_limit=None):
+                               shrink_area_limit=None, search_windows=(64, 256),
+                               carry_pairs=True, containment_frac=0.6, search_topk=8):
     """优先平移碰撞 chart 到空闲区域（保持尺寸/形状/畸变不变），放不下才最小缩放。
 
     返回 (VT2, fixes)；fixes 每条含 action='relocate'（带 delta）或 'shrink' / 'both'。
@@ -954,6 +1069,16 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
     shrink_area_limit（单位：grid_res 下的 texel²）限制“局部缩放”只对小块 chart 生效：
     超过该面积的 chart 即使 allow_shrink=True 也记为 unresolved，交由调用方整图等比缩放处理，
     避免紧排布局下把 100+ 面的 chart 单独缩到 0.3 破坏纹素密度一致性。
+
+    2026-12-18（第八轮）：
+    * search_windows：空闲搜索按“离原位最近优先”逐档裁剪（默认 ±64 → ±256 texel，再回落全图）。
+      cv2 的 TM_CCORR 走 DFT，成本 ∝ 搜索图面积而与模板大小无关，逐档裁剪把绝大多数搜索
+      从 ~9ms 压到 <0.5ms；命中判据、候选校验与最终审计完全不变。
+    * carry_pairs：本轮已解决的对不再靠“重扫全图”确认。凡是经 _chart_collides_all 全图校验的
+      平移，其涉及的对必已解除；只有未解/缩放过的对需要带入下一轮（几何变了才重扫）。
+    * containment_frac：重叠面积 ≥ 较小 chart 面积的该比例视为包含关系。包含关系靠“双方各缩 0.95”
+      永远解不开（小 chart 整个在对方凹腔里，缩了还是包含），只会把外层 chart 白缩两轮并触发
+      一次全图重扫，故直接记 unresolved 交给整图等比缩放。
     """
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
@@ -1001,8 +1126,13 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                 return True
         return False
 
+    pending = None
     for it in range(max_iters):
-        cross = find_cross_chart_overlaps(VT2, F, FT, groups)
+        if pending is not None:
+            cross = [(k[0], k[1], ar) for k, ar in pending]
+            pending = None
+        else:
+            cross = find_cross_chart_overlaps(VT2, F, FT, groups)
         if not cross:
             break
         pair_area = {}; colliders = {}
@@ -1012,9 +1142,14 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             colliders.setdefault(ga, set()).add(gb)
             colliders.setdefault(gb, set()).add(ga)
         pairs = sorted(pair_area.items(), key=lambda kv: (-kv[1], kv[0]))
-        seen = set(); progressed = False; round_clean = True
+        seen = set(); acted = {}; carry = []
+        progressed = False; round_clean = True; geometry_changed = False
         for (a, b), ar_pair in pairs:
             if a in seen or b in seen:
+                # 该对已被“另一对”接手处理：只有某一方仍是未解/被缩放过时，才需要带入下一轮
+                if carry_pairs and (acted.get(a) in ('unresolved', 'shrink', 'both')
+                                    or acted.get(b) in ('unresolved', 'shrink', 'both')):
+                    carry.append(((a, b), ar_pair))
                 continue
             # 选“更小”的一侧移动：面数相同则比较 UV 面积，避免面数相同却把大块 chart
             # 当目标（大块无处可放，会误判为 unresolved 并逼出不必要的整图缩放）
@@ -1023,38 +1158,50 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
             else:
                 tgt = a if _area_tex(a) <= _area_tex(b) else b
             others = [oc for oc in colliders.get(tgt, {b}) if oc != tgt]
+            # 包含关系判定：重叠面积占较小 chart 面积的大头，说明小块整个落在对方凹腔/覆盖区内
+            # （ar_pair / _chart_uv_area 都是 UV 单位²，_area_tex 是 texel²，这里统一回 UV² 比较）
+            uv_scale = float((grid_res - 1) ** 2)
+            small_area = min(_area_tex(a), _area_tex(b)) / uv_scale if uv_scale > 0 else 0.0
+            is_containment = (containment_frac is not None and small_area > 0
+                              and float(ar_pair) >= float(containment_frac) * small_area)
             handled = False
-            # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置
+            # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置（近窗→扩档→全图）
             if occ_idx is not None:
-                occ = occ_idx.occupied_excluding(tgt)
-                shifts = _free_shifts_from_template(occ_idx.templates[tgt], occ, search_res, pad_px=pad_search)
+                shifts = _free_shifts_auto(occ_idx, tgt, search_res, pad_px=pad_search,
+                                           top_k=search_topk, windows=search_windows)
             else:
                 occ = _raster_occupancy(VT2, F, FT, groups[tgt], search_res)
                 shifts = _find_free_shifts(VT2, F, FT, groups[tgt], occ, search_res, pad_px=pad_search) if occ is not None else []
-            if occ is not None:
-                for du, dv in shifts:
-                    VTt = VT2.copy(); VTt[ids_by_chart[tgt]] += np.array([du, dv], float)
-                    old_bb = bboxes[tgt]
-                    bboxes[tgt] = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
-                    if not _chart_collides_all(VTt, tgt, groups, bboxes, F, FT, grid=bb_grid):
-                        VT2 = VTt
-                        if occ_idx is not None:
-                            tpl = occ_idx.templates[tgt]
-                            if tpl is not None:
-                                ix = int(round(tpl[1] + du * P)); iy = int(round(tpl[2] + dv * P))
-                                occ_idx.set_anchor(tgt, ix, iy)
-                        fixes.append(dict(action='relocate', step=it, target=tgt, delta=[float(du), float(dv)],
-                                          factor=1.0, pair=(a, b), area=float(ar_pair)))
-                        seen.add(tgt); progressed = True; handled = True; break
-                    bboxes[tgt] = old_bb
+            for du, dv in shifts:
+                VTt = VT2.copy(); VTt[ids_by_chart[tgt]] += np.array([du, dv], float)
+                old_bb = bboxes[tgt]
+                bboxes[tgt] = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
+                if not _chart_collides_all(VTt, tgt, groups, bboxes, F, FT, grid=bb_grid):
+                    VT2 = VTt
+                    if occ_idx is not None:
+                        tpl = occ_idx.templates[tgt]
+                        if tpl is not None:
+                            ix = int(round(tpl[1] + du * P)); iy = int(round(tpl[2] + dv * P))
+                            occ_idx.set_anchor(tgt, ix, iy)
+                    fixes.append(dict(action='relocate', step=it, target=tgt, delta=[float(du), float(dv)],
+                                      factor=1.0, pair=(a, b), area=float(ar_pair)))
+                    seen.add(tgt); acted[tgt] = 'relocate'; progressed = True; handled = True; break
+                bboxes[tgt] = old_bb
             if handled:
+                continue
+            if is_containment:
+                # 包含关系：挪小块出不去、缩也缩不开（缩了仍被包住），双方各缩 0.95 只会白缩两层并
+                # 触发一次全图重扫；直接记 unresolved，让整图等比缩放去造空隙。
+                fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
+                                  pair=(a, b), area=float(ar_pair), reason='containment'))
+                seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
                 continue
             if not allow_shrink or (shrink_area_limit is not None
                                     and _area_tex(tgt) > float(shrink_area_limit)):
                 # 无损模式（或面积超限的大 chart）：不单独缩，交给调用方整图等比放大空隙后重试
                 fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
                                   pair=(a, b), area=float(ar_pair)))
-                seen.add(tgt); round_clean = False
+                seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
                 continue
             # 2) 无空闲位置：对全部碰撞对象做最小缩放搜索
             ok = False; chosen = None
@@ -1068,13 +1215,14 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                     chosen = float(sc); ok = True; break
             if ok:
                 fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
-                seen.add(tgt); progressed = True; round_clean = False
+                seen.add(tgt); acted[tgt] = 'shrink'; progressed = True
+                round_clean = False; geometry_changed = True
             elif both_counts.get((a, b), 0) >= 2:
-                # 连续两轮“双方各缩 0.95”仍重叠：多半是包含关系，靠局部缩放无法收口，
+                # 连续两轮“双方各缩 0.95”仍重叠：靠局部缩放无法收口，
                 # 不再继续缩（会把 chart 缩到 0.5 以下），交回调用方整图等比缩放。
                 fixes.append(dict(action='unresolved', step=it, target=tgt, factor=1.0,
                                   pair=(a, b), area=float(ar_pair), reason='both_exhausted'))
-                seen.add(tgt); round_clean = False
+                seen.add(tgt); acted[tgt] = 'unresolved'; round_clean = False
             else:
                 both_counts[(a, b)] = both_counts.get((a, b), 0) + 1
                 _scale_chart(VT2, groups[a], F, FT, 0.95)
@@ -1085,13 +1233,17 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                     occ_idx.rebuild(a, VT2, F, FT, groups)
                     occ_idx.rebuild(b, VT2, F, FT, groups)
                 fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b), area=float(ar_pair)))
-                seen.add(a); seen.add(b); progressed = True; round_clean = False
+                seen.add(a); seen.add(b); acted[a] = acted[b] = 'both'
+                progressed = True; round_clean = False; geometry_changed = True
         if not progressed:
             break
         if round_clean:
             # 本轮全部是经 _chart_collides_all 全图精确校验的无损平移：每个初始碰撞对涉及的
             # chart 都已对自己所有 chart 无重叠，未移动 chart 几何未变，无需再做一次全图扫描。
             break
+        if carry_pairs and not geometry_changed and carry:
+            # 几何没变：只有上次没解决的对还欠着处理，直接接力，省掉一次全图扫描
+            pending = carry
     return VT2, fixes
 
 

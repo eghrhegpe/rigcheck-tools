@@ -613,6 +613,124 @@ def _quad_atlas(extra=None):
     return (np.array(V, float), np.array(VT, float), np.array(F, dtype=object), np.array(FT, dtype=object))
 
 
+def test_free_shifts_crop_matches_full_inside_window():
+    # 窗口化卷积必须与全图卷积在同一 box 内给出同样的“可放位置”，否则会漏掉近处空位、把
+    # chart 推远或误判 unresolved（DFT 成本 ∝ 搜索图面积，裁剪是第八轮的主要优化点）
+    rng = np.random.default_rng(20261218)
+    R = 128
+    for trial in range(16):
+        occ = (rng.random((R, R)) < (0.06, 0.25, 0.6)[trial % 3]).astype(np.uint8)
+        th = int(rng.integers(3, 22)); tw = int(rng.integers(3, 22))
+        m = np.zeros((th, tw), np.uint8); m[1:th - 1, 1:tw - 1] = 1
+        bx = float(rng.integers(20, R - 20)); by = float(rng.integers(20, R - 20))
+        tpl = (m, bx, by)
+        pad = 2
+        win = int(rng.choice([24, 48, 64]))
+        box, origin = LG._search_box(tpl, R, win, pad)
+        assert box is not None
+        crop = occ[origin[1]:origin[3], origin[0]:origin[2]]
+        got = LG._free_shifts_crop(tpl, crop, R, pad, 8, (origin[0], origin[1]), box)
+        # 全图基准：把全图结果限制到同一 box、同一 top_k
+        full = LG._free_shifts_from_template(tpl, occ, R, pad_px=pad, top_k=8)
+        P = R - 1
+        exp = []
+        for du, dv in full:
+            cx = bx + du * P; cy = by + dv * P
+            if box[0] - 1e-9 <= cx <= box[2] + 1e-9 and box[1] - 1e-9 <= cy <= box[3] + 1e-9:
+                exp.append((round(du, 6), round(dv, 6)))
+        got_r = [(round(u, 6), round(v, 6)) for u, v in got]
+        assert got_r == exp, (trial, win, got_r, exp)
+    print('OK free_shifts_crop_matches_full_inside_window')
+
+
+def test_free_shifts_auto_escalates_and_matches_full_nearest():
+    # 逐档窗口搜索：近处有空位时必须给出与全图一致的最近位移；近处没有时必须扩档找到远处的空位，
+    # 不能因为“窗口内没有”就误报无解
+    A = [(0.05, 0.05), (0.15, 0.05), (0.15, 0.15), (0.05, 0.15)]
+    B = [(0.30, 0.30), (0.40, 0.30), (0.40, 0.40), (0.30, 0.40)]
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate((A, B)):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    groups = LG.inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    idx = LG._ChartOccupancyIndex(VT, F, FT, groups, 256)
+    tgt = 1
+    got = LG._free_shifts_auto(idx, tgt, 256, pad_px=1, top_k=8, windows=(32, 64))
+    full = LG._free_shifts_from_template(idx.templates[tgt], idx.occupied_excluding(tgt), 256,
+                                        pad_px=1, top_k=8)
+    assert got and full
+    assert (round(got[0][0], 6), round(got[0][1], 6)) == (round(full[0][0], 6), round(full[0][1], 6)), (got[0], full[0])
+    # 把占据图铺成“下半张全占、上半张留空”，而目标 chart 位于被占区中间：±16 窗口内必然无解，
+    # 必须扩档/全图回退才能找到 120+ texel 之外的空位
+    idx2_counts = np.zeros_like(idx.counts)
+    idx2_counts[0:200, :] = 1
+    idx.counts = idx2_counts
+    idx.set_anchor(0, 0, 0)
+    anchor_y = int(round(idx.templates[tgt][2]))
+    assert anchor_y < 190, anchor_y
+    far = LG._free_shifts_auto(idx, tgt, 256, pad_px=1, top_k=8, windows=(16,))
+    assert far, '窗口内无空位时必须扩档/全图回退，不能返回空'
+    full_far = LG._free_shifts_from_template(idx.templates[tgt], idx.occupied_excluding(tgt), 256,
+                                            pad_px=1, top_k=8)
+    assert far[0] == full_far[0], (far[0], full_far[0])
+    print('OK free_shifts_auto_escalates_and_matches_full_nearest', got[0], far[0])
+
+
+def test_containment_pair_short_circuits_to_unresolved():
+    # 包含关系（小块整个落在大块内部）：局部缩放永远解不开，必须一轮直接记 containment，
+    # 不得先白缩两轮 0.95（那会把外层 chart 缩坏并触发一次全图重扫）
+    V, VT, F, FT = _quad_atlas([(0.10, 0.10), (0.14, 0.10), (0.14, 0.14), (0.10, 0.14)])
+    VT2, fixes = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=256, pad_px=1,
+                                               allow_shrink=True, shrink_area_limit=None)
+    acts = [f['action'] for f in fixes]
+    assert acts == ['unresolved'], fixes
+    assert fixes[0].get('reason') == 'containment', fixes
+    assert np.allclose(VT2, VT), '包含关系不应白缩几何'
+    R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert not R['audit_legal'], '包含关系不应被伪造成合法'
+    print('OK containment_pair_short_circuits_to_unresolved', acts)
+
+
+def test_relocate_carries_unresolved_pairs_without_rescan():
+    # 一个 chart 同时牵涉“已解决的对”和“未解的对”时，未解的对必须被带到下一轮继续处理
+    # （几何没变就不许重扫全图；这条路径曾因 pending 结构与 cross 结构不一致直接崩）
+    def sq(x0, y0, x1, y1):
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    quads = [sq(0.00, 0.00, 0.25, 1.00),   # 0 大块铺满左半
+             sq(0.25, 0.00, 0.50, 1.00),   # 1 大块铺满左半
+             sq(0.02, 0.02, 0.17, 0.17),   # 2 T：完全落在 0 里（包含关系，无空位可去）
+             sq(0.10, 0.02, 0.25, 0.17),   # 3 C：与 T/0 都重叠
+             sq(0.50, 0.00, 1.00, 0.97),   # 4 R：铺满右半，只留顶部 0.03 窄条
+             sq(0.55, 0.973, 0.57, 0.993),  # 5 D：小方块，与 E 重叠，可在窄条里横移
+             sq(0.56, 0.973, 0.58, 0.993)]  # 6 E
+    V = []; VT = []; F = []; FT = []
+    for k, q in enumerate(quads):
+        for (x, y) in q:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    VT2, fixes = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=512, pad_px=1,
+                                               allow_shrink=False, search_windows=(16, 32, 64))
+    acts = [f['action'] for f in fixes]
+    assert 'relocate' in acts, fixes
+    assert any(f.get('reason') == 'containment' for f in fixes), fixes
+    # 接力生效：第二轮（step>=1）仍处理了包含关系之外、被跳过的对
+    assert any(f['step'] >= 1 for f in fixes), fixes
+    # D/E 这一对必须被移动干净（包含关系本身仍非法，这里只查这一对）
+    groups = LG.inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    n, _s = LG._pair_overlap(LG._chart_tris(VT2, F, FT, groups[5]), LG._chart_tris(VT2, F, FT, groups[6]))
+    assert n == 0, '可解的对必须被解决'
+    print('OK relocate_carries_unresolved_pairs_without_rescan', acts)
+
+
 def test_shrink_area_limit_defers_big_charts_to_caller():
     # 满占 atlas + 一个与 Q0 完全重叠的大 chart：无空位、面积超限 ⇒ 既不平移也不缩放，记 unresolved
     V, VT, F, FT = _quad_atlas([(0.02, 0.02), (0.48, 0.02), (0.48, 0.48), (0.02, 0.48)])
@@ -620,13 +738,14 @@ def test_shrink_area_limit_defers_big_charts_to_caller():
                                                allow_shrink=True, shrink_area_limit=1024)
     assert [f['action'] for f in fixes] == ['unresolved'], fixes
     assert np.allclose(VT2, VT), 'unresolved 不应改动几何'
-    # 不设上限也无法局部收口（完全包含关系）：both 只允许两轮，随后必须交回 unresolved，
-    # 不能靠反复 ×0.95 把 chart 缩到 0.5 以下
+    # 不设上限也解不开（完全包含关系）：一轮就记 containment，绝不允许靠反复 ×0.95
+    # 把 chart 缩到 0.5 以下，也不允许白缩两轮 0.95 再去全图重扫
     VT3, fixes3 = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=256, pad_px=1,
                                                 allow_shrink=True, shrink_area_limit=None)
     acts = [f['action'] for f in fixes3]
-    assert acts.count('both') <= 2 and acts[-1] == 'unresolved', fixes3
-    assert fixes3[-1].get('reason') == 'both_exhausted', fixes3
+    assert acts == ['unresolved'], fixes3
+    assert fixes3[-1].get('reason') == 'containment', fixes3
+    assert np.allclose(VT3, VT), '包含关系不应白缩几何'
     R = LG.whole_atlas_audit(V, VT3, F, FT)
     assert not R['audit_legal'], '包含关系不应被伪造成合法'
     print('OK shrink_area_limit_defers_big_charts_to_caller', acts)
@@ -686,6 +805,10 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_occupancy_index_incremental_and_downsampled_search,
          test_repair_illegal_charts_honors_known_bad_ids_and_fast_path,
          test_topk_free_positions_matches_global_selection,
+         test_free_shifts_crop_matches_full_inside_window,
+         test_free_shifts_auto_escalates_and_matches_full_nearest,
+         test_containment_pair_short_circuits_to_unresolved,
+         test_relocate_carries_unresolved_pairs_without_rescan,
          test_shrink_area_limit_defers_big_charts_to_caller,
          test_uniform_scale_search_escalates_tier_until_clean,
          test_uniform_scale_search_stops_at_first_clean_tier]
