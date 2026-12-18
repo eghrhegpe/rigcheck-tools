@@ -421,12 +421,41 @@ class DiscriminationAudit(unittest.TestCase):
                     else:
                         self.assertEqual(got["level"], "PASS_WITH_LIMITS", got)
                         self.assertIn(f"{pct}% 面积", got["detail"])
-                        self.assertIn("片中心", got["action"])
+                        self.assertIn("开放片包围盒中心", got["action"])
                         self.assertNotIn("suspect_render", got["action"])
                         if pct >= 30:
                             self.assertIn("优先目检", got["action"])
                         else:
                             self.assertIn("不要仅按面积比例返工", got["action"])
+
+    def test_rotated_closed_wall_contact_is_not_buried_on_either_side(self):
+        path = Path(self.tmp) / "rotated-contact.obj"
+        _box(path)
+        box_lines = path.read_text().splitlines()
+        def vline(point):
+            x, y, z = point
+            return f"v {x-y:.8f} {x+y:.8f} {z:.8f}"
+        original = [vline(map(float, ln.split()[1:])) if ln.startswith("v ") else ln
+                    for ln in box_lines]
+        for sign in (-1., 1.):
+            for distance in (0., 0.0001):
+                with self.subTest(sign=sign, distance=distance):
+                    x = sign * (0.1 - distance)
+                    sheet = [vline((x, y, z)) for y, z in ((-.04, -.04), (.04, -.04), (0., .05))]
+                    path.write_text("\n".join(original + sheet + ["f 9 10 11"]) + "\n")
+                    row = self._row(self._gate(path.name), "BURIED_SHEET")
+                    self.assertEqual(row["level"], "PASS_WITH_LIMITS" if distance else "PASS", row)
+                    self.assertEqual(row["exec"], "OK", row)
+
+    def test_collinear_single_triangle_does_not_gain_area_during_subdivision(self):
+        import numpy as np
+
+        face = np.array([[[0., -.04, -.03], [0., 0., 0.], [0., .04, .03]]])
+        _, bad = g1gate._buried_sheet_samples(face)
+        self.assertEqual(len(bad), 0)
+        face[0, 1, 2] += .0001
+        _, good = g1gate._buried_sheet_samples(face)
+        self.assertGreater(float(good.sum()), 0.)
 
     def test_single_triangle_cli_writes_self_intersection_report(self):
         import json

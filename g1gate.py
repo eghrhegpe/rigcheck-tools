@@ -48,7 +48,8 @@ rigcheck_util.ensure_utf8_stdio()
 # 2026-12-18 +1：开放片的闭壳内外判定改用绕数；不可信闭壳不报确定值。
 # 2026-12-18 +1：超预算按表面积分层取样，面序不再影响判词。
 # 2026-12-18 +1：有面积的单三角开放片也参与埋入判定。
-G1GATE_REV = 8
+# 2026-12-18 +1：贴面接触与原始零面积片不进入埋入计数。
+G1GATE_REV = 9
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -376,30 +377,24 @@ def _point_in_mesh(pt, tris, diag):
     return sum(1 for ax in range(3) if _point_in_tris(q, tris, diag, ax)) >= 2
 
 
-def _shell_boundary_band(vertices):
-    """Radius of the scale-relative tie-break for S3 occupancy."""
-    import numpy as np
-    return float(np.linalg.norm(np.ptp(vertices, axis=0))) * 1e-7
-
-
 def _points_in_closed_shell(points, tris):
-    """Occupancy of a consistently oriented closed shell, regardless of global winding."""
+    """Strict interior of a consistently oriented closed shell; surface contact is not burial."""
     import numpy as np
-    from core.si_geom import winding_numbers
+    from core.si_geom import closest_dists, winding_numbers
 
     vertices = tris.reshape(-1, 3)
-    # Tie-break samples exactly on a surface at a deterministic, sub-weld scale.
-    # Otherwise float noise alone can put all coincident sample centroids on the same side.
     lo, hi = vertices.min(axis=0), vertices.max(axis=0)
-    band = _shell_boundary_band((lo, hi))
-    shifted = points + np.array([3.17, 2.11, 1.13]) * band
-    # A closed shell cannot enclose a point outside its box. Keep the boundary
-    # band on the original winding path to preserve the existing tie-break.
-    near_box = ((shifted >= lo - band) & (shifted <= hi + band)).all(axis=1)
+    band = float(np.linalg.norm(hi - lo)) * 1e-7
+    # An enclosing shell's box is a necessary condition. Do not nudge a sample
+    # to one arbitrarily chosen side of its wall.
+    near_box = ((points >= lo) & (points <= hi)).all(axis=1)
     inside = np.zeros(len(points), dtype=bool)
     if near_box.any():
         indices = np.arange(len(vertices)).reshape(-1, 3)
-        inside[near_box] = np.abs(winding_numbers(shifted[near_box], vertices, indices)) > 0.5
+        inside[near_box] = np.abs(winding_numbers(points[near_box], vertices, indices)) > 0.5
+        if inside.any():
+            dist, _, _, _ = closest_dists(points[inside], vertices, indices)
+            inside[inside] = dist > band
     return inside
 
 
@@ -515,6 +510,13 @@ def _buried_sheet_samples(triangles):
     """Return geometry-ordered sample centroids and their relative area weights."""
     import numpy as np
 
+    # Reject exact zero-area input before midpoint rounding can create
+    # spurious area. Do not introduce a minimum size for real triangles.
+    x = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    triangles = triangles[(x != 0).any(axis=1)]
+    if not len(triangles):
+        return np.empty((0, 3)), np.empty(0)
+
     depth = 0
     while (len(triangles) << (2 * depth)) < BURIED_MAX_SAMPLES and depth < 4:
         depth += 1
@@ -625,8 +627,8 @@ def buried_sheet_rows(mesh_parts, checks):
                     for f, j, i, n, c in rows[:3])
     _row(checks, "BURIED_SHEET", "PASS_WITH_LIMITS",
          f"{len(rows)} 对「开放片×闭合件」超线（显著 {len(sig)} 对）：{top}",
-         ("按件号优先目检显著项，核对是否露穿或妨碍动作；@ 是开放片中心，不是穿入点"
-          if sig else "按件号复核是否为正常搭接；不要仅按面积比例返工；@ 是开放片中心，不是穿入点"))
+         ("按件号优先目检显著项，核对是否露穿或妨碍动作；@ 是开放片包围盒中心，不是穿入点"
+          if sig else "按件号复核是否为正常搭接；不要仅按面积比例返工；@ 是开放片包围盒中心，不是穿入点"))
     return []
 
 
