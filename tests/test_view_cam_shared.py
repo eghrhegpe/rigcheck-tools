@@ -37,7 +37,15 @@ class _V:
     def normalized(self):
         n = math.sqrt(self.dot(self)) or 1.0
         return _V(a / n for a in self._d)
+    def to_track_quat(self, track, up):
+        return _Q(track, up, tuple(self._d))
     def as_tuple(self): return tuple(self._d)
+
+
+class _Q:
+    def __init__(self, track, up, direction):
+        self.track, self.up, self.direction = track, up, direction
+    def to_euler(self): return ("E", self.track, self.up, self.direction)
 
 
 class _M:
@@ -78,6 +86,25 @@ def test_view_setup_axes_and_place_cam():
             sys.modules["mathutils"] = old_mu
 
 
+def test_aim_at():
+    old_mu = sys.modules.get("mathutils")
+    sys.modules["mathutils"] = _fake_mathutils()
+    try:
+        from core.view_cam import aim_at
+        cam = SimpleNamespace(location=_V((1.0, 2.0, 3.0)), rotation_euler=None)
+        aim_at(cam, (4.0, 6.0, 3.0), up="X")
+        assert cam.rotation_euler == ("E", "-Z", "X", (3.0, 4.0, 0.0))
+        cam2 = SimpleNamespace(location=_V((0.0, 0.0, 0.0)), rotation_quaternion=None)
+        aim_at(cam2, (0.0, -2.0, 0.0), quat=True)
+        assert cam2.rotation_quaternion.track == "-Z" and cam2.rotation_quaternion.up == "Y"
+        assert cam2.rotation_quaternion.direction == (0.0, -2.0, 0.0)
+    finally:
+        if old_mu is None:
+            sys.modules.pop("mathutils", None)
+        else:
+            sys.modules["mathutils"] = old_mu
+
+
 def test_new_ortho_camera():
     linked = []
     scene = SimpleNamespace(camera=None)
@@ -104,6 +131,7 @@ def test_new_ortho_camera():
 
 
 CASES = [("视图轴与正交机位", test_view_setup_axes_and_place_cam),
+         ("相机/灯光瞄准", test_aim_at),
          ("创建正交相机并挂场景", test_new_ortho_camera)]
 
 if __name__ == "__main__":

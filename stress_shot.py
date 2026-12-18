@@ -11,6 +11,7 @@ import bpy, sys, os, math
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pose import pose_util
+from core.view_cam import aim_at  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
@@ -58,7 +59,7 @@ for k in (list(PRESET) if which == "all" else [which]):
     cam_d.ortho_scale = scale
     dirv = Vector((0, -1, 0)) if view == "side" else Vector((1, 0, 0))
     cam.location = tgt + dirv * 1.0
-    cam.rotation_euler = (tgt - cam.location).to_track_quat("-Z", "Y").to_euler()
+    aim_at(cam, tgt)
     sc.render.filepath = os.path.join(outdir, "%s_%s.png" % (tag, k))
     bpy.ops.render.render(write_still=True)
     dg = bpy.context.evaluated_depsgraph_get()

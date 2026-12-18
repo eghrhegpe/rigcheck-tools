@@ -31,6 +31,7 @@ from pose import pose_util
 import edge_metrics as em
 from shot import shot_framing as SF
 from core.weight import ensure_group  # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
@@ -467,7 +468,7 @@ def shoot(tag2, target, d=0.0):
             a = base + math.radians(off)
             dirv = Vector((math.sin(a), -math.cos(a), math.tan(e))).normalized()
             cam.location = target + dirv * (d or (dist or auto_dist(target)))
-            cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+            aim_at(cam, target)
             bpy.context.view_layer.update()      # 相机位姿必须先落到矩阵，否则投影用的是旧相机
             name = "%s_%s_%s%s.png" % (tag, tag2, v, ("_" + sfx) if sfx else "")
             # 缺陷位置投影：报告图据此自动画热区，不再依赖渲染管

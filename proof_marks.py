@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pose import pose_util
 from rigcheck_util import parse_kv_argv
 from core.eval import rest_world_array  # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 
 o = parse_kv_argv()
 out = Path(o.get("out", "marks")).resolve(); out.mkdir(parents=True, exist_ok=True)
@@ -75,6 +76,6 @@ cam_d = bpy.data.cameras.new("C"); cam_d.type = "ORTHO"; cam_d.ortho_scale = siz
 cam = bpy.data.objects.new("C", cam_d); sc.collection.objects.link(cam); sc.camera = cam
 for tag, pos in (("front",(ctr[0]+3*size, ctr[1], ctr[2])), ("q",(ctr[0]+2.2*size, ctr[1]+2.2*size, ctr[2]+.55*size))):
     cam.location = pos
-    cam.rotation_euler = (Vector(np.array(ctr)-np.array(pos))).to_track_quat("-Z","Y").to_euler()
+    aim_at(cam, ctr)
     sc.render.filepath = str(out/f"{tag}.png"); bpy.ops.render.render(write_still=True)
 pose_util.unmute_all()

@@ -19,6 +19,7 @@ _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
 from weight.weight_util import dominant, group_names  # noqa: E402
 
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
+from core.view_cam import aim_at  # noqa: E402
 
 
 from limb_geom import dominant_seg_dist  # noqa: E402
@@ -93,7 +94,7 @@ def main():
     for vname, d in (("front", front_dir), ("back", tuple(-x for x in front_dir)),
                      ("right", side_dir)):
         cam.location = Vector((center[0], center[1], center[2])) + Vector(d) * dist
-        cam.rotation_euler = (Vector((center[0], center[1], center[2])) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        aim_at(cam, (center[0], center[1], center[2]))
         render_still(outdir, tag, vname)
     return 0
 

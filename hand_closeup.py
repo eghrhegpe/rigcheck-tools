@@ -38,6 +38,7 @@ except ModuleNotFoundError:       # pragma: no cover
 
 import render_common            # noqa: E402
 import riglib                   # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 from rigcheck_util import (parse_kv_argv as opts, ensure_utf8_stdio,     # noqa: E402
                            sha256_of)
 
@@ -142,7 +143,7 @@ def main():
                                   ("palm", np.array([0.0, 0.0, -1.0]), "X"),
                                   ("side", d, "Z")):
             cam.location = cv + Vector(tuple(dv)) * float(spans.max()) * 2.5
-            cam.rotation_euler = (cv - cam.location).to_track_quat("-Z", up_hint).to_euler()
+            aim_at(cam, cv, up=up_hint)
             cd.ortho_scale = ortho
             path = riglib.render_still(outdir, "%s_hand_%s" % (tag, sname), view)
             out.append(path)

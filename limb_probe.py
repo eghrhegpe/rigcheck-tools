@@ -31,6 +31,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402
 from riglib import (  # noqa: E402
     clear_pose, fk_mode, mesh_children, pick_armature, sample_world, setup_ortho_camera,
@@ -374,7 +375,7 @@ def main():
 
     def place(d):
         cam.location = Vector(center) + Vector(d) * (scale * 4.0)
-        cam.rotation_euler = (Vector(center) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        aim_at(cam, center)
         bpy.context.view_layer.update()
 
     def shoot(path):

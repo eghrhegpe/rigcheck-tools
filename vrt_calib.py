@@ -10,6 +10,7 @@
 import bpy, os, sys, math, os, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 from core.bmesh_islands import bm_face_islands  # noqa: E402
 from collections import Counter
 from mathutils import Vector, Matrix
@@ -160,7 +161,7 @@ for deg in (0, DEG):
         else:
             d = Vector((1, 0, 0)) if LR == "X" else Vector((0, 1, 0))
         cam.location = tgt + d * 3.0 + Vector((0, 0, 0.10))
-        cam.rotation_euler = (tgt - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
+        aim_at(cam, tgt)
         scn.render.filepath = os.path.join(outd, "vrt_%s_%d_%s.png" % (TAG, deg, nm))
         bpy.ops.render.render(write_still=True)
     if arm:

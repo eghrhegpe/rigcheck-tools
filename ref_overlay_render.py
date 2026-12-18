@@ -35,6 +35,7 @@ import facing as facing_mod          # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import argv_after_ddash  # noqa: E402
 import render_common as RC  # noqa: E402  出图出口（透明背景自动跳过守门，docs/1164 §8）
+from core.view_cam import aim_at  # noqa: E402
 
 
 def main():
@@ -218,7 +219,7 @@ def main():
     scene = bpy.context.scene
     scene.camera = cam
     cam.location = Vector(cam_loc)
-    cam.rotation_euler = (Vector(cam_center) - Vector(cam_loc)).to_track_quat("-Z", "Y").to_euler()
+    aim_at(cam, cam_center)
 
     scene.render.resolution_x = W
     scene.render.resolution_y = H

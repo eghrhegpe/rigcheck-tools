@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 from riglib import pick_armature, mesh_children, clear_pose  # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 
 
 
@@ -70,7 +71,7 @@ def setup_scene(scene, meshes, o):
     fill = bpy.data.objects.new("tt_fill", fill_data)
     scene.collection.objects.link(fill)
     fill.location = center + Vector((-1.0, -1.0, 0.3))
-    fill.rotation_euler = (center - fill.location).to_track_quat("-Z", "Y").to_euler()
+    aim_at(fill, center)
 
     return center, size
 
@@ -111,7 +112,7 @@ def main():
         angle = 2 * np.pi * i / n_frames
         offset = Vector((radius * np.sin(angle), radius * np.cos(angle), 0.0))
         cam.location = center + offset
-        cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
+        aim_at(cam, center)
         scene.frame_set(1)
         RC.render_to(scene, os.path.join(png_dir, f"f{i + 1:04d}"), guard=False)
 

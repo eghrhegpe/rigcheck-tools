@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import facing as facing_mod          # noqa: E402  骨架正面轴判据
 import obj_facing                     # noqa: E402  无骨架白模几何朝向判据
 import render_common                  # noqa: E402  渲染口径单源（灰模/带材质/相机/像素）
+from core.view_cam import aim_at  # noqa: E402
 import shotlib as S                   # noqa: E402
 import view_contract as VC           # noqa: E402  视图命名唯一契约  出图清单（manifest：机位/来源）
 from rigcheck_util import argv_after_ddash, ensure_utf8_stdio, repo_rel  # noqa: E402
@@ -187,7 +188,7 @@ def render_one_model(a, path, tag, gray):
             continue
         forward = Vector(views[name]).normalized()
         cam.location = Vector(center) + forward * dist  # 相机放在正面上方看回来（与 shots 同口径，2026-12-07 修 180° 反）
-        cam.rotation_euler = (Vector(center) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        aim_at(cam, center)
         cam_data.ortho_scale = ortho_for(views[name])
         out = os.path.join(os.path.abspath(a.outdir), f"{tag}_{name}.png")
         bpy.context.scene.render.filepath = out

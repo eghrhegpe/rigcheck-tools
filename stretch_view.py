@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import measure_metrics as mm
 from pose import pose_sweep as ps
 import render_common
+from core.view_cam import aim_at  # noqa: E402
 from pose import pose_util
 
 SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
@@ -129,7 +130,7 @@ def shoot(path, center, scale, loc=_LOC, res=(900,1200)):
     cam_d.ortho_scale = scale
     cam.location = Vector(center) + Vector(loc)
     cam.rotation_mode='QUATERNION'
-    cam.rotation_quaternion = (Vector(center)-cam.location).to_track_quat('-Z','Y')
+    aim_at(cam, center, quat=True)
     sc.render.resolution_x, sc.render.resolution_y = res
     render_common.render_to(sc, path, guard=False)
 

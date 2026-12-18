@@ -39,6 +39,20 @@ def place_cam(cam, c, d, dist, up):
     cam.matrix_world = m
 
 
+def aim_at(obj, target, up="Y", *, quat=False):
+    """让 obj 的 -Z 光轴指向世界系 target（相机/灯光通用）。
+
+    原式在 16 个脚本里各写一遍 `(target - obj.location).to_track_quat("-Z", up)`；
+    俯视等退化视角需由调用方传不同的 up（如 "X"）。
+    """
+    from mathutils import Vector
+    q = (Vector(target) - obj.location).to_track_quat("-Z", up)
+    if quat:
+        obj.rotation_quaternion = q
+    else:
+        obj.rotation_euler = q.to_euler()
+
+
 def new_ortho_camera(sc=None, name="c"):
     """建一台正交相机并挂到场景；clip_start/end 按小场景探针固定 1e-4/100。"""
     import bpy

@@ -31,6 +31,7 @@ except ModuleNotFoundError:       # pragma: no cover
 
 import render_common            # noqa: E402
 import riglib                   # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts, ensure_utf8_stdio  # noqa: E402
 
 # 四边绿 / 三角红 / 其他蓝——与 `三色` 只在图注里解释，不写进比例计算
@@ -115,7 +116,7 @@ def main():
             continue
         d = dirs[v] / np.linalg.norm(dirs[v])
         cam.location = c + Vector(tuple(d)) * float(spans.max()) * 2.5
-        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
+        aim_at(cam, c)
         out.append(riglib.render_still(outdir, tag + "_quadpaint", v))
     print("QP DONE %d 张（绿=四边 红=三角 蓝=n-gon）" % len(out))
     return 0

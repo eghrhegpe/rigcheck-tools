@@ -11,6 +11,7 @@ from core.skirt_bvh import collide
 from core.weight import LEG_FACE_W, leg_face_weight, group_name_map   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy, sys, os, math
 from core.pose import reset_pose, set_bone_euler  # noqa: E402  （唯一实现：core/pose.py）
+from core.view_cam import aim_at  # noqa: E402
 from collections import Counter
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
@@ -91,7 +92,7 @@ mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
 setpose(60)
 cam.location = (mx + 3, my, 0.5)
 from mathutils import Vector
-cam.rotation_euler = (Vector((mx, my, 0.5)) - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
+aim_at(cam, (mx, my, 0.5))
 scn.render.filepath = os.path.join(outd, "verify_%s.png" % tag)
 bpy.ops.render.render(write_still=True)
 print("VERIFY_SHOT", scn.render.filepath)

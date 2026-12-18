@@ -17,6 +17,7 @@ import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 from riglib import clear_pose  # noqa: E402
+from core.view_cam import aim_at  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUTD, TAG = argv[0], argv[1], argv[2]
@@ -125,7 +126,7 @@ if not NORENDER:
         from mathutils import Vector
         tgt = Vector((0, 0, 0.50))
         cam.location = Vector(loc)
-        cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        aim_at(cam, tgt)
         p = os.path.join(OUTD, "_view_%s.png" % name)
         sc.render.filepath = p
         bpy.ops.render.render(write_still=True)
