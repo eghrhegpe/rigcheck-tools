@@ -383,6 +383,42 @@ class DiscriminationAudit(unittest.TestCase):
         self.assertLess(len(centers), g1gate.BURIED_MAX_SAMPLES)
         self.assertEqual(0.25, float(weights[centers[:, 0] < 2].sum()) / float(weights.sum()))
 
+    def test_single_triangle_geometry_matrix(self):
+        import itertools
+        import numpy as np
+        import trimesh
+        from part import part_peek
+
+        # 单片三角按截面相似比可手算；跨入段长度占一半/十分之一，面积为 25%/1%。
+        cases = (
+            ("inside", (0., .05, .05), 100),
+            ("outside", (.12, .2, .2), 0),
+            ("touch", (.1, .2, .2), 0),
+            ("quarter", (0., .2, .2), 25),
+            ("under_limit", (.08, .28, .28), 1),
+        )
+        for (name, xs, pct), axis in itertools.product(cases, range(3)):
+            path = Path(self.tmp) / f"{name}_{axis}.obj"
+            _box(str(path))
+            sheet = np.roll(np.array(list(zip(xs, (0., 0., 0.), (0., -.05, .05)))), axis, axis=1)
+            with path.open("a") as out:
+                for point in sheet:
+                    out.write("v %.6f %.6f %.6f\n" % tuple(point))
+                out.write("f 9 10 11\n")
+            _, coords, polygons = part_peek.load_obj(str(path))
+            faces = [[p[0] - 1, p[i] - 1, p[i + 1] - 1]
+                     for p in polygons for i in range(1, len(p) - 1)]
+            trimesh.Trimesh(vertices=list(zip(*coords)), faces=faces, process=False).export(str(path.with_suffix(".glb")))
+            for fmt in (".obj", ".glb"):
+                with self.subTest(name=name, axis=axis, fmt=fmt):
+                    got = self._row(self._gate(path.with_suffix(fmt).name), "BURIED_SHEET")
+                    self.assertEqual(got["exec"], "OK", got)
+                    if pct < 5:
+                        self.assertEqual(got["level"], "PASS", got)
+                    else:
+                        self.assertEqual(got["level"], "PASS_WITH_LIMITS", got)
+                        self.assertIn(f"{pct}% 面积", got["detail"])
+
     def test_single_triangle_cli_writes_self_intersection_report(self):
         import json
         import subprocess

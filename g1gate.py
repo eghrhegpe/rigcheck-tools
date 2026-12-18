@@ -47,7 +47,8 @@ rigcheck_util.ensure_utf8_stdio()
 #   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
 # 2026-12-18 +1：开放片的闭壳内外判定改用绕数；不可信闭壳不报确定值。
 # 2026-12-18 +1：超预算按表面积分层取样，面序不再影响判词。
-G1GATE_REV = 7
+# 2026-12-18 +1：有面积的单三角开放片也参与埋入判定。
+G1GATE_REV = 8
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -584,7 +585,7 @@ def buried_sheet_rows(mesh_parts, checks):
             if not overlapping:
                 continue
             tris_j = _part_tris(faces, coords, vc, j)
-            if tris_j is None or len(tris_j) < 2:
+            if tris_j is None or not len(tris_j):
                 continue
             cen, ar = _buried_sheet_samples(tris_j)
             tot = float(ar.sum())
