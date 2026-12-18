@@ -173,6 +173,8 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
       r1 = ux - vy, r2 = uy + vx（权重 sqrt(area)）
       direction: Du=0, Dv=g_target（权重 sqrt(lam*area)）
       两针：root (u=0,v=0), tip (u=0,v=pin_weight*target_v_scale*slen)，权重 pin_weight。
+      corner_nodes 切出多个互不连通的 UV 岛时，不含 root/tip 的岛各自再钉一个平移锚点
+      （岛内 s 最小节点置 (0,0)），避免梯度能量对平移奇异。
       `target_uv_dirs`（默认 None）：None = Parallel 模式，目标方向恒为 +UV V；
       也可传 {face_id: (tx, ty)} 指定每面 UV 目标单位方向（如 Radial 模式的逐面径向）。
     不修改输入几何/UV；无有效三角返回 None。
@@ -300,10 +302,35 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
         pv = np.asarray(pin_uv_dir, dtype=float)
         pn = float(np.linalg.norm(pv))
         px, py = (pv[0] / pn, pv[1] / pn) if pn > 1e-12 else (0.0, 1.0)
+    # 每个连通 UV 岛至少钉一个平移锚点：只钉全局 root/tip 时，不含它们的分裂岛
+    # 只剩梯度能量，平移是零空间 → 方程奇异，稀疏求解器给的结果随平台漂移（CI 曾偶发 FAIL/None）。
+    from scipy.sparse.csgraph import connected_components
+    adj_r = []
+    adj_c = []
+    for fi in faces:
+        nds = [vmap[t] for t in node_corners[fi]]
+        for k in range(1, len(nds)):
+            adj_r.extend([nds[0], nds[k]])
+            adj_c.extend([nds[k], nds[0]])
+    G = sparse.coo_matrix((np.ones(len(adj_r)), (adj_r, adj_c)), shape=(nv, nv)).tocsr()
+    _, comp_label = connected_components(G, directed=False)
+    pinned_labels = {int(comp_label[i_root]), int(comp_label[i_tip])}
+    comp_nodes = {}
+    for i in range(nv):
+        comp_nodes.setdefault(int(comp_label[i]), []).append(i)
+    anchor_idx = []
+    for croot, idxs in sorted(comp_nodes.items()):
+        if croot in pinned_labels:
+            continue
+        # 该岛 s 最小（同值取节点号最小）的节点作平移锚，固定 (u,v)=(0,0)
+        anchor_idx.append(min(idxs, key=lambda i: (float(svals[i]), vid[i])))
     add_entries([(i_root, wpin)], 0.0)
     add_entries([(nv + i_root, wpin)], 0.0)
     add_entries([(i_tip, wpin)], wpin * target_v_scale * slen * px)
     add_entries([(nv + i_tip, wpin)], wpin * target_v_scale * slen * py)
+    for i_anchor in anchor_idx:
+        add_entries([(i_anchor, wpin)], 0.0)
+        add_entries([(nv + i_anchor, wpin)], 0.0)
     A = sparse.coo_matrix((vals, (rows, cols)), shape=(row, 2 * nv)).tocsr()
     b = np.array(rhs)
     H = (A.T @ A).tocsc()
