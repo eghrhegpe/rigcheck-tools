@@ -45,8 +45,9 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
 `atlas_01b_self_intersect_zoom.png`、`atlas_02_topology_defects.png`、
 `atlas_03_components.png`、`atlas_04_uv_hotspot.png`、`atlas_05_deep_clusters_visibility.png`、
 `atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）、
-`atlas_report.md`（同批读数的文字版摘要：维度排名/帕累托 + 分维度表 + 相对基准空间差异 + 热点带 + Top 簇 + 图索引）、
-`atlas_ranking.json`、`atlas_faces.json`（每版 ≥线深穿多边形索引 [poly, depth_mm] + 簇清单，供 Blender 按索引选中复核）、
+`atlas_report.md`（同批读数的文字版摘要：§0.1 排名/帕累托、§0.2 自动建议与残留可见簇清理优先级 + 分维度表 + 相对基准空间差异 + 热点带 + Top 簇 + 图索引）、
+`atlas_ranking.json`（含 recommendation：前沿内无硬阻断→硬裁→支配数收敛的倾向版本 + 理由 + 残留清理）、
+`atlas_faces.json`（每版 ≥线深穿多边形索引 [poly, depth_mm] + visible_deep 可见深穿子集 + 簇清单，供 Blender 按索引选中复核）、
 `atlas_crosscheck.json`（仅 `--xcheck pml`：PyMeshLab 自相交面选择核验 recall / 深度构成 / 深度=0 贴面面号）、
 `atlas_07_diff_vs_ref.png`（各版相对 `--ref` 的深穿面空间差异，面心最近邻容差 `--match-mm`）；
 缓存 `OUTDIR/_cache/<label>.pkl`。`--title` 给资产/批次名，写进每张图标题与报告大标题。
@@ -66,7 +67,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 TOOL = "selection_atlas"
-REV = 2
+REV = 3  # 3: 缓存增 visible_polys（面级可见深穿索引）与自动建议
 
 DEFAULT_CLUSTER_LINE_MM = 5.0
 DEFAULT_RADIUS_MM = 10.0
@@ -325,6 +326,7 @@ def compute_si_from_path(path, V, faces, tris, t2p, fcomp, label, *, cluster_lin
         e = ev_all[i]
         sel_faces += [int(e["face_a"]), int(e["face_b"])]
     seen_map, _seen = _visible_face_map(V, tris, sel_faces, dirs_n=dirs_n, eps=eps)
+    visible_polys = sorted({int(t2p[int(t)]) for t, ok in seen_map.items() if ok})
     vis = deep_visibility_summary(ev_all, depths, seen_map, line_mm=cluster_line_mm)
     clusters = compute_clusters(V, ev_all, depths, seen_map, label, line_mm=cluster_line_mm,
                                 radius_mm=radius_mm)
@@ -333,7 +335,7 @@ def compute_si_from_path(path, V, faces, tris, t2p, fcomp, label, *, cluster_lin
     st["radius_mm"] = float(radius_mm)
     st["dirs"] = int(dirs_n)
     st["clusters_n"] = len(clusters)
-    return {"poly_depth": poly_depth, "si": st, "clusters": clusters}
+    return {"poly_depth": poly_depth, "si": st, "clusters": clusters, "visible_polys": visible_polys}
 
 
 def compute_topology(V, faces):
@@ -1131,6 +1133,74 @@ def rank_models(data, labels, line_mm=DEFAULT_CLUSTER_LINE_MM):
     return {"metrics": metrics, "values": values, "winners": winners, "pareto": pareto}
 
 
+def recommend_model(data, labels, ranking=None, line_mm=DEFAULT_CLUSTER_LINE_MM):
+    """机器初筛建议（不替人拍板）：前沿内按 无≥20mm阻断 → 硬裁失败少 → 严格支配数多 → 指标字典序 取一版。
+
+    返回 dict：label（倾向版本）、frontier、dominates（被其严格支配的版本）、blockers（每版 ≥20mm 对数，无 SI 记 None）、
+    hard_fail（每版未过的硬裁中文项）、basis（理由句列表）、residual_visible（推荐版可见深穿簇 Top8 清理清单）。
+    """
+    if ranking is None or not ranking.get("metrics"):
+        ranking = rank_models(data, labels, line_mm=line_mm)
+    metrics = ranking.get("metrics") or []
+    values = ranking.get("values") or {}
+    frontier = list(ranking.get("pareto") or [])
+    hard_flags = [("H1_body_whole", "H1 身体整"), ("H2_foot_loose", "H2 脚独立"),
+                  ("H3_hand_on_body", "H3 手↔身"), ("skirt_loose", "裙独立")]
+    hard_fail, blockers = {}, {}
+    for lab in labels:
+        st = data[lab].get("structure") or {}
+        hard_fail[lab] = [name for k, name in hard_flags if k in st and not st.get(k)]
+        si = data[lab].get("si")
+        blockers[lab] = None if si is None else int(si.get("deep_ge20", 0))
+
+    def dominates_map():
+        out = {}
+        for lab in labels:
+            wins = []
+            for o in labels:
+                if o == lab or not metrics:
+                    continue
+                le = all(values[lab][m["key"]] <= values[o][m["key"]] for m in metrics)
+                lt = any(values[lab][m["key"]] < values[o][m["key"]] for m in metrics)
+                if le and lt:
+                    wins.append(o)
+            out[lab] = wins
+        return out
+
+    dom_map = dominates_map()
+    order = ["si_max_mm", "si_ge20", "si_p90_mm", "topo_bad", "n_comp", "uv_islands"]
+    present = [m["key"] for m in metrics]
+    keys_sorted = [k for k in order if k in present] + [k for k in present if k not in order]
+
+    def sort_key(lab):
+        return (1 if (blockers[lab] or 0) > 0 else 0, len(hard_fail[lab]), -len(dom_map[lab]),
+                tuple(values[lab][k] for k in keys_sorted), labels.index(lab))
+
+    cands = frontier or list(labels)
+    chosen = min(cands, key=sort_key)
+    winners = ranking.get("winners") or {}
+    won = [m["label"] for m in metrics if chosen in winners.get(m["key"], [])]
+    basis = []
+    if dom_map[chosen]:
+        basis.append("在帕累托前沿中严格支配 " + "、".join(dom_map[chosen]) + "（各项不劣且至少一项更优）")
+    if won:
+        basis.append("最优/并列最优：" + "、".join(won))
+    other_blk = {lab: blockers[lab] for lab in labels if lab != chosen and (blockers[lab] or 0) > 0}
+    if blockers[chosen] == 0 and other_blk:
+        basis.append("无 ≥20mm 深穿阻断（" + "、".join(f"{k} 有 {v} 对" for k, v in other_blk.items()) + "）")
+    if blockers[chosen] is None:
+        basis.append("未计算自穿模（--no-si），建议仅基于拓扑/UV/连通件与硬裁")
+    if not basis:
+        basis.append("前沿候选按 无硬阻断→硬裁→支配数→指标字典序 收敛")
+    cl = [c for c in (data[chosen].get("clusters") or []) if c.get("visible")]
+    cl.sort(key=lambda c: (-float(c["depth_max_mm"]), -int(c["pairs"]), c["cid"]))
+    residual = [{"cid": c["cid"], "depth_max_mm": c["depth_max_mm"], "pairs": c["pairs"], "faces": c["faces"],
+                 "band": c["band"], "seen_ratio": c["seen_ratio"], "y_norm": c["y_norm"]} for c in cl[:8]]
+    return {"label": chosen, "frontier": frontier, "dominates": dom_map[chosen], "blockers": blockers,
+            "hard_fail": hard_fail, "basis": basis, "residual_visible": residual,
+            "n_residual_visible_clusters": len(cl)}
+
+
 def _b(flag):
     return "√" if flag else "×"
 
@@ -1236,7 +1306,9 @@ def write_faces_index(data, labels, out, line_mm=DEFAULT_CLUSTER_LINE_MM):
     """
     from proc_io import write_json
     res = {"line_mm": float(line_mm),
-           "note": "poly = 0-based polygon index in the input OBJ face order; depth_mm = per-polygon max penetration depth"}
+           "note": "poly = 0-based polygon index in the input OBJ face order; depth_mm = per-polygon max penetration depth; "
+                   "visible_deep = subset whose face is seen in >=1 visibility ray direction; "
+                   "clusters carry y_norm/seen_ratio for cleanup ordering"}
     for lab in labels:
         d = data[lab]
         pd = d.get("poly_depth")
@@ -1245,12 +1317,17 @@ def write_faces_index(data, labels, out, line_mm=DEFAULT_CLUSTER_LINE_MM):
             continue
         rows = sorted([[int(i), round(float(pd[i]), 2)] for i in np.where(pd >= float(line_mm))[0]],
                       key=lambda x: (-x[1], x[0]))
+        vp = {int(x) for x in (d.get("visible_polys") or [])}
+        vrows = [[i, v] for i, v in rows if i in vp]
         res[lab] = {
             "path": d.get("path"), "n_polys": int(len(d["F"])),
             "deep_ge_line": rows,
             "deep_ge20": [[i, v] for i, v in rows if v >= 20.0],
+            "visible_deep": vrows,
+            "n_visible_deep": len(vrows),
             "clusters": [{"cid": c["cid"], "depth_max_mm": c["depth_max_mm"], "pairs": c["pairs"],
-                          "center_mm": c["center_mm"], "visible": bool(c["visible"]), "band": c["band"]}
+                          "center_mm": c["center_mm"], "y_norm": c.get("y_norm"), "seen_ratio": c.get("seen_ratio"),
+                          "visible": bool(c["visible"]), "band": c["band"]}
                          for c in (d.get("clusters") or [])],
         }
     dst = os.path.join(out, "atlas_faces.json")
@@ -1295,6 +1372,27 @@ def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None
                 cells.append(f"{v}{star}")
             lines.append(f"| {lab} | " + " | ".join(cells) + f" | {'√' if lab in ranking['pareto'] else '—'} |")
         lines.append("")
+        rec = ranking.get("recommendation") or recommend_model(data, labels, ranking=ranking)
+        lines.append("### 0.2 自动建议（机器初筛，不替人拍板）")
+        lines.append("")
+        lines.append(f"- **倾向选 `{rec['label']}`**：" + "；".join(rec["basis"]) + "。")
+        hf = "；".join(
+            f"{lab} 未过 [{'、'.join(rec['hard_fail'][lab])}]"
+            for lab in labels if (rec.get("hard_fail") or {}).get(lab))
+        if hf:
+            lines.append(f"- 硬裁未过（全版本共性问题不算选版差异，但须在后续流程解决）：{hf}。")
+        rv = rec.get("residual_visible") or []
+        if rv:
+            lines.append(f"- **推荐版残留可见深穿簇**（共 {rec.get('n_residual_visible_clusters', len(rv))} 个，"
+                         f"Top {len(rv)} 按最深降序；清理面号见 `atlas_faces.json` 的 `visible_deep`）：")
+            lines.append("")
+            lines.append("| 簇 | 最深 mm | 对数 | 面数 | 高度带(y_norm) | 可见面占比 |")
+            lines.append("|---|---|---|---|---|---|")
+            for c in rv:
+                yn = c.get("y_norm") or [0, 0]
+                lines.append(f"| {c['cid']} | {c['depth_max_mm']:.2f} | {c['pairs']} | {c['faces']} | "
+                             f"{yn[0]:.2f}–{yn[1]:.2f} {c['band']} | {c['seen_ratio']:.2f} |")
+            lines.append("")
 
     # 1 SI
     lines.append("## 1. P1 自穿模（几何可用性）")
@@ -1480,7 +1578,8 @@ def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None
     lines.append("")
     lines.append("### 8.1 面索引清单 `atlas_faces.json`")
     lines.append("")
-    lines.append("每版给出 `deep_ge_line`（≥线深穿多边形 `[poly, depth_mm]`，按深度降序）、`deep_ge20` 子集与簇清单；"
+    lines.append("每版给出 `deep_ge_line`（≥线深穿多边形 `[poly, depth_mm]`，按深度降序）、`deep_ge20` 子集、"
+                 "`visible_deep`（可见深穿子集，清理优先）与簇清单（含 `y_norm`/`seen_ratio`）；"
                  "`poly` 为输入 OBJ 面顺序的 0-based 索引，可直接在 Blender 等处按面索引选中复核。")
     lines.append("")
     lines.append("| 版本 | 多边形数 | ≥线深穿面 | ≥20mm 面 | 深穿簇 |")
@@ -1564,6 +1663,7 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
             dd["removed_bands"] = [[b, 0] for b, _c in dd["removed_bands"]]
         diffs[ref] = dd
     ranking = rank_models(data, labels, line_mm=cluster_line_mm)
+    ranking["recommendation"] = recommend_model(data, labels, ranking=ranking, line_mm=cluster_line_mm)
     write_json(os.path.join(out, "atlas_ranking.json"), ranking, indent=1)
     write_faces_index(data, labels, out, line_mm=cluster_line_mm)
     failed = []

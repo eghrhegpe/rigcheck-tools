@@ -269,13 +269,58 @@ class CoreTest(unittest.TestCase):
         self.assertNotIn("uv_islands", [m["key"] for m in rk2["metrics"]])
 
 
+    def test_recommend_model_blocker_dominance_and_residual(self):
+        def mk(lab, max_mm, ge20, bow, fl, ncomp, uv, h1=False, h3=True, skirt=True):
+            return {"si": {"max_mm": max_mm, "deep_ge20": ge20, "p90_mm": round(max_mm / 4, 2)},
+                    "topo": {"bowtie": bow, "flipped": fl}, "n_comp": ncomp,
+                    "uv": None if uv is None else {"islands": uv},
+                    "structure": {"H1_body_whole": h1, "H2_foot_loose": True,
+                                  "H3_hand_on_body": h3, "skirt_loose": skirt},
+                    "clusters": [
+                        {"cid": f"{lab}-C1", "depth_max_mm": max_mm, "pairs": 3, "faces": 5, "band": "胸/肩袖",
+                         "seen_ratio": 0.8, "visible": True, "y_norm": [0.4, 0.5]},
+                        {"cid": f"{lab}-C2", "depth_max_mm": round(max_mm - 2, 2), "pairs": 2, "faces": 4,
+                         "band": "头/发饰", "seen_ratio": 0.1, "visible": False, "y_norm": [0.8, 0.9]}]}
+        data = {"v1": mk("v1", 45.0, 7, 23, 16, 55, 2694, skirt=False),
+                "v2": mk("v2", 19.0, 0, 87, 52, 80, 2741),
+                "v3": mk("v3", 18.0, 0, 45, 43, 100, 3225),
+                "v4": mk("v4", 17.9, 0, 23, 25, 60, 2534)}
+        rk = SA.rank_models(data, ["v1", "v2", "v3", "v4"])
+        rec = SA.recommend_model(data, ["v1", "v2", "v3", "v4"], ranking=rk, line_mm=5.0)
+        self.assertEqual(rec["label"], "v4")                     # 前沿中支配 2 版且无 ≥20mm 阻断
+        self.assertEqual(set(rec["frontier"]), {"v1", "v4"})
+        self.assertEqual(set(rec["dominates"]), {"v2", "v3"})
+        self.assertEqual(rec["blockers"]["v1"], 7)
+        self.assertEqual(rec["blockers"]["v4"], 0)
+        self.assertIn("裙独立", rec["hard_fail"]["v1"])
+        self.assertNotIn("裙独立", rec["hard_fail"]["v4"])
+        self.assertIn("H1 身体整", rec["hard_fail"]["v4"])
+        # 残留可见簇只取可见的，按深度降序；隐藏簇只计数不列清理表
+        self.assertEqual([c["cid"] for c in rec["residual_visible"]], ["v4-C1"])
+        self.assertEqual(rec["residual_visible"][0]["faces"], 5)
+        self.assertGreaterEqual(len(rec["basis"]), 2)
+        # --no-si 形态：si=None 不得崩，blockers 记 None
+        d2 = {"va": {"si": None, "topo": {"bowtie": 1, "flipped": 0}, "n_comp": 3, "uv": None,
+                     "structure": {"H1_body_whole": True, "H2_foot_loose": True,
+                                   "H3_hand_on_body": True, "skirt_loose": True}, "clusters": []},
+              "vb": {"si": None, "topo": {"bowtie": 5, "flipped": 1}, "n_comp": 4, "uv": None,
+                     "structure": {"H1_body_whole": True, "H2_foot_loose": True,
+                                   "H3_hand_on_body": True, "skirt_loose": True}, "clusters": []}}
+        rec2 = SA.recommend_model(d2, ["va", "vb"], line_mm=5.0)
+        self.assertEqual(rec2["label"], "va")
+        self.assertIsNone(rec2["blockers"]["va"])
+        self.assertEqual(rec2["residual_visible"], [])
+
+
     def test_faces_index_sorted_and_nosi(self):
         import json
         out = tempfile.mkdtemp()
         F = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
         d = {"V": np.zeros((3, 3)), "F": F, "poly_depth": np.array([4.0, 25.0, 12.0]),
+             "visible_polys": [1],
              "clusters": [{"cid": "a-C1", "depth_max_mm": 25.0, "pairs": 2, "center_mm": [0, 0, 0],
-                           "visible": True, "band": "胸/肩袖"}]}
+                           "visible": True, "band": "胸/肩袖", "seen_ratio": 0.75,
+                           "y_norm": [0.4, 0.5]}]}
         dst = SA.write_faces_index({"a": d, "b": {"V": np.zeros((3, 3)), "F": F, "poly_depth": None}},
                                    ["a", "b"], out, line_mm=5.0)
         with open(dst, encoding="utf-8") as fh:
@@ -284,6 +329,10 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(af["a"]["deep_ge_line"], [[1, 25.0], [2, 12.0]])
         self.assertEqual(af["a"]["deep_ge20"], [[1, 25.0]])
         self.assertEqual(af["a"]["clusters"][0]["cid"], "a-C1")
+        self.assertEqual(af["a"]["clusters"][0]["seen_ratio"], 0.75)   # 簇元数据带可见性，供清理排序
+        self.assertEqual(af["a"]["clusters"][0]["y_norm"], [0.4, 0.5])
+        self.assertEqual(af["a"]["visible_deep"], [[1, 25.0]])          # 可见深穿子集（面级）
+        self.assertEqual(af["a"]["n_visible_deep"], 1)
         # --no-si 不能伪造空清单，须显式 None
         self.assertIsNone(af["b"])
 
@@ -344,6 +393,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("# 夹具资产 · 选版冲突定位摘要", rep)
         self.assertIn("## 4. P0 结构硬裁", rep)
         self.assertIn("### 0.1 维度排名与帕累托前沿", rep)
+        self.assertIn("### 0.2 自动建议", rep)
         self.assertIn("### 2b 与基准 **vb** 的空间差异", rep)
         self.assertIn("### 8.1 面索引清单", rep)
         self.assertIn("atlas_faces.json", rep)
@@ -358,6 +408,9 @@ class CliTest(unittest.TestCase):
             rk = json.load(fh)
         self.assertEqual(set(rk["values"].keys()), {"va", "vb"})
         self.assertIn("pareto", rk)
+        self.assertIn("recommendation", rk)
+        self.assertIn(rk["recommendation"]["label"], ("va", "vb"))
+        self.assertIn("basis", rk["recommendation"])
         self.assertIn("si_max_mm", rk["winners"])
         self.assertNotIn("uv_islands", [m["key"] for m in rk["metrics"]])  # 无 UV 不进排名
         # 默认 --xcheck off：不得凭空写对拍文件/段落
@@ -370,6 +423,8 @@ class CliTest(unittest.TestCase):
         self.assertGreaterEqual(len(va_rows), 1)
         self.assertEqual(va_rows, sorted(va_rows, key=lambda x: (-x[1], x[0])))  # 深度降序
         self.assertEqual(af["vb"]["deep_ge_line"], [])
+        self.assertIn("visible_deep", af["va"])
+        self.assertIn("seen_ratio", af["va"]["clusters"][0]) if af["va"]["clusters"] else None
 
     def test_cli_xcheck_pml_if_available(self):
         try:
