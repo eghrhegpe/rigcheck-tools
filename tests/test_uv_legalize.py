@@ -875,6 +875,90 @@ def test_whole_atlas_audit_reuses_groups_and_split_chart_count():
     print('OK whole_atlas_audit_reuses_groups_and_split_chart_count')
 
 
+
+def test_occupancy_index_cached_templates_match_rebuild():
+    V = []; VT = []; F = []; FT = []
+    for (x0, y0) in ((0.1, 0.1), (0.5, 0.3), (0.7, 0.7)):
+        b = len(V); bt = len(VT)
+        for dx, dy in ((0, 0), (.15, 0), (.15, .12), (0, .12)):
+            V.append([x0 + dx, y0 + dy, 0.0]); VT.append([x0 + dx, y0 + dy])
+        F += [[b, b + 1, b + 2], [b, b + 2, b + 3]]; FT += [[bt, bt + 1, bt + 2], [bt, bt + 2, bt + 3]]
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    R = 128
+    idx1 = LG._ChartOccupancyIndex(VT, F, FT, groups, R)
+    cache = idx1.export_templates(VT)
+    # 整像素平移每个 chart（与 relocate 的平移候选同构）
+    VT2 = VT.copy()
+    for ci, faces in enumerate(groups):
+        ids = LG._chart_uv_ids(F, FT, faces)
+        d = (3 * ci + 1) / float(R - 1)
+        VT2[ids] += np.array([d, -d * 0.5])
+    idx_ref = LG._ChartOccupancyIndex(VT2, F, FT, groups, R)
+    idx_cache = LG._ChartOccupancyIndex(VT2, F, FT, groups, R, cached_templates=cache)
+    assert idx_ref.anchors == idx_cache.anchors, (idx_ref.anchors, idx_cache.anchors)
+    assert np.array_equal(idx_ref.counts, idx_cache.counts)
+    for ci in range(len(groups)):
+        assert np.array_equal(idx_ref.occupied_excluding(ci), idx_cache.occupied_excluding(ci))
+    print('OK occupancy_index_cached_templates_match_rebuild', idx_cache.anchors)
+
+
+def test_uniform_scale_search_reuses_templates_in_finishing_pass():
+    # 两块填满网格的方块，平移无空间 → 首轮 unresolved=1 ≤ small_fix_tol 触发 allow_shrink=True 收尾 pass
+    V = []; VT = []; F = []; FT = []
+    for (x0, y0, x1, y1) in ((0.0, 0.0, 0.6, 0.6), (0.5, 0.5, 1.0, 1.0)):
+        b = len(V); bt = len(VT)
+        for (x, y) in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            V.append([x, y, 0.0]); VT.append([x, y])
+        F += [[b, b + 1, b + 2], [b, b + 2, b + 3]]; FT += [[bt, bt + 1, bt + 2], [bt, bt + 2, bt + 3]]
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    calls = {'n': 0}
+    orig = LG._chart_template
+    def wrap(*a, **k):
+        calls['n'] += 1; return orig(*a, **k)
+    LG._chart_template = wrap
+    try:
+        calls['n'] = 0
+        VT_off, fx_off, used_off = LG.relocate_with_uniform_scale_search(
+            V, VT, F, FT, scales=(0.96, 0.92), grid_res=128, pad_px=1, search_resolution=128,
+            small_fix_tol=8, reuse_templates=False)
+        n_off = calls['n']
+        calls['n'] = 0
+        VT_on, fx_on, used_on = LG.relocate_with_uniform_scale_search(
+            V, VT, F, FT, scales=(0.96, 0.92), grid_res=128, pad_px=1, search_resolution=128,
+            small_fix_tol=8, reuse_templates=True)
+        n_on = calls['n']
+    finally:
+        LG._chart_template = orig
+    assert used_off == used_on == 0.96 and fx_off == fx_on, (used_off, used_on, fx_off, fx_on)
+    assert np.allclose(VT_off, VT_on)
+    assert any(f['action'] == 'shrink' for f in fx_on), fx_on
+    assert n_on < n_off, (n_on, n_off)  # 收尾 pass 未再栅格化全部 chart
+    assert LG.whole_atlas_audit(V, VT_on, F, FT)['audit_legal']
+    print('OK uniform_scale_search_reuses_templates_in_finishing_pass', n_off, '->', n_on)
+
+
+def test_whole_atlas_audit_array_path_matches_record_reference():
+    # 两块部分重叠的方块（跨 chart 重叠有正面积）
+    V = []; VT = []; F = []; FT = []
+    for (x0, y0) in ((0.1, 0.1), (0.25, 0.2)):
+        b = len(V); bt = len(VT)
+        for (dx, dy) in ((0, 0), (.3, 0), (.3, .3), (0, .3)):
+            V.append([x0 + dx, y0 + dy, 0.0]); VT.append([x0 + dx, y0 + dy])
+        F += [[b, b + 1, b + 2], [b, b + 2, b + 3]]; FT += [[bt, bt + 1, bt + 2], [bt, bt + 2, bt + 3]]
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    R = LG.whole_atlas_audit(V, VT, F, FT)
+    tris = LG._tri_records(VT, F, FT, groups)
+    pairs, parea, _by = inj.find_overlaps(tris)
+    cross = sum(1 for a, b, _ar in pairs if tris[a]['gi'] != tris[b]['gi'])
+    assert len(pairs) > 0 and cross == len(pairs)
+    assert R['whole_pairs'] == len(pairs) and R['cross_chart_pairs'] == cross, R
+    assert abs(R['whole_area'] - parea) < 1e-12 and R['triangles'] == len(tris)
+    assert not R['audit_legal']
+    print('OK whole_atlas_audit_array_path_matches_record_reference', len(pairs), round(R['whole_area'], 6))
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -903,7 +987,10 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_uniform_scale_search_escalates_tier_until_clean,
          test_uniform_scale_search_stops_at_first_clean_tier,
          test_zero_area_triangles_vectorized_matches_profile_loop,
-         test_whole_atlas_audit_reuses_groups_and_split_chart_count]
+         test_whole_atlas_audit_reuses_groups_and_split_chart_count,
+         test_occupancy_index_cached_templates_match_rebuild,
+         test_uniform_scale_search_reuses_templates_in_finishing_pass,
+         test_whole_atlas_audit_array_path_matches_record_reference]
 if __name__ == '__main__':
     for c in CASES:
         c()

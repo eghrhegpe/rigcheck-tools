@@ -959,13 +959,31 @@ class _ChartOccupancyIndex:
     平移成功后同步更新目标 patch；缩放后才重建该 chart 模板。
     """
 
-    def __init__(self, VT, F, FT, groups, grid_res):
+    def __init__(self, VT, F, FT, groups, grid_res, cached_templates=None):
+        """cached_templates：可选，形如 export_templates() 的 [None|(mask, off_x, off_y)]。
+        同档收尾 pass 的几何只做过整像素平移（形状不变），复用上一 pass 的 mask、按当前 bbox
+        重算锚点即可，省掉逐 chart PIL 栅格化（~0.38s/次）。"""
         self.R = int(grid_res); self.P = self.R - 1
+        self.F = F; self.FT = FT; self.groups = groups
         self.templates = []; self.anchors = []
         self.counts = np.zeros((self.R, self.R), dtype=np.uint16)
         self.available = True
-        for faces in groups:
-            tpl = _chart_template(VT, F, FT, faces, self.R)
+        VT = np.asarray(VT, float)
+        for ci, faces in enumerate(groups):
+            if cached_templates is not None:
+                ce = cached_templates[ci] if ci < len(cached_templates) else None
+                if ce is not None:
+                    mask, off_x, off_y = ce
+                    ids = _chart_uv_ids(F, FT, faces)
+                    if len(ids):
+                        mn = VT[ids].min(0)
+                        tpl = (mask, float(mn[0] * self.P + off_x), float(mn[1] * self.P + off_y))
+                    else:
+                        tpl = None
+                else:
+                    tpl = _chart_template(VT, F, FT, faces, self.R)
+            else:
+                tpl = _chart_template(VT, F, FT, faces, self.R)
             self.templates.append(tpl)
             if tpl is None:
                 self.anchors.append((0, 0)); self.available = False; continue
@@ -973,6 +991,17 @@ class _ChartOccupancyIndex:
             ix, iy = int(round(bx)), int(round(by))
             self.anchors.append((ix, iy))
             self._stamp(ix, iy, mask, +1)
+
+    def export_templates(self, VT):
+        """导出 [(mask, off_x, off_y)]：anchor = mn(VT[ids]) * P + off_x/off_y，供同形状后续 pass 复用。"""
+        VT = np.asarray(VT, float); out = []
+        for ci, tpl in enumerate(self.templates):
+            if tpl is None:
+                out.append(None); continue
+            ids = _chart_uv_ids(self.F, self.FT, self.groups[ci])
+            mn = VT[ids].min(0) if len(ids) else np.zeros(2)
+            out.append((tpl[0], float(tpl[1] - mn[0] * self.P), float(tpl[2] - mn[1] * self.P)))
+        return out
 
     def _clip(self, ix, iy, mask):
         th, tw = mask.shape
@@ -1063,7 +1092,7 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
                                max_iters=30, search_resolution=1024, allow_shrink=True,
                                shrink_area_limit=None, search_windows=(64, 256),
                                carry_pairs=True, containment_frac=0.6, search_topk=8,
-                               stats=None):
+                               stats=None, template_cache=None, out_template_cache=None):
     """优先平移碰撞 chart 到空闲区域（保持尺寸/形状/畸变不变），放不下才最小缩放。
 
     返回 (VT2, fixes)；fixes 每条含 action='relocate'（带 delta）或 'shrink' / 'both'。
@@ -1116,12 +1145,17 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
         return v
     # 一次栅格化全部 chart 模板，之后每个碰撞对只做局部排除/增量平移，避免每 fix 重画全图 5 万面。
     try:
-        occ_idx = _ChartOccupancyIndex(VT2, F, FT, groups, search_res)
+        occ_idx = _ChartOccupancyIndex(VT2, F, FT, groups, search_res, cached_templates=template_cache)
         if not occ_idx.available:
             occ_idx = None
     except Exception:
         occ_idx = None
     P = search_res - 1
+    if out_template_cache is not None and occ_idx is not None:
+        try:
+            out_template_cache[:] = occ_idx.export_templates(VT2)
+        except Exception:
+            out_template_cache[:] = []
 
     def _collides_with_tmp(VTtmp, tgt, others):
         ta = _chart_tris(VTtmp, F, FT, groups[tgt])
@@ -1272,7 +1306,8 @@ def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=
 
 def relocate_with_uniform_scale_search(V, VT, F, FT, groups=None, scales=(0.96, 0.92), grid_res=2048,
                                        pad_px=2, max_iters=30, search_resolution=1024,
-                                       shrink_area_limit=None, small_fix_tol=8, stats=None):
+                                       shrink_area_limit=None, small_fix_tol=8, stats=None,
+                                       reuse_templates=True):
     """整图等比缩放逐档重试无损平移，返回 (VT2, fixes, used_scale)。
 
     紧排布局（xatlas bruteForce=False 等）常把空隙压到 1–2 texel，个别中等 chart 无处平移。
@@ -1297,9 +1332,11 @@ def relocate_with_uniform_scale_search(V, VT, F, FT, groups=None, scales=(0.96, 
     for idx, s in enumerate(scales):
         base = VT0 if s >= 1.0 else (VT0 - 0.5) * s + 0.5
         final_tier = idx == last
+        tpl_cache = []
         out, fx = relocate_cross_uv_overlaps(
             V, base, F, FT, groups=groups0, grid_res=grid_res, pad_px=pad_px, max_iters=max_iters,
-            search_resolution=search_resolution, allow_shrink=False, stats=stats)
+            search_resolution=search_resolution, allow_shrink=False, stats=stats,
+            out_template_cache=tpl_cache if reuse_templates else None)
         unresolved = sum(1 for f in fx if f.get('action') == 'unresolved')
         if s < 1.0:
             for f in fx:
@@ -1314,7 +1351,8 @@ def relocate_with_uniform_scale_search(V, VT, F, FT, groups=None, scales=(0.96, 
         out2, fx2 = relocate_cross_uv_overlaps(
             V, out, F, FT, groups=groups0, grid_res=grid_res, pad_px=pad_px, max_iters=max_iters,
             search_resolution=search_resolution, allow_shrink=True,
-            shrink_area_limit=None if final_tier else shrink_area_limit, stats=stats)
+            shrink_area_limit=None if final_tier else shrink_area_limit, stats=stats,
+            template_cache=tpl_cache if (reuse_templates and tpl_cache) else None)
         left = sum(1 for f in fx2 if f.get('action') == 'unresolved')
         if s < 1.0:
             for f in fx2:
@@ -1672,12 +1710,14 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                   'canonical_whole_island_mirrored'):
             agg[k] += int(r[k])
         nonoverlap_ok.append(exact_legal(r))
-    tris = _tri_records(VT, F, FT, groups)
-    pairs, parea, _by = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
+    # 2026-12-18（第九轮）：走 _tri_arrays + find_overlaps_arrays（省去 5 万个三角 dict 的构建，
+    # 与 _tri_records/find_overlaps 同判据同索引顺序：三角按 chart→面→扇区顺序，过滤 |area2|>2e-12）
+    A_arr, gi_arr, _fa_arr = _tri_arrays(VT, F, FT, groups)
+    pairs, parea, _by = inj.find_overlaps_arrays(A_arr, area_tol=area_tol, eps=eps, max_pairs=max_pairs)
     within_counts = collections.Counter()
     cross = 0
     for a, b, _ar in pairs:
-        ga = tris[a]['gi']; gb = tris[b]['gi']
+        ga = int(gi_arr[a]); gb = int(gi_arr[b])
         if ga == gb:
             within_counts[ga] += 1
         else:
@@ -1685,7 +1725,7 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     agg['overlap_pairs'] = int(sum(within_counts.values()))
     bad = [ci for ci in range(len(groups))
            if (not nonoverlap_ok[ci]) or within_counts.get(ci, 0) > 0]
-    return dict(charts=len(groups), faces=len(F), triangles=len(tris), within=dict(agg),
+    return dict(charts=len(groups), faces=len(F), triangles=len(A_arr), within=dict(agg),
                 bad_charts=len(bad), bad_chart_ids=list(bad),
                 whole_pairs=len(pairs), cross_chart_pairs=cross,
                 whole_area=float(parea), audit_legal=(len(bad) == 0 and len(pairs) == 0))
