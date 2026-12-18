@@ -213,25 +213,31 @@ def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_bounda
         t = mu_d - R @ mu_s
         sim = dict(R=R, t=t, scale=1.0, angle_deg=sim['angle_deg'],
                    residual_rms=float(np.sqrt(np.mean(np.sum((src @ R.T + t - dst) ** 2, axis=1)))))
-    # VT 副本（可能新增节点）
-    vt_new = [np.asarray(x, float).copy() for x in VT]
+    # VT 副本（可能新增节点）；整块 ndarray 复制，避免每个 VT 建一个 Python 对象
+    vt_arr = np.asarray(VT, float)
+    vt_new = vt_arr.copy()
     # 变换 B 全部节点
     nodesB = _chart_nodes(F, FT, facesB)
     for t in nodesB:
-        vt_new[t] = sim['scale'] * (sim['R'] @ np.asarray(VT[t], float)) + sim['t']
+        vt_new[t] = sim['scale'] * (sim['R'] @ vt_arr[t]) + sim['t']
     # 局部调和：B 共享边界到 A 目标，其余边界固定于刚体变换后位置
-    fixed_uv = {vtB[v]: np.asarray(VT[vtA[v]], float) for v in verts}
-    node_pos = harmonic_deform(np.array(vt_new), F, FT, facesB, fixed_uv, fix_other_boundary=fix_other_boundary)
+    fixed_uv = {vtB[v]: np.asarray(vt_arr[vtA[v]], float) for v in verts}
+    node_pos = harmonic_deform(vt_new, F, FT, facesB, fixed_uv, fix_other_boundary=fix_other_boundary)
     if node_pos is None:
         return None
     for t, p in node_pos.items():
         vt_new[t] = np.asarray(p, float)
     # 统一共享边界 corner 为同一新 VT id（每个共享 3D 顶点一个；更新 A/B 对应旧角点的所有面）
-    ft_new = [list(t) for t in FT]
+    # 仅复制 A/B 的面行（其他 chart 行只读共享），避免每个候选复制全图 5 万行 FT。
+    ft_new = list(FT)
+    changed_faces = set(facesA) | set(facesB)
+    for fi in changed_faces:
+        ft_new[fi] = list(FT[fi])
     new_vt_id = {}
+    extra_uv = []
     for v in verts:
-        uv = np.asarray(VT[vtA[v]], float)
-        vid = len(vt_new); vt_new.append(uv.copy()); new_vt_id[v] = vid
+        uv = np.asarray(vt_arr[vtA[v]], float)
+        vid = len(vt_new) + len(extra_uv); extra_uv.append(uv.copy()); new_vt_id[v] = vid
         for fi in facesA:
             f = [int(x) for x in F[fi]]
             for k, x in enumerate(f):
@@ -242,7 +248,9 @@ def stitch_pair(V, VT, F, FT, facesA, facesB, allow_scale=True, fix_other_bounda
             for k, x in enumerate(f):
                 if x == v and int(ft_new[fi][k]) == vtB[v]:
                     ft_new[fi][k] = vid
-    return dict(VT=np.array(vt_new, float), FT=ft_new,
+    if extra_uv:
+        vt_new = np.vstack([vt_new, np.asarray(extra_uv, float)])
+    return dict(VT=vt_new, FT=ft_new,
                 faces=sorted(set(facesA) | set(facesB)), facesA=facesA, facesB=facesB,
                 sim=sim, shared_edges=len(edge_info), boundary_vertices=len(verts),
                 new_vt_ids=new_vt_id, chain_edges=edge_info)

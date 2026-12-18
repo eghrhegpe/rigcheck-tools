@@ -107,30 +107,63 @@ def _bbox_overlap(a, b, eps=1e-12):
     return not (a[2] <= b[0] + eps or b[2] <= a[0] + eps or a[3] <= b[1] + eps or b[3] <= a[1] + eps)
 
 
-def _cross_overlap_pairs(VT, F, FT, union, other_groups, area_tol=1e-12, eps=1e-12, max_report=8):
-    """候选 union chart 与其他 chart 的精确正面积重叠（先 bbox 粗筛，再 SAT+clip 精算）。"""
+def _tris_boxes(tris):
+    """三角列表 → (n,4) bbox 数组 [xmin,ymin,xmax,ymax]，用于候选跨岛检查的向量化粗筛。"""
+    if not tris:
+        return np.zeros((0, 4), float)
+    pts = np.asarray([t['pts'] for t in tris], float)
+    return np.stack([pts[:, :, 0].min(1), pts[:, :, 1].min(1),
+                     pts[:, :, 0].max(1), pts[:, :, 1].max(1)], axis=1)
+
+
+def _cross_overlap_pairs(VT, F, FT, union, other_groups, area_tol=1e-12, eps=1e-12, max_report=8,
+                         other_bboxes=None, other_tris=None):
+    """候选 union chart 与其他 chart 的精确正面积重叠（bbox 粗筛 + 三角 bbox 过滤 + sweep SAT+clip）。
+
+    other_bboxes 可选：与 other_groups 对齐的已缓存整 chart bbox。
+    other_tris 可选：与 other_groups 对齐的 (tris, tri_bbox_boxes) 缓存；只把三角 bbox 与候选 union
+    相交的其他 chart 三角送入 sweep-line，避免把大 chart 的全量三角/已有跨 chart 重叠重复算一遍。
+    """
     triU = inj.triangle_faces(VT, F, FT, union)
     ub = _bbox_of_tris(triU)
-    out = []
+    triO = []
+    face2oi = {}
     for oi, og in enumerate(other_groups):
-        ob = _faces_uv_bbox(VT, F, FT, og)
+        ob = other_bboxes[oi] if other_bboxes is not None else _faces_uv_bbox(VT, F, FT, og)
         if ob is None or not _bbox_overlap(ub, ob):
             continue
-        triO = inj.triangle_faces(VT, F, FT, og)
-        for ta in triU:
-            pa = np.asarray(ta['pts'], float)
-            for tb in triO:
-                pb = np.asarray(tb['pts'], float)
-                if not _bbox_overlap((pa[:, 0].min(), pa[:, 1].min(), pa[:, 0].max(), pa[:, 1].max()),
-                                     (pb[:, 0].min(), pb[:, 1].min(), pb[:, 0].max(), pb[:, 1].max())):
-                    continue
-                hit, ar = inj.tri_positive_overlap(pa, pb, eps=eps, area_tol=area_tol)
-                if hit:
-                    out.append(dict(chart=oi, face_a=int(ta['face']), face_b=int(tb['face']), area=float(ar)))
-                    if len(out) >= max_report:
-                        return out
+        if other_tris is not None and other_tris[oi] is not None:
+            ctris, cboxes = other_tris[oi]
+            if len(ctris):
+                mask = ((cboxes[:, 2] > ub[0] + eps) & (cboxes[:, 0] < ub[2] - eps)
+                        & (cboxes[:, 3] > ub[1] + eps) & (cboxes[:, 1] < ub[3] - eps))
+                for k in np.nonzero(mask)[0]:
+                    triO.append(ctris[int(k)])
+        else:
+            for t in inj.triangle_faces(VT, F, FT, og):
+                pts = t['pts']
+                tb = (float(pts[:, 0].min()), float(pts[:, 1].min()),
+                      float(pts[:, 0].max()), float(pts[:, 1].max()))
+                if _bbox_overlap(ub, tb, eps):
+                    triO.append(t)
+        for fi in og:
+            face2oi[int(fi)] = oi
+    if not triO:
+        return []
+    tris = triU + triO
+    # sweep-line 只对 bbox 相交的三角对做 SAT+clip，避免大 chart 的 O(n*m) 嵌套循环。
+    pairs, _ar, _byface = inj.find_overlaps(tris, area_tol=area_tol, eps=eps, max_pairs=200000)
+    nU = len(triU)
+    out = []
+    for j, i, ar in pairs:
+        if (j < nU) == (i < nU):
+            continue
+        a, b = (tris[j], tris[i]) if j < nU else (tris[i], tris[j])
+        out.append(dict(chart=face2oi.get(int(b['face']), -1), face_a=int(a['face']),
+                        face_b=int(b['face']), area=float(ar)))
+        if len(out) >= max_report:
+            break
     return out
-
 
 def _bbox_of_tris(tris):
     xs = []; ys = []
@@ -153,7 +186,8 @@ def _candidate_list(V, VT, F, FT, big, small, max_candidates=2):
 
 
 def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
-                  thresholds=None, check_cross_overlap=True, area_tol=1e-12):
+                  thresholds=None, check_cross_overlap=True, area_tol=1e-12,
+                  groups_bboxes=None, groups_tris=None):
     """评估一对 chart 的可合并候选。返回 dict(ok, reason, cand, before, after, union, cross)。
 
     groups 为当前全部 chart 列表（用于跨岛检查）；pair_indices=(A,B) 指 facesA/facesB 在 groups 中的下标。
@@ -207,7 +241,14 @@ def evaluate_pair(V, VT, F, FT, facesA, facesB, groups=None, pair_indices=None,
         cross = []
         if check_cross_overlap and groups is not None and pair_indices is not None:
             other = [gr for gi, gr in enumerate(groups) if gi not in pair_indices]
-            cross = _cross_overlap_pairs(newVT, F, newFT, union, other, area_tol=area_tol)
+            other_boxes = None
+            if groups_bboxes is not None:
+                other_boxes = [groups_bboxes[gi] for gi in range(len(groups)) if gi not in pair_indices]
+            other_tris = None
+            if groups_tris is not None:
+                other_tris = [groups_tris[gi] for gi in range(len(groups)) if gi not in pair_indices]
+            cross = _cross_overlap_pairs(newVT, F, newFT, union, other, area_tol=area_tol,
+                                         other_bboxes=other_boxes, other_tris=other_tris)
             if cross:
                 reasons['cross_overlap'] += 1
                 continue
@@ -226,6 +267,14 @@ def _merge_loop(V, VT, F, FT, groups, parents, thresholds, check_cross_overlap,
     before_charts = len(groups)
     attempts = 0; rejects = collections.Counter(); by_reject = collections.Counter()
     accepted = []
+    groups_bboxes = ([_faces_uv_bbox(VT, F, FT, gr) for gr in groups]
+                     if check_cross_overlap else None)
+    groups_tris = None
+    if check_cross_overlap:
+        groups_tris = []
+        for gr in groups:
+            tr = inj.triangle_faces(VT, F, FT, gr)
+            groups_tris.append((tr, _tris_boxes(tr)))
     while True:
         if max_merges is not None and len(accepted) >= max_merges:
             break
@@ -238,9 +287,14 @@ def _merge_loop(V, VT, F, FT, groups, parents, thresholds, check_cross_overlap,
             attempts += 1
             res = evaluate_pair(V, VT, F, FT, groups[A], groups[B], groups=groups,
                                 pair_indices=(A, B), thresholds=thresholds,
-                                check_cross_overlap=check_cross_overlap)
+                                check_cross_overlap=check_cross_overlap,
+                                groups_bboxes=groups_bboxes, groups_tris=groups_tris)
             for k, n in res.get('candidate_reasons', {}).items():
                 by_reject[k] += n
+            if verbose and attempts % 100 == 0:
+                print('  attempts=%d accepted=%d charts=%d elapsed=%.1fs last=%s' % (
+                    attempts, len(accepted), len(groups), time.time() - t0, res.get('reason')),
+                    flush=True)
             if not res['ok']:
                 rejects[res['reason']] += 1
                 continue
@@ -250,6 +304,12 @@ def _merge_loop(V, VT, F, FT, groups, parents, thresholds, check_cross_overlap,
             FT = cand['FT']
             new_parent = parents[A] if parents is not None else None
             keep = [gi for gi in range(len(groups)) if gi not in (A, B)]
+            if groups_bboxes is not None:
+                new_bbox = _faces_uv_bbox(VT, F, FT, union)
+                groups_bboxes = [groups_bboxes[gi] for gi in keep] + [new_bbox]
+            if groups_tris is not None:
+                new_tris = inj.triangle_faces(VT, F, FT, union)
+                groups_tris = [groups_tris[gi] for gi in keep] + [(new_tris, _tris_boxes(new_tris))]
             groups = [groups[gi] for gi in keep] + [union]
             if parents is not None:
                 parents = [parents[gi] for gi in keep] + [new_parent]

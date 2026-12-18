@@ -940,7 +940,7 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
                             tri_half=0.0009, tri_h=0.0018, max_iters=30, include_pairs=True,
                             repair_greedy_max_faces=256, merge_same_parent_charts=False,
                             merge_check_cross_overlap=False, merge_thresholds=None,
-                            merge_max_merges=None):
+                            merge_max_merges=None, merge_verbose=False):
     """端到端 UV 合法化/重排料编排（不绑定任何资产路径）。
 
     输入为已有 UV 候选图集（三角/多边形均可，内部需为三角化面；候选可由 G2/旧 xatlas/Blender 产出），
@@ -973,7 +973,7 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
         VT_rep, FT_rep, _groups_m, _mlog = _merge_engine.merge_atlas_charts(
             V, VT_rep, F, FT_rep, groups=_groups, parents=_parents,
             thresholds=merge_thresholds, check_cross_overlap=merge_check_cross_overlap,
-            max_merges=merge_max_merges)
+            max_merges=merge_max_merges, verbose=merge_verbose)
         log['merge'] = dict(merges=_mlog['merges'], attempts=_mlog['attempts'],
                             rejects=_mlog['rejects'], by_reject=_mlog['by_reject'],
                             before_charts=_mlog['before_charts'],

@@ -88,6 +88,30 @@ def test_merge_atlas_charts_cross_overlap_gate_can_be_disabled():
     print('OK merge_atlas_charts_cross_overlap_gate_can_be_disabled')
 
 
+
+def test_evaluate_pair_cached_group_bboxes_matches_uncached():
+    # 第三 chart 压在 B 贴合落点内：缓存 bbox 路径与现场计算路径给出一致的跨岛拒绝
+    V, VT, F, FT = _two_squares()
+    V = np.vstack([V, [[5, 0, 0], [6, 0, 0], [5, 1, 0]]])
+    F = np.vstack([F, np.array([[6, 7, 8]], dtype=object)])
+    VT = np.vstack([VT, [[0.45, 0.05], [0.75, 0.05], [0.45, 0.35]]])
+    FT = np.vstack([FT, np.array([[8, 9, 10]], dtype=object)])
+    groups = [[0, 1], [2, 3], [4]]
+    boxes = [ME._faces_uv_bbox(VT, F, FT, gr) for gr in groups]
+    tris = [inj.triangle_faces(VT, F, FT, gr) for gr in groups]
+    gtris = [(tr, ME._tris_boxes(tr)) for tr in tris]
+    r_raw = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], groups=groups,
+                             pair_indices=(0, 1), check_cross_overlap=True)
+    r_box = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], groups=groups,
+                             pair_indices=(0, 1), check_cross_overlap=True, groups_bboxes=boxes)
+    r_tri = ME.evaluate_pair(V, VT, F, FT, groups[0], groups[1], groups=groups,
+                             pair_indices=(0, 1), check_cross_overlap=True, groups_bboxes=boxes,
+                             groups_tris=gtris)
+    assert not r_raw['ok'] and not r_box['ok'] and not r_tri['ok'], (r_raw, r_box, r_tri)
+    assert r_raw['reasons'] == r_box['reasons'] == r_tri['reasons'], (r_raw, r_box, r_tri)
+    assert r_tri['reasons'].get('cross_overlap', 0) >= 1, r_tri
+    print('OK evaluate_pair_cached_group_bboxes_matches_uncached', r_tri['reasons'])
+
 def test_chart_parents_from_lineage_and_lineage_end_to_end_merge():
     # 一个折叠 chart（2 面）+ 一个独立合法 chart；repair lineage 后同父子片可被引擎合并回一片
     V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [3, 0, 0], [4, 0, 0], [3, 1, 0]], float)
