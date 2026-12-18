@@ -23,7 +23,7 @@ T-pose 和放松站姿的侧面混用）；绑骨要的姿势是 A/T-pose、两�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
 
 import json
 import sys
@@ -241,10 +241,7 @@ def main(root: Path, as_json: str = "", plan_only: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    ensure_utf8_stdio()
     argv = [a for a in sys.argv[1:] if not a.startswith("-")]
     out = ""
     if "--json" in sys.argv:

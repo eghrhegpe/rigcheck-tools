@@ -23,7 +23,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import ensure_utf8_stdio, read_json  # noqa: E402
 
 import json
 import re
@@ -147,8 +147,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    ensure_utf8_stdio()
     sys.exit(main())

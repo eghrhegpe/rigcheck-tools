@@ -40,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 单一来源（docs/148）
+from proc_io import ensure_utf8_stdio  # noqa: E402
 
 # 整夹跳过：第三方 / 缓存 / 快照 / 引擎自带。$dst 是 MMD 安装包（自带 Python 树），
 # upstream 是 6 个第三方 clone（509 个 md），混进来结果全是它们的重复。
@@ -363,10 +364,7 @@ def main(argv=None) -> int:
     ap.add_argument("--quiet", action="store_true", help="只写 json 不打印人读报告")
     a = ap.parse_args(argv)
 
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    ensure_utf8_stdio()
 
     data = scan(Path(a.path), min_size_kb=a.min_size_kb)
     if not a.quiet:

@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import SNAPSHOT_BACKUP_DIR  # 快照夹（docs/148）单一来源
+from proc_io import ensure_utf8_stdio  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
 # 第三方 clone 树 / 试验中间件 / 工具仓 / 引擎缓存——全排除。
@@ -191,10 +192,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     # GBK 防护：infos 里的中文短语来自文档正文，Windows 控制台 GBK 编码会炸
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass  # 已是 utf-8 / 不支持 reconfigure 时忽略
+    ensure_utf8_stdio()
 
     problems, infos = lint(Path(a.path), include_notes=a.include_notes,
                            contain_pct=a.contain_pct, min_sent=a.min_sent)

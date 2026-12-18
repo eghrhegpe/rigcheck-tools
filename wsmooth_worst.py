@@ -8,6 +8,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
+from core.scene_boot import open_rig_scene  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402
 from core.eval import vert_array  # noqa: E402
 from core.mesh_scan import edge_adjacency, mesh_edges  # noqa: E402
@@ -29,11 +30,7 @@ ITERS = opt("--iters", 2)
 KEDGE = opt("--edges", 6)
 MM = opt("--mm", 40.0)
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+arm, _meshes = open_rig_scene(SRC, include_parent=False, unhide=True)
 for n in ("thigh_parent.L", "thigh_parent.R"):
     pb = arm.pose.bones.get(n)
     if pb and "IK_FK" in pb.keys():

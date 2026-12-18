@@ -7,6 +7,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.cli import payload as _argv  # noqa: E402
+from core.scene_boot import open_rig_scene  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
 from core.weight import best_weighted_mesh, group_index_map
@@ -28,14 +29,7 @@ SIDE = opt("--side", "R")
 RINGS = opt("--rings", 2)
 ITERS = opt("--iters", 2)
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
-
-meshes = [o for o in bpy.data.objects if o.type == 'MESH'
-          and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
+arm, meshes = open_rig_scene(SRC, include_parent=False, unhide=True)
 mesh, best_n = best_weighted_mesh(meshes, (f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}"))
 vg = group_index_map(mesh)
 mz = arm.matrix_world

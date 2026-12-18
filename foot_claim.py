@@ -22,6 +22,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
+from core.scene_boot import open_rig_scene  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core import cli
 import json
@@ -37,11 +38,7 @@ FLOOR = opt("--floor", 0.90)
 BAND = opt("--band", 12.0)
 REPORT = opt("--report", "")
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = max([o for o in bpy.data.objects if o.type == 'ARMATURE'], key=lambda a: len(a.data.bones))
-for o in bpy.data.objects:
-    o.hide_set(False)
-    o.hide_viewport = False
+arm, _meshes = open_rig_scene(SRC, include_parent=False, unhide=True)
 mz = arm.matrix_world
 
 ankle = None
