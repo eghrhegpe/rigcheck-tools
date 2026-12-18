@@ -1113,8 +1113,7 @@ def cmd_route(a) -> int:
     import json as _json
     from skirt.skirt_route import diagnose
     try:
-        with open(a.cascade, encoding="utf-8") as f:
-            doc = _json.load(f)
+        doc = read_json(a.cascade)
     except (OSError, ValueError) as e:
         print(f"用法错误：route 读不了 {a.cascade}：{e}", file=sys.stderr)
         return 1

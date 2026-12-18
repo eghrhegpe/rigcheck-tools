@@ -84,8 +84,7 @@ def _probe_blend(blend: Path, timeout: int = 180) -> dict | None:
         try:
             subprocess.run([sys.executable, str(HERE / "run.py"), "splitgate", str(blend),
                             "--out", str(out)], capture_output=True, timeout=timeout)
-            with open(out, encoding="utf-8") as f:
-                r = _json.load(f)
+            r = read_json(out)
             st = r.get("stats") or {}
             return {"parts": int(st.get("parts") or 0),
                     "ok": bool(r.get("ok")), "verdict": r.get("verdict") or "",

@@ -249,14 +249,13 @@ def tracked_texts(here, names):
     cache_path = None
     if sha:
         import hashlib
-        import json as _json
         import os as _os
         base = _os.path.join(str(here), ".gate_cache")
         key = hashlib.sha1(("\n".join(sorted(names))).encode("utf-8")).hexdigest()[:16]
         cache_path = _os.path.join(base, "tracked_texts_%s_%s.json" % (sha[:12], key))
         try:
-            with open(cache_path, encoding="utf-8") as f:
-                cache = _json.load(f)
+            from proc_io import read_json
+            cache = read_json(cache_path)
             if isinstance(cache, dict) and set(cache) == set(names):
                 return cache
         except (OSError, ValueError):

@@ -43,7 +43,7 @@
   {
    "site": "papers/sleeve_seam_probe.py",
    "func": "uv_islands.find",
-   "line": 85
+   "line": 89
   },
   {
    "site": "part/part_seg.py",

@@ -291,7 +291,8 @@ inp, out, method = os.path.abspath(argv[0]), os.path.abspath(argv[1]), argv[2]
 margin = float(argv[3]) if len(argv) > 3 and argv[3] not in ('', 'None') else 0.002
 do_pack = (argv[4] == '1') if len(argv) > 4 else True
 pack_rot = (argv[5] == '1') if len(argv) > 5 else True
-d = json.load(open(inp))
+with open(inp, encoding="utf-8") as _f:
+    d = json.load(_f)
 verts, faces = d['verts'], d['faces']
 seams = {tuple(sorted(e)) for e in d['seams']}
 bpy.ops.wm.read_factory_settings(use_empty=True)
