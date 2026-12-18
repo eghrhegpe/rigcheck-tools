@@ -142,6 +142,45 @@ def test_calibrate_chart_density_validates_partition_and_target():
     print('OK calibrate_chart_density_validates_partition_and_target')
 
 
+def test_valid_offsets_cv2_matches_scipy_and_bruteforce():
+    rng = np.random.default_rng(7)
+    free = rng.random((64, 64)) < 0.82
+    mask = rng.random((4, 6)) < 0.45
+    mask[0, 0] = True; mask[-1, -1] = True
+    ref = GP._valid_offsets(free, mask, backend='scipy')
+    H, W = mask.shape
+    brute = np.zeros_like(ref)
+    for y in range(ref.shape[0]):
+        for x in range(ref.shape[1]):
+            brute[y, x] = bool(np.all(free[y:y + H, x:x + W] | (~mask)))
+    assert np.array_equal(ref, brute), (int(ref.sum()), int(brute.sum()))
+    try:
+        import cv2  # noqa: F401
+    except Exception:
+        print('SKIP cv2 backend (opencv not installed)')
+        return
+    cv = GP._valid_offsets(free, mask, backend='cv2')
+    assert np.array_equal(cv, ref), (int(cv.sum()), int(ref.sum()))
+    assert int(ref.sum()) > 0 and int(ref.sum()) < ref.size
+    print('OK valid_offsets_cv2_matches_scipy_and_bruteforce', int(ref.sum()))
+
+
+def test_pack_charts_global_match_backends_identical():
+    V, VT, F, FT = _two_squares()
+    try:
+        import cv2  # noqa: F401
+    except Exception:
+        print('SKIP cv2 backend (opencv not installed)')
+        return
+    kw = dict(resolution=128, padding=1, margin=1)
+    a = GP.pack_charts_global(VT, F, FT, match_backend='scipy', **kw)
+    b = GP.pack_charts_global(VT, F, FT, match_backend='cv2', **kw)
+    assert np.allclose(a['VT'], b['VT']) and a['placements'] == b['placements'], (a['placements'], b['placements'])
+    sa = dict(a['stats']); sb = dict(b['stats']); sa.pop('elapsed_s'); sb.pop('elapsed_s')
+    assert sa == sb, (sa, sb)
+    print('OK pack_charts_global_match_backends_identical', sa['occupancy_dilated'])
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):
