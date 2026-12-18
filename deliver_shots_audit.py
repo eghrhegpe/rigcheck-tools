@@ -19,6 +19,9 @@
 退出码：0 全 PASS/WARN；1 有 FAIL（缺图/被改/血缘不符）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import riglib
 
 import argparse
@@ -174,12 +177,11 @@ def main(argv=None) -> int:
         for n in r["notes"]:
             print(f"         {n}")
     if a.json:
-        Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps({"dirs": rows, "uncovered": miss,
-                                            "historical": {k: hist[k] for k in hist
-                                                           if any(p.name == k for p in
-                                                                  root.rglob("*") if p.is_dir())}},
-                                           ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), {"dirs": rows, "uncovered": miss,
+                                  "historical": {k: hist[k] for k in hist
+                                                 if any(p.name == k for p in
+                                                        root.rglob("*") if p.is_dir())}},
+                   indent=1)
         print(f"json → {a.json}")
     print(f"判词：{'FAIL' if bad else 'OK'}（FAIL {bad} / 有图 {len(rows)} / 交付件 {total}）")
     return 1 if bad else 0

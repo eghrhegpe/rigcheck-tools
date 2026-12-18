@@ -19,6 +19,9 @@
     python repo_hygiene.py D:\\GameDev --json out.json # 机读
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from proc_io import git_out as _git
 
 import argparse
@@ -267,8 +270,7 @@ def main(argv=None) -> int:
     bad = [r for r in rep["repos"] if r["verdict"] == "violation"]
     print(f"\n违例 {len(bad)} 个仓 / 漂移容器 {len(rep['drift'])} 个")
     if a.json_out:
-        Path(a.json_out).write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n",
-                                    encoding="utf-8")
+        write_json(Path(a.json_out), rep, indent=2, newline=True)
         print(f"json → {a.json_out}")
     return 0 if not bad else 1
 

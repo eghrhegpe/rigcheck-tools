@@ -26,6 +26,7 @@ from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402
 
@@ -105,8 +106,7 @@ def main(argv=None):
     want_parts = [p.strip() for p in str(o.get("parts", "")).split(",") if p.strip()]
     rows = clean_objects(float(o.get("min-w", DEFAULT_MIN_W)), want_parts)
     if o.get("json"):
-        Path(o["json"]).write_text(json.dumps({"parts": rows}, ensure_ascii=False, indent=1),
-                                   encoding="utf-8")
+        write_json(Path(o["json"]), {"parts": rows}, indent=1)
     bpy.ops.wm.save_as_mainfile(filepath=str(out))
     print("→ %s" % out)
     return 0

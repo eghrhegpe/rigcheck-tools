@@ -15,6 +15,9 @@
   python _rigcheck/rulebench.py --strict   # 有未声明负控的规则 → 退出码 1
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import ast
 import os
@@ -306,10 +309,8 @@ def main(argv) -> int:
             print(f"· 放水：基线 {cov['min_coverage']:.2%} → {new_min:.2%}（--water，需在提交信息里写理由）")
         elif cov["min_coverage"] is not None and new_min > cov["min_coverage"] + 1e-9:
             print(f"· 收紧：基线 {cov['min_coverage']:.2%} → {new_min:.2%}（棘轮只升不降）")
-        COV_BASE.parent.mkdir(parents=True, exist_ok=True)
-        COV_BASE.write_text(json.dumps(
-            {"no_control": cov["no_control"], "min_coverage": new_min},
-            ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(COV_BASE, {"no_control": cov["no_control"], "min_coverage": new_min},
+                   indent=1, newline=True)
         print(f"· 基线已写 {COV_BASE.relative_to(HERE)}")
 
     print("\nrulebench/debt：豁免表条目（现 / 首版 / 净增）")

@@ -16,6 +16,7 @@ import sys
 
 import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
@@ -83,7 +84,7 @@ def main(argv):
     if rep["roots"] > 1:
         print("PRE WARN 多根骨架：vrm_inject 会拒绝写文件（Humanoid 要求 hips 为全体祖先）")
     if out:
-        open(out, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        write_json(out, rep, indent=2)
     return 0
 
 

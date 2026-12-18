@@ -201,7 +201,7 @@ def main():
         print(f"BONE_BLOCKED {bone_name} {axis}{deg:+g}°：姿态被约束接管（{cons}），骨未移动")
         print("摆不动 ≠ 没超线；本姿态读数作废（对照 probe_deform 的 blocked 口径）")
         if out:
-            Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_json(out, doc, indent=1)
         print("BLOCKED_BY_CONSTRAINTS")
         return 3
 

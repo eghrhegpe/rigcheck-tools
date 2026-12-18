@@ -10,6 +10,9 @@
 - ink_frac：与四角底色差异 > 2% 的像素占比（主体有没有铺满画幅）；
 - sig：量化像素的 sha1（同一 blend 同参数两次跑应当一致）。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import sys
 import hashlib
@@ -66,7 +69,7 @@ def main():
     d = stats(png)
     d.update({"part": part, "bone": bone, "deg": deg, "z": round(z, 4), "hot_edges": n_hot})
     js = out / ("snap_%s.json" % tag)
-    js.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(js, d, indent=2)
     print("SNAPSHOT %s %s %+.0f° z=%.3f -> %s" % (tag, part, deg, z, js))
     print(json.dumps(d, ensure_ascii=False))
     return 0

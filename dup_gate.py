@@ -18,6 +18,9 @@
   python3 dup_gate.py --write         # 按当前提交树重写基线
   python3 dup_gate.py --diff          # 只列内容分叉的对（人要看的就是这些）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import json
 import re
 import subprocess
@@ -136,8 +139,7 @@ def main(argv=None) -> int:
     payload = {"count": cur["count"], "same": cur["same"], "diff": len(cur["diff"]),
                "diff_names": sorted(cur["diff"])}
     if "--write" in argv:
-        BASE.parent.mkdir(parents=True, exist_ok=True)
-        BASE.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(BASE, payload, indent=1, newline=True)
         print("基线已写：同名对 %d（分叉 %d）" % (cur["count"], len(cur["diff"])))
         return 0
     if "--fix" in argv:

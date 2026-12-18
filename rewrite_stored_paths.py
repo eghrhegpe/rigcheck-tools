@@ -3,6 +3,9 @@
 
 默认 dry-run；--apply 才写。只改 shots_dir，不碰边缘/面积等测量数据。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse, json
 from pathlib import Path
 
@@ -46,7 +49,7 @@ def main(argv=None):
         if missing:
             print(f"拒绝写入：{len(missing)} 个目标不存在")
             return 2
-        p.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(p, doc, indent=1, newline=True)
         print(f"rewritten {len(ok)} / missing {len(missing)}")
     else:
         print(f"dry-run: {len(ok)} / missing {len(missing)}")

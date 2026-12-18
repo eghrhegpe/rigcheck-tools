@@ -18,6 +18,9 @@
     python gen_into_outfit.py D:\\GameDev\\assets-3d-model --write    # 落盘
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import shutil
@@ -76,8 +79,7 @@ def apply(asset_dir: Path, moves: list[tuple[Path, Path]]) -> int:
                         f"{asset_dir.name}/{dst.relative_to(asset_dir).as_posix()}/")
         n += 1
     if n:
-        aj.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                      encoding="utf-8", newline="\n")
+        write_json(aj, data, indent=2, newline=True)
     return n
 
 

@@ -25,6 +25,9 @@ skip_audit 没接流水线、action_gate 没做生命周期验收、Blender 侧�
   python3 evidence_summary.py --write    # 冻结当前读数（新增未接入会被拦）
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import importlib.util
@@ -230,10 +233,9 @@ def main() -> int:
     a = ap.parse_args()
     rep = build()
     if a.write:
-        BASE.parent.mkdir(parents=True, exist_ok=True)
-        BASE.write_text(json.dumps({"not_integrated": rep["counts"]["NOT_INTEGRATED"],
-                                    "unproven": rep["counts"]["UNPROVEN"]},
-                                   ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(BASE, {"not_integrated": rep["counts"]["NOT_INTEGRATED"],
+                          "unproven": rep["counts"]["UNPROVEN"]},
+                   indent=1, newline=True)
         print(f"基线已写：NOT_INTEGRATED {rep['counts']['NOT_INTEGRATED']} / "
               f"UNPROVEN {rep['counts']['UNPROVEN']}")
         return 0

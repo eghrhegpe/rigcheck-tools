@@ -17,6 +17,9 @@ asset.json 里 `refs` 的字符串值同步替换（asset 相对写法），改�
     python rename_ref_slots.py D:\\GameDev\\assets-3d-model --write
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import shutil
@@ -97,8 +100,7 @@ def run(root: Path, write: bool) -> int:
         print(f"   refs 指针改写 {stats['ptrs']} 条；记账 {len(todo)} 条（目录级）")
         if write:
             shutil.copy2(aj, aj.with_suffix(".json.bak6"))
-            aj.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                          encoding="utf-8", newline="\n")
+            write_json(aj, data, indent=2, newline=True)
     print(f"\n目录改名 {len([]) if not write else dirs_moved} 个；refs 指针 {ptrs} 条；记账 {ledgers} 条"
           if write else f"\n干跑：refs 指针 {ptrs} 条、记账 {ledgers} 条待写")
     return 0

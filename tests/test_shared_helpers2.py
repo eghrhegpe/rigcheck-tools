@@ -196,10 +196,23 @@ def test_load_obj_tri():
         _P(path).unlink()
 
 
+def test_write_json_newline():
+    import tempfile
+    from pathlib import Path as _P
+    from proc_io import write_json
+    with tempfile.TemporaryDirectory() as td:
+        p = _P(td) / "x.json"
+        write_json(p, {"a": 1}, indent=2, newline=True)
+        raw = p.read_text(encoding="utf-8")
+        assert raw.endswith("\n") and raw.startswith("{\n  \"a\"")
+        write_json(p, {"a": 1}, indent=2)
+        assert not p.read_text(encoding="utf-8").endswith("\n")
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

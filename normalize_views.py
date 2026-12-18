@@ -17,6 +17,9 @@
     python normalize_views.py D:\\GameDev\\assets-3d-model --write
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import shutil
@@ -124,8 +127,7 @@ def run(root: Path, write: bool) -> int:
                 for k, v in ledger.items():
                     arch.setdefault(k, v)
             shutil.copy2(aj, aj.with_suffix(".json.bak7"))
-            aj.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                          encoding="utf-8", newline="\n")
+            write_json(aj, data, indent=2, newline=True)
     print(f"\n改名 {renamed} 张 / 合集挪走 {moved} 张 / 待人工 {conflicts} 处"
           if write else f"\n干跑：将改名 {renamed} 张、挪合集 {moved} 张、待人工 {conflicts} 处")
     return 0

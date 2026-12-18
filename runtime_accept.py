@@ -10,6 +10,9 @@
   python _rigcheck/runtime_accept.py run --vrm X.vrm --fps 60 --axis x --out run.json [--node-dir /tmp/vrmtest]
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -117,7 +120,7 @@ def main(argv=None):
         if not d["verdict"].startswith("OK"):
             bad.append("%s@%s %s" % (d["axis"], d["fps"], d["verdict"]))
     rep = {"rows": rows, "verdict": "OK" if not bad else "FAIL " + " | ".join(bad)}
-    Path(a.out).write_text(json.dumps(rep, ensure_ascii=False, indent=2))
+    write_json(Path(a.out), rep, indent=2)
     print("RTABLE", rep["verdict"])
     for r in rows:
         print("RTABLE %s@%s peak=%.2f° (f%d) converged=%s clear=%.1fmm mesh=%.1fmm %s"

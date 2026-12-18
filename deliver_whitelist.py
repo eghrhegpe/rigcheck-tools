@@ -153,9 +153,7 @@ def main(argv=None) -> int:
         print(f"                    {r['why']}")
     print("合计：" + " / ".join(f"{k} {v}" for k, v in sorted(tally.items())))
     if a.json:
-        Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.json).write_text(json.dumps({"root": str(root), "rows": rows, "tally": tally},
-                                           ensure_ascii=False, indent=1), encoding="utf-8")
+        write_json(Path(a.json), {"root": str(root), "rows": rows, "tally": tally}, indent=1)
         print(f"json → {a.json}")
     if a.mark:
         import datetime

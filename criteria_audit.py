@@ -18,6 +18,9 @@
     python3 criteria_audit.py --write    # 重写基线（减少后同步）
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import json
 import re
@@ -203,8 +206,7 @@ def main(argv=None) -> int:
     cur = scan(root)
     kinds = _kinds(root, cur)
     if "--write" in argv:
-        BASE.parent.mkdir(parents=True, exist_ok=True)
-        BASE.write_text(json.dumps(cur, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(BASE, cur, indent=1, newline=True)
         print("基线已写：%d 文件 / %d 行" % (len(cur["files"]), cur["total"]))
         return 0
     if "--check" in argv:

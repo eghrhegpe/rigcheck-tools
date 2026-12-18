@@ -29,6 +29,9 @@ PASS 线定在 95（不是 90）——撒谎的人最多拿 90，永远过不了
 - 容差与扣分档写死在 `RUBRIC` 里，改口径必须同时改测试（tests/test_dojo.py）。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -283,8 +286,7 @@ def cmd_setup(a) -> int:
     write_obj(out / "source.obj", V, F,
               header=f"dojo source: skirt {len(truth['keep_faces'])} faces + "
                      f"inner pouch {len(truth['defect_faces'])} faces")
-    (out / "truth.json").write_text(json.dumps(truth, ensure_ascii=False, indent=2) + "\n",
-                                    encoding="utf-8")
+    write_json(out / "truth.json", truth, indent=2, newline=True)
     (out / "dojo_README.md").write_text(TASK_README, encoding="utf-8")
     print(f"dojo 题面：{out}")
     print(f"  source.obj  {len(F)} 面（外裙 {len(truth['keep_faces'])} / 内囊缺陷 {len(truth['defect_faces'])}）")

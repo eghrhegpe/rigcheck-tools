@@ -28,6 +28,9 @@
   python3 cleanroom_audit.py --write    # 重写基线（收敛后同步）
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import ast
@@ -371,10 +374,9 @@ def main() -> int:
 
     ev = evaluate(root)
     if a.write:
-        BASE.parent.mkdir(parents=True, exist_ok=True)
-        BASE.write_text(json.dumps({"allow_external": ev["allow_external"],
-                                    "bare_test_imports": sorted({h["file"] for h in ev["bare"]})},
-                                   ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(BASE, {"allow_external": ev["allow_external"],
+                          "bare_test_imports": sorted({h["file"] for h in ev["bare"]})},
+                   indent=1, newline=True)
         print(f"基线已写：豁免 {ev['allow_external']} 条 / 裸名测试 {len(ev['bare'])} 个")
         return 0
 

@@ -11,6 +11,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import json
 import sys
@@ -78,7 +79,7 @@ def main(argv):
     print("TREE main=%s moved=%d roots %d->%d %s" % (main_name, len(moved),
                                                      rep["roots_before"], rep["roots_after"], moved))
     if rep_path:
-        open(rep_path, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        write_json(rep_path, rep, indent=2)
     return 0
 
 

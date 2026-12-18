@@ -20,6 +20,7 @@ import re
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
@@ -241,8 +242,7 @@ def main(argv=None):
         bpy.data.objects.remove(m, do_unlink=True)
 
     if o.get("json"):
-        Path(o["json"]).parent.mkdir(parents=True, exist_ok=True)
-        Path(o["json"]).write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(o["json"]), stats, indent=2)
     if out and not o.get("dry-run"):
         bpy.ops.wm.save_as_mainfile(filepath=str(out))
         print("→ %s（%d 件）" % (out, len(stats["parts"])))

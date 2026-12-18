@@ -4,6 +4,9 @@ Usage:
   python _rigcheck/hy31_bind_lab.py unicorn
   python _rigcheck/hy31_bind_lab.py run --name heat_v2 --glb path.glb --out reports.json
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 import argparse, csv, json, subprocess, sys
 from pathlib import Path
 
@@ -60,7 +63,7 @@ def main():
         rows=[summarize(args.name, Path(args.glb), Path(args.out))]; outdir=Path(args.out)
     else:
         outdir = ROOT/"战舰少女-独角兽/.work/hy31_trial/lab"; rows=[summarize(n,g,outdir) for n,g in unicorn_cases()]
-    (outdir/"summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(outdir/"summary.json", rows, indent=2)
     with (outdir/"summary.csv").open("w", newline="", encoding="utf-8-sig") as f:
         keys=["name","glb","verdict","findings","base_poses","base_failed","base_worst_mm","base_gt_edges","hair_failed","hair_worst_mm","hair_gt_edges"]
         w=csv.DictWriter(f, fieldnames=keys, extrasaction="ignore"); w.writeheader(); w.writerows(rows)

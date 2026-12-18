@@ -26,6 +26,9 @@
     python3 _rigcheck/check_thresholds.py --json   # 机读
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 
@@ -295,10 +298,8 @@ def main() -> int:
 
     rep = judge(rows)
     if a.write:
-        BASE.parent.mkdir(parents=True, exist_ok=True)
-        BASE.write_text(json.dumps({"literal_total": rep["literal_total"],
-                                    "per_name": rep["per_name"]},
-                                   ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(BASE, {"literal_total": rep["literal_total"],
+                          "per_name": rep["per_name"]}, indent=1, newline=True)
         print(f"基线已写：字面量 {rep['literal_total']} 处 / {len(rows)} 条阈值")
         return 0
     for v in rep["violations"]:

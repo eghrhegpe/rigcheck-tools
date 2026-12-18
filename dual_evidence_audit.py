@@ -11,6 +11,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import riglib
 import argparse
@@ -116,7 +117,7 @@ def main(argv=None):
         for x in r["issues"]:
             print("  × " + x)
     if a.json:
-        Path(a.json).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(Path(a.json), results, indent=2)
         print("JSON", a.json)
     return 0 if all(r["status"] == "PASS" for r in results) else 1
 

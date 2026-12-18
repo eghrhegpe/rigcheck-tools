@@ -28,6 +28,9 @@ node 依赖解析顺序：`--node-modules` 参数 → 环境变量 `RIGCHECK_SPR
 退出码：0 读数正常；1 node 运行时失败；2 用法错误 / 依赖缺失 / 文件坏了。
 """
 from __future__ import annotations
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -367,9 +370,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_path = a.json_out or a.out
     if out_path:
-        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(out_path).write_text(json.dumps(report, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
+        write_json(Path(out_path), report, indent=1)
 
     print(f"== SpringBone 探针 {glb.name} (rev {REV}) ==")
     _print_parse(report)

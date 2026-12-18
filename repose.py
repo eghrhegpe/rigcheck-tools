@@ -32,6 +32,7 @@ import bpy
 import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.geom import build_kdtree  # noqa: E402
 
@@ -399,7 +400,7 @@ def main():
         "seconds": round(time.time() - t0, 1),
         "out": {"glb": str(out), "blend": None if ns.no_blend else str(blend_out)},
     }
-    man_out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(man_out, manifest, indent=2)
     print(f"EXPORTED {out}")
     if not ns.no_blend:
         print(f"EXPORTED {blend_out}")

@@ -269,9 +269,7 @@ def write_tree(out):
     summary["domains"] = dict(sorted(Counter(r["domain"] for r in prod).items()))
     summary["domain_lines"] = {key: sum(r["lines"] for r in prod if r["domain"] == key)
                                for key in summary["domains"]}
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(dict(summary=summary, rows=rows), ensure_ascii=False, indent=1),
-                   encoding="utf-8")
+    write_json(out, dict(summary=summary, rows=rows), indent=1)
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 
@@ -313,9 +311,7 @@ def main():
         print("JSON|%s" % args.json)
     unlisted = s["gaps"]["unlisted"]["sample"]
     if args.write_baseline:
-        Path(args.baseline).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.baseline).write_text(json.dumps({"unlisted": unlisted}, ensure_ascii=False, indent=1),
-                                       encoding="utf-8")
+        write_json(Path(args.baseline), {"unlisted": unlisted}, indent=1)
         if not args.quiet:
             print("BASELINE_WRITE|%d|%s" % (len(unlisted), args.baseline))
     elif args.check_baseline:

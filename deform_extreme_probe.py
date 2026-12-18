@@ -26,6 +26,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.eval import evald  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
@@ -115,8 +116,7 @@ def main() -> int:
     print("DEFORM " + json.dumps(res, ensure_ascii=False))
     if json_out:
         from pathlib import Path
-        Path(json_out).write_text(json.dumps(res, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
+        write_json(Path(json_out), res, indent=1)
     return 0
 
 

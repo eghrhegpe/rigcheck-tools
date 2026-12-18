@@ -8,6 +8,9 @@
   缺任一骨 → NODE-MISSING；链不存在 / joints 为空 / colliderGroups 空 → CHAIN-BAD；全部命中 → OK
 退出码：0 全过；2 有失配（便于 gate 串联）
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 from rigcheck_util import exit_cli  # noqa: E402
 import argparse
 import json
@@ -157,7 +160,7 @@ def main(argv):
         print("VNODES chain %-14s joints=%d colliders=%s" % (c, v["joints"], v["colliders_nonempty"]))
     print("VNODES RESULT", "OK" if not bad else "FAIL " + " | ".join(bad))
     if a.json:
-        open(a.json, "w", encoding="utf-8").write(json.dumps(rep, ensure_ascii=False, indent=2))
+        write_json(a.json, rep, indent=2)
     return 0 if not bad else 2
 
 

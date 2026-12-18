@@ -194,13 +194,14 @@ def _fsync_dir(path_dir: str) -> None:
         os.close(fd)
 
 
-def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool = False) -> str:
+def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool = False, newline: bool = False) -> str:
     """读数落盘唯一写法：UTF-8 + 紧凑分隔符（docs/183：读数体积直接进工具仓 pack）。
 
     默认先写 `.tmp` 再 `os.replace`——viewer 的并发读侧不会读到半截 json（R13-F1 惯例）。
     2026-12-11：补 flush + fsync(文件) + 目录 fsync（尽力），并把「原子 ≠ 持久」写进 docstring
     ——此前只保证「读者看不到半截」，掉电后内容是否落盘没人管（census §十七）。
-    `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）。
+    `indent>0` 出人读版（9 份脚本原来各写一遍 `json.dumps(..., indent=1)` + mkdir + print）；
+    `newline=True` 保留旧实现 `json.dumps(...) + "\n"` 的尾换行。
     """
     import json
     with _text_output(path, atomic=atomic) as stream:
@@ -208,6 +209,8 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool 
             json.dump(obj, stream, ensure_ascii=False, indent=indent, allow_nan=allow_nan)
         else:
             json.dump(obj, stream, ensure_ascii=False, separators=(",", ":"), allow_nan=allow_nan)
+        if newline:
+            stream.write("\n")
     return os.fspath(path)
 
 
