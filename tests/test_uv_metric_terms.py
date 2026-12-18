@@ -108,3 +108,64 @@ def test_single_coverage_implementation():
         if re.search(r'^def (_?coverage)\s*\(', src, re.M):
             hits.append(fn)
     assert hits == [], f'重复的覆盖率实现: {hits}'
+
+# ── 文档生成块：docs/017 §十二 的 auto:uv-terms 与词表同源 ──────────────────
+
+def _split_row(line):
+    """按未转义的 `|` 切表格行（`\\|area2\\|` 这种单元格内的竖线不算分隔）。"""
+    cells = re.split(r'(?<!\\)\|', line.strip().strip('|'))
+    return [c.strip() for c in cells]
+
+
+def test_markdown_tables_well_formed():
+    """每张表的列数必须与表头一致（`|area2|` 这种未转义竖线会把 7 列切成 8 列）。"""
+    runs, cur = [], []
+    for l in T.to_markdown().splitlines():
+        if l.startswith('|'):
+            cur.append(l)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    assert len(runs) == 2, f'期望 2 张表，实际 {len(runs)}'
+    for tbl in runs:
+        ncol = len(_split_row(tbl[0]))
+        assert ncol in (7, 3), ncol
+        for i, row in enumerate(tbl[2:], 2):          # tbl[1] 是 |---|---| 分隔行
+            assert len(_split_row(row)) == ncol, \
+                f'表格第 {i} 行列数 {len(_split_row(row))} != {ncol}: {row[:60]}'
+    assert '\\|area2\\|' in T.to_markdown(), '绝对值竖线未转义'
+
+
+def test_docgen_generator_registered_and_same_source():
+    import docgen
+    g = docgen.GENERATORS.get('uv-terms')
+    assert g is not None, 'GENERATORS 缺 uv-terms'
+    renderer, docglobs = g
+    assert any('017' in x for x in docglobs), docglobs
+    assert docgen.SOURCES.get('uv-terms') == ('_rigcheck/uv/uv_terms.py',)
+    assert renderer(None, None) == T.to_markdown()
+
+
+def test_docgen_check_and_write_roundtrip():
+    """017 里块被手改 → check 报「已过期」；write 写回后 check 通过。"""
+    import tempfile
+    from pathlib import Path
+    import docgen
+    td = tempfile.mkdtemp()
+    root = Path(td)
+    (root / 'docs').mkdir(parents=True)
+    (root / '_rigcheck' / 'uv').mkdir(parents=True)
+    import shutil
+    shutil.copy(os.path.join(HERE, 'uv', 'uv_terms.py'),
+                root / '_rigcheck' / 'uv' / 'uv_terms.py')
+    doc = root / 'docs' / '017-GLOSSARY.md'
+    body = T.to_markdown().replace('| `uv_area_frac` |', '| `uv_area_frak` |', 1)
+    doc.write_text(f'# 017\n\n<!-- auto:uv-terms -->\n{body}\n<!-- /auto -->\n', encoding='utf-8')
+    probs, _ = docgen.check(root, only=['uv-terms'])
+    assert any('auto:uv-terms 已过期' in p for p in probs), probs
+    n, skipped = docgen.write(root, only=['uv-terms'])
+    assert n == 1 and not skipped, (n, skipped)
+    probs, _ = docgen.check(root, only=['uv-terms'])
+    assert probs == [], probs

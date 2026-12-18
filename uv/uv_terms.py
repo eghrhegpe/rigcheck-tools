@@ -321,21 +321,26 @@ def undocumented(api, keys):
     return sorted(k for k in keys if not documented(k))
 
 
+def _cell(x):
+    """markdown 表格单元格转义：公式里的 `|area2|` 这种绝对值竖线会把列切断（实测一行 10 个 |）。"""
+    return str(x).replace("|", "\\|")
+
+
 def to_markdown():
-    """生成 markdown 表（贴 docs/017-GLOSSARY.md §十二）。"""
+    """生成 markdown 表（docs/017-GLOSSARY.md §十二 的生成块 auto:uv-terms 真源）。"""
     lines = ["| 规范名 | 中文 | 单位 | 阶段 | 公式 / 口径 | 代码位置 | 坑 |",
              "|---|---|---|---|---|---|---|"]
     for name, s in METRICS.items():
         lines.append("| `{n}` | {zh} | {u} | {st} | {f} | `{src}` | {note} |".format(
-            n=name, zh=s["zh"], u=s["unit"], st=s["stage"], f=s["formula"],
-            src=s["source"].replace("|", "/"), note=s.get("note", "")))
+            n=name, zh=_cell(s["zh"]), u=_cell(s["unit"]), st=_cell(s["stage"]),
+            f=_cell(s["formula"]), src=_cell(s["source"]), note=_cell(s.get("note", ""))))
     lines.append("")
     lines.append("**禁用/易混别名**")
     lines.append("")
     lines.append("| 别写 | 改写为 | 理由 |")
     lines.append("|---|---|---|")
     for a, (t, why) in ALIASES.items():
-        lines.append(f"| {a} | `{t}` | {why} |")
+        lines.append(f"| {_cell(a)} | `{t}` | {_cell(why)} |")
     return "\n".join(lines)
 
 
