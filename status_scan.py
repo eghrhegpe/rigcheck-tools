@@ -1317,7 +1317,7 @@ def _collect_judgement(ctx):
             _stage_num = max(_stage_num, int(_m.group(1)))
     if _stage_num >= 4 and not isinstance(_checks.get("s3gate"), dict):
         flag("yellow", "S3GATE_NOT_FROZEN",
-             "已到 U2+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，"
+             "已到 U2+ 但 checks.s3gate 缺失——「G1 白模出口体检已过」没有机器证据，"
              "U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <基准件> "
              "--json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告"
              "（存量件普遍缺，属已知历史，不是坏件）")
@@ -1541,11 +1541,11 @@ def _collect_versions(ctx):
                 uj_rel = str(uj)
             _glb_rel = (v.get("dir") or f"{d.name}/绑定成品").replace("\\", "/")
             flag("yellow", "S5_UV_MISSING",
-                 f"S5 贴图件 {v['name']}.glb 无 UV 读数（岛数/texel 闸门未量过该件）："
+                 f"G2 贴图件 {v['name']}.glb 无 UV 读数（岛数/texel 闸门未量过该件）："
                  f"python _rigcheck\\glb_uv_peek.py \"{_glb_rel}/{v['name']}.glb\" --json \"{uj_rel}\"")
         elif (_vdir / f"{v['name']}.glb").is_file() and _mt(_vdir / f"{v['name']}.glb") > _mt(uj):
             rec["actions"].append(
-                f"S5 贴图件 {v['name']}.glb 比 UV 读数新：重导后重跑 glb_uv_peek（读数可能描述旧件）")
+                f"G2 贴图件 {v['name']}.glb 比 UV 读数新：重导后重跑 glb_uv_peek（读数可能描述旧件）")
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
 
@@ -1997,10 +1997,10 @@ def _collect_actions(ctx):
                     "生成件已标素材（素材.json），不走验收——出库前需删掉该标记重新过闸")
             else:
                 rec["actions"].append(
-                    "外来件未过闸门：S1 起验收（obj_peek / glb_gate），"
+                    "外来件未过闸门：G0/G1 起验收（G1 白模出口体检：obj_peek / glb_gate），"
                     f"或标为素材：python _rigcheck\\run.py material --asset {d.name}")
         elif objs:
-            rec["actions"].append("生成件已入库未绑定：S1 体检 → S2 绑骨（003-PIPELINE §S1/§S2）")
+            rec["actions"].append("生成件已入库未绑定：G1 白模出口体检 → 绑定 U1（docs/017 §一）")
         elif rec["views"]:
             # 有「*模型*」目录（哪怕里面是空的、或只剩预览图）说明生成件曾经存在 → 输入丢失；
             # 连模型目录都没有才是「从没生成过」。
