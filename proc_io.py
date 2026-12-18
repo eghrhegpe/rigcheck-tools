@@ -430,20 +430,72 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     return os.fspath(path)
 
 
+def git_argv(repo, *args, quote_path=False):
+    """git 子进程 argv 的唯一写法（纯 Python）：`git [-c core.quotepath=false] [-C repo] …`。
+
+    `repo=None` 表示用当前目录（CI 里 cwd 就是仓根，无需 -C）。
+    `quote_path=True` 关掉非 ASCII 路径的八进制引号化——**读文件名时必须开**：
+    不带 `-z` 时 `中.json` 会被写成 `"\344\270\255.json"`，后缀变成 `.json"`，
+    曾造成 490 条「未分类」假象（2026-12-01）。读文件名的调用请同时加 `-z`。
+    """
+    cmd = ["git"]
+    if quote_path:
+        cmd += ["-c", "core.quotepath=false"]
+    if repo is not None:
+        cmd += ["-C", os.fspath(repo)]
+    cmd += [str(a) for a in args]
+    return cmd
+
+
+def git_run(repo, *args, text=True, timeout=None, check=False, env=None, quote_path=False, **kwargs):
+    """git 子进程的唯一执行入口（argv 由 git_argv 构造，捕获口径同 run_capture）。"""
+    return run_capture(git_argv(repo, *args, quote_path=quote_path),
+                       timeout=timeout, check=check, env=env, text=text, **kwargs)
+
+
+def git_text(repo, *args, default=None, strip=True, timeout=None, env=None, quote_path=False):
+    """rc==0 时的 stdout（默认 strip）；rc≠0 / 起不来 / 超时 → default。
+
+    `default` 是调用方显式选的口径：给 `""` 表示「读不到当空」，给 None 表示「读不到要能分辨」。
+    """
+    import subprocess as _sp
+    try:
+        cp = git_run(repo, *args, timeout=timeout, env=env, quote_path=quote_path)
+    except (OSError, _sp.SubprocessError):
+        return default
+    if cp.returncode != 0:
+        return default
+    out = cp.stdout or ""
+    return out.strip() if strip else out
+
+
+def git_bytes(repo, *args, timeout=None, env=None, default=None, quote_path=False):
+    """同 git_text 但返回原始 bytes（`-z` 路径协议 / blob 内容不可先 decode）。"""
+    import subprocess as _sp
+    try:
+        cp = git_run(repo, *args, timeout=timeout, env=env, quote_path=quote_path, text=False)
+    except (OSError, _sp.SubprocessError):
+        return default
+    return cp.stdout if cp.returncode == 0 else default
+
+
+def git_status(repo, *args, timeout=None, env=None):
+    """→ (rc, stdout.strip())；进程起不来时 rc=-1，调用方据此分「git 说不行」与「git 没跑成」。"""
+    import subprocess as _sp
+    try:
+        cp = git_run(repo, *args, timeout=timeout, env=env)
+    except (OSError, _sp.SubprocessError):
+        return -1, ""
+    return cp.returncode, (cp.stdout or "").strip()
+
+
 def git_out(repo, *args, timeout=30):
     """git 只读取 stdout；失败/超时给空串。带 core.quotepath=false 双保险。
 
     读文件名必须由调用方加 -z：不带 -z 时非 ASCII 名会被引号化成
     "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
     """
-    import subprocess as _sp
-    try:
-        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
-                     capture_output=True, text=True, encoding="utf-8",
-                     errors="replace", timeout=timeout)
-    except (OSError, _sp.SubprocessError):
-        return ""
-    return cp.stdout if cp.returncode == 0 else ""
+    return git_text(repo, *args, default="", strip=False, timeout=timeout, quote_path=True)
 
 
 def record_cli_call(kind, name, invoke):

@@ -27,14 +27,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, git_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 
 def _git(root: Path, *args: str) -> bytes | None:
     try:
         r = run_capture(
-            ["git", "-C", str(root), *args],
+            git_argv(str(root), *args),
             timeout=120, text=False,
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )

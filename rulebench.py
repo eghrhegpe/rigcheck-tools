@@ -17,7 +17,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json, run_capture  # noqa: E402
+from proc_io import read_json, write_json, run_capture, git_argv  # noqa: E402
 
 import ast
 import os
@@ -224,13 +224,12 @@ def size_of(modname: str, attr: str):
 
 
 def first_commit_size(relpath: str, attr: str):
-    h = run_capture(["git", "-C", str(HERE), "log", "--diff-filter=A", "--format=%h",
-                        "--", relpath])
+    h = run_capture(git_argv(str(HERE), "log", "--diff-filter=A", "--format=%h", "--", relpath))
     shas = [x for x in h.stdout.split() if x]
     if not shas:
         return None
     sha = shas[-1]
-    old = run_capture(["git", "-C", str(HERE), "show", f"{sha}:{relpath}"])
+    old = run_capture(git_argv(str(HERE), "show", f"{sha}:{relpath}"))
     if old.returncode:
         return None
     try:

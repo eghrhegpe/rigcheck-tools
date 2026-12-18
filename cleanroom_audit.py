@@ -30,7 +30,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json, run_capture  # noqa: E402
+from proc_io import write_json, run_capture, git_argv  # noqa: E402
 
 import argparse
 import ast
@@ -107,8 +107,7 @@ def _py_files(root: str) -> tuple:
     `-c` 含 tracked、`-o` 含 untracked，正好是 A3 需要的盘面，且自动尊重 .gitignore。"""
     root = Path(root)
     try:
-        cp = run_capture(["git", "-C", str(root), "ls-files", "-z", "-co",
-                          "--exclude-standard", "--", "*.py"],
+        cp = run_capture(git_argv(str(root), "ls-files", "-z", "-co", "--exclude-standard", "--", "*.py"),
                          timeout=120, text=False)
         names = [n for n in (cp.stdout or b"").decode("utf-8", "ignore").split("\0") if n]
     except (OSError, subprocess.SubprocessError):
@@ -309,7 +308,7 @@ def _tracked(root: Path) -> set[str]:
     names: set[str] = set()
     for args in (["ls-tree", "-r", "--name-only", "HEAD"], ["ls-files"]):
         try:
-            cp = run_capture(["git", "-C", str(root), *args], timeout=60)
+            cp = run_capture(git_argv(str(root), *args), timeout=60)
         except (OSError, subprocess.SubprocessError):
             continue
         if cp.returncode == 0:

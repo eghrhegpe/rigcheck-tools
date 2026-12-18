@@ -20,7 +20,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, run_capture, write_json  # noqa: E402
+from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
 
 import json
 import re
@@ -102,8 +102,7 @@ def _tracked(root: Path) -> list:
     try:
         # 只数**已提交**的树（HEAD），不读 index：兄弟会话把重命名暂存但没提交时，
         # ls-files 会返回新路径，基线就写成「新布局」，而 CI 只看提交后的旧布局 → 对不上。
-        out = run_capture(["git", "-C", str(root), "ls-tree", "-r", "-z",
-                           "--name-only", "HEAD"], text=False, check=True).stdout
+        out = run_capture(git_argv(str(root), "ls-tree", "-r", "-z", "--name-only", "HEAD"), text=False, check=True).stdout
         names = [n for n in out.decode("utf-8", "replace").split("\0") if n.endswith(".py")]
         if names:
             return [root / n for n in names]
@@ -122,7 +121,7 @@ def _src(root: Path, rel: str) -> list:
     """
     import subprocess
     try:
-        out = run_capture(["git", "-C", str(root), "show", "HEAD:" + rel],
+        out = run_capture(git_argv(str(root), "show", "HEAD:" + rel),
                           text=False, check=True).stdout
         return out.decode("utf-8", "replace").splitlines()
     except (OSError, subprocess.SubprocessError):

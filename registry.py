@@ -18,7 +18,7 @@
 from __future__ import annotations
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, git_argv  # noqa: E402
 
 
 import subprocess
@@ -55,12 +55,12 @@ def tracked_rels(here, *, staged=False):
     if not staged and key in _TRACKED_CACHE:
         return _TRACKED_CACHE[key]
     try:
-        top = run_capture(["git", "-C", key, "rev-parse", "--show-toplevel"],
+        top = run_capture(git_argv(key, "rev-parse", "--show-toplevel"),
                           timeout=10, stderr=subprocess.DEVNULL, check=True).stdout.strip()
         if Path(top).resolve() != Path(key):
             return None
         view = ["ls-files", "-z", "--cached"] if staged else ["ls-tree", "-r", "-z", "--name-only", "HEAD"]
-        raw = run_capture(["git", "-C", key, *view],
+        raw = run_capture(git_argv(key, *view),
                           timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
         out = _catalog_scope(raw.split("\0"))
     except (OSError, subprocess.SubprocessError):
@@ -126,7 +126,7 @@ def tracked_test_stems(here):
     330 多个测试全数漏掉，`toollint/index` 于是打印「测试 0」——不是 0 个测试，是 0 个被看见。
     """
     try:
-        cp = run_capture(["git", "-C", str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", "tests"], timeout=10)
+        cp = run_capture(git_argv(str(here), "ls-tree", "-r", "HEAD", "--name-only", "--", "tests"), timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp is None or cp.returncode != 0:
@@ -142,8 +142,7 @@ def tracked_files(here, *pathspecs):
         # `-z` + `core.quotepath=false`：非 ASCII 文件名（如 `docs/1047-Δ表对照…`）默认会被
         # 转义成 `"docs/1047-\316\224…"`，拿去比对/查头部全失效（12-11 实测：INDEX 少 45 行，
         # 丢的正好是带中文/希腊字母的文档）。
-        cp = run_capture(["git", "-C", str(here), "-c", "core.quotepath=false",
-                             "ls-tree", "-r", "-z", "HEAD", "--name-only", "--", *pathspecs], timeout=30)
+        cp = run_capture(git_argv(str(here), "ls-tree", "-r", "-z", "HEAD", "--name-only", "--", *pathspecs, quote_path=True), timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp is None or cp.returncode != 0:
@@ -222,7 +221,7 @@ def script_paths(root=None):
 def _head_sha(here):
     """当前 HEAD（拿不到 → None）。只用于缓存键：HEAD 不变 → blob 内容不变。"""
     try:
-        cp = run_capture(["git", "-C", str(here), "rev-parse", "HEAD"], timeout=10, text=False)
+        cp = run_capture(git_argv(str(here), "rev-parse", "HEAD"), timeout=10, text=False)
     except (OSError, subprocess.SubprocessError):
         return None
     if cp.returncode != 0:
@@ -262,7 +261,7 @@ def tracked_texts(here, names):
         except (OSError, ValueError):
             cache_path = cache_path        # 缺失/坏掉都重算，不静默当命中
     try:
-        cp = run_capture(["git", "-C", str(here), "cat-file", "--batch"],
+        cp = run_capture(git_argv(str(here), "cat-file", "--batch"),
                          input="".join(f"HEAD:{n}\n" for n in names).encode(),
                          timeout=120, text=False)
     except (OSError, subprocess.SubprocessError):
@@ -389,7 +388,7 @@ def catalog_snapshot(here, *, staged=False, committed=False):
         out["n_scripts"] = len(expected)
         if staged or committed:
             spec = f":{CATALOG_NAME}" if staged else f"HEAD:{CATALOG_NAME}"
-            actual = run_capture(["git", "-C", str(here), "show", spec],
+            actual = run_capture(git_argv(str(here), "show", spec),
                                  timeout=10, stderr=subprocess.DEVNULL, check=True).stdout
         else:
             actual = (Path(here) / CATALOG_NAME).read_text(encoding="utf-8")

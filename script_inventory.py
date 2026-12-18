@@ -31,7 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from proc_io import read_json, run_capture, write_json  # noqa: E402
+from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
 import rigcheck_tools  # noqa: E402
 
 DOCS_016 = next((p for p in (HERE.parent / "docs" / "016-tool_index_2026-11-29.md",
@@ -257,7 +257,7 @@ def tree_inventory(root, files, tools):
 def write_tree(out):
     """Include new source files but exclude ignored dependencies and nested repos."""
     raw = run_capture(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py"],
+        git_argv(None, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py"),
         cwd=HERE, check=True, text=False).stdout
     files = [os.fsdecode(f) for f in raw.split(b"\0") if f and (HERE / os.fsdecode(f)).is_file()]
     rows = tree_inventory(HERE, files, rigcheck_tools.TOOLS)

@@ -34,7 +34,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from proc_io import write_json, run_capture  # noqa: E402
+from proc_io import write_json, run_capture, git_argv  # noqa: E402
 SKIP = {"__pycache__", ".git", "reports", "archive", "papers", "docs"}
 
 
@@ -163,7 +163,7 @@ def _git_env():
 
 
 def _uf_git(args, binary=False):
-    r = run_capture(["git", "-C", str(HERE)] + args, env=_git_env(), text=False)
+    r = run_capture(git_argv(str(HERE), *args), env=_git_env(), text=False)
     if r.returncode != 0:
         return None
     return r.stdout if binary else r.stdout.decode("utf-8", "replace")
@@ -196,7 +196,7 @@ def uf_index_sources():
     shas = sorted({sha for _, sha in recs})
     # 一次 cat-file --batch 取全部 blob：逐文件 `git show` 在 600 文件时约慢 20 倍。
     # **按字节切**：size 是字节数，先 decode 再按字符切会在中文注释处错位（实测丢成 0 站点）。
-    r = run_capture(["git", "-C", str(HERE), "cat-file", "--batch"],
+    r = run_capture(git_argv(str(HERE), "cat-file", "--batch"),
                     input=("\n".join(shas) + "\n").encode(), env=_git_env(), text=False)
     data, i, blobs = r.stdout, 0, {}
     while i < len(data):
@@ -259,7 +259,7 @@ def uf_fetch_texts(shas):
     """按 sha 批量取 blob 文本（一次 cat-file --batch；按字节切，不用字符切）。"""
     if not shas:
         return {}
-    r = run_capture(["git", "-C", str(HERE), "cat-file", "--batch"],
+    r = run_capture(git_argv(str(HERE), "cat-file", "--batch"),
                     input=("\n".join(shas) + "\n").encode(), env=_git_env(), text=False)
     data, i, out = r.stdout, 0, {}
     while i < len(data):
@@ -489,13 +489,12 @@ def uf_doc_text(path, index=False) -> str:
     p = Path(path)
     if not index:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
-    r = run_capture(["git", "-C", str(p.parent.resolve()),
-                        "rev-parse", "--show-toplevel"], env=_git_env())
+    r = run_capture(git_argv(str(p.parent.resolve()), "rev-parse", "--show-toplevel"), env=_git_env())
     if r.returncode != 0:
         return p.read_text(encoding="utf-8") if p.is_file() else ""
     root = Path(r.stdout.strip())
     rel = p.resolve().relative_to(root).as_posix()
-    idx = run_capture(["git", "-C", str(root), "show", ":" + rel], env=_git_env())
+    idx = run_capture(git_argv(str(root), "show", ":" + rel), env=_git_env())
     if idx.returncode != 0:
         return ""                            # 文档还没进 index：无从比对
     work = p.read_text(encoding="utf-8") if p.is_file() else ""

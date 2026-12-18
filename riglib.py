@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 from limb_geom import side_of
-from proc_io import git_out, read_json  # legacy import path
+from proc_io import git_out, read_json, run_capture, git_argv  # legacy import path
 
 
 def mesh_children(arm):
@@ -867,10 +867,9 @@ def git_run(repo, *args, timeout=30):
     """
     import subprocess as _sp
     try:
-        cp = _sp.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
-                     capture_output=True, text=True, encoding="utf-8",
-                     errors="replace", timeout=timeout)
-        return cp.returncode, (cp.stdout or "").strip(), (cp.stderr or "").strip()
+        r = run_capture(git_argv(str(repo), *args, quote_path=True), timeout=timeout,
+                        stderr=_sp.PIPE)
+        return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
     except (OSError, _sp.SubprocessError) as exc:
         return 127, "", str(exc)
 

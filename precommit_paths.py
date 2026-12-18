@@ -18,7 +18,7 @@
 """
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.abspath(__file__)))
-from proc_io import read_jsonl, run_capture  # noqa: E402
+from proc_io import read_jsonl, run_capture, git_argv  # noqa: E402
 import datetime
 import os
 import subprocess
@@ -29,7 +29,7 @@ LIST_GLOB = ".session_paths*"
 
 
 def staged_paths(repo: str) -> list:
-    r = run_capture(["git", "-C", repo, "diff", "--cached", "--name-only", "-z"])
+    r = run_capture(git_argv(repo, "diff", "--cached", "--name-only", "-z"))
     if r.returncode != 0:
         # 以前 check=True 只抛 CalledProcessError，git 的 stderr（索引锁/坏 index 等）全被吞掉
         raise RuntimeError(f"git diff --cached 失败（rc={r.returncode}）：{(r.stderr or '').strip()}")
@@ -122,7 +122,7 @@ def _log_skip(repo: str, reason: str, paths: list) -> None:
     日志不进库、不带路径以外信息；测试用 `PRECOMMIT_SKIP_LOG=/tmp/x.log` 重定向，避免污染真账。
     """
     try:
-        gd = run_capture(["git", "-C", repo, "rev-parse", "--git-dir"]).stdout.strip()
+        gd = run_capture(git_argv(repo, "rev-parse", "--git-dir")).stdout.strip()
         if not gd:
             return
         log = os.environ.get("PRECOMMIT_SKIP_LOG") or os.path.join(repo, gd, "precommit_skips.log")
@@ -149,7 +149,7 @@ def _entry_neg_re():
 
 def _added_lines(repo: str, path: str) -> list:
     """单个 staged 文件的 `+` 行（带新文件行号）。-U0 只给变化行，够判「本次引入」。"""
-    r = run_capture(["git", "-C", repo, "diff", "--cached", "-U0", "--no-color", "--", path])
+    r = run_capture(git_argv(repo, "diff", "--cached", "-U0", "--no-color", "--", path))
     out, lineno = [], None
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("@@"):

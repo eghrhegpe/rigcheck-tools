@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, git_argv  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 def table(root: Path = HERE) -> dict:
     """→ {stem: 族内相对路径}，只收「根上没有、族目录里有」的 .py。"""
     try:
-        out = run_capture(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "HEAD"],
+        out = run_capture(git_argv(str(root), "ls-tree", "-r", "--name-only", "HEAD"),
                           text=False, check=True).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return {}

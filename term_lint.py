@@ -36,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
-from proc_io import read_json_dict, write_json, run_capture  # noqa: E402
+from proc_io import read_json_dict, write_json, run_capture, git_argv  # noqa: E402
 
 BASELINE_PATH = HERE / "termlint_baseline.json"
 
@@ -149,7 +149,7 @@ def _in_scope(rel: str) -> bool:
 
 
 def _git(root: Path, *args: str) -> str:
-    r = run_capture(["git", "-C", str(root), *args])
+    r = run_capture(git_argv(str(root), *args))
     return r.stdout or ""
 
 

@@ -51,7 +51,7 @@ def head(root: Path) -> str | None:
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, git_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 
@@ -62,9 +62,9 @@ def file_sha256(path: Path) -> str | None:
 def rev_sha256(root: Path, rel: str, rev: str) -> str | None:
     """`rev` 可为 HEAD / `:path`（index 写法由调用方给 `--cached`）。"""
     if rev == ":index":
-        b = run_capture(["git", "-C", str(root), "show", ":" + rel], text=False)
+        b = run_capture(git_argv(str(root), "show", ":" + rel), text=False)
     else:
-        b = run_capture(["git", "-C", str(root), "show", "%s:%s" % (rev, rel)], text=False)
+        b = run_capture(git_argv(str(root), "show", "%s:%s" % (rev, rel)), text=False)
     if b.returncode != 0:
         return None
     return hashlib.sha256(b.stdout).hexdigest()
@@ -154,7 +154,7 @@ def corpus(root: Path, patterns: list[str]) -> list[str]:
 @lru_cache(maxsize=8192)
 def _repo_of_dir(d: str) -> str | None:
     """按**目录**缓存仓根：`provenance.probe` 一次要跑三条 git，566 个文件逐个问会拖到分钟级。"""
-    b = run_capture(["git", "-C", d, "rev-parse", "--show-toplevel"], text=False)
+    b = run_capture(git_argv(d, "rev-parse", "--show-toplevel"), text=False)
     if b.returncode != 0:
         return None
     return b.stdout.decode("utf-8", "replace").strip() or None
@@ -193,14 +193,14 @@ def _oids_git(root: Path, rels: list[str], mode: str) -> dict:
             except ValueError:
                 sub.append(rel)
         if mode == "index":
-            b = run_capture(["git", "-C", str(repo), "ls-files", "-s", "--"] + sub, text=False)
+            b = run_capture(git_argv(str(repo), "ls-files", "-s", "--", *sub), text=False)
             got = {}
             for line in b.stdout.decode("utf-8", "replace").splitlines():
                 parts = line.split("\t")
                 if len(parts) == 2:
                     got[parts[1]] = parts[0].split()[1]
         else:
-            b = run_capture(["git", "-C", str(repo), "ls-tree", "-r", "HEAD", "--"] + sub, text=False)
+            b = run_capture(git_argv(str(repo), "ls-tree", "-r", "HEAD", "--", *sub), text=False)
             got = {}
             for line in b.stdout.decode("utf-8", "replace").splitlines():
                 meta, _, path = line.partition("\t")
@@ -220,8 +220,7 @@ def _oids_worktree(root: Path, rels: list[str]) -> dict:
         if not repo:
             continue
         repo = Path(repo)
-        b = run_capture(["git", "-C", str(repo), "hash-object", "--"] +
-                        [str(Path(root) / rel) for rel in group], text=False)
+        b = run_capture(git_argv(str(repo), "hash-object", "--", *[str(Path(root) / rel) for rel in group]), text=False)
         for rel, oid in zip(group, b.stdout.decode("utf-8", "replace").split()):
             out[rel] = oid
     return out

@@ -21,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, git_argv  # noqa: E402
 from core import cli
 
 import argparse
@@ -123,7 +123,7 @@ def md5(s):
 def build_worktree(path):
     if os.path.isdir(os.path.join(path, ".git")) or os.path.isfile(os.path.join(path, ".git")):
         return path
-    run_capture(["git", "-C", ROOT, "worktree", "add", "--detach", path, "HEAD"], check=True)
+    run_capture(git_argv(ROOT, "worktree", "add", "--detach", path, "HEAD"), check=True)
     return path
 
 
@@ -216,7 +216,7 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
         try:
             return _one(f)
         except Exception as e:                       # noqa: BLE001  单个文件炸不能带走整批
-            run_capture(["git", "-C", tree(0), "checkout", "--", f])
+            run_capture(git_argv(tree(0), "checkout", "--", f))
             return (f, False, "异常: %s: %s" % (type(e).__name__, str(e)[:80]))
 
     def _one(f):
@@ -247,10 +247,10 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
             verdictify.ROOT = old_root
         cc = run_capture([sys.executable, "-m", "py_compile", tp])
         if cc.returncode != 0:
-            run_capture(["git", "-C", t, "checkout", "--", f])
+            run_capture(git_argv(t, "checkout", "--", f))
             return (f, False, "编译失败")
         new = run_one(t, f, timeout)
-        run_capture(["git", "-C", t, "checkout", "--", f])
+        run_capture(git_argv(t, "checkout", "--", f))
         if not new:
             return (f, False, "转换后跑不起来")
         (brc, bout), _ = base
@@ -284,7 +284,7 @@ def ab(wt, files, timeout):
         base = run_one(wt, f, timeout)
         shutil.copy2(os.path.join(ROOT, f), os.path.join(wt, f))
         new = run_one(wt, f, timeout)
-        run_capture(["git", "-C", wt, "checkout", "--", f])
+        run_capture(git_argv(wt, "checkout", "--", f))
         if not base or not new:
             print("SKIP %-40s 跑不起来" % f); bad += 1; continue
         (brc, bout), _ = base

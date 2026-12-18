@@ -17,7 +17,7 @@ deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固�
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, git_argv  # noqa: E402
 
 import argparse
 import contextlib
@@ -3173,7 +3173,7 @@ def cmd_table(a) -> int:
 def _pending_docs(root: Path) -> list:
     """盘上相对 HEAD 有改动/新增的 docs 文稿（只用于提示两遍陷阱，不参与渲染）。"""
     try:
-        out = run_capture(["git", "-C", str(root), "status", "--porcelain", "--", "docs"],
+        out = run_capture(git_argv(str(root), "status", "--porcelain", "--", "docs"),
                           timeout=20, text=False).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return []

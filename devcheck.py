@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, git_argv  # noqa: E402
 
 import argparse
 import json
@@ -61,13 +61,13 @@ def repo_state(path):
     if not path.is_dir():
         return None
     try:
-        root = run(["git", "rev-parse", "--show-toplevel"], path)
+        root = run(git_argv(None, "rev-parse", "--show-toplevel"), path)
         if root.returncode or Path(root.stdout.strip()).resolve() != path.resolve():
             return None
-        sha = run(["git", "rev-parse", "--verify", "HEAD"], path)
+        sha = run(git_argv(None, "rev-parse", "--verify", "HEAD"), path)
         # 不刷新索引；预检不改变其他会话的工作状态。
-        status = run(["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"], path)
-        shallow = run(["git", "rev-parse", "--is-shallow-repository"], path)
+        status = run(git_argv(None, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"), path)
+        shallow = run(git_argv(None, "rev-parse", "--is-shallow-repository"), path)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if any(p.returncode for p in (sha, status, shallow)):

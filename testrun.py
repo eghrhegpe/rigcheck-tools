@@ -84,7 +84,7 @@ DEFAULT_HEAVY = (
 # 这是「性能断言与并行不兼容」的分类，不是「它红了所以躲开它」。
 WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
 sys.path.insert(0, str(ROOT))
-from proc_io import write_json, read_json, run_capture  # noqa: E402
+from proc_io import write_json, read_json, run_capture, git_argv  # noqa: E402
 
 
 def _load(path):
@@ -573,7 +573,7 @@ def staged_tests():
 
     提交期只跑这些：全量 296 文件要 3-4 分钟，塞进钩子只会被人 SKIP 掉。
     """
-    cp = run_capture(["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"], cwd=ROOT)
+    cp = run_capture(git_argv(None, "diff", "--cached", "--name-only", "--diff-filter=ACM"), cwd=ROOT)
     stems = [Path(x).stem for x in cp.stdout.split() if x.endswith(".py")]
     out = []
 

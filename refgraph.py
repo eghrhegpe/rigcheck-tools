@@ -14,7 +14,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json, run_capture  # noqa: E402
+from proc_io import write_json, run_capture, git_argv  # noqa: E402
 
 import ast
 import json
@@ -144,7 +144,7 @@ def _days_since(name: str) -> int:
     import datetime as _dt
     import subprocess
     try:
-        s = run_capture(["git", "log", "-1", "--format=%cs", "--", name], cwd=HERE).stdout.strip()
+        s = run_capture(git_argv(None, "log", "-1", "--format=%cs", "--", name), cwd=HERE).stdout.strip()
         if not s:
             return 0
         return (_dt.date.today() - _dt.date.fromisoformat(s)).days
