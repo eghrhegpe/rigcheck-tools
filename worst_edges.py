@@ -14,7 +14,6 @@ R43-F7：`--out` 机读出口。此前唯一出口是 print，run.py 的 DIGEST 
 （R9-F2 收敛清单里漏掉的第 19 处变体；本变体不认纯开关、`--deg -45` 会吃掉负号）。
 """
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -26,7 +25,7 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 from riglib import (clear_pose, edge_lengths, fk_mode, mesh_children, rest_arrays,  # noqa: E402
                     neutralize_double_deform, pick_armature, world_co as _world_co)
 from rigcheck_util import write_json, edge_delta_mm, gate_mm, parse_kv_argv  # noqa: E402
-from core.control_chain import copy_transforms_chain  # noqa: E402
+from core.control_chain import control_candidates  # noqa: E402
 
 WORST_EDGES_REV = 1   # 判据版本（随 --out 读数固化，R43-F7）
 
@@ -36,17 +35,6 @@ def args():
     return (kv.get("bone", "chest"), kv.get("axis", "X"),
             float(kv.get("deg", 15)), int(kv.get("top", 8)),
             kv.get("out"), "quiet" in kv, "pure-weights" in kv, "via-controls" in kv)
-
-
-def control_chain(arm, bone_name, depth=4):
-    """沿 Copy Transforms 的 subtarget 上溯，找「真正能摆动的控制骨」。
-
-    Rigify 结构里 DEF 骨被 tweak 骨接管，tweak 又被 MCH/控制骨接管；直接写 DEF 骨的
-    rotation_euler 会被约束覆盖（2026-12-05 实测：丛雨 25 根 DEF 骨全 blocked）。
-    这里只做一件事：把「谁驱动我」这条链拉出来，交给调用方逐个试摆，
-    谁能真的让目标骨移动就用谁——不猜命名，不写死 rigify 规则。
-    """
-    return copy_transforms_chain(arm, bone_name, depth)
 
 
 def main():
@@ -132,26 +120,10 @@ def main():
         # 控制骨口径：沿 Copy Transforms 链逐个试摆，以「目标 DEF 骨真的动了」为准。
         # 与 --pure-weights 的区别：约束还活着（Stretch To 的拉伸也在），读数更接近交付姿态，
         # 但摆动的是控制骨，轴是**控制骨**的轴，不能和 DEF 骨轴的读数混着比。
-        # 控骨命名（Rigify 惯例）：DEF-upper_arm.L → upper_arm_fk.L；DEF-spine.001 → spine_fk.001
-        base = bone_name
-        for pre in ("DEF-", "ORG-", "MCH-"):
-            if base.startswith(pre):
-                base = base[len(pre):]
-                break
-        # 命名映射要认三种尾巴：`.L/.R`（upper_arm.L → upper_arm_fk.L）、
-        # 三位序号（spine.001 → spine_fk.001）、无尾巴（spine → spine_fk）。
-        # 早期只处理「序号」一种，导致小春那套无 DEF- 前缀的骨架 67 根骨全判不可摆。
-        m = re.match(r"^(.*?)(\.(?:L|R|\d{3}))?$", base)
-        stem, tail = (m.group(1), m.group(2) or "") if m else (base, "")
-        cands = [stem + "_fk" + tail]
-        if tail and tail not in (".L", ".R"):
-            cands.append(stem + "_fk")
-        cands = [c for c in cands if c in arm.pose.bones] + control_chain(arm, bone_name) + [bone_name]
-        seen = []
-        for c in cands:
-            if c not in seen:
-                seen.append(c)
-        cands = seen
+        # 控骨命名（Rigify 惯例）+ Copy Transforms 上溯链；共享入口 core.control_chain。
+        cands = control_candidates(arm, bone_name)
+        if bone_name not in cands:
+            cands.append(bone_name)
         # Rigify 的 IK_FK 开关：0=IK（FK 控制骨被断开，摆它整套不动），1=FK。
         # 今天在盘的 8 件都是 0.0（实测丛雨），所以「摆 FK 没反应」不是坏骨，是模式不对。
         switched = sorted(p3.name for p3 in arm.pose.bones

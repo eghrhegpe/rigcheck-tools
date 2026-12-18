@@ -13,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.topo import components  # noqa
+from core.mesh_scan import count_welded_shells  # noqa: E402
 
 
 def main():
@@ -62,13 +63,7 @@ def main():
             lab, sz = components(n_u, Ew)
             lab = lab[inv]
             valid = int(sum(1 for x in sz if x >= 10))
-            welded = 0
-            for c, s in enumerate(sz):
-                if s < 200:
-                    continue
-                m = lab == c
-                if d[m].max() > 0.25 and d[m].min() < 0.05:
-                    welded += 1
+            welded = count_welded_shells(lab, sz, d)
             row.update(verts=n, polys=len(F), objs=1, H=round(H, 4),
                        uv=bool(nvt > 0), uv_islands=-1,
                        uniq_pos=n_u, seam_dup=int(n - n_u),

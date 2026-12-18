@@ -12,19 +12,19 @@
 import bpy, sys, os, json
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
+from core.uv_island import islands as uv_islands  # noqa
+from core.topo import components  # noqa
+from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.mesh_scan import count_welded_shells, mesh_edges  # noqa: E402
+
 A = _argv()
 lst_p = A[A.index("--list") + 1]
 out_p = A[A.index("--out") + 1]
 skip = int(A[A.index("--skip") + 1]) if "--skip" in A else 0
 uv_cap = int(A[A.index("--uv-cap") + 1]) if "--uv-cap" in A else 120000
 no_isl = "--no-uv-islands" in A
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.cli import payload as _argv  # noqa: E402
-from core.uv_island import islands as uv_islands  # noqa
-from core.topo import components  # noqa
-from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
-from core.mesh_scan import mesh_edges  # noqa: E402
 
 paths = [l.strip() for l in open(lst_p, encoding="utf-8") if l.strip()]
 fh = open(out_p, "a", encoding="utf-8")
@@ -99,13 +99,7 @@ for pi, p in enumerate(paths):
         valid = int(sum(1 for x in sz if x >= 10))
         debris = int(len(sz) - valid)   # 焊接后真实碎屑（<10 顶点的独立壳）
         d = np.abs(P[:, lat] - clat) / H
-        welded = 0
-        for c, s in enumerate(sz):
-            if s < 200:
-                continue
-            m = lab == c
-            if d[m].max() > 0.25 and d[m].min() < 0.05:
-                welded += 1
+        welded = count_welded_shells(lab, sz, d)
 
         row.update(verts=n, polys=polys, objs=len(objs), H=round(H, 4),
                    uv=bool(uvlayers), uv_islands=int(nis),

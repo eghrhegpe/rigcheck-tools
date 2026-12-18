@@ -114,3 +114,19 @@ def mesh_dom_scan(ob):
     names = group_names(ob)
     dom = dominant(names, me.vertices)
     return me, n, co, ed, names, dom
+
+
+def count_welded_shells(lab, sizes, d, min_vertices=200, hi=0.25, lo=0.05):
+    """统计「跨中轴焊死」壳数：壳顶点数 ≥ min_vertices 且 d 同时出现 > hi 与 < lo。
+
+    口径与 atlas_batch/obj_scan 的 welded_shells 字段一致；lab/sizes 来自 components，
+    d 是顶点到中轴的归一化距离。
+    """
+    welded = 0
+    for c, s in enumerate(sizes):
+        if s < min_vertices:
+            continue
+        m = lab == c
+        if d[m].max() > hi and d[m].min() < lo:
+            welded += 1
+    return welded
