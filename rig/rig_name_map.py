@@ -14,8 +14,9 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import sys, json, re, argparse
+import sys, re, argparse
 from rigcheck_util import write_json  # noqa: E402
+import glbchunk  # noqa: E402
 
 CANON = {   # 各族"标准名"，优先于家族正则：改名半途时旧名不得抢槽
  "hips": ["hips", "Hips", "下半身", "センター"], "spine": ["spine", "Spine", "上半身"],
@@ -94,13 +95,7 @@ def coverage(m):
 
 
 def glb_joints(path):
-    import struct
-    data = open(path, "rb").read(); off = 12
-    while off < len(data):
-        clen, ctype = struct.unpack_from("<II", data, off); off += 8
-        chunk = data[off:off + clen]; off += clen
-        if ctype == 0x4E4F534A:
-            j = json.loads(chunk.decode("utf-8")); break
+    j = glbchunk.load(path)[0]
     names = [n.get("name", "") for n in j.get("nodes", [])]
     joints = []
     for s in j.get("skins", []):

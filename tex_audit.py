@@ -43,6 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from proc_io import read_json  # noqa: E402
+import glbchunk  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, repo_rel, write_json  # noqa: E402
 
 REV = "texaudit=1"
@@ -154,18 +155,15 @@ def glb_parts(path: Path, budget: int = 200 * 1024 * 1024):
         return None
     if len(data) < 12 or data[:4] != b"glTF":
         return None
-    doc, binchunk, off = None, None, 12
-    while off + 8 <= len(data):
-        clen, ctype = struct.unpack("<I4s", data[off:off + 8])
-        body = data[off + 8:off + 8 + clen]
-        if ctype == b"JSON":
+    doc, binchunk = None, None
+    for ctype, body in glbchunk.iter_chunks(data):
+        if ctype == glbchunk.CHUNK_JSON:
             try:
                 doc = json.loads(body)
             except ValueError:
                 return None
-        elif ctype == b"BIN\x00":
+        elif ctype == glbchunk.CHUNK_BIN:
             binchunk = body
-        off += 8 + clen
     if doc is None:
         return None
     return doc, binchunk

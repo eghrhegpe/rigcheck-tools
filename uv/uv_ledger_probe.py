@@ -28,7 +28,6 @@
 from __future__ import annotations
 import argparse
 import json
-import struct
 import sys
 from pathlib import Path
 
@@ -36,6 +35,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+import glbchunk  # noqa: E402
 from seam.seam_real_probe import DIST  # noqa: E402
 from texture_structure_probe import island_labels  # noqa: E402
 
@@ -49,18 +49,9 @@ GRID = 256
 def _glb_json(path: str) -> dict | None:
     """读 GLB 的 JSON chunk（不解二进制）。"""
     try:
-        with open(path, "rb") as f:
-            data = f.read()
-        ln = struct.unpack("<I", data[8:12])[0]
-        off = 12
-        while off < ln:
-            clen, ctype = struct.unpack("<II", data[off:off + 8])
-            if ctype == 0x4E4F534A:
-                return json.loads(data[off + 8:off + 8 + clen].decode("utf-8"))
-            off += 8 + clen
+        return glbchunk.load(path)[0]
     except Exception:
         return None
-    return None
 
 
 def material_facts(js: dict | None) -> dict:
