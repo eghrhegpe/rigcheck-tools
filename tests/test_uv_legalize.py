@@ -1021,6 +1021,210 @@ def test_whole_atlas_audit_fast_precheck_matches_full_audit():
     print('OK whole_atlas_audit_fast_precheck_matches_full_audit', R_fast['bad_charts'], R_fast['whole_pairs'])
 
 
+def _tri_arrays_reference(VT, F, FT, groups):
+    """旧逐面循环参考实现（r10 之前版本），用于对拍 _tri_arrays 的向量化快路径。"""
+    v0 = []; v1 = []; v2 = []; gi = []; fa = []
+    for ci, faces in enumerate(groups):
+        for fi in faces:
+            fi = int(fi)
+            ft = [int(t) for t in FT[fi]]
+            for k in range(1, len(ft) - 1):
+                v0.append(ft[0]); v1.append(ft[k]); v2.append(ft[k + 1])
+                gi.append(ci); fa.append(fi)
+    if not v0:
+        return np.zeros((0, 3, 2)), np.zeros(0, np.int64), np.zeros(0, np.int64)
+    idx = np.stack([np.asarray(v0, np.int64), np.asarray(v1, np.int64), np.asarray(v2, np.int64)], 1)
+    A = np.asarray(VT, float)[idx]
+    a2 = ((A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1])
+          - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]))
+    keep = np.abs(a2) > 2e-12
+    return A[keep], np.asarray(gi, np.int64)[keep], np.asarray(fa, np.int64)[keep]
+
+
+def test_tri_arrays_fast_path_matches_loop():
+    rng = np.random.RandomState(21)
+    VT = rng.rand(40, 2) * 2.0
+    # 等长三角（含退化面积 0 应被过滤）+ 四边形混合行（走回退）
+    F_tri = [[0, 1, 2], [2, 1, 3], [4, 4, 5], [6, 7, 8], [8, 7, 9]]
+    FT_tri = [[0, 1, 2], [2, 1, 3], [4, 4, 5], [6, 7, 8], [8, 7, 9]]
+    cases = [
+        (np.asarray(F_tri, np.int64), np.asarray(FT_tri, np.int64), 'int2d'),
+        (np.array(F_tri, dtype=object), np.array(FT_tri, dtype=object), 'obj'),
+    ]
+    for F, FT, tag in cases:
+        groups = [[0, 1], [2], [3, 4]]
+        A1, g1, f1 = LG._tri_arrays(VT, F, FT, groups)
+        A0, g0, f0 = _tri_arrays_reference(VT, F, FT, groups)
+        assert np.array_equal(A1, A0) and np.array_equal(g1, g0) and np.array_equal(f1, f0), tag
+    casestri = cases[0]
+    # 不等长多边形行：整表转换失败 → 回退旧循环，仍须逐元素一致
+    Fq_rows = [[0, 1, 2, 3], [4, 5, 6]]
+    FTq_rows = [[0, 1, 2, 3], [4, 5, 6]]
+    Fq = np.empty(2, dtype=object); FTq = np.empty(2, dtype=object)
+    for i in range(2):
+        Fq[i] = list(Fq_rows[i]); FTq[i] = list(FTq_rows[i])
+    groups = [[0], [1]]
+    A1, g1, f1 = LG._tri_arrays(VT, Fq, FTq, groups)
+    A0, g0, f0 = _tri_arrays_reference(VT, Fq, FTq, groups)
+    assert np.array_equal(A1, A0) and np.array_equal(g1, g0) and np.array_equal(f1, f0)
+    # 空 groups
+    A1, g1, f1 = LG._tri_arrays(VT, cases[0][0], cases[0][1], [])
+    assert A1.shape == (0, 3, 2) and len(g1) == 0 and len(f1) == 0
+    print('OK tri_arrays_fast_path_matches_loop', A1.shape)
+
+
+def test_pair_overlap_vectorized_matches_scalar_loop():
+    rng = np.random.RandomState(22)
+
+    def ref_pair(ta, tb, area_tol=1e-12, eps=1e-12):
+        n = 0; s = 0.0
+        for a in ta:
+            amin, amax = a.min(0), a.max(0)
+            for b in tb:
+                if (b[:, 0].max() < amin[0] - eps or b[:, 0].min() > amax[0] + eps
+                        or b[:, 1].max() < amin[1] - eps or b[:, 1].min() > amax[1] + eps):
+                    continue
+                ok, ar = inj.tri_positive_overlap(a, b, area_tol=area_tol, eps=eps)
+                if ok:
+                    n += 1; s += ar
+        return n, s
+
+    def rand_tris(k, cx, cy, rad=0.12):
+        out = []
+        for _ in range(k):
+            ang = rng.rand(3) * 6.2831853; rr = 0.01 + rad * rng.rand(3)
+            out.append(np.stack([cx + rr * np.cos(ang), cy + rr * np.sin(ang)], 1))
+        return out
+
+    for trial in range(6):
+        cx, cy = rng.rand(2) * 0.5
+        ta = rand_tris(7, cx, cy, 0.25); tb = rand_tris(9, cx + 0.07 * rng.rand(), cy + 0.07 * rng.rand(), 0.25)
+        n1, s1 = LG._pair_overlap(ta, tb, area_tol=1e-12, eps=1e-12)
+        n0, s0 = ref_pair(ta, tb)
+        assert n1 == n0 and abs(s1 - s0) < 1e-12, (trial, n1, n0, s1, s0)
+    # 纯接触（共边/共点）应为 0
+    a = [np.array([[0, 0], [1, 0], [0, 1]], float)]
+    b = [np.array([[1, 0], [1, 1], [0, 1]], float)]
+    assert LG._pair_overlap(a, b) == (0, 0.0)
+    assert LG._pair_overlap([], b) == (0, 0.0) and LG._pair_overlap(a, []) == (0, 0.0)
+    print('OK pair_overlap_vectorized_matches_scalar_loop')
+
+
+def test_occupancy_index_ids_cached_and_export_templates_reuse():
+    from unittest import mock
+    V = []; VT = []; F = []; FT = []
+    for (x0, y0) in ((0.1, 0.1), (0.5, 0.3), (0.7, 0.7)):
+        b = len(V); bt = len(VT)
+        for dx, dy in ((0, 0), (.15, 0), (.15, .12), (0, .12)):
+            V.append([x0 + dx, y0 + dy, 0.0]); VT.append([x0 + dx, y0 + dy])
+        F += [[b, b + 1, b + 2], [b, b + 2, b + 3]]; FT += [[bt, bt + 1, bt + 2], [bt, bt + 2, bt + 3]]
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    R = 128
+    calls = []
+    orig = LG._chart_uv_ids
+
+    def counting(F2, FT2, faces):
+        calls.append(tuple(int(x) for x in faces))
+        return orig(F2, FT2, faces)
+
+    with mock.patch.object(LG, '_chart_uv_ids', side_effect=counting):
+        idx = LG._ChartOccupancyIndex(VT, F, FT, groups, R)
+        assert len(calls) == len(groups), ('构造阶段 id 应每 chart 只算一次', len(calls), len(groups))
+        calls.clear()
+        cache = idx.export_templates(VT)
+        assert len(calls) == 0, ('export_templates 不应重算 ids', len(calls))
+        calls.clear()
+        idx.rebuild(0, VT, F, FT, groups)
+        assert len(calls) == 0, ('rebuild 应复用缓存 ids', len(calls))
+        calls.clear()
+        VTs = VT.copy(); VTs[:, 0] += 0.01
+        idx_c = LG._ChartOccupancyIndex(VTs, F, FT, groups, R, cached_templates=cache)
+        assert len(calls) == len(groups), ('缓存模板构造仍每 chart 一次 ids', len(calls), len(groups))
+    # 缓存模板结果与全新构造一致
+    idx_ref = LG._ChartOccupancyIndex(VTs, F, FT, groups, R)
+    assert idx_c.anchors == idx_ref.anchors and np.array_equal(idx_c.counts, idx_ref.counts)
+    print('OK occupancy_index_ids_cached_and_export_templates_reuse')
+
+
+def test_canonicalize_whole_negative_charts_vectorized_matches_loop():
+    V, VT, F, FT = _square_mesh([(0.05, 0.05, .2), (0.35, 0.05, .2), (0.65, 0.05, .2), (0.05, 0.45, .2)])
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    VT2 = VT.copy()
+    # 把 #1 整岛镜像成负、#2 单面翻负（整 chart 总面积仍可能为正），其余保持
+    ids1 = sorted({int(t) for fi in groups[1] for t in FT[fi]})
+    VT2[ids1, 0] = VT2[ids1, 0].min() + VT2[ids1, 0].max() - VT2[ids1, 0]
+
+    def ref(VT0):
+        VTc = np.array(VT0, float, copy=True); mir = []
+        for ci, faces in enumerate(groups):
+            if LG._chart_signed_uv_area(VTc, F, FT, faces) < 0.0:
+                VTc = LG.mirror_chart_uv(VTc, F, FT, faces, axis=0); mir.append(ci)
+        return VTc, mir
+
+    VT_ref, mir_ref = ref(VT2)
+    VT_got, mir_got = LG.canonicalize_whole_negative_charts(V, VT2, F, FT, groups=groups)
+    assert mir_got == mir_ref and len(mir_got) >= 1, (mir_got, mir_ref)
+    assert np.array_equal(VT_got, VT_ref), np.abs(VT_got - VT_ref).max()
+    # groups=None 路径也一致
+    VT_g2, mir_g2 = LG.canonicalize_whole_negative_charts(V, VT2, F, FT)
+    assert mir_g2 == mir_ref and np.array_equal(VT_g2, VT_ref)
+    print('OK canonicalize_whole_negative_charts_vectorized_matches_loop', mir_got)
+
+
+def test_find_cross_chart_overlaps_uses_cross_mode_and_matches_reference():
+    from unittest import mock
+    # 5 chart 方形网格，把 #2 平移到 #0 上制造跨图重叠，再翻转 #1 制造图内重叠
+    V, VT, F, FT = _square_mesh([(0.05, 0.05, .2), (0.35, 0.05, .2), (0.65, 0.05, .2), (0.05, 0.45, .2), (0.35, 0.45, .2)])
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    ids2 = sorted({int(t) for fi in groups[2] for t in FT[fi]})
+    VT2 = VT.copy()
+    d0 = VT[sorted({int(t) for fi in groups[0] for t in FT[fi]})].mean(0) - VT[ids2].mean(0)
+    VT2[ids2] += np.array([d0[0] + 0.02, d0[1] + 0.01])
+    FT2 = FT.copy(); FT2[3] = list(FT2[3])[::-1]  # 图内翻面
+    groups2 = inj.chart_groups_from_corners(F, FT2, list(range(len(F))))
+    A, gi, _fa = LG._tri_arrays(VT2, F, FT2, groups2)
+    ref_pairs, _a, _b = inj.find_overlaps_arrays(A)
+    exp = sorted((int(gi[a]), int(gi[b]), float(ar)) for a, b, ar in ref_pairs if int(gi[a]) != int(gi[b]))
+    modes = []
+    orig = inj.find_overlaps_arrays
+
+    def spy(*args, **kwargs):
+        modes.append(kwargs.get('pair_mode'))
+        return orig(*args, **kwargs)
+
+    with mock.patch.object(inj, 'find_overlaps_arrays', side_effect=spy):
+        got = LG.find_cross_chart_overlaps(VT2, F, FT2, groups2)
+    assert modes == ['cross'], modes
+    assert sorted((int(a), int(b), float(ar)) for a, b, ar in got) == exp
+    assert len(exp) >= 1, len(exp)
+    print('OK find_cross_chart_overlaps_uses_cross_mode_and_matches_reference', len(exp))
+
+
+def test_repair_fast_mask_requests_same_chart_overlap_mode():
+    from unittest import mock
+    V, VT, F, FT = _square_mesh([(0.05, 0.05, .2), (0.35, 0.05, .2)])
+    modes = []
+    orig = inj.find_overlaps_arrays
+
+    def spy(*args, **kwargs):
+        modes.append(kwargs.get('pair_mode', 'all'))
+        return orig(*args, **kwargs)
+
+    with mock.patch.object(inj, 'find_overlaps_arrays', side_effect=spy):
+        LG._charts_fast_legal_mask(V, VT, F, FT, inj.chart_groups_from_corners(F, FT, [0, 1]), check_overlaps=True)
+    assert modes == ['same'], modes
+    # whole_atlas_audit 的全局扫描仍需两类，保持 all
+    modes.clear()
+    VT2 = VT.copy(); ids1 = sorted({int(t) for t in FT[1].tolist()})
+    VT2[ids1] += 0.22
+    with mock.patch.object(inj, 'find_overlaps_arrays', side_effect=spy):
+        R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert modes == ['all'], modes
+    assert R['whole_pairs'] >= 1
+    print('OK repair_fast_mask_requests_same_chart_overlap_mode', R['whole_pairs'])
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -1054,7 +1258,12 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_uniform_scale_search_reuses_templates_in_finishing_pass,
          test_whole_atlas_audit_array_path_matches_record_reference,
          test_charts_fast_legal_mask_never_false_positive,
-         test_whole_atlas_audit_fast_precheck_matches_full_audit]
+         test_whole_atlas_audit_fast_precheck_matches_full_audit,
+         test_tri_arrays_fast_path_matches_loop, test_pair_overlap_vectorized_matches_scalar_loop,
+         test_occupancy_index_ids_cached_and_export_templates_reuse,
+         test_canonicalize_whole_negative_charts_vectorized_matches_loop,
+         test_find_cross_chart_overlaps_uses_cross_mode_and_matches_reference,
+         test_repair_fast_mask_requests_same_chart_overlap_mode]
 if __name__ == '__main__':
     for c in CASES:
         c()

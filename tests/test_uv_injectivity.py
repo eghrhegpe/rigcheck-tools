@@ -161,7 +161,125 @@ def t_find_overlaps_grid_matches_bruteforce():
     print('OK find_overlaps_grid_matches_bruteforce', len(ref_set), round(ref_area, 6))
 
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_find_overlaps_grid_matches_bruteforce]
+def _obj_rows(rows):
+    a = np.empty(len(rows), dtype=object)
+    for i, r in enumerate(rows):
+        a[i] = list(r)
+    return a
+
+
+def t_chart_groups_fast_path_matches_legacy():
+    # 复合角键压力：v 与 t 取值范围重叠（须 v*(max_t+1)+t，不能 v*nv+t），含三角 + 四边形、子集乱序
+    rng = np.random.RandomState(7)
+    F_rows = []; FT_rows = []
+    for blk in range(8):
+        nvf = 7
+        vs = rng.randint(0, 10, size=nvf + 4).tolist()
+        ts = rng.randint(0, 10, size=nvf + 4).tolist()
+        for k in range(nvf):
+            a = [vs[k], vs[k + 1], vs[k + 2]]; b = [ts[k], ts[k + 1], ts[k + 2]]
+            if (blk + k) % 3 == 0 and k + 4 <= nvf:
+                a.append(vs[k + 3]); b.append(ts[k + 3])
+            F_rows.append(a)
+            FT_rows.append(b)
+    F = _obj_rows(F_rows); FT = _obj_rows(FT_rows)
+    allf = list(range(len(F)))
+    fast = inj.chart_groups_from_corners(F, FT, allf)
+    ref = inj._chart_groups_from_corners_legacy(F, FT, allf)
+    assert fast == ref, (len(fast), len(ref), fast[:2], ref[:2])
+    sub = rng.permutation(len(F))[:31].tolist()
+    assert inj.chart_groups_from_corners(F, FT, sub) == inj._chart_groups_from_corners_legacy(F, FT, sub)
+    # 等长整型二维数组路径（多边形长度不齐时走回退；此处取全部前 3 角）
+    F2 = np.asarray([r[:3] for r in F_rows], np.int64); FT2 = np.asarray([r[:3] for r in FT_rows], np.int64)
+    assert inj.chart_groups_from_corners(F2, FT2) == inj._chart_groups_from_corners_legacy(F2, FT2)
+    # 空 faces
+    assert inj.chart_groups_from_corners(F, FT, []) == []
+    # 缺失角点仍抛 ValueError（错误文案一致）
+    FTb = _obj_rows(FT_rows); FTb[1][0] = -1
+    msgs = []
+    for fn in (inj.chart_groups_from_corners, inj._chart_groups_from_corners_legacy):
+        try:
+            fn(F, FTb, allf); raise AssertionError('should raise')
+        except ValueError as e:
+            msgs.append(str(e))
+    assert msgs[0] == msgs[1] and 'UV 角点缺失' in msgs[0], msgs
+    print('OK chart_groups_fast_path_matches_legacy', len(fast))
+
+
+def t_missing_uv_corners_fast_matches_legacy():
+    FT = _obj_rows([[0, 1, 2], [-1, 2, 3], [4, -1, 5, -1], [1, 2, 3], [0, 1, 2]])
+    assert inj.missing_uv_corners(FT) == 3
+    assert inj.missing_uv_corners(FT, [1, 2]) == 3
+    assert inj.missing_uv_corners(FT, [0, 3, 4]) == 0
+    assert inj.missing_uv_corners(FT, [2, 2]) == 4   # 重复面号按次数计（该面 2 个 -1）
+    T2 = np.array([[0, 1, 2], [3, 4, 5], [6, -1, 7]], np.int64)
+    assert inj.missing_uv_corners(T2) == 1
+    assert inj.missing_uv_corners(T2, [0, 2]) == 1
+    assert inj.missing_uv_corners(T2, [0, 1]) == 0
+    # 大 faces 走 numpy 快路径（≥256），小 faces 走旧循环，结果必须一致
+    big = _obj_rows([[0, 1, 2]] * 300 + [[-1, 4, 5], [6, 7, -1]])
+    assert inj.missing_uv_corners(big) == 2
+    assert inj.missing_uv_corners(big, list(range(302))) == 2
+    assert inj.missing_uv_corners(big, list(range(300))) == 0
+    print('OK missing_uv_corners_fast_matches_legacy')
+
+
+def _brute_pairs(A, area_tol=1e-12, eps=1e-12):
+    n = len(A)
+    x0 = A[:, :, 0].min(1); x1 = A[:, :, 0].max(1); y0 = A[:, :, 1].min(1); y1 = A[:, :, 1].max(1)
+    out = {}; tot = 0.0
+    for i in range(n):
+        for j in range(i + 1, n):
+            if x1[i] < x0[j] - eps or x1[j] < x0[i] - eps or y1[i] < y0[j] - eps or y1[j] < y0[i] - eps:
+                continue
+            ok, ar = inj.tri_positive_overlap(A[i].ravel().tolist(), A[j].ravel().tolist(), eps=eps, area_tol=area_tol)
+            if ok:
+                out[(i, j)] = ar; tot += ar
+    return out, tot
+
+
+def t_find_overlaps_arrays_pair_mode_matches_reference():
+    rng = np.random.RandomState(13)
+    # 混合场景：随机三角（真实重叠多）+ 一个共边三角网格（大量接触/共顶点，SAT 必须不误杀也不漏）
+    tris = []
+    for _ in range(180):
+        cx, cy = rng.rand(2)
+        ang = rng.rand(3) * 6.2831853; rad = 0.02 + 0.16 * rng.rand(3)
+        tris.append(np.stack([cx + rad * np.cos(ang), cy + rad * np.sin(ang)], 1))
+    gx = np.linspace(0.55, 1.1, 6); gy = np.linspace(0.55, 1.1, 6)
+    for iy in range(5):
+        for ix in range(5):
+            p00 = [gx[ix], gy[iy]]; p10 = [gx[ix + 1], gy[iy]]; p01 = [gx[ix], gy[iy + 1]]; p11 = [gx[ix + 1], gy[iy + 1]]
+            tris.append(np.array([p00, p10, p11], float)); tris.append(np.array([p00, p11, p01], float))
+    A = np.asarray(tris, float); n = len(A)
+    gi = rng.randint(0, 5, size=n).astype(np.int64)
+    ref, ref_area = _brute_pairs(A)
+    assert len(ref) > 30
+    got, area, _by = inj.find_overlaps_arrays(A, area_tol=1e-12, eps=1e-12, max_pairs=200000)
+    got_map = {(a, b): ar for a, b, ar in got}
+    assert set(got_map) == set(ref), (len(got_map), len(ref), list(set(got_map) ^ set(ref))[:5])
+    for k in ref:
+        assert abs(got_map[k] - ref[k]) < 1e-12, (k, got_map[k], ref[k])
+    assert abs(area - ref_area) < 1e-9, (area, ref_area)
+    for mode in ('all', 'cross', 'same'):
+        gm, am, _b = inj.find_overlaps_arrays(A, area_tol=1e-12, eps=1e-12, max_pairs=200000, gi=gi, pair_mode=mode)
+        exp = {k: v for k, v in ref.items()
+               if mode == 'all' or (mode == 'cross' and gi[k[0]] != gi[k[1]]) or (mode == 'same' and gi[k[0]] == gi[k[1]])}
+        gotm = {(a, b): ar for a, b, ar in gm}
+        assert set(gotm) == set(exp), (mode, len(gotm), len(exp))
+        for k in exp:
+            assert abs(gotm[k] - exp[k]) < 1e-12
+        assert abs(am - sum(exp.values())) < 1e-9
+        print('  pair_mode', mode, len(exp))
+    # 非法组合显式报错
+    try:
+        inj.find_overlaps_arrays(A, gi=None, pair_mode='cross'); raise AssertionError('should raise')
+    except ValueError:
+        pass
+    print('OK find_overlaps_arrays_pair_mode_matches_reference', len(ref))
+
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_find_overlaps_grid_matches_bruteforce,t_chart_groups_fast_path_matches_legacy,t_missing_uv_corners_fast_matches_legacy,t_find_overlaps_arrays_pair_mode_matches_reference]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

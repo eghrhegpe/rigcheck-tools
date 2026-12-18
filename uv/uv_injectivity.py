@@ -19,9 +19,29 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 
 def missing_uv_corners(FT, faces=None):
-    """统计面角中缺失 UV 的数量（OBJ 无 vt 时 load_obj 会用 -1 占位）。"""
+    """统计面角中缺失 UV 的数量（OBJ 无 vt 时 load_obj 会用 -1 占位）。
+
+    2026-12-19（第十一轮）：整表/大面子集走 numpy int64 快路径（等长或近等长表一次转换后布尔计数），
+    小面子集（逐 chart 审计里的几个面）保留原 Python 循环以免为 3 个面转换整表；两者结果一致。
+    """
     if faces is None:
+        try:
+            Ta = np.asarray(FT, dtype=np.int64)
+            if Ta.ndim >= 1 and Ta.shape[0] == len(FT):
+                return int((Ta < 0).sum())
+        except Exception:
+            pass
         faces = range(len(FT))
+    else:
+        faces = [int(f) for f in faces]
+        if len(faces) >= 256:
+            try:
+                Ta = np.asarray(FT, dtype=np.int64)
+                if Ta.ndim >= 1 and Ta.shape[0] == len(FT):
+                    sel = np.asarray(faces, np.int64)
+                    return int((Ta[sel] < 0).sum())
+            except Exception:
+                pass
     n = 0
     for fi in faces:
         for t in FT[int(fi)]:
@@ -30,13 +50,17 @@ def missing_uv_corners(FT, faces=None):
     return n
 
 
+def _missing_uv_error(miss):
+    return ValueError(
+        "UV 角点缺失（%d 个角点为 -1）：该 OBJ 可能没有 vt（零 UV 白模）；"
+        "请先完成 UV 展开/导入再调用 UV 合法性或纹素分析" % miss)
+
+
 def require_uv_corners(FT, faces=None):
     """公共 UV 原语前置守卫：零 UV/缺角点时给出明确 ValueError，避免把 -1 当合法索引。"""
     miss = missing_uv_corners(FT, faces)
     if miss:
-        raise ValueError(
-            "UV 角点缺失（%d 个角点为 -1）：该 OBJ 可能没有 vt（零 UV 白模）；"
-            "请先完成 UV 展开/导入再调用 UV 合法性或纹素分析" % miss)
+        raise _missing_uv_error(miss)
 
 
 def _tri_area2(pts):
@@ -62,8 +86,8 @@ def triangle_faces(VT, F, FT, faces=None):
     return out
 
 
-def chart_groups_from_corners(F, FT, faces=None):
-    """按 (3D顶点, UV角点) 共享关系划 UV chart（与资产既有 chart 口径一致；FT 缝点不合并）。"""
+def _chart_groups_from_corners_legacy(F, FT, faces=None):
+    """旧纯 Python 并查集实现（小集合/非等长行/scipy 不可用时的回退，也是快路径的对拍基准）。"""
     if faces is None:
         faces = list(range(len(F)))
     faces = [int(x) for x in faces]
@@ -83,6 +107,80 @@ def chart_groups_from_corners(F, FT, faces=None):
     for fi in faces:
         g[find(fi)].append(fi)
     return sorted([sorted(v) for v in g.values()], key=lambda xs: (len(xs), min(xs)))
+
+
+def _chart_groups_from_corners_scipy(F, FT, faces):
+    """numpy + scipy 连通分量快路径；不可用/不等长行返回 None 交回旧实现。
+
+    角键用 (v*(max_t+1)+t) 复合 int64（v 与 t 取值范围可重叠，不能用 v*nv+t）；
+    每个唯一角键连「首个出现面 → 其余面」的边，连通分量即 chart；最后按 (len, min(face)) 排序，
+    输出与旧实现逐组完全一致。缺角点仍按 require_uv_corners 同样文案抛 ValueError。
+    """
+    n = len(faces)
+    if n == 0:
+        return []
+    try:
+        Fi = np.asarray(F, dtype=np.int64)
+        Ti = np.asarray(FT, dtype=np.int64)
+    except Exception:
+        return None
+    if Fi.ndim != 2 or Ti.shape != Fi.shape or Fi.shape[0] != len(F) or Fi.shape[1] < 1:
+        return None
+    try:
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+    except Exception:
+        return None
+    sel = np.asarray(faces, np.int64)
+    Fs = Fi[sel]; Ts = Ti[sel]
+    miss = int((Ts < 0).sum())
+    if miss:
+        raise _missing_uv_error(miss)
+    m = Fs.shape[1]
+    max_t = int(Ts.max()) + 1 if Ts.size else 1
+    key = Fs * np.int64(max_t) + Ts
+    kf = key.ravel()
+    fac = np.repeat(np.arange(n, dtype=np.int64), m)
+    order = np.argsort(kf, kind='stable')
+    ks = kf[order]; fs = fac[order]
+    newk = np.r_[True, ks[1:] != ks[:-1]]
+    first = np.flatnonzero(newk)
+    first_face = fs[first]
+    grp = np.cumsum(newk) - 1
+    anchor = first_face[grp]
+    mask = fs != anchor
+    rr = anchor[mask]; cc = fs[mask]
+    if len(rr):
+        adj = coo_matrix((np.ones(len(rr), np.int8), (rr, cc)), shape=(n, n))
+        nc, lab = connected_components(adj, directed=False)
+    else:
+        lab = np.arange(n, dtype=np.int64)
+    order2 = np.argsort(lab, kind='stable')
+    l2 = lab[order2]; fc = sel[order2]
+    bs = np.r_[True, l2[1:] != l2[:-1]]
+    st = np.flatnonzero(bs); en = np.r_[st[1:], n]
+    parts = []
+    for a, b in zip(st.tolist(), en.tolist()):
+        g = fc[a:b].tolist()
+        g.sort()
+        parts.append(g)
+    parts.sort(key=lambda xs: (len(xs), xs[0]))
+    return parts
+
+
+def chart_groups_from_corners(F, FT, faces=None):
+    """按 (3D顶点, UV角点) 共享关系划 UV chart（与资产既有 chart 口径一致；FT 缝点不合并）。
+
+    2026-12-19（第十一轮）：等长整型行（三角网格 49k 面）走 numpy 复合角键 + scipy 连通分量
+    （单次 0.325s → 0.03–0.04s，输出逐组与旧实现相等）；非等长多边形行/缺 scipy 回退旧并查集。
+    """
+    if faces is None:
+        faces = list(range(len(F)))
+    faces = [int(x) for x in faces]
+    fast = _chart_groups_from_corners_scipy(F, FT, faces)
+    if fast is not None:
+        return fast
+    return _chart_groups_from_corners_legacy(F, FT, faces)
 
 
 def _sat_separated(pts1, pts2, eps=1e-12):
@@ -250,12 +348,46 @@ def _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs):
     return pairs, pair_area_sum, byface
 
 
-def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=None):
+def _sat_shrink_pairs(A, ii, jj, s2, eps=1e-12):
+    """6 轴 SAT 向量化（自高度捷径 + 逐轴收缩）：返回未被分离判据排除的候选对 (ii, jj)。
+
+    与 tri_positive_overlap / 旧 _find_overlaps_grid_vec 的 SAT 同判据同 eps：
+    对边 (p,q)，法向 n=(dy,-dx) 的投影减去 p·n 后，本三角（P）三个顶点投影恒为 {0, 0, s2_P}
+    （s2_P 为 P 的有向二倍面积，循环取边下同一值），只需投影对方 Q 的三个顶点求 min/max；
+    区间不相交（omax<=vmin+eps 或 vmax<=omin+eps）即分离。数学上等价于旧版“两侧都投影”，
+    逐轴裁掉已分离对只为省后续矩阵运算。
+    """
+    for side in (0, 1):
+        for e in range(3):
+            if ii.size == 0:
+                return ii, jj
+            if side == 0:
+                P = A[ii]; Q = A[jj]; c = s2[ii]
+            else:
+                P = A[jj]; Q = A[ii]; c = s2[jj]
+            p = P[:, e, :]; q = P[:, (e + 1) % 3, :]
+            dx = q[:, 0] - p[:, 0]; dy = q[:, 1] - p[:, 1]
+            vals = dx[:, None] * (Q[:, :, 1] - p[:, 1:2]) - dy[:, None] * (Q[:, :, 0] - p[:, 0:1])
+            omin = np.minimum(0.0, c); omax = np.maximum(0.0, c)
+            sep = (omax <= vals.min(1) + eps) | (vals.max(1) <= omin + eps)
+            keep = ~sep
+            ii = ii[keep]; jj = jj[keep]
+    return ii, jj
+
+
+def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=None,
+                            gi=None, pair_mode='all'):
     """向量化宽相+窄相：格子分桶 → 去重候选 → AABB 过滤 → 6 轴 SAT 批量分离 → 少量精确面积。
 
     与 _find_overlaps_grid 判据完全一致（同 eps/area_tol、同“严格正面积”定义），只是把
     逐对 Python 调用换成 numpy 批量：5 万三角的全图扫描从 ~5.7s 降到亚秒级。
     返回 (pairs, pair_area_sum, byface)，pairs 内 (i, j, area) 顺序不与旧实现逐位相同。
+
+    2026-12-19（第十一轮）：
+    * gi/pair_mode：'cross' 只要跨 chart 对、'same' 只要同 chart 对（格内成对后先按 gi 过滤再去重，
+      跨图扫描的候选从 49.8 万对降到 4.5–9.3 万对、AABB 后 6941 对）；'all' 保持全量。
+    * SAT 改走 _sat_shrink_pairs（自高度捷径 + 逐轴收缩，176k 候选 249ms → 111ms）。
+    * 单元目标从 n/3 调到 n/1.5（候选展开略省，AABB 后对集合不变）。
     """
     n = len(A)
     x0 = boxes[:, 0]; x1 = boxes[:, 1]; y0 = boxes[:, 2]; y1 = boxes[:, 3]
@@ -264,7 +396,7 @@ def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=Non
     spanx = maxx - minx; spany = maxy - miny
     if spanx <= 0.0 or spany <= 0.0:
         return None
-    cell = (spanx * spany / max(1.0, n / 3.0)) ** 0.5
+    cell = (spanx * spany / max(1.0, n / 1.5)) ** 0.5
     if cell <= 0.0:
         return None
     nx = max(1, min(512, int(np.ceil(spanx / cell))))
@@ -305,6 +437,12 @@ def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=Non
         return [], 0.0, collections.Counter()
     pi = np.concatenate(pi_list); pj = np.concatenate(pj_list)
     i = idx_all[pi]; j = idx_all[pj]
+    if pair_mode != 'all':
+        ga = gi[i]; gb = gi[j]
+        keep_g = (ga != gb) if pair_mode == 'cross' else (ga == gb)
+        i = i[keep_g]; j = j[keep_g]
+        if len(i) == 0:
+            return [], 0.0, collections.Counter()
     lo = np.minimum(i, j); hi = np.maximum(i, j)
     code = np.unique(lo * np.int64(n) + hi)
     i = (code // n).astype(np.int64); j = (code % n).astype(np.int64)
@@ -315,16 +453,9 @@ def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=Non
     i = i[keep]; j = j[keep]
     if len(i) == 0:
         return [], 0.0, collections.Counter()
-    sep = np.zeros(len(i), bool)
-    for side in (0, 1):
-        P = A[i] if side == 0 else A[j]
-        for e in range(3):
-            p = P[:, e, :]; q = P[:, (e + 1) % 3, :]
-            nxe = q[:, 1] - p[:, 1]; nye = p[:, 0] - q[:, 0]
-            pa = A[i, :, 0] * nxe[:, None] + A[i, :, 1] * nye[:, None]
-            pb = A[j, :, 0] * nxe[:, None] + A[j, :, 1] * nye[:, None]
-            sep |= (pa.max(1) <= pb.min(1) + eps) | (pb.max(1) <= pa.min(1) + eps)
-    i = i[~sep]; j = j[~sep]
+    s2 = ((A[:, 1, 0] - A[:, 0, 0]) * (A[:, 2, 1] - A[:, 0, 1])
+          - (A[:, 1, 1] - A[:, 0, 1]) * (A[:, 2, 0] - A[:, 0, 0]))
+    i, j = _sat_shrink_pairs(A, i, j, s2, eps=eps)
     if len(i) == 0:
         return [], 0.0, collections.Counter()
     pairs = []; pair_area_sum = 0.0; byface = collections.Counter()
@@ -347,22 +478,40 @@ def _find_overlaps_grid_vec(A, boxes, area2, area_tol, eps, max_pairs, faces=Non
     return pairs, pair_area_sum, byface
 
 
-def find_overlaps_arrays(A, area_tol=1e-12, eps=1e-12, max_pairs=100000):
+def find_overlaps_arrays(A, area_tol=1e-12, eps=1e-12, max_pairs=100000, gi=None, pair_mode='all'):
     """直接吃 (n,3,2) 坐标数组的重叠检测，省掉三角字典构建（调用方已有批量坐标时用）。
 
     返回 (pairs, pair_area_sum, byface)；pairs 为 [(i, j, area)]，与 find_overlaps 判据一致。
+    gi（每三角所属 chart 编号）+ pair_mode（'all' | 'cross' | 'same'）可选：只保留对应关系的对
+    （cross = 跨 chart、same = 同 chart），其余判据完全相同；用于把全图扫描按调用方需要剪枝。
     """
+    if pair_mode not in ('all', 'cross', 'same'):
+        raise ValueError('pair_mode 只能是 all/cross/same，收到 %r' % (pair_mode,))
+    if pair_mode != 'all' and gi is None:
+        raise ValueError('pair_mode=%r 需要提供 gi' % (pair_mode,))
     n = len(A)
     if n == 0:
         return [], 0.0, collections.Counter()
     A = np.asarray(A, dtype=np.float64)
+    if gi is not None:
+        gi = np.asarray(gi, np.int64)
+        if gi.shape != (n,):
+            raise ValueError('gi 长度须等于三角数：%r vs %d' % (gi.shape, n))
     bv, a2 = _boxes_and_area2(A)
-    got = _find_overlaps_grid_vec(A, bv, a2, area_tol, eps, max_pairs)
+    got = _find_overlaps_grid_vec(A, bv, a2, area_tol, eps, max_pairs, gi=gi, pair_mode=pair_mode)
     if got is not None:
         return got
     boxes = [_aabb(A[i]) for i in range(n)]
     tris = [dict(face=i, gi=0, pts=A[i]) for i in range(n)]
-    return _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs)
+    pairs, asum, byf = _find_overlaps_grid(tris, boxes, area_tol, eps, max_pairs)
+    if pair_mode == 'all':
+        return pairs, asum, byf
+    kept = []; ksum = 0.0
+    for a, b, ar in pairs:
+        same = bool(gi[a] == gi[b])
+        if (same and pair_mode == 'same') or ((not same) and pair_mode == 'cross'):
+            kept.append((a, b, ar)); ksum += ar
+    return kept, ksum, collections.Counter()
 
 
 def _boxes_and_area2(A):
