@@ -379,10 +379,9 @@ if os.environ.get("PFIELD") in ("1", "2") and LEGNAMES:
             col.data[i].color = (r, g, b, 1.0)
         ev.to_mesh_clear()
     _pfj = os.path.join(outd, "pfield.json")
-    with open(_pfj + ".tmp", "w", encoding="utf-8") as fh:
-        _json.dump({"peak_f": _pf, "deg": DEG, "src": os.path.basename(bpy.data.filepath),
-                    "parts": stats}, fh, indent=1)
-    os.replace(_pfj + ".tmp", _pfj)
+    from proc_io import write_json
+    write_json(_pfj, {"peak_f": _pf, "deg": DEG, "src": os.path.basename(bpy.data.filepath),
+                      "parts": stats}, indent=1)
     print("PFIELD peak_f=%d %s" % (_pf, " ".join("%s max=%.1f n>2=%d n>10=%d area=%.1fcm2 meanD=%.1f pushV=%.0fmm3"
           % (s0["obj"], s0["max_mm"], s0["n_over2"], s0["n_over10"], s0["area_cm2"],
              s0["mean_depth_mm"], s0["push_vol_mm3"]) for s0 in stats)))

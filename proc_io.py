@@ -340,8 +340,31 @@ def write_json(path, obj, atomic: bool = True, indent: int = 0, allow_nan: bool 
 
 
 @contextlib.contextmanager
+def _binary_output(path, *, atomic):
+    """Stream bytes to the destination or replace it only after a successful write."""
+    with _atomic_output(path, atomic=atomic, binary=True) as stream:
+        yield stream
+
+
+@contextlib.contextmanager
 def _text_output(path, *, atomic, newline=None):
     """Stream UTF-8 to the destination or replace it only after a successful write."""
+    with _atomic_output(path, atomic=atomic, binary=False, newline=newline) as stream:
+        yield stream
+
+
+@contextlib.contextmanager
+def _open_target(tmp, *, binary, newline=None):
+    if binary:
+        with open(tmp, "wb") as stream:
+            yield stream
+    else:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as stream:
+            yield stream
+
+
+@contextlib.contextmanager
+def _atomic_output(path, *, atomic, binary, newline=None):
     import uuid
     target = os.fspath(path)
     directory = os.path.dirname(target)
@@ -350,7 +373,7 @@ def _text_output(path, *, atomic, newline=None):
     # Threads share the PID, so concurrent writers also need a unique suffix.
     tmp = f"{target}.tmp.{os.getpid()}.{uuid.uuid4().hex}" if atomic else target
     try:
-        with open(tmp, "w", encoding="utf-8", newline=newline) as stream:
+        with _open_target(tmp, binary=binary, newline=newline) as stream:
             yield stream
             stream.flush()
             with contextlib.suppress(OSError):  # best effort on unsupported filesystems
@@ -436,6 +459,13 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     """
     with _text_output(path, atomic=True, newline=newline) as stream:
         stream.write(text)
+    return os.fspath(path)
+
+
+def atomic_write_bytes(path, data: bytes) -> str:
+    """原子写二进制：唯一临时名 → flush+fsync → os.replace（与 atomic_write_text 同纪律）。"""
+    with _binary_output(path, atomic=True) as stream:
+        stream.write(data)
     return os.fspath(path)
 
 

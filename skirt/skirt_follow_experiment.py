@@ -296,9 +296,7 @@ def main(argv=None):
     exp = run(plan, bl, only_asset=a.asset, require_identity=a.require_identity,
               identity_lock=(lock if a.require_identity else None), side_table=a.side_table)
     out = Path(a.out)
-    tmp = out.with_suffix(".tmp")
-    write_json(tmp, exp, indent=1, newline=True)
-    tmp.replace(out)
+    write_json(out, exp, indent=1, newline=True)
     rep = exp["summary"]["reproducibility"]
     print("FOLLOWX %s cells=%d worst_static=%.2f worst_follow=%.2f status=%s measurement=%s identity=%s" % (
         out, exp["summary"].get("cells", 0),

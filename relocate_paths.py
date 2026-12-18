@@ -41,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rigcheck_util import REPO_ROOT, ensure_utf8_stdio  # noqa: E402
+from proc_io import atomic_write_text  # noqa: E402
 
 # 读数的两种已知序列化形态；往返测试命中哪种就用哪种回写
 FORMS = (
@@ -179,14 +180,11 @@ def main(argv=None):
         for k, v in local["keys"].items():
             stats["keys"][k] = stats["keys"].get(k, 0) + v
         if a.write:
-            tmp = f"{p}.tmp{os.getpid()}"   # R38-F1：临时名带 pid，别与并发写者抢同一 .tmp
             out = json.dumps(data, **form).replace("\n", eol)
-            with open(tmp, "wb") as f:
-                f.write(out.encode("utf-8"))
             # 只改路径写法 ≠ 重新生成读数：mtime 必须原样保留，否则下游按 mtime 判新鲜度的
             # 闸门（toollint/three-cache-fresh、overlay 指纹）会把 259 份存量集体误判成过期。
             st = os.stat(p)
-            os.replace(tmp, p)
+            atomic_write_text(p, out, newline="")
             os.utime(p, (st.st_atime, st.st_mtime))
 
     verb = "已改写" if a.write else "待改写（干跑）"

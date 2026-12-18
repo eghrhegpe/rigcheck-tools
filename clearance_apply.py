@@ -45,10 +45,9 @@
 · 输出路径已存在时拒绝覆盖（要覆盖加 `--force`），避免把上一批的结果当基线。
 """
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, atomic_write_text  # noqa: E402
 import json
 import math
-import os
 import sys
 from pathlib import Path
 
@@ -381,10 +380,7 @@ def main(argv=None):
         summary.update(summary_extra)
 
     if "dry_run" not in kv:
-        tmp = dst.with_suffix(dst.suffix + ".%d.tmp" % os.getpid())
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.writelines(out_lines)
-        os.replace(tmp, dst)
+        atomic_write_text(dst, "".join(out_lines))
         pk2 = part_peek.analyze(str(dst), vertex_maps=True, with_bowtie=False)
         summary["verify"] = {
             "verts_equal": len(pk2["coords"]) == len(coords),

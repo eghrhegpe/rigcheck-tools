@@ -115,10 +115,7 @@ def load_store(path: str | Path) -> dict:
 
 def save_store(path: str | Path, doc: dict) -> None:
     p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    write_json(tmp, doc, indent=1)
-    tmp.replace(p)
+    write_json(p, doc, indent=1)
 
 
 def edges_to_json(left: np.ndarray, right: np.ndarray) -> tuple[list, list]:

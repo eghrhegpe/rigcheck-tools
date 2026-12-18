@@ -1657,10 +1657,8 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
         d = analyze_model(path, lab, uv_path=uv_path, with_si=with_si, cluster_line_mm=cluster_line_mm,
                           radius_mm=radius_mm, dirs_n=dirs_n, eps=eps)
         d["sec"] = round(time.time() - t0, 1)
-        tmp = f"{cp}.{os.getpid()}.tmp"
-        with open(tmp, "wb") as fh:
-            pickle.dump({"sig": sig, "data": d}, fh)
-        os.replace(tmp, cp)
+        from proc_io import atomic_write_bytes
+        atomic_write_bytes(cp, pickle.dumps({"sig": sig, "data": d}))
         data[lab] = d
     summary = {lab: summary_of(data[lab]) for lab in labels}
     from proc_io import write_json

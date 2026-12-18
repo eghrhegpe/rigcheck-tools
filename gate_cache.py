@@ -231,19 +231,9 @@ def save(name: str, key: str, rc: int, text: str) -> None:
     直接 `write_text` 会让另一个进程读到半截文件——`load` 会当未命中（不误判），
     但缓存从此长期失效，等于白建。rename 在同一文件系统上是原子的。
     """
-    import os
-    import tempfile
+    from proc_io import atomic_write_text
     try:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        dst = _path(name, key)
-        fd, tmp = tempfile.mkstemp(dir=str(CACHE_DIR), prefix=".tmp-", suffix=".partial")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(f"rc={rc}\n{text}")
-            os.replace(tmp, dst)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+        atomic_write_text(_path(name, key), f"rc={rc}\n{text}")
     except OSError:
         pass
 

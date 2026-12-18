@@ -84,6 +84,14 @@ finally:
     os.fsync = real_fsync
 check(len(calls) >= 2, "write_json / atomic_write_text 没有调 os.fsync（calls=%d）" % len(calls))
 
+# ⑤ 二进制原子写：字节原样（不走文本翻译）+ 不留临时件
+with tempfile.TemporaryDirectory() as td:
+    dst = os.path.join(td, "b.bin")
+    payload = b"\x00\r\n\xff\xfe"
+    U.atomic_write_bytes(dst, payload)
+    check(Path(dst).read_bytes() == payload, "atomic_write_bytes 字节没原样落盘")
+    check(not [n for n in os.listdir(td) if ".tmp." in n], "atomic_write_bytes 留了临时件")
+
 print("tests/test_atomic_write.py: %s" % ("FAIL %d" % len(fails) if fails else "OK"))
 for f in fails:
     print("  - " + f)

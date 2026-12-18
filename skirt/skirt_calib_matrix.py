@@ -21,7 +21,6 @@
 import argparse
 import datetime
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -407,9 +406,7 @@ def main(argv=None):
         return 0
     m = build_matrix(plan, bl, only_asset=a.asset)
     out = Path(a.out)
-    tmp = out.with_suffix(".tmp")
-    write_json(tmp, m, indent=1, newline=True)
-    os.replace(tmp, out)
+    write_json(out, m, indent=1, newline=True)
     print("MATRIX %s assets=%d/%d status=%s families=%d" % (
         out, m["coverage"]["assets_sampled"], m["coverage"]["assets_required"],
         m["calibration_status"], m["coverage"]["protocol_families"]))

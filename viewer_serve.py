@@ -356,15 +356,9 @@ def _g2_apply_verdict(adir, outfit, item_id, state, note=""):
                 rec_log["note"] = chk.get("verdict_note") or ""
             log.append(rec_log)
             del log[:-100]                       # 只留最近 100 条，防表无限长
-        tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
-            write_json(tmp, cj, indent=2, newline=True)
-            os.replace(tmp, fp)
+            write_json(fp, cj, indent=2, newline=True)
         except OSError as e:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
             return {"error": f"写回失败: {e}"}, 500
         rows = [c for c in cj["checks"] if isinstance(c, dict)]
         passed = sum(1 for c in rows if c.get("status") == "pass")
@@ -1823,9 +1817,7 @@ def _post_ref_art(h, req):
                 else:
                     refs.setdefault("views", {})[role] = rel
                     keypath = "views." + role
-            tmp = f"{ap}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-            write_json(tmp, aj, indent=2)
-            os.replace(tmp, ap)
+            write_json(ap, aj, indent=2)
             return h._json({"ok": True, "rel": rel, "role": role, "outfit": outfit,
                                "registered": True,
                                "note": f"asset.json refs.{keypath} 已更新"})
@@ -1905,15 +1897,9 @@ def _post_g2_utilization(h, req):
                         "at": now.isoformat(timespec="seconds"),
                         "by": chk["utilization_by"]})
             del log[:-100]
-        tmp = f"{fp}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
         try:
-            write_json(tmp, cj, indent=2, newline=True)
-            os.replace(tmp, fp)
+            write_json(fp, cj, indent=2, newline=True)
         except OSError as e:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
             return h._json({"error": f"写回失败: {e}"}, 500)
         rows = [c for c in cj["checks"] if isinstance(c, dict)]
         return h._json({"ok": True, "id": "utilization", "status": "pass",

@@ -283,15 +283,11 @@ def tracked_texts(here, names):
         i += size + 1               # blob 后跟一个换行
     if cache_path:
         try:
-            import json as _json
-            import os as _os
-            _os.makedirs(_os.path.dirname(cache_path), exist_ok=True)
-            tmp = cache_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                _json.dump(out, f, ensure_ascii=False)
-            _os.replace(tmp, cache_path)
+            from proc_io import write_json
+            write_json(cache_path, out)
             # 只留当前 HEAD 的快照：旧 HEAD 的 tracked_texts 每个 8-11MB，换一次提交就多一份，
             # 实测两个仓累积到 ~600MB（2026-12-17 清理）。按 sha 前缀保留同 HEAD 的其他名单键。
+            import os as _os
             keep_prefix = "tracked_texts_%s_" % sha[:12]
             for fn in _os.listdir(base):
                 if fn.startswith("tracked_texts_") and fn.endswith(".json") and not fn.startswith(keep_prefix):

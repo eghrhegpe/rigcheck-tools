@@ -58,10 +58,7 @@ def _load(root) -> dict:
 
 def _save(root, state: dict) -> None:
     p = _state_path(root)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    write_json(tmp, state, indent=1)
-    tmp.replace(p)
+    write_json(p, state, indent=1)
 
 
 def disabled() -> bool:

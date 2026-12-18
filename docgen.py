@@ -814,9 +814,7 @@ def _save_facts() -> None:
         p = _facts_path()
         p.parent.mkdir(parents=True, exist_ok=True)
         keep = dict(sorted(_FACTS.items())[-4000:])   # 内容键会随改文件累积，留最近 4000 条
-        tmp = p.with_suffix(f".{os.getpid()}.partial")
-        write_json(tmp, keep)
-        os.replace(tmp, p)          # 原子：提交期可能两个闸同时渲染索引
+        write_json(p, keep)          # 原子：提交期可能两个闸同时渲染索引
         _FACTS_DIRTY[0] = False
     except OSError as e:
         print(f"docgen/ast_facts：缓存写不进去（{e}），本轮结果照用、下次重算", file=sys.stderr)
