@@ -91,8 +91,12 @@ def _sat_separated(pts1, pts2, eps=1e-12):
             p = pts[e]; q = pts[(e+1) % 3]
             ex = q[0]-p[0]; ey = q[1]-p[1]
             nx, ny = ey, -ex
-            if nx == 0.0 and ny == 0.0:
+            ln = (nx*nx + ny*ny) ** 0.5
+            if ln == 0.0:
                 continue
+            # 法向归一化：否则投影 s 带边长量纲（L·距离），eps 会对微米级三角
+            # 变成“放行阈值”——1e-6 网格上真实存在的 0.1~0.4×tol 浅重叠会被宽相误判分离。
+            nx, ny = nx / ln, ny / ln
             s1 = [nx*(pts1[i][0]-p[0]) + ny*(pts1[i][1]-p[1]) for i in range(3)]
             s2 = [nx*(pts2[i][0]-p[0]) + ny*(pts2[i][1]-p[1]) for i in range(3)]
             if max(s1) <= min(s2) + eps or max(s2) <= min(s1) + eps:

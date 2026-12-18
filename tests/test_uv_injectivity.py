@@ -146,7 +146,17 @@ def t_audit_zero_tol_rel_is_scale_invariant():
     print('OK audit_zero_tol_rel_is_scale_invariant', big['zero_tol_eff'], small['zero_tol_eff'])
 
 
-CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant]
+def t_micro_triangle_shallow_overlap_not_culled_by_sat_eps():
+    # 微米级三角：SAT 投影按单位法向西栅压，否则 L·d ~ 1e-13 会被 eps=1e-12 判分离
+    s = 1e-6
+    A = np.array([[0.0, 0.0], [s, 0.0], [0.0, s]], float)
+    B = A + np.array([1e-7, 0.0])
+    ok, ar = inj.tri_positive_overlap(A, B, eps=1e-12, area_tol=1e-18)
+    assert ok and 3.5e-13 < ar < 4.5e-13, (ok, ar)
+    print('OK micro_triangle_shallow_overlap_not_culled_by_sat_eps', ar)
+
+
+CASES=[t_local_flip_and_degenerate,t_missing_uv_corners_raise_clear_error,t_whole_island_mirror,t_triangle_overlap_contact_and_overlap,t_audit_spatial_overlap_and_adjacent_contact,t_ft_seams_and_chart_groups,t_winding_anomaly_vs_true_fold,t_legal_candidate_fallback,t_audit_zero_tol_rel_is_scale_invariant,t_micro_triangle_shallow_overlap_not_culled_by_sat_eps]
 if __name__=='__main__':
     for c in CASES: c()
     print('ALL PASS',len(CASES))

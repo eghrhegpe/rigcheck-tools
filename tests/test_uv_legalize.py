@@ -576,6 +576,23 @@ def test_subthreshold_overlap_audit_clean_mesh_has_zero():
     F = np.array([[0, 1, 2], [3, 4, 5]], dtype=object); FT = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
     r = LG.subthreshold_overlap_audit(VT, F, FT)
     assert r['dormant_pairs'] == 0 and r['dormant_max_area'] == 0.0 and r['dormant_flagged'] == 0
+    # 共对角线的两三角（邻接接触）：裁剪残差应是精确 0，不能以 ~1e-17 尘埃冒充灰区重叠对
+    VT2 = np.array([[0.05, 0.05], [0.45, 0.05], [0.45, 0.45], [0.05, 0.45]], float)
+    F2 = np.array([[0, 1, 2], [0, 2, 3]], dtype=object)
+    r2 = LG.subthreshold_overlap_audit(VT2, F2, F2.copy(), area_tol=1e-12)
+    assert r2['dormant_pairs'] == 0 and r2['dormant_max_area'] == 0.0, r2
+
+
+def test_subthreshold_overlap_audit_sees_micro_shallow_overlap():
+    # 1e-6 量级微三角浅重叠（0.405×tol）：SAT 法向若未归一化，eps=1e-12 会按 L·距离 量纲
+    # 把整对判为分离，灰区审计静默漏报。
+    s = 1e-6
+    A = [(0.0, 0.0), (s, 0.0), (0.0, s)]
+    B = [(x + 1e-7, y) for x, y in A]
+    VT = np.array(A + B, float)
+    F = np.array([[0, 1, 2], [3, 4, 5]], dtype=object); FT = np.array([[0, 1, 2], [3, 4, 5]], dtype=object)
+    r = LG.subthreshold_overlap_audit(VT, F, FT, area_tol=1e-12)
+    assert r['dormant_pairs'] == 1 and 0.35 < r['dormant_max_frac'] < 0.45 and r['dormant_flagged'] == 1, r
 
 
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
@@ -600,7 +617,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_subthreshold_overlap_audit_sees_dormant_pair_that_whole_audit_passes,
          test_subthreshold_overlap_audit_excludes_pair_over_tolerance,
          test_subthreshold_overlap_audit_flag_frac_threshold,
-         test_subthreshold_overlap_audit_clean_mesh_has_zero]
+         test_subthreshold_overlap_audit_clean_mesh_has_zero,
+         test_subthreshold_overlap_audit_sees_micro_shallow_overlap]
 if __name__ == '__main__':
     for c in CASES:
         c()
