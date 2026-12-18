@@ -32,11 +32,10 @@ import numpy as np
 if __package__:
     from . import part_symmetry as S
     from .part_measure import repo_rel
-    from .part_manifest import sha256_of
 else:
     import part_symmetry as S
     from part_measure import repo_rel
-    from part_manifest import sha256_of
+from paths_hash import sha256_file  # 文件摘要唯一实现（原 part_manifest.sha256_of 薄封装已收）
 from rigcheck_util import load_obj_faces
 
 TOL_MM = 3.5
@@ -149,7 +148,7 @@ def build_missing_candidates(obj, selected_face_ids, band=BAND_DEFAULT, tol_mm=T
         "candidate_set_label": "RIGHT_SIDE_UNSELECTED_MIRROR_CANDIDATES",
         "candidate_set_label_zh": "右侧未选中的镜像对应候选面",
         "asset": repo_rel(obj),
-        "source_sha256": sha256_of(obj),
+        "source_sha256": sha256_file(obj),
         "band_mm": list(band),
         "side_axis": "xyz"[side_i],
         "up_axis": "xyz"[up_i],

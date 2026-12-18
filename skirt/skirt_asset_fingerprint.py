@@ -27,15 +27,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proc_io import json_sha256  # noqa: E402
 
 from skirt_name_override import parse_argv  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OPTS, _TAG, _KV = parse_argv(ARGV, ("--objs", "--legs", "--out"))
 ROUND = 5
-
-
-def sha256_file(p):
-    return _sha256_file(p)
 
 
 def _h(obj):

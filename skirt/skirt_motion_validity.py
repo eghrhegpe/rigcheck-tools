@@ -24,6 +24,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 import skirt_experiment_identity as XI  # noqa: E402
 
@@ -98,11 +99,11 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     src = Path(a.src)
-    before = XI.sha256_file(src)
+    before = sha256_file(src)
     exp = read_json(src)
     out = annotate(exp, before)
     out["source"]["file"] = src.name
-    after = XI.sha256_file(src)
+    after = sha256_file(src)
     if before != after:                       # 只读是硬要求，不是承诺
         print("× 源文件在读取过程中被改动：%s != %s" % (before[:12], after[:12]))
         return 2

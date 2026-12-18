@@ -7,6 +7,9 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # -P 加载不带脚本目录：自举仓库根（limb_geom/proc_io）
+
 import os
 
 import numpy as np
@@ -882,13 +885,6 @@ def read_json_or(p, default=None):
         return read_json(p)
     except (OSError, ValueError):
         return default
-
-
-def sha256_file(path, n=None):
-    """文件 SHA-256（1MB 分块，大文件不吃内存）；n 给前 n 位。"""
-    from paths_hash import sha256_file as _sha_file
-    d = _sha_file(path)
-    return d[:n] if n else d
 
 
 def mesh_to_y_up(ob):

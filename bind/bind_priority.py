@@ -26,6 +26,7 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json  # noqa: E402
+from paths_hash import file_digest  # noqa: E402  文件摘要唯一实现
 
 import json
 import os
@@ -144,7 +145,7 @@ def main():
         verdict = "PRIORITY_OK"
 
     doc = {"schema_rev": REV, "tool_rev": REV, "blend": os.path.abspath(bpy.data.filepath or ""),
-           "blend_sha": S.file_sha(bpy.data.filepath, 12) if bpy.data.filepath else None,
+           "blend_sha": file_digest(bpy.data.filepath, "sha256", short=12) if bpy.data.filepath else None,
            "skeleton_s0": s0, "verdict": verdict, "parts": rows}
     with open(os.path.join(OUT, "priority.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)

@@ -6,7 +6,6 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 2 \
 PASS=0，REVIEW/REJECT=1，ERROR=2，SKIP=3。只产生候选，永不安装。
 """
 import argparse
-import hashlib
 import json
 import math
 import sys
@@ -15,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from joint_prior import KNEE_FRAC, TOL  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 from rig.rig_leg_repair import repair  # noqa: E402
 
 POSES = {"left": ("L", -55, 75), "right": ("R", -55, 75),
@@ -175,11 +175,7 @@ def run(src, work, report):
 
     if not src.is_file() or src.suffix != ".blend":
         raise ValueError("expected a .blend file")
-    digest = hashlib.sha256()
-    with src.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    report["source_sha256"] = digest.hexdigest()
+    report["source_sha256"] = sha256_file(src)
     # 与最终文件同目录，重命名不改变相对贴图路径。
     candidate = work / ".trial.blend"
     try:

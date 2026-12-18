@@ -55,10 +55,6 @@ from proc_io import read_json, run_capture, git_argv  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
 
 
-def file_sha256(path: Path) -> str | None:
-    return sha256_of(Path(path))
-
-
 def rev_sha256(root: Path, rel: str, rev: str) -> str | None:
     """`rev` 可为 HEAD / `:path`（index 写法由调用方给 `--cached`）。"""
     if rev == ":index":
@@ -78,7 +74,7 @@ def state(root: Path, rel: str) -> dict:
     """
     root = Path(root)
     pr = PR.probe(root / rel, root=root)
-    wt = file_sha256(root / rel)
+    wt = sha256_of(root / rel)
     ix = rev_sha256(root, rel, ":index")
     cm = rev_sha256(root, rel, "HEAD")
     return {"path": rel, "worktree": wt, "index": ix, "committed": cm,

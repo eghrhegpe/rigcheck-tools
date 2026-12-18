@@ -40,6 +40,7 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import script_argv, read_json  # noqa: E402
+from paths_hash import sha16_file  # noqa: E402  文件摘要唯一实现
 
 TOOL_REV = 1
 DEFAULT_HEAD_CENTER = (0.005, 0.026, 0.878)
@@ -98,7 +99,6 @@ FACESET_SHA = {"sha16": None, "path": None, "count": 0}
 
 def _load_faceset(path, expect=None, record=True):
     """读面集清单（[id,...] 或 {"faces":[...]}），校验面数与 sha256。"""
-    import hashlib
     raw = Path(path).read_bytes()
     data = json.loads(raw.decode("utf-8"))
     ids = data.get("faces") if isinstance(data, dict) else data
@@ -106,7 +106,7 @@ def _load_faceset(path, expect=None, record=True):
         raise SystemExit(f"faceset 面数 {len(ids)} != --expect {expect}")
     asset = data.get("asset") if isinstance(data, dict) else None
     if record:
-        FACESET_SHA.update(sha16=hashlib.sha256(raw).hexdigest()[:16],
+        FACESET_SHA.update(sha16=sha16_file(path),
                            path=os.path.abspath(path), count=len(ids), asset=asset)
     return [int(i) for i in ids]
 

@@ -22,20 +22,15 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
-import riglib
+from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
 import argparse
-import hashlib
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SUB = "体检图/交付现状"
-
-
-def _sha(path):
-    return riglib.sha256_file(path)
 
 
 def _asset_json_for(dir_path: Path) -> Path | None:
@@ -65,7 +60,7 @@ def check_dir(d: Path) -> dict:
         row["level"] = "FAIL"
         row["notes"].append("缺 contact_sheet.png")
         return row
-    sha_now = _sha(contact)
+    sha_now = _sha256_file(contact)
     if meta.get("contact_sha256") and meta["contact_sha256"] != sha_now:
         row["level"] = "FAIL"
         row["notes"].append("contact sha 与账不符（图被改过或账过期）")

@@ -248,10 +248,6 @@ def trim_burrs(objs, mm):
     return removed
 
 
-def sha_file(p):
-    return sha256_file(p)
-
-
 # ---------------------------------------------------------------- 主流程
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
@@ -380,7 +376,7 @@ def main():
     manifest = {
         "tool": "repose", "rev": REPOSE_REV, "mode": mode,
         "generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "src": str(Path(ns.rig).resolve()), "src_sha256": sha_file(ns.rig),
+        "src": str(Path(ns.rig).resolve()), "src_sha256": sha256_file(ns.rig),
         "t_obj": str(Path(ns.t_obj).resolve()) if ns.t_obj else None,
         "verts": sum(len(o.data.vertices) for o in meshes),
         "meshes": len(meshes), "bones": src_bones, "groups": joints_count(meshes),

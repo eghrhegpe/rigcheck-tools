@@ -10,20 +10,16 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import os, sys
-import sys, os, json, hashlib
+import sys, os, json
 import numpy as np
 from PIL import Image
 import os, sys
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
-from riglib import sha256_file
+from paths_hash import sha16_file  # noqa: E402  文件摘要唯一实现
 
 argv = sys.argv[1:]
 obj = argv[0]; tex = argv[1]
 out = argv[argv.index("--out") + 1]
-
-
-def sha16(p):
-    return sha256_file(p, 16)   # 唯一实现：riglib.sha256_file
 
 
 im = Image.open(tex).convert("RGB")
@@ -72,7 +68,7 @@ for y in range(H):
 comps.sort(key=lambda c: -c["px"])
 big = [c for c in comps if c["px"] >= 8]
 res = {"tool": "eye_px.py", "rev": 2,
-       "src_sha": sha16(obj), "tex_sha": sha16(tex),
+       "src_sha": sha16_file(obj), "tex_sha": sha16_file(tex),
        "tex": os.path.basename(tex), "tex_size": [W, H], "mask_mode": mode,
        "green_total_px": int(mask.sum()),
        "n_green_components": len(comps),

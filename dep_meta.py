@@ -27,7 +27,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现（模块名保留给 `D.sha256_file` 的调用方）
 
 import hashlib
 import json
@@ -47,10 +47,6 @@ PASS, LEGACY, FAIL = "PASS", "LEGACY", "FAIL"
 
 def sha256_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
-
-
-def sha256_file(p) -> str:
-    return _sha256_file(Path(p))
 
 
 def meta_path_for(dep_path) -> Path:

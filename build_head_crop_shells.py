@@ -7,8 +7,8 @@ body.obj 是单个全身壳，用 split_head_body 切出上半；再把切件从
 """
 from __future__ import annotations
 from pathlib import Path
-import riglib
-import argparse, hashlib, json, os
+from paths_hash import sha256_file as _sha256_file   # 文件摘要唯一实现
+import argparse, json, os
 import numpy as np
 from piece_texture import parse_obj, write_obj
 from shell import shell_key
@@ -20,9 +20,6 @@ BODY_HEAD = os.path.join(ROOT, '.work/trials/t3_w0b/body_cut/head_part.obj')
 FEAT = os.path.join(ROOT, '.work/trials/t3_features/b1_v2_features.obj')
 OUTDIR = os.path.join(ROOT, '.work/trials/t3_w0b/head_crop')
 
-def sha(path):
-    return riglib.sha256_file(path)
-
 hair_cap = shell_key.cap_top    # 同上：唯一实现在 shell_key.cap_top
 
 def build(mode, outpath):
@@ -30,11 +27,11 @@ def build(mode, outpath):
     # 1 body head，轴回转
     Vb,VTb,Fb=parse_obj(BODY_HEAD)
     Vs=np.column_stack([Vb[:,0],-Vb[:,2],Vb[:,1]])
-    pieces.append(('body_head',Vs,VTb,Fb)); src_sha['body_head']=sha(BODY_HEAD)
+    pieces.append(('body_head',Vs,VTb,Fb)); src_sha['body_head']=_sha256_file(BODY_HEAD)
     # 2 face / hair / features
     for name in ['face','hair','features']:
         path=FEAT if name=='features' else os.path.join(BASE,name+'.obj')
-        V,VT,F=parse_obj(path); src_sha[name]=sha(path)
+        V,VT,F=parse_obj(path); src_sha[name]=_sha256_file(path)
         if name=='hair' and mode=='tight': F=hair_cap(V,F)
         pieces.append((name,V,VT,F))
     for name,V,VT,F in pieces:
@@ -56,7 +53,7 @@ def build(mode, outpath):
     fv=V_all[0]; fmin,fmax=fv.min(0),fv.max(0)
     # 正面沿 x，像平面 z(横)/y(竖)
     frac=float((fmax[2]-fmin[2])/(bmax[2]-bmin[2])*(fmax[1]-fmin[1])/(bmax[1]-bmin[1]))
-    man={'mode':mode,'out':os.path.abspath(outpath),'sha256':sha(outpath),'bytes':os.path.getsize(outpath),
+    man={'mode':mode,'out':os.path.abspath(outpath),'sha256':_sha256_file(outpath),'bytes':os.path.getsize(outpath),
          'faces':int(n),'verts':int(len(Vo)),'uvs':int(len(parse_obj(outpath)[1])),
          'bbox_min':bmin.round(6).tolist(),'bbox_max':bmax.round(6).tolist(),
          'pieces':stats,'source_sha256':src_sha,'face_bbox_fraction_front':round(frac,4),

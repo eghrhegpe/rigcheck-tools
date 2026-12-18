@@ -15,21 +15,13 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 import argparse
-import hashlib
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def sha(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for c in iter(lambda: f.read(1 << 20), b""):
-            h.update(c)
-    return h.hexdigest()
 
 
 def gate_block(rep_path, ver_path):
@@ -70,7 +62,7 @@ def main():
     def dump(name, doc):
         p = os.path.join(out, name)
         write_json(p, doc, indent=1)
-        print("WROTE %s %s" % (name, sha(p)[:16]))
+        print("WROTE %s %s" % (name, sha256_file(p)[:16]))
 
     dump("skirt_binding_gate_card2.json", {
         "schema": "skirt_binding_gate_card2/1", "gate": "BindingGate", "gate_rev": 1,
@@ -106,7 +98,7 @@ def main():
         },
         "saved": side.get("saved"),
         "provenance": {"raw": os.path.basename("side_apply4.json"),
-                       "raw_sha256": sha(os.path.join(R, "side_apply4.json"))},
+                       "raw_sha256": sha256_file(os.path.join(R, "side_apply4.json"))},
     })
 
     dump("skirt_weight_trim_card2.json", {
@@ -129,8 +121,8 @@ def main():
         "chosen": "protect_thigh",
         "caveat": "裁剪只解决导出/运行时兼容；穿透读数必须在裁剪后的新身份上重测，不许沿用旧值",
         "provenance": {"raw": ["trim_naive.json", "trim_protect_thigh.json"],
-                       "sha256": {"trim_naive.json": sha(os.path.join(R, "trim_naive.json")),
-                                  "trim_protect_thigh.json": sha(os.path.join(R, "trim_protect_thigh.json"))}},
+                       "sha256": {"trim_naive.json": sha256_file(os.path.join(R, "trim_naive.json")),
+                                  "trim_protect_thigh.json": sha256_file(os.path.join(R, "trim_protect_thigh.json"))}},
     })
 
     dump("skirt_binding_gate_card2_fixed.json", {
@@ -156,9 +148,9 @@ def main():
     for rel in code + docs:
         p = os.path.join(ROOT, rel)
         if os.path.exists(p):
-            items[rel] = sha(p)
+            items[rel] = sha256_file(p)
     if a.fixed_asset and os.path.exists(a.fixed_asset):
-        items["asset:card2_repaired"] = sha(a.fixed_asset)
+        items["asset:card2_repaired"] = sha256_file(a.fixed_asset)
     dump("skirt_freeze_v2.json", {
         "schema": "skirt_freeze/1", "round": "B08+B06 修复轮",
         "purpose": "新绑定身份的哈希清单；任何读数要复核先核这里",

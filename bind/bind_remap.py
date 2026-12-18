@@ -21,11 +21,7 @@ import glbchunk  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 from xatlas_pack import atlas_generate  # noqa: E402
-from paths_hash import sha256_file as _sha256_file  # noqa: E402
-
-
-def sha256(p):
-    return _sha256_file(p)
+from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
 
 
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -92,7 +88,7 @@ def main(argv=None):
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
 
-    before = sha256(a.glb)
+    before = _sha256_file(a.glb)
     js, bin_ = read_glb(a.glb)
     prim = js["meshes"][0]["primitives"][0]
     attrs = prim["attributes"]
@@ -172,7 +168,7 @@ def main(argv=None):
     out = a.out or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}",
                                 "lian_repack2048_rigged.glb")
     w.write(out)
-    after = sha256(a.glb)
+    after = _sha256_file(a.glb)
     assert before == after, "原件被改动"
 
     # 验证：新权重和、关节最大索引、法线长度

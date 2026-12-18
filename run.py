@@ -374,7 +374,7 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
         hit = False
         for e in doc.get("entries", []):
             if e.get("file") == png.name:
-                e["sha"] = _S.file_sha(str(png), 16)
+                e["sha"] = sha16_file(str(png))
                 e["pix"] = _S.pixel_sha(str(png))
                 e["bytes"] = png.stat().st_size
                 hit = True
@@ -2654,11 +2654,6 @@ def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
     return res.returncode, data, (res.stdout or "")
 
 
-def _sha16(path) -> str:
-    from rigcheck_util import sha256_of
-    return sha256_of(path, short=16) or ""
-
-
 def cmd_overlay(a) -> int:
     """设定图正视图 叠 模型正视图：轮廓对照 + 辅助读数（**不进闸门**，见 docs/127）"""
     if getattr(a, "outfit", "") and (a.check or a.all):
@@ -2692,9 +2687,9 @@ def cmd_overlay(a) -> int:
                     rows.append((ad.name, "读数损坏", str(jf)))
                     continue
                 why = []
-                if d.get("glb_sha256") and d["glb_sha256"] != _sha16(glb):
+                if d.get("glb_sha256") and d["glb_sha256"] != (sha256_of(glb, short=16) or ""):
                     why.append("交付件已换")
-                if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != _sha16(ref):
+                if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != (sha256_of(ref, short=16) or ""):
                     why.append("基准立绘已换")
                 if d.get("tool_version") and d["tool_version"] != cur_tool:
                     why.append(f"工具已变({d['tool_version']}→{cur_tool})，跨版本读数不可比")
@@ -2736,7 +2731,7 @@ def cmd_overlay(a) -> int:
                     last = [x for x in out.splitlines() if x.strip()][-1:] or ["（无输出）"]
                     skips.append((ad.name, f"拒出数/失败：{last[0][:70]}"))
                     continue
-                cur = _sha16(glb)
+                cur = sha256_of(glb, short=16) or ""
                 stale = bool(cur and data.get("glb_sha256") and cur != data["glb_sha256"])
                 rows.append({"asset": ad.name, "iou": data.get("iou"),
                              "torso_mean": data.get("torso_width_err_mean"),

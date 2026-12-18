@@ -18,6 +18,7 @@ from __future__ import annotations
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
 from proc_io import read_json, write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 import argparse
 import hashlib
@@ -117,7 +118,7 @@ def main(argv=None) -> int:
         if not OUT.is_file():
             print(f"× 缺 {OUT.name}（跑一次 make_demo_glb.py 生成）", file=sys.stderr)
             return 2
-        cur = hashlib.sha256(OUT.read_bytes()).hexdigest()
+        cur = sha256_file(OUT)
         man = read_json(MANIFEST)
         ok = cur == sha == man["sha256"]
         print(f"{'✓' if ok else '×'} demo_bad_rig.glb sha256={cur[:16]} "

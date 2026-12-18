@@ -60,10 +60,6 @@ ALLOWED_CONF = ("high", "mid", "low")
 _COMPONENT = glbchunk.COMPONENT_FORMAT
 
 
-def _sha256_file(path: str) -> str:
-    return sha256_file(path)
-
-
 def read_glb(path: str) -> tuple[dict, bytes]:
     """读 GLB 的 JSON 块与 BIN 块；结构不合法抛 ValueError。"""
     with open(path, "rb") as fh:
@@ -292,7 +288,7 @@ def validate(glb_path: str, map_doc: dict) -> dict:
         res["verdict"] = "FAIL"
         return res
 
-    glb_sha = _sha256_file(glb_path)
+    glb_sha = sha256_file(glb_path)
     res["glb_sha256"] = glb_sha
     want_sha = map_doc.get("glb_sha256")
     if not isinstance(want_sha, str) or len(want_sha) != 64:

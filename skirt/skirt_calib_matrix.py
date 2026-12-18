@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 from proc_io import read_json, write_json, run_capture  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402  文件摘要唯一实现
 
 DEFAULT_PLAN = ROOT / "configs" / "skirt_calib_matrix.json"
 DEFAULT_OUT = ROOT / "baselines" / "skirt_calib_matrix.json"
@@ -205,7 +206,7 @@ def _protocol_parts(plan, asset, bone, angle, axis="world_y", motion_family=None
     import skirt_protocol as P
     proto = plan["protocol"]
     return {
-        "drive_script_sha256": P.sha256_file(POSE_FRAMES),
+        "drive_script_sha256": sha256_file(POSE_FRAMES),
         "frame_range": list(proto["frame_range"]),
         "frame_step": proto["frame_step"],
         "measurement_version": proto["measurement_version"],

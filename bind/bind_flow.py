@@ -22,7 +22,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture  # noqa: E402
-import hashlib
+from paths_hash import sha16_file as _sha256  # noqa: E402  文件摘要唯一实现（短 16 位，严格口径）
 import json
 import os
 import sys
@@ -173,17 +173,6 @@ def parse_defrig(spec):
             return None
         out[k] = v
     return out if set(out) == {"L", "R"} else None
-
-
-def _sha256(path, chunk=1 << 20) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(chunk)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()[:16]
 
 
 def _mesh_total(arm):
