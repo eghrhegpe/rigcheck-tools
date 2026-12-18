@@ -820,9 +820,8 @@ def cmd_bindchain(a) -> int:
     else:
         print(f"CHAIN OK {gate_target}")
     if str(a.gate) not in ("0", "false", "no"):
-        import sys as _sys
-        gate_args = [_sys.executable, str(Path(__file__).resolve().parent / "run.py"),
-                     "bindgate", "--blend", str(gate_target)]
+        gate_args = py_argv(Path(__file__).resolve().parent / "run.py",
+                            "bindgate", "--blend", gate_target)
         if getattr(a, "union", None) is not None:
             gate_args += ["--union", str(a.union)]
         if getattr(a, "torso_classes", None):
@@ -4803,8 +4802,8 @@ def cmd_assetgate(a) -> int:
     here = Path(__file__).parent
 
     # 1) 贴图布局（改名闸）
-    rc, out = _run("texnormalize", [_sys.executable, str(here / "tex_normalize.py"),
-                                    "--root", str(root / "rigcheck-assets"), "--check"])
+    rc, out = _run("texnormalize", py_argv(here / "tex_normalize.py",
+                                           "--root", root / "rigcheck-assets", "--check"))
     if rc:
         ok = False
         blocks.append(("texnormalize", out.strip().splitlines()[-1] if out.strip() else f"rc={rc}"))
@@ -4813,7 +4812,7 @@ def cmd_assetgate(a) -> int:
         print("[PASS] texnormalize")
 
     # 2) 工具台账（收编闸）
-    rc, out = _run("toollint", [_sys.executable, str(here / "run.py"), "toollint", str(root)])
+    rc, out = _run("toollint", py_argv(here / "run.py", "toollint", root))
     if rc:
         ok = False
         blocks.append(("toollint", "见上方明细"))
@@ -4822,9 +4821,9 @@ def cmd_assetgate(a) -> int:
         print("[PASS] toollint")
 
     # 3) 结论台账（证据闸）
-    rc, out = _run("claim_ledger", [_sys.executable, str(here / "claim_ledger.py"), "check",
-                                   "--file", str(root / "docs" / "claims" / "claims.jsonl"),
-                                   "--md", str(root / "docs" / "claims" / "CLAIMS.md")])
+    rc, out = _run("claim_ledger", py_argv(here / "claim_ledger.py", "check",
+                                           "--file", root / "docs" / "claims" / "claims.jsonl",
+                                           "--md", root / "docs" / "claims" / "CLAIMS.md"))
     if rc:
         ok = False
         blocks.append(("claim_ledger", "结论台账有错（DUP/NO_REPLAY/STALE…）"))
@@ -4845,9 +4844,9 @@ def cmd_assetgate(a) -> int:
                         prev.add((as_["asset"], o["outfit"], r_["code"]))
         except Exception:
             prev = set()
-    rc, out = _run("texaudit", [_sys.executable, str(here / "tex_audit.py"),
-                                "--root", str(root / "rigcheck-assets"), "--quiet",
-                                "--json", str(here / "reports" / "texture" / "textures.json")])
+    rc, out = _run("texaudit", py_argv(here / "tex_audit.py",
+                                       "--root", root / "rigcheck-assets", "--quiet",
+                                       "--json", here / "reports" / "texture" / "textures.json"))
     cur = set()
     try:
         import json as _json

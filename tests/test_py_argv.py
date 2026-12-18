@@ -59,15 +59,28 @@ def _active_py():
         yield p, p.read_text(encoding="utf-8")
 
 
+def _sys_aliases(tree):
+    """本文件的 sys 模块别名（`import sys as _sys` 也算）——否则守卫只看 `sys.` 会漏。"""
+    names = {"sys"}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name == "sys" and a.asname:
+                    names.add(a.asname)
+    return names
+
+
 def test_no_handbuilt_py_argv():
     bad = []
     for p, src in _active_py():
-        for n in ast.walk(ast.parse(src)):
+        tree = ast.parse(src)
+        aliases = _sys_aliases(tree)
+        for n in ast.walk(tree):
             if (isinstance(n, ast.List) and n.elts
                     and isinstance(n.elts[0], ast.Attribute)
                     and n.elts[0].attr == "executable"
                     and isinstance(n.elts[0].value, ast.Name)
-                    and n.elts[0].value.id == "sys"):
+                    and n.elts[0].value.id in aliases):
                 bad.append("%s:%d" % (p.relative_to(ROOT), n.lineno))
     assert not bad, "手拼 [sys.executable, …]：" + ", ".join(bad[:10])
 
