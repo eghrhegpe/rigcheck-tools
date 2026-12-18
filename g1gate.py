@@ -45,7 +45,8 @@ rigcheck_util.ensure_utf8_stdio()
 #   `--require-structure` 才把它们升成 BLOCKED。理由见 structure_rows() 与 docs 验收矩阵。
 # 2026-12-16 +1：UV 闸门补第二行 UV_DEGENERATE（源 UV 塌陷面），并把零 vt 的 UV_ABSENT
 #   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
-G1GATE_REV = 5
+# 2026-12-18 +1：开放片的闭壳内外判定改用绕数；不可信闭壳不报确定值。
+G1GATE_REV = 6
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -373,32 +374,31 @@ def _point_in_mesh(pt, tris, diag):
     return sum(1 for ax in range(3) if _point_in_tris(q, tris, diag, ax)) >= 2
 
 
-def _points_in_mesh(pts, tris, diag, block=48):
-    """批量版三轴投票（pts (N,3) → (N,) bool）。按块广播，避免 N×M×3 的峰值内存。"""
+def _shell_boundary_band(vertices):
+    """Radius of the scale-relative tie-break for S3 occupancy."""
     import numpy as np
-    if tris is None or len(tris) < 4:
-        return np.zeros(len(pts), dtype=bool)
-    q = pts + np.array([0.000317, 0.000211, 0.000113]) * max(diag, 1e-6)
-    votes = np.zeros(len(pts), dtype=np.int16)
-    v0 = tris[:, 0]
-    e1 = tris[:, 1] - v0
-    e2 = tris[:, 2] - v0
-    axes = [np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])]
-    for ax in axes:
-        h = np.cross(ax, e2)                      # (M,3)
-        a = np.einsum("ij,ij->i", e1, h)
-        ok = np.abs(a) > 1e-12
-        f = np.zeros_like(a)
-        f[ok] = 1.0 / a[ok]
-        for s0 in range(0, len(q), block):
-            sv = q[s0:s0 + block, None, :] - v0[None, :, :]     # (n,M,3)
-            u = np.einsum("nmj,mj->nm", sv, h) * f
-            cq = np.cross(sv, e1[None, :, :])                    # (n,M,3)
-            v = cq @ ax * f
-            t = np.einsum("nmj,mj->nm", cq, e2) * f
-            hit = ok & (u >= 0) & (u <= 1) & (v >= 0) & (u + v <= 1) & (t > 1e-9)
-            votes[s0:s0 + block] += hit.any(axis=1).astype(np.int16)
-    return votes >= 2
+    return float(np.linalg.norm(np.ptp(vertices, axis=0))) * 1e-7
+
+
+def _points_in_closed_shell(points, tris):
+    """Occupancy of a consistently oriented closed shell, regardless of global winding."""
+    import numpy as np
+    from core.si_geom import winding_numbers
+
+    vertices = tris.reshape(-1, 3)
+    # Tie-break samples exactly on a surface at a deterministic, sub-weld scale.
+    # Otherwise float noise alone can put all coincident sample centroids on the same side.
+    lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+    band = _shell_boundary_band((lo, hi))
+    shifted = points + np.array([3.17, 2.11, 1.13]) * band
+    # A closed shell cannot enclose a point outside its box. Keep the boundary
+    # band on the original winding path to preserve the existing tie-break.
+    near_box = ((shifted >= lo - band) & (shifted <= hi + band)).all(axis=1)
+    inside = np.zeros(len(points), dtype=bool)
+    if near_box.any():
+        indices = np.arange(len(vertices)).reshape(-1, 3)
+        inside[near_box] = np.abs(winding_numbers(shifted[near_box], vertices, indices)) > 0.5
+    return inside
 
 
 def _mesh_parts(pa, faces):
@@ -518,11 +518,11 @@ def buried_sheet_rows(mesh_parts, checks):
     """开放片穿进闭合件体内（含「两端都在体外、中段埋在体内」的夹墙）。
 
     缺口来源：自交只抓「面互相穿过」的接触对，闭合件内部的夹墙没有接触面；内含壳要求
-    整件被包住，插一半的片它不管。本行按**面积占比**说这件事——片状件有多大比例的体积
+    整件被包住，插一半的片它不管。本行按**面积占比**说这件事——片状件有多大比例的面积
     侵入发生在闭合件内，这是可测量的事实，不是「看起来像」。
 
-    判法：开放件 j × 闭合件 i（bbox 相交）→ j 的三角形按面积抽 ≤600 个质心 → 三轴射线
-    投票判体内 → Σ(体内面积)/Σ(抽样面积)。≥5% 才出行，≥30% 视为显著（需目检取舍：
+    判法：开放件 j × 闭合件 i（bbox 相交）→ j 的三角形按面积抽 ≤600 个质心 → 用绕数
+    判定向一致的闭壳内外 → Σ(体内面积)/Σ(抽样面积)。≥5% 才出行，≥30% 视为显著（需目检取舍：
     袖子/发片少量穿进躯干是正常的，成片的夹墙不是）。
     """
     try:
@@ -530,16 +530,10 @@ def buried_sheet_rows(mesh_parts, checks):
         coords, vc, parts, faces, pts = mesh_parts
         if not vc or not coords or len(parts) < 2:
             return []
-        bs = [p.get("bbox") for p in parts if p.get("bbox")]
-        if not bs:
-            return []
-        import math
-        ext = [max(b[k] for b in bs) - min(b[k] for b in bs) for k in range(0, 6, 2)]
-        diag = math.sqrt(sum(e * e for e in ext)) or 0.1
-
         def is_closed(ci):
             p = parts[ci]
-            return (p.get("boundary_loops") or 0) == 0 and (p.get("volume") or 0) > 0
+            return p.get("boundary_edges") == 0 and bool(
+                p.get("volume") or p.get("flip_edges") or p.get("nonmanifold_edges"))
 
         def bbox_ok(b):
             return bool(b) and len(b) == 6
@@ -548,6 +542,8 @@ def buried_sheet_rows(mesh_parts, checks):
             return all(b1[k] < b2[k + 1] and b2[k] < b1[k + 1] for k in range(0, 6, 2))
 
         rows = []
+        untrusted = set()
+        measured = False
         targets = [(i, pi["bbox"]) for i, pi in enumerate(parts)
                    if i in pts and is_closed(i) and bbox_ok(pi.get("bbox"))]
         for j, pj in enumerate(parts):
@@ -577,10 +573,17 @@ def buried_sheet_rows(mesh_parts, checks):
             if tot <= 0:
                 continue
             for i in overlapping:
+                pi = parts[i]
+                if (pi.get("flip_edges") != 0 or pi.get("nonmanifold_edges") != 0
+                        or not pi.get("volume")):
+                    untrusted.add(i)
+                    continue
                 tris_i = _part_tris(faces, coords, vc, i)
                 if tris_i is None or len(tris_i) < 4:
+                    untrusted.add(i)
                     continue
-                hit = _points_in_mesh(cen, tris_i, diag)
+                hit = _points_in_closed_shell(cen, tris_i)
+                measured = True
                 frac = float(ar[hit].sum()) / tot
                 if frac >= BURIED_MIN_FRAC:
                     bj_ = pj.get("bbox")
@@ -591,9 +594,17 @@ def buried_sheet_rows(mesh_parts, checks):
         _row(checks, "BURIED_SHEET_READ", "PASS_WITH_LIMITS",
              f"开放片体内侵入判据异常 {type(e).__name__}: {e}（未验证）", exec="UNVERIFIED")
         return []
+    if untrusted:
+        shell_ids = "、".join(f"#{i}" for i in sorted(untrusted)[:3])
+        _row(checks, "BURIED_SHEET_READ" if rows else "BURIED_SHEET", "PASS_WITH_LIMITS",
+             f"{len(untrusted)} 个相邻闭壳绕向或拓扑不可信（例：件 {shell_ids}），未验证埋入面积",
+             "先核对这些壳的法线绕向和非流形边，再复测埋入；不要按零埋入处置", exec="UNVERIFIED")
+        if not rows:
+            return []
     if not rows:
-        _row(checks, "BURIED_SHEET", "PASS",
-             f"无开放片侵入闭合件体内 ≥{int(BURIED_MIN_FRAC * 100)}% 面积的情况")
+        detail = (f"已测件对未检出 ≥{int(BURIED_MIN_FRAC * 100)}% 的埋入面积"
+                  if measured else "无可测的开放片与相邻闭壳件对，本项不判整模")
+        _row(checks, "BURIED_SHEET", "PASS", detail)
         return []
     sig = [r for r in rows if r[0] >= 0.30]
     top = "；".join(f"件 #{j}（{n} 三角，@({c[0]},{c[1]},{c[2]})）{f * 100:.0f}% 面积在闭合件 #{i} 体内"

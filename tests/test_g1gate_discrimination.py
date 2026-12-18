@@ -259,6 +259,45 @@ class DiscriminationAudit(unittest.TestCase):
         row = self._row(r, "BURIED_SHEET")
         self.assertEqual(row["level"], "PASS", row["detail"])
 
+    def test_buried_sheet_in_concave_notch_is_outside(self):
+        # Three closed cells form an L. The absent southwest cell is outside,
+        # even though rays in +X and +Y each reach a wall.
+        cells = {(-1, 0), (0, 0), (0, -1)}
+        steps = [None, None, (0, -1), (1, 0), (0, 1), (-1, 0)]
+        vertices = {}
+        faces = []
+        for i, j in sorted(cells):
+            box = [(0.05*(2*i+1+x), 0.05*(2*j+1+y), 0.05*z) for x, y, z in BOX_V]
+            for face, off in zip(BOX_F, steps):
+                if off is not None and (i+off[0], j+off[1]) in cells:
+                    continue
+                faces.append(tuple(vertices.setdefault(box[k-1], len(vertices)+1) for k in face))
+        lines = [f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in vertices]
+        for shift, expected in ((0.0, "PASS"), (0.1, "PASS_WITH_LIMITS")):
+            p = Path(self.tmp) / "notch.obj"
+            sheet = [(-.08, -.08), (-.02, -.08), (-.02, -.02), (-.08, -.02)]
+            added = [f"v {x+shift:.6f} {y:.6f} 0.025" for x, y in sheet]
+            ids = tuple(range(len(vertices)+1, len(vertices)+5))
+            text = lines + added + ["f " + " ".join(map(str, f)) for f in faces + [ids]]
+            p.write_text("\n".join(text) + "\n")
+            row = self._row(self._gate(p.name), "BURIED_SHEET")
+            self.assertEqual(row["level"], expected, row["detail"])
+
+    def test_buried_sheet_needs_consistent_winding_but_not_outward_normals(self):
+        sheet = [(-.05, 0., -.05), (.05, 0., -.05), (.05, 0., .05), (-.05, 0., .05)]
+        p = Path(self.tmp) / self._sheet_in_box("orientation.obj", sheet)
+        lines = p.read_text().splitlines()
+        face_ids = [i for i, line in enumerate(lines) if line.startswith("f ")][:6]
+        for subset, expected in ((face_ids[:1], "UNVERIFIED"), (face_ids, "OK")):
+            copy = list(lines)
+            for i in subset:
+                copy[i] = "f " + " ".join(reversed(copy[i].split()[1:]))
+            p.write_text("\n".join(copy) + "\n")
+            row = self._row(self._gate(p.name), "BURIED_SHEET")
+            self.assertEqual(row["exec"], expected, row["detail"])
+            if expected == "OK":
+                self.assertIn("100%", row["detail"])
+
     def test_buried_nonoverlapping_sheet_skips_triangulation(self):
         import numpy as np
 
@@ -267,13 +306,13 @@ class DiscriminationAudit(unittest.TestCase):
             with self.subTest(overlaps=overlaps):
                 checks = []
                 mesh = ([(0, 0, 0)], [0], [
-                    dict(boundary_loops=1, bbox=[0, 0.5, 0, 0.5, 0, 0.5]),
-                    dict(boundary_loops=0, volume=1, bbox=box),
+                    dict(boundary_edges=1, bbox=[0, 0.5, 0, 0.5, 0, 0.5]),
+                    dict(boundary_edges=0, volume=1, flip_edges=0, nonmanifold_edges=0, bbox=box),
                 ], [], {0: True, 1: True})
                 sheet = np.array([[[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]],
                                   [[0.5, 0, 0], [0.5, 0.5, 0], [0, 0.5, 0]]])
                 with patch.object(g1gate, "_part_tris", side_effect=[sheet, np.zeros((4, 3, 3))]) as tris, \
-                     patch.object(g1gate, "_points_in_mesh", side_effect=lambda points, *_:
+                     patch.object(g1gate, "_points_in_closed_shell", side_effect=lambda points, *_:
                                   np.ones(len(points), dtype=bool)):
                     g1gate.buried_sheet_rows(mesh, checks)
                 self.assertEqual(tris.call_count, 2 if overlaps else 0)
