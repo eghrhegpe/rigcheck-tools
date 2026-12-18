@@ -24,11 +24,11 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import write_json  # noqa: E402
 import json
 import os
-import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import glbchunk  # noqa: E402
 import obj_peek  # noqa: E402
 from rigcheck_util import repo_rel  # noqa: E402
 
@@ -39,18 +39,13 @@ def glb_head(path):
                anims=0, materials=0, images=0)
     try:
         with open(path, "rb") as f:
-            magic, ver, _ = struct.unpack("<III", f.read(12))
-            if magic != 0x46546C67:
-                out["error"] = "BAD_MAGIC"
-                return out
-            ln, ty = struct.unpack("<II", f.read(8))
-            if ty != 0x4E4F534A:
-                out["error"] = "FIRST_CHUNK_NOT_JSON"
-                return out
-            j = json.loads(f.read(ln).decode("utf-8", "replace"))
+            j, ver, _ = glbchunk.read_stream_json(f, decode_errors="replace")
         out.update(ver=ver, skins=len(j.get("skins") or []), meshes=len(j.get("meshes") or []),
                    nodes=len(j.get("nodes") or []), anims=len(j.get("animations") or []),
                    materials=len(j.get("materials") or []), images=len(j.get("images") or []))
+    except glbchunk.GlbStreamError as e:
+        out["error"] = {"bad_magic": "BAD_MAGIC",
+                        "first_chunk_not_json": "FIRST_CHUNK_NOT_JSON"}.get(e.code, str(e)[:120])
     except Exception as e:
         out["error"] = str(e)[:120]
     return out

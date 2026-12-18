@@ -11,9 +11,10 @@
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import sys, json, struct, glob
+import sys, json, glob
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+import glbchunk  # noqa: E402
 
 A = sys.argv[1:]
 path = A[0]
@@ -23,15 +24,7 @@ jout = A[A.index("--json") + 1] if "--json" in A else None
 
 def read_json(p):
     with open(p, "rb") as f:
-        magic, ver, total = struct.unpack("<4sII", f.read(12))
-        off = 12
-        while off < total:
-            ln, ct = struct.unpack("<II", f.read(8))
-            data = f.read(ln)
-            if ct == 0x4E4F534A:
-                return json.loads(data.decode("utf-8"))
-            off += 8 + ln
-    raise ValueError("no json")
+        return glbchunk.read_stream_json(f)[0]
 
 
 def trs(n):

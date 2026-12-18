@@ -125,6 +125,40 @@ def write(path, js, binc=b"", *, ensure_ascii=True, pad_bin=True, always_bin=Fal
     return len(blob)
 
 
+class GlbStreamError(ValueError):
+    """流式读取 GLB 头部/JSON 段时的容器格式错误（保留机器可判的 code）。"""
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def read_stream_json(stream, *, max_json_bytes=None, decode_errors="strict"):
+    """从已打开的二进制流读 GLB 头 + JSON 段，不读取 BIN（流式读取唯一入口）。
+
+    返回 (doc, version, declared_total_length)。容器级格式问题抛 GlbStreamError
+    并带 code：short_header / bad_magic / short_chunk_header /
+    first_chunk_not_json / json_too_large / truncated_json。
+    """
+    head = stream.read(12)
+    if len(head) < 12:
+        raise GlbStreamError("short_header", "truncated glb header")
+    magic, ver, total = struct.unpack("<III", head)
+    if magic != MAGIC:
+        raise GlbStreamError("bad_magic", "not glb")
+    hdr = stream.read(8)
+    if len(hdr) < 8:
+        raise GlbStreamError("short_chunk_header", "truncated glb chunk header")
+    clen, ctype = struct.unpack("<II", hdr)
+    if ctype != CHUNK_JSON:
+        raise GlbStreamError("first_chunk_not_json", "first chunk is not JSON")
+    if max_json_bytes is not None and clen > max_json_bytes:
+        raise GlbStreamError("json_too_large", "JSON chunk exceeds limit")
+    data = stream.read(clen)
+    if len(data) != clen:
+        raise GlbStreamError("truncated_json", "truncated JSON chunk")
+    return json.loads(data.decode("utf-8", decode_errors)), ver, total
+
+
 def load_bytes(raw: bytes, path="<bytes>"):
     """同 `load`，直接从已读入字节解析（调用方已读文件/流时避免二次读盘）。"""
     if len(raw) < 12:

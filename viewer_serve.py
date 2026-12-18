@@ -1,7 +1,7 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
 import slots
 from blender_path import find_blender  # 唯一实现（blender_path.py）
-import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, struct, hashlib, uuid
+import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, hashlib, uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from collections import OrderedDict
 from datetime import date, datetime
@@ -11,6 +11,7 @@ from urllib.parse import urlparse, quote, unquote, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_hash import sha256_file  # noqa: E402
+import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
 from rigcheck_util import duplicate_variant_scope, variant_readout_stem
 from rigcheck_util import implicit_main_outfit
@@ -1003,13 +1004,8 @@ def _glb_skins(fp):
     """GLB 的 skin 节点名（= 骨架名）：只读 JSON chunk，纯 stdlib，不开 Blender。"""
     try:
         with open(fp, "rb") as f:
-            if f.read(4) != b"glTF":
-                return set()
-            f.read(8)                                    # version + total length
-            clen, ctype = struct.unpack("<II", f.read(8))
-            if ctype != 0x4E4F534A or clen > 200_000_000:
-                return set()
-            doc = json.loads(f.read(clen).decode("utf-8", "replace"))
+            doc = glbchunk.read_stream_json(
+                f, max_json_bytes=200_000_000, decode_errors="replace")[0]
         return {s.get("name") for s in doc.get("skins", []) if s.get("name")}
     except Exception:
         return set()
@@ -1271,13 +1267,8 @@ def _glb_bbox(fp):
     """GLB 全部 POSITION accessor 的联合包围盒（min/max 三元组）"""
     try:
         with open(fp, "rb") as f:
-            if f.read(4) != b"glTF":
-                return None
-            f.read(8)
-            clen, ctype = struct.unpack("<II", f.read(8))
-            if ctype != 0x4E4F534A or clen > 200_000_000:
-                return None
-            doc = json.loads(f.read(clen).decode("utf-8", "replace"))
+            doc = glbchunk.read_stream_json(
+                f, max_json_bytes=200_000_000, decode_errors="replace")[0]
         accs = doc.get("accessors") or []
         lo = [float("inf")] * 3
         hi = [float("-inf")] * 3

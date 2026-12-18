@@ -13,8 +13,9 @@ fbx 已经数过 FbxAnimStack；glb 侧一直没有对应判据，只靠文件�
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-import sys, os, json, struct
+import sys, os, json
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+import glbchunk  # noqa: E402
 
 A = sys.argv[1:]
 src = A[0]
@@ -29,17 +30,7 @@ else:
 
 def read_json_chunk(path):
     with open(path, "rb") as f:
-        magic, ver, total = struct.unpack("<4sII", f.read(12))
-        if magic != b"glTF":
-            raise ValueError("not glb")
-        off = 12
-        while off < total:
-            ln, ct = struct.unpack("<II", f.read(8))
-            data = f.read(ln)
-            if ct == 0x4E4F534A:  # 'JSON'
-                return json.loads(data.decode("utf-8"))
-            off += 8 + ln
-    raise ValueError("no json chunk")
+        return glbchunk.read_stream_json(f)[0]
 
 
 rows = []

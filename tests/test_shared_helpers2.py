@@ -308,10 +308,46 @@ def test_riglib_world_co_clears_mesh():
     assert ob.ev.calls == 1
 
 
+def test_glbchunk_read_stream_json():
+    import io
+    from glbchunk import (encode_bytes, read_stream_json, GlbStreamError,
+                          CHUNK_JSON, CHUNK_BIN, MAGIC)
+    raw = encode_bytes({"asset": {"version": "2.0"}, "skins": [{"name": "A"}]},
+                       b"\x01\x02\x03\x04", ensure_ascii=False)
+    f = io.BytesIO(raw)
+    doc, ver, total = read_stream_json(f)
+    assert doc["skins"][0]["name"] == "A" and ver == 2 and total == len(raw)
+    assert f.tell() == 12 + 8 + (len(raw) - 12 - 8 - 8 - 4)
+    for bad, code in (
+        (b"NOPE" + raw[4:], "bad_magic"),
+        (raw[:12] + (8).to_bytes(4, "little") + CHUNK_BIN.to_bytes(4, "little") + b"0000" + b"\x00" * 8,
+         "first_chunk_not_json"),
+        (raw[:12], "short_chunk_header"),
+        (b"glTF", "short_header"),
+    ):
+        try:
+            read_stream_json(io.BytesIO(bad))
+            assert False
+        except GlbStreamError as e:
+            assert e.code == code, (e.code, code)
+    try:
+        read_stream_json(io.BytesIO(raw), max_json_bytes=8)
+        assert False
+    except GlbStreamError as e:
+        assert e.code == "json_too_large"
+    small = encode_bytes({"a": 1})
+    cut = small[:-4]
+    try:
+        read_stream_json(io.BytesIO(cut))
+        assert False
+    except GlbStreamError as e:
+        assert e.code == "truncated_json"
+
+
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh, test_glbchunk_read_stream_json]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh]), "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (len([test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper, test_smoothstep_array_and_range, test_load_obj_tri, test_write_json_newline, test_count_welded_shells, test_load_glb_largest_geometry, test_write_json_sort_keys_and_default, test_eval_mesh_world_array, test_glbchunk_encode_bytes_roundtrip, test_riglib_world_co_clears_mesh, test_glbchunk_read_stream_json]), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

@@ -16,20 +16,20 @@ v17/v19/v20 用一个不在黑名单里的目录名 `绑定基线/` 就绕过去
     python assets_purity_gate.py [root] [--json out.json] [--quiet]
 退码：有 FAIL → 1，无法读取暂存区 → 2，否则 0。
 """
-import argparse, json, os, struct, subprocess, sys
+import argparse, os, subprocess, sys
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+import glbchunk  # noqa: E402
 
 SKIP_DIRS = {".git", "node_modules", "upstream", "__pycache__"}
 
 
 def _read_glb_header(f):
-    magic, ver, total = struct.unpack("<III", f.read(12))
-    if magic != 0x46546C67:
-        return None
-    clen, ctype = struct.unpack("<II", f.read(8))
-    if ctype != 0x4E4F534A:
-        return None
-    return json.loads(f.read(clen).decode("utf-8"))
+    try:
+        return glbchunk.read_stream_json(f)[0]
+    except glbchunk.GlbStreamError as e:
+        if e.code in ("bad_magic", "first_chunk_not_json"):
+            return None
+        raise
 
 
 def read_glb_json(path):

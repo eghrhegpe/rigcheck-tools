@@ -10,10 +10,10 @@ import collections
 import glob
 import io
 import json
-import struct
 import sys
 
 sys.path.insert(0, ".")
+import glbchunk
 
 import core.cli as CL
 import core.partclass as PC
@@ -52,23 +52,16 @@ old_range = old_fn("pose_sweep.py", "parse_range", dict(G), rev=BASE)
 # ── 1 件名语料：主仓里真实的 .glb 节点/网格名
 def names_of(path):
     with open(path, "rb") as f:
-        magic, _ver, _total = struct.unpack("<III", f.read(12))
-        if magic != 0x46546C67:
+        try:
+            d = glbchunk.read_stream_json(f)[0]
+        except glbchunk.GlbStreamError:
             return []
-        while True:
-            h = f.read(8)
-            if len(h) < 8:
-                return []
-            ln, ty = struct.unpack("<II", h)
-            data = f.read(ln)
-            if ty == 0x4E4F534A:
-                d = json.loads(data.decode("utf-8"))
-                out = []
-                for k in ("nodes", "meshes"):
-                    for it in d.get(k, []) or []:
-                        if it.get("name"):
-                            out.append(it["name"])
-                return out
+    out = []
+    for k in ("nodes", "meshes"):
+        for it in d.get(k, []) or []:
+            if it.get("name"):
+                out.append(it["name"])
+    return out
 
 
 corpus = collections.Counter()

@@ -431,11 +431,7 @@ def _glb_sig(path: Path):
     """glTF 的 POSITION accessor 自带 min/max，不用解 BIN。"""
     try:
         with open(path, "rb") as f:
-            head = f.read(20)
-            if head[:4] != b"glTF":
-                return None
-            jlen = struct.unpack("<I", head[12:16])[0]
-            doc = json.loads(f.read(jlen).decode("utf-8"))
+            doc = glbchunk.read_stream_json(f)[0]
     except Exception:
         return None
     lo = [1e9] * 3
