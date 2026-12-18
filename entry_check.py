@@ -29,7 +29,7 @@ NEG_RE = re.compile(r"(?<!要)禁止|(?<!要)不要(?!求)|不许|不得|切勿|
 NEG_BASELINE = NEG_REF_BASELINE = 0   # 正文/引用层禁令已清零；新增先抬线并写理由
 BUDGET_ECHO = ("PC 150", "≤8 万面", "150/移动 90", "Quest 75")
 DEAD_END_MAX = 180
-DESC_BRANCHES = {"3d-asset-pipeline": ("S0", "S1", "S2", "S3", "S4a", "S4b", "S5", "S6"),
+DESC_BRANCHES = {"3d-asset-pipeline": ("G0", "G1", "G2", "G3", "G4"),
                  "rig-binding": ("U1", "U2", "U3", "S6"),
                  "scope-grill": ("D1", "D2", "D3", "D4", "D5")}
 MD_LINK = re.compile(r"\]\(([^)#]+\.md)\)")
@@ -324,8 +324,8 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
 check = rows          # run.py 的调用名（`cmd_entrycheck` 取 check(Path("."))）
 
 
-GOOD = ("本项目生成侧入口：S0 接手 → S1 参考图 → S2 生成 → S3 白模体检 → "
-        "S4a 整模 UV / S4b 拆分 → S5 贴图 → S6 入库。")
+GOOD = ("本项目生成侧入口：G0 参考图 → G1 白模（含出口体检）→ G2 贴图 → "
+        "G3 焊死/结构定稿 → G4 选版入库。")
 BLOCK = "```cmd\npython _rigcheck/run.py shots --glb x.glb\npython _rigcheck/run.py raw x.glb\n```\n"
 
 
