@@ -201,45 +201,266 @@ def _scale_chart(VT, faces, F, FT, factor):
     VT[tids] = (p - cen) * factor + cen
 
 
-def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=12,
-                              factors=(0.999, 0.995, 0.99, 0.98, 0.96, 0.94, 0.92, 0.9, 0.85, 0.8, 0.7, 0.5)):
-    """收缩较小 chart 消解跨 chart 微小重叠；返回 (VT2, fixes)。最终仍以 whole_atlas_audit 复核。"""
+def _chart_uv_ids(F, FT, faces):
+    return sorted({int(t) for fi in faces for t in FT[int(fi)]})
+
+
+def _chart_bbox_from_ids(VT, ids):
+    p = VT[ids]
+    return p.min(0), p.max(0)
+
+
+def _chart_collides_all(VT, tgt, groups, bboxes, F, FT, area_tol=1e-12, eps=1e-12):
+    """精确检查 target chart 是否与任意其它 chart 有正面积 UV 相交（bbox 预筛）。"""
+    tlo, thi = bboxes[tgt]
+    ta = _chart_tris(VT, F, FT, groups[tgt])
+    for oc, faces in enumerate(groups):
+        if oc == tgt:
+            continue
+        olo, ohi = bboxes[oc]
+        if (ohi[0] < tlo[0] - eps or olo[0] > thi[0] + eps
+                or ohi[1] < tlo[1] - eps or olo[1] > thi[1] + eps):
+            continue
+        tb = _chart_tris(VT, F, FT, faces)
+        n, _s = _pair_overlap(ta, tb, area_tol=area_tol, eps=eps)
+        if n:
+            return True
+    return False
+
+
+def _raster_occupancy(VT, F, FT, exclude_faces, grid_res):
+    """栅格化除 exclude_faces 外所有三角面到 grid_res² 占位图（返回 0/1 uint8；失败返回 None）。"""
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+    R = int(grid_res); P = R - 1
+    img = Image.new('L', (R, R), 0); dr = ImageDraw.Draw(img)
+    exclude = set(int(x) for x in exclude_faces)
+    for fi in range(len(F)):
+        if fi in exclude:
+            continue
+        pts = [(float(VT[int(t)][0]) * P, float(VT[int(t)][1]) * P) for t in FT[fi]]
+        if len(pts) >= 3:
+            dr.polygon(pts, fill=1)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def _find_free_shifts(VT, F, FT, faces, occ, grid_res, pad_px=2, top_k=8):
+    """在占位图 occ 的空闲区域为 chart 找保持原尺寸/朝向的平移（返回 [(delta_u, delta_v), ...] 按离原位近到远）。
+
+    occ 应已排除该 chart 自身；先对 occupancy 做 pad_px 膨胀（给切缝留间距），再把 chart 自身形状
+    栅格成模板做 FFT 互相关；相关为 0 的位置即模板不压占任何其它 chart 的像素。scipy/PIL 缺失或
+    无空闲位置时返回 []，调用方回退到最小缩放。
+    """
+    try:
+        from PIL import Image, ImageDraw
+        from scipy.ndimage import binary_dilation
+        from scipy.signal import fftconvolve
+    except Exception:
+        return []
+    R = int(grid_res); P = R - 1
+    dilated = binary_dilation(occ.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool))
+    if dilated.all():
+        return []
+    ids = _chart_uv_ids(F, FT, faces)
+    if not ids:
+        return []
+    p = VT[ids]; mn = p.min(0); mx = p.max(0)
+    bw = int(np.ceil((mx[0] - mn[0]) * P)) + 1
+    bh = int(np.ceil((mx[1] - mn[1]) * P)) + 1
+    margin = 4
+    canvas_w = min(R, bw + 2 * margin); canvas_h = min(R, bh + 2 * margin)
+    tm_img = Image.new('L', (canvas_w, canvas_h), 0); td = ImageDraw.Draw(tm_img)
+    for fi in faces:
+        pts = [(float((VT[int(t)][0] - mn[0]) * P) + margin,
+                float((VT[int(t)][1] - mn[1]) * P) + margin) for t in FT[int(fi)]]
+        if len(pts) >= 3:
+            td.polygon(pts, fill=1)
+    tm = np.asarray(tm_img, dtype=np.float32)
+    ys, xs = np.nonzero(tm > 0)
+    if len(ys) == 0:
+        # 亚像素极小 UV 面在栅格上没落点：退化为 bbox 中心 1×1 模板
+        tmc = np.ones((1, 1), dtype=np.float32)
+        y0 = x0 = margin + max(0, min(canvas_h, canvas_w) // 2)
+        # 用真实局部中心作为基准偏移
+        cy = int(round(float(np.mean((VT[ids][:, 1] - mn[1]) * P)))) + margin
+        cx = int(round(float(np.mean((VT[ids][:, 0] - mn[0]) * P)))) + margin
+        y0, x0 = min(max(cy, 0), canvas_h - 1), min(max(cx, 0), canvas_w - 1)
+    else:
+        y0, x0 = int(ys.min()), int(xs.min())
+        tmc = tm[y0:int(ys.max()) + 1, x0:int(xs.max()) + 1]
+    th, tw = tmc.shape
+    if th > R or tw > R:
+        return []
+    # 相关：valid 输出 (R-th+1, R-tw+1)，==0 即模板覆盖的像素均在空闲区
+    conv = fftconvolve(dilated.astype(np.float32), tmc[::-1, ::-1], mode='valid')
+    free = conv < 0.5
+    if not free.any():
+        return []
+    fy, fx = np.nonzero(free)
+    base_x = float(mn[0] * P + x0 - margin)
+    base_y = float(mn[1] * P + y0 - margin)
+    pref_x = base_x  # 原位模板左上角对应的列
+    pref_y = base_y
+    d2 = (fx - pref_x) ** 2 + (fy - pref_y) ** 2
+    if len(d2) > top_k:
+        order = np.argpartition(d2, top_k - 1)[:top_k]
+        order = order[np.argsort(d2[order])]
+    else:
+        order = np.argsort(d2)
+    out = []
+    for k in order:
+        col = float(fx[k]); row = float(fy[k])
+        du = (col - base_x) / P
+        dv = (row - base_y) / P
+        if abs(du) < 1e-12 and abs(dv) < 1e-12:
+            continue
+        out.append((du, dv))
+    return out
+
+
+def relocate_cross_uv_overlaps(V, VT, F, FT, groups=None, grid_res=2048, pad_px=2,
+                               search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3),
+                               max_iters=30):
+    """优先平移碰撞 chart 到空闲区域（保持尺寸/形状/畸变不变），放不下才最小缩放。
+
+    返回 (VT2, fixes)；fixes 每条含 action='relocate'（带 delta）或 'shrink' / 'both'。
+    """
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
     VT2 = np.array(VT, float, copy=True)
     fixes = []
+    ids_by_chart = [_chart_uv_ids(F, FT, g) for g in groups]
+    def _bboxes():
+        return [_chart_bbox_from_ids(VT2, ids) if ids else (np.array([0.0, 0.0]), np.array([0.0, 0.0]))
+                for ids in ids_by_chart]
+    bboxes = _bboxes()
+
+    def _collides_with_tmp(VTtmp, tgt, others):
+        ta = _chart_tris(VTtmp, F, FT, groups[tgt])
+        for oc in others:
+            tb = _chart_tris(VT2, F, FT, groups[oc])
+            n, _s = _pair_overlap(ta, tb)
+            if n:
+                return True
+        return False
+
     for it in range(max_iters):
         cross = find_cross_chart_overlaps(VT2, F, FT, groups)
         if not cross:
             break
-        pairs = sorted(cross, key=lambda x: -x[2])
-        seen = set(); cache = {}
-
-        def get_tris(ci):
-            if ci not in cache:
-                cache[ci] = _chart_tris(VT2, F, FT, groups[ci])
-            return cache[ci]
-
-        for ga, gb, ar in pairs:
-            if ga in seen or gb in seen:
+        pair_area = {}; colliders = {}
+        for ga, gb, ar in cross:
+            key = (ga, gb) if ga < gb else (gb, ga)
+            pair_area[key] = pair_area.get(key, 0.0) + float(ar)
+            colliders.setdefault(ga, set()).add(gb)
+            colliders.setdefault(gb, set()).add(ga)
+        pairs = sorted(pair_area.items(), key=lambda kv: (-kv[1], kv[0]))
+        seen = set(); progressed = False
+        for (a, b), ar_pair in pairs:
+            if a in seen or b in seen:
                 continue
-            tgt = ga if len(groups[ga]) <= len(groups[gb]) else gb
-            oth = gb if tgt == ga else ga
-            ok = False
-            for sc in factors:
+            tgt = a if len(groups[a]) <= len(groups[b]) else b
+            others = [oc for oc in colliders.get(tgt, {b}) if oc != tgt]
+            handled = False
+            # 1) 优先无损平移：在排除自身后的占位图里找保持形状的空闲位置
+            occ = _raster_occupancy(VT2, F, FT, groups[tgt], grid_res)
+            if occ is not None:
+                for du, dv in _find_free_shifts(VT2, F, FT, groups[tgt], occ, grid_res, pad_px=pad_px):
+                    VTt = VT2.copy(); VTt[ids_by_chart[tgt]] += np.array([du, dv], float)
+                    old_bb = bboxes[tgt]
+                    bboxes[tgt] = _chart_bbox_from_ids(VTt, ids_by_chart[tgt])
+                    if not _chart_collides_all(VTt, tgt, groups, bboxes, F, FT):
+                        VT2 = VTt
+                        fixes.append(dict(action='relocate', step=it, target=tgt, delta=[float(du), float(dv)],
+                                          factor=1.0, pair=(a, b), area=float(ar_pair)))
+                        seen.add(tgt); progressed = True; handled = True; break
+                    bboxes[tgt] = old_bb
+            if handled:
+                continue
+            # 2) 无空闲位置：对全部碰撞对象做最小缩放搜索
+            ok = False; chosen = None
+            for sc in search_factors:
                 VTt = VT2.copy(); _scale_chart(VTt, groups[tgt], F, FT, sc)
-                n, _s = _pair_overlap(_chart_tris(VTt, F, FT, groups[tgt]), get_tris(oth))
-                if n == 0:
-                    VT2 = VTt; cache[oth] = _chart_tris(VT2, F, FT, groups[oth])
-                    seen.add(tgt); fixes.append(dict(step=it, target=tgt, factor=float(sc), pair=(ga, gb), area=float(ar)))
-                    ok = True; break
-            if not ok:
-                _scale_chart(VT2, groups[ga], F, FT, 0.95)
-                _scale_chart(VT2, groups[gb], F, FT, 0.95)
-                fixes.append(dict(step=it, target='both', factor=0.95, pair=(ga, gb), area=float(ar)))
-                cache.clear()
+                if not _collides_with_tmp(VTt, tgt, others):
+                    VT2 = VTt
+                    bboxes[tgt] = _chart_bbox_from_ids(VT2, ids_by_chart[tgt])
+                    chosen = float(sc); ok = True; break
+            if ok:
+                fixes.append(dict(action='shrink', step=it, target=tgt, factor=chosen, pair=(a, b), area=float(ar_pair)))
+                seen.add(tgt); progressed = True
+            else:
+                _scale_chart(VT2, groups[a], F, FT, 0.95)
+                _scale_chart(VT2, groups[b], F, FT, 0.95)
+                bboxes[a] = _chart_bbox_from_ids(VT2, ids_by_chart[a])
+                bboxes[b] = _chart_bbox_from_ids(VT2, ids_by_chart[b])
+                fixes.append(dict(action='both', step=it, target='both', factor=0.95, pair=(a, b), area=float(ar_pair)))
+                seen.add(a); seen.add(b); progressed = True
+        if not progressed:
+            break
     return VT2, fixes
 
+
+def resolve_cross_uv_overlaps(V, VT, F, FT, groups=None, max_iters=30,
+                              search_factors=(0.999, 0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5, 0.4, 0.3)):
+    """收缩较小 chart 消解跨 chart 微小重叠；返回 (VT2, fixes)。
+
+    2026-12-18 优化：按 chart 对去重（原实现按三角对循环，同一对在单轮内会被反复 0.95 回退，
+    导致少数 chart 被过度缩小、A p99 抬升）；每对只选较小 chart，对全部当前碰撞对象做
+    可行缩放搜索（由大到小找最大可行因子），仍不可行才两者各缩 0.95 一次。最终仍以
+    whole_atlas_audit 复核。
+    """
+    if groups is None:
+        groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    VT2 = np.array(VT, float, copy=True)
+    fixes = []
+
+    def _collides_with(VTtmp, tgt, others):
+        ta = _chart_tris(VTtmp, F, FT, groups[tgt])
+        for oc in others:
+            tb = _chart_tris(VT2, F, FT, groups[oc])
+            n, _s = _pair_overlap(ta, tb)
+            if n:
+                return True
+        return False
+
+    for it in range(max_iters):
+        cross = find_cross_chart_overlaps(VT2, F, FT, groups)
+        if not cross:
+            break
+        pair_area = {}
+        colliders = {}
+        for ga, gb, ar in cross:
+            key = (ga, gb) if ga < gb else (gb, ga)
+            pair_area[key] = pair_area.get(key, 0.0) + float(ar)
+            colliders.setdefault(ga, set()).add(gb)
+            colliders.setdefault(gb, set()).add(ga)
+        pairs = sorted(pair_area.items(), key=lambda kv: (-kv[1], kv[0]))
+        seen = set(); progressed = False
+        for (a, b), _ar in pairs:
+            if a in seen or b in seen:
+                continue
+            tgt = a if len(groups[a]) <= len(groups[b]) else b
+            others = colliders.get(tgt, {b})
+            others = [oc for oc in others if oc != tgt]
+            ok = False; chosen = None
+            for sc in search_factors:
+                VTt = VT2.copy(); _scale_chart(VTt, groups[tgt], F, FT, sc)
+                if not _collides_with(VTt, tgt, others):
+                    VT2 = VTt; chosen = float(sc); ok = True; break
+            if ok:
+                fixes.append(dict(step=it, target=tgt, factor=chosen, pair=(a, b), area=float(_ar)))
+                seen.add(tgt); progressed = True
+            else:
+                # 单侧缩到 0.3 仍相交（多为近重合双层皮面）：双方各缩 0.95 一次，下一轮重算
+                _scale_chart(VT2, groups[a], F, FT, 0.95)
+                _scale_chart(VT2, groups[b], F, FT, 0.95)
+                fixes.append(dict(step=it, target='both', factor=0.95, pair=(a, b), area=float(_ar)))
+                seen.add(a); seen.add(b); progressed = True
+        if not progressed:
+            break
+    return VT2, fixes
 
 def find_zero_uv_faces(VT, F, FT, zero_tol=1e-12):
     """返回 UV 面积<=zero_tol（含 xatlas 丢弃后全 0）的面 id 列表。"""
@@ -295,6 +516,76 @@ def fill_zero_uv_faces(VT, F, FT, faces, reserve_w=0.014, pad=0.0008, tri_half=0
     return VT2, FT2, dict(filled=used, strip=[x0, 1.0 - pad, y_margin, 1.0 - y_margin],
                           scale=1.0 - reserve_w, cols=cols, rows=rows)
 
+
+
+def fill_zero_uv_faces_free(VT, F, FT, faces, grid_res=2048, pad_px=2,
+                            tri_half=0.0009, tri_h=0.0018, spacing_px=None):
+    """把零 UV / 丢弃面放进既有图集的空闲区域（不缩放整张图集），保持原图集 UV 坐标与尺度不变。
+
+    与 fill_zero_uv_faces（右侧预留条带 + 整图 ×(1-reserve_w)）互补：当 atlas 利用率 <1 且存在
+    空隙时优先用本函数，覆盖率/纹素密度不因整图缩小而损失。做法：栅格化除目标面外的所有面并膨胀
+    pad_px 像素 → 欧氏距离变换找离占用区足够远的中心 → 贪心选相互间距足够的空位 → 每个目标三角
+    写入 3 个新 vt（独立微 chart）。仅支持三角面。返回 (VT2, FT2, meta)。
+    """
+    faces = [int(x) for x in faces]
+    if not faces:
+        return np.array(VT, float, copy=True), [list(x) for x in FT], dict(filled=0, method='free', positions=[])
+    non_tri = [fi for fi in faces if len(F[int(fi)]) != 3]
+    if non_tri:
+        raise ValueError('fill_zero_uv_faces_free 仅支持三角面，收到非三角面: %r' % non_tri[:5])
+    try:
+        from scipy.ndimage import distance_transform_edt, binary_dilation
+    except Exception as e:  # 无 scipy 时由调用方回退到 fill_zero_uv_faces
+        raise RuntimeError('fill_zero_uv_faces_free 需要 scipy.ndimage: %s' % e)
+    R = int(grid_res); P = R - 1
+    occ = _raster_occupancy(np.asarray(VT, float), F, FT, faces, R)
+    if occ is None:
+        raise RuntimeError('fill_zero_uv_faces_free 需要 PIL 栅格化')
+    dil = binary_dilation(occ.astype(bool), structure=np.ones((2 * pad_px + 1, 2 * pad_px + 1), dtype=bool))
+    dist = distance_transform_edt(~dil)
+    max_rad_px = float(np.hypot(tri_half, tri_h * 0.5) * P)
+    r_need = int(np.ceil(max_rad_px)) + 1
+    margin = r_need + 2
+    if spacing_px is None:
+        spacing_px = int(2 * r_need + 4)
+    ys, xs = np.nonzero(dist >= float(r_need))
+    keep = (ys >= margin) & (ys <= R - 1 - margin) & (xs >= margin) & (xs <= R - 1 - margin)
+    ys, xs = ys[keep], xs[keep]
+    # 确定性贪心：按距左下角（与原右侧条带偏好接近：x 大优先、y 升序）扫描；保持相互间距 ≥ spacing_px
+    order = np.lexsort((ys, -xs))
+    chosen = []
+    sp2 = float(spacing_px) ** 2
+    for k in order:
+        cy, cx = int(ys[k]), int(xs[k])
+        ok = True
+        for (py, px) in chosen:
+            if (cy - py) ** 2 + (cx - px) ** 2 < sp2:
+                ok = False; break
+        if ok:
+            chosen.append((cy, cx))
+            if len(chosen) >= len(faces):
+                break
+    if len(chosen) < len(faces):
+        raise RuntimeError('fill_zero_uv_faces_free 空闲位置不足：需要 %d 仅找到 %d（grid_res=%d）' % (len(faces), len(chosen), R))
+    VT2 = np.array(VT, float, copy=True)
+    FT2 = [list(map(int, row)) for row in FT]
+    positions = []
+    for k, fi in enumerate(faces):
+        cy, cx = chosen[k]
+        c_u, c_v = cx / float(P), cy / float(P)
+        p = np.array([[c_u - tri_half, c_v - tri_h * 0.5],
+                      [c_u + tri_half, c_v - tri_h * 0.5],
+                      [c_u, c_v + tri_h * 0.5]], float)
+        a2 = ((p[1, 0] - p[0, 0]) * (p[2, 1] - p[0, 1])
+              - (p[1, 1] - p[0, 1]) * (p[2, 0] - p[0, 0]))
+        if a2 < 0:
+            p[[1, 2]] = p[[2, 1]]
+        start = len(VT2)
+        VT2 = np.vstack([VT2, p])
+        FT2[fi] = [start, start + 1, start + 2]
+        positions.append([round(float(c_u), 6), round(float(c_v), 6)])
+    return VT2, FT2, dict(filled=len(faces), method='free', grid_res=R, pad_px=pad_px,
+                          r_need_px=r_need, spacing_px=spacing_px, positions=positions)
 
 def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=True,
                          rotate_charts=False, rotate_charts_to_axis=False):

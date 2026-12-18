@@ -112,9 +112,84 @@ def test_fill_zero_uv_faces_places_micro_triangle():
     print('OK fill_zero_uv_faces_places_micro_triangle')
 
 
+def test_fill_zero_uv_faces_free_preserves_existing_uv():
+    # 现有图集只占左下角小块，远离处有空闲；零 UV 面应直接放到空闲处，不能缩放原有 VT。
+    V, VT, F, FT = _mesh([
+        [(0, 0, 0.05, 0.05), (1, 0, 0.25, 0.05), (0, 1, 0.05, 0.25)],
+        [(2, 0, 0.5, 0.5), (2, 1, 0.5, 0.5), (3, 0, 0.5, 0.5)],
+    ])
+    dropped = LG.find_zero_uv_faces(VT, F, FT)
+    assert dropped == [1]
+    VT2, FT2, meta = LG.fill_zero_uv_faces_free(VT, F, FT, dropped, grid_res=256, pad_px=2,
+                                                tri_half=0.01, tri_h=0.02)
+    assert meta['filled'] == 1 and meta['method'] == 'free' and len(VT2) == len(VT) + 3
+    assert np.allclose(VT2[:len(VT)], VT), '既有 VT 坐标应保持不变'
+    R = LG.whole_atlas_audit(V, VT2, F, np.array(FT2, dtype=object))
+    assert R['whole_pairs'] == 0 and R['audit_legal'] is True, R
+    pts = VT2[FT2[1]]
+    assert 0.0 <= pts.min() and pts.max() <= 1.0, pts
+    print('OK fill_zero_uv_faces_free_preserves_existing_uv', meta['positions'])
+
+
+def test_resolve_cross_overlaps_is_minimal_and_deduped():
+    # A 为 [0,1]^2 两三角，B 为向右上平移 0.9 的 [0.9,1.9]^2 两三角；两 chart 各 2 面且多对三角相交。
+    # 正确解析：只把较小（同面数取先）A 缩到约 0.8 即可，不能因三角对重复触发多次 0.95 回退。
+    A = [(0, 0), (1, 0), (1, 1), (0, 1)]; B = [(0.9, 0.9), (1.9, 0.9), (1.9, 1.9), (0.9, 1.9)]
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate((A, B)):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    R0 = LG.whole_atlas_audit(V, VT, F, FT)
+    assert R0['cross_chart_pairs'] >= 2, R0  # 多对三角相交
+    VT2, fixes = LG.resolve_cross_uv_overlaps(V, VT, F, FT)
+    R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert R['whole_pairs'] == 0 and R['audit_legal'], R
+    assert len(fixes) <= 2, fixes
+    # A 保持至少原面积 60%，B 完全不动；旧重复回退会把两者面积缩掉 20% 以上
+    va1 = abs((VT[1, 0]-VT[0, 0])*(VT[2, 1]-VT[0, 1])-(VT[1, 1]-VT[0, 1])*(VT[2, 0]-VT[0, 0]))
+    va2 = abs((VT2[1, 0]-VT2[0, 0])*(VT2[2, 1]-VT2[0, 1])-(VT2[1, 1]-VT2[0, 1])*(VT2[2, 0]-VT2[0, 0]))
+    vb1 = abs((VT[5, 0]-VT[4, 0])*(VT[6, 1]-VT[4, 1])-(VT[5, 1]-VT[4, 1])*(VT[6, 0]-VT[4, 0]))
+    vb2 = abs((VT2[5, 0]-VT2[4, 0])*(VT2[6, 1]-VT2[4, 1])-(VT2[5, 1]-VT2[4, 1])*(VT2[6, 0]-VT2[4, 0]))
+    assert va2 >= 0.6 * va1 and abs(vb2 - vb1) < 1e-12, (va2, va1, vb2, vb1, fixes)
+    print('OK resolve_cross_overlaps_is_minimal_and_deduped', len(fixes), fixes)
+
+
+def test_relocate_cross_overlaps_preserves_area_and_scale():
+    # 两个部分重叠的 2 三角方形 chart：应优先平移到空闲区域，UV 面积/形状完全不缩
+    A = [(0.05, 0.05), (0.25, 0.05), (0.25, 0.25), (0.05, 0.25)]
+    B = [(0.15, 0.10), (0.35, 0.10), (0.35, 0.30), (0.15, 0.30)]
+    V = []; VT = []; F = []; FT = []
+    for k, sq in enumerate((A, B)):
+        for (x, y) in sq:
+            V.append([x, y, 0.0]); VT.append([x, y])
+        base = 4 * k
+        for tri in ((0, 1, 2), (0, 2, 3)):
+            F.append([base + tri[0], base + tri[1], base + tri[2]])
+            FT.append([base + tri[0], base + tri[1], base + tri[2]])
+    V = np.array(V, float); VT = np.array(VT, float); F = np.array(F, dtype=object); FT = np.array(FT, dtype=object)
+    VT2, fixes = LG.relocate_cross_uv_overlaps(V, VT, F, FT, grid_res=128, pad_px=1)
+    R = LG.whole_atlas_audit(V, VT2, F, FT)
+    assert R['whole_pairs'] == 0 and R['audit_legal'], R
+    assert len(fixes) == 1 and fixes[0]['action'] == 'relocate', fixes
+    # 每个 chart 内三角 UV 面积逐面守恒（平移不缩放）
+    for f in FT:
+        pts0 = VT[[int(t) for t in f]]; pts1 = VT2[[int(t) for t in f]]
+        a0 = abs((pts0[1, 0]-pts0[0, 0])*(pts0[2, 1]-pts0[0, 1])-(pts0[1, 1]-pts0[0, 1])*(pts0[2, 0]-pts0[0, 0]))
+        a1 = abs((pts1[1, 0]-pts1[0, 0])*(pts1[2, 1]-pts1[0, 1])-(pts1[1, 1]-pts1[0, 1])*(pts1[2, 0]-pts1[0, 0]))
+        assert abs(a0 - a1) < 1e-12, (a0, a1)
+    assert VT2.min() >= -1e-9 and VT2.max() <= 1.0 + 1e-9, (VT2.min(), VT2.max())
+    print('OK relocate_cross_overlaps_preserves_area_and_scale', fixes)
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
-         test_fill_zero_uv_faces_places_micro_triangle]
+         test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
+         test_resolve_cross_overlaps_is_minimal_and_deduped, test_relocate_cross_overlaps_preserves_area_and_scale]
 if __name__ == '__main__':
     for c in CASES:
         c()
