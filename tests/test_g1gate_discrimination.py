@@ -318,6 +318,71 @@ class DiscriminationAudit(unittest.TestCase):
                 self.assertEqual(tris.call_count, 2 if overlaps else 0)
                 self.assertEqual(checks[0]["level"], "PASS_WITH_LIMITS" if overlaps else "PASS")
 
+    def test_buried_area_does_not_depend_on_face_order_above_budget(self):
+        # 面和顶点完全相同；构造一个旧索引采样只会取到盒外的面序。
+        import re
+        import numpy as np
+
+        p = Path(self.tmp) / "order.obj"
+        _box(p)
+        box = p.read_text()
+        n = g1gate.BURIED_MAX_SAMPLES
+        assert n % 3 == 0
+        strips = []
+        for i in range(n + 1):
+            for z in (-0.05, 0.05):
+                strips.append(f"v {(-0.3 + 0.6 * i / n):.8f} 0 {z}")
+        tri = [(i, f"f {a} {b} {c}") for i in range(n)
+               for a, b, c in ((9+2*i, 11+2*i, 12+2*i), (9+2*i, 12+2*i, 10+2*i))]
+        outside = [k for k, (i, _) in enumerate(tri) if not n // 3 <= i < 2 * n // 3]
+        marked = set(np.linspace(0, len(tri) - 1, n).astype(int))
+        chosen = set(outside[:n])
+        a = iter(outside[:n])
+        b = iter(k for k in range(len(tri)) if k not in chosen)
+        adversarial = [next(a) if i in marked else next(b) for i in range(len(tri))]
+        self.assertEqual(sorted(adversarial), list(range(len(tri))))
+        for order in (range(len(tri)), adversarial):
+            p.write_text(box + "\n".join(strips + [tri[k][1] for k in order]) + "\n")
+            row = self._row(self._gate(p.name), "BURIED_SHEET")
+            self.assertEqual(row["level"], "PASS_WITH_LIMITS", row["detail"])
+            pct = int(re.search(r"(\d+)% 面积在", row["detail"])[1])
+            self.assertAlmostEqual(pct, 100 / 3, delta=1.0)
+
+    def test_stratified_buried_thresholds_do_not_depend_on_area_units(self):
+        # Isolate gate arithmetic from winding and geometry: use the real 600-stratum
+        # sampler, with a controlled inside mask one sample either side of each line.
+        import numpy as np
+
+        n = g1gate.BURIED_MAX_SAMPLES
+        triangle = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+        box = [-1., 1.] * 3
+        mesh = ([(0., 0., 0.)], [0], [
+            dict(boundary_edges=3, bbox=box),
+            dict(boundary_edges=0, volume=1, flip_edges=0, nonmanifold_edges=0, bbox=box),
+        ], [], {0: True, 1: True})
+        for scale in (0.001, 0.1, 1.0, 10.0, 1000.0):
+            sheet = np.repeat(triangle[None, :, :] * scale, n * 2, axis=0)
+            for hits, sig in ((29, 0), (30, 0), (31, 0), (179, 0), (180, 1), (181, 1)):
+                with self.subTest(scale=scale, hits=hits):
+                    checks = []
+                    hit = np.arange(n) < hits
+                    with patch.object(g1gate, "_part_tris", side_effect=[sheet, sheet[:4]]), \
+                         patch.object(g1gate, "_points_in_closed_shell", return_value=hit):
+                        g1gate.buried_sheet_rows(mesh, checks)
+                    row = next(c for c in checks if c["code"] == "BURIED_SHEET")
+                    self.assertEqual(hits >= 30, row["level"] == "PASS_WITH_LIMITS", row["detail"])
+                    if hits >= 30:
+                        self.assertIn(f"显著 {sig} 对", row["detail"])
+
+    def test_under_budget_buried_samples_keep_unequal_area_weights(self):
+        import numpy as np
+
+        triangles = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+                              [[2., 0., 0.], [5., 0., 0.], [2., 1., 0.]]])
+        centers, weights = g1gate._buried_sheet_samples(triangles)
+        self.assertLess(len(centers), g1gate.BURIED_MAX_SAMPLES)
+        self.assertEqual(0.25, float(weights[centers[:, 0] < 2].sum()) / float(weights.sum()))
+
     def test_single_triangle_cli_writes_self_intersection_report(self):
         import json
         import subprocess

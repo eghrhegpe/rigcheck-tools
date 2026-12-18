@@ -46,7 +46,8 @@ rigcheck_util.ensure_utf8_stdio()
 # 2026-12-16 +1：UV 闸门补第二行 UV_DEGENERATE（源 UV 塌陷面），并把零 vt 的 UV_ABSENT
 #   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
 # 2026-12-18 +1：开放片的闭壳内外判定改用绕数；不可信闭壳不报确定值。
-G1GATE_REV = 6
+# 2026-12-18 +1：超预算按表面积分层取样，面序不再影响判词。
+G1GATE_REV = 7
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -514,6 +515,35 @@ BURIED_MIN_FRAC = 0.05      # 低于此算擦边穿透，不单独列行
 BURIED_MAX_SAMPLES = 600    # 每对件按面积均匀抽样的三角形上限（真实件可达万面）
 
 
+def _buried_sheet_samples(triangles):
+    """Return geometry-ordered sample centroids and their relative area weights."""
+    import numpy as np
+
+    depth = 0
+    while (len(triangles) << (2 * depth)) < BURIED_MAX_SAMPLES and depth < 4:
+        depth += 1
+    tris = _subdivide(triangles, depth)
+    area = 0.5 * np.linalg.norm(
+        np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
+    valid = area > 0
+    tris, area = tris[valid], area[valid]
+    centers = tris.mean(axis=1)
+    if len(area) <= BURIED_MAX_SAMPLES:
+        return centers, area
+
+    # Geometry order rather than OBJ face order; canonical vertices break tied centers.
+    vertex_order = np.lexsort((tris[:, :, 2], tris[:, :, 1], tris[:, :, 0]), axis=1)
+    canonical = np.take_along_axis(tris, vertex_order[:, :, None], axis=1).reshape(-1, 9)
+    order = np.lexsort((*canonical.T[::-1], area, centers[:, 2], centers[:, 1], centers[:, 0]))
+    cumulative = np.cumsum(area[order])
+    total = cumulative[-1]
+    steps = (np.arange(BURIED_MAX_SAMPLES) + 0.5) * (total / BURIED_MAX_SAMPLES)
+    selected = np.searchsorted(cumulative, steps)
+    # Every stratum represents the same area. Unit weights make hit / sample count
+    # independent of model scale, including exactly 30/600 and 180/600.
+    return centers[order[selected]], np.ones(BURIED_MAX_SAMPLES, dtype=np.int64)
+
+
 def buried_sheet_rows(mesh_parts, checks):
     """开放片穿进闭合件体内（含「两端都在体外、中段埋在体内」的夹墙）。
 
@@ -526,7 +556,6 @@ def buried_sheet_rows(mesh_parts, checks):
     袖子/发片少量穿进躯干是正常的，成片的夹墙不是）。
     """
     try:
-        import numpy as np
         coords, vc, parts, faces, pts = mesh_parts
         if not vc or not coords or len(parts) < 2:
             return []
@@ -557,18 +586,7 @@ def buried_sheet_rows(mesh_parts, checks):
             tris_j = _part_tris(faces, coords, vc, j)
             if tris_j is None or len(tris_j) < 2:
                 continue
-            # 细分到 ~BURIED_MAX_SAMPLES 个等面积小块，用块质心判内外（面积加权）
-            depth = 0
-            while (len(tris_j) << (2 * depth)) < BURIED_MAX_SAMPLES and depth < 4:
-                depth += 1
-            sample = _subdivide(tris_j, depth)
-            sel = np.arange(len(sample))
-            if len(sel) > BURIED_MAX_SAMPLES:
-                sel = sel[np.linspace(0, len(sel) - 1, BURIED_MAX_SAMPLES).astype(int)]
-            sub = sample[sel]
-            cen = sub.mean(axis=1)
-            ar = 0.5 * np.linalg.norm(
-                np.cross(sub[:, 1] - sub[:, 0], sub[:, 2] - sub[:, 0]), axis=1)
+            cen, ar = _buried_sheet_samples(tris_j)
             tot = float(ar.sum())
             if tot <= 0:
                 continue
