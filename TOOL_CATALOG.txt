@@ -996,6 +996,7 @@ uv/uv_raster_coverage.py
 uv/uv_regen.py
 uv/uv_seam_atlas.py
 uv/uv_seam_metrics.py
+uv/uv_semantic_check.py
 uv/uv_semantic_core.py
 uv/uv_semantic_direction.py
 uv/uv_semantic_policy.py

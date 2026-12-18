@@ -231,6 +231,45 @@ METRICS = {
         formula="xatlas 内部口径（排料后 chart 面积/画布）",
         source="uv/uv_legalize.py::xatlas_pack_existing → meta.utilization",
         note="外部算法口径，禁与 covered_frac / occupancy_dilated 并列比较"),
+    # ---- 语义质量（针状面 / 可再变换性 / 越界）----
+    "needle_faces": dict(
+        zh="针状面数（按 aspect 分级）", unit="面", stage="any",
+        formula="逐面 aspect = 最长 UV 边² / |UV 面积²|（面积²=2·面积）；键后缀 _gt_<L> 为 aspect>L 的面数（默认 100/1000/10000），退化面另计 collapsed_faces",
+        source="uv/uv_semantic_check.py::needle_stats",
+        note="上游 xatlas repack 退化三角债：蛋糕输入 616 个>10000 → 链条 225 个；春琉/道具 0 个，莲 1 个(4px)"),
+    "needle_max_aspect": dict(
+        zh="最大面长宽比", unit="比值（无量纲）", stage="any",
+        formula="max over 面 (最长 UV 边² / |UV 面积²|)",
+        source="uv/uv_semantic_check.py::needle_stats", note=""),
+    "needle_max_edge_px": dict(
+        zh="最长 UV 边", unit="px（图集边长 res）", stage="any",
+        formula="max over 面 max_edge_uv × res",
+        source="uv/uv_semantic_check.py::needle_stats",
+        note="蛋糕 guard4 1060px（上游 1419px）；跨整张画布=1060+"),
+    "needle_uv_area_frac": dict(
+        zh="针状面 UV 面积占比", unit="比值 0–1", stage="any",
+        formula="aspect>最小阈值(默认100)的面 UV 面积 / 全部面 UV 面积（解析，重叠累加）",
+        source="uv/uv_semantic_check.py::needle_stats",
+        note="蛋糕上游 7.2e-2 → 链条 5.4e-3；面积占比小但会拖出休眠重叠"),
+    "collapsed_faces": dict(
+        zh="零面积 UV 面数", unit="面", stage="any",
+        formula="|UV 面积²| <= 0 的面数",
+        source="uv/uv_semantic_check.py::needle_stats", note="不计入 aspect 分级"),
+    "rescalable_max_scale": dict(
+        zh="翻线倍率", unit="倍", stage="any",
+        formula="sqrt(area_tol / 最大休眠重叠面积) = sqrt(1 / dormant_max_frac)；无休眠重叠为 null",
+        source="uv/uv_semantic_check.py::semantic_audit",
+        note="chart 均匀放大到该倍率即越过 area_tol（蛋糕 1.010，chart 2715）；<1.25 禁止再变换"),
+    "out_of_canvas_faces": dict(
+        zh="UV 越界面数", unit="面", stage="any",
+        formula="任一 UV 角点 < -eps 或 > 1+eps 的面数（eps 默认 1e-12）",
+        source="uv/uv_semantic_check.py::semantic_audit",
+        note="不是合法性问题，但贴图/采样直接不成立 → FAIL"),
+    "semantic_verdict": dict(
+        zh="语义档位", unit="枚举 PASS/WARN/FAIL", stage="any",
+        formula="FAIL=硬非法|回读不稳|越界；WARN=休眠重叠>0|枚举截断|aspect>1000 针状面>0；否则 PASS",
+        source="uv/uv_semantic_check.py::semantic_audit",
+        note="audit_legal=True 不等于 PASS；交付请报 semantic_verdict + reasons"),
 }
 
 # 禁用/易混别名 → (规范名, 说明)。规范名必须是 METRICS 的键，--check 校验。
@@ -249,6 +288,8 @@ ALIASES = {
     "padding": ("padding", "与 margin 不同：padding=chart 间距，margin=画布边缘"),
     "灰区重叠": ("dormant_pairs", "被 area_tol 放行的 (0,tol] 正重叠；须与 whole_pairs 分开写"),
     "休眠重叠": ("dormant_pairs", "同「灰区重叠」"),
+    "针状面": ("needle_faces", "须写 aspect 阈值（>100/>1000/>10000），否则三个数混叫"),
+    "针状三角": ("needle_faces", "同「针状面」；按面计，aspect=最长边²/面积²"),
 }
 
 # 公开函数真实返回键（运行时由测试对账；这里登记期望集合，供文档生成与静态核对）
@@ -291,6 +332,18 @@ API_KEYS = {
                         "bad_charts_in_memory", "bad_charts_reload",
                         "degenerate_in_memory", "degenerate_reload",
                         "whole_pairs_reload", "min_abs_area2", "critical_triangles"],
+    "needle_stats": ["faces", "collapsed_faces", "needle_max_aspect", "needle_max_edge_px",
+                      "needle_uv_area_frac", "needle_faces_aspect_gt_100",
+                      "needle_faces_aspect_gt_1000", "needle_faces_aspect_gt_10000"],
+    "semantic_audit": ["semantic_verdict", "reasons", "audit_legal", "legal_stable",
+                       "charts", "faces", "bad_charts", "whole_pairs", "cross_chart_pairs",
+                       "degenerate_triangles", "flipped_faces", "canonical_flipped_faces",
+                       "dormant_pairs", "dormant_cross_chart", "dormant_flagged",
+                       "dormant_max_frac", "dormant_truncated", "rescalable_max_scale",
+                       "needle_faces_aspect_gt_100", "needle_faces_aspect_gt_1000",
+                       "needle_faces_aspect_gt_10000", "needle_uv_area_frac",
+                       "needle_max_edge_px", "collapsed_faces", "out_of_canvas_faces",
+                       "risky_charts", "res", "area_tol", "flag_frac"],
     "atlas_texel_stats": ["res", "unit_to_mm", "rho_area_px_per_mm", "rho_min_px_per_mm",
                           "min_altitude_px_per_face_p95", "fraction_rho_min_below_0_5",
                           "fraction_rho_min_below_1", "charts", "interior_px_pad1",
@@ -323,6 +376,7 @@ STRUCTURAL_KEYS = {
     "degenerate_in_memory", "degenerate_reload", "whole_pairs_reload",
     "scanned_triangles", "area_tol", "flag_frac", "dormant_max_frac",
     "dormant_flagged_detail", "truncated",
+    "reasons", "risky_charts", "dormant_truncated",
 }
 
 
@@ -333,6 +387,7 @@ KEY_PREFIX = (
     ("interior_ratio_pad", "interior_ratio_pad"),
     ("effective_uv_area_pad", "effective_uv_area_pad"),
     ("fraction_rho_min_below", "fraction_rho_min_below"),
+    ("needle_faces_aspect_gt_", "needle_faces"),
 )
 
 

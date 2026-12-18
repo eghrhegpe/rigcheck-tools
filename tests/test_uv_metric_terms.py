@@ -22,6 +22,7 @@ from uv import uv_injectivity as INJ
 from uv import uv_legalize as LG
 from uv import uv_global_pack as GP
 from uv import uv_texel_metrics as TM
+from uv import uv_semantic_check as SC
 
 
 def _two_squares():
@@ -106,6 +107,23 @@ def test_subthreshold_overlap_audit_keys_match_registry():
     assert sorted(r.keys()) == sorted(T.API_KEYS['subthreshold_overlap_audit'])
     assert T.undocumented('subthreshold_overlap_audit', r.keys()) == []
     assert r['dormant_pairs'] == 0 and r['truncated'] is False
+
+
+def test_semantic_audit_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = SC.semantic_audit(V, VT, F, FT, res=1024)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['semantic_audit']), \
+        T.undocumented('semantic_audit', r.keys())
+    assert T.undocumented('semantic_audit', r.keys()) == []
+    assert r['semantic_verdict'] == 'PASS' and r['audit_legal'] is True
+
+
+def test_needle_stats_keys_match_registry():
+    V, VT, F, FT, groups = _two_squares()
+    r = SC.needle_stats(VT, F, FT, res=1024)
+    assert sorted(r.keys()) == sorted(T.API_KEYS['needle_stats']), \
+        T.undocumented('needle_stats', r.keys())
+    assert T.undocumented('needle_stats', r.keys()) == []
 
 
 def test_texel_stats_keys_match_registry():

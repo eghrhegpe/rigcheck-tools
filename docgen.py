@@ -901,7 +901,7 @@ def _render_tool_index(root: Path, truth: dict) -> str:
 def _render_uv_terms(root: Path, truth: dict) -> str:
     """docs/017 §十二 的 UV 指标术语表：真源 = 工具仓 `uv/uv_terms.py` 本身。
 
-    表是 `uv_terms.to_markdown()` 的逐字输出（38 指标 + 12 别名）。做成生成块而不是手抄：
+    表是 `uv_terms.to_markdown()` 的逐字输出（指标/别名数量见 uv_terms --check，不在这里写死）。做成生成块而不是手抄：
     指标名是测试按**运行时返回键**对账的那一份（tests/test_uv_metric_terms.py），
     手抄的文档表一旦与它漂开，正好回到「同一个词两种口径」的老问题。
 
