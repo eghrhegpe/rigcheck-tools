@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""outfit_new.py — 给已有资产新增一套服装层（S0 收件前，2026-12-16）。
+"""outfit_new.py — 给已有资产新增一套服装层（G0 参考图 收件前，2026-12-16）。
 
 把「建服装层 → 归位权威源立绘 → manifest.py --ref-view 登记 refs」这三步收成一条命令。
 默认干跑，`--write` 才动盘。
@@ -191,7 +191,7 @@ def run(asset_dir: Path, outfit: str, ledger: Path, art: str | None = None,
     for f in RA.audit_asset(plan["asset_dir"]):
         print(f"  · [{f['code']}] {f['msg']}")
     if plan["art_rel"]:
-        print(f"下一步：S1 出拆单张三视图进 {outfit}/参考图/三视图输入源/，再登记 "
+        print(f"下一步（G0 参考图）：出拆单张三视图进 {outfit}/参考图/三视图输入源/，再登记 "
               f"--ref-view {outfit}.front=… / left / back / tpose")
     else:
         print(f"下一步：把权威源立绘放进 {outfit}/参考图/权威源立绘/，再登记 "
@@ -200,7 +200,7 @@ def run(asset_dir: Path, outfit: str, ledger: Path, art: str | None = None,
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="给已有资产新增服装层（S0 收件前脚手架）")
+    ap = argparse.ArgumentParser(description="给已有资产新增服装层（G0 参考图 收件前脚手架）")
     ap.add_argument("asset", help="资产目录名或资产目录路径")
     ap.add_argument("outfit", help="新服装名（不能是参考图槽位名）")
     ap.add_argument("--art", default=None,
