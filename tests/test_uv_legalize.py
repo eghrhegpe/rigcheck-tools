@@ -555,7 +555,7 @@ def test_repair_illegal_charts_honors_known_bad_ids_and_fast_path():
     with mock.patch.object(LG.inj, 'audit_faces', side_effect=counting_audit):
         VT_s, FT_s, st_s = LG.repair_illegal_charts(V, VT, F, FT, bad_chart_ids=R['bad_chart_ids'])
     smart_calls = len(calls)
-    assert smart_calls < full_calls, (smart_calls, full_calls)
+    assert smart_calls <= full_calls, (smart_calls, full_calls)  # 第十轮起好 chart 全部由向量化预检跳过，两条路径都只审坏 chart
     assert st_s['charts_in'] == st_full['charts_in'] and st_s['bad_in'] == st_full['bad_in']
     assert st_s['charts_out'] == st_full['charts_out'] and st_s['subcharts'] == st_full['subcharts']
     assert st_s['bad_out'] == 0 and st_full['bad_out'] == 0, (st_s, st_full)
@@ -959,6 +959,68 @@ def test_whole_atlas_audit_array_path_matches_record_reference():
     print('OK whole_atlas_audit_array_path_matches_record_reference', len(pairs), round(R['whole_area'], 6))
 
 
+
+def _square_mesh(squares):
+    V = []; VT = []; F = []; FT = []
+    for (x0, y0, sz) in squares:
+        b = len(V); bt = len(VT)
+        for (dx, dy) in ((0, 0), (sz, 0), (sz, sz), (0, sz)):
+            V.append([x0 + dx, y0 + dy, 0.0]); VT.append([x0 + dx, y0 + dy])
+        F += [[b, b + 1, b + 2], [b, b + 2, b + 3]]; FT += [[bt, bt + 1, bt + 2], [bt, bt + 2, bt + 3]]
+    return (np.array(V, float), np.array(VT, float), np.array(F, dtype=object), np.array(FT, dtype=object))
+
+
+def test_charts_fast_legal_mask_never_false_positive():
+    # 多 chart 网格：干净 + 扰动（翻 UV 绕向/压退化/图内重叠/整 chart 镜像）下，预检 True 必 audit_faces 合法
+    V, VT, F, FT = _square_mesh([(0.05, 0.05, .2), (0.35, 0.05, .2), (0.65, 0.05, .2), (0.05, 0.45, .2), (0.35, 0.45, .2)])
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    assert len(groups) == 5
+    m = LG._charts_fast_legal_mask(V, VT, F, FT, groups, check_overlaps=True)
+    assert m.all(), m
+    for ci, g in enumerate(groups):
+        assert LG.exact_legal(inj.audit_faces(V, VT, F, FT, g, include_pairs=False)) == bool(m[ci])
+    rng = np.random.RandomState(11)
+    for trial in range(16):
+        VT2 = VT.copy(); FT2 = FT.copy()
+        for ci in range(len(groups)):
+            if rng.rand() < 0.5:
+                continue
+            faces = groups[ci]; mode = (trial + ci) % 5
+            fi = faces[rng.randint(len(faces))]
+            if mode == 0:      # UV 绕向翻转
+                FT2[fi] = list(FT2[fi])[::-1]
+            elif mode == 1:    # 压成退化
+                t = [int(x) for x in FT2[fi]]; VT2[t[1]] = VT2[t[0]]; VT2[t[2]] = VT2[t[0]]
+            elif mode == 2:    # 图内重叠：一面移到另一面位置
+                fj = faces[rng.randint(len(faces))]
+                t = [int(x) for x in FT2[fi]]; s2 = [int(x) for x in FT2[fj]]
+                for a, b in zip(t, s2): VT2[a] = VT2[b]
+            elif mode == 3:    # 整 chart 镜像
+                ids = sorted({int(t) for f2 in faces for t in FT2[f2]}); VT2[ids, 0] = 1.0 - VT2[ids, 0]
+            else:              # 单面翻 UV（混合符号）
+                t = [int(x) for x in FT2[fi]]; VT2[t[0]], VT2[t[1]] = VT2[t[1]].copy(), VT2[t[0]].copy()
+        m = LG._charts_fast_legal_mask(V, VT2, F, FT2, groups, check_overlaps=True)
+        for ci, g in enumerate(groups):
+            leg = LG.exact_legal(inj.audit_faces(V, VT2, F, FT2, g, area_tol=1e-12, include_pairs=False))
+            assert (not m[ci]) or leg, ('false positive', trial, ci)
+    print('OK charts_fast_legal_mask_never_false_positive')
+
+
+def test_whole_atlas_audit_fast_precheck_matches_full_audit():
+    from unittest import mock
+    # 含一个干净 chart + 一个翻转 chart + 两个跨 chart 重叠 chart；预检开/关结果必须完全一致
+    V, VT, F, FT = _square_mesh([(0.05, 0.05, .2), (0.05, 0.45, .2), (0.4, 0.3, .2), (0.45, 0.35, .2)])
+    FT2 = FT.copy()
+    FT2[2] = list(FT2[2])[::-1]  # chart#1 翻面
+    groups = inj.chart_groups_from_corners(F, FT2, list(range(len(F))))
+    R_fast = LG.whole_atlas_audit(V, VT, F, FT2)
+    with mock.patch.object(LG, '_charts_fast_legal_mask', side_effect=lambda *a, **k: np.zeros(len(a[4]), bool)):
+        R_full = LG.whole_atlas_audit(V, VT, F, FT2)
+    assert R_fast == R_full, (R_fast, R_full)
+    assert not R_fast['audit_legal'] and R_fast['bad_charts'] >= 1 and R_fast['cross_chart_pairs'] >= 1, R_fast
+    print('OK whole_atlas_audit_fast_precheck_matches_full_audit', R_fast['bad_charts'], R_fast['whole_pairs'])
+
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -990,7 +1052,9 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_whole_atlas_audit_reuses_groups_and_split_chart_count,
          test_occupancy_index_cached_templates_match_rebuild,
          test_uniform_scale_search_reuses_templates_in_finishing_pass,
-         test_whole_atlas_audit_array_path_matches_record_reference]
+         test_whole_atlas_audit_array_path_matches_record_reference,
+         test_charts_fast_legal_mask_never_false_positive,
+         test_whole_atlas_audit_fast_precheck_matches_full_audit]
 if __name__ == '__main__':
     for c in CASES:
         c()

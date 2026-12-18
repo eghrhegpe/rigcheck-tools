@@ -379,8 +379,15 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         return dict(faces=[fi], fixed={fi: make_positive_face_uv(
             uv, target_area=max(1e-10, a3 * _get_global_scale2()))})
 
+    # 2026-12-18（第十轮）：先做一次向量化充分条件预检，通过者直接判合法、跳过逐 chart audit_faces
+    # （不通过者仍走完整 audit_faces，判定结果与原路径逐 chart 等价）
+    fast_ok = _charts_fast_legal_mask(V, VT, F, FTl, groups, zero_tol=zero_tol, area_tol=area_tol,
+                                      eps=eps, check_overlaps=True)
     for gi, faces in enumerate(groups):
         if known_bad is not None and gi not in known_bad:
+            charts.append(dict(faces=list(faces), fixed={}, parent=gi))
+            continue
+        if fast_ok[gi]:
             charts.append(dict(faces=list(faces), fixed={}, parent=gi))
             continue
         r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
@@ -1693,6 +1700,155 @@ def xatlas_pack_existing(V, VT, F, FT, padding=2, resolution=2048, brute_force=T
                 meta=meta)
 
 
+def _charts_fast_legal_mask(V, VT, F, FT, groups, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
+                            check_overlaps=True):
+    """批量预检：返回 bool 数组 (n_charts,)，True 表示该 chart 必满足 exact_legal(audit_faces(...))。
+
+    充分条件而非等价条件——任一条件不满足即置 False，交回完整 audit_faces 复核，故不存在假阳性。
+      1) 角点齐全：FT 角点无 -1，且 F/FT 每面顶点数一致、>= 3；
+      2) 所有扇区三角 area2 > max(zero_tol, 2e-12, 2*area_tol)：严格正、非退化 →
+         flipped/degenerate/whole_island_mirrored 全 0；
+      3) 图内 3D 边方向一致：恰好 2 面共享的无向边必须被两面反向遍历。face_orientation_parity
+         只在这类边上建 rel（同向 rel=1），无 rel=1 边 → 全分量 par=0 → reversed_winding 为空 →
+         canonical 符号=raw 符号 → canonical_flipped / canonical_whole_island_mirrored 也全 0；
+      4) check_overlaps=True 时：图内无正面积重叠（一次全图 find_overlaps_arrays 取 gi 相同的对）。
+    阈值与 eps 同 audit_faces/find_overlaps；_tri_arrays 的 |area2|>2e-12 过滤也一致。
+    等长行（三角/四边网格）走纯 numpy 快路径；不等长行退回通用路径。
+    """
+    nc = len(groups)
+    ok = np.ones(nc, dtype=bool)
+    if nc == 0:
+        return ok
+    flat_faces = []; flat_gi = []
+    for ci, faces in enumerate(groups):
+        for fi in faces:
+            flat_faces.append(int(fi)); flat_gi.append(ci)
+    nf = len(flat_faces)
+    if nf == 0:
+        return ok
+    VTf = np.asarray(VT, float)
+    flat_gi = np.asarray(flat_gi, np.int64)
+    thr = max(float(zero_tol), 2e-12, 2.0 * float(area_tol))
+    fast = False
+    try:
+        Fa_all = np.asarray(F, dtype=np.int64)
+        Ta_all = np.asarray(FT, dtype=np.int64)
+        if (Fa_all.ndim == 2 and Ta_all.shape == Fa_all.shape and Fa_all.shape[1] >= 3
+                and Fa_all.shape[0] == len(F)):
+            fast = True
+    except Exception:
+        fast = False
+    if fast:
+        ff = np.asarray(flat_faces, np.int64)
+        Fa = Fa_all[ff]; Ta = Ta_all[ff]
+        m = Fa.shape[1]
+        bad_face = (Ta < 0).any(1)
+        if bad_face.any():
+            ok[flat_gi[bad_face]] = False
+        # 扇区三角 (k=1..m-2)：一次性算出每面 (m-2) 个扇区
+        if m >= 3:
+            nfan = m - 2
+            kk = np.arange(1, m - 1, dtype=np.int64)
+            fidx = np.repeat(np.arange(nf, dtype=np.int64), nfan)
+            kv = np.tile(kk, nf)
+            vid3 = np.stack([Fa[fidx, 0], Fa[fidx, kv], Fa[fidx, kv + 1]], 1)
+            tid3 = np.stack([Ta[fidx, 0], Ta[fidx, kv], Ta[fidx, kv + 1]], 1)
+            A3 = VTf[tid3]
+            a2 = ((A3[:, 1, 0] - A3[:, 0, 0]) * (A3[:, 2, 1] - A3[:, 0, 1])
+                  - (A3[:, 1, 1] - A3[:, 0, 1]) * (A3[:, 2, 0] - A3[:, 0, 0]))
+            bad_tri = a2 <= thr
+            if bad_tri.any():
+                ok[flat_gi[fidx[bad_tri]]] = False
+        # 图内 3D 边方向一致
+        efrom = Fa.ravel()
+        eto = Fa[:, list(range(1, m)) + [0]].ravel()
+        eg = np.repeat(flat_gi, m)
+        nv = int(Fa.max()) + 1 if Fa.size else 1
+        lo = np.minimum(efrom, eto); hi = np.maximum(efrom, eto)
+        key = (eg * nv + lo) * nv + hi
+        direction = (efrom < eto)
+        order = np.argsort(key, kind='stable')
+        ks = key[order]; ds = direction[order]; gs = eg[order]
+        b = np.r_[True, ks[1:] != ks[:-1]]
+        gstart = np.flatnonzero(b); gend = np.r_[gstart[1:], len(ks)]
+        two = (gend - gstart) == 2
+        if two.any():
+            p0 = gstart[two]; p1 = gend[two] - 1
+            same = ds[p0] == ds[p1]
+            if same.any():
+                ok[gs[p0[same]]] = False
+    else:
+        Fobj = F if isinstance(F, np.ndarray) and F.dtype == object else np.asarray(F, dtype=object)
+        FTobj = FT if isinstance(FT, np.ndarray) and FT.dtype == object else np.asarray(FT, dtype=object)
+        lensF = np.fromiter((len(Fobj[fi]) for fi in flat_faces), np.int64, count=nf)
+        lensT = np.fromiter((len(FTobj[fi]) for fi in flat_faces), np.int64, count=nf)
+        bad_face = (lensF < 3) | (lensT != lensF)
+        if bad_face.any():
+            ok[flat_gi[bad_face]] = False
+        ft_neg = np.fromiter((1 if any(int(t) < 0 for t in FTobj[fi]) else 0 for fi in flat_faces),
+                             np.int8, count=nf)
+        if ft_neg.any():
+            ok[flat_gi[ft_neg.astype(bool)]] = False
+        cornersF = np.fromiter((int(v) for fi in flat_faces for v in Fobj[fi]), np.int64)
+        startsF = np.zeros(nf, np.int64)
+        if nf > 1:
+            np.cumsum(lensF[:-1], out=startsF[1:])
+        nfan = np.maximum(lensF - 2, 0)
+        tot = int(nfan.sum())
+        if tot > 0:
+            fidx = np.repeat(np.arange(nf, dtype=np.int64), nfan)
+            kfan = np.arange(tot, dtype=np.int64) - np.repeat(np.cumsum(nfan) - nfan, nfan) + 1
+            ia = startsF[fidx]; ib = ia + kfan; ic = ib + 1
+            cornersT = np.fromiter((int(t) for fi in flat_faces for t in FTobj[fi]), np.int64)
+            tid3 = np.stack([cornersT[ia], cornersT[ib], cornersT[ic]], 1)
+            A3 = VTf[tid3]
+            a2 = ((A3[:, 1, 0] - A3[:, 0, 0]) * (A3[:, 2, 1] - A3[:, 0, 1])
+                  - (A3[:, 1, 1] - A3[:, 0, 1]) * (A3[:, 2, 0] - A3[:, 0, 0]))
+            bad_tri = a2 <= thr
+            if bad_tri.any():
+                ok[flat_gi[fidx[bad_tri]]] = False
+        # 图内 3D 边方向一致
+        ef = np.repeat(np.arange(nf, dtype=np.int64), lensF)
+        ek = np.arange(len(cornersF), dtype=np.int64) - np.repeat(startsF, lensF)
+        elen = lensF[ef]
+        efrom = cornersF
+        eto = cornersF[np.repeat(startsF, lensF) + ((ek + 1) % elen)]
+        nv = int(cornersF.max()) + 1 if len(cornersF) else 1
+        eg = flat_gi[ef]
+        lo = np.minimum(efrom, eto); hi = np.maximum(efrom, eto)
+        key = (eg * nv + lo) * nv + hi
+        direction = (efrom < eto)
+        order = np.argsort(key, kind='stable')
+        ks = key[order]; ds = direction[order]; gs = eg[order]
+        if len(ks):
+            b = np.r_[True, ks[1:] != ks[:-1]]
+            gstart = np.flatnonzero(b); gend = np.r_[gstart[1:], len(ks)]
+            two = (gend - gstart) == 2
+            if two.any():
+                p0 = gstart[two]; p1 = gend[two] - 1
+                same = ds[p0] == ds[p1]
+                if same.any():
+                    ok[gs[p0[same]]] = False
+    # 4) 图内正面积重叠
+    if check_overlaps:
+        try:
+            A_arr, gi_arr, _fa = _tri_arrays(VT, F, FT, groups)
+            if len(A_arr) >= 2:
+                pairs, _ar, _by = inj.find_overlaps_arrays(A_arr, area_tol=area_tol, eps=eps,
+                                                           max_pairs=200000)
+                if len(pairs) >= 200000:
+                    ok[:] = False  # 截断时可能漏掉后续图内对，整体交回完整审计
+                elif pairs:
+                    ia = np.fromiter((p[0] for p in pairs), np.int64, len(pairs))
+                    ib = np.fromiter((p[1] for p in pairs), np.int64, len(pairs))
+                    same_chart = gi_arr[ia] == gi_arr[ib]
+                    if same_chart.any():
+                        ok[np.unique(gi_arr[ia[same_chart]])] = False
+        except Exception:
+            ok[:] = False
+    return ok
+
+
 def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
                       include_pairs=True, max_pairs=200000, groups=None):
     """逐 chart 精确合法性聚合 + 全图精确重叠（跨 chart 也计入）。
@@ -1702,8 +1858,18 @@ def whole_atlas_audit(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
     """
     if groups is None:
         groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
-    agg = collections.Counter(); nonoverlap_ok = []
+    agg = collections.Counter()
+    for _k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
+               'canonical_whole_island_mirrored'):
+        agg[_k] = 0
+    nonoverlap_ok = []
+    # 向量化充分条件预检：通过者计数必全 0 且 exact_legal 必真（图内重叠由下方全图 find_overlaps 另行计入）
+    fast_ok = _charts_fast_legal_mask(V, VT, F, FT, groups, zero_tol=zero_tol, area_tol=area_tol,
+                                      eps=eps, check_overlaps=False)
     for ci, faces in enumerate(groups):
+        if fast_ok[ci]:
+            nonoverlap_ok.append(True)
+            continue
         r = inj.audit_faces(V, VT, F, FT, faces, zero_tol=zero_tol, area_tol=area_tol, eps=eps,
                             include_pairs=include_pairs, check_overlaps=False)
         for k in ('canonical_flipped_faces', 'flipped_faces', 'degenerate_triangles',
