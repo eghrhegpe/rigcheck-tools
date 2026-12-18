@@ -114,7 +114,8 @@ def _run_via_blender(path, report, timeout):
     try:
         cp = subprocess.run(
             [exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(path)],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+            cwd=str(ROOT), capture_output=True, text=True, timeout=timeout,
+            encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         report.append({"file": path.name, "status": "TIMEOUT", "n": 0,
                        "why": f">{timeout}s（blender）"})
@@ -296,7 +297,8 @@ def _run_main(path, report, n, timeout=60):
     """判据在 __main__ 里的文件只有 `python file.py` 这一种跑法。"""
     try:
         cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT), env=_CHILD_ENV,
-                            capture_output=True, text=True, timeout=timeout)
+                            capture_output=True, text=True, timeout=timeout,
+                            encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         report.append({"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"})
         return "TIMEOUT"
@@ -469,7 +471,8 @@ def _run_script(path, timeout):
     """脚本式测试：子进程直跑，只看退出码。"""
     try:
         cp = subprocess.run([sys.executable, str(path)], cwd=str(ROOT), env=_CHILD_ENV,
-                            capture_output=True, text=True, timeout=timeout)
+                            capture_output=True, text=True, timeout=timeout,
+                            encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         return {"file": path.name, "status": "TIMEOUT", "n": 0, "why": f">{timeout}s"}
     tail = (cp.stdout or "").strip().split("\n")[-1:] or [""]
@@ -511,7 +514,8 @@ def _run_isolated(path, timeout):
         cmd = [sys.executable, __file__, "--single", str(path), "--json", tmp]
         if _BLENDER_MODE:
             cmd.append("--blender")     # 子进程不继承全局开关，必须显式带过去
-        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_CHILD_ENV)
+        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_CHILD_ENV,
+                            encoding="utf-8", errors="replace")
         if cp.returncode == 124 or (cp.returncode and not Path(tmp).read_text().strip()):
             return {"file": path.name, "status": "TIMEOUT", "n": 0,
                     "why": f">{timeout}s", "out": (cp.stdout or "")[-300:]}
@@ -565,7 +569,9 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 "test_gate_regression.py": 300,
                 "test_baseline_store.py": 240, "test_code_index.py": 240,
                 "test_gate_snapshot.py": 600, "test_reports_root.py": 240,
-                "test_view_selfcheck.py": 240, "test_xatlas_pack.py": 240}
+                "test_view_selfcheck.py": 240, "test_xatlas_pack.py": 240,
+                # Windows 下 15 个用例各起一次临时仓 + 真钩子，实测 ~32s，30s 默认值会误判 TIMEOUT
+                "test_bypass_log.py": 90}
 
 
 def staged_tests():
@@ -574,7 +580,8 @@ def staged_tests():
     提交期只跑这些：全量 296 文件要 3-4 分钟，塞进钩子只会被人 SKIP 掉。
     """
     cp = subprocess.run(["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
-                        capture_output=True, text=True, cwd=ROOT)
+                        capture_output=True, text=True, cwd=ROOT,
+                        encoding="utf-8", errors="replace")
     stems = [Path(x).stem for x in cp.stdout.split() if x.endswith(".py")]
     out = []
 

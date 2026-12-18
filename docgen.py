@@ -1089,15 +1089,17 @@ def _md_candidates(root: Path, skip_parts: set) -> list[Path]:
     try:
         r = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "grep", "-l", "-I", "-E",
                             "auto:|fact:", "--", *pats],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60,
+                           encoding="utf-8", errors="replace")
         if r.returncode in (0, 1):           # 0=有命中 1=没命中，都算「问到了」
             got = True
-            hits += [root / ln for ln in r.stdout.splitlines() if ln.strip()]
+            hits += [root / ln for ln in (r.stdout or "").splitlines() if ln.strip()]
             r2 = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "-o",
                                  "--exclude-standard", "--", *pats],
-                                capture_output=True, text=True, timeout=60)
+                                capture_output=True, text=True, timeout=60,
+                                encoding="utf-8", errors="replace")
             if r2.returncode == 0:
-                hits += [root / ln for ln in r2.stdout.splitlines() if ln.strip()]
+                hits += [root / ln for ln in (r2.stdout or "").splitlines() if ln.strip()]
     except (OSError, subprocess.SubprocessError):
         got = False
     if not got:

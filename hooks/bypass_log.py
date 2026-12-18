@@ -59,8 +59,77 @@ def _gate_offs():
 
 
 def _git(root, *args):
-    r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
-    return (r.returncode, r.stdout.strip())
+    # encoding/errors 显式钉死：Windows 中文默认 GBK，git 输出 UTF-8 路径时
+    # text=True 会按 GBK 解码，遇非法序列抛 UnicodeDecodeError（2026-12-18 主仓
+    # pre-commit 实测崩溃根因）。git 一律输出 UTF-8，这里按 UTF-8 读 + replace 兜底。
+    r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    return (r.returncode, (r.stdout or "").strip())
+
+
+def _windows_git_session():
+    """Return the PID of the git.exe ancestor running this hook.
+
+    Git for Windows starts pre-commit and post-commit through separate sh
+    processes whose $PPID is 1, but both descend from the same git.exe. Using
+    that PID as the session distinguishes one commit invocation from the next.
+    """
+    if os.name != "nt":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)
+    if snapshot == wintypes.HANDLE(-1).value:
+        return ""
+    parents = {}
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while ok:
+            parents[entry.th32ProcessID] = (
+                entry.th32ParentProcessID, entry.szExeFile.lower())
+            ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+    pid = os.getpid()
+    seen = set()
+    while pid and pid not in seen:
+        seen.add(pid)
+        found = parents.get(pid)
+        if not found:
+            break
+        parent_pid, name = found
+        if name == "git.exe":
+            return str(pid)
+        pid = parent_pid
+    return ""
 
 
 def _git_dir(root):
@@ -199,6 +268,8 @@ def main(argv=None):
     ap.add_argument("--log", required=True)
     ap.add_argument("--session", default="")
     a = ap.parse_args(argv)
+    if os.name == "nt" and a.session in ("", "1"):
+        a.session = _windows_git_session() or a.session
     if a.session and not (a.session.isascii() and a.session.isdigit()):
         ap.error("session must be the Git process ID")
     if a.phase == "prepush":

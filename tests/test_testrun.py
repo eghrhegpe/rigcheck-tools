@@ -156,7 +156,8 @@ class HelpText(unittest.TestCase):
     def test_help_exits_zero(self):
         import subprocess
         r = subprocess.run([sys.executable, str(HERE / "testrun.py"), "--help"],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, r.stderr[-500:])
         self.assertIn("--jobs", r.stdout)
 

@@ -19,6 +19,11 @@ def clean_env(extra=None):
     return e
 
 
+def sh_path(p):
+    """Windows 路径喂给 sh 钩子时反斜杠会被当转义符吃掉，统一转正斜杠并加引号。"""
+    return '"%s"' % Path(p).as_posix()
+
+
 def mkrepo():
     d = tempfile.mkdtemp()
     g = lambda *a, **k: subprocess.run(a, cwd=d, capture_output=True, text=True,
@@ -31,7 +36,8 @@ def mkrepo():
         p = os.path.join(d, ".git", "hooks", phase)
         with open(p, "w") as f:
             f.write('#!/bin/sh\nexec %s %s %s --root "$(git rev-parse --show-toplevel)" '
-                    '--log "%s" --session "$PPID"\n' % (sys.executable, BL, phase.split("-")[0], log))
+                    '--log %s --session "$PPID"\n'
+                    % (sh_path(sys.executable), sh_path(BL), phase.split("-")[0], sh_path(log)))
         os.chmod(p, 0o755)
     Path(d, "a.txt").write_text("1", encoding="utf-8")
     g("git", "add", "a.txt")
@@ -187,8 +193,8 @@ class PrePushT(unittest.TestCase):
         hook = os.path.join(d, ".git", "hooks", "pre-push")
         with open(hook, "w") as f:
             f.write('#!/bin/sh\n[ "${SKIP_PREPUSH:-0}" = "1" ] || exit 0\n'
-                    'exec %s %s prepush --root "$(git rev-parse --show-toplevel)" --log "%s" >/dev/null 2>&1\n'
-                    % (sys.executable, BL, log))
+                    'exec %s %s prepush --root "$(git rev-parse --show-toplevel)" --log %s >/dev/null 2>&1\n'
+                    % (sh_path(sys.executable), sh_path(BL), sh_path(log)))
         os.chmod(hook, 0o755)
         bare = tempfile.mkdtemp()
         subprocess.run(["git", "init", "-q", "--bare", bare], capture_output=True, env=clean_env())

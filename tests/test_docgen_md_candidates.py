@@ -64,6 +64,34 @@ class MdCandidatesTest(unittest.TestCase):
         self.assertIn("docs/中文-文档.md", got)
         self.assertFalse([g for g in got if g.startswith('"')], "路径被 C-quote 了")
 
+    def test_gbk_env_does_not_crash(self):
+        """GBK 环境下 git 输出 UTF-8 路径不许崩（2026-12-18 主仓 pre-commit 实测根因）。
+
+        Windows 中文默认 locale=cp936；`subprocess.run(text=True)` 不钉 encoding 时按 GBK
+        解码 git 的 UTF-8 输出，遇非法序列抛 UnicodeDecodeError，pre-commit 整条崩。
+        钉住：`_md_candidates` 内部两处 git 调用都钉 `encoding="utf-8", errors="replace"`，
+        在模拟 GBK locale 下仍正常返回中文路径。
+        """
+        # 直接验证：_md_candidates 在子进程以 GBK 偏好跑时不抛 UnicodeDecodeError
+        code = (
+            "import sys, pathlib;"
+            "sys.path.insert(0, %r);"
+            "import docgen;"
+            "got = docgen._md_candidates(pathlib.Path(%r), set(%r));"
+            "print(len(got))" % (str(HERE.parent), str(self.repo), sorted(SKIP))
+        )
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["PYTHONIOENCODING"] = "gbk"
+        # 强制 locale 偏好 cp936：PYTHONUTF8=0 + 不设 PYTHONCOERCECLOCALE
+        env["PYTHONUTF8"] = "0"
+        env.pop("PYTHONCOERCECLOCALE", None)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace",
+                           env=env, cwd=str(self.repo))
+        self.assertEqual(r.returncode, 0,
+                         f"GBK 环境下 _md_candidates 崩了：{r.stderr[:200]}")
+        self.assertEqual(r.stdout.strip(), "4")  # 有记号的：has_marker / 中文 / deep / fresh
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
