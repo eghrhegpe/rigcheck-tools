@@ -3776,6 +3776,12 @@ def cmd_genintake(a) -> int:
     return genintake.run(a)
 
 
+def cmd_refintake(a) -> int:
+    """参考图入库收口（2026-12-18）：槽位冲突 + 服装归属双硬闸 → 落盘/拼图/读数。判据零新增。"""
+    import refintake
+    return refintake.run(a)
+
+
 def hand_block_state(report, mode="warn", expect=5):
     """hand_accept 报告的阻断判定（纯函数，供单测）。
 
@@ -7160,6 +7166,21 @@ def _parse_misc(sub, common):
     it.add_argument("--state", default=None, help="增量状态 JSON（默认 reports/intake_state.json）")
     it.add_argument("--loop", type=int, default=0, metavar="SEC", help="常驻轮询秒数（与 cron 二选一）")
     it.set_defaults(func=cmd_intake)
+
+    ri = sub.add_parser("refintake",
+                        help="参考图入库收口（2026-12-18 根治槽位覆盖事故）：multiview/upscaled → 服装层三视图输入源，"
+                             "落盘前强制槽位冲突 + 服装归属双硬闸；拼图/读数自动，说明.md/refs 仍手工",
+                        parents=[common])
+    ri.add_argument("asset", help="资产目录名（资源区 rigcheck-assets 下）")
+    ri.add_argument("--outfit", default=None, help="服装层名（必传；不传列出已知服装层）")
+    ri.add_argument("--zip", dest="zips", nargs="+", required=True,
+                    help="图/目录/通配，可多个；multiview_N 按官方键序 0–3=前/左/后/右，upscaled_* 当 T-pose")
+    ri.add_argument("--force", action="store_true",
+                    help="覆盖已提交槽位（篡改已入库台账，需人工签收）")
+    ri.add_argument("--accept-mismatch", action="store_true", help="放行疑似串槽（记录进读数）")
+    ri.add_argument("--root", default=str(default_asset_root()),
+                    help="资产根（默认自动探测资源区 rigcheck-assets；参考图放错仓会被落点自检拦下）")
+    ri.set_defaults(func=cmd_refintake)
 
 def _entry_guide() -> str:
     """裸跑 `rigcheck`（不带子命令）时给的分流。100+ 子命令是给本项目内部的，
