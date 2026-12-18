@@ -18,8 +18,6 @@
 """
 from __future__ import annotations
 
-import heapq
-
 import numpy as np
 
 PROM_MIN = 0.004          # 结构点突出度下限 4 mm（与 finger_count 同口径）
@@ -67,24 +65,8 @@ def field(V, E, seeds, weld=0.0):
     V = np.asarray(V)
     adj = build_adj(E, np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) if len(E) else None,
                     V=V, weld=weld)
-    d = np.full(len(V), 1e9)
-    par = [-1] * len(V)
-    h = []
-    for s in seeds:
-        d[s] = 0.0
-        h.append((0.0, int(s)))
-    heapq.heapify(h)
-    while h:
-        du, u = heapq.heappop(h)
-        if du > d[u] + 1e-12:
-            continue
-        for w, l in adj.get(u, ()):
-            nd = du + l
-            if nd < d[w] - 1e-12:
-                d[w] = nd
-                par[w] = u
-                heapq.heappush(h, (nd, w))
-    return d, par
+    from core.mesh_scan import dijkstra
+    return dijkstra(adj, seeds, len(V))
 
 
 def seeds_by_component(V, E, anchor, band=SEED_BAND, weld=0.0):

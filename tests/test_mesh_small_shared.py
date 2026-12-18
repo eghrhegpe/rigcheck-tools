@@ -55,6 +55,16 @@ def test_weighted_edge_adjacency():
     assert weighted_edge_adjacency(E, W, n=3) == [[(1, 1.5)], [(0, 1.5), (2, 2.0)], [(1, 2.0)]]
 
 
+def test_weighted_dijkstra():
+    from core.mesh_scan import dijkstra, weighted_edge_adjacency
+    adj = weighted_edge_adjacency([[0, 1], [1, 2], [0, 2]], [1.0, 2.0, 5.0])
+    d, par = dijkstra(adj, [0], 3)
+    assert abs(d[0]) < 1e-12 and abs(d[1] - 1.0) < 1e-12 and abs(d[2] - 3.0) < 1e-12
+    assert par[1] == 0 and par[2] == 1
+    d2, par2 = dijkstra(adj, [0], 3, allowed={0, 1})
+    assert abs(d2[1] - 1.0) < 1e-12 and d2[2] > 1e8 and par2[2] == -1
+
+
 def test_enter_edge_edit():
     calls = []
     mesh = SimpleNamespace(type="MESH", name="m", select_get=lambda: True,
@@ -148,8 +158,8 @@ def test_activate_only():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges, test_edge_adjacency, test_weighted_edge_adjacency]:
+    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges, test_edge_adjacency, test_weighted_edge_adjacency, test_weighted_dijkstra]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("mesh small 共享 %d 项%s" % (7, "全过" if not bad else "有 %d 项不过" % bad))
+    print("mesh small 共享 %d 项%s" % (8, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

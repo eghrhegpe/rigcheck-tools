@@ -129,12 +129,7 @@ def main():
                     print("PACK_FAIL", img.name, e)
     add_nla_tracks(arm, ((act_i, 120), (act_w, 60)))
     for act in pre:
-        track = arm.animation_data.nla_tracks.new()
-        track.name = act.name
-        fr = act.frame_range
-        strip = track.strips.new(name=act.name, start=int(fr[0]), action=act)
-        strip.action_frame_start = fr[0]
-        strip.action_frame_end = fr[1]
+        riglib.nla_add(arm, act)
     arm.animation_data.action = None
     # 回 rest（原 reset_keys）
     for pb in arm.pose.bones:

@@ -38,7 +38,7 @@ except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 
 from core.eval import rest_world_array  # noqa: E402
-from core.mesh_scan import mesh_edges, weighted_edge_adjacency  # noqa: E402
+from core.mesh_scan import dijkstra, mesh_edges, weighted_edge_adjacency  # noqa: E402
 
 def dedupe_tips(points, dists, merge=0.018):
     """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。
@@ -92,25 +92,12 @@ def tip_pair_web(V, adj, hand, tips, merge_pairs=0.045, web_max=0.85):
     蹼连到底：表面距离≈直线距离 → ratio 趋 1。取每对里最近的几对（欧氏 < merge_pairs），
     报最大值。`tips` 是顶点索引列表。
     """
-    import heapq
     hand = set(int(i) for i in hand)
     n = len(V)
     D = {}
     for t in tips:
-        d = {int(t): 0.0}
-        h = [(0.0, int(t))]
-        while h:
-            du, u = heapq.heappop(h)
-            if du > d.get(u, 1e9) + 1e-12:
-                continue
-            for w, l in adj.get(u, ()):
-                if w not in hand:
-                    continue
-                nd = du + l
-                if nd < d.get(w, 1e9) - 1e-12:
-                    d[w] = nd
-                    heapq.heappush(h, (nd, w))
-        D[int(t)] = d
+        d, _ = dijkstra(adj, [int(t)], n, allowed=hand)
+        D[int(t)] = {u: float(d[u]) for u in hand if d[u] < 1e8}
     pairs = []
     for a in range(len(tips)):
         for b in range(a + 1, len(tips)):
@@ -215,29 +202,13 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=Fa
         cid += 1
     d = np.full(len(V), 1e9)
     par = [-1] * len(V)
-    import heapq
     for c in range(cid):
         verts = [i for i in handset if comp[i] == c]
         seeds = [i for i in verts if float(np.linalg.norm(V[i] - head)) <= 0.006]
         if not seeds:
             seeds = [min(verts, key=lambda i: float(np.linalg.norm(V[i] - head)))]
-        sd = seeds[0]
-        for i in seeds:
-            d[i] = 0.0
-        h = [(0.0, i) for i in seeds]
-        heapq.heapify(h)
-        while h:
-            du, u = heapq.heappop(h)
-            if du > d[u] + 1e-12:
-                continue
-            for w, l in adj.get(u, ()):
-                if comp.get(w) != c:
-                    continue
-                nd = du + l
-                if nd < d[w] - 1e-12:
-                    d[w] = nd
-                    par[w] = u
-                    heapq.heappush(h, (nd, w))
+        allowed = [comp.get(i) == c for i in range(len(V))]
+        dijkstra(adj, seeds, len(V), allowed=allowed, d=d, par=par)
     hand = [i for i in handset if d[i] < 1e8]
     dmax = max([d[i] for i in hand] + [1e-9])
     # 突出度下限随网格尺度走：固定 4mm 在细分网格上会把每一个三角脊都算成指尖
