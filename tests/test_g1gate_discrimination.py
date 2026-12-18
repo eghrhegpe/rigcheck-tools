@@ -259,6 +259,26 @@ class DiscriminationAudit(unittest.TestCase):
         row = self._row(r, "BURIED_SHEET")
         self.assertEqual(row["level"], "PASS", row["detail"])
 
+    def test_buried_nonoverlapping_sheet_skips_triangulation(self):
+        import numpy as np
+
+        for box, overlaps in (([2, 3, 2, 3, 2, 3], False),
+                              ([-1, 1, -1, 1, -1, 1], True)):
+            with self.subTest(overlaps=overlaps):
+                checks = []
+                mesh = ([(0, 0, 0)], [0], [
+                    dict(boundary_loops=1, bbox=[0, 0.5, 0, 0.5, 0, 0.5]),
+                    dict(boundary_loops=0, volume=1, bbox=box),
+                ], [], {0: True, 1: True})
+                sheet = np.array([[[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]],
+                                  [[0.5, 0, 0], [0.5, 0.5, 0], [0, 0.5, 0]]])
+                with patch.object(g1gate, "_part_tris", side_effect=[sheet, np.zeros((4, 3, 3))]) as tris, \
+                     patch.object(g1gate, "_points_in_mesh", side_effect=lambda points, *_:
+                                  np.ones(len(points), dtype=bool)):
+                    g1gate.buried_sheet_rows(mesh, checks)
+                self.assertEqual(tris.call_count, 2 if overlaps else 0)
+                self.assertEqual(checks[0]["level"], "PASS_WITH_LIMITS" if overlaps else "PASS")
+
     def test_self_intersection_exception_is_unverified(self):
         import self_intersect
         _box(os.path.join(self.tmp, "exception.obj"))

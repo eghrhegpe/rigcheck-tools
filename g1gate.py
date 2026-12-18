@@ -548,9 +548,15 @@ def buried_sheet_rows(mesh_parts, checks):
             return all(b1[k] < b2[k + 1] and b2[k] < b1[k + 1] for k in range(0, 6, 2))
 
         rows = []
+        targets = [(i, pi["bbox"]) for i, pi in enumerate(parts)
+                   if i in pts and is_closed(i) and bbox_ok(pi.get("bbox"))]
         for j, pj in enumerate(parts):
             bj = pj.get("bbox")
             if j not in pts or not bbox_ok(bj) or is_closed(j):
+                continue
+            # 检测不到闭合候选件时，不扫描面表，也不生成细分样点。
+            overlapping = [i for i, bi in targets if overlap(bj, bi)]
+            if not overlapping:
                 continue
             tris_j = _part_tris(faces, coords, vc, j)
             if tris_j is None or len(tris_j) < 2:
@@ -570,12 +576,7 @@ def buried_sheet_rows(mesh_parts, checks):
             tot = float(ar.sum())
             if tot <= 0:
                 continue
-            for i, pi in enumerate(parts):
-                if i == j or i not in pts or not is_closed(i):
-                    continue
-                bi = pi.get("bbox")
-                if not bbox_ok(bi) or not overlap(bj, bi):
-                    continue
+            for i in overlapping:
                 tris_i = _part_tris(faces, coords, vc, i)
                 if tris_i is None or len(tris_i) < 4:
                     continue
