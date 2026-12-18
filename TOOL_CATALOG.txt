@@ -623,6 +623,7 @@ rewrite_stored_paths.py
 rig/rig_anatomy.py
 rig/rig_arm_build.py
 rig/rig_audit.py
+rig/rig_auto_repair.py
 rig/rig_bind_semantics.py
 rig/rig_build_lian.py
 rig/rig_build_tpose.py
