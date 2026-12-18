@@ -75,7 +75,7 @@ DEFAULT_HEAVY = (
     "test_shot_base.py", "test_shot_contract.py",
     "test_facing_tripo.py", "test_content_energy.py", "test_doctor_readonly.py",
     "test_obj_three_uv.py", "test_ledger_metrics.py", "test_ledger_reach.py",
-    "test_toollint_scripts_increment.py", "test_cli_json.py", "test_s3gate_glb.py",
+    "test_toollint_scripts_increment.py", "test_cli_json.py", "test_g1gate_glb.py",
 )
 
 # 断言「墙钟耗时」的测试：它们验的是单次调用 <3s、2048 耗时 ≥ 2×512 这类时间关系。

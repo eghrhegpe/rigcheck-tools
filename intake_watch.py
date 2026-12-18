@@ -75,7 +75,7 @@ def analyze_zip(p):
 
 def risk_lines(text):
     """返回 (flags, neutral)。142/E1f：零 UV 从 ⚠ 挪到 neutral——
-    按 602/730 白模无 UV 是**正常形态**（单网格可走 S4a 网页展 UV，拆分件直接 S5a），不是风险；
+    按 602/730 白模无 UV 是**正常形态**（单网格可走 G2 网页 UV 网页展 UV，拆分件直接 G2 网页贴图），不是风险；
     旧版与红灯同形，把新资产流程卡死在进门第一步（141 P2）。
     注意：uv_peek/glb_uv_peek 自身的「禁止进贴图阶段」措辞不改——那是 S5 闸门语义；
     本函数是 S0/S1 进门语义，消费方（viewer /api/intake）以本分类为准。"""
@@ -88,7 +88,7 @@ def risk_lines(text):
             except Exception: continue
             if n > rigcheck_util.UV_ISLAND_GATE: flags.append(f"⚠ 岛数 {n} > {rigcheck_util.UV_ISLAND_GATE}: 禁采样型取色/反投 (AGENTS 岛数闸门)")
         if "无 uv" in low or "vt=0" in low or "uv" in low and "零" in low:
-            neutral.append("· 零 UV：白模形态正常（G2 贴图：单网格走网页展 UV（工具卡 s4a），拆分件走拆分补全→网页贴图（s4b→s5a）；602/730）；进 G2 才要求 UV")
+            neutral.append("· 零 UV：白模形态正常（G2 贴图：单网格走网页展 UV（G2 网页 UV），拆分件走拆分补全→网页贴图（G2 拆分→补全→网页贴图）；602/730）；进 G2 才要求 UV")
         # 绑定异常：glb_gate 的 code 是 RIG_NO_SKIN / RIG_NO_WEIGHTS（下划线）。
         # 旧版匹配 "no-weights"/"no skin"（连字符/空格）永远命中不到 → 假绿灯（2026-12-01 复核）。
         if "rig_no_skin" in low or "rig_no_weights" in low:

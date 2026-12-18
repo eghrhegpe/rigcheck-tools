@@ -1,7 +1,7 @@
-"""test_s3gate_strata.py — s3gate rev=2 新增契约的回归网（纯 stdlib，不开 Blender）。
+"""test_g1gate_strata.py — g1gate rev=2 新增契约的回归网（纯 stdlib，不开 Blender）。
 
 钉三件事：
-1. lineage 只从读数派生（不读路径），且与 baselines/s3/strata.json 的规则同一条；
+1. lineage 只从读数派生（不读路径），且与 baselines/g1/strata.json 的规则同一条；
 2. 分位插值单调、端点收敛（0 → 0，超出上限 → 1）；
 3. --json 契约含 topk / lineage_guess / strata，且可 JSON 序列化（top-k 必须带 bbox 与高度带，
    "计数不是位置"的落地——没有位置的清单等于没做）。
@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 
 
 def _write_obj(path):
@@ -32,20 +32,20 @@ def _write_obj(path):
 class TestLineage(unittest.TestCase):
     def test_rules(self):
         # 闭合高模 = 混元直出；多壳 = tripo 拆件；其余进 unknown
-        self.assertEqual(s3gate.lineage_of(1, 59600, 0), "hunyuan_direct")
-        self.assertEqual(s3gate.lineage_of(1, 59600, 12), "unknown")
-        self.assertEqual(s3gate.lineage_of(40, 28000, 3000), "tripo_split")
-        self.assertEqual(s3gate.lineage_of(1, 28000, 3000), "unknown")
+        self.assertEqual(g1gate.lineage_of(1, 59600, 0), "hunyuan_direct")
+        self.assertEqual(g1gate.lineage_of(1, 59600, 12), "unknown")
+        self.assertEqual(g1gate.lineage_of(40, 28000, 3000), "tripo_split")
+        self.assertEqual(g1gate.lineage_of(1, 28000, 3000), "unknown")
 
 
 class TestPercentile(unittest.TestCase):
     def test_monotonic(self):
         knots = [0.0, 0.0, 0.0, 0.02, 0.1, 0.5, 2.0]
-        self.assertEqual(s3gate._pct(knots, 0.0), 0.0)
-        xs = [s3gate._pct(knots, x) for x in (0.0, 0.001, 0.02, 0.1, 0.5, 3.0)]
+        self.assertEqual(g1gate._pct(knots, 0.0), 0.0)
+        xs = [g1gate._pct(knots, x) for x in (0.0, 0.001, 0.02, 0.1, 0.5, 3.0)]
         self.assertTrue(all(a <= b for a, b in zip(xs, xs[1:])), xs)
-        self.assertEqual(s3gate._pct(knots, 3.0), 1.0)
-        self.assertIsNone(s3gate._pct([], 1.0))
+        self.assertEqual(g1gate._pct(knots, 3.0), 1.0)
+        self.assertIsNone(g1gate._pct([], 1.0))
 
 
 class TestContract(unittest.TestCase):
@@ -53,7 +53,7 @@ class TestContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "tetra.obj"
             _write_obj(p)
-            r = s3gate.gate(str(p))
+            r = g1gate.gate(str(p))
             self.assertIn("topk", r)
             self.assertIn("lineage_guess", r["readouts"])
             self.assertIn(r["readouts"]["lineage_guess"],
@@ -79,23 +79,23 @@ class TestLevelCanon(unittest.TestCase):
 
     def test_row_canonicalizes_alias(self):
         checks = []
-        s3gate._row(checks, "TRI_BUDGET", "WARN", "三角 96,429")
-        s3gate._row(checks, "X", "OK", "ok")
+        g1gate._row(checks, "TRI_BUDGET", "WARN", "三角 96,429")
+        g1gate._row(checks, "X", "OK", "ok")
         self.assertEqual([c["level"] for c in checks], ["PASS_WITH_LIMITS", "PASS"])
         # 判词能渲染（mark 表只认三态）
-        txt = s3gate.render({"file": "x.obj", "ext": ".obj", "src_sha": "0" * 16,
-                             "s3gate_rev": s3gate.S3GATE_REV, "verdict": "PASS_WITH_LIMITS",
+        txt = g1gate.render({"file": "x.obj", "ext": ".obj", "src_sha": "0" * 16,
+                             "g1gate_rev": g1gate.G1GATE_REV, "verdict": "PASS_WITH_LIMITS",
                              "checks": checks, "readouts": {}, "topk": []})
         self.assertIn("!", txt)
 
     def test_escalate_canonicalizes_alias(self):
-        self.assertEqual(s3gate._escalate("PASS", "WARN"), "PASS_WITH_LIMITS")
-        self.assertEqual(s3gate._escalate("PASS_WITH_LIMITS", "OK"), "PASS_WITH_LIMITS")
-        self.assertEqual(s3gate._escalate("PASS", "BLOCKED"), "BLOCKED")
+        self.assertEqual(g1gate._escalate("PASS", "WARN"), "PASS_WITH_LIMITS")
+        self.assertEqual(g1gate._escalate("PASS_WITH_LIMITS", "OK"), "PASS_WITH_LIMITS")
+        self.assertEqual(g1gate._escalate("PASS", "BLOCKED"), "BLOCKED")
 
     def test_unknown_level_fails_loud(self):
         with self.assertRaises(ValueError):
-            s3gate._row([], "X", "FAIL", "拼错的等级")
+            g1gate._row([], "X", "FAIL", "拼错的等级")
 
 
 if __name__ == "__main__":

@@ -193,7 +193,7 @@ _SYN = {
     "出图": ("figure", "render", "plot", "png"), "截图": ("shot", "render", "png"),
     "穿模": ("clearance", "intersect", "penetration"), "穿透": ("clearance", "penetration", "intersect"),
     "穿深": ("clearance", "penetration", "depth"), "自交": ("self", "intersect"),
-    "层叠": ("clearance", "cluster", "overlap"), "门禁": ("gate", "s3gate", "guard"),
+    "层叠": ("clearance", "cluster", "overlap"), "门禁": ("gate", "g1gate", "guard"),
     "权重": ("weight",), "骨骼": ("rig", "bone", "skel"), "骨架": ("rig", "skel", "bone"),
     "蒙皮": ("bind", "skin", "weight", "rig"), "贴图": ("texture", "tex"), "材质": ("material", "mat"),
     "裙摆": ("skirt",), "裙": ("skirt",), "头发": ("hair",), "手": ("hand",),
@@ -855,7 +855,7 @@ def evidence_index() -> dict:
                 continue
             for d in sorted(p for p in wd.iterdir() if p.is_dir()):
                 name = d.name
-                if not any(k in name.lower() for k in ("clearance", "depth", "s3", "audit", "probe", "viewcompare", "blender")):
+                if not any(k in name.lower() for k in ("clearance", "depth", "g1", "g1gate", "audit", "probe", "viewcompare", "blender")):
                     continue
                 cnt = {"csv": 0, "json": 0, "png": 0, "md": 0}
                 key_files = []

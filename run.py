@@ -1214,7 +1214,7 @@ def _resolve_shots_mode(a) -> str:
 def _deliver_shots(a, glb: Path, out_path: str) -> str:
     """deliver --shots auto 的共用段：渲一张交付现状图 → 返回 deliver_shots.json 路径。
 
-    失败不拦交付（照 --s3gate auto 的口径）：打印 + 落 error.log，返回 ""，
+    失败不拦交付（照 --g1gate auto 的口径）：打印 + 落 error.log，返回 ""，
     manifest 就不写 checks.shots——「没留下图」要在日志里可见，不能装成留下过。
     """
     import deliver_shots as _dsh
@@ -1232,29 +1232,29 @@ def _deliver_shots(a, glb: Path, out_path: str) -> str:
     return ""
 
 
-def _deliver_s3gate(a, asset, tag, rep_dir, glb):
-    """--s3gate auto/显式：只冻结读数，不改交付裁决（闸崩了也照常交付）。"""
-    if getattr(a, "s3gate", "") == "auto":
-        s3_json = rep_dir / f"{asset}{tag}_s3gate.json"
-        err_log = rep_dir / f"{asset}{tag}_s3gate_error.log"
-        print(f"  s3gate auto → {s3_json.name}（只记录，不拦交付）")
+def _deliver_g1gate(a, asset, tag, rep_dir, glb):
+    """--g1gate auto/显式：只冻结读数，不改交付裁决（闸崩了也照常交付）。"""
+    if getattr(a, "g1gate", "") == "auto":
+        s3_json = rep_dir / f"{asset}{tag}_g1gate.json"
+        err_log = rep_dir / f"{asset}{tag}_g1gate_error.log"
+        print(f"  g1gate auto → {s3_json.name}（只记录，不拦交付）")
         try:
-            import s3gate as _s3
+            import g1gate as _s3
             _s3.main([str(glb), "--json", str(s3_json)])
             if err_log.exists():
                 err_log.unlink()          # 上一轮崩溃日志已过时，别让旧坑冒充新坑
-            a.s3gate = str(s3_json)
+            a.g1gate = str(s3_json)
         except Exception as e:  # 读数异常不该把交付整条链带走
             # 但必须留痕：吞掉 traceback = 同类 bug 再埋几个月（rev=2 的 GLB KeyError 就是这么埋的）。
             import traceback
             err_log.write_text(
-                f"# s3gate auto 失败\n# glb: {glb}\n# asset: {asset}{tag}\n"
+                f"# g1gate auto 失败\n# glb: {glb}\n# asset: {asset}{tag}\n"
                 f"# {type(e).__name__}: {e}\n\n" + traceback.format_exc(), encoding="utf-8")
-            print(f"  s3gate auto 失败（{type(e).__name__}: {e}）→ {err_log.name}；"
-                  "本次不冻结 checks.s3gate")
-            a.s3gate = ""
-    elif getattr(a, "s3gate", ""):
-        err_log = rep_dir / f"{asset}{tag}_s3gate_error.log"
+            print(f"  g1gate auto 失败（{type(e).__name__}: {e}）→ {err_log.name}；"
+                  "本次不冻结 checks.g1gate")
+            a.g1gate = ""
+    elif getattr(a, "g1gate", ""):
+        err_log = rep_dir / f"{asset}{tag}_g1gate_error.log"
         if err_log.exists():
             err_log.unlink()
 
@@ -1441,13 +1441,13 @@ def cmd_deliver(a) -> int:
         print(f"  范围 {DELIVER_STEPS[_lo]} → {DELIVER_STEPS[_hi]}：跑 {len(_run)}/5 步，"
               f"其余复用盘上读数（各步会打印文件名与写盘时间）")
 
-    # 三条并联读数（s3gate / hand / defects）挂在链首：`--from gate` 及之后一律不动它们，
-    # 否则「只想重跑 bind」也要先烧掉 s3gate 的 GLB 扫描。
+    # 三条并联读数（g1gate / hand / defects）挂在链首：`--from gate` 及之后一律不动它们，
+    # 否则「只想重跑 bind」也要先烧掉 g1gate 的 GLB 扫描。
     if _lo == 0:
-        # `--s3gate auto`：deliver 自己跑 s3gate，不再要求先手工跑一遍再把 JSON 传进来。
-        # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：s3gate 崩了也照常交付，
-        # 因为闸自己崩掉比漏报更难发现（s3gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
-        _deliver_s3gate(a, asset, _tag, _rep_dir, glb)
+        # `--g1gate auto`：deliver 自己跑 g1gate，不再要求先手工跑一遍再把 JSON 传进来。
+        # 只冻结读数（边界/非流形/同线分位/top-3 位置），**不改交付裁决**：g1gate 崩了也照常交付，
+        # 因为闸自己崩掉比漏报更难发现（g1gate rev=2 的 GLB 漏映射就是这么埋了一整天）。
+        _deliver_g1gate(a, asset, _tag, _rep_dir, glb)
 
         # `--hand`：五栏手部验收并联进交付（指数量/蹼比/跨链串/覆盖/20°动作档）。
         # 只记账默认不拦：手部红格多半是「几何多指」这类改不动的资产缺陷，让它拦住交付等于逼人
@@ -1471,8 +1471,8 @@ def cmd_deliver(a) -> int:
             out += ["--gen", g]
         for gv in getattr(a, "gen_variant", None) or []:
             out += ["--gen-variant", gv]
-        if getattr(a, "s3gate", ""):
-            out += ["--s3gate", a.s3gate]
+        if getattr(a, "g1gate", ""):
+            out += ["--g1gate", a.g1gate]
         if getattr(a, "use_tier", ""):
             out += ["--use-tier", a.use_tier]
         return out
@@ -1723,10 +1723,10 @@ def cmd_deliver(a) -> int:
         margs += ["--shots", _shots_json]
     p = run_py("manifest", margs, verbose=a.verbose)
     print("  " + (p.stdout.strip().splitlines()[-1] if p.stdout.strip() else p.stderr.strip()[-300:]))
-    # 「没跑」必须在交付日志里可见：否则下一轮盘点会看到「checks.s3gate 全缺」，
+    # 「没跑」必须在交付日志里可见：否则下一轮盘点会看到「checks.g1gate 全缺」，
     # 又分不清是没开、崩了、还是压根没跑（rev=1 的归因错误就是这么来的）。
-    if not getattr(a, "s3gate", ""):
-        print("  s3gate: not run（checks.s3gate 本次为空；要留读数用 --s3gate auto）")
+    if not getattr(a, "g1gate", ""):
+        print("  g1gate: not run（checks.g1gate 本次为空；要留读数用 --g1gate auto）")
     if p.returncode >= 2:
         print("  注意： manifest 崩溃——asset.json 未固化完整，退出码 2")
         return 2
@@ -2337,7 +2337,7 @@ def cmd_shots(a) -> int:
         _fr = _f.get("framing") or {}
         print(f"CLAY 画高 {_fr.get('fill_height_pct')}%｜透光洞 {_s.get('holes')}（{_s.get('hole_area_pct')}%）"
               f"｜连通块 {_s.get('components')}｜灰度 {(_f.get('gray') or {}).get('mean')} → {_cj.name}")
-    except Exception as _e:      # 读数不该挡渲染，但必须可见（同 s3gate auto 的教训）
+    except Exception as _e:      # 读数不该挡渲染，但必须可见（同 g1gate auto 的教训）
         print(f"CLAY_SKIP {type(_e).__name__}: {_e}")
 
     if mode == "cel":
@@ -2860,22 +2860,22 @@ def cmd_rigfit(a) -> int:
     return 1 if verdict == "BLOCKED" else 0
 
 
-def cmd_s3gate(a) -> int:
+def cmd_g1gate(a) -> int:
     """G1 白模出口体检总判定：三数+逐件+UV+预算一条链，pass/fail 进退出码与 JSON。
-    人工出口（目视/参考图对照）由工具点名提示，不冒充判完（s3-inspection §对照闸）。"""
-    import s3gate
+    人工出口（目视/参考图对照）由工具点名提示，不冒充判完（g1-inspection §对照闸）。"""
+    import g1gate
     p = Path(a.path)
     if not p.exists():
         _die(f"找不到 {p}")
     argv = [str(p)] + (["--json", str(Path(a.json).resolve())] if a.json else [])
     if getattr(a, "bind_intent", "bind") == "static":
         argv += ["--bind-intent", "static"]
-    # 结构层（S3GATE_REV=3）：flag 不转发 = 文档写的命令跑不通，所以这两条必须直通
+    # 结构层（G1GATE_REV=3）：flag 不转发 = 文档写的命令跑不通，所以这两条必须直通
     if getattr(a, "require_structure", False):
         argv += ["--require-structure"]
     if getattr(a, "accept_struct", ""):
         argv += ["--accept-struct", a.accept_struct]
-    return s3gate.main(argv)
+    return g1gate.main(argv)
 
 
 def cmd_objface(a) -> int:
@@ -4238,7 +4238,7 @@ def _auto_refs(model_path, views):
 
 
 def cmd_viewcompare(a) -> int:
-    """多版对比拼图：参考图顶行 + 每版一行（技能包 s3-variant-selection 的唯一入口）。
+    """多版对比拼图：参考图顶行 + 每版一行（技能包 g1-variant-selection 的唯一入口）。
 
     此前技能包教人直接 `blender -b -P _rigcheck\\view_compare.py`，脚本没有子命令、
     也不在 TOOLS 台账里——「技能包在用的东西，仓库不知道它是谁」。本命令把它转正。
@@ -4945,7 +4945,7 @@ def gen_source_of(asset_dir: Path):
     return None
 
 
-_SKILLNUM_SKIP = ("编号迁移", "→ U", "原 S", "历史名", "docs/", "S3GATE", "s3gate", "生成侧")
+_SKILLNUM_SKIP = ("编号迁移", "→ U", "原 S", "历史名", "docs/", "G1GATE", "g1gate", "生成侧")
 
 
 def skill_num_hits():
@@ -4953,7 +4953,7 @@ def skill_num_hits():
 
     2026-12-06 编号迁移：`S2 拆件 → U1`、`S3 绑骨 / S4 权重 → U2`、`S5 动作 → U3/U4`。
     迁移后技能包正文仍写过「S3 基准件」「回 S2 查拆件」「进 S5」，读者会以为还有 S3 阶段。
-    `S6` 不迁移；带字母的 `S3a/S4a/S4b/S5a/S5b` 是历史工具卡名（阶段一律写 G-编号，见 docs/017 §一）。
+    `S6` 不迁移；带字母的 `S3a/G2 网页 UV/G2 拆分→补全/G2 网页贴图/G2 本地修补` 是历史工具卡名（阶段一律写 G-编号，见 docs/017 §一）。
     """
     root = ROOT / ".agents" / "skills" / "rig-binding"
     hits = []
@@ -5052,11 +5052,11 @@ def skill_xref_report(root: Path | None = None) -> dict:
 
     # U1 四件事：哪些结果能进账。判据是「读数有没有真的写进某个 checks 域」，
     # 不是「manifest 里有没有同名参数」——rigfit 就栽在这条字面判定上：它没有
-    # `--rigfit`，但 s3gate ④ 段把六行判定直搬进 checks.s3gate.checks，再经
-    # `--s3gate` 进账（真读数由 test_ledger_reach.py 端到端验）。
-    s3src = (HERE / "s3gate.py").read_text(encoding="utf-8")
+    # `--rigfit`，但 g1gate ④ 段把六行判定直搬进 checks.g1gate.checks，再经
+    # `--g1gate` 进账（真读数由 test_ledger_reach.py 端到端验）。
+    s3src = (HERE / "g1gate.py").read_text(encoding="utf-8")
     _reach = {
-        "rigfit": "checks.s3gate" if "rigfit.fit(" in s3src else None,
+        "rigfit": "checks.g1gate" if "rigfit.fit(" in s3src else None,
         "splitgate": "manifest --split" if ("splitgate" in prod or "split" in prod) else None,
         # 只在 relink 链上当闸（rc=2 拦导出），不进 asset.json；按卡里是否要求 --json 落账判
         "texprobe": ("tex_probe --json" if re.search(r"texprobe[^\n]*--json", text) else None),
@@ -5152,7 +5152,7 @@ def cmd_skillnum(a) -> int:
     for f, no, txt in hits:
         print(f"  × {f}:{no}  {txt}")
     if hits:
-        print(f"skillnum：{len(hits)} 处旧绑定阶段号（应写 U1/U2/U3/U4；S6 与 S4a/S4b/S5a/S5b 例外）")
+        print(f"skillnum：{len(hits)} 处旧绑定阶段号（应写 U1/U2/U3/U4；S6 与 G2 网页 UV/G2 拆分→补全/G2 网页贴图/G2 本地修补 例外）")
     else:
         print("skillnum：0 处旧绑定阶段号")
     # 口径：1 = 有违规（这里就是有残留），2 = 没判成。此前这里返回 2，
@@ -6044,19 +6044,19 @@ def _parse_gate(sub, common):
     rf.add_argument("--json", action="store_true", help="机读落 stdout")
     rf.set_defaults(func=cmd_refs)
 
-    s3 = sub.add_parser("s3gate",
+    s3 = sub.add_parser("g1gate",
                         help="G1 白模出口体检总判定：焊接三数+逐件suspect+UV岛闸门+预算一条链，"
                              "pass/fail 进退出码与 --json（目视/参考图对照仍是人工出口，工具点名）",
                         parents=[common])
     s3.add_argument("path", help="生成件 .obj 或 .glb（FBX 先过 fbx_to_obj.py，docs/714）")
-    s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/s3gate/<件名>.json）")
+    s3.add_argument("--json", default=None, help="判定落 JSON（建议 reports/g1gate/<件名>.json）")
     s3.add_argument("--bind-intent", dest="bind_intent", choices=("bind", "static"), default="bind",
                     help="这件要不要绑：bind（默认，超 100 万面关绑定路线）/ static（静态高模，不判绑定死线）")
     s3.add_argument("--require-structure", dest="require_structure", action="store_true",
                     help="结构层（L1）三行无证据即 BLOCKED：S3 出口真闸；缺省只提醒不拦")
     s3.add_argument("--accept-struct", dest="accept_struct", default="",
                     help="逗号分隔的 STRUCT_* 代码：人工签收，签字进 JSON（配合 --require-structure）")
-    s3.set_defaults(func=cmd_s3gate)
+    s3.set_defaults(func=cmd_g1gate)
 
     of = sub.add_parser("objface",
                         help="白模朝向判据（无骨架 OBJ 进门侧：镜像拟合定左右轴 + 前后平侧投票定符号，纯 Python）",
@@ -6667,8 +6667,8 @@ def _parse_deliver(sub, common):
     d.add_argument("--hand", default="",
                    choices=["auto", "warn", "fail"],
                    help="手部验收（hand_accept）并联进交付链：auto/warn 只记账，fail 用红格阻断")
-    d.add_argument("--s3gate", default="",
-                   help="可选：s3gate.py --json 报告；透传 manifest 冻结 checks.s3gate。"
+    d.add_argument("--g1gate", default="",
+                   help="可选：g1gate.py --json 报告；透传 manifest 冻结 checks.g1gate。"
                         "填 auto = deliver 自己在交付 GLB 上跑一遍（3–4s，只记录不拦交付）")
     d.add_argument("--defects", choices=("", "auto", "strict"), default="",
                    help="缺陷账：auto=跑 defect_inv 落 _defects.json 并打判词（不拦交付）；"
@@ -7176,7 +7176,7 @@ def _entry_guide() -> str:
         "rigcheck —— AI 生成模型绑骨前/出库前的排雷工具",
         "",
         "你手上是什么文件、到哪一步了，就跑哪条：",
-        "  还没绑的白模（.obj / 生成件 .glb）        →  rigcheck s3gate 模型.obj",
+        "  还没绑的白模（.obj / 生成件 .glb）        →  rigcheck g1gate 模型.obj",
         "  有骨架、还没绑皮（想先验骨架摆位对不对）  →  rigcheck prebind 模型.blend",
         "  已经绑好皮、要导进引擎                    →  rigcheck quickcheck 模型.glb --target quest",
         "",

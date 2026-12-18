@@ -332,7 +332,7 @@ def export_glb(out_path, *, animation_mode=None, def_bones=True, part_attr=True)
     2026-12-17：交付件随 GLB 带 `_PART`（源 mesh 的 `part` POINT 整型分区 → 自定义
     属性 `_PART`，glTF 导出器只认 `_` 前缀）。它让"不拆件也要按部件选顶点"在交付件
     上可用：莲 v24 实测 78,549 点 / 103 值，POSITION 等共有属性字节全同，glb_gate /
-    s3gate / glb_probe deform 读数零变化，体积 +3.1%（314 KB）。临时 `_PART` 导出后
+    g1gate / glb_probe deform 读数零变化，体积 +3.1%（314 KB）。临时 `_PART` 导出后
     移除，不污染 blend；`export_attributes=True` 对无 `_PART` 的件逐字节无影响（同件
     重导 sha 不变）。`part_attr=False` 可关掉拷贝（排障/旧口径用）。
     """

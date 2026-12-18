@@ -533,8 +533,8 @@ def run(a) -> int:
             f"{r.get('part_top', 0):.2f}" if r.get("part_top") is not None else "—",
             face, r.get("rigfit", "—"))) + " |")
     if any(r.get("uv", 1) == 0 for r in rows):
-        print("\n提醒：零 UV 白模——G2 贴图：单网格走网页 Smart UV（工具卡 s4a，Save 后导出 UV-only 件），"
-              "拆分件走拆分补全→网页贴图（工具卡 s4b→s5a；`s4a-smart-uv`、docs/730）；"
+        print("\n提醒：零 UV 白模——G2 贴图：单网格走网页 Smart UV（G2 网页 UV，Save 后导出 UV-only 件），"
+              "拆分件走拆分补全→网页贴图（G2 拆分→补全→G2 网页贴图；`g2-smart-uv`、docs/730）；"
               "朝向读数置信低时绑骨前逐件 objface --render 复核（别按本表定 import 轴）。")
     print("\n列含义（人话版）："
           "\n  焊后件数 = 把重合顶点焊起来后，模型碎成几块独立的小块；个位数到几十都正常"

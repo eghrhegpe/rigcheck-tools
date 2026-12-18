@@ -16,9 +16,9 @@ const shorts = Object.values(PART_TERMS).map(t => t.short);
 eq(new Set(shorts).size, shorts.length, '① short 互不重名');
 eq(shorts.includes('件'), false, '① 不再吐单字「件」');
 
-// ② 名称与兄弟会话定的流程一致（S4b 语义 / U1 绑定）
+// ② 名称与兄弟会话定的流程一致（G2 拆分→补全 语义 / U1 绑定）
 eq(PART_TERMS.component.short, '连通块', '② 拓扑壳 = 连通块');
-eq(PART_TERMS.semantic.short, '语义部件', '② S4b 产物 = 语义部件');
+eq(PART_TERMS.semantic.short, '语义部件', '② G2 拆分→补全 产物 = 语义部件');
 eq(PART_TERMS.binding.short, '绑定级部件', '② U1 产物 = 绑定级部件');
 
 // ③ 未知口径回落连通块，不静默变 undefined / 单字件

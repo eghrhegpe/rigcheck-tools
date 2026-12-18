@@ -12,7 +12,7 @@
 2. **真树测量**（只打印、不硬断言）：对 `rigcheck-dist/**/asset.json` 里实际出现的 `checks.*`
    逐键统计写点数 / 读点数，列出 `write_only` 与 `unused` 的键——这就是「首屏该撤哪些」的候选名单。
 
-**为什么这条要紧**：`status` 里 `S35_CHECK_ABSENT`（贴图观感五项没有登记处）在账本口径下就是
+**为什么这条要紧**：`status` 里 `G2_CHECK_ABSENT`（贴图观感五项没有登记处）在账本口径下就是
 「这一族读数连行都没有」；而 `write_only` 是「有行、有数、没人消费」——两种缺口都不该继续占首屏。
 
 用法：
@@ -135,7 +135,7 @@ def main() -> int:
         if gaps:
             print("  处置：write_only 的降级为描述性并撤出首屏；unused 的直接从清单里删行。")
         print("  另：贴图观感（接缝/串色/糊/四视图）在 checks.* 里**没有键**——"
-              "对应 status 的 S35_CHECK_ABSENT，属「连行都没有」，不在本次计数内。")
+              "对应 status 的 G2_CHECK_ABSENT，属「连行都没有」，不在本次计数内。")
     else:
         print("  （rigcheck-dist 下没有 asset.json，跳过真树测量）")
 

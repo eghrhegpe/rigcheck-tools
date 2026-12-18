@@ -16,7 +16,7 @@
 否则「schema」只是注释，加字段的人永远不需要知道谁在消费。
 
 这条规则第一天就逮住我自己：我先按 `assets[0]` 数出 54 个键，strict 一跑就报
-`anim_summary`（6/12 件）和 `s35_outfit`（1/12 件）未知——**按一个样本数出来的键表
+`anim_summary`（6/12 件）和 `g2_outfit`（1/12 件）未知——**按一个样本数出来的键表
 从来就不是全量**。并集 56 个。
 
 **刻意不做的**
@@ -152,7 +152,7 @@ ASSET = {
     # 6/12 件才有：按 clip 名分组的动画读数（walk_cycle / idle / *_retarget …）
     "anim_summary": _opt(("dict", "dict")),
     # 1/12 件才有：S3.5 检查用的服装名（docs/1007）
-    "s35_outfit": _opt("str"),
+    "g2_outfit": _opt("str"),
     "reasons": ("list", None),
     "bone_axis": ("list", ("obj", {
         "bone": "str", "outside": "int", "stations": "int", "max_dist_mm": "float",

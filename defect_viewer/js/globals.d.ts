@@ -3,8 +3,8 @@
 // 本文件刻意**没有任何顶层 import/export**：这样它才是全局脚本，`interface Window` 才 merge 进
 // 全局 Window、`declare module` 才是真空声明（放进模块文件会变成 module augmentation 而失效）。
 //
-// 为什么要有：js/ 模块里会写 `window.__S35 = payload` 这类跨文件共享量，未声明时 checkJs 报
-// 「Property '__S35' does not exist on type 'Window'」，逐处 `/** @type {any} */` 会把类型退化成 any；
+// 为什么要有：js/ 模块里会写 `window.__G2 = payload` 这类跨文件共享量，未声明时 checkJs 报
+// 「Property '__G2' does not exist on type 'Window'」，逐处 `/** @type {any} */` 会把类型退化成 any；
 // 在这里集中声明一次，读写两侧都拿到类型，将来 app.js 纳入检查时同一份声明继续有效。
 
 // three 走 shorthand ambient 声明：vendor/three.module.js 是打包产物，tsc 从它推断出来的类型
@@ -14,8 +14,8 @@ declare module 'three';
 declare module 'three/addons/*';
 
 interface Window {
-  /** S3.5 桥接卡快照（uv.js 写，app.js snapshot() 以 s35 字段外露）。 */
-  __S35?: Record<string, unknown>;
+  /** S3.5 桥接卡快照（uv.js 写，app.js snapshot() 以 g2 字段外露）。 */
+  __G2?: Record<string, unknown>;
   /** 查看器调试日志出口（app.js 顶层注册，index.html 的兜底钩子也读）。 */
   __vlog?: (...args: unknown[]) => void;
   /** 结构化快照：脚本读 `window.__viewerState` 判当前页/资产/模式。 */

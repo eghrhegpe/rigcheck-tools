@@ -40,63 +40,63 @@
    "cls": "skill",
    "lines": 199
   },
-  ".agents/skills/3d-asset-pipeline/references/s0-intake.md": {
+  ".agents/skills/3d-asset-pipeline/references/g0-intake.md": {
    "cls": "skill",
    "lines": 66
   },
-  ".agents/skills/3d-asset-pipeline/references/s1-reference.md": {
+  ".agents/skills/3d-asset-pipeline/references/g0-reference.md": {
    "cls": "skill",
    "lines": 125
   },
-  ".agents/skills/3d-asset-pipeline/references/s2-generation.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-generation.md": {
    "cls": "skill",
    "lines": 250
   },
-  ".agents/skills/3d-asset-pipeline/references/s3-format-selection.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-format-selection.md": {
    "cls": "skill",
    "lines": 43
   },
-  ".agents/skills/3d-asset-pipeline/references/s3-inspection.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-inspection.md": {
    "cls": "skill",
    "lines": 40
   },
-  ".agents/skills/3d-asset-pipeline/references/s3-variant-selection.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-variant-selection.md": {
    "cls": "skill",
    "lines": 100
   },
-  ".agents/skills/3d-asset-pipeline/references/s3-white-model-check.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-white-model-check.md": {
    "cls": "skill",
    "lines": 187
   },
-  ".agents/skills/3d-asset-pipeline/references/s3a-diagnosis-render.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-diagnosis-render.md": {
    "cls": "skill",
    "lines": 184
   },
-  ".agents/skills/3d-asset-pipeline/references/s3d-clearance.md": {
+  ".agents/skills/3d-asset-pipeline/references/g1-clearance.md": {
    "cls": "skill",
    "lines": 184
   },
-  ".agents/skills/3d-asset-pipeline/references/s4a-smart-uv.md": {
+  ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md": {
    "cls": "skill",
    "lines": 244
   },
-  ".agents/skills/3d-asset-pipeline/references/s4a-uv-area-budget.md": {
+  ".agents/skills/3d-asset-pipeline/references/g2-uv-area-budget.md": {
    "cls": "skill",
    "lines": 92
   },
-  ".agents/skills/3d-asset-pipeline/references/s4b-cloud-split.md": {
+  ".agents/skills/3d-asset-pipeline/references/g2-cloud-split.md": {
    "cls": "skill",
    "lines": 166
   },
-  ".agents/skills/3d-asset-pipeline/references/s5a-texture-first.md": {
+  ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md": {
    "cls": "skill",
    "lines": 199
   },
-  ".agents/skills/3d-asset-pipeline/references/s5b-texture-patch.md": {
+  ".agents/skills/3d-asset-pipeline/references/g2-texture-patch.md": {
    "cls": "skill",
    "lines": 84
   },
-  ".agents/skills/3d-asset-pipeline/references/s6-delivery.md": {
+  ".agents/skills/3d-asset-pipeline/references/g4-delivery.md": {
    "cls": "skill",
    "lines": 91
   },
@@ -580,7 +580,7 @@
    "cls": "证据",
    "lines": 120
   },
-  "docs/2026-12-08-hair_extract_uv_and_s3gate.md": {
+  "docs/2026-12-08-hair_extract_uv_and_g1gate.md": {
    "cls": "证据",
    "lines": 104
   },

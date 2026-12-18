@@ -136,14 +136,14 @@
    "msg": "checks.deform_probe 没记判据版本（tool_rev）——判据一改这份读数的判词就悄悄过期，而现在查不出；当前判据版本 probe_deform=2026-12-11a。重跑一次该读数并固化即可（存量件普遍缺，属已知历史，不是坏件）"
   },
   {
-   "code": "S3GATE_NOT_FROZEN",
+   "code": "G1GATE_NOT_FROZEN",
    "level": "yellow",
-   "msg": "已到 U2+ 但 checks.s3gate 缺失——「S3 白模判定已过」没有机器证据，U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <基准件> --json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告（存量件普遍缺，属已知历史，不是坏件）"
+   "msg": "已到 U2+ 但 checks.g1gate 缺失——「G1 白模出口体检已过」没有机器证据，U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py g1gate <基准件> --json reports\\g1gate\\<件名>.json，再 manifest.py --g1gate 该报告（存量件普遍缺，属已知历史，不是坏件）"
   },
   {
-   "code": "S35_CHECK_ABSENT",
+   "code": "G2_CHECK_ABSENT",
    "level": "yellow",
-   "msg": "已到 U2+ 但资产根无 S5贴图观感.json——贴图观感五项（接缝/颜色/串色/糊/四视图）没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）"
+   "msg": "已到 U2+ 但资产根无 G2贴图观感.json——贴图观感五项（接缝/颜色/串色/糊/四视图）没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、g2-texture-first）"
   },
   {
    "code": "POINTER_MISSING",

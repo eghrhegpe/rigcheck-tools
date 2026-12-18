@@ -435,7 +435,7 @@ class T(unittest.TestCase):
         import shutil
         import tempfile
 
-        import s3gate
+        import g1gate
 
         flat = tri((-10, -10, 0), (10, -10, 0), (0, 10, 0))
         spikes = [tri((i * 0.5, 0, -1), (i * 0.5, 0, 1), (i * 0.5 + 0.2, 0, 0)) for i in range(6)]
@@ -448,13 +448,13 @@ class T(unittest.TestCase):
             for a, b, c in f:
                 fh.write("f %d %d %d\n" % (a, b, c))
 
-        old = s3gate.SELF_INTERSECT_MAX_CAND
-        s3gate.SELF_INTERSECT_MAX_CAND = 3
+        old = g1gate.SELF_INTERSECT_MAX_CAND
+        g1gate.SELF_INTERSECT_MAX_CAND = 3
         try:
             rows = []
-            s3gate.self_intersect_row(path, rows)
+            g1gate.self_intersect_row(path, rows)
         finally:
-            s3gate.SELF_INTERSECT_MAX_CAND = old
+            g1gate.SELF_INTERSECT_MAX_CAND = old
             shutil.rmtree(d, ignore_errors=True)
 
         row = rows[-1]

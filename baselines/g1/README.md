@@ -2,11 +2,11 @@
 
 - 文件：`strata.json`（`version: 3`），按 `lineages[lineage]` 存 `files/parts/small_n` 计数与两组分布：
   - 文件级速率：`shells_per_1k` / `bnd_per_1k` / `nm_per_1k` 的 P50/P95/P99/**max**；
-  - 件级分位结点：`nm_ratio_knots` / `hole_ratio_knots`（7 个分位，供 s3gate 插值排序）。
+  - 件级分位结点：`nm_ratio_knots` / `hole_ratio_knots`（7 个分位，供 g1gate 插值排序）。
 - 生成：本目录 `build_strata.py`（仅读 `_rigcheck/reports/part/*/*_parts.json`，不重算几何）。
   规模：132 份文件 / 8,328 个件（2026-12-08 快照）。
   旧路径 `scratch/s3stats/build_s3_strata.py` 已并入本目录（脚本入库，避免「基线怎么来的」只剩口头）。
-- 用途：s3gate `rev=2` 起输出 `readouts.strata` 与 `topk`。**只读，不改判定、不进硬闸。**
+- 用途：g1gate `rev=2` 起输出 `readouts.strata` 与 `topk`。**只读，不改判定、不进硬闸。**
 
 ## 三条口径（改任一条都要 +1 version 并在提交信息里写明）
 
@@ -15,7 +15,7 @@
    若按件判，一个 tripo 资产里混进的 1 壳 60k 配饰件会被误归混元层，而混元层只有 8 份——
    一件就能把它的分位挪走。
 2. **n<30 不外推分位**：`hunyuan_direct` 8 份、`unknown` 9 份，P95/P99 与 max 同义。
-   字段照给（下游可读），但标 `small_n=true`，s3gate 判词只报 P50/max，并在行尾点名降级。
+   字段照给（下游可读），但标 `small_n=true`，g1gate 判词只报 P50/max，并在行尾点名降级。
    混元层的 top-k 排序因此天然弱（8 份里挑 3），语义是「层内相对异常」，不是「全库绝对异常」。
 3. **lineage 由读数派生，不读路径**，v3 规则（2026-12-08 改）：
    `boundary_edges==0 且 55000<=faces<=65000 且 shells<=6` → `hunyuan_direct`；`shells>=20` → `tripo_split`；其余 `unknown`。
@@ -41,5 +41,5 @@
 
 ## 更新
 
-重跑 `python3 _rigcheck/baselines/s3/build_strata.py` 覆盖本文件，提交信息写清「新增样本/口径变化」；
+重跑 `python3 _rigcheck/baselines/g1/build_strata.py` 覆盖本文件，提交信息写清「新增样本/口径变化」；
 `version` 随之 +1。

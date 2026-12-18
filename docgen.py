@@ -635,7 +635,7 @@ CAP_RULES = (
              "normalize_asset_paths")),
     ("拆件", ("part_split", "part_peek", "split", "part_join", "head_split", "obj_peek",
              "mesh_topo", "mesh_topology")),
-    ("绑前", ("rigfit", "s3gate", "tex_probe", "layout_scan", "flowcheck")),
+    ("绑前", ("rigfit", "g1gate", "tex_probe", "layout_scan", "flowcheck")),
     ("绑骨", ("facing", "pose_audit", "bone_", "check_bind", "rig_anatomy", "rig_families",
              "defrig", "repose", "skeleton", "clav_yoke")),
     ("绑权", ("weight", "misbind", "bind_gate", "bind_audit", "binding_sanity", "component_audit",

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_skillxref.py — 技能卡（预期）↔ 执行层（实际）对账的快照测试。
 
-为什么这么写：U1 曾经只有 s3gate 能落账、texprobe 跑完不留痕。断言「无落差」会得到
+为什么这么写：U1 曾经只有 g1gate 能落账、texprobe 跑完不留痕。断言「无落差」会得到
 一个长期红测试然后被无视，所以这里锁的是**缺口清单本身**：缺口少一条 = 有人把通道
 接上了 → 测试红，提醒来更新快照与文档措辞。12-11 texprobe 读数落盘后清单已清零。
 """
@@ -16,8 +16,8 @@ import run  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 # 2026-12-06 晚实测缺口（docs/818）。接上一条就改这里。
-# 12-07 更正：rigfit 从来不是「没通道」——它经 s3gate ④ 段直搬进 checks.s3gate 再走
-# `--s3gate` 进账（真读数由 test_ledger_reach.py 验）。
+# 12-07 更正：rigfit 从来不是「没通道」——它经 g1gate ④ 段直搬进 checks.g1gate 再走
+# `--g1gate` 进账（真读数由 test_ledger_reach.py 验）。
 # 12-11 清零：texprobe 改为 `tex_probe --json` 读数落盘（run.py cmd_texprobe），
 # 此前是唯一跑完不留痕的 U1 门禁。清单空了，保留本常量是为了「再裂开就红」。
 LEDGER_GAPS = []

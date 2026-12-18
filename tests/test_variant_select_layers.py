@@ -7,7 +7,7 @@
    P1 深穿差的版本要排在后面，并且冲突要显式写出来（ADR-016 / docs/717）。
 2. **缺读数沉底、不冒充**：sidecar 的 src_sha 对不上（源件换了）→ `stale`，
    该层判「无读数」，不许拿旧数字参与排序。
-3. **P0 没签收只能说「候选」**：s3gate 里结构层三行没签收时，结论文案必须是
+3. **P0 没签收只能说「候选」**：g1gate 里结构层三行没签收时，结论文案必须是
    「候选基准版 …（不构成推荐）」并写原因；三行全 OK 才是「推荐」。
 4. **写盘用的是资产记录**：`main --write` 落 `_selection.json` 时，传给 write_selection 的
    必须是资产 rec，不能被循环里的 `grec`（结论对象）顶掉——这处真出过一次 bug，
@@ -80,12 +80,12 @@ class Fixture:
         return self.tool_root / "_rigcheck" / "reports" / sub / ASSET
 
     def gate(self, v, verdict="BLOCKED", blocked=("SELF_INTERSECT",), struct=("SKIPPED", "UNVERIFIED", "UNVERIFIED")):
-        from s3gate import STRUCT_CODES
+        from g1gate import STRUCT_CODES
         checks = [{"code": c, "level": "BLOCKED", "exec": "OK"} for c in blocked]
         for code, ex in zip(STRUCT_CODES, struct):
             checks.append({"code": code, "level": "PASS_WITH_LIMITS", "exec": ex})
-        (self.reports("gate") / (v["stem"] + "_s3gate.json")).write_text(json.dumps({
-            "file": str(v["path"]), "src_sha": v["sha"], "s3gate_rev": 3,
+        (self.reports("gate") / (v["stem"] + "_g1gate.json")).write_text(json.dumps({
+            "file": str(v["path"]), "src_sha": v["sha"], "g1gate_rev": 3,
             "verdict": verdict, "checks": checks,
         }, ensure_ascii=False), encoding="utf-8")
 
@@ -112,7 +112,7 @@ class Fixture:
         return {"dir": ASSET, "model_dirs": [{"dir": MD, "objs": [v["name"] for v in self.variants]}]}
 
     def build(self):
-        """P0 结构硬裁走 s3_pick.structure_of（要真网格），测试里换成注入值。"""
+        """P0 结构硬裁走 g1_pick.structure_of（要真网格），测试里换成注入值。"""
         ok = {"H1_body_whole": True, "H2_foot_loose": True, "H3_hand_on_body": True}
         orig = V.structure_facts
         V.structure_facts = lambda p: dict(self.struct_map.get(Path(p).name, ok))

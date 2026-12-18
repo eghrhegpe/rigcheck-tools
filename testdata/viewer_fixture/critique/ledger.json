@@ -2231,7 +2231,7 @@
      "claim": "子代理翻案：可以导出只有智能UV而无贴图的模型——意图推翻现有 UV 分析口径。事实层成立（芳乃私服v4-uv.glb = 390岛/材质1/textures=0/PASS，docs/204已登记），但它推翻的对象找错了：UV分析从来就不要求有贴图——glb_uv_peek量的是UV结构本身（岛数/texel密度/2的幂/draw call），全不依赖贴图存在；NO_UV是唯一结构阻断例外，反过来说有UV无贴图是合法状态（koharu_sym_animated零贴图走NO_TEX空态，docs/195§六）。子代理翻的是一堵不存在的墙。真正不能碰的是602第三轮那条线：UV与贴图一律由生成端给、本地补不回来——讲的不是能否导出无贴图模型，而是缺的贴图别指望本地补；UV能单独导出≠贴图能本地解决。两件事被翻案混在一句话里。",
      "status": "拒绝",
      "evidence": [
-      "docs/204-s35_bridge_check_2026-12-01.md",
+      "docs/204-g2_bridge_check_2026-12-01.md",
       "docs/_archive/gen-2/195-uv_panel_utility_2026-12-01.md",
       "docs/602-luhua_texture_trials_2026-11-28.md",
       "docs/192-uv_page_three_questions_2026-12-01.md"
@@ -3055,9 +3055,9 @@
      "claim": "why层判据是约定不是结构：产物层(A)与机器判据层(B)真正共享，why层(C)靠人肉重发现。实锤断点：四视图观感五项fv_*三处各活一次机器零挂钩（s3.5-texture定义、s5-texturing重写、status_scan/deliver零消费）；S4入口'白模直接开绑属跳级'纯prose，rigfit/budget不查前置。改进：fv_*接status_scan信息项+s5卡改引用、asset.json加why_ref字段指回tutorial卡",
      "status": "挂起",
      "evidence": [
-      ".agents/skills/3d-asset-pipeline/references/s4a-smart-uv.md",
-      ".agents/skills/3d-asset-pipeline/references/s5a-texture-first.md",
-      "docs/204-s35_bridge_check_2026-12-01.md",
+      ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md",
+      ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md",
+      "docs/204-g2_bridge_check_2026-12-01.md",
       "docs/210-texture_review_gap_and_plan_2026-12-01.md",
       "_rigcheck/status_scan.py",
       "_rigcheck/manifest.py"
@@ -3073,7 +3073,7 @@
        "status": "挂起",
        "at": "2026-12-04",
        "by": "cli",
-       "note": "已落地：status_scan 读 S3.5检查.json 报 S35_FV_OPEN/S35_CHECK_ABSENT；s3.5-texture 声明唯一清单、s5 改引用不复制"
+       "note": "已落地：status_scan 读 G2贴图观感.json 报 G2_FV_OPEN/G2_CHECK_ABSENT；s3.5-texture 声明唯一清单、s5 改引用不复制"
       }
      ]
     },
@@ -3081,11 +3081,11 @@
      "id": "R41-F2",
      "category": "工具",
      "tier": "待复核",
-     "claim": "S3及之前判定只共享产物不固化：s3gate/rigfit/budget的verdict走stdout/可选--json，manifest与status_scan零消费（grep import s3gate除run.py/测试外零命中），S4绑骨入口无机器证据'S3已过'；唯一跨阶段顺序体检flowcheck在doctor默认串里被SKIP（run.py _run_flowcheck无--asset时return 0）。改进：manifest加--s3gate固化进checks.s3gate、budget/rigfit补--json、doctor默认逐资产跑flowcheck",
+     "claim": "S3及之前判定只共享产物不固化：g1gate/rigfit/budget的verdict走stdout/可选--json，manifest与status_scan零消费（grep import g1gate除run.py/测试外零命中），S4绑骨入口无机器证据'S3已过'；唯一跨阶段顺序体检flowcheck在doctor默认串里被SKIP（run.py _run_flowcheck无--asset时return 0）。改进：manifest加--g1gate固化进checks.g1gate、budget/rigfit补--json、doctor默认逐资产跑flowcheck",
      "status": "采纳",
      "evidence": [
       "_rigcheck/run.py",
-      "_rigcheck/s3gate.py",
+      "_rigcheck/g1gate.py",
       "_rigcheck/rigcheck_tools.py",
       "_rigcheck/status_scan.py"
      ],
@@ -3100,13 +3100,13 @@
        "status": "挂起",
        "at": "2026-12-04",
        "by": "cli",
-       "note": "s3gate 固化已落地（manifest --s3gate → checks.s3gate、status S3GATE_NOT_FROZEN、deliver 透传）；flowcheck 默认接线试跑 0/10 假红，转 R41-F6 挂起"
+       "note": "g1gate 固化已落地（manifest --g1gate → checks.g1gate、status G1GATE_NOT_FROZEN、deliver 透传）；flowcheck 默认接线试跑 0/10 假红，转 R41-F6 挂起"
       },
       {
        "status": "采纳",
        "at": "2026-12-04",
        "by": "cli",
-       "note": "S3 入口证据链闭合：s3gate 固化 + budget/rigfit 机读；doctor 默认 flowcheck 保留 SKIP 是实测负结果，不是遗漏"
+       "note": "S3 入口证据链闭合：g1gate 固化 + budget/rigfit 机读；doctor 默认 flowcheck 保留 SKIP 是实测负结果，不是遗漏"
       },
       {
        "status": "采纳",
@@ -3115,13 +3115,13 @@
        "note": "2026-12-04 复核补记：budget/rigfit JSON 增 tool_rev（RULE_SOURCES 八项），test_cli_json 扩到 14 项"
       }
      ],
-     "landed": "manifest --s3gate→checks.s3gate + status S3GATE_NOT_FROZEN（commit 5d79e05，test_s3gate_freeze 18 项）；run.py budget/rigfit 新增 --json 机读出口（test_cli_json 14 项，含 tool_rev 判据版本）；flowcheck 默认接线实测 0/10 假红，已拆 R41-F6 挂起并固化在 _run_flowcheck docstring"
+     "landed": "manifest --g1gate→checks.g1gate + status G1GATE_NOT_FROZEN（commit 5d79e05，test_g1gate_freeze 18 项）；run.py budget/rigfit 新增 --json 机读出口（test_cli_json 14 项，含 tool_rev 判据版本）；flowcheck 默认接线实测 0/10 假红，已拆 R41-F6 挂起并固化在 _run_flowcheck docstring"
     },
     {
      "id": "R41-F3",
      "category": "流程",
      "tier": "待复核",
-     "claim": "人机'读共享判不共享'：人机同源共享落盘读数JSON（呈现层互通：三态判定/警告条/口径警示均落地），但裁定层割裂——人的目视三态结论只经CLI手写落账（S3.5检查.json fv_*/known_limits），viewer无POST verdict端点、snapshot无人工裁定字段；跨资产归属判定dWarn是DOM-only，snapshot不暴露foreign字段（docs/193 F8误读窗口人侧已封AI侧未封）。改进：加POST /api/verdict+snapshot暴露verdicts与data_owner、口径告警提升为snapshot().caliber枚举",
+     "claim": "人机'读共享判不共享'：人机同源共享落盘读数JSON（呈现层互通：三态判定/警告条/口径警示均落地），但裁定层割裂——人的目视三态结论只经CLI手写落账（G2贴图观感.json fv_*/known_limits），viewer无POST verdict端点、snapshot无人工裁定字段；跨资产归属判定dWarn是DOM-only，snapshot不暴露foreign字段（docs/193 F8误读窗口人侧已封AI侧未封）。改进：加POST /api/verdict+snapshot暴露verdicts与data_owner、口径告警提升为snapshot().caliber枚举",
      "status": "采纳",
      "evidence": [
       "_rigcheck/defect_viewer/contract.json",
@@ -3144,7 +3144,7 @@
        "status": "采纳",
        "at": "2026-12-04",
        "by": "cli",
-       "note": "R41-F3 全落：POST 写回 S3.5检查.json fv_* 三态 + 快照 s35 机读镜像；跨根 _asset_aux_json 修复；芳乃 S3.5检查.json 找回并按五项拆分"
+       "note": "R41-F3 全落：POST 写回 G2贴图观感.json fv_* 三态 + 快照 g2 机读镜像；跨根 _asset_aux_json 修复；芳乃 G2贴图观感.json 找回并按五项拆分"
       },
       {
        "status": "采纳",
@@ -3158,7 +3158,7 @@
        "by": "cli"
       }
      ],
-     "landed": "viewer_serve.py POST /api/verdict + _s35_apply_verdict（原子写/锁/fv_*白名单）；js/uv.js S3.5 三项按钮与 window.__S35；app.js snapshot().s35 归属守卫；contract.json vw-s35-verdict/s35；测试 19 项（2026-12-06 已归并进 _rigcheck/test_verdict.py）；docs/204 §七、docs/1007 §四补记"
+     "landed": "viewer_serve.py POST /api/verdict + _g2_apply_verdict（原子写/锁/fv_*白名单）；js/uv.js S3.5 三项按钮与 window.__G2；app.js snapshot().g2 归属守卫；contract.json vw-g2-verdict/g2；测试 19 项（2026-12-06 已归并进 _rigcheck/test_verdict.py）；docs/204 §七、docs/1007 §四补记"
     }
    ]
   },

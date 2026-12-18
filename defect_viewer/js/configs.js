@@ -112,12 +112,12 @@ export const UV_Q = [
     ask: '看材质数、贴图像素和显存；贴图边长要合规。' },
 ];
 export const UV_DISPOSE = {
-  NO_UV: '零 UV → 当前件没有 UV 可贴图。G2 贴图：单网格走网页 Smart UV（工具卡 s4a，Save 后导出 UV-only 件），拆分件直接拆分补全（s4b）→网页贴图（s5a）（602/730）。',
+  NO_UV: '零 UV → 当前件没有 UV 可贴图。G2 贴图：单网格走网页 Smart UV（G2 网页 UV，Save 后导出 UV-only 件），拆分件直接拆分补全（G2 拆分→补全）→网页贴图（G2 网页贴图）（602/730）。',
   SAMPLE_FORBIDDEN: '别在本地做采样型取色（立绘投影/岛均值/反投烘）。要花纹回 Tripo 重出；只做部件分色就走结构型逐岛平涂（106，不受岛数限制）。',
   SAMPLE_OK: '岛数在闸门内：可岛选拆件、可反投烘。先跑 `uv_peek.py`（OBJ）或 `glb_uv_peek.py` 复核重叠面积比再动手。',
   BLUR_MAJOR: '大面积会糊 → 给该部位扩 UV 占比或单独出局部贴图；修不了就写进 `asset.json` 的 known_limits（`manifest.py --note`）。',
   BLUR_MINOR: '碎贴片低密度（占表面 <0.5%）→ 肉眼不可见，留档不修；别为它重展 UV。',
-  NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图由生成端 / G2 网页贴图（s5a）提供。',
+  NO_TEX: '无贴图 → 密度不可算，属正常态（灰模交付/白模）。贴图由生成端 / G2 网页贴图（G2 网页贴图）提供。',
   DRAWCALL_BAD: '材质严重碎片化 → 回生成端把贴图落到单图集（拆件可以，逐件小贴图 = 蜂窝 UV + N 个 draw call，119 §五）。',
   DRAWCALL_WARN: '材质数偏高 → 考虑合图集；先确认不是被盖住的静物件。',
   NON_POT: '贴图边长非 2 的幂 → mipmap 不生效（AGENTS 贴图硬规矩），回生成端重出 2 的幂尺寸。',
@@ -160,7 +160,7 @@ export const UV_HOT_LEGEND = { blur: `会糊 <${UV_BLUR_PX_PER_M} px/m`, ample: 
   rich: `富余 <${UV_OVER_PX_PER_M} px/m`, over: `过密 ≥${UV_OVER_PX_PER_M} px/m` };
 
 export const UV_DISPOSE_METHOD_MUTED =
-  '本仓库交付件恒 >200 岛（Tripo 件实测 404~6,549），这一行只登记「本地不做采样型取色」（贴图由生成端 / G2 网页贴图 s5a 提供）；不构成红线，也不进主判词。';
+  '本仓库交付件恒 >200 岛（Tripo 件实测 404~6,549），这一行只登记「本地不做采样型取色」（贴图由生成端 / G2 网页贴图 G2 网页贴图 提供）；不构成红线，也不进主判词。';
 
 export const glbStemOf = a => (((a?.files || {}).glb || {}).raw || '')
   .split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
@@ -226,7 +226,7 @@ export const partActionWeight = act => {
 export const FRESH_MARK = { stale: '旧件读数', missing: '源件丢失', unpinned: '无指纹', rev_skew: '旧判据读数', rev_retyped: '判据换义·不可比' };
 export const PART_TERMS = {
   component: { short: '连通块', full: '连通块（焊 0.1mm 拓扑壳）' },
-  semantic:  { short: '语义部件', full: '语义部件（G2 拆分补全（s4b）节点序）' },
+  semantic:  { short: '语义部件', full: '语义部件（G2 拆分补全（G2 拆分→补全）节点序）' },
   binding:   { short: '绑定级部件', full: '绑定级部件（U1 splitgate）' },
 };
 export const partTerm = k => (PART_TERMS[k] || PART_TERMS.component).short;

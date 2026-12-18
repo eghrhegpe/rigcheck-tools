@@ -2383,7 +2383,7 @@ def check_readout_fingerprints(here: Path):
     豁免（2026-12-02 定性）：聚合台账类（_selection/_provenance/critique——聚合自带指纹的
     实读数或人工账）、点云料类（*_three 缓存有 R28-F9 mtime 闸、*_selfint 无消费者、
     *_deform/根级散件/legacy 是 docs/219 的「料」——逐份列白名单无意义且三家族已冻结）。
-    只管【逐件实读数】：parts / _diff_* / uv / defect / texture / s3gate。
+    只管【逐件实读数】：parts / _diff_* / uv / defect / texture / g1gate。
     """
     import fnmatch
     import json as _json
@@ -2396,7 +2396,7 @@ def check_readout_fingerprints(here: Path):
     SCOPES = [
         ("part/*", "*_parts.json"), ("part/*", "_diff_*.json"),
         ("uv/*", "*.json"), ("defect/*", "*.json"),
-        ("texture/*", "*.json"), ("s3gate/*", "*.json"),
+        ("texture/*", "*.json"), ("g1gate/*", "*.json"),
     ]
     new_bad, frozen_hit, unattributed, ok_rel = [], [], [], set()
     for p in _json_files(rep):
@@ -3041,7 +3041,7 @@ def run(root: Path, here: Path) -> int:
                 print(f"   - {n}  rev={det}")
             if len(unattributed) > 12:
                 print(f"   …… 其余 {len(unattributed) - 12} 份略")
-            print("   修法：改用具名键（tool_rev / defect_rev / s3gate_rev）；"
+            print("   修法：改用具名键（tool_rev / defect_rev / g1gate_rev）；"
                   "一次性脚本至少写成 {tool: \"<脚本名>.py\", rev: N} 让 rev 说得出是谁算的")
         if fp_gone:
             print(f"· 指纹名单缺项 {len(fp_gone)} 份（已补指纹/已删 → 把 readout_fp_baseline 里的条目删掉）：")

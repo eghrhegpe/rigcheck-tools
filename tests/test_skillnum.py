@@ -46,8 +46,8 @@ class SkillNum(unittest.TestCase):
     def test_exemptions(self):
         """S6 / 带字母的生成侧号 / 「生成侧 S3」都不算残留。"""
         with tempfile.TemporaryDirectory() as t:
-            root = _tree(t, "# 卡\n\n- S6 交付验收不变\n- 走 S4a 或 S4b，再 S5a 贴图\n"
-                              "- 生成侧 S3 白模体检要过 s3gate\n- 编号迁移：S3 绑骨 → U2\n")
+            root = _tree(t, "# 卡\n\n- S6 交付验收不变\n- 走 G2 网页 UV 或 G2 拆分→补全，再 G2 网页贴图 贴图\n"
+                              "- 生成侧 S3 白模体检要过 g1gate\n- 编号迁移：S3 绑骨 → U2\n")
             with mock.patch.object(runmod, "ROOT", root):
                 self.assertEqual(runmod.skill_num_hits(), [])
 

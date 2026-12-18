@@ -1477,7 +1477,7 @@ def apply(T):
     T["nonmanifold_vertex"] = {
         "file": "nonmanifold_vertex.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "L0-06 非流形顶点（真 bowtie vertex）：判据在 core.topo.vertex_link_stats（link 连通 + 邻居 degree≤2）。"
-                   "边诱发的分叉与 ≥3 面共边是同一事实，去重归 s3gate 的 MANIFOLD 行，不重复计缺陷；"
+                   "边诱发的分叉与 ≥3 面共边是同一事实，去重归 g1gate 的 MANIFOLD 行，不重复计缺陷；"
                    "碰非流形边的面判 UNVERIFIED。退出码不表 pass/fail",
     }
     T["normal_path_probe"] = {
@@ -1502,8 +1502,8 @@ def apply(T):
         "file": "quad_paint.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "按面顶点数逐面上色（四边绿/三角红/n-gon蓝）：material_index 直上，不渗色（preview_parts --faceset 走顶点色，三角件会整车染红）；打 QP 行带三色计数/quad_pct/tri_eq，与 topo_flow 同判据可对拍",
     }
-    T["s3_pick"] = {
-        "file": "s3_pick.py", "runner": "python", "digest": None, "entry": "raw",
+    T["g1_pick"] = {
+        "file": "g1_pick.py", "runner": "python", "digest": None, "entry": "raw",
         "purpose": "S3 选版指标卡：硬裁 H1 身体完整(最大件同时覆盖膝带与胸带)/H2 脚鞋独立/H3 手与躯干同件 → 八条软指标做支配分析（不用加权总分）→ 环状时按返工代价 tiebreak(自卷>深穿>蝶形>翻转>奇异>面积比>quad)。按高度带统计件号，不做定点取最近顶点（会采到体外衣层，误判断腰）；SI 两列读 si_split 的 json，缺就 NA 不猜 0；退出码不表 pass/fail",
     }
     T["selfint_true_depth"] = {
@@ -1520,7 +1520,7 @@ def apply(T):
     }
     T["si_split"] = {
         "file": "si_split.py", "runner": "python", "digest": None, "entry": "raw",
-        "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 s3gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
+        "purpose": "自交按责任拆两列：同件自卷(self)/跨件层叠(inter)，按法向深度 depth_rel 分档，出 TOP 件对；不改 g1gate 判定、退出码不表 pass/fail。起因：单一 0 容忍门禁把同一条生成线 4/4 全 BLOCKED（7,724/6,731/7,358/8,301），失去区分力",
     }
     T["term_lint"] = {"file": "term_lint.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "术语歧义 lint：裸「岛」/裸「canonical」/旧别名「指针件」只拦新增行（017/1069）；全量按文件计数棘轮，超基线退 1"}

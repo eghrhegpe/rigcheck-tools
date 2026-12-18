@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""s3_pick.py — S3 选版指标卡：硬裁 → 支配分析 → 不可逆性 tiebreak（只读，纯 Python）
+"""g1_pick.py — S3 选版指标卡：硬裁 → 支配分析 → 不可逆性 tiebreak（只读，纯 Python）
 
 ## 这张卡解决什么
 
-`s3-variant-selection` 给的是五要素清单（人读的），`s3gate` 给的是单版 pass/fail。
+`g1-variant-selection` 给的是五要素清单（人读的），`g1gate` 给的是单版 pass/fail。
 **没有一件东西回答「这几版里哪版当基准版，凭什么」**——于是每次选版都靠翻一堆读数手工比，
 2026-12-15 就这么错过一次：v2 的「最大件占比 34.1% 全仓最低」被当成「拆得最干净」，
 实际是**身体被劈成两件**（腿 `#1` / 躯干 `#0`，腰线断开）。指标本身没错，错在拿它单独下结论。
@@ -29,7 +29,7 @@
 
 ## 用法
 
-    python _rigcheck/s3_pick.py a.obj b.obj c.obj [--si-dir DIR] [--json out.json]
+    python _rigcheck/g1_pick.py a.obj b.obj c.obj [--si-dir DIR] [--json out.json]
 
 `--si-dir` 里有 `<stem>_si_split.json` 就并入自卷/深穿两列（那两列要跑 40s/版的自交，)
 本卡不重复算：缺就标 `NA`，不猜 0。
@@ -231,7 +231,7 @@ def main(argv=None):
     pos, kv = parse_argv(argv)
     if not pos:
         print(__doc__.strip().splitlines()[0])
-        print("用法：python _rigcheck/s3_pick.py a.obj b.obj [--si-dir DIR] [--json out.json]")
+        print("用法：python _rigcheck/g1_pick.py a.obj b.obj [--si-dir DIR] [--json out.json]")
         return 2
     rows = [measure(p, kv.get("si_dir")) for p in pos]
     render(rows)
@@ -256,7 +256,7 @@ def main(argv=None):
                   % ("/".join(undom), " > ".join(TIEBREAK), _tiebreak([r for r in alive if r["stem"] in undom])))
     if kv.get("json"):
         out = os.path.abspath(kv["json"])
-        write_json(out, {"tool": "s3_pick", "rev": REV, "rows": rows,
+        write_json(out, {"tool": "g1_pick", "rev": REV, "rows": rows,
                          "dead": dead, "tiebreak_order": list(TIEBREAK)}, indent=1)
         print("→ %s" % out)
     return 0

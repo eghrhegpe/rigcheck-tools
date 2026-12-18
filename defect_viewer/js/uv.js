@@ -1,7 +1,7 @@
 /* 贴图与 UV 判读页：先看交付件（GLB 三问），再看生成源和面积预算。 */
 import { esc, uvReadKind } from './util.js';
-import { normalizeS35Observations, groupS35Observations, obsNoteFor,
-  obsViewLabel, obsConfLabel } from './s35_observations.js';
+import { normalizeG2Observations, groupG2Observations, obsNoteFor,
+  obsViewLabel, obsConfLabel } from './g2_observations.js';
 import { scopeRows, outfitTag, scopeNote } from './outfit_scope.js';
 import { createUv3d } from './uv3d.js';
 import { computeUvIslands, hitUvTriangle } from './uv_islands.js';
@@ -27,32 +27,31 @@ export function createUvPane(ctx) {
   const UV_REV_EXPECT = UV_REV;
 
 /* 贴图观感登记：UV 与贴图读数对上，供选版参考。 */
-  async function renderS35Bridge(dir, uvReports) {
-    const publish = payload => { window.__S35 = payload; };
+  async function renderG2Bridge(dir, uvReports) {
+    const publish = payload => { window.__G2 = payload; };
     const empty = msg => {
       publish({ asset: dir || null, registered: false, note: msg, checks: [] });
-      return { label: '未登记', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>阶段概览</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span> <span class="s35-st missing">未登记</span> · ${esc(msg)}。
+      return { label: '未登记', html: `<div class="g2-bridge empty" data-testid="vw-g2-bridge">
+      <b>阶段概览</b><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">UV→贴图 准入</span> <span class="g2-st missing">未登记</span> · ${esc(msg)}。
       还没有阶段概览表；现在只能看 S5 本地判据，不能确认 UV→贴图桥走完。</div>`, src: '' };
     };
     if (!dir) return empty('未选资产');
     let cj = null;
     try {
       const q = n => '/api/auxjson?dir=' + encodeURIComponent(dir) + '&name=' + encodeURIComponent(n);
-      cj = await cachedJson('s35', dir, q('S5贴图观感.json'));
-      if (cj && cj.exists === false) cj = await cachedJson('s35-legacy', dir, q('S3.5检查.json'));
+      cj = await cachedJson('g2', dir, q('G2贴图观感.json'));
     } catch (e) { return empty('读取失败：' + (e?.message || e)); }
     if (!cj || !Array.isArray(cj.checks)) return empty(cj?.error || '文件不存在或结构不符');
     const curOutfit = ctx.curOutfit();
     if (cj.outfit && curOutfit && cj.outfit !== curOutfit) {
       publish({ asset: dir, outfit: cj.outfit || null, registered: true,
                 outfit_mismatch: true, checks: [] });
-      return { label: '服装不符', html: `<div class="s35-bridge empty" data-testid="vw-s35-bridge">
-      <b>阶段概览</b><span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
+      return { label: '服装不符', html: `<div class="g2-bridge empty" data-testid="vw-g2-bridge">
+      <b>阶段概览</b><span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">UV→贴图 准入</span> · 本卡登记的是 <b>${esc(cj.outfit)}</b>，当前看 <b>${esc(curOutfit)}</b>。
       切到「${esc(cj.outfit)}」看这套的检查。</div>`, src: '' };
     }
     const list = cj.checks.filter(c => !c.outfit || !curOutfit || c.outfit === curOutfit);
-    const obs = normalizeS35Observations(cj.observations);
+    const obs = normalizeG2Observations(cj.observations);
     const passed = list.filter(c => c.status === 'pass').length;
     const src = cj.authoritative_source || '';
     const preview = String(cj.authoritative_preview || '').trim();
@@ -97,9 +96,9 @@ export function createUvPane(ctx) {
     let xcheck = '';
     if (passed === list.length && list.length && uvReports) {
       const hit = stem && uvReports.some(x => (x.file || '').toLowerCase().startsWith(stem));
-      if (!hit) xcheck = `<div class="s35-row" data-testid="vw-s35-xcheck" style="color:#c81e6e">
-        <span class="s35-st missing">!</span>
-        <span class="s35-body"><b>读数缺位</b> · 检查都通过了，但权威源 <code>${esc(stem || '(空)')}</code>
+      if (!hit) xcheck = `<div class="g2-row" data-testid="vw-g2-xcheck" style="color:#c81e6e">
+        <span class="g2-st missing">!</span>
+        <span class="g2-body"><b>读数缺位</b> · 检查都通过了，但权威源 <code>${esc(stem || '(空)')}</code>
         在读数表里找不到——先在盘点里补跑这件。</span></div>`;
     }
     const MARK = { pass: '✓', partial: '~', missing: '!', na: '—' };
@@ -120,84 +119,84 @@ export function createUvPane(ctx) {
       const spec = DECISION_SPECS[c.id];
       const cur = c.decision || '';
       const btns = (DECIDE[c.id] || []).map(([st, label, tip]) =>
-        `<button type="button" class="s35-vbtn${cur === st ? ' on' : ''}" data-testid="vw-s35-decision"
+        `<button type="button" class="g2-vbtn${cur === st ? ' on' : ''}" data-testid="vw-g2-decision"
           data-id="${esc(c.id)}" data-state="${st}" aria-pressed="${cur === st ? 'true' : 'false'}"
           title="${esc(tip)}">${label}</button>`).join('');
       const meta = c.decision_at
-        ? `<span class="s35-vmeta">${esc(String(c.decision_at).replace('T', ' ').slice(0, 16))}${c.decision_by ? ' · ' + esc(c.decision_by) : ''}</span>`
+        ? `<span class="g2-vmeta">${esc(String(c.decision_at).replace('T', ' ').slice(0, 16))}${c.decision_by ? ' · ' + esc(c.decision_by) : ''}</span>`
         : '';
-      return `<span class="s35-votes s35-decide" role="group" aria-label="${esc(spec.aria)}">${btns}${meta}</span>`;
+      return `<span class="g2-votes g2-decide" role="group" aria-label="${esc(spec.aria)}">${btns}${meta}</span>`;
     };
     const voteRow = c => {
       if (isDecision(c)) return decisionRow(c);
       if (!/^fv_/.test(String(c.id || ''))) {
         return c.id === 'fourview'
-          ? `<span class="s35-vmeta">旧版汇总项——按 skill 五项拆成 fv_* id 后逐项判定（docs/1007）</span>` : '';
+          ? `<span class="g2-vmeta">旧版汇总项——按 skill 五项拆成 fv_* id 后逐项判定（docs/1007）</span>` : '';
       }
       const cur = c.verdict || '';
       const btns = VOTE.map(([st, label]) =>
-        `<button type="button" class="s35-vbtn${cur === st ? ' on' : ''}" data-testid="vw-s35-verdict"
+        `<button type="button" class="g2-vbtn${cur === st ? ' on' : ''}" data-testid="vw-g2-verdict"
           data-id="${esc(c.id)}" data-state="${st}" aria-pressed="${cur === st ? 'true' : 'false'}"
           >${label}</button>`).join('');
       const meta = c.verdict_at
-        ? `<span class="s35-vmeta">${esc(String(c.verdict_at).replace('T', ' ').slice(0, 16))}${c.verdict_by ? ' · ' + esc(c.verdict_by) : ''}</span>`
+        ? `<span class="g2-vmeta">${esc(String(c.verdict_at).replace('T', ' ').slice(0, 16))}${c.verdict_by ? ' · ' + esc(c.verdict_by) : ''}</span>`
         : '';
-      return `<span class="s35-votes" role="group" aria-label="${esc(c.label || c.id)} 目视三态">${btns}${meta}</span>`;
+      return `<span class="g2-votes" role="group" aria-label="${esc(c.label || c.id)} 目视三态">${btns}${meta}</span>`;
     };
     const controlRow = c => {
       if (c.id === 'utilization') {
         const val = Number.isFinite(+c.utilization) ? ` value="${esc(String(c.utilization))}"` : '';
-        return `<span class="s35-input" data-testid="vw-s35-util">
+        return `<span class="g2-input" data-testid="vw-g2-util">
           <input type="number" min="0" max="100" step="0.1"${val}
-            placeholder="Utilization %" aria-label="UV 空间利用率百分数" data-s35-util-input>
-          <button type="button" data-s35-util-save>记录</button></span>`;
+            placeholder="Utilization %" aria-label="UV 空间利用率百分数" data-g2-util-input>
+          <button type="button" data-g2-util-save>记录</button></span>`;
       }
       if (c.id === 'pbr_set') {
-        return `<span class="s35-input" data-testid="vw-s35-pbr">
-          <button type="button" data-s35-pbr-scan>查散图</button>
-          <span class="s35-scan" data-s35-pbr-result></span></span>`;
+        return `<span class="g2-input" data-testid="vw-g2-pbr">
+          <button type="button" data-g2-pbr-scan>查散图</button>
+          <span class="g2-scan" data-g2-pbr-result></span></span>`;
       }
       return '';
     };
     const obsBlock = (() => {
       const fv = list.filter(c => /^fv_/.test(String(c.id || '')));
       if (!fv.length) return '';
-      const head = extra => `<div class="s35-obs-head"><b>AI 观察</b>
-        <span class="s35-obs-tag">不参与通过计数</span>${extra}</div>`;
+      const head = extra => `<div class="g2-obs-head"><b>AI 观察</b>
+        <span class="g2-obs-tag">不参与通过计数</span>${extra}</div>`;
       if (!obs.length) {
-        return `<div class="s35-obs" data-testid="vw-s35-obs">
-          ${head('<span class="s35-obs-empty">未看这版</span>')}
-          <div class="s35-obs-note">只报可见线索；没读图就保持未看。</div></div>`;
+        return `<div class="g2-obs" data-testid="vw-g2-obs">
+          ${head('<span class="g2-obs-empty">未看这版</span>')}
+          <div class="g2-obs-note">只报可见线索；没读图就保持未看。</div></div>`;
       }
       const labelOf = new Map(list.map(c => [String(c.id || ''), c.label || c.id]));
       const evOf = o => o.evidence
         ? '/' + [dir, ...o.evidence.split('/').filter(Boolean)].map(encodeURIComponent).join('/')
         : '';
-      const groups = groupS35Observations(obs);
+      const groups = groupG2Observations(obs);
       const items = groups.map(g => {
         const label = labelOf.get(g.check_id) || g.check_id;
         const [first, ...rest] = g.items;
         const note = obsNoteFor(g.items);
         const ev = evOf(first);
         const restHtml = rest.length
-          ? `<details class="s35-obs-rest"><summary title="展开这组的其余观察">展开其余 ${rest.length} 条</summary>
+          ? `<details class="g2-obs-rest"><summary title="展开这组的其余观察">展开其余 ${rest.length} 条</summary>
             ${rest.map(o => {
               const ev2 = evOf(o);
-              return `<div class="s35-obs-rest-line">
-                <span class="s35-obs-meta">${esc(obsViewLabel(o.view))}${o.region ? ' · ' + esc(o.region) : ''}</span>
+              return `<div class="g2-obs-rest-line">
+                <span class="g2-obs-meta">${esc(obsViewLabel(o.view))}${o.region ? ' · ' + esc(o.region) : ''}</span>
                 <span>${esc(o.finding)}</span>
-                <span class="s35-obs-conf">置信 ${esc(obsConfLabel(o.confidence))}</span>
+                <span class="g2-obs-conf">置信 ${esc(obsConfLabel(o.confidence))}</span>
                 ${ev2 ? `<a href="${esc(ev2)}" target="_blank" rel="noopener">证据</a>` : ''}
               </div>`;
             }).join('')}</details>`
           : '';
-        return `<div class="s35-obs-item" data-check="${esc(g.check_id)}" data-note="${esc(note)}">
-          <div class="s35-obs-line">
-            <div class="s35-obs-main"><b>${esc(label)}</b>
-              <span class="s35-obs-meta">${esc(obsViewLabel(first.view))}${first.region ? ' · ' + esc(first.region) : ''}</span>
-              <span class="s35-obs-finding">${esc(first.finding)}</span>
-              <span class="s35-obs-conf">置信 ${esc(obsConfLabel(first.confidence))}</span></div>
-            <div class="s35-obs-acts"><button type="button" data-obs-note
+        return `<div class="g2-obs-item" data-check="${esc(g.check_id)}" data-note="${esc(note)}">
+          <div class="g2-obs-line">
+            <div class="g2-obs-main"><b>${esc(label)}</b>
+              <span class="g2-obs-meta">${esc(obsViewLabel(first.view))}${first.region ? ' · ' + esc(first.region) : ''}</span>
+              <span class="g2-obs-finding">${esc(first.finding)}</span>
+              <span class="g2-obs-conf">置信 ${esc(obsConfLabel(first.confidence))}</span></div>
+            <div class="g2-obs-acts"><button type="button" data-obs-note
               aria-label="预填 ${g.items.length} 条观察备注：${esc(label)}"
               title="点三态时把这条观察预填进备注；不替你选">预填备注</button>
               ${ev ? `<a href="${esc(ev)}" target="_blank" rel="noopener" data-obs-evidence
@@ -207,9 +206,9 @@ export function createUvPane(ctx) {
           ${restHtml}
         </div>`;
       }).join('');
-      return `<div class="s35-obs" data-testid="vw-s35-obs">
-        ${head(`<span class="s35-obs-total">${obs.length} 条 · ${groups.length} 项</span>`)}
-        <div class="s35-obs-list">${items}</div></div>`;
+      return `<div class="g2-obs" data-testid="vw-g2-obs">
+        ${head(`<span class="g2-obs-total">${obs.length} 条 · ${groups.length} 项</span>`)}
+        <div class="g2-obs-list">${items}</div></div>`;
     })();
     const STATE = { pass: '已通过', partial: '部分完成', missing: '待判', na: '不适用' };
     const pbrSlotText = c => c.status === 'pass' ? '槽位齐'
@@ -225,20 +224,20 @@ export function createUvPane(ctx) {
       if (c.id === 'seam_visible') return c.status === 'pass' ? '已检查' : '待检查';
       return STATE[c.status] || '待判';
     };
-    const rows = list.map(c => `<div class="s35-row" data-testid="vw-s35-row" data-check="${esc(c.id || '')}" data-kind="${isDecision(c) ? 'decision' : 'check'}">
-      <span class="s35-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
-      <span class="s35-body"><b>${esc(checkLabel(c))}</b>
-        <span class="s35-state ${esc(c.status || 'missing')}">${stateLabel(c)}</span>
+    const rows = list.map(c => `<div class="g2-row" data-testid="vw-g2-row" data-check="${esc(c.id || '')}" data-kind="${isDecision(c) ? 'decision' : 'check'}">
+      <span class="g2-st ${esc(c.status || 'missing')}">${MARK[c.status] || '!'}</span>
+      <span class="g2-body"><b>${esc(checkLabel(c))}</b>
+        <span class="g2-state ${esc(c.status || 'missing')}">${stateLabel(c)}</span>
         ${voteRow(c)}
         ${controlRow(c)}
-        <details class="s35-more"><summary>详情${c.how ? '与补法' : ''}</summary>
+        <details class="g2-more"><summary>详情${c.how ? '与补法' : ''}</summary>
           <p>${esc(c.detail || '—')}</p>${c.how ? `<p>补法：${esc(c.how)}</p>` : ''}</details>
       </span></div>`).join('');
     const byId = new Map(list.map(c => [String(c.id || ''), c]));
     const fvRows = list.filter(c => /^fv_/.test(String(c.id || '')));
     const fvPassed = fvRows.filter(c => c.status === 'pass').length;
     // 目视进度只看 fv_*；decision/产物项另计，不能混成一个「已确认」。
-    const s35Label = fvRows.length
+    const g2Label = fvRows.length
       ? `目视 ${fvPassed}/${fvRows.length} · 全项 ${passed}/${list.length}`
       : `${passed}/${list.length} 检查项`;
     const decisionText = id => {
@@ -257,40 +256,40 @@ export function createUvPane(ctx) {
       ['四视图观感', `${fvPassed}/${fvRows.length || 0} 已判`,
         fvRows.length && fvPassed === fvRows.length ? 'pass' : (fvPassed ? 'partial' : 'missing')],
     ];
-    const planHtml = planRows.map(([label, value, tone]) => `<div class="s35-plan-row">
-      <span class="s35-plan-dot ${tone}"></span><span>${esc(label)}</span><b>${esc(value)}</b></div>`).join('');
+    const planHtml = planRows.map(([label, value, tone]) => `<div class="g2-plan-row">
+      <span class="g2-plan-dot ${tone}"></span><span>${esc(label)}</span><b>${esc(value)}</b></div>`).join('');
     const previewBlock = crossOutfit
-      ? `<div class="s35-preview bad" data-testid="vw-s35-preview-bad">
+      ? `<div class="g2-preview bad" data-testid="vw-g2-preview-bad">
         <b>预览图已挡下</b> · 登记路径首段 <code>${esc(firstSeg)}</code> 是另一套衣服，但本卡归属 <b>${esc(cj.outfit)}</b>；请改成当前服装的预览图。</div>`
       : previewUrl
-        ? `<div class="s35-preview" data-testid="vw-s35-preview">
+        ? `<div class="g2-preview" data-testid="vw-g2-preview">
           <a href="${esc(previewUrl)}" target="_blank" rel="noopener" title="打开原图">
-            <img src="${esc(previewUrl)}" alt="G2 贴图（s4a/s5a）权威源登记预览图" loading="lazy"></a>
-          <span class="s35-preview-note">登记预览 · <b>${esc(cj.outfit || '全资产')}</b></span></div>`
-        : `<div class="s35-art-empty">未登记预览图</div>`;
+            <img src="${esc(previewUrl)}" alt="G2 贴图（G2 网页 UV/网页贴图）权威源登记预览图" loading="lazy"></a>
+          <span class="g2-preview-note">登记预览 · <b>${esc(cj.outfit || '全资产')}</b></span></div>`
+        : `<div class="g2-art-empty">未登记预览图</div>`;
     return {
-      label: s35Label,
-      html: `<section class="s35-bridge" data-testid="vw-s35-bridge">
-      <div class="s35-grid">
-        <section class="s35-card s35-main">
-          <h4>检查结果 · ${s35Label}
-            <span class="uv-stage-tag st-s35" data-testid="vw-uv-stage-s35">UV→贴图 准入</span>
-            <span class="s35-note">目视只计 fv_* 三态；全项含决策/产物检查。</span></h4>
+      label: g2Label,
+      html: `<section class="g2-bridge" data-testid="vw-g2-bridge">
+      <div class="g2-grid">
+        <section class="g2-card g2-main">
+          <h4>检查结果 · ${g2Label}
+            <span class="uv-stage-tag st-g2" data-testid="vw-uv-stage-g2">UV→贴图 准入</span>
+            <span class="g2-note">目视只计 fv_* 三态；全项含决策/产物检查。</span></h4>
           ${obsBlock}
           ${xcheck}
           ${rows}
         </section>
-        <aside class="s35-side">
-          <section class="s35-card s35-plan">
+        <aside class="g2-side">
+          <section class="g2-card g2-plan">
             <h5>下一步</h5>
             ${planHtml}
-            <div class="s35-constraint" data-testid="vw-s35-retrywin">
+            <div class="g2-constraint" data-testid="vw-g2-retrywin">
               <b>局部重试已关闭</b> · 进 UV/贴图后不能再回白模局部重试；缺件记限制或回生成端重做一版。</div>
           </section>
-          <section class="s35-card s35-artifacts">
+          <section class="g2-card g2-artifacts">
             <h5>已识别产物</h5>
-            ${src ? `<div class="s35-art-src"><span>权威源</span><code title="${esc(src)}" aria-label="权威源 ${esc(src)}">${esc(srcBase || src)}</code></div>` : '<div class="s35-art-empty">未登记权威源</div>'}
-            ${stem ? `<button type="button" class="s35-goto" data-testid="vw-s35-goto" data-stem="${esc(stem)}">在判读页看这版 →</button>` : ''}
+            ${src ? `<div class="g2-art-src"><span>权威源</span><code title="${esc(src)}" aria-label="权威源 ${esc(src)}">${esc(srcBase || src)}</code></div>` : '<div class="g2-art-empty">未登记权威源</div>'}
+            ${stem ? `<button type="button" class="g2-goto" data-testid="vw-g2-goto" data-stem="${esc(stem)}">在判读页看这版 →</button>` : ''}
             ${previewBlock}
           </section>
         </aside>
@@ -493,21 +492,21 @@ export function createUvPane(ctx) {
   }
 
 /* 顶部导航条：三问、桥接、定位、贴图各就各位。 */
-  function resourceBar(s35, uv, outfit) {
+  function resourceBar(g2, uv, outfit) {
     const nArea = scopeRows(uv.area_budgets || [], outfit).rows.length;
     const nVer = scopeRows((uv.reports || []).filter(x => uvReadKind(x) === 'threeq'), outfit).rows.length;
-    const s35Txt = s35?.label || '未登记';
+    const g2Txt = g2?.label || '未登记';
     // 兼容两种 label：有 fv_* 时「目视 a/b · 全项 c/d」，否则「c/d 检查项」。
-    const m = /^目视 (\d+)\/(\d+) · 全项 (\d+)\/(\d+)$/.exec(s35Txt);
-    const m2 = /^(\d+)\/(\d+) 检查项$/.exec(s35Txt);
+    const m = /^目视 (\d+)\/(\d+) · 全项 (\d+)\/(\d+)$/.exec(g2Txt);
+    const m2 = /^(\d+)\/(\d+) 检查项$/.exec(g2Txt);
     const cls = m ? (m[1] === m[2] ? 'ok' : 'warn')
       : m2 ? (m2[1] === m2[2] ? 'ok' : 'warn') : 'off';
-    const s35Disp = m ? `目视 ${m[1]}/${m[2]} · 全项 ${m[3]}/${m[4]}`
-      : m2 ? `${m2[1]}/${m2[2]} 项` : s35Txt;
+    const g2Disp = m ? `目视 ${m[1]}/${m[2]} · 全项 ${m[3]}/${m[4]}`
+      : m2 ? `${m2[1]}/${m2[2]} 项` : g2Txt;
     return `<div class="uv-resbar" data-testid="vw-uv-resource-bar">
       <span class="uv-resbar-t">当前服装（${esc(outfit || '未选')}）UV 资源</span>
-      <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-s35"
-        title="切到阶段概览看准入条件">阶段概览 <b>${esc(s35Disp)}</b> →</button>
+      <button type="button" class="uv-resbar-i ${cls}" data-gototab="bridge" data-testid="vw-uv-resbar-g2"
+        title="切到阶段概览看准入条件">阶段概览 <b>${esc(g2Disp)}</b> →</button>
       <button type="button" class="uv-resbar-i ${nVer ? 'ok' : (nArea ? 'ok' : 'off')}" data-gototab="area"
         data-testid="vw-uv-resbar-area" title="切到选版 tab 看可选版本、面积分配与生成源读数">选版 <b>${nVer ? nVer + ' 版可选' : (nArea ? nArea + ' 份面积读数' : '无读数')}</b> →</button>
     </div>`;
@@ -744,15 +743,15 @@ export function createUvPane(ctx) {
       ? `<details class="uv-scope" data-testid="vw-uv-hidden-threeq"><summary>读数范围 · ${esc(outfit || '未选')}</summary>
          <p>${scopeBits.map(esc).join('；')}。</p></details>`
       : '';
-    const s35 = await renderS35Bridge(dir, rs);
+    const g2 = await renderG2Bridge(dir, rs);
     if (seq !== _uvRenderSeq || dir !== ctx.curAsset()?.dir) return;
-    bridge.innerHTML = s35.html;
+    bridge.innerHTML = g2.html;
     if (!rs.length) {
       area.innerHTML = renderAreaBudgets(uv, outfit) + renderObjSources(uv, outfit);
       bindUvExtras(area);   // 面积预算缺图 onerror / 版切换（PNG 不进库）
-      body.innerHTML = `${resourceBar(s35, uv, outfit)}${skipNote}<div class="guide">当前服装「${esc(outfit || '未选')}」尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
+      body.innerHTML = `${resourceBar(g2, uv, outfit)}${skipNote}<div class="guide">当前服装「${esc(outfit || '未选')}」尚无三问读数（有贴图/密度字段的 GLB 读数）。登记：<br>
       <code>python _rigcheck\\variant_scan.py --asset "${dir}"</code>（认 files.glb 指针跑 glb_uv_peek --json）<br>
-      白模/零 UV 件属正常形态——G2 贴图：单网格走网页 Smart UV（工具卡 s4a），拆分件走拆分补全→网页贴图（s4b→s5a；602/730）；本页等带贴图 GLB 交付件。</div>`;
+      白模/零 UV 件属正常形态——G2 贴图：单网格走网页 Smart UV（G2 网页 UV），拆分件走拆分补全→网页贴图（G2 拆分→补全→网页贴图；602/730）；本页等带贴图 GLB 交付件。</div>`;
       renderUVHot([], dir);
       _uv3d?.clear(); _uv3dCtx = null;   // 同源 3D 也收起来，别留上一件的几何
       bindResourceBar(body);
@@ -923,7 +922,7 @@ export function createUvPane(ctx) {
       </div>
     </section>`;
     body.innerHTML =
-      `${resourceBar(s35, uv, outfit)}
+      `${resourceBar(g2, uv, outfit)}
      ${guide}
      ${skipNote}
      <div class="uv-read-current" data-testid="vw-uv-current">
@@ -1015,26 +1014,26 @@ export function createUvPane(ctx) {
     })();
     const locateHost = $('uvLocateNote');
     if (locateHost) locateHost.innerHTML = locateNote;
-    bridge.querySelectorAll('[data-testid="vw-s35-goto"]').forEach(b => {
+    bridge.querySelectorAll('[data-testid="vw-g2-goto"]').forEach(b => {
       b.onclick = () => {
         const i = rs.findIndex(x => stemOf(x) === b.dataset.stem);
         if (i >= 0) {
           _uvSel = i; _uvManual = { dir, stem: b.dataset.stem }; renderUVPane();
           ctx.setUvTab?.('read');
         }
-        else vlog('G2 贴图（s4a/s5a）权威源读数不在表里：' + b.dataset.stem, false);
+        else vlog('G2 贴图（G2 网页 UV/网页贴图）权威源读数不在表里：' + b.dataset.stem, false);
       };
     });
-    bridge.querySelectorAll('[data-testid="vw-s35-verdict"]').forEach(b => {
+    bridge.querySelectorAll('[data-testid="vw-g2-verdict"]').forEach(b => {
       b.onclick = async () => {
         const id = b.dataset.id, state = b.dataset.state;
-        const row = b.closest('.s35-row');
+        const row = b.closest('.g2-row');
         const obsNote = row?.dataset.obsNote || '';
         let note = '';
         if (state !== 'complete') {
           note = (window.prompt(`记录「${b.textContent}」说明：部位/现象（可留空）`, obsNote) || '').trim();
         }
-        const grp = b.closest('.s35-votes');
+        const grp = b.closest('.g2-votes');
         if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
         try {
           const j = await fetchJson('/api/verdict', {
@@ -1042,19 +1041,19 @@ export function createUvPane(ctx) {
             body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state, note }), timeout: 15000
           });
           if (!j.ok) throw new Error(j.error || '写回失败');
-          vlog(`G2 贴图（s4a/s5a）${id} → ${j.verdict_label || state}（${j.passed}/${j.total} 通过）`, true);
-          cacheDel('s35', dir);
+          vlog(`G2 贴图（G2 网页 UV/网页贴图）${id} → ${j.verdict_label || state}（${j.passed}/${j.total} 通过）`, true);
+          cacheDel('g2', dir);
           renderUVPane();
         } catch (e) {
-          vlog('G2 贴图（s4a/s5a）判定写回失败：' + (e?.message || e), false);
+          vlog('G2 贴图（G2 网页 UV/网页贴图）判定写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
         }
       };
     });
-    bridge.querySelectorAll('[data-testid="vw-s35-decision"]').forEach(b => {
+    bridge.querySelectorAll('[data-testid="vw-g2-decision"]').forEach(b => {
       b.onclick = async () => {
         const id = b.dataset.id, state = b.dataset.state;
-        const grp = b.closest('.s35-votes');
+        const grp = b.closest('.g2-votes');
         if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = true; });
         try {
           const j = await fetchJson('/api/verdict', {
@@ -1062,30 +1061,30 @@ export function createUvPane(ctx) {
             body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', id, state }), timeout: 15000
           });
           if (!j.ok) throw new Error(j.error || '写回失败');
-          vlog(`G2 贴图（s4a/s5a）${j.decision_label || state}（${j.passed}/${j.total} 已确认）`, true);
-          cacheDel('s35', dir);
+          vlog(`G2 贴图（G2 网页 UV/网页贴图）${j.decision_label || state}（${j.passed}/${j.total} 已确认）`, true);
+          cacheDel('g2', dir);
           renderUVPane();
         } catch (e) {
-          vlog('G2 贴图（s4a/s5a）决策写回失败：' + (e?.message || e), false);
+          vlog('G2 贴图（G2 网页 UV/网页贴图）决策写回失败：' + (e?.message || e), false);
           if (grp) grp.querySelectorAll('button').forEach(x => { x.disabled = false; });
         }
       };
     });
-    bridge.querySelectorAll('[data-s35-util-save]').forEach(b => {
+    bridge.querySelectorAll('[data-g2-util-save]').forEach(b => {
       b.onclick = async () => {
-        const row = b.closest('.s35-row');
-        const input = row?.querySelector('[data-s35-util-input]');
+        const row = b.closest('.g2-row');
+        const input = row?.querySelector('[data-g2-util-input]');
         const value = String(input?.value || '').trim();
         if (!value) { vlog('Utilization 先填 0–100 的百分数', false); input?.focus(); return; }
         b.disabled = true;
         try {
-          const j = await fetchJson('/api/s35-utilization', {
+          const j = await fetchJson('/api/g2-utilization', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '', value }), timeout: 15000
           });
           if (!j.ok) throw new Error(j.error || '写回失败');
           vlog(`Utilization ${j.value}% 已记录（${j.passed}/${j.total} 已确认）`, true);
-          cacheDel('s35', dir);
+          cacheDel('g2', dir);
           renderUVPane();
         } catch (e) {
           vlog('Utilization 写回失败：' + (e?.message || e), false);
@@ -1093,13 +1092,13 @@ export function createUvPane(ctx) {
         }
       };
     });
-    bridge.querySelectorAll('[data-s35-pbr-scan]').forEach(b => {
+    bridge.querySelectorAll('[data-g2-pbr-scan]').forEach(b => {
       b.onclick = async () => {
-        const box = b.closest('.s35-input')?.querySelector('[data-s35-pbr-result]');
+        const box = b.closest('.g2-input')?.querySelector('[data-g2-pbr-result]');
         b.disabled = true;
         if (box) box.textContent = '查…';
         try {
-          const j = await fetchJson('/api/s35-pbr-scan', {
+          const j = await fetchJson('/api/g2-pbr-scan', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dir, outfit: ctx.curOutfit() || '' }), timeout: 15000
           });
@@ -1120,9 +1119,9 @@ export function createUvPane(ctx) {
     });
     bridge.querySelectorAll('[data-obs-note]').forEach(b => {
       b.onclick = () => {
-        const item = b.closest('.s35-obs-item');
+        const item = b.closest('.g2-obs-item');
         const check = item?.dataset.check || '';
-        const row = Array.from(bridge.querySelectorAll('.s35-row'))
+        const row = Array.from(bridge.querySelectorAll('.g2-row'))
           .find(x => x.dataset.check === check);
         if (!row) { vlog('观察没有对应检查项：' + check, false); return; }
         row.dataset.obsNote = item.dataset.note || '';

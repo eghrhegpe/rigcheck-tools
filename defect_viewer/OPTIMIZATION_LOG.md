@@ -14,7 +14,7 @@
 **HUD 重排**：追溯块与「当前姿态」胶囊原本一上一下抢左下角。合并为单卡 `#hlTrace.hud-card`：
 顶栏色点+语义码+×（Esc 可关）→ KPI 大号数字 + 映射三态胶囊 → 2 列等宽键值网格（读数/异常数量/
 索引口径/数据来源，干掉全角冒号）→ 底边栏把 `#poseBar` 原节点搬进来（未高亮时仍独立悬浮）。
-左侧栏 UV 角标由 `S4a/S4b·S5a/S5b` 收成 `S4–S5`，不再折三行。第二轮再砍：删掉与 KPI 重复的「实际异常数量」行（3 行键值），姿态底栏允许两行、主骨降级为次要灰字且不拆词；卡片加 160ms 上浮入场。
+左侧栏 UV 角标由 `G2 网页 UV/G2 拆分→补全·G2 网页贴图/G2 本地修补` 收成 `S4–S5`，不再折三行。第二轮再砍：删掉与 KPI 重复的「实际异常数量」行（3 行键值），姿态底栏允许两行、主骨降级为次要灰字且不拆词；卡片加 160ms 上浮入场。
 
 **验证**：`js/finding_highlight.test.mjs` 18 例（配色表、越界/非整数/未映射/几何不符拒绝、截断文案、HUD 三态胶囊与关闭按钮）；
 `viewer_contract_check.py --fixture` 新增两条断言（`__V.highlight()` 建点云 + 出追溯块、再点取消 hidden）；
@@ -62,8 +62,8 @@ TA 看得懂，独立开发者看不懂「这意味着什么、下一步去哪�
 - **黄色（▲）**：可操作警告，如 `STALE_FREEZE`（文件内容与冻结指纹不一致）
 - **灰色（○）**：信息级，已知历史、存量普遍缺、不是坏件，如：
   - `RULE_REV_UNKNOWN`（判据版本未记，存量件普遍缺）
-  - `S3GATE_NOT_FROZEN`（S3 白模判定缺机器证据，存量件普遍缺）
-  - `S35_CHECK_ABSENT`（S5 贴图观感未登记，零 UV 直出贴图可忽略）
+  - `G1GATE_NOT_FROZEN`（S3 白模判定缺机器证据，存量件普遍缺）
+  - `G2_CHECK_ABSENT`（S5 贴图观感未登记，零 UV 直出贴图可忽略）
   - `DEFORM_SOURCE_UNRECORDED`（形变段没记读数出处，修改器栈不导出的历史件）
 
 **实现**：
@@ -198,8 +198,8 @@ TA 看得懂，独立开发者看不懂「这意味着什么、下一步去哪�
 ```javascript
 const INFO_LEVEL_CODES = new Set([
   'RULE_REV_UNKNOWN',
-  'S3GATE_NOT_FROZEN',
-  'S35_CHECK_ABSENT',
+  'G1GATE_NOT_FROZEN',
+  'G2_CHECK_ABSENT',
   'DEFORM_SOURCE_UNRECORDED',
 ]);
 export const flagLevel = (f) => f.level === 'red' ? 'red' : (INFO_LEVEL_CODES.has(f.code) ? 'info' : f.level);

@@ -1,7 +1,7 @@
-"""test_s3gate.py — S3 总判定 + P0/P2 收口的回归网（纯 stdlib，不开 Blender）。
+"""test_g1gate.py — S3 总判定 + P0/P2 收口的回归网（纯 stdlib，不开 Blender）。
 
 钉两类东西：
-1. s3gate 判定语义（2026-12-02 用户拍板「零新判据」后的口径）：
+1. g1gate 判定语义（2026-12-02 用户拍板「零新判据」后的口径）：
    未焊 = NEEDS_WELD 提醒不是阻断（docs/400 进门先焊）；焊后仍 >100 块 = WELD_STUCK 阻断；
    碎/开壳 suspect = PASS_WITH_LIMITS 处置候选（docs/704 §八），不上闸门；rc 与 verdict 一致。
 2. P0 并内核（uf_union/uf_find/weld_key）与收敛前的逐字实现等价——改共享层必须过这里。
@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
 
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()   # 注释/print 含 →（GBK 管道防崩，docs/143 #6）
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 
 
 def _tetra(ox, oy, oz):
@@ -88,12 +88,12 @@ class TestUnionKernel(unittest.TestCase):
         self.assertNotEqual(rigcheck_util.weld_key(0.0, 0, 0), rigcheck_util.weld_key(0.0002, 0, 0))
 
 
-class TestS3GateVerdicts(unittest.TestCase):
+class TestG1GateVerdicts(unittest.TestCase):
     def _run(self, groups):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "x.obj"
             _write_obj(p, groups)
-            r = s3gate.gate(str(p))
+            r = g1gate.gate(str(p))
         return r
 
     def test_clean_closed_pass(self):
@@ -133,26 +133,26 @@ class TestS3GateVerdicts(unittest.TestCase):
             p = Path(tmp) / "y.obj"
             _write_obj(p, [_tetra(0, 0, 0), _tetra(1, 0, 0)])
             jout = Path(tmp) / "o.json"
-            rc = s3gate.main([str(p), "--json", str(jout)])
+            rc = g1gate.main([str(p), "--json", str(jout)])
             rep = json.loads(jout.read_text(encoding="utf-8"))
         self.assertEqual(rc, rep["rc"])
-        self.assertIn(rep["verdict"], s3gate.RC)
-        for k in ("file", "src_sha", "s3gate_rev", "checks", "readouts"):
+        self.assertIn(rep["verdict"], g1gate.RC)
+        for k in ("file", "src_sha", "g1gate_rev", "checks", "readouts"):
             self.assertIn(k, rep)
         for c in rep["checks"]:
-            self.assertIn(c["level"], s3gate.RC)
+            self.assertIn(c["level"], g1gate.RC)
 
     def test_fbx_and_blend_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "x.fbx"
             f.write_bytes(b"Kaydara FBX Binary  \x00\x1a\x00")
             with self.assertRaises(SystemExit) as ctx:
-                s3gate.gate(str(f))
+                g1gate.gate(str(f))
             self.assertIn("fbx_to_obj.py", str(ctx.exception))
             b = Path(tmp) / "x.blend"
             b.write_bytes(b"")
             with self.assertRaises(SystemExit):
-                s3gate.gate(str(b))
+                g1gate.gate(str(b))
 
 
 class TestPartPeekRevUnchanged(unittest.TestCase):

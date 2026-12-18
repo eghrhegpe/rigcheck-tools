@@ -266,6 +266,8 @@ freeze_prune.py
 fsmemo.py
 fuzz_baseline.py
 fuzz_census.py
+g1_pick.py
+g1gate.py
 gap_offset.py
 gate_audit.py
 gate_cache.py
@@ -656,8 +658,6 @@ rulebench.py
 ruler_compare.py
 run.py
 runtime_accept.py
-s3_pick.py
-s3gate.py
 saliency.py
 salvage_triage.py
 samecheck.py

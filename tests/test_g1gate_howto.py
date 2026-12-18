@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""s3gate 的「人话层」不变量：阻断项必须告诉用户鼠标该点哪。
+"""g1gate 的「人话层」不变量：阻断项必须告诉用户鼠标该点哪。
 
 ## 为什么需要
 
@@ -22,12 +22,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 
 
 def blocking_codes() -> set:
-    """从 s3gate.py 的 AST 里取出所有 `_row(checks, "CODE", "BLOCKED", ...)` 的 CODE。"""
-    tree = ast.parse((ROOT / "s3gate.py").read_text(encoding="utf-8"))
+    """从 g1gate.py 的 AST 里取出所有 `_row(checks, "CODE", "BLOCKED", ...)` 的 CODE。"""
+    tree = ast.parse((ROOT / "g1gate.py").read_text(encoding="utf-8"))
     out = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -47,41 +47,41 @@ class T(unittest.TestCase):
     def test_every_blocking_code_has_howto(self):
         codes = blocking_codes()
         self.assertTrue(codes, "AST 一个阻断项都没扫到——扫描逻辑本身失效了")
-        missing = codes - set(s3gate.HOWTO)
+        missing = codes - set(g1gate.HOWTO)
         self.assertFalse(missing, f"这些阻断项没写「鼠标该点哪」：{sorted(missing)}")
 
     def test_howto_steps_are_actionable(self):
         """每步必须像一个动作：有动词或快捷键，不能是「请检查是否…」这种空话。"""
         verbs = ("按", "打开", "选", "设", "回", "跑", "看", "调", "改", "别", "先", "把", "全选")
-        for code, steps in s3gate.HOWTO.items():
+        for code, steps in g1gate.HOWTO.items():
             self.assertGreaterEqual(len(steps), 2, f"{code} 至少两步——一步通常只是标语")
             for st in steps:
                 self.assertTrue(any(v in st for v in verbs), f"{code} 的这步不像动作：{st!r}")
 
     def test_howto_has_no_unknown_codes(self):
         """HOWTO 里的 code 必须真在源码里出现过，防止改名后留下死条目。"""
-        src = (ROOT / "s3gate.py").read_text(encoding="utf-8")
-        for code in s3gate.HOWTO:
-            self.assertIn(f'"{code}"', src, f"HOWTO 里的 {code} 在 s3gate.py 中已不存在（改名了？）")
+        src = (ROOT / "g1gate.py").read_text(encoding="utf-8")
+        for code in g1gate.HOWTO:
+            self.assertIn(f'"{code}"', src, f"HOWTO 里的 {code} 在 g1gate.py 中已不存在（改名了？）")
 
     def test_render_expands_blocked_only(self):
         """render 只对 BLOCKED 展开步骤；PASS 行不许啰嗦。"""
-        r = dict(file="x.obj", ext=".obj", src_sha="-", s3gate_rev="-", readouts={}, topk=[],
+        r = dict(file="x.obj", ext=".obj", src_sha="-", g1gate_rev="-", readouts={}, topk=[],
                  verdict="BLOCKED", checks=[
                      dict(code="SELF_INTERSECT", level="BLOCKED", detail="d", action="a", exec="OK"),
                      dict(code="WELD_OK", level="PASS", detail="d", action="", exec="OK"),
                  ])
-        out = s3gate.render(r)
+        out = g1gate.render(r)
         self.assertIn("3D 游标", out, "阻断项必须展开到具体鼠标动作")
-        self.assertEqual(len(s3gate.HOWTO["SELF_INTERSECT"]), out.count("· "),
+        self.assertEqual(len(g1gate.HOWTO["SELF_INTERSECT"]), out.count("· "),
                          "只有一条阻断，不该展开别的")
 
     def test_render_falls_back_for_new_blocking_code(self):
         """新增阻断项、还没写 HOWTO 时，必须给兜底提示而不是静默什么都不说。"""
-        r = dict(file="x.obj", ext=".obj", src_sha="-", s3gate_rev="-", readouts={}, topk=[],
+        r = dict(file="x.obj", ext=".obj", src_sha="-", g1gate_rev="-", readouts={}, topk=[],
                  verdict="BLOCKED", checks=[
                      dict(code="BRAND_NEW_GATE", level="BLOCKED", detail="d", action="a", exec="OK")])
-        out = s3gate.render(r)
+        out = g1gate.render(r)
         self.assertIn("无预置操作步骤", out)
 
 
@@ -97,7 +97,7 @@ class T(unittest.TestCase):
         if not os.path.exists(f):
             self.skipTest("测试件不在盘上")  # skip-until: 2026-12-31（临时：等本地资产回盘或改用夹具）
         env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/rig")
-        r = subprocess.run([sys.executable, str(ROOT / "s3gate.py"), f, "--quick"],
+        r = subprocess.run([sys.executable, str(ROOT / "g1gate.py"), f, "--quick"],
                            capture_output=True, text=True, env=env, timeout=280)
         out = r.stdout
         self.assertIn("SELF_INTERSECT", out)

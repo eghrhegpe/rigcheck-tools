@@ -51,9 +51,9 @@ check("BUDGET_REV 已升到 2", BUDGET_REV == 2, BUDGET_REV)
 check("三档常量有序", 0 < 80_000 < BIND_WARN_TRI < BIND_BLOCK_TRI,
       (BIND_WARN_TRI, BIND_BLOCK_TRI))
 
-# ⑤ 接线：s3gate 的行里真的出现「关一条、开一条」，而不是只测纯函数
+# ⑤ 接线：g1gate 的行里真的出现「关一条、开一条」，而不是只测纯函数
 import unittest.mock as mock  # noqa: E402
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 from part import part_peek    # noqa: E402
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -64,7 +64,7 @@ def tri_row(tri, intent):
     with mock.patch.object(part_peek, "analyze", return_value=fake), \
          mock.patch("glb.glb_gate.gate", side_effect=RuntimeError("stub")), \
          mock.patch("glb.glb_uv_peek.main", side_effect=RuntimeError("stub")):
-        checks, _r = s3gate.gate_glb(__file__, intent)
+        checks, _r = g1gate.gate_glb(__file__, intent)
     return {c["code"]: c for c in checks}["TRI_BUDGET"]
 
 

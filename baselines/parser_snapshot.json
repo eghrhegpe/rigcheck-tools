@@ -79,7 +79,7 @@
   "retarget",
   "rigfit",
   "route",
-  "s3gate",
+  "g1gate",
   "section",
   "selftest",
   "serve",
@@ -1307,9 +1307,9 @@
   {
    "action": "_StoreAction",
    "default": "",
-   "dest": "s3gate",
+   "dest": "g1gate",
    "flags": [
-    "--s3gate"
+    "--g1gate"
    ]
   },
   {
@@ -4796,7 +4796,7 @@
    "nargs": 0
   }
  ],
- "s3gate": [
+ "g1gate": [
   {
    "action": "_StoreAction",
    "default": "",

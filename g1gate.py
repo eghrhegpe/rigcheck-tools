@@ -1,8 +1,8 @@
-"""s3gate.py — G1 白模出口体检一条命令总判定（P1，2026-12-02 瓶颈分析落地件）
+"""g1gate.py — G1 白模出口体检一条命令总判定（P1，2026-12-02 瓶颈分析落地件）
 
-文件名 `s3gate` 是历史工具卡号（旧 S3 = 白模体检），不是阶段名；阶段口径见 docs/017 §一。
+文件名 `g1gate` 是历史工具卡号（旧 S3 = 白模体检），不是阶段名；阶段口径见 docs/017 §一。
 
-    python _rigcheck\\run.py s3gate x.obj|x.glb [--json out.json]
+    python _rigcheck\\run.py g1gate x.obj|x.glb [--json out.json]
 
 为什么再写一个：S3 停止条件是「三数过关 + 逐件复核 + 目视完整 + 参考图对照」四段，
 但工具侧散在 obj_peek / part_peek / rigfit 三条命令里——同批文件解析 4~5 遍（docs/705），
@@ -18,10 +18,10 @@
   碎/开壳 suspect = 处置候选 ≠ 必须重生成，目检定夺（docs/704 §八、docs/712、锐评台账）→
   PART_SUSPECT 不阻断；真正的重生成门槛是视觉完整性缺失，那是人工出口（本命令点名提示）。
 与 rigfit 的分工：rigfit 面向「开绑前该撞哪堵墙」（S4 预检、含 bone 档位参数）；
-s3gate 面向「S3 基准版出口成不成立」——焊接/UV/逐件三项以本文件口径为准，
+g1gate 面向「S3 基准版出口成不成立」——焊接/UV/逐件三项以本文件口径为准，
 rigfit 里这三行不再重复计入（防 docs/705 同数多读）；其余行（预算/面骨比/翻面/朝向/关节带）直搬。
 
-输出契约：--json 落 {file, src_sha, s3gate_rev, verdict, rc, checks:[{code,level,detail,action}],
+输出契约：--json 落 {file, src_sha, g1gate_rev, verdict, rc, checks:[{code,level,detail,action}],
 readouts:{三数/件数/suspect/岛数}}；退出码 = verdict 映射（BLOCKED → 1）。
 """
 import json
@@ -45,7 +45,7 @@ rigcheck_util.ensure_utf8_stdio()
 #   `--require-structure` 才把它们升成 BLOCKED。理由见 structure_rows() 与 docs 验收矩阵。
 # 2026-12-16 +1：UV 闸门补第二行 UV_DEGENERATE（源 UV 塌陷面），并把零 vt 的 UV_ABSENT
 #   从 exec=OK 改成 exec=SKIPPED——白模不是「UV 检查通过」，是「没有 UV 可查」。
-S3GATE_REV = 5
+G1GATE_REV = 5
 RC = {"PASS": 0, "PASS_WITH_LIMITS": 0, "BLOCKED": 1}
 _ORDER = {"PASS": 0, "PASS_WITH_LIMITS": 1, "BLOCKED": 2}
 # 源 UV 塌陷面占比的提醒线。实测正常件 0.01–0.02%（5/49,833、9/28,262），异常件 0.51%
@@ -119,11 +119,11 @@ def _row(checks, code, level, detail, action="", exec="OK", evidence=None):
     """
     level = _LEVEL_ALIAS.get(level, level)
     if level not in _ORDER:
-        raise ValueError(f"[s3gate] 未知判定等级 {level!r}（{code}）：只许 PASS / PASS_WITH_LIMITS / BLOCKED")
+        raise ValueError(f"[g1gate] 未知判定等级 {level!r}（{code}）：只许 PASS / PASS_WITH_LIMITS / BLOCKED")
     if exec not in _EXEC:
-        raise ValueError(f"[s3gate] 未知执行状态 {exec!r}（{code}）：只许 OK / UNVERIFIED / SKIPPED")
+        raise ValueError(f"[g1gate] 未知执行状态 {exec!r}（{code}）：只许 OK / UNVERIFIED / SKIPPED")
     if exec == "UNVERIFIED" and level == "PASS":
-        raise ValueError(f"[s3gate] {code}: 检查未验证（{exec}）却判 PASS —— 未验证不得冒充通过")
+        raise ValueError(f"[g1gate] {code}: 检查未验证（{exec}）却判 PASS —— 未验证不得冒充通过")
     row = {"code": code, "level": level, "detail": detail, "action": action, "exec": exec}
     if evidence:
         row["evidence"] = evidence
@@ -141,9 +141,9 @@ def _escalate(worst, level):
 #   ① 从读数派生 lineage_guess（不读路径，路径命名会漂）；
 #   ② 报"同线分位"（同 lineage 的 P50/P95/P99），不改判定；
 #   ③ top-k 待核清单带 bbox/y_band——"计数不是位置"的落地。
-# 基线由存量读数生成（baselines/s3/strata.json，132 份 / 8,328 件），不重算几何。
-S3_STRATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                              "baselines", "s3", "strata.json")
+# 基线由存量读数生成（baselines/g1/strata.json，132 份 / 8,328 件），不重算几何。
+G1_STRATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "baselines", "g1", "strata.json")
 _STRATA = None
 TOPK_N = 3
 STRATA_Q = [0.0, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0]
@@ -153,7 +153,7 @@ def strata():
     global _STRATA
     if _STRATA is None:
         try:
-            with open(S3_STRATA_PATH, encoding="utf-8") as f:
+            with open(G1_STRATA_PATH, encoding="utf-8") as f:
                 _STRATA = json.load(f)
         except Exception:
             _STRATA = {}
@@ -161,7 +161,7 @@ def strata():
 
 
 def lineage_of(shells, faces, bnd):
-    """产线猜测：只从读数派生，与 baselines/s3/strata.json 的 lineage_rules 同一条。
+    """产线猜测：只从读数派生，与 baselines/g1/strata.json 的 lineage_rules 同一条。
 
     v3（2026-12-08，基线 version 3）：旧规则 `shells<=1 && faces>=45k && bnd==0` 双向误分类——
     ① 把 1 壳 1.49M 面的高模（独角兽_幸福乐章）当混元，混元层 n=8 里混进一头大象；
@@ -252,7 +252,7 @@ SEVERITY_ROW_SPECS = (
      "ERR 件逐件出图定夺（mesh_render/变体页）；确认缺面才送生成端局部重建"
      "（docs/704 §八：非流形/边界边多不是重生成理由）"),
     ("WARN", "PART_WARN", "需目检件",
-     "WARN 件按 s3-white-model-check 清单逐件看；碎件先定夺是否缺面"),
+     "WARN 件按 g1-white-model-check 清单逐件看；碎件先定夺是否缺面"),
 )
 
 
@@ -618,7 +618,7 @@ def gate_obj(path, intent="bind"):
     from part import part_peek
     from mesh import mesh_topology
     checks = []
-    r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "s3gate_rev": S3GATE_REV,
+    r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "g1gate_rev": G1GATE_REV,
          "ext": ".obj", "readouts": {}}
 
     topo = mesh_topology.build(path)
@@ -664,7 +664,7 @@ def gate_obj(path, intent="bind"):
     # ③ UV 闸门（岛数单源 UV_ISLAND_GATE；只管采样型取色，结构型平涂不受限 docs/106）
     if pk["uv"] == 0:
         _row(checks, "UV_ABSENT", "PASS_WITH_LIMITS", "零 vt（当前件未带 UV）",
-             "G2 贴图：单网格走网页 Smart UV（工具卡 s4a，Save 后导出 UV-only 件），拆分件走拆分补全→网页贴图（s4b→s5a；s4a-smart-uv/docs/730）",
+             "G2 贴图：单网格走网页 Smart UV（G2 网页 UV，Save 后导出 UV-only 件），拆分件走拆分补全→网页贴图（G2 拆分→补全→网页贴图；g2-smart-uv/docs/730）",
              exec="SKIPPED")
     else:
         det = f"{pk['uv']:,} 条 vt"
@@ -769,7 +769,7 @@ def gate_glb(path, intent="bind"):
     import tempfile
     from part import part_peek
     checks = []
-    r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "s3gate_rev": S3GATE_REV,
+    r = {"file": repo_rel(path), "src_sha": sha256_of(path, short=16), "g1gate_rev": G1GATE_REV,
          "ext": ".glb", "readouts": {}}
     ro = r["readouts"]
 
@@ -802,7 +802,7 @@ def gate_glb(path, intent="bind"):
         if g.get("skins") or g.get("joints"):
             _row(checks, "RIGGED_NOTE", "PASS_WITH_LIMITS",
                  f"已绑（skin {g.get('skins', 0)} / joints {g.get('joints', 0)}）",
-                 "有权重禁焊/改拓扑（耀星教训）；交付判定走 deliver + glb_probe，别用 s3gate")
+                 "有权重禁焊/改拓扑（耀星教训）；交付判定走 deliver + glb_probe，别用 g1gate")
     except Exception as e:
         # 绑定事实（skins/joints）没读到 ⇒ 判不出「已绑则禁焊/禁改拓扑」这条约束。
         # 面数判定不受影响，所以不 BLOCKED；但必须标 UNVERIFIED，别让下游当成「确认未绑」。
@@ -812,7 +812,7 @@ def gate_glb(path, intent="bind"):
 
     try:
         from glb import glb_uv_peek
-        with tempfile.TemporaryDirectory(prefix="s3gate_uv_") as directory:
+        with tempfile.TemporaryDirectory(prefix="g1gate_uv_") as directory:
             tmp = os.path.join(directory, "uv.json")
             with contextlib.redirect_stdout(io.StringIO()):
                 glb_uv_peek.main(path, json_out=tmp)
@@ -820,7 +820,7 @@ def gate_glb(path, intent="bind"):
         isl = rep.get("uv_islands")
         ro["uv_islands"] = isl
         if rep.get("vt", 0) == 0:
-            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；G2 贴图：单网格走网页展 UV（工具卡 s4a），拆分件走拆分补全→网页贴图（s4b→s5a））"
+            lvl, det = "PASS_WITH_LIMITS", "零 UV（白模生成源；G2 贴图：单网格走网页展 UV（G2 网页 UV），拆分件走拆分补全→网页贴图（G2 拆分→补全→网页贴图））"
         else:
             lvl = "PASS_WITH_LIMITS" if (isl or 0) > UV_ISLAND_GATE else "PASS"
             det = f"UV 岛 {isl}（判读 {rep.get('verdict_code')}）"
@@ -858,7 +858,7 @@ STRUCTURE_ROW_SPECS = (
     ("STRUCT_PARTS_PRESENT",
      "部件齐全（五官/耳/发饰/服饰）：无机器判据——读数只能证明「测到了什么」，"
      "证明不了「该有的件没生成」",
-     "灰模正/背与参考图逐件对照（s3-white-model-check 清单 #1–#3 + viewcompare），"
+     "灰模正/背与参考图逐件对照（g1-white-model-check 清单 #1–#3 + viewcompare），"
      "缺肢缺件才回生成端（docs/704 §八）", "UNVERIFIED"),
     ("STRUCT_HAND_COUNT",
      "手指数：白模无 DEF-hand.* 权重，finger_count/hand_views 两件都 SKIP → 本项不可测"
@@ -879,7 +879,7 @@ def structure_rows(checks):
 
     为什么单列一层（2026-12-15，用户点名「手指数没进验收清单」）：
     本闸门此前只覆盖 L0（可读/焊接）、L2（拓扑/预算）、L3（UV），L1 结构完整性
-    只活在 `s3-white-model-check` 的可勾选目检清单里，**不进退出码、不进 JSON**——
+    只活在 `g1-white-model-check` 的可勾选目检清单里，**不进退出码、不进 JSON**——
     于是「拓扑数字越来越细，结构常识没人验」：一个白模可以 TRI_BUDGET 过、蝶形 17 个、
     却没人问过它是不是五指。这一层的诚实表达只能是三态：
 
@@ -1063,15 +1063,15 @@ def gate(path, intent="bind"):
         checks, r = gate_obj(path, intent)
     elif ext in (".glb", ".gltf"):
         if ext == ".gltf":
-            raise SystemExit("[s3gate] .gltf+外部分体走 Blender/convert；s3gate 吃 .obj / .glb（docs/114）")
+            raise SystemExit("[g1gate] .gltf+外部分体走 Blender/convert；g1gate 吃 .obj / .glb（docs/114）")
         checks, r = gate_glb(path, intent)
     elif ext == ".fbx":
-        raise SystemExit("[s3gate] FBX 不能直接进体检链——先 "
+        raise SystemExit("[g1gate] FBX 不能直接进体检链——先 "
                          "blender -b -P _rigcheck\\fbx_to_obj.py -- <in.fbx> <out.obj>（docs/714 §五）")
     elif ext == ".blend":
-        raise SystemExit("[s3gate] blend 走 run.py audit/budget；s3gate 吃生成件 .obj / .glb")
+        raise SystemExit("[g1gate] blend 走 run.py audit/budget；g1gate 吃生成件 .obj / .glb")
     else:
-        raise SystemExit(f"[s3gate] 不认识的类型 {ext}：吃 .obj / .glb")
+        raise SystemExit(f"[g1gate] 不认识的类型 {ext}：吃 .obj / .glb")
     self_intersect_row(path, checks)
     structure_rows(checks)
     verdict = "PASS"
@@ -1086,7 +1086,7 @@ def gate(path, intent="bind"):
 
 
 def render(r):
-    lines = [f"== s3gate {r['file']}（{r['ext']}, src={r['src_sha']}, rev={r['s3gate_rev']}） =="]
+    lines = [f"== g1gate {r['file']}（{r['ext']}, src={r['src_sha']}, rev={r['g1gate_rev']}） =="]
     mark = {"PASS": "√", "PASS_WITH_LIMITS": "!", "BLOCKED": "×"}
     for c in r["checks"]:
         flag = "?" if c.get("exec") == "UNVERIFIED" else mark[c["level"]]
@@ -1124,12 +1124,12 @@ def render(r):
             lines.append(f"     #{t['part']} 面{t.get('faces')} 非流形{t.get('nm_edges')}（同线分位 {npct}）"
                          f" 破口{t.get('hole_ratio')} 带{t.get('y_band')} {pos}"
                          f"{(' [' + t['suspect'] + ']') if t.get('suspect') else ''}")
-    tail = {"PASS": "G1 出口成立：G2 贴图——网页 UV（工具卡 s4a）/ 拆分补全（工具卡 s4b）二选一，不得跳过贴图直接绑定（G1 出口硬闸）",
+    tail = {"PASS": "G1 出口成立：G2 贴图——网页 UV（G2 网页 UV）/ 拆分补全（G2 拆分→补全）二选一，不得跳过贴图直接绑定（G1 出口硬闸）",
             "PASS_WITH_LIMITS": f"{n_w} 项提醒——known_limits 记明后按出口继续",
             "BLOCKED": f"{n_b} 项阻断——先处理再重跑本命令"}[r["verdict"]]
     lines.append(f"判定 {r['verdict']}：{tail}")
     lines.append("人工出口（工具不判）：灰模正/背目视完整 + 三视角并排对照 参考图/views/ 无面桥嫌疑"
-                 "（s3-inspection §对照闸；白模对照已接——离线等价物 _rigcheck/view_compare.py --mode gray，"
+                 "（g1-inspection §对照闸；白模对照已接——离线等价物 _rigcheck/view_compare.py --mode gray，"
                  "叠加尺子 run.py overlay）")
     if r.get("structure_required"):
         lines.append("结构层严格模式（--require-structure）：STRUCT_PARTS_PRESENT / STRUCT_HAND_COUNT / "
@@ -1143,7 +1143,7 @@ def _escalate_structure(r, accept_struct=""):
     SKIPPED 与 UNVERIFIED 同等对待——一个「这阶段测不了」、一个「只有人工证据」，
     对下游都是「不知道」。想放行只能逐条签收（`--accept-struct`），签收条写进
     `r["struct_accepted"]`，manifest / known_limits 才有痕；不签收就当场 BLOCKED。
-    只读改写现有行，不新增判据（S3GATE_REV 3 的语义就是「同一批行、两种严格度」）。
+    只读改写现有行，不新增判据（G1GATE_REV 3 的语义就是「同一批行、两种严格度」）。
     """
     acc = [s.strip() for s in (accept_struct or "").split(",") if s.strip()]
     unknown = [s for s in acc if s not in STRUCT_CODES]

@@ -288,7 +288,7 @@ _G2_DECISIONS = {
 
 
 def _g2_apply_verdict(adir, outfit, item_id, state, note=""):
-    """把一条 fv_* 目视三态或贴图前决策写回资产根 S5贴图观感.json（旧名读侧兼容）。"""
+    """把一条 fv_* 目视三态或贴图前决策写回资产根 G2贴图观感.json。"""
     err = _asset_dir_ok(str(adir or ""))
     if err:
         return {"error": f"非法资产目录名（{err}）"}, 400

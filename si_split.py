@@ -3,7 +3,7 @@
 
 ## 为什么需要这一件
 
-`s3gate` 的 `SELF_INTERSECT` 是**单一 0 容忍**判据：只要 `intersection_pairs > 0` 就 `BLOCKED`。
+`g1gate` 的 `SELF_INTERSECT` 是**单一 0 容忍**判据：只要 `intersection_pairs > 0` 就 `BLOCKED`。
 2026-12-15 实测四版特莉波卡白模（同一生成线、同一风格诉求）**4/4 全部 BLOCKED**：
 
     v1 7,724 / v2 6,731 / v3 7,358 / v4 8,301 处真穿模
@@ -11,7 +11,7 @@
 一个把整条生成线 100% 判死的门禁不具区分力——这与本仓 2026-12-09 记过的
 「非流形一手遮天」（判据非对称 → 几乎件件可中）是同一种病：**判据没分层，数字就不分派责任**。
 
-本工具不加判据、不改 `s3gate` 的判定，只把同一批穿模拆成两列：
+本工具不加判据、不改 `g1gate` 的判定，只把同一批穿模拆成两列：
 
   · `same`  —— 同一连通件内部自卷（责任：回生成端 / 改模）
   · `cross` —— 两个不同件之间穿插（责任：衣层贴合，本地做 clearance / push-out）
@@ -187,7 +187,7 @@ def split(path, min_depth_rel=DEFAULT_MIN_DEPTH_REL, eps_rel=None, max_candidate
         "median_edge_mm": round(med_mm, 2) if med_mm else None,
         "mean_edge_mm": round(mean_mm, 2) if mean_mm else None,
         "depth_lines": depth_lines,
-        # 给下游（s3_pick / variant_select）一个稳定字段名：1× 中位边长这条线才是「几何上可见」的界。
+        # 给下游（g1_pick / variant_select）一个稳定字段名：1× 中位边长这条线才是「几何上可见」的界。
         "same_gt1edge": (depth_lines[1]["same"] if len(depth_lines) == 3 else None) if lines_mm else None,
         "cross_gt1edge": (depth_lines[1]["cross"] if len(depth_lines) == 3 else None) if lines_mm else None,
         "top_pairs": top,

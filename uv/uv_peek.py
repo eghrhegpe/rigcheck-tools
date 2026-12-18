@@ -281,7 +281,7 @@ def main(path, json_out=None):
             _write_json(json_out, {"file": os.path.basename(path), "vt": 0,
                                    "src_sha": rigcheck_util.sha256_of(path, short=16),
                                    "tool_rev": UV_TOOL_REV,
-                                   "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 S4a 网页展 UV, 拆分件直接 S5a)"})
+                                   "verdict": "零 UV → 当前件无 UV 可采样 (白模正常形态; 单网格走 G2 网页 UV 网页展 UV, 拆分件直接 G2 网页贴图)"})
         return
 
     degenerate = sum(1 for u, v in vt if not (math.isfinite(u) and math.isfinite(v))) \

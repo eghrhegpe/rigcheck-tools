@@ -1,12 +1,12 @@
-"""test_s3gate_discrimination.py — 白模闸门的「区分力」审计：用合成件去对付每一条判据。
+"""test_g1gate_discrimination.py — 白模闸门的「区分力」审计：用合成件去对付每一条判据。
 
-不是再验一遍闸门写得对不对（那是 `test_s3gate_structure.py` 的事），而是问三件更难听的问题：
+不是再验一遍闸门写得对不对（那是 `test_g1gate_structure.py` 的事），而是问三件更难听的问题：
 
   ① **它能红吗**（有负控吗）——一条永远不红/永远红的判据，等于没有判据；
   ② **它红对人了吗**（有没有假红/结构盲区）——几何退化、轴对齐、内含壳这类；
   ③ **它红得准吗**（分级还是二值）——0.1 mm 接触和 5 cm 深穿都算同一档，就分不了责任。
 
-做法：纯 stdlib 写几个几十面的合成件，`s3gate.gate()` 直接吃（s3gate 链路不依赖 Blender）。
+做法：纯 stdlib 写几个几十面的合成件，`g1gate.gate()` 直接吃（g1gate 链路不依赖 Blender）。
 **约定**：`@unittest.expectedFailure` 的那些是「闸门宣称能判，但实测判不出/判过严」的已知洞；
 哪天补上，这行会变成 `unexpected success`，正好提醒来改本文与矩阵。
 
@@ -43,7 +43,7 @@ if str(HERE) not in sys.path:
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 
 BOX_V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
          (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
@@ -120,10 +120,10 @@ def _two_boxes(path, rot=0.0, off=(0.05, 0.0, 0.0), s1=0.1, s2=0.1):
 
 class DiscriminationAudit(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="s3gate_disc_")
+        self.tmp = tempfile.mkdtemp(prefix="g1gate_disc_")
 
     def _gate(self, name):
-        return s3gate.gate(os.path.join(self.tmp, name))
+        return g1gate.gate(os.path.join(self.tmp, name))
 
     def _row(self, r, code):
         for c in r["checks"]:
@@ -313,7 +313,7 @@ class DiscriminationAudit(unittest.TestCase):
             {"face_a": i, "face_b": i + 1, "type": "TRANSVERSE", "depth": d}
             for i, d in enumerate([0.0019, 0.0020, 0.0049, 0.0050, 0.0199, 0.0200])
         ], "evidence_truncated": False}
-        b = s3gate._si_depth_bands(r)
+        b = g1gate._si_depth_bands(r)
         self.assertEqual(b["touch"], 1, b)      # 1.9mm
         self.assertEqual(b["shallow"], 2, b)    # 2.0 / 4.9mm
         self.assertEqual(b["mid"], 2, b)        # 5.0 / 19.9mm
@@ -356,7 +356,7 @@ class DiscriminationAudit(unittest.TestCase):
                          if any(c["code"] == "UV_ABSENT" for c in r["checks"]) else "")
 
 
-    # ── T11/T12 源 UV 两行（2026-12-16 新增，S3GATE_REV=4）────────────────
+    # ── T11/T12 源 UV 两行（2026-12-16 新增，G1GATE_REV=4）────────────────
     def test_T11_per_face_uv_split_is_named_as_such(self):
         """逐三角切开的 UV 不能只报「岛数超线」——那是两件事，处置完全不同。
 
@@ -410,10 +410,10 @@ class DiscriminationAudit(unittest.TestCase):
         _box(p)
         r = self._gate("perfect.obj")
         before = r["verdict"]
-        s3gate._escalate_structure(r, "")
+        g1gate._escalate_structure(r, "")
         after = "BLOCKED"
         for c in r["checks"]:
-            after = s3gate._escalate(after, c["level"]) if hasattr(s3gate, "_escalate") else after
+            after = g1gate._escalate(after, c["level"]) if hasattr(g1gate, "_escalate") else after
         self.assertNotEqual(before, "BLOCKED")
         self.assertEqual(r["verdict"], "BLOCKED", "结构严格模式没生效")
 
@@ -421,7 +421,7 @@ class DiscriminationAudit(unittest.TestCase):
     def test_T9_unjudgeable_rows_are_marked_unverified(self):
         """8 个顶点的件：FACING / JOINT_LOOPS 明确写「判不出」→ exec 必须是 UNVERIFIED。
 
-        （2026-12-15 审计先测出这条是红的，随后把 s3gate 的 rigfit 映射改成按文案判
+        （2026-12-15 审计先测出这条是红的，随后把 g1gate 的 rigfit 映射改成按文案判
         exec=UNVERIFIED，本条由 expectedFailure 转正——这就是审计闭环的样子。）
         """
         p = os.path.join(self.tmp, "tiny.obj")

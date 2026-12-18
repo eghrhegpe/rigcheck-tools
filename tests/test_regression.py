@@ -1805,7 +1805,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         ok = [
             {"src_sha": "a" * 16, "tool_rev": "2026-12-04"},              # 具名键
             {"src_sha256": "a" * 16, "defect_rev": 2},                    # defect 家族具名键
-            {"src_sha": "a" * 16, "s3gate_rev": 1},                       # s3gate
+            {"src_sha": "a" * 16, "g1gate_rev": 1},                       # g1gate
             {"glb_sha256": "a" * 16, "rev": "2026-12-01b"},               # glb_uv_peek 键对
             {"src_sha": "a" * 16, "rev": 2, "tool": "eye_px.py"},         # 自报生产者
         ]
@@ -3717,17 +3717,17 @@ class TestViewerEndpointInventory(unittest.TestCase):
                              "%s 被判成后端没有" % name)
 
     def test_digit_named_endpoints_are_counted(self):
-        """端点名允许数字：area3d / s35-* 不能被 [a-z-] 正则漏掉。
+        """端点名允许数字：area3d / g2-* 不能被 [a-z-] 正则漏掉。
 
-        `[a-z\\-]+` 会把 `/api/area3d` 截成 `area`、把 `/api/s35-utilization`
+        `[a-z\\-]+` 会把 `/api/area3d` 截成 `area`、把 `/api/g2-utilization`
         直接跳过；它们正好是前端在用的三个端点，于是闸门把「在用」误报成
         「后端闲置」，真正的前端调用缺失反而不会红。"""
         import run as run_mod
         text = ("fetchJson('/api/area3d?dir=x');"
-                "fetchJson('/api/s35-utilization');"
-                "fetch('/api/s35-pbr-scan', {method:'POST'})")
+                "fetchJson('/api/g2-utilization');"
+                "fetch('/api/g2-pbr-scan', {method:'POST'})")
         self.assertEqual(run_mod._RE_JS_API_LITERAL.findall(text),
-                         ["area3d", "s35-utilization", "s35-pbr-scan"])
+                         ["area3d", "g2-utilization", "g2-pbr-scan"])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = run_mod._run_viewer_contract()
@@ -3965,7 +3965,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
                 self.assertIn(frag, (doc or {}).get("error", ""), doc)
 
     def test_verdict_success_writes_back_and_trims_log(self):
-        """目视三态写回：真写一份 S5贴图观感.json，验状态/日志/上限/备注四件事。
+        """目视三态写回：真写一份 G2贴图观感.json，验状态/日志/上限/备注四件事。
 
         这是 8 个端点里唯一「成功路径能纯本地验」的一个——不碰 Blender、不碰 GLB，
         只要把 `_status_asset` 和 `_asset_file` 指到临时树。其余端点（ref-art 真拷图、
@@ -3973,7 +3973,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fp = root / "S5贴图观感.json"
+            fp = root / "G2贴图观感.json"
             doc = {"outfit": "居家服", "checks": [{"id": "fv_art"}, {"id": "fv_uv"}]}
             fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             rec = {"dir": "假资产"}
@@ -4013,10 +4013,10 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertEqual(code, 409, body)
             self.assertIn("不一致", body["error"])
 
-    def test_s35_delight_decision_writes_back(self):
+    def test_g2_delight_decision_writes_back(self):
         """贴图前决策 delight：开/关/两版写 decision，不混进 fv_* 的 verdict。"""
         with tempfile.TemporaryDirectory() as tmp:
-            fp = Path(tmp) / "S5贴图观感.json"
+            fp = Path(tmp) / "G2贴图观感.json"
             doc = {"outfit": "居家服", "checks": [{"id": "delight"}, {"id": "texture_res"}, {"id": "fv_art"}]}
             fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             rec = {"dir": "假资产"}
@@ -4053,10 +4053,10 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertEqual(body["decision_label"], "分辨率：4K")
             self.assertEqual((body["passed"], body["total"]), (2, 3))
 
-    def test_s35_utilization_records_percent(self):
+    def test_g2_utilization_records_percent(self):
         """Utilization 读数录入：0–100 校验、status=pass、写值留痕。"""
         with tempfile.TemporaryDirectory() as tmp:
-            fp = Path(tmp) / "S5贴图观感.json"
+            fp = Path(tmp) / "G2贴图观感.json"
             doc = {"outfit": "居家服", "checks": [{"id": "utilization", "status": "missing"}]}
             fp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             rec = {"dir": "假资产"}
@@ -4064,7 +4064,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             def call(payload):
                 with mock.patch.object(viewer_serve, "_status_asset", return_value=rec), \
                      mock.patch.object(viewer_serve, "_asset_file", return_value=str(fp)):
-                    return self._call("/api/s35-utilization", payload)
+                    return self._call("/api/g2-utilization", payload)
 
             code, body = call({"dir": "假资产", "outfit": "居家服", "value": "42.3%"})
             self.assertEqual(code, 200, body)
@@ -4080,7 +4080,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             self.assertEqual(code, 400, body)
             self.assertIn("0–100", body["error"])
 
-    def test_s35_pbr_scan_counts_loose_maps(self):
+    def test_g2_pbr_scan_counts_loose_maps(self):
         """PBR 散图扫描：按文件名归类，不冒充 GLB 内部槽位。"""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "作品-角色"
@@ -4089,7 +4089,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
             for name in ("a_basecolor.jpg", "a_normal.jpg", "a_metallic.jpg", "a_roughness.jpg"):
                 (outfit / name).write_bytes(b"x")
             with mock.patch.object(viewer_serve, "_asset_root", return_value=str(root)):
-                code, body = self._call("/api/s35-pbr-scan", {"dir": "作品-角色", "outfit": "私服"})
+                code, body = self._call("/api/g2-pbr-scan", {"dir": "作品-角色", "outfit": "私服"})
             self.assertEqual(code, 200, body)
             self.assertEqual(body["counts"], {"baseColor": 1, "normal": 1, "metallic": 1, "roughness": 1})
             self.assertEqual(body["missing"], [])
@@ -4302,7 +4302,7 @@ class TestViewerPostEndpoints(unittest.TestCase):
     def test_verdict_log_keeps_last_100(self):
         """`verdict_log` 只留最近 100 条：表无限长会拖慢前端首屏，且没人会翻第 101 条。"""
         with tempfile.TemporaryDirectory() as tmp:
-            fp = Path(tmp) / "S5贴图观感.json"
+            fp = Path(tmp) / "G2贴图观感.json"
             fp.write_text(json.dumps({"checks": [{"id": "fv_art"}], "verdict_log": []},
                                      ensure_ascii=False), encoding="utf-8")
             with mock.patch.object(viewer_serve, "_status_asset", return_value={"dir": "假资产"}), \
@@ -6732,8 +6732,8 @@ class TestGuardWiring(IsolatedGitFixture):
         self.assertEqual([], res["unwired"])
 
 
-class TestS3GateExecStatus(unittest.TestCase):
-    """s3gate 的 exec 不变式：检查没跑成，不得判 PASS。
+class TestG1GateExecStatus(unittest.TestCase):
+    """g1gate 的 exec 不变式：检查没跑成，不得判 PASS。
 
     2026-12-13 事故：OBJ 分支 UV 岛数抛异常，lvl 仍是 "PASS"，只在 detail 里加了
     「岛数异常」。等于「没验证」冒充「验过了」——与 unverified 不得冒充 PASS 冲突。
@@ -6741,8 +6741,8 @@ class TestS3GateExecStatus(unittest.TestCase):
     """
 
     def setUp(self):
-        import s3gate
-        self.m = s3gate
+        import g1gate
+        self.m = g1gate
 
     def test_unverified_cannot_be_pass(self):
         checks = []
@@ -6761,7 +6761,7 @@ class TestS3GateExecStatus(unittest.TestCase):
             self.m._row([], "X", "PASS", "d", exec="MAYBE")
 
     def test_render_marks_unverified(self):
-        r = {"file": "a.obj", "ext": ".obj", "src_sha": "0" * 16, "s3gate_rev": 0,
+        r = {"file": "a.obj", "ext": ".obj", "src_sha": "0" * 16, "g1gate_rev": 0,
              "checks": [{"code": "UV_GATE", "level": "PASS_WITH_LIMITS",
                          "detail": "岛数未验证", "action": "", "exec": "UNVERIFIED"}],
              "readouts": {}, "verdict": "PASS_WITH_LIMITS", "rc": 0}

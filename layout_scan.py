@@ -140,10 +140,10 @@ def _layout_scan(d: Path) -> dict:
             # GUI 数据件（docs/717）：人工确认的局部重绘候选，viewer 只读渲染红/绿框；
             # 不是中间件草稿，删了 GUI 就没图可看。
             info.append(f"局部重绘候选数据（GUI 只读，docs/717）：{rel}")
-        elif name in ("S5贴图观感.json", "S3.5检查.json"):
+        elif name in ("G2贴图观感.json", "G2贴图观感.json"):
             # GUI 数据件（docs/204）：UV→贴图桥接检查的登记载体，每项带 detail 现状 + how 补法，
             # viewer 贴图观感卡读它；不是中间件草稿。判中间件会逼人删掉桥接检查数据。
-            info.append(f"贴图观感登记数据 S5贴图观感.json（GUI 只读，docs/204；旧名 S3.5检查.json）：{rel}")
+            info.append(f"贴图观感登记数据 G2贴图观感.json（GUI 只读，docs/204）：{rel}")
         elif name == "freeze.json":
             # 冻结层清单（pack_stage.py --mode freeze 写，2026-12-03 成品区裁定）：
             # dist 的「清单进 git、字节挂 Release」设计里它就是交付台账，不是中间件草稿。

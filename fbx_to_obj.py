@@ -10,7 +10,7 @@ wm.obj_export 导出——导出时保留四边面（不三角化）、**保留 
 
 2026-12-07：export_uv 从 False 改为 True。旧口径「纯白模几何」把 UV 丢在转换这一步，
 而 UV 是生成端原生数据（Tripo 网页展 UV 后导出的 FBX 自带 UV），丢了之后
-uv_peek/s3gate 只能读到 vt=0，白模和 UV 件的读数分不出来（甜品店服头4/下2 实测）。
+uv_peek/g1gate 只能读到 vt=0，白模和 UV 件的读数分不出来（甜品店服头4/下2 实测）。
 不带 UV 的 FBX 导出后仍无 vt，几何口径不变。
 
 实测（docs/714）：四版 Tripo P2 的 FBX 转出 OBJ 与原 OBJ 焊后拓扑逐项一致

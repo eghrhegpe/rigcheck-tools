@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """test_texture_verdict.py — 贴图观感三态写回（R41-F3 / docs/1007）
 
-表文件名 2026-12-06 起为 S5贴图观感.json；旧名 S3.5检查.json 读侧兼容，见 ⑥ 之后的新用例。
+表文件名统一为 G2贴图观感.json。
 
 **它钉什么**：
   ① fv_* 三态按钮的写回语义：complete→status pass、suspect/uncertain→status partial，
@@ -44,7 +44,7 @@ def check_true(name, cond, detail=""):
 
 def _table():
     return {
-        "schema": "s35-bridge-check/v1",
+        "schema": "g2-bridge-check/v1",
         "asset": "作品-角色",
         "outfit": "私服",
         "updated": "2026-12-01",
@@ -62,7 +62,7 @@ def _table():
 def _setup(td, table=None):
     ad = Path(td) / "作品-角色"
     ad.mkdir()
-    fp = ad / "S5贴图观感.json"
+    fp = ad / "G2贴图观感.json"
     fp.write_text(json.dumps(table or _table(), ensure_ascii=False, indent=2), encoding="utf-8")
     return ad, fp
 
@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as td:
     vs._asset_file = fake_asset_file
 
     # ── ① suspect：status=partial，verdict 三态原值 + note + 留痕 ──
-    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_seam_slip", "suspect", "领口 3mm 错位")
+    out, code = vs._g2_apply_verdict("作品-角色", "私服", "fv_seam_slip", "suspect", "领口 3mm 错位")
     check("suspect rc", code, 200)
     check("suspect status", out.get("status"), "partial")
     check("suspect verdict", out.get("verdict"), "suspect")
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as td:
     check("verdict_log 留痕", (doc.get("verdict_log") or [{}])[-1].get("state"), "suspect")
 
     # ── ② complete：同项改判后旧说明清掉，status 回 pass ──
-    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_seam_slip", "complete", "")
+    out, code = vs._g2_apply_verdict("作品-角色", "私服", "fv_seam_slip", "complete", "")
     check("complete rc", code, 200)
     doc = json.loads(fp.read_text(encoding="utf-8"))
     row = next(c for c in doc["checks"] if c["id"] == "fv_seam_slip")
@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory() as td:
     check("complete 清旧 note", "verdict_note" not in row, True)
 
     # ── ③ uncertain 也是 partial，但 verdict 可区分 ──
-    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_color_shift", "uncertain", "")
+    out, code = vs._g2_apply_verdict("作品-角色", "私服", "fv_color_shift", "uncertain", "")
     check("uncertain rc", code, 200)
     doc = json.loads(fp.read_text(encoding="utf-8"))
     row = next(c for c in doc["checks"] if c["id"] == "fv_color_shift")
@@ -113,13 +113,13 @@ with tempfile.TemporaryDirectory() as td:
     check("uncertain verdict", row.get("verdict"), "uncertain")
 
     # ── ④ 护栏：非 fv_* / 非法 state / 服装不符 / 无表 ──
-    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fourview", "complete", "")
+    out, code = vs._g2_apply_verdict("作品-角色", "私服", "fourview", "complete", "")
     check("旧 fourview 拒绝 rc", code, 400)
-    out, code = vs._s35_apply_verdict("作品-角色", "私服", "fv_seam_slip", "maybe", "")
+    out, code = vs._g2_apply_verdict("作品-角色", "私服", "fv_seam_slip", "maybe", "")
     check("非法 state rc", code, 400)
-    out, code = vs._s35_apply_verdict("作品-角色", "校服", "fv_seam_slip", "complete", "")
+    out, code = vs._g2_apply_verdict("作品-角色", "校服", "fv_seam_slip", "complete", "")
     check("服装不符 rc", code, 409)
-    out, code = vs._s35_apply_verdict("不存在", "", "fv_seam_slip", "complete", "")
+    out, code = vs._g2_apply_verdict("不存在", "", "fv_seam_slip", "complete", "")
     check("无资产 rc", code, 404)
 
 # ── ⑤ 无表：明确 404，不凭空创建 ──
@@ -128,7 +128,7 @@ with tempfile.TemporaryDirectory() as td:
     ad.mkdir()
     vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
     vs._asset_file = lambda adir, rel: None
-    out, code = vs._s35_apply_verdict("作品-角色", "", "fv_seam_slip", "complete", "")
+    out, code = vs._g2_apply_verdict("作品-角色", "", "fv_seam_slip", "complete", "")
     check("无表 rc", code, 404)
     check_true("无表不落盘", not any(ad.iterdir()))
 
@@ -137,38 +137,22 @@ with tempfile.TemporaryDirectory() as td:
 with tempfile.TemporaryDirectory() as td:
     ad = Path(td) / "rigcheck-assets" / "作品-角色"
     ad.mkdir(parents=True)
-    (ad / "S5贴图观感.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
+    (ad / "G2贴图观感.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
     _old_root = vs.ROOT
     vs.ROOT = Path(td)
     vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
     vs._asset_file = _ORIG_ASSET_FILE      # ⑤ 的 fake 只覆盖临时根，⑥ 要验三根解析
     try:
-        out = vs._asset_aux_json("作品-角色", "S5贴图观感.json")
+        out = vs._asset_aux_json("作品-角色", "G2贴图观感.json")
     finally:
         vs.ROOT = _old_root
     check("跨根读取 exists", out.get("exists"), True)
     check("跨根读取 checks", len(out.get("checks") or []), 4)
     check_true("跨根读取不含错误", "error" not in out, out.get("error"))
 
-# ── ⑦ 旧名兼容：磁盘上只有 S3.5检查.json 时，按新名读要能回落 ──
-with tempfile.TemporaryDirectory() as td:
-    ad = Path(td) / "rigcheck-assets" / "作品-角色"
-    ad.mkdir(parents=True)
-    (ad / "S3.5检查.json").write_text(json.dumps(_table(), ensure_ascii=False), encoding="utf-8")
-    _old_root = vs.ROOT
-    vs.ROOT = Path(td)
-    vs._status_asset = lambda adir: {"dir": "作品-角色"} if adir == "作品-角色" else None
-    vs._asset_file = _ORIG_ASSET_FILE
-    try:
-        out = vs._asset_aux_json("作品-角色", "S5贴图观感.json")
-    finally:
-        vs.ROOT = _old_root
-    check("旧名回落 exists", out.get("exists"), True)
-    check("旧名回落 checks", len(out.get("checks") or []), 4)
-
 if FAILS:
     print("FAIL")
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print(f"PASS（{CHECKS} 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取 + 旧名回落）")
+print(f"PASS（{CHECKS} 项：三态语义 + 只改目标项 + 四类护栏 + 无表不创建 + 跨根读取）")

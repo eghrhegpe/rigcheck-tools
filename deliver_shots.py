@@ -7,7 +7,7 @@
 此前图只在人记得跑 `run.py shots` 时存在，交付那一刻没有留痕，下一轮盘点又退回
 「只有数字、没有图」。
 
-三条硬要求（照 --s3gate auto / --defects auto 同款）：
+三条硬要求（照 --g1gate auto / --defects auto 同款）：
 1. **不拦交付**：渲染失败只落 `error.log` + 打印，返回 ok=False，退出码仍由闸门决定；
 2. **不吃生产台账**：`shot.py` 的 record_hit 会往生产台账追行，
    这里用 `RIGCHECK_SPEC_HITS` 指向临时文件，渲完即弃——2026-12-09 已经踩过

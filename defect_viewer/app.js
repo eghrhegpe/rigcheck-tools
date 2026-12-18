@@ -348,13 +348,13 @@ async function openVariant3D(obj, dir) {
   const nSem = vv.multipart?.summary?.n_parts;
   $('v3dSummary').innerHTML = `<b style="color:var(--tx)">${esc(stemOf(obj))}</b><br>
     ${partTerm('component')} <b title="part_peek 焊 0.1mm 连通块（拓扑壳），不是语义部件">${nParts ?? '—'}</b> · 可疑 <b id="vSumSus" class="sum-link" style="color:${sus == null ? 'var(--dim)' : sus ? '#ff8c42' : '#7bd88f'}">${sus ?? '—'}</b>${calcParts ? '<span style="color:var(--dim)">（未登记，3D 现算）</span>' : ''}<br>
-    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；G2 拆分补全（s4b）节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${((vv.verts ?? D.verts ?? 0)).toLocaleString()}<br>
+    ${partTerm('semantic')} <b id="vSumSem" class="sum-link" role="button" tabindex="0" title="点：跳到分件预期并高亮同号 📦 行（需顶点数对齐）；G2 拆分补全（G2 拆分→补全）节点序，与连通块不同">${nSem ?? '—'}</b>${nSem == null ? '<span style="color:var(--dim)">（未跑 multipart）</span>' : ''} · 顶点 ${((vv.verts ?? D.verts ?? 0)).toLocaleString()}<br>
     ${(() => { const f = D.facing || {};
       return f.error
         ? `<span style="color:#e0a030">朝向判不出（${esc(f.error)}）</span><br>`
         : `面朝 <b>${esc(f.front || '?')}</b>（轴 ${esc(f.axis_confidence || '?')}·符号 ${esc(f.sign_confidence || '?')}）<br>`; })()}
     <span style="color:var(--dim)">读数：obj_three（纯 Python）</span>
-    ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 s3gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
+    ${vv.src_sha ? `<br><span style="color:var(--dim)">源件 sha <code title="测过的字节才算：与 g1gate 过闸/归档件比对">${esc(vv.src_sha)}</code></span>` : ''}`;
   $('vSumSus').onclick = () => setVariantTab('parts');
   const semEl = $('vSumSem');
   if (semEl) {
@@ -732,7 +732,7 @@ function renderVariantLegend() {
     `<br>高度带按${partTerm('component')}重心归一化；跨关节长壳不能整个${partTerm('component')}绑死。`;
   else if (vMode === 'uvdensity') html = sw('#2f6fd0', '低密度（挤）') + sw('#3fae8f', '中位') +
     sw('#e0a44a', '高密度（松）') + '<br>逐三角形 UV面积/3D面积 按顶点聚合，log 归一；蓝=像素被摊薄会糊，橙=像素富余。仅 OBJ 带 vt 的' + partTerm('component') + '有此色。';
-  html += `<div style="color:var(--dim);font-size:10px;margin-top:4px">口径：${partTerm('component')} = 焊 0.1mm 拓扑壳；${partTerm('semantic')} = G2 拆分补全（工具卡 s4b）节点序；${partTerm('binding')} = U1 splitgate。三者数量/件序/判据都不同，不可互称，也不可按件号跨表对读。</div>`;
+  html += `<div style="color:var(--dim);font-size:10px;margin-top:4px">口径：${partTerm('component')} = 焊 0.1mm 拓扑壳；${partTerm('semantic')} = G2 拆分补全（G2 拆分→补全）节点序；${partTerm('binding')} = U1 splitgate。三者数量/件序/判据都不同，不可互称，也不可按件号跨表对读。</div>`;
   el.innerHTML = html;
 }
 
@@ -1262,7 +1262,7 @@ async function renderVariant() {
            <a class="copycmd" title="${cmd}">或复制命令行自己跑</a></div>`;
     const bg = v.registered
       ? `<span class="bg">连通块 <b>${v.n_parts}</b>${v.n_suspect ? ` <span class="warn">可疑 ${v.n_suspect}</span>` : ''}</span>
-         <span class="bg" title="G2 拆分补全（工具卡 s4b）节点序（multipart）；与左侧连通块不是同一口径">语义部件 <b>${v.multipart?.summary?.n_parts ?? '—'}</b></span>
+         <span class="bg" title="G2 拆分补全（G2 拆分→补全）节点序（multipart）；与左侧连通块不是同一口径">语义部件 <b>${v.multipart?.summary?.n_parts ?? '—'}</b></span>
          <span class="bg">v <b>${(v.verts ?? 0).toLocaleString()}</b></span>
          <span class="bg" title="OBJ 多边形行数（四边面记 1）；预算门禁与 3D 页顶带用三角面数，两者不同口径">f <b>${(v.faces ?? 0).toLocaleString()}</b></span>`
       : `<span class="bg warn">未登记</span>`;
@@ -1404,7 +1404,7 @@ async function renderPart() {
     }).length;
     const alignedNote = nAligned
       ? `<span class="ok-tx">${nAligned}/${mpParts.length} 个${partTerm('semantic')}顶点数对齐（可跨表对读）</span>`
-      : `<span style="color:var(--dim)">两侧口径/件数不一致（part_peek ${full.parts?.length ?? '?'} 个${partTerm('component')} vs multipart ${mpParts.length} 个${partTerm('semantic')}）——本表按 G2 拆分补全（s4b）节点序独立展示，不与左表逐行对读</span>`;
+      : `<span style="color:var(--dim)">两侧口径/件数不一致（part_peek ${full.parts?.length ?? '?'} 个${partTerm('component')} vs multipart ${mpParts.length} 个${partTerm('semantic')}）——本表按 G2 拆分补全（G2 拆分→补全）节点序独立展示，不与左表逐行对读</span>`;
     const mpRows = mpParts.map((m, i) => {
       const r = multipartRow(full.parts, mpParts, i);
       const fl = flagChipsHtml(r.flags);
@@ -1414,7 +1414,7 @@ async function renderPart() {
         <td style="text-align:left">${fl || '<span style="color:var(--dim)">—</span>'}</td></tr>`;
     }).join('');
     mpHtml = `<details id="mpBox" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">
-      <summary style="cursor:pointer;font-size:12px;color:#fff">📦 逐${partTerm('semantic')} UV / 贴图（multipart 直读，编号=G2 拆分补全（s4b）节点序）</summary>
+      <summary style="cursor:pointer;font-size:12px;color:#fff">📦 逐${partTerm('semantic')} UV / 贴图（multipart 直读，编号=G2 拆分补全（G2 拆分→补全）节点序）</summary>
       <div style="margin:4px 0;font-size:11px">${multipartSummaryHtml(mp)}</div>
       <div style="margin:2px 0 4px;font-size:10px">${alignedNote}</div>
       <div style="max-height:300px;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px">
@@ -1427,7 +1427,7 @@ async function renderPart() {
     <div class="guide" style="margin-bottom:6px">
       <b style="color:#fff">本页三种「部件」不可互读：</b>
       <b>${partTerm('component')}</b>（左表，焊 0.1mm 拓扑壳，part_peek 原始序）｜
-      <b>${partTerm('semantic')}</b>（下方 📦，G2 拆分补全（s4b）节点序）｜
+      <b>${partTerm('semantic')}</b>（下方 📦，G2 拆分补全（G2 拆分→补全）节点序）｜
       <b>${partTerm('binding')}</b>（U1 splitgate，另页验收）。数量/件序/判据都不同，别按件号跨表对读。</div>
     <div style="color:var(--dim); font-size:11px; margin-bottom:4px">
       ${v.name} ｜ v=${full.verts.toLocaleString()} f=${full.faces.toLocaleString()} ｜ 焊 0.1mm 后 ${full.raw_components} 个${partTerm('component')} ｜ 按处置必要性排序（处置×规模；${partTerm('component')}号=part_peek 原始序，3D 点选同号）</div>
@@ -2290,11 +2290,11 @@ if (apiOK) {
     const oStmt = _srcQ.get('outfit'), gStmt = _srcQ.get('gen');
     const allOutfits = curAsset.outfits || [];
     const pickOutfit = allOutfits.some(o => o.name === oStmt) ? oStmt : null;
-    const s35Name = curAsset.s35_outfit;
-    const s35Pick = !pickOutfit && s35Name
-      && allOutfits.some(o => o.name === s35Name)
-      && visibleGensFor(curAsset, s35Name).length ? s35Name : null;
-    curOutfit = pickOutfit || s35Pick
+    const g2Name = curAsset.g2_outfit;
+    const g2Pick = !pickOutfit && g2Name
+      && allOutfits.some(o => o.name === g2Name)
+      && visibleGensFor(curAsset, g2Name).length ? g2Name : null;
+    curOutfit = pickOutfit || g2Pick
       || allOutfits.find(o => visibleGensFor(curAsset, o.name).length)?.name
       || allOutfits[0]?.name || null;
     const vg = visibleGens();
@@ -3845,7 +3845,7 @@ function snapshot() {
     data_owner: dataOwnership().owner,
     data_foreign: dataOwnership().foreign,
     caliber: 'diagnostic',
-    s35: (window.__S35 && curAsset && window.__S35.asset === curAsset.dir) ? window.__S35 : null,
+    g2: (window.__G2 && curAsset && window.__G2.asset === curAsset.dir) ? window.__G2 : null,
     gate_mm: gate,
     gate_src: gateSrc,
     sel_pose: selPose,

@@ -45,7 +45,7 @@ GitHub Actions 的摘要与 `gate-workspace-*` / `binding-workspace-*` 附件记
 | **朝向** | 导入引擎面朝后，动画全反 | 不靠眼睛猜前后，用骨骼 / GLB 矩阵判 |
 | **骨-网格兼容** | 某根骨头空转，蒙皮没跟上 | 每根 DEF 骨的空骨 / 自身权重顶点最近距离 / 凸包 / 覆盖比。**定位：体检报告，非闸门**——`REVIEW` 由人工摘进 `known_limits`，不阻塞交付 |
 
-最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 [`fit_probe.py`](fit_probe.py) 的 docstring，接入位置见主仓 [`s6-delivery.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/.agents/skills/3d-asset-pipeline/references/s6-delivery.md)。
+最后一项的阈值 `max(60mm, 0.35×骨长)` 按 1.16m 身高标定，换尺度资产必须重标，别把 `--far-mm` 当质量旋钮。细节见 [`fit_probe.py`](fit_probe.py) 的 docstring，接入位置见主仓 [`g4-delivery.md`](https://github.com/eghrhegpe/AI-3d-model-library/blob/master/.agents/skills/3d-asset-pipeline/references/g4-delivery.md)。
 
 ## 快速开始
 

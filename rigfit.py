@@ -23,7 +23,7 @@ def _fmt_ratio(r: float) -> str:
 def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: dict | None = None):
     """OBJ：纯 Python（复用 obj_peek 的解析与焊接模拟）。返回 (rows, verdict)。
 
-    readout 是 s3gate 已算好的共享读数：{"peek": obj_peek.peek(...), "parts": part_peek.analyze(...)}。
+    readout 是 g1gate 已算好的共享读数：{"peek": obj_peek.peek(...), "parts": part_peek.analyze(...)}。
     给了就只消费，不再重复解析；单独跑 rigfit 时可省略，行为与旧版一致。
     """
     from obj_peek import peek
@@ -82,7 +82,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
                           f"边界边 {p['boundary_edges']:,}、非流形边 {p['nonmanifold_edges']}")
 
     # ④ UV（决定 S5 走哪条路；岛数闸门 602/106）
-    # s3gate 已单独出 UV 行，传 skip_uv=True 可省掉重复 parse + 岛数（大 UV 件约 0.8s）。
+    # g1gate 已单独出 UV 行，传 skip_uv=True 可省掉重复 parse + 岛数（大 UV 件约 0.8s）。
     if not _ro.get("skip_uv"):
         if p["uv"] == 0:
             row("WARN", "UV", "0 条 vt（零 UV 生成件）",
@@ -113,7 +113,7 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
             except Exception as e:
                 det += f"；岛数判据异常 {type(e).__name__}"
             row(lvl, "UV", det,
-                "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端 / G2 网页贴图（s5a）" if lvl == "WARN" else "")
+                "岛数超闸门：不做岛选拆件/反投烘贴图（602/106）；贴图走生成端 / G2 网页贴图（G2 网页贴图）" if lvl == "WARN" else "")
     # ⑤ 翻面 / 薄片（400/600 的体检项，绑骨摆动时会暴露）
     if p["flip_edges"] or p["sheet_comps"] or p["neg_vol_comps"]:
         row("WARN", "翻面/薄片",

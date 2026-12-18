@@ -49,7 +49,7 @@
    "status": "PASS",
    "bind": "-",
    "checks": [
-    "s3gate"
+    "g1gate"
    ],
    "glb_sha": null
   },
@@ -97,7 +97,7 @@
    "status": "PASS",
    "bind": "-",
    "checks": [
-    "s3gate"
+    "g1gate"
    ],
    "glb_sha": null
   },

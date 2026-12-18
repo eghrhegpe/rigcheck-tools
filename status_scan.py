@@ -906,7 +906,7 @@ def load_adrs(root: Path) -> list:
 
 
 _CTX_FIELDS = ("data", "files", "ptr_home", "geo", "rig", "kl", "checks",
-               "bound", "upstream", "_s35_outfit", "aj", "_mat", "sm", "objs", "dp", "ev")
+               "bound", "upstream", "_g2_outfit", "aj", "_mat", "sm", "objs", "dp", "ev")
 
 
 class _ScanCtx:
@@ -926,7 +926,7 @@ class _ScanCtx:
         self.geo = self.rig = self.kl = None
         self.checks = None
         self.bound = self.upstream = None
-        self._s35_outfit = None
+        self._g2_outfit = None
         self.aj = self._mat = self.sm = self.objs = self.dp = self.ev = None
 
     def flag(self, level, code, msg):
@@ -948,7 +948,7 @@ def _collect_ledger(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── asset.json ──
     data = None
@@ -1097,7 +1097,7 @@ def _collect_freshness(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 新鲜度：成品比 asset.json 新 = 动过；但动过≠重导 ──
     #    拷贝/备份盘同步会改 mtime 而不改内容，2026-11-29 实测 10 条假警就是这类。
@@ -1179,7 +1179,7 @@ def _collect_judgement(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 判据版本漂移（R39-F1 / docs/738 方案 A）──
     #    同一份字节在判据改了之后会拿到 PASS 与 FAIL 两个结论；而冻结读数里没有规则版本
@@ -1203,7 +1203,7 @@ def _collect_judgement(ctx):
         "deform_pose": ("probe_deform",),
         "anim_probe": ("anim_probe", "glb_probe"),
         # S3 白模总判定（R41-F2）：S4 入口证据，与 glb_gate 同款比对。
-        "s3gate": ("s3gate",),
+        "g1gate": ("g1gate",),
         # `_PART` 角色映射校验器判据版本（part_map.py PART_MAP_REV）。
         "part_map": ("part_map",),
     }
@@ -1306,7 +1306,7 @@ def _collect_judgement(ctx):
                             flag("yellow", "PART_MAP_STALE", f"part_map 源 blend 核对异常: {_e}")
 
     # ── S3 判定未固化（R41-F2）──
-    #    S4 是绑定入口；资产已到 S4/S5 而 checks.s3gate 缺失 = 「S3 已过」只有人记得。
+    #    S4 是绑定入口；资产已到 S4/S5 而 checks.g1gate 缺失 = 「S3 已过」只有人记得。
     #    存量件普遍缺（本机制 2026-12-04 才落地）——黄旗信息位，不是坏件。
     _stage_num = 0
     for _st in [files.get("stage")] + [b.get("stage") for b in
@@ -1315,35 +1315,35 @@ def _collect_judgement(ctx):
         _m = re.search(r"S(\d+)", str(_st or ""))
         if _m:
             _stage_num = max(_stage_num, int(_m.group(1)))
-    if _stage_num >= 4 and not isinstance(_checks.get("s3gate"), dict):
-        flag("yellow", "S3GATE_NOT_FROZEN",
-             "已到 U2+ 但 checks.s3gate 缺失——「G1 白模出口体检已过」没有机器证据，"
-             "U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py s3gate <基准件> "
-             "--json reports\\s3gate\\<件名>.json，再 manifest.py --s3gate 该报告"
+    if _stage_num >= 4 and not isinstance(_checks.get("g1gate"), dict):
+        flag("yellow", "G1GATE_NOT_FROZEN",
+             "已到 U2+ 但 checks.g1gate 缺失——「G1 白模出口体检已过」没有机器证据，"
+             "U2 入口只能靠人记得先跑。补法：python _rigcheck\\run.py g1gate <基准件> "
+             "--json reports\\g1gate\\<件名>.json，再 manifest.py --g1gate 该报告"
              "（存量件普遍缺，属已知历史，不是坏件）")
 
     # ── 贴图观感五项（fv_*）登记状态（R41-F1）──
-    #    S5贴图观感.json（旧名 S3.5检查.json，读侧双认）是人工观感清单的唯一落点
+    #    G2贴图观感.json（人工观感清单唯一落点）是人工观感清单的唯一落点
     #    （docs/204、docs/1007）；此前 deliver/status
     #    完全不读它，观感判据在 S3.5/S5/交付三处各活一次。这里只做信息位（黄旗）：
     #    有文件 → 点名未结清项；没文件且已到 U2+ → 登记缺位（零 UV 特例可忽略）。
-    _s35p = None
+    _g2p = None
     # 资产根枚举走单源（嵌套/平级六仓布局都认 docs/753）；d 是资产目录本身，排在最前保持原语义。
     from rigcheck_util import asset_dir_candidates as _adc, texture_verdict_path, TEXTURE_VERDICT_FILE
     for _base in (d, *(_r / d.name for _r in _adc(root))):
         _hit = texture_verdict_path(_base)
         if _hit is not None:
-            _s35p = _hit
+            _g2p = _hit
             break
-    _s35_outfit = None   # 12-04：卡登记的服装，供前端默认落点对齐（1642 行 _dimensions_for 后校验）
-    if _s35p is not None:
+    _g2_outfit = None   # 12-04：卡登记的服装，供前端默认落点对齐（1642 行 _dimensions_for 后校验）
+    if _g2p is not None:
         try:
-            _s35 = json.loads(_s35p.read_text(encoding="utf-8"))
+            _g2 = json.loads(_g2p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            flag("yellow", "S35_CHECK_BAD", f"{TEXTURE_VERDICT_FILE} 解析失败——贴图观感登记表损坏")
+            flag("yellow", "G2_CHECK_BAD", f"{TEXTURE_VERDICT_FILE} 解析失败——贴图观感登记表损坏")
         else:
-            _s35_outfit = str(_s35.get("outfit") or "").strip() or None
-            _rows = [c for c in (_s35.get("checks") or []) if isinstance(c, dict)]
+            _g2_outfit = str(_g2.get("outfit") or "").strip() or None
+            _rows = [c for c in (_g2.get("checks") or []) if isinstance(c, dict)]
             # 未结清 = status 未 pass 或 verdict 仍是「有嫌疑/不确定」。
             # 后者防手改表把 status 写成 pass、却留着 suspect 的三态（写回端点本身不会产生这种组合）。
             _open = [str(c.get("id") or "?") for c in _rows
@@ -1352,14 +1352,14 @@ def _collect_judgement(ctx):
                           or c.get("verdict") in ("suspect", "uncertain"))]
             _pass = sum(1 for c in _rows if c.get("status") == "pass")
             if _open:
-                flag("yellow", "S35_FV_OPEN",
+                flag("yellow", "G2_FV_OPEN",
                      f"贴图观感五项未结清：{', '.join(_open)}"
                      f"（{TEXTURE_VERDICT_FILE} 共 {_pass}/{len(_rows)} 通过）——观感结论是人工出口，"
                      "交付前逐项问用户并写回对应 fv_* 项")
     elif _stage_num >= 4:
-        flag("yellow", "S35_CHECK_ABSENT",
+        flag("yellow", "G2_CHECK_ABSENT",
              f"已到 U2+ 但资产根无 {TEXTURE_VERDICT_FILE}——贴图观感五项（接缝/颜色/串色/糊/四视图）"
-             "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、s5a-texture-first）")
+             "没有登记处（零 UV/生成端直出贴图特例可忽略；规范 docs/1007、g2-texture-first）")
     ctx.absorb(locals())   # 本段赋值过的共享字段送回 ctx
 
     # 跨段状态回写（拆函数前它们是同一作用域的局部变量）
@@ -1374,7 +1374,7 @@ def _collect_versions(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 绑定成品版本链（排除 .blend1 备份；标出 asset.json 指向的那个）──
     # 多服饰：顶层 绑定成品/ 归 primary_outfit；各服装层 绑定成品/ 单独归该服装，
@@ -1540,7 +1540,7 @@ def _collect_versions(ctx):
             except ValueError:
                 uj_rel = str(uj)
             _glb_rel = (v.get("dir") or f"{d.name}/绑定成品").replace("\\", "/")
-            flag("yellow", "S5_UV_MISSING",
+            flag("yellow", "G2_UV_MISSING",
                  f"G2 贴图件 {v['name']}.glb 无 UV 读数（岛数/texel 闸门未量过该件）："
                  f"python _rigcheck\\glb_uv_peek.py \"{_glb_rel}/{v['name']}.glb\" --json \"{uj_rel}\"")
         elif (_vdir / f"{v['name']}.glb").is_file() and _mt(_vdir / f"{v['name']}.glb") > _mt(uj):
@@ -1559,7 +1559,7 @@ def _collect_inputs(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 输入侧：obj 输入 / 外来 glb ──
     # 不按目录名枚举（命名法还在演进），按「目录里有没有 .obj / .glb」判事实。
@@ -1668,7 +1668,7 @@ def _collect_stages(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 生成侧 G-阶段（ADR-007）：机读真源 = 台账 files.stage_gen（G0–G4）；
     # 未写时从资源区日记（账本在资产目录的老布局=本目录说明.md）的 G 指针兜底读。
@@ -1749,7 +1749,7 @@ def _collect_card(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 台账卡摘要（R13-F6 单一真源）──
     # 这些字段原先由 viewer_serve 读 asset.json 现场注入，等于 status_scan→viewer→app.js
@@ -1860,7 +1860,7 @@ def _collect_reports(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 资产级报告项（R24，docs/703）：三条都不进闸门/不改 status，只把「已固化/已存在」的
     # 读数搬进 status.json 供控制台透出——形变页概览的「骨位体检」「接缝错位」「结构闸门明细」
@@ -1986,7 +1986,7 @@ def _collect_actions(ctx):
     geo, rig, kl = ctx.geo, ctx.rig, ctx.kl
     checks = ctx.checks
     bound, upstream = ctx.bound, ctx.upstream
-    _s35_outfit = ctx._s35_outfit
+    _g2_outfit = ctx._g2_outfit
     aj, _mat, sm, objs, dp, ev = (ctx.aj, ctx._mat, ctx.sm, ctx.objs, ctx.dp, ctx.ev)
     # ── 行动清单（「想重新生成什么」就出自这里）──
     # 素材行动行唯一出口在本段；943 段只留 NOT_DELIVERED 黄旗（docs/725 R33-F1）。
@@ -2031,8 +2031,8 @@ def _collect_actions(ctx):
     rec["outfits"], rec["generations"] = _dimensions_for(d, data, rec)
     # 12-04：S3.5 卡登记的服装带出给前端做默认落点（卡是观感归属权威；默认落错服装会让卡永远空）。
     # 只在它是本资产合法服装时采信——手写 JSON 的死值不能污染前端选择器（同 primary_outfit 死值教训）。
-    if _s35_outfit and any(o.get("name") == _s35_outfit for o in rec["outfits"]):
-        rec["s35_outfit"] = _s35_outfit
+    if _g2_outfit and any(o.get("name") == _g2_outfit for o in rec["outfits"]):
+        rec["g2_outfit"] = _g2_outfit
 
     # ── R33-F3 五态细分（2026-12-02 拍板落地）：显示层派生，不改 asset.json 的 status ──
     # PASS_WITH_LIMITS 语义过载（中间件结构完整 ≠ 可投入游戏）：按 files 块派生 status_class。

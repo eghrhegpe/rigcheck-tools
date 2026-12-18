@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""build_strata.py — 从存量逐件读数生成 s3gate 的分层基线（只读，不重算几何）。
+"""build_strata.py — 从存量逐件读数生成 g1gate 的分层基线（只读，不重算几何）。
 
-产出：_rigcheck/baselines/s3/strata.json（s3gate rev=2 消费）
+产出：_rigcheck/baselines/g1/strata.json（g1gate rev=2 消费）
 
 两条口径（2026-12-08 定）：
 1. **归组粒度是文件级**：一份 `*_parts.json` 折成一条，lineage 由该文件的合计读数派生
    （shells/faces/bnd 求和后判）。件级数字只进 `nm_ratio`/`hole_ratio` 的结点，不单独分线——
    否则一个 tripo 资产里混进的 1 壳 60k 配饰件会被误归混元层，8 件的层被一件就挪走。
 2. **n<30 的层不外推分位**：混元层只有 8 份，P95/P99 与 max 同义。字段照给，另加
-   `small_n`，判词只报 P50/max（s3gate.render 按这个键切）。
+   `small_n`，判词只报 P50/max（g1gate.render 按这个键切）。
 
-用法：python3 _rigcheck/baselines/s3/build_strata.py [--root /home/user/dev/AI-3d-model-library]
+用法：python3 _rigcheck/baselines/g1/build_strata.py [--root /home/user/dev/AI-3d-model-library]
 """
 import argparse
 import glob
@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--root", default="/home/user/dev/AI-3d-model-library")
     a = ap.parse_args()
     root = a.root
-    out_path = os.path.join(root, "_rigcheck/baselines/s3/strata.json")
+    out_path = os.path.join(root, "_rigcheck/baselines/g1/strata.json")
 
     files, parts = [], []
     for p in glob.glob(os.path.join(root, "_rigcheck/reports/part/*/*_parts.json")):

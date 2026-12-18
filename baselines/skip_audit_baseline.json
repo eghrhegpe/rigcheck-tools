@@ -22,7 +22,7 @@
  "tests/test_regression.py::缺账本 asset.json（料不进库）": 1,
  "tests/test_regression.py::账仓快照早于当前生产端；本地跑 run.py status . 后重跑即严查": 1,
  "tests/test_regression.py::账仓无 status.json": 1,
- "tests/test_s3gate_glb.py::缺真实件 {…}": 1,
+ "tests/test_g1gate_glb.py::缺真实件 {…}": 1,
  "tests/test_shell_bbox_match.py::夹具未入库（.{…} 只在本地 .work）：{…}": 1,
  "tests/test_vrm_humanoid.py::交付件不在盘": 1,
  "tests/test_vrm_humanoid.py::交付件不在盘：{…}": 1,

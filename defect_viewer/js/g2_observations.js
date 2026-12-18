@@ -1,4 +1,4 @@
-/* G2 贴图桥卡（内部键 s35）的 AI 观察只是线索，不参与判定；缺项或坏路径直接丢。 */
+/* G2 贴图桥卡（内部键 g2）的 AI 观察只是线索，不参与判定；缺项或坏路径直接丢。 */
 const CHECK_RE = /^fv_[a-z0-9_]+$/;
 const VIEWS = new Set(['front', 'back', 'side', 'q34', 'full']);
 const CONF = new Set(['high', 'medium', 'low', 'unknown']);
@@ -17,7 +17,7 @@ function relPath(raw) {
   return s;
 }
 
-export function normalizeS35Observations(raw) {
+export function normalizeG2Observations(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   for (const item of raw) {
@@ -41,7 +41,7 @@ export function normalizeS35Observations(raw) {
   return out;
 }
 
-export function groupS35Observations(list) {
+export function groupG2Observations(list) {
   if (!Array.isArray(list)) return [];
   const by = new Map();
   for (const o of list) {

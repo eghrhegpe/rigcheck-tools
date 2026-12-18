@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""s3gate 表驱动检查行的约束测试。
+"""g1gate 表驱动检查行的约束测试。
 
 两组同构行（结构层三行 STRUCT_*、逐件健康分级 PART_*）从手写 if/_row 收敛成
 「规格表 + 循环」后，锁住：顺序/代码名/exec 一致、命中优先级不变、输出仍是
@@ -14,16 +14,16 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 
 
 def test_structure_specs_drive_rows():
-    specs = s3gate.STRUCTURE_ROW_SPECS
-    assert s3gate.STRUCT_CODES == tuple(s[0] for s in specs)
-    assert s3gate.STRUCT_CODES == ("STRUCT_PARTS_PRESENT", "STRUCT_HAND_COUNT", "STRUCT_HAND_SPLIT")
+    specs = g1gate.STRUCTURE_ROW_SPECS
+    assert g1gate.STRUCT_CODES == tuple(s[0] for s in specs)
+    assert g1gate.STRUCT_CODES == ("STRUCT_PARTS_PRESENT", "STRUCT_HAND_COUNT", "STRUCT_HAND_SPLIT")
     checks = []
-    s3gate.structure_rows(checks)
-    assert [c["code"] for c in checks] == list(s3gate.STRUCT_CODES)
+    g1gate.structure_rows(checks)
+    assert [c["code"] for c in checks] == list(g1gate.STRUCT_CODES)
     assert [(c["level"], c["exec"]) for c in checks] == [
         ("PASS_WITH_LIMITS", "UNVERIFIED"),
         ("PASS_WITH_LIMITS", "SKIPPED"),
@@ -32,13 +32,13 @@ def test_structure_specs_drive_rows():
 
 
 def test_severity_specs_priority_and_codes():
-    specs = s3gate.SEVERITY_ROW_SPECS
+    specs = g1gate.SEVERITY_ROW_SPECS
     assert [s[0] for s in specs] == ["ERR", "WARN"]
     assert [s[1] for s in specs] == ["PART_SUSPECT", "PART_WARN"]
 
     def rows(parts):
         c = []
-        s3gate._suspect_rows(c, parts)
+        g1gate._suspect_rows(c, parts)
         return c
 
     # ERR 优先于 WARN（同时存在时只出 PART_SUSPECT 一行）
@@ -71,5 +71,5 @@ if __name__ == "__main__":
         except Exception as e:
             print("  FAIL %s: %s: %s" % (name, type(e).__name__, e))
             bad += 1
-    print("s3gate 表 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
+    print("g1gate 表 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

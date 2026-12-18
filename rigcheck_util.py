@@ -74,18 +74,15 @@ def is_reports_under(rel, sub=None):
     return True
 
 
-TEXTURE_VERDICT_FILE = "S5贴图观感.json"
-# 旧名（S3.5 时代的贴图观感表）。读侧双认，写侧只用新名；磁盘迁移见 2026-12-06 批次。
-TEXTURE_VERDICT_LEGACY = ("S3.5检查.json",)
+TEXTURE_VERDICT_FILE = "G2贴图观感.json"
+# 旧 S 前缀文件名已全部迁移到 G2贴图观感.json，不再做旧名回落。
+TEXTURE_VERDICT_LEGACY = ()
 
 
 def texture_verdict_path(base):
-    """资产根下的贴图观感表：新名优先，旧名回落；都没有返回 None。"""
-    for n in (TEXTURE_VERDICT_FILE, *TEXTURE_VERDICT_LEGACY):
-        p = Path(base) / n
-        if p.is_file():
-            return p
-    return None
+    """资产根下的贴图观感表；没有返回 None。"""
+    p = Path(base) / TEXTURE_VERDICT_FILE
+    return p if p.is_file() else None
 
 
 def default_asset_root() -> Path:
@@ -473,9 +470,9 @@ RULE_SOURCES = {
     "probe_deform": ("probe_deform.py", "PROBE_DEFORM_REV"),
     "anim_probe": ("anim_probe.py", "ANIM_PROBE_REV"),
     "glb_probe": ("glb_probe.py", "GLB_PROBE_REV"),
-    # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 s3gate 的 verdict 只进 stdout/--json，
+    # G1 白模出口体检总判定（绑定 U1 入口证据）：R41-F2 前 g1gate 的 verdict 只进 stdout/--json，
     # 固化侧没人消费——绑定 U1 开绑没有机器证据「G1 出口体检已过」。
-    "s3gate": ("s3gate.py", "S3GATE_REV"),
+    "g1gate": ("g1gate.py", "G1GATE_REV"),
     "part_map": ("part_map.py", "PART_MAP_REV"),
     # CLI 机读出口（R41-F2）：budget/rigfit 的 --json 也是共享判词，
     # 阈值一改旧 JSON 的结论同样会悄悄过期，故一并登记版本。
@@ -687,7 +684,7 @@ def keep_posed_positions(poses_out, limit, build):
     return n
 
 
-REV_NAMED_KEYS = ("tool_rev", "defect_rev", "s3gate_rev")
+REV_NAMED_KEYS = ("tool_rev", "defect_rev", "g1gate_rev")
 SRC_SHA_PREFIXES = ("src_sha", "glb_sha256")
 
 
@@ -706,7 +703,7 @@ def judge_readout_fingerprint(d):
     现在的判据：裸 `rev` 必须**成对**出现才能归属——`tool`（自报生产者脚本名，一次性
     脚本的通行写法）或 `glb_sha256`（`glb_uv_peek` 的源指纹键，它及后继都写这个键名）。
     只有 `src_sha` + 裸 `rev` 的读数判 `rev_unattributed`：要它补具名 `tool_rev`，不再
-    拿一个无主的数字换绿。具名键（`tool_rev`/`defect_rev`/`s3gate_rev`）本身即归属，照旧放行。
+    拿一个无主的数字换绿。具名键（`tool_rev`/`defect_rev`/`g1gate_rev`）本身即归属，照旧放行。
     """
     if not isinstance(d, dict):
         return "no_dict", ""
@@ -801,13 +798,13 @@ BIND_STAGES = (
     {
         "id": "U1", "name": "U1 绑定前检查",
         "entry": "已有 asset.json，准备进绑定",
-        "cmds": ["s3gate", "rigfit", "splitgate", "texprobe"],
-        "verdict": "s3gate PASS/PASS_WITH_LIMITS；splitgate SPLIT_PASS；texprobe OK",
-        "exit": "s3gate BLOCKED → 回生成端；SPLIT_FAIL_REGEN（拆不开/破洞/粘连/缺面）→ 回生成端重出、别硬拆；其余 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
+        "cmds": ["g1gate", "rigfit", "splitgate", "texprobe"],
+        "verdict": "g1gate PASS/PASS_WITH_LIMITS；splitgate SPLIT_PASS；texprobe OK",
+        "exit": "g1gate BLOCKED → 回生成端；SPLIT_FAIL_REGEN（拆不开/破洞/粘连/缺面）→ 回生成端重出、别硬拆；其余 FAIL → 按 docs/1003 重拆；贴图 MISSING → 先补贴图",
     },
     {
         "id": "U2a", "name": "U2 绑骨",
-        "entry": "U1 通过（含 checks.s3gate 已登记）",
+        "entry": "U1 通过（含 checks.g1gate 已登记）",
         "cmds": ["skelbuild", "cover", "solid", "limbprobe"],
         "verdict": "隔离后 n>0、cover 达标、solid 包住",
         "exit": "骨偏 → 重排骨；真缺件 → 回生成端（不借件）",

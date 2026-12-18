@@ -4,7 +4,7 @@
     普查（2026-12-02）定案：reports/ 读数落盘最小契约 = src_sha*（源件指纹，sha256 short=16）
     + *rev*（判据版本）双键。已有契约：part_peek(src_sha+tool_rev)、uv_peek(同)、
     obj_diff(src_sha_a/b+tool_rev)、defect/anim_defect(src_sha256+defect_rev)、
-    glb_uv_peek(rev+glb_sha256)、s3gate(src_sha+s3gate_rev)、ref_overlay(tool_version+双 sha)。
+    glb_uv_peek(rev+glb_sha256)、g1gate(src_sha+g1gate_rev)、ref_overlay(tool_version+双 sha)。
 
     名单语义与 reports_root_baseline 同型：**只减不增**——新增读数必须带指纹（toollint
     规则 16 拦），名单内是「判据升级前落盘、重算代价高（Blender 真机 / 108MB 点云）」的存量；
@@ -12,7 +12,7 @@
 """
 
 # 单文件白名单（逐件列，同样只减不增）。规则 16 只管【逐件实读数】四域：
-# parts / _diff_* / uv / defect（+texture/s3gate 前瞻）；聚合台账（selection/provenance/critique）
+# parts / _diff_* / uv / defect（+texture/g1gate 前瞻）；聚合台账（selection/provenance/critique）
 # 与点云料（three/selfint/deform/根级散件/legacy）不在此域。
 FROZEN_FILES = [
     # 2026-12-12 对账：73 → 4。删掉的 69 条里，两类都不该在名单里：

@@ -38,7 +38,7 @@ class TestClaimScope(unittest.TestCase):
     def test_repo_cards_pass(self):
         root = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", ".agents", "skills",
                             "3d-asset-pipeline")
-        for rel in ("SKILL.md", "references/s4a-smart-uv.md", "references/s4b-cloud-split.md"):
+        for rel in ("SKILL.md", "references/g2-smart-uv.md", "references/g2-cloud-split.md"):
             p = os.path.join(root, rel)
             if not os.path.exists(p):
                 self.skipTest(f"{p} 不存在")

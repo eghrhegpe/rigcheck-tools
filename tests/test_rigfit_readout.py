@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_rigfit_readout.py — s3gate 共享 peek/parts 给 rigfit 后，rigfit 判定不变（2026-12-06）"""
+"""test_rigfit_readout.py — g1gate 共享 peek/parts 给 rigfit 后，rigfit 判定不变（2026-12-06）"""
 import math
 import sys
 import tempfile
@@ -79,10 +79,10 @@ fx = joint_loops.face_index([[1, 2, 5, 4], [2, 3, 6, 5],
                              [4, 5, 8, 7], [5, 6, 9, 8]])
 eq("quad_ok 2x2 四格全真", int(fx["quad_ok"].sum()), 4)
 
-src = (HERE / "s3gate.py").read_text(encoding="utf-8")
+src = (HERE / "g1gate.py").read_text(encoding="utf-8")
 for needle in ('"peek": pk', '"parts": pa', '"topo": topo'):
     if needle not in src:
-        FAIL.append(f"s3gate 未把共享读数 {needle} 传给 rigfit")
+        FAIL.append(f"g1gate 未把共享读数 {needle} 传给 rigfit")
 rig = (HERE / "rigfit.py").read_text(encoding="utf-8")
 for needle in ('return_geom=True', 'geom=_geom'):
     if needle not in rig:

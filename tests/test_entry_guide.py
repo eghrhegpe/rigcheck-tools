@@ -36,7 +36,7 @@ class TestEntryGuide(unittest.TestCase):
 
     def test_guide_names_the_three_entry_commands(self):
         out = _run([]).stdout
-        for c in ("s3gate", "prebind", "quickcheck"):
+        for c in ("g1gate", "prebind", "quickcheck"):
             self.assertIn(c, out, f"引导里少了 {c}")
 
     def test_guide_commands_really_exist(self):

@@ -6,7 +6,7 @@
 
 分层：本文件只做 FastMCP 注册（8 工具 + 3 资源 + 1 提示）与参数转发；查询/转调逻辑全在
 `agent/agent_api.py`（纯 Python，无 fastmcp 也能被测试和别的入口复用）。
-为什么不搬进门禁：s3gate / si_cluster 的判词与退出码留在 CLI（run.py）与 pre-commit / CI；
+为什么不搬进门禁：g1gate / si_cluster 的判词与退出码留在 CLI（run.py）与 pre-commit / CI；
 这里只是 AI 的只读查询与出图口。
 """
 from __future__ import annotations
@@ -126,7 +126,7 @@ def build_server():
 
         args 是该子命令的命令行参数串（如 subcmd='brief', args='--asset 特莉波卡'；'symbols', args='mesh_figure --json'）。
         返回 {ok, subcmd, rc, stdout(≤6000 字), stderr?, error?}；status 约 13 s；非白名单子命令报错并列出白名单。
-        门禁（s3gate/gate/deliver 等）不在白名单——它们要退出码与 CI 同步，走 CLI。
+        门禁（g1gate/gate/deliver 等）不在白名单——它们要退出码与 CI 同步，走 CLI。
         """
         return _wrap(run_subcmd, subcmd, args=args)
 

@@ -1,4 +1,4 @@
-"""test_s3_pick.py — 选版指标卡的区分力审计（纯 stdlib，不开 Blender）
+"""test_g1_pick.py — 选版指标卡的区分力审计（纯 stdlib，不开 Blender）
 
 钉的是「指标会不会在该报警的时候报警」——不是「函数能不能跑」。
 
@@ -30,7 +30,7 @@ if str(HERE) not in sys.path:
 import rigcheck_util  # noqa: E402
 
 rigcheck_util.ensure_utf8_stdio()
-import s3_pick  # noqa: E402
+import g1_pick  # noqa: E402
 
 STEPS = 20          # 每条棱柱从 y0 到 y1 分 20 段
 RING = 8            # 每层环 8 个顶点（矩形）
@@ -84,7 +84,7 @@ class TestStructureHardCuts(unittest.TestCase):
     def _st(self, parts):
         with tempfile.TemporaryDirectory() as t:
             path = _mesh(t, parts=parts)
-            return s3_pick.structure_of(path)
+            return g1_pick.structure_of(path)
 
     def test_all_green_when_body_continuous_foot_loose_hand_on_body(self):
         st = self._st([(0.10, 1.00, 0.10, 0.45), (0.00, 0.09, 0.08, 0.06)])
@@ -124,7 +124,7 @@ class TestStructureHardCuts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "m.obj"
             _write_obj(p, verts, faces)
-            st = s3_pick.structure_of(str(p))
+            st = g1_pick.structure_of(str(p))
         self.assertFalse(st["H3_hand_on_body"], "手是另一件壳必须判浮件")
         self.assertTrue(st["H1_body_whole"], "H3 的病不该连坐 H1")
 
@@ -141,18 +141,18 @@ class TestDominance(unittest.TestCase):
         return d
 
     def test_strictly_better_on_one_axis_dominates(self):
-        self.assertTrue(s3_pick.dominated(self._v(), self._v(quad_pct=75.0)))
+        self.assertTrue(g1_pick.dominated(self._v(), self._v(quad_pct=75.0)))
 
     def test_worse_on_one_axis_does_not_dominate(self):
-        self.assertFalse(s3_pick.dominated(self._v(), self._v(quad_pct=75.0, bowtie=12)))
+        self.assertFalse(g1_pick.dominated(self._v(), self._v(quad_pct=75.0, bowtie=12)))
 
     def test_identical_rows_do_not_dominate(self):
-        self.assertFalse(s3_pick.dominated(self._v(), self._v()), "打平不许判成支配")
+        self.assertFalse(g1_pick.dominated(self._v(), self._v()), "打平不许判成支配")
 
     def test_na_axis_is_ignored_not_counted_as_equal(self):
         a = self._v()
         a["same"] = None
-        self.assertTrue(s3_pick.dominated(a, self._v(quad_pct=75.0)))
+        self.assertTrue(g1_pick.dominated(a, self._v(quad_pct=75.0)))
 
 
 class TestTiebreak(unittest.TestCase):
@@ -166,15 +166,15 @@ class TestTiebreak(unittest.TestCase):
 
     def test_first_axis_decides(self):
         rows = [self._row("A", same=200), self._row("B", same=50, quad_pct=60.0)]
-        self.assertEqual(s3_pick._tiebreak(rows), "B", "自卷更少的一版必须先出")
+        self.assertEqual(g1_pick._tiebreak(rows), "B", "自卷更少的一版必须先出")
 
     def test_falls_through_to_later_axis(self):
         rows = [self._row("A", same=50, area_p95=9.0), self._row("B", same=50, area_p95=5.0)]
-        self.assertEqual(s3_pick._tiebreak(rows), "B")
+        self.assertEqual(g1_pick._tiebreak(rows), "B")
 
     def test_fully_tied_reports_undecidable(self):
         rows = [self._row("A"), self._row("B")]
-        self.assertEqual(s3_pick._tiebreak(rows), "无法裁决")
+        self.assertEqual(g1_pick._tiebreak(rows), "无法裁决")
 
 
 class TestMeasureSmoke(unittest.TestCase):
@@ -183,7 +183,7 @@ class TestMeasureSmoke(unittest.TestCase):
     def test_measure_returns_full_row(self):
         with tempfile.TemporaryDirectory() as t:
             p = _mesh(t, parts=[(0.10, 1.00, 0.10, 0.45), (0.00, 0.09, 0.08, 0.06)])
-            m = s3_pick.measure(p)
+            m = g1_pick.measure(p)
         for k in ("stem", "quad_pct", "largest_share", "body_part", "band_parts",
                   "H1_body_whole", "H2_foot_loose", "H3_hand_on_body", "bowtie", "singular"):
             self.assertIn(k, m)
@@ -194,7 +194,7 @@ class TestMeasureSmoke(unittest.TestCase):
         """关节带两列：要么有数（0–1 / 0–1），要么是 None（定位失败）——不许静默变成 0。"""
         with tempfile.TemporaryDirectory() as t:
             p = _mesh(t, parts=[(0.10, 1.00, 0.10, 0.45), (0.00, 0.09, 0.08, 0.06)])
-            m = s3_pick.measure(p)
+            m = g1_pick.measure(p)
         for k in ("joint_quad_min", "joint_thru_min"):
             self.assertIn(k, m)
             v = m[k]

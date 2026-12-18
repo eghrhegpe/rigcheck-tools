@@ -2,7 +2,7 @@
 """mesh_topology.py — OBJ 拓扑读数的一次构建、多处消费（2026-12-06 共享内核）
 
 背景：obj_peek / part_peek / rigfit 原来各自 `load_obj_faces()` + 建边表 + 并查集，
-同一件 1.4MB OBJ 被开 11 次，`s3gate` 2.6s。这里只做**读数**，不新增判据：
+同一件 1.4MB OBJ 被开 11 次，`g1gate` 2.6s。这里只做**读数**，不新增判据：
 
   Topology.build(path) → nv/coords/faces/remap/wf + 原始/焊接两套边表/连通块/体积
 

@@ -1,4 +1,4 @@
-"""test_s3gate_structure.py — 结构层（L1）三行与严格模式的负控（纯 stdlib，不开 Blender）。
+"""test_g1gate_structure.py — 结构层（L1）三行与严格模式的负控（纯 stdlib，不开 Blender）。
 
 钉四件事（2026-12-15，用户点名「手指数没进验收清单」后的落地）：
 1. 默认：三行 STRUCT_* 必须出现，且 exec 是 SKIPPED/UNVERIFIED，level 是 PASS_WITH_LIMITS——
@@ -24,7 +24,7 @@ if str(HERE) not in sys.path:
 
 import rigcheck_util  # noqa: E402
 rigcheck_util.ensure_utf8_stdio()
-import s3gate  # noqa: E402
+import g1gate  # noqa: E402
 
 CUBE = [(-0.05, -0.05, 0.0), (0.05, -0.05, 0.0), (0.05, 0.05, 0.0), (-0.05, 0.05, 0.0),
         (-0.05, -0.05, 1.0), (0.05, -0.05, 1.0), (0.05, 0.05, 1.0), (-0.05, 0.05, 1.0)]
@@ -40,7 +40,7 @@ def _write_cube(path):
 def _run(argv):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = s3gate.main(argv)
+        rc = g1gate.main(argv)
     return rc, buf.getvalue()
 
 
@@ -51,9 +51,9 @@ class StructureLayer(unittest.TestCase):
         _write_cube(self.obj)
 
     def test_rows_present_and_default_not_blocking(self):
-        r = s3gate.gate(self.obj)
-        rows = {c["code"]: c for c in r["checks"] if c["code"] in s3gate.STRUCT_CODES}
-        self.assertEqual(set(rows), set(s3gate.STRUCT_CODES), "结构层三行缺行")
+        r = g1gate.gate(self.obj)
+        rows = {c["code"]: c for c in r["checks"] if c["code"] in g1gate.STRUCT_CODES}
+        self.assertEqual(set(rows), set(g1gate.STRUCT_CODES), "结构层三行缺行")
         for code, c in rows.items():
             self.assertIn(c["exec"], ("SKIPPED", "UNVERIFIED"), f"{code} 不该自称已验过")
             self.assertEqual(c["level"], "PASS_WITH_LIMITS", f"{code} 默认不该阻断存量件")
@@ -74,11 +74,11 @@ class StructureLayer(unittest.TestCase):
         base_rc, _ = _run([self.obj, "--quick"])
         out_json = str(Path(self.tmp) / "r.json")
         rc, _ = _run([self.obj, "--quick", "--require-structure", "--json", out_json,
-                      "--accept-struct", ",".join(s3gate.STRUCT_CODES)])
+                      "--accept-struct", ",".join(g1gate.STRUCT_CODES)])
         self.assertEqual(rc, base_rc)
         r = json.loads(Path(out_json).read_text(encoding="utf-8"))
         self.assertTrue(r.get("structure_required"))
-        self.assertEqual(set(r.get("struct_accepted") or []), set(s3gate.STRUCT_CODES))
+        self.assertEqual(set(r.get("struct_accepted") or []), set(g1gate.STRUCT_CODES))
         self.assertNotEqual(r["verdict"], "BLOCKED")
 
     def test_unknown_accept_code_does_not_pass(self):

@@ -10,8 +10,8 @@
      顺带钉 normal 槽的键名兼容（R42-F4：`normalTexture` 规范名 / `normalMap` 别名）；
   ④ 两个 JSON 都是 UTF-8 + 顶层 dict（write_json 唯一写法），路径可换机。
 
-背景：F2 锐评指「s3gate/rigfit/budget 的 verdict 走 stdout/可选 --json，manifest 与 status 零消费」。
-s3gate 固化已由 test_s3gate_freeze 钉住；本测试补 budget/rigfit 的机读面。
+背景：F2 锐评指「g1gate/rigfit/budget 的 verdict 走 stdout/可选 --json，manifest 与 status 零消费」。
+g1gate 固化已由 test_g1gate_freeze 钉住；本测试补 budget/rigfit 的机读面。
 
 跑法：`python _rigcheck\\test_cli_json.py`（或 `run.py selftest --only cli_json`）
 """

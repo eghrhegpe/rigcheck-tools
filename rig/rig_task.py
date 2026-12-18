@@ -146,9 +146,9 @@ def card(asset_dir: Path, reports: Path | None = None, root: Path | None = None)
             else:
                 blocker.append(f"拆件读数 {sv} 不作数（{why}），需重跑 splitgate 才能进 U2")
             todo.append("python3 _rigcheck/run.py splitgate <blend>   # 六条判据 G1–G6")
-            if not isinstance(checks.get("s3gate"), dict):
-                blocker.append("白模体检证据缺失（checks.s3gate 未登记）")
-                todo.insert(0, "python3 _rigcheck/run.py s3gate <obj|glb> --bind-intent bind --json reports/s3gate/<件名>.json")
+            if not isinstance(checks.get("g1gate"), dict):
+                blocker.append("白模体检证据缺失（checks.g1gate 未登记）")
+                todo.insert(0, "python3 _rigcheck/run.py g1gate <obj|glb> --bind-intent bind --json reports/g1gate/<件名>.json")
             verify.append("splitgate → SPLIT_PASS 后再进 U2 绑骨")
         elif not blends:
             stage = "U2 绑骨"

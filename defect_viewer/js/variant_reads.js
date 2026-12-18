@@ -233,7 +233,7 @@ export function createVariantReads(ctx) {
                   : `<b>没有命中${esc(regenLabel)}的件</b>（负体积/非流形本地修，薄壳属正常）。`}</div>`);
       } else {
         items.push(`<div style="margin-bottom:6px"><b class="ok-tx">${esc(p.name)}</b>：无可疑件（拓扑健康）。
-          下一步按形态分流：G2 贴图——单网格零 UV 走网页展 UV（工具卡 s4a，Save 后导出），拆分件走拆分补全→网页贴图（s4b→s5a；docs/119）。</div>`);
+          下一步按形态分流：G2 贴图——单网格零 UV 走网页展 UV（G2 网页 UV，Save 后导出），拆分件走拆分补全→网页贴图（G2 拆分→补全→网页贴图；docs/119）。</div>`);
       }
     }
     if (per.some(p => p.full?.parts?.some(pt => pt.suspect))) {
@@ -298,7 +298,7 @@ export function createVariantReads(ctx) {
       }
     }
     items.push(`<div style="color:var(--dim); font-size:11px; margin-top:6px; border-top:1px solid var(--line); padding-top:4px">
-      💡 进入绑骨前：贴图由生成端 / G2 网页贴图（s5a）提供；单网格零 UV 走网页展 UV（工具卡 s4a，Save 后导出），拆分件走拆分补全→网页贴图（s4b→s5a；602/730）；贴图要单图集 + 三角面（docs/116）。
+      💡 进入绑骨前：贴图由生成端 / G2 网页贴图（G2 网页贴图）提供；单网格零 UV 走网页展 UV（G2 网页 UV，Save 后导出），拆分件走拆分补全→网页贴图（G2 拆分→补全→网页贴图；602/730）；贴图要单图集 + 三角面（docs/116）。
       本面板只组装探针现成读数，判据全文见 docs/119。</div>`);
     return `<div style="color:#fff; font-size:13px; margin-bottom:4px">🧭 下一步建议（119 口径）</div>${items.join('')}`;
   }

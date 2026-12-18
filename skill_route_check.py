@@ -11,7 +11,7 @@ import re
 import sys
 
 REQUIRED_GATES = 9
-REQUIRED_PHASES = ["S0", "S1", "S2", "S3a", "S3b", "S3c", "S3d", "S4a", "S4b", "S5a", "S5b", "S6"]
+REQUIRED_PHASES = ["S0", "S1", "S2", "S3a", "S3b", "S3c", "S3d", "G2 网页 UV", "G2 拆分→补全", "G2 网页贴图", "G2 本地修补", "S6"]
 REQUIRED_VOICE = ["sampled_hidden", "水密", "强外露", "13 mm", "口径后缀"]
 
 

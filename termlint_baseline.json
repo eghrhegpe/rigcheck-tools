@@ -14,25 +14,25 @@
  ".agents/skills/3d-asset-pipeline/references/head-part-texture.md": {
   "island": 8
  },
- ".agents/skills/3d-asset-pipeline/references/s3-variant-selection.md": {
+ ".agents/skills/3d-asset-pipeline/references/g1-variant-selection.md": {
   "island": 4
  },
- ".agents/skills/3d-asset-pipeline/references/s3-white-model-check.md": {
+ ".agents/skills/3d-asset-pipeline/references/g1-white-model-check.md": {
   "island": 1
  },
- ".agents/skills/3d-asset-pipeline/references/s4a-smart-uv.md": {
+ ".agents/skills/3d-asset-pipeline/references/g2-smart-uv.md": {
   "island": 52
  },
- ".agents/skills/3d-asset-pipeline/references/s4a-uv-area-budget.md": {
+ ".agents/skills/3d-asset-pipeline/references/g2-uv-area-budget.md": {
   "island": 9
  },
- ".agents/skills/3d-asset-pipeline/references/s4b-cloud-split.md": {
+ ".agents/skills/3d-asset-pipeline/references/g2-cloud-split.md": {
   "island": 9
  },
- ".agents/skills/3d-asset-pipeline/references/s5a-texture-first.md": {
+ ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md": {
   "island": 10
  },
- ".agents/skills/3d-asset-pipeline/references/s5b-texture-patch.md": {
+ ".agents/skills/3d-asset-pipeline/references/g2-texture-patch.md": {
   "island": 10
  },
  ".agents/skills/3d-asset-pipeline/references/tutorial-binding-routes.md": {

@@ -154,7 +154,7 @@ FROZEN = frozenset(
     "riglib",
     "rtt_tripo",
     "run",
-    "s3gate",
+    "g1gate",
     "samecheck",
     "scripts_root_baseline",
     "seam_slip",

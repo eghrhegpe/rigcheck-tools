@@ -189,7 +189,7 @@ class TestSiTools(unittest.TestCase):
 
 class TestRunAndEvidence(unittest.TestCase):
     def test_run_whitelist_reject(self):
-        for bad in ("deliver", "gate", "s3gate", "serve"):
+        for bad in ("deliver", "gate", "g1gate", "serve"):
             o = A.run_subcmd(bad)
             self.assertFalse(o["ok"])
             self.assertIn("白名单", o["error"])

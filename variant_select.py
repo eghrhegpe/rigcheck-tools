@@ -55,7 +55,7 @@ FRESH_STATES = ("fresh", "stale", "missing", "unpinned", "rev_skew", "rev_retype
 # 选版早先只吃 part_peek 五项（焊接/碎件类），看不到「深穿」「布线」「结构层」——
 # 而 ADR-016 把顺序定成 P0 结构 → P1 几何 → P2 拓扑 → P3 迁移。这里补三条 sidecar 通道，
 # 目录约定与 part/uv 同级：reports/gate|topo|si/<资产>/<stem>_<suffix>.json。
-SIDECARS = {"gate": ("gate", "_s3gate.json"), "topo": ("topo", "_topoflow.json"),
+SIDECARS = {"gate": ("gate", "_g1gate.json"), "topo": ("topo", "_topoflow.json"),
             "si": ("si", "_si_split.json")}
 
 LAYERS = None      # 延迟绑定（fn 定义在下方），见 _layers()
@@ -131,8 +131,8 @@ def sidecar_load(base: Path, stem: str, suffix: str, src_path=None):
 
 
 def gate_facts(d: dict) -> dict:
-    """从 s3gate JSON 取：verdict / 阻断代码 / 结构层三行的 exec / 结构签收数。"""
-    from s3gate import STRUCT_CODES          # 单源：别在选版里手抄代码表
+    """从 g1gate JSON 取：verdict / 阻断代码 / 结构层三行的 exec / 结构签收数。"""
+    from g1gate import STRUCT_CODES          # 单源：别在选版里手抄代码表
     checks = d.get("checks") or []
     struct = {c.get("code"): c.get("exec") for c in checks if c.get("code") in STRUCT_CODES}
     return {
@@ -167,15 +167,15 @@ STRUCT_KEYS = ("H1_body_whole", "H2_foot_loose", "H3_hand_on_body")
 def structure_facts(src_path):
     """P0 结构连通性（矩阵 L1-08）：H1 身体完整 / H2 脚鞋独立 / H3 手在躯干上。
 
-    **现算，不吃 sidecar**：`s3_pick.structure_of` 是这件事的单一实现（`part_peek` 的
+    **现算，不吃 sidecar**：`g1_pick.structure_of` 是这件事的单一实现（`part_peek` 的
     `vertex_comp` + 四条高度带），盘上这点字节就是证据，谈不上「读数过期」。
     算不出来（源件不在盘 / 探针抛异常）返回 `{"err": ...}`——记「未算」，不记「通过」。
     """
     if not (src_path and Path(src_path).is_file()):
         return {"err": "源件不在盘"}
     try:
-        import s3_pick
-        return s3_pick.structure_of(str(src_path))
+        import g1_pick
+        return g1_pick.structure_of(str(src_path))
     except (OSError, ImportError, KeyError, IndexError, ValueError, TypeError,
             RuntimeError, AttributeError) as exc:
         return {"err": f"{type(exc).__name__}: {exc}"}
@@ -185,7 +185,7 @@ def _k_p0(v):
     """P0：结构硬裁（H1 身体完整 → H2 脚鞋独立 → H3 手在躯干）→ 非自交阻断 → 结构签收数。
 
     顺序理由：H1 断了要焊（腰线撕开不可逆），H2/H3 要人工切件补权重，都在改拓扑之前发生；
-    `s3gate` 的硬阻断（自交以外）同级但更晚（那是网格自身错，修）——所以结构先、阻断后。
+    `g1gate` 的硬阻断（自交以外）同级但更晚（那是网格自身错，修）——所以结构先、阻断后。
     结构算不出来取 INF 沉底（缺读数 ≠ 通过），并在 trace/结论里点名。
     """
     st = v.get("struct_h") or {}
@@ -435,7 +435,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
                 variants[-1]["uv_freshness"] = isl_fresh
                 variants[-1]["uv_islands_basis"] = isl_basis
             src_path = src_full
-            # P0 结构硬裁（L1-08）现算：与 s3_pick 共用一份实现，避免选版与指标卡两套结论
+            # P0 结构硬裁（L1-08）现算：与 g1_pick 共用一份实现，避免选版与指标卡两套结论
             variants[-1]["struct_h"] = structure_facts(src_path)
             sidecar_missing = []
             for kind, (sub, suffix) in SIDECARS.items():
@@ -529,9 +529,9 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         if p0_block:
             why.append("P0 有非自交硬阻断：" + "、".join(p0_block))
         if top.get("gate_verdict") is None:
-            why.append("缺 s3gate 读数（reports/gate/ 无此版），P0 只能按旧口径判")
+            why.append("缺 g1gate 读数（reports/gate/ 无此版），P0 只能按旧口径判")
         elif not top.get("struct"):
-            why.append("s3gate 读数里没有结构层三行（旧 rev 产物）——P0 实际未覆盖，重跑 s3gate 再选")
+            why.append("g1gate 读数里没有结构层三行（旧 rev 产物）——P0 实际未覆盖，重跑 g1gate 再选")
         elif not top.get("struct_signed"):
             why.append("结构层三行未签收（P0 未完成，ADR-016）：" +
                        "、".join(f"{k}={v}" for k, v in sorted(top["struct"].items())))
@@ -541,7 +541,7 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
         else:
             dead = [n for n in STRUCT_KEYS if not sth.get(n)]
             if dead:
-                why.append("P0 结构硬裁未过（L1-08，s3_pick 口径）：" + "、".join(dead)
+                why.append("P0 结构硬裁未过（L1-08，g1_pick 口径）：" + "、".join(dead)
                            + "——按矩阵此版不能当基准版，须先焊/切件再比")
         lack = [k for k in ("si_deep_same", "singular") if top.get(k) is None]
         if lack:

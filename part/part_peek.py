@@ -246,7 +246,7 @@ def analyze(path, vertex_maps=False, topo=None, with_bowtie=True, purpose="chara
       coords         = [(x,y,z) ...] 原始 OBJ 顶点序（1-based → 这里 0-based 列表）
     mesh 可传 load_mesh() 的结果，避免调用方已读取几何时再解析。
     默认 False：parts.json 输出与体积完全不变（新增键只在开关下挂上）。
-    with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。s3gate 不消费该字段，
+    with_bowtie=False：不跑逐顶点蝴蝶结读数（nm_verts 置 None）。g1gate 不消费该字段，
     只为省掉 0.3s；单独跑 part_peek 仍默认 True，输出不变。
     purpose="print" 时按水密口径判级（边界边/非流形一律 ERROR）；默认 character/prop
     把开放薄面（disc/annulus/tube）的边界当合法结构。分级见 severity_of()。

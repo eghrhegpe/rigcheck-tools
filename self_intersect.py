@@ -47,7 +47,7 @@ CELL_FACTOR = 2.0          # 粗筛桶边长 = 中位边长 × 该系数
 MAX_CANDIDATES = 4_000_000 # 同桶候选总对预算：超出即报不完整。
                            # 不是 40 万：90k 面件有 364 万同桶对（其中只 21 万需要精判），
                            # 40 万会把「精判 5.8%」误当成「跑完了」。
-                           # 真正的时间闸门是 s3gate 的 SELF_INTERSECT_MAX_TRI。
+                           # 真正的时间闸门是 g1gate 的 SELF_INTERSECT_MAX_TRI。
 DEFAULT_EPS_REL = 1e-6     # 容差 = 包围盒对角线 × 该系数
 BARY_INSIDE = 0.01         # 交线落点距三角形边界的最小重心距离（低于此算「扎在边上」）
 DEGENERATE_RATIO = 1e-12   # 2*面积/最长边² 低于此视为共线（退化），不参与精判
