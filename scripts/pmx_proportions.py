@@ -7,6 +7,7 @@ MMD 骨架没有"骨长"概念，骨是点。解剖学上有意义的长度用"�
 
 用法: python3 pmx_proportions.py <a.pmx> [b.pmx ...]
 """
+from pathlib import Path
 import struct, sys, os, json, math
 
 HAND = ["手首", "左手首", "右手首", "hand", "Hand"]
@@ -54,7 +55,7 @@ class R:
 
 
 def parse(path):
-    b = open(path, "rb").read()
+    b = Path(path).read_bytes()
     r = R(b)
     if r.take(4) != b"PMX ":
         raise ValueError("not pmx")

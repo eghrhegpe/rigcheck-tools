@@ -6,6 +6,7 @@ tight = face + 头部发帽（hair 壳 bbox_min.y >= 0.83）+ 12 features（面�
 不做高度切分：face/hair 已是同源 9 组拆件；保留四边形与 UV。
 """
 from __future__ import annotations
+from pathlib import Path
 import riglib
 import argparse, hashlib, json, os
 import numpy as np
@@ -39,7 +40,7 @@ def build(mode, outpath):
     V = np.vstack(V_all); VT = np.vstack(VT_all)
     os.makedirs(os.path.dirname(os.path.abspath(outpath)), exist_ok=True)
     n = write_obj(outpath, V, VT, F_all)
-    body = open(outpath, encoding="utf-8").read()
+    body = Path(outpath).read_text(encoding="utf-8")
     hdr = [f'# W0b head_crop ({mode}): face + {"cap" if mode=="tight" else "full"} hair + b1_v2_features(12 shells)',
            '# quads preserved; no material slot, no vn']
     with open(outpath, 'w', encoding="utf-8") as _wf_out:

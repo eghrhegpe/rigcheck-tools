@@ -22,6 +22,7 @@ edges 是真实拓扑边（me.edges）——四边面源不含对角线，viewer
 components = 顶点连通块 id（BFS/并查集），碎块诊断用。
 severity = 该顶点在本次导出的最坏姿态里最大的边长增量(mm)，只覆盖被选中的姿态（top-N），不是全姿态包络。
 """
+from pathlib import Path
 import argparse
 import json
 import os
@@ -285,7 +286,7 @@ def main():
         try:
             fp = bpy.path.abspath(im.filepath_raw) if im.filepath_raw else None
             if fp and os.path.exists(fp):
-                data, ext = open(fp, "rb").read(), os.path.splitext(fp)[1]
+                data, ext = Path(fp).read_bytes(), os.path.splitext(fp)[1]
             elif im.packed_file:
                 data, ext = im.packed_file.data, "." + (im.file_format or "PNG").lower()
             else:

@@ -4,6 +4,7 @@
 
 用法：blender -b -P _rigcheck/verify_delivery.py -- <glb> <sel.txt> <outdir> [TAG=name]
 """
+from pathlib import Path
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
@@ -29,7 +30,7 @@ body = max(meshes, key=lambda o: len(o.data.vertices))
 me = body.data
 mw = body.matrix_world
 gn = group_name_map(body)
-sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
+sel = {int(x) for x in Path(selfile).read_text(encoding="utf-8").split()}
 print("MESHES n=%d total_obj=%d" % (len(meshes), len(bpy.data.objects)))
 print("BONES %d  VERTS %d  VGROUPS %d" % (len(arm.data.bones), len(me.vertices), len(body.vertex_groups)))
 

@@ -11,6 +11,7 @@
   $RIGCHECK_BLENDER -b -P probe_batch10_equiv.py -- /path/rig.glb    # + 骨矩阵
   $RIGCHECK_BLENDER -b -P probe_batch10_equiv.py -- /path/rig.glb --e2e   # + 端到端
 """
+from pathlib import Path
 import hashlib
 import os
 import re
@@ -81,11 +82,11 @@ def probe_matrix(rig_path):
 # ---------- 2) 静态 ----------
 def probe_static():
     for f in ("anim_ik_run.py", "anim_ik_walk.py"):
-        s = open(registry.find_script(ROOT, f), encoding="utf-8").read()
+        s = Path(registry.find_script(ROOT, f)).read_text(encoding="utf-8")
         ck(f"{f} 无本地 wmat 定义", "def wmat(" not in s)
         ck(f"{f} 无 rest_q 尸体", "rest_q" not in s)
         ck(f"{f} 从 core.ik 取 wmat", "bone_world_matrix as wmat" in s)
-    s = open(registry.find_script(ROOT, "viewer_serve.py"), encoding="utf-8").read()
+    s = Path(registry.find_script(ROOT, "viewer_serve.py")).read_text(encoding="utf-8")
     dup = re.findall(r'return fn\(self, req\)\n(?:.*\n){0,4}?\s*_oplog\("404 POST', s)
     ck("viewer_serve 无 return 之后的 404 副本", not dup)
     # 审计器视角

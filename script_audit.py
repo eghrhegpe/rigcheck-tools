@@ -12,6 +12,7 @@
 用法：
     python3 _rigcheck/script_audit.py [--json reports/script_unify.json] [--top 20]
 """
+from pathlib import Path
 import argparse
 import ast
 import hashlib
@@ -141,7 +142,7 @@ def norm_body(node):
 
 
 def analyse(path):
-    src = open(path, encoding="utf-8", errors="replace").read()
+    src = Path(path).read_text(encoding="utf-8", errors="replace")
     info = dict(file=os.path.relpath(path, ROOT), loc=len(src.splitlines()), ok=True)
     try:
         tree = ast.parse(src)
@@ -248,7 +249,7 @@ def main():
     for p in sorted(walk(ROOT)):
         info, funcs = analyse(p)
         try:
-            _src = open(p, encoding="utf-8", errors="replace").read()
+            _src = Path(p).read_text(encoding="utf-8", errors="replace")
         except OSError:
             _src = ""
         if _src:

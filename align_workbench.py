@@ -23,6 +23,7 @@
 
 约定：plate 一律正交、同 ppm、同中心，四张同机位；ppm = 图幅 px / 正交高(m)。
 """
+from pathlib import Path
 import argparse, base64, io, json, os, sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -74,7 +75,7 @@ def _bbox(im, thr=18):
 
 def _uri(path):
     """plate 原样内嵌（PNG 保透明）。"""
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     mime = "image/png" if path.lower().endswith(".png") else "image/jpeg"
     return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode())
 
@@ -151,7 +152,7 @@ def build(cfg_path, out_path, max_ref_h=1400):
     P.setdefault("center_z", 0.0)
     cfg["refs"] = refs
 
-    tpl = open(TPL, encoding="utf-8").read()
+    tpl = Path(TPL).read_text(encoding="utf-8")
     repl = {
         "{{TITLE}}": cfg.get("title", "分件对位工牌·图版"),
         "{{SUBTITLE}}": cfg.get("subtitle", ""),

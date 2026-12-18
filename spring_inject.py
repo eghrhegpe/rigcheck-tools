@@ -11,6 +11,7 @@
     python -m spring_inject <in.vrm.glb> <out.vrm.glb> [--preset soft|mid|stiff]
 """
 from __future__ import annotations
+from pathlib import Path
 
 import argparse
 import json
@@ -34,7 +35,7 @@ PRESETS = {
 
 
 def read_glb(path):
-    b = open(path, "rb").read()
+    b = Path(path).read_bytes()
     if len(b) < 20 or b[:4] != b"glTF":
         raise SystemExit("不是 GLB：%s" % path)
     total = struct.unpack("<I", b[8:12])[0]

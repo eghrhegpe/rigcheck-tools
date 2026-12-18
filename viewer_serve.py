@@ -1,4 +1,5 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
+from pathlib import Path
 
 from proc_io import read_json  # noqa: E402
 import slots
@@ -789,7 +790,7 @@ def tools_index_data(root=None):
     cands = sorted(_glob.glob(os.path.join(root, "docs", "016-*.md")))
     if not cands:
         return {"schema": "tools_index/1", "rows": [], "error": "docs/016 不存在"}
-    text = open(cands[0], encoding="utf-8", errors="ignore").read()
+    text = Path(cands[0]).read_text(encoding="utf-8", errors="ignore")
     m = _re.search(r"<!--\s*auto:tool-index\s*-->(.*?)<!--\s*/auto\s*-->", text, _re.S)
     if not m:
         return {"schema": "tools_index/1", "rows": [], "error": "016 里没有 auto:tool-index 块"}

@@ -10,6 +10,7 @@
 
 用法：python3 probe_verdict_batch2.py
 """
+from pathlib import Path
 import ast
 import json
 import os
@@ -38,7 +39,7 @@ def ck(name, ok, detail=""):
 
 
 def body(path, src=None):
-    src = src if src is not None else open(path, encoding="utf-8").read()
+    src = src if src is not None else Path(path).read_text(encoding="utf-8")
     return ast.parse(src).body
 
 
@@ -106,7 +107,7 @@ def probe_static():
         if old is None:
             ck(f + " 基线可取", False, "git show 失败")
             continue
-        new = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        new = Path(os.path.join(ROOT, f)).read_text(encoding="utf-8")
         ob = [n for n in body(f, old) if not is_added(n)]
         nn = [n for n in body(f, new) if not is_added(n)]
         mo, mn = _Mark(True), _Mark(False)

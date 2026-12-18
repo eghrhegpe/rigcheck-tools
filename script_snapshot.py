@@ -11,6 +11,7 @@
     python3 _rigcheck/script_snapshot.py --check            # 验收（改动后跑，退出码=差异数上限1）
     python3 _rigcheck/script_snapshot.py --check --allow-move
 """
+from pathlib import Path
 import argparse
 import ast
 import hashlib
@@ -63,7 +64,7 @@ def _parse_all():
         if os.path.basename(rel) in ("script_audit.py", "script_snapshot.py"):
             continue
         try:
-            tree = ast.parse(open(p, encoding="utf-8", errors="replace").read())
+            tree = ast.parse(Path(p).read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:
             files[rel] = {"__parse__": "ERR"}
             continue

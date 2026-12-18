@@ -18,6 +18,7 @@
     stdout 里没有现成 `RESULT ` 行
 """
 from __future__ import annotations
+from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core import cli
@@ -81,7 +82,7 @@ def candidates(root):
             p = os.path.join(dirpath, fn)
             rel = os.path.normpath(os.path.join(rel_dir, fn))
             try:
-                src = open(p, encoding="utf-8", errors="replace").read()
+                src = Path(p).read_text(encoding="utf-8", errors="replace")
                 tree = ast.parse(src)
             except SyntaxError:
                 continue

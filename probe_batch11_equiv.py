@@ -11,6 +11,7 @@
   python3 probe_batch11_equiv.py                 # 静态
   $RIGCHECK_BLENDER -b -P probe_batch11_equiv.py -- <rig.glb|blend>   # + 真资产逐元素
 """
+from pathlib import Path
 import os
 import sys
 
@@ -36,11 +37,11 @@ EVAL_FILES = ("clavicle_lab.py", "puff_lab.py", "shape_gate.py")
 
 def probe_static():
     for f in REST_FILES:
-        s = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        s = Path(os.path.join(ROOT, f)).read_text(encoding="utf-8")
         ck(f + " 无 rest 世界坐标字面量", "[[*(" not in s)
         ck(f + " 从 core.eval 取 rest_world_array", "rest_world_array" in s)
     for f in EVAL_FILES:
-        s = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        s = Path(os.path.join(ROOT, f)).read_text(encoding="utf-8")
         ck(f + " verts() 只剩一行委派", "def verts():\n    return vert_array(mesh, world=True)" in s)
         ck(f + " verts 不再自己 to_mesh", "for v in t.vertices" not in s)
 

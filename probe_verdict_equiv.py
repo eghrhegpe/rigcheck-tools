@@ -11,6 +11,7 @@
 
 用法：python3 probe_verdict_equiv.py      （纯 python，不需要 Blender）
 """
+from pathlib import Path
 import json
 import os
 import subprocess
@@ -89,7 +90,7 @@ PROBES = ("probe_batch9_equiv.py", "probe_batch10_equiv.py", "probe_batch11_equi
 
 def probe_migrated():
     for f in PROBES:
-        s = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        s = Path(os.path.join(ROOT, f)).read_text(encoding="utf-8")
         ck(f + " 保留老 VERDICT 行", 'print("VERDICT"' in s)
         ck(f + " 末行由 emit 出", "raise SystemExit(emit(" in s)
     for f in ("probe_batch9_equiv.py", "probe_batch11_equiv.py"):     # 纯 python，能直接跑

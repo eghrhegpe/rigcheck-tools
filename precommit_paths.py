@@ -386,7 +386,8 @@ def _note_once(repo: str, text: str) -> None:
         return
     print(f"[precommit] {text}（此提示每个仓库只打印一次，后续只记 .gate_cache/precommit_path_gate.log）")
     try:
-        open(seen, "w", encoding="utf-8").close()
+        with open(seen, "w", encoding="utf-8"):
+            pass
     except OSError:
         pass
 

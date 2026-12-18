@@ -31,6 +31,7 @@
     除非显式 --expect-face。
 """
 from __future__ import annotations
+from pathlib import Path
 
 import json
 import os
@@ -98,7 +99,7 @@ FACESET_SHA = {"sha16": None, "path": None, "count": 0}
 def _load_faceset(path, expect=None, record=True):
     """读面集清单（[id,...] 或 {"faces":[...]}），校验面数与 sha256。"""
     import hashlib
-    raw = open(path, "rb").read()
+    raw = Path(path).read_bytes()
     data = json.loads(raw.decode("utf-8"))
     ids = data.get("faces") if isinstance(data, dict) else data
     if expect is not None and len(ids) != int(expect):

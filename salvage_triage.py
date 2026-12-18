@@ -22,6 +22,7 @@
 用法：
   python3 salvage_triage.py <dir> [<dir> ...] --md out.md --json out.json [--top 20]
 """
+from pathlib import Path
 import argparse
 import glob
 import json
@@ -48,7 +49,7 @@ def ledger_purposes(ledger_py):
     """读共享区台账：工具名 → 检索串（digest + purpose）。不 import（台账可能在别的解释器里）。"""
     out = {}
     try:
-        src = open(ledger_py, encoding="utf-8").read()
+        src = Path(ledger_py).read_text(encoding="utf-8")
     except OSError:
         return out
     ns = {}
@@ -66,7 +67,7 @@ def ledger_purposes(ledger_py):
 
 
 def scan(path):
-    src = open(path, encoding="utf-8", errors="ignore").read()
+    src = Path(path).read_text(encoding="utf-8", errors="ignore")
     head = "\n".join(src.splitlines()[:40])
     defs = len(re.findall(r"^def ", src, re.M))
     keys = sorted({k for k in KEYWORDS if k in head.lower() or k in src.lower()})

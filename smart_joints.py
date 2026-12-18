@@ -90,7 +90,8 @@ def main():
     if not os.path.isfile(info):
         print(f"[smart_joints] 缺 {info}", file=sys.stderr)
         sys.exit(2)
-    ver = float(open(info, encoding="utf-8").readline().strip().split("=")[1])
+    with open(info, encoding="utf-8") as _wf_in:
+        ver = float(_wf_in.readline().strip().split("=")[1])
     if ver < 1.20:
         print(f"[smart_joints] AI 包版本 {ver} < 1.20", file=sys.stderr)
         sys.exit(2)

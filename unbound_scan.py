@@ -11,6 +11,7 @@
 这里只做人读复核清单，不做硬红闸。
 """
 from __future__ import annotations
+from pathlib import Path
 
 import ast
 import fastast
@@ -71,7 +72,7 @@ def bound_names(tree: ast.AST) -> set[str]:
 
 
 def scan_file(path: str) -> list[tuple[int, str, str]]:
-    src = open(path, encoding="utf-8", errors="ignore").read()
+    src = Path(path).read_text(encoding="utf-8", errors="ignore")
     try:
         tree = fastast.parse(src)
     except SyntaxError as e:

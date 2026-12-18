@@ -159,7 +159,7 @@ def check_names():
     corpus = set()
     for f in glob.glob(str(HERE / "**" / "*.py"), recursive=True) + glob.glob(str(HERE / "reports" / "*.json")):
         try:
-            corpus |= {m.group(1) for m in pat.finditer(open(f, encoding="utf-8", errors="replace").read())}
+            corpus |= {m.group(1) for m in pat.finditer(Path(f).read_text(encoding="utf-8", errors="replace"))}
         except OSError:
             pass
     bn_bad = [n for n in corpus if _ref_basename(n) != u.basename(n)]

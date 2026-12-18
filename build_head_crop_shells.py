@@ -6,6 +6,7 @@ body.obj 是单个全身壳，用 split_head_body 切出上半；再把切件从
 所以 12 个 feature 壳保持原面数，shell_key 可复算。
 """
 from __future__ import annotations
+from pathlib import Path
 import riglib
 import argparse, hashlib, json, os
 import numpy as np
@@ -46,7 +47,7 @@ def build(mode, outpath):
     V=np.vstack(V_all); VT=np.vstack(VT_all)
     os.makedirs(os.path.dirname(os.path.abspath(outpath)),exist_ok=True)
     n=write_obj(outpath,V,VT,F_all)
-    body=open(outpath, encoding="utf-8").read()
+    body=Path(outpath).read_text(encoding="utf-8")
     hdr=[f'# W0b head_crop_shells ({mode}): body_head + face + {mode} hair + b1_v2_features(12 shells)',
          '# body_head transformed back to source axes (x,-z,y); features not cut']
     with open(outpath,'w', encoding="utf-8") as _wf_out:

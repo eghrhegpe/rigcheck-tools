@@ -31,6 +31,7 @@ websocket 连接、cmd/ev/shot/wait、以及 finally 里的 terminate + rmtree�
 需要程序化区分时用 `on_error="dict"` 判 `__error__`，或 `on_error="raise"` 让它直接炸。
 `wait()` 超时若谓词曾抛过 JS 异常，也会补一行诊断（超时 ≠ 业务没达成）。
 """
+from pathlib import Path
 import asyncio
 import base64
 import contextlib
@@ -384,8 +385,9 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
             except Exception as exc:                      # noqa: BLE001
                 body = f"（/api/status 取不到：{exc}）"
             try:
-                lines = [l.rstrip() for l in open(serve_log.name, encoding="utf-8",
-                                                  errors="replace").readlines() if l.strip()]
+                lines = [l.rstrip() for l in Path(serve_log.name)
+                         .read_text(encoding="utf-8", errors="replace")
+                         .splitlines(keepends=True) if l.strip()]
             except Exception:                              # noqa: BLE001
                 lines = ["（serve 日志读不到）"]
             # GitHub 每步只留 10 条注解：把异常末行单独钉一条，其余压成一条，

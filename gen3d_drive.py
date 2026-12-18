@@ -13,6 +13,7 @@
 输出：官方脚本的 JSON 打到 --out-json（默认 stdout）。
 拿到 job_id 后若 POLL_TIMEOUT，用同脚本的 --status 只查原 job，不重新提交。
 """
+from pathlib import Path
 import argparse
 import base64
 import json
@@ -71,7 +72,7 @@ def main():
             if not os.path.isfile(args.ref):
                 print(f"参考图不存在：{args.ref}", file=sys.stderr)
                 sys.exit(2)
-            b64 = base64.b64encode(open(args.ref, "rb").read()).decode()
+            b64 = base64.b64encode(Path(args.ref).read_bytes()).decode()
             argv += ["--image-base64", b64]
         if args.multi_view:
             argv += ["--multi-view", args.multi_view]

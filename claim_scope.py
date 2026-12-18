@@ -13,6 +13,7 @@
 用法：
     python claim_scope.py <file.md> [...]      # 退出码 1 = 有未标注适用条件的断言
 """
+from pathlib import Path
 import argparse
 import os
 import re
@@ -77,7 +78,7 @@ def main(argv=None):
     for f in files:
         issues += check_file(f)
         if a.style:
-            for it in style_issues(open(f, encoding="utf-8").read(), f):
+            for it in style_issues(Path(f).read_text(encoding="utf-8"), f):
                 print(f"STYLE {it['file']}:{it['line']} [{it['term']}] {it['text']}")
     for it in issues:
         print(f"{it['file']}:{it['line']} [{it['term']}] 缺{'/'.join(it['missing'])} → {it['text']}")

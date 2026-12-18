@@ -9,6 +9,7 @@
 
 用法：blender -b -P _rigcheck/skirt_collide_isl.py -- <glb> <sel.txt> [DEG=60] [TAG=name]
 """
+from pathlib import Path
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -39,7 +40,7 @@ gn = {g.index: g.name for g in body.vertex_groups}
 n = len(me.vertices)
 co = [mw @ v.co for v in me.vertices]
 zmin = min(c.z for c in co); H = max(c.z for c in co) - zmin
-sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
+sel = {int(x) for x in Path(selfile).read_text(encoding="utf-8").split()}
 top1 = [None] * n
 for v in me.vertices:
     gs = list(v.groups)

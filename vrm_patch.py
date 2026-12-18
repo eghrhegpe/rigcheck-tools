@@ -8,6 +8,7 @@
 
 用法：python3 _rigcheck/vrm_patch.py <in.glb> <out.vrm.glb> [--name 名称] [--version v17]
 """
+from pathlib import Path
 import json
 import struct
 import sys
@@ -44,7 +45,7 @@ def main():
                 "leftUpperArm", "leftLowerArm", "leftHand",
                 "rightUpperArm", "rightLowerArm", "rightHand"]
 
-    b = open(SRC, "rb").read()
+    b = Path(SRC).read_bytes()
     magic, ver, total = struct.unpack("<III", b[:12])
     assert magic == glbchunk.MAGIC, "不是 GLB"
     js, binchunk = None, None
@@ -107,7 +108,7 @@ def main():
     out_len = glbchunk.write(OUT, js, binchunk or b"", ensure_ascii=False,
                              pad_bin=False, always_bin=False)
     # 自检：回读新文件，确认扩展、必需骨、节点名一一对应
-    rb = open(OUT, "rb").read()
+    rb = Path(OUT).read_bytes()
     L2 = struct.unpack("<I", rb[8:12])[0]
     js2 = None
     for ctype, chunk in glbchunk.iter_chunks(rb[:L2]):

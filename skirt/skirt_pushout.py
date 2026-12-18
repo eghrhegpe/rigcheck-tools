@@ -6,6 +6,7 @@
 
 用法：blender -b -P _rigcheck/skirt_pushout.py -- <glb> <sel.txt> <outdir> [PUSH=0.004] [ITER=2] [TAG=name] [DEG=60]
 """
+from pathlib import Path
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
@@ -35,7 +36,7 @@ body = max([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.verti
 me = body.data
 mw = body.matrix_world
 gn = {g.index: g.name for g in body.vertex_groups}
-sel = {int(x) for x in open(selfile, encoding="utf-8").read().split()}
+sel = {int(x) for x in Path(selfile).read_text(encoding="utf-8").split()}
 cx = sum((mw @ v.co).x for v in me.vertices) / len(me.vertices)
 cy = sum((mw @ v.co).y for v in me.vertices) / len(me.vertices)
 wt = leg_face_weight(me, gn)

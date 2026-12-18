@@ -12,6 +12,7 @@
 
 只做「落件」，不做体检、不改 asset.json——体检结论要人看着读数写回说明.md。
 """
+from pathlib import Path
 import sys
 import argparse
 import io
@@ -76,7 +77,7 @@ def fetch(json_path, out_dir, name):
     # 同步 obj 首行 mtllib，否则 Blender/工具读不到材质
     if obj_name and mtl_name:
         p = os.path.join(out_dir, obj_name)
-        lines = open(p, encoding="utf-8", errors="ignore").read().split("\n")
+        lines = Path(p).read_text(encoding="utf-8", errors="ignore").split("\n")
         for i, ln in enumerate(lines[:10]):
             if ln.startswith("mtllib"):
                 lines[i] = f"mtllib {mtl_name}"

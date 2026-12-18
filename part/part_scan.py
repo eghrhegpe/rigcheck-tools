@@ -5,6 +5,7 @@
 
 用法：python _rigcheck/part_scan.py --list paths.json --out scan.json
 """
+from pathlib import Path
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
@@ -75,7 +76,7 @@ if __name__ == "__main__":
     ap.add_argument("--list", required=True, help="GLB 路径列表（JSON 数组或每行一个）")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    txt = open(a.list, encoding="utf-8").read().strip()
+    txt = Path(a.list).read_text(encoding="utf-8").strip()
     paths = json.loads(txt) if txt.startswith("[") else [l.strip() for l in txt.splitlines() if l.strip()]
     res = [scan(p) for p in paths]
     write_json(a.out, res)

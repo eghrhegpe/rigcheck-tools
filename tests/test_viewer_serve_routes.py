@@ -50,7 +50,7 @@ class TestServeRoutes(unittest.TestCase):
         t0 = time.time()
         while time.time() - t0 < 25:
             try:
-                _get(base + "/api/status", timeout=2)
+                _get(base + "/api/status", timeout=5)
                 return
             except Exception:
                 if cls.proc.poll() is not None:
