@@ -792,11 +792,11 @@ def emit_json(obj, path=None, echo=True):
 # 写清「借谁的证据」，不许把归属挪过来。
 BIND_STAGES = (
     {
-        "id": "S1", "name": "S1 素材",
-        "entry": "生成侧的素材阶段：有生成件或立绘，还没进绑定线",
+        "id": "G0", "name": "G0 参考图",
+        "entry": "生成侧 G0 参考图：已有立绘/生成件，还没进绑定线",
         "cmds": ["where", "genintake", "intake"],
         "verdict": "有无 asset.json",
-        "exit": "生成侧接手（S0–S6）",
+        "exit": "生成侧接手（G0–G4）",
     },
     {
         "id": "U1", "name": "U1 绑定前检查",

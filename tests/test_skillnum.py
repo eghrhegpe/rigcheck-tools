@@ -64,7 +64,7 @@ class SkillNum(unittest.TestCase):
         """单源表必须六个阶段齐全，且每个都有入口/命令/判词/回退四列（docs/817）。"""
         from rigcheck_util import BIND_STAGES
         self.assertEqual([s["id"] for s in BIND_STAGES],
-                         ["S1", "U1", "U2a", "U2b", "U3/U4", "S6"])
+                         ["G0", "U1", "U2a", "U2b", "U3/U4", "S6"])
         for s in BIND_STAGES:
             for k in ("name", "entry", "cmds", "verdict", "exit"):
                 self.assertTrue(s.get(k), f"{s['id']} 缺 {k}")

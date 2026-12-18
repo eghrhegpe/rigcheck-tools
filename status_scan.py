@@ -2160,7 +2160,7 @@ def _split_summary(d, data):
 def _verdict(rec, data):
     """首屏判定：**任何分支都不返回裸 PASS**（2026-12-05 锐评口径）。
 
-    - NOT_DELIVERED        没 asset.json（S1 素材，别用 S3 闸的 PASS 冒充）
+    - NOT_DELIVERED        没 asset.json（G0 参考图，别用 G1 出口体检的 PASS 冒充）
     - BLOCKED              闸门/绑定硬伤
     - S3_PASS / S3_PASS_WITH_LIMITS  指针 <S4：只过了白模闸，还没绑
     - DEFORM_FAIL_KNOWN    已交付但单骨姿态超线（缺陷已登记 ≠ 可用）

@@ -112,7 +112,7 @@ def card(asset_dir: Path, reports: Path | None = None, root: Path | None = None)
     checks = (a or {}).get("checks") or {}
     primary = ((a or {}).get("files") or {}).get("blend")
 
-    stage, blocker, todo, verify = "S1 素材（生成侧）", [], [], []
+    stage, blocker, todo, verify = "G0 参考图（生成侧）", [], [], []
     notes = []
     if not a:
         blocker.append("无 asset.json（还是素材，没进流水线）")

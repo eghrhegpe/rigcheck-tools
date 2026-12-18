@@ -5064,9 +5064,9 @@ def skill_xref_report(root: Path | None = None) -> dict:
     ledger_gaps = [c for c, v in _reach.items() if v is None]
     # ④ 阶段表里写了的子命令，卡里必须提到（2026-12-07 加：G6/G7 加了、`views` 成了
     # 流程默认动作，卡里却都没有 → 用户照卡做就漏掉半条流程）。
-    # S1 属生成侧（3d-asset-pipeline），本卡不覆盖，豁免。
+    # G0 参考图属生成侧（3d-asset-pipeline），本卡不覆盖，豁免。
     from rigcheck_util import BIND_STAGES
-    stage_cmd_missing = sorted({c for s2 in BIND_STAGES if s2["id"] != "S1"
+    stage_cmd_missing = sorted({c for s2 in BIND_STAGES if s2["id"] != "G0"
                                 for c in s2["cmds"] if c not in text})
     roles = [c.get("role") for c in DELIVER_CHAIN]
     deliver_gaps = [] if "split" in roles else ["deliver 链 = %s，不含拆件闸：U1 第 3 步 FAIL 也照交" % "/".join(roles)]
