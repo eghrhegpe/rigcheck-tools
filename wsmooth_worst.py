@@ -8,6 +8,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
+from core.eval import vert_array  # noqa: E402
 from core import cli
 import json
 import sys
@@ -58,12 +59,7 @@ def settle():
 
 def snap(mat):
     settle()
-    dg = bpy.context.evaluated_depsgraph_get()
-    e = mat.evaluated_get(dg)
-    me = e.to_mesh()
-    P = np.array([(e.matrix_world @ v.co)[:] for v in me.vertices])
-    e.to_mesh_clear()
-    return P
+    return vert_array(mat)
 
 for pb in arm.pose.bones:
     pb.matrix_basis = Matrix.Identity(4)

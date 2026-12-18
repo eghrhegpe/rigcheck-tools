@@ -22,7 +22,11 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.eval import evald  # noqa: E402
 
 
 def _args():
@@ -73,10 +77,7 @@ def main() -> int:
                 bw, best = g.weight, g.group
         dom.append(best)
 
-    dg = bpy.context.evaluated_depsgraph_get()
-    oe = body.evaluated_get(dg)
-    me = oe.to_mesh()
-    posed = [oe.matrix_world @ v.co for v in me.vertices]
+    posed = evald(body)
     ratios, seam, short = [], [], 0
     floor = max(1e-9, min_mm / 1000.0)
     for e in body.data.edges:
@@ -109,7 +110,6 @@ def main() -> int:
            "seam_edges": len(seam),
            "seam_max": round(max(seam), 2) if seam else 0,
            "vgroups": len(body.vertex_groups)}
-    oe.to_mesh_clear()
     print("DEFORM " + json.dumps(res, ensure_ascii=False))
     if json_out:
         from pathlib import Path

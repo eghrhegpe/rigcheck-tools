@@ -6,6 +6,7 @@ import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from core.weight import vertex_weight_dict  # noqa: E402
+from core.eval import vert_array  # noqa: E402
 argv=sys.argv[sys.argv.index("--")+1:]
 src=argv[0]; out=argv[1] if len(argv)>1 else None
 bpy.ops.wm.open_mainfile(filepath=src)
@@ -30,14 +31,7 @@ print("PAIRS",len(pairs),"src",len(P0))
 r0=np.array([float(np.linalg.norm(P0[ids.index(a)]-P0[ids.index(b)])) for a,b in pairs]) if pairs else np.array([])
 if len(r0): print("R0_MM p10=%.2f p50=%.2f p90=%.2f max=%.2f"%(np.percentile(r0,10)*1000,np.median(r0)*1000,np.percentile(r0,90)*1000,r0.max()*1000))
 def eval_all():
-    dg=bpy.context.evaluated_depsgraph_get()
-    pos={}
-    for ob in meshes:
-        ev=ob.evaluated_get(dg); me=ev.to_mesh()
-        mw=ev.matrix_world
-        pos[ob.name]=np.array([(mw@v.co)[:] for v in me.vertices])
-        ev.to_mesh_clear()
-    return pos
+    return {ob.name: vert_array(ob) for ob in meshes}
 def setpose(rots):
     for pb in arm.pose.bones: pb.rotation_mode='XYZ'; pb.rotation_euler=(0,0,0); pb.location=(0,0,0)
     for name,ax,deg in rots:

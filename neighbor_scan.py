@@ -5,7 +5,7 @@ from core import cli
 import os
 import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
+from core.eval import vert_array, vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
 from core.weight import weight_vec, group_name_map  # noqa: E402  （唯一实现：core/weight.py）
 """neighbor_scan：抬脚时最差边到底被哪些骨牵动，以及相邻骨在腿段渗透有多深。
@@ -131,11 +131,7 @@ if DROP:
                 for gr, wt in rest:
                     mesh.vertex_groups[gr].add([v.index], wt / tot, 'REPLACE')
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    e = mesh.evaluated_get(dg)
-    m2 = e.to_mesh()
-    AFTER = np.array([(e.matrix_world @ v.co)[:] for v in m2.vertices], dtype=np.float64)
-    e.to_mesh_clear()
+    AFTER = vert_array(mesh)
     l2 = np.linalg.norm(AFTER[eidx[:, 0]] - AFTER[eidx[:, 1]], axis=1)
     inc2 = (l2 - l0) * 1000.0
     print("ABLATE", json.dumps({"drop": DROP, "band": BAND, "side": SIDE,

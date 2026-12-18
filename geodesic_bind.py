@@ -36,6 +36,7 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI �
 
 from riglib import clear_pose, mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 from core.mesh_scan import mesh_dom_scan  # noqa: E402
+from core.eval import vert_array  # noqa: E402
 
 
 def main():
@@ -377,11 +378,7 @@ def main():
         if "--selftest" in sys.argv and not dry:
             def _snap():
                 bpy.context.view_layer.update()
-                ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-                m2 = ev.to_mesh()
-                arr = np.array([(ev.matrix_world @ v.co)[:] for v in m2.vertices])
-                ev.to_mesh_clear()
-                return arr
+                return vert_array(ob)
 
             base = _snap()
             for bname, ang in (("foot_ik.L", 0.04), ("foot_ik.R", 0.04)):

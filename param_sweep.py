@@ -136,11 +136,7 @@ def measure(ob, rest, edges, l0ok, arm, bone, deg, seam=None):
     pose_util.mute(pb)
     pose_util.set_world(pb, "x", deg)
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = ob.evaluated_get(dg)
-    me = ev.to_mesh()
-    P = np.array([v.co[:] for v in me.vertices])
-    ev.to_mesh_clear()
+    P = _vert_array(ob, world=False)
     e = edges[l0ok]
     l0 = np.linalg.norm(rest[e[:, 0]] - rest[e[:, 1]], axis=1)
     l1 = np.linalg.norm(P[e[:, 0]] - P[e[:, 1]], axis=1)
