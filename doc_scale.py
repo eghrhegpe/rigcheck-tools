@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
@@ -27,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
-from proc_io import read_json_dict  # noqa: E402
+from proc_io import read_json_dict, write_json  # noqa: E402
 
 BASELINE_PATH = HERE / "doc_scale_baseline.json"
 LONG_DOC = 1200          # 单篇超长提示线（仅提示，不拦）
@@ -85,8 +84,7 @@ def write_baseline(root: Path) -> int:
         "budget": {"total_lines": tot["total_lines"], "active_lines": tot["active_lines"]},
         "files": files,
     }
-    BASELINE_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
-                             encoding="utf-8")
+    write_json(BASELINE_PATH, data, indent=1, sort_keys=True, newline=True)
     print(f"doc-scale：基线已冻结 → {BASELINE_PATH.name}"
           f"（{tot['files']} 篇 / {tot['total_lines']} 行；现役 {tot['active_lines']} 行）")
     return 0

@@ -14,14 +14,12 @@
 import argparse
 import ast
 import hashlib
-import io
-import json
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 from script_audit import norm_body, walk, ROOT  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 
@@ -146,7 +144,7 @@ def main():
     cur = dict(struct=struct_snapshot(), readout=readout_snapshot(), scope="all" if ALL else "mainchain")
 
     if a.write or not os.path.exists(SNAP):
-        json.dump(cur, io.open(SNAP, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+        write_json(SNAP, cur)
         print("SNAPSHOT_WRITE files=%d funcs=%d readouts=%d" % (
             len(cur["struct"]), sum(len(v) for v in cur["struct"].values()), len(cur["readout"])))
         return

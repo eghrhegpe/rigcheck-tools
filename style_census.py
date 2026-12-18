@@ -11,10 +11,13 @@
 """
 from __future__ import annotations
 
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
+
 import argparse
 import ast
 import hashlib
-import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -252,7 +255,7 @@ def main(argv=None):
         d = census(HERE, recursive=False)
         show("本仓 _rigcheck 根级", d)
     if a.json:
-        Path(a.json).write_text(json.dumps(d, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        write_json(Path(a.json), d, indent=1, default=str)
         print(f"→ {a.json}")
     return 0
 

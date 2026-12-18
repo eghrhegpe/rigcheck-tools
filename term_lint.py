@@ -28,7 +28,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import sys
@@ -37,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from core.docs_scope import corpus_files  # noqa: E402
-from proc_io import read_json_dict  # noqa: E402
+from proc_io import read_json_dict, write_json  # noqa: E402
 
 BASELINE_PATH = HERE / "termlint_baseline.json"
 
@@ -231,8 +230,7 @@ def _check(root: Path) -> int:
 
 def _write_baseline(root: Path) -> int:
     cur = count_corpus(root)
-    BASELINE_PATH.write_text(json.dumps(cur, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
-                             encoding="utf-8")
+    write_json(BASELINE_PATH, cur, indent=1, sort_keys=True, newline=True)
     total = sum(sum(per.values()) for per in cur.values())
     print(f"term-lint：基线已冻结 → {BASELINE_PATH.name}（{len(cur)} 文件 / {total} 处）")
     return 0

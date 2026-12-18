@@ -24,14 +24,13 @@ print+return"性质完全不同。前者是环境边界，后者是**报告里�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, write_json  # noqa: E402
 
 from rigcheck_util import ensure_utf8_stdio
 
 ensure_utf8_stdio()      # 纯 Python 直跑件打印 ✓⚠→ 必须兜底（docs/143）
 
 import ast
-import json
 import re
 import sys
 from datetime import date
@@ -177,8 +176,7 @@ def freeze(rows, path: Path | None = None) -> dict:
         k = f"{r['file']}::{r['reason'][:60]}"
         base[k] = base.get(k, 0) + 1
     p = Path(path or BASELINE)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(base, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(p, base, indent=1, sort_keys=True, newline=True)
     return base
 
 
