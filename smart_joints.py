@@ -25,7 +25,7 @@ import sys
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import read_json  # noqa: E402
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 
 SIDE_SYMMETRIZE = ["shoulder", "wrist", "ankle", "thigh", "knee", "hand_tip", "elbow"]
 
@@ -64,8 +64,7 @@ def run_view(ai_dir, viewpoint, threshold=None):
     if not os.path.isfile(exe):
         print(f"[smart_joints] 缺推理程序: {exe}", file=sys.stderr)
         sys.exit(2)
-    out = subprocess.run([exe, f"{viewpoint}1.jpg"] + ([threshold] if threshold else []),
-                         capture_output=True, text=True, cwd=ai_dir)
+    out = run_capture([exe, f"{viewpoint}1.jpg"] + ([threshold] if threshold else []), cwd=ai_dir)
     kp_file = os.path.join(ai_dir, "inference", f"{viewpoint}1_kp.py")
     if not os.path.isfile(kp_file):
         print(out.stdout[-500:] if out.stdout else "", out.stderr[-500:] if out.stderr else "")

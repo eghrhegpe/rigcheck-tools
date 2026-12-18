@@ -30,7 +30,7 @@ node 依赖解析顺序：`--node-modules` 参数 → 环境变量 `RIGCHECK_SPR
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, run_capture  # noqa: E402
 import glbchunk  # noqa: E402
 
 import argparse
@@ -241,7 +241,7 @@ def run_runtime(
         cmd += ["--all-tips"]
     if verbose:
         print("  $ " + " ".join(cmd), file=sys.stderr)
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = run_capture(cmd)
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip().splitlines()[-12:]
         raise SpringProbeError(

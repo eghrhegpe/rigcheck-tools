@@ -20,7 +20,7 @@ ASYM、FOOT_THIN、KNEE_STIFF。
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
 import argparse
 import json
 import re
@@ -50,7 +50,7 @@ SPARSE_L0_MM = 25.0      # 边长中位超过这个 → 低密度区，mm 口径
 
 def sh(script, *args, timeout=280):
     cmd = [BLENDER, "-b", "--python-exit-code", "1", "--factory-startup", "-P", str(HERE / script), "--", *map(str, args)]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    p = run_capture(cmd, timeout=timeout)
     return p.stdout + p.stderr
 
 

@@ -32,7 +32,7 @@ ROOT = HERE.parent                               # _rigcheck/
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
-from proc_io import read_json, write_json  # noqa: E402
+from proc_io import read_json, write_json, run_capture  # noqa: E402
 
 DEFAULT_PLAN = ROOT / "configs" / "skirt_calib_matrix.json"
 DEFAULT_OUT = ROOT / "baselines" / "skirt_calib_matrix.json"
@@ -189,7 +189,7 @@ def summarize(rows, rest_mm, rest_frame=1):
 
 def _run(blender, cmd, tag, timeout=900):
     with tempfile.TemporaryDirectory() as td:
-        r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=timeout)
+        r = run_capture(cmd, cwd=td, timeout=timeout)
         dep = Path(td) / ("dep_%s.json" % tag)
         if not dep.is_file():
             raise RuntimeError("测量没产出 dep json（rc=%d）：%s" % (

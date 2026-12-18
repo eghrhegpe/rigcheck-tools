@@ -21,7 +21,7 @@
 
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 import hashlib
 import json
 import os
@@ -131,7 +131,7 @@ def _run_split_contract(blend_path, out_json, src=""):
         cmd += ["--src", src]
     base = os.path.join(os.path.dirname(out_json), "01_parts_islands_baseline.json")
     cmd += ["--baseline", base]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = run_capture(cmd)
     crit, verdict, new_isl, lost_isl, rc_class, gate_doc = [], "SKIP", 0, 0, None, {}
     for ln in p.stdout.splitlines():
         if ln.startswith("  D2 孤岛基线"):

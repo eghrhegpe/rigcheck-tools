@@ -19,7 +19,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import argparse
 import json
@@ -54,8 +54,7 @@ def _git_ls(root: Path):
                  ["ls-files", "-z", "--others", "--exclude-standard", "--",
                   "dep_*.json", "dep_*.meta.json"]):
         try:
-            r = subprocess.run(["git", "-C", str(root)] + argv,
-                               capture_output=True, text=True, timeout=30)
+            r = run_capture(["git", "-C", str(root)] + argv, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode != 0:

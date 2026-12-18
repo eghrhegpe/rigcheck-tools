@@ -13,7 +13,7 @@ spec 按资产自动发现，人不需要记 spec 文件名。
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, read_jsonl, write_json  # noqa: E402
+from proc_io import read_json, read_jsonl, write_json, run_capture  # noqa: E402
 import riglib
 
 import argparse
@@ -52,8 +52,7 @@ blender = riglib.blender_bin
 def engine_sha() -> str:
     """CAS 的 engine_ver 三元组之一：引擎代码 git sha（不在仓里时记 unknown）。"""
     try:
-        p = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--short", "HEAD"],
-                           capture_output=True, text=True, timeout=5)
+        p = run_capture(["git", "-C", str(HERE), "rev-parse", "--short", "HEAD"], timeout=5)
         return p.stdout.strip() or "unknown"
     except Exception:
         return "unknown"
@@ -137,7 +136,7 @@ def render_specs(rows, outdir="", size=0, only="", quiet=False) -> tuple:
         last = argv
         if not quiet:
             print(f"render {s['name']} …")
-        p = subprocess.run(argv, capture_output=True, text=True, errors="replace")
+        p = run_capture(argv, errors="replace")
         tail = [ln for ln in (p.stdout or "").splitlines() if ln.startswith(("SHOT_OK", "Error", "Traceback"))]
         if tail:
             print("\n".join(tail[-4:]))

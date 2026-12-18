@@ -15,7 +15,7 @@ switch(src, dst) 在 check(src) 基础上真跑 src 的测试——**不过就�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, run_capture  # noqa: E402
 
 import json
 import subprocess
@@ -37,8 +37,7 @@ def _goal(name, path=None, root=".") -> dict:
 
 
 def _git(root, *args, timeout=60):
-    return subprocess.run(["git", *args], cwd=str(root), capture_output=True,
-                          text=True, timeout=timeout)
+    return run_capture(["git", *args], cwd=str(root), timeout=timeout)
 
 
 def dirty(scope, root=".") -> list:
@@ -61,8 +60,7 @@ def evidence_ok(commit, root=".") -> bool:
 
 
 def run_tests(cmd, root=".", timeout=1800) -> tuple:
-    r = subprocess.run(list(cmd), cwd=str(root), capture_output=True, text=True,
-                       timeout=timeout)
+    r = run_capture(list(cmd), cwd=str(root), timeout=timeout)
     tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-3:]
     return r.returncode == 0, " | ".join(tail)
 

@@ -20,7 +20,7 @@ cd 进 src、-c 引导），跑六件就要重打六次。这里收成一条：
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
-from rigcheck_util import exit_cli  # noqa: E402
+from rigcheck_util import exit_cli, run_capture  # noqa: E402
 import argparse
 import json
 import os
@@ -188,7 +188,7 @@ def run_optcuts(src, dst, upper_bound, uvgami, log=None, protect=None, seam_weig
         cmd = [BLENDER_PY, "-c", boot, "-i", os.path.abspath(src),
                "-o", prefix, "-u", str(upper_bound), "-g"]
     env = dict(os.environ, PYTHONPATH=site, OPENBLAS_NUM_THREADS="1")
-    proc = subprocess.run(cmd, cwd=src_dir, env=env, capture_output=True, text=True)
+    proc = run_capture(cmd, cwd=src_dir, env=env)
     if log:
         with open(log, "w", encoding="utf-8") as _wf_out:
             _wf_out.write(proc.stdout + proc.stderr)
@@ -254,8 +254,7 @@ def blender_script(script, args, blender):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(script)
     try:
-        proc = subprocess.run([blender, "-b", "--python-exit-code", "1", "--python", path, "--", *args],
-                              capture_output=True, text=True)
+        proc = run_capture([blender, "-b", "--python-exit-code", "1", "--python", path, "--", *args])
     finally:
         os.unlink(path)
     if proc.returncode != 0 or "Error:" in proc.stderr:

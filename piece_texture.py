@@ -35,7 +35,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "_rigcheck"))
 import blender_path
-from rigcheck_util import write_json, read_json  # noqa: E402
+from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 BLENDER = blender_path.find()
 # 2026-12-11 改名：原名 `_bpy_piece.py` 被 toollint 当「临时脚本」扣红，
 # 而它是本脚本真正依赖的 Blender 侧内核（有 `piece_texture.py` 调用）——临时的是名字不是文件。
@@ -401,16 +401,16 @@ def main():
         print("EXPORT faces", n, "->", a.out)
 
     elif a.op == "pack":
-        out = subprocess.run([BLENDER, "--python-exit-code", "2", "-b", "-P", BPY, "--", "pack", "--obj", a.obj, "--out", a.out,
-                              "--margin", str(a.margin)], capture_output=True, text=True).stdout
+        out = run_capture([BLENDER, "--python-exit-code", "2", "-b", "-P", BPY, "--", "pack", "--obj", a.obj, "--out", a.out,
+                              "--margin", str(a.margin)]).stdout
         print([l for l in out.splitlines() if l.startswith(("PACK", "Error"))])
 
     elif a.op == "bake":
         bake(a)
 
     elif a.op == "render":
-        out = subprocess.run([BLENDER, "--python-exit-code", "2", "-b", "-P", BPY, "--", "render", "--out", a.out, "--res", str(a.res)] +
-                             sum([["--pair", q] for q in a.pair], []) + ["--view", a.view], capture_output=True, text=True).stdout
+        out = run_capture([BLENDER, "--python-exit-code", "2", "-b", "-P", BPY, "--", "render", "--out", a.out, "--res", str(a.res)] +
+                             sum([["--pair", q] for q in a.pair], []) + ["--view", a.view]).stdout
         print([l for l in out.splitlines() if l.startswith(("RENDER", "Error"))])
 
     elif a.op == "verify":

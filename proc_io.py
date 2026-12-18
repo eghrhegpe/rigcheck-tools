@@ -91,6 +91,22 @@ def argv_after_ddash(argv=None) -> list:
     return a[a.index("--") + 1:] if "--" in a else []
 
 
+def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=None,
+                shell=False, encoding="utf-8", errors="replace", **kwargs):
+    """子进程捕获唯一写法：UTF-8 + errors=replace + capture_output/text。
+
+    返回 subprocess.CompletedProcess；编码口径与 `ensure_utf8_stdio` / `read_json` 一致，
+    避免子进程输出非 UTF-8 字节时在解码处把判词流程打断。
+    """
+    import subprocess
+    if cwd is not None:
+        cwd = os.fspath(cwd)
+    return subprocess.run(
+        argv, capture_output=True, text=True, encoding=encoding, errors=errors,
+        timeout=timeout, cwd=cwd, env=env, check=check, input=input, shell=shell, **kwargs,
+    )
+
+
 def exit_cli(fn, *args, **kwargs):
     """CLI 入口包装：把「跑不完」变成一句提示 + rc=2，永不把崩溃装成判词。
 
