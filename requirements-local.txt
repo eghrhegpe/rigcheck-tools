@@ -12,3 +12,7 @@ playwright>=1.40
 #「第三方 import 未声明 3 处：fastmcp」）。不装也能 import mcp_serve（build_server 内延迟导入）
 # 且测试走 skipTest；CI 不装，所以放 local 不进 ci。
 fastmcp>=2
+# selection_atlas --xcheck pml 的可选外部对拍（12-18 CI 第 24 步 cleanroom 报「第三方 import 未声明
+# 2 处：pymeshlab」）：try/except 延迟导入，缺了只是 RuntimeError 提示「pip install pymeshlab」；
+# 不进 ci——CI 不跑 --xcheck pml，且它是百 MB 级 wheel，属于手动对拍件。
+pymeshlab>=2023.12

@@ -71,7 +71,9 @@ check_true("非法正则给告警", bool(warn))
 check_true("非法正则仍可编译", rx is not None)
 
 # 族目录不是写死名单：任何「顶层目录 + __init__.py」都算（weight/ shot/ 都是后加的）
-_fams = code_index.families(HERE / "_rigcheck" if (HERE / "_rigcheck").is_dir() else HERE)
+# HERE 就是工具仓根；仓内跑工具会产出同名空壳 `_rigcheck/_rigcheck/`（只有 reports），
+# 不能拿它的存在当「当前在主仓根」的判据，否则族目录变 []。直接扫 HERE。
+_fams = code_index.families(HERE)
 check_true("族目录自动发现（含 weight/shot）",
            {"uv", "anim", "weight", "shot"} <= set(_fams), _fams)
 

@@ -28,6 +28,7 @@
   "flowcheck",
   "forensics",
   "freeze",
+  "g1gate",
   "gate",
   "genintake",
   "glb_export",
@@ -72,6 +73,7 @@
   "quickcheck",
   "raw",
   "rebuild-lian",
+  "refintake",
   "refs",
   "relink",
   "repose",
@@ -79,7 +81,6 @@
   "retarget",
   "rigfit",
   "route",
-  "g1gate",
   "section",
   "selftest",
   "serve",
@@ -1213,6 +1214,14 @@
    ]
   },
   {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "g1gate",
+   "flags": [
+    "--g1gate"
+   ]
+  },
+  {
    "action": "_AppendAction",
    "dest": "gen",
    "flags": [
@@ -1306,14 +1315,6 @@
   },
   {
    "action": "_StoreAction",
-   "default": "",
-   "dest": "g1gate",
-   "flags": [
-    "--g1gate"
-   ]
-  },
-  {
-   "action": "_StoreAction",
    "choices": [
     "",
     "auto"
@@ -1372,6 +1373,14 @@
    "dest": "to_step",
    "flags": [
     "--to"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "use_tier",
+   "flags": [
+    "--use-tier"
    ]
   },
   {
@@ -2014,6 +2023,63 @@
    "dest": "write",
    "flags": [
     "--write"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "g1gate": [
+  {
+   "action": "_StoreAction",
+   "default": "",
+   "dest": "accept_struct",
+   "flags": [
+    "--accept-struct"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "choices": [
+    "bind",
+    "static"
+   ],
+   "default": "bind",
+   "dest": "bind_intent",
+   "flags": [
+    "--bind-intent"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "json",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "require_structure",
+   "flags": [
+    "--require-structure"
    ],
    "nargs": 0
   },
@@ -4369,6 +4435,69 @@
    "nargs": 0
   }
  ],
+ "refintake": [
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "accept_mismatch",
+   "flags": [
+    "--accept-mismatch"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "force",
+   "flags": [
+    "--force"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "outfit",
+   "flags": [
+    "--outfit"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": "<root>/rigcheck-assets",
+   "dest": "root",
+   "flags": [
+    "--root"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "dest": "zips",
+   "flags": [
+    "--zip"
+   ],
+   "nargs": "+",
+   "required": true
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
  "refs": [
   {
    "action": "_StoreTrueAction",
@@ -4784,63 +4913,6 @@
    "flags": [
     "--out"
    ]
-  },
-  {
-   "action": "_StoreTrueAction",
-   "const": true,
-   "dest": "verbose",
-   "flags": [
-    "-v",
-    "--verbose"
-   ],
-   "nargs": 0
-  }
- ],
- "g1gate": [
-  {
-   "action": "_StoreAction",
-   "default": "",
-   "dest": "accept_struct",
-   "flags": [
-    "--accept-struct"
-   ]
-  },
-  {
-   "action": "_StoreAction",
-   "choices": [
-    "bind",
-    "static"
-   ],
-   "default": "bind",
-   "dest": "bind_intent",
-   "flags": [
-    "--bind-intent"
-   ]
-  },
-  {
-   "action": "_StoreAction",
-   "dest": "json",
-   "flags": [
-    "--json"
-   ]
-  },
-  {
-   "action": "_StoreTrueAction",
-   "const": true,
-   "dest": "no_cache",
-   "flags": [
-    "--no-cache"
-   ],
-   "nargs": 0
-  },
-  {
-   "action": "_StoreTrueAction",
-   "const": true,
-   "dest": "require_structure",
-   "flags": [
-    "--require-structure"
-   ],
-   "nargs": 0
   },
   {
    "action": "_StoreTrueAction",
@@ -5630,6 +5702,14 @@
     "--strict"
    ],
    "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "full_swap",
+   "dest": "use_tier",
+   "flags": [
+    "--use-tier"
+   ]
   },
   {
    "action": "_StoreTrueAction",

@@ -71,7 +71,7 @@ def _outfit_layers(adir: Path) -> list:
 def _check_landing(root: Path, dst: Path) -> None:
     """落点自检（与 genintake._check_landing 同口径）：只认资源区仓 + 验 ignore。"""
     def _git(args, cwd):
-        return riglib.git_run(cwd, *args)
+        return riglib.git_triplet(cwd, *args)
 
     rc, top, err = _git(["rev-parse", "--show-toplevel"], root)
     if rc != 0:
@@ -99,7 +99,7 @@ def _is_tracked(repo: Path, p: Path) -> bool:
         rel = p.relative_to(repo)
     except ValueError:
         return False
-    rc, out, _ = riglib.git_run(repo, "ls-files", "--", rel.as_posix())
+    rc, out, _ = riglib.git_triplet(repo, "ls-files", "--", rel.as_posix())
     return rc == 0 and bool(out.strip())
 
 
@@ -341,7 +341,7 @@ def run(a) -> int:
                          "multiview_N 按官方键序 0–3，T-pose 用 upscaled_* 名；改名后再来。")
     if not mapping:
         raise SystemExit("[refintake] 没有可入库的视图（multiview_N 或 upscaled_* 都没有）")
-    rc, top, _ = riglib.git_run(root, "rev-parse", "--show-toplevel")
+    rc, top, _ = riglib.git_triplet(root, "rev-parse", "--show-toplevel")
     repo = Path(top).resolve() if rc == 0 else adir
     # 落点自检（资源区 + ignore）
     _check_landing(root, adir / outfit / slots.REF)

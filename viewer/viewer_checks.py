@@ -25,6 +25,9 @@ _RE_PY_ROUTE = re.compile(r"""p == ["']/api/([a-z0-9\-]+)["']""")
 # 12-05 把 8 个 POST 端点搬进 `_POST_ROUTES` 字典派发后，只扫 `p == '/api/x'` 的旧正则
 # 会把它们全判成「前端调用但后端没有」——契约闸自己先瞎了。字典键 + `_post_*` 值一起认。
 _RE_PY_ROUTE_DICT = re.compile(r"""["']/api/([a-z0-9\-]+)["']\s*:\s*_post_""")
+# 12-18：GET 端点也搬进 `_GET_ROUTES` 字典（a107c155 表驱动收敛），值是字符串 `'_get_xxx'`；
+# 只认 `p == '/api/x'` 会把 15 个 GET 端点全判成「后端无此端点」。字典键 + `'_get_*'` 值一起认。
+_RE_PY_ROUTE_GET_DICT = re.compile(r"""["']/api/([a-z0-9\-]+)["']\s*:\s*["']_get_""")
 _RE_TESTID = re.compile(r"""data-testid=["']([^"']+)["']|setAttribute\(\s*['"]data-testid['"]\s*,\s*['"]([^"']+)['"]""")
 _RE_URLPARAM = re.compile(r"""\b[qp]\.(?:get|set|delete)\(['"]([a-z_]+)['"]""")
 
@@ -61,7 +64,8 @@ def _run_viewer_contract() -> int:
         return 0
     used = set(_RE_JS_FETCH.findall(js_all)) | set(_RE_JS_API_LITERAL.findall(js_all))
     pytext = py.read_text(encoding="utf-8", errors="replace")
-    impl = set(_RE_PY_ROUTE.findall(pytext)) | set(_RE_PY_ROUTE_DICT.findall(pytext))
+    impl = (set(_RE_PY_ROUTE.findall(pytext)) | set(_RE_PY_ROUTE_DICT.findall(pytext))
+            | set(_RE_PY_ROUTE_GET_DICT.findall(pytext)))
     missing = sorted(used - impl)
     idle = sorted(impl - used)
     print(f"  前端 fetch {len(used)} 个 /api/*，后端实现 {len(impl)} 个")

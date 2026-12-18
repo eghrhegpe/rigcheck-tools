@@ -17,7 +17,7 @@ export const when = t => {
 };
 
 export function normalizeD(d) {
-  d.poses = d.poses || [];            // 缺 poses 键的旧/坏数据归一化，防 TypeError 白屏
+  d.poses = d.poses || [];            // 缺 poses 旧/坏数据归一化，防 TypeError 白屏
   for (const k of ['positions', 'triangles', 'edges', 'uvs', 'severity', 'components', 'textures']) {
     if (d[k] == null) d[k] = [];
   }

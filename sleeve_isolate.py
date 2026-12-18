@@ -23,7 +23,7 @@ import bpy
 from core.weight import group_name_map  # noqa: E402
 from core.geom import seg_dist as _dist  # noqa: E402  （唯一实现：core/geom.py）
 from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
-from core.weight_smooth import neighbor_avg_blend  # noqa: E402
+from core.weight_blend import neighbor_avg_blend  # noqa: E402
 from riglib import pick_biggest_mesh  # noqa: E402
 from mesh.mesh_topo import component_labels
 

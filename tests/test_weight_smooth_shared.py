@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from core.weight_smooth import laplacian_smooth, neighbor_avg_blend, neighbor_blend_weights, rewrite_vertex_weights, write_vertex_weight_map  # noqa: E402
+from core.weight_blend import laplacian_smooth, neighbor_avg_blend, neighbor_blend_weights, rewrite_vertex_weights, write_vertex_weight_map  # noqa: E402
 
 
 def test_smooth_one_iteration_and_allow_filter():

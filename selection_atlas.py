@@ -370,7 +370,7 @@ def compute_topology(V, faces):
         fcat[qi[warp > 30]] = 1
         fcat[qi[warp > 60]] = 2
         fcat[qi[warp > 90]] = 3
-        fcat[qi[sj < 0]] = 4
+        fcat[qi[np.less(sj, 0)]] = 4
         fcat[qi[bt]] = 5
     st["verdict"] = "PASS" if (st["bowtie"] == 0 and st["flipped"] == 0) else "FAIL"
     return st, fcat

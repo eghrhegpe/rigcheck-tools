@@ -459,7 +459,7 @@ def _resolve_out_ptr(raw):
 
 
 def _part_map_check_block(glb, map_ptr, out_path):
-    """deliver 固化前校验 `files.part_map` 侧车；不一致直接 rc=2 拒绝落盘。
+    """deliver 固化前校验 `files.part_map` 侧车；不一致时拒判（rc=2 中断，不落盘）。
 
     映射表绑定 glb_sha256 与 declared_ids。重导 GLB 后忘记核对映射，若静默通过，
     下游会按旧 ID→role 选错件；这里把「陈旧/损坏映射」挡在台账落盘之前。

@@ -1,4 +1,4 @@
-/* G2 贴图桥卡（内部键 g2）的 AI 观察只是线索，不参与判定；缺项或坏路径直接丢。 */
+/* G2 贴图桥卡（内部键 g2）：AI 观察只作线索不参与判定；缺项/坏路径即丢。 */
 const CHECK_RE = /^fv_[a-z0-9_]+$/;
 const VIEWS = new Set(['front', 'back', 'side', 'q34', 'full']);
 const CONF = new Set(['high', 'medium', 'low', 'unknown']);
@@ -36,7 +36,7 @@ export function normalizeG2Observations(raw) {
       confidence,
       evidence: relPath(item.evidence),
     });
-    if (out.length >= 12) break;   // 防止一张表把面板刷爆
+    if (out.length >= 12) break;   // 防刷屏
   }
   return out;
 }

@@ -19,7 +19,7 @@ import bpy
 from core.weight import group_index_map  # noqa: E402
 from core.axis_scene import load_axis_scene
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
-from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
+from core.weight_blend import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
 from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
 import numpy as np
 

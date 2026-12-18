@@ -109,7 +109,7 @@ else:
 if not names:
     # 空集守卫：像 lian_walkik 那种一个 SKIRT-* 都不命中的资产，必须当场拦下。
     # 不能输出任何 ZERO| 行（那会被下游当成「跑过了」），也不能落 PASSED。
-    print("NO_MEASURE|%s|scope=%s|%s|hit=0|空集合不是通过" % (TAG, scope_mode, SCOPE_RULE))
+    print("NO_MEASURE|%s|scope=%s|tested=0|hit=0|%s|空集合不是通过" % (TAG, scope_mode, SCOPE_RULE))
     raise SystemExit(4)
 
 print("ZERO|%s|SCOPE|%s|n=%d|%s" % (TAG, scope_mode, len(names), ",".join(names)))
@@ -198,7 +198,7 @@ for name in names:
 
 if tested == 0:
     # 显式名单全部对不上：同样是未判，不能落 PASSED，也不发 ZERO|RESULT 假灯
-    print("NO_MEASURE|%s|scope=%s|%s|hit=0|名单里的对象都不存在" % (TAG, scope_mode, OPTS["--objs"]))
+    print("NO_MEASURE|%s|scope=%s|tested=0|hit=0|%s|名单里的对象都不存在" % (TAG, scope_mode, OPTS["--objs"]))
     raise SystemExit(4)
 print("ZERO|%s|RESULT|%s|tested=%d|status=%s" % (TAG, overall, tested, STATUS))
 

@@ -5,7 +5,9 @@
 等于门禁对一个「什么都没测」的场景放行。
 
 复现与验证都用莲-常服 v20（该文件只有 tripo_part_0，没有 tripo_part_7/4）：
-  a) 默认 --objs → 全 SKIP → 期望 rc=4 + NO_MEASURE + tested=0
+  a) --objs tripo_part_7,tripo_part_4 → 全 SKIP → 期望 rc=4 + NO_MEASURE + tested=0
+     （`--objs` 默认已改为 auto：按 SKIRT-* 顶点组选，v20 会选中 tripo_part_0，
+     所以测「全对不上」要显式给不存在的名单）
   b) --objs tripo_part_0 → tested=1 → 期望 rc=0（守卫不能误伤正常对象）
 """
 import subprocess
@@ -40,7 +42,7 @@ class ZeroCrossNoMeasure(unittest.TestCase):
         )
 
     def test_all_skip_is_no_measure_and_rc4(self):
-        r = self._run([])
+        r = self._run(["--objs", "tripo_part_7,tripo_part_4"])
         self.assertEqual(r.returncode, 4, r.stdout[-1200:] + r.stderr[-1200:])
         self.assertIn("NO_MEASURE", r.stdout)
         self.assertIn("tested=0", r.stdout)

@@ -234,8 +234,8 @@ def main(argv):
                 del report[key]
         verdict, reasons = "ERROR", [str(exc)]
     report.update(verdict=verdict, reasons=reasons, rc=RC[verdict])
-    (work / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False),
-                                      encoding="utf-8")
+    from proc_io import write_json  # noqa: E402
+    write_json(work / "report.json", report, indent=2)
     print("RESULT", json.dumps(dict(verdict=verdict, rc=RC[verdict], report=str(work / "report.json"))))
     return RC[verdict]
 

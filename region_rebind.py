@@ -65,7 +65,7 @@ from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.geom import seg_dist  # noqa: E402  （唯一实现在 core/geom.py；原本地副本已删）
 from core.mesh_scan import mesh_adjacency  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
-from core.weight_smooth import neighbor_avg_blend  # noqa: E402
+from core.weight_blend import neighbor_avg_blend  # noqa: E402
 
 
 def dom_bone(ob, groups_by_index):

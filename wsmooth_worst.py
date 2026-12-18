@@ -12,7 +12,7 @@ from core.scene_boot import open_rig_scene  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402
 from core.eval import vert_array  # noqa: E402
 from core.mesh_scan import edge_adjacency, mesh_edges  # noqa: E402
-from core.weight_smooth import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
+from core.weight_blend import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
 from core import cli
 import json
 import sys

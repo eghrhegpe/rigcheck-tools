@@ -41,7 +41,7 @@ def _mk_image(path: Path, color=(200, 50, 50), cx=512, size=1024):
 
 
 def _git(repo: Path, *args):
-    riglib.git_run(repo, *args)
+    riglib.git_triplet(repo, *args)
 
 
 class _Base(unittest.TestCase):

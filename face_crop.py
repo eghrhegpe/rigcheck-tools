@@ -109,7 +109,6 @@ def main():
 
     face_px = int(mask.sum())
     import hashlib
-    import os, sys
     from riglib import sha256_file
     def sha16(path):
         return sha256_file(path, 16)   # 唯一实现：riglib.sha256_file

@@ -59,6 +59,9 @@ EXPLICIT = {
     "SYNTAX": "ERROR",
     # —— 工具拒绝执行（fail-closed）——
     "GUARD_BLOCKED": "ERROR", "REFUSED": "ERROR",
+    # —— 拆件闸按用途分档（rev4）：fixed_outfit 档不要求拆件形态，绑定/形变绿即放行；
+    # 与 status_scan 的 PASS_TIER_NA 同口径归 PASS（不是「拆件合格」，也不是没判）——
+    "SPLIT_NA_TIER": "PASS",
 }
 
 # 顺序有意义：先长前缀，再短前缀

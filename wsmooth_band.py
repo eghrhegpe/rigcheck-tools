@@ -11,7 +11,7 @@ from core.scene_boot import open_rig_scene  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
 from core.weight import best_weighted_mesh, group_index_map
-from core.weight_smooth import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
+from core.weight_blend import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
 from core.mesh_scan import mesh_adjacency  # noqa: E402
 import json
 import sys
