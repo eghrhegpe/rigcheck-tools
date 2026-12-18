@@ -84,7 +84,7 @@ DEFAULT_HEAVY = (
 # 这是「性能断言与并行不兼容」的分类，不是「它红了所以躲开它」。
 WALLCLOCK_TESTS = ("test_uv_gutter_resolution.py",)
 sys.path.insert(0, str(ROOT))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, read_json  # noqa: E402
 
 
 def _load(path):
@@ -689,7 +689,7 @@ def main():
 
     base = {"slow": list(DEFAULT_SLOW), "known_fail": list(DEFAULT_KNOWN)}
     if BASELINE.exists():
-        base.update(json.loads(BASELINE.read_text(encoding="utf-8")))
+        base.update(read_json(BASELINE))
     slow = set(base.get("slow") or [])
     known = set(base.get("known_fail") or [])
     if a.fast or a.quick:

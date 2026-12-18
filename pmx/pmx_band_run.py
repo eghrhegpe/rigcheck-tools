@@ -13,6 +13,9 @@
   python _rigcheck/pmx_band_run.py            # 全 20 件
   python _rigcheck/pmx_band_run.py --limit 2  # 先试 2 件
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 import json
 import subprocess
 import sys
@@ -34,7 +37,7 @@ TIMEOUT_PROBE = 600
 
 def load_manifest():
     if MANIFEST.exists():
-        return json.loads(MANIFEST.read_text(encoding="utf-8"))
+        return read_json(MANIFEST)
     return {"generated": time.strftime("%F %T"), "items": {}}
 
 
@@ -93,7 +96,7 @@ def one(it, m):
             rec.update(status="probe_fail", err=(p2.stderr or "")[-400:],
                        secs=round(time.time() - t0, 1))
             return
-        r = json.loads(probe_out.read_text(encoding="utf-8"))
+        r = read_json(probe_out)
         rec["probe"] = {
             "height_m": r.get("height_m"), "gate_mm": r.get("gate_mm"),
             "bones_deform": r.get("bones_deform"), "poses_run": r.get("poses_run"),
@@ -162,7 +165,7 @@ def main(argv=None):
     limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 0
     TMP.mkdir(exist_ok=True)
     OUTDIR.mkdir(exist_ok=True)
-    items = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    items = read_json(SAMPLE)
     if limit:
         items = items[:limit]
     m = load_manifest()

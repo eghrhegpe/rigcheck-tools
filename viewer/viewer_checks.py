@@ -1,5 +1,8 @@
 """查看器静态契约、JS 测试和 TypeScript 检查。"""
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -305,7 +308,7 @@ def _run_viewer_ai_contract() -> int:
         print("[SKIP] 查看器契约文件缺失（contract.json / index.html / app.js）")
         return 0
     try:
-        c = json.loads(cpath.read_text(encoding="utf-8"))
+        c = read_json(cpath)
     except Exception as e:
         print(f"  × contract.json 解析失败：{e}")
         return 1
@@ -421,7 +424,7 @@ def _run_viewer_a11y_contract() -> int:
         print("[SKIP] 查看器无障碍契约文件缺失（contract.json / index.html / app.js）")
         return 0
     try:
-        c = json.loads(cpath.read_text(encoding="utf-8"))
+        c = read_json(cpath)
     except Exception as e:
         print(f"  × contract.json 解析失败：{e}")
         return 1

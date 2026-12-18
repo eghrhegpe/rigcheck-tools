@@ -131,7 +131,7 @@ def cmd_budget(a) -> int:
     tier = BUDGET_TIERS[a.tier]
     rows, bad = [], 0
     for f in files:
-        j = json.loads(f.read_text(encoding="utf-8"))
+        j = read_json(f)
         g, r = j.get("geometry", {}), j.get("rig", {})
         tri, bones = int(g.get("triangles") or 0), int(r.get("joints") or 0)
         morph = int(r.get("morph_targets") or 0)
@@ -191,7 +191,7 @@ def _print_topofl_summary():
     if not p.is_file():
         return
     try:
-        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc = read_json(p)
     except (OSError, ValueError):
         return
     items = doc.get("items") or []
@@ -369,7 +369,7 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
     man = png.parent / "manifest.json"
     if man.is_file():
         import shotlib as _S
-        doc = json.loads(man.read_text(encoding="utf-8"))
+        doc = read_json(man)
         hit = False
         for e in doc.get("entries", []):
             if e.get("file") == png.name:
@@ -517,7 +517,7 @@ def parse_bind_records(recs: list[dict]) -> tuple[str, list[str]]:
 
 
 def summarise_gate(path: Path) -> tuple[str, int, int]:
-    recs = json.loads(path.read_text(encoding="utf-8")).get("records", [])
+    recs = read_json(path).get("records", [])
     # R17 素材分区：glb_gate 目录模式会把生成源件标 counted=False——
     # 结构闸门判定只数交付区，素材读数仍在 records 里可查（看素材就指单件跑或 --all）。
     judged = [r for r in recs if r.get("counted", True)]
@@ -821,7 +821,7 @@ def cmd_bindchain(a) -> int:
                 return 1
             if semantic and label == "final":
                 import json
-                parts = json.loads(evidence.read_text(encoding="utf-8"))["parts"]
+                parts = read_json(evidence)["parts"]
                 bad = [name for name, row in parts.items()
                        if any(row[key] for key in ("zero", "off_sum", "over_limit", "illegal", "invalid_values"))]
                 if not parts or bad:
@@ -1275,7 +1275,7 @@ def _deliver_hand(a, asset, tag, rep_dir, blend):
                 _die("手部验收崩溃（rc=%s）→ 本轮无手部读数，交付中止" % p_h.returncode)
         else:
             try:
-                hrep = json.loads(hand_json.read_text(encoding="utf-8"))
+                hrep = read_json(hand_json)
                 hstate, hwhy = hand_block_state(hrep, a.hand)
             except Exception as e:      # 报告坏掉也要留痕，不能静默当 PASS
                 hstate, hwhy = "SKIP_OR_BROKEN", f"报告读不出：{type(e).__name__}: {e}"
@@ -1539,14 +1539,14 @@ def cmd_deliver(a) -> int:
             if _crash("拆件闸", p, split_rep):
                 return 2
             try:
-                sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+                sgd = read_json(split_rep)
             except (OSError, ValueError):
                 print("  注意： 拆件闸报告读取失败——本轮无读数，不固化，退出码 2")
                 return 2
         else:
             print("1/5 拆件闸：" + _reuse_note(split_rep, "拆件闸"))
             try:
-                sgd = json.loads(split_rep.read_text(encoding="utf-8"))
+                sgd = read_json(split_rep)
             except (OSError, ValueError):
                 _die(f"--from {DELIVER_STEPS[_lo]} 要复用拆件闸读数，但 {split_rep.name} "
                      f"读不到——先跑一次 `--to split` 或全链")
@@ -1618,13 +1618,13 @@ def cmd_deliver(a) -> int:
             if _crash("绑定步", p, bind_rep):
                 return 2
             try:
-                recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+                recs = read_json(bind_rep).get("records")
             except (OSError, ValueError):
                 recs = None
         else:
             print("3/5 绑定：" + _reuse_note(bind_rep, "绑定步"))
             try:
-                recs = json.loads(bind_rep.read_text(encoding="utf-8")).get("records")
+                recs = read_json(bind_rep).get("records")
             except (OSError, ValueError):
                 recs = None
         if not recs:
@@ -1658,7 +1658,7 @@ def cmd_deliver(a) -> int:
             # 空跑 = 约束把旋转接管；非骨架修改器 = glTF 不带修改器栈，引擎几何与 .blend 不同。
             # 不改变无约束且无修改器资产的历史口径（它们 .blend 读数逐位不变）。
             try:
-                pd = json.loads(deform_rep.read_text(encoding="utf-8"))
+                pd = read_json(deform_rep)
                 need_glb, why = deform_needs_glb(pd)
                 if need_glb:
                     print(f"  注意： .blend 形变读数不作交付数（{why}），改用 GLB 重跑")
@@ -2150,7 +2150,7 @@ def cmd_brief(a) -> int:
         status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent))
     if aj.exists():
         try:
-            kl = json.loads(aj.read_text(encoding="utf-8")).get("known_limits") or []
+            kl = read_json(aj).get("known_limits") or []
         except Exception as e:  # noqa: BLE001
             # 空列表与「读不出来」打印效果一样（都是不列条目）——后者必须说一句（docs/1037）
             kl = []
@@ -2246,7 +2246,7 @@ def _cel_manifest(outdir: Path, stem: str) -> list:
     if not mp.exists():
         return ["manifest.json 缺失"]
     try:
-        doc = json.loads(mp.read_text(encoding="utf-8"))
+        doc = read_json(mp)
     except Exception as e:
         return [f"manifest 解析失败：{e}"]
     bad = []
@@ -2363,7 +2363,7 @@ def cmd_shots(a) -> int:
                 if bs:
                     _die("--baseline-store 需要 pose_sidecar.json；拒绝猜 env_hash")
             else:
-                side = json.loads(side_path.read_text(encoding="utf-8"))
+                side = read_json(side_path)
                 if not side.get("pose_hash"):
                     _noarm = side.get("pose_state") == "no_armature"
                     print(("SIDECAR_NOARM 该件无骨架，pose 不适用（env 用 no_armature 占位）"
@@ -2449,7 +2449,7 @@ def cmd_shots(a) -> int:
                 sidecar = {}
                 sp = outdir / "pose_sidecar.json"
                 if sp.exists():
-                    sidecar = json.loads(sp.read_text(encoding="utf-8"))
+                    sidecar = read_json(sp)
                 if getattr(a, "view_signature", None):
                     sidecar["view_signature"] = a.view_signature
                 sm_stem = (_one.get("name") if _one else p.stem)
@@ -2467,7 +2467,7 @@ def cmd_shots(a) -> int:
                 # contact 已消费 selfcheck.views；这里做写入时硬断言，audit 只留兜底。
                 ci_path = outdir / "contact_index.json"
                 if ci_path.exists():
-                    ci = json.loads(ci_path.read_text(encoding="utf-8"))
+                    ci = read_json(ci_path)
                     for v, info in ((ci.get("info") or {}).get("views") or {}).items():
                         ev = (sm.get("view_evidence") or {}).get(v) or {}
                         for k in ("bbox", "fg_frac", "ncomp"):
@@ -2533,7 +2533,7 @@ def _delivery_blends() -> list:
     out = []
     for aj in sorted((ROOT / "rigcheck-dist").glob("*/asset.json")):
         try:
-            d = json.loads(aj.read_text(encoding="utf-8"))
+            d = read_json(aj)
         except Exception:
             continue
         f = (d.get("files") or {}).get("blend")
@@ -2593,7 +2593,7 @@ def _overlay_asset_glb(ad: Path):
         aj = ad
     if not aj.is_file():
         return None, None, {}, ""
-    meta = json.loads(aj.read_text(encoding="utf-8"))
+    meta = read_json(aj)
     files = meta.get("files") or {}
     glb = files.get("glb", "")
     primary = files.get("primary_outfit") or files.get("gen_outfit") or ""
@@ -2665,7 +2665,7 @@ def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
     data = None
     if out_json.is_file():
         try:
-            data = json.loads(out_json.read_text(encoding="utf-8"))
+            data = read_json(out_json)
         except ValueError:
             data = None
     if res.returncode == 0 and out_png.is_file() and data:
@@ -2709,7 +2709,7 @@ def cmd_overlay(a) -> int:
                     rows.append((ad.name, "无读数", "还没量过"))
                     continue
                 try:
-                    d = json.loads(jf.read_text(encoding="utf-8"))
+                    d = read_json(jf)
                 except ValueError:
                     rows.append((ad.name, "读数损坏", str(jf)))
                     continue
@@ -3143,7 +3143,7 @@ def cmd_dedup(a) -> int:
         print("  · 无 status.json，先跑 run.py status .（或加 --refresh-status）")
     else:
         try:
-            sj = json.loads(sp.read_text(encoding="utf-8"))
+            sj = read_json(sp)
         except (OSError, json.JSONDecodeError) as e:
             print(f"  · status.json 读失败：{e}")
         else:
@@ -3355,7 +3355,7 @@ def _run_archived_plan() -> int:
     bad, n, broken = [], 0, []   # broken = 账本自己读不出来（不是「没账」）
     for ap in sorted(dist.glob("*/asset.json")):
         try:
-            data = json.loads(ap.read_text(encoding="utf-8"))
+            data = read_json(ap)
         except Exception as e:  # noqa: BLE001
             # 拆前 continue：该资产的搬迁账一条都不核对，闸却打印「未执行 0」= 合格。
             # 与 docs/1035 §五 同一判据：降级后界面变成「没事」，就必须留痕（docs/1037）。
@@ -3810,7 +3810,7 @@ def cmd_hand(a) -> int:
                     blend=a.blend, verbose=a.verbose)
     if _crash("手部验收", p, out):
         return 2
-    rep = json.loads(out.read_text(encoding="utf-8"))
+    rep = read_json(out)
     state, why = hand_block_state(rep, getattr(a, "hand_mode", "warn"), a.expect)
     print(f"  手部验收 {state}：{why} → {out.name}")
     if getattr(a, "hand_mode", "warn") == "fail" and state in ("FAIL", "SKIP_OR_BROKEN"):
@@ -3917,7 +3917,7 @@ def cmd_wforeign(a) -> int:
                     blend=a.blend, verbose=a.verbose, env={"REGION": a.region, "FOREIGN_OUT": str(out)})
     if _crash("异链权重探针", p, out):
         return 2
-    rep = json.loads(out.read_text(encoding="utf-8"))
+    rep = read_json(out)
     state, why, rows = weight_purity_state(rep, a.cross_mass, a.limb_mass, a.chain_med)
     print(f"  异链权重[{a.region}] {state}：{why} → {out.name}{env_note}")
     if rows:
@@ -3998,7 +3998,7 @@ def cmd_material(a) -> int:
             # 留证后删（评审 A7-F4）：reason 是人工判断、素材.json 又不进备份链——
             # 与 manifest「重跑不洗掉手工条目」同谨慎度，直接 unlink = 分诊依据永久丢失。
             try:
-                old = json.loads(mark.read_text(encoding="utf-8"))
+                old = read_json(mark)
                 print(f"[material] 原标记内容：{json.dumps(old, ensure_ascii=False)}")
             except Exception as e:
                 print(f"[material] 原标记不可读（{e}），仍按指示删除")
@@ -4691,7 +4691,7 @@ def cmd_texstamp(a) -> int:
     out, plan = [], {}
     for aj in sorted(dist.glob("*/asset.json")):
         try:
-            doc = json.loads(aj.read_text(encoding="utf-8"))
+            doc = read_json(aj)
         except (json.JSONDecodeError, OSError) as e:
             print(f"  ! {aj.parent.name} 账读不出：{str(e)[:50]}")
             continue
@@ -4733,7 +4733,7 @@ def cmd_texstamp(a) -> int:
             name = aj.parent.name
             if name not in plan:
                 continue
-            doc = json.loads(aj.read_text(encoding="utf-8"))
+            doc = read_json(aj)
             fs = doc.setdefault("files", {})
             for tag, blk in plan[name].items():
                 node = fs if tag == "主" else fs.setdefault("outfits", {}).setdefault(tag, {})
@@ -4859,7 +4859,7 @@ def cmd_assetgate(a) -> int:
     if prev_file.exists():
         try:
             import json as _json
-            d = _json.loads(prev_file.read_text(encoding="utf-8"))
+            d = read_json(prev_file)
             for as_ in d.get("assets", []):
                 for o in as_.get("outfits", []):
                     for r_ in o.get("red", []):
@@ -4872,7 +4872,7 @@ def cmd_assetgate(a) -> int:
     cur = set()
     try:
         import json as _json
-        d = _json.loads(prev_file.read_text(encoding="utf-8"))
+        d = read_json(prev_file)
         for as_ in d.get("assets", []):
             for o in as_.get("outfits", []):
                 for r_ in o.get("red", []):
@@ -5172,7 +5172,7 @@ def cmd_relink(a) -> int:
     rows, bad = [], 0
     for aj in sorted(dist.glob("*/asset.json")):
         try:
-            d = json.loads(aj.read_text(encoding="utf-8"))
+            d = read_json(aj)
         except Exception as e:
             rows.append((aj.parent.name, "-", "账读不出", str(e)[:40]))
             bad += 1
@@ -5286,7 +5286,7 @@ def cmd_relink_stamp(a) -> int:
     same, diff, miss = 0, 0, 0
     for aj in sorted(dist.glob("*/asset.json")):
         try:
-            d = json.loads(aj.read_text(encoding="utf-8"))
+            d = read_json(aj)
         except (json.JSONDecodeError, OSError) as e:
             print(f"  ! {aj.parent.name} 账读不出：{str(e)[:50]}")
             continue
@@ -5533,7 +5533,7 @@ def _compose_gate_matrix(a) -> None:
     if not jp.is_file():
         return
     try:
-        doc = json.loads(jp.read_text(encoding="utf-8"))
+        doc = read_json(jp)
         g = doc.get("g6t") or {}
         cells = str(g.get("auto_section_matrix_cells") or "")
         rows = g.get("section_matrix_rows") or []
@@ -5606,7 +5606,7 @@ def cmd_bindgate(a) -> int:
         try:
             doc = json.loads(Path(a.json).read_text(encoding="utf-8"))
             ap = Path(a.register)
-            asset = json.loads(ap.read_text(encoding="utf-8"))
+            asset = read_json(ap)
             primary = (asset.get("files") or {}).get("blend")
             match = False
             if primary:

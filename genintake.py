@@ -25,7 +25,7 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, read_json  # noqa: E402
 
 import riglib
 import json
@@ -351,7 +351,7 @@ def write_provenance(root: Path, asset: str, dst: Path, staged: list) -> Path:
                     "sha16 是入库后网格件指纹，与 *_parts.json 的 src_sha 同口径")}
     if dst_path.is_file():
         try:
-            old = json.loads(dst_path.read_text(encoding="utf-8"))
+            old = read_json(dst_path)
             if isinstance(old.get("batches"), dict):
                 doc["batches"] = old["batches"]
         except Exception:

@@ -24,6 +24,9 @@
     · 旧 1.5× 口径保留 legacy_ratio_verdict()，只用于并列展示与历史复现，不参与新判词。
 """
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 
 import json
 from pathlib import Path
@@ -57,7 +60,7 @@ def load_config(path=None) -> dict:
     p = Path(path) if path else Path(__file__).resolve().parent.parent / "configs" / "stretch_gate.json"
     if not p.is_file():
         raise ConfigError(f"缺拉伸判据配置：{p}（abs_margin_mm / ratio_margin 必须外置，不许写死在代码里）")
-    cfg = json.loads(p.read_text(encoding="utf-8"))
+    cfg = read_json(p)
     missing = [k for k in CONFIG_KEYS if k not in cfg]
     if missing:
         raise ConfigError(f"配置缺键：{missing}（{p}）")

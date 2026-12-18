@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
+from proc_io import read_json  # noqa: E402
 
 import skirt_experiment_identity as XI  # noqa: E402
 
@@ -98,7 +99,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     src = Path(a.src)
     before = XI.sha256_file(src)
-    exp = json.loads(src.read_text(encoding="utf-8"))
+    exp = read_json(src)
     out = annotate(exp, before)
     out["source"]["file"] = src.name
     after = XI.sha256_file(src)

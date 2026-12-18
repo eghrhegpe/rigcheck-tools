@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -258,7 +259,7 @@ def dump_topology(obj, weld_mm=PM.WELD_MM):
     """Blender 导入 → 顶点/面序号/壳，全文件，不抽样。"""
     out = Path(tempfile.mkdtemp()) / "dump.json"
     _run_script(DUMP_SCRIPT, [str(Path(obj).resolve()), out, weld_mm], "DUMP_DONE")
-    return json.loads(out.read_text(encoding="utf-8"))
+    return read_json(out)
 
 
 def compare(obj, dump, manifest=None, sample=0, seed=0):

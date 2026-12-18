@@ -25,6 +25,7 @@ ROOT = HERE.parent                               # _rigcheck/
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
+from proc_io import read_json  # noqa: E402
 
 import skirt_calib_matrix as M  # noqa: E402
 import skirt_anatomical_side as AS  # noqa: E402
@@ -55,7 +56,7 @@ def asset_identity(blender, blend):
                     "-P", str(HERE / "skirt_binding_identity.py"), "--",
                     str(blend), "--json", str(tmp)], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    d = json.loads(tmp.read_text(encoding="utf-8"))
+    d = read_json(tmp)
     return {"skeleton_identity": d["skeleton"]["identity"],
             "geometry_identity": d["geometry"]["identity"],
             "weight_identity": d["weight"]["identity"],

@@ -13,6 +13,9 @@
 rest 本来就有的褶皱不会改变这个量；只有整片一起滚过去才会同时变负，用
 `neighbor_flip_frac` 把这种整体转动排除。
 """
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
+from proc_io import read_json  # noqa: E402
 from dataclasses import dataclass, asdict
 import json
 from pathlib import Path
@@ -187,7 +190,7 @@ class AssetRecord:
         if not p.is_file():
             raise ConfigError(f"标定条目指向的证据文件不存在：{p}（{source}）"
                               "：引用不到证据的标定域等于空口宣称")
-        ev = json.loads(p.read_text(encoding="utf-8"))
+        ev = read_json(p)
         _need(ev, _EVIDENCE_KEYS, "证据文件", str(p))
         if ev["asset_id"] != declared_id:
             raise ConfigError(f"证据文件 asset_id 与配置条目不符：{ev['asset_id']!r} vs "
@@ -411,7 +414,7 @@ class PenGate:
         if not p.is_file():
             raise ConfigError(f"缺裙穿透门槛配置：{p}"
                               "（阈值与标定域必须外置，不许写死在代码里）")
-        return cls.from_mapping(json.loads(p.read_text(encoding="utf-8")), str(p),
+        return cls.from_mapping(read_json(p), str(p),
                                 evidence_root or p.parent.parent)
 
 

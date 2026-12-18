@@ -32,6 +32,7 @@ ROOT = HERE.parent                               # _rigcheck/
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
+from proc_io import read_json  # noqa: E402
 
 DEFAULT_PLAN = ROOT / "configs" / "skirt_calib_matrix.json"
 DEFAULT_OUT = ROOT / "baselines" / "skirt_calib_matrix.json"
@@ -53,7 +54,7 @@ def load_plan(path):
     p = Path(path)
     if not p.is_file():
         raise PlanError(f"缺标定矩阵计划：{p}")
-    return json.loads(p.read_text(encoding="utf-8"))
+    return read_json(p)
 
 
 def plan_errors(plan):
@@ -193,7 +194,7 @@ def _run(blender, cmd, tag, timeout=900):
         if not dep.is_file():
             raise RuntimeError("测量没产出 dep json（rc=%d）：%s" % (
                 r.returncode, ((r.stdout or "")[-300:] + (r.stderr or "")[-300:])))
-        return json.loads(dep.read_text(encoding="utf-8"))
+        return read_json(dep)
 
 
 def _legacy_gate_mm():

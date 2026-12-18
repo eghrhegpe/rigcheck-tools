@@ -8,6 +8,7 @@ grad_pct 的 PMX 带分位与自家件值。判读：PMX 往返 GLB 的 LBS 层�
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 族目录：上提一层
+from proc_io import read_json  # noqa: E402
 from rigcheck_util import pct  # noqa: E402
 import json
 import statistics
@@ -19,7 +20,7 @@ BAND = HERE / "reports" / "pmx_baseline_band" / "ours_attr" / "joint_band"
 def load():
     def j(p):
         f = BAND / p
-        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+        return read_json(f) if f.exists() else []
     return j("pmx_joint_band.json"), j("ours_joint_band.json")
 
 

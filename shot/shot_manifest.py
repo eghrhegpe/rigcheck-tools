@@ -5,6 +5,7 @@ import json
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import read_json  # noqa: E402
 from datetime import datetime
 from pathlib import Path
 import view_contract as VC
@@ -183,7 +184,7 @@ def build(asset_dir, asset_stem, size, selfcheck, pose, views=None, *,
     vrt_index = vrt_path / "vrt_index.json"
     if vrt_index.exists():
         try:
-            vdoc = json.loads(vrt_index.read_text(encoding="utf-8"))
+            vdoc = read_json(vrt_index)
             vrt_entries = {e.get("view"): e for e in vdoc.get("entries", [])
                            if isinstance(e, dict) and e.get("view")}
         except (OSError, ValueError):

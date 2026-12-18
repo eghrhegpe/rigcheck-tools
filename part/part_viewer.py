@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_review as RV  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
@@ -763,7 +764,7 @@ def main(argv=None) -> int:
     for flag, key in (("--reference", "reference"), ("--preselect", "preselect")):
         if flag in argv:
             ovp = Path(argv[argv.index(flag) + 1])
-            ov = json.loads(ovp.read_text(encoding="utf-8"))
+            ov = read_json(ovp)
             # 候选面集不是 override：没有 boundary_method，走独立校验（12-15 裁决）
             if "candidate_source" in ov and "boundary_method" not in ov:
                 errs = OV.validate_candidate(ov, face_count=nf, source_sha256=sha)

@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_manifest as PM  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, load_obj_faces, repo_rel  # noqa: E402
 
@@ -40,7 +41,7 @@ MIN_LINING_FACES = 300  # 内衬候选的最小规模（内衬应与主体同量
 
 
 def load_ontology():
-    return json.loads(ONTOLOGY.read_text(encoding="utf-8"))
+    return read_json(ONTOLOGY)
 
 
 def _runs_faces(runs):

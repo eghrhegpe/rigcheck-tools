@@ -2041,7 +2041,7 @@ def check_manifest_ref_surgical(here: Path):
                 detail = (r.stdout + r.stderr).strip().replace("\n", " ")[:120]
                 fails.append(f"{label}：rc={r.returncode}（{detail}）")
                 return
-            after = json.loads(aj.read_text(encoding="utf-8"))
+            after = read_json(aj)
             if _non_refs(after) != _non_refs(base):
                 changed = sorted(k for k in set(base) | set(after)
                                  if k != "refs" and base.get(k) != after.get(k))

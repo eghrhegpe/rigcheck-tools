@@ -15,6 +15,9 @@
     python make_demo_glb.py --check    # 只校验现有件与 manifest 是否一致（CI 用）
 """
 from __future__ import annotations
+import os as _rjo, sys as _rjs
+_rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__)))))
+from proc_io import read_json  # noqa: E402
 
 import argparse
 import hashlib
@@ -115,7 +118,7 @@ def main(argv=None) -> int:
             print(f"× 缺 {OUT.name}（跑一次 make_demo_glb.py 生成）", file=sys.stderr)
             return 2
         cur = hashlib.sha256(OUT.read_bytes()).hexdigest()
-        man = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        man = read_json(MANIFEST)
         ok = cur == sha == man["sha256"]
         print(f"{'✓' if ok else '×'} demo_bad_rig.glb sha256={cur[:16]} "
               f"manifest={man['sha256'][:16]} 期望={sha[:16]}")

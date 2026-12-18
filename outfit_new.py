@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from proc_io import read_json  # noqa: E402
 import slots as SLOTS  # noqa: E402
 import manifest as M  # noqa: E402
 import ref_audit as RA  # noqa: E402
@@ -85,7 +86,7 @@ def build_plan(asset_dir: Path, outfit: str, ledger: Path,
     ledger = Path(ledger)
     if not ledger.is_file():
         raise OutfitError(f"找不到账本 asset.json：{ledger}（先跑 deliver/manifest 生成）")
-    doc = json.loads(ledger.read_text(encoding="utf-8"))
+    doc = read_json(ledger)
     errs, _warns = M.validate_ledger(doc, str(ledger), require_full=False)
     if errs:
         aid = doc.get("asset") or asset_dir.name

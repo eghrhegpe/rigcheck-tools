@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proc_io import write_json  # noqa: E402
+from proc_io import write_json, read_json  # noqa: E402
 import status_scan  # 机读真源：扫全树 → asset.json + 目录
 from core.fswalk import walk_md_files  # noqa: E402
 import fastast  # 形态判定（uses_bpy）与 toollint.script_kind 同一口径，勿各写各的
@@ -601,7 +601,7 @@ def _render_uv_census(root: Path, truth: dict) -> str:
     n = 0
     for rp in sorted(base.glob("*/*.json")):
         try:
-            d = _json.loads(rp.read_text(encoding="utf-8"))
+            d = read_json(rp)
         except (OSError, ValueError):
             continue
         # R38-F5：比较/展示只认焊后口径（docs/723）。OBJ 读数带 uv_islands_welded；

@@ -24,6 +24,7 @@ from __future__ import annotations
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
+from proc_io import read_json  # noqa: E402
 
 import riglib
 from paths_hash import sha256_file as _sha256_file  # noqa: E402
@@ -56,7 +57,7 @@ def load_manifest(outdir: Path):
     if not fp.exists():
         return None, "没有 manifest.json（这目录是裸 PNG，来历不明）"
     try:
-        doc = json.loads(fp.read_text(encoding="utf-8"))
+        doc = read_json(fp)
     except Exception as e:
         return None, "manifest 解析失败：%s" % e
     return doc, ""

@@ -444,7 +444,7 @@ def load_material(d: Path) -> dict | None:
     if not p.is_file():
         return None
     try:
-        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc = read_json(p)
         return doc if isinstance(doc, dict) else None
     except Exception:
         return None
@@ -502,7 +502,7 @@ def _renders_for(root: Path, d: Path, data: dict | None, tool_root: Path | None 
     if pdir.is_dir():
         for mp in sorted(pdir.glob("*_meta.json")):
             try:
-                meta = json.loads(mp.read_text(encoding="utf-8"))
+                meta = read_json(mp)
             except Exception:
                 continue
             pngs = meta.get("pngs") or []
@@ -774,7 +774,7 @@ def _prehash_pointers(root: Path, dirs, bind_root: Path | None = None) -> dict:
             continue
         home = bind_root if (bind_root and aj.parent != d) else root
         try:
-            files = (json.loads(aj.read_text(encoding="utf-8")).get("files") or {})
+            files = (read_json(aj).get("files") or {})
         except (OSError, ValueError):
             continue   # 缺件/坏 JSON：这件没有读数，跳过（不是未知异常）
         blocks = [files]
@@ -959,7 +959,7 @@ def _collect_ledger(ctx):
     ptr_home = bind_root if (bind_root and aj.parent != d) else root
     if aj.exists():
         try:
-            data = json.loads(aj.read_text(encoding="utf-8"))
+            data = read_json(aj)
         except Exception as e:
             flag("yellow", "ASSET_JSON_BAD", f"asset.json 解析失败: {e}")
     rec["asset_id"] = (data or {}).get("asset") or "-"
@@ -1339,7 +1339,7 @@ def _collect_judgement(ctx):
     _g2_outfit = None   # 12-04：卡登记的服装，供前端默认落点对齐（1642 行 _dimensions_for 后校验）
     if _g2p is not None:
         try:
-            _g2 = json.loads(_g2p.read_text(encoding="utf-8"))
+            _g2 = read_json(_g2p)
         except (OSError, ValueError):
             flag("yellow", "G2_CHECK_BAD", f"{TEXTURE_VERDICT_FILE} 解析失败——贴图观感登记表损坏")
         else:
@@ -1453,7 +1453,7 @@ def _collect_versions(ctx):
     for _base in _cand_bases:
         for cj in sorted(_base.glob("asset_*.json")):
             try:
-                cdoc = json.loads(cj.read_text(encoding="utf-8"))
+                cdoc = read_json(cj)
             except Exception as e:
                 flag("yellow", "ASSET_JSON_BAD", f"{cj.name} 解析失败: {e}")
                 continue
@@ -1890,7 +1890,7 @@ def _collect_reports(ctx):
         rep_dir = reports_root(tool_root)
         for f in sorted(rep_dir.glob("*_seam*.json")):
             try:
-                sd = json.loads(f.read_text(encoding="utf-8"))
+                sd = read_json(f)
             except Exception as e:  # noqa: BLE001
                 seam_bad.append((f.name, f"{type(e).__name__}: {e}"))
                 continue
@@ -2152,7 +2152,7 @@ def _split_summary(d, data):
         import json as _json
         p = Path(__file__).resolve().parent / "reports" / "split" / f"{d.name}.json"
         if p.exists():
-            return _json.loads(p.read_text(encoding="utf-8"))
+            return read_json(p)
     except Exception:
         return None
     return None
@@ -2247,7 +2247,7 @@ def _load_archived(subdirs, bind_root: Path | None = None) -> dict:
         if not aj.is_file():
             continue
         try:
-            data = json.loads(aj.read_text(encoding="utf-8"))
+            data = read_json(aj)
         except Exception:
             continue
         files = data.get("files") if isinstance(data.get("files"), dict) else {}

@@ -19,6 +19,7 @@ from rigcheck_util import ensure_utf8_stdio, probe_failed_poses
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proc_io import read_json  # noqa: E402
 
 from rigcheck_util import (BIND_STAGE_NAMES, motion_smoke_ok, rule_rev,
                            same_asset_file, sha256_of)
@@ -27,7 +28,7 @@ STAGES = list(BIND_STAGE_NAMES)   # 阶段名唯一来源（docs/817）
 
 def _load(p):
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return read_json(p)
     except Exception:
         return None
 

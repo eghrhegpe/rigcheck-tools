@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "part"))
+from proc_io import read_json  # noqa: E402
 import part_classify as PC  # noqa: E402
 import part_manifest as PM  # noqa: E402
 import part_region as PR  # noqa: E402
@@ -418,7 +419,7 @@ def main(argv=None) -> int:
         print(__doc__)
         return 0
     src = Path(argv[0])
-    rec = json.loads(src.read_text(encoding="utf-8"))
+    rec = read_json(src)
     if "--queue" in argv:
         print(queue_text(rec, label=str(src)))
         bad = [p for r in rec.get("regions", []) for p in review_problems(r, rec.get("manifest_sha256"))]
@@ -441,7 +442,7 @@ def main(argv=None) -> int:
         print(f"[G3.1 拒绝] {out} 已存在：裁决只能新增版本，不得覆盖")
         return 3
 
-    decision = json.loads(dec_path.read_text(encoding="utf-8"))
+    decision = read_json(dec_path)
     new = json.loads(json.dumps(rec))          # 深拷贝，原文件一个字节都不动
     ver = int(rec.get("version") or 1)
     new["version"] = ver + 1

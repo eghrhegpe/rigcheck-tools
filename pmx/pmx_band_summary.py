@@ -10,6 +10,7 @@
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 族目录：上提一层到 _rigcheck/
+from proc_io import read_json  # noqa: E402
 from rigcheck_util import pct  # noqa: E402
 import json
 import statistics
@@ -32,7 +33,7 @@ def ours_from_status():
     if not sf.exists():
         return {}
     out = {}
-    for a in json.loads(sf.read_text(encoding="utf-8")).get("assets", []):
+    for a in read_json(sf).get("assets", []):
         ds = a.get("deform") or {}
         if ds.get("over_total") is None:
             continue
@@ -74,7 +75,7 @@ def ours_owner_audit():
         else:  # response.json 单源（owner 日志没带 summary 行）
             rf = BAND / "ours_attr" / f"{a}.response.json"
             if rf.exists():
-                s = json.loads(rf.read_text(encoding="utf-8")).get("summary") or {}
+                s = read_json(rf).get("summary") or {}
                 entry.update(owner_off=s.get("owner_off"), rigid=s.get("rigid"),
                              class_hint=s.get("class_hint"), resp_parts=s.get("parts"))
         wha = wh.get(a)
@@ -218,7 +219,7 @@ def ours_same_caliber():
            json.loads((HERE / "reports" / "status.json").read_text(encoding="utf-8")).get("assets", [])}
     rows = []
     for f in sorted(BAND.glob("ours_*.probe.json")):
-        d = json.loads(f.read_text(encoding="utf-8"))
+        d = read_json(f)
         dv = d.get("deform_verdict") or {}
         n = d.get("poses_run") or 0
         gt = sum(a.get("gt_edge", 0) for a in d.get("all_poses", []))
@@ -252,7 +253,7 @@ def main(argv=None):
         worst = []
         pf = BAND / f"{stem}.probe.json"
         if pf.exists():
-            full = json.loads(pf.read_text(encoding="utf-8"))
+            full = read_json(pf)
             w = (full.get("worst") or [{}])[0]
             worst = [w.get("p99_mm"), round((w.get("p99_mm") or 0) / max(pr["gate_mm"], 0.01), 1)]
         rows.append({
