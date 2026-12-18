@@ -148,7 +148,8 @@ class CoreTest(unittest.TestCase):
               {"face_a": 0, "face_b": 1, "position": [0.0, 0.505, 0.0]}]
         depths = np.array([8.0, 12.0, 6.0, 9.0])
         seen = {0: True, 1: False, 2: True}
-        cl = SA.compute_clusters(V, ev, depths, seen, "t", line_mm=5.0, radius_mm=10.0)
+        t2p = [0, 1, 2]  # 三角→多边形：这里 1:1；面 1 映射到多边形 1
+        cl = SA.compute_clusters(V, ev, depths, seen, "t", line_mm=5.0, radius_mm=10.0, t2p=t2p)
         self.assertEqual(len(cl), 2)
         big = max(cl, key=lambda c: c["pairs"])
         self.assertEqual(big["pairs"], 3)
@@ -156,6 +157,12 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(big["faces"], 3)
         self.assertAlmostEqual(big["seen_ratio"], round(2 / 3, 3))  # 面 0/2 可见、面 1 不可见
         self.assertTrue(big["visible"])
+        # 簇级多边形索引：全量深穿面 + 仅可见子集（可直接按簇在 Blender 选区清理）
+        self.assertEqual(big["polys"], [0, 1, 2])
+        self.assertEqual(big["visible_polys"], [0, 2])
+        # 不给 t2p 时退回空清单（不伪造面号）
+        cl0 = SA.compute_clusters(V, ev, depths, seen, "t", line_mm=5.0, radius_mm=10.0)
+        self.assertEqual(max(cl0, key=lambda c: c["pairs"])["polys"], [])
         # 深度线抬高到 10mm：只剩 1 条（12mm）→ 1 簇 1 对
         cl2 = SA.compute_clusters(V, ev, depths, seen, "t", line_mm=10.0, radius_mm=10.0)
         self.assertEqual(sum(c["pairs"] for c in cl2), 1)
@@ -320,7 +327,7 @@ class CoreTest(unittest.TestCase):
              "visible_polys": [1],
              "clusters": [{"cid": "a-C1", "depth_max_mm": 25.0, "pairs": 2, "center_mm": [0, 0, 0],
                            "visible": True, "band": "胸/肩袖", "seen_ratio": 0.75,
-                           "y_norm": [0.4, 0.5]}]}
+                           "y_norm": [0.4, 0.5], "polys": [1, 2], "visible_polys": [1]}]}
         dst = SA.write_faces_index({"a": d, "b": {"V": np.zeros((3, 3)), "F": F, "poly_depth": None}},
                                    ["a", "b"], out, line_mm=5.0)
         with open(dst, encoding="utf-8") as fh:
@@ -331,6 +338,8 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(af["a"]["clusters"][0]["cid"], "a-C1")
         self.assertEqual(af["a"]["clusters"][0]["seen_ratio"], 0.75)   # 簇元数据带可见性，供清理排序
         self.assertEqual(af["a"]["clusters"][0]["y_norm"], [0.4, 0.5])
+        self.assertEqual(af["a"]["clusters"][0]["polys"], [1, 2])          # 簇→多边形索引
+        self.assertEqual(af["a"]["clusters"][0]["visible_polys"], [1])     # 簇内可见面
         self.assertEqual(af["a"]["visible_deep"], [[1, 25.0]])          # 可见深穿子集（面级）
         self.assertEqual(af["a"]["n_visible_deep"], 1)
         # --no-si 不能伪造空清单，须显式 None
