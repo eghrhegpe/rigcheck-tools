@@ -3,7 +3,7 @@
 import os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
-from uv import uv_injectivity as inj, uv_legalize as LG
+from uv import uv_legalize as LG, uv_injectivity as inj
 
 
 def _mesh(faces_uv):

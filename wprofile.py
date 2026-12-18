@@ -13,7 +13,7 @@ from core import cli
 import itertools
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.weight import count_weighted, weight_index_set, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import best_weighted_mesh, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
 import json
 import sys
@@ -80,13 +80,7 @@ for side in SIDES:
     ADJ = adj_seg(side)
     FOOT = f"DEF-foot.{side}"
     print("ADJSEG", side, ADJ)
-    for m in ms:
-        idx = weight_index_set(m, (FOOT, ADJ))
-        if not idx:
-            continue
-        cnt = count_weighted(m.data, idx)
-        if cnt > n_best:
-            best, n_best = m, cnt
+    best, n_best = best_weighted_mesh(ms, (FOOT, ADJ))
     me = best.data
     vg = group_index_map(best)
     gi_f = vg.get(f"DEF-foot.{side}", -1)

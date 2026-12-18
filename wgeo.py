@@ -6,7 +6,7 @@ import sys
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
-from core.weight import count_weighted, weight_index_set, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
+from core.weight import best_weighted_mesh, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
@@ -60,15 +60,7 @@ def smoothstep(a, b, x):
 
 res = {}
 for side in SIDES:
-    best, n_best = None, -1
-    for m in ms:
-        names = (f"DEF-foot.{side}", f"DEF-shin.{side}")
-        idx = weight_index_set(m, names)
-        if not idx:
-            continue
-        cnt = count_weighted(m.data, idx)
-        if cnt > n_best:
-            best, n_best = m, cnt
+    best, n_best = best_weighted_mesh(ms, (f"DEF-foot.{side}", f"DEF-shin.{side}"))
     me = best.data
     vg = group_index_map(best)
     restv = rest[best.name]

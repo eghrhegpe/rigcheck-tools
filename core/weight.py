@@ -116,6 +116,22 @@ def count_weighted(me, group_indices, threshold=0.5):
 
 
 
+def best_weighted_mesh(meshes, names):
+    """按给定组名权重命中的顶点数选最佳网格：返回 (best, count)。
+
+    权重组名一个都不存在的网格跳过；同分时保留先遍历到的（严格 > 更新）。
+    """
+    best, n_best = None, -1
+    for m in meshes:
+        idx = weight_index_set(m, names)
+        if not idx:
+            continue
+        cnt = count_weighted(m.data, idx)
+        if cnt > n_best:
+            best, n_best = m, cnt
+    return best, n_best
+
+
 def vertex_weight_dict(v, groups, min_weight=0.0, ndigits=None):
     """单顶点权重字典 {组名: 权重}（严格 > min_weight，可选四舍五入）。
 

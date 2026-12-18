@@ -8,7 +8,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
-from core.weight import count_weighted, weight_index_set, group_index_map
+from core.weight import best_weighted_mesh, group_index_map
 from core.mesh_scan import mesh_adjacency  # noqa: E402
 import json
 import sys
@@ -34,16 +34,7 @@ for o in bpy.data.objects:
 
 meshes = [o for o in bpy.data.objects if o.type == 'MESH'
           and any(m.type == 'ARMATURE' and m.object == arm for m in o.modifiers)]
-best, best_n = None, -1
-for m in meshes:
-    names = (f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}")
-    idx = weight_index_set(m, names)
-    if not idx:
-        continue
-    cnt = count_weighted(m.data, idx)
-    if cnt > best_n:
-        best, best_n = m, cnt
-mesh = best
+mesh, best_n = best_weighted_mesh(meshes, (f"DEF-foot.{SIDE}", f"DEF-shin.{SIDE}"))
 vg = group_index_map(mesh)
 mz = arm.matrix_world
 P = np.array([(mz @ v.co)[:] for v in mesh.data.vertices]) * 1000.0

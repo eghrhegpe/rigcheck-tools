@@ -63,25 +63,12 @@ if _PARTS not in sys.path:
     sys.path.insert(0, os.path.join(_HERE, "part"))
 
 from proc_io import write_json
+from paths_hash import sha16_file as _sha16  # noqa: E402
 from core.cli import parse_probe_args as parse_kv_argv
 from core.geom import edge_scale_mm as _edge_scale_mm
 
 REV = 1
 DEFAULT_MIN_DEPTH_REL = 0.01   # 「深穿」参考线；不是验收门，见口径 2
-
-
-def _sha16(path):
-    try:
-        from rigcheck_util import sha256_of
-        return sha256_of(path, short=16)
-    except ImportError:                 # 只用标准库兜底，其余异常照常抛
-        import hashlib
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()[:16]
-
 
 
 def _faces_of_obj(path):

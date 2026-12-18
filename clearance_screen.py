@@ -53,6 +53,7 @@ if str(_PARTS) not in sys.path:
     sys.path.insert(0, str(_HERE / "part"))
 
 from core.cli import parse_probe_args as parse_kv_argv
+from paths_hash import sha16_file as _sha16  # noqa: E402
 
 import numpy as np
 
@@ -119,19 +120,6 @@ def save_disk_cache(path, fingerprint, entries):
         json.dump({"fingerprint": fingerprint, "entries": _cache_encode(entries)}, f)
     os.replace(tmp, path)
 
-
-
-def _sha16(path):
-    try:
-        from rigcheck_util import sha256_of
-        return sha256_of(path, short=16)
-    except ImportError:
-        import hashlib
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()[:16]
 
 
 def parse_dirs(spec):

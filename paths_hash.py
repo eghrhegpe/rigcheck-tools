@@ -164,3 +164,11 @@ def sha256_of(path, full: bool = False, short: int | None = None, chunk_size: in
     except OSError:
         return None
 
+
+def sha16_file(path):
+    """文件 sha256 前 16 位；缺失/不可读时抛 FileNotFoundError（旧 _sha16 严格口径）。"""
+    h = sha256_of(path, short=16)
+    if h is None:
+        raise FileNotFoundError(str(path))
+    return h
+

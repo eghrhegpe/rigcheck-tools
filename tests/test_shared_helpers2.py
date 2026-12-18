@@ -98,6 +98,21 @@ def test_weight_count_helpers():
     assert count_weighted(me, set()) == 0
 
 
+def test_best_weighted_mesh():
+    from core.weight import best_weighted_mesh
+    def mk(name, weights):
+        vgs=[SimpleNamespace(name=n, index=i) for i,n in enumerate(weights)]
+        me=SimpleNamespace(vertices=[SimpleNamespace(groups=[SimpleNamespace(group=i, weight=w)
+                                                             for i,w in enumerate(weights.values())])])
+        return SimpleNamespace(name=name, vertex_groups=vgs, data=me)
+    a=mk("a", {"A": 0.0}); b=mk("b", {"A": 0.6, "B": 0.7}); c=mk("c", {"A": 0.9, "B": 0.5})
+    best, n = best_weighted_mesh([a,b,c], ("A","B"))
+    assert best.name == "b" and n == 1
+    z=mk("z", {"Z": 1.0})
+    best2, n2 = best_weighted_mesh([z], ("A",))
+    assert best2 is None and n2 == -1
+
+
 def test_vertex_weight_dict():
     from core.weight import vertex_weight_dict
     v = SimpleNamespace(groups=[SimpleNamespace(group=0, weight=0.1234),
@@ -135,8 +150,8 @@ def test_group_maps():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (9, "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (10, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

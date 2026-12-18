@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from paths_hash import sha16_file  # noqa: E402
 from rigcheck_util import sha256_of  # noqa: E402
 
 FAILS = []
@@ -57,6 +58,12 @@ try:
 
     # 缺件返回 None（调用方据此降级）
     check("缺件 None", sha256_of(tmp / "nope.bin"), None)
+    check("sha16_file", sha16_file(p), ref(data)[:16])
+    try:
+        sha16_file(tmp / "nope.bin")
+        check("sha16_file 缺件抛错", "no raise", "FileNotFoundError")
+    except FileNotFoundError:
+        check("sha16_file 缺件抛错", "raise", "raise")
 finally:
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
@@ -66,4 +73,4 @@ if FAILS:
     for f in FAILS:
         print("  -", f)
     sys.exit(1)
-print("OK 8 项（sha256_of 分块/整读等价 + 边界）")
+print("OK 10 项（sha256_of/sha16_file 分块/整读等价 + 边界）")
