@@ -992,6 +992,7 @@ uv/uv_seam_metrics.py
 uv/uv_semantic_core.py
 uv/uv_semantic_direction.py
 uv/uv_semantic_policy.py
+uv/uv_semantic_seam.py
 uv/uv_shot.py
 uv/uv_swap.py
 uv/uv_swap_blend.py
