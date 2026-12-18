@@ -10,10 +10,11 @@ family: vrm1 | mmd | unity（槽名原样 camelCase）
 """
 import sys, os, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy
 from rig.rig_name_map import SLOTS, map_names
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 ap = argparse.ArgumentParser()
 ap.add_argument("--glb", required=True)
 ap.add_argument("--family", default="vrm1")

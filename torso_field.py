@@ -19,13 +19,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 import bpy
 import numpy as np
 from core.eval import rest_world_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
 
 

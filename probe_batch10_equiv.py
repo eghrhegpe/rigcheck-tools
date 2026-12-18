@@ -20,10 +20,11 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+from core.cli import payload as _argv  # noqa: E402
 import registry  # noqa: E402
 from core.verdict import emit  # noqa: E402
 BASE = os.environ.get("BASE", "baee4f7~1")   # 第十批前（HEAD 已含新实现，基线必须钉住）
-ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+ARGV = _argv()
 fails = []
 
 

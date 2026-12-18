@@ -10,6 +10,7 @@ Tripo 交付骨架有 11 个根：thigh/pelvis/breast/shoulder/upper_arm 六对�
 """
 import sys, os, json, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix
@@ -22,7 +23,7 @@ LINK = [
     (r"^DEF-breast\.([LR])$",     "DEF-spine.004"),
 ]
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 ap = argparse.ArgumentParser()
 ap.add_argument("--glb", required=True)
 ap.add_argument("--out", default="")

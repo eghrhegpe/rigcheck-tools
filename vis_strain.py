@@ -1,9 +1,10 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy, sys, json, numpy as np
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Vector
-a=sys.argv[sys.argv.index("--")+1:]
+a=_argv()
 SRC,MODE,TAG=a[0],a[1],a[2]
 bpy.ops.wm.open_mainfile(filepath=SRC)
 arm=max([o for o in bpy.data.objects if o.type=='ARMATURE'],key=lambda x:len(x.data.bones))

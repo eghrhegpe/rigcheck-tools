@@ -7,6 +7,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.ring_expand import ring_ball  # noqa: E402
 from core.eval import vert_array  # noqa: E402
 from core.mesh_scan import edge_adjacency, mesh_edges  # noqa: E402
@@ -19,7 +20,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC, OUT = argv[0], argv[1]
 opt = cli.opt_in(argv)
 SIDE = opt("--side", "R")

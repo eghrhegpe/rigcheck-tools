@@ -7,6 +7,7 @@
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
+from core.cli import payload as _argv  # noqa: E402
 from core.skirt_bvh import collide
 from core.weight import LEG_FACE_W, leg_face_weight, group_name_map   # 唯一实现：evaluated 世界坐标 + 两组面集求交
 import bpy, sys, os, math
@@ -16,7 +17,7 @@ from collections import Counter
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 glb, selfile, outd = argv[0], argv[1], argv[2]
 tag = next((a.split("=", 1)[1] for a in argv if a.startswith("TAG=")), "x")
 

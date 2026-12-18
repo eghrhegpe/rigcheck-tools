@@ -23,6 +23,7 @@ import math
 import pathlib
 from mathutils import Vector
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
 WAIST_BAND = (0.50, 0.62)
@@ -172,7 +173,7 @@ def apply_scale(o, z, target_c, rows, band_half=0.06):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     src = argv[0]
     outdir = argv[argv.index("--out") + 1] if "--out" in argv else None
     rdir = argv[argv.index("--render") + 1] if "--render" in argv else None

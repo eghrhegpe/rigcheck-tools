@@ -15,12 +15,13 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import weight_matrix
 from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC, OUT = argv[0], argv[1]
 
 

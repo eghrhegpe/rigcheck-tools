@@ -9,6 +9,7 @@
 """
 import bpy, os, sys, math, os, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 from core.bmesh_islands import bm_face_islands  # noqa: E402
@@ -16,7 +17,7 @@ from collections import Counter
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 glb, zcap, outd = argv[0], float(argv[1]), argv[2]
 def arg(k, d):
     import os as _o, sys as _s

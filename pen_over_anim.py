@@ -23,10 +23,11 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
+from core.cli import payload as _argv  # noqa: E402
 import pen_ruler as pl  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 STRIDE = int(argv[0]) if argv else 2          # 帧步长
 STEP = int(argv[1]) if len(argv) > 1 else 1   # 顶点步长
 OUT = argv[2] if len(argv) > 2 else None

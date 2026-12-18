@@ -21,6 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from core.cli import payload as _argv  # noqa: E402
 
 
 # ── 1 eval_pos ───────────────────────────────────────────────────────────────
@@ -184,7 +185,7 @@ def check_names():
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     ok = check_pct()
     ok = check_bilinear() and ok
     ok = check_names() and ok

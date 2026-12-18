@@ -10,10 +10,11 @@
 import bpy, sys, os, math
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from pose import pose_util
 from core.view_cam import aim_at  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 
 outdir = kv("outdir", "/tmp/stress"); tag = kv("tag", "stress")

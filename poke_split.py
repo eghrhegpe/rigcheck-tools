@@ -13,13 +13,14 @@ import sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from units_contract import waist_z  # noqa: E402
 import addon_utils
 from skirt import skirt_vis_core as VC
 from rigcheck_util import write_json, read_json  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 src, outj = argv[0], argv[1]
 ANGS = [float(x) for x in (argv[2] if len(argv) > 2 else "0,30,45,60,90").split(",")]
 ASSET = ""

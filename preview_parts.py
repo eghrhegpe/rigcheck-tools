@@ -21,6 +21,7 @@ import argparse, colorsys, json, os, sys, time
 import bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 
 from shot import shot_meta as SMETA    # noqa: E402  抬头（sha8/时间）
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
@@ -41,7 +42,7 @@ SIDE_LABEL = {"front": "front（正）", "side": "side（侧）", "back": "back�
 
 
 def args():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     ap = argparse.ArgumentParser()
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--tag", required=True)

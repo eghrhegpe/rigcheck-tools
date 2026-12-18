@@ -23,6 +23,7 @@ from pathlib import Path
 import bpy
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.eval import vert_array as _vert_array  # noqa: E402
 import numpy as np
 from mathutils import kdtree
@@ -31,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pose import pose_util
 
 o = {}
-a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+a = _argv()
 for tok in a:
     if tok.startswith("--"):
         k = tok[2:]

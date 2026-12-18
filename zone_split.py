@@ -20,6 +20,7 @@ import re
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
 
@@ -96,7 +97,7 @@ def main(argv=None):
     import bmesh
     import numpy as np
 
-    argv = sys.argv[sys.argv.index("--") + 1:] if argv is None else argv
+    argv = _argv() if argv is None else argv
     o = {}
     i = 0
     while i < len(argv):

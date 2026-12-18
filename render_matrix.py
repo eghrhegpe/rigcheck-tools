@@ -22,9 +22,10 @@ from mathutils.bvhtree import BVHTree
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402  读数落盘单源
 
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 man_path, outdir = a[0], a[1]
 STEP = 3
 ZCUT_FRAC = 0.685    # 只看裙区（腰以下）——按身高比例，换件不失效

@@ -29,9 +29,10 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import densify_core as DC  # 与 skirt_densify 共用选边/细分核
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 OUT = argv[0]
 opts = {"thr": 0.10, "cuts": 2, "rounds": 2, "min_edge_mm": 6.0, "split": ""}
 for i, a in enumerate(argv):

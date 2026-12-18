@@ -19,7 +19,9 @@ import bpy
 import numpy as np
 
 SKILL = os.environ.get("QUAD_SKILL", "/home/user/dev/_ref/quad-retopology")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
+from core.cli import payload as _argv  # noqa: E402
 import retopo_core as rc  # noqa: E402
 
 GATES = {
@@ -110,5 +112,5 @@ def main(names):
 
 
 if __name__ == "__main__":
-    a = sys.argv[sys.argv.index("--") + 1:]
+    a = _argv()
     raise SystemExit(main(a or ["tripo_part_4", "tripo_part_7", "tripo_part_1", "tripo_part_2"]))

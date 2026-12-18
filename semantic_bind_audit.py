@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import bpy,sys,os,glob,math,collections,bmesh
 import numpy as np
 def part(n):
@@ -60,6 +61,6 @@ def run(path):
     print("ISLSEM|%s|H=%.2f|bad=%d"%(os.path.basename(path),H,len(bad)))
     for b in bad[:8]:
         print("  BAD|%s|n=%d|z=%.2f-%.2f|r=%.3f|%s|%.0f%%"%(b[0],b[1],b[2],b[3],b[4],{k:v for k,v in b[5].items()},100*b[6]))
-argv=[p for p in (sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []) if p.endswith(".glb")]
+argv=[p for p in (_argv()) if p.endswith(".glb")]
 paths=argv or sorted(glob.glob("rigcheck-dist/**/*.glb",recursive=True))
 for p in paths: run(p)

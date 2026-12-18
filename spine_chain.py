@@ -19,10 +19,11 @@ from pathlib import Path
 
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 SRC, OUT = argv[0], argv[1]
 BAND, THIN = 0.020, 0.0
 DRY = "--dry" in argv

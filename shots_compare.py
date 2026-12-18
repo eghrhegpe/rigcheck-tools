@@ -27,13 +27,14 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 from pose import pose_util
 import edge_metrics as em
 from shot import shot_framing as SF
 from core.weight import ensure_group  # noqa: E402
 from core.view_cam import aim_at  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 def kv(k, d=""): return argv[argv.index("--" + k) + 1] if ("--" + k) in argv else d
 def flag(k): return ("--" + k) in argv
 

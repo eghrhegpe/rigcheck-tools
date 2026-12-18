@@ -18,10 +18,11 @@ import bpy, sys, os, json
 import numpy as np
 import os as _os, sys as _sys  # noqa: E402
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 src = A[0]
 JNT = read_json(A[A.index("--joints") + 1]) if "--joints" in A else None
 

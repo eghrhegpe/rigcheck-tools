@@ -21,9 +21,10 @@ import bpy, sys, bmesh
 from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from riglib import pick_biggest_mesh  # noqa: E402  （主网格挑选唯一实现，曾 6 处逐字重复）
 
-ARGS = sys.argv[sys.argv.index("--") + 1:]
+ARGS = _argv()
 def kv(k, default=None):
     return ARGS[ARGS.index(k)+1] if k in ARGS else default
 BLEND_IN = kv("--blend"); GLB_OUT = kv("--glb"); BLEND_OUT = kv("--save")

@@ -2,11 +2,12 @@
 import os
 import bpy, sys, math, bmesh
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.bmesh_islands import bm_face_islands  # noqa: E402
 from collections import Counter
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 src = a[0]; ZCAP = 0.68
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)

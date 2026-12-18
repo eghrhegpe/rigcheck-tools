@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 """绑前闸门 CLI：给定骨架（.blend / .glb）报 OK / WARN / FAIL。
 
 只读骨架，不读权重、不读网格——因为在已经串权的资产上"手皮/腿皮"的定义本身就是错的（批39）。
@@ -108,4 +109,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []))
+    sys.exit(main(_argv()))

@@ -18,6 +18,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.vrm_spring import enable_vrm_addon, spring_bone1, relink_collider_uuids  # noqa: E402
 
 
@@ -52,7 +53,7 @@ def pass1(path_in, path_out, r, tail):
 
 
 if __name__ == "__main__":
-    a = sys.argv[sys.argv.index("--") + 1:]
+    a = _argv()
     src, dst = a[0], a[1]
     R = float(a[2]) if len(a) > 2 else 0.055
     TAIL = float(a[3]) if len(a) > 3 else 0.26

@@ -9,6 +9,7 @@ B 刚体残差：臂区各件相对"绕自己主骨 head 整体旋转"的偏差 
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 import riglib
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from mathutils import Matrix, Quaternion
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 src = argv[0]
 out_json = None
 if "--json" in argv:

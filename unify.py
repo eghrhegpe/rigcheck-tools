@@ -12,12 +12,13 @@
 import bpy, sys, os, json, glob
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 import rigcheck_util as _ru  # noqa: E402  （原子写：崩溃/断电不留半截 JSON）
 from hand import hand_region as HR
 from core.rig import bone_segs, mmd_segs, nearest_names
 from core.prefilter import chain_metrics, verdict as pf_verdict
 
-A = sys.argv[sys.argv.index("--") + 1:]
+A = _argv()
 ALL = "--all" in A
 FILES = [x for x in A if x.endswith(".blend")]
 if ALL:

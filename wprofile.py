@@ -9,6 +9,7 @@ z_end 是 f=0.5 的位置（mm，从地面量），bw 是过渡半宽，k 是 ta
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import itertools
 from core.weight_scene import open_weight_scene  # noqa: E402
@@ -22,7 +23,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC = argv[0]
 
 

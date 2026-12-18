@@ -11,10 +11,11 @@ import bpy, sys, json
 import os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
 
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 src, dst = a[0], a[1]
 opts = {}
 for i in range(2, len(a) - 1, 2):

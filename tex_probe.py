@@ -22,6 +22,7 @@ import bpy
 
 import os as _rcu_os, sys as _rcu_sys  # noqa: E402  （R9-F2 同款：脚本目录进 sys.path）
 _rcu_sys.path.insert(0, _rcu_os.path.dirname(_rcu_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
 
 SKIP_NAMES = {"Render Result", "Viewer Node", "Render Result.001"}
@@ -29,7 +30,7 @@ SKIP_NAMES = {"Render Result", "Viewer Node", "Render Result.001"}
 
 def main() -> int:
     ensure_utf8_stdio()
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     out = None
     if "--json" in argv:
         i = argv.index("--json")

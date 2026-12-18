@@ -17,10 +17,11 @@ rtt_tripo.py 的超集: 重定向 + 贴图回接 + 清源 action + GLB 导出 + 
 import bpy, sys, mathutils, json
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 from riglib import export_glb, pick_biggest_mesh, retarget_fbx_onto  # noqa: E402  （导出/主网格/重定向编排唯一实现）
 
-ARGS = sys.argv[sys.argv.index("--") + 1:]
+ARGS = _argv()
 
 
 def kv(k, default=None):

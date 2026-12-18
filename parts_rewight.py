@@ -13,10 +13,11 @@ from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 import parts
 from parts.reframe import fit
 
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 src, dst = a[0], a[1]
 SRCOBJ = a[a.index("--src") + 1] if "--src" in a else None
 POW = float(os.environ.get('RW_POW', 4))

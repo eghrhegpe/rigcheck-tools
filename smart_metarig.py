@@ -16,9 +16,10 @@ import math
 import sys
 from mathutils import Vector, Matrix
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 import os as _os
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.obj_import import import_obj_welded  # noqa: E402
 IN = argv[argv.index("--in") + 1]
 JOINTS = argv[argv.index("--joints") + 1]

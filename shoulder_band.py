@@ -20,6 +20,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
@@ -30,7 +31,7 @@ from core.geom import smoothstep as ss  # 唯一实现（core/geom.py）
 import bpy
 import numpy as np
 
-argv = sys.argv[sys.argv.index("--") + 1:]
+argv = _argv()
 SRC, OUT = argv[0], argv[1]
 SIDE, U0, U1, RINGS, FLOOR = "L", -0.015, 0.075, 3, 0.15
 for i, a in enumerate(argv):

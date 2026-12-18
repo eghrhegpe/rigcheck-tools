@@ -24,10 +24,11 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 import render_common as RC  # noqa: E402  出图/相机唯一实现（T2b）
 from core.obj_import import import_obj_welded  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+argv = _argv()
 
 
 def _req(name):

@@ -1,5 +1,6 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 import os
 import sys
@@ -9,7 +10,7 @@ from core.eval import vert_array  # noqa: E402  （唯一实现：core/eval.py�
 # 目的：暴露探针口径（DEF-shin.{side}+DEF-foot.{side}>0.5）看不到的硬切阶梯
 import bpy, sys, json, numpy as np
 from mathutils import Matrix
-a = sys.argv[sys.argv.index("--") + 1:]
+a = _argv()
 SRC = a[0]; SIDE = a[1]; MM = float(a[2]) if len(a) > 2 else 40.0
 MINL0 = float(a[3]) if len(a) > 3 else 2.0
 arm, ob = open_rig_pair(SRC)

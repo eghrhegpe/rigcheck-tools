@@ -22,6 +22,7 @@ import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from core.cli import payload as _argv  # noqa: E402
 from body import body_metrics as BM
 
 
@@ -77,7 +78,7 @@ def crotch_of(co):
 
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = _argv()
     out = argv[argv.index("--json") + 1] if "--json" in argv else None
     files = [x for x in argv if not x.startswith("--") and x != out]
     if len(files) < 2:
