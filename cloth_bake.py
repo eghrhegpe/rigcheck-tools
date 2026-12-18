@@ -24,6 +24,7 @@ import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.cloth_scene import configure_cloth_settings  # noqa: E402
+from core.eval import evald, vert_array  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
@@ -173,11 +174,7 @@ P = {}
 PEN = {}
 for f in range(1, FRAMES + 1):
     sc.frame_set(f)
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = cloth.evaluated_get(dg)
-    m = ev.to_mesh()
-    A = np.array([(cloth.matrix_world @ v.co)[:] for v in m.vertices])
-    ev.to_mesh_clear()
+    A = vert_array(cloth)
     P[f] = A
     PEN[f] = sum(1 for p in A[::2] if inside(Vector(p))) * 2
     if f % 30 == 0 or f in (1, SETTLE0 + LIFT, FRAMES):
@@ -283,11 +280,7 @@ shape_err = {}
 for f in range(1, FRAMES + 1, 10):
     sc.frame_set(f)
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = SRC_OB.evaluated_get(dg)
-    m2 = ev.to_mesh()
-    pts = [(SRC_OB.matrix_world @ v.co).copy() for v in m2.vertices]
-    ev.to_mesh_clear()
+    pts = evald(SRC_OB)
     kd = KDTree(len(pts))
     for i, p in enumerate(pts):
         kd.insert(p, i)

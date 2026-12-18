@@ -57,7 +57,7 @@ def _apply(ob, plan, wl):
             groups[n].add([vi], float(w), "REPLACE")
 
 from core.weight import read_weights as _read_w, group_index_map, group_name_map  # noqa: E402
-from core.eval import rest_world_array  # noqa: E402
+from core.eval import rest_world_array, vert_array  # noqa: E402
 
 def _smooth(ob, names, radius, iters):
     """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""
@@ -93,11 +93,7 @@ def _smooth(ob, names, radius, iters):
 
 
 def _deformed(ob):
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = ob.evaluated_get(dg).to_mesh()
-    P = np.array([(ob.matrix_world @ v.co)[:] for v in me.vertices], dtype=float)
-    ob.evaluated_get(dg).to_mesh_clear()
-    return P
+    return vert_array(ob)
 
 
 def _pose(arm, bone, deg):

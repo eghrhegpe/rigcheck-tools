@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rigcheck_util as ru  # noqa: E402
 from mathutils import Vector
 from core.poke_studio import setup_poke_studio  # noqa: E402
+from core.eval import evald  # noqa: E402
 from riglib import clear_pose  # noqa: E402
 from mathutils.bvhtree import BVHTree
 
@@ -208,17 +209,13 @@ for nm, lg in zip(("tripo_part_1", "tripo_part_2"), legs):
 rows = []
 for f in range(1, FRAMES + 1):
     sc.frame_set(f)
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = skirt.evaluated_get(dg)
-    m = ev.to_mesh()
-    P = [skirt.matrix_world @ v.co for v in m.vertices]
+    P = evald(skirt)
     n_pen = 0
     for p in P:
         for bvh, _V in leg_bvhs:
             if inside(bvh, p):
                 n_pen += 1
                 break
-    ev.to_mesh_clear()
     # 贴合度：布顶点到腿面的最近距离（应为碰撞厚度 6mm 量级）
     gaps = []
     for p in P[::3]:
@@ -233,15 +230,12 @@ for f in range(1, FRAMES + 1):
     n_pen2 = 0
     P2 = []
     if skirt2 is not None:
-        ev2 = skirt2.evaluated_get(dg)
-        m2 = ev2.to_mesh()
-        P2 = [skirt2.matrix_world @ v.co for v in m2.vertices]
+        P2 = evald(skirt2)
         for p in P2:
             for bvh, _V in leg_bvhs:
                 if inside(bvh, p):
                     n_pen2 += 1
                     break
-        ev2.to_mesh_clear()
     zlow = min(v.z for v in P)
     zmean = sum(v.z for v in P) / len(P)
     if f % 10 == 0 or f in (1, SETTLE0, SETTLE0 + LIFT, FRAMES):

@@ -31,6 +31,7 @@ from core.cli import opt_auto  # noqa: E402  （name=value 解析唯一实现）
 from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist_weights, solve_rigid_fit)  # noqa: E402
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
+from core.eval import vert_array  # noqa: E402
 from core.edit_select import activate_only
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
@@ -105,12 +106,8 @@ for L in LAYERS:
     L["P"] = np.zeros((FRAMES + 1, len(L["rest"]), 3))
 for f in range(1, FRAMES + 1):
     sc.frame_set(f)
-    dg = bpy.context.evaluated_depsgraph_get()
     for L in LAYERS:
-        ev = L["cloth"].evaluated_get(dg)
-        m = ev.to_mesh()
-        L["P"][f] = np.array([(L["cloth"].matrix_world @ v.co)[:] for v in m.vertices])
-        ev.to_mesh_clear()
+        L["P"][f] = vert_array(L["cloth"])
     if f in (1, 10, 12, 16, 20, 22, 30):
         print("  f=%d 位移 " % f + "  ".join(
             "%s=%.1fmm" % (L["name"].split("_")[-1], float(np.linalg.norm(L["P"][f] - L["rest"], axis=1).mean()) * 1000)

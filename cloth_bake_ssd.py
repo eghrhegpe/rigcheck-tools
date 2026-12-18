@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose  # noqa: E402
+from core.eval import evald, vert_array  # noqa: E402
 from core.cloth_chain import split_chains  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -98,11 +99,7 @@ P = np.zeros((FRAMES + 1, len(REST), 3))
 PEN = {}
 for f in range(1, FRAMES + 1):
     sc.frame_set(f)
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = cloth.evaluated_get(dg)
-    m = ev.to_mesh()
-    P[f] = np.array([(cloth.matrix_world @ v.co)[:] for v in m.vertices])
-    ev.to_mesh_clear()
+    P[f] = vert_array(cloth)
     PEN[f] = sum(1 for p in P[f][::2] if ray_inside(LEGBVH, Vector(p), DIRS)) * 2
     if f % 30 == 0:
         print("SIM f=%3d 陷腿=%3d" % (f, PEN[f]))
@@ -263,11 +260,7 @@ gaps = {}
 for f in range(1, FRAMES + 1, 10):
     sc.frame_set(f)
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = SRC.evaluated_get(dg)
-    m2 = ev.to_mesh()
-    pts = [SRC.matrix_world @ v.co for v in m2.vertices]
-    ev.to_mesh_clear()
+    pts = evald(SRC)
     kd = KDTree(len(pts))
     for i, p in enumerate(pts):
         kd.insert(p, i)

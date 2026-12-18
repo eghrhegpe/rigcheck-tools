@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
+from core.eval import evald, vert_array  # noqa: E402
 from core.edit_select import activate_only
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -90,11 +91,7 @@ print("SIM %d 帧 k=%d" % (FRAMES, KCL))
 P = np.zeros((FRAMES + 1, len(REST), 3))
 for f in range(1, FRAMES + 1):
     sc.frame_set(f)
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = cloth.evaluated_get(dg)
-    m = ev.to_mesh()
-    P[f] = np.array([(cloth.matrix_world @ v.co)[:] for v in m.vertices])
-    ev.to_mesh_clear()
+    P[f] = vert_array(cloth)
     if f in (1, 10, 12, 16, 20, 22, 30):
         print("  SIM f=%d 布面位移=%.1fmm" % (f, float(np.linalg.norm(P[f] - REST, axis=1).mean()) * 1000))
 print("SIM done  P1.mean=%s REST.mean=%s  |P1-REST| mean=%.1fmm" % (np.round(P[1].mean(0),3), np.round(REST.mean(0),3), float(np.linalg.norm(P[1]-REST,axis=1).mean())*1000))
@@ -189,11 +186,7 @@ res = {"gap": {}, "pen": {}}
 for f in [x for x in (1, 22, 45, 60, FRAMES) if x <= FRAMES]:
     sc.frame_set(f)
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = SRC.evaluated_get(dg)
-    m2 = ev.to_mesh()
-    pts = [(SRC.matrix_world @ v.co).copy() for v in m2.vertices]
-    ev.to_mesh_clear()
+    pts = evald(SRC)
     kd = KDTree(len(pts))
     for i, p in enumerate(pts):
         kd.insert(p, i)
