@@ -38,7 +38,7 @@ except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 
 from core.eval import rest_world_array  # noqa: E402
-from core.mesh_scan import mesh_edges  # noqa: E402
+from core.mesh_scan import mesh_edges, weighted_edge_adjacency  # noqa: E402
 
 def dedupe_tips(points, dists, merge=0.018):
     """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。
@@ -195,10 +195,7 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=Fa
                 W[v.index] += g.weight
     E = mesh_edges(m.data)
     L = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
-    adj = {}
-    for (a, b), l in zip(E, L):
-        adj.setdefault(int(a), []).append((int(b), float(l)))
-        adj.setdefault(int(b), []).append((int(a), float(l)))
+    adj = weighted_edge_adjacency(E, L)
     head = np.array((arm.matrix_world @ arm.data.bones[bone].head_local)[:])
     # 手部顶点图：glb 复导后手会按 UV/法线拆成独立岛，不能只从腕环一个种子做 Dijkstra
     # （koharu engine 口径实测只剩 72 个顶点可达，指管被数成 1）。逐连通分量各种一个

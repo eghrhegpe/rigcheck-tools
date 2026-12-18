@@ -34,12 +34,10 @@ def build_adj(E, L=None, V=None, weld=0.0):
     `weld>0` 时按空间哈希把**重合顶点**（距离 ≤ weld）补成 0 长边：glb 复导会把网格
     按 UV/法线拆成三点小岛，不焊回去测地场只在岛内跑（koharu engine 实测 1192 个分量）。
     """
-    adj = {}
+    from core.mesh_scan import weighted_edge_adjacency
     if L is None:
         L = np.ones(len(E))
-    for (a, b), l in zip(E, L):
-        adj.setdefault(int(a), []).append((int(b), float(l)))
-        adj.setdefault(int(b), []).append((int(a), float(l)))
+    adj = weighted_edge_adjacency(E, L)
     if weld and V is not None and len(V):
         V = np.asarray(V)
         cell = {}

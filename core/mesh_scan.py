@@ -35,6 +35,25 @@ def edge_adjacency(edges, n=None, as_set=False):
     return adj
 
 
+def weighted_edge_adjacency(edges, weights, n=None):
+    """带权无向邻接表：{vi: [(nb, w), ...]} 或 n 指定时 list-of-lists。
+
+    边索引与权重一一对应；节点与权重统一转 int/float，保持 Dijkstra 调用方口径。
+    """
+    adj = [[] for _ in range(n)] if n is not None else {}
+    if n is None:
+        for (a, b), w in zip(edges, weights):
+            a, b, w = int(a), int(b), float(w)
+            adj.setdefault(a, []).append((b, w))
+            adj.setdefault(b, []).append((a, w))
+    else:
+        for (a, b), w in zip(edges, weights):
+            a, b, w = int(a), int(b), float(w)
+            adj[a].append((b, w))
+            adj[b].append((a, w))
+    return adj
+
+
 def mesh_adjacency(me, n=None, as_set=False):
     """Blender Mesh 的无向邻接表；内部复用 mesh_edges，避免各脚本手写边循环。"""
     return edge_adjacency(mesh_edges(me), n=n, as_set=as_set)

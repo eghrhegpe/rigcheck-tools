@@ -47,6 +47,14 @@ def test_edge_adjacency():
     assert edge_adjacency(E, n=4) == [[1], [0, 2], [1], []]
 
 
+def test_weighted_edge_adjacency():
+    from core.mesh_scan import weighted_edge_adjacency
+    E = [[0, 1], [1, 2]]
+    W = [1.5, 2.0]
+    assert weighted_edge_adjacency(E, W) == {0: [(1, 1.5)], 1: [(0, 1.5), (2, 2.0)], 2: [(1, 2.0)]}
+    assert weighted_edge_adjacency(E, W, n=3) == [[(1, 1.5)], [(0, 1.5), (2, 2.0)], [(1, 2.0)]]
+
+
 def test_enter_edge_edit():
     calls = []
     mesh = SimpleNamespace(type="MESH", name="m", select_get=lambda: True,
@@ -140,8 +148,8 @@ def test_activate_only():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges, test_edge_adjacency]:
+    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges, test_edge_adjacency, test_weighted_edge_adjacency]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("mesh small 共享 %d 项%s" % (6, "全过" if not bad else "有 %d 项不过" % bad))
+    print("mesh small 共享 %d 项%s" % (7, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)
