@@ -58,6 +58,7 @@ def part_obj():
     return None
 
 from core.weight import read_weights as weights  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 
 def wstats(ob, names, edges=None):
@@ -212,7 +213,7 @@ for cfg in grid:
              if bones == "auto" else [b.strip() for b in bones.split(",") if b.strip()])
     names = [nm for nm in names if nm in ob.vertex_groups]
     rest = np.array([v.co[:] for v in ob.data.vertices])
-    edges = np.array([[e.vertices[0], e.vertices[1]] for e in ob.data.edges])
+    edges = mesh_edges(ob.data)
     l0all = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1) * 1000.0
     med = float(np.median(l0all))
     l0ok = l0all >= max(0.5, 0.02 * med)

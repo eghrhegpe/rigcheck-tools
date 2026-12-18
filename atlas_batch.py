@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.uv_island import islands as uv_islands  # noqa
 from core.topo import components  # noqa
 from core.eval import rest_world_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 paths = [l.strip() for l in open(lst_p, encoding="utf-8") if l.strip()]
 fh = open(out_p, "a", encoding="utf-8")
@@ -52,7 +53,7 @@ for pi, p in enumerate(paths):
             me = o.data
             M = o.matrix_world
             P.append(rest_world_array(o))
-            e = np.array([[x.vertices[0], x.vertices[1]] for x in me.edges], dtype=np.int64)
+            e = mesh_edges(me)
             if len(e):
                 E.append(e + off)
             polys += len(me.polygons)

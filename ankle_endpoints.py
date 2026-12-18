@@ -11,6 +11,7 @@ from riglib import clear_pose  # noqa: E402
 import bpy, sys, json
 import numpy as np
 from core.scene_boot import open_rig_pair  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 from mathutils import Matrix
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC = argv[0]; SIDE = "L"; MM = 40.0
@@ -30,7 +31,7 @@ bpy.context.view_layer.update(); cur = snap()
 names = group_name_map(ob)
 K0 = 0.0
 NPZ = argv[1] if len(argv) > 1 and str(argv[1]).endswith('.npz') else None
-E = np.array([e.vertices[:] for e in ob.data.edges], dtype=np.int64)
+E = mesh_edges(ob.data)
 l0 = np.linalg.norm(rest[E[:,0]] - rest[E[:,1]], axis=1) * 1000
 l1 = np.linalg.norm(cur[E[:,0]] - cur[E[:,1]], axis=1) * 1000
 d = np.abs(l1 - l0)

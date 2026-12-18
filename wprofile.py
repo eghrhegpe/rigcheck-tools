@@ -14,6 +14,7 @@ import itertools
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import count_weighted, weight_index_set, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 import json
 import sys
 
@@ -103,7 +104,7 @@ for side in SIDES:
                      others=[x["name"] for x in CH.resolve("shin", side, _bgeo, {}) if x["name"] != ADJ],
                      Wf=wget(FOOT), Ws=wget(ADJ),
                      Wt=wget(f"DEF-toe.{side}"), Wf0=wget(f"DEF-foot.{side}").copy(),
-                     E=np.array([e.vertices[:] for e in me.edges], dtype=np.int64))
+                     E=mesh_edges(me))
     E = ctx[side]["E"]
     be = E[inside[E[:, 0]] & inside[E[:, 1]]]
     # 连通壳：把「纵向跨度 >= MIN_SPAN 且含脚/踝权重的壳」当作腿壳，鞋/鞋带/扣另成壳

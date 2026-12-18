@@ -15,6 +15,7 @@ import bpy, sys, os, json, math
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 from mathutils import Matrix, Vector, Quaternion, kdtree
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -118,7 +119,7 @@ def metrics(cur):
         r = np.linalg.norm(cur[idx] - pred, axis=1) * H * 1000
         res[sfx] = dict(p95=round(float(np.percentile(r, 95)), 2), max=round(float(r.max()), 2))
     # 边拉伸
-    E = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
+    E = mesh_edges(me)
     l0 = np.linalg.norm(P0[E[:, 0]] - P0[E[:, 1]], axis=1)
     l1 = np.linalg.norm(cur[E[:, 0]] - cur[E[:, 1]], axis=1)
     ok = l0 > 1e-6

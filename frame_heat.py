@@ -32,6 +32,7 @@ os.makedirs(out, exist_ok=True)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riglib import pick_armature, solo_action, nla_action_map, clear_pose, neutralize_double_deform, mesh_children
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 arm = pick_armature()
 clear_pose(arm, keep_mode=True)
@@ -61,7 +62,7 @@ for o in meshes:
     r = np.array([v.co[:] for v in me.vertices]) @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation)
     ev = o.evaluated_get(dg)
     p = np.array([v.co[:] for v in ev.data.vertices]) @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation)
-    e = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges])
+    e = mesh_edges(me)
     d = p[e[:, 0]] - p[e[:, 1]]; d0 = r[e[:, 0]] - r[e[:, 1]]
     el = (np.linalg.norm(d, axis=1) - np.linalg.norm(d0, axis=1)) * 1000.0
     vheat = np.zeros(len(me.vertices))

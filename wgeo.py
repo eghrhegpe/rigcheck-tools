@@ -7,6 +7,7 @@ __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").
 from core.weight_scene import open_weight_scene  # noqa: E402
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.weight import count_weighted, weight_index_set, weight_vec, group_index_map  # noqa: E402  （唯一实现：core/weight.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 """wgeo：测地参数化 + α 混合 + 软限幅的权重注入。
 
 三处与 wprofile 不同：
@@ -156,7 +157,7 @@ for side in SIDES:
         ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ base
         bpy.context.view_layer.update()
         cur = snap()[best.name]
-        E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
+        E = mesh_edges(me)
         be = E[inside[E[:, 0]] & inside[E[:, 1]]]
         bl0 = np.linalg.norm(restv[be[:, 0]] - restv[be[:, 1]], axis=1)
         l1 = np.linalg.norm(cur[be[:, 0]] - cur[be[:, 1]], axis=1)

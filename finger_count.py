@@ -38,6 +38,7 @@ except ModuleNotFoundError:      # pragma: no cover
     bpy = None
 
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 def dedupe_tips(points, dists, merge=0.018):
     """指尖候选去重（纯函数）：按测地距离从远到近，离已保留点 < merge 的并掉。
@@ -192,7 +193,7 @@ def count_side(side, part=None, bone=None, merge=0.018, expect=5, strict_side=Fa
         for g in v.groups:
             if g.group in groups:
                 W[v.index] += g.weight
-    E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges])
+    E = mesh_edges(m.data)
     L = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
     adj = {}
     for (a, b), l in zip(E, L):

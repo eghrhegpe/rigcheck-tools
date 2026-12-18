@@ -33,6 +33,7 @@ from pose import pose_util    # noqa: E402
 import render_common as rc  # noqa: E402（出图口径单源，ADR §二十.40）
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.eval import rest_world_array, vert_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 
 def _main_armature():
@@ -65,7 +66,7 @@ def hottest_z(part_name, bone, deg, thr=2.5):
     dg = bpy.context.evaluated_depsgraph_get()
     rest = rest_world_array(tgt)
     now = vert_array(tgt)
-    E = np.array([e.vertices[:] for e in tgt.data.edges])
+    E = mesh_edges(tgt.data)
     if not len(E):
         return float(np.median(now[:, 2])), 0
     L0 = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
@@ -88,7 +89,7 @@ def hot_edges_now(part_name, thr=2.5):
     dg = bpy.context.evaluated_depsgraph_get()
     rest = rest_world_array(tgt)
     now = vert_array(tgt)
-    E = np.array([e.vertices[:] for e in tgt.data.edges])
+    E = mesh_edges(tgt.data)
     L0 = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
     L1 = np.linalg.norm(now[E[:, 0]] - now[E[:, 1]], axis=1)
     ok = L0 >= 0.002

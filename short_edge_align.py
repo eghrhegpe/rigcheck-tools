@@ -12,6 +12,7 @@ import os
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_index_map, group_name_map  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 a = sys.argv[sys.argv.index("--") + 1:]
 src, dst = a[0], a[1]
@@ -39,7 +40,7 @@ for i, v in enumerate(me.vertices):
         if g.group in bidx:
             W[i, bidx.index(g.group)] = g.weight
 
-E = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
+E = mesh_edges(me)
 L0 = np.linalg.norm(co[E[:, 0]] - co[E[:, 1]], axis=1)
 zmid = 0.5 * (co[E[:, 0], 2] + co[E[:, 1], 2])
 # 两端都必须"只被这两根骨影响"（在这两根上的权重和 ≥ 0.98），且落在 z 窗口内

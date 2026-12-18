@@ -20,6 +20,7 @@ import numpy as np
 from mathutils import Matrix, Vector, Quaternion
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 outdir = A[0] if A else "/tmp/pose"
@@ -127,7 +128,7 @@ def metrics(cur, extra=None):
     disp = np.linalg.norm(cur - P0, axis=1)
     moved = disp > 1e-4
     # 边长拉伸（用 rest 边长做分母）
-    E = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges], dtype=np.int64)
+    E = mesh_edges(me)
     l0 = np.linalg.norm(P0[E[:, 0]] - P0[E[:, 1]], axis=1)
     l1 = np.linalg.norm(cur[E[:, 0]] - cur[E[:, 1]], axis=1)
     ok = l0 > 1e-6

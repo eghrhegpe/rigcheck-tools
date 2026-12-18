@@ -7,6 +7,7 @@ import sys, os, math
 import bpy, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else "/home/user/dev/AI-3d-model-library/_rigcheck")
 from riglib import pick_armature, clear_pose
+from core.mesh_scan import mesh_edges  # noqa: E402
 from pose import pose_util
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -38,7 +39,7 @@ for o in meshes:
     r = np.array([v.co[:] for v in me.vertices]) @ M.T + t
     ev = o.evaluated_get(dg)
     p = np.array([v.co[:] for v in ev.data.vertices]) @ M.T + t
-    e = np.array([[x.vertices[0], x.vertices[1]] for x in me.edges])
+    e = mesh_edges(me)
     el = (np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1) - np.linalg.norm(r[e[:, 0]] - r[e[:, 1]], axis=1)) * 1000
     rest.append(r); posed.append(p)
     EA.append(np.c_[el, (p[e[:, 0]] + p[e[:, 1]]) / 2, np.full(len(el), len(EA))])

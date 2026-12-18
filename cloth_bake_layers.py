@@ -32,6 +32,7 @@ from core.cloth_cluster import (bake_fit_frames, bone_from_cluster, inverse_dist
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
 from core.eval import vert_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 from core.edit_select import activate_only
 def arg(name, default):
     return opt_auto(argv, name, default)   # 唯一实现：core/cli.py（按字面量转 int/float）
@@ -116,7 +117,7 @@ for f in range(1, FRAMES + 1):
 # 边拉伸体检：布一软就会"垂下去"而不是"被腿顶起来"，用边长变化区分
 for li, L in enumerate(LAYERS):
     me = L["cloth"].data
-    E = np.array([[e.vertices[0], e.vertices[1]] for e in me.edges])
+    E = mesh_edges(me)
     L0 = np.linalg.norm(L["rest"][E[:, 0]] - L["rest"][E[:, 1]], axis=1)
     for f in (1, 22, FRAMES):
         Lf = np.linalg.norm(L["P"][f][E[:, 0]] - L["P"][f][E[:, 1]], axis=1)

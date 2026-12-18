@@ -26,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core import topo  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SRC = argv[0]
@@ -45,7 +46,7 @@ ob = max([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: len(o.
 me = ob.data
 nv = len(me.vertices)
 co = rest_world_array(ob)
-E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
+E = mesh_edges(me)
 labels, sizes = topo.components(nv, E)
 gidx = group_name_map(ob)
 

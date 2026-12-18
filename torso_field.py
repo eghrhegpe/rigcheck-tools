@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import numpy as np
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1] if len(argv) > 1 else argv[0]
@@ -103,7 +104,7 @@ newG = G.copy()
 newG[sel] = share[sel] * torso[sel, None]
 
 # 统计改写前后的岛界阶跃：短边的 spine/chest 差
-E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
+E = mesh_edges(me)
 L = np.linalg.norm(co[E[:, 0]] - co[E[:, 1]], axis=1)
 before = G[E[:, 0]] - G[E[:, 1]]
 after = newG[E[:, 0]] - newG[E[:, 1]]

@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 import json
 import numpy as np
 from mathutils import Matrix, Vector
@@ -76,7 +77,7 @@ dz = (new[:, 2] - co[:, 2]) * 1000.0
 d3 = np.linalg.norm(new - co, axis=1) * 1000.0
 
 # 腿区边应变
-edges = np.array([[e.vertices[0], e.vertices[1]] for e in ob.data.edges], dtype=int)
+edges = mesh_edges(ob.data)
 l0 = np.linalg.norm(co[edges[:, 0]] - co[edges[:, 1]], axis=1) * 1000.0
 l1 = np.linalg.norm(new[edges[:, 0]] - new[edges[:, 1]], axis=1) * 1000.0
 sel = l0 >= 2.5

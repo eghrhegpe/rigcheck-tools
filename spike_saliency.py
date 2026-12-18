@@ -44,6 +44,7 @@ import saliency as sl                             # noqa: E402
 
 
 from core.eval import world_co32 as _co
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 
 def _clear(arm):
@@ -84,7 +85,7 @@ def run(part, bone, ax, az, attach=None, engine=False):
     if not _pose(arm, bone, ax, az):
         raise SystemExit("缺骨 %s" % bone)
     cur = _co(m)
-    E = np.array([[e.vertices[0], e.vertices[1]] for e in m.data.edges]) if len(m.data.edges) else np.zeros((0, 2), int)
+    E = mesh_edges(m.data)
     l0 = mm.edge_lengths(rest, E)
     l1 = mm.edge_lengths(cur, E)
     k = mm.keep_mask(l0)

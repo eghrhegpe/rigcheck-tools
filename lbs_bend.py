@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 from pathlib import Path
 
 import numpy as np
@@ -88,7 +89,7 @@ for v in me.vertices:
 
 z = co[:, 2]
 zmin, H = float(z.min()), float(z.max() - z.min())
-E = np.array([e.vertices[:] for e in me.edges], dtype=np.int64)
+E = mesh_edges(me)
 l0 = np.linalg.norm(co[E[:, 0]] - co[E[:, 1]], axis=1) * 1000
 l1 = np.linalg.norm(new[E[:, 0]] - new[E[:, 1]], axis=1) * 1000
 d = np.abs(l1 - l0)

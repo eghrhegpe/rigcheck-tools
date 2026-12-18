@@ -9,6 +9,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core.eval import vert_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 from core import cli
 import json
 import sys
@@ -70,7 +71,7 @@ ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ ik.matrix
 P1 = snap(mesh)
 # 用位移方向判左右侧符号，避免写死
 sgn = 1 if np.abs(P1 - P0)[np.abs(P1 - P0).sum(1) > 0].shape[0] else 0
-edges = np.array([[e.vertices[0], e.vertices[1]] for e in mesh.data.edges])
+edges = mesh_edges(mesh.data)
 mid = (P0[edges[:, 0]] + P0[edges[:, 1]]) / 2
 dd = np.linalg.norm(P1 - P0, axis=1)
 side_pos = dd[P0[:, 0] > 0].mean() if (P0[:, 0] > 0).any() else 0

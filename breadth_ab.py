@@ -58,6 +58,7 @@ def _apply(ob, plan, wl):
 
 from core.weight import read_weights as _read_w, group_index_map, group_name_map  # noqa: E402
 from core.eval import rest_world_array, vert_array  # noqa: E402
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 def _smooth(ob, names, radius, iters):
     """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""
@@ -221,7 +222,7 @@ def _follow_err(arm, ob, skins, bones, deg=DEG, anchor=None):
 
 def _measure(arm, ob, bones, deg=DEG):
     rest = rest_world_array(ob)
-    edges = np.array([[e.vertices[0], e.vertices[1]] for e in ob.data.edges])
+    edges = mesh_edges(ob.data)
     if len(edges) == 0:
         return {"p999": 0.0, "spike_rate": 0.0, "worst": ""}
     l0 = np.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)

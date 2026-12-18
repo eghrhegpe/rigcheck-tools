@@ -27,6 +27,7 @@ SPINE = ["DEF-spine.001", "DEF-spine.002", "DEF-spine.003",
          "DEF-spine.004", "DEF-spine.005", "DEF-spine.006"]
 
 from rigcheck_util import parse_kv_argv
+from core.mesh_scan import mesh_edges  # noqa: E402
 o = parse_kv_argv()
 bone = o.get("bone")
 deg = float(o.get("deg", 70))
@@ -55,7 +56,7 @@ meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertice
           and any(md.type == 'ARMATURE' and md.object for md in o.modifiers)]
 arm = next(md.object for md in meshes[0].modifiers if md.type == 'ARMATURE' and md.object)
 rest = {o.name: ps._co(o) for o in meshes}
-edges = {o.name: np.array([[e.vertices[0], e.vertices[1]] for e in o.data.edges]) for o in meshes}
+edges = {o.name: mesh_edges(o.data) for o in meshes}
 l0 = {o.name: np.linalg.norm(rest[o.name][edges[o.name][:,0]] - rest[o.name][edges[o.name][:,1]], axis=1) for o in meshes}
 keep = {o.name: mm.keep_mask(l0[o.name]) for o in meshes}
 

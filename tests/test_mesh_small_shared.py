@@ -22,6 +22,22 @@ def test_bm_face_islands():
     assert len(out) == 1 and {f.index for f in out[0]} == {0, 1, 2}
 
 
+def test_mesh_edges():
+    from core.mesh_scan import mesh_edges
+    class Edges:
+        def __len__(self): return 3
+        def foreach_get(self, attr, buf):
+            assert attr == "vertices"
+            buf[:] = [0, 1, 1, 2, 2, 0]
+    e = mesh_edges(SimpleNamespace(edges=Edges()))
+    assert e.dtype.name == "int64" and e.shape == (3, 2) and e.tolist() == [[0, 1], [1, 2], [2, 0]]
+    class Empty:
+        def __len__(self): return 0
+        def foreach_get(self, attr, buf): pass
+    e0 = mesh_edges(SimpleNamespace(edges=Empty()))
+    assert e0.shape == (0, 2) and e0.dtype.name == "int64"
+
+
 def test_enter_edge_edit():
     calls = []
     mesh = SimpleNamespace(type="MESH", name="m", select_get=lambda: True,
@@ -115,8 +131,8 @@ def test_activate_only():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only]:
+    for fn in [test_bm_face_islands, test_enter_edge_edit, test_setup_vertex_color_ortho, test_activate_only, test_mesh_edges]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("mesh small 共享 %d 项%s" % (4, "全过" if not bad else "有 %d 项不过" % bad))
+    print("mesh small 共享 %d 项%s" % (5, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)
