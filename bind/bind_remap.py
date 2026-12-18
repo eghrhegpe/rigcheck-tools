@@ -6,7 +6,6 @@ vmapping 上取一遍，skeleton / inverseBindMatrices / 动画（作用在节�
 只读原件：进出各算 sha256。产物是独立的 *_rigged.glb，不覆盖原文件。
 """
 import argparse
-import hashlib
 import json
 import os
 import struct
@@ -22,14 +21,11 @@ import glbchunk  # noqa: E402
 import rebake_probe as rb  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 from xatlas_pack import atlas_generate  # noqa: E402
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 
 def sha256(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return _sha256_file(p)
 
 
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}

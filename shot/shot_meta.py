@@ -14,26 +14,19 @@
 """
 from __future__ import annotations
 
-import hashlib
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from datetime import datetime
 from pathlib import Path
+from paths_hash import sha256_of as _sha256_of  # noqa: E402
 
 SEP = " · "
 
 
 def sha8(path) -> str:
     """文件内容 sha256 前 8 位；读不到返回空串（不编造）。"""
-    try:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        return h.hexdigest()[:8]
-    except OSError:
-        return ""
+    return _sha256_of(path, short=8) or ""
 
 
 def when_string(when=None) -> str:

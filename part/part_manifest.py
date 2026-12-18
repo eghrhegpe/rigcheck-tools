@@ -21,7 +21,6 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sys
@@ -32,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))        # 仓库根（rigch
 import rigcheck_util  # noqa: E402
 from rigcheck_util import (ensure_utf8_stdio, load_obj_faces,  # noqa: E402
                            repo_rel, uf_find, uf_union, WELD_TOL_DIGITS)
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
 SCHEMA_VERSION = 1
 WELD_MM = 10 ** (3 - WELD_TOL_DIGITS)     # digits=4 → 0.1 mm（由单源常量推导，不硬写）
@@ -39,11 +39,7 @@ WELD_MM = 10 ** (3 - WELD_TOL_DIGITS)     # digits=4 → 0.1 mm（由单源常�
 
 # ---------------------------------------------------------------- 基础：哈希 / 区间压缩
 def sha256_of(path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return _sha256_file(path)
 
 
 def encode_runs(faces) -> list:

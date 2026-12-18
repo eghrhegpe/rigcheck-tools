@@ -26,8 +26,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
 import riglib
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 
-import hashlib
 import json
 import os
 import sys
@@ -48,11 +48,7 @@ _guard()
 
 
 def sha_of(path, short=16):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:short]
+    return _sha256_file(path)[:short]
 
 
 def load_manifest(outdir: Path):

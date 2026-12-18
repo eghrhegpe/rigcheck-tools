@@ -14,22 +14,20 @@
     · 任何一份都不写阈值字段。
 """
 import argparse
-import hashlib
 import json
 import os
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from paths_hash import sha256_file as _sha256_file  # noqa: E402
 BLENDER_CMD = "blender -b --factory-startup -P skirt/%s -- %s"
 
 
 def sha(p):
-    h = hashlib.sha256()
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return _sha256_file(p)
 
 
 def _audit(raw):
