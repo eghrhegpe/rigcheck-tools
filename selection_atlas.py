@@ -39,13 +39,15 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
     python _rigcheck/selection_atlas.py <v1.obj> <v2.obj> [...] --out OUTDIR
         [--labels v1,v2,...] [--uv-dir UVGEN_DIR] [--reuse] [--no-si]
         [--cluster-line-mm 5] [--radius-mm 10] [--dirs 8] [--json PATH] [--title 资产名]
+        [--ref LABEL] [--match-mm 15]
 
 产物（OUTDIR）：`atlas_00_overview.png`、`atlas_01_self_intersect_depth.png`、
 `atlas_01b_self_intersect_zoom.png`、`atlas_02_topology_defects.png`、
 `atlas_03_components.png`、`atlas_04_uv_hotspot.png`、`atlas_05_deep_clusters_visibility.png`、
 `atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）、
-`atlas_report.md`（同批读数的文字版摘要：分维度表 + 热点带 + Top 簇 + 图索引）；缓存 `OUTDIR/_cache/<label>.pkl`。
-`--title` 给资产/批次名，写进每张图标题与报告大标题。
+`atlas_report.md`（同批读数的文字版摘要：维度排名/帕累托 + 分维度表 + 相对基准空间差异 + 热点带 + Top 簇 + 图索引）、
+`atlas_ranking.json`、`atlas_07_diff_vs_ref.png`（各版相对 `--ref` 的深穿面空间差异，面心最近邻容差 `--match-mm`）；
+缓存 `OUTDIR/_cache/<label>.pkl`。`--title` 给资产/批次名，写进每张图标题与报告大标题。
 """
 from __future__ import annotations
 
@@ -953,11 +955,185 @@ def fig_overview(data, labels, out, thumbs, title=""):
 
 
 # ============================================================ 编排 / CLI
+def _deep_centroids(d, line_mm):
+    """该版 ≥line 深穿多边形的面心（mm 单位，世界系：高 Y / 前后 X / 左右 Z）。"""
+    pd = d.get("poly_depth")
+    if pd is None:
+        return None, None
+    V, F = d["V"], d["F"]
+    idx = np.where(pd >= line_mm)[0]
+    if idx.size == 0:
+        return idx, np.zeros((0, 3), dtype=float)
+    cen = np.array([V[list(F[i])].mean(axis=0) for i in idx], dtype=float) * 1000.0
+    return idx, cen
+
+
+def _band_labels(V, n_bands=10):
+    ys = V[:, 1]
+    y0, y1 = float(ys.min()), float(ys.max())
+    H = (y1 - y0) or 1.0
+    return [f"{y0 + k * H / n_bands:.2f}-{y0 + (k + 1) * H / n_bands:.2f}" for k in range(n_bands)], y0, H
+
+
+def _band_counts(y_mm, V, n_bands=10):
+    labels, y0, H = _band_labels(V, n_bands)
+    if y_mm.size == 0:
+        return [[lb, 0] for lb in labels]
+    y = y_mm / 1000.0
+    bi = np.clip(((y - y0) / H * n_bands).astype(int), 0, n_bands - 1)
+    cnt = np.bincount(bi, minlength=n_bands)
+    return [[labels[k], int(cnt[k])] for k in range(n_bands)]
+
+
+def spatial_diff(ref_d, cand_d, line_mm=DEFAULT_CLUSTER_LINE_MM, match_mm=15.0, n_bands=10):
+    """候选版相对基准版的 ≥line 深穿面空间差异（面心最近邻匹配，容差 match_mm）。
+
+    不作逐面下标对拍（各版三角化不同）；返回候选侧逐面类别数组 cand_cat（0 无 / 1 共有 / 2 新增）
+    与基准独有点坐标，供 fig_diff 与报告共用。
+    """
+    r_idx, r_c = _deep_centroids(ref_d, line_mm)
+    c_idx, c_c = _deep_centroids(cand_d, line_mm)
+    if r_c is None or c_c is None:
+        return None
+    if r_c.size and c_c.size:
+        dm = np.linalg.norm(c_c[:, None, :] - r_c[None, :, :], axis=2)
+        c_near = dm.min(axis=1) <= match_mm
+        r_near = dm.min(axis=0) <= match_mm
+    else:
+        c_near = np.zeros(c_c.shape[0], bool)
+        r_near = np.zeros(r_c.shape[0], bool)
+    cand_cat = np.zeros(len(cand_d["F"]), dtype=np.int8)
+    if c_idx.size:
+        cand_cat[c_idx[c_near]] = 1
+        cand_cat[c_idx[~c_near]] = 2
+    add_c = c_c[~c_near] if c_c.size else np.zeros((0, 3))
+    rem_c = r_c[~r_near] if r_c.size else np.zeros((0, 3))
+    s_r, s_c = ref_d.get("si") or {}, cand_d.get("si") or {}
+    both = bool(s_r) and bool(s_c)
+    d_pairs = (s_c.get("pairs", 0) - s_r.get("pairs", 0)) if both else None
+    d_ge20 = (s_c.get("deep_ge20", 0) - s_r.get("deep_ge20", 0)) if both else None
+    d_max = (s_c.get("max_mm", 0.0) - s_r.get("max_mm", 0.0)) if both else None
+    return {"match_mm": float(match_mm), "line_mm": float(line_mm),
+            "ref_deep": int(r_idx.size), "cand_deep": int(c_idx.size),
+            "matched": int(c_near.sum()), "added": int((~c_near).sum()), "removed": int((~r_near).sum()),
+            "delta_pairs": d_pairs, "delta_deep_ge20": d_ge20,
+            "delta_max_mm": None if d_max is None else round(float(d_max), 2),
+            "added_bands": _band_counts(add_c[:, 1], cand_d["V"], n_bands),
+            "removed_bands": _band_counts(rem_c[:, 1], ref_d["V"], n_bands),
+            "cand_cat": cand_cat, "added_centers": add_c, "removed_centers": rem_c}
+
+
+def fig_diff(data, labels, out, diffs, ref, title=""):
+    """图 7：各版相对基准版的 ≥线深穿面空间差异（红=候选新增 / 蓝叉=基准独有 / 紫=共有）。"""
+    plt, _ = _pyplot()
+    n = len(labels)
+    _p, fig, axes = _grid(n)
+    d0 = diffs.get(labels[0]) or {}
+    line_mm = d0.get("line_mm", DEFAULT_CLUSTER_LINE_MM)
+    match_mm = d0.get("match_mm", 15.0)
+    fig.suptitle(_with_title(title, f"图 7｜相对基准 {ref} 的深穿面空间差异（≥{line_mm:g}mm，面心匹配容差 {match_mm:g}mm）"),
+                 fontsize=18, fontweight="bold", y=0.975)
+    fig.text(0.015, 0.925,
+             "红圈=候选有、基准无（新增深穿）｜蓝叉=基准有、候选无（移除/修掉）｜紫点=双方共有；"
+             "逐版独立三角化，不做面下标对拍，只比空间位置；front 画 x≥0，back 画 x<0",
+             fontsize=10.5, color="#444")
+    for j, lab in enumerate(labels):
+        d = data[lab]
+        cols_g = _gray_colors(len(d["F"]))
+        df = diffs.get(lab)
+        for i, view in enumerate(("front", "back")):
+            ax = axes[i][j]
+            ax.set_facecolor(BG)
+            _draw_mesh(ax, d["V"], d["F"], cols_g, view)
+            flip = -1000.0 if view == "front" else 1000.0
+            if lab == ref:
+                _ri, rc = _deep_centroids(d, line_mm)
+                rc = rc if rc is not None else np.zeros((0, 3))
+                if rc.size:
+                    m = (rc[:, 0] >= 0) == (view == "front")
+                    if m.any():
+                        ax.scatter(rc[m, 2] / flip, rc[m, 1] / 1000.0, s=10, c="#6a3d9a", alpha=0.55, zorder=5)
+            elif df:
+                add, rem = df["added_centers"], df["removed_centers"]
+                common = np.where(df["cand_cat"] == 1)[0]
+                if common.size:
+                    Vc, Fc = d["V"], d["F"]
+                    pts = np.array([Vc[list(Fc[k])].mean(axis=0) for k in common]) * 1000.0
+                    m = (pts[:, 0] >= 0) == (view == "front")
+                    if m.any():
+                        ax.scatter(pts[m, 2] / flip, pts[m, 1] / 1000.0, s=8, c="#6a3d9a", alpha=0.45, zorder=5)
+                if rem.size:
+                    m = (rem[:, 0] >= 0) == (view == "front")
+                    if m.any():
+                        ax.scatter(rem[m, 2] / flip, rem[m, 1] / 1000.0, s=26, marker="x", c="#1f4e9c",
+                                   linewidths=1.4, zorder=6)
+                if add.size:
+                    m = (add[:, 0] >= 0) == (view == "front")
+                    if m.any():
+                        ax.scatter(add[m, 2] / flip, add[m, 1] / 1000.0, s=24, facecolors="none",
+                                   edgecolors="#d7301f", linewidths=1.5, zorder=7)
+            if i == 0:
+                if lab == ref or not df:
+                    mx = (d.get("si") or {}).get("max_mm", 0.0)
+                    nd = int(df["ref_deep"]) if df else 0
+                    ax.set_title(f"{lab} · 基准版\n深穿面 {nd}（≥{line_mm:g}mm）｜最深 {mx:.1f}mm", fontsize=8.6, pad=5)
+                else:
+                    dp = "—" if df["delta_pairs"] is None else f"{df['delta_pairs']:+d}"
+                    dm = "—" if df["delta_max_mm"] is None else f"{df['delta_max_mm']:+.1f}mm"
+                    ax.set_title(f"{lab} vs {ref}\n深穿面 {df['cand_deep']} vs {df['ref_deep']}"
+                                 f"｜新增 {df['added']} · 移除 {df['removed']} · 共有 {df['matched']}\n"
+                                 f"Δ对数 {dp} · Δ最深 {dm}", fontsize=8.6, pad=5)
+            else:
+                ax.set_title(f"{lab} · back", fontsize=11, pad=2)
+    fig.savefig(out, facecolor="white")
+    plt.close(fig)
+
+
+def rank_models(data, labels, line_mm=DEFAULT_CLUSTER_LINE_MM):
+    """跨版指标排名 + 帕累托前沿（全部指标越小越好；不替代硬裁）。"""
+    defs = [
+        ("si_max_mm", "P1 最深 mm", lambda d: None if not d.get("si") else round(float(d["si"]["max_mm"]), 2)),
+        ("si_ge20", "P1 ≥20mm 对数", lambda d: None if not d.get("si") else int(d["si"]["deep_ge20"])),
+        ("si_p90_mm", "P1 p90 mm", lambda d: None if not d.get("si") else round(float(d["si"]["p90_mm"]), 2)),
+        ("topo_bad", "P2 严重面（扭+翻）",
+         lambda d: int((d.get("topo") or {}).get("bowtie", 0) + (d.get("topo") or {}).get("flipped", 0))),
+        ("n_comp", "P3 连通件数", lambda d: int(d["n_comp"])),
+        ("uv_islands", "G2 UV 岛数", lambda d: None if not d.get("uv") else int(d["uv"]["islands"])),
+    ]
+    metrics, values = [], {lab: {} for lab in labels}
+    for key, name, fn in defs:
+        vals = {lab: fn(data[lab]) for lab in labels}
+        if any(v is None for v in vals.values()):
+            continue
+        metrics.append({"key": key, "label": name})
+        for lab in labels:
+            values[lab][key] = vals[lab]
+    winners = {}
+    for m in metrics:
+        k = m["key"]
+        best = min(values[lab][k] for lab in labels)
+        winners[k] = [lab for lab in labels if values[lab][k] == best]
+    pareto = []
+    for lab in labels:
+        dominated = False
+        for o in labels:
+            if o == lab:
+                continue
+            le = all(values[o][m["key"]] <= values[lab][m["key"]] for m in metrics)
+            lt = any(values[o][m["key"]] < values[lab][m["key"]] for m in metrics)
+            if le and lt:
+                dominated = True
+                break
+        if not dominated:
+            pareto.append(lab)
+    return {"metrics": metrics, "values": values, "winners": winners, "pareto": pareto}
+
+
 def _b(flag):
     return "√" if flag else "×"
 
 
-def write_report(data, labels, out, title=""):
+def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None):
     """把同一批数值写成可读的 atlas_report.md（图的文字版摘要，便于贴说明/评审引用）。"""
     from proc_io import atomic_write_text
     d0 = data[labels[0]]
@@ -977,6 +1153,23 @@ def write_report(data, labels, out, title=""):
     for lab in labels:
         lines.append(f"- **{lab}**：`{data[lab].get('path', '')}`")
     lines.append("")
+    if ranking and ranking.get("metrics"):
+        lines.append("### 0.1 维度排名与帕累托前沿（先看这张）")
+        lines.append("")
+        lines.append("全部指标**越小越好**；★=该列最优；帕累托=不被任何其它版在所有指标上同时不劣且至少一项更优所支配。"
+                     "只做候选收敛，不替代硬裁，也不替人拍板。")
+        lines.append("")
+        hdr = "| 版本 | " + " | ".join(m["label"] for m in ranking["metrics"]) + " | 帕累托 |"
+        lines.append(hdr)
+        lines.append("|---" * (len(ranking["metrics"]) + 2) + "|")
+        for lab in labels:
+            cells = []
+            for m in ranking["metrics"]:
+                v = ranking["values"][lab][m["key"]]
+                star = "★" if lab in ranking["winners"][m["key"]] else ""
+                cells.append(f"{v}{star}")
+            lines.append(f"| {lab} | " + " | ".join(cells) + f" | {'√' if lab in ranking['pareto'] else '—'} |")
+        lines.append("")
 
     # 1 SI
     lines.append("## 1. P1 自穿模（几何可用性）")
@@ -1018,6 +1211,27 @@ def write_report(data, labels, out, title=""):
                      f"{len(cl)} | {len(vis_c)} / {len(hid_c)} | {v20.get('pairs', 0)} | {v20.get('visible', 0)} | "
                      f"{_c1(top_v)} | {_c1(top_h)} |")
     lines.append("")
+
+    # 2b diff vs ref
+    if diffs and ref in labels:
+        lines.append(f"### 2b 与基准 **{ref}** 的空间差异（深穿面心最近邻匹配，容差 {diffs[ref].get('match_mm', 15.0):g}mm）")
+        lines.append("")
+        lines.append("| 版本 | 深穿面 | 基准深穿面 | 共有 | 候选新增 | 基准独有 | 新增 top 带 | 移除 top 带 | Δ对数 | Δ最深 mm |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|")
+        for lab in labels:
+            df = diffs.get(lab)
+            if df is None or lab == ref:
+                lines.append(f"| {lab} | — | — | — | — | — | — | — | — | — |")
+                continue
+            ab = sorted(df["added_bands"], key=lambda x: -x[1])[:2]
+            rb = sorted(df["removed_bands"], key=lambda x: -x[1])[:2]
+            at = "；".join(f"{b}（{c}）" for b, c in ab if c > 0) or "无"
+            rt = "；".join(f"{b}（{c}）" for b, c in rb if c > 0) or "无"
+            lines.append(f"| {lab} | {df['cand_deep']} | {df['ref_deep']} | {df['matched']} | {df['added']} | "
+                         f"{df['removed']} | {at} | {rt} | "
+                         f"{'—' if df['delta_pairs'] is None else format(df['delta_pairs'], '+d')} | "
+                         f"{'—' if df['delta_max_mm'] is None else format(df['delta_max_mm'], '+.1f')} |")
+        lines.append("")
 
     # 3 topo
     lines.append("## 3. P2 布线拓扑（core.quadq，四边面）")
@@ -1116,6 +1330,7 @@ def write_report(data, labels, out, title=""):
     lines.append("| `atlas_04_uv_hotspot.png` | 逐面 UV 岛密度（按所属壳的岛数，log 色标） |")
     lines.append("| `atlas_05_deep_clusters_visibility.png` | 深穿簇落点 × 可见性（红圈外露 / 蓝叉隐藏） |")
     lines.append("| `atlas_06_zone_matrix.png` | 高度带 × 版本缺陷载荷矩阵 |")
+    lines.append("| `atlas_07_diff_vs_ref.png` | 各版相对基准版的深穿面空间差异（红圈新增 / 蓝叉移除 / 紫点共有） |")
     lines.append("")
     lines.append("## 9. 限制")
     lines.append("")
@@ -1142,7 +1357,7 @@ def summary_of(d):
 
 def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, with_si=True,
         cluster_line_mm=DEFAULT_CLUSTER_LINE_MM, radius_mm=DEFAULT_RADIUS_MM, dirs_n=DEFAULT_DIRS,
-        eps=DEFAULT_EPS, cache_dir=None, title=""):
+        eps=DEFAULT_EPS, cache_dir=None, title="", ref=None, match_mm=15.0):
     os.makedirs(out, exist_ok=True)
     cache_dir = cache_dir or os.path.join(out, "_cache")
     os.makedirs(cache_dir, exist_ok=True)
@@ -1173,8 +1388,23 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
     summary = {lab: summary_of(data[lab]) for lab in labels}
     from proc_io import write_json
     write_json(os.path.join(out, "atlas_summary.json"), summary, indent=1)
+    ref = ref if ref in labels else labels[0]
+    diffs = {}
+    if with_si:
+        for lab in labels:
+            diffs[lab] = spatial_diff(data[ref], data[lab], line_mm=cluster_line_mm, match_mm=match_mm) if lab != ref else None
+        # 基准自身也给一份用于统一取值（line/mm 参数；counts 取自身）
+        dd = spatial_diff(data[ref], data[ref], line_mm=cluster_line_mm, match_mm=match_mm)
+        if dd is not None:
+            dd["removed"] = 0
+            dd["added"] = 0
+            dd["added_bands"] = [[b, 0] for b, _c in dd["added_bands"]]
+            dd["removed_bands"] = [[b, 0] for b, _c in dd["removed_bands"]]
+        diffs[ref] = dd
+    ranking = rank_models(data, labels, line_mm=cluster_line_mm)
+    write_json(os.path.join(out, "atlas_ranking.json"), ranking, indent=1)
     try:
-        write_report(data, labels, out, title)
+        write_report(data, labels, out, title, diffs=(diffs or None), ref=ref, ranking=ranking)
     except Exception as ex:  # noqa: BLE001
         print(f"selection_atlas: atlas_report.md 生成失败（{type(ex).__name__}: {ex}）", file=sys.stderr)
 
@@ -1197,6 +1427,10 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
             fig_cluster_visibility(data, labels, os.path.join(out, "atlas_05_deep_clusters_visibility.png"), title)
         except Exception as ex:  # noqa: BLE001
             failed.append(f"atlas_05_deep_clusters_visibility.png: {type(ex).__name__}: {ex}")
+        try:
+            fig_diff(data, labels, os.path.join(out, "atlas_07_diff_vs_ref.png"), diffs, ref, title)
+        except Exception as ex:  # noqa: BLE001
+            failed.append(f"atlas_07_diff_vs_ref.png: {type(ex).__name__}: {ex}")
     try:
         fig_uv(data, labels, os.path.join(out, "atlas_04_uv_hotspot.png"), title)
     except Exception as ex:  # noqa: BLE001
@@ -1248,6 +1482,8 @@ def main(argv=None):
     ap.add_argument("--eps", type=float, default=DEFAULT_EPS)
     ap.add_argument("--json", default="", help="额外输出汇总 JSON 路径（缺省只写 OUT/atlas_summary.json）")
     ap.add_argument("--title", default="", help="资产/批次名，写进每张图标题与 atlas_report.md（缺省不前缀）")
+    ap.add_argument("--ref", default="", help="空间差异对照的基准版标签（缺省第一个 label）；影响 atlas_07 与报告 2b")
+    ap.add_argument("--match-mm", type=float, default=15.0, help="跨版深穿面心最近邻匹配容差 mm（默认 15）")
     a = ap.parse_args(argv)
 
     models = [os.path.abspath(m) for m in a.models]
@@ -1264,10 +1500,14 @@ def main(argv=None):
     if len(labels) != len(models) or len(set(labels)) != len(labels):
         print("selection_atlas: --labels 必须与 models 一一对应且不重复")
         return 2
+    if a.ref and a.ref not in labels:
+        print("selection_atlas: --ref %s 不在 labels（%s）里" % (a.ref, ",".join(labels)))
+        return 2
     data, summary, failed = run(models, labels, os.path.abspath(a.out), uv_dir=(os.path.abspath(a.uv_dir) if a.uv_dir else None),
                                 uv_suffix=a.uv_suffix, reuse=a.reuse, with_si=not a.no_si,
                                 cluster_line_mm=a.cluster_line_mm, radius_mm=a.radius_mm,
-                                dirs_n=a.dirs, eps=a.eps, title=a.title)
+                                dirs_n=a.dirs, eps=a.eps, title=a.title,
+                                ref=(a.ref or None), match_mm=a.match_mm)
     if a.json:
         os.makedirs(os.path.dirname(os.path.abspath(a.json)) or ".", exist_ok=True)
         from proc_io import write_json

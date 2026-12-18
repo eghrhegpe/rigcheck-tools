@@ -207,6 +207,68 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(v["ge20"], {"pairs": 2, "visible": 1, "hidden": 1, "visible_ratio": 0.5})
 
 
+    def test_spatial_diff_add_remove_match(self):
+        # 基准有 2 个 ≥5mm 深穿面（y=0.2 与 y=0.8）；候选在 y=0.8 同处有一个、y=0.5 多出一个 → 共有1/新增1/移除1
+        V = np.zeros((12, 3))
+        V[1, 1] = 1.0
+        F = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
+        ref_d = {"V": V, "F": F, "poly_depth": np.array([10.0, 10.0, 0.0]),
+                 "si": {"pairs": 10, "deep_ge20": 0, "max_mm": 10.0}}
+        cand_d = {"V": V, "F": F, "poly_depth": np.array([8.0, 0.0, 12.0]),
+                  "si": {"pairs": 8, "deep_ge20": 0, "max_mm": 12.0}}
+        # 手工指定面心以控制空间位置：poly 0 ref@(0,0.2,0) cand@(0,0.8,0) 远；poly 1 ref@(0,0.8,0) cand 无；poly 2 cand@(0,0.5,0) 远
+        cen_ref = {0: np.array([0, 0.2, 0.0]) * 1000, 1: np.array([0, 0.8, 0.0]) * 1000}
+        cen_cand = {0: np.array([0, 0.8, 0.0]) * 1000, 2: np.array([0, 0.5, 0.0]) * 1000}
+        _orig = SA._deep_centroids
+        try:
+            SA._deep_centroids = lambda d, line_mm: (
+                (lambda idx: (idx, np.array([(cen_ref if d is ref_d else cen_cand)[i] for i in idx])))(
+                    np.where(d["poly_depth"] >= line_mm)[0]))
+            df = SA.spatial_diff(ref_d, cand_d, line_mm=5.0, match_mm=15.0)
+        finally:
+            SA._deep_centroids = _orig
+        self.assertEqual(df["ref_deep"], 2)
+        self.assertEqual(df["cand_deep"], 2)
+        self.assertEqual((df["matched"], df["added"], df["removed"]), (1, 1, 1))
+        self.assertEqual(df["delta_pairs"], -2)
+        self.assertAlmostEqual(df["delta_max_mm"], 2.0)
+        self.assertEqual(int(df["cand_cat"][0]), 1)   # 同处 → 共有
+        self.assertEqual(int(df["cand_cat"][2]), 2)   # 新增
+        self.assertEqual(int(df["cand_cat"][1]), 0)   # 候选无
+        # 新增带在 y≈0.5（band 5），移除带在 y≈0.2（band 2）
+        self.assertEqual(max(df["added_bands"], key=lambda x: x[1])[1], 1)
+        self.assertTrue(df["added_bands"][5][1] == 1)
+        self.assertTrue(df["removed_bands"][2][1] == 1)
+        # --no-si 形态（poly_depth=None）不能假装无差异，须返回 None
+        self.assertIsNone(SA.spatial_diff({"V": V, "F": F, "poly_depth": None}, cand_d, line_mm=5.0))
+
+    def test_rank_models_winners_and_pareto(self):
+        def mk(max_mm, ge20, p90, bow, fl, ncomp, uv):
+            d = {"si": {"max_mm": max_mm, "deep_ge20": ge20, "p90_mm": p90},
+                 "topo": {"bowtie": bow, "flipped": fl}, "n_comp": ncomp}
+            d["uv"] = None if uv is None else {"islands": uv}
+            return d
+        data = {"a": mk(20.0, 0, 5.0, 10, 0, 50, 100),
+                "b": mk(15.0, 0, 4.0, 20, 5, 60, 90),
+                "c": mk(25.0, 2, 6.0, 30, 10, 80, 120)}
+        rk = SA.rank_models(data, ["a", "b", "c"])
+        # a 赢 topo/件/UV，b 赢深度 → a 与 b 互不支配，都进前沿；c 全面输给 a → 出前沿
+        self.assertEqual(rk["winners"]["si_max_mm"], ["b"])
+        self.assertEqual(rk["winners"]["si_p90_mm"], ["b"])
+        self.assertEqual(rk["winners"]["topo_bad"], ["a"])
+        self.assertEqual(rk["pareto"], ["a", "b"])
+        # 再加 d：与 a 完全相同的深度/topo，但连通件 60>50（其余持平）→ 被 a 支配，不进前沿
+        data3 = dict(data)
+        data3["d"] = mk(20.0, 0, 5.0, 10, 0, 60, 100)
+        rk3 = SA.rank_models(data3, ["a", "b", "c", "d"])
+        self.assertEqual(rk3["pareto"], ["a", "b"])
+        # 任一项缺 UV（None）→ 该指标整列不进排名，不能拿 None 比大小
+        data2 = dict(data)
+        data2["a"] = mk(20.0, 0, 5.0, 10, 0, 50, None)
+        rk2 = SA.rank_models(data2, ["a", "b", "c"])
+        self.assertNotIn("uv_islands", [m["key"] for m in rk2["metrics"]])
+
+
 class CliTest(unittest.TestCase):
     def test_analyze_crossing_quads_self_intersect(self):
         p = _write(CROSS)
@@ -227,13 +289,14 @@ class CliTest(unittest.TestCase):
         b = _write(CUBE, "vb.obj")
         out = tempfile.mkdtemp()
         rc = SA.main([a, b, "--out", out, "--labels", "va,vb", "--cluster-line-mm", "0.5",
-                      "--title", "夹具资产"])
+                      "--title", "夹具资产", "--ref", "vb"])
         self.assertEqual(rc, 0)
         for name in ("atlas_00_overview.png", "atlas_01_self_intersect_depth.png",
                      "atlas_01b_self_intersect_zoom.png", "atlas_02_topology_defects.png",
                      "atlas_03_components.png", "atlas_04_uv_hotspot.png",
                      "atlas_05_deep_clusters_visibility.png", "atlas_06_zone_matrix.png",
-                     "atlas_summary.json", "atlas_report.md"):
+                     "atlas_07_diff_vs_ref.png", "atlas_summary.json", "atlas_ranking.json",
+                     "atlas_report.md"):
             self.assertTrue(os.path.isfile(os.path.join(out, name)), name)
         import json
         with open(os.path.join(out, "atlas_summary.json"), encoding="utf-8") as fh:
@@ -247,18 +310,31 @@ class CliTest(unittest.TestCase):
             rep = fh.read()
         self.assertIn("# 夹具资产 · 选版冲突定位摘要", rep)
         self.assertIn("## 4. P0 结构硬裁", rep)
+        self.assertIn("### 0.1 维度排名与帕累托前沿", rep)
+        self.assertIn("### 2b 与基准 **vb** 的空间差异", rep)
+        self.assertIn("atlas_07_diff_vs_ref.png", rep)
         self.assertIn("## 8. 图索引", rep)
         self.assertIn("| va |", rep)
         self.assertIn("| vb |", rep)
         self.assertIn("（未提供 `--uv-dir`，跳过 UV 面板）", rep)
         self.assertIn("si", sm["vb"])
         self.assertIsNone(sm["va"]["uv"])  # 没给 --uv-dir 不能伪造 UV 读数
+        with open(os.path.join(out, "atlas_ranking.json"), encoding="utf-8") as fh:
+            rk = json.load(fh)
+        self.assertEqual(set(rk["values"].keys()), {"va", "vb"})
+        self.assertIn("pareto", rk)
+        self.assertIn("si_max_mm", rk["winners"])
+        self.assertNotIn("uv_islands", [m["key"] for m in rk["metrics"]])  # 无 UV 不进排名
 
     def test_cli_missing_model_rc2(self):
         out = tempfile.mkdtemp()
         rc = SA.main(["/nonexistent/a.obj", "/nonexistent/b.obj", "--out", out])
         self.assertEqual(rc, 2)
         rc = SA.main([_write(CROSS), "--out", out])  # 单版也不该出图
+        self.assertEqual(rc, 2)
+        a = _write(CROSS, "va.obj")
+        b = _write(CUBE, "vb.obj")
+        rc = SA.main([a, b, "--out", out, "--labels", "va,vb", "--ref", "nope"])  # 基准不在 labels
         self.assertEqual(rc, 2)
 
 
