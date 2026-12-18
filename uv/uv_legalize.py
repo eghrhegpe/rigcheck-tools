@@ -361,7 +361,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         f = [int(x) for x in F[fi]]
         a3 = 0.5 * float(np.linalg.norm(np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])))
         t = FTl[fi]
-        au = abs(0.5 * float(np.cross(VT[t[1]] - VT[t[0]], VT[t[2]] - VT[t[0]])))
+        au = abs(0.5 * float(inj._tri_area2(VT[t])))
         sum_uv += au; sum_3d += a3
     global_scale2 = (sum_uv / sum_3d) if sum_3d > 1e-18 else 1.0
     fixed_single = 0
