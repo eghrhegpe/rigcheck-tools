@@ -46,7 +46,8 @@ P2/P3 最优 v1、UV 最优 v4」，却回答不了选版真正卡住的三件�
 `atlas_03_components.png`、`atlas_04_uv_hotspot.png`、`atlas_05_deep_clusters_visibility.png`、
 `atlas_06_zone_matrix.png`、`atlas_summary.json`（含 structure 硬裁 H1–H3 与 zones 高度带载荷）、
 `atlas_report.md`（同批读数的文字版摘要：维度排名/帕累托 + 分维度表 + 相对基准空间差异 + 热点带 + Top 簇 + 图索引）、
-`atlas_ranking.json`、`atlas_07_diff_vs_ref.png`（各版相对 `--ref` 的深穿面空间差异，面心最近邻容差 `--match-mm`）；
+`atlas_ranking.json`、`atlas_faces.json`（每版 ≥线深穿多边形索引 [poly, depth_mm] + 簇清单，供 Blender 按索引选中复核）、
+`atlas_07_diff_vs_ref.png`（各版相对 `--ref` 的深穿面空间差异，面心最近邻容差 `--match-mm`）；
 缓存 `OUTDIR/_cache/<label>.pkl`。`--title` 给资产/批次名，写进每张图标题与报告大标题。
 """
 from __future__ import annotations
@@ -1133,6 +1134,35 @@ def _b(flag):
     return "√" if flag else "×"
 
 
+def write_faces_index(data, labels, out, line_mm=DEFAULT_CLUSTER_LINE_MM):
+    """导出 `atlas_faces.json`：每版 ≥line 深穿多边形索引 + 最深 mm（按深度降序）、≥20mm 子集与簇清单。
+
+    多边形索引 = OBJ 面顺序（0-based）；供 Blender 等工具按索引选中复核/清理（见 `atlas_faces.json` 顶部说明）。
+    """
+    from proc_io import write_json
+    res = {"line_mm": float(line_mm),
+           "note": "poly = 0-based polygon index in the input OBJ face order; depth_mm = per-polygon max penetration depth"}
+    for lab in labels:
+        d = data[lab]
+        pd = d.get("poly_depth")
+        if pd is None:
+            res[lab] = None
+            continue
+        rows = sorted([[int(i), round(float(pd[i]), 2)] for i in np.where(pd >= float(line_mm))[0]],
+                      key=lambda x: (-x[1], x[0]))
+        res[lab] = {
+            "path": d.get("path"), "n_polys": int(len(d["F"])),
+            "deep_ge_line": rows,
+            "deep_ge20": [[i, v] for i, v in rows if v >= 20.0],
+            "clusters": [{"cid": c["cid"], "depth_max_mm": c["depth_max_mm"], "pairs": c["pairs"],
+                          "center_mm": c["center_mm"], "visible": bool(c["visible"]), "band": c["band"]}
+                         for c in (d.get("clusters") or [])],
+        }
+    dst = os.path.join(out, "atlas_faces.json")
+    write_json(dst, res, indent=1)
+    return dst
+
+
 def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None):
     """把同一批数值写成可读的 atlas_report.md（图的文字版摘要，便于贴说明/评审引用）。"""
     from proc_io import atomic_write_text
@@ -1332,6 +1362,22 @@ def write_report(data, labels, out, title="", diffs=None, ref=None, ranking=None
     lines.append("| `atlas_06_zone_matrix.png` | 高度带 × 版本缺陷载荷矩阵 |")
     lines.append("| `atlas_07_diff_vs_ref.png` | 各版相对基准版的深穿面空间差异（红圈新增 / 蓝叉移除 / 紫点共有） |")
     lines.append("")
+    lines.append("### 8.1 面索引清单 `atlas_faces.json`")
+    lines.append("")
+    lines.append("每版给出 `deep_ge_line`（≥线深穿多边形 `[poly, depth_mm]`，按深度降序）、`deep_ge20` 子集与簇清单；"
+                 "`poly` 为输入 OBJ 面顺序的 0-based 索引，可直接在 Blender 等处按面索引选中复核。")
+    lines.append("")
+    lines.append("| 版本 | 多边形数 | ≥线深穿面 | ≥20mm 面 | 深穿簇 |")
+    lines.append("|---|---|---|---|---|")
+    for lab in labels:
+        pd = data[lab].get("poly_depth")
+        if pd is None:
+            lines.append(f"| {lab} | {len(data[lab]['F'])} | — | — | — |")
+            continue
+        n5 = int((pd >= float(si0.get("cluster_line_mm", DEFAULT_CLUSTER_LINE_MM))).sum())
+        n20 = int((pd >= 20.0).sum())
+        lines.append(f"| {lab} | {len(data[lab]['F'])} | {n5} | {n20} | {len(data[lab].get('clusters') or [])} |")
+    lines.append("")
     lines.append("## 9. 限制")
     lines.append("")
     lines.append("- 正交投影为按面心深度排序的画家算法（近似遮挡），细部目检仍需回渲染特写。")
@@ -1403,6 +1449,7 @@ def run(models, labels, out, *, uv_dir=None, uv_suffix="_smart66", reuse=False, 
         diffs[ref] = dd
     ranking = rank_models(data, labels, line_mm=cluster_line_mm)
     write_json(os.path.join(out, "atlas_ranking.json"), ranking, indent=1)
+    write_faces_index(data, labels, out, line_mm=cluster_line_mm)
     try:
         write_report(data, labels, out, title, diffs=(diffs or None), ref=ref, ranking=ranking)
     except Exception as ex:  # noqa: BLE001

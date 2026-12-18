@@ -269,6 +269,25 @@ class CoreTest(unittest.TestCase):
         self.assertNotIn("uv_islands", [m["key"] for m in rk2["metrics"]])
 
 
+    def test_faces_index_sorted_and_nosi(self):
+        import json
+        out = tempfile.mkdtemp()
+        F = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+        d = {"V": np.zeros((3, 3)), "F": F, "poly_depth": np.array([4.0, 25.0, 12.0]),
+             "clusters": [{"cid": "a-C1", "depth_max_mm": 25.0, "pairs": 2, "center_mm": [0, 0, 0],
+                           "visible": True, "band": "胸/肩袖"}]}
+        dst = SA.write_faces_index({"a": d, "b": {"V": np.zeros((3, 3)), "F": F, "poly_depth": None}},
+                                   ["a", "b"], out, line_mm=5.0)
+        with open(dst, encoding="utf-8") as fh:
+            af = json.load(fh)
+        # 按深度降序、4mm 不过线；≥20mm 单列
+        self.assertEqual(af["a"]["deep_ge_line"], [[1, 25.0], [2, 12.0]])
+        self.assertEqual(af["a"]["deep_ge20"], [[1, 25.0]])
+        self.assertEqual(af["a"]["clusters"][0]["cid"], "a-C1")
+        # --no-si 不能伪造空清单，须显式 None
+        self.assertIsNone(af["b"])
+
+
 class CliTest(unittest.TestCase):
     def test_analyze_crossing_quads_self_intersect(self):
         p = _write(CROSS)
@@ -296,7 +315,7 @@ class CliTest(unittest.TestCase):
                      "atlas_03_components.png", "atlas_04_uv_hotspot.png",
                      "atlas_05_deep_clusters_visibility.png", "atlas_06_zone_matrix.png",
                      "atlas_07_diff_vs_ref.png", "atlas_summary.json", "atlas_ranking.json",
-                     "atlas_report.md"):
+                     "atlas_faces.json", "atlas_report.md"):
             self.assertTrue(os.path.isfile(os.path.join(out, name)), name)
         import json
         with open(os.path.join(out, "atlas_summary.json"), encoding="utf-8") as fh:
@@ -312,6 +331,8 @@ class CliTest(unittest.TestCase):
         self.assertIn("## 4. P0 结构硬裁", rep)
         self.assertIn("### 0.1 维度排名与帕累托前沿", rep)
         self.assertIn("### 2b 与基准 **vb** 的空间差异", rep)
+        self.assertIn("### 8.1 面索引清单", rep)
+        self.assertIn("atlas_faces.json", rep)
         self.assertIn("atlas_07_diff_vs_ref.png", rep)
         self.assertIn("## 8. 图索引", rep)
         self.assertIn("| va |", rep)
@@ -325,6 +346,13 @@ class CliTest(unittest.TestCase):
         self.assertIn("pareto", rk)
         self.assertIn("si_max_mm", rk["winners"])
         self.assertNotIn("uv_islands", [m["key"] for m in rk["metrics"]])  # 无 UV 不进排名
+        with open(os.path.join(out, "atlas_faces.json"), encoding="utf-8") as fh:
+            af = json.load(fh)
+        self.assertEqual(af["line_mm"], 0.5)
+        va_rows = af["va"]["deep_ge_line"]
+        self.assertGreaterEqual(len(va_rows), 1)
+        self.assertEqual(va_rows, sorted(va_rows, key=lambda x: (-x[1], x[0])))  # 深度降序
+        self.assertEqual(af["vb"]["deep_ge_line"], [])
 
     def test_cli_missing_model_rc2(self):
         out = tempfile.mkdtemp()
