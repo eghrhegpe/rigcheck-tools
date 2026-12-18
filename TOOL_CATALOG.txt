@@ -981,6 +981,7 @@ uv/uv_island_stats.py
 uv/uv_layout_png.py
 uv/uv_ledger_probe.py
 uv/uv_legalize.py
+uv/uv_merge_engine.py
 uv/uv_overlap.py
 uv/uv_pack_groups.py
 uv/uv_peek.py

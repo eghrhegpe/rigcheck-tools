@@ -226,7 +226,7 @@ def align_vertices_by_vt(V, VT, F, FT):
 
 
 def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-12,
-                          greedy_max_faces=256, verbose=False):
+                          greedy_max_faces=256, verbose=False, return_lineage=False):
     """整图预修复：把所有非法 chart 变成精确合法 chart，返回 (VTn, FTn, stats)。
 
     - 合法 chart 原样保留（UV 坐标/形状不变）；
@@ -235,6 +235,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
     - 单面非法（负面积/UV 退化）用 make_positive_face_uv 修复，退化目标面积按全图 UV/3D 面积尺度估计；
     - 每个最终 chart 分配独立 VT id，使下游 seam-split/xatlas 识别为独立岛。
     输入 F 需为三角面；3D 几何 V/F 不变，仅 FT/VT 变化。
+    return_lineage=True 时额外返回 face_parent 列表（每个输入面所属的原始输入 chart 序号），供后续同父 chart 合并。
     """
     t0 = time.time()
     F = np.asarray(F, dtype=object)
@@ -273,9 +274,10 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,
                             eps=eps, include_pairs=False)
         if exact_legal(r):
-            charts.append(dict(faces=list(faces), fixed={}))
+            charts.append(dict(faces=list(faces), fixed={}, parent=gi))
             continue
         n_bad_in += 1; bad_faces_in += len(faces); max_parent = max(max_parent, len(faces))
+        start_idx = len(charts)
         if len(faces) <= 1:
             pieces = [list(faces)]
         elif len(faces) <= int(greedy_max_faces):
@@ -305,8 +307,15 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
                     else:
                         charts.append(single_fixed(fi))
                     nsub += 1
+        for ch in charts[start_idx:]:
+            ch['parent'] = gi
         split_info.append(dict(parent=gi, nfaces=len(faces), nsub=nsub))
 
+    face_parent = [-1] * nf
+    if return_lineage:
+        for ch in charts:
+            for fi in ch['faces']:
+                face_parent[int(fi)] = int(ch['parent'])
     VTnew = [np.asarray(x, float).copy() for x in VT]
     FTnew = [[int(x) for x in row] for row in FTl]
     for ch in charts:
@@ -344,6 +353,8 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
                  split=split_info)
     if verbose:
         print('repair_illegal_charts:', {k: v for k, v in stats.items() if k != 'split'}, flush=True)
+    if return_lineage:
+        return VTn, FTn, stats, face_parent
     return VTn, FTn, stats
 
 
@@ -927,11 +938,15 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
                             brute_force=True, rotate_charts=False, rotate_charts_to_axis=False,
                             zero3_area_tol=1e-14, fill_grid_res=2048, fill_pad_px=2,
                             tri_half=0.0009, tri_h=0.0018, max_iters=30, include_pairs=True,
-                            repair_greedy_max_faces=256):
+                            repair_greedy_max_faces=256, merge_same_parent_charts=False,
+                            merge_check_cross_overlap=False, merge_thresholds=None,
+                            merge_max_merges=None):
     """端到端 UV 合法化/重排料编排（不绑定任何资产路径）。
 
     输入为已有 UV 候选图集（三角/多边形均可，内部需为三角化面；候选可由 G2/旧 xatlas/Blender 产出），
     可选 ref_V/ref_F 为原始白模，用于补回三维零面积三角面（受 zero3_area_tol 控制）。
+    merge_same_parent_charts=True 时在修复与 xatlas 重排之间调用 uv_merge_engine，把同一原始 chart 拆出的
+    相邻合法子片按质量门合并回去（merge_check_cross_overlap/merge_thresholds/merge_max_merges 透传）。
     返回 dict(V, VT, F, FT, log)；log 字段兼容蛋糕店员报告结构，便于跨资产复用。
     """
     base_F, base_V = len(F), len(V)
@@ -940,13 +955,31 @@ def legalize_atlas_pipeline(V, VT, F, FT, ref_V=None, ref_F=None, padding=2, res
 
     # 1) exact audit + fast whole-atlas repair (spatial PCA split for large illegal charts,
     #    positive-area fix for negative/degenerate single faces); align V/VT for xatlas.
-    VT_rep, FT_rep, rep = repair_illegal_charts(V, VT, F, FT,
-                                                greedy_max_faces=repair_greedy_max_faces)
+    if merge_same_parent_charts:
+        VT_rep, FT_rep, rep, face_parent = repair_illegal_charts(
+            V, VT, F, FT, greedy_max_faces=repair_greedy_max_faces, return_lineage=True)
+    else:
+        VT_rep, FT_rep, rep = repair_illegal_charts(V, VT, F, FT,
+                                                    greedy_max_faces=repair_greedy_max_faces)
     log['repair'] = rep
     log['legalize'] = dict(charts_in=rep['charts_in'], good=rep['charts_in'] - rep['bad_in'],
                            bad_parents=rep['bad_in'], bad_faces=rep['bad_faces_in'],
                            subcharts=rep['subcharts'], charts_after_split=rep['charts_out'],
                            split=rep['split'])
+    if merge_same_parent_charts:
+        from uv import uv_merge_engine as _merge_engine
+        _groups = inj.chart_groups_from_corners(F, FT_rep, list(range(len(F))))
+        _parents = _merge_engine.chart_parents_from_lineage(_groups, face_parent)
+        VT_rep, FT_rep, _groups_m, _mlog = _merge_engine.merge_atlas_charts(
+            V, VT_rep, F, FT_rep, groups=_groups, parents=_parents,
+            thresholds=merge_thresholds, check_cross_overlap=merge_check_cross_overlap,
+            max_merges=merge_max_merges)
+        log['merge'] = dict(merges=_mlog['merges'], attempts=_mlog['attempts'],
+                            rejects=_mlog['rejects'], by_reject=_mlog['by_reject'],
+                            before_charts=_mlog['before_charts'],
+                            after_charts=_mlog['after_charts'],
+                            elapsed_s=_mlog['elapsed_s'])
+        log['legalize']['charts_after_merge'] = _mlog['after_charts']
     V, VT, F, FT = align_vertices_by_vt(V, VT_rep, F, FT_rep)
 
     # 2) seam-split V/VT so packer sees independent charts

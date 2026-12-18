@@ -1,0 +1,131 @@
+import os, sys
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
+from uv import uv_injectivity as inj
+from uv import uv_legalize as LG
+from uv import uv_merge_engine as ME
+
+
+def _two_squares():
+    # 两个共享 3D 边 (1,2) 的平面四边形（各 2 三角），UV 分别放在左下和右上
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [1, 4, 5], [1, 5, 2]], dtype=object)
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.4], [0.0, 0.4],
+                   [0.6, 0.6], [1.0, 0.6], [1.0, 1.0], [0.6, 1.0]], float)
+    # A: v0,v1,v2,v3 -> VT 0..3；B: v1,v4,v5,v2 -> VT 4..7
+    FT = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    return V, VT, F, FT
+
+
+def test_same_parent_pairs_counts_shared_edges_and_filters_parent():
+    V, VT, F, FT = _two_squares()
+    groups = [[0, 1], [2, 3]]
+    pairs = ME.same_parent_pairs(F, FT, groups, parents=None)
+    assert len(pairs) == 1 and pairs[0]['pair'] == (0, 1) and pairs[0]['shared_edges'] == 1, pairs
+    assert ME.same_parent_pairs(F, FT, groups, parents=[0, 1]) == []
+    print('OK same_parent_pairs_counts_shared_edges_and_filters_parent')
+
+
+def test_merge_atlas_charts_merges_two_adjacent_charts_exact_legal():
+    V, VT, F, FT = _two_squares()
+    groups = [[0, 1], [2, 3]]
+    VT2, FT2, groups2, log = ME.merge_atlas_charts(V, VT, F, FT, groups=groups, parents=[0, 0])
+    assert log['merges'] == 1 and log['before_charts'] == 2 and log['after_charts'] == 1, log
+    assert len(groups2) == 1 and sorted(groups2[0]) == [0, 1, 2, 3]
+    ar = inj.audit_faces(V, VT2, F, FT2, groups2[0], include_pairs=False)
+    assert LG.exact_legal(ar), ar
+    assert len(log['accepted']) == 1 and abs(log['accepted'][0]['scale'] - 1.0) < 1e-6
+    print('OK merge_atlas_charts_merges_two_adjacent_charts_exact_legal', log['accepted'][0])
+
+
+def test_merge_atlas_charts_respects_parent_filter():
+    V, VT, F, FT = _two_squares()
+    VT2, FT2, groups2, log = ME.merge_atlas_charts(V, VT, F, FT, groups=[[0, 1], [2, 3]], parents=[0, 1])
+    assert log['merges'] == 0 and len(groups2) == 2 and np.allclose(VT2, VT)
+    print('OK merge_atlas_charts_respects_parent_filter')
+
+
+def test_merge_atlas_charts_rejects_scale_candidate_and_falls_back_to_rigid():
+    V, VT, F, FT = _two_squares()
+    # 把 B 的 UV 缩小一半：相似候选尺度=2 超过 max_scale_dev=0.10；回退到纯刚体候选（scale=1）
+    VT2 = VT.copy(); VT2[4:] = VT2[4:] * 0.5 + 0.05
+    VT_r, FT_r, groups_r, log_r = ME.merge_atlas_charts(V, VT2, F, FT, groups=[[0, 1], [2, 3]], parents=[0, 0])
+    assert log_r['by_reject'].get('scale_gate', 0) >= 1, log_r
+    assert log_r['merges'] == 1 and abs(log_r['accepted'][0]['scale'] - 1.0) < 1e-9, log_r
+    assert LG.exact_legal(inj.audit_faces(V, VT_r, F, FT_r, groups_r[0], include_pairs=False))
+    # 放宽尺度门后，首个相似候选（scale=2）被接受
+    _, _, groups_a, log_a = ME.merge_atlas_charts(V, VT2, F, FT, groups=[[0, 1], [2, 3]], parents=[0, 0],
+                                                  thresholds=dict(max_scale_dev=10.0, uvarea_tol=10.0))
+    assert log_a['merges'] == 1 and abs(log_a['accepted'][0]['scale'] - 2.0) < 1e-6, log_a
+    print('OK merge_atlas_charts_rejects_scale_candidate_and_falls_back_to_rigid')
+
+
+def test_merge_atlas_charts_quality_gate_rejects_bad_distortion():
+    V, VT, F, FT = _two_squares()
+    VT2 = VT.copy(); VT2[4:] = VT2[4:] * 0.5 + 0.05
+    _, _, groups_q, log_q = ME.merge_atlas_charts(V, VT2, F, FT, groups=[[0, 1], [2, 3]], parents=[0, 0],
+                                                  thresholds=dict(p95_ratio=1.0, p95_add=0.0,
+                                                                  p99_ratio=1.0, p99_add=0.0))
+    assert log_q['merges'] == 0 and len(groups_q) == 2, log_q
+    assert log_q['by_reject'].get('quality_dist', 0) >= 1, log_q
+    print('OK merge_atlas_charts_quality_gate_rejects_bad_distortion')
+
+
+def test_merge_atlas_charts_cross_overlap_gate_can_be_disabled():
+    V, VT, F, FT = _two_squares()
+    # 第三个独立 chart（3D 不相邻），UV 正压在 B 被刚体贴合后的落点 [0.4,0.8]x[0,0.4] 内
+    V = np.vstack([V, [[5, 0, 0], [6, 0, 0], [5, 1, 0]]])
+    F = np.vstack([F, np.array([[6, 7, 8]], dtype=object)])
+    VT = np.vstack([VT, [[0.45, 0.05], [0.75, 0.05], [0.45, 0.35]]])
+    FT = np.vstack([FT, np.array([[8, 9, 10]], dtype=object)])
+    groups = [[0, 1], [2, 3], [4]]
+    _, _, groups_gated, log_gated = ME.merge_atlas_charts(V, VT, F, FT, groups=groups, parents=[0, 0, 2],
+                                                         check_cross_overlap=True)
+    assert log_gated['merges'] == 0 and len(groups_gated) == 3, log_gated
+    _, _, groups_free, log_free = ME.merge_atlas_charts(V, VT, F, FT, groups=groups, parents=[0, 0, 2],
+                                                       check_cross_overlap=False)
+    assert log_free['merges'] == 1 and len(groups_free) == 2, log_free
+    print('OK merge_atlas_charts_cross_overlap_gate_can_be_disabled')
+
+
+def test_chart_parents_from_lineage_and_lineage_end_to_end_merge():
+    # 一个折叠 chart（2 面）+ 一个独立合法 chart；repair lineage 后同父子片可被引擎合并回一片
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [3, 0, 0], [4, 0, 0], [3, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]], dtype=object)
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.4], [0.0, 0.4],
+                   [0.6, 0.6], [1.0, 0.6], [0.6, 1.0]], float)
+    # 折叠：第二面 UV 与第一面镜像重叠
+    FT = np.array([[0, 1, 2], [0, 3, 2], [4, 5, 6]], dtype=object)
+    VTn, FTn, st, face_parent = LG.repair_illegal_charts(V, VT, F, FT, return_lineage=True)
+    groups = inj.chart_groups_from_corners(F, FTn, list(range(len(F))))
+    parents = ME.chart_parents_from_lineage(groups, face_parent)
+    assert set(parents) <= {0, 1} and face_parent[0] == face_parent[1], (face_parent, groups, parents)
+    VTm, FTm, gm, log = ME.merge_atlas_charts(V, VTn, F, FTn, groups=groups, parents=parents,
+                                              check_cross_overlap=False)
+    assert log['before_charts'] == len(groups) and log['after_charts'] == len(gm)
+    assert log['merges'] >= 0
+    for gr in gm:
+        assert LG.exact_legal(inj.audit_faces(V, VTm, F, FTm, gr, include_pairs=False))
+    print('OK chart_parents_from_lineage_and_lineage_end_to_end_merge', len(groups), '->', len(gm))
+
+
+def test_pipeline_merge_same_parent_charts_optional_stage():
+    # 折叠 chart 经修复拆成 2 片后，可选 merge 阶段把同父子片合并；pipeline 仍保持全项合法
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [3, 0, 0], [4, 0, 0], [3, 1, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]], dtype=object)
+    VT = np.array([[0.0, 0.0], [0.4, 0.0], [0.4, 0.4], [0.0, 0.4],
+                   [0.6, 0.6], [1.0, 0.6], [0.6, 1.0]], float)
+    FT = np.array([[0, 1, 2], [0, 3, 2], [4, 5, 6]], dtype=object)
+    r = LG.legalize_atlas_pipeline(V, VT, F, FT, padding=1, resolution=128, brute_force=False,
+                                  merge_same_parent_charts=True, merge_check_cross_overlap=False)
+    assert 'merge' in r['log'], r['log'].keys()
+    assert r['log']['merge']['before_charts'] >= r['log']['merge']['after_charts']
+    R = r['log']['final_audit']
+    assert bool(R['audit_legal']) is True, R
+    print('OK pipeline_merge_same_parent_charts_optional_stage', r['log']['merge'])
+
+
+if __name__ == '__main__':
+    for name, fn in list(globals().items()):
+        if name.startswith('test_') and callable(fn):
+            fn()
