@@ -10,6 +10,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core.eval import vert_array  # noqa: E402
 from core.mesh_scan import edge_adjacency, mesh_edges  # noqa: E402
+from core.weight_smooth import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
 from core import cli
 import json
 import sys
@@ -95,31 +96,9 @@ def wvec(vi):
 
 W = {vi: wvec(vi) for vi in ball}
 before = {vi: dict(W[vi]) for vi in ball}
-touched_groups = set()
-for it in range(ITERS):
-    newW = {}
-    for vi in ball:
-        nb = [v for v in adj.get(vi, ()) if v in W]
-        acc = dict(W[vi])
-        for k in acc:
-            acc[k] *= 0.5
-        if nb:
-            for v in nb:
-                for k, w in W[v].items():
-                    acc[k] = acc.get(k, 0.0) + 0.5 * w / len(nb)
-        s = sum(acc.values())
-        if s > 1e-9:
-            acc = {k: v / s for k, v in acc.items()}
-        newW[vi] = acc
-    W = newW
+W = neighbor_blend_weights(W, adj, iterations=ITERS)
 touched_groups = {k for vi in ball for k in W[vi]}
-
-for vi in ball:
-    for g in mesh.vertex_groups:
-        g.add([vi], 0.0, 'REPLACE')
-for vi, wv in W.items():
-    for gi, w in wv.items():
-        mesh.vertex_groups[gi].add([vi], w, 'REPLACE')
+write_vertex_weight_map(mesh, W)
 
 def topw(vi, n=3):
     return [(mesh.vertex_groups[g].name, round(w, 3)) for g, w in sorted(W[vi].items(), key=lambda x: -x[1])[:n]]

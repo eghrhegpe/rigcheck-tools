@@ -9,6 +9,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.ring_expand import ring_ball  # noqa: E402
 from core import cli
 from core.weight import best_weighted_mesh, group_index_map
+from core.weight_smooth import neighbor_blend_weights, write_vertex_weight_map  # noqa: E402
 from core.mesh_scan import mesh_adjacency  # noqa: E402
 import json
 import sys
@@ -51,25 +52,8 @@ adj = mesh_adjacency(mesh.data, as_set=True)
 ball = ring_ball(seed, adj, RINGS)
 W = {vi: {g.group: g.weight for g in mesh.data.vertices[vi].groups if g.weight > 0} for vi in ball}
 before = {vi: dict(W[vi]) for vi in ball}
-for _ in range(ITERS):
-    new = {}
-    for vi in ball:
-        acc = {k: 0.5 * v for k, v in W[vi].items()}
-        nb = [v for v in adj.get(vi, ()) if v in W]
-        if nb:
-            for v in nb:
-                for k, w in W[v].items():
-                    acc[k] = acc.get(k, 0.0) + 0.5 * w / len(nb)
-        s = sum(acc.values())
-        new[vi] = {k: v / s for k, v in acc.items()} if s > 1e-9 else acc
-    W = new
-
-for vi in ball:
-    for g in mesh.vertex_groups:
-        g.add([vi], 0.0, 'REPLACE')
-for vi, wv in W.items():
-    for gi, w in wv.items():
-        mesh.vertex_groups[gi].add([vi], w, 'REPLACE')
+W = neighbor_blend_weights(W, adj, iterations=ITERS)
+write_vertex_weight_map(mesh, W)
 
 hi = sorted((max(W[vi].items(), key=lambda kv: kv[1]) for vi in ball), key=lambda kv: -kv[1])
 def nm(k): return mesh.vertex_groups[k].name

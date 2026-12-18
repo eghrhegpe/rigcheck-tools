@@ -20,7 +20,7 @@ from core.weight import group_index_map  # noqa: E402
 from core.axis_scene import load_axis_scene
 from core.geom import smoothstep as _ss  # 唯一实现（core/geom.py）
 from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # 权重平滑共享实现
-from core.mesh_scan import mesh_adjacency  # noqa: E402
+from core.mesh_scan import mesh_adjacency, mesh_edges  # noqa: E402
 import numpy as np
 
 dst, rig, mesh, me, V, n, H, lo, part = load_axis_scene()
@@ -127,8 +127,8 @@ print("LA smoothed")
 
 # ④ 亚毫米短边权重对齐：膝/踝这类高密度折边里，0.49mm 的边两侧最多隔 0.18 权重，
 # 弯 50° 就是 3.5mm 的台阶（实测 7.2×）。对这种边强制两端同权重——密集网格放不下梯度。
-short_edges = [(e.vertices[0], e.vertices[1]) for e in me.edges
-               if (me.vertices[e.vertices[0]].co - me.vertices[e.vertices[1]].co).length < 0.0015]
+short_edges = [(int(a), int(b)) for a, b in mesh_edges(me)
+               if (me.vertices[int(a)].co - me.vertices[int(b)].co).length < 0.0015]
 for _ in range(3):
     for a, b in short_edges:
         pa_, pb_ = part[a], part[b]

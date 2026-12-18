@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from core.weight_smooth import laplacian_smooth, rewrite_vertex_weights  # noqa: E402
+from core.weight_smooth import laplacian_smooth, neighbor_blend_weights, rewrite_vertex_weights, write_vertex_weight_map  # noqa: E402
 
 
 def test_smooth_one_iteration_and_allow_filter():
@@ -79,9 +79,24 @@ def test_rewrite_vertex_weights():
     assert mesh.vertex_groups[1].added == [([2], 1.0, "REPLACE")]
 
 
+def test_neighbor_blend_and_write_map():
+    W = {0: {1: 1.0}, 1: {2: 1.0}}
+    adj = {0: [1], 1: [0]}
+    out = neighbor_blend_weights(W, adj, iterations=1)
+    assert out[0] == {1: 0.5, 2: 0.5}, out
+    assert out[1] == {1: 0.5, 2: 0.5}, out
+    assert W[0] == {1: 1.0}  # 输入不被就地改
+    assert neighbor_blend_weights({0: {1: 1.0}}, {}, iterations=1)[0] == {1: 1.0}
+    mesh = _Mesh([[ _G(0, 1.0)], []], 2)
+    write_vertex_weight_map(mesh, {0: {1: 0.7}, 1: {0: 1.0}})
+    assert mesh.vertex_groups[0].added == [([0], 0.0, "REPLACE"), ([1], 0.0, "REPLACE"), ([1], 1.0, "REPLACE")]
+    assert mesh.vertex_groups[1].added == [([0], 0.0, "REPLACE"), ([1], 0.0, "REPLACE"), ([0], 0.7, "REPLACE")]
+
+
 CASES = [("一轮平滑数值与允许集", test_smooth_one_iteration_and_allow_filter),
          ("越界邻居跳过与空组", test_smooth_skips_outside_idxs_and_empty_cur),
-         ("顶点组回写顺序", test_rewrite_vertex_weights)]
+         ("顶点组回写顺序", test_rewrite_vertex_weights),
+         ("邻接平均与顶点组写回", test_neighbor_blend_and_write_map)]
 
 if __name__ == "__main__":
     bad = 0

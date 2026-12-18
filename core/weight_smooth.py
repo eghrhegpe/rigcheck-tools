@@ -45,3 +45,36 @@ def rewrite_vertex_weights(mesh, idxs, wmap):
             mesh.vertex_groups[gg.group].remove([i])
         for gr, ww in wmap[i].items():
             mesh.vertex_groups[gr].add([i], ww, "REPLACE")
+
+def neighbor_blend_weights(W, adj, iterations=1, self_weight=0.5, min_denom=1e-9):
+    """对 {vertex: {group: weight}} 做邻接平均迭代（自身 self_weight + 邻居均值）。
+
+    仅平均当前 W 中存在的邻居；每轮归一化（分母 <= min_denom 时保留未归一 acc）。
+    wsmooth_band / wsmooth_worst 的平滑核唯一实现。
+    """
+    W = {vi: dict(wv) for vi, wv in W.items()}
+    for _ in range(iterations):
+        new = {}
+        for vi in W:
+            nb = [v for v in adj.get(vi, ()) if v in W]
+            acc = {k: self_weight * v for k, v in W[vi].items()}
+            if nb:
+                share = (1.0 - self_weight) / len(nb)
+                for v in nb:
+                    for k, w in W[v].items():
+                        acc[k] = acc.get(k, 0.0) + share * w
+            s = sum(acc.values())
+            new[vi] = {k: v / s for k, v in acc.items()} if s > min_denom else acc
+        W = new
+    return W
+
+
+def write_vertex_weight_map(mesh, W):
+    """先把 W 涉及顶点在所有组上清零，再按 {vertex: {group_index: weight}} 写回。"""
+    for vi in W:
+        for g in mesh.vertex_groups:
+            g.add([vi], 0.0, 'REPLACE')
+    for vi, wv in W.items():
+        for gi, w in wv.items():
+            mesh.vertex_groups[gi].add([vi], w, 'REPLACE')
+

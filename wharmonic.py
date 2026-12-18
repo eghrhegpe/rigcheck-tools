@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import weight_matrix
 from core.weight_scene import load_weight_mesh  # noqa: E402  （唯一实现：core/weight.py）
+from core.mesh_scan import mesh_edges  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
@@ -63,12 +64,12 @@ for tri in faces:
                 adj[i][j] = max(adj[i].get(j, 0.0), w)   # 钝角取 0 下限，避免负权
 
 nb = set()
-for e in me.edges:
-    a, b = e.vertices
+for a, b in mesh_edges(me):
+    a, b = int(a), int(b)
     if inside[a] and not inside[b]:
-        nb.add(int(a))
+        nb.add(a)
     elif inside[b] and not inside[a]:
-        nb.add(int(b))
+        nb.add(b)
 nb |= set(int(v) for v in sub_ids if zs[v] <= Z0 + ZFIX or zs[v] >= Z1 - ZFIX)
 fix = np.array([mapping[v] for v in nb if v in mapping], dtype=np.int64)
 fixed_mask = np.zeros(n, dtype=bool)

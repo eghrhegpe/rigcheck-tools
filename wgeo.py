@@ -79,8 +79,9 @@ for side in SIDES:
     nv = len(me.vertices)
     zone = ((restv[:, 0] * xsign) > 0) & (zmm < knee_z - 25.0) & (zmm > 2.0)
     adj = [[] for _ in range(nv)]
-    for e in me.edges:
-        a, b = int(e.vertices[0]), int(e.vertices[1])
+    E = mesh_edges(me)
+    for a, b in E:
+        a, b = int(a), int(b)
         if not (zone[a] and zone[b]):
             continue
         d = float(np.linalg.norm(restv[a] - restv[b])) * 1000.0
@@ -149,7 +150,6 @@ for side in SIDES:
         ik.matrix = Matrix.Translation((0, 0, MM / 1000.0)) @ base
         bpy.context.view_layer.update()
         cur = snap()[best.name]
-        E = mesh_edges(me)
         be = E[inside[E[:, 0]] & inside[E[:, 1]]]
         bl0 = np.linalg.norm(restv[be[:, 0]] - restv[be[:, 1]], axis=1)
         l1 = np.linalg.norm(cur[be[:, 0]] - cur[be[:, 1]], axis=1)
