@@ -50,6 +50,38 @@ def test_missing_uv_corners_rejected():
         except ValueError as e:
             assert 'UV' in str(e), str(e)
 
+
+def test_mip_bleed_adjacent_charts_cross_boundary_and_far_charts_clean():
+    # chart A 在 [0,0.25]^2，chart B 紧邻 [0.25,0.5]x[0,0.25]（共享一条边），chart C 远离
+    VT = np.array([[0.0, 0.0], [0.25, 0.0], [0.25, 0.25], [0.0, 0.25],
+                   [0.5, 0.0], [0.5, 0.25], [0.9, 0.9], [0.95, 0.9], [0.95, 0.95], [0.9, 0.95]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [1, 4, 5], [1, 5, 2], [6, 7, 8], [6, 8, 9]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3], [1, 4, 5], [1, 5, 2], [6, 7, 8], [6, 8, 9]], dtype=object)
+    groups = [[0, 1], [2, 3], [4, 5]]
+    r = TM.mip_bleed_stats(VT, F, FT, groups=groups, res=64, radii=(1, 2))
+    assert r['charts'] == 3 and 0.0 < r['coverage'] < 1.0, r
+    assert r['mip_bleed']['1']['bleed_pixel_pairs'] > 0, r
+    # A/B 共享边界，C 远离，r=1 只可能出现 A-B 一对 chart 串色
+    assert r['mip_bleed']['1']['bleed_unique_chart_pairs'] == 1, r
+    assert 0.0 < r['mip_bleed']['1']['bleed_rate'] < 1.0, r
+    # r=2 跨距离更远，A-B 仍有串色；不会连到 C
+    assert r['mip_bleed']['2']['bleed_unique_chart_pairs'] == 1, r
+    print('OK mip_bleed_adjacent_charts_cross_boundary_and_far_charts_clean', r)
+
+
+def test_mip_bleed_far_charts_zero_and_default_groups():
+    VT = np.array([[0.05, 0.05], [0.15, 0.05], [0.15, 0.15], [0.05, 0.15],
+                   [0.75, 0.75], [0.85, 0.75], [0.85, 0.85], [0.75, 0.85]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    FT = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=object)
+    r = TM.mip_bleed_stats(VT, F, FT, groups=None, res=64, radii=(1, 4))
+    assert r['charts'] == 2, r
+    for k in ('1', '4'):
+        assert r['mip_bleed'][k]['bleed_pixel_pairs'] == 0, r
+        assert r['mip_bleed'][k]['bleed_rate'] == 0.0, r
+    print('OK mip_bleed_far_charts_zero_and_default_groups', r)
+
+
 if __name__=='__main__':
     tests=[v for k,v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
