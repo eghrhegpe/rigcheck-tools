@@ -120,11 +120,16 @@ def _signed_uv_area_pts(pts):
     return 0.5 * a
 
 
-def make_positive_face_uv(uv, target_area=None):
-    """把单个非法面的 UV 修成正面积（保持不影响其他面）：负面积在其 bbox 内镜像，退化则按 target_area 生成直角三角形。"""
+def make_positive_face_uv(uv, target_area=None, area_tol=1e-16):
+    """把单个非法面的 UV 修成正面积（保持不影响其他面）：负面积在其 bbox 内镜像，退化则按 target_area 生成直角三角形。
+
+    area_tol：与 audit_faces 的退化阈值一致；|signed area| <= area_tol 的正面积微三角也按退化重建，
+    避免出现“正面积但审计仍判 degenerate_triangles”的漏修。
+    """
     pts = np.asarray(uv, float).copy()
     s = _signed_uv_area_pts(pts)
-    if abs(s) > 1e-16:
+    tol = max(1e-16, float(area_tol))
+    if abs(s) > tol:
         if s < 0:
             lo, hi = float(pts[:, 0].min()), float(pts[:, 0].max())
             if hi - lo > 1e-12:
@@ -139,7 +144,7 @@ def make_positive_face_uv(uv, target_area=None):
             return pts
     c = pts.mean(0)
     ta = float(target_area) if target_area and target_area > 0 else 1e-8
-    L = max(1e-5, (2.0 * ta) ** 0.5)
+    L = max(1e-5, (2.0 * max(ta, tol * 2.0)) ** 0.5)
     return np.array([[c[0] - L / 2, c[1] - L / 2],
                      [c[0] + L / 2, c[1] - L / 2],
                      [c[0] - L / 2, c[1] + L / 2]], float)
@@ -268,7 +273,7 @@ def repair_illegal_charts(V, VT, F, FT, zero_tol=1e-12, area_tol=1e-12, eps=1e-1
         vv = [int(x) for x in F[fi]]
         a3 = 0.5 * float(np.linalg.norm(np.cross(V[vv[1]] - V[vv[0]], V[vv[2]] - V[vv[0]])))
         return dict(faces=[fi], fixed={fi: make_positive_face_uv(
-            uv, target_area=max(1e-10, a3 * global_scale2))})
+            uv, target_area=max(1e-10, a3 * global_scale2), area_tol=area_tol)})
 
     for gi, faces in enumerate(groups):
         r = inj.audit_faces(V, VT, F, FTl, faces, zero_tol=zero_tol, area_tol=area_tol,

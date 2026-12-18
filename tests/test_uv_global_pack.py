@@ -244,6 +244,85 @@ def test_search_pack_target_uvarea_candidates_binary_and_errors():
     print('OK search_pack_target_uvarea_candidates_binary_and_errors', r['target_uvarea'], rb['target_uvarea'])
 
 
+
+def test_estimate_pack_target_range_and_auto_search():
+    V, VT, F, FT = _two_different_density_squares()
+    est = GP.estimate_pack_target_range(V, VT, F, FT, resolution=256, padding=1, margin=1)
+    assert 0 < est['low'] < est['high'] < 1, est
+    assert est['details']['charts'] == 2 and est['details']['bbox_density'] > 0, est
+    assert est['target_fill'] > 0.5 and est['low_fill'] < est['target_fill'], est
+    # 自动估计 → 逐步下探 → 二分精修；输出必须经过全图精确审计
+    pk = dict(resolution=256, padding=1, margin=1, rotate_flags=[False, False],
+              targets=[(0.25, 0.5), (0.75, 0.5)])
+    r = GP.search_pack_target_uvarea(V, VT, F, FT, auto_range=True, steps=2, pack_kwargs=pk)
+    assert r['auto_range'] is not None and r['auto_range']['low'] < r['auto_range']['high'], r
+    assert 0 < r['target_uvarea'] < 1 and r['audit']['audit_legal'] is True, r
+    assert any(a['ok'] for a in r['attempts']), r['attempts']
+    VT2 = np.asarray(r['packed']['VT'], float); FT2 = np.asarray(r['packed']['FT'], dtype=object)
+    assert LG.exact_legal(inj.audit_faces(V, VT2, F, FT2, list(range(len(F))), include_pairs=False))
+    # 极端单三角即使低目标也放不下时必须明确失败，不能静默产出非法图集
+    Vt = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    Ft = np.array([[0, 1, 2]], dtype=object)
+    VTt = np.array([[0.02, 0.02], [0.98, 0.02], [0.02, 0.50]], float)
+    FTt = np.array([[0, 1, 2]], dtype=object)
+    try:
+        GP.search_pack_target_uvarea(Vt, VTt, Ft, FTt, auto_range=True, steps=1,
+                                     pack_kwargs=dict(resolution=16, padding=1, margin=1,
+                                                      rotate_flags=[False]))
+        assert False, 'expected RuntimeError'
+    except RuntimeError as e:
+        assert 'attempts' in str(e) and 'target_uvarea' in str(e), str(e)
+    print('OK estimate_pack_target_range_and_auto_search', est['low'], est['high'], r['target_uvarea'])
+
+
+def test_density_weights_from_regions_and_select_faces_in_bbox():
+    V, VT, F, FT = _two_different_density_squares()
+    groups = inj.chart_groups_from_corners(F, FT, list(range(len(F))))
+    # 面区域优先 + 顶点区域：不同 chart 命中不同权重
+    r = GP.density_weights_from_regions(
+        F, groups=groups,
+        regions=[dict(name='face', faces=[0, 1], weight=4.0),
+                 dict(name='hand', vertices=[4, 5], weight=2.0)])
+    assert np.allclose(r['weights'], [4.0, 2.0]), r
+    assert r['region_hits']['face'] == 2 and r['region_hits']['hand'] == 2, r
+    assert r['charts'] == 2 and r['aggregate'] == 'max', r
+    # 布尔面 mask 与显式 face_weights 字典；同一面多区域取 max，不叠加
+    r2 = GP.density_weights_from_regions(
+        F, groups=groups, default_weight=1.0,
+        regions=[dict(name='print', faces=[False, True, True, True], weight=3.0),
+                 dict(name='detail', face_weights={2: 5.0}, weight=1.0)])
+    assert np.allclose(r2['face_weights'], [1.0, 3.0, 5.0, 3.0]), r2['face_weights']
+    assert np.allclose(r2['weights'], [3.0, 5.0]), r2['weights']
+    # mean 聚合：chart 内面权重均值
+    r3 = GP.density_weights_from_regions(
+        F, groups=groups, default_weight=1.0, aggregate='mean',
+        regions=[dict(name='p', faces=[0], weight=3.0)])
+    assert np.allclose(r3['weights'], [2.0, 1.0]), r3['weights']
+    # 与 convert_density 标定衔接：权重传给 calibrate 后目标密度比值保持
+    cal = GP.calibrate_chart_density(V, VT, F, FT, groups=groups,
+                                     target_uvarea=0.32, density_weights=r['weights'])
+    assert abs(cal['target_densities'][0] / cal['target_densities'][1] - 2.0) < 1e-9, cal['target_densities']
+    assert abs(cal['uvarea_after'] - 0.32) < 1e-12
+    # 3D 包围盒区域选择（脸/手/印花等区域掩膜可由通用 bbox 或调用方自定义面集合得到）
+    sel = GP.select_faces_in_bbox(V, F, [0.0, 0.0, 0.0], [1.0, 1.0, 0.0])
+    sel2 = GP.select_faces_in_bbox(V, F, [2.0, 0.0, 0.0], [3.0, 1.0, 0.0])
+    assert sel == [0, 1] and sel2 == [2, 3], (sel, sel2)
+    assert GP.select_faces_in_bbox(V, F, None, [0.5, 0.5, 0.0]) == []
+    for kw in (dict(regions=[dict(name='x', faces=[0], weight=0.0)]),
+               dict(regions=[dict(name='x', faces=[True])]),
+               dict(regions=[dict(name='x', faces=[999], weight=2.0)]),
+               dict(regions=[dict(name='x', vertices=[99], weight=2.0)]),
+               dict(regions=[dict(name='x', face_weights=[1.0], weight=2.0)]),
+               dict(regions=[dict(name='x', faces=[0])]),
+               dict(default_weight=0.0),
+               dict(aggregate='bad')):
+        try:
+            GP.density_weights_from_regions(F, groups=groups, **kw)
+            assert False, ('expected ValueError', kw)
+        except ValueError:
+            pass
+    print('OK density_weights_from_regions_and_select_faces_in_bbox', r['weights'], r2['weights'], r3['weights'])
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_') and callable(fn):

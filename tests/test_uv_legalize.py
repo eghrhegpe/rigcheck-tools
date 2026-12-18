@@ -387,6 +387,27 @@ def test_write_uv_obj_keeps_sub_pixel_uv_precision():
     print('OK write_uv_obj_keeps_sub_pixel_uv_precision')
 
 
+
+def test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle():
+    # 极小但 signed area >1e-16 的正面积 UV（5e-13）在 area_tol=1e-12 审计下仍是退化面；
+    # make_positive_face_uv / repair_illegal_charts 必须按 area_tol 判退化并放大修复。
+    uv = np.array([[0.0, 0.0], [1e-6, 0.0], [0.0, 1e-6]], float)
+    fixed = LG.make_positive_face_uv(uv, target_area=0.02, area_tol=1e-12)
+    pts = np.array(fixed, float)
+    sa = 0.5 * abs((pts[1, 0] - pts[0, 0]) * (pts[2, 1] - pts[0, 1])
+                   - (pts[1, 1] - pts[0, 1]) * (pts[2, 0] - pts[0, 0]))
+    assert sa > 1e-12, sa
+    # 极小 3D 三角（面积约 1.2e-7）带极小正面积 UV：repair 后 bad_out 必须为 0
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float) * 0.0005
+    F = np.array([[0, 1, 2]], dtype=object)
+    VT = np.array([[0.0, 0.0], [1e-6, 0.0], [0.0, 1e-6]], float)
+    FT = np.array([[0, 1, 2]], dtype=object)
+    VTn, FTn, stats = LG.repair_illegal_charts(V, VT, F, FT)
+    assert stats['bad_out'] == 0 and stats['fixed_single_faces'] == 1, stats
+    rr = inj.audit_faces(V, VTn, F, FTn, [0], area_tol=1e-12, include_pairs=False)
+    assert LG.exact_legal(rr), rr
+    print('OK make_positive_face_uv_repairs_sub_area_tol_positive_triangle', sa, stats['bad_out'])
+
 CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuilds_independent_charts,
          test_canonicalize_mirrors_negative_chart, test_whole_audit_detects_cross_chart_overlap,
          test_fill_zero_uv_faces_places_micro_triangle, test_fill_zero_uv_faces_free_preserves_existing_uv,
@@ -397,7 +418,8 @@ CASES = [test_partition_fold_separates_legal, test_split_charts_to_seams_rebuild
          test_legalize_pipeline_auto_repairs_large_folded_chart,
          test_repair_hybrid_switches_greedy_vs_spatial_by_size,
          test_repair_illegal_charts_lineage_maps_every_face_to_parent,
-         test_write_uv_obj_keeps_sub_pixel_uv_precision]
+         test_write_uv_obj_keeps_sub_pixel_uv_precision,
+         test_make_positive_face_uv_repairs_sub_area_tol_positive_triangle]
 if __name__ == '__main__':
     for c in CASES:
         c()
