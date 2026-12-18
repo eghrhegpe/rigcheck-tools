@@ -33,6 +33,7 @@ import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册�
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.weight import group_name_map  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 
 ROTS = (90, -90, 180, 0)
 REPOSE_REV = "2026-12-06e"
@@ -143,10 +144,7 @@ def weight_source(objs):
             pts.append(o.matrix_world @ v.co)
             back.append((o, v.index))
             W.append({names[g.group]: g.weight for g in v.groups if g.weight > 1e-4})
-    kd = kdtree.KDTree(len(pts))
-    for i, p in enumerate(pts):
-        kd.insert(p, i)
-    kd.balance()
+    kd = build_kdtree(pts)
     return kd, W
 
 

@@ -19,6 +19,7 @@ import sys
 
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
+from core.geom import build_kdtree  # noqa: E402
 
 
 def main(argv):
@@ -50,10 +51,7 @@ def main(argv):
         d, _ = cKDTree(P).query(zone)
     except Exception:
         from mathutils import kdtree, Vector
-        kd = kdtree.KDTree(len(P))
-        for j, q in enumerate(P):
-            kd.insert(Vector(tuple(q)), j)
-        kd.balance()
+        kd = build_kdtree(Vector(tuple(q)) for q in P)
         d = np.array([kd.find(Vector(tuple(q)))[2] for q in zone])
     d = d * 1000.0
     res = {"zone": [o["z_min"], o["z_max"]], "n": int(len(d)),

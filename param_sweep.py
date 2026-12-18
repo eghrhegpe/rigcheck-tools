@@ -59,6 +59,7 @@ def part_obj():
 
 from core.weight import read_weights as weights  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 
 
 def wstats(ob, names, edges=None):
@@ -78,10 +79,7 @@ def wstats(ob, names, edges=None):
 def smooth(ob, names, radius, iters):
     n = len(ob.data.vertices)
     co = [ob.matrix_world @ v.co for v in ob.data.vertices]
-    kd = kdtree.KDTree(n)
-    for i, c in enumerate(co):
-        kd.insert(c, i)
-    kd.balance()
+    kd = build_kdtree(co)
     nb = [[i for (_, i, _) in kd.find_range(co[i], radius)] for i in range(n)]
     w = weights(ob, names)
     for _ in range(iters):
@@ -120,10 +118,7 @@ def anchor_points(names):
 
 
 def seam_samples(ob, pts, names, tol):
-    kd = kdtree.KDTree(len(pts))
-    for i, c in enumerate(pts):
-        kd.insert(c, i)
-    kd.balance()
+    kd = build_kdtree(pts)
     idx = []
     for v in ob.data.vertices:
         c = ob.matrix_world @ v.co
@@ -185,10 +180,7 @@ def anchor_cur():
 
 def make_seam(ob, tol=0.006):
     pts = anchor_rest
-    kd = kdtree.KDTree(len(pts))
-    for i_, c in enumerate(pts):
-        kd.insert(c, i_)
-    kd.balance()
+    kd = build_kdtree(pts)
     ci, ai = [], []
     for v in ob.data.vertices:
         c = (ob.matrix_world @ v.co)[:]

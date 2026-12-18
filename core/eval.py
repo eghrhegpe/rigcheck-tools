@@ -37,6 +37,14 @@ def evald_full(o):
     return vs, tris
 
 
+def frame_evald(scene, o, frame):
+    """切帧 → view_layer.update → 当前帧 `evald` 世界坐标快照（逐帧图形/布料读数共用）。"""
+    import bpy
+    scene.frame_set(frame)
+    bpy.context.view_layer.update()
+    return evald(o)
+
+
 def vert_array(o, world=True):
     """顶点快照 → float64 ndarray (N,3)。
 

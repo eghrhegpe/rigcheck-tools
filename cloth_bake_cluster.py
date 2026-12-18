@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
 from core.cloth_weld import weld_for_cloth
 from core.cloth_scene import configure_cloth_settings, init_cloth_scene, make_leg_colliders, raise_leg_pose
-from core.eval import evald, vert_array  # noqa: E402
+from core.eval import evald, frame_evald, vert_array  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 from core.edit_select import activate_only
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -184,13 +185,8 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402
 res = {"gap": {}, "pen": {}}
 for f in [x for x in (1, 22, 45, 60, FRAMES) if x <= FRAMES]:
-    sc.frame_set(f)
-    bpy.context.view_layer.update()
-    pts = evald(SRC)
-    kd = KDTree(len(pts))
-    for i, p in enumerate(pts):
-        kd.insert(p, i)
-    kd.balance()
+    pts = frame_evald(sc, SRC, f)
+    kd = build_kdtree(pts)
     ds = np.array([kd.find(Vector(p))[2] for p in P[f][::3]])
     deps = [inside_depth(LEGBVH, Vector(p), DIRS) for p in P[f]]
     deps = [d for d in deps if d > 0]

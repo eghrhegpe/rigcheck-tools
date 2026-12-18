@@ -25,6 +25,7 @@ from rigcheck_util import parse_kv_argv as opts, write_json  # noqa: E402  （R9
 
 from riglib import clear_pose, mesh_children, rest_arrays  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 from core.weight import ensure_group  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 
 
 def main():
@@ -119,10 +120,7 @@ def main():
             import mathutils
 
             body = np.nonzero(inv == body_id)[0]
-            kd = mathutils.kdtree.KDTree(len(body))
-            for k, vi in enumerate(body):
-                kd.insert(mathutils.Vector(co[vi]), k)
-            kd.balance()
+            kd = build_kdtree([mathutils.Vector(co[vi]) for vi in body])
             seam_tol = float(o.get("seam-tol", 0.015))
             # 垂挂件只在「挂点」受约束，下面是自由的。所以判据只看挂点：孤岛最高那一截。
             # 整片取平均的话，飘带贴着袖子的中段会把结论拉向手臂。

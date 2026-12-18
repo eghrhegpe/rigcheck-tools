@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eyediag_core as core  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 
 import bpy
 from mathutils import Quaternion, Vector
@@ -70,10 +71,7 @@ def selftest() -> int:
     assert _signed(n, Vector((0, 0.02, 0)), Vector((0, 0, 0))) > 0, "正向应为 +"
     assert _signed(n, Vector((0, -0.02, 0)), Vector((0, 0, 0))) < 0, "反向应为 -"
     pts = [Vector((x, y, 0)) for x in (-0.1, 0, 0.1) for y in (-0.1, 0, 0.1)]
-    kd = KDTree(len(pts))
-    for i, p in enumerate(pts):
-        kd.insert(p, i)
-    kd.balance()
+    kd = build_kdtree(pts)
     co, _, d = kd.find(Vector((0, 0, 0.01)))
     assert abs(d - 0.01) < 1e-6, f"最近点距离 {d}"
     assert abs(co.y) < 1e-9, "最近点应落在网格点上"

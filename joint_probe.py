@@ -22,6 +22,7 @@ from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法�
 from mathutils import Matrix, Vector, kdtree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
+from core.geom import build_kdtree  # noqa: E402
 
 A = sys.argv[sys.argv.index("--") + 1:]
 outdir = A[0] if A and not A[0].startswith("--") else "/tmp/joint"
@@ -81,10 +82,7 @@ for a in parts:
             continue
         ia = np.nonzero(parts[a]["m"])[0]
         ib = np.nonzero(parts[b]["m"])[0]
-        kd = kdtree.KDTree(len(ib))
-        for j, vi in enumerate(ib):
-            kd.insert(Vector(P0[vi]), j)
-        kd.balance()
+        kd = build_kdtree([Vector(P0[vi]) for vi in ib])
         got = []
         for vi in ia:
             co, j, dist = kd.find(Vector(P0[vi]))

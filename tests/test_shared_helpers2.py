@@ -139,6 +139,29 @@ def test_ensure_group():
     assert g.name == "B" and made == ["B"]
 
 
+def test_build_kdtree_helper():
+    import sys, types
+    from core.geom import build_kdtree
+    events = []
+    class KD:
+        def __init__(self, n): events.append(("init", n))
+        def insert(self, p, i): events.append(("insert", tuple(p), i))
+        def balance(self): events.append("balance")
+    mod = types.ModuleType("mathutils"); sub = types.ModuleType("mathutils.kdtree")
+    sub.KDTree = KD; mod.kdtree = sub
+    old = sys.modules.get("mathutils"); old_sub = sys.modules.get("mathutils.kdtree")
+    sys.modules["mathutils"] = mod; sys.modules["mathutils.kdtree"] = sub
+    try:
+        kd = build_kdtree((x for x in [(1, 2, 3), (4, 5, 6)]))
+        assert isinstance(kd, KD)
+        assert events == [("init", 2), ("insert", (1, 2, 3), 0), ("insert", (4, 5, 6), 1), "balance"]
+    finally:
+        if old is None: sys.modules.pop("mathutils", None)
+        else: sys.modules["mathutils"] = old
+        if old_sub is None: sys.modules.pop("mathutils.kdtree", None)
+        else: sys.modules["mathutils.kdtree"] = old_sub
+
+
 def test_group_maps():
     from core.weight import group_name_map, group_index_map
     ob = SimpleNamespace(vertex_groups=[
@@ -150,8 +173,8 @@ def test_group_maps():
 
 if __name__ == "__main__":
     bad = 0
-    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh]:
+    for fn in [test_ring_ball, test_load_patch_masks, test_add_nla_tracks, test_lbs_full, test_foot_pose_helpers, test_weight_count_helpers, test_vertex_weight_dict, test_group_maps, test_ensure_group, test_best_weighted_mesh, test_build_kdtree_helper]:
         try: fn(); print("  OK " + fn.__name__)
         except Exception as e: print("  FAIL %s: %s: %s" % (fn.__name__, type(e).__name__, e)); bad += 1
-    print("shared helpers2 %d 项%s" % (10, "全过" if not bad else "有 %d 项不过" % bad))
+    print("shared helpers2 %d 项%s" % (11, "全过" if not bad else "有 %d 项不过" % bad))
     sys.exit(1 if bad else 0)

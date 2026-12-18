@@ -37,6 +37,7 @@ from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI �
 from riglib import clear_pose, mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
 from core.mesh_scan import mesh_dom_scan  # noqa: E402
 from core.eval import vert_array  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 
 
 def main():
@@ -150,10 +151,7 @@ def main():
             print(f"  islands={len(uniq)} body_verts={len(body)} "
                   f"island_verts={int((inv != body_id).sum())}")
 
-            kd = mathutils.kdtree.KDTree(len(body))
-            for k, vi in enumerate(body):
-                kd.insert(mathutils.Vector(co[vi]), k)
-            kd.balance()
+            kd = build_kdtree([mathutils.Vector(co[vi]) for vi in body])
             for ci in range(len(uniq)):
                 if ci == body_id:
                     continue
@@ -267,10 +265,7 @@ def main():
             import mathutils
 
             core = np.nonzero(near_d < float(o.get("core", 0.06)))[0]
-            kd = mathutils.kdtree.KDTree(len(core))
-            for k, vi in enumerate(core):
-                kd.insert(mathutils.Vector(co[vi]), k)
-            kd.balance()
+            kd = build_kdtree([mathutils.Vector(co[vi]) for vi in core])
             arm_idx = [names.index(b) for b in arm_bones if b in names]
             cand = np.nonzero(np.isin(label, arm_idx))[0]
             moved = 0

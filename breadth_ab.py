@@ -59,6 +59,7 @@ def _apply(ob, plan, wl):
 from core.weight import read_weights as _read_w, group_index_map, group_name_map  # noqa: E402
 from core.eval import rest_world_array, vert_array  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 
 def _smooth(ob, names, radius, iters):
     """与 chain 同款的 KDTree 空间平滑（绝对半径、逐点归一）。"""
@@ -68,10 +69,7 @@ def _smooth(ob, names, radius, iters):
     if not w:
         return
     co = [ob.matrix_world @ v.co for v in ob.data.vertices]
-    kd = kdtree.KDTree(n)
-    for i, c in enumerate(co):
-        kd.insert(c, i)
-    kd.balance()
+    kd = build_kdtree(co)
     nb = [[i for (_, i, _) in kd.find_range(co[i], radius)] for i in range(n)]
     for _ in range(iters):
         for nm in w:
@@ -141,10 +139,7 @@ def _anchor_stats(ob, skins, k=6):
         for v in m.data.vertices:
             pts.append(m.matrix_world @ v.co)
             keys.append((m.name, v.index))
-    kd = kdtree.KDTree(len(pts))
-    for i, c in enumerate(pts):
-        kd.insert(c, i)
-    kd.balance()
+    kd = build_kdtree(pts)
     hs, weights = [], []
     for v in ob.data.vertices:
         p = ob.matrix_world @ v.co
@@ -183,10 +178,7 @@ def _follow_err(arm, ob, skins, bones, deg=DEG, anchor=None):
             owner.append(m)
             idx.append(i)
             pts.append(m.matrix_world @ v.co)
-    kd = kdtree.KDTree(len(pts))
-    for i, c in enumerate(pts):
-        kd.insert(c, i)
-    kd.balance()
+    kd = build_kdtree(pts)
     hit = [kd.find(c) for c in rest]
     nb = [h[1] for h in hit]
     # 保留一个「皮肤完全没有可用参照」的兜底：不是 15mm 裁决，而是根本够不到皮肤

@@ -14,6 +14,7 @@ import sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.weight import group_name_map  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 try:
     from mathutils import Vector, kdtree, bvhtree
 except ModuleNotFoundError:  # pure verdict tests, not the Blender evaluator
@@ -91,10 +92,7 @@ def build_links(R, T, near=0.0015):
     allp = np.vstack([R[n] for n in names])
     owner = np.concatenate([np.full(len(R[n]), i, dtype=np.int32) for i, n in enumerate(names)])
     START = np.concatenate([[0], np.cumsum([len(R[n]) for n in names])])[:-1].astype(np.int64)
-    kd = kdtree.KDTree(len(allp))
-    for i, p in enumerate(allp):
-        kd.insert((float(p[0]), float(p[1]), float(p[2])), i)
-    kd.balance()
+    kd = build_kdtree((float(p[0]), float(p[1]), float(p[2])) for p in allp)
 
     A, AI, B, BT, BC, SD = [], [], [], [], [], []
     for ai, an in enumerate(names):

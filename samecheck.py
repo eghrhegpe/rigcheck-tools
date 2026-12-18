@@ -22,6 +22,10 @@ from collections import Counter
 import bpy
 from mathutils import kdtree
 from mathutils import Matrix
+import os
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.geom import build_kdtree  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
@@ -80,11 +84,7 @@ def collect_points(kind, path):
 
 
 def tree_of(pts):
-    kt = kdtree.KDTree(len(pts))
-    for i, co in enumerate(pts):
-        kt.insert(co, i)
-    kt.balance()
-    return kt
+    return build_kdtree(pts)
 
 
 def hit_count(pts, kt, rot, maxdist):

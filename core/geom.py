@@ -111,3 +111,18 @@ def edge_scale_mm(verts, faces):
         return None, None
     lens.sort()
     return 1000.0 * lens[len(lens) // 2], 1000.0 * sum(lens) / len(lens)
+
+def build_kdtree(points):
+    """按顺序插入点并 balance，返回 mathutils.kdtree.KDTree（索引 = 输入序号）。
+
+    收敛全仓手写 `KDTree(n); for i,p in enumerate(pts): insert(p,i); balance()`；
+    点的类型与逐点转换方式由调用方决定（保持既有 Vector/tuple/ndarray 输入口径）。
+    """
+    from mathutils.kdtree import KDTree
+    pts = list(points)
+    kd = KDTree(len(pts))
+    for i, p in enumerate(pts):
+        kd.insert(p, i)
+    kd.balance()
+    return kd
+

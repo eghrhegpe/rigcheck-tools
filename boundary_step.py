@@ -7,6 +7,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from core.weight import vertex_weight_dict  # noqa: E402
 from core.eval import vert_array  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 argv=sys.argv[sys.argv.index("--")+1:]
 src=argv[0]; out=argv[1] if len(argv)>1 else None
 bpy.ops.wm.open_mainfile(filepath=src)
@@ -16,9 +17,7 @@ meshes=[o for o in bpy.data.objects if o.type=='MESH' and len(o.data.vertices)>0
 from mathutils import kdtree
 P0=[(ob.matrix_world@v.co) for ob in meshes for v in ob.data.vertices]
 ids=[(ob.name,i) for ob in meshes for i in range(len(ob.data.vertices))]
-kd=kdtree.KDTree(len(P0))
-for i,c in enumerate(P0): kd.insert(c,i)
-kd.balance()
+kd=build_kdtree(P0)
 pairs=set()
 for i in range(len(P0)):
     best=None

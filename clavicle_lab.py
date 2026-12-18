@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.eval import rest_world_array, vert_array  # noqa: E402  （唯一实现：core/eval.py）
 from core.mesh_scan import mesh_edges  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 from mathutils import Matrix, Vector, Quaternion, kdtree
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -65,10 +66,7 @@ print("CLAB sleeve n=%d torso n=%d" % (len(sleeve_idx), len(torso_idx)))
 
 
 def gap(cur):
-    kd3 = kdtree.KDTree(len(torso_idx))
-    for i, vi in enumerate(torso_idx):
-        kd3.insert(Vector(cur[vi]), i)
-    kd3.balance()
+    kd3 = build_kdtree([Vector(cur[vi]) for vi in torso_idx])
     ds = np.array([kd3.find(Vector(cur[vi]))[2] for vi in sleeve_idx]) * H * 1000
     return float(np.min(ds)), float(np.percentile(ds, 5))
 

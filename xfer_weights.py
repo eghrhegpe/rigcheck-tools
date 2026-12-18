@@ -18,6 +18,7 @@ from mathutils import kdtree, Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import riglib  # clear_pose 单源
+from core.geom import build_kdtree  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
@@ -93,10 +94,7 @@ new.name = old.name + "_PBR"
 src, tgt = old.data, new.data
 
 # 旧件世界坐标建树；新件先试 Z 轴四候选旋转（docs/722 实测族常数 Z90，仍跑全族不靠目视）
-kt = kdtree.KDTree(len(src.vertices))
-for i, v in enumerate(src.vertices):
-    kt.insert(old.matrix_world @ v.co, i)
-kt.balance()
+kt = build_kdtree(old.matrix_world @ v.co for v in src.vertices)
 
 PI2, PI = 1.5707963267948966, 3.141592653589793
 cand_rots = {'0': Matrix.Identity(3),

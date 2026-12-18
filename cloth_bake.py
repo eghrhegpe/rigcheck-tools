@@ -24,7 +24,8 @@ import os as _os, sys as _sys  # noqa: E402  （Blender -P 下脚本目录不在
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from core.weight import ensure_group, group_name_map  # noqa: E402
 from core.cloth_scene import configure_cloth_settings  # noqa: E402
-from core.eval import evald, vert_array  # noqa: E402
+from core.eval import evald, frame_evald, vert_array  # noqa: E402
+from core.geom import build_kdtree  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from mathutils import Matrix, Vector
 from core.cli import opt  # noqa: E402  （唯一实现：core/cli.py）
@@ -278,13 +279,8 @@ from mathutils.kdtree import KDTree
 SRC_OB = bpy.data.objects["tripo_part_7"]
 shape_err = {}
 for f in range(1, FRAMES + 1, 10):
-    sc.frame_set(f)
-    bpy.context.view_layer.update()
-    pts = evald(SRC_OB)
-    kd = KDTree(len(pts))
-    for i, p in enumerate(pts):
-        kd.insert(p, i)
-    kd.balance()
+    pts = frame_evald(sc, SRC_OB, f)
+    kd = build_kdtree(pts)
     ds = [kd.find(Vector(p))[2] for p in P[f][::3]]
     shape_err[f] = (round(float(np.mean(ds)) * 1000, 2), round(float(np.percentile(ds, 95)) * 1000, 2))
     print("SHAPE f=%3d 布面→交付件 mean=%.1fmm p95=%.1fmm" % (f, shape_err[f][0], shape_err[f][1]))

@@ -2,6 +2,10 @@
 import sys
 import bpy, numpy as np
 from mathutils import kdtree
+import os
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core.geom import build_kdtree  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
@@ -25,10 +29,7 @@ for v in me.vertices:
     for g in v.groups:
         W[v.index, g.group] = g.weight
 
-kd = kdtree.KDTree(nv)
-for i, c in enumerate(co):
-    kd.insert(c, i)
-kd.balance()
+kd = build_kdtree(co)
 
 # 镜像时必须把 .L/.R 换名，否则等于把对侧腿的权重贴到这条腿上
 names = [g.name for g in o.vertex_groups]

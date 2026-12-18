@@ -85,10 +85,7 @@ if SRCOBJ:
     sctx = build(sco, [(e.vertices[0], e.vertices[1]) for e in so.data.edges], len(sco))
     spart, sowner = claims(sctx)
     print("SRC n=%d claim=%s" % (len(sco), dict(Counter(sowner.values()))))
-    kd = KDTree(len(sco))
-    for i, c in enumerate(sco):
-        kd.insert(c, i)
-    kd.balance()
+    kd = build_kdtree(sco)
     part, owner = {}, {}
     for i in range(n):
         _, si, _ = kd.find(co[i])
@@ -154,7 +151,7 @@ seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local
 
 
 from core.weight import ensure_group, group_name_map  # noqa: E402
-from core.geom import seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
+from core.geom import build_kdtree, seg_dist as dseg  # noqa: E402  （唯一实现：core/geom.py）
 from core.mesh_scan import edge_adjacency  # noqa: E402
 
 
