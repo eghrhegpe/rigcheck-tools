@@ -303,7 +303,7 @@ def solve_dir_lscm(V, F, faces, D_map, s, lam=1.0, g_target=0.72, pin_weight=50.
         pn = float(np.linalg.norm(pv))
         px, py = (pv[0] / pn, pv[1] / pn) if pn > 1e-12 else (0.0, 1.0)
     # 每个连通 UV 岛至少钉一个平移锚点：只钉全局 root/tip 时，不含它们的分裂岛
-    # 只剩梯度能量，平移是零空间 → 方程奇异，稀疏求解器给的结果随平台漂移（CI 曾偶发 FAIL/None）。
+    # 只剩梯度能量，平移是零空间 → 方程奇异，稀疏求解器给的结果随平台漂移（CI 曾偶发异常/None）。
     from scipy.sparse.csgraph import connected_components
     adj_r = []
     adj_c = []
