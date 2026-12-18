@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 import time
 
 _UNSET = object()
@@ -428,6 +429,32 @@ def atomic_write_text(path, text: str, newline: str | None = None) -> str:
     with _text_output(path, atomic=True, newline=newline) as stream:
         stream.write(text)
     return os.fspath(path)
+
+
+def _host_python() -> str:
+    """本机 CPython 解释器路径。`sys.executable` 在嵌入式宿主里可能是空串。
+
+    Blender 的 `--python` 宿主里 `sys.executable` 指向 blender 本体，直接
+    `[sys.executable, "x.py"]` 起出来的是 blender 而不是 python——这类跨宿主调用
+    一律走 `blender_path.blender_argv`；`py_argv` 只用于「确定在 CPython 里」的场合。
+    """
+    exe = sys.executable
+    if exe and os.path.isfile(exe):
+        return exe
+    import shutil
+    return shutil.which("python3") or shutil.which("python") or "python3"
+
+
+def py_argv(*args) -> list:
+    """本机 CPython 子进程 argv 的唯一写法：`[解释器, *map(str, args)]`。
+
+    为什么不是 `[sys.executable, …]` 手拼：
+      * `sys.executable` 可能是空串（嵌入式/冻结宿主）→ 起出来是 `FileNotFoundError: ""`，
+        报错点离真正原因很远；
+      * 参数里混 `Path` / `int` 很常见，`subprocess` 只认 `str`，漏一个就是 TypeError；
+      * 冻结以后想统一换成别的解释器/加 `-X utf8`，只有这里一处要改。
+    """
+    return [_host_python(), *[str(a) for a in args]]
 
 
 def git_argv(repo, *args, quote_path=False):

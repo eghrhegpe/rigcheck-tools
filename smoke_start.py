@@ -18,7 +18,7 @@
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json, run_capture  # noqa: E402
+from proc_io import write_json, run_capture, py_argv  # noqa: E402
 import argparse
 import json
 import re
@@ -86,7 +86,7 @@ BENIGN = re.compile(r"KeyError|SystemExit|argparse|所需参数|缺少参数|usa
 
 def run_py(path, timeout):
     try:
-        cp = run_capture([sys.executable, str(path)], cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
+        cp = run_capture(py_argv(path), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""
@@ -124,7 +124,7 @@ def run_module(path, timeout):
     """
     stem = Path(path).stem
     try:
-        cp = run_capture([sys.executable, "-c", f"import {stem}"], cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
+        cp = run_capture(py_argv("-c", f"import {stem}"), cwd=str(HERE), env=_CHILD_ENV, timeout=timeout)
         return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
     except subprocess.TimeoutExpired:
         return "TIMEOUT", "", ""

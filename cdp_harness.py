@@ -46,7 +46,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rigcheck_util import ensure_utf8_stdio, run_capture  # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
+from rigcheck_util import ensure_utf8_stdio, run_capture, py_argv  # docs/143 修复 #6（GBK 控制台下 print 中文会抛）
 ensure_utf8_stdio()
 
 try:
@@ -355,8 +355,7 @@ async def cdp_session(serve_port, cdp_port, *, with_serve=True, serve_cmd=None,
         # 不知道是起不来还是 /api/status 报错——run 306~308 连瞎三次）。
         serve_log = tempfile.NamedTemporaryFile(prefix="serve_", suffix=".log", delete=False)
         serve = subprocess.Popen(
-            serve_cmd or [sys.executable, os.path.join(HERE, "viewer_serve.py"),
-                          "--port", str(serve_port)],
+            serve_cmd or py_argv(os.path.join(HERE, "viewer_serve.py"), "--port", serve_port),
             cwd=serve_cwd or (HERE if serve_cmd else REPO),
             stdout=serve_log, stderr=subprocess.STDOUT)
     edge = errlog = None

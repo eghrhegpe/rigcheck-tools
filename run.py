@@ -17,7 +17,7 @@ deliver 依次做：结构 → 绑定 → 合成形变 → 自带动作 → 固�
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture, git_argv  # noqa: E402
+from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import argparse
 import contextlib
@@ -426,7 +426,7 @@ def run(cmd: list[str], label: str, keep=None, verbose=False, env=None) -> subpr
 
 def run_py(script: str, args=(), label=None, verbose=False):
     """Python 脚本族公共执行器（147 B1：此前 [sys.executable, HERE/_script(x)] 样板 5 处散抄）。"""
-    cmd = [sys.executable, str(HERE / _script(script))] + [str(x) for x in args]
+    cmd = py_argv(HERE / _script(script), *[str(x) for x in args])
     return run(cmd, label or script, verbose=verbose)
 
 
@@ -897,7 +897,7 @@ def cmd_springinject(a) -> int:
 
 def cmd_coverage_lian(a) -> int:
     """交付声明→判据→状态 的覆盖表（实测/构建记录/无判据 三分，GAP 显式列出）。"""
-    args = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_lian.py")]
+    args = py_argv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_lian.py"))
     if a.blend:
         args.append(a.blend)
     if a.no_pose:
@@ -957,8 +957,7 @@ def cmd_rebuild_lian(a) -> int:
     # 留着开关是为了将来换件复测，不要默认翻面（翻错整张卡在引擎里更糟）。
     t_hyg = t_build
     if a.normals_fix:
-        hyg = [sys.executable, os.path.join(here, "mesh", "mesh_hygiene.py"),
-               os.path.join(work, "chain.blend"), "--fix", "--inplace"]
+        hyg = py_argv(os.path.join(here, "mesh", "mesh_hygiene.py"), os.path.join(work, "chain.blend"), "--fix", "--inplace")
         if run(hyg) != 0:
             return 1
         t_hyg = time.time()
@@ -968,7 +967,7 @@ def cmd_rebuild_lian(a) -> int:
     chain_in = os.path.join(work, "chain.blend")
     if not a.no_hair_field:
         wf_out = os.path.join(work, "chain_wf.blend")
-        wf = [sys.executable, str(registry.find_script(here, "hair_weight_field.py")), chain_in, "--out", wf_out]
+        wf = py_argv(registry.find_script(here, "hair_weight_field.py"), chain_in, "--out", wf_out)
         if run(wf) != 0:
             return 1
         chain_in = wf_out
@@ -985,8 +984,7 @@ def cmd_rebuild_lian(a) -> int:
         return 1
     t_spring = time.time()
 
-    gate = [sys.executable, os.path.join(here, "postbuild_gate.py"),
-            os.path.join(work, "LIN_rigged_spring.blend"), "--quiet"]
+    gate = py_argv(os.path.join(here, "postbuild_gate.py"), os.path.join(work, "LIN_rigged_spring.blend"), "--quiet")
     rc = run_capture(gate).returncode
     t_gate = time.time()
     print("REBUILD timing  建裙 %.1fs  法线 %.1fs  权重场 %.1fs  注弹簧 %.1fs  闸 %.1fs  合计 %.1fs"
@@ -3499,7 +3497,7 @@ def cmd_check(a) -> int:
         print(f"× `{a.name}` 会改盘（{script}），确认要跑请加 --allow-write")
         return 2
     out = Path(a.json_out) if a.json_out else (REPORTS / "checks" / f"{a.name}.json")
-    cmd = [sys.executable, str(HERE / script)] + list(a.args or []) + ["--json", str(out)]
+    cmd = py_argv(HERE / script, *list(a.args or [])) + ["--json", str(out)]
     if a.print_cmd:
         print(" ".join(cmd))
         if need_serve:
@@ -3705,7 +3703,7 @@ def _run_backup(dry: bool = False) -> int:
     # R44-F1：doctor 默认 dry（只读）——重算会按本机盘面重写清单，等于体检自己改账。
     # 2026-12-07：原先进程跑，doctor 的目录快照够不着它（每次全树 4.6s + 5.34GB 哈希）。
     # 现在本模块已有 main() + __main__ 守卫，进程内调用即可；异常时退回子进程，行为不变。
-    argv = [sys.executable, str(HERE / _script("backup_manifest"))] + (["--dry-run"] if dry else [])
+    argv = py_argv(HERE / _script("backup_manifest"), *["--dry-run"] if dry else [])
     try:
         for m in ("backup_manifest",):
             sys.modules.pop(m, None)          # 确保拿到本次工作树里的实现
@@ -4069,7 +4067,7 @@ def _run_probe(strict: bool = False) -> int:
     为什么单独起进程而不是 import：探针要动 `toollint_rules` 的模块级缓存与
     `_TRACKED_CACHE` 之类的进程内状态，跟 selftest 同一进程跑会互相污染观测值。
     """
-    cmd = [sys.executable, str(HERE / "gate_mutation_probe.py"), "-q"]
+    cmd = py_argv(HERE / "gate_mutation_probe.py", "-q")
     if strict:
         cmd.append("--strict")
     try:
@@ -4110,7 +4108,7 @@ def cmd_selftest(a) -> int:
     for p in files:
         t0 = time.time()
         try:
-            r = run_capture([sys.executable, str(p)], cwd=str(ROOT), env=env, encoding="utf-8", errors="replace", timeout=_TEST_TIMEOUT)
+            r = run_capture(py_argv(p), cwd=str(ROOT), env=env, encoding="utf-8", errors="replace", timeout=_TEST_TIMEOUT)
             rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
         except subprocess.TimeoutExpired:
             rc, out = 124, f"超时 >{_TEST_TIMEOUT}s"
@@ -4522,8 +4520,7 @@ def _dump_glb_channels(g: Path) -> dict:
     import subprocess
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="texdump_"))
-    r2 = run_capture([sys.executable, str(HERE / "glb" / "glb_tex_dump.py"),
-                         str(g), "--outdir", str(tmp)], encoding="utf-8", errors="replace")
+    r2 = run_capture(py_argv(HERE / "glb" / "glb_tex_dump.py", g, "--outdir", tmp), encoding="utf-8", errors="replace")
     if r2.returncode != 0:
         return {}
     return {q.stem: q for q in tmp.iterdir() if q.suffix.lower() in (".jpg", ".png", ".webp")}

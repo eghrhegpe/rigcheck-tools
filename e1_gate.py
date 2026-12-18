@@ -27,7 +27,7 @@ import sys
 import registry
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from proc_io import run_capture, write_json  # noqa: E402
+from proc_io import run_capture, write_json, py_argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402
 import rigcheck_util  # noqa: E402  （显式入 path 兼容隔离模式：UTF-8 stdio 兜底，防 ✅/❌ 在 GBK 管道下崩）
 
@@ -86,7 +86,7 @@ def baseline_uv(path):
     script = "glb/glb_uv_peek.py" if ext == ".glb" else "uv/uv_peek.py"
     tmp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".e1_baseline_tmp.json")
     try:
-        r = run([sys.executable, str(_script_path(script)), path, "--json", tmp])
+        r = run(py_argv(_script_path(script), path, "--json", tmp))
         if r.returncode != 0 or not os.path.isfile(tmp):
             print(f"[warn] 基线探针失败（{script}）：{(r.stderr or r.stdout or '')[-200:]}")
             return None, None
@@ -145,8 +145,7 @@ def main():
 
     # 1. part_peek（OBJ 侧件清单）
     if ext == ".obj":
-        r = run([sys.executable, str(registry.find_script(HERE, "part_peek.py")), prod,
-                 "--purpose", purpose, "--json", parts_json])
+        r = run(py_argv(registry.find_script(HERE, "part_peek.py"), prod, "--purpose", purpose, "--json", parts_json))
         print(r.stdout)
         if os.path.exists(parts_json):
             try:
@@ -169,7 +168,7 @@ def main():
 
     # 2. glb_uv_peek（UV/材质，GLB 侧）
     if ext == ".glb":
-        r = run([sys.executable, str(_script_path("glb/glb_uv_peek.py")), prod])
+        r = run(py_argv(_script_path("glb/glb_uv_peek.py"), prod))
         print(r.stdout)
         m = re.search(r"uv_islands=(\d+)", r.stdout)
         if m:

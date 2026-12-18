@@ -38,7 +38,7 @@ cluster 模式（单簇试件，需 si_cluster 产出的 cluster_evidence.json�
 """
 from __future__ import annotations
 
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import read_json, run_capture, py_argv  # noqa: E402
 
 import csv
 import os
@@ -228,7 +228,7 @@ def _pair_key_table(si, tri_part, line_mm):
 
 
 def _run_clearance_apply(base, dst, args_list, json_path):
-    cmd = [sys.executable, str(_HERE / "clearance_apply.py"), str(base), str(dst)] + args_list + ["--json", str(json_path)]
+    cmd = py_argv(_HERE / "clearance_apply.py", base, dst, *args_list) + ["--json", str(json_path)]
     p = run_capture(cmd)
     if p.returncode != 0:
         return None, (p.stdout or "") + (p.stderr or "")

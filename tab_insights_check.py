@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdp_harness import cdp_session, http_json, HERE   # 样板单源见 docs/221
-from rigcheck_util import ensure_utf8_stdio, emit_json   # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
+from rigcheck_util import ensure_utf8_stdio, emit_json, py_argv  # docs/143 修复 #6（GBK 控制台 print ✓⚠→ 会抛）
 import target_pick  # 默认查哪一件从 status.json 派生（docs/1017）
 ensure_utf8_stdio()
 
@@ -28,8 +28,7 @@ def main():
     async def run():
         # 本脚本的 serve 走 run.py serve（cwd=HERE），与其余脚本的 viewer_serve.py 不同
         async with cdp_session(a.serve_port, a.cdp_port, prefix="insights",
-                               serve_cmd=[sys.executable, "run.py", "serve",
-                                          "--port", str(a.serve_port)],
+                               serve_cmd=py_argv("run.py", "serve", "--port", a.serve_port),
                                serve_cwd=HERE) as cdp:
             ev = cdp.ev
             base = f"http://127.0.0.1:{a.serve_port}"

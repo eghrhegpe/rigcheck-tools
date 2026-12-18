@@ -9,7 +9,7 @@
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, py_argv  # noqa: E402
 
 import subprocess
 import sys
@@ -17,13 +17,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FAST = [
-    ("自洽判据", [sys.executable, "test_view_selfcheck.py"]),
-    ("截图基线", [sys.executable, "test_shot_base.py"]),
-    ("台账自洽块", [sys.executable, "test_manifest_selfcheck.py"]),
-    ("提交期旁路", [sys.executable, "test_precommit_paths.py"]),
-    ("manifest 金样", [sys.executable, "test_regression.py", "TestManifestBuildGolden"]),
+    ("自洽判据", py_argv("test_view_selfcheck.py")),
+    ("截图基线", py_argv("test_shot_base.py")),
+    ("台账自洽块", py_argv("test_manifest_selfcheck.py")),
+    ("提交期旁路", py_argv("test_precommit_paths.py")),
+    ("manifest 金样", py_argv("test_regression.py", "TestManifestBuildGolden")),
 ]
-FULL = [("全量回归", [sys.executable, "test_regression.py"])]
+FULL = [("全量回归", py_argv("test_regression.py"))]
 
 
 def run(jobs):

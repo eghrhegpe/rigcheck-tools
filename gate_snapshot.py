@@ -21,7 +21,7 @@ entry/docs/tools 的口径直接读 `reports/checks/guard.json`（最后一次�
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import write_json, run_capture, git_argv  # noqa: E402
+from proc_io import write_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import riglib
 
@@ -107,7 +107,7 @@ def _dirty_count(repo: Path) -> int | None:
 def _table_expired() -> int | None:
     """table 过期块数：现算一次（缓存键 rev3 已保证不拿旧判词）。"""
     try:
-        cp = run_capture([sys.executable, str(HERE / "run.py"), "table", "--check"], cwd=str(ROOT), timeout=120)
+        cp = run_capture(py_argv(HERE / "run.py", "table", "--check"), cwd=str(ROOT), timeout=120)
     except (OSError, subprocess.SubprocessError):
         return None
     return _int(r"table-check：(\d+) 个", cp.stdout or "")

@@ -24,7 +24,7 @@
 """
 from __future__ import annotations
 
-from proc_io import read_json  # noqa: E402
+from proc_io import read_json, py_argv  # noqa: E402
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import run_capture, write_json  # noqa: E402
@@ -81,8 +81,7 @@ def _probe_blend(blend: Path, timeout: int = 180) -> dict | None:
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "sg.json"
         try:
-            run_capture([sys.executable, str(HERE / "run.py"), "splitgate", str(blend),
-                         "--out", str(out)], timeout=timeout)
+            run_capture(py_argv(HERE / "run.py", "splitgate", blend, "--out", out), timeout=timeout)
             r = read_json(out)
             st = r.get("stats") or {}
             return {"parts": int(st.get("parts") or 0),

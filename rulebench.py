@@ -17,7 +17,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, write_json, run_capture, git_argv  # noqa: E402
+from proc_io import read_json, write_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import ast
 import os
@@ -281,7 +281,7 @@ def main(argv) -> int:
         for r, p in sorted(CONTROLS.items()):
             if not (HERE / p).exists():
                 continue
-            r0 = run_capture([sys.executable, str(HERE / p)], cwd=str(ROOT), timeout=300)
+            r0 = run_capture(py_argv(HERE / p), cwd=str(ROOT), timeout=300)
             mark = "✓" if r0.returncode == 0 else "✗"
             print(f"  {mark} 负控 {r:<22} {p} rc={r0.returncode}")
 

@@ -8,7 +8,7 @@
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.abspath(__file__)))  # noqa: E402
-from proc_io import run_capture  # noqa: E402
+from proc_io import run_capture, py_argv  # noqa: E402
 
 import os
 import subprocess
@@ -267,7 +267,7 @@ def main():
     for stem, name, expect, path in rows:
         print(f"\n{'=' * 60}\n案例: {name}  ({stem}.obj)")
         print(f"预期: {expect}")
-        r = run_capture([sys.executable, str(registry.find_script(HERE, "part_peek.py")), path], encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        r = run_capture(py_argv(registry.find_script(HERE, "part_peek.py"), path), encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         out = r.stdout or ""
         hit = []
         if r.returncode:

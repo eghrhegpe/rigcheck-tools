@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import read_json, run_capture, git_argv  # noqa: E402
+from proc_io import read_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import argparse
 import json
@@ -95,7 +95,7 @@ def blender_status():
 
 
 def install_argv(profile, tools=TOOLS):
-    cmd = [sys.executable, "-m", "pip", "--require-virtualenv", "install"]
+    cmd = py_argv("-m", "pip", "--require-virtualenv", "install")
     if profile != "demo":
         cmd += ["-r", str(tools / "requirements-ci.txt")]
     return cmd + ["-e", str(tools)]
@@ -124,11 +124,11 @@ def check(profile, expected=None):
         ok, detail = result
         checks.append({"name": name, "ok": ok, "detail": detail})
 
-    add("pkgcheck", command_result([sys.executable, "run.py", "pkgcheck", "--no-cache"], TOOLS))
+    add("pkgcheck", command_result(py_argv("run.py", "pkgcheck", "--no-cache"), TOOLS))
     if profile != "demo":
         ci_requirements = TOOLS / "requirements-ci.txt"
         add("requirements-ci", requirements_status(ci_requirements))
-        add("registry", command_result([sys.executable, "tests/test_subcommands.py"], TOOLS))
+        add("registry", command_result(py_argv("tests/test_subcommands.py"), TOOLS))
     if profile == "assets":
         layout, paths = workspace(TOOLS)
         add("layout", (layout in ("A", "B"), f"{layout}；A/B 不可混放"))

@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from proc_io import py_argv  # noqa: E402
+
 
 def main(argv=None) -> int:
     tools = Path(__file__).resolve().parent.parent      # _rigcheck/
@@ -23,7 +25,7 @@ def main(argv=None) -> int:
     env["PYTHONPATH"] = os.pathsep.join(
         [str(tools)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     return subprocess.call(
-        [sys.executable, str(run_py)] + (list(argv) if argv is not None else sys.argv[1:]),
+        py_argv(run_py, *list(argv) if argv is not None else sys.argv[1:]),
         env=env)
 
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from proc_io import run_capture, git_argv  # noqa: E402
+from proc_io import run_capture, git_argv, py_argv  # noqa: E402
 from core import cli
 
 import argparse
@@ -107,7 +107,7 @@ def run_one(root, rel, timeout):
     res = []
     for _ in range(2):
         try:
-            p = run_capture([sys.executable, rel], cwd=root, env=ENV, timeout=timeout, errors="replace")
+            p = run_capture(py_argv(rel), cwd=root, env=ENV, timeout=timeout, errors="replace")
             res.append((p.returncode, p.stdout))
         except subprocess.TimeoutExpired:
             return None
@@ -245,7 +245,7 @@ def apply_ready(wt, plan_json, timeout, jobs, files=None, mode="exit"):
             convert(tp)
         finally:
             verdictify.ROOT = old_root
-        cc = run_capture([sys.executable, "-m", "py_compile", tp])
+        cc = run_capture(py_argv("-m", "py_compile", tp))
         if cc.returncode != 0:
             run_capture(git_argv(t, "checkout", "--", f))
             return (f, False, "编译失败")
