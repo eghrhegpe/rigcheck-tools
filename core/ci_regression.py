@@ -22,10 +22,15 @@ BASELINE_ENV = {
     "test_uv_regen.py", "test_baseline_store.py", "test_part_override.py",
     "test_ledger_reach.py", "test_texture_source_ledger.py", "test_viewer_thumb.py",
     "test_vrt_report.py",
+    # 需要 reports/legacy/r21f2_*_glb_anim.json + 8 件 GLB 本体（二进制不进库）：
+    # CI 克隆里读数在盘但 GLB 不在 → 测试自报跳过，testrun 记 ENV（2026-12-18 run #644 实测）。
+    "test_nested_rigcheck_guard.py",
 }
 BASELINE_BPY = {
     "test_a0.py", "test_bind_flow.py", "test_bind_views.py", "test_bind_views_iso.py",
     "test_foot_rigid.py", "test_hand_views.py", "test_repose.py", "test_snapshot.py",
+    # 函数内 import bpy 后要开 REF blend：回归分片环境不装 bpy → SKIP(needs bpy)。
+    "test_reference_green.py",
 }
 
 
