@@ -14,7 +14,7 @@ from core.mesh_io import (
 from proc_io import (  # noqa: F401  低层原语下沉（2026-12-12）：这里 re-export，老调用点不改
     ensure_utf8_stdio, parse_kv_argv, argv_after_ddash, read_json, read_jsonl, write_json,
     jsonl_line, write_jsonl, append_jsonl, run_capture,
-    git_argv, git_run, git_text, git_bytes, git_status, git_out,
+    git_argv, git_run, git_text, git_text_raw, git_bytes, git_status,
     file_lock, atomic_write_text, _lock_acquire, _lock_release,
     cliop, _UNSET, _fsync_dir, exit_cli,
 )

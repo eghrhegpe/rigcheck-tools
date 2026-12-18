@@ -489,11 +489,13 @@ def git_status(repo, *args, timeout=None, env=None):
     return cp.returncode, (cp.stdout or "").strip()
 
 
-def git_out(repo, *args, timeout=30):
-    """原文读数（不 strip、开 core.quotepath=false）；失败/超时给空串。
+def git_text_raw(repo, *args, timeout=30):
+    """原文读数（**不 strip**、开 core.quotepath=false）；失败/超时给空串。
 
-    与 `git_text` 的分工：`git_text` 让调用方显式选 `default=`/`strip=`，
-    这里固定成「raw 文本」这一种口径（历史名，另有 12 处调用方按这个名字导入）。
+    与 `git_text` 的分工：`git_text` 让调用方显式选 `default=`/`strip=`；
+    这里把「raw 文本」这一种口径钉成一个名字——按 `\0` 切路径、按行切 diff 的调用方
+    直接用，不必每次都默念「记得 strip=False + quote_path=True」。
+    历史名 `git_out` 已并入此名（2026-12-18，12 处调用方同时改）。
     读文件名仍须调用方自带 `-z`：不带 `-z` 时非 ASCII 名会被引号化成
     "\344\270\255.json"，后缀变成 `.json"`，曾造成 490 条「未分类」假象。
     """

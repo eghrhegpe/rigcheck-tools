@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""test_proc_io_git.py — git argv 构造与 git_text/git_bytes/git_status/git_out 口径。"""
+"""test_proc_io_git.py — git argv 构造与 git_text/git_bytes/git_status/git_text_raw 口径。"""
 import os
 import subprocess
 import sys
@@ -14,7 +14,7 @@ for _k in [k for k in os.environ if k.startswith("GIT_")]:
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from proc_io import git_argv, git_bytes, git_out, git_run, git_status, git_text  # noqa: E402
+from proc_io import git_argv, git_bytes, git_text_raw, git_run, git_status, git_text  # noqa: E402
 
 
 def test_argv_construction():
@@ -57,10 +57,10 @@ with tempfile.TemporaryDirectory() as td:
     rc2, out2 = git_status(td, "rev-parse", "--short", "HEAD")
     assert rc2 == 0 and out2 == sha
 
-    # git_out：失败给空串、成功保留尾部换行（老口径，调用方常自己 strip/split）
-    assert git_out(td, "rev-parse", "--verify", "nope") == ""
-    assert git_out(td, "rev-parse", "--short", "HEAD").strip() == sha
-    assert git_out(td, "ls-files") == "中 文.json\n"
+    # git_text_raw：失败给空串、成功保留尾部换行（老口径，调用方常自己 strip/split）
+    assert git_text_raw(td, "rev-parse", "--verify", "nope") == ""
+    assert git_text_raw(td, "rev-parse", "--short", "HEAD").strip() == sha
+    assert git_text_raw(td, "ls-files") == "中 文.json\n"
 
     # git_run：CompletedProcess + check 语义透传
     cp = git_run(td, "rev-parse", "--short", "HEAD")

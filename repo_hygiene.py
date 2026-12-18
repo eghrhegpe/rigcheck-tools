@@ -22,7 +22,7 @@ from __future__ import annotations
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import ensure_utf8_stdio, write_json  # noqa: E402
-from proc_io import git_out as _git
+from proc_io import git_text_raw as _git
 
 import argparse
 import json
