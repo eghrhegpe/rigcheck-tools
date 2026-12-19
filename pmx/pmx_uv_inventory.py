@@ -1,16 +1,12 @@
 """Inventory local PMX references or verify a portable subset by relative path."""
 import argparse
-import hashlib
 import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from pmx_peek import PmxError, parse
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+from paths_hash import sha256_file
+from proc_io import write_json
 
 
 def inspect(item):
@@ -19,7 +15,7 @@ def inspect(item):
     try:
         model = parse(path, material_detail=True)
         stats = model["tex_stats"]
-        row.update(sha256=digest(path), tris=model["tris"], islands=stats["uv_islands_total"],
+        row.update(sha256=sha256_file(path), tris=model["tris"], islands=stats["uv_islands_total"],
                    materials=model["material_detail"], textures=stats["textures_used_unique"],
                    missing=len(stats["textures_missing"]), invalid=stats["material_texture_invalid"])
     except (PmxError, OSError, ValueError, RuntimeError, IndexError, KeyError, OverflowError) as error:
@@ -43,8 +39,9 @@ def main():
             parser.error("no PMX files")
         with ProcessPoolExecutor(max_workers=4) as pool:
             rows = list(pool.map(inspect, ((root, path) for path in paths)))
-        with args.scan.open("x", encoding="utf-8") as stream:
-            json.dump(rows, stream, ensure_ascii=False, indent=2)
+        if args.scan.exists():
+            parser.error("output already exists: %s" % args.scan)
+        write_json(args.scan, rows, ensure_ascii=False, indent=2)
         print(len(rows), "files,", sum("error" in row for row in rows), "errors")
     else:
         failed = False
@@ -54,7 +51,7 @@ def main():
                 parser.error("path outside reference root")
             if not path.is_file():
                 status = "missing"
-            elif digest(path) != row.get("sha256"):
+            elif sha256_file(path) != row.get("sha256"):
                 status = "different PMX"
             else:
                 actual = inspect((root, path))

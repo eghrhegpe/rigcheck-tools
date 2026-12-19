@@ -13,7 +13,7 @@ import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
 from paths_hash import sha256_file
-from proc_io import ensure_utf8_stdio, read_json
+from proc_io import atomic_write_bytes, ensure_utf8_stdio, read_json
 from sheet import CJK_FONT_CANDIDATES
 
 
@@ -231,7 +231,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix=".pen-sheet-", dir=outdir) as staging:
         partial = os.path.join(staging, _SHEET_FILE)
         sheet.save(partial)
-        os.replace(partial, out)
+        atomic_write_bytes(out, Path(partial).read_bytes())
     print("SHEET", out)
     return 0
 

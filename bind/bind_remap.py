@@ -26,6 +26,7 @@ import rebake_probe as rb  # noqa: E402
 from rebake_probe import bake, fidelity  # noqa: E402
 from xatlas_pack import atlas_generate  # noqa: E402
 from paths_hash import sha256_file as _sha256_file  # noqa: E402  文件摘要唯一实现
+from proc_io import atomic_write_bytes  # noqa: E402
 
 
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -340,20 +341,21 @@ def main(argv=None):
     if _sha256_file(a.glb) != before:
         raise RuntimeError("写入前原件 sha256 已变（并发被改？）")
 
-    # 原子写：先写 .tmp → 回读校验 → os.replace；失败清掉半截 tmp
+    # 原子写：先写 .tmp → 回读校验 → 共享原子写盘；失败/结束都清掉 tmp
     tmp = f"{out}.{os.getpid()}.tmp"
     try:
         w.write(tmp)
         js2, bin2 = read_glb(tmp)
         if acc(js2, bin2, js2["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).shape[0] != len(vm):
             raise RuntimeError("回读校验失败：产物顶点数与预期不符")
-        os.replace(tmp, out)
-    except Exception:
+        with open(tmp, "rb") as stream:
+            payload = stream.read()
+        atomic_write_bytes(out, payload)
+    finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        raise
     after = _sha256_file(a.glb)
     assert before == after, "原件被改动"
 

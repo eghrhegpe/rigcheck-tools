@@ -21,6 +21,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy, addon_utils, os, sys
 a=sys.argv[sys.argv.index("--")+1:]
 src,out=a[0],a[1]
+MIN_SPRING_VRM_BYTES = 1024
 
 # ── 人形骨映射（2026-12-11）─────────────────────────────────────────────────
 # 为什么必须显式建：`assign_vrm1_humanoid_human_bones_automatically` 在 Tripo 骨架上
@@ -195,7 +196,7 @@ print("EXPORT",r,out)
 # 导出后验收（审查 P1）：返回 CANCELLED 或文件缺失/空时以非零退出，避免假成功。
 if "FINISHED" not in str(r):
     print("EXPORT_FAIL operator returned %s" % r); sys.exit(1)
-if not os.path.isfile(out) or os.path.getsize(out) < 1024:
+if not os.path.isfile(out) or os.path.getsize(out) < MIN_SPRING_VRM_BYTES:
     print("EXPORT_FAIL missing or undersized output %s" % out); sys.exit(1)
 if os.environ.get("SAVE_BLEND","0")=="1":
     # 存回 blend：Blender 侧要跑物理（spring_bone1.enable_animation）必须先有链，

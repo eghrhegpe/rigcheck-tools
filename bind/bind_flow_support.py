@@ -12,8 +12,9 @@ import math
 import os
 import shutil
 import sys
+from pathlib import Path
 
-from proc_io import read_json
+from proc_io import atomic_write_bytes, read_json
 from paths_hash import sha256_file as _sha256_file
 
 
@@ -59,10 +60,9 @@ def old_rc_of(rc, grc, views_enabled, vrc):
     return 0
 
 
-def file_sha256(path):
-    """文件完整 SHA-256（64 位 hex）。manifest 里所有叫 `sha256` 的字段都必须走这里，
-    不得再用 sha16_file 的 16 位短指纹冒充。"""
-    return _sha256_file(path)
+# 文件完整 SHA-256（64 位 hex）的公开入口：实现就是 paths_hash.sha256_file，
+# 不再包一层薄封装（口径单源；manifest 的 `sha256` 不得用短指纹冒充）。
+file_sha256 = _sha256_file
 
 
 # 端到端流默认全量转发给 bind_gate 的选项：闸门里真正的覆盖/模式开关不能再被
@@ -116,13 +116,12 @@ def copy_source_snapshot(src, work):
     tmp = f"{dst}.{os.getpid()}.tmp"
     try:
         shutil.copyfile(src, tmp)
-        os.replace(tmp, dst)
-    except Exception:
+        atomic_write_bytes(dst, Path(tmp).read_bytes())
+    finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        raise
     return dst
 
 
@@ -168,13 +167,12 @@ def archive_canonical(path, tag, stages):
     tmp = f"{arch}.{os.getpid()}.tmp"
     try:
         shutil.copyfile(path, tmp)
-        os.replace(tmp, arch)
-    except Exception:
+        atomic_write_bytes(arch, Path(tmp).read_bytes())
+    finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        raise
     for rec in reversed(stages):
         if rec.get("out") == path:
             rec["out"] = arch
@@ -191,13 +189,12 @@ def publish_file(src, canonical):
     tmp = f"{canonical}.{os.getpid()}.tmp"
     try:
         shutil.copyfile(src, tmp)
-        os.replace(tmp, canonical)
-    except Exception:
+        atomic_write_bytes(canonical, Path(tmp).read_bytes())
+    finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        raise
     return file_sha256(canonical)
 
 

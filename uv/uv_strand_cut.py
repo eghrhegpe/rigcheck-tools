@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uv_injectivity as audit
 import uv_regen
+from proc_io import write_json
 import uv_seam_metrics as metrics
 import uv_semantic_hair as hair
 import uv_semantic_panels as panels
@@ -384,8 +385,9 @@ def main():
             result['whole'] = panels.evaluate(candidate, target, polygons)
         with args.output.open('xb') as stream:
             stream.write(candidate.read_bytes())
-        with args.report.open('x', encoding='utf-8') as stream:
-            json.dump(result, stream, indent=2)
+        if args.report.exists():
+            raise FileExistsError(args.report)
+        write_json(args.report, result, indent=2)
         print(json.dumps(result))
 
 

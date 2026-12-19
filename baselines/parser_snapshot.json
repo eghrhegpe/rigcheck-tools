@@ -2059,6 +2059,15 @@
    ]
   },
   {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "buried_area_recheck",
+   "flags": [
+    "--buried-area-recheck"
+   ],
+   "nargs": 0
+  },
+  {
    "action": "_StoreAction",
    "dest": "json",
    "flags": [

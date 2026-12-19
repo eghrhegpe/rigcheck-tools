@@ -240,8 +240,9 @@ def rows(root: Path = Path(".")) -> list[tuple[str, str, bool, str]]:
        f"禁令 {ag_neg} 句、阈值抄写 {len(ag_echo)} 处" + (f"：{ag_echo[:2]}" if ag_echo else "")))
     g = _rd(root / SKILLS_DIR / "scope-grill" / "SKILL.md")
     qs = {m for m in re.findall(r"^- \*\*Q([1-4])[^*]*\*\*.*?答不上来：\S", g, re.M)}
+    missing_q = sorted({"1", "2", "3", "4"} - qs)
     A(("E18", "立项四问带处置", len(qs) == 4,
-       f"四问 {len(qs)}/4 带处置" + ("" if len(qs) == 4 else f"：缺 Q{sorted({"1", "2", "3", "4"} - qs)}")))
+       f"四问 {len(qs)}/4 带处置" + ("" if len(qs) == 4 else "：缺 Q" + str(missing_q))))
     gl = _rd(root / SKILLS_DIR / "scope-grill" / "SKILL.md")
     sec = gl.split("## 反问", 1)[1].split("\n## ", 1)[0] if "## 反问" in gl else ""
     OWN = ("跑命令能答", "仓库能查", "只能问用户")

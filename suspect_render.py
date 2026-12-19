@@ -206,8 +206,9 @@ def main(argv=None):
           f'（历史 suspect 读数 {sum(1 for p in parts if p.get("suspect"))}）')
     for p in parts:
         if p.get('severity') in ('ERR', 'WARN'):
-            print(f'  [{p["severity"]}/{(p.get('severity_tag') or '—')}] yband={p["y_band"]} verts={p["verts"]} '
-                  f'nm={p["nonmanifold_edges"]} flip={p["flip_edges"]} «{p.get("severity_reason")}»')
+            tag = p.get('severity_tag') or '—'
+            print(f"  [{p['severity']}/{tag}] yband={p['y_band']} verts={p['verts']} "
+                  f"nm={p['nonmanifold_edges']} flip={p['flip_edges']} «{p.get('severity_reason')}»")
     print(f'图 → {png}\n清单 → {js}  ({note})')
     return 0
 

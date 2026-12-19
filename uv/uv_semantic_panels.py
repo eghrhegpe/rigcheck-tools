@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uv_seam_metrics as metrics
 import uv_injectivity as audit
 import uv_regen
+from proc_io import write_json
 import uv_semantic_seam as seam
 from core.topo import components
 
@@ -292,8 +293,9 @@ def main():
                    semantic=not args.geometry_only, limit=args.limit)
     if args.report:
         summary['metrics'] = evaluate(args.output, vertices, faces)
-        with args.report.open('x', encoding='utf-8') as stream:
-            json.dump(summary, stream, indent=2)
+        if args.report.exists():
+            raise FileExistsError(args.report)
+        write_json(args.report, summary, indent=2)
     print(json.dumps(summary))
 
 

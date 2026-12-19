@@ -165,7 +165,7 @@ def tree_key(scope=None, paths=None) -> str | None:
         tail = ["--", *lim] if lim else []
         dirt = _git(p, "-c", "core.untrackedCache=true", "status", "--porcelain", "-z", *extra, *tail)
         # -z 输出不带引号转义，路径能直接 stat；文本摘要与脏文件 sig 都用这一份输出
-        return (f"{repo}|{p}|{head}|{text_digest(dirt, "sha1")}"
+        return (f"{repo}|{p}|{head}|{text_digest(dirt, 'sha1')}"
                 f"|{_dirty_sig(p, dirt)}|{_dirsig(p, lim)}")
 
     try:

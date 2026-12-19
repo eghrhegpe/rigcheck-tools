@@ -249,8 +249,9 @@ def judge(rows: list[dict], base=None) -> dict:
     if b_total is not None and total > b_total:
         growth = {k: v for k, v in per_name.items()
                   if v > (base.get("per_name") or {}).get(k, 0)}
-        violations.append(f"阈值字面量 {b_total} → {total}（只减不增；新增在 "
-                          f"{', '.join(f'{k}+{v - base['per_name'].get(k, 0)}' for k, v in growth.items()) or '未知'}）")
+        detail = ", ".join(f"{k}+{v - (base.get('per_name') or {}).get(k, 0)}"
+                           for k, v in growth.items()) or "未知"
+        violations.append(f"阈值字面量 {b_total} → {total}（只减不增；新增在 {detail}）")
     return {"rows": len(rows), "per_name": per_name, "literal_total": total,
             "failing": failing, "violations": violations}
 

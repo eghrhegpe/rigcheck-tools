@@ -28,8 +28,9 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import bpy
 from mathutils import Vector
 from paths_hash import sha256_file  # noqa: E402
-from proc_io import (argv_after_ddash, ensure_utf8_stdio, file_lock, py_argv,
-                     python_for_module, read_json, run_capture, write_json)  # noqa: E402
+from proc_io import (
+    atomic_write_bytes, argv_after_ddash, ensure_utf8_stdio, file_lock, py_argv,
+    python_for_module, read_json, run_capture, write_json)  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 from hair.hair_cross import penetration_multi  # noqa: E402
@@ -98,7 +99,7 @@ def _render_png(scene, output):
             status = bpy.ops.render.render(write_still=True)
             if "FINISHED" not in status or not os.path.isfile(temp_png):
                 raise RuntimeError(f"{os.path.basename(output)} not generated (render status: {status})")
-            os.replace(temp_png, output)
+            atomic_write_bytes(output, Path(temp_png).read_bytes())
         finally:
             scene.render.filepath = output
 
@@ -139,7 +140,7 @@ def _publish_compat(stage, out):
         for name in _DELIVERY_FILES:
             shutil.copyfile(stage / name, tmp / name)
         for name in _DELIVERY_FILES:
-            os.replace(tmp / name, out / name)
+            atomic_write_bytes(out / name, (tmp / name).read_bytes())
 
 
 def _deliver(outdir, meta, produce):

@@ -22,6 +22,7 @@
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from proc_io import write_json  # noqa: E402
 
 import argparse
 import json
@@ -275,8 +276,7 @@ def main(argv=None):
     for s in r['reasons']:
         print('  - ' + s)
     if a.json:
-        with open(a.json, 'w', encoding='utf-8') as fh:
-            json.dump(r, fh, ensure_ascii=False, indent=1)
+        write_json(a.json, r, ensure_ascii=False, indent=1)
         print('UVSEM json=%s' % a.json)
     return {'PASS': 0, 'FAIL': 1, 'WARN': 2}[r['semantic_verdict']]
 

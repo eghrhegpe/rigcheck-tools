@@ -13,6 +13,7 @@ import uv_semantic_direction as direction
 import uv_semantic_core as core
 import uv_peek
 import uv_regen
+from proc_io import write_json
 import uv_seam_metrics as metrics
 from core.topo import components
 
@@ -281,8 +282,9 @@ def main():
         report['placed_group_sizes'] = placed
     print(json.dumps(report), flush=True)
     report['metrics'] = panels.evaluate(args.output, points, faces)
-    with args.report.open('x', encoding='utf-8') as stream:
-        json.dump(report, stream, indent=2)
+    if args.report.exists():
+        raise FileExistsError(args.report)
+    write_json(args.report, report, indent=2)
 
 
 if __name__ == '__main__':

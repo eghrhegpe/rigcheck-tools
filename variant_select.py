@@ -404,7 +404,8 @@ def build(root: Path, rec: dict, dups: set | None = None, inner: dict | None = N
             inner_dup = base_stem in inner_stems
             read_stem = variant_readout_stem(md["dir"], n, base_stem in dups, inner_dup)
             if len(stem_exts.get(base_stem, set())) > 1:
-                read_stem = f"{read_stem}{os.path.splitext(str(n).replace(r'\\', '/'))[1].lower()}"
+                ext = os.path.splitext(str(n).replace("\\", "/"))[1].lower()
+                read_stem = f"{read_stem}{ext}"
             jp = pdir / (read_stem + "_parts.json")
             if not jp.is_file():
                 continue
