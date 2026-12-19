@@ -169,3 +169,4 @@ SKIP_PREPUSH=1 _wt_arch2 chore(layout): 归位 probes/weight/uv 与 defect/sprin
 SKIP_PREPUSH=1 _wt_asset chore(layout): 归位资产脚手架/入库四件到 tools/asset 并同步引用 2026-12-19T18:13:37+08:00
 SKIP_PREPUSH=1 _wt_next chore(layout): 归位网格审计与 clearance 四件到 tools/geometry/diagnostics 族目录 2026-12-19T18:55:05+08:00
 SKIP_PREPUSH=1 _wt_next chore(layout): 归位冻结裁剪/死证据报告/Blender 桥与 shim 四件 2026-12-19T19:10:06+08:00
+SKIP_PREPUSH=1 _wt_next chore(layout): 归位目录快照/状态校验/子命令表/布线探针/来源证明五件到分层目录 2026-12-19T19:11:15+08:00

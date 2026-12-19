@@ -73,7 +73,7 @@ from part.part_commands import (
     cmd_partclassify,
     cmd_partmanifest,
 )
-from layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
+from tools.asset.layout_scan import _is_model_dir, cmd_layout  # 存放规范闸门实现体（R43-F2；_is_model_dir 供旧测试）
 from infrastructure.docs.stage_docs import STAGE_DOCS, ASSET_SEG  # noqa: F401  纯数据单源（2026-12-12，断 docs 3 元环）
 from rigcheck_util import pad as _pad, ensure_utf8_stdio, write_json  # 纯 Python 侧唯一实现（status_scan 共用）
 from rigcheck_util import asset_dir_candidates, repo_rel, default_asset_root  # 账本搬家：资产目录枚举域跨三仓根（2026-12-03）
@@ -3894,7 +3894,7 @@ def cmd_wforeign(a) -> int:
 
 def cmd_intake(a) -> int:
     """下载目录进门分析（`122`）：散件/zip 落 Downloads 待认领时的快速层；已知资产+批变体走 genintake。"""
-    import intake_watch
+    from tools.asset import intake_watch
     argv = []
     if a.file:
         argv += ["--file", str(a.file)]

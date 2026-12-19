@@ -17,11 +17,13 @@ zip 解包与 genintake 共用 decode_name 口径(docs/121 教训1: 包名会骗
 """
 import argparse, json, os, re, subprocess, sys, tempfile, zipfile, time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 from rigcheck_util import write_json, read_json, run_capture  # noqa: E402
 import rigcheck_util  # noqa: E402  （岛数闸门阈值唯一来源）
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = _ROOT
 REPORTS = os.path.join(HERE, "reports", "intake")
 PY = sys.executable
 
@@ -179,6 +181,6 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

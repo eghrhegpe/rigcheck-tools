@@ -16,7 +16,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from proc_io import write_json  # noqa: E402
 import slots           # 槽位名单一事实源
 import status_scan  # 模型目录名/资产目录识别的单一事实源（R19-F6）

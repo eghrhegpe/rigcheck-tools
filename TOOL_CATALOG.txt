@@ -311,12 +311,10 @@ infrastructure/reports/critique_path_fix.py
 infrastructure/reports/dead_evidence_report.py
 infrastructure/reports/goal_ledger.py
 infrastructure/reports/reportlib.py
-intake_watch.py
 joint/joint_loops.py
 joint/joint_prior.py
 joints/joints_from_skeleton_core.py
 joints/joints_symcheck.py
-layout_scan.py
 ledger.py
 ledger_appended.py
 limits.py
@@ -758,6 +756,8 @@ tools/animation/spring_add_thigh_colliders.py
 tools/asset/analysis_manifest.py
 tools/asset/gen_into_outfit.py
 tools/asset/genintake.py
+tools/asset/intake_watch.py
+tools/asset/layout_scan.py
 tools/asset/ledger_paths.py
 tools/asset/manifest.py
 tools/asset/manifest_check.py

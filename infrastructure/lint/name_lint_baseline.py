@@ -44,7 +44,7 @@ FROZEN = {
         "鞍马小春_四边面测试.glb": 1,
         "鞍马小春_四边面测试_OBJ.zip": 1,
     },
-    "layout_scan.py": {
+    "tools/asset/layout_scan.py": {
         "常服-分件图": 1,
     },
     "obj_facing.py": {

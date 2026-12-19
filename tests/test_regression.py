@@ -5643,15 +5643,15 @@ class TestIntakeRowsHonesty(unittest.TestCase):
     def setUp(self):
         self._saved = dict(viewer_serve._INTAKE_CACHE)
         viewer_serve._INTAKE_CACHE.clear()
-        self._sysmod = sys.modules.get("intake_watch", "ABSENT")
+        self._sysmod = sys.modules.get("tools.asset.intake_watch", "ABSENT")
 
     def tearDown(self):
         viewer_serve._INTAKE_CACHE.clear()
         viewer_serve._INTAKE_CACHE.update(self._saved)
         if self._sysmod == "ABSENT":
-            sys.modules.pop("intake_watch", None)
+            sys.modules.pop("tools.asset.intake_watch", None)
         else:
-            sys.modules["intake_watch"] = self._sysmod
+            sys.modules["tools.asset.intake_watch"] = self._sysmod
 
     def _rows(self, tmp, files):
         for n, body in files.items():
@@ -5663,7 +5663,7 @@ class TestIntakeRowsHonesty(unittest.TestCase):
         return viewer_serve._intake_rows(tmp)
 
     def test_fallback_source_marked_and_not_cached(self):
-        sys.modules["intake_watch"] = None      # 令 `from intake_watch import risk_lines` 抛 ImportError
+        sys.modules["tools.asset.intake_watch"] = None      # 令 `from tools.asset.intake_watch import risk_lines` 抛 ImportError
         with tempfile.TemporaryDirectory() as tmp:
             rows = self._rows(tmp, {"intake_a.txt": "intake 进门分析:/x/m.obj\n本报告无 ⚠ 行\n"})
             self.assertEqual(rows[0]["risk_source"], "fallback")

@@ -738,7 +738,7 @@ def _intake_rows(idir):
             continue
         flags, neutral = [], []
         try:
-            from intake_watch import risk_lines
+            from tools.asset.intake_watch import risk_lines
             flags, neutral = risk_lines(text)
             src_kind = "intake_watch"
         except Exception as e:  # noqa: BLE001
@@ -1959,7 +1959,7 @@ def _post_analyze(h, req):
     if not path.lower().endswith((".glb", ".obj", ".zip", ".fbx")):
         return h._json({"error": "analyze 只收 .glb/.obj/.zip/.fbx"}, 400)
     try:
-        r = _run([PY, os.path.join(HERE, "intake_watch.py"), "--file", path], 300)
+        r = _run([PY, os.path.join(HERE, "tools", "asset", "intake_watch.py"), "--file", path], 300)
     except subprocess.TimeoutExpired:
         return h._json({"error": "intake 分析超时(>300s)被终止"}, 504)
     if r.returncode != 0:

@@ -75,7 +75,6 @@ FROZEN = frozenset(
     "head_follow",
     "hy31_bind_lab",
     "inspect_koharu",
-    "intake_watch",
     "long_shell_chain",
     "manifest",
     "mesh_render",
