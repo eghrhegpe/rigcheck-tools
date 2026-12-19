@@ -383,7 +383,10 @@ def run_file(path, report):
                 return "SKIP"
             report.append({"file": path.name, "status": "FAIL", "n": n, "detail": det[:5]})
             return "FAIL"
-        report.append({"file": path.name, "status": "PASS", "n": n})
+        row = {"file": path.name, "status": "PASS", "n": n}
+        if res.skipped:
+            row["unittest_skips"] = len(res.skipped)
+        report.append(row)
         return "PASS"
 
     # --- pytest 裸 assert 风格 ---

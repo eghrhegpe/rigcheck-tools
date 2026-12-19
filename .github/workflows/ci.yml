@@ -685,7 +685,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/rigcheck-blender-archive
           key: ${{ steps.blender-archive.outputs.cache-primary-key }}
-      - name: Run the four native Blender CLI suites once
+      - name: Run native Blender CLI suites once
         working-directory: main/_rigcheck
         run: |
           python -m pip install -q -r requirements-ci.txt -e .

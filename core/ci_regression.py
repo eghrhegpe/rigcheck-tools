@@ -18,6 +18,7 @@ NATIVE_BLENDER_TESTS = (
     "tests/test_bone_p0_blender.py",
     "tests/test_bone_p0_blender_cover_trim.py",
     "tests/test_bone_p0_blender_live_map.py",
+    "tests/test_anim_defect_sweep.py",
 )
 
 # Existing unavailable cases from the serial baseline (Actions #582).
@@ -91,8 +92,10 @@ def native_errors(payload):
     expected = list(NATIVE_BLENDER_TESTS)
     if payload.get("expected") != expected or [r.get("path") for r in rows] != expected:
         return ["Blender CLI 执行清单不一致"]
-    return [f"{r['path']}: Blender CLI 未实际通过（{r.get('status')}, n={r.get('n')}）"
-            for r in rows if r.get("status") != "PASS" or type(r.get("n")) is not int or r["n"] <= 0]
+    return [f"{r['path']}: Blender CLI 未实际全过（{r.get('status')}, "
+            f"n={r.get('n')}, unittest_skips={r.get('unittest_skips', 0)}）"
+            for r in rows if r.get("status") != "PASS" or type(r.get("n")) is not int
+            or r["n"] <= 0 or r.get("unittest_skips", 0) != 0]
 
 
 def verify(expected, pins, reports, *, native=None):

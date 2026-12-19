@@ -18,8 +18,8 @@ if str(HERE) not in sys.path:
 
 from infrastructure.registry import blender_path  # noqa: E402
 from anim.anim_defect_protocol import (  # noqa: E402
-    DefectCase, analyze_detection_curve, evaluate_detection, single_frame_spike_case,
-    single_frame_spike_truth, summarize_sweep,
+    DefectCase, analyze_detection_curve, evaluate_detection, evaluate_playback_report,
+    run_protocol_matrix, single_frame_spike_case, single_frame_spike_truth, summarize_sweep,
 )
 
 BLENDER = blender_path.find()
@@ -98,6 +98,26 @@ class TestDefectProtocolPure(unittest.TestCase):
         self.assertIn("anim_probe", full)
 
 
+    def test_protocol_matrix_detects_injected_criteria_and_playback_defects(self):
+        m = run_protocol_matrix()
+        self.assertEqual(m["criteria"][0]["observed_code"], "OK")
+        self.assertTrue(all(r["detected"] for r in m["criteria"]))
+        self.assertTrue(all(r.get("unrelated_rules_stable") for r in m["criteria"][1:]))
+        self.assertTrue(all(r["detected"] for r in m["playback_pure"]))
+        codes = {r["id"]: r["observed_code"] for r in m["criteria"]}
+        self.assertEqual(codes["anim.clip.knee_behind"], "KNEE_BEHIND")
+        self.assertEqual(codes["anim.clip.foot_slip"], "FOOT_SLIP")
+        self.assertEqual(codes["anim.clip.float"], "FLOAT")
+
+    def test_playback_report_missing_case_is_untested_not_pass(self):
+        rows = evaluate_playback_report({"clips": [{"name": "clean_play", "verdict": "PLAYS",
+                                                      "leg_mm": 10, "arm_mm": 10, "foot_swing_mm": 10}]})
+        by = {r["id"]: r for r in rows}
+        self.assertTrue(by["anim.playback_fixture.clean_play"]["detected"])
+        self.assertEqual(by["anim.playback_fixture.dead"]["status"], "UNTESTED")
+        self.assertIsNone(by["anim.playback_fixture.dead"]["detected"])
+
+
 @unittest.skipUnless(os.path.exists(BLENDER), "本机没有 blender")
 class TestDefectSweepBlender(unittest.TestCase):
     def test_single_frame_spike_sensitivity_scan_real_blender(self):
@@ -121,6 +141,21 @@ class TestDefectSweepBlender(unittest.TestCase):
                 rd = row20["detection"]["detectors"][name]
                 self.assertEqual(rd["worst_frame"], 3)
                 self.assertAlmostEqual(rd["worst_mm"], 20.0, places=2)
+
+
+    def test_playback_fixture_real_blender_matrix(self):
+        from tools.gate.anim_defect_sweep import run_protocol_defect_matrix
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "matrix.json"
+            rep = run_protocol_defect_matrix(BLENDER, out, timeout=180)
+            self.assertEqual(rep["status"], "OK")
+            self.assertEqual(rep["summary"]["detected"], rep["summary"]["tested"])
+            by = {r["id"]: r for r in rep["playback_blender"]}
+            self.assertEqual(by["anim.playback_fixture.no_bind"]["observed_code"], "NO_BIND")
+            self.assertEqual(by["anim.playback_fixture.arms_only"]["observed_code"], "ARMS_ONLY")
+            self.assertEqual(by["anim.playback_fixture.no_lift"]["observed_code"], "NO_LIFT")
+            self.assertEqual(by["anim.playback_fixture.dead"]["observed_code"], "DEAD")
+            self.assertTrue(by["anim.playback_fixture.clean_play"]["unrelated_metrics_stable"])
 
 
 if __name__ == "__main__":

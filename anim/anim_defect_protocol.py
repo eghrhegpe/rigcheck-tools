@@ -197,3 +197,143 @@ def analyze_detection_curve(rows: list[dict], detector: str) -> dict:
 
 def summarize_sweep(rows: list[dict], detectors: list[str]) -> dict:
     return {name: analyze_detection_curve(rows, name) for name in detectors}
+
+
+# ---------------------------------------------------------------------------
+# 判定层缺陷注入：不改动资产，直接把“缺陷后的指标”喂给现有纯函数判据，
+# 验证每条已知缺陷都会命中预期代码、且不误伤其他规则。
+# ---------------------------------------------------------------------------
+CLIP_BASE_METRICS = {
+    "rom": {"L": 42.0, "R": 42.0},
+    "bob": 0.014,
+    "head_disp": 0.017,
+    "stride": 0.26,
+    "phase_corr": -0.9,
+    "knee_fwd": 0.045,
+    "stance_knee": {"L": 30.0, "R": 30.0},
+    "slip": {"L": 0.0, "R": 0.0},
+    "foot_minz": {"L": 0.0, "R": 0.0},
+    "jerk": 8.0,
+    "p99": 1.10,
+}
+
+CLIP_DEFECT_CASES = [
+    {"id": "anim.clip.frozen", "injector": "metrics.freeze_character",
+     "mutate": {"rom": {"L": 0.0, "R": 0.0}, "bob": 0.0, "head_disp": 0.0},
+     "expected_code": "FROZEN", "expected_rule": "frozen"},
+    {"id": "anim.clip.wrong_phase", "injector": "metrics.inphase_legs",
+     "mutate": {"phase_corr": 0.8}, "expected_code": "WRONG_PHASE", "expected_rule": "wrong_phase"},
+    {"id": "anim.clip.knee_behind", "injector": "metrics.flip_knee",
+     "mutate": {"knee_fwd": -0.02}, "expected_code": "KNEE_BEHIND", "expected_rule": "knee_behind"},
+    {"id": "anim.clip.foot_slip", "injector": "metrics.slide_support_foot",
+     "mutate": {"slip": {"L": 10.0, "R": 0.0}},
+     "expected_code": "FOOT_SLIP", "expected_rule": "foot_slip"},
+    {"id": "anim.clip.float", "injector": "metrics.lift_support_foot",
+     "mutate": {"foot_minz": {"L": 0.010, "R": 0.010}},
+     "expected_code": "FLOAT", "expected_rule": "float"},
+    {"id": "anim.clip.jerk", "injector": "metrics.single_frame_knee_spike",
+     "mutate": {"jerk": 20.0}, "expected_code": "JERK", "expected_rule": "jerk"},
+    {"id": "anim.clip.mesh_gate", "injector": "metrics.over_stretch_mesh",
+     "mutate": {"p99": 1.30}, "expected_code": "GATE", "expected_rule": "mesh_gate"},
+]
+
+PLAYBACK_BASE = {"leg_mm": 50.0, "arm_mm": 30.0, "has_leg_channels": True, "foot_swing": 50.0}
+PLAYBACK_DEFECT_CASES = [
+    {"id": "anim.playback.dead", "injector": "playback.freeze_all",
+     "mutate": {"leg_mm": 0.0, "arm_mm": 0.0, "foot_swing": 0.0}, "expected_code": "DEAD"},
+    {"id": "anim.playback.arms_only", "injector": "playback.freeze_legs",
+     "mutate": {"leg_mm": 0.0, "foot_swing": 0.0}, "expected_code": "ARMS_ONLY"},
+    {"id": "anim.playback.no_lift", "injector": "playback.slide_legs",
+     "mutate": {"leg_mm": 20.0, "foot_swing": 0.0}, "expected_code": "NO_LIFT"},
+    {"id": "anim.playback.idle_no_leg", "injector": "playback.arm_only_no_leg_channels",
+     "mutate": {"leg_mm": 0.0, "has_leg_channels": False, "foot_swing": 0.0},
+     "expected_code": "PLAYS"},
+]
+
+PLAYBACK_FIXTURE_EXPECTED = {
+    "clean_play": "PLAYS",
+    "dead": "DEAD",
+    "arms_only": "ARMS_ONLY",
+    "no_lift": "NO_LIFT",
+    "no_bind": "NO_BIND",
+}
+
+
+def _mutate(base: dict, patch: dict) -> dict:
+    out = {}
+    for k, v in base.items():
+        out[k] = dict(v) if isinstance(v, dict) else v
+    for k, v in patch.items():
+        out[k] = dict(v) if isinstance(v, dict) else v
+    return out
+
+
+def run_protocol_matrix() -> dict:
+    """跑 criteria 判定层与 playback 判定层的缺陷注入矩阵（纯逻辑）。"""
+    from anim import anim_verdict
+    from anim import anim_playback
+
+    clean = anim_verdict.decide(**{**_mutate(CLIP_BASE_METRICS, {}), "rom": dict(CLIP_BASE_METRICS["rom"]),
+                                    "stance_knee": dict(CLIP_BASE_METRICS["stance_knee"]),
+                                    "slip": dict(CLIP_BASE_METRICS["slip"]),
+                                    "foot_minz": dict(CLIP_BASE_METRICS["foot_minz"])})
+    criteria_rows = [{
+        "id": "anim.clip.clean", "detector": "anim_verdict", "injector": "none",
+        "expected_code": "OK", "observed_code": clean["verdict"],
+        "detected": clean["verdict"] == "OK",
+        "violated_rules": [r["id"] for r in clean["rows"] if r.get("violated")],
+        "clean_passed": clean["verdict"] == "OK",
+    }]
+    for case in CLIP_DEFECT_CASES:
+        m = _mutate(CLIP_BASE_METRICS, case["mutate"])
+        ev = anim_verdict.decide(**m)
+        violated = [r["id"] for r in ev["rows"] if r.get("violated")]
+        criteria_rows.append({
+            "id": case["id"], "detector": "anim_verdict", "injector": case["injector"],
+            "params": case["mutate"], "expected_code": case["expected_code"],
+            "observed_code": ev["verdict"], "violated_rules": violated,
+            "detected": ev["verdict"] == case["expected_code"],
+            "unrelated_rules_stable": violated == [case["expected_rule"]],
+        })
+
+    base_v = anim_playback.verdict(**PLAYBACK_BASE)
+    playback_rows = [{
+        "id": "anim.playback.clean", "detector": "anim_playback.verdict",
+        "injector": "none", "expected_code": "PLAYS", "observed_code": base_v,
+        "detected": base_v == "PLAYS",
+    }]
+    for case in PLAYBACK_DEFECT_CASES:
+        p = _mutate(PLAYBACK_BASE, case["mutate"])
+        v = anim_playback.verdict(**p)
+        playback_rows.append({
+            "id": case["id"], "detector": "anim_playback.verdict", "injector": case["injector"],
+            "params": case["mutate"], "expected_code": case["expected_code"],
+            "observed_code": v, "detected": v == case["expected_code"],
+        })
+    return {"criteria": criteria_rows, "playback_pure": playback_rows}
+
+
+def evaluate_playback_report(doc: dict) -> list[dict]:
+    """对照合成 playback 夹具的 Blender 实测报告，验证注入动作被正确判出。"""
+    clips = {c.get("name"): c for c in (doc.get("clips") or []) if isinstance(c, dict)}
+    rows = []
+    for name, expected in PLAYBACK_FIXTURE_EXPECTED.items():
+        rec = clips.get(name)
+        if rec is None:
+            rows.append({"id": f"anim.playback_fixture.{name}", "expected_code": expected,
+                         "observed_code": None, "status": "UNTESTED",
+                         "detected": None, "evidence": None})
+            continue
+        observed = rec.get("verdict")
+        row = {
+            "id": f"anim.playback_fixture.{name}", "expected_code": expected,
+            "observed_code": observed, "status": "OK", "detected": observed == expected,
+            "evidence": {k: rec.get(k) for k in ("leg_mm", "arm_mm", "foot_swing_mm",
+                                                  "leg_channels", "frames")},
+        }
+        if name == "clean_play":
+            row["unrelated_metrics_stable"] = (rec.get("leg_mm", 0) > 1.0
+                                               and rec.get("arm_mm", 0) > 1.0
+                                               and (rec.get("foot_swing_mm") or 0) >= 5.0)
+        rows.append(row)
+    return rows
