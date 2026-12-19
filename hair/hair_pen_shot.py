@@ -261,18 +261,25 @@ def _capture(outdir, src, pose, *, preloaded=False):
         colorize(ob, (0.90, 0.10, 0.10))
         mark_objs.append(ob)
 
-    # 竖直黄杆只作等长参考，不表示进入方向或最近表面路径。
     if marks:
         deep_i = marks[0]
         dp = verts_w[deep_i]
-        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.0016, depth=1.0, location=(0, 0, 0))
-        rod = bpy.context.object
-        rod.name = "ruler"
-        length = depth[deep_i] / 1000.0
-        rod.scale = (1, 1, length)
-        rod.location = (dp.x, dp.y - 0.028, dp.z - length / 2.0)
-        colorize(rod, (0.95, 0.62, 0.05))
-        mark_objs.append(rod)
+        # 黄杆 = 真实最短退出路径：穿透点 → 躯干最近表面点（审查 P2）
+        near = r.get("nearest", {}).get(deep_i)
+        if near is not None:
+            import mathutils
+            mid = (dp + near) / 2
+            vec = near - dp
+            length = vec.length
+            if length > 1e-6:
+                bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.0016, depth=1.0, location=(0, 0, 0))
+                rod = bpy.context.object
+                rod.name = "ruler"
+                rod.scale = (1, 1, length)
+                rod.location = mid
+                rod.rotation_euler = mathutils.Vector((0, 0, 1)).rotation_difference(vec.normalized()).to_euler()
+                colorize(rod, (0.95, 0.62, 0.05))
+                mark_objs.append(rod)
 
     sc.render.engine = "BLENDER_WORKBENCH"
     sc.display.shading.light = "STUDIO"

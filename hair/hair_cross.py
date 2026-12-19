@@ -106,6 +106,7 @@ def _probe(bvh, verts_w, a_ids, tol_mm, extra):
         return hits % 2 == 1
 
     inside, onsurf, depth = set(), set(), {}
+    nearest = {}
     for i in a_ids:
         p = verts_w[i]
         if not _inside(p):
@@ -117,8 +118,10 @@ def _probe(bvh, verts_w, a_ids, tol_mm, extra):
         else:
             inside.add(i)
             depth[i] = dmm
+            if loc is not None:
+                nearest[i] = loc.copy()
     out = {"a": a_ids, "bvh": bvh, "bvh_verts": None, "inside": inside,
-           "onsurf": onsurf, "depth": depth, "verts_w": verts_w}
+           "onsurf": onsurf, "depth": depth, "verts_w": verts_w, "nearest": nearest}
     out.update(extra)
     return out
 

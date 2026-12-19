@@ -33,13 +33,27 @@ YAW = np.array([YAW_DEG * _smoothstep(f, RAMP_FR) for f in range(FRAMES)])
 ACC = np.gradient(np.gradient(YAW, 1.0 / FPS), 1.0 / FPS)
 
 
-def run(k, c):
+def run(k, c, integrator="euler"):
     th = om = 0.0
     out = []
+    t = 0.0
+    def acc(tt):
+        return math.radians(float(np.interp(tt, np.arange(FRAMES), ACC)))
+    def deriv(tt, s):
+        return s[1], -k * s[0] - c * s[1] - acc(tt)
     for f in range(FRAMES):
         for _ in range(SUB):
-            th += om * H
-            om += (-k * th - c * om - math.radians(ACC[f])) * H
+            if integrator == "rk4":
+                k1h, k1o = deriv(t, (th, om))
+                k2h, k2o = deriv(t + H / 2, (th + H / 2 * k1h, om + H / 2 * k1o))
+                k3h, k3o = deriv(t + H / 2, (th + H / 2 * k2h, om + H / 2 * k2o))
+                k4h, k4o = deriv(t + H, (th + H * k3h, om + H * k3o))
+                th += H / 6 * (k1h + 2 * k2h + 2 * k3h + k4h)
+                om += H / 6 * (k1o + 2 * k2o + 2 * k3o + k4o)
+            else:
+                th += om * H
+                om += (-k * th - c * om - acc(t)) * H
+            t += H
             out.append(math.degrees(th))
     return np.array(out)
 
@@ -78,8 +92,23 @@ def main():
     ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--k-pick", type=float, default=360.0)
     ap.add_argument("--c-pick", type=float, default=14.7)
+    ap.add_argument("--r-mm", type=float, default=R_MM,
+                    help="等效摆动半径 mm（审查 P2：发根短发/前垂发/马尾应各自标定）")
+    ap.add_argument("--integrator", choices=("euler", "rk4", "both"), default="euler")
     a = ap.parse_args()
-    rows = [metrics(run(k, c), k, c) for k in np.geomspace(*a.k, a.n) for c in np.geomspace(*a.c, 26)]
+    if a.r_mm != R_MM:
+        globals()["R_MM"] = a.r_mm
+    if a.integrator == "both":
+        # 数值稳定性对照（审查 P2）：扫描边界区确认振荡不是积分器制造的
+        worst = 0.0
+        for k in np.geomspace(*a.k, a.n):
+            for c in np.geomspace(*a.c, 26):
+                d = float(np.abs(run(k, c, "euler") - run(k, c, "rk4")).max())
+                worst = max(worst, d)
+        print("SWEEP integrator_gap euler_vs_rk4 max=%.3f deg" % worst)
+        rows = [metrics(run(k, c, "rk4"), k, c) for k in np.geomspace(*a.k, a.n) for c in np.geomspace(*a.c, 26)]
+    else:
+        rows = [metrics(run(k, c, a.integrator), k, c) for k in np.geomspace(*a.k, a.n) for c in np.geomspace(*a.c, 26)]
     write_json(a.out, rows)
     ok = [r for r in rows if feasible(r)]
     print("SWEEP n=%d feasible=%d" % (len(rows), len(ok)))
