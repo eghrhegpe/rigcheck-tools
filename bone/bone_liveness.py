@@ -19,6 +19,7 @@ import bpy, json, os, sys
 import numpy as np
 from mathutils import Vector
 from proc_io import write_json  # noqa: E402
+from bone_geom import evaluated_world_verts  # noqa: E402
 
 # (骨名, 旋转模式, 轴)：绕轴 45°
 PROBES = [
@@ -32,18 +33,8 @@ MOVE_EPS_M = 0.002
 
 
 def world_verts(mesh, dg):
-    """求值后网格的**世界坐标**顶点 (N,3)。局部 co 必须乘 ev.matrix_world。"""
-    ev = mesh.evaluated_get(dg)
-    me = ev.to_mesh()
-    try:
-        co = np.empty(len(me.vertices) * 3)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        mw = np.array(ev.matrix_world, dtype=float)
-        out = co @ mw[:3, :3].T + mw[:3, 3]
-    finally:
-        ev.to_mesh_clear()
-    return out
+    """求值后网格的**世界坐标**顶点 (N,3)。转发 bone_geom.evaluated_world_verts（riglib.world_co 唯一实现）。"""
+    return evaluated_world_verts(mesh, dg)
 
 
 def _open(path):

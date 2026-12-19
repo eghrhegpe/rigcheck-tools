@@ -37,7 +37,8 @@ BVH 全无结果时还把哨兵 -9e9 重置成 0.0 再判 OK。现在：
   丛雨私服的体侧实测：`DEF-hand.R` 到最近面 97.6 mm、小臂/手整段在袖子外面（源网格手举到头，
   骨架还是垂臂）。距离口径当时给的是 `bare=-386.8mm → OK`。链模式**不用射线奇偶**——这份
   资产 48 个壳没有一个是闭合的（领口/袖口/裙摆都有边界边），开口面上奇偶不成立、实测把
-  手套里的手判成 0%；改用**到最近皮的中位间隙**（KDTree 最近顶点距离中位数，≤ `CHAIN_LINE_MM`
+  手套里的手判成 0%；改用**到最近皮的中位间隙**（2026-12-19 第二轮起量「到最近**表面**的距离」
+  中位数（世界坐标 BVH）——原来数最近**顶点**距离，随网格疏密漂移。≤ `CHAIN_LINE_MM`
   算 FIT，否则 OUTSIDE / rc=3），并支持 `--shot` 红管叠加出图（X-Ray 灰模）：
       blender -b x.blend -P bone_inside.py -- --bones DEF-shoulder.R,... [--shot p.png] [--views front,side]
 **「在皮内」是必要条件不是充分条件**，这两档必须分开报，否则「全绿」会骗人。
@@ -58,16 +59,16 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mesh.mesh_topo import component_labels  # noqa: E402  顶点并查集唯一实现
+from bone_geom import (SAMPLE_T, island_of_faces, mesh_topology, sample_points as _geom_sample,  # noqa: E402
+                       world_seg)
 from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 INSIDE_REV = 1
 SKIN_MM = 2.0
-SAMPLE_T = (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92)
 
 
 def sample_points(head, tail, ts=SAMPLE_T):
-    return riglib.sample_bone_points(head, tail, ts)
+    return _geom_sample(head, tail, ts)
 
 
 def bone_verdict(bare_mm, skin_mm=SKIN_MM, *, covered=None, n_valid=None):
@@ -111,23 +112,6 @@ def chain_summary(medians, line=CHAIN_LINE_MM):
             "verdict": "FIT" if med <= line else "OUTSIDE"}
 
 
-def island_of_faces(n_verts, faces):
-    """每顶点所属壳 id（0..k-1，纯 Python，便于钉测试）。
-
-    连通性口径与 `mesh_topo.component_labels` 完全一致：只吃边，不看面朝向。
-    """
-    edges = []
-    for f in faces:
-        k = len(f)
-        for a in range(k):
-            edges.append((f[a], f[(a + 1) % k]))
-    roots = component_labels(n_verts, edges)
-    remap, out = {}, []
-    for r in roots:
-        out.append(remap.setdefault(int(r), len(remap)))
-    return out
-
-
 def pick_owner(counts):
     """counts: {key: 权重质量} → 最大的 key；空则 None。"""
     if not counts:
@@ -151,22 +135,11 @@ def _main(o):
     shells, owner_mass = {}, {}
     for ob in meshes:
         me = ob.data
-        mw = ob.matrix_world
-        faces = [tuple(p.vertices) for p in me.polygons]
-        isl = island_of_faces(len(me.vertices), faces)
-        verts = [tuple(mw @ v.co) for v in me.vertices]
-        by_isl = {}
-        for p in me.polygons:
-            by_isl.setdefault(isl[p.vertices[0]], []).append(tuple(p.vertices))
-        for k, polys in by_isl.items():
-            ec = {}
-            for poly in polys:
-                n = len(poly)
-                for a in range(n):
-                    e = (poly[a], poly[(a + 1) % n])
-                    key = (min(e), max(e))
-                    ec[key] = ec.get(key, 0) + 1
-            closed = all(v == 2 for v in ec.values())
+        topo = mesh_topology(ob)              # 世界顶点 + 壳划分 + 水密标记（bone_geom 唯一实现）
+        isl = topo["isl"]
+        verts = [tuple(float(x) for x in v) for v in topo["verts"]]
+        for k, polys in topo["faces_by_shell"].items():
+            closed = bool(topo["closed"].get(k, False))
             try:
                 shells[(ob.name, k)] = (BVHTree.FromPolygons(verts, polys), len(polys), closed)
             except ValueError:            # 退化面（零面积）会让 BVH 建不起来
@@ -180,7 +153,7 @@ def _main(o):
             key = (ob.name, isl[v.index])
             d[key] = d.get(key, 0.0) + g.weight
         if not quiet:
-            print(f"SHELLS {ob.name} verts={len(me.vertices)} shells={len(by_isl)}")
+            print(f"SHELLS {ob.name} verts={len(me.vertices)} shells={len(topo['faces_by_shell'])}")
 
     # 这份资产是「拆件后合体」：48 个壳里没有一个是完整身体——#8 躯干+手臂、#3 腿、
     # #4 裙、#18 头发（5.5k 面最大但只覆盖头）。所以「在不在某一个壳内」没有定义，
@@ -188,11 +161,11 @@ def _main(o):
     #   bare_mm  骨段采样点到**任意壳**的最小距离的最大值（>skin ⇒ 有一段附近根本没皮，骨露着）
     #   own_gap  骨段到**它自己那件皮**（权重质量最大的壳）的有符号距离 p90（>0 ⇒ 骨跑出自己那件皮）
     rows = []
-    aw = arm.matrix_world          # 壳与顶点都在世界坐标；骨端也必须先过 matrix_world（2026-12-19 统一）
     for b in arm.data.bones:
         if not b.use_deform:
             continue
-        pts = sample_points(np.array(aw @ b.head_local), np.array(aw @ b.tail_local))
+        bh, bt = world_seg(arm, b)            # 骨端世界坐标（bone_geom 唯一换算口径）
+        pts = sample_points(bh, bt)
         own = pick_owner(owner_mass.get(b.name, {}))
         bare, own_sd, cover, n_valid = None, [], 0, 0
         for p in pts:
@@ -232,28 +205,38 @@ def _main(o):
     chain = None
     if o.get("bones"):
         names = [x.strip() for x in str(o["bones"]).split(",") if x.strip()]
-        from mathutils.kdtree import KDTree
-        skin_pts = []
+        from bone_geom import bvh_world
+        skin_bvhs = []
         for ob in meshes:                      # 头发会盖在胳膊上，把间隙压小 → 排除
             if ob.name.startswith("hair"):
                 continue
-            mw = ob.matrix_world
-            skin_pts.extend(mw @ v.co for v in ob.data.vertices)
-        kd = KDTree(len(skin_pts))
-        for i, co in enumerate(skin_pts):
-            kd.insert(co, i)
-        kd.balance()
+            skin_bvhs.append(bvh_world(ob)[0])
         medians, detail = [], []
         for name in names:
             b = arm.data.bones.get(name)
             if b is None:
                 detail.append({"bone": name, "median_mm": None})
                 continue
-            pts = sample_points(np.array(aw @ b.head_local), np.array(aw @ b.tail_local))
-            ds = [kd.find(Vector(p))[2] * 1000.0 for p in pts]
+            bh, bt = world_seg(arm, b)
+            pts = sample_points(bh, bt)
+            # 2026-12-19 第二轮：间隙改量「到最近**表面**」（BVH），不再数最近顶点的距离——
+            # 后者随网格疏密漂移（粗网格把间隙系统性放大，密网格压小），不是几何量。
+            ds = []
+            for p in pts:
+                vp = Vector(p)
+                best = None
+                for sb in skin_bvhs:
+                    loc, _nrm, _i, dist = sb.find_nearest(vp)
+                    if loc is not None and (best is None or dist < best):
+                        best = dist
+                if best is not None:
+                    ds.append(best * 1000.0)
+            if not ds:
+                detail.append({"bone": name, "median_mm": None})
+                continue
             med = float(np.median(ds))
             medians.append(med)
-            length = (aw @ b.tail_local - aw @ b.head_local).length * 1000.0
+            length = float(np.linalg.norm(bt - bh)) * 1000.0
             detail.append({"bone": name, "median_mm": round(med, 1),
                            "min_mm": round(min(ds), 1),
                            "med_over_len": round(med / length, 2) if length else None})
@@ -394,8 +377,7 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
     tubes = 0
     for name in draw:
         b = arm.data.bones.get(name)
-        h = arm.matrix_world @ b.head_local
-        t = arm.matrix_world @ b.tail_local
+        h, t = (Vector(q) for q in world_seg(arm, b))   # 世界坐标骨端（bone_geom 唯一口径）
         length = (t - h).length
         if length < 1e-6:
             continue
@@ -434,10 +416,9 @@ def _shoot(arm, meshes, names, path, views="front", color_mode="red",
     cam, cd = rc.create_ortho_cam(scene, "fitcam")
     lo, hi = riglib.depsgraph_bbox(meshes, bpy.context.evaluated_depsgraph_get())
     lo, hi = lo.copy(), hi.copy()
-    mw = arm.matrix_world
     for b in arm.data.bones:          # 骨端可能伸出网格（HeadTop_End / 指尖），取景要一并算
-        for q in (b.head_local, b.tail_local):
-            w = mw @ q
+        for q in world_seg(arm, b):
+            w = Vector(q)
             lo = Vector((min(lo[i], w[i]) for i in range(3)))
             hi = Vector((max(hi[i], w[i]) for i in range(3)))
     center = (lo + hi) / 2.0

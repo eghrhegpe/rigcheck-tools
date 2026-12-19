@@ -4,21 +4,28 @@
     blender -b asset.blend --python bone_align_audit.py -- [--json r.json] [--samples 7]
 
 判据：
-  沿每根 DEF 骨取 N 个采样点，找最近网格顶点：
-    dist_mm  = 采样点到最近顶点距离（越小越贴近表面，理想 0.5–2 cm 量级）
-    inside   = 最近顶点法线是否背离采样点（dot(normal, p - v) < 0 → 骨在体内侧）
+  沿每根 DEF 骨取 N 个采样点，找**最近表面点**（世界坐标 BVH，bone_geom.bvh_world）：
+    dist_mm  = 采样点到最近三角面的距离（越小越贴近表面，理想 0.5–2 cm 量级）
+    inside   = 最近表面点法线是否背离采样点（dot(normal, p - loc) < 0 → 骨在体内侧）
 
-2026-12-19 修：原来的 `> 0` 把内外判反了——正常朝外法线下，体内点的 (p - v) 与法线反向，
-点积为负。现在 `inside_by_normal` 按 `< 0` 判，且法线用逆转置矩阵变换（非均匀缩放下
-直接乘 3x3 会歪）。
+2026-12-19 修（第一轮）：原来的 `> 0` 把内外判反了——正常朝外法线下，体内点的
+(p - v) 与法线反向，点积为负。
 
-仍只是**局部启发式**：最近顶点不是最近三角面、翻面壳会把符号反过来。判词只作诊断，
+2026-12-19 修（第二轮）：原实现找最近**顶点**（KDTree）。粗网格上顶点只落在球坐标的
+经纬格点上，骨到表面的真实距离 150mm 会被报成 300–500mm（到最近球顶点的弦），
+阈值 25mm 把几乎全部骨误标 bad；现在改 BVH 最近表面点，法线取该三角面的面法线
+（世界空间，随骨架/网格同一刚体变换不变）。网格取绑到骨架的 mesh_children（排除
+WGT- 权重显示体），不再「全场景取顶点最多那一个」。
+
+仍只是**局部启发式**：翻面壳会把符号反过来（法线方向取决于面绕序）。判词只作诊断，
 不能单凭它给「骨在体内/体外」下确定性结论（要看 bone_inside / bone_solid / bone_cover）。
 """
 from __future__ import annotations
 
 import json
 import sys
+
+import numpy as np
 from pathlib import Path
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
@@ -27,10 +34,10 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 from proc_io import write_json  # noqa: E402
 try:                      # 纯函数（inside_by_normal）要给 selftest 用，bpy 不在也能 import
     import bpy            # noqa: F401
-    from mathutils import kdtree
+    from mathutils import Vector
 except ModuleNotFoundError:  # pragma: no cover
     bpy = None
-    kdtree = None
+    Vector = None
 
 
 def inside_by_normal(p, co, normal):
@@ -47,35 +54,60 @@ def _args():
 def main() -> int:
     json_out, samples = _args()
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if not arms:
+        print("NO_ARMATURE", file=sys.stderr)
+        return 2
     arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
-    body = max([o for o in bpy.data.objects if o.type == "MESH" and len(o.data.vertices) > 500
-                and not o.name.startswith("WGT-")], key=lambda o: len(o.data.vertices))
-    mw = body.matrix_world
-    verts = [mw @ v.co for v in body.data.vertices]
-    # 法线按逆转置变换（非均匀缩放/带切变时直接乘 3x3 会把法线转歪）
-    nm = mw.to_3x3().inverted().transposed()
-    normals = [(nm @ v.normal).normalized() for v in body.data.vertices]
-    kd = kdtree.KDTree(len(verts))
-    for i, v in enumerate(verts):
-        kd.insert(v, i)
-    kd.balance()
+
+    from riglib import mesh_children
+    from bone_geom import bvh_world, world_seg
+
+    def _usable(m):
+        if m.type != "MESH" or m.name.startswith("WGT-"):
+            return False
+        try:
+            if m.hide_get():
+                return False
+        except RuntimeError:
+            pass
+        return len(m.data.polygons) > 0
+
+    meshes = [m for m in mesh_children(arm) if _usable(m)]
+    if not meshes:            # 没绑到骨架（或绑了但没面）：退回场景里可见的非 WGT 网格
+        meshes = [o for o in bpy.data.objects if _usable(o)]
+    if not meshes:
+        print("NO_MESH", file=sys.stderr)
+        return 2
+    bvhs = [bvh_world(m)[0] for m in meshes]
+
+    samples = max(2, int(samples))          # samples < 2 会让 i/(samples-1) 除零
+    ts = [i / (samples - 1) for i in range(samples)]
 
     rows = {}
     for b in arm.data.bones:
         if not b.name.startswith("DEF-"):
             continue
-        h = arm.matrix_world @ b.head_local
-        t = arm.matrix_world @ b.tail_local
+        h, t = world_seg(arm, b)
         ds, ins = [], []
-        for i in range(samples):
-            p = h + (t - h) * (i / (samples - 1))
-            co_, idx, dist = kd.find(p)
-            ds.append(dist * 1000)
-            ins.append(inside_by_normal(p, co_, normals[idx]))
+        for u in ts:
+            p = h + (t - h) * u
+            pv = Vector(p)
+            best = None
+            for bvh in bvhs:
+                loc, nrm, _idx, dist = bvh.find_nearest(pv)
+                if dist is not None and (best is None or dist < best[2]):
+                    best = (loc, nrm, dist)
+            if best is None:
+                continue
+            loc, nrm, dist = best
+            ds.append(dist * 1000.0)
+            ins.append(inside_by_normal(pv, loc, nrm))
+        if not ds:
+            continue
         rows[b.name] = {"dist_mean_mm": round(sum(ds) / len(ds), 1),
                         "dist_max_mm": round(max(ds), 1),
                         "inside_ratio": round(sum(ins) / len(ins), 2),
-                        "len_mm": round((t - h).length * 1000, 1)}
+                        "len_mm": round(float(np.linalg.norm(t - h)) * 1000.0, 1)}
 
     key_bones = [k for k in rows if any(tag in k for tag in
                 ("shoulder", "upper_arm", "forearm", "hand", "thigh", "shin", "spine.002"))]

@@ -142,6 +142,38 @@ class BoneP0BlenderCore(unittest.TestCase):
                 self.assertEqual(rows["DEF-outside"]["inside_ratio"], 0.0, (tag, rows["DEF-outside"]))
             self.assertEqual(outs["base"]["rows"], outs["moved"]["rows"], "刚体变换后读数应一致")
 
+    def test_align_nearest_surface_not_vertex(self):
+        """第二轮：align 的 dist 是到最近三角面的距离。2m 大平面 + 平面上方 100mm 的骨：
+        表面距正好 100mm；旧版找最近顶点（四角 1m+ 外）会报 1100mm+。"""
+        script = r'''
+import bpy, sys
+args = sys.argv[sys.argv.index('--')+1:]
+outdir = args[0]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+ad = bpy.data.armatures.new('Rig'); arm = bpy.data.objects.new('Rig', ad); sc.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+eb = ad.edit_bones.new('DEF-plane'); eb.head = (-0.5, 0.0, 0.1); eb.tail = (0.5, 0.0, 0.1)
+bpy.ops.object.mode_set(mode='OBJECT')
+me = bpy.data.meshes.new('Plane')
+me.from_pydata([(-1.0,-1.0,0.0),(1.0,-1.0,0.0),(1.0,1.0,0.0),(-1.0,1.0,0.0)], [], [(0,1,2,3)])
+me.update()
+ob = bpy.data.objects.new('Plane', me); sc.collection.objects.link(ob)
+ob.modifiers.new('Armature', 'ARMATURE').object = arm
+bpy.ops.wm.save_as_mainfile(filepath=outdir + '/plane.blend')
+print('PLANE_DONE')
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self._blender(tmp, script, args=[tmp])
+            self.assertIn("PLANE_DONE", out)
+            j = Path(tmp) / "align_plane.json"
+            self._blender(tmp, BONE / "bone_align_audit.py", args=["--json", j], blend=Path(tmp) / "plane.blend")
+            r = json.loads(j.read_text(encoding="utf-8"))["rows"]["DEF-plane"]
+            self.assertAlmostEqual(r["dist_mean_mm"], 100.0, delta=0.5, msg=r)
+            self.assertAlmostEqual(r["dist_max_mm"], 100.0, delta=0.5, msg=r)
+            self.assertEqual(r["inside_ratio"], 0.0, r)
+
     def test_inside_closed_open_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
             fx = self._family(tmp)

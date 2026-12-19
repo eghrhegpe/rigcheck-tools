@@ -23,6 +23,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import numpy as np
 from proc_io import write_json  # noqa: E402
+from bone_geom import point_seg_dist, world_seg  # noqa: E402
 
 try:
     import bpy
@@ -122,13 +123,8 @@ def seg_rgba(k):
 
 
 def dist_to_seg(P, a, b):
-    """点集 P (n,3) 到线段 a→b 的最短距离（n,）。"""
-    P = np.asarray(P, float)
-    a = np.asarray(a, float); b = np.asarray(b, float)
-    ab = b - a
-    L2 = float(np.dot(ab, ab)) or 1e-12
-    t = np.clip(((P - a) @ ab) / L2, 0.0, 1.0)
-    return np.linalg.norm(P - (a + t[:, None] * ab), axis=1)
+    """点集 P (n,3) 到线段 a→b 的最短距离（n,）。转发 core.geom.seg_dist（全仓唯一实现）。"""
+    return point_seg_dist(P, a, b)
 
 
 def _cyl(name, p0, p1, r0, r1, mat):
@@ -181,9 +177,8 @@ def main(argv=None):
     V = ps._co(m).astype(float)
     hand = hv._hand_verts(m, "DEF-hand." + side)
     c, n = hv.part_matrix(V[hand])
-    aw = arm.matrix_world           # 场景里 V 是世界坐标；骨端也统一到世界（2026-12-19）
-    p0 = np.array(aw @ chain[0].head_local, float)
-    p1 = np.array(aw @ chain[-1].tail_local, float)
+    p0 = world_seg(arm, chain[0])[0]        # 场景里 V 是世界坐标；骨端也统一到世界（bone_geom 唯一口径）
+    p1 = world_seg(arm, chain[-1])[1]
     N, T, AX = frame(p1 - p0, n)
 
     # 骨笼：线框（替换原面），骨轴实体
@@ -202,10 +197,9 @@ def main(argv=None):
     bmat.diffuse_color = (0.95, 0.45, 0.1, 1)
     proxies = []
     for b in chain:
-        _h = np.array(aw @ b.head_local, float)
-        _t = np.array(aw @ b.tail_local, float)
+        _h, _t = world_seg(arm, b)
         proxies.append(_cyl("bv_" + b.name, _h, _t, 0.0016, 0.0009, bmat))
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0022, location=aw @ b.head_local)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0022, location=_h)
         s = bpy.context.object
         s.name = "bvj_" + b.name
         s.data.materials.append(bmat)
@@ -227,7 +221,7 @@ def main(argv=None):
                                               or b.name.startswith("DEF-hand"))]
     gname = {m.vertex_groups[b.name].index: b.name for b in fam if b.name in m.vertex_groups}
     Vall = ps._co(m).astype(float)
-    seg_of = {b.name: (np.array(aw @ b.head_local, float), np.array(aw @ b.tail_local, float)) for b in fam}
+    seg_of = {b.name: world_seg(arm, b) for b in fam}
 
     if mode == "heat":
         gi = [m.vertex_groups[b.name].index for b in chain if b.name in m.vertex_groups]

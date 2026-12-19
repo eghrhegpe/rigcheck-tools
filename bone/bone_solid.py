@@ -30,12 +30,12 @@
 ——正是「衣服贴在身上」这种情形，所以 `THIN` 这一档是**设计出来的**，不是 bug。
 2026-12-19 修：骨采样从骨架局部坐标改到世界坐标（原来与世界坐标的三角面混用）；
 piece 归属从「单次采样贡献最大」改「全采样累计贡献最大」。
+2026-12-19 第二轮：壳拓扑/水密判/三角化/骨端世界坐标统一走 bone_geom；缠绕数按三角块批量算。
 """
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 
-import riglib
 import json
 import sys
 from pathlib import Path
@@ -47,16 +47,16 @@ except ModuleNotFoundError:  # pragma: no cover
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bone_geom import SAMPLE_T, mesh_topology, sample_points as _geom_sample, world_seg  # noqa: E402
 from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 SOLID_REV = 1
-SAMPLE_T = (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92)
 SOLID_MIN = 0.5
 THIN_MIN = 0.1
 
 
 def sample_points(head, tail, ts=SAMPLE_T):
-    return riglib.sample_bone_points(head, tail, ts)
+    return _geom_sample(head, tail, ts)
 
 
 def solid_angle(a, b, c):
@@ -86,15 +86,22 @@ def classify(w):
     return "OUT"
 
 
-def dominant_piece(piece_acc, n_samples):
+def dominant_piece(piece_acc, n_samples, tie_eps=1e-9):
     """累计贡献最大的壳：(piece_id, 平均每采样贡献)。空 → (None, 0.0)。
 
-    2026-12-19 修：原来 best 取的是「某一次采样里单壳贡献最大」，切换采样点后可能
+    2026-12-19 第一轮修：原来 best 取的是「某一次采样里单壳贡献最大」，切换采样点后可能
     被不同壳轮流拿走，归属不稳。这里按全采样累计贡献选，w_piece = 累计/采样数。
+
+    2026-12-19 第二轮修：并列壳必须确定性选——嵌套双壳（外皮 w=1 + 内衬 w=1）对骨
+    的贡献按构造完全相等，只差浮点求和顺序的 1e-12；裸 max(dict, key=get) 会随
+    求和顺序在 Body#0 / Inner#0 之间抖动（heavy2 基准实测三根骨归属翻转）。现在
+    贡献在相对 tie_eps 内并列时取 piece_id 最小的壳。
     """
     if not piece_acc or not n_samples:
         return None, 0.0
-    pi = max(piece_acc, key=piece_acc.get)
+    top = max(piece_acc.values())
+    thresh = top - tie_eps * max(1.0, abs(top))
+    pi = min((k for k, v in piece_acc.items() if v >= thresh), key=lambda k: k)
     return pi, float(piece_acc[pi]) / n_samples
 
 
@@ -107,14 +114,39 @@ def confidence_of(verdict, n_out, closed_piece):
     return "high" if closed_piece else "mid"
 
 
-def _tris_of(ob):
-    """三角化后的世界坐标三角面 + 每个三角面所属壳 id。"""
-    me = ob.data
-    me.calc_loop_triangles()
-    mw = ob.matrix_world
-    co = np.array([tuple(mw @ v.co) for v in me.vertices], dtype=float)
-    tris = np.array([tuple(t.vertices) for t in me.loop_triangles], dtype=np.int64)
-    return co, tris
+def winding_batch(A, B, C, Q, tri_piece=None, n_pieces=0, chunk=16384):
+    """多个查询点对同一三角汤的广义缠绕数（按三角块分块、块内批量算）。
+
+    返回 (w (S,), per_piece (S,P) 或 None)。Q 是 (S,3) 世界坐标查询点。
+    2026-12-19 第二轮：原来逐查询点跑一遍全三角汤（每点 6 次 N 长数组运算 × 7 点），
+    现在按 16384 三角一块、块内一次算全部采样点，Python/数组调度次数降一个量级。
+    """
+    Q = np.asarray(Q, dtype=float)
+    S = len(Q)
+    tot = np.zeros(S, dtype=float)
+    per = np.zeros((S, n_pieces), dtype=float) if tri_piece is not None else None
+    N = len(A)
+    for lo in range(0, N, chunk):
+        a0, b0, c0 = A[lo:lo + chunk], B[lo:lo + chunk], C[lo:lo + chunk]
+        a = a0[None, :, :] - Q[:, None, :]
+        bb = b0[None, :, :] - Q[:, None, :]
+        cc = c0[None, :, :] - Q[:, None, :]
+        la = np.linalg.norm(a, axis=2)
+        lb = np.linalg.norm(bb, axis=2)
+        lc = np.linalg.norm(cc, axis=2)
+        num = np.einsum("snj,snj->sn", a, np.cross(bb, cc))
+        den = (la * lb * lc + np.einsum("snj,snj->sn", a, bb) * lc
+               + np.einsum("snj,snj->sn", a, cc) * lb + np.einsum("snj,snj->sn", bb, cc) * la)
+        om = 2.0 * np.arctan2(num, den)            # (S, n) 立体角
+        tot += om.sum(axis=1)
+        if per is not None:
+            n = lo + chunk if lo + chunk < N else N
+            for si in range(S):
+                per[si] += np.bincount(tri_piece[lo:n], weights=om[si], minlength=n_pieces)
+    w = tot / (4 * np.pi)
+    if per is None:
+        return w
+    return w, per / (4 * np.pi)
 
 
 def _main(o):
@@ -128,30 +160,19 @@ def _main(o):
         return 2
 
     # 全部三角面摊平成一张「三角汤」：GWN 不要求网格连通，这正是它的用处
-    from bone_inside import island_of_faces
-
     allpts, alltris, tri_piece_parts = [], [], []
     pieces = []          # [(obj.name, island_id, n_tris)]
     piece_closed = []    # 每壳是否水密（每条无向边恰好两个面）
     off = 0
-    aw = arm.matrix_world          # 三角面已是世界坐标；骨端也必须过 matrix_world
     for ob in meshes:
-        co, tris = _tris_of(ob)
-        polys = [tuple(p.vertices) for p in ob.data.polygons]
-        isl_v = island_of_faces(len(co), polys)
-        tri_isl = np.array([isl_v[t[0]] for t in tris], dtype=np.int64)
-        edge_ec = {}
-        for poly in polys:
-            ec = edge_ec.setdefault(isl_v[poly[0]], {})
-            for a in range(len(poly)):
-                u, vv = poly[a], poly[(a + 1) % len(poly)]
-                key = (u, vv) if u < vv else (vv, u)
-                ec[key] = ec.get(key, 0) + 1
+        topo = mesh_topology(ob)          # 世界顶点 + 三角面 + 三角面→壳 + 水密（bone_geom 唯一实现）
+        co, tris, tri_isl = topo["verts"], topo["tris"], topo["tri_shell"]
         mapping = {}
         for k in np.unique(tri_isl):
-            mapping[int(k)] = len(pieces)
-            pieces.append((ob.name, int(k), int((tri_isl == k).sum())))
-            piece_closed.append(all(v == 2 for v in edge_ec.get(int(k), {}).values()))
+            kk = int(k)
+            mapping[kk] = len(pieces)
+            pieces.append((ob.name, kk, int((tri_isl == kk).sum())))
+            piece_closed.append(bool(topo["closed"].get(kk, False)))
         tri_piece_parts.append(np.array([mapping[int(k)] for k in tri_isl], dtype=np.int64))
         allpts.append(co)
         alltris.append(tris + off)
@@ -164,12 +185,7 @@ def _main(o):
     A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
 
     def w_at(q):
-        a, bb, c = A - q, B - q, C - q
-        la, lb, lc = (np.linalg.norm(x, axis=1) for x in (a, bb, c))
-        num = np.einsum("ij,ij->i", a, np.cross(bb, c))
-        den = la * lb * lc + np.einsum("ij,ij->i", a, bb) * lc + \
-            np.einsum("ij,ij->i", a, c) * lb + np.einsum("ij,ij->i", bb, c) * la
-        return float(np.sum(2.0 * np.arctan2(num, den)) / (4 * np.pi))
+        return float(winding_batch(A, B, C, np.asarray([q], dtype=float))[0])
 
     walk = str(o.get("walk", ""))
     if walk:
@@ -184,9 +200,8 @@ def _main(o):
             # 必须沿**骨链折线**取点，不能拿「肘→指尖」直线插值：手臂是弯的
             # （肘在身前下方、腕收回腹前），直线中段能偏出袖子 70mm，把 w 读成 0。
             ua = arm.data.bones.get(f"DEF-upper_arm.{side}") or fo
-            nodes = [np.array(aw @ p) for p in (
-                ua.head_local, ua.tail_local, fo.head_local, fo.tail_local,
-                hd.head_local, hd.tail_local)]
+            nodes = [np.asarray(q, float) for q in (
+                *world_seg(arm, ua), *world_seg(arm, fo), *world_seg(arm, hd))]
             dedup = [nodes[0]]
             for q in nodes[1:]:
                 if np.linalg.norm(q - dedup[-1]) > 1e-6:
@@ -220,19 +235,12 @@ def _main(o):
     for b in arm.data.bones:
         if not b.use_deform:
             continue
-        ws, piece_acc = [], {}
-        bh, bt = aw @ b.head_local, aw @ b.tail_local
-        for q in sample_points(np.array(bh), np.array(bt)):
-            a, bb, c = A - q, B - q, C - q
-            la, lb, lc = (np.linalg.norm(x, axis=1) for x in (a, bb, c))
-            num = np.einsum("ij,ij->i", a, np.cross(bb, c))
-            den = la * lb * lc + np.einsum("ij,ij->i", a, bb) * lc + \
-                np.einsum("ij,ij->i", a, c) * lb + np.einsum("ij,ij->i", bb, c) * la
-            omega = 2.0 * np.arctan2(num, den)
-            ws.append(winding_from_omega(omega))
-            per = np.bincount(tri_piece, weights=omega, minlength=len(pieces)) / (4 * np.pi)
-            for pi, wv in enumerate(per):
-                piece_acc[pi] = piece_acc.get(pi, 0.0) + float(wv)
+        piece_acc = {}
+        bh, bt = world_seg(arm, b)            # 骨端世界坐标（三角面已是世界坐标；bone_geom 唯一口径）
+        w_arr, per_arr = winding_batch(A, B, C, sample_points(bh, bt), tri_piece, len(pieces))
+        ws = [float(x) for x in w_arr]
+        for pi in range(len(pieces)):
+            piece_acc[pi] = float(per_arr[:, pi].sum())
         w = float(np.median(ws))
         w_min = float(np.min(ws))
         pi, w_piece = dominant_piece(piece_acc, len(ws))

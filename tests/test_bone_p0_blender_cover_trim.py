@@ -46,6 +46,7 @@ mk(ad, 'DEF-shin.L',  (0.6,0,0.05), (0.6,0,0.25))
 mk(ad, 'DEF-foot.L',  (1.2,0,0.05), (1.2,0,0.25))
 mk(ad, 'DEF-toe.L',   (1.8,0,0.05), (1.8,0,0.15))
 mk(ad, 'DEF-f_index.01.L', (2.4,0,0.0), (2.4,0,0.12))
+mk(ad, 'DEF-thumb.01.L', (3.0,0,0.0), (3.0,0,0.03))   # 30mm 短骨：第二轮 MIN_LEN 40→10 后才判得到
 bpy.ops.object.mode_set(mode='OBJECT')
 def mesh_at(x0, radius, zs, a0=0.0, a1=2*math.pi, nseg=48):
     vs = []
@@ -63,6 +64,11 @@ mesh_at(1.8, 0.05, [0.06,0.12,0.18])
 vs=[(2.4 + 0.01*math.cos((i+0.5)*2*math.pi/12), 0.01*math.sin((i+0.5)*2*math.pi/12), -0.04) for i in range(12)]
 me = bpy.data.meshes.new('ring'); me.from_pydata(vs, [], [])
 ob = bpy.data.objects.new('ring', me); sc.collection.objects.link(ob)
+ob.modifiers.new('Armature', 'ARMATURE').object = arm
+# 30mm 短骨中段的一整圈（48 点铺满 24 个方位桶，半径 12mm 落在门限内）
+vs=[(3.0 + 0.012*math.cos((i+0.5)*2*math.pi/48), 0.012*math.sin((i+0.5)*2*math.pi/48), 0.015) for i in range(48)]
+me = bpy.data.meshes.new('thumb_ring'); me.from_pydata(vs, [], [])
+ob = bpy.data.objects.new('thumb_ring', me); sc.collection.objects.link(ob)
 ob.modifiers.new('Armature', 'ARMATURE').object = arm
 bpy.ops.wm.save_as_mainfile(filepath=outdir + '/cover.blend')
 
@@ -181,6 +187,11 @@ class BoneP0BlenderCoverTrim(unittest.TestCase):
             self.assertEqual(rows["DEF-f_index.01.L"]["verdict"], "EXPOSED")
             self.assertEqual(len(rows["DEF-thigh.L"]["slice_cover"]), 3)
             self.assertIn("slice_min", rows["DEF-thigh.L"])
+            # 第二轮：30mm 指骨被包满 → COVERED（旧 MIN_LEN_MM=40 直接 THIN_BONE 跳过整类指骨）
+            th = rows["DEF-thumb.01.L"]
+            self.assertEqual(th["verdict"], "COVERED", th)
+            self.assertEqual(th["cover"], 1.0, th)
+            self.assertAlmostEqual(th["len_mm"], 30.0, delta=0.5)
 
     def test_trim_safety_contract(self):
         with tempfile.TemporaryDirectory() as tmp:

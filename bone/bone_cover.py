@@ -48,6 +48,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))               
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bone_geom import axis_frame, world_seg, world_verts  # noqa: E402
 from rigcheck_util import write_json, parse_kv_argv  # noqa: E402
 
 COVER_REV = 2
@@ -59,8 +60,8 @@ COVER_FAR_MM = 150.0   # 覆盖判定：骨离自己顶点超过这个距离算�
 FAR_R_FRAC = 0.75      # 半径相对门限：med_r > 0.75×R 也算 FAR（否则默认 R≤110 时 150 永不可达）
 AXIAL_MARGIN_FRAC = 0.25   # 轴向容差占骨长的比例（上限仍是旧的 50mm）
 AXIAL_MARGIN_MAX_M = 0.05
-SAMPLE_T = (0.2, 0.5, 0.8)
-MIN_LEN_MM = 40.0          # 短于此的骨（指骨、脚趾）顶点密度撑不满方位桶，不判
+# 2026-12-19 第二轮：轴向容差已相对化，指骨（20–35mm）可以判了——原来 40mm 把整类指骨跳过。
+MIN_LEN_MM = 10.0          # 只有短于 10mm 的退化骨（方位桶撑不满）不判
 CHAIN_PREFIX = {"leg": ("thigh", "shin", "foot", "toe", "pelvis"),
                 "arm": ("shoulder", "upper_arm", "forearm", "hand"),
                 "hand": ("hand", "palm", "f_index", "f_middle", "f_ring", "f_pinky", "thumb"),
@@ -90,36 +91,46 @@ def axial_margin(ln):
     return min(AXIAL_MARGIN_MAX_M, AXIAL_MARGIN_FRAC * float(ln))
 
 
+def _hit_bins(proj_sel, e1, e2, bins):
+    """proj_sel: (n,3) 已投影到「垂直骨轴平面」的分量 → 每个方位桶是否有点（bool[bins]）。"""
+    ang = np.arctan2(proj_sel @ e2, proj_sel @ e1)
+    idx = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
+    hit = np.zeros(bins, bool)
+    hit[idx] = True
+    return hit
+
+
+def _axis_proj(points, head, tail, radius_mm):
+    """一次性投影：返回 (ax, e1, e2, ln, u, proj, r) 或 None（退化/无点）。"""
+    h = np.asarray(head, float)
+    t = np.asarray(tail, float)
+    ax, e1, e2, ln = axis_frame(h, t)
+    P = np.asarray(points, float)
+    if ax is None or len(P) == 0:
+        return None
+    d = P - h
+    u = d @ ax
+    proj = d - np.outer(u, ax)
+    r = np.linalg.norm(proj, axis=1)
+    return e1, e2, ln, u, proj, r
+
+
 def azimuth_profile(points, head, tail, radius_mm, bins=BINS, with_profile=False):
     """points: [(x,y,z)]（世界）→ (cover, med_r_mm, n)。
 
     只统计「沿骨轴 ∈ [-margin, len+margin] 且到轴 ≤ radius」的点，按方位角分桶；
     margin = axial_margin(len)。cover = 有顶点的桶 / bins：这就是「这一圈皮占了几成」。
     """
-    h = np.asarray(head, float)
-    t = np.asarray(tail, float)
-    ax = t - h
-    ln = float(np.linalg.norm(ax))
-    if ln < 1e-9 or not points:
-        return (0.0, None, 0, "." * bins) if with_profile else (0.0, None, 0)
-    ax = ax / ln
-    up = np.array([0.0, 0.0, 1.0]) if abs(ax[2]) < 0.9 else np.array([0.0, 1.0, 0.0])
-    e1 = np.cross(ax, up)
-    e1 = e1 / (np.linalg.norm(e1) or 1.0)
-    e2 = np.cross(ax, e1)
-    P = np.asarray(points, float)
-    d = P - h
-    u = d @ ax
-    proj = d - np.outer(u, ax)
-    r = np.linalg.norm(proj, axis=1)
+    empty = (0.0, None, 0, "." * bins) if with_profile else (0.0, None, 0)
+    ap = _axis_proj(points, head, tail, radius_mm)
+    if ap is None:
+        return empty
+    e1, e2, ln, u, proj, r = ap
     mg = axial_margin(ln)
     keep = (u > -mg) & (u < ln + mg) & (r <= radius_mm / 1000.0) & (r > 1e-6)
     if not keep.any():
-        return (0.0, None, 0, "." * bins) if with_profile else (0.0, None, 0)
-    ang = np.arctan2(proj[keep] @ e2, proj[keep] @ e1)
-    idx = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
-    hit = np.zeros(bins, bool)
-    hit[idx] = True
+        return empty
+    hit = _hit_bins(proj[keep], e1, e2, bins)
     cov = float(hit.sum()) / bins
     med = float(np.median(r[keep]) * 1000.0)
     if with_profile:
@@ -133,45 +144,29 @@ def coverage_field(points, head, tail, radius_mm, bins=BINS, slices=3):
 
     返回 {"slice_cover": [每段 cover], "slice_min": 最小段 cover, "slice_prof": [每段桶串]}。
     用于定位「哪一段、哪个方向没被包住」——单一角度直方图把整根骨合在一起，看不见轴向分布。
+    2026-12-19 第二轮：投影/方位角只算一次，切片只是按 u 取掩码（原来每片重算整套向量）。
     """
-    h = np.asarray(head, float)
-    t = np.asarray(tail, float)
-    ax = t - h
-    ln = float(np.linalg.norm(ax))
     n = max(1, int(slices))
-    if ln < 1e-9 or not points:
-        return {"slice_cover": [0.0] * n, "slice_min": 0.0, "slice_prof": ["." * bins] * n}
-    ax = ax / ln
+    empty = {"slice_cover": [0.0] * n, "slice_min": 0.0, "slice_prof": ["." * bins] * n}
+    ap = _axis_proj(points, head, tail, radius_mm)
+    if ap is None:
+        return empty
+    e1, e2, ln, u, proj, r = ap
     mg = axial_margin(ln)
-    P = np.asarray(points, float)
-    u = (P - h) @ ax
+    inr = (r <= radius_mm / 1000.0) & (r > 1e-6)
+    ang = np.arctan2(proj @ e2, proj @ e1)          # 一次算好，切片复用
+    idx_all = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
     covers, profs = [], []
     for i in range(n):
         lo = -mg + (ln + 2 * mg) * i / n
         hi = -mg + (ln + 2 * mg) * (i + 1) / n
-        sel = P[(u > lo) & (u <= hi)]
-        if len(sel) == 0:
+        sel = (u > lo) & (u <= hi) & inr
+        if not sel.any():
             covers.append(0.0)
             profs.append("." * bins)
             continue
-        # 用该段轴向区间外扩 0 的独立直方图（azimuth_profile 自带 margin 会重复放宽，这里直接算）
-        d = sel - h
-        uu = d @ ax
-        proj = d - np.outer(uu, ax)
-        r = np.linalg.norm(proj, axis=1)
-        keep = (r <= radius_mm / 1000.0) & (r > 1e-6)
-        if not keep.any():
-            covers.append(0.0)
-            profs.append("." * bins)
-            continue
-        up = np.array([0.0, 0.0, 1.0]) if abs(ax[2]) < 0.9 else np.array([0.0, 1.0, 0.0])
-        e1 = np.cross(ax, up)
-        e1 = e1 / (np.linalg.norm(e1) or 1.0)
-        e2 = np.cross(ax, e1)
-        ang = np.arctan2(proj[keep] @ e2, proj[keep] @ e1)
-        idx = ((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins
         hit = np.zeros(bins, bool)
-        hit[idx] = True
+        hit[idx_all[sel]] = True
         covers.append(float(hit.sum()) / bins)
         profs.append("".join("#" if x else "." for x in hit))
     return {"slice_cover": [round(c, 2) for c in covers], "slice_min": min(covers), "slice_prof": profs}
@@ -220,21 +215,26 @@ def in_scope(bone_name, isolate):
 
 
 def _points_of(meshes, keep_groups=None):
-    """收集可见网格顶点；keep_groups 给定时只取「主导骨落在该集合」的顶点（区间隔离）。"""
-    pts = []
+    """收集可见网格顶点的世界坐标 (N,3)；keep_groups 给定时只取「主导骨落在该集合」的顶点（区间隔离）。"""
+    parts = []
     for ob in meshes:
-        mw = ob.matrix_world
-        names = [g.name for g in ob.vertex_groups]
+        co = world_verts(ob)             # 世界坐标，foreach_get 向量化（bone_geom 唯一实现）
         if keep_groups is None:
-            pts += [tuple(mw @ v.co) for v in ob.data.vertices]
+            parts.append(co)
             continue
+        names = [g.name for g in ob.vertex_groups]
+        keep_idx = []
         for v in ob.data.vertices:
             if not v.groups:
                 continue
             top = max(v.groups, key=lambda g: g.weight)
             if names[top.group] in keep_groups:
-                pts.append(tuple(mw @ v.co))
-    return pts
+                keep_idx.append(v.index)
+        if keep_idx:
+            parts.append(co[np.asarray(keep_idx, dtype=np.int64)])
+    if not parts:
+        return np.zeros((0, 3), dtype=float)
+    return np.vstack(parts)
 
 
 def _main(o):
@@ -254,20 +254,19 @@ def _main(o):
     keep = _isolate_keep(None, isolate) if isolate else None
     pts = _points_of(meshes, keep)
     meta = {"hidden_skipped": hidden_skipped, "isolate": o.get("isolate"), "iso_pts": len(pts)}
-    if not pts:
+    if len(pts) == 0:
         print("NO_POINTS")
         return 2
-    aw = arm.matrix_world
     rows = []
     for b in arm.data.bones:
         if not b.use_deform:
             continue
+        h, t = world_seg(arm, b)         # 骨端世界坐标（顶点也是世界坐标；bone_geom 唯一口径）
         if not in_scope(b.name, isolate):
-            rows.append(dict(bone=b.name, len_mm=round((aw @ b.tail_local - aw @ b.head_local).length * 1000.0, 1),
+            rows.append(dict(bone=b.name, len_mm=round(float(np.linalg.norm(t - h)) * 1000.0, 1),
                              radius_mm=None, cover=None, med_r_mm=None, n=0, prof="", verdict="SKIPPED"))
             continue
-        h, t = aw @ b.head_local, aw @ b.tail_local
-        ln_mm = (t - h).length * 1000.0
+        ln_mm = float(np.linalg.norm(t - h)) * 1000.0
         R = float(rfix) if rfix else auto_radius(ln_mm)
         # 整根骨一次算：分段会让短段的桶空着，把「包住」误判成「露」
         if ln_mm < MIN_LEN_MM:

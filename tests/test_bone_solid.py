@@ -73,6 +73,9 @@ def main():
     check("归属取累计最大", dominant_piece({0: 1.2, 1: 3.5}, 7)[0], 1)
     check("w_piece 为均值", dominant_piece({0: 1.2, 1: 3.5}, 7)[1], 0.5, 1e-9)
     check("空归属", dominant_piece({}, 7)[0], None)
+    # 第二轮：嵌套双壳贡献按构造相等（只差 1e-12 浮点噪声）→ 必须确定性地取最小 id
+    check("并列壳取最小 id", dominant_piece({0: 7.000000000001, 1: 6.999999999999}, 7)[0], 0)
+    check("并列壳反向插入也取最小 id", dominant_piece({1: 7.000000000001, 0: 6.999999999999}, 7)[0], 0)
     check("置信度-high", confidence_of("SOLID", 0, True), "high")
     check("置信度-mid", confidence_of("SOLID", 0, False), "mid")
     check("置信度-有外点降级", confidence_of("SOLID", 1, True), "low")

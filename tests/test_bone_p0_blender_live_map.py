@@ -199,9 +199,14 @@ class BoneP0BlenderLiveMap(unittest.TestCase):
         self.assertIn("gaps_skipped", geo)
         fit = (BONE / "bone_fit.py").read_text(encoding="utf-8")
         self.assertIn("if nm in segs and g.weight > bw", fit)
+        # 2026-12-19 第二轮：parity 的网格/骨端统一走 bone_geom（bvh_world / world_seg），
+        # 不再自己乘 matrix_world（局部/世界混轴的旧写法被彻底拿掉）
         par = (BONE / "bone_inside_parity.py").read_text(encoding="utf-8")
-        self.assertIn("mw = mesh.matrix_world", par)
-        self.assertIn("aw @ b.head_local", par)
+        self.assertIn("bvh_world(mesh)", par)
+        self.assertIn("world_seg(arm, b)", par)
+        self.assertNotIn("aw @ b.head_local", par)
+        geom = (BONE / "bone_geom.py").read_text(encoding="utf-8")
+        self.assertIn("aw @ bone.head_local", geom)
 
 
 if __name__ == "__main__":

@@ -101,7 +101,10 @@ def main():
     # 2026-12-19：判定改走 bone_verdict（含闭合壳证明/无证据分支）；哨兵重置不再把无效变 OK
     check("判定走 bone_verdict", "verdict = bone_verdict(bare, skin, covered=" in src, True)
     check("无证据不再重置为 0", "bare = 0.0 if bare < -8e8" not in src, True)
-    check("骨端过 matrix_world", "aw @ b.head_local" in src, True)
+    # 2026-12-19 第二轮：骨端世界坐标统一下沉到 bone_geom.world_seg（aw @ bone.head_local 定义在那）
+    check("骨端走 bone_geom.world_seg", "world_seg(arm, b)" in src, True)
+    geom_src = registry.find_script(Path(__file__).resolve().parent.parent, "bone_geom.py").read_text(encoding="utf-8")
+    check("world_seg 乘 matrix_world", "aw @ bone.head_local" in geom_src, True)
     check("cover 仅作证明不进距离判定", "cover_ratio < 0.999 or" not in src, True)
     check("退化面不建 BVH", "except ValueError" in src, True)
     check("front 不硬编码 +Y", "resolve_front(arm" in src, True)

@@ -17,6 +17,7 @@ import json
 import numpy as np
 from core.scene_boot import pick_largest_armature  # noqa: E402
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
+from bone_geom import point_seg_dist, world_seg, world_verts  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if not argv:
@@ -36,20 +37,13 @@ ob = max(cand, key=lambda o: len(o.data.vertices)) if cand else None
 if ob is None:
     print("BONEFIT_NO_MESH")
     raise SystemExit(2)
-MW = arm.matrix_world
 b = {x.name: x for x in arm.data.bones}
 segs = {}
 for n, bb in b.items():
-    h = np.array((MW @ bb.head_local)[:]); t = np.array((MW @ bb.tail_local)[:])
-    segs[n] = (h, t, np.linalg.norm(t - h))
+    h, t = world_seg(arm, bb)            # 世界坐标骨端（bone_geom 唯一口径）
+    segs[n] = (h, t, float(np.linalg.norm(t - h)))
 names = [g.name for g in ob.vertex_groups]
-co = np.array([(ob.matrix_world @ v.co)[:] for v in ob.data.vertices])
-
-
-def segd(p, a, bb):
-    ab = bb - a
-    tt = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
-    return np.linalg.norm(p - (a + tt * ab))
+co = world_verts(ob)                     # 世界坐标顶点（foreach_get 向量化）
 
 
 groups = {"thigh": [], "shin": [], "foot": []}
@@ -71,7 +65,7 @@ for i, v in enumerate(ob.data.vertices):
     if not fam:
         continue
     a, bb, ln = segs[bn]
-    groups[fam].append(segd(co[i], a, bb) * 1000.0)
+    groups[fam].append(point_seg_dist(co[i], a, bb) * 1000.0)   # core.geom 唯一实现（点到骨段）
 
 res = {"src": SRC.split("/")[-1]}
 for k, arr in groups.items():

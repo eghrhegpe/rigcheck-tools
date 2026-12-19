@@ -31,11 +31,18 @@ import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分�
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 import bpy, sys, os, json, math
+
+
+def _wseg(arm, b):
+    """骨端世界坐标 → (mathutils.Vector, mathutils.Vector)；统一走 bone_geom.world_seg。"""
+    h, t = _geom_world_seg(arm, b)
+    return Vector(h), Vector(t)
 from mathutils import Vector, Quaternion
 
 from riglib import import_model, pick_armature, clear_pose, mesh_children
 from core.scene_boot import pick_largest_armature
 from proc_io import write_json  # noqa: E402
+from bone_geom import world_seg as _geom_world_seg  # noqa: E402
 
 # VRM 1.0 的 15 根核心骨（shoulder 是可选，单列）。每项：直名候选 / 推演候选。
 CORE = {
@@ -195,8 +202,10 @@ def check_structure(arm, res):
         if tb_name is None:
             continue
         tb = arm.data.bones[tb_name]
-        gap = ((arm.matrix_world @ fb.tail_local) - (arm.matrix_world @ tb.head_local)).length * 1000
-        toe_len = ((arm.matrix_world @ tb.tail_local) - (arm.matrix_world @ tb.head_local)).length * 1000
+        _, fb_t = _wseg(arm, fb)
+        tb_h, tb_t = _wseg(arm, tb)
+        gap = (tb_h - fb_t).length * 1000
+        toe_len = (tb_t - tb_h).length * 1000
         if toe_len > 1 and gap > 0.8 * toe_len:
             probs.append(f"{res[foot_sem][0]} 的尾端离 {tb_name} 头 {gap:.1f}mm（toe 长 {toe_len:.1f}mm），脚链断开")
     # 腿链归 hips：thigh 的祖先里应出现 hips
@@ -225,24 +234,25 @@ def check_ratio(arm, res):
     res["hips"] = res[hip_sem]
     hb = arm.data.bones[res["head"][0]]
     hips = arm.data.bones[res["hips"][0]]
-    head_z = (arm.matrix_world @ hb.head_local).z
-    hips_z = (arm.matrix_world @ hips.head_local).z
+    head_z = _wseg(arm, hb)[0].z
+    hips_z = _wseg(arm, hips)[0].z
     # 身高用骨骼可达最高点（头顶）到最低点（脚底/趾）
-    zs = [(arm.matrix_world @ b.head_local).z for b in arm.data.bones]
+    zs = [_wseg(arm, b)[0].z for b in arm.data.bones]
     lo, hi = min(zs), max(zs)
     H = hi - lo
     out["height_mm"] = round(H * 1000, 1)
     out["hips_h_frac"] = round((hips_z - lo) / H, 3) if H else None
     if "leftFoot" in res:
         fb = arm.data.bones[res["leftFoot"][0]]
-        out["ankle_h_frac"] = round(((arm.matrix_world @ fb.head_local).z - lo) / H, 3)
+        out["ankle_h_frac"] = round((_wseg(arm, fb)[0].z - lo) / H, 3)
     if "leftLowerLeg" in res:
         kn = arm.data.bones[res["leftLowerLeg"][0]]
-        out["knee_h_frac"] = round(((arm.matrix_world @ kn.head_local).z - lo) / H, 3)
+        out["knee_h_frac"] = round((_wseg(arm, kn)[0].z - lo) / H, 3)
     # 上臂与躯干竖直方向的夹角：~90 = T-pose，~40-60 = A-pose
     if "leftUpperArm" in res and "leftLowerArm" in res:
         ub = arm.data.bones[res["leftUpperArm"][0]]
-        v = (arm.matrix_world @ ub.tail_local) - (arm.matrix_world @ ub.head_local)
+        ub_h, ub_t = _wseg(arm, ub)
+        v = ub_t - ub_h
         ang = math.degrees(v.angle(Vector((0, 0, -1)), 0)) if v.length else 0
         out["upper_arm_vs_down_deg"] = round(ang, 1)
         out["pose_guess"] = "T" if 75 <= ang <= 105 else ("A" if 25 <= ang < 75 else "?")
@@ -396,7 +406,8 @@ def check_drive(arm, res, objs):
             ds = sorted((after[oi][vi] - rest[oi][vi]).length for oi, vi in vs if vi < len(after[oi]))
             med = ds[len(ds) // 2] if ds else 0.0
             bb = arm.data.bones[bn]
-            blen = ((arm.matrix_world @ bb.tail_local) - (arm.matrix_world @ bb.head_local)).length * 1000
+            bb_h, bb_t = _wseg(arm, bb)
+            blen = (bb_t - bb_h).length * 1000
             out[sem] = {"bone": bn, "verts": len(vs), "bone_len_mm": round(blen, 1),
                         "med_frac": round((med * 1000) / blen, 3) if blen else None,
                         "thr_mm": round(max(0.8, 0.08 * blen), 2),

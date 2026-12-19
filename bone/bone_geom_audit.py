@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import json
 import sys
+
+import numpy as np
 from pathlib import Path
 
 import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
+from bone_geom import world_seg  # noqa: E402
 try:                      # 纯函数（expect_connected）给 selftest 用
     import bpy            # noqa: F401
 except ModuleNotFoundError:  # pragma: no cover
@@ -65,8 +68,10 @@ def _args():
 def main() -> int:
     json_out, gap_mm = _args()
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+    if not arms:                      # 空场景 max() 会抛 ValueError（不是崩溃/堆栈，是用法错误）
+        print("NO_ARMATURE", file=sys.stderr)
+        return 2
     arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
-    mw = arm.matrix_world
     bones = {b.name: b for b in arm.data.bones if b.name.startswith("DEF-")}
 
     asym, gaps, gaps_skipped = [], [], 0
@@ -88,7 +93,9 @@ def main() -> int:
         if not expect_connected(b.parent.name, name):
             gaps_skipped += 1          # 合法非连接骨（breast/shoulder/附加链…）不判 GAP
             continue
-        gap = ((mw @ b.head_local) - (mw @ b.parent.tail_local)).length * 1000
+        _h, _ = world_seg(arm, b)          # 骨端世界坐标（bone_geom 唯一口径）
+        _, _t = world_seg(arm, b.parent)
+        gap = float(np.linalg.norm(_h - _t)) * 1000.0
         if gap > gap_mm:
             gaps.append({"bone": name, "parent": b.parent.name, "gap_mm": round(gap, 1)})
 

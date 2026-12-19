@@ -17,13 +17,14 @@ import bpy
 import numpy as np
 from rigcheck_util import write_json  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace）
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引（bone_geom）
+from bone_geom import SAMPLE_T_ENDS, bvh_world, sample_points, world_seg  # noqa: E402
 
 BONES = ("DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck", "Head",
          "DEF-clavicle.L", "DEF-clavicle.R", "DEF-upper_arm.L", "DEF-upper_arm.R",
          "DEF-forearm.L", "DEF-forearm.R", "DEF-hand.L", "DEF-hand.R",
          "DEF-thigh.L", "DEF-thigh.R", "DEF-shin.L", "DEF-shin.R", "DEF-foot.L", "DEF-foot.R")
-US = (0.0, 0.25, 0.5, 0.75, 1.0)
+US = SAMPLE_T_ENDS
 DIRS = [Vector((np.cos(t), np.sin(t), 0.35)).normalized()
         for t in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
 # 2026-12-19：补上 (-1,0,0) 才是对称的 12 方向（原 8+3=11，文档却写 12）
@@ -59,15 +60,14 @@ def signed(bvh, p):
 
 def sweep(arm, bvh):
     rows = []
-    aw = arm.matrix_world     # BVH 是世界坐标（见 bvh_of），骨端也先过 matrix_world
     for bn in BONES:
         b = arm.data.bones.get(bn)
         if not b:
             continue
-        h, t = np.array(aw @ b.head_local), np.array(aw @ b.tail_local)
+        h, t = world_seg(arm, b)              # 骨端世界坐标（BVH 也是世界坐标；bone_geom 唯一口径）
         per = []
-        for u in US:
-            p = Vector(h + (t - h) * u)
+        for u, p in zip(US, sample_points(h, t, US)):
+            p = Vector(p)
             pr = parity(bvh, p)
             sg, dist = signed(bvh, p)
             if sg is None or pr is None:
@@ -89,13 +89,8 @@ def sweep(arm, bvh):
 
 
 def bvh_of(mesh):
-    """世界坐标三角面 BVH（2026-12-19：原实现用网格局部 v.co，与骨架/世界口径不一致）。"""
-    me = mesh.data
-    me.calc_loop_triangles()
-    mw = mesh.matrix_world
-    verts = [mw @ v.co for v in me.vertices]
-    tris = [tuple(t.vertices) for t in me.loop_triangles]
-    return BVHTree.FromPolygons(verts, tris, all_triangles=True, epsilon=0.0)
+    """世界坐标三角面 BVH（2026-12-19：原实现用网格局部 v.co；现在统一走 bone_geom.bvh_world）。"""
+    return bvh_world(mesh)[0]
 
 
 def main(argv=None):
@@ -106,7 +101,11 @@ def main(argv=None):
     from riglib import mesh_children
     src, dst = a[0], (a[1] if len(a) > 1 else "")
     bpy.ops.wm.open_mainfile(filepath=src)
-    arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+    arms = [o for o in bpy.data.objects if o.type == 'ARMATURE']
+    if not arms:
+        print("NO_ARMATURE", file=sys.stderr)
+        return 2
+    arm = max(arms, key=lambda a: sum(1 for b in a.data.bones if b.name.startswith("DEF-")))
     bound = mesh_children(arm)
     cand = bound or [o for o in bpy.data.objects if o.type == 'MESH']
     mesh = max(cand, key=lambda m: len(m.data.vertices))

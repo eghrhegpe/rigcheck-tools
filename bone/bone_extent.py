@@ -21,8 +21,8 @@ from weight.weight_util import dominant, group_names  # noqa: E402
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402  （R9-F2：CLI 解析唯一实现）
 
 
-from limb_geom import seg_dist  # noqa: E402
-from riglib import mesh_children, rest_coords  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from riglib import mesh_children  # noqa: E402  （R9-F3：与公共实现同体，不再内联）
+from bone_geom import point_seg_dist, world_segs, world_verts  # noqa: E402
 
 
 def main():
@@ -33,17 +33,14 @@ def main():
     arm = arms[0]
     # 2026-12-19 统一坐标：骨端与顶点都换算到**世界**（原来骨用骨架局部、顶点用网格局部，
     # 两个对象各自带变换时距离/包围盒都会算错）。
-    aw = arm.matrix_world
-    segs = {b.name: (np.array(aw @ b.head_local), np.array(aw @ b.tail_local)) for b in arm.data.bones}
+    segs = world_segs(arm)                    # 骨端世界坐标（bone_geom 唯一口径）
 
     print(f"{'bone':<14}{'verts':>8}{'far>%dmm' % int(tol * 1000):>10}"
           f"{'mean_d':>8}{'max_d':>8}   bbox mm (x / y / z)")
     for ob in mesh_children(arm):
         me = ob.data
         n = len(me.vertices)
-        co = rest_coords(ob)
-        mw = np.array(ob.matrix_world, dtype=float)
-        co = co @ mw[:3, :3].T + mw[:3, 3]      # 局部 → 世界
+        co = world_verts(ob)                    # 局部 → 世界（riglib.rest_coords + xform，bone_geom 转发）
         names = group_names(ob)
         # 只认骨架里真有的骨名：莲的 Head/Top 上还挂着 SEL_Hair / SEL_Sleeve_L 这类
         # 「选区记录」组（权重也是 1.0），不排除的话它们会抢走主导权。
@@ -54,7 +51,7 @@ def main():
             if len(idx) == 0:
                 continue
             h, t = segs.get(name, (np.zeros(3), np.zeros(3)))
-            dist = seg_dist(co[idx], h, t)
+            dist = point_seg_dist(co[idx], h, t)   # core.geom.seg_dist 唯一实现
             lo, hi = co[idx].min(0) * 1000, co[idx].max(0) * 1000
             print(f"{name:<14}{len(idx):>8}{int((dist > tol).sum()):>10}"
                   f"{dist.mean() * 1000:>8.0f}{dist.max() * 1000:>8.0f}   "
