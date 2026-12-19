@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""joints_from_skeleton.py — 从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json
+"""rig_joints_from_skeleton.py — 从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json
 （替代 smart_joints.py 里「调 ARP AI exe」那一步；交付链不再经过 AutoRigPro 推理 exe。
 --fbx 参数收 .fbx 也收 .glb/.gltf——莲只有带动作 GLB，42 骨版命名，docs/2026-12-08-joints_from_skeleton §四）
 
@@ -23,7 +23,7 @@ import math
 import bpy
 
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from riglib import argv_after_dashdash  # noqa: E402
 from mathutils import Vector
 import limits as LIM
@@ -175,5 +175,5 @@ def main(argv=None):
 
 if __name__ == "__main__":
     import os as _os
-    sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
     main(argv_after_dashdash())

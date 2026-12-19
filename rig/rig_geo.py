@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""geo_rig.py — 确定性全身骨架器（ADR-009 L0 第 3 项）
+"""rig_geo.py — 确定性全身骨架器（ADR-009 L0 第 3 项）
 
 输入：任意单网格 .blend（无骨架、无 joints.json、无 ARP/Tripo 依赖）。
 输出：带 `DEF-*` 命名形变骨的 Armature + 网格上的 ARMATURE 修改器（权重另有 L1 工具写）。
@@ -15,13 +15,13 @@
 控制骨链那是 rigify/ARP 的活，属 ADR-009 的 L2 可选层。
 
 用法（Blender 内）：
-  blender -b x.blend --python geo_rig.py -- --out y.blend [--mesh NAME] [--json r.json]
+  blender -b x.blend --python rig/rig_geo.py -- --out y.blend [--mesh NAME] [--json r.json]
 """
 import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402
 

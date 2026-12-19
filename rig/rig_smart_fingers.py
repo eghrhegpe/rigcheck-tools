@@ -1,4 +1,4 @@
-"""smart_fingers.py — ARP 手指推理三角化（smart_metarig 流程可选第 2.5 步）
+"""rig_smart_fingers.py — ARP 手指推理三角化（smart_metarig 流程可选第 2.5 步）
 
 复刻 ARP `_screenshot_fingers`（auto_rig_smart.py:2612-2732）+ `_set_markers_fingers_from_keypoints`
 （:2735-2871）：围绕手轴拍 1+2×samples 张 256×256 特写 → inference_fingers.exe →
@@ -20,7 +20,7 @@ from itertools import combinations
 import numpy as np
 from mathutils import Vector, Matrix
 import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json, run_capture  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import read_json  # noqa: E402

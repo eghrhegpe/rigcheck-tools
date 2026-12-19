@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 FROZEN = {
-    'add_island_bones.py': 1,
+    'rig/rig_add_island_bones.py': 1,
     'anim_cycle_test.py': 1,
     'backup_manifest.py': 1,
     'bone_views.py': 1,
@@ -56,7 +56,7 @@ FROZEN = {
     'skirt_topo_pipeline.py': 2,
     'skirt_vol.py': 1,
     'skirt_weight_clip.py': 2,
-    'smart_fingers.py': 1,
+    'rig/rig_smart_fingers.py': 1,
     'split_head_body.py': 1,
     'status_scan.py': 1,
     'pose/pose_stress_shot.py': 1,

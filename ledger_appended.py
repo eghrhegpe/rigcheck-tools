@@ -32,7 +32,7 @@ _BUCKET_CLI_12_05 = {
     "parts_tab_check": "验证「分件预期」收敛为变体页第五 tab（docs/161）：阶段轴无独立分件入口、",
     "redraw_candidates": "局部重绘候选 JSON 的只读体检（docs/119 §五.3 登记规范的机器校验）。",
     "render_registry_check": "验证渲染落点单一事实源（docs/158）：封面主图=3D 分色、设计基准降角标、清单字段完",
-    "smart_joints": "smart_joints.py — ARP AI 关节反解（smart_metarig 流程",
+    "smart_joints": "rig/rig_smart_joints.py — ARP AI 关节反解（smart_metarig 流程",
     "tab_insights_check": "验证 167 三项「补进现有 tab」的运行时行为：预算汇总 / 跨关节跨度预警 / 边界边",
     "variant_redesign_check": "验证变体页重做（C 白模面板 / A 四版同看 / B 全版矩阵）。",
     "variant_selection_check": "验证「选版线索图表」在真浏览器里渲染的是落盘读数，不是前端现算。",
@@ -447,6 +447,9 @@ def apply(T):
     for _stem, _purpose in _BUCKET_CLI_12_05.items():
         T.setdefault(_stem, {"file": _script_rel(_stem), "runner": "py",
                                 "digest": None, "entry": None, "purpose": _purpose})
+    T["smart_joints"] = {"file": "rig/rig_smart_joints.py", "runner": "py",
+                         "digest": None, "entry": None,
+                         "purpose": _BUCKET_CLI_12_05["smart_joints"]}
 
     T["json_atomic_baseline"] = {"file": "json_atomic_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 27 的冻结清单：json.dump 内联裸 open（按文件计数，只拦增量）"}
@@ -602,7 +605,7 @@ def apply(T):
     T["probe_glb"] = {"file": "probe_glb.py", "runner": "python", "digest": None, "entry": None,
         "purpose": "纯 Python 解析 GLB：不经 Blender 直接查动画轨道/节点真相（轨道数、逐帧是否真动）"}
 
-    T["measure_joints"] = {"file": "measure_joints.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["measure_joints"] = {"file": "bone/bone_measure_joints.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "焊接导入后从顶点分布反推关节位置（髋/膝/踝/肩/肘/腕），只打印读数不写文件"}
 
     T["side_audit"] = {"file": "side_audit.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -902,7 +905,7 @@ def apply(T):
                              "digest": ("SKEL ",), "entry": "skel",
                              "purpose": "骨骼读数：蒙皮骨 rest/逐件权重/镜像基线 → 可 diff 的 sidecar（改骨、挪权重在 JSON 里看得见）"}
 
-    T["joints_from_skeleton"] = {"file": "joints_from_skeleton.py", "runner": "blender_script",
+    T["joints_from_skeleton"] = {"file": "rig/rig_joints_from_skeleton.py", "runner": "blender_script",
                                      "digest": ("joints_from_skeleton",), "entry": None,
                                      "purpose": "从现成骨架(Tripo FBX/GLB)反解 smart_metarig 的 joints.json——替代 smart_joints 里调 ARP AI exe 那一步；42 骨 GLB 系谱走 --yaw/--swap 逃生舱（docs/2026-12-08-joints_from_skeleton）"}
 
@@ -1286,7 +1289,7 @@ def apply(T):
         "purpose": "「同件检测」：新 OBJ 生成源 vs 主指针 GLB 是否同一网格。"}
     T["show_island"] = {"file": "show_island.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "只把「某个连通块」涂红，其余灰色，四视图渲染"}
-    T["smart_metarig"] = {"file": "smart_metarig.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["smart_metarig"] = {"file": "rig/rig_smart_metarig.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "ARP AI 关节 → Rigify metarig 自动摆位（smart_metarig 流程第 3 步）"}
     T["split_head_body"] = {"file": "split/split_head_body.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "本地头身分离（Blender bisect + 补洞），产出可单独上传 Tripo 的头件。"}

@@ -1,6 +1,6 @@
-"""ikfk_wire.py — 修 Rigify 式骨架「控制层空转」：成对 FK/IK 拷贝去重（FK=1、IK=0），并当场验证
+"""ik_fk_wire.py — 修 Rigify 式骨架「控制层空转」：成对 FK/IK 拷贝去重（FK=1、IK=0），并当场验证
 
-    blender -b rig.blend -P ikfk_wire.py -- --out rig_ikfk.blend [--bone foot.L]
+    blender -b rig.blend -P ik/ik_fk_wire.py -- --out rig_ikfk.blend [--bone foot.L]
 
 病在哪（2026-12-05 实测 `bind_koharu_obj8k_split.blend`）：ORG-thigh.L 上挂着两条
 COPY_TRANSFORMS——一条指向 `thigh_fk.L`、一条指向 `thigh_ik.L`，**influence 都是 1.0**，
@@ -26,7 +26,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rigcheck_util import parse_kv_argv as opts  # noqa: E402
 from riglib import clear_pose, mesh_children, pick_armature, sample_world  # noqa: E402
 

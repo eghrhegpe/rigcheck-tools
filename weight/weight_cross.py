@@ -132,7 +132,7 @@ def main(argv=None):
     sigma_mm = float(o.get("sigma-mm", 8.0))
     region_mm = float(o.get("region-mm", 0.0))     # 归属区半径上限（0=不限）；超出的掌面/袖面不算指区
     if not part:
-        import finger_count as fc
+        from hand import hand_finger_count as fc
         part = fc.pick_part("DEF-hand." + side, "arm_" + side)
     m = bpy.data.objects.get(part)
     if m is None:

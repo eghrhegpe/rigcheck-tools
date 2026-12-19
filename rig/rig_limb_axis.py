@@ -1,16 +1,23 @@
-"""把手/脚骨的方向重指到各自体块的"中轴"上（骨头不动，只改尾端方向）。
+"""bone_limb_axis.py — 把手/脚骨的方向重指到各自体块的"中轴"上（骨头不动，只改尾端方向）。
 
 背景：bone_inside 量到手/脚骨离壳面 0.2–3mm，等于骨头贴着表面走而不是穿在肉里。
 做法：取主导骨=该骨的顶点集，按当前骨轴分箱，取远端 40% 的质心当目标点，
       head 不变，tail 只改方向（长度保留）。关节位置不动 → 不影响 IK/脚掌写回口径。
+<<<<<<<< HEAD:rig/rig_limb_axis.py
 用法：blender -b --factory-startup -P rig/rig_limb_axis.py -- <in> <out> [--bones DEF-foot.L,...]
+========
+用法：blender -b --factory-startup -P bone/bone_limb_axis.py -- <in> <out> [--bones DEF-foot.L,...]
+>>>>>>>> c6400d14 (chore(layout): 迁入 rig/bone/ik/hand 批 15 个骨架与绑定工具):bone/bone_limb_axis.py
 """
 import bpy, sys, json
 import os
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+<<<<<<<< HEAD:rig/rig_limb_axis.py
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+========
+>>>>>>>> c6400d14 (chore(layout): 迁入 rig/bone/ik/hand 批 15 个骨架与绑定工具):bone/bone_limb_axis.py
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from riglib import pick_biggest_mesh  # noqa: E402

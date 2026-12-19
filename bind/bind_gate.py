@@ -724,7 +724,7 @@ def main(argv=None) -> int:
     finger_rows = []
     if finger_mode.lower() != "off":
         try:
-            import finger_count as fc
+            from hand import hand_finger_count as fc
         except Exception as e:
             fc = None
             print("GATE G10 finger SKIP（finger_count 不可用：%s）" % e)

@@ -167,7 +167,7 @@ TOOLS = {
         "purpose": "尖刺分类：测地显著度分出「贴真结构」与「孤立三角噪声」，engine 口径摆姿",
     },
     "finger_count": {
-        "file": "finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "file": "hand/hand_finger_count.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "数手指：手部测地极大+指管去重，判多指/连蹼（白模阶段最容易漏的一类）",
     },
     "hand_views": {
@@ -440,7 +440,7 @@ TOOLS = {
         "doc": "001", "what": "测地线分骨：沿表面距离重分骨 + 孤岛归属 + 接缝平滑（改权重，试验中）",
     "purpose": "用「沿表面的距离」重新分骨，替代「空间直线距离」"},
     "add_island_bones": {
-        "file": "add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
+        "file": "rig/rig_add_island_bones.py", "runner": "blender_file", "digest": ("ISLANDS(>= ", "DRY_RUN", "SAVED"),
         "doc": "001",
         "what": "给「与身体不相连的孤岛」补自己的骨链（默认 4 段，沿主轴），补硬分段给不出的沿岛权重梯度（P1 未试路线）",
         "purpose": "孤岛要有自己的骨才能整片跟着动而不与躯干分裂（reports/200 结论）",
@@ -895,7 +895,7 @@ TOOLS = {
         "purpose": "单层壳安全间隙：布件径向外推 3mm、腿内缩 1.5mm（不引入碰撞/解算）",
     },
     "geo_rig": {
-        "file": "geo_rig.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
+        "file": "rig/rig_geo.py", "runner": "blender_file", "digest": ("GEO_RIG", "→"),
         "entry": None,
         "purpose": "确定性比例骨架：包围盒 + 宽度带 → DEF-* 关节，无 joints.json/ARP/Tripo 依赖（ADR-009 L0）",
     },
@@ -1083,7 +1083,7 @@ TOOLS = {
         "doc": "docs/1022", "what": "技能包命令对账：skill 里写的 run.py 子命令与 *.py 是否真的存在",
     "purpose": "技能包说的命令真的存在吗（纯 stdlib，不开 Blender，几秒）"},
     "ikfk_wire": {
-        "file": "ikfk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
+        "file": "ik/ik_fk_wire.py", "runner": "blender_file", "digest": ("WIRE", "VERIFY", "判词", "USAGE"),
         "doc": "docs/1022", "what": "修控制层空转：FK/IK 成对拷贝去重（FK=1、IK=0）并双模验证",
     "purpose": "修 Rigify 式骨架「控制层空转」：成对 FK/IK 拷贝去重（FK=1、IK=0），并当场验证"},
     "test_limb_geom": {
@@ -1226,7 +1226,7 @@ TOOLS = {
     # 生成判据见 test_tool_draft.py；缺 docstring 的 8 个未入账，补一句再跑同一命令。
     "rig_add_toe_bones": {"file": "rig/rig_add_toe_bones.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "给单刚体脚加 toe 骨（DEF-toe.L/R）并按＂脚骨局部前向比例＂拆前掌权重。"},
-    "align_rig": {"file": "align_rig.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    "align_rig": {"file": "rig/rig_align.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "骨架朝向拟合：在 4 个 Z 旋 × 2 个镜像里按远端手链 A0 总和选最优（§二十.134）。"},
     "anim_check": {"file": "anim/anim_check.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "blend 动画干扰体检（§二十.152）。"},
@@ -1244,6 +1244,10 @@ TOOLS = {
         "purpose": "全库体检汇总（§二十.158）：读 atlas_batch 的 jsonl，出分类表 + 一张图。"},
     "arm_pose_sweep": {"file": "pose/pose_arm_pose_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "手臂姿态批量测试：FK/IK × 上下 60° / 肘 90°，逐张出图 + 逐条读数。"},
+    "smart_fingers": {"file": "rig/rig_smart_fingers.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "ARP 手指推理三角化（smart_metarig 流程可选第 2.5 步）。"},
+    "tree_join": {"file": "rig/rig_tree_join.py", "runner": "blender_script", "digest": None, "entry": "raw",
+        "purpose": "把多根骨架并成一棵（VRM 导出前置）。"},
     "bind_cov": {"file": "bind/bind_cov.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "绑定覆盖体检（任意 blend）：每骨 wsum/wmax + 未加权率 + BIND_RISK 判词"},
     "bind_sweep": {"file": "bind/bind_sweep.py", "runner": "blender_script", "digest": None, "entry": "raw",

@@ -29,7 +29,6 @@ from pathlib import Path
 FROZEN = frozenset(
 [
     "action_probe",
-    "add_island_bones",
     "anim_defect_export",
     "anim_prep",
     "anim_limits",
@@ -68,7 +67,6 @@ FROZEN = frozenset(
     "fbx_to_obj",
     "file_dedup",
     "fix_anim_modes",
-    "fix_joints_sym",
     "flowcheck",
     "gen3d_drive",
     "gen3d_fetch",
@@ -144,9 +142,6 @@ FROZEN = frozenset(
     "selfint_peek",
     "shot_turnaround",
     "show_island",
-    "smart_fingers",
-    "smart_joints",
-    "smart_metarig",
     "smart_render",
     "split_head_body",
     "status_scan",

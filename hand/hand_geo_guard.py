@@ -63,7 +63,7 @@ def main(argv=None):
         if not side:
             print("HAND_GEO SKIP 需要 --part 或 --side")
             return 1
-        import finger_count as fc
+        from hand import hand_finger_count as fc
         pn = fc.pick_part("DEF-hand." + side, "arm_" + side)
     m = bpy.data.objects.get(pn)
     if m is None or m.type != "MESH":

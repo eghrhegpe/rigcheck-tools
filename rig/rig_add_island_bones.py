@@ -1,6 +1,6 @@
-"""add_island_bones.py — 给「与身体不相连的几何孤岛（壳）」补自己的骨链（P1 的未试路线）
+"""rig_add_island_bones.py — 给「与身体不相连的几何孤岛（壳）」补自己的骨链（P1 的未试路线）
 
-    blender -b asset.blend --python add_island_bones.py -- --out x-v3.blend [--segments 4] [--dry-run]
+    blender -b asset.blend --python rig/rig_add_island_bones.py -- --out x-v3.blend [--segments 4] [--dry-run]
 
 为什么补骨而不是改判（reports/200-ch_congyu_refit_trials.md 的结论）：
   丛雨 98.9% 顶点是「主导骨 == 空间最近骨」，改几个点不成立；两块孤岛
@@ -23,7 +23,7 @@ from datetime import datetime
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from riglib import clear_pose, mesh_children, neutralize_double_deform, pick_armature, rest_coords, xform  # noqa: E402
 from rigcheck_util import argv_after_ddash, components  # noqa: E402  （并查集唯一实现，计数自己 bincount）

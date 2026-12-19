@@ -1,12 +1,12 @@
-"""骨架朝向拟合：在 4 个 Z 旋 × 2 个镜像里按远端手链 A0 总和选最优（§二十.134）。
+"""rig_align.py — 骨架朝向拟合：在 4 个 Z 旋 × 2 个镜像里按远端手链 A0 总和选最优（§二十.134）。
 
 只读评估，不改数据；加 --apply <out.blend> 才写出摆正后的件。
-用法: blender -b -P _rigcheck/align_rig.py -- <in.blend> [--apply <out.blend>]
+用法: blender -b -P _rigcheck/rig/rig_align.py -- <in.blend> [--apply <out.blend>]
 """
 import bpy, sys, os, math
 from mathutils import Vector, Matrix
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
 from core.geom import bone_A0

@@ -1,11 +1,9 @@
 # Generated: python script_inventory.py --write-catalog
 action_gate.py
 action_probe.py
-add_island_bones.py
 add_sphere.py
 agent/agent_api.py
 agent/agent_cli.py
-align_rig.py
 align_workbench.py
 analysis_manifest.py
 anim/anim_check.py
@@ -121,6 +119,7 @@ bone/bone_inside_parity.py
 bone/bone_ledger.py
 bone/bone_liveness.py
 bone/bone_map_check.py
+bone/bone_measure_joints.py
 bone/bone_skeleton_chain_check.py
 bone/bone_skeleton_link.py
 bone/bone_skeleton_readout.py
@@ -232,10 +231,8 @@ facing.py
 fastast.py
 fbx_to_obj.py
 file_dedup.py
-finger_count.py
 fit_probe.py
 fix_anim_modes.py
-fix_joints_sym.py
 fix_obj_yup.py
 flowcheck.py
 foot_dual_probe.py
@@ -257,7 +254,6 @@ gen3d_drive.py
 gen3d_fetch.py
 gen_into_outfit.py
 genintake.py
-geo_rig.py
 geom_contract.py
 glb/glb_anim_peek.py
 glb/glb_export.py
@@ -302,6 +298,7 @@ hand/hand_accept.py
 hand/hand_closeup.py
 hand/hand_dead_probe.py
 hand/hand_finger_bones.py
+hand/hand_finger_count.py
 hand/hand_fit.py
 hand/hand_follow.py
 hand/hand_gate.py
@@ -343,12 +340,12 @@ hy31_bind_lab.py
 ik/ik_accept.py
 ik/ik_cross_audit.py
 ik/ik_edge_field.py
+ik/ik_fk_wire.py
 ik/ik_mode_probe.py
 ik/ik_ref_mmd.py
 ik/ik_shot.py
 ik/ik_worst_edges.py
 ik/ik_zprofile.py
-ikfk_wire.py
 image_metrics.py
 img_probe.py
 import_smoke.py
@@ -362,7 +359,6 @@ island_plot.py
 jobs.py
 joint_loops.py
 joint_prior.py
-joints_from_skeleton.py
 joints_from_skeleton_core.py
 joints_symcheck.py
 json_atomic_baseline.py
@@ -387,7 +383,6 @@ manifest.py
 manifest_check.py
 mcp_serve.py
 measure_arm.py
-measure_joints.py
 measure_metrics.py
 mesh/mesh_decimate_mobile.py
 mesh/mesh_figure.py
@@ -577,7 +572,9 @@ reports_root_baseline.py
 response_core.py
 rewrite_manifest_paths.py
 rewrite_stored_paths.py
+rig/rig_add_island_bones.py
 rig/rig_add_toe_bones.py
+rig/rig_align.py
 rig/rig_anatomy.py
 rig/rig_arm_build.py
 rig/rig_audit.py
@@ -587,6 +584,7 @@ rig/rig_build_lian.py
 rig/rig_build_tpose.py
 rig/rig_families.py
 rig/rig_fbx_dump.py
+rig/rig_fix_joints_sym.py
 rig/rig_fixup.py
 rig/rig_from_component.py
 rig/rig_from_joints.py
@@ -594,12 +592,14 @@ rig/rig_from_obj.py
 rig/rig_from_shell.py
 rig/rig_from_uvisland.py
 rig/rig_gate.py
+rig/rig_geo.py
 rig/rig_health.py
 rig/rig_hip_anchor_probe.py
 rig/rig_hip_flare.py
 rig/rig_hip_pivot.py
 rig/rig_hip_shift.py
 rig/rig_joint_probe.py
+rig/rig_joints_from_skeleton.py
 rig/rig_leg_axis.py
 rig/rig_leg_ledger.py
 rig/rig_leg_probe.py
@@ -613,11 +613,15 @@ rig/rig_parts.py
 rig/rig_parts2.py
 rig/rig_profile.py
 rig/rig_shoulder_probe.py
+rig/rig_smart_fingers.py
+rig/rig_smart_joints.py
+rig/rig_smart_metarig.py
 rig/rig_snapshot.py
 rig/rig_structure.py
 rig/rig_stub.py
 rig/rig_task.py
 rig/rig_torso_axis.py
+rig/rig_tree_join.py
 rig/rig_view.py
 rigcheck_tools.py
 rigcheck_util.py
@@ -855,9 +859,6 @@ skirt/skirt_weight_trim.py
 skirt/skirt_wpattern.py
 skirt/skirt_zero_cross.py
 slots.py
-smart_fingers.py
-smart_joints.py
-smart_metarig.py
 smart_render.py
 smoke_start.py
 source_scan.py
@@ -907,7 +908,6 @@ topo_flow.py
 topo_gate.py
 topo_probe.py
 topology.py
-tree_join.py
 tripo_anim_apply.py
 tripo_finale.py
 tripo_move_to_sym.py

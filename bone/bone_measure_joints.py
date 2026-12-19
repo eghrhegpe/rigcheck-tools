@@ -1,5 +1,5 @@
 # 摘自 rigcheck-binding/千恋万花-常陆茉子/绑定过程石山/rig_v4/measure_joints.py（绑定区清空，2026-12-10 抽入工具仓）
-"""measure_joints.py — 焊接导入 + 从顶点分布反推关节位置（无输出文件，只打印读数）
+"""bone_measure_joints.py — 焊接导入 + 从顶点分布反推关节位置（无输出文件，只打印读数）
 
 跑法（cwd = 资产根）：
   blender -b --factory-startup -P 千恋万花-常陆茉子\\.work\\rig_v4\\measure_joints.py -- --in <obj>
@@ -13,7 +13,7 @@ import os
 import sys
 from mathutils import Vector
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import GATE_HEIGHT_RATIO  # noqa: E402  （gate 线唯一来源，别再各写 0.009）
 

@@ -32,7 +32,7 @@ STOCK = {
     # 静默吞未知异常。存量按文件计数冻结（2026-12-05 普查：32 文件 / 51 处）。
     # 只减不增：修好一处就从本表下调，同一文件变多即红。
     "silent-broad-except": {
-        "add_island_bones.py": 1,
+        "rig/rig_add_island_bones.py": 1,
         "bootstrap_assets.py": 1,
         "cdp_harness.py": 1,
         "docdup.py": 1,
@@ -54,7 +54,7 @@ STOCK = {
         "proc_io.py": 0,
         "rigcheck_util.py": 0,
         "run.py": 1,
-        "smart_fingers.py": 1,
+        "rig/rig_smart_fingers.py": 1,
         "status_scan.py": 3,
         "toollint.py": 1,
         "turntable_render.py": 1,

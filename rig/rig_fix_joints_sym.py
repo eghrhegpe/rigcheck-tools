@@ -1,9 +1,9 @@
-"""fix_joints_sym.py — ARP 侧偏特征绑骨 bug 自动检测+修复（joints_symcheck 的检测+修一体版）
+"""rig_fix_joints_sym.py — ARP 侧偏特征绑骨 bug 自动检测+修复（joints_symcheck 的检测+修一体版）
 
     # 只查不改（同 joints_symcheck，单资产）
-    python -I _rigcheck/fix_joints_sym.py <asset_dir>/joints.json
+    python -I _rigcheck/rig/rig_fix_joints_sym.py <asset_dir>/joints.json
     # 自动分类病情并修（一级镜像 / 1a 混合，1a 需 --obj 量肘）
-    python -I _rigcheck/fix_joints_sym.py <asset_dir>/joints.json --obj <mesh.obj> --fix
+    python -I _rigcheck/rig/rig_fix_joints_sym.py <asset_dir>/joints.json --obj <mesh.obj> --fix
 
 背景：ARP smart_joints 被侧偏特征（马尾/大袖/发饰）挡深度检测，单侧或整链 z 崩到底
 （手尖贴地），绑出 rest pose 歪斜。详见 docs/103 §侧偏特征。
@@ -22,7 +22,7 @@ import os
 import shutil
 import sys
 import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from rigcheck_util import write_json, read_json  # noqa: E402
 
 PAIRS = [
@@ -256,6 +256,6 @@ def main():
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     sys.exit(main())

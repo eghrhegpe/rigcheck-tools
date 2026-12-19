@@ -1,4 +1,4 @@
-"""smart_metarig.py — ARP AI 关节 → Rigify metarig 自动摆位（smart_metarig 流程第 3 步）
+"""rig_smart_metarig.py — ARP AI 关节 → Rigify metarig 自动摆位（smart_metarig 流程第 3 步）
 
 读 smart_joints.py 的 joints.json（ARP 帧：+Z 上、面朝 -Y），转回 stageA 帧
 （+Y 前、+X 角色左，与 千恋万花-常陆茉子/.work/rig_v4/stageA_place.py 同惯例），
@@ -6,7 +6,7 @@
 后半段直接复用原 stageB_rigify.py。
 
 跑法（blender 5.2，--factory-startup）：
-  blender -b --factory-startup -P _rigcheck\\smart_metarig.py -- \
+  blender -b --factory-startup -P _rigcheck\\rig\\rig_smart_metarig.py -- \
       --in <obj> --joints <joints.json> --out <stageA.blend> [--weld 0.0001] [--drop-face]
 --drop-face：卡通头无五官几何时删 face 子树（koharu 教训：face 噪声占超线边 -47%）。
 """
@@ -16,11 +16,12 @@ import math
 import sys
 from mathutils import Vector, Matrix
 
-argv = _argv()
 import os as _os
-sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
+argv = _argv()
 from core.obj_import import import_obj_welded  # noqa: E402
+from rigcheck_util import read_json  # noqa: E402
 IN = argv[argv.index("--in") + 1]
 JOINTS = argv[argv.index("--joints") + 1]
 OUT = argv[argv.index("--out") + 1]
@@ -78,8 +79,7 @@ print("[smart_metarig] head_tip ok: gap=%.1f mm" % (_gap * 1000))
 # ---------- 2. metarig：抓默认，断连接（stageA 原样） ----------
 import addon_utils
 import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from rigcheck_util import read_json  # noqa: E402
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import limits as LIM
 addon_utils.enable("rigify", default_set=True, persistent=True)
 bpy.ops.object.armature_human_metarig_add()

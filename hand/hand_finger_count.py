@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""finger_count.py — 数手指：手部测地极大 + 指管去重，判「多指 / 连蹼」
+"""hand_finger_count.py — 数手指：手部测地极大 + 指管去重，判「多指 / 连蹼」
 
-    blender -b asset.blend -P finger_count.py -- [--side L|R|both] [--part arm_L] \
+    blender -b asset.blend -P hand/hand_finger_count.py -- [--side L|R|both] [--part arm_L] \
         [--bone DEF-hand.L] [--merge 0.018] [--expect 5] [--json r.json]
 
 为什么要有（2026-12-10）：白模阶段最容易漏的一类缺陷——AI 生成的手**指缝不通到底**
@@ -28,7 +28,7 @@ import re
 
 import numpy as np
 
-HERE = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
+HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from proc_io import write_json  # noqa: E402

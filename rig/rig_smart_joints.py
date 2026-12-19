@@ -1,4 +1,4 @@
-"""smart_joints.py — ARP AI 关节反解（smart_metarig 流程第 2 步，系统 python，无 Blender）
+"""rig_smart_joints.py — ARP AI 关节反解（smart_metarig 流程第 2 步，系统 python，无 Blender）
 
 读 smart_render.py 产出的 bbox.json + 三张 JPG，调 ARP 的三个推理 exe，
 按 ARP `_set_markers_from_keypoints`（auto_rig_smart.py:3087-3329）的公式
@@ -23,7 +23,7 @@ import shutil
 import subprocess
 import sys
 import os as _os, sys as _sys  # noqa: E402
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from rigcheck_util import read_json  # noqa: E402
 from proc_io import write_json, run_capture  # noqa: E402
 
@@ -178,6 +178,6 @@ def main():
 
 if __name__ == "__main__":
     import os as _os, sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # -I 会把脚本目录一并摘掉
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # -I 会把脚本目录一并摘掉
     from rigcheck_util import ensure_utf8_stdio as _u8; _u8()   # GBK 控制台/管道下 print ✓⚠→ 会抛 UnicodeEncodeError（docs/143 修复 #6）
     main()

@@ -1,4 +1,4 @@
-"""把多根骨架并成一棵（VRM 导出前置，五十轮）
+"""rig_tree_join.py — 把多根骨架并成一棵（VRM 导出前置，五十轮）
 
 为什么需要：Rigify 的 IK 父级 helper（`MCH-*.parent`）本来就无父，deform-only 导出又会把
 经 MCH/ORG 过桥的 DEF 骨剪成新根 ⇒ Koharu 10 根、芭芭拉 2 根，`vrm_inject` 于是拒绝写文件。
@@ -7,10 +7,10 @@
 做法：只动**非形变根骨**——把它们挂到主根（名字 `root` / `hips` 优先，否则取子节点最多的根）下，
 形变骨的 rest 与权重一位不碰（`use_connect=False`，保持原 head/tail）。产物另存，不改工作件。
 
-用法: blender -b in.blend -P tree_join.py -- in.blend out.blend [--json report.json]
+用法: blender -b in.blend -P rig/rig_tree_join.py -- in.blend out.blend [--json report.json]
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 import json

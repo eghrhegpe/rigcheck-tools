@@ -5,7 +5,7 @@
 """
 import numpy as np
 
-import finger_count as fc
+from hand import hand_finger_count as fc
 
 OK = FAIL = 0
 
