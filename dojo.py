@@ -364,7 +364,7 @@ def main(argv=None) -> int:
     g.set_defaults(func=cmd_grade)
     a = ap.parse_args(argv)
     if a.exam == "render":                       # 第二题走独立模块，复用同一 CLI 外形
-        import dojo_render
+        from tools.viewer import dojo_render
         argv2 = [a.cmd, "--dir", a.dir]
         if getattr(a, "render", ""):
             argv2 += ["--render", a.render]

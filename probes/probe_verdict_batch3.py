@@ -26,7 +26,7 @@ BASE = "116c44b~1"          # 第三批动手前的最后一次提交（含第�
 IMPORT_PREFIX = "from core.verdict import emit_rc"
 # 已知例外（每条都要能说清为什么不算"动了判据"）
 KNOWN = {
-    "composite_verdict.py": "基线用了 os.path 却没 import os —— 模块级 NameError，文件根本跑不起来；"
+    "tools/viewer/composite_verdict.py": "基线用了 os.path 却没 import os —— 模块级 NameError，文件根本跑不起来；"
                             "本次补 import os 属修 bug，不是改判据",
 }
 BOOT_MARK = '__import__("sys").path.insert'

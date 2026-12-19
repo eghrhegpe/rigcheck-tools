@@ -15,7 +15,7 @@ A5 空 rendered_by 旧行允许存在，但必须打印 provisional 数量
 A6 phase 边界：post-switch 的行必须带路径证据（rendered_by 非空），否则切换后的行
    无法回滚定位，也分不清「切换前旧行」与「切换后写失败」
 A9 epoch 名副其实：epoch=e1 的行不许 grid_emitted=true（e1 定义=无 grid 期）。
-   sheet.py 一接上、第一行带 grid 的 covered 写进来就 FAIL —— e2 的开辟从「人记得改
+   tools/viewer/sheet.py 一接上、第一行带 grid 的 covered 写进来就 FAIL —— e2 的开辟从「人记得改
    常量」变成「机制拦住」，否则 e1 的定义会被悄悄破坏而 A8 只查字段存在不查语义
 A8 epoch 显式化：post-switch 行必须带 epoch 字段（否则攒量期跨变更点无法分组，
    20 次可能混着「无 grid」与「有 grid」两种口径）
@@ -52,7 +52,7 @@ LEGACY_SYM = "shot_turnaround"
 
 # 这些文件的工作就是**点名**读数路径（豁免名单 / 基线声明），不是把台账路径当 API 用。
 # 2026-12-12：reports_root_baseline.py 承载「绝对路径豁免」名单，被 A1 误报。
-_ALLOW_HIT_FILE = {"shot_root.py", "shot.py", "reports_root_baseline.py"}
+_ALLOW_HIT_FILE = {"tools/viewer/shot_root.py", "shot.py", "reports_root_baseline.py"}
 
 
 def _py_files(root: Path):
@@ -104,7 +104,7 @@ def audit(root=None, ledger=None):
                 and LEGACY_SYM not in body and "_script(" not in body):
             fails.append("A2b %s:%d 声明 legacy，但所在函数没有 legacy 入口符号" % (name, i))
 
-    shot_py = Path(root) / "shot_root.py"   # 2026-12-13 改名（原 shot.py 与包同名互遮）
+    shot_py = Path(root) / "tools/viewer/shot_root.py"   # 2026-12-13 改名（原 shot.py 与包同名互遮）
     if shot_py.exists():
         src = shot_py.read_text(encoding="utf-8", errors="replace")
         if "def hits_summary(" in src and "def cmd_hits(" in src:

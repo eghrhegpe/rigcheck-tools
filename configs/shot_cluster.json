@@ -47,11 +47,11 @@
    "kind": "prod",
    "loc": 135
   },
-  "hilite_render.py": {
+  "tools/viewer/hilite_render.py": {
    "kind": "prod",
    "loc": 108
   },
-  "home_shot.py": {
+  "tools/viewer/home_shot.py": {
    "kind": "prod",
    "loc": 76
   },
@@ -127,7 +127,7 @@
    "kind": "prod",
    "loc": 270
   },
-  "render_registry_check.py": {
+  "tools/viewer/render_registry_check.py": {
    "kind": "prod",
    "loc": 107
   },
@@ -167,7 +167,7 @@
    "kind": "prod",
    "loc": 577
   },
-  "smart_render.py": {
+  "tools/viewer/smart_render.py": {
    "kind": "prod",
    "loc": 134
   },
@@ -299,7 +299,7 @@
    "kind": "prod",
    "loc": 92
   },
-  "sheet.py": {
+  "tools/viewer/sheet.py": {
    "kind": "prod",
    "loc": 116
   },

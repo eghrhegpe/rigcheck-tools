@@ -36,7 +36,7 @@ def check_head_tip(head_tip_z, mesh_top_z, tol=0.05):
     return gap, gap <= tol
 BODY_NAME = argv[argv.index("--body-name") + 1] if "--body-name" in argv else "Body"
 RIG_NAME = argv[argv.index("--rig-name") + 1] if "--rig-name" in argv else "Metarig"
-YAW = math.radians(180.0)   # 与 smart_render.py 默认 --yaw 一致
+YAW = math.radians(180.0)   # 与 tools/viewer/smart_render.py 默认 --yaw 一致
 V = Vector
 
 # ---------- ARP 帧 → stageA 帧（undo --yaw 180 绕原点旋转） ----------

@@ -16,8 +16,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import sheet as S            # noqa: E402
-import sheet_usage as U      # noqa: E402
+from tools.viewer import sheet as S            # noqa: E402
+from tools.viewer import sheet_usage as U      # noqa: E402
 
 FIXTURE = HERE / "reports" / "fixtures" / "shots" / "contact_test" / "contact_index.json"
 
@@ -83,7 +83,7 @@ class EndToEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             env = dict(os.environ, RIGCHECK_SHEET_USAGE=str(Path(td) / "usage.jsonl"),
                        RIGCHECK_SHEET_USAGE_SCOPE="all")
-            ok = subprocess.run([sys.executable, str(HERE / "sheet.py"), "--index", str(FIXTURE),
+            ok = subprocess.run([sys.executable, str(HERE / "tools/viewer/sheet.py"), "--index", str(FIXTURE),
                                  "--out", str(Path(td) / "ok.png"), "--tile-w", "240",
                                  "--caller", "unit_e2e"],
                                 capture_output=True, text=True, env=env, timeout=120)
@@ -91,7 +91,7 @@ class EndToEnd(unittest.TestCase):
             # 缺 rows/columns → rc=2，不记账
             bad_idx = Path(td) / "bad.json"
             bad_idx.write_text("{}", encoding="utf-8")
-            bad = subprocess.run([sys.executable, str(HERE / "sheet.py"), "--index", str(bad_idx),
+            bad = subprocess.run([sys.executable, str(HERE / "tools/viewer/sheet.py"), "--index", str(bad_idx),
                                   "--out", str(Path(td) / "bad.png"), "--caller", "unit_bad"],
                                  capture_output=True, text=True, env=env, timeout=60)
             self.assertNotEqual(bad.returncode, 0)

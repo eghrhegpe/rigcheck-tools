@@ -2833,7 +2833,7 @@
      "id": "R38-F2",
      "category": "工具",
      "tier": "已复核",
-     "claim": "G10 组的 uv_hot_check.py / vtabs_config_check.py / render_registry_check.py / variant_redesign_check.py / variant_selection_check.py 把读数写进 reports/ 根级，但这些文件名不在 reports_root_baseline.FROZEN 名单里 → 跑一次就让 toollint 规则 14 转红、退出码 1（实测：造 reports/uv_hot.png 后 toollint 报「根级新增散件 1 个」rc=1）。已在盘的同类文件（dimension_*/vtabs_config_*/render_registry_*/variant_redesign_*）都进了名单，唯独这几件漏了。",
+     "claim": "G10 组的 uv_hot_check.py / vtabs_config_check.py / tools/viewer/render_registry_check.py / variant_redesign_check.py / variant_selection_check.py 把读数写进 reports/ 根级，但这些文件名不在 reports_root_baseline.FROZEN 名单里 → 跑一次就让 toollint 规则 14 转红、退出码 1（实测：造 reports/uv_hot.png 后 toollint 报「根级新增散件 1 个」rc=1）。已在盘的同类文件（dimension_*/vtabs_config_*/render_registry_*/variant_redesign_*）都进了名单，唯独这几件漏了。",
      "status": "采纳",
      "evidence": [
       "_rigcheck/uv_hot_check.py:85"

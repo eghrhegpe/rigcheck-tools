@@ -26,14 +26,14 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 import paths
-from schema_constants import CONTACT_INDEX_SCHEMA, FAMILY_SCHEMA, VRT_INDEX_SCHEMA
+from tools.viewer.schema_constants import CONTACT_INDEX_SCHEMA, FAMILY_SCHEMA, VRT_INDEX_SCHEMA
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from view import view_selfcheck as V  # noqa: E402
-import edge_diff as E  # noqa: E402
+from tools.viewer import edge_diff as E  # noqa: E402
 from core.geom import longest_run as core_longest_run
 
 FLOOR_PX = 2
@@ -96,14 +96,14 @@ def index_violations(doc: dict) -> list[str]:
 
 def make_contact_sheet(shots: Path, out: Path, checks: list, title: str = "evidence sheet",
                       view_stats: dict | None = None, geometry_ref: Path | str | None = None) -> Path:
-    """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 sheet.py（index 模式）。
+    """evidence sheet：4 视图 2×2、3 视图 3×1、2 视图 2×1；排版交给 tools/viewer/sheet.py（index 模式）。
 
     view_stats 传入 `selfcheck.views` 时，contact 不再自己重算 bbox/fg/ncomp；
     只有 profiles 需要掩膜，属于展示层派生，不冒充 evidence。
     geometry_ref 指向 selfcheck.json 时，contact_index 不复制 views 几何，只记引用；
-    sheet.py 渲染信息卡时从该文件读 views。独立调用没有 ref 时保留旧快照。
+    tools/viewer/sheet.py 渲染信息卡时从该文件读 views。独立调用没有 ref 时保留旧快照。
     """
-    import sheet as CS
+    from tools.viewer import sheet as CS
     from view import view_contract as VC
     paths, _, _ = V.resolve_views(shots)
     views = CS.diagnostic_order(VC.order(paths))
@@ -273,7 +273,7 @@ def make_family_sheet(family: str, members: list, out: Path) -> Path:
     base = out / "contact_sheet.png"
     pages = ([base] if page_count == 1 else
              [out / f"contact_sheet_p{i}.png" for i in range(1, page_count + 1)])
-    import sheet as CS                      # 同 make_contact_sheet：本函数自己取，别指望调用方的局部名
+    from tools.viewer import sheet as CS                      # 同 make_contact_sheet：本函数自己取，别指望调用方的局部名
     for pi in range(page_count):
         start, end = pi * page_size, min(len(rows), (pi + 1) * page_size)
         chunk = rows[start:end]

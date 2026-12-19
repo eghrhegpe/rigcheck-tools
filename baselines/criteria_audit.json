@@ -22,12 +22,6 @@
   "chain/chain_gate.py": [
    386
   ],
-  "composite_verdict.py": [
-   94
-  ],
-  "edge_diff.py": [
-   195
-  ],
   "eye/eye_island_probe.py": [
    203
   ],
@@ -75,9 +69,6 @@
   "run.py": [
    1885
   ],
-  "sheet.py": [
-   496
-  ],
   "shot/shot_ssim.py": [
    149
   ],
@@ -95,6 +86,15 @@
   ],
   "tools/uv/postbind_suite.py": [
    71
+  ],
+  "tools/viewer/composite_verdict.py": [
+   100
+  ],
+  "tools/viewer/edge_diff.py": [
+   201
+  ],
+  "tools/viewer/sheet.py": [
+   502
   ],
   "uv/uv_semantic_check.py": [
    185,

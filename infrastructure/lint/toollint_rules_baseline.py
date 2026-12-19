@@ -21,7 +21,7 @@ STOCK = {
     "dead-fallback": {
         "cdp_harness.py": 1,
         "flowcheck.py": 1,
-        "home_shot.py": 1,
+        "tools/viewer/home_shot.py": 1,
         "manifest.py": 1,
         "status_scan.py": 1,
         "test_deliver_rc.py": 5,
@@ -41,7 +41,7 @@ STOCK = {
         "flowcheck.py": 1,
         "gen_into_outfit.py": 1,
         "genintake.py": 1,
-        "home_shot.py": 1,
+        "tools/viewer/home_shot.py": 1,
         "shot/shot_hot_sidecar_backfill.py": 1,
         "intake_watch.py": 1,
         "tools/gate/layout_audit.py": 1,

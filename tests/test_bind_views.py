@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 
 from bind import bind_views as bv    # noqa: E402
 try:
-    import sheet as cs
+    from tools.viewer import sheet as cs
 except ImportError as _e:   # blender 的 python 不带 PIL（实测）
     cs = None
     _SHEET_ERR = _e

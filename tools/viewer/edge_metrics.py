@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""edge_metrics.py — 「哪条边被拉长了」的纯计算层（不 import bpy，可在系统 python 里测）
+"""tools/viewer/edge_metrics.py — 「哪条边被拉长了」的纯计算层（不 import bpy，可在系统 python 里测）
 
 出图工具（shots_compare.py）与判词（台账）都得用同一把尺子，所以把尺子单独拆出来：
 输入两态（静息 / 摆姿）的**世界坐标顶点表**与边表，输出每条边的长度增量，
@@ -12,6 +12,12 @@
 但袖口短边 4mm 拉 2mm 也是 50%。比例会骗人，绝对毫米才是 bindgate 的判据口径（gate=9mm）。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 GATE_MM = 9.0          # bindgate 默认闸
 RED_MM = 18.0          # 2×gate：尖峰档

@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.part import obj_three  # noqa: E402
-import suspect_render  # noqa: E402
+from tools.viewer import suspect_render  # noqa: E402
 
 
 QUAD_OBJ = """v 0 0 0

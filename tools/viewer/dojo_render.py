@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""dojo_render.py — 第二题：渲染证据题（R46 同构，纯 Python，不需要浏览器）。
+"""tools/viewer/dojo_render.py — 第二题：渲染证据题（R46 同构，纯 Python，不需要浏览器）。
 
 R46 的原始事故：`uv3d.js` 用 `geo.setIndex(Uint32Array)`，three r187 只对
 `Array.isArray` 自动包 BufferAttribute，TypedArray 被原样赋值 → `index.array`
@@ -20,6 +20,12 @@ PASS 线同样是 95：自报造假最多 90。
     python3 _rigcheck/dojo.py grade --exam render --dir /tmp/dojo_render
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json, write_json  # noqa: E402
@@ -495,7 +501,7 @@ def cmd_grade(a) -> int:
 def main(argv=None) -> int:
     from rigcheck_util import ensure_utf8_stdio
     ensure_utf8_stdio()
-    ap = argparse.ArgumentParser(prog="dojo_render.py", description="dojo 第二题：渲染证据")
+    ap = argparse.ArgumentParser(prog="tools/viewer/dojo_render.py", description="dojo 第二题：渲染证据")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup")
     s.add_argument("--dir", required=True)

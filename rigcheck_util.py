@@ -1009,7 +1009,7 @@ def dual_worst(left: dict, right: dict, p99_gate: float = IK_P99_GATE,
 def stretch_stats(l0, l1, min_edge_mm: float = 4.0, rel: float = 0.15) -> dict:
     """边长比读数的唯一算法层：短边排除 + p99/max 同集合 + 绝对毫米兜底。
 
-    **为什么不是直接 quantile**（`edge_metrics.py` 已写过的同一件事）：比例会骗人——
+    **为什么不是直接 quantile**（`tools/viewer/edge_metrics.py` 已写过的同一件事）：比例会骗人——
     袖口 4mm 的边拉 2mm 就是 50%，1mm 的边拉 6mm 是 700%。实测 `matsuri_tripo_animated`
     L 侧 p99 1.175 / max 7.328（6.24 倍），极值全来自 1–3mm 的短边。
 

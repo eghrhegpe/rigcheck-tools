@@ -63,7 +63,7 @@ C3_BG_TOL = 2         # C3 专用：工作台灰底的明暗边缘差 10~12 会�
 DUP_IOU_MAX = 0.97      # 轮廓 IoU 上限（真图 front/back 0.866）
 DUP_MAD_MAX = 6.0       # 轮廓重合到 0.97 后，像素均差 ≤6 才算「同一张图」（0-255）
 PALETTE_BINS = 4
-from schema_constants import SELFCHECK_SCHEMA  # 自洽块版本，独立于 asset/contact 版本
+from tools.viewer.schema_constants import SELFCHECK_SCHEMA  # 自洽块版本，独立于 asset/contact 版本
 # --strict 只升级「结构性」warn；描述性（色域）永远不升级，否则每次 strict 都被材质灯照红（docs/1126 §二）
 STRICT_ESCALATE = {"C4": True, "C6": False}
 SPECK_MAX_FRAC = 0.01
@@ -156,7 +156,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             mw = max(float(a.max()), float(b.max())) or 1.0
             if baseline_edges:
                 import json as _json
-                import edge_diff as _E
+                from tools.viewer import edge_diff as _E
                 for view, ent in baseline_edges.items():
                     if view not in names or not ent:
                         continue
@@ -170,7 +170,7 @@ def check(views: dict, rgb: dict | None = None, tol_px: int = CAL_TOL_PX,
             worst = max(edge_detail.values(), key=lambda x: (x["max_run_over_floor"], x["max_edge_dev_px"]), default=None)
             agg = None
             if edge_detail:
-                import edge_diff as _E2
+                from tools.viewer import edge_diff as _E2
                 agg = _E2.aggregate_views(edge_detail)
             msg = f"profile corr {r:.3f} / 局部 {mx:.0f}px @row {imax}"
             if not worst:

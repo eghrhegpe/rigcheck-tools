@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""sheet.py — 拼图画布（PIL，系统 python，不依赖 bpy）：两种模式，一个 writer
+"""tools/viewer/sheet.py — 拼图画布（PIL，系统 python，不依赖 bpy）：两种模式，一个 writer
 
     python3 _rigcheck/sheet.py --spec spec.json --out sheet.png            # --mode panels
     python3 _rigcheck/sheet.py --index idx.json --out sheet.png --tile-w 1024 [--info-w 420]   # --mode index
@@ -16,6 +16,12 @@
 - `index`：`bind_views` / `viewcompare` 的 index.json 驱动，浅底，每格带标题 + 判词表头，
   可选右栏信息卡（几何表 / 纵坐标分布曲线 / 判据摘要 / 等比线），超行分页 `_p1/_p2`。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 from proc_io import append_jsonl, read_json  # noqa: E402
 from paths_hash import sha256_of  # noqa: E402
@@ -610,9 +616,9 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
     台账是 append-only 的 jsonl，渲染失败不记（不是「用过」，是「试过」）。
     路径可用 RIGCHECK_SHEET_USAGE 覆盖（测试/临时跑不污染生产账）。
     """
-    from sheet_usage import DEFAULT
+    from tools.viewer.sheet_usage import DEFAULT
     path = Path(os.environ.get("RIGCHECK_SHEET_USAGE") or DEFAULT)
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[3]
     try:
         inside = Path(out).resolve().is_relative_to(root)
     except (OSError, ValueError):
@@ -630,7 +636,7 @@ def _record_use(mode, out, caller, index_path="", info_w=0):
         except (OSError, ValueError):
             tiles = 0
     row = {"ts": datetime.now().isoformat(timespec="seconds"),
-           "mode": mode, "caller": caller or "sheet.py",
+           "mode": mode, "caller": caller or "tools/viewer/sheet.py",
            "out": str(out), "sha": sha, "rows": tiles, "info_w": int(info_w or 0)}
     try:
         append_jsonl(path, row)

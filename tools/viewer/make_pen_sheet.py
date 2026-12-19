@@ -1,8 +1,14 @@
-"""make_pen_sheet.py — 把 hair_pen_shot.py 的三张渲染拼成带 caption 的取证表。
+"""tools/viewer/make_pen_sheet.py — 把 hair_pen_shot.py 的三张渲染拼成带 caption 的取证表。
 
 由可以导入 Pillow 的解释器运行。可通过 RIGCHECK_CJK_FONT 指定中文字体；
 没有中文字体时改用英文标注，尺寸、读数和输出文件名不变。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse
 import json
 import os
@@ -14,7 +20,7 @@ import tempfile
 from PIL import Image, ImageDraw, ImageFont
 from paths_hash import sha256_file
 from proc_io import atomic_write_bytes, ensure_utf8_stdio, read_json
-from sheet import CJK_FONT_CANDIDATES
+from tools.viewer.sheet import CJK_FONT_CANDIDATES
 
 
 _RIGID_MODE = "刚性摆姿（无弹簧）"
@@ -147,7 +153,7 @@ def verify_delivery(outdir, run_id):
 
 
 def _verify_main(argv):
-    parser = argparse.ArgumentParser(prog="make_pen_sheet.py --verify-delivery",
+    parser = argparse.ArgumentParser(prog="tools/viewer/make_pen_sheet.py --verify-delivery",
                                      description="Verify the current canonical batch without modifying it.")
     parser.add_argument("outdir")
     parser.add_argument("run_id", help="Expected ID from PENSHOT_READY, not a previous last_ready.")

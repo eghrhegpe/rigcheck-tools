@@ -24,7 +24,7 @@ from rigcheck_util import repo_rel
 from rigcheck_util import resolve
 from rigcheck_util import asset_dir_candidates
 from tools.uv.outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
-from jobs import JobQueue  # noqa: E402
+from tools.viewer.jobs import JobQueue  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工具仓根（_rigcheck）
 HERE = REPO                                                          # 兼容既有 HERE=仓根引用

@@ -29,7 +29,7 @@ import render_common                  # noqa: E402  渲染口径单源（带材�
 import shotlib as S                   # noqa: E402  出图清单（manifest：blend/机位/姿势）
 import sidecar_contract as SC          # noqa: E402  sidecar 归一化（cams/front）
 from rigcheck_util import argv_after_ddash  # noqa: E402
-import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
+from tools.viewer import framing_rev  # noqa: E402  取景版本单源（clayqa 读数按 rev 冻结）
 import shot_framing as SF  # noqa: E402  纯计算取景/方向（不 import bpy，可单测）
 import shot_meta as SMETA  # noqa: E402  抬头信息行（资产/判词/关键数/sha/rev/时间）
 from proc_io import write_json  # noqa: E402

@@ -1,6 +1,6 @@
 """test_ik_sampledge — IK 边长比读数的「短边排除」口径（2026-12-10 快照钉）
 
-**为什么有它**：`edge_metrics.py` 早就写过「袖口短边 4mm 拉 2mm 也是 50%，比例会骗人」，
+**为什么有它**：`tools/viewer/edge_metrics.py` 早就写过「袖口短边 4mm 拉 2mm 也是 50%，比例会骗人」，
 但 `ik_accept` 的比例读数一直是**全量边**算的——1–3mm 的短边能把 max 放大成 6 倍
 （实测 `matsuri_tripo_animated` L：p99 1.175 / max 7.328，比值 6.24）。
 后来有人在 `ik_accept` 里加了一句 `keep = l0 >= 0.004`，但只过滤 p99、`stretch_max`

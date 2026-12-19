@@ -75,7 +75,7 @@ if os.environ.get("RIGCHECK_LIVE") == "1":
     env["CDP_NO_GL"] = "1"    # 关键：真关掉 WebGL（含软件回落）。只 "不开 CDP_GL" 不够——
                               # 默认 spawn 仍会追加 SwiftShader，实测 webgl2 照样 true
     env["RIGCHECK_BROWSER"] = env.get("RIGCHECK_BROWSER", "/usr/local/bin/chromium")
-    p = subprocess.run([sys.executable, str(HERE / "home_shot.py"), "--asset", "千恋万花-丛雨",
+    p = subprocess.run([sys.executable, str(HERE / "tools/viewer/home_shot.py"), "--asset", "千恋万花-丛雨",
                         "--out", "/tmp/test_nogl.png", "--viewport", "1280x900",
                         "--serve-port", "8195", "--cdp-port", "9226"],
                        capture_output=True, text=True, env=env, timeout=180)

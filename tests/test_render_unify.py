@@ -37,7 +37,7 @@ check("t<1 被夹到 1.0（收缩不骗红）",
 check("二维输入按行返回（供 foreach_set）", rc.stretch_cmap(np.full((3, 4), 3.5)).shape == (3, 4, 4))
 
 # ── 消费者登记：新脚本不许绕过单源 ───────────────────────────────────────────
-check("stretch_view 已登记为渲染消费者", "stretch_view.py" in toollint.RENDER_CONSUMERS,
+check("stretch_view 已登记为渲染消费者", "tools/viewer/stretch_view.py" in toollint.RENDER_CONSUMERS,
       toollint.RENDER_CONSUMERS)
 drift = toollint.check_render_common_mirror(HERE)
 check("口径 lint 无漂移", drift == [], drift)
@@ -46,7 +46,7 @@ for fn in ("setup_gray_workbench", "setup_tex_eevee", "create_ortho_cam", "rende
            "stretch_cmap"):
     check("render_common 暴露 %s()" % fn, hasattr(rc, fn))
 
-sv = (HERE / "stretch_view.py").read_text(encoding="utf-8")
+sv = (HERE / "tools/viewer/stretch_view.py").read_text(encoding="utf-8")
 check("stretch_view 用 create_ortho_cam（不自建相机）", "create_ortho_cam" in sv)
 check("stretch_view 用 render_to 出图（不直接 ops.render）", "render_to(" in sv)
 check("stretch_view 不自设 engine/光照", "render.engine" not in sv and "lights.new(" not in sv)

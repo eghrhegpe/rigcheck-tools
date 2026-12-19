@@ -18,6 +18,12 @@
 口径：0.1mm 焊（`rigcheck_util.load_obj_faces` 的 remap）后重建边分类，与 part_peek 同源；
 边界边默认不画（开放薄面在角色资产里合法），print 用途才画橙线并参与分级。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse
 import json
 import os

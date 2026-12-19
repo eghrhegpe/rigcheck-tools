@@ -29,7 +29,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import dojo_render as R  # noqa: E402
+from tools.viewer import dojo_render as R  # noqa: E402
 
 
 class SilentBug(unittest.TestCase):

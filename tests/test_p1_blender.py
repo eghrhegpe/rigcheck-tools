@@ -134,7 +134,7 @@ class P1Blender(unittest.TestCase):
     def test_apply_align_card_hair_fix_fails_loud(self):
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / 'empty.json'; empty.write_text('{}', encoding='utf-8')
-            r = self._blender(tmp, ROOT / 'apply_align_card.py',
+            r = self._blender(tmp, ROOT / 'tools/viewer/apply_align_card.py',
                               args=['--card', empty, '--head-obj', Path(tmp) / 'h.obj',
                                     '--body-obj', Path(tmp) / 'b.obj', '--out', Path(tmp) / 'o.blend',
                                     '--hair-fix'])

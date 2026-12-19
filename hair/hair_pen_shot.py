@@ -105,7 +105,7 @@ def _render_png(scene, output):
 
 
 def _write_sheet(outdir, pose, count, deepest, minimum, mode, marker_count):
-    helper = os.path.join(os.path.dirname(HERE), "make_pen_sheet.py")
+    helper = os.path.join(os.path.dirname(HERE), "tools/viewer/make_pen_sheet.py")
     try:
         if not os.path.isfile(helper):
             raise FileNotFoundError(helper)

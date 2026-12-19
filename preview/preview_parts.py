@@ -219,13 +219,13 @@ def make_sheet(a, meta):
                        "blender=%s  正交机位（手工基）  views=%s" % (bpy.app.version_string, a.views),
                        "sha %s  when %s" % (SMETA.sha8(bpy.data.filepath) if bpy.data.filepath else "?",
                                             SMETA.when_string()),
-                       "tool=preview_parts.py + sheet.py"]}
+                       "tool=preview_parts.py + tools/viewer/sheet.py"]}
     sp_path = os.path.join(outdir, "%s_sheet_spec.json" % a.tag)
     os.makedirs(outdir, exist_ok=True)
     write_json(sp_path, spec, indent=1)
     out = os.path.join(outdir, "%s_sheet.png" % a.tag)
     try:
-        r = run_capture(py_argv(os.path.join(here, "sheet.py"), "--spec", sp_path, "--out", out,
+        r = run_capture(py_argv(os.path.join(here, "tools/viewer/sheet.py"), "--spec", sp_path, "--out", out,
                                 "--caller", "preview_parts", exe=py), timeout=120)
         print(r.stdout.strip() or r.stderr.strip())
     except Exception as e:

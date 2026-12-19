@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""composite_verdict.py — 把「截图」与「数值/闸门」合成一条判决（图像 + 人读报告）
+"""tools/viewer/composite_verdict.py — 把「截图」与「数值/闸门」合成一条判决（图像 + 人读报告）
 
     python3 _rigcheck/composite_verdict.py \
         --before a.png --after b.png \
@@ -26,6 +26,12 @@
       只保证「图上看到的」和「数出来的」被同一条判词绑在一起。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import argparse
 import json

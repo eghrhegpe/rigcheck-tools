@@ -686,7 +686,7 @@ def main(argv=None) -> int:
             print("FLOW views 异常（%s）；继续收口写 manifest" % _verr, file=sys.stderr)
         vout = vargs[vargs.index("--outdir") + 1]
         sheet = os.path.join(vout, "flow_sheet.png")
-        # sheet.py 默认每 2 行一页：多状态时产物是 flow_sheet_p1..pN.png，不是 flow_sheet.png。
+        # tools/viewer/sheet.py 默认每 2 行一页：多状态时产物是 flow_sheet_p1..pN.png，不是 flow_sheet.png。
         # 旧流程只登记不存在的 flow_sheet.png（sha=None）并报成功 —— 现在按实际产物登记。
         import glob as _glob
         _sheets = ([sheet] if os.path.exists(sheet)

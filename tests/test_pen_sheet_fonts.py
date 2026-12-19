@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import make_pen_sheet as pen  # noqa: E402
+from tools.viewer import make_pen_sheet as pen  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 import proc_io  # noqa: E402
 
@@ -37,7 +37,7 @@ class PenSheetFonts(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         Image.new("RGB", (720, 120), "white").save(self.root / "pen_front.png")
-        self.argv = ["make_pen_sheet.py", str(self.root), "Head:45X", "37", "12.3", "8",
+        self.argv = ["tools/viewer/make_pen_sheet.py", str(self.root), "Head:45X", "37", "12.3", "8",
                      "VRM 弹簧物理（静止 30 帧 + 摆姿后 60 帧）"]
 
     def test_no_chinese_font_retains_numeric_evidence_in_ascii(self):

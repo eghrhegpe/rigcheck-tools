@@ -1,15 +1,21 @@
 # -*- coding: utf-8 -*-
-"""sheet_usage.py — 拼图版式的用量台账：谁在调、调多少、还活着没有
+"""tools/viewer/sheet_usage.py — 拼图版式的用量台账：谁在调、调多少、还活着没有
 
     python _rigcheck/sheet_usage.py                 # 汇总（默认读 reports/sheet/usage.jsonl）
     python _rigcheck/sheet_usage.py --json out.json # 机读版
     python _rigcheck/sheet_usage.py --path X.jsonl   # 临时/测试账
 
-数据来自 `sheet.py --caller` 的 append-only 行（每次成功出图一行）。为什么不在
+数据来自 `tools/viewer/sheet.py --caller` 的 append-only 行（每次成功出图一行）。为什么不在
 「盘点时 find -newermt 数文件」：文件数会被 fixture、归档、重渲重复计数，分不清
 「验收入口」和「排障入口」；台账按 caller 一行一次，才回答得了「这套界面谁在用」。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_jsonl, write_json  # noqa: E402
@@ -19,7 +25,7 @@ import json
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 
 
 def usage_path(reports: Path) -> Path:

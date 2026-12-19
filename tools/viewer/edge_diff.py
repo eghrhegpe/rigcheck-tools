@@ -6,10 +6,16 @@
 - 只记录质心平移，不做自动对齐；同机位下整体平移本身就是需要报警的变化。
 
 用法：
-  python3 edge_diff.py --baseline DIR --current DIR [--view front] [--floor 2]
-  python3 edge_diff.py --selfcheck
+  python3 tools/viewer/edge_diff.py --baseline DIR --current DIR [--view front] [--floor 2]
+  python3 tools/viewer/edge_diff.py --selfcheck
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -P 不把脚本目录放进 sys.path

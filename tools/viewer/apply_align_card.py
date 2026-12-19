@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""apply_align_card.py — 把 align-workbench 导出的卡落到 Blender（通用版）。
+"""tools/viewer/apply_align_card.py — 把 align-workbench 导出的卡落到 Blender（通用版）。
 
     bpyenv/bin/python _rigcheck/apply_align_card.py \
         --card card.json --head-obj 头.obj --body-obj 身.obj \
@@ -13,6 +13,12 @@
 
 不焊、不猜环：接缝数据只打印，是否焊接由 U1d 决定（55mm 缝硬焊=拉伸面）。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import argparse, json, os, math
 import bpy
 from mathutils import Matrix

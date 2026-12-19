@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tools.part import obj_three  # noqa: E402
-import suspect_render  # noqa: E402
+from tools.viewer import suspect_render  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OBJ = os.path.join(ROOT, "rigcheck-assets", "千恋万花-鞍马小春", "甜品店服",

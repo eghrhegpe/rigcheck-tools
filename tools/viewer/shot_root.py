@@ -11,6 +11,12 @@
 spec 按资产自动发现，人不需要记 spec 文件名。
 """
 from __future__ import annotations
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import append_jsonl, read_json, read_jsonl, write_json, run_capture, git_argv  # noqa: E402
@@ -25,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 SPECS = HERE / "shots" / "specs"
 ENGINE = HERE / "shot" / "shot_engine.py"   # 2026-12-13：引擎已进 shot/ 族目录
@@ -255,7 +261,7 @@ def render_token(argv) -> str:
 
 
 CURRENT_EPOCH = "e3"      # e3 = legacy _grid 退役；full 改看 sidecar，不再看 grid
-EPOCH_NOTE = ("e1 = spec 接管期（无 grid、无 sidecar）；e2 = sheet.py spec 模式；e3 = grid 退役，full=sidecar")
+EPOCH_NOTE = ("e1 = spec 接管期（无 grid、无 sidecar）；e2 = tools/viewer/sheet.py spec 模式；e3 = grid 退役，full=sidecar")
 
 
 def primary_spec_of(hits):
@@ -388,7 +394,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
     """退役判据（2026-12-08 评审后定稿，A 方案）：**covered 涨、full 单独统计**，避免死锁。
 
     原式把 `valid` 定义成「covered 且出了 grid」，而 spec 引擎当前**不出 grid**（要等
-    sheet.py spec 模式接上）——那样 spec 路径的 covered 永远进不了 valid，只有 legacy
+    tools/viewer/sheet.py spec 模式接上）——那样 spec 路径的 covered 永远进不了 valid，只有 legacy
     能产生 valid，而 valid≥20 又是退役 legacy 的前提，就成了「先得用 legacy 攒够次数
     才能退役 legacy」的循环。实测自检那一行 `valid=1` 也确实来自 legacy（cmd_shots →
     shot_turnaround，grid 是它产出的），不能当 spec 接管的证据。
@@ -512,7 +518,7 @@ def hits_summary(min_runs: int = 20, min_each: int = 5, min_days: int = 7,
                            % (parts, e["runs"]))
         if e["no_sidecar"]:
             # 有意排除：sidecar 缺的是 C0/C1/C2 三项自检，不属「四向视图接管」。
-            # 把它塞进 covered 会让 covered 语义变宽；由 view_selfcheck 在 sheet.py 接上后单独补测。
+            # 把它塞进 covered 会让 covered 语义变宽；由 view_selfcheck 在 tools/viewer/sheet.py 接上后单独补测。
             reasons.append("sidecar 缺失 %d/%d（**不参与退役判据**，范围划分：C0/C1/C2 由 view_selfcheck 补测）"
                            % (e["no_sidecar"], e["covered"] or 0))
         if e["rolled_back"]:

@@ -1565,7 +1565,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F55：smart_render 缺必需参数给用法提示 + rc=2（不裸 ValueError traceback）----
     def test_smart_render_missing_arg_exits_cleanly(self):
-        t = self._src("smart_render.py")
+        t = self._src("tools/viewer/smart_render.py")
         self.assertIn("def _req", t, "必需参数必须走 _req 收口")
         self.assertIn("sys.exit(2)", t, "缺参以 rc=2 退出")
         self.assertNotIn("argv[argv.index(\"--in\") + 1]", t,
@@ -1573,7 +1573,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F73：home_shot 默认名区分 tab + 落 reports/home_shot/ 子目录（不进根级冻结名单）----
     def test_home_shot_default_name_includes_tab(self):
-        import home_shot
+        from tools.viewer import home_shot
         # 两个 tab 必须落到不同文件名（同资产切页签不互相覆盖）
         import os
         a = home_shot.os.path.join(home_shot.HERE, "reports", "home_shot",
@@ -2079,7 +2079,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
             src = f.read_text(encoding="utf-8", errors="ignore")
             self.assertNotIn("while parent[a] != a:", src,
                              f"{f.name} 又内联了一份并查集，改用 mesh_topo.union_find/lazy_union_find")
-        for f in ("hilite_render.py", "pose_render.py", "view_compare.py"):
+        for f in ("tools/viewer/hilite_render.py", "pose_render.py", "view_compare.py"):
             self.assertIn("facing_mod.front_frame(arm)", read_src(f),
                           f"{f} 的 front/side/back 推导要走 facing.front_frame")
         self.assertIn("def lazy_union_find()", read_src("mesh_topo.py"))
@@ -3744,7 +3744,7 @@ class TestJobQueue(unittest.TestCase):
     """Blender 长任务队列：提交即返回、串行执行、失败可查、最近列表可轮询。"""
 
     def test_fifo_and_error(self):
-        from jobs import JobQueue
+        from tools.viewer.jobs import JobQueue
         q = JobQueue(keep=8)
         gate = threading.Event()
         order = []
@@ -3780,7 +3780,7 @@ class TestJobQueue(unittest.TestCase):
 
     def test_persist_and_orphaned_on_reload(self):
         """R46-F15：状态落盘 + 重启把 running 标 orphaned（结果不可接，但看得见）。"""
-        from jobs import JobQueue
+        from tools.viewer.jobs import JobQueue
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "jobs.json"
             q = JobQueue(keep=8, persist_path=str(fp))
@@ -3832,7 +3832,7 @@ class TestJobQueue(unittest.TestCase):
 
     def test_broken_persist_file_does_not_block_startup(self):
         """坏盘文件 = 无历史，不许拦服务启动。"""
-        from jobs import JobQueue
+        from tools.viewer.jobs import JobQueue
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "jobs.json"
             fp.write_text("{ not json", encoding="utf-8")
@@ -4463,7 +4463,7 @@ class TestOutfitLiteralFree(unittest.TestCase):
     """
 
     LITERALS = ("\u548c\u670d", "\u6821\u670d", "\u5c45\u5bb6\u670d", "\u795e\u5200\u670d")  # 和服/校服/居家服/神刀服
-    FILES = ("tools/gate/dimension_check.py", "render_registry_check.py")
+    FILES = ("tools/gate/dimension_check.py", "tools/viewer/render_registry_check.py")
 
     def test_no_hardcoded_outfit_literal_in_code(self):
         import io, tokenize
@@ -4830,7 +4830,7 @@ class TestCheckDefaultsDerived(unittest.TestCase):
         "tools/part/parts_tab_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "tools/gate/v3d_check.py": ("max_parts", "千恋万花-朝武芳乃"),
         "variant_selection_check.py": ("max_parts", "千恋万花-朝武芳乃"),
-        "render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
+        "tools/viewer/render_registry_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "tools/gate/tab_insights_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "tools/gate/vmode_check.py": ("first_multi_outfit", "千恋万花-丛雨"),
         "viewer_a11y_check.py": ("first_multi_outfit", "千恋万花-丛雨"),

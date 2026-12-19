@@ -6,6 +6,12 @@
 `view_evidence/v2`：checks/check_meta 收归 manifest 顶层，view 内不再复制。
 `contact_index/v2`：有 `info.selfcheck` 引用的，`info.views` 必须缺省（几何只有一份）。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 
 VIEW_EVIDENCE_SCHEMA = "view_evidence/v2"
 SHOT_MANIFEST_SCHEMA = "shot_manifest/v2"

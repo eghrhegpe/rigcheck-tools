@@ -66,7 +66,7 @@ def main():
                 fail += 1; print("FAIL sha16 长度 %d" % len(ref))
 
     # ---- longest_run：两份旧体（floor / threshold 两个参数名）vs core.geom
-    o_floor = old("edge_diff.py", "longest_run")
+    o_floor = old("tools/viewer/edge_diff.py", "longest_run")
     o_thr = old("vrt_report.py", "longest_run")
     rng = np.random.default_rng(7)
     for _ in range(60):

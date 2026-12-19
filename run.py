@@ -2263,7 +2263,7 @@ def cmd_shots(a) -> int:
         rc, argv_used = _S.render_specs(spec_rows, str(outdir), a.size)
         r = type("R", (), {"returncode": rc})()
         _by = _S.render_token(argv_used)
-        print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 sheet.py spec 模式提供），"
+        print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 tools/viewer/sheet.py spec 模式提供），"
               "勿因此退回 legacy")
     else:
         r = run_blender(_script("shot_turnaround"), argv, keep=["POSE_MODE", "[WARN]", "ENV_HASH", "FRONT_OVERRIDE", "FRONT_AXIS_BAD"])
@@ -3441,7 +3441,7 @@ CHECKS = {
     "parts-tab":          ("tools/part/parts_tab_check.py", True, False),
     "dimension":          ("tools/gate/dimension_check.py", True, False),
     "vtabs-config":       ("vtabs_config_check.py", True, False),
-    "render-registry":    ("render_registry_check.py", True, False),
+    "render-registry":    ("tools/viewer/render_registry_check.py", True, False),
     "tab-insights":       ("tools/gate/tab_insights_check.py", True, False),
     "variant-selection":  ("variant/variant_selection_check.py", True, False),
     "variant-redesign":   ("variant/variant_redesign_check.py", True, False),

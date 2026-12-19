@@ -22,7 +22,7 @@
 
 产物：
   `{outdir}/tiles/{tag}_{state}_{view}.png`   单格
-  `{outdir}/{tag}_sheet.png`                  对照表（调 `sheet.py --mode index`，PIL 加标题）
+  `{outdir}/{tag}_sheet.png`                  对照表（调 `tools/viewer/sheet.py --mode index`，PIL 加标题）
   `{outdir}/{tag}_index.json`                 每格的状态/骨/角度/读数，可追溯
 """
 import json
@@ -546,7 +546,7 @@ def _sheet_python() -> str:
 
 
 def _run_sheet(index, out, tile_w, root, sheet_py):
-    """拼联系表：当前解释器有 PIL 时进程内直接调 sheet.py，避免每次起子进程。
+    """拼联系表：当前解释器有 PIL 时进程内直接调 tools/viewer/sheet.py，避免每次起子进程。
 
     2026-12 旧注释按当时 Blender 没 PIL 写了「只能系统 python 子进程」；本机 Blender
     5.2.5 自带 Python 3.13 + PIL 13 已实测可用，子进程每次 ~1.5s（含解释器探测
@@ -558,7 +558,7 @@ def _run_sheet(index, out, tile_w, root, sheet_py):
     try:
         if root not in sys.path:
             sys.path.insert(0, root)
-        import sheet as _sheet
+        from tools.viewer import sheet as _sheet
     except Exception as e:               # 无 PIL / 导入失败 → 老路径子进程
         print("VIEWS  SHEET inproc unavailable（%s: %s），改走子进程"
               % (type(e).__name__, e), file=sys.stderr)
@@ -910,13 +910,13 @@ def main(argv=None) -> int:
     print("INDEX %s（%d 状态 × %d 视角）" % (idx, len(doc["rows"]), len(views)))
     if "no-sheet" not in o:
         sheet = os.path.join(outdir, "%s_sheet.png" % tag)
-        # 2026-12-17：bind_views.py 分层到 bind/ 后 HERE=.../bind，sheet.py 在仓库根；
+        # 2026-12-17：bind_views.py 分层到 bind/ 后 HERE=.../bind，tools/viewer/sheet.py 在仓库根；
         # 旧路径找不到文件 rc=2，只打 WARN 仍 return 0 —— 流程账上「有图」，实际
         # flow_sheet.png 从未生成（莲 work4 实测）。按仓库根解析，并把「无任何表产物」判失败。
         _root = os.path.dirname(HERE)
-        _sheet_py = os.path.join(_root, "sheet.py")
+        _sheet_py = os.path.join(_root, "tools/viewer/sheet.py")
         if not os.path.exists(_sheet_py):
-            _sheet_py = os.path.join(HERE, "sheet.py")
+            _sheet_py = os.path.join(HERE, "tools/viewer/sheet.py")
         # 右栏卡片：抬头行 + RIG 读数；有 PIL 时进程内拼表，无 PIL 回退子进程
         rc = _run_sheet(idx, sheet, rw, _root, _sheet_py)
         _have = os.path.exists(sheet)
@@ -926,7 +926,7 @@ def main(argv=None) -> int:
         else:
             _pages = [sheet]
         if rc != 0 or not _pages:
-            print("WARN sheet.py index 失败 rc=%d，且无表产物（单格图仍在 %s）" % (rc, outdir),
+            print("WARN tools/viewer/sheet.py index 失败 rc=%d，且无表产物（单格图仍在 %s）" % (rc, outdir),
                   file=sys.stderr)
             _sheet_fail = True
         else:

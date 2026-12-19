@@ -31,7 +31,7 @@ from core.view_cam import aim_at  # noqa: E402
 from paths_hash import file_digest, bytes_digest  # noqa: E402  摘要唯一实现
 
 import numpy as np
-from schema_constants import RENDER_MANIFEST_SCHEMA_REV
+from tools.viewer.schema_constants import RENDER_MANIFEST_SCHEMA_REV
 
 try:                                  # 纯判据（iou/mirror/网格）要能在系统 python 里单测
     import bpy

@@ -1,11 +1,17 @@
-"""hilite_render.py — 不能用 GUI 时：把可疑顶点涂色，用正交相机渲染前/后/侧三张
+"""tools/viewer/hilite_render.py — 不能用 GUI 时：把可疑顶点涂色，用正交相机渲染前/后/侧三张
 
-    blender -b asset.blend -P hilite_render.py -- --outdir _rigcheck/reports --tag hilite [--front-axis +Y]
+    blender -b asset.blend -P tools/viewer/hilite_render.py -- --outdir _rigcheck/reports --tag hilite [--front-axis +Y]
 
 红 = 主导骨 hand.* 且离骨轴 >80mm；蓝 = 主导骨 thigh.* 且离骨轴 >80mm。
 Workbench 引擎 + MATERIAL 颜色（取材质 viewport 色），不需要灯光，几秒出图。
 正面轴按骨架自动判（facing.py，docs/125），--front-axis 可强制，判不出回退 -Y。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import sys
 
 import bpy

@@ -1,6 +1,6 @@
 """edge_diff 单测：横向/纵向平移、局部缩窄、单行尖峰。"""
 import numpy as np
-from edge_diff import compare_masks, row_edges, aggregate_views, floor_for, band_fg
+from tools.viewer.edge_diff import compare_masks, row_edges, aggregate_views, floor_for, band_fg
 
 
 def _rect(h=200, w=200, y0=50, y1=150, x0=60, x1=140):

@@ -3,7 +3,7 @@
 
 为什么另起一个：之前的出图脚本一次只渲一张、机位随手改，参数一多就没法横向比。
 这里把所有配置塞进一份清单，机位/灯光/分辨率统一，陷腿顶点用红方块标出来，
-文件名带配置名与帧号，拼图交给 sheet.py。
+文件名带配置名与帧号，拼图交给 tools/viewer/sheet.py。
 
     blender -b --factory-startup -P render_matrix.py -- manifest.json <outdir> [step=3]
 

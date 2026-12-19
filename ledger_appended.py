@@ -876,7 +876,7 @@ def apply(T):
                                  "digest": ("WFIX ", "Saved|"), "entry": None,
                                  "purpose": "权重修复落盘：归一化+拉普拉斯平滑（保 top4），写新 blend（ADR §二十.51）"}
 
-    T["stretch_view"] = {"file": "stretch_view.py", "runner": "blender_file",
+    T["stretch_view"] = {"file": "tools/viewer/stretch_view.py", "runner": "blender_file",
                               "digest": ("FOCUS", "Saved"),
                               "entry": None,
                               "purpose": "按判定格出拉伸图（只动一根骨、顶点按最大边比上色），让图与判词对齐（ADR §二十.38）"}
@@ -1003,7 +1003,7 @@ def apply(T):
     T["shell_list_audit"] = {"file": "shell/shell_list_audit.py", "runner": "py", "digest": None, "entry": None,
                                 "purpose": "核「壳清单」与源 OBJ 是否同源，并复核 P1/P2/P5。"}
 
-    T["apply_align_card"] = {"file": "apply_align_card.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["apply_align_card"] = {"file": "tools/viewer/apply_align_card.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                 "purpose": "把 align-workbench 导出的卡落到 Blender（通用版）。"}
 
     T["arm_mirror_fix"] = {"file": "tools/rig/arm_mirror_fix.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1054,8 +1054,8 @@ def apply(T):
     T["deliver_snapshot"] = {"file": "deliver/deliver_snapshot.py", "runner": "py", "digest": ("SNAPSHOT",), "entry": None,
                                 "purpose": "deliver 四环读数现状快照：改 deliver 前钉基线，改完 --check 判零漂移"}
 
-    T["sheet_usage"] = {"file": "sheet_usage.py", "runner": "py", "digest": ("台账",), "entry": None,
-                             "purpose": "拼图版式用量台账汇总：按 caller 数 sheet.py 出了多少张（频率不再靠数文件）"}
+    T["sheet_usage"] = {"file": "tools/viewer/sheet_usage.py", "runner": "py", "digest": ("台账",), "entry": None,
+                             "purpose": "拼图版式用量台账汇总：按 caller 数 tools/viewer/sheet.py 出了多少张（频率不再靠数文件）"}
 
     T["deliver_shots_audit"] = {"file": "deliver/deliver_shots_audit.py", "runner": "py", "digest": ("交付现状图",), "entry": None,
                                    "purpose": "交付现状图体检：contact sha / 账 / asset.json 三方对得上（补 shot_audit 扫不到的那块）"}
@@ -1129,7 +1129,7 @@ def apply(T):
     T["stress_shot"] = {"file": "pose/pose_stress_shot.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "极限姿态特写：把 walk 循环换不出来的破绽用深折姿态逼出来"}
 
-    T["suspect_render"] = {"file": "suspect_render.py", "runner": "py", "digest": None, "entry": None,
+    T["suspect_render"] = {"file": "tools/viewer/suspect_render.py", "runner": "py", "digest": None, "entry": None,
                               "purpose": "可疑件定位渲染：把拓扑缺陷投影成图，供人目检/圈选局部重试"}
 
     T["skirt_collide"] = {"file": "skirt/skirt_collide.py", "runner": "blender_script", "digest": None, "entry": "raw",

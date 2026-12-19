@@ -12,6 +12,12 @@ gasset.value == 目标资产（= fetch 已回 + 深链已选中 + renderHome 已
 依赖 websockets（本机已装）；缺了就提示，不强塞进 stdlib 编排器。
     python _rigcheck/home_shot.py --asset 千恋万花-丛雨 [--out x.png] [--tab overview]
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import asyncio
 import os, sys, time, json, argparse
 from urllib.parse import quote

@@ -7,7 +7,7 @@ import numpy as np
 
 import baseline_store as B
 from view import view_selfcheck as V
-import edge_diff as E
+from tools.viewer import edge_diff as E
 __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
 

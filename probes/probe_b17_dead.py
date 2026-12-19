@@ -6,7 +6,7 @@ Blender 起：`-b --factory-startup -P probe_b17_dead.py`
    同时算出"死代码那套口径"（hairB_04 权重最大）会挑哪个——必须不同，
    否则"死代码是被换掉的旧口径"这个说法就是编的。
 ② `hair_pen_shot.main`：删的是 `return 0` 之后的 28 行，用 AST 不可达性断言，
-   并确认拼表仍走 make_pen_sheet.py（子进程），不是那 28 行。
+   并确认拼表仍走 tools/viewer/make_pen_sheet.py（子进程），不是那 28 行。
 """
 import os as _rc_os, sys as _rc_sys  # noqa: E402  run_capture 引导：确保 _rigcheck 在 sys.path
 _rc_sys.path.insert(0, _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))  # noqa: E402
@@ -122,8 +122,8 @@ mainfn = next(x for x in ast.walk(t) if isinstance(x, ast.FunctionDef) and x.nam
 rets = [i for i, b in enumerate(mainfn.body) if isinstance(b, (ast.Return, ast.Raise))]
 chk("pen.no_dead_after_return", rets and rets[-1] == len(mainfn.body) - 1,
     "return at %r of %d stmts" % (rets, len(mainfn.body)))
-chk("pen.sheet_via_helper", "make_pen_sheet.py" in s and os.path.exists(
-    os.path.join(HERE, "make_pen_sheet.py")), "拼表仍走 helper")
+chk("pen.sheet_via_helper", "tools/viewer/make_pen_sheet.py" in s and os.path.exists(
+    os.path.join(HERE, "tools/viewer/make_pen_sheet.py")), "拼表仍走 helper")
 chk("pen.no_pil_left", "ImageFont" not in s, "内联 PIL 拼表已无残留")
 
 print("FAILS %d / %d" % (len(fail), n))

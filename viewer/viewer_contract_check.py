@@ -2,7 +2,7 @@
 
 为什么要有这个：run.py 的 doctor/viewer_ai_contract 只证明「清单与源码对得上」，
 证明不了「清单在页面里真的找得到」「?pose= 真的会选中姿态」「超线边表真的有文本」。
-这三条只能拿真浏览器验——本机有 Edge，走 CDP（同 home_shot.py 那条已跑通的路由，
+这三条只能拿真浏览器验——本机有 Edge，走 CDP（同 tools/viewer/home_shot.py 那条已跑通的路由，
 Edge 的 --screenshot flag 对 SPA 首页是实测死路，见 docs/150）。
 
 验什么（五条）：

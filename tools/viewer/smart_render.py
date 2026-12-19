@@ -1,4 +1,4 @@
-"""smart_render.py — ARP AI 三视图渲染器（smart_metarig 流程第 1 步）
+"""tools/viewer/smart_render.py — ARP AI 三视图渲染器（smart_metarig 流程第 1 步）
 
 对生成件网格按 ARP `_screenshot_char`（auto_rig_smart.py:2933）的相机公式
 出 front/side/top 三张 256×256 正交 JPG + bbox.json，供 smart_joints.py
@@ -10,12 +10,18 @@
   ortho_scale = 面内最长边 × margin(1.05)。
 
 跑法（blender 5.2，--factory-startup）：
-  blender -b --factory-startup -P _rigcheck\\smart_render.py -- \
+  blender -b --factory-startup -P _rigcheck\\tools/viewer/smart_render.py -- \
       --in <obj> --outdir <绝对路径> [--weld 0.0001] [--yaw 180]
 --yaw 180 = 导入后按 stageA 惯例转正（rx90,rz90，角色面朝 +Y），
 再绕 Z 转 180° 面朝 -Y 供 ARP 推理；joints.json 输出 ARP 帧坐标，
 smart_metarig.py 负责转回 stageA 帧。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import bpy
 import json
 import math
@@ -36,7 +42,7 @@ def _req(name):
     """取必需参数；漏参给用法提示后以 rc=2 退出（R38-F55：argv.index 漏参原本抛
     ValueError 裸 traceback，Blender 下打印全堆栈、退出码也不是约定的 2）。"""
     if name not in argv:
-        print(f"用法：blender -b --factory-startup -P smart_render.py -- "
+        print(f"用法：blender -b --factory-startup -P tools/viewer/smart_render.py -- "
               f"--in <obj|glb> --outdir <绝对路径> [--weld 0.0001] [--yaw 180]")
         print(f"缺必需参数 {name}")
         sys.exit(2)

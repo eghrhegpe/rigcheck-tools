@@ -31,7 +31,6 @@ anim/anim_rtt_tripo.py
 anim/anim_shots.py
 anim/anim_verdict.py
 anim/anim_walkgen.py
-apply_align_card.py
 archive.py
 asset/asset_contract.py
 asset/asset_index.py
@@ -119,7 +118,6 @@ cloth/cloth_bake_cluster.py
 cloth/cloth_bake_layers.py
 cloth/cloth_bake_ssd.py
 cloth/cloth_sim.py
-composite_verdict.py
 coverage_lian.py
 criteria.py
 critique_log.py
@@ -172,10 +170,7 @@ diagnostics/probes/unbound_scan.py
 diagnostics/probes/v8_hit_target_probe.py
 diagnostics/probes/viewing_conditions.py
 dojo.py
-dojo_render.py
 e1_synthetic_test.py
-edge_diff.py
-edge_metrics.py
 export_assert.py
 eye/eye_diag.py
 eye/eye_diag_core.py
@@ -188,7 +183,6 @@ fastast.py
 file_dedup.py
 fix_obj_yup.py
 flowcheck.py
-framing_rev.py
 freeze_prune.py
 fsmemo.py
 fuzz_baseline.py
@@ -267,8 +261,6 @@ head/head_split.py
 head/head_split_scan.py
 head/head_synth.py
 heat_dump.py
-hilite_render.py
-home_shot.py
 ik/ik_accept.py
 ik/ik_cross_audit.py
 ik/ik_edge_field.py
@@ -335,7 +327,6 @@ infrastructure/reports/goal_ledger.py
 infrastructure/reports/reportlib.py
 input_provenance.py
 intake_watch.py
-jobs.py
 joint_loops.py
 joint_prior.py
 joints_from_skeleton_core.py
@@ -348,7 +339,6 @@ limb_geom.py
 limits.py
 long_shell_chain.py
 magnitude.py
-make_pen_sheet.py
 manifest.py
 mcp_serve.py
 measure_metrics.py
@@ -486,7 +476,6 @@ ref/ref_static_check.py
 registry.py
 relocate_paths.py
 render_common.py
-render_registry_check.py
 rewrite_manifest_paths.py
 rewrite_stored_paths.py
 rig/rig_add_island_bones.py
@@ -556,7 +545,6 @@ rigfit.py
 riglib.py
 run.py
 saliency.py
-schema_constants.py
 seam/seam_audit.py
 seam/seam_band_probe.py
 seam/seam_bone_audit.py
@@ -574,8 +562,6 @@ section/section_grid.py
 section/section_matrix.py
 section/section_snapshot.py
 self_intersect.py
-sheet.py
-sheet_usage.py
 shell/shell_bbox_match.py
 shell/shell_groups.py
 shell/shell_key.py
@@ -606,7 +592,6 @@ shot/shot_shadow.py
 shot/shot_ssim.py
 shot/shot_track.py
 shot/shot_turnaround.py
-shot_root.py
 shotlib.py
 si_cluster.py
 si_split.py
@@ -767,7 +752,6 @@ skirt/skirt_weight_trim.py
 skirt/skirt_wpattern.py
 skirt/skirt_zero_cross.py
 slots.py
-smart_render.py
 source_scan.py
 spec.py
 split/split_atlas.py
@@ -784,9 +768,7 @@ spring/spring_inject.py
 spring/spring_probe.py
 status_scan.py
 status_schema.py
-stretch_view.py
 subcommands.py
-suspect_render.py
 testkit.py
 tex/tex_audit.py
 tex/tex_link.py
@@ -898,15 +880,33 @@ tools/uv/salvage_triage.py
 tools/uv/uvmap_backfill.py
 tools/uv/xatlas_pack.py
 tools/uv/xatlas_quad.py
+tools/viewer/apply_align_card.py
+tools/viewer/composite_verdict.py
+tools/viewer/dojo_render.py
+tools/viewer/edge_diff.py
+tools/viewer/edge_metrics.py
+tools/viewer/framing_rev.py
+tools/viewer/hilite_render.py
+tools/viewer/home_shot.py
 tools/viewer/inspect_koharu.py
+tools/viewer/jobs.py
 tools/viewer/loc_budget.py
+tools/viewer/make_pen_sheet.py
 tools/viewer/preflight.py
 tools/viewer/redraw_candidates.py
 tools/viewer/render_matrix.py
 tools/viewer/render_ortho_views.py
 tools/viewer/render_poke.py
+tools/viewer/render_registry_check.py
 tools/viewer/ruler_compare.py
+tools/viewer/schema_constants.py
+tools/viewer/sheet.py
+tools/viewer/sheet_usage.py
+tools/viewer/shot_root.py
 tools/viewer/shots_compare.py
+tools/viewer/smart_render.py
+tools/viewer/stretch_view.py
+tools/viewer/suspect_render.py
 tools/viewer/turntable_render.py
 tools/viewer/vrt_calib.py
 tools/weight/clearance_apply.py

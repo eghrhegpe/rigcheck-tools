@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proc_io import json_sha16, read_json, write_json  # noqa: E402
 from view.view_io import resolve_views as _resolve_views  # noqa: E402  底层：认视角
 from image_metrics import load_mask as _load_mask, far_component_signatures as _far_sigs  # noqa: E402
-import edge_diff as E  # noqa: E402
+from tools.viewer import edge_diff as E  # noqa: E402
 
 
 def stable_hash(payload: dict, nd: int = 4) -> str:

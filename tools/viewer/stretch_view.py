@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""stretch_view.py — 按「判定格」出一张拉伸图：只动一根骨，顶点按最大边拉伸比上色
+"""tools/viewer/stretch_view.py — 按「判定格」出一张拉伸图：只动一根骨，顶点按最大边拉伸比上色
 
-    blender -b x.blend --python stretch_view.py -- --bone DEF-spine.002 --deg 70         [--focus body] [--out DIR] [--tag 名字] [--scale 0.34]
+    blender -b x.blend --python tools/viewer/stretch_view.py -- --bone DEF-spine.002 --deg 70         [--focus body] [--out DIR] [--tag 名字] [--scale 0.34]
 
 为什么要有（ADR-009 §二十.38）：闸门判红时 `_auto_section` 会切面图，但判绿/WARN 时
 **一张图都没有**；而这次「假绿」正是绿在没有图的时候——判词看的那一行（max 9.45×、
@@ -11,6 +11,12 @@ p99.9 1.77×）是一小片腕背，躯干整片 2.95× 根本没出镜。这个
 对比既有工具：`limb_probe` 是单骨段静息|摆后|差异三联（按骨段取景、只渲不判）；
 `_auto_section` 是 FAIL 才出的切面；`heat_figs` 是权重分布。这里补的是「当前格 × 拉伸」。
 """
+# path bootstrap: repo root + script dir (moved into tools/viewer)
+import os as _rc_os, sys as _rc_sys  # noqa: E402
+_rc_ROOT = _rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.dirname(_rc_os.path.abspath(__file__))))
+for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
+    if _rc_p not in _rc_sys.path:
+        _rc_sys.path.insert(0, _rc_p)
 import bpy
 import os
 import sys

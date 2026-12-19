@@ -40,7 +40,7 @@ HOLE_MIN_PX = 100    # 剪影内「看得出」的透光洞下限（像素）
 # 取景版本：shot_turnaround 是**正交相机**、ortho_scale = 最大跨度的 1.15 倍 → 画高占比 ≈87%。
 # 改 margin / 改投影方式都会让剪影读数不可比，所以读数必须带 rev 冻结。
 try:
-    from framing_rev import FRAMING_REV, ORTHO_MARGIN
+    from tools.viewer.framing_rev import FRAMING_REV, ORTHO_MARGIN
 except Exception:                     # 单文件搬运时不带模块也能跑
     FRAMING_REV, ORTHO_MARGIN = "v1-ortho-1.15", 1.15
 
