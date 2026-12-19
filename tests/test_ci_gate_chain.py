@@ -8,7 +8,7 @@
 
 用法: python3 tests/test_ci_gate_chain.py
 """
-import os
+import re
 import sys
 from pathlib import Path
 
@@ -104,6 +104,23 @@ def main():
             or judge.get("env", {}).get("CHECKS_RESULT") != "${{ needs.gate-checks.result }}"
             or judge.get("continue-on-error")):
         fails.append("required gate 未强制核对三分片覆盖及两路结果")
+    # 查实际命令而不是注释；路径从 workflow 读，搬家不必再改测试里的路径副本。
+    for label, step, prefix, mode in (
+        ("浏览器冒烟", next(s for s in jobs["gate-checks"]["steps"] if s.get("id") == "g01"),
+         r"^ *python main/_rigcheck/", "--boot-only"),
+        ("浏览器夹具", next(s for s in jobs["gate-checks"]["steps"] if s.get("id") == "g02"),
+         r"^ *python main/_rigcheck/", "--fixture"),
+        ("绑前自测", next((s for s in jobs["bpy-bind"]["steps"]
+                         if s.get("name", "").startswith("绑前闸门自测")), {}),
+         r"^ *\(cd main/_rigcheck && python -W ignore ", None),
+    ):
+        call = re.search(prefix + r"([\w/.-]+\.py)(?=[ )])([^\n]*)", step.get("run", ""), re.M)
+        if not call:
+            fails.append(f"{label} 缺少 Python 入口命令")
+        elif not (HERE / call[1]).is_file():
+            fails.append(f"{label} 指向不存在的脚本：{call[1]}")
+        elif mode and mode not in call[2].split():
+            fails.append(f"{label} 缺参数：{mode}")
     gsteps = jobs["gate-checks"]["steps"]
     gated = [s for s in gsteps if str(s.get("id", "")).startswith("g")]
     if {s["id"] for s in gated} != {f"g{n:02d}" for n in range(1, 25)}:

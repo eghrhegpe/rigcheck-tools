@@ -18,8 +18,8 @@ Edge 的 --screenshot flag 对 SPA 首页是实测死路，见 docs/150）。
    （图真取得到，不是碎链）、点表行真的切换选中读数。三块是进页才渲染的生成式 DOM，
    所以从第 1 条的 defect 页并集里摘出来单独查，不算「缺失」。
 
-    python _rigcheck/viewer_contract_check.py            # 打印报告，退出码 1 = 不通过
-    python _rigcheck/viewer_contract_check.py --json out.json
+    python _rigcheck/viewer/viewer_contract_check.py            # 打印报告，退出码 1 = 不通过
+    python _rigcheck/viewer/viewer_contract_check.py --json out.json
 """
 import argparse
 import asyncio
