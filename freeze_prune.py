@@ -34,8 +34,11 @@ ROOT = HERE.parent
 
 
 def _module(name: str):
+    import importlib
     sys.path.insert(0, str(HERE))
-    return __import__(name)
+    if (HERE / "infrastructure" / "ci" / f"{name}.py").exists():
+        return importlib.import_module(f"infrastructure.ci.{name}")
+    return importlib.import_module(name)
 
 
 def _check_readout():
@@ -63,8 +66,8 @@ def _check_scripts():
 # (键, baseline 文件名, 变量名, 取缺项的函数)
 LISTS = [
     ("readout", "readout_fp_baseline.py", "FROZEN_FILES", _check_readout),
-    ("reports_root", "reports_root_baseline.py", "FROZEN", _check_reports_root),
-    ("scripts", "scripts_root_baseline.py", "FROZEN", _check_scripts),
+    ("reports_root", "infrastructure/ci/reports_root_baseline.py", "FROZEN", _check_reports_root),
+    ("scripts", "infrastructure/ci/scripts_root_baseline.py", "FROZEN", _check_scripts),
 ]
 
 

@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import toollint_rules as T
+from infrastructure.lint import toollint_rules as T
 
 
 class JsonInlineDump(unittest.TestCase):

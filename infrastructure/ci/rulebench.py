@@ -16,7 +16,7 @@
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, write_json, run_capture, git_argv, py_argv  # noqa: E402
 
 import ast
@@ -26,7 +26,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+# 从 `_rigcheck/infrastructure/ci/` 回到工具仓根；ROOT 是包住工具仓的主仓根（docs 在其下）。
+HERE = Path(__file__).resolve().parents[2]
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
@@ -99,19 +100,19 @@ NO_CONTROL = {
 }
 
 BASELINES = [
-    ("scripts_root_baseline", "FROZEN", "根级脚本名单"),
+    ("infrastructure.ci.scripts_root_baseline", "FROZEN", "根级脚本名单"),
     ("name_lint_baseline", "FROZEN", "写死名字允许次数"),
     ("toollint_rules_baseline", "STOCK", "规则存量豁免"),
-    ("reports_root_baseline", "FROZEN", "reports 根级散件"),
-    ("reports_root_baseline", "RUNTIME_OUT", "运行时产物（缺席正常）"),
+    ("infrastructure.ci.reports_root_baseline", "FROZEN", "reports 根级散件"),
+    ("infrastructure.ci.reports_root_baseline", "RUNTIME_OUT", "运行时产物（缺席正常）"),
     ("readout_abs_baseline", "FROZEN", "读数绝对路径豁免"),
     ("readout_fp_baseline", "FROZEN_FILES", "读数指纹名单"),
-    ("open_ww_baseline", "FROZEN", "open() 裸用（按文件计数，只拦增量）"),
+    ("infrastructure.ci.open_ww_baseline", "FROZEN", "open() 裸用（按文件计数，只拦增量）"),
     ("json_atomic_baseline", "FROZEN", "json.dump 内联裸 open（按文件计数）"),
-    ("except_pass_baseline", "FROZEN", "except …: pass（按文件计数）"),
+    ("infrastructure.ci.except_pass_baseline", "FROZEN", "except …: pass（按文件计数）"),
     ("open_encoding_baseline", "FROZEN", "文本 open 无 encoding（按文件计数）"),
-    ("mixed_return_baseline", "FROZEN", "裸 return 与返回值混用（按文件计数）"),
-    ("exit_library_baseline", "FROZEN", "库模块里 sys.exit/input（按文件计数）"),
+    ("infrastructure.ci.mixed_return_baseline", "FROZEN", "裸 return 与返回值混用（按文件计数）"),
+    ("infrastructure.ci.exit_library_baseline", "FROZEN", "库模块里 sys.exit/input（按文件计数）"),
 ]
 
 
@@ -211,7 +212,8 @@ def rules_from_source() -> list[str]:
 
 
 def size_of(modname: str, attr: str):
-    mod = __import__(modname)
+    import importlib
+    mod = importlib.import_module(modname)
     obj = getattr(mod, attr, None)
     if obj is None:
         return None
@@ -314,15 +316,17 @@ def main(argv) -> int:
     total_now = total_then = 0
     for mod, attr, why in BASELINES:
         now = size_of(mod, attr)
-        then = first_commit_size(f"{mod}.py", attr)
+        short = mod.rsplit(".", 1)[-1]
+        # 历史首版都在根目录；用短文件名回溯首次提交，避免把搬迁日误当首建日。
+        then = first_commit_size(f"{short}.py", attr)
         if now is None:
-            print(f"  · {mod}.{attr:<13} 读不到（{why}）")
+            print(f"  · {short}.{attr:<13} 读不到（{why}）")
             continue
         total_now += now
         total_then += then or 0
         delta = now - (then or 0)
         flag = "+" if delta > 0 else ""
-        print(f"  · {mod}.{attr:<13} {now:5d} / {str(then):>5} / {flag}{delta:<5}  {why}")
+        print(f"  · {short}.{attr:<13} {now:5d} / {str(then):>5} / {flag}{delta:<5}  {why}")
     print(f"  合计豁免 {total_now} 条（首版 {total_then}，净增 {total_now - total_then:+d}）")
 
     bad = bool(uncovered or missing_file or cov_bad)

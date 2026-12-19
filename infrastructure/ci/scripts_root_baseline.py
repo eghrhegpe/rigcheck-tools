@@ -143,7 +143,6 @@ FROZEN = frozenset(
     "relocate_paths",
     "render_common",
     "render_registry_check",
-    "reports_root_baseline",
     "rig_anatomy",
     "rig_families",
     "rig_fixup",
@@ -155,7 +154,6 @@ FROZEN = frozenset(
     "run",
     "g1gate",
     "samecheck",
-    "scripts_root_baseline",
     "seam_slip",
     "selfint_peek",
     "shot_turnaround",
@@ -208,7 +206,8 @@ FROZEN = frozenset(
 # 另落 `reports/checks/tools_register_log.jsonl`。
 # 手改字面量仍是主路径（存量 100+ 条就不适合挪到旁路了）。
 def _extra_frozen() -> frozenset:
-    p = Path(__file__).with_name("scripts_root_added.txt")
+    # 旁路文件仍在工具仓根（从 infrastructure/ci/ 上溯 2 层）。
+    p = Path(__file__).resolve().parents[2] / "scripts_root_added.txt"
     try:
         lines = p.read_text(encoding="utf-8").splitlines()
     except OSError:

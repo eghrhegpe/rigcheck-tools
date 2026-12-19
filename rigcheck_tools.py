@@ -475,7 +475,7 @@ TOOLS = {
                 "（ModuleNotFoundError / ImportError / SyntaxError）。",
     "purpose": "启动冒烟：每个登记脚本空参跑一次，只判「起不起来」。"},
     "testrun": {
-        "file": "testrun.py", "runner": "python", "digest": ("TESTRUN ", "PASS_INLINE", "NOTEST "),
+        "file": "infrastructure/ci/testrun.py", "runner": "python", "digest": ("TESTRUN ", "PASS_INLINE", "NOTEST "),
         "doc": "1203",
         "what": "全仓测试统一入口：unittest / pytest 裸 assert / 无守卫脚本式三种跑法；"
                 "--fast 跳慢测、--known-fails 只红新增",

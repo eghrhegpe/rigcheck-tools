@@ -108,7 +108,7 @@ def liveness(rows: list[dict], days: int = 60, age_fn=None) -> list[dict]:
       4. 测试点名（test_*.py 里的字面量，含 --python 调用）
       5. 新鲜度：60 天内改过 → 不判死（今天的活儿不叫死件）
     """
-    base = (HERE / "scripts_root_baseline.py").read_text(encoding="utf-8", errors="ignore")
+    base = (HERE / "infrastructure" / "ci" / "scripts_root_baseline.py").read_text(encoding="utf-8", errors="ignore")
     tlb = (HERE / "toollint_rules_baseline.py").read_text(encoding="utf-8", errors="ignore")
     from rigcheck_tools import TOOLS
     entries = {v["file"] for v in TOOLS.values()}

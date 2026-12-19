@@ -44,7 +44,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+# 从 `_rigcheck/infrastructure/ci/` 回到工具仓根。
+ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "reports" / "testrun_baseline.json"
 NOTEST_BASELINE = ROOT / "testrun_notest_baseline.txt"
 

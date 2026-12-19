@@ -378,6 +378,10 @@ infrastructure/ci/open_ww_baseline.py
 infrastructure/ci/precommit_paths.py
 infrastructure/ci/prune_compat_links.py
 infrastructure/ci/repo_hygiene.py
+infrastructure/ci/reports_root_baseline.py
+infrastructure/ci/rulebench.py
+infrastructure/ci/scripts_root_baseline.py
+infrastructure/ci/testrun.py
 infrastructure/docs/claim_ledger.py
 infrastructure/docs/claim_scope.py
 infrastructure/docs/doc_scale.py
@@ -393,6 +397,7 @@ infrastructure/lint/dupfunc_scan.py
 infrastructure/lint/samename_scan.py
 infrastructure/lint/style_census.py
 infrastructure/lint/term_lint.py
+infrastructure/lint/toollint_rules.py
 infrastructure/reports/criteria_audit.py
 input_provenance.py
 inspect_koharu.py
@@ -614,7 +619,6 @@ repack_scale_probe.py
 repair_router.py
 repair_run.py
 reportlib.py
-reports_root_baseline.py
 repose.py
 response_core.py
 response_probe.py
@@ -654,7 +658,6 @@ rigfit.py
 riglib.py
 rtt_tripo.py
 rule_contract.py
-rulebench.py
 ruler_compare.py
 run.py
 runtime_accept.py
@@ -662,7 +665,6 @@ saliency.py
 salvage_triage.py
 samecheck.py
 schema_constants.py
-scripts_root_baseline.py
 seam/seam_audit.py
 seam/seam_band_probe.py
 seam/seam_bone_audit.py
@@ -929,7 +931,6 @@ tab_insights_check.py
 target_pick.py
 tear_pred.py
 testkit.py
-testrun.py
 tex_audit.py
 tex_link.py
 tex_normalize.py
@@ -942,7 +943,6 @@ texture_transfer.py
 thigh_release.py
 tool_registry.py
 toollint.py
-toollint_rules.py
 toollint_rules_baseline.py
 topo_flow.py
 topo_gate.py

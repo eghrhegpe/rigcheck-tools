@@ -3,7 +3,7 @@ import sys, tempfile, unittest
 from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
-import toollint_rules as T
+from infrastructure.lint import toollint_rules as T
 
 
 class ExitInLibrary(unittest.TestCase):

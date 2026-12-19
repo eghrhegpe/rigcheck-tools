@@ -12,6 +12,12 @@
 - **豁免要能解释为什么** —— 白名单要写理由，不是「先关掉」。
 """
 
+import os as _os, sys as _sys
+# 从 `_rigcheck/infrastructure/lint/` 回到工具仓根，再导入根级公共层。
+_TOOL_ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+if _TOOL_ROOT not in _sys.path:
+    _sys.path.insert(0, _TOOL_ROOT)
+
 import ast
 import fastast
 import json
@@ -19,8 +25,6 @@ import os
 import re
 from pathlib import Path
 
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from proc_io import read_json  # noqa: E402
 from core.astscan import exit_call_name, main_guard_ids, unreachable_after_stop  # noqa: E402
 from rigcheck_util import asset_dir_candidates  # 账本搬家：规则 23 跨候选根枚举（2026-12-03）

@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
-import testrun as T  # noqa: E402
+from infrastructure.ci import testrun as T  # noqa: E402
 
 
 def _mk(td, name, body):
@@ -155,7 +155,7 @@ class HelpText(unittest.TestCase):
 
     def test_help_exits_zero(self):
         import subprocess
-        r = subprocess.run([sys.executable, str(HERE / "testrun.py"), "--help"],
+        r = subprocess.run([sys.executable, str(HERE / "infrastructure" / "ci" / "testrun.py"), "--help"],
                            capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, r.stderr[-500:])

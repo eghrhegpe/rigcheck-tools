@@ -1711,7 +1711,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     # ---- F2：CDP 脚本写死的 reports/ 根级产物必须在冻结名单里（否跑一次规则 14 就红）----
     def test_reports_root_baseline_covers_cdp_outputs(self):
         import re
-        import reports_root_baseline as rb
+        from infrastructure.ci import reports_root_baseline as rb
         pat = re.compile(r'os\.path\.join\(\s*HERE\s*,\s*"reports"\s*,\s*"([^"]*)"\s*([+,)])')
         lits, prefs = set(), set()
         for py in sorted(HERE.glob("*.py")):
@@ -2836,7 +2836,7 @@ class TestStatePrimitives(unittest.TestCase):
             self.assertNotIn("schema", d2, "外科改必须保持最小 diff，不引入 schema 键")
 
     def test_silent_broad_except_rule_counts_only_silent_swallows(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         with tempfile.TemporaryDirectory() as d:
             Path(d, "bad.py").write_text(
                 "try:\n    x = 1\nexcept Exception:\n    pass\ntry:\n    y = 2\nexcept:\n    continue\n",
@@ -4571,7 +4571,7 @@ class TestHardcodedAssetName(unittest.TestCase):
         return tmp
 
     def test_code_literal_is_flagged(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "foo.py").write_text(
             'X = "千恋万花-丛雨/绑定成品/a.glb"\nY = "丛雨"\n', encoding="utf-8")
@@ -4581,7 +4581,7 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_docstring_and_help_text_are_not(self):
         """说明文案里的例子（`help="资产目录名，如 千恋万花-丛雨"`）是写给人看的，不算耦合。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "bar.py").write_text(
             '"""丛雨那条线的历史：丛雨 2026-12-02 起 gen 全挂服装名。"""\n'
@@ -4592,7 +4592,7 @@ class TestHardcodedAssetName(unittest.TestCase):
         self.assertEqual(tr.check_hardcoded_asset_name(tmp), [])
 
     def test_whitelist_test_files_baselines_and_name_ok(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         tmp = self._tree()
         (tmp / "test_x.py").write_text('A = "千恋万花-丛雨"\n', encoding="utf-8")
         (tmp / "readout_fp_baseline.py").write_text('F = ["千恋万花-丛雨"]\n', encoding="utf-8")
@@ -4602,7 +4602,7 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_no_snapshot_means_skip_not_red(self):
         """拿不到 status.json 时判据无从谈起——跳过，不误红（工具仓单独 checkout 场景）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         import tempfile
         tmp = Path(tempfile.mkdtemp())
         (tmp / "foo.py").write_text('X = "千恋万花-丛雨"\n', encoding="utf-8")
@@ -4618,14 +4618,14 @@ class TestHardcodedAssetName(unittest.TestCase):
 
     def test_freeze_is_by_literal_not_by_count(self):
         """数据改名让**同一行**多匹配一个名字 → 不许报新增（这是按总数冻结的假红）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         frozen = {"a.py": {"参考（旧注：和服 指反）": 1}}
         hits = [("a.py", 7, "和服", "参考（旧注：和服 指反）")]
         self.assertEqual(tr.name_lint_verdict(hits, frozen), ([], []))
 
     def test_same_literal_twice_counts(self):
         """同一条字面量多写一遍 = 新增（冻结的是次数，不是「这个文件里出现过」）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         frozen = {"a.py": {"千恋万花-丛雨/绑定成品/x.glb": 1}}
         hits = [("a.py", 7, "丛雨", "千恋万花-丛雨/绑定成品/x.glb"),
                 ("a.py", 9, "丛雨", "千恋万花-丛雨/绑定成品/x.glb")]
@@ -4635,7 +4635,7 @@ class TestHardcodedAssetName(unittest.TestCase):
         self.assertEqual(gone, [])
 
     def test_removed_literal_suggests_tightening(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         frozen = {"a.py": {"千恋万花-丛雨": 2}}
         new, gone = tr.name_lint_verdict([("a.py", 3, "丛雨", "千恋万花-丛雨")], frozen)
         self.assertEqual(new, [])
@@ -4758,7 +4758,7 @@ class TestTripoPipelineConfig(unittest.TestCase):
 
     def test_scripts_no_longer_inline_the_table(self):
         """脚本里不许再有这张表，也不许再出现资产名（规则 25 对这两个文件必须是 0）。"""
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         for fn in ("tripo_anim_apply.py", "tripo_move_to_sym.py"):
             src = read_src(fn)
             self.assertNotIn("ASSETS = {", src, f"{fn} 还留着内联表")
@@ -4833,7 +4833,7 @@ class TestJointsSymScan(unittest.TestCase):
         self.assertEqual(js.orphans(tmp), [])
 
     def test_no_asset_name_literal_left(self):
-        import toollint_rules as tr
+        from infrastructure.lint import toollint_rules as tr
         hits = [h for h in tr.check_hardcoded_asset_name(HERE) if h[0] == "joints_symcheck.py"]
         self.assertEqual(hits, [])
 

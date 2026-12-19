@@ -531,7 +531,7 @@ def apply(T):
     T["probe_catalog"] = {"file": "probe_catalog.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "摸牌用的六种通用气味（可变默认值/裸 except/断言当校验/shell=True/eval-exec/重复字典键）；横向对照别人的仓，不拦提交"}
 
-    T["rulebench"] = {"file": "rulebench.py", "runner": "py", "digest": None, "entry": None,
+    T["rulebench"] = {"file": "infrastructure/ci/rulebench.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "判据的尺子：28 条 lint 规则各自有没有负控（造违规必须报红），以及每张 baseline 净增多少条豁免"}
 
     T["weight_ops"] = {"file": "weight/weight_ops.py", "runner": "lib", "digest": None, "entry": None,

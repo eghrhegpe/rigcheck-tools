@@ -50,6 +50,10 @@ from pathlib import Path
 # 文件从 `_rigcheck/` 根下沉 3 层；ROOT 仍是「主仓根」（docs 在其下）。
 ROOT = Path(__file__).resolve().parents[3]
 DOCS = ROOT / "docs"
+# 工具仓根（`_rigcheck/`）仍需进 sys.path，供底部直跑时 import rigcheck_util。
+_TOOL_ROOT = str(Path(__file__).resolve().parents[2])
+if _TOOL_ROOT not in sys.path:
+    sys.path.insert(0, _TOOL_ROOT)
 
 SERVICES = ("现役", "证据", "归档")
 KEYS = ("摘要", "服役", "来源", "状态")

@@ -42,7 +42,8 @@ stage_testrun() {
   # ── 定向测试（2026-12-11）── 放在拦截段之前：否则 toollint 一红就 exit，测试永远跑不到
   [ "${SKIP_PRECOMMIT:-0}" != "1" ] || return 0
   [ -n "$staged_py" ] || return 0
-  tr="$root/_rigcheck/testrun.py"
+  tr="$root/_rigcheck/infrastructure/ci/testrun.py"
+  [ -f "$tr" ] || tr="$root/_rigcheck/testrun.py"
   [ -f "$tr" ] || tr="$root/testrun.py"
   [ -f "$tr" ] || return 0
   # 测试自己要建临时仓：GIT_DIR / GIT_INDEX_FILE 一旦漏进子进程，临时仓的 `git add`
