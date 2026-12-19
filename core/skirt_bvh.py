@@ -59,17 +59,18 @@ def collide(obj, fa, fb):
         ev.to_mesh_clear()
 
 
-def self_overlap(vs, faces, tol=0.005):
-    """自交对数：同一棵树上 `overlap(自身)`，滤掉三种假阳性后按 `(a,b)` 去重。
+def self_overlap_pairs(vs, faces, tol=0.005):
+    """自交面索引对集合：同一棵树上 `overlap(自身)`，滤掉三种假阳性后按 `(a,b)` 去重。
 
     过滤口径（三份旧实现逐字一致，只是有的漏了去重、有的漏了空输入保护）：
       1. `a >= b` 丢掉——overlap 是有序对，不去重会把每对算两次；
       2. 两面共享顶点（`set(ta) & set(tb)`）丢掉——贴边不是自交；
       3. 两面质心距离 > tol 丢掉——隔着壳的远交不算。
-    `tol` 默认 0.005 与三处 `SELF_TOL` 相同；调用方若另有口径必须显式传。
+    返回 `(a, b)` 是 `faces` 列表下标；调用方可用它做静态/动态缺陷差分，
+    不依赖数量是否恰好相等。
     """
     if not faces:
-        return 0
+        return set()
     bvh = bvh_tris(vs, faces)
     seen = set()
     for a, b in bvh.overlap(bvh):
@@ -83,7 +84,12 @@ def self_overlap(vs, faces, tol=0.005):
         if (ca - cb).length > tol:
             continue
         seen.add((a, b))
-    return len(seen)
+    return seen
+
+
+def self_overlap(vs, faces, tol=0.005):
+    """自交对数：`self_overlap_pairs` 的计数快照。"""
+    return len(self_overlap_pairs(vs, faces, tol))
 
 
 def clear_weights(body, me, idxs):
