@@ -31,6 +31,7 @@ import numpy as np
 from rigcheck_util import write_json, read_json  # noqa: E402
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
+from core.deform_rollup import rollup_deformation  # 拆分不变 global/part 度量
 from core.eval import vert_array, rest_world_array   # 唯一实现：evaluated / rest 世界坐标
 from core.rig import dominants  # noqa: E402
 from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
@@ -310,11 +311,13 @@ def main(argv=None):
 
         P = eval_positions(mesh_infos)
         mesh_rows = {}
+        edge_samples = {}
         worst_candidates = []
         dump_rows = []
         collapse_rows = []
         for info in mesh_infos:
             Pm, ratio, aratio, mm = _mesh_metrics(info, P)
+            edge_samples[info["name"]] = {"stretch": ratio, "collapse": aratio}
             mesh_rows[info["name"]] = {
                 "stretch_max": round(mm["stretch_max"], 2),
                 "stretch_p99": round(mm["stretch_p99"], 3),
@@ -329,14 +332,18 @@ def main(argv=None):
                         dump_rows.append((float(ratio[ei]), info, int(ei), Pm, ratio, aratio))
             if aratio is not None and os.environ.get("AN_DUMP"):
                 collapse_rows.append((info, aratio, Pm))
+        deform = rollup_deformation(
+            edge_samples, part_of={info["name"]: info["part"] for info in mesh_infos},
+            stretch_threshold=2.0)
         if mesh_rows:
             smax = max(v["stretch_max"] for v in mesh_rows.values())
-            sp99 = max(v["stretch_p99"] for v in mesh_rows.values())
-            n2 = sum(v["edges_gt2"] for v in mesh_rows.values())
+            sp99_worst_mesh = max(v["stretch_p99"] for v in mesh_rows.values())
+            sp99 = deform["worst_part_p99"]
+            n2 = deform["global"]["edges_gt_threshold"]
             cmin = min(v["collapse_min"] for v in mesh_rows.values())
-            cp1 = min(v["collapse_p1"] for v in mesh_rows.values())
+            cp1 = deform["worst_part"]["collapse_p1"] if deform["worst_part"] else 1.0
         else:
-            smax = sp99 = cmin = cp1 = 1.0
+            smax = sp99 = sp99_worst_mesh = cmin = cp1 = 1.0
             n2 = 0
 
         pairs = {}
@@ -416,6 +423,10 @@ def main(argv=None):
 
         row = {"id": t["id"], "grp": t["grp"], "why": t["why"],
                "stretch_max": round(smax, 2), "stretch_p99": round(sp99, 3),
+               "stretch_p99_global": round(deform["global_p99"], 3),
+               "stretch_p99_worst_mesh": round(sp99_worst_mesh, 3),
+               "exceedance_ratio": round(deform["exceedance_ratio"], 5),
+               "parts": deform["parts"],
                "edges_gt2": n2, "collapse_min": round(cmin, 3), "collapse_p1": round(cp1, 3),
                "pairs": pairs, "tip_disp": tip_disp,
                "axis_dot": None if axis_dot is None else round(axis_dot, 3),

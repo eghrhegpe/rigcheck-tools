@@ -23,12 +23,14 @@ from core.eval import evald, evald_full  # noqa: E402  （唯一实现：core/ev
 from core.geom import sole_z          # noqa: E402  （支撑脚掌最低点，唯一实现）
 from core.skirt_bvh import skirt_pairs as _skirt_pairs   # noqa: E402  （裙穿模计数，唯一实现）
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
-from anim_ik_math import GAIT_SPECS, ankle_target, derive_pole, solve_knee  # noqa: E402
+from anim_ik_math import (GAIT_SPECS, ankle_target, derive_pole, solve_knee,  # noqa: E402
+                           resolve_forward, collect_forward_candidates)
 
 import os
 import sys
 import json
 import math
+import numpy as np
 from mathutils import Vector, Matrix, Quaternion
 
 
@@ -112,11 +114,50 @@ def run_gait(mode):
           (L1["L"] * 1000, L2["L"] * 1000, A0["L"].z, (L1["L"] + L2["L"]) * 1000))
     # 膝盖前向由脚骨朝向推导（与 clip_suite 同口径），不再把 +X 写死。
     K0 = {s: wmat(ao, "DEF-shin." + s).to_translation() for s in "LR"}
-    POLE = {}
+    # 前向/pole 多证据：脚骨、脚趾骨、rest 膝平面；CLIP_POLE_MODE 仅用于对照实验。
+    _foot_dirs, _toe_dirs, _knee_vecs = [], [], []
     for s in "LR":
         b = ao.pose.bones["DEF-foot." + s].bone
-        foot_vec = ao.matrix_world.to_3x3() @ (b.tail_local - b.head_local)
-        POLE[s] = Vector(derive_pole(H0[s], K0[s], foot_vec))
+        _foot_dirs.append(("foot." + s, np.array(ao.matrix_world.to_3x3() @ (b.tail_local - b.head_local))))
+        _tb = ao.pose.bones.get("DEF-toe." + s)
+        if _tb is not None:
+            _toe_dirs.append(("toe." + s, np.array(ao.matrix_world.to_3x3() @ (_tb.bone.tail_local - _tb.bone.head_local))))
+        _knee_vecs.append(("knee_plane." + s, np.array(K0[s] - 0.5 * (H0[s] + A0[s]))))
+    _cands = collect_forward_candidates(_foot_dirs, _toe_dirs, _knee_vecs)
+    _fmode = os.environ.get("CLIP_POLE_MODE", "auto")
+    if _fmode == "x":
+        _fres = {"vector": (1.0, 0.0, 0.0), "source": "env_x", "confidence": 1.0,
+                 "conflicts": [c["source"] for c in _cands], "candidates": _cands}
+    elif _fmode == "foot":
+        _fres = resolve_forward([c for c in _cands if c["source"].startswith("foot.")], fallback=(1.0, 0.0, 0.0))
+        _fres["source"] = "env_foot:" + _fres["source"]
+    elif _fmode == "rest_knee":
+        _fres = resolve_forward([c for c in _cands if c["source"].startswith("knee_plane.")], fallback=(1.0, 0.0, 0.0))
+        _fres["source"] = "env_rest_knee:" + _fres["source"]
+    else:
+        _fres = resolve_forward(_cands, fallback=(1.0, 0.0, 0.0))
+        _fres["source"] = "auto:" + _fres["source"]
+    FORWARD_INFO = _fres
+    FWD = np.array(_fres["vector"][:2], dtype=float)
+    FWD = FWD / (float(np.linalg.norm(FWD)) or 1.0)
+    LAT = np.array([-FWD[1], FWD[0]], dtype=float)
+    FWD3 = Vector((float(FWD[0]), float(FWD[1]), 0.0))
+    LAT3 = Vector((float(LAT[0]), float(LAT[1]), 0.0))
+    print("FORWARD (%.3f,%.3f,0) source=%s conf=%.2f conflicts=%s" % (
+        FWD[0], FWD[1], _fres["source"], _fres["confidence"], _fres["conflicts"]))
+    POLE = {}
+    for s in "LR":
+        _fv = np.array(ao.matrix_world.to_3x3() @ (ao.pose.bones["DEF-foot." + s].bone.tail_local - ao.pose.bones["DEF-foot." + s].bone.head_local))
+        _kv = np.array(K0[s] - 0.5 * (H0[s] + A0[s]))
+        if _fmode == "foot":
+            _pv = _fv
+        elif _fmode == "rest_knee":
+            _pv = _kv
+        elif _fmode == "x":
+            _pv = np.array([1.0, 0.0, 0.0])
+        else:
+            _pv = np.array(_fres["vector"])
+        POLE[s] = Vector(derive_pole(H0[s], K0[s], _pv))
 
     # 脚掌压平要用「局部旋转 + 抵消父级矢状角」，不能直接写世界朝向：
     # 写 pb.matrix 会给 connected 骨带进被丢弃的 location/缩错，打键后姿态与解算不一致（实测差 10mm）。
@@ -147,7 +188,7 @@ def run_gait(mode):
         bpy.context.view_layer.update()
         parent_pb = pb.parent
         base = (ao.matrix_world @ parent_pb.matrix) @ rest_rel[s]
-        R = Matrix.Rotation(math.radians(-pitch), 4, Vector((0, 1, 0)))   # 绕世界 Y（矢状）
+        R = Matrix.Rotation(math.radians(-pitch), 4, LAT3)   # 绕侧向轴（矢状面）
         target = Matrix.Translation(base.to_translation()) @ (R.to_3x3() @ rest_rot[s].to_matrix()).to_4x4()
         basis = base.inverted() @ target
         pb.rotation_quaternion = basis.to_quaternion()
@@ -193,15 +234,15 @@ def run_gait(mode):
         return _skirt_pairs(vs_all, sk_f, lg_f, tr_f)
 
     # 左右在 y 的哪一侧是量出来的，不是默认 L=负（本件 L 在 y=+0.075，之前写反了 → 量错脚）
-    SIDESIGN = {"L": 1.0 if H0["L"].y > 0 else -1.0}
+    SIDESIGN = {"L": 1.0 if (H0["L"].x * LAT[0] + H0["L"].y * LAT[1]) > 0 else -1.0}
     SIDESIGN["R"] = -SIDESIGN["L"]
     print("SIDESIGN", SIDESIGN)
 
     def target(s, t):
-        """踝目标：支撑相锁地后滑，摆动相前摆抬脚。forward = +X。"""
+        """踝目标：支撑相锁地后滑，摆动相前摆抬脚。沿角色前向 FWD 摆动。"""
         p = (t + (0.0 if s == "L" else 0.5)) % 1.0
         x, z, planted = ankle_target(p, stride, STANCE, lift, A0[s].z)
-        return Vector((x, A0[s].y, z)), planted, p
+        return Vector((A0[s].x + x * FWD[0], A0[s].y + x * FWD[1], z)), planted, p
 
     act = bpy.data.actions.new(spec["action"])
     act.use_fake_user = True
@@ -235,7 +276,7 @@ def run_gait(mode):
         need = []
         for s in "LR":
             A, planted, p = target(s, t)
-            dx = A.x - H0[s].x
+            dx = (A.x - H0[s].x) * float(FWD3.x) + (A.y - H0[s].y) * float(FWD3.y)
             reach = 0.999 * (L1[s] + L2[s])
             vz = math.sqrt(max(reach * reach - dx * dx, 0.0))
             need.append(A.z + vz)
@@ -266,7 +307,7 @@ def run_gait(mode):
             要抬脚（dz>0）会卡在共线奇点，先把膝掰开 18° 再解。"""
             K = wmat(ao, "DEF-shin." + s).to_translation()
             M = wmat(ao, "DEF-shin." + s)
-            R = Matrix.Rotation(math.radians(deg), 4, Vector((0, 1, 0)))
+            R = Matrix.Rotation(math.radians(deg), 4, LAT3)
             pb2 = ao.pose.bones["DEF-shin." + s]
             pb2.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(K) @ R @ Matrix.Translation(-K) @ M)
             bpy.context.view_layer.update()
@@ -307,13 +348,13 @@ def run_gait(mode):
             for info in foot_meshes:
                 vs_m = evald(info["obj"])
                 try:
-                    mz = sole_z(vs_m, info["foot_local_ids"], sg)
+                    mz = sole_z(vs_m, info["foot_local_ids"], sg, (LAT3.x, LAT3.y, LAT3.z))
                 except ValueError:
                     continue
                 per_mesh[info["name"]] = mz
                 for i in info["foot_local_ids"]:
                     v = vs_m[i]
-                    if v.y * sg > 0:
+                    if (v.x * LAT[0] + v.y * LAT[1]) * sg > 0:
                         pts.append(v)
             return per_mesh, pts
 
@@ -341,7 +382,8 @@ def run_gait(mode):
             ccd(passes=2, iters=18)
 
         if planted_s:
-            ax = {s: wmat(ao, "DEF-foot." + s).to_translation().x for s in "LR"}
+            ax = {s: (wmat(ao, "DEF-foot." + s).to_translation().x * FWD3.x
+                      + wmat(ao, "DEF-foot." + s).to_translation().y * FWD3.y) for s in "LR"}
             front = max(planted_s, key=lambda s: ax[s])
             rear_s = [s for s in planted_s if s != front]
 
@@ -428,9 +470,9 @@ def run_gait(mode):
             pb = ao.pose.bones["DEF-upper_arm." + s]
             M = wmat(ao, "DEF-upper_arm." + s)
             h = M.to_translation()
-            q1 = Quaternion(Vector((1, 0, 0)), math.radians(-ARM_DOWN if s == "L" else ARM_DOWN))
-            # 摆臂是矢状前后摆 = 绕世界 Y（绕 Z 是绕竖轴扭，垂着的手臂几乎看不出动）
-            q2 = Quaternion(Vector((0, 1, 0)), math.radians(sgn * ARM * sw))
+            q1 = Quaternion(FWD3, math.radians(-ARM_DOWN if s == "L" else ARM_DOWN))
+            # 摆臂是矢状前后摆 = 绕侧向轴 LAT（绕竖轴是扭，垂着的手臂几乎看不出动）
+            q2 = Quaternion(LAT3, math.radians(sgn * ARM * sw))
             pb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(h) @ (q2 @ q1).to_matrix().to_4x4() @ Matrix.Translation(-h) @ M)
             bpy.context.view_layer.update()
 
@@ -455,7 +497,8 @@ def run_gait(mode):
             cen[s] = sum(pts, Vector()) / len(pts)
             # 支撑滑移看「踝骨」而不是「脚掌质心」：脚踝滚筒会让质心随 pitch 前后跑，
             # 那是脚在滚，不是脚在打滑（旧读数 36.3mm/f 有一部分是这条量具错）
-            cen[s].x = wmat(ao, "DEF-foot." + s).to_translation().x
+            _fp = wmat(ao, "DEF-foot." + s).to_translation()
+            cen[s].x = _fp.x * FWD3.x + _fp.y * FWD3.y
             if target(s, t)[1]:
                 for nm, mz in per_mesh.items():
                     st = mesh_stats.get(nm)
@@ -531,12 +574,12 @@ def run_gait(mode):
             pbb = ao.pose.bones["DEF-upper_arm." + s_]
             Mq = wmat(ao, "DEF-upper_arm." + s_)
             hq = Mq.to_translation()
-            q = (Quaternion(Vector((1, 0, 0)), math.radians(down))
-                 @ Quaternion(Vector((0, 1, 0)), math.radians(ARMS * math.sin(ph(off)))))
+            q = (Quaternion(FWD3, math.radians(down))
+                 @ Quaternion(LAT3, math.radians(ARMS * math.sin(ph(off)))))
             pbb.matrix = ao.matrix_world.inverted() @ (Matrix.Translation(hq) @ q.to_matrix().to_4x4() @ Matrix.Translation(-hq) @ Mq)
             bpy.context.view_layer.update()
-        spin("DEF-chest", (1, 0, 0), -CHEST * math.sin(ph(0.0)))
-        spin("DEF-head", (1, 0, 0), HEAD * math.sin(ph(0.35)))
+        spin("DEF-chest", FWD3, -CHEST * math.sin(ph(0.0)))
+        spin("DEF-head", FWD3, HEAD * math.sin(ph(0.35)))
         for pbb in ao.pose.bones:
             if pbb.name.startswith(SKIRT):
                 continue
