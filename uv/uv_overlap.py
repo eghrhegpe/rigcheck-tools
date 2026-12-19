@@ -423,11 +423,11 @@ def main():
         print("UVOVL JSON", a.json)
     if a.md:
         with open(a.md, "w", encoding="utf-8") as _wf_out:
-            _wf_out.write("| glb | 重叠面% | 重叠面积% | 对 | 镜像壳 | 翻面 | 退化 | 判 |\n|---|---|---|---|---|---|---|---|\n"
+            _wf_out.write("| glb | 重叠面%% | 重叠面积%% | 对 | 镜像壳 | 翻面 | 退化 | 判 |\n|---|---|---|---|---|---|---|---|\n"
             "| %s | %.4f | %.5f | %d | %d | %d | %d | %s |\n" % (
                 a.glb.split("/")[-1], 100 * (r.get("overlap_tri_frac") or 0),
                 100 * (r.get("overlap_area_frac") or 0), r.get("overlap_pairs", 0),
-                r.get("mirrored_dup_shells", 0), r.get("flipped", 0),
+                r.get("mirrored_dup_shells", 0), r.get("flipped_winding", 0),
                 r.get("degenerate", 0), v))
         print("UVOVL MD", a.md)
     return 0

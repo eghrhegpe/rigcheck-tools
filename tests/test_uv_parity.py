@@ -50,3 +50,23 @@ def test_real_overlap_is_overlap():
 def test_identical_triangles_overlap():
     a = _tri((0, 0), (1, 0), (0, 1))
     assert uo.overlap_area(a, a) and peek.overlap_area(a, a)
+
+
+def test_cli_md_report_formats_and_uses_flipped_winding():
+    """--md 报告：表头字面 % 必须转义，翻面列读 flipped_winding（曾写成不存在的 flipped 恒 0 且整条 % 格式化崩）。"""
+    import tempfile
+    td = tempfile.mkdtemp()
+    md = str(Path(td) / "r.md")
+    fake = dict(glb="x.glb", tris_total=10, utilization=0.5, overlap_tri_frac=0.1,
+                overlap_area_frac=0.002, overlap_pairs=3, mirrored_dup_shells=1,
+                flipped_winding=7, degenerate=2)
+    old_probe, old_argv = uo.probe, sys.argv
+    uo.probe = lambda path, max_tris=None: dict(fake)
+    sys.argv = ["uv_overlap.py", "x.glb", "--md", md]
+    try:
+        assert uo.main() == 0
+    finally:
+        uo.probe, sys.argv = old_probe, old_argv
+    txt = Path(md).read_text(encoding="utf-8")
+    assert "重叠面%" in txt and "重叠面积%" in txt, txt
+    assert "| x.glb | 10.0000 | 0.20000 | 3 | 1 | 7 | 2 | OVERLAP |" in txt, txt
