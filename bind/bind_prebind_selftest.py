@@ -1,14 +1,14 @@
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-"""绑前闸门自测（批41）：合成骨架，不需要任何资产。
+"""bind_prebind_selftest.py — 绑前闸门自测（批41）：合成骨架，不需要任何资产。
 
 建两个只有手臂（可带腿）的骨架：T 姿 5° 下垂 / A 姿 80° 下垂，
 跑 rig_build_tpose.prebind_guard 与 core.prebind.report，断言判词与退出语义。
 CI 的 bpy-bind job 里跑（有 bpy、无资产）。
 
-  blender -b --factory-startup -P prebind_selftest.py
+  blender -b --factory-startup -P bind/bind_prebind_selftest.py
 退出码 0=全过，1=有断言不成立。
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import math
 import sys
 

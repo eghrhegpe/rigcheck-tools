@@ -69,7 +69,7 @@ FROZEN = {
     'smart_joints.py': 1,
     'source_scan.py': 2,
     'spring_inject.py': 2,
-    'src_vs_bind.py': 1,
+    'bind/bind_src_vs_bind.py': 1,
     'tree_join.py': 1,
     'unbound_scan.py': 1,
     'uv_atlas_match.py': 1,

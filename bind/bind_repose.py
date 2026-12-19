@@ -1,4 +1,4 @@
-"""repose.py — 把 Tripo 的重摆姿态换成「T 姿静态件 + 裸 DEF 骨架」的干净绑定。
+"""bind_repose.py — 把 Tripo 的重摆姿态换成「T 姿静态件 + 裸 DEF 骨架」的干净绑定。
 
 两种病，两种修法（2026-12-06 全库扫描得出，判据见 TMESH）：
 
@@ -13,8 +13,8 @@
   out.manifest.json  源 sha、顶点/权重哈希、前后审计、去毛刺数——账本只认这份
 
 用法：
-    python bpyenv repose.py -- --rig <权重源.glb> --out /abs/out-T.glb        # A 类
-    python bpyenv repose.py -- --t-obj <T姿.obj> --rig <glb> --out ...        # B 类
+    python bpyenv bind/bind_repose.py -- --rig <权重源.glb> --out /abs/out-T.glb        # A 类
+    python bpyenv bind/bind_repose.py -- --t-obj <T姿.obj> --rig <glb> --out ...        # B 类
 
 为什么不再 join（2026-12-06 修正）：join 会把 N 件焊成一件，G1「最大件占比」直接红，
 `views --preset parts` 也渲不出一件一色——那是把「拆件的假绿」换成「合并的假绿」。
@@ -26,11 +26,12 @@ import struct
 import sys
 import time
 from pathlib import Path
+from typing import NoReturn
 
 import bpy
 import bmesh  # 必须在 bpy 之后：bmesh/mathutils 是 bpy 启动时注册的内建模块
 from mathutils import Matrix, Vector, kdtree
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 from paths_hash import sha256_file, bytes_digest  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
@@ -41,7 +42,7 @@ REPOSE_REV = "2026-12-06e"
 ALIGN_SUSPECT_MM = 15.0
 
 
-def _fail(msg: str) -> "NoReturn":
+def _fail(msg: str) -> NoReturn:
     """业务拒绝一律 rc=2：`SystemExit(字符串)` 的退出码是 1，而 run.py 只把 rc≥2 当失败，
     deliver 会拿这条当成功（toollint/systemexit-str）。消息走 stderr，stdout 只留读数。"""
     print(msg, file=sys.stderr)
@@ -126,7 +127,7 @@ def joints_count(objs):
 
 def audit(arm):
     """复用 pose_audit 的判词函数（一处口径，别抄第二份）。"""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "pose_audit", str(Path(__file__).resolve().parent / "pose_audit.py"))

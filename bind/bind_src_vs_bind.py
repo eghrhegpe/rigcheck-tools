@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""src_vs_bind.py — 同一件「未绑定源」与「绑定件」的形状差异（只量外轮廓）
+"""bind_src_vs_bind.py — 同一件「未绑定源」与「绑定件」的形状差异（只量外轮廓）
 
 用途：回答"绑定到底改了多少几何"。不吃权重、不吃骨架，只比两组顶点。
 
@@ -10,20 +10,20 @@
   dW[z]        逐层剪影宽度差（源 - 绑定），正=绑定变窄
 
 用法：
-  blender -b -P src_vs_bind.py -- <src.obj> <bind.blend> [--json out.json] [--sheet out.png]
+  blender -b -P bind/bind_src_vs_bind.py -- <src.obj> <bind.blend> [--json out.json] [--sheet out.png]
 
 注意：顶点顺序不可假定一致（实测茉子 25,820 vs 25,817 但逐点位移中位 435mm，
       属顺序错位），故一律走形状统计，不做逐顶点配对。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 import bpy
 import sys
 import os
 import json
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from core.cli import payload as _argv  # noqa: E402
 from body import body_metrics as BM

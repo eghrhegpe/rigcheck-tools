@@ -91,8 +91,12 @@ bind/bind_gate.py
 bind/bind_lab.py
 bind/bind_pair_scan.py
 bind/bind_prebind_check.py
+bind/bind_prebind_selftest.py
 bind/bind_priority.py
+bind/bind_repose.py
+bind/bind_response_probe.py
 bind/bind_scope.py
+bind/bind_src_vs_bind.py
 bind/bind_sweep.py
 bind/bind_views.py
 bl_bridge.py
@@ -556,7 +560,6 @@ pose/pose_transfer.py
 pose/pose_util.py
 postbind_suite.py
 postbuild_gate.py
-prebind_selftest.py
 precommit_paths.py
 preflight.py
 preview_geom.py
@@ -605,9 +608,7 @@ repair_run.py
 repo_hygiene.py
 reportlib.py
 reports_root_baseline.py
-repose.py
 response_core.py
-response_probe.py
 rewrite_manifest_paths.py
 rewrite_stored_paths.py
 rig/rig_anatomy.py
@@ -908,7 +909,6 @@ split/split_shots_tree.py
 spring_add_thigh_colliders.py
 spring_inject.py
 spring_probe.py
-src_vs_bind.py
 stage_docs.py
 status_scan.py
 status_schema.py

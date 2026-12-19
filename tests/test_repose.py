@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 import bpy
 from mathutils import Vector
 
-import repose  # 收集阶段绑定：别的测试会清 sys.modules，运行期再 import 会丢 mathutils
+from bind import bind_repose as repose  # 收集阶段绑定：别的测试会清 sys.modules，运行期再 import 会丢 mathutils
 
 
 def _arm():
@@ -82,7 +82,7 @@ class HashInvariantTest(unittest.TestCase):
     """A 类（skeleton-only）的全部卖点就是「网格与权重一字不动」，这条哈希是唯一硬证据。"""
 
     def setUp(self):
-        import repose
+        from bind import bind_repose as repose
         self.rp = repose
         bpy.ops.wm.read_factory_settings(use_empty=True)
         me = bpy.data.meshes.new("M")

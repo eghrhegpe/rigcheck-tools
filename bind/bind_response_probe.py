@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""response_probe.py — 绑定前的「件 × 骨」体检：这件挂在谁身上、那个谁动不动得动它
+"""bind_response_probe.py — 绑定前的「件 × 骨」体检：这件挂在谁身上、那个谁动不动得动它
 
-    blender -b asset.blend -P response_probe.py -- [--out r.json] [--top 12]
+    blender -b asset.blend -P bind/bind_response_probe.py -- [--out r.json] [--top 12]
         [--near-k 1.35] [--rmin 0.50] [--deg 90] [--quiet]
 
 为什么要有（12-07）：现有三条探针都是**精确率**视角，漏掉了召回——
@@ -27,7 +27,7 @@ import json
 import os as _os
 import sys as _sys
 
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 
 import bpy  # noqa: E402
