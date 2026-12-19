@@ -1268,6 +1268,8 @@ def apply(T):
         "purpose": "把 pmx_baseline_band/ 的 manifest 聚成「商用基线带」表"}
     T["pmx_joint_band_summary"] = {"file": "pmx/pmx_joint_band_summary.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "关节交接带：PMX 带 vs 自家件 同位对照（docs/1085 §九）"}
+    T["pmx_uv_inventory"] = {"file": "pmx/pmx_uv_inventory.py", "runner": "py", "digest": None, "entry": "raw",
+        "purpose": "PMX 参考样本盘点与换机校验：统计全身/材质内面数与 UV 岛，按 selected.json 核对文件哈希和主贴图可达性"}
     T["pose_edge_by_obj"] = {"file": "pose/pose_edge_by_obj.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "摆一根骨，按物体报“边长绝对增量”最坏值"}
     T["redo_idlewalk"] = {"file": "redo_idlewalk.py", "runner": "blender_script", "digest": None, "entry": "raw",
