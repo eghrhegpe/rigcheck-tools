@@ -123,6 +123,20 @@ def run_blender(path, timeout):
         return "TIMEOUT", "", ""
 
 
+def run_blender_import(path, timeout):
+    """Blender 脚本同样只验导入期：有 __main__ 守卫时用 runpy 跳过 main。"""
+    expr = ("import os, runpy, sys; p = %r; "
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(p))); "
+            "runpy.run_path(p, run_name='smoke_start')") % _os.fspath(path)
+    try:
+        cp = run_capture(blender_path.blender_argv(BLENDER, None, factory_startup=True,
+                                                   exit_code="1", python_expr=expr),
+                         cwd=str(HERE), timeout=timeout)
+        return cp.returncode, (cp.stdout or ""), (cp.stderr or "")
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "", ""
+
+
 EXT_MOD = re.compile(r"No module named '([\w.]+)'")
 
 
@@ -258,17 +272,23 @@ def main():
         if not p.exists():
             return {"tool": name, "file": f, "status": "MISSING_FILE"}
         runner = spec.get("runner") or ""
+        try:
+            has_main = bool(HAS_MAIN.search(p.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            has_main = False
         if runner == "node":
             rc, out, err = run_node(p, a.timeout)
         elif runner in ("module", "lib"):   # 库与服务都只验 import 期
             rc, out, err = run_module(p, a.timeout)
+        elif "blender" in runner:
+            rc, out, err = (run_blender_import if has_main else run_blender)(p, a.timeout)
         else:
-            rc, out, err = (run_blender if "blender" in runner else run_py)(p, a.timeout)
+            rc, out, err = run_py(p, a.timeout)
         # py 跑报「没有 bpy/mathutils」= 依赖链里有 blender-only 模块，不是脚本坏了，
         # 换 blender 再跑一次（静态判据只能看直接 import，看不到传递依赖）
         if "blender" not in runner and re.search(r"No module named '(bpy|mathutils|bmesh)'", (err or "") + (out or "")):
             runner = "blender_script(重试)"
-            rc, out, err = run_blender(p, a.timeout)
+            rc, out, err = (run_blender_import if has_main else run_blender)(p, a.timeout)
         st = classify(rc, out, err)
         detail = ""
         if st == "IMPORT_FAIL":

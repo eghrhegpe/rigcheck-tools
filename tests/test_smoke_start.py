@@ -26,6 +26,22 @@ class RunPyNoSideEffect(unittest.TestCase):
             self.assertEqual(rc, 0, err[-300:])
             self.assertFalse(marker.exists(), "冒烟执行了 main，产生写盘副作用")
 
+    @unittest.skipUnless(S.BLENDER, "blender 不在本机")
+    def test_blender_import_skips_main(self):
+        with tempfile.TemporaryDirectory() as td:
+            marker = Path(td) / "blender_side_effect.txt"
+            script = Path(td) / "tool_bl.py"
+            script.write_text(
+                "import bpy\n"
+                "from pathlib import Path\n"
+                "def main():\n"
+                f"    Path({str(marker)!r}).write_text('dirty', encoding='utf-8')\n"
+                "if __name__ == '__main__':\n"
+                "    main()\n", encoding="utf-8")
+            rc, out, err = S.run_blender_import(script, 60)
+            self.assertEqual(rc, 0, err[-300:])
+            self.assertFalse(marker.exists(), "Blender 冒烟执行了 main，产生写盘副作用")
+
     def test_syntax_error_in_top_level_still_caught(self):
         with tempfile.TemporaryDirectory() as td:
             script = Path(td) / "bad.py"
