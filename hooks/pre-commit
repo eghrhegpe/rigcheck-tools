@@ -28,6 +28,8 @@ _bl="$root/_rigcheck/hooks/bypass_log.py"; [ -f "$_bl" ] || _bl="$root/hooks/byp
 staged_acm=$(git diff --cached --name-only --diff-filter=ACM)
 staged_py=$(printf '%s\n' "$staged_acm" | grep -E '\.py$')
 staged_add_root=$(git diff --cached --name-only --diff-filter=A | grep -E '^[^/]+\.py$')
+staged_add_layer=$(git diff --cached --name-only --diff-filter=A | grep -E '^infrastructure/.*\.py$' | grep -v '/__init__\.py$' || true)
+staged_add_tool=$(printf '%s\n%s\n' "$staged_add_root" "$staged_add_layer" | grep -v '^$' || true)
 staged_uf=$(printf '%s\n' "$staged_acm" | grep -E '(\.py$|topo_uf_sites\.json|docs/1204-)')
 
 tmp="${TMPDIR:-/tmp}/precommit.$$"
@@ -118,7 +120,7 @@ stage_table() {
 }
 
 stage_inventory() {
-  [ -n "$staged_add_root" ] || return 0
+  [ -n "$staged_add_tool" ] || return 0
   tool="$root/toollint.py"
   [ -f "$tool" ] || return 0
   python3 "$tool" --fast 2>&1
