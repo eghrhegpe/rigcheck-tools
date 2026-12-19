@@ -2,10 +2,10 @@
 """test_texgen.py — 贴图生成统筹族（texgen_plan / texgen_brief / texgen_check）。
 
 覆盖:
-- 路线选择：可用 UV / 零 UV / UV 岛 >200 / 缺参考图 / 已有完整贴图 / AI 程序化 vs 贴图；
+- 路线选择：可用 UV / 零 UV / UV 岛 >200 / 缺参考图 / 已有完整贴图 / AI 程序化 vs 贴图 / 本地生成端；
 - 规划器输入读数复用 uv_peek（OBJ）、glb_texture_peek（GLB）；
-- 任务书含四阶段（阶段 0 先分析等确认）、7.5 成、2K、不改拓扑/UV 红线；
-- 验收闸：GLB/OBJ 的 pass / fail / conditional pass 与末行 RESULT。
+- 任务书含四阶段（阶段 0 先分析等确认）、7.5 成、2K、不改拓扑/UV 红线、借鉴来的工具契约/视角覆盖/三维度；
+- 验收闸：GLB/OBJ 的 pass / fail / conditional pass 与末行 RESULT；--before 结构不变比对。
 """
 from __future__ import annotations
 
@@ -87,13 +87,13 @@ def _write_glb(path: Path, side: int = 2048, with_base: bool = True, with_normal
     path.write_bytes(out)
 
 
-def _write_textured_obj(folder: Path, side: int = 2048, base: bool = True) -> Path:
+def _write_textured_obj(folder: Path, side: int = 2048, base: bool = True, n_quads: int = 1) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     if base:
         (folder / "tex_basecolor.png").write_bytes(_png_header(side, side))
     (folder / "m.mtl").write_text("newmtl m\n" + ("map_Kd tex_basecolor.png\n" if base else ""), encoding="utf-8")
     obj = folder / "m.obj"
-    _write_obj(obj, 1, uv=True, spread=False)
+    _write_obj(obj, n_quads, uv=True, spread=False)
     obj.write_text("mtllib m.mtl\nusemtl m\n" + obj.read_text(encoding="utf-8"), encoding="utf-8")
     return obj
 
@@ -124,6 +124,12 @@ class TestRoutes(unittest.TestCase):
         p3 = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai", deliver="procedural")
         self.assertEqual(p3["route"], "E_AI_PROCEDURAL")
         self.assertEqual(p3["deliver"], "procedural")
+        p4 = texgen_plan.build_plan(self.ok_obj, [self.ref], route="local-paint")
+        self.assertEqual(p4["route"], "A_LOCAL_PAINT")
+        self.assertEqual(p4["blocking"], [])
+        p5 = texgen_plan.build_plan(self.ok_obj, [], route="local-paint")
+        self.assertIn("references", {g["id"] for g in p5["blocking"]})
+        self.assertTrue(any(a["route"] == "A_LOCAL_PAINT" for a in p["alternatives"]))
 
     def test_zero_uv_routes(self):
         p = texgen_plan.build_plan(self.zero_obj, [self.ref], route="auto")
@@ -175,14 +181,18 @@ class TestRoutes(unittest.TestCase):
     def test_render_plan_has_key_sections(self):
         p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai")
         text = texgen_plan.render_plan(p)
-        for key in ("贴图生成统筹", "路线: E_AI_TEXTURE", "门禁:", "产出:", "验收:", "下一步命令:", "7.5 成"):
+        for key in ("贴图生成统筹", "路线: E_AI_TEXTURE", "门禁:", "产出:", "验收:", "下一步命令:", "7.5 成",
+                    "观感三维度", "参考图对齐", "几何-贴图一致", "局部质量", "6 标准视图"):
             self.assertIn(key, text)
 
     def test_brief_four_stages(self):
         p = texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai", target=0.75)
         text = texgen_brief.render_brief(p)
         for key in ("阶段 0", "等确认", "阶段 1", "阶段 2", "阶段 3",
-                    "7.5 成", "2048", "不改网格拓扑", "UV 冻结", "不得修改任何颜色"):
+                    "7.5 成", "2048", "不改网格拓扑", "UV 冻结", "不得修改任何颜色",
+                    "贴图技术导演", "工具与安全契约", "视角覆盖表", "推断区",
+                    "可见性", "护栏", "只重烘不重生成", "参考图对齐", "几何-贴图一致", "局部质量",
+                    "--before"):
             self.assertIn(key, text)
         text2 = texgen_brief.render_brief(
             texgen_plan.build_plan(self.ok_obj, [self.ref], route="ai", deliver="procedural"))
@@ -234,6 +244,23 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(texgen_check.decide(texgen_check.check(small, "basecolor", 2048)), "conditional pass")
         nobase = _write_textured_obj(self.tmp / "nobase", side=2048, base=False)
         self.assertEqual(texgen_check.decide(texgen_check.check(nobase, "basecolor", 2048)), "fail")
+
+    def test_before_same_structure_pass(self):
+        before = _write_textured_obj(self.tmp / "before", side=2048, base=False)
+        after = _write_textured_obj(self.tmp / "after", side=2048, base=True)
+        rep = texgen_check.check(after, "basecolor", 2048, before=before)
+        self.assertEqual(texgen_check.decide(rep), "pass", rep["issues"])
+        self.assertTrue(rep["before"]["checked"])
+        self.assertNotIn("GEOMETRY_CHANGED", {i["code"] for i in rep["issues"]})
+
+    def test_before_geometry_changed_fail(self):
+        before = _write_textured_obj(self.tmp / "before", side=2048, base=True)
+        after = _write_textured_obj(self.tmp / "after", side=2048, base=True, n_quads=2)
+        rep = texgen_check.check(after, "basecolor", 2048, before=before)
+        self.assertEqual(texgen_check.decide(rep), "fail")
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertIn("GEOMETRY_CHANGED", codes)
+        self.assertIn("UV_CHANGED", codes)
 
 
 class TestCli(unittest.TestCase):

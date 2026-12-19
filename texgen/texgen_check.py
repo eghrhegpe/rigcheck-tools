@@ -3,14 +3,16 @@
 
 用法:
     python _rigcheck/texgen/texgen_check.py <产物.glb|.obj> [--expect basecolor|pbr]
-        [--res 2048] [--json 读数.json]
+        [--res 2048] [--before <上色前.glb|.obj>] [--json 读数.json]
 
 判什么（机器可证的部分；观感仍由用户四视图勾选）:
 - 底图存在（NO_BASECOLOR / NO_IMAGE）；
 - 外链 / 坏引用（EXTERNAL_IMG / BROKEN_TEXTURE_REF）；
 - 尺寸 2 的幂（NON_POT）与是否等于预期档位（RES_MISMATCH，警告）；
 - 预期 PBR 档位：basecolor 只要求 BaseColor，pbr 还要求 metalRough + normal；
-- 材质数 draw call 分档（DRAWCALL_WARN / DRAWCALL_BAD）。
+- 材质数 draw call 分档（DRAWCALL_WARN / DRAWCALL_BAD）；
+- 给了 --before 时对比上色前后结构：只准贴图变，不准换拓扑/UV/材质槽数
+  （GEOMETRY_CHANGED / UV_CHANGED / MATERIAL_COUNT_CHANGED）。
 
 GLB 复用 glb/glb_texture_peek.py 的 probe_texture；OBJ 复用 tex/tex_audit.py 的 parse_mtl/image_size。
 末行统一 `RESULT {json}`（core.verdict）；退出码 0=pass/conditional pass，1=fail，2=输入错/未测。
@@ -150,16 +152,62 @@ def check_obj(path: Path, expect: str = "basecolor", res: int = POT_EXPECTED_DEF
     }
 
 
-def check(path, expect: str = "basecolor", res: int = POT_EXPECTED_DEFAULT) -> dict:
+def compare_before(before, after: Path) -> tuple[list[dict], dict]:
+    """对比上色前后结构：拓扑 / UV / 材质槽数一致才允许放行（只动颜色）。"""
+    issues: list[dict] = []
+    bp = Path(before).expanduser().resolve()
+    if not bp.is_file():
+        raise FileNotFoundError(f"上色前模型不存在: {before}")
+    if bp.suffix.lower() == ".blend" or after.suffix.lower() == ".blend":
+        _issue(issues, "info", "BEFORE_UNVERIFIED",
+               ".blend 无法直接读结构；请用阶段 0 读数人工核对面数/UV 岛/材质槽")
+        return issues, {"before": str(bp), "checked": False}
+    try:
+        import texgen_plan
+        b = texgen_plan.inspect_model(str(bp))
+        a = texgen_plan.inspect_model(str(after))
+    except Exception as exc:  # noqa: BLE001 探针失败不应阻断贴图检查
+        _issue(issues, "warn", "BEFORE_PROBE_FAILED", f"上色前/后模型结构读不出来: {exc}")
+        return issues, {"before": str(bp), "checked": False}
+    summary = {
+        "before": str(bp), "checked": True,
+        "faces": [b.get("faces"), a.get("faces")],
+        "vt": [b.get("vt"), a.get("vt")],
+        "uv_islands_welded": [b.get("uv_islands_welded"), a.get("uv_islands_welded")],
+        "materials": [b.get("materials"), a.get("materials")],
+    }
+    if b.get("format") != a.get("format"):
+        _issue(issues, "info", "BEFORE_FORMAT_DIFF",
+               f"上色前是 {b.get('format')}，上色后是 {a.get('format')}，结构项不做数值比对")
+        summary["checked"] = False
+        return issues, summary
+    if b.get("faces") is not None and a.get("faces") is not None and b["faces"] != a["faces"]:
+        _issue(issues, "fail", "GEOMETRY_CHANGED", f"面/uv_tri 变了: {b['faces']} → {a['faces']}")
+    for key, label in (("vt", "UV 顶点数"), ("uv_islands_welded", "焊后 UV 岛数")):
+        if b.get(key) is not None and a.get(key) is not None and b[key] != a[key]:
+            _issue(issues, "fail", "UV_CHANGED", f"{label} 变了: {b[key]} → {a[key]}")
+    if b.get("materials") is not None and a.get("materials") is not None and b["materials"] != a["materials"]:
+        _issue(issues, "fail", "MATERIAL_COUNT_CHANGED",
+               f"材质槽数变了: {b['materials']} → {a['materials']}")
+    return issues, summary
+
+
+def check(path, expect: str = "basecolor", res: int = POT_EXPECTED_DEFAULT, before=None) -> dict:
     p = Path(path).expanduser().resolve()
     if not p.is_file():
         raise FileNotFoundError(f"产物不存在: {path}")
     suf = p.suffix.lower()
     if suf == ".glb":
-        return check_glb(p, expect, res)
-    if suf == ".obj":
-        return check_obj(p, expect, res)
-    raise ValueError(f"不支持的格式: {suf or '(无后缀)'}（支持 .glb/.obj）")
+        rep = check_glb(p, expect, res)
+    elif suf == ".obj":
+        rep = check_obj(p, expect, res)
+    else:
+        raise ValueError(f"不支持的格式: {suf or '(无后缀)'}（支持 .glb/.obj）")
+    if before:
+        b_issues, b_summary = compare_before(before, p)
+        rep["issues"].extend(b_issues)
+        rep["before"] = b_summary
+    return rep
 
 
 def decide(rep: dict) -> str:
@@ -175,6 +223,9 @@ def render_check(rep: dict, v: str) -> str:
     lines = [f"== {DIGEST} {rep['file']} ({rep['rev']}) =="]
     lines.append(f"  expect={rep['expect']} res={rep['expect_res']} "
                  f"materials={rep['materials']} images={rep['images']}")
+    if rep.get("before"):
+        b = rep["before"]
+        lines.append(f"  before={Path(b['before']).name} checked={b.get('checked')}")
     for i in rep["issues"]:
         lines.append(f"  [{i['level']}] {i['code']}: {i['detail']}")
     if not rep["issues"]:
@@ -192,10 +243,12 @@ def main(argv=None) -> int:
                     help="basecolor=只要有底图（PBR 其余槽位豁免）；pbr=还要 metalRough+normal")
     ap.add_argument("--res", type=int, default=POT_EXPECTED_DEFAULT,
                     help="预期贴图档位（默认 2048；不一致记警告）")
+    ap.add_argument("--before", default="",
+                    help="上色前模型（.glb/.obj）：比对面数/UV/材质槽数未变，只允许贴图变化")
     ap.add_argument("--json", default="", help="机读读数落盘路径")
     a = ap.parse_args(argv)
     try:
-        rep = check(a.artifact, a.expect, a.res)
+        rep = check(a.artifact, a.expect, a.res, before=a.before or None)
     except (FileNotFoundError, ValueError) as exc:
         print(f"用法/输入错误：{exc}", file=sys.stderr)
         return 2

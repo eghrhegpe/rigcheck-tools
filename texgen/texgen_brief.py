@@ -3,7 +3,7 @@
 
 用法:
     python _rigcheck/texgen/texgen_brief.py <模型.obj|.glb|.blend> --ref <参考图或目录> [--ref ...]
-        [--route auto|tripo|project|figure|zero-uv|ai|patch] [--deliver texture|procedural|either]
+        [--route auto|tripo|local-paint|project|figure|zero-uv|ai|patch] [--deliver texture|procedural|either]
         [--res 2048] [--pbr basecolor|pbr] [--target 0.75] [--plan 已有计划.json] [--out 任务书.md]
 
 为什么单独一份任务书（对应 2026-12-19 的「AI 上色」工作流）:
@@ -64,6 +64,7 @@ def render_brief(plan: dict) -> str:
     out.append(f"# {DIGEST} · {ins['file']}")
     out.append("")
     out.append("> 这份任务书交给外部 AI 桌面代理（Codex / ChatGPT / Claude / DeepSeek 等）。")
+    out.append("> **你的角色是「贴图技术导演」：先勘察现场、出方案、等用户确认，再分派/执行；不要一上来就改色。**")
     out.append("> **硬规则：阶段 0 未收到用户明确确认前，不得修改任何颜色、材质、节点或贴图。**")
     out.append("")
     out.append("## 0. 当前读数与目标（本仓规划器给出，阶段 0 仍需你在工程里复核）")
@@ -98,12 +99,25 @@ def render_brief(plan: dict) -> str:
     out.append("")
     out.append("**输出格式**：用简短清单回复以上 5 点，末尾写一句「请确认是否按此方案开始上色」。")
     out.append("")
+    out.append("### 1.1 工具与安全契约（若使用 Blender MCP / Blender 脚本执行）")
+    out.append("- 动手前先另存检查点副本（如 `<原名>_检查点_阶段0.blend`），**只改选中对象/材质**，不碰其他对象。")
+    out.append("- 先读场景摘要（对象、材质球、修改器、面数、UV 层名、骨架/权重）再小步执行；每步改完用多视角截图自检。")
+    out.append("- 同一时间只连一个 Blender 实例/一个客户端；保存后再进下一步；报错或截图异常先检查现场，不盲目重试。")
+    out.append("")
     out.append("## 2. 阶段 1 · 方案确认后（用户点头才进入）")
-    out.append("- 颜色依据必须来自参考图；参考图没给到的部位说明「按现有配色推断」，不要悄悄编。")
+    out.append("- 颜色依据必须来自参考图；参考图没给到的部位标注为「推断区（低置信）」，不要悄悄编。")
     out.append("- 输出另存新文件（如 `<原名>_ai上色.blend` / `<原名>_ai上色.glb`），**不覆盖原件**。")
-    out.append("- 列出每个部件的基准色（HEX/RGB）与分区方式；有花纹/渐变/高光时说明用遮罩、UV 分区还是手绘位图。")
+    out.append("- 列出每个部件的基准色（HEX/RGB）、分区方式、以及**参考图 → 部件**的对应关系。")
+    out.append("- 多视图/投影类方案必须先给**视角覆盖表**：每个部件由哪些机位覆盖、哪些面看不到、未覆盖面用什么 fallback 色；"
+               "不要假设相机能覆盖所有表面。")
+    out.append("- 视图规格：先 **6 标准视图（正/背/左/右/上/下）**起步；不够再按需加 **4 对角精修**；"
+               "更多视角/更高分辨率不保证烘焙更好。")
     out.append("")
     out.append("## 3. 阶段 2 · 上色实现")
+    out.append("- 投影/多视图生成时：按**可见性 + 表面法向与视线夹角**加权；在深度/部件边界加护栏，防止前景颜色溢到后方表面"
+               "（如手臂肤色溢到裙子、前后壳体串色）。")
+    out.append("- 缓存每个视角的生成图：改混合权重/重投影时**只重烘不重生成**；局部不好用**遮罩局部重绘**，不要整图重来。")
+    out.append("- PBR 档：先出 BaseColor（去除参考图里的烘死光照影响）；Roughness/Metallic/Normal 分开处理，不用单张图硬凑。")
     if procedural:
         out.append("- 在 `.blend` 里为各部件建立/整理材质节点（可用色阶、渐变、噪波、遮罩区分区域），"
                    "节点与材质命名清晰，便于复查。")
@@ -119,15 +133,17 @@ def render_brief(plan: dict) -> str:
     out.append("- 交付：上色后的 `.blend` / `.glb`（或贴图文件）＋ 改动清单（文件、材质名、贴图尺寸）。")
     out.append("- 机器自检（在仓库根跑）：")
     out.append("```")
-    out.append(f"python _rigcheck/texgen/texgen_check.py <上色后.glb> --expect {pbr} --res {res} --json <读数.json>")
+    out.append(f"python _rigcheck/texgen/texgen_check.py <上色后.glb> --expect {pbr} --res {res} --before <上色前模型> --json <读数.json>")
     out.append("python _rigcheck/glb/glb_uv_peek.py <上色后.glb> --json <uv读数.json>")
     out.append("python _rigcheck/run.py shots --glb <上色后.glb> --outdir <资产>/.work/shots")
     out.append("```")
     out.append("- 机器判词要满足：`texgen_check` 为 pass / conditional pass；"
                "无 NO_IMAGE / EXTERNAL_IMG / NON_POT / BROKEN_TEXTURE_REF / NO_BASECOLOR；"
-               f"若 PBR 档为 pbr，则 PBR 槽位不得缺；UV 岛数/材质数/面数与上色前一致。")
-    out.append("- 观感：给用户「参考图 vs 上色后四视图」并排对比，逐项请用户勾选"
-               "（接缝错位 / 颜色跑位 / 串色 / 糊 / 四视图一致性）。")
+               f"若 PBR 档为 pbr，则 PBR 槽位不得缺；`--before` 比对无 GEOMETRY_CHANGED / UV_CHANGED / MATERIAL_COUNT_CHANGED。")
+    out.append("- 观感：给用户「参考图 vs 上色后四视图」并排对比，逐项请用户勾选三维度：")
+    for r in routes.QUALITY_RUBRIC:
+        out.append(f"  - **{r['name']}**：{r['what']}")
+    out.append("  - 另按 [g2-texture-first] 清单查：接缝错位 / 颜色跑位 / 串色 / 糊 / 四视图一致性。")
     out.append(f"- 目标还原度 6–9 成（计划 {target_cheng:g} 成）：够不够由用户看四视图判定，不要自行宣布通过。")
     out.append("")
     out.append("## 5. 项目红线（违反即回退）")
@@ -170,7 +186,7 @@ def main(argv=None) -> int:
     ap.add_argument("--ref", action="append", default=[], help="参考图文件或目录（可多次）")
     ap.add_argument("--plan", default="", help="读取 texgen_plan.py --json 生成的计划")
     ap.add_argument("--route", default="auto",
-                    choices=["auto", "tripo", "project", "figure", "zero-uv", "ai", "patch",
+                    choices=["auto", "tripo", "local-paint", "project", "figure", "zero-uv", "ai", "patch",
                              *[k for k in routes.ROUTES if k != "NEEDS_INPUT"]])
     ap.add_argument("--deliver", default="texture", choices=["texture", "procedural", "either"])
     ap.add_argument("--res", type=int, default=routes.DEFAULT_RES)

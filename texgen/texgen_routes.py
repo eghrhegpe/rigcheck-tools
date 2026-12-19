@@ -28,15 +28,31 @@ DEFAULT_RES = 2048
 DEFAULT_TARGET = 0.75
 TARGET_BAND = (0.6, 0.9)
 
+# 观感三维度（借鉴 MVPainter / AniTex 的评测拆维：不拟合单一「还原度百分比」，交用户分维勾选）
+QUALITY_RUBRIC = [
+    {"id": "reference_alignment", "name": "参考图对齐", "what": "颜色 / 花纹 / 部件分色与参考图一致"},
+    {"id": "geometry_texture_consistency", "name": "几何-贴图一致", "what": "UV 接缝不错位、无跨壳串色、无遮挡轮廓"},
+    {"id": "local_quality", "name": "局部质量", "what": "近看清晰不糊、无明显脏斑或漏色"},
+]
+# 多视图方案的起点视角（借鉴 StableGen / MotionSmith Surface / UltraTex：6 标准视图起步，对角视图按需补）
+VIEW_PLAN = {
+    "start": 6,
+    "canonical": ["front", "back", "left", "right", "top", "bottom"],
+    "optional_diagonal": 4,
+    "note": "先 6 标准视图；6+4 对角精修按需开；视角越多/分辨率越高不保证烘焙更好",
+}
+
 ROUTE_ALIASES = {
     "auto": "auto",
     "tripo": "A_TRIPO_PBR",
+    "local-paint": "A_LOCAL_PAINT",
     "project": "B_PROJECT_BAKE",
     "figure": "C_FIGURE_ALIGN",
     "zero-uv": "D_ZERO_UV_BAKE",
     "ai": "ai",  # 由 deliver 决定 E_AI_PROCEDURAL / E_AI_TEXTURE
     "patch": "PATCH_EXISTING",
     "A_TRIPO_PBR": "A_TRIPO_PBR",
+    "A_LOCAL_PAINT": "A_LOCAL_PAINT",
     "B_PROJECT_BAKE": "B_PROJECT_BAKE",
     "C_FIGURE_ALIGN": "C_FIGURE_ALIGN",
     "D_ZERO_UV_BAKE": "D_ZERO_UV_BAKE",
@@ -77,12 +93,45 @@ ROUTES = {
         ],
         "doc": ".agents/skills/3d-asset-pipeline/references/g2-texture-first.md",
     },
+    "A_LOCAL_PAINT": {
+        "name": "本地生成端直出（Hunyuan3D-Paint 2.1 / ComfyUI UltraTex / StableGen）",
+        "summary": "开源本地模型给已有网格上色：Hunyuan3D-Paint 2.1（mesh+参考图直出 PBR，约 21GB 显存）；"
+                   "ComfyUI UltraTex（已有 UV 的网格+1 张参考图，6 向 world-normal 引导多视图，烘焙回 UV，输出 PBR GLB）；"
+                   "StableGen（相机多视图投影，可见性/法向夹角加权 + 深度/部件护栏防串色，支持 Masked Edit 局部重绘）。",
+        "needs": [
+            "参考图（1 张正面即可起步；多视图更稳）",
+            "已有 UV（UltraTex / StableGen 需要；无 UV 先走 D 或 UV 卡）",
+            "本机 / 局域网 ComfyUI 或足够显存（Hunyuan3D-Paint 2.1 纹理推理约 21GB；UltraTex 模板权重合计约 13GB）",
+            "确认模型许可（UltraTex 基于 FLUX.2 Klein：非商用许可）",
+        ],
+        "outputs": [
+            "PBR GLB / 贴图（UltraTex 默认 4K，交付前按本仓默认降到 2K）",
+            "BaseColor + Roughness + Metallic（及可选 Normal / AO）",
+        ],
+        "tools": [
+            "ComfyUI 模板：UltraTex: Texture a 3D Model（6 向法线渲染 → 参考图引导 → 烘焙回 UV）",
+            "StableGen Blender 插件：ComfyUI 后端 + 多相机投影 + Bake（DPPG 防跨部件串色）",
+            "Hunyuan3D-Paint 2.1：python3 demo.py（mesh.glb + image.png → textured_mesh.glb）",
+        ],
+        "acceptance": [
+            "机器：texgen_check PASS；glb_uv_peek 的 UV 岛数/材质数与上色前一致",
+            "用户：四视图观感三维度（参考图对齐 / 几何-贴图一致 / 局部质量）逐项勾选",
+        ],
+        "caveats": [
+            "显存门槛高：先量显存再决定本地跑还是回 A_TRIPO_PBR",
+            "UltraTex 默认 4K 与本仓 2K 默认冲突：交付前降到 2048",
+            "多视图增多/分辨率提高不保证烘焙更好；先 6 标准视图，再按需加 4 对角精修",
+            "投影类方案（StableGen / B）要检查视角覆盖：未被任何相机看到的表面会落到 fallback 色",
+        ],
+        "doc": ".agents/skills/3d-asset-pipeline/references/tutorial-texture-routes.md（路线 A 本地延伸）",
+    },
     "B_PROJECT_BAKE": {
         "name": "多视图投影 + 本地烘焙",
         "summary": "已有干净 UV 的整模，用四视图/立绘做 Project from View 再烘焙到 UV 图集。",
         "needs": [
             "可用 UV：焊后 UV 岛 ≤ 200 且 uv_overlap ≤ 0.5",
             "四视图/立绘与模型朝向、比例对得齐",
+            "视角覆盖表：每个部件由哪些机位覆盖，未覆盖表面写明 fallback 色",
             "UV 未冻结（已绑权重件不改 UV）",
         ],
         "outputs": [
@@ -99,6 +148,8 @@ ROUTES = {
         ],
         "caveats": [
             "投影式贴图天生有接缝病：视角交界可能错位、正面颜色渗到背面",
+            "投影不要只按「看到就采」：按可见性 + 法向夹角加权，并在深度/部件边界加护栏（防手臂肤色溢到裙子）",
+            "缓存每视角生成图：调权重/重投影只需重烘，不必重新生成",
             "UV 岛 > 200 时投影/取色不成立，回 UV 卡重展或改走 A/D/E",
         ],
         "doc": ".agents/skills/3d-asset-pipeline/references/tutorial-texture-routes.md",
@@ -162,9 +213,10 @@ ROUTES = {
                    "先让它分析模型结构/UV/材质球并出方案，确认后再上色，最终落成 UV 贴图。",
         "needs": [
             "可用 UV（焊后岛 ≤ 200；超了先回 UV 卡降岛数，或改程序化/生成端直出）",
-            "参考图：正/侧/背/特写至少 2 张（越全越稳）",
-            "工程副本：原件不改，输出另存新文件",
-            "外部 AI 桌面代理能打开 .blend 或能调用 Blender 执行脚本",
+            "参考图：正/侧/背/特写至少 2 张（越全越稳；标注每张图对应部位）",
+            "工程副本 + 检查点：原件不改，输出另存新文件",
+            "外部 AI 桌面代理能打开 .blend 或能调用 Blender / MCP 执行脚本",
+            "若用 Blender MCP：先读场景摘要（对象/材质/修改器/权重），改完用多视角截图自检",
         ],
         "outputs": [
             "BaseColor 贴图（默认 2048，2 的幂，留 ≥16px bleed）",
@@ -178,14 +230,16 @@ ROUTES = {
         ],
         "acceptance": [
             "机器：texgen_check PASS（有 BaseColor、POT、无外链、尺寸符合预期）",
-            "机器：UV 岛数/材质数/面数与上色前一致（只动颜色，不动拓扑/UV/权重/骨架）",
-            "用户：参考图 vs 四视图逐项勾选；目标还原度 60–90%（默认约 75%），最终由用户判",
+            "机器：texgen_check --before <上色前> 无 GEOMETRY_CHANGED / UV_CHANGED / MATERIAL_COUNT_CHANGED",
+            "用户：参考图 vs 四视图逐项勾选「参考图对齐 / 几何-贴图一致 / 局部质量」三维度；目标 6–9 成（默认约 7.5 成）",
         ],
         "caveats": [
             "AI 上色还原度不如手动（常见 6–9 成），颜色/花纹可能有偏差，需用户目检",
+            "参考图没覆盖的背面/内侧 = 推断区：要在方案里显式标注，不要伪装确定",
+            "投影/烘焙类方案要有视角覆盖表；未覆盖表面会落到 fallback 色（逐视角可见性+法向夹角加权，深度/部件边界防串色）",
             "程序化节点不能直接进 GLB/VRM，交付前必须烘成贴图",
             "默认 2K；4K/8K 只给特写或贴图迁移，不默认烧额度",
-            "已绑权重件 UV 冻结，不改 UV/拓扑",
+            "已绑权重件 UV 冻结，不改 UV/拓扑；改前先存检查点，只改选中对象/材质",
         ],
         "doc": "texgen_brief.py 生成的《贴图生成任务书》",
     },
@@ -194,8 +248,9 @@ ROUTES = {
         "summary": "外部 AI 在 .blend 里用节点/色阶/渐变/遮罩程序化着色，适合二次元平涂与无 UV 白模；"
                    "交付 GLB/VRM 前必须烘焙成贴图。",
         "needs": [
-            "可打开 .blend 的 Blender + 外部 AI 桌面代理",
-            "参考图（正/侧/背/特写）",
+            "可打开 .blend 的 Blender + 外部 AI 桌面代理（可选 Blender MCP 做实时读场景/截图自检）",
+            "参考图（正/侧/背/特写；标注对应部位）",
+            "工程副本 + 检查点；只改选中对象/材质",
             "若最终交付 GLB/VRM：烘贴图前需有可用 UV（没有则先展 UV 或改走 D）",
         ],
         "outputs": [
@@ -209,13 +264,14 @@ ROUTES = {
         ],
         "acceptance": [
             "机器：GLB 交付时 texgen_check PASS；GLB/VRM 不含程序化节点，必须见贴图",
-            "机器：面数/UV 岛数/材质槽未被破坏（只改颜色与着色节点）",
-            "用户：四视图与参考图并排目检；目标 60–90%（默认约 75%）由用户判",
+            "机器：texgen_check --before <上色前> 无 GEOMETRY_CHANGED / UV_CHANGED / MATERIAL_COUNT_CHANGED",
+            "用户：四视图与参考图并排，按「参考图对齐 / 几何-贴图一致 / 局部质量」三维度勾选；目标 6–9 成（默认约 7.5 成）",
         ],
         "caveats": [
             "程序化材质只在 Blender 内生效；GLB/VRM/游戏引擎看不到节点，必须烘贴图",
             "无 UV 时程序化可先出效果，但烘贴图前仍需展 UV",
-            "不改网格拓扑/UV/权重/骨架，不删面",
+            "不改网格拓扑/UV/权重/骨架，不删面；改前存检查点，可回退",
+            "参考图未覆盖的部位标为推断区；三维度观感由用户勾选，不自行宣布通过",
         ],
         "doc": "texgen_brief.py 生成的《贴图生成任务书》",
     },
@@ -264,6 +320,7 @@ ROUTES = {
 # 每条路线必须过的门禁 id（与 texgen_plan.evaluate_gates 对齐）
 ROUTE_REQUIRED_GATES = {
     "A_TRIPO_PBR": ["references"],
+    "A_LOCAL_PAINT": ["references"],
     "B_PROJECT_BAKE": ["references", "uv_present", "uv_islands", "uv_overlap"],
     "C_FIGURE_ALIGN": ["references", "uv_present", "uv_islands"],
     "D_ZERO_UV_BAKE": ["references"],
@@ -409,7 +466,7 @@ def choose_route(feat: dict, *, route: str = "auto", deliver: str = "texture",
         why.append("补齐参考图/可读模型后重跑")
 
     alternatives = []
-    for alt in ("A_TRIPO_PBR", "B_PROJECT_BAKE", "C_FIGURE_ALIGN", "D_ZERO_UV_BAKE",
+    for alt in ("A_TRIPO_PBR", "A_LOCAL_PAINT", "B_PROJECT_BAKE", "C_FIGURE_ALIGN", "D_ZERO_UV_BAKE",
                 "E_AI_TEXTURE", "E_AI_PROCEDURAL", "PATCH_EXISTING"):
         if alt == chosen:
             continue
@@ -433,6 +490,8 @@ def choose_route(feat: dict, *, route: str = "auto", deliver: str = "texture",
         "gates": gates,
         "blocking": blocking,
         "alternatives": alternatives,
+        "quality_rubric": QUALITY_RUBRIC,
+        "view_plan": VIEW_PLAN,
         "spec": {
             "needs": spec["needs"],
             "outputs": spec["outputs"],

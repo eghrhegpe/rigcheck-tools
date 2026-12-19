@@ -3,7 +3,7 @@
 
 用法:
     python _rigcheck/texgen/texgen_plan.py <模型.obj|.glb|.blend> [--ref <参考图或目录> ...]
-        [--route auto|tripo|project|figure|zero-uv|ai|patch]
+        [--route auto|tripo|local-paint|project|figure|zero-uv|ai|patch]
         [--deliver texture|procedural|either] [--target 0.75]
         [--json 读数.json] [--md 计划.md]
 
@@ -129,9 +129,16 @@ def inspect_model(path) -> dict:
             "uv_islands_welded": rep.get("uv_islands_welded", rep.get("uv_islands")),
             "uv_overlap": rep.get("uv_overlap"),
             "uv_verdict": rep.get("verdict"),
-            "textures_found": rep.get("textures_found") or [],
-            "tex_missing": rep.get("tex_missing") or [],
         })
+        tf_raw = rep.get("textures_found")
+        if isinstance(tf_raw, list):
+            tf = tf_raw
+        elif isinstance(tf_raw, int) and tf_raw > 0:
+            tf = [f"<{tf_raw} 张贴图，uv_peek 只给数量>"] * tf_raw
+        else:
+            tf = []
+        feat["textures_found"] = tf
+        feat["tex_missing"] = rep.get("tex_missing") or []
         tf = feat["textures_found"]
         feat["texture_images"] = len(tf)
         feat["texture_present"] = bool(tf) and not feat["tex_missing"]
@@ -200,13 +207,13 @@ def _next_commands(plan: dict, model: str, refs: list[str]) -> list[str]:
     if ch in ("E_AI_TEXTURE", "E_AI_PROCEDURAL"):
         rflag = "--deliver procedural " if ch == "E_AI_PROCEDURAL" else ""
         ref_flag = " ".join(f'--ref "{r}"' for r in refs[:4])
-        cmds.append(f'python _rigcheck/texgen/texgen_brief.py "{model}" {ref_flag} {rflag}--res {res} --pbr {pbr} --out 贴图生成任务书.md')
-        cmds.append(f"python _rigcheck/texgen/texgen_check.py <上色后.glb> --expect {pbr} --res {res} --json <读数.json>")
+        cmds.append(f"python _rigcheck/texgen/texgen_brief.py \"{model}\" {ref_flag} {rflag}--res {res} --pbr {pbr} --out 贴图生成任务书.md")
+        cmds.append(f'python _rigcheck/texgen/texgen_check.py <上色后.glb> --expect {pbr} --res {res} --before "{model}"')
         cmds.append("python _rigcheck/run.py shots --glb <上色后.glb> --outdir <资产>/.work/shots")
-    elif ch in ("A_TRIPO_PBR", "B_PROJECT_BAKE", "C_FIGURE_ALIGN", "D_ZERO_UV_BAKE"):
+    elif ch in ("A_TRIPO_PBR", "A_LOCAL_PAINT", "B_PROJECT_BAKE", "C_FIGURE_ALIGN", "D_ZERO_UV_BAKE"):
         cmds.append("python _rigcheck/glb/glb_texture_peek.py <产物.glb> --json <读数.json>")
         cmds.append("python _rigcheck/glb/glb_uv_peek.py <产物.glb> --json <读数.json>")
-        cmds.append(f"python _rigcheck/texgen/texgen_check.py <产物.glb> --expect {pbr} --res {res}")
+        cmds.append(f'python _rigcheck/texgen/texgen_check.py <产物.glb> --expect {pbr} --res {res} --before "{model}"')
     elif ch == "PATCH_EXISTING":
         cmds.append("python _rigcheck/run.py texaudit --root rigcheck-assets --only <资产>")
         cmds.append("python _rigcheck/texgen/texgen_check.py <产物.glb> --expect pbr --res 2048")
@@ -234,7 +241,7 @@ def build_plan(model, refs=(), *, route="auto", deliver="texture",
     plan["next_commands"] = _next_commands(plan, str(Path(model).expanduser().resolve()), ref_list)
     plan["fidelity_note"] = (
         f"目标还原度 {float(target) * 10:g} 成（区间 6–9 成）；"
-        "AI 上色不如手动准确，观感由用户四视图目检，不写成机器读数"
+        "AI 上色不如手动准确，观感由用户四视图按三维度（参考图对齐 / 几何-贴图一致 / 局部质量）目检，不写成机器读数"
     )
     return plan
 
@@ -280,6 +287,13 @@ def render_plan(plan: dict) -> str:
         lines.append("  备选路线:")
         for a in plan["alternatives"]:
             lines.append(f"    - {a['route']} {a['name']}: {a['when']}")
+    lines.append("  观感三维度（用户勾选，不写机器分）:")
+    for r in plan.get("quality_rubric") or []:
+        lines.append(f"    - {r['name']}：{r['what']}")
+    vp = plan.get("view_plan") or {}
+    if vp:
+        lines.append(f"  视角方案: {vp.get('start')} 标准视图起步（{'/'.join(vp.get('canonical') or [])}），"
+                     f"按需 +{vp.get('optional_diagonal')} 对角精修")
     lines.append("  下一步命令:")
     for c in plan.get("next_commands") or []:
         lines.append(f"    {c}")
@@ -294,7 +308,7 @@ def main(argv=None) -> int:
     ap.add_argument("model", help="模型文件：.obj / .glb / .blend")
     ap.add_argument("--ref", action="append", default=[], help="参考图文件或目录（可多次）")
     ap.add_argument("--route", default="auto",
-                    choices=["auto", "tripo", "project", "figure", "zero-uv", "ai", "patch",
+                    choices=["auto", "tripo", "local-paint", "project", "figure", "zero-uv", "ai", "patch",
                              *[k for k in routes.ROUTES if k != "NEEDS_INPUT"]],
                     help="auto=自动选；ai=E AI 上色（按 deliver 分程序化/贴图）")
     ap.add_argument("--deliver", default="texture", choices=["texture", "procedural", "either"],
