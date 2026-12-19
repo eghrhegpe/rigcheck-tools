@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { fetchJson } from './fetch_json.js';
-import { watchWebGLContext } from './webgl_context_ui.js';
+import { createBaseStage } from './stage_core.js';
 
 const CSS = `
 .uv-3d-card { margin:10px 0 12px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#0d141d; }
@@ -88,10 +88,51 @@ function marker(n, color, sel) {
 
 export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
   injectCss();
-  let renderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  } catch (e) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d141d);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 100);
+  camera.position.set(2.35, 0.18, 0);
+  // 竖画布（窄 pane）水平 FOV 会塌到 ~18°，模型角宽 ~37° 直接被裁——按宽高比把机位推远，
+  // 保证水平半 FOV 始终容得下归一化后的 1.6 单位宽模型。
+  let fitDist = 2.35;
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.target.set(0, 0, 0);
+  scene.add(new THREE.HemisphereLight(0xdfe8f2, 0x2a2622, 1.2));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+  keyLight.position.set(2.6, 3.2, 2.2);
+  scene.add(keyLight);
+
+  function onResize() {
+    dirty = true;
+    // 机位随宽高比外推：模型归一化后最宽 ~1.6 单位（半径 ~0.8+标记），水平半 FOV = atan(tan(21°)·aspect)。
+    // 窄 pane（aspect<1）水平 FOV 塌到 ~18°，模型角宽 ~37° 被横向裁——按 tan(halfW) 反推所需距离，
+    // 保证 0.8/sin(halfW) 容得下。aspect≥1 时维持原机位 2.35。
+    const halfW = Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) * camera.aspect);
+    const dist = Math.max(2.35, 0.8 / Math.max(Math.tan(halfW), 1e-3));
+    if (Math.abs(dist - fitDist) > 0.05) {
+      const dir = camera.position.clone().normalize();
+      camera.position.copy(dir.multiplyScalar(dist));
+      fitDist = dist;
+      controls.update();
+    }
+  }
+
+  let mesh = null, marks = [], sel = -1, token = 0, hot = [], colors = [], transform = null;
+  let triIsland = null, islandCount = 0, selectedIsland = -1, overlay = null;
+  let disposed = false, dirty = true;
+  const showNote = (text, err) => {
+    if (!note) return;
+    note.textContent = text;
+    note.hidden = !text;
+    note.classList.toggle('err', !!err);
+  };
+
+  const base = createBaseStage({ canvas, scene, camera, controls, minSize: 160, onResize });
+  const { renderer } = base;
+  // 上下文丢失监视已由 stage_core 挂接；这里的 dispose 句柄保留给调用链（回归守卫读这行）。
+  const contextWatch = base.contextWatch ?? { dispose() {} };
+  if (!renderer) {
     if (note) {
       note.hidden = false;
       note.classList.add('err');
@@ -114,32 +155,6 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
       setHot() {}, setSelectedIsland() {}, setIslandMap() {}, clear() {}, dispose() {},
     };
   }
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const contextWatch = watchWebGLContext(canvas, renderer, canvas.parentElement);
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0d141d);
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 100);
-  camera.position.set(2.35, 0.18, 0);
-  // 竖画布（窄 pane）水平 FOV 会塌到 ~18°，模型角宽 ~37° 直接被裁——按宽高比把机位推远，
-  // 保证水平半 FOV 始终容得下归一化后的 1.6 单位宽模型。
-  let fitDist = 2.35;
-  const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.target.set(0, 0, 0);
-  scene.add(new THREE.HemisphereLight(0xdfe8f2, 0x2a2622, 1.2));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
-  keyLight.position.set(2.6, 3.2, 2.2);
-  scene.add(keyLight);
-
-  let mesh = null, marks = [], sel = -1, token = 0, hot = [], colors = [], transform = null;
-  let triIsland = null, islandCount = 0, selectedIsland = -1, overlay = null;
-  let disposed = false, dirty = true;
-  const showNote = (text, err) => {
-    if (!note) return;
-    note.textContent = text;
-    note.hidden = !text;
-    note.classList.toggle('err', !!err);
-  };
 
   function clearOverlay() {
     if (!overlay) return;
@@ -180,29 +195,8 @@ export function createUv3d(canvas, note, onPick, onIslandPick, onData) {
     canvas.dataset.marks = String(marks.length);   // 诊断口：WebGL 内的点数从 DOM 可读，便于 harness 断言
   }
 
-  function resize() {
-    dirty = true;
-    const r = canvas.parentElement?.getBoundingClientRect();
-    if (!r) return;
-    const w = Math.max(160, Math.floor(r.width)), h = Math.max(160, Math.floor(r.height));
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    // 机位随宽高比外推：模型归一化后最宽 ~1.6 单位（半径 ~0.8+标记），水平半 FOV = atan(tan(21°)·aspect)。
-    // 窄 pane（aspect<1）水平 FOV 塌到 ~18°，模型角宽 ~37° 被横向裁——按 tan(halfW) 反推所需距离，
-    // 保证 0.8/sin(halfW) 容得下。aspect≥1 时维持原机位 2.35。
-    const halfW = Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) * camera.aspect);
-    const dist = Math.max(2.35, 0.8 / Math.max(Math.tan(halfW), 1e-3));
-    if (Math.abs(dist - fitDist) > 0.05) {
-      const dir = camera.position.clone().normalize();
-      camera.position.copy(dir.multiplyScalar(dist));
-      fitDist = dist;
-      controls.update();
-    }
-    camera.updateProjectionMatrix();
-  }
-  const ro = new ResizeObserver(resize);
+  const ro = new ResizeObserver(() => base.resize());
   if (canvas.parentElement) ro.observe(canvas.parentElement);
-  resize();
 
   let raf = 0;
   const loop = () => {

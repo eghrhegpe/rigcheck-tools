@@ -2296,6 +2296,141 @@ def _resolve_any(raw):
     return ""
 
 
+def _g1_evidence_payload(adir, rel):
+    """G1 SELF_INTERSECT evidence → 当前登记源件的面定位。
+
+    只有同一字节源件才允许把 G1 的 face_a/face_b 套到 viewer 的三角化序上。
+    缺读数、缺面数或证据结构坏时返回 UNKNOWN；SHA/格式不符或证据越界面号时
+    返回 REJECT。调用方不得把 UNKNOWN 当成 SAFE。
+    """
+    adir = str(adir or "").strip()
+    rel = str(rel or "").replace("\\", "/").strip()
+    base = {
+        "dir": adir,
+        "obj": rel,
+        "source": "asset.json.checks.g1gate",
+        "source_label": "g1gate evidence",
+        "code": "SELF_INTERSECT",
+    }
+
+    def unknown(reason, **extra):
+        return {**base, "ok": False, "verdict": "UNKNOWN", "face_mapping_safe": None,
+                "reason": reason, "evidence": [], "faces": [], **extra}, 200
+
+    def reject(reason, **extra):
+        return {**base, "ok": False, "verdict": "REJECT", "face_mapping_safe": False,
+                "reason": reason, "evidence": [], "faces": [], **extra}, 200
+
+    if not adir or not rel:
+        return unknown("缺 dir 或 obj，未定位 G1 证据")
+    err = _asset_dir_ok(adir)
+    if err:
+        return {**base, "ok": False, "error": f"非法资产目录名（{err}）"}, 400
+    rec = _status_asset(adir)
+    if rec is None:
+        return unknown("status.json 无此资产（先跑 run.py status）")
+    src = _whitelist_obj(rec, rel)
+    if not src:
+        return {**base, "ok": False, "error": f"该件不在 {adir} 的登记件清单里（先跑 variant_scan）"}, 400
+
+    cur_sha = _src_sha(src)
+    if not cur_sha:
+        return unknown("当前源件 SHA 读取失败", obj=rel)
+    try:
+        ledger = _load_json_checked(_ledger_file(adir))
+    except Exception as e:                      # noqa: BLE001 - 缺账=不可验证，不猜
+        return unknown(f"asset.json 不可用：{type(e).__name__}: {e}", src_sha=cur_sha)
+    g1 = ((ledger.get("checks") or {}).get("g1gate")
+          if isinstance(ledger, dict) else None)
+    if not isinstance(g1, dict):
+        return unknown("asset.json 无 checks.g1gate", src_sha=cur_sha)
+
+    gate_sha = str(g1.get("src_sha256") or "").strip().lower()
+    extra = {
+        "src_sha": cur_sha,
+        "gate_src_sha": gate_sha or None,
+        "gate_verdict": g1.get("verdict"),
+        "tool_rev": g1.get("tool_rev"),
+        "source_file": g1.get("src_file"),
+    }
+    if not gate_sha:
+        return unknown("checks.g1gate 缺 src_sha256，无法核对源件", **extra)
+    if cur_sha.lower() != gate_sha:
+        return reject(
+            f"源件 SHA 不一致：当前 {cur_sha}，G1 记录 {gate_sha}；禁止按旧面号高亮",
+            **extra,
+        )
+
+    cur_ext = os.path.splitext(src)[1].lower()
+    gate_ext = os.path.splitext(str(g1.get("src_file") or ""))[1].lower()
+    extra["src_ext"] = cur_ext
+    extra["gate_ext"] = gate_ext or None
+    if gate_ext not in (".obj", ".glb"):
+        return unknown("checks.g1gate 的 src_file 缺 OBJ/GLB 扩展名，无法确认解析口径", **extra)
+    if cur_ext != gate_ext:
+        return reject(
+            f"源件格式不一致：当前 {cur_ext or '?'}，G1 记录 {gate_ext}；禁止跨解析器套面号",
+            **extra,
+        )
+
+    readouts = g1.get("readouts") if isinstance(g1.get("readouts"), dict) else {}
+    face_key = "tri" if gate_ext == ".glb" else "tri_equiv"
+    face_count = readouts.get(face_key)
+    if isinstance(face_count, bool) or not isinstance(face_count, int) or face_count < 1:
+        return unknown(
+            f"checks.g1gate.readouts.{face_key} 缺失或非正整数，无法核对三角化面数",
+            **extra,
+        )
+    extra["face_count"] = face_count
+
+    rows = [c for c in (g1.get("checks") or [])
+            if isinstance(c, dict) and c.get("code") == "SELF_INTERSECT"]
+    if not rows:
+        return unknown("checks.g1gate 未保存非 PASS 的 SELF_INTERSECT 行", **extra)
+    row = rows[0]
+    raw_evidence = row.get("evidence")
+    if not isinstance(raw_evidence, list) or not raw_evidence:
+        return unknown("SELF_INTERSECT 未携带 face_a/face_b 证据", **extra)
+
+    evidence, faces = [], set()
+
+    def valid_face(v):
+        return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < face_count
+
+    for i, item in enumerate(raw_evidence):
+        if not isinstance(item, dict):
+            return reject(f"evidence[{i}] 不是对象；整组证据拒绝使用", **extra)
+        a, b = item.get("face_a"), item.get("face_b")
+        if not valid_face(a):
+            return reject(
+                f"evidence[{i}].face_a={a!r} 不在 0..{face_count - 1}，拒绝按面号高亮",
+                **extra,
+            )
+        if b is not None and not valid_face(b):
+            return reject(
+                f"evidence[{i}].face_b={b!r} 不在 0..{face_count - 1}，拒绝按面号高亮",
+                **extra,
+            )
+        evidence.append(dict(item))
+        faces.add(a)
+        if b is not None:
+            faces.add(b)
+
+    return {
+        **base,
+        "ok": True,
+        "verdict": "SAFE",
+        "face_mapping_safe": True,
+        "reason": "源件 SHA、格式与 G1 三角化面数口径一致",
+        **extra,
+        "level": row.get("level"),
+        "msg": row.get("detail") or row.get("msg") or "",
+        "action": row.get("action") or "",
+        "evidence": evidence,
+        "faces": sorted(faces),
+    }, 200
+
+
 _VCORR_CACHE = {}
 _GW_CACHE = {}
 _VCORR_LOCK = threading.Lock()
@@ -2322,6 +2457,7 @@ _GET_ROUTES = {
     '/api/pathwarn': '_get_pathwarn',
     '/api/tools': '_get_tools',
     '/api/gate_where': '_get_gate_where',
+    '/api/g1-evidence': '_get_g1_evidence',
     '/api/vcorr': '_get_vcorr',
     '/api/status': '_get_status',
     '/api/refimgs': '_get_refimgs',
@@ -2497,12 +2633,21 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:              # noqa: BLE001 - 算不出来=空，不瞎给索引
             return self._json({"ok": False, "where": {}, "reason": f"{type(e).__name__}: {e}"}, 200)
 
+    def _get_g1_evidence(self):
+        qs = parse_qs(urlparse(self.path).query)
+        payload, code = _g1_evidence_payload(
+            (qs.get("dir") or [""])[0],
+            (qs.get("obj") or [""])[0],
+        )
+        return self._json(payload, code)
+
     def _get_vcorr(self):
         qs = parse_qs(urlparse(self.path).query)
         gp = _resolve_any((qs.get("path") or [""])[0])
         dp = _resolve_any((qs.get("data") or [""])[0])
         if not gp or not dp or not os.path.isfile(gp) or not os.path.isfile(dp):
             return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
+                               "face_mapping_safe": None,
                                "reason": "缺 GLB 或读数文件，未对拍"}, 200)
         try:
             import viewer.viewer_vertex_correspondence as vc
@@ -2518,6 +2663,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(hit, 200)
         except Exception as e:              # noqa: BLE001 - 算不了=UNKNOWN，不冒充 SAFE
             return self._json({"verdict": "UNKNOWN", "vertex_mapping_safe": None,
+                               "face_mapping_safe": None,
                                "reason": f"{type(e).__name__}: {e}"}, 200)
 
     def _get_status(self):

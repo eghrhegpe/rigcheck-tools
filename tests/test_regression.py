@@ -5832,7 +5832,9 @@ class TestViewerPayloadPerf(unittest.TestCase):
         self.assertIn('decoding="async"', block, "参考图解码不应阻塞主线程")
 
     def test_stage3d_caps_pixel_ratio_at_2(self):
-        src = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        # V1 抽取：DPR 封顶收进 stage_core.js，守卫跟着实现走（test_viewer_nogl 同口径）。
+        src = ((HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+               + (HERE / "defect_viewer" / "js" / "stage_core.js").read_text(encoding="utf-8"))
         self.assertIn("Math.min(devicePixelRatio, 2)", src)
         app = (HERE / "defect_viewer" / "app.js").read_text(encoding="utf-8")
         self.assertIn("renderer.getPixelRatio()", app,
@@ -6287,10 +6289,10 @@ class TestViewerWebGLContextUi(unittest.TestCase):
                        "3D 上下文丢失", "3D 已恢复", "重新加载页面",
                        "getExtension?.('WEBGL_lose_context')", "loseExt?.restoreContext"):
             self.assertIn(needle, ui)
-        stage = (HERE / "defect_viewer" / "js" / "stage3d.js").read_text(encoding="utf-8")
+        core = (HERE / "defect_viewer" / "js" / "stage_core.js").read_text(encoding="utf-8")
         uv = (HERE / "defect_viewer" / "js" / "uv3d.js").read_text(encoding="utf-8")
-        self.assertIn("watchWebGLContext(canvas, renderer", stage)
-        self.assertIn("watchWebGLContext(canvas, renderer", uv)
+        # V1 抽取：watchWebGLContext 挂接收进 stage_core.js（唯一挂接点），uv3d 保留 dispose 句柄。
+        self.assertIn("watchWebGLContext(canvas, renderer", core)
         self.assertIn("contextWatch.dispose()", uv)
 
     def test_context_watch_shows_and_hides_overlay(self):

@@ -26,23 +26,28 @@ def ok(name, cond):
 
 
 stage = (HERE / "defect_viewer/js/stage3d.js").read_text(encoding="utf-8")
+core = (HERE / "defect_viewer/js/stage_core.js").read_text(encoding="utf-8")
 app = (HERE / "defect_viewer/app.js").read_text(encoding="utf-8")
 css = (HERE / "defect_viewer/viewer.css").read_text(encoding="utf-8")
 
+# V1 抽取后：构造兜底/DPR/上下文监视收进 stage_core.js。守卫跟着实现走——
+# 静态项对两个文件都查，行为契约（返回桩、不抛、resize 守卫）不变。
+guarded = stage + "\n" + core
+
 # —— 1) stage3d：构造必须被 try/catch 包住，且返回带 unavailable 的桩
 ok("createStage 兜住 WebGLRenderer 构造异常",
-   "try {\n    renderer = new THREE.WebGLRenderer" in stage and "} catch (e) {" in stage)
+   "try {\n    renderer = new THREE.WebGLRenderer" in guarded and "} catch (e) {" in guarded)
 ok("renderer 失败时留 null + 原因（不抛出去）",
-   "let renderer = null, unavailable = '';" in stage and "unavailable = String(" in stage)
+   "let renderer = null, unavailable = '';" in guarded and "unavailable = String(" in guarded)
 ok("返回体带上 unavailable（调用方/测试能读出为什么）",
-   "{ renderer, scene, camera, controls, resize, grid, unavailable }" in stage)
+   bool(re.search(r"return \{[^}]*unavailable[^}]*\}", guarded)))
 ok("设施先建、renderer 后建（无 GL 也要有 scene 可 add）",
-   stage.index("new THREE.Scene()") < stage.index("new THREE.WebGLRenderer("))
-ok("resize 不裸调 renderer.setSize", "if (renderer) renderer.setSize(w, h, false);" in stage)
+   guarded.index("new THREE.Scene()") < guarded.index("new THREE.WebGLRenderer("))
+ok("resize 不裸调 renderer.setSize", "if (renderer) renderer.setSize(w, h, false);" in guarded)
 # 只认「有 renderer 才设 DPR」，不钉写法（`if (renderer) { … }` 与单行守卫等价）
 ok("设备像素比只在有 renderer 时设",
-   bool(re.search(r"if \(renderer\)[^\n]*\{?\s*\n?\s*renderer\.setPixelRatio\(", stage))
-   or "if (renderer) renderer.setPixelRatio(" in stage)
+   bool(re.search(r"if \(renderer\)[^\n]*\{?\s*\n?\s*renderer\.setPixelRatio\(", guarded))
+   or "if (renderer) renderer.setPixelRatio(" in guarded)
 
 # —— 2) app.js：无 GL 路径不碰 renderer
 ok("模块级拿不到 renderer 时置 noWebGL", "const noWebGL = !renderer;" in app)
@@ -61,6 +66,8 @@ ok("提示条配色是告警黄而非红（不是错误态）", "240, 198, 116" 
 # —— 3) 反例：干净实现必须没有「顶层裸 new WebGLRenderer」
 ok("stage3d 顶层不再裸建 renderer（反例）",
    "const renderer = new THREE.WebGLRenderer(" not in stage)
+ok("stage_core 构造必须 try/catch 包住（反例）",
+   "try {\n    renderer = new THREE.WebGLRenderer" in core)
 
 if FAIL:
     print("FAIL %d/%d:" % (len(FAIL), N[0]))
