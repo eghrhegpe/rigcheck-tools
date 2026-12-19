@@ -124,6 +124,18 @@ def annotate_cells(png, cells, note=None, pos="bottom"):
     return True
 
 
+def _resolve_script(name: str):
+    """按名找脚本：先根，再已分层子包；调用点保持旧名，避免静默断链。"""
+    cand = HERE / name
+    if cand.is_file():
+        return cand
+    for sub in ("weight", "skirt", "part", "split", "shell", "bone", "bind", "check", "shot"):
+        cand = HERE / sub / name
+        if cand.is_file():
+            return cand
+    return HERE / name
+
+
 def find_blender() -> str:
     """资产命令与 devcheck 用同一选择器，进入 Blender 前拒绝旧版本。"""
     exe, why = blender_path.asset_runtime()

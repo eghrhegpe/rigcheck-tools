@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from infrastructure.registry.run_runtime import (  # noqa: E402
     DIGEST, HERE, REPORTS, ROOT, _FONT_CANDIDATES, _UNSET, _crash, _die, _script,
     _ui_font, annotate_cells, find_blender, hand_block_state, in_blender,
-    parse_bind_records, run, run_blender, run_py, summarise_gate,
+    parse_bind_records, run, run_blender, run_py, summarise_gate, _resolve_script,
 )
 from workflows import delivery as _delivery  # noqa: E402
 
@@ -50,6 +50,50 @@ _resolve_shots_mode = _delivery._resolve_shots_mode
 def cmd_deliver(a) -> int:
     """薄壳：deliver 领域编排已下沉到 workflows/delivery.py。"""
     return _delivery.cmd_deliver(a)
+
+
+def cmd_shots(a) -> int:
+    """薄壳：shots 领域实现已下沉到 tools/viewer/shot_cmd.py。"""
+    from tools.viewer import shot_cmd
+    return shot_cmd.cmd_shots(a)
+
+
+def cmd_bindchain(a) -> int:
+    """薄壳：bindchain 领域实现已下沉到 workflows/binding/bindchain.py。"""
+    from workflows.binding import bindchain
+    return bindchain.cmd_bindchain(a)
+
+
+def _stage_reads(stage) -> list:
+    from infrastructure.reports import brief
+    return brief.stage_reads(stage, STAGE_DOCS)
+
+
+def _work_items(w: Path):
+    from infrastructure.reports import brief
+    return brief.work_items(w)
+
+
+def _next_step_text(d: Path) -> str:
+    from infrastructure.reports import brief
+    return brief.next_step_text(d)
+
+
+def cmd_brief(a) -> int:
+    """单资产简报（薄壳：实现已下沉到 infrastructure/reports/brief.py）。"""
+    from infrastructure.reports import brief
+    return brief.run_brief(a)
+
+
+def cmd_overlay(a) -> int:
+    """薄壳：overlay 领域实现已下沉到 tools/viewer/overlay_cmd.py。"""
+    from tools.viewer import overlay_cmd
+    return overlay_cmd.cmd_overlay(a)
+
+
+def _overlay_ref(*args, **kwargs):
+    from tools.viewer import overlay_cmd
+    return overlay_cmd._overlay_ref(*args, **kwargs)
 from paths_hash import sha16_file, sha256_file  # noqa: E402
 from infrastructure.registry import slots           # 槽位名单一事实源
 import paths
@@ -493,167 +537,8 @@ def cmd_unpack(a) -> int:
     return 0
 
 
-def _resolve_script(name: str):
-    """按名找脚本：先根，再已分层子包（2026-12-12 大统一把 weight/skirt/part/split 搬进了包目录，
-    根级名字作废；调用点保持旧名，这里做一层解析，避免再出现「文件找不到」式的静默断链）。"""
-    base = Path(__file__).resolve().parent
-    cand = base / name
-    if cand.is_file():
-        return cand
-    for sub in ("weight", "skirt", "part", "split", "shell", "bone", "bind", "check", "shot"):
-        cand = base / sub / name
-        if cand.is_file():
-            return cand
-    return base / name
 
 
-def cmd_bindchain(a) -> int:
-    """无骨架绑定链：一次跑完 重绑权重 → 裙骨 → torso 空间平滑 → 双闸。
-
-    为什么要有（ADR-009 §十二）：这条链的每一步都有「顺序不能反」的理由——
-    `weight_rebind --rebuild` 必须在拆件+间隙之后（它按件白名单重算距离权重）；
-    裙骨必须在权重重绑之后（否则会被 rebuild 覆盖掉）；`weight_spatial` 必须在裙骨之后
-    （裙骨会新加大腿/裙链权重，先平滑会把它们抹平）；双闸放最后，任何一步改了权重都重判。
-    手工三步容易漏掉第三步（card1 实测漏掉时 G6t 5.65× 判 FAIL）。
-    """
-    src = Path(getattr(a, "src", "."))
-    if not src.is_file() or src.suffix.lower() != ".blend":
-        print(f"用法错误：bindchain 只接受存在的单个 .blend，收到 {src}", file=sys.stderr)
-        return 2
-    dst = Path(a.out) if getattr(a, "out", None) else src.with_name(src.stem + "_chain.blend")
-    w1 = dst.with_name(dst.stem + "_w.blend")
-    w2 = dst.with_name(dst.stem + "_skirt.blend")
-    import subprocess
-    from infrastructure.registry import blender_path
-    exe = blender_path.try_find()
-    if not exe:
-        print("× 找不到 Blender（设 RIGCHECK_BLENDER 后再试）", file=sys.stderr)
-        return 2
-
-    def step(script, src_blend, out_blend, args, tag):
-        r = run_capture(blender_path.blender_argv(str(exe), str(_resolve_script(script)), *args, blend=str(src_blend), exit_code="2", python_flag='--python'))
-        if r.returncode != 0 or not Path(out_blend).exists():
-            print(f"× {tag} 失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
-            return False
-        print(f"CHAIN {tag} OK → {Path(out_blend).name}")
-        return True
-
-    kw = str(getattr(a, "keep_weights", "auto") or "auto").lower()
-    keep = kw in ("on", "1", "true", "yes")
-    if kw == "auto":
-        # 先探源：覆盖率（有权重口径）+ 是否绑骨。只探不落盘。
-        try:
-            pr = run_capture(blender_path.blender_argv(str(exe), str(_resolve_script("weight_rebind.py")), "--probe", blend=str(src), exit_code=None, python_flag='--python'))
-            line = [ln for ln in (pr.stdout or "").splitlines() if ln.startswith("PROBE ")]
-            cov = 0.0
-            armg = 0
-            if line:
-                kv = dict(tok.split("=") for tok in line[-1].split()[1:] if "=" in tok)
-                cov = float(kv.get("cov", 0) or 0)
-                armg = int(kv.get("arm_groups", 0) or 0)
-            keep = (cov >= 0.99 and armg > 0)
-            print("CHAIN probe 覆盖 %.1f%% 臂组 %d → %s"
-                  % (100 * cov, armg, "KEEP 源权重" if keep else "REBUILD"))
-        except Exception as _e:
-            print("CHAIN probe 失败（%s）→ 按 rebuild 走" % str(_e)[:80], file=sys.stderr)
-            keep = False
-    if keep:
-        # ADR §二十.29：源资产自带完整 DEF 权重时，rebuild 是从零投影，会把美术的
-        # 平滑过渡换成硬分配（matsuri 实测 G6 1.76→3.18、臂骨被摘）。这里只盖章不重算。
-        wr_args = ["--keep", "--out", str(w1)]
-    else:
-        wr_args = ["--rebuild", "--k", "4", "--power", "4", "--out", str(w1)]
-    sm = int(getattr(a, "smooth", 0) or 0)
-    if sm:
-        wr_args += ["--smooth", str(sm)]   # 件内 Laplacian：抹 top-k 截断翻面（ADR §二十.12）
-    fb = str(getattr(a, "fold_bbones", "") or "")
-    if fb:
-        wr_args += ["--fold-bbones", fb]   # 件级/资产级折段声明（ADR §二十.13/§二十.14）
-    # 默认链（R8 切换）：角色驱动 + 清单覆盖层自动生效。
-    # --no-roles 关角色，--no-manifest 关清单；两者都给 = 回到旧件名表。
-    if not getattr(a, "no_roles", False):
-        wr_args.insert(1, "--roles")      # 角色驱动白名单（ADR §十八）
-    man = str(getattr(a, "manifest", "") or "")
-    if not man and not getattr(a, "no_manifest", False):
-        cand = sorted(Path(w1).parent.glob("breadth_*.json"))
-        man = str(Path(w1).parent) if cand else ""
-    semantic = getattr(a, "semantic_rig", False)
-    if semantic and (keep or man or getattr(a, "no_roles", False)):
-        print("--semantic-rig 需要重绑与角色推断，且不能与旧宽窄清单混用", file=sys.stderr)
-        return 2
-    if man:
-        wr_args += ["--manifest", man]   # 件级宽窄清单（覆盖层，缺省回退窄基底）
-    if semantic:
-        wr_args += ["--semantic-rig"]
-    trace = getattr(a, "weight_trace", False) or semantic
-    if trace and not keep:
-        wr_args += ["--trace", str(dst.with_suffix(".weights.json"))]
-    if not step("weight_rebind.py", src, w1, wr_args, "weights"):
-        return 1
-    skirt_args = ["--out", str(w2), "--lock", "0.12", "--follow", str(a.follow),
-                  "--spatial", "0.035", "--smooth", "2"]
-    if semantic:
-        skirt_args += ["--strict-weight-budget"]
-    if not step("skirt_rig.py", w1, w2, skirt_args, "skirt"):
-        return 1
-    torso = ("DEF-spine.001,DEF-spine.002,DEF-spine.003,DEF-spine.004,"
-             "DEF-spine.005,DEF-breast.L,DEF-pelvis.L")
-    if not step("weight_spatial.py", w2, dst,
-                ["--part", "cloth_top", "--bones", torso,
-                 "--radius", str(a.torso_radius), "--iters", str(a.torso_iters), "--out", str(dst)], "torso"):
-        return 1
-
-    # 拆件步骤（ADR §二十.33/34）：单壳资产 partsplit 只会出 1 件 → G1 恒 100% FAIL。
-    # auto = 先试 zonesplit（自带「最大壳 ≥50%」守卫），被守卫挡回再走 partsplit --merge-zones。
-    split_mode = str(getattr(a, "split", "none") or "none").lower()
-    gate_target = dst
-    if split_mode in ("auto", "zones", "shells"):
-        # 决策只在 split_dispatch 一处（与 bind_flow 的 split 段同源）：zone_split 先，
-        # 被单壳守卫挡回（rc=2）再 part_split --merge-zones。
-        from split import split_dispatch
-        sp_out = dst.with_name(dst.stem + "_split.blend")
-        sp_json = dst.with_name(dst.stem + "_parts.json")
-        ok, _rc, log, tool = split_dispatch.run_via_blender(
-            exe, _resolve_script, dst, sp_out, sp_json, mode=split_mode)
-        if not ok:
-            print("× split(%s) 失败：%s" % (tool, log[-400:]), file=sys.stderr)
-            return 1
-        print(f"CHAIN split {tool} → {sp_out.name}")
-        gate_target = sp_out
-    static_rc = 0
-    if trace:
-        for label, blend in (("weights", w1), ("skirt", w2), ("final", gate_target)):
-            evidence = dst.with_suffix(f".{label}.contract.json")
-            r = run_capture(blender_path.blender_argv(str(exe), str(_resolve_script("weight_rebind.py")), "--audit-contract", str(evidence), blend=str(blend), exit_code="2", python_flag='--python'))
-            if r.returncode or not evidence.is_file():
-                print(f"× {label} 权重审计失败：{(r.stdout + r.stderr)[-500:]}", file=sys.stderr)
-                return 1
-            if semantic and label == "final":
-                import json
-                parts = read_json(evidence)["parts"]
-                bad = [name for name, row in parts.items()
-                       if any(row[key] for key in ("zero", "off_sum", "over_limit", "illegal", "invalid_values"))]
-                if not parts or bad:
-                    static_rc = 1
-                    print(f"CHAIN CONTRACT_FAIL parts={len(parts)} failed={len(bad)} {bad[:8]}")
-    if static_rc:
-        print(f"CHAIN candidate {gate_target}")
-    else:
-        print(f"CHAIN OK {gate_target}")
-    if str(a.gate) not in ("0", "false", "no"):
-        gate_args = py_argv(Path(__file__).resolve().parent / "run.py",
-                            "bindgate", "--blend", gate_target)
-        if getattr(a, "union", None) is not None:
-            gate_args += ["--union", str(a.union)]
-        if getattr(a, "torso_classes", None):
-            gate_args += ["--torso-classes", str(a.torso_classes)]
-        sm = str(getattr(a, "section_matrix", "auto") or "auto")
-        # 关闭矩阵只影响附图，判词与 JSON 证据仍须保留。
-        if sm != "auto":
-            gate_args += ["--section-matrix", sm]
-        gate_args += ["--json", str(gate_target.with_name(gate_target.stem + ".gate.json"))]
-        return run_capture(gate_args, inherit=True).returncode or static_rc
-    return static_rc
 
 
 def cmd_eyeprobe(a) -> int:
@@ -1284,155 +1169,12 @@ def cmd_where(a) -> int:
     return min(p.returncode, 1) if p.returncode < 2 else p.returncode
 
 
-def _stage_reads(stage) -> list:
-    """某阶段该读的 docs 条目（brief「该读」的唯一取数口）。
-    值漏尾逗号时退化成字符串——`list("abc")` 会给 ['a','b','c']，故显式兜底成单元素列表，
-    形状由 test_brief_reads.py 钉住。"""
-    sd = STAGE_DOCS.get(stage, ())
-    return [str(sd)] if isinstance(sd, str) else list(sd)
 
 
-def _work_items(w: Path):
-    """.work 可复用清单：(相对路径列表, 有脚本的私有子目录名)。
-    **限深 2 层**：只扫顶层会把「脚本进子目录」的资产报成 0 个可复用
-    （莲 .work 顶层 0 / 递归 46，分放 6 个私有子目录）——与 705 冷启动卡点①同族：
-    派生层扫不到 ≠ 盘上没有。"""
-    items = sorted(str(p.relative_to(w)).replace("\\", "/")
-                   for p in w.rglob("*")
-                   if p.suffix in (".py", ".md") and len(p.relative_to(w).parts) <= 2)
-    subs = [p.name for p in sorted(w.iterdir())
-            if p.is_dir() and any(g.suffix in (".py", ".md") for g in p.rglob("*"))]
-    return items, subs
 
 
-def _next_step_text(d: Path) -> str:
-    """说明.md「下一步」落点原文——判据单源在 status_scan._next_step_from_lines（搬家 2026-12-04）。
-
-    本包装只负责「读这个目录的 说明.md」；权威日记在哪个树由 scan_asset 按账本落点判
-    （见 rec["next_step"]），brief 优先取 rec 里的结果，不再拿 `root / rec["dir"]` 重拼目录。
-    """
-    sm = d / "说明.md"
-    if not sm.exists():
-        return ""
-    return status_scan._next_step_from_lines(
-        sm.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
-def cmd_brief(a) -> int:
-    """单资产简报：进门一条命令拿到「在哪/有什么坑/该读什么/能复用什么」。"""
-    root = Path(a.path)
-    # 单资产模式（12-06）：给了 --asset 就只扫匹配件（12 件全扫 10.5s → 约 1~2s）；
-    # 没给 / 拼错时只要一份目录名清单，走 asset_dir_names（列目录，不扫账、不读 GLB）。
-    if not a.asset:
-        print("用法：run.py brief --asset <目录名子串>（如 芦花 / luhua）。现有资产：")
-        for name in status_scan.asset_dir_names(root):
-            print("  " + name)
-        return 2
-    doc = status_scan.scan_tree(root, only=a.asset)
-    assets = doc["assets"]
-    q = a.asset.lower()
-    cands = [x for x in assets if q in x["dir"].lower()]
-    if not cands:
-        print(f"没有匹配「{a.asset}」的资产。现有：")
-        for name in status_scan.asset_dir_names(root):
-            print("  " + name)
-        return 2
-    rec = cands[0]
-    if len(cands) > 1:
-        print(f"(「{a.asset}」匹配 {len(cands)} 个，取 {rec['dir']}，精确些可再指定)")
-    # 目录真身（账本搬家 2026-12-04）：hub 根下资产住嵌套仓，`root / rec["dir"]` 拼不出真路径
-    # ——旧版据此读 说明.md/.work，资产在 assets/dist 时静默丢「下一步」行（派生层假缺）。
-    d = root / (rec.get("dir_path") or rec["dir"])
-    if not d.is_dir():
-        d = root / rec["dir"]
-    print(f"== {rec['dir']} ==")
-    ptr = f"S{rec['pointer']}" if rec.get("pointer") is not None else "—"
-    _mat = rec.get("material")
-    # 权威日记按「权威账本所在树」读（scan_asset 的 rec["diary"]），显示落点在哪本
-    _diary = str(rec.get("diary") or (rec["dir"] + "/说明.md")).replace("\\", "/")
-    _tag = "成品区" if _diary.startswith("rigcheck-dist/") else ("资源区" if _diary.startswith("rigcheck-assets/") else "")
-    # 首屏判定（2026-12-05）：结构过闸 ≠ 可用；形变超线必须与结构判词分列，不再让 PASS 单独出现。
-    _vd = rec.get("verdict")
-    _df = rec.get("deform") or {}
-    if _vd:
-        if _df:
-            _peak = (f" ｜ 峰值 {_df['peak_mm']:.1f}mm / gate {_df['gate_mm']:.2f}mm"
-                     if _df.get("peak_mm") and _df.get("gate_mm") else "")
-            print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ "
-                  f"形变 {_df['failed_poses']}/{_df['poses_run']} 判坏（{_df['fail_ratio']:.0%}）{_peak}")
-        else:
-            print(f"判定: {_vd} ｜ 结构 {rec.get('gate_verdict') or '—'} ｜ 形变 未测")
-    _st_txt = rec.get("status") or ("素材（已标，不走验收）" if _mat else "—")
-    if rec.get("status") and ptr != "—" and (rec.get("pointer") or 0) < 4:
-        _st_txt += "（G1 出口体检闸，非交付判词）"
-    print(f"阶段: 说明.md{f'（{_tag}）' if _tag else ''}→{ptr} | asset.json {_st_txt}"
-          f" @ {str(rec.get('generated') or '')[:16]}")
-    _g = rec.get("stage_gen")
-    if _g:
-        print(f"生成侧: {_g}（G0 参考图/G1 白模/G2 贴图/G3 焊死/G4 选版入库，ADR-007）"
-              "——上面那行是绑定侧 S 指针，两条线独立推进")
-    if _mat:
-        print(f"素材标记: 有（{_mat.get('reason') or '无原因注记'}，{_mat.get('marked') or '?'} 标）"
-              "——NOT_DELIVERED 已消音；出库先 `run.py material --asset ... --remove`")
-    _st = rec.get("stage_ledger")
-    _ost = rec.get("outfit_stages") or {}
-    if _st or _ost:
-        parts = [f"主服装={_st or '未固化'}"] + [f"{k}={v or '未固化'}" for k, v in sorted(_ost.items())]
-        print("阶段台账: " + " | ".join(parts) + "（files.stage / files.outfits.<服装>.stage，1005 §七之二）")
-    _gen = (rec.get("files") or {}).get("gen_obj") or {}
-    if isinstance(_gen, dict) and _gen.get("path"):
-        print(f"生成源: {str(_gen['path']).replace(chr(92), '/')}（files.gen_obj）")
-    chain = " → ".join(f"{v['name']}(S{v['stage']})" for v in rec.get("versions") or [])
-    if chain:
-        print("版本链: " + chain)
-    aj = status_scan.resolve(rec["ledger"]) if rec.get("ledger") else \
-        status_scan.ledger_path(d, status_scan.auto_bind_root(d.parent))
-    if aj.exists():
-        try:
-            kl = read_json(aj).get("known_limits") or []
-        except Exception as e:  # noqa: BLE001
-            # 空列表与「读不出来」打印效果一样（都是不列条目）——后者必须说一句（docs/1037）
-            kl = []
-            print(f"  （known_limits 读不出：{type(e).__name__}: {e}）")
-        if kl:
-            print(f"known_limits {len(kl)} 条（重跑 deliver 用 --note 带回，别被洗）:")
-            for i, s in enumerate(kl, 1):
-                s = " ".join(str(s).split())
-                print(f"  {i}. {s[:150]}{'…' if len(s) > 150 else ''}")
-    for f in rec["flags"]:
-        print(f"[{'红' if f['level'] == 'red' else '黄'}] {f['code']}: {f['msg']}")
-    stage = rec.get("pointer") or 0
-    _sd = STAGE_DOCS.get(stage, ())
-    reads = [str(_sd)] if isinstance(_sd, str) else list(_sd)   # 兜底：值漏尾逗号时也不拆成字符
-
-    seg = next((sg for key, sg in ASSET_SEG if key in rec["dir"]), None)
-    if seg:
-        reads += [p.stem for p in sorted((root / "docs").glob(f"{seg // 100}[0-9][0-9]*.md"))]
-    print("该读: " + (" ".join(reads) if reads else "—"))
-    w = d / ".work"
-    if w.is_dir():
-        # 只扫顶层会把「脚本进子目录」的资产报成 0 个可复用（莲 .work 顶层 0 / 递归 46，
-        # 6 个私有子目录）——705 冷启动卡点①的同一族：派生层扫不到 ≠ 没有。限深 2 层。
-        items = sorted(str(p.relative_to(w)).replace("\\", "/")
-                       for p in w.rglob("*")
-                       if p.suffix in (".py", ".md") and len(p.relative_to(w).parts) <= 2)
-        subs = [p.name for p in sorted(w.iterdir())
-                if p.is_dir() and any(g.suffix in (".py", ".md") for g in p.rglob("*"))]
-        print(f".work 可复用 {len(items)} 个（限深 2 层）: " + " ".join(items[:12]) +
-              ("…" if len(items) > 12 else "") +
-              (f" | 私有子目录 {len(subs)}: " + " ".join(subs[:8]) if subs else ""))
-
-        # 705 冷启动卡点①的机器解法：生成批登记跑没跑过，brief 一眼可见（旧件只列顶层 .py/.md 看不见）
-        gj = w / "variants" / "intake.json"
-        if gj.is_file():
-            print(f"已登记: .work/variants/intake.json（mtime {time.strftime('%m-%d %H:%M', time.localtime(gj.stat().st_mtime))}，"
-                  "同包重跑 genintake = no-op；别闷头再来一轮）")
-    # 下一步原文取 scan_asset 按权威日记算好的 rec["next_step"]（日记可能住成品区，
-    # 拿 d/说明.md 重读会读到生成侧那本）；老读数没这字段才回退本地读。
-    nxt = rec.get("next_step") or _next_step_text(d)
-    if nxt:
-        print("下一步: " + nxt[:160])
-    return 1 if any(f["level"] == "red" for f in rec["flags"]) else 0
 
 
 def cmd_symbols(a) -> int:
@@ -1455,287 +1197,12 @@ def cmd_refs(a) -> int:
     return code_index.main(argv)
 
 
-def _cel_artifacts(outdir: Path, stem: str, size: int):
-    """cel 迭代图的产物硬检查：文件在、非空、尺寸对（不判观感/配色）。
-
-    迭代图跳过 view_selfcheck（C6 跨视图配色会被 rim/硬色阶打成缺陷），但不能连
-    「渲出来了没有」都不查——半张黑图被当成 cel 效果是最容易发生的假绿。
-    """
-    from glb import glb_uv_peek
-    bad = []
-    for tag in ("front", "right", "back"):
-        f = outdir / f"{stem}_{tag}.png"
-        if not f.exists() or f.stat().st_size <= 0:
-            bad.append(f"{tag} 缺失/空")
-            continue
-        w, h = glb_uv_peek.image_size(_read_bytes(f))
-        if (w, h) != (size, size):
-            bad.append(f"{tag} 尺寸 {w}x{h} ≠ {size}")
-    return bad
 
 
-def _read_bytes(p: Path) -> bytes:
-    with open(p, "rb") as f:
-        return f.read()
 
 
-def _cel_manifest(outdir: Path, stem: str) -> list:
-    """清单必须是迭代清单：顶层与每条都 acceptance=false（字段随文件走，不靠目录名）。"""
-    mp = outdir / "manifest.json"
-    if not mp.exists():
-        return ["manifest.json 缺失"]
-    try:
-        doc = read_json(mp)
-    except Exception as e:
-        return [f"manifest 解析失败：{e}"]
-    bad = []
-    if doc.get("acceptance") is not False:
-        bad.append("顶层 acceptance 不是 false")
-    entries = doc.get("entries") or []
-    if not entries:
-        bad.append("entries 为空")
-    for e in entries:
-        if e.get("acceptance") is not False:
-            bad.append("%s acceptance 不是 false" % e.get("file"))
-        if (e.get("extra") or {}).get("mode") != "cel":
-            bad.append("%s mode 不是 cel" % e.get("file"))
-    return bad
 
 
-def cmd_shots(a) -> int:
-    """标准验收四视图：观感裁定/目检/交付验收的统一输入。--cel 是迭代档，不判验收。"""
-    srcs = [x for x in (a.glb, a.obj, a.blend) if x]
-    if len(srcs) != 1:
-        _die("source 三选一：--glb / --obj / --blend")
-    p = Path(srcs[0])
-    if not p.exists():
-        _die(f"找不到 {p}")
-    mode = "cel" if getattr(a, "cel", False) else ("fast" if getattr(a, "fast", False) else "eevee")
-    if mode == "cel" and getattr(a, "fast", False):
-        _die("模式冲突：--fast（灰模）与 --cel（cel 预览）二选一")
-    outdir = Path(a.outdir) if a.outdir else paths.asset_root(
-        f"shots_cel_{p.stem}" if mode == "cel" else p.stem)
-    import shot as _S0
-    outdir = Path(_S0.resolve_outdir(outdir)) if a.outdir else outdir   # 与引擎同口径（仓库根）
-    outdir.mkdir(parents=True, exist_ok=True)
-    flag = "--glb" if a.glb else ("--obj" if a.obj else "--blend")
-    argv = [flag, str(p), "--outdir", str(outdir), "--size", str(a.size)]
-    if mode == "cel":
-        argv.append("--cel")
-    elif mode == "fast":
-        argv.append("--fast")
-    if getattr(a, "cel_hair", False):
-        argv.append("--cel-hair")
-    if getattr(a, "front_axis", ""):
-        argv.append(f"--front-axis={a.front_axis}")
-    if getattr(a, "pose_mode", "as-saved") != "as-saved":
-        argv.extend(["--pose-mode", a.pose_mode])
-    import shot as _S
-    _one = None if mode == "cel" else _S.primary_spec(str(p))
-    spec_rows = [_one] if _one else []
-    if spec_rows and getattr(a, "pose_mode", "as-saved") != "as-saved":
-        _die("--pose-mode rest 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
-    if spec_rows and getattr(a, "front_axis", ""):
-        _die("--front-axis 目前只支持 legacy shot_turnaround；该资产有 spec，拒绝静默忽略")
-    if spec_rows:
-        # 切换：有 spec 就走 spec 引擎（命令与 `shot.py render` 同源，见 shot.spec_argv）
-        print("SPEC_ROUTE %s specs=%s → spec 引擎"
-              % (p.name, [s.get("name") for s in spec_rows]))
-        rc, argv_used = _S.render_specs(spec_rows, str(outdir), a.size)
-        r = type("R", (), {"returncode": rc})()
-        _by = _S.render_token(argv_used)
-        print("SPEC_NO_GRID 当前 spec 路径不产出 grid（由 tools/viewer/sheet.py spec 模式提供），"
-              "勿因此退回 legacy")
-    else:
-        r = run_blender(_script("shot_turnaround"), argv, keep=["POSE_MODE", "[WARN]", "ENV_HASH", "FRONT_OVERRIDE", "FRONT_AXIS_BAD"])
-        _by = _S.render_token([str(_script("shot_turnaround"))] + argv)   # 由实际命令反推
-    try:                                    # 退役读数：这次活是谁执行、有没有 spec 接管
-        _hit = _S.record_hit(p, mode=mode, outdir=str(outdir), tag="cmd_shots",
-                                 grid=False,  # legacy _grid 已退役；contact 是独立证据
-                                 sidecar=(outdir / "pose_sidecar.json").exists(),
-                                 rendered_by=_by)
-        print(("SPEC_HIT " if _hit["spec_hit"] else "SPEC_BARE ")
-              + f"{p.name} specs={_hit['specs']} rendered_by={_hit['rendered_by']} "
-              + f"views={_hit['views_emitted']}/{_hit['views_expect']} "
-              + ("covered" if _hit["covered"] else "不计 covered"))
-    except Exception as _e:                 # 记不上不能挡渲染
-        print(f"SPEC_HIT_SKIP {_e}")
-    for f in sorted(outdir.glob("*.png")):
-        print("  " + str(f))
-
-    # 白模读数：图已落盘，顺手算剪影层读数并落 <stem>_clay.json（只记不改交付裁决）。
-    # 钩子挂在这里而不是 deliver：deliver 只有 GLB，没有帧；帧是这条命令产出的。
-    try:
-        from tools.viewer import clayqa as _C
-        _cr = _C.measure_dir(str(outdir))
-        _cr["columns"] = _C.COLUMNS
-        _cj = outdir / f"{p.stem}_clay.json"
-        write_json(_cj, _cr, indent=1)
-        _f = ((_cr.get("views") or {}).get("front") or {})
-        _s = _f.get("silhouette") or {}
-        _fr = _f.get("framing") or {}
-        print(f"CLAY 画高 {_fr.get('fill_height_pct')}%｜透光洞 {_s.get('holes')}（{_s.get('hole_area_pct')}%）"
-              f"｜连通块 {_s.get('components')}｜灰度 {(_f.get('gray') or {}).get('mean')} → {_cj.name}")
-    except Exception as _e:      # 读数不该挡渲染，但必须可见（同 g1gate auto 的教训）
-        print(f"CLAY_SKIP {type(_e).__name__}: {_e}")
-
-    if mode == "cel":
-        bad = _cel_artifacts(outdir, p.stem, a.size) + _cel_manifest(outdir, p.stem)
-        if bad:
-            print("CEL_BAD " + "；".join(bad))
-            return 2
-        print("MANIFEST acceptance=false（顶层 + 全部条目；字段随文件走，不靠目录名）")
-        print("ITER_ONLY  --cel 迭代预览：不作验收口径，不跑 view_selfcheck（docs/1108 T6）")
-
-    # N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过（rim/硬色阶会打 C6 配色），
-    # 不做「部分降级」——降级阈值混进来，迭代图就会开始被当验收图读。
-    def _view_gate() -> int:
-        """N 视图自洽闸（docs/1126）：渲完立即判。--cel 整体跳过。返回 gate_rc。"""
-        gate_rc = 0
-        if r.returncode == 0 and mode != "cel":
-            from view import view_selfcheck as VS
-            baseline_edges = None
-            bs = getattr(a, "baseline_store", None)
-            side_path = outdir / "pose_sidecar.json"
-            if not side_path.exists():
-                print("SIDECAR_MISS 缺 pose_sidecar.json（渲染脚本未落姿势/相机指纹）")
-                if bs:
-                    _die("--baseline-store 需要 pose_sidecar.json；拒绝猜 env_hash")
-            else:
-                side = read_json(side_path)
-                if not side.get("pose_hash"):
-                    _noarm = side.get("pose_state") == "no_armature"
-                    print(("SIDECAR_NOARM 该件无骨架，pose 不适用（env 用 no_armature 占位）"
-                           if _noarm else
-                           "SIDECAR_BAD pose_hash 空：%s" % side.get("pose_error")))
-                    if bs and not _noarm:
-                        _die("pose_hash 为空，拒绝登记/比对基线")
-                from infrastructure.reports import baseline_store as _B
-                env = _B.env_from_sidecar(side)
-                ver = _B.major_blender(side.get("blender_version") or "")
-                if getattr(a, "env_hash", None) and a.env_hash != env:
-                    _die(f"--env-hash 与 sidecar 推导不一致：手传 {a.env_hash} / 推导 {env}")
-                a.env_hash = env
-                view_sig = _B.view_signature_from_sidecar(side)
-                a.view_signature = view_sig
-                print(f"ENV_HASH {env} pose={side['pose_hash']} view_sig={view_sig or '-'} res={side['resolution']} "
-                      f"engine={side.get('engine')} blender={ver}")
-            if bs:
-                asset = getattr(a, "asset_id", None) or outdir.name
-                doc = _B.load_store(bs)
-                baseline_edges = {v: _B.get_entry(doc, asset, v, a.env_hash,
-                                                  getattr(a, "view_signature", None))
-                                  for v in VS.auto_views(outdir)}
-                baseline_edges = {k: v for k, v in baseline_edges.items() if v}
-                if not baseline_edges:
-                    print(f"BASELINE_MISS asset={asset} env={a.env_hash}（不猜其他 env）")
-            gate_rc, rep = VS.run_dir(outdir, baseline_edges=baseline_edges)
-            soft = any(c["level"] == "warn" for c in rep["checks"])
-            rep["overall"] = "fail" if rep["n_fail"] else ("warn" if soft else "pass")
-            rep["gate"] = "hard" if rep["n_fail"] else ("soft" if soft else "pass")
-            from datetime import datetime
-            rep["generated"] = datetime.now().isoformat(timespec="seconds")
-            rep["tool_rev"] = "view_selfcheck"
-            # contact 的几何卡只读这份 selfcheck；先落盘，避免 contact_index 再抄一份 views。
-            write_json(outdir / "selfcheck.json", rep, indent=1)
-            # 视觉证据页：2×2 contact sheet；C6 fail/warn 再加色板
-            try:
-                from tools.viewer import vrt_report as _VR
-                sheet_dir = outdir
-                try:   # 抬头用资产名而不是临时 outdir 名（图离开会话还得能认出是哪件）
-                    _side = read_json(outdir / "pose_sidecar.json")
-                    _title = _side.get("source_name") or outdir.name
-                except (OSError, ValueError):
-                    _title = outdir.name
-                rep["contact_sheet_path"] = str(_VR.make_contact_sheet(
-                    outdir, sheet_dir, rep["checks"], _title,
-                    view_stats=rep.get("views"), geometry_ref=outdir / "selfcheck.json"))
-                c6 = next((c for c in rep["checks"] if c.get("id") == "C6"), None)
-                if c6 and c6.get("level") in ("fail", "warn"):
-                    rep["color_report_path"] = str(_VR.make_palette_panel(outdir, sheet_dir, rep["checks"]))
-            except Exception as e:
-                print(f"CONTACT_ERROR {e}")
-            # VRT 归档：有基线就把四宫格落到 reports/vrt/<asset>/<env_hash>/，并写回 selfcheck
-            try:
-                c2 = next((c for c in rep["checks"] if c.get("id") == "C2"), None)
-                detail = ((c2 or {}).get("values") or {}).get("edge_detail") or {}
-                if detail and baseline_edges and getattr(a, "env_hash", None):
-                    from tools.viewer import vrt_report as _VR
-                    vrt_dir = outdir / "vrt" / a.env_hash
-                    for view, ent in baseline_edges.items():
-                        sd = (ent or {}).get("shots_dir")
-                        if sd and Path(sd).is_dir() and view in detail:
-                            _VR.make_panel(Path(sd), outdir, vrt_dir, view)
-                    rep["vrt_report_path"] = str(vrt_dir)
-                    print(f"VRT_REPORT {vrt_dir}")
-                c4 = next((c for c in rep["checks"] if c.get("id") == "C4"), None)
-                c4_boxes = ((c4 or {}).get("values") or {}).get("boxes") or {}
-                if c4 and c4.get("level") in ("fail", "warn") and c4_boxes:
-                    from tools.viewer import vrt_report as _VR
-                    vrt_dir = outdir / "vrt" / "no_baseline"
-                    for view, bs in c4_boxes.items():
-                        _VR.make_evidence_panel(outdir, vrt_dir, view, bs,
-                                                c4.get("summary") or c4.get("msg", ""))
-                    rep["vrt_report_path"] = str(vrt_dir)
-                    print(f"VRT_REPORT {vrt_dir}")
-            except Exception as e:
-                print(f"VRT_ERROR {e}")
-            print(VS.text(rep))
-            write_json(outdir / "selfcheck.json", rep, indent=1)
-            # 对外只认这一份：视图 + 姿势 + 自检 + 证据页，全部聚合
-            try:
-                from shot import shot_manifest as _SM
-                sidecar = {}
-                sp = outdir / "pose_sidecar.json"
-                if sp.exists():
-                    sidecar = read_json(sp)
-                if getattr(a, "view_signature", None):
-                    sidecar["view_signature"] = a.view_signature
-                sm_stem = (_one.get("name") if _one else p.stem)
-                sm_views = None
-                if _one:
-                    sm_views = {v: str(outdir / f"{_one['name']}_{v}.png")
-                                for v in (_one.get("views") or [])
-                                if (outdir / f"{_one['name']}_{v}.png").exists()}
-                sm = _SM.build(outdir, sm_stem, a.size, rep, sidecar, views=sm_views,
-                               contact_sheet=rep.get("contact_sheet_path"),
-                               color_report=rep.get("color_report_path"),
-                               vrt=rep.get("vrt_report_path"))
-                _SM.write(outdir / "shot_manifest.json", sm)
-                print("SHOT_MANIFEST → %s" % (outdir / "shot_manifest.json"))
-                # contact 已消费 selfcheck.views；这里做写入时硬断言，audit 只留兜底。
-                ci_path = outdir / "contact_index.json"
-                if ci_path.exists():
-                    ci = read_json(ci_path)
-                    for v, info in ((ci.get("info") or {}).get("views") or {}).items():
-                        ev = (sm.get("view_evidence") or {}).get(v) or {}
-                        for k in ("bbox", "fg_frac", "ncomp"):
-                            if k in info and ev.get(k) is not None and info[k] != ev[k]:
-                                print(f"CONTACT_EVIDENCE_MISMATCH {v}.{k}: {info[k]!r} != {ev[k]!r}")
-                                gate_rc = 2
-            except Exception as e:
-                print(f"SHOT_MANIFEST_ERROR {e}")
-            print("SELFCHECK → %s" % (outdir / "selfcheck.json"))
-            if gate_rc == 2:
-                return 2
-        return gate_rc
-
-    gate_rc = _view_gate()
-    if gate_rc == 2:
-        return 2
-    prev = getattr(a, "diff_prev", "")
-    if prev and r.returncode == 0:
-        if not Path(prev).is_dir():
-            print("DIFF_SKIP 不是目录：%s" % prev)
-        else:
-            from shot import shot_track
-            res = shot_track.compare_dirs(str(outdir), str(prev),
-                                          heatmap_dir=str(outdir / "diff"))
-            print(shot_track.text(res))
-            jp = outdir / "shotdiff.json"
-            write_json(jp, res, indent=1)
-            print("DIFFJSON %s" % jp)
-    return gate_rc if gate_rc == 1 else r.returncode
 
 
 def cmd_glb_export(a) -> int:
@@ -1812,244 +1279,12 @@ def cmd_skel(a) -> int:
     return rc
 
 
-def _overlay_asset_glb(ad: Path):
-    """资产目录 → (asset.json 路径, 当前指针 GLB 路径, refs 登记, files.primary_outfit)
-
-    账本可能住成品区（2026-12-03 分层：单一权威 asset.json 在 rigcheck-dist），
-    资产根没有就跨根认；指针按账本所在根解析（dist 账本 → dist 相对）。
-    **dist 有账就认 dist**：ledger_path 是「own 优先」，搬家过渡期 assets 侧还留着
-    旧账副本（todo 7 才 git rm），那份的 `绑定成品/` 指针已随清仓作废——
-    overlay 读它 = 恒「指针件不存在」假跳过（2026-12-04 实测 --check 0/0 的根因）。
-    """
-    if ad.is_dir():
-        bind = status_scan.auto_bind_root(ad.parent)
-        aj = status_scan.ledger_path(ad, bind)
-        if bind is not None:
-            dist_aj = Path(bind) / ad.name / "asset.json"
-            if dist_aj.is_file():
-                aj = dist_aj
-    else:
-        aj = ad
-    if not aj.is_file():
-        return None, None, {}, ""
-    meta = read_json(aj)
-    files = meta.get("files") or {}
-    glb = files.get("glb", "")
-    primary = files.get("primary_outfit") or files.get("gen_outfit") or ""
-    if not glb:
-        return aj, None, meta.get("refs") or {}, primary
-    if not Path(glb).is_absolute():
-        # 指针按账本所在根解析（与 status_scan._resolve_ptr 同一查序）：
-        # dist 账本里 files.glb 是 dist 根相对（千恋万花-丛雨/和服/…/x.glb），
-        # 账本根 = 账本父的父；老资产根账本则相对扫描根。取第一个真在盘上的。
-        ledger_root = aj.parent.parent if ad.is_dir() and aj.parent != ad else ROOT
-        cands = [Path(glb), ROOT / glb, (ad / glb) if ad.is_dir() else None,
-                 ledger_root / glb,
-                 (ledger_root / ad.name / glb) if ad.is_dir() else None]
-        hit = next((c for c in cands if c and c.exists()), None)
-        glb = str(hit or (ledger_root / glb))
-    return aj, glb, meta.get("refs") or {}, primary
 
 
-def _overlay_ref(ad: Path, refs: dict, explicit: str = "", outfit: str = "",
-                 primary_outfit: str = "") -> str:
-    """基准立绘的取法顺序：命令行 --ref > 指定服装 refs.outfits.<服装>.character_art
-    > files.primary_outfit 对应的服装 refs（主服装在顶层时回退 refs.character_art）
-    > asset.json 的 refs.character_art。
-
-    为什么要有登记：基准立绘是**资产的事实**，不是谁在命令行里敲的路径。
-    落在 shell 历史里，换个人/换台机器就找不到「当时到底拿哪张图量的」。
-    """
-    if explicit:
-        p = Path(explicit)
-        return str(p if p.is_absolute() else (ROOT / p))
-    base = ad if ad.is_dir() else ad.parent
-    if outfit:
-        od = (refs.get("outfits") or {}).get(outfit) or {}
-        rel = od.get("character_art") or ""
-        return str(base / rel) if rel else ""
-    if primary_outfit:
-        od = (refs.get("outfits") or {}).get(primary_outfit) or {}
-        rel = od.get("character_art") or ""
-        if rel:
-            return str(base / rel)
-        # 主服装常常只在顶层 refs.character_art（docs/716 的合法形状）
-        from rigcheck_util import implicit_main_outfit
-        if implicit_main_outfit(refs, str(base)) == primary_outfit:
-            rel = (refs or {}).get("character_art", "")
-            return str(base / rel) if rel else ""
-    rel = (refs or {}).get("character_art", "")
-    if not rel:
-        return ""
-    return str(base / rel)
 
 
-def _overlay_run(glb: str, ref: str, outdir: Path, view: str = "front",
-                 front: str = "") -> tuple:
-    """跑一次叠加，返回 (returncode, 读数 dict 或 None, 打印行)
-
-    view=front|back：白模背板对照入口（docs/223）；front=±X/±Y 手工登记正面轴，
-    不给则工具自判（骨架件走脚趾骨、白模走几何判据，低置信拒出数）。
-    默认 front 时输出文件名不变（ref_overlay_<stem>.json），--check/--all 兼容。
-    """
-    p = Path(glb)
-    tag = p.stem if view == "front" else f"{p.stem}_{view}"
-    out_png = outdir / f"ref_overlay_{tag}.png"
-    out_json = outdir / f"ref_overlay_{tag}.json"
-    cmd = ["--model", str(p), "--ref", str(ref), "--out", str(out_png),
-           "--json", str(out_json), "--view", view]
-    if front:
-        cmd += ["--front", front]
-    res = run_py("ref_overlay", cmd, label="ref_overlay")
-    data = None
-    if out_json.is_file():
-        try:
-            data = read_json(out_json)
-        except ValueError:
-            data = None
-    if res.returncode == 0 and out_png.is_file() and data:
-        annotate_cells(out_png, [], note="IoU=%.4f · 长宽比=%.4f · 躯干带误差 均%.1f%%/峰%.1f%%" % (
-            data.get("iou", 0.0), data.get("aspect_ratio_model_over_ref", 0.0),
-            data.get("torso_width_err_mean", 0.0) * 100.0,
-            data.get("torso_width_err_max", 0.0) * 100.0), pos="top")
-    return res.returncode, data, (res.stdout or "")
 
 
-def cmd_overlay(a) -> int:
-    """设定图正视图 叠 模型正视图：轮廓对照 + 辅助读数（**不进闸门**，见 docs/127）"""
-    if getattr(a, "outfit", "") and (a.check or a.all):
-        _die("--outfit 只用于单资产/单件叠加；--check/--all 按各资产主服装基准")
-    outdir = Path(a.outdir) if a.outdir else REPORTS
-    outdir.mkdir(parents=True, exist_ok=True)
-
-    # ---- 只查新鲜度：不重渲，看现有读数还作不作废（纯读文件，不开 Blender）----
-    if a.check:
-        from ref import ref_overlay as _ro
-        cur_tool = _ro._tool_version()
-        rows, seen = [], set()
-        # 账本搬家（2026-12-03）：资产目录住 rigcheck-assets / rigcheck-dist，主仓根 iterdir
-        # 够不着（实测 --check 恒 0/0「无过期读数」= 假绿）。改走候选根枚举、按名去重。
-        for base in asset_dir_candidates(ROOT):
-            for ad in sorted(base.iterdir()):
-                if not ad.is_dir() or ad.name in seen or ad.name.startswith(("_", ".")):
-                    continue
-                seen.add(ad.name)
-                aj, glb, refs, primary = _overlay_asset_glb(ad)
-                if aj is None or not glb or not Path(glb).exists():
-                    continue
-                ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
-                jf = REPORTS / f"ref_overlay_{Path(glb).stem}.json"
-                if not jf.is_file():
-                    rows.append((ad.name, "无读数", "还没量过"))
-                    continue
-                try:
-                    d = read_json(jf)
-                except ValueError:
-                    rows.append((ad.name, "读数损坏", str(jf)))
-                    continue
-                why = []
-                if d.get("glb_sha256") and d["glb_sha256"] != (sha256_of(glb, short=16) or ""):
-                    why.append("交付件已换")
-                if d.get("ref_sha256") and ref and Path(ref).exists() and d["ref_sha256"] != (sha256_of(ref, short=16) or ""):
-                    why.append("基准立绘已换")
-                if d.get("tool_version") and d["tool_version"] != cur_tool:
-                    why.append(f"工具已变({d['tool_version']}→{cur_tool})，跨版本读数不可比")
-                rows.append((ad.name, f"IoU {d.get('iou')}", "、".join(why) if why else "FRESH"))
-        print("== 设定图叠加 读数新鲜度 ==")
-        for n, v, w in rows:
-            print(f"{n:<26}{v:<12}{w}")
-        fresh = [r for r in rows if r[2] == "FRESH"]
-        stale = [r for r in rows if r[2] not in ("FRESH", "还没量过")]
-        none = [r for r in rows if r[2] == "还没量过"]
-        print("\n" + f"{len(fresh)}/{len(rows)} 件读数新鲜"
-              + (f"；{len(stale)} 件过期 → 重跑 `run.py overlay --all`" if stale else "；无过期读数"))
-        if none:
-            print(f"     另有 {len(none)} 件没量过：" + "、".join(r[0] for r in none))
-        return 1 if stale else 0
-
-    # ---- 全树刷一遍：登记了基准立绘的件都重测，并标出「读数已过期」的 ----
-    if a.all:
-        rows, skips, seen = [], [], set()
-        # 同 --check（2026-12-04）：主仓根 iterdir 够不着嵌套仓里的资产目录，
-        # 走候选根枚举、按名去重；ref 路径改 repo_rel（账本/立绘可能指 dist 根）。
-        for base in asset_dir_candidates(ROOT):
-            for ad in sorted(base.iterdir()):
-                if not ad.is_dir() or ad.name in seen or ad.name.startswith(("_", ".")):
-                    continue
-                seen.add(ad.name)
-                aj, glb, refs, primary = _overlay_asset_glb(ad)
-                if aj is None or not glb:
-                    continue
-                if not Path(glb).exists():
-                    skips.append((ad.name, f"指针件不存在 {glb}"))
-                    continue
-                ref = _overlay_ref(ad, refs, "", primary_outfit=primary)
-                if not ref or not Path(ref).exists():
-                    skips.append((ad.name, "没登记基准立绘（asset.json 的 refs.character_art）"))
-                    continue
-                rc, data, out = _overlay_run(glb, ref, outdir)
-                if rc != 0 or not data:
-                    last = [x for x in out.splitlines() if x.strip()][-1:] or ["（无输出）"]
-                    skips.append((ad.name, f"拒出数/失败：{last[0][:70]}"))
-                    continue
-                cur = sha256_of(glb, short=16) or ""
-                stale = bool(cur and data.get("glb_sha256") and cur != data["glb_sha256"])
-                rows.append({"asset": ad.name, "iou": data.get("iou"),
-                             "torso_mean": data.get("torso_width_err_mean"),
-                             "torso_max": data.get("torso_width_err_max"),
-                             "aspect": data.get("aspect_ratio_model_over_ref"),
-                             "pad": data.get("canvas_pad_px"), "clipped": data.get("model_clipped"),
-                             "tool_version": data.get("tool_version"),
-                             "glb_sha256": data.get("glb_sha256"), "glb_sha256_now": cur,
-                             "stale": stale, "ref": repo_rel(ref)})
-        print("== 设定图叠加 全树刷新 ==")
-        print(f"{'资产':<14}{'IoU':>7}  {'躯干均/峰':>12}  {'长宽比':>7}  {'补白':>6}  状态")
-        for r in rows:
-            st = "STALE(文件已换)" if r["stale"] else "OK"
-            print(f"{r['asset']:<14}{r['iou']:>7.4f}  {r['torso_mean']*100:>5.1f}%/{r['torso_max']*100:>4.1f}%  "
-                  f"{r['aspect']:>7.3f}  {r['pad']:>6}  {st}")
-        for n, why in skips:
-            print(f"{n:<14}{'—':>7}  {'—':>12}  {'—':>7}  {'—':>6}  跳过：{why}")
-        summ = {"date": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "rows": rows, "skipped": [{"asset": n, "reason": w} for n, w in skips]}
-        write_json(outdir / "ref_overlay_all.json", summ, indent=2)
-        print("\n汇总 → " + str(outdir / "ref_overlay_all.json"))
-        return 0
-
-    glb = a.glb
-    ad = Path(a.asset) if a.asset else None
-    if ad is not None:
-        aj, auto_glb, refs, primary = _overlay_asset_glb(ad)
-        if aj is None:
-            _die(f"找不到 {aj}")
-        if not glb:
-            if not auto_glb:
-                _die(f"{aj} 里没有 files.glb")
-            glb = auto_glb
-            print(f"指针件: {glb}")
-        if not a.ref and (a.outfit or not a.glb):
-            a.ref = _overlay_ref(ad, refs, "", a.outfit, primary)
-            if a.outfit and not a.ref:
-                _die(f"asset.json 的 refs.outfits.{a.outfit}.character_art 未登记")
-            if a.outfit:
-                print(f"服装基准: {a.outfit} → {a.ref}")
-    if not glb:
-        _die("需要 --glb 或 --asset")
-    p = Path(glb)
-    r = Path(a.ref) if a.ref else None
-    if not p.exists():
-        _die(f"找不到 {p}")
-    if not r or not r.exists():
-        hint = "asset.json 的 refs.character_art"
-        if a.outfit:
-            hint = f"asset.json 的 refs.outfits.{a.outfit}.character_art"
-        _die(f"需要 --ref（单张竖版立绘/设定图），或先在 {hint} 里登记")
-    rc, data, out = _overlay_run(str(p), str(r), outdir,
-                                 view=getattr(a, "view", "front") or "front",
-                                 front=getattr(a, "front", "") or "")
-    for ln in out.splitlines():
-        print(ln)
-    return rc
 
 
 def cmd_pkgcheck(a) -> int:

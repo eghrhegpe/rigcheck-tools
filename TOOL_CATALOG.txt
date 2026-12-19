@@ -306,6 +306,7 @@ infrastructure/registry/subcommands.py
 infrastructure/registry/tool_registry.py
 infrastructure/reports/backup_manifest.py
 infrastructure/reports/baseline_store.py
+infrastructure/reports/brief.py
 infrastructure/reports/criteria_audit.py
 infrastructure/reports/critique_log.py
 infrastructure/reports/critique_path_fix.py
@@ -898,6 +899,7 @@ tools/viewer/inspect_koharu.py
 tools/viewer/jobs.py
 tools/viewer/loc_budget.py
 tools/viewer/make_pen_sheet.py
+tools/viewer/overlay_cmd.py
 tools/viewer/preflight.py
 tools/viewer/redraw_candidates.py
 tools/viewer/render_common.py
@@ -909,6 +911,7 @@ tools/viewer/ruler_compare.py
 tools/viewer/schema_constants.py
 tools/viewer/sheet.py
 tools/viewer/sheet_usage.py
+tools/viewer/shot_cmd.py
 tools/viewer/shot_root.py
 tools/viewer/shotlib.py
 tools/viewer/shots_compare.py
@@ -1088,6 +1091,7 @@ workflows/binding/arp_headless_patch.py
 workflows/binding/arp_trial.py
 workflows/binding/attach_mat.py
 workflows/binding/bbone_strip_test.py
+workflows/binding/bindchain.py
 workflows/binding/boundary_step.py
 workflows/binding/graft_summary.py
 workflows/binding/heat_dump.py
