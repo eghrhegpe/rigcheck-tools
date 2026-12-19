@@ -90,6 +90,25 @@ class StagedOnly(unittest.TestCase):
         pr, _ = self._staged()
         self.assertEqual(pr, [])
 
+    def test_renamed_doc_checks_only_new_lines(self):
+        # 2026-12-20：旧 --diff-filter=AM 漏掉重命名；改名并追加坏链接必须被抓住，
+        # 但只改名、旧文里已有坏链接不应连坐。
+        (self.tmp / "docs" / "006-stock.md").write_text(
+            HEAD_OK.replace("001-ok", "006-stock") + "\n见 [旧坏](404-old.md)。\n",
+            encoding="utf-8")
+        _git(self.tmp, "add", "docs/006-stock.md")
+        _git(self.tmp, "commit", "-qm", "stock doc", env=self.env)
+        _git(self.tmp, "mv", "docs/006-stock.md", "docs/007-moved.md")
+        _git(self.tmp, "add", "-A")
+        self.assertIn("docs/007-moved.md", docs_lint._staged_md(self.tmp))
+        pr, _ = self._staged()
+        self.assertEqual(pr, [], pr)
+        with open(self.tmp / "docs" / "007-moved.md", "a", encoding="utf-8") as f:
+            f.write("\n见 [新坏](405-new.md)。\n")
+        _git(self.tmp, "add", "docs/007-moved.md")
+        pr2, _ = self._staged()
+        self.assertTrue(any("相对链接失效" in x and "405-new.md" in x for x in pr2), pr2)
+
     def test_hook_gate_skips_non_docs(self):
         self.assertEqual(precommit_paths.docs_lint_gate(str(self.tmp), ["_rigcheck/run.py"]),
                          (False, ""))

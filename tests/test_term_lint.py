@@ -114,6 +114,19 @@ class StagedTest(unittest.TestCase):
         _git(self.tmp, "add", "docs/001-old.md")
         self.assertEqual(term_lint.scan_staged(self.tmp), [])
 
+    def test_renamed_doc_judges_only_added_lines(self):
+        # 2026-12-20：重命名文档不能被 --diff-filter=AM 漏掉；旧行存量不连坐。
+        _git(self.tmp, "mv", "docs/001-old.md", "docs/002-moved.md")
+        _git(self.tmp, "add", "-A")
+        self.assertEqual(term_lint.scan_staged(self.tmp), [])
+        with open(self.tmp / "docs" / "002-moved.md", "a", encoding="utf-8") as f:
+            f.write("新写的句子也有岛。\n")
+        _git(self.tmp, "add", "docs/002-moved.md")
+        hits = term_lint.scan_staged(self.tmp)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertEqual(hits[0]["file"], "docs/002-moved.md")
+        self.assertEqual(hits[0]["line"], 2)
+
     def test_archive_and_unrelated_md_ignored(self):
         (self.tmp / "docs" / "_archive").mkdir()
         (self.tmp / "docs" / "_archive" / "x.md").write_text("旧案里的岛\n", encoding="utf-8")
