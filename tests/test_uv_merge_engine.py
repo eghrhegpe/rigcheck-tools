@@ -17,6 +17,31 @@ def _two_squares():
     return V, VT, F, FT
 
 
+def test_uv_bboxes_read_each_polygon_corner_once_without_changing_extrema():
+    class CountedUV(list):
+        reads = 0
+
+        def __getitem__(self, i):
+            self.reads += 1
+            return super().__getitem__(i)
+
+    uv = CountedUV([(-0.0, -3), (0.0, float("nan")), (2, 1), (4, 2), (5, 0),
+                    (-9, 9)])
+    faces = [[0, 1], [0, 1, 2, 3, 4]]
+    corners = [[5, 5], [0, 1, 2, 3, 4, 5]]
+    box = ME._faces_uv_bbox(uv, faces, corners, [0, 1])
+    assert box == (-0.0, -3.0, 5.0, 2.0) and np.signbit(box[0]), box
+    assert uv.reads == 5, uv.reads
+    assert ME._faces_uv_bbox(uv, faces, corners, [0]) is None
+    assert ME._bbox_of_tris([]) == (0.0, 0.0, 0.0, 0.0)
+    pts = [uv[1], uv[3], uv[0]]
+    box = ME._bbox_of_tris([{"pts": pts}])
+    assert not np.signbit(box[0]) and np.isnan(box[1]) and np.isnan(box[3])
+    assert not ME._bbox_overlap((0, 0, 1, 1), (1, 0, 2, 1))
+    assert ME._bbox_overlap((0, 0, 1, 1), (0.9, 0, 2, 1))
+    print("OK polygon bbox extrema, one visit per corner, and boundary contact")
+
+
 def test_same_parent_pairs_counts_shared_edges_and_filters_parent():
     V, VT, F, FT = _two_squares()
     groups = [[0, 1], [2, 3]]

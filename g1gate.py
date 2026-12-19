@@ -1081,23 +1081,6 @@ def _si_y_txt(bands):
     return f"；深穿高度 y {lo:g}–{hi:g}（中位 {bands['deep_y_med']:g}）"
 
 
-def _si_event_pen_mm(e):
-    """有符号真穿透深度（mm）：优先 pen_depth（扎入负侧），旧证据缺字段才回落 depth。
-
-    `depth = max(pen, out)` 会把「凸出到对方外侧」算成穿透（2026-12-18 琴濑实测：
-    常服 v3 / 蛋糕店员 v2 / 哥特裙 v3 的 ≥20mm 全是外凸，真扎入 0）。深穿分档只认 pen。
-    """
-    v = e.get("pen_depth")
-    if v is None:
-        v = e.get("depth")
-    return float(v) * UNIT_MM if v is not None else 0.0
-
-
-def _si_event_out_mm(e):
-    v = e.get("out_depth")
-    return float(v) * UNIT_MM if v is not None else 0.0
-
-
 def _si_summary_spec():
     return {"scale": UNIT_MM, "limits": (SI_SHALLOW_MM, SI_MID_MM, SI_DEEP_MM)}
 

@@ -81,26 +81,24 @@ def same_parent_pairs(F, FT, groups, parents=None):
     return [dict(pair=p, shared_edges=n) for p, n in sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
-def _union_uv_bbox(VT, faces):
-    pts = []
-    for fi in faces:
-        for t in VT[fi]:
-            pts.append(t)
-    a = np.asarray(pts, float)
-    return float(a[:, 0].min()), float(a[:, 1].min()), float(a[:, 0].max()), float(a[:, 1].max())
+def _bbox_of_points(points):
+    xs = []; ys = []
+    for p in points:
+        xs.append(float(p[0])); ys.append(float(p[1]))
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
 
 
 def _faces_uv_bbox(VT, F, FT, faces):
-    xs = []; ys = []
-    for fi in faces:
-        f = [int(v) for v in F[int(fi)]]; ft = [int(t) for t in FT[int(fi)]]
-        m = len(f)
-        for k in range(1, m - 1):
-            for t in (ft[0], ft[k], ft[k + 1]):
-                p = VT[int(t)]; xs.append(float(p[0])); ys.append(float(p[1]))
-    if not xs:
-        return None
-    return min(xs), min(ys), max(xs), max(ys)
+    def points():
+        for face in faces:
+            fi = int(face)
+            m = len(F[fi])
+            ft = [int(t) for t in FT[fi]]
+            # A fan encounters the corners in this order, but repeats the anchor and joints.
+            if m >= 3:
+                for k in range(m):
+                    yield VT[ft[k]]
+    return _bbox_of_points(points())
 
 
 def _bbox_overlap(a, b, eps=1e-12):
@@ -166,11 +164,7 @@ def _cross_overlap_pairs(VT, F, FT, union, other_groups, area_tol=1e-12, eps=1e-
     return out
 
 def _bbox_of_tris(tris):
-    xs = []; ys = []
-    for t in tris:
-        for p in t['pts']:
-            xs.append(float(p[0])); ys.append(float(p[1]))
-    return (min(xs), min(ys), max(xs), max(ys)) if xs else (0.0, 0.0, 0.0, 0.0)
+    return _bbox_of_points(p for t in tris for p in t['pts']) or (0.0, 0.0, 0.0, 0.0)
 
 
 def _candidate_list(V, VT, F, FT, big, small, max_candidates=2):
