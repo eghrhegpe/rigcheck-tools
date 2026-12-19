@@ -1,7 +1,7 @@
 {
  "budget": {
-  "active_lines": 6483,
-  "total_lines": 27452
+  "active_lines": 6464,
+  "total_lines": 27604
  },
  "files": {
   ".agents/skills/3d-asset-pipeline/SKILL.md": {
@@ -302,7 +302,7 @@
   },
   "docs/017-GLOSSARY.md": {
    "cls": "现役",
-   "lines": 271
+   "lines": 252
   },
   "docs/018-novice_3dgen_pipeline_scipop_2026-12-01.md": {
    "cls": "现役",
@@ -639,6 +639,22 @@
   "docs/2026-12-18-G1可靠性口径加固.md": {
    "cls": "现役",
    "lines": 28
+  },
+  "docs/2026-12-19-hair-root-tip.md": {
+   "cls": "证据",
+   "lines": 49
+  },
+  "docs/2026-12-19-pmx-uv-references.md": {
+   "cls": "证据",
+   "lines": 47
+  },
+  "docs/2026-12-19-semantic-panels.md": {
+   "cls": "证据",
+   "lines": 36
+  },
+  "docs/2026-12-19-strand-cut.md": {
+   "cls": "证据",
+   "lines": 39
   },
   "docs/210-texture_review_gap_and_plan_2026-12-01.md": {
    "cls": "证据",
