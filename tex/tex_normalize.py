@@ -39,7 +39,9 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from rigcheck_util import ensure_utf8_stdio, write_json  # noqa: E402
 import tex_audit as T  # noqa: E402
 
@@ -476,7 +478,7 @@ def check_root(root: Path):
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="贴图存放/命名收敛（plan→apply→check）")
-    ap.add_argument("--root", default=str(Path(__file__).parent.parent / "rigcheck-assets"))
+    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent.parent / "rigcheck-assets"))
     ap.add_argument("--only", default="")
     ap.add_argument("--plan", default="", help="只出计划，落盘 JSON")
     ap.add_argument("--apply", action="store_true", help="执行计划并写改名账")
@@ -510,7 +512,7 @@ def main(argv=None) -> int:
         print(f"  → {out}")
     if a.apply:
         done = apply_plan(plan)
-        ledger = Path(__file__).parent / "reports" / "texture" / "normalize_ledger_2026-12-14.json"
+        ledger = Path(__file__).resolve().parent.parent / "reports" / "texture" / "normalize_ledger_2026-12-14.json"
         write_json(ledger, {"rev": REV, "root": str(root), "done": done, "ops": plan["ops"]})
         print(f"  已执行：{done}")
         print(f"  → 改名账 {ledger}")

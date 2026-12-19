@@ -39,6 +39,12 @@ MOVED = {
     "section_matrix": "section/section_matrix.py",
     "section_snapshot": "section/section_snapshot.py",
     "section_grid": "section/section_grid.py",
+    "tex_audit": "tex/tex_audit.py",
+    "tex_link": "tex/tex_link.py",
+    "tex_normalize": "tex/tex_normalize.py",
+    "tex_probe": "tex/tex_probe.py",
+    "tex_relink": "tex/tex_relink.py",
+    "tex_render_blender": "tex/tex_render_blender.py",
 }
 
 
@@ -55,7 +61,8 @@ def t_moved_ledger_entries_resolve():
     for stem in ("part_features_probe", "hand_closeup", "uv_fill_audit", "anthropometry",
                  "nonmanifold_vertex", "misbind_audit", "calib_metrics", "shots_compare_sheet",
                  "pen_exact", "pen_over_anim", "pen_preflight", "pen_ruler", "calib_pen",
-                 "section_compare", "section_matrix", "section_snapshot"):
+                 "section_compare", "section_matrix", "section_snapshot",
+                 "tex_probe", "tex_link", "tex_audit", "tex_normalize", "tex_render_blender"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

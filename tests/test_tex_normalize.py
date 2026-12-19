@@ -24,8 +24,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "_rigcheck"))
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
-import tex_normalize as N  # noqa: E402
-import tex_audit as T  # noqa: E402
+from tex import tex_normalize as N  # noqa: E402
+from tex import tex_audit as T  # noqa: E402
 
 ensure_utf8_stdio()
 
