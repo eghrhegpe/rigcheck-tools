@@ -1880,7 +1880,7 @@ def cmd_prebind(a) -> int:
     `--selftest` 跑合成骨架自测（bpy、零资产），CI 的 bpy-bind job 用它。
     """
     if getattr(a, "selftest", False):
-        p = run_blender("prebind_selftest.py", [], label="prebind-selftest",
+        p = run_blender("bind/bind_prebind_selftest.py", [], label="prebind-selftest",
                         keep=("PREBIND_SELFTEST", "  FAIL "), verbose=a.verbose)
         return min(p.returncode, 1) if p.returncode < 2 else p.returncode
     paths = list(getattr(a, "paths", []) or [])

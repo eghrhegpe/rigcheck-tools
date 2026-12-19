@@ -399,7 +399,7 @@ TOOLS = {
         "purpose": "件间最小距离闸：抓剪影层看不见的悬浮/脱离，阈值可按件名前缀分类（docs/1121 C7）",
     },
     "response_probe": {
-        "file": "response_probe.py", "runner": "blender_file",
+        "file": "bind/bind_response_probe.py", "runner": "blender_file",
         "digest": ("RESPONSE", "OWNER_OFF", "CLASS_HINT"),
         "entry": "response", "purpose": "件×骨召回体检：转这根骨，这件动没动（docs/1067 §六点十二）",
     },

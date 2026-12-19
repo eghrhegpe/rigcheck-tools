@@ -549,7 +549,7 @@ def apply(T):
         "digest": None, "entry": "raw",
         "purpose": "绑前闸门：臂下垂角 + 手骨→腿骨距 → OK/WARN/FAIL（只读骨架，不看权重/网格；串权件上量网皮会被污染）"}
 
-    T["prebind_selftest"] = {"file": "prebind_selftest.py", "runner": "blender_script",
+    T["prebind_selftest"] = {"file": "bind/bind_prebind_selftest.py", "runner": "blender_script",
         "digest": None, "entry": "raw",
         "purpose": "绑前闸门的闸：合成骨架造 T 姿 5°/A 姿 80°，钉住 prebind_guard 的 OK/FAIL（零资产，CI bpy-bind 跑）"}
 
@@ -753,7 +753,7 @@ def apply(T):
                            "digest": ("TILE", "INDEX", "VIEWS"), "entry": "views",
                            "purpose": "姿态矩阵×视角×热力 → 一格一标题的对照表（数字只看被问到那格，没问到的靠这张）"}
 
-    T["repose"] = {"file": "repose.py", "runner": "blender_script",
+    T["repose"] = {"file": "bind/bind_repose.py", "runner": "blender_script",
                        "digest": ("AUDIT after", "EXPORTED", "MANIFEST", "MATERIALS", "SKELETON"), "entry": "repose",
                        "purpose": "姿态重生：A 类只拉直骨架（网格/权重哈希断言不变）+ B 类拿无动作 OBJ 重绑"}
 
@@ -1150,7 +1150,7 @@ def apply(T):
                               "purpose": "异链权重定点清理 REGION/SIDE/APPLY：按质量（非残差）移对侧+他肢→归一→空则回填锚骨，"
                                          "与探针共用 local 定义，专治「修完不绿」的个位数漏点"}
 
-    T["src_vs_bind"] = {"file": "src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["src_vs_bind"] = {"file": "bind/bind_src_vs_bind.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "源件/绑定件同口径形状差：裆高、可见腿长拉长比、臂高、逐层宽度差（顶点不配对，只走形状）"}
 
     T["anthropometry"] = {"file": "body/body_anthropometry.py", "runner": "blender_script", "digest": None, "entry": "raw",

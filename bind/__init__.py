@@ -5,6 +5,9 @@
 - bind_lab            受控绑定实验共享层（导入/归一/heat/权重迁移/覆盖与 gate，bpy）
 - bind_check          交付体检：mesh ↔ armature 真实绑定关系（JSON records）
 - bind_prebind_check  绑前骨架闸门 CLI（只读骨架，OK/WARN/FAIL）
+- bind_prebind_selftest 绑前闸门自测（合成骨架，CI bpy-bind 跑）
+- bind_response_probe 绑定召回体检：ANCHOR / OWNER_OFF / RIGID / CLASS_HINT
+- bind_src_vs_bind    未绑定源 vs 绑定件的外轮廓差异（形状统计）
 - bind_cov            绑定覆盖风险闸：逐件未加权/瘦弱骨，PASS / BIND_RISK
 - bind_audit          绑定体检判词：权重和、串扰、拉伸、头发、leak、未绑定件
 - bind_gate           机器闸门 G1–G10（含 G6/G6t 形变探针与报告图）
@@ -19,4 +22,5 @@
 - bind_sweep          候选件批量过同一骨架/heat 的分布扫描
 - bind_ctrl           受控绑定 CLI：同骨架同算法只换网格，输出 coverage/gate
 - bind_pair_scan      多对候选件批量绑定 + 覆盖 + 形变读数
+- bind_repose         Tripo 重摆姿态 → T 姿静态件 + 裸 DEF 骨架重绑链
 """
