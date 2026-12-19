@@ -136,6 +136,23 @@ else:
     probe_roles = set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", probe_sec, re.M))
     check("负控：文档删一行即判红", probe_roles != code_roles and "shoe" in code_roles,
           str(sorted(code_roles ^ probe_roles)))
+    # 骨族列也要与代码一致（逐 role 取最后一列，按「、」与空格切词）
+    rows = {}
+    for line in sec.splitlines():
+        m = re.match(r"^\|\s*`([a-z_]+)`\s*\|(.*)\|\s*$", line)
+        if m:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            rows[m.group(1)] = cells[-1]
+    bone_bad = []
+    for role_name, tags in pr._ROLE_FAMILIES.items():
+        if not tags:
+            continue
+        cell = rows.get(role_name, "")
+        toks = set(re.split(r"[、,\s]+", cell))
+        missing = [t for t in tags if t not in toks]
+        if missing:
+            bone_bad.append("%s 缺 %s" % (role_name, missing))
+    check("文档骨族列 = 代码骨族集合", not bone_bad, "；".join(bone_bad))
 
 if BAD:
     print("FAIL %d 项：" % len(BAD))
