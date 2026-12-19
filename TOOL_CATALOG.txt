@@ -288,12 +288,14 @@ infrastructure/lint/toollint_rules.py
 infrastructure/lint/toollint_rules_baseline.py
 infrastructure/registry/archive.py
 infrastructure/registry/blender_path.py
+infrastructure/registry/cli_parser.py
 infrastructure/registry/code_index.py
 infrastructure/registry/criteria.py
 infrastructure/registry/fsmemo.py
 infrastructure/registry/input_provenance.py
 infrastructure/registry/ledger_appended.py
 infrastructure/registry/limits.py
+infrastructure/registry/pipeline_spec.py
 infrastructure/registry/refgraph.py
 infrastructure/registry/slots.py
 infrastructure/registry/spec.py

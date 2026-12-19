@@ -1069,7 +1069,7 @@ def check_tools_registry(root: Path, here: Path):
         if not (here / m["file"]).is_file():
             res["missing"].append(f"{name} → {m['file']}")
 
-    run_py = here / "run.py"
+    run_py = here / "infrastructure" / "registry" / "cli_parser.py"
     # 子命令表的唯一实现在 subcommands.py（2026-12-11，D-04）：这里此前自带一份正则，
     # 不认连字符 → `rebuild-lian` 这种真子命令被判成「不是子命令」，而 run.py 里另一份
     # 正则的写法还不一样。两份判据互相打脸时，红绿都不再是信息。

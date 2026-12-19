@@ -26,14 +26,16 @@ import ast
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2]
+# CLI 声明单源：build_parser / _parse_* 已从 run.py 迁到 cli_parser.py（2026-12-19）。
+DEFAULT_SOURCE = HERE / "infrastructure" / "registry" / "cli_parser.py"
 SPAWN = frozenset({"raw"})     # 不经 add_parser 的真子命令（cmd_raw_cli）
 
 _cache: dict[str, object] = {}
 
 
 def table(run_py: str | Path | None = None) -> dict[str, str]:
-    """{子命令名: 处理函数名}。文件改动（mtime/大小）自动失效。"""
-    p = Path(run_py) if run_py else HERE / "run.py"
+    """{子命令名: 处理函数名}。默认扫描 cli_parser.py；文件改动（mtime/大小）自动失效。"""
+    p = Path(run_py) if run_py else DEFAULT_SOURCE
     st = p.stat()
     key = str(p)
     cached = _cache.get(key)
@@ -62,8 +64,15 @@ def table(run_py: str | Path | None = None) -> dict[str, str]:
                 if not sub:
                     continue
                 for kw in call.keywords:
-                    if kw.arg == "func" and isinstance(kw.value, ast.Name):
+                    if kw.arg != "func":
+                        continue
+                    if isinstance(kw.value, ast.Name):
                         out[sub] = kw.value.id
+                    elif isinstance(kw.value, ast.Subscript):
+                        # 处理函数从 commands 映射注入：func=commands["cmd_x"]
+                        sl = kw.value.slice
+                        if isinstance(sl, ast.Constant) and isinstance(sl.value, str):
+                            out[sub] = sl.value
     _cache[key] = ((st.st_mtime_ns, st.st_size), dict(out))
     return out
 
