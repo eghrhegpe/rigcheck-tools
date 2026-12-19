@@ -318,8 +318,9 @@ def build_equivalence_groups(V, VT, F, FT, facts, relations, *, grid=512):
         buckets[find(c)].append(c)
     try:
         import cv2
-    except Exception:
+    except ImportError:
         cv2 = None
+        from PIL import Image, ImageDraw
     out = []
     for gi, (root, charts) in enumerate(sorted(buckets.items(), key=lambda kv: -len(kv[1]))):
         if len(charts) < 2:
@@ -330,30 +331,32 @@ def build_equivalence_groups(V, VT, F, FT, facts, relations, *, grid=512):
         for s in stacks:
             if int(s["chart_a"]) in charts and int(s["chart_b"]) in charts:
                 kinds[s["kind"]] += 1; shared_area += float(s.get("overlap_area") or 0.0)
-        if cv2 is not None and len(Fw):
-            depth = np.zeros((grid, grid), np.uint8)
+        if len(Fw):
+            # One mask per chart: repeated polygons in a chart count once.
+            depth = np.zeros((grid, grid), np.uint32)
             for c in charts:
-                masks = []
+                if cv2 is not None:
+                    canvas = np.zeros((grid, grid), np.uint8)
+                else:
+                    image = Image.new("L", (grid, grid))
+                    draw = ImageDraw.Draw(image)
                 for fi in groups[c]:
                     ft = [int(t) for t in FTw[int(fi)]]
                     if len(ft) < 3:
                         continue
                     pts = VTw[ft]
-                    if any((not np.isfinite(p).all()) for p in pts):
+                    if not np.isfinite(pts).all():
                         continue
                     poly = np.round(pts * grid).astype(np.int32)
-                    canvas = np.zeros((grid, grid), np.uint8)
-                    cv2.fillPoly(canvas, [poly], 1)
-                    masks.append(canvas)
-                if masks:
-                    m = np.zeros((grid, grid), np.uint8)
-                    for x in masks:
-                        m |= x
-                    depth += m
+                    if cv2 is not None:
+                        cv2.fillPoly(canvas, [poly], 1)
+                    else:
+                        draw.polygon([tuple(point) for point in poly.tolist()], fill=1)
+                depth += canvas if cv2 is not None else np.asarray(image)
             covered = int((depth >= 1).sum()); shared = int((depth >= 2).sum())
             max_depth = int(depth.max()) if depth.size else 1
             shared_frac = float(shared) / max(covered, 1)
-            # 实际共享 UV 面积（按三角形 UV 面积和估算，避免栅格离散误差）：用 overlap_area 总和
+            # 解析面积仍来自已验证的 overlap_area，不由栅格估计。
         out.append(dict(group_id=gi, charts=charts, instances=len(charts), max_stack_depth=max_depth,
                         shared_uv_area=round(shared_area, 8),
                         shared_frac_of_group_uv=round(shared_frac, 4),

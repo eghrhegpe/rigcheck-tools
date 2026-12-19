@@ -877,8 +877,8 @@ def main(argv=None):
         report["reload_legal"] = bool(rok)
         report["reload_audit"] = rinfo
     if args.report:
-        with open(args.report, "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=2)
+        from proc_io import write_json
+        write_json(args.report, report, indent=2, allow_nan=True)
     print(json.dumps({k: report.get(k) for k in
                       ("status", "reason", "mode", "pairs", "rings_used", "expanded",
                        "original_legal", "final_legal", "reload_legal")},

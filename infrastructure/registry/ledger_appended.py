@@ -140,6 +140,28 @@ def _normalize_files(T) -> None:
 def apply(T):
     _build_stem_index(_TOOL_ROOT)
 
+    T["texgen_plan"] = {
+        "file": "texgen/texgen_plan.py", "runner": "python", "digest": ("贴图生成统筹", "路线:"),
+        "doc": "docs/2026-12-19-texgen-hub",
+        "what": "贴图生成统筹：读 OBJ/GLB（.blend 给路由）→ 选路线 A/B/C/D/E → 列门禁/产出/验收命令",
+        "purpose": "一个文件夹统筹贴图生成：路线 A–D 沿用 G2 贴图卡，路线 E 接入外部 AI 上色（先分析确认再上色，默认 7.5 成/2K）",
+    }
+
+    T["texgen_brief"] = {
+        "file": "texgen/texgen_brief.py", "runner": "python", "digest": ("贴图生成任务书", "阶段 0"),
+        "doc": "docs/2026-12-19-texgen-hub",
+        "what": "生成给外部 AI 桌面代理的《贴图生成任务书》：四阶段，阶段 0 先分析结构/UV/材质球并等确认",
+        "purpose": "把小红书/小黑盒那套「工程+参考图扔给 AI 上色」固化成可复用的交接提示词",
+    }
+
+    T["texgen_check"] = {
+        "file": "texgen/texgen_check.py", "runner": "python", "digest": ("贴图生成验收", "RESULT "),
+        "doc": "docs/2026-12-19-texgen-hub",
+        "what": "上色/贴图生成后的机器验收闸：BaseColor/PBR 槽位/POT/尺寸/外链/材质数（GLB/OBJ）",
+        "purpose": "AI 上色落盘后先跑机器读数，观感仍交用户四视图勾选；末行 RESULT 统一判决",
+    }
+
+
     # —— lena 真实权重修复闭环（2026-12-19）——
     T["bind_weight_candidate"] = {
         "file": "bind/bind_weight_candidate.py", "runner": "blender_file",

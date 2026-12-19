@@ -237,8 +237,8 @@ def main(argv=None):
                          save_obj_dir=args.save_obj_dir,
                          obj_stem=os.path.splitext(os.path.basename(args.obj))[0])
     summary["input"] = os.path.abspath(args.obj)
-    with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump(summary, fh, ensure_ascii=False, indent=1)
+    from proc_io import write_json
+    write_json(args.out, summary, indent=1, allow_nan=True)
     print(fmt_table(summary))
     print("wrote " + args.out)
     return 0

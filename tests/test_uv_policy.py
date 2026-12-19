@@ -2,6 +2,7 @@
 """uv_policy 三层模型（facts/relations/policy）与焊接视图回归。"""
 import os, sys
 import numpy as np
+from unittest.mock import patch
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO = os.path.dirname(HERE); sys.path.insert(0, REPO)
 from uv import uv_policy as P
 P_module = P
@@ -182,6 +183,10 @@ def test_rotated_duplicate_stack_and_equivalence_group():
     F3 = np.array([[0 + 3 * k, 1 + 3 * k, 2 + 3 * k] for k in range(3)], dtype=object)
     r3 = P_module.evaluate_uv(V, VT3, F3, np.array(F3), policy="bake_projection", res=2048)
     eq = P_module.build_equivalence_groups(V, VT3, F3, np.array(F3), r3["facts"], r3["relations"], grid=128)
+    with patch.dict("sys.modules", {"cv2": None}):
+        fallback = P_module.build_equivalence_groups(V, VT3, F3, np.array(F3), r3["facts"], r3["relations"], grid=128)
+    assert fallback["groups"][0]["max_stack_depth"] == 3, fallback
+    assert fallback["groups"][0]["shared_frac_of_group_uv"] == 1.0, fallback
     assert eq["n_groups"] == 1 and eq["groups"][0]["instances"] == 3, eq
     assert eq["groups"][0]["max_stack_depth"] == 3, eq
     assert eq["groups"][0]["shared_uv_area"] > 0 and eq["groups"][0]["shared_frac_of_group_uv"] > 0.5, eq
