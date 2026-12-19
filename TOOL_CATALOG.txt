@@ -979,11 +979,11 @@ view_compare.py
 view_contract.py
 view_io.py
 view_selfcheck.py
+viewer/viewer_a11y_check.py
 viewer/viewer_checks.py
+viewer/viewer_contract_check.py
+viewer/viewer_serve.py
 viewer/viewer_vertex_correspondence.py
-viewer_a11y_check.py
-viewer_contract_check.py
-viewer_serve.py
 viewing_conditions.py
 vis_strain.py
 vmode_check.py

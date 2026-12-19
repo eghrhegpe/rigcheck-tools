@@ -1998,7 +1998,7 @@ def check_outfit_source_alignment(here: Path):
     """
     bad = []
     ss = (here / "status_scan.py").read_text(encoding="utf-8")
-    vs = (here / "viewer_serve.py").read_text(encoding="utf-8")
+    vs = (here / "viewer" / "viewer_serve.py").read_text(encoding="utf-8")
     js_files = [here / "defect_viewer" / "app.js"]
     js_files += sorted((here / "defect_viewer" / "js").glob("*.js"))
     js = "\n".join(p.read_text(encoding="utf-8") for p in js_files if p.is_file())
@@ -2125,7 +2125,7 @@ def check_three_cache_freshness(here: Path):
     给「可疑件」计数与颜色——实测修前 24 组活跃变体里 12 组 suspect 分叉。
     """
     import json
-    import viewer_serve as vs
+    from viewer import viewer_serve as vs
 
     status = here / "reports" / "status.json"
     if not status.is_file():

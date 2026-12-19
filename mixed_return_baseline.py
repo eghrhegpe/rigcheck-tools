@@ -21,6 +21,6 @@ FROZEN = {
     'testrun.py': 1,
     'toollint.py': 1,
     'uv_peek.py': 1,
-    'viewer_a11y_check.py': 2,
-    'viewer_serve.py': 2,
+    'viewer/viewer_a11y_check.py': 2,
+    'viewer/viewer_serve.py': 2,
 }

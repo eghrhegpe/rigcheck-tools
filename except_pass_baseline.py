@@ -63,6 +63,6 @@ FROZEN = {
     'toollint.py': 1,
     'turntable_render.py': 1,
     'uv_conncomp_probe.py': 1,
-    'viewer_serve.py': 15,
+    'viewer/viewer_serve.py': 15,
     'weight_rebind.py': 1,
 }

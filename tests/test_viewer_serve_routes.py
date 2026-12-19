@@ -42,7 +42,7 @@ class TestServeRoutes(unittest.TestCase):
         env = dict(os.environ, PYTHONPATH=str(HERE))
         import tempfile
         cls.log = tempfile.NamedTemporaryFile(prefix="serve_route_", suffix=".log", delete=False)
-        cls.proc = subprocess.Popen([sys.executable, str(HERE / "viewer_serve.py"),
+        cls.proc = subprocess.Popen([sys.executable, str(HERE / "viewer" / "viewer_serve.py"),
                                      "--port", str(cls.port)],
                                     cwd=str(HERE), env=env,
                                     stdout=cls.log, stderr=subprocess.STDOUT)

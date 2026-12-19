@@ -82,7 +82,7 @@ if str(HERE) not in sys.path:
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import rigcheck_util  # noqa: E402
-import viewer_serve  # noqa: E402
+from viewer import viewer_serve  # noqa: E402
 import status_scan  # noqa: E402
 import manifest  # noqa: E402
 from rig import rig_families    # noqa: E402
@@ -1856,7 +1856,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     # ---- F4/F19：viewer_serve 的仓内路径边界（两个端点各漏一种）----
     def test_repo_path_ok_rejects_escape(self):
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         for bad in ("../x.png", "../../x.png", "/etc/passwd", "C:\\Windows\\a.png",
                     "资产/../../x.png", ""):
             self.assertIsNotNone(vs._repo_path_ok(bad, "rel")[1], f"{bad!r} 应被判越界/非法")
@@ -1868,7 +1868,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     def test_ref_art_src_requires_inside_asset(self):
         import tempfile
         from pathlib import Path as _P
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         with tempfile.TemporaryDirectory() as tmp:
             root = _P(tmp)
             (root / "角色" / "三视图").mkdir(parents=True)
@@ -1895,7 +1895,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     def test_refimgs_rejects_traversal_dir(self):
         import tempfile
         from pathlib import Path as _P
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         with tempfile.TemporaryDirectory() as tmp:
             root = _P(tmp)
             outside = root.parent / (root.name + "_outside")   # 与 ROOT 平级的仓外目录
@@ -1925,7 +1925,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     # ---- 2026-12-04：分件预期 tab 的 multipart 读数挂接（docs/751，viewer_serve._multipart_for）----
     def test_multipart_for_stem_and_json_url(self):
         import tempfile
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         with tempfile.TemporaryDirectory() as tmp:
             pdir = Path(tmp)
             # GLB 契约：<stem>_multipart.json
@@ -1993,7 +1993,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         """资产搬进 rigcheck-assets/ 后 refimgs 必须仍非空（R42-F1：12 个资产全空过）。"""
         import tempfile
         from pathlib import Path as _P
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         with tempfile.TemporaryDirectory() as tmp:
             self._tmp_asset_tree(tmp)
             old = vs.ROOT
@@ -2021,7 +2021,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
     def test_art_for_finds_slot_art_under_assets_root(self):
         """卡片立绘：rgcheck-assets 下的权威源立绘要被 `_art_for` 启发式认出来（R42-F1 同根因）。"""
         import tempfile
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         with tempfile.TemporaryDirectory() as tmp:
             self._tmp_asset_tree(tmp)
             old = vs.ROOT
@@ -2036,7 +2036,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     def test_ref_art_dest_uses_asset_root_and_new_slots(self):
         """登记落点：必须在资产物理根内 + 写新槽位名（旧版会在主仓根造同名目录）。"""
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         root = str(__import__("pathlib").Path("X:/rigcheck-assets/资产A"))
         d, sub, b, key, slot = vs.ref_art_dest(root, "和服", "art", "c:/tmp/a.png")
         self.assertEqual(sub, "和服/参考图/权威源立绘", "写侧槽位必须与 refs 读侧同名（2026-12-03 定名）")
@@ -2055,7 +2055,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
         """静态件：`/<资产>/…` 必须能从 rigcheck-assets/ 解析出来（否则页面上所有图 404）。"""
         import tempfile
         from pathlib import Path as _P
-        import viewer_serve as vs
+        from viewer import viewer_serve as vs
         with tempfile.TemporaryDirectory() as tmp:
             a = self._tmp_asset_tree(tmp)
             old = vs.ROOT
@@ -2579,7 +2579,7 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
 
     def test_defect_meta_carries_gate_mm(self):
         """后端把每份读数自己的 gate 带出去——前端 F32 的显式阈值靠这个字段。"""
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "defect_x.json"
             fp.write_text(json.dumps({"poses": [{"max_mm": 12.3}], "gate_mm": 9.11}),
@@ -2590,7 +2590,7 @@ class TestBatch21GateSourceAndCompareCache(unittest.TestCase):
 
     def test_defect_meta_without_gate_is_none(self):
         """老/坏读数缺 gate_mm 时给 None，不许编一个 9 冒充真值。"""
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "defect_old.json"
             fp.write_text(json.dumps({"poses": [{"max_mm": 3.0}]}), encoding="utf-8")
@@ -2627,7 +2627,7 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
         return [unquote(v["url"]) for v in views]
 
     def test_explicit_outfit_wins(self):
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = self._tree(tmp)
             v = viewer_serve._compare_views(str(root), "假资产", "和服", "和服/生成源/x.obj")
@@ -2637,14 +2637,14 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
 
     def test_outfit_beats_path_segment(self):
         """显式 outfit 与路径首段不一致时，认显式那个（选择器上下文才是用户看到的）。"""
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = self._tree(tmp)
             v = viewer_serve._compare_views(str(root), "假资产", "校服", "和服/生成源/x.obj")
             self.assertEqual(self._urls(v), ["/假资产/校服/参考图/三视图输入源/front.png"])
 
     def test_falls_back_to_path_segment(self):
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = self._tree(tmp)
             v = viewer_serve._compare_views(str(root), "假资产", "", "校服/生成源/x.obj")
@@ -2652,7 +2652,7 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
 
     def test_unknown_outfit_falls_back_to_segment(self):
         """outfit 传了但目录不存在（改名/删服装）→ 退路径首段，不返回空。"""
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = self._tree(tmp)
             v = viewer_serve._compare_views(str(root), "假资产", "已删的服装", "和服/生成源/x.obj")
@@ -2661,7 +2661,7 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
 
     def test_top_level_obj_falls_back_to_asset_root(self):
         """智能网格这类顶层源目录：首段不是服装目录 → 用资产根立绘。"""
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = self._tree(tmp)
             v = viewer_serve._compare_views(str(root), "假资产", "", "model/x.obj")
@@ -2674,7 +2674,7 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
         原实现写死 `{role}.png`：碧蓝航线-独角兽 的 front/back/left 是 jpg，搬到位后
         仍然解析不出，对照视图静默返回空——「搬完了但看不见」比没搬更难发现。
         """
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             d = root / "幸福乐章" / "参考图" / "三视图输入源"
@@ -2687,7 +2687,7 @@ class TestBatch21CompareViewsOutfit(unittest.TestCase):
 
     def test_png_wins_over_jpg_in_same_slot(self):
         """同槽位 png/jpg 并存时认 png（顺序即优先级，别让扩展名遍历改变存量结果）。"""
-        import viewer_serve
+        from viewer import viewer_serve
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             d = root / "和服" / "参考图" / "三视图输入源"
@@ -3258,7 +3258,7 @@ class TestViewerContractFixture(unittest.TestCase):
 
     def test_serve_appends_fixture_entries(self):
         try:
-            import viewer_serve
+            from viewer import viewer_serve
         except SystemExit:
             self.skipTest("viewer_serve 导入期退出")
         old = os.environ.get("RIGCHECK_FIXTURE_DATASOURCES")
@@ -5434,7 +5434,7 @@ class TestViewerServePreflight(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             sock.listen(1)
             port = sock.getsockname()[1]
-            p = subprocess.run([sys.executable, "viewer_serve.py", "--port", str(port)],
+            p = subprocess.run([sys.executable, str(HERE / "viewer" / "viewer_serve.py"), "--port", str(port)],
                                cwd=str(HERE), capture_output=True, text=True, timeout=120)
         finally:
             sock.close()

@@ -1197,7 +1197,7 @@ TOOLS = {
         "purpose": "设定图叠模型正视图：轮廓 IoU/分带/长宽比（辅助尺子，不进闸门）",
     },
     "viewer_serve": {
-        "file": "viewer_serve.py", "runner": "module", "digest": None, "entry": "serve",
+        "file": "viewer/viewer_serve.py", "runner": "module", "digest": None, "entry": "serve",
         "purpose": "资产控制台服务本体（run.py serve 正式入口）",
     },
     "backup_manifest": {

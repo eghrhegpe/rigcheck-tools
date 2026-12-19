@@ -60,6 +60,9 @@ MOVED = {
     "deliver_shots": "deliver/deliver_shots.py",
     "deliver_snapshot": "deliver/deliver_snapshot.py",
     "deliver_whitelist": "deliver/deliver_whitelist.py",
+    "viewer_serve": "viewer/viewer_serve.py",
+    "viewer_a11y_check": "viewer/viewer_a11y_check.py",
+    "viewer_contract_check": "viewer/viewer_contract_check.py",
 }
 
 
@@ -79,7 +82,7 @@ def t_moved_ledger_entries_resolve():
                  "section_compare", "section_matrix", "section_snapshot",
                  "tex_probe", "tex_link", "tex_audit", "tex_normalize", "tex_render_blender",
                  "vrm_patch", "asset_contract", "asset_index", "asset_profile",
-                 "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist"):
+                 "deliver_snapshot", "deliver_shots_audit", "deliver_whitelist", "viewer_serve"):
         ent = TOOLS.get(stem)
         assert ent, f"TOOLS 缺登记：{stem}"
         f = ent["file"]

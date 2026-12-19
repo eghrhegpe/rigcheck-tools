@@ -1,4 +1,7 @@
 """资产控制台的本地服务：静态页 + /api 读数 + 分析导出；接口清单见 docs/1056。"""
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from pathlib import Path
 
 from proc_io import read_json, run_capture  # noqa: E402
@@ -12,7 +15,6 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import pathwarn
 from urllib.parse import urlparse, quote, unquote, parse_qs
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_hash import sha256_file, sha256_of  # noqa: E402
 import glbchunk  # noqa: E402
 from rigcheck_util import TEXTURE_VERDICT_FILE, TEXTURE_VERDICT_LEGACY, ensure_utf8_stdio, write_json  # noqa: E402  （UTF-8 stdio 兜底唯一实现）
@@ -24,8 +26,9 @@ from rigcheck_util import asset_dir_candidates
 from outfit_scope import build_index as _outfit_index, with_outfit as _stamp_outfit  # noqa: E402  读数服装水印单一判据
 from jobs import JobQueue  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)                       # 仓库根
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工具仓根（_rigcheck）
+HERE = REPO                                                          # 兼容既有 HERE=仓根引用
+ROOT = os.path.dirname(REPO)                                         # 资产库根
 _TRAVERSAL_DENIED = ".__denied_traversal__"
 REPORTS = os.path.join(HERE, "reports")
 PY = sys.executable
@@ -2786,7 +2789,7 @@ class _ViewerHTTPServer(ThreadingHTTPServer):
 
 def preflight(here=None):
     """启动前体检：页面壳缺失 = 服务起来了但只能白屏。"""
-    here = os.path.abspath(here or os.path.dirname(os.path.abspath(__file__)))
+    here = os.path.abspath(here or REPO)
     vd = os.path.join(here, "defect_viewer")
     missing = [n for n in ("index.html", "app.js") if not os.path.isfile(os.path.join(vd, n))]
     warn = [] if os.path.isfile(os.path.join(vd, "vendor", "three.module.js")) else [

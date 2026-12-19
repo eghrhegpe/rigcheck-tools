@@ -28,7 +28,9 @@ import os
 import sys
 from urllib.parse import quote
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from cdp_harness import cdp_session, free_port, http_json, HERE   # 样板单源见 docs/221
 from rigcheck_util import ensure_utf8_stdio, read_json  # noqa: E402

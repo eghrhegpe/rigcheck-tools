@@ -509,7 +509,7 @@ class ArtPrecedence(unittest.TestCase):
             rec = status_scan.scan_asset(root, a)
             s0 = next(r for r in rec["renders"] if r.get("role") == "design_basis")
             self.assertTrue(s0["path"].endswith("校服/参考图/原始立绘/main.png"), s0)
-            import viewer_serve
+            from viewer import viewer_serve
             old = viewer_serve.ROOT
             try:
                 viewer_serve.ROOT = str(root)
@@ -546,7 +546,7 @@ class RefImgOutfitCrosstalk(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             a, aj = self._fixture(root)
-            import viewer_serve
+            from viewer import viewer_serve
             old = viewer_serve.ROOT
             try:
                 viewer_serve.ROOT = str(root)
@@ -577,7 +577,7 @@ class RefImgOutfitCrosstalk(unittest.TestCase):
             (a / "asset.json").write_text(json.dumps(aj, ensure_ascii=False), encoding="utf-8")
             rec = status_scan.scan_asset(root, a)
             self.assertEqual([o["name"] for o in rec["outfits"]], ["校服", "私服"])
-            import viewer_serve
+            from viewer import viewer_serve
             old = viewer_serve.ROOT
             try:
                 viewer_serve.ROOT = str(root)

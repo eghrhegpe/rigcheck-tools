@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import viewer_serve  # noqa: E402
+from viewer import viewer_serve  # noqa: E402
 
 EXPECTED_PATHS = {
     "/", "/api/datasources", "/api/jobs", "/api/pathwarn", "/api/tools",

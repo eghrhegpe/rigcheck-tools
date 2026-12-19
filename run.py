@@ -3267,7 +3267,7 @@ def cmd_critique(a) -> int:
 def cmd_serve(a) -> int:
     """资产控制台正式启动（R13-F10）：入口原先是裸脚本路径 `python _rigcheck\\viewer_serve.py`，
     收进编排器后 run.py 的命令表就是唯一入口清单，版本/契约检查也有落点。"""
-    import viewer_serve
+    from viewer import viewer_serve
     # 操作日记落盘（155）：暗失败高危项全部只在服务端可观测，不落盘窗口一关证据就没。
     log = a.log
     if log is None:
