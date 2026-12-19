@@ -65,6 +65,19 @@ class TestExitCode(_Base):
                 "import sys\ndef main():\n    return 1\n\nif __name__ == '__main__':\n    sys.exit(main())\n")
         self.assertEqual(T.check_test_exit_code(self.root), [])
 
+    def test_cases_list_loop_is_clean(self):
+        # 2026-12-20：`CASES=[t1,...]; for c in CASES: c()` 失败会抛 assert ⇒ rc≠0。
+        self._w("test_x.py",
+                "def t_ok():\n    assert True\n\nCASES = [t_ok]\n"
+                "if __name__ == '__main__':\n    for c in CASES:\n        c()\n")
+        self.assertEqual(T.check_test_exit_code(self.root), [])
+
+    def test_cases_loop_without_assert_still_reports(self):
+        self._w("test_x.py",
+                "def t_noop():\n    return None\n\nCASES = [t_noop]\n"
+                "if __name__ == '__main__':\n    for c in CASES:\n        c()\n")
+        self.assertTrue(T.check_test_exit_code(self.root))
+
     def test_unittest_main_is_clean(self):
         self._w("test_x.py",
                 "import unittest\nif __name__ == '__main__':\n    unittest.main()\n")

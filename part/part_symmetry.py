@@ -79,28 +79,6 @@ def _face_centroid_area(V, faces):
     return cen, area
 
 
-def side_mid(V, side_i):
-    """左右分界的座标：取该轴 bbox 中点。
-
-    不能用世界原点：丛雨网格整体落在 x>0（偏移约百毫米级），以原点作平面会把全部面判到一侧，
-    得到「左侧 0 面积」的假象。
-    """
-    return 0.5 * (float(V[:, side_i].min()) + float(V[:, side_i].max()))
-
-
-def _axis_ground_delta(V, faces, up_i, cand_i, band_top):
-    """候选左右轴在「接地带」上的面积 delta——接地带通常最能代表左右对称性。"""
-    cen, area = _face_centroid_area(V, faces)
-    mid = side_mid(V, cand_i)
-    m = cen[:, up_i] < band_top
-    if not m.any():
-        return 1.0, 0.0
-    left = float(area[m & (cen[:, cand_i] < mid)].sum())
-    right = float(area[m & (cen[:, cand_i] >= mid)].sum())
-    big = max(left, right)
-    return (abs(left - right) / big if big > 0 else 1.0), big
-
-
 def infer_side_axis(V, faces=None, up_i=None, ground_mm=None):
     """推断上方向与左右轴，并把置信度、依据、歧义状态一起返回。
 
@@ -129,16 +107,6 @@ def infer_side_axis(V, faces=None, up_i=None, ground_mm=None):
         info.update({"side_axis": None, "confidence": round(ratio - 1.0, 3),
                      "status": "INDETERMINATE_AXIS"})
     return up_i, (a if info["side_axis"] else None), info
-
-
-def bilateral_axis(axes, V=None, faces=None, ground_mm=None):
-    """兼容旧调用：只要 (up_i, side_i, asym)。歧义时 side_i 返回 None。"""
-    if V is None:
-        up_i, asym = PS.infer_up_axis(axes)
-        horiz = [i for i in range(3) if i != up_i]
-        return up_i, min(horiz, key=lambda i: asym[i]), asym
-    up_i, side_i, info = infer_side_axis(V, faces, ground_mm=ground_mm)
-    return up_i, side_i, info.get("asymmetry")
 
 
 def side_mid(V, side_i):

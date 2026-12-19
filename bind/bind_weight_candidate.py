@@ -163,7 +163,8 @@ def main():
         used_clusters = []
     else:
         if not a.clusters:
-            raise SystemExit("--clusters is required when --region-mode clusters")
+            print("--clusters is required when --region-mode clusters", file=sys.stderr)
+            raise SystemExit(2)
         region, used_clusters = _region_from_clusters(a.clusters, a.clip, a.mesh, a.top_clusters)
     region_set = set(region)
     new = [dict(w) for w in original]
@@ -228,11 +229,13 @@ def main():
             new[i] = dict(original[i])       # 强制非目标区域逐字保留
         if new[i]:
             if any(v < -1e-9 for v in new[i].values()):
-                raise SystemExit("negative weight at vertex %d" % i)
+                print("negative weight at vertex %d" % i, file=sys.stderr)
+                raise SystemExit(2)
             s = sum(new[i].values())
             if abs(s - 1.0) > 1e-5:
                 if s <= 1e-12:
-                    raise SystemExit("zero weight sum at vertex %d" % i)
+                    print("zero weight sum at vertex %d" % i, file=sys.stderr)
+                    raise SystemExit(2)
                 new[i] = {k: v / s for k, v in new[i].items()}
     if a.candidate != "W0":
         _set_mesh_weights(ob, new)
