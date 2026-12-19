@@ -36,6 +36,7 @@ _NAME_HINTS = (
     ("sleeve_trim", "accessory_sleeve"),
     ("shoe", "shoe"),
     ("face", "skin_head"), ("neck_head", "skin_head"), ("head", "skin_head"),
+    ("neck_body", "skin_shell"),
     ("brow", "skin_head"), ("eyelid", "skin_head"), ("iris", "skin_head"),
     ("lash", "skin_head"), ("glint", "skin_head"), ("mouth", "skin_head"),
 )
@@ -459,3 +460,55 @@ def klass_for(role: str) -> str:
     if role in CLOTH_ROLES or role == "shoe":
         return "cloth"
     return "unknown"
+
+
+# ── 件名 stem 规范表（拆分侧件名 ↔ role）────────────────────────────────────
+# 拆分工具（part_split.py）发出的件名 stem、权重白名单（weight_rebind._ZONE_BONES）
+# 的键、以及本仓的 zone 名，统一在这张表里对到 role。
+# 与 _NAME_HINTS 是两套视角：那张按「前缀」判角色，这张按「stem 精确名」判；
+# 两者必须一致（测试钉住），否则改名后权重白名单与角色推断会各说各话。
+_STEM_TO_ROLE = {
+    "hair": "hair", "hair_long": "hair", "hair_cap": "hair",
+    "head": "skin_head", "eye": "skin_head",
+    "cloth_top": "cloth_upper", "coat": "cloth_coat",
+    "cloth_long": "cloth_skirt", "skirt": "cloth_skirt",
+    "body": "skin_shell", "hip": "skin_shell", "neck_body": "skin_shell",
+    "arm": "skin_arm", "hand": "skin_arm",
+    "leg": "skin_leg", "foot": "skin_leg", "shoe": "shoe",
+    "other": "",
+}
+
+
+def stem_of(name: str) -> str:
+    """件名 → stem（去掉侧别与序号）：`hair_long_R_01` → `hair_long`，`cloth_top_03` → `cloth_top`。"""
+    parts = name.split("_")
+    while parts and (parts[-1].isdigit() or parts[-1] in ("L", "R", "M")):
+        parts.pop()
+    return "_".join(parts)
+
+
+def stem_role(stem: str) -> str:
+    """stem → role 名；不在规范表里返回空串（判不出）。"""
+    return _STEM_TO_ROLE.get(stem, "")
+
+
+def check_names(names) -> list:
+    """件名表 → 问题清单（空清单 = 全合规）。
+
+    合规：stem 在规范表内、stem 能对到 role（`other` 除外，它是兜底名）、侧别写大写 L/R/M。
+    """
+    bad = []
+    for name in names:
+        low = [t for t in name.split("_") if t in ("l", "r", "m")]
+        if low:
+            bad.append("%s：侧别要写大写 L/R/M" % name)
+            continue
+        stem = stem_of(name)
+        if stem not in _STEM_TO_ROLE:
+            bad.append("%s：stem %s 不在规范表" % (name, stem))
+            continue
+        if not stem_role(stem) and stem != "other":
+            bad.append("%s：stem %s 对不到 role" % (name, stem))
+    return bad
+
+

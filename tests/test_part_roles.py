@@ -267,6 +267,69 @@ try:
 except Exception as exc:  # pragma: no cover - 环境缺依赖时只记跳过
     print("SKIP 拆分侧 stem 校验（%s）" % exc)
 
+# 10) 件名 stem 规范表：与前缀提示表一致（两套视角必须说同一件事）
+drift = []
+for stem, role in pr._STEM_TO_ROLE.items():
+    if stem == "other":
+        continue
+    hinted = pr.name_hint(stem + "_01")
+    if hinted != role:
+        drift.append("%s：前缀提示 %s，规范表 %s" % (stem, hinted, role))
+check("stem 规范表 = 前缀提示表", not drift, "；".join(drift))
+check("stem 规范表的 role 全是合法 role",
+      all(r in pr._ROLE_FAMILIES for r in pr._STEM_TO_ROLE.values() if r),
+      str([r for r in pr._STEM_TO_ROLE.values() if r and r not in pr._ROLE_FAMILIES]))
+
+# 11) 拆分侧静态漂移扫描：part_split.py 发出的 stem 必须都在规范表里
+import ast  # noqa: E402
+
+SPLIT = Path(__file__).resolve().parent.parent / "part" / "part_split.py"
+tree = ast.parse(SPLIT.read_text(encoding="utf-8"))
+emitted = set()
+for node in ast.walk(tree):
+    if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "_ZONE" for t in node.targets):
+        for elt in getattr(node.value, "elts", []):
+            if isinstance(elt, ast.Tuple) and len(elt.elts) == 2:
+                if isinstance(elt.elts[1], ast.Constant):
+                    emitted.add(elt.elts[1].value)
+    if isinstance(node, ast.FunctionDef) and node.name in ("n_of", "geo_zone"):
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Return) and isinstance(sub.value, ast.Constant):
+                emitted.add(sub.value.value)
+unknown_stems = sorted(s for s in emitted if s not in pr._STEM_TO_ROLE)
+check("拆分侧发出的 stem 全在规范表", not unknown_stems, str(unknown_stems))
+check("拆分侧至少扫到 8 个 stem", len(emitted) >= 8, str(sorted(emitted)))
+
+# 12) 命名合规闸：check_names
+good = ["hair_long_R_01", "cloth_top_03", "foot_L_01", "eye_L", "cloth_long_02", "body_01"]
+check("合规件名表零问题", pr.check_names(good) == [], str(pr.check_names(good)))
+bad_names = ["hair_long_R_01", "mystery_01", "arm_l_02"]
+bad_problems = pr.check_names(bad_names)
+check("陌生 stem 被点名", any("mystery" in p for p in bad_problems), str(bad_problems))
+check("小写侧别被点名", any("大写" in p for p in bad_problems), str(bad_problems))
+check("stem 解析：hair_long_R_01 → hair_long",
+      pr.stem_of("hair_long_R_01") == "hair_long", pr.stem_of("hair_long_R_01"))
+check("stem 解析：cloth_top_03 → cloth_top",
+      pr.stem_of("cloth_top_03") == "cloth_top", pr.stem_of("cloth_top_03"))
+
+# 13) 文档 stem 表 = 代码 stem 规范表
+stem_sec = text.split("### 件名 stem 规范表", 1)[1].split("\n### ", 1)[0]
+doc_stems = {}
+for line in stem_sec.splitlines():
+    m = re.match(r"^\|\s*`([a-z_]+)`\s*\|\s*`?([^|`]*)`?\s*\|", line)
+    if m:
+        doc_stems[m.group(1)] = "" if m.group(2).strip() == "判不出" else m.group(2).strip()
+sb = []
+for stem, role in pr._STEM_TO_ROLE.items():
+    if stem not in doc_stems:
+        sb.append("文档缺 stem %s" % stem)
+    elif doc_stems[stem] != role:
+        sb.append("%s：文档 %s，代码 %s" % (stem, doc_stems[stem], role))
+check("文档 stem 表 = 代码 stem 规范表", not sb, "；".join(sb))
+check("文档 stem 表没有多余行", set(doc_stems) == set(pr._STEM_TO_ROLE),
+      str(sorted(set(doc_stems) ^ set(pr._STEM_TO_ROLE))))
+
 if BAD:
     print("FAIL %d 项：" % len(BAD))
     for n, d in BAD:
