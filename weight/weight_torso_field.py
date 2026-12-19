@@ -1,4 +1,4 @@
-"""torso_field：把躯干（hips→spine→chest）权重改成「位置的连续函数」，覆盖所有壳。
+"""weight_torso_field.py — 把躯干（hips→spine→chest）权重改成「位置的连续函数」，覆盖所有壳。
 
 为什么：`SPINE_FLEX_45` 的最差边落在 z 0.63–0.67，同一高度层里 chest=1.0 与 spine=0.98 的顶点
 交错共存（std 0.48）。原因是权重按壳赋——衣身上半壳绑 chest、下半壳走 spine ramp，两壳在腰后
@@ -11,14 +11,14 @@
 两段 ramp 的中心取「实测 0.5 穿越高度」而非骨关节高度（衣面距轴远，距离场把 0.5 推高）：
   hips→spine 0.5 穿越 z≈0.624；spine→chest 0.5 穿越 z≈0.657（chest 是零长骨，head=tail=0.6397）。
 
-用法：blender -b --factory-startup -P torso_field.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_torso_field.py -- <in.blend> <out.blend>
       [--z-hs 0.624 --hw-hs 0.022 --z-sc 0.657 --hw-sc 0.020] [--min-torso 0.50] [--dry]
 """
 import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 
 import bpy

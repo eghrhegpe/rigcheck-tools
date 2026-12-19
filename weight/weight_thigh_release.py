@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""thigh_release.py — 把 z 高处的 thigh 权重按渐变带让给 pelvis（只改权重）
+"""weight_thigh_release.py — 把 z 高处的 thigh 权重按渐变带让给 pelvis（只改权重）
 
 数据依据：抬脚 40mm 时 d>3.69mm 的 234 条边全部落在 0.43–0.57H 的裙腰/胯区，
 两端各 1.0 单骨（thigh.L|thigh.R 与 thigh|pelvis）。要让最差边降到 3.69mm，
 跨侧顶点 pelvis 权重须 ≥0.89。本脚本按「中心 cz ± 半宽 hw」的三角渐变把 thigh
 权重让给同侧 DEF-pelvis，其余组按原比例同步缩放，权重和恒为 1。
 
-用法：blender -b --factory-startup -P thigh_release.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_thigh_release.py -- <in.blend> <out.blend>
       [--cz 0.48] [--hw 0.06] [--radial 0] [--dry]
 输出：RELEASE {json}（命中顶点数、让出的权重总量、按族统计）
 """
 import bpy
 import os
 import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402

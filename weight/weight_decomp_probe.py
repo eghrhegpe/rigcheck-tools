@@ -1,4 +1,4 @@
-"""残差归因分解：把「实测偏差」拆成「异骨权重贡献」与「数值/归一化误差」。
+"""weight_decomp_probe.py — 残差归因分解：把「实测偏差」拆成「异骨权重贡献」与「数值/归一化误差」。
 
 对每个顶点：
   实际位置      eval
@@ -15,7 +15,7 @@
 import bpy, sys, os
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices, rigid_apply  # noqa: E402
 from core.foot_pose import (foot_region_vertices, region_diagonal_mm)  # noqa: E402

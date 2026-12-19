@@ -1,13 +1,13 @@
 # 摘自 rigcheck-binding/千恋万花-朝武芳乃/绑定过程石山/edge_weights.py（绑定区清空，2026-12-10 抽入工具仓）
-"""看某条超线边两端的**权重构成**：是硬跳变还是梯度？
+"""weight_edge_weights.py — 看某条超线边两端的**权重构成**：是硬跳变还是梯度？
 
-用法：blender -b --python edge_weights.py -- <blend> <action> <frame> [n]
+用法：blender -b --python weight/weight_edge_weights.py -- <blend> <action> <frame> [n]
 """
 import bpy
 import sys
 import numpy as np
 
-sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import riglib
 from core.weight import vertex_weight_dict  # noqa: E402

@@ -1,4 +1,4 @@
-"""densify_core.py — 权重换手处定向细分的共用核（被 torso_densify / skirt_densify 共用）
+"""weight_densify_core.py — 权重换手处定向细分的共用核（被 torso_densify / skirt_densify 共用）
 
 为什么抽出来：同一段「遍历边 → 比两端权重 → subdivide_edges」在两个脚本里各写一遍，
 判据只差一个"换手对"。ADR-009 §二十.233/235 的结论是这类红的根因统一是
@@ -15,6 +15,10 @@
   "SKIRT-*"  前缀通配；"DEF-hips"  精确名；"A|B|C"  多组并集
 """
 from __future__ import annotations
+
+import os as _os, sys as _sys   # noqa: E402  族目录引导：仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import bmesh
 

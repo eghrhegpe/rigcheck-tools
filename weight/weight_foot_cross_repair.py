@@ -1,4 +1,4 @@
-"""足区跨侧权重定点修复（R 侧优先，SIDE 可切）。
+"""weight_foot_cross_repair.py — 足区跨侧权重定点修复（R 侧优先，SIDE 可切）。
 
 判据：关段（bbone_segments=1，纯 LBS）下，分腿 本侧+0.6D / 对侧−0.6D、抬脚 0.15D，
 逐顶点对本侧足骨 pose∘rest⁻¹ 预测，残差 > THR×骨链长 的顶点为候选。
@@ -9,12 +9,12 @@
   3) 踝部保护：距踝关节 < EXCL·D 或本侧胫骨权重 ≥ SHIN_MIN 的顶点不入选（过渡区不动）；
   4) 若移除后无任何权重，回填本侧足骨 1.0。
 
-用法： blender -b --factory-startup --python foot_cross_repair.py -- <blend> [SIDE]
+用法： blender -b --factory-startup --python weight/weight_foot_cross_repair.py -- <blend> [SIDE]
 环境：APPLY=1 才落盘（默认 dry，只报告）；THR（默认 0.0684=4×REF）、EXCL（0.20）、SHIN_MIN（0.20）
 """
 import bpy, sys, os
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.rigid import pose_matrices, residual_mm, rigid_apply  # noqa: E402
 from core.foot_pose import (FOOT_BONE_FAMS, FOOT_CHAIN_FAMS, FOOT_IK_CANDS, apply_split_foot_pose, foot_region_vertices, region_diagonal_mm, restore_foot_pose)  # noqa: E402

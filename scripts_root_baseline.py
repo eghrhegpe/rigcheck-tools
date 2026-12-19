@@ -42,7 +42,6 @@ FROZEN = frozenset(
     "animlib_apply",
     "animlib_export",
     "animlib_extract",
-    "arp_graft",
     "arp_headless_patch",
     "arp_trial",
     "attach_mat",

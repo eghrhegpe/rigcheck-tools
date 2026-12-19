@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""side_sanitize.py — 清掉「分侧件」里的**对侧骨权重**（跨侧串权）
+"""weight_side_sanitize.py — 清掉「分侧件」里的**对侧骨权重**（跨侧串权）
 
-    blender -b x.blend --python side_sanitize.py -- --out y.blend [--parts arm_L,arm_R] \
+    blender -b x.blend --python weight/weight_side_sanitize.py -- --out y.blend [--parts arm_L,arm_R] \
         [--min-w 0.02] [--json j.json]
 
 为什么要有（ADR-009 §二十.37）：
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import bpy
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv  # noqa: E402

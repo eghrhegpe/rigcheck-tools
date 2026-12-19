@@ -1,4 +1,4 @@
-"""shoulder_band.py — 肩带 clavicle|upper_arm 硬切改渐变（只动权重）
+"""weight_shoulder_band.py — 肩带 clavicle|upper_arm 硬切改渐变（只动权重）
 
 为什么要有：动作矩阵里外展 150° 撕 2.22×、过头举 160° 撕 2.23×，最差边两侧是
 `clavicle 0.60 / upper_arm 0.40` 与 `clavicle 0.08 / upper_arm 0.92`——一次跳 0.52 权重，
@@ -12,14 +12,14 @@
   · 扩 N 环：把带外一圈邻居一起纳入，避免带边缘自己成新台阶
 
 用法：
-  blender -b --factory-startup -P shoulder_band.py -- <in.blend> <out.blend>
+  blender -b --factory-startup -P weight/weight_shoulder_band.py -- <in.blend> <out.blend>
       [--side L|R] [--u0 -0.015] [--u1 0.075] [--rings 3] [--floor 0.15]
 """
 import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # blender 的 sys.path 不含脚本目录
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # blender 的 sys.path 不含脚本目录
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.scene_boot import open_rig_pair  # noqa: E402

@@ -1,4 +1,4 @@
-"""densify_band.py：给小腿带补环线（装配接缝差峰值软化靠网格密度，不靠继续压权重）。
+"""weight_densify_band.py — 给小腿带补环线（装配接缝差峰值软化靠网格密度，不靠继续压权重）。
 
 为什么要这支：`koharu_sym` 压到 2.37mm 后灰模侧视的硬折痕仍在——该带边长只有 10–12mm、
 环数少，权重梯度再平滑也只能落在几根长边上。补环线的作用是让同一段位移摊到更多、更短的
@@ -7,12 +7,12 @@
 Edit-mode subdivide 会**自动插值顶点组权重**（这是 bmesh.ops 做不到的：新点没权重会掉到
 地面），所以走 `bpy.ops.mesh.subdivide`。
 
-用法：blender -b --factory-startup -P densify_band.py -- <blend> <out.blend> \
+用法：blender -b --factory-startup -P weight/weight_densify_band.py -- <blend> <out.blend> \
         --side L --zmin <mm> --zmax <mm> [--xsign -1|1] [--cuts 1]
 输出：DENSIFY {verts_before, verts_after, faces_sub, zmin, zmax}
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json

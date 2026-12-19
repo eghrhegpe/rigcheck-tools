@@ -1,17 +1,17 @@
-"""ankle_rim_smooth：把靴口那一圈「短边但权重硬切」的边权重拉平。
+"""weight_ankle_rim_smooth.py — 把靴口那一圈「短边但权重硬切」的边权重拉平。
 
 为什么：`wshort_avg` 选择顶点用的是「X 符号分左右」，这件资产是面朝 +X、左右沿 Y，
 所以那个选择器在这件资产上什么都选不到（跑完权重一个数没变、WSHORT 里 short_edges=0 也没人看）。
 这里改成按 Y 分左右 + 按 z 带选脚踝区域，只对 foot/shin 两根骨做 Jacobi 平均，再按顶点恢复总量。
 
-用法：blender -b --factory-startup -P ankle_rim_smooth.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_ankle_rim_smooth.py -- <in.blend> <out.blend>
       [--z0 0.015] [--z1 0.14] [--th 6.0] [--passes 6] [--side L|R|LR]
 """
 import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 
 import bpy

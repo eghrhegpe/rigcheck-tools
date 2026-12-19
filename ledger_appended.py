@@ -611,7 +611,7 @@ def apply(T):
     T["isl_report"] = {"file": "isl_report.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "连通块画像：每岛顶点数/bbox/优势骨分布，判断哪些岛是没有骨链的裸壳"}
 
-    T["edge_weights"] = {"file": "edge_weights.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["edge_weights"] = {"file": "weight/weight_edge_weights.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "超线边两端权重构成：区分硬跳变与梯度（拉伸边缘是哪种）"}
 
     T["anim_probe_nonla"] = {"file": "anim/anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -638,10 +638,10 @@ def apply(T):
     T["bone_liveness"] = {"file": "bone_liveness.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "骨活性检验：转一根 DEF 骨，统计被驱动顶点的位置——骨在不在肢体里，一眼看穿"}
 
-    T["detach_hand"] = {"file": "detach_hand.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["detach_hand"] = {"file": "weight/weight_detach_hand.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "把手掌/手指骨权重从裙摆·胯区摘下来，改判给最近的腿/髋骨（--apply 落盘）"}
 
-    T["handskirt"] = {"file": "handskirt.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["handskirt"] = {"file": "weight/weight_handskirt.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "量手掌/手指骨权重落在裙摆·胯区的顶点数与占比（判据是「谁带动它」不是几何重叠）"}
 
     T["leg_halo"] = {"file": "leg_halo.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -662,13 +662,13 @@ def apply(T):
     T["ankle_reclaim"] = {"file": "ankle_reclaim.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "踝区错绑纠正：z<zmax 且 shin 占优的顶点改判同侧 DEF-foot（只改权重）"}
 
-    T["ankle_blend"] = {"file": "ankle_blend.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["ankle_blend"] = {"file": "weight/weight_ankle_blend.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "踝区 foot/shin 权重按 z 渐变（扩 N 环；副作用是 foot_verts 下降，仅作对照）"}
 
     T["ik_cross_audit"] = {"file": "ik/ik_cross_audit.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "跨侧/胯混合边全量审计：z带、|x|、d 分布，反推所需 pelvis 权重下界"}
 
-    T["thigh_release"] = {"file": "thigh_release.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["thigh_release"] = {"file": "weight/weight_thigh_release.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按 z 渐变把 thigh 权重让给 pelvis（cz/hw 扫描；已验证对 abs_max 无效，留作对照）"}
 
     T["lbs_field"] = {"file": "weight/weight_lbs_field.py", "runner": "blender_script", "digest": None, "entry": None,
@@ -1012,7 +1012,7 @@ def apply(T):
     T["shot_compare"] = {"file": "shot/shot_compare.py", "runner": "blender_script", "digest": None, "entry": None,
                             "purpose": "固定相机对比报告（基准版 vs 重绑版）"}
 
-    T["side_sanitize"] = {"file": "side_sanitize.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["side_sanitize"] = {"file": "weight/weight_side_sanitize.py", "runner": "blender_file", "digest": None, "entry": None,
                              "purpose": "清掉「分侧件」里的对侧骨权重（跨侧串权）"}
 
     T["sleeve_isolate"] = {"file": "weight/weight_sleeve_isolate.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1048,7 +1048,7 @@ def apply(T):
     T["leg_probe"] = {"file": "leg_probe.py", "runner": "blender_file", "digest": None, "entry": None,
                          "purpose": "腿姿可靠性探针：摆单骨（可多根）→ 全 62 件边长伸长扫描 + 热力/素模各一张。"}
 
-    T["mirror_band"] = {"file": "mirror_band.py", "runner": "blender_file", "digest": None, "entry": None,
+    T["mirror_band"] = {"file": "weight/weight_mirror_band.py", "runner": "blender_file", "digest": None, "entry": None,
                            "purpose": "把髋部带的权重按 X=0 镜像（近邻匹配）+ 归一，验左右对称性有没有回到一条线。"}
 
     T["param_sweep"] = {"file": "param_sweep.py", "runner": "blender_file", "digest": None, "entry": None,
@@ -1123,7 +1123,7 @@ def apply(T):
     T["stride_probe"] = {"file": "weight/weight_stride_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                              "purpose": "分腿探针：±0.6D 分腿 + 单挪本侧足 IK，逐顶点对本侧足骨 pose∘rest⁻¹ 残差（比站立口径灵敏约 3×）"}
 
-    T["foot_scale_probe"] = {"file": "foot_scale_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["foot_scale_probe"] = {"file": "weight/weight_foot_scale_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                  "purpose": "足区对角线归一口径：分腿 ±0.6D 抬脚 0.15D，输出 p99/D 供跨尺寸比较"}
 
     T["foot_dual_probe"] = {"file": "foot_dual_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1135,7 +1135,7 @@ def apply(T):
     T["cross_contrib_probe"] = {"file": "cross_contrib_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                     "purpose": "足区跨侧贡献 D_cross=|p_all−p_same|：纯权重项，干净件恒 0，与足骨段数/B-Bone 无关"}
 
-    T["foot_cross_repair"] = {"file": "foot_cross_repair.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["foot_cross_repair"] = {"file": "weight/weight_foot_cross_repair.py", "runner": "blender_script", "digest": None, "entry": "raw",
                                   "purpose": "足区跨侧权重定点修复：关段量 D_cross→移对侧组→本侧归一→限 4 影响，APPLY=1 落盘"}
 
     T["foreign_weight_probe"] = {"file": "weight/weight_foreign_probe.py", "runner": "blender_script", "digest": None, "entry": "raw",
@@ -1391,7 +1391,7 @@ def apply(T):
         "purpose": "把 animlib 的 clip JSON 装到任意自家骨架上（动画库第二步）"}
     T["animlib_export"] = {"file": "animlib_export.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "从 .blend 导交付 GLB（装完 clip 之后的最后一步）"}
-    T["arp_graft"] = {"file": "arp_graft.py", "runner": "blender_script", "digest": None, "entry": "raw",
+    T["arp_graft"] = {"file": "weight/weight_arp_graft.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "把 ARP 的自动权重「接回」自建 24 骨骨架。"}
     T["arp_trial"] = {"file": "arp_trial.py", "runner": "blender_script", "digest": None, "entry": "raw",
         "purpose": "ARP（Auto-Rig Pro）对照实验：把 ARP 生成的整套人形骨架套到已交付的同一份网格上。"}

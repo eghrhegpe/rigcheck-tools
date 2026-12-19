@@ -1,4 +1,4 @@
-"""尺度无关的足部串权重判据（v2）。
+"""weight_foot_scale_probe.py — 尺度无关的足部串权重判据（v2）。
 
 问题：绝对阈值（20mm/40mm）在不同尺寸的资产上不可比 —— MMD 参照件与 Tripo 件尺度差一个量级，
 分件判死活只能靠人对数，这才显得「分件无力」。
@@ -9,12 +9,12 @@
   残差 = 逐顶点 vs 本侧足骨 rigid 变换
   输出：p99/D、max/D、尾部因子 p99/p50、左右不对称 |p99L−p99R|/max
 
-用法： blender -b --factory-startup --python foot_scale_probe.py -- <blend>
+用法： blender -b --factory-startup --python weight/weight_foot_scale_probe.py -- <blend>
 """
 import bpy, sys, os
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.foot_pose import (FOOT_GROUP_CANDS, FOOT_IK_CANDS, foot_region_vertices, side_candidates)  # noqa: E402
 from core.rigid import pose_matrix, residual_mm, rest_matrix, rigid_apply  # noqa: E402

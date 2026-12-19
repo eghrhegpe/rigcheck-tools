@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""detach_hand.py — 把手掌/手指骨权重从裙摆·胯区摘下来，改判给最近的腿/髋骨
+"""weight_detach_hand.py — 把手掌/手指骨权重从裙摆·胯区摘下来，改判给最近的腿/髋骨
 
-    blender -b <blend> -P _rigcheck/detach_hand.py -- [--apply] [--out x.blend]
+    blender -b <blend> -P _rigcheck/weight/weight_detach_hand.py -- [--apply] [--out x.blend]
         [--zlo 380] [--zhi 520] [--near-mm 80]
 
 背景：茉子制服 100% 单骨绑定，手自然下垂贴在裙侧，裙面上有一片顶点「最近骨=手掌」，
@@ -15,7 +15,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_armature, pick_largest_skinned_mesh
 from riglib import clear_pose  # noqa: E402

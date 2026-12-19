@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""foot_claim.py — 让「脚骨主导脚」：把踝下区域的脚骨权重抬到下限，其余组按比例让位
+"""weight_foot_claim.py — 让「脚骨主导脚」：把踝下区域的脚骨权重抬到下限，其余组按比例让位
 
-    blender -b --factory-startup -P _rigcheck/foot_claim.py -- <in.blend> <out.blend> \
+    blender -b --factory-startup -P _rigcheck/weight/weight_foot_claim.py -- <in.blend> <out.blend> \
         --side R [--floor 0.90] [--band 12] [--report r.json]
 
 为什么要有（2026-12-10）：`congyu_sym_animated` 左脚 531 顶点里 `DEF-foot.L` 最高只 0.45、
@@ -19,7 +19,7 @@
 避免「跑了但什么也没改」被当成修好。
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.scene_boot import open_rig_scene  # noqa: E402

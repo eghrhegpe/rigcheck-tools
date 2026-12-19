@@ -1,4 +1,4 @@
-"""裆区对称扇形权重（"虚拟裆骨"的 LBS 等价写法）。
+"""weight_crotch_fan.py — 裆区对称扇形权重（"虚拟裆骨"的 LBS 等价写法）。
 
 思路：不做"左腿拉左、右腿拉右"的硬分区，而是把权重写成**位置的连续函数**：
     a(z)  = 沿髋轴从 1（腿）过渡到 0（hips）
@@ -9,7 +9,7 @@
 import bpy, sys, json
 import os
 import numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import ensure_group, group_index_map  # noqa: E402
 from riglib import pick_biggest_mesh  # noqa: E402

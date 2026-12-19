@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""ankle_blend.py — 踝区 foot|shin 硬切改渐变（只动权重，扩 N 环，其余一律不碰）
+"""weight_ankle_blend.py — 踝区 foot|shin 硬切改渐变（只动权重，扩 N 环，其余一律不碰）
 
 定位依据（ik_edge_field --band）：抬脚 40mm 时 d 最大的边全在脚背前侧
 mid≈(x 71–100, y −117…−133, z 31–39mm)，两端各 1.0，一端 DEF-foot、一端 DEF-shin.001。
 本脚本把这些边的端点扩 N 环，按 z 在 [z0,z1] 间把「踝系总权重」重新分配给 foot / shin.001，
 不新增骨、不改几何、不动带外顶点。
 
-用法：blender -b --factory-startup -P ankle_blend.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_ankle_blend.py -- <in.blend> <out.blend>
       [--z0 0.020] [--z1 0.055] [--rings 2] [--side L] [--dry]
 输出：ANKLEBLEND {json}
 """
 import bpy
 import os
 import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 import json
 import numpy as np

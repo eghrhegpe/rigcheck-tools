@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""torso_densify：按「权重换手处没有顶点」定向细分网格，给过渡留出顶点。
+"""weight_torso_densify.py — 按「权重换手处没有顶点」定向细分网格，给过渡留出顶点。
 
 为什么：v21 的躯干真红不是权重梯度不足，而是过渡区的网格密度坍塌——
 腰环 z=570 一层只有 82 顶点（z=580 有 462），整段 hips→spine 的 0.34 权重差被压进
@@ -18,7 +18,7 @@
 裙腰 85.22mm 也是同一类「权重换手处没有顶点」，同样靠细分降到 10.54mm，而 4cm 权重过渡带反而把它放大到 85.41mm）。
 
 跑法：
-  blender -b --factory-startup <in.blend> -P torso_densify.py -- <out.blend> \
+  blender -b --factory-startup <in.blend> -P weight/weight_torso_densify.py -- <out.blend> \
       [--thr 0.10] [--cuts 2] [--rounds 2] [--min-edge-mm 6] [--split "A|B"]
 产物：<out.blend>，并打印一行 `RESULT {...}`（顶点/面/各轮选边数）。
 """
@@ -28,9 +28,9 @@ import sys
 
 import bpy
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
-import densify_core as DC  # 与 skirt_densify 共用选边/细分核
+from weight import weight_densify_core as DC  # 与 skirt_densify 共用选边/细分核
 from riglib import pick_biggest_mesh  # noqa: E402
 from core.scene_boot import pick_largest_armature  # noqa: E402
 

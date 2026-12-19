@@ -1,15 +1,15 @@
-"""densify_strain.py：按应变自适应补环线——只补「抬脚后真的被拉长」的那几圈面。
+"""weight_densify_strain.py — 按应变自适应补环线——只补「抬脚后真的被拉长」的那几圈面。
 
 为什么要有这支：`densify_band.py` 是按 z 带整段切（+18.6% 顶点）。实际上热区只占带内一小片，
 按 z 切会连没应变的边一起切。这里先摆 40mm 抬脚姿态，量每条边的绝对增量（mm），只选超过
 阈值的边（再向外扩 N 环，避免密度突变），切完恢复静止姿态再存盘。
 
-用法：blender -b --factory-startup -P densify_strain.py -- <blend> <out.blend> \
+用法：blender -b --factory-startup -P weight/weight_densify_strain.py -- <blend> <out.blend> \
         --side L --mm 40 --thresh 1.0 [--rings 1] [--cuts 1] [--xsign -1]
 输出：DENSIFY_STRAIN {edges_hot, edges_sel, verts_before/after, faces_before/after, max_inc_mm}
 """
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core import cli
 import json
@@ -19,7 +19,7 @@ import sys
 import bpy
 from core.edit_select import enter_edge_edit  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.eval import vert_map  # noqa: E402  （唯一实现：core/eval.py）
 from core.foot_pose import zero_thigh_parent_ik_fk, reset_pose, pick_leg_mesh  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402

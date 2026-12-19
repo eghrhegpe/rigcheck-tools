@@ -95,7 +95,7 @@ def chain_gate(blend):
 
 def hand_skirt(blend):
     """手掌/手指骨权重落在裙摆·胯区的顶点数（摘手掌动作的效果读数，见第 46 块）。"""
-    txt = sh("handskirt.py", blend)
+    txt = sh("weight/weight_handskirt.py", blend)
     for line in txt.splitlines():
         if line.startswith("HANDSKIRT "):
             return json.loads(line[len("HANDSKIRT "):])
@@ -115,7 +115,7 @@ def worst_edges(blend, side, top=24):
 
 
 def ankle_z(blend, tmpdir, side):
-    txt = sh("foot_claim.py", blend, str(Path(tmpdir) / f"claim_{side}.blend"),
+    txt = sh("weight/weight_foot_claim.py", blend, str(Path(tmpdir) / f"claim_{side}.blend"),
              "--side", side, "--report", str(Path(tmpdir) / f"claim_{side}.json"))
     for line in txt.splitlines():
         if line.startswith("FOOTCLAIM "):

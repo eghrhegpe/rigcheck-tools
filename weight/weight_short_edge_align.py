@@ -1,16 +1,16 @@
-"""短边权重对齐：把"两端都只受同两根骨影响、但权重跳变"的短边抹成均值。
+"""weight_short_edge_align.py — 短边权重对齐：把"两端都只受同两根骨影响、但权重跳变"的短边抹成均值。
 
 膝带那版（§二十.190）只做膝；这里泛化成按骨对处理，用来修腰线（hips/spine）
 那种 2–2.5mm 微边上的权重硬跳变 —— 它会让弯腰 45° 报 2.36×、侧倾 25° 报 2.08×。
 
 用法：
-  blender -b --factory-startup -P short_edge_align.py -- <in> <out> \
+  blender -b --factory-startup -P weight/weight_short_edge_align.py -- <in> <out> \
     --bones DEF-hips,DEF-spine --th 3.0 --passes 8 [--zmin 0.50 --zmax 0.72]
 """
 import bpy, sys, json
 import os
 import numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map, group_name_map  # noqa: E402
 from core.mesh_scan import mesh_edges  # noqa: E402

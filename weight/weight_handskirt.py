@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""handskirt.py — 量「手掌/手指骨权重落在裙摆·胯区」的顶点数
+"""weight_handskirt.py — 量「手掌/手指骨权重落在裙摆·胯区」的顶点数
 
-    blender -b <blend> -P _rigcheck/handskirt.py -- [--zlo 380] [--zhi 520]
+    blender -b <blend> -P _rigcheck/weight/weight_handskirt.py -- [--zlo 380] [--zhi 520]
 
 输出 HANDSKIRT {n, pct, zlo, zhi}。判据不是「几何是否重叠」，而是「谁带动它」：
 裙摆应当跟腿/髋，被手骨带住时抬腿就会拽出 30mm 级硬接（茉子制服右侧实测 31.11mm）。
@@ -13,7 +13,7 @@ import sys
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.cli import payload as _argv  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 from core.scene_boot import pick_largest_skinned_mesh  # noqa: E402
