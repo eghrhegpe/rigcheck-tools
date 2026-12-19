@@ -122,7 +122,10 @@ def scan_all() -> dict[str, list[dict]]:
     rxs = _compile()
     rows: dict[str, list[dict]] = {n: [] for n in THRESHOLDS}
     for root, dirs, files in os.walk(ROOT):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        rel_root = pathlib.Path(root).relative_to(ROOT)
+        # 归位后的诊断探针树是权威常量承载者（fit_probe），不能因目录名像旧探针而被跳过。
+        dirs[:] = sorted(d for d in dirs
+                         if d not in SKIP_DIRS or str(rel_root / d) == "diagnostics/probes")
         for fn in sorted(files):
             if not fn.endswith(".py"):
                 continue
