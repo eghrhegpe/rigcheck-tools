@@ -287,7 +287,7 @@ def _mentions_of(p: Path, gate_cache) -> set:
         st = None
     sig = (st.st_mtime_ns, st.st_size) if st else None
     if sig is not None:
-        hit = gate_cache.facts_get("toollint_mentions_v2", rel, sig)
+        hit = gate_cache.facts_get("toollint_mentions_v3", rel, sig)
         if hit is not None:
             return set(hit)
     t = p.read_text(encoding="utf-8", errors="replace")
@@ -297,9 +297,11 @@ def _mentions_of(p: Path, gate_cache) -> set:
     for _m in re.finditer(r"^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+(?:\(\s*)?([A-Za-z0-9_]+|\*)", t, re.M):
         mentioned.add(_m.group(1).split(".")[-1])
         mentioned.add(_m.group(2))
-    mentioned |= set(re.findall(r'["\']([A-Za-z0-9_]+)\.py["\"]', t))
+    # 字面量引用：既认根级裸名 `"x.py"`，也认分层后的相对路径 `"diagnostics/probes/x.py"`；
+    # 分层目录里搬迁后的脚本靠后者维持「有入口」口径（2026-12-19）。
+    mentioned |= set(re.findall(r'["\'](?:[A-Za-z0-9_.-]+/)*([A-Za-z0-9_]+)\.py["\']', t))
     if sig is not None:
-        gate_cache.facts_put("toollint_mentions_v2", rel, sig, sorted(mentioned))
+        gate_cache.facts_put("toollint_mentions_v3", rel, sig, sorted(mentioned))
     return mentioned
 
 

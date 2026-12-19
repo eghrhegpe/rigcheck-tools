@@ -1,7 +1,7 @@
 {
- "files": 550,
- "bytes": 6245260,
- "lines": 131768,
+ "files": 505,
+ "bytes": 6004078,
+ "lines": 125947,
  "history": [
   {
    "date": "2026-12-19",
@@ -37,6 +37,13 @@
    "lines": 131768,
    "date": "2026-12-19",
    "reason": "Phase 2 收尾：剩余 12 个 P0 治理脚本迁入 infrastructure/{ci,docs,reports,lint}（根代码 562→550）"
+  },
+  {
+   "files": 505,
+   "bytes": 6004078,
+   "lines": 125947,
+   "date": "2026-12-19",
+   "reason": "Phase 3：45 个只读诊断工具迁入 diagnostics/{probes,experiment}（根代码 550→505）"
   }
  ]
 }
