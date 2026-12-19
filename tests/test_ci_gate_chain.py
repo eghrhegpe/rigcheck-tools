@@ -66,7 +66,7 @@ def main():
     # 且最后要有一个 if: always() 的汇总裁定，否则又会退回「修一个露一个」。
     import yaml
     wf = yaml.safe_load(text)
-    for job in ("gate-checks", "regression", "bpy-bind"):
+    for job in ("gate-checks", "regression", "regression-native-blender", "bpy-bind"):
         cfg = wf["jobs"][job]
         if cfg.get("needs") != "checkout-refs":
             fails.append(job + " 未依赖统一的输入快照")
@@ -95,15 +95,43 @@ def main():
         fails.append("CI 回归分片缺全量串行入口或 JSON")
     if any("--jobs" in cmd or "--quick" in cmd for cmd in shard_runs):
         fails.append("分片内不得启用共享工作区并发或省略测试")
+    native = jobs.get("regression-native-blender", {})
+    native_steps = native.get("steps", [])
+    native_commands = [step.get("run", "") for step in native_steps]
+    if (native.get("needs") != "checkout-refs"
+            or not any('testrun.py --native-blender --json' in cmd for cmd in native_commands)
+            or not any("record --scope gate --out workspace.json" in cmd for cmd in native_commands)):
+        fails.append("独立 Blender CLI 缺固定输入凭据或原生执行入口")
+    artifacts = [step.get("with", {}) for step in native_steps
+                 if step.get("uses", "").startswith("actions/upload-artifact@")]
+    if not any(x.get("name") == "regression-${{ github.run_attempt }}-native-blender"
+               and {"regression.json", "workspace.json"} <= set(x.get("path", "").split())
+               for x in artifacts):
+        fails.append("独立 Blender CLI 缺同批次测试报告与输入凭据")
+    if not any('--shard "$SHARD" --json' in cmd and "--native-blender" in cmd for cmd in shard_runs):
+        fails.append("普通分片未移出原生清单，会重复执行")
+    installer = "infrastructure/ci/install_blender_cli.sh"
+    if not (HERE / installer).is_file() or not any(installer in cmd for cmd in native_commands):
+        fails.append("独立 Blender CLI 未使用校验安装器")
+    cache = next((step.get("with", {}) for step in native_steps
+                  if step.get("uses", "").startswith("actions/cache/restore@")), {})
+    if (cache.get("restore-keys") or "blender-linux-x64.lock" not in cache.get("key", "")
+            or not all(k in cache.get("key", "") for k in ("runner.os", "runner.arch"))):
+        fails.append("Blender 下载缓存应按系统/架构/校验锁精确匹配")
+    if any("requirements-bpy.txt" in cmd for cmd in native_commands):
+        fails.append("独立 Blender CLI 不得再装 bpy wheel")
     final = jobs["gate"]
-    if final.get("if") != "always()" or set(final.get("needs", [])) != {"checkout-refs", "gate-checks", "regression"}:
-        fails.append("required gate 必须总是同时汇总两路")
+    if final.get("if") != "always()" or set(final.get("needs", [])) != {"checkout-refs", "gate-checks", "regression", "regression-native-blender"}:
+        fails.append("required gate 必须总是汇总常规门禁、三分片与独立 Blender CLI")
     judge = final["steps"][-1]
     if ("ci_regression.py" not in judge.get("run", "")
+            or "--native-blender" not in judge.get("run", "")
+            or '"$NATIVE_RESULT" != success' not in judge.get("run", "")
+            or judge.get("env", {}).get("NATIVE_RESULT") != "${{ needs.regression-native-blender.result }}"
             or judge.get("env", {}).get("REGRESSION_RESULT") != "${{ needs.regression.result }}"
             or judge.get("env", {}).get("CHECKS_RESULT") != "${{ needs.gate-checks.result }}"
             or judge.get("continue-on-error")):
-        fails.append("required gate 未强制核对三分片覆盖及两路结果")
+        fails.append("required gate 未强制核对三分片、独立 Blender CLI 和常规门禁")
     gsteps = jobs["gate-checks"]["steps"]
     # 查 workflow 的实际命令及目标文件，脚本迁移时不维护第二套路径。
     by_id = {step.get("id"): step for step in gsteps}
