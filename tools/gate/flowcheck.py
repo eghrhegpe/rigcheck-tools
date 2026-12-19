@@ -22,6 +22,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from proc_io import py_argv  # noqa: E402
 from infrastructure.registry.blender_path import try_find  # noqa: E402  Blender 发现的唯一实现
+from infrastructure.registry.pipeline_spec import FLOWCHECK_STAGES  # noqa: E402  阶段顺序单源
 from diagnostics.probes import obj_peek  # noqa: E402  （R10-F9：OBJ 解析唯一实现，obj_stats 复用）
 from uv import uv_peek  # noqa: E402  （147 B5：UV 岛数唯一实现）
 from rigcheck_util import (ensure_utf8_stdio, ledger_path, auto_bind_root,  # noqa: E402
@@ -149,7 +150,7 @@ def _chk_s0_components(c):
     else:
         ok = None
         hint = '已有交付指针：拓扑只披露不拦（下游已证明可绑）' if comp > 60 else ''
-    return (('S0/S1', 'OBJ 连通块数（0.1mm 焊后应 < 60，茅场少岛大块口径）',
+    return (('OBJ 连通块数（0.1mm 焊后应 < 60，茅场少岛大块口径）',
              comp, ok, hint),)
 
 
@@ -166,7 +167,7 @@ def _chk_s1_frag_ratio(c):
         hint = '偏高 = 焊接后仍留碎片。' + _REMESH_HINT
     else:
         hint = ''
-    return (('S1', '非流形/碎块率（每千焊后顶点块数 < 2）',
+    return (('非流形/碎块率（每千焊后顶点块数 < 2）',
              round(frag_ratio, 2), ok, hint),)
 
 
@@ -178,25 +179,25 @@ def _chk_s3_uv_obj(c):
     uv_cov = st['uv_coverage']
     islands = st.get('uv_islands')
     uv_err = st.get('uv_island_err')
-    cov_row = ('S3', 'UV 覆盖率（带 vt 的面占比，应 > 0.9）',
+    cov_row = ('UV 覆盖率（带 vt 的面占比，应 > 0.9）',
                round(uv_cov, 3), uv_cov > 0.9,
                ('无 vt 或 UV 是事后补/没展；贴图管线上游失格' if uv_cov <= 0.9 else ''))
     if islands is None:
-        return (cov_row, ('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）',
+        return (cov_row, ('UV 岛数（< 60 为宜；茅场少岛大块口径）',
                           f'ERR({(uv_err or "unknown")[:40]})', None,
                           '环境/解析问题：不判过也不判红；修好读取后重跑'))
     if uv_cov <= 0:
-        return (cov_row, ('S3', 'UV 岛数（无 UV，不适用）', '—', None,
+        return (cov_row, ('UV 岛数（无 UV，不适用）', '—', None,
                           'OBJ 没有 vt：先展 UV 再数岛；覆盖率一行已亮红'))
     if islands == 0:
-        return (cov_row, ('S3', 'UV 岛数（自洽性）', 0, False,
+        return (cov_row, ('UV 岛数（自洽性）', 0, False,
                           '覆盖率 > 0 但岛数 = 0 = 解析自洽性错误：查 UV 读取/文件，别当 PASS'))
     ok_isl = islands <= 60
     hint = ('碎岛过多 = 反投/逐岛贴图必翻车。补救：分件后逐件展 UV'
             '（docs/014 §5.3），或贴图走手办图+像素对齐路线（docs/405 步骤 1-4）；'
             '本地无解再联网搜 "auto uv segmentation low island count"') if not ok_isl else ''
     return (cov_row,
-            ('S3', 'UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl, hint))
+            ('UV 岛数（< 60 为宜；茅场少岛大块口径）', islands, ok_isl, hint))
 
 
 def _chk_s3_uv_info(c):
@@ -206,7 +207,7 @@ def _chk_s3_uv_info(c):
         return ()
     uv_cov = st['uv_coverage']
     islands = st.get('uv_islands')
-    return (('S3', 'OBJ 源 UV（信息位，不判）',
+    return (('OBJ 源 UV（信息位，不判）',
              f'覆盖 {uv_cov:.1%} / 岛 {islands if islands is not None else "ERR"}', None,
              '有 files.glb 指针：S3 判指针 GLB；此数只说明生成源 OBJ 是否已展 UV'),)
 
@@ -214,7 +215,7 @@ def _chk_s3_uv_info(c):
 def _chk_s2_gate_rc(c):
     if not c['has_glb'] or c['gate_rc'] in (0, 1):
         return ()
-    return (('S2', 'GLB 闸门运行失败', f'rc={c["gate_rc"]}', False,
+    return (('GLB 闸门运行失败', f'rc={c["gate_rc"]}', False,
              'glb_gate 非判定退出（崩溃/启动失败）：S2/S4 读数不可信，先修环境/命令'),)
 
 
@@ -224,7 +225,7 @@ def _chk_s2_joints(c):
     skin_ok = bool(c['joints'])
     hint = ('0/None = 该 GLB 无骨架：引擎/动画交付须用 绑定成品/ 的带骨架版；'
             '若本身就该有骨架 → 回 S2 绑骨（AGENTS §新资产绑骨入口）') if not skin_ok else ''
-    return (('S2', 'GLB joints > 0（有骨架）', c['joints'], skin_ok, hint),)
+    return (('GLB joints > 0（有骨架）', c['joints'], skin_ok, hint),)
 
 
 def _chk_s2_anatomy(c):
@@ -239,9 +240,9 @@ def _chk_s2_anatomy(c):
                  '不在坏权重上增量修补（docs/130）——重绑或换件；'
                  '读数见 glb_gate 的 anatomy.families' + '；' + ' / '.join(bad[:3]))
                 if bad else '')
-        return (('S2', '主骨承载（TWIST_FED / EMPTY_CHAIN 应为 0）',
+        return (('主骨承载（TWIST_FED / EMPTY_CHAIN 应为 0）',
                  len(bad), not bad, hint),)
-    return (('S2', '主骨承载（未读到 anatomy）', '-', True,
+    return (('主骨承载（未读到 anatomy）', '-', True,
              'glb_gate 旧版报告，重跑一次即得'),)
 
 
@@ -253,11 +254,11 @@ def _chk_s3_glb_texture(c):
     if not mats:
         return ()
     if c['s3_target'] == 'obj':
-        return (('S3', 'GLB 贴图（信息位，未登记指针）',
+        return (('GLB 贴图（信息位，未登记指针）',
                  f'{mats} mat / {imgs} img', None,
                  '无 files.glb 指针：S3 判 OBJ 源；此 GLB 不参与判词，'
                  '要让它成为交付件先登记 files.glb'),)
-    return (('S3', '材质带贴图（materials>0 时 images 应 >0）',
+    return (('材质带贴图（materials>0 时 images 应 >0）',
              f'{mats} mat / {imgs} img', imgs > 0,
              '有材质但零贴图＝白模交付：贴图源文件多半已从盘上消失（导出时报 '
              'PACK_FAIL|missing）。别在材质里塞纯色糊过去——找回源图或从上游件重烘'
@@ -275,30 +276,34 @@ def _chk_s4_anim_live(c):
     hint = ('常量动作：引擎里播起来不动。修：重导出前把骨架所有 pose bone '
             'rotation_mode 设为 QUATERNION（四元数键在欧拉骨上被静默忽略）'
             '——' + ' / '.join(dead[:3])) if dead else ''
-    return (('S4', '动作非常量（每段至少一条通道 >2 帧）',
+    return (('动作非常量（每段至少一条通道 >2 帧）',
              f'{len(keys)} 段/死 {len(dead)}', not dead, hint),)
 
 
 def _chk_s2_glb_absent(c):
     if c['has_glb']:
         return ()
-    return (('S2', 'GLB 未提供（可选：贴图管线主吃 OBJ）', '-', True, ''),)
+    return (('GLB 未提供（可选：贴图管线主吃 OBJ）', '-', True, ''),)
 
 
-# 检查表：顺序即输出顺序（状态机语义）。新增一项 = 在表里加一行，不再往
-# check_stage 里补 if / out.append。
+# 检查表：顺序即输出顺序（状态机语义）；阶段标签只在表里声明一次（functions 只回
+# 4 元组 name/value/ok/hint），并与 pipeline_spec.FLOWCHECK_STAGES 同源校验。
+# 新增一项 = 在表里加一行，不再往 check_stage 里补 if / out.append。
 STAGE_CHECKS = (
-    ('s0_components', _chk_s0_components),
-    ('s1_frag_ratio', _chk_s1_frag_ratio),
-    ('s3_uv_obj', _chk_s3_uv_obj),
-    ('s3_uv_info', _chk_s3_uv_info),
-    ('s2_gate_rc', _chk_s2_gate_rc),
-    ('s2_joints', _chk_s2_joints),
-    ('s2_anatomy', _chk_s2_anatomy),
-    ('s3_glb_texture', _chk_s3_glb_texture),
-    ('s4_anim_live', _chk_s4_anim_live),
-    ('s2_glb_absent', _chk_s2_glb_absent),
+    ('S0/S1', 's0_components', _chk_s0_components),
+    ('S1', 's1_frag_ratio', _chk_s1_frag_ratio),
+    ('S3', 's3_uv_obj', _chk_s3_uv_obj),
+    ('S3', 's3_uv_info', _chk_s3_uv_info),
+    ('S2', 's2_gate_rc', _chk_s2_gate_rc),
+    ('S2', 's2_joints', _chk_s2_joints),
+    ('S2', 's2_anatomy', _chk_s2_anatomy),
+    ('S3', 's3_glb_texture', _chk_s3_glb_texture),
+    ('S4', 's4_anim_live', _chk_s4_anim_live),
+    ('S2', 's2_glb_absent', _chk_s2_glb_absent),
 )
+_bad_stages = sorted({st for st, _cid, _fn in STAGE_CHECKS if st not in FLOWCHECK_STAGES})
+if _bad_stages:
+    raise ValueError(f'flowcheck STAGE_CHECKS 含 pipeline_spec.FLOWCHECK_STAGES 未登记阶段: {_bad_stages}')
 
 
 def check_stage(obj_st, glb_path, obj_path=None, s3_target=None, topo_hard=True):
@@ -317,8 +322,9 @@ def check_stage(obj_st, glb_path, obj_path=None, s3_target=None, topo_hard=True)
                      ('glb' if glb_path and os.path.exists(glb_path) else None))
     ctx = _stage_context(obj_st, glb_path, s3_target, topo_hard)
     out = []
-    for _cid, build in STAGE_CHECKS:
-        out.extend(build(ctx))
+    for stage, _cid, build in STAGE_CHECKS:
+        for row in build(ctx):
+            out.append((stage,) + tuple(row))
     return out
 
 def _rel_in_ledger(tgt, ledger_root, rel):

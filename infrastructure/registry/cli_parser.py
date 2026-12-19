@@ -46,6 +46,17 @@ def build_parser(commands):
     return ap
 
 
+def _add_asset_root(p, help_text):
+    """资产根参数统一入口：默认值来自 rigcheck_util.default_asset_root() 单源。"""
+    p.add_argument("--root", default=str(default_asset_root()), help=help_text)
+
+
+def _add_json_file(p, help_text="机读读数写到指定 json"):
+    """统一的 --json 落盘参数（dest=json_out，默认不写）。"""
+    p.add_argument("--json", dest="json_out", default=None, help=help_text)
+
+
+
 def _parse_gate(sub, common, commands):
     """gate —— 26 个命令的声明（从 build_parser 按域切出，纯搬家）。"""
     g = sub.add_parser("gate", help="GLB 结构闸门（可选并联形态键探针：--morph-expect）", parents=[common])
@@ -518,7 +529,7 @@ def _parse_bind(sub, common, commands):
     pb = sub.add_parser("prebind", help="绑前闸门（只读骨架）：臂下垂角 + 手骨→腿骨距 → OK/WARN/FAIL",
                         parents=[common])
     pb.add_argument("paths", nargs="*", help=".blend / .glb（可多个）")
-    pb.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    _add_json_file(pb)
     pb.add_argument("--strict", action="store_true", help="WARN 也算阻塞（默认只挡 FAIL）")
     pb.add_argument("--selftest", action="store_true",
                     help="跑合成骨架自测（bpy、零资产；CI 用）")
@@ -1070,21 +1081,21 @@ def _parse_docs(sub, common, commands):
     hl = sub.add_parser("health", help="入口网格健康检查（只读）：3F/V、重复顶点率、连通岛中位；只建议 weld 不执行（docs/1071）",
                         parents=[common])
     hl.add_argument("src", help="blend 或 glb 路径")
-    hl.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    _add_json_file(hl)
     hl.add_argument("--dup", type=float, default=None, help="重复顶点判定距离（默认 1e-4）")
     hl.set_defaults(func=commands["cmd_health"])
 
     st = sub.add_parser("step", help="块界/件界位移阶跃（只读）：4 个极端姿态下的位移比、绝对 mm、按间距分桶",
                         parents=[common])
     st.add_argument("blend", help="已绑权重的 blend")
-    st.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    _add_json_file(st)
     st.set_defaults(func=commands["cmd_step"])
 
     mg = sub.add_parser("magnitude",
                         help="形变量级报告项：峰值mm / 超线边 / 每千面 + 同资产回归（docs/738 方案 B；只报不改判）",
                         parents=[common])
     mg.add_argument("--asset", default=None, help="只报名字含此子串的资产（默认全树）")
-    mg.add_argument("--json", dest="json_out", default=None, help="机读读数写到指定 json")
+    _add_json_file(mg)
     mg.set_defaults(func=commands["cmd_magnitude"])
 
     dd = sub.add_parser("docdup", help="文档近重复检测：同一结论带数字养在 N 处（与 docgen「数字只活在一处」互补）",
@@ -1377,9 +1388,8 @@ def _parse_misc(sub, common, commands):
                          "FBX 为权威源，入库自动转焊后 OBJ，docs/714）")
     gi.add_argument("--dst", default=None, help="入库子目录（默认 生成源（tripo3d-p2）/智能网格）")
     gi.add_argument("--force", action="store_true", help="允许覆盖同名异内容件")
-    gi.add_argument("--root", default=str(default_asset_root()),
-                    help="资产根（默认自动探测资源区 rigcheck-assets：嵌套 B / 平级 A 都认；"
-                         "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
+    _add_asset_root(gi, "资产根（默认自动探测资源区 rigcheck-assets：嵌套 B / 平级 A 都认；"
+                        "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
     gi.set_defaults(func=commands["cmd_genintake"])
 
     it = sub.add_parser("intake",
@@ -1402,6 +1412,5 @@ def _parse_misc(sub, common, commands):
     ri.add_argument("--force", action="store_true",
                     help="覆盖已提交槽位（篡改已入库台账，需人工签收）")
     ri.add_argument("--accept-mismatch", action="store_true", help="放行疑似串槽（记录进读数）")
-    ri.add_argument("--root", default=str(default_asset_root()),
-                    help="资产根（默认自动探测资源区 rigcheck-assets；参考图放错仓会被落点自检拦下）")
+    _add_asset_root(ri, "资产根（默认自动探测资源区 rigcheck-assets；参考图放错仓会被落点自检拦下）")
     ri.set_defaults(func=commands["cmd_refintake"])
