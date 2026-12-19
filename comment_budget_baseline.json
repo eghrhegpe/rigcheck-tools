@@ -16,6 +16,7 @@
   "js/fetch_json.js": 221,
   "js/finding_glossary.js": 513,
   "js/finding_highlight.js": 385,
+  "js/g2_observations.js": 52,
   "js/home.js": 577,
   "js/jobs.js": 342,
   "js/match.js": 50,
@@ -24,10 +25,9 @@
   "js/page_tabs.js": 214,
   "js/pose_chart.js": 38,
   "js/pose_rows.js": 36,
-  "js/readout_contract.js": 369,
+  "js/readout_contract.js": 387,
   "js/refimg.js": 150,
   "js/resolution_tag.js": 244,
-  "js/g2_observations.js": 52,
   "js/source_picker.js": 32,
   "js/stage3d.js": 49,
   "js/stage_lanes.js": 305,
@@ -51,6 +51,11 @@
    "date": "2026-12-14",
    "total": 24441,
    "reason": "viewer 新增 finding_glossary / finding_highlight 两模块并把 where 高亮、三棱柱边画法接入 app.js，注释随之增长；本次重基线只认现状、不预示以后可涨"
+  },
+  {
+   "date": "2026-12-19",
+   "total": 24441,
+   "reason": "toollint 合约码表 2026-12-19f 新增 IMAGE_SIZE_UNKNOWN/TEXTURE_SOURCE_UNVERIFIED 等码与 glb/ 路径头，生成文件注释自然增长 18 字"
   }
  ]
 }

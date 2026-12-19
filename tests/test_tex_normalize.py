@@ -49,7 +49,7 @@ def _write_glb(path: Path, side=2048, channels=3):
     bufs, views, imgs, tex = b"", [], [], []
     for _ in range(channels):
         body = _png(side, side)
-        views.append({"byteOffset": len(bufs), "byteLength": len(body)})
+        views.append({"buffer": 0, "byteOffset": len(bufs), "byteLength": len(body)})
         bufs += body
         imgs.append({"bufferView": len(views) - 1, "mimeType": "image/png"})
         tex.append({"source": len(imgs) - 1})
@@ -57,11 +57,11 @@ def _write_glb(path: Path, side=2048, channels=3):
     if channels >= 3:
         mat["normalTexture"] = {"index": 1}
         mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = {"index": 2}
-    doc = {"asset": {"version": "2.0"}, "bufferViews": views, "images": imgs,
-           "textures": tex, "materials": [mat]}
+    bufs += b"\x00" * ((4 - len(bufs) % 4) % 4)
+    doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(bufs)}],
+           "bufferViews": views, "images": imgs, "textures": tex, "materials": [mat]}
     js = json.dumps(doc).encode()
     js += b" " * ((4 - len(js) % 4) % 4)
-    bufs += b"\x00" * ((4 - len(bufs) % 4) % 4)
     total = 12 + 8 + len(js) + 8 + len(bufs)
     out = b"glTF" + struct.pack("<II", 2, total)
     out += struct.pack("<I4s", len(js), b"JSON") + js
