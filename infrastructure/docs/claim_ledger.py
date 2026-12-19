@@ -23,16 +23,21 @@ check 会报的错：
   DUP_ID, MISSING_EVIDENCE, NO_REPLAY, DRIFT（同量不同口径并存）, STALE（依赖已撤/已废）,
   EXTREMUM_NO_SPREAD（极值类结论没给空间分布证据）, BAD_SUPERSEDE
 
-用法：
-  python3 claim_ledger.py check --file ../docs/claims/claims.jsonl --md ../docs/claims/CLAIMS.md
-  python3 claim_ledger.py show  --file ... [--id C-...]
-  python3 claim_ledger.py --selftest
+用法（在工具仓根）：
+  python3 infrastructure/docs/claim_ledger.py check --file ../docs/claims/claims.jsonl --md ../docs/claims/CLAIMS.md
+  python3 infrastructure/docs/claim_ledger.py show  --file ... [--id C-...]
+  python3 infrastructure/docs/claim_ledger.py --selftest
 退出码：0 干净，1 有错（便于挂 pre-commit / CI）。
 """
 import argparse
 import json
 import os
 import sys
+
+# 直跑时把工具仓根放回 sys.path：`rigcheck_util` 等根级公共层仍在根目录。
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
 STATUSES = ("ACTIVE", "STALE", "WITHDRAWN")
 TYPES = ("value", "extremum", "ratio", "verdict")

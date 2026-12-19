@@ -812,7 +812,7 @@ def _lint_header(p: Path, root: Path, text: str) -> tuple[list, bool]:
 
     lint() 全仓扫描与 `--staged`（pre-commit 只判本次）共用这一处口径。
     """
-    import docs_meta
+    from infrastructure.docs import docs_meta
     problems: list[str] = []
     long_one = False
     if p.name == "README.md":
@@ -970,7 +970,7 @@ def _evidence_cited_in_entries(ent: str, docs: Path) -> list[str]:
 
     日期命名件（`YYYY-MM-DD-…`）不参与编号点名——它的首段是年份，不是编号。
     """
-    import docs_meta
+    from infrastructure.docs import docs_meta
     hit: list[str] = []
     for p, text in docs_meta.iter_docs(docs):
         h = docs_meta.headers_of(text)
@@ -1100,7 +1100,7 @@ def lint(root: Path):
     # ⑥ 头部元数据是索引的唯一人工位（2026-12-02 拍板，ADR-006 选 A；写法见 _rigcheck/docs_meta.py）
     #     翻方向的动机：这张表原本 185 行手写、每篇正文又各有一句自述——同一事实维护两处，
     #     就是锐评台账 R7 一整轮手抄漂移的温床。生成块 + 头部缺检 = 让「副本」不可能再存在。
-    import docs_meta
+    from infrastructure.docs import docs_meta
 
     if "<!-- auto:docs-index -->" not in index_text:
         problems.append("docs/_archive/INDEX.md 的「全量清单」不是 `auto:docs-index` 生成块——"

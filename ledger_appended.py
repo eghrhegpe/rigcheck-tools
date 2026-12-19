@@ -513,19 +513,19 @@ def apply(T):
         "entry": None,
         "purpose": "第四轮摸牌：语法层「跑到就炸」十类（双仓同尺，基线不设闸）"}
 
-    T["except_pass_baseline"] = {"file": "except_pass_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["except_pass_baseline"] = {"file": "infrastructure/ci/except_pass_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 28 的冻结清单：except …: pass（按文件计数，只拦增量）"}
 
     T["open_encoding_baseline"] = {"file": "open_encoding_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 30 的冻结清单：文本 open 无 encoding（按文件计数，只拦增量）"}
 
-    T["mixed_return_baseline"] = {"file": "mixed_return_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["mixed_return_baseline"] = {"file": "infrastructure/ci/mixed_return_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 31 的冻结清单：裸 return 与返回值混用（按文件计数，只拦增量）"}
 
-    T["exit_library_baseline"] = {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["exit_library_baseline"] = {"file": "infrastructure/ci/exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 32 的冻结清单：被 import 的模块里 sys.exit/input（按文件计数）"}
 
-    T["open_ww_baseline"] = {"file": "open_ww_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["open_ww_baseline"] = {"file": "infrastructure/ci/open_ww_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 26 的冻结清单：`open()` 不在 with 里，按文件计数（只拦增量，降下来提示收紧）"}
 
     T["probe_catalog"] = {"file": "probe_catalog.py", "runner": "py", "digest": None, "entry": None,
@@ -1353,7 +1353,7 @@ def apply(T):
     T["img_probe"] = {"file": "img_probe.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "出图判读的图像原语（纯 numpy）：读像素、覆盖率、外接框、空帧/裁边断言；"
                    "从 shotlib 下沉以断开 render_common↔shotlib 循环。"}
-    T["exit_library_baseline"] = {"file": "exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
+    T["exit_library_baseline"] = {"file": "infrastructure/ci/exit_library_baseline.py", "runner": "lib", "digest": None, "entry": None,
         "purpose": "规则 32 冻结清单：被 import 的模块里 sys.exit / input 的存量计数（只减不增）。"}
     T["check_thresholds"] = {"file": "check_thresholds.py", "runner": "py", "digest": None, "entry": None,
         "purpose": "阈值散落扫描：同一批数字在几处各写一遍，列出字面量出现位置防判据分叉到两条。"}

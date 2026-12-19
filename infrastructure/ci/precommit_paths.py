@@ -422,7 +422,7 @@ def claim_gate(repo: str, cached: list) -> tuple[bool, str]:
         if mode == "always":
             return False, ""
         return True, f"台账不见了：{f}（staged 里删了 claims.jsonl？撤回请改 status，不要删行）"
-    tool = os.path.join(repo, "_rigcheck", "claim_ledger.py")
+    tool = os.path.join(repo, "_rigcheck", "infrastructure", "docs", "claim_ledger.py")
     if not os.path.exists(tool):
         return False, ""
     r = run_capture(py_argv(tool, "check", "--file", f), cwd=repo)

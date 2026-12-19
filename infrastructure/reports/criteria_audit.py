@@ -12,14 +12,14 @@
     · 且不在 archive/ / tests/ / criteria*.py / toollint* / 本文件里。
     不算：`range(0, 3)`、`[1:]`、索引、`%` 格式化、纯 assert 里的 pytest 自测。
 
-用法：
-    python3 criteria_audit.py            # 打印明细 + 总计
-    python3 criteria_audit.py --check    # 与 baselines/criteria_audit.json 比，新增即 rc=1
-    python3 criteria_audit.py --write    # 重写基线（减少后同步）
+用法（在工具仓根）：
+    python3 infrastructure/reports/criteria_audit.py            # 打印明细 + 总计
+    python3 infrastructure/reports/criteria_audit.py --check    # 与 baselines/criteria_audit.json 比，新增即 rc=1
+    python3 infrastructure/reports/criteria_audit.py --write    # 重写基线（减少后同步）
 """
 from __future__ import annotations
 import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
 from proc_io import read_json, run_capture, write_json, git_argv  # noqa: E402
 
 import json
@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2]
 BASE = HERE / "baselines" / "criteria_audit.json"
 SKIP_DIRS = {"archive", "tests", "vendor", "node_modules", "__pycache__", ".git",
              "reports"}          # reports/ 是账仓（另一棵 git 树），不是工具代码
@@ -161,7 +161,11 @@ def scan(root: Path = HERE) -> dict:
     root = Path(root)
     for p in _tracked(root):
         rel = p.relative_to(root) if isinstance(p, Path) else Path(p)
-        if set(rel.parts) & SKIP_DIRS or rel.name in SKIP_FILES:
+        parts = rel.parts
+        # 顶层 reports/ 是独立账仓（另一棵 git 树）；infrastructure/reports/ 是工具代码层。
+        in_ledger_repo = bool(parts) and parts[0] == "reports"
+        if (in_ledger_repo or (set(parts) & (SKIP_DIRS - {"reports"}))
+                or rel.name in SKIP_FILES):
             continue
         hits = scan_file(root / rel, lines=_src(root, rel.as_posix()))
         if hits:

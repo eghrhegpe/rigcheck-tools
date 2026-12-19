@@ -65,7 +65,6 @@ FROZEN = frozenset(
     "docdup",
     "docgen",
     "docs_lint",
-    "docs_meta",
     "e1_gate",
     "e1_synthetic_test",
     "face_crop",

@@ -18,7 +18,7 @@ FROZEN = {
     'infrastructure/inventory/script_snapshot.py': 1,
     'status_scan.py': 1,
     'status_schema.py': 1,
-    'testrun.py': 1,
+    'infrastructure/ci/testrun.py': 1,
     'toollint.py': 1,
     'uv_peek.py': 1,
     'viewer_a11y_check.py': 2,

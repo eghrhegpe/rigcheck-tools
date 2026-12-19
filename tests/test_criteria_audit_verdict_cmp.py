@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-import criteria_audit as C  # noqa: E402
+from infrastructure.reports import criteria_audit as C  # noqa: E402
 
 
 def hits(*lines):

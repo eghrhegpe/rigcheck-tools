@@ -15,7 +15,7 @@ FROZEN = {
     'bone_views.py': 1,
     'bootstrap_assets.py': 1,
     'cdp_harness.py': 1,
-    'criteria_audit.py': 2,
+    'infrastructure/reports/criteria_audit.py': 2,
     'critique_log.py': 3,
     'deliver_shots.py': 1,
     'docdup.py': 1,

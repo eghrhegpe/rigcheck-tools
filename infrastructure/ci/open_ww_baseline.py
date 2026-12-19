@@ -26,7 +26,7 @@ FROZEN = {
     'build_head_crop.py': 2,
     'build_head_crop_shells.py': 2,
     'cdp_harness.py': 1,
-    'claim_ledger.py': 4,
+    'infrastructure/docs/claim_ledger.py': 4,
     'infrastructure/docs/claim_scope.py': 1,
     'compact_glb.py': 1,
     'defect_export.py': 1,

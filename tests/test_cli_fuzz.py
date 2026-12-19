@@ -20,7 +20,7 @@ import os
 WIDE = os.environ.get("FUZZ_ALL") == "1"
 
 CANDIDATES = [
-    "asset_index.py", "claim_ledger.py", "deform_ledger.py", "entry_check.py",
+    "asset_index.py", "infrastructure/docs/claim_ledger.py", "deform_ledger.py", "entry_check.py",
     "infrastructure/inventory/script_inventory.py", "archive.py", "docs_lint.py", "toollint.py",
 ]
 

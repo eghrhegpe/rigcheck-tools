@@ -942,7 +942,7 @@ def check_open_without_with(here: Path, only=None, frozen=None):
     只拦增量：407 处一次改不完，硬红会把整道闸变成「所有人都学会 SKIP_PRECOMMIT」。
     """
     if frozen is None:
-        import open_ww_baseline
+        from infrastructure.ci import open_ww_baseline
         frozen = open_ww_baseline.FROZEN
     hits = open_without_with(here, only=only)
     per_file = {}
@@ -1041,7 +1041,7 @@ def except_pass(here: Path, only=None):
 
 def check_except_pass(here: Path, only=None, frozen=None):
     if frozen is None:
-        import except_pass_baseline
+        from infrastructure.ci import except_pass_baseline
         frozen = except_pass_baseline.FROZEN
     hits = except_pass(here, only=only)
     per_file = {}
@@ -1195,7 +1195,7 @@ def mixed_return(here: Path, only=None):
 
 def check_mixed_return(here: Path, only=None, frozen=None):
     if frozen is None:
-        import mixed_return_baseline
+        from infrastructure.ci import mixed_return_baseline
         frozen = mixed_return_baseline.FROZEN
     hits = mixed_return(here, only=only)
     per_file = {}
@@ -1256,7 +1256,7 @@ def exit_in_library(here: Path, only=None):
 
 def check_exit_in_library(here: Path, only=None, frozen=None):
     if frozen is None:
-        import exit_library_baseline
+        from infrastructure.ci import exit_library_baseline
         frozen = exit_library_baseline.FROZEN
     hits = exit_in_library(here, only=only)
     per_file = {}

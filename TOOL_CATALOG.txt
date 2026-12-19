@@ -145,7 +145,6 @@ chain/chain_scan.py
 check_bind.py
 check_path_literals.py
 check_thresholds.py
-claim_ledger.py
 classify_shots.py
 clav_yoke.py
 clavicle_lab.py
@@ -165,7 +164,6 @@ composite_verdict.py
 content_energy_probe.py
 coverage_lian.py
 criteria.py
-criteria_audit.py
 criterion_probe.py
 critique_log.py
 critique_path_fix.py
@@ -201,7 +199,6 @@ discrim_power.py
 docdup.py
 docgen.py
 docs_lint.py
-docs_meta.py
 docs_pointer_fix.py
 dojo.py
 dojo_render.py
@@ -217,8 +214,6 @@ endpoint_probe.py
 enrich_shot_manifest.py
 entry_check.py
 evidence_summary.py
-except_pass_baseline.py
-exit_library_baseline.py
 export_assert.py
 export_baseline.py
 export_obj_solid.py
@@ -375,12 +370,18 @@ influence_matrix.py
 infrastructure/ci/cleanroom_audit.py
 infrastructure/ci/devcheck.py
 infrastructure/ci/dir_hygiene.py
+infrastructure/ci/except_pass_baseline.py
+infrastructure/ci/exit_library_baseline.py
 infrastructure/ci/import_smoke.py
+infrastructure/ci/mixed_return_baseline.py
+infrastructure/ci/open_ww_baseline.py
 infrastructure/ci/precommit_paths.py
 infrastructure/ci/prune_compat_links.py
 infrastructure/ci/repo_hygiene.py
+infrastructure/docs/claim_ledger.py
 infrastructure/docs/claim_scope.py
 infrastructure/docs/doc_scale.py
+infrastructure/docs/docs_meta.py
 infrastructure/inventory/script_audit.py
 infrastructure/inventory/script_inventory.py
 infrastructure/inventory/script_snapshot.py
@@ -392,6 +393,7 @@ infrastructure/lint/dupfunc_scan.py
 infrastructure/lint/samename_scan.py
 infrastructure/lint/style_census.py
 infrastructure/lint/term_lint.py
+infrastructure/reports/criteria_audit.py
 input_provenance.py
 inspect_koharu.py
 intake_watch.py
@@ -458,7 +460,6 @@ migrate_shots_layout.py
 minwarp_glb.py
 mirror_band.py
 misbind_audit.py
-mixed_return_baseline.py
 multipart_audit.py
 mutation.py
 name_lint_baseline.py
@@ -479,7 +480,6 @@ obj_scan.py
 obj_three.py
 obj_xform.py
 open_encoding_baseline.py
-open_ww_baseline.py
 orient_audit.py
 orient_components.py
 outfit_new.py

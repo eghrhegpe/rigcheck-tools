@@ -1397,6 +1397,11 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                 if f.exists():
                     p = f
                     break
+        if not p.exists():                       # architecture.json 声明层（infrastructure/ 等）
+            import registry
+            hit = registry.layered_stems(here).get(Path(name).stem)
+            if hit is not None:
+                p = hit
         return p.read_text(encoding="utf-8")
 
     # ---- F18：无骨架/无大网格的 .blend 打开时不裸 traceback ----
@@ -1477,7 +1482,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
 
     def test_docs_meta_preserves_crlf_on_roundtrip(self):
         """CRLF 文件经 reclass --dry-run=False 后仍必须是 CRLF（真 diff 不被全文改写淹没）。"""
-        import docs_meta
+        from infrastructure.docs import docs_meta
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "docs"
             d.mkdir()

@@ -4796,7 +4796,7 @@ def cmd_assetgate(a) -> int:
         print("[PASS] toollint")
 
     # 3) 结论台账（证据闸）
-    rc, out = _run("claim_ledger", py_argv(here / "claim_ledger.py", "check",
+    rc, out = _run("claim_ledger", py_argv(here / "infrastructure" / "docs" / "claim_ledger.py", "check",
                                            "--file", root / "docs" / "claims" / "claims.jsonl",
                                            "--md", root / "docs" / "claims" / "CLAIMS.md"))
     if rc:

@@ -125,7 +125,7 @@ def build(ci=None, controls=None, no_control=None, bpy=None) -> dict:
     # L02d 的探测：三个账本工具是否都把读数接上了 provenance（HEAD vs 工作树）。
     # 只数「真的调 PR.report」的，光 import 不算接上。
     _prov = 0
-    for _f in ("rulebench.py", "criteria_audit.py", "skip_audit.py"):
+    for _f in ("rulebench.py", "infrastructure/reports/criteria_audit.py", "skip_audit.py"):
         _t = (HERE / _f).read_text(encoding="utf-8", errors="replace")
         _prov += int("import provenance as PR" in _t and "PR.report(" in _t)
     items = [

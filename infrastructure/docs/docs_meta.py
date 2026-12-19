@@ -38,8 +38,8 @@
 | 归档 | 结论已作废或被更完整的篇取代，留档可溯源 | 谁都不该当现值读 |
 
 跑法：
-`python _rigcheck\\docs_meta.py --seed`（一次性：从现有索引表回填头部，幂等）
-`python _rigcheck\\docs_meta.py --check`（列缺头/非法服役；`docs_lint` 已并进去）
+`python _rigcheck\\infrastructure\\docs\\docs_meta.py --seed`（一次性：从现有索引表回填头部，幂等）
+`python _rigcheck\\infrastructure\\docs\\docs_meta.py --check`（列缺头/非法服役；`docs_lint` 已并进去）
 """
 from __future__ import annotations
 
@@ -47,7 +47,8 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+# 文件从 `_rigcheck/` 根下沉 3 层；ROOT 仍是「主仓根」（docs 在其下）。
+ROOT = Path(__file__).resolve().parents[3]
 DOCS = ROOT / "docs"
 
 SERVICES = ("现役", "证据", "归档")
@@ -175,7 +176,7 @@ def validate(docs_dir: Path | None = None) -> tuple[list, list]:
         h = headers_of(text)
         miss = missing_keys(h)
         if miss:
-            problems.append(f"{p.name}：缺头部元数据 {miss}（写法见 _rigcheck/docs_meta.py 头注释）")
+            problems.append(f"{p.name}：缺头部元数据 {miss}（写法见 _rigcheck/infrastructure/docs/docs_meta.py 头注释）")
             continue
         if h["服役"] not in SERVICES:
             problems.append(f"{p.name}：服役 `{h['服役']}` 不在 {SERVICES}")
