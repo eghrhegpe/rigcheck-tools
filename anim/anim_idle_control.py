@@ -12,6 +12,9 @@
     腋下 S      袖壳自交对数不新增（≤ T）
     形变        非零（否则说明呼吸通道没落到形变上）且远小于 walk
 
+多网格资产（lena 按材质拆件）走角色级 MeshScope all_bound：每件独立分类/求值，
+跨网格的裙×腿、裙×躯干按网格对聚合，不再只取场景里的第一个 MESH。
+
 用法：
     $RIGCHECK_BLENDER -b -P anim_idle_control.py -- <glb> [--action idle] [--out DIR]
 """
@@ -21,6 +24,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from core.rig import dominants  # noqa: E402  （唯一实现：core/rig.py）
+from core.mesh_scope import build_mesh_scope, MODE_ALL_BOUND  # noqa: E402
 import bpy
 import sys
 import json
@@ -32,32 +36,42 @@ from core.skirt_bvh import self_overlap   # 唯一实现：自交对数
 
 SKIRT = "DEF-skirt"
 SELF_TOL = 0.005
+LEG_PREFIXES = ("DEF-thigh.", "DEF-shin.", "DEF-foot.")
+TORSO_PREFIXES = ("DEF-pelvis", "DEF-spine", "DEF-chest", "DEF-neck")
+SLEEVE_PREFIXES = ("DEF-upper_arm.", "DEF-forearm.")
 
 
 def load(path):
+    """导入 glb，并按 Armature modifier 建角色级 MeshScope（all_bound）。"""
     for o in list(bpy.data.objects):
         if o.type in ("MESH", "ARMATURE"):
             bpy.data.objects.remove(o, do_unlink=True)
     bpy.ops.import_scene.gltf(filepath=path)
-    o = [x for x in bpy.context.scene.objects if x.type == "MESH"][0]
-    ao = [x for x in bpy.context.scene.objects if x.type == "ARMATURE"][0]
+    scope = build_mesh_scope(bpy.context.scene.objects, arm=None, mode=MODE_ALL_BOUND)
+    if scope.armature is None or not scope.meshes:
+        raise SystemExit("anim_idle_control: 找不到绑定到骨架的网格")
     for ob in bpy.context.selected_objects:
         ob.select_set(False)
-    return o, ao
-
-
+    return scope
 
 
 def geo(o):
+    """返回单网格 evaluated 世界坐标顶点与三角面（不把多网格拼成同一套索引）。"""
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
     m = ev.to_mesh()
-    w = ev.matrix_world
-    vs = [w @ v.co.copy() for v in m.vertices]
-    m.calc_loop_triangles()
-    tris = [tuple(t.vertices) for t in m.loop_triangles]
-    ev.to_mesh_clear()
+    try:
+        w = ev.matrix_world
+        vs = [w @ v.co.copy() for v in m.vertices]
+        m.calc_loop_triangles()
+        tris = [tuple(t.vertices) for t in m.loop_triangles]
+    finally:
+        ev.to_mesh_clear()
     return vs, tris
+
+
+def eval_verts(meshes):
+    return {o.name: geo(o)[0] for o in meshes}
 
 
 def fcurves(act):
@@ -73,20 +87,95 @@ def self_pairs(vs, faces):
     return self_overlap(vs, faces, SELF_TOL)   # 唯一实现：core.skirt_bvh.self_overlap
 
 
-def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+def _bvh(vs, faces):
+    if not faces:
+        return None
+    return BVHTree.FromPolygons([tuple(v) for v in vs], faces, all_triangles=True)
+
+
+def _group_trees(vs_by_name, infos, key):
+    out = []
+    for info in infos:
+        faces = info[key]
+        if not faces:
+            continue
+        tree = _bvh(vs_by_name[info["name"]], faces)
+        if tree is not None:
+            out.append((info["name"], tree))
+    return out
+
+
+def _pair_count(a_trees, b_trees):
+    """跨网格/同网格面集重叠对数：每个网格独立建树，按 (a_mesh,b_mesh) 求和。"""
+    total = 0
+    for _na, ta in a_trees:
+        for _nb, tb in b_trees:
+            total += len(ta.overlap(tb))
+    return total
+
+
+def _sleeve_self_count(vs_by_name, infos):
+    return sum(self_pairs(vs_by_name[info["name"]], info["sleeve"])
+               for info in infos if info["sleeve"])
+
+
+def _collision_counts(vs_by_name, infos):
+    sk = _group_trees(vs_by_name, infos, "skirt")
+    lg = _group_trees(vs_by_name, infos, "legs")
+    tr = _group_trees(vs_by_name, infos, "torso")
+    return _pair_count(sk, lg), _pair_count(sk, tr), _sleeve_self_count(vs_by_name, infos)
+
+
+def _classify(scope):
+    """逐网格按主导骨切面集；每件独立保留三角形索引，避免跨网格索引串位。"""
+    infos = []
+    for o in scope.meshes:
+        dom = dominants(o)
+        vs, tris = geo(o)
+        info = {
+            "obj": o,
+            "name": o.name,
+            "part": scope.part_of(o),
+            "vertices": len(vs),
+            "triangles": len(tris),
+            "dom": dom,
+        }
+        for key, prefixes in (("skirt", (SKIRT,)),
+                              ("legs", LEG_PREFIXES),
+                              ("torso", TORSO_PREFIXES),
+                              ("sleeve", SLEEVE_PREFIXES)):
+            info[key] = [t for t in tris if all(dom[i].startswith(prefixes) for i in t)]
+        infos.append(info)
+    return infos
+
+
+def _max_deform_mm(vs_by_name, base_by_name):
+    """角色级形变 = 所有绑定网格里相对基线位移最大的顶点（mm）。"""
+    mx = 0.0
+    for name, base in base_by_name.items():
+        cur = vs_by_name.get(name, [])
+        for a, b in zip(cur, base):
+            d = (a - b).length
+            if d > mx:
+                mx = d
+    return mx * 1000.0
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    argv = list(argv)
+    if not argv:
+        print("USAGE: anim_idle_control.py -- <glb> [--action idle] [--out DIR]")
+        return 2
     src = argv[0]
     outdir = argv[argv.index("--out") + 1] if "--out" in argv else None
     name = argv[argv.index("--action") + 1] if "--action" in argv else "idle"
 
-    o, ao = load(src)
-    dom = dominants(o)
-    sk = [t for t in geo(o)[1] if all(dom[i].startswith(SKIRT) for i in t)] if False else None
-    _, tris0 = geo(o)
-    sk = [t for t in tris0 if all(dom[i].startswith(SKIRT) for i in t)]
-    lg = [t for t in tris0 if all(dom[i].startswith(("DEF-thigh.", "DEF-shin.", "DEF-foot.")) for i in t)]
-    tr = [t for t in tris0 if all(dom[i].startswith(("DEF-pelvis", "DEF-spine", "DEF-chest", "DEF-neck")) for i in t)]
-    sl = [t for t in tris0 if all(dom[i].startswith(("DEF-upper_arm.", "DEF-forearm.")) for i in t)]
+    scope = load(src)
+    ao = scope.armature
+    meshes = list(scope.meshes)
+    infos = _classify(scope)
 
     ad = ao.animation_data or ao.animation_data_create()
     for t_ in (ad.nla_tracks or []):
@@ -96,12 +185,9 @@ def main():
         pb.rotation_quaternion = (1, 0, 0, 0)
         pb.location = (0, 0, 0)
     bpy.context.view_layer.update()
-    vT, _ = geo(o)
-    TL = len(BVHTree.FromPolygons([tuple(v) for v in vT], sk, all_triangles=True).overlap(
-        BVHTree.FromPolygons([tuple(v) for v in vT], lg, all_triangles=True)))
-    TT = len(BVHTree.FromPolygons([tuple(v) for v in vT], sk, all_triangles=True).overlap(
-        BVHTree.FromPolygons([tuple(v) for v in vT], tr, all_triangles=True)))
-    TS = self_pairs(vT, sl)
+
+    vT = eval_verts(meshes)
+    TL, TT, TS = _collision_counts(vT, infos)
     print("T_BASE 裙×腿=%d 裙×躯干=%d 袖自交=%d" % (TL, TT, TS))
 
     acts = {a.name: a for a in bpy.data.actions}
@@ -118,22 +204,15 @@ def main():
     ad.action = act
     f0, f1 = (int(round(x)) for x in act.frame_range)
     bpy.context.scene.frame_set(f0)
-    vT, _ = geo(o)
-    TL = len(BVHTree.FromPolygons([tuple(v) for v in vT], sk, all_triangles=True).overlap(
-        BVHTree.FromPolygons([tuple(v) for v in vT], lg, all_triangles=True)))
-    TT = len(BVHTree.FromPolygons([tuple(v) for v in vT], sk, all_triangles=True).overlap(
-        BVHTree.FromPolygons([tuple(v) for v in vT], tr, all_triangles=True)))
-    TS = self_pairs(vT, sl)
+    v0 = eval_verts(meshes)
+    TL, TT, TS = _collision_counts(v0, infos)
     print("IDLE_BASE(f0) 裙×腿=%d 裙×躯干=%d 袖自交=%d" % (TL, TT, TS))
     rows = []
     for f in range(f0, f1 + 1):
         bpy.context.scene.frame_set(f)
-        vs, _ = geo(o)
-        bSk = BVHTree.FromPolygons([tuple(v) for v in vs], sk, all_triangles=True)
-        pl = len(bSk.overlap(BVHTree.FromPolygons([tuple(v) for v in vs], lg, all_triangles=True)))
-        pt = len(bSk.overlap(BVHTree.FromPolygons([tuple(v) for v in vs], tr, all_triangles=True)))
-        ps = self_pairs(vs, sl)
-        mv = max((a - b).length for a, b in zip(vs, vT)) * 1000
+        vs = eval_verts(meshes)
+        pl, pt, ps = _collision_counts(vs, infos)
+        mv = _max_deform_mm(vs, v0)
         pb, pv = ao.pose.bones.get(SKIRT), ao.pose.bones.get("DEF-pelvis")
         rel = 0.0
         if pb and pv:
@@ -163,8 +242,16 @@ def main():
     if outdir:
         import pathlib
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        write_json(pathlib.Path(outdir) / "idle_control.json", {"t_base": {"leg": TL, "torso": TT, "sleeve_self": TS},
-             "rows": rows, "ok": ok}, indent=1)
+        mesh_inv = {info["name"]: {
+            "part": info["part"], "vertices": info["vertices"], "triangles": info["triangles"],
+            "skirt_tris": len(info["skirt"]), "leg_tris": len(info["legs"]),
+            "torso_tris": len(info["torso"]), "sleeve_tris": len(info["sleeve"]),
+        } for info in infos}
+        write_json(pathlib.Path(outdir) / "idle_control.json", {
+            "scope": scope.summary(),
+            "meshes": mesh_inv,
+            "t_base": {"leg": TL, "torso": TT, "sleeve_self": TS},
+            "rows": rows, "ok": ok}, indent=1)
         print("JSON", pathlib.Path(outdir) / "idle_control.json")
     return 0 if ok else 1
 
