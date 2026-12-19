@@ -32,6 +32,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from proc_io import write_json  # noqa: E402
 from rigcheck_util import ensure_utf8_stdio  # noqa: E402
+from paths_hash import dist_path  # noqa: E402  成品区根唯一事实源
 
 import numpy as np  # noqa: E402
 from seam_index import seam_pairs_fast  # noqa: E402
@@ -39,7 +40,7 @@ from seam_index import seam_pairs_fast  # noqa: E402
 ensure_utf8_stdio()
 
 HERE = Path(__file__).parent
-DIST = HERE.parent / "rigcheck-dist"
+DIST = dist_path("")
 
 
 def _tex(g, max_side: int = 0) -> np.ndarray | None:

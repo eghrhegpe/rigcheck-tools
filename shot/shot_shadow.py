@@ -30,11 +30,11 @@ import numpy as np
 import yaml
 from PIL import Image
 from rigcheck_util import ensure_utf8_stdio
-from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
+from paths_hash import REPO_ROOT, dist_path, reports_root, repo_rel  # noqa: E402  仓库根/成品区/报告根唯一事实源
 import limits as LIM
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = REPO_ROOT
 ENGINE = HERE / "shot_engine.py"
 OUT = Path("/tmp/shot_shadow")
 MULT = 1.15
@@ -44,7 +44,7 @@ blender = riglib.blender_bin
 
 
 def find_source(asset: str) -> Path:
-    hits = [p for p in (ROOT / "rigcheck-dist").rglob("*.glb")
+    hits = [p for p in dist_path("").rglob("*.glb")
             if asset in str(p) and ".work" not in str(p)]
     if not hits:
         raise SystemExit(f"找不到 {asset} 的 glb")
@@ -76,13 +76,13 @@ def render(asset: str, src: Path, aspect: str, lying: bool, base: int) -> dict:
     w, h = res_for(aspect, base)
     name = f"shadow_{src.stem}_{aspect.replace(':', 'x')}{'_lying' if lying else ''}"
     spec = {
-        "name": name, "asset": asset, "source": str(src.relative_to(ROOT)),
+        "name": name, "asset": asset, "source": repo_rel(src),
         "views": ["front"], "shading": "gray", "framing": "body", "mult": MULT,
         "res": [w, h], "output": str(OUT / name), "gates": ["crop"], "lying": lying,
     }
     if lying:
         spec["gates"] = []          # 横躺位故意不出整身构图，只量 margin，不跑裁边守门
-    reg = yaml.safe_load((HERE / "shots" / "front_axis_registry.yaml").read_text(encoding="utf-8"))
+    reg = yaml.safe_load((HERE.parent / "shots" / "front_axis_registry.yaml").read_text(encoding="utf-8"))
     ax = (reg.get("assets") or {}).get(asset) or (reg.get("series") or {}).get(asset.split("-")[0])
     if not ax:
         raise SystemExit(f"FRONT_AXIS_UNREGISTERED {asset}")
