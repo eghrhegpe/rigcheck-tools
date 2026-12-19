@@ -41,7 +41,9 @@ import struct
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core.image_header import png_dimensions  # noqa: E402
 from proc_io import read_json  # noqa: E402
 import glbchunk  # noqa: E402
@@ -61,7 +63,7 @@ MESH_DIRS = ("智能网格", "三角面T-pose", "高精度", "转换")
 
 # 服装别名在 configs/tex_audit_aliases.json（写死在代码里改名会静默失效）
 def _load_aliases():
-    p = Path(__file__).parent / "configs" / "tex_audit_aliases.json"
+    p = Path(__file__).resolve().parent.parent / "configs" / "tex_audit_aliases.json"
     try:
         raw = read_json(p)
     except (OSError, ValueError):
@@ -709,8 +711,6 @@ def render_table(res) -> str:
                 flag = " ".join(p["flags"])
                 lines.append(f"  {'·' if p['complete'] else '!'}     {a['asset']} / {o['outfit']} "
                              f":: {p['dir']} [{p['form']}] {size}px {ch} {','.join(p['versions']) or '-'} {flag}")
-            if any(p.get("identity") in ("unverified", "content_matches_self", "ambiguous") for p in o["packs"]):
-                summary["identity_review"].append(key)
             for r in o["red"]:
                 lines.append(f"  RED   {a['asset']} / {o['outfit']}: {r['code']} — {r['msg']}")
     s = res["summary"]
@@ -726,8 +726,6 @@ def render_md(res) -> str:
     if red_rows:
         md += ["## 红项（现在拿不出可交付贴图）", "", "| 角色 | 服装 | 判词 | 细节 |", "|---|---|---|---|"]
         for asset, o in red_rows:
-            if any(p.get("identity") in ("unverified", "content_matches_self", "ambiguous") for p in o["packs"]):
-                summary["identity_review"].append(key)
             for r in o["red"]:
                 md.append(f"| {asset} | {o['outfit']} | {r['code']} | {r['msg']} |")
         md.append("")
@@ -786,7 +784,7 @@ def _obj_verts(path: Path):
 def main(argv=None) -> int:
     ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="贴图库存审计：版本/分辨率/通道，只认字节不认目录名")
-    ap.add_argument("--root", default=str(Path(__file__).parent.parent / "rigcheck-assets"))
+    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent.parent / "rigcheck-assets"))
     ap.add_argument("--only", default="", help="只审计这些资产（逗号分隔）")
     ap.add_argument("--json", default="")
     ap.add_argument("--md", default="")

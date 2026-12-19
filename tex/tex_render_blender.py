@@ -4,8 +4,9 @@
 用法: blender -b --python tex_render_blender.py -- <obj> <outdir> [--head]
 注意：Blender 的 OBJ 导入把 Y-up 转成 Z-up，所以本脚本在 **Blender 空间** 里判断高度轴。
 """
-import os as _os, sys as _sys
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import os as _os, sys as _sys   # noqa: E402  族目录引导（2026-12-12 分层）：仓库根 + 族内互引
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # 仓库根
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))                     # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 
 import riglib

@@ -481,7 +481,7 @@ TOOLS = {
                 "--fast 跳慢测、--known-fails 只红新增",
     "purpose": "全仓测试统一入口：unittest 与 pytest 裸 assert 两种风格都能跑。"},
     "tex_probe": {
-        "file": "tex_probe.py",
+        "file": "tex/tex_probe.py",
         "runner": "blender_file",
         "digest": ("TEX ", "TEX_SUMMARY"),
         "doc": "808",
@@ -489,7 +489,7 @@ TOOLS = {
         "entry": "texprobe",
     "purpose": "blend 里的贴图还在不在（不判断好不好，只判断「有没有」）"},
     "tex_link": {
-        "file": "tex_link.py",
+        "file": "tex/tex_link.py",
         "runner": "blender_file",
         "digest": ("TEXLINK ", "save →"),
         "doc": "809",
@@ -497,7 +497,7 @@ TOOLS = {
         "entry": "texlink",
     "purpose": "把 tripo 原生 PBR 四通道接回 blend 材质，并打包（避免再次失联）"},
     "tex_audit": {
-        "file": "tex_audit.py", "runner": "python", "digest": ("= 服装", "→ "),
+        "file": "tex/tex_audit.py", "runner": "python", "digest": ("= 服装", "→ "),
         "doc": "docs/016",
         "what": "贴图库存审计：每套服装几个包、哪个版本、多少分辨率、四通道齐不齐；"
                 "只认字节（mtl + 图像头 + GLB material→texture→image）",

@@ -16,7 +16,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-SCRIPT = HERE / "tex_probe.py"
+SCRIPT = HERE / "tex" / "tex_probe.py"
 
 
 class FakeImg:

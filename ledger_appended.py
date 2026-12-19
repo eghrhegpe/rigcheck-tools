@@ -198,7 +198,7 @@ def apply(T):
     }
 
     # —— 7f744c0 texnormalize（2026-12-14 搬出字面量区：TOOLS 区 7 行撞 1350）——
-    T["tex_normalize"] = {"file": "tex_normalize.py", "runner": "python",
+    T["tex_normalize"] = {"file": "tex/tex_normalize.py", "runner": "python",
         "digest": ("计划：", "→ 改名账"), "doc": "docs/016", "entry": "texnormalize",
         "what": "贴图存放/命名收敛：22 套服装的贴图目录与文件名收敛到唯一规则；"
                 "plan 只出账、apply 落改名账、check 只判违规（幂等，可反复跑）",
@@ -620,7 +620,7 @@ def apply(T):
     T["shell_render_blender"] = {"file": "shell/shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按连通壳染色渲染并出逐壳高度/面积表——无 UV 白模也能看结构，专治不封闭壳资产"}
 
-    T["tex_render_blender"] = {"file": "tex_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["tex_render_blender"] = {"file": "tex/tex_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "贴图正交全身 + 头部特写渲染，目视判定贴图挂载与 UV 对齐"}
 
     T["export_obj_solid"] = {"file": "export_obj_solid.py", "runner": "blender_script", "digest": None, "entry": None,

@@ -4583,7 +4583,7 @@ def cmd_texlink(a) -> int:
         return 0
     if not a.out:
         _die("--apply 必须给 --out（另存，不动原 blend）")
-    r = run_blender("tex_link.py", ["--out", str(a.out)] + targs, blend=blend, label="tex_link")
+    r = run_blender(_script("tex_link"), ["--out", str(a.out)] + targs, blend=blend, label="tex_link")
     return r.returncode
 
 
@@ -4726,7 +4726,7 @@ def cmd_texprobe(a) -> int:
     # 2026-12-11：读数落盘（--json）。此前 texprobe 是唯一跑完不留痕的 U1 门禁，
     # 下次没人证得出"贴图验过"（skillxref 的 ledger_gaps）。
     _args = ["--json", str(Path(a.json))] if getattr(a, "json", None) else []
-    r = run_blender("tex_probe.py", _args, blend=Path(a.blend), label="tex_probe")
+    r = run_blender(_script("tex_probe"), _args, blend=Path(a.blend), label="tex_probe")
     rc, msg = tex_absence_verdict(r.stdout, Path(a.blend))
     if msg:
         print("  " + msg)
@@ -4742,7 +4742,7 @@ def cmd_texaudit(a) -> int:
     本命令只认字节（mtl + 图像头 + GLB material→texture→image），产出
     `reports/textures.json` 供 texprobe/status 复用。
     """
-    import tex_audit
+    from tex import tex_audit
     argv = ["--root", str(a.path)]
     if getattr(a, "only", ""):
         argv += ["--only", a.only]
@@ -4777,7 +4777,7 @@ def cmd_assetgate(a) -> int:
     here = Path(__file__).parent
 
     # 1) 贴图布局（改名闸）
-    rc, out = _run("texnormalize", py_argv(here / "tex_normalize.py",
+    rc, out = _run("texnormalize", py_argv(here / _script("tex_normalize"),
                                            "--root", root / "rigcheck-assets", "--check"))
     if rc:
         ok = False
@@ -4819,7 +4819,7 @@ def cmd_assetgate(a) -> int:
                         prev.add((as_["asset"], o["outfit"], r_["code"]))
         except Exception:
             prev = set()
-    rc, out = _run("texaudit", py_argv(here / "tex_audit.py",
+    rc, out = _run("texaudit", py_argv(here / _script("tex_audit"),
                                        "--root", root / "rigcheck-assets", "--quiet",
                                        "--json", here / "reports" / "texture" / "textures.json"))
     cur = set()
@@ -4864,7 +4864,7 @@ def cmd_texnormalize(a) -> int:
     + `<件>-v<n>_<basecolor|normal|roughness|metallic>.<ext>`。三个动作分开跑：
     `--plan` 只出账、`--apply` 执行并落改名账、`--check` 只判违规（能进闸门）。
     """
-    import tex_normalize
+    from tex import tex_normalize
     argv = ["--root", str(a.path)]
     for flag in ("plan", "apply", "check"):
         if getattr(a, flag, False):
@@ -5196,13 +5196,13 @@ def cmd_relink(a) -> int:
                 texblend = blend
             else:
                 print(f"  texlink ← {pick['name']}")
-                r = run_blender("tex_link.py", ["--out", str(texblend)] + targs,
+                r = run_blender(_script("tex_link"), ["--out", str(texblend)] + targs,
                                 blend=blend, label=f"texlink:{name}")
                 if r.returncode != 0:
                     print(f"  × texlink 失败 rc={r.returncode}")
                     skip += 1
                     continue
-            tp = run_blender("tex_probe.py", [], blend=Path(texblend), label=f"tex:{name}")
+            tp = run_blender(_script("tex_probe"), [], blend=Path(texblend), label=f"tex:{name}")
             if tp.returncode != 0:
                 print("  × 贴图仍 MISSING，跳过导出（否则白模 GLB，docs/808）")
                 skip += 1
