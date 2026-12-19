@@ -319,7 +319,23 @@ def nearest_rotation(jac):
     return np.stack((co, -si, si, co), axis=1).reshape(jac.shape)
 
 
-def local_weld(mesh, old, rings=8, arap=False):
+def direction_cones(ref, degrees=4.5):
+    """Two half-planes per edge in rest coordinates, applied to the local Jacobian."""
+    edge = np.roll(ref,-1,axis=1)-ref
+    tangent = edge / np.linalg.norm(edge,axis=2,keepdims=True)
+    normal = tangent[...,::-1]*[-1.,1.]
+    slope = np.tan(np.deg2rad(degrees))
+    planes = np.stack((normal-slope*tangent,-normal-slope*tangent),axis=2)
+    return (tangent[:,:,None,:,None]*planes[:,:,:,None,:]).reshape(-1,6,4)
+
+
+def cone_penalty(jac, cones):
+    """Squared distance penalty and half-gradient, as used by local_weld."""
+    residual = np.maximum((cones @ jac.reshape(-1,4,1)),0.)
+    return float(np.sum(residual**2)), (cones.transpose(0,2,1) @ residual).reshape(jac.shape)
+
+
+def local_weld(mesh, old, rings=8, arap=False, direction_weight=0., growth_uv=None):
     """Relax only a UV neighbourhood of welded corners using the input as rest shape."""
     from scipy.optimize import minimize
     mesh = np.asarray(mesh)
@@ -329,6 +345,8 @@ def local_weld(mesh, old, rings=8, arap=False):
     points /= np.bincount(mesh.ravel())[:, None]
     active = np.zeros(len(points), bool)
     active[mesh[np.linalg.norm(points[mesh]-rest, axis=2) > 1e-12]] = True
+    if growth_uv is not None:
+        active[mesh[growth_uv[:,1] > 0]] = True
     if not active.any():
         return rest.copy()
     for _ in range(rings):
@@ -354,6 +372,10 @@ def local_weld(mesh, old, rings=8, arap=False):
         matrix = coo_matrix((lap.ravel(), (ii.ravel(), jj.ravel())), shape=(len(points),)*2)
         block = matrix.tocsr()[active][:, active].toarray()
         factor = np.linalg.cholesky(block + np.eye(len(block))*1e-6)
+    if growth_uv is not None:
+        down = np.zeros((len(tri),2,2))
+        down[:,:,1] = growth_uv[mask]
+    cones = direction_cones(ref) if direction_weight else None
     area_weight = 16 if arap else 4
 
     def energy(x):
@@ -375,6 +397,14 @@ def local_weld(mesh, old, rings=8, arap=False):
             cost += .25*(sq @ sq)
         shape_weight = weights + .5*sq if arap else weights
         grad = shape_weight[:, None, None]*diff + (area_weight*weights*(det-1)+100*barrier)[:, None, None]*cof
+        if growth_uv is not None:
+            violation = np.maximum(np.sum(jac*down,axis=(1,2))+.01,0.)
+            cost += 5000*(violation @ violation)
+            grad += 5000*violation[:,None,None]*down
+        if cones is not None:
+            penalty, derivative = cone_penalty(jac, cones)
+            cost += direction_weight*penalty
+            grad += direction_weight*derivative
         g = inv.transpose(0,2,1) @ grad
         total = np.zeros_like(points)
         np.add.at(total, tri[:, 1:], g)
@@ -663,7 +693,58 @@ def cap_borders(q, edges, adjacent, tri, labels):
             yield tuple(edge)
 
 
-def replan_cap(v, f, ids, layout, work, blender, limit):
+def protect_strand(v, f, ids, original, layout, limit, isolated=()):
+    """Retain forward samples. Try continuous relaxation before splitting reversed tips."""
+    hair = plan.cut.hair
+    field = hair.field(v, f, ids)
+    samples, before, _ = hair.angles(v, f, ids, original, field)
+    current, radians, weights = hair.angles(v, f, ids, layout, field)
+    if not np.array_equal(samples,current):
+        raise ValueError('strand samples changed')
+    forward = abs(before) <= np.pi/2
+    bad = forward & (abs(radians)>np.pi/2)
+    if not bad.any():
+        return dict(new_reversals=0)
+    tri = layout[ids].copy()
+    world = panels.metrics.face_areas3(v,f[ids])
+    order = np.searchsorted(ids,samples)
+    baseline = hair.stats(before,weights)
+    for cutoff in (180,160,150,140,120,100,90):
+        split = bad & (abs(radians)>np.deg2rad(cutoff))
+        rest = tri.copy()
+        rest[order[split]] = 2*tri.max()+1-rest[order[split]]
+        _, index = np.unique(rest.reshape(-1,2),axis=0,return_inverse=True)
+        growth = np.zeros((len(ids),2))
+        growth[order[forward]] = np.stack((np.sin(radians[forward]),-np.cos(radians[forward])),1)
+        growth[order[split]] *= -1
+        trial = local_weld(index.reshape(-1,3),rest,6,True,growth_uv=growth)
+        active = np.setdiff1d(np.arange(len(ids)), isolated)
+        if (not panels.acceptable(world,trial,limit) or not winding_ok(v,f[ids[active]],trial[active])
+                or any(not winding_ok(v,f[ids[[i]]],trial[[i]]) for i in isolated)):
+            continue
+        candidate = layout.copy()
+        candidate[ids] = trial
+        check, angles, _ = hair.angles(v,f,ids,candidate,field)
+        if not np.array_equal(samples,check) or np.any(forward & (abs(angles)>np.pi/2)):
+            continue
+        stats = hair.stats(angles,weights)
+        if any(stats[key]>baseline[key] for key in ('rev90','rev120','error_deg')):
+            continue
+        layout[ids] = (trial-trial.mean((0,1)))*np.sqrt(area(tri)/area(trial))
+        return dict(initial_reversals=int(bad.sum()),new_reversals=0,split_faces=samples[split].tolist(),stats=stats)
+    raise ValueError('no strand candidate preserves forward samples')
+
+
+def strand_faces(f, seed):
+    """Select an isolated two-face-connected strand by zero-based seed triangle."""
+    if not 0 <= seed < len(f):
+        raise ValueError("strand seed outside mesh")
+    adj = panels.metrics.build_edges(f)[1]
+    shell = np.asarray(panels.components(len(f), [p for p in adj if len(p)==2])[0])
+    return np.flatnonzero(shell == shell[seed])
+
+
+def replan_cap(v, f, ids, layout, work, blender, limit, protect=False):
     cut = plan.cut
     used, q = manifold_fans(f[ids])
     p = v[used]
@@ -679,7 +760,10 @@ def replan_cap(v, f, ids, layout, work, blender, limit):
     best = None
     rows = []
     path = work / 'crown.obj'
-    for fraction, bias, crease in ((.08, 1., 2.), (.04, 1., 7.), (.12, .5, 12.)):
+    configs = ((.08, 1., 2.), (.04, 1., 7.), (.12, .5, 12.))
+    if protect:
+        configs = ((.10, .5, 10.), (.12, 1., 16.), (.14, .75, 8.))
+    for fraction, bias, crease in configs:
         dist, flow, *_ = cut.hair.direction.build_growth_field(
             p, q, domain, top_frac=fraction*np.ptp(p[:, 1]))
         guides = cut.longitudinal(p, q, dist, flow, bias, crease)
@@ -707,6 +791,18 @@ def replan_cap(v, f, ids, layout, work, blender, limit):
                 continue
             groups, _ = cut.cluster(p, q, trial, growth, 1)
             aligned, stats = cut.align(p, q, trial, groups, growth)
+            if protect:
+                candidate = layout.copy()
+                candidate[ids] = aligned
+                try:
+                    row['protection'] = protect_strand(v,f,ids,layout,candidate,limit,isolated)
+                except ValueError as exc:
+                    row['reject'] = str(exc)
+                    continue
+                aligned = candidate[ids]
+                stats = cut.hair.stats(*cut.hair.angles(v,f,ids,candidate,field)[1:])
+                coords, lookup = np.unique(aligned.reshape(-1,2),axis=0,return_inverse=True)
+                groups = panels.metrics.chart_id(q,lookup.reshape(-1,3),coords,edges,adjacent)
             row.update(stats)
             if any(stats[key] > old[key] for key in ('error_deg', 'rev90', 'rev120')):
                 row['reject'] = 'direction'
@@ -729,6 +825,8 @@ def replan_cap(v, f, ids, layout, work, blender, limit):
             if best is None or score < best[0]:
                 best = score, len(rows)-1, aligned
     if best is None:
+        if protect:
+            return dict(accepted=0, candidates=rows, winner=None)
         raise ValueError('no valid crown candidate: ' + str(rows))
     _, winner, aligned = best
     layout[ids] = (aligned-aligned.mean((0, 1))) * np.sqrt(area(layout[ids])/area(aligned))
@@ -1007,7 +1105,7 @@ def unwrap_legs(v, f, ids, layout, weights, work, blender, limit):
 
 def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2, small_first=False,
           scope='body', edge_only=False, pair_nonmanifold=False, long_first=False, slit_rounds=0,
-          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0):
+          boundary_weld=False, delta=None, tail_only=False, local_slit=False, arap=False, multi=0, strand_seed=None, protect_crown=False):
     edges, adjacent = panels.metrics.build_edges(f)
     if multi or pair_nonmanifold or slit_rounds or boundary_weld or scope in ('skirt', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown'):
         # Preserve existing joins on multi-face edges when processing a saved atlas.
@@ -1025,7 +1123,13 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
     for ids in regions.values():
         locked[ids] = True
     if scope in ('cap', 'crown'):
-        regions = {'cap': regions['cap']}
+        if strand_seed is not None:
+            ids = strand_faces(f, strand_seed)
+            if np.isin(labels, labels[ids]).sum() != len(ids):
+                raise ValueError('strand shares a chart with another component')
+            regions = {'cap': ids}
+        else:
+            regions = {'cap': regions['cap']}
     if scope == 'body':
         protected = set(labels[locked])
         links = [(a, b, s) for a, b, s in links if labels[a] != labels[b]
@@ -1058,8 +1162,13 @@ def merge(v, f, ft, uv, work, blender, rounds, limit, recut=False, group_size=2,
     history = []
     if scope == 'crown':
         ids = regions['cap']
-        history.append(replan_cap(v, f, ids, layout, work, blender, limit))
-        labels[ids] = next_id
+        history.append(replan_cap(v, f, ids, layout, work, blender, limit, protect_crown))
+        if strand_seed is not None:
+            history[-1]['protection'] = protect_strand(v,f,ids,uv[ft],layout,limit)
+        if history[-1]['accepted']:
+            labels[ids] = next_id
+        elif protect_crown:
+            return uv[ft].copy(), history
         rounds = 0
     if scope == 'footwear':
         ids = regions.get('footwear', np.empty(0, dtype=int))
@@ -1280,6 +1389,8 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--blender', default=plan.uv_regen.DEFAULT_BLENDER)
     parser.add_argument('--rounds', type=int, default=16)
+    parser.add_argument('--protect-crown',action='store_true',help='try alternative longitudinal cuts with per-sample growth protection')
+    parser.add_argument('--strand-seed', type=int, help='replan the isolated hair shell containing this zero-based face with --scope crown')
     parser.add_argument('--scope', choices=('body', 'hair', 'sleeve', 'details', 'footwear', 'hands', 'legs', 'torso', 'cap', 'crown', 'skirt'), default='body')
     parser.add_argument('--edge-only', action='store_true', help='fit detail islands along a single edge')
     parser.add_argument('--recut', action='store_true', help='rebuild local corner connectivity around shared edges')
@@ -1298,6 +1409,10 @@ def main():
     parser.add_argument('--arap', action='store_true', help='use rotation-aware local slit relaxation')
     parser.add_argument('--arap-multi', type=int, default=0, help='max best slit welds per chart, body scope, rounds 0')
     args = parser.parse_args()
+    if args.protect_crown and (args.scope != 'crown' or args.strand_seed is not None):
+        parser.error('--protect-crown requires whole crown')
+    if args.strand_seed is not None and args.scope != 'crown':
+        parser.error('--strand-seed requires --scope crown')
     if args.arap_multi:
         if (args.arap_multi < 0 or args.scope != 'body' or args.rounds or args.slit_rounds
                 or args.recut or args.pair_nonmanifold or args.long_first or args.boundary_weld):
@@ -1351,7 +1466,7 @@ def main():
         packed, decisions = merge(v, f, ft, uv, Path(tmp), args.blender, args.rounds, args.limit,
                                   args.recut, args.group_size, args.small_first, args.scope, args.edge_only,
                                   args.pair_nonmanifold, args.long_first, args.slit_rounds,
-                                  args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi)
+                                  args.boundary_weld, args.stretch_delta, args.tail_slits, args.local_slit, args.arap, args.arap_multi, args.strand_seed, args.protect_crown)
     texture, indices = np.unique(packed.reshape(-1, 2), axis=0, return_inverse=True)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     retry.legal.write_uv_obj(args.output, v, texture, f, indices.reshape(-1, 3))
@@ -1372,7 +1487,11 @@ def main():
     if args.arap_multi or args.scope in ('hair', 'cap', 'crown'):
         _, saved, _, lookup = plan.core.load_obj(str(args.output))
         report['directions'] = {}
-        for name, ids in plan.discover(v, f).items():
+        audit_regions = plan.discover(v, f)
+        if args.strand_seed is not None:
+            report['strand_seed'] = args.strand_seed
+            audit_regions['strand'] = strand_faces(f, args.strand_seed)
+        for name, ids in audit_regions.items():
             hair = plan.cut.hair
             field = hair.field(v, f, ids)
             report['directions'][name] = [hair.stats(*hair.angles(v, f, ids, t, field)[1:])

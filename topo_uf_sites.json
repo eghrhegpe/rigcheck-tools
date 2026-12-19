@@ -76,6 +76,11 @@
    "line": 82
   },
   {
+   "site": "uv/uv_incremental_weld.py",
+   "func": "_union_find.find",
+   "line": 81
+  },
+  {
    "site": "uv/uv_island_coarsen.py",
    "func": "recuts.root",
    "line": 75
@@ -580,6 +585,16 @@
    "output_policy": "ra→rb",
    "compatibility": "ra→rb",
    "status": "exception"
+  },
+  "uv/uv_incremental_weld.py::_union_find.find": {
+   "key_space": "vertex-id 与 vt 角点 id（两处调用：vt 焊接、角点分组）",
+   "semantic": "增量切口缝合求解器的局部并查集：把待焊 vt/角点按对合并成组，组内取重心消缝",
+   "target_api": "保留本地（贪心求解器内两处动态开点合并，键域随输入变化；迁 core.topo 收益为零）",
+   "root_policy": "ra→rb，路径减半",
+   "output_policy": "分组 only：find 结果用于组内重心平均与 vt 重映射，不落盘",
+   "compatibility": "输出契约：merged vt 与 merged_uv 与提交 1d4f9c28 行为一致",
+   "status": "exception",
+   "exception_reason": "局部小并查、即用即弃，无编号契约"
   }
  },
  "_doc": "并查集站点台账真源：`sites` 由 `python3 dupfunc_scan.py --uf-ledger write` 现算（全仓行号只存这里，别抄进文档）；`notes` 是人工语义归属，按 `文件::外层.内层` 键，扫描不覆盖。",
