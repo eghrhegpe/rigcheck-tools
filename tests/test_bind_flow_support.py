@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import contextlib
 import io
+import hashlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bind import bind_flow_support as fs
@@ -97,6 +98,47 @@ class TestVersionedPath(unittest.TestCase):
         base = "/w/02_reheat.blend"
         self.assertEqual(fs.versioned_path(base, "rigid"), "/w/02_reheat_rigid.blend")
         self.assertNotEqual(fs.versioned_path(base, "rigid"), base)
+
+
+class TestFullDigest(unittest.TestCase):
+    def test_file_sha256_is_full_64_hex(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"bind-flow-p0")
+            f.flush()
+            got = fs.file_sha256(f.name)
+            self.assertEqual(len(got), 64)
+            self.assertEqual(got, hashlib.sha256(b"bind-flow-p0").hexdigest())
+
+    def test_bind_flow_no_longer_aliases_short_fingerprint(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "bind", "bind_flow.py"), encoding="utf-8").read()
+        self.assertNotIn("sha16_file", src)
+        self.assertIn("sha256_file as _sha256", src)
+
+
+class TestGateCliArgs(unittest.TestCase):
+    def test_gate_cli_forwards_coverage_and_mode_options(self):
+        o = {"deform-bones": "wide", "deform-x": "-60,60,60", "limit-skin": "2.5",
+             "torso-bones": "DEF-spine.005", "chain-mode": "fail", "finger-mode": "fail",
+             "tags": "Matsuri", "json": "should-not-leak", "quiet": "1"}
+        args = fs.gate_cli_args(o, "/w/04_gate.json")
+        self.assertEqual(args[:4], ["--", "--json", "/w/04_gate.json", "--quiet"])
+        for k, v in (("deform-bones", "wide"), ("deform-x", "-60,60,60"),
+                     ("limit-skin", "2.5"), ("torso-bones", "DEF-spine.005"),
+                     ("chain-mode", "fail"), ("finger-mode", "fail"), ("tags", "Matsuri")):
+            self.assertIn("--" + k, args)
+            self.assertEqual(args[args.index("--" + k) + 1], v)
+        self.assertNotIn("should-not-leak", args)
+
+    def test_gate_cli_legacy_options_still_forwarded(self):
+        args = fs.gate_cli_args({"max-share": "0.4", "rigid-part-min": "8"}, "/w/g.json")
+        self.assertIn("--max-share", args)
+        self.assertIn("--rigid-part-min", args)
+
+    def test_gate_cli_omits_unset_empty_values(self):
+        args = fs.gate_cli_args({"deform-bones": "", "max-owner": None}, "/w/g.json")
+        self.assertNotIn("--deform-bones", args)
+        self.assertNotIn("--max-owner", args)
 
 
 if __name__ == "__main__":

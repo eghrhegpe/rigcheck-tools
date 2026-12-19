@@ -106,6 +106,88 @@ class TestScenePrim(unittest.TestCase):
             br.scene_prim(js)
 
 
+class TestFailClosedP0(unittest.TestCase):
+    def test_sparse_accessor_refused(self):
+        js = {"accessors": [{"componentType": 5126, "type": "VEC3", "count": 1,
+                             "bufferView": 0,
+                             "sparse": {"count": 1, "indices": {}, "values": {}}}],
+              "bufferViews": [{"byteOffset": 0, "byteLength": 12}]}
+        with self.assertRaises(ValueError):
+            br.acc(js, b"\x00" * 12, 0)
+
+    def test_accessor_without_buffer_view_refused(self):
+        js = {"accessors": [{"componentType": 5126, "type": "VEC3", "count": 1}],
+              "bufferViews": []}
+        with self.assertRaises(ValueError):
+            br.acc(js, b"", 0)
+
+    def test_primitive_extensions_refused(self):
+        js = _js(extensions={"KHR_draco_mesh_compression": {"bufferView": 0,
+                                                           "attributes": {"POSITION": 0}}})
+        with self.assertRaises(ValueError):
+            br.scene_prim(js)
+
+    def test_omitted_material_uses_default_not_material_zero(self):
+        js = _js()
+        del js["meshes"][0]["primitives"][0]["material"]
+        prim = br.scene_prim(js)
+        self.assertEqual(br.material_for_prim(js, prim), {})
+
+    def test_explicit_material_index_resolved(self):
+        js = _js(material=1)
+        prim = br.scene_prim(js)
+        self.assertEqual(br.material_for_prim(js, prim)["name"], "b")
+
+    def test_texture_roles_include_occlusion_and_emissive(self):
+        mat = {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0},
+                                        "metallicRoughnessTexture": {"index": 1}},
+               "normalTexture": {"index": 2}, "occlusionTexture": {"index": 3},
+               "emissiveTexture": {"index": 4}}
+        roles = br.texture_roles(mat)
+        self.assertEqual([r for r, _ in roles],
+                         ["base", "mr", "normal", "occlusion", "emissive"])
+        self.assertEqual([ref["index"] for _, ref in roles], [0, 1, 2, 3, 4])
+
+    def test_texture_ref_nonzero_texcoord_refused(self):
+        mat = {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "texCoord": 1}}}
+        with self.assertRaises(ValueError):
+            br.texture_roles(mat)
+
+    def test_texture_ref_transform_extension_refused(self):
+        mat = {"normalTexture": {"index": 0,
+                                 "extensions": {"KHR_texture_transform": {"scale": [2, 2]}}}}
+        with self.assertRaises(ValueError):
+            br.texture_roles(mat)
+
+    def test_material_extension_texture_refused(self):
+        mat = {"pbrMetallicRoughness": {},
+               "extensions": {"KHR_materials_x": {"someTexture": {"index": 0}}}}
+        with self.assertRaises(ValueError):
+            br.texture_roles(mat)
+
+    def test_texture_without_source_refused(self):
+        js = {"textures": [{"extensions": {"KHR_texture_basisu": {"source": 0}}}],
+              "images": [{}]}
+        with self.assertRaises(ValueError):
+            br.texture_source(js, {"index": 0})
+
+    def test_default_out_path_uses_res_and_parent(self):
+        self.assertEqual(br.default_out_path("/a/b/model.glb", 1024),
+                         "/a/b/_repack_1024/lian_repack1024_rigged.glb")
+        self.assertEqual(br.default_out_path("/a/b/model.glb", 2048),
+                         "/a/b/_repack_2048/lian_repack2048_rigged.glb")
+
+    def test_writer_creates_missing_parent_dir(self):
+        d = tempfile.mkdtemp()
+        out = os.path.join(d, "nested", "deep", "x.glb")
+        js = {"bufferViews": [], "accessors": [], "buffers": [], "images": [], "textures": []}
+        w = br.Writer(js, b"")
+        w.write(out)
+        self.assertTrue(os.path.isfile(out))
+        js2, _ = br.read_glb(out)
+        self.assertIn("buffers", js2)
+
+
 class TestWeights(unittest.TestCase):
     def test_normalized_uint8_decoded(self):
         W = np.array([[255, 0, 0, 0], [128, 127, 0, 0]], dtype=np.uint8)

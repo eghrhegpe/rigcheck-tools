@@ -22,8 +22,9 @@
   G4 owner_share 单骨权重占比 > --max-owner（默认 0.30）报警：一根骨吞掉大半张皮
 
   G7 deform_penetration 穿透：hair 类变号对 > 3 → FAIL（补 G6 的盲区：整件搬错）
-  G6 deform_live 动作抽检：两根臂骨 × 5 格，按件分 skin/hair/cloth 取 p99.9 边长比，
-                 超 RIG_PARAMS 的 ACCEPT_STRETCH_* 就 FAIL。**这一道专治「绑上了但绑错了」**。
+  G6 deform_live 动作抽检：默认 `wide` 探针（四肢+腰 10 骨）× 5 格，按件分 skin/hair/cloth
+                 取 p99.9 边长比，超 RIG_PARAMS 的 ACCEPT_STRETCH_* 就 FAIL。可用
+                 `--deform-bones arm|core|wide|骨,骨` 覆盖；**这一道专治「绑上了但绑错了」**。
 
   G8 clip_motion 真实 clip 逐件参与度（2026-12-07 加）：每件位移 vs 它主导骨末端弧长，
                 一件跟不上就 FAIL；全部骨都没动就 SKIP（NO_MOTION，别静默通过）。
@@ -78,8 +79,9 @@ DEFAULT_PROBES = ("DEF-upper_arm.L", "DEF-upper_arm.R",
                   "DEF-spine.006")
 
 # G6 探针预设（ADR §二十.65 十三）：G6 历史默认只扫两根上臂骨，腿/腰的格子从来没进过
-# 判词——茉子那套手绑 rig 腰 5.27×/42mm 仍被判 OK 就是这么来的。预设不改变默认值
-# （历史判词可复现），要覆盖腿/腰时显式 `--deform-bones core|wide`。
+# 判词——茉子那套手绑 rig 腰 5.27×/42mm 仍被判 OK 就是这么来的。2026-12-19 起默认改
+# `wide`（四肢+腰），覆盖盲区；要复现历史 arm 两骨判词须显式 `--deform-bones arm`。
+DEFAULT_DEFORM_BONES = "wide"
 PROBE_PRESETS = {
     "arm": ("DEF-upper_arm.L", "DEF-upper_arm.R"),                 # 历史默认（2 骨）
     "core": ("DEF-upper_arm.L", "DEF-upper_arm.R",
@@ -1183,7 +1185,7 @@ def main(argv=None) -> int:
     if do_deform:
         from pose import pose_sweep as ps
         import probe_policy as pp          # 延迟导入：纯判据部分不依赖它
-        pbones = expand_probes(o.get("deform-bones", "arm"))
+        pbones = expand_probes(o.get("deform-bones", DEFAULT_DEFORM_BONES))
         dxs = ps.parse_range(o.get("deform-x", "-60,60,60"), (-60, 60, 60))
         dzs = ps.parse_range(o.get("deform-z", "-60,60"), (-60, 60, 120))
         rows6 = (ps.sweep_union(arm, meshes, pbones, dxs, dzs,

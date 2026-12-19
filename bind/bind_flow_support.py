@@ -12,6 +12,7 @@ import os
 import sys
 
 from proc_io import read_json
+from paths_hash import sha256_file as _sha256_file
 
 
 def run_report(fn, args, path):
@@ -53,6 +54,46 @@ def old_rc_of(rc, grc, views_enabled, vrc):
     if views_enabled and vrc != 0:
         return 3
     return 0
+
+
+def file_sha256(path):
+    """文件完整 SHA-256（64 位 hex）。manifest 里所有叫 `sha256` 的字段都必须走这里，
+    不得再用 sha16_file 的 16 位短指纹冒充。"""
+    return _sha256_file(path)
+
+
+# 端到端流默认全量转发给 bind_gate 的选项：闸门里真正的覆盖/模式开关不能再被
+# bind_flow 的白名单吃掉（历史事故：flow 默认只扫两根上臂骨，腿/腰/前臂全盲）。
+# 路径类参数（--json）由 gate_cli_args 自己给，不在此表里。
+GATE_PASSTHROUGH = (
+    "max-share", "min-cov", "min-move-mm", "min-moved-verts", "max-owner",
+    "rigid-accessory-ext", "rigid-warn", "rigid-fail", "rigid-exempt-distal", "rigid-part-min",
+    "deform-bones", "deform-check", "deform-x", "deform-z", "deform-model",
+    "limit-skin", "limit-hair", "limit-cloth", "g6-abs-mm",
+    "torso-check", "torso-bones", "torso-classes", "torso-deg", "torso-skin",
+    "torso-abs-floor", "torso-spike-rate",
+    "chain-mode", "finger-mode", "finger-expect", "finger-geo-ref", "finger-geo-tol",
+    "finger-merge",
+    "pen-check", "pen-hair-max", "pen-near",
+    "clip-check", "clips", "clip-pick", "clip-step", "clip-dead", "clip-wild",
+    "clip-max", "clip-min-bone-mm",
+    "probe-bones", "probe-deg", "probe-empty", "part-min-verts", "tags", "arm",
+    "union", "union-class", "engine", "hair-arm-exempt",
+    "section-matrix", "section-px", "section-scale",
+)
+
+
+def gate_cli_args(o, gate_json):
+    """组装 bind_gate 参数：保留旧白名单全部项，并转发探针/模式/阈值选项。
+
+    未设置或空串的项不转发，让 bind_gate 使用自己的默认值（当前默认探针 wide）。
+    """
+    args = ["--", "--json", gate_json, "--quiet"]
+    for k in GATE_PASSTHROUGH:
+        v = o.get(k)
+        if v is not None and str(v) != "":
+            args += ["--" + k, str(v)]
+    return args
 
 
 def versioned_path(path, tag):

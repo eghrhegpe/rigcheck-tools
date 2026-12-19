@@ -22,7 +22,7 @@
 import os as _rjo, sys as _rjs
 _rjs.path.insert(0, _rjo.path.dirname(_rjo.path.dirname(_rjo.path.abspath(__file__))))
 from proc_io import read_json, run_capture  # noqa: E402
-from paths_hash import sha16_file as _sha256  # noqa: E402  文件摘要唯一实现（短 16 位，严格口径）
+from paths_hash import sha256_file as _sha256  # noqa: E402  文件摘要唯一实现（完整 64 位 SHA-256）
 import json
 import os
 import sys
@@ -238,9 +238,9 @@ def main(argv=None) -> int:
         return _flow_exit(2, "input_error", "no-src")
     src_path = bpy.data.filepath
     manifest = {"rev": BIND_FLOW_REV, "profile_rev": rp.RIG_PROFILE_REV,
-                "src": {"path": src_path, "sha256": _sha256(src_path)},
+                "src": {"path": src_path, "sha256": fs.file_sha256(src_path)},
                 "stages": [], "params": {k: v for k, v in o.items() if k != "src"}}
-    manifest["scope"] = vm.file_scope(src_path)  # full SHA256；manifest.src.sha256 仍是 16 位短指纹
+    manifest["scope"] = vm.file_scope(src_path)  # full SHA256；manifest.src.sha256 同样是完整 64 位
     manifest["scope_issues"] = vm.scope_issues(manifest["scope"], "suite")
     if manifest["scope_issues"]:
         print("FLOW scope: " + "; ".join(i["level"] + ":" + i["key"]
@@ -441,12 +441,7 @@ def main(argv=None) -> int:
 
     # ── 段 3.5：闸门（判「变形到底存不存在」，audit 只判「变形有多难看」）──
     gate_path = os.path.join(work, "04_gate.json")
-    gargs = ["--", "--json", gate_path, "--quiet"]
-    for k in ("max-share", "min-cov", "min-move-mm", "min-moved-verts", "max-owner",
-              "rigid-accessory-ext", "rigid-warn", "rigid-fail", "rigid-exempt-distal",
-              "rigid-part-min"):
-        if o.get(k) is not None and str(o[k]) != "":
-            gargs += ["--" + k, str(o[k])]
+    gargs = fs.gate_cli_args(o, gate_path)
     grc, gate = fs.run_report(bind_gate.main, gargs, gate_path)
     grc = fs.report_rc(grc, gate)
     gate = gate or {}

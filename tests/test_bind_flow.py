@@ -104,13 +104,13 @@ def test_parse_defrig_needs_both_sides():
     assert f.parse_defrig("L=,R=x") is None
 
 
-def test_sha_is_stable_and_short():
+def test_sha_is_stable_and_full():
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "a.bin")
         with open(p, "wb") as fh:
             fh.write(b"x" * 5000)
         a, b = f._sha256(p), f._sha256(p)
-        assert a == b and len(a) == 16
+        assert a == b and len(a) == 64
         with open(p, "ab") as fh:
             fh.write(b"y")
         assert f._sha256(p) != a      # 改一个字节就变，清单才拦得住「拿错文件」

@@ -4,8 +4,10 @@
 vmapping 上取一遍，skeleton / inverseBindMatrices / 动画（作用在节点 TRS 上）原样保留。
 
 只读原件：写入前就拒绝 --out 指向输入文件（同 realpath / 同 inode），产物是独立 GLB。
-fail-closed：多网格/多 primitive、TANGENT、JOINTS_1/WEIGHTS_1、morph targets 一律拒跑，
-不再静默只处理 primitives[0] 或错用 materials[0]（2026-12-19 锐评整改 P0）。
+fail-closed：多网格/多 primitive、TANGENT、JOINTS_1/WEIGHTS_1、morph targets、sparse accessor、
+primitive 扩展（Draco 等）、非 UV0/带变换扩展的贴图、材质扩展贴图、无 source/外链贴图一律拒跑；
+省略 material 时按默认材质处理（不误用 materials[0]）。occlusion/emissive 贴图同样随新 UV 重烘；
+默认产物目录自动创建，文件名带实际 --res（2026-12-19 锐评整改 P0）。
 """
 import argparse
 import json
@@ -36,6 +38,10 @@ def read_glb(path):
 
 def acc(js, bin_, i):
     a = js["accessors"][i]
+    if "sparse" in a:
+        raise ValueError(f"accessor {i} 含 sparse（未支持稀疏存储，不能静默读错）")
+    if "bufferView" not in a:
+        raise ValueError(f"accessor {i} 没有 bufferView（未支持隐式零值/外部存储）")
     bv = js["bufferViews"][a["bufferView"]]
     dt = COMP[a["componentType"]]
     n = NCOMP[a["type"]]
@@ -81,6 +87,8 @@ class Writer:
 
     def write(self, path, images=None):
         self.js["buffers"] = [{"byteLength": len(self.bin)}]
+        parent = os.path.dirname(os.path.abspath(path))
+        os.makedirs(parent, exist_ok=True)     # 默认 _repack_<res>/ 首次不存在也不能写炸
         glbchunk.write(path, self.js, bytes(self.bin), ensure_ascii=True,
                        pad_bin=False, always_bin=True)
 
@@ -114,6 +122,9 @@ def scene_prim(js):
     if len(prims) != 1:
         raise ValueError(f"只支持单 primitive（实际 {len(prims)} 个）；多材质分片请先合并")
     prim = prims[0]
+    if prim.get("extensions"):
+        raise ValueError("primitive 含扩展 %s（如 Draco/meshopt 压缩未支持，先归一化 GLB）"
+                         % sorted(prim["extensions"]))
     attrs = prim.get("attributes") or {}
     for k in REQUIRED_ATTRS:
         if k not in attrs:
@@ -125,11 +136,92 @@ def scene_prim(js):
         raise ValueError("含 morph targets（未支持重映射）")
     if not (js.get("skins") or []):
         raise ValueError("没有 skins（本工具只处理已蒙皮的绑定 GLB）")
-    mats = js.get("materials") or []
-    mi = prim.get("material", 0 if mats else None)
-    if mi is not None and not (0 <= mi < len(mats)):
-        raise ValueError(f"primitive.material 索引 {mi} 越界（materials={len(mats)}）")
+    material_for_prim(js, prim)          # 显式 material 越界在这里拒；省略按默认材质，不误用 0
     return prim
+
+
+def material_for_prim(js, prim):
+    """primitive → 实际材质字典。glTF 省略 material 表示默认材质，不是 materials[0]。"""
+    mats = js.get("materials") or []
+    mi = prim.get("material")
+    if mi is None:
+        return {}
+    if not isinstance(mi, int) or not (0 <= mi < len(mats)):
+        raise ValueError(f"primitive.material 索引 {mi} 越界（materials={len(mats)}）")
+    return mats[mi]
+
+
+def _has_extension_texture(obj):
+    """材质扩展里是否还藏着引用 textures[].index 的贴图槽（未支持重烘）。"""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).endswith("Texture") and isinstance(v, dict) and "index" in v:
+                return k
+            hit = _has_extension_texture(v)
+            if hit:
+                return hit
+    elif isinstance(obj, list):
+        for v in obj:
+            hit = _has_extension_texture(v)
+            if hit:
+                return hit
+    return ""
+
+
+def texture_roles(mat):
+    """材质里所有需要随 UV 重烘的贴图槽（fail-closed）。
+
+    不只 base/mr/normal：occlusion / emissive 以及材质扩展贴图同样按旧 UV 布局，
+    不重烘就是拿新 UV 采旧图。texCoord!=0 或带 KHR_texture_transform 也拒跑。
+    """
+    if not isinstance(mat, dict):
+        return []
+    pmr = mat.get("pbrMetallicRoughness") or {}
+    slots = (("base", pmr.get("baseColorTexture")),
+             ("mr", pmr.get("metallicRoughnessTexture")),
+             ("normal", mat.get("normalTexture")),
+             ("occlusion", mat.get("occlusionTexture")),
+             ("emissive", mat.get("emissiveTexture")))
+    roles = []
+    for role, ref in slots:
+        if ref is None:
+            continue
+        if not isinstance(ref, dict) or "index" not in ref:
+            raise ValueError(f"{role} 贴图槽格式非法：{ref!r}")
+        if int(ref.get("texCoord", 0) or 0) != 0:
+            raise ValueError(f"{role} 贴图使用 texCoord={ref.get('texCoord')}（只支持 UV0）")
+        if ref.get("extensions"):
+            raise ValueError(f"{role} 贴图含扩展 {sorted(ref['extensions'])}（如纹理变换未支持）")
+        roles.append((role, ref))
+    ext_slot = _has_extension_texture(mat.get("extensions"))
+    if ext_slot:
+        raise ValueError(f"材质扩展贴图 {ext_slot} 未支持重烘，拒绝静默保留旧 UV 布局")
+    return roles
+
+
+def texture_source(js, ref):
+    """贴图引用 → images[] 索引；无 source（BasisU/外链）直接拒跑。"""
+    textures = js.get("textures") or []
+    ti = ref.get("index")
+    if not isinstance(ti, int) or not (0 <= ti < len(textures)):
+        raise ValueError(f"贴图索引 {ti!r} 越界（textures={len(textures)}）")
+    tex = textures[ti]
+    if "source" not in tex:
+        raise ValueError(f"textures[{ti}] 没有 source（可能用了未支持的纹理扩展："
+                         f"{sorted((tex.get('extensions') or {}).keys())}）；先导出内嵌 source 的 GLB")
+    src_i = tex["source"]
+    images = js.get("images") or []
+    if not isinstance(src_i, int) or not (0 <= src_i < len(images)):
+        raise ValueError(f"textures[{ti}].source 索引 {src_i!r} 越界（images={len(images)}）")
+    if "bufferView" not in images[src_i]:
+        raise ValueError(f"images[{src_i}] 不是内嵌 bufferView（URI 外链图片未支持）")
+    return src_i
+
+
+def default_out_path(glb, res):
+    """默认产物路径：`<glb 目录>/_repack_<res>/lian_repack<res>_rigged.glb`。"""
+    return os.path.join(os.path.dirname(glb), f"_repack_{res}",
+                        f"lian_repack{res}_rigged.glb")
 
 
 def decode_weights(W, acc_dict):
@@ -149,8 +241,7 @@ def main(argv=None):
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
 
-    out = a.out or os.path.join(os.path.dirname(a.glb), f"_repack_{a.res}",
-                                "lian_repack2048_rigged.glb")
+    out = a.out or default_out_path(a.glb, a.res)
     guard_out_path(a.glb, out)           # 先于任何读/写：原件保护不是事后报警
     before = _sha256_file(a.glb)
     js, bin_ = read_glb(a.glb)
@@ -198,19 +289,12 @@ def main(argv=None):
 
     # 三张图都得换布局：baseColor 换了 UV 不换图 = 全错；normal / metallicRoughness
     # 同样按旧 UV 布局，不换就是"用新 UV 采样旧布局"，法线会乱。
-    mat = js["materials"][prim.get("material", 0)] if js.get("materials") else {}
-    pmr = mat.get("pbrMetallicRoughness", {})
-    roles = []
-    if "baseColorTexture" in pmr:
-        roles.append(("base", pmr["baseColorTexture"]))
-    if "metallicRoughnessTexture" in pmr:
-        roles.append(("mr", pmr["metallicRoughnessTexture"]))
-    if "normalTexture" in mat:
-        roles.append(("normal", mat["normalTexture"]))
+    mat = material_for_prim(js, prim)
+    roles = texture_roles(mat)
     while len(w.bin) % 4:
         w.bin.append(0)
     for role, ref in roles:
-        src_i = js["textures"][ref["index"]]["source"]
+        src_i = texture_source(js, ref)
         bv0 = js["bufferViews"][js["images"][src_i]["bufferView"]]
         raw = bin_[bv0.get("byteOffset", 0): bv0.get("byteOffset", 0) + bv0["byteLength"]]
         img = np.asarray(Image.open(__import__("io").BytesIO(raw)).convert("RGB"))
@@ -256,14 +340,20 @@ def main(argv=None):
     if _sha256_file(a.glb) != before:
         raise RuntimeError("写入前原件 sha256 已变（并发被改？）")
 
-    # 原子写：先写 .tmp → 回读校验 → os.replace
-    tmp = out + ".tmp"
-    w.write(tmp)
-    js2, bin2 = read_glb(tmp)
-    if acc(js2, bin2, js2["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).shape[0] != len(vm):
-        os.remove(tmp)
-        raise RuntimeError("回读校验失败：产物顶点数与预期不符")
-    os.replace(tmp, out)
+    # 原子写：先写 .tmp → 回读校验 → os.replace；失败清掉半截 tmp
+    tmp = f"{out}.{os.getpid()}.tmp"
+    try:
+        w.write(tmp)
+        js2, bin2 = read_glb(tmp)
+        if acc(js2, bin2, js2["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).shape[0] != len(vm):
+            raise RuntimeError("回读校验失败：产物顶点数与预期不符")
+        os.replace(tmp, out)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     after = _sha256_file(a.glb)
     assert before == after, "原件被改动"
 
