@@ -28,8 +28,8 @@ rigcheck quickcheck fixtures/demo/demo_bad_rig.glb --target quest
 ## 工具目录和登记
 
 当前脚本路径见 [TOOL_CATALOG.txt](TOOL_CATALOG.txt)。增删或移动脚本时，先暂存路径，再运行
-`python script_inventory.py --write-catalog`，把更新后的目录一并暂存。不需要修改主仓旧索引。
-`python script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
+`python infrastructure/inventory/script_inventory.py --write-catalog`，把更新后的目录一并暂存。不需要修改主仓旧索引。
+`python infrastructure/inventory/script_inventory.py --check-staged-catalog` 会对照同一个暂存区拒绝漏项、残留项和格式漂移。
 目录只说明文件存在，不替代脚本入口登记或真实验收。
 
 ### 复跑跨仓 CI
