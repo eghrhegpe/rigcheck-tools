@@ -844,7 +844,7 @@ def apply(T):
                                      "digest": ("WFC ", "JSON|"), "entry": None,
                                      "purpose": "权重格式化体检：≤4 影响 / Σ=1 / 无 0 权 / 已绑 / 组名对骨（blend 与 glb 双尺）（ADR §二十.56）"}
 
-    T["skeleton_chain_check"] = {"file": "skeleton_chain_check.py", "runner": "blender_file",
+    T["bone_skeleton_chain_check"] = {"file": "bone/bone_skeleton_chain_check.py", "runner": "blender_file",
                                       "digest": ("SKCHK", "JSON|"), "entry": None,
                                       "purpose": "骨架摊派体检：带权重的骨必须挂在带权重骨下，否则引擎转脊柱时臂腿胸冻结（ADR §二十.65）"}
 
@@ -1171,7 +1171,7 @@ def apply(T):
     T["spine_probe"] = {"file": "spine_probe.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "躯干骨对硬切的只读定位：骨对/左右/壳/z 跨度/边长/worst 明细（先不动权重）"}
 
-    T["spine_blend"] = {"file": "spine_blend.py", "runner": "blender_script", "digest": None, "entry": None,
+    T["weight_spine_blend"] = {"file": "weight/weight_spine_blend.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "脊柱相邻两段建单带渐变（只改权重，走 add REPLACE）"}
 
     T["weight_spine_chain"] = {"file": "weight/weight_spine_chain.py", "runner": "blender_script", "digest": None, "entry": None,

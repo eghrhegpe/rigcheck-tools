@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""spine_blend.py — 脊柱相邻两段之间建渐变带（只改权重）
+"""weight_spine_blend.py — 脊柱相邻两段之间建渐变带（只改权重）
 
 依据：spine_probe 显示 spine.005|spine.006 的 703 条硬切全落在 z 840.7–864.0mm、
 横跨 x −79.9…90.2 / y −87.8…66.2 的整圈，边长中位 6.22mm，无跨壳边。
@@ -8,7 +8,7 @@
 修法：在 [zlo,zhi] 内把该顶点的 spine.005+spine.006 总权重按 z 线性重分配，
 其余组一律不动。带越宽梯度越缓；带宽受相邻骨自然范围约束，不由手感定。
 
-用法：blender -b --factory-startup -P spine_blend.py -- <in.blend> <out.blend>
+用法：blender -b --factory-startup -P weight/weight_spine_blend.py -- <in.blend> <out.blend>
       [--lo 0.79] [--hi 0.91] [--pair spine.005|spine.006] [--dry]
 （lo/hi 为 H 的比例）
 输出：SPINEBLEND {json}
@@ -19,7 +19,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 仓库根
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # 族内互引
 from core.cli import payload as _argv  # noqa: E402
 from core.weight import group_index_map  # noqa: E402
 from core.eval import rest_world_array  # noqa: E402

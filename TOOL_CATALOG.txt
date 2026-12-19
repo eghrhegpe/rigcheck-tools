@@ -113,6 +113,7 @@ bone/bone_inside_parity.py
 bone/bone_ledger.py
 bone/bone_liveness.py
 bone/bone_map_check.py
+bone/bone_skeleton_chain_check.py
 bone/bone_solid.py
 bone/bone_tags.py
 bone/bone_trim.py
@@ -733,7 +734,6 @@ si_split.py
 side_audit.py
 side_sanitize.py
 sidecar_contract.py
-skeleton_chain_check.py
 skeleton_link.py
 skeleton_readout.py
 skill_cmd_check.py
@@ -903,7 +903,6 @@ smoke_start.py
 source_scan.py
 spec.py
 spike_saliency.py
-spine_blend.py
 spine_probe.py
 spine_split_probe.py
 split/split_atlas.py
@@ -1071,6 +1070,7 @@ weight/weight_shell_envelope.py
 weight/weight_slot_fix.py
 weight/weight_smooth.py
 weight/weight_spatial.py
+weight/weight_spine_blend.py
 weight/weight_spine_chain.py
 weight/weight_util.py
 weight/weight_xside_legs.py

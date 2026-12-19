@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""skeleton_chain_check.py — 骨架摊派体检：带权重的骨必须挂在带权重的骨下。
+"""bone_skeleton_chain_check.py — 骨架摊派体检：带权重的骨必须挂在带权重的骨下。
 
-    blender -b x.blend --python skeleton_chain_check.py -- [--out r.json] [--glb 1]
+    blender -b x.blend --python bone/bone_skeleton_chain_check.py -- [--out r.json] [--glb 1]
 
 为什么要这条（ADR §二十.65）：引擎按 glb 骨架摊派动画时，只转 DEF 脊柱链；
 若某根带权重骨的父级是 ORG/MCH 控制骨，这根骨就**不会**跟着脊柱走——
@@ -25,8 +25,10 @@ except ImportError:  # 纯函数测试（系统 python）
     bpy = None
 
 HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))  # 仓库根
 if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(HERE))          # 族内互引
 from proc_io import write_json  # noqa: E402
 from core.weight import group_name_map  # noqa: E402
 
