@@ -20,8 +20,21 @@ sys.path.insert(0, str(TOOL))
 import registry
 
 
+def _find(path):
+    hit = registry.find_script(TOOL, path)
+    if hit.exists():
+        return hit
+    stem = Path(path).stem
+    hits = sorted(q for q in TOOL.rglob("*.py")
+                  if (q.stem == stem or q.stem.endswith("_" + stem))
+                  and not (set(q.parts) & {"archive", "__pycache__", ".git"}))
+    if not hits:
+        raise FileNotFoundError(path)
+    return hits[0]
+
+
 def _fn_src(path, name):
-    s = registry.find_script(TOOL, path).read_text(encoding="utf-8")
+    s = _find(path).read_text(encoding="utf-8")
     t = ast.parse(s)
     for f in ast.walk(t):
         if isinstance(f, ast.FunctionDef) and f.name == name:
@@ -81,7 +94,7 @@ class ArgvScannersEquivalent(unittest.TestCase):
             path, _ = key.split("::")
             if path in ("shot_compare.py", "hand_finger_bones.py"):
                 continue
-            src = registry.find_script(TOOL, path).read_text(encoding="utf-8")
+            src = _find(path).read_text(encoding="utf-8")
             if 'sys.argv.index("--")' in src:
                 left.append(path)
         self.assertEqual(left, [])

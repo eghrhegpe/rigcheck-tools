@@ -46,6 +46,10 @@ FAMILY = {
     "trim":          {"layer": "修复",     "kind": "edit",    "question": "收长 shoulder/breast/pelvis 尾端"},
     "views":         {"layer": "可视化",   "kind": "render",  "question": "骨链渲染图 + 跨区权重检查"},
     "tags":          {"layer": "配置",     "kind": "lib",     "question": "资产标签单源（G6r 豁免/spring 链）"},
+    "measure_joints": {"layer": "骨架结构", "kind": "lib", "question": "从顶点分布反推关节位置读数"},
+    "skeleton_chain_check": {"layer": "骨架结构", "kind": "lib", "question": "带权骨父级也必须带权（引擎摊派）"},
+    "skeleton_link": {"layer": "修复",     "kind": "lib",     "question": "把散根骨挂回语义父骨"},
+    "skeleton_readout": {"layer": "跨件",  "kind": "lib",     "question": "骨架 rest 树与权重的 JSON sidecar"},
 }
 
 CLI_KINDS = ("gate", "verdict", "report", "edit", "render")

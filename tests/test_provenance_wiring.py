@@ -96,7 +96,7 @@ class RealRepoWiring(unittest.TestCase):
 
     def setUp(self):
         self.root = HERE.parent
-        self.rels = IP.corpus(self.root, ["_rigcheck/*.py", "docs/016-*.md"])
+        self.rels = IP.corpus(self.root, ["_rigcheck/**/*.py", "docs/016-*.md"])
         self.prov = IP.bulk_stamp(self.root, self.rels, "worktree")
         self.dm = IP.diff_modes(self.root, self.rels)
 
