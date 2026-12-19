@@ -71,6 +71,7 @@ def run_gait(mode):
     ELBOW = spec["elbow"] or 70.0
 
     o, ao = load(src)
+    PELVIS = next((n for n in ("DEF-pelvis", "DEF-hips") if n in ao.pose.bones), "DEF-pelvis")
     dom = dominants(o)
     clear(ao)
     vs0 = evald(o)
@@ -145,7 +146,7 @@ def run_gait(mode):
     _, tris0 = evald_full(o)
     sk_f = [t for t in tris0 if all(dom[i].startswith(SKIRT) for i in t)]
     lg_f = [t for t in tris0 if all(dom[i].startswith(("DEF-thigh.", "DEF-shin.", "DEF-foot.")) for i in t)]
-    tr_f = [t for t in tris0 if all(dom[i].startswith(("DEF-pelvis", "DEF-spine", "DEF-chest", "DEF-neck")) for i in t)]
+    tr_f = [t for t in tris0 if all(dom[i].startswith(("DEF-pelvis", "DEF-hips", "DEF-spine", "DEF-chest", "DEF-neck")) for i in t)]
 
     def skirt_pairs():
         return _skirt_pairs(evald_full(o)[0], sk_f, lg_f, tr_f)
@@ -211,7 +212,7 @@ def run_gait(mode):
         hip_z = min(need) - 0.003   # 髋再压 3mm：满步幅时腿接近伸直，压多了反而顶不到地
         bob = BOB * (0.5 - 0.5 * math.cos(4 * math.pi * t))
         drop = (H0["L"].z - hip_z) + bob
-        pb = ao.pose.bones["DEF-pelvis"]
+        pb = ao.pose.bones[PELVIS]
         M = ao.matrix_world @ pb.matrix
         M.translation.z -= drop
         pb.matrix = ao.matrix_world.inverted() @ M
@@ -282,7 +283,7 @@ def run_gait(mode):
             dz = min(sole_of(s) for s in planted_s)
             if abs(dz) < 0.0004:
                 break
-            pb = ao.pose.bones["DEF-pelvis"]
+            pb = ao.pose.bones[PELVIS]
             M = ao.matrix_world @ pb.matrix
             M.translation.z -= dz
             pb.matrix = ao.matrix_world.inverted() @ M
@@ -317,7 +318,7 @@ def run_gait(mode):
                 e = sole_of(front)
                 if abs(e) <= 0.0006 or not rear_s:
                     break
-                pb = ao.pose.bones["DEF-pelvis"]
+                pb = ao.pose.bones[PELVIS]
                 M = ao.matrix_world @ pb.matrix
                 M.translation.z -= e * 0.7
                 pb.matrix = ao.matrix_world.inverted() @ M
@@ -329,7 +330,7 @@ def run_gait(mode):
                 dz = min(sole_of(x) for x in planted_s)
                 if abs(dz) < 0.0003:
                     break
-                pb = ao.pose.bones["DEF-pelvis"]
+                pb = ao.pose.bones[PELVIS]
                 M = ao.matrix_world @ pb.matrix
                 M.translation.z -= dz
                 pb.matrix = ao.matrix_world.inverted() @ M
@@ -388,7 +389,7 @@ def run_gait(mode):
             if pb.name.startswith(SKIRT):
                 continue
             pb.keyframe_insert("rotation_quaternion", frame=f)
-            if pb.name == "DEF-pelvis":
+            if pb.name == PELVIS:
                 pb.keyframe_insert("location", frame=f)
 
         # 5) 量读数
@@ -466,7 +467,7 @@ def run_gait(mode):
         t = f / iframes
         ph = lambda off: 2 * math.pi * (t + off)
         clear(ao)
-        pb = ao.pose.bones["DEF-pelvis"]
+        pb = ao.pose.bones[PELVIS]
         M = ao.matrix_world @ pb.matrix
         M.translation.z += PELV * math.sin(ph(0.15))
         pb.matrix = ao.matrix_world.inverted() @ M
@@ -485,7 +486,7 @@ def run_gait(mode):
             if pbb.name.startswith(SKIRT):
                 continue
             pbb.keyframe_insert("rotation_quaternion", frame=f)
-            if pbb.name == "DEF-pelvis":
+            if pbb.name == PELVIS:
                 pbb.keyframe_insert("location", frame=f)
     idle.use_fake_user = True
     ad.action = None
