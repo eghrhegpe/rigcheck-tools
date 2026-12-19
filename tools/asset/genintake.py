@@ -26,7 +26,7 @@ FBX 入库（2026-12-01，docs/714 §五）：FBX 是权威几何源，OBJ 是�
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
-from proc_io import read_json, run_capture, write_json  # noqa: E402
+from proc_io import atomic_write_bytes, read_json, run_capture, write_json  # noqa: E402
 from blender_path import blender_argv  # noqa: E402
 
 import subprocess
@@ -267,7 +267,8 @@ def _convert_fbx(fbx, obj, force):
         tmp.unlink(missing_ok=True)
         raise SystemExit(f"[genintake] {obj.name} 已存在且内容不同于 FBX 转换结果——"
                          "确认用权威 FBX 覆盖请加 --force")
-    os.replace(tmp, obj)
+    atomic_write_bytes(obj, payload)
+    tmp.unlink(missing_ok=True)
     return True
 
 

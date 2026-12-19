@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from infrastructure.docs import docgen  # noqa: E402
 from infrastructure.docs import docs_lint  # noqa: E402
-import precommit_paths  # noqa: E402
+from infrastructure.ci import precommit_paths  # noqa: E402
 
 DOC_TMPL = """# {name}
 

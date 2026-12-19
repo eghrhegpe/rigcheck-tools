@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
+from proc_io import write_json
 from rigcheck_util import BUDGET_TIERS, BIND_BLOCK_TRI, BONES_MIN
 from rig.rig_families import TOO_DOMINANT_PCT
 
@@ -29,7 +30,7 @@ def stage(out):
     shutil.copyfile(ROOT / "fixtures/demo/demo_bad_rig.glb", out / "demo_bad_rig.glb")
     rules = dict(tiers=BUDGET_TIERS, block=BIND_BLOCK_TRI, minBones=BONES_MIN,
                  dominant=TOO_DOMINANT_PCT)
-    (out / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
+    write_json(out / "rules.json", rules)
 
 
 class Static(SimpleHTTPRequestHandler):
