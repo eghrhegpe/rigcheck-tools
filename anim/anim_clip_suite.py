@@ -30,6 +30,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 from core.ik import aim, set_orientation  # noqa: E402
 import anim_verdict  # noqa: E402
+from anim_ik_math import derive_pole, solve_knee  # noqa: E402  （两骨 IK / pole 单源）
 from rigcheck_util import write_json, GATE_HEIGHT_RATIO  # noqa: E402  （读数落盘唯一写法：tmp+fsync+replace；gate 线唯一来源）
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -106,17 +107,8 @@ TOE_REST_Q = ({s: arm.pose.bones[TOE[s]].bone.matrix_local.to_quaternion() for s
 # 取脚骨 head→tail 在「垂直于腿」平面上的投影。硬写 +X 的那版在换资产/换朝向时就是反关节。
 POLE = {}
 for _s in "LR":
-    _h = np.array(REST[THIGH[_s]][0])
-    _a = np.array(REST[SHIN[_s]][0])
-    _u = (_a - _h) / (np.linalg.norm(_a - _h) + 1e-12)
     _f = np.array(REST[FOOT[_s]][1]) - np.array(REST[FOOT[_s]][0])
-    _p = _f - float(_f.dot(_u)) * _u
-    _n = np.linalg.norm(_p)
-    if _n < 1e-6:
-        _p = np.array([1.0, 0.0, 0.0]) - float(np.array([1.0, 0.0, 0.0]).dot(_u)) * _u
-        _n = np.linalg.norm(_p)
-        print(f"POLE {_s}: 脚骨与腿同向，退化，回退 +X")
-    POLE[_s] = _p / _n
+    POLE[_s] = np.array(derive_pole(REST[THIGH[_s]][0], REST[SHIN[_s]][0], _f), dtype=np.float64)
 print("POLE derived L=(%.3f,%.3f,%.3f) R=(%.3f,%.3f,%.3f)" % tuple(list(POLE["L"]) + list(POLE["R"])))
 
 # foot 顶点（按主导骨）
@@ -156,19 +148,12 @@ def two_bone_ik(side, ankle_target):
     l1, l2 = L1[side], L2[side]
     if d > 0.995 * (l1 + l2):
         return False
-    u = (A - hip) / d
     # 方向由脚骨推出（见 POLE）；CLIP_POLE=back 只用于对照实验复现反关节那版读数
     pole = POLE[side] * (-1.0 if os.environ.get("CLIP_POLE") == "back" else 1.0)
-    v = pole - np.dot(pole, u) * u
-    nv = np.linalg.norm(v)
-    if nv < 1e-6:
-        v = np.array([0.0, 0.0, -1.0]) - np.dot([0, 0, -1], u) * u
-        nv = np.linalg.norm(v)
-    v /= nv
-    cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
-    cosA = max(-1.0, min(1.0, cosA))
-    ang = math.acos(cosA)
-    knee = hip + l1 * (math.cos(ang) * u + math.sin(ang) * v)
+    kt = solve_knee(hip, A, l1, l2, pole, reach_ratio=0.995)
+    if kt is None:
+        return False
+    knee = np.array(kt, dtype=np.float64)
     aim(arm, THIGH[side], knee - hip)
     aim(arm, SHIN[side], A - np.array((arm.matrix_world @ arm.pose.bones[SHIN[side]].head)[:]))
     set_orientation(arm, FOOT[side], FOOT_REST_Q[side])

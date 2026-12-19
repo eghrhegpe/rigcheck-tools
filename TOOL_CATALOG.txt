@@ -10,6 +10,8 @@ anim/anim_fix_modes.py
 anim/anim_fkwalk.py
 anim/anim_freq.py
 anim/anim_idle_control.py
+anim/anim_ik_gait.py
+anim/anim_ik_math.py
 anim/anim_ik_run.py
 anim/anim_ik_walk.py
 anim/anim_lib_apply.py

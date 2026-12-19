@@ -1,0 +1,95 @@
+# -*- coding: utf-8 -*-
+"""动画步态/探针契约测试：共享 IK 数学、walk/run 报告分离、旧探针委托。"""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from anim.anim_ik_math import GAIT_SPECS, derive_pole, solve_knee  # noqa: E402
+
+
+def _dist(a, b):
+    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+
+
+def test_two_bone_lengths_and_pole_side():
+    hip, ankle = (0.0, 0.0, 1.0), (0.0, 0.0, 0.2)
+    l1, l2 = 0.5, 0.5
+    k_front = solve_knee(hip, ankle, l1, l2, (1.0, 0.0, 0.0))
+    k_back = solve_knee(hip, ankle, l1, l2, (-1.0, 0.0, 0.0))
+    assert k_front is not None and k_back is not None
+    assert abs(_dist(hip, k_front) - l1) < 1e-6
+    assert abs(_dist(k_front, ankle) - l2) < 1e-6
+    assert k_front[0] > 0.0 and k_back[0] < 0.0
+    # 超可达范围仍钳制出合法解（不返回 NaN），与旧解析解一致
+    k_far = solve_knee(hip, (0.0, 0.0, 0.0), 0.5, 0.5, (1.0, 0.0, 0.0))
+    assert k_far is not None
+    assert all(math.isfinite(x) for x in k_far)
+    assert solve_knee(hip, hip, l1, l2, (1.0, 0.0, 0.0)) is None
+
+
+def test_derive_pole_projects_foot_direction_and_falls_back():
+    p = derive_pole((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (0.0, 0.0, -1.0))
+    # 脚骨与腿同向：退化回退 +X 投影
+    assert abs(p[0] - 1.0) < 1e-6 and abs(p[2]) < 1e-6
+    p2 = derive_pole((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+    assert abs(p2[1] - 1.0) < 1e-6
+
+
+def test_gait_specs_report_names_separate():
+    assert GAIT_SPECS["walk"]["report"] == "walk_ik.json"
+    assert GAIT_SPECS["run"]["report"] == "run_ik.json"
+    assert GAIT_SPECS["walk"]["read_tag"] != GAIT_SPECS["run"]["read_tag"]
+    assert GAIT_SPECS["walk"]["action"] != GAIT_SPECS["run"]["action"]
+
+
+def test_walk_run_are_thin_entrypoints_and_no_report_copy_bug():
+    w = (HERE / "anim/anim_ik_walk.py").read_text(encoding="utf-8")
+    r = (HERE / "anim/anim_ik_run.py").read_text(encoding="utf-8")
+    gait = (HERE / "anim/anim_ik_gait.py").read_text(encoding="utf-8")
+    for src, mode in ((w, "walk"), (r, "run")):
+        assert f'run_gait("{mode}")' in src
+        assert "def main(" not in src
+    # run 报告不再写 walk_ik.json / WALK_READ
+    assert 'spec["report"]' in gait
+    assert 'spec["read_tag"]' in gait
+    assert '"walk_ik.json"' not in gait
+    assert 'WALK_READ' not in gait
+    # 解析 IK 与 clip_suite 共用纯数学内核
+    clip = (HERE / "anim/anim_clip_suite.py").read_text(encoding="utf-8")
+    assert "solve_knee" in clip and "derive_pole" in clip
+
+
+def test_probe_nonla_delegates_to_standard_probe():
+    src = (HERE / "anim/anim_probe_nonla.py").read_text(encoding="utf-8")
+    assert "from anim_probe import main as probe_main" in src
+    assert "rest_arrays" not in src and "edge_lengths" not in src
+
+
+CASES = [("两骨长度与 pole 侧", test_two_bone_lengths_and_pole_side),
+         ("pole 投影与退化回退", test_derive_pole_projects_foot_direction_and_falls_back),
+         ("walk/run 参数与报告名分离", test_gait_specs_report_names_separate),
+         ("入口薄壳与 run 报告修复", test_walk_run_are_thin_entrypoints_and_no_report_copy_bug),
+         ("旧探针委托标准实现", test_probe_nonla_delegates_to_standard_probe)]
+
+
+def main():
+    bad = 0
+    for name, fn in CASES:
+        try:
+            fn()
+            print("  OK " + name)
+        except Exception as e:
+            print("  FAIL %s: %s: %s" % (name, type(e).__name__, e))
+            bad += 1
+    print("动画契约 %d 项%s" % (len(CASES), "全过" if not bad else "有 %d 项不过" % bad))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

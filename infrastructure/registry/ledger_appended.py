@@ -641,7 +641,7 @@ def apply(T):
         "purpose": "超线边两端权重构成：区分硬跳变与梯度（拉伸边缘是哪种）"}
 
     T["anim_probe_nonla"] = {"file": "anim/anim_probe_nonla.py", "runner": "blender_script", "digest": None, "entry": None,
-        "purpose": "按文件里真实动作逐帧量形变（不走 NLA/合成姿态），比合成姿态更接近交付现实"}
+        "purpose": "旧版兼容入口，委托 anim_probe（真实动作逐帧形变标准实现）"}
 
     T["shell_render_blender"] = {"file": "shell/shell_render_blender.py", "runner": "blender_script", "digest": None, "entry": None,
         "purpose": "按连通壳染色渲染并出逐壳高度/面积表——无 UV 白模也能看结构，专治不封闭壳资产"}
