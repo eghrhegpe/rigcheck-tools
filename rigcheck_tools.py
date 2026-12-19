@@ -363,7 +363,7 @@ TOOLS = {
         "purpose": "网格级穿插：蒙皮后头发顶点 vs 躯干壳（射线奇偶），含弹簧模拟；collider 只推骨，这一层才能证明顶点脱出",
     },
     "hair_spring": {
-        "file": "hair/hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT", "NECK_ADDED", "SKIRT_CHAINS"),
+        "file": "hair/hair_spring.py", "runner": "blender_file", "digest": ("HUMANOID", "HUMANOID_MISSING", "COLLIDERS", "SKIRT_COLLIDERS", "SPRINGS", "ARGS", "EXPORT", "EXPORT_FAIL", "NECK_ADDED", "SKIRT_CHAINS"),
         "entry": None,
         "purpose": "发骨链接 VRM SpringBone 并导出 .vrm（joint.node.bone_name 才是导出读的字段；非人形骨架要放行）",
     },

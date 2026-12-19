@@ -34,6 +34,7 @@ import bpy, sys, os, json, math
 from mathutils import Vector, Quaternion
 
 from riglib import import_model, pick_armature, clear_pose, mesh_children
+from core.scene_boot import pick_largest_armature
 from proc_io import write_json  # noqa: E402
 
 # VRM 1.0 的 15 根核心骨（shoulder 是可选，单列）。每项：直名候选 / 推演候选。
@@ -425,8 +426,7 @@ def main(argv=None):
     import_model(src)
     # pick_armature 只认「有网格绑定的骨架」；无绑定网格时退回「骨最多的骨架」，
     # 让 L1/L2/L3 结构体检照常出报告、L4 明确标不可用（而不是 None.pose 崩）。
-    arm = pick_armature() or max((o for o in bpy.data.objects if o.type == "ARMATURE"),
-                                 key=lambda a: len(a.data.bones), default=None)
+    arm = pick_armature() or pick_largest_armature(default=None)
     if arm is None:
         print("BONEMAP BAD 没有 ARMATURE 对象", file=sys.stderr)
         sys.exit(1)
