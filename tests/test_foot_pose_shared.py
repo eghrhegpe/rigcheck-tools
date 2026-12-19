@@ -94,9 +94,35 @@ def test_single_ik_reset_primitive():
     assert not bad, "旧 IK 复位入口仍在调用: %r" % bad[:8]
 
 
+def test_no_inline_reset_pose_basis():
+    """内联守卫：名为 reset_pose 的本地函数不得再自己遍历 pose.bones 清 matrix_basis。"""
+    import ast, warnings
+    bad = []
+    skip = {".git", "__pycache__", "tests", "archive", "reports", "probes", "probe", "legacy", "papers", "b1probe"}
+    for path in sorted(HERE.rglob("*.py")):
+        rel = path.relative_to(HERE).as_posix()
+        if set(rel.split("/")[:-1]) & skip or path.name.startswith("probe"):
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef) or node.name != "reset_pose":
+                continue
+            src = ast.unparse(node)
+            if ("matrix_basis = Matrix.Identity(4)" in src and "pose.bones" in src
+                    and "constraints" not in src):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, "reset_pose 内联姿态复位未收敛: %r" % bad[:8]
+
+
 CASES = [("IK_FK 清零/姿态复位/选腿网格", test_foot_pose_helpers),
          ("足部语义常量/区域选择/包围盒对角线", test_foot_contract_helpers),
-         ("IK 复位唯一实现守卫", test_single_ik_reset_primitive)]
+         ("IK 复位唯一实现守卫", test_single_ik_reset_primitive),
+         ("reset_pose 内联守卫", test_no_inline_reset_pose_basis)]
 if __name__ == "__main__":
     bad = 0
     for name, fn in CASES:

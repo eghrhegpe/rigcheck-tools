@@ -22,6 +22,7 @@ import os
 import numpy as np
 from mathutils import Vector, Matrix
 from core.pose import pose_hinge
+from core.foot_pose import reset_pose_basis  # noqa: E402  （唯一实现：core/foot_pose.py）
 from mathutils.bvhtree import BVHTree
 
 import rigcheck_util as ru  # noqa: E402
@@ -83,9 +84,7 @@ def shift_w(name, d):
 
 
 def reset_pose():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose_basis(arm)
 
 
 # 姿势表：抬臂绕 X（T-pose 手臂沿 ±Y）、屈髋绕 Y（大腿沿 −Z，−Y 正转=前抬）、扭转绕 Z

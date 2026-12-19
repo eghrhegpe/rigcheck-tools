@@ -37,6 +37,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 from core.pose import pose_hinge
+from core.foot_pose import reset_pose_basis  # noqa: E402  （唯一实现：core/foot_pose.py）
 
 import rigcheck_util as ru
 import skirt_metrics as SM
@@ -62,9 +63,7 @@ bones = {b.name for b in arm.pose.bones}
 
 
 def reset_pose():
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose_basis(arm)
 
 
 def rot_w(name, ax, deg):

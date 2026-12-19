@@ -41,12 +41,11 @@ from proc_io import write_json  # noqa: E402
 from core.cli import payload as _argv  # noqa: E402
 from core.io import load_rig_dom  # noqa: E402  （唯一实现：core/io.py）
 from core.eval import evald  # noqa: E402  （唯一实现：core/eval.py）
+from core.foot_pose import reset_pose_basis  # noqa: E402
 
 
 def pose(ao, deg, share=0.2):
-    for pb in ao.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose_basis(ao)
     for sfx, sgn in (("L", 1), ("R", -1)):
         for bname, sh in (("DEF-shoulder." + sfx, share), ("DEF-upper_arm." + sfx, 1.0)):
             pb = ao.pose.bones.get(bname)
