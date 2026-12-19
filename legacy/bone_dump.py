@@ -9,7 +9,7 @@ agent 直接对数字，不受遮挡影响。
 与 anim_probe.py 口径同源：
   - 骨架/网格选择走 riglib.pick_armature / mesh_children（同一套"该看哪些网格"）
   - 中和双重形变 neutralize_double_deform（同 anim_probe，否则读数翻倍）
-  - 换动作走 NLA 静音或 riglib.bind_action（同 anim_probe 的 track 名逻辑）
+  - 换动作走 anim_action_eval（与 anim_probe 共用 NLA/ Action Slot / 帧窗实现）
 
 每帧一个 dict（JSON 数组）：
   {action, frame, depth_m, bones: {bone_name: [x, y, z, w, qx, qy, qz]}}
@@ -34,9 +34,12 @@ from datetime import datetime
 import bpy
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riglib import (clear_pose, mesh_children, nla_action_map, neutralize_double_deform,  # noqa: E402
-                    pick_armature, solo_action)
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
+sys.path.insert(0, os.path.join(_ROOT, "anim"))
+from riglib import mesh_children, neutralize_double_deform, pick_armature  # noqa: E402
+from anim_action_eval import (action_window, build_action_plan,  # noqa: E402
+                              iter_action_frames, prepare_action)
 
 
 import os as _rcu_os, sys as _rcu_sys
@@ -82,22 +85,21 @@ def main():
         print("NO_ACTIONS")
         return 2
 
-    # NLA 静音编排收敛进 riglib（147 B2；旧版此处漏「非 NLA 动作全静音」——交付动作
-    # 持续驱动会污染读数，docs/115 芦花 337mm 假数，收拢后自动补上）
-    nla_map = nla_action_map(arm)
-
+    # 动作绑定与逐帧求值统一走 anim_action_eval（动作/ NLA / Action Slot 单一事实源）。
     bone_names = [b.name for b in arm.data.bones if (b.use_deform or not deform_only)]
 
     rows = []
-    for act in acts:
-        clear_pose(arm, keep_mode=True)
-        solo_action(arm, act, nla_map)
-        f0, f1 = (int(round(x)) for x in act.frame_range)
-        frames = list(range(f0, f1 + 1, step))
-        for f in frames:
-            bpy.context.scene.frame_set(f)
-            bpy.context.view_layer.update()
-            bpy.context.evaluated_depsgraph_get()
+    for plan in build_action_plan(arm, acts):
+        act = plan["action"]
+        if plan["ambiguous"]:
+            print("WARN bone_dump: action %r 有多个 NLA 引用，按共享计划选择 %r" % (
+                act.name, plan["track"]))
+        bound = prepare_action(arm, plan)
+        if bound["skip"]:
+            print("SKIP bone_dump: action %r 无匹配 Action Slot" % act.name)
+            continue
+        frames, _, _ = action_window(act, step)
+        for f in iter_action_frames(act, step, frames):
             mats = {}
             for b in arm.pose.bones:
                 if deform_only and not b.bone.use_deform:

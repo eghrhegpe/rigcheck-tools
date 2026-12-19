@@ -119,6 +119,14 @@ def test_three_probes_use_shared_action_and_metric_layer():
     # 逐帧切帧统一走 action_eval，不再各自 frame_set + update
     assert "scene.frame_set(" not in probe and "scene.frame_set(" not in defect
     assert "scene.frame_set(" not in fw and "scene.frame_set(" not in rot
+    # 旧 bone_dump 也已迁到共享层，riglib 里不再保留第二套 NLA 绑定实现
+    legacy = (HERE / "legacy/bone_dump.py").read_text(encoding="utf-8")
+    for token in ("build_action_plan(", "prepare_action(", "iter_action_frames("):
+        assert token in legacy
+    assert "nla_action_map(" not in legacy and "solo_action(" not in legacy
+    assert "scene.frame_set(" not in legacy
+    riglib_src = (HERE / "riglib.py").read_text(encoding="utf-8")
+    assert "def nla_action_map(" not in riglib_src and "def solo_action(" not in riglib_src
 
 
 def test_clip_suite_has_main_guard_and_pose_probe_imports_package():
